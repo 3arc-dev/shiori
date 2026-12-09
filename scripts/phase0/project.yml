@@ -1,0 +1,23 @@
+name: ShioriPhase0
+targets:
+  ShioriPhase0:
+    type: application
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources:
+      - verify_pin.swift
+      - ios
+    info:
+      path: ProbeInfo.plist
+      properties:
+        NSAppTransportSecurity:
+          NSExceptionDomains:
+            "${SHIORI_PHASE0_ATS_HOST}":
+              NSExceptionAllowsInsecureHTTPLoads: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.u1tnk.shiori.ios.phase0
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        INFOPLIST_KEY_NSLocalNetworkUsageDescription: Shiori の検証サーバーに TLS で接続します。
+        SWIFT_VERSION: "6.0"

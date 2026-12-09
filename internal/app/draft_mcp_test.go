@@ -1,0 +1,362 @@
+package app
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"strings"
+	"testing"
+	"time"
+	"unicode/utf8"
+
+	"github.com/3arc-dev/shiori/internal/domain"
+	"github.com/3arc-dev/shiori/internal/state"
+)
+
+func TestDraftMCPRegistersUnsentDraftForActiveRun(t *testing.T) {
+	root := t.TempDir()
+	store, err := state.Open(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	model := "gpt-5.4"
+	fast := true
+	var parent domain.Thread
+	var generation uint64
+	if err := store.Update(func(tx *state.Tx) error {
+		parent, generation, err = tx.SaveUIDraft(state.DraftInput{
+			Draft: domain.Draft{Provider: "codex", Prompt: "親だけの履歴", Model: &model, Effort: json.RawMessage(`"high"`)},
+			Fast:  &fast, Cwd: t.TempDir(), AdditionalDirs: []string{t.TempDir()},
+			PermissionMode: "sandbox_workspace_write", RepoKey: "github.com/3arc-dev/shiori",
+		}, time.Now())
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	started, err := StartCLI(store, parent.ID, generation)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sessionID, err := domain.NewID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Update(func(tx *state.Tx) error {
+		return tx.SaveOutput(parent.ID, started.Run.ID, nil, &sessionID, nil, time.Now())
+	}); err != nil {
+		t.Fatal(err)
+	}
+	requests := strings.Join([]string{
+		`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}`,
+		`{"jsonrpc":"2.0","method":"notifications/initialized"}`,
+		`{"jsonrpc":"2.0","id":2,"method":"tools/list"}`,
+		`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"create_draft","arguments":{"prompt":"再現手順を調査する。","model":"ignored"}}}`,
+		`{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"create_draft","arguments":{"prompt":"再現手順を調査する。"}}}`,
+	}, "\n")
+	args := []string{root, parent.ID, started.Run.ID}
+	var responses bytes.Buffer
+	if err := ServeDraftMCP(context.Background(), args, strings.NewReader(requests), &responses); err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimSpace(responses.String()), "\n")
+	if len(lines) != 4 || !strings.Contains(lines[0], `"protocolVersion":"2025-06-18"`) ||
+		!strings.Contains(lines[1], `"name":"create_draft"`) || !strings.Contains(lines[1], `"name":"read_session"`) ||
+		!strings.Contains(lines[2], `"code":-32602`) || !strings.Contains(lines[3], `"isError":false`) {
+		t.Fatalf("unexpected MCP responses: %s", &responses)
+	}
+	if err := store.Read(func(tx *state.Tx) error {
+		threads, err := tx.List(nil)
+		if err != nil {
+			return err
+		}
+		if len(threads) != 2 {
+			t.Fatalf("expected parent and one draft, got %d threads", len(threads))
+		}
+		for _, child := range threads {
+			if child.ID == parent.ID {
+				continue
+			}
+			if child.Status != "draft" || child.Draft == nil || child.Draft.Prompt != "再現手順を調査する。" ||
+				child.ProviderSessionID != nil || len(child.Turns) != 0 || !strings.Contains(lines[3], child.ID) ||
+				child.Provider != parent.Provider || child.Model == nil || *child.Model != model ||
+				string(child.Effort) != `"high"` || child.Fast == nil || !*child.Fast ||
+				child.PermissionMode != parent.PermissionMode || child.Cwd != parent.Cwd ||
+				len(child.AdditionalDirs) != 1 || child.AdditionalDirs[0] != parent.AdditionalDirs[0] ||
+				tx.ThreadRepoKey(child.ID) != tx.ThreadRepoKey(parent.ID) {
+				t.Fatalf("unexpected child: %+v", child)
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Update(func(tx *state.Tx) error {
+		return tx.SaveOutput(parent.ID, started.Run.ID, nil, nil, &state.End{TurnID: started.Run.TurnID, Status: "completed"}, time.Now())
+	}); err != nil {
+		t.Fatal(err)
+	}
+	responses.Reset()
+	if err := ServeDraftMCP(context.Background(), args, strings.NewReader(requests), &responses); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(responses.String(), "is no longer active") {
+		t.Fatalf("stale run should be rejected: %s", &responses)
+	}
+}
+
+func TestReadSessionMCPInReadOnlyMode(t *testing.T) {
+	root := t.TempDir()
+	store, err := state.Open(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cwd := t.TempDir()
+
+	// Create a completed target session to read.
+	var target domain.Thread
+	var targetGen uint64
+	if err := store.Update(func(tx *state.Tx) error {
+		target, targetGen, err = tx.SaveUIDraft(state.DraftInput{
+			Draft:          domain.Draft{Provider: "codex", Prompt: "原因を調査して"},
+			Cwd:            cwd,
+			PermissionMode: "sandbox_workspace_write",
+		}, time.Now())
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	targetStarted, err := StartCLI(store, target.ID, targetGen)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Update(func(tx *state.Tx) error {
+		events := []state.Event{{ID: "text-1", Value: domain.Event{"type": "text", "text": "ログを確認し原因を特定しました。"}}}
+		return tx.SaveOutput(target.ID, targetStarted.Run.ID, events, nil, &state.End{TurnID: targetStarted.Run.TurnID, Status: "completed"}, time.Now())
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Create a read-only caller session.
+	var caller domain.Thread
+	var callerGen uint64
+	if err := store.Update(func(tx *state.Tx) error {
+		caller, callerGen, err = tx.SaveUIDraft(state.DraftInput{
+			Draft:          domain.Draft{Provider: "claude", Prompt: "別セッションを読んで"},
+			Cwd:            cwd,
+			PermissionMode: "claude_plan",
+		}, time.Now())
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	callerStarted, err := StartCLI(store, caller.ID, callerGen)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var targetShort string
+	if err := store.Read(func(tx *state.Tx) error {
+		got, err := tx.Get(target.ID, nil)
+		if err != nil {
+			return err
+		}
+		targetShort = got.ShortID
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if len(targetShort) < domain.MinShortIDLength {
+		t.Fatalf("unexpected target short ID: %q", targetShort)
+	}
+
+	requests := strings.Join([]string{
+		`{"jsonrpc":"2.0","id":1,"method":"tools/list"}`,
+		fmt.Sprintf(`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"read_session","arguments":{"session":"#%s"}}}`, targetShort),
+		`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"create_draft","arguments":{"prompt":"should fail"}}}`,
+		`{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"read_session","arguments":{"session":"zzzz"}}}`,
+	}, "\n")
+	var responses bytes.Buffer
+	if err := ServeDraftMCP(context.Background(), []string{root, caller.ID, callerStarted.Run.ID}, strings.NewReader(requests), &responses); err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimSpace(responses.String()), "\n")
+	if len(lines) != 4 {
+		t.Fatalf("expected 4 responses, got %d: %s", len(lines), &responses)
+	}
+	if strings.Contains(lines[0], `"name":"create_draft"`) || !strings.Contains(lines[0], `"name":"read_session"`) {
+		t.Fatalf("read-only mode should expose only read_session: %s", lines[0])
+	}
+	if !strings.Contains(lines[1], `"isError":false`) ||
+		!strings.Contains(lines[1], target.ID) ||
+		!strings.Contains(lines[1], "原因を調査して") ||
+		!strings.Contains(lines[1], "ログを確認し原因を特定しました。") {
+		t.Fatalf("unexpected read_session result: %s", lines[1])
+	}
+	if !strings.Contains(lines[2], `"isError":true`) || !strings.Contains(lines[2], "read-only") {
+		t.Fatalf("create_draft should fail in read-only mode: %s", lines[2])
+	}
+	if !strings.Contains(lines[3], `"isError":true`) || !strings.Contains(lines[3], "Session not found") {
+		t.Fatalf("missing session should return error: %s", lines[3])
+	}
+}
+
+func TestFormatSessionForMCPTruncationAndUTF8(t *testing.T) {
+	t.Run("single oversized turn emits truncated once and keeps valid UTF-8", func(t *testing.T) {
+		thread := domain.Thread{
+			ID:       "a3f90000-1111-4111-8111-111111111111",
+			ShortID:  "a3",
+			Title:    "日本語タイトル",
+			Provider: "codex",
+			Status:   "idle",
+			Turns: []domain.Turn{{
+				ID:     "t1",
+				Status: "completed",
+				Prompt: "質問",
+				Events: []domain.Event{{"type": "text", "text": strings.Repeat("あいうえお", 500)}},
+			}},
+		}
+		got := formatSessionForMCP(thread, 10, 600)
+		if !utf8.ValidString(got) {
+			t.Fatalf("truncated output is not valid UTF-8")
+		}
+		if count := strings.Count(got, "[truncated]"); count != 1 {
+			t.Fatalf("expected [truncated] exactly once, got %d:\n%s", count, got)
+		}
+	})
+
+	t.Run("multiple turns prefer most recent within budget", func(t *testing.T) {
+		thread := domain.Thread{
+			ID:       "b4000000-1111-4111-8111-111111111111",
+			ShortID:  "b4",
+			Title:    "複数ターン",
+			Provider: "claude",
+			Status:   "idle",
+			Turns: []domain.Turn{
+				{ID: "t1", Status: "completed", Prompt: "古い質問", Events: []domain.Event{{"type": "text", "text": strings.Repeat("old ", 120)}}},
+				{ID: "t2", Status: "completed", Prompt: "最新の質問", Events: []domain.Event{{"type": "text", "text": "最新の回答"}}},
+			},
+		}
+		got := formatSessionForMCP(thread, 10, 600)
+		if !strings.Contains(got, "最新の回答") || strings.Contains(got, "古い質問") || !strings.Contains(got, "1 older turns omitted") {
+			t.Fatalf("expected only most recent turn to remain, got:\n%s", got)
+		}
+	})
+
+	t.Run("truncateUTF8 handles non-positive limit safely", func(t *testing.T) {
+		if got := truncateUTF8("abc", 0); got != "" {
+			t.Fatalf("got %q, want empty", got)
+		}
+		if got := truncateUTF8("abc", -5); got != "" {
+			t.Fatalf("got %q, want empty", got)
+		}
+	})
+}
+
+func TestReadSessionMCPCallerValidationAndACPReuse(t *testing.T) {
+	root := t.TempDir()
+	store, err := state.Open(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cwd := t.TempDir()
+
+	// Target session.
+	var target domain.Thread
+	if err := store.Update(func(tx *state.Tx) error {
+		var err error
+		target, _, err = tx.SaveUIDraft(state.DraftInput{
+			Draft: domain.Draft{Provider: "codex", Prompt: "対象スレッド"},
+			Cwd:   cwd,
+		}, time.Now())
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Caller session (agy) running turn 1 with instance = run1.ID.
+	var caller domain.Thread
+	var gen1 uint64
+	if err := store.Update(func(tx *state.Tx) error {
+		var err error
+		caller, gen1, err = tx.SaveUIDraft(state.DraftInput{
+			Draft:          domain.Draft{Provider: "agy", Prompt: "1ターン目"},
+			Cwd:            cwd,
+			PermissionMode: "agy_plan",
+		}, time.Now())
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	run1, err := StartCLI(store, caller.ID, gen1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	acpInstance := run1.Run.ID
+	if err := store.Update(func(tx *state.Tx) error {
+		return tx.LinkACP(caller.ID, run1.Run.ID, acpInstance)
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Complete turn 1; stale MCP call must be rejected.
+	if err := store.Update(func(tx *state.Tx) error {
+		return tx.SaveOutput(caller.ID, run1.Run.ID, nil, nil, &state.End{TurnID: run1.Run.TurnID, Status: "completed"}, time.Now())
+	}); err != nil {
+		t.Fatal(err)
+	}
+	req := fmt.Sprintf(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"read_session","arguments":{"session":%q}}}`, target.ID)
+	var resp bytes.Buffer
+	if err := ServeDraftMCP(context.Background(), []string{root, caller.ID, acpInstance}, strings.NewReader(req+"\n"), &resp); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(resp.String(), "is no longer active") {
+		t.Fatalf("completed run should reject read_session: %s", &resp)
+	}
+
+	// Start turn 2 reusing the same ACP instance via LinkACP; read_session must succeed.
+	var gen2 uint64
+	if err := store.Update(func(tx *state.Tx) error {
+		var err error
+		_, gen2, err = tx.SaveUIDraft(state.DraftInput{
+			ID:    caller.ID,
+			Draft: domain.Draft{Provider: "agy", Prompt: "2ターン目"},
+		}, time.Now())
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	run2, err := StartCLI(store, caller.ID, gen2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Update(func(tx *state.Tx) error {
+		return tx.LinkACP(caller.ID, run2.Run.ID, acpInstance)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	resp.Reset()
+	if err := ServeDraftMCP(context.Background(), []string{root, caller.ID, acpInstance}, strings.NewReader(req+"\n"), &resp); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(resp.String(), `"isError":false`) || !strings.Contains(resp.String(), "対象スレッド") {
+		t.Fatalf("reused ACP instance on turn 2 should allow read_session: %s", &resp)
+	}
+
+	// Complete and delete caller; MCP call must report inactive caller, not "Session not found".
+	if err := store.Update(func(tx *state.Tx) error {
+		if err := tx.SaveOutput(caller.ID, run2.Run.ID, nil, nil, &state.End{TurnID: run2.Run.TurnID, Status: "completed"}, time.Now()); err != nil {
+			return err
+		}
+		return tx.Delete(caller.ID, time.Now())
+	}); err != nil {
+		t.Fatal(err)
+	}
+	resp.Reset()
+	if err := ServeDraftMCP(context.Background(), []string{root, caller.ID, acpInstance}, strings.NewReader(req+"\n"), &resp); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(resp.String(), "is no longer active") || strings.Contains(resp.String(), "Session not found") {
+		t.Fatalf("deleted caller should report inactive caller, not missing target: %s", &resp)
+	}
+}

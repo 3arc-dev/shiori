@@ -1,0 +1,1082 @@
+package cli
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"os"
+	"regexp"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/3arc-dev/shiori/internal/app"
+	"github.com/3arc-dev/shiori/internal/domain"
+	"github.com/3arc-dev/shiori/internal/notify"
+	"github.com/3arc-dev/shiori/internal/socketapi"
+	"github.com/3arc-dev/shiori/internal/state"
+)
+
+func (c *commandLine) serve(args []string, inherited, daemon bool) (serveErr error) {
+	c.daemonMode = daemon
+	ctx, cancel := context.WithCancel(c.ctx)
+	defer cancel()
+	var input *os.File
+	if inherited {
+		var ok bool
+		input, ok = c.in.(*os.File)
+		if len(args) != 0 || !ok || input.Fd() != 0 {
+			return errors.New("UI の起動には標準入力の socketpair が必要です")
+		}
+	} else {
+		for _, arg := range args {
+			switch strings.SplitN(arg, "=", 2)[0] {
+			case "--port", "--launch-secret-stdin":
+				return errors.New("HTTP の起動オプションは廃止されました。shiori serve の Unix ソケットかネイティブ UI を使ってください")
+			}
+		}
+		opts, err := parse(args, "", "exit-on-stdin-close")
+		if err != nil {
+			return err
+		}
+		if opts.help {
+			_, err := io.WriteString(c.out, "使い方: shiori serve [--exit-on-stdin-close]\n")
+			return err
+		}
+		if len(opts.args) != 0 {
+			return errors.New("余分な引数があります")
+		}
+		if opts.flag("exit-on-stdin-close") {
+			go func() { _, _ = io.Copy(io.Discard, c.in); cancel() }()
+		}
+	}
+	var logMu sync.Mutex
+	warn := func(err error) {
+		logMu.Lock()
+		defer logMu.Unlock()
+		fmt.Fprintln(c.stderr, err)
+	}
+	var uiConn *net.UnixConn
+	if inherited {
+		conn, err := socketapi.Inherited(input)
+		if err != nil {
+			return err
+		}
+		uiConn = conn
+		defer uiConn.Close()
+	}
+	root, err := state.DefaultRoot()
+	if err != nil {
+		return err
+	}
+	c.store, err = state.Open(root)
+	if err != nil {
+		return err
+	}
+	lock, err := socketapi.Lock(c.store.Root())
+	if err != nil {
+		return err
+	}
+	defer lock.Close()
+	if daemon {
+		c.stderr = &daemonStderr{store: c.store, out: c.stderr}
+		defer func() {
+			if serveErr != nil {
+				warn(serveErr)
+			}
+		}()
+	}
+	if c.store.FreshlyCreated() {
+		warn(fmt.Errorf("[shiori] 新しい状態ディレクトリを作成しました: %s", c.store.Root()))
+	}
+	if err := c.reconcile(); err != nil {
+		warn(err)
+	}
+	sweep := time.NewTicker(time.Hour)
+	defer sweep.Stop()
+	swept := make(chan struct{})
+	go func() {
+		defer close(swept)
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case now := <-sweep.C:
+				if err := c.store.Update(func(tx *state.Tx) error { return errors.Join(tx.AutoArchive(now), tx.Sweep(now, state.ArchiveDays())) }); err != nil {
+					warn(err)
+				}
+			}
+		}
+	}()
+	defer func() { cancel(); <-swept }()
+	if inherited || daemon {
+		var dispatcher *notify.Dispatcher
+		var includeProject bool
+		if daemon {
+			dispatcher, includeProject, err = startMobileNotifications(c.store.Root())
+			if err != nil {
+				warn(errors.New("モバイル通知の設定を読み込めません。通知を無効にして続行します"))
+			}
+			if dispatcher != nil {
+				defer dispatcher.Close()
+			}
+		}
+		ui, err := app.NewUIWithNotifications(ctx, c.store, warn, dispatcher, includeProject)
+		if err != nil {
+			return err
+		}
+		defer ui.Close()
+		var mu sync.Mutex
+		var generation uint64
+		changed := make(chan struct{})
+		var last time.Time
+		var timer *time.Timer
+		closed := false
+		bump := func() {
+			generation++
+			close(changed)
+			changed = make(chan struct{})
+			last = time.Now()
+		}
+		notify := func() {
+			mu.Lock()
+			defer mu.Unlock()
+			if closed {
+				return
+			}
+			if delay := time.Second - time.Since(last); daemon && delay > 0 {
+				if timer == nil {
+					timer = time.AfterFunc(delay, func() {
+						mu.Lock()
+						defer mu.Unlock()
+						timer = nil
+						if !closed {
+							bump()
+						}
+					})
+				}
+				return
+			}
+			bump()
+		}
+		if daemon {
+			c.store.SetUpdateObserver(notify)
+			defer c.store.SetUpdateObserver(nil)
+			defer func() {
+				mu.Lock()
+				closed = true
+				if timer != nil {
+					timer.Stop()
+				}
+				mu.Unlock()
+			}()
+		}
+		methods := c.uiMethods(ui, warn)
+		var instance string
+		if daemon {
+			c.addRemoteProjectMethods(methods)
+			var err error
+			instance, err = domain.NewID()
+			if err != nil {
+				return err
+			}
+			methods["app.status"] = handle(func(_ context.Context, _ struct{}) (any, error) {
+				report, err := c.collectStatus()
+				report.DaemonInstanceID = instance
+				report.Capabilities = []string{"daemon", "draft-generation", "stop-turn"}
+				return report, err
+			})
+		}
+		methods["ui.waitChanges"] = handle(func(ctx context.Context, p struct {
+			Generation uint64 `json:"generation"`
+		}) (any, error) {
+			mu.Lock()
+			current, signal := generation, changed
+			mu.Unlock()
+			if current == p.Generation {
+				select {
+				case <-signal:
+				case <-ctx.Done():
+					if !errors.Is(ctx.Err(), context.DeadlineExceeded) {
+						return nil, ctx.Err()
+					}
+				}
+				mu.Lock()
+				current = generation
+				mu.Unlock()
+			}
+			return map[string]uint64{"generation": current}, nil
+		})
+		if daemon {
+			remoteMethods := socketapi.Methods{}
+			for _, name := range []string{"app.status", "threads.list", "projects.list", "ui.waitChanges"} {
+				remoteMethods[name] = methods[name]
+			}
+			remoteMethods["threads.previewFile"] = c.mobileFilePreviewMethod()
+			remoteMethods["models.list"] = handle(func(ctx context.Context, _ struct{ Refresh bool }) (any, error) {
+				return ui.Lookup.Models(ctx, false)
+			})
+			remoteMethods["threads.getMobile"] = func(ctx context.Context, raw json.RawMessage) (any, *socketapi.Error) {
+				result, rpcErr := methods["threads.get"](ctx, raw)
+				if rpcErr != nil {
+					return nil, rpcErr
+				}
+				detail, ok := result.(threadDetails)
+				if !ok {
+					return nil, &socketapi.Error{Code: "internal", Message: "invalid detail"}
+				}
+				mobile, err := makeMobileDetails(detail)
+				return mobile, rpcError(err)
+			}
+			remoteMethods["threads.getMobileTurns"] = func(ctx context.Context, raw json.RawMessage) (any, *socketapi.Error) {
+				var p struct {
+					ID           string `json:"id"`
+					BeforeTurnID string `json:"beforeTurnId"`
+					Limit        int    `json:"limit,omitempty"`
+				}
+				if len(raw) == 0 || string(raw) == "null" {
+					return nil, &socketapi.Error{Code: "invalid_params", Message: "params が必要です"}
+				}
+				dec := json.NewDecoder(strings.NewReader(string(raw)))
+				dec.DisallowUnknownFields()
+				if err := dec.Decode(&p); err != nil {
+					return nil, &socketapi.Error{Code: "invalid_params", Message: err.Error()}
+				}
+				if !domain.ValidID(p.ID) {
+					return nil, &socketapi.Error{Code: "invalid_params", Message: "スレッド ID が不正です"}
+				}
+				if strings.TrimSpace(p.BeforeTurnID) == "" {
+					return nil, &socketapi.Error{Code: "invalid_params", Message: "beforeTurnId が必要です"}
+				}
+				rawID, err := json.Marshal(threadParams{ID: p.ID})
+				if err != nil {
+					return nil, rpcError(err)
+				}
+				result, rpcErr := methods["threads.get"](ctx, rawID)
+				if rpcErr != nil {
+					return nil, rpcErr
+				}
+				detail, ok := result.(threadDetails)
+				if !ok {
+					return nil, &socketapi.Error{Code: "internal", Message: "invalid detail"}
+				}
+				page, err := makeMobileTurnPage(detail, p.BeforeTurnID, p.Limit)
+				return page, rpcError(err)
+			}
+			for name, method := range c.remoteMutationMethods(ui, methods) {
+				remoteMethods[name] = method
+			}
+			stopRemote := setupRemote(ctx, c.store, instance, methods, remoteMethods, warn)
+			defer stopRemote()
+		}
+		listener, cleanup, listenErr := socketapi.Listen(c.store.Root())
+		if listenErr != nil {
+			if daemon {
+				return fmt.Errorf("通知ソケットを開始できません: %w", listenErr)
+			}
+			warn(fmt.Errorf("通知ソケットを開始できません: %w", listenErr))
+		} else {
+			done := make(chan struct{})
+			go func() {
+				defer close(done)
+				var namedUI *app.UI
+				if daemon {
+					namedUI = ui
+				}
+				named := c.readMethods(namedUI, warn)
+				named["ui.notify"] = handle(func(_ context.Context, _ struct{}) (any, error) {
+					notify()
+					return struct{}{}, nil
+				})
+				named["ui.notifySubagentQueue"] = handle(func(_ context.Context, id string) (any, error) {
+					if !domain.ValidID(id) {
+						return nil, domain.Invalid("親スレッド ID が不正です")
+					}
+					if ctx.Err() != nil {
+						return nil, domain.ErrConflict
+					}
+					err := ui.ResumeSubagentQueue(id)
+					notify()
+					return struct{}{}, err
+				})
+				if err := socketapi.ServeNamed(ctx, listener, named); err != nil {
+					warn(err)
+				}
+			}()
+			defer func() { cancel(); <-done; cleanup() }()
+		}
+		if inherited {
+			socketapi.ServeUI(ctx, uiConn, methods, cancel)
+			return nil
+		}
+		uiListener, uiCleanup, err := socketapi.ListenUI(c.store.Root())
+		if err != nil {
+			return err
+		}
+		defer uiCleanup()
+		// Daemon clients must identify the state they intend to mutate.
+		for _, name := range []string{"threads.saveDraft", "threads.stop"} {
+			next := methods[name]
+			method := name
+			methods[name] = func(ctx context.Context, raw json.RawMessage) (any, *socketapi.Error) {
+				var params map[string]json.RawMessage
+				if json.Unmarshal(raw, &params) != nil {
+					return nil, &socketapi.Error{Code: "invalid_params", Message: "params が不正です"}
+				}
+				key := "turnId"
+				if method == "threads.saveDraft" {
+					key = "expectedDraftGeneration"
+				}
+				if value, ok := params[key]; !ok || string(value) == "null" || string(value) == `""` {
+					return nil, &socketapi.Error{Code: "invalid_params", Message: key + " が必要です"}
+				}
+				return next(ctx, raw)
+			}
+		}
+		for name, method := range methods {
+			if strings.HasPrefix(name, "threads.") || strings.HasPrefix(name, "projects.") {
+				next := method
+				methods[name] = func(ctx context.Context, raw json.RawMessage) (any, *socketapi.Error) {
+					if ctx.Err() != nil {
+						return nil, &socketapi.Error{Code: "unavailable", Message: "デーモンを停止中です"}
+					}
+					return next(ctx, raw)
+				}
+			}
+		}
+		return socketapi.ServeNamed(ctx, uiListener, methods)
+	}
+	var ready []string
+	if err := c.store.Read(func(tx *state.Tx) error {
+		var err error
+		ready, err = tx.ReadySubagentQueues()
+		return err
+	}); err != nil {
+		warn(err)
+	}
+	for _, id := range ready {
+		c.startSubagentQueue(id)
+	}
+	listener, cleanup, err := socketapi.Listen(c.store.Root())
+	if err != nil {
+		return err
+	}
+	defer cleanup()
+	if _, err := fmt.Fprintf(c.out, "socket: %s\n", listener.Addr()); err != nil {
+		return err
+	}
+	return socketapi.ServeNamed(ctx, listener, c.readMethods(nil, warn))
+}
+
+type executionInfo struct {
+	ExecutionOwner      string `json:"executionOwner,omitempty"`
+	CanStop             *bool  `json:"canStop,omitempty"`
+	CanAnswerPermission *bool  `json:"canAnswerPermission,omitempty"`
+	CanSteerQueued      *bool  `json:"canSteerQueued,omitempty"`
+}
+
+func executionFor(t domain.Thread, active map[string]string, hasUI, daemon bool) executionInfo {
+	if !hasUI {
+		return executionInfo{}
+	}
+	owned := t.Running() && !t.ReadOnly && len(t.Turns) != 0 && active[t.ID] == t.Turns[len(t.Turns)-1].ID
+	canSteer := t.Running() && !t.ReadOnly && len(t.Turns) != 0 && (owned || t.Provider == "codex")
+	if !daemon {
+		return executionInfo{CanSteerQueued: &canSteer}
+	}
+	owner := "none"
+	canStop, canAnswer := false, false
+	if t.Running() && !t.ReadOnly && len(t.Turns) != 0 {
+		if owned {
+			owner, canStop = "daemon", true
+		} else {
+			owner = "cli"
+		}
+		canAnswer = t.Status == "waiting_permission" && (owner == "daemon" || t.Provider == "codex" || t.Provider == "agy")
+	}
+	return executionInfo{ExecutionOwner: owner, CanStop: &canStop, CanAnswerPermission: &canAnswer, CanSteerQueued: &canSteer}
+}
+
+type threadDetails struct {
+	domain.Thread
+	executionInfo
+	DraftGeneration uint64             `json:"draftGeneration,omitempty"`
+	Project         *domain.ProjectRef `json:"project"`
+	ThinkingSince   string             `json:"thinkingSince,omitempty"`
+}
+
+func runningTurn(thread domain.Thread) *domain.Turn {
+	if thread.Status != "running" || len(thread.Turns) == 0 {
+		return nil
+	}
+	return &thread.Turns[len(thread.Turns)-1]
+}
+
+var critConnectionPattern = regexp.MustCompile(`Connected to crit daemon at (https?://(127\.0\.0\.1|localhost):[0-9]+)`)
+
+func runningToolSummary(turn *domain.Turn) ([]domain.Event, string) {
+	var tools []domain.Event
+	for _, event := range turn.Events {
+		if !domain.IsRunningTool(event) {
+			continue
+		}
+		startedAt, _ := event["startedAt"].(string)
+		if !domain.ValidTime(startedAt) {
+			startedAt = turn.SentAt
+		}
+		tool := domain.Event{"type": "tool", "name": event["name"], "status": event["status"], "startedAt": startedAt}
+		switch input := event["input"].(type) {
+		case string:
+			tool["input"] = input
+		case map[string]any:
+			fields := map[string]any{}
+			for _, key := range []string{"command", "cmd", "CommandLine", "path", "Path", "file_path", "image_path", "displayName", "pattern", "Pattern", "query", "Query", "url"} {
+				if value, ok := input[key].(string); ok {
+					fields[key] = value
+				}
+			}
+			tool["input"] = fields
+		}
+		tools = append(tools, tool)
+	}
+	if len(tools) > 0 {
+		for i := len(turn.Events) - 1; i >= 0; i-- {
+			if output, ok := turn.Events[i]["output"].(string); ok {
+				if match := critConnectionPattern.FindStringSubmatch(output); match != nil {
+					return tools, match[1]
+				}
+			}
+		}
+	}
+	return tools, ""
+}
+
+type mutationResult struct {
+	ID              string `json:"id"`
+	DraftGeneration uint64 `json:"draftGeneration,omitempty"`
+	TurnID          string `json:"turnId,omitempty"`
+}
+
+type threadParams struct {
+	ID              string `json:"id"`
+	DraftGeneration uint64 `json:"draftGeneration,omitempty"`
+	TurnID          string `json:"turnId,omitempty"`
+	PermissionMode  string `json:"permissionMode,omitempty"`
+	RequestID       string `json:"requestId,omitempty"`
+	OptionID        string `json:"optionId,omitempty"`
+	Title           string `json:"title,omitempty"`
+}
+
+var errQuotaUnavailable = errors.New("ai-quota の取得に失敗しました")
+
+func rpcError(err error) *socketapi.Error {
+	if err == nil {
+		return nil
+	}
+	code := "internal"
+	switch {
+	case errors.Is(err, state.ErrRemoteForbidden):
+		code = "forbidden"
+	case errors.Is(err, domain.ErrInvalid):
+		code = "invalid_params"
+	case errors.Is(err, domain.ErrConflict):
+		code = "conflict"
+	case errors.Is(err, domain.ErrReadOnly):
+		code = "read_only"
+	case errors.Is(err, domain.ErrNotFound):
+		code = "not_found"
+	case errors.Is(err, app.ErrCapacity):
+		code = "capacity"
+	case errors.Is(err, app.ErrUnavailable), errors.Is(err, errQuotaUnavailable):
+		code = "unavailable"
+	case errors.Is(err, app.ErrQuotaExhausted):
+		code = "quota_exhausted"
+	case errors.Is(err, domain.ErrStorage):
+		code = "internal"
+	}
+	return &socketapi.Error{Code: code, Message: err.Error()}
+}
+
+func handle[T any](op func(context.Context, T) (any, error)) socketapi.Handler {
+	return func(ctx context.Context, raw json.RawMessage) (any, *socketapi.Error) {
+		var params T
+		if len(raw) != 0 && string(raw) != "null" {
+			decoder := json.NewDecoder(strings.NewReader(string(raw)))
+			decoder.DisallowUnknownFields()
+			if err := decoder.Decode(&params); err != nil {
+				return nil, &socketapi.Error{Code: "invalid_params", Message: "params の項目が不正です"}
+			}
+		}
+		result, err := op(ctx, params)
+		return result, rpcError(err)
+	}
+}
+
+func (c *commandLine) readMethods(ui *app.UI, warn func(error)) socketapi.Methods {
+	read := func(op func(*state.Tx) error) error {
+		return c.store.Read(func(tx *state.Tx) error {
+			err := op(tx)
+			for _, diagnostic := range tx.Diagnostics {
+				warn(diagnostic)
+			}
+			return err
+		})
+	}
+	return socketapi.Methods{
+		"app.status": handle(func(_ context.Context, _ struct{}) (any, error) {
+			return c.collectStatus()
+		}),
+		"threads.list": handle(func(_ context.Context, _ struct{}) (any, error) {
+			type summary struct {
+				listItem
+				executionInfo
+				ArchivedAt        json.RawMessage `json:"archivedAt,omitempty"`
+				CurrentTurnID     string          `json:"currentTurnId,omitempty"`
+				ThinkingSince     string          `json:"thinkingSince,omitempty"`
+				RunningTools      []domain.Event  `json:"runningTools,omitempty"`
+				CritConnection    string          `json:"critConnection,omitempty"`
+				DraftGeneration   uint64          `json:"draftGeneration"`
+				HasDraft          bool            `json:"hasDraft"`
+				FinishedTurnCount int             `json:"finishedTurnCount"`
+			}
+			items := []summary{}
+			active := map[string]string{}
+			if ui != nil {
+				active = ui.ActiveTurns()
+			}
+			err := read(func(tx *state.Tx) error {
+				projects, err := tx.Projects()
+				if err != nil {
+					return err
+				}
+				threads, err := tx.List(projects)
+				if err != nil {
+					return err
+				}
+				for _, t := range threads {
+					item := listItem{ID: t.ID, ShortID: t.ShortID, Status: t.Status, Provider: t.Provider, Title: t.Title, Cwd: t.Cwd, UpdatedAt: t.UpdatedAt,
+						ErrorKind: t.ErrorKind, Error: t.Error, ErrorResetAt: t.ErrorResetAt,
+						OwnerMachineID: t.OwnerMachineID, ReadOnly: t.ReadOnly, ArchiveExpired: t.ArchiveExpired, Project: findProject(projects, t.Cwd),
+						HandoffFrom: t.HandoffFrom, HandoffTo: t.HandoffTo, SubagentFrom: t.SubagentFrom, SubagentTo: t.SubagentTo, QueuedCount: len(t.QueuedMessages),
+						CrashRecovery: t.CrashRecovery}
+					entry := summary{listItem: item, executionInfo: executionFor(t, active, ui != nil, c.daemonMode), ArchivedAt: t.ArchivedAt}
+					entry.FinishedTurnCount = len(t.Turns)
+					if len(t.Turns) > 0 {
+						last := &t.Turns[len(t.Turns)-1]
+						entry.LastTurnStatus = &last.Status
+						if last.Status == "running" {
+							entry.FinishedTurnCount--
+						}
+					}
+					if !t.ReadOnly {
+						if generation, err := tx.DraftGeneration(t.ID); err == nil {
+							entry.DraftGeneration = generation
+							entry.HasDraft = t.Draft != nil && (strings.TrimSpace(t.Draft.Prompt) != "" || len(t.Draft.Attachments) > 0)
+						}
+					}
+					if t.Running() && len(t.Turns) > 0 {
+						entry.CurrentTurnID = t.Turns[len(t.Turns)-1].ID
+					}
+					if turn := runningTurn(t); turn != nil {
+						entry.ThinkingSince = turn.ThinkingSince
+						entry.RunningTools, entry.CritConnection = runningToolSummary(turn)
+					}
+					items = append(items, entry)
+				}
+				return nil
+			})
+			return items, err
+		}),
+		"threads.get": handle(func(_ context.Context, p threadParams) (any, error) {
+			if !domain.ValidThreadRef(p.ID) {
+				return nil, domain.Invalid("スレッド ID が不正です")
+			}
+			var detail threadDetails
+			var projects []domain.Project
+			var err error
+			resolvedID := p.ID
+			if ui != nil {
+				if err = read(func(tx *state.Tx) error {
+					var resolveErr error
+					resolvedID, resolveErr = tx.ResolveThreadID(p.ID)
+					return resolveErr
+				}); err != nil {
+					return nil, err
+				}
+				detail.Thread, detail.DraftGeneration, projects, err = ui.ReadThread(resolvedID)
+			} else {
+				err = read(func(tx *state.Tx) error {
+					var resolveErr error
+					resolvedID, resolveErr = tx.ResolveThreadID(p.ID)
+					if resolveErr != nil {
+						return resolveErr
+					}
+					projects, err = tx.Projects()
+					if err != nil {
+						return err
+					}
+					detail.Thread, err = tx.Get(resolvedID, projects)
+					if err == nil && detail.Draft != nil && !detail.ReadOnly {
+						detail.DraftGeneration, err = tx.DraftGeneration(resolvedID)
+					}
+					return err
+				})
+			}
+			active := map[string]string{}
+			if ui != nil {
+				active = ui.ActiveTurns()
+			}
+			detail.executionInfo = executionFor(detail.Thread, active, ui != nil, c.daemonMode)
+			detail.Project = findProject(projects, detail.Cwd)
+			if turn := runningTurn(detail.Thread); turn != nil {
+				detail.ThinkingSince = turn.ThinkingSince
+			}
+			return detail, err
+		}),
+		"projects.list": handle(func(_ context.Context, _ struct{}) (any, error) {
+			var projects []domain.Project
+			err := read(func(tx *state.Tx) error {
+				var err error
+				projects, err = tx.Projects()
+				return err
+			})
+			return projects, err
+		}),
+		"skills.list": handle(func(_ context.Context, p struct {
+			Provider       string   `json:"provider"`
+			Cwd            string   `json:"cwd"`
+			AdditionalDirs []string `json:"additionalDirs,omitempty"`
+		}) (any, error) {
+			if p.Provider != "" && !domain.ValidProvider(p.Provider) {
+				return nil, domain.Invalid("プロバイダーが不正です")
+			}
+			return app.ListSkills(p.Provider, p.Cwd, p.AdditionalDirs), nil
+		}),
+	}
+}
+
+func findProject(projects []domain.Project, cwd string) *domain.ProjectRef {
+	for _, project := range projects {
+		if cwd == project.Cwd {
+			return &domain.ProjectRef{ID: project.ID, Name: project.Name}
+		}
+	}
+	return nil
+}
+
+type handoffParams struct {
+	ID       string `json:"id"`
+	Provider string `json:"provider"`
+	Model    string `json:"model"`
+	Effort   string `json:"effort"`
+	Fast     bool   `json:"fast"`
+	NoMemo   bool   `json:"noMemo"`
+	Turns    int    `json:"turns"`
+	NewChild bool   `json:"newChild"`
+	Cancel   bool   `json:"cancel"`
+	Prompt   string `json:"prompt"`
+}
+
+type draftParams struct {
+	ExpectedDraftGeneration *uint64      `json:"expectedDraftGeneration,omitempty"`
+	PreserveAttachments     bool         `json:"preserveAttachments,omitempty"`
+	ID                      string       `json:"id"`
+	ProjectID               string       `json:"projectId"`
+	Cwd                     string       `json:"cwd"`
+	Draft                   *socketDraft `json:"draft"`
+}
+
+type socketDraft struct {
+	Attachments []domain.Attachment `json:"attachments,omitempty"`
+	Provider    string              `json:"provider"`
+	Prompt      string              `json:"prompt"`
+	Model       json.RawMessage     `json:"model"`
+	Effort      json.RawMessage     `json:"effort"`
+	Fast        *bool               `json:"fast"`
+}
+
+func (c *commandLine) draftMethod(ui *app.UI, existing bool, remoteOnly ...bool) socketapi.Handler {
+	return handle(func(_ context.Context, p draftParams) (any, error) {
+		if p.Draft == nil || !domain.ValidProvider(p.Draft.Provider) || (existing && !domain.ValidID(p.ID)) || (!existing && p.ID != "") {
+			return nil, domain.Invalid("下書きの指定が不正です")
+		}
+		if p.PreserveAttachments && (!existing || p.ExpectedDraftGeneration == nil) {
+			return nil, domain.Invalid("添付保持には既存スレッドと下書き世代の指定が必要です")
+		}
+		if !domain.ValidModelJSON(p.Draft.Model) || !domain.ValidEffortJSON(p.Draft.Effort) {
+			return nil, domain.Invalid("model または effort が不正です")
+		}
+		baseInput := state.DraftInput{ID: p.ID, Cwd: p.Cwd, Fast: p.Draft.Fast,
+			Draft: domain.Draft{Provider: p.Draft.Provider, Prompt: p.Draft.Prompt, Attachments: p.Draft.Attachments, Model: domain.StringValue(p.Draft.Model), Effort: p.Draft.Effort}}
+		if existing && baseInput.Fast == nil {
+			fast := false
+			baseInput.Fast = &fast
+		}
+		var result mutationResult
+		var forgetIdle bool
+		err := c.store.Update(func(tx *state.Tx) error {
+			input := baseInput
+			var prevProvider string
+			if existing && p.ExpectedDraftGeneration != nil {
+				current, err := tx.DraftGeneration(p.ID)
+				if err != nil {
+					return err
+				}
+				if current != *p.ExpectedDraftGeneration {
+					return domain.ErrConflict
+				}
+			}
+			if existing {
+				if prev, getErr := tx.Get(p.ID, nil); getErr == nil {
+					prevProvider = prev.Provider
+					if p.PreserveAttachments && prev.Draft != nil && len(prev.Draft.Attachments) > 0 {
+						merged := make([]domain.Attachment, 0, len(prev.Draft.Attachments)+len(input.Draft.Attachments))
+						merged = append(merged, prev.Draft.Attachments...)
+						merged = append(merged, input.Draft.Attachments...)
+						input.Draft.Attachments = merged
+					}
+				} else if p.PreserveAttachments {
+					return getErr
+				}
+			}
+			if p.ProjectID != "" {
+				if existing {
+					return domain.Invalid("既存スレッドのプロジェクトは指定できません")
+				}
+				projects, err := tx.Projects()
+				if err != nil {
+					return err
+				}
+				if len(remoteOnly) > 0 && remoteOnly[0] {
+					found := false
+					for _, project := range projects {
+						if project.ID == p.ProjectID {
+							found = true
+							break
+						}
+					}
+					if !found {
+						return domain.NotFound("プロジェクトが見つかりません")
+					}
+				}
+				project, err := state.ResolveProject(projects, p.ProjectID)
+				if err != nil {
+					return err
+				}
+				input.Cwd, input.RepoKey = project.Cwd, project.RepoKey
+				if project.AdditionalDirs != nil {
+					input.AdditionalDirs = *project.AdditionalDirs
+				}
+			}
+			t, generation, err := tx.SaveUIDraft(input, time.Now())
+			if err == nil && existing && prevProvider != "" && prevProvider != t.Provider {
+				forgetIdle = true
+			}
+			result = mutationResult{ID: t.ID, DraftGeneration: generation}
+			return err
+		})
+		if err == nil && forgetIdle && ui != nil {
+			ui.ForgetIdle(p.ID)
+		}
+		return result, err
+	})
+}
+
+func (c *commandLine) uiMethods(ui *app.UI, warn func(error)) socketapi.Methods {
+	methods := c.readMethods(ui, warn)
+	methods["threads.createDraft"] = c.draftMethod(ui, false, false)
+	methods["threads.saveDraft"] = c.draftMethod(ui, true, false)
+	methods["threads.send"] = handle(func(_ context.Context, p threadParams) (any, error) {
+		turn, err := ui.Send(p.ID, p.DraftGeneration)
+		return mutationResult{ID: p.ID, TurnID: turn}, err
+	})
+	methods["threads.retryComputerUse"] = handle(func(_ context.Context, p struct {
+		ID     string `json:"id"`
+		TurnID string `json:"turnId"`
+	}) (any, error) {
+		if !domain.ValidID(p.ID) || !domain.ValidID(p.TurnID) {
+			return nil, domain.Invalid("スレッド ID またはターン ID が不正です")
+		}
+		turn, err := ui.RetryComputerUse(p.ID, p.TurnID)
+		return mutationResult{ID: p.ID, TurnID: turn}, err
+	})
+	methods["threads.resumeInterrupted"] = handle(func(_ context.Context, p struct {
+		ID     string `json:"id"`
+		TurnID string `json:"turnId"`
+	}) (any, error) {
+		if !domain.ValidID(p.ID) || !domain.ValidID(p.TurnID) {
+			return nil, domain.Invalid("スレッド ID またはターン ID が不正です")
+		}
+		turn, err := ui.ResumeInterrupted(p.ID, p.TurnID)
+		return mutationResult{ID: p.ID, TurnID: turn}, err
+	})
+	methods["threads.dismissCrashRecovery"] = handle(func(_ context.Context, p struct {
+		ID string `json:"id"`
+	}) (any, error) {
+		if !domain.ValidID(p.ID) {
+			return nil, domain.Invalid("スレッド ID が不正です")
+		}
+		err := ui.DismissCrashRecovery(p.ID)
+		return mutationResult{ID: p.ID}, err
+	})
+	methods["threads.enqueue"] = handle(func(_ context.Context, p struct {
+		ID          string              `json:"id"`
+		Prompt      string              `json:"prompt"`
+		Attachments []domain.Attachment `json:"attachments,omitempty"`
+	}) (any, error) {
+		if !domain.ValidID(p.ID) {
+			return nil, domain.Invalid("スレッド ID が不正です")
+		}
+		msg, turn, err := ui.Enqueue(p.ID, p.Prompt, p.Attachments)
+		return struct {
+			ID        string `json:"id"`
+			MessageID string `json:"messageId,omitempty"`
+			TurnID    string `json:"turnId,omitempty"`
+		}{ID: p.ID, MessageID: msg.ID, TurnID: turn}, err
+	})
+	methods["threads.dequeue"] = handle(func(_ context.Context, p struct {
+		ID        string `json:"id"`
+		MessageID string `json:"messageId"`
+	}) (any, error) {
+		if !domain.ValidID(p.ID) {
+			return nil, domain.Invalid("スレッド ID が不正です")
+		}
+		msg, err := ui.Dequeue(p.ID, p.MessageID)
+		return struct {
+			ID      string               `json:"id"`
+			Message domain.QueuedMessage `json:"message"`
+		}{ID: p.ID, Message: msg}, err
+	})
+	methods["threads.sendQueued"] = handle(func(_ context.Context, p threadParams) (any, error) {
+		if !domain.ValidID(p.ID) {
+			return nil, domain.Invalid("スレッド ID が不正です")
+		}
+		turn, err := ui.SendQueued(p.ID)
+		return mutationResult{ID: p.ID, TurnID: turn}, err
+	})
+	methods["threads.steerQueued"] = handle(func(ctx context.Context, p struct {
+		ID        string `json:"id"`
+		MessageID string `json:"messageId,omitempty"`
+	}) (any, error) {
+		if !domain.ValidID(p.ID) {
+			return nil, domain.Invalid("スレッド ID が不正です")
+		}
+		if p.MessageID != "" && !domain.ValidID(p.MessageID) {
+			return nil, domain.Invalid("キュー項目 ID が不正です")
+		}
+		res, err := ui.SteerQueued(ctx, p.ID, p.MessageID)
+		return struct {
+			ID     string `json:"id"`
+			Mode   string `json:"mode,omitempty"`
+			TurnID string `json:"turnId,omitempty"`
+		}{ID: p.ID, Mode: res.Mode, TurnID: res.TurnID}, err
+	})
+	methods["threads.stop"] = handle(func(_ context.Context, p threadParams) (any, error) {
+		if p.TurnID != "" {
+			return mutationResult{ID: p.ID, TurnID: p.TurnID}, ui.StopTurn(p.ID, p.TurnID)
+		}
+		return mutationResult{ID: p.ID}, ui.Stop(p.ID)
+	})
+	// threads.handoff は UI 専用。親のメモ作成ターンは codex/pi に限り自動実行する。
+	// 子は下書きで返し、GUI が threads.send で自動送信する（docs/go-ui-contract.md）。
+	methods["threads.handoff"] = handle(func(ctx context.Context, p handoffParams) (any, error) {
+		if !domain.ValidID(p.ID) {
+			return nil, domain.Invalid("スレッド ID が不正です")
+		}
+		return ui.Handoff(ctx, app.UIHandoffParams{
+			ID: p.ID, Provider: p.Provider, Model: p.Model, Effort: p.Effort,
+			Fast: p.Fast, NoMemo: p.NoMemo, Turns: p.Turns,
+			NewChild: p.NewChild, Cancel: p.Cancel, Prompt: p.Prompt,
+		})
+	})
+	methods["threads.answerPermission"] = handle(func(ctx context.Context, p threadParams) (any, error) {
+		if !domain.ValidID(p.TurnID) || p.RequestID == "" || len(p.RequestID) > 256 || p.OptionID == "" {
+			return nil, domain.Invalid("権限の選択肢が不正です")
+		}
+		return mutationResult{ID: p.ID}, ui.Answer(ctx, p.ID, p.TurnID, p.RequestID, p.OptionID)
+	})
+	threadMutation := func(name string, forget bool, op func(*state.Tx, threadParams) error) {
+		methods[name] = handle(func(_ context.Context, p threadParams) (any, error) {
+			err := c.store.Update(func(tx *state.Tx) error { return op(tx, p) })
+			if err == nil && forget {
+				ui.ForgetIdle(p.ID)
+			}
+			return mutationResult{ID: p.ID}, err
+		})
+	}
+	methods["threads.setPermissionMode"] = handle(func(_ context.Context, p threadParams) (any, error) {
+		var forget bool
+		err := c.store.Update(func(tx *state.Tx) error {
+			prev, err := tx.Get(p.ID, nil)
+			if err != nil {
+				return err
+			}
+			if err := tx.SetPermissionMode(p.ID, p.PermissionMode); err != nil {
+				return err
+			}
+			forget = prev.Provider == "agy" && (domain.AgyACPLaunchProfile(prev.PermissionMode) != domain.AgyACPLaunchProfile(p.PermissionMode) ||
+				domain.CanCreateRunDraft(prev.PermissionMode) != domain.CanCreateRunDraft(p.PermissionMode))
+			return nil
+		})
+		if err == nil && forget {
+			ui.ForgetIdle(p.ID)
+		}
+		return mutationResult{ID: p.ID}, err
+	})
+	threadMutation("threads.setTitle", false, func(tx *state.Tx, p threadParams) error {
+		return tx.SetTitle(p.ID, p.Title, time.Now())
+	})
+	methods["threads.archive"] = handle(func(_ context.Context, p struct {
+		ID string `json:"id"`
+	}) (any, error) {
+		if !domain.ValidID(p.ID) {
+			return nil, domain.Invalid("スレッド ID が不正です")
+		}
+		err := c.store.Update(func(tx *state.Tx) error { return tx.SetArchive(p.ID, true, time.Now()) })
+		if err == nil {
+			ui.ForgetIdle(p.ID)
+		}
+		return mutationResult{ID: p.ID}, err
+	})
+	threadMutation("threads.unarchive", false, func(tx *state.Tx, p threadParams) error {
+		return tx.SetArchive(p.ID, false, time.Now())
+	})
+	threadMutation("threads.delete", true, func(tx *state.Tx, p threadParams) error {
+		return tx.Delete(p.ID, time.Now())
+	})
+	methods["projects.add"] = handle(func(_ context.Context, p domain.Project) (any, error) {
+		if strings.TrimSpace(p.Cwd) == "" {
+			return nil, domain.Invalid("cwd が必要です")
+		}
+		project, err := c.store.SaveProject("", p)
+		return mutationResult{ID: project.ID}, err
+	})
+	methods["projects.update"] = handle(func(_ context.Context, p domain.Project) (any, error) {
+		if !domain.ValidID(p.ID) {
+			return nil, domain.Invalid("プロジェクト ID が不正です")
+		}
+		project, err := c.store.SaveProject(p.ID, p)
+		return mutationResult{ID: project.ID}, err
+	})
+	methods["projects.remove"] = handle(func(_ context.Context, p threadParams) (any, error) {
+		if !domain.ValidID(p.ID) {
+			return nil, domain.Invalid("プロジェクト ID が不正です")
+		}
+		return mutationResult{ID: p.ID}, c.store.Update(func(tx *state.Tx) error { _, err := tx.RemoveProject(p.ID); return err })
+	})
+	methods["models.list"] = handle(func(ctx context.Context, p struct{ Refresh bool }) (any, error) {
+		return ui.Lookup.Models(ctx, p.Refresh)
+	})
+	methods["opencodeGo.key.get"] = handle(func(_ context.Context, _ struct{}) (any, error) {
+		return map[string]any{"configured": opencodeGoKeyConfigured(c.store.Root())}, nil
+	})
+	methods["opencodeGo.key.set"] = handle(func(_ context.Context, p struct {
+		APIKey string `json:"apiKey"`
+	}) (any, error) {
+		if len(p.APIKey) > 4096 {
+			return nil, domain.Invalid("API キーが長すぎます")
+		}
+		if err := setOpencodeGoKey(c.store, p.APIKey); err != nil {
+			return nil, err
+		}
+		return map[string]any{"configured": opencodeGoKeyConfigured(c.store.Root())}, nil
+	})
+	methods["approvalSettings.get"] = handle(func(_ context.Context, _ struct{}) (any, error) {
+		return app.ReadApprovalSettings(c.store.Root())
+	})
+	methods["approvalSettings.set"] = handle(func(_ context.Context, p struct {
+		Settings              *app.ApprovalSettings `json:"settings"`
+		PreviousExactCommands []string              `json:"previousExactCommands"`
+	}) (any, error) {
+		if p.Settings == nil || p.Settings.MCP == nil || p.Settings.Commands == nil {
+			return nil, domain.Invalid("MCP とシェルコマンドのルール一覧が必要です")
+		}
+		err := updateApprovalSettings(c.store, func(settings *app.ApprovalSettings) error {
+			if p.Settings.ExactCommands == nil {
+				p.Settings.ExactCommands = settings.ExactCommands
+			} else if p.PreviousExactCommands != nil && !slices.Equal(settings.ExactCommands, p.PreviousExactCommands) {
+				return domain.Invalid("完全一致ルールが更新されました。設定を開き直してください")
+			}
+			*settings = *p.Settings
+			return nil
+		})
+		return struct{}{}, err
+	})
+	methods["approvalSettings.addExactCommands"] = handle(func(_ context.Context, p struct {
+		Commands []string `json:"commands"`
+	}) (any, error) {
+		if len(p.Commands) == 0 {
+			return nil, domain.Invalid("登録するコマンドが必要です")
+		}
+		err := updateApprovalSettings(c.store, func(settings *app.ApprovalSettings) error {
+			for _, command := range p.Commands {
+				if !slices.Contains(settings.ExactCommands, command) {
+					settings.ExactCommands = append(settings.ExactCommands, command)
+				}
+			}
+			return nil
+		})
+		return struct{}{}, err
+	})
+	methods["defaultPermissionModes.get"] = handle(func(_ context.Context, _ struct{}) (any, error) {
+		modes, err := state.ReadDefaultPermissionModes(c.store.Root())
+		if err != nil {
+			return nil, err
+		}
+		return map[string]any{"modes": modes}, nil
+	})
+	methods["defaultPermissionModes.set"] = handle(func(_ context.Context, p struct {
+		Modes map[string]string `json:"modes"`
+	}) (any, error) {
+		if p.Modes == nil {
+			return nil, domain.Invalid("modes が必要です")
+		}
+		modes, err := c.store.SaveDefaultPermissionModes(p.Modes)
+		if err != nil {
+			return nil, err
+		}
+		return map[string]any{"modes": modes}, nil
+	})
+	methods["quota.get"] = handle(func(ctx context.Context, p struct {
+		Tool string `json:"tool"`
+	}) (any, error) {
+		rows, err := ui.Lookup.Quota(ctx, p.Tool)
+		if err != nil {
+			if errors.Is(err, domain.ErrInvalid) {
+				return nil, err
+			}
+			return nil, errQuotaUnavailable
+		}
+		return map[string]any{"rows": rows}, nil
+	})
+	return methods
+}
+
+// addRemoteProjectMethods is installed only on the daemon UI socket.
+func (c *commandLine) addRemoteProjectMethods(methods socketapi.Methods) {
+	methods["remoteProjects.get"] = handle(func(_ context.Context, _ struct{}) (any, error) {
+		return state.RemoteProjectInherit(c.store.Root())
+	})
+	methods["remoteProjects.set"] = handle(func(_ context.Context, p struct {
+		ProjectID string `json:"projectId"`
+		Allow     *bool  `json:"allow"`
+	}) (any, error) {
+		if !domain.ValidID(p.ProjectID) || p.Allow == nil {
+			return nil, domain.Invalid("プロジェクト ID と許可設定が必要です")
+		}
+		if err := c.store.SetRemoteProjectInherit(p.ProjectID, *p.Allow); err != nil {
+			return nil, err
+		}
+		return struct{}{}, nil
+	})
+	methods["mobileNotifications.get"] = handle(func(_ context.Context, _ struct{}) (any, error) {
+		return readMobileNotificationsConfig(c.store.Root())
+	})
+	methods["mobileNotifications.set"] = handle(func(_ context.Context, p mobileNotificationsConfig) (any, error) {
+		return saveMobileNotificationsConfig(c.store, p)
+	})
+}

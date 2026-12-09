@@ -1,0 +1,1003 @@
+package state
+
+import (
+	"crypto/sha256"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"maps"
+	"math"
+	"os"
+	"path/filepath"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+	"unicode/utf8"
+
+	"github.com/3arc-dev/shiori/internal/domain"
+)
+
+type Store struct {
+	root        string
+	machine     string
+	fresh       bool
+	mu          sync.Mutex
+	cached      *Tx
+	snap        *historySnapshot
+	fullReloads int
+	onUpdate    func()
+}
+
+type subagentMemo struct {
+	grouped       map[string][]SubagentRecord
+	err           error
+	diagnostic    string
+	errorReported bool
+}
+
+type Tx struct {
+	subagentMemo *subagentMemo
+	store        *Store
+	history      map[string]historyThread
+	applied      map[string]uint64
+	seq          uint64
+	damaged      error
+	writable     bool
+	Diagnostics  []Diagnostic
+}
+
+type dirStamp struct {
+	exists  bool
+	modNano int64
+	size    int64
+}
+
+type historySnapshot struct {
+	rootStamp   dirStamp
+	draftsStamp dirStamp
+	machines    map[string]dirStamp
+	draftNames  [32]byte
+}
+
+type localThread struct {
+	Metadata          metadata                  `json:"metadata"`
+	UpdatedAt         string                    `json:"updatedAt"`
+	Cwd               string                    `json:"cwd"`
+	AdditionalDirs    []string                  `json:"additionalDirs,omitempty"`
+	PermissionMode    string                    `json:"permissionMode"`
+	ArchivedAt        json.RawMessage           `json:"archivedAt,omitempty"`
+	AvailableCommands []domain.AvailableCommand `json:"availableCommands,omitempty"`
+	Model             *string                   `json:"model"`
+	Effort            json.RawMessage           `json:"effort,omitempty"`
+	Fast              *bool                     `json:"fast,omitempty"`
+	SessionID         *string                   `json:"providerSessionId"`
+	Draft             *domain.Draft             `json:"draft"`
+	Generation        uint64                    `json:"generation"`
+}
+
+func DefaultRoot() (string, error) {
+	if root := os.Getenv("SHIORI_STATE_DIR"); root != "" {
+		return filepath.Abs(root)
+	}
+	base := os.Getenv("XDG_STATE_HOME")
+	if !filepath.IsAbs(base) {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return "", err
+		}
+		base = filepath.Join(home, ".local", "state")
+	}
+	root := filepath.Join(base, "shiori")
+	_, err := os.Lstat(root)
+	if errors.Is(err, os.ErrNotExist) {
+		legacy := filepath.Join(base, "agent-desk")
+		if _, err := os.Lstat(legacy); err == nil {
+			return "", errors.New("旧 agent-desk の状態があります。shiori migrate --from <バックアップ> --to <新ルート> を使ってください")
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return "", err
+		}
+	}
+	return root, nil
+}
+
+func Open(root string) (*Store, error) {
+	root, err := filepath.Abs(root)
+	if err != nil {
+		return nil, err
+	}
+	for _, name := range []string{"threads", "projects.json", "config.json", "server.json", "allowed-commands.json"} {
+		if _, err := os.Lstat(filepath.Join(root, name)); err == nil {
+			return nil, errors.New("旧形式の状態です。shiori migrate --from <バックアップ> --to <新ルート> を使ってください")
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return nil, err
+		}
+	}
+	store := &Store{root: root}
+	err = store.withLock(func() error {
+		var layout struct {
+			Version int `json:"version"`
+		}
+		layoutFile := filepath.Join(root, "layout.json")
+		layoutErr := readJSON(layoutFile, &layout, true)
+		newLayout := errors.Is(layoutErr, os.ErrNotExist)
+		if newLayout {
+			entries, err := os.ReadDir(root)
+			if err != nil {
+				return err
+			}
+			for _, entry := range entries {
+				switch entry.Name() {
+				case "local", "history":
+				default:
+					return errors.New("旧形式または未完了の状態です。shiori migrate --from <バックアップ> --to <新ルート> を使ってください")
+				}
+			}
+		} else if layoutErr != nil || layout.Version != version {
+			return errors.New("layout.json が不正、または未対応のバージョンです")
+		}
+		machineFile := filepath.Join(root, "local", "machine.json")
+		var machine struct {
+			ID string `json:"id"`
+		}
+		machineErr := readJSON(machineFile, &machine, true)
+		if newLayout && errors.Is(machineErr, os.ErrNotExist) {
+			// Never mint a new identity over existing history or local state.
+			for _, dir := range []string{filepath.Join(root, "history"), filepath.Join(root, "local")} {
+				entries, err := os.ReadDir(dir)
+				if err != nil && !errors.Is(err, os.ErrNotExist) {
+					return err
+				}
+				for _, entry := range entries {
+					if filepath.Base(dir) == "local" && entry.Name() == "locks" || strings.HasPrefix(entry.Name(), ".shiori-tmp-") {
+						continue
+					}
+					return errors.New("既存状態の machine.json が欠落しています")
+				}
+			}
+			var err error
+			machine.ID, err = domain.NewID()
+			if err != nil {
+				return err
+			}
+			if err := writeJSON(machineFile, machine, true); err != nil {
+				return err
+			}
+			store.fresh = true
+		} else if machineErr != nil || !domain.ValidMachineID(machine.ID) {
+			return errors.New("machine.json が不正または欠落しています")
+		}
+		store.machine = machine.ID
+		if newLayout {
+			if err := os.MkdirAll(filepath.Join(root, "history", machine.ID), 0700); err != nil {
+				return err
+			}
+			if err := syncDir(filepath.Join(root, "history")); err != nil {
+				return err
+			}
+			layout.Version = version
+			return writeJSON(layoutFile, layout, true)
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return store, nil
+}
+
+func (s *Store) MachineID() string { return s.machine }
+
+// FreshlyCreated reports whether Open minted a new identity for an empty
+// directory instead of finding existing state.
+func (s *Store) FreshlyCreated() bool   { return s.fresh }
+func (s *Store) CompletionFile() string { return filepath.Join(s.root, "events", "completions.jsonl") }
+
+// AppendDaemonLog is called by the daemon while it holds the serve lock.
+func (s *Store) AppendDaemonLog(entry []byte) error {
+	const maxSize = 1 << 20
+	path := filepath.Join(s.root, "local", "daemon.log")
+	file, err := openNoFollow(path, syscall.O_CREAT|syscall.O_WRONLY|syscall.O_APPEND)
+	if err != nil {
+		return err
+	}
+	defer file.Close()
+	info, err := file.Stat()
+	if err != nil {
+		return err
+	}
+	if info.Mode().Perm()&0077 != 0 {
+		return errors.New("デーモンログに所有者以外の権限が設定されています")
+	}
+	if info.Size()+int64(len(entry)) > maxSize {
+		if err := os.Rename(path, path+".1"); err != nil {
+			return err
+		}
+		file, err = openNoFollow(path, syscall.O_CREAT|syscall.O_WRONLY|syscall.O_APPEND)
+		if err != nil {
+			return err
+		}
+		defer file.Close()
+	}
+	_, err = file.Write(entry)
+	return err
+}
+
+func (s *Store) withLock(operation func() error) error {
+	return s.locked(syscall.LOCK_EX, operation)
+}
+
+func (s *Store) locked(mode int, operation func() error) error {
+	dir := filepath.Join(s.root, "local", "locks")
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		return err
+	}
+	file, err := openNoFollow(filepath.Join(dir, "state.lock"), syscall.O_CREAT|syscall.O_RDWR|syscall.O_NONBLOCK)
+	if err != nil {
+		return err
+	}
+	defer file.Close()
+	for {
+		err = syscall.Flock(int(file.Fd()), mode)
+		if err != syscall.EINTR {
+			break
+		}
+	}
+	if err != nil {
+		return err
+	}
+	return operation()
+}
+
+// Read uses a shared filesystem lock; Update serializes writers.
+func (s *Store) Read(operation func(*Tx) error) error {
+	return s.transaction(false, operation)
+}
+
+// SetUpdateObserver installs an in-process notification for committed writes.
+func (s *Store) SetUpdateObserver(observer func()) {
+	s.mu.Lock()
+	s.onUpdate = observer
+	s.mu.Unlock()
+}
+
+func (s *Store) Update(operation func(*Tx) error) error {
+	err := s.transaction(true, operation)
+	if err == nil {
+		s.mu.Lock()
+		observer := s.onUpdate
+		s.mu.Unlock()
+		if observer != nil {
+			observer()
+		}
+	}
+	return err
+}
+
+func (s *Store) transaction(write bool, operation func(*Tx) error) error {
+	mode := syscall.LOCK_SH
+	if write {
+		mode = syscall.LOCK_EX
+	}
+	return s.locked(mode, func() error {
+		s.mu.Lock()
+		if err := s.ensureCache(); err != nil {
+			s.mu.Unlock()
+			return err
+		}
+		snapshot := *s.cached
+		snapshot.Diagnostics = append([]Diagnostic(nil), s.cached.Diagnostics...)
+		snapshot.writable = write
+		tx := &snapshot
+		if write {
+			// Keep the cached read snapshot immutable when the writer
+			// applies an update to its history map.
+			tx.history = maps.Clone(snapshot.history)
+			tx.applied = maps.Clone(snapshot.applied)
+		}
+		s.mu.Unlock()
+		if write && tx.damaged != nil {
+			return fmt.Errorf("自マシンの履歴の書き込みを停止しました: %w", tx.damaged)
+		}
+		err := operation(tx)
+		if write {
+			s.mu.Lock()
+			if err == nil && tx.damaged == nil && len(tx.Diagnostics) == 0 {
+				tx.writable = false
+				tx.subagentMemo = nil
+				if snap, snapErr := s.captureSnapshot(); snapErr == nil {
+					s.cached, s.snap = tx, snap
+				} else {
+					s.cached, s.snap = nil, nil
+				}
+			} else {
+				s.cached, s.snap = nil, nil
+			}
+			s.mu.Unlock()
+		}
+		return err
+	})
+}
+
+const dirStatFreshWindow = 2 * time.Second
+
+func readDirStamp(path string) (dirStamp, error) {
+	info, err := os.Lstat(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return dirStamp{}, nil
+	}
+	if err != nil {
+		return dirStamp{}, err
+	}
+	return dirStamp{exists: true, modNano: info.ModTime().UnixNano(), size: info.Size()}, nil
+}
+
+func (d dirStamp) unchangedAndSettled(prev dirStamp, nowNano int64) bool {
+	if d != prev {
+		return false
+	}
+	if !d.exists {
+		return true
+	}
+	return nowNano-d.modNano > int64(dirStatFreshWindow)
+}
+
+func (s *Store) draftNamesHash() ([32]byte, error) {
+	h := sha256.New()
+	drafts, err := os.ReadDir(filepath.Join(s.root, "local", "threads"))
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return [32]byte{}, err
+	}
+	for _, draft := range drafts {
+		fmt.Fprintf(h, "draft %q\n", draft.Name())
+	}
+	var out [32]byte
+	copy(out[:], h.Sum(nil))
+	return out, nil
+}
+
+func (s *Store) captureSnapshot() (*historySnapshot, error) {
+	root := filepath.Join(s.root, "history")
+	rootStamp, err := readDirStamp(root)
+	if err != nil {
+		return nil, err
+	}
+	draftsStamp, err := readDirStamp(filepath.Join(s.root, "local", "threads"))
+	if err != nil {
+		return nil, err
+	}
+	draftNames, err := s.draftNamesHash()
+	if err != nil {
+		return nil, err
+	}
+	dirs, err := os.ReadDir(root)
+	if err != nil {
+		return nil, err
+	}
+	machines := map[string]dirStamp{}
+	for _, dir := range dirs {
+		if !dir.IsDir() || !domain.ValidMachineID(dir.Name()) {
+			continue
+		}
+		st, err := readDirStamp(filepath.Join(root, dir.Name()))
+		if err != nil {
+			return nil, err
+		}
+		machines[dir.Name()] = st
+	}
+	return &historySnapshot{
+		rootStamp:   rootStamp,
+		draftsStamp: draftsStamp,
+		machines:    machines,
+		draftNames:  draftNames,
+	}, nil
+}
+
+// ensureCache verifies or incrementally updates the in-memory history snapshot
+// while holding s.mu and at least a shared flock on state.lock.
+func (s *Store) ensureCache() error {
+	nowNano := time.Now().UnixNano()
+	if s.cached != nil && s.snap != nil && s.cached.damaged == nil && len(s.cached.Diagnostics) == 0 {
+		if s.fastUnchanged(nowNano) {
+			return nil
+		}
+		if ok, err := s.tryIncremental(nowNano); err != nil {
+			return err
+		} else if ok {
+			return nil
+		}
+	}
+	tx := &Tx{store: s, history: map[string]historyThread{}, applied: map[string]uint64{}}
+	if err := tx.loadHistory(); err != nil {
+		return err
+	}
+	snap, err := s.captureSnapshot()
+	if err != nil {
+		return err
+	}
+	s.cached, s.snap = tx, snap
+	s.fullReloads++
+	return nil
+}
+
+func (s *Store) fastUnchanged(nowNano int64) bool {
+	root := filepath.Join(s.root, "history")
+	rootStamp, err := readDirStamp(root)
+	if err != nil || !rootStamp.unchangedAndSettled(s.snap.rootStamp, nowNano) {
+		return false
+	}
+	draftsStamp, err := readDirStamp(filepath.Join(s.root, "local", "threads"))
+	if err != nil || !draftsStamp.unchangedAndSettled(s.snap.draftsStamp, nowNano) {
+		return false
+	}
+	for machineID, prev := range s.snap.machines {
+		st, err := readDirStamp(filepath.Join(root, machineID))
+		if err != nil || !st.unchangedAndSettled(prev, nowNano) {
+			return false
+		}
+	}
+	return true
+}
+
+func (s *Store) tryIncremental(nowNano int64) (bool, error) {
+	root := filepath.Join(s.root, "history")
+	rootStamp, err := readDirStamp(root)
+	if err != nil {
+		return false, err
+	}
+	draftsStamp, err := readDirStamp(filepath.Join(s.root, "local", "threads"))
+	if err != nil {
+		return false, err
+	}
+	draftNames := s.snap.draftNames
+	if !draftsStamp.unchangedAndSettled(s.snap.draftsStamp, nowNano) {
+		draftNames, err = s.draftNamesHash()
+		if err != nil {
+			return false, err
+		}
+		if draftNames != s.snap.draftNames {
+			return false, nil
+		}
+	}
+	dirs, err := os.ReadDir(root)
+	if err != nil {
+		return false, err
+	}
+	seenMachines := map[string]dirStamp{}
+	for _, dir := range dirs {
+		name := dir.Name()
+		if name == ".stfolder" || strings.HasPrefix(name, ".shiori-tmp-") {
+			continue
+		}
+		if !dir.IsDir() || !domain.ValidMachineID(name) {
+			return false, nil
+		}
+		if _, existed := s.snap.machines[name]; !existed {
+			return false, nil
+		}
+		st, err := readDirStamp(filepath.Join(root, name))
+		if err != nil {
+			return false, err
+		}
+		seenMachines[name] = st
+	}
+	if len(seenMachines) != len(s.snap.machines) {
+		return false, nil
+	}
+	var next *Tx
+	cloneTx := func() *Tx {
+		if next == nil {
+			copied := *s.cached
+			copied.history = maps.Clone(s.cached.history)
+			copied.applied = maps.Clone(s.cached.applied)
+			copied.Diagnostics = append([]Diagnostic(nil), s.cached.Diagnostics...)
+			next = &copied
+		}
+		return next
+	}
+	for machineID, st := range seenMachines {
+		prevStamp := s.snap.machines[machineID]
+		if st.unchangedAndSettled(prevStamp, nowNano) {
+			continue
+		}
+		dir := filepath.Join(root, machineID)
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			return false, nil
+		}
+		prevSeq := s.cached.applied[machineID]
+		var count, maxSeq uint64
+		for _, entry := range entries {
+			name := entry.Name()
+			if strings.HasPrefix(name, ".shiori-tmp-") {
+				continue
+			}
+			if !seqPattern.MatchString(name) {
+				return false, nil
+			}
+			seq, err := strconv.ParseUint(name[:20], 10, 64)
+			if err != nil || seq == 0 {
+				return false, nil
+			}
+			count++
+			if seq > maxSeq {
+				maxSeq = seq
+			}
+		}
+		// Only pure contiguous appends (1..maxSeq with maxSeq >= prevSeq) can be
+		// applied incrementally; gaps, deletions, or conflicts fall back to full replay.
+		if count != maxSeq || maxSeq < prevSeq {
+			return false, nil
+		}
+		if maxSeq == prevSeq {
+			continue
+		}
+		target := cloneTx()
+		own := machineID == s.machine
+		for seq := prevSeq + 1; seq <= maxSeq; seq++ {
+			if ok, _ := target.applySeqFile(dir, machineID, seq, fileName(seq), own); !ok {
+				return false, nil
+			}
+			target.applied[machineID] = seq
+			if own {
+				target.seq = seq
+			}
+		}
+	}
+	if next != nil {
+		s.cached = next
+	}
+	s.snap = &historySnapshot{
+		rootStamp:   rootStamp,
+		draftsStamp: draftsStamp,
+		machines:    seenMachines,
+		draftNames:  draftNames,
+	}
+	return true, nil
+}
+
+func openNoFollow(path string, flag int) (*os.File, error) {
+	fd, err := syscall.Open(path, flag|syscall.O_NOFOLLOW|syscall.O_CLOEXEC|syscall.O_NONBLOCK, 0600)
+	if err != nil {
+		return nil, &os.PathError{Op: "open", Path: path, Err: err}
+	}
+	f := os.NewFile(uintptr(fd), path)
+	info, err := f.Stat()
+	if err != nil || !info.Mode().IsRegular() {
+		f.Close()
+		return nil, errors.New("通常のファイルではありません")
+	}
+	return f, nil
+}
+
+func readFile(path string) ([]byte, error) {
+	f, err := openNoFollow(path, syscall.O_RDONLY)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	return io.ReadAll(f)
+}
+
+func readJSON(path string, result any, strict bool) error {
+	data, err := readFile(path)
+	if err != nil {
+		return err
+	}
+	if !utf8.Valid(data) {
+		return errors.New("UTF-8 の JSON ではありません")
+	}
+	return decodeJSON(data, result, strict)
+}
+
+func decodeJSON(data []byte, result any, strict bool) error {
+	decoder := json.NewDecoder(strings.NewReader(string(data)))
+	decoder.UseNumber()
+	if strict {
+		decoder.DisallowUnknownFields()
+	}
+	if err := decoder.Decode(result); err != nil {
+		return err
+	}
+	if decoder.Decode(new(any)) != io.EOF {
+		return errors.New("JSON の後に余分なデータがあります")
+	}
+	return nil
+}
+
+func writeJSON(path string, value any, immutable bool) error {
+	data, err := marshalLine(value)
+	if err != nil {
+		return err
+	}
+	return writeFile(path, data, immutable)
+}
+
+func marshalLine(value any) ([]byte, error) {
+	data, err := json.Marshal(value)
+	return append(data, '\n'), err
+}
+
+func writeFile(path string, data []byte, immutable bool) error {
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		return err
+	}
+	file, err := os.CreateTemp(dir, ".shiori-tmp-")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(file.Name())
+	_, err = file.Write(data)
+	if err == nil {
+		err = file.Sync()
+	}
+	closeErr := file.Close()
+	if err != nil || closeErr != nil {
+		return errors.Join(err, closeErr)
+	}
+	if immutable {
+		err = publish(file.Name(), path)
+	} else {
+		err = os.Rename(file.Name(), path)
+	}
+	if err != nil {
+		return err
+	}
+	return syncDir(dir)
+}
+
+func syncDir(dir string) error {
+	parent, err := os.Open(dir)
+	if err != nil {
+		return err
+	}
+	defer parent.Close()
+	return parent.Sync()
+}
+
+func removeFile(path string) error {
+	if err := os.Remove(path); err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
+		return err
+	}
+	return syncDir(filepath.Dir(path))
+}
+
+func (tx *Tx) localFile(id string) string {
+	return filepath.Join(tx.store.root, "local", "threads", id+".json")
+}
+
+func (tx *Tx) readLocal(id string) (*localThread, error) {
+	var local localThread
+	err := readJSON(tx.localFile(id), &local, true)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil || !domain.ValidProvider(local.Metadata.Provider) || !domain.ValidRepoKey(local.Metadata.RepoKey) ||
+		!domain.ValidTime(local.Metadata.CreatedAt) || !domain.ValidTime(local.UpdatedAt) || !domain.ValidTimeJSON(local.ArchivedAt) ||
+		!filepath.IsAbs(local.Cwd) || !domain.ValidMode(local.PermissionMode) ||
+		!domain.ValidModel(local.Model) || !domain.ValidEffortJSON(local.Effort) ||
+		!domain.ValidSession(local.Metadata.Provider, local.SessionID) ||
+		(local.Draft != nil && (local.Generation == 0 || !domain.ValidDraft(*local.Draft) ||
+			!domain.ValidAttachments(local.Draft.Attachments) ||
+			local.Draft.Provider != local.Metadata.Provider)) {
+		return nil, fmt.Errorf("ローカルスレッド %s が不正です", id)
+	}
+	for _, dir := range local.AdditionalDirs {
+		if !filepath.IsAbs(dir) {
+			return nil, fmt.Errorf("ローカルスレッド %s の追加ディレクトリが不正です", id)
+		}
+	}
+	return &local, nil
+}
+
+func (tx *Tx) requireWrite() error {
+	if !tx.writable {
+		return domain.ErrReadOnly
+	}
+	if tx.damaged != nil {
+		return tx.damaged
+	}
+	return nil
+}
+
+func (tx *Tx) owned(id string) (historyThread, *localThread, error) {
+	if err := tx.requireWrite(); err != nil {
+		return historyThread{}, nil, err
+	}
+	if !domain.ValidID(id) {
+		return historyThread{}, nil, errors.New("無効なスレッド ID")
+	}
+	h := tx.history[id]
+	if h.deleted {
+		return h, nil, domain.ErrNotFound
+	}
+	if h.thread.ID != "" && h.thread.OwnerMachineID != tx.store.machine {
+		return h, nil, domain.ErrReadOnly
+	}
+	local, err := tx.readLocal(id)
+	if err != nil {
+		return h, nil, err
+	}
+	if local == nil {
+		if h.thread.ID != "" {
+			return h, nil, errors.New("ローカルスレッド設定がありません")
+		}
+		return h, nil, domain.ErrNotFound
+	}
+	return h, local, nil
+}
+
+func (tx *Tx) Get(id string, projects []domain.Project) (domain.Thread, error) {
+	t, err := tx.get(id, projects)
+	if err == nil {
+		tx.applySubagentLinks([]*domain.Thread{&t})
+	}
+	if err != nil {
+		return t, err
+	}
+	if shorts, shortErr := tx.ShortIDs(); shortErr == nil {
+		t.ShortID = shorts[t.ID]
+	}
+	return t, nil
+}
+
+func (tx *Tx) get(id string, projects []domain.Project) (domain.Thread, error) {
+	if !domain.ValidID(id) {
+		return domain.Thread{}, errors.New("無効なスレッド ID")
+	}
+	h := tx.history[id]
+	if h.deleted {
+		return domain.Thread{}, domain.ErrNotFound
+	}
+	t := h.thread
+	if t.ID != "" && t.OwnerMachineID != tx.store.machine {
+		t.ReadOnly = true
+		t.ArchiveExpired = archiveExpired(t, time.Now(), ArchiveDays())
+		for _, project := range projects {
+			if h.repoKey != "" && project.RepoKey == h.repoKey {
+				if t.Cwd != "" {
+					t.Cwd = ""
+					break
+				}
+				t.Cwd = project.Cwd
+			}
+		}
+		return t, nil
+	}
+	local, err := tx.readLocal(id)
+	if err != nil {
+		return t, err
+	}
+	if local == nil && t.ID == "" {
+		return t, domain.ErrNotFound
+	}
+	if local != nil {
+		if t.ID == "" {
+			t = domain.Thread{
+				ID: id, Title: local.Metadata.Title, Provider: local.Metadata.Provider,
+				CreatedAt: local.Metadata.CreatedAt, UpdatedAt: local.UpdatedAt,
+				OwnerMachineID: tx.store.machine, Status: "draft", Turns: []domain.Turn{},
+				ArchivedAt: local.ArchivedAt, AvailableCommands: local.AvailableCommands,
+			}
+		} else if local.Metadata.Provider != t.Provider {
+			t.Provider = local.Metadata.Provider
+			if local.SessionID == nil {
+				t.AvailableCommands = local.AvailableCommands
+			}
+		}
+		t.Cwd, t.AdditionalDirs, t.PermissionMode = local.Cwd, local.AdditionalDirs, local.PermissionMode
+		t.Model, t.Effort, t.Fast, t.ProviderSessionID = local.Model, local.Effort, local.Fast, local.SessionID
+		if local.Draft != nil && local.Generation > h.generation {
+			t.Draft = local.Draft
+			if local.UpdatedAt > t.UpdatedAt {
+				t.UpdatedAt = local.UpdatedAt
+			}
+		}
+	}
+	// ハンドオフの親子リンクはローカル専用ファイルから読み取り時にのみ設定する。
+	from, children, err := tx.handoffLinks(id)
+	if err != nil {
+		return t, err
+	}
+	t.HandoffFrom, t.HandoffTo = from, children
+	// 送信待ちキューもローカル専用ファイルから読み取り時にのみ設定する。
+	queued, err := tx.loadQueue(id)
+	if err != nil {
+		return t, err
+	}
+	t.QueuedMessages = queued
+	// 異常終了からの再開状態もローカル専用ファイルから読み取り時にのみ設定する。
+	recovery, err := tx.crashRecovery(id)
+	if err != nil {
+		return t, err
+	}
+	t.CrashRecovery = recovery
+	if t.Running() {
+		run, err := tx.run(id)
+		if err != nil {
+			return t, err
+		}
+		if run != nil {
+			t.RunnerPID, t.RunnerStartedAt = run.Owner.PID, run.Owner.StartedAt
+		}
+	}
+	return t, nil
+}
+
+func (tx *Tx) List(projects []domain.Project) ([]domain.Thread, error) {
+	ids, err := tx.activeThreadIDs()
+	if err != nil {
+		return nil, err
+	}
+	threads := []domain.Thread{}
+	for _, id := range ids {
+		t, err := tx.get(id, projects)
+		if errors.Is(err, domain.ErrNotFound) {
+			continue
+		}
+		if err != nil {
+			tx.Diagnostics = append(tx.Diagnostics, Diagnostic{MachineID: tx.store.machine, Reason: err.Error()})
+			if t.ID == "" {
+				continue
+			}
+		}
+		threads = append(threads, t)
+	}
+	linked := make([]*domain.Thread, len(threads))
+	for i := range threads {
+		linked[i] = &threads[i]
+	}
+	tx.applySubagentLinks(linked)
+	shorts := domain.ShortIDs(ids)
+	for i := range threads {
+		threads[i].ShortID = shorts[threads[i].ID]
+	}
+	sort.Slice(threads, func(i, j int) bool {
+		if threads[i].UpdatedAt == threads[j].UpdatedAt {
+			return threads[i].ID < threads[j].ID
+		}
+		return threads[i].UpdatedAt > threads[j].UpdatedAt
+	})
+	return threads, nil
+}
+
+func ArchiveDays() float64 {
+	days, err := strconv.ParseFloat(os.Getenv("SHIORI_ARCHIVE_RETENTION_DAYS"), 64)
+	if err != nil || days <= 0 || math.IsNaN(days) || math.IsInf(days, 0) {
+		return 30
+	}
+	return days
+}
+
+func archiveExpired(t domain.Thread, now time.Time, days float64) bool {
+	value := domain.StringValue(t.ArchivedAt)
+	if value == nil || t.Running() {
+		return false
+	}
+	date, err := time.Parse(time.RFC3339Nano, *value)
+	return err == nil && now.Sub(date).Hours()/24 >= days
+}
+
+// 各プロジェクト（cwd 単位）で「最新 5 セッション」または「24 時間以内に更新」の
+// どちらも満たさないスレッドを自動アーカイブする。
+const (
+	AutoArchiveKeep  = 5
+	AutoArchiveHours = 24 * time.Hour
+)
+
+func (tx *Tx) AutoArchive(now time.Time) error {
+	threads, err := tx.List(nil)
+	if err != nil {
+		return err
+	}
+	// List は UpdatedAt の降順なので、各 cwd グループで先頭から数えた順が新しさの順。
+	seen := map[string]int{}
+	var failures []error
+	for _, t := range threads {
+		if t.Running() || t.ReadOnly || domain.StringValue(t.ArchivedAt) != nil || len(t.QueuedMessages) > 0 {
+			continue
+		}
+		if seen[t.Cwd] < AutoArchiveKeep {
+			seen[t.Cwd]++
+			continue
+		}
+		updated, err := time.Parse(time.RFC3339Nano, t.UpdatedAt)
+		if err != nil || now.Sub(updated) < AutoArchiveHours {
+			continue
+		}
+		if err := tx.SetArchive(t.ID, true, now); err != nil {
+			failures = append(failures, fmt.Errorf("スレッド %s の自動アーカイブ: %w", t.ID, err))
+		}
+	}
+	return errors.Join(failures...)
+}
+
+func (tx *Tx) Sweep(now time.Time, days float64) error {
+	threads, err := tx.List(nil)
+	if err != nil {
+		return err
+	}
+	var failures []error
+	for _, t := range threads {
+		if !t.ReadOnly && archiveExpired(t, now, days) {
+			if err := tx.Delete(t.ID, now); err != nil {
+				failures = append(failures, fmt.Errorf("スレッド %s の期限処理: %w", t.ID, err))
+			}
+		}
+	}
+	return errors.Join(failures...)
+}
+
+func (tx *Tx) SetArchive(id string, archive bool, now time.Time) error {
+	h, local, err := tx.owned(id)
+	if err != nil {
+		return err
+	}
+	if h.thread.Running() {
+		return domain.ErrConflict
+	}
+	at := domain.Timestamp(now)
+	var archived = h.thread.ArchivedAt
+	if h.thread.ID == "" {
+		archived = local.ArchivedAt
+	}
+	if archive && domain.StringValue(archived) != nil {
+		return nil
+	}
+	item := change{Kind: "unarchive"}
+	if archive {
+		item = change{Kind: "archive", Value: &at}
+	}
+	if h.thread.ID != "" {
+		if err := tx.append(id, at, item); err != nil {
+			return err
+		}
+		if archive {
+			return tx.clearCrashRecovery(id)
+		}
+		return nil
+	}
+	local.ArchivedAt = json.RawMessage("null")
+	if archive {
+		local.ArchivedAt = domain.StringJSON(at)
+	}
+	local.UpdatedAt = at
+	if err := writeJSON(tx.localFile(id), local, false); err != nil {
+		return err
+	}
+	if archive {
+		return tx.clearCrashRecovery(id)
+	}
+	return nil
+}
+
+func (tx *Tx) Delete(id string, now time.Time) error {
+	h, _, err := tx.owned(id)
+	if err != nil {
+		return err
+	}
+	if h.thread.Running() {
+		return domain.ErrConflict
+	}
+	if h.thread.ID != "" {
+		if err := tx.append(id, domain.Timestamp(now), change{Kind: "delete"}); err != nil {
+			return err
+		}
+	}
+	if err := removeFile(tx.queueFile(id)); err != nil {
+		return err
+	}
+	if err := removeFile(tx.crashRecoveryFile(id)); err != nil {
+		return err
+	}
+	return removeFile(tx.localFile(id))
+}
+
+func (s *Store) Root() string { return s.root }

@@ -1,0 +1,95 @@
+import XCTest
+import ShioriShared
+@testable import ShioriIOS
+
+final class InboxFilterTests: XCTestCase {
+    private func makeThread(
+        id: String,
+        shortId: String? = nil,
+        title: String = "Fix bug",
+        project: ProjectRef? = ProjectRef(id: "p1", name: "Shiori"),
+        status: ThreadStatus = .idle,
+        archivedAt: String? = nil,
+        runningTools: [AgentEventItem]? = nil,
+        thinkingSince: String? = nil,
+        handoffFrom: String? = nil,
+        handoffTo: [String]? = nil,
+        subagentFrom: String? = nil,
+        subagentTo: [SubagentLink]? = nil
+    ) -> ThreadItem {
+        var item = ThreadItem(
+            id: id,
+            shortId: shortId,
+            title: title,
+            provider: .codex,
+            cwd: "/tmp",
+            createdAt: "2026-01-01T00:00:00Z",
+            updatedAt: "2026-01-01T00:00:00Z",
+            status: status,
+            archivedAt: archivedAt,
+            project: project,
+            handoffFrom: handoffFrom,
+            handoffTo: handoffTo,
+            subagentFrom: subagentFrom,
+            subagentTo: subagentTo
+        )
+        item.runningTools = runningTools
+        item.thinkingSince = thinkingSince
+        return item
+    }
+
+    func testMatchesTitleProjectShortIDAndArchiveScope() {
+        let active = makeThread(id: "thread-alpha", shortId: "a3", title: "Inbox 検索対応")
+        let archived = makeThread(id: "thread-beta", shortId: "b7", title: "古い作業", archivedAt: "2026-01-02T00:00:00Z")
+
+        XCTAssertTrue(InboxFilter.matches(active, query: "検索", projectID: "", scope: .active))
+        XCTAssertTrue(InboxFilter.matches(active, query: "shiori", projectID: "", scope: .active))
+        XCTAssertTrue(InboxFilter.matches(active, query: "#A3", projectID: "", scope: .active))
+        XCTAssertFalse(InboxFilter.matches(active, query: "#b7", projectID: "", scope: .active))
+        XCTAssertFalse(InboxFilter.matches(active, query: "", projectID: "", scope: .archived))
+
+        XCTAssertFalse(InboxFilter.matches(archived, query: "", projectID: "", scope: .active))
+        XCTAssertTrue(InboxFilter.matches(archived, query: "#b7", projectID: "", scope: .archived))
+    }
+
+    func testRunningSummaryPrefersRunningToolAndFallsBackToThinking() {
+        let tool = AgentEventItem(
+            type: "tool",
+            name: "exec_command",
+            input: .object(["command": .string("swift test")]),
+            status: "running"
+        )
+        let runningToolThread = makeThread(id: "t1", status: .running, runningTools: [tool])
+        XCTAssertEqual(InboxFilter.runningSummary(for: runningToolThread), "swift test")
+
+        let thinkingThread = makeThread(id: "t2", status: .running, thinkingSince: "2026-01-01T00:00:00Z")
+        XCTAssertEqual(InboxFilter.runningSummary(for: thinkingThread), "思考中...")
+    }
+
+    func testConfirmedErrorMovesToRecentWithoutDismissingPermissions() {
+        XCTAssertEqual(InboxSection(status: .error, errorConfirmed: false), .attention)
+        XCTAssertEqual(InboxSection(status: .error, errorConfirmed: true), .recent)
+        XCTAssertEqual(InboxSection(status: .waitingPermission, errorConfirmed: true), .attention)
+        XCTAssertEqual(InboxSection(status: .needsPermission, errorConfirmed: true), .attention)
+    }
+
+    func testRelatedThreadLinksResolveParentAndChildren() {
+        let parent = makeThread(id: "parent-1", shortId: "p1", title: "親タスク", status: .running)
+        let child = makeThread(id: "child-1", shortId: "c1", title: "子タスク", status: .idle)
+        let handoff = makeThread(id: "handoff-1", shortId: "h1", title: "引継先", archivedAt: "2026-01-02T00:00:00Z")
+        let current = makeThread(
+            id: "cur-1",
+            shortId: "x1",
+            title: "現在",
+            handoffTo: [handoff.id],
+            subagentFrom: parent.id,
+            subagentTo: [SubagentLink(threadId: child.id, parentTurnId: "turn-1")]
+        )
+
+        let links = RelatedThreadLink.links(for: current, in: [parent, child, handoff, current])
+        XCTAssertEqual(links.map(\.kind), [.subagentParent, .subagentChild, .handoffChild])
+        XCTAssertEqual(links.map(\.threadID), ["parent-1", "child-1", "handoff-1"])
+        XCTAssertEqual(links[0].title, "親タスク")
+        XCTAssertTrue(links[2].isArchived)
+    }
+}

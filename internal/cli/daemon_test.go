@@ -1,0 +1,176 @@
+package cli
+
+import (
+	"context"
+	"encoding/binary"
+	"encoding/json"
+	"encoding/xml"
+	"io"
+	"net"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/3arc-dev/shiori/internal/state"
+)
+
+func TestDaemonSocketBoundariesAndCommittedNotifications(t *testing.T) {
+	root, err := os.MkdirTemp("/tmp", "shiori-daemon-test-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(root)
+	t.Setenv("SHIORI_STATE_DIR", root)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- Run(ctx, []string{"daemon"}, nil, io.Discard, io.Discard) }()
+	defer func() {
+		cancel()
+		select {
+		case err := <-done:
+			if err != nil {
+				t.Error(err)
+			}
+		case <-time.After(10 * time.Second):
+			t.Error("daemon did not stop")
+		}
+	}()
+	var ui net.Conn
+	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); {
+		ui, err = net.Dial("unix", filepath.Join(root, "local/run/ui.sock"))
+		if err == nil {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ui.Close()
+	diagnostics, err := os.ReadFile(filepath.Join(root, "local/daemon.log"))
+	if err != nil || !strings.Contains(string(diagnostics), "新しい状態ディレクトリを作成しました") {
+		t.Fatalf("daemon diagnostic was not persisted with stderr discarded: %q, %v", diagnostics, err)
+	}
+	call := func(c net.Conn, method string, params any) map[string]json.RawMessage {
+		t.Helper()
+		b, _ := json.Marshal(map[string]any{"v": 1, "id": 1, "method": method, "params": params})
+		_ = c.SetDeadline(time.Now().Add(4 * time.Second))
+		if err := binary.Write(c, binary.BigEndian, uint32(len(b))); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := c.Write(b); err != nil {
+			t.Fatal(err)
+		}
+		var n uint32
+		if err := binary.Read(c, binary.BigEndian, &n); err != nil {
+			t.Fatal(err)
+		}
+		body := make([]byte, n)
+		if _, err := io.ReadFull(c, body); err != nil {
+			t.Fatal(err)
+		}
+		var result map[string]json.RawMessage
+		if err := json.Unmarshal(body, &result); err != nil {
+			t.Fatal(err)
+		}
+		return result
+	}
+	read, err := net.Dial("unix", filepath.Join(root, "local/run/shiori.sock"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer read.Close()
+	denied := call(read, "threads.createDraft", map[string]any{})
+	if !json.Valid(denied["error"]) || string(denied["error"]) == "null" {
+		t.Fatalf("read socket accepted mutation: %s", denied)
+	}
+	for _, method := range []string{"remoteProjects.get", "remoteProjects.set"} {
+		if reply := call(read, method, map[string]any{}); !json.Valid(reply["error"]) || string(reply["error"]) == "null" {
+			t.Fatalf("read socket accepted %s: %s", method, reply)
+		}
+	}
+	if reply := call(ui, "remoteProjects.get", map[string]any{}); reply["error"] != nil {
+		t.Fatalf("UI socket get: %s", reply)
+	}
+	result := call(ui, "threads.createDraft", map[string]any{"cwd": root, "draft": map[string]any{"provider": "pi", "prompt": "first"}})
+	var draft mutationResult
+	if err := json.Unmarshal(result["result"], &draft); err != nil || draft.ID == "" {
+		t.Fatalf("create: %s %v", result, err)
+	}
+	wait := call(ui, "ui.waitChanges", map[string]any{"generation": 0})
+	var change struct {
+		Generation uint64 `json:"generation"`
+	}
+	if err := json.Unmarshal(wait["result"], &change); err != nil || change.Generation == 0 {
+		t.Fatalf("committed write not signalled: %s %v", wait, err)
+	}
+	params := map[string]any{"id": draft.ID, "expectedDraftGeneration": draft.DraftGeneration, "draft": map[string]any{"provider": "pi", "prompt": "second"}}
+	if reply := call(ui, "threads.saveDraft", params); reply["error"] != nil {
+		t.Fatalf("save: %s", reply)
+	}
+	listed := call(ui, "threads.list", nil)
+	var summaries []struct {
+		ID              string          `json:"id"`
+		DraftGeneration uint64          `json:"draftGeneration"`
+		HasDraft        bool            `json:"hasDraft"`
+		Draft           json.RawMessage `json:"draft"`
+	}
+	if err := json.Unmarshal(listed["result"], &summaries); err != nil || len(summaries) != 1 || summaries[0].DraftGeneration <= draft.DraftGeneration || !summaries[0].HasDraft || len(summaries[0].Draft) != 0 {
+		t.Fatalf("list draft metadata: %s, %v", listed["result"], err)
+	}
+	if reply := call(ui, "threads.saveDraft", params); !json.Valid(reply["error"]) {
+		t.Fatalf("stale save accepted: %s", reply)
+	}
+	if reply := call(ui, "threads.stop", map[string]any{"id": draft.ID}); !json.Valid(reply["error"]) {
+		t.Fatalf("stop without turn accepted: %s", reply)
+	}
+}
+
+func TestDaemonStderrRotatesPrivateLog(t *testing.T) {
+	store, err := state.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(store.Root(), "local", "daemon.log")
+	const limit = 1 << 20
+	if err := os.WriteFile(path, []byte(strings.Repeat("x", limit)), 0600); err != nil {
+		t.Fatal(err)
+	}
+	var stderr strings.Builder
+	writer := &daemonStderr{store: store, out: &stderr}
+	const message = "turnId=t1: 終了処理に失敗しました\n"
+	if _, err := io.WriteString(writer, message); err != nil || stderr.String() != message {
+		t.Fatalf("stderr = %q, err = %v", stderr.String(), err)
+	}
+	previous, err := os.Stat(path + ".1")
+	if err != nil || previous.Size() != limit || previous.Mode().Perm() != 0600 {
+		t.Fatalf("previous log = %v, err = %v", previous, err)
+	}
+	current, err := os.Stat(path)
+	if err != nil || current.Mode().Perm() != 0600 {
+		t.Fatalf("current log = %v, err = %v", current, err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	timestamp, logMessage, _ := strings.Cut(string(data), " ")
+	if _, err := time.Parse(time.RFC3339Nano, timestamp); err != nil || !strings.Contains(logMessage, strings.TrimSpace(message)) {
+		t.Fatalf("current log = %q, err = %v", data, err)
+	}
+}
+
+func TestDaemonPlistPinsEnvironmentAndEscapesValues(t *testing.T) {
+	data := daemonPlist("/tmp/a&b/shiori", "/tmp/home", map[string]string{"PATH": "/bin:/tmp/a&b", "SHIORI_STATE_DIR": "/tmp/state"})
+	var node any
+	if err := xml.Unmarshal(data, &node); err != nil {
+		t.Fatal(err)
+	}
+	for _, value := range []string{"/tmp/a&amp;b/shiori", "/bin:/tmp/a&amp;b", "<key>SuccessfulExit</key><false/>", "<key>ExitTimeOut</key><integer>20</integer>", "<key>SHIORI_STATE_DIR</key>"} {
+		if !strings.Contains(string(data), value) {
+			t.Errorf("missing %s in plist", value)
+		}
+	}
+}

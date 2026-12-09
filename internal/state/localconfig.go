@@ -1,0 +1,176 @@
+package state
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+
+	"github.com/3arc-dev/shiori/internal/domain"
+)
+
+// UpdateLocalConfig rewrites machine-local settings without changing history.
+func (s *Store) UpdateLocalConfig(update func(map[string]json.RawMessage) error) error {
+	return s.withLock(func() error {
+		path := filepath.Join(s.root, "local", "config.json")
+		config := map[string]json.RawMessage{}
+		if err := readJSON(path, &config, false); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return fmt.Errorf("local/config.json の解析に失敗しました: %w", err)
+		}
+		if config == nil {
+			config = map[string]json.RawMessage{}
+		}
+		if err := update(config); err != nil {
+			return err
+		}
+		data, err := json.MarshalIndent(config, "", "  ")
+		if err != nil {
+			return err
+		}
+		return writeFile(path, append(data, '\n'), false)
+	})
+}
+
+// ReadDefaultPermissionModes reads per-provider default permission modes from
+// local/config.json. Only valid non-dangerous non-inherit entries are returned.
+func ReadDefaultPermissionModes(root string) (map[string]string, error) {
+	modes := map[string]string{}
+	data, err := os.ReadFile(filepath.Join(root, "local", "config.json"))
+	if errors.Is(err, os.ErrNotExist) {
+		return modes, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("既定の権限モード設定を読めません: %w", err)
+	}
+	var config struct {
+		DefaultPermissionModes map[string]string `json:"defaultPermissionModes"`
+	}
+	if err := json.Unmarshal(data, &config); err != nil {
+		return nil, fmt.Errorf("local/config.json の既定の権限モード設定を解析できません: %w", err)
+	}
+	for provider, mode := range config.DefaultPermissionModes {
+		if domain.ValidDefaultPermissionMode(provider, mode) && mode != domain.DefaultPermissionMode(provider) {
+			modes[provider] = mode
+		}
+	}
+	return modes, nil
+}
+
+// SaveDefaultPermissionModes validates and saves per-provider default
+// permission modes to local/config.json. Empty or "inherit" clears an override.
+func (s *Store) SaveDefaultPermissionModes(input map[string]string) (map[string]string, error) {
+	normalized := map[string]string{}
+	for provider, mode := range input {
+		if !domain.ValidProvider(provider) {
+			return nil, domain.Invalid(fmt.Sprintf("不明なプロバイダです: %s", provider))
+		}
+		if mode == "" || mode == domain.DefaultPermissionMode(provider) {
+			continue
+		}
+		if domain.DangerousPermissionMode(mode) {
+			return nil, domain.Invalid(fmt.Sprintf("%s の危険モード (%s) は既定値に設定できません", provider, mode))
+		}
+		if !domain.ValidDefaultPermissionMode(provider, mode) {
+			return nil, domain.Invalid(fmt.Sprintf("%s の既定の権限モードが不正です: %s", provider, mode))
+		}
+		normalized[provider] = mode
+	}
+	err := s.UpdateLocalConfig(func(config map[string]json.RawMessage) error {
+		if len(normalized) == 0 {
+			delete(config, "defaultPermissionModes")
+			return nil
+		}
+		data, err := json.Marshal(normalized)
+		if err != nil {
+			return err
+		}
+		config["defaultPermissionModes"] = data
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return normalized, nil
+}
+
+func (tx *Tx) defaultPermissionMode(provider string) string {
+	modes, err := ReadDefaultPermissionModes(tx.store.root)
+	if err != nil {
+		return domain.DefaultPermissionMode(provider)
+	}
+	if mode, ok := modes[provider]; ok && domain.ValidDefaultPermissionMode(provider, mode) {
+		return mode
+	}
+	return domain.DefaultPermissionMode(provider)
+}
+
+// RemoteProjectInherit returns explicit opt-ins, without exposing other local settings.
+func RemoteProjectInherit(root string) (map[string]bool, error) {
+	result := map[string]bool{}
+	data, err := os.ReadFile(filepath.Join(root, "local", "config.json"))
+	if errors.Is(err, os.ErrNotExist) {
+		return result, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var config struct {
+		RemoteProjects map[string]struct {
+			Allow bool `json:"remoteAllowInherit"`
+		} `json:"remoteProjects"`
+	}
+	if err := json.Unmarshal(data, &config); err != nil {
+		return nil, err
+	}
+	for id, project := range config.RemoteProjects {
+		if project.Allow {
+			result[id] = true
+		}
+	}
+	return result, nil
+}
+
+func (s *Store) SetRemoteProjectInherit(id string, allow bool) error {
+	return s.UpdateLocalConfig(func(config map[string]json.RawMessage) error {
+		projects, err := (&Tx{store: s}).Projects()
+		if err != nil {
+			return err
+		}
+		found := false
+		for _, p := range projects {
+			if p.ID == id {
+				found = true
+				break
+			}
+		}
+		if !found {
+			return domain.NotFound("登録済みプロジェクトが見つかりません")
+		}
+		entries := map[string]json.RawMessage{}
+		if raw, ok := config["remoteProjects"]; ok {
+			if err := json.Unmarshal(raw, &entries); err != nil {
+				return err
+			}
+			if entries == nil {
+				entries = map[string]json.RawMessage{}
+			}
+		}
+		fields := map[string]json.RawMessage{}
+		if raw, ok := entries[id]; ok {
+			if err := json.Unmarshal(raw, &fields); err != nil {
+				return err
+			}
+			if fields == nil {
+				fields = map[string]json.RawMessage{}
+			}
+		}
+		fields["remoteAllowInherit"], _ = json.Marshal(allow)
+		entries[id], err = json.Marshal(fields)
+		if err != nil {
+			return err
+		}
+		config["remoteProjects"], err = json.Marshal(entries)
+		return err
+	})
+}

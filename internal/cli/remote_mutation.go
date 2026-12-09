@@ -1,0 +1,97 @@
+package cli
+
+import (
+	"context"
+	"encoding/json"
+
+	"github.com/3arc-dev/shiori/internal/app"
+	"github.com/3arc-dev/shiori/internal/domain"
+	"github.com/3arc-dev/shiori/internal/socketapi"
+)
+
+// remoteMutationMethods restricts inputs before invoking the same transactions as the desktop.
+func (c *commandLine) remoteMutationMethods(ui *app.UI, methods socketapi.Methods) socketapi.Methods {
+	invalid := func() (any, *socketapi.Error) {
+		return nil, &socketapi.Error{Code: "invalid_params", Message: "params の項目が不正です"}
+	}
+	draft := func(existing bool) socketapi.Handler {
+		next := c.draftMethod(ui, existing, true)
+		return func(ctx context.Context, raw json.RawMessage) (any, *socketapi.Error) {
+			var fields map[string]json.RawMessage
+			var p draftParams
+			if json.Unmarshal(raw, &fields) != nil || json.Unmarshal(raw, &p) != nil {
+				return invalid()
+			}
+			for field := range fields {
+				switch field {
+				case "draft":
+				case "id", "expectedDraftGeneration", "preserveAttachments":
+					if !existing {
+						return invalid()
+					}
+				case "projectId":
+					if existing {
+						return invalid()
+					}
+				default:
+					return invalid()
+				}
+			}
+			if existing {
+				if p.ExpectedDraftGeneration == nil {
+					return invalid()
+				}
+			} else if p.ProjectID == "" {
+				return invalid()
+			}
+			return next(ctx, raw)
+		}
+	}
+	return socketapi.Methods{
+		"threads.enqueue": handle(func(_ context.Context, p struct {
+			ID     string `json:"id"`
+			TurnID string `json:"turnId"`
+			Prompt string `json:"prompt"`
+		}) (any, error) {
+			if !domain.ValidID(p.ID) || !domain.ValidID(p.TurnID) {
+				return nil, domain.Invalid("ターン ID が必要です")
+			}
+			msg, err := ui.EnqueueRemote(p.ID, p.TurnID, p.Prompt)
+			return struct {
+				ID        string `json:"id"`
+				MessageID string `json:"messageId,omitempty"`
+			}{p.ID, msg.ID}, err
+		}),
+		"threads.createDraft": draft(false),
+		"threads.saveDraft":   draft(true),
+		"threads.archive":     methods["threads.archive"],
+		"threads.send": handle(func(_ context.Context, p struct {
+			ID              string  `json:"id"`
+			DraftGeneration *uint64 `json:"draftGeneration"`
+		}) (any, error) {
+			if !domain.ValidID(p.ID) || p.DraftGeneration == nil || *p.DraftGeneration == 0 {
+				return nil, domain.Invalid("下書き世代が必要です")
+			}
+			turn, err := ui.SendRemote(p.ID, *p.DraftGeneration)
+			return mutationResult{ID: p.ID, TurnID: turn}, err
+		}),
+		"threads.stop": handle(func(_ context.Context, p struct {
+			ID     string `json:"id"`
+			TurnID string `json:"turnId"`
+		}) (any, error) {
+			if !domain.ValidID(p.ID) || !domain.ValidID(p.TurnID) {
+				return nil, domain.Invalid("ターン ID が必要です")
+			}
+			return mutationResult{ID: p.ID, TurnID: p.TurnID}, ui.StopTurn(p.ID, p.TurnID)
+		}),
+		"threads.answerPermission": func(ctx context.Context, raw json.RawMessage) (any, *socketapi.Error) {
+			result, err := methods["threads.answerPermission"](ctx, raw)
+			if err != nil {
+				return result, err
+			}
+			var p threadParams
+			_ = json.Unmarshal(raw, &p)
+			return mutationResult{ID: p.ID, TurnID: p.TurnID}, nil
+		},
+	}
+}

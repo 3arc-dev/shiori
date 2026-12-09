@@ -1,0 +1,417 @@
+import Darwin
+import Foundation
+import XCTest
+import ShioriCore
+import Vision
+@testable import ShioriApp
+
+private let testPairingURI = "shiori-pair://v1?url=https%3A%2F%2F100.64.0.1%3A4318&pin=TEST-PIN&code=TEST-CODE"
+
+private actor StubTransport: RPCTransport {
+    var requests: [[String: Any]] = []
+    let pairingDisabled: Bool
+    init(pairingDisabled: Bool = false) { self.pairingDisabled = pairingDisabled }
+
+    func send(requestBody: Data) async throws -> Data {
+        let request = try JSONSerialization.jsonObject(with: requestBody) as! [String: Any]
+        requests.append(request)
+        let id = request["id"]!
+        let method = request["method"] as! String
+        let result: Any
+        if method == "threads.list" {
+            result = [Any]()
+        } else if method == "remote.pair" && pairingDisabled {
+            return try JSONSerialization.data(withJSONObject: [
+                "v": 1, "id": id, "error": ["code": "remote_disabled", "message": "disabled"]
+            ])
+        } else if method == "remote.pair" || method == "remote.enableAndPair" {
+            result = ["uri": testPairingURI]
+        } else if method == "threads.saveDraft" {
+            result = ["id": "t", "draftGeneration": 7]
+        } else {
+            result = ["id": "t", "title": "T", "provider": "codex", "updatedAt": "now", "status": "draft", "draftGeneration": 9, "turns": []]
+        }
+        return try JSONSerialization.data(withJSONObject: ["v": 1, "id": id, "result": result])
+    }
+    func close() {}
+    func savedGeneration() -> UInt64? { (requests.first?["params"] as? [String: Any])?["expectedDraftGeneration"] as? UInt64 }
+    func sentEmptyParams() -> Bool { (requests.first?["params"] as? [String: Any])?.isEmpty == true }
+    func methods() -> [String] { requests.compactMap { $0["method"] as? String } }
+}
+
+private actor ThreadSummaryTransport: RPCTransport {
+    private var finishedTurnCount = 1
+    private var status = "idle"
+
+    func update(finishedTurnCount: Int, status: String = "idle") {
+        self.finishedTurnCount = finishedTurnCount
+        self.status = status
+    }
+
+    func send(requestBody: Data) async throws -> Data {
+        let request = try JSONSerialization.jsonObject(with: requestBody) as! [String: Any]
+        let thread: [String: Any] = [
+            "id": "t", "title": "T", "provider": "codex", "status": status,
+            "updatedAt": "now", "finishedTurnCount": finishedTurnCount,
+        ]
+        return try JSONSerialization.data(withJSONObject: ["v": 1, "id": request["id"]!, "result": [thread]])
+    }
+
+    func close() {}
+}
+
+private actor DelayedDraftSaveTransport: RPCTransport {
+    private let firstSaveCommitted: XCTestExpectation
+    private let turnStarted: XCTestExpectation
+    private var firstSaveReply: CheckedContinuation<Void, Never>?
+    private var generation: UInt64 = 0
+    private var prompt: String?
+    private(set) var sentPrompts: [String] = []
+
+    init(firstSaveCommitted: XCTestExpectation, turnStarted: XCTestExpectation) {
+        self.firstSaveCommitted = firstSaveCommitted
+        self.turnStarted = turnStarted
+    }
+
+    func releaseFirstSaveReply() {
+        firstSaveReply?.resume()
+        firstSaveReply = nil
+    }
+
+    func close() {
+        releaseFirstSaveReply()
+    }
+
+    func send(requestBody: Data) async throws -> Data {
+        let request = try JSONSerialization.jsonObject(with: requestBody) as! [String: Any]
+        let params = request["params"] as! [String: Any]
+        var response: [String: Any] = ["v": 1, "id": request["id"]!]
+        switch request["method"] as! String {
+        case "threads.saveDraft":
+            if params["expectedDraftGeneration"] as? UInt64 == generation {
+                generation += 1
+                prompt = (params["draft"] as? [String: Any])?["prompt"] as? String
+                response["result"] = ["id": "t", "draftGeneration": generation]
+                if generation == 1 {
+                    await withCheckedContinuation { continuation in
+                        firstSaveReply = continuation
+                        firstSaveCommitted.fulfill()
+                    }
+                }
+            } else {
+                response["error"] = ["code": "conflict", "message": "下書きの世代が一致しません"]
+            }
+        case "threads.send":
+            if params["draftGeneration"] as? UInt64 == generation, let prompt {
+                sentPrompts.append(prompt)
+                response["result"] = ["id": "t", "turnId": "turn"]
+                turnStarted.fulfill()
+            } else {
+                response["error"] = ["code": "conflict", "message": "下書きの世代が一致しません"]
+            }
+        default:
+            let thread: [String: Any] = ["id": "t", "title": "T", "provider": "codex", "cwd": "/tmp", "createdAt": "now", "updatedAt": "now", "status": "idle", "draftGeneration": generation, "turns": []]
+            response["result"] = request["method"] as? String == "threads.get" ? thread : [thread]
+        }
+        return try JSONSerialization.data(withJSONObject: response)
+    }
+}
+
+private actor ExternalDraftTransport: RPCTransport {
+    var generation = 1
+    var prompt = "first"
+    func change(_ next: Int, _ text: String) { generation = next; prompt = text }
+    private var savedPrompts: [String] = []
+    func saves() -> [String] { savedPrompts }
+    func close() {}
+    func send(requestBody: Data) async throws -> Data {
+        let request = try JSONSerialization.jsonObject(with: requestBody) as! [String: Any]
+        let method = request["method"] as! String
+        let params = request["params"] as? [String: Any] ?? [:]
+        if method == "threads.saveDraft" {
+            guard params["expectedDraftGeneration"] as? Int == generation else {
+                return try JSONSerialization.data(withJSONObject: ["v": 1, "id": request["id"]!, "error": ["code": "conflict", "message": "conflict"]])
+            }
+            prompt = (params["draft"] as? [String: Any])?["prompt"] as? String ?? ""
+            savedPrompts.append(prompt)
+            generation += 1
+            return try JSONSerialization.data(withJSONObject: ["v": 1, "id": request["id"]!, "result": ["id": "t", "draftGeneration": generation]])
+        }
+        if method == "threads.get", params["id"] as? String == "other" {
+            return try JSONSerialization.data(withJSONObject: ["v": 1, "id": request["id"]!, "result": ["id": "other", "title": "Other", "provider": "codex", "updatedAt": "now", "status": "idle", "turns": []]])
+        }
+        var thread: [String: Any] = ["id": "t", "title": "T", "provider": "codex", "cwd": "/tmp", "updatedAt": "now", "status": "idle", "draftGeneration": generation, "hasDraft": true]
+        if method == "threads.get" {
+            thread["draft"] = ["prompt": prompt, "provider": "codex"]
+            thread["turns"] = []
+        }
+        let other: [String: Any] = ["id": "other", "title": "Other", "provider": "codex", "updatedAt": "now", "status": "idle", "draftGeneration": 0, "hasDraft": false]
+        let result: Any = method == "threads.list" ? [thread, other] : thread
+        return try JSONSerialization.data(withJSONObject: ["v": 1, "id": request["id"]!, "result": result])
+    }
+}
+
+final class SharedTransportTests: XCTestCase {
+    @MainActor
+    func testUnreadRepliesUseFinishedTurnCountAndPersistReadPosition() async throws {
+        let suite = "shiori.tests.unread.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let transport = ThreadSummaryTransport()
+        let api = APIClient(transport: transport)
+        let store = AppStore(defaults: defaults, api: api)
+
+        await store.refreshList()
+        let initial = try XCTUnwrap(store.threads.first)
+        XCTAssertFalse(store.isThreadUnread(initial))
+
+        // A turn that starts and finishes between list updates still becomes unread.
+        await transport.update(finishedTurnCount: 2)
+        await store.refreshList()
+        let unread = try XCTUnwrap(store.threads.first)
+        XCTAssertTrue(store.isThreadUnread(unread))
+        let reopened = AppStore(defaults: defaults, api: api)
+        await reopened.refreshList()
+        XCTAssertTrue(reopened.isThreadUnread(try XCTUnwrap(reopened.threads.first)))
+
+        // The selected detail can already include a new, unfinished turn.
+        var detail = unread
+        detail.finishedTurnCount = nil
+        detail.turns = ["completed", "completed", "running"].enumerated().map { index, status in
+            TurnItem(id: "turn-\(index)", prompt: "", sentAt: "now", events: [], status: status)
+        }
+        reopened.markThreadRead(ThreadReadPosition(detail))
+        reopened.markThreadRead(ThreadReadPosition(initial))
+        XCTAssertFalse(reopened.isThreadUnread(unread))
+
+        let restored = AppStore(defaults: defaults, api: api)
+        await transport.update(finishedTurnCount: 2, status: "running")
+        await restored.refreshList()
+        XCTAssertFalse(restored.isThreadUnread(try XCTUnwrap(restored.threads.first)))
+        await transport.update(finishedTurnCount: 3, status: "error")
+        await restored.refreshList()
+        XCTAssertTrue(restored.isThreadUnread(try XCTUnwrap(restored.threads.first)))
+    }
+
+    @MainActor
+    func testExternalDraftSameTurnAndLocalEditingProtection() async throws {
+        let transport = ExternalDraftTransport()
+        let defaults = UserDefaults(suiteName: UUID().uuidString)!
+        let store = AppStore(defaults: defaults, api: APIClient(transport: transport))
+        store.daemonConnected = true
+        defer { store.shutdown() }
+        await store.refreshList()
+        store.selectThread("t", focusPrompt: false)
+        for _ in 0..<100 where store.selectedThread == nil { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(store.draftPrompt, "first")
+        await transport.change(2, "external")
+        await store.refreshList()
+        for _ in 0..<100 where store.draftPrompt != "external" { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(store.draftPrompt, "external")
+        store.draftPrompt = "local edit"
+        store.scheduleDraftSave()
+        await transport.change(3, "new external")
+        await store.refreshList()
+        for _ in 0..<100 where store.incomingDraftBanner == nil { try await Task.sleep(for: .milliseconds(5)) }
+        XCTAssertEqual(store.draftPrompt, "local edit")
+        XCTAssertEqual(store.incomingDraftBanner?.draftGeneration, 3)
+    }
+
+    @MainActor
+    func testExternalUpdateDoesNotStealSelectionAndSendingKeepsInput() async throws {
+        let transport = ExternalDraftTransport()
+        let store = AppStore(defaults: UserDefaults(suiteName: UUID().uuidString)!, api: APIClient(transport: transport))
+        store.daemonConnected = true
+        defer { store.isSending = false; store.shutdown() }
+        await store.refreshList()
+        store.selectThread("other", focusPrompt: false)
+        for _ in 0..<100 where store.selectedThread?.id != "other" { try await Task.sleep(for: .milliseconds(10)) }
+        let focus = store.focusPromptTrigger
+        await transport.change(2, "iphone")
+        await store.refreshList()
+        try await Task.sleep(for: .milliseconds(50))
+        XCTAssertEqual(store.selectedThreadId, "other")
+        XCTAssertEqual(store.focusPromptTrigger, focus)
+        XCTAssertNil(store.incomingDraftBanner)
+        store.selectThread("t", focusPrompt: false)
+        for _ in 0..<100 where store.selectedThread?.id != "t" { try await Task.sleep(for: .milliseconds(10)) }
+        store.draftPrompt = "sending local"
+        store.isSending = true
+        await transport.change(3, "new iphone")
+        await store.refreshList()
+        XCTAssertEqual(store.draftPrompt, "sending local")
+        XCTAssertEqual(store.incomingDraftBanner?.draftGeneration, 3)
+    }
+
+    @MainActor
+    func testConflictedDraftSurvivesSwitchWithoutOverwritingRemote() async throws {
+        let transport = ExternalDraftTransport()
+        let store = AppStore(defaults: UserDefaults(suiteName: UUID().uuidString)!, api: APIClient(transport: transport))
+        store.daemonConnected = true
+        defer { store.shutdown() }
+        await store.refreshList()
+        store.selectThread("t", focusPrompt: false)
+        for _ in 0..<100 where store.selectedThread?.id != "t" { try await Task.sleep(for: .milliseconds(10)) }
+        store.draftPrompt = "local"
+        store.scheduleDraftSave()
+        await transport.change(2, "iphone")
+        let saved = await store.flushPendingSave()
+        XCTAssertFalse(saved)
+        store.selectThread("other", focusPrompt: false)
+        for _ in 0..<100 where store.selectedThread?.id != "other" { try await Task.sleep(for: .milliseconds(10)) }
+        store.selectThread("t", focusPrompt: false)
+        for _ in 0..<100 where store.selectedThread?.id != "t" { try await Task.sleep(for: .milliseconds(10)) }
+        try await Task.sleep(for: .milliseconds(600))
+        XCTAssertEqual(store.draftPrompt, "local")
+        let saves = await transport.saves()
+        XCTAssertTrue(saves.isEmpty, "conflicted input must not be saved at the new generation")
+        store.openIncomingDraft(threadId: "t")
+        for _ in 0..<100 where store.draftPrompt != "iphone" { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(store.draftPrompt, "iphone")
+        store.selectThread("other", focusPrompt: false)
+        for _ in 0..<100 where store.selectedThread?.id != "other" { try await Task.sleep(for: .milliseconds(10)) }
+        store.selectThread("t", focusPrompt: false)
+        for _ in 0..<100 where store.selectedThread?.id != "t" { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(store.draftPrompt, "iphone")
+    }
+
+    func testListSendsEmptyParamsObject() async throws {
+        let transport = StubTransport()
+        let threads = try await APIClient(transport: transport).listThreads()
+        XCTAssertTrue(threads.isEmpty)
+        let sentEmptyParams = await transport.sentEmptyParams()
+        XCTAssertTrue(sentEmptyParams)
+    }
+
+    func testPairingQRCodeCarriesDaemonURI() async throws {
+        let transport = StubTransport()
+        let uri = try await APIClient(transport: transport).createRemotePairingURI()
+        let image = try XCTUnwrap(makePairingQRCode(uri))
+        let request = VNDetectBarcodesRequest()
+        request.symbologies = [.qr]
+        let bordered = CIImage(cgImage: image).transformed(by: CGAffineTransform(scaleX: 8, y: 8))
+        let bounds = bordered.extent.insetBy(dx: -32, dy: -32)
+        let background = CIImage(color: .white).cropped(to: bounds)
+        try VNImageRequestHandler(ciImage: bordered.composited(over: background)).perform([request])
+        XCTAssertEqual(request.results?.map(\.payloadStringValue), [testPairingURI])
+        let methods = await transport.methods()
+        XCTAssertEqual(methods, ["remote.pair"])
+    }
+
+    func testPairingEnablesRemoteWhenDisabled() async throws {
+        let transport = StubTransport(pairingDisabled: true)
+        let uri = try await APIClient(transport: transport).createRemotePairingURI()
+        XCTAssertEqual(uri, testPairingURI)
+        let methods = await transport.methods()
+        XCTAssertEqual(methods, ["remote.pair", "remote.enableAndPair"])
+    }
+
+    func testSaveUsesMutationGenerationAndSendsExpectedGeneration() async throws {
+        let transport = StubTransport()
+        let client = APIClient(transport: transport)
+        let draft = DraftPayload(prompt: "hello", provider: .codex, model: nil)
+        let saved = try await client.saveDraft(id: "t", draft: draft, cwd: nil, expectedDraftGeneration: 6)
+        XCTAssertEqual(saved.draftGeneration, 7)
+        let expected = await transport.savedGeneration()
+        XCTAssertEqual(expected, 6)
+    }
+
+    @MainActor
+    func testSendWaitsForCommittedAutosaveAndSendsLatestEdit() async {
+        let firstSaveCommitted = expectation(description: "autosave committed before the reply")
+        let turnStarted = expectation(description: "latest draft sent")
+        let transport = DelayedDraftSaveTransport(firstSaveCommitted: firstSaveCommitted, turnStarted: turnStarted)
+        let suite = UUID().uuidString
+        let defaults = UserDefaults(suiteName: suite)!
+        let store = AppStore(defaults: defaults, api: APIClient(transport: transport))
+        defer {
+            store.shutdown()
+            defaults.removePersistentDomain(forName: suite)
+        }
+        store.daemonConnected = true
+        store.selectedThreadId = "t"
+        store.selectedThread = ThreadItem(id: "t", title: "T", provider: .codex, cwd: "/tmp", createdAt: "now", updatedAt: "now", status: .idle)
+        store.draftPrompt = "autosaved text"
+        store.scheduleDraftSave(immediate: true)
+        await fulfillment(of: [firstSaveCommitted], timeout: 2)
+
+        store.draftPrompt = "latest text"
+        XCTAssertTrue(store.sendCurrentDraft())
+        await transport.releaseFirstSaveReply()
+        await fulfillment(of: [turnStarted], timeout: 2)
+        let sentPrompts = await transport.sentPrompts
+        XCTAssertEqual(sentPrompts, ["latest text"])
+    }
+
+    func testMobileDetailsPreservesAttachmentMetadata() throws {
+        let json = #"{"id":"t","title":"T","provider":"codex","updatedAt":"now","status":"waiting_permission","draftGeneration":2,"executionOwner":"daemon","canStop":true,"draft":{"prompt":"p","provider":"codex","model":null,"attachments":[{"type":"image","size":12}]},"turns":[{"id":"turn","prompt":"p","sentAt":"now","status":"running","events":[{"type":"permission","requestId":"full-id","options":[{"optionId":"allow","name":"Allow"}]}],"attachments":[{"type":"text","size":3}],"truncated":true}],"truncated":true}"#
+        let detail = try JSONDecoder().decode(MobileThreadDetails.self, from: Data(json.utf8))
+        XCTAssertEqual(detail.draft?.attachments?.first?.size, 12)
+        XCTAssertEqual(detail.turns.first?.events.first?.requestId, "full-id")
+        XCTAssertEqual(detail.turns.first?.attachments?.first?.type, "text")
+        XCTAssertEqual(detail.truncated, true)
+    }
+
+    func testEOFCompletesPendingRequest() async throws {
+        var sockets: [Int32] = [0, 0]
+        XCTAssertEqual(socketpair(AF_UNIX, SOCK_STREAM, 0, &sockets), 0)
+        let transport = SocketTransport(socketFD: sockets[0])
+        let task = Task { try await transport.send(requestBody: Data(#"{"v":1,"id":1,"method":"test"}"#.utf8)) }
+        // Wait until the request is written, so EOF races an installed continuation.
+        let peer = sockets[1]
+        let received = await Task.detached {
+            var buffer = [UInt8](repeating: 0, count: 256)
+            return Darwin.read(peer, &buffer, buffer.count)
+        }.value
+        XCTAssertGreaterThan(received, 0)
+        Darwin.close(peer)
+        do { _ = try await task.value; XCTFail("expected EOF") } catch {}
+        await transport.close()
+    }
+
+    func testDuplicateIDDoesNotReplacePendingRequest() async throws {
+        var sockets: [Int32] = [-1, -1]
+        guard socketpair(AF_UNIX, SOCK_STREAM, 0, &sockets) == 0 else {
+            XCTFail("socketpair failed")
+            return
+        }
+        let transport = SocketTransport(socketFD: sockets[0])
+        let peer = sockets[1]
+        defer { Darwin.close(peer) }
+        let body = Data(#"{"v":1,"id":1,"method":"test"}"#.utf8)
+        let first = Task { try await transport.send(requestBody: body) }
+        let received = await Task.detached {
+            var buffer = [UInt8](repeating: 0, count: 256)
+            return Darwin.read(peer, &buffer, buffer.count)
+        }.value
+        XCTAssertGreaterThan(received, 0)
+        let duplicate = Task { try await transport.send(requestBody: body) }
+        let timeout = Task {
+            try? await Task.sleep(for: .seconds(2))
+            if !Task.isCancelled { await transport.close() }
+        }
+        defer { timeout.cancel() }
+        do {
+            _ = try await duplicate.value
+            XCTFail("expected duplicate ID rejection")
+            return
+        } catch let error as APIError {
+            guard case .invalidResponse = error else { XCTFail("unexpected error: \(error)"); return }
+        }
+        Darwin.shutdown(peer, SHUT_RDWR)
+        do { _ = try await first.value; XCTFail("expected EOF") } catch {}
+        await transport.close()
+    }
+
+    func testCancellationAndCloseCompletePendingRequests() async throws {
+        var sockets: [Int32] = [0, 0]
+        XCTAssertEqual(socketpair(AF_UNIX, SOCK_STREAM, 0, &sockets), 0)
+        defer { Darwin.close(sockets[1]) }
+        let transport = SocketTransport(socketFD: sockets[0])
+        let body = Data(#"{"v":1,"id":1,"method":"test"}"#.utf8)
+        let task = Task { try await transport.send(requestBody: body) }
+        task.cancel()
+        await transport.close()
+        do { _ = try await task.value; XCTFail("expected cancellation or close") } catch {}
+    }
+}

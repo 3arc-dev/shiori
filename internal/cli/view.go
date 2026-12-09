@@ -1,0 +1,257 @@
+package cli
+
+import (
+	"errors"
+	"fmt"
+	"math"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"time"
+
+	"github.com/3arc-dev/shiori/internal/domain"
+	"github.com/3arc-dev/shiori/internal/state"
+)
+
+type listItem struct {
+	SubagentFrom   string                `json:"subagentFrom,omitempty"`
+	SubagentTo     []domain.SubagentLink `json:"subagentTo,omitempty"`
+	ID             string                `json:"id"`
+	ShortID        string                `json:"shortId,omitempty"`
+	Status         string                `json:"status"`
+	Provider       string                `json:"provider"`
+	Title          string                `json:"title"`
+	Cwd            string                `json:"cwd"`
+	UpdatedAt      string                `json:"updatedAt"`
+	LastTurnStatus *string               `json:"lastTurnStatus"`
+	ErrorKind      domain.ErrorKind      `json:"errorKind,omitempty"`
+	Error          string                `json:"error,omitempty"`
+	ErrorResetAt   string                `json:"errorResetAt,omitempty"`
+	Project        *domain.ProjectRef    `json:"project"`
+	OwnerMachineID string                `json:"ownerMachineId"`
+	ReadOnly       bool                  `json:"readOnly"`
+	ArchiveExpired bool                  `json:"archiveExpired,omitempty"`
+	HandoffFrom    string                `json:"handoffFrom,omitempty"`
+	HandoffTo      []string              `json:"handoffTo,omitempty"`
+	QueuedCount    int                   `json:"queuedCount,omitempty"`
+	CrashRecovery  *domain.CrashRecovery `json:"crashRecovery,omitempty"`
+}
+
+func (c *commandLine) view(command string, args []string) error {
+	var values, flags string
+	switch command {
+	case "list":
+		values, flags = "project cwd", "json archived"
+	case "show":
+		flags = "last all json"
+	case "wait":
+		values, flags = "timeout", "json"
+	}
+	opts, err := parse(args, values, flags)
+	if err != nil {
+		return err
+	}
+	if opts.help {
+		_, err := fmt.Fprint(c.out, help)
+		return err
+	}
+	if command == "list" && len(opts.args) != 0 {
+		return errors.New("余分な引数があります")
+	}
+	if command != "list" && (len(opts.args) != 1 || !domain.ValidThreadRef(opts.args[0])) {
+		return errors.New("有効なスレッド ID を指定してください")
+	}
+	if err := c.open(); err != nil {
+		return err
+	}
+	if command == "list" {
+		return c.list(opts)
+	}
+	ref := opts.args[0]
+	var id string
+	var thread domain.Thread
+	get := func() error {
+		return c.read(func(tx *state.Tx) error {
+			if id == "" {
+				resolved, err := tx.ResolveThreadID(ref)
+				if err != nil {
+					return err
+				}
+				id = resolved
+			}
+			projects, err := tx.Projects()
+			if err != nil {
+				return err
+			}
+			thread, err = tx.Get(id, projects)
+			return err
+		})
+	}
+	if err := get(); err != nil {
+		if errors.Is(err, domain.ErrNotFound) {
+			normalized := domain.NormalizeThreadRef(ref)
+			if owner, found := c.turnOwner(normalized); found {
+				return fmt.Errorf("%s はスレッド ID ではなく turnId です。スレッド %s に所属しています。shiori show %s で参照してください", normalized, owner, owner)
+			}
+		}
+		return err
+	}
+	if command == "wait" {
+		return c.wait(id, opts, get, &thread)
+	}
+	if opts.mode != "json" {
+		for _, child := range thread.HandoffTo {
+			if _, err := fmt.Fprintf(c.stderr, "handoffTo: %s\n", child); err != nil {
+				return err
+			}
+		}
+		if thread.HandoffFrom != "" {
+			if _, err := fmt.Fprintf(c.stderr, "handoffFrom: %s\n", thread.HandoffFrom); err != nil {
+				return err
+			}
+		}
+	}
+	if opts.mode == "json" {
+		return c.json(thread)
+	}
+	if len(thread.Turns) == 0 {
+		if thread.Draft != nil && domain.HasPrompt(thread.Draft.Prompt, thread.Draft.Attachments) {
+			_, err := fmt.Fprintln(c.out, domain.PromptText(thread.Draft.Prompt, thread.Draft.Attachments))
+			return err
+		}
+		return nil
+	}
+	if opts.mode != "all" {
+		return c.writeBody(turnDisplayBody(thread.Turns[len(thread.Turns)-1]))
+	}
+	for index, turn := range thread.Turns {
+		if _, err := fmt.Fprintf(c.out, "--- Turn %d (%s) ---\n> %s\n\n", index+1, turn.Status, domain.PromptText(turn.Prompt, turn.Attachments)); err != nil {
+			return err
+		}
+		if err := c.writeBody(turnDisplayBody(turn)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (c *commandLine) turnOwner(id string) (string, bool) {
+	var owner string
+	err := c.read(func(tx *state.Tx) error {
+		threads, err := tx.List(nil)
+		if err != nil {
+			return err
+		}
+		for _, t := range threads {
+			for _, turn := range t.Turns {
+				if turn.ID == id {
+					owner = t.ID
+					return nil
+				}
+			}
+		}
+		return nil
+	})
+	return owner, err == nil && owner != ""
+}
+
+func (c *commandLine) wait(id string, opts options, get func() error, thread *domain.Thread) error {
+	var timer *time.Timer
+	var expires <-chan time.Time
+	if opts.has("timeout") {
+		seconds, err := strconv.ParseFloat(opts.get("timeout"), 64)
+		if err != nil || math.IsNaN(seconds) || seconds <= 0 || seconds > float64(math.MaxInt64)/float64(time.Second) {
+			return errors.New("--timeout は正の秒数を指定してください")
+		}
+		timer = time.NewTimer(time.Duration(seconds * float64(time.Second)))
+		defer timer.Stop()
+		expires = timer.C
+	}
+	stop := c.heartbeat(id)
+	defer stop()
+	ticker := time.NewTicker(time.Second)
+	defer ticker.Stop()
+	for thread.Running() {
+		select {
+		case <-c.ctx.Done():
+			return c.ctx.Err()
+		case <-expires:
+			return fmt.Errorf("タイムアウトしました（%s秒）: %s", opts.get("timeout"), id)
+		case <-ticker.C:
+			if err := get(); err != nil {
+				return err
+			}
+		}
+	}
+	return c.runResult(*thread, opts.flag("json"))
+}
+
+func (c *commandLine) list(opts options) error {
+	var threads []domain.Thread
+	var projects []domain.Project
+	err := c.read(func(tx *state.Tx) error {
+		var err error
+		projects, err = tx.Projects()
+		if err != nil {
+			return err
+		}
+		threads, err = tx.List(projects)
+		return err
+	})
+	if err != nil {
+		return err
+	}
+	// アーカイブは既定で一覧から隠す（GUI と同じ扱い）。--archived でのみ表示する。
+	archived := func(t domain.Thread) bool { return t.ArchivedAt != nil && string(t.ArchivedAt) != "null" }
+	if opts.flag("archived") {
+		threads = slices.DeleteFunc(threads, func(t domain.Thread) bool { return !archived(t) })
+	} else {
+		threads = slices.DeleteFunc(threads, archived)
+	}
+	if opts.has("project") {
+		project, err := state.ResolveProject(projects, opts.get("project"))
+		if err != nil {
+			return err
+		}
+		threads = slices.DeleteFunc(threads, func(t domain.Thread) bool { return t.Cwd != project.Cwd })
+	}
+	if opts.has("cwd") {
+		dir, err := filepath.Abs(opts.get("cwd"))
+		if err != nil {
+			return err
+		}
+		threads = slices.DeleteFunc(threads, func(t domain.Thread) bool { return t.Cwd != dir })
+	}
+	asJSON := opts.flag("json")
+	if asJSON {
+		byCwd := map[string]domain.ProjectRef{}
+		for _, project := range projects {
+			byCwd[project.Cwd] = domain.ProjectRef{ID: project.ID, Name: project.Name}
+		}
+		items := make([]listItem, 0, len(threads))
+		for _, t := range threads {
+			item := listItem{ID: t.ID, ShortID: t.ShortID, Status: t.Status, Provider: t.Provider, Title: t.Title, Cwd: t.Cwd, UpdatedAt: t.UpdatedAt,
+				ErrorKind: t.ErrorKind, Error: t.Error, ErrorResetAt: t.ErrorResetAt,
+				OwnerMachineID: t.OwnerMachineID, ReadOnly: t.ReadOnly, ArchiveExpired: t.ArchiveExpired,
+				HandoffFrom: t.HandoffFrom, HandoffTo: t.HandoffTo, SubagentFrom: t.SubagentFrom, SubagentTo: t.SubagentTo, CrashRecovery: t.CrashRecovery}
+			if project, ok := byCwd[t.Cwd]; ok {
+				item.Project = &project
+			}
+			if len(t.Turns) > 0 {
+				item.LastTurnStatus = &t.Turns[len(t.Turns)-1].Status
+			}
+			items = append(items, item)
+		}
+		return c.json(items)
+	}
+	if len(threads) == 0 {
+		_, err := fmt.Fprintln(c.out, "スレッドはありません")
+		return err
+	}
+	for _, t := range threads {
+		if _, err := fmt.Fprintf(c.out, "%s\t%s\t%s\t%s\t%s\n", t.Status, t.Provider, t.Title, t.Cwd, t.ID); err != nil {
+			return err
+		}
+	}
+	return nil
+}

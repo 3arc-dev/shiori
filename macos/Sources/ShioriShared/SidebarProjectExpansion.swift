@@ -1,0 +1,201 @@
+import Foundation
+
+/// Controls which project groups in the sidebar are expanded.
+/// Absence from `expandedIds` means collapsed, which is the default.
+public struct SidebarProjectExpansion: Equatable, Sendable {
+    public static let defaultsKey = "sidebarExpandedGroupIds"
+
+    /// Groups the user has explicitly expanded. Persisted across launches.
+    public var expandedIds: Set<String>
+    /// Groups the user collapsed while the selected thread was inside them.
+    /// Cleared when the selection moves back into the group, so the thread becomes reachable again.
+    public var suppressedAutoExpandIds: Set<String>
+
+    public init(expandedIds: Set<String> = [], suppressedAutoExpandIds: Set<String> = []) {
+        self.expandedIds = expandedIds
+        self.suppressedAutoExpandIds = suppressedAutoExpandIds
+    }
+
+    public static func load(from defaults: UserDefaults = .standard) -> SidebarProjectExpansion {
+        SidebarProjectExpansion(expandedIds: Set(defaults.stringArray(forKey: defaultsKey) ?? []))
+    }
+
+    public func save(to defaults: UserDefaults = .standard) {
+        defaults.set(Array(expandedIds).sorted(), forKey: Self.defaultsKey)
+    }
+
+    public func isExpanded(groupId: String, selectedGroupId: String?, isSearching: Bool) -> Bool {
+        if isSearching { return true }
+        return expandedIds.contains(groupId)
+    }
+
+    public mutating func toggle(groupId: String, selectedGroupId: String?) {
+        if expandedIds.contains(groupId) {
+            expandedIds.remove(groupId)
+        } else {
+            expandedIds.insert(groupId)
+        }
+    }
+
+    /// Kept for compatibility; selection changes do not auto-expand collapsed projects.
+    public mutating func revealGroupForSelection(_ groupId: String?) {
+        _ = groupId
+    }
+}
+
+/// Controls which project groups in the sidebar are pinned to the top.
+/// Preserves the order in which groups were pinned and persists across launches.
+public struct SidebarProjectPinning: Equatable, Sendable {
+    public static let defaultsKey = "shiori.pinnedProjectIds.v1"
+
+    /// Pinned group IDs (normalized directory paths), ordered from top to bottom.
+    public var pinnedIds: [String]
+
+    public init(pinnedIds: [String] = []) {
+        var seen: Set<String> = []
+        var unique: [String] = []
+        for raw in pinnedIds {
+            let norm = normalizeDirectoryPath(raw)
+            guard !norm.isEmpty, seen.insert(norm).inserted else { continue }
+            unique.append(norm)
+        }
+        self.pinnedIds = unique
+    }
+
+    public static func load(from defaults: UserDefaults = .standard) -> SidebarProjectPinning {
+        SidebarProjectPinning(pinnedIds: defaults.stringArray(forKey: defaultsKey) ?? [])
+    }
+
+    public func save(to defaults: UserDefaults = .standard) {
+        defaults.set(pinnedIds, forKey: Self.defaultsKey)
+    }
+
+    public func isPinned(groupId: String) -> Bool {
+        let norm = normalizeDirectoryPath(groupId)
+        guard !norm.isEmpty else { return false }
+        return pinnedIds.contains(norm)
+    }
+
+    public mutating func toggle(groupId: String) {
+        let norm = normalizeDirectoryPath(groupId)
+        guard !norm.isEmpty else { return }
+        if let index = pinnedIds.firstIndex(of: norm) {
+            pinnedIds.remove(at: index)
+        } else {
+            pinnedIds.append(norm)
+        }
+    }
+
+    /// プロジェクトの作業ディレクトリ変更時にピン留め状態と順序を引き継ぐ。
+    public mutating func migrate(from oldGroupId: String, to newGroupId: String) {
+        let oldNorm = normalizeDirectoryPath(oldGroupId)
+        let newNorm = normalizeDirectoryPath(newGroupId)
+        guard !oldNorm.isEmpty, !newNorm.isEmpty, oldNorm != newNorm else { return }
+        guard let oldIndex = pinnedIds.firstIndex(of: oldNorm) else { return }
+        if pinnedIds.contains(newNorm) {
+            pinnedIds.remove(at: oldIndex)
+        } else {
+            pinnedIds[oldIndex] = newNorm
+        }
+    }
+
+    /// ピン留め済みをピン順で先頭に並べ、未ピンは元の順序を保って後ろに続ける。
+    public func ordered<T>(_ groups: [T], id: (T) -> String) -> [T] {
+        guard !pinnedIds.isEmpty else { return groups }
+        var rank: [String: Int] = [:]
+        for (index, pinnedId) in pinnedIds.enumerated() {
+            rank[pinnedId] = index
+        }
+        var pinned: [(rank: Int, order: Int, item: T)] = []
+        var unpinned: [T] = []
+        for (order, group) in groups.enumerated() {
+            let norm = normalizeDirectoryPath(id(group))
+            if let r = rank[norm] {
+                pinned.append((r, order, group))
+            } else {
+                unpinned.append(group)
+            }
+        }
+        pinned.sort { lhs, rhs in
+            if lhs.rank != rhs.rank { return lhs.rank < rhs.rank }
+            return lhs.order < rhs.order
+        }
+        return pinned.map(\.item) + unpinned
+    }
+}
+
+public func sidebarWaitingPermissionCount(in threads: [ThreadItem]) -> Int {
+    threads.filter { $0.status == .waitingPermission }.count
+}
+
+public func sidebarRunningCount(in threads: [ThreadItem]) -> Int {
+    threads.filter { $0.status == .running }.count
+}
+
+/// Keep the selection and items that need a decision visible in the compact list.
+public func sidebarPreviewThreads(_ threads: [ThreadItem], selectedId: String?) -> [ThreadItem] {
+    let recentIds = Set(threads.prefix(2).map(\.id))
+    return threads.filter { recentIds.contains($0.id) || $0.id == selectedId || ($0.status == .waitingPermission || $0.status == .needsPermission) }
+}
+
+public struct SidebarThreadFamily: Identifiable, Equatable, Sendable {
+    public let thread: ThreadItem
+    public let children: [ThreadItem]
+    public var id: String { thread.id }
+    public var allThreads: [ThreadItem] { [thread] + children }
+}
+
+/// Build within one list (active or archived), so a child with an absent parent stays reachable.
+public func sidebarThreadFamilies(_ threads: [ThreadItem], query: String = "") -> [SidebarThreadFamily] {
+    let ids = Set(threads.map(\.id))
+    let childrenByParent = Dictionary(grouping: threads.filter {
+        $0.subagentFrom != nil && $0.subagentFrom != $0.id
+    }, by: { $0.subagentFrom! })
+    let query = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    func matches(_ thread: ThreadItem) -> Bool {
+        query.isEmpty || thread.title.lowercased().contains(query)
+            || thread.provider.rawValue.lowercased().contains(query)
+            || thread.cwd.lowercased().contains(query)
+    }
+    return threads.compactMap { thread in
+        if let parentId = thread.subagentFrom, parentId != thread.id, ids.contains(parentId) { return nil }
+        let children = childrenByParent[thread.id] ?? []
+        let byId = Dictionary(uniqueKeysWithValues: children.map { ($0.id, $0) })
+        let orderedIds = thread.subagentTo?.map(\.threadId) ?? []
+        let orderedChildren = orderedIds.compactMap { byId[$0] }
+            + children.filter { !orderedIds.contains($0.id) }
+        let visibleChildren = matches(thread) ? orderedChildren : orderedChildren.filter(matches)
+        guard matches(thread) || !visibleChildren.isEmpty else { return nil }
+        return SidebarThreadFamily(thread: thread, children: visibleChildren)
+    }
+}
+
+/// The compact limit counts roots; selection, unread replies, and approvals keep their family in view.
+public func sidebarPreviewFamilies(
+    _ families: [SidebarThreadFamily], selectedId: String?, pinnedIds: Set<String> = [], unreadIds: Set<String> = []
+) -> [SidebarThreadFamily] {
+    let recentIds = Set(families.lazy.filter { !pinnedIds.contains($0.id) }.prefix(2).map(\.id))
+    return families.filter { family in
+        pinnedIds.contains(family.id) || recentIds.contains(family.id)
+            || family.allThreads.contains {
+                $0.id == selectedId || unreadIds.contains($0.id)
+                    || $0.status == .waitingPermission || $0.status == .needsPermission
+            }
+    }
+}
+
+public func sidebarGroupId(containingThreadId threadId: String?, in groups: [(id: String, threadIds: [String])]) -> String? {
+    guard let threadId else { return nil }
+    return groups.first { $0.threadIds.contains(threadId) }?.id
+}
+
+/// Leading inset that visually nests session rows under their project header.
+public let sidebarSessionRowLeadingPadding: CGFloat = 16
+
+/// Returns the SF Symbol name for the project row's pin/unpin button, or `nil` when hidden.
+public func sidebarProjectPinButtonIcon(isPinned: Bool, isHovered: Bool) -> String? {
+    if isPinned {
+        return isHovered ? "pin.slash" : "pin.fill"
+    }
+    return isHovered ? "pin" : nil
+}

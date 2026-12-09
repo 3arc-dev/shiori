@@ -1,0 +1,296 @@
+import SwiftUI
+import ShioriShared
+
+struct ThreadDetailView: View {
+    @EnvironmentObject private var store: AppStore
+    @State private var prompt = ""
+    @State private var editGeneration: UInt64?
+    @State private var editorThreadID: String?
+    @State private var editorTurnID: String?
+    @State private var edited = false
+    @State private var submitting = false
+    @State private var saving = false
+    @State private var confirmingArchive = false
+    @State private var editRevision = 0
+    @State private var autosaveTask: Task<Void, Never>?
+    @State private var attachmentState = DraftAttachmentEditorState()
+    @State private var previewedFile: FileLinkTarget?
+
+    var body: some View {
+        Group {
+            if let detail = store.details {
+                ThreadConversationView(detail: detail) { previewedFile = $0 }
+                .safeAreaInset(edge: .bottom) { bottom(detail) }
+                .navigationTitle(detail.thread.title.isEmpty ? "スレッド" : detail.thread.title)
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    if !detail.thread.readOnly, !detail.thread.isArchived, !detail.thread.status.isActive {
+                        Button("アーカイブ", systemImage: "archivebox") { confirmingArchive = true }
+                            .disabled(edited || saving || submitting || store.busy || store.connection != .online)
+                    }
+                    if !detail.thread.isArchived, !detail.thread.readOnly,
+                       detail.thread.canStop == true, let turnID = detail.turns.last?.id {
+                        Button("停止", role: .destructive) { Task { await store.stop(id: detail.thread.id, turnID: turnID) } }
+                            .disabled(store.busy || store.connection != .online)
+                    }
+                }
+                .confirmationDialog("スレッドをアーカイブ", isPresented: $confirmingArchive, titleVisibility: .visible) {
+                    Button("アーカイブ", role: .destructive) {
+                        submitting = true
+                        Task {
+                            defer { submitting = false }
+                            await store.archive(id: detail.thread.id)
+                        }
+                    }
+                } message: {
+                    Text("アーカイブしたスレッドは、Macで設定された保存期間を過ぎると削除されます。")
+                }
+                .onAppear { if !edited || editorThreadID != detail.thread.id { restore(detail) } }
+                .onChange(of: detail.thread.id) { restore(detail) }
+                .onChange(of: detail.thread.draftGeneration) {
+                    if !edited, !attachmentState.isProcessing, !hasAttachmentEdits,
+                       detail.thread.draftGeneration == effectiveGeneration(detail) { reset(detail) }
+                }
+                .onChange(of: detail.turns.last?.id) {
+                    if !edited, !attachmentState.isProcessing, !hasAttachmentEdits { reset(detail) }
+                }
+                .onChange(of: store.autosaveGenerations[detail.thread.id]) {
+                    guard let local = store.localDrafts[detail.thread.id],
+                          local.generation == store.autosaveGenerations[detail.thread.id],
+                          local.revision == editRevision else { return }
+                    editGeneration = local.generation
+                    edited = local.dirty
+                }
+                .onDisappear { rememberEdit() }
+                .sheet(item: $previewedFile) { target in
+                    MobileFilePreviewView(target: target, onFileLink: { previewedFile = $0 }) {
+                        try await store.previewFile(threadID: detail.thread.id, path: target.url.path)
+                    }
+                }
+            } else if let error = store.detailError {
+                ContentUnavailableView { Label("詳細を表示できません", systemImage: "exclamationmark.circle") }
+                    description: { Text(store.message ?? error) }
+                    actions: { Button("再読込") { Task { await store.refresh() } } }
+            } else if let message = store.message {
+                ContentUnavailableView { Label("スレッドの詳細", systemImage: "bubble.left") }
+                    description: { Text(message) }
+                    actions: { Button("再読込") { Task { await store.refresh() } }.disabled(store.busy) }
+            } else { ProgressView("詳細を取得中") }
+        }
+    }
+    private func effectiveGeneration(_ detail: MobileThreadDetails) -> UInt64? {
+        guard let cached = store.localDrafts[detail.thread.id], cached.tailTurnID == detail.turns.last?.id,
+              let saved = store.autosaveGenerations[detail.thread.id] else { return detail.thread.draftGeneration }
+        return max(saved, detail.thread.draftGeneration ?? 0)
+    }
+    private func rememberEdit() {
+        guard edited, let id = editorThreadID else { return }
+        var attachments = attachmentState
+        attachments.isProcessing = false
+        let attachmentGeneration = store.localDrafts[id]?.attachmentGeneration
+        store.localDrafts[id] = .init(prompt: prompt, generation: editGeneration, revision: editRevision, dirty: true,
+                                     tailTurnID: editorTurnID, attachments: attachments, attachmentGeneration: attachmentGeneration)
+    }
+    private func restore(_ detail: MobileThreadDetails) {
+        if let local = store.localDrafts[detail.thread.id],
+           local.dirty || (local.tailTurnID == detail.turns.last?.id && (local.generation ?? 0) > (detail.thread.draftGeneration ?? 0)) {
+            editorThreadID = detail.thread.id
+            editorTurnID = local.tailTurnID
+            prompt = local.prompt
+            editGeneration = local.tailTurnID == detail.turns.last?.id ? local.generation : nil
+            editRevision = local.revision
+            edited = local.dirty
+            attachmentState = local.attachments
+        } else { reset(detail) }
+    }
+    private func reset(_ detail: MobileThreadDetails) {
+        autosaveTask?.cancel()
+        editorThreadID = detail.thread.id
+        editorTurnID = detail.turns.last?.id
+        store.localDrafts[detail.thread.id] = nil
+        prompt = detail.draft?.prompt ?? ""
+        editGeneration = detail.thread.draftGeneration
+        edited = false
+        attachmentState.reset()
+        store.autosaveError = nil
+    }
+    @ViewBuilder private func bottom(_ detail: MobileThreadDetails) -> some View {
+        VStack(alignment: .leading) {
+            if submitting { ProgressView("送信・保存中") }
+            if let message = store.message { Text(message).font(.footnote).foregroundStyle(.secondary).textSelection(.enabled) }
+            if detail.thread.status == .waitingPermission {
+                PermissionApprovalCard(
+                    detail: detail,
+                    connection: store.connection,
+                    busy: store.busy,
+                    onAnswer: { item, option in
+                        await store.answer(
+                            id: detail.thread.id,
+                            turnID: item.turnID,
+                            requestID: item.requestID,
+                            optionID: option.optionId
+                        )
+                    },
+                    onRefresh: {
+                        _ = await store.refresh()
+                    }
+                )
+            } else if detail.thread.readOnly || detail.thread.isArchived {
+                Text("閲覧専用").font(.footnote).foregroundStyle(.secondary)
+            } else if !detail.thread.status.isActive {
+                if detail.truncated == true && (detail.draft?.prompt.utf8.count ?? 0) >= 32765 {
+                    Text("省略された下書きは PC で編集してください。").font(.footnote)
+                } else {
+                    let existing = detail.draft?.attachments ?? []
+                    let editorLocked = submitting || store.busy || store.connection != .online
+                        || editGeneration == nil || editGeneration != effectiveGeneration(detail) || awaitingAttachmentMetadata(detail)
+                    let submittingDisabled = editorLocked || saving || store.autosavingIDs.contains(detail.thread.id)
+                    ImageAttachmentComposerView(
+                        state: $attachmentState,
+                        prompt: prompt,
+                        provider: detail.draft?.provider ?? detail.thread.provider,
+                        model: detail.draft?.model ?? detail.thread.model,
+                        existingAttachments: existing,
+                        disabled: submittingDisabled
+                    ) {
+                        edited = true
+                        editRevision += 1
+                        rememberEdit()
+                        scheduleAutosave(detail)
+                    }
+                    if hasAttachmentEdits {
+                        Text("添付の変更は下書き保存か送信で反映します。").font(.footnote).foregroundStyle(.secondary)
+                    }
+                    TextField("続きの指示", text: Binding(get: { prompt }, set: { value in
+                        guard !submitting else { return }
+                        prompt = value
+                        edited = true
+                        editRevision += 1
+                        rememberEdit()
+                        scheduleAutosave(detail)
+                    }), axis: .vertical)
+                    .lineLimit(2...5)
+                    .textFieldStyle(.roundedBorder)
+                    .disabled(submitting)
+                    if let error = store.autosaveError { Text(error).font(.footnote).foregroundStyle(.secondary) }
+                    if editGeneration == nil || editGeneration != effectiveGeneration(detail) || awaitingAttachmentMetadata(detail) {
+                        Button(edited ? "入力内容を破棄して再読込" : "再読込") {
+                            submitting = true
+                            Task {
+                                defer { submitting = false }
+                                if await store.refresh(), let latest = store.details, latest.thread.id == detail.thread.id {
+                                    reset(latest)
+                                }
+                            }
+                        }.disabled(submitting || store.busy)
+                    }
+                    HStack {
+                        Button("下書き保存") { submit(detail, send: false) }
+                            .disabled(submittingDisabled || !attachmentState.canSave(prompt: prompt, existing: existing, edited: edited))
+                        Spacer()
+                        Button("送信") { submit(detail, send: true) }.buttonStyle(.borderedProminent)
+                            .disabled(submittingDisabled || !attachmentState.canSend(prompt: prompt, existing: existing))
+                    }
+                }
+            }
+            if !detail.thread.readOnly, !detail.thread.isArchived, detail.thread.status == .running,
+               detail.thread.executionOwner == "daemon", let turnID = detail.turns.last?.id {
+                QueueComposer(threadID: detail.thread.id, turnID: turnID).id(detail.thread.id)
+            }
+        }.padding().frame(maxWidth: .infinity, alignment: .leading).background(.regularMaterial)
+    }
+    private var hasAttachmentEdits: Bool {
+        !attachmentState.preserveExisting || !attachmentState.newAttachments.isEmpty
+    }
+
+    private func awaitingAttachmentMetadata(_ detail: MobileThreadDetails) -> Bool {
+        guard let local = store.localDrafts[detail.thread.id], local.tailTurnID == detail.turns.last?.id,
+              let expected = local.attachmentGeneration else { return false }
+        return (detail.thread.draftGeneration ?? 0) < expected
+    }
+
+    private func scheduleAutosave(_ detail: MobileThreadDetails) {
+        autosaveTask?.cancel()
+        guard !saving, !hasAttachmentEdits, store.connection == .online, editGeneration != nil else { return }
+        autosaveTask = Task {
+            try? await Task.sleep(for: .milliseconds(500))
+            guard !Task.isCancelled else { return }
+            autosaveTask = nil
+            await autosave(detail)
+        }
+    }
+
+    private func autosave(_ detail: MobileThreadDetails) async {
+        guard !saving, !submitting, !hasAttachmentEdits, !attachmentState.isProcessing, edited, store.connection == .online,
+              let generation = editGeneration, let latest = store.details, latest.thread.id == detail.thread.id,
+              editorTurnID == latest.turns.last?.id, generation == effectiveGeneration(latest), !awaitingAttachmentMetadata(latest),
+              store.selectedID == detail.thread.id else { return }
+        let revision = editRevision
+        let draft = DraftPayload(prompt: prompt, provider: detail.draft?.provider ?? detail.thread.provider, model: detail.draft?.model ?? detail.thread.model, effort: detail.draft?.effort ?? detail.thread.effort, fast: detail.draft?.fast ?? detail.thread.fast)
+        saving = true
+        let outcome = await store.autosave(id: detail.thread.id, draft: draft, generation: generation, revision: revision,
+                                           preserveAttachments: latest.draft?.attachments?.isEmpty == false)
+        saving = false
+        guard store.selectedID == detail.thread.id, editorThreadID == detail.thread.id else { return }
+        switch outcome {
+        case .saved(let generation):
+            editGeneration = generation
+            edited = generation == nil || editRevision != revision
+            if let generation, let latest = store.details, latest.thread.id == detail.thread.id {
+                if let latestGeneration = latest.thread.draftGeneration, latestGeneration > generation {
+                    if !edited { reset(latest) }
+                } else if edited {
+                    scheduleAutosave(latest)
+                }
+            }
+        case .refreshRequired:
+            editGeneration = nil
+            rememberEdit()
+        case .rejected, .sent:
+            break
+        }
+    }
+
+    private func submit(_ detail: MobileThreadDetails, send: Bool) {
+        autosaveTask?.cancel()
+        guard !submitting, !saving, !awaitingAttachmentMetadata(detail), let generation = editGeneration else { return }
+        let draft = DraftPayload(prompt: prompt, provider: detail.draft?.provider ?? detail.thread.provider,
+                                 model: detail.draft?.model ?? detail.thread.model, effort: detail.draft?.effort ?? detail.thread.effort,
+                                 fast: detail.draft?.fast ?? detail.thread.fast, attachments: attachmentState.draftAttachmentsForSave())
+        let preserveAttachments = attachmentState.preserveExisting && detail.draft?.attachments?.isEmpty == false
+        let changedAttachments = hasAttachmentEdits
+        submitting = true
+        Task {
+            defer { submitting = false }
+            let outcome = await store.save(id: detail.thread.id, draft: draft, generation: generation, send: send, preserveAttachments: preserveAttachments)
+            guard store.selectedID == detail.thread.id else { return }
+            switch outcome {
+            case .sent:
+                store.autosaveGenerations[detail.thread.id] = nil
+                store.localDrafts[detail.thread.id] = nil
+                prompt = ""
+                attachmentState.reset()
+                editGeneration = 0
+                edited = false
+            case .saved(let savedGeneration):
+                if let savedGeneration {
+                    attachmentState.markSaved()
+                    store.autosaveGenerations[detail.thread.id] = savedGeneration
+                    store.localDrafts[detail.thread.id] = .init(prompt: prompt, generation: savedGeneration, revision: editRevision,
+                                                               dirty: false, tailTurnID: editorTurnID,
+                                                               attachmentGeneration: changedAttachments ? savedGeneration : nil)
+                }
+                editGeneration = savedGeneration
+                edited = savedGeneration == nil
+                if let savedGeneration, let latest = store.details,
+                   let latestGeneration = latest.thread.draftGeneration, latestGeneration > savedGeneration {
+                    reset(latest)
+                }
+            case .rejected:
+                break
+            case .refreshRequired:
+                editGeneration = nil
+            }
+        }
+    }
+}

@@ -1,0 +1,3 @@
+#!/usr/bin/env node
+console.error("agent-desk は非推奨です。shiori を使ってください。");
+await import("./shiori");

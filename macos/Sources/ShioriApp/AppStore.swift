@@ -1,0 +1,2687 @@
+import ShioriCore
+import AppKit
+import Foundation
+import Observation
+import UserNotifications
+
+enum PendingConfirmation: Equatable {
+    case deleteThread(ThreadItem)
+    case deleteProject(ProjectItem)
+    case switchProvider(threadId: String, from: ProviderKind, to: ProviderKind)
+}
+
+/// 既存セッションのコンテキストが失われるプロバイダ変更かどうかを判定する。
+func needsProviderSwitchWarning(
+    thread: ThreadItem,
+    from currentProvider: ProviderKind,
+    to newProvider: ProviderKind
+) -> Bool {
+    guard currentProvider != newProvider else { return false }
+    guard let sessionId = thread.providerSessionId, !sessionId.isEmpty else { return false }
+    return true
+}
+
+/// アクティブスレッドの有無で一覧ポーリングの間隔を切替える。
+/// 実行中スレッドが無いときは CPU 起動を減らすため緩める（詳細ポーリングの 1s/2s と同じ発想）。
+func listPollInterval(hasActiveThread: Bool) -> Duration {
+    .seconds(hasActiveThread ? 2 : 5)
+}
+
+/// ポーリングの連続失敗を数え、しきい値を超えたら 1 行の警告文を出す。
+struct PollFailureMonitor {
+    private(set) var consecutiveFailures: Int = 0
+
+    mutating func recordSuccess() {
+        consecutiveFailures = 0
+    }
+
+    mutating func recordFailure() {
+        consecutiveFailures += 1
+    }
+
+    var isDegraded: Bool {
+        consecutiveFailures >= 5
+    }
+
+    var noticeText: String? {
+        guard isDegraded else { return nil }
+        return "コアとの通信に失敗しています（\(consecutiveFailures) 回連続）。表示が古くなっている可能性があります。"
+    }
+}
+
+struct ThreadNotificationPayload: Equatable {
+    let identifier: String
+    let title: String
+    let subtitle: String
+    let body: String
+}
+
+/// 承認待ち、完了・エラーへの遷移を一度だけ検出する。
+/// 一覧ポーリングと詳細ポーリングの両方から更新が来るため、共通の状態表で二重通知と取りこぼしを防ぐ。
+struct ThreadCompletionTracker {
+    private var statusesById: [String: ThreadStatus] = [:]
+    private var hasInitializedList: Bool = false
+
+    private static func isTerminalCompletion(_ status: ThreadStatus) -> Bool {
+        status == .idle || status == .error
+    }
+
+    private static func shouldNotify(previous: ThreadStatus?, current: ThreadStatus) -> Bool {
+        ((current == .waitingPermission || current == .needsPermission) && previous != current)
+            || (previous?.isActive == true && isTerminalCompletion(current))
+    }
+
+    mutating func ingestList(_ items: [ThreadItem]) -> [ThreadItem] {
+        var nextStatuses: [String: ThreadStatus] = [:]
+        var finished: [ThreadItem] = []
+        for item in items where !item.isArchived && !item.readOnly {
+            nextStatuses[item.id] = item.status
+            if hasInitializedList,
+               Self.shouldNotify(previous: statusesById[item.id], current: item.status) {
+                finished.append(item)
+            }
+        }
+        statusesById = nextStatuses
+        hasInitializedList = true
+        return finished
+    }
+
+    mutating func ingestThread(_ item: ThreadItem) -> ThreadItem? {
+        guard !item.isArchived && !item.readOnly else {
+            statusesById.removeValue(forKey: item.id)
+            return nil
+        }
+        let previous = statusesById[item.id]
+        statusesById[item.id] = item.status
+        guard hasInitializedList else { return nil }
+        if Self.shouldNotify(previous: previous, current: item.status) {
+            return item
+        }
+        return nil
+    }
+}
+
+func threadCompletionNotificationContent(for thread: ThreadItem) -> ThreadNotificationPayload {
+    let title: String
+    if thread.status == .error {
+        if let kind = thread.errorKind {
+            title = "エラー: \(kind.label)（\(thread.provider.rawValue)）"
+        } else {
+            title = "エラーで終了しました（\(thread.provider.rawValue)）"
+        }
+    } else {
+        title = "作業が完了しました（\(thread.provider.rawValue)）"
+    }
+
+    var preview = ""
+    if thread.status == .error {
+        preview = thread.resolvedErrorMessage?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+    } else if let lastTurn = thread.turns.last {
+        let organized = organizeTurnEvents(lastTurn.events)
+        preview = organized.messages
+            .last(where: { !($0.text?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true) })?
+            .text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+    }
+    if preview.isEmpty {
+        if let projectName = thread.project?.name.trimmingCharacters(in: .whitespacesAndNewlines), !projectName.isEmpty {
+            preview = projectName
+        } else {
+            let dirName = URL(fileURLWithPath: thread.cwd).lastPathComponent
+            preview = dirName.isEmpty ? thread.cwd : dirName
+        }
+    }
+
+    return ThreadNotificationPayload(
+        identifier: "thread-finished-\(thread.id)-\(thread.updatedAt)",
+        title: title,
+        subtitle: thread.title,
+        body: String(preview.prefix(120))
+    )
+}
+
+struct QuotaSnapshot: Codable {
+    let rows: [QuotaRow]
+    let fetchedAt: Date
+}
+
+struct ThreadReadPosition: Equatable {
+    let id: String
+    let turnCount: Int
+
+    init(_ thread: ThreadItem) {
+        id = thread.id
+        turnCount = thread.finishedTurnCount ?? (thread.turns.count - (thread.turns.last?.status == "running" ? 1 : 0))
+    }
+}
+
+@MainActor
+@Observable
+final class AppStore {
+    var threads: [ThreadItem] = []
+    var selectedThreadId: String?
+    var selectedThread: ThreadItem?
+    private(set) var isSelectingThread = false
+    private var selectionGeneration = 0
+    private var selectionSave: Task<Bool, Never>?
+    private var sessionVisits = SessionVisitHistory()
+    var searchQuery: String = ""
+    var searchFocusTrigger: Int = 0
+    var renameThreadTrigger: Int = 0
+
+    // エディタ状態（SSE 更新では上書きしない）
+    var draftPrompt: String = ""
+    var draftAttachments: [PromptAttachment] = []
+    var draftProvider: ProviderKind = .codex
+    var draftModel: String = ""
+    var draftEffort: EffortLevel? = .high
+    var draftFast: Bool = false
+    var draftCwd: String = ""
+    var saveStateText: String = "保存済み"
+    var isSending: Bool = false
+    var isSyncingEditor: Bool = false
+    var focusPromptTrigger: Int = 0
+    var providerPickerRevision: Int = 0
+
+    var hasDraftContent: Bool {
+        !draftPrompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !draftAttachments.isEmpty
+    }
+
+    // アプリ全体の状態
+    var isBooting: Bool = true
+    var fatalError: String?
+    var showsSettings = false
+    var detailError: String?
+    var alertMessage: String?
+    var pendingConfirmation: PendingConfirmation?
+    var answeringRequestIds: Set<String> = []
+    var steeringMessageIds: Set<String> = []
+    var projects: [ProjectItem] = []
+    var sidebarPinning: SidebarProjectPinning = SidebarProjectPinning()
+    private(set) var pinnedThreadIds: [String]
+    var sidebarExpansion = SidebarProjectExpansion()
+    var expandedSubagentParentIds: Set<String> = []
+    var modelCatalog: ModelCatalog = .empty
+    var isLoadingModels: Bool = false
+    var modelsError: String?
+    var availableSkills: [SkillOption] = []
+    var recentModelsByProvider: [ProviderKind: [String]] = [:]
+    var lastModelSettings: LastModelSettings? = nil
+    var pendingPermissionPopups: [PendingPermissionRequest] = []
+    var dismissedPermissionPopupIds: Set<String> = []
+    private(set) var quotaSnapshots: [String: QuotaSnapshot] = [:]
+    private(set) var quotaProviderErrors: [String: String] = [:]
+    private(set) var quotaError: String?
+    /// OpenCodeGo の利用枠取得用 API キーが local/config.json に設定済みか。
+    private(set) var opencodeGoKeyConfigured = false
+    /// プロバイダ別の既定権限モード（local/config.json の defaultPermissionModes）。
+    private(set) var defaultPermissionModes: [ProviderKind: PermissionMode] = [:]
+    var incomingDraftBanner: ThreadItem?
+    var handoffNotice: String?
+    var isHandoffRunning: Bool = false
+    var coreStatus: CoreStatus?
+    var daemonConnected = false
+    var coreNotice: String?
+    var recentCoreWarnings: [String] = []
+    var connectionNotice: String?
+    private var pollFailures = PollFailureMonitor()
+    private var completionTracker = ThreadCompletionTracker()
+    private var readTurnCounts: [String: Int]?
+    private var cachedPermissionRequestsByThreadId: [String: (updatedAt: String, requests: [PendingPermissionRequest])] = [:]
+    private var fetchingPermissionThreadIds: Set<String> = []
+    private let defaults: UserDefaults
+
+    private let serverProcess = ServerProcess()
+    private var api: APIClient?
+    private var hasStartedBoot = false
+    private var hasCompletedInitialRefresh = false
+    private var isRefreshingList = false
+    private var listRefreshPending = false
+    private var changeTask: Task<Void, Never>?
+    private var quotaLoadTasks: [String?: Task<Void, Never>] = [:]
+    private var didLoadQuota = false
+    private var isRefreshingDetail = false
+    private var pendingOpenThreadId: String?
+    private var knownDraftUpdatedAt: [String: String] = [:]
+    private var knownDraftGenerations: [String: UInt64] = [:]
+    private var locallySavedGenerations: [String: UInt64] = [:]
+    private var loadedEditorDraftGeneration: UInt64?
+    private var locallyCreatedThreadIds: Set<String> = []
+    private var locallySavedUpdatedAt: [String: String] = [:]
+    private var listPollingTask: Task<Void, Never>?
+    private var detailPollingTask: Task<Void, Never>?
+    private var saveTask: Task<Void, Never>?
+    private var inFlightSave: Task<(thread: ThreadItem, revision: Int), Error>?
+    private var explicitDraftSave: Task<Bool, Never>?
+    private var savedDraftIDs: Set<String>
+    private var isCreatingDraft = false
+    private var sendingTask: Task<Void, Never>?
+    private var saveGeneration: Int = 0
+    private var pendingSave: (id: String, draft: DraftPayload, cwd: String?, generation: UInt64, thread: ThreadItem)?
+    private var activeDraftEdits: [String: (prompt: String, attachments: [PromptAttachment])] = [:]
+    private var conflictedDraftEdits: [String: (prompt: String, attachments: [PromptAttachment], generation: UInt64)] = [:]
+    private var loadedEditorThreadId: String?
+    private var loadedEditorTurnCount: Int = -1
+    private var loadedSkillsKey: String?
+    private var skillsLoadTask: Task<Void, Never>?
+
+    private static let recentModelsDefaultsKey = "agentDesk.recentModels.v1"
+    private static let lastModelSettingsDefaultsKey = "shiori.lastModelSettings.v1"
+    private static let quotaSnapshotsDefaultsKey = "shiori.quotaSnapshots.v1"
+    private static let savedDraftIDsDefaultsKey = "shiori.savedDraftIDs.v1"
+    private static let pinnedThreadIdsDefaultsKey = "shiori.pinnedThreadIds.v1"
+    private static let readTurnCountsDefaultsKey = "shiori.readTurnCounts.v1"
+
+    var visiblePermissionPopups: [PendingPermissionRequest] {
+        ShioriCore.visiblePermissionPopups(
+            from: pendingPermissionPopups,
+            dismissedKeys: dismissedPermissionPopupIds
+        )
+    }
+
+    init(defaults: UserDefaults = .standard, api: APIClient? = nil) {
+        self.defaults = defaults
+        self.api = api
+        self.savedDraftIDs = Set(defaults.stringArray(forKey: Self.savedDraftIDsDefaultsKey) ?? [])
+        self.pinnedThreadIds = defaults.stringArray(forKey: Self.pinnedThreadIdsDefaultsKey) ?? []
+        self.readTurnCounts = defaults.dictionary(forKey: Self.readTurnCountsDefaultsKey) as? [String: Int]
+        self.recentModelsByProvider = Self.loadRecentModelsFromDefaults(defaults)
+        self.lastModelSettings = Self.loadLastModelSettingsFromDefaults(defaults)
+        self.sidebarPinning = SidebarProjectPinning.load(from: defaults)
+        if let data = defaults.data(forKey: Self.quotaSnapshotsDefaultsKey),
+           let snapshots = try? JSONDecoder().decode([String: QuotaSnapshot].self, from: data) {
+            self.quotaSnapshots = Dictionary(uniqueKeysWithValues: snapshots.map { tool, snapshot in
+                (tool, QuotaSnapshot(rows: Self.orderedQuotaRows(tool: tool, rows: snapshot.rows), fetchedAt: snapshot.fetchedAt))
+            })
+        }
+    }
+
+    func isThreadUnread(_ thread: ThreadItem) -> Bool {
+        guard let readTurnCounts else { return false }
+        return ThreadReadPosition(thread).turnCount > (readTurnCounts[thread.id] ?? 0)
+    }
+
+    func markThreadRead(_ position: ThreadReadPosition) {
+        guard let readTurnCounts, position.turnCount > (readTurnCounts[position.id] ?? 0) else { return }
+        self.readTurnCounts?[position.id] = position.turnCount
+        defaults.set(self.readTurnCounts, forKey: Self.readTurnCountsDefaultsKey)
+    }
+
+    func isProjectPinned(_ groupId: String) -> Bool {
+        sidebarPinning.isPinned(groupId: groupId)
+    }
+
+    func toggleProjectPin(groupId: String) {
+        sidebarPinning.toggle(groupId: groupId)
+        sidebarPinning.save(to: defaults)
+    }
+
+    func toggleThreadPin(_ threadId: String) {
+        guard groupedThreads.contains(where: { $0.families.contains { $0.id == threadId } }) else { return }
+        if pinnedThreadIds.contains(threadId) {
+            pinnedThreadIds.removeAll { $0 == threadId }
+        } else {
+            pinnedThreadIds.append(threadId)
+        }
+        defaults.set(pinnedThreadIds, forKey: Self.pinnedThreadIdsDefaultsKey)
+    }
+
+    func movePinnedThread(_ threadId: String, onto targetId: String, in groupId: String) -> Bool {
+        guard threadId != targetId,
+              let source = pinnedThreadIds.firstIndex(of: threadId),
+              let target = pinnedThreadIds.firstIndex(of: targetId),
+              let group = groupedThreads.first(where: { $0.id == groupId }),
+              group.families.contains(where: { $0.id == threadId }),
+              group.families.contains(where: { $0.id == targetId }) else { return false }
+        pinnedThreadIds.remove(at: source)
+        pinnedThreadIds.insert(threadId, at: target)
+        defaults.set(pinnedThreadIds, forKey: Self.pinnedThreadIdsDefaultsKey)
+        return true
+    }
+
+    func recentModels(for provider: ProviderKind) -> [String] {
+        recentModelsByProvider[provider] ?? []
+    }
+
+    func preferredModelId(for provider: ProviderKind) -> String {
+        defaultModelId(for: provider, catalog: modelCatalog, recentIds: recentModels(for: provider))
+    }
+
+    func recordRecentModel(provider: ProviderKind, modelId: String) {
+        let trimmed = modelId.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        let normalized: String
+        if provider == .agy {
+            normalized = decomposeAgyModel(modelId: trimmed, options: modelCatalog.agy).baseId
+        } else {
+            normalized = trimmed
+        }
+        guard !normalized.isEmpty else { return }
+        var list = recentModelsByProvider[provider] ?? []
+        list.removeAll { $0 == normalized }
+        list.insert(normalized, at: 0)
+        if list.count > 8 {
+            list = Array(list.prefix(8))
+        }
+        recentModelsByProvider[provider] = list
+        saveRecentModelsToDefaults()
+    }
+
+    func recordLastModelSettings(
+        provider: ProviderKind,
+        model: String?,
+        effort: EffortLevel?,
+        fast: Bool,
+        permissionMode: PermissionMode? = nil
+    ) {
+        guard !provider.isDisabled else { return }
+        let trimmed = model?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let normalizedModel: String?
+        if trimmed.isEmpty {
+            normalizedModel = nil
+        } else if provider == .agy {
+            let base = decomposeAgyModel(modelId: trimmed, options: modelCatalog.agy).baseId
+            normalizedModel = base.isEmpty ? trimmed : base
+        } else {
+            normalizedModel = trimmed
+        }
+        if let normalizedModel {
+            recordRecentModel(provider: provider, modelId: normalizedModel)
+        }
+        let normalizedPermissionMode = permissionMode.map {
+            PermissionMode.displayed(stored: $0, provider: provider)
+        }
+        let settings = LastModelSettings(
+            provider: provider,
+            model: normalizedModel,
+            effort: effort,
+            hasExplicitEffort: true,
+            fast: provider == .codex ? fast : false,
+            permissionMode: normalizedPermissionMode
+        )
+        lastModelSettings = settings
+        saveLastModelSettingsToDefaults()
+    }
+
+    func recordCurrentEditorModelSettings(permissionMode: PermissionMode? = nil) {
+        guard !isSyncingEditor else { return }
+        let effectivePermissionMode: PermissionMode?
+        if let permissionMode {
+            effectivePermissionMode = permissionMode
+        } else if let thread = selectedThread {
+            effectivePermissionMode = PermissionMode.translatedForProviderSwitch(
+                stored: thread.permissionMode,
+                from: thread.provider,
+                to: draftProvider,
+                defaults: defaultPermissionModes
+            )
+        } else if lastModelSettings?.provider == draftProvider {
+            effectivePermissionMode = lastModelSettings?.permissionMode
+        } else {
+            effectivePermissionMode = nil
+        }
+        recordLastModelSettings(
+            provider: draftProvider,
+            model: draftModel,
+            effort: draftEffort,
+            fast: draftFast,
+            permissionMode: effectivePermissionMode
+        )
+    }
+
+    private static func loadRecentModelsFromDefaults(_ defaults: UserDefaults) -> [ProviderKind: [String]] {
+        guard let data = defaults.data(forKey: recentModelsDefaultsKey),
+              let raw = try? JSONDecoder().decode([String: [String]].self, from: data) else {
+            return [:]
+        }
+        var result: [ProviderKind: [String]] = [:]
+        for (key, value) in raw {
+            if let provider = ProviderKind(rawValue: key) {
+                result[provider] = value
+            }
+        }
+        return result
+    }
+
+    private func saveRecentModelsToDefaults() {
+        var raw: [String: [String]] = [:]
+        for (provider, ids) in recentModelsByProvider {
+            raw[provider.rawValue] = ids
+        }
+        if let data = try? JSONEncoder().encode(raw) {
+            defaults.set(data, forKey: Self.recentModelsDefaultsKey)
+        }
+    }
+
+    private static func loadLastModelSettingsFromDefaults(_ defaults: UserDefaults) -> LastModelSettings? {
+        guard let data = defaults.data(forKey: lastModelSettingsDefaultsKey) else {
+            return nil
+        }
+        return try? JSONDecoder().decode(LastModelSettings.self, from: data)
+    }
+
+    private func saveLastModelSettingsToDefaults() {
+        guard let lastModelSettings, let data = try? JSONEncoder().encode(lastModelSettings) else {
+            return
+        }
+        defaults.set(data, forKey: Self.lastModelSettingsDefaultsKey)
+    }
+
+    var activeEditorProvider: ProviderKind {
+        guard let thread = selectedThread else { return draftProvider }
+        return (thread.readOnly || thread.isArchived || thread.status.isActive) ? thread.provider : draftProvider
+    }
+
+    struct ProjectGroup: Identifiable {
+        let project: ProjectItem?
+        let title: String
+        let cwd: String
+        let normalizedCwd: String
+        let families: [SidebarThreadFamily]
+        var threads: [ThreadItem] { families.flatMap(\.allThreads) }
+        let isPinned: Bool
+        var id: String { normalizedCwd }
+    }
+
+    var groupedThreads: [ProjectGroup] {
+        let query = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let activeThreads = threads.filter { !$0.isArchived }
+        let families = sidebarThreadFamilies(activeThreads, query: query)
+
+        var map: [String: [SidebarThreadFamily]] = [:]
+        var rawCwdByNorm: [String: String] = [:]
+        var ungroupedOrder: [String] = []
+        let projectNormCwds = Set(projects.map { normalizeDirectoryPath($0.cwd) })
+
+        for family in families {
+            let thread = family.thread
+            let norm = thread.normalizedCwd
+            if map[norm] == nil {
+                map[norm] = []
+                rawCwdByNorm[norm] = thread.cwd
+                if !projectNormCwds.contains(norm) {
+                    ungroupedOrder.append(norm)
+                }
+            }
+            map[norm]?.append(family)
+        }
+
+        let pinOrder = Dictionary(pinnedThreadIds.enumerated().map { ($0.element, $0.offset) }, uniquingKeysWith: min)
+        func orderedFamilies(in groupId: String) -> [SidebarThreadFamily] {
+            (map[groupId] ?? []).sorted { (pinOrder[$0.id] ?? Int.max) < (pinOrder[$1.id] ?? Int.max) }
+        }
+
+        var result: [ProjectGroup] = []
+        for project in projects {
+            let norm = normalizeDirectoryPath(project.cwd)
+            let items = orderedFamilies(in: norm)
+            if !query.isEmpty && items.isEmpty && !project.name.lowercased().contains(query) && !project.cwd.lowercased().contains(query) {
+                continue
+            }
+            result.append(
+                ProjectGroup(
+                    project: project,
+                    title: project.name,
+                    cwd: project.cwd,
+                    normalizedCwd: norm,
+                    families: items,
+                    isPinned: sidebarPinning.isPinned(groupId: norm)
+                )
+            )
+        }
+        for norm in ungroupedOrder {
+            let cwd = rawCwdByNorm[norm] ?? norm
+            let last = URL(fileURLWithPath: cwd).lastPathComponent
+            result.append(
+                ProjectGroup(
+                    project: nil,
+                    title: last.isEmpty ? cwd : last,
+                    cwd: cwd,
+                    normalizedCwd: norm,
+                    families: orderedFamilies(in: norm),
+                    isPinned: sidebarPinning.isPinned(groupId: norm)
+                )
+            )
+        }
+        return sidebarPinning.ordered(result, id: \.normalizedCwd)
+    }
+
+    var archivedThreads: [ThreadItem] {
+        let query = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let archived = threads.filter(\.isArchived)
+        return sidebarThreadFamilies(archived, query: query).flatMap(\.allThreads)
+    }
+
+    func handleOpenURL(_ url: URL) {
+        guard let threadId = parseShioriThreadURL(url) else { return }
+        NSApp.activate(ignoringOtherApps: true)
+        if api != nil {
+            selectThread(threadId, focusPrompt: false)
+        } else {
+            pendingOpenThreadId = threadId
+        }
+    }
+
+    func boot() {
+        guard !hasStartedBoot else { return }
+        hasStartedBoot = true
+        isBooting = true
+        fatalError = nil
+        serverProcess.onUnexpectedExit = { [weak self] message in
+            Task { @MainActor in
+                self?.fatalError = message
+            }
+        }
+        serverProcess.onStderrLine = { [weak self] line in
+            Task { @MainActor in
+                self?.handleCoreWarning(line)
+            }
+        }
+        Task {
+            do {
+                let info = try await Task.detached(priority: .userInitiated) { [serverProcess] in
+                    try serverProcess.start()
+                }.value
+                let client = APIClient(socketFD: info.socketFD)
+                if let root = info.daemonStateRoot {
+                    let status = try await client.fetchStatus()
+                    guard status.stateRoot == root, status.daemonInstanceId != nil,
+                          status.capabilities?.contains("daemon") == true,
+                          status.capabilities?.contains("draft-generation") == true,
+                          status.capabilities?.contains("stop-turn") == true else {
+                        await client.close()
+                        throw APIError.invalidResponse("デーモンの状態ルートまたは機能が一致しません。shiori daemon status を確認してください")
+                    }
+                    if let local = info.localVersion, local != status.version {
+                        self.coreNotice = "デーモンのバージョン（\(status.version)）がアプリ同梱コア（\(local)）と異なります。shiori daemon status で実行ファイルを確認し、shiori daemon stop、バイナリ更新、shiori daemon start の順に実行してください。"
+                    }
+                }
+                try await client.verifyConnection()
+                self.daemonConnected = info.daemonStateRoot != nil
+                self.api = client
+                self.isBooting = false
+                await self.refreshList()
+                await self.loadProjects()
+                await self.loadDefaultPermissionModes()
+                Task { await self.loadCoreStatus() }
+                Task { await self.loadModels(refresh: false) }
+                if let pendingId = self.pendingOpenThreadId {
+                    self.pendingOpenThreadId = nil
+                    self.selectThread(pendingId, focusPrompt: false)
+                } else if self.selectedThreadId == nil, let first = self.threads.first(where: { !$0.isArchived }) {
+                    self.selectThread(first.id, focusPrompt: false)
+                }
+                self.startListPolling()
+                self.startChangeListener(client)
+            } catch {
+                let stderr = serverProcess.latestStderr()
+                serverProcess.stop()
+                self.isBooting = false
+                self.fatalError = stderr.isEmpty ? error.localizedDescription : "\(error.localizedDescription)\n\(stderr)"
+            }
+        }
+    }
+
+    func retryBoot() {
+        shutdown()
+        hasStartedBoot = false
+        boot()
+    }
+
+    func shutdown() {
+        listPollingTask?.cancel()
+        changeTask?.cancel()
+        detailPollingTask?.cancel()
+        saveTask?.cancel()
+        let currentAPI = api
+        let wasDaemon = daemonConnected
+        api = nil
+        daemonConnected = false
+        guard let currentAPI else {
+            serverProcess.stop()
+            return
+        }
+        let pending = pendingSave
+        pendingSave = nil
+        if let pending {
+            // 未送信の下書き保存だけは同期で待つ（保存と close を合わせて 1 秒 1 回に集約）。
+            let sema = DispatchSemaphore(value: 0)
+            Task.detached {
+                _ = try? await currentAPI.saveDraft(id: pending.id, draft: pending.draft, cwd: pending.cwd, expectedDraftGeneration: wasDaemon ? pending.generation : nil, fallback: pending.thread)
+                await currentAPI.close()
+                sema.signal()
+            }
+            _ = sema.wait(timeout: .now() + .seconds(1))
+        } else {
+            // 保存が無ければ close を待たず、コアの EOF 終了を stop() に任せる。
+            Task.detached {
+                await currentAPI.close()
+            }
+        }
+        serverProcess.stop()
+    }
+
+    func refreshList() async {
+        guard let api else { return }
+        if isRefreshingList {
+            listRefreshPending = true
+            return
+        }
+        isRefreshingList = true
+        defer {
+            isRefreshingList = false
+            if listRefreshPending {
+                listRefreshPending = false
+                Task { await refreshList() }
+            }
+        }
+        do {
+            let latest = try await api.listThreads()
+            if readTurnCounts == nil, latest.isEmpty || latest.contains(where: { $0.finishedTurnCount != nil }) {
+                // The first list is the baseline, so existing conversations start read.
+                readTurnCounts = latest.reduce(into: [:]) { counts, item in
+                    if let count = item.finishedTurnCount, count > 0 { counts[item.id] = count }
+                }
+                defaults.set(readTurnCounts, forKey: Self.readTurnCountsDefaultsKey)
+            }
+            let previousKnown = knownDraftUpdatedAt
+            let wasInitialized = hasCompletedInitialRefresh
+
+            var nextKnown: [String: String] = [:]
+            var nextGenerations: [String: UInt64] = [:]
+            var incomingDrafts: [ThreadItem] = []
+            var selectedDraftChanged = false
+            for item in latest where !item.isArchived && !item.readOnly {
+                if daemonConnected, let generation = item.draftGeneration, let hasDraft = item.hasDraft {
+                    nextGenerations[item.id] = generation
+                    if wasInitialized, generation != knownDraftGenerations[item.id],
+                       generation != locallySavedGenerations[item.id] {
+                        if knownDraftGenerations[item.id] != nil {
+                            if selectedThreadId == item.id { selectedDraftChanged = true }
+                        } else if hasDraft && !locallyCreatedThreadIds.contains(item.id) {
+                            incomingDrafts.append(item)
+                        }
+                    }
+                } else if let draft = item.draft, !draft.prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || draft.attachments?.isEmpty == false {
+                    nextKnown[item.id] = item.updatedAt
+                    if wasInitialized {
+                        let prevUpdated = previousKnown[item.id]
+                        let isNewExternal = (prevUpdated == nil && !locallyCreatedThreadIds.contains(item.id))
+                        let isUpdatedExternal = (prevUpdated != nil && prevUpdated != item.updatedAt && locallySavedUpdatedAt[item.id] != item.updatedAt)
+                        if isNewExternal || isUpdatedExternal { incomingDrafts.append(item) }
+                    }
+                }
+            }
+            knownDraftUpdatedAt = nextKnown
+            knownDraftGenerations = nextGenerations
+            hasCompletedInitialRefresh = true
+            let selectedChangedStatus: Bool = {
+                guard let current = selectedThread,
+                      current.id == selectedThreadId,
+                      let listed = latest.first(where: { $0.id == current.id }) else { return false }
+                return listed.status != current.status
+            }()
+            self.threads = latest
+
+            if selectedChangedStatus || selectedDraftChanged, let id = selectedThreadId {
+                await refreshSelectedDetail(id: id)
+            }
+
+            syncPendingPermissionPopups(from: latest)
+
+            let finishedThreads = completionTracker.ingestList(latest)
+            for finished in finishedThreads {
+                notifyThreadStatus(finished)
+            }
+
+            if let currentId = selectedThreadId, !latest.contains(where: { $0.id == currentId }) {
+                selectedThreadId = nil
+                selectedThread = nil
+                detailError = nil
+                loadedEditorThreadId = nil
+                loadedEditorTurnCount = -1
+                detailPollingTask?.cancel()
+            }
+
+            if let newest = incomingDrafts.first {
+                handleIncomingExternalDraft(newest)
+            }
+            pollFailures.recordSuccess()
+            connectionNotice = nil
+        } catch {
+            pollFailures.recordFailure()
+            connectionNotice = pollFailures.noticeText
+        }
+    }
+
+    func retryConnection() {
+        Task { await refreshList() }
+    }
+
+    func openIncomingDraft(threadId: String) {
+        if selectedThreadId == threadId {
+            guard !isSending, inFlightSave == nil else { return }
+            if let pending = pendingSave, pending.id == threadId {
+                saveTask?.cancel()
+                saveTask = nil
+                pendingSave = nil
+                conflictedDraftEdits[threadId] = (draftPrompt, draftAttachments, pending.generation)
+            }
+        }
+        NSApp?.activate(ignoringOtherApps: true)
+        if selectedThreadId == threadId {
+            let revision = saveGeneration
+            Task {
+                guard let api, let latest = try? await api.getThread(id: threadId),
+                      self.selectedThreadId == threadId, !self.isSelectingThread,
+                      self.saveGeneration == revision, self.inFlightSave == nil, !self.isSending else { return }
+                self.incomingDraftBanner = nil
+                self.conflictedDraftEdits[threadId] = nil
+                self.activeDraftEdits[threadId] = nil
+                self.selectedThread = latest
+                self.syncEditor(from: latest)
+                self.focusPromptTrigger += 1
+            }
+        } else {
+            selectThread(threadId, historyTarget: nil, adoptingIncomingDraft: true)
+        }
+    }
+
+    func dismissIncomingDraftBanner() {
+        incomingDraftBanner = nil
+    }
+
+    func dismissHandoffNotice() {
+        handoffNotice = nil
+    }
+
+    func threadTitle(for id: String) -> String? {
+        threads.first(where: { $0.id == id })?.title
+    }
+
+    /// 実行済みスレッドを別のプロバイダの子スレッドへ引き継ぐ（シートから呼ぶ）。
+    /// 子は下書きで作られるので、続けて threads.send で自動送信し選択を切り替える。
+    /// 自動送信に失敗したときだけ子を下書きのまま開き、手動の再送信に回す。
+    func performHandoff(
+        parentID: String,
+        provider: ProviderKind,
+        model: String,
+        effort: EffortLevel?,
+        noMemo: Bool,
+        turns: Int,
+        newChild: Bool = false,
+        prompt: String
+    ) async -> String? {
+        guard let api else { return "サーバーに接続されていません" }
+        isHandoffRunning = true
+        defer { isHandoffRunning = false }
+        let resolvedModel: String?
+        let resolvedEffort: EffortLevel?
+        if provider == .agy {
+            resolvedModel = resolveAgyModel(baseId: model, effort: nil, options: modelCatalog.agy)
+            resolvedEffort = nil
+        } else if provider == .cursor {
+            resolvedModel = model.isEmpty ? nil : model
+            resolvedEffort = nil
+        } else {
+            resolvedModel = model.isEmpty ? nil : model
+            resolvedEffort = effort
+        }
+        if !didLoadQuota { await loadQuota() }
+        if lowQuota(for: provider, model: resolvedModel) == 0 {
+            return "引き継ぎ先のモデルの利用枠が残り 0% のため実行できません"
+        }
+        if !noMemo, let parent = selectedThread, parent.id == parentID,
+           lowQuota(for: parent.provider, model: parent.model) == 0 {
+            return "親スレッドのモデルの利用枠が残り 0% のためメモを作成できません"
+        }
+        let result: HandoffMutation
+        do {
+            result = try await api.handoff(
+                id: parentID,
+                provider: provider,
+                model: resolvedModel,
+                effort: resolvedEffort,
+                noMemo: noMemo,
+                turns: turns,
+                newChild: newChild,
+                prompt: prompt
+            )
+        } catch {
+            return error.localizedDescription
+        }
+        if result.memoFailed == true {
+            handoffNotice = "引き継ぎメモを作成できませんでした。メモなしで続けました。"
+        }
+        await refreshList()
+        guard let generation = result.draftGeneration, generation > 0 else {
+            selectThread(result.id, focusPrompt: false)
+            return nil
+        }
+        // 子を自動送信する（既存の送信と同じ threads.send）。
+        do {
+            _ = try await api.sendThread(id: result.id, draftGeneration: generation)
+            if let started = try? await api.getThread(id: result.id) {
+                _ = completionTracker.ingestThread(started)
+                await selectThread(started.id, focusPrompt: false, historyTarget: nil, preloaded: started)?.value
+            } else {
+                selectThread(result.id, focusPrompt: false)
+            }
+            await refreshList()
+            return nil
+        } catch {
+            selectThread(result.id, focusPrompt: false)
+            return "引き継ぎ先スレッドの送信に失敗しました: \(error.localizedDescription)"
+        }
+    }
+
+    /// 進行中のハンドオフを破棄する（シートの「破棄」）。
+    func cancelHandoff(id: String) async -> String? {
+        guard let api else { return "サーバーに接続されていません" }
+        do {
+            try await api.cancelHandoff(id: id)
+            await refreshList()
+            return nil
+        } catch {
+            return error.localizedDescription
+        }
+    }
+
+    private func handleIncomingExternalDraft(_ thread: ThreadItem) {
+        if daemonConnected, selectedThreadId == thread.id, inFlightSave != nil {
+            return
+        }
+        notifyIncomingDraft(thread)
+        let isEditingText = daemonConnected
+            ? pendingSave != nil || inFlightSave != nil || activeDraftEdits[selectedThreadId ?? ""] != nil
+            : hasDraftContent || pendingSave != nil
+        if daemonConnected, selectedThreadId == thread.id {
+            Task { await refreshSelectedDetail(id: thread.id) }
+            return
+        }
+        if selectedThreadId == thread.id {
+            if !isEditingText {
+                if let current = selectedThread, !current.turns.isEmpty, thread.turns.isEmpty {
+                    Task { await refreshSelectedDetail(id: thread.id) }
+                } else {
+                    selectedThread = thread
+                    syncEditor(from: thread)
+                    focusPromptTrigger += 1
+                }
+            } else {
+                incomingDraftBanner = thread
+            }
+            return
+        }
+        if !isEditingText {
+            incomingDraftBanner = nil
+            selectThread(thread.id, focusPrompt: true)
+        } else {
+            incomingDraftBanner = thread
+        }
+    }
+
+    private func notifyIncomingDraft(_ thread: ThreadItem) {
+        guard Bundle.main.bundleURL.pathExtension == "app",
+              UserDefaults.standard.object(forKey: "notifyDraft") as? Bool ?? true else { return }
+        let content = UNMutableNotificationContent()
+        content.title = "新しい下書き（\(thread.provider.rawValue)）"
+        content.subtitle = thread.title
+        let preview = thread.draft?.prompt.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        content.body = String(preview.prefix(120))
+        content.sound = .default
+        content.userInfo = ["threadId": thread.id]
+        let request = UNNotificationRequest(
+            identifier: "incoming-draft-\(thread.id)-\(thread.updatedAt)",
+            content: content,
+            trigger: nil
+        )
+        UNUserNotificationCenter.current().add(request)
+    }
+
+    private func notifyThreadStatus(_ thread: ThreadItem) {
+        let isPermission = thread.status == .waitingPermission || thread.status == .needsPermission
+        let key = isPermission ? "notifyPermission" : "notifyCompletion"
+        guard Bundle.main.bundleURL.pathExtension == "app",
+              UserDefaults.standard.object(forKey: key) as? Bool ?? true else { return }
+        let payload = isPermission
+            ? ThreadNotificationPayload(identifier: "thread-permission-\(thread.id)-\(thread.updatedAt)", title: "\(thread.status == .needsPermission ? thread.status.label : "承認が必要です")（\(thread.provider.rawValue)）", subtitle: thread.title, body: "スレッドを開いて確認してください。")
+            : threadCompletionNotificationContent(for: thread)
+        let content = UNMutableNotificationContent()
+        content.title = payload.title
+        content.subtitle = payload.subtitle
+        content.body = payload.body
+        content.sound = .default
+        content.userInfo = ["threadId": thread.id]
+        let request = UNNotificationRequest(
+            identifier: payload.identifier,
+            content: content,
+            trigger: nil
+        )
+        UNUserNotificationCenter.current().add(request)
+    }
+
+    func canVisitSession(older: Bool) -> Bool {
+        !isSelectingThread && !isSending && sessionVisits.target(older: older) != nil
+    }
+
+    func visitSession(older: Bool) {
+        guard canVisitSession(older: older), let target = sessionVisits.target(older: older) else { return }
+        selectThread(target.id, historyTarget: (target.index, older))
+    }
+
+    func selectThread(_ id: String?, focusPrompt: Bool = true) {
+        selectThread(id, focusPrompt: focusPrompt, historyTarget: nil)
+    }
+
+    @discardableResult
+    private func selectThread(
+        _ id: String?, focusPrompt: Bool = true, historyTarget: (index: Int, older: Bool)?, preloaded: ThreadItem? = nil,
+        adoptingIncomingDraft: Bool = false
+    ) -> Task<Void, Never>? {
+        guard let api else {
+            selectedThreadId = id
+            revealSubagent(id: id)
+            selectedThread = nil
+            detailError = nil
+            loadedEditorThreadId = nil
+            loadedEditorTurnCount = -1
+            return nil
+        }
+        if historyTarget == nil, preloaded == nil, !isSelectingThread, detailError == nil,
+           let current = selectedThread, current.id == id, current.id == selectedThreadId {
+            revealSubagent(id: id)
+            if focusPrompt && !current.readOnly && !current.isArchived { focusPromptTrigger += 1 }
+            return nil
+        }
+        selectionGeneration += 1
+        let generation = selectionGeneration
+        isSelectingThread = true
+        let send = sendingTask
+        let save = selectionSave ?? Task {
+            await send?.value
+            return await flushPendingSave()
+        }
+        selectionSave = save
+        return Task {
+            let saved = await save.value
+            guard self.selectionGeneration == generation else { return }
+            self.selectionSave = nil
+            defer {
+                if self.selectionGeneration == generation { self.isSelectingThread = false }
+            }
+            guard saved else {
+                self.alertMessage = "下書きを保存できなかったため、セッションを切り替えませんでした。"
+                return
+            }
+            if historyTarget == nil {
+                self.selectedThreadId = id
+                self.revealSubagent(id: id)
+                self.detailError = nil
+                self.detailPollingTask?.cancel()
+            }
+            guard let id else {
+                self.selectedThread = nil
+                self.loadedEditorThreadId = nil
+                self.loadedEditorTurnCount = -1
+                return
+            }
+            do {
+                let thread: ThreadItem
+                if let preloaded {
+                    thread = preloaded
+                } else {
+                    thread = try await api.getThread(id: id)
+                }
+                guard self.selectionGeneration == generation else { return }
+                self.selectedThreadId = thread.id
+                self.detailError = nil
+                self.selectedThread = thread
+                if let historyTarget {
+                    self.sessionVisits.visit(historyTarget.index)
+                } else {
+                    self.sessionVisits.record(thread.id)
+                }
+                self.revealSubagent(id: thread.id)
+                self.updateCachedPermissions(for: thread)
+                if adoptingIncomingDraft {
+                    self.incomingDraftBanner = nil
+                    self.conflictedDraftEdits[thread.id] = nil
+                    self.activeDraftEdits[thread.id] = nil
+                }
+                self.syncEditor(from: thread)
+                self.applyLastModelSettingsIfEmptyDraft(thread)
+                if !thread.status.isActive && self.activeDraftEdits[thread.id] != nil && self.conflictedDraftEdits[thread.id] == nil && self.pendingSave?.id != thread.id {
+                    self.scheduleDraftSave()
+                }
+                if focusPrompt && !thread.readOnly && !thread.isArchived {
+                    self.focusPromptTrigger += 1
+                }
+                self.startDetailPolling(for: thread.id)
+            } catch {
+                guard self.selectionGeneration == generation else { return }
+                if let historyTarget {
+                    if (error as? APIError)?.code == "not_found" {
+                        self.sessionVisits.remove(id)
+                        self.isSelectingThread = false
+                        self.visitSession(older: historyTarget.older)
+                    } else {
+                        self.alertMessage = error.localizedDescription
+                    }
+                } else if case APIError.responseTooLarge(let threadId, let message) = error {
+                    self.selectedThread = nil
+                    self.detailError = "\(message)\n確認コマンド: shiori show \(threadId ?? id) --json"
+                } else {
+                    self.detailError = error.localizedDescription
+                }
+            }
+        }
+    }
+
+    /// Shared by sidebar, approval popups, notifications, and conversation links.
+    private func revealSubagent(id: String?) {
+        guard let id,
+              let child = threads.first(where: { $0.id == id }) ?? (selectedThread?.id == id ? selectedThread : nil),
+              let parentId = child.subagentFrom,
+              let parent = threads.first(where: { $0.id == parentId && $0.isArchived == child.isArchived }) else { return }
+        let searchedFamilies = sidebarThreadFamilies(threads.filter { $0.isArchived == child.isArchived }, query: searchQuery)
+        if !searchedFamilies.contains(where: { $0.allThreads.contains(where: { $0.id == id }) }) {
+            searchQuery = ""
+        }
+        expandedSubagentParentIds.insert(parentId)
+        sidebarExpansion.expandedIds.insert(parent.normalizedCwd)
+    }
+
+    var currentSessionDirectory: String? {
+        guard let thread = selectedThread, thread.id == selectedThreadId,
+              !thread.cwd.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+        return thread.cwd
+    }
+
+    func createNewDraft(project: ProjectItem? = nil, inCwd: String? = nil, reuseExisting: Bool = true) {
+        guard !isCreatingDraft else { return }
+        isCreatingDraft = true
+        Task {
+            defer { isCreatingDraft = false }
+            if let explicitDraftSave, !(await explicitDraftSave.value) { return }
+            await createOrReuseDraft(project: project, inCwd: inCwd, reuseExisting: reuseExisting)
+        }
+    }
+
+    private func createOrReuseDraft(project: ProjectItem?, inCwd: String?, reuseExisting: Bool) async {
+        guard let api else { return }
+        let targetNorm = normalizeDirectoryPath(inCwd ?? project?.cwd ?? selectedThread?.cwd ?? "")
+        let effectiveProject = project ?? projects.first(where: { normalizeDirectoryPath($0.cwd) == targetNorm })
+        let defaultCwd = effectiveProject?.cwd ?? inCwd ?? selectedThread?.cwd ?? projects.first?.cwd ?? FileManager.default.homeDirectoryForCurrentUser.path
+        let resolved = resolveNewSessionSettings(
+            last: lastModelSettings,
+            catalog: modelCatalog,
+            recentModels: { self.recentModels(for: $0) },
+            defaultPermissionModes: defaultPermissionModes
+        )
+
+        let candidates = threads.filter { !isSavedDraft($0.id) }
+        let target = normalizeDirectoryPath(defaultCwd)
+        let latest = candidates.first { !$0.isArchived && $0.normalizedCwd == target }
+        let reusable = latest.flatMap { $0.status == .draft && !$0.readOnly ? $0 : nil }
+            ?? findReusableEmptyDraft(in: candidates, cwd: defaultCwd)
+        if reuseExisting, let reusable {
+            if reusable.isEmptyDraft, lastModelSettings != nil {
+                let desiredDraft = DraftPayload(
+                    prompt: "",
+                    provider: resolved.provider,
+                    model: resolved.wireModel,
+                    effort: resolved.wireEffort,
+                    fast: resolved.fast
+                )
+                let needsDraftUpdate = reusable.provider != desiredDraft.provider
+                    || reusable.model != desiredDraft.model
+                    || reusable.effort != desiredDraft.effort
+                    || (reusable.fast ?? false) != (desiredDraft.fast ?? false)
+                let expectedAfterSwitch = PermissionMode.translatedForProviderSwitch(
+                    stored: reusable.permissionMode,
+                    from: reusable.provider,
+                    to: desiredDraft.provider,
+                    defaults: defaultPermissionModes
+                )
+                let needsPermissionUpdate = expectedAfterSwitch != resolved.permissionMode
+                if needsDraftUpdate || needsPermissionUpdate {
+                    guard await flushPendingSave() else {
+                        alertMessage = "編集中の下書きを保存できませんでした。"
+                        return
+                    }
+                    do {
+                        var updated = try await api.getThread(id: reusable.id)
+                        if updated.isEmptyDraft && !isSavedDraft(updated.id) {
+                            if needsDraftUpdate {
+                                updated = try await api.saveDraft(id: reusable.id, draft: desiredDraft, cwd: nil, expectedDraftGeneration: daemonConnected ? (updated.draftGeneration ?? 0) : nil, fallback: updated)
+                                locallySavedUpdatedAt[updated.id] = updated.updatedAt
+                            }
+                            if PermissionMode.displayed(stored: updated.permissionMode, provider: resolved.provider) != resolved.permissionMode {
+                                updated = try await api.setPermissionMode(id: reusable.id, mode: resolved.permissionMode)
+                            }
+                            await refreshList()
+                        }
+                        await selectThread(updated.id, historyTarget: nil, preloaded: updated)?.value
+                    } catch {
+                        await selectThread(reusable.id, historyTarget: nil)?.value
+                    }
+                    return
+                }
+            }
+            if selectedThreadId == reusable.id {
+                focusPromptTrigger += 1
+            } else {
+                await selectThread(reusable.id, historyTarget: nil)?.value
+            }
+            return
+        }
+
+        guard await flushPendingSave() else {
+            alertMessage = "編集中の下書きを保存できませんでした。"
+            return
+        }
+        do {
+            var created = try await api.createDraft(
+                provider: resolved.provider,
+                cwd: defaultCwd,
+                prompt: "",
+                projectId: effectiveProject?.id,
+                model: resolved.wireModel,
+                effort: resolved.wireEffort,
+                fast: resolved.fast
+            )
+            if PermissionMode.displayed(stored: created.permissionMode, provider: resolved.provider) != resolved.permissionMode {
+                created = try await api.setPermissionMode(id: created.id, mode: resolved.permissionMode)
+            }
+            locallyCreatedThreadIds.insert(created.id)
+            await refreshList()
+            await selectThread(created.id, historyTarget: nil)?.value
+        } catch {
+            alertMessage = error.localizedDescription
+        }
+    }
+
+    func loadProjects() async {
+        guard let api else { return }
+        if let list = try? await api.listProjects() {
+            self.projects = list
+        }
+    }
+
+    func saveProject(
+        id: String?,
+        name: String,
+        cwd: String,
+        additionalDirs: [String]
+    ) async -> String? {
+        guard let api else { return "サーバーに接続されていません" }
+        let previousCwd = id.flatMap { targetId in
+            projects.first(where: { $0.id == targetId })?.cwd
+        }
+        do {
+            if let id {
+                let updated = try await api.updateProject(
+                    id: id,
+                    name: name,
+                    cwd: cwd,
+                    additionalDirs: additionalDirs
+                )
+                if let previousCwd {
+                    let before = sidebarPinning
+                    sidebarPinning.migrate(from: previousCwd, to: updated.cwd)
+                    if sidebarPinning != before {
+                        sidebarPinning.save(to: defaults)
+                    }
+                }
+            } else {
+                _ = try await api.addProject(
+                    name: name,
+                    cwd: cwd,
+                    additionalDirs: additionalDirs
+                )
+            }
+            await loadProjects()
+            return nil
+        } catch {
+            return error.localizedDescription
+        }
+    }
+
+    func deleteProject(id: String) async -> String? {
+        guard let api else { return "サーバーに接続されていません" }
+        do {
+            try await api.deleteProject(id: id)
+            await loadProjects()
+            return nil
+        } catch {
+            return error.localizedDescription
+        }
+    }
+
+    func requestDeleteThread(_ thread: ThreadItem) {
+        guard !thread.status.isActive else { return }
+        pendingConfirmation = .deleteThread(thread)
+    }
+
+    func requestDeleteProject(_ project: ProjectItem) {
+        pendingConfirmation = .deleteProject(project)
+    }
+
+    func requestProviderChange(to newProvider: ProviderKind) {
+        guard !isSyncingEditor,
+              let thread = selectedThread,
+              !thread.readOnly,
+              !thread.isArchived,
+              !thread.status.isActive,
+              !isSending,
+              !newProvider.isDisabled,
+              newProvider != draftProvider else { return }
+
+        if needsProviderSwitchWarning(thread: thread, from: draftProvider, to: newProvider) {
+            // NSPopUpButton の選択表示を元のプロバイダへ戻したうえで確認ダイアログを出す。
+            providerPickerRevision &+= 1
+            pendingConfirmation = .switchProvider(threadId: thread.id, from: draftProvider, to: newProvider)
+            return
+        }
+        applyProviderChange(to: newProvider)
+    }
+
+    func applyProviderChange(to newProvider: ProviderKind) {
+        guard let thread = selectedThread,
+              !thread.readOnly,
+              !thread.isArchived,
+              !thread.status.isActive,
+              !isSending,
+              !newProvider.isDisabled else { return }
+
+        let baseCaps = providerUICapabilities(
+            for: newProvider,
+            selectedModelOrBase: "",
+            catalog: modelCatalog
+        )
+        let nextModel: String
+        if draftModel.isEmpty || !baseCaps.modelOptions.contains(where: { $0.id == draftModel }) {
+            nextModel = preferredModelId(for: newProvider)
+        } else {
+            nextModel = draftModel
+        }
+        let nextCaps = providerUICapabilities(
+            for: newProvider,
+            selectedModelOrBase: nextModel,
+            catalog: modelCatalog
+        )
+        let nextFast = nextCaps.supportsFast ? draftFast : false
+        let nextEffort: EffortLevel?
+        if nextCaps.availableEfforts.isEmpty {
+            nextEffort = nil
+        } else if let current = draftEffort, nextCaps.availableEfforts.contains(current) {
+            nextEffort = current
+        } else {
+            nextEffort = defaultEffortLevel(in: nextCaps.availableEfforts)
+        }
+
+        isSyncingEditor = true
+        draftProvider = newProvider
+        draftModel = nextModel
+        draftFast = nextFast
+        draftEffort = nextEffort
+        isSyncingEditor = false
+
+        recordCurrentEditorModelSettings()
+        loadSkillsForCurrentEditor()
+        scheduleDraftSave(immediate: true)
+    }
+
+    func confirmPendingAction() {
+        guard let action = pendingConfirmation else { return }
+        pendingConfirmation = nil
+        switch action {
+        case .deleteThread(let thread):
+            deleteThread(thread)
+        case .deleteProject(let project):
+            Task {
+                if let err = await deleteProject(id: project.id) {
+                    alertMessage = err
+                }
+            }
+        case .switchProvider(let threadId, _, let to):
+            guard selectedThread?.id == threadId else { return }
+            applyProviderChange(to: to)
+        }
+    }
+
+    func loadModels(refresh: Bool = false) async {
+        guard let api else { return }
+        isLoadingModels = true
+        modelsError = nil
+        defer { isLoadingModels = false }
+        do {
+            let catalog = try await api.fetchModels(refresh: refresh)
+            self.modelCatalog = catalog
+            if let providerErrors = catalog.errors, !providerErrors.isEmpty {
+                let detail = providerErrors
+                    .sorted { $0.key < $1.key }
+                    .map { "\($0.key): \($0.value)" }
+                    .joined(separator: "、")
+                modelsError = "モデル一覧の一部を取得できませんでした（\(detail)）"
+            }
+            if let current = selectedThread, !current.status.isActive {
+                let activeProvider = activeEditorProvider
+                if draftModel.isEmpty {
+                    let fallback = preferredModelId(for: activeProvider)
+                    if !fallback.isEmpty {
+                        isSyncingEditor = true
+                        draftModel = fallback
+                        if activeProvider == .agy {
+                            let caps = providerUICapabilities(for: .agy, selectedModelOrBase: fallback, catalog: catalog)
+                            draftEffort = defaultEffortLevel(in: caps.availableEfforts)
+                        }
+                        isSyncingEditor = false
+                    }
+                } else if activeProvider == .agy {
+                    let parts = decomposeAgyModel(modelId: draftModel, options: catalog.agy)
+                    if parts.baseId != draftModel {
+                        isSyncingEditor = true
+                        draftModel = parts.baseId
+                        if let effort = parts.effort {
+                            draftEffort = effort
+                        }
+                        isSyncingEditor = false
+                    }
+                }
+            }
+        } catch {
+            self.modelsError = error.localizedDescription
+        }
+    }
+
+    func loadOpencodeGoKeyState() async {
+        guard let api else { return }
+        opencodeGoKeyConfigured = (try? await api.fetchOpencodeGoKeyConfigured()) ?? opencodeGoKeyConfigured
+    }
+
+    func loadApprovalSettings() async throws -> ApprovalSettings {
+        guard let api else { throw APIError.transport("コアに接続できません") }
+        return try await api.fetchApprovalSettings()
+    }
+
+    func saveApprovalSettings(_ settings: ApprovalSettings, previousExactCommands: [String]) async throws {
+        guard let api else { throw APIError.transport("コアに接続できません") }
+        try await api.saveApprovalSettings(settings, previousExactCommands: previousExactCommands)
+    }
+
+    func addExactApprovalCommands(_ commands: [String]) async throws {
+        guard let api else { throw APIError.transport("コアに接続できません") }
+        try await api.addExactApprovalCommands(commands)
+    }
+
+    func loadDefaultPermissionModes() async {
+        guard let api else { return }
+        if let modes = try? await api.fetchDefaultPermissionModes() {
+            defaultPermissionModes = modes
+        }
+    }
+
+    func fetchDefaultPermissionModes() async throws -> [ProviderKind: PermissionMode] {
+        guard let api else { throw APIError.transport("コアに接続できません") }
+        let modes = try await api.fetchDefaultPermissionModes()
+        defaultPermissionModes = modes
+        return modes
+    }
+
+    @discardableResult
+    func saveDefaultPermissionModes(_ modes: [ProviderKind: PermissionMode]) async throws -> [ProviderKind: PermissionMode] {
+        guard let api else { throw APIError.transport("コアに接続できません") }
+        let saved = try await api.saveDefaultPermissionModes(modes)
+        defaultPermissionModes = saved
+        return saved
+    }
+
+    /// OpenCodeGo の利用枠取得用 API キーを保存する。空文字で設定を削除する（OpenCode の流儀に戻る）。
+    func saveOpencodeGoKey(_ rawKey: String) async {
+        guard let api else { return }
+        let key = rawKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        do {
+            opencodeGoKeyConfigured = try await api.setOpencodeGoKey(key)
+            await loadQuota()
+        } catch {
+            alertMessage = error.localizedDescription
+        }
+    }
+
+    func isLoadingQuota(tool: String? = nil) -> Bool {
+        quotaLoadTasks[tool] != nil
+    }
+
+    func loadQuota(tool: String? = nil) async {
+        if let quotaLoadTask = quotaLoadTasks[tool] {
+            await quotaLoadTask.value
+            return
+        }
+        guard let api else { return }
+        if tool == nil { quotaError = nil }
+        // 全体取得と個別取得は同じ利用枠を更新するため、先行する取得を待つ。
+        let pending = tool == nil ? Array(quotaLoadTasks.values) : [quotaLoadTasks[nil]].compactMap { $0 }
+        let task = Task {
+            defer {
+                self.quotaLoadTasks[tool] = nil
+                if tool == nil { self.didLoadQuota = true }
+            }
+            for request in pending { await request.value }
+            do {
+                self.recordQuota(try await api.fetchQuota(tool: tool), tool: tool)
+            } catch {
+                if let tool {
+                    self.quotaProviderErrors[tool] = error.localizedDescription
+                } else {
+                    self.quotaError = error.localizedDescription
+                }
+            }
+        }
+        quotaLoadTasks[tool] = task
+        await task.value
+    }
+
+    private var editorQuotaModel: String? {
+        selectedThread?.status.isActive == true ? selectedThread?.model : draftModel
+    }
+
+    var editorQuotaTool: String? {
+        quotaTool(for: activeEditorProvider, model: editorQuotaModel)
+    }
+
+    var editorLowQuota: Double? {
+        lowQuota(for: activeEditorProvider, model: editorQuotaModel)
+    }
+
+    private func quotaTool(for provider: ProviderKind, model: String?) -> String? {
+        switch provider {
+        case .codex: "codex"
+        case .cursor: "grokbot"
+        case .pi: model?.lowercased().hasPrefix("opencode-go/") == true ? "opencode" : nil
+        case .agy: "agy"
+        case .claude: nil
+        }
+    }
+
+    func lowQuota(for provider: ProviderKind, model: String?, now: Date = .now) -> Double? {
+        guard let tool = quotaTool(for: provider, model: model) else { return nil }
+        let modelID = model?.lowercased() ?? ""
+        var windowPrefix = ""
+        if provider == .agy {
+            if modelID.hasPrefix("gemini-") {
+                windowPrefix = "gemini-"
+            } else if modelID.hasPrefix("claude-") || modelID.hasPrefix("gpt-") {
+                windowPrefix = "3p-"
+            } else {
+                return nil
+            }
+        }
+        return quotaSnapshots[tool]?.rows.compactMap { row -> Double? in
+            guard (windowPrefix.isEmpty || row.window.hasPrefix(windowPrefix)),
+                  row.note != "disabled", row.note?.hasPrefix("stale,") != true,
+                  let remaining = row.remaining, (0...10).contains(remaining) else { return nil }
+            if let reset = row.reset {
+                guard let date = parseISO8601Date(reset), date > now else { return nil }
+            }
+            return remaining
+        }.min()
+    }
+
+    static func orderedQuotaRows(tool: String, rows: [QuotaRow]) -> [QuotaRow] {
+        guard tool == "agy" else { return rows }
+        let order = ["3p-5h", "3p-weekly", "gemini-5h", "gemini-weekly"]
+        return rows.enumerated()
+            .sorted { lhs, rhs in
+                let leftRank = order.firstIndex(of: lhs.element.window) ?? order.count
+                let rightRank = order.firstIndex(of: rhs.element.window) ?? order.count
+                if leftRank != rightRank { return leftRank < rightRank }
+                return lhs.offset < rhs.offset
+            }
+            .map(\.element)
+    }
+
+    func recordQuota(_ rows: [QuotaRow], tool: String? = nil, fetchedAt: Date = .now) {
+        let scopedRows: [QuotaRow]
+        if let tool {
+            quotaProviderErrors[tool] = nil
+            scopedRows = rows.filter { $0.tool == tool }
+        } else {
+            quotaProviderErrors = [:]
+            scopedRows = rows
+        }
+        guard !scopedRows.isEmpty else {
+            if let tool {
+                quotaProviderErrors[tool] = "取得結果が空でした"
+            } else {
+                quotaError = "取得結果が空でした"
+            }
+            return
+        }
+        for (tool, toolRows) in Dictionary(grouping: scopedRows, by: \.tool) {
+            if toolRows.contains(where: { $0.remaining != nil || $0.note == "disabled" }) {
+                quotaSnapshots[tool] = QuotaSnapshot(rows: Self.orderedQuotaRows(tool: tool, rows: toolRows), fetchedAt: fetchedAt)
+            } else {
+                quotaProviderErrors[tool] = toolRows.first?.note ?? "利用枠を取得できませんでした"
+            }
+        }
+        if let data = try? JSONEncoder().encode(quotaSnapshots) {
+            defaults.set(data, forKey: Self.quotaSnapshotsDefaultsKey)
+        }
+    }
+
+    func loadSkillsForCurrentEditor(force: Bool = false) {
+        let provider = activeEditorProvider
+        let cwd: String
+        let additionalDirs: [String]
+        if let thread = selectedThread {
+            cwd = thread.turns.isEmpty ? draftCwd : thread.cwd
+            additionalDirs = thread.additionalDirs ?? []
+        } else {
+            cwd = draftCwd
+            additionalDirs = []
+        }
+        loadSkills(provider: provider, cwd: cwd, additionalDirs: additionalDirs, force: force)
+    }
+
+    func loadSkills(
+        provider: ProviderKind,
+        cwd: String,
+        additionalDirs: [String] = [],
+        force: Bool = false
+    ) {
+        guard let api else { return }
+        let key = "\(provider.rawValue)\u{0}\(cwd)\u{0}\(additionalDirs.joined(separator: "\u{0}"))"
+        if !force && loadedSkillsKey == key {
+            return
+        }
+        skillsLoadTask?.cancel()
+        skillsLoadTask = Task { [weak self] in
+            do {
+                let skills = try await api.fetchSkills(provider: provider, cwd: cwd, additionalDirs: additionalDirs)
+                guard !Task.isCancelled, let self else { return }
+                self.availableSkills = skills
+                self.loadedSkillsKey = key
+            } catch {
+                // スキル取得に失敗しても入力操作を妨げない
+            }
+        }
+    }
+
+    func loadCoreStatus() async {
+        guard let api else { return }
+        if let status = try? await api.fetchStatus() {
+            self.coreStatus = status
+        }
+    }
+
+    /// コア stderr の 1 行（新規ルート警告・webhook 失敗・履歴診断など）を拾う。
+    func handleCoreWarning(_ line: String) {
+        let text = line.trimmingCharacters(in: .whitespaces)
+        guard !text.isEmpty else { return }
+        if recentCoreWarnings.last != text {
+            recentCoreWarnings.append(text)
+            if recentCoreWarnings.count > 20 {
+                recentCoreWarnings.removeFirst(recentCoreWarnings.count - 20)
+            }
+        }
+        if coreNotice != text {
+            coreNotice = text
+        }
+    }
+
+    func dismissCoreNotice() {
+        coreNotice = nil
+    }
+
+    func isSavedDraft(_ id: String) -> Bool {
+        savedDraftIDs.contains(id)
+    }
+
+    var canSaveCurrentDraft: Bool {
+        guard api != nil, let thread = selectedThread, thread.id == selectedThreadId else { return false }
+        return thread.status == .draft && !thread.readOnly && !thread.isArchived
+            && !isSending && !isSelectingThread && !isSyncingEditor && !isCreatingDraft && explicitDraftSave == nil
+            && !isSavedDraft(thread.id) && hasDraftContent && !draftProvider.isDisabled
+    }
+
+    func saveCurrentDraft() {
+        guard canSaveCurrentDraft, let thread = selectedThread else { return }
+        scheduleDraftSave()
+        explicitDraftSave = Task {
+            defer { explicitDraftSave = nil }
+            do {
+                guard let saved = try await savePendingDraft(), saved.thread.id == thread.id else {
+                    alertMessage = "下書きの保存結果を確認できませんでした。"
+                    return false
+                }
+                savedDraftIDs.insert(thread.id)
+                defaults.set(savedDraftIDs.sorted(), forKey: Self.savedDraftIDsDefaultsKey)
+                return true
+            } catch {
+                alertMessage = "下書きを保存できませんでした。\(error.localizedDescription)"
+                return false
+            }
+        }
+    }
+
+    @discardableResult
+    func flushPendingSave() async -> Bool {
+        do {
+            _ = try await savePendingDraft()
+            return true
+        } catch {
+            return false
+        }
+    }
+
+    private func savePendingDraft() async throws -> (thread: ThreadItem, revision: Int)? {
+        saveTask?.cancel()
+        saveTask = nil
+        var saved: (thread: ThreadItem, revision: Int)?
+        // A request already sent can commit even if its Swift task is cancelled.
+        while let inFlightSave {
+            saved = try await inFlightSave.value
+        }
+        guard let pending = pendingSave, let api else { return saved }
+        let generation = saveGeneration
+        let usesDraftGeneration = daemonConnected
+        pendingSave = nil
+        let task = Task {
+            defer { self.inFlightSave = nil }
+            do {
+                let updated = try await api.saveDraft(id: pending.id, draft: pending.draft, cwd: pending.cwd, expectedDraftGeneration: usesDraftGeneration ? pending.generation : nil, fallback: pending.thread)
+                if pendingSave?.id == pending.id, pendingSave?.generation == pending.generation,
+                   let savedGeneration = updated.draftGeneration {
+                    pendingSave?.generation = savedGeneration
+                }
+                locallySavedUpdatedAt[updated.id] = updated.updatedAt
+                conflictedDraftEdits[updated.id] = nil
+                if let savedGeneration = updated.draftGeneration {
+                    locallySavedGenerations[updated.id] = savedGeneration
+                    if loadedEditorThreadId == updated.id { loadedEditorDraftGeneration = savedGeneration }
+                    if incomingDraftBanner?.id == updated.id, incomingDraftBanner?.draftGeneration == savedGeneration {
+                        incomingDraftBanner = nil
+                    }
+                }
+                if let index = threads.firstIndex(where: { $0.id == updated.id }) {
+                    threads[index] = updated
+                }
+                if selectedThreadId == pending.id {
+                    selectedThread = updated
+                    if generation == saveGeneration {
+                        activeDraftEdits[pending.id] = nil
+                        saveStateText = "保存済み"
+                    }
+                }
+                return (thread: updated, revision: generation)
+            } catch {
+                if selectedThreadId == pending.id, generation == saveGeneration, pendingSave == nil {
+                    if !usesDraftGeneration { pendingSave = pending }
+                    else { conflictedDraftEdits[pending.id] = (draftPrompt, draftAttachments, pending.generation) }
+                    saveStateText = "保存結果を確認してください: \(error.localizedDescription)"
+                }
+                throw error
+            }
+        }
+        inFlightSave = task
+        return try await task.value
+    }
+
+    func scheduleDraftSave(immediate: Bool = false) {
+        guard !isSyncingEditor, !isSending, let thread = selectedThread, thread.id == selectedThreadId,
+              !thread.readOnly, !thread.isArchived else { return }
+        if thread.status.isActive {
+            activeDraftEdits[thread.id] = (draftPrompt, draftAttachments)
+            return
+        }
+        saveStateText = "未保存…"
+        saveTask?.cancel()
+        saveGeneration += 1
+        let threadId = thread.id
+        let editable = thread.turns.isEmpty
+        let payload = currentDraftPayload(for: thread)
+        let cwdTrimmed = editable ? draftCwd.trimmingCharacters(in: .whitespacesAndNewlines) : nil
+        let cwdToSend = (cwdTrimmed?.isEmpty == false) ? cwdTrimmed : nil
+        pendingSave = (id: threadId, draft: payload, cwd: cwdToSend, generation: (daemonConnected ? loadedEditorDraftGeneration : thread.draftGeneration) ?? 0, thread: thread)
+
+        saveTask = Task {
+            if !immediate {
+                try? await Task.sleep(for: .milliseconds(400))
+            }
+            guard !Task.isCancelled else { return }
+            self.saveTask = nil
+            await self.flushPendingSave()
+        }
+    }
+
+    @discardableResult
+    func sendCurrentDraft(recalledPrompt: String? = nil) -> Bool {
+        let prompt = recalledPrompt ?? draftPrompt
+        guard let api, let thread = selectedThread, selectedThreadId == thread.id,
+              !thread.readOnly, !thread.isArchived, !isSending, !isSelectingThread,
+              !activeEditorProvider.isDisabled, editorLowQuota != 0,
+              !prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !draftAttachments.isEmpty
+        else { return false }
+
+        draftPrompt = prompt
+        if thread.status.isActive {
+            scheduleDraftSave()
+            enqueueCurrentDraft(api: api, thread: thread)
+            return true
+        }
+
+        saveTask?.cancel()
+        isSending = true
+        saveGeneration += 1
+        let revision = saveGeneration
+        let threadId = thread.id
+        let editable = thread.turns.isEmpty
+        let payload = currentDraftPayload(for: thread)
+        recordLastModelSettings(
+            provider: draftProvider,
+            model: draftModel,
+            effort: draftEffort,
+            fast: draftFast,
+            permissionMode: PermissionMode.translatedForProviderSwitch(
+                stored: thread.permissionMode,
+                from: thread.provider,
+                to: draftProvider,
+                defaults: defaultPermissionModes
+            )
+        )
+        let cwdToSend = editable ? draftCwd.trimmingCharacters(in: .whitespacesAndNewlines) : nil
+        let cwdForSave = (cwdToSend?.isEmpty == false) ? cwdToSend : nil
+        // 保存の開始までは pendingSave に残し、直後の終了時にも下書きを保存できるようにする。
+        pendingSave = (id: threadId, draft: payload, cwd: cwdForSave, generation: (daemonConnected ? loadedEditorDraftGeneration : thread.draftGeneration) ?? 0, thread: thread)
+
+        sendingTask = Task {
+            defer {
+                self.isSending = false
+                self.sendingTask = nil
+            }
+            do {
+                guard let saved = try await self.savePendingDraft(), saved.revision == revision,
+                      saved.thread.id == threadId, let generation = saved.thread.draftGeneration, generation > 0 else {
+                    throw APIError.invalidResponse("下書き世代を取得できませんでした")
+                }
+                if !self.didLoadQuota { await self.loadQuota() }
+                _ = try await api.sendThread(id: threadId, draftGeneration: generation)
+                self.activeDraftEdits[threadId] = nil
+                self.conflictedDraftEdits[threadId] = nil
+                guard let started = try? await api.getThread(id: threadId) else {
+                    self.saveStateText = "送信済み。最新状態を取得できませんでした"
+                    await self.refreshList()
+                    return
+                }
+                _ = self.completionTracker.ingestThread(started)
+                if let index = self.threads.firstIndex(where: { $0.id == started.id }) {
+                    self.threads[index] = started
+                }
+                guard self.selectedThreadId == threadId else {
+                    await self.refreshList()
+                    return
+                }
+                self.selectedThread = started
+                self.syncEditor(from: started)
+                await self.refreshList()
+                self.startDetailPolling(for: threadId)
+            } catch {
+                if self.daemonConnected {
+                    self.pendingSave = nil
+                    if self.selectedThreadId == threadId {
+                        self.conflictedDraftEdits[threadId] = (self.draftPrompt, self.draftAttachments, self.loadedEditorDraftGeneration ?? 0)
+                    }
+                }
+                self.alertMessage = error.localizedDescription
+                // 失敗・競合時は自動再試行せず状態を読み直す
+                if let latest = try? await api.getThread(id: threadId), self.selectedThreadId == threadId {
+                    self.selectedThread = latest
+                }
+                await self.refreshList()
+            }
+        }
+        return true
+    }
+
+    private func enqueueCurrentDraft(api: APIClient, thread: ThreadItem) {
+        saveTask?.cancel()
+        isSending = true
+        let threadId = thread.id
+        let prompt = draftPrompt
+        let attachments = draftAttachments.isEmpty ? nil : draftAttachments
+
+        sendingTask = Task {
+            defer {
+                self.isSending = false
+                self.sendingTask = nil
+            }
+            if !self.didLoadQuota { await self.loadQuota() }
+            do {
+                let updated = try await api.enqueueMessage(
+                    id: threadId,
+                    prompt: prompt,
+                    attachments: attachments
+                )
+                self.activeDraftEdits[threadId] = nil
+                self.conflictedDraftEdits[threadId] = nil
+                _ = self.completionTracker.ingestThread(updated)
+                guard self.selectedThreadId == threadId else {
+                    await self.refreshList()
+                    return
+                }
+                self.isSyncingEditor = true
+                self.draftPrompt = ""
+                self.draftAttachments = []
+                self.isSyncingEditor = false
+                self.selectedThread = updated
+                self.loadedEditorTurnCount = updated.turns.count
+                self.focusPromptTrigger += 1
+                await self.refreshList()
+                self.startDetailPolling(for: threadId)
+            } catch {
+                self.alertMessage = error.localizedDescription
+                if let latest = try? await api.getThread(id: threadId), self.selectedThreadId == threadId {
+                    self.selectedThread = latest
+                }
+                await self.refreshList()
+            }
+        }
+    }
+
+    func removeQueuedMessage(id messageId: String) {
+        guard let api, let thread = selectedThread, selectedThreadId == thread.id,
+              !thread.readOnly, !thread.isArchived else { return }
+        let threadId = thread.id
+        Task {
+            do {
+                let updated = try await api.dequeueMessage(id: threadId, messageId: messageId)
+                if self.selectedThreadId == threadId {
+                    self.selectedThread = updated
+                }
+                await self.refreshList()
+            } catch {
+                self.alertMessage = error.localizedDescription
+            }
+        }
+    }
+
+    func editQueuedMessage(_ message: QueuedMessage) {
+        guard let api, let thread = selectedThread, selectedThreadId == thread.id,
+              !thread.readOnly, !thread.isArchived else { return }
+        let threadId = thread.id
+        Task {
+            do {
+                let updated = try await api.dequeueMessage(id: threadId, messageId: message.id)
+                guard self.selectedThreadId == threadId else {
+                    await self.refreshList()
+                    return
+                }
+                self.selectedThread = updated
+                self.isSyncingEditor = true
+                if self.draftPrompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    self.draftPrompt = message.prompt
+                } else if !message.prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    self.draftPrompt = message.prompt + "\n\n" + self.draftPrompt
+                }
+                if let queuedAttachments = message.attachments, !queuedAttachments.isEmpty {
+                    self.draftAttachments.insert(contentsOf: queuedAttachments, at: 0)
+                }
+                self.isSyncingEditor = false
+                if !updated.status.isActive {
+                    self.scheduleDraftSave()
+                }
+                self.focusPromptTrigger += 1
+                await self.refreshList()
+            } catch {
+                self.alertMessage = error.localizedDescription
+            }
+        }
+    }
+
+    func sendNextQueued() {
+        guard let api, let thread = selectedThread, selectedThreadId == thread.id,
+              !thread.readOnly, !thread.isArchived, !isSending, !thread.status.isActive,
+              !(thread.queuedMessages?.isEmpty ?? true), !activeEditorProvider.isDisabled,
+              editorLowQuota != 0 else { return }
+        isSending = true
+        let threadId = thread.id
+        Task {
+            defer { self.isSending = false }
+            if !self.didLoadQuota { await self.loadQuota() }
+            if self.pendingSave?.id == threadId || self.inFlightSave != nil {
+                guard await self.flushPendingSave() else {
+                    self.alertMessage = "設定の保存に失敗したため送信を中止しました。"
+                    return
+                }
+            }
+            do {
+                let started = try await api.sendQueued(id: threadId)
+                _ = self.completionTracker.ingestThread(started)
+                guard self.selectedThreadId == threadId else {
+                    await self.refreshList()
+                    return
+                }
+                self.selectedThread = started
+                self.loadedEditorTurnCount = started.turns.count
+                await self.refreshList()
+                self.startDetailPolling(for: threadId)
+            } catch {
+                self.alertMessage = error.localizedDescription
+                if let latest = try? await api.getThread(id: threadId), self.selectedThreadId == threadId {
+                    self.selectedThread = latest
+                }
+                await self.refreshList()
+            }
+        }
+    }
+
+    func retryComputerUse(turnId: String) {
+        guard let api, let thread = selectedThread, selectedThreadId == thread.id,
+              !thread.readOnly, !thread.isArchived, !isSending, thread.status == .error,
+              thread.turns.last?.id == turnId, lowQuota(for: thread.provider, model: thread.model) != 0 else { return }
+        isSending = true
+        let threadId = thread.id
+        Task {
+            defer { self.isSending = false }
+            if !self.didLoadQuota { await self.loadQuota() }
+            do {
+                let updated = try await api.retryComputerUse(id: threadId, turnId: turnId)
+                _ = self.completionTracker.ingestThread(updated)
+                if self.selectedThreadId == threadId {
+                    self.selectedThread = updated
+                    self.loadedEditorTurnCount = updated.turns.count
+                    self.startDetailPolling(for: threadId)
+                }
+                await self.refreshList()
+            } catch {
+                self.alertMessage = error.localizedDescription
+                if let latest = try? await api.getThread(id: threadId), self.selectedThreadId == threadId {
+                    self.selectedThread = latest
+                }
+                await self.refreshList()
+            }
+        }
+    }
+
+    var manualResumeThreads: [ThreadItem] {
+        threads.compactMap { item in
+            let effective = (selectedThread?.id == item.id ? selectedThread : nil) ?? item
+            return effective.needsManualCrashResume ? effective : nil
+        }
+    }
+
+    func resumeInterruptedThread(threadId: String, turnId: String) {
+        guard let api, !isSending else { return }
+        isSending = true
+        Task {
+            defer { self.isSending = false }
+            if !self.didLoadQuota { await self.loadQuota() }
+            do {
+                let updated = try await api.resumeInterrupted(id: threadId, turnId: turnId)
+                _ = self.completionTracker.ingestThread(updated)
+                if self.selectedThreadId == threadId {
+                    self.selectedThread = updated
+                    self.loadedEditorTurnCount = updated.turns.count
+                    self.startDetailPolling(for: threadId)
+                }
+                await self.refreshList()
+            } catch {
+                self.alertMessage = error.localizedDescription
+                if let latest = try? await api.getThread(id: threadId), self.selectedThreadId == threadId {
+                    self.selectedThread = latest
+                }
+                await self.refreshList()
+            }
+        }
+    }
+
+    func resumeAllInterruptedThreads() {
+        guard let api, !isSending else { return }
+        let targets = manualResumeThreads.compactMap { thread -> (String, String)? in
+            guard !thread.provider.isDisabled,
+                  lowQuota(for: thread.provider, model: thread.model) != 0,
+                  let turnId = thread.crashRecovery?.interruptedTurnId else { return nil }
+            return (thread.id, turnId)
+        }
+        guard !targets.isEmpty else { return }
+        isSending = true
+        Task {
+            defer { self.isSending = false }
+            if !self.didLoadQuota { await self.loadQuota() }
+            var firstError: String?
+            for (threadId, turnId) in targets {
+                do {
+                    let updated = try await api.resumeInterrupted(id: threadId, turnId: turnId)
+                    _ = self.completionTracker.ingestThread(updated)
+                    if self.selectedThreadId == threadId {
+                        self.selectedThread = updated
+                        self.loadedEditorTurnCount = updated.turns.count
+                        self.startDetailPolling(for: threadId)
+                    }
+                } catch {
+                    if firstError == nil {
+                        firstError = error.localizedDescription
+                    }
+                }
+            }
+            if let firstError {
+                self.alertMessage = firstError
+            }
+            await self.refreshList()
+        }
+    }
+
+    func dismissCrashRecovery(threadId: String) {
+        guard let api else { return }
+        Task {
+            do {
+                let updated = try await api.dismissCrashRecovery(id: threadId)
+                if self.selectedThreadId == threadId {
+                    self.selectedThread = updated
+                }
+                await self.refreshList()
+            } catch {
+                self.alertMessage = error.localizedDescription
+                await self.refreshList()
+            }
+        }
+    }
+
+    func steerQueuedMessage(_ message: QueuedMessage) {
+        guard let api, let thread = selectedThread, selectedThreadId == thread.id,
+              !thread.readOnly, !thread.isArchived, thread.allowsQueuedSteer,
+              !thread.provider.isDisabled, editorLowQuota != 0 else { return }
+        let isSteeringThread = (thread.queuedMessages ?? []).contains { steeringMessageIds.contains($0.id) }
+        guard !isSteeringThread else { return }
+        let threadId = thread.id
+        steeringMessageIds.insert(message.id)
+        Task {
+            defer { self.steeringMessageIds.remove(message.id) }
+            do {
+                let updated = try await api.steerQueued(id: threadId, messageId: message.id)
+                _ = self.completionTracker.ingestThread(updated)
+                guard self.selectedThreadId == threadId else {
+                    await self.refreshList()
+                    return
+                }
+                self.selectedThread = updated
+                self.loadedEditorTurnCount = updated.turns.count
+                await self.refreshList()
+                self.startDetailPolling(for: threadId)
+            } catch {
+                self.alertMessage = error.localizedDescription
+                if let latest = try? await api.getThread(id: threadId), self.selectedThreadId == threadId {
+                    self.selectedThread = latest
+                }
+                await self.refreshList()
+            }
+        }
+    }
+
+    func stopCurrentThread() {
+        guard let thread = selectedThread, selectedThreadId == thread.id, !thread.readOnly, thread.canStop != false else { return }
+        Task { await stopThread(id: thread.id) }
+    }
+
+    /// 指定したスレッドの実行を停止する（選択中かどうかに依らない）。
+    /// ハンドオフのメモ作成ターンなど、選択とは別スレッドの停止にも使う。
+    func stopThread(id: String) async {
+        guard let api else { return }
+        do {
+            let thread = selectedThread?.id == id ? selectedThread : threads.first(where: { $0.id == id })
+            guard thread?.canStop != false else { return }
+            let turnId = thread?.turns.last?.id ?? thread?.currentTurnId
+            _ = try await api.stopThread(id: id, turnId: daemonConnected ? turnId : nil)
+            if let updated = try? await api.getThread(id: id), selectedThread?.id == id {
+                selectedThread = updated
+            }
+            await refreshList()
+        } catch {
+            alertMessage = error.localizedDescription
+        }
+    }
+
+    func renameThread(id: String, title: String) async -> String? {
+        let normalized = ThreadItem.normalizeTitle(title)
+        guard !normalized.isEmpty else {
+            return "セッション名を入力してください"
+        }
+        guard let api else {
+            if selectedThread?.id == id {
+                selectedThread?.title = normalized
+            }
+            if let index = threads.firstIndex(where: { $0.id == id }) {
+                threads[index].title = normalized
+            }
+            return nil
+        }
+        if pendingSave?.id == id || inFlightSave != nil {
+            guard await flushPendingSave() else {
+                return "下書きの保存に失敗しました"
+            }
+        }
+        do {
+            let updated = try await api.setTitle(id: id, title: normalized)
+            if selectedThread?.id == id {
+                selectedThread = updated
+            }
+            if let index = threads.firstIndex(where: { $0.id == id }) {
+                threads[index] = updated
+            }
+            await refreshList()
+            return nil
+        } catch {
+            return error.localizedDescription
+        }
+    }
+
+    func setPermissionMode(_ mode: PermissionMode) {
+        guard let thread = selectedThread, !thread.readOnly, !thread.status.isActive else { return }
+        let normalizedMode = PermissionMode.displayed(stored: mode, provider: draftProvider)
+        recordLastModelSettings(
+            provider: draftProvider,
+            model: draftModel,
+            effort: draftEffort,
+            fast: draftFast,
+            permissionMode: normalizedMode
+        )
+        guard let api else {
+            selectedThread?.permissionMode = normalizedMode
+            return
+        }
+        let id = thread.id
+        Task {
+            if self.pendingSave?.id == id || self.inFlightSave != nil {
+                guard await self.flushPendingSave() else { return }
+            }
+            do {
+                let updated = try await api.setPermissionMode(id: id, mode: normalizedMode)
+                if self.selectedThread?.id == id {
+                    self.selectedThread = updated
+                }
+                await self.refreshList()
+            } catch {
+                self.alertMessage = error.localizedDescription
+            }
+        }
+    }
+
+    func answerPermission(turnId: String, requestId: String, optionId: String) {
+        guard let thread = selectedThread, thread.id == selectedThreadId, !thread.readOnly else { return }
+        answerPermission(threadId: thread.id, turnId: turnId, requestId: requestId, optionId: optionId)
+    }
+
+    func answerPermission(threadId: String, turnId: String, requestId: String, optionId: String) {
+        guard let api, !answeringRequestIds.contains(requestId) else { return }
+        if let listed = threads.first(where: { $0.id == threadId }), listed.readOnly || listed.canAnswerPermission == false {
+            return
+        }
+        answeringRequestIds.insert(requestId)
+        Task {
+            defer { self.answeringRequestIds.remove(requestId) }
+            do {
+                _ = try await api.answerPermission(
+                    id: threadId,
+                    turnId: turnId,
+                    requestId: requestId,
+                    optionId: optionId
+                )
+                if let updated = try? await api.getThread(id: threadId) {
+                    if self.selectedThread?.id == threadId { self.selectedThread = updated }
+                    self.updateCachedPermissions(for: updated)
+                }
+                await self.refreshList()
+            } catch {
+                self.alertMessage = error.localizedDescription
+                if let latest = try? await api.getThread(id: threadId) {
+                    if self.selectedThreadId == threadId {
+                        self.selectedThread = latest
+                    }
+                    self.updateCachedPermissions(for: latest)
+                }
+                await self.refreshList()
+            }
+        }
+    }
+
+    func dismissPermissionPopup(id: String) {
+        dismissedPermissionPopupIds.insert(id)
+    }
+
+    private func updateCachedPermissions(for detail: ThreadItem) {
+        let requests = extractPendingPermissionRequests(from: detail)
+        if requests.isEmpty {
+            cachedPermissionRequestsByThreadId.removeValue(forKey: detail.id)
+        } else {
+            cachedPermissionRequestsByThreadId[detail.id] = (updatedAt: detail.updatedAt, requests: requests)
+        }
+        rebuildPendingPermissionPopups()
+    }
+
+    private func syncPendingPermissionPopups(from list: [ThreadItem]) {
+        let waitingThreads = list.filter { $0.status == .waitingPermission && !$0.readOnly && !$0.isArchived }
+        let waitingIds = Set(waitingThreads.map(\.id))
+
+        cachedPermissionRequestsByThreadId = cachedPermissionRequestsByThreadId.filter { waitingIds.contains($0.key) }
+
+        for item in waitingThreads {
+            if let current = selectedThread, current.id == item.id, current.updatedAt == item.updatedAt {
+                let requests = extractPendingPermissionRequests(from: current)
+                if !requests.isEmpty {
+                    cachedPermissionRequestsByThreadId[item.id] = (updatedAt: current.updatedAt, requests: requests)
+                    continue
+                }
+            }
+            if let cached = cachedPermissionRequestsByThreadId[item.id],
+               cached.updatedAt == item.updatedAt,
+               !cached.requests.isEmpty {
+                continue
+            }
+            fetchPendingPermissionsIfNeeded(for: item.id)
+        }
+
+        rebuildPendingPermissionPopups()
+    }
+
+    private func fetchPendingPermissionsIfNeeded(for threadId: String) {
+        guard let api, !fetchingPermissionThreadIds.contains(threadId) else { return }
+        fetchingPermissionThreadIds.insert(threadId)
+        Task { [weak self] in
+            defer { self?.fetchingPermissionThreadIds.remove(threadId) }
+            guard let detail = try? await api.getThread(id: threadId), let self else { return }
+            self.updateCachedPermissions(for: detail)
+        }
+    }
+
+    private func rebuildPendingPermissionPopups() {
+        var collected: [PendingPermissionRequest] = []
+        for thread in threads where thread.status == .waitingPermission && !thread.readOnly && !thread.isArchived {
+            if let cached = cachedPermissionRequestsByThreadId[thread.id] {
+                collected.append(contentsOf: cached.requests)
+            }
+        }
+        pendingPermissionPopups = collected
+        let activeKeys = Set(collected.map(\.id))
+        dismissedPermissionPopupIds = dismissedPermissionPopupIds.intersection(activeKeys)
+    }
+
+    func archiveThread(_ target: ThreadItem) {
+        guard let api, !target.readOnly, !target.status.isActive, !(isSending && selectedThreadId == target.id) else { return }
+        let flatIds = groupedThreads.flatMap { $0.threads.map(\.id) }
+        var nextId: String?
+        if selectedThreadId == target.id, let idx = flatIds.firstIndex(of: target.id) {
+            if idx + 1 < flatIds.count {
+                nextId = flatIds[idx + 1]
+            } else if idx > 0 {
+                nextId = flatIds[idx - 1]
+            }
+        }
+        Task {
+            if pendingSave?.id == target.id, !(await flushPendingSave()) {
+                alertMessage = "下書きを保存できなかったため、アーカイブを中止しました。"
+                return
+            }
+            do {
+                _ = try await api.archiveThread(id: target.id)
+                let wasSelected = (self.selectedThreadId == target.id)
+                if wasSelected {
+                    self.detailPollingTask?.cancel()
+                    self.selectedThreadId = nil
+                    self.selectedThread = nil
+                    self.loadedEditorThreadId = nil
+                    self.loadedEditorTurnCount = -1
+                }
+                await self.refreshList()
+                if wasSelected, let nextId, self.threads.contains(where: { $0.id == nextId && !$0.isArchived }) {
+                    self.selectThread(nextId, focusPrompt: false)
+                }
+            } catch {
+                self.alertMessage = error.localizedDescription
+            }
+        }
+    }
+
+    func unarchiveThread(_ target: ThreadItem) {
+        guard let api, !target.readOnly else { return }
+        Task {
+            do {
+                let restored = try await api.unarchiveThread(id: target.id)
+                await self.refreshList()
+                if self.selectedThreadId == target.id {
+                    self.selectedThread = restored
+                    self.syncEditor(from: restored)
+                } else {
+                    self.selectThread(restored.id, focusPrompt: false)
+                }
+            } catch {
+                self.alertMessage = error.localizedDescription
+            }
+        }
+    }
+
+    func deleteThread(_ target: ThreadItem) {
+        guard let api, !target.readOnly else { return }
+        let flatIds = groupedThreads.flatMap { $0.threads.map(\.id) }
+        var nextId: String?
+        if selectedThreadId == target.id, let idx = flatIds.firstIndex(of: target.id) {
+            if idx + 1 < flatIds.count {
+                nextId = flatIds[idx + 1]
+            } else if idx > 0 {
+                nextId = flatIds[idx - 1]
+            }
+        }
+        if pendingSave?.id == target.id {
+            saveTask?.cancel()
+            pendingSave = nil
+        }
+
+        Task {
+            do {
+                try await api.deleteThread(id: target.id)
+                if self.savedDraftIDs.remove(target.id) != nil {
+                    self.defaults.set(self.savedDraftIDs.sorted(), forKey: Self.savedDraftIDsDefaultsKey)
+                }
+                if self.readTurnCounts?.removeValue(forKey: target.id) != nil {
+                    self.defaults.set(self.readTurnCounts, forKey: Self.readTurnCountsDefaultsKey)
+                }
+                if self.pinnedThreadIds.contains(target.id) {
+                    self.pinnedThreadIds.removeAll { $0 == target.id }
+                    self.defaults.set(self.pinnedThreadIds, forKey: Self.pinnedThreadIdsDefaultsKey)
+                }
+                self.activeDraftEdits[target.id] = nil
+                self.conflictedDraftEdits[target.id] = nil
+                let wasSelected = (self.selectedThreadId == target.id)
+                if wasSelected {
+                    self.detailPollingTask?.cancel()
+                    self.selectedThreadId = nil
+                    self.selectedThread = nil
+                    self.loadedEditorThreadId = nil
+                    self.loadedEditorTurnCount = -1
+                }
+                await self.refreshList()
+                if wasSelected, let nextId, self.threads.contains(where: { $0.id == nextId }) {
+                    self.selectThread(nextId, focusPrompt: false)
+                }
+            } catch {
+                self.alertMessage = error.localizedDescription
+            }
+        }
+    }
+
+    func chooseWorkingDirectory() {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.allowsMultipleSelection = false
+        panel.prompt = "選択"
+        let trimmed = draftCwd.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmed.isEmpty, FileManager.default.fileExists(atPath: trimmed) {
+            panel.directoryURL = URL(fileURLWithPath: trimmed)
+        }
+        if panel.runModal() == .OK, let url = panel.url {
+            draftCwd = url.path
+            scheduleDraftSave()
+        }
+    }
+
+    func revealInFinder(_ path: String) {
+        let url = URL(fileURLWithPath: path)
+        NSWorkspace.shared.activateFileViewerSelecting([url])
+    }
+
+    private func currentDraftPayload(for thread: ThreadItem) -> DraftPayload {
+        let provider = draftProvider
+        let rawModel = draftModel.trimmingCharacters(in: .whitespacesAndNewlines)
+        let attachments = draftAttachments.isEmpty ? nil : draftAttachments
+        switch provider {
+        case .agy:
+            let resolved = resolveAgyModel(baseId: rawModel, effort: draftEffort, options: modelCatalog.agy)
+            return DraftPayload(prompt: draftPrompt, provider: .agy, model: resolved, effort: nil, fast: false, attachments: attachments)
+        case .codex:
+            let effort = draftEffort == .max ? .xhigh : draftEffort
+            return DraftPayload(
+                prompt: draftPrompt,
+                provider: .codex,
+                model: rawModel.isEmpty ? nil : rawModel,
+                effort: effort,
+                fast: draftFast,
+                attachments: attachments
+            )
+        case .pi, .claude:
+            return DraftPayload(
+                prompt: draftPrompt,
+                provider: provider,
+                model: rawModel.isEmpty ? nil : rawModel,
+                effort: draftEffort,
+                fast: false,
+                attachments: attachments
+            )
+        case .cursor:
+            return DraftPayload(
+                prompt: draftPrompt,
+                provider: .cursor,
+                model: rawModel.isEmpty ? nil : rawModel,
+                effort: nil,
+                fast: false,
+                attachments: attachments
+            )
+        }
+    }
+
+    private func syncEditor(from thread: ThreadItem) {
+        isSyncingEditor = true
+        defer { isSyncingEditor = false }
+        let draft = thread.draft ?? DraftPayload(
+            prompt: "",
+            provider: thread.provider,
+            model: thread.model,
+            effort: thread.effort,
+            fast: thread.fast
+        )
+        let conflict = conflictedDraftEdits[thread.id]
+        let activeEdits = activeDraftEdits[thread.id]
+        draftPrompt = conflict?.prompt ?? activeEdits?.prompt ?? draft.prompt
+        draftAttachments = conflict?.attachments ?? activeEdits?.attachments ?? draft.attachments ?? []
+        draftProvider = draft.provider
+        if draft.provider == .agy {
+            let parts = decomposeAgyModel(modelId: draft.model, options: modelCatalog.agy)
+            let effectiveBase = parts.baseId.isEmpty ? preferredModelId(for: .agy) : parts.baseId
+            draftModel = effectiveBase
+            let caps = providerUICapabilities(for: .agy, selectedModelOrBase: effectiveBase, catalog: modelCatalog)
+            if caps.availableEfforts.isEmpty {
+                draftEffort = nil
+            } else if let effort = parts.effort, caps.availableEfforts.contains(effort) {
+                draftEffort = effort
+            } else {
+                draftEffort = defaultEffortLevel(in: caps.availableEfforts)
+            }
+            draftFast = false
+        } else {
+            let existing = draft.model ?? ""
+            let effectiveModel = existing.isEmpty ? preferredModelId(for: draft.provider) : existing
+            draftModel = effectiveModel
+            let caps = providerUICapabilities(for: draft.provider, selectedModelOrBase: effectiveModel, catalog: modelCatalog)
+            if caps.availableEfforts.isEmpty {
+                draftEffort = nil
+            } else if let existingEffort = draft.effort ?? thread.effort, caps.availableEfforts.contains(existingEffort) {
+                draftEffort = existingEffort
+            } else if thread.turns.isEmpty {
+                if let last = lastModelSettings, last.provider == draft.provider {
+                    if let lastEffort = last.effort, caps.availableEfforts.contains(lastEffort) {
+                        draftEffort = lastEffort
+                    } else if last.effort == nil && last.hasExplicitEffort {
+                        draftEffort = nil
+                    } else {
+                        draftEffort = defaultEffortLevel(in: caps.availableEfforts)
+                    }
+                } else {
+                    draftEffort = defaultEffortLevel(in: caps.availableEfforts)
+                }
+            } else {
+                draftEffort = nil
+            }
+            draftFast = draft.provider == .codex ? (draft.fast ?? thread.fast ?? false) : false
+        }
+        draftCwd = thread.cwd
+        saveStateText = "保存済み"
+        loadedEditorThreadId = thread.id
+        loadedEditorTurnCount = thread.turns.count
+        loadedEditorDraftGeneration = conflict?.generation ?? thread.draftGeneration
+        let skillProvider = activeEditorProvider
+        loadSkills(provider: skillProvider, cwd: thread.cwd, additionalDirs: thread.additionalDirs ?? [])
+    }
+
+    func applyLastModelSettingsIfEmptyDraft(_ thread: ThreadItem) {
+        guard thread.isEmptyDraft, !isSavedDraft(thread.id), let last = lastModelSettings else { return }
+        let resolved = resolveNewSessionSettings(
+            last: last,
+            catalog: modelCatalog,
+            recentModels: { self.recentModels(for: $0) },
+            defaultPermissionModes: defaultPermissionModes
+        )
+        let draftChanged = draftProvider != resolved.provider
+            || draftModel != resolved.editorModel
+            || draftEffort != resolved.editorEffort
+            || draftFast != resolved.fast
+        let expectedAfterSwitch = PermissionMode.translatedForProviderSwitch(
+            stored: thread.permissionMode,
+            from: thread.provider,
+            to: resolved.provider,
+            defaults: defaultPermissionModes
+        )
+        let permissionChanged = expectedAfterSwitch != resolved.permissionMode
+        guard draftChanged || permissionChanged else { return }
+        if draftChanged {
+            isSyncingEditor = true
+            draftProvider = resolved.provider
+            draftModel = resolved.editorModel
+            draftEffort = resolved.editorEffort
+            draftFast = resolved.fast
+            isSyncingEditor = false
+            loadSkillsForCurrentEditor()
+            scheduleDraftSave(immediate: true)
+        }
+        if permissionChanged {
+            if selectedThread?.id == thread.id {
+                selectedThread?.permissionMode = resolved.permissionMode
+            }
+            if let api {
+                let threadId = thread.id
+                let targetMode = resolved.permissionMode
+                Task {
+                    if self.pendingSave?.id == threadId || self.inFlightSave != nil {
+                        guard await self.flushPendingSave() else { return }
+                    }
+                    guard self.selectedThreadId == threadId,
+                          self.selectedThread?.isEmptyDraft == true else {
+                        return
+                    }
+                    if let updated = try? await api.setPermissionMode(id: threadId, mode: targetMode) {
+                        if self.selectedThread?.id == threadId {
+                            self.selectedThread = updated
+                        }
+                        await self.refreshList()
+                    }
+                }
+            }
+        }
+    }
+
+    private func startChangeListener(_ client: APIClient) {
+        changeTask?.cancel()
+        changeTask = Task {
+            var generation: UInt64 = 0
+            while !Task.isCancelled {
+                do {
+                    generation = try await client.waitForChanges(generation: generation)
+                    if Task.isCancelled { break }
+                    await refreshList()
+                } catch {
+                    if !Task.isCancelled && self.daemonConnected {
+                        // A lost response is never replayed; reconnect starts with a fresh snapshot.
+                        self.pendingSave = nil
+                        await client.close()
+                        self.api = nil
+                        self.fatalError = "デーモンとの接続が切れました。保存・送信の結果を確認してから再接続してください。"
+                    }
+                    break // Polling remains available for the inherited UI core.
+                }
+            }
+        }
+    }
+
+    private func startListPolling() {
+        listPollingTask?.cancel()
+        listPollingTask = Task {
+            while !Task.isCancelled {
+                let hasActive = self.threads.contains { $0.status.isActive && !$0.readOnly }
+                try? await Task.sleep(for: listPollInterval(hasActiveThread: hasActive))
+                if Task.isCancelled { break }
+                await refreshList()
+            }
+        }
+    }
+
+    private func startDetailPolling(for id: String) {
+        detailPollingTask?.cancel()
+        guard api != nil else { return }
+        detailPollingTask = Task {
+            await self.refreshSelectedDetail(id: id)
+            while !Task.isCancelled && self.selectedThreadId == id {
+                let isActive = self.selectedThread?.status.isActive == true
+                try? await Task.sleep(for: .seconds(isActive ? 1 : 2))
+                if Task.isCancelled || self.selectedThreadId != id { break }
+                await self.refreshSelectedDetail(id: id)
+            }
+        }
+    }
+
+    private func refreshSelectedDetail(id: String) async {
+        guard let api, selectedThreadId == id, !isRefreshingDetail else { return }
+        let generation = selectionGeneration
+        isRefreshingDetail = true
+        defer { isRefreshingDetail = false }
+        do {
+            let updated = try await api.getThread(id: id)
+            guard !Task.isCancelled, selectedThreadId == id, selectionGeneration == generation else { return }
+            detailError = nil
+            selectedThread = updated
+            pollFailures.recordSuccess()
+            connectionNotice = nil
+            if let index = threads.firstIndex(where: { $0.id == updated.id }) {
+                threads[index] = updated
+            }
+            updateCachedPermissions(for: updated)
+            if let finished = completionTracker.ingestThread(updated) {
+                notifyThreadStatus(finished)
+            }
+            if loadedEditorThreadId == updated.id {
+                let draftChanged = daemonConnected && updated.draftGeneration != loadedEditorDraftGeneration
+                    && updated.draftGeneration != locallySavedGenerations[updated.id]
+                let editing = isSending || pendingSave?.id == id || inFlightSave != nil || activeDraftEdits[id] != nil || conflictedDraftEdits[id] != nil
+                if draftChanged {
+                    if editing {
+                        incomingDraftBanner = updated
+                    } else {
+                        syncEditor(from: updated)
+                    }
+                } else if loadedEditorTurnCount != updated.turns.count {
+                    if !isSending && !hasDraftContent && pendingSave == nil && inFlightSave == nil {
+                        syncEditor(from: updated)
+                    } else {
+                        loadedEditorTurnCount = updated.turns.count
+                    }
+                }
+            }
+        } catch let APIError.responseTooLarge(threadId, message) {
+            guard !Task.isCancelled, selectedThreadId == id, selectionGeneration == generation else { return }
+            selectedThread = nil
+            detailError = "\(message)\n確認コマンド: shiori show \(threadId ?? id) --json"
+            detailPollingTask?.cancel()
+        } catch {
+            pollFailures.recordFailure()
+            connectionNotice = pollFailures.noticeText
+        }
+    }
+}

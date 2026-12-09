@@ -1,0 +1,235 @@
+package app
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/3arc-dev/shiori/internal/domain"
+)
+
+// enableAllProvidersForTest temporarily clears the default disable list so the
+// legacy agy machinery keeps its coverage with fake binaries. The production
+// default is covered by TestModelsSkipsDisabledProvider.
+func enableAllProvidersForTest(t *testing.T) {
+	t.Helper()
+	previous := domain.DisabledProviders
+	domain.DisabledProviders = nil
+	t.Cleanup(func() { domain.DisabledProviders = previous })
+}
+
+func TestLookupModelCacheRefreshAndQuota(t *testing.T) {
+	enableAllProvidersForTest(t)
+	root := t.TempDir()
+	t.Setenv("SHIORI_TEST_LOOKUP_TRACE", filepath.Join(root, "trace"))
+	t.Setenv("SHIORI_WEBHOOK_SECRET", "synthetic-fixture-key")
+	program := "#!/bin/sh\ntest -z \"$SHIORI_WEBHOOK_SECRET\" || exit 2\nprintf '%s\\n' \"$1\" >> \"$SHIORI_TEST_LOOKUP_TRACE\"\n"
+	program += `case "$1" in
+models) printf 'agy-test\tTest model\n-bad\tbad\nagy-test\tduplicate\n' ;;
+--list-models) printf 'provider model\nopenai-codex codex-test\nother pi-test\n' ;;
+--json) printf '[{"provider":"fixture"}]\n' ;;
+*) exit 2 ;;
+esac`
+	bin := filepath.Join(root, "binary")
+	if err := os.WriteFile(bin, []byte(program), 0700); err != nil {
+		t.Fatal(err)
+	}
+	cursorBin := filepath.Join(root, "cursor-bin")
+	cursorProgram := "#!/bin/sh\ntest -z \"$SHIORI_WEBHOOK_SECRET\" || exit 2\nprintf 'cursor-%s\\n' \"$1\" >> \"$SHIORI_TEST_LOOKUP_TRACE\"\nprintf 'Available models\\n\\nauto - Auto (default)\\ngrok-4.7-high-fast - Grok 4.7 High Fast\u200b\\n-bad - Bad\\n\\nTip: use --model <id>\\n'\n"
+	if err := os.WriteFile(cursorBin, []byte(cursorProgram), 0700); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"SHIORI_AGY_BIN", "SHIORI_PI_BIN", "SHIORI_QUOTA_BIN"} {
+		t.Setenv(name, bin)
+	}
+	t.Setenv("SHIORI_CURSOR_BIN", cursorBin)
+	var lookup Lookup
+	want := ModelsResult{
+		Codex:  []ModelOption{{"codex-test", "codex-test"}},
+		Pi:     []ModelOption{{"openai-codex/codex-test", "openai-codex/codex-test"}, {"other/pi-test", "other/pi-test"}},
+		Agy:    []ModelOption{{"agy-test", "Test model"}},
+		Claude: claudeModels(nil),
+		Cursor: []ModelOption{{"auto", "Auto (default)"}, {"grok-4.7-high-fast", "Grok 4.7 High Fast"}},
+	}
+	for _, refresh := range []bool{false, false, true} {
+		got, err := lookup.Models(context.Background(), refresh)
+		if err != nil || !reflect.DeepEqual(got, want) {
+			t.Fatalf("bad models (refresh %t): %+v %v", refresh, got, err)
+		}
+	}
+	if rows, err := lookup.Quota(context.Background(), ""); err != nil || len(rows) != 1 || !strings.Contains(string(rows[0]), "fixture") {
+		t.Fatalf("bad quota: %v", err)
+	}
+	trace, err := os.ReadFile(os.Getenv("SHIORI_TEST_LOOKUP_TRACE"))
+	if err != nil || strings.Count(string(trace), "models\n") != 6 || strings.Count(string(trace), "--json\n") != 1 {
+		t.Fatalf("bad refresh / command count: %q %v", trace, err)
+	}
+}
+
+func TestLookupQuotaSelectsOnlyRequestedTool(t *testing.T) {
+	bin := filepath.Join(t.TempDir(), "quota-bin")
+	script := `#!/bin/sh
+test "$#" -eq 3 && test "$1" = "--json" && test "$2" = "--only" && test "$3" = "codex" || exit 1
+printf '[{"tool":"codex","window":"weekly","remaining":30}]\n'
+`
+	if err := os.WriteFile(bin, []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("SHIORI_QUOTA_BIN", bin)
+	var lookup Lookup
+	if rows, err := lookup.Quota(context.Background(), "codex"); err != nil || len(rows) != 1 {
+		t.Fatalf("expected codex quota: %v %v", rows, err)
+	}
+	if _, err := lookup.Quota(context.Background(), "codex,opencode"); !errors.Is(err, domain.ErrInvalid) {
+		t.Fatalf("expected single tool validation, got %v", err)
+	}
+}
+
+func TestLookupOutputLimitAndDeadline(t *testing.T) {
+	root := t.TempDir()
+	bin := filepath.Join(root, "binary")
+	script := `#!/bin/sh
+case "$1" in
+large) /bin/dd if=/dev/zero bs=1048576 count=2 2>/dev/null ;;
+slow) /bin/sleep 10 ;;
+esac
+`
+	if err := os.WriteFile(bin, []byte(script), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := lookupCommandTimeout(context.Background(), bin, 4*time.Second, "large"); err == nil || !strings.Contains(err.Error(), "上限") {
+		t.Fatalf("expected output limit: %v", err)
+	}
+	at := time.Now()
+	if _, err := lookupCommandTimeout(context.Background(), bin, 200*time.Millisecond, "slow"); err == nil || time.Since(at) > 3*time.Second {
+		t.Fatalf("deadline did not stop lookup: %v, %s", err, time.Since(at))
+	}
+}
+
+func TestLookupModelsFailureDoesNotCache(t *testing.T) {
+	enableAllProvidersForTest(t)
+	root := t.TempDir()
+	failBin := filepath.Join(root, "fail")
+	okBin := filepath.Join(root, "ok")
+	failScript := "#!/bin/sh\necho boom >&2\nexit 1\n"
+	if err := os.WriteFile(failBin, []byte(failScript), 0700); err != nil {
+		t.Fatal(err)
+	}
+	okScript := `#!/bin/sh
+case "$1" in
+models) printf 'agy-ok\tAgy OK\n' ;;
+--list-models) printf 'provider model\nopenai-codex codex-ok\nother pi-ok\n' ;;
+*) exit 2 ;;
+esac
+`
+	if err := os.WriteFile(okBin, []byte(okScript), 0700); err != nil {
+		t.Fatal(err)
+	}
+	var lookup Lookup
+	t.Setenv("SHIORI_AGY_BIN", failBin)
+	t.Setenv("SHIORI_PI_BIN", failBin)
+	t.Setenv("SHIORI_CURSOR_BIN", failBin)
+	if _, err := lookup.Models(context.Background(), false); !errors.Is(err, ErrUnavailable) {
+		t.Fatalf("expected ErrUnavailable when all fail, got %v", err)
+	}
+	// Partial failure returns available models without caching incomplete data.
+	t.Setenv("SHIORI_PI_BIN", okBin)
+	partial, err := lookup.Models(context.Background(), false)
+	if err != nil || len(partial.Agy) != 0 || len(partial.Pi) != 2 || len(partial.Codex) != 1 {
+		t.Fatalf("unexpected partial models: %+v %v", partial, err)
+	}
+	// 部分失敗はプロバイダごとのエラー（stderr を含む）を返す。
+	if !strings.Contains(partial.Errors["agy"], "boom") || !strings.Contains(partial.Errors["cursor"], "boom") {
+		t.Fatalf("expected per-provider errors with stderr on partial failure: %+v", partial.Errors)
+	}
+	// Once agy and pi succeed while cursor binary is absent, refresh=false caches the available list.
+	t.Setenv("SHIORI_AGY_BIN", okBin)
+	t.Setenv("SHIORI_CURSOR_BIN", filepath.Join(root, "missing-cursor"))
+	full, err := lookup.Models(context.Background(), false)
+	if err != nil || len(full.Agy) != 1 || len(full.Pi) != 2 || len(full.Codex) != 1 || len(full.Claude) == 0 {
+		t.Fatalf("expected full models after recovery: %+v %v", full, err)
+	}
+	// Cached full list survives subsequent failures unless refresh=true.
+	t.Setenv("SHIORI_AGY_BIN", failBin)
+	t.Setenv("SHIORI_PI_BIN", failBin)
+	t.Setenv("SHIORI_CURSOR_BIN", failBin)
+	cached, err := lookup.Models(context.Background(), false)
+	if err != nil || !reflect.DeepEqual(cached, full) {
+		t.Fatalf("expected cached models, got %+v %v", cached, err)
+	}
+	if _, err := lookup.Models(context.Background(), true); !errors.Is(err, ErrUnavailable) {
+		t.Fatalf("expected ErrUnavailable on refresh failure, got %v", err)
+	}
+}
+
+func TestQuotaInjectsConfiguredOpenCodeGoKey(t *testing.T) {
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, "local"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "local", "config.json"), []byte(`{"opencodeGo":{"apiKey":"cfg-key"}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	bin := filepath.Join(root, "quota-bin")
+	script := "#!/bin/sh\nprintf '[{\"provider\":\"%s\"}]\\n' \"$OPENCODE_API_KEY\"\n"
+	if err := os.WriteFile(bin, []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	os.Unsetenv("OPENCODE_API_KEY")
+	t.Setenv("SHIORI_QUOTA_BIN", bin)
+	var lookup Lookup
+	lookup.root = root
+	rows, err := lookup.Quota(context.Background(), "opencode")
+	if err != nil || len(rows) != 1 || !strings.Contains(string(rows[0]), "cfg-key") {
+		t.Fatalf("expected configured key injected into quota env: %v %v", rows, err)
+	}
+	// 設定が空のときは環境変数を渡さず、ai-quota は OpenCode の流儀に従う。
+	if err := os.WriteFile(filepath.Join(root, "local", "config.json"), []byte(`{"opencodeGo":{"apiKey":""}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	rows, err = lookup.Quota(context.Background(), "")
+	if err != nil || len(rows) != 1 || strings.Contains(string(rows[0]), "cfg-key") {
+		t.Fatalf("expected no injection without configured key: %v %v", rows, err)
+	}
+}
+
+func TestModelsSkipsDisabledProvider(t *testing.T) {
+	// 既定は無効化なしなので、ここで明示的に agy を無効化する。
+	previous := domain.DisabledProviders
+	domain.DisabledProviders = []string{"agy"}
+	t.Cleanup(func() { domain.DisabledProviders = previous })
+	root := t.TempDir()
+	agyMarker := filepath.Join(root, "agy-ran")
+	agyBin := filepath.Join(root, "agy")
+	if err := os.WriteFile(agyBin, []byte("#!/bin/sh\nprintf ran > \""+agyMarker+"\"\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	okScript := "#!/bin/sh\ncase \"$1\" in\n--list-models) printf 'provider model\nother pi-ok\n' ;;\nmodels) printf 'auto - Auto\n' ;;\n*) exit 2 ;;\nesac\n"
+	okBin := filepath.Join(root, "ok")
+	if err := os.WriteFile(okBin, []byte(okScript), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("SHIORI_AGY_BIN", agyBin)
+	t.Setenv("SHIORI_PI_BIN", okBin)
+	t.Setenv("SHIORI_CURSOR_BIN", okBin)
+	var lookup Lookup
+	got, err := lookup.Models(context.Background(), false)
+	if err != nil || len(got.Agy) != 0 || len(got.Pi) != 1 {
+		t.Fatalf("unexpected models: %+v %v", got, err)
+	}
+	if _, err := os.Stat(agyMarker); !os.IsNotExist(err) {
+		t.Fatalf("disabled provider binary was executed: %v", err)
+	}
+	// The skipped result still caches: no agy process is started on later calls either.
+	if _, err := lookup.Models(context.Background(), false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(agyMarker); !os.IsNotExist(err) {
+		t.Fatalf("disabled provider binary was executed on cache hit: %v", err)
+	}
+}

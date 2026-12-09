@@ -1,0 +1,32 @@
+// swift-tools-version: 6.0
+import PackageDescription
+
+let package = Package(
+    name: "Shiori",
+    platforms: [
+        .macOS(.v14),
+        .iOS(.v17),
+    ],
+    products: [
+        .library(name: "ShioriShared", targets: ["ShioriShared"]),
+        .executable(name: "shiori", targets: ["ShioriApp"]),
+    ],
+    targets: [
+        .target(name: "ShioriShared", path: "Sources/ShioriShared"),
+        .target(
+            name: "ShioriCore",
+            dependencies: ["ShioriShared"],
+            path: "Sources/ShioriCore"
+        ),
+        .executableTarget(
+            name: "ShioriApp",
+            dependencies: ["ShioriCore"],
+            path: "Sources/ShioriApp"
+        ),
+        .testTarget(
+            name: "ShioriTests",
+            dependencies: ["ShioriCore", "ShioriApp"],
+            path: "Tests/ShioriTests"
+        ),
+    ]
+)

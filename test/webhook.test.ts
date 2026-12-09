@@ -1,0 +1,80 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { readFile, writeFile } from "node:fs/promises";
+import { createServer as createHTTPServer } from "node:http";
+import { createServer } from "node:https";
+import path from "node:path";
+import test from "node:test";
+import { getCACertificates, setDefaultCACertificates } from "node:tls";
+import { ThreadStore } from "../src/state.ts";
+import { runCli, temporaryDirectory, waitFor, writeExecutable, testServer, sessionFetch } from "./helpers.ts";
+
+test("Webhook はバックグラウンドと UI の完了を送り、本文や鍵を含めない", async (t) => {
+  const directory = await temporaryDirectory(t);
+  const stateDir = path.join(directory, "state");
+  const calls: { url?: string; authorization?: string; body: string }[] = [];
+  const cert = path.join(directory, "webhook-cert.pem");
+  const key = path.join(directory, "webhook-key.pem");
+  execFileSync("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1",
+    "-subj", "/CN=localhost", "-addext", "subjectAltName=IP:127.0.0.1", "-keyout", key, "-out", cert], { stdio: "ignore" });
+  const certificate = await readFile(cert, "utf8");
+  const roots = getCACertificates("default");
+  setDefaultCACertificates([...roots, certificate]);
+  t.after(() => setDefaultCACertificates(roots));
+  const receiver = createServer({ cert: certificate, key: await readFile(key) }, async (req, res) => {
+    let body = "";
+    for await (const chunk of req) body += chunk;
+    calls.push({ url: req.url, authorization: req.headers.authorization, body });
+    res.writeHead(calls.length === 1 ? 500 : 204).end();
+  });
+  await new Promise<void>((resolve) => receiver.listen(0, "127.0.0.1", resolve));
+  t.after(() => receiver.close());
+  const address = receiver.address();
+  assert.ok(address && typeof address !== "string");
+  const base = `https://127.0.0.1:${address.port}`;
+  const fake = path.join(directory, "fake-codex");
+  await writeExecutable(fake, `#!/bin/sh\n[ -z "$SHIORI_WEBHOOK_SECRET" ] || exit 1\ncat >/dev/null\necho '{"type":"item.completed","item":{"id":"m","type":"agent_message","text":"回答秘密"}}'\n`);
+  const store = new ThreadStore(stateDir);
+  await store.init();
+  const project = await store.addProject({ name: "test", cwd: directory });
+  await writeFile(path.join(stateDir, "config.json"), JSON.stringify({ webhook: { url: `${base}/global`, projects: { [directory]: `${base}/project` } } }));
+  const env = { NODE_EXTRA_CA_CERTS: cert, SHIORI_STATE_DIR: stateDir, SHIORI_CODEX_BIN: fake, SHIORI_WEBHOOK_SECRET: "test-only-secret" };
+  const started = await runCli(["run", "--background", "--project", project.id, "--provider", "codex", "--notify-webhook", `${base}/override?private=sample`, "入力秘密"], { env });
+  assert.equal(started.code, 0, started.stderr);
+  await waitFor(() => calls.length === 2);
+  assert.equal(calls[0].url, "/override?private=sample");
+  assert.equal(calls[1].authorization, "Bearer test-only-secret");
+  const payload = JSON.parse(calls[1].body);
+  assert.equal(payload.status, "completed");
+  assert.equal(payload.threadStatus, "idle");
+  assert.equal(payload.exitCode, 0);
+  assert.equal(payload.project.id, project.id);
+  assert.equal(payload.cwd, directory);
+  assert.ok(payload.threadId && payload.turnId && payload.finishedAt && payload.host);
+  assert.doesNotMatch(calls[1].body, /入力秘密|回答秘密|test-only-secret/);
+
+  const server = await testServer(t, { stateDir, env });
+  const draft = await store.createDraft({ provider: "codex", cwd: directory, prompt: "UI" });
+  const response = await sessionFetch(server, `/api/threads/${draft.id}/send`, { method: "POST", headers: { "X-Shiori-Token": server.token, Origin: server.url } });
+  assert.equal(response.status, 200);
+  await waitFor(() => calls.length === 3);
+  assert.equal(calls[2].url, "/project");
+});
+
+test("Webhook が失敗しても run の結果を変えず URL と鍵を表示しない", async (t) => {
+  const directory = await temporaryDirectory(t);
+  let hits = 0;
+  const receiver = createHTTPServer((_req, res) => { hits++; res.writeHead(500).end(); });
+  await new Promise<void>((resolve) => receiver.listen(0, "127.0.0.1", resolve));
+  t.after(() => receiver.close());
+  const address = receiver.address();
+  assert.ok(address && typeof address !== "string");
+  const fake = path.join(directory, "fake-codex");
+  await writeExecutable(fake, `#!/bin/sh\n[ -z "$SHIORI_WEBHOOK_SECRET" ] || exit 1\ncat >/dev/null\necho '{"type":"item.completed","item":{"id":"m","type":"agent_message","text":"ok"}}'\n`);
+  const result = await runCli(["run", "--provider", "codex", "--cwd", directory, "--notify-webhook", `http://127.0.0.1:${address.port}/private-url?key=private-query`, "test"], { env: { SHIORI_STATE_DIR: path.join(directory, "state"), SHIORI_CODEX_BIN: fake, SHIORI_WEBHOOK_SECRET: "test-only-secret" } });
+  assert.equal(result.code, 0, result.stderr);
+  assert.equal(result.stdout.trim(), "ok");
+  assert.equal(hits, 0);
+  assert.match(result.stderr, /Webhook の送信に失敗/);
+  assert.doesNotMatch(result.stderr, /private-url|private-query|test-only-secret/);
+});

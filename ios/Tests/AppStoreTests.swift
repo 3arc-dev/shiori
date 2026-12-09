@@ -1,0 +1,600 @@
+import XCTest
+import ShioriShared
+@testable import ShioriIOS
+
+private actor FakeTransport: RPCTransport {
+    private var requests: [String] = []
+    private var generationSent: Int?
+    let conflict: Bool
+    let rejectSend: Bool
+    let loseSend: Bool
+    init(conflict: Bool = false, rejectSend: Bool = false, loseSend: Bool = false) {
+        self.conflict = conflict
+        self.rejectSend = rejectSend
+        self.loseSend = loseSend
+    }
+    func close() async {}
+    func send(requestBody: Data) async throws -> Data {
+        let request = try JSONSerialization.jsonObject(with: requestBody) as! [String: Any]
+        let method = request["method"] as! String
+        requests.append(method)
+        let id = request["id"] as! Int
+        if method == "threads.createDraft" {
+            return try JSONSerialization.data(withJSONObject: ["v": 1, "id": id, "result": ["id": "t", "draftGeneration": 8]])
+        }
+        if method == "threads.saveDraft" {
+            if conflict { return try JSONSerialization.data(withJSONObject: ["v": 1, "id": id, "error": ["code": "conflict", "message": "conflict"]]) }
+            return try JSONSerialization.data(withJSONObject: ["v": 1, "id": id, "result": ["id": "t", "draftGeneration": 8]])
+        }
+        if method == "threads.send" {
+            generationSent = (request["params"] as? [String: Any])?["draftGeneration"] as? Int
+            if loseSend { throw URLError(.networkConnectionLost) }
+            if rejectSend { return try JSONSerialization.data(withJSONObject: ["v": 1, "id": id, "error": ["code": "forbidden", "message": "send denied"]]) }
+            return try JSONSerialization.data(withJSONObject: ["v": 1, "id": id, "result": ["id": "t", "turnId": "turn"]])
+        }
+        throw URLError(.notConnectedToInternet)
+    }
+    func methods() -> [String] { requests }
+    func sentGeneration() -> Int? { generationSent }
+}
+
+private actor NotFoundTransport: RPCTransport {
+    private var requests: [String] = []
+    private var detailRequests = 0
+    private var waitRequests = 0
+    private let waitRetried: XCTestExpectation?
+    private let statusStarted: [XCTestExpectation]
+    private var pendingStatus: [CheckedContinuation<Void, Error>] = []
+
+    init(waitRetried: XCTestExpectation? = nil, statusStarted: [XCTestExpectation] = []) {
+        self.waitRetried = waitRetried
+        self.statusStarted = statusStarted
+    }
+
+    func close() async {}
+    func send(requestBody: Data) async throws -> Data {
+        let request = try JSONSerialization.jsonObject(with: requestBody) as! [String: Any]
+        let method = request["method"] as! String
+        let id = request["id"] as! Int
+        requests.append(method)
+        var response: [String: Any] = ["v": 1, "id": id]
+        switch method {
+        case "threads.createDraft":
+            response["error"] = ["code": "not_found", "message": "project missing"]
+        case "threads.getMobile":
+            detailRequests += 1
+            if detailRequests == 1 {
+                response["result"] = ["id": "t", "title": "Thread", "provider": "codex", "updatedAt": "", "status": "idle", "turns": []]
+            } else {
+                response["error"] = ["code": "not_found", "message": "thread missing"]
+            }
+        case "app.status":
+            if !statusStarted.isEmpty {
+                try await withCheckedThrowingContinuation { continuation in
+                    pendingStatus.append(continuation)
+                    statusStarted[pendingStatus.count - 1].fulfill()
+                }
+            }
+            response["result"] = ["stateRoot": "", "machineId": "", "version": "", "threads": 0, "ownThreads": 0, "otherThreads": 0, "archivedThreads": 0, "activeThreads": 0, "runningRecords": 0, "completionLogRows": 0, "webhookConfigured": false, "serveLockHeld": false]
+        case "threads.list", "projects.list":
+            response["result"] = []
+        case "ui.waitChanges":
+            waitRequests += 1
+            if waitRequests == 1 {
+                response["error"] = ["code": "capacity", "message": "wait already active"]
+            } else {
+                waitRetried?.fulfill()
+                try await Task.sleep(for: .seconds(60))
+                response["result"] = ["generation": 0]
+            }
+        default:
+            throw URLError(.unsupportedURL)
+        }
+        return try JSONSerialization.data(withJSONObject: response)
+    }
+    func methods() -> [String] { requests }
+
+    func finishStatus(_ index: Int, with result: Result<Void, Error>) {
+        pendingStatus[index].resume(with: result)
+    }
+}
+
+private actor DelayedDetailTransport: RPCTransport {
+    private var firstResponse: CheckedContinuation<Data, Error>?
+    private var firstRequest: CheckedContinuation<Void, Never>?
+    private var firstID: Int?
+
+    func close() async {}
+    func send(requestBody: Data) async throws -> Data {
+        let request = try JSONSerialization.jsonObject(with: requestBody) as! [String: Any]
+        let id = request["id"] as! Int
+        if firstID == nil {
+            firstID = id
+            return try await withCheckedThrowingContinuation { continuation in
+                firstResponse = continuation
+                firstRequest?.resume()
+                firstRequest = nil
+            }
+        }
+        return try JSONSerialization.data(withJSONObject: ["v": 1, "id": id, "result": ["id": "t", "title": "New", "provider": "codex", "updatedAt": "", "status": "idle", "turns": []]])
+    }
+    func waitForFirstRequest() async {
+        if firstResponse != nil { return }
+        await withCheckedContinuation { firstRequest = $0 }
+    }
+    func failFirstRequest() throws {
+        let response = try JSONSerialization.data(withJSONObject: ["v": 1, "id": firstID!, "error": ["code": "not_found", "message": "old error"]])
+        firstResponse?.resume(returning: response)
+        firstResponse = nil
+    }
+}
+
+private actor InboxTransport: RPCTransport {
+    let finishedTurnCount: Int?
+    private var archivedAt: String?
+
+    init(finishedTurnCount: Int?) {
+        self.finishedTurnCount = finishedTurnCount
+    }
+
+    func close() async {}
+    func send(requestBody: Data) async throws -> Data {
+        let request = try JSONSerialization.jsonObject(with: requestBody) as! [String: Any]
+        var detail: [String: Any] = [
+            "id": "t", "title": "Thread", "provider": "codex", "updatedAt": "previous",
+            "status": "error", "turns": [], "hasMoreTurns": true,
+        ]
+        if let finishedTurnCount { detail["finishedTurnCount"] = finishedTurnCount }
+        if let archivedAt { detail["archivedAt"] = archivedAt }
+        let result: Any
+        switch request["method"] as? String {
+        case "threads.getMobile":
+            result = detail
+        case "threads.archive":
+            guard (request["params"] as? [String: String]) == ["id": "t"] else { throw URLError(.badURL) }
+            archivedAt = "2026-12-10T00:00:00Z"
+            result = ["id": "t"]
+        case "threads.list":
+            result = [detail]
+        case "projects.list":
+            result = []
+        case "app.status":
+            result = ["stateRoot": "", "machineId": "", "version": "", "threads": 1, "ownThreads": 1, "otherThreads": 0, "archivedThreads": 1, "activeThreads": 0, "runningRecords": 0, "completionLogRows": 0, "webhookConfigured": false, "serveLockHeld": false]
+        default:
+            throw URLError(.unsupportedURL)
+        }
+        return try JSONSerialization.data(withJSONObject: ["v": 1, "id": request["id"]!, "result": result])
+    }
+}
+
+@MainActor final class AppStoreTests: XCTestCase {
+    func testOpeningErrorConfirmsOnlyTheDisplayedTurn() async throws {
+        let suite = "shiori.ios.tests.confirmedErrors.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let client = APIClient(transport: InboxTransport(finishedTurnCount: 6))
+        let store = AppStore(client: client, defaults: defaults)
+        var summary = ThreadItem(id: "t", title: "Thread", provider: .codex, cwd: "",
+                                 createdAt: "", updatedAt: "next", status: .error)
+        summary.finishedTurnCount = 7
+        store.threads = [summary]
+
+        await store.select(summary.id)
+        XCTAssertFalse(store.isErrorConfirmed(summary))
+        summary.finishedTurnCount = 6
+        XCTAssertTrue(store.isErrorConfirmed(summary))
+
+        let restored = AppStore(client: client, defaults: defaults)
+        XCTAssertTrue(restored.isErrorConfirmed(summary))
+        summary.finishedTurnCount = 7
+        XCTAssertFalse(restored.isErrorConfirmed(summary))
+    }
+
+    func testOpeningErrorFromOlderCoreUsesMatchingSummary() async throws {
+        let suite = "shiori.ios.tests.legacyConfirmedErrors.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let client = APIClient(transport: InboxTransport(finishedTurnCount: nil))
+        let store = AppStore(client: client, defaults: defaults)
+        var summary = ThreadItem(id: "t", title: "Thread", provider: .codex, cwd: "",
+                                 createdAt: "", updatedAt: "next", status: .error)
+        summary.finishedTurnCount = 7
+        store.threads = [summary]
+        await store.select(summary.id)
+        XCTAssertFalse(store.isErrorConfirmed(summary))
+
+        summary.updatedAt = "previous"
+        summary.finishedTurnCount = 6
+        store.threads = [summary]
+        await store.select(summary.id)
+        XCTAssertTrue(store.isErrorConfirmed(summary))
+    }
+
+    func testArchiveReturnsToInboxAndReloadsArchivedThread() async throws {
+        let suite = "shiori.ios.tests.archive.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let client = APIClient(transport: InboxTransport(finishedTurnCount: 6))
+        let store = AppStore(client: client, defaults: defaults)
+
+        await store.select("t")
+        await store.archive(id: "t")
+
+        XCTAssertNil(store.selectedID)
+        let archived = try XCTUnwrap(store.threads.first)
+        XCTAssertTrue(InboxFilter.matches(archived, query: "", projectID: "", scope: .archived))
+        XCTAssertFalse(InboxFilter.matches(archived, query: "", projectID: "", scope: .active))
+    }
+
+    func testModelSelectionsRestoreLastProviderAndProviderSpecificHistory() throws {
+        let suite = "shiori.ios.tests.modelSelections.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let client = APIClient(transport: FakeTransport())
+        let store = AppStore(client: client, defaults: defaults)
+        XCTAssertEqual(store.lastModelProvider, .codex)
+        XCTAssertEqual(store.lastModel(for: .codex), "")
+
+        store.recordModelSelection(provider: .codex, model: "first")
+        store.recordModelSelection(provider: .codex, model: "second")
+        store.recordModelSelection(provider: .codex, model: "first")
+        store.recordModelSelection(provider: .claude, model: "sonnet")
+
+        let restored = AppStore(client: client, defaults: defaults)
+        XCTAssertEqual(restored.lastModelProvider, .claude)
+        XCTAssertEqual(restored.lastModel(for: .claude), "sonnet")
+        XCTAssertEqual(restored.lastModel(for: .codex), "first")
+        XCTAssertEqual(restored.recentModels(for: .claude), ["sonnet"])
+        XCTAssertEqual(restored.recentModels(for: .codex), ["first", "second"])
+
+        restored.recordModelSelection(provider: .codex, model: "")
+        let withDefault = AppStore(client: client, defaults: defaults)
+        XCTAssertEqual(withDefault.lastModelProvider, .codex)
+        XCTAssertEqual(withDefault.lastModel(for: .codex), "")
+        XCTAssertEqual(withDefault.recentModels(for: .codex), ["first", "second"])
+    }
+
+    func testCreateNotFoundKeepsComposerOpenWithoutRetry() async {
+        let transport = NotFoundTransport()
+        let store = AppStore(client: APIClient(transport: transport))
+        let result = await store.create(projectID: "missing", draft: DraftPayload(prompt: "hello", provider: .codex, model: nil), send: false)
+        let methods = await transport.methods()
+        XCTAssertFalse(result)
+        XCTAssertNil(store.selectedID)
+        XCTAssertEqual(methods.filter { $0 == "threads.createDraft" }.count, 1)
+        XCTAssertTrue(store.message?.contains("project missing") == true)
+    }
+
+    func testRefreshClearsDisplayedDetailOnNotFound() async {
+        let transport = NotFoundTransport()
+        let store = AppStore(client: APIClient(transport: transport))
+        await store.select("t")
+        XCTAssertNotNil(store.details)
+
+        let result = await store.refresh()
+        let methods = await transport.methods()
+        XCTAssertFalse(result)
+        XCTAssertEqual(methods, ["threads.getMobile", "app.status", "threads.list", "projects.list", "threads.getMobile"])
+        XCTAssertEqual(store.detailError, "thread missing")
+        XCTAssertNil(store.details)
+        XCTAssertEqual(store.connection, .online)
+        XCTAssertEqual(store.selectedID, "t")
+    }
+
+    func testAcceptedSendRemainsSuccessfulWhenRefreshFails() async {
+        let transport = FakeTransport()
+        let store = AppStore(client: APIClient(transport: transport))
+        let result = await store.save(id: "t", draft: DraftPayload(prompt: "hello", provider: .codex, model: nil), generation: 7, send: true)
+        let methods = await transport.methods()
+        let generation = await transport.sentGeneration()
+        XCTAssertEqual(result, .sent)
+        XCTAssertEqual(generation, 8)
+        XCTAssertEqual(methods.prefix(2), ["threads.saveDraft", "threads.send"])
+        XCTAssertTrue(store.message?.contains("送信を受け付けました") == true)
+        XCTAssertEqual(store.connection, .offline)
+    }
+    func testConflictDoesNotSend() async {
+        let transport = FakeTransport(conflict: true)
+        let store = AppStore(client: APIClient(transport: transport))
+        let result = await store.save(id: "t", draft: DraftPayload(prompt: "hello", provider: .codex, model: nil), generation: 7, send: true)
+        let methods = await transport.methods()
+        XCTAssertEqual(result, .refreshRequired)
+        XCTAssertFalse(methods.contains("threads.send"))
+        XCTAssertTrue(store.message?.contains("競合") == true)
+    }
+
+    func testAutosaveDoesNotRefreshOrReplaceExistingMessage() async {
+        let transport = FakeTransport()
+        let store = AppStore(client: APIClient(transport: transport))
+        store.message = "送信に失敗しました"
+        let result = await store.autosave(id: "t", draft: DraftPayload(prompt: "edit", provider: .codex, model: nil), generation: 7, revision: 1)
+        let methods = await transport.methods()
+        XCTAssertEqual(result, .saved(8))
+        XCTAssertEqual(methods, ["threads.saveDraft"])
+        XCTAssertEqual(store.message, "送信に失敗しました")
+        XCTAssertEqual(store.autosaveGenerations["t"], 8)
+        XCTAssertFalse(store.busy)
+    }
+
+    func testAutosaveConflictIsInlineAndDoesNotRetry() async {
+        let transport = FakeTransport(conflict: true)
+        let store = AppStore(client: APIClient(transport: transport))
+        store.selectedID = "t"
+        let result = await store.autosave(id: "t", draft: DraftPayload(prompt: "local", provider: .codex, model: nil), generation: 7, revision: 1)
+        let methods = await transport.methods()
+        XCTAssertEqual(result, .refreshRequired)
+        XCTAssertEqual(methods, ["threads.saveDraft"])
+        XCTAssertNil(store.message)
+        XCTAssertNotNil(store.autosaveError)
+    }
+
+    func testDraftSaveConflictRequiresRefreshWithoutSending() async {
+        let transport = FakeTransport(conflict: true)
+        let store = AppStore(client: APIClient(transport: transport))
+        let result = await store.save(id: "t", draft: DraftPayload(prompt: "local edit", provider: .codex, model: nil), generation: 7, send: false)
+        let methods = await transport.methods()
+        XCTAssertEqual(result, .refreshRequired)
+        XCTAssertEqual(methods.filter { $0 == "threads.saveDraft" }.count, 1)
+        XCTAssertFalse(methods.contains("threads.send"))
+        XCTAssertTrue(store.message?.contains("競合") == true)
+    }
+
+    func testSavedDraftRemainsSavedWhenRefreshFails() async {
+        let transport = FakeTransport()
+        let store = AppStore(client: APIClient(transport: transport))
+        let result = await store.save(id: "t", draft: DraftPayload(prompt: "hello", provider: .codex, model: nil), generation: 7, send: false)
+        let methods = await transport.methods()
+        XCTAssertEqual(result, .saved(8))
+        XCTAssertFalse(methods.contains("threads.send"))
+        XCTAssertEqual(store.connection, .offline)
+    }
+
+    func testSendRejectionKeepsSavedGenerationAndReason() async {
+        let transport = FakeTransport(rejectSend: true)
+        let store = AppStore(client: APIClient(transport: transport))
+        let result = await store.save(id: "t", draft: DraftPayload(prompt: "hello", provider: .codex, model: nil), generation: 7, send: true)
+        let generation = await transport.sentGeneration()
+        XCTAssertEqual(result, .saved(8))
+        XCTAssertEqual(generation, 8)
+        XCTAssertTrue(store.message?.contains("send denied") == true)
+    }
+
+    func testLostSendResponseRequiresRefreshWithoutResending() async {
+        let transport = FakeTransport(loseSend: true)
+        let store = AppStore(client: APIClient(transport: transport))
+        let result = await store.save(id: "t", draft: DraftPayload(prompt: "hello", provider: .codex, model: nil), generation: 7, send: true)
+        let methods = await transport.methods()
+        XCTAssertEqual(result, .refreshRequired)
+        XCTAssertEqual(methods.filter { $0 == "threads.send" }.count, 1)
+        XCTAssertTrue(store.message?.contains("結果を確認できません") == true)
+    }
+
+    func testNewDraftSendRejectionOpensSavedThread() async {
+        let transport = FakeTransport(rejectSend: true)
+        let store = AppStore(client: APIClient(transport: transport))
+        let result = await store.create(projectID: "p", draft: DraftPayload(prompt: "hello", provider: .codex, model: nil), send: true)
+        let methods = await transport.methods()
+        XCTAssertTrue(result)
+        XCTAssertEqual(store.selectedID, "t")
+        XCTAssertEqual(methods.filter { $0 == "threads.createDraft" }.count, 1)
+        XCTAssertTrue(store.message?.contains("下書きは作成しました") == true)
+    }
+
+    func testOldDetailErrorDoesNotOverwriteReselectedThread() async throws {
+        let transport = DelayedDetailTransport()
+        let store = AppStore(client: APIClient(transport: transport))
+        let first = Task { await store.select("t") }
+        await transport.waitForFirstRequest()
+        await store.select("t")
+        XCTAssertNotNil(store.details)
+
+        try await transport.failFirstRequest()
+        await first.value
+        XCTAssertNotNil(store.details)
+        XCTAssertNil(store.detailError)
+        XCTAssertEqual(store.selectedID, "t")
+    }
+
+    func testWaitCapacityRetriesWithoutMarkingConnectionOffline() async {
+        let retried = expectation(description: "wait retried")
+        let transport = NotFoundTransport(waitRetried: retried)
+        let store = AppStore(client: APIClient(transport: transport))
+        var connections: [AppStore.Connection] = []
+        let subscription = store.$connection.sink { connections.append($0) }
+        defer { subscription.cancel(); store.setActive(false) }
+        store.setActive(true)
+        await fulfillment(of: [retried], timeout: 5)
+        XCTAssertEqual(store.connection, .online)
+        XCTAssertFalse(connections.contains(.offline))
+    }
+
+    func testSupersededRefreshCannotAuthorizeDiscardingTheEditor() async {
+        let firstStarted = expectation(description: "first status request")
+        let secondStarted = expectation(description: "second status request")
+        let transport = NotFoundTransport(statusStarted: [firstStarted, secondStarted])
+        let store = AppStore(client: APIClient(transport: transport))
+        await store.select("t")
+        XCTAssertNotNil(store.details)
+        store.connection = .offline
+
+        let first = Task { await store.refresh() }
+        await fulfillment(of: [firstStarted], timeout: 5)
+        let second = Task { await store.refresh() }
+        await fulfillment(of: [secondStarted], timeout: 5)
+
+        await transport.finishStatus(0, with: .failure(URLError(.timedOut)))
+        let applied = await first.value
+        XCTAssertFalse(applied)
+        XCTAssertNotNil(store.details)
+        XCTAssertNil(store.detailError)
+        XCTAssertEqual(store.connection, .offline)
+
+        await transport.finishStatus(1, with: .success(()))
+        _ = await second.value
+    }
+
+    func testLoadOlderTurnsPagesDeduplicatesAndPreservesActiveStateAndDraft() async {
+        let transport = HistoryTransport()
+        let store = AppStore(client: APIClient(transport: transport))
+        await store.select("t1")
+
+        XCTAssertEqual(store.displayedTurns.map(\.id), ["turn5", "turn6", "turn7"])
+        XCTAssertTrue(store.hasMoreOlderTurns)
+        XCTAssertEqual(store.details?.thread.status, .running)
+        XCTAssertEqual(store.details?.draft?.prompt, "draft-keep")
+
+        await store.loadOlderTurns(limit: 2)
+        // Server returns overlapping turn5 to verify deduplication.
+        XCTAssertEqual(store.displayedTurns.map(\.id), ["turn3", "turn4", "turn5", "turn6", "turn7"])
+        XCTAssertTrue(store.hasMoreOlderTurns)
+        XCTAssertEqual(store.details?.thread.status, .running)
+        XCTAssertEqual(store.details?.draft?.prompt, "draft-keep")
+
+        await store.loadOlderTurns(limit: 2)
+        XCTAssertEqual(store.displayedTurns.map(\.id), ["turn1", "turn2", "turn3", "turn4", "turn5", "turn6", "turn7"])
+        XCTAssertFalse(store.hasMoreOlderTurns)
+        XCTAssertNil(store.olderTurnsError)
+    }
+
+    func testLoadOlderTurnsIgnoresMismatchedThreadAndClearsOnSwitch() async {
+        let transport = HistoryTransport(mismatchThreadID: true)
+        let store = AppStore(client: APIClient(transport: transport))
+        await store.select("t1")
+        XCTAssertEqual(store.displayedTurns.map(\.id), ["turn5", "turn6", "turn7"])
+
+        await store.loadOlderTurns(limit: 2)
+        XCTAssertEqual(store.displayedTurns.map(\.id), ["turn5", "turn6", "turn7"])
+
+        await store.select("t2")
+        XCTAssertEqual(store.selectedID, "t2")
+        XCTAssertEqual(store.displayedTurns.map(\.id), ["other1"])
+        XCTAssertFalse(store.hasMoreOlderTurns)
+    }
+
+    func testLoadOlderTurnsKeepsTurnThatLeavesLatestWindowDuringRequest() async {
+        let pageRequested = expectation(description: "older page requested")
+        let transport = HistoryTransport(pageRequested: pageRequested)
+        let store = AppStore(client: APIClient(transport: transport))
+        await store.select("t1")
+        let page = Task { await store.loadOlderTurns(limit: 2) }
+        await fulfillment(of: [pageRequested], timeout: 2)
+
+        let refreshed = await store.refresh()
+        XCTAssertTrue(refreshed)
+        await transport.finishPage()
+        await page.value
+
+        XCTAssertEqual(store.displayedTurns.map(\.id), ["turn3", "turn4", "turn5", "turn6", "turn7", "turn8"])
+    }
+
+    func testMobileStatusFormatterFormatsResetAtAndCrashRecovery() {
+        let utc = TimeZone(secondsFromGMT: 0)!
+        XCTAssertEqual(MobileStatusFormatter.formatResetAt("2026-12-09T03:05:00Z", timeZone: utc), "解除予定: 12/9 03:05")
+        XCTAssertNil(MobileStatusFormatter.formatResetAt("   ", timeZone: utc))
+
+        let manual = CrashRecoveryInfo(
+            originTurnId: "t1",
+            interruptedTurnId: "t1",
+            status: "manual_required",
+            attempts: 2,
+            maxAttempts: 2,
+            error: "process crashed",
+            updatedAt: "2026-12-09T03:00:00Z"
+        )
+        let summary = MobileStatusFormatter.crashRecoverySummary(manual)
+        XCTAssertTrue(summary.title.contains("中断"))
+        XCTAssertTrue(summary.detail.contains("2/2"))
+    }
+}
+
+private actor HistoryTransport: RPCTransport {
+    let mismatchThreadID: Bool
+    let pageRequested: XCTestExpectation?
+    private var pendingPage: CheckedContinuation<Void, Never>?
+    private var advanceLatest = false
+
+    init(mismatchThreadID: Bool = false, pageRequested: XCTestExpectation? = nil) {
+        self.mismatchThreadID = mismatchThreadID
+        self.pageRequested = pageRequested
+    }
+
+    func close() async {}
+
+    func finishPage() {
+        pendingPage?.resume()
+        pendingPage = nil
+    }
+
+    func send(requestBody: Data) async throws -> Data {
+        let request = try JSONSerialization.jsonObject(with: requestBody) as! [String: Any]
+        let method = request["method"] as! String
+        let id = request["id"] as! Int
+        let params = request["params"] as? [String: Any] ?? [:]
+
+        func turn(_ turnID: String) -> [String: Any] {
+            ["id": turnID, "prompt": "p-\(turnID)", "sentAt": "", "events": [], "status": "completed"]
+        }
+
+        var response: [String: Any] = ["v": 1, "id": id]
+        switch method {
+        case "threads.getMobile":
+            let threadID = params["id"] as? String ?? "t1"
+            if threadID == "t2" {
+                response["result"] = [
+                    "id": "t2",
+                    "title": "Other",
+                    "provider": "codex",
+                    "updatedAt": "",
+                    "status": "idle",
+                    "turns": [turn("other1")],
+                    "hasMoreTurns": false,
+                ]
+            } else {
+                response["result"] = [
+                    "id": "t1",
+                    "title": "Thread",
+                    "provider": "codex",
+                    "updatedAt": "",
+                    "status": "running",
+                    "draft": ["prompt": "draft-keep", "provider": "codex"],
+                    "turns": (advanceLatest ? ["turn6", "turn7", "turn8"] : ["turn5", "turn6", "turn7"]).map(turn),
+                    "hasMoreTurns": true,
+                    "nextCursor": "turn5",
+                ]
+            }
+        case "threads.getMobileTurns":
+            let before = params["beforeTurnId"] as? String ?? ""
+            let responseThreadID = mismatchThreadID ? "other-thread" : (params["id"] as? String ?? "t1")
+            if before == "turn5" {
+                if let pageRequested {
+                    advanceLatest = true
+                    await withCheckedContinuation { continuation in
+                        pendingPage = continuation
+                        pageRequested.fulfill()
+                    }
+                }
+                response["result"] = [
+                    "threadId": responseThreadID,
+                    "turns": (pageRequested == nil ? ["turn3", "turn4", "turn5"] : ["turn3", "turn4"]).map(turn),
+                    "hasMoreTurns": true,
+                    "nextCursor": "turn3",
+                ]
+            } else if before == "turn3" {
+                response["result"] = [
+                    "threadId": responseThreadID,
+                    "turns": [turn("turn1"), turn("turn2")],
+                    "hasMoreTurns": false,
+                ]
+            } else {
+                response["error"] = ["code": "invalid_params", "message": "unknown cursor"]
+            }
+        case "app.status":
+            response["result"] = ["stateRoot": "", "machineId": "", "version": "", "threads": 0, "ownThreads": 0, "otherThreads": 0, "archivedThreads": 0, "activeThreads": 0, "runningRecords": 0, "completionLogRows": 0, "webhookConfigured": false, "serveLockHeld": false]
+        case "threads.list", "projects.list":
+            response["result"] = []
+        default:
+            throw URLError(.unsupportedURL)
+        }
+        return try JSONSerialization.data(withJSONObject: response)
+    }
+}

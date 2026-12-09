@@ -1,0 +1,476 @@
+package cli
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/3arc-dev/shiori/internal/app"
+	"github.com/3arc-dev/shiori/internal/domain"
+	"github.com/3arc-dev/shiori/internal/runner"
+	"github.com/3arc-dev/shiori/internal/state"
+)
+
+func TestExecutionForQueuedSteer(t *testing.T) {
+	thread := domain.Thread{ID: "thread", Status: "running", Provider: "claude", Turns: []domain.Turn{{ID: "turn"}}}
+	for _, daemon := range []bool{false, true} {
+		for _, tc := range []struct {
+			name   string
+			thread domain.Thread
+			active map[string]string
+			want   bool
+		}{
+			{"ui non-codex", thread, map[string]string{"thread": "turn"}, true},
+			{"external non-codex", thread, nil, false},
+			{"external codex", domain.Thread{ID: "thread", Status: "waiting_permission", Provider: "codex", Turns: thread.Turns}, nil, true},
+			{"read-only", domain.Thread{ID: "thread", Status: "running", Provider: "codex", Turns: thread.Turns, ReadOnly: true}, nil, false},
+			{"idle", domain.Thread{ID: "thread", Status: "idle", Provider: "codex", Turns: thread.Turns}, nil, false},
+		} {
+			t.Run(fmt.Sprintf("daemon=%v/%s", daemon, tc.name), func(t *testing.T) {
+				got := executionFor(tc.thread, tc.active, true, daemon)
+				if got.CanSteerQueued == nil || *got.CanSteerQueued != tc.want {
+					t.Fatalf("CanSteerQueued = %v, want %v", got.CanSteerQueued, tc.want)
+				}
+				if !daemon && (got.ExecutionOwner != "" || got.CanStop != nil || got.CanAnswerPermission != nil) {
+					t.Fatalf("non-daemon UI leaked daemon fields: %+v", got)
+				}
+			})
+		}
+	}
+	if got := executionFor(thread, nil, false, false); got.CanSteerQueued != nil {
+		t.Fatalf("read-only server advertised capability: %v", *got.CanSteerQueued)
+	}
+}
+
+func TestThreadActivityUsesToolStartAndCompletionTimes(t *testing.T) {
+	store, err := state.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	owner, err := runner.Identify(os.Getpid())
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC().Truncate(time.Second)
+	var started state.Started
+	var id string
+	err = store.Update(func(tx *state.Tx) error {
+		draft, generation, err := tx.SaveDraft(state.DraftInput{
+			Cwd: t.TempDir(), Draft: domain.Draft{Provider: "pi", Prompt: "search"},
+		}, now)
+		if err == nil {
+			id = draft.ID
+			started, err = tx.StartCLI(id, generation, owner, now)
+		}
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	save := func(at time.Time, event state.Event) {
+		t.Helper()
+		err := store.Update(func(tx *state.Tx) error {
+			return tx.SaveOutput(id, started.Run.ID, []state.Event{event}, nil, nil, at)
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	methods := (&commandLine{store: store}).readMethods(nil, func(err error) { t.Error(err) })
+	read := func(method string, params json.RawMessage, dst any) {
+		t.Helper()
+		result, rpcErr := methods[method](context.Background(), params)
+		if rpcErr != nil {
+			t.Fatal(rpcErr)
+		}
+		data, err := json.Marshal(result)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := json.Unmarshal(data, dst); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	toolStart := now.Add(time.Second)
+	save(toolStart, state.Event{ID: "search", Value: domain.Event{
+		"type": "tool", "name": "bash", "status": "running", "startedAt": domain.Timestamp(toolStart),
+		"input": map[string]any{"command": "find ~ -name report"}, "output": "still searching",
+	}})
+	var active []struct {
+		RunningTools      []domain.Event `json:"runningTools"`
+		FinishedTurnCount *int           `json:"finishedTurnCount"`
+	}
+	read("threads.list", nil, &active)
+	if len(active) != 1 || len(active[0].RunningTools) != 1 {
+		t.Fatalf("unexpected running summary: %#v", active)
+	}
+	if count := active[0].FinishedTurnCount; count == nil || *count != 0 {
+		t.Fatalf("running turn counted as finished: %v", count)
+	}
+	tool := active[0].RunningTools[0]
+	if tool["startedAt"] != domain.Timestamp(toolStart) || tool["output"] != nil ||
+		tool["input"].(map[string]any)["command"] != "find ~ -name report" {
+		t.Fatalf("unexpected tool: %#v", tool)
+	}
+
+	finished := toolStart.Add(75 * time.Minute)
+	save(finished, state.Event{ID: "search", Value: domain.Event{"type": "tool", "name": "bash", "status": "completed"}})
+	save(finished.Add(time.Second), state.Event{ID: "thought", Value: domain.Event{"type": "thought", "text": "checking results"}})
+
+	var list []struct {
+		ThinkingSince string         `json:"thinkingSince"`
+		RunningTools  []domain.Event `json:"runningTools"`
+	}
+	read("threads.list", nil, &list)
+	var detail threadDetails
+	read("threads.get", json.RawMessage(`{"id":"`+id+`"}`), &detail)
+	if len(list) != 1 || len(list[0].RunningTools) != 0 ||
+		list[0].ThinkingSince != domain.Timestamp(finished) || detail.ThinkingSince != domain.Timestamp(finished) {
+		t.Fatalf("thinking should start at tool completion: list=%+v detail=%s", list, detail.ThinkingSince)
+	}
+	if err := store.Update(func(tx *state.Tx) error {
+		return tx.SaveOutput(id, started.Run.ID, nil, nil, &state.End{
+			TurnID: started.Run.TurnID, Status: "completed",
+		}, finished.Add(2*time.Second))
+	}); err != nil {
+		t.Fatal(err)
+	}
+	active = nil
+	read("threads.list", nil, &active)
+	if len(active) != 1 || active[0].FinishedTurnCount == nil || *active[0].FinishedTurnCount != 1 {
+		t.Fatalf("completed turn missing from summary: %+v", active)
+	}
+}
+
+func TestFreshRootWarningIsPrintedOnceAndSuppressedAfterMigrate(t *testing.T) {
+	base := t.TempDir()
+	stateDir := filepath.Join(base, "state")
+	t.Setenv("SHIORI_STATE_DIR", stateDir)
+	run := func(args ...string) (string, string, error) {
+		var out, diag bytes.Buffer
+		err := Run(context.Background(), args, strings.NewReader(""), &out, &diag)
+		return out.String(), diag.String(), err
+	}
+	out, diag, err := run("list", "--json")
+	if err != nil || strings.TrimSpace(out) != "[]" {
+		t.Fatalf("fresh list should still return []: %q %v %s", out, err, diag)
+	}
+	if !strings.Contains(diag, "新しい状態ディレクトリを作成しました: "+stateDir) {
+		t.Fatalf("first open should warn about the fresh root: %s", diag)
+	}
+	_, diag, err = run("list", "--json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(diag, "新しい状態ディレクトリ") {
+		t.Fatalf("second open must not warn again: %s", diag)
+	}
+
+	// migrate --to creates a complete root, so opening it later never warns.
+	from := t.TempDir()
+	cwd := t.TempDir()
+	legacy := domain.Thread{ID: "legacy-thread-1", Title: "移行元", Provider: "codex",
+		Cwd: cwd, CreatedAt: "2026-01-01T00:00:00.000Z", UpdatedAt: "2026-01-01T00:05:00.000Z",
+		Status: "idle", PermissionMode: "read_only", Turns: []domain.Turn{}}
+	data, marshalErr := json.Marshal(legacy)
+	if marshalErr != nil {
+		t.Fatal(marshalErr)
+	}
+	if err := os.MkdirAll(filepath.Join(from, "threads"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(from, "threads", legacy.ID+".json"), append(data, '\n'), 0600); err != nil {
+		t.Fatal(err)
+	}
+	to := filepath.Join(base, "migrated")
+	_, diag, err = run("migrate", "--from", from, "--to", to)
+	if err != nil {
+		t.Fatalf("migrate failed: %v %s", err, diag)
+	}
+	if strings.Contains(diag, "新しい状態ディレクトリ") {
+		t.Fatalf("migrate must not emit the fresh-root warning: %s", diag)
+	}
+	t.Setenv("SHIORI_STATE_DIR", to)
+	out, diag, err = run("list", "--json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, legacy.ID) {
+		t.Fatalf("migrated thread is missing from list: %s", out)
+	}
+	if strings.Contains(diag, "新しい状態ディレクトリ") {
+		t.Fatalf("opening a migrated root must not warn: %s", diag)
+	}
+}
+
+func TestOpenReturnsReconciliationError(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("SHIORI_STATE_DIR", root)
+	if _, err := state.Open(root); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "local", "runs"), []byte("not a directory"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	var out, diag bytes.Buffer
+	if err := Run(context.Background(), []string{"list"}, strings.NewReader(""), &out, &diag); err == nil {
+		t.Fatal("expected reconciliation error")
+	}
+}
+
+func TestAgyIsDisabledForEveryCLIEntry(t *testing.T) {
+	// 既定は無効化なしなので、ここで明示的に agy を無効化する。
+	previous := domain.DisabledProviders
+	domain.DisabledProviders = []string{"agy"}
+	t.Cleanup(func() { domain.DisabledProviders = previous })
+	root := t.TempDir()
+	marker := filepath.Join(root, "started")
+	bin := filepath.Join(root, "fake-agy")
+	if err := os.WriteFile(bin, []byte("#!/bin/sh\nprintf started > \"$SHIORI_TEST_MARKER\"\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("SHIORI_STATE_DIR", filepath.Join(root, "state"))
+	t.Setenv("SHIORI_AGY_BIN", bin)
+	t.Setenv("SHIORI_TEST_MARKER", marker)
+	var out, diag bytes.Buffer
+	run := func(args ...string) error {
+		out.Reset()
+		diag.Reset()
+		return Run(context.Background(), args, strings.NewReader(""), &out, &diag)
+	}
+	for _, args := range [][]string{
+		{"draft", "--provider=agy", "--cwd", root, "draft"},
+		{"run", "--provider=agy", "--cwd", root, "run"},
+		{"run", "-b", "--json", "--provider=agy", "--cwd", root, "worker"},
+	} {
+		err := run(args...)
+		if err == nil || !strings.Contains(err.Error(), "agy は現在無効化されています") {
+			t.Fatalf("expected disabled rejection for %v, got %v", args, err)
+		}
+	}
+	if err := run("_provider-child", "agy"); err == nil {
+		t.Fatal("internal child accepted agy")
+	}
+	if err := run("_agy-child"); err == nil || !strings.Contains(err.Error(), "agy は現在無効化されています") {
+		t.Fatalf("expected disabled rejection for the ACP child, got %v", err)
+	}
+	if _, err := os.Stat(marker); !os.IsNotExist(err) {
+		t.Fatalf("agy marker exists or could not be checked: %v", err)
+	}
+}
+
+func TestSpawnWorkerAckTimeoutReportsThreadIDAndStopsWorker(t *testing.T) {
+	root := t.TempDir()
+	marker := filepath.Join(root, "terminated")
+	script := filepath.Join(root, "slow-worker")
+	body := "#!/bin/sh\npid=\ntrap 'printf term > \"$SHIORI_TEST_TERM\"; [ -n \"$pid\" ] && kill \"$pid\" 2>/dev/null; exit 0' TERM\n/bin/sleep 5 &\npid=$!\nwait $pid\n"
+	if err := os.WriteFile(script, []byte(body), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("SHIORI_TEST_TERM", marker)
+	id := "11111111-1111-4111-8111-111111111111"
+	err := spawnWorkerCommand(workerJob{ID: id, Generation: 1}, script, nil, 250*time.Millisecond)
+	if err == nil {
+		t.Fatal("expected ack timeout error")
+	}
+	if !strings.Contains(err.Error(), id) || !strings.Contains(err.Error(), "shiori show "+id) {
+		t.Fatalf("ack timeout error should include thread ID and check guidance: %v", err)
+	}
+	data, readErr := os.ReadFile(marker)
+	if readErr != nil || string(data) != "term" {
+		t.Fatalf("worker was not stopped and reaped on ack timeout: %q %v (err=%v)", data, readErr, err)
+	}
+}
+
+func TestSpawnSubagentWorkerClassifiesFailure(t *testing.T) {
+	root := t.TempDir()
+	reservation := state.SubagentRecord{ChildID: "child"}
+	job := workerJob{ID: reservation.ChildID, Generation: 1, Root: root, Reservation: &reservation}
+	confirmed, err := launchWorkerCommand(job, filepath.Join(root, "missing-worker"), nil, time.Second)
+	if !confirmed || !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("process start: confirmed = %v, error = %v", confirmed, err)
+	}
+	for _, test := range []struct {
+		name      string
+		response  string
+		confirmed bool
+	}{
+		{"explicit failure", `{"ok":false,"error":"worker failed"}`, true},
+		{"invalid response", `{}`, false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			t.Setenv("SHIORI_TEST_WORKER_REPLY", test.response)
+			const script = `IFS= read -r job <&3; printf '%s\n' "$SHIORI_TEST_WORKER_REPLY" >&4`
+			confirmed, err := launchWorkerCommand(job, "/bin/sh", []string{"-c", script}, time.Second)
+			if confirmed != test.confirmed || err == nil {
+				t.Fatalf("confirmed = %v, error = %v", confirmed, err)
+			}
+		})
+	}
+	confirmed, err = launchWorkerCommand(job, "/bin/sh", []string{"-c", `IFS= read -r job <&3; exit 1`}, time.Second)
+	if !confirmed || !errors.Is(err, io.EOF) {
+		t.Fatalf("worker exit without acknowledgment: confirmed = %v, error = %v", confirmed, err)
+	}
+}
+
+func TestSpawnSubagentWorkerKeepsWorkerWithoutAck(t *testing.T) {
+	for _, test := range []struct {
+		name       string
+		closeReply string
+		ackTimeout time.Duration
+		wantErr    error
+	}{
+		{"timeout", "no", 100 * time.Millisecond, os.ErrDeadlineExceeded},
+		{"live worker closed reply pipe", "yes", time.Second, io.EOF},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			root := t.TempDir()
+			marker := filepath.Join(root, "result")
+			t.Setenv("SHIORI_TEST_WORKER_RESULT", marker)
+			t.Setenv("SHIORI_TEST_CLOSE_REPLY", test.closeReply)
+			reservation := state.SubagentRecord{ChildID: "child"}
+			job := workerJob{ID: reservation.ChildID, Generation: 1, Root: root, Reservation: &reservation}
+			const script = `
+trap 'printf stopped > "$SHIORI_TEST_WORKER_RESULT"; exit 0' TERM
+IFS= read -r job <&3
+if [ "$SHIORI_TEST_CLOSE_REPLY" = yes ]; then exec 4>&-; fi
+/bin/sleep 0.35
+printf completed > "$SHIORI_TEST_WORKER_RESULT"
+`
+			confirmed, err := launchWorkerCommand(job, "/bin/sh", []string{"-c", script}, test.ackTimeout)
+			if confirmed || !errors.Is(err, test.wantErr) || !strings.Contains(err.Error(), reservation.ChildID) {
+				t.Fatalf("ambiguous acknowledgment: confirmed = %v, error = %v", confirmed, err)
+			}
+			deadline := time.Now().Add(3 * time.Second)
+			for {
+				data, err := os.ReadFile(marker)
+				if err == nil && string(data) == "completed" {
+					return
+				}
+				if (err == nil && string(data) == "stopped") || time.Now().After(deadline) {
+					t.Fatalf("worker did not complete after missing acknowledgment: %q (%v)", data, err)
+				}
+				time.Sleep(10 * time.Millisecond)
+			}
+		})
+	}
+}
+
+func TestRPCErrorClassification(t *testing.T) {
+	cases := []struct {
+		name string
+		err  error
+		want string
+	}{
+		{"invalid", domain.Invalid("不正な入力"), "invalid_params"},
+		{"conflict", domain.ErrConflict, "conflict"},
+		{"read_only", domain.ErrReadOnly, "read_only"},
+		{"not_found", domain.NotFound("プロジェクトが見つかりません"), "not_found"},
+		{"capacity", app.ErrCapacity, "capacity"},
+		{"unavailable", app.ErrUnavailable, "unavailable"},
+		{"storage", domain.ErrStorage, "internal"},
+		{"io_error", os.ErrPermission, "internal"},
+		{"damaged_history", errors.New("自マシンの履歴の書き込みを停止しました: 欠番"), "internal"},
+		{"canceled", context.Canceled, "internal"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := rpcError(tc.err)
+			if got == nil || got.Code != tc.want {
+				t.Fatalf("rpcError(%v) = %+v, want code %q", tc.err, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestTurnDisplayBodyShowsPendingPermission(t *testing.T) {
+	turn := domain.Turn{Status: "running", Events: []domain.Event{
+		{"type": "text", "text": "処理中"},
+		{"type": "permission", "requestId": "request-1", "title": "Test App (dev.example.test)", "options": []any{
+			map[string]any{"optionId": "accept", "name": "許可"}, map[string]any{"optionId": "decline", "name": "拒否"},
+		}},
+	}}
+	got := turnDisplayBody(turn)
+	for _, text := range []string{"処理中", "request-1", "Test App", "dev.example.test", "accept: 許可", "decline: 拒否"} {
+		if !strings.Contains(got, text) {
+			t.Errorf("missing %q in %q", text, got)
+		}
+	}
+}
+
+func TestAnswerPermissionThroughLiveSocket(t *testing.T) {
+	root, err := os.MkdirTemp("/tmp", "shiori-cli-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(root)
+	t.Setenv("SHIORI_STATE_DIR", root)
+	store, err := state.Open(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var thread domain.Thread
+	var generation uint64
+	if err := store.Update(func(tx *state.Tx) error {
+		var err error
+		thread, generation, err = tx.SaveDraft(state.DraftInput{Draft: domain.Draft{Provider: "codex", Prompt: "test"}, Cwd: root}, time.Now())
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	started, err := app.StartCLI(store, thread.ID, generation)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Update(func(tx *state.Tx) error {
+		return tx.SaveOutput(thread.ID, started.Run.ID, []state.Event{{ID: "permission-1", Value: domain.Event{
+			"type": "permission", "requestId": "request-1", "title": "Test App (dev.example.test)", "options": []any{map[string]any{"optionId": "accept", "name": "許可"}},
+		}}}, nil, nil, time.Now())
+	}); err != nil {
+		t.Fatal(err)
+	}
+	var received atomic.Bool
+	cleanup, err := app.StartPermissionSocket(context.Background(), root, thread.ID, started.Run.TurnID, func(_ context.Context, request, option string) error {
+		received.Store(request == "request-1" && option == "accept")
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cleanup()
+	var out, diag bytes.Buffer
+	if err := Run(context.Background(), []string{"show", thread.ID}, strings.NewReader(""), &out, &diag); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), "request-1") || !strings.Contains(out.String(), "dev.example.test") {
+		t.Fatalf("show: %s", out.String())
+	}
+	out.Reset()
+	if err := Run(context.Background(), []string{"answer", thread.ID, "request-1", "accept"}, strings.NewReader(""), &out, &diag); err != nil {
+		t.Fatalf("answer: %v %s", err, diag.String())
+	}
+	if !received.Load() {
+		t.Fatal("answer was not delivered")
+	}
+}
+
+func TestNeedsPermissionShowsTerminalReason(t *testing.T) {
+	turn := domain.Turn{Status: "needs_permission"}
+	if got := turnDisplayBody(turn); !strings.Contains(got, "要承認") {
+		t.Fatalf("show: %q", got)
+	}
+	if got := formatTurnError(turn); got == nil || !strings.Contains(got.Error(), "要承認") {
+		t.Fatalf("run: %v", got)
+	}
+}

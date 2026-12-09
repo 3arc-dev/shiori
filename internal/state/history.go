@@ -1,0 +1,542 @@
+package state
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strconv"
+	"strings"
+
+	"github.com/3arc-dev/shiori/internal/domain"
+)
+
+const version = 1
+
+type metadata struct {
+	Title     string `json:"title"`
+	Provider  string `json:"provider"`
+	CreatedAt string `json:"createdAt"`
+	RepoKey   string `json:"repoKey,omitempty"`
+}
+
+type start struct {
+	TurnID     string `json:"turnId"`
+	Prompt     string `json:"prompt"`
+	SentAt     string `json:"sentAt"`
+	Generation uint64 `json:"generation"`
+}
+
+type Event struct {
+	ID    string       `json:"id"`
+	Value domain.Event `json:"value"`
+}
+
+const promptAttachmentEventID = "prompt-attachments"
+
+type End struct {
+	TurnID    string           `json:"turnId"`
+	Status    string           `json:"status"`
+	ExitCode  int              `json:"exitCode"`
+	Error     *string          `json:"error"`
+	ErrorKind domain.ErrorKind `json:"errorKind,omitempty"`
+	ResetAt   string           `json:"resetAt,omitempty"`
+}
+
+type change struct {
+	Kind     string                     `json:"kind"`
+	Thread   *metadata                  `json:"thread,omitempty"`
+	Start    *start                     `json:"start,omitempty"`
+	Events   []Event                    `json:"events,omitempty"`
+	Finish   *End                       `json:"finish,omitempty"`
+	Commands *[]domain.AvailableCommand `json:"availableCommands,omitempty"`
+	Value    *string                    `json:"value,omitempty"`
+}
+
+type batch struct {
+	Version   int      `json:"version"`
+	MachineID string   `json:"machineId"`
+	Seq       uint64   `json:"seq"`
+	ThreadID  string   `json:"threadId"`
+	At        string   `json:"at"`
+	Changes   []change `json:"changes"`
+}
+
+type historyThread struct {
+	thread     domain.Thread
+	repoKey    string
+	generation uint64
+	deleted    bool
+	eventIndex map[string]int
+	finish     *domain.Completion
+}
+
+type Diagnostic struct {
+	MachineID string
+	Seq       uint64
+	Reason    string
+	Kind      string
+}
+
+func (d Diagnostic) Error() string {
+	if d.Seq == 0 {
+		return fmt.Sprintf("履歴 %s: %s", d.MachineID, d.Reason)
+	}
+	return fmt.Sprintf("履歴 %s #%020d: %s", d.MachineID, d.Seq, d.Reason)
+}
+
+var seqPattern = regexp.MustCompile(`^[0-9]{20}\.json$`)
+var conflictPattern = regexp.MustCompile(`^([0-9]{20})\..*sync-conflict-.*$`)
+var errInvalidHistory = errors.New("不正な履歴または状態遷移")
+
+func fileName(seq uint64) string { return fmt.Sprintf("%020d.json", seq) }
+
+func (tx *Tx) loadHistory() error {
+	root := filepath.Join(tx.store.root, "history")
+	machines, err := os.ReadDir(root)
+	if err != nil {
+		return err
+	}
+	// Resolve the local namespace first so received data cannot shadow it.
+	tx.loadMachine(root, tx.store.machine, true)
+	for _, dir := range machines {
+		if dir.Name() == tx.store.machine || dir.Name() == ".stfolder" || strings.HasPrefix(dir.Name(), ".shiori-tmp-") {
+			continue
+		}
+		if dir.IsDir() && domain.ValidMachineID(dir.Name()) {
+			tx.loadMachine(root, dir.Name(), false)
+		} else {
+			tx.Diagnostics = append(tx.Diagnostics, Diagnostic{MachineID: dir.Name(), Reason: "履歴ルートに想定外のエントリがあります"})
+		}
+	}
+	return nil
+}
+
+func (tx *Tx) loadMachine(root, machineID string, own bool) {
+	dir := filepath.Join(root, machineID)
+	diagnose := func(seq uint64, reason string, blocks bool) {
+		d := Diagnostic{MachineID: machineID, Seq: seq, Reason: reason}
+		tx.Diagnostics = append(tx.Diagnostics, d)
+		if own && blocks {
+			tx.damaged = d
+		}
+	}
+	info, err := os.Lstat(dir)
+	if os.IsNotExist(err) {
+		return
+	}
+	if err != nil || !info.IsDir() {
+		diagnose(0, "ディレクトリを確認できません", true)
+		return
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		diagnose(0, "ディレクトリを読めません", true)
+		return
+	}
+	files := map[uint64]string{}
+	conflicts := map[uint64]bool{}
+	seqs := []uint64{}
+	addSeq := func(seq uint64) {
+		if _, ok := files[seq]; !ok && !conflicts[seq] {
+			seqs = append(seqs, seq)
+		}
+	}
+	for _, entry := range entries {
+		name := entry.Name()
+		switch {
+		case strings.HasPrefix(name, ".shiori-tmp-"):
+			// A writer may have crashed before publishing this file.
+		case seqPattern.MatchString(name):
+			seq, err := strconv.ParseUint(name[:20], 10, 64)
+			if err != nil || seq == 0 {
+				diagnose(0, "無効な連番ファイル", true)
+				continue
+			}
+			addSeq(seq)
+			files[seq] = name
+		case conflictPattern.MatchString(name):
+			seq, err := strconv.ParseUint(name[:20], 10, 64)
+			if err == nil && seq > 0 {
+				addSeq(seq)
+				conflicts[seq] = true
+			} else {
+				diagnose(0, "連番不明の競合ファイル", true)
+			}
+		default:
+			diagnose(0, "履歴外のファイルを検出しました", false)
+		}
+	}
+	sort.Slice(seqs, func(i, j int) bool { return seqs[i] < seqs[j] })
+	for index, seq := range seqs {
+		expected := uint64(index) + 1
+		if seq != expected {
+			diagnose(expected, "履歴の欠番", true)
+			return
+		}
+		if conflicts[seq] {
+			diagnose(seq, "履歴の連番が競合しています", true)
+			return
+		}
+		if ok, reason := tx.applySeqFile(dir, machineID, seq, files[seq], own); !ok {
+			diagnose(seq, reason, true)
+			return
+		}
+		if tx.applied == nil {
+			tx.applied = map[string]uint64{}
+		}
+		tx.applied[machineID] = seq
+		if own {
+			tx.seq = seq
+		}
+	}
+}
+
+func (tx *Tx) applySeqFile(dir, machineID string, seq uint64, name string, own bool) (bool, string) {
+	var item batch
+	if err := readJSON(filepath.Join(dir, name), &item, true); err != nil {
+		return false, "履歴の JSON が不正です"
+	}
+	if item.Version != version {
+		return false, "未対応の履歴バージョン"
+	}
+	if !own && domain.ValidID(item.ThreadID) && tx.history[item.ThreadID].thread.ID == "" {
+		if _, err := os.Lstat(tx.localFile(item.ThreadID)); !errors.Is(err, os.ErrNotExist) {
+			return false, "ローカル下書きとスレッド ID が競合しています"
+		}
+	}
+	if item.Seq != seq || item.MachineID != machineID || tx.apply(item) != nil {
+		return false, "履歴の識別子・スキーマ・状態遷移が不正です"
+	}
+	return true, ""
+}
+
+func (tx *Tx) apply(item batch) error {
+	if !domain.ValidID(item.ThreadID) || !domain.ValidTime(item.At) || len(item.Changes) == 0 {
+		return errInvalidHistory
+	}
+	previous := tx.history[item.ThreadID]
+	if previous.deleted || previous.thread.ID != "" && previous.thread.OwnerMachineID != item.MachineID {
+		return errInvalidHistory
+	}
+	next := previous
+	if len(previous.thread.Turns) > 0 {
+		next.thread.Turns = append([]domain.Turn{}, previous.thread.Turns...)
+	}
+	for _, update := range item.Changes {
+		if err := next.applyChange(item, update); err != nil {
+			return err
+		}
+	}
+	next.thread.UpdatedAt = item.At
+	tx.history[item.ThreadID] = next
+	return nil
+}
+
+func (h *historyThread) applyChange(item batch, c change) error {
+	if h.deleted || h.thread.ID == "" && c.Kind != "create" {
+		return errInvalidHistory
+	}
+	fields := 0
+	for _, present := range []bool{c.Thread != nil, c.Start != nil, c.Finish != nil, c.Commands != nil, c.Value != nil, c.Events != nil} {
+		if present {
+			fields++
+		}
+	}
+	if (c.Kind == "delete" || c.Kind == "unarchive") && fields != 0 ||
+		(c.Kind != "delete" && c.Kind != "unarchive") && fields != 1 {
+		return errInvalidHistory
+	}
+	switch c.Kind {
+	case "create":
+		if h.thread.ID != "" || c.Thread == nil || !domain.ValidProvider(c.Thread.Provider) ||
+			!domain.ValidTime(c.Thread.CreatedAt) || !domain.ValidRepoKey(c.Thread.RepoKey) {
+			return errInvalidHistory
+		}
+		h.thread = domain.Thread{
+			ID: item.ThreadID, Title: c.Thread.Title, Provider: c.Thread.Provider,
+			CreatedAt: c.Thread.CreatedAt, OwnerMachineID: item.MachineID,
+			Status: "draft", PermissionMode: domain.DefaultPermissionMode(c.Thread.Provider), Turns: []domain.Turn{},
+		}
+		h.repoKey = c.Thread.RepoKey
+	case "start":
+		if c.Start == nil || h.thread.Running() || domain.StringValue(h.thread.ArchivedAt) != nil ||
+			!domain.ValidID(c.Start.TurnID) || !domain.ValidTime(c.Start.SentAt) || c.Start.Generation <= h.generation {
+			return errInvalidHistory
+		}
+		for _, turn := range h.thread.Turns {
+			if turn.ID == c.Start.TurnID {
+				return errInvalidHistory
+			}
+		}
+		h.thread.Turns = append(h.thread.Turns, domain.Turn{
+			ID: c.Start.TurnID, Prompt: c.Start.Prompt, SentAt: c.Start.SentAt,
+			Status: "running", Events: []domain.Event{}, ThinkingSince: c.Start.SentAt,
+		})
+		h.generation = c.Start.Generation
+		h.eventIndex = map[string]int{}
+		h.thread.Status = "running"
+		h.thread.ErrorKind = ""
+		h.thread.Error = ""
+		h.thread.ErrorResetAt = ""
+		h.finish = nil
+	case "events":
+		if len(c.Events) == 0 || !h.thread.Running() {
+			return errInvalidHistory
+		}
+		last := &h.thread.Turns[len(h.thread.Turns)-1]
+		// Apply a batch to copies until every change has been validated.
+		last.Events = append([]domain.Event{}, last.Events...)
+		index := make(map[string]int, len(h.eventIndex)+len(c.Events))
+		for id, i := range h.eventIndex {
+			index[id] = i
+		}
+		for _, entry := range c.Events {
+			if !domain.ValidID(entry.ID) || !validEvent(entry.Value) {
+				return errInvalidHistory
+			}
+			if entry.ID == promptAttachmentEventID && entry.Value["type"] == "raw" {
+				data, ok := entry.Value["attachments"].(string)
+				if !ok || last.Attachments != nil || decodeJSON([]byte(data), &last.Attachments, true) != nil ||
+					len(last.Attachments) == 0 || !domain.ValidAttachments(last.Attachments) {
+					return errInvalidHistory
+				}
+				continue
+			}
+			finished := toolFinished(entry.Value)
+			if i, exists := index[entry.ID]; exists {
+				if last.Events[i]["type"] != entry.Value["type"] ||
+					entry.Value["type"] == "permission" && last.Events[i]["requestId"] != entry.Value["requestId"] {
+					return errInvalidHistory
+				}
+				finished = finished && !toolFinished(last.Events[i])
+				last.Events[i] = entry.Value
+			} else {
+				index[entry.ID] = len(last.Events)
+				last.Events = append(last.Events, entry.Value)
+			}
+			if finished {
+				last.ThinkingSince = item.At
+			}
+		}
+		h.eventIndex = index
+		wasWaitingPermission := h.thread.Status == "waiting_permission"
+		h.thread.Status = "running"
+		for _, event := range last.Events {
+			if event["type"] == "permission" && event["decision"] == nil {
+				h.thread.Status = "waiting_permission"
+				break
+			}
+		}
+		if wasWaitingPermission && h.thread.Status == "running" {
+			last.ThinkingSince = item.At
+		}
+	case "finish":
+		if c.Finish == nil || !h.thread.Running() || c.Finish.ExitCode < 0 {
+			return errInvalidHistory
+		}
+		if c.Finish.ErrorKind != "" && !domain.ValidErrorKind(c.Finish.ErrorKind) {
+			return errInvalidHistory
+		}
+		last := &h.thread.Turns[len(h.thread.Turns)-1]
+		if last.ID != c.Finish.TurnID || h.thread.Status == "waiting_permission" {
+			return errInvalidHistory
+		}
+		switch c.Finish.Status {
+		case "completed":
+			h.thread.Status = "idle"
+		case "stopped", "error", "needs_permission":
+			h.thread.Status = c.Finish.Status
+		default:
+			return errInvalidHistory
+		}
+		last.Status = c.Finish.Status
+		kind := c.Finish.ErrorKind
+		errMsg := ""
+		if c.Finish.Error != nil {
+			errMsg = *c.Finish.Error
+		}
+		resetAt := c.Finish.ResetAt
+		if c.Finish.Status == "error" {
+			// 種別が無い古い履歴スレッドとの互換性: イベントから補完し、無ければ unknown。
+			if kind == "" || errMsg == "" || resetAt == "" {
+				for i := len(last.Events) - 1; i >= 0; i-- {
+					ev := last.Events[i]
+					if ev["type"] != "error" {
+						continue
+					}
+					if kind == "" {
+						if k, ok := ev["kind"].(string); ok && domain.ValidErrorKind(domain.ErrorKind(k)) {
+							kind = domain.ErrorKind(k)
+						}
+					}
+					if errMsg == "" {
+						if m, ok := ev["message"].(string); ok {
+							errMsg = m
+						}
+					}
+					if resetAt == "" {
+						if r, ok := ev["resetAt"].(string); ok {
+							resetAt = r
+						}
+					}
+					break
+				}
+			}
+			if kind == "" {
+				kind = domain.ErrorKindUnknown
+			}
+			last.ErrorKind = kind
+			last.Error = errMsg
+			last.ErrorResetAt = resetAt
+			h.thread.ErrorKind = kind
+			h.thread.Error = errMsg
+			h.thread.ErrorResetAt = resetAt
+		} else if c.Finish.Status == "stopped" {
+			if kind == "" {
+				kind = domain.ErrorKindCanceled
+			}
+			last.ErrorKind = kind
+			last.Error = errMsg
+			last.ErrorResetAt = ""
+			h.thread.ErrorKind = kind
+			h.thread.Error = errMsg
+			h.thread.ErrorResetAt = ""
+		} else {
+			h.thread.ErrorKind = ""
+			h.thread.Error = ""
+			h.thread.ErrorResetAt = ""
+		}
+		h.finish = &domain.Completion{
+			Event: "turn.finished", Timestamp: item.At, ThreadID: item.ThreadID,
+			TurnID: last.ID, Provider: h.thread.Provider, Status: last.Status,
+			ThreadStatus: h.thread.Status, ExitCode: c.Finish.ExitCode, Error: c.Finish.Error,
+			ErrorKind: kind, ErrorResetAt: resetAt,
+		}
+	case "commands":
+		if c.Commands == nil {
+			return errInvalidHistory
+		}
+		for _, command := range *c.Commands {
+			if command.Name == "" {
+				return errInvalidHistory
+			}
+		}
+		h.thread.AvailableCommands = *c.Commands
+	case "title":
+		if c.Value == nil || len([]rune(*c.Value)) > 80 {
+			return errInvalidHistory
+		}
+		h.thread.Title = *c.Value
+	case "archive":
+		if c.Value == nil || !domain.ValidTime(*c.Value) || h.thread.Running() {
+			return errInvalidHistory
+		}
+		h.thread.ArchivedAt = domain.StringJSON(*c.Value)
+	case "unarchive":
+		if h.thread.Running() {
+			return errInvalidHistory
+		}
+		h.thread.ArchivedAt = json.RawMessage("null")
+	case "delete":
+		if h.thread.Running() {
+			return errInvalidHistory
+		}
+		h.deleted = true
+	default:
+		return errInvalidHistory
+	}
+	return nil
+}
+
+func toolFinished(event domain.Event) bool {
+	if event["type"] != "tool" {
+		return false
+	}
+	switch event["status"] {
+	case "completed", "failed", "cancelled", "canceled":
+		return true
+	}
+	return false
+}
+
+func validEvent(e domain.Event) bool {
+	str := func(field string) bool { _, ok := e[field].(string); return ok }
+	switch e["type"] {
+	case "text", "thought":
+		return str("text")
+	case "raw":
+		return str("line")
+	case "tool":
+		return str("name") && str("status")
+	case "status":
+		switch e["status"] {
+		case "draft", "running", "idle", "error", "stopped", "waiting_permission", "needs_permission":
+			return true
+		}
+	case "error":
+		if !str("message") {
+			return false
+		}
+		if e["kind"] != nil {
+			k, ok := e["kind"].(string)
+			if !ok || !domain.ValidErrorKind(domain.ErrorKind(k)) {
+				return false
+			}
+		}
+		if e["resetAt"] != nil && !str("resetAt") {
+			return false
+		}
+		return true
+	case "usage":
+		switch e["used"].(type) {
+		case json.Number, int, float64:
+			return true
+		}
+	case "permission":
+		options, ok := e["options"].([]any)
+		if !ok || !str("requestId") || !str("title") || (e["decision"] != nil && !str("decision")) {
+			return false
+		}
+		for _, option := range options {
+			fields, ok := option.(map[string]any)
+			if !ok {
+				return false
+			}
+			if _, valid := fields["optionId"].(string); !valid {
+				return false
+			}
+			if _, valid := fields["name"].(string); !valid {
+				return false
+			}
+		}
+		return true
+	}
+	return false
+}
+
+func (tx *Tx) append(id string, at string, changes ...change) error {
+	item := batch{version, tx.store.machine, tx.seq + 1, id, at, changes}
+	previous, exists := tx.history[id]
+	if err := tx.apply(item); err != nil {
+		return err
+	}
+	file := filepath.Join(tx.store.root, "history", item.MachineID, fileName(item.Seq))
+	if err := writeJSON(file, item, true); err != nil {
+		if exists {
+			tx.history[id] = previous
+		} else {
+			delete(tx.history, id)
+		}
+		return err
+	}
+	tx.seq = item.Seq
+	if tx.applied == nil {
+		tx.applied = map[string]uint64{}
+	}
+	tx.applied[item.MachineID] = item.Seq
+	return nil
+}

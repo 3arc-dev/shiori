@@ -1,0 +1,167 @@
+import AppKit
+import SwiftUI
+
+enum SessionShortcut: String, CaseIterable, Identifiable {
+    case search = " "
+    case newSession = "n"
+    case newProject = "N"
+    case back = "b"
+    case forward = "f"
+
+    static let prefixSetting = "sessionShortcutPrefix"
+    static let defaultPrefix = "B"
+
+    var id: Self { self }
+
+    var title: String {
+        switch self {
+        case .search: "セッション検索"
+        case .newSession: "新規セッション"
+        case .newProject: "プロジェクト作成"
+        case .back: "前のセッションへ戻る"
+        case .forward: "次のセッションへ進む"
+        }
+    }
+
+    var keyLabel: String {
+        switch self {
+        case .search: "Space"
+        case .newProject: "Shift+n"
+        default: rawValue
+        }
+    }
+}
+
+struct SessionShortcutKeys {
+    enum Result: Equatable {
+        case pass, consume, run(SessionShortcut)
+    }
+
+    private var deadline: TimeInterval?
+    private var held: Set<UInt16> = []
+
+    mutating func reset() {
+        deadline = nil
+        held.removeAll()
+    }
+
+    mutating func cancelPrefix() {
+        deadline = nil
+    }
+
+    mutating func handle(_ event: NSEvent, prefix: String, enabled: Bool) -> Result {
+        if event.type == .keyUp {
+            return held.remove(event.keyCode) == nil ? .pass : .consume
+        }
+        if event.isARepeat && held.contains(event.keyCode) { return .consume }
+        if !event.isARepeat { held.remove(event.keyCode) }
+        guard enabled else {
+            cancelPrefix()
+            return .pass
+        }
+        let waiting = deadline.map { event.timestamp < $0 } ?? false
+        let modifiers = event.modifierFlags.intersection([.shift, .control, .option, .command])
+        let key = event.charactersIgnoringModifiers ?? ""
+        if waiting {
+            cancelPrefix()
+            held.insert(event.keyCode)
+            guard !event.isARepeat, modifiers.isEmpty || modifiers == .shift,
+                  let action = SessionShortcut(rawValue: key),
+                  modifiers == (action == .newProject ? .shift : []) else { return .consume }
+            return .run(action)
+        }
+        cancelPrefix()
+        guard !event.isARepeat, modifiers == .control, key.uppercased() == prefix else { return .pass }
+        deadline = event.timestamp + 1.5
+        held.insert(event.keyCode)
+        return .consume
+    }
+}
+
+struct SessionShortcutMonitor: NSViewRepresentable {
+    let prefix: String
+    let enabled: Bool
+    let run: (SessionShortcut) -> Void
+
+    func makeNSView(context: Context) -> MonitorView { MonitorView() }
+
+    func updateNSView(_ view: MonitorView, context: Context) {
+        if view.prefix != prefix || !enabled {
+            view.keys.cancelPrefix()
+        }
+        view.prefix = prefix
+        view.enabled = enabled
+        view.run = run
+    }
+
+    static func dismantleNSView(_ view: MonitorView, coordinator: ()) { view.stopMonitoring() }
+
+    final class MonitorView: NSView {
+        var prefix = SessionShortcut.defaultPrefix
+        var enabled = false
+        var run: ((SessionShortcut) -> Void)?
+        var keys = SessionShortcutKeys()
+        private var monitor: Any?
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            stopMonitoring()
+            guard let window else { return }
+            NotificationCenter.default.addObserver(
+                self, selector: #selector(windowResigned), name: NSWindow.didResignKeyNotification, object: window
+            )
+            monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp]) { [weak self] event in
+                guard let self, let window = self.window else { return event }
+                let composing = (window.firstResponder as? NSTextInputClient)?.hasMarkedText() == true
+                let enabled = self.enabled && event.window === window && window.isKeyWindow && !composing
+                switch self.keys.handle(event, prefix: self.prefix, enabled: enabled) {
+                case .pass: return event
+                case .consume: return nil
+                case .run(let action):
+                    self.run?(action)
+                    return nil
+                }
+            }
+        }
+
+        @objc private func windowResigned() { keys.cancelPrefix() }
+
+        func stopMonitoring() {
+            if let monitor {
+                NSEvent.removeMonitor(monitor)
+                self.monitor = nil
+            }
+            NotificationCenter.default.removeObserver(self, name: NSWindow.didResignKeyNotification, object: nil)
+            keys.reset()
+        }
+    }
+}
+
+struct SessionVisitHistory {
+    private var ids: [String] = []
+    private var current: Int?
+
+    mutating func record(_ id: String) {
+        if let current {
+            guard ids[current] != id else { return }
+            ids.removeSubrange(ids.index(after: current)..<ids.endIndex)
+        }
+        ids.append(id)
+        current = ids.indices.last
+    }
+
+    func target(older: Bool) -> (index: Int, id: String)? {
+        guard let current else { return nil }
+        let index = current + (older ? -1 : 1)
+        guard ids.indices.contains(index) else { return nil }
+        return (index, ids[index])
+    }
+
+    mutating func visit(_ index: Int) { current = index }
+
+    mutating func remove(_ id: String) {
+        guard let current, ids[current] != id else { return }
+        self.current = current - ids.prefix(current).filter { $0 == id }.count
+        ids.removeAll { $0 == id }
+    }
+}

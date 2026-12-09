@@ -1,0 +1,642 @@
+import Foundation
+
+public struct RemoteDevice: Decodable, Identifiable, Equatable, Sendable {
+    public let id: String
+    public let name: String
+    public let createdAt: String
+    public let lastSeenAt: String?
+
+    public init(id: String, name: String, createdAt: String, lastSeenAt: String? = nil) {
+        self.id = id
+        self.name = name
+        self.createdAt = createdAt
+        self.lastSeenAt = lastSeenAt
+    }
+}
+
+public struct MobileNotificationsConfig: Codable, Equatable, Sendable {
+    public var enabled: Bool
+    public var endpoint: String
+    public var includeProject: Bool
+
+    public init(enabled: Bool = false, endpoint: String = "", includeProject: Bool = false) {
+        self.enabled = enabled
+        self.endpoint = endpoint
+        self.includeProject = includeProject
+    }
+}
+
+public struct ApprovalSettings: Decodable, Equatable, Sendable {
+    public struct MCPRule: Decodable, Equatable, Sendable {
+        public var server: String
+        public var tool: String
+
+        public init(server: String, tool: String) {
+            self.server = server
+            self.tool = tool
+        }
+    }
+
+    public var mcp: [MCPRule]
+    public var commands: [String]
+    public var exactCommands: [String]?
+
+    public init(mcp: [MCPRule], commands: [String], exactCommands: [String]? = nil) {
+        self.mcp = mcp
+        self.commands = commands
+        self.exactCommands = exactCommands
+    }
+}
+
+public enum APIError: LocalizedError, Sendable {
+    case rpc(code: String, message: String)
+    case responseTooLarge(threadId: String?, message: String)
+    case transport(String)
+    case invalidResponse(String)
+
+    public var errorDescription: String? {
+        switch self {
+        case .rpc(_, let message): message
+        case .responseTooLarge(_, let message): message
+        case .transport(let message): message
+        case .invalidResponse(let message): message
+        }
+    }
+
+    public var isConflict: Bool {
+        if case .rpc(let code, _) = self { return code == "conflict" }
+        return false
+    }
+
+    public var code: String? {
+        switch self {
+        case .rpc(let code, _): code
+        case .responseTooLarge: "response_too_large"
+        default: nil
+        }
+    }
+}
+
+public struct MutationResult: Codable, Equatable, Sendable {
+    public var id: String
+    public var draftGeneration: UInt64?
+    public var turnId: String?
+    public var status: String?
+}
+
+/// threads.handoff の応答。子は下書き（draftGeneration）で返る。
+public struct HandoffMutation: Codable, Equatable, Sendable {
+    public var id: String
+    public var memoTurnId: String?
+    public var memoFailed: Bool?
+    public var draftGeneration: UInt64?
+
+    public init(id: String, memoTurnId: String? = nil, memoFailed: Bool? = nil, draftGeneration: UInt64? = nil) {
+        self.id = id
+        self.memoTurnId = memoTurnId
+        self.memoFailed = memoFailed
+        self.draftGeneration = draftGeneration
+    }
+}
+
+private struct RPCEnvelopeError: Decodable {
+    let code: String
+    let message: String
+}
+
+private struct RPCResponseEnvelope: Decodable {
+    let v: Int
+    let id: Int64?
+    let error: RPCEnvelopeError?
+}
+
+private struct RPCResultEnvelope<T: Decodable>: Decodable {
+    let result: T
+}
+
+public protocol RPCTransport: Sendable {
+    func send(requestBody: Data) async throws -> Data
+    func close() async
+}
+
+public actor APIClient {
+    private let transport: any RPCTransport
+    private var nextID: Int64 = 0
+    private let decoder = JSONDecoder()
+
+    public init(transport: any RPCTransport) {
+        self.transport = transport
+    }
+
+    public func close() async { await transport.close() }
+
+    public func verifyConnection() async throws {
+        _ = try await listThreads()
+    }
+
+    public func createRemotePairingURI() async throws -> String {
+        struct Pairing: Decodable { let uri: String }
+        do {
+            let pairing: Pairing = try await callDecode(method: "remote.pair", params: nil)
+            return pairing.uri
+        } catch APIError.rpc("remote_disabled", _) {
+            let pairing: Pairing = try await callDecode(method: "remote.enableAndPair", params: nil)
+            return pairing.uri
+        }
+    }
+
+    public func listThreads() async throws -> [ThreadItem] {
+        try await callDecode(method: "threads.list", params: nil)
+    }
+
+    public func waitForChanges(generation: UInt64) async throws -> UInt64 {
+        struct Change: Decodable { let generation: UInt64 }
+        let result: Change = try await callDecode(method: "ui.waitChanges", params: ["generation": generation])
+        return result.generation
+    }
+
+    public func getThread(id: String) async throws -> ThreadItem {
+        do {
+            return try await callDecode(method: "threads.get", params: ["id": id])
+        } catch let APIError.rpc(code, message) where code == "response_too_large" {
+            throw APIError.responseTooLarge(threadId: id, message: message)
+        }
+    }
+
+    public func previewFile(threadID: String, path: String) async throws -> MobileFilePreview {
+        try await callDecode(method: "threads.previewFile", params: ["id": threadID, "path": path])
+    }
+
+    public func getMobileThread(id: String) async throws -> MobileThreadDetails {
+        try await callDecode(method: "threads.getMobile", params: ["id": id])
+    }
+
+    public func getMobileThreadTurns(id: String, beforeTurnID: String, limit: Int? = nil) async throws -> MobileTurnPage {
+        var params: [String: Any] = ["id": id, "beforeTurnId": beforeTurnID]
+        if let limit { params["limit"] = limit }
+        return try await callDecode(method: "threads.getMobileTurns", params: params)
+    }
+
+    public func createMobileDraft(projectId: String, draft: DraftPayload) async throws -> MutationResult {
+        var params: [String: Any] = ["projectId": projectId, "draft": Self.draftParameters(draft)]
+        if projectId.isEmpty { params.removeValue(forKey: "projectId") }
+        return try await callDecode(method: "threads.createDraft", params: params)
+    }
+
+    public func saveMobileDraft(
+        id: String,
+        draft: DraftPayload,
+        expectedDraftGeneration: UInt64,
+        preserveAttachments: Bool = false
+    ) async throws -> MutationResult {
+        var params: [String: Any] = [
+            "id": id,
+            "draft": Self.draftParameters(draft),
+            "expectedDraftGeneration": expectedDraftGeneration,
+        ]
+        if preserveAttachments {
+            params["preserveAttachments"] = true
+        }
+        return try await callDecode(method: "threads.saveDraft", params: params)
+    }
+
+    private static func draftParameters(_ draft: DraftPayload) -> [String: Any] {
+        var result: [String: Any] = ["prompt": draft.prompt, "provider": draft.provider.rawValue, "fast": draft.fast ?? false]
+        result["model"] = draft.model ?? NSNull()
+        result["effort"] = draft.effort?.rawValue ?? NSNull()
+        if let attachments = draft.attachments, !attachments.isEmpty {
+            result["attachments"] = attachments.map { attachment in
+                if let image = attachment.image { return ["image": image.base64EncodedString()] }
+                return ["text": attachment.text ?? ""]
+            }
+        }
+        return result
+    }
+
+    public func createDraft(
+        provider: ProviderKind = .codex,
+        cwd: String = "",
+        prompt: String = "",
+        projectId: String? = nil,
+        model: String? = nil,
+        effort: EffortLevel? = nil,
+        fast: Bool? = nil
+    ) async throws -> ThreadItem {
+        var draftDict: [String: Any] = [
+            "provider": provider.rawValue,
+            "prompt": prompt,
+        ]
+        if let model {
+            draftDict["model"] = model
+        }
+        if let effort {
+            draftDict["effort"] = effort.rawValue
+        }
+        if let fast {
+            draftDict["fast"] = fast
+        }
+        var params: [String: Any] = [
+            "cwd": cwd,
+            "draft": draftDict,
+        ]
+        if let projectId, !projectId.isEmpty {
+            params["projectId"] = projectId
+        }
+        let res: MutationResult = try await callDecode(method: "threads.createDraft", params: params)
+        return try await getThread(id: res.id)
+    }
+
+    public func saveDraft(id: String, draft: DraftPayload, cwd: String?, expectedDraftGeneration: UInt64? = nil, fallback: ThreadItem? = nil) async throws -> ThreadItem {
+        var draftDict: [String: Any] = [
+            "prompt": draft.prompt,
+            "provider": draft.provider.rawValue,
+            "fast": draft.fast ?? false,
+        ]
+        draftDict["model"] = draft.model ?? NSNull()
+        draftDict["effort"] = draft.effort?.rawValue ?? NSNull()
+        if let attachments = draft.attachments, !attachments.isEmpty {
+            draftDict["attachments"] = attachments.map { attachment -> [String: String] in
+                if let image = attachment.image {
+                    return ["image": image.base64EncodedString()]
+                }
+                return ["text": attachment.text ?? ""]
+            }
+        }
+        var params: [String: Any] = ["id": id, "draft": draftDict]
+        if let cwd {
+            params["cwd"] = cwd
+        }
+        if let expectedDraftGeneration { params["expectedDraftGeneration"] = expectedDraftGeneration }
+        let res: MutationResult = try await callDecode(method: "threads.saveDraft", params: params)
+        let thread: ThreadItem
+        do {
+            thread = try await getThread(id: res.id)
+        } catch {
+            guard var saved = fallback, let gen = res.draftGeneration else { throw error }
+            saved.draft = draft
+            saved.draftGeneration = gen
+            return saved
+        }
+        var saved = thread
+        if let gen = res.draftGeneration { saved.draftGeneration = gen }
+        return saved
+    }
+
+    public func setPermissionMode(id: String, mode: PermissionMode) async throws -> ThreadItem {
+        _ = try await call(method: "threads.setPermissionMode", params: ["id": id, "permissionMode": mode.rawValue])
+        return try await getThread(id: id)
+    }
+
+    public func setTitle(id: String, title: String) async throws -> ThreadItem {
+        _ = try await call(method: "threads.setTitle", params: ["id": id, "title": title])
+        return try await getThread(id: id)
+    }
+
+    public func sendThread(id: String, draftGeneration: UInt64) async throws -> MutationResult {
+        try await callDecode(method: "threads.send", params: ["id": id, "draftGeneration": draftGeneration])
+    }
+
+    public func retryComputerUse(id: String, turnId: String) async throws -> ThreadItem {
+        _ = try await call(method: "threads.retryComputerUse", params: ["id": id, "turnId": turnId])
+        return try await getThread(id: id)
+    }
+
+    public func resumeInterrupted(id: String, turnId: String) async throws -> ThreadItem {
+        _ = try await call(method: "threads.resumeInterrupted", params: ["id": id, "turnId": turnId])
+        return try await getThread(id: id)
+    }
+
+    public func dismissCrashRecovery(id: String) async throws -> ThreadItem {
+        _ = try await call(method: "threads.dismissCrashRecovery", params: ["id": id])
+        return try await getThread(id: id)
+    }
+
+    public func enqueueMessage(
+        id: String,
+        prompt: String,
+        attachments: [PromptAttachment]? = nil
+    ) async throws -> ThreadItem {
+        var params: [String: Any] = ["id": id, "prompt": prompt]
+        if let attachments, !attachments.isEmpty {
+            params["attachments"] = attachments.map { attachment -> [String: String] in
+                if let image = attachment.image {
+                    return ["image": image.base64EncodedString()]
+                }
+                return ["text": attachment.text ?? ""]
+            }
+        }
+        _ = try await call(method: "threads.enqueue", params: params)
+        return try await getThread(id: id)
+    }
+
+    public func enqueueMobileMessage(id: String, turnId: String, prompt: String) async throws {
+        _ = try await call(method: "threads.enqueue", params: ["id": id, "turnId": turnId, "prompt": prompt])
+    }
+
+    public func dequeueMessage(id: String, messageId: String) async throws -> ThreadItem {
+        _ = try await call(method: "threads.dequeue", params: ["id": id, "messageId": messageId])
+        return try await getThread(id: id)
+    }
+
+    public func sendQueued(id: String) async throws -> ThreadItem {
+        _ = try await call(method: "threads.sendQueued", params: ["id": id])
+        return try await getThread(id: id)
+    }
+
+    public func steerQueued(id: String, messageId: String? = nil) async throws -> ThreadItem {
+        var params: [String: Any] = ["id": id]
+        if let messageId, !messageId.isEmpty {
+            params["messageId"] = messageId
+        }
+        _ = try await call(method: "threads.steerQueued", params: params)
+        return try await getThread(id: id)
+    }
+
+    public func stopThread(id: String, turnId: String? = nil) async throws -> MutationResult {
+        var params: [String: Any] = ["id": id]
+        if let turnId { params["turnId"] = turnId }
+        return try await callDecode(method: "threads.stop", params: params)
+    }
+
+    public func answerPermission(
+        id: String,
+        turnId: String,
+        requestId: String,
+        optionId: String
+    ) async throws -> MutationResult {
+        return try await callDecode(
+            method: "threads.answerPermission",
+            params: [
+                "id": id,
+                "turnId": turnId,
+                "requestId": requestId,
+                "optionId": optionId,
+            ]
+        )
+    }
+
+    /// threads.handoff の要求 params を組み立てる（テスト対象の純関数）。
+    public static func handoffParams(
+        id: String,
+        provider: ProviderKind,
+        model: String?,
+        effort: EffortLevel?,
+        fast: Bool,
+        noMemo: Bool,
+        turns: Int,
+        newChild: Bool,
+        prompt: String
+    ) -> [String: Any] {
+        var params: [String: Any] = [
+            "id": id,
+            "provider": provider.rawValue,
+            "model": model ?? "",
+            "effort": effort?.rawValue ?? NSNull(),
+            "fast": fast,
+            "noMemo": noMemo,
+            "turns": turns,
+            "newChild": newChild,
+            "prompt": prompt,
+        ]
+        if provider == .agy || provider == .cursor {
+            params["effort"] = NSNull()
+        }
+        return params
+    }
+
+    /// 実行済みスレッドを別のプロバイダの子スレッドへ引き継ぐ（同期・長時間可）。
+    /// 子は下書きで返る。開始は既存の「送信」（threads.send）だけ。
+    public func handoff(
+        id: String,
+        provider: ProviderKind,
+        model: String?,
+        effort: EffortLevel?,
+        fast: Bool = false,
+        noMemo: Bool,
+        turns: Int,
+        newChild: Bool = false,
+        prompt: String
+    ) async throws -> HandoffMutation {
+        let params = Self.handoffParams(
+            id: id, provider: provider, model: model, effort: effort, fast: fast,
+            noMemo: noMemo, turns: turns, newChild: newChild, prompt: prompt
+        )
+        return try await callDecode(method: "threads.handoff", params: params)
+    }
+
+    /// 進行中のハンドオフを破棄する（シートの「破棄」）。
+    public func cancelHandoff(id: String) async throws {
+        _ = try await call(method: "threads.handoff", params: ["id": id, "cancel": true])
+    }
+
+    public func fetchQuota(tool: String? = nil) async throws -> [QuotaRow] {
+        struct Response: Decodable { let rows: [QuotaRow] }
+        let res: Response = try await callDecode(method: "quota.get", params: tool.map { ["tool": $0] })
+        return res.rows
+    }
+
+    public func fetchStatus() async throws -> CoreStatus {
+        try await callDecode(method: "app.status", params: nil)
+    }
+
+    public func fetchModels(refresh: Bool = false) async throws -> ModelCatalog {
+        try await callDecode(method: "models.list", params: ["refresh": refresh])
+    }
+
+    /// OpenCodeGo の利用枠取得用 API キーが設定済みか（値はコアから返さない）。
+    public func fetchOpencodeGoKeyConfigured() async throws -> Bool {
+        struct Response: Decodable { let configured: Bool }
+        let res: Response = try await callDecode(method: "opencodeGo.key.get", params: [:])
+        return res.configured
+    }
+
+    /// OpenCodeGo の利用枠取得用 API キーを保存する。空文字で設定を削除する。
+    @discardableResult
+    public func setOpencodeGoKey(_ apiKey: String) async throws -> Bool {
+        struct Response: Decodable { let configured: Bool }
+        let res: Response = try await callDecode(method: "opencodeGo.key.set", params: ["apiKey": apiKey])
+        return res.configured
+    }
+
+    public func fetchApprovalSettings() async throws -> ApprovalSettings {
+        try await callDecode(method: "approvalSettings.get", params: nil)
+    }
+
+    public func saveApprovalSettings(_ settings: ApprovalSettings, previousExactCommands: [String]) async throws {
+        var rules: [String: Any] = [
+            "mcp": settings.mcp.map { ["server": $0.server, "tool": $0.tool] },
+            "commands": settings.commands,
+        ]
+        var params: [String: Any] = [:]
+        if let exactCommands = settings.exactCommands {
+            rules["exactCommands"] = exactCommands
+            params["previousExactCommands"] = previousExactCommands
+        }
+        params["settings"] = rules
+        _ = try await call(method: "approvalSettings.set", params: params)
+    }
+
+    public func addExactApprovalCommands(_ commands: [String]) async throws {
+        _ = try await call(method: "approvalSettings.addExactCommands", params: ["commands": commands])
+    }
+
+    public func fetchDefaultPermissionModes() async throws -> [ProviderKind: PermissionMode] {
+        struct Response: Decodable { let modes: [String: String] }
+        let res: Response = try await callDecode(method: "defaultPermissionModes.get", params: nil)
+        return Self.decodeDefaultPermissionModes(res.modes)
+    }
+
+    @discardableResult
+    public func saveDefaultPermissionModes(
+        _ modes: [ProviderKind: PermissionMode]
+    ) async throws -> [ProviderKind: PermissionMode] {
+        struct Response: Decodable { let modes: [String: String] }
+        var wire: [String: String] = [:]
+        for (provider, mode) in modes {
+            wire[provider.rawValue] = mode.rawValue
+        }
+        let res: Response = try await callDecode(method: "defaultPermissionModes.set", params: ["modes": wire])
+        return Self.decodeDefaultPermissionModes(res.modes)
+    }
+
+    private static func decodeDefaultPermissionModes(_ raw: [String: String]) -> [ProviderKind: PermissionMode] {
+        var result: [ProviderKind: PermissionMode] = [:]
+        for (key, value) in raw {
+            guard let provider = ProviderKind(rawValue: key),
+                  let mode = PermissionMode(rawValue: value) else { continue }
+            let resolved = PermissionMode.defaultMode(for: provider, defaults: [provider: mode])
+            if resolved != .inherit {
+                result[provider] = resolved
+            }
+        }
+        return result
+    }
+
+    public func fetchSkills(
+        provider: ProviderKind,
+        cwd: String,
+        additionalDirs: [String] = []
+    ) async throws -> [SkillOption] {
+        var params: [String: Any] = [
+            "provider": provider.rawValue,
+            "cwd": cwd,
+        ]
+        if !additionalDirs.isEmpty {
+            params["additionalDirs"] = additionalDirs
+        }
+        return try await callDecode(method: "skills.list", params: params)
+    }
+
+    public func remoteProjectInherit() async throws -> [String: Bool] {
+        try await callDecode(method: "remoteProjects.get", params: nil)
+    }
+
+    public func setRemoteProjectInherit(projectID: String, allow: Bool) async throws {
+        _ = try await call(method: "remoteProjects.set", params: ["projectId": projectID, "allow": allow])
+    }
+
+    public func listRemoteDevices() async throws -> [RemoteDevice] {
+        try await callDecode(method: "remote.devices", params: nil)
+    }
+
+    public func revokeRemoteDevice(id: String) async throws {
+        _ = try await call(method: "remote.revoke", params: ["id": id])
+    }
+
+    public func fetchMobileNotifications() async throws -> MobileNotificationsConfig {
+        try await callDecode(method: "mobileNotifications.get", params: nil)
+    }
+
+    public func saveMobileNotifications(_ config: MobileNotificationsConfig) async throws -> MobileNotificationsConfig {
+        try await callDecode(
+            method: "mobileNotifications.set",
+            params: [
+                "enabled": config.enabled,
+                "endpoint": config.endpoint,
+                "includeProject": config.includeProject,
+            ]
+        )
+    }
+
+    public func listProjects() async throws -> [ProjectItem] {
+        try await callDecode(method: "projects.list", params: nil)
+    }
+
+    public func addProject(
+        name: String? = nil,
+        cwd: String,
+        additionalDirs: [String] = []
+    ) async throws -> ProjectItem {
+        var params: [String: Any] = ["cwd": cwd, "additionalDirs": additionalDirs]
+        if let name, !name.isEmpty { params["name"] = name }
+        let res: MutationResult = try await callDecode(method: "projects.add", params: params)
+        let list = try await listProjects()
+        guard let item = list.first(where: { $0.id == res.id }) else {
+            throw APIError.invalidResponse("作成したプロジェクトを取得できませんでした")
+        }
+        return item
+    }
+
+    public func updateProject(
+        id: String,
+        name: String,
+        cwd: String,
+        additionalDirs: [String]
+    ) async throws -> ProjectItem {
+        let params: [String: Any] = [
+            "id": id,
+            "name": name,
+            "cwd": cwd,
+            "additionalDirs": additionalDirs,
+        ]
+        let res: MutationResult = try await callDecode(method: "projects.update", params: params)
+        let list = try await listProjects()
+        guard let item = list.first(where: { $0.id == res.id }) else {
+            throw APIError.invalidResponse("更新したプロジェクトを取得できませんでした")
+        }
+        return item
+    }
+
+    public func deleteProject(id: String) async throws {
+        _ = try await call(method: "projects.remove", params: ["id": id])
+    }
+
+    public func archiveThread(id: String) async throws -> ThreadItem {
+        try await requestThreadArchive(id: id)
+        return try await getThread(id: id)
+    }
+
+    public func requestThreadArchive(id: String) async throws {
+        _ = try await call(method: "threads.archive", params: ["id": id])
+    }
+
+    public func unarchiveThread(id: String) async throws -> ThreadItem {
+        _ = try await call(method: "threads.unarchive", params: ["id": id])
+        return try await getThread(id: id)
+    }
+
+    public func deleteThread(id: String) async throws {
+        _ = try await call(method: "threads.delete", params: ["id": id])
+    }
+
+    private func call(method: String, params: [String: Any]?) async throws -> Data {
+        nextID += 1
+        let id = nextID
+        let payload: [String: Any] = ["v": 1, "id": id, "method": method, "params": params ?? [:]]
+        let body = try JSONSerialization.data(withJSONObject: payload, options: .withoutEscapingSlashes)
+        guard body.count <= 1 << 20 else { throw APIError.transport("要求が 1 MiB の上限を超えています") }
+        let frame = try await transport.send(requestBody: body)
+        guard frame.count <= 64 << 20,
+              let envelope = try? decoder.decode(RPCResponseEnvelope.self, from: frame),
+              envelope.v == 1, envelope.id == id else {
+            throw APIError.invalidResponse("不正な RPC 応答です")
+        }
+        if let error = envelope.error { throw APIError.rpc(code: error.code, message: error.message) }
+        return frame
+    }
+
+    private func callDecode<T: Decodable>(method: String, params: [String: Any]?) async throws -> T {
+        let frame = try await call(method: method, params: params)
+        return try decoder.decode(RPCResultEnvelope<T>.self, from: frame).result
+    }
+}

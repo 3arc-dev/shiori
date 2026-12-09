@@ -1,0 +1,8 @@
+#!/usr/bin/env node
+import { migrateDefaultStateDir } from "../src/migration.ts";
+import { main } from "../src/cli.ts";
+
+migrateDefaultStateDir().then(() => main(process.argv.slice(2))).catch((error) => {
+  console.error(error instanceof Error ? error.message : String(error));
+  process.exitCode = 1;
+});
