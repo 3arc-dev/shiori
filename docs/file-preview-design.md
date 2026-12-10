@@ -1,72 +1,72 @@
-# ファイル・リンクプレビューの設計
+# File and Link Preview Design
 
-macOS アプリの会話内リンク操作と右ペインのプレビュー、およびコード表示のシンタックスハイライトを整理する。既存の AppKit（`NSTextView`）+ SwiftUI 基盤を維持して外部依存を追加せず、`QLPreviewView`（Quick Look）への丸投げを廃止する。UTF-8 テキストと画像は右ペインで自前表示し、それ以外のファイルと Web リンクは OS に委譲する。 [右ペイン分割](../macos/Sources/ShioriApp/ContentView.swift#L939) · [リンクとプレビュー実装](../macos/Sources/ShioriApp/MarkdownLinkText.swift#L986)
+The macOS app uses its existing AppKit (`NSTextView`) and SwiftUI components for conversation links, previews in the right pane, and syntax highlighting. The right pane renders UTF-8 text and images directly, replacing `QLPreviewView` (Quick Look) without adding external dependencies. The operating system handles other files and web links. [Right pane split](../macos/Sources/ShioriApp/ContentView.swift#L939) · [Link and preview implementation](../macos/Sources/ShioriApp/MarkdownLinkText.swift#L986)
 
-## リンク操作と振り分け
+## Link Actions and Routing
 
-| 操作 | 対象 | 挙動 |
+| Action | Target | Behavior |
 | --- | --- | --- |
-| ホバー（約 0.5 秒） | ファイルリンク | 存在し読み取れる通常ファイルに限り、フルパス（最大 2 行・中間省略）の小ポップオーバーを表示する。 |
-| ホバー（約 0.5 秒） | Web リンク（`http` / `https`） | `LPMetadataProvider` で取得したリンクカード（`LPLinkView`）のポップオーバーを表示する。 |
-| 左クリック | UTF-8 テキスト・画像 | 右ペインを開いて表示する。テキストに行番号指定があれば該当行へスクロールし強調する。 |
-| 左クリック | 上記以外の通常ファイル | 右ペインは開かず `NSWorkspace.shared.open` で既定アプリに渡す。ただし実行系（`.app`・`UTType.executable`・`.pkg`・`.mpkg`・`.dmg`・`.command`）は誤実行防止のため `Finderで表示` にフォールバックする。 |
-| 左クリック | 存在しない・読めないファイル | エラー理由（「ファイルが見つかりません」等）の小ポップオーバーを表示する。 |
-| 左クリック | Web リンク（`http` / `https`） | 中間メニューを出さず、`NSWorkspace.shared.open` で即座に既定ブラウザを開く。 |
-| `⌘+クリック` | ファイルリンク | 右ペイン対象であっても直接既定アプリで開く（実行系は `Finderで表示`）。 |
-| 右クリック | ファイルリンク | 右ペイン対象は `プレビュー` / `既定のアプリで開く` / `Finderで表示` / `リンクをコピー`。非対象ファイルは `プレビュー` を除いた項目（実行系は `既定のアプリで開く` も除く）を出す。 |
-| 右クリック | Web リンク | `ブラウザで開く` / `リンクをコピー` を出す（小ポップオーバーの `プレビュー` 項目は置かない）。 |
+| Hover for about 0.5 seconds | File link | Show the full path in a small popover for existing, readable regular files only. Use at most two lines and truncate in the middle. |
+| Hover for about 0.5 seconds | Web link (`http` or `https`) | Fetch metadata with `LPMetadataProvider` and show the link card (`LPLinkView`) in a popover. |
+| Left-click | UTF-8 text or image | Open it in the right pane. If a text link specifies a line, scroll to it and highlight it. |
+| Left-click | Other regular file | Use `NSWorkspace.shared.open` to open the default app. Reveal executables and installers in Finder to prevent accidental execution (`.app`, `UTType.executable`, `.pkg`, `.mpkg`, `.dmg`, and `.command`). |
+| Left-click | Missing or unreadable file | Show a small popover with the reason, such as “File not found.” |
+| Left-click | Web link (`http` or `https`) | Open it directly in the default browser with `NSWorkspace.shared.open`. |
+| `⌘+click` | File link | Open it directly in the default app even if it can be previewed. Reveal executables and installers in Finder. |
+| Right-click | File link | Offer **Preview**, **Open in Default App**, **Reveal in Finder**, and **Copy Link**. Omit **Preview** for files the pane cannot render. Omit **Open in Default App** for executables and installers. |
+| Right-click | Web link | Offer **Open in Browser** and **Copy Link**. |
 
-## ファイル種別の判定
+## File Type Detection
 
-シンボリックリンク解決後の実体パスが通常ファイル（`isRegularFile`）かつ読み取り可能（`isReadableFile`）であることを確認した上で、次の優先順で判定する。
+Resolve symlinks and confirm that the resolved path is a regular file (`isRegularFile`) and is readable (`isReadableFile`). Then classify it in this order.
 
-1. **画像**: `UTType.image` または主要画像拡張子（`png`, `jpg`, `jpeg`, `gif`, `webp`, `heic`, `tiff`, `tif`, `bmp`, `ico`）に該当し、`NSImage` として読み込めるもの。`.svg` は `NSImage` で描画できれば画像、できなければテキスト判定へ進める。
-2. **UTF-8 テキスト**: 先頭最大 8 KiB に NUL バイト（`0x00`）を含まず、読み取り末尾のマルチバイト文字途切れを除いた範囲が有効な UTF-8 としてデコードできるファイル（0 バイトの空ファイルを含む）。macOS の UTType 登録に依存しないため、`.go`・`go.mod`・`.rb`・`.toml`・`.tsx`・`.jsonl`・`Makefile`・`Dockerfile`・拡張子なしスクリプトもすべて対象になる。
-3. **OS 委譲**: 画像でも UTF-8 テキストでもない通常ファイル（PDF・Office・音声・動画・アーカイブ・バイナリ等）。実行系のみ `activateFileViewerSelecting`（Finder 選択表示）、それ以外は `NSWorkspace.shared.open` を使う。
+1. **Image.** The file conforms to `UTType.image` or has a common image extension (`png`, `jpg`, `jpeg`, `gif`, `webp`, `heic`, `tiff`, `tif`, `bmp`, or `ico`), and `NSImage` can load it. Treat an `.svg` as an image if `NSImage` can render it. Otherwise, check it as text.
+2. **UTF-8 text.** The first 8 KiB contain no NUL byte (`0x00`) and decode as valid UTF-8 after excluding any incomplete multibyte character at the read boundary. Empty files qualify. This rule works without macOS UTType registration, so it covers files such as `.go`, `go.mod`, `.rb`, `.toml`, `.tsx`, `.jsonl`, `Makefile`, `Dockerfile`, and scripts without extensions.
+3. **Operating system.** Hand remaining regular files, including PDF, Office, audio, video, archives, and binaries, to the operating system. Use `activateFileViewerSelecting` for executables and installers, and `NSWorkspace.shared.open` for the others.
 
-右ペインで一度に読み込むテキスト量は先頭 **1 MiB**（UTF-8 文字境界まで）を上限とし、超える場合は切り詰め表示である旨の案内と「既定のアプリで開く」導線を出す。
+The right pane reads up to **1 MiB** of text, stopping at a UTF-8 character boundary. For larger files, indicate that the preview is truncated and offer **Open in Default App**.
 
-## 行番号の解決とスクロール連動
+## Line References and Scrolling
 
-リンク文字列からファイルパスと 1 始まりの行範囲（`ClosedRange<Int>`）を分離して解決する。 [現行のリンク解決](../macos/Sources/ShioriApp/MarkdownLinkText.swift#L7)
+Parse the link into a file path and an optional one-based line range (`ClosedRange<Int>`). [Link resolution](../macos/Sources/ShioriApp/MarkdownLinkText.swift#L7)
 
-| 記法 | 例 | 解釈 |
+| Syntax | Examples | Interpretation |
 | --- | --- | --- |
-| フラグメント | `file:///a/b.go#L42`、`src/b.go#L42-L58`、`#L42-58`、`#L42C3-L58C1` | `L` / `l` に続く開始行・終了行を取り出す（列指定 `C...` は無視）。 |
-| コロン接尾辞 | `/a/b.go:42`、`src/b.go:42:10`、`src/b.go:42-58`、`README.md:12` | パーセントエンコードされていない生 `:` の末尾行指定を取り出す。`file:///tmp/literal%3A12` のようなエンコード済み `%3A` はファイル名の一部として保持する。 |
+| Fragment | `file:///a/b.go#L42`, `src/b.go#L42-L58`, `#L42-58`, `#L42C3-L58C1` | Read the start and end lines after `L` or `l`. Ignore column references (`C...`). |
+| Colon suffix | `/a/b.go:42`, `src/b.go:42:10`, `src/b.go:42-58`, `README.md:12` | Parse trailing line references introduced by a literal colon. Preserve percent-encoded colons (`%3A`) as part of the filename, as in `file:///tmp/literal%3A12`. |
 
-- フラグメントとコロン接尾辞の両方がある場合はフラグメントを優先し、`endLine < startLine` は単一行 `startLine...startLine` に正規化する。
-- `NSAttributedString` の `.link` 属性および「リンクをコピー」で得る URL は行番号を含まないクリーンなファイル `URL` を保ち、行範囲は別のカスタム属性として保持する。
-- 右ペインの状態は要求ごとの一意識別子を含む `FilePreviewTarget(id, url, lineRange)` で持つ。同じファイルの別行リンクや同一リンクの再クリックでも `id` が更新され、毎回対象行へスクロールし直す。
-- 表示時は行範囲を `1...総行数` にクランプし、`startLine` がペイン上部（数行分の余白を残した位置）に入るようスクロールした上で、`startLine...endLine` の行背景を強調する。
+- If the link contains both forms, use the fragment. Normalize `endLine < startLine` to the single-line range `startLine...startLine`.
+- Store a clean file `URL` without line numbers in the `NSAttributedString` `.link` attribute and use it for **Copy Link**. Keep the line range in a separate custom attribute.
+- Store pane state as `FilePreviewTarget(id, url, lineRange)` with a unique ID per request. Generate a new ID when the user chooses another line in the same file or clicks the same link again so each action scrolls to its target.
+- Clamp the displayed range to the file's line count. Scroll so that `startLine` is near the top with a few lines of context. Highlight the backgrounds of `startLine...endLine`.
 
-## 右ペインと描画構成
+## Right Pane Layout and Rendering
 
-[FileLinkPreviewPane](../macos/Sources/ShioriApp/MarkdownLinkText.swift#L1099) のヘッダと本文を次の構成に置き換える。
+Update the header and body of [FileLinkPreviewPane](../macos/Sources/ShioriApp/MarkdownLinkText.swift#L1099).
 
-- **ヘッダ**: ファイル名（行範囲がある場合は `agy.go:42` / `agy.go:42-58` 表記、ホバーでフルパス表示）、Markdown（`.md` / `.markdown`）時の `表示` / `ソース` 切替、全文コピー（テキスト時）、既定のアプリで開く、Finderで表示、閉じる。
-- **Markdown の初期モード**: 通常は既存の [MarkdownTextView](../macos/Sources/ShioriApp/ContentView.swift#L3079) を再利用した `表示`（リッチ表示）で開き、**行番号指定付きで開いた場合のみ該当行へ移動するため `ソース` で開く**。右ペイン内のリンククリックも同じ振り分け規則を通す。
-- **テキスト／コードビュー**: `NSScrollView` 内の読み取り専用 `NSTextView` 1 つで描画し、複数行ドラッグ選択・`⌘C`・`⌘A` をネイティブのまま通す。左ガターの行番号と指定行範囲の背景ハイライトは [LinkTextView の背景描画](../macos/Sources/ShioriApp/MarkdownLinkText.swift#L721) と同様に `drawBackground(in:)` で描き、選択・コピー文字列に行番号が混入しないようにする。文字サイズは設定の `fontSize` に連動する。
-- **画像ビュー**: 右ペイン内に `scaledToFit` で中央表示する。
+- **Header.** Show the filename, including line references as `agy.go:42` or `agy.go:42-58`, and reveal the full path on hover. For Markdown (`.md` or `.markdown`), offer **Rendered** and **Source** modes. Provide actions to copy all text when applicable, open in the default app, reveal in Finder, and close the pane.
+- **Markdown mode.** Default to **Rendered** using the existing [MarkdownTextView](../macos/Sources/ShioriApp/ContentView.swift#L3079). Open links with line references in **Source** mode so the pane can scroll to the specified line. Apply the same link routing rules inside the pane.
+- **Text and code.** Use one read-only `NSTextView` inside an `NSScrollView` to retain native multi-line drag selection, `⌘C`, and `⌘A`. Draw the line number gutter and highlighted line backgrounds in `drawBackground(in:)`, as in [LinkTextView](../macos/Sources/ShioriApp/MarkdownLinkText.swift#L721), so line numbers stay out of selections and copies. Use the configured `fontSize`.
+- **Images.** Center the image in the right pane with `scaledToFit`.
 
-## シンタックスハイライト
+## Syntax Highlighting
 
-外部パッケージは追加せず、`ShioriCore` に前進スキャン方式の軽量レキサ（言語判定＋トークン範囲列の純関数）を置き、`ShioriApp` でライト／ダーク外観に応じた色を付与する。右ペインのコード／ソース表示と、会話本文の [CodeBlockCard](../macos/Sources/ShioriApp/ContentView.swift#L3380) で共通利用する。
+Implement a lightweight, forward-scanning lexer in `ShioriCore` with pure functions for language detection and token ranges. In `ShioriApp`, apply colors for light and dark appearances. Share the implementation between the right pane's code and source views and [CodeBlockCard](../macos/Sources/ShioriApp/ContentView.swift#L3380) in conversations. This requires no external packages.
 
-- **対象言語と判定**: 拡張子、ファイル名（`Makefile`, `Dockerfile`, `Gemfile`, `Rakefile`, `go.mod` 等）、先頭行の shebang、コードフェンス言語名から判定する。初期対象は Go、Ruby、Swift、TypeScript / JavaScript、Python、Shell、Rust、C / C++ / Java / Kotlin、JSON / JSONL、YAML、TOML、SQL、HTML / XML / CSS、Markdown とし、`diff` / `patch` は既存の [classifyDiffLines](../macos/Sources/ShioriCore/MessageFormatting.swift#L30) をそのまま使う。
-- **トークン種別と上限**: トークンは `keyword`・`type`・`string`・`number`・`comment`・`function`・`property` の最小構成に絞る。256 KiB を超えるテキストや未対応形式はハイライトを省き、無着色の等幅テキストとして表示する。
+- **Language detection.** Use extensions, filenames such as `Makefile`, `Dockerfile`, `Gemfile`, `Rakefile`, and `go.mod`, first-line shebangs, and code-fence language names. Initially support Go, Ruby, Swift, TypeScript, JavaScript, Python, shell, Rust, C, C++, Java, Kotlin, JSON, JSONL, YAML, TOML, SQL, HTML, XML, CSS, and Markdown. Keep using [classifyDiffLines](../macos/Sources/ShioriShared/MessageFormatting.swift) for `diff` and `patch`.
+- **Tokens and limits.** Token kinds are `keyword`, `type`, `string`, `number`, `comment`, `function`, and `property`. Display text over 256 KiB and unsupported formats as plain monospaced text.
 
-## 対象外
+## Out of Scope
 
-- 画像のアプリ内ズーム・パン UI（拡大は既定アプリのプレビュー.app に委ねる）
-- 右ペイン内でのファイル編集・保存
-- Web ページのアプリ内レンダリング（`WKWebView`）
-- ツール「生データ」折りたたみ内の [ToolFileView](../macos/Sources/ShioriApp/ContentView.swift#L2928) の変更
+- In-app image zoom and pan. Use the default app, such as Preview, to zoom.
+- File editing and saving in the right pane.
+- In-app web page rendering with `WKWebView`.
+- Changes to [ToolFileView](../macos/Sources/ShioriApp/ContentView.swift#L2928) in the tool details' raw-data section.
 
-## 変更箇所と受け入れ確認
+## Implementation and Acceptance Checks
 
-| 領域 | 変更箇所と確認内容 |
+| Area | Changes and verification |
 | --- | --- |
-| リンク解決・種別判定・ハイライト（`ShioriCore`） | リンクからのパス＋行範囲抽出（`#L`・`:line`・`%3A` 保護）、UTF-8 テキスト／画像／OS 委譲／実行系フォールバックの判定（`.go`・拡張子なしスクリプト・NUL 含むバイナリ・1 MiB 超過）、主要言語（Go・Ruby 等）のトークン分割を単体テストで確認する。 |
-| リンク操作・右ペイン・コードブロック（`ShioriApp`） | `MarkdownLinkText.swift` から `QLPreviewView` を除去し、左クリック／`⌘+クリック`／右クリック／ホバーの振り分け、右ペインの行番号ガター・行スクロール・対象行ハイライト・Markdown `表示`/`ソース` 切替、`CodeBlockCard` のハイライト適用を実装する。 |
-| 結合テスト・実機確認 | `swift test --package-path macos` で右ペイン開閉、エディタ幅維持、同一ファイル別行への再スクロール、選択コピーに行番号が混ざらないことを確認し、`ruby macos/build_app.rb` でビルドを通す。 |
+| Link parsing, file types, and highlighting (`ShioriCore`) | Unit-test path and range extraction (`#L`, `:line`, and preservation of `%3A`), routing for UTF-8 text, images, OS handling, and executables, plus cases including `.go` files, extensionless scripts, binaries with a NUL byte, and files larger than 1 MiB. Check tokenization for major languages such as Go and Ruby. |
+| Link actions, right pane, and code blocks (`ShioriApp`) | Remove `QLPreviewView` from `MarkdownLinkText.swift`. Implement left-click, `⌘+click`, right-click, and hover routing, the line number gutter, scrolling and highlighting for line references, Markdown **Rendered** and **Source** modes, and highlighting in `CodeBlockCard`. |
+| Integration and manual checks | Run `swift test --package-path macos` to verify opening and closing the right pane, preserving editor width, scrolling again when opening a different line in the same file, and copying selections without line numbers. Build with `mise exec -- ruby macos/build_app.rb`. |

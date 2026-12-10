@@ -1,0 +1,26 @@
+# Shiori documentation
+
+Start with the [quickstart](../README.md#quickstart) to build the Mac app and create your first draft.
+
+## Use Shiori
+
+- [Desktop app and keyboard shortcuts](desktop.md)
+- [CLI and automation reference](cli.md)
+- [Build and pair an iPhone](iphone.md)
+
+## Configure Shiori
+
+- [Providers, permissions, quotas, and notifications](configuration.md)
+- [Privacy, data storage, and network access](privacy.md)
+- [Security reporting](../SECURITY.md)
+
+## Develop Shiori
+
+- [Contributing and testing](../CONTRIBUTING.md)
+- [Native core and storage design](go-rewrite-design.md)
+- [Go core and native UI protocol](go-ui-contract.md)
+- [iPhone remote access design](ios-remote-design.md)
+- [Subsession design](subsession-design.md) and [verification](subsession-implementation-review.md)
+- [Keyboard navigation](keyboard-navigation-design.md), [message visibility](message-visibility-design.md), and [file previews](file-preview-design.md)
+- [App benchmarks](app-benchmarks.md)
+- [Legacy TypeScript specification](../SPEC.md)

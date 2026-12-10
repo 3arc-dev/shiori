@@ -1,18 +1,18 @@
-# Go 移行時に引き継ぐ UI 操作の基準
+# UI Behavior Carried Forward in the Go Migration
 
-段階1では旧 HTTP API の業務上の期待値を既存テストで固定する。下表のソケットメソッドは設計書の対応先であり、Go 実装はまだ存在しない。HTTP 固有の認証・SSE は移行対象ではない。Go のテストでは同じ操作の結果と状態を検証し、所有者・下書き世代・UI 専用接続の制約も設計書に従って追加する。
+Phase 1 uses existing tests to capture the behavior of the legacy HTTP API. The table maps that behavior to the socket methods proposed before the Go implementation was available. HTTP-specific authentication and SSE are outside the migration scope. Go tests verify the outcome and resulting state for the same operations and add ownership, draft generation, and UI-only connection constraints from the [Go migration design](go-rewrite-design.md).
 
-| ソケット操作 | 引き継ぐ成功・拒否・状態遷移 | 現行の基準 |
+| Socket operation | Expected results, rejections, and state transitions | Test reference |
 | --- | --- | --- |
-| `threads.createDraft/saveDraft/get` | 空の下書きを作成・編集でき、初回タイトルを設定する。入力不正や継続時のプロバイダー・cwd 変更は拒否し、タイトルを維持する。 | [下書き作成・編集](../test/server.test.ts#L455)、[入力エラーと継続](../test/server.test.ts#L492) |
-| `threads.send` | 空入力・アーカイブ済みを拒否する。同時送信は一方だけ成功し、プロバイダーは一度だけ起動する。 | [空入力](../test/server.test.ts#L810)、[二重送信](../test/server.test.ts#L642)、[アーカイブ](../test/server.test.ts#L1065) |
-| `threads.send/answerPermission/stop` | 偽 ACP の権限要求は回答を待ち、複数の要求は ID ごとに回答する。停止時は未回答をキャンセルする。ハンドオフ後の子スレッドもこの送信アクションだけで開始する。 | [権限要求](../test/agy.test.ts#L41)、[複数要求](../test/agy.test.ts#L128)、[停止](../test/agy.test.ts#L350) |
-| `threads.handoff` | UI 専用。実行済みスレッドを別プロバイダの子スレッド（下書き）へ引き継ぐ。**親のメモ作成ターンは codex/pi に限りこのメソッドが自動実行する**。同期ハンドラでメモ完了を待ち、中断（`threads.stop`）は conflict で返り再実行で回復する。進行中の破棄は `cancel: true`。子は下書きで返り、GUI がこの直後に `threads.send` で自動送信する（子の開始は `threads.send` だけ）。 | Go 側 `TestHandoffSocketSyncCancelStopAndConcurrency`、`TestHandoffCodexToPiWithMemo` |
-| `threads.setPermissionMode` | 既定は agy なら `read_only`、codex / pi は `inherit`。不正値は拒否し、有効な変更を保存する。 | [権限モード](../test/server.test.ts#L832) |
-| `threads.archive/unarchive/delete` | アーカイブ・復元を保存し、実行中の削除を拒否する。 | [アーカイブ](../test/server.test.ts#L1065)、[削除拒否](../test/server.test.ts#L619) |
-| `projects.list/add/update/remove` | プロジェクト設定と追加ディレクトリを検証し、下書きへ引き継ぐ。 | [プロジェクト](../test/server.test.ts#L949)、[追加ディレクトリ](../test/server.test.ts#L1124) |
-| `models.list/quota.get` | モデルとクォータの取得結果を返す。 | [一覧 API](../test/server.test.ts#L949) |
+| `threads.createDraft/saveDraft/get` | Create and edit an empty draft and set its initial title. Reject invalid input and attempts to change the provider or cwd when continuing a thread. Preserve the title. | [Draft creation and editing](../test/server.test.ts#L455), [invalid input and continuation](../test/server.test.ts#L492) |
+| `threads.send` | Reject empty input and archived threads. Of two concurrent sends, exactly one succeeds and the provider launches once. | [Empty input](../test/server.test.ts#L810), [duplicate send](../test/server.test.ts#L642), [archive](../test/server.test.ts#L1065) |
+| `threads.send/answerPermission/stop` | A permission request from the fake ACP server waits for an answer. Answer multiple requests by ID and cancel unanswered requests on stop. A handoff child thread also starts only through the send action. | [Permission request](../test/agy.test.ts#L41), [multiple requests](../test/agy.test.ts#L128), [stop](../test/agy.test.ts#L350) |
+| `threads.handoff` | Available only to the UI. Hand off a thread that has already run to a child draft with another provider. **For codex and pi only, this method automatically runs a turn on the parent to prepare a handoff note.** The synchronous handler waits for the note to finish. Stopping with `threads.stop` returns `conflict`, and retrying the handoff recovers it. Use `cancel: true` to discard an in-progress handoff. The method returns the child as a draft. The GUI then automatically calls `threads.send`, the sole entry point for starting the child. | Go tests `TestHandoffSocketSyncCancelStopAndConcurrency`, `TestHandoffCodexToPiWithMemo` |
+| `threads.setPermissionMode` | Default to `read_only` for agy and `inherit` for codex and pi. Reject invalid values and persist valid changes. | [Permission modes](../test/server.test.ts#L832) |
+| `threads.archive/unarchive/delete` | Persist archives and restores, and reject deletion while a run is active. | [Archive](../test/server.test.ts#L1065), [deletion rejected](../test/server.test.ts#L619) |
+| `projects.list/add/update/remove` | Validate project settings and additional directories and carry them into drafts. | [Projects](../test/server.test.ts#L949), [additional directories](../test/server.test.ts#L1124) |
+| `models.list/quota.get` | Return model and quota lookup results. | [List API](../test/server.test.ts#L949) |
 
-完了時の Webhook の本文・鍵の隔離と失敗時の実行結果は [Webhook テスト](../test/webhook.test.ts) を基準とする。同期・所有権・agy の人手送信限定など Go で新たに設ける条件は、設計書の段階2以降で検証する。
+The [webhook tests](../test/webhook.test.ts) establish the completion payload, secret isolation, and run outcome when delivery fails. Verify the constraints introduced by Go, including sync, ownership, and explicit user sends for agy, in phase 2 and later of the [migration design](go-rewrite-design.md#implementation-order-and-acceptance-criteria).
 
-将来の Linux GTK UI が「別のプロバイダで続ける」を提供するときも、この契約（`threads.handoff` の意味論と子の開始は `threads.send` だけ）に従う。
+If the Linux GTK UI later adds Continue with Another Provider, it will follow the same `threads.handoff` contract and use `threads.send` to start the child.

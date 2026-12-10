@@ -1,35 +1,35 @@
-# shiori iOS リモート操作・常駐デーモン設計書
+# Shiori iOS Remote Access and Resident Daemon Design
 
-PC（macOS）上の shiori がログイン済みユーザーで起動している前提で、iPhone（SwiftUI ネイティブアプリ）からスレッドの確認・承認・指示・停止を安全に行うための設計。
+The native iPhone app connects to the Shiori daemon on the Mac to view threads, answer approval requests, and send instructions. For installation and pairing, see [iPhone setup](iphone.md).
 
-## 1. 背景・目標・前提
+## 1. Background, goals, and assumptions
 
-### 目標
+### Goals
 
-- **プライバシーと認証境界の維持**: プロンプト・回答本文・コード断片を第三者クラウドや自前中継サーバーへ流さない。通信は Tailnet（WireGuard）上で、さらに shiori 本体による TLS 1.3 直接終端 + サーバー公開鍵ピン留めで保護する。
-- **常駐コアによる状態共有**: Go コアを常駐デーモン（`shiori daemon`）として動かし、macOS アプリと iOS アプリが同じ実行状態（実行中ターン・承認待ち・ACP 再利用）を共有する。
-- **既存資産の活用**:
-  - Go コアの既存 JSON-RPC 契約（`{v, id, method, params}`）をリモート通信へ流用する。
-  - `macos/Sources/ShioriCore` のモデル層（`Models.swift` 等）と RPC 層（`APIClient.swift`）を `ShioriShared` として切り出し、macOS / iOS で共有する。
-- **段階的導入**: Apple Developer 契約前（Personal Team・7 日署名・外部 Push 代替通知）から実機検証を始め、契約後に APNs 直送と TestFlight / 1 年署名へ移行できる構成にする。
+- **Privacy and authentication.** The phone connects directly to the Mac over the Tailnet. Shiori terminates TLS 1.3 on the Mac, and the phone verifies the server with public-key pinning. This direct connection carries session content. See [privacy and data flow](privacy.md) for provider requests and configured notifications.
+- **Shared state through a resident core**: Run the Go core as a resident daemon (`shiori daemon`) so the macOS app and the iOS app share the same execution state (running turns, pending approvals, ACP reuse).
+- **Reuse of existing assets**:
+  - Reuse the Go core's existing JSON-RPC contract (`{v, id, method, params}`) for the remote transport.
+  - Extract the model layer (`Models.swift` and friends) and the RPC layer (`APIClient.swift`) from `macos/Sources/ShioriCore` into `ShioriShared`, shared by macOS and iOS.
+- **Staged rollout**: Start on-device verification before an Apple Developer contract (Personal Team, 7-day signing, external push as the notification substitute), in a form that can move to direct APNs and TestFlight / 1-year signing after enrolling.
 
-### 運用前提
+### Operating assumptions
 
-- 対象 macOS ユーザーが GUI ログイン済み（`gui/<uid>` ドメイン）であり、Mac がスリープしていないこと。
-- Mac と iPhone が同一の Tailnet に参加しており、Tailnet ACL / grants で通信元・宛先ポートを絞り、Tailscale Funnel は無効であること。
+- The target macOS user is logged in to the GUI (`gui/<uid>` domain) and the Mac is not asleep.
+- The Mac and the iPhone are on the same Tailnet, with Tailnet ACLs / grants restricting source and destination ports, and Tailscale Funnel disabled.
 
-### 非目標（初期スコープ外）
+### Non-goals (outside the initial scope)
 
-- インターネット直接公開（ポート開放・Funnel・クラウド中継サーバー）。
-- Mac スリープ中の自動起床（Wake-on-LAN）。
-- CLI 起動ターン（`shiori run` / 独立ワーカー）のリモート停止および ACP 枠のプロセス間共有（所有権を分離し、必要なら後段で拡張）。
-- リモートからの権限モード変更、プロジェクト設定変更、スレッド削除・アーカイブ、予約済み項目の変更・即時実行、ハンドオフ、スキル・利用枠の取得。
-- macOS アプリからのデーモン自動インストール・ワンクリック再起動・ログローテーション内製。
-- Linux デーモン・systemd ユニットの同時整備（構造は Linux 互換とし、実装・実機検証は macOS 先行）。
+- Direct exposure to the internet (port forwarding, Funnel, a cloud relay server).
+- Automatic wake while the Mac sleeps (Wake-on-LAN).
+- Remote stopping of CLI-launched turns (`shiori run` / standalone workers), and cross-process sharing of ACP slots (keep ownership separate; extend later if needed).
+- Remote changes to the permission mode or project settings, thread deletion or archiving, queued-item changes or immediate execution, handoffs, or fetching skills and quota.
+- Auto-installing the daemon from the macOS app, one-click restarts, or in-house log rotation.
+- A Linux daemon and systemd unit in the same pass (keep the structure Linux-compatible; implement and verify on macOS first).
 
 ---
 
-## 2. 全体アーキテクチャ
+## 2. Overall architecture
 
 ```mermaid
 flowchart LR
@@ -40,13 +40,13 @@ flowchart LR
     IOSUI --> SHARED_I --> HTTP_T
   end
 
-  subgraph Mac["Mac (gui/<uid> ログイン済み)"]
-    subgraph Daemon["shiori daemon (launchd 常駐 / serve.lock 保持)"]
-      RGW["Remote HTTPS Gateway (Tailscale IP 限定 / TLS 1.3 直終端)"]
+  subgraph Mac["Mac (logged in at gui/<uid>)"]
+    subgraph Daemon["shiori daemon (launchd resident / holds serve.lock)"]
+      RGW["Remote HTTPS Gateway (Tailscale IP only / direct TLS 1.3)"]
       UISOCK["local/run/ui.sock (0600 / LOCAL_PEERCRED)"]
-      ROSOCK["local/run/shiori.sock (0600 / 読み取り専用 + ui.notify)"]
+      ROSOCK["local/run/shiori.sock (0600 / read-only + ui.notify)"]
       CORE["app.UI + state.Store + Generation Broadcaster"]
-      NOTIFY["Mobile Notification Dispatcher (非同期)"]
+      NOTIFY["Mobile Notification Dispatcher (async)"]
       RGW --> CORE
       UISOCK --> CORE
       ROSOCK --> CORE
@@ -59,353 +59,347 @@ flowchart LR
   end
 
   HTTP_T -- "HTTPS (TLS 1.3 + CA Pin) over Tailscale" --> RGW
-  NOTIFY -- "契約前: 外部 Push (最小本文)" --> ExtPush["ntfy / Pushover"]
-  NOTIFY -- "契約後: HTTP/2 + ES256 JWT" --> AppleAPNs["api.push.apple.com"]
+  NOTIFY -- "optional: minimal notification payload" --> ExtPush["ntfy"]
+  NOTIFY -.->|Proposed direct APNs| AppleAPNs["api.push.apple.com"]
 ```
 
-### 3 つの接続境界（最小権限の分離）
+### Three connection boundaries (least-privilege separation)
 
-[docs/go-rewrite-design.md](./go-rewrite-design.md) §4 の「接続種別ごとに独立したメソッド表を持ち、要求本文のフラグで権限を変えない」原則を継承する。
+This inherits the principle from [docs/go-rewrite-design.md](./go-rewrite-design.md) §4: each connection type has its own method table, and permissions are never varied by request-body flags.
 
-| 接続経路 | アドレス / 種別 | 認証・境界 | 許可メソッド |
+| Connection path | Address / type | Authentication and boundary | Allowed methods |
 | --- | --- | --- | --- |
-| 読み取り専用ソケット（既存互換） | `local/run/shiori.sock`（`0600`） | `LOCAL_PEERCRED` / `SO_PEERCRED`（同一 UID） | 既存 `readMethods` + `ui.notify` のみ |
-| ローカル UI ソケット（新規） | `local/run/ui.sock`（`0600`） | `LOCAL_PEERCRED` / `SO_PEERCRED`（同一 UID） | 全 `uiMethods` + ローカル管理メソッド（`remote.*`） |
-| リモート HTTPS ゲートウェイ（明示有効化時のみ） | Tailscale IP 限定 `<ts-ip>:<port>` | shiori 独自 CA の TLS 1.3 + **端末 Bearer トークン（必須）** + Tailnet grants | リモート許可ホワイトリストのみ（§4.4） |
+| Read-only socket (existing) | `local/run/shiori.sock` (`0600`) | `LOCAL_PEERCRED` / `SO_PEERCRED` (same UID) | Existing `readMethods` plus `ui.notify` only |
+| Local UI socket (new) | `local/run/ui.sock` (`0600`) | `LOCAL_PEERCRED` / `SO_PEERCRED` (same UID) | All `uiMethods` plus local management methods (`remote.*`) |
+| Remote HTTPS gateway (only when explicitly enabled) | Tailscale-IP-restricted `<ts-ip>:<port>` | TLS 1.3 with a shiori-own CA + **device Bearer token (required)** + Tailnet grants | Remote allowlist only (§4.4) |
 
-### `ui.sock` 導入に伴う脅威モデルの明文化
+### Threat model made explicit by introducing `ui.sock`
 
-- 旧設計（[docs/go-rewrite-design.md](./go-rewrite-design.md) §4）では、同一 UID の悪意あるプロセスを脅威の対象外としつつも、変更操作をネイティブ UI の継承 `socketpair` に限定していた。
-- デーモン化により `local/run/ui.sock`（本人所有 `0700` ディレクトリ上の `0600` ソケット、`LOCAL_PEERCRED` / `SO_PEERCRED` 照合）へ変更操作とローカル管理メソッド（`remote.pair` / `remote.devices` / `remote.revoke`）を配置する。
-- これにより、**同一 UID で動作するローカルプロセスを信頼する**ことが明示的な前提となる（`shiori.sock` は引き続き読み取り専用を維持）。もし将来プロバイダ子プロセス等からの一律到達を遮断したくなった場合は、`ui.sock` に起動時シークレット認証を追加する拡張余地を残す。
-- 既存の UI 起動 `agy`（`executeACP`）に承認ソケット（`StartPermissionSocket`）を追加する変更は、デーモン化により `UI.Answer` が UI 実行（内部チャネル）と CLI 実行（個別ソケット）の両方を処理できるため、本設計の必須スコープには含めない。
-
----
-
-## 3. Go コア常駐デーモン化（`shiori daemon`）
-
-### 3.1 ライフサイクル・同時接続・所有権
-
-- `shiori daemon` は `local/locks/serve.lock` を保持し、`app.UI`（実行中ターン・アイドル ACP 最大 4 枠・承認・停止）を管理する。
-- **複数クライアント同時接続**:
-  - `ui.sock` およびリモートゲートウェイでは、クライアント切断でデーモンを終了しない。
-  - `ui.waitChanges` の待機枠・大きな読み取り枠・短命な制御操作（`threads.stop` / `threads.answerPermission` / `threads.send`）の同時実行枠を分離し、待機接続や詳細取得が停止・承認を詰まらせないようにする。
-- **共有ストアと実行所有権の分離**:
-  - `shiori run`（前景 CLI および独立ワーカー）の既存契約（stdout、終了コード、`--on-done`、独立ワーカー寿命）は維持する。
-  - デーモンが直接停止・ACP 再利用を制御できるのは **デーモン自身が起動したターン** に限る。CLI 起動ターンはストア経由で閲覧でき、対応する保留権限には `UI.Answer`（承認ソケット経由）で回答できるが、`threads.stop` の対象外とする。
-  - API 応答（`threads.list` およびモバイル詳細）に `executionOwner`（`"daemon" | "cli" | "none"`）、`canStop`（bool）、`canAnswerPermission`（bool）を明示し、UI が実行元に応じた操作可否を正確に表示できるようにする。
-
-### 3.2 `launchd` 常駐・環境固定・終了手順
-
-- macOS では `gui/<uid>` のユーザー LaunchAgent（`~/Library/LaunchAgents/com.u1tnk.shiori.daemon.plist`）として配置する。
-- 初期は CLI（`shiori daemon install` / `uninstall` / `restart` / `status`）で明示セットアップ・明示更新する。
-- **実行環境の固定**:
-  - バイナリは安定した絶対パス（例: `/Applications/shiori.app/Contents/Resources/bin/shiori` または明示指定パス）を plist に記載する。
-  - `PATH` だけでなく、`HOME`、状態ルート（`SHIORI_STATE_DIR` / `XDG_STATE_HOME`）、必要なプロバイダバイナリ環境変数を plist（または `local/config.json` の `daemon.env`）で明示固定し、`WorkingDirectory` をホームディレクトリに設定する。
-  - `KeepAlive` は `{"SuccessfulExit": false}`（異常終了時のみ再起動）とし、正常停止で再起動ループに入らないようにする。
-- **終了シーケンスと猶予**:
-  - `SIGINT` / `SIGTERM` 受信時は、① 新規変更 RPC の受理停止 → ② リスナー閉鎖と待機中 `ui.waitChanges` の即時キャンセル → ③ 既存プロセスグループ回収（[docs/go-rewrite-design.md](./go-rewrite-design.md) §5 の最大 8 秒猶予）→ ④ `serve.lock` 解放 → ⑤ 正常終了、の順で行う。
-  - LaunchAgent の `ExitTimeOut` は回収猶予より十分大きい値（例: 20 秒）を設定する。
-  - バイナリ更新は「停止・子回収・ロック解放 → バイナリ入替 → 再起動」の順で行う。
-
-#### Phase 1 のローカル操作
-
-`shiori daemon install --binary /絶対パス/shiori` は、そのバイナリ、現在の PATH・HOME・状態ルートと指定済みプロバイダパスを LaunchAgent に固定して起動する。既存の plist は上書きしない。`shiori daemon status` で接続先と設定を確認し、更新時は `shiori daemon stop`、バイナリの入替、`shiori daemon start` の順に実行する。`restart` は停止後に同じ設定を再読み込みし、`uninstall` は実行中のサービスを停止して plist を削除する。
-
-デーモンの診断は状態ルートの `local/daemon.log` に時刻付きで記録する。1 MiB に達すると直前のログを `local/daemon.log.1` に移す。ターンの終了処理に失敗した場合はスレッド ID、ターン ID、プロバイダ名から該当行を探せる。
-
-macOS アプリで使うには、状態ルートの `local/config.json` に `"daemon": {"enabled": true}` を追加する。起動時にデーモンのソケットがないか接続が拒否された場合は、既存の LaunchAgent を `shiori daemon start` で起動してから接続を待つ。設定を削除するか `false` にすると従来の socketpair 起動に戻る。
-
-### 3.3 macOS アプリの接続モデルと互換判定
-
-- **明示設定による切替（暗黙フォールバック禁止）**:
-  - デーモン利用は設定（例: `local/config.json` の `daemon.enabled: true`）で明示する。
-  - デーモン有効時、macOS アプリは自身の絶対状態ルート（`state.DefaultRoot()` と一致）上の `local/run/ui.sock` へ接続する。自動起動コマンドが成功したら、ソケットが接続を受け付けるまで最大15秒待つ。接続不能時に勝手に `_serve-ui` へフォールバックしない（デーモン起動中・再起動中・ロック競合・状態ルート不一致による二重起動や紛らわしいエラーを防ぐ）。
-  - デーモン無効時は従来通り `_serve-ui`（`socketpair`）を起動する。
-- **互換確認**:
-  - 既存プロトコルの `v`（`unsupported_version`）を基本の互換チェックとし、`app.status` に `stateRoot`（既存）・`version`（既存）・`daemonInstanceId`・`capabilities: []string` を追加して機能有無を判定する。
-  - macOS アプリ側では接続先 `stateRoot` の一致を照合し、バイナリバージョン差異がある場合は警告バナーと CLI 再起動コマンドを表示する。
-
-### 3.4 変更通知（`generation`）の発火元と再同期
-
-- 現行の `generation` カウンタは `ui.notify` のみで進むため、デーモン内部のイベントでは更新されない。デーモン化に合わせて、**状態ストアへ確定した変更箇所**から共通の `bumpGeneration()` を呼ぶ:
-  - スレッド作成、下書き保存、ターン開始、権限要求の永続化、ターン完了／エラー／停止、アーカイブ変更、および外部からの `ui.notify`。
-  - 出力テキストの細かいチャンクごとには発火せず、最小間隔（例: 1 秒）でまとめる。
-- CLI ワーカーの途中経過や他マシン同期の取りこぼしは、前景クライアントの低頻度再取得（例: 15〜30 秒）で補う。
-- クライアントは接続開始・フォアグラウンド復帰・`daemonInstanceId` 変化（または `generation` 巻き戻り）を検知したら必ずスナップショットを取り直す。
+- The old design ([docs/go-rewrite-design.md](./go-rewrite-design.md) §4) treated malicious same-UID processes as out of scope, while limiting mutations to the native UI's inherited `socketpair`.
+- With the daemon, mutations and local management methods (`remote.pair` / `remote.devices` / `remote.revoke`) move to `local/run/ui.sock` (a `0600` socket on a user-owned `0700` directory, checked with `LOCAL_PEERCRED` / `SO_PEERCRED`).
+- This makes **trusting local processes that run as the same UID** an explicit assumption (`shiori.sock` stays read-only). If we later want to block blanket access from provider child processes and the like, leave room to add a launch-time secret to `ui.sock`.
+- Adding an approval socket (`StartPermissionSocket`) to the existing UI-launched `agy` (`executeACP`) is not required here, because with the daemon `UI.Answer` handles both UI execution (internal channel) and CLI execution (per-process socket).
 
 ---
 
-## 4. リモート通信プロトコルとセキュリティ
+## 3. The Go core as a resident daemon (`shiori daemon`)
 
-### 4.1 ネットワークと TLS 1.3 直接終端（サーバー身元検証）
+### 3.1 Lifecycle, concurrent connections, and ownership
 
-`tailscale serve` の平文ループバック TCP 転送は、デーモン停止時のポート乗っ取り（iPhone のペアリングコード／Bearer 横取り）やローカル別プロセスによる `Tailscale-User-Login` 偽装を防げないため採用しない。代わりに **shiori デーモン自身が TLS 1.3 を直接終端し、ペアリング時にサーバー CA をピン留めする**。
+- `shiori daemon` holds `local/locks/serve.lock` and manages `app.UI` (running turns, up to 4 idle ACP slots, approvals, stops).
+- **Multiple simultaneous clients**:
+  - On `ui.sock` and the remote gateway, a client disconnect does not end the daemon.
+  - Separate the concurrency slots for `ui.waitChanges` waits, large reads, and short-lived controls (`threads.stop` / `threads.answerPermission` / `threads.send`), so waiting connections and detail fetching never block stops or approvals.
+- **Shared store, separated execution ownership**:
+  - Keep the existing contract of `shiori run` (foreground CLI and standalone workers): stdout, exit code, `--on-done`, standalone worker lifetime.
+  - The daemon can directly control stops and ACP reuse only for **turns it launched itself**. CLI-launched turns remain viewable through the store, and their pending permissions can be answered via `UI.Answer` (through the approval socket), but they are excluded from `threads.stop`.
+  - Expose `executionOwner` (`"daemon" | "cli" | "none"`), `canStop` (bool), and `canAnswerPermission` (bool) in API responses (`threads.list` and mobile details), so each UI can show exactly what the current owner allows.
 
-1. **独自 CA とサーバー証明書の生成**:
-   - 初回リモート有効化時に、`local/remote/`（`0700`）配下へ ECDSA P-256 のローカルルート CA（`ca.key` `0600`、`ca.crt`）と、その CA で署名したサーバー leaf 証明書（`server.key` `0600`、`server.crt`、SAN に Tailscale IP と MagicDNS ホスト名、有効期限 365 日、残 30 日で自動再発行）を生成する。
-   - Go 標準ライブラリ（`crypto/tls`, `crypto/ecdsa`, `crypto/x509`）のみで実装し、外部依存を追加しない。
-2. **Tailscale インタフェース限定 bind**:
-   - リモートリスナーは既定で無効。有効時は `local/config.json` に指定された Tailscale インタフェース IP（`100.64.0.0/10` または `fd7a:115c:a1e0::/48` に属し、実在するローカル IF に割り当てられたアドレス）のみに bind する。`0.0.0.0`、`::`、LAN IP、ループバック単独への bind は拒否する。
-   - TLS は `MinVersion: tls.VersionTLS13` を強制する。
-   - Tailnet の ACL / grants で「自分の iPhone → 自分の Mac の該当ポート」のみ許可し、Funnel は無効にする。
-3. **iPhone 側のサーバー検証（ピン留め）**:
-   - ペアリング QR にローカルルート CA の SPKI SHA-256 フィンガープリント（`pin`）を含める。
-   - iOS の `URLSessionDelegate` は `NSURLAuthenticationMethodServerTrust` で証明書チェーンのルート CA の SPKI が `pin` と一致することを検証したうえで、`SecTrustSetAnchorCertificates(trust, [pinnedCA])` + `SecTrustSetAnchorCertificatesOnly(trust, true)` + `SecTrustEvaluateWithError` を実行する。
-   - システム CA は一切信頼せず、leaf 証明書が自動更新されても同一 CA 署名であれば再ペアリング不要。デーモン停止中に別プロセスが同じポートを奪っても `server.key` / `ca.key` を持たないためハンドシェイクで即遮断され、ペアリングコードも Bearer トークンも送出されない。
-   - クライアントは登録済み HTTPS origin に固定し、HTTP リダイレクト（3xx）を拒否する。
+### 3.2 `launchd` residency, a fixed environment, and shutdown
 
-### 4.2 HTTP エンドポイントと更新方式
+- On macOS, install as a user LaunchAgent in the `gui/<uid>` domain (`~/Library/LaunchAgents/com.u1tnk.shiori.daemon.plist`).
+- Initially, set up and update explicitly through the CLI (`shiori daemon install` / `uninstall` / `restart` / `status`).
+- **Fixed execution environment**:
+  - The plist points the binary at a stable absolute path (for example `/Applications/shiori.app/Contents/Resources/bin/shiori`, or an explicitly specified path).
+  - Pin not just `PATH` but also `HOME`, the state root (`SHIORI_STATE_DIR` / `XDG_STATE_HOME`), and the required provider environment variables in the plist (or in `daemon.env` in `local/config.json`), and set `WorkingDirectory` to the home directory.
+  - Set `KeepAlive` to `{"SuccessfulExit": false}` (restart only on abnormal exit), so a clean stop never enters a restart loop.
+- **Shutdown sequence and grace**:
+  - On `SIGINT` / `SIGTERM`, in order: stop accepting new mutating RPCs, then close the listeners and immediately cancel pending `ui.waitChanges` waits, then reap the existing process group (the up-to-8-second grace from [docs/go-rewrite-design.md](./go-rewrite-design.md) §5), then release `serve.lock`, and exit cleanly.
+  - Set the LaunchAgent's `ExitTimeOut` well above the reaping grace (for example 20 seconds).
+  - Update binaries in the order: stop, reap children, release the lock, swap the binary, restart.
 
-新規 REST API は作らず、既存 JSON-RPC 契約（`{v: 1, id, method, params}` / `{v: 1, id, result | error}`）を運ぶ。
+#### Local operations in Phase 1
 
-| エンドポイント | 用途 | 認証・ヘッダ制約 |
+`shiori daemon install --binary /absolute/path/shiori` pins that binary, plus the current PATH, HOME, state root, and configured provider paths, into the LaunchAgent and starts it. It does not overwrite an existing plist. Check the connection target and settings with `shiori daemon status`; to update, run `shiori daemon stop`, replace the binary, then `shiori daemon start`. `restart` reloads the same settings after stopping, and `uninstall` stops the running service and deletes the plist.
+
+The daemon logs diagnostics with timestamps to `local/daemon.log` under the state root. At 1 MiB it moves the previous log to `local/daemon.log.1`. When a turn's completion handling fails, the thread ID, turn ID, and provider name identify the relevant lines.
+
+To use it from the macOS app, add `"daemon": {"enabled": true}` to `local/config.json` under the state root. At launch, if the daemon socket is missing or the connection is refused, start the existing LaunchAgent with `shiori daemon start` and then wait up to 15 seconds for the socket to accept connections. Removing the setting, or setting it to `false`, returns to the legacy `socketpair` launch.
+
+### 3.3 The macOS app's connection model and compatibility checks
+
+- **Explicit switching (no implicit fallback)**:
+  - Daemon use is explicit via a setting (for example `daemon.enabled: true` in `local/config.json`).
+  - With the daemon enabled, the macOS app connects to `local/run/ui.sock` on its own absolute state root (matching `state.DefaultRoot()`). If the auto-start command succeeds, wait up to 15 seconds for the socket to accept connections. On connection failure, never silently fall back to `_serve-ui` (avoiding double launches and confusing errors from a daemon still starting, restarting, lock contention, or a state-root mismatch).
+  - With the daemon disabled, launch the legacy `_serve-ui` (`socketpair`) as before.
+- **Compatibility checks**:
+  - Keep the existing protocol `v` check (`unsupported_version`) as the baseline compatibility check, and add `daemonInstanceId` and `capabilities: []string` to `app.status` (alongside the existing `stateRoot` and `version`) to detect available features.
+  - The macOS app checks that the connected `stateRoot` matches its own, and shows a warning banner with the CLI restart command when the binary version differs.
+
+### 3.4 Change notifications (`generation`): firing points and resync
+
+- Today the `generation` counter only advances via `ui.notify`, so events inside the daemon do not move it. With the daemon, call a shared `bumpGeneration()` from **the points where changes are committed to the state store**:
+  - Thread creation, draft saves, turn starts, persisted permission requests, turn completion / error / stop, archive changes, and external `ui.notify`.
+  - Do not fire on every small output chunk; coalesce with a minimum interval (for example 1 second).
+- Cover mid-run CLI worker progress and syncs from other machines with low-frequency refetching in foreground clients (for example every 15–30 seconds).
+- Clients always take a fresh snapshot on connection start, on foreground return, and when `daemonInstanceId` changes (or `generation` rolls back).
+
+---
+
+## 4. Remote transport protocol and security
+
+### 4.1 Network and direct TLS 1.3 termination (verifying the server's identity)
+
+The plaintext loopback TCP forwarding of `tailscale serve` cannot prevent port takeover while the daemon is down (stealing the iPhone's pairing code or Bearer), nor `Tailscale-User-Login` spoofing by another local process, so it is not used. Instead, **the shiori daemon itself terminates TLS 1.3, and pairing pins the server CA**.
+
+1. **Own CA and server certificate**:
+   - On first remote activation, generate under `local/remote/` (`0700`) a local ECDSA P-256 root CA (`ca.key` `0600`, `ca.crt`) and a server leaf certificate signed by it (`server.key` `0600`, `server.crt`, with the Tailscale IP and MagicDNS name in the SAN, a 365-day validity, and automatic reissue with 30 days left).
+   - Implement with the Go standard library only (`crypto/tls`, `crypto/ecdsa`, `crypto/x509`); add no external dependencies.
+2. **Bind limited to the Tailscale interface**:
+   - The remote listener is disabled by default. When enabled, bind only to the Tailscale interface IP given in `local/config.json` (an address in `100.64.0.0/10` or `fd7a:115c:a1e0::/48` that is actually assigned to a local interface). Refuse binds to `0.0.0.0`, `::`, LAN IPs, or loopback alone.
+   - Force `MinVersion: tls.VersionTLS13`.
+   - Allow only "my iPhone → my Mac's port" in the Tailnet ACLs / grants, and keep Funnel disabled.
+3. **Server verification on the iPhone (pinning)**:
+   - The pairing QR includes the SPKI SHA-256 fingerprint (`pin`) of the local root CA.
+   - The iOS `URLSessionDelegate` handles `NSURLAuthenticationMethodServerTrust` by verifying that the certificate chain's root CA SPKI matches `pin`, then runs `SecTrustSetAnchorCertificates(trust, [pinnedCA])` + `SecTrustSetAnchorCertificatesOnly(trust, true)` + `SecTrustEvaluateWithError`.
+   - Trust no system CA at all; a leaf reissued under the same CA needs no re-pairing. If another process steals the port while the daemon is down, it lacks `server.key` / `ca.key`, so the handshake is cut off immediately and neither the pairing code nor the Bearer token is ever sent.
+   - The client stays pinned to the registered HTTPS origin and rejects HTTP redirects (3xx).
+
+### 4.2 HTTP endpoints and the update strategy
+
+Create no new REST API; carry the existing JSON-RPC contract (`{v: 1, id, method, params}` / `{v: 1, id, result | error}`).
+
+| Endpoint | Purpose | Authentication and header constraints |
 | --- | --- | --- |
-| `POST /pair` | ワンタイムコードと端末トークンの交換 | `Content-Type: application/json` 必須。ワンタイムコード照合 |
-| `POST /rpc` | 既存 JSON-RPC 呼び出し | `Content-Type: application/json` + `Authorization: Bearer <token>` 必須 |
-| `GET /health` | 死活確認（`{ok: true, daemonInstanceId}` のみ。スレッド情報なし） | `Authorization: Bearer <token>` 必須 |
+| `POST /pair` | Exchange a one-time code for a device token | `Content-Type: application/json` required. One-time code check |
+| `POST /rpc` | Existing JSON-RPC calls | `Content-Type: application/json` + `Authorization: Bearer <token>` required |
+| `GET /health` | Liveness check (`{ok: true, daemonInstanceId}` only; no thread data) | `Authorization: Bearer <token>` required |
 
-- **共通 HTTP 制約**:
-  - Cookie 認証は実装しない。CORS 許可ヘッダ（`Access-Control-Allow-Origin` 等）は一切返さない。
-  - すべての応答に `Cache-Control: no-store` を付与する。
-  - iOS クライアントは URL キャッシュ無効（`URLCache = nil`）で通信し、Bearer トークンを URL・クエリ・ログへ絶対に出さない。
-- **前景のリアルタイム更新**:
-  - 前景時のみ、端末あたり最大 1 本の `POST /rpc`（`ui.waitChanges`）でロングポーリングする。
-  - サーバー側待機上限 25 秒（タイムアウト時は現 `generation` を返す）、iOS クライアント側タイムアウト 40 秒。切断時はキャンセル＋ジッタ付き指数バックオフで再接続する。
-  - iOS バックグラウンドでの常時待機は行わない（通知で起こす）。
-- **圧縮とモバイル軽量詳細形式（Phase 2 で必須実装）**:
-  - `Accept-Encoding: gzip` に対応する。
-  - 現行 `threads.get` は全履歴と添付生データ（`raw` イベント含む）を丸ごと返すため、モバイル向けに軽量詳細メソッド（`threads.getMobile` または `threads.get` の `view: "mobile"` 指定）を最初から設ける。
-  - モバイル詳細の契約:
-    - 返す内容: スレッドメタデータ、`executionOwner` / `canStop` / `canAnswerPermission`、`draft`、`draftGeneration`、保留中の権限要求（完全な `requestId` と選択肢）、直近 N ターン（既定 3）、添付メタデータのみ（画像・長文バイナリ本体は除外）。
-    - 単一ターンおよび応答全体にマーシャリング前のバイト上限（例: 1 ターン 256 KiB、応答全体 4 MiB）を設け、超過時は末尾/長大ツール出力を省略して `truncated: true` を返す。
-    - 過去ターンは `threads.getMobileTurns` で追加取得する。添付は件数と種別を表示する。macOS 側は全履歴を `threads.get` で取得する。
+- **Common HTTP constraints**:
+  - No cookie authentication. Never return CORS headers (`Access-Control-Allow-Origin` and the like).
+  - Send `Cache-Control: no-store` on every response.
+  - The iOS client disables the URL cache (`URLCache = nil`) and never puts the Bearer token in a URL, query, or log.
+- **Foreground realtime updates**:
+  - Only in the foreground, long-poll with at most one `POST /rpc` (`ui.waitChanges`) per device.
+  - Server-side wait cap of 25 seconds (returns the current `generation` on timeout), 40-second timeout on the iOS client. On disconnect, cancel and reconnect with jittered exponential backoff.
+  - No persistent background waiting on iOS (notifications do the waking).
+- **Compression and the light mobile detail format (required in Phase 2)**:
+  - Support `Accept-Encoding: gzip`.
+  - The current `threads.get` returns the entire history and raw attachment data (including `raw` events), so design a light detail method for mobile from the start (`threads.getMobile`, or `view: "mobile"` on `threads.get`).
+  - Light mobile detail contract:
+    - Contents: thread metadata, `executionOwner` / `canStop` / `canAnswerPermission`, `draft`, `draftGeneration`, pending permission requests (the full `requestId` and options), the most recent N turns (default 3), and attachment metadata only (no image or large binary bodies).
+    - Byte caps per single turn and per whole response before marshaling (for example 256 KiB per turn, 4 MiB per response); on overflow, drop the tail or oversized tool output and return `truncated: true`.
+    - Fetch older turns with `threads.getMobileTurns`. Show attachment counts and types. The Mac fetches the full history with `threads.get`.
 
-### 4.3 端末ペアリング・失効・監査
+### 4.3 Device pairing, revocation, and audit
 
-1. **ペアリング開始（ローカル管理経路のみ）**:
-   - PC で `shiori remote pair`（`ui.sock` の `remote.pair` を呼び出す）を実行。
-   - 32 バイト乱数のワンタイムコード（メモリ上のみ保持、有効期限 3 分、1 回限り）を生成し、`shiori-pair://v1?url=https://<host>:<port>&pin=<ca-spki-sha256-b64url>&code=<code-b64url>` を QR 表示する。
-2. **交換の原子性とレート制限**:
-   - `POST /pair` は単一ミューテックス内で「コード検証 → コード消費 → 端末トークン生成 → `local/devices.json`（`0600`）へ一時ファイル + `fsync` + rename で永続化」を原子的に行い、並行要求でも発行を厳密に 1 回に限る。
-   - 試行制限と QR 失効を分離する: 失敗時は段階的クールダウン（指数遅延）を課すが、無関係な失敗試行で即座に現在のコードを破棄して DoS にならないようにする（一定の上限回数超過時のみ再発行を案内）。
-   - `local/devices.json` には Bearer トークンの **SHA-256 ハッシュのみ** 保存する（平文は `/pair` 応答で 1 回返すだけ）。iOS 側は Keychain（`kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`）に保存する。
-3. **検証・失効・監査**:
-   - 毎リクエストで `Authorization: Bearer` をハッシュ化し `subtle.ConstantTimeCompare` で照合する。
-   - `shiori remote devices`（一覧・最終接続時刻）と `shiori remote revoke <deviceId>`（`ui.sock` 経由）を提供する。
-   - **失効時の挙動**: 端末レコードを削除し、その端末が張っている未完了の `ui.waitChanges` 待機を即座にキャンセル、以降の要求を `401` で拒否する。なお失効前に受理・確定済みの実行ターンは自動停止しない（必要なら PC から明示停止する）。
-   - リモートからの状態変更 RPC は `events/remote-audit.jsonl` に `{at, deviceId, method, threadId, turnId, resultCode}` を記録する（プロンプト本文やトークンは記録しない）。
+1. **Starting pairing (local management path only)**:
+   - Run `shiori remote pair` on the PC (it calls `remote.pair` on `ui.sock`).
+   - Generate a 32-byte random one-time code (kept in memory only, 3-minute expiry, single use) and show a QR with `shiori-pair://v1?url=https://<host>:<port>&pin=<ca-spki-sha256-b64url>&code=<code-b64url>`.
+2. **Atomic exchange and rate limiting**:
+   - `POST /pair` performs "verify code → consume code → generate device token → persist to `local/devices.json` (`0600`) via temp file + `fsync` + rename" inside a single mutex, strictly limiting issuance to once even under concurrent requests.
+   - Separate attempt limits from QR expiry: failures incur graduated cooldowns (exponential backoff), but unrelated failed attempts do not immediately void the current code, so they cannot become a DoS (guide a reissue only after a set excess of attempts).
+   - `local/devices.json` stores only the **SHA-256 hash** of the Bearer token (plaintext is returned exactly once, in the `/pair` response). iOS stores it in the Keychain (`kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`).
+3. **Verification, revocation, and audit**:
+   - On every request, hash the `Authorization: Bearer` value and compare it with `subtle.ConstantTimeCompare`.
+   - Provide `shiori remote devices` (list with last-seen time) and `shiori remote revoke <deviceId>` (via `ui.sock`).
+   - **On revocation**: delete the device record, immediately cancel that device's outstanding `ui.waitChanges` wait, and reject further requests with `401`. Turns already accepted and committed before revocation are not auto-stopped (stop them explicitly from the PC if needed).
+   - Log remote state-changing RPCs to `events/remote-audit.jsonl` as `{at, deviceId, method, threadId, turnId, resultCode}` (never log prompt bodies or tokens).
 
-### 4.4 リモート許可メソッド表と実行時検証（初期最小セット）
+### 4.4 Remote allowed methods and runtime checks (initial minimal set)
 
-| 区分 | メソッド | 契約・追加検証 |
+| Category | Method | Contract and additional checks |
 | --- | --- | --- |
-| 読み取り | `app.status`, `threads.list`, `threads.getMobile`, `projects.list`, `ui.waitChanges`, `models.list` | モデルの強制再取得はローカルのみ |
-| 過去ターン | `threads.getMobileTurns` | `beforeTurnId` より前のターンを時系列で返す |
-| ファイル | `threads.previewFile` | 登録済みプロジェクトの作業先と、スレッドで使用中の登録済み追加ディレクトリ内の通常ファイルを最大 1 MiB まで取得 |
-| 下書き | `threads.createDraft` | **`projectId` 指定のみ許可**（任意の `cwd` / `additionalDirs` は拒否） |
-| 下書き | `threads.saveDraft` | **`expectedDraftGeneration` 必須**。トランザクション内で現在世代と照合し不一致は `conflict` |
-| 送信 | `threads.send` | 保存応答の `draftGeneration` 固定必須。**実行確定トランザクション内で下記「リモート実行時再検証」を実施** |
-| 予約 | `threads.enqueue` | デーモン所有の実行と `turnId` を照合し、登録時と実行時にリモート実行の許可を再確認 |
-| 停止 | `threads.stop` | **`turnId` 必須**。実行選択と同じロック内でデーモン所有ターンの `turnId` と照合（不一致・CLI 所有は `conflict`） |
-| 承認 | `threads.answerPermission` | `(threadId, turnId, requestId, optionId)` を保留要求と照合 |
-| アーカイブ | `threads.archive` | `id` のみ。接続先 Mac が所有する実行中でないスレッドを対象とし、Mac と同じ保存期間を適用 |
-| 端末 | `devices.registerPushToken`, `devices.unregister` | 引数で `deviceId` を取らず、認証済み Bearer に紐づく端末自身のみ操作 |
-| 拒否（`forbidden`） | `threads.setPermissionMode`, `threads.delete`, `threads.unarchive`, `threads.dequeue`, `threads.sendQueued`, `threads.steerQueued`, `threads.handoff`, `projects.add/update/remove`, `skills.list`, `quota.get` | ローカルのみ |
+| Read | `app.status`, `threads.list`, `threads.getMobile`, `projects.list`, `ui.waitChanges`, `models.list` | Forcing a model refresh stays local-only |
+| Older turns | `threads.getMobileTurns` | Returns turns older than `beforeTurnId` in chronological order |
+| Files | `threads.previewFile` | Fetch regular files up to 1 MiB from the working directory of a registered project, or from the thread's registered additional directories |
+| Drafts | `threads.createDraft` | **Only with an explicit `projectId`** (any `cwd` / `additionalDirs` is rejected) |
+| Drafts | `threads.saveDraft` | **`expectedDraftGeneration` required**. Matched against the current generation inside a transaction; a mismatch returns `conflict` |
+| Send | `threads.send` | The saved response's `draftGeneration` must be fixed. **Run the remote runtime revalidation below inside the execution-commit transaction** |
+| Queue | `threads.enqueue` | Match the daemon-owned execution and `turnId`; re-check remote permission both at enqueue time and at execution time |
+| Stop | `threads.stop` | **`turnId` required**. Matched against the daemon-owned turn's `turnId` under the same lock as execution selection (a mismatch or CLI ownership returns `conflict`) |
+| Approve | `threads.answerPermission` | Matched against the pending request by `(threadId, turnId, requestId, optionId)` |
+| Archive | `threads.archive` | `id` only. Targets threads that are not currently executing and are owned by the connected Mac, applying the same retention period as the Mac |
+| Device | `devices.registerPushToken`, `devices.unregister` | Take no `deviceId` argument; operate only on the device tied to the authenticated Bearer |
+| Denied (`forbidden`) | `threads.setPermissionMode`, `threads.delete`, `threads.unarchive`, `threads.dequeue`, `threads.sendQueued`, `threads.steerQueued`, `threads.handoff`, `projects.add/update/remove`, `skills.list`, `quota.get` | Local only |
 
-#### リモート実行時再検証（`threads.send` の状態トランザクション内）
+#### Remote runtime revalidation (inside the `threads.send` state transaction)
 
-メソッド名や作成時の入力チェックだけに頼らず、実行を確定するトランザクション内で必ず以下を再検証する（CLI 作成スレッドや Mac 側で編集済みスレッドの継続実行にも適用）。
+Never rely only on method names or the input checks done at creation; always revalidate the following inside the transaction that commits execution (this also applies to continuing a thread created by the CLI or edited on the Mac).
 
-1. **実パスの厳密検証**: スレッドの `cwd` と全 `additionalDirs` を `filepath.EvalSymlinks` で実パス解決し、現在登録されているいずれかのプロジェクトの `cwd` / `additionalDirs`（同じく実パス解決済み）と一致すること。未登録ディレクトリやシンボリックリンク経由の脱出は拒否する。
-2. **プロバイダ有効性**: `domain.ProviderDisabled(provider)` が偽であること。
-3. **権限モードの明示許可判定**:
-   - 危険な実効モード（`allow_all`, `agy_turbo`, `sandbox_danger_full_access`, `claude_bypass`, `cursor_force`）は一律拒否。agy の `allow_all` は `--sandbox --dangerously-skip-permissions` を渡す。
-   - 実効モードが `inherit` のときは、`local/config.json` にプロジェクト単位の `remoteAllowInherit: true` が必要。互換値の変換は `domain.EffectivePermissionMode` に従う。たとえば `ask` / `read_only` や agy 以外の `allow_all` は実効 `inherit` になる。明示的な実効モードでは `sandbox_workspace_write`, `sandbox_read_only`, `agy_plan`, `agy_accept_edits`, `agy_auto`, `claude_plan`, `claude_accept_edits`, `claude_auto`, `cursor_ask`, `cursor_plan`, `cursor_sandbox`, `tools_read_only` を許可する。
-   - プロバイダ自体のサンドボックス強度は作業パス検証とは独立の運用前提として扱う。
+1. **Strict real-path checks**: Resolve the thread's `cwd` and every `additionalDirs` entry with `filepath.EvalSymlinks`, and require a match with the `cwd` / `additionalDirs` of a currently registered project (resolved the same way). Reject unregistered directories and escapes via symbolic links.
+2. **Provider validity**: `domain.ProviderDisabled(provider)` must be false.
+3. **Explicit permission-mode checks**:
+   - Reject dangerous effective modes outright (`allow_all`, `agy_turbo`, `sandbox_danger_full_access`, `claude_bypass`, `cursor_force`). agy's `allow_all` passes `--sandbox --dangerously-skip-permissions`.
+   - When the effective mode is `inherit`, the project must have `remoteAllowInherit: true` in `local/config.json`. Compatibility-value conversion follows `domain.EffectivePermissionMode`: for example, `ask` / `read_only` and non-agy `allow_all` become effective `inherit`. With an explicit effective mode, allow `sandbox_workspace_write`, `sandbox_read_only`, `agy_plan`, `agy_accept_edits`, `agy_auto`, `claude_plan`, `claude_accept_edits`, `claude_auto`, `cursor_ask`, `cursor_plan`, `cursor_sandbox`, `tools_read_only`.
+   - Treat the provider's own sandbox strength as an operational assumption, independent of the work-path checks.
 
-#### 同時操作・応答喪失時の契約
+#### Concurrent operations and lost responses
 
-- `saveDraft` / `send` / `stop` / `answerPermission` / `archive` の成否は小さな `MutationResult`（`id`, `draftGeneration`, `turnId`, `status`）で確定し、変更直後の詳細再取得に失敗しても変更自体を失敗扱いしない。
-- ネットワーク切断やタイムアウトで応答を失った変更要求は **自動再送しない**。必ず最新状態を読み直してユーザーへ提示する。
-- リモート予約から新しいターンを開始するときは、未送信の下書きを保持する。権限の再検証に失敗した予約はキューに残し、後続のローカル項目を処理できるようにする。
-
----
-
-## 5. モバイル通知設計（契約前 → 契約後）
-
-### 既存 Webhook との分離とプライバシー原則
-
-- 既存の [internal/webhook/webhook.go](../internal/webhook/webhook.go) は `cwd`・ホスト名・エラー本文を含む互換ペイロードであり、外部 Push サービスへ流用するとプライバシー要件を破る。既存 Webhook と `--on-done` フックはそのまま維持し、**モバイル通知専用のディスパッチャ（`internal/notify`）とペイロードを分離**する。
-- モバイル通知ペイロードの既定内容は最小情報のみ:
-  - 状態種別（許可待ち／作業完了／エラー／要承認で終了）
-  - プロバイダ名、プロジェクト名（任意設定で省略可）、`threadId`
-  - `cwd`・ホスト名・プロンプト・回答本文・ツール出力・エラー詳細本文は一切含めない。
-- **状態区別と重複抑止**:
-  - `waiting_permission`（今すぐ回答できる保留要求）と `needs_permission`（無応答・拒否で終了したターン）を区別して通知文言とカテゴリを分ける。
-  - 承認待ち通知は永続化済みの `(threadId, turnId, requestId)` を冪等キーとして送信済み記録（メモリ＋軽量永続キャッシュ）を持ち、再起動・同期・履歴再生で二重送信しない。
-- **非同期隔離**: 通知送信はターン完了・承認待ち遷移のクリティカルパスから切り離した非同期ワーカー（有限キュー・短タイムアウト）で行い、失敗してもエージェント実行状態に影響させない。
-
-### Apple Developer 契約前（Personal Team 検証期）
-
-- Personal Team では APNs エンタイトルメントが使えないため、外部 Push サービス 1 経路（初期は **ntfy** 固有フォーマットに絞る）へ上記最小ペイロードを送信する。
-- クリックアクションに `shiori://thread/<id>` を設定し、通知タップで iOS アプリの該当スレッド選択画面を開く（URL スキームでは選択のみ行い、送信・承認・接続先変更は絶対に実行しない）。
-
-### Apple Developer 契約後（本番運用・APNs 直送）
-
-- **自前中継サーバー不要**: Go コア（`internal/apns`）から Apple の APNs へ直接送信する。
-- **通信と署名仕様**:
-  - `net/http`（TLS 上で `ForceAttemptHTTP2: true`、接続プール再利用）を使用。
-  - JWT（ES256）の署名は ASN.1 DER ではなく **RFC 7518 §3.4 の固定長 64 バイト `R‖S`**（各 32 バイト big-endian ゼロ埋め）を base64url エンコードして生成する。
-  - JWT は毎回生成せずメモリキャッシュし、45 分間隔（Apple の 20 分〜60 分未満の制限内）で更新する。`.p8` 鍵ローテーション時は `keyId` 変更を検知して即座に再生成する。
-  - `.p8` 秘密鍵は macOS Keychain（`shiori-apns-key`）または画面ロック中アクセス制約に備え `0600` ファイル（`local/remote/apns.p8`）のどちらでも設定可能にする。
-- **環境・登録世代・失効管理**:
-  - 開発署名（`aps-environment: development`）は `api.sandbox.push.apple.com`、TestFlight / App Store（`aps-environment: production`）は `api.push.apple.com` へ送信。
-  - `devices.registerPushToken` は認証済み端末に `{token, topic, environment, registeredAt, registrationGeneration}` を保存し、iOS アプリは起動ごとにトークンを再登録する。
-  - `410 Unregistered` 受信時は、APNs 応答の `timestamp` と送信時点の `registrationGeneration` / `registeredAt` を照合し、**既に新しい登録へ更新済みなら削除しない**。
-  - `400 BadDeviceToken` 受信時は `topic`（Bundle ID）や `environment` の設定不整合を含めて診断ログへ記録する。
-  - ヘッダ: 可視通知は `apns-push-type: alert`、`apns-topic: <bundleId>`、`apns-expiration`（承認待ち 1 時間、完了 24 時間）を設定する。
-  - 将来通知アクション（ロック画面からの承認／拒否）を追加する場合は、`UNNotificationActionOptions.authenticationRequired`（端末のロック解除を要求）を必須とする。
+- Confirm the outcome of `saveDraft` / `send` / `stop` / `answerPermission` / `archive` with a small `MutationResult` (`id`, `draftGeneration`, `turnId`, `status`), so a failed follow-up detail fetch does not count the change itself as failed.
+- Never auto-resend a mutating request whose response was lost to a network drop or timeout. Always re-read the latest state and present it to the user.
+- When starting a new turn from a remote queue entry, keep the unsent draft. Entries that fail permission revalidation stay in the queue, so later local entries can still proceed.
 
 ---
 
-## 6. Swift コード共有と iOS アプリ設計
+## 5. Mobile notification design (pre-contract → post-contract)
 
-### 6.1 SwiftPM 共有境界と Swift 6 並行性
+### Separation from the existing webhook, and privacy principles
 
-現行の [macos/Package.swift](../macos/Package.swift) をマルチプラットフォーム対応へ拡張し、`ruby macos/build_app.rb` と `npm run test:macos` の互換性を維持する。
+- The existing [internal/webhook/webhook.go](../internal/webhook/webhook.go) sends a legacy payload containing `cwd`, the hostname, and error bodies; reusing it for external push would break the privacy requirements. Keep the existing webhook and `--on-done` hooks as they are, and **split out a dedicated mobile dispatcher (`internal/notify`) with its own payload**.
+- The default mobile notification payload carries only minimal information:
+  - A state kind (waiting for permission / work completed / error / ended needing approval)
+  - Provider name, project name (omitted unless enabled in settings), `threadId`
+  - Never include `cwd`, the hostname, prompts, response bodies, tool output, or error detail text.
+- **State distinction and duplicate suppression**:
+  - Distinguish `waiting_permission` (a pending request that can be answered now) from `needs_permission` (a turn that ended unanswered or denied), with separate notification wording and categories.
+  - Approval-waiting notifications use the persisted `(threadId, turnId, requestId)` as an idempotency key, with a sent-record (in memory plus a light persistent cache), so restarts, syncs, and history replay never double-send.
+- **Async isolation**: Sending happens on an async worker (bounded queue, short timeout) detached from the critical path of turn completion and approval-waiting transitions; a failure never affects the agent's execution state.
+
+### ntfy delivery
+
+- Personal Team builds cannot use the APNs entitlement, so send the minimal payload above to a single external push service (initially fixed to the **ntfy**-specific format).
+- Set the click action to `shiori://thread/<id>`, so tapping the notification opens that thread's view in the iOS app (the URL scheme only selects a view; it never sends, approves, or changes the connection target).
+
+### Proposed direct APNs delivery
+
+- **No relay server of our own**: the Go core (`internal/apns`) sends directly to Apple's APNs.
+- **Transport and signing**:
+  - Use `net/http` (`ForceAttemptHTTP2: true` over TLS, with connection-pool reuse).
+  - Sign the JWT (ES256) with the fixed-length 64-byte `R‖S` from **RFC 7518 §3.4** (each part 32 bytes, big-endian, zero-padded), base64url-encoded — not ASN.1 DER.
+  - Do not regenerate the JWT every time; cache it in memory and refresh it every 45 minutes (within Apple's 20-to-under-60-minute limit). On `.p8` key rotation, detect the `keyId` change and regenerate immediately.
+  - Store the `.p8` private key either in the macOS Keychain (`shiori-apns-key`) or, to work around Keychain access restrictions while the screen is locked, in a `0600` file (`local/remote/apns.p8`) — either is configurable.
+- **Environment, registration generations, and unregistration**:
+  - Development signing (`aps-environment: development`) sends to `api.sandbox.push.apple.com`; TestFlight / App Store (`aps-environment: production`) sends to `api.push.apple.com`.
+  - `devices.registerPushToken` stores `{token, topic, environment, registeredAt, registrationGeneration}` for the authenticated device, and the iOS app re-registers its token on every launch.
+  - On `410 Unregistered`, compare APNs's response `timestamp` with the `registrationGeneration` / `registeredAt` at send time; **if a newer registration has already replaced it, do not delete**.
+  - On `400 BadDeviceToken`, log a diagnostic including any `topic` (bundle ID) or `environment` misconfiguration.
+  - Headers: visible notifications set `apns-push-type: alert`, `apns-topic: <bundleId>`, and `apns-expiration` (1 hour for approval waits, 24 hours for completion).
+  - If notification actions (approve / deny from the lock screen) are added later, require `UNNotificationActionOptions.authenticationRequired` (device unlock).
+
+---
+
+## 6. Swift code sharing and the iOS app design
+
+### 6.1 The SwiftPM sharing boundary and Swift 6 concurrency
+
+Extend the current [macos/Package.swift](../macos/Package.swift) to multiple platforms, keeping `ruby macos/build_app.rb` and `npm run test:macos` working.
 
 ```text
-macos/Package.swift（platforms: [.macOS(.v14), .iOS(.v17)]）
+macos/Package.swift (platforms: [.macOS(.v14), .iOS(.v17)])
   products:
-    - .library(name: "ShioriShared", targets: ["ShioriShared"])   ← iOS はこの product のみ依存
+    - .library(name: "ShioriShared", targets: ["ShioriShared"])   ← iOS depends on this product only
     - .executable(name: "shiori", targets: ["ShioriApp"])
   targets:
-    - ShioriShared（macOS + iOS 共通 / Foundation のみ）
-        ├─ Models.swift（既存モデル + モバイル軽量詳細モデル）
+    - ShioriShared (shared by macOS + iOS / Foundation only)
+        ├─ Models.swift (existing models + light mobile detail models)
         ├─ SidebarProjectExpansion.swift
-        ├─ APIClient.swift（RPCTransport・JSON-RPC の検証・高レベル API）
-        ├─ MobileThreadDetails.swift（モバイル向け軽量詳細モデル）
-        └─ MessageFormatting.swift（モデルが参照する表示整形）
-    - ShioriCore（macOS 専用 / ShioriShared を @_exported import）
-        ├─ SocketTransport.swift（FD・4 バイト長フレーム・読み取りループ・pending 継続管理・ui.sock 接続）
+        ├─ APIClient.swift (RPCTransport · JSON-RPC validation · high-level API)
+        ├─ MobileThreadDetails.swift (light mobile detail models)
+        └─ MessageFormatting.swift (display formatting used by the models)
+    - ShioriCore (macOS only / @_exported import ShioriShared)
+        ├─ SocketTransport.swift (FD · 4-byte length framing · read loop · pending continuation map · ui.sock connection)
         ├─ ServerProcess.swift
         └─ PopoverSearchField.swift
-    - ShioriApp（macOS アプリ）
+    - ShioriApp (macOS app)
     - ShioriTests
 
-ios/（Xcode プロジェクト / XcodeGen project.yml 管理）
-  ├─ Package 依存: ../macos (product: ShioriShared のみ)
-  ├─ Transport/HTTPTransport.swift（URLSession + CA ピン検証 + リダイレクト拒否 + Bearer + gzip）
+ios/ (Xcode project / managed by XcodeGen project.yml)
+  ├─ Package dependency: ../macos (product: ShioriShared only)
+  ├─ Transport/HTTPTransport.swift (URLSession + CA pin verification + redirect rejection + Bearer + gzip)
   ├─ Auth/DeviceKeychain.swift & PairingScannerView.swift
   ├─ Store/IOSAppStore.swift
-  └─ Views/（InboxView / ThreadDetailView / ComposerSheet / PermissionCard / SettingsView）
+  └─ Views/ (InboxView / ThreadDetailView / ComposerSheet / PermissionCard / SettingsView)
 ```
 
-- **責務分離と Swift 6 契約**:
-  - 現行 `APIClient` が持つ FD・フレーム読み書き・`pending` 継続マップは macOS の `SocketTransport` 側へ移す。
-  - `RPCTransport` の境界は `Sendable` な `Data` に固定する:
+- **Separation of duties and the Swift 6 contract**:
+  - Move the file-descriptor and frame read/write code, plus the `pending` continuation map, out of the current `APIClient` into macOS's `SocketTransport`.
+  - Fix the `RPCTransport` boundary on `Sendable` `Data`:
     ```swift
     public protocol RPCTransport: Sendable {
         func send(requestBody: Data) async throws -> Data
         func close() async
     }
     ```
-  - キャンセル・`close()`・EOF のいずれが起きても、各待機要求が **必ず 1 回だけ** 完了（正常応答またはエラー）することを `SocketTransport` / `HTTPTransport` 双方の単体テストで保証する。
-  - `APIClient.saveDraft` は保存応答の `MutationResult.draftGeneration` を正として保持し、詳細再取得の結果で世代を上書きしない。
-  - macOS のビルド確認に加え、iOS シミュレータ向けビルドで `ShioriShared` に AppKit / macOS 専用 API が混入していないことを検証する。
+  - Guarantee with unit tests for both `SocketTransport` / `HTTPTransport` that whichever of cancellation, `close()`, or EOF happens, each pending request completes **exactly once** (with a normal response or an error).
+  - `APIClient.saveDraft` treats the `MutationResult.draftGeneration` in the save response as authoritative, and does not overwrite the generation from a later detail fetch.
+  - Beyond the macOS build, verify with an iOS-simulator build that no AppKit or macOS-only APIs leak into `ShioriShared`.
 
-### 6.2 iOS アプリ画面設計（MVP）
+### 6.2 iOS app screens (MVP)
 
-macOS 画面の縮小コピーにせず、片手での確認・承認・指示・停止に特化する。
+Not a shrunken copy of the macOS screens: focused on one-handed review, approval, instructions, and stopping.
 
-1. **Inbox（メイン画面）**
-   - 優先度順の 3 セクション: **要対応**（`waiting_permission` / `needs_permission` / `error`）、**実行中**（`running`）、**最近の更新**（`idle` / `draft` / `stopped`）。
-   - 上部に接続状態（接続中 / オフライン / 再認証が必要）とプロジェクトフィルタ。
-2. **スレッド詳細**
-   - `waiting_permission` 時は画面最下部に固定承認カード（対象操作・パス・選択肢ボタン）を表示。
-   - モバイル軽量詳細で最新ターン本文を Markdown 表示、ツール実行は折りたたみ、`truncated: true` 時は省略注記を表示。
-   - `canStop == true` の実行中スレッドは `turnId` 指定の停止ボタンを表示（CLI 所有ターンは「PC の CLI で実行中のため停止不可」と明示）。
-   - 待機中は下部入力バーから続き送信（iOS 音声入力対応）。
-3. **新規スレッド作成シート**
-   - 登録済みプロジェクト選択（`projectId` 必須）→ プロンプト入力 → 下書き保存＆送信（または下書きのみ保存）。
-4. **設定・診断**
-   - QR コードペアリング、接続先 URL・PC バージョン表示、Push 通知登録状態の確認、ペアリング解除。
-- Bundle ID: `com.u1tnk.shiori.ios`、URL スキーム: `shiori://thread/<id>`（選択表示のみ）。
-- 署名と移行: Personal Team のプロビジョニング有効期限は 7 日、TestFlight はビルドごとに最大 90 日。Personal Team から有料 Team へ移行する際は Keychain 継承を前提にせず、再ペアリングで移行する。
+1. **Inbox (main screen)**
+   - Three sections in priority order: **Needs attention** (`waiting_permission` / `needs_permission` / `error`), **Running** (`running`), **Recent updates** (`idle` / `draft` / `stopped`).
+   - Connection status (connected / offline / re-authentication required) and a project filter at the top.
+2. **Thread detail**
+   - On `waiting_permission`, pin an approval card to the bottom of the screen (target operation, paths, option buttons).
+   - Render the latest turn's body as Markdown from the light mobile detail, collapse tool runs, and show an omission note when `truncated: true`.
+   - Threads with `canStop == true` show a stop button targeting the `turnId` (CLI-owned turns explicitly say they are running in the PC's CLI and cannot be stopped).
+   - While waiting, send a follow-up from the bottom input bar (with iOS voice input).
+3. **New thread sheet**
+   - Pick a registered project (`projectId` required) → enter a prompt → save & send (or save the draft only).
+4. **Settings and diagnostics**
+   - QR-code pairing, the connected URL and PC version, push registration status, unpairing.
+- Bundle ID: `com.u1tnk.shiori.ios`, URL scheme: `shiori://thread/<id>` (view selection only).
+- Signing and migration: Personal Team provisioning lasts 7 days, and TestFlight builds up to 90 days. When moving from a Personal Team to a paid team, do not assume Keychain inheritance; migrate by re-pairing.
 
 ---
 
-## 7. 段階的実装計画
+## 7. Staged implementation plan
 
-| Phase | 内容 | 完了条件 |
+| Phase | Scope | Done when |
 | --- | --- | --- |
-| **Phase 0: 実機事前検証** | `gui/<uid>` LaunchAgent からの起動・画面ロック中 Keychain/TCC・プロバイダ実行・Tailscale IP 直接 TLS 1.3 + iOS `URLSession` ピン留め疎通を確認 | §8 の「Mac の起動・回収」基礎項目と TLS ピン疎通が確認できていること |
-| **Phase 1: Go コア常駐デーモン化** | `shiori daemon`（`install/uninstall/restart/status`）、`local/run/ui.sock`、`executionOwner`/`canStop`/`canAnswerPermission`、確定変更からの `generation` 発火、同時実行枠分離、`saveDraft` の `expectedDraftGeneration`、`stop` の `turnId` 照合、macOS アプリの明示デーモン接続＋互換診断 | `go test ./...` 通過。macOS アプリ終了後もデーモン所有ターンが継続し、正常終了・強制終了後の回収とロック解放が仕様通り動くこと |
-| **Phase 2: リモート HTTPS ゲートウェイ + 認証 + 軽量詳細** | ローカル CA/leaf TLS 1.3 直終端（Tailscale IP 限定）、`/pair`・`/rpc`・`/health`、原子的ペアリング・トークンハッシュ管理・即時失効・監査ログ、リモート許可ホワイトリスト、実行確定時の実パス・権限モード再検証、モバイル軽量詳細形式、`internal/notify`（契約前外部 Push・冪等キー） | ユニット・結合テストで認証拒否・禁止メソッド拒否・未登録パス拒否・`inherit`/危険モード拒否・同時編集/停止競合・失効即遮断・巨大スレッド省略をすべて検証 |
-| **Phase 3: Swift 共有層分離** | `ShioriShared` library product 公開、`RPCTransport` 抽出、`SocketTransport` 分離、`saveDraft` 世代固定、macOS 既存ビルド・テスト互換維持 | `npm run test:macos`、`ruby macos/build_app.rb`、および iOS シミュレータ向け `ShioriShared` ビルドがすべて通ること |
-| **Phase 4: iOS アプリ MVP（契約前・Personal Team）** | `ios/` プロジェクト、`HTTPTransport`（CA ピン留め・リダイレクト拒否）、QR ペアリング、Inbox / 詳細 / 承認 / 返信 / 新規 / 停止、外部 Push + `shiori://thread/<id>` 遷移 | 実機 iPhone（Tailscale 経由）で閲覧・承認・返信・新規実行・停止・競合回復が通ること |
-| **Phase 5: APNs 直送と配布（契約後・Apple Developer）** | Go コア `internal/apns`（HTTP/2 + RFC 7518 ES256 JWT + 登録世代照合 `410` 処理）、`devices.registerPushToken`、開発署名 & TestFlight 配布 | 中継サーバーなしでロック中 iPhone へ承認待ち・完了通知が届き、タップで該当スレッドが開くこと |
+| **Phase 0: on-device pre-verification** | Launch from a real `gui/<uid>` LaunchAgent, Keychain/TCC while the screen is locked, provider execution, and direct TLS 1.3 over the Tailscale IP with iOS `URLSession` pinning | The "Mac startup and reaping" basics in §8 are confirmed, along with the TLS pin path |
+| **Phase 1: resident Go core daemon** | `shiori daemon` (`install/uninstall/restart/status`), `local/run/ui.sock`, `executionOwner` / `canStop` / `canAnswerPermission`, `generation` fired from committed changes, separated concurrency slots, `saveDraft` with `expectedDraftGeneration`, `stop` matching the `turnId`, explicit daemon connection in the macOS app plus compatibility diagnostics | `go test ./...` passes. Daemon-owned turns keep running after the macOS app quits, and reaping and lock release after clean and forced exits behave per spec |
+| **Phase 2: remote HTTPS gateway + auth + light details** | Local CA/leaf TLS 1.3 direct termination (Tailscale-IP-restricted), `/pair` · `/rpc` · `/health`, atomic pairing, token-hash storage, instant revocation, audit log, remote allowlist, real-path and permission-mode revalidation at execution commit, the light mobile detail format, `internal/notify` (pre-contract external push, idempotency key) | Unit and integration tests cover authentication rejection, forbidden-method rejection, unregistered-path rejection, `inherit` and dangerous-mode rejection, concurrent edit / stop races, instant cut-off on revocation, and truncation of huge threads |
+| **Phase 3: Swift sharing layer split** | Publish the `ShioriShared` library product, extract `RPCTransport`, split out `SocketTransport`, fixed generations in `saveDraft`, keep the existing macOS build and tests compatible | `npm run test:macos`, `ruby macos/build_app.rb`, and an iOS-simulator build of `ShioriShared` all pass |
+| **Phase 4: iOS app MVP (pre-contract, Personal Team)** | The `ios/` project, `HTTPTransport` (CA pinning, redirect rejection), QR pairing, Inbox / detail / approve / reply / new / stop, external push + `shiori://thread/<id>` navigation | On a real iPhone over Tailscale: viewing, approving, replying, starting a new run, stopping, and conflict recovery all work |
+| **Phase 5: direct APNs and distribution (post-contract, Apple Developer)** | Go core `internal/apns` (HTTP/2 + RFC 7518 ES256 JWT + registration-generation-aware `410` handling), `devices.registerPushToken`, development signing and TestFlight distribution | Approval-waiting and completion notifications reach a locked iPhone with no relay server, and tapping opens the thread |
 
 ---
 
-## 8. 実装前・各フェーズの実機検証チェックリスト
+## 8. Pre-implementation and per-phase on-device verification checklist
 
-1. **Mac の起動・回収（Phase 0 / Phase 1）**
-   - 実 `gui/<uid>` LaunchAgent から、ログイン直後・画面ロック中・ログアウト後・スリープ復帰後の動作を確認する。
-   - 各プロバイダ（`codex` / `pi` / `agy` / `claude` / `cursor`）の認証、Keychain、TCC、バイナリパス、状態ルートが揃うことを確認する。
-   - 実行中ターンおよびアイドル ACP 保持中に正常終了（`SIGTERM`）と強制終了（`SIGKILL`）をそれぞれ試し、再起動後のソケット・子プロセス・実行記録（`local/runs/`）を照合する。
-2. **接続境界・セキュリティ（Phase 0 / Phase 2）**
-   - 検証用 Mac とダミー資格情報で、デーモン停止・更新中、未許可の Tailnet 端末、別のローカル UID、並行 `/pair` 交換、端末失効、外部 `Origin`、3xx リダイレクトを検証する。
-   - **合格条件**: デーモン停止中に別プロセスが同じポートを奪っても、TLS ピン検証で遮断され iPhone からペアリングコード・Bearer が一切送信されないこと。
-3. **複数クライアント・競合制御（Phase 1 / Phase 2 / Phase 4）**
-   - Mac・iPhone・CLI で、下書き同時編集（`expectedDraftGeneration` 衝突）、送信直後の応答喪失（非自動再送＋再読込）、ターン切替直後の停止（`turnId` 不一致拒否）、同一承認への同時回答を検証する。
-   - CLI 起動ターンの承認可・停止不可が UI 表示と一致し、旧 Mac アプリ／旧デーモンの組み合わせで別状態ルート起動が起きないことを確認する。
-4. **iPhone の通信と負荷（Phase 4）**
-   - Wi-Fi ↔ モバイル回線切替、Tailnet 再接続、画面ロック、アプリ強制終了、Mac 再起動からの復帰を確認する。
-   - 長い単一ターンと添付画像の多い履歴で、承認カード表示までの時間、転送量、ピークメモリ、アイドル時の通信回数を計測する。
-5. **通知と配布（Phase 4 / Phase 5）**
-   - 契約前: Personal Team 実機で ntfy 通知から `shiori://thread/<id>` で対象スレッド表示まで開けること（選択のみ行い操作しないこと）。
-   - 契約後: 開発署名（sandbox）と TestFlight（production）の両方で、ロック中の可視通知、通知許可拒否時の挙動、再インストール後のトークン再登録、`410` 応答と再登録の競合、期限切れ通知を開いた場合を確認する。
+1. **Mac startup and reaping (Phase 0 / Phase 1)**
+   - From a real `gui/<uid>` LaunchAgent, verify behavior right after login, while the screen is locked, after logout, and after waking from sleep.
+   - Confirm each provider's (`codex` / `pi` / `agy` / `claude` / `cursor`) authentication, Keychain, TCC, binary path, and state root are in place.
+   - With a running turn and an idle ACP held, try both a clean stop (`SIGTERM`) and a kill (`SIGKILL`), then match the sockets, child processes, and run records (`local/runs/`) after the restart.
+2. **Connection boundaries and security (Phase 0 / Phase 2)**
+   - On a test Mac with dummy credentials, verify the daemon being down or mid-update, unauthorized Tailnet devices, a different local UID, concurrent `/pair` exchanges, device revocation, an external `Origin`, and 3xx redirects.
+   - **Pass condition**: even if another process steals the port while the daemon is down, the TLS pin check cuts it off, and the iPhone never sends a pairing code or Bearer.
+3. **Multiple clients and conflict control (Phase 1 / Phase 2 / Phase 4)**
+   - Across the Mac, iPhone, and CLI, verify concurrent draft edits (`expectedDraftGeneration` conflicts), a lost response right after a send (no auto-resend; reload), a stop right after a turn switch (`turnId` mismatch rejected), and simultaneous answers to the same approval.
+   - Confirm the UI matches CLI-owned turns being answerable but not stoppable, and that old Mac app / old daemon combinations never start with a different state root.
+4. **iPhone transport and load (Phase 4)**
+   - Verify Wi-Fi ↔ cellular handoff, Tailnet reconnects, the screen locked, the app force-quit, and recovery from a Mac restart.
+   - With a long single turn and an image-heavy history, measure the time until the approval card appears, bytes transferred, peak memory, and idle traffic frequency.
+5. **Notifications and distribution (Phase 4 / Phase 5)**
+   - Pre-contract: on a Personal Team device, open the target thread from an ntfy notification via `shiori://thread/<id>` (selection only, no actions).
+   - Post-contract: with both development signing (sandbox) and TestFlight (production), verify visible notifications while locked, the behavior when notification permission is denied, token re-registration after a reinstall, races between `410` responses and re-registration, and opening expired notifications.
 
-## 9. Phase 0 の検証
+## 9. Phase 0 verification
 
-Mac 側の検証は `mise exec -- ruby scripts/phase0/launchd_probe.rb tls-e2e` で実行する。TLS 1.3 で接続でき、リダイレクトと別 CA のサーバーが拒否されることを確認する。
+Run the Mac-side verification with `mise exec -- ruby scripts/phase0/launchd_probe.rb tls-e2e`. Confirm the connection uses TLS 1.3, and that redirects and a server with a different CA are rejected.
 
-Mac で `go run ./scripts/phase0/tlsprobe --mode serve --port 14318` を実行し、起動時の JSON から `url` と `caSpkiPin` を控える。一時フォルダに `scripts/phase0` をコピーし、その中で `SHIORI_PHASE0_ATS_HOST=<MacのTailscale IP> xcodegen generate` を実行する。生成した検証アプリを開発署名し、同じ Tailnet に接続した iPhone に入れる。
+On the Mac, run `go run ./scripts/phase0/tlsprobe --mode serve --port 14318` and note the `url` and `caSpkiPin` from the startup JSON. Copy `scripts/phase0` to a temporary folder and run `SHIORI_PHASE0_ATS_HOST=<Mac's Tailscale IP> xcodegen generate` there. Sign the generated verification app for development and install it on an iPhone joined to the same Tailnet.
 
-iOS では検証先 IP だけに ATS 例外を設け、独自 CA を `URLSession` で検証する。プローブは HTTPS と TLS 1.3 を必須とし、接続先と CA の SPKI を照合したうえで、その CA のみを信頼アンカーとして証明書を検証する。
+On iOS, add an ATS exception for the verification IP only, and validate the own CA with `URLSession`. The probe requires HTTPS and TLS 1.3, matches the destination and the CA's SPKI, and then evaluates the certificate with that CA as the only trust anchor.
 
-iPhone の検証アプリに以下の起動引数を渡す。
+Pass these launch arguments to the iPhone verification app:
 
-| 起動引数 | 期待結果 |
+| Launch argument | Expected result |
 | --- | --- |
 | `--url <url>/health --pin <caSpkiPin> --expect ok` | `PASS ok: status=200` |
 | `--url <url>/redirect --pin <caSpkiPin> --expect reject-redirect` | `PASS reject-redirect: status=302` |
 | `--url <url>/health --pin <caSpkiPin> --expect reject-tls` | `PASS reject-tls: CA SPKI pin mismatch` |
 
-最後のケースは正規サーバーを停止し、同じポートで `--mode impostor` を起動してから、正規サーバーのピンで実行する。終了時に `PHASE0_HITS=0` を確認する。
+For the last case, stop the genuine server, start `--mode impostor` on the same port, and run against the genuine server's pin. Confirm `PHASE0_HITS=0` at exit.
 
-## 10. Phase 2 の HTTPS と端末管理
+## 10. Phase 2 HTTPS and device management
 
-HTTPS は初期状態では無効。Mac 版の「ペアリング QR コードを表示」を初めて押すと、その場で有効になり設定が保存される。接続先の指定がない場合は Mac の Tailscale IPv4 アドレスとポート `4318` を使う。手動で指定する場合は、デーモン起動前に `local/config.json` の `remote` に設定する。`dnsName` は証明書に追加する MagicDNS 名で、省略可能。以下のプレースホルダーは接続先 Mac の値に置き換える。
+HTTPS is disabled initially. The first press of the Mac app's "show pairing QR code" action enables it on the spot and saves the setting. Without an explicit target, the Mac uses its Tailscale IPv4 address and port `4318`. To specify manually, set `remote` in `local/config.json` before the daemon starts. `dnsName` is the MagicDNS name to add to the certificate and is optional. Replace the placeholders with the target Mac's values.
 
 ```json
 {"remote": {"enabled": true, "bind": "<TAILSCALE_IPV4>:4318", "dnsName": "<MAGICDNS_HOSTNAME>"}}
 ```
 
-`shiori remote pair` は端末上に QR を表示し、パイプでは短期のペアリング URI を返す。`shiori remote devices` は端末一覧を表示し、`shiori remote revoke <deviceId>` は端末を失効する。QR と URI はペアリングコードを含む。`POST /pair` の JSON は `code` と `name` を受け、`device` と `token` を返す。`GET /health` と `POST /rpc` には Bearer トークンが必要。
+`shiori remote pair` shows a QR on the terminal and, over a pipe, returns the short-lived pairing URI. `shiori remote devices` lists devices, and `shiori remote revoke <deviceId>` revokes one. The QR and URI contain the pairing code. The `POST /pair` JSON accepts `code` and `name` and returns `device` and `token`. `GET /health` and `POST /rpc` require the Bearer token.
 
-`/rpc` の許可メソッドは [リモート許可メソッド表](#44-リモート許可メソッド表と実行時検証初期最小セット) を参照。変更結果は `events/remote-audit.jsonl` に記録する。APNs トークンの登録は Phase 5 で扱う。稼働中は1時間ごとに leaf 証明書の期限を確認し、更新後も起動時の CA ピンを維持する。
+See the [remote allowed methods table](#44-remote-allowed-methods-and-runtime-checks-initial-minimal-set) for the methods `/rpc` permits. Mutations are recorded in `events/remote-audit.jsonl`. APNs token registration is Phase 5. While running, check the leaf certificate's expiry hourly, and keep the CA pin from launch after renewal.
 
-送信時は、登録済みプロジェクトの作業ディレクトリと追加ディレクトリの設定に照合する。実効権限 `inherit` で送信するプロジェクトは、Mac の「設定 → iPhone 接続 → 権限を継承するリモート送信」で許可する。同じ画面でペアリング済み端末を確認・失効できる。
+Sends are matched against each registered project's working-directory and additional-directory settings. To send with the provider's inherited permission mode, enable the per-project remote-inherit option on the Mac. The same Mac settings area lists and revokes paired devices, and configures optional ntfy notifications, which take effect at the next daemon start and cover daemon-owned approval waits, completions, errors, and needs-approval exits, optionally including the project name. For the user-facing steps, see [iPhone setup](iphone.md).
 
-ntfy 通知は Mac の「設定 → iPhone 接続 → iPhone 通知（ntfy）」で設定し、次回のデーモン起動時に反映する。デーモン所有ターンの承認待ち・完了・エラー・要承認終了を通知し、設定によりプロジェクト名を含める。
+## 11. iPhone app build and pairing
 
-## 11. iPhone アプリのビルドとペアリング
-
-`SHIORI_IOS_ATS_HOST=<Mac の Tailscale IP> xcodegen generate --spec ios/project.yml` で Xcode プロジェクトを生成する。ホストはペアリング URI の HTTPS 接続先と揃え、ポートは含めない。生成した `ios/ShioriIOS.xcodeproj` の `ShioriIOS` ターゲットを開発署名する。
-
-Mac と iPhone を同じ Tailnet に接続する。Mac 版 Shiori の「設定 → iPhone 接続 → ペアリング QR コードを表示」を押す。初回はこの操作でリモート接続が有効になる。iPhone 版 Shiori の「設定 → QR コードを読み取る」で読み取り、接続先を確認する。カメラを使えない場合は、Mac のターミナルで `shiori remote pair | cat` を実行し、表示された URI を iPhone 版 Shiori の設定画面へ入力する。ペアリング後は一覧からスレッドを選ぶか、登録済みプロジェクトを選んで下書きを作る。
-
-ntfy を有効にした環境では、通知から `shiori://thread/<id>` を開くと対応するスレッドを表示する。
+The steps for building and installing the iOS app, pairing it with the Mac, and opening a thread from a notification are maintained in [iPhone setup](iphone.md). During development, use the per-phase verification checklist in §8.

@@ -1,79 +1,79 @@
-# shiori の Go 移行設計
+# Shiori's Go Migration Design
 
-## 1. 移行範囲
+## 1. Migration Scope
 
-TypeScript の CLI、プロバイダー実行管理、状態ストアを Go の `shiori` に移す。CLI はサーバーを起動せずに下書き作成・閲覧・codex/pi 実行ができる。macOS の SwiftUI と Linux の Go + GTK4 は、どちらも Go の中核プロセスと Unix ソケットで通信する。ブラウザ画面・ブラウザ用 HTTP リスナー・起動シークレット・Cookie・CSRF・Origin/Host 照合・SSE は両 OS で廃止する。shiori 自体のテレメトリ・解析と外部 CDN は使わず、UI 資産はローカルに同梱する。設定された完了 Webhook の送信とプロバイダー CLI 自身の通信は維持する。
+This design records the migration of the TypeScript CLI, provider execution manager, and state store to the Go `shiori` binary. The CLI can create drafts, browse threads, and run codex or pi without starting a server. The SwiftUI app on macOS and the Go and GTK4 app on Linux communicate with the Go core over Unix sockets. On both platforms, the migration removes the browser UI, its HTTP listener, launch secrets, cookies, CSRF protections, Origin and Host validation, and SSE. Shiori bundles UI assets locally and uses no telemetry, analytics, or external CDN. Configured completion webhooks and network traffic from provider CLIs continue to work.
 
-**agy の ACP プロセスの起動とセッションの開始・継続は、人がネイティブ UI の「送信」を操作したときに限る。** CLI の `draft`、`run`、`run -b` は agy の下書きを保存する。内部ワーカーも agy を拒否する。同期、復旧、再接続、リンクの選択からは開始・継続できない。codex の起動引数に `--dangerously-bypass-approvals-and-sandbox` を組み込まない。プロバイダーの認証ファイルは各 CLI が扱う。
+**Only a person selecting Send in the native UI can launch an agy ACP process or start or resume its session.** The CLI commands `draft`, `run`, and `run -b` save agy drafts. The internal worker also rejects agy. Sync, recovery, reconnection, and opening a link cannot start or resume a session. Shiori never adds `--dangerously-bypass-approvals-and-sandbox` to codex arguments. Each provider CLI manages its own authentication files.
 
-内部ワーカーとは、`run --background`（`run -b`）で親 CLI から切り離され、実行とその完了処理を担うプロセスを指す。
+An internal worker is the process that detaches from the parent CLI under `run --background` (`run -b`) and handles the run and its completion.
 
-同期ツールの選定・導入、別ホストへの実行委譲、スレッド所有権の移譲、プロバイダーのセッションファイルの同期、SwiftUI の再設計は対象外。CLI と UI の既存機能は、現行の CLI・サーバー実装・テストを基準とする。 [CLI](../src/cli.ts)・[サーバー](../src/server.ts)・[テスト](../test/)
+The migration excludes choosing or deploying a sync tool, delegating runs to another host, transferring thread ownership, syncing provider session files, and redesigning the SwiftUI app. The TypeScript CLI, server, and tests are the baseline for existing behavior. [CLI](../src/cli.ts) · [Server](../src/server.ts) · [Tests](../test/)
 
-## 2. 中核と互換設定
+## 2. Core and Compatibility Settings
 
-| パッケージ | 責務 |
+| Package | Responsibility |
 | --- | --- |
-| `cmd/shiori`、`internal/cli` | 引数、入出力、終了コード、フォアグラウンド実行と内部ワーカーの起動 |
-| `internal/domain`、`internal/state` | スレッド・ターン・下書き・イベント・プロジェクトの型と検証、保存・読み取り・移行 |
-| `internal/app`、`internal/socketapi` | CLI と UI の共通の状態操作、CLI 用の実行と UI 用の送信の分離、ソケット要求の処理 |
-| `internal/runner`、`internal/provider` | プロセスの開始・停止・回収、argv と stdin、codex/pi の JSONL、agy の ACP |
-| `internal/webhook` | ローカル設定・鍵の取得と完了通知 |
+| `cmd/shiori`, `internal/cli` | Arguments, input and output, exit codes, foreground execution, and internal worker startup |
+| `internal/domain`, `internal/state` | Types and validation for threads, turns, drafts, events, and projects, plus storage, reads, and migration |
+| `internal/app`, `internal/socketapi` | State operations shared by the CLI and UI, separate paths for CLI runs and UI sends, and socket request handling |
+| `internal/runner`, `internal/provider` | Process startup, stopping, and reaping, argv and stdin, codex and pi JSONL, and agy ACP |
+| `internal/webhook` | Local settings, secret lookup, and completion notifications |
 
-表示用データは履歴とローカル状態を合成し、所有マシンと閲覧専用の情報を加える。CLI の JSON は既存の camelCase、日時表現、`null` と省略の使い分け、配列、状態名を維持する。既存のイベント種別、`availableCommands`、旧 raw イベント、ツールの入出力を保持する。継続時はプロバイダーを固定する。UI で新規下書きを作るときは、プロジェクトの `defaultPermissionMode` を引き継ぎ、未設定時は `read_only` とする。権限モードの変更は UI から行う。作業パスは前後の空白を除き、`~` と `~/` を展開し、起動前にディレクトリの実在を確認する。
+For display, combine history with local state and include the owning machine and read-only status. Preserve the CLI JSON contract, including camelCase, timestamps, when to use `null` or omit a field, arrays, and status names. Retain existing event types, `availableCommands`, legacy raw events, and tool input and output. Keep the provider fixed when continuing a thread. A new UI draft inherits the project's `defaultPermissionMode` and uses `read_only` when the project has no setting. The UI handles permission mode changes. Trim whitespace from working paths, expand `~` and `~/`, and check that the directory exists before launch.
 
-モデルとセッション ID は argv の組み立て前にも検証し、先頭が `-` の値を拒否する。pi のセッション ID は現行の UUID 制約を維持する。外部コマンドは argv で渡す。CLI で明示された `--on-done` は既存どおりシェルで評価する。
+Validate model and session IDs again before constructing argv and reject values beginning with `-`. Keep the existing UUID constraint for pi session IDs. Pass external commands as argv. Continue to evaluate an explicit CLI `--on-done` hook in the shell.
 
-| 用途 | 差し替え環境変数 | 未指定時 |
+| Purpose | Environment override | Default |
 | --- | --- | --- |
-| codex | `SHIORI_CODEX_BIN` | PATH 上の `codex` |
-| pi | `SHIORI_PI_BIN` | PATH 上の `pi` |
-| agy | `SHIORI_AGY_BIN` | 実行可能な `/opt/homebrew/bin/agy`、次に PATH 上の `agy` |
-| クォータ | `SHIORI_QUOTA_BIN` | Go コアに同梱した `ai-quota.rb` を `ruby` で実行 |
+| codex | `SHIORI_CODEX_BIN` | `codex` on PATH |
+| pi | `SHIORI_PI_BIN` | `pi` on PATH |
+| agy | `SHIORI_AGY_BIN` | Executable `/opt/homebrew/bin/agy`, then `agy` on PATH |
+| Quota | `SHIORI_QUOTA_BIN` | Run the Go core's bundled `ai-quota.rb` with `ruby` |
 
-## 3. 状態と同期
+## 3. State and Sync
 
-### 配置と所有権
+### Layout and Ownership
 
-状態ルートの解決順は `SHIORI_STATE_DIR`、絶対パスの `XDG_STATE_HOME/shiori`、`~/.local/state/shiori`。新形式は `layout.json` で識別する。マシン ID はホスト名と独立した初回生成 UUID。
+Resolve the state root in order from `SHIORI_STATE_DIR`, an absolute `XDG_STATE_HOME/shiori`, and `~/.local/state/shiori`. The new layout is identified by `layout.json`. Generate a machine UUID on first use, independent of the hostname.
 
 ```text
 shiori/
   layout.json
   local/
     machine.json
-    projects.json                 # repoKey、作業パス、既定値
-    config.json                   # Webhook 設定
-    allowed-commands.json         # 旧データの保管用
-    threads/<id>.json             # 下書き、ローカル設定、セッション ID
-    runs/<id>.json                # turnId、実行元、完了ログに必要な cwd
-    children/<instanceId>.json    # 実行元と子の識別情報。アイドル中の ACP も含む
+    projects.json                 # repoKey, working paths, and defaults
+    config.json                   # Webhook settings
+    allowed-commands.json         # Retained for legacy data
+    threads/<id>.json             # Drafts, local settings, and session IDs
+    runs/<id>.json                # turnId, run owner, and cwd for completion logs
+    children/<instanceId>.json    # Run owner and child identities, including idle ACP processes
     locks/{state,serve}.lock
-    run/shiori.sock               # 通常の serve の読み取り専用ソケット
+    run/shiori.sock               # Read-only socket for regular serve mode
   events/completions.jsonl
   history/
     <machineId>/00000000000000000001.json
     <machineId>/00000000000000000002.json
 ```
 
-同期フォルダは `history/` のみ。各マシンは自身の ID のディレクトリにだけ追記し、他マシンのスレッドは閲覧専用にする。送信・下書き追加・権限回答・停止・アーカイブ・削除は UI と CLI の操作を問わず所有者を検証する。別のマシンで続けたい場合は新規スレッドを作る。端末間で `local/machine.json` を複製せず、同じマシン ID のバックアップ復元時は書き手が一つであることを確認する。旧履歴の正本を持つ端末で初回移行を一度だけ行う。他端末は自分のマシン ID とローカル設定を用意し、変換済みの履歴を同期で受け取る。
+Sync only `history/`. Each machine appends solely to the directory for its own ID. Threads owned by other machines are read-only. Both the UI and CLI validate ownership before sending, adding a draft, answering a permission request, stopping, archiving, or deleting. To continue work on another machine, create a new thread. Keep `local/machine.json` local to each machine. After restoring a backup with the same machine ID, verify that there is one writer. Run the first migration once on the machine that owns the authoritative legacy history. Other machines set up their own machine IDs and local settings, then receive the converted history through sync.
 
-`repoKey` は GitHub（`github.com`）なら `owner/repo`、他ホストは `host/owner/repo` とする。登録時に Git origin の HTTPS・SSH 表記を正規化し、ホスト名を小文字化して末尾の `.git` を取り除き、資格情報と URL 全体は保存しない。表示名と既存のプロジェクト UUID はローカルに保持し、`--project NAME|ID` を維持する。候補が複数ある場合や origin が無い場合はローカルで明示的に対応付ける。Git 外の作業は引き続き可能で、キーが無い履歴や未登録の履歴も閲覧できる。未登録の同期スレッドは `cwd` が空文字、`project` が `null` となる。起動用の `cwd` と `additionalDirs` はローカルの登録・入力から解決する。
+Use `owner/repo` as the `repoKey` for GitHub (`github.com`) and `host/owner/repo` for other hosts. When registering a project, normalize HTTPS and SSH forms of the Git origin, lowercase the host, and strip a trailing `.git`. Discard credentials and the full URL. Keep the display name and existing project UUID locally and continue to accept `--project NAME|ID`. Configure the mapping explicitly on each machine if there are multiple candidates or no origin. Work outside Git remains supported, and users can view history with no key or no local registration. A synced thread without a local project registration has an empty `cwd` and a `null` `project`. Resolve the launch `cwd` and `additionalDirs` from local registrations and inputs.
 
-履歴の構造化パス項目には絶対パスを保存しない。プロンプトやツール出力には作業パスや機密情報が含まれ得るため、同期は本人が配置と複製先を明示して有効にする。受信した同期データはスキーマを検証し、表示にだけ使う。ローカル設定・下書き・セッション ID・Webhook 設定と鍵・実行情報・ロック・完了 JSONL は同期範囲の外に置く。
+Keep absolute paths out of structured history fields. Prompts and tool output can still contain working paths or sensitive information, so users must explicitly choose where sync runs and what destinations receive copies. Validate the schema of received data and use it only for display. Keep local settings, drafts, session IDs, webhook settings and secrets, run metadata, locks, and completion JSONL outside the sync scope.
 
-### 履歴の保存と復旧
+### History Persistence and Recovery
 
-- 履歴は不変の UTF-8 JSON。各ファイルに `version`、`machineId`、`seq`、`threadId`、`at`、`changes` を持つ。未送信だけのスレッドはローカルに保存し、初回ターン開始でスレッドと入力を履歴に記録する。タイトルなどの更新、アーカイブ・復元、削除も追記する。agy の `session_info_update` のタイトルは空欄または「無題の下書き」だけを置き換え、前後の空白を除いて最大 80 文字で履歴に含める。
-- 実行中の出力はメモリに蓄え、権限要求の提示、権限回答の適用前、ターン終了でまとめて確定する。長いターンは未保存の更新があるときだけ 15 秒ごとに確定する。ツール出力や権限イベントの更新はイベント ID で上書きして表示する。ターン終了のバッチには完了情報も含める。UI から開始したターンは中核のメモリ上の出力を確定待ちの間も表示できる。別プロセスの CLI 実行は最後に保存されたバッチまでを UI に表示する。強制終了で失われ得るのは直前のバッチ以降の未確定出力。終了時だけターン全体を保存する方式では、途中の権限待ちや長時間実行の状態を残せず、ターン全体の再保存も増えるため、区切りごとの追記を採用する。
-- `local/locks/state.lock` の `flock` で CLI・ワーカー・中核の書き込みを直列化する。同じロック内で状態・所有者・下書き世代を読み直し、最後に確定した連番の次を選ぶ。一時ファイルを同じディレクトリに `.shiori-tmp-<ランダム値>` 名で作り、ファイルの `fsync`、既存名を上書きしない rename、親ディレクトリの同期までロックを保持する。事前に連番を予約しない。プロバイダー終了待ち、ソケット送信、Webhook はロック外で行う。ロックファイルの inode は維持する。
-- 読み手はマシン単位で連番を適用し、起動時は確定ファイルから再現する。最初の欠番・破損・未対応版・連番の競合・不正な遷移で止め、正常な範囲と該当マシン・連番を表示する。欠番は診断のみで、手動 skip は設けない。欠けた元ファイルの到着または正しいコピーからの復元で進む。自マシンに異常があれば書き込みを止め、同期を一時停止して正常なコピーから復元する。壊れた設定・下書きも空データで上書きしない。一覧は従来の `updatedAt` 降順、同値は ID 順とし、端末の時計ずれによる表示順の前後は許容する。履歴の適用・競合判定には時刻を使わない。
-- ターン開始はローカルの実行記録を準備してから確定し、下書き世代を開始レコードに記録して二重送信を防ぐ。開始レコードが無い準備は破棄できる。実行元が消えた未終了ターンは、子の回収を確認できたら `stopped` と未回答権限のキャンセルを記録する。回収を確認できない場合は診断し、その実行の再送を止める。実行中の保存失敗では処理を止め、可能なら `error` を保存し、復旧処理はプロバイダーを再起動しない。
-- `events/completions.jsonl` と `SHIORI_EVENT_FILE` のパス・行形式は維持する。実行したマシンだけが、履歴の終了レコードに実行時の cwd を補い、同じ状態ロックで追記する。復旧時は `(threadId, turnId)` で未反映分を補い、追記完了まで実行記録を保持する。途中で切れた末尾は退避し、完全な行を保持する。同期や補記から Webhook・フックを再実行しない。
+- History consists of immutable UTF-8 JSON files with `version`, `machineId`, `seq`, `threadId`, `at`, and `changes`. Keep draft-only threads local. Record the thread and its input in history when the first turn starts. Append updates such as title changes, archives, restores, and deletions. An agy `session_info_update` can replace only an empty title or the default untitled-draft title. Trim the supplied title and record up to 80 characters in history.
+- Buffer run output in memory, then commit a batch when presenting a permission request, before applying an answer, and when the turn ends. For long turns, commit every 15 seconds while there are pending updates. Merge tool output and permission event updates by event ID for display. The last batch includes the completion record. For UI runs, the core can display its in-memory output while the batch is pending. For CLI runs in another process, the UI displays output through the last committed batch. A crash can lose uncommitted output after that batch. Incremental appends preserve intermediate permission requests and progress in long runs without rewriting the entire turn each time.
+- Serialize writes from the CLI, workers, and core with `flock` on `local/locks/state.lock`. Under the same lock, reread state, ownership, and draft generation, then choose the sequence number after the last committed batch. Write a temporary file named `.shiori-tmp-<random>` in the same directory. Hold the lock through the file `fsync`, a rename that cannot overwrite an existing path, and the parent directory sync. Allocate sequence numbers at commit time. Wait for providers, send socket responses, and dispatch webhooks outside the lock. Preserve the lock file's inode.
+- Readers apply sequence numbers per machine and rebuild state from committed files at startup. Stop at the first gap, corrupt file, unsupported version, sequence conflict, or invalid transition, and show the valid range and the affected machine and sequence. Report gaps and wait for the missing original file or a valid restored copy before continuing. If the local machine's history is affected, stop writing, pause sync, and restore from a valid copy. Preserve corrupt settings and drafts for recovery. Keep the existing list order of descending `updatedAt` with ID as the tiebreaker. Clock skew can affect display order. Replay and conflict detection use sequence and state, independent of timestamps.
+- Prepare the local run record before committing the turn start. Store the draft generation in the start record to prevent duplicate sends. Discard preparations that have no start record. For unfinished turns whose runner has disappeared, record `stopped` and cancel outstanding permissions after confirming that the child has been reaped. If cleanup cannot be confirmed, report the issue and block another send for that run. If a write fails during a run, stop it and save `error` when possible. Recovery leaves providers stopped.
+- Preserve the paths and line formats for `events/completions.jsonl` and `SHIORI_EVENT_FILE`. Only the machine that ran the turn appends its completion, enriching the history completion record with the run's cwd and using the same state lock. Recovery fills in missing entries by `(threadId, turnId)` and retains the run record until the append completes. Set aside any partial trailing line and preserve complete lines. Sync and recovery backfill never re-run webhooks or hooks.
 
-### 同期の除外設定
+### Sync Exclusions
 
-同期ツールには完成した `history/<machineId>/<20 桁の数字>.json` だけを渡す。除外は各端末で設定する。Syncthing を使う場合は同期ルートを `history/` とし、各端末のそのルートに置く `.stignore` の例を以下に示す。包含ルールに先立ち、生成中と競合のファイルを除外する。 [Syncthing の ignore 仕様](https://docs.syncthing.net/users/ignoring.html)
+Give the sync tool only committed `history/<machineId>/<20-digit-number>.json` files. Configure exclusions on each machine. With Syncthing, use `history/` as the sync root and place the following `.stignore` at that root on every machine. Exclude in-progress and conflict files before the include rule. [Syncthing ignore patterns](https://docs.syncthing.net/users/ignoring.html)
 
 ```text
 .shiori-tmp-*
@@ -82,104 +82,104 @@ shiori/
 **
 ```
 
-初回同期前に一時フォルダを二つ使い、完成ファイルが届き、一時ファイル・競合ファイル・任意の非履歴ファイルが両方向で転送されないことを確認する。起動時にマシン別ディレクトリ内の非数字名や想定外のファイルを診断し、履歴は正規ファイルだけを読む。同期ツール自身のルート管理ファイルは診断対象から外す。競合ファイルがローカルに生じた場合は該当連番を競合として扱う。
+Before syncing for the first time, use two temporary folders to verify that committed files transfer, and that temporary, conflict, and arbitrary non-history files stay local in both directions. At startup, report nonnumeric names and unexpected files in machine directories, and read only valid history files. Exclude the sync tool's own root metadata from diagnostics. Treat a local conflict file as a conflict at the corresponding sequence number.
 
-### アーカイブ期限と削除
+### Archive Retention and Deletion
 
-手動削除と期限切れは削除マーカーを追記し、通常の一覧・詳細・リンクから隠す。未送信だけの下書きはローカルの処理で完結する。中核の起動時と稼働中毎時の期限スイープ、既定 30 日と `SHIORI_ARCHIVE_RETENTION_DAYS` を維持する。スイープで追記できるのは自マシン所有の実行中でないアーカイブ済みスレッドだけ。他マシン所有の期限切れは表示に注記し、所有マシンが戻らない場合もそのまま残す。所有側のマーカーを同期で受け取った時点で隠す。
+Manual deletion and archive expiration append a deletion marker and hide the thread from regular lists, details, and links. Handle draft-only threads locally. Keep the core's retention sweep at startup and hourly during operation, the 30-day default, and the `SHIORI_ARCHIVE_RETENTION_DAYS` override. A sweep can only append markers for archived threads owned by the local machine that have no active run. Mark expired threads from other machines in the UI and retain them even if the owner goes offline permanently. Hide them after receiving the owning machine's marker through sync.
 
-物理削除が必要な場合は、全書き手と同期を停止してオフラインで作業する。対象スレッドの全レコードを除いた履歴を別の同期フォルダに連番で作り直し、残すスレッドが再現できることを確認して全端末を切り替える。旧フォルダを同期に戻せないよう登録を解除し、管理下の旧履歴、ローカル下書き・完了ログ・該当するプロバイダー履歴、同期の版履歴とバックアップに残る該当データも個別に消去する。管理外のコピーは各保有者に削除を依頼する。通常の期限スイープにこの手順は含めない。
+For physical deletion, stop all writers and sync processes, then work offline. Rebuild the history with new sequence numbers in a separate sync folder, omitting every record for the affected thread. Verify that the remaining threads can be reconstructed, then switch all machines to the new folder. Unregister the old folder to prevent it from being synced again. Remove affected data separately from the old history, local drafts, completion logs, provider history, sync version history, and backups under your control. Ask the owners of any other copies to delete them. Routine retention sweeps perform logical deletion only.
 
-## 4. Unix ソケットと送信の境界
+## 4. Unix Sockets and Send Authorization
 
-| 起動経路 | 接続と許可操作 |
+| Startup path | Connection and permitted operations |
 | --- | --- |
-| ネイティブ UI | UI が `AF_UNIX/SOCK_STREAM` の名前なし `socketpair` を作り、片端だけを起動する中核へ標準入力 FD として渡す。双方が持つその FD を双方向で使い、UI の変更操作はこの接続だけで扱う。UI モードで待ち受け用のパスは公開しない。 |
-| 通常の `shiori serve` | 本人所有の `0700` ディレクトリに `0600` の名前付きソケットを開く。スレッドの一覧・詳細とプロジェクト一覧だけを提供し、同じ UID から直接送られた送信要求も拒否する。 |
-| CLI・内部ワーカー | ローカルストアに直接アクセスする。UI 操作を送るコマンド、任意のメソッドを送るコマンド、UI への接続機能は持たない。CLI 実行経路は起動直前にも agy を拒否する。 |
+| Native UI | The UI creates an unnamed `AF_UNIX/SOCK_STREAM` socketpair and passes only one end to the core as its stdin file descriptor. Both sides use their end bidirectionally. UI mutations use this connection exclusively. UI mode exposes no listener path. |
+| Regular `shiori serve` | Opens a named socket with mode `0600` in a user-owned `0700` directory. It serves thread lists, thread details, and project lists only. It rejects direct send requests even from the same UID. |
+| CLI and internal workers | Access the local store directly. They provide no command to send UI operations or arbitrary methods and cannot connect to the UI. The CLI execution path rechecks and rejects agy immediately before launch. |
 
-Codex の Computer Use 許可は例外として、実行中のスレッド専用の `0600` ソケットで `shiori answer` を受け付ける。中核は同一 UID とスレッド・ターン・保留中の要求 ID・選択肢を照合する。このソケットは同 UID のプロセスから回答できるため、当該ユーザーのプロセスを信頼する環境を前提とする。通常の `serve` のソケットは読み取り専用のままにする。
+Codex Computer Use approval is an exception. `shiori answer` can answer on a `0600` socket dedicated to the running thread. The core checks the UID, thread, turn, pending request ID, and selected option. A process with the same UID can answer on this socket, so the design assumes that the user's processes are trusted. The regular `serve` socket stays read-only.
 
-中核と UI は通信開始時にカーネルの peer credential（macOS は `LOCAL_PEERCRED`、Linux は `SO_PEERCRED`）で UID が自身と一致することを確認する。socketpair の資格情報は作成時の UID。UI 側の不要な端は起動直後に閉じ、通信 FD がプロバイダーなどの子へ渡らないようにする。中核は UI 側の切断を EOF で検知して終了を始める。同じ UID の悪意あるプログラムによる UI 模倣や自動操作は脅威の対象外。親 PID・開始時刻・署名による UI 認証や配布署名は要件に含めない。 [XNU の peer credential 実装](https://github.com/apple-oss-distributions/xnu/blob/main/bsd/kern/uipc_usrreq.c)・[Linux の unix(7)](https://man7.org/linux/man-pages/man7/unix.7.html)
+At connection time, the core and UI use the kernel's peer credentials (`LOCAL_PEERCRED` on macOS and `SO_PEERCRED` on Linux) to check that the peer UID matches their own. A socketpair's credentials come from the UID at creation. The UI closes its copy of the unused end immediately after launch and keeps providers and other children from inheriting the connection FD. The core detects a UI disconnect through EOF and starts shutdown. The threat model excludes malicious programs with the same UID that imitate or automate the UI. UI authentication by parent PID, start time, or code signature and distribution signing are outside the requirements. [XNU peer credential implementation](https://github.com/apple-oss-distributions/xnu/blob/main/bsd/kern/uipc_usrreq.c) · [Linux unix(7)](https://man7.org/linux/man-pages/man7/unix.7.html)
 
-両モードは同じ状態ルートの `serve.lock` を保持する。通常の `serve` の名前付きソケットは親の所有者・モード、既存パスの種類・所有者を点検し、シンボリックリンクは拒否する。残存ソケットの除去はロック保持中に接続不能を確認して行う。長すぎる名前付きソケットのパスには短い状態ルートの指定を案内する。通常の `serve` が稼働中なら終了してから UI を起動する。
+Both modes hold the same state root's `serve.lock`. For the named socket in regular `serve` mode, check the parent directory's owner and mode and any existing path's type and owner. Reject symlinks. Remove a stale socket only while holding the lock and after confirming that the socket is unreachable. If the path exceeds the socket path limit, tell the user how to specify a shorter state root. Stop regular `serve` before starting the UI if it is running.
 
-`threads.send` の呼び出しは両 UI の明示的な送信アクションにだけ結び付ける。下書き保存や選択、リンク起動、同期、権限回答からは呼ばない。中核は継承 FD と読み取り専用リスナーで別の許可メソッド表を使い、要求本文のフラグで権限を変えない。送信には保存済みの下書き世代を必須とし、状態ロック内で所有者・実行中状態・世代を検証し、一度だけ消費する。不一致や重複は `conflict`。失敗や切断後は状態を読み直し、送信・権限回答は自動再試行しない。本人の操作を保証する実装箇所は UI の送信アクション。
+Bind `threads.send` exclusively to the explicit Send action in each UI. Draft saves, selection changes, link opens, sync, and permission answers never call it. The core uses separate method allowlists for the inherited FD and the read-only listener. Request-body flags cannot change permissions. Sending requires a saved draft generation. Verify ownership, active-run status, and generation under the state lock, and consume the generation once. Return `conflict` for mismatches or duplicates. After a failure or disconnect, reload state and leave send and permission answer retries to the user. The UI's Send action enforces that a person initiated the operation.
 
-### メッセージと表示更新
+### Messages and UI Updates
 
-フレームは 4 バイトのビッグエンディアン長と UTF-8 JSON。要求は `{v,id,method,params}`、応答は `{v,id,result}` または `{v,id,error:{code,message}}`。各要求の `v` を検証し、別の `hello` は設けない。UI は起動後の最初の読み取り要求で接続と版を確認する。要求 ID で応答を照合し、モデルやクォータの応答待ちの間も送信・権限操作を処理できるようにする。フレームの書き込みは直列化し、読み書きに期限を設ける。不正な長さと途中 EOF は接続を閉じる。上限は要求 1 MiB、応答 64 MiB。超過する詳細には小さな `response_too_large` エラーを返し、UI は一覧を保持して詳細を取得できない理由と `shiori show <ID> --json` を表示する。保存済み履歴は保持する。変更操作の応答は ID と結果・下書き世代などの必要項目だけ返す。
+Frames contain a 4-byte big-endian length followed by UTF-8 JSON. Requests use `{v,id,method,params}`. Responses use `{v,id,result}` or `{v,id,error:{code,message}}`. Validate `v` on each request. The first read request after startup checks the connection and version, so there is no separate `hello`. Match responses by request ID so sends and permission answers can proceed while model and quota requests are pending. Serialize writes and set read and write deadlines. Close the connection on an invalid length or mid-frame EOF. Limit requests to 1 MiB and responses to 64 MiB. Return a small `response_too_large` error for oversized details. The UI keeps the list loaded and shows why the detail could not be fetched and how to use `shiori show <ID> --json`. Preserve saved history. Mutation responses include the ID, result, and only required fields such as draft generation.
 
-通常の `serve` のクライアントにも要求 1 MiB・応答 64 MiB の上限と `response_too_large` を適用する。定期取得するクライアントは同一の読み取り要求を重ねず、実行中の詳細は約 1 秒間隔で取得する。
+Regular `serve` clients use the same 1 MiB request limit, 64 MiB response limit, and `response_too_large` error. Polling clients keep at most one request of each kind in flight and fetch details for active runs roughly once a second.
 
-- スレッドは `threads.list/get/createDraft/saveDraft/send/stop/setPermissionMode/answerPermission/archive/unarchive/delete`、プロジェクトは `projects.list/add/update/remove`。初版は一覧と選択中の詳細を定期取得し、実行中の詳細と権限要求は約 1 秒ごとに取得する。同一の読み取り要求は重ねず、古い選択の応答や編集中の入力を画面に上書きしない。CLI が保存した下書きと同期受信は次の取得で反映する。
-- `models.list` は現行のキャッシュと明示の `refresh` 指定を引き継ぐ。探索は `agy models` と `pi --list-models` を各 15 秒・出力 1 MiB に制限する。`agy models` はモデル照会だけを行う。`quota.get` は `ai-quota --json` を 20 秒・出力 1 MiB に制限し、失敗には従来の 503 相当の `unavailable` を返す。
+- Thread methods are `threads.list/get/createDraft/saveDraft/send/stop/setPermissionMode/answerPermission/archive/unarchive/delete`. Project methods are `projects.list/add/update/remove`. The first version polls the list and selected thread details. It polls active runs and permission requests roughly once a second. Keep at most one identical read in flight and discard stale responses that would overwrite a newer selection or an edit in progress. The next poll reflects drafts saved by the CLI and history received through sync.
+- `models.list` retains the existing cache and explicit `refresh` option. Cap `agy models` and `pi --list-models` discovery at 15 seconds and 1 MiB of output each. `agy models` only queries the available models. `quota.get` limits `ai-quota --json` to 20 seconds and 1 MiB of output. On failure, return `unavailable`, the equivalent of the previous HTTP 503.
 
-## 5. プロセス管理
+## 5. Process Management
 
-### 開始・停止・回収
+### Startup, Stop, and Cleanup
 
-1. 送信・CLI 実行を受理する際に、所有者・入力世代・有効な作業パスを確認し、実行中・アーカイブ済み・削除済みのスレッドと空のプロンプトを拒否する。開始レコードを確定してからプロバイダーの起動または既存 ACP への送信に進む。バックグラウンドの親は専用パイプで開始確定を受けて終了し、端末切断後もワーカーが処理する。`wait --timeout` は待機だけを中止する。
-2. 新規プロバイダーは、Go バイナリを内部子として起動して開始許可パイプで待たせる。親は `SysProcAttr{Setpgid: true, Pgid: 0}` を指定し、fork 後・最初の exec 前の子側で Go が `setpgid(0, 0)` を実行する。これで親による起動後の設定との競合を避ける。親は子の PID・PGID・開始識別子・UID を確認して実行元とともにローカルへ永続化し、終了監視の準備が済んでから許可を送る。内部子は許可を受け取ったときだけ、同じ PID・PGID のまま対象バイナリへ exec する。許可前の EOF や保存失敗では対象を起動せず終了する。プレースホルダだけを先に書く方式では spawn 後・PID 保存前の子を特定できないため、待機パイプを使う。 [Go の子側処理 macOS](https://go.dev/src/syscall/exec_libc.go)・[Linux](https://go.dev/src/syscall/exec_linux.go)
-3. stdout と stderr は並行して読む。JSONL/ACP の未知の出力は raw として保持する。プロバイダーの stderr は現行と同じく末尾最大 16,384 文字を保持し、異常終了などのエラーには整形した末尾最大 2,000 文字を含める。
-4. codex/pi の停止はグループに `SIGINT`、2 秒で `SIGTERM`、3 秒で `SIGKILL`。agy は未回答の権限をキャンセルして `session/cancel` を送り、停止が必要なら 3 秒で `SIGTERM`、5 秒で `SIGKILL`。時刻は停止開始からの経過。停止・タイマー・結果確定を一つの管理経路にまとめ、二重の Ctrl-C や停止要求でも結果の保存と回収は一度だけ行う。Darwin は kqueue `EVFILT_PROC/NOTE_EXIT`、Linux は `waitid(WNOWAIT)` でリーダー終了を回収前に検知する。孫がパイプを保持しているときは有限の読み取り期限とグループ回収を使う。グループ処理後に `Wait` でリーダーを回収する。
-5. 中核は SIGINT・SIGTERM・UI ソケットの EOF で新規送信を止め、自身が開始した実行とアイドル ACP を回収する。通常の `serve` は退出時に自分のソケットを片づける。独立 CLI・ワーカーの実行は各プロセスが管理する。強制終了後は次回の起動・CLI 操作で、実行元が消滅または別プロセスに変わり、子の UID・開始識別子・PGID が一致する記録だけを回収する。グループリーダーが既に失われて同一性を確認できない場合は信号を送らず診断する。数値の PID/PGID への信号前に同一性を再確認する。独自のグループへ離脱した孫は回収保証の範囲外とする。
+1. Before accepting a send or CLI run, check ownership, input generation, and valid working paths. Reject active, archived, or deleted threads and empty prompts. Commit the start record before launching a provider or sending to an existing ACP process. The background parent receives confirmation through a dedicated pipe and exits. The worker continues after the terminal disconnects. `wait --timeout` stops only the wait.
+2. To start a provider, launch the Go binary as an internal child and have it wait on a start-permission pipe. The parent sets `SysProcAttr{Setpgid: true, Pgid: 0}`, so Go calls `setpgid(0, 0)` in the child after fork and before the first exec. This avoids a race with setting the group from the parent after launch. The parent verifies and saves the child's PID, PGID, start identity, and UID alongside the runner's identity in local state. It grants permission once exit monitoring is ready. After receiving permission, the child uses exec to replace itself with the target binary while retaining the same PID and PGID. EOF before permission or a persistence failure causes the child to exit before starting the provider. The pipe keeps the provider from starting during the gap between spawning the child and persisting its PID, when a placeholder alone cannot identify the child. [Go child startup on macOS](https://go.dev/src/syscall/exec_libc.go) · [Linux](https://go.dev/src/syscall/exec_linux.go)
+3. Read stdout and stderr concurrently. Keep unknown JSONL or ACP output as raw events. As before, retain the last 16,384 characters of provider stderr and include up to the last 2,000 formatted characters in errors such as abnormal exits.
+4. To stop codex or pi, send `SIGINT` to the group, `SIGTERM` at 2 seconds, and `SIGKILL` at 3 seconds. For agy, cancel outstanding permission requests and send `session/cancel`, followed by `SIGTERM` at 3 seconds and `SIGKILL` at 5 seconds if termination is still needed. All timings are measured from the start of the stop operation. Handle stop requests, timers, and finalization in one path so repeated Ctrl-C or stop requests persist the result and reap processes once. Use kqueue `EVFILT_PROC/NOTE_EXIT` on Darwin and `waitid(WNOWAIT)` on Linux to detect a leader's exit before reaping it. If grandchildren hold a pipe open, apply a finite read deadline and clean up the process group. Reap the leader with `Wait` after handling the group.
+5. On SIGINT, SIGTERM, or UI socket EOF, the core stops accepting sends and cleans up the runs and idle ACP processes it started. Regular `serve` removes its own socket on exit. Independent CLI and worker processes manage their own runs. After an abrupt shutdown, recovery at the next launch or CLI operation only cleans up records whose runner is gone or has been replaced and whose child UID, start identity, and PGID still match. If the group leader is gone and its identity cannot be verified, report the issue without signaling. Recheck identity before sending signals to numeric PIDs or PGIDs. Cleanup guarantees exclude grandchildren that move into their own group.
 
-### ACP と権限
+### ACP and Permissions
 
-同じスレッドで権限モードと追加ディレクトリが一致する ACP を再利用する。常駐上限 4・アイドル 5 分を維持し、新規起動時に上限へ達していれば最も古いアイドル ACP を回収する。全枠が実行中の場合は、従来の 429 相当の `capacity` を返し、自動で待ち行列に入れない。アイドル中も子の識別情報を残す。再起動が必要なら次の明示的な UI 送信の中でのみ `session/load` を試し、未対応・セッション不明の場合はその操作の中で新規セッションを作る。通信エラーは失敗として扱う。`acp --disable-telemetry` を使い、`read_only` は既存の判定で許可される作業範囲内の読み取りに限定する。`ask` は要求 ID ごとに人が回答し、`allow_all` は UI の警告と agy 専用の `--sandbox --dangerously-skip-permissions` を引き継ぐ。旧許可リストや同期レコードによる自動承認は行わない。
+Reuse ACP processes for a thread when the permission mode and additional directories match. Keep the limit of four resident processes and a five-minute idle timeout. If startup reaches the limit, clean up the oldest idle ACP process. If every slot is active, return `capacity`, the equivalent of the previous HTTP 429. Leave retries to the caller. Retain child identities while idle. If restarting is necessary, try `session/load` only on the next explicit UI send. If the method is unsupported or the session is unknown, create a new session as part of that same action. Treat communication errors as failures. Use `acp --disable-telemetry`. Limit `read_only` to reads within the scope permitted by existing checks. In `ask` mode, a person answers each request ID. Retain the UI warning and agy-only `--sandbox --dangerously-skip-permissions` flags for `allow_all`. Legacy allowlists and synced records never grant automatic approval.
 
-### プロセス識別
+### Process Identity
 
-- Darwin は `golang.org/x/sys/unix.SysctlKinfoProcSlice("kern.proc.pid", pid)` で得る開始時刻の秒・マイクロ秒、PID、UID、PGID を使う。空応答と取得拒否を区別するため、空応答を EIO に変換する単数版ではなくスライス版を使い、cgo を不要にする。macOS の Codex サンドボックス内で自己・子プロセスの数値 MIB 照会は成功し、`kern.boottime` の取得は拒否された。Darwin の識別情報にブート識別子は含めない。 [Go の sysctl ラッパー](https://github.com/golang/sys/blob/master/unix/syscall_darwin.go)
-- Linux は `/proc/<pid>/stat` のフィールド 22 の開始 tick と `/proc/sys/kernel/random/boot_id` に PID・UID・PGID を組み合わせる。コマンド名は空白や括弧を含むので最後の閉じ括弧以降からフィールドを数える。どちらの OS でも、照会結果が不明なら信号を送らない。 [Linux カーネルの proc 実装](https://github.com/torvalds/linux/blob/master/fs/proc/array.c)
+- On Darwin, use the process start time in seconds and microseconds, PID, UID, and PGID from `golang.org/x/sys/unix.SysctlKinfoProcSlice("kern.proc.pid", pid)`. The slice wrapper distinguishes an empty result from a denied lookup and avoids cgo. The single-result wrapper converts an empty result to EIO. Darwin process identity omits a boot identifier. [Go sysctl wrapper](https://github.com/golang/sys/blob/master/unix/syscall_darwin.go)
+- On Linux, combine the start tick from field 22 of `/proc/<pid>/stat` and `/proc/sys/kernel/random/boot_id` with the PID, UID, and PGID. The command name can contain spaces and parentheses, so count fields from after the last closing parenthesis. On either OS, send a signal only if the lookup confirms the identity. [Linux kernel proc implementation](https://github.com/torvalds/linux/blob/master/fs/proc/array.c)
 
-## 6. CLI・Webhook と切り替え
+## 6. CLI, Webhooks, and Cutover
 
-### 維持する操作と変更点
+### Retained Behavior and Changes
 
-- `projects [--json]` と `add/update/remove`、`draft`、`run`、`wait`、`list`、`show`、`serve`、旧 `agent-desk` の非推奨案内を引き継ぐ。現行 CLI が受理する `--key=value`、`--`、`-` または省略による stdin、`--additional-dir`、`--clear-*`、`--fast/--no-fast`、`-b` を維持する。
-- codex/pi の成功本文と `thread: <ID>`、JSON 成功時のスレッド全体、バックグラウンドの `{threadId,status,provider}`、`list --json` の `updatedAt/lastTurnStatus/project`、`show --last/--all/--json`、TSV、エラー時の stdout 空・終了コード 1 を検証する。`run`・`wait` の stderr heartbeat は `SHIORI_HEARTBEAT_MS`、既定 15 秒、`0` で無効。`--on-done` の環境変数は維持する。任意の `runnerStartedAt` は OS 固有の開始識別子に変え、利用側では不透明な文字列として扱う。
-- `draft` と agy の `run`（`--json` を含む）は両 OS で `shiori://thread/<id>` を stdout に 1 行出す。リンクはスレッドを選択する。旧 HTTP リンクは末尾 `#/thread/<id>` の ID を新リンクまたは `shiori show <ID>` に渡して開ける。切り替え時にボットなどの URL 抽出・生成・案内を新形式へ更新する。
-- `serve` の `open:` URL はソケットパスの準備完了出力に変わる。`--port`、`--launch-secret-stdin` と `SHIORI_PORT` は廃止し、旧引数には移行先を案内する。`--exit-on-stdin-close` は通常の `serve` で維持する。Linux の旧 systemd ユーザーサービスは UI 起動前に停止・無効化し、GtkApplication のデスクトップ起動へ切り替える。
-- Webhook URL の優先順は `--notify-webhook`、設定の `repoKey`、旧 cwd キー、全体設定。設定は `local/config.json` へ移す。鍵は `SHIORI_WEBHOOK_SECRET` を優先し、macOS は未設定時に現行のキーチェーンサービス（既定 `shiori-webhook`、設定で変更可）を読む。プロバイダー、モデル照会、クォータ、フックには鍵を渡さない。
-- 完了確定後に Bearer 付き JSON POST を送る。最大 2 回、各 2 秒、リダイレクト拒否。通知項目は `threadId/turnId/status/threadStatus/exitCode/provider/model/project/cwd/host/finishedAt`。プロンプト、回答、鍵は通知に含めず、鍵と URL をログに出さない。通知失敗でターン結果や CLI の終了コードは変えない。 [現行 Webhook 実装](../src/webhook.ts)
+- Keep `projects [--json]` with `add/update/remove`, `draft`, `run`, `wait`, `list`, `show`, `serve`, and the `agent-desk` deprecation notice. Preserve the CLI forms `--key=value`, `--`, stdin via `-` or an omitted argument, `--additional-dir`, `--clear-*`, `--fast/--no-fast`, and `-b`.
+- Verify codex and pi success output and the `thread: <ID>` line, the full thread on JSON success, the background response `{threadId,status,provider}`, `updatedAt/lastTurnStatus/project` in `list --json`, `show --last/--all/--json`, TSV output, and empty stdout plus exit code 1 on errors. `SHIORI_HEARTBEAT_MS` controls the `run` and `wait` heartbeat on stderr. The default is 15 seconds and `0` disables it. Preserve the `--on-done` environment variables. Replace the optional `runnerStartedAt` with the OS-specific process start identity and have clients treat it as an opaque string.
+- On both OSes, `draft` and agy `run` (including `--json`) print a single `shiori://thread/<id>` line on stdout. Opening the link selects the thread. To open an old HTTP link, take the ID from its trailing `#/thread/<id>` and use it in the new URL or pass it to `shiori show <ID>`. At cutover, update URL parsing, generation, and help in integrations such as bots.
+- Replace the `serve` startup `open:` URL with a readiness message containing the socket path. Remove `--port`, `--launch-secret-stdin`, and `SHIORI_PORT`. When an old argument is used, provide migration guidance. Keep `--exit-on-stdin-close` in regular `serve` mode. On Linux, stop and disable the legacy systemd user service before starting the UI, then switch to launching the GtkApplication from the desktop.
+- Resolve webhook URLs in order from `--notify-webhook`, the configured `repoKey` entry, the legacy cwd entry, and the global setting. Move settings to `local/config.json`. Prefer `SHIORI_WEBHOOK_SECRET`. On macOS, fall back to the existing Keychain service, which defaults to `shiori-webhook` and can be configured. Keep the secret out of provider processes, model discovery, quota commands, and hooks.
+- After committing a completion, send a JSON POST with Bearer authentication. Allow up to two attempts of two seconds each and reject redirects. The payload fields are `threadId/turnId/status/threadStatus/exitCode/provider/model/project/cwd/host/finishedAt`. Keep prompts, responses, and secrets out of the payload, and keep the secret and URL out of logs. A notification failure leaves the turn result and CLI exit code unchanged. [TypeScript webhook implementation](../src/webhook.ts)
 
-### 実装順と完了条件
+### Implementation Order and Acceptance Criteria
 
-| 段階 | 検証 |
+| Phase | Verification |
 | --- | --- |
-| 1. 互換の基準 | 現行 TS の CLI を外部プロセスで実行し、入出力・終了コード・状態遷移を Go と比較できるようにする。旧 UI の業務操作はソケット向けに成功・拒否・状態遷移の期待値を引き継ぐ。既存の偽 CLI・偽 ACP・Webhook 受信機を流用する。 |
-| 2. 状態と同期 | 一時ルートで旧 `agent-desk`、実行中・許可待ち、アーカイブ、旧イベント、壊れた JSON の移行と復旧を試す。並行書き込み、欠番の診断と正本到着での再開、他マシンの変更拒否、自マシンだけの期限スイープ、削除済みの再出現防止、同期 ignore を検証する。長い偽ターンでテキストチャンクを増やしても連番ファイル数は保存の区切りにのみ比例することを確認し、履歴読込時間とファイル数を記録する。 |
-| 3. 実行と通知 | 最初に codex/pi の停止を SIGINT → 2 秒で SIGTERM → 3 秒で SIGKILL の段階的シグナルに変更する。差し替え環境変数で偽 codex/pi/agy/quota を起動する。開始・継続、権限要求・回答、モード変更、上限、stderr、CLI のバックグラウンド・待機・フック、Webhook の本文と失敗を検証する。両 OS で開始許可の前後に親を落とし、許可前はプロバイダーが起動せず、許可後は識別情報から回収できることを確認する。PID 再利用、識別不能、孫の停止、保存失敗、二重停止も確認する。macOS の PID・Unix ソケット検証は Codex のサンドボックス内でも通す。 |
-| 4. 両 UI | 一時状態を使い SwiftUI と GTK4 で CLI 下書きの表示、明示送信による偽 agy の初回・継続各 1 回、権限確認、二重送信の拒否を確認する。CLI・内部ワーカー・通常のソケットへの直接送信・リンク・ポーリング・同期受信・再起動で偽 agy の開始・継続マーカーが増えないこと、UID が異なる接続の拒否、UI 切断時の回収、長い履歴の応答上限での診断、HTTP の待ち受けがないことを確認する。 |
-| 5. 切り替え | 合成データで変換・照合・切り戻しをリハーサルする。実データは 移行元の端末 で下記のチェックを満たしたら切り替える。CLI・ネイティブ UI の配布と起動設定、README・利用手順・ボット連携を更新し、両 OS のブラウザ廃止・通常の `serve` の読み取り専用化・論理削除への変更を利用者に案内する。 |
+| 1. Compatibility baseline | Run the TypeScript CLI as a subprocess to compare its input, output, exit codes, and state transitions with Go. Carry the legacy UI's success, rejection, and state transition cases over to the socket interface. Reuse the fake CLIs, fake ACP, and webhook receiver. |
+| 2. State and sync | Use a temporary root to test migration and recovery with the legacy `agent-desk` layout, active and permission-pending runs, archives, legacy events, and malformed JSON. Verify concurrent writes, gap diagnostics and recovery when the original file arrives, rejection of mutations from other machines, retention sweeps for local threads only, deleted threads staying hidden, and sync ignores. Add more text chunks to a long fake turn and verify that the number of sequence files grows only with commit boundaries. Record history load time and file count. |
+| 3. Execution and notifications | Start by changing codex and pi shutdown to staged signals, with SIGINT up front, SIGTERM at 2 seconds, and SIGKILL at 3 seconds. Launch fake codex, pi, agy, and quota commands through environment overrides. Verify startup and continuation, permission requests and answers, mode changes, capacity, stderr, CLI background runs, waiting and hooks, and webhook payloads and failures. On both OSes, kill the parent before and after granting start permission. Verify that the provider cannot launch before permission and that recovery can clean it up from the stored identity after permission. Cover PID reuse, unknown identities, stopping grandchildren, persistence failures, and duplicate stops. |
+| 4. Both UIs | In SwiftUI and GTK4 with temporary state, display a CLI draft, start and resume a fake agy session exactly once each through explicit Send actions, answer a permission request, and reject duplicate sends. Verify that the start and resume counters do not increase through CLI commands, internal workers, direct send requests to the regular socket, links, polling, inbound sync, or restarts. Check rejection of connections from another UID, cleanup when the UI disconnects, diagnostics when long history hits the response limit, and absence of an HTTP listener. |
+| 5. Cutover | Rehearse conversion, reconciliation, and rollback with synthetic data. Switch real data only after the source machine passes the checks below. Update distribution and launch settings for the CLI and native UIs, along with the README, usage guides, and integrations. Explain that both OSes are moving away from the browser UI, regular `serve` becomes read-only, and deletion is logical. |
 
-### 旧状態の移行手順
+### Migrating Legacy State
 
-1. 移行元の端末 の TS アプリ・サービス・ワーカーを正常終了させ、書き込みを行うスケジュールと同期を止める。残存プロセスは TS 側で回収する。状態ルート全体を、本人だけが読める同じ端末の別ディレクトリへコピーし、件数・モード・ハッシュを照合する。旧バイナリと起動設定も保持する。旧既定ディレクトリが `agent-desk` の場合はそれをコピー元とする。
-2. `shiori migrate --from <バックアップ> --to <新ルート>` で空の隣接ディレクトリに変換する。ID、全履歴イベント、アーカイブ日時、下書き、プロジェクト、ローカルの継続用セッション ID、完了ログを保持する。PID・ロック・旧サーバー情報は移さず、残存の実行中・権限待ちは `stopped` として権限をキャンセルする。壊れた項目・欠落・割り当て不能なパスを報告し、照合後に `layout.json` を確定する。元のバックアップは保持する。
-3. `SHIORI_STATE_DIR` を CLI と UI で新ルートに揃え、下記を確認する。既定パスへ切り替える場合は同じファイルシステム上で旧ルートを退避してから新ルートを rename する。Go は既存の TS 形式を検出したら移行を案内する。初回同期は合格判定後に有効にする。
-4. 判定に失敗したら Go と同期を止め、新ルートを退避し、旧ルート・実行ファイル・起動設定を戻す。切り替え判定は新規のプロバイダー実行を投入する前に済ませる。Go で作った状態は退避先に保持する。Go の同じマシン ID を再使用する際は同期側の連番と復元元を照合する。
+1. On the source machine, shut down the TypeScript app, service, and workers cleanly, and stop any scheduled writers and sync tools. Clean up remaining processes from the TypeScript side. Copy the entire state root into a private directory on the same machine and compare counts, modes, and hashes. Keep the old binary and launch settings as well. If the old default directory is `agent-desk`, use it as the source.
+2. Convert into an empty sibling directory with `shiori migrate --from <backup> --to <new-root>`. Preserve IDs, every history event, archive timestamps, drafts, projects, local session IDs for resuming, and completion logs. Omit PIDs, locks, and old server metadata. Mark remaining active or permission-pending runs as `stopped` and cancel their outstanding permissions. Report corrupt entries, missing entries, and paths that cannot be mapped. Finalize `layout.json` after reconciliation and keep the original backup.
+3. Point the CLI and UI at the same new root with `SHIORI_STATE_DIR` and run the checks below. If moving to the default path, move the old root aside and rename the new one on the same filesystem. Go prints migration guidance when it sees the TypeScript layout. Enable the first sync after the checks pass.
+4. If the checks fail, stop Go and sync, move the new state root aside, and restore the previous root, executable, and launch settings. Complete the cutover decision before submitting any new provider runs. Keep state generated by Go in the directory moved aside. Before reusing a Go machine ID, reconcile the sequence numbers in sync with the restored copy.
 
-切り替えの合格条件は以下のとおり。
+The cutover is ready when all of the following checks pass.
 
-- 旧一覧と移行後一覧でスレッド ID・件数・アーカイブ状態が対応し、詳細のターン・権限・ツール出力が一致する。事前に報告された想定外の欠落や破損が解消されている。
-- 移行元の端末 のネイティブ UI で CLI が保存したテスト下書きを開け、編集内容が CLI から読める。両 OS の操作確認は段階 4 で行う。確認に使った下書きは削除する。
-- 完了 JSONL の完全な既存行を保持し、合成データの新規完了を 1 行だけ追加できる。旧履歴の変換や読み込みでフック・Webhook が発火しない。
+- The old and new lists match for thread IDs, counts, and archive status. Thread details match for turns, permissions, and tool output. Previously reported unexpected omissions or corruption have been resolved.
+- On the source machine, the native UI opens a test draft saved by the CLI, and the CLI can read back the edits. Phase 4 covers both operating systems. Delete the test draft after verification.
+- The completion JSONL retains all complete existing lines and accepts exactly one new synthetic completion line. Converting or opening legacy history triggers neither hooks nor webhooks.
 
-## 7. ネイティブ UI
+## 7. Native UIs
 
 ### macOS
 
-`ServerProcess` が Resources に同梱された Go バイナリを `Process` で起動し、socketpair の片端を渡す。既存のプロバイダー向け PATH、開発・試験用の `SHIORI_SERVER_DIR`、stderr 捕捉、起動タイムアウトと再試行画面は維持する。`APIClient` の公開面と Codable 型はできる限り保ち、内部は Darwin のソケット FD と `DispatchIO` を actor から使う。接続と読み書きはメインスレッドの外で扱う。アプリ終了時には FD を閉じ、中核の回収完了を待つ。Swift 独自の子プロセス探索、Node の同梱、`SHIORI_NODE` は廃止する。URL スキームは Info.plist に登録し、`onOpenURL` で ID を検証して選択する。
+`ServerProcess` uses `Process` to launch the Go binary bundled in Resources and passes one end of the socketpair. Preserve the provider PATH, development and test override `SHIORI_SERVER_DIR`, stderr capture, startup timeout, and retry screen. Keep the public `APIClient` interface and Codable types where possible. Internally, use Darwin socket FDs and `DispatchIO` from an actor. Connect and handle I/O off the main thread. On app exit, close the FD and wait for the core to finish cleanup. Remove Swift's own child-process discovery, the bundled Node runtime, and `SHIORI_NODE`. Register the URL scheme in Info.plist and validate and select IDs in `onOpenURL`.
 
 ### Linux
 
-対象は Arch Linux（Omarchy、ローリング）とし、GTK4 の最低版は 4.14 とする。gotk4 の branch 4 が GTK 4.14 に対応し、Arch の現行パッケージ 4.24.2 がこれを満たすため。 [Arch の gtk4](https://archlinux.org/packages/extra/x86_64/gtk4/)・[gotk4 の対応版](https://github.com/diamondburned/gotk4#versions)
+The target is rolling Arch Linux with Omarchy. The minimum GTK4 version is 4.14 because gotk4's branch 4 supports it and Arch's GTK4 package was 4.24.2 when this design was written. [Arch GTK4 package](https://archlinux.org/packages/extra/x86_64/gtk4/) · [gotk4 version support](https://github.com/diamondburned/gotk4#versions)
 
-`shiori-gtk` を Go の別バイナリとして用意し、GTK4 と cgo は UI のビルドに限定する。`shiori` 本体は GTK4 が無い端末でも動く。第一候補の `gotk4` は GTK4 の Go バインディングとサンプルがあり、一覧、テキスト編集、ダイアログなどを自前の cgo ラッパーなしで組めるため採用する。cgo なしの `puregotk` はビルド上の利点がある一方、上流が実験的としているため今回は見送る。`gotk3` の対象は GTK3。対象ディストリビューションの GTK4 と組み合わせて、一覧・テキストバッファ・権限ダイアログ・終了処理を確認してから依存版を固定する。 [gotk4](https://github.com/diamondburned/gotk4)・[GTK4 のサンプル](https://github.com/diamondburned/gotk4-examples)・[puregotk](https://github.com/jwijenbergh/puregotk)・[gotk3](https://github.com/gotk3/gotk3)
+Build `shiori-gtk` as a separate Go binary and limit GTK4 and cgo to the UI build. The `shiori` core runs on machines without GTK4. Use `gotk4` for its GTK4 Go bindings and examples covering lists, text editing, and dialogs without custom cgo wrappers. Although `puregotk` avoids cgo, its maintainers describe it as experimental. `gotk3` targets GTK3. Verify lists, text buffers, permission dialogs, and shutdown against the target distribution's GTK4 before pinning the dependency. [gotk4](https://github.com/diamondburned/gotk4) · [GTK4 examples](https://github.com/diamondburned/gotk4-examples) · [puregotk](https://github.com/jwijenbergh/puregotk) · [gotk3](https://github.com/gotk3/gotk3)
 
-`shiori-gtk` が中核を起動し、Go のソケットクライアントで通信する。ソケット I/O は GTK のメインループ外で行い、表示の更新はメインループに戻す。`.desktop` の URL ハンドラーで `shiori://thread/<id>` を受け取り、起動済みなら既存の画面、未起動なら起動後の画面で対象を選ぶ。
+`shiori-gtk` starts the core and communicates through the Go socket client. Handle socket I/O outside the GTK main loop and dispatch UI updates back to it. A `.desktop` URL handler accepts `shiori://thread/<id>` and selects the target in the existing window or after the app launches.
 
-両画面とも下書き・スレッド一覧、履歴、送信と停止、権限要求の回答、プロジェクト設定、モデルとクォータを扱う。他マシン所有のスレッドには所有元を表示し、変更操作を無効化する。
+Both UIs provide draft and thread lists, history, send and stop, permission answers, project settings, model selection, and quotas. For threads owned by another machine, show the owner and disable mutations.

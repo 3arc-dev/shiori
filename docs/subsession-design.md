@@ -1,87 +1,87 @@
-# Shiori のサブセッション設計
+# Shiori Subsession Design
 
-親スレッドからサブセッションを起動して作業を委任する。サブセッションには別のプロバイダやモデルを選べる。macOS のサイドバーでは親の下に並べ、既定では折りたたむ。サブセッションを開けば、通常のスレッドと同じ操作でログの確認、追加指示、停止、承認ができる。親の会話にもサブセッションの状態と「開く」を表示する。
+Launch a subsession from a parent thread to delegate work. A subsession can use a different provider or model. In the macOS sidebar, subsessions are listed under their parent and collapsed by default. Opening a subsession gives the same controls as a regular thread: review the log, add instructions, stop it, or answer approvals. The parent conversation also shows each subsession's status with an Open action.
 
-## 起動から結果の取得まで
+## Launching and fetching results
 
 ```mermaid
 sequenceDiagram
-    participant P as 親スレッド
+    participant P as Parent thread
     participant M as shiori MCP
-    participant W as 子の実行ワーカー
-    participant U as ユーザー
+    participant W as Child run worker
+    participant U as User
 
     P->>M: spawn_subsession
-    M->>W: 保存したサブセッションを起動
-    W-->>M: 起動を受理
-    M-->>P: 子のスレッドID
-    U->>W: 子の承認要求に応答
-    W-->>P: 完了結果を親の送信キューへ
-    U->>W: 子を開いて追加指示
-    W-->>P: 追加ターンの結果を親の送信キューへ
+    M->>W: Start the saved subsession
+    W-->>M: Launch accepted
+    M-->>P: Child thread ID
+    U->>W: Respond to the child's approval request
+    W-->>P: Completion result to the parent's send queue
+    U->>W: Open the child and add instructions
+    W-->>P: Additional-turn result to the parent's send queue
 ```
 
-### MCP の契約
+### MCP contract
 
-| ツール | 入力 | 戻り値 |
+| Tool | Input | Return value |
 | --- | --- | --- |
-| `spawn_subsession` | `prompt`（必須、128 KiB まで）、`request_id`（必須、親ターン内の起動ごとに一意）、`provider`、`model`、`effort`、`title`（任意） | 子の完全なスレッド ID、短縮番号、起動状態 |
-| `wait_subsessions` | `ids`（完全なスレッド ID を 1〜4 件）、`timeout_seconds`（0〜30 秒、既定 20 秒） | `subsessions` 配列に各サブセッションの起動・実行状態を返す。ターン開始後は最初のターンの ID、完了時は回答本文、失敗時はエラーの概要を含む |
+| `spawn_subsession` | `prompt` (required, up to 128 KiB), `request_id` (required, unique per launch within a parent turn), `provider`, `model`, `effort`, `title` (optional) | The child's full thread ID, short number, and launch state |
+| `wait_subsessions` | `ids` (1–4 full thread IDs), `timeout_seconds` (0–30 seconds, default 20) | Returns each subsession's launch and run state in the `subsessions` array. Includes the first turn's ID once the turn has started, the response body on completion, and an error summary on failure |
 
-- `spawn_subsession` が待つのは起動の受理まで。shiori MCP はハーネスの子プロセスとして動くため、子の実行には [CLI のバックグラウンドワーカー](../internal/cli/worker.go) の起動経路を拡張して再利用する。ワーカーに状態ルートと子の下書きの世代を渡す。子は GUI、親ターン、MCP プロセスの終了後も継続できる。
-- `wait_subsessions` は、対象のいずれかに承認要求または終端状態があれば現在の結果を返す。ほかの場合は指定時間まで待つ。0 秒は即時照会。タイムアウト時にも子の状態を返し、子の実行は続ける。親は完了済みの ID を外して待ち直せる。状態を読むたびにファイルロックを解放し、待機中の出力保存や承認応答を通す。秒数は実際のプロバイダの MCP 呼び出しで確認する。
-- 戻り値は JSON で返す。状態は `starting`、`running`、`waiting_permission`、`completed`、`stopped`、`error`、`needs_permission`。承認待ちには現に応答できる要求があり、`needs_permission` は承認を得られず終了した状態。結果全体の回答本文を 64 KiB に制限し、切り詰めた場合はレスポンスに印を付ける。
-- `wait_subsessions` が返すのは委任した最初のターンの結果。同じマシンで子の ID を指定すれば、別の親スレッドからも取得できる。短い待ち合わせや即時照会に使う。子が終わるまで作業を止めたり、繰り返し照会したりする必要はない。
-- ツールの一覧と呼び出しには、既存の [shiori MCP](../internal/app/draft_mcp.go) と各プロバイダの接続経路を使う。Claude の許可リスト、Pi の MCP 対応、各プロバイダのツール応答形式も接続確認に含める。親から子への追加指示と停止は、初回はユーザー操作で行う。 [プロバイダ別 MCP 設定](../internal/runner/draft_mcp.go)
+- `spawn_subsession` waits only until the launch is accepted. Because the shiori MCP runs as a child process of the harness, running the child extends and reuses the launch path of the [CLI background worker](../internal/cli/worker.go). The worker receives the state root and the child draft's generation. The child can outlive the GUI, the parent turn, and the MCP process.
+- `wait_subsessions` returns the current result as soon as any target has an approval request or reaches a terminal state; otherwise it waits up to the specified time. A timeout of 0 seconds is an immediate poll. On timeout it still returns child state, and the child keeps running. The parent can drop completed IDs and wait again. Each state read releases the file lock so pending output saves and approval responses go through.
+- Return values are JSON. States are `starting`, `running`, `waiting_permission`, `completed`, `stopped`, `error`, `needs_permission`. `waiting_permission` means an approval request is actually waiting for a response; `needs_permission` means the subsession ended without getting approval. Cap the response body of the overall result at 64 KiB and mark the response when it is truncated.
+- `wait_subsessions` returns the result of the delegated first turn. On the same machine, any other parent thread can fetch it by specifying the child's ID. Use it for short rendezvous or immediate polling. There is no need to hold up work until the child finishes, or to poll repeatedly.
+- Tool listing and invocation use the existing [shiori MCP](../internal/app/draft_mcp.go) and each provider's connection path. Connection checks also cover Claude's allowlist, Pi's MCP support, and each provider's tool response format. For follow-up work, [send a new turn to the existing child](cli.md#subsessions). [Provider-specific MCP configuration](../internal/runner/draft_mcp.go)
 
-### 子の設定と起動権限
+### Child configuration and launch authority
 
-| 項目 | 初回の仕様 |
+| Item | Initial specification |
 | --- | --- |
-| 作業範囲 | 親の作業ディレクトリ、追加ディレクトリ、プロジェクトの関連付けを引き継ぐ。子に渡す作業内容は親が `prompt` に書く。子は新規のプロバイダセッションで開始する |
-| プロバイダとモデル | 同一プロバイダでは省略した設定を親から引き継ぐ。異なるプロバイダでモデルや推論レベルを省略した場合は起動先の既定値を使う。無効化されたプロバイダと形式が不正な指定は起動前に拒否し、起動先が返すモデルエラーは子の失敗として表示する |
-| 起動元 | macOS・CLI ともに、トップレベルのスレッドには最初から `spawn_subsession` を公開する |
-| 実行権限 | ハンドオフと同じ `HandoffPermissionModeWithDefault` を使う。同一プロバイダでは親の有効な設定を引き継ぐ。別プロバイダでは、親が明示した読み取り専用・プラン系モードを起動先の対応モードに変換する。それ以外は `local/config.json` の `defaultPermissionModes`（プロバイダ別の既定権限モード、危険モード不可。未設定時は `inherit`）を使う |
-| 上限 | 深さ 1。親スレッドにつき委任中の初回ターンは同時に 4 件。起動準備中、実行中、承認待ちを数える。上限に達した場合は理由をツールで返す。ユーザーが後から送る子のターンには通常の実行制御を適用する |
+| Work scope | The child inherits the parent's working directory, additional directories, and project association. The parent writes the task itself in `prompt`. The child starts in a fresh provider session |
+| Provider and model | Within the same provider, omitted settings are inherited from the parent. With a different provider, an omitted model or effort uses that provider's defaults. Disabled providers and malformed settings are rejected before launch; model errors returned by the target provider surface as the child's failure |
+| Launch origin | On both macOS and the CLI, top-level threads expose `spawn_subsession` from the start |
+| Execution permissions | Use the same `HandoffPermissionModeWithDefault` as the handoff feature. Within the same provider, the child inherits the parent's effective settings. With a different provider, read-only and planning modes explicitly set on the parent are mapped to the target provider's corresponding mode. Otherwise, use `defaultPermissionModes` from `local/config.json` (per-provider default permission modes, dangerous modes disallowed; `inherit` when unset) |
+| Limits | Depth of 1. Up to 4 delegated first turns in flight per parent thread, counting children that are preparing to launch, running, or waiting for approval. When the limit is reached, return the reason via the tool. Turns the user later sends to a child follow the usual execution controls |
 
-実行中のローカルの親を、MCP プロセスに渡されたスレッド ID と実行インスタンスで照合する。起動時は親のターン ID も記録する。プロバイダが継続プロセスを使う場合も、実行インスタンスと現在のターンを区別する。 [呼び出し元の照合](../internal/state/threads.go) · [ハンドオフの権限変換](../internal/domain/types.go)
+Match the running local parent against the thread ID and execution instance passed to the MCP process, and record the parent's turn ID at launch. Even when a provider uses a persistent process, distinguish the execution instance from the current turn. [Caller matching](../internal/state/threads.go) · [Handoff permission conversion](../internal/domain/types.go)
 
-読み取り専用の親からも、読み取り専用の子に調査を委任できる。子が承認を求める場合は子のスレッドに紐づく既存の承認経路を使い、ユーザーが応答する。同じ作業ディレクトリで複数の子に編集を任せる場合、親が担当ファイルを分ける。作業ディレクトリの隔離は後続で検討する。
+A read-only parent can still delegate investigation to a read-only child. When the child requests approval, use the existing approval path tied to the child's thread and let the user respond. When multiple children are trusted to edit in the same working directory, the parent assigns each a separate set of files. Working-directory isolation is left for follow-up work.
 
-## 保存と復旧
+## Persistence and recovery
 
-- `local/subagents/<子ID>.json` に親 ID、親ターン ID、子の初回ターン ID、`request_id`、要求の指紋、予約状態と失敗内容、作成時刻、予約した MCP プロセスの識別情報を保存する。リンクは子ごとに 1 レコードを正本とし、親の子一覧もそこから作る。会話、結果、承認状態は通常のスレッドと実行記録から取得する。
-- API の一覧・詳細で親 ID と子の ID・起動元ターン ID の組を任意フィールドとして返す。ハンドオフと同じく、`history/` と `local/threads/<ID>.json` は既存の形式を使う。リンクはマシンローカルなので、同期先では子を独立したスレッドとして表示する。 [ハンドオフのリンク保存](../internal/state/handoff.go)
-- 親の実行確認、上限確認、ID の予約を状態ロック内で行う。子のスレッド ID と初回ターンに使う ID を採番し、予約に保存する。同じ親ターンと `request_id` で同じ要求を再送した場合は予約済みの子を返す。内容が異なる場合はエラーにする。ワーカー起動と応答待ちはロックの外で行う。予約中の子の初回開始は共通の状態処理でワーカー経路に限定する。起動失敗した子は通常のスレッドとして再開できる。ワーカーは状態ロック内で予約が有効であることを確認し、下書き世代を一度だけ消費して予約した ID で初回ターンを保存する。
-- 初回ターンを履歴に保存した時点でワーカーが実行を引き受ける。サブセッションでは、それ以降の応答書き込み失敗でワーカーをキャンセルせず、呼び出し側も応答喪失を理由にワーカーへ停止シグナルを送らない。起動状態が不明な場合は同じサブセッションの ID で照会する。既存の通常 CLI 起動の挙動は変更しない。
-- `cmd.Start()` のエラーなど、ワーカーが初回ターンを保存する前に起動失敗が確定した場合は、状態ロックを取り直して同じ予約が `reserved` であり、子の履歴にターンがないことを確認する。その場で失敗内容とともに `failed` を保存して枠を戻す。親の会話に失敗を表示し、同じ要求の再送には同じ子の失敗を返す。
-- 復旧時と次の起動の上限確認時には、状態ロック内で予約した子のスレッド ID と初回ターン ID を履歴の先頭ターンと照合する。一致すれば、親や予約元 MCP の終了にかかわらず `started` に復旧する。実行記録だけが残っている場合は履歴の未保存として扱う。先頭ターンが存在して ID が一致しない場合や履歴を読めない場合は、診断を残して予約を保持する。子の履歴にターンがなく、親ターンまたは予約元 MCP の終了を確認できた場合は、失敗内容とともに `failed` を保存して枠を戻す。 [状態ロック](../internal/state/store.go) · [実行記録の復旧](../internal/state/runs.go)
-- 一覧表示は破損した記録を診断に残して他の子を表示する。上限確認と予約では、親を特定できない不正な `.json` エントリ（ディレクトリを含む）があれば、件数を過小評価しないよう新規予約を拒否し、修復に必要な診断を返す。対象親の記録と特定できても状態や件数が判定できない破損は、その親の新規予約を拒否する。走査自体に失敗した場合も新規予約を拒否する。
+- Store `local/subagents/<childID>.json` with the parent ID, parent turn ID, child's first turn ID, `request_id`, request fingerprint, reservation state and failure details, creation time, and the identity of the MCP process that made the reservation. One record per child link is the source of truth; the parent's child list is derived from it. Conversations, results, and approval state come from the usual thread and run records.
+- The list and detail APIs return the parent ID together with the child ID and originating turn ID as optional fields. As with handoffs, `history/` and `local/threads/<ID>.json` keep their existing format. Links are machine-local, so on synced copies the child appears as an independent thread. [Handoff link storage](../internal/state/handoff.go)
+- Perform the parent liveness check, limit check, and ID reservation inside the state lock. Assign the child's thread ID and the ID for its first turn, and store them in the reservation. Resending the same request with the same parent turn and `request_id` returns the reserved child; a different payload is an error. Worker launch and response waiting happen outside the lock. The first start of a reserved child goes through the common state handling, restricted to the worker path. A failed child can be resumed as a regular thread. Inside the state lock, the worker verifies the reservation is still valid, consumes the draft generation exactly once, and saves the first turn under the reserved IDs.
+- The worker takes over execution once it saves the first turn to history. For subsessions, a later response-write failure does not cancel the worker, and the caller never signals the worker to stop over a lost response. When the launch state is unknown, poll the same subsession ID. Existing regular CLI launch behavior is unchanged.
+- When a worker launch is known to have failed before the first turn is saved — for example a `cmd.Start()` error — retake the state lock and confirm the same reservation is still `reserved` and the child's history has no turns. Then store `failed` with the failure details and give the slot back. Show the failure in the parent conversation, and return the same child's failure if the same request is resent.
+- On recovery, and at the limit check for the next launch, match the reserved child thread ID and first-turn ID against the head turn of the history inside the state lock. If they match, restore `started` regardless of whether the parent or the reserving MCP has ended. If only run records remain, treat the history as unsaved. If a head turn exists with a different ID or the history cannot be read, leave diagnostics and keep the reservation. If the child's history has no turns and the parent turn or the reserving MCP is confirmed to have ended, store `failed` with the details and give the slot back. [State lock](../internal/state/store.go) · [Run record recovery](../internal/state/runs.go)
+- List views record diagnostics for corrupt entries and show the other children. During limit checks and reservations, if a malformed `.json` entry (including a directory) cannot be tied to a parent, reject new reservations so the limit is never undercounted, and return the diagnostics needed for repair. Corruption that identifies the parent but leaves the state or count undetermined rejects that parent's new reservations. A failed scan also rejects new reservations.
 
-## macOS の導線
+## macOS display and navigation
 
-- サイドバーの親行に展開ボタンと子の件数を表示する。折りたたみ中も、配下に実行中または承認待ちの子がいることが分かる。親の行を選ぶと親の会話を開き、展開ボタンは子の表示だけを切り替える。
-- 子の行にはタイトル、プロバイダ、実行状態を出す。検索では子も検索対象にし、一致した子を親とともに表示する。承認ポップアップや親の会話から子へ移動した場合も親を展開する。既存の表示件数制限はトップレベルの行に適用する。
-- 親の会話では、起動元ターンに子の行を表示する。MCP の起動ツール行と対応が取れるときは同じ行にまとめる。どのプロバイダでもリンクと起動元ターン ID を使って行を表示できるようにし、ツールの出力文から ID を推測しない。
-- 子の承認には既存のポップアップを使う。ワーカーが UI コアとは別プロセスで動くため、承認は Codex・agy の既存ソケット経路を使う。子の停止は現在の `UI.Stop` を拡張し、対象の実行 ID とターン ID を照合してワーカーの実行をキャンセルする。ユーザーが後から同じ子で開始したターンには既存の停止経路を使う。 [承認・停止の入口](../internal/app/ui.go)
+- The parent's sidebar row shows an expand button and the child count. Even while collapsed, it indicates whether any children below are running or waiting for approval. Selecting the parent row opens the parent conversation; the expand button only toggles the child display.
+- Child rows show the title, provider, and run state. Search also covers children and shows matched children together with their parents. Moving there from an approval popup or the parent conversation also expands the parent. The existing row limit applies to top-level rows.
+- In the parent conversation, show the child on its originating turn. When it pairs with the MCP launch tool row, merge them into the same row. Every provider can render the row from the link and the originating turn ID; do not infer the ID from the tool's output text.
+- Child approvals use the existing popup. Because the worker runs in a separate process from the UI core, approvals use the existing Codex and agy socket path. Stopping a child extends the current `UI.Stop` to match the target run ID and turn ID and cancel the worker's execution. Turns the user later starts on the same child use the existing stop path. [Approval and stop entry points](../internal/app/ui.go)
 
-## 親の停止・通知・履歴の扱い
+## Parent stop, notifications, and history handling
 
-| 項目 | 初回の仕様 |
+| Item | Initial specification |
 | --- | --- |
-| 親の終了・停止 | 親のターンが完了、失敗、停止のいずれで終わっても子は継続する。ユーザーは実行中の子を個別に停止できる |
-| アーカイブ・削除 | 親子それぞれに既存の操作を適用する。親が一覧から外れ、子がその一覧に残る場合は子をトップレベルに表示する |
-| 結果の配信 | 初回・追加の子ターンの完了、失敗、停止を既存の `turn.finished` から親の送信キューへ積む。子の承認は既存の UI で扱う |
-| 親での送信 | 実行中の Codex 親には結果項目だけを順に turn/steer で送る。ほかのプロバイダではターン終了まで待つ。待機中ならキューの先頭から送信する。停止・エラー中は結果を保持し、ユーザーの再開を待つ |
-| 通知 | 委任された初回ターンの状態を親の会話とサイドバーに反映する。webhook の完了通知は親と手動で開始した子ターンに適用する |
-| CLI・他の UI | MCP からの起動と結果取得は CLI でも使えるようにする。親子ツリーの初回実装は macOS。ハーネス内蔵サブエージェントの表示改善は別機能として扱う |
+| Parent completion or stop | Children keep running whether the parent turn ends by completion, failure, or stop. The user can stop each running child individually |
+| Archive and delete | Apply the existing operations to parent and child independently. When the parent drops off a list the child still belongs to, show the child at the top level |
+| Result delivery | Push completion, failure, and stop of the child's first and additional turns to the parent's send queue via the existing `turn.finished`. Child approvals are handled in the existing UI |
+| Sending in the parent | For a running Codex parent, send only the result items in order via turn/steer. With other providers, wait until the current turn ends. If the parent is waiting, send from the head of the queue. While stopped or in an error state, hold results and wait for the user to resume |
+| Notifications | Reflect the delegated first turn's state in the parent conversation and sidebar. Webhook completion notifications apply to the parent and to child turns started manually |
+| CLI and other UIs | Make MCP launch and result retrieval work from the CLI as well. The first parent-child tree implementation is macOS. Display improvements for the harness's built-in subagents are a separate feature |
 
-親への結果には子のスレッド ID、ターン ID、終了状態、回答やエラーを含める。子の出力は JSON に収め、元の依頼に沿った要約・統合を親に求める。配信済みの完了ログは再送しない。キューの結果項目の ID を開始ターンまたは steer イベントに記録し、保存後にキュー項目が残っていても再送しない。親のキューを更新できないときは結果を `local/subagent-results/` に保持し、状態の復旧時にキューへ戻す。
+Results delivered to the parent include the child's thread ID, turn ID, terminal state, and response or error. The child's output goes into JSON, and the parent is asked to summarize and integrate it per the original request. Do not resend completion logs already delivered. Record the queued result item's ID in the start turn or steer event so a leftover queue item after saving is not resent. When the parent's queue cannot be updated, keep results in `local/subagent-results/` and restore them to the queue during state recovery.
 
-## 実装順と受け入れ条件
+## Implementation order and acceptance criteria
 
-1. **コアと MCP**。偽プロバイダで新規の親スレッドのツール一覧に `spawn_subsession` があり、初回から子を起動できることを確認する。初回ターン保存後・応答前に親の MCP を終了させても子が完了し、別の親からその結果を取得できること、応答喪失でワーカーや呼び出し側が子を停止しないことを確認する。実行記録のみの残存と履歴保存済み・リンク未更新の両方を再現し、後者は親・MCP 終了後も `started` に復旧することを確認する。予約直後・ワーカー起動前に MCP または親ターンが終了した場合は、失敗が記録され、空いた枠で次の子を起動できることを確認する。破損レコードや `.json` ディレクトリは一覧の診断に現れ、新規予約で上限を過小計上しないことを確認する。再送・並行起動でも二重起動や上限超過が起きないことを確認する。子から孫の起動要求は拒否されることを確認する。 [既存のキュー実行テスト](../internal/app/queue_test.go)
-   - 親と MCP が動作中にワーカーのプロセス起動を失敗させる。直後に予約枠が戻り、同じ要求の再送には同じ子 ID と失敗が返り、別の要求は起動できることを確認する。
-   - ワーカー起動前に、予約中の子を通常の UI・CLI 経路から開始できないことを確認する。復旧時は予約した ID に一致する先頭ターンだけを `started` に戻し、異なる ID のターンは診断に出ることを確認する。
-2. **macOS**。既定の折りたたみ、検索や承認からの移動、親の会話からの遷移を確認する。ワーカーの承認と停止、停止後の再開、ログ閲覧、子への追加指示まで実機で通す。
-3. **プロバイダ間の確認**。有効な各プロバイダで MCP のツール一覧・起動・待機を通し、子の権限設定がハンドオフの変換結果と一致することを確認する。同一プロバイダでの継承、別プロバイダへの読み取り専用モードの変換、通常設定への切り替えを対象とする。旧コアと別マシンでも、同じ子の履歴が通常のスレッドとして開けることを確認する。
+1. **Core and MCP**. With the fake provider, confirm a new parent thread lists `spawn_subsession` and can launch a child from the first turn. Confirm that ending the parent's MCP after the first turn is saved but before the response still lets the child complete, that another parent can fetch its result, and that a lost response does not stop the child from the worker or caller side. Reproduce both a leftover run record only and saved history with an unupdated link, and confirm the latter recovers to `started` even after the parent and MCP have ended. Confirm that when the MCP or the parent turn ends right after reservation and before worker launch, the failure is recorded and the freed slot can launch the next child. Confirm corrupt records and `.json` directories show up in list diagnostics and do not undercount the limit for new reservations. Confirm resends and concurrent launches cause no double launch or limit overrun. Confirm a child's request to launch a grandchild is rejected. [Existing queue execution tests](../internal/app/queue_test.go)
+   - While the parent and MCP are running, make the worker's process launch fail. Confirm the reserved slot is freed immediately, a resend of the same request returns the same child ID with the failure, and a different request can still launch.
+   - Confirm that before the worker launches, a reserved child cannot be started through the normal UI or CLI paths. On recovery, confirm only head turns matching the reserved IDs return to `started`, and turns with different IDs show up in diagnostics.
+2. **macOS**. Verify the default collapse, navigation from search and approvals, and transitions from the parent conversation. On a real machine, exercise worker approvals and stops, resume after stop, log viewing, and additional instructions to the child.
+3. **Cross-provider verification**. With each valid provider, pass the MCP tool listing, launch, and wait, and confirm the child's permission settings match the handoff conversion. Cover inheritance within a provider, conversion of read-only modes to a different provider, and fallback to normal settings. On the old core and another machine, confirm the same child's history opens as a regular thread.

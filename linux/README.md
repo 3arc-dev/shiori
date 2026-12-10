@@ -1,3 +1,3 @@
 # Linux
 
-Linux デスクトップ版は初回リリース後に開発予定。設計の記録は [Go 移行設計](../docs/go-rewrite-design.md) を参照。
+The Linux desktop app is planned for development after the initial release. See the [Go migration design](../docs/go-rewrite-design.md).

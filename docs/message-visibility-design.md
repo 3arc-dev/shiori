@@ -1,245 +1,226 @@
-# メッセージ表示の視認性改善設計
+# Conversation message readability
 
-## 1. 目的と方針
+## 1. Goals and design principles
 
-shiori（macOS アプリ）の会話メッセージ領域について、Codex（Codex Remote / デスクトップアプリ）および Antigravity（Antigravity App / `agy`）の画面と比較して不足している視認性機能を整理し、段階的な改善設計を定める。
+This design compares the Shiori macOS conversation view with Codex Remote and the Codex desktop app, and with the Antigravity app and its `agy` provider. It sets out a staged plan for making conversations easier to read. The baseline below reflects the implementation when the plan was written.
 
-### 設計原則
+### Design principles
 
-- **読む負担を減らす改善を優先する**: 主要ハーネスに共通し、長文回答・コード・変更ファイル・進行停止理由のスキャン負荷を下げる機能を優先する（[LEARNING.md](../LEARNING.md)）。
-- **履歴・同期の後方互換と容量予算を守る**: [internal/state/history.go](../internal/state/history.go#L446-L480) の `validEvent` が許容する `type`・必須フィールド、および [docs/go-rewrite-design.md](go-rewrite-design.md#L59-L73) の同期規約（不変バッチ追記・構造化パス項目に絶対パスを保存しない・ソケット詳細応答 64 MiB 上限 [protocol.go](../internal/socketapi/protocol.go#L73-L90)）を厳守する。初回は履歴スキーマを拡張せず、既存データからの派生表示を優先する。
-- **依存と複雑さを最小限に保つ**: レンダリング基盤は既存の AppKit（`NSTextView`）+ SwiftUI を維持し、SwiftPM 外部依存を追加しない。純関数ロジックは `ShioriCore` に切り出してテスト可能にする。
-- **既存の強みを壊さない**: 複数段落・リスト項目をまたぐテキスト選択（commit `a0493b9`）、リンクホバーの QuickLook / Web プレビュー（[MarkdownLinkText.swift](../macos/Sources/ShioriApp/MarkdownLinkText.swift)）、フォントサイズ設定連動（[ShioriApp.swift](../macos/Sources/ShioriApp/ShioriApp.swift)）、インデント付きコードブロックと 15 秒フラッシュ境界で分断されたフェンスの結合（commit `703ff9a`, `b2f9457`）、承認待ち・`crit` レビュー待ち導線を維持する。
+- **Make long conversations easier to scan.** Prioritize improvements that apply across the major agent harnesses and help readers find relevant parts of long answers, code, changed files, and reasons a run is blocked.
+- **Preserve history compatibility and size limits.** Follow the event types and required fields accepted by `validEvent` and the synchronization rules for immutable append-only batches and relative structured paths. Keep detail responses within the 64 MiB socket limit. The first release derives views from existing data and leaves the history schema unchanged. [History validation](../internal/state/history.go) · [State and sync](go-rewrite-design.md#3-state-and-sync) · [Socket protocol](../internal/socketapi/protocol.go)
+- **Keep dependencies and complexity low.** Retain AppKit (`NSTextView`) and SwiftUI for rendering. Keep SwiftPM free of external dependencies and put pure functions in `ShioriCore` so they can be tested independently.
+- **Preserve existing interactions.** Keep text selection across paragraphs and list items, Quick Look and web previews on link hover, and the font size preference. Retain support for indented code blocks and for rejoining fences split at the 15-second flush boundary. Keep pending approvals and `crit` reviews visible. [Link rendering](../macos/Sources/ShioriApp/MarkdownLinkText.swift) · [App settings](../macos/Sources/ShioriApp/ShioriApp.swift)
 
-### 対象外（Non-Goals）
+### Out of scope
 
-- `WKWebView` への全面置き換え（表・コード・本文をまたぐ選択や検索が必須になり、ネイティブ試作で満たせない場合にのみ再評価する）。
-- チャット内からの行単位 Diff Accept / Reject 編集機能（shiori はスレッド管理・承認ハブであり IDE ではない）。
-- 多言語シンタックスハイライト（初回はコード背景と `diff` / `patch` の行装飾まで。必要になった時点で頻出言語とコード量を見て再選定する）。
-- Mermaid 図の描画、Markdown 内インライン画像レンダリング、Linux GTK UI・旧 Web UI（[src/ui.ts](../src/ui.ts)）への同時反映。
+- A full switch to `WKWebView`. Revisit it only if selection or search across tables, code, and prose becomes essential and a native prototype cannot meet the requirement.
+- Accepting or rejecting individual diff lines from the conversation. Shiori manages threads and approvals.
+- General syntax highlighting in the first phase. The initial scope covers a distinct code background and line styling for `diff` and `patch`. Revisit language coverage based on common languages and code volume.
+- Rendering Mermaid diagrams or inline Markdown images, or rolling out the changes to the Linux GTK and legacy web UIs at the same time. [Legacy web UI](../src/ui.ts)
 
 ---
 
-## 2. 現行実装の課題（Codex / Antigravity との差分）
+## 2. Baseline comparison with Codex and Antigravity
 
-比較対象: **Codex**（Codex Remote / macOS アプリの会話・変更レビュー画面）および **Antigravity**（Antigravity App のチャット・Review Pane）。
+The comparison covers the conversation and change review views in Codex Remote and the Codex macOS app, and the chat and Review Pane in Antigravity.
 
-| 領域 | Codex / Antigravity | 現行 shiori の状態 | 該当箇所 |
+| Area | Codex / Antigravity | Shiori baseline | Source |
 | --- | --- | --- | --- |
-| 見出し・引用・リストの階層 | 見出し前余白・引用左バー・詰まったリスト間隔 | 見出し前余白 0・引用は色と字下げのみ・リストも段落と同じ 12pt 間隔 | [MarkdownLinkText.swift](../macos/Sources/ShioriApp/MarkdownLinkText.swift#L51-L76) |
-| インラインコード | 背景ピルで本文から分離 | 等幅フォント切替のみで背景なし | [MarkdownLinkText.swift](../macos/Sources/ShioriApp/MarkdownLinkText.swift#L117-L120) |
-| コードブロック | 会話面と別背景・diff 赤緑装飾 | 単色等幅・会話面と同色 (`textBackgroundColor`) | [ContentView.swift](../macos/Sources/ShioriApp/ContentView.swift#L2427-L2485) |
-| GFM テーブル・水平線 (`---`) | 罫線付き表・区切り線を描画 | `markdownParagraphs` の `default: return nil` で**同ブロック内の見出し・箇条書き等のブロック書式を失う**（`.inlineOnlyPreservingWhitespace` に落ちる） | [ContentView.swift](../macos/Sources/ShioriApp/ContentView.swift#L2314-L2357), [MarkdownLinkText.swift](../macos/Sources/ShioriApp/MarkdownLinkText.swift#L43-L48) |
-| 変更ファイル要約 & ツール詳細 | 完了ターンの変更ファイル一覧から詳細へ進める・コマンド/ファイル要約・patch 差分 | 全種別 `name [status]` + 生 JSON ダンプ（出力高さ上限なし）。ACP の部分 `tool_call_update` で完了時に `title`/`rawInput` が消える | [ContentView.swift](../macos/Sources/ShioriApp/ContentView.swift#L2201-L2222), [acp.go](../internal/app/acp.go#L673-L705) |
-| 進行停止理由 & 思考 (Thought) | 人が対応すべき状態を最前面に出し、思考は独立折りたたみ・Markdown 解釈 | 承認待ち・`crit` 待ちの導線はあるが、思考は「アクティビティ」内に素の等幅テキストで埋没 | [ContentView.swift](../macos/Sources/ShioriApp/ContentView.swift#L1715-L1854), [ContentView.swift](../macos/Sources/ShioriApp/ContentView.swift#L2052-L2060) |
-| 回答操作・探索 | 末尾コピーボタン・使用量/変更概要・会話内検索 | コピーは回答先頭のみ、`⌘F` はサイドバー検索専用 | [ContentView.swift](../macos/Sources/ShioriApp/ContentView.swift#L1949-L1971), [ShioriApp.swift](../macos/Sources/ShioriApp/ShioriApp.swift#L116-L122) |
-| 実行中の再描画と選択維持 | 展開状態と選択範囲を維持 | 約 1 秒間隔の詳細ポーリングで `.id(turnRenderIdentity)` が変わるたび `TurnCardView` 全体を再生成。同一 `NSTextView` への `setAttributedString` でも選択が末尾カーソルへ外れる | [ContentView.swift](../macos/Sources/ShioriApp/ContentView.swift#L872-L873), [AppStore.swift](../macos/Sources/ShioriApp/AppStore.swift#L1936-L1948), [MarkdownLinkText.swift](../macos/Sources/ShioriApp/MarkdownLinkText.swift#L153-L158) |
+| Heading, quote, and list hierarchy | Space before headings, a rule alongside quotes, and tight list spacing | No extra space before headings. Quotes use color and indentation. List items have the same 12 pt spacing as paragraphs. | [MarkdownLinkText.swift](../macos/Sources/ShioriApp/MarkdownLinkText.swift) |
+| Inline code | A rounded background separates code from prose. | Inline code changes to a monospaced font and keeps the prose background. | [MarkdownLinkText.swift](../macos/Sources/ShioriApp/MarkdownLinkText.swift) |
+| Code blocks | A distinct background, with red and green diff styling | Uniform monospaced text on the conversation background (`textBackgroundColor`) | [ContentView.swift](../macos/Sources/ShioriApp/ContentView.swift) |
+| GFM tables and thematic breaks (`---`) | Bordered tables and horizontal rules | The `default: return nil` branch in `markdownParagraphs` falls back to `.inlineOnlyPreservingWhitespace`, losing block formatting such as headings and lists elsewhere in the same fragment. | [ContentView.swift](../macos/Sources/ShioriApp/ContentView.swift) · [MarkdownLinkText.swift](../macos/Sources/ShioriApp/MarkdownLinkText.swift) |
+| Changed files and tool details | A list of changed files for completed turns, with access to details, command and file summaries, and patch diffs | Every tool uses `name [status]` and raw JSON, with no output height limit. A partial ACP `tool_call_update` can lose `title` and `rawInput` at completion. | [ContentView.swift](../macos/Sources/ShioriApp/ContentView.swift) · [acp.go](../internal/app/acp.go) |
+| Blocked runs and agent thoughts | States that require user action are prominent. Thoughts appear in a separate collapsible section with Markdown rendering. | Pending approvals and `crit` reviews have dedicated controls. Thoughts appear as plain monospaced text inside Activity. | [ContentView.swift](../macos/Sources/ShioriApp/ContentView.swift) |
+| Answer actions and search | A copy button at the end of the answer, usage or change summaries, and in-conversation search | The copy button is at the start of the answer. `⌘F` opens sidebar search only. | [ContentView.swift](../macos/Sources/ShioriApp/ContentView.swift) · [ShioriApp.swift](../macos/Sources/ShioriApp/ShioriApp.swift) |
+| Live updates and selection | Expanded sections and text selection survive updates. | Detail polling runs about once per second and recreates the whole `TurnCardView` whenever `.id(turnRenderIdentity)` changes. Calling `setAttributedString` on the same `NSTextView` also collapses selection to a caret at the end. | [ContentView.swift](../macos/Sources/ShioriApp/ContentView.swift) · [AppStore.swift](../macos/Sources/ShioriApp/AppStore.swift) · [MarkdownLinkText.swift](../macos/Sources/ShioriApp/MarkdownLinkText.swift) |
 
 ---
 
-## 3. 段階実装計画（改訂版）
+## 3. Implementation phases
 
-変更リスクを切り分け、既存描画と既存履歴で即効性の高い改善を先行する。`.id(turnRenderIdentity)` の撤去は独立ステップとして検証する。
+Start with improvements that fit the existing renderer and history data. Verify the removal of `.id(turnRenderIdentity)` independently.
 
-- **フェーズ 1（先行・安全・即効性高）**:
-  1. 単一 `LinkTextView` を維持したままのタイポグラフィ/余白改善（見出し前余白、リスト間隔、引用左バー、インラインコード背景ピル、水平線の区切り段落描画）。表を含む断片は現行の全体フォールバックを維持する。
-  2. `CodeBlockCard` の背景コントラスト分離 + `diff` / `patch` 行装飾。
-  3. 回答末尾のコピーボタン（既定は現行と同じ全回答テキストの生 Markdown）・ターン要約（取得できた変更/編集対象ファイル一覧［テキスト表示］・失敗ツール・使用量）・フォントサイズ統一。
-  4. 既存データからのツール要約表示（アイコン・コマンド/対象ファイル名・出力高さ制限・patch 差分表示）＋前提となる ACP `tool_call_update` 部分更新マージ修正（イミュータブルなイベント組み立て・構造化パス相対化・保存量計測を含む）。
-- **フェーズ 2（独立ステップ: 実行中 UI 安定化 + 思考・進行表示）**:
-  1. `.id(turnRenderIdentity)` の撤去と `LinkTextView` の選択範囲維持・ホバー再評価（実 `ScrollView` + `LazyVStack` + `AppStore` 経路で独立検証）。
-  2. 思考（Thought）の独立折りたたみ＋Markdown 解釈、進行停止理由を最優先にした実行中バナー拡張、既存 agy `plan` raw 通知からの最新チェックリスト表示。
-- **フェーズ 3（仕様化してから着手する後続機能）**:
-  1. 独立ブロック（GFM テーブル・水平線・Alert）の描画（共有参照リンク定義の解決と選択可能範囲の仕様を前提とする）。
-  2. 初出順アクティビティのグループ化（連続 read/search 集約）および、プロバイダが明示区分を持つ場合の最終回答・挿入表示。
-  3. 会話内検索（会話表示中は `⌘F` を会話内検索、`⇧⌘F` をスレッド検索）。
-  4. バッククォート内ファイルパスの自動リンク（作業ルート境界・シンボリックリンク検証付き）。
-
----
-
-## 4. フェーズ 1 詳細設計: 既存描画と既存データで即効性を上げる
-
-### 4.1 タイポグラフィ階層と水平線の区切り段落（単一 `LinkTextView` 維持）
-
-フェンスコードブロック以外の本文は現行どおり非コード断片ごとに一括パースして単一の `LinkTextView`（`NSTextView`）に渡し、**複数段落をまたぐドラッグ選択と参照リンク解決（`[label][ref]` + `[ref]: url`）を一切壊さない**。
-
-- **見出し（H1〜H6）**:
-  - サイズを 3 段階（H1: `title2` bold、H2: `title3` semibold、H3+: `headline` semibold）に整理する。
-  - 先頭段落以外の見出しに `paragraphSpacingBefore`（H1/H2: 18pt、H3+: 14pt、フォントサイズ連動）を入れ、見出し直後の `paragraphSpacing` は 6pt にして後続本文とのまとまりを作る。
-- **リスト**:
-  - 連続するリスト項目間の `paragraphSpacing` を 4pt（フォントサイズ連動）に詰め、リスト末尾のみ 12pt とする。
-  - タスクリスト（`- [ ]` / `- [x]`）はマーカーを `☐` / `☑` として描画する。
-- **引用（Blockquote）**:
-  - `LinkTextView` の背景描画フック（`drawBackground(in:)`）で、引用段落の左端に 3pt の縦アクセントバーを描画し、左インデントを 14pt とする。
-- **インラインコード（`` `code` ``）**:
-  - 等幅フォントを本文比 0.92 倍にし、カスタム属性キー（例: `.shioriInlineCode`）を付与して `drawBackground(in:)` で角丸の薄い背景ピル（ライト: 黒 6%、ダーク: 白 10% 相当）をテキスト選択の下に描く。
-- **水平線と表の扱い（フェーズ 1 の保証範囲）**:
-  - 現行 `markdownParagraphs`（[ContentView.swift](../macos/Sources/ShioriApp/ContentView.swift#L2314-L2357)）は `table` や `thematicBreak` が 1 箇所あるだけで `return nil` し、`.inlineOnlyPreservingWhitespace` へ落ちて同じ断片内の見出し・箇条書き等のブロック書式を失う。
-  - Foundation の実測では、原文位置属性を有効にしても表の区切り行と空セルのみの行は `PresentationIntent` run に現れず、水平線には原文位置が付かない（`⸻` のみ）。
-  - そのためフェーズ 1 では、**水平線（`thematicBreak`）を同じ `LinkTextView` 内の区切り段落として描画する**ところまで対応し、既知の段落は一括パース済みのリンク属性をそのまま引き継ぐ。**表を含む断片は当面、現行の全体フォールバック（`.inlineOnlyPreservingWhitespace`）を維持**し、表の局所原文復元・ネイティブ描画は §6.1 へ移す。
-
-### 4.2 コードブロックの背景分離と `diff` / `patch` 装飾（`CodeBlockCard`）
-
-- **背景コントラスト**: カード本文の背景を会話面（`.textBackgroundColor`）から分離する（ライト/ダーク両対応の微妙な面差、例: `Color.primary.opacity(0.035)`）。
-- **`diff` / `patch` 言語専用装飾**:
-  - 言語が `diff` / `patch` のとき、`+` 行（`+++` 除外）を薄い緑背景＋緑文字、`-` 行（`---` 除外）を薄い赤背景＋赤文字、`@@ ... @@` をアクセント色で描画する。
-  - 一般言語の多言語シンタックスハイライトはフェーズ 1 では導入しない（依存ゼロ・低保守負荷を維持）。
-
-### 4.3 回答末尾コピー・ターン単位の変更ファイル要約・メタ情報
-
-- **回答末尾のコピーボタン**:
-  - 回答末尾にコピーボタンを配置する（長文で先頭まで戻る手間をなくす）。
-  - 既定のコピー対象は現行と同じ **ターン内の全回答テキスト（生 Markdown）** とし、途中発言を取りこぼさない。
-- **ターン単位の変更/編集対象ファイル一覧と失敗の可視化**:
-  - 個々のツールを展開せずに全体像を把握できるよう、ターン単位で「取得できた変更/編集対象ファイル一覧」と「失敗ツール」のコンパクトなサマリを表示する。
-  - **抽出元と成功条件**:
-    - **Codex**: 完了（`status == "completed"`）した `file_change` の構造化 `path`（App Server の `input` 配列直下と旧 JSONL の `input.changes` 配列の両経路に対応）。
-    - **ACP（agy）**: 完了したツールのうち、`input.Path`（大文字キー含む）に加えて `Target` / `Replacement` / `Content` などの編集根拠があるもののみを「**編集対象**」として抽出する（`Path` 単独は読取ツールにも出るため対象外。既存の `toolFileURLs` は大文字 `Path` 非対応かつ絶対パス直開きのため流用しない）。
-    - 失敗・処理中のツールは成功済み変更（編集対象）の件数から外し、失敗は別途失敗バッジで示す。既存履歴で入力が欠ける場合は取得できた分だけ表示する。
-  - **重複排除とリンク有無**:
-    - パスで重複排除してから表示名に変換する。
-    - **フェーズ 1 の一覧は全件テキスト表示とする**（誤って作業ルート外や同期元の同名別ファイルを開くリスクを防ぐ）。後続でファイルを開く導線を追加する場合は、空の `cwd`・同期元の絶対パス・`..`・シンボリックリンクによるルート外解決・同期先の別チェックアウトを §6.4 と同じ基準で検証する。
-- **メタ情報の正確な表記**:
-  - `Turn` には確定終了時刻がないため、所要時間は計測値が存在する場合にのみ表示する。
-  - `usage` はプロバイダによってコンテキスト使用量も表すため、一律に「ターン消費トークン」とは表記せず、既存の `UsageSummary.displayText`（「使用量 ...」）の意味を保つ。
-- **フォントサイズ統一**:
-  - `turnDateDividerLabel`、`handoffLinkRows`、`ToolFileView` 等で `.font(...)` 直指定になっている箇所を `.shioriFont(...)` へ統一する。
-
-### 4.4 ACP 部分更新マージ修正とツール呼び出し要約表示
-
-#### 前提修正: ACP `tool_call_update` の部分更新マージ（Go コア）
-
-- [internal/app/acp.go](../internal/app/acp.go#L673-L705) は `tool_call` / `tool_call_update` の通知ごとに `domain.Event` を丸ごと作り直しているため、`status` だけの完了通知で `title` や `rawInput` が消える。
-- また `eventBuffer.clear()`（[run.go](../internal/app/run.go#L345-L348)）は `pending` を消しつつ ID と `startedAt` を維持する一方、`uiRun.publish`（[ui.go](../internal/app/ui.go#L651-L659)）はイベント配列のみコピーして `Value` map を共有する。マージ用の map をそのまま公開して後続通知で書き換えると、UI が参照中のスナップショットやメモリ上の履歴が破壊される。
-- 以下のマージ契約で実装する:
-  1. **ターン内状態とイミュータブル公開**: `acpTurn` に `toolCallId` ごとの内部状態マップを持ち、通知ごとに**新しい `domain.Event`（および入出力のディープコピー/不変値）を組み立てて** `t.add("agy:"+id, ...)` へ渡す。公開済みの `domain.Event` とネスト済み入出力は以後に変更しない。
-  2. **フィールド別マージ規則**:
-     - `title`: キー省略・`null`・空文字は前値保持（未設定時は `"tool"`）。非空文字列で置換。
-     - `status`: キー省略・`null`・空文字は前値保持（初回未設定時は `tool_call` が `"pending"`、`tool_call_update` が `"running"`）。
-     - `rawInput`: キー省略・`null` は前値保持。オブジェクト受信時はフィールド単位で上書きマージ（非オブジェクト受信時は値ごと置換）。
-     - `rawOutput` と `content`: **別々の内部フィールドとして保持**する。`rawOutput` はキー省略で前値保持・明示 `null` でクリア。`content` はキー省略で前値保持・明示 `null` または空配列 `[]` で置換クリア。最終的に公開する `output` は「`rawOutput` が非 nil なら `rawOutput`、そうでなければ保持中の `content` からテキスト抽出」の優先順で固定する。
-  3. **構造化パスの正規化（絶対パス規約）**: マージにより完了通知にも `rawInput.Path` 等が残るようになるため、§1 の規約に従い ACP の既知の構造化パス項目（`Path` / `path` / `file_path` 等）は保存時に作業ルート内を相対パス化し、作業ルート外は構造化パスから除いて表示名のみにする。
-  4. **保存量の計測**: 形式互換は維持されるが、flush をまたぐと大きな出力が複数バッチに残るため、フェーズ 1 のテストで flush またぎ時のバッチ保存量と詳細応答サイズを実測する。
-
-#### 既存データからのツール要約表示（`ShioriCore` 純関数）
-
-`summarizeToolEvent(_ event: AgentEventItem, cwd: String) -> ToolPresentation` を `ShioriCore` に追加する。履歴スキーマは変更せず、既存の `name`・`status`・`input`・`output` で判定できる範囲に絞って派生表示する（ACP の `kind` は現行イベントから Swift へ届かないため、フェーズ 1 では前提にしない）。
-
-- **行見出し（折りたたみ時）**:
-  - 種別アイコン（コマンド / 編集 / 読取 / 検索 / MCP / その他）＋ 1 行要約（コマンド文字列または対象ファイル名）＋ 成否アイコン（実行中スピナー / チェック / エラー）。
-- **展開時コンテンツ**:
-  - **コマンド**: コマンド行表示＋出力領域に最大高さ（例: 320pt）の縦横スクロールとコピーボタン。
-  - **patch がある編集（例: Codex `file_change` の unified diff）**: `kind` と実際の patch 形式（ハンクヘッダ等）を確認のうえ、unified diff の場合のみ赤/緑の差分行表示＋取得できた `+N / -M`（最大高さ 360pt スクロール）。追加・削除時にファイル全文が入るケースは差分行と混同しない。
-  - **patch が無い編集要求（例: agy の `Target` / `Replacement` / `Content`）**: 「編集要求の要約」として置換前/置換後または作成内容を見やすく表示し、確定変更行数や適用済み結果と誤認させない。
-  - **生 JSON**: 必要なときだけ確認できるよう下部のサブ折りたたみへ退避。
+- **Phase 1. Formatting and summaries using existing data**
+  1. Keep a single `LinkTextView` for each non-code fragment. Improve heading spacing, list spacing, quote rules, inline code backgrounds, and separator paragraphs for thematic breaks. Fragments containing tables retain the existing whole-fragment fallback.
+  2. Give `CodeBlockCard` a distinct background and style individual lines in `diff` and `patch` blocks.
+  3. Add a copy button at the end of the answer. Keep the existing default of copying all answer text as raw Markdown. Show a turn summary with the available changed files or edit targets as plain text, failed tools, and usage. Apply the font size preference consistently.
+  4. Derive tool summaries from existing data, with icons, command lines or target files, bounded output height, and patch diffs. First fix partial ACP `tool_call_update` merging, including immutable event construction, normalization of structured paths, and measurement of history batch sizes.
+- **Phase 2. Stable live updates, thoughts, and progress**
+  1. Remove `.id(turnRenderIdentity)`, preserve `LinkTextView` selection, and reevaluate hover after updates. Verify this independently through the real `ScrollView`, `LazyVStack`, and `AppStore` update path.
+  2. Give thoughts their own collapsible Markdown view. Make reasons a run is blocked the priority of the running banner and show the latest checklist from existing raw agy `plan` notifications.
+- **Phase 3. Follow-up features that require a design**
+  1. Render standalone GFM tables, thematic breaks, and alerts once shared reference links and selection boundaries are defined.
+  2. Group consecutive read and search operations in order of first appearance. Show interim and final response segments separately when the provider distinguishes them explicitly.
+  3. Search within a conversation using `⌘F` and use `⇧⌘F` for thread search while a conversation is open.
+  4. Automatically link file paths in backticks after checking the workspace boundary and resolving symlinks.
 
 ---
 
-## 5. フェーズ 2 詳細設計: 実行中 UI 安定化・思考・進行状態
+## 4. Phase 1 design
 
-### 5.1 `.id(turnRenderIdentity)` 撤去の独立検証（案 A）
+### 4.1 Typography and thematic breaks in one LinkTextView
 
-#### 現行の挙動と落とし穴
+For text outside fenced code blocks, continue to parse each non-code fragment as a whole and pass it to a single `LinkTextView` (`NSTextView`). Preserve drag selection across paragraphs and reference link resolution (`[label][ref]` with `[ref]: url`).
 
-- macOS アプリは実行中の詳細を約 1 秒間隔でポーリングし（[AppStore.swift](../macos/Sources/ShioriApp/AppStore.swift#L1936-L1948)）、描画用 ID が変わるたびに `.id(turnRenderIdentity(turn))` により `TurnCardView` 全体を再生成している。
-- 一方、[MarkdownLinkText.swift](../macos/Sources/ShioriApp/MarkdownLinkText.swift#L153-L158) の `updateNSView` はすでに `invalidateIntrinsicContentSize()` を呼んでおり、イベント行の `ForEach` もすでに `\.offset` をキーに、`AgentEventItem.==` も UUID を除外している（[Models.swift](../macos/Sources/ShioriCore/Models.swift#L736-L760)）。
-- ただし AppKit の実測で、**同じ `NSTextView` に `setAttributedString` で追記差し替えを行うと、テキスト選択範囲が末尾カーソルへ外れる** ことが判明している。また `updateNSView` がホバーを無条件キャンセルするため、更新後にリンク上へカーソルが残る場合の再評価も必要になる。
+- **Headings (H1 to H6)**
+  - Use three size tiers. Set H1 to bold `title2`, H2 to semibold `title3`, and H3 and lower to semibold `headline`.
+  - Add `paragraphSpacingBefore` to headings after the first paragraph. Use 18 pt for H1 and H2 and 14 pt for H3 and lower, scaled to the configured font size. Set `paragraphSpacing` to 6 pt after each heading to keep it visually connected to the text that follows.
+- **Lists**
+  - Set `paragraphSpacing` to 4 pt between consecutive items and 12 pt after the last item. Scale the 4 pt spacing to the configured font size.
+  - Render task list markers (`- [ ]` and `- [x]`) as `☐` and `☑`.
+- **Blockquotes**
+  - In `LinkTextView.drawBackground(in:)`, draw a 3 pt vertical accent rule at the left edge of each quoted paragraph and set the left indent to 14 pt.
+- **Inline code**
+  - Use a monospaced font at 0.92 times the prose size. Set a custom attribute such as `.shioriInlineCode` and draw a subtle rounded background beneath the selection in `drawBackground(in:)`. Use the equivalent of 6% black in light mode and 10% white in dark mode.
+- **Thematic breaks and tables in Phase 1**
+  - At baseline, `markdownParagraphs` returns `nil` for fragments with a `table` or `thematicBreak`. The `.inlineOnlyPreservingWhitespace` fallback loses headings, lists, and other block formatting in that fragment. [ContentView.swift](../macos/Sources/ShioriApp/ContentView.swift)
+  - Foundation measurements showed that even with source position attributes enabled, table delimiter rows and rows of empty cells are absent from the `PresentationIntent` runs. The thematic break appears as `⸻` with no source position.
+  - Render a `thematicBreak` as a separator paragraph within the same `LinkTextView`, keeping the link attributes already parsed for recognized paragraphs. Fragments containing a table continue to use the whole-fragment `.inlineOnlyPreservingWhitespace` fallback. Recovery of the original table text and native table rendering are covered by [Section 6.1](#61-standalone-markdown-blocks).
 
-#### 修正方針
+### 4.2 Code block backgrounds and diff styling
 
-- `.id(turnRenderIdentity)` 撤去は他の見た目変更と混ぜず、独立した変更として実施する。
-- `LinkTextRepresentable.updateNSView` を強化する:
-  1. 差し替え前に `selectedRange` と選択中文字列を取得し、新しい `NSAttributedString` の同一位置に同一文字列が存在すれば `setSelectedRange` で選択を復元する。
-  2. 更新後にウィンドウ内の現在マウス位置でリンクホバーを再評価する。
-- 展開状態の親リフト（案 B）は、画面外スクロール後に戻ったときの展開保持が必要になった場合に絞る。再描画漏れが局所的に再現した場合は、`TurnCardView` 全体ではなく問題のビューのみ再生成対象を絞る。
+- Give the body of `CodeBlockCard` a subtle background distinct from the conversation surface (`.textBackgroundColor`) in both light and dark mode, for example `Color.primary.opacity(0.035)`.
+- In `diff` and `patch` blocks, use a pale green background with green text for addition lines beginning with `+` and a pale red background with red text for removal lines beginning with `-`. Treat `+++` and `---` file headers separately from changed lines. Use the accent color for `@@ ... @@` hunk headers.
+- Limit Phase 1 to diff and patch styling to keep the implementation dependency-free and easy to maintain.
 
-### 5.2 進行停止理由の優先表示と、思考・Plan の可視化
+### 4.3 Copying answers and summarizing turns
 
-- **進行停止理由を最優先に表示**:
-  - 承認待ち（`PermissionRequestsView`）および `crit` レビュー待ち（`RunningStatusBanner`）など、**次に人が対応すべき状態**を最優先の導線として維持・強調する。
-  - `RunningStatusBanner` はすでに実行中コマンドと経過時間を表示しているため、その経路を活かし、ツール実行がない思考中フェーズに限って最新の思考要約（見出しまたは末尾 1 行）を補助表示する。
-- **思考（Thought）の独立表示**:
-  - 「アクティビティ」から分離し、独立した折りたたみブロックにする。中身は控えめなセカンダリ色の `MarkdownTextView` で描画し、見出し・箇条書きを読めるようにする。
-- **既存 agy `plan` 通知からのチェックリスト表示**:
-  - agy ACP の `sessionUpdate: "plan"` は現在も [acp.go](../internal/app/acp.go#L705-L707) の `default` 経由で `raw` 履歴に保存されている。履歴スキーマを変えず、UI 側で既存の `raw` イベント（`line` ルート直下に `sessionUpdate` がある形に加え、実際に保存される JSON-RPC の `params.update` 形式）から最新の `plan` エントリを抽出してチェックリスト表示し、`otherRaw` から除外する。
+- **Copy at the end of the answer.** Keep the copy control within reach for long answers. By default it copies all answer text from the turn as raw Markdown, including interim responses.
+- **Changed files, edit targets, and failures.** Show a compact summary across the turn so readers can scan the available files and failed tools without expanding each tool call.
+  - For Codex, extract structured `path` values from completed `file_change` events (`status == "completed"`). Support both the App Server `input` array and the legacy JSONL `input.changes` array.
+  - For ACP (agy), list a completed tool call as an **edit target** only when its input includes a path, including the uppercase `input.Path` key, and evidence of an edit such as `Target`, `Replacement`, or `Content`. Read tools can also contain `Path`. The existing `toolFileURLs` is unsuitable because it omits uppercase `Path` and opens absolute paths directly.
+  - Exclude failed and running tools from successful change or edit-target counts and show a separate badge for failures. When older history lacks tool input, show the files that can be determined.
+  - Deduplicate by path before generating display names. Show every entry as plain text in Phase 1 to avoid opening a file outside the workspace or a different file with the same path on a synchronized machine. Any future file-opening action needs the checks in [Section 6.4](#64-automatic-links-for-file-paths-in-backticks), including an empty `cwd`, absolute paths from the source machine, `..`, symlinks escaping the workspace, and differing checkouts on the receiving machine.
+- **Accurate metadata.** `Turn` has no definitive finish timestamp, so show elapsed time only when measured. Some providers use `usage` to report context usage. Keep the meaning of the existing `UsageSummary.displayText` label (“Usage …”) across providers.
+- **Consistent font sizes.** Replace direct `.font(...)` calls in places such as `turnDateDividerLabel`, `handoffLinkRows`, and `ToolFileView` with `.shioriFont(...)`.
 
----
+### 4.4 Merging ACP updates and summarizing tool calls
 
-## 6. フェーズ 3 詳細設計: 後続機能と仕様化が必要な領域
+#### Partial tool_call_update merging in the Go core
 
-### 6.1 独立 Markdown ブロック（GFM テーブル・水平線・Alert）
+- At baseline, `tool_call` and `tool_call_update` notifications replace the entire `domain.Event`. A status-only completion notification can therefore discard `title` and `rawInput`. [acp.go](../internal/app/acp.go)
+- `eventBuffer.clear()` drops `pending` while retaining event IDs and `startedAt`. `uiRun.publish` copies the event slice but shares each `Value` map. If published events share the merge map, later notifications can mutate snapshots the UI is reading and corrupt in-memory history. [run.go](../internal/app/run.go) · [ui.go](../internal/app/ui.go)
+- Apply these merge rules.
+  1. **Per-turn state and immutable snapshots.** Keep internal state in `acpTurn`, keyed by `toolCallId`. For every notification, construct a new `domain.Event` with deep-copied or immutable input and output values, then pass it to `t.add("agy:"+id, ...)`. Leave published events and nested values untouched.
+  2. **Field-level merging**
+     - `title` retains its previous value when the key is absent, `null`, or empty, and defaults to `"tool"` when no previous value exists. A nonempty string replaces it.
+     - `status` retains its previous value when the key is absent, `null`, or empty. The initial defaults are `"pending"` for `tool_call` and `"running"` for `tool_call_update`.
+     - `rawInput` retains its previous value when the key is absent or `null`. An object updates the previous value field by field. A non-object value replaces it.
+     - Store `rawOutput` and `content` separately. An absent key preserves either value. An explicit `null` clears `rawOutput`. An explicit `null` or an empty array (`[]`) clears `content`. Publish non-nil `rawOutput` as `output` when available, otherwise extract text from the retained `content`.
+  3. **Normalize structured paths.** Merging retains keys such as `rawInput.Path` through the completion notification. When saving, make known ACP structured path fields such as `Path`, `path`, and `file_path` relative to the workspace root. For paths outside the workspace, drop the structured path and retain only a display name.
+  4. **Measure storage and response sizes.** Merging preserves schema compatibility. Large outputs can persist in multiple batches across flushes, so measure batch bytes and detail response sizes in the Phase 1 tests.
 
-フェーズ 1（単一 `LinkTextView`＋水平線の区切り段落・表の全体フォールバック維持）から、表の局所原文復元またはネイティブ表（`Grid`）・区切り線（`Divider`）・Alert カードへ発展させる際は、以下の事前仕様化を必須とする:
+#### Tool summaries derived in ShioriCore
 
-1. **参照リンク定義の共有**: 分割パース前に文書全体から `[id]: url` 定義を抽出・引き継ぐか、全文パース後の AST から各描画ブロックへ投影し、水平線や表をまたぐ `[結果][ref]` のリンク属性が消えないこと。表の局所原文復元を採る場合も、区切り行・空セルのみの行を含む原文範囲の取得方法とセル内参照リンクのクリック可否を先に定めること。
-2. **境界構文の正確な扱い**: Setext 見出し、リスト内インデント付きフェンス、エスケープされたパイプ（`\|`）を誤判定しないこと。
-3. **選択可能範囲の明文化**: ブロックをまたぐ選択が切れる境界（コードブロック・表・Alert）を利用者にとって自然な単位に限定し、既存のインデント付きフェンス・段落またぎ選択・ファイル/Web リンクテストをすべて通すこと。
+Add the pure function `summarizeToolEvent(_ event: AgentEventItem, cwd: String) -> ToolPresentation` to `ShioriCore`. Derive the view from the existing `name`, `status`, `input`, and `output` fields. Phase 1 cannot rely on ACP `kind` because the current event format does not transmit it to Swift.
 
-### 6.2 初出順アクティビティの整理と、条件付きの時系列表示
-
-- `eventBuffer`（[run.go](../internal/app/run.go#L289-L343)）および履歴再生（[history.go](../internal/state/history.go#L286-L315)）は同一イベント ID を初出位置で上書きするため、`turn.Events` が保持するのは「初出順」であり、ツール完了時点と途中本文の厳密な時系列は復元できない。
-- したがって既存履歴の活動表示は **「初出順の活動」** と定義し、連続する完了済み読取/検索ツールのみコンパクトな 1 行へ集約する。
-- 本文結合は現行の `steer` 区間単位を基本とする。将来的に途中挿入表示や「最終回答のみコピー」を導入する場合も:
-  - 開いたフェンスコードブロックをツール・思考境界で分断しないこと。
-  - 最終回答の区別はプロバイダ側が明示的な属性（例: Codex `phase` 等）を提供する場合に限り、旧履歴や ACP の末尾断片から推定しないこと。
-
-### 6.3 会話内検索とショートカット割り当て
-
-- 会話内検索を実装した時点で、以下のショートカット割り当てへ整理する（[ShioriApp.swift](../macos/Sources/ShioriApp/ShioriApp.swift#L116-L122)）:
-  - 会話を開いているとき: `⌘F` = 会話内検索、`⇧⌘F` = スレッド検索（サイドバー）
-  - 会話を開いていないとき: `⌘F` でもスレッド検索を開く
-- 初回の検索対象は利用者の指示と回答本文に絞り、マッチ箇所へ直接スクロール・ハイライトできるようにする。
-
-### 6.4 バッククォート内ファイルパス自動リンク（安全要件付き後続項目）
-
-- 既存の `markdownLinkTarget` は絶対パスも解決し、Quick Look はシンボリックリンクをたどる（[MarkdownLinkText.swift](../macos/Sources/ShioriApp/MarkdownLinkText.swift#L6-L30), [L348-L352](../macos/Sources/ShioriApp/MarkdownLinkText.swift#L348-L352)）。同期先マシンでは元の `cwd` に対応するローカルプロジェクトが未登録の場合もある。
-- 自動リンクを導入する場合は、**対応付け済みのローカル作業ルートが存在するときのみ有効**とし、`..` およびシンボリックリンクを解決した実体パスが作業ルート配下に収まるファイルだけをリンク対象とする。
-
-### 6.5 Go コア履歴スキーマ拡張の再検討条件
-
-フェーズ 1〜2 は既存データからの派生表示で完結させる。将来、Codex の `plan` スナップショットや構造化 `diff` / `toolKind` を履歴へ保存する場合は、以下すべてを満たすことを前提ゲートとする:
-
-1. **旧コア再生検証**: 新規バッチと後続連番レコードを旧コアの `validEvent` で再生し、停止しないこと（未知 `type`・同一 ID の型変更を禁止）。
-2. **同期量と 64 MiB 応答上限の実測**: 15 秒ごとの不変バッチ確定で各版が `history/` に残る前提で、JSON 化後の増分バイト数と詳細応答サイズ（64 MiB 上限）を計測し、二重保存を避けること。
-3. **構造化パス規約の徹底**: `diff.path`・`locations`・パッチヘッダを含め、新規の構造化パスは作業ルート内の相対パスに限定し、範囲外はリンクなしの純粋な表示名にすること。
+- **Collapsed row.** Show an icon for command, edit, read, search, MCP, or other tools. Include a one-line summary with the command or target filename and a spinner, checkmark, or error icon for status.
+- **Expanded row**
+  - **Commands.** Show the command line and a copy button for output. Allow horizontal and vertical scrolling and cap the output height, for example at 320 pt.
+  - **Edits with a patch.** For cases such as a Codex `file_change`, check the change kind and the format of the patch, including hunk headers. Display red and green lines and any available `+N / -M` counts for unified diffs, with a scrollable area capped at 360 pt. File additions and deletions may include the full file contents, which should be presented accordingly.
+  - **Edit requests without a patch.** Show the before and after text or the content to be created in a summary labeled “Edit request”, including agy requests with `Target`, `Replacement`, or `Content`. Reserve final line counts and applied results for confirmed changes.
+  - **Raw JSON.** Put the raw payload in a separate collapsed section at the bottom.
 
 ---
 
-## 7. 確定方針（レビュー合意事項）
+## 5. Phase 2 design
 
-| 論点 | 確定方針 |
+### 5.1 Verify the removal of the turn render identity independently
+
+#### Baseline behavior
+
+- While a turn runs, the macOS app polls thread details about once per second. `.id(turnRenderIdentity(turn))` recreates the entire `TurnCardView` whenever the render ID changes. [AppStore.swift](../macos/Sources/ShioriApp/AppStore.swift)
+- `updateNSView` already calls `invalidateIntrinsicContentSize()`. The event row `ForEach` already uses `\.offset` as its key, and `AgentEventItem.==` excludes the UUID. [MarkdownLinkText.swift](../macos/Sources/ShioriApp/MarkdownLinkText.swift) · [Models.swift](../macos/Sources/ShioriShared/Models.swift)
+- In AppKit testing, replacing attributed text with an appended version through `setAttributedString` on the same `NSTextView` collapsed the selection to a caret at the end. `updateNSView` also cancels hover on every update, so it must reevaluate hover if the pointer remains over a link.
+
+#### Changes
+
+- Remove `.id(turnRenderIdentity)` in a standalone change so it can be verified independently of other visual updates.
+- Update `LinkTextRepresentable.updateNSView`.
+  1. Capture the `selectedRange` and selected text before replacement. Call `setSelectedRange` if the same text is present at the same location in the new `NSAttributedString`.
+  2. Reevaluate link hover using the current cursor location in the window after the update.
+- Raise expansion state to the parent only if it needs to survive scrolling a view offscreen and back. If a specific view fails to redraw, limit forced recreation to that view.
+
+### 5.2 Prioritize blocked runs and show thoughts and plans
+
+- **Put required user actions first.** Keep states such as a pending approval (`PermissionRequestsView`) or a pending `crit` review (`RunningStatusBanner`) prominent. The running banner already shows the active command and elapsed time. During a thinking phase with no active tool, supplement it with the latest thought heading or its final line.
+- **Give thoughts their own section.** Move thoughts out of Activity into a separate collapsible section. Render the contents using `MarkdownTextView` with secondary text color so headings and lists remain readable without dominating the conversation.
+- **Show a checklist from existing agy plan notifications.** agy ACP notifications with `sessionUpdate: "plan"` already enter history as `raw` events through the default branch. Extract the latest plan from either a top-level `sessionUpdate` in `line` or the persisted JSON-RPC `params.update` shape. Render its checklist and exclude the plan event from `otherRaw`. This uses the existing history schema. [acp.go](../internal/app/acp.go)
+
+---
+
+## 6. Phase 3 design
+
+### 6.1 Standalone Markdown blocks
+
+Phase 1 uses one `LinkTextView`, renders thematic breaks as separator paragraphs, and falls back on whole fragments containing tables. Define the following behavior before recovering the original text of individual tables or adding native `Grid` tables, `Divider` rules, or alert cards.
+
+1. **Share reference link definitions.** Extract `[id]: url` definitions from the whole document before parsing individual fragments, or project each block from the AST after parsing the full document. Keep link attributes for references such as `[Result][ref]` across thematic breaks or tables. If using original table text, first determine how to recover the source range including delimiter rows and rows of empty cells, and whether reference links inside cells are clickable.
+2. **Parse boundary syntax correctly.** Cover Setext headings, indented fences within lists, and escaped pipes (`\|`).
+3. **Define selection boundaries.** Limit where selection ends to natural boundaries such as code blocks, tables, and alerts. Keep the existing tests for indented fences, selection across paragraphs, and file and web links passing.
+
+### 6.2 Activity order and response segments
+
+- `eventBuffer` and history replay replace events with the same ID at the position where each event first appeared. As a result, `turn.Events` preserves first appearance order and cannot establish the exact order of tool completion and interim text. [run.go](../internal/app/run.go) · [history.go](../internal/state/history.go)
+- Define the activity view for existing history as activity in order of first appearance. Combine only consecutive, completed read and search calls into a compact row.
+- Continue joining text by the existing `steer` segments. If later work adds inline interim responses or an action to copy only the final answer, keep any open code fence intact across tool or thought boundaries. Identify the final answer only when the provider supplies an explicit attribute such as Codex `phase`. Legacy history and a final ACP text fragment alone cannot establish that distinction.
+
+### 6.3 Conversation search and shortcuts
+
+- When conversation search is available, assign `⌘F` to conversation search and `⇧⌘F` to sidebar thread search while a conversation is open. Without an open conversation, `⌘F` also opens thread search. [ShioriApp.swift](../macos/Sources/ShioriApp/ShioriApp.swift)
+- Initially search user prompts and response text. Scroll directly to each match and highlight it.
+
+### 6.4 Automatic links for file paths in backticks
+
+- `markdownLinkTarget` resolves absolute paths, and Quick Look follows symlinks. A receiving machine may have no local project mapped to the original `cwd`. [MarkdownLinkText.swift](../macos/Sources/ShioriApp/MarkdownLinkText.swift)
+- Enable automatic linking only when a mapped local workspace root exists. Resolve `..` and symlinks, then link only files whose resolved paths are within that root.
+
+### 6.5 When to revisit the Go history schema
+
+Phases 1 and 2 derive views from existing data. Before persisting new fields such as Codex `plan` snapshots or structured `diff` and `toolKind` data, meet all of these conditions.
+
+1. **Replay with an older core.** Verify that the old `validEvent` accepts the new batches and subsequent sequence records without stopping replay. Use known event types and keep the type for a given event ID stable.
+2. **Measure synchronization cost and response size.** Each immutable batch sealed on the 15-second interval can retain another version in `history/`. Measure the added serialized JSON bytes and resulting detail response sizes against the 64 MiB cap, and avoid duplicate storage.
+3. **Keep structured paths workspace-relative.** Apply this rule to all new structured paths, including `diff.path`, `locations`, and patch headers. For a path outside the workspace, retain only an unlinked display name.
+
+---
+
+## 7. Design decisions
+
+| Topic | Decision |
 | --- | --- |
-| 1. レンダリング基盤 | **AppKit + SwiftUI を維持**。表・コード・本文またぎの選択や検索が必須になり、ネイティブ試作で満たせない場合にのみ `WKWebView` を再評価する |
-| 2. シンタックスハイライト | **初回はコード背景分離＋`diff`/`patch` の行装飾まで**。多言語ハイライト・外部パッケージは保留 |
-| 3. 回答末尾コピーの対象 | **既定は現行と同じターン内の全回答テキスト（生 Markdown）**。プロバイダが最終回答を明示できる場合のみ将来的に個別コピーを追加 |
-| 4. `.id(turnRenderIdentity)` 撤去 | **案 A を独立変更として検証**。案 B（展開状態の親リフト）は画面外から戻ったときの展開保持が必要な場合に限定 |
-| 5. Diff / Plan のデータ源 | **既存データからの派生表示を優先**（Diff は既存 patch から表示時派生、agy の Plan は既存 raw 通知から抽出）。履歴への新規保存は §6.5 のゲートを満たす場合のみ再検討 |
-| 6. 検索ショートカット | 会話内検索の実装時点で、**会話表示中の `⌘F` を会話内検索、`⇧⌘F` をスレッド検索**（会話未表示時は `⌘F` もスレッド検索） |
+| Rendering | Retain AppKit and SwiftUI. Revisit `WKWebView` only if selecting or searching across tables, code, and prose becomes essential and a native prototype cannot meet that requirement. |
+| Syntax highlighting | Start with a distinct code background and line styling for `diff` and `patch`. Defer general highlighting and external packages. |
+| Copying from the end of an answer | Keep the default of copying all answer text in the turn as raw Markdown. Add an action for the final answer only if the provider explicitly identifies it. |
+| Removing `.id(turnRenderIdentity)` | Verify the removal as an independent change. Raise expansion state to the parent only if it must survive scrolling offscreen and back. |
+| Diff and plan data | Derive diffs from existing patches when rendering and extract agy plans from existing raw notifications. Revisit persisting new data only after meeting the conditions in [Section 6.5](#65-when-to-revisit-the-go-history-schema). |
+| Search shortcuts | When conversation search ships, use `⌘F` for it and `⇧⌘F` for thread search while viewing a conversation. With no conversation open, `⌘F` also searches threads. |
 
 ---
 
-## 8. 検証計画
+## 8. Verification
 
-### フェーズ 1 検証
+### Phase 1 verification
 
-- **Go テスト（`go test ./...`）**:
-  - `internal/app`: ACP で `tool_call → status のみ → flush → rawOutput または content のみ → 完了` を通し、ライブ詳細と履歴再生で同一 ID・初出順・`startedAt`・入出力・完了状態が一致すること。
-  - 公開済み `domain.Event` の map・入出力ネストが後続通知で破壊されないこと、`content: []` や `null` のマージ規則どおりに動くこと。
-  - 初回の空入力からコマンドが到着するケース、同一 ID 更新で `commandLoopGuard`（[loop_guard.go](../internal/app/loop_guard.go#L44)）が二重計上しないこと。
-  - 構造化パス項目の作業ルート内相対化（ルート外は構造化パス除外・表示名のみ）と、flush またぎ時のバッチ保存量計測。
-- **Swift テスト（`swift test --package-path macos`）**:
-  - `markdownAttributedText` / `markdownParagraphs`: 見出し前余白、リスト間隔、タスクリスト、インラインコード属性、水平線の区切り段落。同一非コード断片の区切り前後で参照リンクの `.link` 属性と段落またぎ選択が維持されること、表を含む断片が既存どおりフォールバックすること。Setext 見出し・インデント付きフェンス・既存ファイル/Web リンクテストの回帰なし。
-  - `CodeBlockCard`: `diff` / `patch` 行の装飾分類（ハンク内の `+++` / `---` 始まり実データ行の扱いを含む）。
-  - `summarizeToolEvent`: ツール分類、Codex `file_change`（App Server / 旧 JSONL 両経路、追加・削除時のファイル全文と unified diff の識別）、ACP の編集根拠判定（`Target`/`Replacement`/`Content` なし `Path` は読取扱い、`Target`/`Replacement` は編集要求要約）、ターン単位の変更/編集対象一覧（失敗・処理中除外、パス重複排除、全件テキスト表示）と失敗要約。
-- **実画面検証**:
-  - `mise exec -- ruby macos/build_app.rb` でビルドし、ライト/ダーク/文字サイズ 11pt・13pt・18pt で引用バー・コード背景・余白・変更一覧を確認。
+- **Go tests (`go test ./...`)**
+  - In `internal/app`, exercise the sequence from `tool_call` to a status-only update, a flush, an update with only `rawOutput` or `content`, and completion. Verify the same event ID, first appearance order, `startedAt`, input, output, and final status in live details and replayed history.
+  - Verify that later notifications cannot mutate published `domain.Event` maps or nested input and output, and that cases such as `content: []` and `null` follow the merge rules.
+  - Verify that a command may arrive after an empty first input and that `commandLoopGuard` counts an update with the same event ID only once. [loop_guard.go](../internal/app/loop_guard.go)
+  - Verify that structured paths inside the workspace become relative and those outside retain only a display name. Measure the storage footprint of batches across flushes.
+- **Swift tests (`swift test --package-path macos`)**
+  - For `markdownAttributedText` and `markdownParagraphs`, cover heading spacing, list spacing, task lists, inline code attributes, and thematic break paragraphs. Verify that reference link `.link` attributes and selection across paragraphs survive on either side of a break in the same non-code fragment. Check that table fragments still fall back and that existing Setext heading, indented fence, file link, and web link cases still pass.
+  - For `CodeBlockCard`, check `diff` and `patch` line classification, including actual changed lines that start with `+++` or `---` inside hunks.
+  - For `summarizeToolEvent`, cover tool classification, both App Server and legacy JSONL Codex `file_change` events, and detection of unified diffs versus full file content on addition or removal. Verify that ACP `Path` by itself is treated as a read and that edit evidence such as `Target`, `Replacement`, or `Content` yields an edit request summary. Check that the turn summary excludes failed and running tools from its file list, deduplicates by path, displays every entry as plain text, and summarizes failures separately.
+- **Visual verification**
+  - Build with `mise exec -- ruby macos/build_app.rb`. Check quote rules, code backgrounds, spacing, and the file list in light and dark mode at 11 pt, 13 pt, and 18 pt.
 
-### フェーズ 2 検証（`.id(turnRenderIdentity)` 撤去の合格条件）
+### Phase 2 verification
 
-実際の会話スクロール階層（`ScrollView` + `LazyVStack` + `AppStore` 更新経路）で以下をすべて確認する:
+Use the actual conversation scroll hierarchy and update path (`ScrollView`, `LazyVStack`, and `AppStore`) to verify all of these behaviors after removing `.id(turnRenderIdentity)`.
 
-1. **同一ターンの状態遷移**: 本文なし → 初回表示 → 折り返す追記 → 完了 で `LinkTextView` の文字列と高さが欠けずに更新されること。
-2. **選択とホバー**: 追記前後で選択箇所のテキストが変わっていなければ選択範囲が維持され、リンクホバーが更新後の位置で再評価されること。
-3. **スクロール挙動**: 末尾にいる間は追記に追随し、末尾を離れて過去を読んでいる間はスクロール位置を保持すること。
-4. **再レイアウトと再表示**: 画面外スクロールからの再表示、ウィンドウ幅変更、文字サイズ変更で高さ崩れや表示欠けが起きないこと。
-5. **折りたたみ維持**: 追記・ポーリング更新中に展開済みのツール・思考が閉じないこと。
+1. **Updates within one turn.** Text and height in `LinkTextView` update correctly from an empty response through the first render, appended text that wraps, and completion.
+2. **Selection and hover.** Appending text preserves the selection when the selected text is unchanged. Link hover is reevaluated at the pointer's position after the update.
+3. **Scrolling.** The view follows appended text when already at the bottom and preserves scroll position while the user reads earlier content.
+4. **Layout and redisplay.** Returning to views that scrolled offscreen, resizing the window, and changing the font size preserve correct heights and complete rendering.
+5. **Expanded sections.** Open tool and thought sections stay open through appends and polling updates.

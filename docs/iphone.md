@@ -1,0 +1,38 @@
+# iPhone setup
+
+The iPhone app connects to a Mac running Shiori on the same Tailscale network. You need an iPhone with iOS 17 or later, Xcode, XcodeGen, and an Apple development signing identity. Start with the [Mac quickstart](../README.md#quickstart).
+
+## Build and install
+
+1. Join the Mac and iPhone to the same Tailnet. Identify the Mac's Tailscale IP with `tailscale ip -4`.
+2. In the repository root, generate the Xcode project. Replace the placeholder with the Mac's Tailscale address, without its port.
+
+   ```sh
+   SHIORI_IOS_ATS_HOST='<MAC_TAILSCALE_IP>' xcodegen generate --spec ios/project.yml
+   open ios/ShioriIOS.xcodeproj
+   ```
+
+3. Select the `ShioriIOS` target, set your development team under Signing & Capabilities, then build and run on the connected iPhone.
+
+Use the same host for the Xcode build setting and the HTTPS pairing address. The phone validates the Mac's TLS certificate against a pin received during pairing.
+
+## Pair and try a session
+
+1. In Shiori on the Mac, open **Settings** and select the iPhone connection section. Choose the action to show the pairing QR code. The first use enables remote access for the Mac daemon.
+2. In Shiori on the iPhone, open **Settings**, select the QR scanner, then scan and confirm the connection. To pair without using the camera, run `shiori remote pair | cat` on the Mac and enter the resulting URI in the iPhone app.
+3. Open a thread on the phone, or choose a registered project to start a draft.
+
+The QR code and URI contain a short-lived pairing code. Share them only with the device you intend to pair. To view or revoke paired devices, use Mac settings or:
+
+```sh
+shiori remote devices
+shiori remote revoke "$DEVICE_ID"
+```
+
+Remote runs use registered projects and the permission policies configured on the Mac. Enable the per-project remote option if you intend to submit from an iPhone with the provider's inherited permission mode. Keep the daemon and remote access on a trusted Tailnet.
+
+## Optional notifications
+
+Configure an ntfy endpoint in the Mac's iPhone connection settings. Changes take effect at the next daemon start. Approval, completion, and error events can open the corresponding thread in the iPhone app. You can opt into including the project name in the notification.
+
+For the transport, access controls, and RPC contract, see the [remote access design](ios-remote-design.md).

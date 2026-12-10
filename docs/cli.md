@@ -1,0 +1,104 @@
+# CLI and automation
+
+Build the Go CLI from the repository root with `mise exec -- go build -o shiori ./cmd/shiori` (or `go build -o shiori ./cmd/shiori` with Go on PATH). The examples use `shiori` on PATH. Substitute `./shiori` when running from the build directory. To run an agent, install and sign in to its [CLI](configuration.md#providers).
+
+```sh
+shiori projects add --name demo --cwd "$PWD"
+shiori draft --project demo --provider codex "Summarize the project layout."
+shiori list --project demo --json
+```
+
+The draft appears in the Mac app when it uses the same [state directory](privacy.md#local-state). To execute a new turn directly from the CLI:
+
+```sh
+shiori run --project demo --provider codex "Explain how to run the tests."
+printf '%s\n' 'Summarize the build instructions.' | shiori run --project demo --provider codex -
+```
+
+## Commands
+
+| Command | Purpose |
+| --- | --- |
+| `projects [--json]` | List registered projects as TSV or JSON. |
+| `projects add [options]`, `projects update NAME_OR_ID [options]`, `projects remove NAME_OR_ID` | Manage projects. Use `--clear-add-dirs` on update to clear additional directories. |
+| `draft [options] "prompt"` | Save an unsent draft without calling a provider. |
+| `run [options] "prompt"` | Start or resume a turn. |
+| `wait ID [--timeout SECONDS] [--json]` | Wait for an active turn and return the result. |
+| `list [--project NAME_OR_ID] [--cwd DIR] [--archived] [--json]` | List threads. Archived threads require `--archived`. |
+| `show ID [--last\|--all\|--json]` | Show the last reply, all replies, or the thread JSON. Passing a turn ID identifies its owning thread. |
+| `rename ID [--json] "title"` | Rename a thread. The title can be up to 80 characters. |
+| `answer ID REQUEST_ID OPTION_ID` | Answer a pending Codex Computer Use or Antigravity approval. |
+| `handoff ID [options] "prompt"` | Continue in a new session with another provider. |
+| `subsession spawn --parent ID [options] "prompt"` | Run a child under an active local parent. |
+| `subsession wait ID... [--timeout SECONDS] [--json]` | Read child status or wait for the first turn. |
+| `status [--json]`, `--version` | Inspect the state root, instance information, or binary version. |
+| `serve [--exit-on-stdin-close]` | Start a read-only local Unix-socket service. |
+| `daemon [install\|uninstall\|start\|stop\|restart\|status]` | Manage the optional macOS daemon. |
+| `remote pair`, `remote devices`, `remote revoke DEVICE_ID` | Pair, list, or revoke [remote devices](iphone.md). |
+| `migrate --from OLD_ROOT --to NEW_ROOT [--json]` | Migrate legacy TypeScript state from a backup. |
+
+For thread arguments, use the full ID or a unique UUID prefix of at least two characters, optionally prefixed with `#`. Quote the `#` form in the shell. `list --json` includes `shortId`, project information, timestamps, last turn status, and subsession links.
+
+## Run and draft options
+
+- `--project NAME_OR_ID` uses the registered working directory and additional directories.
+- `--provider codex|pi|agy|claude|cursor` selects the provider. A resumed thread supplies the provider when the option is omitted.
+- `--model MODEL` selects the model. Pi uses `provider/model`. Codex and Claude use their CLI default when no model is set. A resumed thread retains its saved model selection.
+- `--effort low|medium|high|xhigh|max` sets reasoning effort where supported. Codex maps `max` to `xhigh`.
+- `--fast` and `--no-fast` set Codex Fast mode.
+- `--cwd DIR` sets the working directory. Repeat `--additional-dir DIR` or `--add-dir DIR` to include additional directories.
+- `--thread ID` continues an existing thread or saves a draft for it.
+
+Omit the prompt or use `-` to read it from stdin. Codex, Pi, Claude, and Cursor runs use their provider CLI. Antigravity uses ACP, including when launched from the terminal.
+
+`run` also accepts:
+
+- `--background` or `-b` starts a detached run and immediately returns its thread ID. Use `wait` for the result.
+- `--json` returns structured output. For a background run, read the thread ID from the initial JSON and pass it to `wait`.
+- `--notify` or `--notify-webhook URL` opts into a [completion webhook](configuration.md#completion-webhooks).
+- `--on-done COMMAND` runs a local shell hook on completion, failure, or cancellation. The hook receives `SHIORI_THREAD_ID`, `SHIORI_TURN_ID`, `SHIORI_STATUS`, `SHIORI_THREAD_STATUS`, `SHIORI_EXIT_CODE`, `SHIORI_PROVIDER`, `SHIORI_EVENT_FILE`, and `SHIORI_ERROR_KIND`.
+
+## Output and approvals
+
+Successful foreground runs return exit code 0. Without `--json`, the last reply goes to stdout and the thread ID to stderr. Failure, cancellation, or timeout returns a nonzero exit code. Use `--json` for structured state, including error information. During a wait, a heartbeat goes to stderr every 15 seconds by default. Set `SHIORI_HEARTBEAT_MS` to change the interval or to `0` to suppress it. Completion records are appended to `events/completions.jsonl` under the state directory.
+
+For an Antigravity approval, use `shiori show ID --json` to find the pending request and available option IDs. Pass the chosen option to `shiori answer ID REQUEST_ID OPTION_ID`. For Codex Computer Use approvals, the options are `accept` and `decline`. An app approval applies to the same server and app for that turn. Sensitive follow-up operations can require their own approvals. See [permissions](configuration.md#permissions) for the optional Codex Computer Use environment setting.
+
+## Handoff
+
+Handoff creates a new thread with another provider while preserving the original thread. Specify the receiving provider and model. A step that asks the source agent for a handoff summary is enabled by default when supported. Use `--no-memo` to skip it. The receiving prompt includes recent turns, any summary, a reference to a local transcript, repository status where available, and the next instruction.
+
+```sh
+shiori handoff '#a3' --provider claude --model opus --effort high \
+  "Continue the review from the current state."
+```
+
+- `--turns N` selects 1–50 recent turns. The default is 5. The package is limited to 128 KiB.
+- Set `--effort` for Codex, Pi, or Claude. For Cursor and Antigravity it is optional.
+- Repeating a completed handoff reuses the existing result. Use `--new` to create another child or `--cancel` to clear an in-progress handoff before retrying.
+- The receiving session starts immediately. Handoff records and transcript files stay under `local/handoffs/` on the initiating machine.
+
+## Subsessions
+
+Use an active local parent to launch a child and receive its result. A child inherits the parent's working directory. Permission modes are inherited or mapped according to the receiving provider.
+
+```sh
+shiori subsession spawn --parent '#a3' --json "Find the cause of the failing test."
+shiori subsession wait '#b7' '#c9' --timeout 20 --json
+```
+
+`spawn` also accepts `--provider`, `--model`, `--effort`, `--title`, and `--request-id`. Use the same request ID and options to retry an identical request during the same parent turn. The JSON response includes `threadId`, `status`, and `shortId` when available.
+
+`wait` accepts one to four IDs. The timeout is 0–30 seconds, with a default of 20. A timeout of 0 returns immediately. The `subsessions` JSON array reports each child's first turn, even after the parent finishes or the child receives another prompt.
+
+To retry a failed child or give it follow-up work, send a new turn to the existing thread. Omit `--provider` to reuse the child's provider.
+
+```sh
+shiori run --thread '#b7' --background "Check the work already on disk, then continue the test investigation."
+```
+
+The follow-up result is queued for the parent. For the current turn of the child, use `shiori wait '#b7' --json`.
+
+## Local MCP
+
+The local `shiori` MCP server exposes `read_session`, `spawn_subsession`, `wait_subsessions`, and `create_draft` to supported providers. `read_session` can read another thread by its full or short ID, including in plan or read-only modes. Draft creation is disabled in those modes. A subsession cannot launch another subsession. Pi needs a version with `registerMcpServer`, and Cursor uses its regular MCP permission settings.

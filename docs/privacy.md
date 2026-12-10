@@ -1,0 +1,30 @@
+# Privacy and data flow
+
+Shiori stores session state locally and has no Shiori-operated cloud service or telemetry. It is designed for one operator and devices they trust. Use operating-system permissions and the [provider's permission modes](configuration.md#permissions) to control access to project files.
+
+## Local state
+
+Both the app and CLI use the state directory selected by `SHIORI_STATE_DIR`, an absolute `XDG_STATE_HOME` followed by `shiori`, or `~/.local/state/shiori`. Compare the state roots with `shiori status --json` when a CLI run does not appear in the app.
+
+The directory contains:
+
+- `history/` for session and turn history, including messages and tool output.
+- `local/` for machine identity, projects, drafts, config, local handoff transcripts, and runtime records.
+- `events/` for completion records and, when remote access is active, the remote operation audit log.
+
+The app automatically archives inactive sessions according to recency and project. Expired archives and manually deleted sessions get a deletion marker. They disappear from normal queries, and prior data can remain in the append-only history. Treat the state directory and backups as sensitive.
+
+The core communicates with the Mac app over Unix sockets for the same operating-system user. A standalone `shiori serve` serves read-only methods on a local socket. Local processes running as the same user can have access to Shiori state or approvals. The local MCP session reader can read across projects within that state directory.
+
+## Network access
+
+| Feature | Destination and data |
+| --- | --- |
+| Agent execution | The selected CLI may send prompts, attachments, or files it accesses to its provider. Shiori does not operate a relay for this traffic. |
+| Provider handoff | The receiving agent gets recent conversation context and any handoff summary in its initial prompt. The full transcript file is stored locally and is available to the agent according to its permissions. |
+| Quota and model updates | Shiori queries supported CLIs and local data sources. OpenCode Go quota checks contact OpenCode using the selected API key. [Provider configuration](configuration.md#quota-display) |
+| Completion webhooks | An opted-in CLI run sends status, IDs, model and provider, and may include project, host, working directory, or error details, to the configured receiver. The token is sent in the authorization header. [Webhook setup](configuration.md#completion-webhooks) |
+| iPhone access | When enabled, paired devices can read session data and send supported requests to the Mac over HTTPS on the Tailnet. [Pairing and revocation](iphone.md) |
+| Optional iPhone notifications | Configured ntfy delivery sends event and thread metadata to the specified endpoint. Project names are included only when enabled. [Notification setup](iphone.md#optional-notifications) |
+
+Review logs and screenshots before sharing them. Reports can usually be reproduced with a sample project and synthetic prompts.

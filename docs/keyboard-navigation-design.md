@@ -1,64 +1,64 @@
-# キーボード操作の設計
+# Keyboard Navigation Design
 
-入力欄から送信済みメッセージを呼び出し、キー操作でセッションを検索・作成・移動できるようにする。対象は現行 Go 版のネイティブデスクトップ UI。macOS を先行し、Linux GTK は同じ操作仕様で追従する。折り返しの判定には、各クライアントの入力欄が実際に描画した表示行を使う。 [デスクトップアプリ](../README.md#デスクトップアプリ)
+The native desktop UI for the Go version lets users recall sent messages from the composer and use the keyboard to find, create, and switch sessions. Implement the behavior on macOS first, then match it in Linux GTK. Each client detects wrapping from the visual lines its composer actually renders. [Desktop guide](desktop.md)
 
-## 操作一覧
+## Actions
 
-| 入力 | 操作 |
+| Input | Action |
 | --- | --- |
-| メッセージ欄で `↑` / `↓` | 隣の表示行へカーソルを移動する。その方向に行がなければ、現在のセッションの送信履歴を古い方 / 新しい方へ辿る。 |
-| `prefix` → `Space` | セッション検索を開く。 |
-| `prefix` → `n` | 現在のプロジェクトに空のセッションを作り、入力欄を開く。 |
-| `prefix` → `Shift+n`（大文字の `N`） | プロジェクト作成画面を開く。フォームの「追加」で登録する。 |
-| `prefix` → `b` / `f` | 訪問したセッションを戻る / 進む。 |
-| 右上の「ショートカット」 | 操作名とキーを一覧表示する。クリックするとキー操作と同じ処理を呼び、実行できない項目は無効表示にする。 |
+| `↑` or `↓` in the composer | Move the caret to the adjacent visual line. If there is no line in that direction, step back or forward through sent messages in the current session. |
+| `prefix` → `Space` | Open session search. |
+| `prefix` → `n` | Create an empty session in the current project and focus the composer. |
+| `prefix` → `Shift+n` (uppercase `N`) | Open the project form. Select **Add** to register the project. |
+| `prefix` → `b` or `f` | Go backward or forward through visited sessions. |
+| **Shortcuts** in the upper right | List actions and their keys. Clicking an enabled action runs the same handler as the shortcut. Unavailable actions appear disabled. |
 
-## Prefix と設定画面
+## Prefix and Settings
 
-macOS は既存の設定画面に「キーボード」カテゴリを追加する。Linux GTK は右上の「ショートカット」一覧からキーボード設定を開く。設定画面には `Ctrl + [B ▾]` と表示し、Ctrl と組み合わせる英字１文字を A〜Z から選べるようにする。既定は `B`。クライアントのローカル設定に保存し、変更はショートカットの判定と一覧のキー表記に即時反映する。２打目の操作キーは表の割り当てを使う。 [macOS の設定画面](../macos/Sources/ShioriApp/SettingsView.swift#L4)
+Add a **Keyboard** category to the existing macOS settings. On Linux GTK, open keyboard settings from **Shortcuts** in the upper right. Show the prefix as `Ctrl + [B ▾]` and let the user choose a letter from A to Z to pair with Ctrl. The default is `B`. Save the choice in the client's local settings and apply it immediately to shortcut handling and labels. The second key uses the assignments in the table above. [macOS settings](../macos/Sources/ShioriApp/SettingsView.swift#L4)
 
-1. メインウィンドウがアクティブで通常操作を受け付けているときに、設定した `Ctrl+英字` を消費して２打目を待つ。検索・設定・作成画面の操作中や IME 変換中は、その画面と入力欄がキーを受け取る。
-2. 次の修飾キー以外の打鍵を１回だけ消費し、待機を解除して対応する操作を実行する。未割当キーや無効な操作も消費する。例えば待機中の `Enter` はメッセージを送信しない。
-3. `Esc`、約 1.5 秒の時間切れ、ウィンドウの非アクティブ化、モーダル表示、設定変更で待機を解除する。消費したキーの長押しはキーを離すまで無視し、再待機・二重実行・遷移先への文字入力を防ぐ。
+1. Consume the configured Ctrl-plus-letter combination and wait for a second key while the main window is active and accepting ordinary input. Search, settings, creation dialogs, and text fields with active IME composition keep their own key handling.
+2. Consume the next non-modifier keystroke once, leave the waiting state, and run the corresponding action. Consume unassigned and unavailable actions too. For example, pressing `Enter` while waiting leaves the message unsent.
+3. Leave the waiting state on `Esc`, after about 1.5 seconds, or when the window loses focus, a modal opens, or settings change. Ignore repeats of a consumed key until release to prevent re-entering the waiting state, running an action twice, or typing into the destination.
 
-## 送信履歴と下書き
+## Sent Messages and Drafts
 
-入力欄の `↑` / `↓` は、IME・範囲選択・修飾キー付きの操作をまずネイティブ入力に渡す。macOS でスキル補完が開いている場合は、補完側が受け付ける上下キーを優先する。通常の入力では、押した方向に表示行があればネイティブのカーソル移動に任せる。改行、自動折り返し、末尾の空行を数え、履歴表示中も同じ判定を使う。macOS の `PasteTextView` は現在、履歴に入る条件をカーソル位置 `0` で判定している。この判定を `NSTextView` のレイアウトに基づく判定に替える。GTK は `GtkTextView` の表示行とカーソル位置から判定する。 [macOS 入力欄](../macos/Sources/ShioriApp/PromptEditor.swift#L192) · [GTK の表示行 API](https://docs.gtk.org/gtk4/method.TextView.forward_display_line.html)
+Let native input handle `↑` and `↓` first during IME composition, with a text selection, or when a modifier is held. On macOS, an open skill completion list gets priority for arrow keys it handles. In ordinary input, use native caret movement whenever there is a visual line in the requested direction. Count explicit line breaks, wrapping, and trailing blank lines, and apply the same rule while recalling sent messages. Replace the macOS `PasteTextView` check for caret position `0` with a check based on `NSTextView` layout. In GTK, use the `GtkTextView` display lines and caret position. [macOS composer](../macos/Sources/ShioriApp/PromptEditor.swift#L192) · [GTK display line API](https://docs.gtk.org/gtk4/method.TextView.forward_display_line.html)
 
-- 先頭行で `↑` を押すと、現在のセッションの `turns` から直近の送信済み本文を表示する。空の本文は飛ばす。履歴中の `↑` で古い方へ、`↓` で新しい方へ進み、最新の履歴を越えると元の下書きとカーソル位置に戻る。呼び出した本文のカーソルは `↑` なら先頭、`↓` なら末尾に置く。
-- 呼び出した本文は一時表示とする。履歴を辿る間は作業中の下書き・添付を保持し、過去の添付は呼び戻さない。呼び出した本文を編集するか、現在の送信・予約操作が受理された時点で作業中の入力に反映する。 [macOS の `promptHistory` と送信入口](../macos/Sources/ShioriApp/ContentView.swift#L1830)
-- セッション切り替えでは実際の作業中の下書きを元の ID に残す。macOS は `flushPendingSave` を使い、保存失敗時は入力を保持する。実行中で自動保存が走らない入力は ID ごとにメモリで退避する。Linux 版では作業中の下書きを送信前に保持する。選択変更前に編集中の本文を元の ID に退避し、選択先の下書きまたは退避内容を復元する。GTK の送信完了処理で入力欄をクリアするのは、送信元 ID と編集時点が一致するときに限る。 [macOS の保存処理](../macos/Sources/ShioriApp/AppStore.swift#L1342)
+- Pressing `↑` on the first line recalls the most recent sent text from the session's `turns`, skipping empty messages. While in history, `↑` recalls older text and `↓` recalls newer text. Stepping past the newest entry restores the original draft and caret position. Place the caret at the beginning when recalling with `↑` and at the end with `↓`.
+- Recalled text appears temporarily. Keep the working draft and its attachments while browsing history, and leave past attachments out. Adopt the recalled text as the working input when the user edits it or when the send or queue action is accepted. [macOS `promptHistory` and send action](../macos/Sources/ShioriApp/ContentView.swift#L1830)
+- Keep the working draft under its original ID when switching sessions. On macOS, use `flushPendingSave` and keep the input if saving fails. For input that autosave skips during a run, keep a copy in memory by session ID. On Linux, preserve unsent drafts by saving the edited text under the outgoing ID before switching, then restoring the selected session's draft or saved input. After sending, GTK clears the composer only if its session ID and edit revision still match the submission. [macOS draft saving](../macos/Sources/ShioriApp/AppStore.swift#L1342)
 
-## セッション検索
+## Session Search
 
-検索を開くと入力欄にフォーカスし、直下に候補を表示する。候補は既存のセッション一覧から取り、アーカイブ済み・閲覧専用・サブセッションも含める。各行にプロジェクト名、タイトル、`#短縮ID` を表示する。 [一覧 RPC の応答](../internal/cli/serve.go#L315)
+When search opens, focus the query field and show results below it. Use the existing session list, including archived and read-only sessions and subsessions. Each row shows the project name, title, and `#shortId`. [List RPC response](../internal/cli/serve.go#L315)
 
-| 入力 | 絞り込み |
+| Query | Matching |
 | --- | --- |
-| 空欄 | 最近更新されたセッションを表示する。 |
-| 通常入力 | 表示プロジェクト名とタイトルを大小文字を区別せず部分一致で絞る。空白区切りの各語が、プロジェクト名かタイトルの少なくとも一方に一致する候補を表示する。 |
-| `#` から始まる入力 | `#` に続く文字列をフル ID の先頭と大小文字を区別せず照合する。`#` 単独では ID の入力を待つ。複数一致したときは明示選択を待つ。 |
+| Empty | Show recently updated sessions. |
+| Plain text | Match case-insensitive substrings of the displayed project name and title. Every space-delimited term must appear in at least one of those fields. |
+| Starts with `#` | Match the text after `#` against the full ID's prefix, ignoring case. A bare `#` waits for an ID. If multiple sessions match, wait for an explicit selection. |
 
-通常検索は先頭候補を初期ハイライトにする。上下キーまたはホバーでハイライトだけを動かし、Enter またはクリックで確定する。候補を識別するときと遷移するときはフル ID を使い、表示にはコアの既存の短縮 ID を使う。短縮 ID は最小２文字の一意な先頭部分で、後から候補が増えると変わり得る。`shortId` がない応答の表示には、macOS の `displayShortId` と同じ先頭２文字の表記を使う。更新でハイライト中の候補が消えたときは選択を解除し、確定時にも選択が有効か確認する。IME の確定に使った Enter では遷移せず、次の Enter を待つ。Esc または外側のクリックで閉じたときは元の入力先へフォーカスを戻す。 [短縮 ID の生成と解決](../internal/state/shortid.go#L39) · [短縮 ID の表示](../macos/Sources/ShioriCore/Models.swift#L1027) · [macOS の検索入力部品](../macos/Sources/ShioriCore/PopoverSearchField.swift#L29) · [モデル選択の候補操作](../macos/Sources/ShioriApp/ContentView.swift#L4517)
+Plain-text search initially highlights the first result. Arrow keys and hover move the highlight. Enter or click opens the highlighted or clicked result. Use the full ID to identify and open the session, and the core's existing short ID for display. The short ID is a unique prefix of at least two characters and may change as sessions are added. If a response omits `shortId`, display the first two characters as macOS `displayShortId` does. Clear the selection if the highlighted result disappears on refresh and validate the selection again before opening it. When Enter confirms an IME composition, wait for another Enter before navigating. Esc or an outside click dismisses search and restores the prior focus. [Short ID generation and resolution](../internal/state/shortid.go#L39) · [Short ID display](../macos/Sources/ShioriShared/Models.swift) · [macOS search field](../macos/Sources/ShioriCore/PopoverSearchField.swift#L29) · [Model picker navigation](../macos/Sources/ShioriApp/ContentView.swift#L4517)
 
-## 訪問履歴
+## Navigation History
 
-ウィンドウ内のメモリにフル ID の列と現在位置を持つ。初期表示、サイドバー、検索、リンク、新規作成などからセッションの表示に成功した時点で記録する。同じ ID の再選択と詳細のポーリングは記録しない。戻る・進むは取得に成功した時点で位置だけを移動する。`A → B → C` から `B` に戻って `D` を開いたら `A → B → D` に分岐する。末端での操作は無効。論理削除が確認できた項目は飛ばし、一時的な取得失敗では履歴と現在位置を保持する。連続操作では、古い詳細取得の応答が現在の表示や履歴を上書きしないようにする。 [macOS の共通選択経路](../macos/Sources/ShioriApp/AppStore.swift#L831)
+Keep an in-memory list of full session IDs and the current position per window. Record successful openings from startup, the sidebar, search, links, or creation. Ignore reselecting the same ID and detail polling. Back and forward change only the position after details load successfully. If the user goes from `A → B → C` back to `B` and opens `D`, the history becomes `A → B → D`. Disable navigation at either end. Skip confirmed soft-deleted entries, and keep the history and position on transient fetch failures. During rapid navigation, discard stale detail responses so they cannot overwrite the current view or history. [Shared macOS selection path](../macos/Sources/ShioriApp/AppStore.swift#L831)
 
-## クライアントごとの変更箇所
+## Client Changes
 
-| クライアント | 変更箇所と再利用する入口 |
+| Client | Changes and existing entry points |
 | --- | --- |
-| macOS | `ShioriApp` のメインウィンドウで prefix を処理し、`SettingsView` に設定項目を置く。`ContentView` の右上ツールバーに一覧ボタンを置き、検索は `PopoverSearchField` とモデル選択の候補操作を使う。既存の `⌘F` はサイドバー検索の入口。遷移は `AppStore.selectThread`、プロジェクト作成は `ProjectEditorSheet` → `saveProject` を通す。 [ウィンドウとキー設定](../macos/Sources/ShioriApp/ShioriApp.swift#L85) · [右上ツールバー](../macos/Sources/ShioriApp/ContentView.swift#L1021) · [プロジェクト作成画面](../macos/Sources/ShioriApp/ContentView.swift#L4158) |
-| Linux GTK | `buildWindow` に右上ボタン、検索ポップオーバー、キーボード設定とプロジェクト作成フォームを追加する。遷移は `selectThread`、新規セッションは `ListProjects` / `CreateDraft` を使う。登録は既存 RPC `projects.add` を Go クライアントに接続し、`ThreadSummary` に配信済みの `shortId` を取り込む。Linux 版の開発時に GTK 依存を固定してビルドを確認する。 [GTK ウィンドウ](../cmd/shiori-gtk/app_linux.go#L116) · [Go クライアント](../internal/socketclient/client.go#L346) · [プロジェクト登録 RPC](../internal/cli/serve.go#L638) · [Go 依存定義](../go.mod) |
+| macOS | Handle the prefix in the main `ShioriApp` window and add settings in `SettingsView`. Put the shortcuts button in the upper-right `ContentView` toolbar. Reuse `PopoverSearchField` and model picker navigation for search. The existing `⌘F` continues to open sidebar search. Navigate via `AppStore.selectThread` and create projects through `ProjectEditorSheet` → `saveProject`. [Window and key settings](../macos/Sources/ShioriApp/ShioriApp.swift#L85) · [Upper-right toolbar](../macos/Sources/ShioriApp/ContentView.swift#L1021) · [Project form](../macos/Sources/ShioriApp/ContentView.swift#L4158) |
+| Linux GTK | Add the upper-right button, search popover, keyboard settings, and project form to `buildWindow`. Navigate with `selectThread`. Use `ListProjects` and `CreateDraft` to start sessions. Connect the existing `projects.add` RPC to the Go client and include the already provided `shortId` in `ThreadSummary`. Pin the GTK dependency and verify the build during Linux development. [Go client](../internal/socketclient/client.go#L346) · [Project registration RPC](../internal/cli/serve.go#L638) · [Go dependencies](../go.mod) |
 
-`prefix → n` の「新規」は毎回新しいセッション ID を作る意味とする。macOS の `createNewDraft` は既存下書きを再利用できるため、この操作に限って新規作成の分岐へ進める。現在の登録プロジェクトの ID と作業先を使い、未登録なら現在のセッションの作業ディレクトリを使う。作業先が特定できない場合は操作を無効にする。モデル・許可モード・追加ディレクトリはクライアントとコアの既存の作成経路で解決する。 [macOS の新規下書き作成](../macos/Sources/ShioriApp/AppStore.swift#L884) · [コアのプロジェクト解決](../internal/cli/serve.go#L476)
+`prefix → n` always creates a fresh session ID. Because macOS `createNewDraft` can reuse an existing draft, use its fresh-creation path for this action. Use the current registered project's ID and working directory. If it is unregistered, use the current session's working directory. Disable the action if no working directory can be determined. Resolve the model, permission mode, and additional directories using the existing client and core creation paths. [macOS draft creation](../macos/Sources/ShioriApp/AppStore.swift#L884) · [Core project resolution](../internal/cli/serve.go#L476)
 
-## 実装順と受け入れ確認
+## Implementation Order and Acceptance Checks
 
-| 順序 | 確認項目 |
+| Step | Checks |
 | --- | --- |
-| 1. macOS の入力欄と選択経路 | 改行、折り返し、ウィンドウ幅変更、末尾の空行、範囲選択、日本語 IME、スキル補完。送信履歴の往復で下書き・添付・カーソルが復元され、保存失敗や実行中の切り替えでも編集内容を失わない。 |
-| 2. 訪問履歴と検索 | サイドバー・リンク・検索を混ぜた戻る、進む、分岐。論理削除、取得失敗、連続遷移。プロジェクト名とタイトルの複合検索、同名タイトル、`#` 単独、コピーした短縮 ID、フル ID、曖昧一致、候補消失。ホバーや IME 確定では遷移せず、Enter とクリックで選択した ID を開く。 |
-| 3. Prefix、設定画面、一覧、新規作成 | 既定の `Ctrl+B`、時間切れ、`Esc`、未割当キー、修飾キーだけの入力、長押し、ウィンドウ切り替え。`G` に変えると `Ctrl+G → Space` で検索が開き、`Ctrl+B` は通常の入力操作に戻る。`prefix → b` の割り当て、一覧の表記、再起動後の設定保存を確認する。キーとクリックは同じ操作を実行し、`n` は既存下書きがあっても新しい ID を作り、`N` は作成フォームを開く。`npm run test:macos` と `mise exec -- ruby macos/build_app.rb` の後、ビルドしたアプリで確認する。 |
-| 4. Linux GTK の追従 | `CGO_ENABLED=1 go build -tags gtk4 ./cmd/shiori-gtk` を Linux で通す。実ウィンドウで折り返し・末尾の空行、IME のキー優先順位、検索確定、設定変更、送信中の切り替えとセッション別の入力復元を確認する。 |
+| 1. macOS composer and selection | Test explicit line breaks, wrapping, window resizing, trailing blank lines, text selection, Japanese IME, and skill completion. Verify that browsing history restores the draft, attachments, and caret. Ensure a save failure or a switch during a run preserves edits. |
+| 2. Navigation history and search | Mix sidebar, link, and search navigation when going back, going forward, and branching. Exercise soft deletion, fetch failure, and rapid navigation. Test queries combining project names and titles, duplicate titles, a bare `#`, copied short IDs, full IDs, ambiguous matches, and disappearing results. Hover and IME confirmation leave the current session open, while Enter and click open the selected ID. |
+| 3. Prefix, settings, shortcuts, and creation | Test the default `Ctrl+B`, timeout, `Esc`, unassigned keys, modifier-only input, key repeat, and switching windows. Changing the prefix to `G` makes `Ctrl+G → Space` open search and gives `Ctrl+B` back to ordinary input. Check the `prefix → b` binding, shortcut labels, and settings persistence after restart. Keys and clicks run the same actions. Verify that `n` creates a fresh ID even when a draft exists and that `N` opens the project form. Run `npm run test:macos` and `mise exec -- ruby macos/build_app.rb`, then check the built app. |
+| 4. Linux GTK | Run `CGO_ENABLED=1 go build -tags gtk4 ./cmd/shiori-gtk` on Linux. In the app, check wrapping and trailing blank lines, IME key priority, search confirmation, settings changes, and switching during a send with per-session input restoration. |
