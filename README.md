@@ -27,7 +27,7 @@ To build the Mac app on macOS 14 or later:
 
 - Swift 6 (the Mac app is a Swift package; Xcode is not required for this app)
 - Ruby (the build script)
-- Go 1.27, the version pinned in `mise.toml` ([mise](https://mise.jdx.dev/) selects it). `go.mod` still declares language version 1.23
+- Go 1.27.5, the version pinned in `mise.toml` and `go.mod` ([mise](https://mise.jdx.dev/) selects it)
 - At least one [supported agent](docs/configuration.md#providers), installed and signed in, before you can run a prompt
 
 The iPhone app additionally needs Xcode, XcodeGen, and an Apple development signing identity. See [iPhone setup](docs/iphone.md).
@@ -45,7 +45,7 @@ mise exec -- ruby macos/build_app.rb
 open macos/build/shiori.app
 ```
 
-Without mise, put Go 1.27, Swift 6, and Ruby on `PATH` and run `ruby macos/build_app.rb`.
+Without mise, put Go 1.27.5, Swift 6, and Ruby on `PATH` and run `ruby macos/build_app.rb`.
 
 To replace `/Applications/shiori.app` (this rebuilds, stops a running copy, and restarts the daemon if it was loaded):
 
