@@ -280,6 +280,10 @@ func ProviderDisabledError(provider string) error {
 	return Invalid(provider + " is currently disabled")
 }
 
+// ErrJSONLRunnerNotAGY is returned when the JSONL CLI runner is asked to
+// launch Antigravity. shiori run uses the ACP path for agy instead.
+var ErrJSONLRunnerNotAGY = errors.New("the JSONL runner does not support agy; Antigravity runs through ACP")
+
 func CLIProvider(p string) bool {
 	return p == "codex" || p == "pi" || p == "claude" || p == "cursor"
 }

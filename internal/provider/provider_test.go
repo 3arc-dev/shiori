@@ -2,7 +2,9 @@ package provider
 
 import (
 	"encoding/json"
+	"errors"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/3arc-dev/shiori/internal/domain"
@@ -530,5 +532,19 @@ func TestParsePiToolExecutionLifecycle(t *testing.T) {
 		gotJSON, _ := json.Marshal(got)
 		wantJSON, _ := json.Marshal(want)
 		t.Fatalf("events=%s\nwant=%s", gotJSON, wantJSON)
+	}
+}
+
+func TestCommandRejectsAGYOnJSONLPath(t *testing.T) {
+	_, _, err := Command("agy", "/tmp", nil, nil, nil, nil, false, "inherit", nil)
+	if !errors.Is(err, domain.ErrJSONLRunnerNotAGY) {
+		t.Fatalf("agy error = %v", err)
+	}
+	if strings.Contains(err.Error(), "cannot be launched from the CLI") {
+		t.Fatalf("stale agy message: %v", err)
+	}
+	_, _, err = Command("nope", "/tmp", nil, nil, nil, nil, false, "inherit", nil)
+	if err == nil || errors.Is(err, domain.ErrJSONLRunnerNotAGY) || strings.Contains(err.Error(), "agy") {
+		t.Fatalf("unknown provider error = %v", err)
 	}
 }

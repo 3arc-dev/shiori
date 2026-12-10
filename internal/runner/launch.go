@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
@@ -99,8 +100,11 @@ func providerStdin(command Command, images [][]byte) (io.Reader, error) {
 
 // Run records the child identity via attach before permitting exec.
 func Run(ctx context.Context, command Command, images [][]byte, attach func(Identity) error, read func(io.Reader) error) (string, error) {
+	if command.Provider == "agy" {
+		return "", domain.ErrJSONLRunnerNotAGY
+	}
 	if !cliProvider(command.Provider) {
-		return "", errors.New("agy cannot be launched from the CLI")
+		return "", fmt.Errorf("unsupported provider %q for the JSONL runner", command.Provider)
 	}
 	cleanup, err := prepareDraftMCP(&command)
 	if err != nil {

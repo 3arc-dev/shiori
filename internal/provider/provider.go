@@ -43,8 +43,11 @@ func isExecutable(path string) bool {
 
 // Command builds CLI arguments for the CLI providers.
 func Command(name, cwd string, dirs []string, model, effort, session *string, fast bool, permissionMode string, images []string) (string, []string, error) {
+	if name == "agy" {
+		return "", nil, domain.ErrJSONLRunnerNotAGY
+	}
 	if !domain.CLIProvider(name) {
-		return "", nil, errors.New("agy cannot be launched from the CLI")
+		return "", nil, fmt.Errorf("unsupported provider %q for the JSONL runner", name)
 	}
 	if !domain.ValidModel(model) || effort != nil && !domain.ValidEffort(*effort) || !domain.ValidSession(name, session) {
 		return "", nil, errors.New("Invalid model, effort, or providerSessionId")

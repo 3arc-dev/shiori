@@ -2,6 +2,7 @@ package state
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -143,5 +144,21 @@ func TestFollowUpDraftPreservesThreadStatus(t *testing.T) {
 		if thread.Status != "idle" || thread.Draft == nil || thread.Draft.Prompt != "follow up" {
 			t.Fatalf("follow-up draft changed thread state: %+v", thread)
 		}
+	})
+}
+
+func TestAttachRejectsAGYOnJSONLPath(t *testing.T) {
+	store := newTestStore(t)
+	id, gen := makeDraft(t, store, "agy")
+	started := startFixture(t, store, id, gen, testOwner)
+	update(t, store, func(tx *Tx) error {
+		err := tx.Attach(id, started.Run.ID, runner.Identity{PID: testOwner.PID, PGID: testOwner.PGID, UID: testOwner.UID, StartedAt: "child"})
+		if !errors.Is(err, domain.ErrJSONLRunnerNotAGY) {
+			t.Fatalf("attach error = %v", err)
+		}
+		if strings.Contains(err.Error(), "cannot be launched from the CLI") {
+			t.Fatalf("stale agy message: %v", err)
+		}
+		return nil
 	})
 }
