@@ -111,12 +111,7 @@ func (c *commandLine) daemon(args []string) error {
 		if err != nil {
 			return err
 		}
-		env := map[string]string{"HOME": home, "PATH": os.Getenv("PATH"), "SHIORI_STATE_DIR": root}
-		for _, key := range []string{"XDG_STATE_HOME", "SHIORI_CODEX_BIN", "SHIORI_PI_BIN", "SHIORI_AGY_BIN", "SHIORI_CLAUDE_BIN", "SHIORI_CURSOR_BIN", "CODEX_HOME", "SHIORI_DISABLED_PROVIDERS", "SHIORI_ARCHIVE_RETENTION_DAYS"} {
-			if value, ok := os.LookupEnv(key); ok {
-				env[key] = value
-			}
-		}
+		env := daemonProcessEnv(home, root, os.Getenv("PATH"), os.LookupEnv)
 		if err := removeLegacyLaunchAgents(c.ctx, filepath.Dir(path), domain, launchctl); err != nil {
 			return err
 		}
@@ -186,6 +181,32 @@ func (c *commandLine) daemon(args []string) error {
 	default:
 		return fmt.Errorf("unsupported daemon operation: %s", args[0])
 	}
+}
+
+// daemonInheritedEnvKeys are copied into the LaunchAgent at install time.
+// Provider credentials such as CURSOR_API_KEY are intentionally absent.
+// launchd does not inherit the interactive shell, and the plist must not
+// store secrets. Use `agent login` or daemon.providerEnvFile instead.
+var daemonInheritedEnvKeys = []string{
+	"XDG_STATE_HOME",
+	"SHIORI_CODEX_BIN",
+	"SHIORI_PI_BIN",
+	"SHIORI_AGY_BIN",
+	"SHIORI_CLAUDE_BIN",
+	"SHIORI_CURSOR_BIN",
+	"CODEX_HOME",
+	"SHIORI_DISABLED_PROVIDERS",
+	"SHIORI_ARCHIVE_RETENTION_DAYS",
+}
+
+func daemonProcessEnv(home, root, path string, lookup func(string) (string, bool)) map[string]string {
+	env := map[string]string{"HOME": home, "PATH": path, "SHIORI_STATE_DIR": root}
+	for _, key := range daemonInheritedEnvKeys {
+		if value, ok := lookup(key); ok {
+			env[key] = value
+		}
+	}
+	return env
 }
 
 // launchAgentLabels returns plist labels in dir whose names start with prefix.

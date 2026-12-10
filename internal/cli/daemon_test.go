@@ -178,6 +178,30 @@ func TestDaemonPlistPinsEnvironmentAndEscapesValues(t *testing.T) {
 	}
 }
 
+func TestDaemonProcessEnvOmitsProviderSecrets(t *testing.T) {
+	const secret = "cursor-test-token"
+	env := daemonProcessEnv("/tmp/home", "/tmp/state", "/usr/bin", func(key string) (string, bool) {
+		switch key {
+		case "CURSOR_API_KEY", "ANTHROPIC_API_KEY", "OPENAI_API_KEY":
+			return secret, true
+		case "SHIORI_CURSOR_BIN":
+			return "/usr/local/bin/agent", true
+		default:
+			return "", false
+		}
+	})
+	if _, ok := env["CURSOR_API_KEY"]; ok {
+		t.Fatal("LaunchAgent environment copied CURSOR_API_KEY")
+	}
+	if env["SHIORI_CURSOR_BIN"] != "/usr/local/bin/agent" || env["PATH"] != "/usr/bin" {
+		t.Fatalf("expected non-secret paths to be copied: %#v", env)
+	}
+	plist := string(daemonPlist("/bin/shiori", "/tmp/home", env))
+	if strings.Contains(plist, "CURSOR_API_KEY") || strings.Contains(plist, secret) || strings.Contains(plist, "ANTHROPIC_API_KEY") {
+		t.Fatal("provider secret reached the LaunchAgent plist")
+	}
+}
+
 func TestRemoveLegacyLaunchAgentsKeepsCurrentLabel(t *testing.T) {
 	dir := t.TempDir()
 	for _, name := range []string{

@@ -14,6 +14,28 @@ Shiori uses the agent CLI already installed on your machine. Choose one provider
 
 Shiori also looks for Antigravity in Homebrew's standard executable directory and Cursor in `~/.local/bin`. Set `SHIORI_DISABLED_PROVIDERS` to a comma-separated list of provider IDs to disable them. Existing sessions remain available to read.
 
+## Daemon environment
+
+`shiori daemon` runs under launchd. A LaunchAgent does not inherit variables from your interactive shell. `shiori daemon install` writes `HOME`, `PATH`, the state directory, and a fixed list of non-secret settings (`SHIORI_*_BIN`, `CODEX_HOME`, `XDG_STATE_HOME`, and the disabled-provider and archive settings) into the plist. It does not copy provider credentials such as `CURSOR_API_KEY`.
+
+If a Cursor run started by the daemon fails with `Authentication required` / `errorKind=auth`, the Cursor CLI has no credentials in that process. Run `agent login` in a terminal. That stores credentials for your user account, and the daemon can use them because the plist sets `HOME`. Do not put the API key in the LaunchAgent plist.
+
+To pass provider credentials without storing them in the plist, opt in with an env file that only your user can read:
+
+```json
+{
+  "daemon": {
+    "providerEnvFile": "/absolute/path/daemon.env"
+  }
+}
+```
+
+```sh
+install -m 600 /dev/null /absolute/path/daemon.env
+```
+
+The file is read when a provider CLI starts. It accepts `KEY=VALUE` lines, optional `export`, and `#` comments. Only these variables are loaded, and only when the process does not already have them: `CURSOR_API_KEY`, `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `OPENCODE_API_KEY`, `GEMINI_API_KEY`, and `GOOGLE_API_KEY`. The path must be absolute. The file must be a regular file owned by the current user with mode `0600`. Symlinks, group or world permissions, and other variable names are rejected. A rejected file fails the run with `errorKind=internal` and does not include the file contents in the error. Completion hooks and git commands do not receive these variables.
+
 ## Permissions
 
 Choose a permission mode per thread in the Mac app. A provider's default mode can be set under Settings or in the `defaultPermissionModes` object in `local/config.json`. The default is to inherit the provider's settings. Read-only and plan modes take precedence when starting a child, and bypass modes cannot be set as provider defaults.

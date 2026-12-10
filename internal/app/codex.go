@@ -153,14 +153,17 @@ func executeCodexAppServer(ctx context.Context, store *state.Store, started stat
 		runErr = err
 	} else {
 		thread := started.Thread
-		command := runner.Command{Provider: "codex", Cwd: thread.Cwd, AdditionalDirs: thread.AdditionalDirs, Model: thread.Model, Effort: domain.StringValue(thread.Effort), SessionID: thread.ProviderSessionID, Fast: thread.Fast != nil && *thread.Fast, PermissionMode: thread.PermissionMode, Env: providerEnv()}
+		command := runner.Command{Provider: "codex", Cwd: thread.Cwd, AdditionalDirs: thread.AdditionalDirs, Model: thread.Model, Effort: domain.StringValue(thread.Effort), SessionID: thread.ProviderSessionID, Fast: thread.Fast != nil && *thread.Fast, PermissionMode: thread.PermissionMode}
+		command.Env, runErr = providerCLIEnv(store.Root())
 		var images [][]byte
 		for _, attachment := range started.Attachments {
 			if len(attachment.Image) > 0 {
 				images = append(images, attachment.Image)
 			}
 		}
-		command.DraftMCP, runErr = draftMCPServer(store, thread.ID, started.Run.ID)
+		if runErr == nil {
+			command.DraftMCP, runErr = draftMCPServer(store, thread.ID, started.Run.ID)
+		}
 		if runErr == nil {
 			t.process, runErr = runner.StartCodexAppServer(procCtx, command, images, func(i runner.Identity) error {
 				return store.Update(func(tx *state.Tx) error { return tx.Attach(thread.ID, started.Run.ID, i) })

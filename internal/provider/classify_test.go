@@ -2,6 +2,7 @@ package provider
 
 import (
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/3arc-dev/shiori/internal/domain"
@@ -210,6 +211,32 @@ func TestClassifyErrorAllKindsAndProviders(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestCursorDaemonAuthHint(t *testing.T) {
+	stderr := "Authentication required. Please run 'agent login' first, or set CURSOR_API_KEY"
+	t.Run("foreground", func(t *testing.T) {
+		t.Setenv("SHIORI_DAEMON", "")
+		got := ClassifyError(ClassifyInput{Provider: "cursor", ExitCode: 1, Stderr: stderr})
+		if got.Kind != domain.ErrorKindAuth {
+			t.Fatalf("kind = %s", got.Kind)
+		}
+		if strings.Contains(got.Message, "does not inherit your shell environment") {
+			t.Fatalf("foreground message included the daemon hint: %s", got.Message)
+		}
+	})
+	t.Run("daemon", func(t *testing.T) {
+		t.Setenv("SHIORI_DAEMON", "1")
+		got := ClassifyError(ClassifyInput{Provider: "cursor", ExitCode: 1, Stderr: stderr})
+		if got.Kind != domain.ErrorKindAuth {
+			t.Fatalf("kind = %s", got.Kind)
+		}
+		for _, needle := range []string{"agent login", "does not inherit your shell environment", "providerEnvFile", "LaunchAgent plist", stderr} {
+			if !strings.Contains(got.Message, needle) {
+				t.Fatalf("message missing %q: %s", needle, got.Message)
+			}
+		}
+	})
 }
 
 func containsSub(s, sub string) bool {
