@@ -20,7 +20,7 @@ public struct PairedDevice: Codable, Sendable {
 }
 
 public enum DeviceKeychain {
-    private static let service = "com.3arc-dev.shiori.remote"
+    private static let service = "dev.3arc.shiori.remote"
     private static let account = "paired-device"
     private static var query: [String: Any] {
         [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service, kSecAttrAccount as String: account]

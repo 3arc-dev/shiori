@@ -56,7 +56,7 @@ info_plist = <<~PLIST
     <key>CFBundleIconFile</key>
     <string>AppIcon</string>
     <key>CFBundleIdentifier</key>
-    <string>com.u1tnk.shiori</string>
+    <string>dev.3arc.shiori</string>
     <key>CFBundleInfoDictionaryVersion</key>
     <string>6.0</string>
     <key>CFBundleName</key>
@@ -71,7 +71,7 @@ info_plist = <<~PLIST
     <array>
       <dict>
         <key>CFBundleURLName</key>
-        <string>com.u1tnk.shiori.url</string>
+        <string>dev.3arc.shiori.url</string>
         <key>CFBundleURLSchemes</key>
         <array>
           <string>shiori</string>
