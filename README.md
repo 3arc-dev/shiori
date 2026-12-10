@@ -65,7 +65,7 @@ mise exec -- go build -o shiori ./cmd/shiori
 ./shiori list --json
 ```
 
-`shiori --help` prints a short command list. The [CLI reference](docs/cli.md) includes options that the short help omits. To execute a draft or start a run directly from the terminal, start there.
+`shiori --help` lists the commands and options. The [CLI reference](docs/cli.md) explains behavior, defaults, and examples. To execute a draft or start a run directly from the terminal, start there.
 
 ## Documentation
 

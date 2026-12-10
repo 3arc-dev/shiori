@@ -21,6 +21,8 @@ import (
 
 const daemonLabel = "com.u1tnk.shiori.daemon"
 
+const daemonUsageText = "Usage: shiori daemon [install [--binary ABSOLUTE_PATH] | uninstall | start | stop | restart | status]\n"
+
 type daemonStderr struct {
 	store *state.Store
 	out   io.Writer
@@ -47,8 +49,8 @@ func (c *commandLine) daemon(args []string) error {
 	if len(args) == 0 {
 		return c.serve(nil, false, true)
 	}
-	if len(args) == 1 && (args[0] == "--help" || args[0] == "-h") {
-		_, err := fmt.Fprintln(c.out, "Usage: shiori daemon [install [--binary ABSOLUTE_PATH] | uninstall | start | stop | restart | status]")
+	if helpRequested(args) || (len(args) >= 2 && args[0] == "install" && helpRequested(args[1:])) {
+		_, err := io.WriteString(c.out, daemonUsageText)
 		return err
 	}
 	if runtime.GOOS != "darwin" {
@@ -69,6 +71,10 @@ func (c *commandLine) daemon(args []string) error {
 	case "install":
 		opts, err := parse(args[1:], "binary", "")
 		if err != nil {
+			return err
+		}
+		if opts.help {
+			_, err := io.WriteString(c.out, daemonUsageText)
 			return err
 		}
 		if len(opts.args) != 0 {

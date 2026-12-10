@@ -236,8 +236,13 @@ func startRemote(ctx context.Context, root, instance string, config remoteConfig
 }
 
 func (c *commandLine) remoteCommand(args []string) error {
-	if len(args) == 0 {
-		return errors.New("Usage: shiori remote pair | devices | revoke <deviceId>")
+	if len(args) == 0 || (len(args) == 1 && (args[0] == "--help" || args[0] == "-h")) {
+		const usage = "Usage: shiori remote pair | devices | revoke <deviceId>\n"
+		if len(args) == 1 {
+			_, err := io.WriteString(c.out, usage)
+			return err
+		}
+		return errors.New(strings.TrimRight(usage, "\n"))
 	}
 	method := args[0]
 	var params any = struct{}{}
