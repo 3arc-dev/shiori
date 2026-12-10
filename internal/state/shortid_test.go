@@ -43,9 +43,9 @@ func TestResolveThreadIDAndShortIDs(t *testing.T) {
 	idA := "a3f90000-1111-4111-8111-111111111111"
 	idB := "a3120000-1111-4111-8111-111111111111"
 	idC := "b4000000-1111-4111-8111-111111111111"
-	seed(idA, "スレッドA", false)
-	seed(idB, "アーカイブ済みB", true)
-	seed(idC, "スレッドC", false)
+	seed(idA, "Thread A", false)
+	seed(idB, "Archived B", true)
+	seed(idC, "Thread C", false)
 
 	if err := store.Read(func(tx *Tx) error {
 		threads, err := tx.List(nil)

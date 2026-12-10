@@ -17,29 +17,29 @@ import {
 
 const EFFORT_LIST = EFFORT_LEVELS.join("|");
 
-const HELP = `shiori — ローカル専用のエージェント下書き・実行管理
+const HELP = `shiori — Local drafts and run management for coding agents
 
-使い方:
+Usage:
   shiori serve [--port 4317] [--exit-on-stdin-close] [--launch-secret-stdin]
-                                  サーバーを起動
+                                  Start the server
   shiori draft [--project NAME|ID] [--provider codex|pi|agy] [--model M]
                    [--effort ${EFFORT_LIST}] [--fast] [--cwd DIR] [--thread ID] "prompt"
-                                  下書きを保存（プロバイダーは起動しない）
+                                  Save a draft without starting a provider
   shiori run   [--project NAME|ID] [--provider codex|pi|agy] [--model M]
                    [--effort ${EFFORT_LIST}] [--fast] [--cwd DIR] [--thread ID]
                    [--background] [--on-done CMD] [--notify-webhook URL] [--json] "prompt"
-                                  codex/pi をパススルー実行しログを保存（agy は従来通り下書き保存のみ）
-  shiori wait <ID> [--timeout 秒] [--json]
-                                  実行中のスレッド完了まで待機し結果を出力
-  shiori list [--json]        スレッド一覧を表示
-  shiori projects [--json]    登録済みプロジェクト一覧を表示
+                                  Run Codex or Pi and save the logs. With agy, save a draft.
+  shiori wait <ID> [--timeout SECONDS] [--json]
+                                  Wait for a thread to finish and print the result
+  shiori list [--json]        List threads
+  shiori projects [--json]    List registered projects
   shiori projects add|update|remove ...
-                                  プロジェクトを登録・更新・削除（プロバイダーは起動しない）
+                                  Add, update, or remove a project without starting a provider
   shiori show <ID> [--last|--all|--json]
-                                  スレッドの回答テキストを表示
+                                  Show the thread's response text
 
-プロンプトを省略、または "-" を指定すると stdin から読みます。
-agy の実行開始は UI の「送信」ボタンでのみ行えます。
+Omit the prompt or use "-" to read from stdin.
+To start agy, choose Send in the UI.
 `;
 
 async function readStdin(): Promise<string> {
@@ -68,7 +68,7 @@ async function readLaunchSecret(): Promise<string> {
     };
     const onEnd = () => {
       cleanup();
-      reject(new Error("起動シークレットを stdin から読み取れませんでした"));
+      reject(new Error("Could not read the launch secret from stdin"));
     };
     const onError = (error: Error) => {
       cleanup();
@@ -88,13 +88,13 @@ function fail(message: string): never {
 
 function optionValue(args: string[], index: number): string {
   const value = args[index + 1];
-  if (value === undefined || value.startsWith("--")) fail(`値がありません: ${args[index]}`);
+  if (value === undefined || value.startsWith("--")) fail(`Missing value: ${args[index]}`);
   return value;
 }
 
 function parsePort(value: string): number {
   const port = Number(value);
-  if (!Number.isInteger(port) || port < 0 || port > 65_535) fail("ポートは 0〜65535 の整数で指定してください");
+  if (!Number.isInteger(port) || port < 0 || port > 65_535) fail("The port must be an integer from 0 to 65535");
   return port;
 }
 
@@ -104,8 +104,8 @@ async function resolveProject(store: ThreadStore, query: string): Promise<Projec
   if (byId) return byId;
   const byName = projects.filter((item) => item.name === query);
   if (byName.length === 1) return byName[0];
-  if (byName.length > 1) fail(`同名のプロジェクトが複数あります。ID で指定してください: ${query}`);
-  fail(`プロジェクトが見つかりません: ${query}`);
+  if (byName.length > 1) fail(`Multiple projects have that name. Use a project ID: ${query}`);
+  fail(`Project not found: ${query}`);
 }
 
 function formatProjectTsv(item: Project): string {
@@ -144,7 +144,7 @@ function outputRunResult(thread: Thread, options: { asJson: boolean }): void {
     if (errEvents.length > 0) {
       process.stderr.write(`${errEvents.join("\n")}\n`);
     } else {
-      process.stderr.write(`スレッドは ${lastTurn?.status ?? thread.status} で終了しました\n`);
+      process.stderr.write(`Thread ended with status ${lastTurn?.status ?? thread.status}\n`);
     }
     process.exitCode = 1;
     return;
@@ -189,20 +189,20 @@ async function runOnDoneHook(command: string, thread: Thread, store: ThreadStore
       try {
         child.kill("SIGKILL");
       } catch {
-        // 既に終了している場合は無視
+        // Ignore errors if the process has already exited
       }
       resolve();
     }, 30_000);
     timer.unref();
     child.once("error", (error) => {
       clearTimeout(timer);
-      process.stderr.write(`[shiori] --on-done の実行に失敗しました: ${error.message}\n`);
+      process.stderr.write(`[shiori] Could not run --on-done: ${error.message}\n`);
       resolve();
     });
     child.once("close", (code) => {
       clearTimeout(timer);
       if (code && code !== 0) {
-        process.stderr.write(`[shiori] --on-done が終了コード ${code} で終了しました\n`);
+        process.stderr.write(`[shiori] --on-done exited with status ${code}\n`);
       }
       resolve();
     });
@@ -211,7 +211,7 @@ async function runOnDoneHook(command: string, thread: Thread, store: ThreadStore
 
 async function spawnBackgroundWorker(thread: Thread, onDone?: string, notifyWebhook?: string): Promise<void> {
   const entry = process.argv[1];
-  if (!entry) fail("CLI エントリポイントを特定できませんでした");
+  if (!entry) fail("Could not find the CLI entry point");
   const workerArgs = [entry, "_run-worker", thread.id, "--draft-updated-at", thread.updatedAt];
   if (onDone !== undefined) workerArgs.push("--on-done", onDone);
   if (notifyWebhook !== undefined) workerArgs.push("--notify-webhook", notifyWebhook);
@@ -233,9 +233,9 @@ async function spawnBackgroundWorker(thread: Thread, onDone?: string, notifyWebh
       try {
         child.kill("SIGTERM");
       } catch {
-        // 無視
+        // Ignore cleanup errors
       }
-      finish(new Error("バックグラウンド実行の起動がタイムアウトしました"));
+      finish(new Error("Timed out starting the background run"));
     }, 10_000);
     child.once("message", (msg: unknown) => {
       const payload = msg && typeof msg === "object" ? (msg as { ok?: unknown; error?: unknown }) : undefined;
@@ -244,12 +244,12 @@ async function spawnBackgroundWorker(thread: Thread, onDone?: string, notifyWebh
         child.unref();
         finish();
       } else {
-        finish(new Error(typeof payload?.error === "string" ? payload.error : "バックグラウンド実行の起動に失敗しました"));
+        finish(new Error(typeof payload?.error === "string" ? payload.error : "Could not start the background run"));
       }
     });
     child.once("error", (error) => finish(error));
     child.once("exit", (code) => {
-      finish(new Error(`バックグラウンドワーカーが終了コード ${code ?? "unknown"} で終了しました`));
+      finish(new Error(`Background worker exited with status ${code ?? "unknown"}`));
     });
   });
 }
@@ -257,12 +257,12 @@ async function spawnBackgroundWorker(thread: Thread, onDone?: string, notifyWebh
 function parseTimeoutSeconds(value: string): number {
   const seconds = Number(value);
   if (!Number.isFinite(seconds) || seconds <= 0) {
-    fail("--timeout は 0 より大きい秒数で指定してください");
+    fail("--timeout must be a positive number of seconds");
   }
   return seconds;
 }
 
-const PROJECTS_HELP = `使い方:
+const PROJECTS_HELP = `Usage:
   shiori projects [--json]
   shiori projects add [--name NAME] [--cwd DIR] [--add-dir DIR]...
                           [--provider codex|pi|agy] [--model M]
@@ -289,7 +289,7 @@ export async function main(args: string[]): Promise<void> {
       const arg = args[index];
       if (arg === "--help" || arg === "-h") {
         process.stdout.write(
-          "使い方: shiori serve [--port 4317] [--exit-on-stdin-close] [--launch-secret-stdin]\n",
+          "Usage: shiori serve [--port 4317] [--exit-on-stdin-close] [--launch-secret-stdin]\n",
         );
         return;
       }
@@ -297,7 +297,7 @@ export async function main(args: string[]): Promise<void> {
       else if (arg.startsWith("--port=")) port = parsePort(arg.slice("--port=".length));
       else if (arg === "--exit-on-stdin-close") exitOnStdinClose = true;
       else if (arg === "--launch-secret-stdin") launchSecretStdin = true;
-      else fail(`不明なオプション: ${arg}`);
+      else fail(`Unknown option: ${arg}`);
     }
     const launchSecret = launchSecretStdin ? await readLaunchSecret() : undefined;
     const running = await startServer({ port, launchSecret });
@@ -344,8 +344,8 @@ export async function main(args: string[]): Promise<void> {
       if (arg === "--help" || arg === "-h") {
         process.stdout.write(
           isRun
-            ? `使い方: shiori run [--project NAME|ID] [--provider codex|pi|agy] [--model M] [--effort ${EFFORT_LIST}] [--fast] [--cwd DIR] [--thread ID] [--background] [--on-done CMD] [--notify-webhook URL] [--json] "prompt"\n`
-            : `使い方: shiori draft [--project NAME|ID] [--provider codex|pi|agy] [--model M] [--effort ${EFFORT_LIST}] [--fast] [--cwd DIR] [--thread ID] "prompt"\n`,
+            ? `Usage: shiori run [--project NAME|ID] [--provider codex|pi|agy] [--model M] [--effort ${EFFORT_LIST}] [--fast] [--cwd DIR] [--thread ID] [--background] [--on-done CMD] [--notify-webhook URL] [--json] "prompt"\n`
+            : `Usage: shiori draft [--project NAME|ID] [--provider codex|pi|agy] [--model M] [--effort ${EFFORT_LIST}] [--fast] [--cwd DIR] [--thread ID] "prompt"\n`,
         );
         return;
       }
@@ -370,12 +370,12 @@ export async function main(args: string[]): Promise<void> {
       else if (isRun && arg === "--notify-webhook") notifyWebhook = optionValue(args, index++);
       else if (isRun && arg.startsWith("--notify-webhook=")) notifyWebhook = arg.slice("--notify-webhook=".length);
       else if (arg === "--") prompts.push(...args.slice(index + 1));
-      else if (arg.startsWith("-") && arg !== "-") fail(`不明なオプション: ${arg}`);
+      else if (arg.startsWith("-") && arg !== "-") fail(`Unknown option: ${arg}`);
       else prompts.push(arg);
       if (arg === "--") break;
     }
     const store = new ThreadStore();
-    if (threadId && !isSafeId(threadId)) fail("--thread の ID が不正です");
+    if (threadId && !isSafeId(threadId)) fail("Invalid --thread ID");
     await store.cleanupOrphanedChildren();
     const existingThread = threadId ? await store.recoverInterruptedRun(threadId) : undefined;
     let project: Project | undefined;
@@ -384,14 +384,14 @@ export async function main(args: string[]): Promise<void> {
     }
     const effectiveProvider = provider ?? existingThread?.provider ?? project?.defaultProvider;
     if (!effectiveProvider || !isProvider(effectiveProvider)) {
-      fail("--provider codex|pi|agy を指定するか --project / --thread を指定してください");
+      fail("Specify --provider codex|pi|agy, --project, or --thread");
     }
     if (isProviderDisabled(effectiveProvider)) {
-      fail(`${effectiveProvider} は現在無効化されています`);
+      fail(`${effectiveProvider} is currently disabled`);
     }
     let effectiveEffort: EffortLevel | null | undefined;
     if (effort !== undefined) {
-      if (!isEffortLevel(effort)) fail(`--effort は ${EFFORT_LIST} のいずれかを指定してください`);
+      if (!isEffortLevel(effort)) fail(`--effort must be one of ${EFFORT_LIST}`);
       effectiveEffort = effort;
     } else if (project?.defaultEffort !== undefined) {
       effectiveEffort = project.defaultEffort;
@@ -400,7 +400,7 @@ export async function main(args: string[]): Promise<void> {
     const effectiveFast = fast ?? project?.defaultFast;
     const effectiveCwd = cwd ?? project?.cwd;
     const additionalDirs = project?.additionalDirs;
-    if (prompts.length > 1) fail("プロンプトは 1 つだけ指定してください");
+    if (prompts.length > 1) fail("Specify only one prompt");
     const prompt =
       prompts.length === 0 || prompts[0] === "-" ? await readStdin() : prompts[0];
     const thread = await store.createDraft({
@@ -417,7 +417,7 @@ export async function main(args: string[]): Promise<void> {
     if (!isRun || thread.provider === "agy") {
       if (isRun && thread.provider === "agy") {
         process.stderr.write(
-          "agy はパススルー実行に対応していないため下書きとして保存しました。UI から送信してください。\n",
+          "Saved an agy draft. Choose Send in the UI to run it.\n",
         );
       }
       const port = (await store.runningServer())?.port ?? defaultPort();
@@ -474,14 +474,14 @@ export async function main(args: string[]): Promise<void> {
       else if (arg.startsWith("--on-done=")) onDone = arg.slice("--on-done=".length);
       else if (arg === "--notify-webhook") notifyWebhook = optionValue(args, index++);
       else if (arg.startsWith("--notify-webhook=")) notifyWebhook = arg.slice("--notify-webhook=".length);
-      else fail(`不明なオプション: ${arg}`);
+      else fail(`Unknown option: ${arg}`);
     }
-    if (!threadId || !isSafeId(threadId)) fail("有効なスレッド ID を指定してください");
+    if (!threadId || !isSafeId(threadId)) fail("Specify a valid thread ID");
     const store = new ThreadStore();
     const existing = await store.get(threadId);
-    if (!existing) fail(`スレッドが見つかりません: ${threadId}`);
+    if (!existing) fail(`Thread not found: ${threadId}`);
     if (existing.provider === "agy") {
-      const message = isProviderDisabled("agy") ? `agy は現在無効化されています` : "agy は CLI から起動できません";
+      const message = isProviderDisabled("agy") ? `agy is currently disabled` : "Launch agy from the UI";
       process.send?.({ ok: false, error: message });
       if (typeof process.disconnect === "function") process.disconnect();
       fail(message);
@@ -524,17 +524,17 @@ export async function main(args: string[]): Promise<void> {
     for (let index = 1; index < args.length; index++) {
       const arg = args[index];
       if (arg === "--help" || arg === "-h") {
-        process.stdout.write("使い方: shiori wait <ID> [--timeout 秒] [--json]\n");
+        process.stdout.write("Usage: shiori wait <ID> [--timeout SECONDS] [--json]\n");
         return;
       }
       if (arg === "--timeout") timeoutSeconds = parseTimeoutSeconds(optionValue(args, index++));
       else if (arg.startsWith("--timeout=")) timeoutSeconds = parseTimeoutSeconds(arg.slice("--timeout=".length));
       else if (arg === "--json") asJson = true;
-      else if (arg.startsWith("-")) fail(`不明なオプション: ${arg}`);
+      else if (arg.startsWith("-")) fail(`Unknown option: ${arg}`);
       else if (!threadId) threadId = arg;
-      else fail(`余分な引数: ${arg}`);
+      else fail(`Unexpected argument: ${arg}`);
     }
-    if (!threadId || !isSafeId(threadId)) fail("有効なスレッド ID を指定してください");
+    if (!threadId || !isSafeId(threadId)) fail("Specify a valid thread ID");
     const store = new ThreadStore();
     await store.cleanupOrphanedChildren();
     const deadline = timeoutSeconds !== undefined ? Date.now() + timeoutSeconds * 1000 : undefined;
@@ -542,9 +542,9 @@ export async function main(args: string[]): Promise<void> {
     try {
       while (true) {
         const thread = await store.recoverInterruptedRun(threadId);
-        if (!thread) fail(`スレッドが見つかりません: ${threadId}`);
+        if (!thread) fail(`Thread not found: ${threadId}`);
         if (thread.status === "draft" && thread.turns.length === 0) {
-          fail(`スレッドはまだ実行されていません: ${threadId}`);
+          fail(`The thread has not run yet: ${threadId}`);
         }
         if (thread.status !== "running" && thread.status !== "waiting_permission") {
           stopHeartbeat();
@@ -552,7 +552,7 @@ export async function main(args: string[]): Promise<void> {
           return;
         }
         if (deadline !== undefined && Date.now() >= deadline) {
-          fail(`タイムアウトしました（${timeoutSeconds}秒）: ${threadId}`);
+          fail(`Timed out after ${timeoutSeconds}s: ${threadId}`);
         }
         const remaining = deadline !== undefined ? Math.min(100, Math.max(1, deadline - Date.now())) : 100;
         await sleep(remaining);
@@ -604,23 +604,23 @@ export async function main(args: string[]): Promise<void> {
         else if (arg === "--fast") fast = true;
         else if (arg === "--no-fast") fast = false;
         else if (arg === "--json") asJson = true;
-        else if (arg.startsWith("-")) fail(`不明なオプション: ${arg}`);
+        else if (arg.startsWith("-")) fail(`Unknown option: ${arg}`);
         else if (isUpdate && !targetQuery) targetQuery = arg;
-        else fail(`余分な引数: ${arg}`);
+        else fail(`Unexpected argument: ${arg}`);
       }
       if (provider !== undefined && !isProvider(provider)) {
-        fail("--provider は codex|pi|agy のいずれかを指定してください");
+        fail("--provider must be codex, pi, or agy");
       }
       if (provider !== undefined && isProviderDisabled(provider)) {
-        fail(`${provider} は現在無効化されています`);
+        fail(`${provider} is currently disabled`);
       }
       if (effort !== undefined && effort !== null && !isEffortLevel(effort)) {
-        fail(`--effort は ${EFFORT_LIST} のいずれかを指定してください`);
+        fail(`--effort must be one of ${EFFORT_LIST}`);
       }
       const store = new ThreadStore();
       const project = isUpdate
         ? await (async () => {
-            if (!targetQuery) fail("更新対象のプロジェクト名または ID を指定してください");
+            if (!targetQuery) fail("Specify the name or ID of the project to update");
             const existing = await resolveProject(store, targetQuery);
             return store.updateProject(existing.id, {
               name,
@@ -658,11 +658,11 @@ export async function main(args: string[]): Promise<void> {
           return;
         }
         if (arg === "--json") asJson = true;
-        else if (arg.startsWith("-")) fail(`不明なオプション: ${arg}`);
+        else if (arg.startsWith("-")) fail(`Unknown option: ${arg}`);
         else if (!targetQuery) targetQuery = arg;
-        else fail(`余分な引数: ${arg}`);
+        else fail(`Unexpected argument: ${arg}`);
       }
-      if (!targetQuery) fail("削除対象のプロジェクト名または ID を指定してください");
+      if (!targetQuery) fail("Specify the name or ID of the project to remove");
       const store = new ThreadStore();
       const existing = await resolveProject(store, targetQuery);
       await store.deleteProject(existing.id);
@@ -681,7 +681,7 @@ export async function main(args: string[]): Promise<void> {
         return;
       }
       if (arg === "--json") asJson = true;
-      else fail(`不明なオプション: ${arg}`);
+      else fail(`Unknown option: ${arg}`);
     }
     const projects = await new ThreadStore().listProjects();
     if (asJson) {
@@ -689,7 +689,7 @@ export async function main(args: string[]): Promise<void> {
       return;
     }
     if (projects.length === 0) {
-      console.log("プロジェクトはありません");
+      console.log("No projects");
       return;
     }
     for (const item of projects) {
@@ -703,19 +703,19 @@ export async function main(args: string[]): Promise<void> {
     for (let index = 1; index < args.length; index++) {
       const arg = args[index];
       if (arg === "--help" || arg === "-h") {
-        process.stdout.write("使い方: shiori show <ID> [--last|--all|--json]\n");
+        process.stdout.write("Usage: shiori show <ID> [--last|--all|--json]\n");
         return;
       }
       if (arg === "--last") mode = "last";
       else if (arg === "--all") mode = "all";
       else if (arg === "--json") mode = "json";
-      else if (arg.startsWith("-")) fail(`不明なオプション: ${arg}`);
+      else if (arg.startsWith("-")) fail(`Unknown option: ${arg}`);
       else if (!threadId) threadId = arg;
-      else fail(`余分な引数: ${arg}`);
+      else fail(`Unexpected argument: ${arg}`);
     }
-    if (!threadId || !isSafeId(threadId)) fail("有効なスレッド ID を指定してください");
+    if (!threadId || !isSafeId(threadId)) fail("Specify a valid thread ID");
     const thread = await new ThreadStore().get(threadId);
-    if (!thread) fail(`スレッドが見つかりません: ${threadId}`);
+    if (!thread) fail(`Thread not found: ${threadId}`);
     if (mode === "json") {
       console.log(JSON.stringify(thread, null, 2));
       return;
@@ -751,11 +751,11 @@ export async function main(args: string[]): Promise<void> {
     for (let index = 1; index < args.length; index++) {
       const arg = args[index];
       if (arg === "--help" || arg === "-h") {
-        process.stdout.write("使い方: shiori list [--json]\n");
+        process.stdout.write("Usage: shiori list [--json]\n");
         return;
       }
       if (arg === "--json") asJson = true;
-      else fail(`不明なオプション: ${arg}`);
+      else fail(`Unknown option: ${arg}`);
     }
     const store = new ThreadStore();
     const threads = await store.list();
@@ -776,7 +776,7 @@ export async function main(args: string[]): Promise<void> {
       return;
     }
     if (threads.length === 0) {
-      console.log("スレッドはありません");
+      console.log("No threads");
       return;
     }
     for (const thread of threads) {
@@ -784,5 +784,5 @@ export async function main(args: string[]): Promise<void> {
     }
     return;
   }
-  fail(`不明なサブコマンド: ${command}`);
+  fail(`Unknown subcommand: ${command}`);
 }

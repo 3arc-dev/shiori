@@ -290,7 +290,7 @@ private actor InboxTransport: RPCTransport {
         XCTAssertEqual(result, .sent)
         XCTAssertEqual(generation, 8)
         XCTAssertEqual(methods.prefix(2), ["threads.saveDraft", "threads.send"])
-        XCTAssertTrue(store.message?.contains("送信を受け付けました") == true)
+        XCTAssertTrue(store.message?.contains("Message accepted") == true)
         XCTAssertEqual(store.connection, .offline)
     }
     func testConflictDoesNotSend() async {
@@ -300,18 +300,18 @@ private actor InboxTransport: RPCTransport {
         let methods = await transport.methods()
         XCTAssertEqual(result, .refreshRequired)
         XCTAssertFalse(methods.contains("threads.send"))
-        XCTAssertTrue(store.message?.contains("競合") == true)
+        XCTAssertTrue(store.message?.contains("conflict") == true)
     }
 
     func testAutosaveDoesNotRefreshOrReplaceExistingMessage() async {
         let transport = FakeTransport()
         let store = AppStore(client: APIClient(transport: transport))
-        store.message = "送信に失敗しました"
+        store.message = "Could not send the message"
         let result = await store.autosave(id: "t", draft: DraftPayload(prompt: "edit", provider: .codex, model: nil), generation: 7, revision: 1)
         let methods = await transport.methods()
         XCTAssertEqual(result, .saved(8))
         XCTAssertEqual(methods, ["threads.saveDraft"])
-        XCTAssertEqual(store.message, "送信に失敗しました")
+        XCTAssertEqual(store.message, "Could not send the message")
         XCTAssertEqual(store.autosaveGenerations["t"], 8)
         XCTAssertFalse(store.busy)
     }
@@ -336,7 +336,7 @@ private actor InboxTransport: RPCTransport {
         XCTAssertEqual(result, .refreshRequired)
         XCTAssertEqual(methods.filter { $0 == "threads.saveDraft" }.count, 1)
         XCTAssertFalse(methods.contains("threads.send"))
-        XCTAssertTrue(store.message?.contains("競合") == true)
+        XCTAssertTrue(store.message?.contains("conflict") == true)
     }
 
     func testSavedDraftRemainsSavedWhenRefreshFails() async {
@@ -366,7 +366,7 @@ private actor InboxTransport: RPCTransport {
         let methods = await transport.methods()
         XCTAssertEqual(result, .refreshRequired)
         XCTAssertEqual(methods.filter { $0 == "threads.send" }.count, 1)
-        XCTAssertTrue(store.message?.contains("結果を確認できません") == true)
+        XCTAssertTrue(store.message?.contains("Could not confirm the result") == true)
     }
 
     func testNewDraftSendRejectionOpensSavedThread() async {
@@ -377,7 +377,7 @@ private actor InboxTransport: RPCTransport {
         XCTAssertTrue(result)
         XCTAssertEqual(store.selectedID, "t")
         XCTAssertEqual(methods.filter { $0 == "threads.createDraft" }.count, 1)
-        XCTAssertTrue(store.message?.contains("下書きは作成しました") == true)
+        XCTAssertTrue(store.message?.contains("Draft created") == true)
     }
 
     func testOldDetailErrorDoesNotOverwriteReselectedThread() async throws {
@@ -489,7 +489,7 @@ private actor InboxTransport: RPCTransport {
 
     func testMobileStatusFormatterFormatsResetAtAndCrashRecovery() {
         let utc = TimeZone(secondsFromGMT: 0)!
-        XCTAssertEqual(MobileStatusFormatter.formatResetAt("2026-12-09T03:05:00Z", timeZone: utc), "解除予定: 12/9 03:05")
+        XCTAssertEqual(MobileStatusFormatter.formatResetAt("2026-12-09T03:05:00Z", timeZone: utc), "Resets at: 12/9 03:05")
         XCTAssertNil(MobileStatusFormatter.formatResetAt("   ", timeZone: utc))
 
         let manual = CrashRecoveryInfo(
@@ -502,7 +502,7 @@ private actor InboxTransport: RPCTransport {
             updatedAt: "2026-12-09T03:00:00Z"
         )
         let summary = MobileStatusFormatter.crashRecoverySummary(manual)
-        XCTAssertTrue(summary.title.contains("中断"))
+        XCTAssertTrue(summary.title.contains("Interrupted"))
         XCTAssertTrue(summary.detail.contains("2/2"))
     }
 }

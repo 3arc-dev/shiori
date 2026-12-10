@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { migrateStateDir } from "../src/migration.ts";
 
-test("旧状態を一度だけ移行し、移行済みの状態を上書きしない", async () => {
+test("Legacy state migrates once without overwriting migrated data", async () => {
   const base = await mkdtemp(path.join(tmpdir(), "shiori-migration-"));
   try {
     await mkdir(path.join(base, "agent-desk"));
@@ -20,7 +20,7 @@ test("旧状態を一度だけ移行し、移行済みの状態を上書きし�
   } finally { await rm(base, { recursive: true, force: true }); }
 });
 
-test("CLI 起動時に XDG の旧状態を移行し、旧コマンドは非推奨を通知する", async () => {
+test("The CLI migrates legacy XDG state and the old command emits a deprecation warning", async () => {
   const { spawnSync } = await import("node:child_process");
   const base = await mkdtemp(path.join(tmpdir(), "shiori-cli-migration-"));
   try {
@@ -32,7 +32,7 @@ test("CLI 起動時に XDG の旧状態を移行し、旧コマンドは非推�
     assert.equal(result.status, 0, result.stderr);
     assert.match(result.stdout, /shiori/);
     assert.equal(result.stderr.trim().split("\n").length, 1);
-    assert.match(result.stderr, /非推奨/);
+    assert.match(result.stderr, /deprecated/);
     assert.equal(await readFile(path.join(base, "shiori", "data"), "utf8"), "old");
   } finally { await rm(base, { recursive: true, force: true }); }
 });

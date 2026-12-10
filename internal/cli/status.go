@@ -37,11 +37,11 @@ func (c *commandLine) status(args []string) error {
 		return err
 	}
 	if opts.help {
-		_, err := io.WriteString(c.out, "使い方: shiori status [--json]\n")
+		_, err := io.WriteString(c.out, "Usage: shiori status [--json]\n")
 		return err
 	}
 	if len(opts.args) != 0 {
-		return errors.New("余分な引数があります")
+		return errors.New("Unexpected arguments")
 	}
 	if err := c.open(); err != nil {
 		return err
@@ -103,16 +103,16 @@ func (c *commandLine) collectStatus() (statusReport, error) {
 }
 
 func formatStatus(out io.Writer, report statusReport) error {
-	webhook := "未設定"
+	webhook := "not configured"
 	if report.WebhookConfigured {
-		webhook = "設定あり"
+		webhook = "configured"
 	}
-	serve := "未保持"
+	serve := "not held"
 	if report.ServeLockHeld {
-		serve = "保持されています"
+		serve = "held"
 	}
 	_, err := fmt.Fprintf(out,
-		"状態ルート: %s\nマシン ID: %s\nスレッド: %d（自マシン %d / 他マシン %d / アーカイブ %d）\n実行中スレッド: %d\n実行記録: %d\n完了ログ: %d 行\nwebhook: %s\nserve.lock: %s\n",
+		"State root: %s\nMachine ID: %s\nThreads: %d (local: %d, remote: %d, archived: %d)\nRunning threads: %d\nRun records: %d\nCompletion log: %d lines\nwebhook: %s\nserve.lock: %s\n",
 		report.StateRoot, report.MachineID, report.Threads, report.OwnThreads, report.OtherThreads,
 		report.ArchivedThreads, report.ActiveThreads, report.RunningRecords, report.CompletionLogRows, webhook, serve)
 	return err

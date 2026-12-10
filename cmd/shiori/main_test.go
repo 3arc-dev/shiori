@@ -140,7 +140,7 @@ func fakeProvider() int {
 		}
 		if os.Getenv("SHIORI_TEST_CURSOR") == "1" {
 			fmt.Fprintln(trace, "cursor", strings.Join(os.Args[2:], " "))
-			if strings.Contains(string(body), "添付画像ファイル:") {
+			if strings.Contains(string(body), "Attached image files:") {
 				fmt.Fprintln(trace, "cursor-image-prompt")
 			}
 			_ = json.NewEncoder(os.Stdout).Encode(map[string]any{
@@ -427,10 +427,10 @@ func fakeCodexAppServer(trace *os.File) int {
 	}
 }
 
-// memoFails はハンドオフのメモ作成ターンだけを失敗させるテストモード。
+// memoFails makes the fake provider fail only the handoff memo turn.
 func memoFails(body []byte) bool {
 	return os.Getenv("SHIORI_TEST_MEMO_FAIL") == "1" &&
-		strings.Contains(string(body), "これはハンドオフの準備です")
+		strings.Contains(string(body), "Prepare a handoff memo")
 }
 
 type fixture struct {
@@ -460,8 +460,8 @@ func newFixture(t *testing.T) fixture {
 		t.Fatal(err)
 	}
 	t.Setenv("SHIORI_STATE_DIR", filepath.Join(root, "state"))
-	// 既定は無効化なし。偽バイナリを使った既存の agy 機械のテストはそのまま動く。
-	// （テスト実行中の外部環境変数が重なった場合に備え、明示的に無効化なしにする。）
+	// Keep agy enabled for tests that use a fake provider binary.
+	// Clear inherited overrides so the test environment is deterministic.
 	t.Setenv("SHIORI_DISABLED_PROVIDERS", "")
 	t.Setenv("SHIORI_TEST_TRACE", f.trace)
 	t.Setenv("SHIORI_TEST_BIN", bin)
@@ -750,7 +750,7 @@ func TestNamedServeIsReadOnlyAndSharesLock(t *testing.T) {
 
 func TestUIProviderSwitchPassesRecentTurnsToNewPiSession(t *testing.T) {
 	f := newFixture(t)
-	failedPrompt := "設計のレビューだけを行い、ファイルは変更しない。"
+	failedPrompt := "Review the design and leave the files untouched."
 	t.Setenv("SHIORI_TEST_CODEX_FAIL_PROMPT", failedPrompt)
 	socket, cmd, stderr := f.ui()
 	defer func() {
@@ -771,13 +771,13 @@ func TestUIProviderSwitchPassesRecentTurnsToNewPiSession(t *testing.T) {
 	send(first.ID, "codex", "focus on keyboard navigation", "idle")
 	send(first.ID, "codex", failedPrompt, "error")
 
-	switched := send(first.ID, "pi", "続けて", "idle")
+	switched := send(first.ID, "pi", "Continue", "idle")
 	turn := switched.Turns[len(switched.Turns)-1]
-	if turn.Prompt != "続けて" {
+	if turn.Prompt != "Continue" {
 		t.Fatalf("stored prompt = %q", turn.Prompt)
 	}
 	answer := domain.TurnText(turn)
-	for _, want := range []string{"reply review only", "reply focus on keyboard navigation", failedPrompt, "## 今回の指示\n\n続けて"} {
+	for _, want := range []string{"reply review only", "reply focus on keyboard navigation", failedPrompt, "## Current instructions\n\nContinue"} {
 		if !strings.Contains(answer, want) {
 			t.Fatalf("new session is missing %q in %q", want, answer)
 		}
@@ -786,8 +786,8 @@ func TestUIProviderSwitchPassesRecentTurnsToNewPiSession(t *testing.T) {
 		t.Fatalf("new session received more than three turns: %q", answer)
 	}
 
-	resumed := send(first.ID, "pi", "ありがとう", "idle")
-	if answer := domain.TurnText(resumed.Turns[len(resumed.Turns)-1]); answer != "pi reply ありがとう" {
+	resumed := send(first.ID, "pi", "Thank you", "idle")
+	if answer := domain.TurnText(resumed.Turns[len(resumed.Turns)-1]); answer != "pi reply Thank you" {
 		t.Fatalf("resumed Pi session received extra context: %q", answer)
 	}
 }
@@ -812,7 +812,7 @@ func TestUIAgyPermissionModesAndNoLocalAutoApprove(t *testing.T) {
 		return nil
 	}
 
-	// 1. 既定（inherit）と旧互換 read_only は shiori 独自の読み取り自動許可・記憶オプションを行わない。
+	// 1. The default inherit mode and legacy read_only mode use the provider's approval behavior.
 	draft := socket.draft("", "agy", "read-only probe")
 	socket.call("threads.setPermissionMode", map[string]any{"id": draft.ID, "permissionMode": "read_only"}, "", nil)
 	var turn1 testMutation
@@ -825,9 +825,9 @@ func TestUIAgyPermissionModesAndNoLocalAutoApprove(t *testing.T) {
 	socket.call("threads.answerPermission", map[string]any{"id": draft.ID, "turnId": turn1.TurnID, "requestId": event["requestId"], "optionId": "allow"}, "", nil)
 	socket.thread(draft.ID, "idle")
 
-	// 2. agy_plan は read_only と同じく create_draft 非公開のため同一 ACP を再利用し、
-	//    書き込み可（agy_accept_edits / agy_auto / inherit）へ切り替わるタイミングで MCP ツール一覧更新のため
-	//    ACP を再起動（session/load で継続）したのち、書き込み可同士は同一 ACP プロセス上で切り替える。
+	// 2. agy_plan reuses the read_only ACP process because neither mode exposes create_draft.
+	//    A switch to a writable mode (agy_accept_edits, agy_auto, or inherit) refreshes the MCP tool list
+	//    by restarting ACP and resuming with session/load. Writable modes share the new ACP process.
 	for _, tc := range []struct {
 		mode   string
 		prompt string
@@ -864,13 +864,13 @@ func TestUIAgyPermissionModesAndNoLocalAutoApprove(t *testing.T) {
 		}
 	}
 
-	// 3. allow_all は --sandbox --dangerously-skip-permissions で再起動する。
+	// 3. allow_all restarts ACP with --sandbox --dangerously-skip-permissions.
 	socket.call("threads.setPermissionMode", map[string]any{"id": draft.ID, "permissionMode": "allow_all"}, "", nil)
 	next := socket.draft(draft.ID, "agy", "turn allow_all")
 	socket.call("threads.send", next, "", nil)
 	socket.thread(draft.ID, "idle")
 
-	// 4. agy_turbo は --dangerously-skip-permissions（--sandbox なし）で再起動する。
+	// 4. agy_turbo restarts ACP with --dangerously-skip-permissions and no sandbox.
 	socket.call("threads.setPermissionMode", map[string]any{"id": draft.ID, "permissionMode": "agy_turbo"}, "", nil)
 	next = socket.draft(draft.ID, "agy", "turn turbo")
 	socket.call("threads.send", next, "", nil)
@@ -1002,7 +1002,7 @@ func TestUIAttachmentsReachCLIProviders(t *testing.T) {
 				t.Fatal(err)
 			}
 			prompt := "@user text"
-			pasted := strings.Repeat("貼り付けたログ\n", 14000)
+			pasted := strings.Repeat("Pasted log message\n", 14000)
 			attachments := []domain.Attachment{{Text: pasted}, {Image: photo.Bytes()}}
 			draft := domain.Draft{Provider: provider, Prompt: prompt, Attachments: attachments}
 			var saved testMutation
@@ -1063,7 +1063,7 @@ func TestShowTurnIDGuidesToOwningThread(t *testing.T) {
 		t.Fatalf("show with a turn ID should fail: %s %s", out.String(), diag.String())
 	}
 	message := diag.String()
-	if !strings.Contains(message, "turnId") || !strings.Contains(message, thread.ID) ||
+	if !strings.Contains(message, "identifies a turn in thread") || !strings.Contains(message, thread.ID) ||
 		!strings.Contains(message, "shiori show "+thread.ID) {
 		t.Fatalf("guidance should name the owning thread: %s", message)
 	}
@@ -1071,7 +1071,7 @@ func TestShowTurnIDGuidesToOwningThread(t *testing.T) {
 	cmd = f.command("wait", turnID, "--timeout", "1")
 	cmd.Stdout = &out
 	cmd.Stderr = &diag
-	if err := cmd.Run(); err == nil || !strings.Contains(diag.String(), "turnId") {
+	if err := cmd.Run(); err == nil || !strings.Contains(diag.String(), "identifies a turn in thread") {
 		t.Fatalf("wait with a turn ID should guide too: %v %s", err, diag.String())
 	}
 }
@@ -1103,15 +1103,15 @@ func TestUIExposesAppStatusOverSocket(t *testing.T) {
 func TestUIRunVisibleFromSameRootAndFreshRootWarns(t *testing.T) {
 	f := newFixture(t)
 	socket, cmd, stderr := f.ui()
-	// コアが新規ルートを mint したとき、警告はコア stderr（GUI のバナー経由）に出る。
+	// When the core creates a state root, it writes a warning to stderr for the GUI banner.
 	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
-		if strings.Contains(stderr.String(), "新しい状態ディレクトリを作成しました: "+filepath.Join(f.root, "state")) {
+		if strings.Contains(stderr.String(), "Created a new state directory: "+filepath.Join(f.root, "state")) {
 			break
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	if !strings.Contains(stderr.String(), "新しい状態ディレクトリを作成しました") {
+	if !strings.Contains(stderr.String(), "Created a new state directory") {
 		t.Fatalf("fresh-root mint warning missing from core stderr: %s", stderr.String())
 	}
 
@@ -1119,7 +1119,7 @@ func TestUIRunVisibleFromSameRootAndFreshRootWarns(t *testing.T) {
 	socket.call("threads.send", d, "", nil)
 	socket.thread(d.ID, "idle")
 
-	// 同一ルートの別プロセス CLI からは必ず見える。
+	// A separate CLI process with the same state root can see the thread.
 	if !strings.Contains(string(f.call("list", "--json")), d.ID) {
 		t.Fatal("thread is invisible from the same state root")
 	}
@@ -1132,7 +1132,7 @@ func TestUIRunVisibleFromSameRootAndFreshRootWarns(t *testing.T) {
 		t.Fatalf("status should confirm the same root and thread: %+v %v", report, err)
 	}
 
-	// 別ルートでは空の一覧が返り、新規ルート警告だけが手がかりになる。
+	// A separate state root shows an empty list and the new-root warning.
 	fresh := filepath.Join(f.root, "fresh-state")
 	freshCmd := f.command("list", "--json")
 	freshCmd.Env = append(freshCmd.Env, "SHIORI_STATE_DIR="+fresh)
@@ -1145,7 +1145,7 @@ func TestUIRunVisibleFromSameRootAndFreshRootWarns(t *testing.T) {
 	if strings.TrimSpace(out.String()) != "[]" {
 		t.Fatalf("fresh root should list nothing: %s", out.String())
 	}
-	if !strings.Contains(diag.String(), "新しい状態ディレクトリを作成しました: "+fresh) {
+	if !strings.Contains(diag.String(), "Created a new state directory: "+fresh) {
 		t.Fatalf("fresh root should warn on stderr: %s", diag.String())
 	}
 
@@ -1272,7 +1272,7 @@ func TestStatusReportsRootCountsAndServeLock(t *testing.T) {
 		t.Fatal("version should not be empty")
 	}
 	if text := string(f.call("status")); !strings.Contains(text, report.StateRoot) ||
-		!strings.Contains(text, report.MachineID) || !strings.Contains(text, "webhook: 未設定") {
+		!strings.Contains(text, report.MachineID) || !strings.Contains(text, "webhook: not configured") {
 		t.Fatalf("plain status output misses root or machine: %s", text)
 	}
 	socket, uiCmd, _ := f.ui()
@@ -1645,12 +1645,12 @@ func TestClaudeAndCursorRunResumeImagesAndHandoff(t *testing.T) {
 	}
 }
 
-// TestDisabledAgyIsRejected は SHIORI_DISABLED_PROVIDERS で agy を無効化したとき、
-// すべての agy 経路が「無効化されています」で拒否され、何も起動しないことを確認する。
+// TestDisabledAgyIsRejected checks that disabling agy through SHIORI_DISABLED_PROVIDERS
+// rejects every agy entry point before it starts a provider process.
 func TestDisabledAgyIsRejected(t *testing.T) {
 	f := newFixture(t)
-	const disabledMessage = "agy \u306f\u73fe\u5728\u7121\u52b9\u5316\u3055\u308c\u3066\u3044\u307e\u3059"
-	// 既定は無効化なしなので、環境変数で明示的に agy を無効化する。
+	const disabledMessage = "agy is currently disabled"
+	// Disable agy explicitly through the environment.
 	callDisabled := func(args ...string) (string, string, error) {
 		cmd := f.command(args...)
 		kept := make([]string, 0, len(cmd.Env))
@@ -1677,9 +1677,9 @@ func TestDisabledAgyIsRejected(t *testing.T) {
 			t.Fatalf("expected disabled rejection for %v: %v %s", args, err, diag)
 		}
 	}
-	// handoff の子プロバイダに agy を指定しても拒否される。
+	// Selecting agy as the child provider for a handoff is also rejected.
 	parent := runCompletedThread(t, f, "handoff parent")
-	_, diag, err := callDisabled("handoff", parent, "--provider", "agy", "--model", "agy-model", "\u6b21\u306e\u6307\u793a")
+	_, diag, err := callDisabled("handoff", parent, "--provider", "agy", "--model", "agy-model", "Next instruction")
 	if err == nil || !strings.Contains(diag, disabledMessage) {
 		t.Fatalf("expected disabled handoff rejection: %v %s", err, diag)
 	}
@@ -1817,12 +1817,12 @@ func TestLegacyProjectDefaultsIgnoredOnLoadAndDraft(t *testing.T) {
 		}
 	}
 
-	// --project だけでは provider が解決されずエラーになる
+	// --project alone cannot resolve a provider, so the command fails.
 	if _, err := f.command("draft", "--project", "legacy", "hello").CombinedOutput(); err == nil {
 		t.Fatalf("draft --project without --provider should fail")
 	}
 
-	// --provider 指定時は cwd と additionalDirs のみを引き継ぐ
+	// With --provider set, the run inherits only cwd and additionalDirs from the project.
 	out = f.call("draft", "--project", "legacy", "--provider", "codex", "hello")
 	threadID := strings.TrimPrefix(strings.TrimSpace(string(out)), "shiori://thread/")
 	showOut := f.call("show", threadID, "--json")
@@ -1839,7 +1839,7 @@ func TestLegacyProjectDefaultsIgnoredOnLoadAndDraft(t *testing.T) {
 		t.Fatalf("unexpected draft from legacy project: %+v", shown)
 	}
 
-	// 更新後は projects.json からも旧フィールドが取り除かれる
+	// Updating the project removes the legacy fields from projects.json.
 	f.call("projects", "update", "legacy", "--name", "renamed", "--json")
 	saved, err := os.ReadFile(projectsPath)
 	if err != nil {

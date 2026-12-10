@@ -24,7 +24,7 @@ final class ShioriTests: XCTestCase {
         XCTAssertTrue(isPreviewImage(image))
         XCTAssertFalse(isPreviewImage(text))
         XCTAssertNil(filePreviewError(image))
-        XCTAssertEqual(filePreviewError(dir.appendingPathComponent("missing.png")), "ファイルが見つかりません")
+        XCTAssertEqual(filePreviewError(dir.appendingPathComponent("missing.png")), "File not found")
         XCTAssertTrue(toolFileURLs(input: .object([:]), cwd: dir.path).isEmpty)
         XCTAssertTrue(toolFileURLs(input: .object(["path": .string("relative")]), cwd: "").isEmpty)
     }
@@ -67,18 +67,18 @@ final class ShioriTests: XCTestCase {
     @MainActor
     func testPromptPasteKeepsLongTextAndImagesOutOfTheEditor() throws {
         var received: [PromptAttachment] = []
-        let editor = PromptEditor(text: .constant("指示"), focusTrigger: 0, isEditable: true) {
+        let editor = PromptEditor(text: .constant("Prompt"), focusTrigger: 0, isEditable: true) {
             received.append(contentsOf: $0)
         } onError: {
             XCTFail($0)
         }
         let coordinator = editor.makeCoordinator()
         let shortPaste = NSPasteboardItem()
-        shortPaste.setString("短い入力", forType: .string)
+        shortPaste.setString("Short input", forType: .string)
         XCTAssertFalse(coordinator.paste(shortPaste))
         XCTAssertTrue(received.isEmpty)
 
-        let text = String(repeating: "日本語のログを貼り付ける\n", count: 90)
+        let text = String(repeating: "Paste a long log excerpt\n", count: 90)
         let longPaste = NSPasteboardItem()
         longPaste.setString(text, forType: .string)
         XCTAssertTrue(coordinator.paste(longPaste))
@@ -109,24 +109,24 @@ final class ShioriTests: XCTestCase {
 
         // Simulate IME (e.g. SKK) inserting marked text without triggering textDidChange yet.
         textView.setMarkedText(
-            "▽そうしん",
+            "▽\u{305D}\u{3046}\u{3057}\u{3093}",
             selectedRange: NSRange(location: 5, length: 0),
             replacementRange: NSRange(location: 0, length: 0)
         )
         XCTAssertTrue(textView.hasMarkedText())
-        XCTAssertEqual(textView.string, "▽そうしん")
+        XCTAssertEqual(textView.string, "▽\u{305D}\u{3046}\u{3057}\u{3093}")
 
         // Redundant SwiftUI update with unchanged binding must not wipe marked text.
         coordinator.syncText(boundText, to: textView)
         textView.refreshMarkdownStyle()
         XCTAssertTrue(textView.hasMarkedText())
-        XCTAssertEqual(textView.string, "▽そうしん")
+        XCTAssertEqual(textView.string, "▽\u{305D}\u{3046}\u{3057}\u{3093}")
 
         // External text update (e.g. draft cleared after send) should still apply.
         textView.unmarkText()
-        textView.string = "送信"
+        textView.string = "\u{9001}\u{4FE1}"
         coordinator.textDidChange(Notification(name: NSText.didChangeNotification, object: textView))
-        XCTAssertEqual(boundText, "送信")
+        XCTAssertEqual(boundText, "\u{9001}\u{4FE1}")
 
         boundText = ""
         coordinator.syncText(boundText, to: textView)
@@ -136,7 +136,7 @@ final class ShioriTests: XCTestCase {
     @MainActor
     func testPromptMarkdownStylesOriginalTextDuringEditingAndUndo() throws {
         _ = NSApplication.shared
-        let source = "# 見出し\n\n- **太字🌱** と `**コード**`、[参照](https://example.com)\n"
+        let source = "# Heading\n\n- **Bold🌱** and `**Code**`, [Reference](https://example.com)\n"
         var draft = ""
         let promptEditor = PromptEditor(
             text: Binding(get: { draft }, set: { draft = $0 }),
@@ -165,10 +165,10 @@ final class ShioriTests: XCTestCase {
         func font(at text: String) throws -> NSFont {
             try XCTUnwrap(storage.attribute(.font, at: raw.range(of: text).location, effectiveRange: nil) as? NSFont)
         }
-        XCTAssertGreaterThan(try font(at: "見出し").pointSize, editor.markdownFontSize)
-        XCTAssertTrue(NSFontManager.shared.traits(of: try font(at: "太字🌱")).contains(.boldFontMask))
-        XCTAssertTrue(try font(at: "コード").isFixedPitch)
-        XCTAssertNotNil(storage.attribute(.underlineStyle, at: raw.range(of: "参照").location, effectiveRange: nil))
+        XCTAssertGreaterThan(try font(at: "Heading").pointSize, editor.markdownFontSize)
+        XCTAssertTrue(NSFontManager.shared.traits(of: try font(at: "Bold🌱")).contains(.boldFontMask))
+        XCTAssertTrue(try font(at: "Code").isFixedPitch)
+        XCTAssertNotNil(storage.attribute(.underlineStyle, at: raw.range(of: "Reference").location, effectiveRange: nil))
 
         editor.setSelectedRange(NSRange(location: 0, length: raw.length))
         let pasteboard = NSPasteboard.withUniqueName()
@@ -187,13 +187,13 @@ final class ShioriTests: XCTestCase {
         XCTAssertEqual(draft, "")
         undo.redo()
         XCTAssertEqual(draft, source)
-        XCTAssertTrue(try font(at: "コード").isFixedPitch)
+        XCTAssertTrue(try font(at: "Code").isFixedPitch)
     }
 
     @MainActor
     func testUserPromptBubbleRendersAtTheRightEdge() throws {
         let turn = try JSONDecoder().decode(TurnItem.self, from: Data("""
-        {"id":"test","prompt":"短い指示","sentAt":"2026-11-27T06:00:00Z","status":"completed","events":[]}
+        {"id":"test","prompt":"Short prompt","sentAt":"2026-11-27T06:00:00Z","status":"completed","events":[]}
         """.utf8))
         let width = 560
         let renderer = ImageRenderer(content: TurnCardView(turn: turn)
@@ -218,7 +218,7 @@ final class ShioriTests: XCTestCase {
         let editor = PasteTextView()
         var sends = 0
         editor.onSubmit = { sends += 1 }
-        editor.string = "指示"
+        editor.string = "Go"
         editor.setSelectedRange(NSRange(location: 2, length: 0))
 
         func returnKey(_ modifiers: NSEvent.ModifierFlags = [], isRepeat: Bool = false) throws -> NSEvent {
@@ -231,14 +231,14 @@ final class ShioriTests: XCTestCase {
         editor.keyDown(with: try returnKey())
         editor.keyDown(with: try returnKey(isRepeat: true))
         XCTAssertEqual(sends, 1)
-        XCTAssertEqual(editor.string, "指示")
+        XCTAssertEqual(editor.string, "Go")
 
         editor.keyDown(with: try returnKey(.shift))
         XCTAssertEqual(sends, 1)
-        XCTAssertEqual(editor.string, "指示\n")
+        XCTAssertEqual(editor.string, "Go\n")
 
         editor.setMarkedText(
-            "そうしん",
+            "\u{305D}\u{3046}\u{3057}\u{3093}",
             selectedRange: NSRange(location: 4, length: 0),
             replacementRange: NSRange(location: 3, length: 0)
         )
@@ -251,7 +251,7 @@ final class ShioriTests: XCTestCase {
     func testPromptEditorRoutesArrowsToHistoryAfterCompletion() throws {
         _ = NSApplication.shared
         let editor = PasteTextView(frame: NSRect(x: 0, y: 0, width: 320, height: 180))
-        editor.string = "下書き"
+        editor.string = "Draft"
         editor.setSelectedRange(NSRange(location: 0, length: 0))
         var historyKeys: [String] = []
         editor.onHistoryKey = { older, cursor in
@@ -279,7 +279,7 @@ final class ShioriTests: XCTestCase {
         XCTAssertEqual(historyKeys, ["up:0", "down:2"])
 
         historyKeys.removeAll()
-        editor.string = "最初\n次\n"
+        editor.string = "A1\nB\n"
         editor.setSelectedRange(NSRange(location: 1, length: 0))
         editor.keyDown(with: try arrow(false))
         editor.setSelectedRange(NSRange(location: 4, length: 0))
@@ -306,58 +306,58 @@ final class ShioriTests: XCTestCase {
         var sends = 0
         editor.onSubmit = { sends += 1 }
         editor.isEditable = true
-        editor.string = "指示"
+        editor.string = "Go"
         let escape = try XCTUnwrap(NSEvent.keyEvent(
             with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0,
             context: nil, characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: 53
         ))
         editor.keyDown(with: escape)
         XCTAssertEqual(sends, 0, "Escape must not send the draft")
-        XCTAssertEqual(editor.string, "指示", "Escape must not wipe the draft")
+        XCTAssertEqual(editor.string, "Go", "Escape must not wipe the draft")
     }
 
     func testOrganizeTurnEventsHandlesNewAndLegacyRawFormats() {
         let events: [AgentEventItem] = [
             AgentEventItem(type: "status", status: "running"),
-            AgentEventItem(type: "raw", line: "agy ACP を初期化しました"),
+            AgentEventItem(type: "raw", line: "agy ACP initialized"),
             AgentEventItem(type: "raw", line: #"{"sessionUpdate":"available_commands_update","availableCommands":[]}"#),
-            AgentEventItem(type: "raw", line: #"{"sessionUpdate":"session_info_update","title":"自動タイトル"}"#),
+            AgentEventItem(type: "raw", line: #"{"sessionUpdate":"session_info_update","title":"Automatic title"}"#),
             AgentEventItem(type: "raw", line: #"{"sessionUpdate":"usage_update","used":100,"size":1000}"#),
-            AgentEventItem(type: "raw", line: #"{"sessionUpdate":"agent_thought_chunk","content":{"type":"text","text":"思考1。"}}"#),
-            AgentEventItem(type: "thought", text: "思考2。"),
-            AgentEventItem(type: "text", text: "回答本文"),
+            AgentEventItem(type: "raw", line: #"{"sessionUpdate":"agent_thought_chunk","content":{"type":"text","text":"Thought 1. "}}"#),
+            AgentEventItem(type: "thought", text: "Thought 2."),
+            AgentEventItem(type: "text", text: "Answer body"),
             AgentEventItem(type: "tool", name: "command_execution", status: "completed"),
             AgentEventItem(type: "tool", name: "web_search", status: "failed"),
-            AgentEventItem(type: "permission", title: "承認が必要"),
-            AgentEventItem(type: "error", message: "実行に失敗しました"),
+            AgentEventItem(type: "permission", title: "Permission Request"),
+            AgentEventItem(type: "error", message: "Execution failed"),
             AgentEventItem(type: "usage", used: 250, size: 1000),
             AgentEventItem(type: "raw", line: #"{"sessionUpdate":"unknown_future_event"}"#),
             AgentEventItem(type: "status", status: "idle"),
         ]
 
         let organized = organizeTurnEvents(events)
-        XCTAssertEqual(organized.thought, "思考1。思考2。")
+        XCTAssertEqual(organized.thought, "Thought 1. Thought 2.")
         XCTAssertEqual(organized.usage, UsageSummary(used: 250, size: 1000))
-        XCTAssertEqual(organized.usage?.displayText, "使用量 250/1,000 (25%)")
+        XCTAssertEqual(organized.usage?.displayText, "Usage: 250/1,000 (25%)")
         XCTAssertEqual(organized.otherRaw, [
-            "agy ACP を初期化しました",
+            "agy ACP initialized",
             #"{"sessionUpdate":"unknown_future_event"}"#,
         ])
-        XCTAssertEqual(organized.messages.compactMap(\.text), ["回答本文"])
+        XCTAssertEqual(organized.messages.compactMap(\.text), ["Answer body"])
         XCTAssertEqual(organized.activity.map(\.type), ["tool", "tool", "permission", "error"])
         XCTAssertFalse(organized.activity.contains { $0.type == "status" })
-        XCTAssertEqual(activitySummaryLabel(organized), "コマンド・検索 2 件 · エラー 1 件")
+        XCTAssertEqual(activitySummaryLabel(organized), "2 commands or searches · 1 error")
 
         let quiet = organizeTurnEvents([
             AgentEventItem(type: "status", status: "idle"),
-            AgentEventItem(type: "text", text: "回答"),
+            AgentEventItem(type: "text", text: "Answer"),
         ])
         XCTAssertNil(activitySummaryLabel(quiet))
         XCTAssertFalse(quiet.activity.contains { $0.type == "status" })
     }
 
     func testOrganizeTurnEventsShowsAgyQuotaNoticeAsUsageLimit() {
-        let answer = "途中までの回答です。"
+        let answer = "This is a partial answer."
         let notice = "Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 72h15m30s."
         let warning = "\n⚠ \(notice)\n"
         for textChunks in [[answer, warning], [answer + warning], [warning]] {
@@ -398,7 +398,7 @@ final class ShioriTests: XCTestCase {
         XCTAssertNotEqual(
             turnRenderIdentity(running),
             turnRenderIdentity(finished),
-            "同じターンに返事が着いたら描画用 ID が変わらないと、開いたままのカードが古いまま残る"
+            "When a turn receives a reply, its render ID must change so an open card updates"
         )
         XCTAssertEqual(turnRenderIdentity(finished), turnRenderIdentity(finished))
         XCTAssertEqual(organizeTurnEvents(finished.events).messages.compactMap(\.text), ["pong"])
@@ -496,8 +496,8 @@ final class ShioriTests: XCTestCase {
         setenv("SHIORI_STATE_DIR", stateDir.path, 1)
         setenv("SHIORI_BIN", goBinary.path, 1)
         setenv("SHIORI_AGY_BIN", fakeAgy.path, 1)
-        // 既定の agy 無効化を外して偽 ACP フローを検証する。
-        // 無効化本番は testDisabledProviderContracts で検証する。
+        // Enable agy for the mock ACP flow.
+        // testDisabledProviderContracts covers the disabled-provider behavior.
         setenv("SHIORI_DISABLED_PROVIDERS", "", 1)
         defer {
             unsetenv("SHIORI_STATE_DIR")
@@ -569,7 +569,7 @@ final class ShioriTests: XCTestCase {
         XCTAssertEqual(afterFirst.turns.count, 1)
 
         // 4. Explicit follow-up send (2nd turn) reuses the same ACP session.
-        let longPaste = String(repeating: "ログの全文\n", count: 240)
+        let longPaste = String(repeating: "Full log excerpt\n", count: 240)
         let image = try XCTUnwrap(testBitmap().representation(using: .jpeg, properties: [:]))
         let attachments = [PromptAttachment(text: longPaste), PromptAttachment(image: image)]
         let saved2 = try await client.saveDraft(
@@ -682,7 +682,7 @@ final class ShioriTests: XCTestCase {
         XCTAssertTrue(cursorCaps.supportsPermissionMode)
         XCTAssertTrue(cursorCaps.availableEfforts.isEmpty)
 
-        // 旧コア応答（claude / cursor キー欠落）でもデコードできる。
+        // Decode legacy core responses with missing claude and cursor keys.
         let legacyCatalog = try? JSONDecoder().decode(ModelCatalog.self, from: Data(#"{"codex":[],"pi":[],"agy":[]}"#.utf8))
         XCTAssertEqual(legacyCatalog, .empty)
     }
@@ -694,7 +694,7 @@ final class ShioriTests: XCTestCase {
         XCTAssertEqual(permissionModes(for: .claude), [.inherit, .claudePlan, .claudeAcceptEdits, .claudeAuto, .claudeDontAsk, .claudeBypass])
         XCTAssertEqual(permissionModes(for: .cursor), [.inherit, .cursorAsk, .cursorPlan, .cursorSandbox, .cursorForce])
 
-        // 互換: 旧値は既定（inherit）として表示する。
+        // Display legacy values as the default (inherit).
         XCTAssertEqual(PermissionMode.displayed(stored: .readOnly, provider: .codex), .inherit)
         XCTAssertEqual(PermissionMode.displayed(stored: .ask, provider: .pi), .inherit)
         XCTAssertEqual(PermissionMode.displayed(stored: .allowAll, provider: .codex), .inherit)
@@ -705,7 +705,7 @@ final class ShioriTests: XCTestCase {
         XCTAssertEqual(PermissionMode.displayed(stored: .claudePlan, provider: .claude), .claudePlan)
         XCTAssertEqual(PermissionMode.displayed(stored: .cursorSandbox, provider: .cursor), .cursorSandbox)
 
-        // agy: 新 6 値をそのまま表示し、旧値・他プロバイダ値は既定（inherit）へ落とす。
+        // Display the six supported agy values and use the default (inherit) for other values.
         XCTAssertEqual(PermissionMode.displayed(stored: .inherit, provider: .agy), .inherit)
         XCTAssertEqual(PermissionMode.displayed(stored: .agyPlan, provider: .agy), .agyPlan)
         XCTAssertEqual(PermissionMode.displayed(stored: .agyAcceptEdits, provider: .agy), .agyAcceptEdits)
@@ -717,17 +717,17 @@ final class ShioriTests: XCTestCase {
         XCTAssertEqual(PermissionMode.displayed(stored: .sandboxDangerFullAccess, provider: .agy), .inherit)
 
         XCTAssertEqual(PermissionMode.defaultMode(for: .agy), .inherit)
-        XCTAssertEqual(PermissionMode.inherit.label(for: .agy), "既定（Antigravity の設定に従う）")
-        XCTAssertEqual(PermissionMode.agyPlan.label(for: .agy), "計画のみ（plan）")
-        XCTAssertEqual(PermissionMode.agyAcceptEdits.label(for: .agy), "編集を自動許可")
-        XCTAssertEqual(PermissionMode.agyAuto.label(for: .agy), "自動（auto）")
-        XCTAssertEqual(PermissionMode.allowAll.label(for: .agy), "サンドボックス内で自動許可")
-        XCTAssertEqual(PermissionMode.agyTurbo.label(for: .agy), "Turbo（サンドボックスなし・危険）")
+        XCTAssertEqual(PermissionMode.inherit.label(for: .agy), "Default (Antigravity settings)")
+        XCTAssertEqual(PermissionMode.agyPlan.label(for: .agy), "Plan only (plan)")
+        XCTAssertEqual(PermissionMode.agyAcceptEdits.label(for: .agy), "Auto-approve edits")
+        XCTAssertEqual(PermissionMode.agyAuto.label(for: .agy), "Automatic (auto)")
+        XCTAssertEqual(PermissionMode.allowAll.label(for: .agy), "Auto-approve within sandbox")
+        XCTAssertEqual(PermissionMode.agyTurbo.label(for: .agy), "Turbo (no sandbox, dangerous)")
         XCTAssertEqual(PermissionMode.defaultMode(for: .codex), .inherit)
         XCTAssertEqual(PermissionMode.defaultMode(for: .pi), .inherit)
         XCTAssertEqual(PermissionMode.displayed(stored: nil, provider: .pi), .inherit)
 
-        // 未知 rawValue でもデコードは落とさず inherit へ。
+        // Decode an unknown raw value as inherit.
         let unknown = try JSONDecoder().decode(PermissionMode.self, from: Data("\"bogus\"".utf8))
         XCTAssertEqual(unknown, .inherit)
         XCTAssertEqual(try JSONDecoder().decode(PermissionMode.self, from: Data("\"sandbox_read_only\"".utf8)), .sandboxReadOnly)
@@ -746,7 +746,7 @@ final class ShioriTests: XCTestCase {
         XCTAssertFalse(PermissionMode.sandboxWorkspaceWrite.isDangerous)
         XCTAssertFalse(PermissionMode.cursorSandbox.isDangerous)
 
-        // スレッドの実効値はプロバイダを見て決める。
+        // Resolve the thread's effective value by provider.
         let codexLegacy = ThreadItem(
             id: "t-codex", title: "codex", provider: .codex,
             cwd: "/tmp", createdAt: "", updatedAt: "", status: .idle, permissionMode: .readOnly
@@ -762,15 +762,15 @@ final class ShioriTests: XCTestCase {
             cwd: "/tmp", createdAt: "", updatedAt: "", status: .idle, permissionMode: .toolsReadOnly
         )
         XCTAssertEqual(piReadOnly.effectivePermissionMode, .toolsReadOnly)
-        XCTAssertEqual(PermissionMode.inherit.label(for: .codex), "既定（Codex の設定に従う）")
-        XCTAssertEqual(PermissionMode.inherit.label(for: .pi), "既定（pi のツール設定に従う）")
-        XCTAssertEqual(PermissionMode.sandboxDangerFullAccess.label(for: .codex), "サンドボックスなし（危険）")
+        XCTAssertEqual(PermissionMode.inherit.label(for: .codex), "Default (Codex settings)")
+        XCTAssertEqual(PermissionMode.inherit.label(for: .pi), "Default (pi tool settings)")
+        XCTAssertEqual(PermissionMode.sandboxDangerFullAccess.label(for: .codex), "Full access without sandbox (dangerous)")
     }
 
     func testEmptyDraftReuseAndEventEquatableAndDateParsing() {
         let empty = ThreadItem(
             id: "t1",
-            title: "無題の下書き",
+            title: "Untitled draft",
             provider: .agy,
             model: nil,
             effort: nil,
@@ -786,7 +786,7 @@ final class ShioriTests: XCTestCase {
         )
         let nonEmpty = ThreadItem(
             id: "t2",
-            title: "入力済み",
+            title: "Draft with input",
             provider: .agy,
             model: nil,
             effort: nil,
@@ -814,7 +814,7 @@ final class ShioriTests: XCTestCase {
 
         let archivedEmpty = ThreadItem(
             id: "t3",
-            title: "アーカイブ空",
+            title: "Archived empty draft",
             provider: .agy,
             cwd: "/tmp/proj",
             createdAt: "2026-11-20T10:00:00.000Z",
@@ -871,7 +871,7 @@ final class ShioriTests: XCTestCase {
         let hosting = NSHostingController(
             rootView: PopoverSearchField(
                 text: binding,
-                placeholder: "モデルを絞り込み…",
+                placeholder: "Filter models…",
                 focusTrigger: 1,
                 onMoveDown: { movedDown += 1 },
                 onMoveUp: {},
@@ -912,10 +912,10 @@ final class ShioriTests: XCTestCase {
         XCTAssertTrue(status.serveLockHeld)
 
         let store = AppStore()
-        store.handleCoreWarning("[shiori] 新しい状態ディレクトリを作成しました: /tmp/x")
-        XCTAssertEqual(store.coreNotice, "[shiori] 新しい状態ディレクトリを作成しました: /tmp/x")
+        store.handleCoreWarning("[shiori] Created a new state directory: /tmp/x")
+        XCTAssertEqual(store.coreNotice, "[shiori] Created a new state directory: /tmp/x")
         XCTAssertEqual(store.recentCoreWarnings.count, 1)
-        store.handleCoreWarning("[shiori] 新しい状態ディレクトリを作成しました: /tmp/x")
+        store.handleCoreWarning("[shiori] Created a new state directory: /tmp/x")
         XCTAssertEqual(store.recentCoreWarnings.count, 1, "repeated warnings should be deduplicated")
         store.handleCoreWarning("  ")
         XCTAssertEqual(store.recentCoreWarnings.count, 1)
@@ -960,7 +960,7 @@ final class ShioriTests: XCTestCase {
 
     func testParseMarkdownBlocksAndCodeHeightLimit() {
         let raw = """
-        導入の段落。
+        Opening paragraph.
 
         ```rust
         fn main() {
@@ -968,7 +968,7 @@ final class ShioriTests: XCTestCase {
         }
         ```
 
-        締めの段落。
+        Closing paragraph.
         """
         let blocks = parseMarkdownBlocks(raw)
         XCTAssertEqual(blocks.map(\.isCode), [false, true, false])
@@ -979,18 +979,18 @@ final class ShioriTests: XCTestCase {
         XCTAssertEqual(noLang.first?.language, "")
 
         let indented = parseMarkdownBlocks("""
-        - 反映手順:
+        - Steps to apply changes:
           ```sh
           echo hello
             echo indented
           ```
-        - 次へ
+        - Continue
         """)
         XCTAssertEqual(indented.map(\.isCode), [false, true, false])
         XCTAssertEqual(indented[1].language, "sh")
         XCTAssertEqual(indented[1].content, "echo hello\n  echo indented")
 
-        let inlineTicks = parseMarkdownBlocks("インライン ```code``` はコードブロックにしない")
+        let inlineTicks = parseMarkdownBlocks("Inline ```code``` stays inline")
         XCTAssertEqual(inlineTicks.map(\.isCode), [false])
 
         XCTAssertNil(codeBlockMaxHeight(lineCount: 24))
@@ -999,31 +999,31 @@ final class ShioriTests: XCTestCase {
 
     func testMarkdownParagraphsKeepInlineFormattingAndNestedListMarkers() throws {
         let paragraphs = try XCTUnwrap(markdownParagraphs("""
-        ## 確認項目
+        ## Checklist
 
-        1. **送信**
-           - 改行
-        2. 復元
+        1. **Send**
+           - Insert a line break
+        2. Restore
 
-        > 検証済み
+        > Verified
         """))
         XCTAssertEqual(paragraphs.map(\.style), [
             .heading(2), .list(marker: "1.", depth: 1), .list(marker: "•", depth: 2),
             .list(marker: "2.", depth: 1), .quote,
         ])
-        XCTAssertEqual(paragraphs.map { String($0.text.characters) }, ["確認項目", "送信", "改行", "復元", "検証済み"])
+        XCTAssertEqual(paragraphs.map { String($0.text.characters) }, ["Checklist", "Send", "Insert a line break", "Restore", "Verified"])
         XCTAssertTrue(paragraphs[1].text.runs.first?.inlinePresentationIntent?.contains(.stronglyEmphasized) == true)
-        XCTAssertNil(markdownParagraphs("| 名称 | 状態 |\n| --- | --- |\n| 送信 | 完了 |"))
+        XCTAssertNil(markdownParagraphs("| Name | Status |\n| --- | --- |\n| Send | Completed |"))
     }
 
     func testMarkdownLinksResolveFileReferencesAndKeepWebURLFragments() throws {
         let content = """
-        [絶対パス](/tmp/Some%20File.swift:12:3)
-        [相対パス](Sources/Main.swift#L12)
-        [ファイル名](README.md:12)
-        [ファイルURL](file:///tmp/literal%3A12)
+        [Absolute path](/tmp/Some%20File.swift:12:3)
+        [Relative path](Sources/Main.swift#L12)
+        [Filename](README.md:12)
+        [File URL](file:///tmp/literal%3A12)
         [Web](https://example.com/search?q=shiori#results)
-        [別のアプリ](shiori://thread/example)
+        [Another app](shiori://thread/example)
         """
         let paragraphs = try XCTUnwrap(markdownParagraphs(content))
         let links = paragraphs.flatMap { $0.text.runs.compactMap { $0.link } }
@@ -1048,7 +1048,7 @@ final class ShioriTests: XCTestCase {
         for url in [webURL, missingFileURL] {
             let menu = view.linkMenu(for: url, at: .zero)
             menu.update()
-            let copyItem = try XCTUnwrap(menu.item(withTitle: "リンクをコピー"))
+            let copyItem = try XCTUnwrap(menu.item(withTitle: "Copy Link"))
             XCTAssertTrue(copyItem.isEnabled, url.absoluteString)
         }
     }
@@ -1057,8 +1057,8 @@ final class ShioriTests: XCTestCase {
     func testMarkdownTurnRendersSplitFenceAndSelectsSeveralListItems() throws {
         _ = NSApplication.shared
         let turn = TurnItem(id: "markdown", prompt: "", sentAt: "", events: [
-            AgentEventItem(type: "text", text: "導入\n\n```text\nログ調査:\n- 正規利用かは未確定。直接利用はないと"),
-            AgentEventItem(type: "text", text: "断定しない。\n- 遅延配信も確認する。\n```\n\n次回の作業:\n\n- ログを集計する。\n- [結果を確認](/tmp/report.txt:10)する。\n- 手順をまとめる。"),
+            AgentEventItem(type: "text", text: "Introduction\n\n```text\nLog investigation:\n- Check whether the log contains "),
+            AgentEventItem(type: "text", text: "direct requests.\n- Check for delayed delivery too.\n```\n\nNext steps:\n\n- Summarize the logs.\n- [Review the results](/tmp/report.txt:10).\n- Document the steps."),
         ], status: "completed")
         let hosting = NSHostingView(rootView: TurnCardView(turn: turn).frame(width: 520))
         hosting.frame.size = hosting.fittingSize
@@ -1069,11 +1069,11 @@ final class ShioriTests: XCTestCase {
             return view.subviews.flatMap { textViews(in: $0) }
         }
 
-        let list = "•  ログを集計する。\n•  結果を確認する。\n•  手順をまとめる。"
+        let list = "•  Summarize the logs.\n•  Review the results.\n•  Document the steps."
         let views = textViews(in: hosting)
-        XCTAssertEqual(views.map(\.string), ["導入", "次回の作業:\n\(list)"])
+        XCTAssertEqual(views.map(\.string), ["Introduction", "Next steps:\n\(list)"])
         let textView = try XCTUnwrap(views.last)
-        let link = try XCTUnwrap(textView.string.range(of: "結果を確認"))
+        let link = try XCTUnwrap(textView.string.range(of: "Review the results"))
         let linkLocation = NSRange(link, in: textView.string).location
         XCTAssertEqual(textView.textStorage?.attribute(.link, at: linkLocation, effectiveRange: nil) as? URL,
                        URL(fileURLWithPath: "/tmp/report.txt"))
@@ -1091,7 +1091,7 @@ final class ShioriTests: XCTestCase {
         XCTAssertNotNil(view.textContainer)
 
         let attr = NSMutableAttributedString(
-            string: "一番の違いはシェルコマンドの実行に承認を求めるかどうかと対象範囲です。agy.go を参照してください。",
+            string: "The modes differ in what shell commands they allow and when they ask for approval. See agy.go for details.",
             attributes: [.font: NSFont.systemFont(ofSize: 13)]
         )
         attr.addAttribute(.link, value: URL(fileURLWithPath: "/project/internal/runner/agy.go"), range: NSRange(location: 35, length: 6))
@@ -1109,7 +1109,7 @@ final class ShioriTests: XCTestCase {
     func testShioriLineSpacingScalesWithFontSize() {
         XCTAssertEqual(shioriLineSpacing(base: 3, fontSize: 13), 3)
         XCTAssertEqual(shioriLineSpacing(base: 3, fontSize: 20), 20.0 * 3 / 13, accuracy: 0.001)
-        // 未設定（0）は既定サイズ扱い。
+        // Use the default size when the setting is unset (0).
         XCTAssertEqual(shioriLineSpacing(base: 3, fontSize: 0), 3)
         XCTAssertEqual(shioriLineSpacing(base: 2, fontSize: 11), 22.0 / 13, accuracy: 0.001)
     }
@@ -1176,14 +1176,14 @@ final class ShioriTests: XCTestCase {
                 if let id = store.selectedThread?.id, id != previous, !store.isSelectingThread { return id }
                 try await Task.sleep(for: .milliseconds(20))
             }
-            let message = "下書きが開かなかった（直前 \(previous ?? "なし")、表示中 \(store.selectedThreadId ?? "なし")、エラー \(store.alertMessage ?? store.detailError ?? store.connectionNotice ?? "なし")）"
+            let message = "Draft did not open (previous: \(previous ?? "none"), selected: \(store.selectedThreadId ?? "none"), error: \(store.alertMessage ?? store.detailError ?? store.connectionNotice ?? "none"))"
             XCTFail(message)
             throw ServerProcessError.message(message)
         }
 
         let (store, server) = try await connect()
         defer { store.shutdown(); server.stop() }
-        let projectError = await store.saveProject(id: nil, name: "下書きの検証", cwd: tempDir.path, additionalDirs: [])
+        let projectError = await store.saveProject(id: nil, name: "Draft verification", cwd: tempDir.path, additionalDirs: [])
         XCTAssertNil(projectError)
         let project = try XCTUnwrap(store.projects.first)
         store.createNewDraft(project: project)
@@ -1246,7 +1246,7 @@ final class ShioriTests: XCTestCase {
         setenv("SHIORI_STATE_DIR", stateDir.path, 1)
         setenv("SHIORI_BIN", goBinary.path, 1)
         setenv("SHIORI_AGY_BIN", fakeAgy.path, 1)
-        // 既定の agy 無効化を外して偽 ACP フローを検証する。
+        // Enable agy for the mock ACP flow.
         setenv("SHIORI_DISABLED_PROVIDERS", "", 1)
         let previousDisabled = ProviderKind.disabled
         ProviderKind.disabled = []
@@ -1295,7 +1295,7 @@ final class ShioriTests: XCTestCase {
         }
         XCTAssertEqual(store.draftPrompt, "typed just before archiving")
 
-        // 送信直後（送信前の保存が始まる前）に終了しても、打ち込んだ指示が下書きとして残ること。
+        // Quitting immediately after submission preserves the draft, even before the pre-submit save begins.
         store.draftPrompt = "typed just before quit"
         store.sendCurrentDraft()
         store.shutdown()
@@ -1324,7 +1324,7 @@ final class ShioriTests: XCTestCase {
         XCTAssertFalse(monitor.isDegraded)
         monitor.recordFailure()
         XCTAssertTrue(monitor.isDegraded)
-        XCTAssertTrue(monitor.noticeText?.contains("5 回連続") == true)
+        XCTAssertTrue(monitor.noticeText?.contains("5 consecutive attempts") == true)
         monitor.recordSuccess()
         XCTAssertFalse(monitor.isDegraded)
         XCTAssertNil(monitor.noticeText)
@@ -1365,8 +1365,8 @@ final class ShioriTests: XCTestCase {
         proc.currentDirectoryURL = repoRoot
         var env = ProcessInfo.processInfo.environment
         env["GOTOOLCHAIN"] = "local"
-        env["GOCACHE"] = "/tmp/shiori-gocache"
-        env["GOMODCACHE"] = "/tmp/shiori-gomodcache"
+        env["GOCACHE"] = env["GOCACHE"] ?? "/tmp/shiori-gocache"
+        env["GOMODCACHE"] = env["GOMODCACHE"] ?? "/tmp/shiori-gomodcache"
         proc.environment = env
         let errPipe = Pipe()
         proc.standardError = errPipe
@@ -1374,12 +1374,12 @@ final class ShioriTests: XCTestCase {
         proc.waitUntilExit()
         guard proc.terminationStatus == 0 else {
             let errText = String(data: errPipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
-            throw ServerProcessError.message("go build 失敗: \(errText)")
+            throw ServerProcessError.message("go build failed: \(errText)")
         }
     }
 
 
-    // MARK: Handoff（別のプロバイダで続ける）
+    // MARK: Handoff between providers
 
     func testThreadItemDecodesHandoffLinksAndToleratesMissing() throws {
         let json = """
@@ -1422,79 +1422,79 @@ final class ShioriTests: XCTestCase {
         XCTAssertFalse(agy.memoEnabled)
         XCTAssertEqual(agy.defaultMode, .quick)
         XCTAssertNotNil(agy.memoNote)
-        XCTAssertTrue(agy.memoNote?.contains("agy") == true)
+        XCTAssertTrue(agy.memoNote?.contains("Antigravity") == true)
         XCTAssertEqual(agy.childProviders, [.codex, .pi, .claude, .cursor])
 
-        // 使用量上限エラー時はメモ作成をオフにする簡易引き継ぎが既定になる（切替は可能）。
+        // A usage limit defaults to Quick Handoff, which skips the memo. The mode remains selectable.
         let limited = handoffSheetConfig(parentProvider: .codex, parentErrorKind: .usageLimit)
         XCTAssertTrue(limited.memoEnabled)
         XCTAssertEqual(limited.defaultMode, .quick)
         XCTAssertNotNil(limited.memoNote)
-        XCTAssertTrue(limited.memoNote?.contains("使用量上限") == true)
+        XCTAssertTrue(limited.memoNote?.contains("usage limit") == true)
 
-        // 通常時でも preferredMode: .quick なら簡易引き継ぎが既定になる。
+        // A preferredMode of .quick selects Quick Handoff for a normal turn as well.
         let preferredQuick = handoffSheetConfig(parentProvider: .codex, preferredMode: .quick)
         XCTAssertEqual(preferredQuick.defaultMode, .quick)
     }
 
     func testResolvedHandoffPromptForQuickAndStandardModes() {
         let failedParent = ThreadItem(
-            id: "failed", title: "上限", provider: .codex,
+            id: "failed", title: "Limit", provider: .codex,
             cwd: "", createdAt: "", updatedAt: "", status: .error,
             turns: [
-                TurnItem(id: "t1", prompt: "失敗した依頼", sentAt: "", events: [], status: "error", errorKind: .usageLimit)
+                TurnItem(id: "t1", prompt: "Failed request", sentAt: "", events: [], status: "error", errorKind: .usageLimit)
             ],
             errorKind: .usageLimit
         )
         let idleParent = ThreadItem(
-            id: "idle", title: "完了", provider: .codex,
+            id: "idle", title: "Completed", provider: .codex,
             cwd: "", createdAt: "", updatedAt: "", status: .idle,
             turns: [
-                TurnItem(id: "t1", prompt: "完了した依頼", sentAt: "", events: [], status: "completed")
+                TurnItem(id: "t1", prompt: "Completed request", sentAt: "", events: [], status: "completed")
             ]
         )
 
-        // 簡易引き継ぎでは空欄でも既定指示が補われる。
+        // A blank Quick Handoff instruction uses the default prompt.
         let failedDefault = resolvedHandoffPrompt(instruction: "  \n ", mode: .quick, parent: failedParent)
         XCTAssertNotNil(failedDefault)
-        XCTAssertTrue(failedDefault?.contains("未完了ターン") == true)
+        XCTAssertTrue(failedDefault?.contains("last unfinished turn") == true)
 
         let idleDefault = resolvedHandoffPrompt(instruction: "", mode: .quick, parent: idleParent)
         XCTAssertNotNil(idleDefault)
-        XCTAssertTrue(idleDefault?.contains("直近のやり取り") == true)
+        XCTAssertTrue(idleDefault?.contains("most recent turns") == true)
 
-        // 入力があれば簡易引き継ぎでもそのまま使う。
+        // Quick Handoff keeps an explicit instruction verbatim.
         XCTAssertEqual(
-            resolvedHandoffPrompt(instruction: "ここを直して", mode: .quick, parent: failedParent),
-            "ここを直して"
+            resolvedHandoffPrompt(instruction: "Fix this", mode: .quick, parent: failedParent),
+            "Fix this"
         )
 
-        // 通常引き継ぎでは空欄を許可しない。
+        // Standard Handoff requires an instruction.
         XCTAssertNil(resolvedHandoffPrompt(instruction: "   ", mode: .standard, parent: idleParent))
         XCTAssertEqual(
-            resolvedHandoffPrompt(instruction: "続きをお願い", mode: .standard, parent: idleParent),
-            "続きをお願い"
+            resolvedHandoffPrompt(instruction: "Continue the work", mode: .standard, parent: idleParent),
+            "Continue the work"
         )
     }
 
     func testHandoffLinkRowsResolveTitlesAndExtraCount() {
         let parent = ThreadItem(
-            id: "parent", title: "親", provider: .codex,
+            id: "parent", title: "Parent", provider: .codex,
             cwd: "", createdAt: "", updatedAt: "", status: .idle,
             handoffTo: ["old-child", "new-child"]
         )
         let rows = handoffLinkRows(for: parent) { id in
-            id == "new-child" ? "新しい子" : nil
+            id == "new-child" ? "New child" : nil
         }
         XCTAssertEqual(rows.count, 1)
         XCTAssertEqual(rows[0].id, "new-child")
         XCTAssertTrue(rows[0].toChild)
         XCTAssertEqual(rows[0].extraCount, 1)
-        XCTAssertTrue(rows[0].label.contains("新しい子"))
-        XCTAssertTrue(rows[0].label.contains("ほか 1 件"))
+        XCTAssertTrue(rows[0].label.contains("New child"))
+        XCTAssertTrue(rows[0].label.contains("and 1 more"))
 
         let child = ThreadItem(
-            id: "child", title: "子", provider: .pi,
+            id: "child", title: "Child", provider: .pi,
             cwd: "", createdAt: "", updatedAt: "", status: .draft,
             handoffFrom: "parent"
         )
@@ -1508,35 +1508,35 @@ final class ShioriTests: XCTestCase {
         let params = APIClient.handoffParams(
             id: "parent", provider: .pi, model: "opencode-go/glm-5.3",
             effort: .xhigh, fast: false, noMemo: false, turns: 5,
-            newChild: false, prompt: "次の指示"
+            newChild: false, prompt: "Next prompt"
         )
         XCTAssertEqual(params["id"] as? String, "parent")
         XCTAssertEqual(params["provider"] as? String, "pi")
         XCTAssertEqual(params["model"] as? String, "opencode-go/glm-5.3")
         XCTAssertEqual(params["effort"] as? String, "xhigh")
         XCTAssertEqual(params["turns"] as? Int, 5)
-        XCTAssertEqual(params["prompt"] as? String, "次の指示")
+        XCTAssertEqual(params["prompt"] as? String, "Next prompt")
 
-        // agy / cursor 子は effort を送らない（NSNull）。
+        // The request has a null effort for agy and cursor child threads.
         let agy = APIClient.handoffParams(
             id: "parent", provider: .agy, model: "agy-model",
             effort: .high, fast: false, noMemo: true, turns: 3,
-            newChild: false, prompt: "指示"
+            newChild: false, prompt: "Prompt"
         )
         XCTAssertTrue(agy["effort"] is NSNull)
 
         let cursor = APIClient.handoffParams(
             id: "parent", provider: .cursor, model: "auto",
             effort: .high, fast: false, noMemo: false, turns: 5,
-            newChild: false, prompt: "指示"
+            newChild: false, prompt: "Prompt"
         )
         XCTAssertTrue(cursor["effort"] is NSNull)
 
-        // 通常サイズの要求は 1 MiB 以内に収まる（既存保護の前提）。
+        // A typical request fits within the existing 1 MiB limit.
         let body = try JSONSerialization.data(withJSONObject: params, options: [.withoutEscapingSlashes])
         XCTAssertLessThan(body.count, 1 << 20)
 
-        // threads.handoff の応答デコード。
+        // Decode the threads.handoff response.
         let reply = """
         {"id": "child", "memoTurnId": "turn-1", "memoFailed": false, "draftGeneration": 1}
         """.data(using: .utf8)!
@@ -1576,7 +1576,7 @@ final class ShioriTests: XCTestCase {
         setenv("SHIORI_AGY_BIN", fakeAgy.path, 1)
         setenv("SHIORI_CODEX_BIN", fakeCodex.path, 1)
         setenv("SHIORI_QUOTA_BIN", fakeQuota.path, 1)
-        // 既定の agy 無効化を外して偽 ACP フローを検証する。
+        // Enable agy for the mock ACP flow.
         setenv("SHIORI_DISABLED_PROVIDERS", "", 1)
         let previousDisabled = ProviderKind.disabled
         ProviderKind.disabled = []
@@ -1592,7 +1592,7 @@ final class ShioriTests: XCTestCase {
 
         let link = try runCommand(
             executable: goBinary,
-            arguments: ["draft", "--provider", "agy", "--cwd", workDir.path, "親の作業"]
+            arguments: ["draft", "--provider", "agy", "--cwd", workDir.path, "Parent task"]
         ).trimmingCharacters(in: .whitespacesAndNewlines)
         guard let url = URL(string: link), let parentID = parseShioriThreadURL(url) else {
             XCTFail("invalid draft link: \(link)")
@@ -1616,17 +1616,17 @@ final class ShioriTests: XCTestCase {
         }
         XCTAssertEqual(store.selectedThread?.id, parentID)
 
-        // 親を実行済みにする（フェイク agy はターンを完了させる）。
+        // Run the parent thread to completion using the mock agy provider.
         guard store.sendCurrentDraft() else {
-            XCTFail("親スレッドを送信できませんでした")
+            XCTFail("Could not submit the parent thread")
             return
         }
         while !(store.selectedThread?.status == .idle && (store.selectedThread?.turns.count ?? 0) == 1) && Date() < deadline {
             try await Task.sleep(for: .milliseconds(50))
         }
-        XCTAssertEqual(store.selectedThread?.status, .idle, "親ターンが完了していません")
+        XCTAssertEqual(store.selectedThread?.status, .idle, "The parent turn did not finish")
 
-        // ハンドオフ: 親 agy → 子 codex（メモは親 agy のため自動作成されない）。
+        // Hand off from agy to Codex. The agy parent cannot generate an automatic memo.
         let error = await store.performHandoff(
             parentID: parentID,
             provider: .codex,
@@ -1634,11 +1634,11 @@ final class ShioriTests: XCTestCase {
             effort: .high,
             noMemo: true,
             turns: 5,
-            prompt: "次の指示"
+            prompt: "Next prompt"
         )
         XCTAssertNil(error)
 
-        // 子は自動送信され、codex（フェイク）の実行を待って完了する。
+        // Wait for the automatically submitted child thread to finish with mock Codex.
         let childID = try XCTUnwrap(store.selectedThread?.id)
         XCTAssertNotEqual(childID, parentID)
         let finish = Date().addingTimeInterval(30)
@@ -1646,16 +1646,16 @@ final class ShioriTests: XCTestCase {
             try await Task.sleep(for: .milliseconds(50))
         }
         let child = try XCTUnwrap(store.selectedThread)
-        XCTAssertEqual(child.status, .idle, "子が自動送信されて完了していない: \(child.status)")
+        XCTAssertEqual(child.status, .idle, "The child thread was not submitted and completed automatically: \(child.status)")
         let turn = try XCTUnwrap(child.turns.first)
-        XCTAssertTrue(turn.prompt.contains("## 1. 引き継ぎメモ"), "パッケージが子の最初のプロンプト: \(turn.prompt.prefix(120))")
-        XCTAssertTrue(turn.prompt.contains("引き継ぎメモは作成できませんでした"))
-        XCTAssertTrue(turn.prompt.contains("次の指示"))
+        XCTAssertTrue(turn.prompt.contains("## 1. Handoff memo from the previous provider"), "The handoff package should be the child's first prompt: \(turn.prompt.prefix(120))")
+        XCTAssertTrue(turn.prompt.contains("No handoff memo was created"))
+        XCTAssertTrue(turn.prompt.contains("Next prompt"))
         XCTAssertTrue(
             turn.events.contains { $0.type == "text" && ($0.text ?? "").contains("reply handoff-ok") },
-            "codex の回答がターンに入っている"
+            "The turn should contain the Codex reply"
         )
-        // 親（agy 既定 inherit）の権限モードは子プロバイダの既定へ翻訳される。
+        // Map the parent's default agy permission mode to the child provider's default.
         XCTAssertEqual(child.effectivePermissionMode, .inherit)
 
         let backDeadline = Date().addingTimeInterval(3)
@@ -1724,7 +1724,7 @@ final class ShioriTests: XCTestCase {
         proc.waitUntilExit()
         guard proc.terminationStatus == 0 else {
             let errText = String(data: errPipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
-            throw ServerProcessError.message("CLI 失敗: \(errText)")
+            throw ServerProcessError.message("CLI failed: \(errText)")
         }
         return String(data: outData, encoding: .utf8) ?? ""
     }
@@ -1818,7 +1818,7 @@ final class ShioriTests: XCTestCase {
 
     func testSidebarDefaultCollapsedEvenForSelectedThreadAndExpandsOnlyOnToggleOrSearch() {
         var expansion = SidebarProjectExpansion()
-        // 選択中スレッドがあってもプロジェクト自体はデフォルトで閉じる。
+        // Collapse the project by default, including when one of its threads is selected.
         XCTAssertFalse(expansion.isExpanded(groupId: "proj-a", selectedGroupId: "proj-a", isSearching: false))
         XCTAssertFalse(expansion.isExpanded(groupId: "proj-b", selectedGroupId: "proj-a", isSearching: false))
 
@@ -1840,7 +1840,7 @@ final class ShioriTests: XCTestCase {
     func testSidebarWaitingPermissionCountAndGroupLookup() {
         let waiting = ThreadItem(
             id: "w1",
-            title: "承認が必要",
+            title: "Permission Request",
             provider: .agy,
             cwd: "/tmp/a",
             createdAt: "2026-11-27T00:00:00.000Z",
@@ -1849,7 +1849,7 @@ final class ShioriTests: XCTestCase {
         )
         let waiting2 = ThreadItem(
             id: "w2",
-            title: "もう一件",
+            title: "Another request",
             provider: .codex,
             cwd: "/tmp/a",
             createdAt: "2026-11-27T00:00:00.000Z",
@@ -1858,7 +1858,7 @@ final class ShioriTests: XCTestCase {
         )
         let idle = ThreadItem(
             id: "i1",
-            title: "待機",
+            title: "Waiting",
             provider: .codex,
             cwd: "/tmp/a",
             createdAt: "2026-11-27T00:00:00.000Z",
@@ -1905,7 +1905,7 @@ final class ShioriTests: XCTestCase {
         ) -> ThreadItem {
             ThreadItem(
                 id: id,
-                title: "スレッド \(id)",
+                title: "Thread \(id)",
                 provider: .codex,
                 cwd: "/tmp/shiori",
                 createdAt: "2026-11-28T07:00:00.000Z",
@@ -1918,7 +1918,7 @@ final class ShioriTests: XCTestCase {
 
         var tracker = ThreadCompletionTracker()
 
-        // 初回ロードでは既存スレッドに対して通知しない
+        // Skip notifications for existing threads on initial load.
         XCTAssertTrue(tracker.ingestList([
             makeThread(id: "t-run", status: .running),
             makeThread(id: "t-wait", status: .waitingPermission),
@@ -1927,11 +1927,11 @@ final class ShioriTests: XCTestCase {
             makeThread(id: "t-ro", status: .running, readOnly: true),
         ]).isEmpty)
 
-        // 詳細ポーリングで先に完了を検知した直後に一覧ポーリングが来ても二重通知しない
+        // Avoid duplicate notifications when the detail poll detects completion before the list poll.
         let detailFinished = tracker.ingestThread(makeThread(id: "t-run", status: .idle, updatedAt: "2026-11-28T07:01:00.000Z"))
         XCTAssertEqual(detailFinished?.id, "t-run")
 
-        // waitingPermission -> error は通知、running -> stopped と readOnly は通知しない
+        // Notify when pending approval ends in error. Skip stopped and read-only threads.
         let listFinished = tracker.ingestList([
             makeThread(id: "t-run", status: .idle, updatedAt: "2026-11-28T07:01:00.000Z"),
             makeThread(id: "t-wait", status: .error, updatedAt: "2026-11-28T07:01:05.000Z"),
@@ -1941,13 +1941,13 @@ final class ShioriTests: XCTestCase {
         ])
         XCTAssertEqual(listFinished.map(\.id), ["t-wait"])
 
-        // 同じ状態が再度来ても再通知しない
+        // Skip notifications for repeated states.
         XCTAssertTrue(tracker.ingestList([
             makeThread(id: "t-run", status: .idle, updatedAt: "2026-11-28T07:01:00.000Z"),
             makeThread(id: "t-wait", status: .error, updatedAt: "2026-11-28T07:01:05.000Z"),
         ]).isEmpty)
 
-        // 送信直後に ingestThread(.running) を記録すれば、次の一覧更新で即 .idle でも取りこぼさない
+        // Record .running at submission so the next list update detects even an immediate .idle.
         XCTAssertNil(tracker.ingestThread(makeThread(id: "t-fast", status: .running)))
         let fastFinished = tracker.ingestList([
             makeThread(id: "t-fast", status: .idle, updatedAt: "2026-11-28T07:02:00.000Z"),
@@ -1971,7 +1971,7 @@ final class ShioriTests: XCTestCase {
     func testThreadCompletionNotificationContentFormatsIdleAndError() {
         let completed = ThreadItem(
             id: "t1",
-            title: "通知の実装",
+            title: "Implement notifications",
             provider: .agy,
             cwd: "/Users/example/apps/shiori",
             createdAt: "2026-11-28T07:00:00.000Z",
@@ -1980,9 +1980,9 @@ final class ShioriTests: XCTestCase {
             turns: [
                 TurnItem(
                     id: "turn1",
-                    prompt: "通知を出して",
+                    prompt: "Show a notification",
                     sentAt: "2026-11-28T07:00:00.000Z",
-                    events: [AgentEventItem(type: "text", text: "完了通知を追加しました。")],
+                    events: [AgentEventItem(type: "text", text: "Completion notifications are now available.")],
                     status: "completed"
                 )
             ],
@@ -1990,13 +1990,13 @@ final class ShioriTests: XCTestCase {
         )
         let idlePayload = threadCompletionNotificationContent(for: completed)
         XCTAssertEqual(idlePayload.identifier, "thread-finished-t1-2026-11-28T07:05:00.000Z")
-        XCTAssertEqual(idlePayload.title, "作業が完了しました（agy）")
-        XCTAssertEqual(idlePayload.subtitle, "通知の実装")
-        XCTAssertEqual(idlePayload.body, "完了通知を追加しました。")
+        XCTAssertEqual(idlePayload.title, "Task completed (agy)")
+        XCTAssertEqual(idlePayload.subtitle, "Implement notifications")
+        XCTAssertEqual(idlePayload.body, "Completion notifications are now available.")
 
         let summaryOnly = ThreadItem(
             id: "t2",
-            title: "ビルド確認",
+            title: "Check the build",
             provider: .codex,
             cwd: "/Users/example/apps/shiori",
             createdAt: "2026-11-28T07:00:00.000Z",
@@ -2006,8 +2006,8 @@ final class ShioriTests: XCTestCase {
             project: ProjectRef(id: "p1", name: "shiori")
         )
         let errorPayload = threadCompletionNotificationContent(for: summaryOnly)
-        XCTAssertEqual(errorPayload.title, "エラーで終了しました（codex）")
-        XCTAssertEqual(errorPayload.subtitle, "ビルド確認")
+        XCTAssertEqual(errorPayload.title, "Task failed (codex)")
+        XCTAssertEqual(errorPayload.subtitle, "Check the build")
         XCTAssertEqual(errorPayload.body, "shiori")
     }
 
@@ -2018,24 +2018,24 @@ final class ShioriTests: XCTestCase {
         XCTAssertEqual(skillInvocationText(name: "project-commit", provider: .cursor), "/project-commit")
         XCTAssertEqual(skillInvocationText(name: "project-commit", provider: .agy), "/project-commit")
 
-        // 先頭 `/` でトリガー検出
+        // Detect a slash trigger at the start.
         let m1 = detectSkillTrigger(in: "/com", cursorUTF16: 4, provider: .claude)
         XCTAssertEqual(m1, SkillTriggerMatch(range: NSRange(location: 0, length: 4), query: "com", trigger: "/"))
 
-        // codex は `$` と `/` の両方で検出
-        let m2 = detectSkillTrigger(in: "依頼 $rev", cursorUTF16: 7, provider: .codex)
+        // Detect both dollar and slash triggers for Codex.
+        let m2 = detectSkillTrigger(in: "\u{4F9D}\u{983C} $rev", cursorUTF16: 7, provider: .codex)
         XCTAssertEqual(m2, SkillTriggerMatch(range: NSRange(location: 3, length: 4), query: "rev", trigger: "$"))
-        XCTAssertNil(detectSkillTrigger(in: "依頼 $rev", cursorUTF16: 7, provider: .claude))
+        XCTAssertNil(detectSkillTrigger(in: "\u{4F9D}\u{983C} $rev", cursorUTF16: 7, provider: .claude))
 
-        // pi は `/skill:` プレフィックスを剥がして絞り込みクエリにする
+        // Strip pi's /skill: prefix from the query.
         let m3 = detectSkillTrigger(in: "/skill:rev", cursorUTF16: 10, provider: .pi)
         XCTAssertEqual(m3, SkillTriggerMatch(range: NSRange(location: 0, length: 10), query: "rev", trigger: "/"))
 
-        // URL やパスの途中の `/` では誤爆しない
+        // Ignore slashes inside URLs and paths.
         XCTAssertNil(detectSkillTrigger(in: "https://example.com/foo", cursorUTF16: 23, provider: .claude))
         XCTAssertNil(detectSkillTrigger(in: "/foo/bar", cursorUTF16: 8, provider: .claude))
 
-        // フィルタ順: 名前前方一致 -> 名前部分一致 -> 説明一致
+        // Rank name prefixes before name substrings, then match descriptions.
         let skills = [
             SkillOption(name: "z-helper", description: "commit helper", source: "user"),
             SkillOption(name: "project-commit", description: "git workflow", source: "user"),
@@ -2044,23 +2044,23 @@ final class ShioriTests: XCTestCase {
         let filtered = filterSkillOptions(skills, query: "commit")
         XCTAssertEqual(filtered.map(\.name), ["commit-check", "project-commit", "z-helper"])
 
-        // 選択適用: プロバイダ別のネイティブ記法に置換し末尾スペースを付与
-        let match = try! XCTUnwrap(detectSkillTrigger(in: "修正して /com", cursorUTF16: 9, provider: .codex))
-        let appliedCodex = applySkillSelection(skills[1], match: match, in: "修正して /com", provider: .codex)
-        XCTAssertEqual(appliedCodex.text, "修正して $project-commit ")
-        XCTAssertEqual(appliedCodex.cursorUTF16, ("修正して $project-commit " as NSString).length)
+        // Replace the selection with native provider syntax and a trailing space.
+        let match = try! XCTUnwrap(detectSkillTrigger(in: "\u{4FEE}\u{6B63}\u{3057}\u{3066} /com", cursorUTF16: 9, provider: .codex))
+        let appliedCodex = applySkillSelection(skills[1], match: match, in: "\u{4FEE}\u{6B63}\u{3057}\u{3066} /com", provider: .codex)
+        XCTAssertEqual(appliedCodex.text, "\u{4FEE}\u{6B63}\u{3057}\u{3066} $project-commit ")
+        XCTAssertEqual(appliedCodex.cursorUTF16, ("\u{4FEE}\u{6B63}\u{3057}\u{3066} $project-commit " as NSString).length)
 
         let piMatch = try! XCTUnwrap(detectSkillTrigger(in: "/com", cursorUTF16: 4, provider: .pi))
-        let appliedPi = applySkillSelection(skills[1], match: piMatch, in: "/com よろしく", provider: .pi)
-        XCTAssertEqual(appliedPi.text, "/skill:project-commit よろしく")
+        let appliedPi = applySkillSelection(skills[1], match: piMatch, in: "/com \u{3088}\u{308D}\u{3057}\u{304F}", provider: .pi)
+        XCTAssertEqual(appliedPi.text, "/skill:project-commit \u{3088}\u{308D}\u{3057}\u{304F}")
         XCTAssertEqual(appliedPi.cursorUTF16, ("/skill:project-commit" as NSString).length)
     }
 
     func testErrorKindDecodingLegacyFallbackAndNotification() throws {
-        // 構造化エラー（種別・メッセージ・リセット時刻）を正しくデコードできる
+        // Decode structured errors with a kind, message, and reset time.
         let structuredJSON = """
         {
-          "id": "err-1", "title": "Codex 実行", "provider": "codex",
+          "id": "err-1", "title": "Codex run", "provider": "codex",
           "updatedAt": "2026-11-28T10:00:00.000Z", "status": "error",
           "errorKind": "usage_limit",
           "error": "You've hit your usage limit. Try again at 2026-11-29T03:00:00Z.",
@@ -2071,16 +2071,16 @@ final class ShioriTests: XCTestCase {
         XCTAssertEqual(thread.errorKind, .usageLimit)
         XCTAssertEqual(thread.resolvedErrorKind, .usageLimit)
         XCTAssertEqual(thread.resolvedErrorResetAt, "2026-11-29T03:00:00Z")
-        XCTAssertEqual(thread.resolvedErrorKind?.label, "使用量上限")
+        XCTAssertEqual(thread.resolvedErrorKind?.label, "Usage limit")
 
         let notif = threadCompletionNotificationContent(for: thread)
-        XCTAssertEqual(notif.title, "エラー: 使用量上限（codex）")
+        XCTAssertEqual(notif.title, "Error: Usage limit (codex)")
         XCTAssertTrue(notif.body.contains("usage limit"))
 
-        // 種別が無い古い error スレッドは unknown として扱う
+        // Treat a legacy error without a kind as unknown.
         let legacyJSON = """
         {
-          "id": "err-old", "title": "古いエラー", "provider": "codex",
+          "id": "err-old", "title": "Legacy error", "provider": "codex",
           "updatedAt": "2026-11-28T10:00:00.000Z", "status": "error"
         }
         """.data(using: .utf8)!
@@ -2088,10 +2088,10 @@ final class ShioriTests: XCTestCase {
         XCTAssertNil(legacy.errorKind)
         XCTAssertEqual(legacy.resolvedErrorKind, .unknown)
 
-        // 未知の errorKind 文字列でもクラッシュせず unknown へフォールバックする
+        // Decode unrecognized errorKind strings as unknown.
         let futureJSON = """
         {
-          "id": "err-future", "title": "将来の種別", "provider": "claude",
+          "id": "err-future", "title": "Future error kind", "provider": "claude",
           "updatedAt": "2026-11-28T10:00:00.000Z", "status": "error",
           "errorKind": "some_future_kind"
         }
@@ -2107,7 +2107,7 @@ final class ShioriTests: XCTestCase {
         let longError = String(repeating: "You've hit your usage limit. Upgrade to Pro or try again later. ", count: 10)
         let thread = ThreadItem(
             id: "err-long",
-            title: "エラーになったスレッド",
+            title: "Failed thread",
             provider: .codex,
             cwd: "/tmp",
             createdAt: "2026-11-28T10:00:00.000Z",
@@ -2139,21 +2139,21 @@ final class ShioriTests: XCTestCase {
                 XCTAssertLessThan(sub.frame.height, 1000, "NSSplitView subview height inflated: \(sub.frame)")
             }
         }
-        XCTAssertLessThan(window.contentMinSize.height, 1000, "エラーバナーでウィンドウ最小高さが膨張してはならない: contentMinSize=\(window.contentMinSize) frame=\(window.frame)")
-        XCTAssertLessThan(window.frame.height, 1000, "エラーバナーでウィンドウ高さが膨張してはならない: frame=\(window.frame)")
+        XCTAssertLessThan(window.contentMinSize.height, 1000, "The error banner should not increase the window's minimum height: contentMinSize=\(window.contentMinSize) frame=\(window.frame)")
+        XCTAssertLessThan(window.frame.height, 1000, "The error banner should not increase the window height: frame=\(window.frame)")
     }
     func testDisabledProviderContracts() {
-        // 既定は無効化なし。
+        // All providers are enabled by default.
         XCTAssertEqual(ProviderKind.disabled, [])
         for provider in ProviderKind.allCases {
             XCTAssertFalse(provider.isDisabled, "\(provider) must stay enabled by default")
         }
         XCTAssertEqual(ProviderKind.enabledDefault(nil), .codex)
         XCTAssertEqual(ProviderKind.enabledDefault(.agy), .agy)
-        // ハンドオフ先候補には既定で agy が含まれる（親 agy のみメモ作成不可は維持）。
+        // Include agy as a handoff destination. Only an agy parent cannot create a memo.
         XCTAssertTrue(handoffSheetConfig(parentProvider: .codex).childProviders.contains(.agy))
         XCTAssertFalse(handoffSheetConfig(parentProvider: .agy).childProviders.contains(.agy))
-        // 無効化リストに入れたプロバイダは既定値にもハンドオフ先にも選べない。
+        // Exclude disabled providers from the default and handoff choices.
         let previous = ProviderKind.disabled
         ProviderKind.disabled = [.agy]
         defer { ProviderKind.disabled = previous }
@@ -2173,7 +2173,7 @@ final class ShioriTests: XCTestCase {
     func testNeedsPermissionIsTerminalAndReadable() throws {
         let status = try JSONDecoder().decode(ThreadStatus.self, from: Data("\"needs_permission\"".utf8))
         XCTAssertEqual(status, .needsPermission)
-        XCTAssertEqual(status.label, "承認できず終了")
+        XCTAssertEqual(status.label, "Stopped without approval")
         XCTAssertFalse(status.isActive)
     }
 
@@ -2181,7 +2181,7 @@ final class ShioriTests: XCTestCase {
         let json = """
         {
           "id": "th-1",
-          "title": "テスト",
+          "title": "Test",
           "provider": "codex",
           "cwd": "/tmp",
           "createdAt": "2026-12-01T00:00:00Z",
@@ -2189,7 +2189,7 @@ final class ShioriTests: XCTestCase {
           "status": "running",
           "turns": [],
           "queuedMessages": [
-            {"id": "q-1", "prompt": "次の指示", "createdAt": "2026-12-01T00:00:01Z"}
+            {"id": "q-1", "prompt": "Next prompt", "createdAt": "2026-12-01T00:00:01Z"}
           ]
         }
         """
@@ -2197,13 +2197,13 @@ final class ShioriTests: XCTestCase {
         XCTAssertNil(item.canSteerQueued)
         XCTAssertTrue(item.allowsQueuedSteer)
         XCTAssertEqual(item.queuedMessages?.count, 1)
-        XCTAssertEqual(item.queuedMessages?.first?.prompt, "次の指示")
+        XCTAssertEqual(item.queuedMessages?.first?.prompt, "Next prompt")
         XCTAssertEqual(item.effectiveQueuedCount, 1)
 
         let listJson = """
         {
           "id": "th-2",
-          "title": "一覧",
+          "title": "List",
           "provider": "claude",
           "cwd": "/tmp",
           "updatedAt": "2026-12-01T00:00:00Z",
@@ -2225,12 +2225,12 @@ final class ShioriTests: XCTestCase {
     }
 
     func testIsCritWaitPollingCommandDetection() {
-        // 同一ターンに crit 接続ログがある場合: sleep + cat/tail で監視していれば crit 待ち
+        // A sleep and cat/tail polling loop counts as waiting when the turn contains a crit connection log.
         XCTAssertTrue(isCritWaitPollingCommand("sleep 600; cat /tmp/crit-mm.out", hasCritConnection: true))
         XCTAssertTrue(isCritWaitPollingCommand("sleep 60 && tail -5 /tmp/crit.out", hasCritConnection: true))
-        // 接続ログがなくても、コマンド自体が crit を参照していれば crit 待ち
+        // A command that references crit also counts as waiting without the connection log.
         XCTAssertTrue(isCritWaitPollingCommand("sleep 600; cat /tmp/crit-mm.out", hasCritConnection: false))
-        // crit も接続ログもない sleep は crit 待ちではない
+        // Ordinary sleep commands are unrelated to crit.
         XCTAssertFalse(isCritWaitPollingCommand("sleep 600; cat /tmp/result.out", hasCritConnection: false))
         XCTAssertFalse(isCritWaitPollingCommand("cat /tmp/crit-mm.out", hasCritConnection: true))
         XCTAssertFalse(isCritWaitPollingCommand("", hasCritConnection: true))
@@ -2246,11 +2246,11 @@ final class ShioriTests: XCTestCase {
     }
 
     func testRunningActivityDetectsCritPollingLoop() {
-        // 実案件の再現: crit はバックグラウンド済みで、実行中は sleep + cat の監視ループ。
-        // 直前の cat の出力に crit デーモンへの接続ログだけが残る。
+        // The crit process is already running in the background, leaving a sleep-and-cat polling loop.
+        // The preceding cat output contains only the crit daemon connection log.
         let turn = TurnItem(
             id: "t1",
-            prompt: "レビューして",
+            prompt: "Review this",
             sentAt: "2026-12-01T10:00:00Z",
             events: [
                 AgentEventItem(
@@ -2291,7 +2291,7 @@ final class ShioriTests: XCTestCase {
     func testCritWaitRecoveryHintForStoppedTurn() {
         let turn = TurnItem(
             id: "t1",
-            prompt: "レビューして",
+            prompt: "Review this",
             sentAt: "2026-12-01T10:00:00Z",
             events: [
                 AgentEventItem(
@@ -2320,11 +2320,11 @@ final class ShioriTests: XCTestCase {
         XCTAssertTrue(hint?.contains("crit comments --session dfd2aaecb7b9") ?? false)
         XCTAssertTrue(hint?.contains("/tmp/crit-mm.out") ?? false)
 
-        // 完了・実行中のターンでは出ない
+        // Hide the message for completed and running turns.
         var completed = turn
         completed.status = "completed"
         XCTAssertNil(critWaitRecoveryHint(in: completed))
-        // crit 無関係の停止ターンでも出ない
+        // Hide it for stopped turns unrelated to crit.
         let unrelated = TurnItem(
             id: "t2",
             prompt: "test",
@@ -2360,7 +2360,7 @@ final class ShioriTests: XCTestCase {
     func testRunningActivityExtractsCritReviewAndLocalURL() {
         let turn = TurnItem(
             id: "t1",
-            prompt: "レビューして",
+            prompt: "Review this",
             sentAt: "2026-12-01T10:00:00Z",
             events: [
                 AgentEventItem(
@@ -2426,15 +2426,15 @@ final class ShioriTests: XCTestCase {
         XCTAssertNil(activity?.reviewURL)
         XCTAssertEqual(activity?.startedAt, parseISO8601Date("2026-12-01T10:00:00Z"))
 
-        XCTAssertEqual(formatElapsedDuration(9), "9秒")
-        XCTAssertEqual(formatElapsedDuration(312), "5分12秒")
-        XCTAssertEqual(formatElapsedDuration(3665), "1時間01分")
+        XCTAssertEqual(formatElapsedDuration(9), "9s")
+        XCTAssertEqual(formatElapsedDuration(312), "5m 12s")
+        XCTAssertEqual(formatElapsedDuration(3665), "1h 01m")
     }
 
     func testRunningActivityDecodesSidebarSummaryWithoutTurnHistory() throws {
         let data = Data(#"""
             {
-              "id":"th-search","title":"検索","provider":"codex","status":"running",
+              "id":"th-search","title":"Search","provider":"codex","status":"running",
               "updatedAt":"2026-12-01T11:15:00Z","thinkingSince":"2026-12-01T10:00:00Z",
               "runningTools":[
                 {"type":"tool","name":"command_execution","input":"/bin/zsh -lc 'find ~ -name report'",
@@ -2449,7 +2449,7 @@ final class ShioriTests: XCTestCase {
         let scan = try XCTUnwrap(runningActivity(for: thread))
         XCTAssertEqual(scan.displayText, "find ~ -name report")
         let now = try XCTUnwrap(parseISO8601Date(thread.updatedAt))
-        XCTAssertEqual(formatElapsedDuration(now.timeIntervalSince(try XCTUnwrap(scan.startedAt))), "1時間15分")
+        XCTAssertEqual(formatElapsedDuration(now.timeIntervalSince(try XCTUnwrap(scan.startedAt))), "1h 15m")
 
         thread.runningTools?.removeFirst()
         XCTAssertEqual(runningActivity(for: thread)?.detail, "README.md")
@@ -2463,33 +2463,33 @@ final class ShioriTests: XCTestCase {
     func testOrganizeTurnEventsSplitsSteerSegmentsAndDecodesAttachments() throws {
         let json = """
         [
-          {"type": "text", "text": "まず調査します。"},
+          {"type": "text", "text": "I will investigate first."},
           {
             "type": "raw",
-            "line": "追加指示: テストも書いて",
+            "line": "Additional instruction: Add tests too",
             "subtype": "steer",
-            "prompt": "テストも書いて",
+            "prompt": "Add tests too",
             "sentAt": "2026-12-02T01:02:03.000Z",
-            "attachments": "[{\\"text\\":\\"補足メモ\\"}]"
+            "attachments": "[{\\"text\\":\\"Additional notes\\"}]"
           },
-          {"type": "text", "text": "承知しました。テストも追加します。"}
+          {"type": "text", "text": "I will add tests too."}
         ]
         """
         let events = try JSONDecoder().decode([AgentEventItem].self, from: Data(json.utf8))
         let organized = organizeTurnEvents(events)
 
         XCTAssertTrue(organized.otherRaw.isEmpty)
-        XCTAssertEqual(organized.messages.compactMap(\.text), ["まず調査します。", "承知しました。テストも追加します。"])
+        XCTAssertEqual(organized.messages.compactMap(\.text), ["I will investigate first.", "I will add tests too."])
         XCTAssertEqual(organized.segments.count, 2)
         XCTAssertNil(organized.segments[0].steer)
-        XCTAssertEqual(organized.segments[0].messages.compactMap(\.text), ["まず調査します。"])
-        XCTAssertEqual(organized.segments[1].steer?.prompt, "テストも書いて")
+        XCTAssertEqual(organized.segments[0].messages.compactMap(\.text), ["I will investigate first."])
+        XCTAssertEqual(organized.segments[1].steer?.prompt, "Add tests too")
         XCTAssertEqual(organized.segments[1].steer?.sentAt, "2026-12-02T01:02:03.000Z")
-        XCTAssertEqual(organized.segments[1].steer?.attachments?.first?.text, "補足メモ")
-        XCTAssertEqual(organized.segments[1].messages.compactMap(\.text), ["承知しました。テストも追加します。"])
+        XCTAssertEqual(organized.segments[1].steer?.attachments?.first?.text, "Additional notes")
+        XCTAssertEqual(organized.segments[1].messages.compactMap(\.text), ["I will add tests too."])
 
-        let beforeTurn = TurnItem(id: "t1", prompt: "開始", sentAt: "2026-12-02T01:00:00Z", events: [events[0]], status: "running")
-        let afterTurn = TurnItem(id: "t1", prompt: "開始", sentAt: "2026-12-02T01:00:00Z", events: [events[0], events[1]], status: "running")
+        let beforeTurn = TurnItem(id: "t1", prompt: "Start", sentAt: "2026-12-02T01:00:00Z", events: [events[0]], status: "running")
+        let afterTurn = TurnItem(id: "t1", prompt: "Start", sentAt: "2026-12-02T01:00:00Z", events: [events[0], events[1]], status: "running")
         XCTAssertNotEqual(turnRenderIdentity(beforeTurn), turnRenderIdentity(afterTurn))
     }
 
@@ -2521,7 +2521,7 @@ final class ShioriTests: XCTestCase {
         XCTAssertFalse(needsProviderSwitchWarning(thread: activeSessionThread, from: .agy, to: .agy))
         XCTAssertTrue(needsProviderSwitchWarning(thread: activeSessionThread, from: .agy, to: .codex))
 
-        // 1. セッション未確立の下書きでは警告なしで即変更される
+        // 1. Apply the change immediately for a draft without a session.
         let store = AppStore()
         store.selectedThreadId = draftThread.id
         store.selectedThread = draftThread
@@ -2530,7 +2530,7 @@ final class ShioriTests: XCTestCase {
         XCTAssertNil(store.pendingConfirmation)
         XCTAssertEqual(store.draftProvider, .codex)
 
-        // 2. セッション中は確認ダイアログを出し、キャンセル時は変更されない
+        // 2. Ask for confirmation during a session and preserve the selection if canceled.
         store.selectedThreadId = activeSessionThread.id
         store.selectedThread = activeSessionThread
         store.draftProvider = .agy
@@ -2546,13 +2546,13 @@ final class ShioriTests: XCTestCase {
         store.pendingConfirmation = nil
         XCTAssertEqual(store.draftProvider, .agy)
 
-        // 3. 承認すると変更が適用される
+        // 3. Apply the change once confirmed.
         store.requestProviderChange(to: .codex)
         store.confirmPendingAction()
         XCTAssertNil(store.pendingConfirmation)
         XCTAssertEqual(store.draftProvider, .codex)
 
-        // 4. 確認待ち中に別スレッドへ切り替わった場合は誤適用しない
+        // 4. Keep the other thread's settings if the selection changes while confirmation is pending.
         store.selectedThreadId = activeSessionThread.id
         store.selectedThread = activeSessionThread
         store.draftProvider = .agy
@@ -2614,7 +2614,7 @@ final class ShioriTests: XCTestCase {
             cursor: [ModelOption(id: "auto", label: "Auto")]
         )
 
-        // 1. 最後の設定がないときは推論量デフォルトが High、許可モードは inherit になる
+        // 1. Default to High reasoning and inherit permissions when no preferences have been saved.
         let initial = resolveNewSessionSettings(last: nil, catalog: catalog, recentModels: { _ in [] })
         XCTAssertEqual(initial.provider, .agy)
         XCTAssertEqual(initial.editorModel, "gemini-4-neon")
@@ -2622,7 +2622,7 @@ final class ShioriTests: XCTestCase {
         XCTAssertEqual(initial.wireModel, "gemini-4-neon-high")
         XCTAssertEqual(initial.permissionMode, .inherit)
 
-        // 2. 最後に設定されたモデル・許可モード設定をそのまま引き継ぐ
+        // 2. Reuse the most recently selected model and permission mode.
         let lastCodex = LastModelSettings(
             provider: .codex,
             model: "gpt-6.1-sol",
@@ -2651,20 +2651,20 @@ final class ShioriTests: XCTestCase {
         let inheritedAgy = resolveNewSessionSettings(last: lastAgyInherit, catalog: catalog, recentModels: { _ in [] })
         XCTAssertEqual(inheritedAgy.permissionMode, .inherit)
 
-        // 旧形式（defaultProvider 等を含む）の ProjectItem JSON も後方互換でデコードできる
+        // Decode legacy ProjectItem JSON with keys such as defaultProvider.
         let legacyProjectJSON = Data(#"{"id":"p1","name":"proj","cwd":"/tmp/proj","defaultProvider":"agy","defaultModel":"gemini-4-neon-low","defaultEffort":"low","defaultFast":true,"defaultPermissionMode":"agy_plan","createdAt":"2026-01-01T00:00:00.000Z"}"#.utf8)
         let decodedLegacyProject = try? JSONDecoder().decode(ProjectItem.self, from: legacyProjectJSON)
         XCTAssertEqual(decodedLegacyProject?.id, "p1")
         XCTAssertEqual(decodedLegacyProject?.name, "proj")
         XCTAssertEqual(decodedLegacyProject?.cwd, "/tmp/proj")
 
-        // 旧形式（permissionMode キーなし）の JSON も後方互換でデコードできる
+        // Decode legacy JSON without a permissionMode key.
         let legacyJSON = Data(#"{"provider":"claude","model":"sonnet","effort":"high","hasExplicitEffort":true,"fast":false}"#.utf8)
         let decodedLegacy = try? JSONDecoder().decode(LastModelSettings.self, from: legacyJSON)
         XCTAssertEqual(decodedLegacy?.provider, .claude)
         XCTAssertNil(decodedLegacy?.permissionMode)
 
-        // プロバイダ切替時の許可モード変換
+        // Map permissions when changing providers.
         XCTAssertEqual(
             PermissionMode.translatedForProviderSwitch(stored: .sandboxReadOnly, from: .codex, to: .agy),
             .agyPlan
@@ -2678,7 +2678,7 @@ final class ShioriTests: XCTestCase {
             .allowAll
         )
 
-        // プロバイダ別の既定権限モード
+        // Check default permissions by provider.
         let configuredDefaults: [ProviderKind: PermissionMode] = [.agy: .allowAll, .codex: .sandboxDangerFullAccess]
         XCTAssertEqual(PermissionMode.defaultMode(for: .agy, defaults: configuredDefaults), .allowAll)
         XCTAssertEqual(PermissionMode.defaultMode(for: .codex, defaults: configuredDefaults), .inherit)
@@ -2708,7 +2708,7 @@ final class ShioriTests: XCTestCase {
         XCTAssertEqual(newWithDefaults.provider, .agy)
         XCTAssertEqual(newWithDefaults.permissionMode, .allowAll)
 
-        // 3. AppStore 経由で永続化・復元でき、空の下書きへ引き継がれる（非空の下書きは上書きしない）
+        // 3. Persist and restore preferences through AppStore, applying them only to empty drafts.
         let suite = "shiori.tests.lastModel.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suite)!
         defaults.removePersistentDomain(forName: suite)
@@ -2717,7 +2717,7 @@ final class ShioriTests: XCTestCase {
         let store1 = AppStore(defaults: defaults)
         store1.modelCatalog = catalog
         let editingThread = ThreadItem(
-            id: "d-edit", title: "編集中", provider: .claude, cwd: "/tmp/proj",
+            id: "d-edit", title: "Editing", provider: .claude, cwd: "/tmp/proj",
             createdAt: "2026-12-02T00:00:00Z", updatedAt: "2026-12-02T00:00:00Z",
             status: .draft, permissionMode: .inherit,
             draft: DraftPayload(prompt: "", provider: .claude, model: "sonnet", effort: .high)
@@ -2728,7 +2728,7 @@ final class ShioriTests: XCTestCase {
         store1.draftModel = "sonnet"
         store1.draftEffort = .high
         store1.setPermissionMode(.claudeAcceptEdits)
-        // 別のモデルに変えても選択中の許可モードが維持される
+        // Keep the selected permission mode when the model changes.
         store1.draftModel = "opus"
         store1.recordCurrentEditorModelSettings()
 
@@ -2740,7 +2740,7 @@ final class ShioriTests: XCTestCase {
         XCTAssertEqual(store2.lastModelSettings?.permissionMode, .claudeAcceptEdits)
 
         let emptyDraft = ThreadItem(
-            id: "d-empty", title: "無題の下書き", provider: .agy, cwd: "/tmp/proj",
+            id: "d-empty", title: "\u{7121}\u{984C}\u{306E}\u{4E0B}\u{66F8}\u{304D}", provider: .agy, cwd: "/tmp/proj",
             createdAt: "2026-12-02T00:00:00Z", updatedAt: "2026-12-02T00:00:00Z",
             status: .draft, permissionMode: .inherit,
             draft: DraftPayload(prompt: "", provider: .agy, model: "gemini-4-neon-medium")
@@ -2757,10 +2757,10 @@ final class ShioriTests: XCTestCase {
         XCTAssertEqual(store2.selectedThread?.permissionMode, .claudeAcceptEdits)
 
         let nonEmptyDraft = ThreadItem(
-            id: "d-text", title: "書きかけ", provider: .codex, cwd: "/tmp/proj",
+            id: "d-text", title: "In progress", provider: .codex, cwd: "/tmp/proj",
             createdAt: "2026-12-02T00:00:00Z", updatedAt: "2026-12-02T00:00:00Z",
             status: .draft, permissionMode: .sandboxReadOnly,
-            draft: DraftPayload(prompt: "作業中", provider: .codex, model: "gpt-5.4")
+            draft: DraftPayload(prompt: "Working", provider: .codex, model: "gpt-5.4")
         )
         store2.selectedThreadId = nonEmptyDraft.id
         store2.selectedThread = nonEmptyDraft
@@ -2775,7 +2775,7 @@ final class ShioriTests: XCTestCase {
     @MainActor
     func testPermissionPopupMessageScrollsAndSelectsEntireText() throws {
         _ = NSApplication.shared
-        let message = String(repeating: "xcodebuild -destination platform=macOS \n", count: 20) + "最後の行"
+        let message = String(repeating: "xcodebuild -destination platform=macOS \n", count: 20) + "Last line"
         let hosting = NSHostingView(rootView: PermissionMessageView(text: message, pointSize: 13)
             .frame(width: 316, height: 64))
         hosting.frame.size = hosting.fittingSize
@@ -2798,27 +2798,27 @@ final class ShioriTests: XCTestCase {
     @MainActor
     func testPermissionPopupExtractionOptionsAndVisibility() {
         let options = [
-            PermissionOption(optionId: "allow_always", name: "常に許可", kind: "allow_always"),
-            PermissionOption(optionId: "allow_once", name: "1回許可", kind: "allow_once"),
-            PermissionOption(optionId: "reject_once", name: "拒否", kind: "reject_once"),
+            PermissionOption(optionId: "allow_always", name: "Always allow", kind: "allow_always"),
+            PermissionOption(optionId: "allow_once", name: "Allow once", kind: "allow_once"),
+            PermissionOption(optionId: "reject_once", name: "Reject", kind: "reject_once"),
         ]
         XCTAssertEqual(resolveApprovalOption(in: options)?.optionId, "allow_once")
         XCTAssertEqual(resolveRejectionOption(in: options)?.optionId, "reject_once")
 
         let codexOptions = [
-            PermissionOption(optionId: "accept", name: "このターン中は許可", kind: "allow_once"),
-            PermissionOption(optionId: "decline", name: "拒否", kind: "reject_once"),
+            PermissionOption(optionId: "accept", name: "Allow for this turn", kind: "allow_once"),
+            PermissionOption(optionId: "decline", name: "Reject", kind: "reject_once"),
         ]
         XCTAssertEqual(resolveApprovalOption(in: codexOptions)?.optionId, "accept")
         XCTAssertEqual(resolveRejectionOption(in: codexOptions)?.optionId, "decline")
 
         let turn = TurnItem(
             id: "turn-1",
-            prompt: "実行して",
+            prompt: "Run this",
             sentAt: "2026-12-02T00:00:00Z",
             events: [
-                AgentEventItem(type: "permission", requestId: "req-done", title: "回答済み", options: options, decision: "allow_once"),
-                AgentEventItem(type: "permission", requestId: "req-auto", title: "自動許可", options: options, autoApproved: true),
+                AgentEventItem(type: "permission", requestId: "req-done", title: "Already answered", options: options, decision: "allow_once"),
+                AgentEventItem(type: "permission", requestId: "req-auto", title: "Auto-approved", options: options, autoApproved: true),
                 AgentEventItem(
                     type: "permission", requestId: "req-open", title: "pwd && git status", options: options,
                     commandCandidates: ["pwd", "git status"]
@@ -2827,7 +2827,7 @@ final class ShioriTests: XCTestCase {
             status: "running"
         )
         let threadA = ThreadItem(
-            id: "th-a", title: "スレッドA", provider: .agy, cwd: "/repo",
+            id: "th-a", title: "Thread A", provider: .agy, cwd: "/repo",
             createdAt: "2026-12-02T00:00:00Z", updatedAt: "2026-12-02T00:01:00Z",
             status: .waitingPermission, turns: [turn], project: ProjectRef(id: "p1", name: "shiori")
         )
@@ -2838,18 +2838,18 @@ final class ShioriTests: XCTestCase {
         XCTAssertEqual(extracted[0].commandCandidates, ["pwd", "git status"])
 
         let secondPopup = PendingPermissionRequest(
-            threadId: "th-b", threadTitle: "スレッドB", projectName: "shiori",
+            threadId: "th-b", threadTitle: "Thread B", projectName: "shiori",
             provider: .codex, turnId: "turn-2", requestId: "req-open-2",
-            title: "コマンド実行", options: codexOptions
+            title: "Run command", options: codexOptions
         )
         let both = extracted + [secondPopup]
 
-        // 閉じていないリクエストは作業中セッションを含めてすべて出る（2個以上もそのまま出る）
+        // Show all undismissed requests, including multiple requests from the active session.
         XCTAssertEqual(visiblePermissionPopups(from: both, dismissedKeys: []).map(\.requestId), ["req-open", "req-open-2"])
-        // 「閉じる」したリクエストだけ除外される
+        // Exclude only requests that were dismissed.
         XCTAssertEqual(visiblePermissionPopups(from: both, dismissedKeys: [extracted[0].id]).map(\.requestId), ["req-open-2"])
 
-        // AppStore で作業中セッションを開いていてもポップアップが出る
+        // Show the pop-up even when AppStore is displaying the active session.
         let store = AppStore()
         store.selectedThreadId = "th-a"
         store.pendingPermissionPopups = both
@@ -2880,7 +2880,7 @@ final class ShioriTests: XCTestCase {
         var pinning = SidebarProjectPinning()
         XCTAssertFalse(pinning.isPinned(groupId: "/tmp/a"))
 
-        // ピン留めした順を保持し、末尾スラッシュの差異は同一パスとして扱う
+        // Keep pin order and normalize trailing slashes.
         pinning.toggle(groupId: "/tmp/c/")
         pinning.toggle(groupId: "/tmp/a")
         XCTAssertTrue(pinning.isPinned(groupId: "/tmp/c"))
@@ -2890,17 +2890,17 @@ final class ShioriTests: XCTestCase {
         let ordered = pinning.ordered(["/tmp/a", "/tmp/b", "/tmp/c", "/tmp/d"], id: { $0 })
         XCTAssertEqual(ordered, ["/tmp/c", "/tmp/a", "/tmp/b", "/tmp/d"])
 
-        // 作業ディレクトリ変更時は順位を保って移行する
+        // Keep the pin's position when its working directory changes.
         pinning.migrate(from: "/tmp/c", to: "/tmp/c-moved/")
         XCTAssertEqual(pinning.pinnedIds, ["/tmp/c-moved", "/tmp/a"])
         XCTAssertFalse(pinning.isPinned(groupId: "/tmp/c"))
         XCTAssertTrue(pinning.isPinned(groupId: "/tmp/c-moved"))
 
-        // 移行先がすでにピン済みなら重複せず統合される
+        // Merge pins when the destination directory is already pinned.
         pinning.migrate(from: "/tmp/c-moved", to: "/tmp/a")
         XCTAssertEqual(pinning.pinnedIds, ["/tmp/a"])
 
-        // UserDefaults への永続化と復元
+        // Persist and restore pins through UserDefaults.
         let suite = "shiori.tests.pinning.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suite)!
         defaults.removePersistentDomain(forName: suite)
@@ -2911,12 +2911,12 @@ final class ShioriTests: XCTestCase {
         let loaded = SidebarProjectPinning.load(from: defaults)
         XCTAssertEqual(loaded.pinnedIds, ["/tmp/a", "/tmp/b"])
 
-        // ピン解除で末尾へ戻る
+        // Return the project to the end when it is unpinned.
         var mutableLoaded = loaded
         mutableLoaded.toggle(groupId: "/tmp/a/")
         XCTAssertEqual(mutableLoaded.pinnedIds, ["/tmp/b"])
 
-        // プロジェクト行のピン留め／解除ボタンのアイコン表示切替
+        // Switch the project row icon between pin and unpin.
         XCTAssertNil(sidebarProjectPinButtonIcon(isPinned: false, isHovered: false))
         XCTAssertEqual(sidebarProjectPinButtonIcon(isPinned: false, isHovered: true), "pin")
         XCTAssertEqual(sidebarProjectPinButtonIcon(isPinned: true, isHovered: false), "pin.fill")
@@ -3010,7 +3010,7 @@ final class ShioriTests: XCTestCase {
          {"tool":"agy","window":"3p-weekly","remaining":100}]
         """.utf8))
 
-        // 古い順番で保存済みのキャッシュを読み込んでも正しい順に並ぶこと
+        // Sort correctly when loading a cache saved in the old order.
         let legacySnapshots = ["agy": QuotaSnapshot(rows: unsorted, fetchedAt: Date(timeIntervalSince1970: 100))]
         defaults.set(try JSONEncoder().encode(legacySnapshots), forKey: "shiori.quotaSnapshots.v1")
         let restored = AppStore(defaults: defaults)
@@ -3019,7 +3019,7 @@ final class ShioriTests: XCTestCase {
             ["3p-5h", "3p-weekly", "gemini-5h", "gemini-weekly"]
         )
 
-        // recordQuota でも同じ順に並ぶこと
+        // Use the same order when recording quota.
         restored.recordQuota(unsorted, fetchedAt: Date(timeIntervalSince1970: 200))
         XCTAssertEqual(
             restored.quotaSnapshots["agy"]?.rows.map(\.window),
@@ -3034,10 +3034,10 @@ final class ShioriTests: XCTestCase {
         let inMinutes = try XCTUnwrap(parseISO8601Date("2030-01-01T00:30:00Z"))
         let past = try XCTUnwrap(parseISO8601Date("2029-12-31T23:30:00Z"))
 
-        XCTAssertEqual(quotaRemainingTimeText(until: inDays, now: now), "あと4日12時間")
-        XCTAssertEqual(quotaRemainingTimeText(until: inHours, now: now), "あと1時間30分")
-        XCTAssertEqual(quotaRemainingTimeText(until: inMinutes, now: now), "あと30分")
-        XCTAssertEqual(quotaRemainingTimeText(until: past, now: now), "経過済み")
+        XCTAssertEqual(quotaRemainingTimeText(until: inDays, now: now), "in 4d 12h")
+        XCTAssertEqual(quotaRemainingTimeText(until: inHours, now: now), "in 1h 30m")
+        XCTAssertEqual(quotaRemainingTimeText(until: inMinutes, now: now), "in 30m")
+        XCTAssertEqual(quotaRemainingTimeText(until: past, now: now), "Elapsed")
 
         let weeklyRow = try JSONDecoder().decode(QuotaRow.self, from: Data("""
         {"tool":"agy","window":"gemini-weekly","remaining":10,"reset":"2030-01-05T12:00:00Z","note":"live"}
@@ -3067,11 +3067,11 @@ final class ShioriTests: XCTestCase {
         let projA = ProjectItem(id: "p-a", name: "alpha", cwd: "/tmp/alpha")
         let projB = ProjectItem(id: "p-b", name: "beta", cwd: "/tmp/beta")
         let unregisteredThread = ThreadItem(
-            id: "t-unreg", title: "未登録の作業", provider: .codex, cwd: "/tmp/gamma",
+            id: "t-unreg", title: "Unregistered work", provider: .codex, cwd: "/tmp/gamma",
             createdAt: "2026-12-02T00:00:00Z", updatedAt: "2026-12-02T00:00:00Z", status: .idle
         )
         let alphaThread = ThreadItem(
-            id: "t-alpha", title: "alpha の調査", provider: .codex, cwd: "/tmp/alpha",
+            id: "t-alpha", title: "Alpha investigation", provider: .codex, cwd: "/tmp/alpha",
             createdAt: "2026-12-02T00:00:00Z", updatedAt: "2026-12-02T00:01:00Z", status: .idle
         )
 
@@ -3081,39 +3081,39 @@ final class ShioriTests: XCTestCase {
         XCTAssertEqual(store1.groupedThreads.map(\.id), ["/tmp/alpha", "/tmp/beta", "/tmp/gamma"])
         XCTAssertEqual(store1.groupedThreads.map(\.isPinned), [false, false, false])
 
-        // 未登録ディレクトリと登録済みプロジェクトをピン留め
+        // Pin both an unregistered directory and a registered project.
         store1.toggleProjectPin(groupId: "/tmp/gamma")
         store1.toggleProjectPin(groupId: "/tmp/beta")
         XCTAssertEqual(store1.groupedThreads.map(\.id), ["/tmp/gamma", "/tmp/beta", "/tmp/alpha"])
         XCTAssertEqual(store1.groupedThreads.map(\.isPinned), [true, true, false])
 
-        // 検索時も一致したグループの中でピン留めが上に来る
+        // Show pinned groups first in search results too.
         store1.searchQuery = "a"
         XCTAssertEqual(store1.groupedThreads.map(\.id), ["/tmp/gamma", "/tmp/beta", "/tmp/alpha"])
         store1.searchQuery = "beta"
         XCTAssertEqual(store1.groupedThreads.map(\.id), ["/tmp/beta"])
         store1.searchQuery = ""
 
-        // ピン留めしたプロジェクト配下のスレッド更新もそのまま groupedThreads に反映される
+        // Reflect thread updates from pinned projects in groupedThreads.
         var updatedAlpha = alphaThread
-        updatedAlpha.title = "更新後のタイトル"
+        updatedAlpha.title = "Updated title"
         updatedAlpha.status = .waitingPermission
         store1.toggleProjectPin(groupId: "/tmp/alpha")
         store1.threads = [updatedAlpha, unregisteredThread]
         let pinnedAlpha = try XCTUnwrap(store1.groupedThreads.first(where: { $0.id == "/tmp/alpha" }))
         XCTAssertTrue(pinnedAlpha.isPinned)
-        XCTAssertEqual(pinnedAlpha.threads.map(\.title), ["更新後のタイトル"])
+        XCTAssertEqual(pinnedAlpha.threads.map(\.title), ["Updated title"])
         XCTAssertEqual(pinnedAlpha.threads.map(\.status), [.waitingPermission])
         store1.toggleProjectPin(groupId: "/tmp/alpha")
 
-        // 別インスタンスでも永続化されたピン留め順が復元される
+        // Restore the saved pin order in a different instance.
         let store2 = AppStore(defaults: defaults)
         store2.projects = [projA, projB]
         store2.threads = [alphaThread, unregisteredThread]
         XCTAssertEqual(store2.groupedThreads.map(\.id), ["/tmp/gamma", "/tmp/beta", "/tmp/alpha"])
         XCTAssertEqual(store2.groupedThreads.map(\.isPinned), [true, true, false])
 
-        // ピン解除で元の並びへ戻る
+        // Restore the original order when pins are removed.
         store2.toggleProjectPin(groupId: "/tmp/gamma")
         XCTAssertEqual(store2.groupedThreads.map(\.id), ["/tmp/beta", "/tmp/alpha", "/tmp/gamma"])
         XCTAssertEqual(store2.groupedThreads.map(\.isPinned), [true, false, false])
@@ -3122,16 +3122,16 @@ final class ShioriTests: XCTestCase {
     @MainActor
     func testMarkdownPhase1TypographyThematicBreakReferenceLinksAndTaskLists() throws {
         let md = """
-        最初の段落で `inline_code` を参照します。
+        The opening paragraph mentions `inline_code`.
 
-        ## セクション見出し
+        ## Section heading
 
-        - [ ] 未完了タスク
-        - [x] 完了タスクと [結果][ref]
+        - [ ] Open task
+        - [x] Completed task and [Results][ref]
 
         ---
 
-        > 引用ブロック
+        > Block quote
 
         [ref]: https://example.com/result
         """
@@ -3148,87 +3148,87 @@ final class ShioriTests: XCTestCase {
         let attr = markdownAttributedText(md, cwd: "/project", fontSize: 13)
         let plain = attr.string
 
-        // インラインコード属性と 0.92x 等幅フォント
+        // Use inline code attributes and a monospace font at 92% size.
         let codeRange = try XCTUnwrap(plain.range(of: "inline_code"))
         let codeLoc = NSRange(codeRange, in: plain).location
         XCTAssertEqual(attr.attribute(.shioriInlineCode, at: codeLoc, effectiveRange: nil) as? Bool, true)
 
-        // 見出し前余白（先頭以外の見出し）と見出し直後の詰まった余白
-        let headingRange = try XCTUnwrap(plain.range(of: "セクション見出し"))
+        // Add space before noninitial headings and keep tighter spacing immediately after them.
+        let headingRange = try XCTUnwrap(plain.range(of: "Section heading"))
         let headingStyle = try XCTUnwrap(
             attr.attribute(.paragraphStyle, at: NSRange(headingRange, in: plain).location, effectiveRange: nil) as? NSParagraphStyle
         )
         XCTAssertEqual(headingStyle.paragraphSpacingBefore, 18, accuracy: 0.01)
         XCTAssertEqual(headingStyle.paragraphSpacing, 6, accuracy: 0.01)
 
-        // 連続リスト項目間は 4pt、末尾は 12pt
-        let task1Range = try XCTUnwrap(plain.range(of: "未完了タスク"))
+        // Space consecutive list items by 4 pt, with 12 pt after the list.
+        let task1Range = try XCTUnwrap(plain.range(of: "Open task"))
         let task1Style = try XCTUnwrap(
             attr.attribute(.paragraphStyle, at: NSRange(task1Range, in: plain).location, effectiveRange: nil) as? NSParagraphStyle
         )
         XCTAssertEqual(task1Style.paragraphSpacing, 4, accuracy: 0.01)
-        XCTAssertTrue(plain.contains("☐  未完了タスク"))
-        XCTAssertTrue(plain.contains("☑  完了タスクと 結果"))
+        XCTAssertTrue(plain.contains("☐  Open task"))
+        XCTAssertTrue(plain.contains("☑  Completed task and Results"))
 
-        let task2Range = try XCTUnwrap(plain.range(of: "☑  完了タスク"))
+        let task2Range = try XCTUnwrap(plain.range(of: "☑  Completed task"))
         let task2Style = try XCTUnwrap(
             attr.attribute(.paragraphStyle, at: NSRange(task2Range, in: plain).location, effectiveRange: nil) as? NSParagraphStyle
         )
         XCTAssertEqual(task2Style.paragraphSpacing, 12, accuracy: 0.01)
 
-        // 水平線をまたいだドラッグ選択（単一 LinkTextView 維持）
+        // Drag across the horizontal rule within a single LinkTextView.
         let textView = makeLinkTextView()
         textView.textStorage?.setAttributedString(attr)
-        let crossStart = try XCTUnwrap(plain.range(of: "結果")).lowerBound
-        let crossEnd = try XCTUnwrap(plain.range(of: "引用ブロック")).upperBound
+        let crossStart = try XCTUnwrap(plain.range(of: "Results")).lowerBound
+        let crossEnd = try XCTUnwrap(plain.range(of: "Block quote")).upperBound
         let crossRange = NSRange(crossStart..<crossEnd, in: plain)
         textView.setSelectedRange(crossRange)
         XCTAssertEqual(textView.accessibilitySelectedText(), String(plain[crossStart..<crossEnd]))
 
-        // 水平線をまたぐ参照リンクが解決されたまま維持される
-        let refRange = try XCTUnwrap(plain.range(of: "結果"))
+        // Keep the reference link resolved across the horizontal rule.
+        let refRange = try XCTUnwrap(plain.range(of: "Results"))
         let refURL = attr.attribute(.link, at: NSRange(refRange, in: plain).location, effectiveRange: nil) as? URL
         XCTAssertEqual(refURL, URL(string: "https://example.com/result"))
 
-        // 水平線と引用の属性
+        // Check horizontal rule and quote attributes.
         let ruleRange = try XCTUnwrap(plain.range(of: "---"))
         XCTAssertEqual(attr.attribute(.shioriThematicBreak, at: NSRange(ruleRange, in: plain).location, effectiveRange: nil) as? Bool, true)
 
-        let quoteRange = try XCTUnwrap(plain.range(of: "引用ブロック"))
+        let quoteRange = try XCTUnwrap(plain.range(of: "Block quote"))
         let quoteLoc = NSRange(quoteRange, in: plain).location
         XCTAssertEqual(attr.attribute(.shioriBlockQuote, at: quoteLoc, effectiveRange: nil) as? Bool, true)
         let quoteStyle = try XCTUnwrap(attr.attribute(.paragraphStyle, at: quoteLoc, effectiveRange: nil) as? NSParagraphStyle)
         XCTAssertEqual(quoteStyle.headIndent, 14, accuracy: 0.01)
 
-        // Setext 見出しは水平線ではなく見出しとして解釈される
-        let setext = try XCTUnwrap(markdownParagraphs("Setext 見出し\n---\n\n本文"))
+        // Parse a Setext underline as a heading.
+        let setext = try XCTUnwrap(markdownParagraphs("Setext heading\n---\n\nBody"))
         XCTAssertEqual(setext.map(\.style), [.heading(2), .body])
 
-        // 表を含む断片は現行どおり全体フォールバック（nil）
-        XCTAssertNil(markdownParagraphs("## タイトル\n\n| A | B |\n| --- | --- |\n| 1 | 2 |"))
+        // Return nil for fragments with tables so the caller handles the whole fragment.
+        XCTAssertNil(markdownParagraphs("## Title\n\n| A | B |\n| --- | --- |\n| 1 | 2 |"))
     }
 
     @MainActor
     func testMarkdownThematicBreakFillsProposedWidth() throws {
         let view = makeLinkTextView()
-        for markdown in ["---", "短い段落\n\n---"] {
+        for markdown in ["---", "Short paragraph\n\n---"] {
             view.textStorage?.setAttributedString(markdownAttributedText(markdown, cwd: "/repo", fontSize: 13))
             for width: CGFloat in [120, 600] {
                 XCTAssertEqual(try XCTUnwrap(linkTextSize(view, proposedWidth: width)).width, width)
             }
         }
-        view.textStorage?.setAttributedString(markdownAttributedText("短い段落", cwd: "/repo", fontSize: 13))
+        view.textStorage?.setAttributedString(markdownAttributedText("Short paragraph", cwd: "/repo", fontSize: 13))
         XCTAssertLessThan(try XCTUnwrap(linkTextSize(view, proposedWidth: 600)).width, 600)
     }
 
     func testComputeMarkdownTableColumnWidths() {
         XCTAssertEqual(computeMarkdownTableColumnWidths(idealWidths: [], availableWidth: 600), [])
 
-        // 全列が利用可能幅に収まる場合は希望幅をそのまま返す（無駄に引き伸ばさない）
+        // Keep ideal widths when all columns fit.
         let compact = computeMarkdownTableColumnWidths(idealWidths: [40, 120, 180], availableWidth: 600)
         XCTAssertEqual(compact, [40, 120, 180])
 
-        // 添付画面のような「狭い列 + 中程度の列 + 長文列」では狭い列を潰さず長文列へ残余幅を寄せる
+        // Allocate remaining space to the longest column while preserving the narrow column.
         let mixed = computeMarkdownTableColumnWidths(idealWidths: [36, 190, 1800], availableWidth: 680)
         XCTAssertEqual(mixed.count, 3)
         XCTAssertEqual(mixed[0], 36)
@@ -3236,14 +3236,14 @@ final class ShioriTests: XCTestCase {
         XCTAssertEqual(mixed[2], 454)
         XCTAssertLessThanOrEqual(mixed.reduce(0, +), 680)
 
-        // 広い列が複数ある場合は均等に潰しすぎず配分する
+        // Share the available width across multiple wide columns.
         let twoWide = computeMarkdownTableColumnWidths(idealWidths: [400, 1600], availableWidth: 680)
         XCTAssertEqual(twoWide.count, 2)
         XCTAssertGreaterThan(twoWide[0], 180)
         XCTAssertGreaterThan(twoWide[1], twoWide[0])
         XCTAssertLessThanOrEqual(twoWide.reduce(0, +), 680)
 
-        // 多列で最小幅合計が利用可能幅を超える場合は最小幅を維持して横スクロールに逃がす
+        // Keep minimum widths and scroll horizontally if the columns cannot fit.
         let manyCols = computeMarkdownTableColumnWidths(
             idealWidths: Array(repeating: 200, count: 10),
             availableWidth: 600,
@@ -3254,18 +3254,18 @@ final class ShioriTests: XCTestCase {
 
     func testMarkdownSegmentsParseTablesWithSurroundingBlocksAndReferenceLinks() throws {
         let md = """
-        ## 変更概要
+        ## Changes
 
-        | # | 指摘 | 修正 |
+        | # | Finding | Fix |
         | :--- | :---: | ---: |
-        | 1 | `code` と **bold** | [詳細][ref] |
-        | 2 | | 空セルの次 |
+        | 1 | `code` and **bold** | [Details][ref] |
+        | 2 | | After empty cell |
         | | | |
-        | 4 | a\\|b | 通常セル |
+        | 4 | a\\|b | Regular cell |
 
-        履歴スキーマは無変更です。[参照][ref]
+        The history uses the existing schema.[Reference][ref]
 
-        ## 検証
+        ## Verification
 
         | A | B |
         |---|---|
@@ -3283,34 +3283,34 @@ final class ShioriTests: XCTestCase {
             return XCTFail("expected leading heading paragraphs")
         }
         XCTAssertEqual(before.map(\.style), [.heading(2)])
-        XCTAssertEqual(String(before[0].text.characters), "変更概要")
+        XCTAssertEqual(String(before[0].text.characters), "Changes")
 
         guard case .table(let firstTable) = segments[1] else {
             return XCTFail("expected first table")
         }
         XCTAssertEqual(firstTable.alignments, [.left, .center, .right])
-        XCTAssertEqual(firstTable.header.map { String($0.characters) }, ["#", "指摘", "修正"])
+        XCTAssertEqual(firstTable.header.map { String($0.characters) }, ["#", "Finding", "Fix"])
         XCTAssertEqual(firstTable.rows.count, 4)
-        XCTAssertEqual(firstTable.rows[0].map { String($0.characters) }, ["1", "code と bold", "詳細"])
-        XCTAssertEqual(firstTable.rows[1].map { String($0.characters) }, ["2", "", "空セルの次"])
+        XCTAssertEqual(firstTable.rows[0].map { String($0.characters) }, ["1", "code and bold", "Details"])
+        XCTAssertEqual(firstTable.rows[1].map { String($0.characters) }, ["2", "", "After empty cell"])
         XCTAssertEqual(firstTable.rows[2].map { String($0.characters) }, ["", "", ""])
-        XCTAssertEqual(firstTable.rows[3].map { String($0.characters) }, ["4", "a|b", "通常セル"])
+        XCTAssertEqual(firstTable.rows[3].map { String($0.characters) }, ["4", "a|b", "Regular cell"])
 
-        // セル内の参照リンクとインラインコードが保持されている
+        // Preserve reference links and inline code in cells.
         let cellLink = firstTable.rows[0][2].runs.compactMap(\.link).first
         XCTAssertEqual(cellLink, URL(string: "https://example.com/spec"))
         XCTAssertTrue(firstTable.rows[0][1].runs.contains { $0.inlinePresentationIntent?.contains(.code) == true })
         XCTAssertTrue(firstTable.rows[0][1].runs.contains { $0.inlinePresentationIntent?.contains(.stronglyEmphasized) == true })
 
-        // 表の後ろの段落・参照リンク・見出しも壊れず復元される
+        // Preserve paragraphs, reference links, and headings after the table.
         guard case .paragraphs(let middle) = segments[2] else {
             return XCTFail("expected paragraphs after table")
         }
         XCTAssertEqual(middle.map(\.style), [.body, .heading(2)])
-        XCTAssertEqual(String(middle[1].text.characters), "検証")
+        XCTAssertEqual(String(middle[1].text.characters), "Verification")
         XCTAssertEqual(middle[0].text.runs.compactMap(\.link).first, URL(string: "https://example.com/spec"))
 
-        // 連続する2つのテーブル（データあり・ヘッダのみ）が別テーブルとして分離される
+        // Keep consecutive tables separate when one has data and the other has only a header.
         guard case .table(let secondTable) = segments[3],
               case .table(let thirdTable) = segments[4] else {
             return XCTFail("expected two adjacent tables")
@@ -3324,7 +3324,7 @@ final class ShioriTests: XCTestCase {
     @MainActor
     func testMarkdownTableCellAttributedTextAppliesHeaderStyleCodeAndAlignment() throws {
         let md = """
-        | 項目 | 値 |
+        | Item | Value |
         | --- | ---: |
         | `key` | [Models.swift](Models.swift:12) |
         """
@@ -3359,14 +3359,14 @@ final class ShioriTests: XCTestCase {
     func testMarkdownTurnRendersTableAndFollowingHeadingWithoutRawPipes() throws {
         _ = NSApplication.shared
         let md = """
-        | # | 指摘 | 修正 |
+        | # | Finding | Fix |
         |---|---|---|
-        | 1 | 同時実行中も crit 待ちを最優先 | `runningActivity(for:)` を走査して優先選択 ([Models.swift](Models.swift:10)) |
-        | 2 | 待機中アンカー更新 | `hoveredRect` を更新 |
+        | 1 | Prioritize crit during concurrent runs | Prioritize matches in `runningActivity(for:)` ([Models.swift](Models.swift:10)) |
+        | 2 | Update the anchor while waiting | Update `hoveredRect` |
 
-        履歴スキーマは無変更です。
+        The history uses the existing schema.
 
-        ## 検証
+        ## Verification
         """
         let turn = TurnItem(id: "table-turn", prompt: "", sentAt: "", events: [
             AgentEventItem(type: "text", text: md),
@@ -3383,15 +3383,15 @@ final class ShioriTests: XCTestCase {
         let views = textViews(in: hosting)
         let strings = views.map(\.string)
 
-        // 生の Markdown 表記（パイプ区切り・見出し記号）へフォールバックしていないこと
+        // Render the Markdown instead of showing its raw table and heading syntax.
         XCTAssertFalse(strings.contains { $0.contains("|---|---|") })
-        XCTAssertFalse(strings.contains { $0.contains("## 検証") })
+        XCTAssertFalse(strings.contains { $0.contains("## Verification") })
 
-        // 表のヘッダ・データセルが個別の LinkTextView として描画されていること
+        // Render each table header and data cell in its own LinkTextView.
         XCTAssertTrue(strings.contains("#"))
-        XCTAssertTrue(strings.contains("指摘"))
-        XCTAssertTrue(strings.contains("修正"))
-        XCTAssertTrue(strings.contains("同時実行中も crit 待ちを最優先"))
+        XCTAssertTrue(strings.contains("Finding"))
+        XCTAssertTrue(strings.contains("Fix"))
+        XCTAssertTrue(strings.contains("Prioritize crit during concurrent runs"))
 
         let fixCell = try XCTUnwrap(views.first { $0.string.contains("runningActivity(for:)") })
         let codeRange = try XCTUnwrap(fixCell.string.range(of: "runningActivity(for:)"))
@@ -3404,16 +3404,16 @@ final class ShioriTests: XCTestCase {
             URL(fileURLWithPath: "/repo/Models.swift")
         )
 
-        // 表の後ろの段落・見出しも単一 LinkTextView として正しく見出しスタイルで描画されていること
-        let afterView = try XCTUnwrap(views.first { $0.string.contains("履歴スキーマは無変更です。") })
-        XCTAssertTrue(afterView.string.contains("検証"))
-        let headingRange = try XCTUnwrap(afterView.string.range(of: "検証"))
+        // Render the paragraph and styled heading after the table in one LinkTextView.
+        let afterView = try XCTUnwrap(views.first { $0.string.contains("The history uses the existing schema.") })
+        XCTAssertTrue(afterView.string.contains("Verification"))
+        let headingRange = try XCTUnwrap(afterView.string.range(of: "Verification"))
         let headingStyle = try XCTUnwrap(
             afterView.textStorage?.attribute(.paragraphStyle, at: NSRange(headingRange, in: afterView.string).location, effectiveRange: nil) as? NSParagraphStyle
         )
         XCTAssertEqual(headingStyle.headerLevel, 2)
 
-        // すべての LinkTextView が非ゼロサイズでレイアウトされていること
+        // Give every LinkTextView a nonzero size.
         XCTAssertGreaterThan(hosting.fittingSize.height, 120)
         for tv in views {
             XCTAssertGreaterThan(tv.frame.width, 0)
@@ -3459,9 +3459,9 @@ final class ShioriTests: XCTestCase {
     func testRunningSearchDoesNotLookLikeCritCommand() {
         let query = "sleep 60; cat /tmp/crit-result.txt"
         let event = AgentEventItem(type: "tool", name: "web_search", input: .string(query), status: "running")
-        let turn = TurnItem(id: "t1", prompt: "検索", sentAt: "2026-12-01T10:00:00Z", events: [event], status: "running")
+        let turn = TurnItem(id: "t1", prompt: "Search", sentAt: "2026-12-01T10:00:00Z", events: [event], status: "running")
         let thread = ThreadItem(
-            id: "thread", title: "検索", provider: .codex, cwd: "/repo",
+            id: "thread", title: "Search", provider: .codex, cwd: "/repo",
             createdAt: turn.sentAt, updatedAt: turn.sentAt, status: .running, turns: [turn]
         )
 
@@ -3515,7 +3515,7 @@ final class ShioriTests: XCTestCase {
         XCTAssertEqual(counts.added, 2)
         XCTAssertEqual(counts.removed, 1)
 
-        // 追加・削除時の生ファイル全文は unified diff と誤認しない
+        // Treat full file contents in additions and deletions as ordinary text.
         let rawFileContent = "package main\n\nfunc main() {}\n"
         XCTAssertFalse(isUnifiedDiffText(rawFileContent))
     }
@@ -3548,7 +3548,7 @@ final class ShioriTests: XCTestCase {
         XCTAssertNotNil(codexPres.fileChanges[0].diffLines)
         XCTAssertEqual(codexPres.fileChanges[0].addedLines, 1)
         XCTAssertEqual(codexPres.fileChanges[0].removedLines, 1)
-        // add 時の生全文は diffLines にせず rawContentPreview に回す
+        // Use rawContentPreview for the full contents of an added file.
         XCTAssertNil(codexPres.fileChanges[1].diffLines)
         XCTAssertEqual(codexPres.fileChanges[1].rawContentPreview, "struct New {}\n")
 
@@ -3586,7 +3586,7 @@ final class ShioriTests: XCTestCase {
         )
         let acpEditPres = summarizeToolEvent(acpEdit, cwd: cwd)
         XCTAssertEqual(acpEditPres.category, .edit)
-        XCTAssertEqual(acpEditPres.editRequest?.actionLabel, "編集要求の要約")
+        XCTAssertEqual(acpEditPres.editRequest?.actionLabel, "Edit request summary")
         XCTAssertEqual(acpEditPres.editRequest?.displayName, "internal/app/acp.go")
 
         // 5. Failed & running edit tools must NOT count as succeeded changes
@@ -3634,7 +3634,7 @@ final class ShioriTests: XCTestCase {
         let json = """
         {
           "id": "t-crash",
-          "title": "中断された作業",
+          "title": "Interrupted task",
           "provider": "codex",
           "cwd": "/tmp/proj",
           "createdAt": "2026-12-06T00:00:00Z",
@@ -3649,7 +3649,7 @@ final class ShioriTests: XCTestCase {
             "attempts": 2,
             "maxAttempts": 2,
             "reason": "retry_limit",
-            "error": "自動再開の上限（2回）に達したため停止しました。",
+            "error": "Stopped after reaching the automatic resume limit (2 attempts).",
             "updatedAt": "2026-12-06T00:01:00Z"
           }
         }

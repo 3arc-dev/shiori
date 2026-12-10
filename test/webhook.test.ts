@@ -9,7 +9,7 @@ import { getCACertificates, setDefaultCACertificates } from "node:tls";
 import { ThreadStore } from "../src/state.ts";
 import { runCli, temporaryDirectory, waitFor, writeExecutable, testServer, sessionFetch } from "./helpers.ts";
 
-test("Webhook はバックグラウンドと UI の完了を送り、本文や鍵を含めない", async (t) => {
+test("Webhooks report background and UI completions without including message text or keys", async (t) => {
   const directory = await temporaryDirectory(t);
   const stateDir = path.join(directory, "state");
   const calls: { url?: string; authorization?: string; body: string }[] = [];
@@ -33,13 +33,13 @@ test("Webhook はバックグラウンドと UI の完了を送り、本文や�
   assert.ok(address && typeof address !== "string");
   const base = `https://127.0.0.1:${address.port}`;
   const fake = path.join(directory, "fake-codex");
-  await writeExecutable(fake, `#!/bin/sh\n[ -z "$SHIORI_WEBHOOK_SECRET" ] || exit 1\ncat >/dev/null\necho '{"type":"item.completed","item":{"id":"m","type":"agent_message","text":"回答秘密"}}'\n`);
+  await writeExecutable(fake, `#!/bin/sh\n[ -z "$SHIORI_WEBHOOK_SECRET" ] || exit 1\ncat >/dev/null\necho '{"type":"item.completed","item":{"id":"m","type":"agent_message","text":"private answer"}}'\n`);
   const store = new ThreadStore(stateDir);
   await store.init();
   const project = await store.addProject({ name: "test", cwd: directory });
   await writeFile(path.join(stateDir, "config.json"), JSON.stringify({ webhook: { url: `${base}/global`, projects: { [directory]: `${base}/project` } } }));
   const env = { NODE_EXTRA_CA_CERTS: cert, SHIORI_STATE_DIR: stateDir, SHIORI_CODEX_BIN: fake, SHIORI_WEBHOOK_SECRET: "test-only-secret" };
-  const started = await runCli(["run", "--background", "--project", project.id, "--provider", "codex", "--notify-webhook", `${base}/override?private=sample`, "入力秘密"], { env });
+  const started = await runCli(["run", "--background", "--project", project.id, "--provider", "codex", "--notify-webhook", `${base}/override?private=sample`, "private prompt"], { env });
   assert.equal(started.code, 0, started.stderr);
   await waitFor(() => calls.length === 2);
   assert.equal(calls[0].url, "/override?private=sample");
@@ -51,7 +51,7 @@ test("Webhook はバックグラウンドと UI の完了を送り、本文や�
   assert.equal(payload.project.id, project.id);
   assert.equal(payload.cwd, directory);
   assert.ok(payload.threadId && payload.turnId && payload.finishedAt && payload.host);
-  assert.doesNotMatch(calls[1].body, /入力秘密|回答秘密|test-only-secret/);
+  assert.doesNotMatch(calls[1].body, /private prompt|private answer|test-only-secret/);
 
   const server = await testServer(t, { stateDir, env });
   const draft = await store.createDraft({ provider: "codex", cwd: directory, prompt: "UI" });
@@ -61,7 +61,7 @@ test("Webhook はバックグラウンドと UI の完了を送り、本文や�
   assert.equal(calls[2].url, "/project");
 });
 
-test("Webhook が失敗しても run の結果を変えず URL と鍵を表示しない", async (t) => {
+test("Webhook delivery failure preserves the run result and hides the URL and key", async (t) => {
   const directory = await temporaryDirectory(t);
   let hits = 0;
   const receiver = createHTTPServer((_req, res) => { hits++; res.writeHead(500).end(); });
@@ -75,6 +75,6 @@ test("Webhook が失敗しても run の結果を変えず URL と鍵を表示�
   assert.equal(result.code, 0, result.stderr);
   assert.equal(result.stdout.trim(), "ok");
   assert.equal(hits, 0);
-  assert.match(result.stderr, /Webhook の送信に失敗/);
+  assert.match(result.stderr, /Webhook delivery failed/);
   assert.doesNotMatch(result.stderr, /private-url|private-query|test-only-secret/);
 });

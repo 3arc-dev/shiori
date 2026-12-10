@@ -14,7 +14,7 @@ func TestSetTitleNormalizationAndValidation(t *testing.T) {
 	s := newTestStore(t)
 	id := finishedFixture(t, s)
 
-	// 空白のみ・空文字は拒否する。
+	// Reject whitespace-only and empty titles.
 	for _, blank := range []string{"", "   ", "\n\t\r "} {
 		err := s.Update(func(tx *Tx) error {
 			return tx.SetTitle(id, blank, time.Now())
@@ -24,35 +24,35 @@ func TestSetTitleNormalizationAndValidation(t *testing.T) {
 		}
 	}
 
-	// 改行・タブを半角空白へ畳み、前後トリムする。
+	// Collapse line breaks and tabs into spaces and trim surrounding whitespace.
 	update(t, s, func(tx *Tx) error {
-		return tx.SetTitle(id, "  1行目\n2行目\t3列目  ", time.Now())
+		return tx.SetTitle(id, "  Line one\nLine two\tLine three  ", time.Now())
 	})
 	assertThread(t, s, id, func(thread domain.Thread) {
-		if thread.Title != "1行目 2行目 3列目" {
+		if thread.Title != "Line one Line two Line three" {
 			t.Fatalf("normalized title = %q", thread.Title)
 		}
 	})
 
-	// 80 ルーン超は先頭 80 ルーンへ切り詰める。
-	longTitle := strings.Repeat("あ", 95)
+	// Truncate titles longer than 80 runes to their first 80 runes.
+	longTitle := strings.Repeat("\u3042", 95)
 	update(t, s, func(tx *Tx) error {
 		return tx.SetTitle(id, longTitle, time.Now())
 	})
 	assertThread(t, s, id, func(thread domain.Thread) {
-		want := strings.Repeat("あ", 80)
+		want := strings.Repeat("\u3042", 80)
 		if thread.Title != want {
 			t.Fatalf("truncated title len=%d, want 80", len([]rune(thread.Title)))
 		}
 	})
 
-	// 同じタイトルの再設定は no-op（UpdatedAt が変わらない）。
+	// Setting the same title leaves UpdatedAt unchanged.
 	var beforeUpdatedAt string
 	assertThread(t, s, id, func(thread domain.Thread) {
 		beforeUpdatedAt = thread.UpdatedAt
 	})
 	update(t, s, func(tx *Tx) error {
-		return tx.SetTitle(id, strings.Repeat("あ", 80), time.Now().Add(time.Hour))
+		return tx.SetTitle(id, strings.Repeat("\u3042", 80), time.Now().Add(time.Hour))
 	})
 	assertThread(t, s, id, func(thread domain.Thread) {
 		if thread.UpdatedAt != beforeUpdatedAt {
@@ -69,7 +69,7 @@ func TestSetTitleOnDraftPreservesCustomTitleAcrossDraftSaves(t *testing.T) {
 	var draftID string
 	update(t, s, func(tx *Tx) error {
 		thread, _, err := tx.SaveUIDraft(DraftInput{
-			Draft: domain.Draft{Provider: "codex", Prompt: "最初のプロンプト"},
+			Draft: domain.Draft{Provider: "codex", Prompt: "First prompt"},
 			Cwd:   cwd,
 		}, now)
 		if err != nil {
@@ -79,35 +79,35 @@ func TestSetTitleOnDraftPreservesCustomTitleAcrossDraftSaves(t *testing.T) {
 		return nil
 	})
 
-	// 自動タイトルのままなら、下書き編集でタイトルが追従する。
+	// Editing the draft updates an automatic title.
 	update(t, s, func(tx *Tx) error {
 		_, _, err := tx.SaveUIDraft(DraftInput{
 			ID:    draftID,
-			Draft: domain.Draft{Provider: "codex", Prompt: "書き換えたプロンプト"},
+			Draft: domain.Draft{Provider: "codex", Prompt: "Edited prompt"},
 			Cwd:   cwd,
 		}, now.Add(time.Second))
 		return err
 	})
 	assertThread(t, s, draftID, func(thread domain.Thread) {
-		if thread.Title != "書き換えたプロンプト" {
+		if thread.Title != "Edited prompt" {
 			t.Fatalf("auto title should follow draft edit, got %q", thread.Title)
 		}
 	})
 
-	// 手動でセッション名を変更した後は、下書き編集してもカスタムタイトルを保持する。
+	// Editing a draft preserves a manually set title.
 	update(t, s, func(tx *Tx) error {
-		return tx.SetTitle(draftID, "手動で付けた名前", now.Add(2*time.Second))
+		return tx.SetTitle(draftID, "Custom title", now.Add(2*time.Second))
 	})
 	update(t, s, func(tx *Tx) error {
 		_, _, err := tx.SaveUIDraft(DraftInput{
 			ID:    draftID,
-			Draft: domain.Draft{Provider: "codex", Prompt: "さらに別のプロンプト"},
+			Draft: domain.Draft{Provider: "codex", Prompt: "Another prompt"},
 			Cwd:   cwd,
 		}, now.Add(3*time.Second))
 		return err
 	})
 	assertThread(t, s, draftID, func(thread domain.Thread) {
-		if thread.Title != "手動で付けた名前" {
+		if thread.Title != "Custom title" {
 			t.Fatalf("custom draft title was overwritten: %q", thread.Title)
 		}
 	})
@@ -122,7 +122,7 @@ func TestSetTitleAllowedWhileRunning(t *testing.T) {
 	var gen uint64
 	update(t, s, func(tx *Tx) error {
 		thread, g, err := tx.SaveDraft(DraftInput{
-			Draft: domain.Draft{Provider: "codex", Prompt: "実行中スレッド"},
+			Draft: domain.Draft{Provider: "codex", Prompt: "Running thread"},
 			Cwd:   cwd,
 		}, now)
 		if err != nil {
@@ -137,10 +137,10 @@ func TestSetTitleAllowedWhileRunning(t *testing.T) {
 	})
 
 	update(t, s, func(tx *Tx) error {
-		return tx.SetTitle(id, "実行中に変更した名前", now.Add(2*time.Second))
+		return tx.SetTitle(id, "Title changed during a run", now.Add(2*time.Second))
 	})
 	assertThread(t, s, id, func(thread domain.Thread) {
-		if thread.Title != "実行中に変更した名前" {
+		if thread.Title != "Title changed during a run" {
 			t.Fatalf("running thread title = %q", thread.Title)
 		}
 		if !thread.Running() {

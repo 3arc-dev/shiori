@@ -125,7 +125,7 @@ func ParseThreadURL(raw string) (string, bool) {
 func LaunchCore(coreBin string, env []string) (*Client, error) {
 	fds, err := unix.Socketpair(unix.AF_UNIX, unix.SOCK_STREAM, 0)
 	if err != nil {
-		return nil, fmt.Errorf("socketpair を作成できません: %w", err)
+		return nil, fmt.Errorf("Could not create a socket pair: %w", err)
 	}
 	for _, fd := range fds {
 		unix.CloseOnExec(fd)
@@ -147,7 +147,7 @@ func LaunchCore(coreBin string, env []string) (*Client, error) {
 	unixConn, ok := conn.(*net.UnixConn)
 	if !ok {
 		_ = conn.Close()
-		return nil, errors.New("Unix ソケット接続を作成できません")
+		return nil, errors.New("Could not create a Unix socket connection")
 	}
 
 	cmd := exec.Command(coreBin, "_serve-ui")
@@ -212,7 +212,7 @@ func (c *Client) Stderr() string {
 // Close closes the UI socket (sending EOF to the core) and waits for core exit.
 func (c *Client) Close() error {
 	c.closeOnce.Do(func() {
-		c.failAll(errors.New("ソケット接続を閉じました"))
+		c.failAll(errors.New("Socket connection closed"))
 		_ = c.conn.Close()
 		if c.cmd == nil {
 			return
@@ -245,14 +245,14 @@ func (c *Client) Call(ctx context.Context, method string, params any, dst any) e
 		return err
 	}
 	if len(body) > socketapi.RequestLimit {
-		return errors.New("要求が 1 MiB の上限を超えています")
+		return errors.New("Request exceeds the 1 MiB limit")
 	}
 
 	ch := make(chan replyFrame, 1)
 	c.pendMu.Lock()
 	if c.closed {
 		c.pendMu.Unlock()
-		return errors.New("ソケット接続は既に閉じています")
+		return errors.New("Socket connection is already closed")
 	}
 	c.pending[id] = ch
 	c.pendMu.Unlock()
@@ -297,7 +297,7 @@ func (c *Client) readLoop() {
 		}
 		n := binary.BigEndian.Uint32(header[:])
 		if n == 0 || n > socketapi.ResponseLimit {
-			c.failAll(fmt.Errorf("不正な応答フレーム長です: %d", n))
+			c.failAll(fmt.Errorf("Invalid response frame length: %d", n))
 			return
 		}
 		body := make([]byte, n)

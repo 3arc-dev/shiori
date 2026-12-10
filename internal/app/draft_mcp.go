@@ -52,7 +52,7 @@ func ServeDraftMCP(ctx context.Context, args []string, in io.Reader, out io.Writ
 
 func ServeDraftMCPWithSubagents(ctx context.Context, args []string, in io.Reader, out io.Writer, launch SubagentLauncher) error {
 	if len(args) != 3 || !filepath.IsAbs(args[0]) || !domain.ValidID(args[1]) || !domain.ValidID(args[2]) {
-		return domain.Invalid("shiori MCP の起動引数が不正です")
+		return domain.Invalid("Invalid shiori MCP startup arguments")
 	}
 	store, err := state.Open(args[0])
 	if err != nil {

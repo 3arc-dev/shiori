@@ -8,8 +8,8 @@ import (
 )
 
 func TestApprovalCommandCandidatesPreserveShellSyntax(t *testing.T) {
-	command := "/bin/zsh -lc 'ref=$(git rev-parse HEAD) && printf \"a&&b|c\" | cat; echo 日本語\npwd || cat'"
-	want := []string{`ref=$(git rev-parse HEAD)`, `printf "a&&b|c"`, "cat", "echo 日本語", "pwd"}
+	command := "/bin/zsh -lc 'ref=$(git rev-parse HEAD) && printf \"a&&b|c\" | cat; echo \u65e5\u672c\u8a9e\npwd || cat'"
+	want := []string{`ref=$(git rev-parse HEAD)`, `printf "a&&b|c"`, "cat", "echo \u65e5\u672c\u8a9e", "pwd"}
 	if got := approvalCommandCandidates(command); !slices.Equal(got, want) {
 		t.Fatalf("approvalCommandCandidates(%q) = %q, want %q", command, got, want)
 	}
@@ -44,7 +44,7 @@ func TestExactApprovalCommandsAreLiteralAndKeepShellChecks(t *testing.T) {
 func TestMatchesApprovalCommand(t *testing.T) {
 	patterns := []*regexp.Regexp{
 		regexp.MustCompile(`\Acat xxxx\z`),
-		regexp.MustCompile(`\Agrep (-F )?(xxx|['"]a\|b['"]|a\\\|b|'日本語')\z`),
+		regexp.MustCompile(`\Agrep (-F )?(xxx|['"]a\|b['"]|a\\\|b|'` + "\u65e5\u672c\u8a9e" + `')\z`),
 		regexp.MustCompile(`\Arg xxx\z`),
 	}
 	for _, tc := range []struct {
@@ -55,7 +55,7 @@ func TestMatchesApprovalCommand(t *testing.T) {
 		{`cat xxxx | grep xxx && rg xxx || grep -F 'a|b'`, true},
 		{`cat xxxx | grep -F "a|b"`, true},
 		{`cat xxxx | grep -F a\|b`, true},
-		{`cat xxxx | grep -F '日本語'`, true},
+		{`cat xxxx | grep -F '` + "\u65e5\u672c\u8a9e" + `'`, true},
 		{"cat xxxx; rg xxx\ngrep xxx", true},
 		{"cat xxxx |\n  grep xxx", true},
 		{"/bin/bash -c 'cat xxxx | grep xxx\nrg xxx'", true},

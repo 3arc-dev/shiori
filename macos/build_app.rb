@@ -13,13 +13,13 @@ resources_dir = File.join(contents_dir, "Resources")
 def run!(*cmd, env: {}, chdir: nil)
   opts = chdir ? { chdir: chdir } : {}
   ok = system(env, *cmd, **opts)
-  abort("コマンドが失敗しました: #{cmd.join(' ')}") unless ok
+  abort("Command failed: #{cmd.join(' ')}") unless ok
 end
 
 run!("swift", "build", "-c", "release", "--package-path", macos_dir)
 
 built_binary = File.join(macos_dir, ".build", "release", "shiori")
-abort("ビルド済みバイナリが見つかりません: #{built_binary}") unless File.exist?(built_binary)
+abort("Built binary not found: #{built_binary}") unless File.exist?(built_binary)
 
 FileUtils.rm_rf(app_bundle)
 FileUtils.mkdir_p([macos_bin_dir, File.join(resources_dir, "bin")])
@@ -29,8 +29,8 @@ File.chmod(0o755, File.join(macos_bin_dir, "shiori"))
 
 core_dest = File.join(resources_dir, "bin", "shiori")
 go_env = { "GOTOOLCHAIN" => "local", "CGO_ENABLED" => "0" }
-# 配布物のバージョンはコミットハッシュ（HEAD が clean なとき）を埋め込む。
-# 通常の go build は debug.ReadBuildInfo の vcs.revision へフォールバックする。
+# Embed the HEAD commit hash in the packaged build's version.
+# A normal go build falls back to vcs.revision from debug.ReadBuildInfo.
 commit = `git -C #{root} rev-parse --short=12 HEAD`.strip
 version = commit.empty? ? "dev" : "dev-#{commit}"
 ldflags = "-X github.com/3arc-dev/shiori/internal/cli.buildVersion=#{version}"
@@ -50,7 +50,7 @@ info_plist = <<~PLIST
   <plist version="1.0">
   <dict>
     <key>CFBundleDevelopmentRegion</key>
-    <string>ja</string>
+    <string>en</string>
     <key>CFBundleExecutable</key>
     <string>shiori</string>
     <key>CFBundleIconFile</key>

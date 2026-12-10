@@ -17,9 +17,9 @@ public enum ImageAttachmentError: LocalizedError, Equatable, Sendable {
 
     public var errorDescription: String? {
         switch self {
-        case .invalid: "画像を読み込めませんでした"
-        case .tooMany: "画像は一度に4枚まで添付できます"
-        case .payloadTooLarge: "メッセージと添付が 1 MiB の上限を超えています"
+        case .invalid: "Couldn't load the image"
+        case .tooMany: "You can attach up to four images at a time"
+        case .payloadTooLarge: "The message and attachments exceed the 1 MiB limit"
         }
     }
 }

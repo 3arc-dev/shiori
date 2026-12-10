@@ -30,13 +30,13 @@ func (c *commandLine) serve(args []string, inherited, daemon bool) (serveErr err
 		var ok bool
 		input, ok = c.in.(*os.File)
 		if len(args) != 0 || !ok || input.Fd() != 0 {
-			return errors.New("UI の起動には標準入力の socketpair が必要です")
+			return errors.New("The UI requires a socketpair on standard input")
 		}
 	} else {
 		for _, arg := range args {
 			switch strings.SplitN(arg, "=", 2)[0] {
 			case "--port", "--launch-secret-stdin":
-				return errors.New("HTTP の起動オプションは廃止されました。shiori serve の Unix ソケットかネイティブ UI を使ってください")
+				return errors.New("HTTP startup options have been removed. Use the shiori serve Unix socket or the native UI")
 			}
 		}
 		opts, err := parse(args, "", "exit-on-stdin-close")
@@ -44,11 +44,11 @@ func (c *commandLine) serve(args []string, inherited, daemon bool) (serveErr err
 			return err
 		}
 		if opts.help {
-			_, err := io.WriteString(c.out, "使い方: shiori serve [--exit-on-stdin-close]\n")
+			_, err := io.WriteString(c.out, "Usage: shiori serve [--exit-on-stdin-close]\n")
 			return err
 		}
 		if len(opts.args) != 0 {
-			return errors.New("余分な引数があります")
+			return errors.New("Unexpected arguments")
 		}
 		if opts.flag("exit-on-stdin-close") {
 			go func() { _, _ = io.Copy(io.Discard, c.in); cancel() }()
@@ -91,7 +91,7 @@ func (c *commandLine) serve(args []string, inherited, daemon bool) (serveErr err
 		}()
 	}
 	if c.store.FreshlyCreated() {
-		warn(fmt.Errorf("[shiori] 新しい状態ディレクトリを作成しました: %s", c.store.Root()))
+		warn(fmt.Errorf("[shiori] Created a new state directory: %s", c.store.Root()))
 	}
 	if err := c.reconcile(); err != nil {
 		warn(err)
@@ -119,7 +119,7 @@ func (c *commandLine) serve(args []string, inherited, daemon bool) (serveErr err
 		if daemon {
 			dispatcher, includeProject, err = startMobileNotifications(c.store.Root())
 			if err != nil {
-				warn(errors.New("モバイル通知の設定を読み込めません。通知を無効にして続行します"))
+				warn(errors.New("Could not load the mobile notification settings. Continuing with notifications disabled"))
 			}
 			if dispatcher != nil {
 				defer dispatcher.Close()
@@ -239,7 +239,7 @@ func (c *commandLine) serve(args []string, inherited, daemon bool) (serveErr err
 					Limit        int    `json:"limit,omitempty"`
 				}
 				if len(raw) == 0 || string(raw) == "null" {
-					return nil, &socketapi.Error{Code: "invalid_params", Message: "params が必要です"}
+					return nil, &socketapi.Error{Code: "invalid_params", Message: "params is required"}
 				}
 				dec := json.NewDecoder(strings.NewReader(string(raw)))
 				dec.DisallowUnknownFields()
@@ -247,10 +247,10 @@ func (c *commandLine) serve(args []string, inherited, daemon bool) (serveErr err
 					return nil, &socketapi.Error{Code: "invalid_params", Message: err.Error()}
 				}
 				if !domain.ValidID(p.ID) {
-					return nil, &socketapi.Error{Code: "invalid_params", Message: "スレッド ID が不正です"}
+					return nil, &socketapi.Error{Code: "invalid_params", Message: "Invalid thread ID"}
 				}
 				if strings.TrimSpace(p.BeforeTurnID) == "" {
-					return nil, &socketapi.Error{Code: "invalid_params", Message: "beforeTurnId が必要です"}
+					return nil, &socketapi.Error{Code: "invalid_params", Message: "beforeTurnId is required"}
 				}
 				rawID, err := json.Marshal(threadParams{ID: p.ID})
 				if err != nil {
@@ -276,9 +276,9 @@ func (c *commandLine) serve(args []string, inherited, daemon bool) (serveErr err
 		listener, cleanup, listenErr := socketapi.Listen(c.store.Root())
 		if listenErr != nil {
 			if daemon {
-				return fmt.Errorf("通知ソケットを開始できません: %w", listenErr)
+				return fmt.Errorf("could not start the notification socket: %w", listenErr)
 			}
-			warn(fmt.Errorf("通知ソケットを開始できません: %w", listenErr))
+			warn(fmt.Errorf("could not start the notification socket: %w", listenErr))
 		} else {
 			done := make(chan struct{})
 			go func() {
@@ -294,7 +294,7 @@ func (c *commandLine) serve(args []string, inherited, daemon bool) (serveErr err
 				})
 				named["ui.notifySubagentQueue"] = handle(func(_ context.Context, id string) (any, error) {
 					if !domain.ValidID(id) {
-						return nil, domain.Invalid("親スレッド ID が不正です")
+						return nil, domain.Invalid("Invalid parent thread ID")
 					}
 					if ctx.Err() != nil {
 						return nil, domain.ErrConflict
@@ -325,14 +325,14 @@ func (c *commandLine) serve(args []string, inherited, daemon bool) (serveErr err
 			methods[name] = func(ctx context.Context, raw json.RawMessage) (any, *socketapi.Error) {
 				var params map[string]json.RawMessage
 				if json.Unmarshal(raw, &params) != nil {
-					return nil, &socketapi.Error{Code: "invalid_params", Message: "params が不正です"}
+					return nil, &socketapi.Error{Code: "invalid_params", Message: "Invalid params"}
 				}
 				key := "turnId"
 				if method == "threads.saveDraft" {
 					key = "expectedDraftGeneration"
 				}
 				if value, ok := params[key]; !ok || string(value) == "null" || string(value) == `""` {
-					return nil, &socketapi.Error{Code: "invalid_params", Message: key + " が必要です"}
+					return nil, &socketapi.Error{Code: "invalid_params", Message: key + " is required"}
 				}
 				return next(ctx, raw)
 			}
@@ -342,7 +342,7 @@ func (c *commandLine) serve(args []string, inherited, daemon bool) (serveErr err
 				next := method
 				methods[name] = func(ctx context.Context, raw json.RawMessage) (any, *socketapi.Error) {
 					if ctx.Err() != nil {
-						return nil, &socketapi.Error{Code: "unavailable", Message: "デーモンを停止中です"}
+						return nil, &socketapi.Error{Code: "unavailable", Message: "The daemon is shutting down"}
 					}
 					return next(ctx, raw)
 				}
@@ -471,7 +471,7 @@ type threadParams struct {
 	Title           string `json:"title,omitempty"`
 }
 
-var errQuotaUnavailable = errors.New("ai-quota の取得に失敗しました")
+var errQuotaUnavailable = errors.New("could not get usage from ai-quota")
 
 func rpcError(err error) *socketapi.Error {
 	if err == nil {
@@ -508,7 +508,7 @@ func handle[T any](op func(context.Context, T) (any, error)) socketapi.Handler {
 			decoder := json.NewDecoder(strings.NewReader(string(raw)))
 			decoder.DisallowUnknownFields()
 			if err := decoder.Decode(&params); err != nil {
-				return nil, &socketapi.Error{Code: "invalid_params", Message: "params の項目が不正です"}
+				return nil, &socketapi.Error{Code: "invalid_params", Message: "Invalid params fields"}
 			}
 		}
 		result, err := op(ctx, params)
@@ -593,7 +593,7 @@ func (c *commandLine) readMethods(ui *app.UI, warn func(error)) socketapi.Method
 		}),
 		"threads.get": handle(func(_ context.Context, p threadParams) (any, error) {
 			if !domain.ValidThreadRef(p.ID) {
-				return nil, domain.Invalid("スレッド ID が不正です")
+				return nil, domain.Invalid("Invalid thread ID")
 			}
 			var detail threadDetails
 			var projects []domain.Project
@@ -652,7 +652,7 @@ func (c *commandLine) readMethods(ui *app.UI, warn func(error)) socketapi.Method
 			AdditionalDirs []string `json:"additionalDirs,omitempty"`
 		}) (any, error) {
 			if p.Provider != "" && !domain.ValidProvider(p.Provider) {
-				return nil, domain.Invalid("プロバイダーが不正です")
+				return nil, domain.Invalid("Invalid provider")
 			}
 			return app.ListSkills(p.Provider, p.Cwd, p.AdditionalDirs), nil
 		}),
@@ -702,13 +702,13 @@ type socketDraft struct {
 func (c *commandLine) draftMethod(ui *app.UI, existing bool, remoteOnly ...bool) socketapi.Handler {
 	return handle(func(_ context.Context, p draftParams) (any, error) {
 		if p.Draft == nil || !domain.ValidProvider(p.Draft.Provider) || (existing && !domain.ValidID(p.ID)) || (!existing && p.ID != "") {
-			return nil, domain.Invalid("下書きの指定が不正です")
+			return nil, domain.Invalid("Invalid draft")
 		}
 		if p.PreserveAttachments && (!existing || p.ExpectedDraftGeneration == nil) {
-			return nil, domain.Invalid("添付保持には既存スレッドと下書き世代の指定が必要です")
+			return nil, domain.Invalid("An existing thread and draft generation are required to keep attachments")
 		}
 		if !domain.ValidModelJSON(p.Draft.Model) || !domain.ValidEffortJSON(p.Draft.Effort) {
-			return nil, domain.Invalid("model または effort が不正です")
+			return nil, domain.Invalid("Invalid model or effort")
 		}
 		baseInput := state.DraftInput{ID: p.ID, Cwd: p.Cwd, Fast: p.Draft.Fast,
 			Draft: domain.Draft{Provider: p.Draft.Provider, Prompt: p.Draft.Prompt, Attachments: p.Draft.Attachments, Model: domain.StringValue(p.Draft.Model), Effort: p.Draft.Effort}}
@@ -745,7 +745,7 @@ func (c *commandLine) draftMethod(ui *app.UI, existing bool, remoteOnly ...bool)
 			}
 			if p.ProjectID != "" {
 				if existing {
-					return domain.Invalid("既存スレッドのプロジェクトは指定できません")
+					return domain.Invalid("A project cannot be specified for an existing thread")
 				}
 				projects, err := tx.Projects()
 				if err != nil {
@@ -760,7 +760,7 @@ func (c *commandLine) draftMethod(ui *app.UI, existing bool, remoteOnly ...bool)
 						}
 					}
 					if !found {
-						return domain.NotFound("プロジェクトが見つかりません")
+						return domain.NotFound("Project not found")
 					}
 				}
 				project, err := state.ResolveProject(projects, p.ProjectID)
@@ -799,7 +799,7 @@ func (c *commandLine) uiMethods(ui *app.UI, warn func(error)) socketapi.Methods 
 		TurnID string `json:"turnId"`
 	}) (any, error) {
 		if !domain.ValidID(p.ID) || !domain.ValidID(p.TurnID) {
-			return nil, domain.Invalid("スレッド ID またはターン ID が不正です")
+			return nil, domain.Invalid("Invalid thread ID or turn ID")
 		}
 		turn, err := ui.RetryComputerUse(p.ID, p.TurnID)
 		return mutationResult{ID: p.ID, TurnID: turn}, err
@@ -809,7 +809,7 @@ func (c *commandLine) uiMethods(ui *app.UI, warn func(error)) socketapi.Methods 
 		TurnID string `json:"turnId"`
 	}) (any, error) {
 		if !domain.ValidID(p.ID) || !domain.ValidID(p.TurnID) {
-			return nil, domain.Invalid("スレッド ID またはターン ID が不正です")
+			return nil, domain.Invalid("Invalid thread ID or turn ID")
 		}
 		turn, err := ui.ResumeInterrupted(p.ID, p.TurnID)
 		return mutationResult{ID: p.ID, TurnID: turn}, err
@@ -818,7 +818,7 @@ func (c *commandLine) uiMethods(ui *app.UI, warn func(error)) socketapi.Methods 
 		ID string `json:"id"`
 	}) (any, error) {
 		if !domain.ValidID(p.ID) {
-			return nil, domain.Invalid("スレッド ID が不正です")
+			return nil, domain.Invalid("Invalid thread ID")
 		}
 		err := ui.DismissCrashRecovery(p.ID)
 		return mutationResult{ID: p.ID}, err
@@ -829,7 +829,7 @@ func (c *commandLine) uiMethods(ui *app.UI, warn func(error)) socketapi.Methods 
 		Attachments []domain.Attachment `json:"attachments,omitempty"`
 	}) (any, error) {
 		if !domain.ValidID(p.ID) {
-			return nil, domain.Invalid("スレッド ID が不正です")
+			return nil, domain.Invalid("Invalid thread ID")
 		}
 		msg, turn, err := ui.Enqueue(p.ID, p.Prompt, p.Attachments)
 		return struct {
@@ -843,7 +843,7 @@ func (c *commandLine) uiMethods(ui *app.UI, warn func(error)) socketapi.Methods 
 		MessageID string `json:"messageId"`
 	}) (any, error) {
 		if !domain.ValidID(p.ID) {
-			return nil, domain.Invalid("スレッド ID が不正です")
+			return nil, domain.Invalid("Invalid thread ID")
 		}
 		msg, err := ui.Dequeue(p.ID, p.MessageID)
 		return struct {
@@ -853,7 +853,7 @@ func (c *commandLine) uiMethods(ui *app.UI, warn func(error)) socketapi.Methods 
 	})
 	methods["threads.sendQueued"] = handle(func(_ context.Context, p threadParams) (any, error) {
 		if !domain.ValidID(p.ID) {
-			return nil, domain.Invalid("スレッド ID が不正です")
+			return nil, domain.Invalid("Invalid thread ID")
 		}
 		turn, err := ui.SendQueued(p.ID)
 		return mutationResult{ID: p.ID, TurnID: turn}, err
@@ -863,10 +863,10 @@ func (c *commandLine) uiMethods(ui *app.UI, warn func(error)) socketapi.Methods 
 		MessageID string `json:"messageId,omitempty"`
 	}) (any, error) {
 		if !domain.ValidID(p.ID) {
-			return nil, domain.Invalid("スレッド ID が不正です")
+			return nil, domain.Invalid("Invalid thread ID")
 		}
 		if p.MessageID != "" && !domain.ValidID(p.MessageID) {
-			return nil, domain.Invalid("キュー項目 ID が不正です")
+			return nil, domain.Invalid("Invalid queue item ID")
 		}
 		res, err := ui.SteerQueued(ctx, p.ID, p.MessageID)
 		return struct {
@@ -881,11 +881,11 @@ func (c *commandLine) uiMethods(ui *app.UI, warn func(error)) socketapi.Methods 
 		}
 		return mutationResult{ID: p.ID}, ui.Stop(p.ID)
 	})
-	// threads.handoff は UI 専用。親のメモ作成ターンは codex/pi に限り自動実行する。
-	// 子は下書きで返し、GUI が threads.send で自動送信する（docs/go-ui-contract.md）。
+	// threads.handoff is for the UI. It automatically runs the parent's memo turn only for Codex and Pi.
+	// It returns a child draft that the GUI sends automatically with threads.send (docs/go-ui-contract.md).
 	methods["threads.handoff"] = handle(func(ctx context.Context, p handoffParams) (any, error) {
 		if !domain.ValidID(p.ID) {
-			return nil, domain.Invalid("スレッド ID が不正です")
+			return nil, domain.Invalid("Invalid thread ID")
 		}
 		return ui.Handoff(ctx, app.UIHandoffParams{
 			ID: p.ID, Provider: p.Provider, Model: p.Model, Effort: p.Effort,
@@ -895,7 +895,7 @@ func (c *commandLine) uiMethods(ui *app.UI, warn func(error)) socketapi.Methods 
 	})
 	methods["threads.answerPermission"] = handle(func(ctx context.Context, p threadParams) (any, error) {
 		if !domain.ValidID(p.TurnID) || p.RequestID == "" || len(p.RequestID) > 256 || p.OptionID == "" {
-			return nil, domain.Invalid("権限の選択肢が不正です")
+			return nil, domain.Invalid("Invalid permission option")
 		}
 		return mutationResult{ID: p.ID}, ui.Answer(ctx, p.ID, p.TurnID, p.RequestID, p.OptionID)
 	})
@@ -934,7 +934,7 @@ func (c *commandLine) uiMethods(ui *app.UI, warn func(error)) socketapi.Methods 
 		ID string `json:"id"`
 	}) (any, error) {
 		if !domain.ValidID(p.ID) {
-			return nil, domain.Invalid("スレッド ID が不正です")
+			return nil, domain.Invalid("Invalid thread ID")
 		}
 		err := c.store.Update(func(tx *state.Tx) error { return tx.SetArchive(p.ID, true, time.Now()) })
 		if err == nil {
@@ -950,21 +950,21 @@ func (c *commandLine) uiMethods(ui *app.UI, warn func(error)) socketapi.Methods 
 	})
 	methods["projects.add"] = handle(func(_ context.Context, p domain.Project) (any, error) {
 		if strings.TrimSpace(p.Cwd) == "" {
-			return nil, domain.Invalid("cwd が必要です")
+			return nil, domain.Invalid("cwd is required")
 		}
 		project, err := c.store.SaveProject("", p)
 		return mutationResult{ID: project.ID}, err
 	})
 	methods["projects.update"] = handle(func(_ context.Context, p domain.Project) (any, error) {
 		if !domain.ValidID(p.ID) {
-			return nil, domain.Invalid("プロジェクト ID が不正です")
+			return nil, domain.Invalid("Invalid project ID")
 		}
 		project, err := c.store.SaveProject(p.ID, p)
 		return mutationResult{ID: project.ID}, err
 	})
 	methods["projects.remove"] = handle(func(_ context.Context, p threadParams) (any, error) {
 		if !domain.ValidID(p.ID) {
-			return nil, domain.Invalid("プロジェクト ID が不正です")
+			return nil, domain.Invalid("Invalid project ID")
 		}
 		return mutationResult{ID: p.ID}, c.store.Update(func(tx *state.Tx) error { _, err := tx.RemoveProject(p.ID); return err })
 	})
@@ -978,7 +978,7 @@ func (c *commandLine) uiMethods(ui *app.UI, warn func(error)) socketapi.Methods 
 		APIKey string `json:"apiKey"`
 	}) (any, error) {
 		if len(p.APIKey) > 4096 {
-			return nil, domain.Invalid("API キーが長すぎます")
+			return nil, domain.Invalid("API key is too long")
 		}
 		if err := setOpencodeGoKey(c.store, p.APIKey); err != nil {
 			return nil, err
@@ -993,13 +993,13 @@ func (c *commandLine) uiMethods(ui *app.UI, warn func(error)) socketapi.Methods 
 		PreviousExactCommands []string              `json:"previousExactCommands"`
 	}) (any, error) {
 		if p.Settings == nil || p.Settings.MCP == nil || p.Settings.Commands == nil {
-			return nil, domain.Invalid("MCP とシェルコマンドのルール一覧が必要です")
+			return nil, domain.Invalid("MCP and shell command rule lists are required")
 		}
 		err := updateApprovalSettings(c.store, func(settings *app.ApprovalSettings) error {
 			if p.Settings.ExactCommands == nil {
 				p.Settings.ExactCommands = settings.ExactCommands
 			} else if p.PreviousExactCommands != nil && !slices.Equal(settings.ExactCommands, p.PreviousExactCommands) {
-				return domain.Invalid("完全一致ルールが更新されました。設定を開き直してください")
+				return domain.Invalid("Exact-match rules have changed. Reopen settings")
 			}
 			*settings = *p.Settings
 			return nil
@@ -1010,7 +1010,7 @@ func (c *commandLine) uiMethods(ui *app.UI, warn func(error)) socketapi.Methods 
 		Commands []string `json:"commands"`
 	}) (any, error) {
 		if len(p.Commands) == 0 {
-			return nil, domain.Invalid("登録するコマンドが必要です")
+			return nil, domain.Invalid("Specify the commands to add")
 		}
 		err := updateApprovalSettings(c.store, func(settings *app.ApprovalSettings) error {
 			for _, command := range p.Commands {
@@ -1033,7 +1033,7 @@ func (c *commandLine) uiMethods(ui *app.UI, warn func(error)) socketapi.Methods 
 		Modes map[string]string `json:"modes"`
 	}) (any, error) {
 		if p.Modes == nil {
-			return nil, domain.Invalid("modes が必要です")
+			return nil, domain.Invalid("modes is required")
 		}
 		modes, err := c.store.SaveDefaultPermissionModes(p.Modes)
 		if err != nil {
@@ -1066,7 +1066,7 @@ func (c *commandLine) addRemoteProjectMethods(methods socketapi.Methods) {
 		Allow     *bool  `json:"allow"`
 	}) (any, error) {
 		if !domain.ValidID(p.ProjectID) || p.Allow == nil {
-			return nil, domain.Invalid("プロジェクト ID と許可設定が必要です")
+			return nil, domain.Invalid("Project ID and permission settings are required")
 		}
 		if err := c.store.SetRemoteProjectInherit(p.ProjectID, *p.Allow); err != nil {
 			return nil, err

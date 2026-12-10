@@ -18,7 +18,7 @@ import {
   writeExecutable,
 } from "./helpers.ts";
 
-test("draft CLI はどのプロバイダーも起動せず下書きを保存する", async (t) => {
+test("The draft CLI saves drafts without launching a provider", async (t) => {
   const directory = await temporaryDirectory(t);
   const stateDir = path.join(directory, "state");
   const marker = path.join(directory, "started");
@@ -35,7 +35,7 @@ test("draft CLI はどのプロバイダーも起動せず下書きを保存す�
   };
 
   for (const provider of ["codex", "pi", "agy"]) {
-    const result = await runCli(["draft", "--provider", provider, `${provider} の下書き`], { env });
+    const result = await runCli(["draft", "--provider", provider, `Draft for ${provider}`], { env });
     assert.equal(result.code, 0, result.stderr);
     assert.match(result.stdout, /^http:\/\/127\.0\.0\.1:4317\/#\/thread\/[^/]+\n$/);
   }
@@ -52,85 +52,85 @@ test("draft CLI はどのプロバイダーも起動せず下書きを保存す�
   }
 });
 
-test("draft CLI は stdin と既存スレッドへの後続下書きを扱う", async (t) => {
+test("The draft CLI handles stdin and follow-ups to existing threads", async (t) => {
   const directory = await temporaryDirectory(t);
   const env = { SHIORI_STATE_DIR: path.join(directory, "state") };
   const first = await runCli(["draft", "--provider", "pi", "--cwd", directory, "-"], {
     env,
-    input: "stdin のプロンプト\n",
+    input: "Stdin prompt\n",
   });
   assert.equal(first.code, 0, first.stderr);
   const id = first.stdout.trim().split("/").at(-1);
   assert.ok(id);
   const second = await runCli(
-    ["draft", "--provider", "pi", "--thread", id, "後続の下書き"],
+    ["draft", "--provider", "pi", "--thread", id, "Follow-up draft"],
     { env },
   );
   assert.equal(second.code, 0, second.stderr);
   const thread = JSON.parse(
     await readFile(path.join(env.SHIORI_STATE_DIR, "threads", `${id}.json`), "utf8"),
   );
-  assert.equal(thread.draft.prompt, "後続の下書き");
+  assert.equal(thread.draft.prompt, "Follow-up draft");
   assert.equal(thread.cwd, directory);
   assert.equal(thread.turns.length, 0);
 
   const listed = await runCli(["list"], { env });
   assert.equal(listed.code, 0, listed.stderr);
-  assert.match(listed.stdout, /pi\t後続の下書き/);
+  assert.match(listed.stdout, /pi\tFollow-up draft/);
 });
 
-test("CLI の後続下書きは最初のプロンプトをタイトルに保つ", async (t) => {
+test("CLI follow-up drafts preserve the original prompt as the title", async (t) => {
   const directory = await temporaryDirectory(t);
   const stateDir = path.join(directory, "state");
   const store = new ThreadStore(stateDir);
   await store.init();
-  const draft = await store.createDraft({ provider: "pi", prompt: "最初のプロンプト", cwd: directory });
+  const draft = await store.createDraft({ provider: "pi", prompt: "First prompt", cwd: directory });
   await store.update(draft.id, (thread) => {
     thread.status = "idle";
     thread.draft = null;
     thread.turns.push({
       id: "turn-1",
-      prompt: "最初のプロンプト",
+      prompt: "First prompt",
       sentAt: new Date().toISOString(),
       events: [],
       status: "completed",
     });
   });
   const result = await runCli(
-    ["draft", "--provider", "pi", "--thread", draft.id, "後続のプロンプト"],
+    ["draft", "--provider", "pi", "--thread", draft.id, "Follow-up prompt"],
     { env: { SHIORI_STATE_DIR: stateDir } },
   );
   assert.equal(result.code, 0, result.stderr);
   const updated = await store.get(draft.id);
-  assert.equal(updated?.title, "最初のプロンプト");
-  assert.equal(updated?.draft?.prompt, "後続のプロンプト");
+  assert.equal(updated?.title, "First prompt");
+  assert.equal(updated?.draft?.prompt, "Follow-up prompt");
 });
 
-test("実行中と許可待ちのスレッドへの CLI 後続下書きは失敗する", async (t) => {
+test("CLI follow-up drafts fail when a thread is running or waiting for permission", async (t) => {
   const directory = await temporaryDirectory(t);
   const stateDir = path.join(directory, "state");
   const store = new ThreadStore(stateDir);
   await store.init();
   for (const status of ["running", "waiting_permission"] as const) {
-    const draft = await store.createDraft({ provider: "pi", prompt: "実行中", cwd: directory });
+    const draft = await store.createDraft({ provider: "pi", prompt: "Running", cwd: directory });
     await store.update(draft.id, (thread) => {
       thread.status = status;
       thread.runnerPid = process.pid;
       thread.runnerStartedAt = processStartTime(process.pid);
     });
     const result = await runCli(
-      ["draft", "--provider", "pi", "--thread", draft.id, "後続"],
+      ["draft", "--provider", "pi", "--thread", draft.id, "Follow-up"],
       { env: { SHIORI_STATE_DIR: stateDir } },
     );
     assert.notEqual(result.code, 0);
-    assert.match(result.stderr, /実行中のスレッドには後続下書きを作成できません/);
+    assert.match(result.stderr, /Cannot add a follow-up draft while the thread is running/);
     const unchanged = await store.get(draft.id);
     assert.equal(unchanged?.status, status);
-    assert.equal(unchanged?.draft?.prompt, "実行中");
+    assert.equal(unchanged?.draft?.prompt, "Running");
   }
 });
 
-test("draft CLI は稼働中 server.json のポートを使い、死んだ pid は無視する", async (t) => {
+test("The draft CLI uses the active server.json port and ignores stale PIDs", async (t) => {
   const directory = await temporaryDirectory(t);
   const stateDir = path.join(directory, "state");
   await mkdir(stateDir, { recursive: true });
@@ -141,7 +141,7 @@ test("draft CLI は稼働中 server.json のポートを使い、死んだ pid �
     serverFile,
     JSON.stringify({ pid: process.pid, port: 43210, startedAt: new Date().toISOString() }),
   );
-  const running = await runCli(["draft", "--provider", "codex", "起動中サーバーへ"], { env });
+  const running = await runCli(["draft", "--provider", "codex", "For the running server"], { env });
   assert.equal(running.code, 0, running.stderr);
   assert.match(running.stdout, /^http:\/\/127\.0\.0\.1:43210\/#\/thread\/[^/]+\n$/);
 
@@ -149,12 +149,12 @@ test("draft CLI は稼働中 server.json のポートを使い、死んだ pid �
     serverFile,
     JSON.stringify({ pid: 2_147_483_647, port: 43211, startedAt: new Date().toISOString() }),
   );
-  const stopped = await runCli(["draft", "--provider", "pi", "停止済みサーバー"], { env });
+  const stopped = await runCli(["draft", "--provider", "pi", "Stopped server"], { env });
   assert.equal(stopped.code, 0, stopped.stderr);
   assert.match(stopped.stdout, /^http:\/\/127\.0\.0\.1:4317\/#\/thread\/[^/]+\n$/);
 });
 
-test("未知のコマンドと draft --send は失敗し、run --provider agy は起動せず下書き保存のみ行う", async (t) => {
+test("Unknown commands and draft --send fail, and run --provider agy only saves drafts", async (t) => {
   const directory = await temporaryDirectory(t);
   const marker = path.join(directory, "started");
   const fake = await createMarkerBinary(directory, "fake-provider", marker);
@@ -170,16 +170,16 @@ test("未知のコマンドと draft --send は失敗し、run --provider agy �
   for (const command of ["send", "start", "unknown"]) {
     const result = await runCli([command], { env });
     assert.notEqual(result.code, 0);
-    assert.match(result.stderr, /不明なサブコマンド/);
+    assert.match(result.stderr, /Unknown subcommand/);
   }
   const forbiddenFlag = await runCli(["draft", "--provider", "pi", "--send", "hello"], { env });
   assert.notEqual(forbiddenFlag.code, 0);
   assert.equal(await exists(marker), false);
 
-  // agy は run でもパススルーせず下書き保存のみ
-  const agyRun = await runCli(["run", "--provider", "agy", "--cwd", directory, "agy は下書きだけ"], { env });
+  // Run saves an agy draft without launching the provider.
+  const agyRun = await runCli(["run", "--provider", "agy", "--cwd", directory, "agy draft only"], { env });
   assert.equal(agyRun.code, 0, agyRun.stderr);
-  assert.match(agyRun.stderr, /下書きとして保存/);
+  assert.match(agyRun.stderr, /Saved an agy draft/);
   assert.match(agyRun.stdout, /^http:\/\/127\.0\.0\.1:4317\/#\/thread\/[^/]+\n$/);
   assert.equal(await exists(marker), false);
 
@@ -188,10 +188,10 @@ test("未知のコマンドと draft --send は失敗し、run --provider agy �
   assert.equal(threads[0].provider, "agy");
   assert.equal(threads[0].status, "draft");
   assert.equal(threads[0].turns.length, 0);
-  assert.equal(threads[0].draft?.prompt, "agy は下書きだけ");
+  assert.equal(threads[0].draft?.prompt, "agy draft only");
 });
 
-test("run CLI は codex をパススルー実行してセッションログを保存し --thread で継続できる", async (t) => {
+test("The run CLI launches Codex, saves session logs, and resumes with --thread", async (t) => {
   const directory = await temporaryDirectory(t);
   const stateDir = path.join(directory, "state");
   const argsLog = path.join(directory, "codex-args.log");
@@ -204,7 +204,7 @@ prompt=$(cat)
 printf '%s\\n' "$*" >> ${JSON.stringify(argsLog)}
 pwd -P >> ${JSON.stringify(cwdLog)}
 printf '{"type":"thread.started","thread_id":"codex-sess-1"}\\n'
-printf '{"type":"item.completed","item":{"id":"m1","type":"agent_message","text":"応答: %s"}}\\n' "$prompt"
+printf '{"type":"item.completed","item":{"id":"m1","type":"agent_message","text":"Response: %s"}}\\n' "$prompt"
 printf '{"type":"turn.completed"}\\n'
 `,
   );
@@ -215,29 +215,29 @@ printf '{"type":"turn.completed"}\\n'
   };
 
   await new ThreadStore(stateDir).addProject({ name: "no-model", cwd: directory, defaultProvider: "codex" });
-  // 既定モデルなしのプロジェクトでは Codex 側の設定を使う。
-  const first = await runCli(["run", "--project", "no-model", "最初の質問"], { env });
+  // Without a project default, use the Codex model settings.
+  const first = await runCli(["run", "--project", "no-model", "First question"], { env });
   assert.equal(first.code, 0, first.stderr);
-  assert.equal(first.stdout.trim(), "応答: 最初の質問");
+  assert.equal(first.stdout.trim(), "Response: First question");
   const threadMatch = first.stderr.match(/^thread: ([a-zA-Z0-9_-]+)$/m);
   assert.ok(threadMatch, first.stderr);
   const threadId = threadMatch[1];
 
-  // 2回目: --thread だけで --provider 省略しても継続できる
-  const second = await runCli(["run", "--thread", threadId, "2回目の質問"], { env });
+  // Resume by passing --thread without --provider.
+  const second = await runCli(["run", "--thread", threadId, "Second question"], { env });
   assert.equal(second.code, 0, second.stderr);
-  assert.equal(second.stdout.trim(), "応答: 2回目の質問");
+  assert.equal(second.stdout.trim(), "Response: Second question");
 
-  // セッションログが保存されていること
+  // Check that the session log was saved.
   const saved = await new ThreadStore(stateDir).get(threadId);
   assert.ok(saved);
   assert.equal(saved.status, "idle");
   assert.equal(saved.providerSessionId, "codex-sess-1");
   assert.equal(saved.turns.length, 2);
-  assert.equal(saved.turns[0].prompt, "最初の質問");
-  assert.equal(saved.turns[1].prompt, "2回目の質問");
+  assert.equal(saved.turns[0].prompt, "First question");
+  assert.equal(saved.turns[1].prompt, "Second question");
 
-  // 2回目は resume で呼ばれていること
+  // The second call uses resume.
   const recordedCalls = (await readFile(argsLog, "utf8")).trim().split("\n");
   assert.equal(recordedCalls.length, 2);
   assert.ok(recordedCalls.every((call) => !/(?:^|\s)(?:-m|--model)(?:\s|=)/.test(call)));
@@ -248,7 +248,7 @@ printf '{"type":"turn.completed"}\\n'
   assert.deepEqual((await readFile(cwdLog, "utf8")).trim().split("\n"), [expectedCwd, expectedCwd]);
 });
 
-test("SIGTERM でサーバーとプロバイダーのプロセスグループを回収する", async (t) => {
+test("SIGTERM cleans up the server and provider process groups", async (t) => {
   const directory = await temporaryDirectory(t);
   const stateDir = path.join(directory, "state");
   const fake = await createProcessTreeProvider(directory);
@@ -266,7 +266,7 @@ test("SIGTERM でサーバーとプロバイダーのプロセスグループを
   const token = html.match(/<meta name="shiori-token" content="([a-f0-9]{64})">/)?.[1];
   assert.ok(token);
   const store = new ThreadStore(stateDir);
-  const draft = await store.createDraft({ provider: "codex", prompt: "プロセスツリー", cwd: directory });
+  const draft = await store.createDraft({ provider: "codex", prompt: "Process tree", cwd: directory });
   assert.equal(
     (await sessionFetch(session, `/api/threads/${draft.id}/send`, {
       method: "POST",
@@ -290,7 +290,7 @@ test("SIGTERM でサーバーとプロバイダーのプロセスグループを
   await waitFor(() => pids.every((pid) => !processAlive(pid)));
 });
 
-test("stdin 終了でプロバイダーも回収し子プロセス情報を消す", async (t) => {
+test("Closing stdin stops providers and removes child process information", async (t) => {
   const directory = await temporaryDirectory(t);
   const stateDir = path.join(directory, "state");
   const fake = await createProcessTreeProvider(directory);
@@ -310,7 +310,7 @@ test("stdin 終了でプロバイダーも回収し子プロセス情報を消�
   )?.[1];
   assert.ok(token);
   const store = new ThreadStore(stateDir);
-  const draft = await store.createDraft({ provider: "codex", prompt: "stdin 終了", cwd: directory });
+  const draft = await store.createDraft({ provider: "codex", prompt: "Stdin closed", cwd: directory });
   await sessionFetch(session, `/api/threads/${draft.id}/send`, {
     method: "POST",
     headers: { "X-Shiori-Token": token, Origin: serverUrl },
@@ -335,12 +335,12 @@ test("stdin 終了でプロバイダーも回収し子プロセス情報を消�
   assert.equal(await exists(childrenFile), false);
 });
 
-test("CLI の連続した Ctrl-C で子プロセスグループを回収して中断を保存する", async (t) => {
+test("Repeated Ctrl-C in the CLI cleans up the child process group and records the interruption", async (t) => {
   const directory = await temporaryDirectory(t);
   const stateDir = path.join(directory, "state");
   const fake = await createProcessTreeProvider(directory);
   const sigintFile = path.join(directory, "sigint");
-  const child = spawn(process.execPath, [cliPath, "run", "--provider", "codex", "--cwd", directory, "停止"], {
+  const child = spawn(process.execPath, [cliPath, "run", "--provider", "codex", "--cwd", directory, "Stop"], {
     env: {
       ...process.env,
       SHIORI_STATE_DIR: stateDir,
@@ -368,7 +368,7 @@ test("CLI の連続した Ctrl-C で子プロセスグループを回収して�
   assert.equal(thread.runnerPid, undefined);
 });
 
-test("クラッシュ後はサーバーなしで CLI が中断を復旧して孤児を回収する", async (t) => {
+test("After a crash, the CLI recovers interrupted runs and cleans up orphan processes without a server", async (t) => {
   const directory = await temporaryDirectory(t);
   const stateDir = path.join(directory, "state");
   const fake = await createProcessTreeProvider(directory);
@@ -386,7 +386,7 @@ test("クラッシュ後はサーバーなしで CLI が中断を復旧して孤
   )?.[1];
   assert.ok(token);
   const store = new ThreadStore(stateDir);
-  const draft = await store.createDraft({ provider: "codex", prompt: "クラッシュ", cwd: directory });
+  const draft = await store.createDraft({ provider: "codex", prompt: "Crash", cwd: directory });
   const response = await sessionFetch(session, `/api/threads/${draft.id}/send`, {
     method: "POST",
     headers: { "X-Shiori-Token": token, Origin: session.url },
@@ -400,7 +400,7 @@ test("クラッシュ後はサーバーなしで CLI が中断を復旧して孤
   child.kill("SIGKILL");
   await waitFor(() => child.signalCode === "SIGKILL");
 
-  const result = await runCli(["draft", "--thread", draft.id, "復旧後の入力"], {
+  const result = await runCli(["draft", "--thread", draft.id, "Input after recovery"], {
     env: { SHIORI_STATE_DIR: stateDir },
   });
   assert.equal(result.code, 0, result.stderr);
@@ -412,14 +412,14 @@ test("クラッシュ後はサーバーなしで CLI が中断を復旧して孤
   await waitFor(() => pids.every((pid) => !processAlive(pid)));
 });
 
-test("CLI エントリが実行可能で npm start と同じ serve を提供する", async () => {
+test("The CLI entry point is executable and serves like npm start", async () => {
   const packageJson = JSON.parse(await readFile(path.resolve("package.json"), "utf8"));
   assert.equal(packageJson.bin["shiori"], "bin/shiori");
   assert.equal(packageJson.scripts.start, "node bin/shiori serve");
   assert.equal(cliPath, path.resolve("bin/shiori"));
 });
 
-test("projects add / update / remove はプロバイダーを起動せず設定を管理できる", async (t) => {
+test("Project add, update, and remove manage settings without starting providers", async (t) => {
   const directory = await temporaryDirectory(t);
   const stateDir = path.join(directory, "state");
   const dirA = path.join(directory, "app-a");
@@ -516,7 +516,7 @@ test("projects add / update / remove はプロバイダーを起動せず設定�
   assert.equal(await exists(marker), false);
 });
 
-test("サーバー稼働中でも並列の projects add で projects.json が壊れない", async (t) => {
+test("Concurrent projects add commands preserve projects.json while the server is running", async (t) => {
   const directory = await temporaryDirectory(t);
   const stateDir = path.join(directory, "state");
   const { url, cookie } = await startCliServer(t, { stateDir });
@@ -561,7 +561,7 @@ test("サーバー稼働中でも並列の projects add で projects.json が壊
   assert.deepEqual(names, ["api-0", "api-1", "cli-0", "cli-1", "cli-2", "cli-3"]);
 });
 
-test("run が失敗したときは stdout に部分テキストを出さず stderr にエラーを出し完了イベントを残す", async (t) => {
+test("A failed run writes an error to stderr, emits a completion event, and leaves stdout empty", async (t) => {
   const directory = await temporaryDirectory(t);
   const stateDir = path.join(directory, "state");
   const fakeCodex = path.join(directory, "fake-codex-fail");
@@ -570,14 +570,14 @@ test("run が失敗したときは stdout に部分テキストを出さず stde
     `#!/bin/sh
 cat >/dev/null
 printf '{"type":"thread.started","thread_id":"codex-fail-1"}\\n'
-printf '{"type":"item.completed","item":{"id":"m1","type":"agent_message","text":"途中の部分出力"}}\\n'
+printf '{"type":"item.completed","item":{"id":"m1","type":"agent_message","text":"Partial output"}}\\n'
 printf 'boom detail\\n' >&2
 exit 2
 `,
   );
 
   const env = { SHIORI_STATE_DIR: stateDir, SHIORI_CODEX_BIN: fakeCodex };
-  const result = await runCli(["run", "--provider", "codex", "--cwd", directory, "失敗テスト"], { env });
+  const result = await runCli(["run", "--provider", "codex", "--cwd", directory, "Failure test"], { env });
   assert.equal(result.code, 1);
   assert.equal(result.stdout, "");
   assert.match(result.stderr, /^thread: [a-zA-Z0-9_-]+/m);
@@ -594,7 +594,7 @@ exit 2
   assert.match(ev.error, /boom detail/);
 });
 
-test("run 実行中は stderr に進捗 heartbeat を出力する", async (t) => {
+test("Active runs send a heartbeat to stderr", async (t) => {
   const directory = await temporaryDirectory(t);
   const stateDir = path.join(directory, "state");
   const fakeCodex = path.join(directory, "fake-codex-slow");
@@ -603,7 +603,7 @@ test("run 実行中は stderr に進捗 heartbeat を出力する", async (t) =>
     `#!/bin/sh
 cat >/dev/null
 sleep 0.2
-printf '{"type":"item.completed","item":{"id":"m1","type":"agent_message","text":"完了"}}\\n'
+printf '{"type":"item.completed","item":{"id":"m1","type":"agent_message","text":"Complete"}}\\n'
 `,
   );
 
@@ -612,13 +612,13 @@ printf '{"type":"item.completed","item":{"id":"m1","type":"agent_message","text"
     SHIORI_CODEX_BIN: fakeCodex,
     SHIORI_HEARTBEAT_MS: "50",
   };
-  const result = await runCli(["run", "--provider", "codex", "--cwd", directory, "遅い処理"], { env });
+  const result = await runCli(["run", "--provider", "codex", "--cwd", directory, "Slow task"], { env });
   assert.equal(result.code, 0, result.stderr);
-  assert.equal(result.stdout.trim(), "完了");
+  assert.equal(result.stdout.trim(), "Complete");
   assert.match(result.stderr, /\[shiori\] running thread=[a-zA-Z0-9_-]+ elapsed=\d+s/);
 });
 
-test("run --background で切り離し起動し wait・完了イベント・--on-done が動作する", async (t) => {
+test("run --background detaches the process and supports wait, completion events, and --on-done", async (t) => {
   const directory = await temporaryDirectory(t);
   const stateDir = path.join(directory, "state");
   const gate = path.join(directory, "complete");
@@ -633,7 +633,7 @@ for i in $(seq 1 200); do
   sleep 0.05
 done
 printf '{"type":"thread.started","thread_id":"codex-bg-1"}\\n'
-printf '{"type":"item.completed","item":{"id":"m1","type":"agent_message","text":"BG応答: %s"}}\\n' "$prompt"
+printf '{"type":"item.completed","item":{"id":"m1","type":"agent_message","text":"Background response: %s"}}\\n' "$prompt"
 `,
   );
 
@@ -654,7 +654,7 @@ printf '{"type":"item.completed","item":{"id":"m1","type":"agent_message","text"
       directory,
       "--on-done",
       `printf '%s:%s:%s\\n' "$SHIORI_THREAD_ID" "$SHIORI_STATUS" "$SHIORI_EXIT_CODE" > ${JSON.stringify(hookOut)}`,
-      "裏で実行",
+      "Run in the background",
     ],
     { env },
   );
@@ -662,7 +662,7 @@ printf '{"type":"item.completed","item":{"id":"m1","type":"agent_message","text"
   const match = bg.stdout.trim().match(/^thread: ([a-zA-Z0-9_-]+)$/);
   assert.ok(match, bg.stdout);
   const threadId = match[1];
-  // プロバイダーが終了できない間に親が返る。
+  // The parent returns while the provider is blocked.
   assert.ok(Date.now() - startedAt < 2_000);
 
   const restarted = await startCliServer(t, { stateDir });
@@ -678,20 +678,20 @@ printf '{"type":"item.completed","item":{"id":"m1","type":"agent_message","text"
   assert.equal(response.status, 409);
   assert.equal((await new ThreadStore(stateDir).get(threadId))?.status, "running");
 
-  // 短いタイムアウトでは失敗し stdout には何も出さない
+  // A short timeout fails without writing to stdout.
   const timedOut = await runCli(["wait", threadId, "--timeout", "0.05"], { env });
   assert.equal(timedOut.code, 1);
   assert.equal(timedOut.stdout, "");
-  assert.match(timedOut.stderr, /タイムアウト/);
+  assert.match(timedOut.stderr, /Timed out/);
 
-  // 完了まで待つと run と同じ約束で結果を返す
+  // Waiting for completion uses the same output contract as run.
   await writeFile(gate, "complete");
   const waited = await runCli(["wait", threadId, "--timeout", "5"], { env });
   assert.equal(waited.code, 0, waited.stderr);
-  assert.equal(waited.stdout.trim(), "BG応答: 裏で実行");
+  assert.equal(waited.stdout.trim(), "Background response: Run in the background");
   assert.match(waited.stderr, new RegExp(`^thread: ${threadId}$`, "m"));
 
-  // 完了イベントと --on-done が残っていること
+  // Check for the completion event and --on-done.
   const eventsFile = path.join(stateDir, "events", "completions.jsonl");
   await waitFor(() => exists(hookOut));
   const hookContent = (await readFile(hookOut, "utf8")).trim();
@@ -702,7 +702,7 @@ printf '{"type":"item.completed","item":{"id":"m1","type":"agent_message","text"
   assert.equal(ev.exitCode, 0);
 });
 
-test("run --background でも agy は起動せず下書きのみ保存し _run-worker も agy を拒否する", async (t) => {
+test("run --background saves only a draft for agy and _run-worker rejects agy", async (t) => {
   const directory = await temporaryDirectory(t);
   const stateDir = path.join(directory, "state");
   const marker = path.join(directory, "started");
@@ -714,20 +714,20 @@ test("run --background でも agy は起動せず下書きのみ保存し _run-w
     SHIORI_AGY_BIN: fake,
   };
 
-  const res = await runCli(["run", "--background", "--provider", "agy", "--cwd", directory, "agy BG 禁止"], { env });
+  const res = await runCli(["run", "--background", "--provider", "agy", "--cwd", directory, "agy background run blocked"], { env });
   assert.equal(res.code, 0, res.stderr);
-  assert.match(res.stderr, /下書きとして保存/);
+  assert.match(res.stderr, /Saved an agy draft/);
   assert.match(res.stdout, /^http:\/\/127\.0\.0\.1:4317\/#\/thread\/[^/]+\n$/);
   const threadId = res.stdout.trim().split("/").at(-1)!;
   assert.equal(await exists(marker), false);
 
   const workerAttempt = await runCli(["_run-worker", threadId], { env });
   assert.notEqual(workerAttempt.code, 0);
-  assert.match(workerAttempt.stderr, /agy は CLI から起動できません/);
+  assert.match(workerAttempt.stderr, /Launch agy from the UI/);
   assert.equal(await exists(marker), false);
 });
 
-test("list --json は updatedAt・lastTurnStatus・project を含めて返す", async (t) => {
+test("list --json includes updatedAt, lastTurnStatus, and project", async (t) => {
   const directory = await temporaryDirectory(t);
   const stateDir = path.join(directory, "state");
   const projDir = path.join(directory, "my-proj");
@@ -735,26 +735,26 @@ test("list --json は updatedAt・lastTurnStatus・project を含めて返す", 
   await Promise.all([mkdir(projDir, { recursive: true }), mkdir(otherDir, { recursive: true })]);
   const env = { SHIORI_STATE_DIR: stateDir };
 
-  // 空のときは []
+  // An empty list returns [].
   const empty = await runCli(["list", "--json"], { env });
   assert.equal(empty.code, 0, empty.stderr);
   assert.deepEqual(JSON.parse(empty.stdout), []);
 
   const store = new ThreadStore(stateDir);
   const project = await store.addProject({ name: "my-proj", cwd: projDir, defaultProvider: "codex" });
-  const t1 = await store.createDraft({ provider: "codex", cwd: projDir, prompt: "プロジェクトあり" });
+  const t1 = await store.createDraft({ provider: "codex", cwd: projDir, prompt: "With a project" });
   await store.update(t1.id, (thread) => {
     thread.status = "idle";
     thread.draft = null;
     thread.turns.push({
       id: "turn-1",
-      prompt: "プロジェクトあり",
+      prompt: "With a project",
       sentAt: new Date().toISOString(),
       events: [{ type: "text", text: "ok" }],
       status: "completed",
     });
   });
-  const t2 = await store.createDraft({ provider: "pi", cwd: otherDir, prompt: "プロジェクトなし" });
+  const t2 = await store.createDraft({ provider: "pi", cwd: otherDir, prompt: "Without a project" });
 
   const listed = await runCli(["list", "--json"], { env });
   assert.equal(listed.code, 0, listed.stderr);
@@ -774,7 +774,7 @@ test("list --json は updatedAt・lastTurnStatus・project を含めて返す", 
   assert.ok(item1);
   assert.equal(item1.status, "idle");
   assert.equal(item1.provider, "codex");
-  assert.equal(item1.title, "プロジェクトあり");
+  assert.equal(item1.title, "With a project");
   assert.equal(item1.cwd, projDir);
   assert.ok(item1.updatedAt);
   assert.equal(item1.lastTurnStatus, "completed");

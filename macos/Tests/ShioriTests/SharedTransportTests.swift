@@ -99,7 +99,7 @@ private actor DelayedDraftSaveTransport: RPCTransport {
                     }
                 }
             } else {
-                response["error"] = ["code": "conflict", "message": "下書きの世代が一致しません"]
+                response["error"] = ["code": "conflict", "message": "Draft generation mismatch"]
             }
         case "threads.send":
             if params["draftGeneration"] as? UInt64 == generation, let prompt {
@@ -107,7 +107,7 @@ private actor DelayedDraftSaveTransport: RPCTransport {
                 response["result"] = ["id": "t", "turnId": "turn"]
                 turnStarted.fulfill()
             } else {
-                response["error"] = ["code": "conflict", "message": "下書きの世代が一致しません"]
+                response["error"] = ["code": "conflict", "message": "Draft generation mismatch"]
             }
         default:
             let thread: [String: Any] = ["id": "t", "title": "T", "provider": "codex", "cwd": "/tmp", "createdAt": "now", "updatedAt": "now", "status": "idle", "draftGeneration": generation, "turns": []]

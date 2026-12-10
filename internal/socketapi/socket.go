@@ -25,11 +25,11 @@ func Lock(root string) (*os.File, error) {
 	info, err := file.Stat()
 	if err != nil || !owned(info, 0600) || !info.Mode().IsRegular() {
 		_ = file.Close()
-		return nil, errors.New("serve.lock の種類、所有者または権限が不正です")
+		return nil, errors.New("Invalid serve.lock file type, owner, or permissions")
 	}
 	if err := unix.Flock(fd, unix.LOCK_EX|unix.LOCK_NB); err != nil {
 		_ = file.Close()
-		return nil, fmt.Errorf("serve.lock を取得できません。稼働中の shiori serve または UI を終了してください: %w", err)
+		return nil, fmt.Errorf("Could not acquire serve.lock. Stop the running shiori serve process or UI: %w", err)
 	}
 	return file, nil
 }
@@ -60,31 +60,31 @@ func listen(root, name string) (*net.UnixListener, func(), error) {
 	dir := filepath.Join(root, "local", "run")
 	path := filepath.Join(dir, name)
 	if len(path) >= len(unix.RawSockaddrUnix{}.Path) {
-		return nil, nil, errors.New("Unix ソケットのパスが長すぎます。SHIORI_STATE_DIR に短いパスを指定してください")
+		return nil, nil, errors.New("The Unix socket path is too long. Set SHIORI_STATE_DIR to a shorter path")
 	}
 	if err := os.Mkdir(dir, 0700); err != nil && !errors.Is(err, os.ErrExist) {
 		return nil, nil, err
 	}
 	info, err := os.Lstat(dir)
 	if err != nil || !owned(info, 0700) || !info.IsDir() {
-		return nil, nil, errors.New("ソケットの親は本人所有の 0700 ディレクトリでなければなりません")
+		return nil, nil, errors.New("The socket's parent directory must be owned by the current user and have mode 0700")
 	}
 	old, err := os.Lstat(path)
 	if err == nil {
 		if !ownedUID(old) || old.Mode()&os.ModeSocket == 0 {
-			return nil, nil, errors.New("既存ソケットの種類または所有者が不正です")
+			return nil, nil, errors.New("Invalid type or owner for the existing socket")
 		}
 		conn, dialErr := net.DialTimeout("unix", path, time.Second)
 		if dialErr == nil {
 			_ = conn.Close()
-			return nil, nil, errors.New("ソケットは既に稼働しています")
+			return nil, nil, errors.New("The socket is already listening")
 		}
 		if !errors.Is(dialErr, unix.ECONNREFUSED) {
-			return nil, nil, fmt.Errorf("残存ソケットの接続不能を確認できません: %w", dialErr)
+			return nil, nil, fmt.Errorf("Could not confirm that the existing socket is stale: %w", dialErr)
 		}
 		now, err := os.Lstat(path)
 		if err != nil || !os.SameFile(old, now) {
-			return nil, nil, errors.New("接続確認中にソケットが変更されました")
+			return nil, nil, errors.New("The socket changed during the connection check")
 		}
 		if err := os.Remove(path); err != nil {
 			return nil, nil, err
@@ -150,12 +150,12 @@ func Inherited(file *os.File) (*net.UnixConn, error) {
 	conn, err := net.FileConn(file)
 	_ = file.Close()
 	if err != nil {
-		return nil, fmt.Errorf("標準入力に UI の socketpair が必要です: %w", err)
+		return nil, fmt.Errorf("The UI requires a socket pair on standard input: %w", err)
 	}
 	stream, ok := conn.(*net.UnixConn)
 	if !ok {
 		_ = conn.Close()
-		return nil, errors.New("標準入力は Unix ソケットではありません")
+		return nil, errors.New("Standard input is not a Unix socket")
 	}
 	if err := verifyPeer(stream, os.Getuid(), true); err != nil {
 		_ = conn.Close()
@@ -171,10 +171,10 @@ func ServeUI(ctx context.Context, conn *net.UnixConn, methods Methods, disconnec
 func VerifyPeerUID(fd int, expectedUID int) error {
 	uid, err := peerUID(fd)
 	if err != nil {
-		return fmt.Errorf("ピア資格情報を照合できません: %w", err)
+		return fmt.Errorf("Could not verify peer credentials: %w", err)
 	}
 	if uid != expectedUID {
-		return errors.New("ピア UID が一致しません")
+		return errors.New("Peer UID does not match")
 	}
 	return nil
 }
@@ -188,17 +188,17 @@ func verifyPeer(conn *net.UnixConn, expectedUID int, unnamed bool) error {
 	if err := raw.Control(func(fd uintptr) {
 		uid, err := peerUID(int(fd))
 		if err != nil {
-			verifyErr = fmt.Errorf("ピア資格情報を照合できません: %w", err)
+			verifyErr = fmt.Errorf("Could not verify peer credentials: %w", err)
 			return
 		}
 		if uid != expectedUID {
-			verifyErr = errors.New("ピア UID が一致しません")
+			verifyErr = errors.New("Peer UID does not match")
 			return
 		}
 		if unnamed {
 			kind, kindErr := unix.GetsockoptInt(int(fd), unix.SOL_SOCKET, unix.SO_TYPE)
 			if kindErr != nil || kind != unix.SOCK_STREAM || !unnamedEnds(int(fd)) {
-				verifyErr = errors.New("UI 接続には名前なしの Unix ストリームが必要です")
+				verifyErr = errors.New("The UI connection requires an unnamed Unix stream socket")
 			}
 		}
 	}); err != nil {

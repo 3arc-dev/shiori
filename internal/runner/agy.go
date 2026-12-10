@@ -24,7 +24,7 @@ func StartACP(ctx context.Context, command Command, attach func(Identity) error)
 		return nil, domain.ProviderDisabledError("agy")
 	}
 	if command.Provider != "agy" || !domain.ValidModeForProvider("agy", command.PermissionMode) {
-		return nil, errors.New("ACP の実行設定が不正です")
+		return nil, errors.New("Invalid ACP execution settings")
 	}
 	in, input, err := os.Pipe()
 	if err != nil {
@@ -56,7 +56,7 @@ func StartACP(ctx context.Context, command Command, attach func(Identity) error)
 // a session. It consumes the private descriptor sent by the UI core only.
 func ACPChild(args []string) error {
 	if len(args) != 0 {
-		return errors.New("ACP の内部子には引数を指定できません")
+		return errors.New("The internal ACP child does not accept arguments")
 	}
 	if domain.ProviderDisabled("agy") {
 		return domain.ProviderDisabledError("agy")
@@ -66,7 +66,7 @@ func ACPChild(args []string) error {
 		return err
 	}
 	if !domain.ValidModeForProvider("agy", command.PermissionMode) {
-		return errors.New("ACP の権限モードが不正です")
+		return errors.New("Invalid ACP permission mode")
 	}
 	bin := os.Getenv("SHIORI_AGY_BIN")
 	if bin == "" {

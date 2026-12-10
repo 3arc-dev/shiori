@@ -2,15 +2,15 @@ import Foundation
 import ShioriShared
 
 enum InboxScope: String, CaseIterable, Identifiable {
-    case active = "アクティブ"
-    case archived = "アーカイブ"
+    case active = "Active"
+    case archived = "Archive"
     var id: String { rawValue }
 }
 
 enum InboxSection: String, CaseIterable {
-    case attention = "要対応"
-    case running = "実行中"
-    case recent = "最近の更新"
+    case attention = "Needs Attention"
+    case running = "Running"
+    case recent = "Recent Updates"
 
     init(status: ThreadStatus, errorConfirmed: Bool) {
         switch status {
@@ -59,7 +59,7 @@ enum InboxFilter {
         }
         switch thread.status {
         case .running:
-            return thread.thinkingSince != nil ? "思考中..." : nil
+            return thread.thinkingSince != nil ? "Thinking…" : nil
         case .error:
             if let error = thread.error?.trimmingCharacters(in: .whitespacesAndNewlines), !error.isEmpty {
                 return error.replacingOccurrences(of: "\n", with: " ")
@@ -73,17 +73,17 @@ enum InboxFilter {
     static func relationSummary(for thread: ThreadItem) -> String? {
         var parts: [String] = []
         if let parent = thread.subagentFrom, !parent.isEmpty {
-            parts.append("サブセッション")
+            parts.append("Subsession")
         } else if let parent = thread.handoffFrom, !parent.isEmpty {
-            parts.append("引継元あり")
+            parts.append("From a handoff")
         }
         let subCount = thread.subagentTo?.count ?? 0
         if subCount > 0 {
-            parts.append("子\(subCount)")
+            parts.append("Children: \(subCount)")
         }
         let handoffCount = thread.handoffTo?.count ?? 0
         if handoffCount > 0 {
-            parts.append("引継\(handoffCount)")
+            parts.append("Handoffs: \(handoffCount)")
         }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
@@ -91,10 +91,10 @@ enum InboxFilter {
 
 struct RelatedThreadLink: Identifiable, Equatable {
     enum Kind: String, Equatable {
-        case subagentParent = "親セッション"
-        case handoffParent = "ハンドオフ元"
-        case subagentChild = "サブセッション"
-        case handoffChild = "ハンドオフ先"
+        case subagentParent = "Parent Session"
+        case handoffParent = "Handoff Source"
+        case subagentChild = "Subsession"
+        case handoffChild = "Handoff Target"
     }
 
     let id: String
@@ -114,7 +114,7 @@ struct RelatedThreadLink: Identifiable, Equatable {
             let target = byID[threadID]
             let title: String
             if let target {
-                title = target.title.isEmpty ? "無題" : target.title
+                title = target.title.isEmpty ? "Untitled" : target.title
             } else {
                 title = threadID
             }

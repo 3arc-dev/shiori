@@ -47,15 +47,15 @@ final class SessionShortcutTests: XCTestCase {
     }
 
     func testSearchMatchesProjectAndTitleAndUsesFullIDs() {
-        let project = ProjectItem(id: "p1", name: "管理ツール", cwd: "/tmp/tool")
+        let project = ProjectItem(id: "p1", name: "\u{7BA1}\u{7406}\u{30C4}\u{30FC}\u{30EB}", cwd: "/tmp/tool")
         let threads = [
-            makeThread(id: "ab12", title: "キーボード 操作", cwd: project.cwd),
-            makeThread(id: "ab34", title: "別件", cwd: project.cwd),
+            makeThread(id: "ab12", title: "\u{30AD}\u{30FC}\u{30DC}\u{30FC}\u{30C9} \u{64CD}\u{4F5C}", cwd: project.cwd),
+            makeThread(id: "ab34", title: "Unrelated task", cwd: project.cwd),
         ]
         func matches(_ query: String) -> [String] {
             SessionSearchResult.matching(query, threads: threads, projects: [project]).map(\.id)
         }
-        XCTAssertEqual(matches("管理 キーボード"), ["ab12"])
+        XCTAssertEqual(matches("\u{7BA1}\u{7406} \u{30AD}\u{30FC}\u{30DC}\u{30FC}\u{30C9}"), ["ab12"])
         XCTAssertEqual(matches("#AB"), ["ab12", "ab34"])
         XCTAssertEqual(matches("#ab1"), ["ab12"])
         XCTAssertEqual(matches("#"), [])
@@ -72,7 +72,7 @@ final class SessionShortcutTests: XCTestCase {
 
         for enabled in [false, true] {
             let coordinator = PopoverSearchField(
-                text: .constant(""), placeholder: "検索", focusTrigger: 0, tabMovesSelection: enabled,
+                text: .constant(""), placeholder: "Search", focusTrigger: 0, tabMovesSelection: enabled,
                 onMoveDown: { moves.append(1) }, onMoveUp: { moves.append(-1) }, onSubmit: {}, onCancel: {}
             ).makeCoordinator()
             XCTAssertEqual(coordinator.control(field, textView: editor, doCommandBy: tab), enabled)

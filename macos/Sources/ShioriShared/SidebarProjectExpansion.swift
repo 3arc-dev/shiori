@@ -86,7 +86,7 @@ public struct SidebarProjectPinning: Equatable, Sendable {
         }
     }
 
-    /// プロジェクトの作業ディレクトリ変更時にピン留め状態と順序を引き継ぐ。
+    /// Keep a project's pinned state and order when its working directory changes.
     public mutating func migrate(from oldGroupId: String, to newGroupId: String) {
         let oldNorm = normalizeDirectoryPath(oldGroupId)
         let newNorm = normalizeDirectoryPath(newGroupId)
@@ -99,7 +99,7 @@ public struct SidebarProjectPinning: Equatable, Sendable {
         }
     }
 
-    /// ピン留め済みをピン順で先頭に並べ、未ピンは元の順序を保って後ろに続ける。
+    /// List pinned projects in pin order, followed by unpinned projects in their original order.
     public func ordered<T>(_ groups: [T], id: (T) -> String) -> [T] {
         guard !pinnedIds.isEmpty else { return groups }
         var rank: [String: Int] = [:]

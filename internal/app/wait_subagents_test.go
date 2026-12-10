@@ -114,7 +114,7 @@ func TestWaitSubagentsFirstTurnAndPermission(t *testing.T) {
 }
 
 func TestSubagentResultsSharedAnswerLimit(t *testing.T) {
-	results := []SubsessionResult{{Answer: strings.Repeat("a", maxSubagentAnswerBytes-1)}, {Answer: "日本"}}
+	results := []SubsessionResult{{Answer: strings.Repeat("a", maxSubagentAnswerBytes-1)}, {Answer: "\u65e5\u672c"}}
 	subagentResultsContent(results)
 	if len(results[0].Answer)+len(results[1].Answer) > maxSubagentAnswerBytes || !results[1].Truncated || !utf8.ValidString(results[1].Answer) {
 		t.Fatalf("bad truncation: %+v", results[1])

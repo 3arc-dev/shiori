@@ -29,35 +29,35 @@ final class PermissionApprovalCardTests: XCTestCase {
                   "requestId": "auto-1",
                   "title": "Auto",
                   "autoApproved": true,
-                  "options": [{"optionId": "accept", "name": "許可", "kind": "allow_once"}]
+                  "options": [{"optionId": "accept", "name": "Allow", "kind": "allow_once"}]
                 },
                 {
                   "type": "permission",
                   "requestId": "done-1",
                   "title": "Done",
                   "decision": "accept",
-                  "options": [{"optionId": "accept", "name": "許可", "kind": "allow_once"}]
+                  "options": [{"optionId": "accept", "name": "Allow", "kind": "allow_once"}]
                 },
                 {
                   "type": "permission",
                   "requestId": "req-1",
-                  "title": "Terminal を操作",
+                  "title": "Control Terminal",
                   "appName": "Terminal",
                   "bundleId": "com.apple.Terminal",
                   "serverName": "cua_repl",
                   "options": [
-                    {"optionId": "accept-1", "name": "許可", "kind": "allow_once"},
-                    {"optionId": "decline-1", "name": "拒否", "kind": "reject_once"}
+                    {"optionId": "accept-1", "name": "Allow", "kind": "allow_once"},
+                    {"optionId": "decline-1", "name": "Deny", "kind": "reject_once"}
                   ]
                 },
                 {
                   "type": "permission",
                   "requestId": "req-2",
-                  "title": "Subsession を起動",
+                  "title": "Start Subsession",
                   "serverName": "shiori",
                   "options": [
-                    {"optionId": "accept-2", "name": "許可", "kind": "allow_once"},
-                    {"optionId": "decline-2", "name": "拒否", "kind": "reject_once"}
+                    {"optionId": "accept-2", "name": "Allow", "kind": "allow_once"},
+                    {"optionId": "decline-2", "name": "Deny", "kind": "reject_once"}
                   ]
                 }
               ]
@@ -74,7 +74,7 @@ final class PermissionApprovalCardTests: XCTestCase {
         XCTAssertEqual(items.count, 2)
         XCTAssertEqual(items[0].turnID, "turn-1")
         XCTAssertEqual(items[0].requestID, "req-1")
-        XCTAssertEqual(items[0].metadataBadges, ["アプリ: Terminal (com.apple.Terminal)", "MCP: cua_repl"])
+        XCTAssertEqual(items[0].metadataBadges, ["App: Terminal (com.apple.Terminal)", "MCP: cua_repl"])
         XCTAssertEqual(items[0].tone(for: items[0].options[0]), .approve)
         XCTAssertEqual(items[0].tone(for: items[0].options[1]), .reject)
 
@@ -115,7 +115,7 @@ final class PermissionApprovalCardTests: XCTestCase {
         }
         XCTAssertNil(blockedReason)
         XCTAssertEqual(items.count, 1)
-        XCTAssertEqual(items[0].title, "権限リクエスト")
+        XCTAssertEqual(items[0].title, "Permission Request")
         XCTAssertTrue(items[0].metadataBadges.isEmpty)
         XCTAssertEqual(items[0].tone(for: items[0].options[0]), .approve)
     }
@@ -158,7 +158,7 @@ final class PermissionApprovalCardTests: XCTestCase {
                   "type": "permission",
                   "requestId": "req-1",
                   "title": "Approve",
-                  "options": [{"optionId": "accept", "name": "許可", "kind": "allow_once"}]
+                  "options": [{"optionId": "accept", "name": "Allow", "kind": "allow_once"}]
                 }
               ]
             }
@@ -166,7 +166,7 @@ final class PermissionApprovalCardTests: XCTestCase {
         }
         """)
         if case .pending(_, let blockedReason) = PermissionApprovalState.resolve(detail: onlineDetail, connection: .offline) {
-            XCTAssertTrue(blockedReason?.contains("オフライン") == true)
+            XCTAssertTrue(blockedReason?.contains("offline") == true)
         } else {
             XCTFail("expected blockedReason when offline")
         }

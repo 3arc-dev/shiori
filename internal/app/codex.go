@@ -318,7 +318,7 @@ func (t *codexTurn) nextWithSteer(deadline <-chan time.Time, acceptSteer bool) (
 		case <-t.ctx.Done():
 			return acpMessage{}, t.ctx.Err()
 		case <-deadline:
-			return acpMessage{}, errors.New("Codex app-server が応答しません")
+			return acpMessage{}, errors.New("Codex app-server did not respond")
 		case <-t.autoTick:
 			if acceptSteer {
 				if err := t.steerSubagentResults(); err != nil {
@@ -365,12 +365,12 @@ func (t *codexTurn) nextWithSteer(deadline <-chan time.Time, acceptSteer bool) (
 			}
 		case line, ok := <-t.lines:
 			if !ok {
-				return acpMessage{}, errors.New("Codex app-server の通信が終了しました")
+				return acpMessage{}, errors.New("Codex app-server connection closed")
 			}
 			t.steerBlocked = false
 			var m acpMessage
 			if json.Unmarshal([]byte(line), &m) != nil {
-				return acpMessage{}, errors.New("Codex app-server が不正な JSON を返しました")
+				return acpMessage{}, errors.New("Codex app-server returned invalid JSON")
 			}
 			return m, nil
 		}
@@ -400,7 +400,7 @@ func (t *codexTurn) run(command runner.Command) error {
 	}
 	session := str(object(result["thread"])["id"])
 	if !domain.ValidSession("codex", &session) {
-		return errors.New("Codex が不正なセッション ID を返しました")
+		return errors.New("Codex returned an invalid session ID")
 	}
 	t.session = &session
 	t.threadID = session
@@ -412,7 +412,7 @@ func (t *codexTurn) run(command runner.Command) error {
 		prompt = startedPrompt(t.started)
 	}
 	if prompt == "" && len(t.process.ImagePaths) > 0 {
-		prompt = "添付画像を確認してください。"
+		prompt = "Review the attached images."
 	}
 	input := []any{}
 	if prompt != "" {
@@ -516,7 +516,7 @@ func (t *codexTurn) handle(m acpMessage) error {
 		}
 		if m.Method == "mcpServer/elicitation/request" && object(m.Params["_meta"])["connector_id"] == "computer-use" {
 			t.needsPermission = true
-			t.add("", domain.Event{"type": "error", "message": "Computer Use の要求元またはアプリの bundle ID を確認できないため許可できませんでした"})
+			t.add("", domain.Event{"type": "error", "message": "Computer Use approval failed because the requester or the app's bundle ID could not be verified"})
 			return t.write(map[string]any{"id": m.ID, "result": map[string]any{"action": "cancel", "content": nil}})
 		}
 		return t.write(map[string]any{"id": m.ID, "error": map[string]any{"code": -32601, "message": "Request is not supported by shiori"}})
@@ -642,7 +642,7 @@ func (t *codexTurn) shioriPermission(m acpMessage, tool string) error {
 	if session := strings.TrimSpace(str(args["session"])); tool == "read_session" && domain.ValidThreadRef(session) {
 		title += " — " + session
 	}
-	event := domain.Event{"title": title, "serverName": "shiori", "options": codexApprovalOptions("許可")}
+	event := domain.Event{"title": title, "serverName": "shiori", "options": codexApprovalOptions("Allow")}
 	if callID := str(meta["callId"]); callID != "" {
 		event["callId"] = callID
 	}
@@ -653,7 +653,7 @@ func (t *codexTurn) shioriPermission(m acpMessage, tool string) error {
 }
 
 func codexApprovalOptions(allowName string) []any {
-	return []any{map[string]any{"optionId": "accept", "name": allowName, "kind": "allow_once"}, map[string]any{"optionId": "decline", "name": "拒否", "kind": "reject_once"}}
+	return []any{map[string]any{"optionId": "accept", "name": allowName, "kind": "allow_once"}, map[string]any{"optionId": "decline", "name": "Deny", "kind": "reject_once"}}
 }
 
 func (t *codexTurn) commandPermission(m acpMessage) error {
@@ -675,7 +675,7 @@ func (t *codexTurn) commandPermission(m acpMessage) error {
 	if matchesApprovalCommand(command, t.approvals.commands) {
 		title := display
 		if title == "" {
-			title = "シェルコマンド"
+			title = "Shell command"
 		}
 		return t.autoApprove(m, domain.Event{"title": title})
 	}
@@ -683,9 +683,9 @@ func (t *codexTurn) commandPermission(m acpMessage) error {
 		display = unwrapApprovalShell(command)
 	}
 	if cwd := str(params["cwd"]); cwd != "" {
-		display += "\n作業ディレクトリ " + cwd
+		display += "\nWorking directory: " + cwd
 	}
-	event := domain.Event{"title": display, "options": codexApprovalOptions("許可")}
+	event := domain.Event{"title": display, "options": codexApprovalOptions("Allow")}
 	if candidates := approvalCommandCandidates(command); len(candidates) > 0 {
 		event["commandCandidates"] = candidates
 	}
@@ -742,9 +742,9 @@ func (t *codexTurn) permission(m acpMessage) error {
 			}
 		}
 	}
-	allowName := "このターン中は許可"
+	allowName := "Allow for this turn"
 	if meta["codex_sensitive_action"] == true || meta["codex_requires_user_input"] == true {
-		allowName = "許可"
+		allowName = "Allow"
 	}
 	title := fmt.Sprintf("Computer Use: %s (%s)", name, app)
 	if tool := str(meta["tool_name"]); tool != "" && len(tool) <= 128 && !strings.ContainsAny(tool, "\r\n") {
@@ -880,12 +880,12 @@ func (t *codexTurn) writeSteerImages(attachments []domain.Attachment) ([]string,
 
 func buildSteerEvent(prompt string, attachments []domain.Attachment, now time.Time) domain.Event {
 	summary := domain.Title(domain.PromptText(prompt, attachments))
-	if summary == "無題の下書き" && len(attachments) > 0 {
-		summary = fmt.Sprintf("添付 %d件", len(attachments))
+	if summary == domain.UntitledDraftTitle && len(attachments) > 0 {
+		summary = fmt.Sprintf("Attachments: %d", len(attachments))
 	}
 	event := domain.Event{
 		"type":    "raw",
-		"line":    "追加指示: " + summary,
+		"line":    "Follow-up instructions: " + summary,
 		"subtype": "steer",
 		"prompt":  prompt,
 		"sentAt":  domain.Timestamp(now),
@@ -954,7 +954,7 @@ func (t *codexTurn) steer(req steerRequest) (error, bool) {
 	}
 	prompt := domain.PromptText(req.prompt, req.attachments)
 	if prompt == "" && len(imagePaths) > 0 {
-		prompt = "添付画像を確認してください。"
+		prompt = "Review the attached images."
 	}
 	input := []any{}
 	if prompt != "" {
@@ -964,7 +964,7 @@ func (t *codexTurn) steer(req steerRequest) (error, bool) {
 		input = append(input, map[string]any{"type": "localImage", "path": path})
 	}
 	if len(input) == 0 {
-		return domain.Invalid("プロンプトが空です"), false
+		return domain.Invalid("Prompt is empty"), false
 	}
 	params := map[string]any{
 		"threadId":       t.threadID,

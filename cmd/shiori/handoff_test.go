@@ -14,7 +14,7 @@ import (
 	"github.com/3arc-dev/shiori/internal/state"
 )
 
-// handoffOutput は handoff CLI を実行して stdout / stderr / 終了コードを返す。
+// handoffOutput runs the handoff CLI and returns stdout, stderr, and the exit error.
 func (f fixture) handoffOutput(args ...string) (string, string, error) {
 	f.t.Helper()
 	cmd := f.command(args...)
@@ -25,7 +25,7 @@ func (f fixture) handoffOutput(args ...string) (string, string, error) {
 	return out.String(), log.String(), err
 }
 
-// runCompletedThread は codex で実行済みの親スレッドを作る。
+// runCompletedThread creates a parent thread with a completed codex turn.
 func runCompletedThread(t *testing.T, f fixture, prompt string) string {
 	t.Helper()
 	var started struct{ ThreadID string }
@@ -60,14 +60,14 @@ func readThreadJSON(t *testing.T, f fixture, id string) domain.Thread {
 
 func TestHandoffCodexToPiWithMemo(t *testing.T) {
 	f := newFixture(t)
-	parentID := runCompletedThread(t, f, "親の作業")
+	parentID := runCompletedThread(t, f, "Parent task")
 
 	body, diag, err := f.handoffOutput("handoff", parentID,
-		"--provider", "pi", "--model", "pi-model", "--effort", "xhigh", "次の指示")
+		"--provider", "pi", "--model", "pi-model", "--effort", "xhigh", "Next instruction")
 	if err != nil {
 		t.Fatalf("handoff failed: %v %s", err, diag)
 	}
-	if !strings.Contains(body, "pi reply ") || !strings.Contains(body, parentID) || !strings.Contains(body, "次の指示") {
+	if !strings.Contains(body, "pi reply ") || !strings.Contains(body, parentID) || !strings.Contains(body, "Next instruction") {
 		t.Fatalf("unexpected child answer: %q", body)
 	}
 	if !strings.Contains(diag, "memo turn: ") {
@@ -75,13 +75,13 @@ func TestHandoffCodexToPiWithMemo(t *testing.T) {
 	}
 	childID := handoffChildID(t, diag)
 
-	// 親にはメモ作成ターンが増え、handoffTo が付く。
+	// The parent records a memo turn and a handoffTo link.
 	parent := readThreadJSON(t, f, parentID)
 	if len(parent.Turns) != 2 {
 		t.Fatalf("memo turn missing: %d turns", len(parent.Turns))
 	}
 	memo := parent.Turns[1]
-	if !strings.Contains(memo.Prompt, "これはハンドオフの準備です") || !strings.Contains(memo.Prompt, "（プロバイダ: pi）") {
+	if !strings.Contains(memo.Prompt, "Prepare a handoff memo") || !strings.Contains(memo.Prompt, "(provider: pi)") {
 		t.Fatalf("memo prompt: %q", memo.Prompt)
 	}
 	if memo.Status != "completed" {
@@ -91,27 +91,27 @@ func TestHandoffCodexToPiWithMemo(t *testing.T) {
 		t.Fatalf("parent links: %+v", parent.HandoffTo)
 	}
 
-	// 子は pi で実行済み、handoffFrom とパッケージを持つ。
+	// The child has completed its pi turn and holds a handoffFrom link and the package.
 	child := readThreadJSON(t, f, childID)
 	if child.Provider != "pi" || child.HandoffFrom != parentID || child.Status != "idle" {
 		t.Fatalf("unexpected child: %+v", child)
 	}
 	pkg := child.Turns[0].Prompt
 	for _, want := range []string{
-		"## 1. 引き継ぎメモ（旧プロバイダが作成）",
-		"reply これはハンドオフの準備です",
-		"## 2. 直近のやり取り（そのまま・要約なし・古い順）",
-		"指示:\n親の作業",
-		"## 3. 全文の会話記録",
-		"## 4. 作業ディレクトリの状態",
-		"## 5. 今後の指示\n次の指示",
+		"## 1. Handoff memo from the previous provider",
+		"reply Prepare a handoff memo",
+		"## 2. Recent turns (verbatim, oldest first)",
+		"Prompt:\nParent task",
+		"## 3. Full transcript",
+		"## 4. Working directory status",
+		"## 5. Next instructions\nNext instruction",
 	} {
 		if !strings.Contains(pkg, want) {
 			t.Fatalf("package misses %q:\n%s", want, pkg)
 		}
 	}
 
-	// ローカル専用ファイル: レコード・ミラー・記録ファイル。
+	// The record, mirror, and transcript are local files.
 	handoffs := filepath.Join(f.root, "state", "local", "handoffs")
 	var record struct {
 		Records []state.HandoffRecord `json:"records"`
@@ -138,7 +138,7 @@ func TestHandoffCodexToPiWithMemo(t *testing.T) {
 		t.Fatalf("transcript misses the parent: %s", transcripts[0])
 	}
 
-	// 秘密情報はパッケージにも記録ファイルにも入らない。
+	// Keep secrets out of the handoff package and transcript.
 	if strings.Contains(pkg, "synthetic-fixture-token") || strings.Contains(pkg, "SHIORI_WEBHOOK_SECRET") {
 		t.Fatal("secret leaked into the package")
 	}
@@ -148,13 +148,13 @@ func TestHandoffCodexToPiWithMemo(t *testing.T) {
 		t.Fatal("secret leaked into the transcript")
 	}
 
-	// fake プロバイダは親・メモ・子の 3 回だけ起動する。
+	// The fake provider starts three times: parent, memo, and child.
 	trace := f.readTrace()
 	if strings.Count(trace, "app-server\n") != 2 || strings.Count(trace, "--mode\n") != 1 {
 		t.Fatalf("unexpected provider launches: %s", trace)
 	}
 
-	// show（テキスト）はリンク行を stderr に出す。
+	// In text mode, show writes handoff links to stderr.
 	_, showDiag, err := f.handoffOutput("show", parentID)
 	if err != nil {
 		t.Fatalf("show failed: %v", err)
@@ -174,14 +174,14 @@ func TestHandoffCodexToPiWithMemo(t *testing.T) {
 func TestHandoffMemoFailureFallsBack(t *testing.T) {
 	f := newFixture(t)
 	t.Setenv("SHIORI_TEST_MEMO_FAIL", "1")
-	parentID := runCompletedThread(t, f, "親の作業")
+	parentID := runCompletedThread(t, f, "Parent task")
 
 	body, diag, err := f.handoffOutput("handoff", parentID,
-		"--provider", "pi", "--model", "m", "--effort", "high", "次の指示")
+		"--provider", "pi", "--model", "m", "--effort", "high", "Next instruction")
 	if err != nil {
 		t.Fatalf("handoff should survive memo failure: %v %s", err, diag)
 	}
-	if !strings.Contains(diag, "引き継ぎメモの作成に失敗したため") {
+	if !strings.Contains(diag, "Could not create the handoff memo") {
 		t.Fatalf("fallback notice missing: %s", diag)
 	}
 	if !strings.Contains(body, "pi reply ") {
@@ -189,7 +189,7 @@ func TestHandoffMemoFailureFallsBack(t *testing.T) {
 	}
 	childID := handoffChildID(t, diag)
 	child := readThreadJSON(t, f, childID)
-	if !strings.Contains(child.Turns[0].Prompt, "メモ作成ターンが error で終了") {
+	if !strings.Contains(child.Turns[0].Prompt, "memo turn ended with status error") {
 		t.Fatalf("fallback reason missing:\n%s", child.Turns[0].Prompt)
 	}
 	if parent := readThreadJSON(t, f, parentID); len(parent.Turns) != 2 || parent.Turns[1].Status != "error" {
@@ -199,16 +199,16 @@ func TestHandoffMemoFailureFallsBack(t *testing.T) {
 
 func TestHandoffNoMemo(t *testing.T) {
 	f := newFixture(t)
-	parentID := runCompletedThread(t, f, "親の作業")
+	parentID := runCompletedThread(t, f, "Parent task")
 
 	_, diag, err := f.handoffOutput("handoff", parentID, "--no-memo",
-		"--provider", "pi", "--model", "m", "--effort", "high", "次の指示")
+		"--provider", "pi", "--model", "m", "--effort", "high", "Next instruction")
 	if err != nil {
 		t.Fatalf("handoff failed: %v %s", err, diag)
 	}
 	childID := handoffChildID(t, diag)
 	child := readThreadJSON(t, f, childID)
-	if !strings.Contains(child.Turns[0].Prompt, "理由: --no-memo 指定") {
+	if !strings.Contains(child.Turns[0].Prompt, "because --no-memo was specified") {
 		t.Fatalf("no-memo reason missing:\n%s", child.Turns[0].Prompt)
 	}
 	if parent := readThreadJSON(t, f, parentID); len(parent.Turns) != 1 {
@@ -222,20 +222,20 @@ func TestHandoffNoMemo(t *testing.T) {
 func TestHandoffParentAgySkipsMemoAndChildAgyRuns(t *testing.T) {
 	f := newFixture(t)
 	socket, uiCmd, _ := f.ui()
-	d := socket.draft("", "agy", "親の作業")
+	d := socket.draft("", "agy", "Parent task")
 	socket.call("threads.send", d, "", nil)
 	socket.thread(d.ID, "idle")
 	parentID := d.ID
 
-	// 親 agy: メモ作成ターンは走らない（トレースで acp が増えないこと）。
+	// An agy parent skips the memo turn. The trace should show no new ACP run.
 	_, diag, err := f.handoffOutput("handoff", parentID,
-		"--provider", "codex", "--model", "m", "--effort", "high", "次の指示")
+		"--provider", "codex", "--model", "m", "--effort", "high", "Next instruction")
 	if err != nil {
 		t.Fatalf("handoff failed: %v %s", err, diag)
 	}
 	childID := handoffChildID(t, diag)
 	child := readThreadJSON(t, f, childID)
-	if !strings.Contains(child.Turns[0].Prompt, "親スレッドが agy のため自動作成不可") {
+	if !strings.Contains(child.Turns[0].Prompt, "the parent thread uses agy, which does not support automatic memos") {
 		t.Fatalf("agy reason missing:\n%s", child.Turns[0].Prompt)
 	}
 	if parent := readThreadJSON(t, f, parentID); len(parent.Turns) != 1 {
@@ -245,10 +245,10 @@ func TestHandoffParentAgySkipsMemoAndChildAgyRuns(t *testing.T) {
 		t.Fatalf("agy was launched during handoff: %s", trace)
 	}
 
-	// 子 agy: 他プロバイダと同じく CLI から ACP セッションで実行される。
-	agyParent := runCompletedThread(t, f, "codex の作業")
+	// The CLI starts the agy child through an ACP session.
+	agyParent := runCompletedThread(t, f, "Codex task")
 	body, diag, err := f.handoffOutput("handoff", agyParent,
-		"--provider", "agy", "--model", "agy-model", "次の指示")
+		"--provider", "agy", "--model", "agy-model", "Next instruction")
 	if err != nil {
 		t.Fatalf("handoff to agy failed: %v %s", err, diag)
 	}
@@ -263,15 +263,15 @@ func TestHandoffParentAgySkipsMemoAndChildAgyRuns(t *testing.T) {
 	if agyChild.ProviderSessionID == nil || *agyChild.ProviderSessionID != "test-acp-session" {
 		t.Fatalf("agy child session: %+v", agyChild.ProviderSessionID)
 	}
-	if !strings.Contains(agyChild.Turns[0].Prompt, "引き継ぎ") {
+	if !strings.Contains(agyChild.Turns[0].Prompt, "Handoff memo") {
 		t.Fatalf("agy child package prompt: %q", agyChild.Turns[0].Prompt)
 	}
 	if agyChild.HandoffFrom != agyParent {
 		t.Fatalf("agy child link: %q", agyChild.HandoffFrom)
 	}
-	// --json は実行済みスレッドの JSON を返す。
+	// --json returns the completed thread as JSON.
 	body, _, err = f.handoffOutput("handoff", agyParent, "--new",
-		"--provider", "agy", "--model", "agy-model", "--json", "もう一度")
+		"--provider", "agy", "--model", "agy-model", "--json", "Try again")
 	if err != nil {
 		t.Fatalf("handoff to agy (json) failed: %v", err)
 	}
@@ -282,12 +282,12 @@ func TestHandoffParentAgySkipsMemoAndChildAgyRuns(t *testing.T) {
 	if secondThread.ID == agyChildID || secondThread.Provider != "agy" || secondThread.Status != "idle" {
 		t.Fatalf("--json thread: %+v", secondThread)
 	}
-	// UI コアを閉じる（agy 親のセッションは停止される）。
+	// Closing the UI core stops the agy parent session.
 	_ = socket.conn.Close()
 	if err := waitForExit(t, uiCmd); err != nil {
 		t.Fatalf("closing UI: %v", err)
 	}
-	// agy 親の UI セッション 1 回 + CLI 子 2 回。
+	// Expect one agy parent UI session and two CLI child runs.
 	if trace := f.readTrace(); strings.Count(trace, "acp\n") != 3 {
 		t.Fatalf("unexpected ACP launch count: %s", trace)
 	}
@@ -295,20 +295,20 @@ func TestHandoffParentAgySkipsMemoAndChildAgyRuns(t *testing.T) {
 
 func TestHandoffRejections(t *testing.T) {
 	f := newFixture(t)
-	parentID := runCompletedThread(t, f, "親の作業")
+	parentID := runCompletedThread(t, f, "Parent task")
 
 	cases := []struct {
 		name    string
 		args    []string
 		message string
 	}{
-		{"same provider", []string{"handoff", parentID, "--provider", "codex", "--model", "m", "--effort", "high", "指示"}, "run --thread"},
-		{"missing model", []string{"handoff", parentID, "--provider", "pi", "--effort", "high", "指示"}, "--model"},
-		{"missing effort", []string{"handoff", parentID, "--provider", "pi", "--model", "m", "指示"}, "--effort"},
-		{"turns zero", []string{"handoff", parentID, "--provider", "pi", "--model", "m", "--effort", "high", "--turns", "0", "指示"}, "--turns"},
-		{"turns too many", []string{"handoff", parentID, "--provider", "pi", "--model", "m", "--effort", "high", "--turns", "51", "指示"}, "--turns"},
-		{"turns not numeric", []string{"handoff", parentID, "--provider", "pi", "--model", "m", "--effort", "high", "--turns", "abc", "指示"}, "--turns"},
-		{"empty instruction", []string{"handoff", parentID, "--provider", "pi", "--model", "m", "--effort", "high", " "}, "次の指示"},
+		{"same provider", []string{"handoff", parentID, "--provider", "codex", "--model", "m", "--effort", "high", "Instruction"}, "run --thread"},
+		{"missing model", []string{"handoff", parentID, "--provider", "pi", "--effort", "high", "Instruction"}, "--model"},
+		{"missing effort", []string{"handoff", parentID, "--provider", "pi", "--model", "m", "Instruction"}, "--effort"},
+		{"turns zero", []string{"handoff", parentID, "--provider", "pi", "--model", "m", "--effort", "high", "--turns", "0", "Instruction"}, "--turns"},
+		{"turns too many", []string{"handoff", parentID, "--provider", "pi", "--model", "m", "--effort", "high", "--turns", "51", "Instruction"}, "--turns"},
+		{"turns not numeric", []string{"handoff", parentID, "--provider", "pi", "--model", "m", "--effort", "high", "--turns", "abc", "Instruction"}, "--turns"},
+		{"empty instruction", []string{"handoff", parentID, "--provider", "pi", "--model", "m", "--effort", "high", " "}, "next instruction"},
 	}
 	for _, item := range cases {
 		t.Run(item.name, func(t *testing.T) {
@@ -322,24 +322,24 @@ func TestHandoffRejections(t *testing.T) {
 		})
 	}
 
-	// 未実行のスレッドは拒否。
-	link := strings.TrimSpace(string(f.call("draft", "--provider", "codex", "未実行")))
+	// Reject threads that have never run.
+	link := strings.TrimSpace(string(f.call("draft", "--provider", "codex", "Never run")))
 	unexecuted := strings.TrimPrefix(link, "shiori://thread/")
-	if _, diag, err := f.handoffOutput("handoff", unexecuted, "--provider", "pi", "--model", "m", "--effort", "high", "指示"); err == nil ||
-		!strings.Contains(diag, "実行済みのスレッドを指定してください") {
+	if _, diag, err := f.handoffOutput("handoff", unexecuted, "--provider", "pi", "--model", "m", "--effort", "high", "Instruction"); err == nil ||
+		!strings.Contains(diag, "Specify a thread that has already run") {
 		t.Fatalf("unexecuted parent accepted: %v %s", err, diag)
 	}
 
-	// 未送信の下書きを持つ親は拒否。
-	f.call("draft", "--thread", parentID, "未送信の下書き")
-	if _, diag, err := f.handoffOutput("handoff", parentID, "--provider", "pi", "--model", "m", "--effort", "high", "指示"); err == nil ||
-		!strings.Contains(diag, "未送信の下書きがあります") {
+	// Reject a parent with an unsent draft.
+	f.call("draft", "--thread", parentID, "Unsent draft")
+	if _, diag, err := f.handoffOutput("handoff", parentID, "--provider", "pi", "--model", "m", "--effort", "high", "Instruction"); err == nil ||
+		!strings.Contains(diag, "has an unsent draft") {
 		t.Fatalf("parent with an unsent draft accepted: %v %s", err, diag)
 	}
 
-	// 実行中の親は拒否（run 記録を作らず履歴だけ running にする）。
-	running := runCompletedThread(t, f, "もう一つの親")
-	f.call("draft", "--thread", running, "次の下書き")
+	// Reject a running parent. Set its history to running without creating a run record.
+	running := runCompletedThread(t, f, "Another parent")
+	f.call("draft", "--thread", running, "Next draft")
 	store, err := state.Open(filepath.Join(f.root, "state"))
 	if err != nil {
 		t.Fatal(err)
@@ -358,17 +358,17 @@ func TestHandoffRejections(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if _, diag, err := f.handoffOutput("handoff", running, "--provider", "pi", "--model", "m", "--effort", "high", "指示"); err == nil ||
-		!strings.Contains(diag, "親スレッドが実行中です") {
+	if _, diag, err := f.handoffOutput("handoff", running, "--provider", "pi", "--model", "m", "--effort", "high", "Instruction"); err == nil ||
+		!strings.Contains(diag, "The parent thread is running") {
 		t.Fatalf("running parent accepted: %v %s", err, diag)
 	}
 }
 
 func TestHandoffIdempotentNewCancelAndArgumentMismatch(t *testing.T) {
 	f := newFixture(t)
-	parentID := runCompletedThread(t, f, "親の作業")
+	parentID := runCompletedThread(t, f, "Parent task")
 	args := []string{"handoff", parentID, "--no-memo",
-		"--provider", "pi", "--model", "m", "--effort", "high", "指示A"}
+		"--provider", "pi", "--model", "m", "--effort", "high", "Instruction A"}
 
 	_, firstDiag, err := f.handoffOutput(args...)
 	if err != nil {
@@ -376,12 +376,12 @@ func TestHandoffIdempotentNewCancelAndArgumentMismatch(t *testing.T) {
 	}
 	firstChild := handoffChildID(t, firstDiag)
 
-	// 再実行は already（終了 0・子は増えない）。
+	// Retrying succeeds without creating another child.
 	body, diag, err := f.handoffOutput(args...)
 	if err != nil {
 		t.Fatalf("re-run failed: %v %s", err, diag)
 	}
-	if body != "" || !strings.Contains(diag, "既にハンドオフ済みです: "+firstChild) {
+	if body != "" || !strings.Contains(diag, "Handoff already completed: "+firstChild) {
 		t.Fatalf("unexpected already result: %q %s", body, diag)
 	}
 	if parent := readThreadJSON(t, f, parentID); len(parent.HandoffTo) != 1 {
@@ -391,21 +391,21 @@ func TestHandoffIdempotentNewCancelAndArgumentMismatch(t *testing.T) {
 		t.Fatalf("child re-ran on already: %s", trace)
 	}
 
-	// 完了済みなら引数が違っても already（進行中でなければ衝突しない）。
-	changed := append(append([]string{}, args[:len(args)-1]...), "指示B")
+	// A completed handoff also reports completion if the retry supplies different arguments.
+	changed := append(append([]string{}, args[:len(args)-1]...), "Instruction B")
 	if _, diag, err := f.handoffOutput(changed...); err != nil ||
-		!strings.Contains(diag, "既にハンドオフ済みです") {
+		!strings.Contains(diag, "Handoff already completed") {
 		t.Fatalf("changed arguments after completion: %v %s", err, diag)
 	}
 
-	// 進行中が無い状態での --cancel はエラー。
+	// --cancel requires a handoff in progress.
 	if _, diag, err := f.handoffOutput("handoff", parentID, "--cancel"); err == nil ||
-		!strings.Contains(diag, "破棄できる進行中のハンドオフはありません") {
+		!strings.Contains(diag, "No handoff is in progress to cancel") {
 		t.Fatalf("cancel without a record succeeded: %v %s", err, diag)
 	}
 
-	// --new で 2 つ目の子を作る。
-	renewed := append(append([]string{}, args[:len(args)-1]...), "--new", "指示B")
+	// --new creates a second child.
+	renewed := append(append([]string{}, args[:len(args)-1]...), "--new", "Instruction B")
 	if _, diag, err := f.handoffOutput(renewed...); err != nil {
 		t.Fatalf("--new failed: %v %s", err, diag)
 	}
@@ -413,11 +413,11 @@ func TestHandoffIdempotentNewCancelAndArgumentMismatch(t *testing.T) {
 		t.Fatalf("--new did not append: %+v", parent.HandoffTo)
 	}
 
-	// 進行中（クラッシュ跡）のレコードを手動で置き、再実行の仲裁と --cancel を検証する。
+	// Write an interrupted record to verify retry handling and --cancel.
 	handoffs := filepath.Join(f.root, "state", "local", "handoffs")
 	record := map[string]any{"version": 1, "records": []any{map[string]any{
 		"status": "memo_pending", "provider": "pi", "model": "other-model", "effort": "high",
-		"turns": 5, "prompt": "記録済みの指示", "childThreadId": "pending-child-fixture",
+		"turns": 5, "prompt": "Recorded instruction", "childThreadId": "pending-child-fixture",
 		"at": "2026-01-01T00:00:00.000Z",
 	}}}
 	data, err := json.Marshal(record)
@@ -427,14 +427,14 @@ func TestHandoffIdempotentNewCancelAndArgumentMismatch(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(handoffs, parentID+".json"), append(data, '\n'), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if _, diag, err := f.handoffOutput(args...); err == nil || !strings.Contains(diag, "引数が前回のハンドオフと異なります") {
+	if _, diag, err := f.handoffOutput(args...); err == nil || !strings.Contains(diag, "The arguments differ from the previous handoff") {
 		t.Fatalf("mismatched restart accepted: %v %s", err, diag)
 	}
 	if _, diag, err := f.handoffOutput("handoff", parentID, "--cancel"); err != nil ||
-		!strings.Contains(diag, "ハンドオフを破棄しました") {
+		!strings.Contains(diag, "Handoff canceled") {
 		t.Fatalf("cancel failed: %v %s", err, diag)
 	}
-	// 破棄後は最初からやり直せる（手動レコードで履歴を置き換えたため子は 1 件に戻る）。
+	// Starting over works after cancellation. The manually written record replaced history, so only one child remains.
 	if _, diag, err := f.handoffOutput(args...); err != nil {
 		t.Fatalf("handoff after cancel failed: %v %s", err, diag)
 	}
@@ -452,17 +452,17 @@ type handoffReply struct {
 
 func handoffSocketParams(parentID string) map[string]any {
 	return map[string]any{"id": parentID, "provider": "pi", "model": "m", "effort": "high",
-		"fast": false, "noMemo": false, "turns": 5, "newChild": false, "prompt": "次の指示"}
+		"fast": false, "noMemo": false, "turns": 5, "newChild": false, "prompt": "Next instruction"}
 }
 
 func TestHandoffSocketSyncCancelStopAndConcurrency(t *testing.T) {
 	f := newFixture(t)
-	parentID := runCompletedThread(t, f, "親の作業")
-	otherParent := runCompletedThread(t, f, "もう一つの親")
+	parentID := runCompletedThread(t, f, "Parent task")
+	otherParent := runCompletedThread(t, f, "Another parent")
 
 	socket, uiCmd, _ := f.ui()
 
-	// 同期ハンドラ: メモ完了まで応答が返り、子は下書き（GUI は codex/pi 子も自動起動しない）。
+	// The synchronous handler returns after the memo and leaves the child as a draft, including for codex and pi.
 	id := socket.send("threads.handoff", handoffSocketParams(parentID), 1)
 	reply := socket.receive()
 	if reply.ID != id || reply.Error != nil {
@@ -479,28 +479,28 @@ func TestHandoffSocketSyncCancelStopAndConcurrency(t *testing.T) {
 	if child.Provider != "pi" || child.HandoffFrom != parentID {
 		t.Fatalf("unexpected child: %+v", child)
 	}
-	if child.Draft == nil || !strings.Contains(child.Draft.Prompt, "## 1. 引き継ぎメモ") {
+	if child.Draft == nil || !strings.Contains(child.Draft.Prompt, "## 1. Handoff memo") {
 		t.Fatalf("child draft misses the package: %+v", child.Draft)
 	}
 	if parent := readThreadJSON(t, f, parentID); len(parent.Turns) != 2 || parent.Turns[1].ID != result.MemoTurnID {
 		t.Fatalf("memo turn not persisted: %+v", parent.Turns)
 	}
-	// 起動は親 2 件（事前実行）+ メモ 1 回だけ。子（pi）は自動起動しない。
+	// The two parent runs and one memo run produce three starts. The pi child stays a draft.
 	if trace := f.readTrace(); strings.Count(trace, "app-server\n") != 3 || strings.Contains(trace, "--mode") {
 		t.Fatalf("unexpected launches (child must stay a draft): %s", trace)
 	}
 
-	// already は conflict で返る。
+	// A repeat handoff returns a conflict.
 	socket.call("threads.handoff", handoffSocketParams(parentID), "conflict", nil)
 
-	// 破棄: 進行中が無ければ invalid_params。
+	// Canceling with no active handoff returns invalid_params.
 	socket.call("threads.handoff", map[string]any{"id": parentID, "cancel": true}, "invalid_params", nil)
 
-	// 進行中（クラッシュ跡）レコードの破棄。
+	// Cancel an interrupted handoff.
 	handoffs := filepath.Join(f.root, "state", "local", "handoffs")
 	record := map[string]any{"version": 1, "records": []any{map[string]any{
 		"status": "memo_pending", "provider": "pi", "model": "m", "effort": "high",
-		"turns": 5, "prompt": "次の指示", "childThreadId": "pending-socket-fixture",
+		"turns": 5, "prompt": "Next instruction", "childThreadId": "pending-socket-fixture",
 		"at": "2026-01-01T00:00:00.000Z",
 	}}}
 	data, err := json.Marshal(record)
@@ -521,37 +521,37 @@ func TestHandoffSocketSyncCancelStopAndConcurrency(t *testing.T) {
 		t.Fatalf("closing UI: %v", err)
 	}
 
-	// メモ実行中の中断と並行実行: fake プロバイダをブロックしてメモを実行中に保つ。
+	// Block the fake provider to keep the memo running while testing interruption and concurrent handoffs.
 	os.Setenv("SHIORI_TEST_BLOCK_PROVIDER", "1")
 	defer os.Unsetenv("SHIORI_TEST_BLOCK_PROVIDER")
 	socket, uiCmd, _ = f.ui()
 	blocked := socket.send("threads.handoff", handoffSocketParams(otherParent), 1)
 	socket.thread(otherParent, "running")
 
-	// 同時実行の後着（CLI）は案内メッセージで拒否される。
+	// A concurrent CLI handoff is rejected with a diagnostic.
 	if _, diag, err := f.handoffOutput("handoff", otherParent,
-		"--provider", "pi", "--model", "m", "--effort", "high", "次の指示"); err == nil ||
-		!strings.Contains(diag, "メモ作成ターンが実行中です") {
+		"--provider", "pi", "--model", "m", "--effort", "high", "Next instruction"); err == nil ||
+		!strings.Contains(diag, "The handoff memo turn is running") {
 		t.Fatalf("concurrent handoff accepted: %v %s", err, diag)
 	}
 
-	// threads.stop でメモを止めるとハンドオフは conflict で返る。
+	// Stopping the memo with threads.stop returns a conflict from the handoff.
 	socket.call("threads.stop", map[string]string{"id": otherParent}, "", nil)
 	reply = socket.receive()
 	if reply.ID != blocked || reply.Error == nil || reply.Error.Code != "conflict" ||
-		!strings.Contains(reply.Error.Message, "引き継ぎメモが中断されました") {
+		!strings.Contains(reply.Error.Message, "The handoff memo was interrupted") {
 		t.Fatalf("unexpected stop reply: %+v", reply.Error)
 	}
 	socket.thread(otherParent, "stopped")
 
-	// 再実行すればメモなしパッケージで子が作れる。
+	// Retry to create a child package without the memo.
 	var recovered handoffReply
 	socket.call("threads.handoff", handoffSocketParams(otherParent), "", &recovered)
 	if !recovered.MemoFailed || recovered.ID == "" {
 		t.Fatalf("unexpected recovery response: %+v", recovered)
 	}
 	second := socket.thread(recovered.ID, "draft")
-	if second.Draft == nil || !strings.Contains(second.Draft.Prompt, "メモ作成ターンが stopped で終了") {
+	if second.Draft == nil || !strings.Contains(second.Draft.Prompt, "memo turn ended with status stopped") {
 		t.Fatalf("fallback package missing:\n%s", second.Draft.Prompt)
 	}
 

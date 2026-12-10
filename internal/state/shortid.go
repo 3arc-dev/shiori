@@ -51,7 +51,7 @@ func (tx *Tx) ShortIDs() (map[string]string, error) {
 func (tx *Tx) ResolveThreadID(ref string) (string, error) {
 	normalized := domain.NormalizeThreadRef(ref)
 	if !domain.ValidID(normalized) {
-		return "", domain.Invalid("有効なスレッド ID を指定してください")
+		return "", domain.Invalid("Specify a valid thread ID")
 	}
 	ids, err := tx.activeThreadIDs()
 	if err != nil {
@@ -95,9 +95,9 @@ func (tx *Tx) ResolveThreadID(ref string) (string, error) {
 				parts = append(parts, label)
 			}
 		}
-		message := fmt.Sprintf("スレッド番号 %q に複数のスレッドが一致しました: %s", normalized, strings.Join(parts, ", "))
+		message := fmt.Sprintf("Multiple threads match thread number %q: %s", normalized, strings.Join(parts, ", "))
 		if len(matches) > maxCandidates {
-			message += fmt.Sprintf(" ほか%d件", len(matches)-maxCandidates)
+			message += fmt.Sprintf(" and %d more", len(matches)-maxCandidates)
 		}
 		return "", domain.Invalid(message)
 	}

@@ -585,7 +585,7 @@ func makeLinkTextView() -> LinkTextView {
     view.isVerticallyResizable = false
     view.minSize = .zero
     view.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
-    // isHorizontallyResizable = false の副作用で widthTracksTextView が true に上書きされるため後で明示解除する。
+    // Set widthTracksTextView to false explicitly afterward because isHorizontallyResizable = false resets it to true.
     container.widthTracksTextView = false
     return view
 }
@@ -638,9 +638,9 @@ final class LinkTextView: NSTextView {
     var openExternalURL: (URL) -> Void = { NSWorkspace.shared.open($0) }
     var revealFileInFinder: (URL) -> Void = { NSWorkspace.shared.activateFileViewerSelecting([$0]) }
     var commandClickOverrideForTesting: Bool?
-    /// テストからキーウィンドウ状態を強制するフック。nil なら実際の window?.isKeyWindow を使う。
+    /// Lets tests override the key-window state. With nil, use window?.isKeyWindow.
     var keyWindowOverrideForTesting: Bool?
-    /// テストからウィンドウ座標のポインタ位置を差し替えるフック。nil なら実際の mouseLocationOutsideOfEventStream を使う。
+    /// Lets tests override the pointer location in window coordinates. With nil, use mouseLocationOutsideOfEventStream.
     var mouseLocationInWindowOverrideForTesting: NSPoint?
     private var tracking: NSTrackingArea?
     private var hover: Task<Void, Never>?
@@ -650,7 +650,7 @@ final class LinkTextView: NSTextView {
     private var hoverReevaluationGeneration: UInt64 = 0
     private var hoverReevaluationScheduled = false
 
-    /// tracking area の .activeInKeyWindow と同じ条件でホバー可否を判定する。
+    /// Enable hover under the same conditions as the .activeInKeyWindow tracking area.
     private var isKeyWindowForHover: Bool {
         keyWindowOverrideForTesting ?? (window?.isKeyWindow == true)
     }
@@ -840,9 +840,9 @@ final class LinkTextView: NSTextView {
         }
     }
 
-    /// updateNSView（AttributeGraph 更新中）や setFrameSize（レイアウト中）から
-    /// contentView.hitTest を同期呼び出しすると NSHostingView.hitTest 経由で
-    /// AttributeGraph 更新へ再入し AG::Graph::print_cycle でハングするため、次ターンへ遅延する。
+    /// Defer hit testing to the next run loop turn when called from updateNSView (during an
+    /// AttributeGraph update) or setFrameSize (during layout). Calling contentView.hitTest
+    /// synchronously reenters AttributeGraph through NSHostingView.hitTest and hangs in AG::Graph::print_cycle.
     func scheduleHoverReevaluation() {
         guard !hoverReevaluationScheduled else { return }
         hoverReevaluationScheduled = true
@@ -863,9 +863,9 @@ final class LinkTextView: NSTextView {
 
     func reevaluateHover(atWindowPoint explicitWindowPoint: NSPoint? = nil) {
         cancelScheduledHoverReevaluation()
-        // tracking area の .activeInKeyWindow と同じ条件を本文更新・リサイズ経由の再評価にも
-        // 適用する。非キーウィンドウではポインタがリンク上でもホバーを開始しない。
-        // 表示済みプレビューは維持し、待機中タスクだけ破棄する。
+        // Apply the .activeInKeyWindow tracking area rule when reevaluating hover after text
+        // changes or resizing. Hover starts only in the key window, even if the pointer is over a link.
+        // Keep open previews and cancel pending tasks.
         guard isKeyWindowForHover else {
             if preview?.isShown != true {
                 cancelHover()
@@ -913,8 +913,8 @@ final class LinkTextView: NSTextView {
             return
         }
         if hoveredURL == target.url {
-            // 同じ URL の待機中は待ち直さずアンカーだけ更新し、表示直前の矩形を使う。
-            // 表示済みプレビューは新しい矩形へ位置追従する。
+            // For the same pending URL, update the anchor without restarting the timer.
+            // Use the latest rectangle when showing the preview and move open previews to it.
             if let popover = preview, popover.isShown, popover.behavior == .applicationDefined,
                let prevRect = hoveredRect,
                abs(prevRect.minX - target.rect.minX) > 1 || abs(prevRect.minY - target.rect.minY) > 1 {
@@ -929,7 +929,7 @@ final class LinkTextView: NSTextView {
         hover = Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(500))
             guard !Task.isCancelled, let self else { return }
-            // 待機中にキーウィンドウでなくなった場合は、古いタスクからプレビューを表示しない。
+            // Cancel the preview if the window loses key status while the task is waiting.
             guard self.isKeyWindowForHover else { return }
             if self.hoverReevaluationScheduled {
                 self.reevaluateHover()
@@ -1029,19 +1029,19 @@ final class LinkTextView: NSTextView {
         if url.isFileURL {
             let kind = classifyFileForPreview(url)
             if kind.opensInRightPane {
-                addItem("プレビュー", action: #selector(previewLink(_:)))
+                addItem("Preview", action: #selector(previewLink(_:)))
             }
             switch kind {
             case .image, .text, .openExternally:
-                addItem("既定のアプリで開く", action: #selector(openLink(_:)))
+                addItem("Open in Default App", action: #selector(openLink(_:)))
             case .error, .revealInFinder:
                 break
             }
-            addItem("Finderで表示", action: #selector(revealLink(_:)))
+            addItem("Show in Finder", action: #selector(revealLink(_:)))
         } else {
-            addItem("ブラウザで開く", action: #selector(openLink(_:)))
+            addItem("Open in Browser", action: #selector(openLink(_:)))
         }
-        addItem("リンクをコピー", action: #selector(copyMarkdownLink(_:)))
+        addItem("Copy Link", action: #selector(copyMarkdownLink(_:)))
         return menu
     }
 
@@ -1063,7 +1063,7 @@ final class LinkTextView: NSTextView {
     @objc private func revealLink(_ item: NSMenuItem) {
         guard let target = item.representedObject as? Link else { return }
         guard FileManager.default.fileExists(atPath: target.url.path) else {
-            showFilePopover("ファイルが見つかりません", at: target.rect, onHover: false)
+            showFilePopover("File not found", at: target.rect, onHover: false)
             return
         }
         revealFileInFinder(target.url)
@@ -1147,8 +1147,8 @@ private struct FileLinkPreviewRequest: View {
                 if case .text(let loaded, let isMarkdown) = content {
                     if isMarkdown {
                         Picker("Markdown", selection: $showSource) {
-                            Text("表示").tag(false)
-                            Text("ソース").tag(true)
+                            Text("Rendered").tag(false)
+                            Text("Source").tag(true)
                         }
                         .labelsHidden()
                         .pickerStyle(.segmented)
@@ -1159,10 +1159,10 @@ private struct FileLinkPreviewRequest: View {
                         copyToPasteboard(loaded.text)
                         copied = true
                     } label: {
-                        Label(copied ? "コピー済み" : "テキストをコピー", systemImage: copied ? "checkmark" : "doc.on.doc")
+                        Label(copied ? "Copied" : "Copy Text", systemImage: copied ? "checkmark" : "doc.on.doc")
                             .labelStyle(.iconOnly)
                     }
-                    .help(copied ? "コピー済み" : "テキストをコピー")
+                    .help(copied ? "Copied" : "Copy Text")
                     .task(id: copied) {
                         guard copied else { return }
                         try? await Task.sleep(for: .seconds(1.5))
@@ -1177,13 +1177,13 @@ private struct FileLinkPreviewRequest: View {
                 Button {
                     NSWorkspace.shared.activateFileViewerSelecting([target.url])
                 } label: {
-                    Label("Finderで表示", systemImage: "folder").labelStyle(.iconOnly)
+                    Label("Show in Finder", systemImage: "folder").labelStyle(.iconOnly)
                 }
-                .help("Finderで表示")
+                .help("Show in Finder")
                 Button(action: onClose) {
-                    Label("プレビューを閉じる", systemImage: "xmark").labelStyle(.iconOnly)
+                    Label("Close Preview", systemImage: "xmark").labelStyle(.iconOnly)
                 }
-                .help("プレビューを閉じる")
+                .help("Close Preview")
             }
             .buttonStyle(.borderless)
             .padding(.horizontal, 12)
@@ -1204,9 +1204,9 @@ private struct FileLinkPreviewRequest: View {
         Button {
             NSWorkspace.shared.open(target.url)
         } label: {
-            Label("既定のアプリで開く", systemImage: "arrow.up.forward.app").labelStyle(.iconOnly)
+            Label("Open in Default App", systemImage: "arrow.up.forward.app").labelStyle(.iconOnly)
         }
-        .help("既定のアプリで開く")
+        .help("Open in Default App")
     }
 
     @ViewBuilder
@@ -1220,10 +1220,10 @@ private struct FileLinkPreviewRequest: View {
             VStack(spacing: 0) {
                 if loaded.isTruncated {
                     HStack {
-                        Text("先頭 1 MB のみ表示しています")
+                        Text("Showing the first 1 MB")
                             .foregroundStyle(.secondary)
                         Spacer()
-                        Button("既定のアプリで開く") { NSWorkspace.shared.open(target.url) }
+                        Button("Open in Default App") { NSWorkspace.shared.open(target.url) }
                             .buttonStyle(.borderless)
                     }
                     .shioriFont(.caption)
@@ -1255,12 +1255,12 @@ private struct FileLinkPreviewRequest: View {
             if let image = NSImage(contentsOf: url.resolvingSymlinksInPath()) {
                 return .image(image)
             }
-            guard isSVG else { return .error("画像を読み取れません") }
+            guard isSVG else { return .error("Couldn't read the image") }
             isMarkdown = false
         case .text(let markdown):
             isMarkdown = markdown
         case .openExternally, .revealInFinder:
-            return .error("このファイルはプレビューできません")
+            return .error("This file can't be previewed")
         }
         switch loadPreviewText(from: url) {
         case .success(let loaded): return .text(loaded, isMarkdown: isMarkdown)
@@ -1488,7 +1488,7 @@ private struct WebLinkPreview: View {
             if let metadata {
                 WebLinkCard(metadata: metadata).frame(width: 320, height: 140)
             } else {
-                Text(failed ? "プレビューを取得できませんでした" : "プレビューを読み込み中…")
+                Text(failed ? "Couldn't load preview" : "Loading preview…")
             }
             Text(url.absoluteString)
                 .font(.caption)

@@ -21,9 +21,9 @@ struct MobileFilePreviewView: View {
         NavigationStack {
             Group {
                 if loading {
-                    ProgressView("読み込み中")
+                    ProgressView("Loading…")
                 } else if let error {
-                    ContentUnavailableView("プレビューできません", systemImage: "doc.questionmark", description: Text(error))
+                    ContentUnavailableView("Preview Unavailable", systemImage: "doc.questionmark", description: Text(error))
                 } else if let preview {
                     if preview.kind == "image", let image = thumbnail(preview.data) {
                         Image(uiImage: image).resizable().scaledToFit().padding()
@@ -37,19 +37,19 @@ struct MobileFilePreviewView: View {
                             textView(text)
                         }
                     } else {
-                        ContentUnavailableView("形式を読み込めません", systemImage: "doc.questionmark")
+                        ContentUnavailableView("Unsupported File Format", systemImage: "doc.questionmark")
                     }
                 }
             }
             .navigationTitle(target.displayTitle)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) { Button("閉じる") { dismiss() } }
+                ToolbarItem(placement: .topBarLeading) { Button("Close") { dismiss() } }
                 ToolbarItemGroup(placement: .topBarTrailing) {
                     if isMarkdown, target.lineRange == nil {
-                        Button(showSource ? "プレビュー" : "ソース") { showSource.toggle() }
+                        Button(showSource ? "Preview" : "Source") { showSource.toggle() }
                     }
-                    Button("パスをコピー", systemImage: "doc.on.doc") {
+                    Button("Copy Path", systemImage: "doc.on.doc") {
                         UIPasteboard.general.string = preview?.path ?? target.url.path
                     }.labelStyle(.iconOnly)
                 }
@@ -73,8 +73,8 @@ struct MobileFilePreviewView: View {
         return ScrollViewReader { proxy in
             VStack {
                 HStack {
-                    TextField("行番号", text: $lineInput).keyboardType(.numberPad)
-                    Button("移動") {
+                    TextField("Line Number", text: $lineInput).keyboardType(.numberPad)
+                    Button("Go") {
                         if let target = Int(lineInput), target > 0, target <= lines.count {
                             proxy.scrollTo(target, anchor: .center)
                         }

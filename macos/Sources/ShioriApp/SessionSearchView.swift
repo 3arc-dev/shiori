@@ -48,7 +48,7 @@ struct SessionSearchView: View {
                     .foregroundStyle(.secondary)
                 PopoverSearchField(
                     text: $query,
-                    placeholder: "プロジェクト名・タイトル・#ID",
+                    placeholder: "Project name, title, or #ID",
                     focusTrigger: 0,
                     tabMovesSelection: true,
                     onMoveDown: { moveHighlight(in: results, by: 1) },
@@ -67,7 +67,7 @@ struct SessionSearchView: View {
             .background(.background, in: RoundedRectangle(cornerRadius: 8))
 
             if results.isEmpty {
-                Text(query == "#" ? "セッション ID を入力" : "一致するセッションがありません")
+                Text(query == "#" ? "Enter a session ID" : "No matching sessions")
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
@@ -78,7 +78,7 @@ struct SessionSearchView: View {
                                 Button { onSelect(result.id) } label: {
                                     HStack(spacing: 12) {
                                         VStack(alignment: .leading, spacing: 3) {
-                                            Text(result.title.isEmpty ? "無題" : result.title)
+                                            Text(result.title.isEmpty ? "Untitled" : result.title)
                                                 .lineLimit(1)
                                             Text(result.project)
                                                 .shioriFont(.caption)
@@ -122,7 +122,7 @@ struct SessionSearchView: View {
         }
         .shadow(color: .black.opacity(0.22), radius: 20, y: 8)
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("セッション検索")
+        .accessibilityLabel("Search Sessions")
         .onAppear { resetHighlight(in: results) }
         .onChange(of: query) { resetHighlight(in: results) }
         .onChange(of: results.map(\.id)) { _, ids in

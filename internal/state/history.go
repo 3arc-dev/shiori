@@ -83,14 +83,14 @@ type Diagnostic struct {
 
 func (d Diagnostic) Error() string {
 	if d.Seq == 0 {
-		return fmt.Sprintf("履歴 %s: %s", d.MachineID, d.Reason)
+		return fmt.Sprintf("History %s: %s", d.MachineID, d.Reason)
 	}
-	return fmt.Sprintf("履歴 %s #%020d: %s", d.MachineID, d.Seq, d.Reason)
+	return fmt.Sprintf("History %s #%020d: %s", d.MachineID, d.Seq, d.Reason)
 }
 
 var seqPattern = regexp.MustCompile(`^[0-9]{20}\.json$`)
 var conflictPattern = regexp.MustCompile(`^([0-9]{20})\..*sync-conflict-.*$`)
-var errInvalidHistory = errors.New("不正な履歴または状態遷移")
+var errInvalidHistory = errors.New("Invalid history or state transition")
 
 func fileName(seq uint64) string { return fmt.Sprintf("%020d.json", seq) }
 
@@ -109,7 +109,7 @@ func (tx *Tx) loadHistory() error {
 		if dir.IsDir() && domain.ValidMachineID(dir.Name()) {
 			tx.loadMachine(root, dir.Name(), false)
 		} else {
-			tx.Diagnostics = append(tx.Diagnostics, Diagnostic{MachineID: dir.Name(), Reason: "履歴ルートに想定外のエントリがあります"})
+			tx.Diagnostics = append(tx.Diagnostics, Diagnostic{MachineID: dir.Name(), Reason: "Unexpected entry in the history root"})
 		}
 	}
 	return nil
@@ -129,12 +129,12 @@ func (tx *Tx) loadMachine(root, machineID string, own bool) {
 		return
 	}
 	if err != nil || !info.IsDir() {
-		diagnose(0, "ディレクトリを確認できません", true)
+		diagnose(0, "Could not inspect the directory", true)
 		return
 	}
 	entries, err := os.ReadDir(dir)
 	if err != nil {
-		diagnose(0, "ディレクトリを読めません", true)
+		diagnose(0, "Could not read the directory", true)
 		return
 	}
 	files := map[uint64]string{}
@@ -153,7 +153,7 @@ func (tx *Tx) loadMachine(root, machineID string, own bool) {
 		case seqPattern.MatchString(name):
 			seq, err := strconv.ParseUint(name[:20], 10, 64)
 			if err != nil || seq == 0 {
-				diagnose(0, "無効な連番ファイル", true)
+				diagnose(0, "Invalid sequence file", true)
 				continue
 			}
 			addSeq(seq)
@@ -164,21 +164,21 @@ func (tx *Tx) loadMachine(root, machineID string, own bool) {
 				addSeq(seq)
 				conflicts[seq] = true
 			} else {
-				diagnose(0, "連番不明の競合ファイル", true)
+				diagnose(0, "Conflicting file with an unknown sequence number", true)
 			}
 		default:
-			diagnose(0, "履歴外のファイルを検出しました", false)
+			diagnose(0, "Found a file outside the history sequence", false)
 		}
 	}
 	sort.Slice(seqs, func(i, j int) bool { return seqs[i] < seqs[j] })
 	for index, seq := range seqs {
 		expected := uint64(index) + 1
 		if seq != expected {
-			diagnose(expected, "履歴の欠番", true)
+			diagnose(expected, "Missing history sequence number", true)
 			return
 		}
 		if conflicts[seq] {
-			diagnose(seq, "履歴の連番が競合しています", true)
+			diagnose(seq, "Conflicting history sequence numbers", true)
 			return
 		}
 		if ok, reason := tx.applySeqFile(dir, machineID, seq, files[seq], own); !ok {
@@ -198,18 +198,18 @@ func (tx *Tx) loadMachine(root, machineID string, own bool) {
 func (tx *Tx) applySeqFile(dir, machineID string, seq uint64, name string, own bool) (bool, string) {
 	var item batch
 	if err := readJSON(filepath.Join(dir, name), &item, true); err != nil {
-		return false, "履歴の JSON が不正です"
+		return false, "Invalid history JSON"
 	}
 	if item.Version != version {
-		return false, "未対応の履歴バージョン"
+		return false, "Unsupported history version"
 	}
 	if !own && domain.ValidID(item.ThreadID) && tx.history[item.ThreadID].thread.ID == "" {
 		if _, err := os.Lstat(tx.localFile(item.ThreadID)); !errors.Is(err, os.ErrNotExist) {
-			return false, "ローカル下書きとスレッド ID が競合しています"
+			return false, "Thread ID conflicts with a local draft"
 		}
 	}
 	if item.Seq != seq || item.MachineID != machineID || tx.apply(item) != nil {
-		return false, "履歴の識別子・スキーマ・状態遷移が不正です"
+		return false, "Invalid history identifier, schema, or state transition"
 	}
 	return true, ""
 }
@@ -361,7 +361,7 @@ func (h *historyThread) applyChange(item batch, c change) error {
 		}
 		resetAt := c.Finish.ResetAt
 		if c.Finish.Status == "error" {
-			// 種別が無い古い履歴スレッドとの互換性: イベントから補完し、無ければ unknown。
+			// For older threads without an error kind, infer it from the events or use unknown.
 			if kind == "" || errMsg == "" || resetAt == "" {
 				for i := len(last.Events) - 1; i >= 0; i-- {
 					ev := last.Events[i]

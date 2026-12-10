@@ -10,7 +10,7 @@ import (
 	"github.com/3arc-dev/shiori/internal/domain"
 )
 
-// 最新 5 セッションか 24 時間以内の更新のどちらかを満たすスレッドだけを残す。
+// Keep the newest five threads and any thread updated in the past 24 hours.
 func TestAutoArchiveKeepsFiveNewestOrRecent(t *testing.T) {
 	s := newTestStore(t)
 	now := time.Now()
@@ -22,12 +22,12 @@ func TestAutoArchiveKeepsFiveNewestOrRecent(t *testing.T) {
 	}
 
 	var idsA []string
-	// cwd A: 新しい順に 7 件（1 時間前が最新）。t1〜t5 は最新 5 件、t6 は 24 時間以内なので残す。
+	// Directory A has seven threads, newest first. Keep t1–t5 and the recently updated t6.
 	for _, age := range []int{1, 2, 3, 4, 5, 23, 49} {
 		id, _ := makeDraftAt(t, s, cwdA, now.Add(-time.Duration(age)*time.Hour))
 		idsA = append(idsA, id)
 	}
-	// cwd B: 6 件すべて 24 時間超だが、各グループの最新 5 件は残す。
+	// All six threads in directory B are over 24 hours old. Keep its newest five.
 	var idsB []string
 	for _, age := range []int{30, 32, 34, 36, 38, 40} {
 		id, _ := makeDraftAt(t, s, cwdB, now.Add(-time.Duration(age)*time.Hour))
@@ -48,8 +48,8 @@ func TestAutoArchiveKeepsFiveNewestOrRecent(t *testing.T) {
 	assertArchived(t, s, idsB[5], true)
 }
 
-// 実行中と既にアーカイブ済みのスレッドは対象外。読み取り専用（他マシン）の
-// スレッドは書き込まず、AutoArchive 全体も失敗させない。
+// Skip running and previously archived threads. Leave threads owned by another
+// machine untouched and let AutoArchive continue.
 func TestAutoArchiveSkipsRunningArchivedAndReadOnly(t *testing.T) {
 	s := newTestStore(t)
 	now := time.Now()

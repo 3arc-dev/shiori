@@ -19,17 +19,17 @@ export function buildCodexCommand(
 ): CommandSpec {
   const bin = env.SHIORI_CODEX_BIN || "codex";
   if (thread.model !== null && thread.model !== undefined && !isSafeModel(thread.model)) {
-    throw new Error("model が不正です");
+    throw new Error("Invalid model");
   }
   if (thread.effort !== null && thread.effort !== undefined && !isEffortLevel(thread.effort)) {
-    throw new Error("effort が不正です");
+    throw new Error("Invalid effort");
   }
   if (
     thread.providerSessionId !== null &&
     thread.providerSessionId !== undefined &&
     !isProviderSessionId("codex", thread.providerSessionId)
   ) {
-    throw new Error("providerSessionId が不正です");
+    throw new Error("Invalid providerSessionId");
   }
   const args = thread.providerSessionId
     ? ["exec", "resume", "--json"]
@@ -61,13 +61,13 @@ export function buildPiCommand(
   env: ProviderEnv = process.env,
 ): CommandSpec {
   if (thread.model !== null && thread.model !== undefined && !isSafeModel(thread.model)) {
-    throw new Error("model が不正です");
+    throw new Error("Invalid model");
   }
   if (thread.effort !== null && thread.effort !== undefined && !isEffortLevel(thread.effort)) {
-    throw new Error("effort が不正です");
+    throw new Error("Invalid effort");
   }
   if (!isProviderSessionId("pi", sessionId)) {
-    throw new Error("providerSessionId が不正です");
+    throw new Error("Invalid providerSessionId");
   }
   const args = ["--mode", "json", "-p"];
   if (thread.model) args.push("--model", thread.model);
@@ -151,7 +151,7 @@ export function buildAgyCommand(
   };
 }
 
-// オプションを限定し、パスを取る引数を曖昧にしない。
+// Restrict options so arguments that accept paths are unambiguous.
 const FILE_READ_FLAGS = new Map([
   ["ls", /^-[1AaCcdFfghiklmnopqrsStux]+$/],
   ["cat", /^-[bEnnstuv]+$/],
@@ -362,7 +362,7 @@ export function parseCodexLine(line: string, context: ParseContext): ParseResult
             ? value.message
             : typeof error?.message === "string"
               ? error.message
-              : "codex でエラーが発生しました",
+              : "Codex reported an error",
       },
     });
     return result;

@@ -87,10 +87,10 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
         try Data("package preview".utf8).write(to: file)
         defer { try? FileManager.default.removeItem(at: file) }
         let thread = ThreadItem(
-            id: "file-preview", title: "ファイルプレビュー", provider: .codex,
+            id: "file-preview", title: "File preview", provider: .codex,
             cwd: file.deletingLastPathComponent().path, createdAt: "", updatedAt: "", status: .idle,
-            turns: [TurnItem(id: "turn", prompt: "メモを見せて", sentAt: "", events: [
-                AgentEventItem(type: "text", text: "[メモ](\(file.lastPathComponent))"),
+            turns: [TurnItem(id: "turn", prompt: "Show me the notes", sentAt: "", events: [
+                AgentEventItem(type: "text", text: "[Notes](\(file.lastPathComponent))"),
             ], status: "completed")]
         )
         let store = makeTestStore(thread: thread)
@@ -121,19 +121,19 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
         XCTAssertTrue(editor.isEditable)
     }
 
-    // MARK: - 2A Condition 1: 同一ターンの状態遷移（本文なし → 初回表示 → 折り返す追記 → 完了）
+    // MARK: - 2A Condition 1: Turn progresses from empty to first text, wrapped updates, and completion
 
     func testPhase2A_SameTurnLifecycleUpdatesLinkTextViewWithoutClipping() throws {
         let initialTurn = TurnItem(
             id: "turn-1",
-            prompt: "状態を教えてください",
+            prompt: "Give me a status update",
             sentAt: "2026-12-03T10:00:00Z",
             events: [AgentEventItem(type: "status", status: "running")],
             status: "running"
         )
         var thread = ThreadItem(
             id: "thread-lifecycle",
-            title: "遷移テスト",
+            title: "Turn transitions",
             provider: .codex,
             cwd: "/tmp/repo",
             createdAt: "2026-12-03T10:00:00Z",
@@ -145,13 +145,13 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
         let (window, hosting) = makeHostedWindow(rootView: ContentView(store: store))
         defer { window.close() }
 
-        // 1. 本文なし
+        // 1. No response text
         XCTAssertTrue(allDescendants(of: LinkTextView.self, in: hosting).isEmpty)
 
-        // 2. 初回表示
+        // 2. First response text
         thread.turns[0].events = [
             AgentEventItem(type: "status", status: "running"),
-            AgentEventItem(type: "text", text: "初回の一文です。"),
+            AgentEventItem(type: "text", text: "This is the first sentence."),
         ]
         thread.updatedAt = "2026-12-03T10:00:01Z"
         store.selectedThread = thread
@@ -162,13 +162,15 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
         let firstViews = allDescendants(of: LinkTextView.self, in: hosting)
         XCTAssertEqual(firstViews.count, 1)
         let firstView = try XCTUnwrap(firstViews.first)
-        XCTAssertEqual(firstView.string, "初回の一文です。")
+        XCTAssertEqual(firstView.string, "This is the first sentence.")
         let initialHeight = firstView.frame.height
         XCTAssertGreaterThan(initialHeight, 0)
         XCTAssertGreaterThanOrEqual(initialHeight + 1, usedTextHeight(of: firstView))
 
-        // 3. 折り返す追記（同一 LinkTextView が再利用され高さが伸びる）
-        let longAppend = String(repeating: "折り返しが発生する長い追記テキストをここに追加します。", count: 14)
+        // 3. Appended text wraps and increases the height of the existing LinkTextView
+        // Use Japanese text to exercise CJK line breaking in streamed updates.
+        let japaneseAppend = "\u{6298}\u{308A}\u{8FD4}\u{3057}\u{304C}\u{767A}\u{751F}\u{3059}\u{308B}\u{9577}\u{3044}\u{8FFD}\u{8A18}\u{30C6}\u{30AD}\u{30B9}\u{30C8}\u{3092}\u{3053}\u{3053}\u{306B}\u{8FFD}\u{52A0}\u{3057}\u{307E}\u{3059}\u{3002}"
+        let longAppend = String(repeating: japaneseAppend, count: 14)
         thread.turns[0].events.append(AgentEventItem(type: "text", text: longAppend))
         thread.updatedAt = "2026-12-03T10:00:02Z"
         store.selectedThread = thread
@@ -179,14 +181,14 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
         let appendedViews = allDescendants(of: LinkTextView.self, in: hosting)
         XCTAssertEqual(appendedViews.count, 1)
         let appendedView = try XCTUnwrap(appendedViews.first)
-        XCTAssertTrue(appendedView === firstView, "同一ターンの追記で LinkTextView が再生成されないこと")
-        XCTAssertEqual(appendedView.string, "初回の一文です。" + longAppend)
+        XCTAssertTrue(appendedView === firstView, "Appending to the same turn should reuse the LinkTextView")
+        XCTAssertEqual(appendedView.string, "This is the first sentence." + longAppend)
         let appendedHeight = appendedView.frame.height
         XCTAssertGreaterThan(appendedHeight, initialHeight + 20)
         XCTAssertGreaterThanOrEqual(appendedHeight + 1, usedTextHeight(of: appendedView))
 
-        // 4. 完了
-        thread.turns[0].events.append(AgentEventItem(type: "text", text: "\n\nすべての作業が完了しました。"))
+        // 4. Turn completed
+        thread.turns[0].events.append(AgentEventItem(type: "text", text: "\n\nAll work is complete."))
         thread.turns[0].events.append(AgentEventItem(type: "status", status: "idle"))
         thread.turns[0].status = "completed"
         thread.status = .idle
@@ -198,18 +200,18 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
 
         let finalView = try XCTUnwrap(allDescendants(of: LinkTextView.self, in: hosting).first)
         XCTAssertTrue(finalView === firstView)
-        XCTAssertTrue(finalView.string.hasSuffix("すべての作業が完了しました。"))
+        XCTAssertTrue(finalView.string.hasSuffix("All work is complete."))
         XCTAssertGreaterThan(finalView.frame.height, appendedHeight)
         XCTAssertGreaterThanOrEqual(finalView.frame.height + 1, usedTextHeight(of: finalView))
     }
 
-    // MARK: - 2A Condition 2: 追記前後の選択維持とリンクホバー再評価
+    // MARK: - 2A Condition 2: Selection and link hover after text updates
 
     func testPhase2A_SelectionPreservedAcrossAppendsAndHoverReevaluated() throws {
-        // Part A: 実 AppStore + ContentView 経由の追記で選択範囲が維持される
+        // Part A: Appending text through AppStore and ContentView preserves the selection
         var thread = ThreadItem(
             id: "thread-selection",
-            title: "選択維持テスト",
+            title: "Selection persistence",
             provider: .codex,
             cwd: "/tmp/repo",
             createdAt: "2026-12-03T10:00:00Z",
@@ -218,10 +220,10 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
             turns: [
                 TurnItem(
                     id: "turn-sel",
-                    prompt: "調査して",
+                    prompt: "Investigate",
                     sentAt: "2026-12-03T10:00:00Z",
                     events: [
-                        AgentEventItem(type: "text", text: "重要な調査結果の抜粋です。続きを待っています。"),
+                        AgentEventItem(type: "text", text: "Key findings from the investigation. More to come."),
                     ],
                     status: "running"
                 ),
@@ -232,14 +234,14 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
         defer { window.close() }
 
         let textView = try XCTUnwrap(allDescendants(of: LinkTextView.self, in: hosting).first)
-        let targetSubstr = "重要な調査結果の抜粋"
+        let targetSubstr = "Key findings from the investigation"
         let range = NSRange(try XCTUnwrap(textView.string.range(of: targetSubstr)), in: textView.string)
         textView.setSelectedRange(range)
         XCTAssertEqual(textView.selectedRange(), range)
         XCTAssertEqual(textView.accessibilitySelectedText(), targetSubstr)
 
-        // 末尾へ追記（ポーリング更新）
-        thread.turns[0].events.append(AgentEventItem(type: "text", text: "\n\nさらに追記された段落です。"))
+        // Append text through a polling update.
+        thread.turns[0].events.append(AgentEventItem(type: "text", text: "\n\nAnother paragraph was appended."))
         thread.updatedAt = "2026-12-03T10:00:01Z"
         store.selectedThread = thread
         store.threads = [thread]
@@ -248,12 +250,12 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
 
         let updatedView = try XCTUnwrap(allDescendants(of: LinkTextView.self, in: hosting).first)
         XCTAssertTrue(updatedView === textView)
-        XCTAssertEqual(updatedView.selectedRange(), range, "追記後も同一テキスト上の選択範囲を維持すること")
+        XCTAssertEqual(updatedView.selectedRange(), range, "Appending text should preserve the selection")
         XCTAssertEqual(updatedView.accessibilitySelectedText(), targetSubstr)
 
-        // 選択箇所のテキスト自体が別テキストに書き換わった場合は選択が外れる
+        // Replacing the selected text clears the selection.
         thread.turns[0].events = [
-            AgentEventItem(type: "text", text: "まったく異なる内容に差し替わりました。"),
+            AgentEventItem(type: "text", text: "The response has been replaced."),
         ]
         thread.updatedAt = "2026-12-03T10:00:02Z"
         store.selectedThread = thread
@@ -262,7 +264,7 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
         pumpRunLoop()
         XCTAssertEqual(updatedView.selectedRange().length, 0)
 
-        // Part B: LinkTextView 単体のホバー再評価（維持・キャンセル・切替）
+        // Part B: LinkTextView hover can stay active, cancel, or move to another link
         let hoverView = makeLinkTextView()
         let hoverWindow = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 480, height: 240),
@@ -273,11 +275,11 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
         hoverWindow.isReleasedWhenClosed = false
         hoverView.frame = NSRect(x: 0, y: 0, width: 480, height: 200)
         hoverWindow.contentView = hoverView
-        // 再評価パスは .activeInKeyWindow と同じ条件を適用するため、テストではキーウィンドウ状態を強制する
+        // Force the window to act as the key window so hover reevaluation meets the .activeInKeyWindow condition.
         hoverView.keyWindowOverrideForTesting = true
         defer { hoverWindow.close() }
 
-        let firstAttr = markdownAttributedText("[LinkA](https://example.com/a) の説明です。", cwd: "/tmp", fontSize: 13)
+        let firstAttr = markdownAttributedText("[LinkA](https://example.com/a) has an explanation.", cwd: "/tmp", fontSize: 13)
         hoverView.applyAttributedText(firstAttr)
         let linkARange = NSRange(try XCTUnwrap(hoverView.string.range(of: "LinkA")), in: hoverView.string)
         let linkARect = try XCTUnwrap(hoverView.linkRect(at: linkARange.location))
@@ -288,9 +290,9 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
         XCTAssertEqual(hoverView.hoveredURL, URL(string: "https://example.com/a"))
         XCTAssertTrue(hoverView.hasActiveHoverTaskForTesting)
 
-        // 末尾追記してもマウスは LinkA 上にとどまる → ホバー維持
+        // Appending text leaves the pointer over LinkA and preserves the hover.
         let appendedAttr = markdownAttributedText(
-            "[LinkA](https://example.com/a) の説明です。\n\n後ろに追記しました。",
+            "[LinkA](https://example.com/a) has an explanation.\n\nText was appended.",
             cwd: "/tmp",
             fontSize: 13
         )
@@ -298,9 +300,9 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
         XCTAssertEqual(hoverView.hoveredURL, URL(string: "https://example.com/a"))
         XCTAssertTrue(hoverView.hasActiveHoverTaskForTesting)
 
-        // 先頭へ別テキストを挿入して元のマウス座標がリンク外になった → ホバーキャンセル
+        // Inserting text before the link moves it away from the pointer and cancels the hover.
         let shiftedAttr = markdownAttributedText(
-            "通常のテキストが先頭に入りました。\n\n[LinkA](https://example.com/a) は下に移動しました。",
+            "Plain text was inserted above.\n\n[LinkA](https://example.com/a) moved down.",
             cwd: "/tmp",
             fontSize: 13
         )
@@ -308,9 +310,9 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
         XCTAssertNil(hoverView.hoveredURL)
         XCTAssertFalse(hoverView.hasActiveHoverTaskForTesting)
 
-        // 元の座標に別リンク B が現れた → リンク B へホバー切替
+        // The hover switches to LinkB when it appears under the pointer.
         let replacedAttr = markdownAttributedText(
-            "[LinkB](https://example.com/b) に置き換わりました。",
+            "[LinkB](https://example.com/b) replaced the earlier link.",
             cwd: "/tmp",
             fontSize: 13
         )
@@ -320,18 +322,18 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
         hoverView.cancelHover()
     }
 
-    // MARK: - 2A Condition 3: 末尾追随と過去閲覧時のスクロール位置保持
+    // MARK: - 2A Condition 3: Following new text and preserving the position while reading earlier turns
 
     func testPhase2A_ScrollFollowsAtBottomAndPreservesPositionWhenScrolledUp() throws {
         let turns: [TurnItem] = (0..<10).map { i in
             TurnItem(
                 id: "turn-\(i)",
-                prompt: "質問 \(i)",
+                prompt: "Question \(i)",
                 sentAt: "2026-12-03T10:0\(i):00Z",
                 events: [
                     AgentEventItem(
                         type: "text",
-                        text: "ターン \(i) の回答です。\n\n" + String(repeating: "長い説明文の段落です。", count: 16)
+                        text: "Reply for turn \(i).\n\n" + String(repeating: "This is a long explanatory paragraph. ", count: 16)
                     ),
                 ],
                 status: i == 9 ? "running" : "completed"
@@ -339,7 +341,7 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
         }
         var thread = ThreadItem(
             id: "thread-scroll",
-            title: "スクロールテスト",
+            title: "Conversation scrolling",
             provider: .codex,
             cwd: "/tmp/repo",
             createdAt: "2026-12-03T10:00:00Z",
@@ -359,9 +361,9 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
         let docView = try XCTUnwrap(scrollView.documentView)
         XCTAssertGreaterThan(docView.frame.height, scrollView.contentView.bounds.height + 100)
 
-        // 末尾にいる状態で追記 → 末尾付近に追随する
+        // Appending text keeps the scroll view near the bottom when it is already there.
         thread.turns[9].events.append(
-            AgentEventItem(type: "text", text: "\n\n" + String(repeating: "末尾への長い追記テキストです。\n", count: 8))
+            AgentEventItem(type: "text", text: "\n\n" + String(repeating: "More text was added at the bottom.\n", count: 8))
         )
         thread.updatedAt = "2026-12-03T10:10:01Z"
         store.selectedThread = thread
@@ -370,16 +372,16 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
         pumpRunLoop(seconds: 0.25)
 
         let distanceFromBottomAfterFollow = docView.frame.maxY - scrollView.contentView.bounds.maxY
-        XCTAssertLessThanOrEqual(distanceFromBottomAfterFollow, 8, "末尾にいる間は追記に追随すること")
+        XCTAssertLessThanOrEqual(distanceFromBottomAfterFollow, 8, "New text should remain visible while scrolled to the bottom")
 
-        // 末尾の近くでも、上へ戻った位置を回答の更新で動かさない。
+        // Preserve the position when the reader scrolls up, even near the bottom.
         let nearBottomY = docView.frame.maxY - scrollView.contentView.bounds.height - 45
         scrollView.contentView.scroll(to: NSPoint(x: 0, y: nearBottomY))
         scrollView.reflectScrolledClipView(scrollView.contentView)
         pumpRunLoop(seconds: 0.2)
         let nearBottomOriginY = scrollView.contentView.bounds.origin.y
         thread.turns[9].events.append(
-            AgentEventItem(type: "text", text: "\n\n" + String(repeating: "閲覧中の追記テキストです。\n", count: 8))
+            AgentEventItem(type: "text", text: "\n\n" + String(repeating: "More text arrived while reading.\n", count: 8))
         )
         store.selectedThread = thread
         store.threads = [thread]
@@ -387,7 +389,7 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
         pumpRunLoop(seconds: 0.25)
         XCTAssertEqual(scrollView.contentView.bounds.origin.y, nearBottomOriginY, accuracy: 20)
 
-        // 先頭へスクロールして過去を読む状態にする
+        // Scroll to the top to read earlier turns.
         scrollView.contentView.scroll(to: NSPoint(x: 0, y: 0))
         scrollView.reflectScrolledClipView(scrollView.contentView)
         window.layoutIfNeeded()
@@ -396,9 +398,9 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
         let savedOriginY = scrollView.contentView.bounds.origin.y
         XCTAssertLessThan(savedOriginY, 100)
 
-        // 過去を読んでいる間に最終ターンへさらに追記 → 末尾へ飛ばず過去位置を維持
+        // Appending to the final turn preserves the position while the reader is reviewing earlier turns.
         thread.turns[9].events.append(
-            AgentEventItem(type: "text", text: "\n\n" + String(repeating: "さらに追記されたメッセージです。\n", count: 8))
+            AgentEventItem(type: "text", text: "\n\n" + String(repeating: "Another message was appended.\n", count: 8))
         )
         thread.updatedAt = "2026-12-03T10:10:02Z"
         store.selectedThread = thread
@@ -407,14 +409,14 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
         pumpRunLoop(seconds: 0.25)
 
         let afterOriginY = scrollView.contentView.bounds.origin.y
-        XCTAssertLessThan(abs(afterOriginY - savedOriginY), 40, "過去閲覧中はスクロール位置を保持すること")
+        XCTAssertLessThan(abs(afterOriginY - savedOriginY), 40, "Preserve the reading position on earlier turns")
         let distanceFromBottomWhileReading = docView.frame.maxY - scrollView.contentView.bounds.maxY
         XCTAssertGreaterThan(distanceFromBottomWhileReading, 120)
 
-        // キューなどから次のターンが始まっても閲覧位置に留まる。
+        // Keep the reading position when a new turn starts, including queued turns.
         thread.turns[9].status = "completed"
         thread.turns.append(TurnItem(
-            id: "queued-turn", prompt: "キューの指示", sentAt: "2026-12-03T10:10:03Z",
+            id: "queued-turn", prompt: "Queued instruction", sentAt: "2026-12-03T10:10:03Z",
             events: [], status: "running"
         ))
         store.selectedThread = thread
@@ -424,17 +426,17 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
 
         XCTAssertEqual(scrollView.contentView.bounds.origin.y, savedOriginY, accuracy: 40)
 
-        // 遅延描画が見積もりを更新した後の末尾までスクロールする。
+        // Scroll to the bottom after lazy rendering updates the estimated content height.
         for _ in 0..<2 {
             let bottomY = docView.frame.maxY - scrollView.contentView.bounds.height
             scrollView.contentView.scroll(to: NSPoint(x: 0, y: bottomY))
             scrollView.reflectScrolledClipView(scrollView.contentView)
             pumpRunLoop(seconds: 0.2)
         }
-        XCTAssertLessThanOrEqual(docView.frame.maxY - scrollView.contentView.bounds.maxY, 8, "次のターンの前に末尾へ戻っていること")
+        XCTAssertLessThanOrEqual(docView.frame.maxY - scrollView.contentView.bounds.maxY, 8, "The view should return to the bottom before the next turn")
         thread.turns[10].status = "completed"
         thread.turns.append(TurnItem(
-            id: "next-turn", prompt: "次の指示", sentAt: "2026-12-03T10:10:04Z",
+            id: "next-turn", prompt: "Next instruction", sentAt: "2026-12-03T10:10:04Z",
             events: [], status: "running"
         ))
         store.selectedThread = thread
@@ -451,11 +453,11 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
             let turns = (0..<turnCount).map { turnIndex in
                 let isLatest = turnIndex == turnCount - 1
                 let response = isLatest
-                    ? "\(id) の最新メッセージ"
-                    : String(repeating: "過去の回答です。\n", count: turnIndex < longResponseCount ? longResponseLines : 1)
+                    ? "Latest message for \(id)"
+                    : String(repeating: "Earlier reply.\n", count: turnIndex < longResponseCount ? longResponseLines : 1)
                 return TurnItem(
                     id: "turn-\(turnIndex)",
-                    prompt: "質問 \(turnIndex)",
+                    prompt: "Question \(turnIndex)",
                     sentAt: date,
                     events: [AgentEventItem(type: "text", text: response)],
                     status: isLatest ? "running" : "completed"
@@ -485,15 +487,15 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
             let clip = scrollView.contentView
             let renderedMessages = allDescendants(of: LinkTextView.self, in: clip)
             let message = try XCTUnwrap(
-                renderedMessages.first { $0.string == "\(thread.id) の最新メッセージ" },
-                "\(thread.id) の最新メッセージが描画されること"
+                renderedMessages.first { $0.string == "Latest message for \(thread.id)" },
+                "The latest message for \(thread.id) should render"
             )
             let messageFrame = message.convert(message.bounds, to: clip)
-            XCTAssertTrue(clip.bounds.intersects(messageFrame), "\(thread.id) を開くと最新メッセージが画面内に表示されること")
+            XCTAssertTrue(clip.bounds.intersects(messageFrame), "Opening \(thread.id) should show its latest message in the viewport")
         }
     }
 
-    // MARK: - 2A Condition 4: 画面外スクロールからの再表示・ウィンドウ幅変更・文字サイズ変更
+    // MARK: - 2A Condition 4: Redisplay after scrolling and reflow after resizing or font changes
 
     func testPhase2A_OffscreenReappearWidthResizeAndFontSizeChangeKeepHeightIntact() throws {
         let previousFontSize = UserDefaults.standard.object(forKey: "fontSize")
@@ -506,27 +508,29 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
             }
         }
 
-        let targetMarker = "ターゲット末尾ターンの全文テスト文字列"
-        let longBody = targetMarker + "\n\n" + String(repeating: "折り返しと高さ計算を検証するための十分な長さを持つ日本語テキストです。", count: 10)
+        let targetMarker = "\u{30BF}\u{30FC}\u{30B2}\u{30C3}\u{30C8}\u{672B}\u{5C3E}\u{30BF}\u{30FC}\u{30F3}\u{306E}\u{5168}\u{6587}\u{30C6}\u{30B9}\u{30C8}\u{6587}\u{5B57}\u{5217}"
+        // Keep the Japanese paragraph to exercise CJK wrapping at each width.
+        let japaneseParagraph = "\u{6298}\u{308A}\u{8FD4}\u{3057}\u{3068}\u{9AD8}\u{3055}\u{8A08}\u{7B97}\u{3092}\u{691C}\u{8A3C}\u{3059}\u{308B}\u{305F}\u{3081}\u{306E}\u{5341}\u{5206}\u{306A}\u{9577}\u{3055}\u{3092}\u{6301}\u{3064}\u{65E5}\u{672C}\u{8A9E}\u{30C6}\u{30AD}\u{30B9}\u{30C8}\u{3067}\u{3059}\u{3002}"
+        let longBody = targetMarker + "\n\n" + String(repeating: japaneseParagraph, count: 10)
         var turns: [TurnItem] = (0..<8).map { i in
             TurnItem(
                 id: "hist-\(i)",
-                prompt: "履歴 \(i)",
+                prompt: "Earlier turn \(i)",
                 sentAt: "2026-12-03T09:0\(i):00Z",
-                events: [AgentEventItem(type: "text", text: String(repeating: "履歴ターン \(i) の本文。", count: 16))],
+                events: [AgentEventItem(type: "text", text: String(repeating: "Response for earlier turn \(i).", count: 16))],
                 status: "completed"
             )
         }
         turns.append(TurnItem(
             id: "target-turn",
-            prompt: "最後の質問",
+            prompt: "Final question",
             sentAt: "2026-12-03T09:50:00Z",
             events: [AgentEventItem(type: "text", text: longBody)],
             status: "completed"
         ))
         let thread = ThreadItem(
             id: "thread-layout",
-            title: "再レイアウトテスト",
+            title: "Conversation reflow",
             provider: .codex,
             cwd: "/tmp/repo",
             createdAt: "2026-12-03T09:00:00Z",
@@ -545,7 +549,7 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
         let scrollView = try XCTUnwrap(conversationScrollView(in: hosting))
         let docView = try XCTUnwrap(scrollView.documentView)
 
-        // 1. 先頭へスクロール（末尾ターンを画面外へ）→ 再び末尾へスクロールして再表示
+        // 1. Scroll to the top to move the final turn offscreen, then scroll back to redisplay it.
         scrollView.contentView.scroll(to: NSPoint(x: 0, y: 0))
         scrollView.reflectScrolledClipView(scrollView.contentView)
         pumpRunLoop(seconds: 0.15)
@@ -559,13 +563,13 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
         let findTargetView: () -> LinkTextView? = {
             self.allDescendants(of: LinkTextView.self, in: hosting).first { $0.string.contains(targetMarker) }
         }
-        let wideView = try XCTUnwrap(findTargetView(), "画面外スクロール後に末尾ターンが再表示されること")
+        let wideView = try XCTUnwrap(findTargetView(), "The final turn should render after scrolling back to it")
         XCTAssertTrue(wideView.string.contains(targetMarker))
-        XCTAssertTrue(wideView.string.contains("折り返しと高さ計算を検証するための十分な長さを持つ日本語テキストです。"))
+        XCTAssertTrue(wideView.string.contains(japaneseParagraph))
         let wideHeight = wideView.frame.height
         XCTAssertGreaterThanOrEqual(wideHeight + 1, usedTextHeight(of: wideView))
 
-        // 2. ウィンドウ幅を狭める（minWidth 820 以上）→ 折り返しが増えて高さが伸び、欠けない
+        // 2. Narrow the window to increase wrapping and height without clipping (minimum width 820).
         window.setContentSize(NSSize(width: 840, height: 560))
         pumpRunLoop(seconds: 0.25)
         window.layoutIfNeeded()
@@ -573,10 +577,10 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
 
         let narrowView = try XCTUnwrap(findTargetView())
         let narrowHeight = narrowView.frame.height
-        XCTAssertGreaterThan(narrowHeight, wideHeight, "幅を狭めると折り返しにより高さが増えること (wide=\(wideHeight), narrow=\(narrowHeight), used=\(usedTextHeight(of: narrowView)))")
+        XCTAssertGreaterThan(narrowHeight, wideHeight, "A narrower window should wrap the text into a taller view (wide=\(wideHeight), narrow=\(narrowHeight), used=\(usedTextHeight(of: narrowView)))")
         XCTAssertGreaterThanOrEqual(narrowHeight + 1, usedTextHeight(of: narrowView))
 
-        // 幅を元に戻す（ContentView の NavigationSplitView に加え、幅 760 -> 420 -> 760 の純 ScrollView+LazyVStack 経路でも伸縮を検証）
+        // Restore the original width. Also resize a standalone ScrollView and LazyVStack from 760 to 420 and back.
         window.setContentSize(NSSize(width: 1180, height: 560))
         window.layoutIfNeeded()
         pumpRunLoop(seconds: 0.25)
@@ -584,7 +588,7 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
         let restoredView = try XCTUnwrap(findTargetView())
         XCTAssertGreaterThanOrEqual(restoredView.frame.height + 1, usedTextHeight(of: restoredView))
 
-        // 3. 文字サイズを変更（13pt → 18pt）→ 高さが増え、欠けない
+        // 3. Increase the font size from 13 pt to 18 pt to grow the view without clipping.
         let baseHeight = restoredView.frame.height
         UserDefaults.standard.set(18.0, forKey: "fontSize")
         pumpRunLoop(seconds: 0.2)
@@ -592,10 +596,10 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
         pumpRunLoop(seconds: 0.1)
 
         let largeFontView = try XCTUnwrap(findTargetView())
-        XCTAssertGreaterThan(largeFontView.frame.height, baseHeight + 10, "文字サイズ変更で高さが増えること")
+        XCTAssertGreaterThan(largeFontView.frame.height, baseHeight + 10, "A larger font should increase the height")
         XCTAssertGreaterThanOrEqual(largeFontView.frame.height + 1, usedTextHeight(of: largeFontView))
 
-        // 4. 純 ScrollView + LazyVStack + TurnCardView で幅の縮小・拡大の双方向を厳密検証
+        // 4. Check narrowing and widening in a standalone ScrollView with a LazyVStack and TurnCardView.
         UserDefaults.standard.set(13.0, forKey: "fontSize")
         let resizeRoot = ScrollView {
             LazyVStack(alignment: .leading, spacing: 16) {
@@ -621,7 +625,7 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
         resizeWindow.layoutIfNeeded()
         let rNarrow = try XCTUnwrap(findResizeTarget())
         let rNarrowHeight = rNarrow.frame.height
-        XCTAssertGreaterThan(rNarrowHeight, rWideHeight + 20, "幅縮小で高さが増えること")
+        XCTAssertGreaterThan(rNarrowHeight, rWideHeight + 20, "Narrowing the view should increase its height")
         XCTAssertGreaterThanOrEqual(rNarrowHeight + 1, usedTextHeight(of: rNarrow))
 
         resizeWindow.setContentSize(NSSize(width: 760, height: 520))
@@ -634,12 +638,12 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
         XCTAssertLessThan(
             rExpanded.frame.height,
             rNarrowHeight - 20,
-            "幅拡大で高さが元に戻ること hosting=\(resizeHosting.frame.size) scrollDoc=\(String(describing: rScroll?.documentView?.frame.size)) rWideH=\(rWideHeight) rNarrowH=\(rNarrowHeight) rExpanded=\(rExpanded.frame.size) container=\(String(describing: rExpanded.textContainer?.containerSize)) tracksW=\(String(describing: rExpanded.textContainer?.widthTracksTextView)) maxSize=\(rExpanded.maxSize) direct728=\(String(describing: sizeWideDirect))"
+            "Widening the view should restore its original height hosting=\(resizeHosting.frame.size) scrollDoc=\(String(describing: rScroll?.documentView?.frame.size)) rWideH=\(rWideHeight) rNarrowH=\(rNarrowHeight) rExpanded=\(rExpanded.frame.size) container=\(String(describing: rExpanded.textContainer?.containerSize)) tracksW=\(String(describing: rExpanded.textContainer?.widthTracksTextView)) maxSize=\(rExpanded.maxSize) direct728=\(String(describing: sizeWideDirect))"
         )
         XCTAssertGreaterThanOrEqual(rExpanded.frame.height + 1, usedTextHeight(of: rExpanded))
     }
 
-    // MARK: - 2A Condition 5: ポーリング更新・追記中に展開済みのツール・アクティビティが閉じない
+    // MARK: - 2A Condition 5: Activity and tool details stay open through polling updates
 
     func testPhase2A_ExpandedActivityAndToolRemainOpenAcrossPollingUpdates() throws {
         let tool1 = AgentEventItem(
@@ -651,7 +655,7 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
         )
         var thread = ThreadItem(
             id: "thread-disclosure",
-            title: "展開維持テスト",
+            title: "Disclosure state persistence",
             provider: .codex,
             cwd: "/tmp/repo",
             createdAt: "2026-12-03T10:00:00Z",
@@ -660,11 +664,11 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
             turns: [
                 TurnItem(
                     id: "turn-disc",
-                    prompt: "テスト実行して",
+                    prompt: "Run the tests",
                     sentAt: "2026-12-03T10:00:00Z",
                     events: [
                         tool1,
-                        AgentEventItem(type: "text", text: "テストを実行しています。"),
+                        AgentEventItem(type: "text", text: "Running the tests."),
                     ],
                     status: "running"
                 ),
@@ -679,27 +683,27 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
 
         let answerView = try XCTUnwrap(allDescendants(of: LinkTextView.self, in: hosting).first)
 
-        // 初期状態では閉じている
+        // The activity starts collapsed.
         XCTAssertEqual(driver.isExpanded("activity:turn-disc"), false)
 
-        // アクティビティを展開する
+        // Expand the activity.
         XCTAssertTrue(driver.toggle("activity:turn-disc"))
         pumpRunLoop(seconds: 0.15)
         window.layoutIfNeeded()
         XCTAssertEqual(driver.isExpanded("activity:turn-disc"), true)
         XCTAssertEqual(driver.isExpanded("tool:turn-disc:0"), false)
 
-        // ツール行を展開する
+        // Expand the tool row.
         XCTAssertTrue(driver.toggle("tool:turn-disc:0"))
         pumpRunLoop(seconds: 0.15)
         window.layoutIfNeeded()
         XCTAssertEqual(driver.isExpanded("tool:turn-disc:0"), true)
         let expandedAnswerY = answerView.convert(answerView.bounds, to: nil).maxY
 
-        // ポーリング更新 1: 出力更新とテキスト追記
+        // First poll updates tool output and appends response text.
         thread.turns[0].events[0].output = .string("running initial step\nall passed")
         thread.turns[0].events[0].status = "completed"
-        thread.turns[0].events.append(AgentEventItem(type: "text", text: "\n追記 1: 完了に近づいています。"))
+        thread.turns[0].events.append(AgentEventItem(type: "text", text: "\nUpdate 1: Almost done."))
         thread.updatedAt = "2026-12-03T10:00:01Z"
         store.selectedThread = thread
         store.threads = [thread]
@@ -707,14 +711,14 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
         window.layoutIfNeeded()
         pumpRunLoop(seconds: 0.1)
 
-        // ポーリング更新 2: 2 つ目のツール追加とさらに追記
+        // Second poll adds a tool and appends more response text.
         thread.turns[0].events.append(AgentEventItem(
             type: "tool",
             name: "read_file",
             input: .object(["path": .string("README.md")]),
             status: "completed"
         ))
-        thread.turns[0].events.append(AgentEventItem(type: "text", text: "\n追記 2: 確認完了。"))
+        thread.turns[0].events.append(AgentEventItem(type: "text", text: "\nUpdate 2: Verification complete."))
         thread.updatedAt = "2026-12-03T10:00:02Z"
         store.selectedThread = thread
         store.threads = [thread]
@@ -722,18 +726,18 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
         window.layoutIfNeeded()
         pumpRunLoop(seconds: 0.1)
 
-        // 更新後もアクティビティと展開済みツールの状態が閉じず、2 件目のツール行もマウントされていること
-        XCTAssertEqual(driver.isExpanded("activity:turn-disc"), true, "ポーリング更新後もアクティビティが閉じないこと")
-        XCTAssertEqual(driver.isExpanded("tool:turn-disc:0"), true, "ポーリング更新後も展開済みツールが閉じないこと")
-        XCTAssertEqual(driver.isExpanded("tool:turn-disc:1"), false, "追加された 2 件目のツール行が描画されていること")
+        // Activity and tool details stay expanded, and the second tool row is mounted.
+        XCTAssertEqual(driver.isExpanded("activity:turn-disc"), true, "Activity should stay expanded after polling")
+        XCTAssertEqual(driver.isExpanded("tool:turn-disc:0"), true, "The first tool should stay expanded after polling")
+        XCTAssertEqual(driver.isExpanded("tool:turn-disc:1"), false, "The new tool row should render")
         XCTAssertLessThanOrEqual(answerView.convert(answerView.bounds, to: nil).maxY, expandedAnswerY + 5)
-        XCTAssertTrue(answerView.string.contains("追記 2: 確認完了。"), "同時に回答本文も最新へ更新されていること")
+        XCTAssertTrue(answerView.string.contains("Update 2: Verification complete."), "The response should reflect the latest update")
     }
 
-    // MARK: - 2B: 思考要約抽出・進行停止理由優先
+    // MARK: - 2B: Thought summaries and running activity priority
 
     func testPhase2B_ThoughtSummaryExtractionAndRunningPriority() {
-        // 複数見出しがあるときは最新（最後）の太字見出しを優先
+        // Use the last bold heading when there are several.
         let multiHeading = """
         **Investigating the build failure**
 
@@ -745,42 +749,42 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
         """
         XCTAssertEqual(extractLatestThoughtSummary(multiHeading), "Planning the implementation")
 
-        // ATX 見出しも優先対象
+        // ATX headings also qualify as summaries.
         let atxHeading = """
-        最初の確認メモ
+        Initial notes
 
-        ## テスト設計を詰める
+        ## \u{30C6}\u{30B9}\u{30C8}\u{8A2D}\u{8A08}\u{3092}\u{8A70}\u{3081}\u{308B}
 
-        各条件を書き出す。
+        List each test condition.
         """
-        XCTAssertEqual(extractLatestThoughtSummary(atxHeading), "テスト設計を詰める")
+        XCTAssertEqual(extractLatestThoughtSummary(atxHeading), "\u{30C6}\u{30B9}\u{30C8}\u{8A2D}\u{8A08}\u{3092}\u{8A70}\u{3081}\u{308B}")
 
-        // 見出しが無いときは末尾の意味のある非空 1 行（空行・区切り線はスキップ）
+        // When there is no heading, skip blank lines and dividers and use the last line of text.
         let plain = """
-        最初の行です。
-        - 差分を確認して修正方針を決める
+        First line.
+        - \u{5DEE}\u{5206}\u{3092}\u{78BA}\u{8A8D}\u{3057}\u{3066}\u{4FEE}\u{6B63}\u{65B9}\u{91DD}\u{3092}\u{6C7A}\u{3081}\u{308B}
 
         ---
 
         """
-        XCTAssertEqual(extractLatestThoughtSummary(plain), "差分を確認して修正方針を決める")
+        XCTAssertEqual(extractLatestThoughtSummary(plain), "\u{5DEE}\u{5206}\u{3092}\u{78BA}\u{8A8D}\u{3057}\u{3066}\u{4FEE}\u{6B63}\u{65B9}\u{91DD}\u{3092}\u{6C7A}\u{3081}\u{308B}")
 
-        // 空白のみは nil
+        // A whitespace-only message returns nil.
         XCTAssertNil(extractLatestThoughtSummary("   \n\n  "))
 
-        // runningThoughtSummary はツールなし実行中ターンでのみ返す
+        // runningThoughtSummary only returns a summary for an active turn without a running tool.
         let thinkingTurn = TurnItem(
             id: "t-think",
-            prompt: "実装して",
+            prompt: "Make the change",
             sentAt: "2026-12-03T10:00:00Z",
             events: [
-                AgentEventItem(type: "thought", text: "**原因を切り分ける**\n\nログを確認しています。"),
+                AgentEventItem(type: "thought", text: "**\u{539F}\u{56E0}\u{3092}\u{5207}\u{308A}\u{5206}\u{3051}\u{308B}**\n\n\u{30ED}\u{30B0}\u{3092}\u{78BA}\u{8A8D}\u{3057}\u{3066}\u{3044}\u{307E}\u{3059}\u{3002}"),
             ],
             status: "running"
         )
         let thinkingThread = ThreadItem(
             id: "th-think",
-            title: "思考中",
+            title: "Investigating the issue",
             provider: .codex,
             cwd: "/repo",
             createdAt: "2026-12-03T10:00:00Z",
@@ -788,9 +792,9 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
             status: .running,
             turns: [thinkingTurn]
         )
-        XCTAssertEqual(runningThoughtSummary(for: thinkingThread), "原因を切り分ける")
+        XCTAssertEqual(runningThoughtSummary(for: thinkingThread), "\u{539F}\u{56E0}\u{3092}\u{5207}\u{308A}\u{5206}\u{3051}\u{308B}")
 
-        // 実行中ツールがある場合は nil（ツール実行表示を優先）
+        // A running tool takes precedence and the thought summary is nil.
         var runningToolThread = thinkingThread
         runningToolThread.turns[0].events.append(
             AgentEventItem(type: "tool", name: "command_execution", input: .object(["command": .string("swift test")]), status: "running")
@@ -798,7 +802,7 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
         XCTAssertNotNil(runningActivity(for: runningToolThread))
         XCTAssertNil(runningThoughtSummary(for: runningToolThread))
 
-        // crit レビュー待ちがある場合は最優先（runningActivity.isWaitingReview == true, thought summary は nil）
+        // A pending crit review takes priority and suppresses the thought summary.
         var critThread = thinkingThread
         critThread.turns[0].events.append(
             AgentEventItem(
@@ -812,7 +816,7 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
         XCTAssertEqual(runningActivity(for: critThread)?.isWaitingReview, true)
         XCTAssertNil(runningThoughtSummary(for: critThread))
 
-        // 承認待ち・完了スレッドでは nil
+        // A thread waiting for approval or already finished has no running thought summary.
         var waitingPermThread = thinkingThread
         waitingPermThread.status = .waitingPermission
         XCTAssertNil(runningThoughtSummary(for: waitingPermThread))
@@ -823,31 +827,31 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
     }
 
     func testRunningActivityEventsKeepMessagesInOrderAndJoinThoughtChunks() {
-        let legacyThought = #"{"params":{"update":{"sessionUpdate":"agent_thought_chunk","content":{"type":"text","text":"確認中"}}}}"#
+        let legacyThought = #"{"params":{"update":{"sessionUpdate":"agent_thought_chunk","content":{"type":"text","text":"\u78ba\u8a8d\u4e2d"}}}}"#
         let events = runningActivityEvents([
-            AgentEventItem(type: "text", text: "作業を開始"),
-            AgentEventItem(type: "thought", text: "ログを"),
+            AgentEventItem(type: "text", text: "Starting work"),
+            AgentEventItem(type: "thought", text: "\u{30ED}\u{30B0}\u{3092}"),
             AgentEventItem(type: "usage", used: 42),
             AgentEventItem(type: "raw", line: legacyThought),
             AgentEventItem(type: "tool", name: "command_execution", status: "completed"),
             AgentEventItem(type: "thought", text: " "),
-            AgentEventItem(type: "permission", title: "承認を待機"),
-            AgentEventItem(type: "error", message: "失敗"),
+            AgentEventItem(type: "permission", title: "Waiting for approval"),
+            AgentEventItem(type: "error", message: "Failed"),
             AgentEventItem(type: "status", status: "running"),
-            AgentEventItem(type: "thought", text: "次の手順を確認"),
+            AgentEventItem(type: "thought", text: "Check the next step"),
         ])
 
         XCTAssertEqual(events.map(\.type), ["text", "thought", "tool", "permission", "error", "thought"])
-        XCTAssertEqual(events.compactMap(\.text), ["作業を開始", "ログを確認中", "次の手順を確認"])
+        XCTAssertEqual(events.compactMap(\.text), ["Starting work", "\u{30ED}\u{30B0}\u{3092}\u{78BA}\u{8A8D}\u{4E2D}", "Check the next step"])
     }
 
-    // MARK: - 2B: 同時実行中でも crit レビュー待ちを最優先
+    // MARK: - 2B: Pending crit review takes priority over concurrent tools
 
     func testPhase2B_RunningActivityPrefersCritReviewOverConcurrentRunningTools() throws {
         func makeThread(_ events: [AgentEventItem]) -> ThreadItem {
             ThreadItem(
                 id: "th-crit-priority",
-                title: "crit 優先テスト",
+                title: "crit review priority",
                 provider: .codex,
                 cwd: "/tmp/repo",
                 createdAt: "2026-12-03T10:00:00Z",
@@ -856,7 +860,7 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
                 turns: [
                     TurnItem(
                         id: "turn-crit",
-                        prompt: "レビューして",
+                        prompt: "Review the changes",
                         sentAt: "2026-12-03T10:00:00Z",
                         events: events,
                         status: "running"
@@ -880,18 +884,18 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
             startedAt: "2026-12-03T10:01:00Z"
         )
 
-        // crit の後に swift test が始まってもレビュー待ちの導線を維持する
+        // Keep the review action available when swift test starts after crit.
         let critFirst = try XCTUnwrap(runningActivity(for: makeThread([critEvent, testEvent])))
         XCTAssertTrue(critFirst.isWaitingReview)
         XCTAssertEqual(critFirst.command, "crit")
         XCTAssertEqual(critFirst.reviewURL, URL(string: "http://127.0.0.1:43210"))
 
-        // 逆順でも crit を優先する
+        // Give crit priority regardless of event order.
         let critLast = try XCTUnwrap(runningActivity(for: makeThread([testEvent, critEvent])))
         XCTAssertTrue(critLast.isWaitingReview)
         XCTAssertEqual(critLast.reviewURL, URL(string: "http://127.0.0.1:43210"))
 
-        // 後から別のツールが開始しても、先に始まった処理が見える。
+        // Keep showing the oldest running tool when another starts.
         let readFile = AgentEventItem(
             type: "tool",
             name: "read_file",
@@ -904,7 +908,7 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
         XCTAssertEqual(oldestTool.detail, "README.md")
         XCTAssertEqual(oldestTool.startedAt, parseISO8601Date("2026-12-03T10:00:01Z"))
 
-        // 監視形式（sleep + cat）でも、同一ターンに crit 接続ログがあればレビュー待ちを優先する
+        // When a polling command is active, a crit connection log in the same turn still takes priority.
         let connectionCompleted = AgentEventItem(
             type: "tool",
             name: "command_execution",
@@ -923,11 +927,11 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
         XCTAssertEqual(watching.command, "sleep 60; cat /tmp/crit-review.log")
         XCTAssertEqual(watching.reviewURL, URL(string: "http://127.0.0.1:43210"))
 
-        // レビュー待ちが優先される間は思考要約ではなくツール表示を優先する
+        // Suppress the thought summary while waiting for review.
         XCTAssertNil(runningThoughtSummary(for: makeThread([critEvent, testEvent])))
     }
 
-    // MARK: - 2B: 待機中のアンカー更新と非キーウィンドウでの表示抑止
+    // MARK: - 2B: Hover anchor updates and preview cancellation when the window loses focus
 
     private func makeHoverWindowAndView(width: CGFloat = 480, height: CGFloat = 320) -> (NSWindow, LinkTextView) {
         _ = NSApplication.shared
@@ -951,7 +955,7 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
         defer { hoverView.cancelHover(); window.orderOut(nil); window.close() }
 
         let linkA = URL(string: "https://example.com/a")!
-        let initial = markdownAttributedText("[LinkA](https://example.com/a) の説明です。", cwd: "/tmp", fontSize: 13)
+        let initial = markdownAttributedText("[LinkA](https://example.com/a) has an explanation.", cwd: "/tmp", fontSize: 13)
         hoverView.applyAttributedText(initial)
         let initialRange = NSRange(try XCTUnwrap(hoverView.string.range(of: "LinkA")), in: hoverView.string)
         let initialRect = try XCTUnwrap(hoverView.linkRect(at: initialRange.location))
@@ -962,13 +966,13 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
         XCTAssertTrue(hoverView.hasActiveHoverTaskForTesting)
         XCTAssertEqual(hoverView.hoveredRectForTesting?.midY ?? -1, initialRect.midY, accuracy: 1)
 
-        // 待機中に同じ URL のリンク位置が変わる → 待ち直さずアンカーを更新する
+        // If the link moves during the hover delay, update the anchor and keep the original timer.
         let moved = markdownAttributedText(
-            "先頭に挿入された段落が入りました。\n\n[LinkA](https://example.com/a) の説明です。",
+            "A paragraph was inserted above the link.\n\n[LinkA](https://example.com/a) has an explanation.",
             cwd: "/tmp",
             fontSize: 13
         )
-        // 移動後のリンク矩形は、同幅の計測用ビューで先に求めておく
+        // Measure the moved link's rectangle in a separate view of the same width.
         let (measureWindow, measureView) = makeHoverWindowAndView()
         defer { measureWindow.close() }
         measureView.applyAttributedText(moved)
@@ -978,11 +982,11 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
 
         let movedWindowPoint = hoverView.convert(NSPoint(x: movedRect.midX, y: movedRect.midY), to: nil)
         hoverView.applyAttributedText(moved, mouseLocationInWindow: movedWindowPoint)
-        XCTAssertEqual(hoverView.hoveredURL, linkA, "同じ URL ならホバーを維持する")
-        XCTAssertTrue(hoverView.hasActiveHoverTaskForTesting, "同じ URL なら待機をやり直さない")
-        XCTAssertEqual(hoverView.hoveredRectForTesting?.midY ?? -1, movedRect.midY, accuracy: 1, "待機中のアンカーは移動後の矩形に更新する")
+        XCTAssertEqual(hoverView.hoveredURL, linkA, "A stable URL should keep the hover active")
+        XCTAssertTrue(hoverView.hasActiveHoverTaskForTesting, "A stable URL should keep the original hover timer")
+        XCTAssertEqual(hoverView.hoveredRectForTesting?.midY ?? -1, movedRect.midY, accuracy: 1, "The pending preview should anchor to the moved link")
 
-        // 表示は待機中に移動したアンカー（表示直前の矩形）を使う
+        // Display the preview at the updated anchor.
         pumpRunLoop(seconds: 0.7)
         let anchor = try XCTUnwrap(hoverView.shownPreviewAnchorRectForTesting)
         XCTAssertEqual(anchor.midY, movedRect.midY, accuracy: 1.5)
@@ -994,42 +998,42 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
         window.makeKeyAndOrderFront(nil)
         defer { window.close() }
 
-        let attr = markdownAttributedText("[LinkA](https://example.com/a) の説明です。", cwd: "/tmp", fontSize: 13)
+        let attr = markdownAttributedText("[LinkA](https://example.com/a) has an explanation.", cwd: "/tmp", fontSize: 13)
         hoverView.applyAttributedText(attr)
         let range = NSRange(try XCTUnwrap(hoverView.string.range(of: "LinkA")), in: hoverView.string)
         let rect = try XCTUnwrap(hoverView.linkRect(at: range.location))
         let windowPoint = hoverView.convert(NSPoint(x: rect.midX, y: rect.midY), to: nil)
 
-        // 非キーウィンドウではポインタがリンク上でもホバーを開始しない
+        // Hovering over a link in an inactive window does not start a preview.
         hoverView.keyWindowOverrideForTesting = false
         hoverView.reevaluateHover(atWindowPoint: windowPoint)
         XCTAssertNil(hoverView.hoveredURL)
         XCTAssertFalse(hoverView.hasActiveHoverTaskForTesting)
         XCTAssertNil(hoverView.shownPreviewAnchorRectForTesting)
 
-        // キーウィンドウになれば開始する
+        // The hover starts when the window becomes key.
         hoverView.keyWindowOverrideForTesting = true
         hoverView.reevaluateHover(atWindowPoint: windowPoint)
         XCTAssertEqual(hoverView.hoveredURL, URL(string: "https://example.com/a"))
         XCTAssertTrue(hoverView.hasActiveHoverTaskForTesting)
 
-        // 待機中にキーウィンドウでなくなれば、古いタスクからプレビューを表示しない
+        // Losing key window status before the timer fires cancels the pending preview.
         hoverView.keyWindowOverrideForTesting = false
         pumpRunLoop(seconds: 0.7)
         XCTAssertNil(hoverView.shownPreviewAnchorRectForTesting)
         hoverView.cancelHover()
     }
 
-    // MARK: - 2B: agy plan 抽出（JSON-RPC params.update とルート直下の両対応）
+    // MARK: - 2B: agy plans at the JSON root or in JSON-RPC params.update
 
     func testPhase2B_OrganizeTurnEventsExtractsAgyPlanFromJSONRPCAndRootFormats() {
-        let rootPlan = #"{"sessionUpdate":"plan","entries":[{"content":"旧計画: 調査","status":"in_progress","priority":"high"}]}"#
-        let rpcPlan = #"{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s-1","update":{"sessionUpdate":"plan","entries":[{"content":"コード調査","status":"completed","priority":"high"},{"content":"フェーズ2B実装","status":"in_progress","priority":"medium"},{"content":"ビルド検証","status":"pending","priority":"low"}]}}}"#
+        let rootPlan = #"{"sessionUpdate":"plan","entries":[{"content":"Previous plan: investigate","status":"in_progress","priority":"high"}]}"#
+        let rpcPlan = #"{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s-1","update":{"sessionUpdate":"plan","entries":[{"content":"Inspect the code","status":"completed","priority":"high"},{"content":"Implement phase 2B","status":"in_progress","priority":"medium"},{"content":"Verify the build","status":"pending","priority":"low"}]}}}"#
         let malformedPlan = #"{"jsonrpc":"2.0","method":"session/update","params":{"update":{"sessionUpdate":"plan"}}}"#
         let unknownRpc = #"{"jsonrpc":"2.0","method":"session/update","params":{"update":{"sessionUpdate":"future_custom_event","foo":1}}}"#
 
         let organized = organizeTurnEvents([
-            AgentEventItem(type: "thought", text: "思考のみ"),
+            AgentEventItem(type: "thought", text: "Thought only"),
             AgentEventItem(type: "raw", line: rootPlan),
             AgentEventItem(type: "raw", line: rpcPlan),
             AgentEventItem(type: "raw", line: malformedPlan),
@@ -1037,14 +1041,14 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
         ])
 
         XCTAssertEqual(organized.planEntries, [
-            PlanEntry(id: 0, content: "コード調査", status: .completed, priority: "high"),
-            PlanEntry(id: 1, content: "フェーズ2B実装", status: .inProgress, priority: "medium"),
-            PlanEntry(id: 2, content: "ビルド検証", status: .pending, priority: "low"),
+            PlanEntry(id: 0, content: "Inspect the code", status: .completed, priority: "high"),
+            PlanEntry(id: 1, content: "Implement phase 2B", status: .inProgress, priority: "medium"),
+            PlanEntry(id: 2, content: "Verify the build", status: .pending, priority: "low"),
         ])
-        XCTAssertEqual(organized.otherRaw, [unknownRpc], "plan 通知は otherRaw から除外し、未知イベントのみ残すこと")
-        XCTAssertNil(activitySummaryLabel(organized), "思考のみのターンではアクティビティ要約は nil になること")
+        XCTAssertEqual(organized.otherRaw, [unknownRpc], "Keep only unrecognized events in otherRaw")
+        XCTAssertNil(activitySummaryLabel(organized), "A turn with only thought text should have no activity summary")
 
-        // 空配列スナップショットでクリアされることも確認
+        // An empty snapshot clears the plan.
         let cleared = organizeTurnEvents([
             AgentEventItem(type: "raw", line: rpcPlan),
             AgentEventItem(type: "raw", line: #"{"sessionUpdate":"plan","entries":[]}"#),
@@ -1053,10 +1057,10 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
         XCTAssertTrue(cleared.otherRaw.isEmpty)
     }
 
-    // MARK: - 2B: 壊れた plan では直前の計画を保持する
+    // MARK: - 2B: Malformed updates preserve the previous plan
 
     func testPhase2B_BrokenPlanSnapshotKeepsPreviousEntries() {
-        let validPlan = #"{"sessionUpdate":"plan","entries":[{"content":"計画A","status":"in_progress","priority":"high"}]}"#
+        let validPlan = #"{"sessionUpdate":"plan","entries":[{"content":"Plan A","status":"in_progress","priority":"high"}]}"#
         let brokenRoot = #"{"sessionUpdate":"plan","entries":[null,{"content":" "}]}"#
         let brokenRPC = #"{"jsonrpc":"2.0","method":"session/update","params":{"update":{"sessionUpdate":"plan","entries":[null,{"content":" "}]}}}"#
         let emptyPlan = #"{"sessionUpdate":"plan","entries":[]}"#
@@ -1064,70 +1068,70 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
             AgentEventItem(type: "raw", line: line)
         }
 
-        // ルート直下形式: 壊れた plan では直前の計画を保持する
+        // A malformed update at the JSON root keeps the last valid plan.
         let keptRoot = organizeTurnEvents([raw(validPlan), raw(brokenRoot)])
-        XCTAssertEqual(keptRoot.planEntries, [PlanEntry(id: 0, content: "計画A", status: .inProgress, priority: "high")])
-        XCTAssertTrue(keptRoot.otherRaw.isEmpty, "認識済み plan は otherRaw から除外すること")
+        XCTAssertEqual(keptRoot.planEntries, [PlanEntry(id: 0, content: "Plan A", status: .inProgress, priority: "high")])
+        XCTAssertTrue(keptRoot.otherRaw.isEmpty, "Recognized plan notifications should be excluded from otherRaw")
 
-        // JSON-RPC params.update 形式でも同様に保持する
+        // Malformed updates in JSON-RPC params.update also preserve the plan.
         let keptRPC = organizeTurnEvents([raw(validPlan), raw(brokenRPC)])
-        XCTAssertEqual(keptRPC.planEntries.map(\.content), ["計画A"])
+        XCTAssertEqual(keptRPC.planEntries.map(\.content), ["Plan A"])
         XCTAssertTrue(keptRPC.otherRaw.isEmpty)
 
-        // 明示的な空配列は計画をクリアする
+        // An explicit empty array clears the plan.
         let cleared = organizeTurnEvents([raw(validPlan), raw(emptyPlan)])
         XCTAssertTrue(cleared.planEntries.isEmpty)
         XCTAssertTrue(cleared.otherRaw.isEmpty)
     }
 
-    // MARK: - 2B: 思考要約の見出し抽出エッジケース
+    // MARK: - 2B: Heading extraction in thought summaries
 
     func testPhase2B_ThoughtSummaryHeadingEdgeCases() {
-        // コードフェンス内の `# shell comment` は見出し候補に含めない
+        // Ignore `# shell comment` inside a fenced code block.
         let fenced = """
-        ## 実装方針
+        ## \u{5B9F}\u{88C5}\u{65B9}\u{91DD}
 
         ```bash
         # shell comment
         ls -la
         ```
         """
-        XCTAssertEqual(extractLatestThoughtSummary(fenced), "実装方針")
+        XCTAssertEqual(extractLatestThoughtSummary(fenced), "\u{5B9F}\u{88C5}\u{65B9}\u{91DD}")
 
-        // フェンスより後ろの見出しを優先する
+        // Use a heading that follows the code fence.
         let fencedThenHeading = """
         ```bash
         # comment
         ```
 
-        ## あとの見出し
+        ## \u{3042}\u{3068}\u{306E}\u{898B}\u{51FA}\u{3057}
         """
-        XCTAssertEqual(extractLatestThoughtSummary(fencedThenHeading), "あとの見出し")
+        XCTAssertEqual(extractLatestThoughtSummary(fencedThenHeading), "\u{3042}\u{3068}\u{306E}\u{898B}\u{51FA}\u{3057}")
 
-        // アンダースコアを含む太字見出しも認識する
+        // Recognize bold headings with underscores.
         XCTAssertEqual(extractLatestThoughtSummary("**Review foo_bar.swift**"), "Review foo_bar.swift")
 
-        // 末尾の C# は保持し、空白で区切られた末尾 # は除く
+        // Keep the # in C# and remove closing hashes separated by whitespace.
         XCTAssertEqual(extractLatestThoughtSummary("## Understand C#"), "Understand C#")
-        XCTAssertEqual(extractLatestThoughtSummary("## 見出し ##"), "見出し")
+        XCTAssertEqual(extractLatestThoughtSummary("## \u{898B}\u{51FA}\u{3057} ##"), "\u{898B}\u{51FA}\u{3057}")
 
-        // 見出しがなければ末尾の意味のある非空行（既存方針を維持）
-        XCTAssertEqual(extractLatestThoughtSummary("本文のみです。"), "本文のみです。")
+        // Without a heading, use the last line of text.
+        XCTAssertEqual(extractLatestThoughtSummary("\u{672C}\u{6587}\u{306E}\u{307F}\u{3067}\u{3059}\u{3002}"), "\u{672C}\u{6587}\u{306E}\u{307F}\u{3067}\u{3059}\u{3002}")
     }
 
-    // MARK: - 2B: 思考の独立表示（セカンダリ色 Markdown + 展開維持）
+    // MARK: - 2B: Separate thought block with secondary Markdown styling and persistent disclosure
 
     func testPhase2B_ThoughtMarkdownRendersSecondaryColorAndStaysExpandedAcrossPolling() throws {
         let thoughtMD = """
-        ## 調査メモ
+        ## \u{8ABF}\u{67FB}\u{30E1}\u{30E2}
 
-        - `ContentView.swift` を確認
-        - **重要** な分岐を確認
+        - `ContentView.swift` \u{3092}\u{78BA}\u{8A8D}
+        - **\u{91CD}\u{8981}** \u{306A}\u{5206}\u{5C90}\u{3092}\u{78BA}\u{8A8D}
         """
         let attr13 = markdownAttributedText(thoughtMD, cwd: "/repo", fontSize: 13, isSecondary: true)
         let attr18 = markdownAttributedText(thoughtMD, cwd: "/repo", fontSize: 18, isSecondary: true)
 
-        let headingRange = NSRange(try XCTUnwrap(attr13.string.range(of: "調査メモ")), in: attr13.string)
+        let headingRange = NSRange(try XCTUnwrap(attr13.string.range(of: "\u{8ABF}\u{67FB}\u{30E1}\u{30E2}")), in: attr13.string)
         let headingColor = try XCTUnwrap(attr13.attribute(.foregroundColor, at: headingRange.location, effectiveRange: nil) as? NSColor)
         XCTAssertEqual(headingColor, NSColor.secondaryLabelColor)
 
@@ -1136,12 +1140,12 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
 
         let font13 = try XCTUnwrap(attr13.attribute(.font, at: headingRange.location, effectiveRange: nil) as? NSFont)
         let font18 = try XCTUnwrap(attr18.attribute(.font, at: headingRange.location, effectiveRange: nil) as? NSFont)
-        XCTAssertGreaterThan(font18.pointSize, font13.pointSize, "思考 Markdown もフォントサイズ設定に連動すること")
+        XCTAssertGreaterThan(font18.pointSize, font13.pointSize, "Thought Markdown should follow the font size setting")
 
-        // 実 ContentView 上で思考のみのターンはアクティビティを出さず、独立した思考ブロックを展開・維持できる
+        // In ContentView, a turn with only thoughts has its own expandable block and no activity group.
         var thread = ThreadItem(
             id: "th-thought-ui",
-            title: "思考独立テスト",
+            title: "Separate thought block",
             provider: .agy,
             cwd: "/repo",
             createdAt: "2026-12-03T10:00:00Z",
@@ -1150,11 +1154,11 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
             turns: [
                 TurnItem(
                     id: "turn-thought",
-                    prompt: "考えて",
+                    prompt: "Think through the problem",
                     sentAt: "2026-12-03T10:00:00Z",
                     events: [
                         AgentEventItem(type: "thought", text: thoughtMD),
-                        AgentEventItem(type: "text", text: "回答の先頭です。"),
+                        AgentEventItem(type: "text", text: "The answer starts here."),
                     ],
                     status: "running"
                 ),
@@ -1167,29 +1171,29 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
         )
         defer { window.close() }
 
-        XCTAssertNil(driver.isExpanded("activity:turn-thought"), "思考のみのターンではアクティビティブロックを出さないこと")
+        XCTAssertNil(driver.isExpanded("activity:turn-thought"), "A thought-only turn should have no activity group")
         XCTAssertEqual(driver.isExpanded("thought:turn-thought"), false)
         XCTAssertEqual(allDescendants(of: LinkTextView.self, in: hosting).count, 1)
 
-        // 思考を展開すると Markdown の LinkTextView が現れる
+        // Expanding the thought block renders Markdown in a LinkTextView.
         XCTAssertTrue(driver.toggle("thought:turn-thought"))
         pumpRunLoop(seconds: 0.15)
         window.layoutIfNeeded()
         XCTAssertEqual(driver.isExpanded("thought:turn-thought"), true)
         let linkViewsAfterExpand = allDescendants(of: LinkTextView.self, in: hosting)
         XCTAssertEqual(linkViewsAfterExpand.count, 2)
-        XCTAssertTrue(linkViewsAfterExpand.contains { $0.string.contains("調査メモ") && $0.string.contains("•  ContentView.swift を確認") })
+        XCTAssertTrue(linkViewsAfterExpand.contains { $0.string.contains("\u{8ABF}\u{67FB}\u{30E1}\u{30E2}") && $0.string.contains("•  ContentView.swift \u{3092}\u{78BA}\u{8A8D}") })
 
-        // ポーリング追記後も思考ブロックが閉じないこと
-        thread.turns[0].events.append(AgentEventItem(type: "thought", text: "\n- 追記の思考項目"))
-        thread.turns[0].events.append(AgentEventItem(type: "text", text: "\n回答の続き。"))
+        // The thought block stays expanded after a polling update.
+        thread.turns[0].events.append(AgentEventItem(type: "thought", text: "\n- \u{8FFD}\u{8A18}\u{306E}\u{601D}\u{8003}\u{9805}\u{76EE}"))
+        thread.turns[0].events.append(AgentEventItem(type: "text", text: "\nThe answer continues."))
         thread.updatedAt = "2026-12-03T10:00:01Z"
         store.selectedThread = thread
         store.threads = [thread]
         pumpRunLoop(seconds: 0.15)
         window.layoutIfNeeded()
         XCTAssertEqual(driver.isExpanded("thought:turn-thought"), true)
-        XCTAssertTrue(allDescendants(of: LinkTextView.self, in: hosting).contains { $0.string.contains("追記の思考項目") })
+        XCTAssertTrue(allDescendants(of: LinkTextView.self, in: hosting).contains { $0.string.contains("\u{8FFD}\u{8A18}\u{306E}\u{601D}\u{8003}\u{9805}\u{76EE}") })
     }
 
     func testSpawnToolRendersBesideChildWithoutDuplicateActivity() throws {
@@ -1199,9 +1203,9 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
             input: .object(["request_id": .string("spawn-1")]),
             output: .string("spawn accepted"), status: "completed"
         )
-        let turn = TurnItem(id: link.parentTurnId, prompt: "委任する", sentAt: "2026-12-04T00:00:00Z", events: [tool], status: "completed")
+        let turn = TurnItem(id: link.parentTurnId, prompt: "Delegate the task", sentAt: "2026-12-04T00:00:00Z", events: [tool], status: "completed")
         let child = ThreadItem(
-            id: link.threadId, title: "子", provider: .codex, cwd: "/repo",
+            id: link.threadId, title: "Child", provider: .codex, cwd: "/repo",
             createdAt: turn.sentAt, updatedAt: turn.sentAt, status: .waitingPermission
         )
         let driver = DisclosureTestDriver()
@@ -1231,17 +1235,17 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
 
     func testSubagentConversationTracksListUpdatesWithoutChangingParentDetail() throws {
         let turn = TurnItem(
-            id: "origin-turn", prompt: "調査を委任", sentAt: "2026-12-04T00:00:00Z",
+            id: "origin-turn", prompt: "Delegate the investigation", sentAt: "2026-12-04T00:00:00Z",
             events: [], status: "completed"
         )
         let parent = ThreadItem(
-            id: "parent", title: "親スレッド", provider: .codex, cwd: "/repo",
+            id: "parent", title: "Parent thread", provider: .codex, cwd: "/repo",
             createdAt: turn.sentAt, updatedAt: turn.sentAt, status: .idle,
             turns: [turn], readOnly: true,
             subagentTo: [SubagentLink(threadId: "child", parentTurnId: turn.id)]
         )
         var child = ThreadItem(
-            id: "child", title: "子の状態表示", provider: .claude, cwd: "/repo",
+            id: "child", title: "Child status", provider: .claude, cwd: "/repo",
             createdAt: turn.sentAt, updatedAt: turn.sentAt, status: .running,
             subagentFrom: parent.id
         )
@@ -1255,7 +1259,7 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
         func approvalBadgePixels() throws -> Int {
             let bitmap = try XCTUnwrap(conversation.bitmapImageRepForCachingDisplay(in: conversation.bounds))
             conversation.cacheDisplay(in: conversation.bounds, to: bitmap)
-            // サイドバーの承認表示を除き、親会話のバッジだけを判定する。
+            // Check the badge in the parent conversation without including the sidebar.
             var waiting = 0
             for x in stride(from: 0, to: bitmap.pixelsWide, by: 2) {
                 for y in stride(from: 0, to: bitmap.pixelsHigh, by: 2) {
@@ -1316,17 +1320,17 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
         return result
     }
 
-    // MARK: - 2B: 計画チェックリストと実行中バナーの描画
+    // MARK: - 2B: Plan checklist and running status banner
 
     func testPhase2B_PlanChecklistAndRunningBannerRenderInConversation() throws {
-        let oldPlanRPC = #"{"jsonrpc":"2.0","method":"session/update","params":{"update":{"sessionUpdate":"plan","entries":[{"content":"古い計画項目","status":"pending"}]}}}"#
-        let planRPC = #"{"jsonrpc":"2.0","method":"session/update","params":{"update":{"sessionUpdate":"plan","entries":[{"content":"手順1完了","status":"completed"},{"content":"手順2進行中","status":"in_progress"},{"content":"手順3待機","status":"pending"}]}}}"#
+        let oldPlanRPC = #"{"jsonrpc":"2.0","method":"session/update","params":{"update":{"sessionUpdate":"plan","entries":[{"content":"Previous plan item","status":"pending"}]}}}"#
+        let planRPC = #"{"jsonrpc":"2.0","method":"session/update","params":{"update":{"sessionUpdate":"plan","entries":[{"content":"Step 1 complete","status":"completed"},{"content":"Step 2 in progress","status":"in_progress"},{"content":"Step 3 pending","status":"pending"}]}}}"#
         let turn = TurnItem(
             id: "turn-plan",
-            prompt: "進めて",
+            prompt: "Proceed",
             sentAt: "2026-12-03T10:00:00Z",
             events: [
-                AgentEventItem(type: "thought", text: "**手順2を実装中**\n\n細部を確認しています。"),
+                AgentEventItem(type: "thought", text: "**Implementing step 2**\n\nChecking the details."),
                 AgentEventItem(type: "raw", line: oldPlanRPC),
                 AgentEventItem(type: "raw", line: planRPC),
             ],
@@ -1334,7 +1338,7 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
         )
         var thread = ThreadItem(
             id: "th-plan",
-            title: "計画テスト",
+            title: "Plan rendering",
             provider: .agy,
             cwd: "/repo",
             createdAt: "2026-12-03T10:00:00Z",
@@ -1349,15 +1353,15 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
         )
         defer { window.close() }
 
-        // 最新スナップショットの計画チェックリストと、実行中バナーの思考要約が描画される
+        // Show the latest plan checklist and the thought summary in the running status banner.
         let texts = allAccessibilityStaticTexts(in: hosting)
-        XCTAssertFalse(texts.contains { $0.contains("古い計画項目") }, "古い計画スナップショットは上書きされること")
-        XCTAssertTrue(texts.contains { $0.contains("手順1完了") })
-        XCTAssertTrue(texts.contains { $0.contains("手順2進行中") })
-        XCTAssertTrue(texts.contains { $0.contains("手順3待機") })
-        XCTAssertTrue(texts.contains { $0.contains("手順2を実装中") }, "バナーの思考要約: \(texts)")
+        XCTAssertFalse(texts.contains { $0.contains("Previous plan item") }, "A new plan snapshot should replace the previous one")
+        XCTAssertTrue(texts.contains { $0.contains("Step 1 complete") })
+        XCTAssertTrue(texts.contains { $0.contains("Step 2 in progress") })
+        XCTAssertTrue(texts.contains { $0.contains("Step 3 pending") })
+        XCTAssertTrue(texts.contains { $0.contains("Implementing step 2") }, "Thought summary in the banner: \(texts)")
 
-        // 実行中ツールが始まると、バナーは思考要約ではなくツール表示を優先する
+        // When a tool starts, its status replaces the thought summary in the banner.
         thread.turns[0].events.append(AgentEventItem(
             type: "tool",
             name: "command_execution",
@@ -1371,11 +1375,11 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
         window.layoutIfNeeded()
 
         let textsWhileToolRunning = allAccessibilityStaticTexts(in: hosting)
-        XCTAssertTrue(textsWhileToolRunning.contains { $0.contains("swift test --filter Plan") }, "バナーのコマンド: \(textsWhileToolRunning)")
-        XCTAssertFalse(textsWhileToolRunning.contains { $0.contains("手順2を実装中") })
+        XCTAssertTrue(textsWhileToolRunning.contains { $0.contains("swift test --filter Plan") }, "Command in the banner: \(textsWhileToolRunning)")
+        XCTAssertFalse(textsWhileToolRunning.contains { $0.contains("Implementing step 2") })
 
         func inlineDetailsAreVisible() -> Bool {
-            allAccessibilityStaticTexts(in: hosting).contains { $0.contains("細部を確認しています。") }
+            allAccessibilityStaticTexts(in: hosting).contains { $0.contains("Checking the details.") }
         }
 
         func toggleActivity() {
@@ -1391,7 +1395,7 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
         XCTAssertFalse(inlineDetailsAreVisible())
     }
 
-    // MARK: - ホバー再評価の AttributeGraph / レイアウト再入防止
+    // MARK: - Deferred hover reevaluation avoids reentering AttributeGraph or layout
 
     private final class HitTestCountingView: NSView {
         var hitTestCount = 0
@@ -1430,52 +1434,52 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
         defer { hoverView.cancelHover(); window.close() }
 
         let linkA = URL(string: "https://example.com/a")!
-        let initial = markdownAttributedText("[LinkA](https://example.com/a) の説明です。", cwd: "/tmp", fontSize: 13)
+        let initial = markdownAttributedText("[LinkA](https://example.com/a) has an explanation.", cwd: "/tmp", fontSize: 13)
         hoverView.applyAttributedText(initial)
         let range = NSRange(try XCTUnwrap(hoverView.string.range(of: "LinkA")), in: hoverView.string)
         let rect = try XCTUnwrap(hoverView.linkRect(at: range.location))
         let linkWindowPoint = hoverView.convert(NSPoint(x: rect.midX, y: rect.midY), to: nil)
         hoverView.mouseLocationInWindowOverrideForTesting = linkWindowPoint
 
-        // 初期化時の遅延再評価が完了するまでメインキューを消化して基準を作る
+        // Drain the main queue until the initial deferred hover check completes.
         flushMainQueue()
         XCTAssertEqual(hoverView.hoveredURL, linkA)
         container.hitTestCount = 0
 
-        // 連続した applyAttributedText では同期 hitTest を呼ばず、次ターンに1回へまとめる
-        let appended1 = markdownAttributedText("[LinkA](https://example.com/a) の説明です。\n\n追記1。", cwd: "/tmp", fontSize: 13)
-        let appended2 = markdownAttributedText("[LinkA](https://example.com/a) の説明です。\n\n追記1。\n\n追記2。", cwd: "/tmp", fontSize: 13)
+        // Coalesce consecutive applyAttributedText calls into one hit test on the next run loop turn.
+        let appended1 = markdownAttributedText("[LinkA](https://example.com/a) has an explanation.\n\nFirst update.", cwd: "/tmp", fontSize: 13)
+        let appended2 = markdownAttributedText("[LinkA](https://example.com/a) has an explanation.\n\nFirst update.\n\nSecond update.", cwd: "/tmp", fontSize: 13)
         hoverView.applyAttributedText(appended1)
         hoverView.applyAttributedText(appended2)
-        XCTAssertEqual(container.hitTestCount, 0, "applyAttributedText 中に同期で contentView.hitTest を呼んではいけない")
+        XCTAssertEqual(container.hitTestCount, 0, "applyAttributedText should defer contentView.hitTest")
 
         flushMainQueue()
-        XCTAssertEqual(container.hitTestCount, 1, "連続更新の遅延再評価は1回にまとめられる")
+        XCTAssertEqual(container.hitTestCount, 1, "Consecutive updates should trigger one deferred hover check")
         XCTAssertEqual(hoverView.hoveredURL, linkA)
 
-        // setFrameSize（幅変更）でも同期 hitTest を呼ばず次ターンで再評価する
+        // A width change also defers the hit test until the next run loop turn.
         container.hitTestCount = 0
         hoverView.setFrameSize(NSSize(width: 420, height: 200))
-        XCTAssertEqual(container.hitTestCount, 0, "setFrameSize 中に同期で contentView.hitTest を呼んではいけない")
+        XCTAssertEqual(container.hitTestCount, 0, "setFrameSize should defer contentView.hitTest")
 
         flushMainQueue()
         XCTAssertEqual(container.hitTestCount, 1)
         XCTAssertEqual(hoverView.hoveredURL, linkA)
 
-        // 遅延再評価の実行前に cancelHover されたら古い予約は発火しない
+        // Canceling hover before a deferred check runs should remove the pending check.
         container.hitTestCount = 0
-        let appended3 = markdownAttributedText("[LinkA](https://example.com/a) の説明です。\n\n追記3。", cwd: "/tmp", fontSize: 13)
+        let appended3 = markdownAttributedText("[LinkA](https://example.com/a) has an explanation.\n\nThird update.", cwd: "/tmp", fontSize: 13)
         hoverView.applyAttributedText(appended3)
         hoverView.cancelHover()
         flushMainQueue()
-        XCTAssertEqual(container.hitTestCount, 0, "cancelHover 後に古い遅延再評価が走ってはいけない")
+        XCTAssertEqual(container.hitTestCount, 0, "cancelHover should clear the pending hover check")
         XCTAssertNil(hoverView.hoveredURL)
     }
 
     func testUpdatingMarkdownTextUnderHostedContentViewWithPointerOverLinkDoesNotReenterHitTest() throws {
         var thread = ThreadItem(
             id: "th-hover-reentry",
-            title: "ホバー再入回帰",
+            title: "Hover reentrancy regression",
             provider: .codex,
             cwd: "/tmp",
             createdAt: "2026-12-06T14:00:00Z",
@@ -1484,10 +1488,10 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
             turns: [
                 TurnItem(
                     id: "turn-1",
-                    prompt: "リンクを出して",
+                    prompt: "Show the link",
                     sentAt: "2026-12-06T14:00:00Z",
                     events: [
-                        AgentEventItem(type: "text", text: "[LinkA](https://example.com/a) の確認中です。"),
+                        AgentEventItem(type: "text", text: "[LinkA](https://example.com/a) is being checked."),
                     ],
                     status: "running"
                 ),
@@ -1505,9 +1509,9 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
         linkView.mouseLocationInWindowOverrideForTesting = linkWindowPoint
         defer { linkView.cancelHover() }
 
-        // キーウィンドウかつカーソルがリンク上にある状態で、NSHostingView 配下の本文を更新する
+        // Update the text inside NSHostingView while the window is key and the pointer is over the link.
         thread.turns[0].events = [
-            AgentEventItem(type: "text", text: "[LinkA](https://example.com/a) の確認中です。\n\nストリーミング追記。"),
+            AgentEventItem(type: "text", text: "[LinkA](https://example.com/a) is being checked.\n\nStreaming update."),
         ]
         thread.updatedAt = "2026-12-06T14:00:01Z"
         store.selectedThread = thread
@@ -1517,7 +1521,7 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
         pumpRunLoop(seconds: 0.15)
         flushMainQueue()
 
-        let updatedLinkView = try XCTUnwrap(allDescendants(of: LinkTextView.self, in: hosting).first { $0.string.contains("ストリーミング追記") })
+        let updatedLinkView = try XCTUnwrap(allDescendants(of: LinkTextView.self, in: hosting).first { $0.string.contains("Streaming update") })
         XCTAssertEqual(updatedLinkView.hoveredURL, URL(string: "https://example.com/a"))
     }
 }

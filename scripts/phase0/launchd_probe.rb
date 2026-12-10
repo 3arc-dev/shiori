@@ -255,12 +255,12 @@ def install_agent(delay:, out_path:, with_login_path:)
   domain = "gui/#{Process.uid}"
   system("/bin/launchctl", "bootout", "#{domain}/#{LABEL}", out: File::NULL, err: File::NULL)
   ok = system("/bin/launchctl", "bootstrap", domain, PLIST_PATH)
-  abort("launchctl bootstrap に失敗しました") unless ok
+  abort("launchctl bootstrap failed") unless ok
 
   puts "Bootstrapped #{LABEL} (#{domain})"
   puts "Report destination: #{out_path}"
   if delay > 0
-    puts "Delay: #{delay}s — 今すぐ Ctrl+Cmd+Q で画面をロックし、#{delay + 5} 秒後に解除して結果を確認してください。"
+    puts "Delay: #{delay}s — Press Ctrl+Cmd+Q to lock the screen now. Unlock it after #{delay + 5} seconds to see the result."
   end
 end
 
@@ -279,7 +279,7 @@ def start_tlsprobe(bin:, mode:, port:, dir:)
   unless line
     err = stderr.read
     wait_thr.join(2)
-    abort("tlsprobe (#{mode}) の起動に失敗しました:\n#{err}")
+    abort("Could not start tlsprobe (#{mode}):\n#{err}")
   end
   info = JSON.parse(line)
   [info, stdout, stderr, wait_thr]
@@ -309,7 +309,7 @@ def run_tls_e2e(port:)
   Dir.mktmpdir("shiori-phase0-e2e-") do |tmp|
     probe_bin = File.join(tmp, "tlsprobe")
     ok_build = system("go", "build", "-o", probe_bin, "./scripts/phase0/tlsprobe", chdir: ROOT)
-    abort("tlsprobe のビルドに失敗しました") unless ok_build
+    abort("Could not build tlsprobe") unless ok_build
 
     legit_dir = File.join(tmp, "legit")
     impostor_dir = File.join(tmp, "impostor")
@@ -318,7 +318,7 @@ def run_tls_e2e(port:)
       "swiftc", "-swift-version", "6", "-o", client_bin,
       "scripts/phase0/verify_pin.swift", "scripts/phase0/client/main.swift", chdir: ROOT
     )
-    abort("Swift TLS プローブのビルドに失敗しました") unless ok_client
+    abort("Could not build the Swift TLS probe") unless ok_client
 
     puts "=== 1. Legit TLS 1.3 server on Tailscale IP ==="
     info, stdout, stderr, thr = start_tlsprobe(bin: probe_bin, mode: "serve", port: port, dir: legit_dir)
@@ -380,7 +380,7 @@ when "tls-e2e"
   run_tls_e2e(port: opts[:port])
 else
   warn <<~USAGE
-    使い方:
+    Usage:
       ruby scripts/phase0/launchd_probe.rb check [--delay SEC] [--out PATH]
       ruby scripts/phase0/launchd_probe.rb install [--delay 15] [--out PATH] [--with-login-path]
       ruby scripts/phase0/launchd_probe.rb cleanup

@@ -34,8 +34,8 @@ func updateApprovalSettings(store *state.Store, update func(*app.ApprovalSetting
 	})
 }
 
-// opencodeGoKeyConfigured は local/config.json の opencodeGo.apiKey が設定されているかだけを
-// 返す。キーの値は UI へ返さない（webhookConfigured と同じ方針）。
+// opencodeGoKeyConfigured reports whether opencodeGo.apiKey is set in local/config.json.
+// Like webhookConfigured, it keeps the value private from the UI.
 func opencodeGoKeyConfigured(root string) bool {
 	data, err := os.ReadFile(filepath.Join(root, "local", "config.json"))
 	if err != nil {
@@ -52,9 +52,9 @@ func opencodeGoKeyConfigured(root string) bool {
 	return strings.TrimSpace(config.OpenCodeGo.APIKey) != ""
 }
 
-// setOpencodeGoKey は local/config.json の opencodeGo.apiKey を書き換える。
-// 空文字（空白のみを含む）を渡すと設定を削除し、OpenCode の流儀（opencode CLI の認証ファイル）に戻る。
-// 既存の他セクション（webhook 等）はそのまま保つ。
+// setOpencodeGoKey updates opencodeGo.apiKey in local/config.json.
+// An empty or whitespace-only key clears the setting and falls back to the OpenCode CLI auth file.
+// It preserves other sections, including webhook settings.
 func setOpencodeGoKey(store *state.Store, rawKey string) error {
 	key := strings.TrimSpace(rawKey)
 	return store.UpdateLocalConfig(func(config map[string]json.RawMessage) error {

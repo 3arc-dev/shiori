@@ -154,7 +154,7 @@ struct ContentView: View {
                     Image(systemName: "exclamationmark.triangle.fill")
                         .font(.system(size: 40))
                         .foregroundStyle(.red)
-                    Text("shiori でエラーが発生しました")
+                    Text("Shiori encountered an error")
                         .shioriFont(.title2, weight: .bold)
                     ScrollView {
                         Text(fatal)
@@ -163,7 +163,7 @@ struct ContentView: View {
                             .frame(maxWidth: 640, alignment: .leading)
                     }
                     .frame(maxHeight: 240)
-                    Button("再起動を試す") {
+                    Button("Try Restarting") {
                         store.retryBoot()
                     }
                     .buttonStyle(.borderedProminent)
@@ -172,7 +172,7 @@ struct ContentView: View {
             } else if store.isBooting {
                 VStack(spacing: 12) {
                     ProgressView()
-                    Text("shiori を起動しています…")
+                    Text("Starting Shiori…")
                         .foregroundStyle(.secondary)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -220,7 +220,7 @@ struct ContentView: View {
             }
         }
         .alert(
-            "エラー",
+            "Error",
             isPresented: Binding(
                 get: { store.alertMessage != nil },
                 set: { if !$0 { store.alertMessage = nil } }
@@ -241,7 +241,7 @@ struct ContentView: View {
             Button(confirmationButtonLabel, role: .destructive) {
                 store.confirmPendingAction()
             }
-            Button("キャンセル", role: .cancel) {
+            Button("Cancel", role: .cancel) {
                 store.pendingConfirmation = nil
             }
         } message: {
@@ -371,11 +371,11 @@ struct ContentView: View {
     private var confirmationTitle: String {
         switch store.pendingConfirmation {
         case .deleteThread(let thread):
-            return "スレッド「\(thread.title)」を完全に削除しますか？"
+            return "Delete the thread “\(thread.title)”?"
         case .deleteProject(let project):
-            return "プロジェクト「\(project.name)」の登録を解除しますか？"
+            return "Unregister the project “\(project.name)”?"
         case .switchProvider(_, let from, let to):
-            return "プロバイダを「\(from.rawValue)」から「\(to.rawValue)」に変更しますか？"
+            return "Switch the provider from \(from.rawValue) to \(to.rawValue)?"
         case nil:
             return ""
         }
@@ -383,9 +383,9 @@ struct ContentView: View {
 
     private var confirmationButtonLabel: String {
         switch store.pendingConfirmation {
-        case .deleteThread: return "完全に削除"
-        case .deleteProject: return "登録を解除"
-        case .switchProvider: return "変更する"
+        case .deleteThread: return "Delete Thread"
+        case .deleteProject: return "Unregister"
+        case .switchProvider: return "Switch Provider"
         case nil: return "OK"
         }
     }
@@ -393,11 +393,11 @@ struct ContentView: View {
     private var confirmationMessage: String {
         switch store.pendingConfirmation {
         case .deleteThread:
-            return "このスレッドの会話履歴と下書きが完全に削除され、復元できなくなります。"
+            return "This removes the thread and its draft from the app. Earlier messages can remain in local history."
         case .deleteProject:
-            return "スレッドやローカルファイルは削除されません。"
+            return "Your threads and local files will remain available."
         case .switchProvider:
-            return "次の送信から、新しいセッションに直近の会話を最大3ターン分引き継ぎます。画面上の会話履歴は残ります。"
+            return "Your next message will start a new session with up to three recent turns. Your conversation history will still appear here."
         case nil:
             return ""
         }
@@ -411,11 +411,11 @@ struct ContentView: View {
                 Image(systemName: "magnifyingglass")
                     .foregroundStyle(.secondary)
                     .shioriFont(.caption)
-                    .help("スレッドを検索")
-                TextField("スレッドを検索…", text: $store.searchQuery)
+                    .help("Search threads")
+                TextField("Search threads…", text: $store.searchQuery)
                     .textFieldStyle(.plain)
                     .shioriFont(.callout)
-                    .accessibilityLabel("スレッドを検索")
+                    .accessibilityLabel("Search threads")
                     .focused($isSearchFocused)
                     .task(id: store.searchFocusTrigger) {
                         guard lastSearchFocusTrigger != store.searchFocusTrigger else { return }
@@ -433,8 +433,8 @@ struct ContentView: View {
                             .foregroundStyle(.secondary)
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel("検索をクリア")
-                    .help("検索をクリア")
+                    .accessibilityLabel("Clear search")
+                    .help("Clear search")
                 }
             }
             .padding(.horizontal, 10)
@@ -449,7 +449,7 @@ struct ContentView: View {
                     VStack(alignment: .leading, spacing: 8) {
                         let groups = store.groupedThreads
                         if groups.isEmpty && store.archivedThreads.isEmpty {
-                            Text(isSidebarSearching ? "一致するスレッドがありません" : "スレッドはまだありません")
+                            Text(isSidebarSearching ? "No matching threads" : "No threads yet")
                                 .shioriFont(.callout)
                                 .foregroundStyle(.secondary)
                                 .padding(16)
@@ -497,17 +497,17 @@ struct ContentView: View {
                 Button {
                     openProjectCreation()
                 } label: {
-                    Label("プロジェクト追加", systemImage: "folder.badge.plus")
+                    Label("Add Project", systemImage: "folder.badge.plus")
                 }
-                .help("プロジェクトを追加")
+                .help("Add a project")
             }
             ToolbarItem(placement: .primaryAction) {
                 Button {
                     store.createNewDraft()
                 } label: {
-                    Label("新規下書き", systemImage: "square.and.pencil")
+                    Label("New Draft", systemImage: "square.and.pencil")
                 }
-                .help("新規下書き (⌘N)")
+                .help("New draft (⌘N)")
             }
         }
     }
@@ -592,7 +592,7 @@ struct ContentView: View {
                             ProjectAttentionBadge(count: attentionCount)
                         }
                         if isCollapsed && group.threads.contains(where: store.isThreadUnread) {
-                            sidebarUnreadIndicator("未読のスレッドあり")
+                            sidebarUnreadIndicator("Has unread threads")
                         }
                         Spacer(minLength: 4)
                     }
@@ -602,7 +602,7 @@ struct ContentView: View {
                 }
                 .buttonStyle(.plain)
                 .disabled(isSidebarSearching)
-                .help("\(isCollapsed ? "展開" : "折りたたむ") · \(group.cwd)")
+                .help("\(isCollapsed ? "Expand" : "Collapse") · \(group.cwd)")
 
                 if let pinButtonIcon {
                     Button {
@@ -620,8 +620,8 @@ struct ContentView: View {
                     }
                     .buttonStyle(.plain)
                     .foregroundStyle(isPinned && !isHovered ? Color.accentColor : Color.secondary)
-                    .accessibilityLabel(isPinned ? "\(group.title) のピン留めを外す" : "\(group.title) をピン留め")
-                    .help(isPinned ? "ピン留めを外す" : "ピン留め")
+                    .accessibilityLabel(isPinned ? "Unpin \(group.title)" : "Pin \(group.title)")
+                    .help(isPinned ? "Unpin" : "Pin")
                 }
 
                 Button {
@@ -634,8 +634,8 @@ struct ContentView: View {
                 }
                 .buttonStyle(.plain)
                 .foregroundStyle(.secondary)
-                .accessibilityLabel("\(group.title) で新規下書き")
-                .help("\(group.title) で新規下書き")
+                .accessibilityLabel("New draft in \(group.title)")
+                .help("New draft in \(group.title)")
 
                 if let project = group.project {
                     Button {
@@ -648,8 +648,8 @@ struct ContentView: View {
                     }
                     .buttonStyle(.plain)
                     .foregroundStyle(.secondary)
-                    .accessibilityLabel("プロジェクト設定")
-                    .help("プロジェクト設定")
+                    .accessibilityLabel("Project settings")
+                    .help("Project settings")
                 } else {
                     Button {
                         projectSheet = ProjectSheetTarget(existing: nil, initialCwd: group.cwd)
@@ -661,8 +661,8 @@ struct ContentView: View {
                     }
                     .buttonStyle(.plain)
                     .foregroundStyle(.secondary)
-                    .accessibilityLabel("プロジェクトとして登録")
-                    .help("プロジェクトとして登録")
+                    .accessibilityLabel("Register as a project")
+                    .help("Register as a project")
                 }
             }
             .padding(.trailing, 2)
@@ -693,24 +693,24 @@ struct ContentView: View {
                         store.toggleProjectPin(groupId: group.id)
                     }
                 } label: {
-                    Label(isPinned ? "ピン留めを外す" : "ピン留め", systemImage: isPinned ? "pin.slash" : "pin")
+                    Label(isPinned ? "Unpin" : "Pin", systemImage: isPinned ? "pin.slash" : "pin")
                 }
-                Button("新規下書きを作成") {
+                Button("New Draft") {
                     store.createNewDraft(project: group.project, inCwd: group.cwd)
                 }
-                Button("Finder で開く") {
+                Button("Open in Finder") {
                     store.revealInFinder(group.cwd)
                 }
                 Divider()
                 if let project = group.project {
-                    Button("プロジェクト設定…") {
+                    Button("Project Settings…") {
                         projectSheet = ProjectSheetTarget(existing: project, initialCwd: project.cwd)
                     }
-                    Button("プロジェクト登録を解除…", role: .destructive) {
+                    Button("Unregister Project…", role: .destructive) {
                         store.requestDeleteProject(project)
                     }
                 } else {
-                    Button("プロジェクトとして登録…") {
+                    Button("Register as Project…") {
                         projectSheet = ProjectSheetTarget(existing: nil, initialCwd: group.cwd)
                     }
                 }
@@ -718,7 +718,7 @@ struct ContentView: View {
 
             if !isCollapsed {
                 if group.threads.isEmpty {
-                    Text("スレッドなし")
+                    Text("No threads")
                         .shioriFont(.caption)
                         .foregroundStyle(.tertiary)
                         .padding(.leading, sidebarSessionRowLeadingPadding)
@@ -731,7 +731,7 @@ struct ContentView: View {
                     }
                     if hiddenCount > 0 && !isSidebarSearching {
                         let showAll = showsAllSidebarThreads(in: group)
-                        Button(showAll ? "一部を表示" : "ほか\(hiddenCount)件を表示") {
+                        Button(showAll ? "Show Fewer" : "Show \(hiddenCount) More") {
                             if showAll {
                                 expandedThreadGroupIds.remove(group.id)
                             } else {
@@ -763,11 +763,11 @@ struct ContentView: View {
                     Image(systemName: "archivebox")
                         .shioriFont(.caption)
                         .foregroundStyle(.secondary)
-                    Text("アーカイブ（\(store.archivedThreads.count)）")
+                    Text("Archive (\(store.archivedThreads.count))")
                         .shioriFont(.caption, weight: .semibold)
                         .foregroundStyle(.secondary)
                     if !expanded && store.archivedThreads.contains(where: store.isThreadUnread) {
-                        sidebarUnreadIndicator("未読のスレッドあり")
+                        sidebarUnreadIndicator("Has unread threads")
                     }
                     Spacer()
                 }
@@ -777,10 +777,10 @@ struct ContentView: View {
             }
             .buttonStyle(.plain)
             .disabled(isSidebarSearching)
-            .help(expanded ? "アーカイブを折りたたむ" : "アーカイブを展開")
+            .help(expanded ? "Collapse archive" : "Expand archive")
 
             if expanded {
-                Text("アーカイブから\(ThreadItem.archiveRetentionDays().formatted())日後に完全に削除されます")
+                Text("Threads are removed from Shiori \(ThreadItem.archiveRetentionDays().formatted()) days after archiving.")
                     .shioriFont(.caption)
                     .foregroundStyle(.secondary)
                     .padding(.horizontal, 20)
@@ -827,7 +827,7 @@ struct ContentView: View {
                     }
                     .buttonStyle(.plain)
                     .disabled(isSidebarSearching)
-                    .accessibilityLabel("\(family.thread.title) のサブセッションを\(isExpanded ? "折りたたむ" : "展開")")
+                    .accessibilityLabel("\(isExpanded ? "Collapse" : "Expand") subsessions for \(family.thread.title)")
                 }
                 sidebarThreadRow(
                     family.thread, children: family.children, childrenCollapsed: !isExpanded,
@@ -839,10 +839,10 @@ struct ContentView: View {
                         .foregroundStyle(Color.accentColor)
                         .frame(width: 24, height: 26)
                         .contentShape(Rectangle())
-                        .accessibilityLabel("ピン留め済み")
+                        .accessibilityLabel("Pinned")
                     if let reorderGroupId {
                         pin.gesture(pinnedThreadDrag(threadId: family.id, groupId: reorderGroupId))
-                            .help("ドラッグしてピン留め順を変更")
+                            .help("Drag to reorder pinned threads")
                     } else {
                         pin
                     }
@@ -908,7 +908,7 @@ struct ContentView: View {
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 6) {
                     if isUnread {
-                        sidebarUnreadIndicator("未読")
+                        sidebarUnreadIndicator("Unread")
                     }
                     if isRunning {
                         RunningSpinner(size: 12, lineWidth: 2, color: .blue)
@@ -917,13 +917,13 @@ struct ContentView: View {
                         Image(systemName: "arrow.clockwise.circle.fill")
                             .shioriFont(.caption)
                             .foregroundStyle(.orange)
-                            .accessibilityLabel("手動再開待ち")
-                            .help(thread.crashRecovery?.error ?? "異常終了により中断されました")
+                            .accessibilityLabel("Waiting for manual resumption")
+                            .help(thread.crashRecovery?.error ?? "Interrupted by an unexpected shutdown")
                     } else if thread.status == .error {
                         Image(systemName: "exclamationmark.circle.fill")
                             .shioriFont(.caption)
                             .foregroundStyle(.red)
-                            .accessibilityLabel(thread.resolvedErrorKind?.label ?? "エラー")
+                            .accessibilityLabel(thread.resolvedErrorKind?.label ?? "Error")
                     }
                     Text(thread.title)
                         .shioriFont(.callout, weight: (isSelected || isRunning || isUnread) ? .semibold : .regular)
@@ -932,9 +932,9 @@ struct ContentView: View {
                         Text("\(children.count)")
                             .shioriFont(.caption2)
                             .foregroundStyle(.secondary)
-                            .help("サブセッション \(children.count)件")
+                            .help(children.count == 1 ? "1 subsession" : "\(children.count) subsessions")
                         if hasHiddenUnreadChild {
-                            sidebarUnreadIndicator("未読のサブセッションあり")
+                            sidebarUnreadIndicator("Has unread subsessions")
                         }
                         if sidebarRunningCount(in: children) > 0 {
                             ProjectRunningBadge(count: sidebarRunningCount(in: children))
@@ -952,13 +952,13 @@ struct ContentView: View {
                         Image(systemName: "arrow.turn.up.right")
                             .shioriFont(.caption2, weight: .semibold)
                             .foregroundStyle(.secondary)
-                            .help("別のプロバイダへ引き継ぎ済み")
+                            .help("Handed off to another provider")
                     }
                     if let parent = thread.handoffFrom, !parent.isEmpty {
                         Image(systemName: "arrow.turn.down.left")
                             .shioriFont(.caption2, weight: .semibold)
                             .foregroundStyle(.secondary)
-                            .help("別のプロバイダから引き継いだスレッド")
+                            .help("Thread handed off from another provider")
                     }
                     Spacer(minLength: 0)
                     Text(sessionNumber)
@@ -1018,32 +1018,32 @@ struct ContentView: View {
                         store.toggleThreadPin(thread.id)
                     }
                 } label: {
-                    Label(isPinned ? "ピン留めを外す" : "ピン留め", systemImage: isPinned ? "pin.slash" : "pin")
+                    Label(isPinned ? "Unpin" : "Pin", systemImage: isPinned ? "pin.slash" : "pin")
                 }
             }
             if !thread.readOnly {
-                Button("名前を変更…") {
+                Button("Rename…") {
                     renameSheet = RenameThreadSheetTarget(thread: thread)
                 }
                 Divider()
             }
-            Button("セッション番号をコピー（\(sessionNumber)）") {
+            Button("Copy Session Number (\(sessionNumber))") {
                 copyToPasteboard(sessionNumber)
             }
-            Button("Finder で作業ディレクトリを開く") {
+            Button("Open Working Directory in Finder") {
                 store.revealInFinder(thread.cwd)
             }
             if !thread.readOnly && thread.isArchived {
                 Divider()
-                Button("アーカイブから復元") {
+                Button("Restore from Archive") {
                     store.unarchiveThread(thread)
                 }
-                Button("完全に削除…", role: .destructive) {
+                Button("Delete Thread…", role: .destructive) {
                     store.requestDeleteThread(thread)
                 }
             } else if !thread.readOnly {
                 Divider()
-                Button("アーカイブ（\(ThreadItem.archiveRetentionDays().formatted())日後に完全削除）") {
+                Button("Archive (deletes after \(ThreadItem.archiveRetentionDays().formatted()) days)") {
                     store.archiveThread(thread)
                 }
                 .disabled(thread.status.isActive)
@@ -1097,8 +1097,8 @@ struct ContentView: View {
                         .contentShape(Rectangle())
                         .gesture(DragGesture(minimumDistance: 0, coordinateSpace: .named("file-preview-split"))
                             .onChanged { previewPaneWidth = availableWidth - $0.location.x - dividerWidth / 2 })
-                        .help("ドラッグしてプレビューの幅を調整")
-                        .accessibilityLabel("プレビューの幅")
+                        .help("Drag to resize the preview")
+                        .accessibilityLabel("Preview width")
                         .accessibilityAdjustableAction { direction in
                             switch direction {
                             case .increment: previewPaneWidth = previewWidth + 24
@@ -1123,12 +1123,12 @@ struct ContentView: View {
                 HStack(spacing: 10) {
                     Image(systemName: "tray.and.arrow.down.fill")
                         .foregroundStyle(Color.accentColor)
-                    Text("新しい下書きが届きました: \(incoming.title)（\(incoming.provider.rawValue)）")
+                    Text("New draft received: \(incoming.title) (\(incoming.provider.rawValue))")
                         .shioriFont(.callout, weight: .medium)
                         .lineLimit(1)
                         .truncationMode(.tail)
                     Spacer()
-                    Button("開く") {
+                    Button("Open") {
                         store.openIncomingDraft(threadId: incoming.id)
                     }
                     .buttonStyle(.borderedProminent)
@@ -1140,7 +1140,7 @@ struct ContentView: View {
                             .shioriFont(.caption)
                     }
                     .buttonStyle(.borderless)
-                    .help("バナーを閉じる")
+                    .help("Dismiss banner")
                 }
                 .padding(.horizontal, 14)
                 .padding(.vertical, 8)
@@ -1163,7 +1163,7 @@ struct ContentView: View {
                             .font(.caption)
                     }
                     .buttonStyle(.borderless)
-                    .help("通知を閉じる")
+                    .help("Dismiss notification")
                 }
                 .padding(.horizontal, 14)
                 .padding(.vertical, 8)
@@ -1174,12 +1174,12 @@ struct ContentView: View {
                 HStack(spacing: 10) {
                     Image(systemName: "exclamationmark.bubble.fill")
                         .foregroundStyle(.orange)
-                    Text("コア: \(notice)")
+                    Text("Core: \(notice)")
                         .font(.callout)
                         .lineLimit(2)
                         .truncationMode(.tail)
                     Spacer()
-                    Button("状態を確認") {
+                    Button("Check Status") {
                         showCoreStatus = true
                     }
                     .buttonStyle(.bordered)
@@ -1191,7 +1191,7 @@ struct ContentView: View {
                             .font(.caption)
                     }
                     .buttonStyle(.borderless)
-                    .help("コア警告を閉じる")
+                    .help("Dismiss core warning")
                 }
                 .padding(.horizontal, 14)
                 .padding(.vertical, 8)
@@ -1209,7 +1209,7 @@ struct ContentView: View {
                         .font(.callout)
                         .lineLimit(2)
                     Spacer()
-                    Button("再試行") {
+                    Button("Retry") {
                         store.retryConnection()
                     }
                     .buttonStyle(.bordered)
@@ -1227,11 +1227,11 @@ struct ContentView: View {
             }
             if let detailError = store.detailError {
                 ContentUnavailableView {
-                    Label("スレッドを開けませんでした", systemImage: "exclamationmark.triangle")
+                    Label("Couldn’t open the thread", systemImage: "exclamationmark.triangle")
                 } description: {
                     Text(detailError).textSelection(.enabled)
                 } actions: {
-                    Button("再試行") {
+                    Button("Retry") {
                         store.selectThread(store.selectedThreadId, focusPrompt: false)
                     }
                 }
@@ -1263,20 +1263,20 @@ struct ContentView: View {
                         if let position { store.markThreadRead(position) }
                     }
                 } else {
-                    ProgressView("スレッドを読み込み中…")
+                    ProgressView("Loading thread…")
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             } else {
                 ContentUnavailableView {
-                    Label(store.threads.isEmpty ? "shiori で会話を始める" : "スレッドを選択", systemImage: "bubble.left.and.bubble.right")
+                    Label(store.threads.isEmpty ? "Start a conversation in Shiori" : "Select a thread", systemImage: "bubble.left.and.bubble.right")
                 } description: {
                     Text(store.threads.isEmpty
-                         ? "作業フォルダを選び、エージェントに指示を送信できます。"
-                         : "サイドバーから会話を開くか、新しい会話を始めます。")
+                         ? "Choose a working folder and send an instruction to an agent."
+                         : "Open a conversation from the sidebar or start a new one.")
                 } actions: {
-                    Button("新規下書き") { store.createNewDraft() }
+                    Button("New Draft") { store.createNewDraft() }
                         .buttonStyle(.borderedProminent)
-                        .help("新規下書き (⌘N)")
+                        .help("New draft (⌘N)")
                 }
             }
         }
@@ -1293,29 +1293,29 @@ struct ContentView: View {
                         Task { await store.loadCoreStatus() }
                     }
                 } label: {
-                    Label("状態", systemImage: "externaldrive")
+                    Label("Status", systemImage: "externaldrive")
                 }
                 .popover(isPresented: $showCoreStatus) {
                     CoreStatusPopoverView(store: store)
                 }
-                .help("状態ディレクトリ・マシン ID・コアの警告を表示")
+                .help("Show the state directory, machine ID, and core warnings")
             }
             ToolbarItem(placement: .automatic) {
                 Button {
                     showQuota = true
                     Task { await store.loadQuota() }
                 } label: {
-                    Label("AI 利用枠", systemImage: "chart.bar")
+                    Label("AI Quotas", systemImage: "chart.bar")
                 }
-                .help("AI サービスの残り利用枠を表示")
+                .help("Show remaining quotas for AI services")
             }
             ToolbarItem(placement: .automatic) {
                 Button {
                     store.showsSettings = true
                 } label: {
-                    Label("設定", systemImage: "gearshape")
+                    Label("Settings", systemImage: "gearshape")
                 }
-                .help("設定を開く (⌘,)")
+                .help("Open settings (⌘,)")
             }
             ToolbarItem(placement: .automatic) {
                 Button {
@@ -1325,9 +1325,9 @@ struct ContentView: View {
                         dismissKeyboardPanel(restoreFocus: true)
                     }
                 } label: {
-                    Label("ショートカット", systemImage: "keyboard")
+                    Label("Shortcuts", systemImage: "keyboard")
                 }
-                .help("キーボードショートカットを表示")
+                .help("Show keyboard shortcuts")
                 .popover(isPresented: Binding(
                     get: { keyboardPanel == .shortcuts },
                     set: { if !$0 && keyboardPanel == .shortcuts { dismissKeyboardPanel(restoreFocus: true) } }
@@ -1371,9 +1371,9 @@ struct ContentView: View {
         let latestTurnID = thread.turns.last?.id
         if thread.turns.isEmpty && linkRows.isEmpty && !thread.readOnly && !thread.isArchived {
             ContentUnavailableView(
-                "会話を始める",
+                "Start a conversation",
                 systemImage: "bubble.left",
-                description: Text("下の入力欄から最初のメッセージを送信します。")
+                description: Text("Send your first message using the field below.")
             )
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
@@ -1405,7 +1405,7 @@ struct ContentView: View {
                                             .contentShape(Rectangle())
                                         }
                                         .buttonStyle(.plain)
-                                        .help(row.toChild ? "引き継ぎ先のスレッドを開く" : "引き継ぎ元のスレッドを開く")
+                                        .help(row.toChild ? "Open the destination thread" : "Open the source thread")
                                     }
                                 }
                             }
@@ -1467,13 +1467,13 @@ struct ContentView: View {
                                 proxy.scrollTo(bottomID, anchor: .bottom)
                             }
                         } label: {
-                            Label("最新のメッセージへ", systemImage: "arrow.down")
+                            Label("Jump to Latest Message", systemImage: "arrow.down")
                                 .labelStyle(.iconOnly)
                         }
                         .buttonStyle(.bordered)
                         .buttonBorderShape(.circle)
                         .padding(12)
-                        .help("最新のメッセージへ")
+                        .help("Jump to the latest message")
                     }
                 }
             }
@@ -1507,20 +1507,20 @@ struct ContentView: View {
     private func threadAccessBar(_ thread: ThreadItem) -> some View {
         let remaining = thread.archiveDaysRemaining()
         let expiration = switch remaining {
-        case _ where thread.archiveExpired, 0?: " · 保存期限切れ"
-        case let days?: " · あと\(days)日で自動削除"
+        case _ where thread.archiveExpired, 0?: " · Retention period expired"
+        case let days?: days == 1 ? " · Deletes in 1 day" : " · Deletes in \(days) days"
         case nil: ""
         }
         return HStack(spacing: 12) {
             if thread.isArchived {
-                Label("アーカイブ済み\(expiration)", systemImage: "archivebox")
+                Label("Archived\(expiration)", systemImage: "archivebox")
             } else {
-                Label("他のマシンのスレッド · 閲覧専用", systemImage: "lock")
+                Label("Thread from another machine · Read-only", systemImage: "lock")
                     .help(thread.ownerMachineId ?? "")
             }
             Spacer()
             if !thread.readOnly {
-                Button("復元") { store.unarchiveThread(thread) }
+                Button("Restore") { store.unarchiveThread(thread) }
                     .buttonStyle(.borderedProminent)
             }
         }
@@ -1572,8 +1572,8 @@ struct ContentView: View {
                         .onHover { hovering in
                             isRenameButtonHovered = hovering
                         }
-                        .help("セッション名を変更（⇧⌘R）")
-                        .accessibilityLabel("セッション名を変更")
+                        .help("Rename session (⇧⌘R)")
+                        .accessibilityLabel("Rename session")
                     }
                     Button {
                         copyToPasteboard(sessionNumber)
@@ -1594,8 +1594,8 @@ struct ContentView: View {
                     }
                     .buttonStyle(.plain)
                     .fixedSize()
-                    .help("セッション番号をコピー（\(sessionNumber)）\nフル ID: \(thread.id)")
-                    .accessibilityLabel("セッション番号 \(sessionNumber) をコピー")
+                    .help("Copy session number (\(sessionNumber))\nFull ID: \(thread.id)")
+                    .accessibilityLabel("Copy session number \(sessionNumber)")
                     .task(id: copiedHeaderShortId) {
                         if copiedHeaderShortId == thread.id {
                             try? await Task.sleep(for: .seconds(1.5))
@@ -1607,7 +1607,7 @@ struct ContentView: View {
                     if thread.readOnly {
                         Image(systemName: "lock")
                             .foregroundStyle(.secondary)
-                            .accessibilityLabel("閲覧専用")
+                            .accessibilityLabel("Read-only")
                     }
                     if !thread.isArchived {
                         StatusBadge(status: thread.status)
@@ -1638,9 +1638,9 @@ struct ContentView: View {
                                 .lineLimit(1)
                         }
                         .buttonStyle(.plain)
-                        .help("Finder で開く\n\(thread.cwd)")
+                        .help("Open in Finder\n\(thread.cwd)")
                         if let directories = thread.additionalDirs, !directories.isEmpty {
-                            Text("ほか\(directories.count)件")
+                            Text("\(directories.count) more")
                                 .lineLimit(1)
                                 .help(directories.joined(separator: "\n"))
                         }
@@ -1655,36 +1655,36 @@ struct ContentView: View {
                 Button {
                     handoffSheet = HandoffSheetTarget(parent: thread, preferredMode: nil)
                 } label: {
-                    Label("引き継ぐ", systemImage: "arrow.triangle.branch")
+                    Label("Hand Off", systemImage: "arrow.triangle.branch")
                 }
-                .help("この会話を別のプロバイダで続ける")
+                .help("Continue this conversation with another provider")
                 .disabled(store.isSending)
             }
 
             if !thread.readOnly {
                 Menu {
-                    Button("名前を変更…") {
+                    Button("Rename…") {
                         renameSheet = RenameThreadSheetTarget(thread: thread)
                     }
                     Divider()
                     if thread.isArchived {
-                        Button("完全に削除…", role: .destructive) {
+                        Button("Delete Thread…", role: .destructive) {
                             store.requestDeleteThread(thread)
                         }
                     } else {
-                        Button("アーカイブ") {
+                        Button("Archive") {
                             store.archiveThread(thread)
                         }
                         .disabled(thread.status.isActive || store.isSending)
                     }
                 } label: {
-                    Label("スレッドの操作", systemImage: "ellipsis.circle")
+                    Label("Thread Actions", systemImage: "ellipsis.circle")
                         .labelStyle(.iconOnly)
                 }
                 .menuStyle(.borderlessButton)
                 .menuIndicator(.hidden)
                 .fixedSize()
-                .help("スレッドの操作")
+                .help("Thread actions")
             }
         }
         .padding(.horizontal, 24)
@@ -1701,18 +1701,18 @@ struct ContentView: View {
             Image(systemName: "arrow.clockwise.circle.fill")
                 .foregroundStyle(.orange)
             if threads.count == 1, let only = threads.first {
-                Text("異常終了で自動再開できなかったセッション: \(only.title)")
+                Text("Couldn’t automatically resume \(only.title) after an unexpected shutdown.")
                     .font(.callout)
                     .lineLimit(1)
                     .truncationMode(.tail)
                 Spacer()
-                Button("開く") {
+                Button("Open") {
                     store.selectThread(only.id, focusPrompt: false)
                 }
                 .buttonStyle(.bordered)
                 .controlSize(.small)
                 if let recovery = only.crashRecovery {
-                    Button("再開") {
+                    Button("Resume") {
                         store.resumeInterruptedThread(threadId: only.id, turnId: recovery.interruptedTurnId)
                     }
                     .buttonStyle(.borderedProminent)
@@ -1720,18 +1720,18 @@ struct ContentView: View {
                     .disabled(store.isSending || only.provider.isDisabled || store.lowQuota(for: only.provider, model: only.model) == 0)
                 }
             } else {
-                Text("異常終了で自動再開できなかったセッションが \(threads.count) 件あります")
+                Text("Couldn’t automatically resume \(threads.count) sessions after an unexpected shutdown.")
                     .font(.callout)
                     .lineLimit(1)
                 Spacer()
-                Button("一覧") {
+                Button("Show Sessions") {
                     showManualResumePopover = true
                 }
                 .buttonStyle(.bordered)
                 .controlSize(.small)
                 .popover(isPresented: $showManualResumePopover) {
                     VStack(alignment: .leading, spacing: 8) {
-                        Text("手動再開が必要なセッション")
+                        Text("Sessions to resume manually")
                             .shioriFont(.headline)
                         Divider()
                         ScrollView {
@@ -1750,14 +1750,14 @@ struct ContentView: View {
                                             }
                                         }
                                         Spacer(minLength: 8)
-                                        Button("開く") {
+                                        Button("Open") {
                                             showManualResumePopover = false
                                             store.selectThread(item.id, focusPrompt: false)
                                         }
                                         .buttonStyle(.bordered)
                                         .controlSize(.small)
                                         if let recovery = item.crashRecovery {
-                                            Button("再開") {
+                                            Button("Resume") {
                                                 store.resumeInterruptedThread(threadId: item.id, turnId: recovery.interruptedTurnId)
                                             }
                                             .buttonStyle(.borderedProminent)
@@ -1771,7 +1771,7 @@ struct ContentView: View {
                                                 .font(.caption)
                                         }
                                         .buttonStyle(.borderless)
-                                        .help("この通知を閉じる")
+                                        .help("Dismiss this notification")
                                     }
                                     Divider()
                                 }
@@ -1782,7 +1782,7 @@ struct ContentView: View {
                     .padding(14)
                     .frame(width: 440)
                 }
-                Button("すべて再開") {
+                Button("Resume All") {
                     store.resumeAllInterruptedThreads()
                 }
                 .buttonStyle(.borderedProminent)
@@ -1802,16 +1802,16 @@ struct ContentView: View {
                 .padding(.top, 2)
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 6) {
-                    Text("異常終了により中断されました")
+                    Text("Interrupted by an unexpected shutdown")
                         .shioriFont(.callout, weight: .semibold)
                         .foregroundStyle(.orange)
                     if recovery.attempts > 0 {
-                        Text("自動再開 \(recovery.attempts)/\(recovery.maxAttempts)回")
+                        Text("Auto-resume attempts: \(recovery.attempts)/\(recovery.maxAttempts)")
                             .shioriFont(.caption)
                             .foregroundStyle(.secondary)
                     }
                 }
-                Text(recovery.error?.isEmpty == false ? recovery.error! : "自動再開できなかったため、手動で続きを再開できます。")
+                Text(recovery.error?.isEmpty == false ? recovery.error! : "Automatic resumption failed. You can resume this session manually.")
                     .shioriFont(.callout)
                     .foregroundStyle(.primary)
                     .lineLimit(3)
@@ -1819,7 +1819,7 @@ struct ContentView: View {
                     .textSelection(.enabled)
             }
             Spacer(minLength: 0)
-            Button("再開") {
+            Button("Resume") {
                 store.resumeInterruptedThread(threadId: thread.id, turnId: recovery.interruptedTurnId)
             }
             .buttonStyle(.borderedProminent)
@@ -1832,7 +1832,7 @@ struct ContentView: View {
                     .font(.caption)
             }
             .buttonStyle(.borderless)
-            .help("再開バナーを閉じる")
+            .help("Dismiss resume banner")
         }
         .padding(.horizontal, 24)
         .padding(.vertical, 10)
@@ -1845,11 +1845,11 @@ struct ContentView: View {
                 .foregroundStyle(.orange)
                 .padding(.top, 2)
             VStack(alignment: .leading, spacing: 4) {
-                Text(thread.resolvedErrorMessage ?? "操作の許可が得られなかったため、実行が終了しました。")
+                Text(thread.resolvedErrorMessage ?? "The run ended because required permission wasn’t granted.")
                     .shioriFont(.callout)
                     .textSelection(.enabled)
                 if !thread.isArchived && !thread.readOnly {
-                    Text("続けるには、このスレッドで指示を送信し、次の承認リクエストに回答してください。")
+                    Text("To continue, send an instruction in this thread and answer the next approval request.")
                         .shioriFont(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -1878,7 +1878,7 @@ struct ContentView: View {
                         .shioriFont(.caption2, design: .monospaced)
                         .foregroundStyle(.secondary)
                     if let resetAt {
-                        Text("リセット時刻: \(resetAt)")
+                        Text("Resets at \(resetAt)")
                             .shioriFont(.caption)
                             .foregroundStyle(.secondary)
                     }
@@ -1896,18 +1896,18 @@ struct ContentView: View {
             Spacer(minLength: 0)
             if !thread.readOnly, !thread.isArchived, let turn = thread.turns.last,
                turn.events.contains(where: { $0.type == "error" && $0.subtype == "computer_use_approval_timeout" }) {
-                Button("再試行") { store.retryComputerUse(turnId: turn.id) }
+                Button("Retry") { store.retryComputerUse(turnId: turn.id) }
                     .buttonStyle(.bordered)
                     .disabled(store.isSending || store.lowQuota(for: thread.provider, model: thread.model) == 0)
             } else if kind == .usageLimit && canHandoff(thread) {
                 Button {
                     handoffSheet = HandoffSheetTarget(parent: thread, preferredMode: .quick)
                 } label: {
-                    Label("簡易引き継ぎ", systemImage: "arrow.triangle.branch")
+                    Label("Quick Handoff", systemImage: "arrow.triangle.branch")
                 }
                 .buttonStyle(.bordered)
                 .controlSize(.small)
-                .help("親スレッドに引き継ぎメモを質問せず、直近のやり取りを別のプロバイダへ渡します")
+                .help("Pass the recent conversation to another provider without requesting a handoff note from the parent thread")
                 .disabled(store.isSending)
             }
         }
@@ -1923,11 +1923,11 @@ struct ContentView: View {
         if mode.isDangerous {
             let message: String = switch mode {
             case .sandboxDangerFullAccess:
-                "サンドボックスなしでコマンドを実行します。"
+                "Run commands without sandboxing."
             case .agyTurbo:
-                "サンドボックス・確認なしでコマンドやファイル操作を実行します。"
+                "Run commands and perform file operations without sandboxing or approval."
             default:
-                "確認なしでコマンドやファイル操作を実行します。"
+                "Run commands and perform file operations without approval."
             }
             Label {
                 Text(message)
@@ -1974,8 +1974,8 @@ struct ContentView: View {
 
             if isInitialDraft {
                 HStack(spacing: 10) {
-                    TextField("作業ディレクトリ", text: $store.draftCwd)
-                        .accessibilityLabel("作業ディレクトリ")
+                    TextField("Working directory", text: $store.draftCwd)
+                        .accessibilityLabel("Working directory")
                         .textFieldStyle(.roundedBorder)
                         .disabled(!canEditCwd)
                         .onChange(of: store.draftCwd) { _, _ in
@@ -1987,21 +1987,21 @@ struct ContentView: View {
                     Button {
                         store.chooseWorkingDirectory()
                     } label: {
-                        Label("作業フォルダを選択", systemImage: "folder")
+                        Label("Choose Working Folder", systemImage: "folder")
                             .labelStyle(.iconOnly)
                     }
-                    .help("作業フォルダを選択")
+                    .help("Choose a working folder")
                     .disabled(!canEditCwd)
                 }
             }
 
             let modelControls = HStack(spacing: 10) {
-                Picker("プロバイダ", selection: Binding(
+                Picker("Provider", selection: Binding(
                     get: { store.draftProvider },
                     set: { store.requestProviderChange(to: $0) }
                 )) {
                     ForEach(ProviderKind.allCases) { provider in
-                        Text(provider.isDisabled ? "\(provider.rawValue)（無効）" : provider.rawValue)
+                        Text(provider.isDisabled ? "\(provider.rawValue) (Disabled)" : provider.rawValue)
                             .tag(provider)
                             .disabled(provider.isDisabled)
                     }
@@ -2012,8 +2012,8 @@ struct ContentView: View {
                 .disabled(!canEditOptions)
                 .help(
                     isInitialDraft
-                        ? "プロバイダを選択"
-                        : "プロバイダを切り替え（セッションのコンテキストはクリアされ、新しいセッションで続行します）"
+                        ? "Choose a provider"
+                        : "Switch providers and continue with a fresh session context"
                 )
 
                 ModelPickerButton(
@@ -2041,7 +2041,7 @@ struct ContentView: View {
                         store.draftEffort = nil
                     } else if activeProvider == .agy {
                         if let current = store.draftEffort, nextCaps.availableEfforts.contains(current) {
-                            // 維持
+                            // Keep the current reasoning effort.
                         } else {
                             store.draftEffort = defaultEffortLevel(in: nextCaps.availableEfforts)
                         }
@@ -2054,26 +2054,26 @@ struct ContentView: View {
                 Button {
                     Task { await store.loadModels(refresh: true) }
                 } label: {
-                    Label("モデル一覧を再取得", systemImage: "arrow.clockwise")
+                    Label("Reload Models", systemImage: "arrow.clockwise")
                         .labelStyle(.iconOnly)
                 }
                 .buttonStyle(.borderless)
                 .disabled(store.isLoadingModels)
-                .help("モデル一覧を再取得")
+                .help("Reload the model list")
             }
 
             let tuningControls = HStack(spacing: 10) {
                 if !caps.availableEfforts.isEmpty {
-                    Picker("推論量", selection: $store.draftEffort) {
+                    Picker("Reasoning Effort", selection: $store.draftEffort) {
                         if activeProvider != .agy {
-                            Text("既定").tag(EffortLevel?.none)
+                            Text("Default").tag(EffortLevel?.none)
                         }
                         ForEach(caps.availableEfforts) { level in
                             Text(level.label).tag(Optional(level))
                         }
                     }
                     .labelsHidden()
-                    .help("推論量")
+                    .help("Reasoning effort")
                     .frame(maxWidth: 135)
                     .disabled(!canEditOptions)
                     .onChange(of: store.draftEffort) { _, _ in
@@ -2088,7 +2088,7 @@ struct ContentView: View {
                         .toggleStyle(.checkbox)
                         .fixedSize()
                         .disabled(!canEditOptions)
-                        .help("codex の Fast モード（service_tier=fast）を有効化")
+                        .help("Enable Fast mode for Codex (service_tier=fast)")
                         .onChange(of: store.draftFast) { _, _ in
                             guard !store.isSyncingEditor, canEditOptions else { return }
                             store.recordCurrentEditorModelSettings()
@@ -2142,10 +2142,10 @@ struct ContentView: View {
                     if displayedPrompt.isEmpty {
                         Text(
                             isInitialDraft
-                                ? "メッセージを入力…"
+                                ? "Enter a message…"
                                 : (thread.status.isActive
-                                    ? (thread.allowsQueuedSteer ? "続けて指示を追加（キューに積む／今すぐ反映可）…" : "続けて指示を追加（キューに積む）…")
-                                    : "続けて指示する…")
+                                    ? (thread.allowsQueuedSteer ? "Queue a follow-up or apply it now…" : "Queue a follow-up…")
+                                    : "Enter a follow-up instruction…")
                         )
                             .shioriFont(.body)
                             .foregroundStyle(.secondary)
@@ -2201,24 +2201,24 @@ struct ContentView: View {
                     Button {
                         choosePromptImages()
                     } label: {
-                        Label("画像を添付", systemImage: "paperclip")
+                        Label("Attach Image", systemImage: "paperclip")
                             .labelStyle(.iconOnly)
                     }
                     .buttonStyle(.borderless)
-                    .help("画像を添付（貼り付けにも対応）")
+                    .help("Attach or paste an image")
                     .disabled(store.isSending)
 
                     Button {
                         insertSkillTrigger(for: activeProvider, in: displayedPrompt)
                     } label: {
-                        Label("スキルを挿入", systemImage: "sparkles")
+                        Label("Insert Skill", systemImage: "sparkles")
                             .labelStyle(.iconOnly)
                     }
                     .buttonStyle(.borderless)
-                    .help("スキルを挿入（\(activeProvider == .codex ? "$ または /" : "/") で補完）")
+                    .help("Insert a skill (type \(activeProvider == .codex ? "$ or /" : "/") for suggestions)")
                     .disabled(store.isSending)
 
-                    Picker("許可モード", selection: Binding(
+                    Picker("Permission Mode", selection: Binding(
                         get: { permissionMode },
                         set: { store.setPermissionMode($0) }
                     )) {
@@ -2229,7 +2229,7 @@ struct ContentView: View {
                     .labelsHidden()
                     .pickerStyle(.menu)
                     .frame(maxWidth: 265)
-                    .help(canEditOptions ? "許可モード（次の送信から適用・会話のコンテキストは維持されます）" : "実行中は許可モードを変更できません")
+                    .help(canEditOptions ? "Changes apply to your next message and keep the conversation context." : "Permission mode is locked during a run")
                     .disabled(!canEditOptions)
 
                     Spacer(minLength: 0)
@@ -2238,40 +2238,40 @@ struct ContentView: View {
                         Button(role: .destructive) {
                             store.stopCurrentThread()
                         } label: {
-                            Label("停止", systemImage: "stop.fill")
+                            Label("Stop", systemImage: "stop.fill")
                         }
                         .buttonStyle(.bordered)
                         .disabled(thread.canStop == false)
-                        .help(thread.canStop == false ? "CLI で実行中のため停止できません" : "実行を停止 (⌘.)")
+                        .help(thread.canStop == false ? "Stop this run from the CLI that started it" : "Stop the run (⌘.)")
                     }
                     if thread.status == .draft {
                         let saved = store.isSavedDraft(thread.id)
-                        Button(saved ? "下書き保存済み" : "下書き保存") {
+                        Button(saved ? "Draft Saved" : "Save Draft") {
                             store.saveCurrentDraft()
                         }
                         .buttonStyle(.bordered)
                         .fixedSize()
                         .disabled(!store.canSaveCurrentDraft || recalledPrompt != nil)
-                        .help("この下書きを一覧に残す。新規下書き (⌘N) で別のセッションを開始できます")
+                        .help("Keep this draft in the sidebar. Use New Draft (⌘N) to start another session.")
                     }
                     Button {
                         sendPrompt(in: thread)
                     } label: {
                         if store.isSending {
-                            Label("送信中…", systemImage: "arrow.up")
+                            Label("Sending…", systemImage: "arrow.up")
                         } else if thread.status.isActive {
-                            Label("予約", systemImage: "arrow.up")
+                            Label("Queue", systemImage: "arrow.up")
                         } else {
-                            Label("送信", systemImage: "arrow.up")
+                            Label("Send", systemImage: "arrow.up")
                         }
                     }
                     .buttonStyle(.borderedProminent)
                     .help(
                         thread.status.isActive
                             ? (thread.allowsQueuedSteer
-                                ? "Enter で送信待ちキューに追加（完了後に自動送信、キューから「今すぐ反映」も可能）、Shift+Enter で改行"
-                                : "Enter で送信待ちキューに追加（完了後に自動送信）、Shift+Enter で改行")
-                            : "Enter で送信、Shift+Enter で改行"
+                                ? "Press Enter to queue for automatic delivery when the run finishes. Choose Apply Now in the queue to send sooner. Press Shift+Enter for a new line."
+                                : "Press Enter to queue for automatic delivery when the run finishes. Press Shift+Enter for a new line.")
+                            : "Press Enter to send or Shift+Enter for a new line."
                     )
                     .disabled(store.isSending || (recalledPrompt == nil && !store.hasDraftContent) || activeProvider.isDisabled || lowQuota == 0)
                 }
@@ -2301,9 +2301,9 @@ struct ContentView: View {
             if !isInitialDraft || (!thread.status.isActive && store.hasDraftContent) {
                 HStack(spacing: 10) {
                     if !isInitialDraft {
-                        Text("↑↓ 履歴")
+                        Text("↑↓ History")
                             .fixedSize()
-                            .help("最上行で ↑ を押すと過去の発言を表示。最下行で ↓ を押すと新しい発言や元の下書きに戻る")
+                            .help("Press ↑ on the first line for older messages. Press ↓ on the last line for newer messages or to return to your draft.")
                     }
                     Spacer(minLength: 0)
                     if !thread.status.isActive && store.hasDraftContent {
@@ -2401,7 +2401,7 @@ struct ContentView: View {
         guard let data = try? encoder.encode(
             DraftPayload(prompt: store.draftPrompt, provider: store.activeEditorProvider, model: store.draftModel, attachments: attachments)
         ), data.count < (1 << 20) - 8192 else {
-            store.alertMessage = "メッセージと添付が 1 MiB の上限を超えています"
+            store.alertMessage = "Your message and attachments exceed the 1 MiB limit."
             return
         }
         store.draftAttachments = attachments
@@ -2425,10 +2425,10 @@ struct ContentView: View {
     private func relativeTimeString(_ iso: String) -> String {
         guard let date = parseISO8601Date(iso) else { return "" }
         let elapsed = Date().timeIntervalSince(date)
-        if elapsed < 60 { return "今" }
-        if elapsed < 3600 { return "\(Int(elapsed / 60))分" }
-        if elapsed < 86400 { return "\(Int(elapsed / 3600))時間" }
-        return "\(Int(elapsed / 86400))日"
+        if elapsed < 60 { return "Now" }
+        if elapsed < 3600 { return "\(Int(elapsed / 60))m" }
+        if elapsed < 86400 { return "\(Int(elapsed / 3600))h" }
+        return "\(Int(elapsed / 86400))d"
     }
 }
 
@@ -2442,11 +2442,11 @@ private struct QueuedMessagesView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 8) {
-                Label("送信待ち（\(messages.count)件）", systemImage: "clock")
+                Label("Queued (\(messages.count))", systemImage: "clock")
                     .shioriFont(.caption, weight: .semibold)
                     .foregroundStyle(.secondary)
                 if !thread.status.isActive {
-                    Text("自動送信を一時停止中")
+                    Text("Automatic sending paused")
                         .shioriFont(.caption2)
                         .foregroundStyle(.orange)
                 }
@@ -2455,7 +2455,7 @@ private struct QueuedMessagesView: View {
                     Button {
                         store.sendNextQueued()
                     } label: {
-                        Label("先頭を送信", systemImage: "play.fill")
+                        Label("Send Next", systemImage: "play.fill")
                             .shioriFont(.caption)
                     }
                     .buttonStyle(.bordered)
@@ -2484,7 +2484,7 @@ private struct QueuedMessagesView: View {
                                     .frame(maxWidth: .infinity, alignment: .leading)
                             }
                             if let attachments = message.attachments, !attachments.isEmpty {
-                                Label("添付 \(attachments.count)件", systemImage: "paperclip")
+                                Label(attachments.count == 1 ? "1 attachment" : "\(attachments.count) attachments", systemImage: "paperclip")
                                     .shioriFont(.caption2)
                                     .foregroundStyle(.secondary)
                             }
@@ -2494,7 +2494,7 @@ private struct QueuedMessagesView: View {
                             Button {
                                 store.steerQueuedMessage(message)
                             } label: {
-                                Label(isSteeringThis ? "反映中…" : "今すぐ反映", systemImage: "bolt.fill")
+                                Label(isSteeringThis ? "Applying…" : "Apply Now", systemImage: "bolt.fill")
                                     .shioriFont(.caption)
                             }
                             .buttonStyle(.bordered)
@@ -2502,32 +2502,32 @@ private struct QueuedMessagesView: View {
                             .disabled(isSteeringThread || thread.provider.isDisabled || store.editorLowQuota == 0)
                             .help(
                                 thread.provider == .codex
-                                    ? "実行中の処理を止めずに、この指示を今すぐ反映します"
-                                    : "実行中の処理を中断し、この指示をすぐに送信します"
+                                    ? "Apply this instruction now while the current run continues"
+                                    : "Interrupt the current run and send this instruction now"
                             )
                         }
 
                         Button {
                             store.editQueuedMessage(message)
                         } label: {
-                            Label("入力欄へ戻す", systemImage: "arrow.uturn.down")
+                            Label("Return to Composer", systemImage: "arrow.uturn.down")
                                 .labelStyle(.iconOnly)
                         }
                         .buttonStyle(.borderless)
                         .foregroundStyle(.secondary)
                         .disabled(isSteeringThis)
-                        .help("入力欄へ戻して編集")
+                        .help("Return to the composer to edit")
 
                         Button {
                             store.removeQueuedMessage(id: message.id)
                         } label: {
-                            Label("キューから削除", systemImage: "xmark")
+                            Label("Remove from Queue", systemImage: "xmark")
                                 .labelStyle(.iconOnly)
                         }
                         .buttonStyle(.borderless)
                         .foregroundStyle(.secondary)
                         .disabled(isSteeringThis)
-                        .help("送信待ちから削除")
+                        .help("Remove from the queue")
                     }
                     .padding(.horizontal, 8)
                     .padding(.vertical, 5)
@@ -2567,7 +2567,7 @@ private struct PermissionRequestsView: View {
                     store.answerPermission(turnId: turn.id, requestId: requestId, optionId: optionId)
                 }
                 .disabled(thread.canAnswerPermission == false)
-                .help(thread.canAnswerPermission == false ? "この実行元には回答できません" : "")
+                .help(thread.canAnswerPermission == false ? "You can’t answer this request from this app" : "")
             }
         }
     }
@@ -2582,7 +2582,7 @@ private struct RunningStatusBanner: View {
         let activity = runningActivity(for: thread)
         let thoughtSummary = activity == nil ? runningThoughtSummary(for: thread) : nil
         let thinkingStart = thinkingStartedAt(for: thread)
-        let title = activity?.displayText ?? (thinkingStart == nil ? "処理中" : "思考中")
+        let title = activity?.displayText ?? (thinkingStart == nil ? "Working" : "Thinking")
         let isWaitingReview = activity?.isWaitingReview == true
 
         VStack(alignment: .leading, spacing: 0) {
@@ -2635,10 +2635,10 @@ private struct RunningStatusBanner: View {
             .contentShape(Rectangle())
             .simultaneousGesture(TapGesture().onEnded { toggleActivity() })
             .accessibilityElement(children: .combine)
-            .accessibilityValue(showsActivity ? "展開中" : "折りたたみ中")
+            .accessibilityValue(showsActivity ? "Expanded" : "Collapsed")
             .accessibilityAddTraits(.isButton)
             .accessibilityAction { toggleActivity() }
-            .help(showsActivity ? "処理中のメッセージを閉じる" : "処理中のメッセージを表示")
+            .help(showsActivity ? "Hide messages from the current run" : "Show messages from the current run")
 
             if isWaitingReview || showsActivity {
                 VStack(alignment: .leading, spacing: 8) {
@@ -2675,11 +2675,11 @@ private struct RunningStatusBanner: View {
     @ViewBuilder
     private func reviewInstructions(_ activity: RunningActivity) -> some View {
         if let url = activity.reviewURL {
-            Text("ブラウザで差分を確認し、Finish Review を押すと再開します。")
+            Text("Review the diff in your browser and select Finish Review to resume.")
                 .shioriFont(.caption)
                 .foregroundStyle(.secondary)
             HStack(spacing: 10) {
-                Button("レビューを開く") {
+                Button("Open Review") {
                     NSWorkspace.shared.open(url)
                 }
                 .buttonStyle(.borderedProminent)
@@ -2693,7 +2693,7 @@ private struct RunningStatusBanner: View {
                     .truncationMode(.middle)
             }
         } else {
-            Text("ブラウザで Finish Review を押すまで待機しています（URL 未出力のため、必要なら端末で crit status を確認してください）。")
+            Text("Select Finish Review in your browser to resume. If you need the review URL, run crit status in your terminal.")
                 .shioriFont(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -2721,18 +2721,18 @@ private struct RunningActivityDetails: View {
 
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Text("処理中のメッセージ")
+                Text("Current Run Messages")
                     .shioriFont(.callout, weight: .semibold)
                     .accessibilityAddTraits(.isHeader)
                 Spacer()
                 if let updatedAt = parseISO8601Date(thread.updatedAt) {
-                    Text("履歴の更新 \(updatedAt.formatted(date: .abbreviated, time: .standard))")
+                    Text("History updated \(updatedAt.formatted(date: .abbreviated, time: .standard))")
                         .shioriFont(.caption)
                         .foregroundStyle(.secondary)
                 }
             }
             if events.isEmpty {
-                Text("このターンのメッセージをまだ受信していません。")
+                Text("Waiting for messages from this turn.")
                     .shioriFont(.callout)
                     .foregroundStyle(.secondary)
             } else {
@@ -2742,7 +2742,7 @@ private struct RunningActivityDetails: View {
                             let event = events[index]
                             if let text = event.text, event.type == "text" || event.type == "thought" {
                                 VStack(alignment: .leading, spacing: 4) {
-                                    Text(event.type == "thought" ? "思考" : "メッセージ")
+                                    Text(event.type == "thought" ? "Thought" : "Message")
                                         .shioriFont(.caption)
                                         .foregroundStyle(.secondary)
                                     Text(verbatim: text)
@@ -2761,14 +2761,14 @@ private struct RunningActivityDetails: View {
                 .frame(height: 260)
                 if events.count > pageSize {
                     HStack {
-                        Button("以前のメッセージ") { historyEnd = start }
+                        Button("Older Messages") { historyEnd = start }
                             .disabled(start == 0)
                         Spacer()
                         Text("\(start + 1)–\(end) / \(events.count)")
                             .monospacedDigit()
                             .foregroundStyle(.secondary)
                         Spacer()
-                        Button("新しいメッセージ") {
+                        Button("Newer Messages") {
                             let nextEnd = end + pageSize
                             historyEnd = nextEnd < events.count ? nextEnd : nil
                         }
@@ -2806,19 +2806,19 @@ struct SubagentThreadRow: View {
                     } else if let thread {
                         StatusBadge(status: thread.status)
                     } else {
-                        Text("一覧にありません")
+                        Text("Missing from the list")
                             .foregroundStyle(.secondary)
                     }
                     Spacer(minLength: 0)
-                    Text("開く")
+                    Text("Open")
                         .foregroundStyle(Color.accentColor)
                 }
                 if link.launchStatus == "failed" {
-                    Text(link.error ?? "起動に失敗しました")
+                    Text(link.error ?? "Couldn’t start the subsession")
                         .shioriFont(.caption)
                         .foregroundStyle(.red)
                         .lineLimit(2)
-                        .help(link.error ?? "起動に失敗しました")
+                        .help(link.error ?? "Couldn’t start the subsession")
                 }
             }
             .shioriFont(.callout)
@@ -2830,7 +2830,7 @@ struct SubagentThreadRow: View {
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("subagent-open-\(link.threadId)")
-        .help("サブセッションを開く")
+        .help("Open subsession")
     }
 }
 
@@ -2865,9 +2865,9 @@ private struct SubsessionResultCard: View {
 
     var body: some View {
         let title = switch result.status {
-        case .completed: "サブセッションからの返答"
-        case .error: "サブセッションでエラー"
-        case .stopped: "サブセッションを停止"
+        case .completed: "Subsession Response"
+        case .error: "Subsession Error"
+        case .stopped: "Subsession Stopped"
         }
         DisclosureGroup(isExpanded: $isExpanded) {
             VStack(alignment: .leading, spacing: 8) {
@@ -2881,7 +2881,7 @@ private struct SubsessionResultCard: View {
                         .textSelection(.enabled)
                 }
                 if result.truncated == true {
-                    Text("返答の一部は省略されています")
+                    Text("Part of the response was omitted.")
                         .shioriFont(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -2947,7 +2947,7 @@ struct TurnCardView: View {
                                 .lineLimit(isLong && !isPromptExpanded ? 6 : nil)
                                 .fixedSize(horizontal: false, vertical: true)
                             if isLong {
-                                Button(isPromptExpanded ? "折りたたむ" : "全文を表示") {
+                                Button(isPromptExpanded ? "Collapse" : "Show Full Message") {
                                     isPromptExpanded.toggle()
                                 }
                                 .buttonStyle(.link)
@@ -2965,7 +2965,7 @@ struct TurnCardView: View {
                         let text = ([turn.prompt] + (turn.attachments ?? []).compactMap(\.text))
                             .filter { !$0.isEmpty }.joined(separator: "\n\n")
                         if !text.isEmpty {
-                            Button("指示をコピー") { copyToPasteboard(text) }
+                            Button("Copy Instruction") { copyToPasteboard(text) }
                         }
                     }
                     .frame(maxWidth: 680, alignment: .trailing)
@@ -3006,7 +3006,7 @@ struct TurnCardView: View {
                         }
                 } label: {
                     HStack(spacing: 6) {
-                        Text("思考")
+                        Text("Thinking")
                             .shioriFont(.callout)
                             .foregroundStyle(.secondary)
                         if !isThoughtExpanded, let summary = extractLatestThoughtSummary(thought, maxLength: 72) {
@@ -3032,7 +3032,7 @@ struct TurnCardView: View {
                     activityDetails(organized, events: activity)
                         .padding(.top, 6)
                 } label: {
-                    Text(activitySummaryLabel(organized).map { "アクティビティ · \($0)" } ?? "アクティビティ")
+                    Text(activitySummaryLabel(organized).map { "Activity · \($0)" } ?? "Activity")
                         .shioriFont(.callout)
                         .foregroundStyle(.secondary)
                 }
@@ -3086,13 +3086,13 @@ struct TurnCardView: View {
                 let segmentText = segment.messages.compactMap(\.text).joined()
                 if !segmentText.isEmpty {
                     if index == firstNonEmptySegmentIndex {
-                        Text("回答")
+                        Text("Response")
                             .shioriFont(.caption, weight: .semibold)
                             .accessibilityAddTraits(.isHeader)
                             .foregroundStyle(.secondary)
                     }
 
-                    // フェンスの途中で受信イベントが分かれても、同一区間内の回答は一度に解釈する。
+                    // Parse the whole response segment together, even when a code fence spans multiple events.
                     MarkdownTextView(text: segmentText, cwd: cwd)
                 }
             }
@@ -3105,7 +3105,7 @@ struct TurnCardView: View {
                             .foregroundStyle(.tertiary)
                     }
                     if toolCount > 0 {
-                        Text("ツール \(toolCount)件")
+                        Text(toolCount == 1 ? "1 tool" : "\(toolCount) tools")
                             .shioriFont(.caption)
                             .foregroundStyle(.tertiary)
                     }
@@ -3114,12 +3114,12 @@ struct TurnCardView: View {
                         copyToPasteboard(fullResponseText)
                         copiedTurn = true
                     } label: {
-                        Label(copiedTurn ? "コピー済み" : "回答をコピー", systemImage: copiedTurn ? "checkmark" : "doc.on.doc")
+                        Label(copiedTurn ? "Copied" : "Copy Response", systemImage: copiedTurn ? "checkmark" : "doc.on.doc")
                             .shioriFont(.caption)
                     }
                     .buttonStyle(.borderless)
                     .foregroundStyle(.secondary)
-                    .help("回答全文をクリップボードにコピー")
+                    .help("Copy the full response to the clipboard")
                     .task(id: copiedTurn) {
                         if copiedTurn {
                             try? await Task.sleep(for: .seconds(1.5))
@@ -3141,7 +3141,7 @@ struct TurnCardView: View {
                 EventRowView(
                     event: AgentEventItem(
                         type: "error",
-                        message: turn.error ?? "実行中にエラーが発生しました",
+                        message: turn.error ?? "An error occurred during the run",
                         kind: turn.resolvedErrorKind ?? .unknown,
                         resetAt: turn.errorResetAt
                     ),
@@ -3167,7 +3167,7 @@ struct TurnCardView: View {
             HStack {
                 Spacer(minLength: 60)
                 VStack(alignment: .leading, spacing: 6) {
-                    Label("追加指示", systemImage: "bolt.fill")
+                    Label("Follow-up Instruction", systemImage: "bolt.fill")
                         .shioriFont(.caption2, weight: .semibold)
                         .foregroundStyle(Color.accentColor)
                     if !steer.prompt.isEmpty {
@@ -3192,7 +3192,7 @@ struct TurnCardView: View {
                     let text = ([steer.prompt] + (steer.attachments ?? []).compactMap(\.text))
                         .filter { !$0.isEmpty }.joined(separator: "\n\n")
                     if !text.isEmpty {
-                        Button("指示をコピー") { copyToPasteboard(text) }
+                        Button("Copy Instruction") { copyToPasteboard(text) }
                     }
                 }
                 .frame(maxWidth: 680, alignment: .trailing)
@@ -3263,8 +3263,8 @@ func isPreviewImage(_ url: URL) -> Bool {
 }
 
 func filePreviewError(_ url: URL) -> String? {
-    guard FileManager.default.fileExists(atPath: url.path) else { return "ファイルが見つかりません" }
-    guard FileManager.default.isReadableFile(atPath: url.path) else { return "ファイルを読み取れません" }
+    guard FileManager.default.fileExists(atPath: url.path) else { return "File not found" }
+    guard FileManager.default.isReadableFile(atPath: url.path) else { return "Unable to read the file" }
     return nil
 }
 
@@ -3278,28 +3278,28 @@ private struct ToolFileView: View {
             Text(url.path).shioriFont(.caption).textSelection(.enabled)
             HStack {
                 if isPreviewImage(url) {
-                    Button("プレビュー") {
+                    Button("Preview") {
                         error = filePreviewError(url)
                         if error == nil {
                             if NSImage(contentsOf: url) != nil { showPreview = true }
-                            else { error = "画像を読み取れません" }
+                            else { error = "Unable to read the image" }
                         }
                     }
                     .popover(isPresented: $showPreview) {
                         if let image = NSImage(contentsOf: url) {
                             Image(nsImage: image).resizable().scaledToFit().frame(maxWidth: 640, maxHeight: 480).padding()
                         } else {
-                            Text("画像を読み取れません").padding()
+                            Text("Unable to read the image").padding()
                         }
                     }
                 }
-                Button("Finderで表示") {
+                Button("Show in Finder") {
                     error = filePreviewError(url)
                     if error == nil { NSWorkspace.shared.activateFileViewerSelecting([url]) }
                 }
-                Button("開く") {
+                Button("Open") {
                     error = filePreviewError(url)
-                    if error == nil && !NSWorkspace.shared.open(url) { error = "ファイルを開けません" }
+                    if error == nil && !NSWorkspace.shared.open(url) { error = "Unable to open the file" }
                 }
             }.buttonStyle(.borderless)
             if let error { Text(error).shioriFont(.caption).foregroundStyle(.red) }
@@ -3334,12 +3334,12 @@ private struct EventRowView: View {
                             .shioriFont(.caption2, design: .monospaced)
                             .foregroundStyle(.secondary)
                         if let resetAt, !resetAt.isEmpty {
-                            Text("リセット: \(resetAt)")
+                            Text("Resets at \(resetAt)")
                                 .shioriFont(.caption2)
                                 .foregroundStyle(.secondary)
                         }
                     }
-                    Text(event.message ?? "実行中にエラーが発生しました")
+                    Text(event.message ?? "An error occurred during the run")
                         .shioriFont(.callout)
                         .textSelection(.enabled)
                         .fixedSize(horizontal: false, vertical: true)
@@ -3354,8 +3354,8 @@ private struct EventRowView: View {
 
         case "permission":
             if event.autoApproved == true {
-                let reason = event.autoApprovedReason == "allowed_list" ? "許可リスト" : event.autoApprovedReason == "turn" ? "このターンで許可済み" : "読み取り専用"
-                Text("自動許可（\(reason)）: \(event.title ?? "")")
+                let reason = event.autoApprovedReason == "allowed_list" ? "Allowlist" : event.autoApprovedReason == "turn" ? "Approved for this turn" : "Read-only"
+                Text("Automatically approved (\(reason)): \(event.title ?? "")")
                     .shioriFont(.caption)
                     .foregroundStyle(.secondary)
                     .textSelection(.enabled)
@@ -3363,19 +3363,19 @@ private struct EventRowView: View {
             } else {
                 VStack(alignment: .leading, spacing: 10) {
                     if onAnswerPermission != nil {
-                        Label("承認が必要です", systemImage: "hand.raised.fill")
+                        Label("Approval Required", systemImage: "hand.raised.fill")
                             .shioriFont(.caption, weight: .semibold)
                             .accessibilityAddTraits(.isHeader)
                     }
-                    Text(event.title ?? "権限リクエスト")
+                    Text(event.title ?? "Permission Request")
                         .shioriFont(.callout, weight: .medium)
                         .textSelection(.enabled)
                     if event.decision == "timed_out" {
-                        Text("承認タイムアウト")
+                        Text("Approval timed out")
                             .shioriFont(.caption)
                             .foregroundStyle(.red)
                     } else if let decision = event.decision {
-                        Text(decision == "cancelled" ? "承認リクエスト終了" : "回答済み · \(event.options?.first { $0.optionId == decision }?.name ?? decision)")
+                        Text(decision == "cancelled" ? "Approval request closed" : "Answered · \(event.options?.first { $0.optionId == decision }?.name ?? decision)")
                             .shioriFont(.caption)
                             .foregroundStyle(.secondary)
                     } else if let requestId = event.requestId, let options = event.options, let onAnswerPermission {
@@ -3390,11 +3390,11 @@ private struct EventRowView: View {
                         }
                         .disabled(isAnswering)
                         if isAnswering {
-                            ProgressView("回答を送信中…")
+                            ProgressView("Sending response…")
                                 .controlSize(.small)
                         }
                     } else {
-                        Text("未回答").shioriFont(.caption).foregroundStyle(.secondary)
+                        Text("Unanswered").shioriFont(.caption).foregroundStyle(.secondary)
                     }
                 }
                 .padding(12)
@@ -3439,7 +3439,7 @@ struct MarkdownTextView: View {
     }
 }
 
-/// 長いコードは会話を圧迫しないよう最大高さでスクロールさせる。
+/// Cap the height of long code blocks and allow scrolling to keep the conversation readable.
 func codeBlockMaxHeight(lineCount: Int) -> CGFloat? {
     lineCount > 24 ? 420 : nil
 }
@@ -3533,11 +3533,11 @@ private struct CodeBlockCard: View {
                         copied = false
                     }
                 } label: {
-                    Label(copied ? "コピー済み" : "コピー", systemImage: copied ? "checkmark" : "doc.on.doc")
+                    Label(copied ? "Copied" : "Copy", systemImage: copied ? "checkmark" : "doc.on.doc")
                         .shioriFont(.caption2)
                 }
                 .buttonStyle(.borderless)
-                .help("コードをクリップボードにコピー")
+                .help("Copy code to the clipboard")
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 5)
@@ -3582,7 +3582,7 @@ private struct PlanChecklistView: View {
                 Image(systemName: "checklist")
                     .shioriFont(.caption)
                     .foregroundStyle(.secondary)
-                Text("計画")
+                Text("Plan")
                     .shioriFont(.caption, weight: .medium)
                     .foregroundStyle(.secondary)
                 Text("\(completedCount)/\(entries.count)")
@@ -3593,7 +3593,7 @@ private struct PlanChecklistView: View {
                     .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 4))
                 Spacer(minLength: 0)
                 if entries.count > 8 {
-                    Button(showAll ? "一部を表示" : "ほか\(entries.count - 8)件") {
+                    Button(showAll ? "Show Fewer" : "Show \(entries.count - 8) More") {
                         showAll.toggle()
                     }
                     .buttonStyle(.link)
@@ -3655,12 +3655,12 @@ private struct TurnFileSummaryBar: View {
         let hasChanged = summary.files.contains { $0.role == .changed }
         let hasEditTarget = summary.files.contains { $0.role == .editTarget }
         if hasChanged && hasEditTarget {
-            return "変更・編集対象 \(summary.files.count)件"
+            return "\(summary.files.count) files changed or selected for editing"
         }
         if hasChanged {
-            return "変更 \(summary.files.count)件"
+            return "\(summary.files.count) files changed"
         }
-        return "編集対象 \(summary.files.count)件"
+        return "\(summary.files.count) files selected for editing"
     }
 
     var body: some View {
@@ -3670,7 +3670,7 @@ private struct TurnFileSummaryBar: View {
                     Image(systemName: "xmark.circle.fill")
                         .shioriFont(.caption)
                         .foregroundStyle(.red)
-                    Text("失敗 \(summary.failedToolTitles.count)件: \(summary.failedToolTitles.prefix(3).joined(separator: ", "))\(summary.failedToolTitles.count > 3 ? " ほか\(summary.failedToolTitles.count - 3)件" : "")")
+                    Text("Failed (\(summary.failedToolTitles.count)): \(summary.failedToolTitles.prefix(3).joined(separator: ", "))\(summary.failedToolTitles.count > 3 ? " and \(summary.failedToolTitles.count - 3) more" : "")")
                         .shioriFont(.caption)
                         .foregroundStyle(.red)
                         .lineLimit(2)
@@ -3689,7 +3689,7 @@ private struct TurnFileSummaryBar: View {
                             .shioriFont(.caption, weight: .medium)
                             .foregroundStyle(.secondary)
                         if summary.files.count > 5 {
-                            Button(showAllFiles ? "一部を表示" : "ほか\(summary.files.count - 5)件") {
+                            Button(showAllFiles ? "Show Fewer" : "Show \(summary.files.count - 5) More") {
                                 showAllFiles.toggle()
                             }
                             .buttonStyle(.link)
@@ -3740,7 +3740,7 @@ private struct ToolEventRowView: View {
             VStack(alignment: .leading, spacing: 8) {
                 if let command = presentation.commandText {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text("コマンド").shioriFont(.caption).foregroundStyle(.secondary)
+                        Text("Command").shioriFont(.caption).foregroundStyle(.secondary)
                         Text(command)
                             .shioriFont(.caption, design: .monospaced)
                             .textSelection(.enabled)
@@ -3804,17 +3804,17 @@ private struct ToolEventRowView: View {
                                 .textSelection(.enabled)
                         }
                         if let target = editReq.targetText {
-                            Text("対象").shioriFont(.caption2).foregroundStyle(.secondary)
+                            Text("Target").shioriFont(.caption2).foregroundStyle(.secondary)
                             toolTextScroll(target, maxHeight: 200)
                             .background(Color.primary.opacity(0.035), in: RoundedRectangle(cornerRadius: 6))
                         }
                         if let replacement = editReq.replacementText {
-                            Text("置換後").shioriFont(.caption2).foregroundStyle(.secondary)
+                            Text("Replacement").shioriFont(.caption2).foregroundStyle(.secondary)
                             toolTextScroll(replacement, maxHeight: 200)
                             .background(Color.primary.opacity(0.035), in: RoundedRectangle(cornerRadius: 6))
                         }
                         if let content = editReq.contentText {
-                            Text("内容").shioriFont(.caption2).foregroundStyle(.secondary)
+                            Text("Contents").shioriFont(.caption2).foregroundStyle(.secondary)
                             toolTextScroll(content, maxHeight: 280)
                             .background(Color.primary.opacity(0.035), in: RoundedRectangle(cornerRadius: 6))
                         }
@@ -3824,13 +3824,13 @@ private struct ToolEventRowView: View {
                 if let outputText = presentation.outputText {
                     VStack(alignment: .leading, spacing: 4) {
                         HStack {
-                            Text("出力").shioriFont(.caption).foregroundStyle(.secondary)
+                            Text("Output").shioriFont(.caption).foregroundStyle(.secondary)
                             Spacer()
                             Button {
                                 copyToPasteboard(outputText)
                                 copiedOutput = true
                             } label: {
-                                Label(copiedOutput ? "コピー済み" : "出力をコピー", systemImage: copiedOutput ? "checkmark" : "doc.on.doc")
+                                Label(copiedOutput ? "Copied" : "Copy Output", systemImage: copiedOutput ? "checkmark" : "doc.on.doc")
                                     .shioriFont(.caption2)
                             }
                             .buttonStyle(.borderless)
@@ -3851,17 +3851,17 @@ private struct ToolEventRowView: View {
                 }
 
                 if isExpanded, event.input != nil || event.output != nil {
-                    DisclosureGroup("生データ") {
+                    DisclosureGroup("Raw Data") {
                         VStack(alignment: .leading, spacing: 6) {
                             ForEach(toolFileURLs(input: event.input, cwd: cwd), id: \.self) { url in
                                 ToolFileView(url: url)
                             }
                             if let input = event.input, input != .null {
-                                Text("入力").shioriFont(.caption2).foregroundStyle(.secondary)
+                                Text("Input").shioriFont(.caption2).foregroundStyle(.secondary)
                                 toolTextScroll(input.formattedString, maxHeight: 240, padding: 6)
                             }
                             if let output = event.output, output != .null {
-                                Text("出力").shioriFont(.caption2).foregroundStyle(.secondary)
+                                Text("Output").shioriFont(.caption2).foregroundStyle(.secondary)
                                 toolTextScroll(presentation.outputText ?? output.formattedString, maxHeight: 240, padding: 6)
                             }
                         }
@@ -3991,10 +3991,10 @@ struct ProjectRunningBadge: View {
         .padding(.vertical, 2)
         .background(Color.blue, in: Capsule())
         .foregroundStyle(.white)
-        .accessibilityLabel("処理中 \(count)件")
+        .accessibilityLabel("\(count) running")
         .help(count == 1
-            ? "処理中のスレッドが1件あります"
-            : "処理中のスレッドが\(count)件あります")
+            ? "1 thread is running"
+            : "\(count) threads are running")
     }
 }
 
@@ -4003,7 +4003,7 @@ struct RunningThreadBadge: View {
     var thinkingStart: Date?
 
     var body: some View {
-        let title = activity?.displayText ?? (thinkingStart == nil ? "処理中" : "思考中")
+        let title = activity?.displayText ?? (thinkingStart == nil ? "Working" : "Thinking")
         let startedAt = activity == nil ? thinkingStart : activity?.startedAt
 
         HStack(spacing: 6) {
@@ -4044,12 +4044,12 @@ struct ProjectAttentionBadge: View {
         .background(Color.orange.opacity(0.18), in: Capsule())
         .foregroundStyle(.primary)
         .help(count == 1
-            ? "承認待ちのスレッドが1件あります。開いて承認してください"
-            : "承認待ちのスレッドが\(count)件あります。開いて承認してください")
+            ? "1 thread is awaiting approval. Open it to respond."
+            : "\(count) threads are awaiting approval. Open a thread to respond.")
     }
 }
 
-// サイドバーのタイトル行に常時見える承認待ちバッジ（決定: 承認待ちはその行で常に見える）。
+// Keep the approval badge visible on the thread’s title row in the sidebar.
 struct WaitingPermissionBadge: View {
     var needsPermission = false
 
@@ -4057,14 +4057,14 @@ struct WaitingPermissionBadge: View {
         HStack(spacing: 3) {
             Image(systemName: "hand.raised.fill")
                 .foregroundStyle(.orange)
-            Text(needsPermission ? ThreadStatus.needsPermission.label : "承認待ち")
+            Text(needsPermission ? ThreadStatus.needsPermission.label : "Awaiting Approval")
         }
         .font(.caption2.weight(.semibold))
         .padding(.horizontal, 6)
         .padding(.vertical, 1.5)
         .background(Color.orange.opacity(0.18), in: Capsule())
         .foregroundStyle(.primary)
-        .help(needsPermission ? "操作の許可が得られなかったため、実行が終了しました" : "このスレッドは権限の承認待ちです。選んで承認してください")
+        .help(needsPermission ? "The run ended because required permission wasn’t granted" : "This thread is awaiting approval. Select it to respond.")
     }
 }
 
@@ -4083,7 +4083,7 @@ private struct StatusBadge: View {
             .background(Color.blue, in: Capsule())
             .foregroundStyle(.white)
         } else {
-            Text(status == .waitingPermission ? "承認待ち" : status.label)
+            Text(status == .waitingPermission ? "Awaiting Approval" : status.label)
                 .shioriFont(.caption2, weight: .medium)
                 .padding(.horizontal, 7)
                 .padding(.vertical, 3)
@@ -4156,7 +4156,7 @@ private struct PermissionPopupCard: View {
                 Image(systemName: "hand.raised.fill")
                     .foregroundStyle(.orange)
                     .shioriFont(.callout)
-                Text("承認依頼")
+                Text("Approval Request")
                     .shioriFont(.callout, weight: .bold)
                 Text(popup.provider.rawValue)
                     .shioriFont(.caption2, weight: .semibold)
@@ -4175,7 +4175,7 @@ private struct PermissionPopupCard: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .help("このポップアップを閉じる")
+                .help("Dismiss this pop-up")
             }
 
             Button {
@@ -4195,7 +4195,7 @@ private struct PermissionPopupCard: View {
                 }
             }
             .buttonStyle(.plain)
-            .help(store.selectedThreadId == popup.threadId ? "現在開いているセッション" : "このセッションを開く")
+            .help(store.selectedThreadId == popup.threadId ? "Currently open session" : "Open this session")
 
             PermissionMessageView(
                 text: popup.title,
@@ -4207,14 +4207,14 @@ private struct PermissionPopupCard: View {
                 HStack(spacing: 6) {
                     ProgressView()
                         .controlSize(.small)
-                    Text("回答を送信中…")
+                    Text("Sending response…")
                         .shioriFont(.caption)
                         .foregroundStyle(.secondary)
                 }
             } else {
                 HStack(spacing: 8) {
                     if let approveOption {
-                        Button("承認") {
+                        Button("Approve") {
                             store.answerPermission(
                                 threadId: popup.threadId,
                                 turnId: popup.turnId,
@@ -4228,7 +4228,7 @@ private struct PermissionPopupCard: View {
                         .help(approveOption.name)
                     }
                     if let rejectOption {
-                        Button("拒否") {
+                        Button("Deny") {
                             store.answerPermission(
                                 threadId: popup.threadId,
                                 turnId: popup.turnId,
@@ -4255,7 +4255,7 @@ private struct PermissionPopupCard: View {
                         }
                     }
                     if !popup.commandCandidates.isEmpty {
-                        Button("許可リストに登録") { showsCommandCandidates = true }
+                        Button("Add to Allowlist") { showsCommandCandidates = true }
                             .buttonStyle(.bordered)
                             .controlSize(.small)
                             .popover(isPresented: $showsCommandCandidates) {
@@ -4267,7 +4267,7 @@ private struct PermissionPopupCard: View {
                             }
                     }
                     Spacer(minLength: 4)
-                    Button("閉じる") {
+                    Button("Close") {
                         store.dismissPermissionPopup(id: popup.id)
                     }
                     .buttonStyle(.borderless)
@@ -4302,7 +4302,7 @@ struct PermissionMessageView: NSViewRepresentable {
             view.isSelectable = true
             view.drawsBackground = false
             view.textContainer?.lineFragmentPadding = 0
-            view.setAccessibilityLabel("承認依頼の全文")
+            view.setAccessibilityLabel("Full approval request")
         }
         return scroll
     }
@@ -4326,7 +4326,7 @@ private struct PermissionCommandCandidatesView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("登録候補")
+            Text("Commands to Allow")
                 .shioriFont(.headline)
             ScrollView {
                 VStack(alignment: .leading, spacing: 8) {
@@ -4352,7 +4352,7 @@ private struct PermissionCommandCandidatesView: View {
             }
             .frame(maxHeight: 240)
             .disabled(isSaving || didSave)
-            Text("完全一致で登録し、次のターンからこのマシンの全プロジェクトに適用します。コマンド置換やリダイレクトなどを含む実行は引き続き個別承認が必要です。")
+            Text("Exact matches are allowed in all projects on this machine starting with the next turn. Commands with substitutions or redirects still require individual approval.")
                 .shioriFont(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -4363,15 +4363,15 @@ private struct PermissionCommandCandidatesView: View {
             }
             HStack {
                 if didSave {
-                    Label("登録しました", systemImage: "checkmark")
+                    Label("Added", systemImage: "checkmark")
                         .foregroundStyle(.secondary)
                 }
                 Spacer()
-                Button(didSave ? "閉じる" : "キャンセル", action: close)
+                Button(didSave ? "Close" : "Cancel", action: close)
                     .disabled(isSaving)
                     .keyboardShortcut(.cancelAction)
                 if !didSave {
-                    Button(isSaving ? "登録中…" : "登録") {
+                    Button(isSaving ? "Adding…" : "Add") {
                         let commands = selection.sorted().map { candidates[$0] }
                         isSaving = true
                         Task { await register(commands) }
@@ -4403,38 +4403,38 @@ private struct CoreStatusPopoverView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Text("コアの状態")
+                Text("Core Status")
                     .font(.headline)
                 Spacer()
-                Button("更新") {
+                Button("Refresh") {
                     Task { await store.loadCoreStatus() }
                 }
             }
             if let status = store.coreStatus {
                 VStack(alignment: .leading, spacing: 6) {
-                    coreStatusRow("状態ディレクトリ", value: status.stateRoot, selectable: true)
-                    coreStatusRow("マシン ID", value: status.machineId, selectable: true)
-                    coreStatusRow("バージョン", value: status.version, selectable: false)
+                    coreStatusRow("State directory", value: status.stateRoot, selectable: true)
+                    coreStatusRow("Machine ID", value: status.machineId, selectable: true)
+                    coreStatusRow("Version", value: status.version, selectable: false)
                     coreStatusRow(
-                        "スレッド",
-                        value: "自マシン \(status.ownThreads) / 他マシン \(status.otherThreads) / アーカイブ \(status.archivedThreads)",
+                        "Threads",
+                        value: "This machine \(status.ownThreads) / Other machines \(status.otherThreads) / Archived \(status.archivedThreads)",
                         selectable: false
                     )
-                    coreStatusRow("実行中スレッド", value: "\(status.activeThreads)", selectable: false)
-                    coreStatusRow("webhook", value: status.webhookConfigured ? "設定あり" : "未設定", selectable: false)
-                    coreStatusRow("serve.lock", value: status.serveLockHeld ? "保持されています" : "未保持", selectable: false)
+                    coreStatusRow("Running threads", value: "\(status.activeThreads)", selectable: false)
+                    coreStatusRow("webhook", value: status.webhookConfigured ? "Configured" : "Not configured", selectable: false)
+                    coreStatusRow("serve.lock", value: status.serveLockHeld ? "Held" : "Not held", selectable: false)
                 }
-                Text("このディレクトリは GUI と CLI（shiori status）で共通です。スレッドの見え方が不一致なときはまずここを照合してください。")
+                Text("If the GUI and CLI show different threads, run shiori status and compare its state directory with the one above.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             } else {
-                Text("状態を取得できません")
+                Text("Unable to get core status")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
             if !store.recentCoreWarnings.isEmpty {
                 Divider()
-                Text("コアのログ（直近 \(store.recentCoreWarnings.count) 行）")
+                Text("Core log (last \(store.recentCoreWarnings.count) lines)")
                     .font(.subheadline.weight(.semibold))
                 ScrollView {
                     VStack(alignment: .leading, spacing: 4) {
@@ -4476,18 +4476,18 @@ private struct CoreStatusPopoverView: View {
 }
 
 private func quotaRemainingPercentText(_ remaining: Double) -> String {
-    if remaining > 0 && remaining < 0.1 { return "0.1% 未満" }
+    if remaining > 0 && remaining < 0.1 { return "less than 0.1%" }
     return (remaining / 100).formatted(.percent.precision(.fractionLength(0...1)))
 }
 
 private struct QuotaWarningLabel: View {
     let remaining: Double
-    var modelLabel = "選択中のモデル"
+    var modelLabel = "the selected model"
 
     var body: some View {
         let amount = quotaRemainingPercentText(remaining)
         Label(
-            remaining == 0 ? "\(modelLabel)の利用枠は残り 0% です。実行できません。" : "\(modelLabel)の利用枠は残り \(amount) です。",
+            remaining == 0 ? "The quota for \(modelLabel) is exhausted. You can’t run it." : "\(amount) of the quota for \(modelLabel) remains.",
             systemImage: remaining == 0 ? "exclamationmark.octagon.fill" : "exclamationmark.triangle.fill"
         )
         .shioriFont(.caption)
@@ -4507,17 +4507,17 @@ private struct QuotaSummaryButton: View {
         Button {
             showsDetails.toggle()
         } label: {
-            Text("残り \(amount)")
+            Text("\(amount) left")
                 .shioriFont(.caption)
                 .monospacedDigit()
                 .fixedSize()
         }
         .buttonStyle(.borderless)
-        .help("利用枠の詳細を表示して更新")
+        .help("Show details and refresh the quota")
         .popover(isPresented: $showsDetails, arrowEdge: .bottom) {
             VStack(alignment: .leading, spacing: 0) {
                 if store.isLoadingQuota(tool: tool) {
-                    ProgressView("更新中")
+                    ProgressView("Refreshing…")
                         .controlSize(.small)
                         .shioriFont(.caption)
                         .padding([.top, .horizontal], 16)
@@ -4543,27 +4543,27 @@ private struct QuotaOverviewView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             HStack(spacing: 12) {
-                Label("AI 利用枠", systemImage: "chart.bar")
+                Label("AI Quotas", systemImage: "chart.bar")
                     .shioriFont(.title2, weight: .semibold)
                     .accessibilityAddTraits(.isHeader)
                 Spacer()
                 if store.isLoadingQuota() {
-                    ProgressView("更新中")
+                    ProgressView("Refreshing…")
                         .controlSize(.small)
                         .shioriFont(.caption)
                 }
                 Button {
                     Task { await store.loadQuota() }
                 } label: {
-                    Label("更新", systemImage: "arrow.clockwise")
+                    Label("Refresh", systemImage: "arrow.clockwise")
                 }
                 .disabled(store.isLoadingQuota())
-                Button("閉じる", action: close)
+                Button("Close", action: close)
                     .keyboardShortcut(.cancelAction)
             }
 
             if let error = store.quotaError {
-                Label(store.quotaSnapshots.isEmpty ? error : "更新できなかったため、前回の値を表示中", systemImage: "exclamationmark.circle")
+                Label(store.quotaSnapshots.isEmpty ? error : "Refresh failed. Showing the last known values.", systemImage: "exclamationmark.circle")
                     .shioriFont(.caption)
                     .foregroundStyle(.orange)
                     .help(error)
@@ -4571,7 +4571,7 @@ private struct QuotaOverviewView: View {
 
             if tools.isEmpty {
                 if !store.isLoadingQuota() && store.quotaError == nil {
-                    Text("利用枠の取得履歴がありません")
+                    Text("No quota history yet")
                         .shioriFont(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -4593,7 +4593,7 @@ private struct QuotaOverviewView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(Color(nsColor: .windowBackgroundColor))
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("AI 利用枠")
+        .accessibilityLabel("AI quotas")
     }
 }
 
@@ -4609,13 +4609,13 @@ private struct QuotaCardView: View {
                     .shioriFont(.headline, weight: .semibold)
                 Spacer()
                 if let snapshot {
-                    Text("取得 \(formatDate(snapshot.fetchedAt))")
+                    Text("Updated \(formatDate(snapshot.fetchedAt))")
                         .shioriFont(.caption)
                         .foregroundStyle(.secondary)
                 }
             }
             if let error = store.quotaProviderErrors[tool] {
-                Label(snapshot == nil ? "取得できませんでした" : "更新できなかったため、前回の値を表示中", systemImage: "exclamationmark.circle")
+                Label(snapshot == nil ? "Couldn’t load quota data" : "Refresh failed. Showing the last known values.", systemImage: "exclamationmark.circle")
                     .shioriFont(.caption)
                     .foregroundStyle(.orange)
                     .help(error)
@@ -4638,11 +4638,11 @@ private struct QuotaCardView: View {
                 }
                 if let remaining = row.remaining {
                     Spacer()
-                    Text("残り \(quotaRemainingPercentText(remaining))")
+                    Text("\(quotaRemainingPercentText(remaining)) left")
                         .shioriFont(.subheadline, weight: .semibold)
                         .monospacedDigit()
                 } else {
-                    Text(row.note == "disabled" ? "利用対象外" : "利用枠なし")
+                    Text(row.note == "disabled" ? "Ineligible" : "No quota")
                         .shioriFont(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -4650,7 +4650,7 @@ private struct QuotaCardView: View {
             if let remaining = row.remaining {
                 ProgressView(value: min(max(remaining, 0), 100), total: 100)
                     .tint(quotaColor(remaining))
-                    .accessibilityLabel("残り利用枠")
+                    .accessibilityLabel("Remaining quota")
             }
             let now = Date()
             let resetDate = row.reset.flatMap(parseISO8601Date)
@@ -4659,18 +4659,18 @@ private struct QuotaCardView: View {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     if let reset = row.reset {
                         if let resetDate {
-                            Text("リセット \(formatDate(resetDate))（\(quotaRemainingTimeText(until: resetDate, now: now))）")
+                            Text("Resets \(formatDate(resetDate)) (\(quotaRemainingTimeText(until: resetDate, now: now)))")
                                 .shioriFont(.caption)
                                 .foregroundStyle(.secondary)
                         } else {
-                            Text("リセット \(reset)")
+                            Text("Resets \(reset)")
                                 .shioriFont(.caption)
                                 .foregroundStyle(.secondary)
                         }
                     }
                     if let timeLeft {
                         Spacer(minLength: 8)
-                        Text("残り時間 \((timeLeft / 100).formatted(.percent.precision(.fractionLength(0...1))))")
+                        Text("\((timeLeft / 100).formatted(.percent.precision(.fractionLength(0...1)))) of the window remains")
                             .shioriFont(.caption)
                             .foregroundStyle(.secondary)
                             .monospacedDigit()
@@ -4703,21 +4703,21 @@ private struct QuotaCardView: View {
             return "Claude / GPT · \(windowName(String(window.dropFirst("3p-".count))))"
         }
         if let amount = Int(window.dropLast()) {
-            if window.hasSuffix("h") { return "\(amount)時間" }
-            if window.hasSuffix("m") { return "\(amount)分" }
+            if window.hasSuffix("h") { return "\(amount)h" }
+            if window.hasSuffix("m") { return "\(amount)m" }
         }
         return switch window {
-        case "weekly": "週間"
-        case "monthly": "月間"
-        case "unknown": "期間不明"
+        case "weekly": "Weekly"
+        case "monthly": "Monthly"
+        case "unknown": "Unknown window"
         default: window
         }
     }
 
     private func sourceNote(_ note: String) -> String {
-        if note.hasPrefix("last seen at ") { return "履歴の値 \(note.dropFirst("last seen at ".count))" }
-        if note.hasPrefix("bot read ") { return "Bot の確認値 \(note.dropFirst("bot read ".count))" }
-        if note.hasPrefix("stale, bot read ") { return "Bot の過去の確認値 \(note.dropFirst("stale, bot read ".count))" }
+        if note.hasPrefix("last seen at ") { return "Last seen \(note.dropFirst("last seen at ".count))" }
+        if note.hasPrefix("bot read ") { return "Bot checked \(note.dropFirst("bot read ".count))" }
+        if note.hasPrefix("stale, bot read ") { return "Stale · Bot checked \(note.dropFirst("stale, bot read ".count))" }
         return note
     }
 
@@ -4734,19 +4734,19 @@ private struct QuotaCardView: View {
 
 func quotaRemainingTimeText(until resetDate: Date, now: Date = .now) -> String {
     let remaining = resetDate.timeIntervalSince(now)
-    guard remaining > 0 else { return "経過済み" }
+    guard remaining > 0 else { return "Elapsed" }
     let totalMinutes = max(1, Int(ceil(remaining / 60)))
     if totalMinutes >= 1440 {
         let days = totalMinutes / 1440
         let hours = (totalMinutes % 1440) / 60
-        return hours > 0 ? "あと\(days)日\(hours)時間" : "あと\(days)日"
+        return hours > 0 ? "in \(days)d \(hours)h" : "in \(days)d"
     }
     if totalMinutes >= 60 {
         let hours = totalMinutes / 60
         let minutes = totalMinutes % 60
-        return minutes > 0 ? "あと\(hours)時間\(minutes)分" : "あと\(hours)時間"
+        return minutes > 0 ? "in \(hours)h \(minutes)m" : "in \(hours)h"
     }
-    return "あと\(totalMinutes)分"
+    return "in \(totalMinutes)m"
 }
 
 func quotaWindowDurationSeconds(window: String, resetDate: Date, calendar: Calendar = .current) -> TimeInterval? {
@@ -4811,7 +4811,7 @@ private struct ProjectEditorSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text(existing == nil ? "プロジェクトを追加" : "プロジェクト設定")
+            Text(existing == nil ? "Add Project" : "Project Settings")
                 .shioriFont(.title3, weight: .bold)
 
             if let errorMessage {
@@ -4822,12 +4822,12 @@ private struct ProjectEditorSheet: View {
             }
 
             Form {
-                TextField("プロジェクト名", text: $name)
-                LabeledContent("作業ディレクトリ") {
+                TextField("Project name", text: $name)
+                LabeledContent("Working directory") {
                     HStack {
                         TextField("", text: $cwd)
                             .labelsHidden()
-                        Button("選択…") {
+                        Button("Choose…") {
                             let panel = NSOpenPanel()
                             panel.canChooseDirectories = true
                             panel.canChooseFiles = false
@@ -4845,9 +4845,9 @@ private struct ProjectEditorSheet: View {
                     }
                 }
 
-                Section("追加ディレクトリ（codex / agy / claude / cursor は --add-dir で渡されます）") {
+                Section("Additional directories (passed via --add-dir to Codex, Antigravity, Claude, and Cursor)") {
                     if additionalDirs.isEmpty {
-                        Text("なし")
+                        Text("None")
                             .shioriFont(.caption)
                             .foregroundStyle(.secondary)
                     } else {
@@ -4865,11 +4865,11 @@ private struct ProjectEditorSheet: View {
                                     Image(systemName: "trash")
                                 }
                                 .buttonStyle(.borderless)
-                                .help("追加ディレクトリから削除")
+                                .help("Remove from additional directories")
                             }
                         }
                     }
-                    Button("追加ディレクトリを選択…") {
+                    Button("Choose Additional Directory…") {
                         let panel = NSOpenPanel()
                         panel.canChooseDirectories = true
                         panel.canChooseFiles = false
@@ -4890,14 +4890,14 @@ private struct ProjectEditorSheet: View {
 
             HStack {
                 if existing != nil {
-                    Button("プロジェクト登録を解除", role: .destructive) {
+                    Button("Unregister Project", role: .destructive) {
                         showRemoveConfirm = true
                     }
                 }
                 Spacer()
-                Button("キャンセル") { dismiss() }
+                Button("Cancel") { dismiss() }
                     .keyboardShortcut(.cancelAction)
-                Button(existing == nil ? "追加" : "保存") {
+                Button(existing == nil ? "Add" : "Save") {
                     isSaving = true
                     errorMessage = nil
                     Task {
@@ -4922,8 +4922,8 @@ private struct ProjectEditorSheet: View {
         }
         .padding(18)
         .frame(width: 540, height: 380)
-        .confirmationDialog("このプロジェクトの登録を解除しますか？", isPresented: $showRemoveConfirm) {
-            Button("登録を解除", role: .destructive) {
+        .confirmationDialog("Unregister this project?", isPresented: $showRemoveConfirm) {
+            Button("Unregister", role: .destructive) {
                 if let existing {
                     Task {
                         if let err = await store.deleteProject(id: existing.id) {
@@ -4934,9 +4934,9 @@ private struct ProjectEditorSheet: View {
                     }
                 }
             }
-            Button("キャンセル", role: .cancel) {}
+            Button("Cancel", role: .cancel) {}
         } message: {
-            Text("スレッドやローカルファイルは削除されません。")
+            Text("Your threads and local files will remain available.")
         }
     }
 }
@@ -4968,7 +4968,7 @@ private struct RenameThreadSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 8) {
-                Text("セッション名を変更")
+                Text("Rename Session")
                     .shioriFont(.title3, weight: .bold)
                 Text("#\(thread.displayShortId)")
                     .shioriFont(.caption, weight: .medium, design: .monospaced)
@@ -4986,20 +4986,20 @@ private struct RenameThreadSheet: View {
             }
 
             VStack(alignment: .leading, spacing: 6) {
-                TextField("セッション名", text: $title)
+                TextField("Session name", text: $title)
                     .textFieldStyle(.roundedBorder)
                     .focused($isTitleFocused)
                     .onSubmit {
                         submit()
                     }
-                    .accessibilityLabel("セッション名")
+                    .accessibilityLabel("Session name")
 
                 HStack {
                     if trimmedLength > ThreadItem.maxTitleLength {
-                        Text("\(trimmedLength) / \(ThreadItem.maxTitleLength)文字（保存時に先頭\(ThreadItem.maxTitleLength)文字までになります）")
+                        Text("\(trimmedLength) / \(ThreadItem.maxTitleLength) characters (only the first \(ThreadItem.maxTitleLength) will be saved)")
                             .foregroundStyle(.orange)
                     } else {
-                        Text("\(trimmedLength) / \(ThreadItem.maxTitleLength)文字")
+                        Text("\(trimmedLength) / \(ThreadItem.maxTitleLength) characters")
                             .foregroundStyle(.secondary)
                     }
                     Spacer()
@@ -5010,10 +5010,10 @@ private struct RenameThreadSheet: View {
 
             HStack {
                 Spacer()
-                Button("キャンセル") { dismiss() }
+                Button("Cancel") { dismiss() }
                     .keyboardShortcut(.cancelAction)
                     .disabled(isSaving)
-                Button("保存") {
+                Button("Save") {
                     submit()
                 }
                 .buttonStyle(.borderedProminent)
@@ -5073,7 +5073,7 @@ private struct ModelPickerButton: View {
         if !selection.isEmpty {
             return selection
         }
-        return isLoading ? "モデル読み込み中…" : "モデルなし"
+        return isLoading ? "Loading models…" : "No models"
     }
 
     var body: some View {
@@ -5110,9 +5110,9 @@ private struct ModelPickerButton: View {
         }
         .buttonStyle(.plain)
         .disabled(disabled || options.isEmpty)
-        .accessibilityLabel("モデル")
+        .accessibilityLabel("Model")
         .accessibilityValue(selectedLabel)
-        .help(selection.isEmpty ? "モデルを選択" : "モデル: \(selectedLabel)")
+        .help(selection.isEmpty ? "Choose a model" : "Model: \(selectedLabel)")
         .popover(isPresented: $isPresented, arrowEdge: .bottom) {
             popoverContent
         }
@@ -5175,7 +5175,7 @@ private struct ModelPickerButton: View {
                     .foregroundStyle(.secondary)
                 PopoverSearchField(
                     text: $searchQuery,
-                    placeholder: "モデルを絞り込み…",
+                    placeholder: "Filter models…",
                     focusTrigger: searchFocusTrigger,
                     onMoveDown: { moveHighlight(delta: 1, in: flat) },
                     onMoveUp: { moveHighlight(delta: -1, in: flat) },
@@ -5192,7 +5192,7 @@ private struct ModelPickerButton: View {
                             .foregroundStyle(.secondary)
                     }
                     .buttonStyle(.plain)
-                    .help("絞り込みをクリア")
+                    .help("Clear filter")
                 }
             }
             .padding(.horizontal, 8)
@@ -5204,7 +5204,7 @@ private struct ModelPickerButton: View {
             )
 
             if ordered.isEmpty {
-                Text("一致するモデルがありません")
+                Text("No matching models")
                     .shioriFont(.caption)
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
@@ -5213,7 +5213,7 @@ private struct ModelPickerButton: View {
                     ScrollView {
                         LazyVStack(alignment: .leading, spacing: 2) {
                             if !ordered.recent.isEmpty {
-                                Text("最近使ったモデル")
+                                Text("Recent Models")
                                     .shioriFont(.caption2, weight: .semibold)
                                     .foregroundStyle(.secondary)
                                     .padding(.horizontal, 8)
@@ -5226,7 +5226,7 @@ private struct ModelPickerButton: View {
                                 if !ordered.others.isEmpty {
                                     Divider()
                                         .padding(.vertical, 4)
-                                    Text("すべてのモデル")
+                                    Text("All Models")
                                         .shioriFont(.caption2, weight: .semibold)
                                         .foregroundStyle(.secondary)
                                         .padding(.horizontal, 8)
@@ -5333,7 +5333,7 @@ private struct ModelPickerButton: View {
     }
 }
 
-// MARK: - Handoff Sheet（別のプロバイダで続ける）
+// MARK: - Handoff Sheet
 
 private struct HandoffSheet: View {
     let store: AppStore
@@ -5383,7 +5383,7 @@ private struct HandoffSheet: View {
         providerUICapabilities(for: provider, selectedModelOrBase: model, catalog: store.modelCatalog)
     }
 
-    /// メモ作成フェーズが走るか（メモ作成可能な親 + 通常モード）。
+    /// Whether to request a handoff note from a parent that supports it in standard mode.
     private var runsMemo: Bool {
         config.memoEnabled && mode == .standard
     }
@@ -5398,13 +5398,13 @@ private struct HandoffSheet: View {
         }
         switch mode {
         case .standard:
-            return "親スレッドで 1 ターン追加して、旧プロバイダに引き継ぎメモを書かせます。"
+            return "Add a turn to the parent thread so the current provider can write a handoff note."
         case .quick:
-            return "親スレッドへ質問せず、直近 \(turns) ターンのやり取りを引き継ぎ先へそのまま渡します。"
+            return "Pass the most recent \(turns) turns to the new provider without requesting a handoff note."
         }
     }
 
-    /// 実行中のメモ本文（親スレッドの詳細ポーリングで得た実行中ターンの本文）。
+    /// Live handoff note from the current turn, updated when the parent thread is polled.
     private var liveMemoText: String {
         guard let thread = store.selectedThread, thread.id == parent.id,
               thread.status == .running || thread.status == .waitingPermission,
@@ -5415,12 +5415,12 @@ private struct HandoffSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text(mode == .quick ? "簡易引き継ぎ（別のプロバイダで続ける）" : "別のプロバイダで続ける")
+            Text(mode == .quick ? "Quick Handoff" : "Continue with Another Provider")
                 .font(.title3.bold())
             Text(
                 mode == .quick
-                    ? "親スレッド「\(parent.title)」に質問せず、直近 \(turns) ターンのやり取りを新しいスレッドへ渡して自動で送信します。"
-                    : "親スレッド「\(parent.title)」の内容を引き継いだ新しいスレッドを作り、自動で送信します。"
+                    ? "Create a new thread and automatically send up to \(turns) recent turns from “\(parent.title)”."
+                    : "Create a new thread with context from “\(parent.title)” and send the first message automatically."
             )
             .font(.callout)
             .foregroundStyle(.secondary)
@@ -5448,7 +5448,7 @@ private struct HandoffSheet: View {
                 HStack(spacing: 8) {
                     ProgressView()
                         .controlSize(.small)
-                    Text("親スレッドで引き継ぎメモを作成中…（\(parent.provider.rawValue)）")
+                    Text("Writing a handoff note in the parent thread… (\(parent.provider.rawValue))")
                         .font(.callout)
                 }
                 if let thread = store.selectedThread, thread.id == parent.id {
@@ -5465,17 +5465,17 @@ private struct HandoffSheet: View {
                     .frame(height: 140)
                 }
                 HStack {
-                    Button("中断", role: .destructive) {
+                    Button("Stop", role: .destructive) {
                         Task { await store.stopThread(id: parent.id) }
                     }
-                    .help("メモ作成ターンを停止します（再実行すればメモなしで続けられます）")
+                    .help("Stop writing the note. You can run the handoff again to continue without it.")
                     Spacer()
                 }
             } else {
                 HStack(spacing: 8) {
                     ProgressView()
                         .controlSize(.small)
-                    Text("引き継ぎパッケージを作成して送信中…")
+                    Text("Preparing and sending the handoff…")
                         .font(.callout)
                 }
             }
@@ -5490,9 +5490,9 @@ private struct HandoffSheet: View {
         return VStack(alignment: .leading, spacing: 12) {
             VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 10) {
-                    Text("方式")
+                    Text("Mode")
                         .font(.callout)
-                    Picker("引き継ぎ方式", selection: $mode) {
+                    Picker("Handoff Mode", selection: $mode) {
                         ForEach(HandoffMode.allCases) { item in
                             Text(item.label).tag(item)
                         }
@@ -5507,9 +5507,9 @@ private struct HandoffSheet: View {
             }
 
             HStack(spacing: 10) {
-                Text("プロバイダ")
+                Text("Provider")
                     .font(.callout)
-                Picker("プロバイダ", selection: $provider) {
+                Picker("Provider", selection: $provider) {
                     ForEach(config.childProviders) { child in
                         Text(child.rawValue).tag(child)
                     }
@@ -5530,20 +5530,20 @@ private struct HandoffSheet: View {
                     if nextCaps.availableEfforts.isEmpty {
                         effort = nil
                     } else if let current = effort, nextCaps.availableEfforts.contains(current) {
-                        // 維持
+                        // Keep the current reasoning effort.
                     } else {
                         effort = defaultEffortLevel(in: nextCaps.availableEfforts)
                     }
                 }
 
-                Text("直近の引き継ぎターン数")
+                Text("Recent Turns to Include")
                     .font(.callout)
                 Stepper("\(turns)", value: $turns, in: 1...50)
                     .frame(width: 110)
             }
 
             HStack(spacing: 10) {
-                Text("モデル")
+                Text("Model")
                     .font(.callout)
                 ModelPickerButton(
                     selection: $model,
@@ -5559,7 +5559,7 @@ private struct HandoffSheet: View {
                     if nextCaps.availableEfforts.isEmpty {
                         effort = nil
                     } else if let current = effort, nextCaps.availableEfforts.contains(current) {
-                        // 維持
+                        // Keep the current reasoning effort.
                     } else {
                         effort = defaultEffortLevel(in: nextCaps.availableEfforts)
                     }
@@ -5577,14 +5577,14 @@ private struct HandoffSheet: View {
             }
 
             if let childLowQuota {
-                QuotaWarningLabel(remaining: childLowQuota, modelLabel: "引き継ぎ先のモデル")
+                QuotaWarningLabel(remaining: childLowQuota, modelLabel: "the destination model")
             }
             if let parentLowQuota {
-                QuotaWarningLabel(remaining: parentLowQuota, modelLabel: "メモを作成するモデル")
+                QuotaWarningLabel(remaining: parentLowQuota, modelLabel: "the model writing the handoff note")
             }
 
             VStack(alignment: .leading, spacing: 6) {
-                Text(mode == .quick ? "次の指示（任意）" : "次の指示")
+                Text(mode == .quick ? "Next Instruction (Optional)" : "Next Instruction")
                     .font(.callout)
                 TextEditor(text: $instruction)
                     .font(.body)
@@ -5598,8 +5598,8 @@ private struct HandoffSheet: View {
                 if mode == .quick {
                     Text(
                         parent.hasIncompleteLastTurn
-                            ? "空欄のまま実行すると、直前の未完了ターンの依頼内容をそのまま引き継ぎます。"
-                            : "空欄のまま実行すると、直近のやり取りを引き継いで続行します。"
+                            ? "Leave this blank to reuse the request from the last unfinished turn."
+                            : "Leave this blank to continue with the recent conversation."
                     )
                     .font(.caption)
                     .foregroundStyle(.secondary)
@@ -5608,7 +5608,7 @@ private struct HandoffSheet: View {
 
             HStack {
                 if errorMessage != nil {
-                    Button("破棄", role: .destructive) {
+                    Button("Discard", role: .destructive) {
                         Task {
                             if let err = await store.cancelHandoff(id: parent.id) {
                                 errorMessage = err
@@ -5617,14 +5617,14 @@ private struct HandoffSheet: View {
                             }
                         }
                     }
-                    .help("進行中のハンドオフを破棄します")
+                    .help("Discard the handoff in progress")
                 }
                 Spacer()
-                Button("キャンセル") {
+                Button("Cancel") {
                     dismiss()
                 }
                 .keyboardShortcut(.cancelAction)
-                Button(mode == .quick ? "簡易引き継ぎ" : "続ける") {
+                Button(mode == .quick ? "Start Quick Handoff" : "Continue") {
                     guard let prompt = resolvedPrompt else { return }
                     errorMessage = nil
                     isRunning = true

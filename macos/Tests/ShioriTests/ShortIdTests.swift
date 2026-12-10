@@ -8,7 +8,7 @@ final class ShortIdTests: XCTestCase {
         {
           "id": "a3f9c120-1111-4111-8111-111111111111",
           "shortId": "a3f",
-          "title": "テストスレッド",
+          "title": "Test thread",
           "provider": "codex",
           "cwd": "/tmp",
           "createdAt": "2026-12-03T00:00:00.000Z",
@@ -23,7 +23,7 @@ final class ShortIdTests: XCTestCase {
         let withoutShortJSON = Data("""
         {
           "id": "B4E10000-1111-4111-8111-111111111111",
-          "title": "旧コアからの応答",
+          "title": "Response from an older core",
           "provider": "claude",
           "cwd": "/tmp",
           "createdAt": "2026-12-03T00:00:00.000Z",

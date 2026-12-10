@@ -5,7 +5,7 @@ import path from "node:path";
 import test from "node:test";
 import { cliPath, createMarkerBinary, exists, temporaryDirectory, writeExecutable } from "./helpers.ts";
 
-// SHIORI_CONTRACT_CLI に実行ファイルを指定すると同じ契約を別実装に適用できる。
+// Set SHIORI_CONTRACT_CLI to run the same contract against another implementation.
 function invoke(args: string[], env: NodeJS.ProcessEnv, input?: string) {
   const target = process.env.SHIORI_CONTRACT_CLI;
   return new Promise<{ code: number | null; stdout: string; stderr: string }>((resolve, reject) => {
@@ -36,12 +36,12 @@ async function fixture(t: import("node:test").TestContext) {
   return { dir, marker, env };
 }
 
-test("契約: stdin の下書き作成・変更と一覧・詳細", async (t) => {
+test("Contract: create and update drafts from stdin, then list and show them", async (t) => {
   const { dir, marker, env } = await fixture(t);
   const empty = await invoke(["list", "--json"], env);
   assert.equal(empty.code, 0, empty.stderr);
   assert.deepEqual(JSON.parse(empty.stdout), []);
-  const draft = await invoke(["draft", "--provider", "pi", "--cwd", dir, "-"], env, "最初の入力\n");
+  const draft = await invoke(["draft", "--provider", "pi", "--cwd", dir, "-"], env, "First input\n");
   assert.equal(draft.code, 0, draft.stderr);
   const id = draft.stdout.trim().split("/").at(-1);
   assert.match(id ?? "", /^[a-zA-Z0-9_-]+$/);
@@ -54,28 +54,28 @@ test("契約: stdin の下書き作成・変更と一覧・詳細", async (t) =>
   assert.equal(items[0].provider, "pi");
   assert.equal(items[0].lastTurnStatus, null);
   assert.equal(items[0].project, null);
-  const next = await invoke(["draft", "--provider", "pi", "--thread", id!, "後続入力"], env);
+  const next = await invoke(["draft", "--provider", "pi", "--thread", id!, "Follow-up"], env);
   assert.equal(next.code, 0, next.stderr);
   const show = await invoke(["show", id!, "--json"], env);
   assert.equal(show.code, 0, show.stderr);
   const thread = JSON.parse(show.stdout);
   assert.equal(thread.id, id);
-  assert.equal(thread.draft.prompt, "後続入力");
+  assert.equal(thread.draft.prompt, "Follow-up");
   assert.deepEqual(thread.turns, []);
   assert.equal(await exists(marker), false);
 });
 
-test("契約: 不正な操作を拒否し agy run は下書きだけを作る", async (t) => {
+test("Contract: reject invalid operations and save only drafts for agy runs", async (t) => {
   const { dir, marker, env } = await fixture(t);
   const unknown = await invoke(["unknown"], env);
   assert.notEqual(unknown.code, 0);
   assert.equal(unknown.stdout, "");
-  assert.match(unknown.stderr, /不明なサブコマンド/);
+  assert.match(unknown.stderr, /Unknown subcommand/);
   const invalid = await invoke(["draft", "--provider", "pi", "--send", "hello"], env);
   assert.notEqual(invalid.code, 0);
-  const run = await invoke(["run", "--provider", "agy", "--cwd", dir, "実行しない"], env);
+  const run = await invoke(["run", "--provider", "agy", "--cwd", dir, "Do not run"], env);
   assert.equal(run.code, 0, run.stderr);
-  assert.match(run.stderr, /下書きとして保存/);
+  assert.match(run.stderr, /Saved an agy draft/);
   const list = await invoke(["list", "--json"], env);
   assert.equal(list.code, 0, list.stderr);
   const items = JSON.parse(list.stdout);
@@ -85,7 +85,7 @@ test("契約: 不正な操作を拒否し agy run は下書きだけを作る", 
   assert.equal(await exists(marker), false);
 });
 
-test("契約: プロジェクトの追加・更新・削除", async (t) => {
+test("Contract: add, update, and remove projects", async (t) => {
   const { dir, marker, env } = await fixture(t);
   const added = await invoke(["projects", "add", "--name", "demo", "--cwd", dir, "--provider", "pi", "--json"], env);
   assert.equal(added.code, 0, added.stderr);
@@ -109,7 +109,7 @@ test("契約: プロジェクトの追加・更新・削除", async (t) => {
   assert.equal(await exists(marker), false);
 });
 
-test("契約: 偽 codex の初回と継続の入出力と状態", async (t) => {
+test("Contract: input, output, and state for initial and resumed fake Codex runs", async (t) => {
   const { dir, env } = await fixture(t);
   const fake = path.join(dir, "codex");
   const log = path.join(dir, "codex-args");
@@ -117,24 +117,24 @@ test("契約: 偽 codex の初回と継続の入出力と状態", async (t) => {
 prompt=$(cat)
 printf '%s\\n' "$*" >> "$SHIORI_TEST_CODEX_LOG"
 printf '{"type":"thread.started","thread_id":"session-1"}\\n'
-printf '{"type":"item.completed","item":{"id":"m1","type":"agent_message","text":"応答: %s"}}\\n' "$prompt"
+printf '{"type":"item.completed","item":{"id":"m1","type":"agent_message","text":"Response: %s"}}\\n' "$prompt"
 printf '{"type":"turn.completed"}\\n'
 `);
   env.SHIORI_CODEX_BIN = fake;
   env.SHIORI_TEST_CODEX_LOG = log;
-  const first = await invoke(["run", "--provider", "codex", "--cwd", dir, "一回目"], env);
+  const first = await invoke(["run", "--provider", "codex", "--cwd", dir, "First run"], env);
   assert.equal(first.code, 0, first.stderr);
-  assert.equal(first.stdout.trim(), "応答: 一回目");
+  assert.equal(first.stdout.trim(), "Response: First run");
   const id = first.stderr.match(/^thread: ([a-zA-Z0-9_-]+)$/m)?.[1];
   assert.ok(id, first.stderr);
-  const second = await invoke(["run", "--thread", id, "二回目"], env);
+  const second = await invoke(["run", "--thread", id, "Second run"], env);
   assert.equal(second.code, 0, second.stderr);
-  assert.equal(second.stdout.trim(), "応答: 二回目");
+  assert.equal(second.stdout.trim(), "Response: Second run");
   const show = await invoke(["show", id, "--json"], env);
   assert.equal(show.code, 0, show.stderr);
   const thread = JSON.parse(show.stdout);
   assert.equal(thread.status, "idle");
-  assert.deepEqual(thread.turns.map((turn: { prompt: string }) => turn.prompt), ["一回目", "二回目"]);
+  assert.deepEqual(thread.turns.map((turn: { prompt: string }) => turn.prompt), ["First run", "Second run"]);
   const calls = (await readFile(log, "utf8")).trim().split("\n");
   assert.equal(calls.length, 2);
   assert.doesNotMatch(calls[0], /resume/);

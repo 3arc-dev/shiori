@@ -96,7 +96,7 @@ func DefaultRoot() (string, error) {
 	if errors.Is(err, os.ErrNotExist) {
 		legacy := filepath.Join(base, "agent-desk")
 		if _, err := os.Lstat(legacy); err == nil {
-			return "", errors.New("旧 agent-desk の状態があります。shiori migrate --from <バックアップ> --to <新ルート> を使ってください")
+			return "", errors.New("Legacy agent-desk state found. Use shiori migrate --from <backup> --to <new-root>")
 		} else if !errors.Is(err, os.ErrNotExist) {
 			return "", err
 		}
@@ -111,7 +111,7 @@ func Open(root string) (*Store, error) {
 	}
 	for _, name := range []string{"threads", "projects.json", "config.json", "server.json", "allowed-commands.json"} {
 		if _, err := os.Lstat(filepath.Join(root, name)); err == nil {
-			return nil, errors.New("旧形式の状態です。shiori migrate --from <バックアップ> --to <新ルート> を使ってください")
+			return nil, errors.New("The state is in a legacy format. Use shiori migrate --from <backup> --to <new-root>")
 		} else if !errors.Is(err, os.ErrNotExist) {
 			return nil, err
 		}
@@ -133,11 +133,11 @@ func Open(root string) (*Store, error) {
 				switch entry.Name() {
 				case "local", "history":
 				default:
-					return errors.New("旧形式または未完了の状態です。shiori migrate --from <バックアップ> --to <新ルート> を使ってください")
+					return errors.New("The state is incomplete or uses a legacy format. Use shiori migrate --from <backup> --to <new-root>")
 				}
 			}
 		} else if layoutErr != nil || layout.Version != version {
-			return errors.New("layout.json が不正、または未対応のバージョンです")
+			return errors.New("layout.json is invalid or uses an unsupported version")
 		}
 		machineFile := filepath.Join(root, "local", "machine.json")
 		var machine struct {
@@ -155,7 +155,7 @@ func Open(root string) (*Store, error) {
 					if filepath.Base(dir) == "local" && entry.Name() == "locks" || strings.HasPrefix(entry.Name(), ".shiori-tmp-") {
 						continue
 					}
-					return errors.New("既存状態の machine.json が欠落しています")
+					return errors.New("machine.json is missing from the existing state")
 				}
 			}
 			var err error
@@ -168,7 +168,7 @@ func Open(root string) (*Store, error) {
 			}
 			store.fresh = true
 		} else if machineErr != nil || !domain.ValidMachineID(machine.ID) {
-			return errors.New("machine.json が不正または欠落しています")
+			return errors.New("machine.json is invalid or missing")
 		}
 		store.machine = machine.ID
 		if newLayout {
@@ -210,7 +210,7 @@ func (s *Store) AppendDaemonLog(entry []byte) error {
 		return err
 	}
 	if info.Mode().Perm()&0077 != 0 {
-		return errors.New("デーモンログに所有者以外の権限が設定されています")
+		return errors.New("Daemon log permissions grant access to users other than the owner")
 	}
 	if info.Size()+int64(len(entry)) > maxSize {
 		if err := os.Rename(path, path+".1"); err != nil {
@@ -300,7 +300,7 @@ func (s *Store) transaction(write bool, operation func(*Tx) error) error {
 		}
 		s.mu.Unlock()
 		if write && tx.damaged != nil {
-			return fmt.Errorf("自マシンの履歴の書き込みを停止しました: %w", tx.damaged)
+			return fmt.Errorf("Stopped writing history for this machine: %w", tx.damaged)
 		}
 		err := operation(tx)
 		if write {
@@ -568,7 +568,7 @@ func openNoFollow(path string, flag int) (*os.File, error) {
 	info, err := f.Stat()
 	if err != nil || !info.Mode().IsRegular() {
 		f.Close()
-		return nil, errors.New("通常のファイルではありません")
+		return nil, errors.New("Expected a regular file")
 	}
 	return f, nil
 }
@@ -588,7 +588,7 @@ func readJSON(path string, result any, strict bool) error {
 		return err
 	}
 	if !utf8.Valid(data) {
-		return errors.New("UTF-8 の JSON ではありません")
+		return errors.New("Expected UTF-8 JSON")
 	}
 	return decodeJSON(data, result, strict)
 }
@@ -603,7 +603,7 @@ func decodeJSON(data []byte, result any, strict bool) error {
 		return err
 	}
 	if decoder.Decode(new(any)) != io.EOF {
-		return errors.New("JSON の後に余分なデータがあります")
+		return errors.New("Unexpected data after the JSON value")
 	}
 	return nil
 }
@@ -687,11 +687,11 @@ func (tx *Tx) readLocal(id string) (*localThread, error) {
 		(local.Draft != nil && (local.Generation == 0 || !domain.ValidDraft(*local.Draft) ||
 			!domain.ValidAttachments(local.Draft.Attachments) ||
 			local.Draft.Provider != local.Metadata.Provider)) {
-		return nil, fmt.Errorf("ローカルスレッド %s が不正です", id)
+		return nil, fmt.Errorf("Invalid local thread %s", id)
 	}
 	for _, dir := range local.AdditionalDirs {
 		if !filepath.IsAbs(dir) {
-			return nil, fmt.Errorf("ローカルスレッド %s の追加ディレクトリが不正です", id)
+			return nil, fmt.Errorf("Invalid additional directory for local thread %s", id)
 		}
 	}
 	return &local, nil
@@ -712,7 +712,7 @@ func (tx *Tx) owned(id string) (historyThread, *localThread, error) {
 		return historyThread{}, nil, err
 	}
 	if !domain.ValidID(id) {
-		return historyThread{}, nil, errors.New("無効なスレッド ID")
+		return historyThread{}, nil, errors.New("Invalid thread ID")
 	}
 	h := tx.history[id]
 	if h.deleted {
@@ -727,7 +727,7 @@ func (tx *Tx) owned(id string) (historyThread, *localThread, error) {
 	}
 	if local == nil {
 		if h.thread.ID != "" {
-			return h, nil, errors.New("ローカルスレッド設定がありません")
+			return h, nil, errors.New("Local thread settings are missing")
 		}
 		return h, nil, domain.ErrNotFound
 	}
@@ -750,7 +750,7 @@ func (tx *Tx) Get(id string, projects []domain.Project) (domain.Thread, error) {
 
 func (tx *Tx) get(id string, projects []domain.Project) (domain.Thread, error) {
 	if !domain.ValidID(id) {
-		return domain.Thread{}, errors.New("無効なスレッド ID")
+		return domain.Thread{}, errors.New("Invalid thread ID")
 	}
 	h := tx.history[id]
 	if h.deleted {
@@ -801,19 +801,19 @@ func (tx *Tx) get(id string, projects []domain.Project) (domain.Thread, error) {
 			}
 		}
 	}
-	// ハンドオフの親子リンクはローカル専用ファイルから読み取り時にのみ設定する。
+	// Populate handoff links at read time from local files.
 	from, children, err := tx.handoffLinks(id)
 	if err != nil {
 		return t, err
 	}
 	t.HandoffFrom, t.HandoffTo = from, children
-	// 送信待ちキューもローカル専用ファイルから読み取り時にのみ設定する。
+	// Populate the pending message queue at read time from local files.
 	queued, err := tx.loadQueue(id)
 	if err != nil {
 		return t, err
 	}
 	t.QueuedMessages = queued
-	// 異常終了からの再開状態もローカル専用ファイルから読み取り時にのみ設定する。
+	// Populate crash recovery state at read time from local files.
 	recovery, err := tx.crashRecovery(id)
 	if err != nil {
 		return t, err
@@ -885,8 +885,8 @@ func archiveExpired(t domain.Thread, now time.Time, days float64) bool {
 	return err == nil && now.Sub(date).Hours()/24 >= days
 }
 
-// 各プロジェクト（cwd 単位）で「最新 5 セッション」または「24 時間以内に更新」の
-// どちらも満たさないスレッドを自動アーカイブする。
+// For each project (grouped by cwd), keep its five most recent sessions and
+// anything updated within 24 hours. Archive the remaining threads.
 const (
 	AutoArchiveKeep  = 5
 	AutoArchiveHours = 24 * time.Hour
@@ -897,7 +897,7 @@ func (tx *Tx) AutoArchive(now time.Time) error {
 	if err != nil {
 		return err
 	}
-	// List は UpdatedAt の降順なので、各 cwd グループで先頭から数えた順が新しさの順。
+	// List sorts by descending UpdatedAt, so the first threads in each cwd group are the newest.
 	seen := map[string]int{}
 	var failures []error
 	for _, t := range threads {
@@ -913,7 +913,7 @@ func (tx *Tx) AutoArchive(now time.Time) error {
 			continue
 		}
 		if err := tx.SetArchive(t.ID, true, now); err != nil {
-			failures = append(failures, fmt.Errorf("スレッド %s の自動アーカイブ: %w", t.ID, err))
+			failures = append(failures, fmt.Errorf("Could not automatically archive thread %s: %w", t.ID, err))
 		}
 	}
 	return errors.Join(failures...)
@@ -928,7 +928,7 @@ func (tx *Tx) Sweep(now time.Time, days float64) error {
 	for _, t := range threads {
 		if !t.ReadOnly && archiveExpired(t, now, days) {
 			if err := tx.Delete(t.ID, now); err != nil {
-				failures = append(failures, fmt.Errorf("スレッド %s の期限処理: %w", t.ID, err))
+				failures = append(failures, fmt.Errorf("Could not process expiration for thread %s: %w", t.ID, err))
 			}
 		}
 	}

@@ -17,37 +17,37 @@ struct SettingsView: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section("接続") {
-                    LabeledContent("状態", value: store.connection.rawValue)
+                Section("Connection") {
+                    LabeledContent("Status", value: store.connection.rawValue)
                     Text(store.connection.guidance)
                         .font(.footnote)
                         .foregroundStyle(.secondary)
-                    if let device = store.device { LabeledContent("ホスト", value: device.origin.absoluteString) }
-                    if let version = store.status?.version { LabeledContent("PC バージョン", value: version) }
+                    if let device = store.device { LabeledContent("Host", value: device.origin.absoluteString) }
+                    if let version = store.status?.version { LabeledContent("Host Version", value: version) }
                     if store.device != nil && (store.connection == .offline || store.connection == .connecting) {
-                        Button("再接続を試す") {
+                        Button("Reconnect") {
                             Task {
                                 connectionMessage = nil
                                 let ok = await store.refresh()
-                                if ok { connectionMessage = "Mac に再接続しました。" }
+                                if ok { connectionMessage = "Reconnected to your Mac." }
                             }
                         }
                         .disabled(store.busy)
                     }
                     if store.device != nil {
-                        Button("ペアリング解除", role: .destructive) { confirmUnpair = true }
+                        Button("Unpair", role: .destructive) { confirmUnpair = true }
                     }
                 }
                 if store.device == nil {
-                    Section("ペアリング") {
-                        Button("QR コードを読み取る") {
+                    Section("Pair") {
+                        Button("Scan QR Code") {
                             connectionMessage = nil
                             scanning = true
                         }
                         .disabled(store.busy)
-                        TextField("ペアリング URI（手入力）", text: $uri, axis: .vertical)
+                        TextField("Enter Pairing URI", text: $uri, axis: .vertical)
                             .textInputAutocapitalization(.never).autocorrectionDisabled()
-                        Button("URI でペアリング") {
+                        Button("Pair Using URI") {
                             Task {
                                 connectionMessage = nil
                                 connectionMessage = await store.pair(uri: uri)
@@ -57,14 +57,14 @@ struct SettingsView: View {
                             .disabled(uri.isEmpty || store.busy)
                     }
                 }
-                Section("通知") {
-                    Text("通知の購読状態は ntfy アプリで確認できます。")
+                Section("Notifications") {
+                    Text("Manage notification subscriptions in the ntfy app.")
                         .font(.footnote)
                 }
                 if let connectionMessage { Text(connectionMessage).foregroundStyle(.secondary) }
             }
-            .navigationTitle("設定")
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("閉じる") { dismiss() }.disabled(store.busy) } }
+            .navigationTitle("Settings")
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Close") { dismiss() }.disabled(store.busy) } }
             .interactiveDismissDisabled(store.busy)
             .sheet(isPresented: $scanning) {
                 QRScannerView { value in
@@ -75,16 +75,16 @@ struct SettingsView: View {
                         pendingPairing = PendingPairing(uri: trimmed, host: offer.origin.absoluteString)
                         connectionMessage = nil
                     } catch {
-                        connectionMessage = "読み取った QR コードは Shiori のペアリング用ではありません。Mac の設定画面で表示した QR コードを読み取ってください。"
+                        connectionMessage = "Scan the Shiori pairing QR code from Settings on your Mac."
                     }
                 }
             }
             .confirmationDialog(
-                "この Mac とペアリングしますか？",
+                "Pair with this Mac?",
                 isPresented: Binding(get: { pendingPairing != nil }, set: { if !$0 { pendingPairing = nil } }),
                 presenting: pendingPairing
             ) { pending in
-                Button("ペアリング") {
+                Button("Pair") {
                     pendingPairing = nil
                     Task {
                         connectionMessage = nil
@@ -92,14 +92,14 @@ struct SettingsView: View {
                         if store.device != nil { uri = "" }
                     }
                 }
-                Button("キャンセル", role: .cancel) {
+                Button("Cancel", role: .cancel) {
                     pendingPairing = nil
                 }
             } message: { pending in
-                Text("接続先: \(pending.host)")
+                Text("Host: \(pending.host)")
             }
-            .confirmationDialog("この端末のペアリングを解除しますか？", isPresented: $confirmUnpair) {
-                Button("解除", role: .destructive) {
+            .confirmationDialog("Unpair this device?", isPresented: $confirmUnpair) {
+                Button("Unpair", role: .destructive) {
                     Task {
                         connectionMessage = nil
                         connectionMessage = await store.unpair()
@@ -121,15 +121,15 @@ struct QRScannerView: View {
                     CameraPreview(onScan: onScan).ignoresSafeArea(edges: .bottom)
                 } else {
                     VStack(spacing: 12) {
-                        Text("カメラを利用できません。設定画面で URI を手入力できます。")
+                        Text("The camera is unavailable. Enter the pairing URI in Settings.")
                         if permission == .notDetermined {
-                            Button("カメラを許可") { Task { _ = await AVCaptureDevice.requestAccess(for: .video); permission = AVCaptureDevice.authorizationStatus(for: .video) } }
+                            Button("Allow Camera Access") { Task { _ = await AVCaptureDevice.requestAccess(for: .video); permission = AVCaptureDevice.authorizationStatus(for: .video) } }
                         }
                     }.padding()
                 }
             }
-            .navigationTitle("QR コード")
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("閉じる") { dismiss() } } }
+            .navigationTitle("QR Code")
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } } }
         }
     }
 }

@@ -14,7 +14,7 @@ struct OlderTurnsLoadView: View {
                     HStack(spacing: 8) {
                         ProgressView()
                             .controlSize(.small)
-                        Text("以前のメッセージを読み込み中…")
+                        Text("Loading earlier messages…")
                             .font(.footnote)
                             .foregroundStyle(.secondary)
                     }
@@ -22,7 +22,7 @@ struct OlderTurnsLoadView: View {
                     .padding(.vertical, 6)
                 } else if hasMore {
                     Button(action: onLoadMore) {
-                        Label("以前のメッセージを読み込む", systemImage: "clock.arrow.circlepath")
+                        Label("Load Earlier Messages", systemImage: "clock.arrow.circlepath")
                             .font(.subheadline)
                             .frame(maxWidth: .infinity)
                     }

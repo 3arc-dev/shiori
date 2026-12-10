@@ -38,7 +38,7 @@ func Migrate(from, to string) (MigrationReport, error) {
 func migrate(from, to string, rename func(string, string) error) (MigrationReport, error) {
 	report := MigrationReport{Notes: []string{}}
 	if from == "" || to == "" {
-		return report, errors.New("--from と --to を指定してください")
+		return report, errors.New("Specify --from and --to")
 	}
 	source, err := filepath.EvalSymlinks(from)
 	if err != nil {
@@ -58,10 +58,10 @@ func migrate(from, to string, rename func(string, string) error) (MigrationRepor
 	}
 	destination = filepath.Join(parent, filepath.Base(destination))
 	if destination == source || strings.HasPrefix(destination, source+string(os.PathSeparator)) {
-		return report, errors.New("変換先はバックアップの外に指定してください")
+		return report, errors.New("The destination must be outside the backup")
 	}
 	if _, err := os.Lstat(filepath.Join(source, "layout.json")); !errors.Is(err, os.ErrNotExist) {
-		return report, errors.New("変換元は旧 TS 形式を指定してください")
+		return report, errors.New("The source must use the legacy TypeScript format")
 	}
 	d := migrationData{report: report, assets: map[string][]byte{}}
 	if err := d.load(source); err != nil {
@@ -107,11 +107,11 @@ func migrate(from, to string, rename func(string, string) error) (MigrationRepor
 	if !reserved {
 		fi, err := os.Lstat(destination)
 		if err != nil || !fi.IsDir() {
-			return d.report, errors.New("変換先は空のディレクトリを指定してください")
+			return d.report, errors.New("Specify an empty directory as the destination")
 		}
 		entries, err := os.ReadDir(destination)
 		if err != nil || len(entries) > 0 {
-			return d.report, errors.New("変換先は空のディレクトリを指定してください")
+			return d.report, errors.New("Specify an empty directory as the destination")
 		}
 	}
 	// Darwin cannot rename over an empty directory. Remove only an empty
@@ -122,7 +122,7 @@ func migrate(from, to string, rename func(string, string) error) (MigrationRepor
 	if err := rename(staging, destination); err != nil {
 		retained := staging
 		staging = ""
-		return d.report, fmt.Errorf("移行先への rename に失敗しました。検証済みデータを %s に保持しました: %w", retained, err)
+		return d.report, fmt.Errorf("Could not rename the migrated state to its destination. Verified data was retained at %s: %w", retained, err)
 	}
 	staging = ""
 	return d.report, syncDir(parent)
@@ -136,22 +136,22 @@ func (d *migrationData) load(source string) error {
 		files, err = os.ReadDir(threadDir)
 		found = true
 		if err != nil {
-			return errors.New("変換元の threads ディレクトリを読めません")
+			return errors.New("Could not read the source threads directory")
 		}
 	} else if errors.Is(err, os.ErrNotExist) {
-		d.report.Notes = append(d.report.Notes, "threads ディレクトリはありません")
+		d.report.Notes = append(d.report.Notes, "No threads directory found")
 	} else {
-		return errors.New("変換元の threads ディレクトリが不正です")
+		return errors.New("Invalid source threads directory")
 	}
 	var failures []error
 	problem := func(file string) {
-		failures = append(failures, fmt.Errorf("%s が壊れているか形式が不正です", file))
+		failures = append(failures, fmt.Errorf("%s is corrupt or has an invalid format", file))
 	}
 	var projects projectsFile
 	err := readJSON(filepath.Join(source, "projects.json"), &projects, false)
 	switch {
 	case errors.Is(err, os.ErrNotExist):
-		d.report.Notes = append(d.report.Notes, "projects.json はありません")
+		d.report.Notes = append(d.report.Notes, "No projects.json found")
 	case err != nil || projects.Projects == nil:
 		problem("projects.json")
 	default:
@@ -166,7 +166,7 @@ func (d *migrationData) load(source string) error {
 			ids[p.ID] = true
 			p.RepoKey = RepoKey(p.Cwd)
 			if p.RepoKey == "" {
-				d.report.Notes = append(d.report.Notes, "repoKey 未割り当てのプロジェクト "+p.ID)
+				d.report.Notes = append(d.report.Notes, "Project without a repoKey: "+p.ID)
 			}
 		}
 		d.projects = projects.Projects
@@ -215,7 +215,7 @@ func (d *migrationData) load(source string) error {
 		end := bytes.LastIndexByte(data, '\n') + 1
 		if end != len(data) {
 			d.assets[log+".partial-migration"] = data[end:]
-			d.report.Notes = append(d.report.Notes, "完了ログの改行のない末尾を退避")
+			d.report.Notes = append(d.report.Notes, "Saved the trailing completion-log entry that lacked a newline")
 		}
 		data = data[:end]
 		for _, line := range bytes.Split(data, []byte{'\n'}) {
@@ -235,7 +235,7 @@ func (d *migrationData) load(source string) error {
 		problem(log)
 	}
 	if !found && len(failures) == 0 {
-		return errors.New("変換元に旧 TS 形式の状態が見つかりません")
+		return errors.New("No legacy TypeScript state found in the source")
 	}
 	return errors.Join(failures...)
 }
@@ -304,7 +304,7 @@ func (d *migrationData) convert(tx *Tx) error {
 			key = RepoKey(t.Cwd)
 		}
 		if key == "" {
-			d.report.Notes = append(d.report.Notes, "repoKey 未割り当てのスレッド "+t.ID)
+			d.report.Notes = append(d.report.Notes, "Thread without a repoKey: "+t.ID)
 		}
 		metadata := metadata{t.Title, t.Provider, t.CreatedAt, key}
 		local := localThread{
@@ -360,7 +360,7 @@ func (d *migrationData) convert(tx *Tx) error {
 				}
 			}
 			if err := tx.append(t.ID, t.UpdatedAt, changes...); err != nil {
-				return fmt.Errorf("スレッド %s の変換: %w", t.ID, err)
+				return fmt.Errorf("Could not migrate thread %s: %w", t.ID, err)
 			}
 		}
 	}
@@ -373,11 +373,11 @@ func (d *migrationData) verify(tx *Tx) error {
 	}
 	projects, err := tx.Projects()
 	if err != nil || len(projects) != d.report.Projects {
-		return errors.New("プロジェクト数を照合できません")
+		return errors.New("Could not verify the project count")
 	}
 	threads, err := tx.List(projects)
 	if err != nil || len(threads) != d.report.Threads || len(tx.Diagnostics) != 0 {
-		return errors.New("スレッド数を照合できません")
+		return errors.New("Could not verify the thread count")
 	}
 	for _, source := range d.threads {
 		target, err := tx.Get(source.ID, projects)
@@ -387,17 +387,17 @@ func (d *migrationData) verify(tx *Tx) error {
 			!sameJSON(source.ArchivedAt, target.ArchivedAt) ||
 			len(target.AvailableCommands) != len(source.AvailableCommands) ||
 			!sameJSON(source.Draft, target.Draft) || !sameJSON(source.ProviderSessionID, target.ProviderSessionID) {
-			return fmt.Errorf("スレッド %s のメタデータまたはターン数を照合できません", source.ID)
+			return fmt.Errorf("Could not verify metadata or turn count for thread %s", source.ID)
 		}
 		for i, oldTurn := range source.Turns {
 			newTurn := target.Turns[i]
 			if oldTurn.ID != newTurn.ID || oldTurn.SentAt != newTurn.SentAt || oldTurn.Prompt != newTurn.Prompt ||
 				len(newTurn.Events) < len(oldTurn.Events) || len(newTurn.Events) > len(oldTurn.Events)+1 {
-				return fmt.Errorf("スレッド %s の履歴を照合できません", source.ID)
+				return fmt.Errorf("Could not verify history for thread %s", source.ID)
 			}
 			for j, expected := range oldTurn.Events {
 				if !sameJSON(expected, newTurn.Events[j]) {
-					return fmt.Errorf("スレッド %s のイベントを照合できません", source.ID)
+					return fmt.Errorf("Could not verify events for thread %s", source.ID)
 				}
 			}
 		}
@@ -405,7 +405,7 @@ func (d *migrationData) verify(tx *Tx) error {
 	for name, expected := range d.assets {
 		got, err := readFile(filepath.Join(tx.store.root, name))
 		if err != nil || !bytes.Equal(got, expected) {
-			return fmt.Errorf("%s を照合できません", name)
+			return fmt.Errorf("Could not verify %s", name)
 		}
 	}
 	return nil

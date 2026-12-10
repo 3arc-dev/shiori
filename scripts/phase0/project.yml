@@ -19,5 +19,5 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.u1tnk.shiori.ios.phase0
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
-        INFOPLIST_KEY_NSLocalNetworkUsageDescription: Shiori の検証サーバーに TLS で接続します。
+        INFOPLIST_KEY_NSLocalNetworkUsageDescription: Connect to the Shiori test server over TLS.
         SWIFT_VERSION: "6.0"

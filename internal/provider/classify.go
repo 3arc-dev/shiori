@@ -34,6 +34,7 @@ type ClassifyInput struct {
 	InternalErr bool
 }
 
+// Include localized provider errors and diagnostics from older Shiori versions.
 var (
 	usageLimitPatterns = []*regexp.Regexp{
 		regexp.MustCompile(`(?i)\busage[\s_-]*limit\b`),
@@ -50,7 +51,7 @@ var (
 		regexp.MustCompile(`(?i)\bspending\s+cap\b`),
 		regexp.MustCompile(`(?i)\bfree\s+trial.*limit\b`),
 		regexp.MustCompile(`(?i)\bhttp\s*429\b|\bstatus[:\s]+429\b|\berror\s*429\b|\b429\s+too\s+many\b`),
-		regexp.MustCompile(`使用量.{0,8}(上限|制限|切れ)|レート.{0,4}(上限|制限)`),
+		regexp.MustCompile("\u4f7f\u7528\u91cf.{0,8}(\u4e0a\u9650|\u5236\u9650|\u5207\u308c)|\u30ec\u30fc\u30c8.{0,4}(\u4e0a\u9650|\u5236\u9650)"),
 	}
 
 	authPatterns = []*regexp.Regexp{
@@ -68,7 +69,7 @@ var (
 		regexp.MustCompile(`(?i)\bsession\s+expired\b`),
 		regexp.MustCompile(`(?i)\bmissing\s+(credentials|api\s*key|auth)\b`),
 		regexp.MustCompile(`(?i)\bhttp\s*401\b|\bstatus[:\s]+401\b|\berror\s*401\b|\b401\s+unauthorized\b`),
-		regexp.MustCompile(`認証.{0,8}(失敗|切れ|エラー|が必要)|ログイン.{0,6}(必要|してください)`),
+		regexp.MustCompile("\u8a8d\u8a3c.{0,8}(\u5931\u6557|\u5207\u308c|\u30a8\u30e9\u30fc|\u304c\u5fc5\u8981)|\u30ed\u30b0\u30a4\u30f3.{0,6}(\u5fc5\u8981|\u3057\u3066\u304f\u3060\u3055\u3044)"),
 	}
 
 	sandboxPatterns = []*regexp.Regexp{
@@ -82,7 +83,7 @@ var (
 		regexp.MustCompile(`(?i)\bdisallowed\s+tool\b`),
 		regexp.MustCompile(`(?i)\bEACCES\b|\bEPERM\b`),
 		regexp.MustCompile(`(?i)\bapproval_policy\b.*\b(denied|rejected)\b`),
-		regexp.MustCompile(`権限.{0,6}(拒否|不足|ありません)|サンドボックス`),
+		regexp.MustCompile("\u6a29\u9650.{0,6}(\u62d2\u5426|\u4e0d\u8db3|\u3042\u308a\u307e\u305b\u3093)|\u30b5\u30f3\u30c9\u30dc\u30c3\u30af\u30b9"),
 	}
 
 	networkPatterns = []*regexp.Regexp{
@@ -97,26 +98,34 @@ var (
 		regexp.MustCompile(`(?i)\b(tls|ssl|x509|certificate)\b.*(error|failed|verify|unknown|expired|handshake)`),
 		regexp.MustCompile(`(?i)\bdns\b.*(error|failed|lookup|resolve)`),
 		regexp.MustCompile(`(?i)\b(502\s+bad\s+gateway|503\s+service\s+unavailable|504\s+gateway\s+timeout)\b`),
-		regexp.MustCompile(`タイムアウト|ネットワーク.{0,6}(エラー|障害)|接続.{0,6}(拒否|失敗|切断)`),
+		regexp.MustCompile("\u30bf\u30a4\u30e0\u30a2\u30a6\u30c8|\u30cd\u30c3\u30c8\u30ef\u30fc\u30af.{0,6}(\u30a8\u30e9\u30fc|\u969c\u5bb3)|\u63a5\u7d9a.{0,6}(\u62d2\u5426|\u5931\u6557|\u5207\u65ad)"),
 	}
 
 	canceledPatterns = []*regexp.Regexp{
 		regexp.MustCompile(`(?i)\bcancelled\b|\bcanceled\b`),
 		regexp.MustCompile(`(?i)\baborted\s+by\s+user\b|\brequest\s+was\s+aborted\b|\buser\s+interrupted\b`),
 		regexp.MustCompile(`(?i)\bsignal:\s*(interrupt|terminated)\b`),
-		regexp.MustCompile(`中断|キャンセル`),
+		regexp.MustCompile("\u4e2d\u65ad|\u30ad\u30e3\u30f3\u30bb\u30eb"),
 	}
 
 	internalPatterns = []*regexp.Regexp{
 		regexp.MustCompile(`(?i)\bexecutable\s+file\s+not\s+found\b`),
-		regexp.MustCompile(`出力の保存に失敗しました`),
-		regexp.MustCompile(`agy への送信に失敗しました`),
-		regexp.MustCompile(`agy が不正なセッション ID を返しました`),
-		regexp.MustCompile(`agy が回答待ちの権限要求 ID を再利用しました`),
-		regexp.MustCompile(`agy ACP の通信が終了しました`),
-		regexp.MustCompile(`子のプロセスグループを照合できません`),
-		regexp.MustCompile(`プロバイダーの起動が許可されませんでした`),
-		regexp.MustCompile(`内部起動には継承された許可パイプが必要です`),
+		regexp.MustCompile("Failed to save output"),
+		regexp.MustCompile("\u51fa\u529b\u306e\u4fdd\u5b58\u306b\u5931\u6557\u3057\u307e\u3057\u305f"),
+		regexp.MustCompile("Failed to send request to agy"),
+		regexp.MustCompile("agy \u3078\u306e\u9001\u4fe1\u306b\u5931\u6557\u3057\u307e\u3057\u305f"),
+		regexp.MustCompile("agy returned an invalid session ID"),
+		regexp.MustCompile("agy \u304c\u4e0d\u6b63\u306a\u30bb\u30c3\u30b7\u30e7\u30f3 ID \u3092\u8fd4\u3057\u307e\u3057\u305f"),
+		regexp.MustCompile("agy reused a pending permission request ID"),
+		regexp.MustCompile("agy \u304c\u56de\u7b54\u5f85\u3061\u306e\u6a29\u9650\u8981\u6c42 ID \u3092\u518d\u5229\u7528\u3057\u307e\u3057\u305f"),
+		regexp.MustCompile("agy ACP session ended"),
+		regexp.MustCompile("agy ACP \u306e\u901a\u4fe1\u304c\u7d42\u4e86\u3057\u307e\u3057\u305f"),
+		regexp.MustCompile("Could not verify the child process group"),
+		regexp.MustCompile("\u5b50\u306e\u30d7\u30ed\u30bb\u30b9\u30b0\u30eb\u30fc\u30d7\u3092\u7167\u5408\u3067\u304d\u307e\u305b\u3093"),
+		regexp.MustCompile("Provider launch was denied"),
+		regexp.MustCompile("\u30d7\u30ed\u30d0\u30a4\u30c0\u30fc\u306e\u8d77\u52d5\u304c\u8a31\u53ef\u3055\u308c\u307e\u305b\u3093\u3067\u3057\u305f"),
+		regexp.MustCompile("Internal launch requires an inherited permission pipe"),
+		regexp.MustCompile("\u5185\u90e8\u8d77\u52d5\u306b\u306f\u7d99\u627f\u3055\u308c\u305f\u8a31\u53ef\u30d1\u30a4\u30d7\u304c\u5fc5\u8981\u3067\u3059"),
 	}
 
 	providerErrorPatterns = []*regexp.Regexp{
@@ -130,7 +139,8 @@ var (
 		regexp.MustCompile(`(?i)\b(context[_\s-]*length[_\s-]*exceeded|maximum\s+context\s+length|prompt\s+is\s+too\s+long)\b`),
 		regexp.MustCompile(`(?i)\bcontent[_\s-]*filter\b`),
 		regexp.MustCompile(`(?i)\bhttp\s*(400|404|422|500)\b|\bstatus[:\s]+(400|404|422|500)\b`),
-		regexp.MustCompile(`この agy は画像入力に対応していません`),
+		regexp.MustCompile("This version of agy does not support image input"),
+		regexp.MustCompile("\u3053\u306e agy \u306f\u753b\u50cf\u5165\u529b\u306b\u5bfe\u5fdc\u3057\u3066\u3044\u307e\u305b\u3093"),
 	}
 
 	isoTimestampPattern = regexp.MustCompile(`\b\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})\b`)
@@ -253,7 +263,7 @@ func buildErrorMessage(in ClassifyInput) string {
 		parts = append(parts, se)
 	} else if in.CommandErr != nil {
 		if in.Provider != "" {
-			parts = append(parts, in.Provider+" の実行に失敗しました: "+in.CommandErr.Error())
+			parts = append(parts, "Failed to run "+in.Provider+": "+in.CommandErr.Error())
 		} else {
 			parts = append(parts, in.CommandErr.Error())
 		}

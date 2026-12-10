@@ -41,7 +41,7 @@ type Command struct {
 const stderrTailLimit = 16 * 1024
 const stderrBytesLimit = 4 * stderrTailLimit
 
-var ErrReapUnconfirmed = errors.New("子プロセスの回収を確認できません")
+var ErrReapUnconfirmed = errors.New("Could not confirm that the child process was reaped")
 
 func cliProvider(name string) bool {
 	return domain.CLIProvider(name)
@@ -86,7 +86,7 @@ func providerStdin(command Command, images [][]byte) (io.Reader, error) {
 			b.WriteString(prompt)
 			b.WriteString("\n\n")
 		}
-		b.WriteString("添付画像ファイル:\n")
+		b.WriteString("Attached image files:\n")
 		for _, path := range command.ImagePaths {
 			b.WriteString("- ")
 			b.WriteString(path)
@@ -100,7 +100,7 @@ func providerStdin(command Command, images [][]byte) (io.Reader, error) {
 // Run records the child identity via attach before permitting exec.
 func Run(ctx context.Context, command Command, images [][]byte, attach func(Identity) error, read func(io.Reader) error) (string, error) {
 	if !cliProvider(command.Provider) {
-		return "", errors.New("agy は CLI から起動できません")
+		return "", errors.New("agy cannot be launched from the CLI")
 	}
 	cleanup, err := prepareDraftMCP(&command)
 	if err != nil {
@@ -199,7 +199,7 @@ func startGated(ctx context.Context, command Command, args []string, stdin io.Re
 	p := &gatedProcess{cmd: cmd, stdout: stdout, stderr: stderr, exited: exited}
 	p.identity, err = Identify(cmd.Process.Pid)
 	if err == nil && !validGroup(p.identity) {
-		p.identity, err = Identity{}, errors.New("子のプロセスグループを照合できません")
+		p.identity, err = Identity{}, errors.New("Could not verify the child process group")
 	}
 	if err == nil {
 		err = attach(p.identity)
@@ -237,7 +237,7 @@ func (p *gatedProcess) wait(ctx context.Context, first syscall.Signal, term, kil
 
 func ProviderChild(args []string) error {
 	if len(args) != 1 || !cliProvider(args[0]) {
-		return errors.New("内部プロバイダー子は codex・pi・claude・cursor のみ受け付けます")
+		return errors.New("The internal provider child supports only codex, pi, claude, and cursor")
 	}
 	command, err := readGate(args[0])
 	if err != nil {
@@ -250,7 +250,7 @@ func ProviderChild(args []string) error {
 	}
 	if command.AppServer {
 		if command.Provider != "codex" {
-			return errors.New("app-server は codex のみ対応しています")
+			return errors.New("Only codex supports app-server mode")
 		}
 		argv = []string{"app-server"}
 	}
@@ -269,7 +269,7 @@ func readGate(provider string) (Command, error) {
 	defer gate.Close()
 	var command Command
 	if err := json.NewDecoder(gate).Decode(&command); err != nil || command.Provider != provider {
-		return Command{}, errors.New("プロバイダーの起動が許可されませんでした")
+		return Command{}, errors.New("Provider launch was denied")
 	}
 	return command, nil
 }
@@ -279,7 +279,7 @@ func OpenInheritedPipe(fd uintptr) (*os.File, error) {
 	flags, err := unix.FcntlInt(fd, unix.F_GETFD, 0)
 	var stat unix.Stat_t
 	if err != nil || flags&unix.FD_CLOEXEC != 0 || unix.Fstat(int(fd), &stat) != nil || stat.Mode&unix.S_IFMT != unix.S_IFIFO {
-		return nil, errors.New("内部起動には継承された許可パイプが必要です")
+		return nil, errors.New("Internal launch requires an inherited permission pipe")
 	}
 	unix.CloseOnExec(int(fd))
 	return os.NewFile(fd, "shiori launch pipe"), nil

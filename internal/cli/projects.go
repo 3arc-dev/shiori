@@ -32,11 +32,11 @@ func (c *commandLine) projects(args []string) error {
 	target := ""
 	if subcommand == "update" || subcommand == "remove" {
 		if len(opts.args) != 1 {
-			return errors.New("対象のプロジェクト名または ID を指定してください")
+			return errors.New("Specify a project name or ID")
 		}
 		target = opts.args[0]
 	} else if len(opts.args) != 0 {
-		return errors.New("余分な引数があります")
+		return errors.New("Unexpected arguments")
 	}
 	if err := c.open(); err != nil {
 		return err
@@ -54,7 +54,7 @@ func (c *commandLine) projects(args []string) error {
 			return c.json(projects)
 		}
 		if len(projects) == 0 {
-			_, err := fmt.Fprintln(c.out, "プロジェクトはありません")
+			_, err := fmt.Fprintln(c.out, "No projects")
 			return err
 		}
 		for _, p := range projects {

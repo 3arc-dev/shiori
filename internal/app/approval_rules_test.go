@@ -101,7 +101,7 @@ func TestCodexApprovalRulesInActiveTurn(t *testing.T) {
 			approved = append(approved, str(event["title"]))
 		}
 	}
-	if len(approved) != 2 || approved[0] != "shiori: read_session" || approved[1] != "シェルコマンド" {
+	if len(approved) != 2 || approved[0] != "shiori: read_session" || approved[1] != "Shell command" {
 		t.Fatalf("automatically approved events: %v", approved)
 	}
 }

@@ -107,9 +107,9 @@ export class ThreadStore {
       if (thread.status !== "running" && thread.status !== "waiting_permission") return false;
       const pid = thread.runnerPid ?? (await this.runningServer())?.pid ?? 0;
       if (!processAlive(pid)) return true;
-      if (!thread.runnerStartedAt) throw new Error("実行元の起動時刻が記録されていないため稼働状態を確認できません");
+      if (!thread.runnerStartedAt) throw new Error("Cannot check whether the runner is active because its start time was not recorded");
       const startedAt = processStartTime(pid);
-      if (!startedAt) throw new Error("実行元の起動時刻を取得できません");
+      if (!startedAt) throw new Error("Could not get the runner start time");
       return startedAt !== thread.runnerStartedAt;
     };
     const snapshot = await this.get(id);
@@ -128,7 +128,7 @@ export class ThreadStore {
         for (const event of turn.events) {
           if (event.type === "permission" && !event.decision) event.decision = "cancelled";
         }
-        turn.events.push({ type: "raw", line: "実行元のプロセスが終了したため実行を中断しました" });
+        turn.events.push({ type: "raw", line: "Run interrupted because the runner exited" });
       }
       await this.writeThread(thread);
       return thread;
@@ -151,7 +151,7 @@ export class ThreadStore {
           await this.delete(thread.id);
           removed.push(thread.id);
         } catch {
-          // 既に削除済み・実行中などの競合は無視
+          // Ignore conflicts with deletion or execution
         }
       }
     }
@@ -161,7 +161,7 @@ export class ThreadStore {
   async archive(id: string): Promise<Thread> {
     return this.update(id, (thread) => {
       if (thread.status === "running" || thread.status === "waiting_permission") {
-        throw new HttpError(409, "実行中のスレッドはアーカイブできません");
+        throw new HttpError(409, "Cannot archive a running thread");
       }
       thread.archivedAt = thread.archivedAt ?? new Date().toISOString();
     });
@@ -183,7 +183,7 @@ export class ThreadStore {
           children = (value as { children: ChildProcessInfo[] }).children;
         }
       } catch {
-        // 壊れた実行時ファイルは新規に作り直す。
+        // Recreate a corrupt runtime file.
       }
       children = children.filter((entry) => entry.pid !== child.pid);
       children.push(child);
@@ -298,20 +298,20 @@ export class ThreadStore {
     const resolvedCwd = path.resolve(input.cwd.trim());
     const info = await stat(resolvedCwd).catch(() => undefined);
     if (!info?.isDirectory()) {
-      throw new HttpError(400, `プロジェクトのディレクトリが存在しません: ${resolvedCwd}`);
+      throw new HttpError(400, `Project directory does not exist: ${resolvedCwd}`);
     }
     const resolvedAdditionalDirs = await this.normalizeAdditionalDirs(input.additionalDirs, resolvedCwd);
     if (input.defaultProvider !== undefined && !isProvider(input.defaultProvider)) {
-      throw new HttpError(400, "defaultProvider が不正です");
+      throw new HttpError(400, "Invalid defaultProvider");
     }
     if (input.defaultModel !== undefined && input.defaultModel !== null && !isSafeModel(input.defaultModel)) {
-      throw new HttpError(400, "defaultModel が不正です");
+      throw new HttpError(400, "Invalid defaultModel");
     }
     if (input.defaultEffort !== undefined && input.defaultEffort !== null && !isEffortLevel(input.defaultEffort)) {
-      throw new HttpError(400, "defaultEffort が不正です");
+      throw new HttpError(400, "Invalid defaultEffort");
     }
     if (input.defaultPermissionMode !== undefined && !isPermissionMode(input.defaultPermissionMode)) {
-      throw new HttpError(400, "defaultPermissionMode が不正です");
+      throw new HttpError(400, "Invalid defaultPermissionMode");
     }
     const desiredName = (input.name?.trim() || path.basename(resolvedCwd) || resolvedCwd).slice(0, 80);
     const next = this.projectWrites.catch(() => undefined).then(() =>
@@ -363,32 +363,32 @@ export class ThreadStore {
       defaultPermissionMode?: Thread["permissionMode"];
     },
   ): Promise<Project> {
-    if (!isSafeId(id)) throw new HttpError(400, "無効なプロジェクト ID");
+    if (!isSafeId(id)) throw new HttpError(400, "Invalid project ID");
     let resolvedCwd: string | undefined;
     if (input.cwd !== undefined) {
       resolvedCwd = path.resolve(input.cwd.trim());
       const info = await stat(resolvedCwd).catch(() => undefined);
       if (!info?.isDirectory()) {
-        throw new HttpError(400, `プロジェクトのディレクトリが存在しません: ${resolvedCwd}`);
+        throw new HttpError(400, `Project directory does not exist: ${resolvedCwd}`);
       }
     }
     if (input.defaultProvider !== undefined && !isProvider(input.defaultProvider)) {
-      throw new HttpError(400, "defaultProvider が不正です");
+      throw new HttpError(400, "Invalid defaultProvider");
     }
     if (input.defaultModel !== undefined && input.defaultModel !== null && !isSafeModel(input.defaultModel)) {
-      throw new HttpError(400, "defaultModel が不正です");
+      throw new HttpError(400, "Invalid defaultModel");
     }
     if (input.defaultEffort !== undefined && input.defaultEffort !== null && !isEffortLevel(input.defaultEffort)) {
-      throw new HttpError(400, "defaultEffort が不正です");
+      throw new HttpError(400, "Invalid defaultEffort");
     }
     if (input.defaultPermissionMode !== undefined && !isPermissionMode(input.defaultPermissionMode)) {
-      throw new HttpError(400, "defaultPermissionMode が不正です");
+      throw new HttpError(400, "Invalid defaultPermissionMode");
     }
     const next = this.projectWrites.catch(() => undefined).then(() =>
       this.withProjectsLock(async () => {
         const current = await this.listProjects();
         const target = current.find((item) => item.id === id);
-        if (!target) throw new HttpError(404, "プロジェクトが見つかりません");
+        if (!target) throw new HttpError(404, "Project not found");
         const effectiveCwd = resolvedCwd ?? target.cwd;
         if (input.additionalDirs !== undefined) {
           target.additionalDirs = await this.normalizeAdditionalDirs(input.additionalDirs, effectiveCwd);
@@ -413,14 +413,14 @@ export class ThreadStore {
     const result: string[] = [];
     const seen = new Set<string>([primaryCwd]);
     for (const raw of dirs) {
-      if (typeof raw !== "string") throw new HttpError(400, "additionalDirs が不正です");
+      if (typeof raw !== "string") throw new HttpError(400, "Invalid additionalDirs");
       const trimmed = raw.trim();
       if (!trimmed) continue;
       const resolved = path.resolve(trimmed);
       if (seen.has(resolved)) continue;
       const info = await stat(resolved).catch(() => undefined);
       if (!info?.isDirectory()) {
-        throw new HttpError(400, `追加ディレクトリが存在しません: ${resolved}`);
+        throw new HttpError(400, `Additional directory does not exist: ${resolved}`);
       }
       seen.add(resolved);
       result.push(resolved);
@@ -429,12 +429,12 @@ export class ThreadStore {
   }
 
   async deleteProject(id: string): Promise<void> {
-    if (!isSafeId(id)) throw new HttpError(400, "無効なプロジェクト ID");
+    if (!isSafeId(id)) throw new HttpError(400, "Invalid project ID");
     const next = this.projectWrites.catch(() => undefined).then(() =>
       this.withProjectsLock(async () => {
         const current = await this.listProjects();
         const filtered = current.filter((item) => item.id !== id);
-        if (filtered.length === current.length) throw new HttpError(404, "プロジェクトが見つかりません");
+        if (filtered.length === current.length) throw new HttpError(404, "Project not found");
         await this.writeJson(this.projectsFile(), { projects: filtered });
       }),
     );
@@ -498,7 +498,7 @@ export class ThreadStore {
   }
 
   private fileFor(id: string): string {
-    if (!isSafeId(id)) throw new HttpError(400, "無効なスレッド ID");
+    if (!isSafeId(id)) throw new HttpError(400, "Invalid thread ID");
     return path.join(this.threadsDir, `${id}.json`);
   }
 
@@ -509,13 +509,13 @@ export class ThreadStore {
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
       if (error instanceof SyntaxError) {
-        console.warn(`[shiori] 壊れたスレッド JSON を無視しました: ${id}`);
+        console.warn(`[shiori] Skipped malformed thread JSON: ${id}`);
         return undefined;
       }
       throw error;
     }
     if (!isThread(value)) {
-      console.warn(`[shiori] 不正なスレッドデータを無視しました: ${id}`);
+      console.warn(`[shiori] Skipped invalid thread data: ${id}`);
       return undefined;
     }
     if (!value.permissionMode) {
@@ -541,7 +541,7 @@ export class ThreadStore {
         const thread = await this.get(id);
         if (thread) threads.push(thread);
       } catch {
-        // 壊れた下書きは一覧を止めず、他のスレッドを読めるようにする。
+        // Skip corrupt drafts so other threads remain accessible.
       }
     }
     return threads.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
@@ -568,7 +568,7 @@ export class ThreadStore {
     return this.enqueueWrite(id, () =>
       this.withThreadLock(id, async () => {
         const thread = await this.get(id);
-        if (!thread) throw new HttpError(404, "スレッドが見つかりません");
+        if (!thread) throw new HttpError(404, "Thread not found");
         change(thread);
         thread.updatedAt = new Date().toISOString();
         await this.writeThread(thread);
@@ -609,7 +609,7 @@ export class ThreadStore {
     try {
       const existing = await readFile(lock, "utf8").catch(() => "");
       if (!existing.includes(`"token":"${token}"`)) {
-        throw new HttpError(503, "状態ファイルのロック取得がタイムアウトしました");
+        throw new HttpError(503, "Timed out acquiring the state file lock");
       }
       return await operation();
     } finally {
@@ -659,27 +659,27 @@ export class ThreadStore {
   }
 
   async createDraft(input: CreateDraftInput): Promise<Thread> {
-    if (!isProvider(input.provider)) throw new HttpError(400, "provider が不正です");
-    if (isProviderDisabled(input.provider)) throw new HttpError(400, input.provider + " は現在無効化されています");
+    if (!isProvider(input.provider)) throw new HttpError(400, "Invalid provider");
+    if (isProviderDisabled(input.provider)) throw new HttpError(400, input.provider + " is currently disabled");
     if (typeof input.prompt !== "string") {
-      throw new HttpError(400, "プロンプトが不正です");
+      throw new HttpError(400, "Invalid prompt");
     }
     if (input.model !== undefined && input.model !== null && !isSafeModel(input.model)) {
-      throw new HttpError(400, "model が不正です");
+      throw new HttpError(400, "Invalid model");
     }
     if (input.effort !== undefined && input.effort !== null && !isEffortLevel(input.effort)) {
-      throw new HttpError(400, "effort が不正です");
+      throw new HttpError(400, "Invalid effort");
     }
     if (input.threadId) {
       return this.update(input.threadId, (thread) => {
         if (thread.status === "running" || thread.status === "waiting_permission") {
-          throw new HttpError(409, "実行中のスレッドには後続下書きを作成できません");
+          throw new HttpError(409, "Cannot add a follow-up draft while the thread is running");
         }
         if (thread.turns.length > 0 && input.provider !== thread.provider) {
-          throw new HttpError(400, "実行済みスレッドの provider は変更できません");
+          throw new HttpError(400, "Cannot change the provider after a thread has run");
         }
         if (input.cwd && path.resolve(input.cwd) !== thread.cwd) {
-          throw new HttpError(400, "既存スレッドの cwd は変更できません");
+          throw new HttpError(400, "Cannot change the cwd of an existing thread");
         }
         if (thread.turns.length === 0) {
           thread.provider = input.provider;
@@ -734,9 +734,9 @@ export class ThreadStore {
   async delete(id: string): Promise<void> {
     await this.withThreadLock(id, async () => {
       const thread = await this.get(id);
-      if (!thread) throw new HttpError(404, "スレッドが見つかりません");
+      if (!thread) throw new HttpError(404, "Thread not found");
       if (thread.status === "running" || thread.status === "waiting_permission") {
-        throw new HttpError(409, "実行中のスレッドは削除できません");
+        throw new HttpError(409, "Cannot delete a running thread");
       }
       await unlink(this.fileFor(id));
     });
@@ -804,19 +804,19 @@ function isThread(value: unknown): value is Thread {
 
 export function normalizeDraft(value: unknown): Draft | null {
   if (value === null) return null;
-  if (!value || typeof value !== "object") throw new HttpError(400, "下書きが不正です");
+  if (!value || typeof value !== "object") throw new HttpError(400, "Invalid draft");
   const draft = value as Partial<Draft>;
-  if (typeof draft.prompt !== "string") throw new HttpError(400, "プロンプトが不正です");
-  if (!isProvider(draft.provider)) throw new HttpError(400, "provider が不正です");
-  if (isProviderDisabled(draft.provider)) throw new HttpError(400, draft.provider + " は現在無効化されています");
+  if (typeof draft.prompt !== "string") throw new HttpError(400, "Invalid prompt");
+  if (!isProvider(draft.provider)) throw new HttpError(400, "Invalid provider");
+  if (isProviderDisabled(draft.provider)) throw new HttpError(400, draft.provider + " is currently disabled");
   if (draft.model !== undefined && draft.model !== null && !isSafeModel(draft.model)) {
-    throw new HttpError(400, "model が不正です");
+    throw new HttpError(400, "Invalid model");
   }
   if (draft.effort !== undefined && draft.effort !== null && !isEffortLevel(draft.effort)) {
-    throw new HttpError(400, "effort が不正です");
+    throw new HttpError(400, "Invalid effort");
   }
   if (draft.fast !== undefined && typeof draft.fast !== "boolean") {
-    throw new HttpError(400, "fast が不正です");
+    throw new HttpError(400, "Invalid fast");
   }
   return {
     prompt: draft.prompt,

@@ -60,14 +60,14 @@ function registerChild(store: ThreadStore, child: ChildProcessWithoutNullStreams
   if (!child.pid) return;
   const pid = child.pid;
   void store.registerChild({ pid, pgid: pid, startedAt: processStartTime(pid) }).catch((error: unknown) => {
-    console.error("[shiori] 子プロセス情報の保存に失敗しました", error);
+    console.error("[shiori] Could not save child process information", error);
   });
 }
 
 function unregisterChild(store: ThreadStore, pid: number | undefined): void {
   if (!pid) return;
   void store.unregisterChild(pid).catch((error: unknown) => {
-    console.error("[shiori] 子プロセス情報の削除に失敗しました", error);
+    console.error("[shiori] Could not remove child process information", error);
   });
 }
 
@@ -86,7 +86,7 @@ function signalProcessGroup(child: ChildProcessWithoutNullStreams, signal: NodeJ
     if (process.platform === "win32") child.kill(signal);
     else process.kill(-child.pid, signal);
   } catch {
-    // プロセスがすでに終了している場合は正常。
+    // The process may have already exited.
   }
 }
 
@@ -171,7 +171,7 @@ class JsonlRunner implements Runner {
         child.stderr.on("data", (chunk: string) => {
           stderr = (stderr + chunk).slice(-16_384);
         });
-        child.on("error", (error) => finish("error", `プロバイダを起動できません: ${error.message}`));
+        child.on("error", (error) => finish("error", `Could not launch the provider: ${error.message}`));
         child.on("close", (code, signal) => {
           unregisterChild(this.store, child.pid);
           signalProcessGroup(child, "SIGKILL");
@@ -183,7 +183,7 @@ class JsonlRunner implements Runner {
             const detail = stderr.trim().slice(-2_000);
             finish(
               "error",
-              `プロバイダが終了コード ${code ?? "unknown"} で終了しました${detail ? `: ${detail}` : ""}`,
+              `Provider exited with status ${code ?? "unknown"}${detail ? `: ${detail}` : ""}`,
             );
           }
         });
@@ -290,13 +290,13 @@ export class AgyRunner implements Runner {
       this.stderr = (this.stderr + chunk).slice(-16_384);
     });
     child.on("error", (error: Error) => {
-      this.rejectAll(new Error(agyProcessError(`agy を起動できません (${error.message})`, this.stderr)));
+      this.rejectAll(new Error(agyProcessError(`Could not launch agy (${error.message})`, this.stderr)));
     });
     child.on("close", (_code, _signal) => {
       unregisterChild(this.store, child.pid);
       signalProcessGroup(child, "SIGKILL");
       this.closed = true;
-      this.rejectAll(new Error(agyProcessError("agy プロセスが終了しました", this.stderr)));
+      this.rejectAll(new Error(agyProcessError("The agy process exited", this.stderr)));
     });
   }
 
@@ -305,7 +305,7 @@ export class AgyRunner implements Runner {
   }
 
   private send(value: unknown): void {
-    if (!this.alive()) throw new Error("agy プロセスが動作していません");
+    if (!this.alive()) throw new Error("The agy process is not running");
     const payload = `${JSON.stringify(value)}\n`;
     try {
       this.child!.stdin.write(payload, (error?: Error | null) => {
@@ -320,7 +320,7 @@ export class AgyRunner implements Runner {
   private failTransport(error: Error): void {
     if (this.sendFailure) return;
     this.sendFailure = error;
-    const message = agyProcessError("agy への送信に失敗しました", this.stderr);
+    const message = agyProcessError("Could not send a request to agy", this.stderr);
     if (this.child) signalProcessGroup(this.child, "SIGKILL");
     this.closed = true;
     this.rejectAll(new Error(message));
@@ -337,7 +337,7 @@ export class AgyRunner implements Runner {
       if (timeout > 0) {
         timer = setTimeout(() => {
           this.requests.delete(id);
-          reject(new Error(`agy の ${method} がタイムアウトしました`));
+          reject(new Error(`agy method ${method} timed out`));
         }, timeout);
       }
       this.requests.set(id, { resolve: (value) => resolve(record(value) ?? {}), reject, timer });
@@ -369,7 +369,7 @@ export class AgyRunner implements Runner {
     this.requests.clear();
     if (this.alive()) {
       for (const pending of this.permissions.values()) {
-        this.respondError(pending.rpcId, -32000, "agy プロセスが終了しました");
+        this.respondError(pending.rpcId, -32000, "The agy process exited");
       }
     }
     this.permissions.clear();
@@ -399,7 +399,7 @@ export class AgyRunner implements Runner {
       if (pending.timer) clearTimeout(pending.timer);
       if (value.error) {
         const error = record(value.error);
-        const failure = new Error(String(error?.message ?? "agy RPC エラー")) as Error & { code?: number };
+        const failure = new Error(String(error?.message ?? "agy RPC error")) as Error & { code?: number };
         if (typeof error?.code === "number") failure.code = error.code;
         pending.reject(failure);
       } else {
@@ -429,7 +429,7 @@ export class AgyRunner implements Runner {
               kind: typeof option.kind === "string" ? option.kind : undefined,
             }))
         : [];
-      const title = String(toolCall?.title ?? params.title ?? "権限リクエスト");
+      const title = String(toolCall?.title ?? params.title ?? "Permission Request");
       const rawInput = record(toolCall?.rawInput);
       const command = rawInput?.CommandLine ?? rawInput?.command;
       const commandCwd = rawInput?.Cwd === undefined ? rawInput?.cwd : rawInput.Cwd;
@@ -471,8 +471,8 @@ export class AgyRunner implements Runner {
       this.permissionHook?.(this.lastPermission);
       return;
     }
-    // fs/* と terminal/*、その他の未対応メソッドは自動処理しない。
-    this.respondError(id, -32601, `未対応のメソッド: ${method}`);
+    // Leave fs/*, terminal/*, and other unsupported methods unhandled.
+    this.respondError(id, -32601, `Unsupported method: ${method}`);
   }
 
   private lastPermission?: PermissionEvent;
@@ -491,7 +491,7 @@ export class AgyRunner implements Runner {
     this.initialized = true;
     hooks.event({
       type: "raw",
-      line: "agy ACP を初期化しました",
+      line: "Initialized agy ACP",
     });
   }
 
@@ -513,7 +513,7 @@ export class AgyRunner implements Runner {
           const loadedId =
             typeof loaded.sessionId === "string" ? loaded.sessionId : thread.providerSessionId;
           if (!isProviderSessionId("agy", loadedId)) {
-            throw new Error("agy が不正なセッション ID を返しました");
+            throw new Error("agy returned an invalid session ID");
           }
           this.sessionId = loadedId;
           if (loadedId !== thread.providerSessionId) hooks.sessionId(loadedId);
@@ -524,14 +524,14 @@ export class AgyRunner implements Runner {
           if (code !== -32601 && !missingSession) throw error;
           hooks.event({
             type: "raw",
-            line: "agy の既存セッションを復元できなかったため、新規セッションを作成しました",
+            line: "Created a new agy session because the previous session could not be restored",
           });
         }
       }
       if (!this.sessionId) {
         const created = await this.request("session/new", { cwd: thread.cwd, mcpServers: [] });
         this.sessionId = String(created.sessionId ?? "");
-        if (!this.sessionId) throw new Error("agy が sessionId を返しませんでした");
+        if (!this.sessionId) throw new Error("agy did not return sessionId");
         hooks.sessionId(this.sessionId);
       }
     }
@@ -544,7 +544,7 @@ export class AgyRunner implements Runner {
       } catch (error) {
         hooks.event({
           type: "raw",
-          line: `agy のモデル指定を適用できませんでした: ${error instanceof Error ? error.message : String(error)}`,
+          line: `Could not set the requested agy model: ${error instanceof Error ? error.message : String(error)}`,
         });
       }
     }
@@ -640,7 +640,7 @@ export class AgyRunner implements Runner {
     hooks.event({ type: "raw", line: JSON.stringify(update) });
   }
 
-  // session/update は run の hooks に届けるため、通知受信時のフックを保持する。
+  // Keep the notification hook so session/update reaches the current run.
   private updateHook?: RunHooks;
 
   answerPermission(requestId: string, optionId: string): boolean {
@@ -724,33 +724,33 @@ export class RunnerManager {
 
   async send(id: string, cliDraftUpdatedAt?: string): Promise<Thread> {
     if (this.isRunning(id) || this.sending.has(id)) {
-      throw new RunError(409, "スレッドは既に実行中です");
+      throw new RunError(409, "The thread is already running");
     }
     this.sending.add(id);
     try {
       const current = await this.store.get(id);
-      if (!current) throw new RunError(404, "スレッドが見つかりません");
-      if (isProviderDisabled(current.provider)) throw new RunError(400, current.provider + " は現在無効化されています");
+      if (!current) throw new RunError(404, "Thread not found");
+      if (isProviderDisabled(current.provider)) throw new RunError(400, current.provider + " is currently disabled");
       if (current.status === "running" || current.status === "waiting_permission") {
-        throw new RunError(409, "実行中は送信できません");
+        throw new RunError(409, "Cannot send a prompt while the thread is running");
       }
       if (current.archivedAt) {
-        throw new RunError(409, "アーカイブ済みのスレッドは復元してから送信してください");
+        throw new RunError(409, "Restore the archived thread before sending a prompt");
       }
-      if (!current.draft?.prompt.trim()) throw new RunError(400, "下書きがありません");
+      if (!current.draft?.prompt.trim()) throw new RunError(400, "No draft");
       const cwdStat = await stat(current.cwd).catch(() => undefined);
       if (!cwdStat?.isDirectory()) {
-        throw new RunError(400, `作業ディレクトリが存在しません: ${current.cwd}`);
+        throw new RunError(400, `Working directory does not exist: ${current.cwd}`);
       }
       for (const extraDir of current.additionalDirs ?? []) {
         const extraStat = await stat(extraDir).catch(() => undefined);
         if (!extraStat?.isDirectory()) {
-          throw new RunError(400, `追加ディレクトリが存在しません: ${extraDir}`);
+          throw new RunError(400, `Additional directory does not exist: ${extraDir}`);
         }
       }
       const turnId = randomUUID();
       const runnerStartedAt = processStartTime(process.pid);
-      if (!runnerStartedAt) throw new RunError(500, "実行元の起動時刻を取得できません");
+      if (!runnerStartedAt) throw new RunError(500, "Could not get the runner start time");
       const previous = this.active.get(id);
       const desiredDirsKey = (current.additionalDirs ?? []).join("\0");
       if (
@@ -766,7 +766,7 @@ export class RunnerManager {
       if (current.provider === "agy" && !reusable?.runner?.alive()) {
         while (this.residentAgyRunners().length >= this.maxAgyRunners) {
           if (!this.evictOldestIdleAgyRunner()) {
-            throw new RunError(429, "常駐 agy プロセスの上限に達しています");
+            throw new RunError(429, "The agy process limit has been reached");
           }
         }
       }
@@ -781,13 +781,13 @@ export class RunnerManager {
       };
       const thread = await this.store.update(id, (draftThread) => {
         if (draftThread.status === "running" || draftThread.status === "waiting_permission") {
-          throw new RunError(409, "実行中は送信できません");
+          throw new RunError(409, "Cannot send a prompt while the thread is running");
         }
         if (draftThread.archivedAt) {
-          throw new RunError(409, "アーカイブ済みのスレッドは復元してから送信してください");
+          throw new RunError(409, "Restore the archived thread before sending a prompt");
         }
         if (cliDraftUpdatedAt !== undefined && draftThread.draft?.provider === "agy") {
-          throw new RunError(409, "agy は CLI から起動できません");
+          throw new RunError(409, "Launch agy from the UI");
         }
         if (
           draftThread.updatedAt !== (cliDraftUpdatedAt ?? current.updatedAt) ||
@@ -797,10 +797,10 @@ export class RunnerManager {
           draftThread.draft?.provider !== current.draft?.provider ||
           draftThread.draft?.prompt !== current.draft?.prompt
         ) {
-          throw new RunError(409, "下書きが変更されました");
+          throw new RunError(409, "The draft changed");
         }
         const draft = draftThread.draft;
-        if (!draft?.prompt.trim()) throw new RunError(400, "下書きがありません");
+        if (!draft?.prompt.trim()) throw new RunError(400, "No draft");
         draftThread.provider = draft.provider;
         draftThread.model = draft.model;
         draftThread.effort = draft.effort ?? null;
@@ -835,7 +835,7 @@ export class RunnerManager {
       await active.done;
     }
     const completed = await this.store.get(id);
-    if (!completed) throw new RunError(404, "スレッドが見つかりません");
+    if (!completed) throw new RunError(404, "Thread not found");
     return completed;
   }
 
@@ -859,15 +859,15 @@ export class RunnerManager {
     const hooks: RunHooks = {
       event: (event, key) => {
         if (this.active.get(id) !== active) return;
-        this.enqueueWrite(id, active, "イベント保存", (latest) => this.appendEvent(latest, active, event, key));
+        this.enqueueWrite(id, active, "save the event", (latest) => this.appendEvent(latest, active, event, key));
       },
       sessionId: (sessionId) => {
         if (this.active.get(id) !== active) return;
         if (!isProviderSessionId(thread.provider, sessionId)) {
-          hooks.event({ type: "error", message: "プロバイダーが不正なセッション ID を返しました" });
+          hooks.event({ type: "error", message: "The provider returned an invalid session ID" });
           return;
         }
-        this.enqueueWrite(id, active, "セッション ID 保存", (latest) => {
+        this.enqueueWrite(id, active, "save the session ID", (latest) => {
           if (latest.turns.some((turn) => turn.id === active.turnId)) {
             latest.providerSessionId = sessionId;
           }
@@ -877,21 +877,21 @@ export class RunnerManager {
         if (this.active.get(id) !== active) return;
         const normalized = title.trim().slice(0, 80);
         if (!normalized) return;
-        this.enqueueWrite(id, active, "タイトル保存", (latest) => {
-          if (!latest.title || latest.title === "無題の下書き") {
+        this.enqueueWrite(id, active, "save the title", (latest) => {
+          if (!latest.title || latest.title === "Untitled draft" || latest.title === "\u7121\u984c\u306e\u4e0b\u66f8\u304d") {
             latest.title = normalized;
           }
         });
       },
       availableCommands: (commands) => {
         if (this.active.get(id) !== active) return;
-        this.enqueueWrite(id, active, "コマンド一覧保存", (latest) => {
+        this.enqueueWrite(id, active, "save the command list", (latest) => {
           latest.availableCommands = commands;
         });
       },
       permission: (event) => {
         if (this.active.get(id) !== active) return;
-        this.enqueueWrite(id, active, "権限リクエスト保存", (latest) => {
+        this.enqueueWrite(id, active, "save the permission request", (latest) => {
           const turn = latest.turns.find((item) => item.id === active.turnId);
           if (!turn) return;
           turn.events.push(event);
@@ -932,13 +932,13 @@ export class RunnerManager {
     context: string,
   ): void {
     const message = error instanceof Error ? error.message : String(error);
-    console.error(`[shiori] ${context}に失敗しました: ${message}`);
+    console.error(`[shiori] Could not ${context}: ${message}`);
     if (this.active.get(id) === active) {
       active.running = false;
       this.active.delete(id);
       active.runner?.stop();
       void active.runner?.dispose().catch((disposeError: unknown) => {
-        console.error("[shiori] プロバイダーの後始末に失敗しました", disposeError);
+        console.error("[shiori] Could not clean up the provider process", disposeError);
       });
     }
     void this.store
@@ -949,12 +949,12 @@ export class RunnerManager {
         thread.status = "error";
         delete thread.runnerPid;
         delete thread.runnerStartedAt;
-        turn.events.push({ type: "error", message: `${context}に失敗しました: ${message}` });
+        turn.events.push({ type: "error", message: `Could not ${context}: ${message}` });
         turn.events.push({ type: "status", status: "error" });
       })
-      .then((updated) => this.recordCompletionEvent(updated, active.turnId, "error", `${context}に失敗しました: ${message}`))
+      .then((updated) => this.recordCompletionEvent(updated, active.turnId, "error", `Could not ${context}: ${message}`))
       .catch((retryError: unknown) => {
-        console.error("[shiori] エラー状態の保存にも失敗しました", retryError);
+        console.error("[shiori] Could not save the error state", retryError);
       });
   }
 
@@ -984,7 +984,7 @@ export class RunnerManager {
         error: lastError,
       });
     } catch (error: unknown) {
-      console.error("[shiori] 完了イベントの記録に失敗しました", error);
+      console.error("[shiori] Could not record the completion event", error);
     }
     await notifyWebhook(this.store, thread, turnId, status, this.webhookOverride);
   }
@@ -1058,7 +1058,7 @@ export class RunnerManager {
         });
         await this.recordCompletionEvent(updated, active.turnId, finalStatus, message);
       } catch (error) {
-        this.handleWriteFailure(id, active, error, "実行結果の保存");
+        this.handleWriteFailure(id, active, error, "save the run result");
         return;
       }
       if (!(active.runner instanceof AgyRunner) || !active.runner.alive()) {
@@ -1085,7 +1085,7 @@ export class RunnerManager {
     if (id === undefined) return false;
     this.active.delete(id);
     void oldest.runner?.dispose().catch((error: unknown) => {
-      console.error("[shiori] アイドル agy プロセスの回収に失敗しました", error);
+      console.error("[shiori] Could not clean up the idle agy process", error);
     });
     return true;
   }
@@ -1104,7 +1104,7 @@ export class RunnerManager {
   ): Promise<void> {
     const active = this.active.get(id);
     if (!requestId || !active?.runner?.answerPermission(requestId, optionId)) {
-      throw new RunError(400, "対応する権限リクエストがありません");
+      throw new RunError(400, "Permission request not found");
     }
     try {
       await this.store.update(id, (thread) => {
@@ -1116,14 +1116,14 @@ export class RunnerManager {
         if (thread.status === "waiting_permission") thread.status = "running";
       });
     } catch (error) {
-      this.handleWriteFailure(id, active, error, "権限回答の保存");
+      this.handleWriteFailure(id, active, error, "save the permission response");
       throw error;
     }
   }
 
   async stop(id: string): Promise<void> {
     const active = this.active.get(id);
-    if (!active?.running) throw new RunError(409, "実行中ではありません");
+    if (!active?.running) throw new RunError(409, "The thread is not running");
     if (!active.stopping) {
       active.stopping = true;
       active.runner?.stop();

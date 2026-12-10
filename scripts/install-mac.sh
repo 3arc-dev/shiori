@@ -6,22 +6,22 @@ install_dir=/Applications
 app="$install_dir/shiori.app"
 
 if [[ ! -w "$install_dir" ]]; then
-  printf '%s に書き込めません。\n' "$install_dir" >&2
+  printf 'Cannot write to %s.\n' "$install_dir" >&2
   exit 1
 fi
 
-# 同名の CLI や同梱の Go コアを除外し、インストール済みの GUI だけを探す。
+# Find the installed GUI process, excluding the CLI and the bundled Go core.
 pids=$(pgrep -u "$EUID" -if '^/Applications/shiori[.]app/Contents/MacOS/shiori( |$)' || [[ $? -eq 1 ]])
 while IFS= read -r pid; do
   [[ -n "$pid" ]] || continue
   if ! kill -TERM "$pid" 2>/dev/null && kill -0 "$pid" 2>/dev/null; then
-    printf 'shiori (PID %s) に終了シグナルを送れません。\n' "$pid" >&2
+    printf 'Cannot send the termination signal to shiori (PID %s).\n' "$pid" >&2
     exit 1
   fi
   deadline=$((SECONDS + 10))
   while kill -0 "$pid" 2>/dev/null; do
     if (( SECONDS >= deadline )); then
-      printf 'shiori (PID %s) の終了を待機中にタイムアウトしました。\n' "$pid" >&2
+      printf 'Timed out waiting for shiori (PID %s) to exit.\n' "$pid" >&2
       exit 1
     fi
     sleep 0.1
@@ -30,7 +30,7 @@ done <<< "$pids"
 
 mise exec -- ruby macos/build_app.rb
 
-# 常駐デーモンが稼働中なら入れ替え前に止め、入れ替え後に再起動してバージョン不整合を防ぐ。
+# If the daemon is running, stop it before replacing the app and restart it afterward.
 daemon_domain="gui/$(id -u)"
 daemon_service="$daemon_domain/com.u1tnk.shiori.daemon"
 daemon_was_loaded=0
@@ -39,7 +39,7 @@ if launchctl print "$daemon_service" >/dev/null 2>&1; then
   launchctl bootout "$daemon_service"
 fi
 
-# コピーを終えてから入れ替え、移動に失敗した場合は直前のアプリを戻す。
+# Stage the new copy before replacing the app. Restore the prior copy if the move fails.
 stage=$(mktemp -d "$install_dir/.shiori-install.XXXXXX")
 cleanup() {
   if [[ -e "$stage/previous.app" && ! -e "$app" ]]; then

@@ -132,7 +132,7 @@ func TestDefaultPermissionModesApplyToSubagentDraftAndProviderSwitch(t *testing.
 	}
 	now := time.Date(2026, 12, 7, 1, 0, 0, 0, time.UTC)
 
-	// 新規 agy 下書きは既定の permissionMode (allow_all) を使う。
+	// New agy drafts use the default permissionMode, allow_all.
 	var newAgy domain.Thread
 	update(t, s, func(tx *Tx) error {
 		var err error
@@ -146,7 +146,7 @@ func TestDefaultPermissionModesApplyToSubagentDraftAndProviderSwitch(t *testing.
 		t.Fatalf("new agy draft permissionMode = %q, want allow_all", newAgy.PermissionMode)
 	}
 
-	// codex(inherit) から agy サブセッションを起動すると allow_all になる。
+	// A codex parent in inherit mode starts its agy subsession in allow_all mode.
 	var codexParentID, codexInstance string
 	update(t, s, func(tx *Tx) error {
 		parent, gen, err := tx.SaveDraft(DraftInput{
@@ -181,7 +181,7 @@ func TestDefaultPermissionModesApplyToSubagentDraftAndProviderSwitch(t *testing.
 		return nil
 	})
 
-	// codex(sandbox_read_only) から agy サブセッションを起動しても agy_plan に留まる。
+	// A codex parent in sandbox_read_only mode starts its agy subsession in agy_plan mode.
 	var roParentID, roInstance string
 	update(t, s, func(tx *Tx) error {
 		parent, gen, err := tx.SaveDraft(DraftInput{
@@ -216,7 +216,7 @@ func TestDefaultPermissionModesApplyToSubagentDraftAndProviderSwitch(t *testing.
 		return nil
 	})
 
-	// 既存下書きのプロバイダを codex(inherit) -> agy に切り替えると allow_all になる。
+	// Switching a codex draft from inherit mode to agy uses allow_all mode.
 	update(t, s, func(tx *Tx) error {
 		draft, _, err := tx.SaveDraft(DraftInput{
 			Cwd:            root,
@@ -239,7 +239,7 @@ func TestDefaultPermissionModesApplyToSubagentDraftAndProviderSwitch(t *testing.
 		return nil
 	})
 
-	// local/config.json に危険モードが手書きされても無視して inherit に落とす。
+	// An unrestricted value in local/config.json falls back to inherit.
 	configPath := filepath.Join(s.Root(), "local", "config.json")
 	if err := os.WriteFile(configPath, []byte(`{"defaultPermissionModes":{"agy":"agy_turbo"}}`), 0o600); err != nil {
 		t.Fatal(err)

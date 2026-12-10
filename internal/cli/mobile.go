@@ -335,7 +335,7 @@ func makeMobileTurnPage(detail threadDetails, beforeTurnID string, limit int) (m
 		}
 	}
 	if idx < 0 {
-		return mobileTurnPage{}, domain.Invalid("指定されたターンが見つかりません")
+		return mobileTurnPage{}, domain.Invalid("Turn not found")
 	}
 	if idx == 0 {
 		return mobileTurnPage{ThreadID: detail.ID, Turns: []mobileTurn{}, HasMoreTurns: false}, nil

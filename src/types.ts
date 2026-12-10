@@ -1,8 +1,8 @@
 export const PROVIDERS = ["codex", "pi", "agy"] as const;
 export type Provider = (typeof PROVIDERS)[number];
 
-// 一時無効化するプロバイダ。SHIORI_DISABLED_PROVIDERS 環境変数（カンマ区切り、空文字なら無効なし）で
-// 上書きできる。Antigravity の追加利用規約（第6条）が更新されたため既定は無効なし。
+// Temporarily disabled providers. The SHIORI_DISABLED_PROVIDERS environment variable
+// overrides the list. Separate names with commas or set an empty value to enable every provider.
 const defaultDisabledProviders: Provider[] = [];
 function loadDisabledProviders(): Provider[] {
   const raw = process.env.SHIORI_DISABLED_PROVIDERS;
@@ -210,5 +210,5 @@ export function isProviderSessionId(provider: Provider, value: unknown): value i
 
 export function titleFromPrompt(prompt: string): string {
   const firstLine = prompt.trim().split(/\r?\n/, 1)[0] ?? "";
-  return firstLine.slice(0, 80) || "無題の下書き";
+  return firstLine.slice(0, 80) || "Untitled draft";
 }

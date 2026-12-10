@@ -16,12 +16,12 @@ export async function migrateStateDir(base: string): Promise<void> {
     if (await exists(newDir) || !(await exists(oldDir))) return;
     try { await rename(oldDir, newDir); }
     catch (error) {
-      // 別プロセスが先に移行した場合は、その結果を使う。
+      // Use the result if another process migrated the directory first.
       if ((error as NodeJS.ErrnoException).code === "ENOENT" && await exists(newDir)) return;
       throw error;
     }
   } catch (error) {
-    throw new Error(`状態ディレクトリを移行できません: ${error instanceof Error ? error.message : String(error)}`);
+    throw new Error(`Could not migrate the state directory: ${error instanceof Error ? error.message : String(error)}`);
   }
 }
 

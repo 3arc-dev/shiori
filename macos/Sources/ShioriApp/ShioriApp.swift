@@ -47,11 +47,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         if hasActiveThreads?() == true {
             let alert = NSAlert()
-            alert.messageText = "実行中のスレッドがあります"
-            alert.informativeText = "shiori を終了すると、実行中のプロバイダーも停止します。終了しますか？"
+            alert.messageText = "Threads are still running"
+            alert.informativeText = "Quitting Shiori stops the providers that are currently running. Quit now?"
             alert.alertStyle = .warning
-            alert.addButton(withTitle: "終了する")
-            alert.addButton(withTitle: "キャンセル")
+            alert.addButton(withTitle: "Quit")
+            alert.addButton(withTitle: "Cancel")
             if alert.runModal() != .alertFirstButtonReturn {
                 return .terminateCancel
             }
@@ -63,8 +63,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         onTerminate?()
     }
 
-    // 監視・通知用途のため、最後のウィンドウを閉じても常駐を続ける。
-    // 再表示は Dock クリック・通知クリック・shiori:// リンクで行う。
+    // Keep the app running for monitoring and notifications after the last window closes.
+    // Reopen the window from the Dock, a notification, or a shiori:// link.
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
         false
     }
@@ -116,27 +116,27 @@ struct ShioriApp: App {
         .defaultSize(width: 1200, height: 800)
         .commands {
             CommandGroup(replacing: .appSettings) {
-                Button("設定…") {
+                Button("Settings…") {
                     store.showsSettings = true
                     delegate.onReopenWindow?()
                 }
                 .keyboardShortcut(",", modifiers: .command)
             }
             CommandGroup(replacing: .newItem) {
-                Button("新規下書き") {
+                Button("New Draft") {
                     store.createNewDraft()
                 }
                 .keyboardShortcut("n", modifiers: [.command])
                 .disabled(store.showsSettings)
             }
-            CommandMenu("スレッド") {
-                Button("スレッドを検索") {
+            CommandMenu("Thread") {
+                Button("Search Threads") {
                     store.searchFocusTrigger += 1
                 }
                 .keyboardShortcut("f", modifiers: .command)
                 .disabled(store.showsSettings || store.isBooting || store.fatalError != nil)
 
-                Button("名前を変更…") {
+                Button("Rename…") {
                     store.renameThreadTrigger += 1
                 }
                 .keyboardShortcut("r", modifiers: [.command, .shift])
@@ -147,14 +147,14 @@ struct ShioriApp: App {
                         || (store.selectedThread?.readOnly ?? false)
                 )
 
-                Button("実行を停止") {
+                Button("Stop Run") {
                     store.stopCurrentThread()
                 }
                 .keyboardShortcut(".", modifiers: .command)
                 .disabled(store.showsSettings || store.selectedThread?.id != store.selectedThreadId
                     || !(store.selectedThread?.status.isActive ?? false) || (store.selectedThread?.readOnly ?? false))
 
-                Button("アーカイブ") {
+                Button("Archive") {
                     if let current = store.selectedThread, current.id == store.selectedThreadId,
                        !current.readOnly, !current.status.isActive, !current.isArchived {
                         store.archiveThread(current)
@@ -206,7 +206,7 @@ func shioriFontPointSize(_ style: Font.TextStyle, fontSize: Double) -> CGFloat {
     return CGFloat(baseSize * fontSize / 13)
 }
 
-/// 本文の行間（pt）。フォントサイズ設定に合わせて伸ばす。
+/// Body text line spacing in points, scaled with the font size setting.
 func shioriLineSpacing(base: Double, fontSize: Double) -> CGFloat {
     let size = fontSize > 0 ? fontSize : 13
     return CGFloat(base * size / 13)
@@ -218,8 +218,8 @@ extension View {
     }
 }
 
-/// 最後のウィンドウを閉じた後の再表示（Dock クリック・通知クリック）で
-/// メインウィンドウを作り直すための Environment ブリッジ。
+/// Environment bridge for recreating the main window when the user clicks the Dock icon
+/// or a notification after closing the last window.
 private struct WindowReopener: View {
     @Environment(\.openWindow) private var openWindow
     let register: (@escaping () -> Void) -> Void

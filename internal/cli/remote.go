@@ -45,7 +45,7 @@ func readRemoteConfig(root string) (remoteConfig, error) {
 		return remoteConfig{}, err
 	}
 	if err = json.Unmarshal(data, &config); err != nil {
-		return remoteConfig{}, fmt.Errorf("remote 設定: %w", err)
+		return remoteConfig{}, fmt.Errorf("remote configuration: %w", err)
 	}
 	return config.Remote, nil
 }
@@ -69,14 +69,14 @@ func setupRemote(ctx context.Context, store *state.Store, instance string, uiMet
 		err = start(config, nil)
 	}
 	if err != nil {
-		warn(fmt.Errorf("iPhone 接続を開始できません: %w", err))
+		warn(fmt.Errorf("could not start the iPhone connection: %w", err))
 	}
 	for _, method := range []string{"remote.pair", "remote.devices", "remote.revoke"} {
 		uiMethods[method] = func(ctx context.Context, raw json.RawMessage) (any, *socketapi.Error) {
 			mu.RLock()
 			defer mu.RUnlock()
 			if handlers == nil {
-				return nil, &socketapi.Error{Code: "remote_disabled", Message: "iPhone 接続が有効になっていません"}
+				return nil, &socketapi.Error{Code: "remote_disabled", Message: "iPhone connections are disabled"}
 			}
 			return handlers[method](ctx, raw)
 		}
@@ -127,7 +127,7 @@ func completeRemoteConfig(ctx context.Context, config remoteConfig) (remoteConfi
 		output, err := exec.CommandContext(ctx, binary, "ip", "-4").Output()
 		ipv4, parseErr := netip.ParseAddr(strings.TrimSpace(string(output)))
 		if err != nil || parseErr != nil || !ipv4.Is4() || !remotetls.IsTailscaleIP(ipv4) {
-			return remoteConfig{}, domain.Invalid("Mac で Tailscale を接続してからお試しください")
+			return remoteConfig{}, domain.Invalid("Connect Tailscale on the Mac and try again")
 		}
 		config.Bind = netip.AddrPortFrom(ipv4, 4318).String()
 	}
@@ -203,7 +203,7 @@ func startRemote(ctx context.Context, root, instance string, config remoteConfig
 		ID string `json:"id"`
 	}) (any, error) {
 		if p.ID == "" || len(p.ID) > 128 {
-			return nil, domain.Invalid("端末 ID が不正です")
+			return nil, domain.Invalid("Invalid device ID")
 		}
 		return struct{}{}, devices.Revoke(p.ID)
 	})
@@ -237,22 +237,22 @@ func startRemote(ctx context.Context, root, instance string, config remoteConfig
 
 func (c *commandLine) remoteCommand(args []string) error {
 	if len(args) == 0 {
-		return errors.New("使い方: shiori remote pair | devices | revoke <deviceId>")
+		return errors.New("Usage: shiori remote pair | devices | revoke <deviceId>")
 	}
 	method := args[0]
 	var params any = struct{}{}
 	switch method {
 	case "pair", "devices":
 		if len(args) != 1 {
-			return errors.New("余分な引数があります")
+			return errors.New("Unexpected arguments")
 		}
 	case "revoke":
 		if len(args) != 2 {
-			return errors.New("端末 ID が必要です")
+			return errors.New("Device ID is required")
 		}
 		params = map[string]string{"id": args[1]}
 	default:
-		return errors.New("不明な remote 操作です")
+		return errors.New("Unknown remote operation")
 	}
 	root, err := state.DefaultRoot()
 	if err != nil {
@@ -265,7 +265,7 @@ func (c *commandLine) remoteCommand(args []string) error {
 	defer conn.Close()
 	unixConn, ok := conn.(*net.UnixConn)
 	if !ok {
-		return errors.New("Unix ソケットが必要です")
+		return errors.New("A Unix socket is required")
 	}
 	raw, err := unixConn.SyscallConn()
 	if err != nil {
@@ -294,7 +294,7 @@ func (c *commandLine) remoteCommand(args []string) error {
 		return err
 	}
 	if n > 1<<20 {
-		return errors.New("応答が大きすぎます")
+		return errors.New("Response is too large")
 	}
 	b = make([]byte, n)
 	if _, err = io.ReadFull(conn, b); err != nil {

@@ -102,7 +102,7 @@ esac
 	if err := os.WriteFile(bin, []byte(script), 0700); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := lookupCommandTimeout(context.Background(), bin, 4*time.Second, "large"); err == nil || !strings.Contains(err.Error(), "上限") {
+	if _, err := lookupCommandTimeout(context.Background(), bin, 4*time.Second, "large"); err == nil || !strings.Contains(err.Error(), "size limit") {
 		t.Fatalf("expected output limit: %v", err)
 	}
 	at := time.Now()
@@ -143,7 +143,7 @@ esac
 	if err != nil || len(partial.Agy) != 0 || len(partial.Pi) != 2 || len(partial.Codex) != 1 {
 		t.Fatalf("unexpected partial models: %+v %v", partial, err)
 	}
-	// 部分失敗はプロバイダごとのエラー（stderr を含む）を返す。
+	// A partial failure returns an error with stderr for each failed provider.
 	if !strings.Contains(partial.Errors["agy"], "boom") || !strings.Contains(partial.Errors["cursor"], "boom") {
 		t.Fatalf("expected per-provider errors with stderr on partial failure: %+v", partial.Errors)
 	}
@@ -188,7 +188,7 @@ func TestQuotaInjectsConfiguredOpenCodeGoKey(t *testing.T) {
 	if err != nil || len(rows) != 1 || !strings.Contains(string(rows[0]), "cfg-key") {
 		t.Fatalf("expected configured key injected into quota env: %v %v", rows, err)
 	}
-	// 設定が空のときは環境変数を渡さず、ai-quota は OpenCode の流儀に従う。
+	// When the key is empty, omit the environment variable so ai-quota uses OpenCode's credentials.
 	if err := os.WriteFile(filepath.Join(root, "local", "config.json"), []byte(`{"opencodeGo":{"apiKey":""}}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -199,7 +199,7 @@ func TestQuotaInjectsConfiguredOpenCodeGoKey(t *testing.T) {
 }
 
 func TestModelsSkipsDisabledProvider(t *testing.T) {
-	// 既定は無効化なしなので、ここで明示的に agy を無効化する。
+	// Explicitly disable agy because all providers are enabled by default.
 	previous := domain.DisabledProviders
 	domain.DisabledProviders = []string{"agy"}
 	t.Cleanup(func() { domain.DisabledProviders = previous })

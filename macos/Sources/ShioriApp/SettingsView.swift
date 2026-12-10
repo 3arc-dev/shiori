@@ -5,12 +5,12 @@ import SwiftUI
 
 struct SettingsView: View {
     private enum Category: String, CaseIterable {
-        case display = "表示"
-        case keyboard = "キーボード"
-        case notifications = "通知"
-        case iphone = "iPhone 接続"
-        case approvals = "権限・自動承認"
-        case quota = "AI 利用枠"
+        case display = "Display"
+        case keyboard = "Keyboard"
+        case notifications = "Notifications"
+        case iphone = "iPhone Connection"
+        case approvals = "Permissions & Approvals"
+        case quota = "AI Quotas"
 
         var icon: String {
             switch self {
@@ -54,11 +54,11 @@ struct SettingsView: View {
         let category = selection ?? .display
         VStack(spacing: 0) {
             HStack {
-                Label("設定", systemImage: "gearshape")
+                Label("Settings", systemImage: "gearshape")
                     .shioriFont(.title2, weight: .semibold)
                     .accessibilityAddTraits(.isHeader)
                 Spacer()
-                Button("閉じる", action: close)
+                Button("Close", action: close)
                     .keyboardShortcut(.cancelAction)
             }
             .padding(.horizontal, 24)
@@ -74,7 +74,7 @@ struct SettingsView: View {
                 .listStyle(.inset)
                 .scrollContentBackground(.hidden)
                 .frame(width: 200)
-                .accessibilityLabel("設定カテゴリ")
+                .accessibilityLabel("Settings Categories")
 
                 Divider()
 
@@ -88,15 +88,15 @@ struct SettingsView: View {
                         switch category {
                         case .display:
                             Section {
-                                LabeledContent("文字サイズ") {
+                                LabeledContent("Text Size") {
                                     Stepper("\(Int(fontSize)) pt", value: $fontSize, in: 11...20, step: 1)
                                 }
                             }
                         case .keyboard:
-                            LabeledContent("ショートカットのプレフィックス") {
+                            LabeledContent("Shortcut Prefix") {
                                 HStack {
                                     Text("Ctrl +")
-                                    Picker("プレフィックスのキー", selection: $shortcutPrefix) {
+                                    Picker("Prefix Key", selection: $shortcutPrefix) {
                                         ForEach(Array("ABCDEFGHIJKLMNOPQRSTUVWXYZ").map(String.init), id: \.self) { key in
                                             Text(key).tag(key)
                                         }
@@ -107,9 +107,9 @@ struct SettingsView: View {
                             }
                         case .notifications:
                             Section {
-                                Toggle("承認が必要なときに通知", isOn: $notifyPermission)
-                                Toggle("作業の完了・エラーを通知", isOn: $notifyCompletion)
-                                Toggle("新しい下書きを通知", isOn: $notifyDraft)
+                                Toggle("Notify when approval is required", isOn: $notifyPermission)
+                                Toggle("Notify when tasks complete or fail", isOn: $notifyCompletion)
+                                Toggle("Notify about new drafts", isOn: $notifyDraft)
                             }
                         case .iphone:
                             iPhonePairingSettings()
@@ -158,19 +158,19 @@ struct SettingsView: View {
                     ForEach($mcpRules) { $row in
                         let id = row.id
                         HStack {
-                            TextField("サーバー名", text: $row.value.server)
-                            TextField("ツール名", text: $row.value.tool)
-                            removeRuleButton("MCP ルールを削除") { mcpRules.removeAll { $0.id == id } }
+                            TextField("Server Name", text: $row.value.server)
+                            TextField("Tool Name", text: $row.value.tool)
+                            removeRuleButton("Remove MCP Rule") { mcpRules.removeAll { $0.id == id } }
                         }
                         .textFieldStyle(.roundedBorder)
                     }
-                    Button("MCP ルールを追加", systemImage: "plus") {
+                    Button("Add MCP Rule", systemImage: "plus") {
                         mcpRules.append(RuleRow(value: .init(server: "", tool: "")))
                     }
                 } header: {
-                    Text("MCP（Codex）")
+                    Text("MCP (Codex)")
                 } footer: {
-                    Text("サーバー名とツール名が完全一致した呼び出しを許可します。ツールの引数は照合しません。")
+                    Text("Calls are approved when both the server and tool names match exactly. Approval ignores tool arguments.")
                 }
 
                 if savedApprovals.exactCommands != nil {
@@ -178,19 +178,19 @@ struct SettingsView: View {
                         ForEach($exactCommandRules) { $row in
                             let id = row.id
                             HStack {
-                                TextField("コマンド", text: $row.value, axis: .vertical)
+                                TextField("Command", text: $row.value, axis: .vertical)
                                     .textFieldStyle(.roundedBorder)
                                     .font(.system(.body, design: .monospaced))
-                                removeRuleButton("完全一致ルールを削除") { exactCommandRules.removeAll { $0.id == id } }
+                                removeRuleButton("Remove Exact-Match Rule") { exactCommandRules.removeAll { $0.id == id } }
                             }
                         }
-                        Button("完全一致ルールを追加", systemImage: "plus") {
+                        Button("Add Exact-Match Rule", systemImage: "plus") {
                             exactCommandRules.append(RuleRow(value: ""))
                         }
                     } header: {
-                        Text("シェルコマンド（完全一致）")
+                        Text("Shell Commands (Exact Match)")
                     } footer: {
-                        Text("承認カードから登録したコマンドがここに追加されます。")
+                        Text("Commands saved from approval cards appear here.")
                     }
                 }
 
@@ -198,37 +198,37 @@ struct SettingsView: View {
                     ForEach($commandRules) { $row in
                         let id = row.id
                         HStack {
-                            TextField("正規表現", text: $row.value, axis: .vertical)
+                            TextField("Regular Expression", text: $row.value, axis: .vertical)
                                 .textFieldStyle(.roundedBorder)
                                 .font(.system(.body, design: .monospaced))
-                            removeRuleButton("シェルルールを削除") { commandRules.removeAll { $0.id == id } }
+                            removeRuleButton("Remove Shell Rule") { commandRules.removeAll { $0.id == id } }
                         }
                     }
-                    Button("シェルルールを追加", systemImage: "plus") {
+                    Button("Add Shell Rule", systemImage: "plus") {
                         commandRules.append(RuleRow(value: ""))
                     }
                 } header: {
-                    Text("シェルコマンド（正規表現）")
+                    Text("Shell Commands (Regular Expressions)")
                 } footer: {
-                    Text("各コマンドの文字列全体を Go の正規表現で照合します。パイプなどでつないだ場合は、すべてのコマンドに一致するルールが必要です。")
+                    Text("Go regular expressions match the entire command string. When commands are joined by a pipe or another operator, each command must match a rule.")
                 }
 
                 Section {
                     HStack {
-                        Button("保存") {
+                        Button("Save") {
                             isSavingApprovals = true
                             Task { await saveApprovals(draft, previousExactCommands: savedApprovals.exactCommands ?? []) }
                         }
                         .disabled(draft == savedApprovals)
                         if didSaveApprovals && draft == savedApprovals {
-                            Text("保存済み").foregroundStyle(.secondary)
+                            Text("Saved").foregroundStyle(.secondary)
                         }
                     }
                     if let approvalError {
                         Text(approvalError).foregroundStyle(.red)
                     }
                 } footer: {
-                    Text("次のターンから、ルールに一致する依頼を確認なしで許可します。このマシンのすべてのプロジェクトが対象です。")
+                    Text("Starting with the next turn, matching requests will be approved automatically in every project on this Mac.")
                 }
             }
             .disabled(isSavingApprovals || store.isBooting || store.fatalError != nil)
@@ -236,14 +236,14 @@ struct SettingsView: View {
             Section {
                 Text(error).foregroundStyle(.red)
                 if store.fatalError == nil {
-                    Button("再読み込み") {
+                    Button("Reload") {
                         approvalError = nil
                         Task { await loadApprovals() }
                     }
                 }
             }
         } else {
-            ProgressView("自動承認ルールを読み込み中")
+            ProgressView("Loading approval rules…")
         }
     }
 
@@ -269,21 +269,21 @@ struct SettingsView: View {
             } else if let error = store.fatalError ?? defaultModesError {
                 Text(error).foregroundStyle(.red)
                 if store.fatalError == nil {
-                    Button("再読み込み") {
+                    Button("Reload") {
                         defaultModesError = nil
                         Task { await loadDefaultPermissionModes() }
                     }
                 }
             } else {
-                ProgressView("既定の権限モードを読み込み中")
+                ProgressView("Loading default permission modes…")
             }
             if defaultModesLoaded, let defaultModesError {
                 Text(defaultModesError).foregroundStyle(.red)
             }
         } header: {
-            Text("プロバイダ別の既定の権限モード")
+            Text("Default Permission Modes by Provider")
         } footer: {
-            Text("新規スレッドや別プロバイダへのサブセッション・ハンドオフで使う既定の権限モードです。親が読み取り専用・プラン系のときは、この設定より優先して子の読み取り専用モードを引き継ぎます。サンドボックスなしの危険モードは既定値に設定できません。")
+            Text("These defaults apply to new threads and to subsessions or handoffs that use a different provider. If a parent uses read-only or plan mode, its child inherits read-only mode. Modes that bypass the sandbox are unavailable as defaults.")
         }
     }
 
@@ -360,27 +360,27 @@ struct SettingsView: View {
     private var quotaSettings: some View {
         Section {
             HStack {
-                SecureField("新しい API キー", text: $opencodeGoKeyDraft)
+                SecureField("New API Key", text: $opencodeGoKeyDraft)
                     .textFieldStyle(.roundedBorder)
-                Button("保存") {
+                Button("Save") {
                     let draft = opencodeGoKeyDraft
                     opencodeGoKeyDraft = ""
                     Task { await store.saveOpencodeGoKey(draft) }
                 }
                 .disabled(opencodeGoKeyDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 if store.opencodeGoKeyConfigured {
-                    Button("削除") {
+                    Button("Delete") {
                         Task { await store.saveOpencodeGoKey("") }
                     }
                 }
             }
             .disabled(store.isBooting || store.fatalError != nil)
         } header: {
-            Text("OpenCodeGo API キー")
+            Text("OpenCodeGo API Key")
         } footer: {
             Text(store.opencodeGoKeyConfigured
-                ? "設定済み。OpenCodeGo の利用枠取得に使用します"
-                : "未設定。OpenCode CLI の認証ファイル（~/.local/share/opencode/auth.json）を使用します")
+                ? "Configured for checking OpenCodeGo quota."
+                : "The OpenCode CLI credentials file (~/.local/share/opencode/auth.json) is used when no key is configured.")
         }
     }
 }
@@ -409,8 +409,8 @@ private struct iPhonePairingSettings: View {
 
     var body: some View {
         Section {
-            Text("iPhone を同じ Tailscale ネットワークに接続し、Shiori の「設定 → QR コードを読み取る」を開いてください。")
-            Button(qrCode == nil ? "ペアリング QR コードを表示" : "新しい QR コードを表示", systemImage: "qrcode") {
+            Text("Connect your iPhone to the same Tailscale network. In Shiori on your iPhone, open Settings and select Scan QR Code.")
+            Button(qrCode == nil ? "Show Pairing QR Code" : "Show New QR Code", systemImage: "qrcode") {
                 isLoading = true
                 qrCode = nil
                 message = nil
@@ -418,7 +418,7 @@ private struct iPhonePairingSettings: View {
             }
             .disabled(isLoading)
             if isLoading {
-                ProgressView("QR コードを作成中")
+                ProgressView("Creating QR code…")
             }
             if let qrCode {
                 Image(decorative: qrCode, scale: 1)
@@ -428,46 +428,46 @@ private struct iPhonePairingSettings: View {
                     .padding(24)
                     .background(.white)
                     .privacySensitive()
-                    .accessibilityLabel("Shiori のペアリング用 QR コード")
-                Text("読み取ったら iPhone で「ペアリング」を押してください。QR コードは3分間、1回だけ使えます。")
+                    .accessibilityLabel("Shiori Pairing QR Code")
+                Text("After scanning, tap Pair on your iPhone. The QR code can be used once and expires after 3 minutes.")
                     .foregroundStyle(.secondary)
             }
             if let message {
                 Text(message).foregroundStyle(.secondary)
             }
         } header: {
-            Text("ペアリング")
+            Text("Pairing")
         } footer: {
-            Text("初回の QR 表示時に、Tailscale 経由の iPhone 接続が有効になります。")
+            Text("Showing a QR code for the first time enables iPhone connections over Tailscale.")
         }
 
         Section {
             if loadingDevices && !devicesLoaded {
-                ProgressView("端末一覧を読み込み中")
+                ProgressView("Loading devices…")
             } else if remoteDisabled {
-                Text("iPhone 接続がまだ有効になっていません。QR コードを表示すると有効になります。")
+                Text("Show a QR code to enable iPhone connections.")
                     .foregroundStyle(.secondary)
             } else if devices.isEmpty {
-                Text("ペアリング済みの端末はありません。")
+                Text("No paired devices.")
                     .foregroundStyle(.secondary)
             } else {
                 ForEach(devices) { device in
                     HStack {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(device.name.isEmpty ? "名前未設定の端末" : device.name)
+                            Text(device.name.isEmpty ? "Unnamed Device" : device.name)
                             Text(deviceTimestampText(device))
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         }
                         Spacer()
-                        Button("失効", role: .destructive) {
+                        Button("Revoke", role: .destructive) {
                             deviceToRevoke = device
                         }
                         .disabled(revokingDeviceID != nil)
                     }
                 }
             }
-            Button("端末一覧を再読み込み", systemImage: "arrow.clockwise") {
+            Button("Reload Devices", systemImage: "arrow.clockwise") {
                 Task { await loadDevices() }
             }
             .disabled(loadingDevices || revokingDeviceID != nil)
@@ -475,13 +475,13 @@ private struct iPhonePairingSettings: View {
                 Text(devicesError).foregroundStyle(.red)
             }
         } header: {
-            Text("ペアリング済み端末")
+            Text("Paired Devices")
         } footer: {
-            Text("失効した端末は即座に接続できなくなります。再度使うには Mac から新しい QR コードを読み取ってペアリングしてください。")
+            Text("Revoking a device immediately disconnects it. To reconnect, pair it again by scanning a new QR code from this Mac.")
         }
 
         Section {
-            Text("許可したプロジェクトでは、Mac のプロバイダ設定に従って実行します。危険な権限モードは許可されません。")
+            Text("Remote messages in approved projects use the Mac's provider settings. Remote runs exclude unrestricted permission modes.")
                 .foregroundStyle(.secondary)
             ForEach(projects) { project in
                 Toggle(project.name, isOn: Binding(
@@ -491,30 +491,30 @@ private struct iPhonePairingSettings: View {
             }
             if let settingsError { Text(settingsError).foregroundStyle(.red) }
         } header: {
-            Text("権限を継承するリモート送信")
+            Text("Remote Sending with Inherited Permissions")
         }
 
         Section {
-            Toggle("ntfy でモバイル通知を送る", isOn: $notifyDraft.enabled)
-            TextField("ntfy エンドポイント URL", text: $notifyDraft.endpoint, prompt: Text("https://ntfy.sh/your-topic"))
+            Toggle("Send mobile notifications via ntfy", isOn: $notifyDraft.enabled)
+            TextField("ntfy Endpoint URL", text: $notifyDraft.endpoint, prompt: Text("https://ntfy.sh/your-topic"))
                 .textFieldStyle(.roundedBorder)
-            Toggle("通知にプロジェクト名を含める", isOn: $notifyDraft.includeProject)
+            Toggle("Include project names in notifications", isOn: $notifyDraft.includeProject)
             HStack {
-                Button("保存") {
+                Button("Save") {
                     Task { await saveNotify() }
                 }
                 .disabled(savingNotify || savedNotify == notifyDraft)
                 if didSaveNotify && savedNotify == notifyDraft {
-                    Text("保存済み").foregroundStyle(.secondary)
+                    Text("Saved").foregroundStyle(.secondary)
                 }
             }
             if let notifyError {
                 Text(notifyError).foregroundStyle(.red)
             }
         } header: {
-            Text("iPhone 通知（ntfy）")
+            Text("iPhone Notifications (ntfy)")
         } footer: {
-            Text("設定は local/config.json に保存され、次回の Shiori デーモン起動時に反映されます（稼働中のデーモンは再起動されません）。")
+            Text("Settings are saved to local/config.json and take effect the next time the Shiori daemon starts.")
         }
         .disabled(savingNotify)
         .task {
@@ -533,27 +533,27 @@ private struct iPhonePairingSettings: View {
             isLoading = false
         }
         .confirmationDialog(
-            "この端末の接続を失効しますか？",
+            "Revoke this device's access?",
             isPresented: Binding(get: { deviceToRevoke != nil }, set: { if !$0 { deviceToRevoke = nil } }),
             presenting: deviceToRevoke
         ) { device in
-            Button("失効する", role: .destructive) {
+            Button("Revoke", role: .destructive) {
                 deviceToRevoke = nil
                 Task { await revokeDevice(device) }
             }
-            Button("キャンセル", role: .cancel) {
+            Button("Cancel", role: .cancel) {
                 deviceToRevoke = nil
             }
         } message: { device in
-            Text("「\(device.name.isEmpty ? "名前未設定の端末" : device.name)」の接続を即座に無効にします。再度接続するには新しい QR コードでペアリングが必要です。")
+            Text("\(device.name.isEmpty ? "Unnamed Device" : device.name) will be disconnected immediately. To reconnect, pair it again with a new QR code.")
         }
     }
 
     private func deviceTimestampText(_ device: RemoteDevice) -> String {
         if let lastSeen = device.lastSeenAt, !lastSeen.isEmpty {
-            return "最終接続: \(formatISO8601(lastSeen)) · 登録: \(formatISO8601(device.createdAt))"
+            return "Last connected: \(formatISO8601(lastSeen)) · Paired: \(formatISO8601(device.createdAt))"
         }
-        return "登録: \(formatISO8601(device.createdAt))"
+        return "Paired: \(formatISO8601(device.createdAt))"
     }
 
     private func formatISO8601(_ raw: String) -> String {
@@ -704,7 +704,7 @@ private struct iPhonePairingSettings: View {
             guard !Task.isCancelled, requestID == id else { return }
             isLoading = false
             guard let image = makePairingQRCode(uri) else {
-                message = "QR コードを描画できませんでした。もう一度お試しください。"
+                message = "Couldn't display the QR code. Try again."
                 return
             }
             if clock.now < expiry {
@@ -713,18 +713,18 @@ private struct iPhonePairingSettings: View {
             }
             guard !Task.isCancelled, requestID == id else { return }
             qrCode = nil
-            message = "QR コードの有効期限が切れました。新しいコードを表示してください。"
+            message = "The QR code has expired. Show a new code."
         } catch {
             guard !Task.isCancelled, requestID == id else { return }
             isLoading = false
             if case APIError.rpc("forbidden", _) = error {
-                message = "起動中の Shiori デーモンは画面からの有効化に対応していません。新しいデーモンを起動してからお試しください。"
+                message = "The running Shiori daemon doesn't support enabling pairing from Settings. Start a newer daemon and try again."
             } else if error is ServerProcessError {
-                message = "Shiori デーモンに接続できません。デーモンを起動してからお試しください。"
+                message = "Couldn't connect to the Shiori daemon. Start the daemon and try again."
             } else if let error = error as? APIError, error.code != nil {
                 message = error.localizedDescription
             } else {
-                message = "QR コードを作成できませんでした。もう一度お試しください。"
+                message = "Couldn't create the QR code. Try again."
             }
         }
     }

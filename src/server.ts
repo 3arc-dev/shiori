@@ -35,7 +35,7 @@ export function defaultPort(): number {
   const raw = process.env.SHIORI_PORT || "4317";
   const port = Number(raw);
   if (!Number.isInteger(port) || port < 0 || port > 65_535) {
-    throw new Error("SHIORI_PORT は 0〜65535 の整数で指定してください");
+    throw new Error("SHIORI_PORT must be an integer from 0 to 65535");
   }
   return port;
 }
@@ -47,7 +47,7 @@ export async function startServer(options: ServerOptions = {}): Promise<RunningS
   const token = randomBytes(32).toString("hex");
   const launchSecret = options.launchSecret ?? randomBytes(32).toString("hex");
   if (!/^[a-f0-9]{64}$/i.test(launchSecret)) {
-    throw new Error("起動シークレットは 64 桁の 16 進数で指定してください");
+    throw new Error("The launch secret must be 64 hexadecimal digits");
   }
   const sessions = new Set<string>();
   let launchUsed = false;
@@ -62,7 +62,7 @@ export async function startServer(options: ServerOptions = {}): Promise<RunningS
     void handleRequest(request, response).catch((error: unknown) => {
       if (!response.headersSent) {
         json(response, error instanceof HttpError ? error.status : error instanceof RunError ? error.status : 500, {
-          error: error instanceof Error ? error.message : "サーバーエラー",
+          error: error instanceof Error ? error.message : "Server error",
         });
       } else {
         response.end();
@@ -96,7 +96,7 @@ export async function startServer(options: ServerOptions = {}): Promise<RunningS
     const expected = Buffer.from(token);
     const actual = Buffer.from(supplied);
     if (actual.length !== expected.length || !timingSafeEqual(actual, expected)) {
-      throw new HttpError(403, "CSRF トークンが一致しません");
+      throw new HttpError(403, "CSRF token mismatch");
     }
     const originHeader = request.headers.origin;
     const refererHeader = request.headers.referer;
@@ -107,29 +107,29 @@ export async function startServer(options: ServerOptions = {}): Promise<RunningS
         : Array.isArray(refererHeader)
           ? undefined
           : refererHeader;
-    if (!source) throw new HttpError(403, "Origin が必要です");
+    if (!source) throw new HttpError(403, "Origin is required");
     try {
       if (new URL(source).origin !== origin) throw new Error("origin mismatch");
     } catch {
-      throw new HttpError(403, "オリジンが一致しません");
+      throw new HttpError(403, "Origin mismatch");
     }
   }
 
   async function handleRequest(request: IncomingMessage, response: ServerResponse): Promise<void> {
     const host = request.headers.host;
     if (typeof host !== "string" || !allowedHosts.has(host.toLowerCase())) {
-      throw new HttpError(403, "Host ヘッダが不正です");
+      throw new HttpError(403, "Invalid Host header");
     }
     let url: URL;
     try {
       url = new URL(request.url || "/", origin || "http://127.0.0.1");
     } catch {
-      throw new HttpError(400, "リクエスト URL が不正です");
+      throw new HttpError(400, "Invalid request URL");
     }
     if (request.method === "GET" && url.pathname === "/launch") {
       const supplied = url.searchParams.getAll("s");
       if (launchUsed || supplied.length !== 1 || !equalSecret(supplied[0], launchSecret)) {
-        throw new HttpError(403, "起動シークレットが正しくありません");
+        throw new HttpError(403, "Invalid launch secret");
       }
       launchUsed = true;
       const sessionId = randomBytes(32).toString("hex");
@@ -153,10 +153,10 @@ export async function startServer(options: ServerOptions = {}): Promise<RunningS
           "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'",
         });
         response.end(
-          "<!doctype html><meta charset=\"utf-8\"><title>shiori</title><p>shiori が表示した open: URL から開いてください。</p>",
+          "<!doctype html><meta charset=\"utf-8\"><title>shiori</title><p>Open the URL printed by shiori after open:.</p>",
         );
       } else {
-        throw new HttpError(401, "有効なセッションがありません");
+        throw new HttpError(401, "A valid session is required");
       }
       return;
     }
@@ -192,7 +192,7 @@ export async function startServer(options: ServerOptions = {}): Promise<RunningS
       try {
         threadId = decodeURIComponent(threadMatch[1]);
       } catch {
-        throw new HttpError(400, "スレッド ID のエンコードが不正です");
+        throw new HttpError(400, "Invalid thread ID encoding");
       }
     }
     const action = threadMatch?.[2];
@@ -217,13 +217,13 @@ export async function startServer(options: ServerOptions = {}): Promise<RunningS
       requireMutation(request);
       const body = await readJson(request);
       if (typeof body.cwd !== "string" || !body.cwd.trim()) {
-        throw new HttpError(400, "cwd が必要です");
+        throw new HttpError(400, "cwd is required");
       }
       if (body.name !== undefined && typeof body.name !== "string") {
-        throw new HttpError(400, "name が不正です");
+        throw new HttpError(400, "Invalid name");
       }
       if (body.additionalDirs !== undefined && !Array.isArray(body.additionalDirs)) {
-        throw new HttpError(400, "additionalDirs が不正です");
+        throw new HttpError(400, "Invalid additionalDirs");
       }
       const project = await store.addProject({
         name: body.name,
@@ -247,11 +247,11 @@ export async function startServer(options: ServerOptions = {}): Promise<RunningS
       try {
         projectId = decodeURIComponent(projectMatch[1]);
       } catch {
-        throw new HttpError(400, "プロジェクト ID のエンコードが不正です");
+        throw new HttpError(400, "Invalid project ID encoding");
       }
       const body = await readJson(request);
       if (body.additionalDirs !== undefined && !Array.isArray(body.additionalDirs)) {
-        throw new HttpError(400, "additionalDirs が不正です");
+        throw new HttpError(400, "Invalid additionalDirs");
       }
       const updated = await store.updateProject(projectId, {
         name: typeof body.name === "string" ? body.name : undefined,
@@ -274,7 +274,7 @@ export async function startServer(options: ServerOptions = {}): Promise<RunningS
       try {
         projectId = decodeURIComponent(projectMatch[1]);
       } catch {
-        throw new HttpError(400, "プロジェクト ID のエンコードが不正です");
+        throw new HttpError(400, "Invalid project ID encoding");
       }
       await store.deleteProject(projectId);
       response.writeHead(204, { "Cache-Control": "no-store" });
@@ -287,7 +287,7 @@ export async function startServer(options: ServerOptions = {}): Promise<RunningS
     }
     if (request.method === "GET" && threadId && !action) {
       const thread = await store.get(threadId);
-      if (!thread) throw new HttpError(404, "スレッドが見つかりません");
+      if (!thread) throw new HttpError(404, "Thread not found");
       json(response, 200, thread);
       return;
     }
@@ -298,24 +298,24 @@ export async function startServer(options: ServerOptions = {}): Promise<RunningS
     if (request.method === "POST" && url.pathname === "/api/drafts") {
       requireMutation(request);
       const body = await readJson(request);
-      if (!isProvider(body.provider)) throw new HttpError(400, "provider が不正です");
+      if (!isProvider(body.provider)) throw new HttpError(400, "Invalid provider");
       if (body.prompt !== undefined && typeof body.prompt !== "string") {
-        throw new HttpError(400, "prompt が不正です");
+        throw new HttpError(400, "Invalid prompt");
       }
       if (body.model !== undefined && body.model !== null && typeof body.model !== "string") {
-        throw new HttpError(400, "model が不正です");
+        throw new HttpError(400, "Invalid model");
       }
       if (body.cwd !== undefined && typeof body.cwd !== "string") {
-        throw new HttpError(400, "cwd が不正です");
+        throw new HttpError(400, "Invalid cwd");
       }
       if (body.permissionMode !== undefined) {
-        throw new HttpError(400, "permissionMode は UI からのみ変更できます");
+        throw new HttpError(400, "Change permissionMode in the UI");
       }
       if (body.effort !== undefined && body.effort !== null && !isEffortLevel(body.effort)) {
-        throw new HttpError(400, "effort が不正です");
+        throw new HttpError(400, "Invalid effort");
       }
       if (body.fast !== undefined && typeof body.fast !== "boolean") {
-        throw new HttpError(400, "fast が不正です");
+        throw new HttpError(400, "Invalid fast");
       }
       const projects = await store.listProjects();
       const targetProject =
@@ -361,17 +361,17 @@ export async function startServer(options: ServerOptions = {}): Promise<RunningS
       const body = await readJson(request);
       const draft = normalizeDraft(body.draft);
       if (body.cwd !== undefined && typeof body.cwd !== "string") {
-        throw new HttpError(400, "cwd が不正です");
+        throw new HttpError(400, "Invalid cwd");
       }
       if (body.permissionMode !== undefined) {
-        throw new HttpError(400, "permissionMode は UI からのみ変更できます");
+        throw new HttpError(400, "Change permissionMode in the UI");
       }
-      if (runners.isRunning(threadId)) throw new HttpError(409, "実行中は編集できません");
+      if (runners.isRunning(threadId)) throw new HttpError(409, "Cannot edit a running thread");
       const requestedCwd = body.cwd;
       const thread = await store.update(threadId, (latest) => {
-        if (!draft) throw new HttpError(400, "下書きが不正です");
+        if (!draft) throw new HttpError(400, "Invalid draft");
         if (latest.turns.length > 0 && draft.provider !== latest.provider) {
-          throw new HttpError(400, "実行済みスレッドの provider は変更できません");
+          throw new HttpError(400, "Cannot change the provider after a thread has run");
         }
         if (latest.turns.length === 0) {
           latest.provider = draft.provider;
@@ -379,7 +379,7 @@ export async function startServer(options: ServerOptions = {}): Promise<RunningS
             latest.cwd = requestedCwd ? resolveCwd(requestedCwd) : latest.cwd;
           }
         } else if (requestedCwd !== undefined && requestedCwd && resolveCwd(requestedCwd) !== latest.cwd) {
-          throw new HttpError(400, "既存スレッドの cwd は変更できません");
+          throw new HttpError(400, "Cannot change the cwd of an existing thread");
         }
         latest.model = draft.model;
         latest.effort = draft.effort ?? null;
@@ -395,13 +395,13 @@ export async function startServer(options: ServerOptions = {}): Promise<RunningS
       requireMutation(request);
       const body = await readJson(request);
       if (!isPermissionMode(body.permissionMode)) {
-        throw new HttpError(400, "permissionMode が不正です");
+        throw new HttpError(400, "Invalid permissionMode");
       }
-      if (runners.isRunning(threadId)) throw new HttpError(409, "実行中は許可モードを変更できません");
+      if (runners.isRunning(threadId)) throw new HttpError(409, "Cannot change the permission mode while the thread is running");
       const mode = body.permissionMode;
       const thread = await store.update(threadId, (latest) => {
         if (latest.status === "running" || latest.status === "waiting_permission") {
-          throw new HttpError(409, "実行中は許可モードを変更できません");
+          throw new HttpError(409, "Cannot change the permission mode while the thread is running");
         }
         latest.permissionMode = mode;
       });
@@ -410,7 +410,7 @@ export async function startServer(options: ServerOptions = {}): Promise<RunningS
     }
     if (request.method === "POST" && threadId && action === "archive") {
       requireMutation(request);
-      if (runners.isRunning(threadId)) throw new HttpError(409, "実行中はアーカイブできません");
+      if (runners.isRunning(threadId)) throw new HttpError(409, "Cannot archive a running thread");
       const archived = await store.archive(threadId);
       await runners.forget(threadId);
       json(response, 200, archived);
@@ -441,10 +441,10 @@ export async function startServer(options: ServerOptions = {}): Promise<RunningS
       const rawOutcome = body.outcome;
       const outcome = asRecord(rawOutcome);
       if (typeof body.requestId !== "string" || !body.requestId || body.requestId.length > 256) {
-        throw new HttpError(400, "requestId が必要です");
+        throw new HttpError(400, "requestId is required");
       }
       if (!outcome || outcome.outcome !== "selected" || typeof outcome.optionId !== "string") {
-        throw new HttpError(400, "権限の選択肢が不正です");
+        throw new HttpError(400, "Invalid permission option");
       }
       await runners.answerPermission(threadId, body.requestId, outcome.optionId);
       json(response, 200, await store.get(threadId));
@@ -452,21 +452,21 @@ export async function startServer(options: ServerOptions = {}): Promise<RunningS
     }
     if (request.method === "DELETE" && threadId && !action) {
       requireMutation(request);
-      if (runners.isRunning(threadId)) throw new HttpError(409, "実行中は削除できません");
+      if (runners.isRunning(threadId)) throw new HttpError(409, "Cannot delete a running thread");
       const thread = await store.get(threadId);
-      if (!thread) throw new HttpError(404, "スレッドが見つかりません");
+      if (!thread) throw new HttpError(404, "Thread not found");
       await store.delete(threadId);
       await runners.forget(threadId);
       response.writeHead(204, { "Cache-Control": "no-store" });
       response.end();
       return;
     }
-    throw new HttpError(404, "エンドポイントがありません");
+    throw new HttpError(404, "Endpoint not found");
   }
 
   async function streamEvents(id: string, response: ServerResponse): Promise<void> {
     const thread = await store.get(id);
-    if (!thread) throw new HttpError(404, "スレッドが見つかりません");
+    if (!thread) throw new HttpError(404, "Thread not found");
     response.writeHead(200, {
       "Content-Type": "text/event-stream; charset=utf-8",
       "Cache-Control": "no-store",
@@ -507,7 +507,7 @@ export async function startServer(options: ServerOptions = {}): Promise<RunningS
     });
   });
   const address = server.address();
-  if (!address || typeof address === "string") throw new Error("サーバーのアドレスを取得できません");
+  if (!address || typeof address === "string") throw new Error("Could not get the server address");
   origin = `http://127.0.0.1:${address.port}`;
   cookieName = `shiori_${address.port}`;
   allowedHosts = new Set([`127.0.0.1:${address.port}`]);
@@ -566,7 +566,7 @@ async function readJson(request: IncomingMessage): Promise<Record<string, unknow
   for await (const chunk of request) {
     const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
     size += buffer.length;
-    if (size > 1_048_576) throw new HttpError(413, "リクエストが大きすぎます");
+    if (size > 1_048_576) throw new HttpError(413, "Request is too large");
     chunks.push(buffer);
   }
   if (chunks.length === 0) return {};
@@ -577,7 +577,7 @@ async function readJson(request: IncomingMessage): Promise<Record<string, unknow
     }
     return value as Record<string, unknown>;
   } catch {
-    throw new HttpError(400, "JSON が不正です");
+    throw new HttpError(400, "Invalid JSON");
   }
 }
 
@@ -606,7 +606,7 @@ function asRecord(value: unknown): Record<string, unknown> | undefined {
 }
 
 function titleFor(prompt: string): string {
-  return prompt.trim().split(/\r?\n/, 1)[0]?.slice(0, 80) || "無題の下書き";
+  return prompt.trim().split(/\r?\n/, 1)[0]?.slice(0, 80) || "Untitled draft";
 }
 
 async function fetchAiQuota(): Promise<unknown[]> {
@@ -619,11 +619,11 @@ async function fetchAiQuota(): Promise<unknown[]> {
       env: environmentWithoutWebhookSecret(),
     });
     const parsed: unknown = JSON.parse(stdout);
-    if (!Array.isArray(parsed)) throw new Error("ai-quota の出力が配列ではありません");
+    if (!Array.isArray(parsed)) throw new Error("Expected an array from ai-quota");
     return parsed;
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
-    throw new HttpError(503, `ai-quota の取得に失敗しました: ${message}`);
+    throw new HttpError(503, `Could not get quota from ai-quota: ${message}`);
   }
 }
 
@@ -636,7 +636,7 @@ async function fetchAvailableModels(): Promise<{
   const piBin = process.env.SHIORI_PI_BIN || "pi";
 
   const [agyOut, piOut] = await Promise.all([
-    // 無効化されたプロバイダのバイナリは実行しない（通信も発生しない）。
+    // Skip disabled provider binaries to avoid making network requests.
     isProviderDisabled("agy")
       ? Promise.resolve("")
       : execFileAsync(agyBin, ["models"], { timeout: 15_000, maxBuffer: 1_048_576, env: environmentWithoutWebhookSecret() })

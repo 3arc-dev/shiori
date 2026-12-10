@@ -28,16 +28,16 @@ func startedPrompt(started state.Started) string {
 	limits.answerBytes = 16 << 10
 	history := renderTurnsBody(started.PriorTurns, limits)
 	if prompt == "" {
-		prompt = "添付画像を確認してください。"
+		prompt = "Review the attached images."
 	}
-	return "## このスレッドの直近の会話\n\n" + history + "## 今回の指示\n\n" + prompt
+	return "## Recent conversation in this thread\n\n" + history + "## Current instructions\n\n" + prompt
 }
 
 // StartCLI commits the saved draft before a foreground or worker launch.
 func StartCLI(store *state.Store, id string, generation uint64, notification ...state.WebhookNotification) (state.Started, error) {
 	owner, err := runner.Identify(os.Getpid())
 	if err != nil {
-		return state.Started{}, fmt.Errorf("実行元の起動時刻を取得できません: %w", err)
+		return state.Started{}, fmt.Errorf("Could not determine when the calling process started: %w", err)
 	}
 	var started state.Started
 	if err := store.Update(func(tx *state.Tx) error {
@@ -76,10 +76,10 @@ func executeJSONL(ctx context.Context, store *state.Store, started state.Started
 		return executeCodexAppServer(ctx, store, started, job, beforeFinish)
 	case "agy":
 		if job != nil {
-			// UI の agy 送信は executeACP 経路。ここへ来るのはディスパッチの不整合。
-			return started.Thread, domain.Invalid("agy の UI 実行経路が不正です")
+			// The UI dispatches agy through executeACP. Reaching this branch indicates a dispatch error.
+			return started.Thread, domain.Invalid("Invalid execution path for agy in the UI")
 		}
-		// UI と同じ ACP セッション経路を CLI 単独で実行する。
+		// Run the same ACP session path as the UI using the CLI alone.
 		return ExecuteACPCLI(ctx, store, started, beforeFinish, warn)
 	}
 	id := started.Thread.ID
@@ -97,7 +97,7 @@ func executeJSONL(ctx context.Context, store *state.Store, started state.Started
 		}
 	}
 	if command.Prompt == "" && len(images) > 0 {
-		command.Prompt = "添付画像を確認してください。"
+		command.Prompt = "Review the attached images."
 	}
 	buffer := newEventBuffer()
 	loopGuard := newCommandLoopGuard(0)
@@ -218,7 +218,7 @@ readOutput:
 	case saveErr != nil:
 		classified := provider.ClassifyError(provider.ClassifyInput{
 			Provider:    t.Provider,
-			EventError:  "出力の保存に失敗しました",
+			EventError:  "Failed to save output",
 			InternalErr: true,
 		})
 		end.Status, threadStatus = "error", "error"
@@ -251,7 +251,7 @@ readOutput:
 			CommandErr: commandErr,
 		})
 		if classified.Message == "" {
-			classified.Message = fmt.Sprintf("%s でエラーが発生しました", t.Provider)
+			classified.Message = fmt.Sprintf("%s encountered an error", t.Provider)
 		}
 		end.Status, threadStatus = "error", "error"
 		end.ExitCode = exitCode

@@ -23,19 +23,19 @@ func (tx *Tx) projectsPath() string {
 
 func (tx *Tx) Projects() ([]domain.Project, error) {
 	var value projectsFile
-	// 旧スキーマの defaultProvider / defaultModel 等が残っている既存 projects.json を
-	// そのまま読み込めるよう strict=false にする。
+	// Allow unknown fields so existing projects.json files with legacy fields
+	// such as defaultProvider and defaultModel can still be read.
 	err := readJSON(tx.projectsPath(), &value, false)
 	if errors.Is(err, os.ErrNotExist) {
 		return []domain.Project{}, nil
 	}
 	if err != nil || value.Projects == nil {
-		return nil, errors.New("projects.json が不正です")
+		return nil, errors.New("Invalid projects.json")
 	}
 	seen := map[string]bool{}
 	for _, project := range value.Projects {
 		if err := validateProject(project); err != nil || seen[project.ID] {
-			return nil, fmt.Errorf("プロジェクト %s が不正です", project.ID)
+			return nil, fmt.Errorf("Invalid project %s", project.ID)
 		}
 		seen[project.ID] = true
 	}
@@ -54,12 +54,12 @@ func ResolveProject(projects []domain.Project, query string) (domain.Project, er
 			continue
 		}
 		if match != nil {
-			return domain.Project{}, domain.Invalid("同名のプロジェクトが複数あります。ID で指定してください")
+			return domain.Project{}, domain.Invalid("Multiple projects have that name. Specify a project ID")
 		}
 		match = &projects[i]
 	}
 	if match == nil {
-		return domain.Project{}, domain.NotFound("プロジェクトが見つかりません")
+		return domain.Project{}, domain.NotFound("Project not found")
 	}
 	return *match, nil
 }
@@ -233,15 +233,15 @@ func originKey(value string) string {
 
 func validateProject(project domain.Project) error {
 	if !domain.ValidID(project.ID) || strings.TrimSpace(project.Name) == "" || !filepath.IsAbs(project.Cwd) || !domain.ValidTime(project.CreatedAt) {
-		return domain.Invalid("プロジェクトの基本項目が不正です")
+		return domain.Invalid("Invalid project metadata")
 	}
 	if !domain.ValidRepoKey(project.RepoKey) {
-		return domain.Invalid("プロジェクトの repoKey が不正です")
+		return domain.Invalid("Invalid project repoKey")
 	}
 	if project.AdditionalDirs != nil {
 		for _, dir := range *project.AdditionalDirs {
 			if !filepath.IsAbs(dir) {
-				return domain.Invalid("プロジェクトの追加ディレクトリが不正です")
+				return domain.Invalid("Invalid additional directory for project")
 			}
 		}
 	}

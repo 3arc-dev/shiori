@@ -21,21 +21,21 @@ struct ThreadDetailView: View {
             if let detail = store.details {
                 ThreadConversationView(detail: detail) { previewedFile = $0 }
                 .safeAreaInset(edge: .bottom) { bottom(detail) }
-                .navigationTitle(detail.thread.title.isEmpty ? "スレッド" : detail.thread.title)
+                .navigationTitle(detail.thread.title.isEmpty ? "Thread" : detail.thread.title)
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     if !detail.thread.readOnly, !detail.thread.isArchived, !detail.thread.status.isActive {
-                        Button("アーカイブ", systemImage: "archivebox") { confirmingArchive = true }
+                        Button("Archive", systemImage: "archivebox") { confirmingArchive = true }
                             .disabled(edited || saving || submitting || store.busy || store.connection != .online)
                     }
                     if !detail.thread.isArchived, !detail.thread.readOnly,
                        detail.thread.canStop == true, let turnID = detail.turns.last?.id {
-                        Button("停止", role: .destructive) { Task { await store.stop(id: detail.thread.id, turnID: turnID) } }
+                        Button("Stop", role: .destructive) { Task { await store.stop(id: detail.thread.id, turnID: turnID) } }
                             .disabled(store.busy || store.connection != .online)
                     }
                 }
-                .confirmationDialog("スレッドをアーカイブ", isPresented: $confirmingArchive, titleVisibility: .visible) {
-                    Button("アーカイブ", role: .destructive) {
+                .confirmationDialog("Archive Thread", isPresented: $confirmingArchive, titleVisibility: .visible) {
+                    Button("Archive", role: .destructive) {
                         submitting = true
                         Task {
                             defer { submitting = false }
@@ -43,7 +43,7 @@ struct ThreadDetailView: View {
                         }
                     }
                 } message: {
-                    Text("アーカイブしたスレッドは、Macで設定された保存期間を過ぎると削除されます。")
+                    Text("Archived threads are deleted after the retention period set on your Mac.")
                 }
                 .onAppear { if !edited || editorThreadID != detail.thread.id { restore(detail) } }
                 .onChange(of: detail.thread.id) { restore(detail) }
@@ -68,14 +68,14 @@ struct ThreadDetailView: View {
                     }
                 }
             } else if let error = store.detailError {
-                ContentUnavailableView { Label("詳細を表示できません", systemImage: "exclamationmark.circle") }
+                ContentUnavailableView { Label("Could Not Display Thread Details", systemImage: "exclamationmark.circle") }
                     description: { Text(store.message ?? error) }
-                    actions: { Button("再読込") { Task { await store.refresh() } } }
+                    actions: { Button("Refresh") { Task { await store.refresh() } } }
             } else if let message = store.message {
-                ContentUnavailableView { Label("スレッドの詳細", systemImage: "bubble.left") }
+                ContentUnavailableView { Label("Thread Details", systemImage: "bubble.left") }
                     description: { Text(message) }
-                    actions: { Button("再読込") { Task { await store.refresh() } }.disabled(store.busy) }
-            } else { ProgressView("詳細を取得中") }
+                    actions: { Button("Refresh") { Task { await store.refresh() } }.disabled(store.busy) }
+            } else { ProgressView("Loading thread details…") }
         }
     }
     private func effectiveGeneration(_ detail: MobileThreadDetails) -> UInt64? {
@@ -116,7 +116,7 @@ struct ThreadDetailView: View {
     }
     @ViewBuilder private func bottom(_ detail: MobileThreadDetails) -> some View {
         VStack(alignment: .leading) {
-            if submitting { ProgressView("送信・保存中") }
+            if submitting { ProgressView("Sending and saving…") }
             if let message = store.message { Text(message).font(.footnote).foregroundStyle(.secondary).textSelection(.enabled) }
             if detail.thread.status == .waitingPermission {
                 PermissionApprovalCard(
@@ -136,10 +136,10 @@ struct ThreadDetailView: View {
                     }
                 )
             } else if detail.thread.readOnly || detail.thread.isArchived {
-                Text("閲覧専用").font(.footnote).foregroundStyle(.secondary)
+                Text("Read Only").font(.footnote).foregroundStyle(.secondary)
             } else if !detail.thread.status.isActive {
                 if detail.truncated == true && (detail.draft?.prompt.utf8.count ?? 0) >= 32765 {
-                    Text("省略された下書きは PC で編集してください。").font(.footnote)
+                    Text("Edit this draft on your computer to see the full text.").font(.footnote)
                 } else {
                     let existing = detail.draft?.attachments ?? []
                     let editorLocked = submitting || store.busy || store.connection != .online
@@ -159,9 +159,9 @@ struct ThreadDetailView: View {
                         scheduleAutosave(detail)
                     }
                     if hasAttachmentEdits {
-                        Text("添付の変更は下書き保存か送信で反映します。").font(.footnote).foregroundStyle(.secondary)
+                        Text("Save the draft or send the message to apply attachment changes.").font(.footnote).foregroundStyle(.secondary)
                     }
-                    TextField("続きの指示", text: Binding(get: { prompt }, set: { value in
+                    TextField("Follow-up prompt", text: Binding(get: { prompt }, set: { value in
                         guard !submitting else { return }
                         prompt = value
                         edited = true
@@ -174,7 +174,7 @@ struct ThreadDetailView: View {
                     .disabled(submitting)
                     if let error = store.autosaveError { Text(error).font(.footnote).foregroundStyle(.secondary) }
                     if editGeneration == nil || editGeneration != effectiveGeneration(detail) || awaitingAttachmentMetadata(detail) {
-                        Button(edited ? "入力内容を破棄して再読込" : "再読込") {
+                        Button(edited ? "Discard Changes and Refresh" : "Refresh") {
                             submitting = true
                             Task {
                                 defer { submitting = false }
@@ -185,10 +185,10 @@ struct ThreadDetailView: View {
                         }.disabled(submitting || store.busy)
                     }
                     HStack {
-                        Button("下書き保存") { submit(detail, send: false) }
+                        Button("Save Draft") { submit(detail, send: false) }
                             .disabled(submittingDisabled || !attachmentState.canSave(prompt: prompt, existing: existing, edited: edited))
                         Spacer()
-                        Button("送信") { submit(detail, send: true) }.buttonStyle(.borderedProminent)
+                        Button("Send") { submit(detail, send: true) }.buttonStyle(.borderedProminent)
                             .disabled(submittingDisabled || !attachmentState.canSend(prompt: prompt, existing: existing))
                     }
                 }

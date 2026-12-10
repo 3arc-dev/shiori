@@ -12,9 +12,9 @@ import (
 	"github.com/3arc-dev/shiori/internal/domain"
 )
 
-// ハンドオフ（別のプロバイダで続ける）の進行レコードと親子リンク。
-// すべて local/handoffs/ 配下のローカル専用ファイル（同期対象外）に置き、
-// 履歴（history/）にも localThread のスキーマにも触れない。
+// Handoff records track work that continues in a new thread with another provider.
+// Store progress and parent-child links in unsynced files in local/handoffs/.
+// The history and localThread schemas are independent of these records.
 
 const handoffVersion = 1
 
@@ -27,7 +27,7 @@ const (
 type HandoffParams struct {
 	Provider string
 	Model    string
-	Effort   string // "" = 未指定（agy 子でのみ許可）
+	Effort   string // "" means unspecified (allowed only for agy children)
 	Fast     bool
 	NoMemo   bool
 	Turns    int
@@ -63,11 +63,11 @@ type handoffChildMirror struct {
 type HandoffPlanKind string
 
 const (
-	// 既にハンドオフ済み（--new なしの再実行）。ChildID に既存の子を返す。
+	// A handoff already completed. A retry without --new returns the existing ChildID.
 	HandoffPlanAlready HandoffPlanKind = "already"
-	// メモ作成ターンが必要。メモ下書きを保存済み（MemoGeneration を返す）。
+	// A memo turn is needed. The memo draft was saved at MemoGeneration.
 	HandoffPlanMemo HandoffPlanKind = "memo"
-	// 子作成へ進む（メモ完了・メモ失敗フォールバック・メモ不要のいずれか）。
+	// Create the child when the memo is complete, failed, or unnecessary.
 	HandoffPlanChild HandoffPlanKind = "child"
 )
 
@@ -90,7 +90,7 @@ func (tx *Tx) handoffChildFile(id string) string {
 	return filepath.Join(tx.handoffDir(), "children", id+".json")
 }
 
-// HandoffTranscriptPath は全文記録ファイルのパス（書き出しは app 層が行う）。
+// HandoffTranscriptPath returns the path where the app writes the full transcript.
 func HandoffTranscriptPath(root, id string, now time.Time) string {
 	return filepath.Join(root, "local", "handoffs", "transcripts",
 		fmt.Sprintf("%s-%s.json", id, now.UTC().Format("20060102T150405")))
@@ -107,7 +107,7 @@ func (tx *Tx) loadHandoffs(id string) ([]HandoffRecord, error) {
 		return nil, nil
 	}
 	if err != nil || file.Version != handoffVersion {
-		return nil, fmt.Errorf("スレッド %s のハンドオフ記録が不正です", id)
+		return nil, fmt.Errorf("Invalid handoff record for thread %s", id)
 	}
 	pending := 0
 	for _, record := range file.Records {
@@ -120,14 +120,14 @@ func (tx *Tx) loadHandoffs(id string) ([]HandoffRecord, error) {
 			record.MemoTurnID != "" && !domain.ValidID(record.MemoTurnID) ||
 			record.Status == handoffChildPending && record.MemoTurnID != "" ||
 			record.TranscriptPath != "" && !filepath.IsAbs(record.TranscriptPath) {
-			return nil, fmt.Errorf("スレッド %s のハンドオフ記録が不正です", id)
+			return nil, fmt.Errorf("Invalid handoff record for thread %s", id)
 		}
 		if record.Status != handoffChildCreated {
 			pending++
 		}
 	}
 	if pending > 1 {
-		return nil, fmt.Errorf("スレッド %s のハンドオフ記録が不正です", id)
+		return nil, fmt.Errorf("Invalid handoff record for thread %s", id)
 	}
 	return file.Records, nil
 }
@@ -136,7 +136,7 @@ func (tx *Tx) writeHandoffs(id string, records []HandoffRecord) error {
 	return writeJSON(tx.handoffFile(id), handoffFile{Version: handoffVersion, Records: records}, false)
 }
 
-// activeHandoff は進行中（非終端）のレコードを返す。多くとも 1 件。
+// activeHandoff returns the sole in-progress record, if one exists.
 func activeHandoff(records []HandoffRecord) *HandoffRecord {
 	for i := len(records) - 1; i >= 0; i-- {
 		if records[i].Status != handoffChildCreated {
@@ -158,29 +158,29 @@ func discardActiveHandoff(records []HandoffRecord) []HandoffRecord {
 
 func validateHandoffParams(parent string, params HandoffParams) error {
 	if !domain.ValidProvider(params.Provider) {
-		return domain.Invalid("--provider は codex|pi|agy|claude|cursor のいずれかを指定してください")
+		return domain.Invalid("Specify one of codex, pi, agy, claude, or cursor for --provider")
 	}
 	if domain.ProviderDisabled(params.Provider) {
 		return domain.ProviderDisabledError(params.Provider)
 	}
 	if params.Provider == parent {
-		return domain.Invalid("同じプロバイダへのハンドオフはできません。継続は shiori run --thread <ID> を使ってください")
+		return domain.Invalid("Cannot hand off to the same provider. Use shiori run --thread <ID> to continue")
 	}
 	if strings.TrimSpace(params.Prompt) == "" {
-		return domain.Invalid("次の指示を指定してください")
+		return domain.Invalid("Specify the next instruction")
 	}
 	if params.Turns < 1 || params.Turns > 50 {
-		return domain.Invalid("--turns は 1〜50 で指定してください")
+		return domain.Invalid("Specify --turns between 1 and 50")
 	}
 	model := params.Model
 	if model == "" || !domain.ValidModel(&model) {
-		return domain.Invalid("--model を指定してください")
+		return domain.Invalid("Specify --model")
 	}
 	if params.Provider != "agy" && params.Provider != "cursor" && params.Effort == "" {
-		return domain.Invalid("子が codex/pi/claude のときは --effort が必須です")
+		return domain.Invalid("--effort is required when handing off to codex, pi, or claude")
 	}
 	if params.Effort != "" && !domain.ValidEffort(params.Effort) {
-		return domain.Invalid("--effort は low|medium|high|xhigh|max のいずれかを指定してください")
+		return domain.Invalid("Specify one of low, medium, high, xhigh, or max for --effort")
 	}
 	return nil
 }
@@ -201,17 +201,17 @@ func findTurn(turns []domain.Turn, id string) *domain.Turn {
 	return nil
 }
 
-// HandoffBegin は事前検証と進行レコードの確保を行う。メモが必要なときは親に
-// メモ下書きを保存して plan=memo を返し、不要なら plan=child を返す。
-// 既に子を作り終えていれば plan=already を返す（--new で新規ハンドオフ）。
-// memoPrompt は app 層で生成する決定的なメモ依頼文（再開判定に使う）。
-func (tx *Tx) HandoffBegin(id string, params HandoffParams, memoPrompt string, now time.Time) (HandoffPlan, error) {
+// HandoffBegin validates the request and reserves a handoff record. If a memo
+// is needed, it saves a draft on the parent and returns plan=memo. Otherwise it returns plan=child.
+// If the child already exists, it returns plan=already unless --new was requested.
+// The app supplies the current and legacy memo prompts so retries can recognize either draft.
+func (tx *Tx) HandoffBegin(id string, params HandoffParams, memoPrompt, legacyMemoPrompt string, now time.Time) (HandoffPlan, error) {
 	h, local, err := tx.owned(id)
 	if err != nil {
 		return HandoffPlan{}, err
 	}
 	if len(h.thread.Turns) == 0 {
-		return HandoffPlan{}, domain.Invalid("実行済みのスレッドを指定してください")
+		return HandoffPlan{}, domain.Invalid("Specify a thread that has already run")
 	}
 	records, err := tx.loadHandoffs(id)
 	if err != nil {
@@ -221,12 +221,12 @@ func (tx *Tx) HandoffBegin(id string, params HandoffParams, memoPrompt string, n
 	if h.thread.Running() {
 		last := h.thread.Turns[len(h.thread.Turns)-1].ID
 		if active != nil && active.MemoTurnID == last {
-			return HandoffPlan{}, fmt.Errorf("メモ作成ターンが実行中です。完了を待つ（shiori wait %s）か中断して再実行してください: %w", id, domain.ErrConflict)
+			return HandoffPlan{}, fmt.Errorf("The handoff memo turn is running. Wait for it with shiori wait %s or stop it and retry: %w", id, domain.ErrConflict)
 		}
-		return HandoffPlan{}, fmt.Errorf("親スレッドが実行中です: %w", domain.ErrConflict)
+		return HandoffPlan{}, fmt.Errorf("The parent thread is running: %w", domain.ErrConflict)
 	}
 	if domain.StringValue(h.thread.ArchivedAt) != nil || domain.StringValue(local.ArchivedAt) != nil {
-		return HandoffPlan{}, domain.Invalid("アーカイブ済みのスレッドはハンドオフできません")
+		return HandoffPlan{}, domain.Invalid("Archived threads cannot be handed off")
 	}
 	if err := validateHandoffParams(local.Metadata.Provider, params); err != nil {
 		return HandoffPlan{}, err
@@ -234,42 +234,42 @@ func (tx *Tx) HandoffBegin(id string, params HandoffParams, memoPrompt string, n
 	if run, err := tx.run(id); err != nil {
 		return HandoffPlan{}, err
 	} else if run != nil {
-		return HandoffPlan{}, fmt.Errorf("前回の実行記録の照合が必要です: %w", domain.ErrConflict)
+		return HandoffPlan{}, fmt.Errorf("The previous run record must be reconciled: %w", domain.ErrConflict)
 	}
 	if active != nil && params.New {
-		return HandoffPlan{}, domain.Invalid("進行中のハンドオフがあります。中止するには --cancel を指定してください")
+		return HandoffPlan{}, domain.Invalid("A handoff is already in progress. Specify --cancel to cancel it")
 	}
 	if active == nil && !params.New && len(records) > 0 {
 		return HandoffPlan{Kind: HandoffPlanAlready, ChildID: records[len(records)-1].ChildThreadID}, nil
 	}
 	if active != nil {
 		if !sameHandoffParams(*active, params) {
-			return HandoffPlan{}, fmt.Errorf("引数が前回のハンドオフと異なります。同じ引数で再実行するか、中止するには --cancel を指定してください: %w", domain.ErrConflict)
+			return HandoffPlan{}, fmt.Errorf("The arguments differ from the previous handoff. Retry with the same arguments or specify --cancel to cancel it: %w", domain.ErrConflict)
 		}
 		switch active.Status {
 		case handoffChildPending:
 			return HandoffPlan{Kind: HandoffPlanChild, ChildID: active.ChildThreadID}, nil
 		case handoffMemoPending:
 			if active.MemoTurnID == "" {
-				// 実行開始前に中断した跡。未送信のメモ下書きが残っていればそのまま再開し、
-				// そうでなければレコードを破棄して最初からやり直す。
+				// The handoff was interrupted before the memo turn started. Resume with
+				// the unsent memo draft if it exists, or discard the record and start over.
 				generation, err := tx.DraftGeneration(id)
 				if err != nil {
 					return HandoffPlan{}, err
 				}
 				if generation != 0 && local.Draft != nil && domain.HasPrompt(local.Draft.Prompt, local.Draft.Attachments) {
-					if local.Draft.Prompt == memoPrompt {
+					if local.Draft.Prompt == memoPrompt || local.Draft.Prompt == legacyMemoPrompt {
 						return HandoffPlan{Kind: HandoffPlanMemo, ChildID: active.ChildThreadID, MemoGeneration: generation}, nil
 					}
-					return HandoffPlan{}, domain.Invalid("親スレッドに未送信の下書きがあります。送信または削除してからハンドオフしてください")
+					return HandoffPlan{}, domain.Invalid("The parent thread has an unsent draft. Send or delete it before handing off")
 				}
 				return tx.beginFreshHandoff(id, local.Metadata.Provider, params, memoPrompt, now, discardActiveHandoff(records))
 			}
 			if findTurn(h.thread.Turns, active.MemoTurnID) == nil {
-				// 記録と履歴が食い違う（通常は起きない）。最初からやり直す。
+				// The record and history disagree. Start the handoff over.
 				return tx.beginFreshHandoff(id, local.Metadata.Provider, params, memoPrompt, now, discardActiveHandoff(records))
 			}
-			// メモ実行済み。メモをやり直さず子作成だけを行う。
+			// The memo turn already ran. Proceed directly to creating the child.
 			return HandoffPlan{Kind: HandoffPlanChild, ChildID: active.ChildThreadID, MemoTurnID: active.MemoTurnID}, nil
 		}
 	}
@@ -277,8 +277,8 @@ func (tx *Tx) HandoffBegin(id string, params HandoffParams, memoPrompt string, n
 }
 
 func (tx *Tx) beginFreshHandoff(id, parentProvider string, params HandoffParams, memoPrompt string, now time.Time, records []HandoffRecord) (HandoffPlan, error) {
-	// 未送信下書きの判定は世代（DraftGeneration）ベース。メモ作成ターンで消費済みの
-	// メモ下書きは未送信とみなさない。空の下書きは妨げない。
+	// Use DraftGeneration to check for an unsent draft. Drafts already consumed by
+	// the memo turn and empty drafts allow the handoff to proceed.
 	generation, err := tx.DraftGeneration(id)
 	if err != nil {
 		return HandoffPlan{}, err
@@ -287,7 +287,7 @@ func (tx *Tx) beginFreshHandoff(id, parentProvider string, params HandoffParams,
 		return HandoffPlan{}, err
 	} else if generation != 0 && local != nil && local.Draft != nil &&
 		domain.HasPrompt(local.Draft.Prompt, local.Draft.Attachments) {
-		return HandoffPlan{}, domain.Invalid("親スレッドに未送信の下書きがあります。送信または削除してからハンドオフしてください")
+		return HandoffPlan{}, domain.Invalid("The parent thread has an unsent draft. Send or delete it before handing off")
 	}
 	childID, err := domain.NewID()
 	if err != nil {
@@ -314,11 +314,11 @@ func (tx *Tx) beginFreshHandoff(id, parentProvider string, params HandoffParams,
 	return plan, nil
 }
 
-// HandoffMemoStarted はメモ作成ターンの開始（StartCLI/StartUI）と同一トランザクションで
-// 呼び、memoTurnId を記録する。これで「開始成功〜記録」のクラッシュ窓を消す。
+// HandoffMemoStarted records memoTurnId in the same transaction as StartCLI or
+// StartUI, so a crash cannot leave a started memo turn unrecorded.
 func (tx *Tx) HandoffMemoStarted(id, turnID string) error {
 	if !domain.ValidID(turnID) {
-		return errors.New("無効なターン ID")
+		return errors.New("Invalid turn ID")
 	}
 	records, err := tx.loadHandoffs(id)
 	if err != nil {
@@ -326,32 +326,32 @@ func (tx *Tx) HandoffMemoStarted(id, turnID string) error {
 	}
 	active := activeHandoff(records)
 	if active == nil || active.Status != handoffMemoPending || active.MemoTurnID != "" {
-		return fmt.Errorf("メモ作成ターンの対象がありません: %w", domain.ErrConflict)
+		return fmt.Errorf("No handoff record is waiting for a memo turn: %w", domain.ErrConflict)
 	}
 	active.MemoTurnID = turnID
 	return tx.writeHandoffs(id, records)
 }
 
-// HandoffCreateChild は事前採番済みの子 ID に対して子下書きを作成し（既にあれば再利用）、
-// 子ミラーとレコードを確定する。クラッシュからの再実行で二重の子はできない。
+// HandoffCreateChild creates or reuses a draft with the reserved child ID and
+// finalizes the child mirror and handoff record. Retrying after a crash reuses the same child.
 func (tx *Tx) HandoffCreateChild(id, transcriptPath, pkg string, now time.Time) (domain.Thread, error) {
 	h, local, err := tx.owned(id)
 	if err != nil {
 		return domain.Thread{}, err
 	}
 	if len(h.thread.Turns) == 0 {
-		return domain.Thread{}, domain.Invalid("実行済みのスレッドを指定してください")
+		return domain.Thread{}, domain.Invalid("Specify a thread that has already run")
 	}
 	if h.thread.Running() {
-		return domain.Thread{}, fmt.Errorf("親スレッドが実行中です: %w", domain.ErrConflict)
+		return domain.Thread{}, fmt.Errorf("The parent thread is running: %w", domain.ErrConflict)
 	}
 	if domain.StringValue(h.thread.ArchivedAt) != nil || domain.StringValue(local.ArchivedAt) != nil {
-		return domain.Thread{}, domain.Invalid("アーカイブ済みのスレッドはハンドオフできません")
+		return domain.Thread{}, domain.Invalid("Archived threads cannot be handed off")
 	}
 	if run, err := tx.run(id); err != nil {
 		return domain.Thread{}, err
 	} else if run != nil {
-		return domain.Thread{}, fmt.Errorf("前回の実行記録の照合が必要です: %w", domain.ErrConflict)
+		return domain.Thread{}, fmt.Errorf("The previous run record must be reconciled: %w", domain.ErrConflict)
 	}
 	records, err := tx.loadHandoffs(id)
 	if err != nil {
@@ -359,17 +359,17 @@ func (tx *Tx) HandoffCreateChild(id, transcriptPath, pkg string, now time.Time) 
 	}
 	active := activeHandoff(records)
 	if active == nil {
-		return domain.Thread{}, fmt.Errorf("進行中のハンドオフがありません: %w", domain.ErrConflict)
+		return domain.Thread{}, fmt.Errorf("No handoff is in progress: %w", domain.ErrConflict)
 	}
 	if active.Status == handoffMemoPending && active.MemoTurnID == "" {
-		return domain.Thread{}, fmt.Errorf("引き継ぎメモがまだ実行されていません: %w", domain.ErrConflict)
+		return domain.Thread{}, fmt.Errorf("The handoff memo turn has not run yet: %w", domain.ErrConflict)
 	}
 	if transcriptPath != "" && !filepath.IsAbs(transcriptPath) {
-		return domain.Thread{}, domain.Invalid("記録ファイルのパスが不正です")
+		return domain.Thread{}, domain.Invalid("Invalid transcript path")
 	}
 	childID := active.ChildThreadID
 	if other := tx.history[childID]; other.thread.ID != "" || other.deleted {
-		return domain.Thread{}, fmt.Errorf("子スレッド ID が競合しています: %w", domain.ErrConflict)
+		return domain.Thread{}, fmt.Errorf("The child thread ID is already in use: %w", domain.ErrConflict)
 	}
 	child, err := tx.readLocal(childID)
 	if err != nil {
@@ -392,8 +392,8 @@ func (tx *Tx) HandoffCreateChild(id, transcriptPath, pkg string, now time.Time) 
 	return tx.Get(childID, nil)
 }
 
-// failedLastTurnImages は直前のターンが失敗・中断で終わったときに限り、
-// そのターンに添付されていた画像を引き継ぎ先の下書きへ引き継ぐために取り出す。
+// failedLastTurnImages returns images attached to the last turn when it failed
+// or was stopped, so they can be included in the handoff draft.
 func failedLastTurnImages(turns []domain.Turn) []domain.Attachment {
 	if len(turns) == 0 {
 		return nil
@@ -424,9 +424,9 @@ func (tx *Tx) createChildDraft(parent localThread, active HandoffRecord, parentT
 		return nil, err
 	}
 	if parentTitle == "" {
-		parentTitle = "無題の下書き"
+		parentTitle = domain.UntitledDraftTitle
 	}
-	title := domain.ShortName(parentTitle + "（" + active.Provider + " 継続）")
+	title := domain.ShortName(parentTitle + " (continued with " + active.Provider + ")")
 	at := domain.Timestamp(now)
 	effort := json.RawMessage(nil)
 	if active.Effort != "" {
@@ -436,12 +436,12 @@ func (tx *Tx) createChildDraft(parent localThread, active HandoffRecord, parentT
 	draft := domain.Draft{Provider: active.Provider, Prompt: pkg, Attachments: attachments,
 		Model: &active.Model, Effort: effort, Fast: active.Fast}
 	if !domain.ValidDraft(draft) || !domain.ValidAttachments(draft.Attachments) {
-		return nil, domain.Invalid("子スレッドの設定が不正です")
+		return nil, domain.Invalid("Invalid child thread settings")
 	}
 	child := &localThread{
 		Metadata: metadata{Title: title, Provider: active.Provider, CreatedAt: at, RepoKey: parent.Metadata.RepoKey},
 		Cwd:      cwd, AdditionalDirs: dirs,
-		// 親の権限モードは子プロバイダ向けへ翻訳する（危険モードは写さない）。
+		// Map the parent's permission mode to the child provider, excluding unsafe modes.
 		PermissionMode: domain.HandoffPermissionModeWithDefault(parent.PermissionMode, parent.Metadata.Provider, active.Provider, tx.defaultPermissionMode(active.Provider)),
 		Model:          &active.Model, Effort: effort, Fast: &fast,
 		Draft: &draft, UpdatedAt: at, Generation: 1,
@@ -452,9 +452,9 @@ func (tx *Tx) createChildDraft(parent localThread, active HandoffRecord, parentT
 	return child, nil
 }
 
-// HandoffCancel は進行中（非終端）のレコードを破棄する。未送信のまま残った
-// メモ下書きは空で上書きして残骸を残さない。child_created のリンクは消さない。
-func (tx *Tx) HandoffCancel(id, memoPrompt string, now time.Time) error {
+// HandoffCancel discards the in-progress record and clears any unsent memo draft.
+// Links from completed handoffs are retained.
+func (tx *Tx) HandoffCancel(id, memoPrompt, legacyMemoPrompt string, now time.Time) error {
 	_, local, err := tx.owned(id)
 	if err != nil {
 		return err
@@ -465,7 +465,7 @@ func (tx *Tx) HandoffCancel(id, memoPrompt string, now time.Time) error {
 	}
 	active := activeHandoff(records)
 	if active == nil {
-		return domain.Invalid("破棄できる進行中のハンドオフはありません")
+		return domain.Invalid("No handoff is in progress to cancel")
 	}
 	if active.MemoTurnID == "" {
 		generation, err := tx.DraftGeneration(id)
@@ -473,7 +473,7 @@ func (tx *Tx) HandoffCancel(id, memoPrompt string, now time.Time) error {
 			return err
 		}
 		if generation != 0 && local.Draft != nil && domain.HasPrompt(local.Draft.Prompt, local.Draft.Attachments) &&
-			local.Draft.Prompt == memoPrompt {
+			(local.Draft.Prompt == memoPrompt || local.Draft.Prompt == legacyMemoPrompt) {
 			if _, _, err := tx.saveDraft(DraftInput{ID: id, Draft: domain.Draft{Prompt: ""}}, now, false); err != nil {
 				return err
 			}
@@ -482,7 +482,7 @@ func (tx *Tx) HandoffCancel(id, memoPrompt string, now time.Time) error {
 	return tx.writeHandoffs(id, discardActiveHandoff(records))
 }
 
-// HandoffActiveRecord は進行中のレコードを返す（破棄の案内など読み取り用）。
+// HandoffActiveRecord returns the in-progress record for callers such as cancellation prompts.
 func (tx *Tx) HandoffActiveRecord(id string) (HandoffRecord, bool, error) {
 	records, err := tx.loadHandoffs(id)
 	if err != nil {
@@ -495,17 +495,17 @@ func (tx *Tx) HandoffActiveRecord(id string) (HandoffRecord, bool, error) {
 	return *active, true, nil
 }
 
-// handoffLinks は読み取り側の親子リンク（ローカル専用）を返す。
+// handoffLinks returns the locally stored parent-child links.
 func (tx *Tx) handoffLinks(id string) (string, []string, error) {
 	from := ""
 	var mirror handoffChildMirror
 	err := readJSON(tx.handoffChildFile(id), &mirror, true)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return "", nil, fmt.Errorf("スレッド %s のハンドオフ記録が不正です", id)
+		return "", nil, fmt.Errorf("Invalid handoff record for thread %s", id)
 	}
 	if err == nil {
 		if mirror.Version != handoffVersion || !domain.ValidID(mirror.ParentID) {
-			return "", nil, fmt.Errorf("スレッド %s のハンドオフ記録が不正です", id)
+			return "", nil, fmt.Errorf("Invalid handoff record for thread %s", id)
 		}
 		from = mirror.ParentID
 	}

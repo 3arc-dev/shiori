@@ -29,7 +29,7 @@ func (tx *Tx) SaveUIDraft(input DraftInput, now time.Time) (domain.Thread, uint6
 // creating new drafts from an MCP tool call. Safe inside read transactions.
 func (tx *Tx) ThreadCanCreateDraft(id string) (bool, error) {
 	if !domain.ValidID(id) {
-		return false, domain.Invalid("スレッド ID が不正です")
+		return false, domain.Invalid("Invalid thread ID")
 	}
 	if h := tx.history[id]; h.deleted || (h.thread.ID != "" && h.thread.OwnerMachineID != tx.store.machine) {
 		return false, nil
@@ -45,7 +45,7 @@ func (tx *Tx) ThreadCanCreateDraft(id string) (bool, error) {
 // local run. Safe inside read transactions.
 func (tx *Tx) ValidateActiveRunInstance(id, instance string) error {
 	if !domain.ValidID(id) || !domain.ValidID(instance) {
-		return domain.Invalid("呼び出し元が不正です")
+		return domain.Invalid("Invalid caller")
 	}
 	h := tx.history[id]
 	if h.deleted {
@@ -81,7 +81,7 @@ func (tx *Tx) ValidateActiveRunInstance(id, instance string) error {
 // An ACP process can serve consecutive turns of the same thread.
 func (tx *Tx) SaveRunDraft(id, instance, prompt string, now time.Time) (domain.Thread, error) {
 	if !domain.ValidID(id) || !domain.ValidID(instance) || strings.TrimSpace(prompt) == "" {
-		return domain.Thread{}, domain.Invalid("呼び出し元またはプロンプトが不正です")
+		return domain.Thread{}, domain.Invalid("Invalid caller or prompt")
 	}
 	run, err := tx.run(id)
 	if err != nil {
@@ -116,7 +116,7 @@ func (tx *Tx) saveDraftWithNewID(input DraftInput, now time.Time, ui bool, newID
 	if err := tx.requireWrite(); err != nil {
 		return domain.Thread{}, 0, err
 	}
-	// 一時無効化されたプロバイダは下書きの新規作成・編集とも受け付けない。
+	// Block draft creation and editing for temporarily disabled providers.
 	if domain.ProviderDisabled(input.Draft.Provider) {
 		return domain.Thread{}, 0, domain.ProviderDisabledError(input.Draft.Provider)
 	}
@@ -146,7 +146,7 @@ func (tx *Tx) saveDraftWithNewID(input DraftInput, now time.Time, ui bool, newID
 			mode = tx.defaultPermissionMode(draft.Provider)
 		}
 		if !domain.ValidModeForProvider(draft.Provider, mode) || !domain.ValidRepoKey(input.RepoKey) {
-			return domain.Thread{}, 0, domain.Invalid("下書きの設定が不正です")
+			return domain.Thread{}, 0, domain.Invalid("Invalid draft settings")
 		}
 		local = &localThread{
 			Metadata: metadata{Provider: draft.Provider, CreatedAt: at, RepoKey: input.RepoKey},
@@ -167,7 +167,7 @@ func (tx *Tx) saveDraftWithNewID(input DraftInput, now time.Time, ui bool, newID
 			draft.Provider = existing.Metadata.Provider
 		}
 		if !domain.ValidProvider(draft.Provider) {
-			return domain.Thread{}, 0, domain.Invalid("provider・model・effort の指定が不正です")
+			return domain.Thread{}, 0, domain.Invalid("Invalid provider, model, or effort")
 		}
 		if domain.ProviderDisabled(draft.Provider) {
 			return domain.Thread{}, 0, domain.ProviderDisabledError(draft.Provider)
@@ -178,7 +178,7 @@ func (tx *Tx) saveDraftWithNewID(input DraftInput, now time.Time, ui bool, newID
 				return domain.Thread{}, 0, err
 			}
 			if cwd != existing.Cwd && (!ui || h.thread.ID != "") {
-				return domain.Thread{}, 0, domain.Invalid("既存スレッドの cwd は変更できません")
+				return domain.Thread{}, 0, domain.Invalid("Cannot change the working directory of an existing thread")
 			}
 			if cwd != existing.Cwd {
 				existing.Cwd = cwd
@@ -202,10 +202,10 @@ func (tx *Tx) saveDraftWithNewID(input DraftInput, now time.Time, ui bool, newID
 		}
 	}
 	if !domain.ValidDraft(draft) {
-		return domain.Thread{}, 0, domain.Invalid("provider・model・effort の指定が不正です")
+		return domain.Thread{}, 0, domain.Invalid("Invalid provider, model, or effort")
 	}
 	if !domain.ValidAttachments(draft.Attachments) {
-		return domain.Thread{}, 0, domain.Invalid("添付の形式・サイズ・件数が不正です")
+		return domain.Thread{}, 0, domain.Invalid("Invalid attachment format, size, or count")
 	}
 	if draft.Model != nil || ui {
 		local.Model = draft.Model
@@ -253,7 +253,7 @@ func (tx *Tx) SetPermissionMode(id, mode string) error {
 		return err
 	}
 	if !domain.ValidModeForProvider(local.Metadata.Provider, mode) {
-		return domain.Invalid("権限モードが不正です")
+		return domain.Invalid("Invalid permission mode")
 	}
 	local.PermissionMode = mode
 	return writeJSON(tx.localFile(id), local, false)
@@ -267,17 +267,27 @@ func normalizeThreadTitle(title string) string {
 
 func draftAutoTitle(draft *domain.Draft) string {
 	if draft == nil {
-		return "無題の下書き"
+		return domain.UntitledDraftTitle
 	}
 	prompt := domain.PromptText(draft.Prompt, draft.Attachments)
 	if prompt == "" && len(draft.Attachments) > 0 {
-		return "画像"
+		return "Image"
 	}
 	return domain.Title(prompt)
 }
 
+// isUntitledDraftTitle also recognizes the default title stored by earlier versions.
+func isUntitledDraftTitle(title string) bool {
+	return title == "" || title == domain.UntitledDraftTitle || title == "\u7121\u984c\u306e\u4e0b\u66f8\u304d"
+}
+
 func shouldUpdateDraftAutoTitle(current string, prevDraft *domain.Draft) bool {
-	return current == "" || current == "無題の下書き" || current == draftAutoTitle(prevDraft)
+	if isUntitledDraftTitle(current) || current == draftAutoTitle(prevDraft) {
+		return true
+	}
+	// Older versions used a Japanese title for drafts with attachments and no text.
+	return current == "\u753b\u50cf" && prevDraft != nil && len(prevDraft.Attachments) > 0 &&
+		domain.PromptText(prevDraft.Prompt, prevDraft.Attachments) == ""
 }
 
 func (tx *Tx) SetTitle(id, title string, now time.Time) error {
@@ -287,7 +297,7 @@ func (tx *Tx) SetTitle(id, title string, now time.Time) error {
 	}
 	title = normalizeThreadTitle(title)
 	if title == "" {
-		return domain.Invalid("セッション名を入力してください")
+		return domain.Invalid("Enter a session name")
 	}
 	at := domain.Timestamp(now)
 	if h.thread.ID != "" {

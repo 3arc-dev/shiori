@@ -17,7 +17,7 @@ func TestDeniedPermissionFinishesAsNeedsPermission(t *testing.T) {
 	store := newTestStore(t)
 	id, gen := makeDraft(t, store, "codex")
 	started := startFixture(t, store, id, gen, testOwner)
-	event := Event{"perm", domain.Event{"type": "permission", "requestId": "request-1", "title": "Test (dev.example.test)", "options": []any{map[string]any{"optionId": "decline", "name": "拒否"}}, "decision": "decline"}}
+	event := Event{"perm", domain.Event{"type": "permission", "requestId": "request-1", "title": "Test (dev.example.test)", "options": []any{map[string]any{"optionId": "decline", "name": "Decline"}}, "decision": "decline"}}
 	update(t, store, func(tx *Tx) error {
 		return tx.SaveOutput(id, started.Run.ID, []Event{event}, nil, &End{TurnID: started.Run.TurnID, Status: "needs_permission", ExitCode: 1}, time.Now())
 	})
@@ -42,8 +42,8 @@ func TestRecoveryCancelsPermissionAndProjectsCompletionOnce(t *testing.T) {
 	owner.StartedAt += "-previous"
 	start := startFixture(t, store, id, gen, owner)
 	permission := Event{"perm", domain.Event{
-		"type": "permission", "requestId": "fake-1", "title": "読み取り",
-		"options": []any{map[string]any{"optionId": "allow", "name": "許可"}},
+		"type": "permission", "requestId": "fake-1", "title": "Read",
+		"options": []any{map[string]any{"optionId": "allow", "name": "Allow"}},
 	}}
 	update(t, store, func(tx *Tx) error {
 		return tx.SaveOutput(id, start.Run.ID, []Event{permission}, nil, nil, time.Now())

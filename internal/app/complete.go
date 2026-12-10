@@ -62,6 +62,6 @@ func Complete(store *state.Store, thread domain.Thread, hook string, warn func(e
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
 	if err := cmd.Run(); err != nil {
-		warn(fmt.Errorf("--on-done の実行に失敗しました: %s", strings.TrimSpace(err.Error())))
+		warn(fmt.Errorf("Failed to run --on-done: %s", strings.TrimSpace(err.Error())))
 	}
 }

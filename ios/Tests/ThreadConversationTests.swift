@@ -19,21 +19,21 @@ final class ThreadConversationTests: XCTestCase {
             "thinkingSince": "2026-12-09T00:00:05Z",
             "turns": [[
                 "id": "turn-1",
-                "prompt": "調べて",
+                "prompt": "Investigate",
                 "sentAt": "2026-12-09T00:00:00Z",
                 "status": "running",
                 "events": [
-                    ["type": "thought", "text": "**原因を切り分ける**\nログを確認する"],
-                    ["type": "text", "text": "確認中です"]
+                    ["type": "thought", "text": "**Narrow down the cause**\nCheck the logs"],
+                    ["type": "text", "text": "Checking the logs now"]
                 ]
             ]]
         ])
 
         let banner = try XCTUnwrap(makeRunningBannerModel(for: detail))
-        XCTAssertEqual(banner.title, "思考中")
+        XCTAssertEqual(banner.title, "Thinking")
         XCTAssertFalse(banner.isMonospacedTitle)
         XCTAssertFalse(banner.isWaitingReview)
-        XCTAssertEqual(banner.thoughtSummary, "原因を切り分ける")
+        XCTAssertEqual(banner.thoughtSummary, "Narrow down the cause")
         XCTAssertEqual(banner.startedAt, parseISO8601Date("2026-12-09T00:00:05Z"))
         XCTAssertEqual(banner.historyEvents.map(\.type), ["thought", "text"])
     }
@@ -48,11 +48,11 @@ final class ThreadConversationTests: XCTestCase {
             "status": "running",
             "turns": [[
                 "id": "turn-1",
-                "prompt": "テスト実行",
+                "prompt": "Run tests",
                 "sentAt": "2026-12-09T00:00:00Z",
                 "status": "running",
                 "events": [
-                    ["type": "thought", "text": "テストを回す"],
+                    ["type": "thought", "text": "Run the tests"],
                     [
                         "type": "tool",
                         "name": "shell",
@@ -86,12 +86,12 @@ final class ThreadConversationTests: XCTestCase {
             ]],
             "turns": [[
                 "id": "turn-1",
-                "prompt": "長い出力",
+                "prompt": "Long output",
                 "sentAt": "2026-12-09T00:00:00Z",
                 "status": "running",
                 "truncated": true,
                 "events": [
-                    ["type": "text", "text": "途中のテキスト"]
+                    ["type": "text", "text": "Partial output"]
                 ]
             ]]
         ])
@@ -112,11 +112,11 @@ final class ThreadConversationTests: XCTestCase {
             "status": "running",
             "turns": [[
                 "id": "turn-1",
-                "prompt": "調査",
+                "prompt": "Investigation",
                 "sentAt": "2026-12-09T00:00:00Z",
                 "status": "running",
                 "events": [
-                    ["type": "thought", "text": "確認中"],
+                    ["type": "thought", "text": "Checking"],
                     ["type": "tool", "name": "read_file", "status": "completed", "input": ["path": "/repo/a.swift"]]
                 ]
             ]]
@@ -175,7 +175,7 @@ final class ThreadConversationTests: XCTestCase {
             distanceFromBottom: 4, scrollOffset: 680, tailHeight: 380, latestTurnID: "turn-1"
         )))
 
-        // User scrolls upward to read earlier messages -> stop auto-follow, show "最新へ"
+        // User scrolls upward to read earlier messages -> stop auto-follow, show "Jump to Latest"
         XCTAssertFalse(tracker.update(ConversationScrollMetrics(
             distanceFromBottom: 240, scrollOffset: 440, tailHeight: 380, latestTurnID: "turn-1"
         )))
@@ -189,7 +189,7 @@ final class ThreadConversationTests: XCTestCase {
         XCTAssertFalse(tracker.isNearBottom)
         XCTAssertTrue(tracker.showsJumpToLatest)
 
-        // Tapping "最新へ" re-arms auto-follow and hides button
+        // Tapping "Jump to Latest" re-arms auto-follow and hides button
         tracker.jumpToLatest()
         XCTAssertTrue(tracker.isNearBottom)
         XCTAssertFalse(tracker.showsJumpToLatest)

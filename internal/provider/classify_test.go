@@ -70,6 +70,14 @@ func TestClassifyErrorAllKindsAndProviders(t *testing.T) {
 			wantMsgSub: "RESOURCE_EXHAUSTED",
 		},
 		{
+			name: "localized usage limit",
+			in: ClassifyInput{
+				Provider:   "agy",
+				EventError: "\u4f7f\u7528\u91cf\u304c\u4e0a\u9650\u306b\u9054\u3057\u307e\u3057\u305f",
+			},
+			wantKind: domain.ErrorKindUsageLimit,
+		},
+		{
 			name: "cursor auth required",
 			in: ClassifyInput{
 				Provider: "cursor",
@@ -152,11 +160,19 @@ func TestClassifyErrorAllKindsAndProviders(t *testing.T) {
 			name: "internal shiori save failure",
 			in: ClassifyInput{
 				Provider:    "codex",
-				EventError:  "出力の保存に失敗しました",
+				EventError:  "Failed to save output",
 				InternalErr: true,
 			},
 			wantKind:   domain.ErrorKindInternal,
-			wantMsgSub: "出力の保存に失敗しました",
+			wantMsgSub: "Failed to save output",
+		},
+		{
+			name: "internal ACP session ended",
+			in: ClassifyInput{
+				Provider:   "agy",
+				EventError: "agy ACP session ended",
+			},
+			wantKind: domain.ErrorKindInternal,
 		},
 		{
 			name: "internal missing executable",

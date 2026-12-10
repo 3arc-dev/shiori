@@ -20,7 +20,7 @@ public actor SocketTransport: RPCTransport {
     }
 
     public func close() {
-        finish(APIError.transport("ソケット接続が閉じられました"))
+        finish(APIError.transport("The socket connection was closed"))
     }
 
     private func finish(_ error: Error) {
@@ -31,14 +31,14 @@ public actor SocketTransport: RPCTransport {
     }
 
     public func send(requestBody: Data) async throws -> Data {
-        guard fd >= 0 else { throw APIError.transport("shiori コアに接続されていません") }
+        guard fd >= 0 else { throw APIError.transport("The Shiori core isn't connected") }
         guard requestBody.count <= 1 << 20,
               let object = try? JSONSerialization.jsonObject(with: requestBody) as? [String: Any],
-              let id = object["id"] as? Int64 else { throw APIError.invalidResponse("不正な RPC 要求です") }
-        guard pending[id] == nil else { throw APIError.invalidResponse("処理中の RPC 要求 ID です") }
+              let id = object["id"] as? Int64 else { throw APIError.invalidResponse("Invalid RPC request") }
+        guard pending[id] == nil else { throw APIError.invalidResponse("An RPC request with this ID is already pending") }
         if !readerStarted {
             let readerFD = Darwin.dup(fd)
-            guard readerFD >= 0 else { throw APIError.transport("ソケットの複製に失敗しました") }
+            guard readerFD >= 0 else { throw APIError.transport("Couldn't duplicate the socket") }
             readerStarted = true
             Task.detached { [weak self] in
                 defer { Darwin.close(readerFD) }
@@ -47,7 +47,7 @@ public actor SocketTransport: RPCTransport {
                         let header = try Self.readExact(fd: readerFD, count: 4)
                         let length = header.withUnsafeBytes { $0.loadUnaligned(as: UInt32.self).bigEndian }
                         guard length > 0, Int(length) <= 64 << 20 else {
-                            throw APIError.invalidResponse("不正なフレーム長です: \(length)")
+                            throw APIError.invalidResponse("Invalid frame length: \(length)")
                         }
                         let body = try Self.readExact(fd: readerFD, count: Int(length))
                         await self?.handleFrame(body)
@@ -77,7 +77,7 @@ public actor SocketTransport: RPCTransport {
     private func handleFrame(_ frame: Data) {
         guard let object = try? JSONSerialization.jsonObject(with: frame) as? [String: Any],
               let id = object["id"] as? Int64 else {
-            finish(APIError.invalidResponse("不正な RPC 応答です")); return
+            finish(APIError.invalidResponse("Invalid RPC response")); return
         }
         pending.removeValue(forKey: id)?.resume(returning: frame)
     }
@@ -101,7 +101,7 @@ public actor SocketTransport: RPCTransport {
                 } else if n < 0 && errno == EINTR {
                     continue
                 } else {
-                    throw APIError.transport("ソケットへの書き込みに失敗しました（errno=\(errno)）")
+                    throw APIError.transport("Couldn't write to the socket (errno=\(errno))")
                 }
             }
         }
@@ -117,11 +117,11 @@ public actor SocketTransport: RPCTransport {
                 if n > 0 {
                     offset += n
                 } else if n == 0 {
-                    throw APIError.transport("shiori コアとの接続が切断されました")
+                    throw APIError.transport("Lost the connection to the Shiori core")
                 } else if errno == EINTR {
                     continue
                 } else {
-                    throw APIError.transport("ソケットからの読み取りに失敗しました（errno=\(errno)）")
+                    throw APIError.transport("Couldn't read from the socket (errno=\(errno))")
                 }
             }
         }

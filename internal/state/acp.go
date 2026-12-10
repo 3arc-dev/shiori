@@ -69,7 +69,7 @@ func (s *Store) ReapOrphans() error {
 		var c child
 		if err := readJSON(path, &c, true); err != nil || !validIdentity(c.Owner) || !validIdentity(c.Process) || c.Owner.UID != c.Process.UID {
 			if !errors.Is(err, os.ErrNotExist) {
-				failures = append(failures, errors.New("子プロセスの記録を照合できません"))
+				failures = append(failures, errors.New("Could not verify the child process record"))
 			}
 			continue
 		}
@@ -78,7 +78,7 @@ func (s *Store) ReapOrphans() error {
 			continue
 		}
 		if err != nil && !errors.Is(err, os.ErrNotExist) {
-			failures = append(failures, errors.New("実行元のプロセスを照合できません"))
+			failures = append(failures, errors.New("Could not verify the calling process"))
 			continue
 		}
 		if err := runner.ReapOrphan(c.Process); err != nil {

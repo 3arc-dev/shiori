@@ -27,7 +27,7 @@ func writeFixture(t *testing.T, path string, value any) {
 }
 
 func migrationThread(id, cwd string, turns []domain.Turn, status string) domain.Thread {
-	return domain.Thread{ID: id, Title: "移行テスト", Provider: "codex", Cwd: cwd,
+	return domain.Thread{ID: id, Title: "Migration test", Provider: "codex", Cwd: cwd,
 		CreatedAt: "2026-01-01T00:00:00.000Z", UpdatedAt: "2026-01-01T00:05:00.000Z",
 		Status: status, PermissionMode: "ask", Turns: turns, Model: nil, ProviderSessionID: nil,
 		Draft: nil, AvailableCommands: []domain.AvailableCommand{{Name: "compact", Description: "compact"}}}
@@ -37,11 +37,11 @@ func TestMigratePreservesLegacyStateAndQuarantinesPartialLog(t *testing.T) {
 	from := t.TempDir()
 	to := filepath.Join(t.TempDir(), "new")
 	cwd := t.TempDir()
-	completed := domain.Turn{ID: "turn-complete", Prompt: "完了", SentAt: "2026-01-01T00:01:00.000Z", Status: "completed", Events: []domain.Event{
+	completed := domain.Turn{ID: "turn-complete", Prompt: "Completed", SentAt: "2026-01-01T00:01:00.000Z", Status: "completed", Events: []domain.Event{
 		{"type": "raw", "line": "legacy"}, {"type": "tool", "name": "shell", "status": "completed", "input": "x"},
 	}}
-	waiting := domain.Turn{ID: "turn-waiting", Prompt: "許可", SentAt: "2026-01-01T00:02:00.000Z", Status: "running", Events: []domain.Event{
-		{"type": "permission", "requestId": "req-1", "title": "実行", "options": []any{map[string]any{"optionId": "allow", "name": "許可"}}},
+	waiting := domain.Turn{ID: "turn-waiting", Prompt: "Allow", SentAt: "2026-01-01T00:02:00.000Z", Status: "running", Events: []domain.Event{
+		{"type": "permission", "requestId": "req-1", "title": "Run", "options": []any{map[string]any{"optionId": "allow", "name": "Allow"}}},
 	}}
 	archivedAt := domain.StringJSON("2026-01-02T00:00:00.000Z")
 	archived := migrationThread("thread-complete", cwd, []domain.Turn{completed}, "idle")
@@ -50,11 +50,11 @@ func TestMigratePreservesLegacyStateAndQuarantinesPartialLog(t *testing.T) {
 	active := migrationThread("thread-active", cwd, []domain.Turn{waiting}, "waiting_permission")
 	active.RunnerPID = 999999
 	draft := migrationThread("thread-draft", cwd, []domain.Turn{}, "draft")
-	draft.Draft = &domain.Draft{Prompt: "下書き", Provider: "codex", Model: nil}
+	draft.Draft = &domain.Draft{Prompt: "Draft", Provider: "codex", Model: nil}
 	writeFixture(t, filepath.Join(from, "threads", archived.ID+".json"), archived)
 	writeFixture(t, filepath.Join(from, "threads", active.ID+".json"), active)
 	writeFixture(t, filepath.Join(from, "threads", draft.ID+".json"), draft)
-	writeFixture(t, filepath.Join(from, "projects.json"), projectsFile{Projects: []domain.Project{{ID: "project-1", Name: "テスト", Cwd: cwd, CreatedAt: "2026-01-01T00:00:00.000Z"}}})
+	writeFixture(t, filepath.Join(from, "projects.json"), projectsFile{Projects: []domain.Project{{ID: "project-1", Name: "Test", Cwd: cwd, CreatedAt: "2026-01-01T00:00:00.000Z"}}})
 	writeFixture(t, filepath.Join(from, "config.json"), map[string]any{"webhook": "http://127.0.0.1:1"})
 	completeLine := domain.Completion{Event: "turn.finished", Timestamp: "2026-01-01T00:05:00.000Z", ThreadID: archived.ID, TurnID: completed.ID, Provider: "codex", Status: "completed", ThreadStatus: "idle", Cwd: cwd, ExitCode: 0}
 	data, _ := json.Marshal(completeLine)
@@ -106,7 +106,7 @@ func TestMigratePreservesLegacyStateAndQuarantinesPartialLog(t *testing.T) {
 					t.Fatalf("permission was not cancelled: %#v", got)
 				}
 			}
-			if id == draft.ID && (thread.Draft == nil || thread.Draft.Prompt != "下書き") {
+			if id == draft.ID && (thread.Draft == nil || thread.Draft.Prompt != "Draft") {
 				t.Fatalf("draft lost: %+v", thread)
 			}
 		}

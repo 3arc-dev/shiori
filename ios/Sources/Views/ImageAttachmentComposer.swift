@@ -174,11 +174,11 @@ struct ImageAttachmentComposerView: View {
         VStack(alignment: .leading, spacing: 8) {
             if let summary = visibleExisting.attachmentSummaryText {
                 HStack(spacing: 8) {
-                    Label("既存の添付: \(summary)", systemImage: visibleExisting.attachmentSummarySymbol)
+                    Label("Existing attachment: \(summary)", systemImage: visibleExisting.attachmentSummarySymbol)
                         .font(.caption)
                         .foregroundStyle(.secondary)
                     Spacer()
-                    Button("既存を削除", role: .destructive) {
+                    Button("Remove Existing Attachment", role: .destructive) {
                         state.clearExisting()
                         onChanged()
                     }
@@ -211,7 +211,7 @@ struct ImageAttachmentComposerView: View {
                                         }
                                         .buttonStyle(.plain)
                                         .disabled(disabled || loading)
-                                        .accessibilityLabel("添付を取り除く")
+                                        .accessibilityLabel("Remove Attachment")
                                     }
                             }
                         }
@@ -226,7 +226,7 @@ struct ImageAttachmentComposerView: View {
                     matching: .images,
                     photoLibrary: .shared()
                 ) {
-                    Label("写真", systemImage: "photo.on.rectangle")
+                    Label("Photos", systemImage: "photo.on.rectangle")
                 }
                 .buttonStyle(.bordered)
                 .controlSize(.small)

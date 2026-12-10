@@ -14,11 +14,11 @@ import (
 	"github.com/3arc-dev/shiori/internal/domain"
 )
 
-const testMemoPrompt = "これはハンドオフの準備です。（pi 向け）"
+const testMemoPrompt = "Prepare a handoff memo for pi."
 
 func handoffParams(provider string) HandoffParams {
 	return HandoffParams{Provider: provider, Model: "test-model", Effort: "high",
-		Turns: 5, Prompt: "次の指示"}
+		Turns: 5, Prompt: "Next instruction"}
 }
 
 func beginHandoff(t *testing.T, s *Store, id string, params HandoffParams) HandoffPlan {
@@ -26,7 +26,7 @@ func beginHandoff(t *testing.T, s *Store, id string, params HandoffParams) Hando
 	var plan HandoffPlan
 	update(t, s, func(tx *Tx) error {
 		var err error
-		plan, err = tx.HandoffBegin(id, params, testMemoPrompt, time.Now())
+		plan, err = tx.HandoffBegin(id, params, testMemoPrompt, "", time.Now())
 		return err
 	})
 	return plan
@@ -41,7 +41,7 @@ func runMemoTurn(t *testing.T, s *Store, id string, plan HandoffPlan, status str
 		turnID = start.Run.TurnID
 		events := []Event{}
 		if status == "completed" {
-			events = append(events, Event{"e1", domain.Event{"type": "text", "text": "メモ本文"}})
+			events = append(events, Event{"e1", domain.Event{"type": "text", "text": "Memo text"}})
 		}
 		return tx.SaveOutput(id, start.Run.ID, events, nil, &End{TurnID: start.Run.TurnID, Status: status}, time.Now())
 	})
@@ -51,25 +51,25 @@ func runMemoTurn(t *testing.T, s *Store, id string, plan HandoffPlan, status str
 func TestHandoffBeginValidations(t *testing.T) {
 	s := newTestStore(t)
 
-	// 未実行のスレッドは拒否。
+	// Reject threads that have never run.
 	draftID, _ := makeDraft(t, s, "codex")
-	if _, err := beginPlanErr(t, s, draftID, handoffParams("pi")); !errors.Is(err, domain.ErrInvalid) || !strings.Contains(err.Error(), "実行済み") {
+	if _, err := beginPlanErr(t, s, draftID, handoffParams("pi")); !errors.Is(err, domain.ErrInvalid) || !strings.Contains(err.Error(), "already run") {
 		t.Fatalf("unexecuted parent accepted: %v", err)
 	}
 
 	id := finishedFixture(t, s)
 
-	// 同じプロバイダ・引数不正。
+	// Reject the same provider and invalid arguments.
 	if _, err := beginPlanErr(t, s, id, handoffParams("codex")); !errors.Is(err, domain.ErrInvalid) || !strings.Contains(err.Error(), "run --thread") {
 		t.Fatalf("same provider accepted: %v", err)
 	}
-	if _, err := beginPlanErr(t, s, id, HandoffParams{Provider: "pi", Effort: "high", Turns: 5, Prompt: "指示"}); !errors.Is(err, domain.ErrInvalid) || !strings.Contains(err.Error(), "--model") {
+	if _, err := beginPlanErr(t, s, id, HandoffParams{Provider: "pi", Effort: "high", Turns: 5, Prompt: "Instruction"}); !errors.Is(err, domain.ErrInvalid) || !strings.Contains(err.Error(), "--model") {
 		t.Fatalf("missing model accepted: %v", err)
 	}
-	if _, err := beginPlanErr(t, s, id, HandoffParams{Provider: "pi", Model: "m", Turns: 5, Prompt: "指示"}); !errors.Is(err, domain.ErrInvalid) || !strings.Contains(err.Error(), "--effort") {
+	if _, err := beginPlanErr(t, s, id, HandoffParams{Provider: "pi", Model: "m", Turns: 5, Prompt: "Instruction"}); !errors.Is(err, domain.ErrInvalid) || !strings.Contains(err.Error(), "--effort") {
 		t.Fatalf("missing effort accepted: %v", err)
 	}
-	if _, err := beginPlanErr(t, s, id, HandoffParams{Provider: "pi", Model: "m", Effort: "bogus", Turns: 5, Prompt: "指示"}); !errors.Is(err, domain.ErrInvalid) {
+	if _, err := beginPlanErr(t, s, id, HandoffParams{Provider: "pi", Model: "m", Effort: "bogus", Turns: 5, Prompt: "Instruction"}); !errors.Is(err, domain.ErrInvalid) {
 		t.Fatalf("bad effort accepted: %v", err)
 	}
 	for _, turns := range []int{0, 51} {
@@ -81,20 +81,20 @@ func TestHandoffBeginValidations(t *testing.T) {
 	}
 	params := handoffParams("pi")
 	params.Prompt = "  "
-	if _, err := beginPlanErr(t, s, id, params); !errors.Is(err, domain.ErrInvalid) || !strings.Contains(err.Error(), "次の指示") {
+	if _, err := beginPlanErr(t, s, id, params); !errors.Is(err, domain.ErrInvalid) || !strings.Contains(err.Error(), "next instruction") {
 		t.Fatalf("empty prompt accepted: %v", err)
 	}
 
-	// 未送信の下書きがある親は拒否（世代ベース）。
+	// Reject a parent with an unsent draft based on its generation.
 	update(t, s, func(tx *Tx) error {
-		_, _, err := tx.SaveDraft(DraftInput{ID: id, Draft: domain.Draft{Prompt: "ユーザーの下書き"}}, time.Now())
+		_, _, err := tx.SaveDraft(DraftInput{ID: id, Draft: domain.Draft{Prompt: "User draft"}}, time.Now())
 		return err
 	})
-	if _, err := beginPlanErr(t, s, id, handoffParams("pi")); !errors.Is(err, domain.ErrInvalid) || !strings.Contains(err.Error(), "未送信の下書き") {
+	if _, err := beginPlanErr(t, s, id, handoffParams("pi")); !errors.Is(err, domain.ErrInvalid) || !strings.Contains(err.Error(), "unsent draft") {
 		t.Fatalf("parent with unsent draft accepted: %v", err)
 	}
 
-	// 空の未送信下書きは妨げない。
+	// An empty unsent draft does not block handoff.
 	update(t, s, func(tx *Tx) error {
 		_, _, err := tx.SaveDraft(DraftInput{ID: id, Draft: domain.Draft{Prompt: ""}}, time.Now())
 		return err
@@ -103,7 +103,7 @@ func TestHandoffBeginValidations(t *testing.T) {
 		t.Fatalf("empty draft blocked handoff: %v", err)
 	}
 
-	// 実行中の親は拒否。
+	// Reject a running parent.
 	var runningID string
 	update(t, s, func(tx *Tx) error {
 		var err error
@@ -121,14 +121,14 @@ func TestHandoffBeginValidations(t *testing.T) {
 		t.Fatalf("running parent accepted: %v", err)
 	}
 
-	// アーカイブ済みは拒否。
+	// Reject an archived parent.
 	archived := finishedFixture(t, s)
 	update(t, s, func(tx *Tx) error { return tx.SetArchive(archived, true, time.Now()) })
-	if _, err := beginPlanErr(t, s, archived, handoffParams("pi")); !errors.Is(err, domain.ErrInvalid) || !strings.Contains(err.Error(), "アーカイブ") {
+	if _, err := beginPlanErr(t, s, archived, handoffParams("pi")); !errors.Is(err, domain.ErrInvalid) || !strings.Contains(err.Error(), "Archived") {
 		t.Fatalf("archived parent accepted: %v", err)
 	}
 
-	// 未回収の run 記録がある親は拒否。
+	// Reject a parent with an unrecovered run record.
 	stale := finishedFixture(t, s)
 	update(t, s, func(tx *Tx) error {
 		return writeJSON(tx.runPath(stale), Run{ID: "r1", TurnID: "t1", Cwd: s.root, Owner: testOwner}, true)
@@ -137,7 +137,7 @@ func TestHandoffBeginValidations(t *testing.T) {
 		t.Fatalf("parent with unrecovered run accepted: %v", err)
 	}
 
-	// 他マシン所有は読み取り専用。
+	// Threads owned by another machine are read-only.
 	other := newTestStore(t)
 	copyCanonicalHistory(t, s, other)
 	if _, err := beginPlanErr(t, other, id, handoffParams("pi")); !errors.Is(err, domain.ErrReadOnly) {
@@ -150,7 +150,7 @@ func beginPlanErr(t *testing.T, s *Store, id string, params HandoffParams) (Hand
 	var plan HandoffPlan
 	var err error
 	updateErr := s.Update(func(tx *Tx) error {
-		plan, err = tx.HandoffBegin(id, params, testMemoPrompt, time.Now())
+		plan, err = tx.HandoffBegin(id, params, testMemoPrompt, "", time.Now())
 		return err
 	})
 	if updateErr != nil {
@@ -167,48 +167,52 @@ func TestHandoffMemoPlanAndResume(t *testing.T) {
 	if plan.Kind != HandoffPlanMemo || plan.MemoGeneration == 0 || plan.ChildID == "" {
 		t.Fatalf("unexpected plan: %+v", plan)
 	}
-	// メモ下書きが保存されている（実行済みスレッドの状態は idle を維持する）。
+	// Saving the memo draft keeps the previously run thread idle.
 	assertThread(t, s, id, func(thread domain.Thread) {
 		if thread.Draft == nil || thread.Draft.Prompt != testMemoPrompt || thread.Status != "idle" {
 			t.Fatalf("memo draft not saved: status=%s draft=%+v", thread.Status, thread.Draft)
 		}
 	})
 
-	// 実行開始前に中断した跡: 同じ引数で再実行するとメモ下書きをそのまま使う。
-	if again := beginHandoff(t, s, id, handoffParams("pi")); again.Kind != HandoffPlanMemo || again.MemoGeneration != plan.MemoGeneration {
-		t.Fatalf("unexpected resume plan: %+v", again)
-	}
+	// A retry after an upgrade can reuse a draft saved with the previous prompt.
+	update(t, s, func(tx *Tx) error {
+		again, err := tx.HandoffBegin(id, handoffParams("pi"), "New memo prompt", testMemoPrompt, time.Now())
+		if err == nil && (again.Kind != HandoffPlanMemo || again.MemoGeneration != plan.MemoGeneration) {
+			t.Fatalf("unexpected resume plan: %+v", again)
+		}
+		return err
+	})
 
-	// 引数不一致は拒否。
+	// Reject mismatched arguments.
 	different := handoffParams("pi")
-	different.Prompt = "別の指示"
+	different.Prompt = "Different instruction"
 	if _, err := beginPlanErr(t, s, id, different); !errors.Is(err, domain.ErrConflict) || !strings.Contains(err.Error(), "--cancel") {
 		t.Fatalf("argument mismatch accepted: %v", err)
 	}
 
-	// メモ作成ターンを実行すると親は実行中になり、案内メッセージを出す。
+	// Starting the memo turn makes the parent active and returns a diagnostic on retry.
 	start := startFixture(t, s, id, plan.MemoGeneration, testOwner)
 	update(t, s, func(tx *Tx) error { return tx.HandoffMemoStarted(id, start.Run.TurnID) })
-	if _, err := beginPlanErr(t, s, id, handoffParams("pi")); !errors.Is(err, domain.ErrConflict) || !strings.Contains(err.Error(), "メモ作成ターンが実行中") {
+	if _, err := beginPlanErr(t, s, id, handoffParams("pi")); !errors.Is(err, domain.ErrConflict) || !strings.Contains(err.Error(), "The handoff memo turn is running") {
 		t.Fatalf("memo-running parent accepted: %v", err)
 	}
 
-	// メモ完了後の再実行はメモをやり直さず子作成だけを指示する。
+	// After the memo completes, retrying proceeds directly to child creation.
 	update(t, s, func(tx *Tx) error {
-		events := []Event{{"e1", domain.Event{"type": "text", "text": "メモ本文"}}}
+		events := []Event{{"e1", domain.Event{"type": "text", "text": "Memo text"}}}
 		return tx.SaveOutput(id, start.Run.ID, events, nil, &End{TurnID: start.Run.TurnID, Status: "completed"}, time.Now())
 	})
 	resumed := beginHandoff(t, s, id, handoffParams("pi"))
 	if resumed.Kind != HandoffPlanChild || resumed.MemoTurnID != start.Run.TurnID || resumed.ChildID != plan.ChildID {
 		t.Fatalf("unexpected resume plan: %+v", resumed)
 	}
-	// 進行中のまま --new は拒否（まず --cancel）。
+	// An active handoff must be canceled before using --new.
 	newParams := handoffParams("pi")
 	newParams.New = true
 	if _, err := beginPlanErr(t, s, id, newParams); !errors.Is(err, domain.ErrInvalid) || !strings.Contains(err.Error(), "--cancel") {
 		t.Fatalf("--new with in-progress record accepted: %v", err)
 	}
-	// 子を作り終えてからなら --new で再ハンドオフできる（C-1: メモ消費済みの下書きが残っていても阻害しない）。
+	// After creating the child, --new works even if the consumed memo draft remains.
 	update(t, s, func(tx *Tx) error {
 		_, err := tx.HandoffCreateChild(id, "", "PKG", time.Now())
 		return err
@@ -241,14 +245,14 @@ func TestHandoffNoMemoChildPendingAndLinks(t *testing.T) {
 	if child.Draft == nil || child.Draft.Prompt != "PACKAGE" || child.Cwd == "" {
 		t.Fatalf("child draft not set: %+v", child.Draft)
 	}
-	if !strings.Contains(child.Title, "継続") {
+	if !strings.Contains(child.Title, "continued with") {
 		t.Fatalf("child title: %q", child.Title)
 	}
 	if child.PermissionMode == "" {
 		t.Fatal("child should inherit the permission mode")
 	}
 
-	// 親子リンクの反映。
+	// The parent and child link to one another.
 	assertThread(t, s, id, func(thread domain.Thread) {
 		if len(thread.HandoffTo) != 1 || thread.HandoffTo[0] != child.ID {
 			t.Fatalf("parent links: %+v", thread.HandoffTo)
@@ -260,11 +264,11 @@ func TestHandoffNoMemoChildPendingAndLinks(t *testing.T) {
 		}
 	})
 
-	// 再実行は already（冪等）。
+	// Retrying a completed handoff returns already and makes no changes.
 	if again := beginHandoff(t, s, id, params); again.Kind != HandoffPlanAlready || again.ChildID != child.ID {
 		t.Fatalf("unexpected already plan: %+v", again)
 	}
-	// 子作成の再入: レコードを途中状態に戻しても同じ子 ID を再利用し、二重に作らない。
+	// An interrupted child creation reuses its child ID instead of creating a duplicate.
 	update(t, s, func(tx *Tx) error {
 		records, err := tx.loadHandoffs(id)
 		if err != nil {
@@ -284,7 +288,7 @@ func TestHandoffNoMemoChildPendingAndLinks(t *testing.T) {
 		}
 	})
 
-	// --new で 2 つ目の子。
+	// --new creates a second child.
 	paramsNew := handoffParams("pi")
 	paramsNew.NoMemo = true
 	paramsNew.New = true
@@ -316,7 +320,7 @@ func enableAllProvidersForTest(t *testing.T) {
 func TestHandoffParentAgySkipsMemoAndChildAgyDraft(t *testing.T) {
 	enableAllProvidersForTest(t)
 	s := newTestStore(t)
-	// 親 agy: 実行済みターンを作る（StartUI 経路）。
+	// Create a completed agy parent turn through StartUI.
 	id, generation := makeDraft(t, s, "agy")
 	var start Started
 	update(t, s, func(tx *Tx) error {
@@ -342,7 +346,7 @@ func TestHandoffParentAgySkipsMemoAndChildAgyDraft(t *testing.T) {
 		t.Fatalf("child provider: %s", child.Provider)
 	}
 
-	// 子 agy は codex 親から effort なしで作れる（親 agy のままでは同じ provider なので拒否される）。
+	// A codex parent can hand off to agy without an effort value.
 	if _, err := beginPlanErr(t, s, id, handoffParams("agy")); !errors.Is(err, domain.ErrInvalid) {
 		t.Fatalf("agy parent to agy child accepted: %v", err)
 	}
@@ -369,14 +373,14 @@ func TestHandoffCancel(t *testing.T) {
 	s := newTestStore(t)
 	id := finishedFixture(t, s)
 
-	// 進行中レコードがないときは破棄を拒否。
-	if err := s.Update(func(tx *Tx) error { return tx.HandoffCancel(id, testMemoPrompt, time.Now()) }); !errors.Is(err, domain.ErrInvalid) {
+	// Canceling requires an active handoff.
+	if err := s.Update(func(tx *Tx) error { return tx.HandoffCancel(id, testMemoPrompt, "", time.Now()) }); !errors.Is(err, domain.ErrInvalid) {
 		t.Fatalf("cancel without record should fail: %v", err)
 	}
 
-	// メモ下書きが未送信のままの状態で破棄すると、メモ下書きを空に戻す。
+	// Canceling before the memo is sent clears its draft, even after a prompt change.
 	plan := beginHandoff(t, s, id, handoffParams("pi"))
-	update(t, s, func(tx *Tx) error { return tx.HandoffCancel(id, testMemoPrompt, time.Now()) })
+	update(t, s, func(tx *Tx) error { return tx.HandoffCancel(id, "New memo prompt", testMemoPrompt, time.Now()) })
 	assertThread(t, s, id, func(thread domain.Thread) {
 		if thread.Draft == nil || domain.HasPrompt(thread.Draft.Prompt, thread.Draft.Attachments) {
 			t.Fatalf("memo draft was not cleared: %+v", thread.Draft)
@@ -386,26 +390,26 @@ func TestHandoffCancel(t *testing.T) {
 		}
 	})
 
-	// 破棄後は新しい引数で最初からやり直せる。
+	// After canceling, start again with different arguments.
 	renewed := handoffParams("pi")
-	renewed.Prompt = "別の指示"
+	renewed.Prompt = "Different instruction"
 	if plan2 := beginHandoff(t, s, id, renewed); plan2.Kind != HandoffPlanMemo || plan2.ChildID == plan.ChildID {
 		t.Fatalf("unexpected restart plan: %+v", plan2)
 	}
 
-	// メモ実行済み（child_pending 相当でない memo_pending）の破棄もできる。
+	// Canceling also works after the memo ran and before the record reaches child_pending.
 	turnID := runMemoTurn(t, s, id, beginHandoff(t, s, id, renewed), "completed")
 	_ = turnID
-	update(t, s, func(tx *Tx) error { return tx.HandoffCancel(id, testMemoPrompt, time.Now()) })
-	// レコードが消えているので再実行は最初から（メモは再実行される）。
+	update(t, s, func(tx *Tx) error { return tx.HandoffCancel(id, testMemoPrompt, "", time.Now()) })
+	// Canceling removed the record, so starting over reruns the memo.
 	if plan3 := beginHandoff(t, s, id, renewed); plan3.Kind != HandoffPlanMemo {
 		t.Fatalf("expected fresh memo after cancel: %+v", plan3)
 	}
 
-	// 進行中が無ければ破棄はエラー。
-	update(t, s, func(tx *Tx) error { return tx.HandoffCancel(id, testMemoPrompt, time.Now()) })
-	err := s.Update(func(tx *Tx) error { return tx.HandoffCancel(id, testMemoPrompt, time.Now()) })
-	if !errors.Is(err, domain.ErrInvalid) || !strings.Contains(err.Error(), "破棄できる") {
+	// Canceling with no active handoff returns an error.
+	update(t, s, func(tx *Tx) error { return tx.HandoffCancel(id, testMemoPrompt, "", time.Now()) })
+	err := s.Update(func(tx *Tx) error { return tx.HandoffCancel(id, testMemoPrompt, "", time.Now()) })
+	if !errors.Is(err, domain.ErrInvalid) || !strings.Contains(err.Error(), "No handoff is in progress to cancel") {
 		t.Fatalf("cancel without in-progress record: %v", err)
 	}
 }
@@ -415,7 +419,7 @@ func TestHandoffMemoFailureFallsBackToChildCreation(t *testing.T) {
 	id := finishedFixture(t, s)
 	plan := beginHandoff(t, s, id, handoffParams("pi"))
 	turnID := runMemoTurn(t, s, id, plan, "error")
-	// メモが error でもレコードは memo_pending のまま再実行で子作成に進む。
+	// A failed memo stays memo_pending and a retry proceeds to child creation.
 	resumed := beginHandoff(t, s, id, handoffParams("pi"))
 	if resumed.Kind != HandoffPlanChild || resumed.MemoTurnID != turnID {
 		t.Fatalf("memo failure should fall back: %+v", resumed)
@@ -434,7 +438,7 @@ func TestHandoffMemoFailureFallsBackToChildCreation(t *testing.T) {
 func TestHandoffChildPermissionModeIsTranslatedForChildProvider(t *testing.T) {
 	enableAllProvidersForTest(t)
 	s := newTestStore(t)
-	// codex 親を危険モードで実行済みにする。
+	// Complete a codex parent turn in an unrestricted mode.
 	id, generation := makeDraft(t, s, "codex")
 	update(t, s, func(tx *Tx) error { return tx.SetPermissionMode(id, "sandbox_danger_full_access") })
 	start := startFixture(t, s, id, generation, testOwner)
@@ -442,7 +446,7 @@ func TestHandoffChildPermissionModeIsTranslatedForChildProvider(t *testing.T) {
 		return tx.SaveOutput(id, start.Run.ID, nil, nil, &End{TurnID: start.Run.TurnID, Status: "completed"}, time.Now())
 	})
 
-	// agy 子: 危険モードは写さず既定（inherit）へ。
+	// The agy child uses the default inherit mode.
 	agyChild := handoffParams("agy")
 	agyChild.Effort = ""
 	agyChild.NoMemo = true
@@ -460,7 +464,7 @@ func TestHandoffChildPermissionModeIsTranslatedForChildProvider(t *testing.T) {
 		t.Fatalf("agy child should not inherit the dangerous mode: %s %s", child.Provider, child.PermissionMode)
 	}
 
-	// pi 子: codex の sandbox_read_only は pi の tools_read_only へ。
+	// Codex sandbox_read_only maps to tools_read_only for the pi child.
 	update(t, s, func(tx *Tx) error { return tx.SetPermissionMode(id, "sandbox_read_only") })
 	piChild := handoffParams("pi")
 	piChild.NoMemo = true
@@ -478,7 +482,7 @@ func TestHandoffChildPermissionModeIsTranslatedForChildProvider(t *testing.T) {
 		t.Fatalf("pi child should get the read-only translation: %s %s", child.Provider, child.PermissionMode)
 	}
 
-	// defaultPermissionModes が設定されていれば通常親のハンドオフに適用され、読み取り専用親では agy_plan が優先される。
+	// Use defaultPermissionModes for regular parents. Read-only parents take precedence and use agy_plan.
 	if _, err := s.SaveDefaultPermissionModes(map[string]string{"agy": "allow_all"}); err != nil {
 		t.Fatal(err)
 	}
@@ -522,14 +526,14 @@ func TestHandoffRecordFileValidation(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(s.root, "local", "handoffs", id+".json"), []byte("{\"version\":1,\"records\":[{\"status\":\"bogus\"}]}"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := beginPlanErr(t, s, id, handoffParams("pi")); err == nil || !strings.Contains(err.Error(), "ハンドオフ記録が不正") {
+	if _, err := beginPlanErr(t, s, id, handoffParams("pi")); err == nil || !strings.Contains(err.Error(), "Invalid handoff record") {
 		t.Fatalf("corrupt record accepted: %v", err)
 	}
 	err := s.Read(func(tx *Tx) error {
 		_, err := tx.Get(id, nil)
 		return err
 	})
-	if err == nil || !strings.Contains(err.Error(), "ハンドオフ記録が不正") {
+	if err == nil || !strings.Contains(err.Error(), "Invalid handoff record") {
 		t.Fatalf("corrupt record should break reads: %v", err)
 	}
 }
@@ -547,15 +551,15 @@ func TestHandoffCarriesFailedLastTurnImages(t *testing.T) {
 	s := newTestStore(t)
 	img := tinyJPEGForHandoffTest(t)
 
-	// 失敗した最終ターンの画像添付は、メモなし引き継ぎ時に子の下書きへ引き継がれる。
+	// A memo-free handoff carries images from the failed final turn into the child draft.
 	failedID, gen := makeDraft(t, s, "codex")
 	update(t, s, func(tx *Tx) error {
 		var err error
 		_, gen, err = tx.SaveDraft(DraftInput{
 			ID: failedID,
 			Draft: domain.Draft{
-				Prompt:      "上限に当たる直前の依頼",
-				Attachments: []domain.Attachment{{Image: img}, {Text: "補助テキスト"}},
+				Prompt:      "Request before reaching the limit",
+				Attachments: []domain.Attachment{{Image: img}, {Text: "Supporting text"}},
 			},
 		}, time.Now())
 		return err
@@ -580,14 +584,14 @@ func TestHandoffCarriesFailedLastTurnImages(t *testing.T) {
 		t.Fatalf("failed turn image not carried over: %+v", failedChild.Draft)
 	}
 
-	// 正常完了した最終ターンの画像は子へ重複添付しない。
+	// The child does not repeat images attached to a completed final turn.
 	okID, okGen := makeDraft(t, s, "codex")
 	update(t, s, func(tx *Tx) error {
 		var err error
 		_, okGen, err = tx.SaveDraft(DraftInput{
 			ID: okID,
 			Draft: domain.Draft{
-				Prompt:      "正常完了する依頼",
+				Prompt:      "Completed request",
 				Attachments: []domain.Attachment{{Image: img}},
 			},
 		}, time.Now())

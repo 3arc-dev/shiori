@@ -30,7 +30,7 @@ async function webhookSettings(store: ThreadStore, cwd: string, override?: strin
   try {
     const value = JSON.parse(await readFile(path.join(store.stateDir, "config.json"), "utf8"));
     if (value?.webhook && typeof value.webhook === "object") config = value.webhook;
-  } catch { /* 設定がなければ通知しない */ }
+  } catch { /* Skip notifications when there is no configuration */ }
   const url = override ?? config.projects?.[cwd] ?? config.url;
   if (typeof url !== "string" || !url) return {};
   const target = new URL(url);
@@ -44,11 +44,11 @@ async function webhookSettings(store: ThreadStore, cwd: string, override?: strin
 
 function warnMissing(settings: { url?: string; secret?: string }): boolean {
   if (!settings.url) {
-    console.error("[shiori] Webhook URL が未設定のため通知を送信しませんでした");
+    console.error("[shiori] Skipped notification because the webhook URL is missing");
     return true;
   }
   if (!settings.secret) {
-    console.error("[shiori] Webhook の鍵がないため通知を送信しませんでした");
+    console.error("[shiori] Skipped notification because the webhook key is missing");
     return true;
   }
   return false;
@@ -56,7 +56,7 @@ function warnMissing(settings: { url?: string; secret?: string }): boolean {
 
 export async function warnMissingWebhook(store: ThreadStore, cwd: string, override?: string): Promise<void> {
   try { warnMissing(await webhookSettings(store, cwd, override)); }
-  catch { console.error("[shiori] Webhook の設定を確認できませんでした"); }
+  catch { console.error("[shiori] Could not verify the webhook configuration"); }
 }
 
 export async function notifyWebhook(
@@ -81,10 +81,10 @@ export async function notifyWebhook(
           body, signal: AbortSignal.timeout(2000), redirect: "error",
         });
         if (response.ok) return;
-      } catch { /* URL や鍵を含むエラーは出さない */ }
+      } catch { /* Keep the URL and key out of error messages */ }
     }
-    console.error("[shiori] Webhook の送信に失敗しました");
+    console.error("[shiori] Webhook delivery failed");
   } catch {
-    console.error("[shiori] Webhook の送信に失敗しました");
+    console.error("[shiori] Webhook delivery failed");
   }
 }

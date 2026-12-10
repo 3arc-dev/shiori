@@ -86,7 +86,7 @@ func makeRunningBannerModel(for detail: MobileThreadDetails) -> MobileRunningBan
     }
     let isWaitingReview = activity?.isWaitingReview == true
     return MobileRunningBannerModel(
-        title: activity?.displayText ?? (thinkingStart == nil ? "処理中" : "思考中"),
+        title: activity?.displayText ?? (thinkingStart == nil ? "Working" : "Thinking"),
         isMonospacedTitle: !isWaitingReview && activity?.command != nil,
         isWaitingReview: isWaitingReview,
         thoughtSummary: thoughtSummary,
@@ -117,10 +117,10 @@ struct ThreadConversationView: View {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(detail.thread.status.label).font(.caption).foregroundStyle(.secondary)
                         if detail.thread.executionOwner == "cli" && detail.thread.status.isActive {
-                            Text("PC の CLI で実行中のため停止できません。").font(.footnote)
+                            Text("Stop this run on the computer running the CLI.").font(.footnote)
                         }
                         if detail.truncated == true {
-                            Text("一部の内容は省略されています。").font(.footnote).foregroundStyle(.secondary)
+                            Text("Some content has been omitted.").font(.footnote).foregroundStyle(.secondary)
                         }
                         ThreadStatusBannerView(thread: detail.thread, latestTurn: detail.turns.last)
                         ThreadExecutionInfo(thread: detail.thread)
@@ -195,7 +195,7 @@ struct ThreadConversationView: View {
                         scrollTracker.jumpToLatest()
                         withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo(bottomID, anchor: .bottom) }
                     } label: {
-                        Label("最新へ", systemImage: "arrow.down").font(.caption.weight(.semibold))
+                        Label("Jump to Latest", systemImage: "arrow.down").font(.caption.weight(.semibold))
                     }
                     .buttonStyle(.borderedProminent)
                     .buttonBorderShape(.capsule)
@@ -259,7 +259,7 @@ private struct MobileTurnCardView: View {
                         .frame(maxWidth: .infinity, alignment: .leading).padding(.top, 6)
                 } label: {
                     HStack(spacing: 6) {
-                        Text("思考").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                        Text("Thoughts").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
                         if !isThoughtExpanded, let summary = extractLatestThoughtSummary(thought, maxLength: 60) {
                             Text("· \(summary)").font(.caption).foregroundStyle(.tertiary).lineLimit(1)
                         }
@@ -270,7 +270,7 @@ private struct MobileTurnCardView: View {
             }
 
             if !toolEvents.isEmpty || organized.usage != nil {
-                let parts = [toolEvents.isEmpty ? nil : "\(toolEvents.count)件", organized.usage?.displayText].compactMap { $0 }
+                let parts = [toolEvents.isEmpty ? nil : "\(toolEvents.count) events", organized.usage?.displayText].compactMap { $0 }
                 DisclosureGroup(isExpanded: $isToolsExpanded) {
                     VStack(alignment: .leading, spacing: 6) {
                         ForEach(Array(toolEvents.enumerated()), id: \.offset) { index, event in
@@ -281,7 +281,7 @@ private struct MobileTurnCardView: View {
                     }
                     .padding(.top, 6)
                 } label: {
-                    Text(parts.isEmpty ? "ツール" : "ツール · \(parts.joined(separator: " · "))")
+                    Text(parts.isEmpty ? "Tools" : "Tools · \(parts.joined(separator: " · "))")
                         .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
                 }
                 .padding(10)
@@ -301,7 +301,7 @@ private struct MobileTurnCardView: View {
                 TurnErrorView(turn: turn)
             }
             if turn.truncated == true {
-                Text("このターンの一部は省略されています。").font(.footnote).foregroundStyle(.secondary)
+                Text("Some content in this turn has been omitted.").font(.footnote).foregroundStyle(.secondary)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -407,7 +407,7 @@ private struct MobileRunningStatusBanner: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityValue(isExpanded ? "展開中" : "折りたたみ中")
+            .accessibilityValue(isExpanded ? "Expanded" : "Collapsed")
 
             if isExpanded {
                 VStack(alignment: .leading, spacing: 8) {
@@ -433,16 +433,16 @@ private struct MobileRunningStatusBanner: View {
         let start = max(0, end - pageSize)
 
         if let parsed = parseISO8601Date(updatedAt) {
-            Text("更新 \(parsed.formatted(date: .omitted, time: .standard))").font(.caption2).foregroundStyle(.secondary)
+            Text("Updated \(parsed.formatted(date: .omitted, time: .standard))").font(.caption2).foregroundStyle(.secondary)
         }
         if events.isEmpty {
-            Text("このターンのメッセージをまだ受信していません。").font(.caption).foregroundStyle(.secondary)
+            Text("Waiting for the first message in this turn.").font(.caption).foregroundStyle(.secondary)
         } else {
             ForEach(start..<end, id: \.self) { index in
                 let event = events[index]
                 if let text = event.text, event.type == "text" || event.type == "thought" {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(event.type == "thought" ? "思考" : "回答").font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
+                        Text(event.type == "thought" ? "Thoughts" : "Reply").font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
                         if event.type == "thought" {
                             Text(verbatim: text).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
                         } else {
@@ -460,11 +460,11 @@ private struct MobileRunningStatusBanner: View {
             }
             if events.count > pageSize {
                 HStack {
-                    Button("以前") { historyEnd = start }.disabled(start == 0)
+                    Button("Older") { historyEnd = start }.disabled(start == 0)
                     Spacer()
                     Text("\(start + 1)–\(end) / \(events.count)").monospacedDigit().foregroundStyle(.secondary)
                     Spacer()
-                    Button("新しい方") { historyEnd = end + pageSize < events.count ? end + pageSize : nil }.disabled(end == events.count)
+                    Button("Newer") { historyEnd = end + pageSize < events.count ? end + pageSize : nil }.disabled(end == events.count)
                 }
                 .font(.caption)
             }

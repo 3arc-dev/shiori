@@ -27,7 +27,7 @@ type CodexAppServer struct {
 // for JSON-RPC requests and responses. The caller owns Out and must drain it.
 func StartCodexAppServer(ctx context.Context, command Command, images [][]byte, attach func(Identity) error) (*CodexAppServer, error) {
 	if command.Provider != "codex" || !domain.ValidModeForProvider("codex", command.PermissionMode) {
-		return nil, errors.New("Codex app-server の実行設定が不正です")
+		return nil, errors.New("Invalid Codex app-server execution settings")
 	}
 	var dir string
 	if len(images) > 0 {

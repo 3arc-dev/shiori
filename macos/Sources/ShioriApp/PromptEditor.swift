@@ -37,7 +37,7 @@ struct PromptEditor: NSViewRepresentable {
         editor.isRichText = false
         editor.allowsUndo = true
         editor.drawsBackground = false
-        editor.setAccessibilityLabel("メッセージ")
+        editor.setAccessibilityLabel("Message")
         editor.delegate = context.coordinator
         editor.string = text
         editor.markdownFontSize = fontSize
@@ -72,9 +72,9 @@ struct PromptEditor: NSViewRepresentable {
         editor.acceptsInput = isEditable
         coordinator.desiredIsEditable = isEditable
         if editor.isEditable != isEditable {
-            // updateNSView（AttributeGraph 更新中）に NSTextView.isEditable を同期変更すると、
-            // 日本語 IME の deactivate が XPC 待ちで RunLoop をネスト実行し、
-            // SwiftUI のグラフ更新が再入して永久フリーズ（AG::Graph::print_cycle）する。
+            // Changing NSTextView.isEditable synchronously during updateNSView can deactivate
+            // the Japanese IME, which runs a nested run loop while waiting for XPC.
+            // This reenters the SwiftUI graph update and deadlocks in AG::Graph::print_cycle.
             DispatchQueue.main.async { [weak editor, weak coordinator] in
                 guard let editor, let coordinator else { return }
                 let target = coordinator.desiredIsEditable
@@ -420,8 +420,8 @@ struct PromptAttachmentsView: View {
                                     .foregroundStyle(.white, .gray)
                             }
                             .buttonStyle(.plain)
-                            .help("添付を取り除く")
-                            .accessibilityLabel("添付を取り除く")
+                            .help("Remove Attachment")
+                            .accessibilityLabel("Remove Attachment")
                         }
                     }
             }
@@ -445,7 +445,7 @@ private struct AttachmentPreview: View {
                     .scaledToFill()
                     .frame(width: 84, height: 58)
                     .clipShape(RoundedRectangle(cornerRadius: 7))
-                    .accessibilityLabel("添付画像を拡大")
+                    .accessibilityLabel("Enlarge Attached Image")
             } else if let text = attachment.text {
                 let lineCount = text.trimmingCharacters(in: .newlines)
                     .split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).count
@@ -453,7 +453,9 @@ private struct AttachmentPreview: View {
                     Image(systemName: "doc.text")
                         .foregroundStyle(.secondary)
                     VStack(alignment: .leading, spacing: 3) {
-                        Text(lineCount > 1 ? "貼り付けたテキスト · \(lineCount)行" : "貼り付けたテキスト · \(text.count)文字")
+                        Text(lineCount > 1
+                             ? "Pasted text · \(lineCount) lines"
+                             : "Pasted text · \(text.count) \(text.count == 1 ? "character" : "characters")")
                             .shioriFont(.caption)
                         Text(text.trimmingCharacters(in: .whitespacesAndNewlines))
                             .shioriFont(.caption)

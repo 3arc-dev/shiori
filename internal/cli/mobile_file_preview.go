@@ -32,7 +32,7 @@ func (c *commandLine) mobileFilePreviewMethod() socketapi.Handler {
 	}) (any, error) {
 		parsed, _ := url.Parse(p.Path)
 		if !domain.ValidThreadRef(p.ID) || p.Path == "" || strings.ContainsRune(p.Path, 0) || strings.Contains(p.Path, "://") || (parsed != nil && parsed.Scheme != "") {
-			return nil, domain.Invalid("スレッド ID またはパスが不正です")
+			return nil, domain.Invalid("Invalid thread ID or path")
 		}
 		var thread domain.Thread
 		var projects []domain.Project
@@ -78,7 +78,7 @@ func (c *commandLine) mobileFilePreviewMethod() socketapi.Handler {
 		path = filepath.Clean(path)
 		kind := previewKind(path)
 		if kind == "" {
-			return nil, fmt.Errorf("%w: この形式はプレビューできません", state.ErrRemoteForbidden)
+			return nil, fmt.Errorf("%w: this file format cannot be previewed", state.ErrRemoteForbidden)
 		}
 		for _, root := range roots {
 			rel, err := filepath.Rel(root, path)
@@ -90,11 +90,11 @@ func (c *commandLine) mobileFilePreviewMethod() socketapi.Handler {
 				return nil, err
 			}
 			if kind == "text" && (!utf8.Valid(data) || bytes.IndexByte(data, 0) >= 0) {
-				return nil, domain.Invalid("UTF-8 テキストではありません")
+				return nil, domain.Invalid("File is not UTF-8 text")
 			}
 			return mobileFilePreview{Path: path, Kind: kind, Data: data}, nil
 		}
-		return nil, fmt.Errorf("%w: 許可された作業ディレクトリの外です", state.ErrRemoteForbidden)
+		return nil, fmt.Errorf("%w: path is outside the allowed working directories", state.ErrRemoteForbidden)
 	})
 }
 
@@ -117,7 +117,7 @@ func previewKind(path string) string {
 func readPreview(root, rel string) ([]byte, error) {
 	root, err := filepath.EvalSymlinks(root)
 	if err != nil {
-		return nil, fmt.Errorf("%w: 作業ディレクトリを開けません", state.ErrRemoteForbidden)
+		return nil, fmt.Errorf("%w: could not open the working directory", state.ErrRemoteForbidden)
 	}
 	root, err = filepath.Abs(root)
 	if err != nil {
@@ -139,7 +139,7 @@ func readPreview(root, rel string) ([]byte, error) {
 		next, openErr := unix.Openat(fd, part, flags, 0)
 		unix.Close(fd)
 		if openErr != nil {
-			return nil, fmt.Errorf("%w: ファイルを開けません", state.ErrRemoteForbidden)
+			return nil, fmt.Errorf("%w: could not open the file", state.ErrRemoteForbidden)
 		}
 		fd = next
 	}
@@ -150,17 +150,17 @@ func readPreview(root, rel string) ([]byte, error) {
 		return nil, err
 	}
 	if !info.Mode().IsRegular() {
-		return nil, fmt.Errorf("%w: 通常ファイルではありません", state.ErrRemoteForbidden)
+		return nil, fmt.Errorf("%w: path does not refer to a regular file", state.ErrRemoteForbidden)
 	}
 	if info.Size() > previewLimit {
-		return nil, domain.Invalid("ファイルが 1 MiB の上限を超えています")
+		return nil, domain.Invalid("File exceeds the 1 MiB limit")
 	}
 	data, err := io.ReadAll(io.LimitReader(f, previewLimit+1))
 	if err != nil {
 		return nil, err
 	}
 	if len(data) > previewLimit {
-		return nil, domain.Invalid("ファイルが 1 MiB の上限を超えています")
+		return nil, domain.Invalid("File exceeds the 1 MiB limit")
 	}
 	return data, nil
 }

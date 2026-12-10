@@ -127,7 +127,7 @@ func TestCodexCanRetryHistoricalComputerUseTimeout(t *testing.T) {
 	f := newCodexPermissionFixture(t)
 	session := "codex-thread-1"
 	f.turn.session = &session
-	message := "Computer Use の承認がタイムアウトしました"
+	message := "Computer Use approval timed out"
 	f.turn.add("", domain.Event{"type": "error", "subtype": domain.ComputerUseApprovalTimeout, "message": message})
 	if err := f.turn.flush(&state.End{TurnID: f.turn.started.Run.TurnID, Status: "error", ExitCode: 1, Error: &message}); err != nil {
 		t.Fatal(err)
@@ -400,7 +400,7 @@ func TestCodexApprovalIsScopedToTurnServerAndBundle(t *testing.T) {
 	f.request(t, "1", "cua_repl", "dev.example.Test_App", false)
 	for _, pending := range f.turn.pending {
 		options := pending.event["options"].([]any)
-		if object(options[0])["name"] != "このターン中は許可" {
+		if object(options[0])["name"] != "Allow for this turn" {
 			t.Fatal("approval card does not explain its turn scope")
 		}
 	}
@@ -560,7 +560,7 @@ func TestCodexSteerSendsRPCAppendsEventAndDequeues(t *testing.T) {
 	var queued domain.QueuedMessage
 	if err := f.store.Update(func(tx *state.Tx) error {
 		var err error
-		queued, err = tx.Enqueue(f.thread, "テストも追加して", nil, time.Now())
+		queued, err = tx.Enqueue(f.thread, "Add tests as well", nil, time.Now())
 		return err
 	}); err != nil {
 		t.Fatal(err)
@@ -593,7 +593,7 @@ func TestCodexSteerSendsRPCAppendsEventAndDequeues(t *testing.T) {
 		t.Fatalf("unexpected steer params: %#v", params)
 	}
 	inputs, _ := params["input"].([]any)
-	if len(inputs) != 1 || object(inputs[0])["type"] != "text" || object(inputs[0])["text"] != "テストも追加して" {
+	if len(inputs) != 1 || object(inputs[0])["type"] != "text" || object(inputs[0])["text"] != "Add tests as well" {
 		t.Fatalf("unexpected steer input: %#v", inputs)
 	}
 
@@ -610,7 +610,7 @@ func TestCodexSteerSendsRPCAppendsEventAndDequeues(t *testing.T) {
 	}
 	foundSteer := false
 	for _, ev := range saved.Turns[0].Events {
-		if ev["type"] == "raw" && ev["subtype"] == "steer" && ev["prompt"] == "テストも追加して" {
+		if ev["type"] == "raw" && ev["subtype"] == "steer" && ev["prompt"] == "Add tests as well" {
 			foundSteer = true
 		}
 	}
@@ -650,7 +650,7 @@ func TestCodexSteerRPCErrorKeepsTurnAliveAndQueueIntact(t *testing.T) {
 	var queued domain.QueuedMessage
 	if err := f.store.Update(func(tx *state.Tx) error {
 		var err error
-		queued, err = tx.Enqueue(f.thread, "今は拒否される指示", nil, time.Now())
+		queued, err = tx.Enqueue(f.thread, "Follow-up the server will reject", nil, time.Now())
 		return err
 	}); err != nil {
 		t.Fatal(err)

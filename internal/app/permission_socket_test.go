@@ -77,7 +77,7 @@ func TestUIAnswersCodexRunStartedByCLI(t *testing.T) {
 	}
 	if err := store.Update(func(tx *state.Tx) error {
 		return tx.SaveOutput(thread.ID, started.Run.ID, []state.Event{{ID: "permission", Value: domain.Event{
-			"type": "permission", "requestId": "current", "title": "Test app", "options": []any{map[string]any{"optionId": "accept", "name": "許可"}},
+			"type": "permission", "requestId": "current", "title": "Test app", "options": []any{map[string]any{"optionId": "accept", "name": "Allow"}},
 		}}}, nil, nil, time.Now())
 	}); err != nil {
 		t.Fatal(err)
@@ -123,7 +123,7 @@ func TestUIAnswersCodexRunStartedByCLI(t *testing.T) {
 	if err := os.Chmod(path, 0644); err != nil {
 		t.Fatal(err)
 	}
-	if err := ui.Answer(context.Background(), thread.ID, started.Run.TurnID, "current", "accept"); err == nil || errors.Is(err, domain.ErrConflict) || !strings.Contains(err.Error(), "ソケット") {
+	if err := ui.Answer(context.Background(), thread.ID, started.Run.TurnID, "current", "accept"); err == nil || errors.Is(err, domain.ErrConflict) || !strings.Contains(err.Error(), "socket") {
 		t.Fatalf("unsafe socket was reported as conflict: %v", err)
 	}
 	if err := os.Chmod(path, 0600); err != nil {
@@ -133,7 +133,7 @@ func TestUIAnswersCodexRunStartedByCLI(t *testing.T) {
 	defer cancel()
 	err = ui.Answer(ctx, thread.ID, started.Run.TurnID, "slow", "accept")
 	close(release)
-	if !errors.Is(err, context.DeadlineExceeded) || !strings.Contains(err.Error(), "処理結果を確認できません") {
+	if !errors.Is(err, context.DeadlineExceeded) || !strings.Contains(err.Error(), "Could not confirm the result") {
 		t.Fatalf("uncertain answer result not reported: %v", err)
 	}
 	cleanup()
@@ -142,8 +142,8 @@ func TestUIAnswersCodexRunStartedByCLI(t *testing.T) {
 	}
 }
 
-// CLI プロセスで実行中の agy スレッドの権限要求も、UI から回答ソケット経由で
-// 回答できる（UI 内のジョブではなくワーカーが実行している場合の経路）。
+// The UI can answer agy permission requests over the approval socket when
+// a CLI worker runs the thread.
 func TestUIAnswersAgyRunStartedByCLI(t *testing.T) {
 	root, err := os.MkdirTemp("/tmp", "shiori-ui-perm-agy-")
 	if err != nil {
@@ -169,7 +169,7 @@ func TestUIAnswersAgyRunStartedByCLI(t *testing.T) {
 	}
 	if err := store.Update(func(tx *state.Tx) error {
 		return tx.SaveOutput(thread.ID, started.Run.ID, []state.Event{{ID: "permission", Value: domain.Event{
-			"type": "permission", "requestId": "current", "title": "Test tool", "options": []any{map[string]any{"optionId": "allow", "name": "許可"}},
+			"type": "permission", "requestId": "current", "title": "Test tool", "options": []any{map[string]any{"optionId": "allow", "name": "Allow"}},
 		}}}, nil, nil, time.Now())
 	}); err != nil {
 		t.Fatal(err)

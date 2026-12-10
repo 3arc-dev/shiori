@@ -44,22 +44,22 @@ func isExecutable(path string) bool {
 // Command builds CLI arguments for the CLI providers.
 func Command(name, cwd string, dirs []string, model, effort, session *string, fast bool, permissionMode string, images []string) (string, []string, error) {
 	if !domain.CLIProvider(name) {
-		return "", nil, errors.New("agy は CLI から起動できません")
+		return "", nil, errors.New("agy cannot be launched from the CLI")
 	}
 	if !domain.ValidModel(model) || effort != nil && !domain.ValidEffort(*effort) || !domain.ValidSession(name, session) {
-		return "", nil, errors.New("model・effort・providerSessionId の指定が不正です")
+		return "", nil, errors.New("Invalid model, effort, or providerSessionId")
 	}
 	if permissionMode == "" {
 		permissionMode = "inherit"
 	}
 	if !domain.ValidModeForProvider(name, permissionMode) {
-		return "", nil, errors.New("権限モードの指定が不正です")
+		return "", nil, errors.New("Invalid permission mode")
 	}
 	mode := domain.EffectivePermissionMode(name, permissionMode)
 	switch name {
 	case "pi":
 		if session == nil {
-			return "", nil, errors.New("pi のセッション ID がありません")
+			return "", nil, errors.New("Missing pi session ID")
 		}
 		args := []string{"--mode", "json", "-p"}
 		if model != nil {
@@ -254,7 +254,7 @@ func (p *Parser) parseCodex(value map[string]any, line string) Result {
 		}
 		return Result{Events: raw(line)}
 	case "error", "turn.failed":
-		message := stringOr(value["message"], stringOr(record(value["error"])["message"], "codex でエラーが発生しました"))
+		message := stringOr(value["message"], stringOr(record(value["error"])["message"], "Codex reported an error"))
 		return Result{Events: single("error", "message", message)}
 	case "turn.started":
 		return Result{}
@@ -285,7 +285,7 @@ func (p *Parser) parseCodexItem(value map[string]any, line string) Result {
 	case "error":
 		message := firstText(item, "message", "text")
 		if message == "" {
-			message = "codex でエラーが発生しました"
+			message = "Codex reported an error"
 		}
 		return Result{Events: single("error", "message", message)}
 	case "command_execution", "file_change", "mcp_tool_call", "web_search", "todo_list", "todo", "image_view", "view_image":
@@ -692,7 +692,7 @@ func (p *Parser) parseClaude(value map[string]any, line string) Result {
 		if isError {
 			message := firstText(value, "result", "error", "errors", "message")
 			if message == "" {
-				message = "claude でエラーが発生しました"
+				message = "Claude reported an error"
 			}
 			result.Events = append(result.Events, single("error", "message", message)...)
 		} else if !p.claudeEmittedText {
@@ -706,7 +706,7 @@ func (p *Parser) parseClaude(value map[string]any, line string) Result {
 	case "error":
 		message := firstText(value, "message", "error")
 		if message == "" {
-			message = stringOr(record(value["error"])["message"], "claude でエラーが発生しました")
+			message = stringOr(record(value["error"])["message"], "Claude reported an error")
 		}
 		result.Events = single("error", "message", message)
 		return result
@@ -802,7 +802,7 @@ func (p *Parser) parseCursor(value map[string]any, line string) Result {
 		if isError {
 			message := firstText(value, "result", "error", "message")
 			if message == "" {
-				message = "cursor でエラーが発生しました"
+				message = "Cursor reported an error"
 			}
 			result.Events = append(result.Events, single("error", "message", message)...)
 		} else if !p.cursorEmittedText {
@@ -816,7 +816,7 @@ func (p *Parser) parseCursor(value map[string]any, line string) Result {
 	case "error":
 		message := firstText(value, "message", "error")
 		if message == "" {
-			message = stringOr(record(value["error"])["message"], "cursor でエラーが発生しました")
+			message = stringOr(record(value["error"])["message"], "Cursor reported an error")
 		}
 		result.Events = single("error", "message", message)
 		return result

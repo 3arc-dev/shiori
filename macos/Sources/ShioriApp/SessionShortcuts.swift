@@ -15,11 +15,11 @@ enum SessionShortcut: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .search: "セッション検索"
-        case .newSession: "新規セッション"
-        case .newProject: "プロジェクト作成"
-        case .back: "前のセッションへ戻る"
-        case .forward: "次のセッションへ進む"
+        case .search: "Search Sessions"
+        case .newSession: "New Session"
+        case .newProject: "Create Project"
+        case .back: "Go to Previous Session"
+        case .forward: "Go to Next Session"
         }
     }
 

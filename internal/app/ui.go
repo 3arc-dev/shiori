@@ -20,7 +20,7 @@ import (
 const acpCapacity = 4
 const acpIdle = 5 * time.Minute
 
-var ErrCapacity = errors.New("同時に実行できる agy セッションの上限に達しました")
+var ErrCapacity = errors.New("Reached the limit for concurrent agy sessions")
 
 type UI struct {
 	mobile  *mobileNotifications
@@ -90,7 +90,7 @@ func NewUIWithNotifications(ctx context.Context, store *state.Store, warn func(e
 	if dispatcher != nil {
 		ui.mobile = &mobileNotifications{dispatcher: dispatcher, includeProject: includeProject}
 	}
-	// OpenCodeGo の明示 API キー設定（local/config.json）は Lookup から読む。
+	// Lookup reads the OpenCodeGo API key from local/config.json.
 	ui.Lookup.root = store.Root()
 	var ready []string
 	var crashed []string
@@ -491,7 +491,7 @@ func (u *UI) SendQueued(id string) (string, error) {
 // the queued message immediately.
 func (u *UI) SteerQueued(ctx context.Context, id, messageID string) (SteerResult, error) {
 	if messageID != "" && !domain.ValidID(messageID) {
-		return SteerResult{}, domain.Invalid("キュー項目 ID が不正です")
+		return SteerResult{}, domain.Invalid("Invalid queue item ID")
 	}
 	u.mu.Lock()
 	if u.ctx.Err() != nil {
@@ -912,7 +912,7 @@ func (u *UI) execute(ctx context.Context, job *uiRun, acp, retire *acpSession) {
 	close(job.done)
 	u.mu.Unlock()
 	if err != nil {
-		u.warn(fmt.Errorf("ターンの終了処理に失敗しました threadId=%s turnId=%s provider=%s: %w",
+		u.warn(fmt.Errorf("Failed to finalize turn threadId=%s turnId=%s provider=%s: %w",
 			id, job.started.Run.TurnID, job.started.Thread.Provider, err))
 		if interruptSteerCh != nil {
 			interruptSteerCh <- steerOutcome{err: err}
@@ -986,7 +986,7 @@ func (u *UI) ActiveTurns() map[string]string {
 // cancellation share the same lock as starting and retiring UI runs.
 func (u *UI) StopTurn(id, turnID string) error {
 	if !domain.ValidID(id) || !domain.ValidID(turnID) {
-		return domain.Invalid("スレッド ID またはターン ID が不正です")
+		return domain.Invalid("Invalid thread ID or turn ID")
 	}
 	u.mu.Lock()
 	defer u.mu.Unlock()

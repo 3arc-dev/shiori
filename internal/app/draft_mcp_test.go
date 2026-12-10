@@ -26,7 +26,7 @@ func TestDraftMCPRegistersUnsentDraftForActiveRun(t *testing.T) {
 	var generation uint64
 	if err := store.Update(func(tx *state.Tx) error {
 		parent, generation, err = tx.SaveUIDraft(state.DraftInput{
-			Draft: domain.Draft{Provider: "codex", Prompt: "親だけの履歴", Model: &model, Effort: json.RawMessage(`"high"`)},
+			Draft: domain.Draft{Provider: "codex", Prompt: "Parent-only history", Model: &model, Effort: json.RawMessage(`"high"`)},
 			Fast:  &fast, Cwd: t.TempDir(), AdditionalDirs: []string{t.TempDir()},
 			PermissionMode: "sandbox_workspace_write", RepoKey: "github.com/3arc-dev/shiori",
 		}, time.Now())
@@ -51,8 +51,8 @@ func TestDraftMCPRegistersUnsentDraftForActiveRun(t *testing.T) {
 		`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}`,
 		`{"jsonrpc":"2.0","method":"notifications/initialized"}`,
 		`{"jsonrpc":"2.0","id":2,"method":"tools/list"}`,
-		`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"create_draft","arguments":{"prompt":"再現手順を調査する。","model":"ignored"}}}`,
-		`{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"create_draft","arguments":{"prompt":"再現手順を調査する。"}}}`,
+		`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"create_draft","arguments":{"prompt":"Investigate the reproduction steps.","model":"ignored"}}}`,
+		`{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"create_draft","arguments":{"prompt":"Investigate the reproduction steps."}}}`,
 	}, "\n")
 	args := []string{root, parent.ID, started.Run.ID}
 	var responses bytes.Buffer
@@ -77,7 +77,7 @@ func TestDraftMCPRegistersUnsentDraftForActiveRun(t *testing.T) {
 			if child.ID == parent.ID {
 				continue
 			}
-			if child.Status != "draft" || child.Draft == nil || child.Draft.Prompt != "再現手順を調査する。" ||
+			if child.Status != "draft" || child.Draft == nil || child.Draft.Prompt != "Investigate the reproduction steps." ||
 				child.ProviderSessionID != nil || len(child.Turns) != 0 || !strings.Contains(lines[3], child.ID) ||
 				child.Provider != parent.Provider || child.Model == nil || *child.Model != model ||
 				string(child.Effort) != `"high"` || child.Fast == nil || !*child.Fast ||
@@ -118,7 +118,7 @@ func TestReadSessionMCPInReadOnlyMode(t *testing.T) {
 	var targetGen uint64
 	if err := store.Update(func(tx *state.Tx) error {
 		target, targetGen, err = tx.SaveUIDraft(state.DraftInput{
-			Draft:          domain.Draft{Provider: "codex", Prompt: "原因を調査して"},
+			Draft:          domain.Draft{Provider: "codex", Prompt: "Investigate the cause"},
 			Cwd:            cwd,
 			PermissionMode: "sandbox_workspace_write",
 		}, time.Now())
@@ -131,7 +131,7 @@ func TestReadSessionMCPInReadOnlyMode(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := store.Update(func(tx *state.Tx) error {
-		events := []state.Event{{ID: "text-1", Value: domain.Event{"type": "text", "text": "ログを確認し原因を特定しました。"}}}
+		events := []state.Event{{ID: "text-1", Value: domain.Event{"type": "text", "text": "I checked the logs and identified the cause."}}}
 		return tx.SaveOutput(target.ID, targetStarted.Run.ID, events, nil, &state.End{TurnID: targetStarted.Run.TurnID, Status: "completed"}, time.Now())
 	}); err != nil {
 		t.Fatal(err)
@@ -142,7 +142,7 @@ func TestReadSessionMCPInReadOnlyMode(t *testing.T) {
 	var callerGen uint64
 	if err := store.Update(func(tx *state.Tx) error {
 		caller, callerGen, err = tx.SaveUIDraft(state.DraftInput{
-			Draft:          domain.Draft{Provider: "claude", Prompt: "別セッションを読んで"},
+			Draft:          domain.Draft{Provider: "claude", Prompt: "Read another session"},
 			Cwd:            cwd,
 			PermissionMode: "claude_plan",
 		}, time.Now())
@@ -189,8 +189,8 @@ func TestReadSessionMCPInReadOnlyMode(t *testing.T) {
 	}
 	if !strings.Contains(lines[1], `"isError":false`) ||
 		!strings.Contains(lines[1], target.ID) ||
-		!strings.Contains(lines[1], "原因を調査して") ||
-		!strings.Contains(lines[1], "ログを確認し原因を特定しました。") {
+		!strings.Contains(lines[1], "Investigate the cause") ||
+		!strings.Contains(lines[1], "I checked the logs and identified the cause.") {
 		t.Fatalf("unexpected read_session result: %s", lines[1])
 	}
 	if !strings.Contains(lines[2], `"isError":true`) || !strings.Contains(lines[2], "read-only") {
@@ -206,14 +206,14 @@ func TestFormatSessionForMCPTruncationAndUTF8(t *testing.T) {
 		thread := domain.Thread{
 			ID:       "a3f90000-1111-4111-8111-111111111111",
 			ShortID:  "a3",
-			Title:    "日本語タイトル",
+			Title:    "UTF-8 truncation",
 			Provider: "codex",
 			Status:   "idle",
 			Turns: []domain.Turn{{
 				ID:     "t1",
 				Status: "completed",
-				Prompt: "質問",
-				Events: []domain.Event{{"type": "text", "text": strings.Repeat("あいうえお", 500)}},
+				Prompt: "Question",
+				Events: []domain.Event{{"type": "text", "text": strings.Repeat("\u3042\u3044\u3046\u3048\u304a", 500)}},
 			}},
 		}
 		got := formatSessionForMCP(thread, 10, 600)
@@ -229,16 +229,16 @@ func TestFormatSessionForMCPTruncationAndUTF8(t *testing.T) {
 		thread := domain.Thread{
 			ID:       "b4000000-1111-4111-8111-111111111111",
 			ShortID:  "b4",
-			Title:    "複数ターン",
+			Title:    "Multiple turns",
 			Provider: "claude",
 			Status:   "idle",
 			Turns: []domain.Turn{
-				{ID: "t1", Status: "completed", Prompt: "古い質問", Events: []domain.Event{{"type": "text", "text": strings.Repeat("old ", 120)}}},
-				{ID: "t2", Status: "completed", Prompt: "最新の質問", Events: []domain.Event{{"type": "text", "text": "最新の回答"}}},
+				{ID: "t1", Status: "completed", Prompt: "Earlier question", Events: []domain.Event{{"type": "text", "text": strings.Repeat("old ", 120)}}},
+				{ID: "t2", Status: "completed", Prompt: "Latest question", Events: []domain.Event{{"type": "text", "text": "Latest answer"}}},
 			},
 		}
 		got := formatSessionForMCP(thread, 10, 600)
-		if !strings.Contains(got, "最新の回答") || strings.Contains(got, "古い質問") || !strings.Contains(got, "1 older turns omitted") {
+		if !strings.Contains(got, "Latest answer") || strings.Contains(got, "Earlier question") || !strings.Contains(got, "1 older turns omitted") {
 			t.Fatalf("expected only most recent turn to remain, got:\n%s", got)
 		}
 	})
@@ -266,7 +266,7 @@ func TestReadSessionMCPCallerValidationAndACPReuse(t *testing.T) {
 	if err := store.Update(func(tx *state.Tx) error {
 		var err error
 		target, _, err = tx.SaveUIDraft(state.DraftInput{
-			Draft: domain.Draft{Provider: "codex", Prompt: "対象スレッド"},
+			Draft: domain.Draft{Provider: "codex", Prompt: "Target thread"},
 			Cwd:   cwd,
 		}, time.Now())
 		return err
@@ -280,7 +280,7 @@ func TestReadSessionMCPCallerValidationAndACPReuse(t *testing.T) {
 	if err := store.Update(func(tx *state.Tx) error {
 		var err error
 		caller, gen1, err = tx.SaveUIDraft(state.DraftInput{
-			Draft:          domain.Draft{Provider: "agy", Prompt: "1ターン目"},
+			Draft:          domain.Draft{Provider: "agy", Prompt: "First turn"},
 			Cwd:            cwd,
 			PermissionMode: "agy_plan",
 		}, time.Now())
@@ -320,7 +320,7 @@ func TestReadSessionMCPCallerValidationAndACPReuse(t *testing.T) {
 		var err error
 		_, gen2, err = tx.SaveUIDraft(state.DraftInput{
 			ID:    caller.ID,
-			Draft: domain.Draft{Provider: "agy", Prompt: "2ターン目"},
+			Draft: domain.Draft{Provider: "agy", Prompt: "Second turn"},
 		}, time.Now())
 		return err
 	}); err != nil {
@@ -339,7 +339,7 @@ func TestReadSessionMCPCallerValidationAndACPReuse(t *testing.T) {
 	if err := ServeDraftMCP(context.Background(), []string{root, caller.ID, acpInstance}, strings.NewReader(req+"\n"), &resp); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(resp.String(), `"isError":false`) || !strings.Contains(resp.String(), "対象スレッド") {
+	if !strings.Contains(resp.String(), `"isError":false`) || !strings.Contains(resp.String(), "Target thread") {
 		t.Fatalf("reused ACP instance on turn 2 should allow read_session: %s", &resp)
 	}
 

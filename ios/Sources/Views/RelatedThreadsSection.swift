@@ -9,7 +9,7 @@ struct RelatedThreadsSection: View {
         let links = RelatedThreadLink.links(for: thread, in: store.threads)
         if !links.isEmpty {
             VStack(alignment: .leading, spacing: 8) {
-                Text("関連スレッド").font(.caption).foregroundStyle(.secondary)
+                Text("Related Threads").font(.caption).foregroundStyle(.secondary)
                 ForEach(links) { link in
                     Button {
                         Task { await store.select(link.threadID) }
@@ -26,7 +26,7 @@ struct RelatedThreadsSection: View {
                             }
                             Spacer()
                             if link.isArchived {
-                                Text("アーカイブ")
+                                Text("Archive")
                                     .font(.caption2)
                                     .foregroundStyle(.secondary)
                             } else if let statusLabel = link.statusLabel {

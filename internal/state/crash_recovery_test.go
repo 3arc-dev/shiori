@@ -87,8 +87,8 @@ func TestCrashRecoveryWaitingPermissionRequiresManual(t *testing.T) {
 	id, gen := makeDraft(t, store, "codex")
 	first := startFixture(t, store, id, gen, deadOwner(t))
 	perm := Event{"perm", domain.Event{
-		"type": "permission", "requestId": "req-1", "title": "承認",
-		"options": []any{map[string]any{"optionId": "accept", "name": "許可"}},
+		"type": "permission", "requestId": "req-1", "title": "Approval",
+		"options": []any{map[string]any{"optionId": "accept", "name": "Allow"}},
 	}}
 	update(t, store, func(tx *Tx) error {
 		return tx.SaveOutput(id, first.Run.ID, []Event{perm}, nil, nil, time.Now())

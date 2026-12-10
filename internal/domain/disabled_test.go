@@ -2,7 +2,7 @@ package domain
 
 import "testing"
 
-// 既定（SHIORI_DISABLED_PROVIDERS 未設定）では無効化なし。
+// With SHIORI_DISABLED_PROVIDERS unset, all providers are enabled.
 func TestDisabledProvidersDefault(t *testing.T) {
 	for _, provider := range []string{"codex", "pi", "agy", "claude", "cursor", ""} {
 		if ProviderDisabled(provider) {
@@ -11,7 +11,7 @@ func TestDisabledProvidersDefault(t *testing.T) {
 	}
 }
 
-// 無効化リストに入れたプロバイダだけが拒否される。
+// Reject only the providers on the disabled list.
 func TestProviderDisabledSwitch(t *testing.T) {
 	previous := DisabledProviders
 	DisabledProviders = []string{"agy"}
@@ -25,7 +25,7 @@ func TestProviderDisabledSwitch(t *testing.T) {
 		}
 	}
 	err := ProviderDisabledError("agy")
-	if err == nil || err.Error() != "agy \u306f\u73fe\u5728\u7121\u52b9\u5316\u3055\u308c\u3066\u3044\u307e\u3059" {
+	if err == nil || err.Error() != "agy is currently disabled" {
 		t.Fatalf("bad disabled error: %v", err)
 	}
 }

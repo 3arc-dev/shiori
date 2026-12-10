@@ -44,7 +44,7 @@ func main() {
 	if *mode == "detect" {
 		ips, err := remotetls.DetectTailscaleIPs()
 		if err != nil {
-			fatalf("tailscale IP 検出失敗: %v", err)
+			fatalf("could not detect the Tailscale IP: %v", err)
 		}
 		out := make([]string, 0, len(ips))
 		for _, ip := range ips {
@@ -55,21 +55,21 @@ func main() {
 	}
 
 	if *mode != "serve" && *mode != "impostor" {
-		fatalf("不正な --mode: %s", *mode)
+		fatalf("invalid --mode: %s", *mode)
 	}
 
 	bindAddr := *addr
 	if bindAddr == "" {
 		ips, err := remotetls.DetectTailscaleIPs()
 		if err != nil || len(ips) == 0 {
-			fatalf("Tailscale IP が見つかりません: %v", err)
+			fatalf("no Tailscale IP address found: %v", err)
 		}
 		bindAddr = net.JoinHostPort(ips[0].String(), fmt.Sprintf("%d", *port))
 	}
 
 	ap, err := remotetls.ValidateTailscaleBindAddr(bindAddr)
 	if err != nil {
-		fatalf("bind アドレス検証失敗: %v", err)
+		fatalf("invalid bind address: %v", err)
 	}
 
 	certDir := *dir
@@ -77,7 +77,7 @@ func main() {
 	if certDir == "" {
 		tmp, err := os.MkdirTemp("", "shiori-phase0-tls-*")
 		if err != nil {
-			fatalf("一時ディレクトリ作成失敗: %v", err)
+			fatalf("could not create a temporary directory: %v", err)
 		}
 		cleanupDir = tmp
 		certDir = filepath.Join(tmp, "remote")
@@ -96,7 +96,7 @@ func main() {
 		DNSNames: dnsNames,
 	})
 	if err != nil {
-		fatalf("証明書準備失敗: %v", err)
+		fatalf("could not prepare the certificate: %v", err)
 	}
 
 	var hits atomic.Int64
@@ -125,7 +125,7 @@ func main() {
 
 	rawLn, err := net.Listen("tcp", ap.String())
 	if err != nil {
-		fatalf("listen 失敗 (%s): %v", ap.String(), err)
+		fatalf("listen failed (%s): %v", ap.String(), err)
 	}
 	tlsLn := tls.NewListener(rawLn, bundle.TLSConfig())
 	srv := &http.Server{
@@ -158,7 +158,7 @@ func main() {
 
 	err = srv.Serve(tlsLn)
 	if err != nil && !errors.Is(err, http.ErrServerClosed) {
-		fatalf("serve 失敗: %v", err)
+		fatalf("serve failed: %v", err)
 	}
 	fmt.Fprintf(os.Stderr, "PHASE0_HITS=%d\n", hits.Load())
 }

@@ -37,7 +37,7 @@ func (w *daemonStderr) Write(p []byte) (int, error) {
 	}
 	entry := fmt.Appendf(nil, "%s %q\n", time.Now().Format(time.RFC3339Nano), message)
 	if err := w.store.AppendDaemonLog(entry); err != nil {
-		fmt.Fprintf(w.out, "[shiori] デーモンログに書き込めません: %v\n", err)
+		fmt.Fprintf(w.out, "[shiori] could not write to the daemon log: %v\n", err)
 	}
 	return w.out.Write(p)
 }
@@ -48,11 +48,11 @@ func (c *commandLine) daemon(args []string) error {
 		return c.serve(nil, false, true)
 	}
 	if len(args) == 1 && (args[0] == "--help" || args[0] == "-h") {
-		_, err := fmt.Fprintln(c.out, "使い方: shiori daemon [install [--binary 絶対パス] | uninstall | start | stop | restart | status]")
+		_, err := fmt.Fprintln(c.out, "Usage: shiori daemon [install [--binary ABSOLUTE_PATH] | uninstall | start | stop | restart | status]")
 		return err
 	}
 	if runtime.GOOS != "darwin" {
-		return errors.New("LaunchAgent の管理は macOS 専用です")
+		return errors.New("LaunchAgent management is available only on macOS")
 	}
 	home, err := os.UserHomeDir()
 	if err != nil {
@@ -72,7 +72,7 @@ func (c *commandLine) daemon(args []string) error {
 			return err
 		}
 		if len(opts.args) != 0 {
-			return errors.New("余分な引数があります")
+			return errors.New("Unexpected arguments")
 		}
 		binary := opts.get("binary")
 		if binary == "" {
@@ -82,7 +82,7 @@ func (c *commandLine) daemon(args []string) error {
 			}
 		}
 		if !filepath.IsAbs(binary) {
-			return errors.New("バイナリは絶対パスで指定してください")
+			return errors.New("Specify an absolute path to the binary")
 		}
 		binary, err = filepath.EvalSymlinks(binary)
 		if err != nil {
@@ -93,7 +93,7 @@ func (c *commandLine) daemon(args []string) error {
 			return err
 		}
 		if !info.Mode().IsRegular() || info.Mode().Perm()&0111 == 0 {
-			return errors.New("実行可能な通常ファイルが必要です")
+			return errors.New("The binary must be an executable regular file")
 		}
 		root, err := state.DefaultRoot()
 		if err != nil {
@@ -110,7 +110,7 @@ func (c *commandLine) daemon(args []string) error {
 		}
 		f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
 		if err != nil {
-			return fmt.Errorf("LaunchAgent を作成できません（既存設定は上書きしません）: %w", err)
+			return fmt.Errorf("could not create the LaunchAgent (existing configuration is preserved): %w", err)
 		}
 		if _, err = f.Write(daemonPlist(binary, home, env)); err != nil {
 			f.Close()
@@ -123,11 +123,11 @@ func (c *commandLine) daemon(args []string) error {
 		return launchctl("bootstrap", domain, path)
 	case "uninstall":
 		if len(args) != 1 {
-			return errors.New("余分な引数があります")
+			return errors.New("Unexpected arguments")
 		}
 		// A previously stopped agent is no longer registered in launchd.
 		if err := exec.CommandContext(c.ctx, "/bin/launchctl", "print", domain).Run(); err != nil {
-			return fmt.Errorf("ログイン中の launchd ドメインを確認できません: %w", err)
+			return fmt.Errorf("could not find the launchd domain for the logged-in user: %w", err)
 		}
 		if exec.CommandContext(c.ctx, "/bin/launchctl", "print", domain+"/"+daemonLabel).Run() == nil {
 			if err := launchctl("bootout", domain+"/"+daemonLabel); err != nil {
@@ -137,7 +137,7 @@ func (c *commandLine) daemon(args []string) error {
 		return os.Remove(path)
 	case "start":
 		if len(args) != 1 {
-			return errors.New("余分な引数があります")
+			return errors.New("Unexpected arguments")
 		}
 		service := domain + "/" + daemonLabel
 		if exec.CommandContext(c.ctx, "/bin/launchctl", "print", service).Run() == nil {
@@ -146,12 +146,12 @@ func (c *commandLine) daemon(args []string) error {
 		return launchctl("bootstrap", domain, path)
 	case "stop":
 		if len(args) != 1 {
-			return errors.New("余分な引数があります")
+			return errors.New("Unexpected arguments")
 		}
 		return launchctl("bootout", domain+"/"+daemonLabel)
 	case "restart":
 		if len(args) != 1 {
-			return errors.New("余分な引数があります")
+			return errors.New("Unexpected arguments")
 		}
 		if err := launchctl("bootout", domain+"/"+daemonLabel); err != nil {
 			return err
@@ -159,11 +159,11 @@ func (c *commandLine) daemon(args []string) error {
 		return launchctl("bootstrap", domain, path)
 	case "status":
 		if len(args) != 1 {
-			return errors.New("余分な引数があります")
+			return errors.New("Unexpected arguments")
 		}
 		return launchctl("print", domain+"/"+daemonLabel)
 	default:
-		return fmt.Errorf("未対応の daemon 操作: %s", args[0])
+		return fmt.Errorf("unsupported daemon operation: %s", args[0])
 	}
 }
 

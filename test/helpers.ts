@@ -27,7 +27,7 @@ export function runCli(
   return new Promise((resolve, reject) => {
     const child = spawn(process.execPath, [cliPath, ...args], {
       cwd: options.cwd,
-      // 既定のプロバイダ無効化（agy）をテストでは外す。無効化本番の挙動はそのままの env で個別に検証する。
+      // Enable agy for these tests. Separate tests cover disabling it with the production environment.
       env: { SHIORI_DISABLED_PROVIDERS: "", ...process.env, ...options.env },
       stdio: ["pipe", "pipe", "pipe"],
     });
@@ -82,7 +82,7 @@ export async function startCliServer(
     let stdout = "";
     let stderr = "";
     const requiredLines = options.launchSecret ? 1 : 2;
-    const timer = setTimeout(() => reject(new Error(`サーバー起動がタイムアウトしました: ${stderr}`)), 5_000);
+    const timer = setTimeout(() => reject(new Error(`Timed out starting the server: ${stderr}`)), 5_000);
     const finish = (error?: Error) => {
       clearTimeout(timer);
       child.stdout.off("data", onData);
@@ -96,7 +96,7 @@ export async function startCliServer(
       if (stdout.trimEnd().split("\n").length >= requiredLines) finish();
     };
     const onError = (error: Error) => finish(error);
-    const onExit = (code: number | null) => finish(new Error(`サーバーが終了コード ${code} で終了しました: ${stderr}`));
+    const onExit = (code: number | null) => finish(new Error(`Server exited with status ${code}: ${stderr}`));
     child.stdout.on("data", onData);
     child.stderr.setEncoding("utf8").on("data", (chunk: string) => (stderr += chunk));
     child.on("error", onError);
@@ -122,7 +122,7 @@ export async function waitFor(
     if (await predicate()) return;
     await new Promise((resolve) => setTimeout(resolve, 25));
   }
-  throw new Error("条件が満たされるまで待ちましたが、タイムアウトしました");
+  throw new Error("Timed out waiting for condition");
 }
 
 export async function exists(file: string): Promise<boolean> {
@@ -150,7 +150,7 @@ export async function testServer(
       else process.env[key] = value;
     }
   });
-  // 偽 ACP バイナリを使う既存テストは無効化なしで動かす。
+  // Enable the provider for tests that use the fake ACP binary.
   setDisabledProvidersForTest([]);
   const running = await startServer({ port: 0, stateDir: options.stateDir });
   const cookie = await openSession(running);
@@ -262,12 +262,12 @@ rl.on("line",(line)=>{
     update({sessionUpdate:"agent_message_chunk",content:{type:"text",text:"ACP "}});
     update({sessionUpdate:"tool_call",toolCallId:"tool-1",title:"echo",kind:"execute",status:"pending",rawInput:{command:"echo ok"}});
     update({sessionUpdate:"tool_call_update",toolCallId:"tool-1",status:"completed",rawOutput:"ok"});
-    update({sessionUpdate:"agent_message_chunk",content:{type:"text",text:"応答"}});
+    update({sessionUpdate:"agent_message_chunk",content:{type:"text",text:"Response"}});
     for(let i=0;i<permissionCount;i++){
       const rpcId=77+i;
       pendingPermissions.add(rpcId);
-      const title=permissionTitles?permissionTitles[i]:("コマンドを実行 "+(i+1));
-      send({jsonrpc:"2.0",id:rpcId,method:"session/request_permission",params:{requestId:"permission-"+(i+1),toolCall:{title,kind:"execute",rawInput:permissionInputs?.[i]??(permissionInputs?undefined:{CommandLine:title,Cwd:process.cwd()})},options:[{optionId:"allow",name:"許可",kind:"allow_once"},{optionId:"reject",name:"拒否",kind:"reject_once"}]}});
+      const title=permissionTitles?permissionTitles[i]:("Run command "+(i+1));
+      send({jsonrpc:"2.0",id:rpcId,method:"session/request_permission",params:{requestId:"permission-"+(i+1),toolCall:{title,kind:"execute",rawInput:permissionInputs?.[i]??(permissionInputs?undefined:{CommandLine:title,Cwd:process.cwd()})},options:[{optionId:"allow",name:"Allow",kind:"allow_once"},{optionId:"reject",name:"Deny",kind:"reject_once"}]}});
     }
     if(permissionCount===0)send({jsonrpc:"2.0",id:promptRequestId,result:{stopReason:"end_turn"}});
   }else if(message.id>=77&&message.id<77+permissionCount){

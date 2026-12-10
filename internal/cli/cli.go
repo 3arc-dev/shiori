@@ -19,29 +19,29 @@ import (
 	"github.com/3arc-dev/shiori/internal/state"
 )
 
-const help = `shiori — ローカル専用のエージェント下書き・実行管理
+const help = `shiori — manage agent drafts and runs locally
 
-使い方:
+Usage:
 shiori projects [add|update|remove] [--json]
 shiori draft [--project NAME|ID] [--provider codex|pi|agy|claude|cursor] [--thread ID] "prompt"
 shiori run [--project NAME|ID] [--provider codex|pi|agy|claude|cursor] [--thread ID] [--json] [--background] [--notify] [--notify-webhook URL] "prompt"
 shiori handoff <ID> --provider codex|pi|agy|claude|cursor --model <M> [--effort E] [--no-memo]
-                  [--turns N] [--new] [--cancel] [--json] "次の指示"
+                  [--turns N] [--new] [--cancel] [--json] "next instruction"
 shiori subsession spawn --parent <ID> [--provider P] [--model M] [--effort E]
                         [--title TITLE] [--request-id ID] [--json] "prompt"
-shiori subsession wait <ID>... [--timeout 秒] [--json]
-shiori wait <ID> [--timeout 秒] [--json]
+shiori subsession wait <ID>... [--timeout SECONDS] [--json]
+shiori wait <ID> [--timeout SECONDS] [--json]
 shiori list [--project NAME|ID] [--cwd DIR] [--archived] [--json]
 shiori show <ID> [--last|--all|--json]
-shiori rename <ID> [--json] "新しい名前"
-shiori answer <ID> <要求ID> <選択肢ID>
+shiori rename <ID> [--json] "new title"
+shiori answer <ID> <request-id> <option-id>
 shiori --version
 shiori status [--json]
-shiori migrate --from <バックアップ> --to <新ルート>
+shiori migrate --from <backup> --to <new-root>
 shiori serve [--exit-on-stdin-close]
 shiori daemon [install|uninstall|start|stop|restart|status]
 shiori remote [pair|devices|revoke <deviceId>]
-- またはプロンプト省略で標準入力を読む
+Use "-" or omit the prompt to read from standard input.
 `
 
 type commandLine struct {
@@ -83,11 +83,11 @@ func Run(ctx context.Context, args []string, in io.Reader, out, stderr io.Writer
 	case "_draft-mcp":
 		return app.ServeDraftMCPWithSubagents(ctx, args[1:], in, out, launchSubagentWorker)
 	case "agent-desk":
-		fmt.Fprintln(stderr, "agent-desk は非推奨です。shiori を使ってください")
+		fmt.Fprintln(stderr, "agent-desk is deprecated. Use shiori")
 		return Run(ctx, args[1:], in, out, stderr)
 	case "draft", "run", "projects", "show", "list", "wait", "handoff", "answer", "rename", "subsession":
 	default:
-		return fmt.Errorf("不明なサブコマンド: %s", args[0])
+		return fmt.Errorf("unknown subcommand: %s", args[0])
 	}
 	if len(args) > 1 && (args[1] == "--help" || args[1] == "-h") {
 		_, err := io.WriteString(out, help)
@@ -117,15 +117,15 @@ func (c *commandLine) rename(args []string) error {
 		return err
 	}
 	if opts.help {
-		_, err := io.WriteString(c.out, "使い方: shiori rename <ID> [--json] \"新しい名前\"\n")
+		_, err := io.WriteString(c.out, "Usage: shiori rename <ID> [--json] \"new title\"\n")
 		return err
 	}
 	if len(opts.args) != 2 {
-		return errors.New("スレッド ID と新しい名前を指定してください")
+		return errors.New("Specify the thread ID and a new title")
 	}
 	ref, title := opts.args[0], opts.args[1]
 	if !domain.ValidThreadRef(ref) {
-		return errors.New("スレッド ID が不正です")
+		return errors.New("Invalid thread ID")
 	}
 	if err := c.open(); err != nil {
 		return err
@@ -153,25 +153,25 @@ func (c *commandLine) rename(args []string) error {
 	return err
 }
 
-// handoff は実行済みスレッドを別プロバイダの子スレッドへ引き継ぐ。
+// handoff continues a thread that has already run in a child thread with a different provider.
 func (c *commandLine) handoff(args []string) error {
 	opts, err := parse(args, "provider model effort turns", "fast no-fast no-memo new cancel json")
 	if err != nil {
 		return err
 	}
 	if opts.help {
-		_, err := io.WriteString(c.out, "使い方: shiori handoff <親ID> --provider codex|pi|agy|claude|cursor --model <M> [--effort low|medium|high|xhigh|max] [--fast|--no-fast] [--no-memo] [--turns N] [--new] [--cancel] [--json] \"次の指示\"\n")
+		_, err := io.WriteString(c.out, "Usage: shiori handoff <parent-id> --provider codex|pi|agy|claude|cursor --model <M> [--effort low|medium|high|xhigh|max] [--fast|--no-fast] [--no-memo] [--turns N] [--new] [--cancel] [--json] \"next instruction\"\n")
 		return err
 	}
 	if len(opts.args) > 2 {
-		return errors.New("引数は親スレッド ID と次の指示だけです")
+		return errors.New("Specify only the parent thread ID and the next instruction")
 	}
 	if len(opts.args) == 0 {
-		return errors.New("親スレッド ID を指定してください")
+		return errors.New("Specify a parent thread ID")
 	}
 	id := opts.args[0]
 	if !domain.ValidThreadRef(id) {
-		return errors.New("親スレッド ID が不正です")
+		return errors.New("Invalid parent thread ID")
 	}
 	prompt := ""
 	if len(opts.args) == 2 && opts.args[1] != "-" {
@@ -185,7 +185,7 @@ func (c *commandLine) handoff(args []string) error {
 	}
 	if opts.has("turns") {
 		if _, err := strconv.Atoi(opts.get("turns")); err != nil {
-			return errors.New("--turns は 1〜50 の数値で指定してください")
+			return errors.New("--turns must be a number from 1 to 50")
 		}
 	}
 	params := state.HandoffParams{
@@ -220,14 +220,14 @@ func (c *commandLine) handoff(args []string) error {
 			return err
 		}
 		if !found {
-			return errors.New("破棄できる進行中のハンドオフはありません")
+			return errors.New("No handoff is in progress to cancel")
 		}
 		if err := c.store.Update(func(tx *state.Tx) error {
-			return tx.HandoffCancel(id, app.MemoPrompt(active.Provider), time.Now())
+			return tx.HandoffCancel(id, app.MemoPrompt(active.Provider), app.LegacyMemoPrompt(active.Provider), time.Now())
 		}); err != nil {
 			return err
 		}
-		_, err := fmt.Fprintln(c.stderr, "ハンドオフを破棄しました")
+		_, err := fmt.Fprintln(c.stderr, "Handoff canceled")
 		return err
 	}
 	plan, err := app.BeginHandoff(c.store, id, params)
@@ -236,7 +236,7 @@ func (c *commandLine) handoff(args []string) error {
 	}
 	if plan.Kind == state.HandoffPlanAlready {
 		if !opts.flag("json") {
-			_, err := fmt.Fprintf(c.stderr, "既にハンドオフ済みです: %s（やり直すには --new）\n", plan.ChildID)
+			_, err := fmt.Fprintf(c.stderr, "Handoff already completed: %s (use --new to start another)\n", plan.ChildID)
 			return err
 		}
 		return c.read(func(tx *state.Tx) error {
@@ -271,7 +271,7 @@ func (c *commandLine) handoff(args []string) error {
 		return err
 	}
 	if result.MemoFailed {
-		fmt.Fprintf(c.stderr, "[shiori] 引き継ぎメモの作成に失敗したため、メモなしでパッケージを作成します: %s\n", result.MemoReason)
+		fmt.Fprintf(c.stderr, "[shiori] Could not create the handoff memo. Building the package without it: %s\n", result.MemoReason)
 	}
 	var generation uint64
 	if err := c.read(func(tx *state.Tx) error {
@@ -279,7 +279,7 @@ func (c *commandLine) handoff(args []string) error {
 		generation, err = tx.DraftGeneration(result.Child.ID)
 		return err
 	}); err != nil || generation == 0 {
-		return errors.New("子スレッドの下書き世代を取得できません")
+		return errors.New("Could not get the child thread's draft generation")
 	}
 	stop := c.heartbeat(result.Child.ID)
 	thread, err := app.ExecuteCLI(c.ctx, c.store, result.Child.ID, generation, c.warn)
@@ -302,7 +302,7 @@ func (c *commandLine) open() error {
 		return err
 	}
 	if c.store.FreshlyCreated() {
-		fmt.Fprintf(c.stderr, "[shiori] 新しい状態ディレクトリを作成しました: %s\n", c.store.Root())
+		fmt.Fprintf(c.stderr, "[shiori] Created a new state directory: %s\n", c.store.Root())
 	}
 	return c.reconcile()
 }
@@ -350,11 +350,11 @@ func (c *commandLine) migrate(args []string) error {
 		return err
 	}
 	if opts.help {
-		_, err := io.WriteString(c.out, "使い方: shiori migrate --from <バックアップ> --to <新ルート> [--json]\n")
+		_, err := io.WriteString(c.out, "Usage: shiori migrate --from <backup> --to <new-root> [--json]\n")
 		return err
 	}
 	if len(opts.args) != 0 {
-		return errors.New("余分な引数があります")
+		return errors.New("Unexpected arguments")
 	}
 	report, err := state.Migrate(opts.get("from"), opts.get("to"))
 	for _, note := range report.Notes {
@@ -366,7 +366,7 @@ func (c *commandLine) migrate(args []string) error {
 	if opts.flag("json") {
 		return c.json(report)
 	}
-	_, err = fmt.Fprintf(c.out, "移行完了: スレッド %d、ターン %d、プロジェクト %d、完了ログ %d、停止 %d\n",
+	_, err = fmt.Fprintf(c.out, "Migration complete: %d threads, %d turns, %d projects, %d completion log entries, %d stopped runs\n",
 		report.Threads, report.Turns, report.Projects, report.Completions, report.Stopped)
 	return err
 }
@@ -387,7 +387,7 @@ func (c *commandLine) draft(args []string, run bool) error {
 		return err
 	}
 	if len(opts.args) > 1 {
-		return errors.New("プロンプトは 1 つだけ指定してください")
+		return errors.New("Specify exactly one prompt")
 	}
 	var prompt string
 	if len(opts.args) == 0 || opts.args[0] == "-" {
@@ -405,10 +405,10 @@ func (c *commandLine) draft(args []string, run bool) error {
 		Fast:  opts.fast,
 	}
 	if opts.has("thread") && !domain.ValidThreadRef(input.ID) {
-		return errors.New("--thread の ID が不正です")
+		return errors.New("Invalid ID for --thread")
 	}
 	if opts.has("provider") && !domain.ValidProvider(input.Draft.Provider) {
-		return errors.New("--provider は codex|pi|agy|claude|cursor のいずれかを指定してください")
+		return errors.New("Choose codex, pi, agy, claude, or cursor for --provider")
 	}
 	if opts.has("model") {
 		model := opts.get("model")
@@ -455,7 +455,7 @@ func (c *commandLine) draft(args []string, run bool) error {
 			}
 		}
 		if input.Draft.Provider == "" {
-			return errors.New("--provider codex|pi|agy|claude|cursor を指定するか --thread を指定してください")
+			return errors.New("Specify --provider codex|pi|agy|claude|cursor or --thread")
 		}
 		var saveErr error
 		thread, generation, saveErr = tx.SaveDraft(input, time.Now())
@@ -528,7 +528,7 @@ func (c *commandLine) heartbeat(id string) func() {
 
 func (c *commandLine) runResult(thread domain.Thread, asJSON bool) error {
 	if len(thread.Turns) == 0 {
-		return errors.New("スレッドはまだ実行されていません")
+		return errors.New("The thread has not run yet")
 	}
 	turn := thread.Turns[len(thread.Turns)-1]
 	if asJSON {
@@ -549,7 +549,7 @@ func (c *commandLine) runResult(thread domain.Thread, asJSON bool) error {
 
 func formatTurnError(turn domain.Turn) error {
 	if turn.Status == "needs_permission" {
-		return errors.New("要承認: 許可が得られなかったため実行は完了していません")
+		return errors.New("Approval required: Permission was not granted and the run did not complete")
 	}
 	kind, message, resetAt := resolveTurnError(turn)
 	if turn.Status == "error" {
@@ -559,15 +559,15 @@ func formatTurnError(turn domain.Turn) error {
 			}
 			return fmt.Errorf("[%s] %s", kind, message)
 		}
-		return fmt.Errorf("スレッドは error (%s) で終了しました", kind)
+		return fmt.Errorf("the thread ended with an error (%s)", kind)
 	}
 	if message != "" {
 		return errors.New(message)
 	}
 	if kind != "" {
-		return fmt.Errorf("スレッドは %s (%s) で終了しました", turn.Status, kind)
+		return fmt.Errorf("the thread ended with status %s (%s)", turn.Status, kind)
 	}
-	return fmt.Errorf("スレッドは %s で終了しました", turn.Status)
+	return fmt.Errorf("the thread ended with status %s", turn.Status)
 }
 
 func resolveTurnError(turn domain.Turn) (domain.ErrorKind, string, string) {

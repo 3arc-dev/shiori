@@ -5,11 +5,11 @@ struct ThreadExecutionInfo: View {
     let thread: ThreadItem
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text("モデル: \(thread.model ?? "既定")")
-            Text("推論量: \(thread.effort?.rawValue ?? "既定")")
-            Text("権限: \(thread.permissionMode?.rawValue ?? "既定")")
+            Text("Model: \(thread.model ?? "Default")")
+            Text("Reasoning: \(thread.effort?.rawValue ?? "Default")")
+            Text("Permissions: \(thread.permissionMode?.rawValue ?? "Default")")
             if let queue = thread.queuedMessages, !queue.isEmpty {
-                Text("送信待ち (\(queue.count))").font(.headline)
+                Text("Queued Messages (\(queue.count))").font(.headline)
                 ForEach(queue) { Text($0.prompt).textSelection(.enabled) }
             }
         }.font(.footnote).foregroundStyle(.secondary)
@@ -24,9 +24,9 @@ struct QueueComposer: View {
     @State private var submitting = false
     var body: some View {
         VStack(alignment: .leading) {
-            TextField("次の指示を予約", text: $prompt, axis: .vertical)
+            TextField("Queue Next Message", text: $prompt, axis: .vertical)
                 .lineLimit(2...5).textFieldStyle(.roundedBorder).disabled(submitting)
-            Button(submitting ? "予約中…" : "次の指示を予約") {
+            Button(submitting ? "Queueing…" : "Queue Next Message") {
                 submitting = true
                 let submitted = prompt
                 Task {

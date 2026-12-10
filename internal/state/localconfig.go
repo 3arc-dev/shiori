@@ -16,7 +16,7 @@ func (s *Store) UpdateLocalConfig(update func(map[string]json.RawMessage) error)
 		path := filepath.Join(s.root, "local", "config.json")
 		config := map[string]json.RawMessage{}
 		if err := readJSON(path, &config, false); err != nil && !errors.Is(err, os.ErrNotExist) {
-			return fmt.Errorf("local/config.json の解析に失敗しました: %w", err)
+			return fmt.Errorf("Could not parse local/config.json: %w", err)
 		}
 		if config == nil {
 			config = map[string]json.RawMessage{}
@@ -41,13 +41,13 @@ func ReadDefaultPermissionModes(root string) (map[string]string, error) {
 		return modes, nil
 	}
 	if err != nil {
-		return nil, fmt.Errorf("既定の権限モード設定を読めません: %w", err)
+		return nil, fmt.Errorf("Could not read the default permission mode settings: %w", err)
 	}
 	var config struct {
 		DefaultPermissionModes map[string]string `json:"defaultPermissionModes"`
 	}
 	if err := json.Unmarshal(data, &config); err != nil {
-		return nil, fmt.Errorf("local/config.json の既定の権限モード設定を解析できません: %w", err)
+		return nil, fmt.Errorf("Could not parse the default permission mode settings in local/config.json: %w", err)
 	}
 	for provider, mode := range config.DefaultPermissionModes {
 		if domain.ValidDefaultPermissionMode(provider, mode) && mode != domain.DefaultPermissionMode(provider) {
@@ -63,16 +63,16 @@ func (s *Store) SaveDefaultPermissionModes(input map[string]string) (map[string]
 	normalized := map[string]string{}
 	for provider, mode := range input {
 		if !domain.ValidProvider(provider) {
-			return nil, domain.Invalid(fmt.Sprintf("不明なプロバイダです: %s", provider))
+			return nil, domain.Invalid(fmt.Sprintf("Unknown provider: %s", provider))
 		}
 		if mode == "" || mode == domain.DefaultPermissionMode(provider) {
 			continue
 		}
 		if domain.DangerousPermissionMode(mode) {
-			return nil, domain.Invalid(fmt.Sprintf("%s の危険モード (%s) は既定値に設定できません", provider, mode))
+			return nil, domain.Invalid(fmt.Sprintf("Cannot set unsafe permission mode %s as the default (%s)", provider, mode))
 		}
 		if !domain.ValidDefaultPermissionMode(provider, mode) {
-			return nil, domain.Invalid(fmt.Sprintf("%s の既定の権限モードが不正です: %s", provider, mode))
+			return nil, domain.Invalid(fmt.Sprintf("Invalid default permission mode for %s: %s", provider, mode))
 		}
 		normalized[provider] = mode
 	}
@@ -145,7 +145,7 @@ func (s *Store) SetRemoteProjectInherit(id string, allow bool) error {
 			}
 		}
 		if !found {
-			return domain.NotFound("登録済みプロジェクトが見つかりません")
+			return domain.NotFound("Registered project not found")
 		}
 		entries := map[string]json.RawMessage{}
 		if raw, ok := config["remoteProjects"]; ok {

@@ -9,9 +9,9 @@ import (
 	"github.com/3arc-dev/shiori/internal/domain"
 )
 
-const disabledMessage = "agy \u306f\u73fe\u5728\u7121\u52b9\u5316\u3055\u308c\u3066\u3044\u307e\u3059"
+const disabledMessage = "agy is currently disabled"
 
-// 既定（無効化あり）でも codex の下書き・実行は影響を受けないことを先に確かめる。
+// Verify first that disabling another provider leaves codex drafting and running available.
 func TestDisabledProviderKeepsOtherProvidersWorking(t *testing.T) {
 	s := newTestStore(t)
 	id, generation := makeDraft(t, s, "codex")
@@ -28,11 +28,11 @@ func TestDisabledProviderKeepsOtherProvidersWorking(t *testing.T) {
 
 func TestDisabledProviderRejectsLaunchAndDraft(t *testing.T) {
 	s := newTestStore(t)
-	// 既定は無効化なしなので、ここで明示的に agy を無効化する。
+	// Disable agy explicitly because the default enables all providers.
 	previous := domain.DisabledProviders
 	domain.DisabledProviders = []string{"agy"}
 	t.Cleanup(func() { domain.DisabledProviders = previous })
-	// 無効化されたプロバイダの下書きは新規作成できない。
+	// Reject new drafts for a disabled provider.
 	update(t, s, func(tx *Tx) error {
 		_, _, err := tx.SaveDraft(DraftInput{
 			Draft: domain.Draft{Prompt: "hello", Provider: "agy"}, Cwd: s.root,
@@ -43,7 +43,7 @@ func TestDisabledProviderRejectsLaunchAndDraft(t *testing.T) {
 		return nil
 	})
 
-	// 無効化前に存在していた agy スレッドは閲覧できるが、CLI・UI どちらの起動も拒否される。
+	// Existing agy threads remain readable. Both the CLI and UI must reject new runs.
 	enableAllProvidersForTest(t)
 	id, generation := makeDraft(t, s, "agy")
 	domain.DisabledProviders = []string{"agy"}

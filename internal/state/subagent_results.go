@@ -96,7 +96,7 @@ func (tx *Tx) recoverDeferredSubagentResults() error {
 		if err != nil || !domain.ValidID(result.ParentID) || result.Message.ID != id ||
 			!domain.ValidTime(result.Message.CreatedAt) || strings.TrimSpace(result.Message.Prompt) == "" ||
 			len(result.Message.Attachments) != 0 {
-			failures = append(failures, fmt.Errorf("保留中の委任結果 %s が不正です", id))
+			failures = append(failures, fmt.Errorf("Invalid pending subsession result %s", id))
 			continue
 		}
 		results = append(results, result)

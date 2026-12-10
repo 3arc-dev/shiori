@@ -22,12 +22,12 @@ struct PermissionApprovalItem: Identifiable, Equatable, Sendable {
         var badges: [String] = []
         if let appName {
             if let bundleId, bundleId != appName {
-                badges.append("アプリ: \(appName) (\(bundleId))")
+                badges.append("App: \(appName) (\(bundleId))")
             } else {
-                badges.append("アプリ: \(appName)")
+                badges.append("App: \(appName)")
             }
         } else if let bundleId {
-            badges.append("アプリ: \(bundleId)")
+            badges.append("App: \(bundleId)")
         }
         if let serverName {
             badges.append("MCP: \(serverName)")
@@ -62,16 +62,16 @@ enum PermissionApprovalState: Equatable, Sendable {
         connection: AppStore.Connection
     ) -> PermissionApprovalState {
         if detail.thread.readOnly || detail.thread.isArchived {
-            return .unavailable("閲覧専用のため回答できません。")
+            return .unavailable("This thread is read-only.")
         }
         if detail.thread.canAnswerPermission != true {
             if detail.thread.executionOwner == "cli" {
-                return .unavailable("PC の CLI で実行中のため、iPhone からは回答できません。")
+                return .unavailable("Answer this request on the computer running the CLI.")
             }
-            return .unavailable("この端末からは回答できません。PC で確認してください。")
+            return .unavailable("Answer this request on your computer.")
         }
         guard let turn = detail.turns.last else {
-            return .unavailable("承認リクエストを取得できません。再読込してください。")
+            return .unavailable("Could not load the approval request. Refresh to try again.")
         }
         let items = turn.events.compactMap { event -> PermissionApprovalItem? in
             guard event.type == "permission",
@@ -80,7 +80,7 @@ enum PermissionApprovalState: Equatable, Sendable {
                   let requestID = event.requestId, !requestID.isEmpty else {
                 return nil
             }
-            let title = normalized(event.title) ?? "権限リクエスト"
+            let title = normalized(event.title) ?? "Permission Request"
             return PermissionApprovalItem(
                 turnID: turn.id,
                 requestID: requestID,
@@ -92,14 +92,14 @@ enum PermissionApprovalState: Equatable, Sendable {
             )
         }
         guard !items.isEmpty else {
-            return .unavailable("承認リクエストを取得できません。再読込してください。")
+            return .unavailable("Could not load the approval request. Refresh to try again.")
         }
         let blockedReason: String? = switch connection {
         case .online: nil
-        case .offline: "オフラインのため回答できません。接続を確認してください。"
-        case .connecting: "接続中のため回答できません。"
-        case .unauthorized: "再認証が必要なため回答できません。"
-        case .unpaired: "Mac と未接続のため回答できません。"
+        case .offline: "You're offline. Check your connection before answering."
+        case .connecting: "Wait for the connection before answering."
+        case .unauthorized: "Pair this device again before answering."
+        case .unpaired: "Connect to your Mac before answering."
         }
         return .pending(items, blockedReason: blockedReason)
     }
@@ -140,7 +140,7 @@ struct PermissionApprovalCard: View {
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                 if detail.thread.canAnswerPermission == true, !detail.thread.readOnly, !detail.thread.isArchived {
-                    Button("再読込") {
+                    Button("Refresh") {
                         Task { await onRefresh() }
                     }
                     .buttonStyle(.bordered)
@@ -154,7 +154,7 @@ struct PermissionApprovalCard: View {
                     HStack(spacing: 8) {
                         ProgressView()
                             .controlSize(.small)
-                        Text("回答を送信中…")
+                        Text("Sending response…")
                             .font(.footnote)
                             .foregroundStyle(.secondary)
                     }
@@ -191,11 +191,11 @@ struct PermissionApprovalCard: View {
 
     private func header(count: Int?) -> some View {
         HStack(spacing: 8) {
-            Label("承認待ち", systemImage: "hand.raised.fill")
+            Label("Awaiting Approval", systemImage: "hand.raised.fill")
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(.orange)
             if let count {
-                Text("\(count)件")
+                Text("\(count) requests")
                     .font(.caption.weight(.semibold))
                     .padding(.horizontal, 8)
                     .padding(.vertical, 2)
@@ -215,7 +215,7 @@ struct PermissionApprovalCard: View {
     ) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             if let index {
-                Text("リクエスト \(index) / \(total)")
+                Text("Request \(index) of \(total)")
                     .font(.caption.weight(.medium))
                     .foregroundStyle(.secondary)
             }
@@ -240,7 +240,7 @@ struct PermissionApprovalCard: View {
             .frame(maxHeight: total == 1 ? 130 : 96)
 
             if item.options.isEmpty {
-                Text("選択肢が取得できないため PC で確認してください。")
+                Text("Review this request on your computer to see the available choices.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             } else {

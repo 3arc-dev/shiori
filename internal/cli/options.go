@@ -54,13 +54,13 @@ func parse(args []string, permittedValues, permittedFlags string) (options, erro
 			if !assigned {
 				index++
 				if index >= len(args) || strings.HasPrefix(args[index], "--") {
-					return result, fmt.Errorf("%s の値を指定してください", arg)
+					return result, fmt.Errorf("specify a value for %s", arg)
 				}
 				value = args[index]
 			}
 			result.values[key] = append(result.values[key], value)
 		default:
-			return result, fmt.Errorf("不明なオプション: %s", arg)
+			return result, fmt.Errorf("unknown option: %s", arg)
 		}
 	}
 	return result, nil

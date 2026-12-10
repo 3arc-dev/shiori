@@ -5,13 +5,14 @@ import XCTest
 
 final class RenameThreadTests: XCTestCase {
     func testNormalizeTitleHandlesWhitespaceNewlinesAndMaxLength() {
-        XCTAssertEqual(ThreadItem.normalizeTitle("  セッション名  "), "セッション名")
-        XCTAssertEqual(ThreadItem.normalizeTitle("1行目\r\n2行目\n3行目\t4列目"), "1行目 2行目 3行目 4列目")
+        let japaneseTitle = "\u{30BB}\u{30C3}\u{30B7}\u{30E7}\u{30F3}\u{540D}"
+        XCTAssertEqual(ThreadItem.normalizeTitle("  \(japaneseTitle)  "), japaneseTitle)
+        XCTAssertEqual(ThreadItem.normalizeTitle("1\u{884C}\u{76EE}\r\n2\u{884C}\u{76EE}\n3\u{884C}\u{76EE}\t4\u{5217}\u{76EE}"), "1\u{884C}\u{76EE} 2\u{884C}\u{76EE} 3\u{884C}\u{76EE} 4\u{5217}\u{76EE}")
         XCTAssertEqual(ThreadItem.normalizeTitle("   \n\t  "), "")
 
-        let overLimit = String(repeating: "あ", count: 95)
+        let overLimit = String(repeating: "\u{3042}", count: 95)
         XCTAssertEqual(ThreadItem.trimmedTitleLength(overLimit), 95)
-        XCTAssertEqual(ThreadItem.normalizeTitle(overLimit), String(repeating: "あ", count: ThreadItem.maxTitleLength))
+        XCTAssertEqual(ThreadItem.normalizeTitle(overLimit), String(repeating: "\u{3042}", count: ThreadItem.maxTitleLength))
     }
 
     @MainActor
@@ -20,7 +21,7 @@ final class RenameThreadTests: XCTestCase {
         let thread = ThreadItem(
             id: "11111111-1111-4111-8111-111111111111",
             shortId: "11",
-            title: "元のタイトル",
+            title: "Original title",
             provider: .codex,
             cwd: "/tmp",
             createdAt: "2026-12-03T00:00:00.000Z",
@@ -33,11 +34,14 @@ final class RenameThreadTests: XCTestCase {
 
         let blankErr = await store.renameThread(id: thread.id, title: "   \n ")
         XCTAssertNotNil(blankErr)
-        XCTAssertEqual(store.selectedThread?.title, "元のタイトル")
+        XCTAssertEqual(store.selectedThread?.title, "Original title")
 
-        let okErr = await store.renameThread(id: thread.id, title: "  新しいセッション名\n詳細  ")
+        let japaneseTitle = "\u{65B0}\u{3057}\u{3044}\u{30BB}\u{30C3}\u{30B7}\u{30E7}\u{30F3}\u{540D}"
+        let titleDetails = "\u{8A73}\u{7D30}"
+        let okErr = await store.renameThread(id: thread.id, title: "  \(japaneseTitle)\n\(titleDetails)  ")
         XCTAssertNil(okErr)
-        XCTAssertEqual(store.selectedThread?.title, "新しいセッション名 詳細")
-        XCTAssertEqual(store.threads.first?.title, "新しいセッション名 詳細")
+        let expectedTitle = "\(japaneseTitle) \(titleDetails)"
+        XCTAssertEqual(store.selectedThread?.title, expectedTitle)
+        XCTAssertEqual(store.threads.first?.title, expectedTitle)
     }
 }

@@ -23,7 +23,7 @@ func TestPermissionTitle(t *testing.T) {
 		want     string
 	}{
 		{
-			name: "edit_file shows 編集 prefix",
+			name: "edit_file shows Edit prefix",
 			tool: map[string]any{
 				"title": "File internal/domain/types.go",
 				"rawInput": map[string]any{
@@ -32,10 +32,10 @@ func TestPermissionTitle(t *testing.T) {
 					"Replacement": "new",
 				},
 			},
-			want: "編集: internal/domain/types.go",
+			want: "Edit: internal/domain/types.go",
 		},
 		{
-			name: "write_file shows 作成 prefix",
+			name: "write_file shows Create prefix",
 			tool: map[string]any{
 				"title": "File internal/provider/classify.go",
 				"rawInput": map[string]any{
@@ -44,10 +44,10 @@ func TestPermissionTitle(t *testing.T) {
 					"Overwrite": true,
 				},
 			},
-			want: "作成: internal/provider/classify.go",
+			want: "Create: internal/provider/classify.go",
 		},
 		{
-			name: "write_file with Append shows 編集 prefix",
+			name: "write_file with Append shows Edit prefix",
 			tool: map[string]any{
 				"title": "File notes.md",
 				"rawInput": map[string]any{
@@ -56,10 +56,10 @@ func TestPermissionTitle(t *testing.T) {
 					"Append":  true,
 				},
 			},
-			want: "編集: notes.md",
+			want: "Edit: notes.md",
 		},
 		{
-			name: "read_file with line range shows 読み取り prefix",
+			name: "read_file with line range shows Read prefix",
 			tool: map[string]any{
 				"title": "File ../../../../.cargo/registry/src/platform.rs",
 				"rawInput": map[string]any{
@@ -68,31 +68,31 @@ func TestPermissionTitle(t *testing.T) {
 					"EndLine":   float64(50),
 				},
 			},
-			want: "読み取り: ../../../../.cargo/registry/src/platform.rs",
+			want: "Read: ../../../../.cargo/registry/src/platform.rs",
 		},
 		{
-			name: "read_file with Path only shows 読み取り prefix",
+			name: "read_file with Path only shows Read prefix",
 			tool: map[string]any{
 				"title":    "File README.md",
 				"rawInput": map[string]any{"Path": "/repo/README.md"},
 			},
-			want: "読み取り: README.md",
+			want: "Read: README.md",
 		},
 		{
-			name: "kind edit without rawInput shows 編集 prefix",
+			name: "kind edit without rawInput shows Edit prefix",
 			tool: map[string]any{
 				"title": "File foo.go",
 				"kind":  "edit",
 			},
-			want: "編集: foo.go",
+			want: "Edit: foo.go",
 		},
 		{
-			name: "kind read without rawInput shows 読み取り prefix",
+			name: "kind read without rawInput shows Read prefix",
 			tool: map[string]any{
 				"title": "File foo.go",
 				"kind":  "read",
 			},
-			want: "読み取り: foo.go",
+			want: "Read: foo.go",
 		},
 		{
 			name: "command title is unchanged",
@@ -111,7 +111,7 @@ func TestPermissionTitle(t *testing.T) {
 		{
 			name: "default title when both are empty",
 			tool: map[string]any{},
-			want: "権限リクエスト",
+			want: "Permission request",
 		},
 	}
 	for _, tc := range cases {
@@ -269,7 +269,7 @@ func TestACPToolCallMergeFlushReplayAndImmutability(t *testing.T) {
 	// Interleave a text event after tc-1 so we can verify first-seen ordering across flush.
 	turn.update(map[string]any{
 		"sessionUpdate": "agent_message_chunk",
-		"content":       map[string]any{"type": "text", "text": "編集中です"},
+		"content":       map[string]any{"type": "text", "text": "Editing the file"},
 	}, "")
 
 	// 2. Partial tool_call_update with status only (title & rawInput omitted).

@@ -32,7 +32,7 @@ func permissionSocketPath(root, threadID string) (string, error) {
 	}
 	path := filepath.Join(root, "local", "run", threadID+".sock")
 	if len(path) >= len(unix.RawSockaddrUnix{}.Path) {
-		return "", errors.New("承認ソケットのパスが長すぎます。SHIORI_STATE_DIR に短いパスを指定してください")
+		return "", errors.New("Approval socket path is too long. Set SHIORI_STATE_DIR to a shorter path")
 	}
 	return path, nil
 }
@@ -65,7 +65,7 @@ func StartPermissionSocket(ctx context.Context, root, threadID, turnID string, a
 	methods := socketapi.Methods{"permission.answer": func(ctx context.Context, raw json.RawMessage) (any, *socketapi.Error) {
 		var p permissionSocketParams
 		if err := json.Unmarshal(raw, &p); err != nil || p.ThreadID != threadID || p.TurnID != turnID || p.RequestID == "" || len(p.RequestID) > 256 || p.OptionID == "" || len(p.OptionID) > 256 {
-			return nil, &socketapi.Error{Code: "invalid_params", Message: "権限の選択肢が不正です"}
+			return nil, &socketapi.Error{Code: "invalid_params", Message: "Invalid permission option"}
 		}
 		if err := answer(ctx, p.RequestID, p.OptionID); err != nil {
 			code := "internal"
@@ -88,23 +88,23 @@ func startRunSocket(ctx context.Context, path string, methods socketapi.Methods)
 	}
 	info, err := os.Lstat(dir)
 	if err != nil || !info.IsDir() || !validOwned(info, 0700) {
-		return nil, errors.New("承認ソケットの親ディレクトリが不正です")
+		return nil, errors.New("Invalid approval socket parent directory")
 	}
 	if old, err := os.Lstat(path); err == nil {
 		if old.Mode()&os.ModeSocket == 0 || !validOwned(old, 0600) {
-			return nil, errors.New("既存の承認ソケットが不正です")
+			return nil, errors.New("Invalid existing approval socket")
 		}
 		conn, dialErr := net.DialTimeout("unix", path, time.Second)
 		if dialErr == nil {
 			conn.Close()
-			return nil, errors.New("承認ソケットは既に使用中です")
+			return nil, errors.New("Approval socket is already in use")
 		}
 		if !errors.Is(dialErr, unix.ECONNREFUSED) {
 			return nil, dialErr
 		}
 		current, statErr := os.Lstat(path)
 		if statErr != nil || !os.SameFile(old, current) {
-			return nil, errors.New("承認ソケットが変更されました")
+			return nil, errors.New("Approval socket changed")
 		}
 		if err := os.Remove(path); err != nil {
 			return nil, err
@@ -153,10 +153,10 @@ func AnswerPermissionSocket(ctx context.Context, root, threadID, turnID, request
 func callRunSocket(ctx context.Context, path, method string, params any) error {
 	info, err := os.Lstat(path)
 	if err != nil {
-		return fmt.Errorf("回答可能な実行がありません: %w", err)
+		return fmt.Errorf("No active run can receive a response: %w", err)
 	}
 	if info.Mode()&os.ModeSocket == 0 || !validOwned(info, 0600) {
-		return errors.New("承認ソケットが不正です")
+		return errors.New("Invalid approval socket")
 	}
 	conn, err := (&net.Dialer{}).DialContext(ctx, "unix", path)
 	if err != nil {
@@ -165,7 +165,7 @@ func callRunSocket(ctx context.Context, path, method string, params any) error {
 	defer conn.Close()
 	unixConn, ok := conn.(*net.UnixConn)
 	if !ok {
-		return errors.New("承認ソケットの接続が不正です")
+		return errors.New("Invalid approval socket connection")
 	}
 	raw, err := unixConn.SyscallConn()
 	if err != nil {
@@ -201,14 +201,14 @@ func callRunSocket(ctx context.Context, path, method string, params any) error {
 		} else if deadline, ok := ctx.Deadline(); ok && !time.Now().Before(deadline) && errors.Is(err, os.ErrDeadlineExceeded) {
 			err = context.DeadlineExceeded
 		}
-		label := "承認"
+		label := "approval"
 		switch method {
 		case "run.stop":
-			label = "停止"
+			label = "stop"
 		case "run.steer":
-			label = "反映"
+			label = "steer"
 		}
-		return fmt.Errorf("%sの処理結果を確認できません。再送せずスレッドの状態を確認してください: %w", label, err)
+		return fmt.Errorf("Could not confirm the result of the %s request. Check the thread status before retrying: %w", label, err)
 	}
 	written, err := buffers.WriteTo(conn)
 	if err != nil {
@@ -225,7 +225,7 @@ func callRunSocket(ctx context.Context, path, method string, params any) error {
 	}
 	n := binary.BigEndian.Uint32(header[:])
 	if n == 0 || n > socketapi.ResponseLimit {
-		return unknown(errors.New("承認への応答が不正です"))
+		return unknown(errors.New("Invalid response from the approval socket"))
 	}
 	data := make([]byte, n)
 	if _, err := io.ReadFull(conn, data); err != nil {
@@ -237,7 +237,7 @@ func callRunSocket(ctx context.Context, path, method string, params any) error {
 		Error   *socketapi.Error `json:"error"`
 	}
 	if json.Unmarshal(data, &response) != nil || response.Version != 1 || response.ID != 1 {
-		return unknown(errors.New("承認への応答が不正です"))
+		return unknown(errors.New("Invalid response from the approval socket"))
 	}
 	if response.Error != nil {
 		return response.Error

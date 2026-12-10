@@ -13,13 +13,13 @@ import (
 	"github.com/3arc-dev/shiori/internal/runner"
 )
 
-// 異常終了からの自動再開・手動再開状態（local/crash-recovery/ 配下のローカル専用ファイル）。
-// 履歴（history/）にも localThread のスキーマにも触れない。
+// Store automatic and manual crash recovery state in local files under local/crash-recovery/.
+// The history and localThread schemas are independent of these records.
 
 const (
 	crashRecoveryVersion        = 1
 	DefaultCrashAutoResumeLimit = 2
-	CrashResumePrompt           = "前回の作業中に shiori が異常終了し、処理が途中で中断されました。作業ディレクトリの現在の状態を確認し、重複実行や破損に注意しながら前回の作業の続きを再開してください。"
+	CrashResumePrompt           = "Shiori exited unexpectedly and interrupted the previous task. Check the current state of the working directory, then resume the task, taking care to avoid duplicate work or damage."
 )
 
 type crashRecoveryFile struct {
@@ -50,14 +50,14 @@ func (tx *Tx) readCrashRecoveryRaw(id string) (*domain.CrashRecovery, error) {
 		return nil, nil
 	}
 	if err != nil || file.Version != crashRecoveryVersion {
-		return nil, fmt.Errorf("スレッド %s の異常終了再開記録が不正です", id)
+		return nil, fmt.Errorf("Invalid crash recovery record for thread %s", id)
 	}
 	rec := file.Recovery
 	if !domain.ValidID(rec.OriginTurnID) || !domain.ValidID(rec.InterruptedTurnID) ||
 		(rec.ResumeTurnID != "" && !domain.ValidID(rec.ResumeTurnID)) ||
 		!validCrashRecoveryStatus(rec.Status) || rec.Attempts < 0 || rec.MaxAttempts < 1 ||
 		!domain.ValidTime(rec.UpdatedAt) {
-		return nil, fmt.Errorf("スレッド %s の異常終了再開記録が不正です", id)
+		return nil, fmt.Errorf("Invalid crash recovery record for thread %s", id)
 	}
 	return &rec, nil
 }
@@ -128,11 +128,11 @@ func (tx *Tx) recordCrashInterruption(id, turnID string, prev *domain.CrashRecov
 	case wasWaitingPermission:
 		rec.Status = domain.CrashRecoveryStatusManualRequired
 		rec.Reason = "waiting_permission"
-		rec.Error = "権限確認待ち中に shiori が異常終了したため、自動再開を保留しました。"
+		rec.Error = "Automatic resume was paused because Shiori exited while waiting for approval."
 	case attempts >= maxAttempts:
 		rec.Status = domain.CrashRecoveryStatusManualRequired
 		rec.Reason = "retry_limit"
-		rec.Error = fmt.Sprintf("自動再開の上限（%d回）に達したため停止しました。", maxAttempts)
+		rec.Error = fmt.Sprintf("Automatic resume stopped after reaching the limit of %d attempts.", maxAttempts)
 	}
 	return tx.saveCrashRecovery(id, rec)
 }
@@ -140,7 +140,7 @@ func (tx *Tx) recordCrashInterruption(id, turnID string, prev *domain.CrashRecov
 // CrashRecovery returns the validated crash recovery state for a thread.
 func (tx *Tx) CrashRecovery(id string) (*domain.CrashRecovery, error) {
 	if !domain.ValidID(id) {
-		return nil, domain.Invalid("スレッド ID が不正です")
+		return nil, domain.Invalid("Invalid thread ID")
 	}
 	return tx.crashRecovery(id)
 }

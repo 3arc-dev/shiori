@@ -24,7 +24,7 @@ func (c *commandLine) subsession(args []string) error {
 	case "wait":
 		return c.waitSubsessions(args[1:])
 	default:
-		return fmt.Errorf("不明な subsession サブコマンド: %s", args[0])
+		return fmt.Errorf("unknown subsession subcommand: %s", args[0])
 	}
 }
 
@@ -39,10 +39,10 @@ func (c *commandLine) spawnSubsession(args []string) error {
 	}
 	parent := opts.get("parent")
 	if !domain.ValidThreadRef(parent) {
-		return errors.New("--parent に有効な親スレッド ID を指定してください")
+		return errors.New("Specify a valid parent thread ID with --parent")
 	}
 	if len(opts.args) > 1 {
-		return errors.New("プロンプトは 1 つだけ指定してください")
+		return errors.New("Specify exactly one prompt")
 	}
 	request := state.SubagentRequest{
 		RequestID: opts.get("request-id"), Provider: opts.get("provider"),
@@ -96,13 +96,13 @@ func (c *commandLine) waitSubsessions(args []string) error {
 		return err
 	}
 	if len(opts.args) < 1 || len(opts.args) > app.MaxSubsessionWaitIDs {
-		return fmt.Errorf("サブセッション ID を 1〜%d 件指定してください", app.MaxSubsessionWaitIDs)
+		return fmt.Errorf("Specify 1 to %d subsession IDs", app.MaxSubsessionWaitIDs)
 	}
 	timeout := app.DefaultSubsessionWaitSecs
 	if opts.has("timeout") {
 		timeout, err = strconv.Atoi(opts.get("timeout"))
 		if err != nil || timeout < 0 || timeout > app.MaxSubsessionWaitSecs {
-			return fmt.Errorf("--timeout は 0〜%d の整数を指定してください", app.MaxSubsessionWaitSecs)
+			return fmt.Errorf("--timeout must be an integer from 0 to %d", app.MaxSubsessionWaitSecs)
 		}
 	}
 	if err := c.open(); err != nil {
@@ -120,11 +120,11 @@ func (c *commandLine) waitSubsessions(args []string) error {
 			if record == nil {
 				id, err = tx.ResolveThreadID(ref)
 				if err != nil {
-					return fmt.Errorf("サブセッション %s: %w", ref, err)
+					return fmt.Errorf("subsession %s: %w", ref, err)
 				}
 			}
 			if seen[id] {
-				return fmt.Errorf("サブセッション ID が重複しています: %s", ref)
+				return fmt.Errorf("duplicate subsession ID: %s", ref)
 			}
 			seen[id] = true
 			ids = append(ids, id)

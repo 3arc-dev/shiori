@@ -166,21 +166,21 @@ func TestFreshRootWarningIsPrintedOnceAndSuppressedAfterMigrate(t *testing.T) {
 	if err != nil || strings.TrimSpace(out) != "[]" {
 		t.Fatalf("fresh list should still return []: %q %v %s", out, err, diag)
 	}
-	if !strings.Contains(diag, "新しい状態ディレクトリを作成しました: "+stateDir) {
+	if !strings.Contains(diag, "Created a new state directory: "+stateDir) {
 		t.Fatalf("first open should warn about the fresh root: %s", diag)
 	}
 	_, diag, err = run("list", "--json")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(diag, "新しい状態ディレクトリ") {
+	if strings.Contains(diag, "Created a new state directory") {
 		t.Fatalf("second open must not warn again: %s", diag)
 	}
 
 	// migrate --to creates a complete root, so opening it later never warns.
 	from := t.TempDir()
 	cwd := t.TempDir()
-	legacy := domain.Thread{ID: "legacy-thread-1", Title: "移行元", Provider: "codex",
+	legacy := domain.Thread{ID: "legacy-thread-1", Title: "Source thread", Provider: "codex",
 		Cwd: cwd, CreatedAt: "2026-01-01T00:00:00.000Z", UpdatedAt: "2026-01-01T00:05:00.000Z",
 		Status: "idle", PermissionMode: "read_only", Turns: []domain.Turn{}}
 	data, marshalErr := json.Marshal(legacy)
@@ -198,7 +198,7 @@ func TestFreshRootWarningIsPrintedOnceAndSuppressedAfterMigrate(t *testing.T) {
 	if err != nil {
 		t.Fatalf("migrate failed: %v %s", err, diag)
 	}
-	if strings.Contains(diag, "新しい状態ディレクトリ") {
+	if strings.Contains(diag, "Created a new state directory") {
 		t.Fatalf("migrate must not emit the fresh-root warning: %s", diag)
 	}
 	t.Setenv("SHIORI_STATE_DIR", to)
@@ -209,7 +209,7 @@ func TestFreshRootWarningIsPrintedOnceAndSuppressedAfterMigrate(t *testing.T) {
 	if !strings.Contains(out, legacy.ID) {
 		t.Fatalf("migrated thread is missing from list: %s", out)
 	}
-	if strings.Contains(diag, "新しい状態ディレクトリ") {
+	if strings.Contains(diag, "Created a new state directory") {
 		t.Fatalf("opening a migrated root must not warn: %s", diag)
 	}
 }
@@ -230,7 +230,7 @@ func TestOpenReturnsReconciliationError(t *testing.T) {
 }
 
 func TestAgyIsDisabledForEveryCLIEntry(t *testing.T) {
-	// 既定は無効化なしなので、ここで明示的に agy を無効化する。
+	// Disable agy explicitly for this test.
 	previous := domain.DisabledProviders
 	domain.DisabledProviders = []string{"agy"}
 	t.Cleanup(func() { domain.DisabledProviders = previous })
@@ -255,14 +255,14 @@ func TestAgyIsDisabledForEveryCLIEntry(t *testing.T) {
 		{"run", "-b", "--json", "--provider=agy", "--cwd", root, "worker"},
 	} {
 		err := run(args...)
-		if err == nil || !strings.Contains(err.Error(), "agy は現在無効化されています") {
+		if err == nil || !strings.Contains(err.Error(), "agy is currently disabled") {
 			t.Fatalf("expected disabled rejection for %v, got %v", args, err)
 		}
 	}
 	if err := run("_provider-child", "agy"); err == nil {
 		t.Fatal("internal child accepted agy")
 	}
-	if err := run("_agy-child"); err == nil || !strings.Contains(err.Error(), "agy は現在無効化されています") {
+	if err := run("_agy-child"); err == nil || !strings.Contains(err.Error(), "agy is currently disabled") {
 		t.Fatalf("expected disabled rejection for the ACP child, got %v", err)
 	}
 	if _, err := os.Stat(marker); !os.IsNotExist(err) {
@@ -373,15 +373,15 @@ func TestRPCErrorClassification(t *testing.T) {
 		err  error
 		want string
 	}{
-		{"invalid", domain.Invalid("不正な入力"), "invalid_params"},
+		{"invalid", domain.Invalid("Invalid input"), "invalid_params"},
 		{"conflict", domain.ErrConflict, "conflict"},
 		{"read_only", domain.ErrReadOnly, "read_only"},
-		{"not_found", domain.NotFound("プロジェクトが見つかりません"), "not_found"},
+		{"not_found", domain.NotFound("Project not found"), "not_found"},
 		{"capacity", app.ErrCapacity, "capacity"},
 		{"unavailable", app.ErrUnavailable, "unavailable"},
 		{"storage", domain.ErrStorage, "internal"},
 		{"io_error", os.ErrPermission, "internal"},
-		{"damaged_history", errors.New("自マシンの履歴の書き込みを停止しました: 欠番"), "internal"},
+		{"damaged_history", errors.New("stopped writing local history: sequence number gap"), "internal"},
 		{"canceled", context.Canceled, "internal"},
 	}
 	for _, tc := range cases {
@@ -396,13 +396,13 @@ func TestRPCErrorClassification(t *testing.T) {
 
 func TestTurnDisplayBodyShowsPendingPermission(t *testing.T) {
 	turn := domain.Turn{Status: "running", Events: []domain.Event{
-		{"type": "text", "text": "処理中"},
+		{"type": "text", "text": "Working"},
 		{"type": "permission", "requestId": "request-1", "title": "Test App (dev.example.test)", "options": []any{
-			map[string]any{"optionId": "accept", "name": "許可"}, map[string]any{"optionId": "decline", "name": "拒否"},
+			map[string]any{"optionId": "accept", "name": "Allow"}, map[string]any{"optionId": "decline", "name": "Decline"},
 		}},
 	}}
 	got := turnDisplayBody(turn)
-	for _, text := range []string{"処理中", "request-1", "Test App", "dev.example.test", "accept: 許可", "decline: 拒否"} {
+	for _, text := range []string{"Working", "request-1", "Test App", "dev.example.test", "accept: Allow", "decline: Decline"} {
 		if !strings.Contains(got, text) {
 			t.Errorf("missing %q in %q", text, got)
 		}
@@ -435,7 +435,7 @@ func TestAnswerPermissionThroughLiveSocket(t *testing.T) {
 	}
 	if err := store.Update(func(tx *state.Tx) error {
 		return tx.SaveOutput(thread.ID, started.Run.ID, []state.Event{{ID: "permission-1", Value: domain.Event{
-			"type": "permission", "requestId": "request-1", "title": "Test App (dev.example.test)", "options": []any{map[string]any{"optionId": "accept", "name": "許可"}},
+			"type": "permission", "requestId": "request-1", "title": "Test App (dev.example.test)", "options": []any{map[string]any{"optionId": "accept", "name": "Allow"}},
 		}}}, nil, nil, time.Now())
 	}); err != nil {
 		t.Fatal(err)
@@ -467,10 +467,10 @@ func TestAnswerPermissionThroughLiveSocket(t *testing.T) {
 
 func TestNeedsPermissionShowsTerminalReason(t *testing.T) {
 	turn := domain.Turn{Status: "needs_permission"}
-	if got := turnDisplayBody(turn); !strings.Contains(got, "要承認") {
+	if got := turnDisplayBody(turn); !strings.Contains(got, "Approval required") {
 		t.Fatalf("show: %q", got)
 	}
-	if got := formatTurnError(turn); got == nil || !strings.Contains(got.Error(), "要承認") {
+	if got := formatTurnError(turn); got == nil || !strings.Contains(got.Error(), "Approval required") {
 		t.Fatalf("run: %v", got)
 	}
 }

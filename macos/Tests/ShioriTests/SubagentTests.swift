@@ -230,10 +230,10 @@ final class SubagentTests: XCTestCase {
 
     @MainActor
     func testFailedLaunchLinkRendersErrorAndReasonWithoutChild() throws {
-        let data = Data(#"{"threadId":"missing-child","parentTurnId":"origin-turn","launchStatus":"failed","error":"ワーカーを起動できません: executable not found","requestId":"spawn-failed"}"#.utf8)
+        let data = Data(#"{"threadId":"missing-child","parentTurnId":"origin-turn","launchStatus":"failed","error":"Could not launch worker: executable not found","requestId":"spawn-failed"}"#.utf8)
         let link = try JSONDecoder().decode(SubagentLink.self, from: data)
         XCTAssertEqual(link.launchStatus, "failed")
-        XCTAssertEqual(link.error, "ワーカーを起動できません: executable not found")
+        XCTAssertEqual(link.error, "Could not launch worker: executable not found")
         XCTAssertEqual(link.requestId, "spawn-failed")
         XCTAssertEqual(try JSONDecoder().decode(SubagentLink.self, from: JSONEncoder().encode(link)), link)
 

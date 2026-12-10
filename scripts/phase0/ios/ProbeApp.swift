@@ -15,7 +15,7 @@ struct ProbeApp: App {
 
 @MainActor
 private final class Probe: ObservableObject {
-    @Published private(set) var status = "TLS を検証中"
+    @Published private(set) var status = "Checking TLS…"
 
     func run() async {
         let result = await runProbe(arguments: Array(CommandLine.arguments.dropFirst()))

@@ -21,13 +21,13 @@ func TestCommandLoopGuardTriggersOnRepeatedCommand(t *testing.T) {
 	cmd := "xcodebuild -scheme Shiori build 2>&1 | tail -4"
 	for i := 1; i <= 10; i++ {
 		key := fmt.Sprintf("pi:call-%d", i)
-		// 引数がまだ空の toolcall_start は保留され、カウントもリセットもされない。
+		// A toolcall_start with no arguments neither increments nor resets the count.
 		id := b.add(key, domain.Event{"type": "tool", "name": "bash", "status": "running"})
 		if err := g.observe(id, domain.Event{"type": "tool", "name": "bash", "status": "running"}); err != nil {
 			t.Fatalf("unexpected trip at empty start %d: %v", i, err)
 		}
 
-		// 引数確定（toolcall_end）で初めてカウントされる。
+		// Count the call once toolcall_end provides the final arguments.
 		ev := domain.Event{
 			"type":   "tool",
 			"name":   "bash",
@@ -43,13 +43,13 @@ func TestCommandLoopGuardTriggersOnRepeatedCommand(t *testing.T) {
 			if err == nil {
 				t.Fatal("expected loop error on 10th identical command")
 			}
-			if !strings.Contains(err.Error(), "10 回") || !strings.Contains(err.Error(), cmd) {
+			if !strings.Contains(err.Error(), "10 times") || !strings.Contains(err.Error(), cmd) {
 				t.Fatalf("unexpected error message: %q", err.Error())
 			}
 			return
 		}
 
-		// 同一ツール ID の後続更新（execution_end）は二重カウントされない。
+		// A later execution_end for the same tool ID does not count twice.
 		done := domain.Event{
 			"type":   "tool",
 			"name":   "bash",
@@ -62,7 +62,7 @@ func TestCommandLoopGuardTriggersOnRepeatedCommand(t *testing.T) {
 			t.Fatalf("duplicate event for same tool id must not re-count at %d: %v", i, err)
 		}
 
-		// 間に思考やテキストが出ても、別ツール実行がなければ連続カウントは維持される。
+		// Reasoning and text between calls leave the consecutive count intact.
 		thought := domain.Event{"type": "thought", "text": "retry"}
 		if err := g.observe(b.add("", thought), thought); err != nil {
 			t.Fatalf("thought must not trip: %v", err)
@@ -84,7 +84,7 @@ func TestCommandLoopGuardResetsOnProgressAndAllowsSleepPolling(t *testing.T) {
 			t.Fatalf("unexpected trip at %d: %v", i, err)
 		}
 	}
-	// ファイル編集などの別ツールを挟めばリセット。
+	// A different tool such as a file edit resets the count.
 	edit := domain.Event{"type": "tool", "name": "edit", "input": map[string]any{"path": "a.go"}, "status": "completed"}
 	if err := g.observe(b.add("edit-1", edit), edit); err != nil {
 		t.Fatalf("edit must not trip: %v", err)
@@ -94,7 +94,7 @@ func TestCommandLoopGuardResetsOnProgressAndAllowsSleepPolling(t *testing.T) {
 			t.Fatalf("unexpected trip after edit reset at %d: %v", i, err)
 		}
 	}
-	// 別コマンドを挟んでもリセット。
+	// A different command also resets the count.
 	if err := runCmd("other-1", "git status"); err != nil {
 		t.Fatalf("different command must not trip: %v", err)
 	}
@@ -104,7 +104,7 @@ func TestCommandLoopGuardResetsOnProgressAndAllowsSleepPolling(t *testing.T) {
 		}
 	}
 
-	// sleep を含む待機ポーリング（crit 監視等）は連打検知の対象外。
+	// Polling commands with sleep, such as crit monitoring, are exempt from loop detection.
 	for i := 0; i < 25; i++ {
 		if err := runCmd(fmt.Sprintf("poll-%d", i), "sleep 10 && cat /tmp/crit.log"); err != nil {
 			t.Fatalf("sleep polling must not trip at %d: %v", i, err)
@@ -129,7 +129,7 @@ func TestCommandLoopGuardSupportsProviderInputShapes(t *testing.T) {
 			var lastErr error
 			for i := 1; i <= 3; i++ {
 				key := fmt.Sprintf("k-%d", i)
-				// 空 map (claude content_block_start 相当) を先に流しても壊れないこと。
+				// An initial empty map, like Claude's content_block_start, is safe.
 				emptyEv := domain.Event{"type": "tool", "name": "Bash", "input": map[string]any{}, "status": "running"}
 				if err := g.observe(b.add(key, emptyEv), emptyEv); err != nil {
 					t.Fatalf("empty map must not trip: %v", err)
@@ -195,7 +195,7 @@ done
 	if turn.Status != "error" || turn.ErrorKind != domain.ErrorKindProviderError {
 		t.Fatalf("expected error/provider_error, got %q/%q", turn.Status, turn.ErrorKind)
 	}
-	if !strings.Contains(turn.Error, "同じコマンドが連続で 10 回実行されたため、無限ループと判断して自動停止しました") {
+	if !strings.Contains(turn.Error, "Stopped after the same command ran 10 times in a row") {
 		t.Fatalf("unexpected turn error: %q", turn.Error)
 	}
 	toolCount := 0
@@ -234,7 +234,7 @@ func TestACPTurnHandleStopsRepeatedCommandLoop(t *testing.T) {
 		t.Fatalf("expected acpTurn to return loop error, got err=%v loopErr=%v", err, turn.loopErr)
 	}
 	end, status := acpFinish(turn, err)
-	if status != "error" || end.Status != "error" || end.ErrorKind != domain.ErrorKindProviderError || end.Error == nil || !strings.Contains(*end.Error, "3 回") {
+	if status != "error" || end.Status != "error" || end.ErrorKind != domain.ErrorKindProviderError || end.Error == nil || !strings.Contains(*end.Error, "3 times") {
 		t.Fatalf("unexpected acpFinish result: status=%q end=%+v", status, end)
 	}
 }
@@ -263,7 +263,7 @@ func TestCodexTurnHandleStopsRepeatedCommandLoop(t *testing.T) {
 	if err == nil || turn.loopErr == nil {
 		t.Fatalf("expected codexTurn to return loop error, got err=%v loopErr=%v", err, turn.loopErr)
 	}
-	if !strings.Contains(turn.loopErr.Error(), "3 回") {
+	if !strings.Contains(turn.loopErr.Error(), "3 times") {
 		t.Fatalf("unexpected codex loopErr: %q", turn.loopErr.Error())
 	}
 }

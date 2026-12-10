@@ -2,7 +2,7 @@
   "name": "shiori",
   "version": "0.1.0",
   "private": true,
-  "description": "ローカル専用のマルチエージェント・スレッド管理",
+  "description": "Local session management for coding agents",
   "type": "module",
   "engines": {
     "node": ">=26"

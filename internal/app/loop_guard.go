@@ -18,7 +18,7 @@ type commandLoopError struct {
 }
 
 func (e *commandLoopError) Error() string {
-	return fmt.Sprintf("同じコマンドが連続で %d 回実行されたため、無限ループと判断して自動停止しました: %s", e.Count, truncateCommand(e.Command, 160))
+	return fmt.Sprintf("Stopped after the same command ran %d times in a row (possible infinite loop): %s", e.Count, truncateCommand(e.Command, 160))
 }
 
 // commandLoopGuard detects when an agent repeatedly invokes the exact same shell
@@ -56,8 +56,8 @@ func (g *commandLoopGuard) observe(eventID string, event domain.Event) error {
 	}
 	input := event["input"]
 	if !hasToolInput(input) {
-		// toolcall_start や content_block_start の時点では引数が空のため、
-		// 引数が確定する後続の更新イベントまで判定を保留する。
+		// Arguments are empty at toolcall_start and content_block_start.
+		// Wait for a later update with the final arguments before checking.
 		return nil
 	}
 	if eventID != "" {

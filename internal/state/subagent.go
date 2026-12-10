@@ -61,7 +61,7 @@ func (tx *Tx) subagentPath(id string) string {
 
 func (tx *Tx) subagent(id string) (*SubagentRecord, error) {
 	if !domain.ValidID(id) {
-		return nil, domain.Invalid("無効なサブセッション ID")
+		return nil, domain.Invalid("Invalid subsession ID")
 	}
 	var record SubagentRecord
 	err := readJSON(tx.subagentPath(id), &record, true)
@@ -69,7 +69,7 @@ func (tx *Tx) subagent(id string) (*SubagentRecord, error) {
 		return nil, nil
 	}
 	if err != nil || !validSubagentRecord(record) || record.ChildID != id {
-		return nil, fmt.Errorf("サブセッション %s の委任記録が不正です", id)
+		return nil, fmt.Errorf("Invalid delegation record for subsession %s", id)
 	}
 	return &record, nil
 }
@@ -79,7 +79,7 @@ func (tx *Tx) createSubagent(record SubagentRecord) error {
 		return err
 	}
 	if !validSubagentRecord(record) || record.Status != "reserved" || record.FirstTurnID == "" {
-		return domain.Invalid("委任記録が不正です")
+		return domain.Invalid("Invalid delegation record")
 	}
 	err := writeJSON(tx.subagentPath(record.ChildID), record, true)
 	if err == nil {
@@ -129,7 +129,7 @@ func (tx *Tx) ReserveCLISubagent(parentRef string, request SubagentRequest, rese
 		return SubagentRecord{}, 0, err
 	}
 	if run == nil {
-		return SubagentRecord{}, 0, domain.Invalid("実行中の親スレッドを指定してください")
+		return SubagentRecord{}, 0, domain.Invalid("Specify a running parent thread")
 	}
 	return tx.ReserveSubagent(id, run.instanceID(), request, reserver, now)
 }
@@ -141,7 +141,7 @@ func (tx *Tx) ReserveSubagent(parentID, instance string, request SubagentRequest
 	}
 	if strings.TrimSpace(request.Prompt) == "" || len(request.Prompt) > 128<<10 ||
 		strings.TrimSpace(request.RequestID) == "" || !validIdentity(reserver) {
-		return SubagentRecord{}, 0, domain.Invalid("委任要求が不正です")
+		return SubagentRecord{}, 0, domain.Invalid("Invalid delegation request")
 	}
 	if err := tx.ValidateActiveRunInstance(parentID, instance); err != nil {
 		return SubagentRecord{}, 0, err
@@ -149,7 +149,7 @@ func (tx *Tx) ReserveSubagent(parentID, instance string, request SubagentRequest
 	if allowed, err := tx.CanSpawnSubagent(parentID); err != nil {
 		return SubagentRecord{}, 0, err
 	} else if !allowed {
-		return SubagentRecord{}, 0, domain.Invalid("サブセッションから委任できません")
+		return SubagentRecord{}, 0, domain.Invalid("Subsessions cannot delegate")
 	}
 	parentHistory, parent, err := tx.owned(parentID)
 	if err != nil {
@@ -168,14 +168,14 @@ func (tx *Tx) ReserveSubagent(parentID, instance string, request SubagentRequest
 	for _, child := range children {
 		if child.ParentTurnID == parentTurnID && child.RequestID == request.RequestID {
 			if child.RequestHash != fingerprint {
-				return SubagentRecord{}, 0, domain.Invalid("同じ request_id に異なる委任要求が指定されました")
+				return SubagentRecord{}, 0, domain.Invalid("The same request_id was used for a different delegation request")
 			}
 			child, err = tx.reconcileSubagent(child, "")
 			return child, 0, err
 		}
 	}
 	if tx.subagentMemo.diagnostic != "" {
-		return SubagentRecord{}, 0, fmt.Errorf("委任記録を修復してください: %s", tx.subagentMemo.diagnostic)
+		return SubagentRecord{}, 0, fmt.Errorf("Repair the delegation records: %s", tx.subagentMemo.diagnostic)
 	}
 	active := 0
 	for _, child := range children {
@@ -190,7 +190,7 @@ func (tx *Tx) ReserveSubagent(parentID, instance string, request SubagentRequest
 		}
 	}
 	if active >= 4 {
-		return SubagentRecord{}, 0, domain.Invalid("初回ターンの同時実行上限（4件）に達しました")
+		return SubagentRecord{}, 0, domain.Invalid("The limit of four concurrent first turns has been reached")
 	}
 	provider := request.Provider
 	if provider == "" {
@@ -208,7 +208,7 @@ func (tx *Tx) ReserveSubagent(parentID, instance string, request SubagentRequest
 		draft.Effort = domain.StringJSON(request.Effort)
 	}
 	if !domain.ValidDraft(draft) || request.Title != "" && normalizeThreadTitle(request.Title) == "" {
-		return SubagentRecord{}, 0, domain.Invalid("委任先の設定が不正です")
+		return SubagentRecord{}, 0, domain.Invalid("Invalid subsession settings")
 	}
 	if domain.ProviderDisabled(provider) {
 		return SubagentRecord{}, 0, domain.ProviderDisabledError(provider)
@@ -299,7 +299,7 @@ func (tx *Tx) reconcileSubagent(record SubagentRecord, failure string) (Subagent
 	h := tx.history[record.ChildID]
 	if len(h.thread.Turns) > 0 {
 		if h.thread.OwnerMachineID != tx.store.machine || h.thread.Turns[0].ID != record.FirstTurnID {
-			return record, fmt.Errorf("サブセッション %s の初回ターンが委任予約と一致しません", record.ChildID)
+			return record, fmt.Errorf("The first turn of subsession %s does not match its delegation reservation", record.ChildID)
 		}
 		record.Status = "started"
 	} else {
@@ -307,11 +307,11 @@ func (tx *Tx) reconcileSubagent(record SubagentRecord, failure string) (Subagent
 			parent := tx.history[record.ParentID]
 			if parent.deleted || !parent.thread.Running() || len(parent.thread.Turns) == 0 ||
 				parent.thread.Turns[len(parent.thread.Turns)-1].ID != record.ParentTurnID {
-				failure = "初回ターンの開始前に親ターンが終了しました"
+				failure = "The parent turn ended before the first turn started"
 			} else {
 				owner, err := runner.Identify(record.Reserver.PID)
 				if errors.Is(err, os.ErrNotExist) || err == nil && owner != record.Reserver {
-					failure = "初回ターンの開始前に予約元プロセスが終了しました"
+					failure = "The process that reserved the subsession exited before the first turn started"
 				}
 			}
 		}
@@ -379,7 +379,7 @@ func (tx *Tx) scanSubagentsByParent() (map[string][]SubagentRecord, error) {
 			continue
 		}
 		if entry.IsDir() {
-			tx.Diagnostics = append(tx.Diagnostics, Diagnostic{MachineID: tx.store.machine, Reason: fmt.Sprintf("委任記録 %s がディレクトリです", entry.Name()), Kind: "subagent"})
+			tx.Diagnostics = append(tx.Diagnostics, Diagnostic{MachineID: tx.store.machine, Reason: fmt.Sprintf("Delegation record %s is a directory", entry.Name()), Kind: "subagent"})
 			continue
 		}
 		id := strings.TrimSuffix(entry.Name(), ".json")
@@ -410,7 +410,7 @@ func (tx *Tx) scanSubagentsByParent() (map[string][]SubagentRecord, error) {
 
 func (tx *Tx) subagents(parentID string) ([]SubagentRecord, error) {
 	if !domain.ValidID(parentID) {
-		return nil, domain.Invalid("無効な親スレッド ID")
+		return nil, domain.Invalid("Invalid parent thread ID")
 	}
 	grouped, err := tx.subagentsByParent()
 	return grouped[parentID], err

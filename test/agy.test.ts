@@ -38,7 +38,7 @@ async function traceLines(file: string): Promise<Record<string, unknown>[]> {
   }
 }
 
-test("偽 ACP サーバとの権限リクエストは人間の回答まで待つ", async (t) => {
+test("Permission requests from the fake ACP server wait for an answer", async (t) => {
   const directory = await temporaryDirectory(t);
   const stateDir = path.join(directory, "state");
   const store = new ThreadStore(stateDir);
@@ -58,7 +58,7 @@ test("偽 ACP サーバとの権限リクエストは人間の回答まで待つ
     provider: "agy",
     model: "model-x",
     cwd: directory,
-    prompt: "ACP テスト",
+    prompt: "ACP test",
   });
   assert.equal(
     (await sessionFetch(server, `/api/threads/${draft.id}/send`, { method: "POST", headers })).status,
@@ -78,7 +78,7 @@ test("偽 ACP サーバとの権限リクエストは人間の回答まで待つ
       .filter((event) => event.type === "text")
       .map((event) => (event.type === "text" ? event.text : ""))
       .join(""),
-    "ACP 応答",
+    "ACP Response",
   );
   const tool = waiting.turns[0].events.find((event) => event.type === "tool");
   assert.equal(tool?.type, "tool");
@@ -125,7 +125,7 @@ test("偽 ACP サーバとの権限リクエストは人間の回答まで待つ
   assert.deepEqual(answer?.result, { outcome: { outcome: "selected", optionId: "allow" } });
 });
 
-test("複数の権限リクエストは requestId ごとに取り違えず回答する", async (t) => {
+test("Answer each pending permission request by its own requestId", async (t) => {
   const directory = await temporaryDirectory(t);
   const stateDir = path.join(directory, "state");
   const store = new ThreadStore(stateDir);
@@ -137,7 +137,7 @@ test("複数の権限リクエストは requestId ごとに取り違えず回答
   });
   const token = await tokenFor(server);
   const headers = { "X-Shiori-Token": token, Origin: server.url, "Content-Type": "application/json" };
-  const draft = await store.createDraft({ provider: "agy", cwd: directory, prompt: "複数権限" });
+  const draft = await store.createDraft({ provider: "agy", cwd: directory, prompt: "Multiple permission requests" });
   await sessionFetch(server, `/api/threads/${draft.id}/send`, { method: "POST", headers });
   await waitFor(async () =>
     (await store.get(draft.id))?.turns[0].events.filter((event) => event.type === "permission").length === 2,
@@ -166,7 +166,7 @@ test("複数の権限リクエストは requestId ごとに取り違えず回答
   ]);
 });
 
-test("agy の後続入力は同じ ACP プロセスとセッションを使う", async (t) => {
+test("agy follow-ups reuse the ACP process and session", async (t) => {
   const directory = await temporaryDirectory(t);
   const stateDir = path.join(directory, "state");
   const store = new ThreadStore(stateDir);
@@ -178,9 +178,9 @@ test("agy の後続入力は同じ ACP プロセスとセッションを使う",
   });
   const token = await tokenFor(server);
   const headers = { "X-Shiori-Token": token, Origin: server.url, "Content-Type": "application/json" };
-  let thread = await store.createDraft({ provider: "agy", cwd: directory, prompt: "1つ目" });
-  for (const prompt of ["1つ目", "2つ目"]) {
-    if (prompt === "2つ目") {
+  let thread = await store.createDraft({ provider: "agy", cwd: directory, prompt: "First" });
+  for (const prompt of ["First", "Second"]) {
+    if (prompt === "Second") {
       thread = await store.createDraft({
         provider: "agy",
         cwd: directory,
@@ -216,7 +216,7 @@ test("agy の後続入力は同じ ACP プロセスとセッションを使う",
   );
 });
 
-test("常駐 agy プロセスは上限を超えずアイドル時間で回収する", async (t) => {
+test("agy process count is limited and idle processes are removed", async (t) => {
   const directory = await temporaryDirectory(t);
   const fake = await createFakeAgy(t, directory, { permissionCount: 1 });
   setTestEnv(t, { SHIORI_AGY_BIN: fake.bin, SHIORI_TEST_TRACE: fake.trace });
@@ -249,7 +249,7 @@ test("常駐 agy プロセスは上限を超えずアイドル時間で回収す
   assert.equal((await traceLines(fake.trace)).filter((line) => line.method === "initialize").length, 3);
 });
 
-test("agy の非 JSON 行と stderr をエラー情報として保持する", async (t) => {
+test("agy keeps non-JSON output and stderr in error details", async (t) => {
   const directory = await temporaryDirectory(t);
   const fake = path.join(directory, "fake-agy-stderr");
   await writeExecutable(
@@ -279,7 +279,7 @@ readline.createInterface({input:process.stdin}).on("line",(line)=>{
   ));
 });
 
-test("agy への send 失敗時はプロセスを回収する", async (t) => {
+test("A failed send cleans up the agy process", async (t) => {
   const directory = await temporaryDirectory(t);
   const fake = path.join(directory, "fake-agy-send-failure");
   const pidFile = path.join(directory, "agy.pid");
@@ -304,7 +304,7 @@ setInterval(()=>{},1000);
   await waitFor(async () => !processAlive(Number(await readFile(pidFile, "utf8"))));
 });
 
-test("session/load が返した新しいセッション ID を保存する", async (t) => {
+test("Save the new session ID returned by session/load", async (t) => {
   const directory = await temporaryDirectory(t);
   const fake = await createFakeAgy(t, directory, { permissionCount: 0, loadSessionId: "loaded-session" });
   setTestEnv(t, { SHIORI_AGY_BIN: fake.bin, SHIORI_TEST_TRACE: fake.trace });
@@ -322,7 +322,7 @@ test("session/load が返した新しいセッション ID を保存する", asy
   assert.ok(!methods.includes("session/new"));
 });
 
-test("agy session/load の transport エラーは新規セッションへフォールバックしない", async (t) => {
+test("A transport error from agy session/load does not start a new session", async (t) => {
   const directory = await temporaryDirectory(t);
   const fake = await createFakeAgy(t, directory, {
     permissionCount: 0,
@@ -347,7 +347,7 @@ test("agy session/load の transport エラーは新規セッションへフォ�
   assert.ok(!methods.includes("session/new"));
 });
 
-test("agy の停止は権限を cancelled で返し session/cancel を送る", async (t) => {
+test("Stopping agy cancels pending permissions and sends session/cancel", async (t) => {
   const directory = await temporaryDirectory(t);
   const stateDir = path.join(directory, "state");
   const store = new ThreadStore(stateDir);
@@ -359,7 +359,7 @@ test("agy の停止は権限を cancelled で返し session/cancel を送る", a
   });
   const token = await tokenFor(server);
   const headers = { "X-Shiori-Token": token, Origin: server.url };
-  const draft = await store.createDraft({ provider: "agy", cwd: directory, prompt: "停止テスト" });
+  const draft = await store.createDraft({ provider: "agy", cwd: directory, prompt: "Stop test" });
   await sessionFetch(server, `/api/threads/${draft.id}/send`, { method: "POST", headers });
   await waitFor(async () => (await store.get(draft.id))?.status === "waiting_permission");
   assert.equal(
@@ -382,7 +382,7 @@ test("agy の停止は権限を cancelled で返し session/cancel を送る", a
   assert.equal(permission?.decision, "cancelled");
 });
 
-test("read_only モードは読み取りコマンドを自動許可してログに残し書き込みは確認待ちにする", async (t) => {
+test("Read-only mode logs automatic approval for reads and asks about writes", async (t) => {
   const directory = await temporaryDirectory(t);
   const stateDir = path.join(directory, "state");
   const store = new ThreadStore(stateDir);
@@ -393,7 +393,7 @@ test("read_only モードは読み取りコマンドを自動許可してログ�
   const included = path.join(extra, "included.txt");
   const outside = path.join(directory, "fake-secret.txt");
   await Promise.all([writeFile(included, "test"), writeFile(outside, "fake")]);
-  const titles = ["追加ディレクトリ", "コマンド起動", "範囲外の読み取り", "範囲外の作業ディレクトリ", "ls"];
+  const titles = ["Additional directory", "Run command", "Read outside the workspace", "Working directory outside the workspace", "ls"];
   const fake = await createFakeAgy(t, directory, {
     permissionTitles: titles,
     permissionInputs: [
@@ -401,7 +401,7 @@ test("read_only モードは読み取りコマンドを自動許可してログ�
       { CommandLine: "env bash -c 'echo test'", Cwd: cwd },
       { CommandLine: `cat "${outside}"`, Cwd: cwd },
       { CommandLine: "ls", Cwd: directory },
-      null, // 表示用のタイトルしかない場合は自動許可しない。
+      null, // A display title alone does not qualify for auto-approval.
     ],
   });
   const server = await testServer(t, {
@@ -410,7 +410,7 @@ test("read_only モードは読み取りコマンドを自動許可してログ�
   });
   const token = await tokenFor(server);
   const headers = { "X-Shiori-Token": token, Origin: server.url, "Content-Type": "application/json" };
-  const draft = await store.createDraft({ provider: "agy", cwd, additionalDirs: [extra], prompt: "読み取りと書き込み" });
+  const draft = await store.createDraft({ provider: "agy", cwd, additionalDirs: [extra], prompt: "Reads and writes" });
   assert.equal(draft.permissionMode, "read_only");
   assert.equal(
     (await sessionFetch(server, `/api/threads/${draft.id}/send`, { method: "POST", headers })).status,
@@ -440,7 +440,7 @@ test("read_only モードは読み取りコマンドを自動許可してログ�
   await waitFor(async () => (await store.get(draft.id))?.status === "idle");
 });
 
-test("ask モードは読み取りコマンドも人間確認待ちにし allow_all モードはスキップ引数で起動する", async (t) => {
+test("Ask mode requires approval for reads and allow_all uses skip-permissions flags", async (t) => {
   const directory = await temporaryDirectory(t);
   const stateDir = path.join(directory, "state");
   const store = new ThreadStore(stateDir);
@@ -452,7 +452,7 @@ test("ask モードは読み取りコマンドも人間確認待ちにし allow_
   });
   const token = await tokenFor(server);
   const headers = { "X-Shiori-Token": token, Origin: server.url, "Content-Type": "application/json" };
-  const draft = await store.createDraft({ provider: "agy", cwd: directory, prompt: "毎回確認" });
+  const draft = await store.createDraft({ provider: "agy", cwd: directory, prompt: "Ask every time" });
   const setAsk = await sessionFetch(server, `/api/threads/${draft.id}/permission-mode`, {
     method: "PUT",
     headers,
@@ -478,14 +478,14 @@ test("ask モードは読み取りコマンドも人間確認待ちにし allow_
   );
   await waitFor(async () => (await store.get(draft.id))?.status === "idle");
 
-  // allow_all に切り替えて再送信すると、常駐 agy を作り直して --sandbox --dangerously-skip-permissions を渡す
+  // Sending again in allow_all mode restarts agy with --sandbox --dangerously-skip-permissions
   const setAll = await sessionFetch(server, `/api/threads/${draft.id}/permission-mode`, {
     method: "PUT",
     headers,
     body: JSON.stringify({ permissionMode: "allow_all" }),
   });
   assert.equal(setAll.status, 200);
-  await store.createDraft({ provider: "agy", cwd: directory, prompt: "すべて許可", threadId: draft.id });
+  await store.createDraft({ provider: "agy", cwd: directory, prompt: "Allow all", threadId: draft.id });
   assert.equal(
     (await sessionFetch(server, `/api/threads/${draft.id}/send`, { method: "POST", headers })).status,
     200,
@@ -497,7 +497,7 @@ test("ask モードは読み取りコマンドも人間確認待ちにし allow_
   await waitFor(async () => (await store.get(draft.id))?.status === "stopped");
 });
 
-test("agy の thought・usage・session_info・available_commands を整理して保存する", async (t) => {
+test("agy saves thoughts, usage, session info, and available commands", async (t) => {
   const directory = await temporaryDirectory(t);
   const stateDir = path.join(directory, "state");
   const store = new ThreadStore(stateDir);
@@ -505,11 +505,11 @@ test("agy の thought・usage・session_info・available_commands を整理し�
   const fake = await createFakeAgy(t, directory, {
     permissionCount: 0,
     extraUpdates: [
-      { sessionUpdate: "available_commands_update", availableCommands: [{ name: "plan", description: "計画" }] },
-      { sessionUpdate: "session_info_update", title: "ACP 自動タイトル" },
+      { sessionUpdate: "available_commands_update", availableCommands: [{ name: "plan", description: "Plan" }] },
+      { sessionUpdate: "session_info_update", title: "Generated ACP title" },
       { sessionUpdate: "usage_update", used: 100, size: 1000 },
-      { sessionUpdate: "agent_thought_chunk", content: { type: "text", text: "考え1。" } },
-      { sessionUpdate: "agent_thought_chunk", content: { type: "text", text: "考え2。" } },
+      { sessionUpdate: "agent_thought_chunk", content: { type: "text", text: "First thought." } },
+      { sessionUpdate: "agent_thought_chunk", content: { type: "text", text: "Second thought." } },
       { sessionUpdate: "usage_update", used: 420, size: 1000 },
       { sessionUpdate: "unknown_event_kind", detail: "x" },
     ],
@@ -518,19 +518,19 @@ test("agy の thought・usage・session_info・available_commands を整理し�
   const manager = new RunnerManager(store);
   t.after(() => manager.close());
 
-  // 1) 無題のスレッドは session_info_update で題が付く
-  const untitled = await store.createDraft({ provider: "agy", cwd: directory, prompt: "プロンプト" });
+  // 1) session_info_update gives an untitled thread a title
+  const untitled = await store.createDraft({ provider: "agy", cwd: directory, prompt: "Prompt" });
   await store.update(untitled.id, (item) => {
-    item.title = "無題の下書き";
+    item.title = "Untitled draft";
   });
   await manager.send(untitled.id);
   await waitFor(async () => (await store.get(untitled.id))?.status === "idle");
   const finishedUntitled = (await store.get(untitled.id)) as Thread;
-  assert.equal(finishedUntitled.title, "ACP 自動タイトル");
-  assert.deepEqual(finishedUntitled.availableCommands, [{ name: "plan", description: "計画" }]);
+  assert.equal(finishedUntitled.title, "Generated ACP title");
+  assert.deepEqual(finishedUntitled.availableCommands, [{ name: "plan", description: "Plan" }]);
   const events = finishedUntitled.turns[0].events;
   const thoughts = events.filter((event) => event.type === "thought");
-  assert.deepEqual(thoughts, [{ type: "thought", text: "考え1。考え2。" }]);
+  assert.deepEqual(thoughts, [{ type: "thought", text: "First thought.Second thought." }]);
   const usages = events.filter((event) => event.type === "usage");
   assert.deepEqual(usages, [{ type: "usage", used: 420, size: 1000 }]);
   const raws = events.filter((event) => event.type === "raw");
@@ -538,14 +538,14 @@ test("agy の thought・usage・session_info・available_commands を整理し�
   assert.ok(!raws.some((event) => event.type === "raw" && event.line.includes("session_info_update")));
   assert.ok(raws.some((event) => event.type === "raw" && event.line.includes("unknown_event_kind")));
 
-  // 2) すでに題があるスレッドは session_info_update で上書きしない
-  const titled = await store.createDraft({ provider: "agy", cwd: directory, prompt: "既存の題" });
+  // 2) session_info_update preserves an existing title
+  const titled = await store.createDraft({ provider: "agy", cwd: directory, prompt: "Existing title" });
   await manager.send(titled.id);
   await waitFor(async () => (await store.get(titled.id))?.status === "idle");
-  assert.equal((await store.get(titled.id))?.title, "既存の題");
+  assert.equal((await store.get(titled.id))?.title, "Existing title");
 });
 
-test("保存済みの常に許可リストは範囲外の読み取りを許可しない", async (t) => {
+test("A saved allowlist does not approve reads outside the workspace", async (t) => {
   const directory = await temporaryDirectory(t);
   const stateDir = path.join(directory, "state");
   const store = new ThreadStore(stateDir);
@@ -563,7 +563,7 @@ test("保存済みの常に許可リストは範囲外の読み取りを許可�
   const headers = { "X-Shiori-Token": token, Origin: server.url };
   const cwd = path.join(directory, "work");
   await mkdir(cwd);
-  const draft = await store.createDraft({ provider: "agy", cwd, prompt: "範囲外" });
+  const draft = await store.createDraft({ provider: "agy", cwd, prompt: "Outside the workspace" });
   assert.equal((await sessionFetch(server, `/api/threads/${draft.id}/send`, { method: "POST", headers })).status, 200);
   await waitFor(async () => (await store.get(draft.id))?.status === "waiting_permission");
   assert.ok(!(await traceLines(fake.trace)).some((line) => line.id === 77));

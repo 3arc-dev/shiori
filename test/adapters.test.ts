@@ -18,7 +18,7 @@ import { temporaryDirectory } from "./helpers.ts";
 
 const thread: Thread = {
   id: "thread-1",
-  title: "テスト",
+  title: "Test",
   provider: "codex",
   model: "model-x",
   cwd: "/tmp/work",
@@ -31,7 +31,7 @@ const thread: Thread = {
   draft: { prompt: "hello", provider: "codex", model: "model-x" },
 };
 
-test("codex の初回コマンドは stdin と作業ディレクトリを指定する", () => {
+test("Codex's first command specifies stdin and the working directory", () => {
   assert.deepEqual(buildCodexCommand(thread, "hello", {}), {
     bin: "codex",
     args: ["exec", "--json", "-m", "model-x", "--skip-git-repo-check", "-C", "/tmp/work", "-"],
@@ -77,7 +77,7 @@ test("codex の初回コマンドは stdin と作業ディレクトリを指定�
   ]);
 });
 
-test("codex の後続コマンドはセッションを resume する", () => {
+test("Codex follow-ups resume the session", () => {
   const command = buildCodexCommand(
     { ...thread, providerSessionId: "session-1", additionalDirs: ["/tmp/extra-a"] },
     "again",
@@ -97,7 +97,7 @@ test("codex の後続コマンドはセッションを resume する", () => {
   assert.ok(!command.args.includes("--add-dir"));
 });
 
-test("pi の初回・後続コマンドは JSON モードとセッション ID を使う", () => {
+test("Initial and follow-up Pi commands use JSON mode and the session ID", () => {
   const sessionId = "123e4567-e89b-42d3-a456-426614174000";
   const initial = buildPiCommand(thread, "--looks-like-flag", sessionId, {});
   assert.deepEqual(initial, {
@@ -124,7 +124,7 @@ test("pi の初回・後続コマンドは JSON モードとセッション ID �
   assert.match(withDirs.args[sysIdx + 1], /\/tmp\/extra-b/);
 });
 
-test("agy と pi のモデル一覧出力をパースできる", () => {
+test("agy and Pi model lists are parsed", () => {
   const agy = parseAgyModelsOutput(
     "Fetching available models...\ngemini-4-neon-medium\tGemini 4 Neon (Medium)\nclaude-opus-5-5-high\tClaude Opus 5.5 (High)\n",
   );
@@ -143,25 +143,25 @@ test("agy と pi のモデル一覧出力をパースできる", () => {
   ]);
 });
 
-test("model とセッション ID はオプション Injection を許さない", () => {
-  for (const model of ["--resume", "-m", "two words", "日本語", ""]) {
-    assert.throws(() => buildCodexCommand({ ...thread, model }, "hello", {}), /model が不正/);
-    assert.throws(() => buildPiCommand({ ...thread, model }, "hello", "123e4567-e89b-42d3-a456-426614174000", {}), /model が不正/);
+test("Model and session ID reject option injection", () => {
+  for (const model of ["--resume", "-m", "two words", "\u65e5\u672c\u8a9e", ""]) {
+    assert.throws(() => buildCodexCommand({ ...thread, model }, "hello", {}), /Invalid model/);
+    assert.throws(() => buildPiCommand({ ...thread, model }, "hello", "123e4567-e89b-42d3-a456-426614174000", {}), /Invalid model/);
   }
   assert.throws(
     () => buildCodexCommand({ ...thread, providerSessionId: "--dangerous" }, "hello", {}),
-    /providerSessionId が不正/,
+    /Invalid providerSessionId/,
   );
   assert.throws(
     () => buildPiCommand(thread, "hello", "not-a-uuid", {}),
-    /providerSessionId が不正/,
+    /Invalid providerSessionId/,
   );
   assert.doesNotThrow(() =>
     buildCodexCommand({ ...thread, model: "org/model:v1+fast" }, "hello", {}),
   );
 });
 
-test("agy は許可モードに応じた引数だけを指定する", () => {
+test("agy only receives arguments for the requested permission mode", () => {
   const command = buildAgyCommand({ SHIORI_AGY_BIN: "/fake/agy" });
   assert.equal(command.bin, "/fake/agy");
   assert.deepEqual(command.args, ["acp", "--disable-telemetry"]);
@@ -189,7 +189,7 @@ test("agy は許可モードに応じた引数だけを指定する", () => {
   );
 });
 
-test("読み取り自動許可は作業範囲内の既知のコマンドと引数だけを通す", async (t) => {
+test("Read-only auto-approval allows known commands and arguments within the workspace", async (t) => {
   const directory = await temporaryDirectory(t);
   const cwd = path.join(directory, "work");
   const extra = path.join(directory, "extra");
@@ -247,7 +247,7 @@ test("読み取り自動許可は作業範囲内の既知のコマンドと引�
   }
 });
 
-test("codex の JSONL をテキスト・ツール・raw に変換する", () => {
+test("Codex JSONL becomes text, tool, and raw events", () => {
   const context = createParseContext();
   const started = parseCodexLine('{"type":"thread.started","thread_id":"codex-session"}', context);
   assert.equal(started.sessionId, "codex-session");
@@ -255,10 +255,10 @@ test("codex の JSONL をテキスト・ツール・raw に変換する", () => 
   assert.deepEqual(parseCodexLine('{"type":"turn.completed","usage":{"input_tokens":1}}', context).events, []);
 
   const message = parseCodexLine(
-    '{"type":"item.completed","item":{"id":"m1","type":"agent_message","text":"答え"}}',
+    '{"type":"item.completed","item":{"id":"m1","type":"agent_message","text":"Answer"}}',
     context,
   );
-  assert.deepEqual(message.events, [{ event: { type: "text", text: "答え" } }]);
+  assert.deepEqual(message.events, [{ event: { type: "text", text: "Answer" } }]);
 
   const tool = parseCodexLine(
     '{"type":"item.completed","item":{"id":"t1","type":"command_execution","command":"echo 2","aggregated_output":"2","exit_code":0,"status":"completed"}}',
@@ -277,7 +277,7 @@ test("codex の JSONL をテキスト・ツール・raw に変換する", () => 
   assert.deepEqual(raw.events, [{ event: { type: "raw", line: "not-json" } }]);
 });
 
-test("pi の実測 JSON 形式を差分テキストとツール結果に変換する", () => {
+test("Pi JSON output becomes text deltas and tool results", () => {
   const context = createParseContext();
   const lines = [
     '{"type":"session","sessionId":"pi-session"}',
@@ -318,28 +318,28 @@ test("pi の実測 JSON 形式を差分テキストとツール結果に変換�
   assert.ok(!events.some((item) => item.event.type === "raw"));
 });
 
-test("未知のライフサイクル行だけを raw に変換する", () => {
+test("Only unknown lifecycle lines become raw events", () => {
   const codex = parseCodexLine('{"type":"future_event"}', createParseContext());
   assert.deepEqual(codex.events, [{ event: { type: "raw", line: '{"type":"future_event"}' } }]);
   const pi = parsePiLine('{"type":"future_event"}', createParseContext());
   assert.deepEqual(pi.events, [{ event: { type: "raw", line: '{"type":"future_event"}' } }]);
 });
 
-test("スレッド更新はロックで直列化され古いロックを回収する", async (t) => {
+test("Thread updates are serialized and stale locks are removed", async (t) => {
   const { ThreadStore } = await import("../src/state.ts");
   const { temporaryDirectory } = await import("./helpers.ts");
   const directory = await temporaryDirectory(t);
   const first = new ThreadStore(path.join(directory, "state"));
   const second = new ThreadStore(path.join(directory, "state"));
   await first.init();
-  const draft = await first.createDraft({ provider: "pi", prompt: "初期" });
+  const draft = await first.createDraft({ provider: "pi", prompt: "Initial" });
   await Promise.all([
-    first.update(draft.id, (thread) => { thread.title = "更新後のタイトル"; }),
-    second.update(draft.id, (thread) => { thread.draft!.prompt = "別プロセスの更新"; }),
+    first.update(draft.id, (thread) => { thread.title = "Updated title"; }),
+    second.update(draft.id, (thread) => { thread.draft!.prompt = "Other process update"; }),
   ]);
   const merged = await second.get(draft.id);
-  assert.equal(merged?.title, "更新後のタイトル");
-  assert.equal(merged?.draft?.prompt, "別プロセスの更新");
+  assert.equal(merged?.title, "Updated title");
+  assert.equal(merged?.draft?.prompt, "Other process update");
 
   const lock = path.join(first.threadsDir, `${draft.id}.json.lock`);
   await writeFile(lock, JSON.stringify({ pid: 2_147_483_647, createdAt: "2020-01-01T00:00:00.000Z", token: "stale" }));
@@ -354,12 +354,12 @@ test("スレッド更新はロックで直列化され古いロックを回収�
   assert.deepEqual(await readdir(first.threadsDir), [`${draft.id}.json`]);
 });
 
-test("古いロックの並行回収では新しい所有者を消さない", async (t) => {
+test("Concurrent stale lock cleanup keeps the new owner", async (t) => {
   const { ThreadStore } = await import("../src/state.ts");
   const directory = await temporaryDirectory(t);
   const stores = Array.from({ length: 16 }, () => new ThreadStore(path.join(directory, "state")));
   await stores[0].init();
-  const draft = await stores[0].createDraft({ provider: "pi", prompt: "初期" });
+  const draft = await stores[0].createDraft({ provider: "pi", prompt: "Initial" });
   const lock = path.join(stores[0].threadsDir, `${draft.id}.json.lock`);
   await writeFile(lock, "");
   const old = new Date(Date.now() - 60_000);
@@ -372,19 +372,19 @@ test("古いロックの並行回収では新しい所有者を消さない", as
   assert.deepEqual(await readdir(stores[0].threadsDir), [`${draft.id}.json`]);
 });
 
-test("PID が同じでも起動時刻が違う runner は中断とする", async (t) => {
+test("A reused PID with a different start time marks the run interrupted", async (t) => {
   const { ThreadStore, processStartTime } = await import("../src/state.ts");
   const directory = await temporaryDirectory(t);
   const store = new ThreadStore(path.join(directory, "state"));
   await store.init();
-  const draft = await store.createDraft({ provider: "pi", prompt: "初期" });
+  const draft = await store.createDraft({ provider: "pi", prompt: "Initial" });
   await store.update(draft.id, (thread) => {
     thread.status = "running";
     thread.runnerPid = process.pid;
     thread.runnerStartedAt = processStartTime(process.pid);
   });
   assert.equal((await store.recoverInterruptedRun(draft.id))?.status, "running");
-  await store.update(draft.id, (thread) => { thread.runnerStartedAt = "別プロセスの起動時刻"; });
+  await store.update(draft.id, (thread) => { thread.runnerStartedAt = "Other process start time"; });
   const recovered = await store.recoverInterruptedRun(draft.id);
   assert.equal(recovered?.status, "stopped");
   assert.equal(recovered?.runnerStartedAt, undefined);
@@ -392,17 +392,17 @@ test("PID が同じでも起動時刻が違う runner は中断とする", async
     thread.status = "running";
     thread.runnerPid = process.pid;
   });
-  await assert.rejects(store.recoverInterruptedRun(draft.id), /起動時刻が記録されていない/);
+  await assert.rejects(store.recoverInterruptedRun(draft.id), /its start time was not recorded/);
   assert.equal((await store.get(draft.id))?.status, "running");
 });
 
-test("壊れた JSON と不正な status は一覧から外して警告する", async (t) => {
+test("Thread listing skips malformed JSON and invalid status with warnings", async (t) => {
   const { ThreadStore } = await import("../src/state.ts");
   const { temporaryDirectory } = await import("./helpers.ts");
   const directory = await temporaryDirectory(t);
   const store = new ThreadStore(path.join(directory, "state"));
   await store.init();
-  const draft = await store.createDraft({ provider: "pi", prompt: "壊れた JSON" });
+  const draft = await store.createDraft({ provider: "pi", prompt: "Malformed JSON" });
   const file = path.join(store.threadsDir, `${draft.id}.json`);
   const warnings: string[] = [];
   const originalWarn = console.warn;
@@ -420,7 +420,7 @@ test("壊れた JSON と不正な status は一覧から外して警告する", 
   assert.equal(warnings.length, 4);
 });
 
-test("UI の外部 JavaScript は構文として壊れていない", async () => {
+test("The UI JavaScript has valid syntax", async () => {
   const { renderAppScript, renderUi } = await import("../src/ui.ts");
   const token = "a".repeat(64);
   const html = renderUi(token, 12);
@@ -432,37 +432,37 @@ test("UI の外部 JavaScript は構文として壊れていない", async () =>
   assert.doesNotThrow(() => new Function(script));
   assert.ok(html.includes(`content="${token}"`));
   assert.ok(!script.includes(token));
-  assert.match(html, /アーカイブは12日後に完全削除/);
+  assert.match(html, /Archived threads are deleted after 12 days/);
   assert.doesNotMatch(html, /https?:\/\//);
 });
 
-test("SSE で再描画しても未変更の編集内容なら送信ボタンを固まらせない", async () => {
+test("SSE redraws do not disable Send when editor values are unchanged", async () => {
   const { editorDirty } = await import("../src/ui.ts");
   const snapshot = { prompt: "hello", provider: "codex", model: "model-x", cwd: thread.cwd };
   assert.equal(editorDirty(snapshot, thread), false);
-  assert.equal(editorDirty({ ...snapshot, prompt: "編集中" }, thread), true);
+  assert.equal(editorDirty({ ...snapshot, prompt: "Editing" }, thread), true);
   assert.equal(editorDirty(null, thread), false);
 });
 
-test("ターン内の思考・使用量・未知の raw 行を既存スレッド形式も含めて整理する", async () => {
+test("Turn formatting groups thoughts, usage, and unknown raw lines in current and legacy formats", async () => {
   const { organizeTurnEvents } = await import("../src/ui.ts");
   const organized = organizeTurnEvents([
     { type: "status", status: "running" },
-    { type: "raw", line: "agy ACP を初期化しました" },
+    { type: "raw", line: "Initialized agy ACP" },
     { type: "raw", line: JSON.stringify({ sessionUpdate: "available_commands_update", availableCommands: [{ name: "plan" }] }) },
-    { type: "raw", line: JSON.stringify({ sessionUpdate: "session_info_update", title: "生成タイトル" }) },
+    { type: "raw", line: JSON.stringify({ sessionUpdate: "session_info_update", title: "Generated title" }) },
     { type: "raw", line: JSON.stringify({ sessionUpdate: "usage_update", used: 100, size: 1000 }) },
-    { type: "raw", line: JSON.stringify({ sessionUpdate: "agent_thought_chunk", content: { type: "text", text: "最初の思考。" } }) },
-    { type: "thought", text: "続きの思考。" },
-    { type: "text", text: "回答本文" },
+    { type: "raw", line: JSON.stringify({ sessionUpdate: "agent_thought_chunk", content: { type: "text", text: "First thought." } }) },
+    { type: "thought", text: "Next thought." },
+    { type: "text", text: "Response body" },
     { type: "usage", used: 250, size: 1000 },
     { type: "raw", line: JSON.stringify({ sessionUpdate: "future_unknown_update", foo: 1 }) },
     { type: "status", status: "idle" },
   ]);
-  assert.equal(organized.thought, "最初の思考。続きの思考。");
+  assert.equal(organized.thought, "First thought.Next thought.");
   assert.deepEqual(organized.usage, { used: 250, size: 1000 });
   assert.deepEqual(organized.otherRaw, [
-    "agy ACP を初期化しました",
+    "Initialized agy ACP",
     JSON.stringify({ sessionUpdate: "future_unknown_update", foo: 1 }),
   ]);
   assert.deepEqual(
@@ -471,15 +471,15 @@ test("ターン内の思考・使用量・未知の raw 行を既存スレッド
   );
 });
 
-test("状態ディレクトリの下書き JSON をアトミックな名前で保存する", async (t) => {
+test("Draft JSON is stored atomically in the state directory", async (t) => {
   const { ThreadStore } = await import("../src/state.ts");
   const { temporaryDirectory } = await import("./helpers.ts");
   const directory = await temporaryDirectory(t);
   const store = new ThreadStore(path.join(directory, "state"));
   await store.init();
-  const saved = await store.createDraft({ provider: "pi", prompt: "保存テスト" });
+  const saved = await store.createDraft({ provider: "pi", prompt: "Save test" });
   const files = await readdir(path.join(store.stateDir, "threads"));
   assert.deepEqual(files, [`${saved.id}.json`]);
   const disk = JSON.parse(await readFile(path.join(store.threadsDir, `${saved.id}.json`), "utf8"));
-  assert.equal(disk.draft.prompt, "保存テスト");
+  assert.equal(disk.draft.prompt, "Save test");
 });

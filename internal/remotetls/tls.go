@@ -108,7 +108,7 @@ func (b *LiveBundle) Refresh() error {
 		return err
 	}
 	if next.CASPKIPin != b.pin {
-		return errors.New("CA の公開鍵ピンが起動時から変更されています")
+		return errors.New("The CA public key pin has changed since startup")
 	}
 	b.cert.Store(&next.TLSCert)
 	return nil
@@ -147,7 +147,7 @@ func IsTailscaleIP(ip netip.Addr) bool {
 func DetectTailscaleIPs() ([]netip.Addr, error) {
 	ifaces, err := net.Interfaces()
 	if err != nil {
-		return nil, fmt.Errorf("ネットワークインタフェースを取得できません: %w", err)
+		return nil, fmt.Errorf("Could not list network interfaces: %w", err)
 	}
 	var ips []netip.Addr
 	for _, iface := range ifaces {
@@ -200,17 +200,17 @@ func ValidateTailscaleBindAddr(addr string) (netip.AddrPort, error) {
 func validateTailscaleBindAddrWith(addr string, localIPs []netip.Addr) (netip.AddrPort, error) {
 	ap, err := netip.ParseAddrPort(addr)
 	if err != nil {
-		return netip.AddrPort{}, fmt.Errorf("リッスンアドレスは <Tailscale-IP>:<port> 形式で指定してください: %w", err)
+		return netip.AddrPort{}, fmt.Errorf("Specify the listen address as <Tailscale-IP>:<port>: %w", err)
 	}
 	ip := ap.Addr().Unmap()
 	if ap.Port() == 0 {
-		return netip.AddrPort{}, errors.New("ポート番号 0 は指定できません")
+		return netip.AddrPort{}, errors.New("Port 0 is not allowed")
 	}
 	if !IsTailscaleIP(ip) {
-		return netip.AddrPort{}, fmt.Errorf("Tailscale 以外のアドレスには bind できません: %s", ip)
+		return netip.AddrPort{}, fmt.Errorf("Cannot bind to a non-Tailscale address: %s", ip)
 	}
 	if !slices.Contains(localIPs, ip) {
-		return netip.AddrPort{}, fmt.Errorf("指定された Tailscale IP はこの端末の有効なインタフェースに見つかりません: %s", ip)
+		return netip.AddrPort{}, fmt.Errorf("No active interface on this device has the specified Tailscale IP: %s", ip)
 	}
 	return netip.AddrPortFrom(ip, ap.Port()), nil
 }
@@ -218,10 +218,10 @@ func validateTailscaleBindAddrWith(addr string, localIPs []netip.Addr) (netip.Ad
 // EnsureBundle loads or creates the local CA and leaf server certificate under opts.Dir.
 func EnsureBundle(opts Options) (*Bundle, error) {
 	if opts.Dir == "" {
-		return nil, errors.New("証明書ディレクトリが指定されていません")
+		return nil, errors.New("No certificate directory specified")
 	}
 	if len(opts.IPs) == 0 && len(opts.DNSNames) == 0 {
-		return nil, errors.New("証明書の SAN には少なくとも 1 つの IP または DNS 名が必要です")
+		return nil, errors.New("The certificate SAN must include at least one IP address or DNS name")
 	}
 	nowFn := opts.Now
 	if nowFn == nil {
@@ -307,10 +307,10 @@ func ensureOwnedDir(dir string) error {
 		return err
 	}
 	if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
-		return fmt.Errorf("証明書ディレクトリが不正です: %s", dir)
+		return fmt.Errorf("Invalid certificate directory: %s", dir)
 	}
 	if !owned(info, 0700) {
-		return fmt.Errorf("証明書ディレクトリは本人所有の 0700 である必要があります: %s", dir)
+		return fmt.Errorf("The certificate directory must be owned by the current user and have mode 0700: %s", dir)
 	}
 	return nil
 }
@@ -329,7 +329,7 @@ func readOwnedFile(path string) ([]byte, bool, error) {
 		return nil, false, err
 	}
 	if !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 || !owned(info, 0600) {
-		return nil, false, fmt.Errorf("証明書ファイルの種類・所有者・権限が不正です: %s", path)
+		return nil, false, fmt.Errorf("Invalid certificate file type, owner, or permissions: %s", path)
 	}
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -384,22 +384,22 @@ func loadOrCreateCA(keyPath, certPath string, now time.Time) (*ecdsa.PrivateKey,
 	if keyExists && certExists {
 		key, err := parseECKeyPEM(keyPEM)
 		if err != nil {
-			return nil, nil, false, fmt.Errorf("CA 秘密鍵を読み込めません: %w", err)
+			return nil, nil, false, fmt.Errorf("Could not read the CA private key: %w", err)
 		}
 		cert, err := parseCertPEM(certPEM)
 		if err != nil {
-			return nil, nil, false, fmt.Errorf("CA 証明書を読み込めません: %w", err)
+			return nil, nil, false, fmt.Errorf("Could not read the CA certificate: %w", err)
 		}
 		if !cert.IsCA || now.After(cert.NotAfter) {
-			return nil, nil, false, errors.New("既存の CA 証明書が無効または期限切れです")
+			return nil, nil, false, errors.New("The existing CA certificate is invalid or has expired")
 		}
 		if !key.PublicKey.Equal(cert.PublicKey) {
-			return nil, nil, false, errors.New("CA 秘密鍵と証明書が一致しません")
+			return nil, nil, false, errors.New("The CA private key does not match the certificate")
 		}
 		return key, cert, false, nil
 	}
 	if keyExists != certExists {
-		return nil, nil, false, errors.New("CA 秘密鍵または証明書の片方が欠落しています")
+		return nil, nil, false, errors.New("Either the CA private key or its certificate is missing")
 	}
 
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
@@ -589,7 +589,7 @@ func encodeECKeyPEM(key *ecdsa.PrivateKey) ([]byte, error) {
 func parseECKeyPEM(data []byte) (*ecdsa.PrivateKey, error) {
 	block, _ := pem.Decode(data)
 	if block == nil {
-		return nil, errors.New("PEM ブロックが見つかりません")
+		return nil, errors.New("No PEM block found")
 	}
 	raw, err := x509.ParsePKCS8PrivateKey(block.Bytes)
 	if err != nil {
@@ -597,7 +597,7 @@ func parseECKeyPEM(data []byte) (*ecdsa.PrivateKey, error) {
 	}
 	key, ok := raw.(*ecdsa.PrivateKey)
 	if !ok {
-		return nil, errors.New("ECDSA 秘密鍵ではありません")
+		return nil, errors.New("Expected an ECDSA private key")
 	}
 	return key, nil
 }
@@ -605,7 +605,7 @@ func parseECKeyPEM(data []byte) (*ecdsa.PrivateKey, error) {
 func parseCertPEM(data []byte) (*x509.Certificate, error) {
 	block, _ := pem.Decode(data)
 	if block == nil || block.Type != "CERTIFICATE" {
-		return nil, errors.New("証明書 PEM ブロックが見つかりません")
+		return nil, errors.New("No certificate PEM block found")
 	}
 	return x509.ParseCertificate(block.Bytes)
 }

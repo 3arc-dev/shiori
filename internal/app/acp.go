@@ -64,7 +64,7 @@ type permissionAnswer struct {
 	ctx        context.Context
 }
 
-// acpHost は UI と CLI の両 ACP 実行経路で共有する状態ストアと警告の受け口。
+// acpHost holds the state store and warning handler shared by UI and CLI ACP runs.
 type acpHost struct {
 	store *state.Store
 	warn  func(error)
@@ -136,8 +136,9 @@ func (u *UI) openACP(ctx context.Context, started state.Started, current *acpSes
 	})
 }
 
-// openACPProcess は UI・CLI 共通の ACP 子プロセスの起動と監視。exited は子の
-// 終了後に監視ゴルーチンから呼ばれる（UI の idle プール整理用。CLI は nil）。
+// openACPProcess starts and watches the ACP child process for both UI and CLI runs.
+// The watcher calls exited after the child exits so the UI can clean up its idle pool.
+// The CLI passes nil.
 func openACPProcess(ctx context.Context, host *acpHost, owner runner.Identity, jobs *sync.WaitGroup, started state.Started, instance string, exited func(*acpSession)) (*acpSession, error) {
 	t := started.Thread
 	processCtx, cancel := context.WithCancel(context.Background())
@@ -199,8 +200,8 @@ func openACPProcess(ctx context.Context, host *acpHost, owner runner.Identity, j
 	return a, nil
 }
 
-// acpFinish は UI・CLI 共通のターン終了分類。分類結果に応じたエラーイベントも
-// バッファへ追加する。
+// acpFinish classifies turn completion for both UI and CLI runs and adds any
+// resulting error event to the buffer.
 func acpFinish(t *acpTurn, runErr error) (state.End, string) {
 	end := state.End{TurnID: t.job.started.Run.TurnID, Status: "completed"}
 	status := "idle"
@@ -208,7 +209,7 @@ func acpFinish(t *acpTurn, runErr error) (state.End, string) {
 	case t.saveErr != nil:
 		classified := provider.ClassifyError(provider.ClassifyInput{
 			Provider:    "agy",
-			EventError:  "出力の保存に失敗しました",
+			EventError:  "Failed to save output",
 			InternalErr: true,
 		})
 		end.Status, status = "error", "error"
@@ -254,17 +255,17 @@ func acpFinish(t *acpTurn, runErr error) (state.End, string) {
 	return end, status
 }
 
-// ExecuteACPCLI は CLI（フォアグラウンド実行・バックグラウンドワーカー）から
-// 1 回の agy ターンを実行する。UI と同じ ACP セッション経路で公式 agy バイナリを
-// 起動し、権限要求はスレッド単位の承認ソケット経由で shiori answer と UI から
-// 回答できる。GUI の起動有無に依存しない。
+// ExecuteACPCLI runs one agy turn in the CLI foreground or a background worker.
+// It launches the official agy binary through the same ACP session path as the UI.
+// The thread's approval socket accepts responses from shiori answer or the UI,
+// and the run can proceed without the GUI.
 func ExecuteACPCLI(ctx context.Context, store *state.Store, started state.Started, beforeFinish func(), warn func(error)) (domain.Thread, error) {
 	if warn == nil {
 		warn = func(error) {}
 	}
 	owner, err := runner.Identify(os.Getpid())
 	if err != nil {
-		return started.Thread, fmt.Errorf("実行元の起動時刻を取得できません: %w", err)
+		return started.Thread, fmt.Errorf("Could not determine when the calling process started: %w", err)
 	}
 	host := &acpHost{store: store, warn: warn}
 	ctx, cancel := context.WithCancel(ctx)
@@ -300,7 +301,7 @@ func ExecuteACPCLI(ctx context.Context, store *state.Store, started state.Starte
 	if sockErr != nil {
 		runErr = sockErr
 	} else {
-		// UI と同じく ACP 子を run 記録へ紐付け、回収確認の対象にする。
+		// Record the ACP child for recovery checks, as the UI does.
 		if err := store.Update(func(tx *state.Tx) error { return tx.LinkACP(started.Thread.ID, started.Run.ID, started.Run.ID) }); err != nil {
 			runErr = err
 		} else {
@@ -425,7 +426,7 @@ func (t *acpTurn) request(method string, params any) (map[string]any, error) {
 	a.nextID++
 	id := a.nextID
 	if err := a.write(map[string]any{"id": id, "method": method, "params": params}); err != nil {
-		return nil, errors.New("agy への送信に失敗しました")
+		return nil, errors.New("Failed to send request to agy")
 	}
 	var deadline <-chan time.Time
 	if method != "session/prompt" {
@@ -437,7 +438,7 @@ func (t *acpTurn) request(method string, params any) (map[string]any, error) {
 	for {
 		select {
 		case <-deadline:
-			return nil, fmt.Errorf("agy の %s がタイムアウトしました", method)
+			return nil, fmt.Errorf("agy request %s timed out", method)
 		case <-stop:
 			stop = nil
 			t.stopped = true
@@ -464,7 +465,7 @@ func (t *acpTurn) request(method string, params any) (map[string]any, error) {
 			}
 		case line, ok := <-a.lines:
 			if !ok {
-				return nil, errors.New("agy ACP の通信が終了しました")
+				return nil, errors.New("agy ACP session ended")
 			}
 			var message acpMessage
 			if err := json.Unmarshal([]byte(line), &message); err != nil {
@@ -504,7 +505,7 @@ func (t *acpTurn) run() error {
 		}
 		a.initialized = true
 		a.supportsImages, _ = object(object(result["agentCapabilities"])["promptCapabilities"])["image"].(bool)
-		t.add("", domain.Event{"type": "raw", "line": "agy ACP を初期化しました"})
+		t.add("", domain.Event{"type": "raw", "line": "Initialized agy ACP"})
 	}
 	input := map[string]any{"cwd": a.thread.Cwd, "mcpServers": []any{}}
 	if a.draftMCP != nil {
@@ -523,7 +524,7 @@ func (t *acpTurn) run() error {
 				a.sessionID = *thread.ProviderSessionID
 			}
 			if !domain.ValidSession("agy", &a.sessionID) {
-				return errors.New("agy が不正なセッション ID を返しました")
+				return errors.New("agy returned an invalid session ID")
 			}
 			if a.sessionID != *thread.ProviderSessionID {
 				session := a.sessionID
@@ -537,7 +538,7 @@ func (t *acpTurn) run() error {
 			if !errors.As(err, &rpc) || (rpc.Code != -32601 && !(rpc.Code == -32602 && missingSession.MatchString(rpc.Message))) {
 				return err
 			}
-			t.add("", domain.Event{"type": "raw", "line": "agy の既存セッションを復元できなかったため、新規セッションを作成しました"})
+			t.add("", domain.Event{"type": "raw", "line": "Created a new agy session because the previous session could not be restored"})
 		}
 	}
 	if a.sessionID == "" {
@@ -547,7 +548,7 @@ func (t *acpTurn) run() error {
 		}
 		a.sessionID = str(created["sessionId"])
 		if !domain.ValidSession("agy", &a.sessionID) {
-			return errors.New("agy が不正なセッション ID を返しました")
+			return errors.New("agy returned an invalid session ID")
 		}
 		session := a.sessionID
 		t.session = &session
@@ -561,7 +562,7 @@ func (t *acpTurn) run() error {
 			if !errors.As(err, &rpc) {
 				return err
 			}
-			t.add("", domain.Event{"type": "raw", "line": "agy のモデル指定を適用できませんでした: " + rpc.Message})
+			t.add("", domain.Event{"type": "raw", "line": "Could not set the agy model: " + rpc.Message})
 		}
 	}
 	if err := t.applyMode(thread.PermissionMode); err != nil {
@@ -575,7 +576,7 @@ func (t *acpTurn) run() error {
 	for _, attachment := range started.Attachments {
 		if len(attachment.Image) > 0 {
 			if !a.supportsImages {
-				return errors.New("この agy は画像入力に対応していません")
+				return errors.New("This version of agy does not support image input")
 			}
 			prompt = append(prompt, map[string]string{
 				"type": "image", "mimeType": "image/jpeg", "data": base64.StdEncoding.EncodeToString(attachment.Image),
@@ -614,7 +615,7 @@ func (t *acpTurn) applyMode(permissionMode string) error {
 			resetMode = "default"
 		}
 		if _, err := t.request("session/set_mode", map[string]string{"sessionId": a.sessionID, "modeId": resetMode}); err != nil {
-			return fmt.Errorf("agy のモード指定を既定 (%s) へ戻せませんでした: %w", resetMode, err)
+			return fmt.Errorf("Could not restore the default agy mode (%s): %w", resetMode, err)
 		}
 		a.appliedModeID = ""
 		return nil
@@ -623,7 +624,7 @@ func (t *acpTurn) applyMode(permissionMode string) error {
 		return nil
 	}
 	if _, err := t.request("session/set_mode", map[string]string{"sessionId": a.sessionID, "modeId": targetMode}); err != nil {
-		return fmt.Errorf("agy のモード指定 (%s) を適用できませんでした: %w", targetMode, err)
+		return fmt.Errorf("Could not set the agy mode (%s): %w", targetMode, err)
 	}
 	a.appliedModeID = targetMode
 	return nil
@@ -651,7 +652,7 @@ func (t *acpTurn) handle(m acpMessage, line string, prompting bool) error {
 		return nil
 	}
 	if m.Method != "session/request_permission" {
-		return t.acp.write(map[string]any{"id": m.ID, "error": map[string]any{"code": -32601, "message": "未対応のメソッド"}})
+		return t.acp.write(map[string]any{"id": m.ID, "error": map[string]any{"code": -32601, "message": "Method not found"}})
 	}
 	if t.stopped {
 		return t.respond(m.ID, "")
@@ -970,7 +971,7 @@ func resolvePathWithExistingAncestors(path, base string) (string, error) {
 func (t *acpTurn) permission(m acpMessage, inCurrentPrompt bool) error {
 	for _, pending := range t.permissions {
 		if string(pending.id) == string(m.ID) {
-			return errors.New("agy が回答待ちの権限要求 ID を再利用しました")
+			return errors.New("agy reused a pending permission request ID")
 		}
 	}
 	id := str(m.Params["requestId"])
@@ -1077,7 +1078,7 @@ func permissionTitle(tool map[string]any, fallback string) string {
 		title = fallback
 	}
 	if title == "" {
-		return "権限リクエスト"
+		return "Permission request"
 	}
 	if !strings.HasPrefix(title, "File ") {
 		return title
@@ -1088,11 +1089,11 @@ func permissionTitle(tool map[string]any, fallback string) string {
 	}
 	switch fileToolAction(tool) {
 	case "edit":
-		return "編集: " + path
+		return "Edit: " + path
 	case "create":
-		return "作成: " + path
+		return "Create: " + path
 	case "read":
-		return "読み取り: " + path
+		return "Read: " + path
 	default:
 		return title
 	}

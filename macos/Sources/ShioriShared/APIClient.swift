@@ -84,7 +84,7 @@ public struct MutationResult: Codable, Equatable, Sendable {
     public var status: String?
 }
 
-/// threads.handoff の応答。子は下書き（draftGeneration）で返る。
+/// Response from threads.handoff. The child is returned as a draft with a draftGeneration.
 public struct HandoffMutation: Codable, Equatable, Sendable {
     public var id: String
     public var memoTurnId: String?
@@ -375,7 +375,7 @@ public actor APIClient {
         )
     }
 
-    /// threads.handoff の要求 params を組み立てる（テスト対象の純関数）。
+    /// Builds the request parameters for threads.handoff without sending a request.
     public static func handoffParams(
         id: String,
         provider: ProviderKind,
@@ -404,8 +404,8 @@ public actor APIClient {
         return params
     }
 
-    /// 実行済みスレッドを別のプロバイダの子スレッドへ引き継ぐ（同期・長時間可）。
-    /// 子は下書きで返る。開始は既存の「送信」（threads.send）だけ。
+    /// Hands an existing thread off to a child thread with a different provider. This call can take a while.
+    /// The child remains a draft until the user sends it through threads.send.
     public func handoff(
         id: String,
         provider: ProviderKind,
@@ -424,7 +424,7 @@ public actor APIClient {
         return try await callDecode(method: "threads.handoff", params: params)
     }
 
-    /// 進行中のハンドオフを破棄する（シートの「破棄」）。
+    /// Discards an in-progress handoff from the handoff sheet.
     public func cancelHandoff(id: String) async throws {
         _ = try await call(method: "threads.handoff", params: ["id": id, "cancel": true])
     }
@@ -443,14 +443,14 @@ public actor APIClient {
         try await callDecode(method: "models.list", params: ["refresh": refresh])
     }
 
-    /// OpenCodeGo の利用枠取得用 API キーが設定済みか（値はコアから返さない）。
+    /// Checks whether an OpenCode Go quota API key is configured. The core never returns the key itself.
     public func fetchOpencodeGoKeyConfigured() async throws -> Bool {
         struct Response: Decodable { let configured: Bool }
         let res: Response = try await callDecode(method: "opencodeGo.key.get", params: [:])
         return res.configured
     }
 
-    /// OpenCodeGo の利用枠取得用 API キーを保存する。空文字で設定を削除する。
+    /// Saves the OpenCode Go quota API key. An empty string clears the key.
     @discardableResult
     public func setOpencodeGoKey(_ apiKey: String) async throws -> Bool {
         struct Response: Decodable { let configured: Bool }
@@ -572,7 +572,7 @@ public actor APIClient {
         let res: MutationResult = try await callDecode(method: "projects.add", params: params)
         let list = try await listProjects()
         guard let item = list.first(where: { $0.id == res.id }) else {
-            throw APIError.invalidResponse("作成したプロジェクトを取得できませんでした")
+            throw APIError.invalidResponse("Couldn't retrieve the new project")
         }
         return item
     }
@@ -592,7 +592,7 @@ public actor APIClient {
         let res: MutationResult = try await callDecode(method: "projects.update", params: params)
         let list = try await listProjects()
         guard let item = list.first(where: { $0.id == res.id }) else {
-            throw APIError.invalidResponse("更新したプロジェクトを取得できませんでした")
+            throw APIError.invalidResponse("Couldn't retrieve the updated project")
         }
         return item
     }
@@ -624,12 +624,12 @@ public actor APIClient {
         let id = nextID
         let payload: [String: Any] = ["v": 1, "id": id, "method": method, "params": params ?? [:]]
         let body = try JSONSerialization.data(withJSONObject: payload, options: .withoutEscapingSlashes)
-        guard body.count <= 1 << 20 else { throw APIError.transport("要求が 1 MiB の上限を超えています") }
+        guard body.count <= 1 << 20 else { throw APIError.transport("The request exceeds the 1 MiB limit") }
         let frame = try await transport.send(requestBody: body)
         guard frame.count <= 64 << 20,
               let envelope = try? decoder.decode(RPCResponseEnvelope.self, from: frame),
               envelope.v == 1, envelope.id == id else {
-            throw APIError.invalidResponse("不正な RPC 応答です")
+            throw APIError.invalidResponse("Invalid RPC response")
         }
         if let error = envelope.error { throw APIError.rpc(code: error.code, message: error.message) }
         return frame

@@ -30,7 +30,7 @@ struct MobileMarkdownView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .contextMenu {
-            Button("回答をコピー", systemImage: "doc.on.doc") { UIPasteboard.general.string = content }
+            Button("Copy Reply", systemImage: "doc.on.doc") { UIPasteboard.general.string = content }
         }
         .environment(\.openURL, OpenURLAction { url in
             switch resolveMarkdownLink(url, cwd: cwd) {
@@ -57,7 +57,7 @@ struct MobileMarkdownView: View {
         case .taskList(let checked, let depth):
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Image(systemName: checked ? "checkmark.square" : "square")
-                    .accessibilityLabel(checked ? "完了" : "未完了")
+                    .accessibilityLabel(checked ? "Completed" : "Incomplete")
                 text
             }.padding(.leading, CGFloat(max(0, depth - 1)) * 12)
         case .quote:
@@ -96,7 +96,7 @@ struct MobileMarkdownView: View {
             HStack {
                 if !block.language.isEmpty { Text(block.language).foregroundStyle(.secondary) }
                 Spacer(minLength: 0)
-                Button("コードをコピー", systemImage: "doc.on.doc") { UIPasteboard.general.string = block.content }
+                Button("Copy Code", systemImage: "doc.on.doc") { UIPasteboard.general.string = block.content }
                     .labelStyle(.iconOnly)
                     .frame(minWidth: 44, minHeight: 44)
             }

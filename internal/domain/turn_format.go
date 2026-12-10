@@ -62,7 +62,7 @@ func FormatTurnBody(turn Turn) string {
 		}
 		id, _ := event["requestId"].(string)
 		title, _ := event["title"].(string)
-		fmt.Fprintf(&pending, "[承認待ち: %s] %s\n", id, title)
+		fmt.Fprintf(&pending, "[Awaiting approval: %s] %s\n", id, title)
 		options, _ := event["options"].([]any)
 		for _, raw := range options {
 			option, _ := raw.(map[string]any)
@@ -79,7 +79,7 @@ func FormatTurnBody(turn Turn) string {
 		if text != "" && !strings.HasSuffix(text, "\n") {
 			text += "\n"
 		}
-		text += "[要承認] 許可が得られなかったため実行は完了していません\n"
+		text += "[Approval required] Permission was not granted and the run did not complete\n"
 	}
 	if turn.Status != "error" && turn.Status != "stopped" {
 		return text

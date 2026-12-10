@@ -91,7 +91,7 @@ func TestSteeredSubagentResultIsNotReplayed(t *testing.T) {
 			return err
 		}
 		return tx.SaveRunOutput(parentID, started.Run.ID, []Event{{"event-1", domain.Event{
-			"type": "raw", "subtype": "steer", "line": "追加指示", "queueMessageId": result.ID,
+			"type": "raw", "subtype": "steer", "line": "Additional instruction", "queueMessageId": result.ID,
 		}}}, nil, nil, nil, nil, now)
 	})
 	// The queue file and deferred record can survive a crash after the event

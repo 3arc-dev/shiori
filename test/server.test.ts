@@ -33,7 +33,7 @@ async function fakeJsonProvider(
 echo '{"type":"thread.started","thread_id":"fake-codex-session"}'
 echo '{"type":"item.started","item":{"id":"tool-1","type":"command_execution","command":"echo ok","status":"in_progress"}}'
 echo '{"type":"item.completed","item":{"id":"tool-1","type":"command_execution","command":"echo ok","aggregated_output":"ok","exit_code":0,"status":"completed"}}'
-echo '{"type":"item.completed","item":{"id":"msg-1","type":"agent_message","text":"codex 応答"}}'
+echo '{"type":"item.completed","item":{"id":"msg-1","type":"agent_message","text":"Codex response"}}'
 echo '{"type":"turn.completed","usage":{"input_tokens":1}}'`
       : `echo '{"type":"session"}'
 echo '{"type":"agent_start"}'
@@ -42,7 +42,7 @@ echo '{"type":"message_update","assistantMessageEvent":{"type":"text_delta","con
 echo '{"type":"message_update","assistantMessageEvent":{"type":"toolcall_start","contentIndex":0,"id":"call-1","toolName":"bash"}}'
 echo '{"type":"message_update","assistantMessageEvent":{"type":"toolcall_end","contentIndex":0,"toolCall":{"type":"toolCall","id":"call-1","name":"bash","arguments":{"command":"echo ok"}}}}'
 echo '{"type":"message_end","message":{"role":"toolResult","content":[{"type":"text","text":"ok"}]}}'
-echo '{"type":"message_update","assistantMessageEvent":{"type":"text_delta","contentIndex":0,"delta":"応答"}}'
+echo '{"type":"message_update","assistantMessageEvent":{"type":"text_delta","contentIndex":0,"delta":"Response"}}'
 echo '{"type":"turn_end"}'
 echo '{"type":"agent_end","messages":[]}'`;
   await writeExecutable(
@@ -63,7 +63,7 @@ function mutationHeaders(token: string, origin?: string): Record<string, string>
   return headers;
 }
 
-test("送信 API は Origin と CSRF トークンを両方要求する", async (t) => {
+test("The send API requires both Origin and a CSRF token", async (t) => {
   const directory = await temporaryDirectory(t);
   const stateDir = path.join(directory, "state");
   const store = new ThreadStore(stateDir);
@@ -77,7 +77,7 @@ test("送信 API は Origin と CSRF トークンを両方要求する", async (
       SHIORI_TEST_ARGS: fake.args,
     },
   });
-  const draft = await store.createDraft({ provider: "codex", prompt: "API 送信テスト", cwd: directory });
+  const draft = await store.createDraft({ provider: "codex", prompt: "API send test", cwd: directory });
   const endpoint = `${server.url}/api/threads/${draft.id}/send`;
 
   const page = await sessionFetch(server, "/");
@@ -122,7 +122,7 @@ test("送信 API は Origin と CSRF トークンを両方要求する", async (
   assert.equal(finished.draft, null);
   assert.equal(finished.turns[0].status, "completed");
   assert.ok(!finished.turns[0].events.some((event) => event.type === "raw"));
-  assert.ok(finished.turns[0].events.some((event) => event.type === "text" && event.text === "codex 応答"));
+  assert.ok(finished.turns[0].events.some((event) => event.type === "text" && event.text === "Codex response"));
   const tool = finished.turns[0].events.find((event) => event.type === "tool");
   assert.equal(tool?.type, "tool");
   if (tool?.type === "tool") {
@@ -131,7 +131,7 @@ test("送信 API は Origin と CSRF トークンを両方要求する", async (
   }
 });
 
-test("API と CLI と保存済み JSON の model を検証する", async (t) => {
+test("Validate the model in the API, CLI, and saved JSON", async (t) => {
   const directory = await temporaryDirectory(t);
   const stateDir = path.join(directory, "state");
   const server = await testServer(t, { stateDir });
@@ -141,7 +141,7 @@ test("API と CLI と保存済み JSON の model を検証する", async (t) => 
   const response = await sessionFetch(server, "/api/drafts", {
     method: "POST",
     headers: { "Content-Type": "application/json", Origin: server.url, "X-Shiori-Token": token },
-    body: JSON.stringify({ provider: "pi", model: "--resume", prompt: "不正なモデル" }),
+    body: JSON.stringify({ provider: "pi", model: "--resume", prompt: "Invalid model name" }),
   });
   assert.equal(response.status, 400);
 
@@ -149,7 +149,7 @@ test("API と CLI と保存済み JSON の model を検証する", async (t) => 
     env: { SHIORI_STATE_DIR: stateDir },
   });
   assert.notEqual(cli.code, 0);
-  assert.match(cli.stderr, /値がありません|model が不正/);
+  assert.match(cli.stderr, /Missing value|Invalid model/);
 
   const store = new ThreadStore(stateDir);
   const valid = await store.createDraft({ provider: "codex", prompt: "valid" });
@@ -161,7 +161,7 @@ test("API と CLI と保存済み JSON の model を検証する", async (t) => 
   assert.deepEqual(await store.list(), []);
 });
 
-test("非同期の状態保存失敗はサーバーを落とさずスレッドを error にする", async (t) => {
+test("A failed asynchronous write marks the thread as errored and keeps the server running", async (t) => {
   const directory = await temporaryDirectory(t);
   const stateDir = path.join(directory, "state");
   const store = new ThreadStore(stateDir);
@@ -171,7 +171,7 @@ test("非同期の状態保存失敗はサーバーを落とさずスレッド�
   let updates = 0;
   store.update = async (id, change) => {
     updates += 1;
-    if (updates === 2) throw new Error("一時的なディスク障害");
+    if (updates === 2) throw new Error("Temporary disk failure");
     return originalUpdate(id, change);
   };
   const errors: unknown[][] = [];
@@ -186,21 +186,21 @@ test("非同期の状態保存失敗はサーバーを落とさずスレッド�
   });
   const manager = new RunnerManager(store);
   t.after(() => manager.close());
-  const draft = await store.createDraft({ provider: "codex", prompt: "保存障害", cwd: directory });
+  const draft = await store.createDraft({ provider: "codex", prompt: "Write failure", cwd: directory });
   await manager.send(draft.id);
   await waitFor(async () => (await store.get(draft.id))?.status === "error");
   const failed = (await store.get(draft.id)) as Thread;
   assert.equal(failed.turns[0].status, "error");
   assert.ok(failed.turns[0].events.some(
-    (event) => event.type === "error" && event.message.includes("一時的なディスク障害"),
+    (event) => event.type === "error" && event.message.includes("Temporary disk failure"),
   ));
   assert.ok(
-    errors.some((args) => String(args[0]).includes("保存に失敗しました")),
+    errors.some((args) => String(args[0]).includes("Could not save")),
     JSON.stringify(errors),
   );
 });
 
-test("起動シークレットは一度だけ使え、UI と API はセッション Cookie を要求する", async (t) => {
+test("The launch secret is single-use and the UI and API require the session cookie", async (t) => {
   const directory = await temporaryDirectory(t);
   const secret = "a".repeat(64);
   const server = await startServer({
@@ -234,7 +234,7 @@ test("起動シークレットは一度だけ使え、UI と API はセッショ
   assert.equal((await fetch(`${server.url}/api/threads`, { headers: { Cookie: "shiori_" + port + "=forged" } })).status, 401);
 });
 
-test("launch-secret-stdin はシークレットを出力せず stdin 終了で終了する", async (t) => {
+test("launch-secret-stdin keeps the secret out of output and exits when stdin closes", async (t) => {
   const directory = await temporaryDirectory(t);
   const stateDir = path.join(directory, "state");
   const secret = "b".repeat(64);
@@ -254,7 +254,7 @@ test("launch-secret-stdin はシークレットを出力せず stdin 終了で�
   assert.equal(await exists(path.join(stateDir, "server.json")), false);
 });
 
-test("serve --port 0 はランダムポートで URL を出し stdin 終了時に server.json を消す", async (t) => {
+test("serve --port 0 prints a URL with a random port and removes server.json when stdin closes", async (t) => {
   const directory = await temporaryDirectory(t);
   const stateDir = path.join(directory, "state");
   const { child, url, cookie, openUrl, lines } = await startCliServer(t, { stateDir, args: ["--exit-on-stdin-close"] });
@@ -280,7 +280,7 @@ test("serve --port 0 はランダムポートで URL を出し stdin 終了時�
   assert.equal(await exists(serverFile), false);
 });
 
-test("サーバーは 127.0.0.1 だけに bind する", async (t) => {
+test("The server binds only to 127.0.0.1", async (t) => {
   const directory = await temporaryDirectory(t);
   const server = await testServer(t, { stateDir: path.join(directory, "state") });
   const address = server.server.address();
@@ -290,12 +290,12 @@ test("サーバーは 127.0.0.1 だけに bind する", async (t) => {
   assert.equal(address.port, Number(new URL(server.url).port));
 });
 
-test("すべての GET は許可された Host ヘッダを要求する", async (t) => {
+test("Every GET requires an allowed Host header", async (t) => {
   const directory = await temporaryDirectory(t);
   const stateDir = path.join(directory, "state");
   const store = new ThreadStore(stateDir);
   await store.init();
-  const draft = await store.createDraft({ provider: "pi", prompt: "Host 検証" });
+  const draft = await store.createDraft({ provider: "pi", prompt: "Host validation" });
   const server = await testServer(t, { stateDir });
   const port = Number(new URL(server.url).port);
   const paths = ["/", "/api/threads", `/api/threads/${draft.id}`, `/api/threads/${draft.id}/events`];
@@ -342,29 +342,29 @@ test("すべての GET は許可された Host ヘッダを要求する", async 
   assert.equal(statusWithoutHost, 403);
 });
 
-test("不正なパーセントエンコードは 500 ではなく 400 を返す", async (t) => {
+test("Invalid percent encoding returns 400", async (t) => {
   const directory = await temporaryDirectory(t);
   const server = await testServer(t, { stateDir: path.join(directory, "state") });
   const response = await sessionFetch(server, "/api/threads/%E0%A4%A");
   assert.equal(response.status, 400);
 });
 
-test("CLI が作った下書きを稼働中のサーバーが拾う", async (t) => {
+test("The running server picks up drafts created by the CLI", async (t) => {
   const directory = await temporaryDirectory(t);
   const stateDir = path.join(directory, "state");
   const server = await testServer(t, { stateDir });
-  const result = await runCli(["draft", "--provider", "agy", "CLI 下書き"], {
+  const result = await runCli(["draft", "--provider", "agy", "CLI draft"], {
     env: { SHIORI_STATE_DIR: stateDir, SHIORI_PORT: new URL(server.url).port },
   });
   assert.equal(result.code, 0, result.stderr);
   const response = await sessionFetch(server, "/api/threads");
   const threads = (await response.json()) as Thread[];
   assert.equal(threads.length, 1);
-  assert.equal(threads[0].draft?.prompt, "CLI 下書き");
+  assert.equal(threads[0].draft?.prompt, "CLI draft");
   assert.equal(threads[0].provider, "agy");
 });
 
-test("すべての状態変更 API は CSRF と Origin を要求する", async (t) => {
+test("Every state-changing API requires CSRF and Origin", async (t) => {
   const directory = await temporaryDirectory(t);
   const stateDir = path.join(directory, "state");
   const store = new ThreadStore(stateDir);
@@ -374,7 +374,7 @@ test("すべての状態変更 API は CSRF と Origin を要求する", async (
     /<meta name="shiori-token" content="([a-f0-9]{64})">/,
   )?.[1];
   assert.ok(token);
-  const draft = await store.createDraft({ provider: "pi", prompt: "編集テスト" });
+  const draft = await store.createDraft({ provider: "pi", prompt: "Edit test" });
   const requests = [
     { path: "/api/drafts", method: "POST", body: "{}" },
     { path: `/api/threads/${draft.id}/draft`, method: "PUT", body: "{}" },
@@ -413,7 +413,7 @@ test("すべての状態変更 API は CSRF と Origin を要求する", async (
   assert.ok(await store.get(draft.id));
 });
 
-test("正しい Referer でも送信でき、pi の実測出力を保存する", async (t) => {
+test("Accept a valid Referer and save Pi output", async (t) => {
   const directory = await temporaryDirectory(t);
   const stateDir = path.join(directory, "state");
   const store = new ThreadStore(stateDir);
@@ -430,7 +430,7 @@ test("正しい Referer でも送信でき、pi の実測出力を保存する",
   const page = await sessionFetch(server, "/");
   const token = (await page.text()).match(/<meta name="shiori-token" content="([a-f0-9]{64})">/)?.[1];
   assert.ok(token);
-  const draft = await store.createDraft({ provider: "pi", prompt: "pi 送信", cwd: directory });
+  const draft = await store.createDraft({ provider: "pi", prompt: "Pi prompt", cwd: directory });
   const response = await sessionFetch(server, `/api/threads/${draft.id}/send`, {
     method: "POST",
     headers: { "X-Shiori-Token": token, Referer: `${server.url}/#/thread/${draft.id}` },
@@ -445,14 +445,14 @@ test("正しい Referer でも送信でき、pi の実測出力を保存する",
       .filter((event) => event.type === "text")
       .map((event) => (event.type === "text" ? event.text : ""))
       .join(""),
-    "pi 応答",
+    "pi Response",
   );
   const args = await readFile(fake.args, "utf8");
   assert.match(args, /--mode\njson\n-p/);
-  assert.ok(args.includes("pi 送信"));
+  assert.ok(args.includes("Pi prompt"));
 });
 
-test("下書き作成・編集 API と SSE が動く", async (t) => {
+test("Draft creation, updates, and SSE work", async (t) => {
   const directory = await temporaryDirectory(t);
   const server = await testServer(t, { stateDir: path.join(directory, "state") });
   const page = await sessionFetch(server, "/");
@@ -471,13 +471,13 @@ test("下書き作成・編集 API と SSE が動く", async (t) => {
     headers,
     body: JSON.stringify({
       cwd: directory,
-      draft: { provider: "pi", model: "model-x", prompt: "編集後" },
+      draft: { provider: "pi", model: "model-x", prompt: "After edit" },
     }),
   });
   assert.equal(editedResponse.status, 200);
   const edited = (await editedResponse.json()) as Thread;
   assert.equal(edited.provider, "pi");
-  assert.equal(edited.title, "編集後");
+  assert.equal(edited.title, "After edit");
 
   const stream = await sessionFetch(server, `/api/threads/${created.id}/events`);
   assert.equal(stream.status, 200);
@@ -489,7 +489,7 @@ test("下書き作成・編集 API と SSE が動く", async (t) => {
   await reader.cancel();
 });
 
-test("下書き編集の入力エラーは 400 のまま返り、後続でも title は変わらない", async (t) => {
+test("Invalid draft edits return 400 and follow-ups preserve the title", async (t) => {
   const directory = await temporaryDirectory(t);
   const stateDir = path.join(directory, "state");
   const store = new ThreadStore(stateDir);
@@ -499,13 +499,13 @@ test("下書き編集の入力エラーは 400 のまま返り、後続でも ti
   const token = (await page.text()).match(/<meta name="shiori-token" content="([a-f0-9]{64})">/)?.[1];
   assert.ok(token);
   const headers = { ...mutationHeaders(token, server.url), "Content-Type": "application/json" };
-  const draft = await store.createDraft({ provider: "pi", prompt: "最初のプロンプト", cwd: directory });
+  const draft = await store.createDraft({ provider: "pi", prompt: "First prompt", cwd: directory });
   const endpoint = `${server.url}/api/threads/${draft.id}/draft`;
 
   const missingWrapper = await sessionFetch(server, endpoint, {
     method: "PUT",
     headers,
-    body: JSON.stringify({ prompt: "wrapper なし", provider: "pi" }),
+    body: JSON.stringify({ prompt: "Without wrapper", provider: "pi" }),
   });
   assert.equal(missingWrapper.status, 400);
 
@@ -514,7 +514,7 @@ test("下書き編集の入力エラーは 400 のまま返り、後続でも ti
     thread.draft = null;
     thread.turns.push({
       id: "turn-1",
-      prompt: "最初のプロンプト",
+      prompt: "First prompt",
       sentAt: new Date().toISOString(),
       events: [],
       status: "completed",
@@ -524,7 +524,7 @@ test("下書き編集の入力エラーは 400 のまま返り、後続でも ti
   const wrongProvider = await sessionFetch(server, endpoint, {
     method: "PUT",
     headers,
-    body: JSON.stringify({ draft: { prompt: "後続", provider: "codex", model: null } }),
+    body: JSON.stringify({ draft: { prompt: "Follow-up", provider: "codex", model: null } }),
   });
   assert.equal(wrongProvider.status, 400);
 
@@ -533,7 +533,7 @@ test("下書き編集の入力エラーは 400 のまま返り、後続でも ti
     headers,
     body: JSON.stringify({
       cwd: path.join(directory, "another"),
-      draft: { prompt: "後続", provider: "pi", model: null },
+      draft: { prompt: "Follow-up", provider: "pi", model: null },
     }),
   });
   assert.equal(wrongCwd.status, 400);
@@ -541,25 +541,25 @@ test("下書き編集の入力エラーは 400 のまま返り、後続でも ti
   const followUp = await sessionFetch(server, endpoint, {
     method: "PUT",
     headers,
-    body: JSON.stringify({ draft: { prompt: "後続のプロンプト", provider: "pi", model: null } }),
+    body: JSON.stringify({ draft: { prompt: "Follow-up prompt", provider: "pi", model: null } }),
   });
   assert.equal(followUp.status, 200);
   const updated = (await followUp.json()) as Thread;
-  assert.equal(updated.title, "最初のプロンプト");
-  assert.equal(updated.draft?.prompt, "後続のプロンプト");
+  assert.equal(updated.title, "First prompt");
+  assert.equal(updated.draft?.prompt, "Follow-up prompt");
 });
 
-test("サーバー再起動時に running の残骸を stopped に直す", async (t) => {
+test("Server restart marks orphaned running threads as stopped", async (t) => {
   const directory = await temporaryDirectory(t);
   const stateDir = path.join(directory, "state");
   const store = new ThreadStore(stateDir);
   await store.init();
-  const draft = await store.createDraft({ provider: "codex", prompt: "中断された実行" });
+  const draft = await store.createDraft({ provider: "codex", prompt: "Interrupted run" });
   await store.update(draft.id, (thread) => {
     thread.status = "running";
     thread.turns.push({
       id: "turn-1",
-      prompt: "中断された実行",
+      prompt: "Interrupted run",
       sentAt: new Date().toISOString(),
       events: [],
       status: "running",
@@ -572,24 +572,24 @@ test("サーバー再起動時に running の残骸を stopped に直す", async
   assert.equal(recovered.turns[0].status, "stopped");
 });
 
-test("サーバー再起動時に許可待ちのスレッドも停止して注記を残す", async (t) => {
+test("Server restart stops threads waiting for permission and records the reason", async (t) => {
   const directory = await temporaryDirectory(t);
   const stateDir = path.join(directory, "state");
   const store = new ThreadStore(stateDir);
   await store.init();
-  const draft = await store.createDraft({ provider: "agy", prompt: "許可待ちで再起動" });
+  const draft = await store.createDraft({ provider: "agy", prompt: "Restart while awaiting permission" });
   await store.update(draft.id, (thread) => {
     thread.status = "waiting_permission";
     thread.turns.push({
       id: "turn-1",
-      prompt: "許可待ちで再起動",
+      prompt: "Restart while awaiting permission",
       sentAt: new Date().toISOString(),
       status: "running",
       events: [{
         type: "permission",
         requestId: "permission-1",
-        title: "確認",
-        options: [{ optionId: "allow", name: "許可" }],
+        title: "Confirm",
+        options: [{ optionId: "allow", name: "Allow" }],
       }],
     });
   });
@@ -601,11 +601,11 @@ test("サーバー再起動時に許可待ちのスレッドも停止して注�
   assert.equal(permission?.type, "permission");
   if (permission?.type === "permission") assert.equal(permission.decision, "cancelled");
   assert.ok(recovered?.turns[0].events.some(
-    (event) => event.type === "raw" && event.line.includes("実行元のプロセスが終了"),
+    (event) => event.type === "raw" && event.line.includes("the runner exited"),
   ));
 });
 
-test("サーバー終了時に別プロセスの server.json を消さない", async (t) => {
+test("Server shutdown keeps server.json belonging to another process", async (t) => {
   const directory = await temporaryDirectory(t);
   const stateDir = path.join(directory, "state");
   const store = new ThreadStore(stateDir);
@@ -616,7 +616,7 @@ test("サーバー終了時に別プロセスの server.json を消さない", a
   assert.deepEqual(JSON.parse(await readFile(path.join(stateDir, "server.json"), "utf8")), other);
 });
 
-test("実行中のスレッドは削除できない", async (t) => {
+test("Running threads cannot be deleted", async (t) => {
   const directory = await temporaryDirectory(t);
   const stateDir = path.join(directory, "state");
   const store = new ThreadStore(stateDir);
@@ -627,7 +627,7 @@ test("実行中のスレッドは削除できない", async (t) => {
   const page = await sessionFetch(server, "/");
   const token = (await page.text()).match(/<meta name="shiori-token" content="([a-f0-9]{64})">/)?.[1];
   assert.ok(token);
-  const draft = await store.createDraft({ provider: "codex", prompt: "長時間実行", cwd: directory });
+  const draft = await store.createDraft({ provider: "codex", prompt: "Long-running task", cwd: directory });
   const headers = mutationHeaders(token, server.url);
   assert.equal(
     (await sessionFetch(server, `/api/threads/${draft.id}/send`, { method: "POST", headers })).status,
@@ -639,7 +639,7 @@ test("実行中のスレッドは削除できない", async (t) => {
   await waitFor(async () => (await store.get(draft.id))?.status === "stopped");
 });
 
-test("同時二重送信は 409 になりプロバイダーは一度だけ起動する", async (t) => {
+test("Concurrent sends return 409 and launch the provider once", async (t) => {
   const directory = await temporaryDirectory(t);
   const stateDir = path.join(directory, "state");
   const store = new ThreadStore(stateDir);
@@ -655,7 +655,7 @@ test("同時二重送信は 409 になりプロバイダーは一度だけ起動
     /<meta name="shiori-token" content="([a-f0-9]{64})">/,
   )?.[1];
   assert.ok(token);
-  const draft = await store.createDraft({ provider: "codex", prompt: "二重送信", cwd: directory });
+  const draft = await store.createDraft({ provider: "codex", prompt: "Duplicate send", cwd: directory });
   const headers = mutationHeaders(token, server.url);
   const responses = await Promise.all([
     sessionFetch(server, `/api/threads/${draft.id}/send`, { method: "POST", headers }),
@@ -666,7 +666,7 @@ test("同時二重送信は 409 になりプロバイダーは一度だけ起動
   await sessionFetch(server, `/api/threads/${draft.id}/stop`, { method: "POST", headers });
 });
 
-test("プロバイダーの異常終了をスレッドのエラーとして保存する", async (t) => {
+test("Save unexpected provider exits as thread errors", async (t) => {
   const directory = await temporaryDirectory(t);
   const stateDir = path.join(directory, "state");
   const store = new ThreadStore(stateDir);
@@ -678,7 +678,7 @@ test("プロバイダーの異常終了をスレッドのエラーとして保�
     /<meta name="shiori-token" content="([a-f0-9]{64})">/,
   )?.[1];
   assert.ok(token);
-  const draft = await store.createDraft({ provider: "codex", prompt: "異常終了", cwd: directory });
+  const draft = await store.createDraft({ provider: "codex", prompt: "Unexpected exit", cwd: directory });
   await sessionFetch(server, `/api/threads/${draft.id}/send`, {
     method: "POST",
     headers: mutationHeaders(token, server.url),
@@ -691,7 +691,7 @@ test("プロバイダーの異常終了をスレッドのエラーとして保�
   ));
 });
 
-test("SSE の keepAlive は接続終了とサーバー終了で解除される", async (t) => {
+test("SSE keepalive stops when the connection or server closes", async (t) => {
   const directory = await temporaryDirectory(t);
   const stateDir = path.join(directory, "state");
   const store = new ThreadStore(stateDir);
@@ -732,7 +732,7 @@ test("SSE の keepAlive は接続終了とサーバー終了で解除される",
   await secondReader.cancel();
 });
 
-test("別々のストアで送信が競合してもターンとプロバイダー起動は一つだけ", async (t) => {
+test("Concurrent sends from different stores create one turn and launch one provider", async (t) => {
   const directory = await temporaryDirectory(t);
   const stateDir = path.join(directory, "state");
   const marker = path.join(directory, "started");
@@ -746,7 +746,7 @@ test("別々のストアで送信が競合してもターンとプロバイダ�
   });
 
   const stores = [new ThreadStore(stateDir), new ThreadStore(stateDir)];
-  const draft = await stores[0].createDraft({ provider: "codex", prompt: "競合", cwd: directory });
+  const draft = await stores[0].createDraft({ provider: "codex", prompt: "Conflict", cwd: directory });
   const ready = Promise.withResolvers<void>();
   let claims = 0;
   for (const store of stores) {
@@ -774,7 +774,7 @@ test("別々のストアで送信が競合してもターンとプロバイダ�
   assert.equal(await readFile(marker, "utf8"), "started\n");
 });
 
-test("DELETE と send の競合で削除済みスレッドが復活しない", async (t) => {
+test("Concurrent DELETE and send cannot restore a deleted thread", async (t) => {
   const directory = await temporaryDirectory(t);
   const stateDir = path.join(directory, "state");
   const store = new ThreadStore(stateDir);
@@ -786,7 +786,7 @@ test("DELETE と send の競合で削除済みスレッドが復活しない", a
     /<meta name="shiori-token" content="([a-f0-9]{64})">/,
   )?.[1];
   assert.ok(token);
-  const draft = await store.createDraft({ provider: "codex", prompt: "削除競合", cwd: directory });
+  const draft = await store.createDraft({ provider: "codex", prompt: "Concurrent deletion", cwd: directory });
   const headers = mutationHeaders(token, server.url);
   const [sent, deleted] = await Promise.all([
     sessionFetch(server, `/api/threads/${draft.id}/send`, { method: "POST", headers }),
@@ -807,7 +807,7 @@ test("DELETE と send の競合で削除済みスレッドが復活しない", a
   }
 });
 
-test("draft API は空プロンプトを保存できるが送信は拒否する", async (t) => {
+test("The draft API saves blank prompts and rejects sending them", async (t) => {
   const directory = await temporaryDirectory(t);
   const stateDir = path.join(directory, "state");
   const marker = path.join(directory, "started");
@@ -829,7 +829,7 @@ test("draft API は空プロンプトを保存できるが送信は拒否する"
   assert.equal(await exists(marker), false);
 });
 
-test("許可モードは draft API や CLI から指定できず UI 認証経由でのみ変更できる", async (t) => {
+test("Only the authenticated UI can change permission mode", async (t) => {
   const directory = await temporaryDirectory(t);
   const stateDir = path.join(directory, "state");
   const server = await testServer(t, { stateDir });
@@ -900,7 +900,7 @@ test("許可モードは draft API や CLI から指定できず UI 認証経由
   assert.equal(((await updated.json()) as Thread).permissionMode, "ask");
 });
 
-test("cwd の前後空白を除去し存在しない作業ディレクトリでの送信を 400 で拒否する", async (t) => {
+test("Trim cwd and reject sends from missing working directories with 400", async (t) => {
   const directory = await temporaryDirectory(t);
   const stateDir = path.join(directory, "state");
   const server = await testServer(t, { stateDir });
@@ -913,7 +913,7 @@ test("cwd の前後空白を除去し存在しない作業ディレクトリで�
     await sessionFetch(server, "/api/drafts", {
       method: "POST",
       headers,
-      body: JSON.stringify({ provider: "agy", prompt: "cwd テスト", cwd: directory }),
+      body: JSON.stringify({ provider: "agy", prompt: "cwd test", cwd: directory }),
     })
   ).json()) as Thread;
 
@@ -922,7 +922,7 @@ test("cwd の前後空白を除去し存在しない作業ディレクトリで�
     headers,
     body: JSON.stringify({
       cwd: `  ${directory}  `,
-      draft: { prompt: "cwd テスト", provider: "agy", model: null },
+      draft: { prompt: "cwd test", provider: "agy", model: null },
     }),
   });
   assert.equal(trimmed.status, 200);
@@ -934,7 +934,7 @@ test("cwd の前後空白を除去し存在しない作業ディレクトリで�
     headers,
     body: JSON.stringify({
       cwd: missingDir,
-      draft: { prompt: "cwd テスト", provider: "agy", model: null },
+      draft: { prompt: "cwd test", provider: "agy", model: null },
     }),
   });
   const sendMissing = await sessionFetch(server, `/api/threads/${created.id}/send`, {
@@ -943,10 +943,10 @@ test("cwd の前後空白を除去し存在しない作業ディレクトリで�
   });
   assert.equal(sendMissing.status, 400);
   const body = (await sendMissing.json()) as { error: string };
-  assert.match(body.error, /作業ディレクトリが存在しません/);
+  assert.match(body.error, /Working directory does not exist/);
 });
 
-test("プロジェクト・クォータ・モデル一覧 API が動作し状態変更は CSRF を要求する", async (t) => {
+test("Project, quota, and model APIs work and require CSRF for mutations", async (t) => {
   const directory = await temporaryDirectory(t);
   const stateDir = path.join(directory, "state");
   const fakeQuota = path.join(directory, "fake-quota");
@@ -1011,7 +1011,7 @@ test("プロジェクト・クォータ・モデル一覧 API が動作し状態
     headers,
     body: JSON.stringify({
       cwd: directory,
-      name: "テストプロジェクト",
+      name: "Test project",
       defaultProvider: "codex",
       defaultModel: "gpt-6.1-sol",
       defaultEffort: "high",
@@ -1026,22 +1026,22 @@ test("プロジェクト・クォータ・モデル一覧 API が動作し状態
     cwd: string;
     defaultProvider: string;
   };
-  assert.equal(project.name, "テストプロジェクト");
+  assert.equal(project.name, "Test project");
   assert.equal(project.cwd, directory);
   assert.equal(project.defaultProvider, "codex");
 
   const updatedProjectRes = await sessionFetch(server, `/api/projects/${project.id}`, {
     method: "PUT",
     headers,
-    body: JSON.stringify({ name: "更新後プロジェクト", defaultEffort: "medium" }),
+    body: JSON.stringify({ name: "Updated project", defaultEffort: "medium" }),
   });
   assert.equal(updatedProjectRes.status, 200);
-  assert.equal(((await updatedProjectRes.json()) as { name: string }).name, "更新後プロジェクト");
+  assert.equal(((await updatedProjectRes.json()) as { name: string }).name, "Updated project");
 
   const draftFromProjectRes = await sessionFetch(server, "/api/drafts", {
     method: "POST",
     headers,
-    body: JSON.stringify({ provider: "agy", projectId: project.id, prompt: "PJ既定テスト" }),
+    body: JSON.stringify({ provider: "agy", projectId: project.id, prompt: "Project defaults test" }),
   });
   assert.equal(draftFromProjectRes.status, 201);
   const draftFromProject = (await draftFromProjectRes.json()) as Thread;
@@ -1062,7 +1062,7 @@ test("プロジェクト・クォータ・モデル一覧 API が動作し状態
   assert.deepEqual(await (await sessionFetch(server, "/api/projects")).json(), []);
 });
 
-test("スレッドのアーカイブ・復元・アーカイブ済み送信拒否・期限切れ自動削除が動作する", async (t) => {
+test("Threads can be archived and restored, reject sends while archived, and expire automatically", async (t) => {
   const directory = await temporaryDirectory(t);
   const stateDir = path.join(directory, "state");
   const server = await testServer(t, { stateDir });
@@ -1075,11 +1075,11 @@ test("スレッドのアーカイブ・復元・アーカイブ済み送信拒�
     await sessionFetch(server, "/api/drafts", {
       method: "POST",
       headers,
-      body: JSON.stringify({ provider: "agy", cwd: directory, prompt: "アーカイブ対象" }),
+      body: JSON.stringify({ provider: "agy", cwd: directory, prompt: "Archive me" }),
     })
   ).json()) as Thread;
 
-  // アーカイブ
+  // Archive
   const archivedRes = await sessionFetch(server, `/api/threads/${created.id}/archive`, {
     method: "POST",
     headers,
@@ -1088,7 +1088,7 @@ test("スレッドのアーカイブ・復元・アーカイブ済み送信拒�
   const archived = (await archivedRes.json()) as Thread;
   assert.equal(typeof archived.archivedAt, "string");
 
-  // アーカイブ済みは参照できるが送信は 409 で拒否
+  // Archived threads are readable and reject sends with 409.
   const getArchived = await sessionFetch(server, `/api/threads/${created.id}`);
   assert.equal(getArchived.status, 200);
   const sendArchived = await sessionFetch(server, `/api/threads/${created.id}/send`, {
@@ -1097,7 +1097,7 @@ test("スレッドのアーカイブ・復元・アーカイブ済み送信拒�
   });
   assert.equal(sendArchived.status, 409);
 
-  // 復元
+  // Restore
   const restoredRes = await sessionFetch(server, `/api/threads/${created.id}/unarchive`, {
     method: "POST",
     headers,
@@ -1105,9 +1105,9 @@ test("スレッドのアーカイブ・復元・アーカイブ済み送信拒�
   assert.equal(restoredRes.status, 200);
   assert.equal(((await restoredRes.json()) as Thread).archivedAt, null);
 
-  // 期限切れアーカイブ（31日前）は自動削除され、新しいアーカイブ（1日前）は残る
+  // Only the 31-day-old archive expires. The one-day-old archive remains.
   const store = new ThreadStore(stateDir);
-  const recent = await store.createDraft({ provider: "agy", cwd: directory, prompt: "新しいアーカイブ" });
+  const recent = await store.createDraft({ provider: "agy", cwd: directory, prompt: "New archive" });
   const now = Date.now();
   await store.update(created.id, (item) => {
     item.archivedAt = new Date(now - 31 * 86_400_000).toISOString();
@@ -1121,7 +1121,7 @@ test("スレッドのアーカイブ・復元・アーカイブ済み送信拒�
   assert.ok(await store.get(recent.id));
 });
 
-test("プロジェクトの additionalDirs は検証・重複除外され、下書きに引き継がれる", async (t) => {
+test("Project additionalDirs are validated, deduplicated, and copied to drafts", async (t) => {
   const directory = await temporaryDirectory(t);
   const stateDir = path.join(directory, "state");
   const mainDir = path.join(directory, "main");
@@ -1138,7 +1138,7 @@ test("プロジェクトの additionalDirs は検証・重複除外され、下�
   assert.ok(token);
   const headers = mutationHeaders(token, server.url);
 
-  // 存在しない追加ディレクトリは 400
+  // A missing additional directory returns 400.
   const invalidRes = await sessionFetch(server, "/api/projects", {
     method: "POST",
     headers,
@@ -1149,7 +1149,7 @@ test("プロジェクトの additionalDirs は検証・重複除外され、下�
   });
   assert.equal(invalidRes.status, 400);
 
-  // 主ディレクトリとの重複・同一パスの重複は除外される
+  // The main directory and duplicate paths are excluded.
   const createdRes = await sessionFetch(server, "/api/projects", {
     method: "POST",
     headers,
@@ -1163,17 +1163,17 @@ test("プロジェクトの additionalDirs は検証・重複除外され、下�
   const project = (await createdRes.json()) as { id: string; additionalDirs?: string[] };
   assert.deepEqual(project.additionalDirs, [extraA, extraB]);
 
-  // プロジェクト指定の下書き作成で additionalDirs を引き継ぐ
+  // A new draft inherits additionalDirs from its project.
   const draftRes = await sessionFetch(server, "/api/drafts", {
     method: "POST",
     headers,
-    body: JSON.stringify({ provider: "agy", projectId: project.id, prompt: "複数dir" }),
+    body: JSON.stringify({ provider: "agy", projectId: project.id, prompt: "Multiple directories" }),
   });
   assert.equal(draftRes.status, 201);
   const draft = (await draftRes.json()) as Thread;
   assert.deepEqual(draft.additionalDirs, [extraA, extraB]);
 
-  // 更新で追加ディレクトリを空にできる
+  // An update can clear the additional directories.
   const clearedRes = await sessionFetch(server, `/api/projects/${project.id}`, {
     method: "PUT",
     headers,
@@ -1184,7 +1184,7 @@ test("プロジェクトの additionalDirs は検証・重複除外され、下�
   assert.deepEqual(cleared.additionalDirs ?? [], []);
 });
 
-test("CLI の projects・draft --project・show が動作し許可モードは既定のままになる", async (t) => {
+test("CLI projects, draft --project, and show preserve the default permission mode", async (t) => {
   const directory = await temporaryDirectory(t);
   const stateDir = path.join(directory, "state");
   const mainDir = path.join(directory, "repo-main");
@@ -1205,7 +1205,7 @@ test("CLI の projects・draft --project・show が動作し許可モードは�
     defaultPermissionMode: "allow_all",
   });
 
-  // projects 一覧（TSV と JSON）
+  // List projects as TSV and JSON.
   const listRes = await runCli(["projects"], { env: { SHIORI_STATE_DIR: stateDir } });
   assert.equal(listRes.code, 0, listRes.stderr);
   assert.match(listRes.stdout, new RegExp(`${project.id}\\tmy-proj\\t`));
@@ -1217,8 +1217,8 @@ test("CLI の projects・draft --project・show が動作し許可モードは�
   assert.equal(parsedProjects.length, 1);
   assert.equal(parsedProjects[0].id, project.id);
 
-  // draft --project による自動引き継ぎ（ただし permissionMode は read_only のまま）
-  const draftRes = await runCli(["draft", "--project", "my-proj", "GrokBot からの指示"], {
+  // draft --project applies project settings and keeps permissionMode at read_only.
+  const draftRes = await runCli(["draft", "--project", "my-proj", "GrokBot instruction"], {
     env: { SHIORI_STATE_DIR: stateDir },
   });
   assert.equal(draftRes.code, 0, draftRes.stderr);
@@ -1235,31 +1235,31 @@ test("CLI の projects・draft --project・show が動作し許可モードは�
   assert.equal(created.cwd, mainDir);
   assert.deepEqual(created.additionalDirs, [extraDir]);
   assert.equal(created.permissionMode, "read_only");
-  assert.equal(created.draft?.prompt, "GrokBot からの指示");
+  assert.equal(created.draft?.prompt, "GrokBot instruction");
 
-  // ターンが無いときの show は下書きプロンプトを返す
+  // show returns the draft prompt when there are no turns.
   const showDraftRes = await runCli(["show", threadId], { env: { SHIORI_STATE_DIR: stateDir } });
   assert.equal(showDraftRes.code, 0, showDraftRes.stderr);
-  assert.equal(showDraftRes.stdout.trim(), "GrokBot からの指示");
+  assert.equal(showDraftRes.stdout.trim(), "GrokBot instruction");
 
-  // 完了ターンを追加して show（既定/--all/--json）を検証
+  // Add completed turns and check default, --all, and --json output from show.
   await store.update(threadId, (item) => {
     item.turns.push(
       {
         id: "turn-1",
-        prompt: "最初の質問",
+        prompt: "First question",
         sentAt: "2026-11-26T00:00:00.000Z",
         status: "completed",
-        events: [{ type: "text", text: "最初の回答" }],
+        events: [{ type: "text", text: "First answer" }],
       },
       {
         id: "turn-2",
-        prompt: "2回目の質問",
+        prompt: "Second question",
         sentAt: "2026-11-26T00:01:00.000Z",
         status: "completed",
         events: [
-          { type: "text", text: "最終の" },
-          { type: "text", text: "回答です" },
+          { type: "text", text: "Final" },
+          { type: "text", text: " answer." },
         ],
       },
     );
@@ -1268,12 +1268,12 @@ test("CLI の projects・draft --project・show が動作し許可モードは�
 
   const showLast = await runCli(["show", threadId], { env: { SHIORI_STATE_DIR: stateDir } });
   assert.equal(showLast.code, 0, showLast.stderr);
-  assert.equal(showLast.stdout.trim(), "最終の回答です");
+  assert.equal(showLast.stdout.trim(), "Final answer.");
 
   const showAll = await runCli(["show", threadId, "--all"], { env: { SHIORI_STATE_DIR: stateDir } });
   assert.equal(showAll.code, 0, showAll.stderr);
-  assert.match(showAll.stdout, /最初の回答/);
-  assert.match(showAll.stdout, /最終の回答です/);
+  assert.match(showAll.stdout, /First answer/);
+  assert.match(showAll.stdout, /Final answer./);
 
   const showJson = await runCli(["show", threadId, "--json"], { env: { SHIORI_STATE_DIR: stateDir } });
   assert.equal(showJson.code, 0, showJson.stderr);

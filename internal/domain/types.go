@@ -159,8 +159,8 @@ type CrashRecovery struct {
 
 type Thread struct {
 	ID string `json:"id"`
-	// 短縮セッション番号（UUID 先頭の最短一意プレフィックス、最小 2 文字。
-	// 読み取り時にのみ設定し、履歴・localThread には永続化しない）。
+	// Short session number: the shortest unique UUID prefix, at least two characters.
+	// Set when reading the thread and omitted from history and localThread.
 	ShortID           string             `json:"shortId,omitempty"`
 	Title             string             `json:"title"`
 	Provider          string             `json:"provider"`
@@ -186,18 +186,18 @@ type Thread struct {
 	ErrorKind         ErrorKind          `json:"errorKind,omitempty"`
 	Error             string             `json:"error,omitempty"`
 	ErrorResetAt      string             `json:"errorResetAt,omitempty"`
-	// ハンドオフの親子リンク（local/handoffs/ のローカル専用ファイルから読み取り時にのみ設定。
-	// 履歴・localThread には永続化しない）。
-	HandoffFrom string   `json:"handoffFrom,omitempty"` // 子: 引き継ぎ元スレッド ID
-	HandoffTo   []string `json:"handoffTo,omitempty"`   // 親: 引き継ぎ先スレッド ID（古い順）
-	// 委任リンクは local/subagents/ から読み取り時にだけ設定する。
+	// Populate handoff links at read time from files in local/handoffs/.
+	// Omitted from history and localThread.
+	HandoffFrom string   `json:"handoffFrom,omitempty"` // On the child: source thread ID
+	HandoffTo   []string `json:"handoffTo,omitempty"`   // On the parent: destination thread IDs, oldest first
+	// Populate subsession links at read time from local/subagents/.
 	SubagentFrom string         `json:"subagentFrom,omitempty"`
 	SubagentTo   []SubagentLink `json:"subagentTo,omitempty"`
-	// 送信待ちキュー（local/queues/ のローカル専用ファイルから読み取り時にのみ設定。
-	// 履歴・localThread には永続化しない）。
+	// Populate the pending message queue at read time from files in local/queues/.
+	// Omitted from history and localThread.
 	QueuedMessages []QueuedMessage `json:"queuedMessages,omitempty"`
-	// 異常終了からの再開状態（local/crash-recovery/ のローカル専用ファイルから読み取り時にのみ設定。
-	// 履歴・localThread には永続化しない）。
+	// Populate crash recovery state at read time from files in local/crash-recovery/.
+	// Omitted from history and localThread.
 	CrashRecovery *CrashRecovery `json:"crashRecovery,omitempty"`
 }
 
@@ -251,10 +251,9 @@ func ValidProvider(p string) bool {
 	return false
 }
 
-// DisabledProviders は一時的に無効化するプロバイダの一覧。Antigravity の追加利用規約
-// （第6条）が更新され、無改造の harness をサポートされたインターフェース経由で使うことは
-// 許可されたため、既定は空（無効化なし）。運用上プロバイダを止めたいときはこの変数、または
-// SHIORI_DISABLED_PROVIDERS 環境変数（カンマ区切り。空文字なら無効なし）で上書きできる。
+// DisabledProviders lists providers that are temporarily disabled.
+// Set SHIORI_DISABLED_PROVIDERS to a comma-separated list to override
+// the default, which enables all providers.
 var DisabledProviders = loadDisabledProviders()
 
 func loadDisabledProviders() []string {
@@ -278,7 +277,7 @@ func ProviderDisabled(provider string) bool {
 
 // ProviderDisabledError explains the temporary rejection to the user.
 func ProviderDisabledError(provider string) error {
-	return Invalid(provider + " は現在無効化されています")
+	return Invalid(provider + " is currently disabled")
 }
 
 func CLIProvider(p string) bool {
@@ -550,12 +549,15 @@ func ShortName(name string) string {
 	return string(runes)
 }
 
+// UntitledDraftTitle is the default title for a draft without a prompt.
+const UntitledDraftTitle = "Untitled draft"
+
 func Title(prompt string) string {
 	first, _, _ := strings.Cut(strings.TrimSpace(prompt), "\n")
 	if title := ShortName(first); title != "" {
 		return title
 	}
-	return "無題の下書き"
+	return UntitledDraftTitle
 }
 
 func WorkDir(input string) (string, error) {
@@ -573,7 +575,7 @@ func WorkDir(input string) (string, error) {
 	}
 	info, err := os.Stat(name)
 	if err != nil || !info.IsDir() {
-		return "", Invalid(fmt.Sprintf("作業ディレクトリが存在しません: %s", name))
+		return "", Invalid(fmt.Sprintf("Working directory does not exist: %s", name))
 	}
 	return name, nil
 }
@@ -598,11 +600,11 @@ func WorkDirs(inputs []string, cwd string) ([]string, error) {
 }
 
 var (
-	ErrInvalid  = errors.New("入力が不正です")
-	ErrNotFound = errors.New("スレッドが見つかりません")
-	ErrReadOnly = errors.New("他マシンのスレッドは閲覧専用です")
-	ErrConflict = errors.New("状態が変更されたため操作できません")
-	ErrStorage  = errors.New("状態の保存を確認できません")
+	ErrInvalid  = errors.New("Invalid input")
+	ErrNotFound = errors.New("Thread not found")
+	ErrReadOnly = errors.New("Threads from other machines are read-only")
+	ErrConflict = errors.New("The state changed before the operation could complete")
+	ErrStorage  = errors.New("Could not confirm that state was saved")
 )
 
 type wrappedError struct {

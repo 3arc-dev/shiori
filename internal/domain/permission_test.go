@@ -236,7 +236,7 @@ func TestHandoffPermissionModeCrossProvider(t *testing.T) {
 		to     string
 		want   string
 	}{
-		// 読み取り専用・計画モードどうしは先の読み取り専用へ。
+		// Read-only and planning modes map to the destination's read-only mode.
 		{"agy_plan", "agy", "codex", "sandbox_read_only"},
 		{"agy_plan", "agy", "pi", "tools_read_only"},
 		{"agy_plan", "agy", "claude", "claude_plan"},
@@ -252,7 +252,7 @@ func TestHandoffPermissionModeCrossProvider(t *testing.T) {
 		{"cursor_plan", "cursor", "claude", "claude_plan"},
 		{"cursor_ask", "cursor", "agy", "agy_plan"},
 
-		// 危険モード・自動許可モードは自動では写さない。
+		// Do not carry unrestricted or automatic approval modes to another provider.
 		{"agy_turbo", "agy", "codex", "inherit"},
 		{"agy_turbo", "agy", "pi", "inherit"},
 		{"agy_turbo", "agy", "claude", "inherit"},
@@ -268,7 +268,7 @@ func TestHandoffPermissionModeCrossProvider(t *testing.T) {
 		{"cursor_force", "cursor", "agy", "inherit"},
 		{"cursor_force", "cursor", "claude", "inherit"},
 
-		// それ以外（旧互換値・既定・自動編集等）は先の既定へ。
+		// Use the destination default for legacy, default, and automatic editing modes.
 		{"inherit", "codex", "agy", "inherit"},
 		{"inherit", "codex", "pi", "inherit"},
 		{"inherit", "agy", "codex", "inherit"},
@@ -346,14 +346,14 @@ func TestHandoffPermissionModeWithDefault(t *testing.T) {
 	tests := []struct {
 		parent, from, to, fallback, want string
 	}{
-		// 親と別プロバイダの通常・書き込み可モードは既定値を使う。
+		// Use the default for regular or writable modes when the child uses a different provider.
 		{"inherit", "codex", "agy", "allow_all", "allow_all"},
 		{"sandbox_workspace_write", "codex", "agy", "allow_all", "allow_all"},
 		{"sandbox_danger_full_access", "codex", "agy", "allow_all", "allow_all"},
 		{"inherit", "codex", "agy", "agy_auto", "agy_auto"},
 		{"inherit", "agy", "codex", "sandbox_workspace_write", "sandbox_workspace_write"},
 
-		// 親が読み取り専用・プラン系なら既定値より優先して子の読み取り専用にする。
+		// A read-only or planning parent takes precedence over the child's default.
 		{"sandbox_read_only", "codex", "agy", "allow_all", "agy_plan"},
 		{"claude_plan", "claude", "agy", "allow_all", "agy_plan"},
 		{"cursor_ask", "cursor", "agy", "allow_all", "agy_plan"},
@@ -361,13 +361,13 @@ func TestHandoffPermissionModeWithDefault(t *testing.T) {
 		{"tools_read_only", "pi", "agy", "allow_all", "agy_plan"},
 		{"agy_plan", "agy", "codex", "sandbox_workspace_write", "sandbox_read_only"},
 
-		// 同一プロバイダでは親の有効なモードをそのまま引き継ぐ。
+		// For the same provider, retain the effective mode from the parent.
 		{"inherit", "agy", "agy", "allow_all", "inherit"},
 		{"agy_plan", "agy", "agy", "allow_all", "agy_plan"},
 		{"agy_turbo", "agy", "agy", "allow_all", "agy_turbo"},
 		{"", "agy", "agy", "allow_all", "allow_all"},
 
-		// 危険モードや不正な既定値は無視して inherit に落とす。
+		// Fall back to inherit for unrestricted or invalid defaults.
 		{"inherit", "codex", "agy", "agy_turbo", "inherit"},
 		{"inherit", "agy", "codex", "sandbox_danger_full_access", "inherit"},
 		{"inherit", "codex", "claude", "claude_bypass", "inherit"},

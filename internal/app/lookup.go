@@ -29,7 +29,7 @@ var quotaScript string
 
 const lookupOutputLimit = 1 << 20
 
-var ErrUnavailable = errors.New("モデル一覧の取得に失敗しました")
+var ErrUnavailable = errors.New("Failed to list models")
 
 type ModelOption struct {
 	ID    string `json:"id"`
@@ -41,7 +41,7 @@ type ModelsResult struct {
 	Agy    []ModelOption `json:"agy"`
 	Claude []ModelOption `json:"claude"`
 	Cursor []ModelOption `json:"cursor"`
-	// 失敗したプロバイダごとのエラー（部分失敗時のみ。全滅時は Models が ErrUnavailable を返す）。
+	// Errors by provider for partial failures. Models returns ErrUnavailable if every provider fails.
 	Errors map[string]string `json:"errors,omitempty"`
 }
 
@@ -50,7 +50,7 @@ type Lookup struct {
 	models ModelsResult
 	cached bool
 	quota  map[string][]quotaLimit
-	// state ルート。OpenCodeGo の明示 API キー設定（local/config.json）の読み出しに使う。
+	// State root used to read the OpenCodeGo API key from local/config.json.
 	root string
 }
 
@@ -66,7 +66,7 @@ func (l *Lookup) Models(ctx context.Context, refresh bool) (ModelsResult, error)
 	var wg sync.WaitGroup
 	var agy, pi, cursor []byte
 	var agyErr, piErr, cursorErr error
-	// 一時無効化されたプロバイダのバイナリは実行しない（通信も発生しない）。
+	// Skip running binaries or making requests for temporarily disabled providers.
 	agyDisabled := domain.ProviderDisabled("agy")
 	wg.Add(2)
 	go func() { defer wg.Done(); pi, piErr = lookupCommand(ctx, envOr("SHIORI_PI_BIN", "pi"), "--list-models") }()
@@ -89,7 +89,7 @@ func (l *Lookup) Models(ctx context.Context, refresh bool) (ModelsResult, error)
 	if !agyDisabled && agyErr != nil {
 		failures["agy"] = agyErr.Error()
 	}
-	// インストールされていないだけなら失敗に数えない（cursorReady と同じ扱い）。
+	// As with cursorReady, skip providers that are not installed.
 	if cursorErr != nil && !errors.Is(cursorErr, exec.ErrNotFound) && !errors.Is(cursorErr, os.ErrNotExist) {
 		failures["cursor"] = cursorErr.Error()
 	}
@@ -117,11 +117,11 @@ func (l *Lookup) Quota(ctx context.Context, tool string) ([]json.RawMessage, err
 	case "codex", "opencode", "agy", "grokbot":
 		args = append(args, "--only", tool)
 	default:
-		return nil, domain.Invalid("利用枠の取得対象が不正です")
+		return nil, domain.Invalid("Invalid quota lookup target")
 	}
 	bin := envOr("SHIORI_QUOTA_BIN", "")
-	// OpenCodeGo の利用枠は OpenCode の流儀（opencode CLI の auth.json）に従うが、
-	// shiori 側の明示設定（local/config.json の opencodeGo.apiKey）があればそれを優先する。
+	// OpenCodeGo quota lookup defaults to the opencode CLI's auth.json.
+	// The opencodeGo.apiKey setting in local/config.json takes precedence.
 	quotaEnv := providerEnv()
 	if tool == "" || tool == "opencode" {
 		if key := l.openCodeGoAPIKey(); key != "" {
@@ -141,14 +141,14 @@ func (l *Lookup) Quota(ctx context.Context, tool string) ([]json.RawMessage, err
 		return nil, err
 	}
 	if values == nil {
-		return nil, errors.New("ai-quota の出力が配列ではありません")
+		return nil, errors.New("Expected an array from ai-quota")
 	}
 	l.recordQuota(values)
 	return values, nil
 }
 
-// openCodeGoAPIKey は OpenCodeGo 利用枠取得用の明示 API キー設定を読む。
-// 既定は空で、その場合は何も渡さず ai-quota 側で OpenCode の流儀に従う。
+// openCodeGoAPIKey reads the configured key for OpenCodeGo quota lookups.
+// If the key is empty, ai-quota looks up credentials the same way OpenCode does.
 func (l *Lookup) openCodeGoAPIKey() string {
 	if l.root == "" {
 		return ""
@@ -178,7 +178,7 @@ func withoutEnvKey(env []string, key string) []string {
 	return out
 }
 
-var ErrQuotaExhausted = errors.New("選択したモデルの利用枠が残り 0% のため実行できません")
+var ErrQuotaExhausted = errors.New("The selected model has no quota remaining")
 
 type quotaLimit struct {
 	Tool      string   `json:"tool"`
@@ -287,7 +287,7 @@ func lookupCommandEnv(ctx context.Context, env []string, bin string, timeout tim
 	close(ready)
 	err := cmd.Wait()
 	if out.tooLarge || stderr.tooLarge {
-		return nil, errors.New("出力が上限を超えました")
+		return nil, errors.New("Output exceeded the size limit")
 	}
 	if err != nil {
 		if msg := firstStderrLine(stderr.b); msg != "" {
@@ -298,7 +298,7 @@ func lookupCommandEnv(ctx context.Context, env []string, bin string, timeout tim
 	return out.b, nil
 }
 
-// firstStderrLine はコマンド失敗時の診断用に stderr の最初の行を返す。
+// firstStderrLine returns the first line of stderr for command failure diagnostics.
 func firstStderrLine(b []byte) string {
 	msg := strings.TrimSpace(string(b))
 	if i := strings.IndexAny(msg, "\r\n"); i >= 0 {
@@ -320,7 +320,7 @@ func (w *limitedBuffer) Write(p []byte) (int, error) {
 	if len(w.b)+len(p) > lookupOutputLimit {
 		w.tooLarge = true
 		w.cancel()
-		return 0, errors.New("出力が上限を超えました")
+		return 0, errors.New("Output exceeded the size limit")
 	}
 	w.b = append(w.b, p...)
 	return len(p), nil

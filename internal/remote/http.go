@@ -186,7 +186,7 @@ func (g *Gateway) rpc(w http.ResponseWriter, r *http.Request) {
 	} else if req.Method == "devices.unregister" {
 		var params map[string]json.RawMessage
 		if json.Unmarshal(req.Params, &params) != nil || len(params) != 0 {
-			reply.Error = &socketapi.Error{Code: "invalid_params", Message: "params の項目が不正です"}
+			reply.Error = &socketapi.Error{Code: "invalid_params", Message: "Invalid params fields"}
 		} else if err := g.Devices.Revoke(device.ID); err != nil {
 			reply.Error = &socketapi.Error{Code: "internal", Message: "device removal failed"}
 		} else {

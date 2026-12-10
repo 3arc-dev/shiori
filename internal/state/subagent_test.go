@@ -245,7 +245,7 @@ func TestSubagentReservationRejectsCorruptDirectoryAndReleasesAfterOwnerExit(t *
 		if err != nil {
 			return err
 		}
-		if record.Status != "failed" || !strings.Contains(record.Failure, "予約元プロセスが終了") {
+		if record.Status != "failed" || !strings.Contains(record.Failure, "The process that reserved the subsession exited") {
 			t.Fatalf("owner exit not persisted: %+v", record)
 		}
 		retry, gen, err := tx.ReserveSubagent(parentID, parent.Run.ID, SubagentRequest{Prompt: "delegate", RequestID: "one"}, live, time.Now())
@@ -387,7 +387,7 @@ func TestSubagentStartAndRecoveryMatchReservedTurn(t *testing.T) {
 						t.Fatalf("recovered %+v", got)
 					}
 				} else if tc.runOnly || tc.unstarted {
-					if got.Status != "failed" || !strings.Contains(got.Failure, "親ターン") {
+					if got.Status != "failed" || !strings.Contains(got.Failure, "The parent turn") {
 						t.Fatalf("unstarted reservation: %+v", got)
 					}
 				} else if got.Status != "reserved" || len(tx.Diagnostics) != 1 || tx.Diagnostics[0].Kind != "subagent" {
@@ -559,7 +559,7 @@ func TestSubagentReservationRejectsPreviouslyDiagnosedCorruption(t *testing.T) {
 		if _, err := tx.Get(id, nil); err != nil {
 			return err
 		}
-		if _, _, err := tx.ReserveSubagent(id, parent.Run.ID, SubagentRequest{Prompt: "child", RequestID: "new"}, testOwner, time.Now()); err == nil || !strings.Contains(err.Error(), "委任記録を修復") {
+		if _, _, err := tx.ReserveSubagent(id, parent.Run.ID, SubagentRequest{Prompt: "child", RequestID: "new"}, testOwner, time.Now()); err == nil || !strings.Contains(err.Error(), "Repair the delegation records") {
 			t.Fatalf("reservation error: %v", err)
 		}
 		if len(tx.Diagnostics) != 1 {

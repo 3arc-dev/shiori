@@ -18,8 +18,8 @@ struct InboxView: View {
         NavigationStack {
             List {
                 Section {
-                    HStack { Text("接続"); Spacer(); Text(store.connection.rawValue).foregroundStyle(.secondary) }
-                    Picker("表示", selection: $scope) {
+                    HStack { Text("Connection"); Spacer(); Text(store.connection.rawValue).foregroundStyle(.secondary) }
+                    Picker("Show", selection: $scope) {
                         ForEach(InboxScope.allCases) { Text($0.rawValue).tag($0) }
                     }
                     .pickerStyle(.segmented)
@@ -28,11 +28,11 @@ struct InboxView: View {
                             .font(.footnote)
                             .foregroundStyle(.secondary)
                         if store.connection == .unpaired || store.connection == .unauthorized {
-                            Button("設定を開く") { showingSettings = true }
+                            Button("Open Settings") { showingSettings = true }
                         }
                     }
-                    Picker("プロジェクト", selection: $projectID) {
-                        Text("すべて").tag("")
+                    Picker("Project", selection: $projectID) {
+                        Text("All").tag("")
                         ForEach(store.projects) { Text($0.name).tag($0.id) }
                     }
                 }
@@ -43,21 +43,21 @@ struct InboxView: View {
                         })
                     }
                 } else {
-                    threadSection("アーカイブ", sortedThreads)
+                    threadSection("Archive", sortedThreads)
                 }
                 if filtered.isEmpty {
                     Section {
-                        Text(scope == .archived ? "アーカイブはありません" : "該当するスレッドはありません")
+                        Text(scope == .archived ? "No archived threads" : "No matching threads")
                             .font(.footnote)
                             .foregroundStyle(.secondary)
                     }
                 }
             }
             .navigationTitle("Inbox")
-            .searchable(text: $searchQuery, prompt: "タイトル・プロジェクト・#ID")
+            .searchable(text: $searchQuery, prompt: "Title, project, or #ID")
             .toolbar {
-                ToolbarItem(placement: .navigationBarLeading) { Button("設定", systemImage: "gear") { showingSettings = true } }
-                ToolbarItem(placement: .navigationBarTrailing) { Button("新規", systemImage: "square.and.pencil") { showingNew = true }.disabled(store.connection != .online) }
+                ToolbarItem(placement: .navigationBarLeading) { Button("Settings", systemImage: "gear") { showingSettings = true } }
+                ToolbarItem(placement: .navigationBarTrailing) { Button("New", systemImage: "square.and.pencil") { showingNew = true }.disabled(store.connection != .online) }
             }
             .refreshable { await store.refresh() }
             .navigationDestination(isPresented: Binding(get: { store.selectedID != nil }, set: { if !$0 { Task { await store.select(nil) } } })) {
@@ -69,7 +69,7 @@ struct InboxView: View {
                 NewThreadView(provider: provider, model: store.lastModel(for: provider))
             }
             .alert("Shiori", isPresented: Binding(get: { !showingSettings && !showingNew && store.selectedID == nil && store.message != nil }, set: { if !$0 { store.message = nil } })) {
-                Button("閉じる", role: .cancel) { store.message = nil }
+                Button("Close", role: .cancel) { store.message = nil }
             } message: { Text(store.message ?? "") }
         }
     }
@@ -80,7 +80,7 @@ struct InboxView: View {
                     Button { Task { await store.select(thread.id) } } label: {
                         VStack(alignment: .leading, spacing: 4) {
                             HStack(alignment: .firstTextBaseline, spacing: 6) {
-                                Text(thread.title.isEmpty ? "無題" : thread.title)
+                                Text(thread.title.isEmpty ? "Untitled" : thread.title)
                                     .foregroundStyle(.primary)
                                     .lineLimit(1)
                                 Spacer(minLength: 4)

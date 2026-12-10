@@ -63,7 +63,7 @@ final class FilePreviewSupportTests: XCTestCase {
             let app = directory.appendingPathComponent("Example.app")
             try FileManager.default.createDirectory(at: app, withIntermediateDirectories: false)
             XCTAssertEqual(classifyFileForPreview(app), .revealInFinder)
-            XCTAssertEqual(classifyFileForPreview(directory), .error("このファイルはプレビューできません"))
+            XCTAssertEqual(classifyFileForPreview(directory), .error("This file can't be previewed"))
 
             let link = directory.appendingPathComponent("link")
             let target = directory.appendingPathComponent("empty.MARKDOWN")
@@ -71,8 +71,8 @@ final class FilePreviewSupportTests: XCTestCase {
             XCTAssertEqual(classifyFileForPreview(link), .text(isMarkdown: true))
             XCTAssertEqual(try loadPreviewText(from: link).get().language, .markdown)
             try FileManager.default.removeItem(at: target)
-            XCTAssertEqual(classifyFileForPreview(link), .error("ファイルが見つかりません"))
-            XCTAssertEqual(loadPreviewText(from: link), .failure(.message("ファイルが見つかりません")))
+            XCTAssertEqual(classifyFileForPreview(link), .error("File not found"))
+            XCTAssertEqual(loadPreviewText(from: link), .failure(.message("File not found")))
         }
     }
 

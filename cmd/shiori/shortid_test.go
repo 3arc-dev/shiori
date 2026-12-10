@@ -10,7 +10,7 @@ import (
 
 func TestCLIShortSessionID(t *testing.T) {
 	f := newFixture(t)
-	threadID := runCompletedThread(t, f, "初回の質問")
+	threadID := runCompletedThread(t, f, "First question")
 
 	var listed []struct {
 		ID      string `json:"id"`
@@ -30,14 +30,14 @@ func TestCLIShortSessionID(t *testing.T) {
 	// show accepts both bare and '#'-prefixed short IDs.
 	for _, ref := range []string{shortID, "#" + shortID, strings.ToUpper(shortID)} {
 		out := strings.TrimSpace(string(f.call("show", ref)))
-		if out != "reply 初回の質問" {
-			t.Fatalf("show %s = %q, want %q", ref, out, "reply 初回の質問")
+		if out != "reply First question" {
+			t.Fatalf("show %s = %q, want %q", ref, out, "reply First question")
 		}
 	}
 
 	// run --thread accepts short ID and appends a second turn to the same thread.
 	var second domain.Thread
-	if err := json.Unmarshal(f.call("run", "--thread", "#"+shortID, "--json", "追加の指示"), &second); err != nil {
+	if err := json.Unmarshal(f.call("run", "--thread", "#"+shortID, "--json", "Follow-up instruction"), &second); err != nil {
 		t.Fatal(err)
 	}
 	if second.ID != threadID || len(second.Turns) != 2 || second.ShortID != shortID {
@@ -45,7 +45,7 @@ func TestCLIShortSessionID(t *testing.T) {
 	}
 
 	// wait accepts short ID as well.
-	if body := strings.TrimSpace(string(f.call("wait", shortID, "--timeout", "5"))); body != "reply 追加の指示" {
-		t.Fatalf("wait %s = %q, want %q", shortID, body, "reply 追加の指示")
+	if body := strings.TrimSpace(string(f.call("wait", shortID, "--timeout", "5"))); body != "reply Follow-up instruction" {
+		t.Fatalf("wait %s = %q, want %q", shortID, body, "reply Follow-up instruction")
 	}
 }

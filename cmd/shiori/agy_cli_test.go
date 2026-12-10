@@ -12,7 +12,7 @@ import (
 	"github.com/3arc-dev/shiori/internal/domain"
 )
 
-// runAgyOutput は agy 実行の CLI 出力（stdout, stderr）を返す。
+// runAgyOutput returns stdout and stderr from an agy CLI run.
 func runAgyOutput(f fixture, args ...string) (string, string, error) {
 	f.t.Helper()
 	cmd := f.command(args...)
@@ -22,7 +22,7 @@ func runAgyOutput(f fixture, args ...string) (string, string, error) {
 	return out.String(), log.String(), err
 }
 
-// waitForThreadStatus は show --json で目的の状態まで待つ。
+// waitForThreadStatus polls show --json until the thread has the requested status.
 func waitForThreadStatus(t *testing.T, f fixture, id, status string) domain.Thread {
 	t.Helper()
 	deadline := time.Now().Add(15 * time.Second)
@@ -38,8 +38,8 @@ func waitForThreadStatus(t *testing.T, f fixture, id, status string) domain.Thre
 	}
 }
 
-// TestAgyCLIRunExecutesOverACP はフォアグラウンドの run --provider agy が
-// UI と同じ ACP セッション経路で実行され、完了時に webhook が飛ぶことを確認する。
+// TestAgyCLIRunExecutesOverACP verifies that a foreground run --provider agy
+// uses the same ACP session path as the UI and fires the webhook on completion.
 func TestAgyCLIRunExecutesOverACP(t *testing.T) {
 	f := newFixture(t)
 	var webhookMu sync.Mutex
@@ -83,7 +83,7 @@ func TestAgyCLIRunExecutesOverACP(t *testing.T) {
 		t.Fatalf("agy was not launched over ACP once: %s", trace)
 	}
 
-	// --thread で続きを実行すると既存セッションを session/load で復元する。
+	// Continuing with --thread restores the existing session via session/load.
 	out, diag, err = runAgyOutput(f, "run", "--provider", "agy", "--thread", id, "hello again")
 	if err != nil {
 		t.Fatalf("agy continuation failed: %v %s", err, diag)
@@ -100,7 +100,7 @@ func TestAgyCLIRunExecutesOverACP(t *testing.T) {
 		t.Fatalf("agy continuation did not reuse the session: %s", trace)
 	}
 
-	// 完了時の webhook はフォアグラウンド・継続の各 1 回。
+	// The webhook fires once for the foreground run and once for the follow-up.
 	deadline := time.Now().Add(5 * time.Second)
 	for {
 		webhookMu.Lock()
@@ -119,8 +119,8 @@ func TestAgyCLIRunExecutesOverACP(t *testing.T) {
 	}
 }
 
-// TestAgyBackgroundRunAnswersPermissions はバックグラウンド実行（ワーカー）の
-// 権限要求を shiori answer で回答し、実行が完了することを確認する。
+// TestAgyBackgroundRunAnswersPermissions verifies that shiori answer resolves
+// permission requests from a background worker so the run can finish.
 func TestAgyBackgroundRunAnswersPermissions(t *testing.T) {
 	f := newFixture(t)
 	var started struct {

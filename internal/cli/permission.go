@@ -11,7 +11,7 @@ import (
 
 func (c *commandLine) answerPermission(args []string) error {
 	if len(args) != 3 || !domain.ValidThreadRef(args[0]) || args[1] == "" || args[2] == "" {
-		return errors.New("使い方: shiori answer <スレッドID> <要求ID> <選択肢ID>")
+		return errors.New("Usage: shiori answer <thread-id> <request-id> <option-id>")
 	}
 	if err := c.open(); err != nil {
 		return err
@@ -48,8 +48,8 @@ func (c *commandLine) answerPermission(args []string) error {
 		return domain.ErrConflict
 	}
 	if err := app.AnswerPermissionSocket(c.ctx, c.store.Root(), thread.ID, turn.ID, args[1], args[2]); err != nil {
-		return fmt.Errorf("承認への回答に失敗しました: %w", err)
+		return fmt.Errorf("could not submit the approval response: %w", err)
 	}
-	_, err := fmt.Fprintln(c.out, "回答を送信しました")
+	_, err := fmt.Fprintln(c.out, "Response sent")
 	return err
 }

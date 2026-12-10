@@ -43,18 +43,18 @@ func TestParseCodexKeepsReplyAndReasoning(t *testing.T) {
 		},
 		{
 			name:   "reasoning text becomes thought",
-			lines:  []string{`{"type":"item.completed","item":{"type":"reasoning","id":"r1","text":"まず確認する"}}`},
-			events: []domain.Event{{"type": "thought", "text": "まず確認する"}},
+			lines:  []string{`{"type":"item.completed","item":{"type":"reasoning","id":"r1","text":"Check first"}}`},
+			events: []domain.Event{{"type": "thought", "text": "Check first"}},
 		},
 		{
 			name:   "reasoning summary becomes thought",
-			lines:  []string{`{"type":"item.completed","item":{"type":"Reasoning","id":"r1","summary":[{"type":"summary_text","text":"方針を決める"}]}}`},
-			events: []domain.Event{{"type": "thought", "text": "方針を決める"}},
+			lines:  []string{`{"type":"item.completed","item":{"type":"Reasoning","id":"r1","summary":[{"type":"summary_text","text":"Decide on an approach"}]}}`},
+			events: []domain.Event{{"type": "thought", "text": "Decide on an approach"}},
 		},
 		{
 			name:   "reasoning summary_text becomes thought",
-			lines:  []string{`{"type":"item.completed","item":{"type":"reasoning","id":"r1","summary_text":["調べる"]}}`},
-			events: []domain.Event{{"type": "thought", "text": "調べる"}},
+			lines:  []string{`{"type":"item.completed","item":{"type":"reasoning","id":"r1","summary_text":["Investigate"]}}`},
+			events: []domain.Event{{"type": "thought", "text": "Investigate"}},
 		},
 		{
 			name:  "empty reasoning is skipped",
@@ -405,13 +405,13 @@ func TestParseClaudeEvents(t *testing.T) {
 	lines := []string{
 		`{"type":"system","subtype":"init","session_id":"claude-sess-1"}`,
 		`{"type":"stream_event","event":{"type":"message_start"}}`,
-		`{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"thinking_delta","thinking":"考える"}}}`,
-		`{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"こん"}}}`,
-		`{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"にちは"}}}`,
-		`{"type":"assistant","session_id":"claude-sess-1","message":{"role":"assistant","content":[{"type":"thinking","thinking":"考える"},{"type":"text","text":"こんにちは"},{"type":"tool_use","id":"tu1","name":"Read","input":{"file_path":"README.md"}}]}}`,
+		`{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"thinking_delta","thinking":"Think it through"}}}`,
+		`{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"Hel"}}}`,
+		`{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"lo."}}}`,
+		`{"type":"assistant","session_id":"claude-sess-1","message":{"role":"assistant","content":[{"type":"thinking","thinking":"Think it through"},{"type":"text","text":"Hello."},{"type":"tool_use","id":"tu1","name":"Read","input":{"file_path":"README.md"}}]}}`,
 		`{"type":"user","session_id":"claude-sess-1","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"tu1","content":[{"type":"text","text":"readme body"}]}]}}`,
-		`{"type":"assistant","session_id":"claude-sess-1","message":{"role":"assistant","content":[{"type":"text","text":"完了です"}]}}`,
-		`{"type":"result","subtype":"success","is_error":false,"result":"こんにちは完了です","session_id":"claude-sess-1","usage":{"input_tokens":10,"output_tokens":5,"cache_read_input_tokens":3}}`,
+		`{"type":"assistant","session_id":"claude-sess-1","message":{"role":"assistant","content":[{"type":"text","text":"Done."}]}}`,
+		`{"type":"result","subtype":"success","is_error":false,"result":"Hello. Done.","session_id":"claude-sess-1","usage":{"input_tokens":10,"output_tokens":5,"cache_read_input_tokens":3}}`,
 	}
 	parser := NewParser("claude")
 	var events []domain.Event
@@ -429,12 +429,12 @@ func TestParseClaudeEvents(t *testing.T) {
 		t.Fatalf("session=%q", session)
 	}
 	want := []domain.Event{
-		{"type": "thought", "text": "考える"},
-		{"type": "text", "text": "こん"},
-		{"type": "text", "text": "にちは"},
+		{"type": "thought", "text": "Think it through"},
+		{"type": "text", "text": "Hel"},
+		{"type": "text", "text": "lo."},
 		{"type": "tool", "name": "Read", "input": map[string]any{"file_path": "README.md"}, "output": nil, "status": "running"},
 		{"type": "tool", "name": "Read", "input": map[string]any{"file_path": "README.md"}, "output": "readme body", "status": "completed"},
-		{"type": "text", "text": "完了です"},
+		{"type": "text", "text": "Done."},
 		{"type": "usage", "used": 18},
 	}
 	if !reflect.DeepEqual(events, want) {
@@ -454,7 +454,7 @@ func TestParseCursorEvents(t *testing.T) {
 	lines := []string{
 		`{"type":"system","subtype":"init","session_id":"cursor-sess-1"}`,
 		`{"type":"user","message":{"role":"user","content":[{"type":"text","text":"ping"}]}}`,
-		`{"type":"thinking","subtype":"delta","delta":"調べる"}`,
+		`{"type":"thinking","subtype":"delta","delta":"Investigate"}`,
 		`{"type":"thinking","subtype":"completed"}`,
 		`{"type":"assistant","timestamp_ms":100,"message":{"role":"assistant","content":[{"type":"text","text":"Hel"}]}}`,
 		`{"type":"assistant","timestamp_ms":101,"message":{"role":"assistant","content":[{"type":"text","text":"lo"}]}}`,
@@ -481,7 +481,7 @@ func TestParseCursorEvents(t *testing.T) {
 		t.Fatalf("session=%q", session)
 	}
 	want := []domain.Event{
-		{"type": "thought", "text": "調べる"},
+		{"type": "thought", "text": "Investigate"},
 		{"type": "text", "text": "Hel"},
 		{"type": "text", "text": "lo"},
 		{"type": "tool", "name": "readToolCall", "input": map[string]any{"path": "go.mod"}, "output": nil, "status": "running"},

@@ -32,7 +32,7 @@ func readMobileNotificationsConfig(root string) (mobileNotificationsConfig, erro
 		return mobileNotificationsConfig{}, err
 	}
 	if err := json.Unmarshal(data, &config); err != nil {
-		return mobileNotificationsConfig{}, fmt.Errorf("mobile notifications 設定: %w", err)
+		return mobileNotificationsConfig{}, fmt.Errorf("mobile notification configuration: %w", err)
 	}
 	return config.MobileNotifications, nil
 }
@@ -40,15 +40,15 @@ func readMobileNotificationsConfig(root string) (mobileNotificationsConfig, erro
 func saveMobileNotificationsConfig(store *state.Store, next mobileNotificationsConfig) (mobileNotificationsConfig, error) {
 	next.Endpoint = strings.TrimSpace(next.Endpoint)
 	if len(next.Endpoint) > 2048 {
-		return mobileNotificationsConfig{}, domain.Invalid("ntfy エンドポイント URL が長すぎます")
+		return mobileNotificationsConfig{}, domain.Invalid("The ntfy endpoint URL is too long")
 	}
 	if next.Enabled && next.Endpoint == "" {
-		return mobileNotificationsConfig{}, domain.Invalid("ntfy エンドポイント URL が必要です")
+		return mobileNotificationsConfig{}, domain.Invalid("An ntfy endpoint URL is required")
 	}
 	if next.Endpoint != "" {
 		u, err := url.Parse(next.Endpoint)
 		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.User != nil || u.Fragment != "" {
-			return mobileNotificationsConfig{}, domain.Invalid("ntfy エンドポイント URL が不正です（http/https の URL を指定してください）")
+			return mobileNotificationsConfig{}, domain.Invalid("The ntfy endpoint must be an HTTP or HTTPS URL")
 		}
 	}
 	data, err := json.Marshal(next)

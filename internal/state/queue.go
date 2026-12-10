@@ -12,8 +12,8 @@ import (
 	"github.com/3arc-dev/shiori/internal/runner"
 )
 
-// 送信待ちキュー（local/queues/ 配下のローカル専用ファイル。同期対象外）。
-// 履歴（history/）にも localThread のスキーマにも触れない。
+// Store pending messages in unsynced files under local/queues/.
+// The history and localThread schemas are independent of these records.
 
 const (
 	queueVersion      = 1
@@ -36,12 +36,12 @@ func (tx *Tx) loadQueue(id string) ([]domain.QueuedMessage, error) {
 		return nil, nil
 	}
 	if err != nil || file.Version != queueVersion {
-		return nil, fmt.Errorf("スレッド %s の送信キューが不正です", id)
+		return nil, fmt.Errorf("Invalid message queue for thread %s", id)
 	}
 	for _, msg := range file.Messages {
 		if !domain.ValidID(msg.ID) || !domain.ValidTime(msg.CreatedAt) ||
 			!domain.HasPrompt(msg.Prompt, msg.Attachments) || !domain.ValidAttachments(msg.Attachments) {
-			return nil, fmt.Errorf("スレッド %s の送信キューが不正です", id)
+			return nil, fmt.Errorf("Invalid message queue for thread %s", id)
 		}
 	}
 	// A result may be delivered as a new turn or as an event in a live turn.
@@ -92,17 +92,17 @@ func (tx *Tx) enqueue(id, prompt string, attachments []domain.Attachment, now ti
 		return domain.QueuedMessage{}, domain.ErrConflict
 	}
 	if !domain.HasPrompt(prompt, attachments) {
-		return domain.QueuedMessage{}, domain.Invalid("プロンプトが空です")
+		return domain.QueuedMessage{}, domain.Invalid("Prompt is empty")
 	}
 	if !domain.ValidAttachments(attachments) {
-		return domain.QueuedMessage{}, domain.Invalid("添付の形式・サイズ・件数が不正です")
+		return domain.QueuedMessage{}, domain.Invalid("Invalid attachment format, size, or count")
 	}
 	messages, err := tx.loadQueue(id)
 	if err != nil {
 		return domain.QueuedMessage{}, err
 	}
 	if len(messages) >= maxQueuedMessages {
-		return domain.QueuedMessage{}, domain.Invalid(fmt.Sprintf("送信待ちキューの上限（%d件）に達しました", maxQueuedMessages))
+		return domain.QueuedMessage{}, domain.Invalid(fmt.Sprintf("The message queue has reached its limit of %d items", maxQueuedMessages))
 	}
 	msgID, err := domain.NewID()
 	if err != nil {
@@ -127,7 +127,7 @@ func (tx *Tx) Dequeue(id, messageID string) (domain.QueuedMessage, error) {
 		return domain.QueuedMessage{}, err
 	}
 	if !domain.ValidID(messageID) {
-		return domain.QueuedMessage{}, domain.Invalid("キュー項目 ID が不正です")
+		return domain.QueuedMessage{}, domain.Invalid("Invalid queue item ID")
 	}
 	messages, err := tx.loadQueue(id)
 	if err != nil {
@@ -147,7 +147,7 @@ func (tx *Tx) Dequeue(id, messageID string) (domain.QueuedMessage, error) {
 
 func (tx *Tx) QueuedMessage(id, messageID string) (domain.QueuedMessage, error) {
 	if !domain.ValidID(id) || !domain.ValidID(messageID) {
-		return domain.QueuedMessage{}, domain.Invalid("キュー項目 ID が不正です")
+		return domain.QueuedMessage{}, domain.Invalid("Invalid queue item ID")
 	}
 	h := tx.history[id]
 	if h.deleted {
@@ -193,7 +193,7 @@ func (tx *Tx) StartQueuedMessage(id, messageID string, owner runner.Identity, no
 		return Started{}, false, err
 	}
 	if messageID != "" && !domain.ValidID(messageID) {
-		return Started{}, false, domain.Invalid("キュー項目 ID が不正です")
+		return Started{}, false, domain.Invalid("Invalid queue item ID")
 	}
 	messages, err := tx.loadQueue(id)
 	if err != nil {

@@ -56,10 +56,10 @@ func (c *commandLine) view(command string, args []string) error {
 		return err
 	}
 	if command == "list" && len(opts.args) != 0 {
-		return errors.New("余分な引数があります")
+		return errors.New("Unexpected arguments")
 	}
 	if command != "list" && (len(opts.args) != 1 || !domain.ValidThreadRef(opts.args[0])) {
-		return errors.New("有効なスレッド ID を指定してください")
+		return errors.New("Specify a valid thread ID")
 	}
 	if err := c.open(); err != nil {
 		return err
@@ -91,7 +91,7 @@ func (c *commandLine) view(command string, args []string) error {
 		if errors.Is(err, domain.ErrNotFound) {
 			normalized := domain.NormalizeThreadRef(ref)
 			if owner, found := c.turnOwner(normalized); found {
-				return fmt.Errorf("%s はスレッド ID ではなく turnId です。スレッド %s に所属しています。shiori show %s で参照してください", normalized, owner, owner)
+				return fmt.Errorf("%s identifies a turn in thread %s. Use shiori show %s to view the thread", normalized, owner, owner)
 			}
 		}
 		return err
@@ -161,7 +161,7 @@ func (c *commandLine) wait(id string, opts options, get func() error, thread *do
 	if opts.has("timeout") {
 		seconds, err := strconv.ParseFloat(opts.get("timeout"), 64)
 		if err != nil || math.IsNaN(seconds) || seconds <= 0 || seconds > float64(math.MaxInt64)/float64(time.Second) {
-			return errors.New("--timeout は正の秒数を指定してください")
+			return errors.New("--timeout must be a positive number of seconds")
 		}
 		timer = time.NewTimer(time.Duration(seconds * float64(time.Second)))
 		defer timer.Stop()
@@ -176,7 +176,7 @@ func (c *commandLine) wait(id string, opts options, get func() error, thread *do
 		case <-c.ctx.Done():
 			return c.ctx.Err()
 		case <-expires:
-			return fmt.Errorf("タイムアウトしました（%s秒）: %s", opts.get("timeout"), id)
+			return fmt.Errorf("timed out after %s seconds: %s", opts.get("timeout"), id)
 		case <-ticker.C:
 			if err := get(); err != nil {
 				return err
@@ -201,7 +201,7 @@ func (c *commandLine) list(opts options) error {
 	if err != nil {
 		return err
 	}
-	// アーカイブは既定で一覧から隠す（GUI と同じ扱い）。--archived でのみ表示する。
+	// Like the GUI, the list hides archived threads unless --archived is set.
 	archived := func(t domain.Thread) bool { return t.ArchivedAt != nil && string(t.ArchivedAt) != "null" }
 	if opts.flag("archived") {
 		threads = slices.DeleteFunc(threads, func(t domain.Thread) bool { return !archived(t) })
@@ -245,7 +245,7 @@ func (c *commandLine) list(opts options) error {
 		return c.json(items)
 	}
 	if len(threads) == 0 {
-		_, err := fmt.Fprintln(c.out, "スレッドはありません")
+		_, err := fmt.Fprintln(c.out, "No threads")
 		return err
 	}
 	for _, t := range threads {

@@ -68,20 +68,20 @@ func TestCachedHistoryDetectsExternalChanges(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	update(t, other, func(tx *Tx) error { return tx.SetTitle(id, "変更後", time.Now()) })
+	update(t, other, func(tx *Tx) error { return tx.SetTitle(id, "Updated title", time.Now()) })
 	reloadsBeforeExternal := s.fullReloads
 	assertThread(t, s, id, func(thread domain.Thread) {
-		if thread.Title != "変更後" {
+		if thread.Title != "Updated title" {
 			t.Fatalf("stale title: %q", thread.Title)
 		}
 	})
 	if s.fullReloads != reloadsBeforeExternal {
 		t.Fatalf("external append triggered full reload: before=%d after=%d", reloadsBeforeExternal, s.fullReloads)
 	}
-	update(t, s, func(tx *Tx) error { return tx.SetTitle(id, "自プロセス更新", time.Now()) })
+	update(t, s, func(tx *Tx) error { return tx.SetTitle(id, "Updated by this process", time.Now()) })
 	reloadsAfterOwnWrite := s.fullReloads
 	assertThread(t, s, id, func(thread domain.Thread) {
-		if thread.Title != "自プロセス更新" {
+		if thread.Title != "Updated by this process" {
 			t.Fatalf("own write not reflected: %q", thread.Title)
 		}
 	})

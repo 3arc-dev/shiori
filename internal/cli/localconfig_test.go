@@ -26,7 +26,7 @@ func TestOpencodeGoKeyConfig(t *testing.T) {
 		t.Fatal("expected unconfigured with no config.json")
 	}
 
-	// 既存セクションを保ったままキーを設定する。
+	// Setting the key preserves existing sections.
 	configPath := filepath.Join(root, "local", "config.json")
 	if err := os.MkdirAll(filepath.Dir(configPath), 0o700); err != nil {
 		t.Fatal(err)
@@ -51,14 +51,14 @@ func TestOpencodeGoKeyConfig(t *testing.T) {
 		t.Fatalf("expected stored key, got %v", config["opencodeGo"])
 	}
 
-	// 空文字で削除すると opencodeGo セクションごと消え、webhook は残る。
+	// Clearing the key removes the opencodeGo section and keeps webhook settings.
 	if err := setOpencodeGoKey(store, ""); err != nil {
 		t.Fatal(err)
 	}
 	if opencodeGoKeyConfigured(root) {
 		t.Fatal("expected unconfigured after clear")
 	}
-	// 既存 map への再 Unmarshal は古いキーを消さないので、読み直しには別変数を使う。
+	// Decode into a fresh map so keys from the previous read do not linger.
 	var afterClear map[string]any
 	if err := json.Unmarshal(mustRead(t, configPath), &afterClear); err != nil {
 		t.Fatal(err)
@@ -81,7 +81,7 @@ func mustRead(t *testing.T, path string) []byte {
 	return data
 }
 
-// UI ソケット経路（_serve-ui）でキー設定の取得・保存・削除が一通り動くか。
+// Test reading, saving, and clearing the key over the UI socket (_serve-ui).
 func TestE2EOpencodeGoKeyOverUISocket(t *testing.T) {
 	bin := filepath.Join(t.TempDir(), "shiori-core")
 	build := exec.Command("go", "build", "-o", bin, "../../cmd/shiori")
@@ -254,7 +254,7 @@ func TestDefaultPermissionModesOverUIAPI(t *testing.T) {
 		t.Fatalf("reloaded modes mismatch: %v", gotModes)
 	}
 
-	// すべて inherit に戻すと defaultPermissionModes キーが消え、他設定は残る。
+	// Resetting every mode to inherit removes defaultPermissionModes and preserves other settings.
 	if _, rpcErr := set(ctx, json.RawMessage(`{"modes":{"agy":"inherit"}}`)); rpcErr != nil {
 		t.Fatal(rpcErr)
 	}

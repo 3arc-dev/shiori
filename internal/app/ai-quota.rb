@@ -10,11 +10,10 @@ require "timeout"
 
 module AIQuota
   TOOLS = %w[codex opencode agy grokbot].freeze
-  # Antigravity の追加利用規約（第6条）が更新され、無改造 runtime のヘッドレス実行は
-  # 許可されたため既定で有効。止めたいときはこのスイッチ1つで切り替える。
+  # Read Antigravity usage through the installed CLI in headless mode.
   AGY_ENABLED = true
   TIMEOUT = 15
-  # Grok Bot の値はボットが毎朝書くので、1日以上たったものは古いと分かるようにする
+  # Grok Bot writes its daily quota result in the morning. Mark old results as stale.
   GROKBOT_STALE = 26 * 3600
 
   class Error < StandardError; end
@@ -36,7 +35,7 @@ module AIQuota
     "#{minutes}m"
   end
 
-  # Antigravity は Claude / GPT (3p) → Gemini の順で並べ、未知の値は最後尾へ。
+  # List Antigravity Claude and GPT (3p) windows before Gemini. Put unknown windows last.
   def self.window_group(window)
     case window
     when /\A3p-/ then 0
@@ -46,7 +45,7 @@ module AIQuota
     end
   end
 
-  # Window を秒に換算して並べ替えに使う。未知の値は最後尾へ。
+  # Sort by the window length in seconds. Put unknown windows last.
   def self.window_seconds(window)
     case window
     when nil, "unknown", "-", "disabled" then Float::INFINITY
@@ -160,7 +159,7 @@ module AIQuota
     key = ENV["OPENCODE_API_KEY"]
     return key unless key.nil? || key.empty?
 
-    # 明示キーがなければ OpenCode の認証ファイルを使う。
+    # Use the OpenCode credentials file when no key is set explicitly.
     path = File.join(home, ".local/share/opencode/auth.json")
     key = JSON.parse(File.read(path)).dig("opencode-go", "key")
     key if key.is_a?(String) && !key.empty?
@@ -222,7 +221,7 @@ module AIQuota
       group.fetch("buckets").map do |bucket|
         id = bucket.fetch("id")
         raise Error, "invalid bucket id" unless id.is_a?(String) && id.match?(/\A(?:gemini|3p)-(?:5h|weekly)\z/)
-        # 使えない枠（例: Claude/GPT の5時間枠）は reset_time が無いので、使えない旨だけ出す
+        # Unavailable windows, such as the five-hour Claude/GPT window, have no reset time.
         next row("agy", id, nil, nil, "disabled") if bucket["disabled"]
         row("agy", id, percent(bucket.fetch("remaining_fraction") * 100), bucket.fetch("reset_time"), "live")
       end

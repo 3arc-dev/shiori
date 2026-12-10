@@ -6,45 +6,45 @@ enum MobileStatusFormatter {
     static func formatResetAt(_ raw: String?, timeZone: TimeZone = .current) -> String? {
         guard let raw, !raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let date = parseISO8601(trimmed) else { return "解除予定: \(trimmed)" }
+        guard let date = parseISO8601(trimmed) else { return "Resets at: \(trimmed)" }
         let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "ja_JP")
+        formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.timeZone = timeZone
         formatter.dateFormat = "M/d HH:mm"
-        return "解除予定: \(formatter.string(from: date))"
+        return "Resets at: \(formatter.string(from: date))"
     }
 
     static func errorGuidance(for kind: ErrorKind) -> String {
         switch kind {
         case .usageLimit:
-            "使用量上限に達しました。解除時刻以降に再試行してください。"
+            "You've reached the usage limit. Try again after the limit resets."
         case .auth:
-            "認証エラーが発生しました。Mac 側でログイン状態を確認してください。"
+            "Authentication failed. Check your sign-in on the Mac."
         case .providerError:
-            "プロバイダ側でエラーが発生しました。時間をおいて再試行してください。"
+            "The provider returned an error. Try again later."
         case .network:
-            "ネットワークエラーが発生しました。接続を確認して再試行してください。"
+            "A network error occurred. Check your connection and try again."
         case .sandbox:
-            "権限の制限により実行できませんでした。Mac 側で権限設定を確認してください。"
+            "Permission restrictions blocked the run. Check the permission settings on your Mac."
         case .canceled:
-            "実行が中止されました。"
+            "The run was canceled."
         case .internal:
-            "内部エラーが発生しました。Mac 側のログを確認してください。"
+            "An internal error occurred. Check the logs on your Mac."
         case .unknown:
-            "エラーが発生しました。"
+            "An error occurred."
         }
     }
 
     static func crashRecoverySummary(_ recovery: CrashRecoveryInfo) -> (title: String, detail: String) {
         if recovery.isManualRequired {
             return (
-                "異常終了により中断されました",
-                "自動再開の上限（\(recovery.attempts)/\(recovery.maxAttempts)回）に達したため、Mac 側で内容を確認して再開してください。"
+                "Interrupted by a crash",
+                "Automatic recovery reached its limit (\(recovery.attempts)/\(recovery.maxAttempts) attempts). Review and resume the turn on your Mac."
             )
         }
         return (
-            "異常終了からの復旧中",
-            "中断されたターンを確認しています（\(recovery.attempts)/\(recovery.maxAttempts)回）。"
+            "Recovering from a crash",
+            "Checking the interrupted turn (attempt \(recovery.attempts) of \(recovery.maxAttempts))."
         )
     }
 
@@ -80,7 +80,7 @@ struct ThreadStatusBannerView: View {
                     icon: "hand.raised.fill",
                     tint: .orange,
                     title: ThreadStatus.needsPermission.label,
-                    subtitle: "必要な権限を承認できなかったため終了しました。Mac 側で権限設定を確認してください。",
+                    subtitle: "The run ended before permissions were approved. Check permission settings on your Mac.",
                     detail: nil
                 )
             }

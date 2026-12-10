@@ -25,10 +25,10 @@ public extension Collection where Element == MobileAttachment {
         let texts = textCount
         let others = count - images - texts
         var parts: [String] = []
-        if images > 0 { parts.append("画像 \(images)枚") }
-        if texts > 0 { parts.append("テキスト \(texts)件") }
-        if others > 0 { parts.append("添付 \(others)件") }
-        return parts.joined(separator: "・")
+        if images > 0 { parts.append(images == 1 ? "1 image" : "\(images) images") }
+        if texts > 0 { parts.append(texts == 1 ? "1 text attachment" : "\(texts) text attachments") }
+        if others > 0 { parts.append(others == 1 ? "1 attachment" : "\(others) attachments") }
+        return parts.joined(separator: ", ")
     }
 
     var attachmentSummarySymbol: String {

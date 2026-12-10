@@ -50,7 +50,7 @@ func TestDaemonSocketBoundariesAndCommittedNotifications(t *testing.T) {
 	}
 	defer ui.Close()
 	diagnostics, err := os.ReadFile(filepath.Join(root, "local/daemon.log"))
-	if err != nil || !strings.Contains(string(diagnostics), "新しい状態ディレクトリを作成しました") {
+	if err != nil || !strings.Contains(string(diagnostics), "Created a new state directory") {
 		t.Fatalf("daemon diagnostic was not persisted with stderr discarded: %q, %v", diagnostics, err)
 	}
 	call := func(c net.Conn, method string, params any) map[string]json.RawMessage {
@@ -140,7 +140,7 @@ func TestDaemonStderrRotatesPrivateLog(t *testing.T) {
 	}
 	var stderr strings.Builder
 	writer := &daemonStderr{store: store, out: &stderr}
-	const message = "turnId=t1: 終了処理に失敗しました\n"
+	const message = "turnId=t1: could not finalize the turn\n"
 	if _, err := io.WriteString(writer, message); err != nil || stderr.String() != message {
 		t.Fatalf("stderr = %q, err = %v", stderr.String(), err)
 	}

@@ -10,7 +10,7 @@ enum PendingConfirmation: Equatable {
     case switchProvider(threadId: String, from: ProviderKind, to: ProviderKind)
 }
 
-/// 既存セッションのコンテキストが失われるプロバイダ変更かどうかを判定する。
+/// Determine whether changing providers would lose the existing session context.
 func needsProviderSwitchWarning(
     thread: ThreadItem,
     from currentProvider: ProviderKind,
@@ -21,13 +21,13 @@ func needsProviderSwitchWarning(
     return true
 }
 
-/// アクティブスレッドの有無で一覧ポーリングの間隔を切替える。
-/// 実行中スレッドが無いときは CPU 起動を減らすため緩める（詳細ポーリングの 1s/2s と同じ発想）。
+/// Choose the thread list polling interval based on whether any threads are active.
+/// Poll less often when no thread is running to reduce CPU wakeups, as with the 1s/2s detail polling intervals.
 func listPollInterval(hasActiveThread: Bool) -> Duration {
     .seconds(hasActiveThread ? 2 : 5)
 }
 
-/// ポーリングの連続失敗を数え、しきい値を超えたら 1 行の警告文を出す。
+/// Count consecutive polling failures and display a warning once they reach the threshold.
 struct PollFailureMonitor {
     private(set) var consecutiveFailures: Int = 0
 
@@ -45,7 +45,7 @@ struct PollFailureMonitor {
 
     var noticeText: String? {
         guard isDegraded else { return nil }
-        return "コアとの通信に失敗しています（\(consecutiveFailures) 回連続）。表示が古くなっている可能性があります。"
+        return "Couldn't reach the core after \(consecutiveFailures) consecutive attempts. The information shown may be out of date."
     }
 }
 
@@ -56,8 +56,8 @@ struct ThreadNotificationPayload: Equatable {
     let body: String
 }
 
-/// 承認待ち、完了・エラーへの遷移を一度だけ検出する。
-/// 一覧ポーリングと詳細ポーリングの両方から更新が来るため、共通の状態表で二重通知と取りこぼしを防ぐ。
+/// Detect each transition to pending approval, completion, or error once.
+/// Track state from both list and detail polls to avoid duplicate or missed notifications.
 struct ThreadCompletionTracker {
     private var statusesById: [String: ThreadStatus] = [:]
     private var hasInitializedList: Bool = false
@@ -105,12 +105,12 @@ func threadCompletionNotificationContent(for thread: ThreadItem) -> ThreadNotifi
     let title: String
     if thread.status == .error {
         if let kind = thread.errorKind {
-            title = "エラー: \(kind.label)（\(thread.provider.rawValue)）"
+            title = "Error: \(kind.label) (\(thread.provider.rawValue))"
         } else {
-            title = "エラーで終了しました（\(thread.provider.rawValue)）"
+            title = "Task failed (\(thread.provider.rawValue))"
         }
     } else {
-        title = "作業が完了しました（\(thread.provider.rawValue)）"
+        title = "Task completed (\(thread.provider.rawValue))"
     }
 
     var preview = ""
@@ -168,7 +168,7 @@ final class AppStore {
     var searchFocusTrigger: Int = 0
     var renameThreadTrigger: Int = 0
 
-    // エディタ状態（SSE 更新では上書きしない）
+    // Editor state, preserved across SSE updates.
     var draftPrompt: String = ""
     var draftAttachments: [PromptAttachment] = []
     var draftProvider: ProviderKind = .codex
@@ -176,7 +176,7 @@ final class AppStore {
     var draftEffort: EffortLevel? = .high
     var draftFast: Bool = false
     var draftCwd: String = ""
-    var saveStateText: String = "保存済み"
+    var saveStateText: String = "Saved"
     var isSending: Bool = false
     var isSyncingEditor: Bool = false
     var focusPromptTrigger: Int = 0
@@ -186,7 +186,7 @@ final class AppStore {
         !draftPrompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !draftAttachments.isEmpty
     }
 
-    // アプリ全体の状態
+    // App-wide state.
     var isBooting: Bool = true
     var fatalError: String?
     var showsSettings = false
@@ -211,9 +211,9 @@ final class AppStore {
     private(set) var quotaSnapshots: [String: QuotaSnapshot] = [:]
     private(set) var quotaProviderErrors: [String: String] = [:]
     private(set) var quotaError: String?
-    /// OpenCodeGo の利用枠取得用 API キーが local/config.json に設定済みか。
+    /// Whether local/config.json contains an API key for checking OpenCodeGo quota.
     private(set) var opencodeGoKeyConfigured = false
-    /// プロバイダ別の既定権限モード（local/config.json の defaultPermissionModes）。
+    /// Default permission modes by provider, stored as defaultPermissionModes in local/config.json.
     private(set) var defaultPermissionModes: [ProviderKind: PermissionMode] = [:]
     var incomingDraftBanner: ThreadItem?
     var handoffNotice: String?
@@ -589,10 +589,10 @@ final class AppStore {
                           status.capabilities?.contains("draft-generation") == true,
                           status.capabilities?.contains("stop-turn") == true else {
                         await client.close()
-                        throw APIError.invalidResponse("デーモンの状態ルートまたは機能が一致しません。shiori daemon status を確認してください")
+                        throw APIError.invalidResponse("The daemon's state directory or capabilities don't match. Run shiori daemon status for details.")
                     }
                     if let local = info.localVersion, local != status.version {
-                        self.coreNotice = "デーモンのバージョン（\(status.version)）がアプリ同梱コア（\(local)）と異なります。shiori daemon status で実行ファイルを確認し、shiori daemon stop、バイナリ更新、shiori daemon start の順に実行してください。"
+                        self.coreNotice = "The daemon (\(status.version)) and the bundled core (\(local)) have different versions. Run shiori daemon status to find the executable, then run shiori daemon stop, update the binary, and run shiori daemon start."
                     }
                 }
                 try await client.verifyConnection()
@@ -643,7 +643,7 @@ final class AppStore {
         let pending = pendingSave
         pendingSave = nil
         if let pending {
-            // 未送信の下書き保存だけは同期で待つ（保存と close を合わせて 1 秒 1 回に集約）。
+            // Allow a single one-second synchronous wait to save the unsent draft and close the connection.
             let sema = DispatchSemaphore(value: 0)
             Task.detached {
                 _ = try? await currentAPI.saveDraft(id: pending.id, draft: pending.draft, cwd: pending.cwd, expectedDraftGeneration: wasDaemon ? pending.generation : nil, fallback: pending.thread)
@@ -652,7 +652,7 @@ final class AppStore {
             }
             _ = sema.wait(timeout: .now() + .seconds(1))
         } else {
-            // 保存が無ければ close を待たず、コアの EOF 終了を stop() に任せる。
+            // With nothing to save, skip waiting for close and let stop() shut down the core via EOF.
             Task.detached {
                 await currentAPI.close()
             }
@@ -798,9 +798,9 @@ final class AppStore {
         threads.first(where: { $0.id == id })?.title
     }
 
-    /// 実行済みスレッドを別のプロバイダの子スレッドへ引き継ぐ（シートから呼ぶ）。
-    /// 子は下書きで作られるので、続けて threads.send で自動送信し選択を切り替える。
-    /// 自動送信に失敗したときだけ子を下書きのまま開き、手動の再送信に回す。
+    /// Hand off an existing thread to a child thread with another provider, as requested from the sheet.
+    /// Create the child as a draft, send it with threads.send, and select it.
+    /// If sending fails, open the child as a draft so the user can retry.
     func performHandoff(
         parentID: String,
         provider: ProviderKind,
@@ -811,7 +811,7 @@ final class AppStore {
         newChild: Bool = false,
         prompt: String
     ) async -> String? {
-        guard let api else { return "サーバーに接続されていません" }
+        guard let api else { return "Not connected to the server." }
         isHandoffRunning = true
         defer { isHandoffRunning = false }
         let resolvedModel: String?
@@ -828,11 +828,11 @@ final class AppStore {
         }
         if !didLoadQuota { await loadQuota() }
         if lowQuota(for: provider, model: resolvedModel) == 0 {
-            return "引き継ぎ先のモデルの利用枠が残り 0% のため実行できません"
+            return "The destination model has no quota remaining for the handoff."
         }
         if !noMemo, let parent = selectedThread, parent.id == parentID,
            lowQuota(for: parent.provider, model: parent.model) == 0 {
-            return "親スレッドのモデルの利用枠が残り 0% のためメモを作成できません"
+            return "The parent thread's model has no quota remaining and can't write a handoff note."
         }
         let result: HandoffMutation
         do {
@@ -850,14 +850,14 @@ final class AppStore {
             return error.localizedDescription
         }
         if result.memoFailed == true {
-            handoffNotice = "引き継ぎメモを作成できませんでした。メモなしで続けました。"
+            handoffNotice = "Couldn't create a handoff note. The handoff continued without it."
         }
         await refreshList()
         guard let generation = result.draftGeneration, generation > 0 else {
             selectThread(result.id, focusPrompt: false)
             return nil
         }
-        // 子を自動送信する（既存の送信と同じ threads.send）。
+        // Send the child automatically using the standard threads.send method.
         do {
             _ = try await api.sendThread(id: result.id, draftGeneration: generation)
             if let started = try? await api.getThread(id: result.id) {
@@ -870,13 +870,13 @@ final class AppStore {
             return nil
         } catch {
             selectThread(result.id, focusPrompt: false)
-            return "引き継ぎ先スレッドの送信に失敗しました: \(error.localizedDescription)"
+            return "Couldn't send the handoff draft: \(error.localizedDescription)"
         }
     }
 
-    /// 進行中のハンドオフを破棄する（シートの「破棄」）。
+    /// Discard an in-progress handoff from the sheet.
     func cancelHandoff(id: String) async -> String? {
-        guard let api else { return "サーバーに接続されていません" }
+        guard let api else { return "Not connected to the server." }
         do {
             try await api.cancelHandoff(id: id)
             await refreshList()
@@ -924,7 +924,7 @@ final class AppStore {
         guard Bundle.main.bundleURL.pathExtension == "app",
               UserDefaults.standard.object(forKey: "notifyDraft") as? Bool ?? true else { return }
         let content = UNMutableNotificationContent()
-        content.title = "新しい下書き（\(thread.provider.rawValue)）"
+        content.title = "New draft (\(thread.provider.rawValue))"
         content.subtitle = thread.title
         let preview = thread.draft?.prompt.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         content.body = String(preview.prefix(120))
@@ -944,7 +944,7 @@ final class AppStore {
         guard Bundle.main.bundleURL.pathExtension == "app",
               UserDefaults.standard.object(forKey: key) as? Bool ?? true else { return }
         let payload = isPermission
-            ? ThreadNotificationPayload(identifier: "thread-permission-\(thread.id)-\(thread.updatedAt)", title: "\(thread.status == .needsPermission ? thread.status.label : "承認が必要です")（\(thread.provider.rawValue)）", subtitle: thread.title, body: "スレッドを開いて確認してください。")
+            ? ThreadNotificationPayload(identifier: "thread-permission-\(thread.id)-\(thread.updatedAt)", title: "\(thread.status == .needsPermission ? thread.status.label : "Approval required") (\(thread.provider.rawValue))", subtitle: thread.title, body: "Open the thread to review.")
             : threadCompletionNotificationContent(for: thread)
         let content = UNMutableNotificationContent()
         content.title = payload.title
@@ -1010,7 +1010,7 @@ final class AppStore {
                 if self.selectionGeneration == generation { self.isSelectingThread = false }
             }
             guard saved else {
-                self.alertMessage = "下書きを保存できなかったため、セッションを切り替えませんでした。"
+                self.alertMessage = "Couldn't save the draft. The current session is still open."
                 return
             }
             if historyTarget == nil {
@@ -1069,7 +1069,7 @@ final class AppStore {
                     }
                 } else if case APIError.responseTooLarge(let threadId, let message) = error {
                     self.selectedThread = nil
-                    self.detailError = "\(message)\n確認コマンド: shiori show \(threadId ?? id) --json"
+                    self.detailError = "\(message)\nInspect with: shiori show \(threadId ?? id) --json"
                 } else {
                     self.detailError = error.localizedDescription
                 }
@@ -1146,7 +1146,7 @@ final class AppStore {
                 let needsPermissionUpdate = expectedAfterSwitch != resolved.permissionMode
                 if needsDraftUpdate || needsPermissionUpdate {
                     guard await flushPendingSave() else {
-                        alertMessage = "編集中の下書きを保存できませんでした。"
+                        alertMessage = "Couldn't save the current draft."
                         return
                     }
                     do {
@@ -1177,7 +1177,7 @@ final class AppStore {
         }
 
         guard await flushPendingSave() else {
-            alertMessage = "編集中の下書きを保存できませんでした。"
+            alertMessage = "Couldn't save the current draft."
             return
         }
         do {
@@ -1214,7 +1214,7 @@ final class AppStore {
         cwd: String,
         additionalDirs: [String]
     ) async -> String? {
-        guard let api else { return "サーバーに接続されていません" }
+        guard let api else { return "Not connected to the server." }
         let previousCwd = id.flatMap { targetId in
             projects.first(where: { $0.id == targetId })?.cwd
         }
@@ -1248,7 +1248,7 @@ final class AppStore {
     }
 
     func deleteProject(id: String) async -> String? {
-        guard let api else { return "サーバーに接続されていません" }
+        guard let api else { return "Not connected to the server." }
         do {
             try await api.deleteProject(id: id)
             await loadProjects()
@@ -1278,7 +1278,7 @@ final class AppStore {
               newProvider != draftProvider else { return }
 
         if needsProviderSwitchWarning(thread: thread, from: draftProvider, to: newProvider) {
-            // NSPopUpButton の選択表示を元のプロバイダへ戻したうえで確認ダイアログを出す。
+            // Restore the original provider in the NSPopUpButton before showing the confirmation dialog.
             providerPickerRevision &+= 1
             pendingConfirmation = .switchProvider(threadId: thread.id, from: draftProvider, to: newProvider)
             return
@@ -1362,8 +1362,8 @@ final class AppStore {
                 let detail = providerErrors
                     .sorted { $0.key < $1.key }
                     .map { "\($0.key): \($0.value)" }
-                    .joined(separator: "、")
-                modelsError = "モデル一覧の一部を取得できませんでした（\(detail)）"
+                    .joined(separator: ", ")
+                modelsError = "Some models couldn't be loaded (\(detail))."
             }
             if let current = selectedThread, !current.status.isActive {
                 let activeProvider = activeEditorProvider
@@ -1401,17 +1401,17 @@ final class AppStore {
     }
 
     func loadApprovalSettings() async throws -> ApprovalSettings {
-        guard let api else { throw APIError.transport("コアに接続できません") }
+        guard let api else { throw APIError.transport("Couldn't connect to the core.") }
         return try await api.fetchApprovalSettings()
     }
 
     func saveApprovalSettings(_ settings: ApprovalSettings, previousExactCommands: [String]) async throws {
-        guard let api else { throw APIError.transport("コアに接続できません") }
+        guard let api else { throw APIError.transport("Couldn't connect to the core.") }
         try await api.saveApprovalSettings(settings, previousExactCommands: previousExactCommands)
     }
 
     func addExactApprovalCommands(_ commands: [String]) async throws {
-        guard let api else { throw APIError.transport("コアに接続できません") }
+        guard let api else { throw APIError.transport("Couldn't connect to the core.") }
         try await api.addExactApprovalCommands(commands)
     }
 
@@ -1423,7 +1423,7 @@ final class AppStore {
     }
 
     func fetchDefaultPermissionModes() async throws -> [ProviderKind: PermissionMode] {
-        guard let api else { throw APIError.transport("コアに接続できません") }
+        guard let api else { throw APIError.transport("Couldn't connect to the core.") }
         let modes = try await api.fetchDefaultPermissionModes()
         defaultPermissionModes = modes
         return modes
@@ -1431,13 +1431,13 @@ final class AppStore {
 
     @discardableResult
     func saveDefaultPermissionModes(_ modes: [ProviderKind: PermissionMode]) async throws -> [ProviderKind: PermissionMode] {
-        guard let api else { throw APIError.transport("コアに接続できません") }
+        guard let api else { throw APIError.transport("Couldn't connect to the core.") }
         let saved = try await api.saveDefaultPermissionModes(modes)
         defaultPermissionModes = saved
         return saved
     }
 
-    /// OpenCodeGo の利用枠取得用 API キーを保存する。空文字で設定を削除する（OpenCode の流儀に戻る）。
+    /// Save the OpenCodeGo quota API key. An empty value clears the setting and restores the default OpenCode credentials.
     func saveOpencodeGoKey(_ rawKey: String) async {
         guard let api else { return }
         let key = rawKey.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -1460,7 +1460,7 @@ final class AppStore {
         }
         guard let api else { return }
         if tool == nil { quotaError = nil }
-        // 全体取得と個別取得は同じ利用枠を更新するため、先行する取得を待つ。
+        // Wait for an active refresh because all-provider and per-provider refreshes update the same quota data.
         let pending = tool == nil ? Array(quotaLoadTasks.values) : [quotaLoadTasks[nil]].compactMap { $0 }
         let task = Task {
             defer {
@@ -1552,9 +1552,9 @@ final class AppStore {
         }
         guard !scopedRows.isEmpty else {
             if let tool {
-                quotaProviderErrors[tool] = "取得結果が空でした"
+                quotaProviderErrors[tool] = "The response was empty."
             } else {
-                quotaError = "取得結果が空でした"
+                quotaError = "The response was empty."
             }
             return
         }
@@ -1562,7 +1562,7 @@ final class AppStore {
             if toolRows.contains(where: { $0.remaining != nil || $0.note == "disabled" }) {
                 quotaSnapshots[tool] = QuotaSnapshot(rows: Self.orderedQuotaRows(tool: tool, rows: toolRows), fetchedAt: fetchedAt)
             } else {
-                quotaProviderErrors[tool] = toolRows.first?.note ?? "利用枠を取得できませんでした"
+                quotaProviderErrors[tool] = toolRows.first?.note ?? "Couldn't load quota information."
             }
         }
         if let data = try? JSONEncoder().encode(quotaSnapshots) {
@@ -1603,7 +1603,7 @@ final class AppStore {
                 self.availableSkills = skills
                 self.loadedSkillsKey = key
             } catch {
-                // スキル取得に失敗しても入力操作を妨げない
+                // Keep the editor usable if loading skills fails.
             }
         }
     }
@@ -1615,7 +1615,7 @@ final class AppStore {
         }
     }
 
-    /// コア stderr の 1 行（新規ルート警告・webhook 失敗・履歴診断など）を拾う。
+    /// Capture a line from the core's stderr, such as a new state directory warning, webhook failure, or history diagnostic.
     func handleCoreWarning(_ line: String) {
         let text = line.trimmingCharacters(in: .whitespaces)
         guard !text.isEmpty else { return }
@@ -1652,14 +1652,14 @@ final class AppStore {
             defer { explicitDraftSave = nil }
             do {
                 guard let saved = try await savePendingDraft(), saved.thread.id == thread.id else {
-                    alertMessage = "下書きの保存結果を確認できませんでした。"
+                    alertMessage = "Couldn't confirm that the draft was saved."
                     return false
                 }
                 savedDraftIDs.insert(thread.id)
                 defaults.set(savedDraftIDs.sorted(), forKey: Self.savedDraftIDsDefaultsKey)
                 return true
             } catch {
-                alertMessage = "下書きを保存できませんでした。\(error.localizedDescription)"
+                alertMessage = "Couldn't save the draft: \(error.localizedDescription)"
                 return false
             }
         }
@@ -1711,7 +1711,7 @@ final class AppStore {
                     selectedThread = updated
                     if generation == saveGeneration {
                         activeDraftEdits[pending.id] = nil
-                        saveStateText = "保存済み"
+                        saveStateText = "Saved"
                     }
                 }
                 return (thread: updated, revision: generation)
@@ -1719,7 +1719,7 @@ final class AppStore {
                 if selectedThreadId == pending.id, generation == saveGeneration, pendingSave == nil {
                     if !usesDraftGeneration { pendingSave = pending }
                     else { conflictedDraftEdits[pending.id] = (draftPrompt, draftAttachments, pending.generation) }
-                    saveStateText = "保存結果を確認してください: \(error.localizedDescription)"
+                    saveStateText = "Check whether the draft was saved: \(error.localizedDescription)"
                 }
                 throw error
             }
@@ -1735,7 +1735,7 @@ final class AppStore {
             activeDraftEdits[thread.id] = (draftPrompt, draftAttachments)
             return
         }
-        saveStateText = "未保存…"
+        saveStateText = "Unsaved…"
         saveTask?.cancel()
         saveGeneration += 1
         let threadId = thread.id
@@ -1792,7 +1792,7 @@ final class AppStore {
         )
         let cwdToSend = editable ? draftCwd.trimmingCharacters(in: .whitespacesAndNewlines) : nil
         let cwdForSave = (cwdToSend?.isEmpty == false) ? cwdToSend : nil
-        // 保存の開始までは pendingSave に残し、直後の終了時にも下書きを保存できるようにする。
+        // Keep the draft in pendingSave until the save starts, so quitting immediately can still save it.
         pendingSave = (id: threadId, draft: payload, cwd: cwdForSave, generation: (daemonConnected ? loadedEditorDraftGeneration : thread.draftGeneration) ?? 0, thread: thread)
 
         sendingTask = Task {
@@ -1803,14 +1803,14 @@ final class AppStore {
             do {
                 guard let saved = try await self.savePendingDraft(), saved.revision == revision,
                       saved.thread.id == threadId, let generation = saved.thread.draftGeneration, generation > 0 else {
-                    throw APIError.invalidResponse("下書き世代を取得できませんでした")
+                    throw APIError.invalidResponse("Couldn't load the draft revision.")
                 }
                 if !self.didLoadQuota { await self.loadQuota() }
                 _ = try await api.sendThread(id: threadId, draftGeneration: generation)
                 self.activeDraftEdits[threadId] = nil
                 self.conflictedDraftEdits[threadId] = nil
                 guard let started = try? await api.getThread(id: threadId) else {
-                    self.saveStateText = "送信済み。最新状態を取得できませんでした"
+                    self.saveStateText = "Sent. Couldn't fetch the latest state."
                     await self.refreshList()
                     return
                 }
@@ -1834,7 +1834,7 @@ final class AppStore {
                     }
                 }
                 self.alertMessage = error.localizedDescription
-                // 失敗・競合時は自動再試行せず状態を読み直す
+                // Reload the state after a failure or conflict and leave the retry to the user.
                 if let latest = try? await api.getThread(id: threadId), self.selectedThreadId == threadId {
                     self.selectedThread = latest
                 }
@@ -1951,7 +1951,7 @@ final class AppStore {
             if !self.didLoadQuota { await self.loadQuota() }
             if self.pendingSave?.id == threadId || self.inFlightSave != nil {
                 guard await self.flushPendingSave() else {
-                    self.alertMessage = "設定の保存に失敗したため送信を中止しました。"
+                    self.alertMessage = "Couldn't save the settings. The message wasn't sent."
                     return
                 }
             }
@@ -2124,8 +2124,8 @@ final class AppStore {
         Task { await stopThread(id: thread.id) }
     }
 
-    /// 指定したスレッドの実行を停止する（選択中かどうかに依らない）。
-    /// ハンドオフのメモ作成ターンなど、選択とは別スレッドの停止にも使う。
+    /// Stop the specified thread even when it isn't selected.
+    /// Use this for background work such as writing a handoff note.
     func stopThread(id: String) async {
         guard let api else { return }
         do {
@@ -2145,7 +2145,7 @@ final class AppStore {
     func renameThread(id: String, title: String) async -> String? {
         let normalized = ThreadItem.normalizeTitle(title)
         guard !normalized.isEmpty else {
-            return "セッション名を入力してください"
+            return "Enter a session name."
         }
         guard let api else {
             if selectedThread?.id == id {
@@ -2158,7 +2158,7 @@ final class AppStore {
         }
         if pendingSave?.id == id || inFlightSave != nil {
             guard await flushPendingSave() else {
-                return "下書きの保存に失敗しました"
+                return "Couldn't save the draft."
             }
         }
         do {
@@ -2319,7 +2319,7 @@ final class AppStore {
         }
         Task {
             if pendingSave?.id == target.id, !(await flushPendingSave()) {
-                alertMessage = "下書きを保存できなかったため、アーカイブを中止しました。"
+                alertMessage = "Archive canceled because the draft couldn't be saved."
                 return
             }
             do {
@@ -2414,7 +2414,7 @@ final class AppStore {
         panel.canChooseDirectories = true
         panel.canChooseFiles = false
         panel.allowsMultipleSelection = false
-        panel.prompt = "選択"
+        panel.prompt = "Select"
         let trimmed = draftCwd.trimmingCharacters(in: .whitespacesAndNewlines)
         if !trimmed.isEmpty, FileManager.default.fileExists(atPath: trimmed) {
             panel.directoryURL = URL(fileURLWithPath: trimmed)
@@ -2524,7 +2524,7 @@ final class AppStore {
             draftFast = draft.provider == .codex ? (draft.fast ?? thread.fast ?? false) : false
         }
         draftCwd = thread.cwd
-        saveStateText = "保存済み"
+        saveStateText = "Saved"
         loadedEditorThreadId = thread.id
         loadedEditorTurnCount = thread.turns.count
         loadedEditorDraftGeneration = conflict?.generation ?? thread.draftGeneration
@@ -2603,7 +2603,7 @@ final class AppStore {
                         self.pendingSave = nil
                         await client.close()
                         self.api = nil
-                        self.fatalError = "デーモンとの接続が切れました。保存・送信の結果を確認してから再接続してください。"
+                        self.fatalError = "Lost the connection to the daemon. Check whether your changes were saved and your message was sent before reconnecting."
                     }
                     break // Polling remains available for the inherited UI core.
                 }
@@ -2677,7 +2677,7 @@ final class AppStore {
         } catch let APIError.responseTooLarge(threadId, message) {
             guard !Task.isCancelled, selectedThreadId == id, selectionGeneration == generation else { return }
             selectedThread = nil
-            detailError = "\(message)\n確認コマンド: shiori show \(threadId ?? id) --json"
+            detailError = "\(message)\nInspect with: shiori show \(threadId ?? id) --json"
             detailPollingTask?.cancel()
         } catch {
             pollFailures.recordFailure()

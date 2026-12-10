@@ -12,7 +12,7 @@ import (
 
 func TestMobileProjection(t *testing.T) {
 	yes := true
-	huge := strings.Repeat("大", 200000)
+	huge := strings.Repeat("\u5927", 200000)
 	permission := domain.Event{"type": "permission", "requestId": "request-full-123", "title": "approve", "options": []any{map[string]any{"optionId": "allow-full", "name": "Allow", "kind": "allow_once"}, map[string]any{"optionId": "deny", "name": "Deny"}}}
 	detail := threadDetails{Thread: domain.Thread{ID: "thread", Status: "waiting_permission", Draft: &domain.Draft{Prompt: huge, Attachments: []domain.Attachment{{Text: huge}, {Image: []byte{1, 2, 3}}}}, Turns: []domain.Turn{
 		{ID: "old"}, {ID: "one"}, {ID: "two"}, {ID: "current", Prompt: huge, Attachments: []domain.Attachment{{Text: huge}, {Image: []byte{1, 2, 3}}}, Events: []domain.Event{{"type": "raw", "line": huge}, {"type": "tool", "name": "shell", "status": "completed", "output": huge}, {"type": "text", "text": huge}, permission}},
@@ -95,8 +95,8 @@ func TestMobileTurnBudgetReservesAllPendingNonAutoApprovedPermissions(t *testing
 			"bundleId":   "com.apple.Terminal",
 			"serverName": "cua_repl",
 			"options": []any{
-				map[string]any{"optionId": "accept-1", "name": "許可", "kind": "allow_once"},
-				map[string]any{"optionId": "decline-1", "name": "拒否", "kind": "reject_once"},
+				map[string]any{"optionId": "accept-1", "name": "Allow", "kind": "allow_once"},
+				map[string]any{"optionId": "decline-1", "name": "Decline", "kind": "reject_once"},
 			},
 		},
 		domain.Event{
@@ -112,8 +112,8 @@ func TestMobileTurnBudgetReservesAllPendingNonAutoApprovedPermissions(t *testing
 			"title":      "Second approval",
 			"serverName": "shiori",
 			"options": []any{
-				map[string]any{"optionId": "accept-2", "name": "許可", "kind": "allow_once"},
-				map[string]any{"optionId": "decline-2", "name": "拒否", "kind": "reject_once"},
+				map[string]any{"optionId": "accept-2", "name": "Allow", "kind": "allow_once"},
+				map[string]any{"optionId": "decline-2", "name": "Decline", "kind": "reject_once"},
 			},
 		},
 	)

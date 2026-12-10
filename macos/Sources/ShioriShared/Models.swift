@@ -9,14 +9,14 @@ public enum ProviderKind: String, Codable, CaseIterable, Sendable, Identifiable 
 
     public var id: String { rawValue }
 
-    /// 一時無効化するプロバイダ。Antigravity の追加利用規約（第6条）が更新されたため既定は空。
-    /// 運用上止めたいときはこの集合に加える（Go コアの internal/domain と src/types.ts も同時に。README 参照）。
-    // テストが一時的に変えるための var（テスト以外からは変更しない）。
+    /// Providers that are temporarily disabled. Empty by default since Antigravity updated section 6 of its additional terms.
+    /// To disable a provider, also update internal/domain in the Go core and src/types.ts. See the README.
+    // Mutable so tests can override it temporarily.
     public nonisolated(unsafe) static var disabled: Set<ProviderKind> = []
 
     public var isDisabled: Bool { Self.disabled.contains(self) }
 
-    /// 既定値が無効化済みの場合の代替既定プロバイダ。
+    /// Fallback when the default provider is disabled.
     public static func enabledDefault(_ provider: ProviderKind?) -> ProviderKind {
         guard let provider, !provider.isDisabled else { return .codex }
         return provider
@@ -34,13 +34,13 @@ public enum ThreadStatus: String, Codable, Sendable {
 
     public var label: String {
         switch self {
-        case .draft: "下書き"
-        case .running: "実行中"
-        case .idle: "待機"
-        case .error: "エラー"
-        case .stopped: "停止"
-        case .waitingPermission: "許可待ち"
-        case .needsPermission: "承認できず終了"
+        case .draft: "Draft"
+        case .running: "Running"
+        case .idle: "Idle"
+        case .error: "Error"
+        case .stopped: "Stopped"
+        case .waitingPermission: "Awaiting approval"
+        case .needsPermission: "Stopped without approval"
         }
     }
 
@@ -67,14 +67,14 @@ public enum ErrorKind: String, Codable, CaseIterable, Sendable {
 
     public var label: String {
         switch self {
-        case .usageLimit: "使用量上限"
-        case .auth: "認証エラー"
-        case .providerError: "プロバイダエラー"
-        case .network: "ネットワークエラー"
-        case .sandbox: "権限拒否"
-        case .canceled: "中止"
-        case .internal: "内部エラー"
-        case .unknown: "不明なエラー"
+        case .usageLimit: "Usage limit"
+        case .auth: "Authentication error"
+        case .providerError: "Provider error"
+        case .network: "Network error"
+        case .sandbox: "Permission denied"
+        case .canceled: "Canceled"
+        case .internal: "Internal error"
+        case .unknown: "Unknown error"
         }
     }
 }
@@ -104,46 +104,46 @@ public enum PermissionMode: String, Codable, CaseIterable, Sendable, Identifiabl
 
     public var id: String { rawValue }
 
-    /// 未知の保存値でもデコード全体を落とさず、既定扱いへ落とす。
+    /// Use the default when decoding an unrecognized saved value.
     public init(from decoder: Decoder) throws {
         let container = try decoder.singleValueContainer()
         let raw = try container.decode(String.self)
         self = PermissionMode(rawValue: raw) ?? .inherit
     }
 
-    /// agy 向けの共通表示。プロバイダ依存の文言は label(for:) を使う。
+    /// Default labels use Antigravity terminology. Use label(for:) for other providers.
     public var label: String { label(for: .agy) }
 
     public func label(for provider: ProviderKind) -> String {
         switch self {
-        case .ask: "毎回確認"
-        case .readOnly: "読み取り・許可済みは自動許可"
-        case .allowAll: "サンドボックス内で自動許可"
+        case .ask: "Ask every time"
+        case .readOnly: "Auto-approve reads and previously allowed actions"
+        case .allowAll: "Auto-approve within sandbox"
         case .inherit:
             switch provider {
-            case .pi: "既定（pi のツール設定に従う）"
-            case .claude: "既定（Claude の設定に従う）"
-            case .cursor: "既定（Cursor の設定に従う）"
-            case .agy: "既定（Antigravity の設定に従う）"
-            case .codex: "既定（Codex の設定に従う）"
+            case .pi: "Default (pi tool settings)"
+            case .claude: "Default (Claude settings)"
+            case .cursor: "Default (Cursor settings)"
+            case .agy: "Default (Antigravity settings)"
+            case .codex: "Default (Codex settings)"
             }
-        case .agyPlan: "計画のみ（plan）"
-        case .agyAcceptEdits: "編集を自動許可"
-        case .agyAuto: "自動（auto）"
-        case .agyTurbo: "Turbo（サンドボックスなし・危険）"
-        case .sandboxReadOnly: "読み取りのみ"
-        case .sandboxWorkspaceWrite: "作業ディレクトリ内は書き込み可"
-        case .sandboxDangerFullAccess: "サンドボックスなし（危険）"
-        case .toolsReadOnly: "読み取りのみ"
-        case .claudePlan: "読み取りのみ（plan）"
-        case .claudeAcceptEdits: "編集を自動許可"
-        case .claudeAuto: "自動（auto）"
-        case .claudeDontAsk: "許可済みのみ（確認なし）"
-        case .claudeBypass: "すべての確認を省略（危険）"
-        case .cursorAsk: "読み取りのみ（ask）"
-        case .cursorPlan: "計画のみ（plan）"
-        case .cursorSandbox: "サンドボックス内で自動許可"
-        case .cursorForce: "すべて自動許可（危険）"
+        case .agyPlan: "Plan only (plan)"
+        case .agyAcceptEdits: "Auto-approve edits"
+        case .agyAuto: "Automatic (auto)"
+        case .agyTurbo: "Turbo (no sandbox, dangerous)"
+        case .sandboxReadOnly: "Read only"
+        case .sandboxWorkspaceWrite: "Write access within the workspace"
+        case .sandboxDangerFullAccess: "Full access without sandbox (dangerous)"
+        case .toolsReadOnly: "Read only"
+        case .claudePlan: "Read only (plan)"
+        case .claudeAcceptEdits: "Auto-approve edits"
+        case .claudeAuto: "Automatic (auto)"
+        case .claudeDontAsk: "Previously approved actions only (no prompts)"
+        case .claudeBypass: "Skip all approval prompts (dangerous)"
+        case .cursorAsk: "Read only (ask)"
+        case .cursorPlan: "Plan only (plan)"
+        case .cursorSandbox: "Auto-approve within sandbox"
+        case .cursorForce: "Auto-approve everything (dangerous)"
         }
     }
 
@@ -151,7 +151,7 @@ public enum PermissionMode: String, Codable, CaseIterable, Sendable, Identifiabl
         self == .sandboxDangerFullAccess || self == .claudeBypass || self == .cursorForce || self == .agyTurbo
     }
 
-    /// 保存値をプロバイダで有効な表示値へ置き換える。旧互換値は inherit 扱い。
+    /// Maps saved values to a mode supported by the provider. Legacy modes fall back to inherit.
     public static func displayed(stored: PermissionMode?, provider: ProviderKind) -> PermissionMode {
         guard let stored else { return defaultMode(for: provider) }
         switch provider {
@@ -192,7 +192,7 @@ public enum PermissionMode: String, Codable, CaseIterable, Sendable, Identifiabl
         return resolved.isDangerous ? .inherit : resolved
     }
 
-    /// プロバイダ切替時に許可モードを変換する（コアの HandoffPermissionModeWithDefault と同じ規則）。
+    /// Maps the permission mode when switching providers, following the core's HandoffPermissionModeWithDefault rules.
     public static func translatedForProviderSwitch(
         stored: PermissionMode?,
         from fromProvider: ProviderKind,
@@ -221,7 +221,7 @@ public enum PermissionMode: String, Codable, CaseIterable, Sendable, Identifiabl
     }
 }
 
-/// ピッカーに出す選択肢。プロバイダ固有の値だけを提示する。
+/// Presents only provider-specific modes in the picker.
 public func permissionModes(for provider: ProviderKind) -> [PermissionMode] {
     switch provider {
     case .agy: [.inherit, .agyPlan, .agyAcceptEdits, .agyAuto, .allowAll, .agyTurbo]
@@ -232,7 +232,7 @@ public func permissionModes(for provider: ProviderKind) -> [PermissionMode] {
     }
 }
 
-/// プロバイダ別の既定権限モードとして選択できる一覧（危険モードを除外）。
+/// Permission modes available as provider defaults, excluding dangerous modes.
 public func defaultSelectablePermissionModes(for provider: ProviderKind) -> [PermissionMode] {
     permissionModes(for: provider).filter { !$0.isDangerous }
 }
@@ -273,7 +273,7 @@ public struct ModelCatalog: Codable, Equatable, Sendable {
     public var agy: [ModelOption]
     public var claude: [ModelOption]
     public var cursor: [ModelOption]
-    /// 失敗したプロバイダとそのエラー（全プロバイダ失敗時は models.list 自体がエラーになる）。
+    /// Errors by provider. If every provider fails, models.list returns an error.
     public var errors: [String: String]?
 
     public static let empty = ModelCatalog(codex: [], pi: [], agy: [], claude: [], cursor: [])
@@ -353,7 +353,7 @@ private func splitAgyModelOption(_ option: ModelOption) -> (baseId: String, base
     return (option.id, option.label, nil)
 }
 
-/// 利用可能な推論量から既定値（High 優先、なければ Medium、それもなければ先頭）を返す。
+/// Picks High, then Medium, then the first available reasoning effort.
 public func defaultEffortLevel(in availableEfforts: [EffortLevel]) -> EffortLevel? {
     guard !availableEfforts.isEmpty else { return nil }
     if availableEfforts.contains(.high) { return .high }
@@ -509,7 +509,7 @@ public struct OrderedModelOptions: Equatable, Sendable {
     }
 }
 
-/// モデル一覧を検索クエリで絞り込み、最近使ったモデルを先頭グループに分けて返す。
+/// Filters models by query and shows recently used models first in a separate group.
 public func orderModelOptions(
     _ options: [ModelOption],
     recentIds: [String],
@@ -539,7 +539,7 @@ public func orderModelOptions(
     return OrderedModelOptions(recent: recent, others: others)
 }
 
-/// 未指定を避けるため、プロバイダの既定モデル（最近使ったモデル優先、なければ先頭）を返す。
+/// Picks the most recently used model for the provider, or the first available model.
 public func defaultModelId(
     for provider: ProviderKind,
     catalog: ModelCatalog,
@@ -591,7 +591,7 @@ public struct QuotaRow: Codable, Equatable, Sendable, Identifiable {
     }
 }
 
-// コアの状態ルート診断（app.status）。CLI の shiori status と同じ内容。
+// Core state-root diagnostics from app.status, also available through shiori status.
 public struct CoreStatus: Codable, Equatable, Sendable {
     public let stateRoot: String
     public let daemonInstanceId: String?
@@ -608,7 +608,7 @@ public struct CoreStatus: Codable, Equatable, Sendable {
     public let webhookConfigured: Bool
     public let serveLockHeld: Bool
 
-    // ルートの末尾（サイドバーの案内など短い表示用）。
+    // The last path component for compact displays such as the sidebar.
     public var stateRootName: String {
         let trimmed = stateRoot.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
         return trimmed.isEmpty ? stateRoot : String(trimmed.split(separator: "/").last ?? "")
@@ -1095,8 +1095,8 @@ public struct ThreadItem: Codable, Equatable, Sendable, Identifiable {
 
     public static let maxTitleLength = 80
 
-    /// サーバー側（internal/state.normalizeThreadTitle）と揃えたセッション名正規化。
-    /// 改行・タブを半角空白へ置換し、前後の空白を取り除いた上で最大 80 スカラーに収める。
+    /// Normalizes session names the same way as internal/state.normalizeThreadTitle.
+    /// Replaces line breaks and tabs with spaces, trims whitespace, and limits the result to 80 Unicode scalars.
     public static func normalizeTitle(_ raw: String) -> String {
         let singleLine = raw
             .replacingOccurrences(of: "\r\n", with: " ")
@@ -1110,7 +1110,7 @@ public struct ThreadItem: Codable, Equatable, Sendable, Identifiable {
         return String(trimmed.unicodeScalars.prefix(maxTitleLength))
     }
 
-    /// 正規化前（切り詰め前）のトリム済みスカラー数を返す。
+    /// Counts Unicode scalars after trimming whitespace, before truncating.
     public static func trimmedTitleLength(_ raw: String) -> Int {
         let singleLine = raw
             .replacingOccurrences(of: "\r\n", with: " ")
@@ -1326,7 +1326,8 @@ public struct ThreadItem: Codable, Equatable, Sendable, Identifiable {
             return draft.prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                 && draft.attachments?.isEmpty != false
         }
-        return title == "無題の下書き"
+        // Match both the current placeholder and the title stored by older versions.
+        return title == "Untitled draft" || title == "\u{7121}\u{984C}\u{306E}\u{4E0B}\u{66F8}\u{304D}"
     }
 
     public var normalizedCwd: String {
@@ -1379,8 +1380,8 @@ public func parseISO8601Date(_ raw: String) -> Date? {
     return basic.date(from: raw)
 }
 
-/// 前のターンから日付が変わっているとき、ターン間に挟む日付ラベルを返す。
-/// 先頭のターンと同日内のターンは nil を返す（区切りを出さない）。
+/// Returns a date label when the day changes between turns.
+/// The first turn and turns on the same day need no separator.
 public func turnDateDividerLabel(previousSentAt: String?, currentSentAt: String) -> String? {
     guard let current = parseISO8601Date(currentSentAt),
           let previousISO = previousSentAt,
@@ -1405,9 +1406,9 @@ public struct UsageSummary: Equatable, Sendable {
         if let size, size > 0 {
             let sizeText = formatter.string(from: NSNumber(value: size)) ?? "\(size)"
             let percent = Int((Double(used) / Double(size) * 100.0).rounded())
-            return "使用量 \(usedText)/\(sizeText) (\(percent)%)"
+            return "Usage: \(usedText)/\(sizeText) (\(percent)%)"
         }
-        return "使用量 \(usedText)"
+        return "Usage: \(usedText)"
     }
 }
 
@@ -1496,18 +1497,18 @@ public struct OrganizedTurn: Equatable, Sendable {
     }
 }
 
-/// アクティビティ折りたたみ行の中身サマリ。展開する動機が行から読めるようにする。
-/// 思考は独立ブロックへ分離したため、ここにはツール・エラーのみを要約する。
-/// 何も無いときは nil を返す（「アクティビティ」のまま）。
+/// Summarizes the contents of the collapsed activity row.
+/// Only tools and errors appear here. Thoughts have their own block.
+/// Returns nil for an empty row so it keeps the default "Activity" label.
 public func activitySummaryLabel(_ organized: OrganizedTurn) -> String? {
     var parts: [String] = []
     let tools = organized.activity.filter { $0.type == "tool" }
     if !tools.isEmpty {
-        parts.append("コマンド・検索 \(tools.count) 件")
+        parts.append(tools.count == 1 ? "1 command or search" : "\(tools.count) commands or searches")
     }
     let errors = organized.activity.filter { $0.type == "error" }
     if !errors.isEmpty {
-        parts.append("エラー \(errors.count) 件")
+        parts.append(errors.count == 1 ? "1 error" : "\(errors.count) errors")
     }
     guard !parts.isEmpty else { return nil }
     return parts.joined(separator: " · ")
@@ -1553,8 +1554,8 @@ private func parsePlanEntries(from update: [String: Any]) -> [PlanEntry]? {
         let priority = (rawPriority?.isEmpty == false) ? rawPriority : nil
         parsed.append(PlanEntry(id: parsed.count, content: content, status: status, priority: priority))
     }
-    // 明示的な空配列（entries: []）のみ計画クリアとする。null や空白だけのエントリなど
-    // 壊れたスナップショットでは nil を返し、直前の計画を保持する。
+    // Only an explicitly empty entries array clears the plan.
+    // Return nil for invalid snapshots (such as null or blank entries) to keep the previous plan.
     if parsed.isEmpty && !rawEntries.isEmpty { return nil }
     return parsed
 }
@@ -1659,11 +1660,11 @@ public func organizeTurnEvents(_ events: [AgentEventItem], provider: ProviderKin
     )
 }
 
-// MARK: - Handoff（別のプロバイダで続ける）
+// MARK: - Handoff
 
-/// 引き継ぎ方式。
-/// - standard: 親スレッドに引き継ぎメモを書かせてから渡す。
-/// - quick: 親スレッドに質問せず、直近 N ターンのやり取りだけを引き継ぎ先へ渡す。
+/// How to hand a thread off to another provider.
+/// - standard: Ask the parent thread for a handoff note before continuing.
+/// - quick: Pass only the most recent turns to the new thread.
 public enum HandoffMode: String, CaseIterable, Equatable, Sendable, Identifiable {
     case standard
     case quick
@@ -1672,20 +1673,20 @@ public enum HandoffMode: String, CaseIterable, Equatable, Sendable, Identifiable
 
     public var label: String {
         switch self {
-        case .standard: "通常（メモ作成）"
-        case .quick: "簡易（直近ターン）"
+        case .standard: "Standard (write a handoff note)"
+        case .quick: "Quick (use recent turns)"
         }
     }
 }
 
-/// HandoffSheet の初期設定。親プロバイダやエラー状態から決まる部分を純関数化する。
+/// Initial handoff sheet settings based on the parent's provider and error state.
 public struct HandoffSheetConfig: Equatable, Sendable {
-    /// 親と同じ provider を除いた選択肢。
+    /// Other providers available for the handoff.
     public let childProviders: [ProviderKind]
-    /// 親が agy のときはメモを作れない（無効 + OFF + 注記）。
+    /// Explains why the handoff note is unavailable for an Antigravity parent.
     public let memoEnabled: Bool
     public let memoNote: String?
-    /// シートを開いたときの既定モード。
+    /// The mode selected when the sheet opens.
     public let defaultMode: HandoffMode
 
     public init(
@@ -1711,7 +1712,7 @@ public func handoffSheetConfig(
         return HandoffSheetConfig(
             childProviders: children,
             memoEnabled: false,
-            memoNote: "親が agy のため、メモは自動作成できません",
+            memoNote: "Antigravity can't generate a handoff note automatically.",
             defaultMode: .quick
         )
     }
@@ -1719,7 +1720,7 @@ public func handoffSheetConfig(
         return HandoffSheetConfig(
             childProviders: children,
             memoEnabled: true,
-            memoNote: "使用量上限のため、親スレッドへ質問しない簡易引き継ぎを選択しています",
+            memoNote: "The parent reached its usage limit, so Quick Handoff was selected.",
             defaultMode: preferredMode ?? .quick
         )
     }
@@ -1732,7 +1733,7 @@ public func handoffSheetConfig(
 }
 
 extension ThreadItem {
-    /// 最終ターンがエラーや中断で未完了のまま終わっているか。
+    /// Whether the last turn ended before completion due to an error or interruption.
     public var hasIncompleteLastTurn: Bool {
         if status == .error || status == .stopped {
             return true
@@ -1744,8 +1745,8 @@ extension ThreadItem {
     }
 }
 
-/// 引き継ぎ先へ渡す「今後の指示」を解決する。
-/// 簡易引き継ぎでは空欄でも既定の継続指示を補い、通常引き継ぎでは空欄を nil とする。
+/// Resolves the instruction to pass to the new thread.
+/// Quick handoffs fill in a blank instruction. Standard handoffs leave it unset.
 public func resolvedHandoffPrompt(
     instruction: String,
     mode: HandoffMode,
@@ -1756,19 +1757,19 @@ public func resolvedHandoffPrompt(
     }
     guard mode == .quick else { return nil }
     if parent.hasIncompleteLastTurn {
-        return "直前の未完了ターン（中断された依頼）の内容をそのまま引き継いで対応してください。"
+        return "Pick up the interrupted request from the last unfinished turn and complete it."
     }
-    return "直近のやり取りを引き継いで作業を続けてください。"
+    return "Continue the work from the most recent turns."
 }
 
-/// 詳細画面に表示する親子リンク行。
+/// A parent or child link displayed in the thread detail view.
 public struct HandoffLinkRow: Equatable, Sendable, Identifiable {
-    /// 遷移先スレッド ID。
+    /// ID of the linked thread.
     public let id: String
-    /// true: 親→子（別のプロバイダへ継続）。false: 子→親（引き継ぎ元）。
+    /// True for links to a continuation, false for links to its source.
     public let toChild: Bool
     public let label: String
-    /// 追加の子の件数（「ほか N 件」）。0 のとき表示しない。
+    /// Number of additional child threads. Hidden when zero.
     public let extraCount: Int
 
     public init(id: String, toChild: Bool, label: String, extraCount: Int) {
@@ -1779,7 +1780,7 @@ public struct HandoffLinkRow: Equatable, Sendable, Identifiable {
     }
 }
 
-/// 親子リンク行を組み立てる。titleFor が nil を返すときは ID を表示する。
+/// Builds parent and child links, falling back to the ID when a title is unavailable.
 public func handoffLinkRows(
     for thread: ThreadItem,
     titleFor: (String) -> String?
@@ -1794,11 +1795,11 @@ public func handoffLinkRows(
     if let children = thread.handoffTo, !children.isEmpty {
         let latest = children[children.count - 1]
         let extra = children.count - 1
-        let extraText = extra > 0 ? "（ほか \(extra) 件）" : ""
+        let extraText = extra > 0 ? " (and \(extra) more)" : ""
         rows.append(HandoffLinkRow(
             id: latest,
             toChild: true,
-            label: "別のプロバイダへ継続: \(title(of: latest))\(extraText)",
+            label: "Continued in: \(title(of: latest))\(extraText)",
             extraCount: extra
         ))
     }
@@ -1806,14 +1807,14 @@ public func handoffLinkRows(
         rows.append(HandoffLinkRow(
             id: parent,
             toChild: false,
-            label: "引き継ぎ元: \(title(of: parent))",
+            label: "Continued from: \(title(of: parent))",
             extraCount: 0
         ))
     }
     return rows
 }
 
-// MARK: - Skills（スキル補完・プロバイダ別記法）
+// MARK: - Skill Completion
 
 public struct SkillOption: Codable, Equatable, Sendable, Identifiable {
     public var name: String
@@ -1843,7 +1844,7 @@ public struct SkillTriggerMatch: Equatable, Sendable {
     }
 }
 
-/// 各プロバイダのネイティブなスキル呼び出し記法を返す。
+/// Returns the provider's native syntax for invoking a skill.
 public func skillInvocationText(name: String, provider: ProviderKind) -> String {
     switch provider {
     case .codex: "$\(name)"
@@ -1852,12 +1853,12 @@ public func skillInvocationText(name: String, provider: ProviderKind) -> String 
     }
 }
 
-/// ツールバーのスキルボタン押下時に挿入する既定トリガー文字。
+/// Returns the default trigger to insert when the skills toolbar button is pressed.
 public func skillTriggerCharacter(for provider: ProviderKind) -> Character {
     provider == .codex ? "$" : "/"
 }
 
-/// カーソル位置直前のスキルトリガー（`/`、codex は `$` も許可）を検出する。
+/// Finds the skill trigger before the cursor ("/", or "$" for Codex).
 public func detectSkillTrigger(
     in text: String,
     cursorUTF16: Int,
@@ -1870,7 +1871,7 @@ public func detectSkillTrigger(
     let prefix = ns.substring(to: clampedCursor)
     let allowedTriggers: Set<Character> = provider == .codex ? ["/", "$"] : ["/"]
 
-    // カーソルから逆向きに空白・改行まで辿り、現在入力中のトークン先頭を探す
+    // Scan backward to whitespace to find the start of the token at the cursor.
     var tokenStart = prefix.endIndex
     while tokenStart > prefix.startIndex {
         let prev = prefix.index(before: tokenStart)
@@ -1885,7 +1886,7 @@ public func detectSkillTrigger(
     guard allowedTriggers.contains(trigger) else { return nil }
 
     var rawQuery = String(prefix[prefix.index(after: tokenStart)...])
-    // パスや URL 途中の `/` を誤爆させないため、クエリ内に `/` が含まれたら無効
+    // Ignore queries that contain a slash so paths and URLs don't trigger skill completion.
     if rawQuery.contains("/") {
         return nil
     }
@@ -1898,7 +1899,7 @@ public func detectSkillTrigger(
     return SkillTriggerMatch(range: range, query: rawQuery, trigger: trigger)
 }
 
-/// クエリ文字列でスキル候補を絞り込み、名前前方一致→名前部分一致→説明一致の順で並べる。
+/// Ranks matches by name prefix, name substring, and then description.
 public func filterSkillOptions(_ skills: [SkillOption], query: String) -> [SkillOption] {
     let normalized = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
     guard !normalized.isEmpty else { return skills }
@@ -1920,7 +1921,7 @@ public func filterSkillOptions(_ skills: [SkillOption], query: String) -> [Skill
     return prefixMatches + nameMatches + descMatches
 }
 
-/// 選択したスキルをプロバイダ別記法でテキストへ反映し、新しいテキストとカーソル位置を返す。
+/// Inserts the selected skill in the provider's syntax and returns the new text and cursor position.
 public func applySkillSelection(
     _ skill: SkillOption,
     match: SkillTriggerMatch,
@@ -1947,7 +1948,7 @@ public func applySkillSelection(
     return (updated, nextCursor)
 }
 
-// MARK: - Running Activity（実行中ツール・レビュー待ちの検出）
+// MARK: - Running Activity
 
 public func runningActivityEvents(_ events: [AgentEventItem]) -> [AgentEventItem] {
     var activity: [AgentEventItem] = []
@@ -1995,10 +1996,10 @@ public struct RunningActivity: Equatable, Sendable {
     public var reviewURL: URL?
 
     public var displayText: String {
-        if isWaitingReview { return "crit のレビュー待ち" }
+        if isWaitingReview { return "Waiting for crit review" }
         if let command { return runningCommandPreview(unwrapShellWrapper(command)) }
         if let detail { return "\(toolName) · \(runningCommandPreview(detail))" }
-        return "\(toolName) 実行中"
+        return "Running \(toolName)"
     }
 
     public init(
@@ -2022,7 +2023,7 @@ public func thinkingStartedAt(for thread: ThreadItem) -> Date? {
     (thread.thinkingSince ?? thread.turns.last?.sentAt).flatMap(parseISO8601Date)
 }
 
-/// 詳細の最新ターンと、一覧から受け取った実行中ツールを同じルールで扱う。
+/// Applies the same rules to the latest turn in the detail view and running tools in the list.
 public func runningActivity(for thread: ThreadItem) -> RunningActivity? {
     guard thread.status == .running else { return nil }
     let turn = thread.turns.last
@@ -2032,11 +2033,11 @@ public func runningActivity(for thread: ThreadItem) -> RunningActivity? {
     guard let firstEvent = runningEvents.first else { return nil }
     let fallbackStart = turn.flatMap { parseISO8601Date($0.sentAt) }
 
-    // crit をバックグラウンド起動して sleep + cat/tail で監視する場合、実行中コマンドに
-    // crit 本体は出てこない。同一ターン内の接続済みデーモン URL でもレビュー待ちを判定する。
+    // A backgrounded crit run may only show a sleep and cat or tail command.
+    // A daemon URL from the same turn also indicates a pending review.
     let connectionURL = thread.critConnection ?? latestCritWaitURL(in: turn)
-    // 同一ターンに実行中ツールが複数あるときは、レビュー待ち（次に人が対応すべき状態）を
-    // 最優先する。crit 待ちの後に swift test 等が始まっても「レビューを開く」導線を消さないため。
+    // Prefer pending reviews so the action to open the review stays visible even if
+    // another tool such as swift test starts in the same turn.
     var oldestEvent = firstEvent
     var oldestStart = firstEvent.startedAt.flatMap(parseISO8601Date) ?? fallbackStart
     var reviewEvent: AgentEventItem?
@@ -2104,7 +2105,7 @@ public func extractToolDetail(from input: JSONValue?) -> String? {
     return nil
 }
 
-/// シェルコマンドがブラウザの Finish Review を待つ `crit` 実行を含むか判定する。
+/// Checks whether a shell command includes a crit invocation that waits for Finish Review.
 public func isCritReviewCommand(_ command: String) -> Bool {
     let unwrapped = unwrapShellWrapper(command)
     let nonBlockingSubcommands: Set<String> = [
@@ -2232,7 +2233,7 @@ private func splitCommandSegments(_ command: String) -> [String] {
     return segments
 }
 
-/// ツール出力から crit デーモンへの接続行（`Connected to crit daemon at ...`）の URL を取り出す。
+/// Extracts the daemon URL from the "Connected to crit daemon at ..." line in tool output.
 public func critWaitConnectionURL(from output: JSONValue?) -> URL? {
     guard let output, output != .null else { return nil }
     let text = output.formattedString
@@ -2245,7 +2246,7 @@ public func critWaitConnectionURL(from output: JSONValue?) -> URL? {
     return URL(string: String(text[range]))
 }
 
-/// ツール出力から crit のセッション ID（`... (session xxxx)`）を取り出す。
+/// Extracts the crit session ID from tool output such as "... (session xxxx)".
 public func critWaitSessionID(from output: JSONValue?) -> String? {
     guard let output, output != .null else { return nil }
     let text = output.formattedString
@@ -2258,7 +2259,7 @@ public func critWaitSessionID(from output: JSONValue?) -> String? {
     return String(text[range])
 }
 
-/// 同一ターン内で直近の crit デーモン接続 URL を後ろから探す。
+/// Searches backward for the latest crit daemon URL in the same turn.
 public func latestCritWaitURL(in turn: TurnItem?) -> URL? {
     guard let turn else { return nil }
     for event in turn.events.reversed() {
@@ -2267,10 +2268,10 @@ public func latestCritWaitURL(in turn: TurnItem?) -> URL? {
     return nil
 }
 
-/// crit をバックグラウンド起動して sleep + cat/tail で監視しているコマンドか判定する。
-/// タイムアウト回避のバックグラウンド化でコマンド文字列に crit 本体が出ないため、
-/// 監視パターンでも crit レビュー待ちと判定する。hasCritConnection は同一ターン内に
-/// crit デーモンへの接続ログがある場合に true を渡す（監視対象ファイル名の制約を緩める）。
+/// Detects commands that monitor a background crit run using sleep and cat or tail.
+/// The command may omit crit itself when the process was backgrounded to avoid a timeout.
+/// Pass hasCritConnection as true when the same turn includes a daemon connection log,
+/// so the monitor can use a different filename.
 public func isCritWaitPollingCommand(_ command: String, hasCritConnection: Bool) -> Bool {
     let lower = command.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
     guard lower.contains("sleep") else { return false }
@@ -2281,8 +2282,8 @@ public func isCritWaitPollingCommand(_ command: String, hasCritConnection: Bool)
     return lower.contains("crit") && watchesFile
 }
 
-/// 停止されたターンで crit レビュー待ちが取り残された場合の復旧ヒントを返す。
-/// 取り残されるのは、crit の監視ループの途中でターンがキャンセルされた場合。
+/// Returns recovery instructions when a turn stops while waiting for crit review.
+/// This can happen if the turn is canceled during the monitoring loop.
 public func critWaitRecoveryHint(in turn: TurnItem?) -> String? {
     guard let turn, turn.status == "stopped" else { return nil }
     let hasConnection = turn.events.contains { critWaitConnectionURL(from: $0.output) != nil }
@@ -2312,28 +2313,28 @@ public func critWaitRecoveryHint(in turn: TurnItem?) -> String? {
         }
     }
     guard hadCritWait else { return nil }
-    var hint = "crit のレビュー待ちがターン停止時に取り残されました。"
+    var hint = "The turn stopped while waiting for a crit review."
     if let sessionID {
-        hint += " crit comments --session \(sessionID) でコメントを確認できます。"
+        hint += " Run crit comments --session \(sessionID) to read the comments."
     }
     if let watchFile {
-        hint += " 監視ファイル \(watchFile) に最終結果が出力されています。"
+        hint += " The final result is in \(watchFile)."
     }
     return hint
 }
 
-/// ツール出力からローカルレビュー用 URL（http://127.0.0.1:... / http://localhost:...）を抽出する。
+/// Extracts a localhost review URL from tool output.
 public func extractLocalReviewURL(from output: JSONValue?) -> URL? {
     guard let output, output != .null else { return nil }
     let text = output.formattedString
-    let pattern = #"https?://(?:127\.0\.0\.1|localhost):\d+(?:/[^\s"'<>）)]*)?"#
+    let pattern = #"https?://(?:127\.0\.0\.1|localhost):\d+(?:/[^\s"'<>\uFF09)]*)?"#
     guard let regex = try? NSRegularExpression(pattern: pattern),
           let match = regex.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)),
           let range = Range(match.range, in: text) else {
         return nil
     }
     var raw = String(text[range])
-    while let last = raw.last, [".", ",", ";", ":", "。", "、"].contains(String(last)) {
+    while let last = raw.last, [".", ",", ";", ":", "\u{3002}", "\u{3001}"].contains(String(last)) {
         raw.removeLast()
     }
     return URL(string: raw)
@@ -2345,12 +2346,12 @@ public func formatElapsedDuration(_ interval: TimeInterval) -> String {
     let minutes = (total % 3600) / 60
     let seconds = total % 60
     if hours > 0 {
-        return String(format: "%d時間%02d分", hours, minutes)
+        return String(format: "%dh %02dm", hours, minutes)
     }
     if minutes > 0 {
-        return String(format: "%d分%02d秒", minutes, seconds)
+        return String(format: "%dm %02ds", minutes, seconds)
     }
-    return "\(seconds)秒"
+    return "\(seconds)s"
 }
 
 public func runningCommandPreview(_ text: String, maxLength: Int = 120) -> String {
@@ -2366,7 +2367,7 @@ public func runningCommandPreview(_ text: String, maxLength: Int = 120) -> Strin
     return String(singleLine.prefix(maxLength - 1)) + "…"
 }
 
-// MARK: - Last Model Settings（最後に設定されたモデル・許可モード設定の引き継ぎ）
+// MARK: - Last Model Settings
 
 public struct LastModelSettings: Codable, Equatable, Sendable {
     public var provider: ProviderKind
@@ -2421,8 +2422,8 @@ public struct ResolvedNewSessionSettings: Equatable, Sendable {
     }
 }
 
-/// 新規セッションを開くときのモデル設定を解決する。
-/// 最後に設定されたモデル設定があればそれを最優先で引き継ぎ、未設定時は推論量の既定を High にする。
+/// Resolves the model settings for a new session.
+/// Reuses the last settings if available, with High as the fallback reasoning effort.
 public func resolveNewSessionSettings(
     last: LastModelSettings?,
     catalog: ModelCatalog,
@@ -2521,7 +2522,7 @@ public func resolveNewSessionSettings(
     )
 }
 
-// MARK: - Permission Popup（承認依頼ポップアップ）
+// MARK: - Permission Popup
 
 public struct PendingPermissionRequest: Equatable, Sendable, Identifiable {
     public var threadId: String
@@ -2559,7 +2560,7 @@ public struct PendingPermissionRequest: Equatable, Sendable, Identifiable {
     }
 }
 
-/// 承認待ちスレッドから未回答の権限リクエストを抽出する。
+/// Extracts unanswered permission requests from threads awaiting approval.
 public func extractPendingPermissionRequests(from thread: ThreadItem) -> [PendingPermissionRequest] {
     guard thread.status == .waitingPermission,
           !thread.readOnly,
@@ -2581,14 +2582,14 @@ public func extractPendingPermissionRequests(from thread: ThreadItem) -> [Pendin
             provider: thread.provider,
             turnId: turn.id,
             requestId: requestId,
-            title: event.title ?? "権限リクエスト",
+            title: event.title ?? "Permission Request",
             options: event.options ?? [],
             commandCandidates: event.commandCandidates ?? []
         )
     }
 }
 
-/// ポップアップの「承認」ボタンで送信する選択肢を選ぶ（1回許可を優先）。
+/// Chooses the option sent by Approve, preferring one-time approval.
 public func resolveApprovalOption(in options: [PermissionOption]) -> PermissionOption? {
     if let exact = options.first(where: { $0.kind == "allow_once" }) {
         return exact
@@ -2605,14 +2606,14 @@ public func resolveApprovalOption(in options: [PermissionOption]) -> PermissionO
     }
     return options.first { opt in
         let lower = opt.name.lowercased()
-        let isReject = lower.contains("拒否") || lower.contains("reject") || lower.contains("deny") || lower.contains("decline")
+        let isReject = lower.contains("\u{62D2}\u{5426}") || lower.contains("reject") || lower.contains("deny") || lower.contains("decline")
         guard !isReject else { return false }
-        return opt.name.contains("許可") || opt.name.contains("承認")
+        return opt.name.contains("\u{8A31}\u{53EF}") || opt.name.contains("\u{627F}\u{8A8D}")
             || lower.contains("allow") || lower.contains("accept") || lower.contains("approve")
     }
 }
 
-/// ポップアップの「拒否」ボタンで送信する選択肢を選ぶ（1回拒否を優先）。
+/// Chooses the option sent by Deny, preferring one-time rejection.
 public func resolveRejectionOption(in options: [PermissionOption]) -> PermissionOption? {
     if let exact = options.first(where: { $0.kind == "reject_once" }) {
         return exact
@@ -2629,11 +2630,11 @@ public func resolveRejectionOption(in options: [PermissionOption]) -> Permission
     }
     return options.first { opt in
         let lower = opt.name.lowercased()
-        return opt.name.contains("拒否") || lower.contains("reject") || lower.contains("deny") || lower.contains("decline")
+        return opt.name.contains("\u{62D2}\u{5426}") || lower.contains("reject") || lower.contains("deny") || lower.contains("decline")
     }
 }
 
-/// ユーザーが閉じていない承認依頼のみ返す（作業中のセッションのものも含める）。
+/// Returns permission requests that the user hasn't dismissed, including those in the active session.
 public func visiblePermissionPopups(
     from all: [PendingPermissionRequest],
     dismissedKeys: Set<String>

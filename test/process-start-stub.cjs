@@ -1,4 +1,4 @@
-// テストプロセスとその子で同じ識別子を使い、サンドボックス内の /bin/ps に依存しない。
+// Use the same identifier in the test process and its children to avoid depending on /bin/ps in the sandbox.
 const childProcess = require("node:child_process");
 const { syncBuiltinESMExports } = require("node:module");
 const spawnSync = childProcess.spawnSync;

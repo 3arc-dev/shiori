@@ -197,7 +197,7 @@ func TestUIQueueAutoDrainsOnIdle(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// 1ターン目実行中に 2 件キューへ積む
+	// Queue two items while the first turn is running.
 	if _, turnID, err := ui.Enqueue(thread.ID, "turn-2", nil); err != nil || turnID != "" {
 		t.Fatalf("expected queued without immediate start, turnID=%q err=%v", turnID, err)
 	}
@@ -205,7 +205,7 @@ func TestUIQueueAutoDrainsOnIdle(t *testing.T) {
 		t.Fatalf("expected queued without immediate start, turnID=%q err=%v", turnID, err)
 	}
 
-	// ゲートを開けると 1 -> 2 -> 3 が自動で順番に完了する
+	// Open the gate and let turns 1, 2, and 3 finish in order.
 	if err := os.WriteFile(gate, []byte("go"), 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -253,7 +253,7 @@ func TestUIQueuePausesOnStopAndResumesWithSendQueued(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// 停止すると自動送出は止まり、キューは残る
+	// Stopping the turn pauses automatic dispatch and leaves the queue intact.
 	if err := ui.Stop(thread.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -264,7 +264,7 @@ func TestUIQueuePausesOnStopAndResumesWithSendQueued(t *testing.T) {
 		t.Fatalf("expected queued message preserved on stop: %+v", stopped.QueuedMessages)
 	}
 
-	// ゲートを開けて SendQueued で手動再開すると 2 ターン目が完了する
+	// Open the gate and call SendQueued to run the second turn.
 	if err := os.WriteFile(gate, []byte("go"), 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -373,7 +373,7 @@ func TestUIQueueSteerCodexInActiveTurn(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// 1 ターン目が動いてセッション ID が保存されるまで待つ
+	// Wait for the first turn to start and persist its session ID.
 	waitForThread(t, store, thread.ID, func(th domain.Thread) bool {
 		return th.Status == "running" && th.ProviderSessionID != nil
 	})
@@ -387,7 +387,7 @@ func TestUIQueueSteerCodexInActiveTurn(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// 2 番目のキュー項目を処理中に今すぐ反映（turn/steer）
+	// Apply the second queued item to the active turn via turn/steer.
 	res, err := ui.SteerQueued(context.Background(), thread.ID, q2.ID)
 	if err != nil {
 		t.Fatalf("SteerQueued failed: %v", err)
@@ -396,7 +396,7 @@ func TestUIQueueSteerCodexInActiveTurn(t *testing.T) {
 		t.Fatalf("unexpected steer result: %+v (want mode=steer turn=%s)", res, turn1ID)
 	}
 
-	// キューは 1 件目だけ残り、1 ターン目に steer イベントが記録されている
+	// Only the first item remains queued, and the first turn records the steer event.
 	mid := waitForThread(t, store, thread.ID, func(th domain.Thread) bool {
 		return len(th.QueuedMessages) == 1 && th.QueuedMessages[0].ID == q1.ID
 	})
@@ -413,7 +413,7 @@ func TestUIQueueSteerCodexInActiveTurn(t *testing.T) {
 		t.Fatalf("expected steer event recorded in turn 1, got %#v", mid.Turns[0].Events)
 	}
 
-	// 1 ターン目を完了させると、残っていた 1 件目が 2 ターン目として自動送信される
+	// Finish the first turn so the remaining item starts automatically as turn 2.
 	if err := os.WriteFile(release, []byte("go"), 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -468,7 +468,7 @@ func TestUIQueueSteerNonCodexInterruptsAndStartsSelected(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// 2 番目を今すぐ反映: 1 ターン目を中断し、queued-2 を即座に 2 ターン目として開始する
+	// Applying the second item now interrupts turn 1 and starts queued-2 as turn 2.
 	res, err := ui.SteerQueued(context.Background(), thread.ID, q2.ID)
 	if err != nil {
 		t.Fatalf("SteerQueued failed: %v", err)
@@ -477,7 +477,7 @@ func TestUIQueueSteerNonCodexInterruptsAndStartsSelected(t *testing.T) {
 		t.Fatalf("unexpected steer result: %+v", res)
 	}
 
-	// ゲートを開けると 2 ターン目 (queued-2) -> 3 ターン目 (queued-1) が完了する
+	// Open the gate so queued-2 finishes as turn 2 and queued-1 finishes as turn 3.
 	if err := os.WriteFile(gate, []byte("go"), 0600); err != nil {
 		t.Fatal(err)
 	}

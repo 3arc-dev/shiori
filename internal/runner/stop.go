@@ -40,11 +40,11 @@ func waitGroup(ctx context.Context, identity Identity, exited <-chan error, firs
 					return finishGroup(identity, watchErr)
 				}
 				if watchErr != nil {
-					return errors.Join(ErrReapUnconfirmed, fmt.Errorf("PID %d の終了監視: %w", identity.PID, watchErr))
+					return errors.Join(ErrReapUnconfirmed, fmt.Errorf("watching PID %d for exit: %w", identity.PID, watchErr))
 				}
 				return nil
 			case <-deadline.C:
-				return errors.Join(fmt.Errorf("%w: SIGKILL 後に PID %d の終了通知を待機してタイムアウトしました", ErrReapUnconfirmed, identity.PID), signalErr)
+				return errors.Join(fmt.Errorf("%w: Timed out waiting for PID %d to exit after SIGKILL", ErrReapUnconfirmed, identity.PID), signalErr)
 			}
 		}
 	}
@@ -55,7 +55,7 @@ func finishGroup(identity Identity, watchErr error) error {
 		return watchErr // Identification failed while the gate was still closed.
 	}
 	if watchErr != nil {
-		return errors.Join(ErrReapUnconfirmed, fmt.Errorf("PID %d の終了監視: %w", identity.PID, watchErr), signalGroup(identity, syscall.SIGKILL))
+		return errors.Join(ErrReapUnconfirmed, fmt.Errorf("watching PID %d for exit: %w", identity.PID, watchErr), signalGroup(identity, syscall.SIGKILL))
 	}
 	// Darwin omits exited children from kern.proc.pid. NOTE_EXIT (or
 	// waitid on Linux) has identified our child and Wait has not reaped it,
@@ -67,7 +67,7 @@ func finishGroup(identity Identity, watchErr error) error {
 	if err == nil {
 		return nil
 	}
-	groupErr := fmt.Errorf("プロセスグループ %d の SIGKILL: %w", identity.PGID, err)
+	groupErr := fmt.Errorf("sending SIGKILL to process group %d: %w", identity.PGID, err)
 	if errors.Is(err, syscall.EPERM) {
 		live, lookupErr := groupHasLiveMembers(identity.PGID)
 		if lookupErr == nil && !live {

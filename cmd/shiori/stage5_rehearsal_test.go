@@ -78,39 +78,39 @@ func TestStage5SyntheticMigrationVerificationAndRollbackRehearsal(t *testing.T) 
 
 	// 1. Build synthetic legacy TS state (completed, archived, active+permission, draft).
 	tCompleted := map[string]any{
-		"id": "11111111-1111-4111-8111-111111111111", "title": "完了スレッド", "provider": "codex", "cwd": work,
+		"id": "11111111-1111-4111-8111-111111111111", "title": "Completed thread", "provider": "codex", "cwd": work,
 		"createdAt": "2026-01-01T00:00:00.000Z", "updatedAt": "2026-01-01T00:05:00.000Z",
 		"status": "idle", "permissionMode": "read_only",
 		"turns": []any{map[string]any{
-			"id": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "prompt": "テスト", "sentAt": "2026-01-01T00:01:00.000Z", "status": "completed",
+			"id": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "prompt": "Test prompt", "sentAt": "2026-01-01T00:01:00.000Z", "status": "completed",
 			"events": []any{
 				map[string]any{"type": "tool", "name": "shell", "status": "completed", "input": "ls", "output": "ok"},
-				map[string]any{"type": "text", "text": "完了応答"},
+				map[string]any{"type": "text", "text": "Final response"},
 			},
 		}},
 	}
 	tArchived := map[string]any{
-		"id": "22222222-2222-4222-8222-222222222222", "title": "アーカイブ済み", "provider": "pi", "cwd": work,
+		"id": "22222222-2222-4222-8222-222222222222", "title": "Archived", "provider": "pi", "cwd": work,
 		"createdAt": "2026-01-02T00:00:00.000Z", "updatedAt": "2026-01-02T00:05:00.000Z",
 		"archivedAt": "2026-11-20T00:00:00.000Z", "status": "idle", "permissionMode": "read_only", "turns": []any{},
 	}
 	tWaiting := map[string]any{
-		"id": "33333333-3333-4333-8333-333333333333", "title": "許可待ち", "provider": "agy", "cwd": work,
+		"id": "33333333-3333-4333-8333-333333333333", "title": "Awaiting approval", "provider": "agy", "cwd": work,
 		"createdAt": "2026-01-03T00:00:00.000Z", "updatedAt": "2026-01-03T00:05:00.000Z",
 		"status": "waiting_permission", "permissionMode": "ask", "runnerPid": 999999,
 		"turns": []any{map[string]any{
-			"id": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", "prompt": "確認", "sentAt": "2026-01-03T00:01:00.000Z", "status": "running",
+			"id": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", "prompt": "Please verify", "sentAt": "2026-01-03T00:01:00.000Z", "status": "running",
 			"events": []any{map[string]any{
-				"type": "permission", "requestId": "req-1", "title": "実行",
-				"options": []any{map[string]any{"optionId": "allow", "name": "許可"}},
+				"type": "permission", "requestId": "req-1", "title": "Run",
+				"options": []any{map[string]any{"optionId": "allow", "name": "Allow"}},
 			}},
 		}},
 	}
 	tDraft := map[string]any{
-		"id": "44444444-4444-4444-8444-444444444444", "title": "下書き", "provider": "agy", "cwd": work,
+		"id": "44444444-4444-4444-8444-444444444444", "title": "Draft", "provider": "agy", "cwd": work,
 		"createdAt": "2026-01-04T00:00:00.000Z", "updatedAt": "2026-01-04T00:05:00.000Z",
 		"status": "draft", "permissionMode": "read_only", "turns": []any{},
-		"draft": map[string]any{"prompt": "下書き本文", "provider": "agy", "model": nil},
+		"draft": map[string]any{"prompt": "Draft prompt", "provider": "agy", "model": nil},
 	}
 	for _, item := range []map[string]any{tCompleted, tArchived, tWaiting, tDraft} {
 		writeJSONFile(filepath.Join(legacy, "threads", item["id"].(string)+".json"), item)
@@ -186,7 +186,7 @@ func TestStage5SyntheticMigrationVerificationAndRollbackRehearsal(t *testing.T) 
 		ids = append(ids, item.ID)
 	}
 	sort.Strings(ids)
-	// アーカイブ済み（2222...）は既定の一覧から隠れ、--archived でのみ表示される。
+	// The archived thread (2222...) appears only with --archived.
 	wantIDs := []string{
 		"11111111-1111-4111-8111-111111111111",
 		"33333333-3333-4333-8333-333333333333",

@@ -12,7 +12,7 @@ import (
 // remoteMutationMethods restricts inputs before invoking the same transactions as the desktop.
 func (c *commandLine) remoteMutationMethods(ui *app.UI, methods socketapi.Methods) socketapi.Methods {
 	invalid := func() (any, *socketapi.Error) {
-		return nil, &socketapi.Error{Code: "invalid_params", Message: "params の項目が不正です"}
+		return nil, &socketapi.Error{Code: "invalid_params", Message: "Invalid params fields"}
 	}
 	draft := func(existing bool) socketapi.Handler {
 		next := c.draftMethod(ui, existing, true)
@@ -54,7 +54,7 @@ func (c *commandLine) remoteMutationMethods(ui *app.UI, methods socketapi.Method
 			Prompt string `json:"prompt"`
 		}) (any, error) {
 			if !domain.ValidID(p.ID) || !domain.ValidID(p.TurnID) {
-				return nil, domain.Invalid("ターン ID が必要です")
+				return nil, domain.Invalid("Turn ID is required")
 			}
 			msg, err := ui.EnqueueRemote(p.ID, p.TurnID, p.Prompt)
 			return struct {
@@ -70,7 +70,7 @@ func (c *commandLine) remoteMutationMethods(ui *app.UI, methods socketapi.Method
 			DraftGeneration *uint64 `json:"draftGeneration"`
 		}) (any, error) {
 			if !domain.ValidID(p.ID) || p.DraftGeneration == nil || *p.DraftGeneration == 0 {
-				return nil, domain.Invalid("下書き世代が必要です")
+				return nil, domain.Invalid("Draft generation is required")
 			}
 			turn, err := ui.SendRemote(p.ID, *p.DraftGeneration)
 			return mutationResult{ID: p.ID, TurnID: turn}, err
@@ -80,7 +80,7 @@ func (c *commandLine) remoteMutationMethods(ui *app.UI, methods socketapi.Method
 			TurnID string `json:"turnId"`
 		}) (any, error) {
 			if !domain.ValidID(p.ID) || !domain.ValidID(p.TurnID) {
-				return nil, domain.Invalid("ターン ID が必要です")
+				return nil, domain.Invalid("Turn ID is required")
 			}
 			return mutationResult{ID: p.ID, TurnID: p.TurnID}, ui.StopTurn(p.ID, p.TurnID)
 		}),

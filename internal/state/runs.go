@@ -87,7 +87,7 @@ func (tx *Tx) run(id string) (*Run, error) {
 	}
 	if err != nil || !domain.ValidID(r.ID) || !domain.ValidID(r.TurnID) ||
 		!filepath.IsAbs(r.Cwd) || !validIdentity(r.Owner) || r.ChildID != "" && !domain.ValidID(r.ChildID) {
-		return nil, fmt.Errorf("スレッド %s の実行記録が不正です", id)
+		return nil, fmt.Errorf("Invalid run record for thread %s", id)
 	}
 	return &r, nil
 }
@@ -120,7 +120,7 @@ func (tx *Tx) startRunWithTurnID(id string, generation uint64, owner runner.Iden
 			return Started{}, err
 		}
 	}
-	// 一時無効化されたプロバイダは CLI・UI どちらの経路でも起動しない。
+	// Block temporarily disabled providers from launching through either the CLI or the UI.
 	if domain.ProviderDisabled(local.Metadata.Provider) {
 		return Started{}, domain.ProviderDisabledError(local.Metadata.Provider)
 	}
@@ -159,7 +159,7 @@ func (tx *Tx) RetryComputerUse(id, turnID string, owner runner.Identity, now tim
 	}
 	local.Generation = max(local.Generation, generation)
 	retry := domain.Draft{
-		Prompt: "Computer Use の承認がタイムアウトした操作を再試行し、前回の作業を続けてください。",
+		Prompt: "Retry the action whose Computer Use approval timed out, then continue the previous task.",
 		Fast:   local.Fast != nil && *local.Fast,
 	}
 	return tx.startDraftRun(id, h, local, generation, retry, owner, now, "")
@@ -170,15 +170,15 @@ func (tx *Tx) startDraftRun(id string, h historyThread, local *localThread, gene
 		return Started{}, domain.ErrConflict
 	}
 	if !domain.HasPrompt(draft.Prompt, draft.Attachments) {
-		return Started{}, domain.Invalid("プロンプトが空です")
+		return Started{}, domain.Invalid("Prompt is empty")
 	}
 	if !validIdentity(owner) {
-		return Started{}, errors.New("実行元の識別情報が不正です")
+		return Started{}, errors.New("Invalid calling process identity")
 	}
 	if prev, err := tx.run(id); err != nil {
 		return Started{}, err
 	} else if prev != nil {
-		return Started{}, errors.New("前回の実行記録の照合が必要です")
+		return Started{}, errors.New("The previous run record must be reconciled")
 	}
 	cwd, err := domain.WorkDir(local.Cwd)
 	if err != nil {
@@ -240,7 +240,7 @@ func (tx *Tx) startDraftRun(id string, h historyThread, local *localThread, gene
 		}
 		// Older readers accept raw events and continue replaying the shared history.
 		events = append(events, Event{ID: promptAttachmentEventID, Value: domain.Event{
-			"type": "raw", "line": "入力に添付があります", "attachments": string(data),
+			"type": "raw", "line": "The prompt includes attachments", "attachments": string(data),
 		}})
 	}
 	changes = append(changes,
@@ -280,10 +280,10 @@ func (tx *Tx) Attach(id, runID string, identity runner.Identity) error {
 		return err
 	}
 	if !domain.CLIProvider(local.Metadata.Provider) {
-		return errors.New("agy は CLI から起動できません")
+		return errors.New("agy cannot be launched from the CLI")
 	}
 	if !validIdentity(identity) || identity.PID != identity.PGID || identity.UID != r.Owner.UID {
-		return errors.New("子プロセスの識別情報が不正です")
+		return errors.New("Invalid child process identity")
 	}
 	return writeJSON(tx.childPath(*r), child{r.Owner, identity}, true)
 }
@@ -301,7 +301,7 @@ func (tx *Tx) SaveRunOutput(id, runID string, events []Event, session, title *st
 	}
 	if session != nil {
 		if !domain.ValidSession(local.Metadata.Provider, session) {
-			return errors.New("プロバイダーの session ID が不正です")
+			return errors.New("Invalid provider session ID")
 		}
 		local.SessionID = session
 		if err := writeJSON(tx.localFile(id), local, false); err != nil {
@@ -311,7 +311,7 @@ func (tx *Tx) SaveRunOutput(id, runID string, events []Event, session, title *st
 	changes := []change{}
 	if title != nil {
 		current := tx.history[id].thread.Title
-		if current == "" || current == "無題の下書き" {
+		if isUntitledDraftTitle(current) {
 			normalized := domain.ShortName(*title)
 			if normalized != "" {
 				changes = append(changes, change{Kind: "title", Value: &normalized})
@@ -356,7 +356,7 @@ func (tx *Tx) SaveRunOutput(id, runID string, events []Event, session, title *st
 				if end.Error != nil && strings.TrimSpace(*end.Error) != "" {
 					nextRec.Error = strings.TrimSpace(*end.Error)
 				} else {
-					nextRec.Error = "自動再開したターンがエラーで終了しました。"
+					nextRec.Error = "The automatically resumed turn ended with an error."
 				}
 				nextRec.UpdatedAt = domain.Timestamp(now)
 				return tx.saveCrashRecovery(id, nextRec)
@@ -405,7 +405,7 @@ func (tx *Tx) Recover(now time.Time) error {
 			continue
 		}
 		if err := tx.recoverRun(id, now); err != nil {
-			tx.Diagnostics = append(tx.Diagnostics, Diagnostic{MachineID: tx.store.machine, Reason: fmt.Sprintf("スレッド %s: %v", id, err), Kind: "run"})
+			tx.Diagnostics = append(tx.Diagnostics, Diagnostic{MachineID: tx.store.machine, Reason: fmt.Sprintf("Thread %s: %v", id, err), Kind: "run"})
 		}
 	}
 	tx.recoverSubagents()
@@ -432,7 +432,7 @@ func (tx *Tx) recoverRun(id string, now time.Time) error {
 		return nil
 	}
 	if err != nil && !errors.Is(err, os.ErrNotExist) && !r.Reaped {
-		return errors.New("実行元のプロセスを照合できません")
+		return errors.New("Could not verify the calling process")
 	}
 	if !r.Reaped {
 		path := tx.childPath(*r)
@@ -440,7 +440,7 @@ func (tx *Tx) recoverRun(id string, now time.Time) error {
 			path = tx.acpPath(r.ChildID)
 		}
 		if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
-			return errors.New("子プロセスの回収を確認できません。再送を停止しています")
+			return errors.New("Could not confirm that the child process was reaped. Resending has been stopped")
 		}
 	}
 	if !h.thread.Running() || h.thread.Turns[len(h.thread.Turns)-1].ID != r.TurnID {
@@ -503,7 +503,7 @@ func appendCompletion(file string, event domain.Completion, beforeAppend func() 
 			continue
 		}
 		if err := decodeJSON(line, &existing, false); err != nil {
-			return errors.New("完了ログに壊れた行があります")
+			return errors.New("The completion log contains a corrupt line")
 		}
 		if existing.ThreadID == event.ThreadID && existing.TurnID == event.TurnID {
 			return syncDir(filepath.Dir(file))

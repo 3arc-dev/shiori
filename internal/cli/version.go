@@ -3,7 +3,7 @@ package cli
 import "runtime/debug"
 
 // buildVersion is embedded by the distribution build
-// (-ldflags "-X github.com/3arc-dev/shiori/internal/cli.buildVersion=<値>").
+// (-ldflags "-X github.com/3arc-dev/shiori/internal/cli.buildVersion=<value>").
 var buildVersion string
 
 // Version identifies the running binary. The distribution build embeds the
@@ -27,5 +27,5 @@ func Version() string {
 			}
 		}
 	}
-	return "不明"
+	return "unknown"
 }

@@ -94,9 +94,9 @@ public let defaultPreviewProbeBytes = 8 * 1024
 public let defaultPreviewMaxTextBytes = 1_048_576
 public let defaultSyntaxHighlightMaxBytes = 262_144
 
-private let missingPreviewFile = "ファイルが見つかりません"
-private let unsupportedPreviewFile = "このファイルはプレビューできません"
-private let unreadablePreviewFile = "ファイルを読み取れません"
+private let missingPreviewFile = "File not found"
+private let unsupportedPreviewFile = "This file can't be previewed"
+private let unreadablePreviewFile = "Couldn't read the file"
 
 private func resolvedPreviewFile(_ url: URL) throws -> URL {
     let manager = FileManager.default

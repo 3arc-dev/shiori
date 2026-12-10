@@ -1,3 +1,3 @@
 #!/usr/bin/env node
-console.error("agent-desk は非推奨です。shiori を使ってください。");
+console.error("agent-desk is deprecated. Use shiori instead.");
 await import("./shiori");

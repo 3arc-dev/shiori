@@ -26,24 +26,24 @@ struct NewThreadView: View {
         let orderedModels = orderModelOptions(modelOptions, recentIds: store.recentModels(for: provider), query: "")
         NavigationStack {
             Form {
-                Picker("プロジェクト", selection: $projectID) {
-                    Text("選択してください").tag("")
+                Picker("Project", selection: $projectID) {
+                    Text("Select a project").tag("")
                     ForEach(store.projects) { Text($0.name).tag($0.id) }
                 }
-                Picker("プロバイダ", selection: Binding(get: { provider }, set: { next in
+                Picker("Provider", selection: Binding(get: { provider }, set: { next in
                     provider = next
                     model = store.lastModel(for: next)
                     store.recordModelSelection(provider: next, model: model)
                 })) {
                     ForEach(ProviderKind.allCases.filter { !$0.isDisabled }) { Text($0.rawValue).tag($0) }
                 }
-                Picker("モデル", selection: Binding(get: { selectedModel ?? "" }, set: { next in
+                Picker("Model", selection: Binding(get: { selectedModel ?? "" }, set: { next in
                     model = next
                     store.recordModelSelection(provider: provider, model: next)
                 })) {
-                    Text("既定").tag("")
+                    Text("Default").tag("")
                     if !orderedModels.recent.isEmpty {
-                        Section("最近使ったモデル") {
+                        Section("Recent Models") {
                             ForEach(orderedModels.recent) { Text($0.label).tag($0.id) }
                         }
                     }
@@ -52,8 +52,8 @@ struct NewThreadView: View {
                 if let error = store.modelLoadError {
                     Text(error).font(.footnote).foregroundStyle(.secondary)
                 }
-                TextField("指示", text: $prompt, axis: .vertical).lineLimit(4...10)
-                Section("画像添付") {
+                TextField("Prompt", text: $prompt, axis: .vertical).lineLimit(4...10)
+                Section("Image Attachments") {
                     ImageAttachmentComposerView(
                         state: $attachmentState,
                         prompt: prompt,
@@ -64,21 +64,21 @@ struct NewThreadView: View {
                     )
                 }
                 Section {
-                    Button("下書き保存") { create(send: false) }
-                    Button("保存して送信") { create(send: true) }
+                    Button("Save Draft") { create(send: false) }
+                    Button("Save and Send") { create(send: true) }
                 }.disabled(projectID.isEmpty
                     || !attachmentState.canSend(prompt: prompt, existing: [])
                     || (loadingModels && !model.isEmpty && selectedModel == nil))
-                if store.busy { ProgressView("保存・送信中") }
+                if store.busy { ProgressView("Saving and sending…") }
                 if let creationError { Text(creationError).foregroundStyle(.secondary) }
             }
             .disabled(store.busy || store.connection != .online)
-            .navigationTitle("新規スレッド")
+            .navigationTitle("New Thread")
             .task {
                 await store.loadModels()
                 loadingModels = false
             }
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("キャンセル") { dismiss() }.disabled(store.busy) } }
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() }.disabled(store.busy) } }
             .interactiveDismissDisabled(store.busy)
         }
     }

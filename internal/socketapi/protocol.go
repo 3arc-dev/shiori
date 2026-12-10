@@ -53,7 +53,7 @@ func readFrame(r io.Reader, limit uint32) ([]byte, error) {
 	}
 	n := binary.BigEndian.Uint32(header[:])
 	if n == 0 || n > limit {
-		return nil, errors.New("フレームの長さが不正です")
+		return nil, errors.New("Invalid frame length")
 	}
 	body := make([]byte, n)
 	_, err := io.ReadFull(r, body)
@@ -74,7 +74,7 @@ func encodeResponse(id json.RawMessage, result any, rpcErr *Error) []byte {
 		var err error
 		r.Result, err = json.Marshal(result)
 		if err != nil {
-			r.Error = &Error{"internal", "応答を生成できません"}
+			r.Error = &Error{"internal", "Could not generate a response"}
 		}
 	}
 	// Avoid copying a result that already exceeds the frame budget.
@@ -86,7 +86,7 @@ func encodeResponse(id json.RawMessage, result any, rpcErr *Error) []byte {
 		}
 	}
 	r.Result = nil
-	r.Error = &Error{"response_too_large", "応答が 64 MiB を超えています。詳細は shiori show <ID> --json で確認してください"}
+	r.Error = &Error{"response_too_large", "The response exceeds 64 MiB. Run shiori show <ID> --json for details"}
 	body, _ = json.Marshal(r)
 	return body
 }
@@ -126,16 +126,16 @@ func serveConnection(parent context.Context, conn *net.UnixConn, methods Methods
 		}
 		var r request
 		if !utf8.Valid(body) || json.Unmarshal(body, &r) != nil || !validRequestID(r.ID) || r.Method == "" {
-			send(request{}, nil, &Error{"invalid_request", "要求が不正です"})
+			send(request{}, nil, &Error{"invalid_request", "Invalid request"})
 			continue
 		}
 		if r.Version != Version {
-			send(r, nil, &Error{"unsupported_version", "未対応のプロトコル版です"})
+			send(r, nil, &Error{"unsupported_version", "Unsupported protocol version"})
 			continue
 		}
 		handler, ok := methods[r.Method]
 		if !ok {
-			send(r, nil, &Error{"forbidden", "この接続ではメソッドを利用できません"})
+			send(r, nil, &Error{"forbidden", "This method is unavailable on this connection"})
 			continue
 		}
 		active := control
@@ -155,7 +155,7 @@ func serveConnection(parent context.Context, conn *net.UnixConn, methods Methods
 				send(r, result, rpcErr)
 			}(r, handler, active)
 		default:
-			send(r, nil, &Error{"capacity", "接続の同時処理上限に達しました"})
+			send(r, nil, &Error{"capacity", "This connection has reached its concurrent request limit"})
 		}
 	}
 }

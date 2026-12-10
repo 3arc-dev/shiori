@@ -25,7 +25,7 @@ func TestRenameCommandByFullAndShortID(t *testing.T) {
 	if err := s.Update(func(tx *state.Tx) error {
 		var saveErr error
 		created, _, saveErr = tx.SaveDraft(state.DraftInput{
-			Draft: domain.Draft{Provider: "codex", Prompt: "初期タイトル"},
+			Draft: domain.Draft{Provider: "codex", Prompt: "Initial title"},
 			Cwd:   cwd,
 		}, time.Now())
 		return saveErr
@@ -39,18 +39,18 @@ func TestRenameCommandByFullAndShortID(t *testing.T) {
 		return out.String(), diag.String(), err
 	}
 
-	// フル ID で変更
-	out, diag, err := run("rename", created.ID, "フルIDで変更")
+	// Rename by full ID.
+	out, diag, err := run("rename", created.ID, "Renamed by full ID")
 	if err != nil {
 		t.Fatalf("rename by full ID failed: %v %s", err, diag)
 	}
-	if !strings.Contains(out, created.ID+"\tフルIDで変更") {
+	if !strings.Contains(out, created.ID+"\tRenamed by full ID") {
 		t.Fatalf("unexpected stdout: %q", out)
 	}
 
-	// 短縮 ID + --json で変更
+	// Rename by short ID with --json.
 	shortRef := "#" + created.ShortID
-	out, diag, err = run("rename", shortRef, "--json", "短縮IDで変更")
+	out, diag, err = run("rename", shortRef, "--json", "Renamed by short ID")
 	if err != nil {
 		t.Fatalf("rename by short ID failed: %v %s", err, diag)
 	}
@@ -58,11 +58,11 @@ func TestRenameCommandByFullAndShortID(t *testing.T) {
 	if err := json.Unmarshal([]byte(out), &decoded); err != nil {
 		t.Fatalf("invalid json output: %v (%s)", err, out)
 	}
-	if decoded.ID != created.ID || decoded.Title != "短縮IDで変更" {
+	if decoded.ID != created.ID || decoded.Title != "Renamed by short ID" {
 		t.Fatalf("decoded thread = %+v", decoded)
 	}
 
-	// 空白のみはエラー
+	// A whitespace-only title is invalid.
 	if _, _, err := run("rename", created.ID, "   "); err == nil {
 		t.Fatal("expected error for blank title")
 	}
@@ -79,7 +79,7 @@ func TestUIMethodThreadsSetTitle(t *testing.T) {
 	if err := s.Update(func(tx *state.Tx) error {
 		var saveErr error
 		created, _, saveErr = tx.SaveUIDraft(state.DraftInput{
-			Draft: domain.Draft{Provider: "codex", Prompt: "元の名前"},
+			Draft: domain.Draft{Provider: "codex", Prompt: "Original name"},
 			Cwd:   cwd,
 		}, time.Now())
 		return saveErr
@@ -94,8 +94,8 @@ func TestUIMethodThreadsSetTitle(t *testing.T) {
 		t.Fatal("threads.setTitle method is missing")
 	}
 
-	// 正常系
-	params, _ := json.Marshal(map[string]any{"id": created.ID, "title": "  新しいセッション名\nサブ  "})
+	// Rename through the UI socket.
+	params, _ := json.Marshal(map[string]any{"id": created.ID, "title": "  New session title\nsubtitle  "})
 	if _, rpcErr := handler(context.Background(), params); rpcErr != nil {
 		t.Fatalf("threads.setTitle failed: %+v", rpcErr)
 	}
@@ -107,11 +107,11 @@ func TestUIMethodThreadsSetTitle(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if loaded.Title != "新しいセッション名 サブ" {
+	if loaded.Title != "New session title subtitle" {
 		t.Fatalf("loaded title = %q", loaded.Title)
 	}
 
-	// 空文字は invalid_params
+	// An empty title returns invalid_params.
 	blankParams, _ := json.Marshal(map[string]any{"id": created.ID, "title": "   "})
 	if _, rpcErr := handler(context.Background(), blankParams); rpcErr == nil || rpcErr.Code != "invalid_params" {
 		t.Fatalf("expected invalid_params for blank title, got %+v", rpcErr)

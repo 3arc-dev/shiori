@@ -105,18 +105,18 @@ func launchWorkerCommand(job workerJob, executable string, args []string, ackTim
 		if !subagent {
 			stopWorker()
 		}
-		return false, fmt.Errorf("バックグラウンド実行の開始要求を送れませんでした（スレッド %s）: %w", job.ID, err)
+		return false, fmt.Errorf("could not send the request to start a background run for thread %s: %w", job.ID, err)
 	}
 	_ = requestW.Close()
 	var reply workerReply
 	if err := json.NewDecoder(io.LimitReader(replyR, 64<<10)).Decode(&reply); err != nil {
 		if subagent {
-			ackErr := fmt.Errorf("委任の開始状態を確認できませんでした（スレッド %s）: %w", job.ID, err)
+			ackErr := fmt.Errorf("could not confirm the delegated run started for thread %s: %w", job.ID, err)
 			if errors.Is(err, io.EOF) {
 				select {
 				case <-waitDone:
 					// The caller checks persisted history before marking the reservation failed.
-					return true, fmt.Errorf("委任ワーカーが起動応答を返さず終了しました（スレッド %s）: %w", job.ID, err)
+					return true, fmt.Errorf("the delegation worker exited before acknowledging startup for thread %s: %w", job.ID, err)
 				case <-time.After(workerExitConfirmTimeout):
 				}
 			}
@@ -124,13 +124,13 @@ func launchWorkerCommand(job workerJob, executable string, args []string, ackTim
 		}
 		stopped := stopWorker()
 		if stopped {
-			return false, fmt.Errorf("バックグラウンド実行の開始状態を確認できませんでした（スレッド %s は開始済みの可能性があります。shiori show %s で確認してください）: %w", job.ID, job.ID, err)
+			return false, fmt.Errorf("could not confirm the background run started for thread %s. It may have started. Check with shiori show %s: %w", job.ID, job.ID, err)
 		}
-		return false, fmt.Errorf("バックグラウンド実行の開始状態と停止を確認できませんでした（スレッド %s は実行中の可能性があります。shiori show %s で確認してください）: %w", job.ID, job.ID, err)
+		return false, fmt.Errorf("could not confirm startup or shutdown of the background run for thread %s. It may still be running. Check with shiori show %s: %w", job.ID, job.ID, err)
 	}
 	if !reply.OK {
 		if subagent && reply.Error == "" {
-			return false, fmt.Errorf("委任の開始応答が不正です（スレッド %s）", job.ID)
+			return false, fmt.Errorf("invalid startup response for delegated thread %s", job.ID)
 		}
 		return true, errors.New(reply.Error)
 	}
@@ -139,7 +139,7 @@ func launchWorkerCommand(job workerJob, executable string, args []string, ackTim
 
 func (c *commandLine) worker(args []string) error {
 	if len(args) != 0 {
-		return errors.New("内部ワーカーを直接指定できません")
+		return errors.New("The internal worker cannot be invoked directly")
 	}
 	request, err := runner.OpenInheritedPipe(3)
 	if err != nil {
@@ -162,7 +162,7 @@ func (c *commandLine) worker(args []string) error {
 		return err
 	}
 	if !domain.ValidID(job.ID) || job.Generation == 0 && !job.SubagentQueue {
-		return fail(errors.New("内部ワーカーの下書き指定が不正です"))
+		return fail(errors.New("Invalid draft for the internal worker"))
 	}
 	if c.ctx.Err() != nil {
 		return fail(c.ctx.Err())
@@ -170,12 +170,12 @@ func (c *commandLine) worker(args []string) error {
 	subagent := job.Reservation != nil
 	if job.SubagentQueue {
 		if !filepath.IsAbs(job.Root) || subagent || job.Generation != 0 {
-			return fail(errors.New("内部ワーカーの委任結果キュー指定が不正です"))
+			return fail(errors.New("Invalid delegation result queue for the internal worker"))
 		}
 		c.store, err = state.Open(job.Root)
 	} else if subagent {
 		if !filepath.IsAbs(job.Root) || job.ID != job.Reservation.ChildID {
-			return fail(errors.New("内部ワーカーの委任指定が不正です"))
+			return fail(errors.New("Invalid delegation for the internal worker"))
 		}
 		c.store, err = state.Open(job.Root)
 	} else {
