@@ -168,7 +168,7 @@ final class AppStore {
     var searchFocusTrigger: Int = 0
     var renameThreadTrigger: Int = 0
 
-    // Editor state, preserved across SSE updates.
+    // Editor state, preserved across socket updates from the core.
     var draftPrompt: String = ""
     var draftAttachments: [PromptAttachment] = []
     var draftProvider: ProviderKind = .codex

@@ -1,5 +1,5 @@
 // Package socketclient implements the Go Unix socketpair client used by
-// native Go UIs (such as shiori-gtk) to talk to the shiori core process.
+// a native UI process to talk to the shiori core.
 package socketclient
 
 import (

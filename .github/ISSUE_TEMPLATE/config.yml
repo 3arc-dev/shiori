@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Security report
+    url: https://github.com/3arc-dev/shiori/security
+    about: Report a vulnerability in private. Do not file exploit details as a public issue. Write to the maintainers in English.

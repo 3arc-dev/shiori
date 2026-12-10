@@ -17,10 +17,15 @@ Start with the [quickstart](../README.md#quickstart) to build the Mac app and cr
 ## Develop Shiori
 
 - [Contributing and testing](../CONTRIBUTING.md)
+- [Legacy TypeScript specification](../SPEC.md) for the older browser app under `src/` and `bin/`
+
+## Design notes
+
+These files record plans and migration notes. They are not the user guide. Where they disagree with the README, the CLI reference, or the code, follow the code. In particular, [Go migration design](go-rewrite-design.md) still describes a Linux GTK app and an older Antigravity launch rule that the tree does not implement.
+
 - [Native core and storage design](go-rewrite-design.md)
 - [Go core and native UI protocol](go-ui-contract.md)
 - [iPhone remote access design](ios-remote-design.md)
 - [Subsession design](subsession-design.md) and [verification](subsession-implementation-review.md)
 - [Keyboard navigation](keyboard-navigation-design.md), [message visibility](message-visibility-design.md), and [file previews](file-preview-design.md)
 - [App benchmarks](app-benchmarks.md)
-- [Legacy TypeScript specification](../SPEC.md)

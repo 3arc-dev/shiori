@@ -1,5 +1,7 @@
 # UI Behavior Carried Forward in the Go Migration
 
+> **Design record, not the current protocol.** This table mapped the legacy HTTP API onto socket methods before and during the Go port. The default permission mode in the code is `inherit` for every provider, including Antigravity. The CLI can hand off and can launch Antigravity. Read `internal/socketapi` and `internal/cli` for the implementation.
+
 Phase 1 uses existing tests to capture the behavior of the legacy HTTP API. The table maps that behavior to the socket methods proposed before the Go implementation was available. HTTP-specific authentication and SSE are outside the migration scope. Go tests verify the outcome and resulting state for the same operations and add ownership, draft generation, and UI-only connection constraints from the [Go migration design](go-rewrite-design.md).
 
 | Socket operation | Expected results, rejections, and state transitions | Test reference |

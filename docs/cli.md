@@ -2,6 +2,8 @@
 
 Build the Go CLI from the repository root with `mise exec -- go build -o shiori ./cmd/shiori` (or `go build -o shiori ./cmd/shiori` with Go on PATH). The examples use `shiori` on PATH. Substitute `./shiori` when running from the build directory. To run an agent, install and sign in to its [CLI](configuration.md#providers).
 
+`shiori --help` prints a short command list. This page is the full reference. The short help omits options the binary accepts, including `--model`, `--effort`, `--fast`, `--cwd`, `--additional-dir`, `--on-done`, and the `projects add` / `projects update` flags.
+
 ```sh
 shiori projects add --name demo --cwd "$PWD"
 shiori draft --project demo --provider codex "Summarize the project layout."

@@ -1,5 +1,7 @@
 # Keyboard Navigation Design
 
+> **Design note.** The macOS shortcut list that ships is [Mac app](desktop.md). Sections that tell you to build `./cmd/shiori-gtk` describe a Linux app that is not in this repository.
+
 The native desktop UI for the Go version lets users recall sent messages from the composer and use the keyboard to find, create, and switch sessions. Implement the behavior on macOS first, then match it in Linux GTK. Each client detects wrapping from the visual lines its composer actually renders. [Desktop guide](desktop.md)
 
 ## Actions
