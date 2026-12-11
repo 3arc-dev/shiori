@@ -39,8 +39,15 @@ func (c *commandLine) doctor(args []string) error {
 	} else if err != nil {
 		return err
 	}
+	history, err := state.DiagnoseHistory(root)
+	if err != nil {
+		return err
+	}
 	if opts.flag("json") {
-		return c.json(report)
+		return c.json(struct {
+			provider.DiagnosticReport
+			History state.HistoryReport `json:"history"`
+		}{report, history})
 	}
 	if _, err = fmt.Fprintf(c.out, "Provider environment: %s\n", report.Source); err != nil {
 		return err
@@ -61,6 +68,20 @@ func (c *commandLine) doctor(args []string) error {
 		if p.Error != "" {
 			fmt.Fprintf(c.out, "  Unavailable: %s\n", p.Error)
 		}
+	}
+	fmt.Fprintf(c.out, "\nHistory\n  Local machine: %s\n", history.LocalMachineID)
+	for _, ns := range history.Namespaces {
+		fmt.Fprintf(c.out, "  Machine %s: replayed through batch %d\n", ns.MachineID, ns.ReplayedSequence)
+	}
+	for _, finding := range history.Findings {
+		location := fmt.Sprintf("  Machine %s batch %d", finding.MachineID, finding.Sequence)
+		if finding.File != "" {
+			location += " " + finding.File
+		}
+		fmt.Fprintf(c.out, "%s: %s. %s\n", location, finding.Reason, finding.Recovery)
+	}
+	for _, hint := range history.ProjectMappings {
+		fmt.Fprintf(c.out, "  Machine %s thread %s: %s project mapping for %s; select a local project explicitly.\n", hint.MachineID, hint.ThreadID, hint.Status, hint.RepoKey)
 	}
 	return nil
 }

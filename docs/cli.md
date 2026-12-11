@@ -34,7 +34,7 @@ printf '%s\n' 'Summarize the build instructions.' | shiori run --project demo --
 | `subsession spawn --parent ID [options] "prompt"` | Run a child under an active local parent. |
 | `subsession wait ID... [--timeout SECONDS] [--json]` | Read child status or wait for the first turn. |
 | `status [--json]`, `--version` | Inspect the state root, instance information, or binary version. |
-| `doctor [--json]` | Inspect provider CLI paths, versions, and availability. |
+| `doctor [--json]` | Inspect provider availability and history replication diagnostics. |
 | `serve [--exit-on-stdin-close]` | Start a read-only local Unix-socket service. |
 | `daemon [install\|uninstall\|start\|stop\|restart\|status]` | Manage the optional daemon using launchd on macOS or systemd --user on Linux. |
 | `remote pair`, `remote devices`, `remote revoke DEVICE_ID` | Pair, list, or revoke [remote devices](iphone.md). |
@@ -49,7 +49,7 @@ shiori doctor
 shiori doctor --json
 ```
 
-The report covers Codex, Cursor, Pi, Antigravity, and Claude. It shows each executable path, its resolved path when available, its version, and any reason the executable or version could not be obtained. When the daemon is running, the report uses the daemon's environment and provider resolution settings, which can differ from the current shell's `PATH`. When the daemon is stopped, the report identifies its results as local and uses the CLI's environment instead. The Mac app's settings also show this information and offer a refresh button.
+The report covers Codex, Cursor, Pi, Antigravity, and Claude. It shows each executable path, its resolved path when available, its version, and any reason the executable or version could not be obtained. When the daemon is running, the report uses the daemon's environment and provider resolution settings, which can differ from the current shell's `PATH`. When the daemon is stopped, the report identifies its results as local and uses the CLI's environment instead. The Mac app's settings also show this information and offer a refresh button. The CLI also reports the local machine ID, replayed history sequences, gaps and damaged or unexpected files, with recovery guidance, and missing or ambiguous project mappings for remote threads. History inspection is read-only. Duplicate identities without observable conflicts cannot be reliably detected.
 
 ## Run and draft options
 

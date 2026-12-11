@@ -6,10 +6,12 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/3arc-dev/shiori/internal/provider"
 	"github.com/3arc-dev/shiori/internal/socketapi"
+	"github.com/3arc-dev/shiori/internal/state"
 )
 
 func TestDoctorJSONLocal(t *testing.T) {
@@ -77,4 +79,44 @@ func TestDoctorJSONUsesDaemon(t *testing.T) {
 	cancel()
 	cleanup()
 	<-done
+}
+
+func TestDoctorReportsHistory(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("SHIORI_STATE_DIR", root)
+	t.Setenv("PATH", t.TempDir())
+	s, err := state.Open(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	remote := "11111111-1111-4111-8111-111111111111"
+	dir := filepath.Join(root, "history", remote)
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"00000000000000000002.json", "00000000000000000002.sync-conflict-test.json"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("{}"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var out bytes.Buffer
+	if err := Run(context.Background(), []string{"doctor", "--json"}, nil, &out, &bytes.Buffer{}); err != nil {
+		t.Fatal(err)
+	}
+	var report struct {
+		History state.HistoryReport `json:"history"`
+	}
+	if err := json.Unmarshal(out.Bytes(), &report); err != nil {
+		t.Fatal(err)
+	}
+	if report.History.LocalMachineID != s.MachineID() || len(report.History.Findings) != 2 {
+		t.Fatalf("report: %+v", report)
+	}
+	out.Reset()
+	if err := Run(context.Background(), []string{"doctor"}, nil, &out, &bytes.Buffer{}); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), "Waiting for missing batch 1") || !strings.Contains(out.String(), "Conflict copy") {
+		t.Fatalf("output: %s", out.String())
+	}
 }
