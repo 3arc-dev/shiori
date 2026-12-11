@@ -1,4 +1,5 @@
 import AppKit
+import ShioriCore
 import SwiftUI
 
 enum SessionShortcut: String, CaseIterable, Identifiable {
@@ -20,6 +21,16 @@ enum SessionShortcut: String, CaseIterable, Identifiable {
         case .newProject: "Create Project"
         case .back: "Go to Previous Session"
         case .forward: "Go to Next Session"
+        }
+    }
+
+    func localizedTitle(_ language: UILanguage) -> String {
+        switch self {
+        case .search: UIString.searchSessions.text(language)
+        case .newSession: UIString.newSession.text(language)
+        case .newProject: UIString.createProject.text(language)
+        case .back: UIString.previousSession.text(language)
+        case .forward: UIString.nextSession.text(language)
         }
     }
 

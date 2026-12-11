@@ -124,6 +124,7 @@ struct ContentView: View {
     @Bindable var store: AppStore
     @Environment(\.appearsActive) private var appearsActive
     @AppStorage(SessionShortcut.prefixSetting) private var shortcutPrefix = SessionShortcut.defaultPrefix
+    @AppStorage(UILanguage.defaultsKey) private var languageRaw = UILanguage.system.rawValue
     @State private var keyboardPanel: KeyboardPanel?
     @State private var keyboardPanelFocus: NSResponder?
     @State private var showQuota = false
@@ -1394,7 +1395,7 @@ struct ContentView: View {
                                 runSessionShortcut(shortcut)
                             } label: {
                                 HStack {
-                                    Text(shortcut.title)
+                                    Text(shortcut.localizedTitle(UILanguage(rawValue: languageRaw) ?? .system))
                                     Spacer(minLength: 20)
                                     Text("Ctrl+\(shortcutPrefix) → \(shortcut.keyLabel)")
                                         .shioriFont(.caption, design: .monospaced)

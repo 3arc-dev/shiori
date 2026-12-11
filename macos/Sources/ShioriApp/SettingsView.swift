@@ -13,6 +13,18 @@ struct SettingsView: View {
         case quota = "AI Quotas"
         case providers = "Provider CLIs"
 
+        var title: UIString {
+            switch self {
+            case .display: .display
+            case .keyboard: .keyboard
+            case .notifications: .notifications
+            case .iphone: .iphoneConnection
+            case .approvals: .permissionsApprovals
+            case .quota: .aiQuotas
+            case .providers: .providerCLIs
+            }
+        }
+
         var icon: String {
             switch self {
             case .display: "textformat.size"
@@ -34,6 +46,8 @@ struct SettingsView: View {
     let store: AppStore
     let close: () -> Void
     @State private var selection: Category? = .display
+    @AppStorage(UILanguage.defaultsKey) private var languageRaw = UILanguage.system.rawValue
+    private var language: UILanguage { UILanguage(rawValue: languageRaw) ?? .system }
     @AppStorage("fontSize") private var fontSize: Double = 13
     @AppStorage(SessionShortcut.prefixSetting) private var shortcutPrefix = SessionShortcut.defaultPrefix
     @AppStorage("notifyPermission") private var notifyPermission = true
@@ -59,11 +73,11 @@ struct SettingsView: View {
         let category = selection ?? .display
         VStack(spacing: 0) {
             HStack {
-                Label("Settings", systemImage: "gearshape")
+                Label(UIString.settings.text(language), systemImage: "gearshape")
                     .shioriFont(.title2, weight: .semibold)
                     .accessibilityAddTraits(.isHeader)
                 Spacer()
-                Button("Close", action: close)
+                Button(UIString.close.text(language), action: close)
                     .keyboardShortcut(.cancelAction)
             }
             .padding(.horizontal, 24)
@@ -73,18 +87,18 @@ struct SettingsView: View {
 
             HStack(spacing: 0) {
                 List(Category.allCases, id: \.self, selection: $selection) { item in
-                    Label(item.rawValue, systemImage: item.icon)
+                    Label(item.title.text(language), systemImage: item.icon)
                         .tag(item)
                 }
                 .listStyle(.inset)
                 .scrollContentBackground(.hidden)
                 .frame(width: 200)
-                .accessibilityLabel("Settings Categories")
+                .accessibilityLabel(Text(UIString.settingsCategories.text(language)))
 
                 Divider()
 
                 VStack(alignment: .leading, spacing: 0) {
-                    Text(category.rawValue)
+                    Text(category.title.text(language))
                         .shioriFont(.title2, weight: .semibold)
                         .accessibilityAddTraits(.isHeader)
                         .padding(.horizontal, 24)
@@ -93,15 +107,20 @@ struct SettingsView: View {
                         switch category {
                         case .display:
                             Section {
-                                LabeledContent("Text Size") {
+                                Picker(UIString.language.text(language), selection: $languageRaw) {
+                                    Text(UIString.system.text(language)).tag(UILanguage.system.rawValue)
+                                    Text(UIString.english.text(language)).tag(UILanguage.english.rawValue)
+                                    Text(UIString.japanese.text(language)).tag(UILanguage.japanese.rawValue)
+                                }
+                                LabeledContent(UIString.textSize.text(language)) {
                                     Stepper("\(Int(fontSize)) pt", value: $fontSize, in: 11...20, step: 1)
                                 }
                             }
                         case .keyboard:
-                            LabeledContent("Shortcut Prefix") {
+                            LabeledContent(UIString.shortcutPrefix.text(language)) {
                                 HStack {
                                     Text("Ctrl +")
-                                    Picker("Prefix Key", selection: $shortcutPrefix) {
+                                    Picker(UIString.prefixKey.text(language), selection: $shortcutPrefix) {
                                         ForEach(Array("ABCDEFGHIJKLMNOPQRSTUVWXYZ").map(String.init), id: \.self) { key in
                                             Text(key).tag(key)
                                         }
@@ -112,9 +131,9 @@ struct SettingsView: View {
                             }
                         case .notifications:
                             Section {
-                                Toggle("Notify when approval is required", isOn: $notifyPermission)
-                                Toggle("Notify when tasks complete or fail", isOn: $notifyCompletion)
-                                Toggle("Notify about new drafts", isOn: $notifyDraft)
+                                Toggle(UIString.notifyApproval.text(language), isOn: $notifyPermission)
+                                Toggle(UIString.notifyCompletion.text(language), isOn: $notifyCompletion)
+                                Toggle(UIString.notifyDraft.text(language), isOn: $notifyDraft)
                             }
                         case .iphone:
                             iPhonePairingSettings()
