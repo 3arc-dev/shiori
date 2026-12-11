@@ -141,6 +141,16 @@ func fakeProvider() int {
 		}
 		if os.Getenv("SHIORI_TEST_CURSOR") == "1" {
 			fmt.Fprintln(trace, "cursor", strings.Join(os.Args[2:], " "))
+			if scenario := os.Getenv("SHIORI_TEST_CURSOR_REJECTION"); scenario != "" {
+				fmt.Fprintln(os.Stdout, `{"type":"tool_call","subtype":"completed","call_id":"c1","tool_call":{"shellToolCall":{"args":{"command":"pwd"},"result":{"rejected":{"reason":"not allowed"}}}}}`)
+				if scenario == "answer" {
+					fmt.Fprintln(os.Stdout, `{"type":"assistant","message":{"content":"Answered without the tool"}}`)
+				}
+				if scenario == "other-tool" {
+					fmt.Fprintln(os.Stdout, `{"type":"tool_call","subtype":"completed","call_id":"c2","tool_call":{"readToolCall":{"result":{"success":{"content":"ok"}}}}}`)
+				}
+				return 0
+			}
 			if strings.Contains(string(body), "Attached image files:") {
 				fmt.Fprintln(trace, "cursor-image-prompt")
 			}
@@ -510,6 +520,50 @@ func (f fixture) call(args ...string) []byte {
 func (f fixture) readTrace() string {
 	b, _ := os.ReadFile(f.trace)
 	return string(b)
+}
+
+func TestCLICursorPermissionModeAndRejectedTools(t *testing.T) {
+	f := newFixture(t)
+	for _, tc := range []struct{ scenario, status string }{
+		{"denied", "error"}, {"", "completed"}, {"answer", "completed"}, {"other-tool", "completed"},
+	} {
+		t.Run(tc.scenario, func(t *testing.T) {
+			cmd := f.command("run", "--provider", "cursor", "--permission-mode", "cursor_plan", "--json", "test")
+			cmd.Env = append(cmd.Env, "SHIORI_TEST_CURSOR_REJECTION="+tc.scenario)
+			var stderr bytes.Buffer
+			cmd.Stderr = &stderr
+			out, err := cmd.Output()
+			if (err != nil) != (tc.status == "error") {
+				t.Fatalf("run error = %v, stderr = %s", err, stderr.String())
+			}
+			var thread domain.Thread
+			if err := json.Unmarshal(out, &thread); err != nil {
+				t.Fatal(err)
+			}
+			turn := thread.Turns[len(thread.Turns)-1]
+			if thread.PermissionMode != "cursor_plan" || turn.Status != tc.status {
+				t.Fatalf("thread = %+v, turn = %+v", thread, turn)
+			}
+			if tc.status == "error" && (turn.ErrorKind != domain.ErrorKindSandbox || !strings.Contains(stderr.String(), "permission denied")) {
+				t.Fatalf("turn = %+v, stderr = %s", turn, stderr.String())
+			}
+		})
+	}
+	if !strings.Contains(f.readTrace(), "--mode plan") {
+		t.Fatal("Cursor did not receive --mode plan")
+	}
+	id := strings.TrimSpace(strings.TrimPrefix(string(f.call("draft", "--provider", "cursor", "--permission-mode", "cursor_ask", "first")), "shiori://thread/"))
+	data := f.call("run", "--thread", id, "--permission-mode", "cursor_force", "--json", "second")
+	var resumed domain.Thread
+	if err := json.Unmarshal(data, &resumed); err != nil || resumed.PermissionMode != "cursor_force" {
+		t.Fatalf("resumed mode: %+v, error: %v", resumed, err)
+	}
+	if !strings.Contains(f.readTrace(), "--force") {
+		t.Fatal("Cursor did not receive --force on resumed thread")
+	}
+	if err := f.command("draft", "--provider", "cursor", "--permission-mode", "claude_plan", "invalid").Run(); err == nil {
+		t.Fatal("provider-incompatible mode was accepted")
+	}
 }
 
 type testConn struct {
