@@ -58,9 +58,486 @@ public enum UIString: String, CaseIterable, Sendable {
     case modeDefaultCodex, modePlan, modeEdits, modeAuto, modeTurbo, modeReadOnly, modeWorkspace
     case modeFull, modeClaudePlan, modeDontAsk, modeBypass, modeCursorAsk, modeForce
 
+    case encounteredError
+    case tryRestarting
+    case startingShiori
+    case errorTitle
+    case ok
+    case cancelAction
+    case deleteThread
+    case unregister
+    case switchProvider
+    case deleteThreadInfo
+    case unregisterInfo
+    case switchProviderInfo
+    case searchThreadsPlain
+    case searchThreadsEllipsis
+    case clearSearch
+    case noMatchingThreads
+    case noThreadsYet
+    case addProject
+    case addProjectHelp
+    case newDraftTitle
+    case newDraftShortcut
+    case hasUnreadThreads
+    case expand
+    case collapse
+    case reorderPinnedProjects
+    case unpin
+    case pin
+    case projectSettings
+    case registerProject
+    case openFinder
+    case projectSettingsMenu
+    case unregisterProjectMenu
+    case registerProjectMenu
+    case noThreads
+    case showFewer
+    case collapseArchive
+    case expandArchive
+    case pinned
+    case reorderPinnedThreads
+    case unread
+    case waitingManualResume
+    case interruptedShutdown
+    case hasUnreadSubsessions
+    case handedOffTo
+    case handedOffFrom
+    case renameEllipsis
+    case openWorkingFinder
+    case restoreArchive
+    case deleteThreadEllipsis
+    case resizePreview
+    case previewWidth
+    case openAction
+    case dismissBanner
+    case dismissNotification
+    case checkStatus
+    case dismissCoreWarning
+    case retry
+    case couldNotOpenThread
+    case loadingThread
+    case startConversationShiori
+    case selectThread
+    case chooseFolderInstruction
+    case openConversationInstruction
+    case status
+    case showCoreStatus
+    case aiQuotasTitle
+    case showQuotas
+    case settingsTitle
+    case openSettings
+    case shortcuts
+    case showShortcuts
+    case startConversation
+    case sendFirstMessage
+    case openDestination
+    case openSource
+    case jumpLatest
+    case jumpLatestHelp
+    case retentionExpired
+    case oneDayRemaining
+    case remoteReadOnly
+    case restore
+    case fast
+    case renameSessionHelp
+    case renameSession
+    case readOnly
+    case handOff
+    case handoffHelp
+    case archiveTitle
+    case threadActions
+    case threadActionsHelp
+    case resume
+    case showSessions
+    case sessionsManualResume
+    case dismissThisNotification
+    case resumeAll
+    case resumeFailed
+    case dismissResume
+    case permissionEnded
+    case permissionContinue
+    case quickHandoff
+    case quickHandoffHelp
+    case warningSandbox
+    case warningSandboxApproval
+    case warningApproval
+    case workingDirectory
+    case chooseWorkingFolder
+    case chooseWorkingFolderHelp
+    case provider
+    case chooseProvider
+    case switchProviderHelp
+    case reloadModels
+    case reloadModelsHelp
+    case reasoningEffort
+    case reasoningEffortHelp
+    case defaultValue
+    case fastHelp
+    case enterMessage
+    case queueOrApply
+    case queueFollowUp
+    case enterFollowUp
+    case attachImage
+    case attachImageHelp
+    case insertSkill
+    case permissionMode
+    case permissionNextMessage
+    case permissionLocked
+    case stop
+    case stopFromCLI
+    case stopShortcut
+    case draftSaved
+    case saveDraft
+    case saveDraftHelp
+    case sending
+    case queue
+    case send
+    case queueSteerHelp
+    case queueHelp
+    case sendHelp
+    case history
+    case historyHelp
+    case messageTooLarge
+    case now
+    case sendingPaused
+    case sendNext
+    case oneAttachment
+    case applying
+    case applyNow
+    case applyWhileRunning
+    case interruptAndApply
+    case returnComposer
+    case returnComposerHelp
+    case removeQueue
+    case removeQueueHelp
+    case cannotAnswer
+    case working
+    case thinking
+    case expanded
+    case collapsed
+    case hideRunMessages
+    case showRunMessages
+    case reviewInstructions
+    case openReview
+    case reviewInstructionsNoURL
+    case currentRunMessages
+    case waitingMessages
+    case thought
+    case messageTitle
+    case olderMessages
+    case newerMessages
+    case missingFromList
+    case subsessionStartFailed
+    case openSubsession
+    case deleteThreadQuestion
+    case unregisterQuestion
+    case switchProviderQuestion
+    case projectReorder
+    case unpinNamed
+    case pinNamed
+    case newDraftIn
+    case showMore
+    case archiveCount
+    case archiveRetention
+    case subsessionsFor
+    case oneSubsession
+    case subsessionCount
+    case copySessionMenu
+    case archiveDeletes
+    case incomingDraft
+    case coreNotice
+    case daysRemaining
+    case archivedWithExpiration
+    case copySessionHelp
+    case copySessionLabel
+    case openFinderPath
+    case moreDirectories
+    case resumeOneFailed
+    case resumeManyFailed
+    case resumeAttempts
+    case resetsAt
+    case providerDisabled
+    case insertSkillHelp
+    case queuedCount
+    case attachmentCount
+    case historyUpdated
+    case runningTool
+    case waitingReview
+
+    case errorUsage
+    case errorAuth
+    case errorProvider
+    case errorNetwork
+    case errorSandbox
+    case errorCanceled
+    case errorInternal
+    case errorUnknown
+    case effortLow
+    case effortMedium
+    case effortHigh
+    case effortXHigh
+    case effortMax
+    case statusDraft
+    case statusRunning
+    case statusIdle
+    case statusStopped
+    case statusAwaiting
+    case statusNeedsPermission
+    case countRunning
+    case oneThreadRunning
+    case threadsRunning
+    case oneAwaitingApproval
+    case manyAwaitingApproval
+    case approvalDeniedHelp
+    case awaitingApprovalHelp
+    case continuedIn
+    case continuedFrom
+    case andMore
+
+    case minutesAgo, hoursAgo, daysAgo
+
     public func text(_ language: UILanguage, preferredLanguages: [String] = Locale.preferredLanguages) -> String {
         if language.resolved(preferredLanguages: preferredLanguages) == .japanese {
             return switch self {
+            case .encounteredError: "Shiori でエラーが発生しました"
+            case .tryRestarting: "再起動を試す"
+            case .startingShiori: "Shiori を起動中…"
+            case .errorTitle: "エラー"
+            case .ok: "OK"
+            case .cancelAction: "キャンセル"
+            case .deleteThread: "スレッドを削除"
+            case .unregister: "登録解除"
+            case .switchProvider: "プロバイダーを切り替え"
+            case .deleteThreadInfo: "スレッドとその下書きをアプリから削除します。過去のメッセージはローカル履歴に残ることがあります。"
+            case .unregisterInfo: "スレッドとローカルファイルは引き続き利用できます。"
+            case .switchProviderInfo: "次のメッセージで、直近の最大 3 ターンを引き継いだ新しいセッションを開始します。会話履歴は引き続きここに表示されます。"
+            case .searchThreadsPlain: "スレッドを検索"
+            case .searchThreadsEllipsis: "スレッドを検索…"
+            case .clearSearch: "検索をクリア"
+            case .noMatchingThreads: "一致するスレッドはありません"
+            case .noThreadsYet: "スレッドはまだありません"
+            case .addProject: "プロジェクトを追加"
+            case .addProjectHelp: "プロジェクトを追加"
+            case .newDraftTitle: "新しい下書き"
+            case .newDraftShortcut: "新しい下書き（⌘N）"
+            case .hasUnreadThreads: "未読のスレッドがあります"
+            case .expand: "展開"
+            case .collapse: "折りたたむ"
+            case .reorderPinnedProjects: "ドラッグしてピン留めしたプロジェクトを並べ替え"
+            case .unpin: "ピン留めを解除"
+            case .pin: "ピン留め"
+            case .projectSettings: "プロジェクト設定"
+            case .registerProject: "プロジェクトとして登録"
+            case .openFinder: "Finder で開く"
+            case .projectSettingsMenu: "プロジェクト設定…"
+            case .unregisterProjectMenu: "プロジェクトの登録を解除…"
+            case .registerProjectMenu: "プロジェクトとして登録…"
+            case .noThreads: "スレッドはありません"
+            case .showFewer: "表示を減らす"
+            case .collapseArchive: "アーカイブを折りたたむ"
+            case .expandArchive: "アーカイブを展開"
+            case .pinned: "ピン留め済み"
+            case .reorderPinnedThreads: "ドラッグしてピン留めしたスレッドを並べ替え"
+            case .unread: "未読"
+            case .waitingManualResume: "手動での再開を待機中"
+            case .interruptedShutdown: "予期しない終了により中断されました"
+            case .hasUnreadSubsessions: "未読のサブセッションがあります"
+            case .handedOffTo: "別のプロバイダーに引き継ぎました"
+            case .handedOffFrom: "別のプロバイダーから引き継いだスレッド"
+            case .renameEllipsis: "名前を変更…"
+            case .openWorkingFinder: "作業ディレクトリを Finder で開く"
+            case .restoreArchive: "アーカイブから復元"
+            case .deleteThreadEllipsis: "スレッドを削除…"
+            case .resizePreview: "ドラッグしてプレビューの幅を変更"
+            case .previewWidth: "プレビューの幅"
+            case .openAction: "開く"
+            case .dismissBanner: "バナーを閉じる"
+            case .dismissNotification: "通知を閉じる"
+            case .checkStatus: "状態を確認"
+            case .dismissCoreWarning: "core の警告を閉じる"
+            case .retry: "再試行"
+            case .couldNotOpenThread: "スレッドを開けませんでした"
+            case .loadingThread: "スレッドを読み込み中…"
+            case .startConversationShiori: "Shiori で会話を始める"
+            case .selectThread: "スレッドを選択"
+            case .chooseFolderInstruction: "作業フォルダを選び、エージェントに指示を送信してください。"
+            case .openConversationInstruction: "サイドバーから会話を開くか、新しい会話を始めてください。"
+            case .status: "状態"
+            case .showCoreStatus: "状態ディレクトリ、マシン ID、core の警告を表示"
+            case .aiQuotasTitle: "AI 利用枠"
+            case .showQuotas: "AI サービスの残りの利用枠を表示"
+            case .settingsTitle: "設定"
+            case .openSettings: "設定を開く（⌘,）"
+            case .shortcuts: "ショートカット"
+            case .showShortcuts: "キーボードショートカットを表示"
+            case .startConversation: "会話を始める"
+            case .sendFirstMessage: "下の入力欄から最初のメッセージを送信してください。"
+            case .openDestination: "引き継ぎ先のスレッドを開く"
+            case .openSource: "引き継ぎ元のスレッドを開く"
+            case .jumpLatest: "最新のメッセージへ移動"
+            case .jumpLatestHelp: "最新のメッセージへ移動"
+            case .retentionExpired: " · 保持期間が終了"
+            case .oneDayRemaining: " · あと 1 日で削除"
+            case .remoteReadOnly: "別のマシンのスレッド · 読み取り専用"
+            case .restore: "復元"
+            case .fast: "Fast"
+            case .renameSessionHelp: "セッション名を変更（⇧⌘R）"
+            case .renameSession: "セッション名を変更"
+            case .readOnly: "読み取り専用"
+            case .handOff: "引き継ぐ"
+            case .handoffHelp: "この会話を別のプロバイダーで続ける"
+            case .archiveTitle: "アーカイブ"
+            case .threadActions: "スレッド操作"
+            case .threadActionsHelp: "スレッド操作"
+            case .resume: "再開"
+            case .showSessions: "セッションを表示"
+            case .sessionsManualResume: "手動で再開するセッション"
+            case .dismissThisNotification: "この通知を閉じる"
+            case .resumeAll: "すべて再開"
+            case .resumeFailed: "自動再開に失敗しました。このセッションは手動で再開できます。"
+            case .dismissResume: "再開バナーを閉じる"
+            case .permissionEnded: "必要な権限が付与されなかったため、実行が終了しました。"
+            case .permissionContinue: "続けるには、このスレッドで指示を送信し、次の承認リクエストに回答してください。"
+            case .quickHandoff: "クイック引き継ぎ"
+            case .quickHandoffHelp: "親スレッドに引き継ぎメモを要求せず、直近の会話を別のプロバイダーに渡す"
+            case .warningSandbox: "サンドボックスなしでコマンドを実行します。"
+            case .warningSandboxApproval: "サンドボックスや承認なしでコマンドの実行とファイル操作を行います。"
+            case .warningApproval: "承認なしでコマンドの実行とファイル操作を行います。"
+            case .workingDirectory: "作業ディレクトリ"
+            case .chooseWorkingFolder: "作業フォルダを選択"
+            case .chooseWorkingFolderHelp: "作業フォルダを選択"
+            case .provider: "プロバイダー"
+            case .chooseProvider: "プロバイダーを選択"
+            case .switchProviderHelp: "プロバイダーを切り替え、新しいセッションのコンテキストで続行"
+            case .reloadModels: "モデルを再読み込み"
+            case .reloadModelsHelp: "モデル一覧を再読み込み"
+            case .reasoningEffort: "推論の深さ"
+            case .reasoningEffortHelp: "推論の深さ"
+            case .defaultValue: "デフォルト"
+            case .fastHelp: "Codex の Fast モードを有効にする（service_tier=fast）"
+            case .enterMessage: "メッセージを入力…"
+            case .queueOrApply: "追加の指示をキューに入れるか、今すぐ適用…"
+            case .queueFollowUp: "追加の指示をキューに入れる…"
+            case .enterFollowUp: "追加の指示を入力…"
+            case .attachImage: "画像を添付"
+            case .attachImageHelp: "画像を添付またはペースト"
+            case .insertSkill: "スキルを挿入"
+            case .permissionMode: "権限モード"
+            case .permissionNextMessage: "変更は次のメッセージから適用され、会話のコンテキストは維持されます。"
+            case .permissionLocked: "実行中は権限モードを変更できません"
+            case .stop: "停止"
+            case .stopFromCLI: "開始元の CLI からこの実行を停止してください"
+            case .stopShortcut: "実行を停止（⌘.）"
+            case .draftSaved: "下書きを保存しました"
+            case .saveDraft: "下書きを保存"
+            case .saveDraftHelp: "この下書きをサイドバーに残します。別のセッションを始めるには「新しい下書き」（⌘N）を使ってください。"
+            case .sending: "送信中…"
+            case .queue: "キューに入れる"
+            case .send: "送信"
+            case .queueSteerHelp: "Enter でキューに入れると、実行終了時に自動送信されます。早く送信するにはキューの「今すぐ適用」を選択してください。改行は Shift+Enter を押してください。"
+            case .queueHelp: "Enter でキューに入れると、実行終了時に自動送信されます。改行は Shift+Enter を押してください。"
+            case .sendHelp: "Enter で送信、Shift+Enter で改行します。"
+            case .history: "↑↓ 履歴"
+            case .historyHelp: "1 行目で ↑ を押すと古いメッセージを表示します。最終行で ↓ を押すと新しいメッセージや下書きに戻ります。"
+            case .messageTooLarge: "メッセージと添付ファイルが 1 MiB の上限を超えています。"
+            case .now: "今"
+            case .sendingPaused: "自動送信を一時停止中"
+            case .sendNext: "次を送信"
+            case .oneAttachment: "添付ファイル 1 件"
+            case .applying: "適用中…"
+            case .applyNow: "今すぐ適用"
+            case .applyWhileRunning: "現在の実行を続けながら、この指示を今すぐ適用"
+            case .interruptAndApply: "現在の実行を中断し、この指示を今すぐ送信"
+            case .returnComposer: "入力欄に戻す"
+            case .returnComposerHelp: "編集するために入力欄に戻す"
+            case .removeQueue: "キューから削除"
+            case .removeQueueHelp: "キューから削除"
+            case .cannotAnswer: "このアプリからはこのリクエストに回答できません"
+            case .working: "作業中"
+            case .thinking: "思考中"
+            case .expanded: "展開済み"
+            case .collapsed: "折りたたみ済み"
+            case .hideRunMessages: "現在の実行のメッセージを隠す"
+            case .showRunMessages: "現在の実行のメッセージを表示"
+            case .reviewInstructions: "ブラウザで差分を確認し、Finish Review を選択して再開してください。"
+            case .openReview: "レビューを開く"
+            case .reviewInstructionsNoURL: "ブラウザで Finish Review を選択して再開してください。レビューの URL が必要な場合は、ターミナルで crit status を実行してください。"
+            case .currentRunMessages: "現在の実行のメッセージ"
+            case .waitingMessages: "このターンのメッセージを待機中です。"
+            case .thought: "思考"
+            case .messageTitle: "メッセージ"
+            case .olderMessages: "古いメッセージ"
+            case .newerMessages: "新しいメッセージ"
+            case .missingFromList: "一覧にありません"
+            case .subsessionStartFailed: "サブセッションを開始できませんでした"
+            case .openSubsession: "サブセッションを開く"
+            case .deleteThreadQuestion: "スレッド「%@」を削除しますか？"
+            case .unregisterQuestion: "プロジェクト「%@」の登録を解除しますか？"
+            case .switchProviderQuestion: "プロバイダーを %@ から %@ に切り替えますか？"
+            case .projectReorder: "ピン留めしたプロジェクト %@ を並べ替え"
+            case .unpinNamed: "%@ のピン留めを解除"
+            case .pinNamed: "%@ をピン留め"
+            case .newDraftIn: "%@ に新しい下書き"
+            case .showMore: "あと %lld 件表示"
+            case .archiveCount: "アーカイブ（%lld）"
+            case .archiveRetention: "スレッドはアーカイブから %@ 日後に Shiori から削除されます。"
+            case .subsessionsFor: "%@ · %@ のサブセッション"
+            case .oneSubsession: "サブセッション 1 件"
+            case .subsessionCount: "サブセッション %lld 件"
+            case .copySessionMenu: "セッション番号をコピー（%@）"
+            case .archiveDeletes: "アーカイブ（%@ 日後に削除）"
+            case .incomingDraft: "新しい下書きを受信: %@（%@）"
+            case .coreNotice: "Core: %@"
+            case .daysRemaining: " · あと %lld 日で削除"
+            case .archivedWithExpiration: "アーカイブ済み%@"
+            case .copySessionHelp: "セッション番号をコピー（%@）\n完全な ID: %@"
+            case .copySessionLabel: "セッション番号 %@ をコピー"
+            case .openFinderPath: "Finder で開く\n%@"
+            case .moreDirectories: "ほか %lld 件"
+            case .resumeOneFailed: "予期しない終了後、%@ を自動的に再開できませんでした。"
+            case .resumeManyFailed: "予期しない終了後、%lld 件のセッションを自動的に再開できませんでした。"
+            case .resumeAttempts: "自動再開の試行: %lld/%lld"
+            case .resetsAt: "リセット時刻: %@"
+            case .providerDisabled: "%@（無効）"
+            case .insertSkillHelp: "スキルを挿入（%@ を入力すると候補を表示）"
+            case .queuedCount: "キュー内（%lld）"
+            case .attachmentCount: "添付ファイル %lld 件"
+            case .historyUpdated: "履歴を更新: %@"
+            case .runningTool: "%@ を実行中"
+            case .waitingReview: "crit のレビューを待機中"
+            case .errorUsage: "利用上限"
+            case .errorAuth: "認証エラー"
+            case .errorProvider: "プロバイダーエラー"
+            case .errorNetwork: "ネットワークエラー"
+            case .errorSandbox: "権限がありません"
+            case .errorCanceled: "キャンセル済み"
+            case .errorInternal: "内部エラー"
+            case .errorUnknown: "不明なエラー"
+            case .effortLow: "低"
+            case .effortMedium: "中"
+            case .effortHigh: "高"
+            case .effortXHigh: "非常に高い"
+            case .effortMax: "最大"
+            case .statusDraft: "下書き"
+            case .statusRunning: "実行中"
+            case .statusIdle: "待機中"
+            case .statusStopped: "停止"
+            case .statusAwaiting: "承認待ち"
+            case .statusNeedsPermission: "承認されずに停止"
+            case .countRunning: "%lld 件実行中"
+            case .oneThreadRunning: "1 件のスレッドが実行中です"
+            case .threadsRunning: "%lld 件のスレッドが実行中です"
+            case .oneAwaitingApproval: "1 件のスレッドが承認待ちです。開いて回答してください。"
+            case .manyAwaitingApproval: "%lld 件のスレッドが承認待ちです。スレッドを開いて回答してください。"
+            case .approvalDeniedHelp: "必要な権限が付与されなかったため、実行が終了しました"
+            case .awaitingApprovalHelp: "このスレッドは承認待ちです。選択して回答してください。"
+            case .continuedIn: "引き継ぎ先: %@%@"
+            case .continuedFrom: "引き継ぎ元: %@"
+            case .andMore: "（ほか %lld 件）"
+            case .minutesAgo: "%lld 分前"
+            case .hoursAgo: "%lld 時間前"
+            case .daysAgo: "%lld 日前"
             case .resolvedDaemon: "daemon により解決されました。"
             case .resolvedCore: "ローカルの core により解決されました。"
             case .resolvedPath: "解決先: %@"
@@ -241,6 +718,244 @@ public enum UIString: String, CaseIterable, Sendable {
             }
         } else {
             return switch self {
+            case .encounteredError: "Shiori encountered an error"
+            case .tryRestarting: "Try Restarting"
+            case .startingShiori: "Starting Shiori…"
+            case .errorTitle: "Error"
+            case .ok: "OK"
+            case .cancelAction: "Cancel"
+            case .deleteThread: "Delete Thread"
+            case .unregister: "Unregister"
+            case .switchProvider: "Switch Provider"
+            case .deleteThreadInfo: "This removes the thread and its draft from the app. Earlier messages can remain in local history."
+            case .unregisterInfo: "Your threads and local files will remain available."
+            case .switchProviderInfo: "Your next message will start a new session with up to three recent turns. Your conversation history will still appear here."
+            case .searchThreadsPlain: "Search threads"
+            case .searchThreadsEllipsis: "Search threads…"
+            case .clearSearch: "Clear search"
+            case .noMatchingThreads: "No matching threads"
+            case .noThreadsYet: "No threads yet"
+            case .addProject: "Add Project"
+            case .addProjectHelp: "Add a project"
+            case .newDraftTitle: "New Draft"
+            case .newDraftShortcut: "New draft (⌘N)"
+            case .hasUnreadThreads: "Has unread threads"
+            case .expand: "Expand"
+            case .collapse: "Collapse"
+            case .reorderPinnedProjects: "Drag to reorder pinned projects"
+            case .unpin: "Unpin"
+            case .pin: "Pin"
+            case .projectSettings: "Project settings"
+            case .registerProject: "Register as a project"
+            case .openFinder: "Open in Finder"
+            case .projectSettingsMenu: "Project Settings…"
+            case .unregisterProjectMenu: "Unregister Project…"
+            case .registerProjectMenu: "Register as Project…"
+            case .noThreads: "No threads"
+            case .showFewer: "Show Fewer"
+            case .collapseArchive: "Collapse archive"
+            case .expandArchive: "Expand archive"
+            case .pinned: "Pinned"
+            case .reorderPinnedThreads: "Drag to reorder pinned threads"
+            case .unread: "Unread"
+            case .waitingManualResume: "Waiting for manual resumption"
+            case .interruptedShutdown: "Interrupted by an unexpected shutdown"
+            case .hasUnreadSubsessions: "Has unread subsessions"
+            case .handedOffTo: "Handed off to another provider"
+            case .handedOffFrom: "Thread handed off from another provider"
+            case .renameEllipsis: "Rename…"
+            case .openWorkingFinder: "Open Working Directory in Finder"
+            case .restoreArchive: "Restore from Archive"
+            case .deleteThreadEllipsis: "Delete Thread…"
+            case .resizePreview: "Drag to resize the preview"
+            case .previewWidth: "Preview width"
+            case .openAction: "Open"
+            case .dismissBanner: "Dismiss banner"
+            case .dismissNotification: "Dismiss notification"
+            case .checkStatus: "Check Status"
+            case .dismissCoreWarning: "Dismiss core warning"
+            case .retry: "Retry"
+            case .couldNotOpenThread: "Couldn’t open the thread"
+            case .loadingThread: "Loading thread…"
+            case .startConversationShiori: "Start a conversation in Shiori"
+            case .selectThread: "Select a thread"
+            case .chooseFolderInstruction: "Choose a working folder and send an instruction to an agent."
+            case .openConversationInstruction: "Open a conversation from the sidebar or start a new one."
+            case .status: "Status"
+            case .showCoreStatus: "Show the state directory, machine ID, and core warnings"
+            case .aiQuotasTitle: "AI Quotas"
+            case .showQuotas: "Show remaining quotas for AI services"
+            case .settingsTitle: "Settings"
+            case .openSettings: "Open settings (⌘,)"
+            case .shortcuts: "Shortcuts"
+            case .showShortcuts: "Show keyboard shortcuts"
+            case .startConversation: "Start a conversation"
+            case .sendFirstMessage: "Send your first message using the field below."
+            case .openDestination: "Open the destination thread"
+            case .openSource: "Open the source thread"
+            case .jumpLatest: "Jump to Latest Message"
+            case .jumpLatestHelp: "Jump to the latest message"
+            case .retentionExpired: " · Retention period expired"
+            case .oneDayRemaining: " · Deletes in 1 day"
+            case .remoteReadOnly: "Thread from another machine · Read-only"
+            case .restore: "Restore"
+            case .fast: "Fast"
+            case .renameSessionHelp: "Rename session (⇧⌘R)"
+            case .renameSession: "Rename session"
+            case .readOnly: "Read-only"
+            case .handOff: "Hand Off"
+            case .handoffHelp: "Continue this conversation with another provider"
+            case .archiveTitle: "Archive"
+            case .threadActions: "Thread Actions"
+            case .threadActionsHelp: "Thread actions"
+            case .resume: "Resume"
+            case .showSessions: "Show Sessions"
+            case .sessionsManualResume: "Sessions to resume manually"
+            case .dismissThisNotification: "Dismiss this notification"
+            case .resumeAll: "Resume All"
+            case .resumeFailed: "Automatic resumption failed. You can resume this session manually."
+            case .dismissResume: "Dismiss resume banner"
+            case .permissionEnded: "The run ended because required permission wasn’t granted."
+            case .permissionContinue: "To continue, send an instruction in this thread and answer the next approval request."
+            case .quickHandoff: "Quick Handoff"
+            case .quickHandoffHelp: "Pass the recent conversation to another provider without requesting a handoff note from the parent thread"
+            case .warningSandbox: "Run commands without sandboxing."
+            case .warningSandboxApproval: "Run commands and perform file operations without sandboxing or approval."
+            case .warningApproval: "Run commands and perform file operations without approval."
+            case .workingDirectory: "Working directory"
+            case .chooseWorkingFolder: "Choose Working Folder"
+            case .chooseWorkingFolderHelp: "Choose a working folder"
+            case .provider: "Provider"
+            case .chooseProvider: "Choose a provider"
+            case .switchProviderHelp: "Switch providers and continue with a fresh session context"
+            case .reloadModels: "Reload Models"
+            case .reloadModelsHelp: "Reload the model list"
+            case .reasoningEffort: "Reasoning Effort"
+            case .reasoningEffortHelp: "Reasoning effort"
+            case .defaultValue: "Default"
+            case .fastHelp: "Enable Fast mode for Codex (service_tier=fast)"
+            case .enterMessage: "Enter a message…"
+            case .queueOrApply: "Queue a follow-up or apply it now…"
+            case .queueFollowUp: "Queue a follow-up…"
+            case .enterFollowUp: "Enter a follow-up instruction…"
+            case .attachImage: "Attach Image"
+            case .attachImageHelp: "Attach or paste an image"
+            case .insertSkill: "Insert Skill"
+            case .permissionMode: "Permission Mode"
+            case .permissionNextMessage: "Changes apply to your next message and keep the conversation context."
+            case .permissionLocked: "Permission mode is locked during a run"
+            case .stop: "Stop"
+            case .stopFromCLI: "Stop this run from the CLI that started it"
+            case .stopShortcut: "Stop the run (⌘.)"
+            case .draftSaved: "Draft Saved"
+            case .saveDraft: "Save Draft"
+            case .saveDraftHelp: "Keep this draft in the sidebar. Use New Draft (⌘N) to start another session."
+            case .sending: "Sending…"
+            case .queue: "Queue"
+            case .send: "Send"
+            case .queueSteerHelp: "Press Enter to queue for automatic delivery when the run finishes. Choose Apply Now in the queue to send sooner. Press Shift+Enter for a new line."
+            case .queueHelp: "Press Enter to queue for automatic delivery when the run finishes. Press Shift+Enter for a new line."
+            case .sendHelp: "Press Enter to send or Shift+Enter for a new line."
+            case .history: "↑↓ History"
+            case .historyHelp: "Press ↑ on the first line for older messages. Press ↓ on the last line for newer messages or to return to your draft."
+            case .messageTooLarge: "Your message and attachments exceed the 1 MiB limit."
+            case .now: "Now"
+            case .sendingPaused: "Automatic sending paused"
+            case .sendNext: "Send Next"
+            case .oneAttachment: "1 attachment"
+            case .applying: "Applying…"
+            case .applyNow: "Apply Now"
+            case .applyWhileRunning: "Apply this instruction now while the current run continues"
+            case .interruptAndApply: "Interrupt the current run and send this instruction now"
+            case .returnComposer: "Return to Composer"
+            case .returnComposerHelp: "Return to the composer to edit"
+            case .removeQueue: "Remove from Queue"
+            case .removeQueueHelp: "Remove from the queue"
+            case .cannotAnswer: "You can’t answer this request from this app"
+            case .working: "Working"
+            case .thinking: "Thinking"
+            case .expanded: "Expanded"
+            case .collapsed: "Collapsed"
+            case .hideRunMessages: "Hide messages from the current run"
+            case .showRunMessages: "Show messages from the current run"
+            case .reviewInstructions: "Review the diff in your browser and select Finish Review to resume."
+            case .openReview: "Open Review"
+            case .reviewInstructionsNoURL: "Select Finish Review in your browser to resume. If you need the review URL, run crit status in your terminal."
+            case .currentRunMessages: "Current Run Messages"
+            case .waitingMessages: "Waiting for messages from this turn."
+            case .thought: "Thought"
+            case .messageTitle: "Message"
+            case .olderMessages: "Older Messages"
+            case .newerMessages: "Newer Messages"
+            case .missingFromList: "Missing from the list"
+            case .subsessionStartFailed: "Couldn’t start the subsession"
+            case .openSubsession: "Open subsession"
+            case .deleteThreadQuestion: "Delete the thread “%@”?"
+            case .unregisterQuestion: "Unregister the project “%@”?"
+            case .switchProviderQuestion: "Switch the provider from %@ to %@?"
+            case .projectReorder: "Reorder pinned project %@"
+            case .unpinNamed: "Unpin %@"
+            case .pinNamed: "Pin %@"
+            case .newDraftIn: "New draft in %@"
+            case .showMore: "Show %lld More"
+            case .archiveCount: "Archive (%lld)"
+            case .archiveRetention: "Threads are removed from Shiori %@ days after archiving."
+            case .subsessionsFor: "%@ subsessions for %@"
+            case .oneSubsession: "1 subsession"
+            case .subsessionCount: "%lld subsessions"
+            case .copySessionMenu: "Copy Session Number (%@)"
+            case .archiveDeletes: "Archive (deletes after %@ days)"
+            case .incomingDraft: "New draft received: %@ (%@)"
+            case .coreNotice: "Core: %@"
+            case .daysRemaining: " · Deletes in %lld days"
+            case .archivedWithExpiration: "Archived%@"
+            case .copySessionHelp: "Copy session number (%@)\nFull ID: %@"
+            case .copySessionLabel: "Copy session number %@"
+            case .openFinderPath: "Open in Finder\n%@"
+            case .moreDirectories: "%lld more"
+            case .resumeOneFailed: "Couldn’t automatically resume %@ after an unexpected shutdown."
+            case .resumeManyFailed: "Couldn’t automatically resume %lld sessions after an unexpected shutdown."
+            case .resumeAttempts: "Auto-resume attempts: %lld/%lld"
+            case .resetsAt: "Resets at %@"
+            case .providerDisabled: "%@ (Disabled)"
+            case .insertSkillHelp: "Insert a skill (type %@ for suggestions)"
+            case .queuedCount: "Queued (%lld)"
+            case .attachmentCount: "%lld attachments"
+            case .historyUpdated: "History updated %@"
+            case .runningTool: "Running %@"
+            case .waitingReview: "Waiting for crit review"
+            case .errorUsage: "Usage limit"
+            case .errorAuth: "Authentication error"
+            case .errorProvider: "Provider error"
+            case .errorNetwork: "Network error"
+            case .errorSandbox: "Permission denied"
+            case .errorCanceled: "Canceled"
+            case .errorInternal: "Internal error"
+            case .errorUnknown: "Unknown error"
+            case .effortLow: "Low"
+            case .effortMedium: "Medium"
+            case .effortHigh: "High"
+            case .effortXHigh: "XHigh"
+            case .effortMax: "Max"
+            case .statusDraft: "Draft"
+            case .statusRunning: "Running"
+            case .statusIdle: "Idle"
+            case .statusStopped: "Stopped"
+            case .statusAwaiting: "Awaiting Approval"
+            case .statusNeedsPermission: "Stopped without approval"
+            case .countRunning: "%lld running"
+            case .oneThreadRunning: "1 thread is running"
+            case .threadsRunning: "%lld threads are running"
+            case .oneAwaitingApproval: "1 thread is awaiting approval. Open it to respond."
+            case .manyAwaitingApproval: "%lld threads are awaiting approval. Open a thread to respond."
+            case .approvalDeniedHelp: "The run ended because required permission wasn’t granted"
+            case .awaitingApprovalHelp: "This thread is awaiting approval. Select it to respond."
+            case .continuedIn: "Continued in: %@%@"
+            case .continuedFrom: "Continued from: %@"
+            case .andMore: " (and %lld more)"
+            case .minutesAgo: "%lldm"
+            case .hoursAgo: "%lldh"
+            case .daysAgo: "%lldd"
             case .resolvedDaemon: "Resolved by the daemon."
             case .resolvedCore: "Resolved by the local core."
             case .resolvedPath: "Resolved: %@"

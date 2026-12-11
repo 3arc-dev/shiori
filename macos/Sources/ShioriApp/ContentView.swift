@@ -158,6 +158,8 @@ struct ContentView: View {
     @State private var skillCompletionIndex: Int = 0
     @State private var dismissedSkillRange: NSRange? = nil
 
+    private var language: UILanguage { UILanguage(rawValue: languageRaw) ?? .system }
+
     var body: some View {
         Group {
             if let fatal = store.fatalError {
@@ -165,7 +167,7 @@ struct ContentView: View {
                     Image(systemName: "exclamationmark.triangle.fill")
                         .font(.system(size: 40))
                         .foregroundStyle(.red)
-                    Text("Shiori encountered an error")
+                    Text(UIString.encounteredError.text(language))
                         .shioriFont(.title2, weight: .bold)
                     ScrollView {
                         Text(fatal)
@@ -174,7 +176,7 @@ struct ContentView: View {
                             .frame(maxWidth: 640, alignment: .leading)
                     }
                     .frame(maxHeight: 240)
-                    Button("Try Restarting") {
+                    Button(UIString.tryRestarting.text(language)) {
                         store.retryBoot()
                     }
                     .buttonStyle(.borderedProminent)
@@ -183,7 +185,7 @@ struct ContentView: View {
             } else if store.isBooting {
                 VStack(spacing: 12) {
                     ProgressView()
-                    Text("Starting Shiori…")
+                    Text(UIString.startingShiori.text(language))
                         .foregroundStyle(.secondary)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -231,13 +233,13 @@ struct ContentView: View {
             }
         }
         .alert(
-            "Error",
+            UIString.errorTitle.text(language),
             isPresented: Binding(
                 get: { store.alertMessage != nil },
                 set: { if !$0 { store.alertMessage = nil } }
             )
         ) {
-            Button("OK", role: .cancel) { store.alertMessage = nil }
+            Button(UIString.ok.text(language), role: .cancel) { store.alertMessage = nil }
         } message: {
             Text(store.alertMessage ?? "")
         }
@@ -252,7 +254,7 @@ struct ContentView: View {
             Button(confirmationButtonLabel, role: .destructive) {
                 store.confirmPendingAction()
             }
-            Button("Cancel", role: .cancel) {
+            Button(UIString.cancelAction.text(language), role: .cancel) {
                 store.pendingConfirmation = nil
             }
         } message: {
@@ -382,11 +384,11 @@ struct ContentView: View {
     private var confirmationTitle: String {
         switch store.pendingConfirmation {
         case .deleteThread(let thread):
-            return "Delete the thread “\(thread.title)”?"
+            return String(format: UIString.deleteThreadQuestion.text(language), thread.title)
         case .deleteProject(let project):
-            return "Unregister the project “\(project.name)”?"
+            return String(format: UIString.unregisterQuestion.text(language), project.name)
         case .switchProvider(_, let from, let to):
-            return "Switch the provider from \(from.rawValue) to \(to.rawValue)?"
+            return String(format: UIString.switchProviderQuestion.text(language), from.rawValue, to.rawValue)
         case nil:
             return ""
         }
@@ -394,21 +396,21 @@ struct ContentView: View {
 
     private var confirmationButtonLabel: String {
         switch store.pendingConfirmation {
-        case .deleteThread: return "Delete Thread"
-        case .deleteProject: return "Unregister"
-        case .switchProvider: return "Switch Provider"
-        case nil: return "OK"
+        case .deleteThread: return UIString.deleteThread.text(language)
+        case .deleteProject: return UIString.unregister.text(language)
+        case .switchProvider: return UIString.switchProvider.text(language)
+        case nil: return UIString.ok.text(language)
         }
     }
 
     private var confirmationMessage: String {
         switch store.pendingConfirmation {
         case .deleteThread:
-            return "This removes the thread and its draft from the app. Earlier messages can remain in local history."
+            return UIString.deleteThreadInfo.text(language)
         case .deleteProject:
-            return "Your threads and local files will remain available."
+            return UIString.unregisterInfo.text(language)
         case .switchProvider:
-            return "Your next message will start a new session with up to three recent turns. Your conversation history will still appear here."
+            return UIString.switchProviderInfo.text(language)
         case nil:
             return ""
         }
@@ -422,11 +424,11 @@ struct ContentView: View {
                 Image(systemName: "magnifyingglass")
                     .foregroundStyle(.secondary)
                     .shioriFont(.caption)
-                    .help("Search threads")
-                TextField("Search threads…", text: $store.searchQuery)
+                    .help(UIString.searchThreadsPlain.text(language))
+                TextField(UIString.searchThreadsEllipsis.text(language), text: $store.searchQuery)
                     .textFieldStyle(.plain)
                     .shioriFont(.callout)
-                    .accessibilityLabel("Search threads")
+                    .accessibilityLabel(UIString.searchThreadsPlain.text(language))
                     .focused($isSearchFocused)
                     .task(id: store.searchFocusTrigger) {
                         guard lastSearchFocusTrigger != store.searchFocusTrigger else { return }
@@ -444,8 +446,8 @@ struct ContentView: View {
                             .foregroundStyle(.secondary)
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel("Clear search")
-                    .help("Clear search")
+                    .accessibilityLabel(UIString.clearSearch.text(language))
+                    .help(UIString.clearSearch.text(language))
                 }
             }
             .padding(.horizontal, 10)
@@ -460,7 +462,7 @@ struct ContentView: View {
                     VStack(alignment: .leading, spacing: 8) {
                         let groups = store.groupedThreads
                         if groups.isEmpty && store.archivedThreads.isEmpty {
-                            Text(isSidebarSearching ? "No matching threads" : "No threads yet")
+                            Text(isSidebarSearching ? UIString.noMatchingThreads.text(language) : UIString.noThreadsYet.text(language))
                                 .shioriFont(.callout)
                                 .foregroundStyle(.secondary)
                                 .padding(16)
@@ -509,17 +511,17 @@ struct ContentView: View {
                 Button {
                     openProjectCreation()
                 } label: {
-                    Label("Add Project", systemImage: "folder.badge.plus")
+                    Label(UIString.addProject.text(language), systemImage: "folder.badge.plus")
                 }
-                .help("Add a project")
+                .help(UIString.addProjectHelp.text(language))
             }
             ToolbarItem(placement: .primaryAction) {
                 Button {
                     store.createNewDraft()
                 } label: {
-                    Label("New Draft", systemImage: "square.and.pencil")
+                    Label(UIString.newDraftTitle.text(language), systemImage: "square.and.pencil")
                 }
-                .help("New draft (⌘N)")
+                .help(UIString.newDraftShortcut.text(language))
             }
         }
     }
@@ -598,13 +600,13 @@ struct ContentView: View {
                             .lineLimit(1)
                             .truncationMode(.middle)
                         if hasCollapsedRunning {
-                            ProjectRunningBadge(count: runningCount)
+                            LocalizedProjectRunningBadge(count: runningCount)
                         }
                         if isCollapsed && attentionCount > 0 {
-                            ProjectAttentionBadge(count: attentionCount)
+                            LocalizedProjectAttentionBadge(count: attentionCount)
                         }
                         if isCollapsed && group.threads.contains(where: store.isThreadUnread) {
-                            sidebarUnreadIndicator("Has unread threads")
+                            sidebarUnreadIndicator(UIString.hasUnreadThreads.text(language))
                         }
                         Spacer(minLength: 4)
                     }
@@ -614,7 +616,7 @@ struct ContentView: View {
                 }
                 .buttonStyle(.plain)
                 .disabled(isSidebarSearching)
-                .help("\(isCollapsed ? "Expand" : "Collapse") · \(group.cwd)")
+                .help((isCollapsed ? UIString.expand.text(language) : UIString.collapse.text(language)) + " · " + group.cwd)
 
                 if isPinned && !isSidebarSearching {
                     Image(systemName: "line.3.horizontal")
@@ -623,8 +625,8 @@ struct ContentView: View {
                         .frame(width: 20, height: 22)
                         .contentShape(Rectangle())
                         .gesture(pinnedProjectDrag(groupId: group.id))
-                        .accessibilityLabel("Reorder pinned project \(group.title)")
-                        .help("Drag to reorder pinned projects")
+                        .accessibilityLabel(String(format: UIString.projectReorder.text(language), group.title))
+                        .help(UIString.reorderPinnedProjects.text(language))
                 }
 
                 if let pinButtonIcon {
@@ -643,8 +645,8 @@ struct ContentView: View {
                     }
                     .buttonStyle(.plain)
                     .foregroundStyle(isPinned && !isHovered ? Color.accentColor : Color.secondary)
-                    .accessibilityLabel(isPinned ? "Unpin \(group.title)" : "Pin \(group.title)")
-                    .help(isPinned ? "Unpin" : "Pin")
+                    .accessibilityLabel(isPinned ? String(format: UIString.unpinNamed.text(language), group.title) : String(format: UIString.pinNamed.text(language), group.title))
+                    .help(isPinned ? UIString.unpin.text(language) : UIString.pin.text(language))
                 }
 
                 Button {
@@ -657,8 +659,8 @@ struct ContentView: View {
                 }
                 .buttonStyle(.plain)
                 .foregroundStyle(.secondary)
-                .accessibilityLabel("New draft in \(group.title)")
-                .help("New draft in \(group.title)")
+                .accessibilityLabel(String(format: UIString.newDraftIn.text(language), group.title))
+                .help(String(format: UIString.newDraftIn.text(language), group.title))
 
                 if let project = group.project {
                     Button {
@@ -671,8 +673,8 @@ struct ContentView: View {
                     }
                     .buttonStyle(.plain)
                     .foregroundStyle(.secondary)
-                    .accessibilityLabel("Project settings")
-                    .help("Project settings")
+                    .accessibilityLabel(UIString.projectSettings.text(language))
+                    .help(UIString.projectSettings.text(language))
                 } else {
                     Button {
                         projectSheet = ProjectSheetTarget(existing: nil, initialCwd: group.cwd)
@@ -684,8 +686,8 @@ struct ContentView: View {
                     }
                     .buttonStyle(.plain)
                     .foregroundStyle(.secondary)
-                    .accessibilityLabel("Register as a project")
-                    .help("Register as a project")
+                    .accessibilityLabel(UIString.registerProject.text(language))
+                    .help(UIString.registerProject.text(language))
                 }
             }
             .padding(.trailing, 2)
@@ -731,24 +733,24 @@ struct ContentView: View {
                         store.toggleProjectPin(groupId: group.id)
                     }
                 } label: {
-                    Label(isPinned ? "Unpin" : "Pin", systemImage: isPinned ? "pin.slash" : "pin")
+                    Label(isPinned ? UIString.unpin.text(language) : UIString.pin.text(language), systemImage: isPinned ? "pin.slash" : "pin")
                 }
-                Button("New Draft") {
+                Button(UIString.newDraftTitle.text(language)) {
                     store.createNewDraft(project: group.project, inCwd: group.cwd)
                 }
-                Button("Open in Finder") {
+                Button(UIString.openFinder.text(language)) {
                     store.revealInFinder(group.cwd)
                 }
                 Divider()
                 if let project = group.project {
-                    Button("Project Settings…") {
+                    Button(UIString.projectSettingsMenu.text(language)) {
                         projectSheet = ProjectSheetTarget(existing: project, initialCwd: project.cwd)
                     }
-                    Button("Unregister Project…", role: .destructive) {
+                    Button(UIString.unregisterProjectMenu.text(language), role: .destructive) {
                         store.requestDeleteProject(project)
                     }
                 } else {
-                    Button("Register as Project…") {
+                    Button(UIString.registerProjectMenu.text(language)) {
                         projectSheet = ProjectSheetTarget(existing: nil, initialCwd: group.cwd)
                     }
                 }
@@ -756,7 +758,7 @@ struct ContentView: View {
 
             if !isCollapsed {
                 if group.threads.isEmpty {
-                    Text("No threads")
+                    Text(UIString.noThreads.text(language))
                         .shioriFont(.caption)
                         .foregroundStyle(.tertiary)
                         .padding(.leading, sidebarSessionRowLeadingPadding)
@@ -769,7 +771,7 @@ struct ContentView: View {
                     }
                     if hiddenCount > 0 && !isSidebarSearching {
                         let showAll = showsAllSidebarThreads(in: group)
-                        Button(showAll ? "Show Fewer" : "Show \(hiddenCount) More") {
+                        Button(showAll ? UIString.showFewer.text(language) : String(format: UIString.showMore.text(language), Int64(hiddenCount))) {
                             if showAll {
                                 expandedThreadGroupIds.remove(group.id)
                             } else {
@@ -820,11 +822,11 @@ struct ContentView: View {
                     Image(systemName: "archivebox")
                         .shioriFont(.caption)
                         .foregroundStyle(.secondary)
-                    Text("Archive (\(store.archivedThreads.count))")
+                    Text(String(format: UIString.archiveCount.text(language), Int64(store.archivedThreads.count)))
                         .shioriFont(.caption, weight: .semibold)
                         .foregroundStyle(.secondary)
                     if !expanded && store.archivedThreads.contains(where: store.isThreadUnread) {
-                        sidebarUnreadIndicator("Has unread threads")
+                        sidebarUnreadIndicator(UIString.hasUnreadThreads.text(language))
                     }
                     Spacer()
                 }
@@ -834,10 +836,10 @@ struct ContentView: View {
             }
             .buttonStyle(.plain)
             .disabled(isSidebarSearching)
-            .help(expanded ? "Collapse archive" : "Expand archive")
+            .help(expanded ? UIString.collapseArchive.text(language) : UIString.expandArchive.text(language))
 
             if expanded {
-                Text("Threads are removed from Shiori \(ThreadItem.archiveRetentionDays().formatted()) days after archiving.")
+                Text(String(format: UIString.archiveRetention.text(language), ThreadItem.archiveRetentionDays().formatted()))
                     .shioriFont(.caption)
                     .foregroundStyle(.secondary)
                     .padding(.horizontal, 20)
@@ -884,7 +886,7 @@ struct ContentView: View {
                     }
                     .buttonStyle(.plain)
                     .disabled(isSidebarSearching)
-                    .accessibilityLabel("\(isExpanded ? "Collapse" : "Expand") subsessions for \(family.thread.title)")
+                    .accessibilityLabel(String(format: UIString.subsessionsFor.text(language), isExpanded ? UIString.collapse.text(language) : UIString.expand.text(language), family.thread.title))
                 }
                 sidebarThreadRow(
                     family.thread, children: family.children, childrenCollapsed: !isExpanded,
@@ -896,10 +898,10 @@ struct ContentView: View {
                         .foregroundStyle(Color.accentColor)
                         .frame(width: 24, height: 26)
                         .contentShape(Rectangle())
-                        .accessibilityLabel("Pinned")
+                        .accessibilityLabel(UIString.pinned.text(language))
                     if let reorderGroupId {
                         pin.gesture(pinnedThreadDrag(threadId: family.id, groupId: reorderGroupId))
-                            .help("Drag to reorder pinned threads")
+                            .help(UIString.reorderPinnedThreads.text(language))
                     } else {
                         pin
                     }
@@ -965,7 +967,7 @@ struct ContentView: View {
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 6) {
                     if isUnread {
-                        sidebarUnreadIndicator("Unread")
+                        sidebarUnreadIndicator(UIString.unread.text(language))
                     }
                     if isRunning {
                         RunningSpinner(size: 12, lineWidth: 2, color: .blue)
@@ -974,13 +976,13 @@ struct ContentView: View {
                         Image(systemName: "arrow.clockwise.circle.fill")
                             .shioriFont(.caption)
                             .foregroundStyle(.orange)
-                            .accessibilityLabel("Waiting for manual resumption")
-                            .help(thread.crashRecovery?.error ?? "Interrupted by an unexpected shutdown")
+                            .accessibilityLabel(UIString.waitingManualResume.text(language))
+                            .help(thread.crashRecovery?.error ?? UIString.interruptedShutdown.text(language))
                     } else if thread.status == .error {
                         Image(systemName: "exclamationmark.circle.fill")
                             .shioriFont(.caption)
                             .foregroundStyle(.red)
-                            .accessibilityLabel(thread.resolvedErrorKind?.label ?? "Error")
+                            .accessibilityLabel(thread.resolvedErrorKind?.localizedContentLabel(language) ?? UIString.errorTitle.text(language))
                     }
                     Text(thread.title)
                         .shioriFont(.callout, weight: (isSelected || isRunning || isUnread) ? .semibold : .regular)
@@ -989,15 +991,15 @@ struct ContentView: View {
                         Text("\(children.count)")
                             .shioriFont(.caption2)
                             .foregroundStyle(.secondary)
-                            .help(children.count == 1 ? "1 subsession" : "\(children.count) subsessions")
+                            .help(children.count == 1 ? UIString.oneSubsession.text(language) : String(format: UIString.subsessionCount.text(language), Int64(children.count)))
                         if hasHiddenUnreadChild {
-                            sidebarUnreadIndicator("Has unread subsessions")
+                            sidebarUnreadIndicator(UIString.hasUnreadSubsessions.text(language))
                         }
                         if sidebarRunningCount(in: children) > 0 {
-                            ProjectRunningBadge(count: sidebarRunningCount(in: children))
+                            LocalizedProjectRunningBadge(count: sidebarRunningCount(in: children))
                         }
                         if sidebarWaitingPermissionCount(in: children) > 0 {
-                            ProjectAttentionBadge(count: sidebarWaitingPermissionCount(in: children))
+                            LocalizedProjectAttentionBadge(count: sidebarWaitingPermissionCount(in: children))
                         }
                     }
                     if isChild {
@@ -1009,13 +1011,13 @@ struct ContentView: View {
                         Image(systemName: "arrow.turn.up.right")
                             .shioriFont(.caption2, weight: .semibold)
                             .foregroundStyle(.secondary)
-                            .help("Handed off to another provider")
+                            .help(UIString.handedOffTo.text(language))
                     }
                     if let parent = thread.handoffFrom, !parent.isEmpty {
                         Image(systemName: "arrow.turn.down.left")
                             .shioriFont(.caption2, weight: .semibold)
                             .foregroundStyle(.secondary)
-                            .help("Thread handed off from another provider")
+                            .help(UIString.handedOffFrom.text(language))
                     }
                     Spacer(minLength: 0)
                     Text(sessionNumber)
@@ -1024,10 +1026,10 @@ struct ContentView: View {
                         .lineLimit(1)
                         .fixedSize()
                     if thread.status == .waitingPermission || thread.status == .needsPermission {
-                        WaitingPermissionBadge(needsPermission: thread.status == .needsPermission)
+                        LocalizedWaitingPermissionBadge(needsPermission: thread.status == .needsPermission)
                             .fixedSize()
                     } else if isChild && !isRunning {
-                        StatusBadge(status: thread.status)
+                        LocalizedStatusBadge(status: thread.status)
                             .fixedSize()
                     } else if !isRunning {
                         Text(relativeTimeString(thread.updatedAt))
@@ -1039,7 +1041,7 @@ struct ContentView: View {
                     }
                 }
                 if isRunning {
-                    RunningThreadBadge(
+                    LocalizedRunningThreadBadge(
                         activity: runningActivity(for: thread),
                         thinkingStart: thinkingStartedAt(for: thread)
                     )
@@ -1075,32 +1077,32 @@ struct ContentView: View {
                         store.toggleThreadPin(thread.id)
                     }
                 } label: {
-                    Label(isPinned ? "Unpin" : "Pin", systemImage: isPinned ? "pin.slash" : "pin")
+                    Label(isPinned ? UIString.unpin.text(language) : UIString.pin.text(language), systemImage: isPinned ? "pin.slash" : "pin")
                 }
             }
             if !thread.readOnly {
-                Button("Rename…") {
+                Button(UIString.renameEllipsis.text(language)) {
                     renameSheet = RenameThreadSheetTarget(thread: thread)
                 }
                 Divider()
             }
-            Button("Copy Session Number (\(sessionNumber))") {
+            Button(String(format: UIString.copySessionMenu.text(language), sessionNumber)) {
                 copyToPasteboard(sessionNumber)
             }
-            Button("Open Working Directory in Finder") {
+            Button(UIString.openWorkingFinder.text(language)) {
                 store.revealInFinder(thread.cwd)
             }
             if !thread.readOnly && thread.isArchived {
                 Divider()
-                Button("Restore from Archive") {
+                Button(UIString.restoreArchive.text(language)) {
                     store.unarchiveThread(thread)
                 }
-                Button("Delete Thread…", role: .destructive) {
+                Button(UIString.deleteThreadEllipsis.text(language), role: .destructive) {
                     store.requestDeleteThread(thread)
                 }
             } else if !thread.readOnly {
                 Divider()
-                Button("Archive (deletes after \(ThreadItem.archiveRetentionDays().formatted()) days)") {
+                Button(String(format: UIString.archiveDeletes.text(language), ThreadItem.archiveRetentionDays().formatted())) {
                     store.archiveThread(thread)
                 }
                 .disabled(thread.status.isActive)
@@ -1122,9 +1124,9 @@ struct ContentView: View {
             return base
         }
         if let message = thread.resolvedErrorMessage {
-            return "\(base)\n[\(kind.label)] \(message)"
+            return "\(base)\n[\(kind.localizedContentLabel(language))] \(message)"
         }
-        return "\(base)\n[\(kind.label)]"
+        return "\(base)\n[\(kind.localizedContentLabel(language))]"
     }
 
     // MARK: - Detail
@@ -1154,8 +1156,8 @@ struct ContentView: View {
                         .contentShape(Rectangle())
                         .gesture(DragGesture(minimumDistance: 0, coordinateSpace: .named("file-preview-split"))
                             .onChanged { previewPaneWidth = availableWidth - $0.location.x - dividerWidth / 2 })
-                        .help("Drag to resize the preview")
-                        .accessibilityLabel("Preview width")
+                        .help(UIString.resizePreview.text(language))
+                        .accessibilityLabel(UIString.previewWidth.text(language))
                         .accessibilityAdjustableAction { direction in
                             switch direction {
                             case .increment: previewPaneWidth = previewWidth + 24
@@ -1180,12 +1182,12 @@ struct ContentView: View {
                 HStack(spacing: 10) {
                     Image(systemName: "tray.and.arrow.down.fill")
                         .foregroundStyle(Color.accentColor)
-                    Text("New draft received: \(incoming.title) (\(incoming.provider.rawValue))")
+                    Text(String(format: UIString.incomingDraft.text(language), incoming.title, incoming.provider.rawValue))
                         .shioriFont(.callout, weight: .medium)
                         .lineLimit(1)
                         .truncationMode(.tail)
                     Spacer()
-                    Button("Open") {
+                    Button(UIString.openAction.text(language)) {
                         store.openIncomingDraft(threadId: incoming.id)
                     }
                     .buttonStyle(.borderedProminent)
@@ -1197,7 +1199,7 @@ struct ContentView: View {
                             .shioriFont(.caption)
                     }
                     .buttonStyle(.borderless)
-                    .help("Dismiss banner")
+                    .help(UIString.dismissBanner.text(language))
                 }
                 .padding(.horizontal, 14)
                 .padding(.vertical, 8)
@@ -1220,7 +1222,7 @@ struct ContentView: View {
                             .font(.caption)
                     }
                     .buttonStyle(.borderless)
-                    .help("Dismiss notification")
+                    .help(UIString.dismissNotification.text(language))
                 }
                 .padding(.horizontal, 14)
                 .padding(.vertical, 8)
@@ -1231,12 +1233,12 @@ struct ContentView: View {
                 HStack(spacing: 10) {
                     Image(systemName: "exclamationmark.bubble.fill")
                         .foregroundStyle(.orange)
-                    Text("Core: \(notice)")
+                    Text(String(format: UIString.coreNotice.text(language), notice))
                         .font(.callout)
                         .lineLimit(2)
                         .truncationMode(.tail)
                     Spacer()
-                    Button("Check Status") {
+                    Button(UIString.checkStatus.text(language)) {
                         showCoreStatus = true
                     }
                     .buttonStyle(.bordered)
@@ -1248,7 +1250,7 @@ struct ContentView: View {
                             .font(.caption)
                     }
                     .buttonStyle(.borderless)
-                    .help("Dismiss core warning")
+                    .help(UIString.dismissCoreWarning.text(language))
                 }
                 .padding(.horizontal, 14)
                 .padding(.vertical, 8)
@@ -1266,7 +1268,7 @@ struct ContentView: View {
                         .font(.callout)
                         .lineLimit(2)
                     Spacer()
-                    Button("Retry") {
+                    Button(UIString.retry.text(language)) {
                         store.retryConnection()
                     }
                     .buttonStyle(.bordered)
@@ -1284,11 +1286,11 @@ struct ContentView: View {
             }
             if let detailError = store.detailError {
                 ContentUnavailableView {
-                    Label("Couldn’t open the thread", systemImage: "exclamationmark.triangle")
+                    Label(UIString.couldNotOpenThread.text(language), systemImage: "exclamationmark.triangle")
                 } description: {
                     Text(detailError).textSelection(.enabled)
                 } actions: {
-                    Button("Retry") {
+                    Button(UIString.retry.text(language)) {
                         store.selectThread(store.selectedThreadId, focusPrompt: false)
                     }
                 }
@@ -1320,20 +1322,20 @@ struct ContentView: View {
                         if let position { store.markThreadRead(position) }
                     }
                 } else {
-                    ProgressView("Loading thread…")
+                    ProgressView(UIString.loadingThread.text(language))
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             } else {
                 ContentUnavailableView {
-                    Label(store.threads.isEmpty ? "Start a conversation in Shiori" : "Select a thread", systemImage: "bubble.left.and.bubble.right")
+                    Label(store.threads.isEmpty ? UIString.startConversationShiori.text(language) : UIString.selectThread.text(language), systemImage: "bubble.left.and.bubble.right")
                 } description: {
                     Text(store.threads.isEmpty
-                         ? "Choose a working folder and send an instruction to an agent."
-                         : "Open a conversation from the sidebar or start a new one.")
+                         ? UIString.chooseFolderInstruction.text(language)
+                         : UIString.openConversationInstruction.text(language))
                 } actions: {
-                    Button("New Draft") { store.createNewDraft() }
+                    Button(UIString.newDraftTitle.text(language)) { store.createNewDraft() }
                         .buttonStyle(.borderedProminent)
-                        .help("New draft (⌘N)")
+                        .help(UIString.newDraftShortcut.text(language))
                 }
             }
         }
@@ -1350,29 +1352,29 @@ struct ContentView: View {
                         Task { await store.loadCoreStatus() }
                     }
                 } label: {
-                    Label("Status", systemImage: "externaldrive")
+                    Label(UIString.status.text(language), systemImage: "externaldrive")
                 }
                 .popover(isPresented: $showCoreStatus) {
                     CoreStatusPopoverView(store: store)
                 }
-                .help("Show the state directory, machine ID, and core warnings")
+                .help(UIString.showCoreStatus.text(language))
             }
             ToolbarItem(placement: .automatic) {
                 Button {
                     showQuota = true
                     Task { await store.loadQuota() }
                 } label: {
-                    Label("AI Quotas", systemImage: "chart.bar")
+                    Label(UIString.aiQuotasTitle.text(language), systemImage: "chart.bar")
                 }
-                .help("Show remaining quotas for AI services")
+                .help(UIString.showQuotas.text(language))
             }
             ToolbarItem(placement: .automatic) {
                 Button {
                     store.showsSettings = true
                 } label: {
-                    Label("Settings", systemImage: "gearshape")
+                    Label(UIString.settingsTitle.text(language), systemImage: "gearshape")
                 }
-                .help("Open settings (⌘,)")
+                .help(UIString.openSettings.text(language))
             }
             ToolbarItem(placement: .automatic) {
                 Button {
@@ -1382,9 +1384,9 @@ struct ContentView: View {
                         dismissKeyboardPanel(restoreFocus: true)
                     }
                 } label: {
-                    Label("Shortcuts", systemImage: "keyboard")
+                    Label(UIString.shortcuts.text(language), systemImage: "keyboard")
                 }
-                .help("Show keyboard shortcuts")
+                .help(UIString.showShortcuts.text(language))
                 .popover(isPresented: Binding(
                     get: { keyboardPanel == .shortcuts },
                     set: { if !$0 && keyboardPanel == .shortcuts { dismissKeyboardPanel(restoreFocus: true) } }
@@ -1428,9 +1430,9 @@ struct ContentView: View {
         let latestTurnID = thread.turns.last?.id
         if thread.turns.isEmpty && linkRows.isEmpty && !thread.readOnly && !thread.isArchived {
             ContentUnavailableView(
-                "Start a conversation",
+                UIString.startConversation.text(language),
                 systemImage: "bubble.left",
-                description: Text("Send your first message using the field below.")
+                description: Text(UIString.sendFirstMessage.text(language))
             )
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
@@ -1448,7 +1450,11 @@ struct ContentView: View {
                                                 Image(systemName: row.toChild ? "arrow.turn.up.right" : "arrow.turn.down.left")
                                                     .shioriFont(.caption, weight: .semibold)
                                                     .foregroundStyle(Color.accentColor)
-                                                Text(row.label)
+                                                let title = store.threadTitle(for: row.id).flatMap { $0.isEmpty ? nil : $0 } ?? row.id
+                                                let extra = row.extraCount > 0 ? String(format: UIString.andMore.text(language), Int64(row.extraCount)) : ""
+                                                Text(row.toChild
+                                                    ? String(format: UIString.continuedIn.text(language), title, extra)
+                                                    : String(format: UIString.continuedFrom.text(language), title))
                                                     .shioriFont(.callout)
                                                     .foregroundStyle(.primary)
                                                     .lineLimit(1)
@@ -1462,7 +1468,7 @@ struct ContentView: View {
                                             .contentShape(Rectangle())
                                         }
                                         .buttonStyle(.plain)
-                                        .help(row.toChild ? "Open the destination thread" : "Open the source thread")
+                                        .help(row.toChild ? UIString.openDestination.text(language) : UIString.openSource.text(language))
                                     }
                                 }
                             }
@@ -1524,13 +1530,13 @@ struct ContentView: View {
                                 proxy.scrollTo(bottomID, anchor: .bottom)
                             }
                         } label: {
-                            Label("Jump to Latest Message", systemImage: "arrow.down")
+                            Label(UIString.jumpLatest.text(language), systemImage: "arrow.down")
                                 .labelStyle(.iconOnly)
                         }
                         .buttonStyle(.bordered)
                         .buttonBorderShape(.circle)
                         .padding(12)
-                        .help("Jump to the latest message")
+                        .help(UIString.jumpLatestHelp.text(language))
                     }
                 }
             }
@@ -1564,20 +1570,20 @@ struct ContentView: View {
     private func threadAccessBar(_ thread: ThreadItem) -> some View {
         let remaining = thread.archiveDaysRemaining()
         let expiration = switch remaining {
-        case _ where thread.archiveExpired, 0?: " · Retention period expired"
-        case let days?: days == 1 ? " · Deletes in 1 day" : " · Deletes in \(days) days"
+        case _ where thread.archiveExpired, 0?: UIString.retentionExpired.text(language)
+        case let days?: days == 1 ? UIString.oneDayRemaining.text(language) : String(format: UIString.daysRemaining.text(language), Int64(days))
         case nil: ""
         }
         return HStack(spacing: 12) {
             if thread.isArchived {
-                Label("Archived\(expiration)", systemImage: "archivebox")
+                Label(String(format: UIString.archivedWithExpiration.text(language), expiration), systemImage: "archivebox")
             } else {
-                Label("Thread from another machine · Read-only", systemImage: "lock")
+                Label(UIString.remoteReadOnly.text(language), systemImage: "lock")
                     .help(thread.ownerMachineId ?? "")
             }
             Spacer()
             if !thread.readOnly {
-                Button("Restore") { store.unarchiveThread(thread) }
+                Button(UIString.restore.text(language)) { store.unarchiveThread(thread) }
                     .buttonStyle(.borderedProminent)
             }
         }
@@ -1594,8 +1600,8 @@ struct ContentView: View {
         let metadata = [
             provider.rawValue,
             isInitialDraft ? nil : thread.model,
-            isInitialDraft || provider == .agy || provider == .cursor ? nil : thread.effort?.label,
-            !isInitialDraft && thread.fast == true ? "Fast" : nil,
+            isInitialDraft || provider == .agy || provider == .cursor ? nil : thread.effort?.localizedContentLabel(language),
+            !isInitialDraft && thread.fast == true ? UIString.fast.text(language) : nil,
         ].compactMap { $0 }.joined(separator: " · ")
 
         let sessionNumber = "#\(thread.displayShortId)"
@@ -1629,8 +1635,8 @@ struct ContentView: View {
                         .onHover { hovering in
                             isRenameButtonHovered = hovering
                         }
-                        .help("Rename session (⇧⌘R)")
-                        .accessibilityLabel("Rename session")
+                        .help(UIString.renameSessionHelp.text(language))
+                        .accessibilityLabel(UIString.renameSession.text(language))
                     }
                     Button {
                         copyToPasteboard(sessionNumber)
@@ -1651,8 +1657,8 @@ struct ContentView: View {
                     }
                     .buttonStyle(.plain)
                     .fixedSize()
-                    .help("Copy session number (\(sessionNumber))\nFull ID: \(thread.id)")
-                    .accessibilityLabel("Copy session number \(sessionNumber)")
+                    .help(String(format: UIString.copySessionHelp.text(language), sessionNumber, thread.id))
+                    .accessibilityLabel(String(format: UIString.copySessionLabel.text(language), sessionNumber))
                     .task(id: copiedHeaderShortId) {
                         if copiedHeaderShortId == thread.id {
                             try? await Task.sleep(for: .seconds(1.5))
@@ -1664,13 +1670,13 @@ struct ContentView: View {
                     if thread.readOnly {
                         Image(systemName: "lock")
                             .foregroundStyle(.secondary)
-                            .accessibilityLabel("Read-only")
+                            .accessibilityLabel(UIString.readOnly.text(language))
                     }
                     if !thread.isArchived {
-                        StatusBadge(status: thread.status)
+                        LocalizedStatusBadge(status: thread.status)
                             .fixedSize()
                         if thread.status == .error, let kind = thread.resolvedErrorKind {
-                            Text(kind.label)
+                            Text(kind.localizedContentLabel(language))
                                 .shioriFont(.caption2, weight: .semibold)
                                 .foregroundStyle(.red)
                                 .padding(.horizontal, 7)
@@ -1695,9 +1701,9 @@ struct ContentView: View {
                                 .lineLimit(1)
                         }
                         .buttonStyle(.plain)
-                        .help("Open in Finder\n\(thread.cwd)")
+                        .help(String(format: UIString.openFinderPath.text(language), thread.cwd))
                         if let directories = thread.additionalDirs, !directories.isEmpty {
-                            Text("\(directories.count) more")
+                            Text(String(format: UIString.moreDirectories.text(language), Int64(directories.count)))
                                 .lineLimit(1)
                                 .help(directories.joined(separator: "\n"))
                         }
@@ -1712,36 +1718,36 @@ struct ContentView: View {
                 Button {
                     handoffSheet = HandoffSheetTarget(parent: thread, preferredMode: nil)
                 } label: {
-                    Label("Hand Off", systemImage: "arrow.triangle.branch")
+                    Label(UIString.handOff.text(language), systemImage: "arrow.triangle.branch")
                 }
-                .help("Continue this conversation with another provider")
+                .help(UIString.handoffHelp.text(language))
                 .disabled(store.isSending)
             }
 
             if !thread.readOnly {
                 Menu {
-                    Button("Rename…") {
+                    Button(UIString.renameEllipsis.text(language)) {
                         renameSheet = RenameThreadSheetTarget(thread: thread)
                     }
                     Divider()
                     if thread.isArchived {
-                        Button("Delete Thread…", role: .destructive) {
+                        Button(UIString.deleteThreadEllipsis.text(language), role: .destructive) {
                             store.requestDeleteThread(thread)
                         }
                     } else {
-                        Button("Archive") {
+                        Button(UIString.archiveTitle.text(language)) {
                             store.archiveThread(thread)
                         }
                         .disabled(thread.status.isActive || store.isSending)
                     }
                 } label: {
-                    Label("Thread Actions", systemImage: "ellipsis.circle")
+                    Label(UIString.threadActions.text(language), systemImage: "ellipsis.circle")
                         .labelStyle(.iconOnly)
                 }
                 .menuStyle(.borderlessButton)
                 .menuIndicator(.hidden)
                 .fixedSize()
-                .help("Thread actions")
+                .help(UIString.threadActionsHelp.text(language))
             }
         }
         .padding(.horizontal, 24)
@@ -1758,18 +1764,18 @@ struct ContentView: View {
             Image(systemName: "arrow.clockwise.circle.fill")
                 .foregroundStyle(.orange)
             if threads.count == 1, let only = threads.first {
-                Text("Couldn’t automatically resume \(only.title) after an unexpected shutdown.")
+                Text(String(format: UIString.resumeOneFailed.text(language), only.title))
                     .font(.callout)
                     .lineLimit(1)
                     .truncationMode(.tail)
                 Spacer()
-                Button("Open") {
+                Button(UIString.openAction.text(language)) {
                     store.selectThread(only.id, focusPrompt: false)
                 }
                 .buttonStyle(.bordered)
                 .controlSize(.small)
                 if let recovery = only.crashRecovery {
-                    Button("Resume") {
+                    Button(UIString.resume.text(language)) {
                         store.resumeInterruptedThread(threadId: only.id, turnId: recovery.interruptedTurnId)
                     }
                     .buttonStyle(.borderedProminent)
@@ -1777,18 +1783,18 @@ struct ContentView: View {
                     .disabled(store.isSending || only.provider.isDisabled || store.lowQuota(for: only.provider, model: only.model) == 0)
                 }
             } else {
-                Text("Couldn’t automatically resume \(threads.count) sessions after an unexpected shutdown.")
+                Text(String(format: UIString.resumeManyFailed.text(language), Int64(threads.count)))
                     .font(.callout)
                     .lineLimit(1)
                 Spacer()
-                Button("Show Sessions") {
+                Button(UIString.showSessions.text(language)) {
                     showManualResumePopover = true
                 }
                 .buttonStyle(.bordered)
                 .controlSize(.small)
                 .popover(isPresented: $showManualResumePopover) {
                     VStack(alignment: .leading, spacing: 8) {
-                        Text("Sessions to resume manually")
+                        Text(UIString.sessionsManualResume.text(language))
                             .shioriFont(.headline)
                         Divider()
                         ScrollView {
@@ -1807,14 +1813,14 @@ struct ContentView: View {
                                             }
                                         }
                                         Spacer(minLength: 8)
-                                        Button("Open") {
+                                        Button(UIString.openAction.text(language)) {
                                             showManualResumePopover = false
                                             store.selectThread(item.id, focusPrompt: false)
                                         }
                                         .buttonStyle(.bordered)
                                         .controlSize(.small)
                                         if let recovery = item.crashRecovery {
-                                            Button("Resume") {
+                                            Button(UIString.resume.text(language)) {
                                                 store.resumeInterruptedThread(threadId: item.id, turnId: recovery.interruptedTurnId)
                                             }
                                             .buttonStyle(.borderedProminent)
@@ -1828,7 +1834,7 @@ struct ContentView: View {
                                                 .font(.caption)
                                         }
                                         .buttonStyle(.borderless)
-                                        .help("Dismiss this notification")
+                                        .help(UIString.dismissThisNotification.text(language))
                                     }
                                     Divider()
                                 }
@@ -1839,7 +1845,7 @@ struct ContentView: View {
                     .padding(14)
                     .frame(width: 440)
                 }
-                Button("Resume All") {
+                Button(UIString.resumeAll.text(language)) {
                     store.resumeAllInterruptedThreads()
                 }
                 .buttonStyle(.borderedProminent)
@@ -1859,16 +1865,16 @@ struct ContentView: View {
                 .padding(.top, 2)
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 6) {
-                    Text("Interrupted by an unexpected shutdown")
+                    Text(UIString.interruptedShutdown.text(language))
                         .shioriFont(.callout, weight: .semibold)
                         .foregroundStyle(.orange)
                     if recovery.attempts > 0 {
-                        Text("Auto-resume attempts: \(recovery.attempts)/\(recovery.maxAttempts)")
+                        Text(String(format: UIString.resumeAttempts.text(language), Int64(recovery.attempts), Int64(recovery.maxAttempts)))
                             .shioriFont(.caption)
                             .foregroundStyle(.secondary)
                     }
                 }
-                Text(recovery.error?.isEmpty == false ? recovery.error! : "Automatic resumption failed. You can resume this session manually.")
+                Text(recovery.error?.isEmpty == false ? recovery.error! : UIString.resumeFailed.text(language))
                     .shioriFont(.callout)
                     .foregroundStyle(.primary)
                     .lineLimit(3)
@@ -1876,7 +1882,7 @@ struct ContentView: View {
                     .textSelection(.enabled)
             }
             Spacer(minLength: 0)
-            Button("Resume") {
+            Button(UIString.resume.text(language)) {
                 store.resumeInterruptedThread(threadId: thread.id, turnId: recovery.interruptedTurnId)
             }
             .buttonStyle(.borderedProminent)
@@ -1889,7 +1895,7 @@ struct ContentView: View {
                     .font(.caption)
             }
             .buttonStyle(.borderless)
-            .help("Dismiss resume banner")
+            .help(UIString.dismissResume.text(language))
         }
         .padding(.horizontal, 24)
         .padding(.vertical, 10)
@@ -1902,11 +1908,11 @@ struct ContentView: View {
                 .foregroundStyle(.orange)
                 .padding(.top, 2)
             VStack(alignment: .leading, spacing: 4) {
-                Text(thread.resolvedErrorMessage ?? "The run ended because required permission wasn’t granted.")
+                Text(thread.resolvedErrorMessage ?? UIString.permissionEnded.text(language))
                     .shioriFont(.callout)
                     .textSelection(.enabled)
                 if !thread.isArchived && !thread.readOnly {
-                    Text("To continue, send an instruction in this thread and answer the next approval request.")
+                    Text(UIString.permissionContinue.text(language))
                         .shioriFont(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -1928,14 +1934,14 @@ struct ContentView: View {
                 .padding(.top, 2)
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 6) {
-                    Text(kind.label)
+                    Text(kind.localizedContentLabel(language))
                         .shioriFont(.callout, weight: .semibold)
                         .foregroundStyle(.red)
                     Text(kind.rawValue)
                         .shioriFont(.caption2, design: .monospaced)
                         .foregroundStyle(.secondary)
                     if let resetAt {
-                        Text("Resets at \(resetAt)")
+                        Text(String(format: UIString.resetsAt.text(language), resetAt))
                             .shioriFont(.caption)
                             .foregroundStyle(.secondary)
                     }
@@ -1953,18 +1959,18 @@ struct ContentView: View {
             Spacer(minLength: 0)
             if !thread.readOnly, !thread.isArchived, let turn = thread.turns.last,
                turn.events.contains(where: { $0.type == "error" && $0.subtype == "computer_use_approval_timeout" }) {
-                Button("Retry") { store.retryComputerUse(turnId: turn.id) }
+                Button(UIString.retry.text(language)) { store.retryComputerUse(turnId: turn.id) }
                     .buttonStyle(.bordered)
                     .disabled(store.isSending || store.lowQuota(for: thread.provider, model: thread.model) == 0)
             } else if kind == .usageLimit && canHandoff(thread) {
                 Button {
                     handoffSheet = HandoffSheetTarget(parent: thread, preferredMode: .quick)
                 } label: {
-                    Label("Quick Handoff", systemImage: "arrow.triangle.branch")
+                    Label(UIString.quickHandoff.text(language), systemImage: "arrow.triangle.branch")
                 }
                 .buttonStyle(.bordered)
                 .controlSize(.small)
-                .help("Pass the recent conversation to another provider without requesting a handoff note from the parent thread")
+                .help(UIString.quickHandoffHelp.text(language))
                 .disabled(store.isSending)
             }
         }
@@ -1980,11 +1986,11 @@ struct ContentView: View {
         if mode.isDangerous {
             let message: String = switch mode {
             case .sandboxDangerFullAccess:
-                "Run commands without sandboxing."
+                UIString.warningSandbox.text(language)
             case .agyTurbo:
-                "Run commands and perform file operations without sandboxing or approval."
+                UIString.warningSandboxApproval.text(language)
             default:
-                "Run commands and perform file operations without approval."
+                UIString.warningApproval.text(language)
             }
             Label {
                 Text(message)
@@ -2031,8 +2037,8 @@ struct ContentView: View {
 
             if isInitialDraft {
                 HStack(spacing: 10) {
-                    TextField("Working directory", text: $store.draftCwd)
-                        .accessibilityLabel("Working directory")
+                    TextField(UIString.workingDirectory.text(language), text: $store.draftCwd)
+                        .accessibilityLabel(UIString.workingDirectory.text(language))
                         .textFieldStyle(.roundedBorder)
                         .disabled(!canEditCwd)
                         .onChange(of: store.draftCwd) { _, _ in
@@ -2044,21 +2050,21 @@ struct ContentView: View {
                     Button {
                         store.chooseWorkingDirectory()
                     } label: {
-                        Label("Choose Working Folder", systemImage: "folder")
+                        Label(UIString.chooseWorkingFolder.text(language), systemImage: "folder")
                             .labelStyle(.iconOnly)
                     }
-                    .help("Choose a working folder")
+                    .help(UIString.chooseWorkingFolderHelp.text(language))
                     .disabled(!canEditCwd)
                 }
             }
 
             let modelControls = HStack(spacing: 10) {
-                Picker("Provider", selection: Binding(
+                Picker(UIString.provider.text(language), selection: Binding(
                     get: { store.draftProvider },
                     set: { store.requestProviderChange(to: $0) }
                 )) {
                     ForEach(ProviderKind.allCases) { provider in
-                        Text(provider.isDisabled ? "\(provider.rawValue) (Disabled)" : provider.rawValue)
+                        Text(provider.isDisabled ? String(format: UIString.providerDisabled.text(language), provider.rawValue) : provider.rawValue)
                             .tag(provider)
                             .disabled(provider.isDisabled)
                     }
@@ -2069,8 +2075,8 @@ struct ContentView: View {
                 .disabled(!canEditOptions)
                 .help(
                     isInitialDraft
-                        ? "Choose a provider"
-                        : "Switch providers and continue with a fresh session context"
+                        ? UIString.chooseProvider.text(language)
+                        : UIString.switchProviderHelp.text(language)
                 )
 
                 ModelPickerButton(
@@ -2111,26 +2117,26 @@ struct ContentView: View {
                 Button {
                     Task { await store.loadModels(refresh: true) }
                 } label: {
-                    Label("Reload Models", systemImage: "arrow.clockwise")
+                    Label(UIString.reloadModels.text(language), systemImage: "arrow.clockwise")
                         .labelStyle(.iconOnly)
                 }
                 .buttonStyle(.borderless)
                 .disabled(store.isLoadingModels)
-                .help("Reload the model list")
+                .help(UIString.reloadModelsHelp.text(language))
             }
 
             let tuningControls = HStack(spacing: 10) {
                 if !caps.availableEfforts.isEmpty {
-                    Picker("Reasoning Effort", selection: $store.draftEffort) {
+                    Picker(UIString.reasoningEffort.text(language), selection: $store.draftEffort) {
                         if activeProvider != .agy {
-                            Text("Default").tag(EffortLevel?.none)
+                            Text(UIString.defaultValue.text(language)).tag(EffortLevel?.none)
                         }
                         ForEach(caps.availableEfforts) { level in
-                            Text(level.label).tag(Optional(level))
+                            Text(level.localizedContentLabel(language)).tag(Optional(level))
                         }
                     }
                     .labelsHidden()
-                    .help("Reasoning effort")
+                    .help(UIString.reasoningEffortHelp.text(language))
                     .frame(maxWidth: 135)
                     .disabled(!canEditOptions)
                     .onChange(of: store.draftEffort) { _, _ in
@@ -2141,11 +2147,11 @@ struct ContentView: View {
                 }
 
                 if caps.supportsFast {
-                    Toggle("Fast", isOn: $store.draftFast)
+                    Toggle(UIString.fast.text(language), isOn: $store.draftFast)
                         .toggleStyle(.checkbox)
                         .fixedSize()
                         .disabled(!canEditOptions)
-                        .help("Enable Fast mode for Codex (service_tier=fast)")
+                        .help(UIString.fastHelp.text(language))
                         .onChange(of: store.draftFast) { _, _ in
                             guard !store.isSyncingEditor, canEditOptions else { return }
                             store.recordCurrentEditorModelSettings()
@@ -2199,10 +2205,10 @@ struct ContentView: View {
                     if displayedPrompt.isEmpty {
                         Text(
                             isInitialDraft
-                                ? "Enter a message…"
+                                ? UIString.enterMessage.text(language)
                                 : (thread.status.isActive
-                                    ? (thread.allowsQueuedSteer ? "Queue a follow-up or apply it now…" : "Queue a follow-up…")
-                                    : "Enter a follow-up instruction…")
+                                    ? (thread.allowsQueuedSteer ? UIString.queueOrApply.text(language) : UIString.queueFollowUp.text(language))
+                                    : UIString.enterFollowUp.text(language))
                         )
                             .shioriFont(.body)
                             .foregroundStyle(.secondary)
@@ -2258,35 +2264,35 @@ struct ContentView: View {
                     Button {
                         choosePromptImages()
                     } label: {
-                        Label("Attach Image", systemImage: "paperclip")
+                        Label(UIString.attachImage.text(language), systemImage: "paperclip")
                             .labelStyle(.iconOnly)
                     }
                     .buttonStyle(.borderless)
-                    .help("Attach or paste an image")
+                    .help(UIString.attachImageHelp.text(language))
                     .disabled(store.isSending)
 
                     Button {
                         insertSkillTrigger(for: activeProvider, in: displayedPrompt)
                     } label: {
-                        Label("Insert Skill", systemImage: "sparkles")
+                        Label(UIString.insertSkill.text(language), systemImage: "sparkles")
                             .labelStyle(.iconOnly)
                     }
                     .buttonStyle(.borderless)
-                    .help("Insert a skill (type \(activeProvider == .codex ? "$ or /" : "/") for suggestions)")
+                    .help(String(format: UIString.insertSkillHelp.text(language), activeProvider == .codex ? "$ or /" : "/"))
                     .disabled(store.isSending)
 
-                    Picker("Permission Mode", selection: Binding(
+                    Picker(UIString.permissionMode.text(language), selection: Binding(
                         get: { permissionMode },
                         set: { store.setPermissionMode($0) }
                     )) {
                         ForEach(permissionModes(for: activeProvider)) { mode in
-                            Text(mode.label(for: activeProvider)).tag(mode)
+                            Text(mode.localizedContentLabel(for: activeProvider, language: language)).tag(mode)
                         }
                     }
                     .labelsHidden()
                     .pickerStyle(.menu)
                     .frame(maxWidth: 265)
-                    .help(canEditOptions ? "Changes apply to your next message and keep the conversation context." : "Permission mode is locked during a run")
+                    .help(canEditOptions ? UIString.permissionNextMessage.text(language) : UIString.permissionLocked.text(language))
                     .disabled(!canEditOptions)
 
                     Spacer(minLength: 0)
@@ -2295,40 +2301,40 @@ struct ContentView: View {
                         Button(role: .destructive) {
                             store.stopCurrentThread()
                         } label: {
-                            Label("Stop", systemImage: "stop.fill")
+                            Label(UIString.stop.text(language), systemImage: "stop.fill")
                         }
                         .buttonStyle(.bordered)
                         .disabled(thread.canStop == false)
-                        .help(thread.canStop == false ? "Stop this run from the CLI that started it" : "Stop the run (⌘.)")
+                        .help(thread.canStop == false ? UIString.stopFromCLI.text(language) : UIString.stopShortcut.text(language))
                     }
                     if thread.status == .draft {
                         let saved = store.isSavedDraft(thread.id)
-                        Button(saved ? "Draft Saved" : "Save Draft") {
+                        Button(saved ? UIString.draftSaved.text(language) : UIString.saveDraft.text(language)) {
                             store.saveCurrentDraft()
                         }
                         .buttonStyle(.bordered)
                         .fixedSize()
                         .disabled(!store.canSaveCurrentDraft || recalledPrompt != nil)
-                        .help("Keep this draft in the sidebar. Use New Draft (⌘N) to start another session.")
+                        .help(UIString.saveDraftHelp.text(language))
                     }
                     Button {
                         sendPrompt(in: thread)
                     } label: {
                         if store.isSending {
-                            Label("Sending…", systemImage: "arrow.up")
+                            Label(UIString.sending.text(language), systemImage: "arrow.up")
                         } else if thread.status.isActive {
-                            Label("Queue", systemImage: "arrow.up")
+                            Label(UIString.queue.text(language), systemImage: "arrow.up")
                         } else {
-                            Label("Send", systemImage: "arrow.up")
+                            Label(UIString.send.text(language), systemImage: "arrow.up")
                         }
                     }
                     .buttonStyle(.borderedProminent)
                     .help(
                         thread.status.isActive
                             ? (thread.allowsQueuedSteer
-                                ? "Press Enter to queue for automatic delivery when the run finishes. Choose Apply Now in the queue to send sooner. Press Shift+Enter for a new line."
-                                : "Press Enter to queue for automatic delivery when the run finishes. Press Shift+Enter for a new line.")
-                            : "Press Enter to send or Shift+Enter for a new line."
+                                ? UIString.queueSteerHelp.text(language)
+                                : UIString.queueHelp.text(language))
+                            : UIString.sendHelp.text(language)
                     )
                     .disabled(store.isSending || (recalledPrompt == nil && !store.hasDraftContent) || activeProvider.isDisabled || lowQuota == 0)
                 }
@@ -2358,9 +2364,9 @@ struct ContentView: View {
             if !isInitialDraft || (!thread.status.isActive && store.hasDraftContent) {
                 HStack(spacing: 10) {
                     if !isInitialDraft {
-                        Text("↑↓ History")
+                        Text(UIString.history.text(language))
                             .fixedSize()
-                            .help("Press ↑ on the first line for older messages. Press ↓ on the last line for newer messages or to return to your draft.")
+                            .help(UIString.historyHelp.text(language))
                     }
                     Spacer(minLength: 0)
                     if !thread.status.isActive && store.hasDraftContent {
@@ -2458,7 +2464,7 @@ struct ContentView: View {
         guard let data = try? encoder.encode(
             DraftPayload(prompt: store.draftPrompt, provider: store.activeEditorProvider, model: store.draftModel, attachments: attachments)
         ), data.count < (1 << 20) - 8192 else {
-            store.alertMessage = "Your message and attachments exceed the 1 MiB limit."
+            store.alertMessage = UIString.messageTooLarge.text(language)
             return
         }
         store.draftAttachments = attachments
@@ -2482,28 +2488,36 @@ struct ContentView: View {
     private func relativeTimeString(_ iso: String) -> String {
         guard let date = parseISO8601Date(iso) else { return "" }
         let elapsed = Date().timeIntervalSince(date)
-        if elapsed < 60 { return "Now" }
-        if elapsed < 3600 { return "\(Int(elapsed / 60))m" }
-        if elapsed < 86400 { return "\(Int(elapsed / 3600))h" }
-        return "\(Int(elapsed / 86400))d"
+        if elapsed < 60 { return UIString.now.text(language) }
+        if elapsed < 3600 { return String(format: UIString.minutesAgo.text(language), Int64(elapsed / 60)) }
+        if elapsed < 86400 { return String(format: UIString.hoursAgo.text(language), Int64(elapsed / 3600)) }
+        return String(format: UIString.daysAgo.text(language), Int64(elapsed / 86400))
     }
 }
 
 // MARK: - Turn & Events
 
 private struct QueuedMessagesView: View {
+    @AppStorage(UILanguage.defaultsKey) private var languageRaw = UILanguage.system.rawValue
+    private var language: UILanguage { UILanguage(rawValue: languageRaw) ?? .system }
     let thread: ThreadItem
     let messages: [QueuedMessage]
     let store: AppStore
 
+    init(thread: ThreadItem, messages: [QueuedMessage], store: AppStore) {
+        self.thread = thread
+        self.messages = messages
+        self.store = store
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 8) {
-                Label("Queued (\(messages.count))", systemImage: "clock")
+                Label(String(format: UIString.queuedCount.text(language), Int64(messages.count)), systemImage: "clock")
                     .shioriFont(.caption, weight: .semibold)
                     .foregroundStyle(.secondary)
                 if !thread.status.isActive {
-                    Text("Automatic sending paused")
+                    Text(UIString.sendingPaused.text(language))
                         .shioriFont(.caption2)
                         .foregroundStyle(.orange)
                 }
@@ -2512,7 +2526,7 @@ private struct QueuedMessagesView: View {
                     Button {
                         store.sendNextQueued()
                     } label: {
-                        Label("Send Next", systemImage: "play.fill")
+                        Label(UIString.sendNext.text(language), systemImage: "play.fill")
                             .shioriFont(.caption)
                     }
                     .buttonStyle(.bordered)
@@ -2541,7 +2555,7 @@ private struct QueuedMessagesView: View {
                                     .frame(maxWidth: .infinity, alignment: .leading)
                             }
                             if let attachments = message.attachments, !attachments.isEmpty {
-                                Label(attachments.count == 1 ? "1 attachment" : "\(attachments.count) attachments", systemImage: "paperclip")
+                                Label(attachments.count == 1 ? UIString.oneAttachment.text(language) : String(format: UIString.attachmentCount.text(language), Int64(attachments.count)), systemImage: "paperclip")
                                     .shioriFont(.caption2)
                                     .foregroundStyle(.secondary)
                             }
@@ -2551,7 +2565,7 @@ private struct QueuedMessagesView: View {
                             Button {
                                 store.steerQueuedMessage(message)
                             } label: {
-                                Label(isSteeringThis ? "Applying…" : "Apply Now", systemImage: "bolt.fill")
+                                Label(isSteeringThis ? UIString.applying.text(language) : UIString.applyNow.text(language), systemImage: "bolt.fill")
                                     .shioriFont(.caption)
                             }
                             .buttonStyle(.bordered)
@@ -2559,32 +2573,32 @@ private struct QueuedMessagesView: View {
                             .disabled(isSteeringThread || thread.provider.isDisabled || store.editorLowQuota == 0)
                             .help(
                                 thread.provider == .codex
-                                    ? "Apply this instruction now while the current run continues"
-                                    : "Interrupt the current run and send this instruction now"
+                                    ? UIString.applyWhileRunning.text(language)
+                                    : UIString.interruptAndApply.text(language)
                             )
                         }
 
                         Button {
                             store.editQueuedMessage(message)
                         } label: {
-                            Label("Return to Composer", systemImage: "arrow.uturn.down")
+                            Label(UIString.returnComposer.text(language), systemImage: "arrow.uturn.down")
                                 .labelStyle(.iconOnly)
                         }
                         .buttonStyle(.borderless)
                         .foregroundStyle(.secondary)
                         .disabled(isSteeringThis)
-                        .help("Return to the composer to edit")
+                        .help(UIString.returnComposerHelp.text(language))
 
                         Button {
                             store.removeQueuedMessage(id: message.id)
                         } label: {
-                            Label("Remove from Queue", systemImage: "xmark")
+                            Label(UIString.removeQueue.text(language), systemImage: "xmark")
                                 .labelStyle(.iconOnly)
                         }
                         .buttonStyle(.borderless)
                         .foregroundStyle(.secondary)
                         .disabled(isSteeringThis)
-                        .help("Remove from the queue")
+                        .help(UIString.removeQueueHelp.text(language))
                     }
                     .padding(.horizontal, 8)
                     .padding(.vertical, 5)
@@ -2612,8 +2626,15 @@ private struct QueuedMessagesView: View {
 }
 
 private struct PermissionRequestsView: View {
+    @AppStorage(UILanguage.defaultsKey) private var languageRaw = UILanguage.system.rawValue
+    private var language: UILanguage { UILanguage(rawValue: languageRaw) ?? .system }
     let thread: ThreadItem
     let store: AppStore
+
+    init(thread: ThreadItem, store: AppStore) {
+        self.thread = thread
+        self.store = store
+    }
 
     var body: some View {
         if thread.status == .waitingPermission, !thread.readOnly, let turn = thread.turns.last {
@@ -2624,22 +2645,26 @@ private struct PermissionRequestsView: View {
                     store.answerPermission(turnId: turn.id, requestId: requestId, optionId: optionId)
                 }
                 .disabled(thread.canAnswerPermission == false)
-                .help(thread.canAnswerPermission == false ? "You can’t answer this request from this app" : "")
+                .help(thread.canAnswerPermission == false ? UIString.cannotAnswer.text(language) : "")
             }
         }
     }
 }
 
 private struct RunningStatusBanner: View {
+    @AppStorage(UILanguage.defaultsKey) private var languageRaw = UILanguage.system.rawValue
+    private var language: UILanguage { UILanguage(rawValue: languageRaw) ?? .system }
     let thread: ThreadItem
     @Environment(\.disclosureTestDriver) private var disclosureDriver
     @State private var showsActivity = false
+
+    init(thread: ThreadItem) { self.thread = thread }
 
     var body: some View {
         let activity = runningActivity(for: thread)
         let thoughtSummary = activity == nil ? runningThoughtSummary(for: thread) : nil
         let thinkingStart = thinkingStartedAt(for: thread)
-        let title = activity?.displayText ?? (thinkingStart == nil ? "Working" : "Thinking")
+        let title = localizedRunningTitle(activity, thinkingStart: thinkingStart, language: language)
         let isWaitingReview = activity?.isWaitingReview == true
 
         VStack(alignment: .leading, spacing: 0) {
@@ -2692,10 +2717,10 @@ private struct RunningStatusBanner: View {
             .contentShape(Rectangle())
             .simultaneousGesture(TapGesture().onEnded { toggleActivity() })
             .accessibilityElement(children: .combine)
-            .accessibilityValue(showsActivity ? "Expanded" : "Collapsed")
+            .accessibilityValue(showsActivity ? UIString.expanded.text(language) : UIString.collapsed.text(language))
             .accessibilityAddTraits(.isButton)
             .accessibilityAction { toggleActivity() }
-            .help(showsActivity ? "Hide messages from the current run" : "Show messages from the current run")
+            .help(showsActivity ? UIString.hideRunMessages.text(language) : UIString.showRunMessages.text(language))
 
             if isWaitingReview || showsActivity {
                 VStack(alignment: .leading, spacing: 8) {
@@ -2732,11 +2757,11 @@ private struct RunningStatusBanner: View {
     @ViewBuilder
     private func reviewInstructions(_ activity: RunningActivity) -> some View {
         if let url = activity.reviewURL {
-            Text("Review the diff in your browser and select Finish Review to resume.")
+            Text(UIString.reviewInstructions.text(language))
                 .shioriFont(.caption)
                 .foregroundStyle(.secondary)
             HStack(spacing: 10) {
-                Button("Open Review") {
+                Button(UIString.openReview.text(language)) {
                     NSWorkspace.shared.open(url)
                 }
                 .buttonStyle(.borderedProminent)
@@ -2750,7 +2775,7 @@ private struct RunningStatusBanner: View {
                     .truncationMode(.middle)
             }
         } else {
-            Text("Select Finish Review in your browser to resume. If you need the review URL, run crit status in your terminal.")
+            Text(UIString.reviewInstructionsNoURL.text(language))
                 .shioriFont(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -2767,9 +2792,13 @@ private struct RunningStatusBanner: View {
 }
 
 private struct RunningActivityDetails: View {
+    @AppStorage(UILanguage.defaultsKey) private var languageRaw = UILanguage.system.rawValue
+    private var language: UILanguage { UILanguage(rawValue: languageRaw) ?? .system }
     let thread: ThreadItem
     @State private var historyEnd: Int?
     private let pageSize = 5
+
+    init(thread: ThreadItem) { self.thread = thread }
 
     var body: some View {
         let events = runningActivityEvents(thread.turns.last?.events ?? [])
@@ -2778,18 +2807,18 @@ private struct RunningActivityDetails: View {
 
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Text("Current Run Messages")
+                Text(UIString.currentRunMessages.text(language))
                     .shioriFont(.callout, weight: .semibold)
                     .accessibilityAddTraits(.isHeader)
                 Spacer()
                 if let updatedAt = parseISO8601Date(thread.updatedAt) {
-                    Text("History updated \(updatedAt.formatted(date: .abbreviated, time: .standard))")
+                    Text(String(format: UIString.historyUpdated.text(language), updatedAt.formatted(date: .abbreviated, time: .standard)))
                         .shioriFont(.caption)
                         .foregroundStyle(.secondary)
                 }
             }
             if events.isEmpty {
-                Text("Waiting for messages from this turn.")
+                Text(UIString.waitingMessages.text(language))
                     .shioriFont(.callout)
                     .foregroundStyle(.secondary)
             } else {
@@ -2799,7 +2828,7 @@ private struct RunningActivityDetails: View {
                             let event = events[index]
                             if let text = event.text, event.type == "text" || event.type == "thought" {
                                 VStack(alignment: .leading, spacing: 4) {
-                                    Text(event.type == "thought" ? "Thought" : "Message")
+                                    Text(event.type == "thought" ? UIString.thought.text(language) : UIString.messageTitle.text(language))
                                         .shioriFont(.caption)
                                         .foregroundStyle(.secondary)
                                     Text(verbatim: text)
@@ -2818,14 +2847,14 @@ private struct RunningActivityDetails: View {
                 .frame(height: 260)
                 if events.count > pageSize {
                     HStack {
-                        Button("Older Messages") { historyEnd = start }
+                        Button(UIString.olderMessages.text(language)) { historyEnd = start }
                             .disabled(start == 0)
                         Spacer()
                         Text("\(start + 1)–\(end) / \(events.count)")
                             .monospacedDigit()
                             .foregroundStyle(.secondary)
                         Spacer()
-                        Button("Newer Messages") {
+                        Button(UIString.newerMessages.text(language)) {
                             let nextEnd = end + pageSize
                             historyEnd = nextEnd < events.count ? nextEnd : nil
                         }
@@ -2839,9 +2868,17 @@ private struct RunningActivityDetails: View {
 }
 
 struct SubagentThreadRow: View {
+    @AppStorage(UILanguage.defaultsKey) private var languageRaw = UILanguage.system.rawValue
+    private var language: UILanguage { UILanguage(rawValue: languageRaw) ?? .system }
     let link: SubagentLink
     let thread: ThreadItem?
     let onOpen: (String) -> Void
+
+    init(link: SubagentLink, thread: ThreadItem?, onOpen: @escaping (String) -> Void) {
+        self.link = link
+        self.thread = thread
+        self.onOpen = onOpen
+    }
 
     var body: some View {
         Button {
@@ -2859,23 +2896,23 @@ struct SubagentThreadRow: View {
                             .foregroundStyle(.secondary)
                     }
                     if link.launchStatus == "failed" {
-                        StatusBadge(status: .error)
+                        LocalizedStatusBadge(status: .error)
                     } else if let thread {
-                        StatusBadge(status: thread.status)
+                        LocalizedStatusBadge(status: thread.status)
                     } else {
-                        Text("Missing from the list")
+                        Text(UIString.missingFromList.text(language))
                             .foregroundStyle(.secondary)
                     }
                     Spacer(minLength: 0)
-                    Text("Open")
+                    Text(UIString.openAction.text(language))
                         .foregroundStyle(Color.accentColor)
                 }
                 if link.launchStatus == "failed" {
-                    Text(link.error ?? "Couldn’t start the subsession")
+                    Text(link.error ?? UIString.subsessionStartFailed.text(language))
                         .shioriFont(.caption)
                         .foregroundStyle(.red)
                         .lineLimit(2)
-                        .help(link.error ?? "Couldn’t start the subsession")
+                        .help(link.error ?? UIString.subsessionStartFailed.text(language))
                 }
             }
             .shioriFont(.callout)
@@ -2887,7 +2924,240 @@ struct SubagentThreadRow: View {
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("subagent-open-\(link.threadId)")
-        .help("Open subsession")
+        .help(UIString.openSubsession.text(language))
+    }
+}
+
+private func localizedRunningTitle(_ activity: RunningActivity?, thinkingStart: Date?, language: UILanguage) -> String {
+    guard let activity else { return (thinkingStart == nil ? UIString.working : UIString.thinking).text(language) }
+    if activity.isWaitingReview { return UIString.waitingReview.text(language) }
+    if activity.command != nil || activity.detail != nil { return activity.displayText }
+    return String(format: UIString.runningTool.text(language), activity.toolName)
+}
+
+private extension ErrorKind {
+    func localizedContentLabel(_ language: UILanguage) -> String {
+        let key: UIString = switch self {
+        case .usageLimit: .errorUsage
+        case .auth: .errorAuth
+        case .providerError: .errorProvider
+        case .network: .errorNetwork
+        case .sandbox: .errorSandbox
+        case .canceled: .errorCanceled
+        case .internal: .errorInternal
+        case .unknown: .errorUnknown
+        }
+        return key.text(language)
+    }
+}
+
+private extension EffortLevel {
+    func localizedContentLabel(_ language: UILanguage) -> String {
+        let key: UIString = switch self {
+        case .low: .effortLow
+        case .medium: .effortMedium
+        case .high: .effortHigh
+        case .xhigh: .effortXHigh
+        case .max: .effortMax
+        }
+        return key.text(language)
+    }
+}
+
+private extension ThreadStatus {
+    func localizedContentLabel(_ language: UILanguage) -> String {
+        let key: UIString = switch self {
+        case .draft: .statusDraft
+        case .running: .statusRunning
+        case .idle: .statusIdle
+        case .error: .errorTitle
+        case .stopped: .statusStopped
+        case .waitingPermission: .statusAwaiting
+        case .needsPermission: .statusNeedsPermission
+        }
+        return key.text(language)
+    }
+}
+
+private extension PermissionMode {
+    func localizedContentLabel(for provider: ProviderKind, language: UILanguage) -> String {
+        let key: UIString
+        switch self {
+        case .ask: key = .modeAsk
+        case .readOnly: key = .modeReads
+        case .allowAll, .cursorSandbox: key = .modeSandbox
+        case .inherit:
+            switch provider {
+            case .pi: key = .modeDefaultPi
+            case .claude: key = .modeDefaultClaude
+            case .cursor: key = .modeDefaultCursor
+            case .agy: key = .modeDefaultAgy
+            case .codex: key = .modeDefaultCodex
+            }
+        case .agyPlan, .cursorPlan: key = .modePlan
+        case .agyAcceptEdits, .claudeAcceptEdits: key = .modeEdits
+        case .agyAuto, .claudeAuto: key = .modeAuto
+        case .agyTurbo: key = .modeTurbo
+        case .sandboxReadOnly, .toolsReadOnly: key = .modeReadOnly
+        case .sandboxWorkspaceWrite: key = .modeWorkspace
+        case .sandboxDangerFullAccess: key = .modeFull
+        case .claudePlan: key = .modeClaudePlan
+        case .claudeDontAsk: key = .modeDontAsk
+        case .claudeBypass: key = .modeBypass
+        case .cursorAsk: key = .modeCursorAsk
+        case .cursorForce: key = .modeForce
+        }
+        return key.text(language)
+    }
+}
+
+private struct LocalizedProjectRunningBadge: View {
+    @AppStorage(UILanguage.defaultsKey) private var languageRaw = UILanguage.system.rawValue
+    private var language: UILanguage { UILanguage(rawValue: languageRaw) ?? .system }
+    let count: Int
+
+    init(count: Int) { self.count = count }
+
+    var body: some View {
+        HStack(spacing: 4) {
+            RunningSpinner(size: 9, lineWidth: 1.8, color: .white)
+            Text("\(count)")
+                .monospacedDigit()
+        }
+        .font(.caption2.weight(.bold))
+        .padding(.horizontal, 6)
+        .padding(.vertical, 2)
+        .background(Color.blue, in: Capsule())
+        .foregroundStyle(.white)
+        .accessibilityLabel(String(format: UIString.countRunning.text(language), Int64(count)))
+        .help(count == 1
+            ? UIString.oneThreadRunning.text(language)
+            : String(format: UIString.threadsRunning.text(language), Int64(count)))
+    }
+}
+
+private struct LocalizedRunningThreadBadge: View {
+    @AppStorage(UILanguage.defaultsKey) private var languageRaw = UILanguage.system.rawValue
+    private var language: UILanguage { UILanguage(rawValue: languageRaw) ?? .system }
+    var activity: RunningActivity?
+    var thinkingStart: Date?
+
+    init(activity: RunningActivity?, thinkingStart: Date?) {
+        self.activity = activity
+        self.thinkingStart = thinkingStart
+    }
+
+    var body: some View {
+        let title = localizedRunningTitle(activity, thinkingStart: thinkingStart, language: language)
+        let startedAt = activity == nil ? thinkingStart : activity?.startedAt
+
+        HStack(spacing: 6) {
+            Text(title)
+                .shioriFont(.caption2, weight: .semibold, design: activity?.command == nil ? .default : .monospaced)
+                .lineLimit(1)
+                .truncationMode(.middle)
+                .help(activity?.isWaitingReview == true ? title : (activity?.command ?? title))
+            if let startedAt {
+                TimelineView(.periodic(from: .now, by: 1)) { context in
+                    Text(formatElapsedDuration(context.date.timeIntervalSince(startedAt)))
+                        .monospacedDigit()
+                }
+                .fixedSize()
+            }
+        }
+        .font(.caption2.weight(.semibold))
+        .padding(.horizontal, 6)
+        .padding(.vertical, 2)
+        .background(activity?.isWaitingReview == true ? Color.orange.opacity(0.18) : Color.blue.opacity(0.16), in: Capsule())
+        .foregroundStyle(activity?.isWaitingReview == true ? Color.primary : Color.blue)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+private struct LocalizedProjectAttentionBadge: View {
+    @AppStorage(UILanguage.defaultsKey) private var languageRaw = UILanguage.system.rawValue
+    private var language: UILanguage { UILanguage(rawValue: languageRaw) ?? .system }
+    let count: Int
+
+    init(count: Int) { self.count = count }
+
+    var body: some View {
+        HStack(spacing: 2) {
+            Image(systemName: "hand.raised.fill")
+                .foregroundStyle(.orange)
+            Text("\(count)")
+        }
+        .font(.caption2.weight(.semibold))
+        .padding(.horizontal, 6)
+        .padding(.vertical, 1.5)
+        .background(Color.orange.opacity(0.18), in: Capsule())
+        .foregroundStyle(.primary)
+        .help(count == 1
+            ? UIString.oneAwaitingApproval.text(language)
+            : String(format: UIString.manyAwaitingApproval.text(language), Int64(count)))
+    }
+}
+
+// Keep the approval badge visible on the thread’s title row in the sidebar.
+private struct LocalizedWaitingPermissionBadge: View {
+    @AppStorage(UILanguage.defaultsKey) private var languageRaw = UILanguage.system.rawValue
+    private var language: UILanguage { UILanguage(rawValue: languageRaw) ?? .system }
+    var needsPermission = false
+
+    init(needsPermission: Bool = false) { self.needsPermission = needsPermission }
+
+    var body: some View {
+        HStack(spacing: 3) {
+            Image(systemName: "hand.raised.fill")
+                .foregroundStyle(.orange)
+            Text(needsPermission ? UIString.statusNeedsPermission.text(language) : UIString.statusAwaiting.text(language))
+        }
+        .font(.caption2.weight(.semibold))
+        .padding(.horizontal, 6)
+        .padding(.vertical, 1.5)
+        .background(Color.orange.opacity(0.18), in: Capsule())
+        .foregroundStyle(.primary)
+        .help(needsPermission ? UIString.approvalDeniedHelp.text(language) : UIString.awaitingApprovalHelp.text(language))
+    }
+}
+
+private struct LocalizedStatusBadge: View {
+    @AppStorage(UILanguage.defaultsKey) private var languageRaw = UILanguage.system.rawValue
+    private var language: UILanguage { UILanguage(rawValue: languageRaw) ?? .system }
+    let status: ThreadStatus
+
+    init(status: ThreadStatus) { self.status = status }
+
+    var body: some View {
+        if status == .running {
+            HStack(spacing: 5) {
+                RunningSpinner(size: 10, lineWidth: 1.8, color: .white)
+                Text(status.localizedContentLabel(language))
+            }
+            .shioriFont(.caption2, weight: .bold)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 3)
+            .background(Color.blue, in: Capsule())
+            .foregroundStyle(.white)
+        } else {
+            Text(status == .waitingPermission ? UIString.statusAwaiting.text(language) : status.localizedContentLabel(language))
+                .shioriFont(.caption2, weight: .medium)
+                .padding(.horizontal, 7)
+                .padding(.vertical, 3)
+                .background(color.opacity(0.14), in: Capsule())
+                .foregroundStyle(.primary)
+        }
+    }
+
+    private var color: Color {
+        switch status {
+        case .draft: .secondary
+        case .running: .blue
+        case .idle: .green
+        case .error: .red
+        case .stopped: .gray
+        case .waitingPermission, .needsPermission: .orange
+        }
     }
 }
 
