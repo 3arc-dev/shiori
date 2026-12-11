@@ -37,6 +37,8 @@ struct SessionSearchView: View {
     let onSelect: (String) -> Void
     let onCancel: () -> Void
 
+    @AppStorage(UILanguage.defaultsKey) private var languageRaw = UILanguage.system.rawValue
+    private var language: UILanguage { UILanguage(rawValue: languageRaw) ?? .system }
     @State private var query = ""
     @State private var highlightedID: String?
 
@@ -48,7 +50,7 @@ struct SessionSearchView: View {
                     .foregroundStyle(.secondary)
                 PopoverSearchField(
                     text: $query,
-                    placeholder: "Project name, title, or #ID",
+                    placeholder: UIString.searchPlaceholder.text(language),
                     focusTrigger: 0,
                     tabMovesSelection: true,
                     onMoveDown: { moveHighlight(in: results, by: 1) },
@@ -67,7 +69,7 @@ struct SessionSearchView: View {
             .background(.background, in: RoundedRectangle(cornerRadius: 8))
 
             if results.isEmpty {
-                Text(query == "#" ? "Enter a session ID" : "No matching sessions")
+                Text((query == "#" ? UIString.enterSessionID : .noMatchingSessions).text(language))
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
@@ -78,7 +80,7 @@ struct SessionSearchView: View {
                                 Button { onSelect(result.id) } label: {
                                     HStack(spacing: 12) {
                                         VStack(alignment: .leading, spacing: 3) {
-                                            Text(result.title.isEmpty ? "Untitled" : result.title)
+                                            Text(result.title.isEmpty ? UIString.untitled.text(language) : result.title)
                                                 .lineLimit(1)
                                             Text(result.project)
                                                 .shioriFont(.caption)
@@ -122,7 +124,7 @@ struct SessionSearchView: View {
         }
         .shadow(color: .black.opacity(0.22), radius: 20, y: 8)
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("Search Sessions")
+        .accessibilityLabel(Text(UIString.searchSessions.text(language)))
         .onAppear { resetHighlight(in: results) }
         .onChange(of: query) { resetHighlight(in: results) }
         .onChange(of: results.map(\.id)) { _, ids in

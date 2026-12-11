@@ -20,7 +20,7 @@ public actor SocketTransport: RPCTransport {
     }
 
     public func close() {
-        finish(APIError.transport("The socket connection was closed"))
+        finish(APIError.transport(UIString.socketClosed.text(UILanguage.stored())))
     }
 
     private func finish(_ error: Error) {
@@ -31,14 +31,14 @@ public actor SocketTransport: RPCTransport {
     }
 
     public func send(requestBody: Data) async throws -> Data {
-        guard fd >= 0 else { throw APIError.transport("The Shiori core isn't connected") }
+        guard fd >= 0 else { throw APIError.transport(UIString.coreDisconnected.text(UILanguage.stored())) }
         guard requestBody.count <= 1 << 20,
               let object = try? JSONSerialization.jsonObject(with: requestBody) as? [String: Any],
-              let id = object["id"] as? Int64 else { throw APIError.invalidResponse("Invalid RPC request") }
-        guard pending[id] == nil else { throw APIError.invalidResponse("An RPC request with this ID is already pending") }
+              let id = object["id"] as? Int64 else { throw APIError.invalidResponse(UIString.invalidRequest.text(UILanguage.stored())) }
+        guard pending[id] == nil else { throw APIError.invalidResponse(UIString.pendingRequest.text(UILanguage.stored())) }
         if !readerStarted {
             let readerFD = Darwin.dup(fd)
-            guard readerFD >= 0 else { throw APIError.transport("Couldn't duplicate the socket") }
+            guard readerFD >= 0 else { throw APIError.transport(UIString.duplicateSocket.text(UILanguage.stored())) }
             readerStarted = true
             Task.detached { [weak self] in
                 defer { Darwin.close(readerFD) }
@@ -47,7 +47,7 @@ public actor SocketTransport: RPCTransport {
                         let header = try Self.readExact(fd: readerFD, count: 4)
                         let length = header.withUnsafeBytes { $0.loadUnaligned(as: UInt32.self).bigEndian }
                         guard length > 0, Int(length) <= 64 << 20 else {
-                            throw APIError.invalidResponse("Invalid frame length: \(length)")
+                            throw APIError.invalidResponse(String(format: UIString.invalidFrame.text(UILanguage.stored()), Int64(length)))
                         }
                         let body = try Self.readExact(fd: readerFD, count: Int(length))
                         await self?.handleFrame(body)
@@ -77,7 +77,7 @@ public actor SocketTransport: RPCTransport {
     private func handleFrame(_ frame: Data) {
         guard let object = try? JSONSerialization.jsonObject(with: frame) as? [String: Any],
               let id = object["id"] as? Int64 else {
-            finish(APIError.invalidResponse("Invalid RPC response")); return
+            finish(APIError.invalidResponse(UIString.invalidResponse.text(UILanguage.stored()))); return
         }
         pending.removeValue(forKey: id)?.resume(returning: frame)
     }
@@ -101,7 +101,7 @@ public actor SocketTransport: RPCTransport {
                 } else if n < 0 && errno == EINTR {
                     continue
                 } else {
-                    throw APIError.transport("Couldn't write to the socket (errno=\(errno))")
+                    throw APIError.transport(String(format: UIString.socketWrite.text(UILanguage.stored()), Int64(errno)))
                 }
             }
         }
@@ -117,11 +117,11 @@ public actor SocketTransport: RPCTransport {
                 if n > 0 {
                     offset += n
                 } else if n == 0 {
-                    throw APIError.transport("Lost the connection to the Shiori core")
+                    throw APIError.transport(UIString.connectionLost.text(UILanguage.stored()))
                 } else if errno == EINTR {
                     continue
                 } else {
-                    throw APIError.transport("Couldn't read from the socket (errno=\(errno))")
+                    throw APIError.transport(String(format: UIString.socketRead.text(UILanguage.stored()), Int64(errno)))
                 }
             }
         }

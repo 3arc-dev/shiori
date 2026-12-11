@@ -94,9 +94,9 @@ public let defaultPreviewProbeBytes = 8 * 1024
 public let defaultPreviewMaxTextBytes = 1_048_576
 public let defaultSyntaxHighlightMaxBytes = 262_144
 
-private let missingPreviewFile = "File not found"
-private let unsupportedPreviewFile = "This file can't be previewed"
-private let unreadablePreviewFile = "Couldn't read the file"
+private var missingPreviewFile: String { UIString.fileNotFound.text(UILanguage.stored()) }
+private var unsupportedPreviewFile: String { UIString.previewUnsupported.text(UILanguage.stored()) }
+private var unreadablePreviewFile: String { UIString.fileUnreadable.text(UILanguage.stored()) }
 
 private func resolvedPreviewFile(_ url: URL) throws -> URL {
     let manager = FileManager.default

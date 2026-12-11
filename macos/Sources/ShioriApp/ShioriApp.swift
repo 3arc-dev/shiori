@@ -1,4 +1,5 @@
 import AppKit
+import ShioriCore
 import SwiftUI
 import UserNotifications
 
@@ -47,11 +48,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         if hasActiveThreads?() == true {
             let alert = NSAlert()
-            alert.messageText = "Threads are still running"
-            alert.informativeText = "Quitting Shiori stops the providers that are currently running. Quit now?"
+            let language = UILanguage.stored()
+            alert.messageText = UIString.runningThreads.text(language)
+            alert.informativeText = UIString.quitConfirmation.text(language)
             alert.alertStyle = .warning
-            alert.addButton(withTitle: "Quit")
-            alert.addButton(withTitle: "Cancel")
+            alert.addButton(withTitle: UIString.quit.text(language))
+            alert.addButton(withTitle: UIString.cancel.text(language))
             if alert.runModal() != .alertFirstButtonReturn {
                 return .terminateCancel
             }
@@ -82,6 +84,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
 struct ShioriApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @State private var store = AppStore()
+    @AppStorage(UILanguage.defaultsKey) private var languageRaw = UILanguage.system.rawValue
+    private var language: UILanguage { UILanguage(rawValue: languageRaw) ?? .system }
 
     init() {
         UserDefaults.standard.set(250, forKey: "NSInitialToolTipDelay")
@@ -116,27 +120,27 @@ struct ShioriApp: App {
         .defaultSize(width: 1200, height: 800)
         .commands {
             CommandGroup(replacing: .appSettings) {
-                Button("Settings…") {
+                Button(UIString.settings.text(language)) {
                     store.showsSettings = true
                     delegate.onReopenWindow?()
                 }
                 .keyboardShortcut(",", modifiers: .command)
             }
             CommandGroup(replacing: .newItem) {
-                Button("New Draft") {
+                Button(UIString.newDraft.text(language)) {
                     store.createNewDraft()
                 }
                 .keyboardShortcut("n", modifiers: [.command])
                 .disabled(store.showsSettings)
             }
-            CommandMenu("Thread") {
-                Button("Search Threads") {
+            CommandMenu(UIString.thread.text(language)) {
+                Button(UIString.searchThreads.text(language)) {
                     store.searchFocusTrigger += 1
                 }
                 .keyboardShortcut("f", modifiers: .command)
                 .disabled(store.showsSettings || store.isBooting || store.fatalError != nil)
 
-                Button("Rename…") {
+                Button(UIString.rename.text(language)) {
                     store.renameThreadTrigger += 1
                 }
                 .keyboardShortcut("r", modifiers: [.command, .shift])
@@ -147,14 +151,14 @@ struct ShioriApp: App {
                         || (store.selectedThread?.readOnly ?? false)
                 )
 
-                Button("Stop Run") {
+                Button(UIString.stopRun.text(language)) {
                     store.stopCurrentThread()
                 }
                 .keyboardShortcut(".", modifiers: .command)
                 .disabled(store.showsSettings || store.selectedThread?.id != store.selectedThreadId
                     || !(store.selectedThread?.status.isActive ?? false) || (store.selectedThread?.readOnly ?? false))
 
-                Button("Archive") {
+                Button(UIString.archive.text(language)) {
                     if let current = store.selectedThread, current.id == store.selectedThreadId,
                        !current.readOnly, !current.status.isActive, !current.isArchived {
                         store.archiveThread(current)

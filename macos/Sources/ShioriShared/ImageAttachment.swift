@@ -17,9 +17,9 @@ public enum ImageAttachmentError: LocalizedError, Equatable, Sendable {
 
     public var errorDescription: String? {
         switch self {
-        case .invalid: "Couldn't load the image"
-        case .tooMany: "You can attach up to four images at a time"
-        case .payloadTooLarge: "The message and attachments exceed the 1 MiB limit"
+        case .invalid: UIString.sharedImageInvalid.text(UILanguage.stored())
+        case .tooMany: UIString.sharedImageTooMany.text(UILanguage.stored())
+        case .payloadTooLarge: UIString.sharedImageTooLarge.text(UILanguage.stored())
         }
     }
 }

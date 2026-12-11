@@ -34,13 +34,13 @@ public enum ThreadStatus: String, Codable, Sendable {
 
     public var label: String {
         switch self {
-        case .draft: "Draft"
-        case .running: "Running"
-        case .idle: "Idle"
-        case .error: "Error"
-        case .stopped: "Stopped"
-        case .waitingPermission: "Awaiting approval"
-        case .needsPermission: "Stopped without approval"
+        case .draft: UIString.statusDraft.text(UILanguage.stored())
+        case .running: UIString.statusRunning.text(UILanguage.stored())
+        case .idle: UIString.statusIdle.text(UILanguage.stored())
+        case .error: UIString.errorTitle.text(UILanguage.stored())
+        case .stopped: UIString.statusStopped.text(UILanguage.stored())
+        case .waitingPermission: UIString.sharedAwaitingApproval.text(UILanguage.stored())
+        case .needsPermission: UIString.statusNeedsPermission.text(UILanguage.stored())
         }
     }
 
@@ -67,14 +67,14 @@ public enum ErrorKind: String, Codable, CaseIterable, Sendable {
 
     public var label: String {
         switch self {
-        case .usageLimit: "Usage limit"
-        case .auth: "Authentication error"
-        case .providerError: "Provider error"
-        case .network: "Network error"
-        case .sandbox: "Permission denied"
-        case .canceled: "Canceled"
-        case .internal: "Internal error"
-        case .unknown: "Unknown error"
+        case .usageLimit: UIString.errorUsage.text(UILanguage.stored())
+        case .auth: UIString.errorAuth.text(UILanguage.stored())
+        case .providerError: UIString.errorProvider.text(UILanguage.stored())
+        case .network: UIString.errorNetwork.text(UILanguage.stored())
+        case .sandbox: UIString.errorSandbox.text(UILanguage.stored())
+        case .canceled: UIString.errorCanceled.text(UILanguage.stored())
+        case .internal: UIString.errorInternal.text(UILanguage.stored())
+        case .unknown: UIString.errorUnknown.text(UILanguage.stored())
         }
     }
 }
@@ -116,34 +116,34 @@ public enum PermissionMode: String, Codable, CaseIterable, Sendable, Identifiabl
 
     public func label(for provider: ProviderKind) -> String {
         switch self {
-        case .ask: "Ask every time"
-        case .readOnly: "Auto-approve reads and previously allowed actions"
-        case .allowAll: "Auto-approve within sandbox"
+        case .ask: UIString.modeAsk.text(UILanguage.stored())
+        case .readOnly: UIString.modeReads.text(UILanguage.stored())
+        case .allowAll: UIString.modeSandbox.text(UILanguage.stored())
         case .inherit:
             switch provider {
-            case .pi: "Default (pi tool settings)"
-            case .claude: "Default (Claude settings)"
-            case .cursor: "Default (Cursor settings)"
-            case .agy: "Default (Antigravity settings)"
-            case .codex: "Default (Codex settings)"
+            case .pi: UIString.modeDefaultPi.text(UILanguage.stored())
+            case .claude: UIString.modeDefaultClaude.text(UILanguage.stored())
+            case .cursor: UIString.modeDefaultCursor.text(UILanguage.stored())
+            case .agy: UIString.modeDefaultAgy.text(UILanguage.stored())
+            case .codex: UIString.modeDefaultCodex.text(UILanguage.stored())
             }
-        case .agyPlan: "Plan only (plan)"
-        case .agyAcceptEdits: "Auto-approve edits"
-        case .agyAuto: "Automatic (auto)"
-        case .agyTurbo: "Turbo (no sandbox, dangerous)"
-        case .sandboxReadOnly: "Read only"
-        case .sandboxWorkspaceWrite: "Write access within the workspace"
-        case .sandboxDangerFullAccess: "Full access without sandbox (dangerous)"
-        case .toolsReadOnly: "Read only"
-        case .claudePlan: "Read only (plan)"
-        case .claudeAcceptEdits: "Auto-approve edits"
-        case .claudeAuto: "Automatic (auto)"
-        case .claudeDontAsk: "Previously approved actions only (no prompts)"
-        case .claudeBypass: "Skip all approval prompts (dangerous)"
-        case .cursorAsk: "Read only (ask)"
-        case .cursorPlan: "Plan only (plan)"
-        case .cursorSandbox: "Auto-approve within sandbox"
-        case .cursorForce: "Auto-approve everything (dangerous)"
+        case .agyPlan: UIString.modePlan.text(UILanguage.stored())
+        case .agyAcceptEdits: UIString.modeEdits.text(UILanguage.stored())
+        case .agyAuto: UIString.modeAuto.text(UILanguage.stored())
+        case .agyTurbo: UIString.modeTurbo.text(UILanguage.stored())
+        case .sandboxReadOnly: UIString.modeReadOnly.text(UILanguage.stored())
+        case .sandboxWorkspaceWrite: UIString.modeWorkspace.text(UILanguage.stored())
+        case .sandboxDangerFullAccess: UIString.modeFull.text(UILanguage.stored())
+        case .toolsReadOnly: UIString.modeReadOnly.text(UILanguage.stored())
+        case .claudePlan: UIString.modeClaudePlan.text(UILanguage.stored())
+        case .claudeAcceptEdits: UIString.modeEdits.text(UILanguage.stored())
+        case .claudeAuto: UIString.modeAuto.text(UILanguage.stored())
+        case .claudeDontAsk: UIString.modeDontAsk.text(UILanguage.stored())
+        case .claudeBypass: UIString.modeBypass.text(UILanguage.stored())
+        case .cursorAsk: UIString.modeCursorAsk.text(UILanguage.stored())
+        case .cursorPlan: UIString.modePlan.text(UILanguage.stored())
+        case .cursorSandbox: UIString.modeSandbox.text(UILanguage.stored())
+        case .cursorForce: UIString.modeForce.text(UILanguage.stored())
         }
     }
 
@@ -248,11 +248,11 @@ public enum EffortLevel: String, Codable, CaseIterable, Sendable, Identifiable {
 
     public var label: String {
         switch self {
-        case .low: "Low"
-        case .medium: "Medium"
-        case .high: "High"
-        case .xhigh: "XHigh"
-        case .max: "Max"
+        case .low: UIString.sharedLow.text(UILanguage.stored())
+        case .medium: UIString.sharedMedium.text(UILanguage.stored())
+        case .high: UIString.sharedHigh.text(UILanguage.stored())
+        case .xhigh: UIString.sharedXHigh.text(UILanguage.stored())
+        case .max: UIString.sharedMax.text(UILanguage.stored())
         }
     }
 }
@@ -1406,9 +1406,9 @@ public struct UsageSummary: Equatable, Sendable {
         if let size, size > 0 {
             let sizeText = formatter.string(from: NSNumber(value: size)) ?? "\(size)"
             let percent = Int((Double(used) / Double(size) * 100.0).rounded())
-            return "Usage: \(usedText)/\(sizeText) (\(percent)%)"
+            return String(format: UIString.sharedUsageFull.text(UILanguage.stored()), usedText, sizeText, Int64(percent))
         }
-        return "Usage: \(usedText)"
+        return String(format: UIString.sharedUsage.text(UILanguage.stored()), usedText)
     }
 }
 
@@ -1504,11 +1504,11 @@ public func activitySummaryLabel(_ organized: OrganizedTurn) -> String? {
     var parts: [String] = []
     let tools = organized.activity.filter { $0.type == "tool" }
     if !tools.isEmpty {
-        parts.append(tools.count == 1 ? "1 command or search" : "\(tools.count) commands or searches")
+        parts.append(tools.count == 1 ? UIString.sharedOneCommandSearch.text(UILanguage.stored()) : String(format: UIString.sharedCommandSearches.text(UILanguage.stored()), Int64(tools.count)))
     }
     let errors = organized.activity.filter { $0.type == "error" }
     if !errors.isEmpty {
-        parts.append(errors.count == 1 ? "1 error" : "\(errors.count) errors")
+        parts.append(errors.count == 1 ? UIString.sharedOneError.text(UILanguage.stored()) : String(format: UIString.sharedErrors.text(UILanguage.stored()), Int64(errors.count)))
     }
     guard !parts.isEmpty else { return nil }
     return parts.joined(separator: " · ")
@@ -1673,8 +1673,8 @@ public enum HandoffMode: String, CaseIterable, Equatable, Sendable, Identifiable
 
     public var label: String {
         switch self {
-        case .standard: "Standard (write a handoff note)"
-        case .quick: "Quick (use recent turns)"
+        case .standard: UIString.sharedHandoffStandard.text(UILanguage.stored())
+        case .quick: UIString.sharedHandoffQuick.text(UILanguage.stored())
         }
     }
 }
@@ -1712,7 +1712,7 @@ public func handoffSheetConfig(
         return HandoffSheetConfig(
             childProviders: children,
             memoEnabled: false,
-            memoNote: "Antigravity can't generate a handoff note automatically.",
+            memoNote: UIString.sharedHandoffAgy.text(UILanguage.stored()),
             defaultMode: .quick
         )
     }
@@ -1720,7 +1720,7 @@ public func handoffSheetConfig(
         return HandoffSheetConfig(
             childProviders: children,
             memoEnabled: true,
-            memoNote: "The parent reached its usage limit, so Quick Handoff was selected.",
+            memoNote: UIString.sharedHandoffLimit.text(UILanguage.stored()),
             defaultMode: preferredMode ?? .quick
         )
     }
@@ -1795,11 +1795,11 @@ public func handoffLinkRows(
     if let children = thread.handoffTo, !children.isEmpty {
         let latest = children[children.count - 1]
         let extra = children.count - 1
-        let extraText = extra > 0 ? " (and \(extra) more)" : ""
+        let extraText = extra > 0 ? String(format: UIString.sharedMore.text(UILanguage.stored()), Int64(extra)) : ""
         rows.append(HandoffLinkRow(
             id: latest,
             toChild: true,
-            label: "Continued in: \(title(of: latest))\(extraText)",
+            label: String(format: UIString.sharedContinuedIn.text(UILanguage.stored()), title(of: latest), extraText),
             extraCount: extra
         ))
     }
@@ -1807,7 +1807,7 @@ public func handoffLinkRows(
         rows.append(HandoffLinkRow(
             id: parent,
             toChild: false,
-            label: "Continued from: \(title(of: parent))",
+            label: String(format: UIString.sharedContinuedFrom.text(UILanguage.stored()), title(of: parent)),
             extraCount: 0
         ))
     }
@@ -1996,10 +1996,10 @@ public struct RunningActivity: Equatable, Sendable {
     public var reviewURL: URL?
 
     public var displayText: String {
-        if isWaitingReview { return "Waiting for crit review" }
+        if isWaitingReview { return UIString.sharedWaitingCrit.text(UILanguage.stored()) }
         if let command { return runningCommandPreview(unwrapShellWrapper(command)) }
         if let detail { return "\(toolName) · \(runningCommandPreview(detail))" }
-        return "Running \(toolName)"
+        return String(format: UIString.sharedRunningTool.text(UILanguage.stored()), toolName)
     }
 
     public init(
@@ -2066,7 +2066,7 @@ public func runningActivity(for thread: ThreadItem) -> RunningActivity? {
         ? (extractLocalReviewURL(from: event.output) ?? connectionURL)
         : nil
     return RunningActivity(
-        toolName: event.name ?? "tool",
+        toolName: event.name ?? UIString.sharedTool.text(UILanguage.stored()),
         command: command,
         detail: detail,
         startedAt: startedAt,
@@ -2313,12 +2313,12 @@ public func critWaitRecoveryHint(in turn: TurnItem?) -> String? {
         }
     }
     guard hadCritWait else { return nil }
-    var hint = "The turn stopped while waiting for a crit review."
+    var hint = UIString.sharedCritStopped.text(UILanguage.stored())
     if let sessionID {
-        hint += " Run crit comments --session \(sessionID) to read the comments."
+        hint += String(format: UIString.sharedCritCommand.text(UILanguage.stored()), sessionID)
     }
     if let watchFile {
-        hint += " The final result is in \(watchFile)."
+        hint += String(format: UIString.sharedCritFile.text(UILanguage.stored()), watchFile)
     }
     return hint
 }
@@ -2582,7 +2582,7 @@ public func extractPendingPermissionRequests(from thread: ThreadItem) -> [Pendin
             provider: thread.provider,
             turnId: turn.id,
             requestId: requestId,
-            title: event.title ?? "Permission Request",
+            title: event.title ?? UIString.sharedPermissionRequest.text(UILanguage.stored()),
             options: event.options ?? [],
             commandCandidates: event.commandCandidates ?? []
         )

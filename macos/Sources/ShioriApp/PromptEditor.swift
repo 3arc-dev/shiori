@@ -12,6 +12,8 @@ enum PromptCompletionKey {
 
 struct PromptEditor: NSViewRepresentable {
     @AppStorage("fontSize") private var fontSize: Double = 13
+    @AppStorage(UILanguage.defaultsKey) private var languageRaw = UILanguage.system.rawValue
+    private var language: UILanguage { UILanguage(rawValue: languageRaw) ?? .system }
     @Binding var text: String
     var focusTrigger: Int
     var isEditable: Bool
@@ -37,7 +39,7 @@ struct PromptEditor: NSViewRepresentable {
         editor.isRichText = false
         editor.allowsUndo = true
         editor.drawsBackground = false
-        editor.setAccessibilityLabel("Message")
+        editor.setAccessibilityLabel(UIString.message.text(language))
         editor.delegate = context.coordinator
         editor.string = text
         editor.markdownFontSize = fontSize
@@ -64,6 +66,7 @@ struct PromptEditor: NSViewRepresentable {
     func updateNSView(_ scroll: NSScrollView, context: Context) {
         guard let editor = scroll.documentView as? PasteTextView else { return }
         let coordinator = context.coordinator
+        editor.setAccessibilityLabel(UIString.message.text(language))
         coordinator.parent = self
         if editor.markdownFontSize != CGFloat(fontSize) {
             editor.markdownFontSize = fontSize
@@ -390,6 +393,8 @@ func isLongPrompt(_ text: String) -> Bool {
 }
 
 struct PromptAttachmentsView: View {
+    @AppStorage(UILanguage.defaultsKey) private var languageRaw = UILanguage.system.rawValue
+    private var language: UILanguage { UILanguage(rawValue: languageRaw) ?? .system }
     var attachments: [PromptAttachment]
     var onRemove: ((Int) -> Void)? = nil
 
@@ -420,8 +425,8 @@ struct PromptAttachmentsView: View {
                                     .foregroundStyle(.white, .gray)
                             }
                             .buttonStyle(.plain)
-                            .help("Remove Attachment")
-                            .accessibilityLabel("Remove Attachment")
+                            .help(UIString.removeAttachment.text(language))
+                            .accessibilityLabel(Text(UIString.removeAttachment.text(language)))
                         }
                     }
             }
@@ -431,6 +436,8 @@ struct PromptAttachmentsView: View {
 }
 
 private struct AttachmentPreview: View {
+    @AppStorage(UILanguage.defaultsKey) private var languageRaw = UILanguage.system.rawValue
+    private var language: UILanguage { UILanguage(rawValue: languageRaw) ?? .system }
     let attachment: PromptAttachment
     @State private var isPresented = false
 
@@ -445,7 +452,7 @@ private struct AttachmentPreview: View {
                     .scaledToFill()
                     .frame(width: 84, height: 58)
                     .clipShape(RoundedRectangle(cornerRadius: 7))
-                    .accessibilityLabel("Enlarge Attached Image")
+                    .accessibilityLabel(Text(UIString.enlargeImage.text(language)))
             } else if let text = attachment.text {
                 let lineCount = text.trimmingCharacters(in: .newlines)
                     .split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).count
@@ -454,8 +461,8 @@ private struct AttachmentPreview: View {
                         .foregroundStyle(.secondary)
                     VStack(alignment: .leading, spacing: 3) {
                         Text(lineCount > 1
-                             ? "Pasted text · \(lineCount) lines"
-                             : "Pasted text · \(text.count) \(text.count == 1 ? "character" : "characters")")
+                             ? String(format: UIString.pastedLines.text(language), Int64(lineCount))
+                             : String(format: (text.count == 1 ? UIString.pastedCharacter : .pastedCharacters).text(language), Int64(text.count)))
                             .shioriFont(.caption)
                         Text(text.trimmingCharacters(in: .whitespacesAndNewlines))
                             .shioriFont(.caption)

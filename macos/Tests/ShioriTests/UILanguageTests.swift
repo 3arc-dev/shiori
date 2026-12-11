@@ -1,0 +1,44 @@
+import Foundation
+import ShioriShared
+import XCTest
+
+final class UILanguageTests: XCTestCase {
+    func testPersistence() throws {
+        let name = "UILanguageTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        XCTAssertEqual(UILanguage.stored(in: defaults), .system)
+        UILanguage.japanese.save(in: defaults)
+        XCTAssertEqual(UILanguage.stored(in: defaults), .japanese)
+        UILanguage.english.save(in: defaults)
+        XCTAssertEqual(UILanguage.stored(in: defaults), .english)
+    }
+
+    func testSystemResolution() {
+        XCTAssertEqual(UILanguage.system.resolved(preferredLanguages: ["fr-FR", "ja-JP"]), .japanese)
+        XCTAssertEqual(UILanguage.system.resolved(preferredLanguages: ["en-US", "ja-JP"]), .english)
+        XCTAssertEqual(UILanguage.system.resolved(preferredLanguages: ["fr-FR"]), .english)
+        XCTAssertEqual(UILanguage.japanese.resolved(preferredLanguages: ["en-US"]), .japanese)
+    }
+
+    func testEveryStringHasBothTranslations() {
+        for key in UIString.allCases {
+            XCTAssertFalse(key.text(.english).isEmpty, "Missing English: \(key)")
+            XCTAssertFalse(key.text(.japanese).isEmpty, "Missing Japanese: \(key)")
+        }
+    }
+
+    func testFormatPlaceholdersMatch() throws {
+        let regex = try NSRegularExpression(pattern: "%([0-9]+\\$)?(lld|ld|d|@|f)")
+        func placeholders(_ value: String) -> [String] {
+            let range = NSRange(value.startIndex..., in: value)
+            return regex.matches(in: value, range: range).compactMap {
+                Range($0.range, in: value).map { String(value[$0]) }
+            }.sorted()
+        }
+        for key in UIString.allCases {
+            XCTAssertEqual(placeholders(key.text(.english)), placeholders(key.text(.japanese)), "Mismatch: \(key)")
+        }
+    }
+
+}

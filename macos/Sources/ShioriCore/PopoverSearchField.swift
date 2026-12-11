@@ -79,6 +79,7 @@ public struct PopoverSearchField: NSViewRepresentable {
 
     public func updateNSView(_ nsView: FocusableSearchTextField, context: Context) {
         context.coordinator.parent = self
+        nsView.placeholderString = placeholder
         if text != context.coordinator.lastKnownText {
             context.coordinator.lastKnownText = text
             if let editor = nsView.currentEditor() as? NSTextView, editor.hasMarkedText() {

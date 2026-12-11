@@ -14,7 +14,7 @@ public struct ProviderDiagnostic: Decodable, Equatable, Identifiable, Sendable {
     public let error: String?
 
     public var id: String { provider }
-    public var displayError: String? { available ? nil : (error?.isEmpty == false ? error : "Unavailable") }
+    public var displayError: String? { available ? nil : (error?.isEmpty == false ? error : UIString.sharedUnavailable.text(UILanguage.stored())) }
     public var displayResolvedPath: String? {
         guard let resolvedPath, !resolvedPath.isEmpty, resolvedPath != path else { return nil }
         return resolvedPath
@@ -597,7 +597,7 @@ public actor APIClient {
         let res: MutationResult = try await callDecode(method: "projects.add", params: params)
         let list = try await listProjects()
         guard let item = list.first(where: { $0.id == res.id }) else {
-            throw APIError.invalidResponse("Couldn't retrieve the new project")
+            throw APIError.invalidResponse(UIString.sharedNewProjectError.text(UILanguage.stored()))
         }
         return item
     }
@@ -617,7 +617,7 @@ public actor APIClient {
         let res: MutationResult = try await callDecode(method: "projects.update", params: params)
         let list = try await listProjects()
         guard let item = list.first(where: { $0.id == res.id }) else {
-            throw APIError.invalidResponse("Couldn't retrieve the updated project")
+            throw APIError.invalidResponse(UIString.sharedUpdatedProjectError.text(UILanguage.stored()))
         }
         return item
     }
@@ -649,12 +649,12 @@ public actor APIClient {
         let id = nextID
         let payload: [String: Any] = ["v": 1, "id": id, "method": method, "params": params ?? [:]]
         let body = try JSONSerialization.data(withJSONObject: payload, options: .withoutEscapingSlashes)
-        guard body.count <= 1 << 20 else { throw APIError.transport("The request exceeds the 1 MiB limit") }
+        guard body.count <= 1 << 20 else { throw APIError.transport(UIString.sharedRequestTooLarge.text(UILanguage.stored())) }
         let frame = try await transport.send(requestBody: body)
         guard frame.count <= 64 << 20,
               let envelope = try? decoder.decode(RPCResponseEnvelope.self, from: frame),
               envelope.v == 1, envelope.id == id else {
-            throw APIError.invalidResponse("Invalid RPC response")
+            throw APIError.invalidResponse(UIString.sharedInvalidRPC.text(UILanguage.stored()))
         }
         if let error = envelope.error { throw APIError.rpc(code: error.code, message: error.message) }
         return frame

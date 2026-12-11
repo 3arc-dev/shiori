@@ -142,7 +142,7 @@ final class FilePreviewUITests: XCTestCase {
             XCTAssertEqual(source.string, markdown)
             XCTAssertEqual(source.highlightedLineRange, 2...2)
 
-            try click("Rendered", in: window)
+            try click(UIString.rendered.text(UILanguage.stored()), in: window)
             XCTAssertNil(codeView(in: window))
             XCTAssertTrue(descendants(of: LinkTextView.self, in: window.contentView).contains { $0.string.contains("Nested") })
         }
@@ -167,7 +167,7 @@ final class FilePreviewUITests: XCTestCase {
                                                        timestamp: 0, windowNumber: window.windowNumber, context: nil,
                                                        eventNumber: 0, clickCount: 1, pressure: 1))
             let menu = try XCTUnwrap(view.menu(for: event))
-            XCTAssertEqual(menu.items.map(\.title), ["Open in Browser", "Copy Link"])
+            XCTAssertEqual(menu.items.map(\.title), [UIString.openBrowser.text(UILanguage.stored()), UIString.copyLink.text(UILanguage.stored())])
         }
     }
 
@@ -199,9 +199,9 @@ final class FilePreviewUITests: XCTestCase {
             XCTAssertEqual(revealed, [app.path, app.path])
             XCTAssertTrue(previews.isEmpty)
             XCTAssertEqual(view.linkMenu(for: pdf, at: .zero).items.map(\.title), [
-                "Open in Default App", "Show in Finder", "Copy Link",
+                UIString.openDefault.text(UILanguage.stored()), UIString.showFinder.text(UILanguage.stored()), UIString.copyLink.text(UILanguage.stored()),
             ])
-            XCTAssertEqual(view.linkMenu(for: app, at: .zero).items.map(\.title), ["Show in Finder", "Copy Link"])
+            XCTAssertEqual(view.linkMenu(for: app, at: .zero).items.map(\.title), [UIString.showFinder.text(UILanguage.stored()), UIString.copyLink.text(UILanguage.stored())])
         }
     }
 

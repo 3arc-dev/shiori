@@ -1018,6 +1018,7 @@ final class LinkTextView: NSTextView {
     func linkMenu(for url: URL, at rect: NSRect, lineRange: ClosedRange<Int>? = nil) -> NSMenu {
         let target = Link(url: url, rect: rect, lineRange: lineRange)
         let menu = NSMenu()
+        let language = UILanguage.stored()
 
         func addItem(_ title: String, action: Selector) {
             let item = NSMenuItem(title: title, action: action, keyEquivalent: "")
@@ -1029,19 +1030,19 @@ final class LinkTextView: NSTextView {
         if url.isFileURL {
             let kind = classifyFileForPreview(url)
             if kind.opensInRightPane {
-                addItem("Preview", action: #selector(previewLink(_:)))
+                addItem(UIString.preview.text(language), action: #selector(previewLink(_:)))
             }
             switch kind {
             case .image, .text, .openExternally:
-                addItem("Open in Default App", action: #selector(openLink(_:)))
+                addItem(UIString.openDefault.text(language), action: #selector(openLink(_:)))
             case .error, .revealInFinder:
                 break
             }
-            addItem("Show in Finder", action: #selector(revealLink(_:)))
+            addItem(UIString.showFinder.text(language), action: #selector(revealLink(_:)))
         } else {
-            addItem("Open in Browser", action: #selector(openLink(_:)))
+            addItem(UIString.openBrowser.text(language), action: #selector(openLink(_:)))
         }
-        addItem("Copy Link", action: #selector(copyMarkdownLink(_:)))
+        addItem(UIString.copyLink.text(language), action: #selector(copyMarkdownLink(_:)))
         return menu
     }
 
@@ -1063,7 +1064,7 @@ final class LinkTextView: NSTextView {
     @objc private func revealLink(_ item: NSMenuItem) {
         guard let target = item.representedObject as? Link else { return }
         guard FileManager.default.fileExists(atPath: target.url.path) else {
-            showFilePopover("File not found", at: target.rect, onHover: false)
+            showFilePopover(UIString.fileNotFound.text(UILanguage.stored()), at: target.rect, onHover: false)
             return
         }
         revealFileInFinder(target.url)
@@ -1114,6 +1115,8 @@ struct FileLinkPreviewPane: View {
 }
 
 private struct FileLinkPreviewRequest: View {
+    @AppStorage(UILanguage.defaultsKey) private var languageRaw = UILanguage.system.rawValue
+    private var language: UILanguage { UILanguage(rawValue: languageRaw) ?? .system }
     private enum Content {
         case image(NSImage)
         case text(LoadedPreviewText, isMarkdown: Bool)
@@ -1147,8 +1150,8 @@ private struct FileLinkPreviewRequest: View {
                 if case .text(let loaded, let isMarkdown) = content {
                     if isMarkdown {
                         Picker("Markdown", selection: $showSource) {
-                            Text("Rendered").tag(false)
-                            Text("Source").tag(true)
+                            Text(UIString.rendered.text(language)).tag(false)
+                            Text(UIString.source.text(language)).tag(true)
                         }
                         .labelsHidden()
                         .pickerStyle(.segmented)
@@ -1159,10 +1162,10 @@ private struct FileLinkPreviewRequest: View {
                         copyToPasteboard(loaded.text)
                         copied = true
                     } label: {
-                        Label(copied ? "Copied" : "Copy Text", systemImage: copied ? "checkmark" : "doc.on.doc")
+                        Label(copied ? UIString.copied.text(language) : UIString.copyText.text(language), systemImage: copied ? "checkmark" : "doc.on.doc")
                             .labelStyle(.iconOnly)
                     }
-                    .help(copied ? "Copied" : "Copy Text")
+                    .help(copied ? UIString.copied.text(language) : UIString.copyText.text(language))
                     .task(id: copied) {
                         guard copied else { return }
                         try? await Task.sleep(for: .seconds(1.5))
@@ -1177,13 +1180,13 @@ private struct FileLinkPreviewRequest: View {
                 Button {
                     NSWorkspace.shared.activateFileViewerSelecting([target.url])
                 } label: {
-                    Label("Show in Finder", systemImage: "folder").labelStyle(.iconOnly)
+                    Label(UIString.showFinder.text(language), systemImage: "folder").labelStyle(.iconOnly)
                 }
-                .help("Show in Finder")
+                .help(UIString.showFinder.text(language))
                 Button(action: onClose) {
-                    Label("Close Preview", systemImage: "xmark").labelStyle(.iconOnly)
+                    Label(UIString.closePreview.text(language), systemImage: "xmark").labelStyle(.iconOnly)
                 }
-                .help("Close Preview")
+                .help(UIString.closePreview.text(language))
             }
             .buttonStyle(.borderless)
             .padding(.horizontal, 12)
@@ -1193,6 +1196,9 @@ private struct FileLinkPreviewRequest: View {
             Divider()
             previewBody
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .onChange(of: languageRaw) {
+            if case .error = content { content = Self.loadContent(from: target.url) }
         }
         .onChange(of: target.id) {
             showSource = target.lineRange != nil
@@ -1204,9 +1210,9 @@ private struct FileLinkPreviewRequest: View {
         Button {
             NSWorkspace.shared.open(target.url)
         } label: {
-            Label("Open in Default App", systemImage: "arrow.up.forward.app").labelStyle(.iconOnly)
+            Label(UIString.openDefault.text(language), systemImage: "arrow.up.forward.app").labelStyle(.iconOnly)
         }
-        .help("Open in Default App")
+        .help(UIString.openDefault.text(language))
     }
 
     @ViewBuilder
@@ -1220,10 +1226,10 @@ private struct FileLinkPreviewRequest: View {
             VStack(spacing: 0) {
                 if loaded.isTruncated {
                     HStack {
-                        Text("Showing the first 1 MB")
+                        Text(UIString.firstMB.text(language))
                             .foregroundStyle(.secondary)
                         Spacer()
-                        Button("Open in Default App") { NSWorkspace.shared.open(target.url) }
+                        Button(UIString.openDefault.text(language)) { NSWorkspace.shared.open(target.url) }
                             .buttonStyle(.borderless)
                     }
                     .shioriFont(.caption)
@@ -1247,6 +1253,7 @@ private struct FileLinkPreviewRequest: View {
     }
 
     private static func loadContent(from url: URL) -> Content {
+        let language = UILanguage.stored()
         let isMarkdown: Bool
         switch classifyFileForPreview(url) {
         case .error(let message):
@@ -1255,12 +1262,12 @@ private struct FileLinkPreviewRequest: View {
             if let image = NSImage(contentsOf: url.resolvingSymlinksInPath()) {
                 return .image(image)
             }
-            guard isSVG else { return .error("Couldn't read the image") }
+            guard isSVG else { return .error(UIString.imageUnreadable.text(language)) }
             isMarkdown = false
         case .text(let markdown):
             isMarkdown = markdown
         case .openExternally, .revealInFinder:
-            return .error("This file can't be previewed")
+            return .error(UIString.previewUnsupported.text(language))
         }
         switch loadPreviewText(from: url) {
         case .success(let loaded): return .text(loaded, isMarkdown: isMarkdown)
@@ -1479,6 +1486,8 @@ final class CodePreviewTextView: NSTextView {
 }
 
 private struct WebLinkPreview: View {
+    @AppStorage(UILanguage.defaultsKey) private var languageRaw = UILanguage.system.rawValue
+    private var language: UILanguage { UILanguage(rawValue: languageRaw) ?? .system }
     let url: URL
     @State private var metadata: LPLinkMetadata?
     @State private var failed = false
@@ -1488,7 +1497,7 @@ private struct WebLinkPreview: View {
             if let metadata {
                 WebLinkCard(metadata: metadata).frame(width: 320, height: 140)
             } else {
-                Text(failed ? "Couldn't load preview" : "Loading preview…")
+                Text(failed ? UIString.previewFailed.text(language) : UIString.previewLoading.text(language))
             }
             Text(url.absoluteString)
                 .font(.caption)

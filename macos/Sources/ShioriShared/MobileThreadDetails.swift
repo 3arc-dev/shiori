@@ -25,9 +25,9 @@ public extension Collection where Element == MobileAttachment {
         let texts = textCount
         let others = count - images - texts
         var parts: [String] = []
-        if images > 0 { parts.append(images == 1 ? "1 image" : "\(images) images") }
-        if texts > 0 { parts.append(texts == 1 ? "1 text attachment" : "\(texts) text attachments") }
-        if others > 0 { parts.append(others == 1 ? "1 attachment" : "\(others) attachments") }
+        if images > 0 { parts.append(images == 1 ? UIString.sharedOneImage.text(UILanguage.stored()) : String(format: UIString.sharedImages.text(UILanguage.stored()), Int64(images))) }
+        if texts > 0 { parts.append(texts == 1 ? UIString.sharedOneTextAttachment.text(UILanguage.stored()) : String(format: UIString.sharedTextAttachments.text(UILanguage.stored()), Int64(texts))) }
+        if others > 0 { parts.append(others == 1 ? UIString.sharedOneAttachment.text(UILanguage.stored()) : String(format: UIString.sharedAttachments.text(UILanguage.stored()), Int64(others))) }
         return parts.joined(separator: ", ")
     }
 
