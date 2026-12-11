@@ -208,12 +208,13 @@ func (c *commandLine) list(opts options) error {
 	} else {
 		threads = slices.DeleteFunc(threads, archived)
 	}
+	matcher := state.NewProjectMatcher(projects)
 	if opts.has("project") {
 		project, err := state.ResolveProject(projects, opts.get("project"))
 		if err != nil {
 			return err
 		}
-		threads = slices.DeleteFunc(threads, func(t domain.Thread) bool { return t.Cwd != project.Cwd })
+		threads = slices.DeleteFunc(threads, func(t domain.Thread) bool { ref := matcher.Find(t.Cwd); return ref == nil || ref.ID != project.ID })
 	}
 	if opts.has("cwd") {
 		dir, err := filepath.Abs(opts.get("cwd"))
@@ -224,19 +225,13 @@ func (c *commandLine) list(opts options) error {
 	}
 	asJSON := opts.flag("json")
 	if asJSON {
-		byCwd := map[string]domain.ProjectRef{}
-		for _, project := range projects {
-			byCwd[project.Cwd] = domain.ProjectRef{ID: project.ID, Name: project.Name}
-		}
 		items := make([]listItem, 0, len(threads))
 		for _, t := range threads {
 			item := listItem{ID: t.ID, ShortID: t.ShortID, Status: t.Status, Provider: t.Provider, Title: t.Title, Cwd: t.Cwd, UpdatedAt: t.UpdatedAt,
 				ErrorKind: t.ErrorKind, Error: t.Error, ErrorResetAt: t.ErrorResetAt,
 				OwnerMachineID: t.OwnerMachineID, ReadOnly: t.ReadOnly, ArchiveExpired: t.ArchiveExpired,
 				HandoffFrom: t.HandoffFrom, HandoffTo: t.HandoffTo, SubagentFrom: t.SubagentFrom, SubagentTo: t.SubagentTo, CrashRecovery: t.CrashRecovery}
-			if project, ok := byCwd[t.Cwd]; ok {
-				item.Project = &project
-			}
+			item.Project = matcher.Find(t.Cwd)
 			if len(t.Turns) > 0 {
 				item.LastTurnStatus = &t.Turns[len(t.Turns)-1].Status
 			}

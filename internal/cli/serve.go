@@ -565,10 +565,11 @@ func (c *commandLine) readMethods(ui *app.UI, warn func(error)) socketapi.Method
 				if err != nil {
 					return err
 				}
+				matcher := state.NewProjectMatcher(projects)
 				for _, t := range threads {
 					item := listItem{ID: t.ID, ShortID: t.ShortID, Status: t.Status, Provider: t.Provider, Title: t.Title, Cwd: t.Cwd, UpdatedAt: t.UpdatedAt,
 						ErrorKind: t.ErrorKind, Error: t.Error, ErrorResetAt: t.ErrorResetAt,
-						OwnerMachineID: t.OwnerMachineID, ReadOnly: t.ReadOnly, ArchiveExpired: t.ArchiveExpired, Project: findProject(projects, t.Cwd),
+						OwnerMachineID: t.OwnerMachineID, ReadOnly: t.ReadOnly, ArchiveExpired: t.ArchiveExpired, Project: matcher.Find(t.Cwd),
 						HandoffFrom: t.HandoffFrom, HandoffTo: t.HandoffTo, SubagentFrom: t.SubagentFrom, SubagentTo: t.SubagentTo, QueuedCount: len(t.QueuedMessages),
 						CrashRecovery: t.CrashRecovery}
 					entry := summary{listItem: item, executionInfo: executionFor(t, active, ui != nil, c.daemonMode), ArchivedAt: t.ArchivedAt}
@@ -639,7 +640,7 @@ func (c *commandLine) readMethods(ui *app.UI, warn func(error)) socketapi.Method
 				active = ui.ActiveTurns()
 			}
 			detail.executionInfo = executionFor(detail.Thread, active, ui != nil, c.daemonMode)
-			detail.Project = findProject(projects, detail.Cwd)
+			detail.Project = state.NewProjectMatcher(projects).Find(detail.Cwd)
 			if turn := runningTurn(detail.Thread); turn != nil {
 				detail.ThinkingSince = turn.ThinkingSince
 			}
@@ -665,15 +666,6 @@ func (c *commandLine) readMethods(ui *app.UI, warn func(error)) socketapi.Method
 			return app.ListSkills(p.Provider, p.Cwd, p.AdditionalDirs), nil
 		}),
 	}
-}
-
-func findProject(projects []domain.Project, cwd string) *domain.ProjectRef {
-	for _, project := range projects {
-		if cwd == project.Cwd {
-			return &domain.ProjectRef{ID: project.ID, Name: project.Name}
-		}
-	}
-	return nil
 }
 
 type handoffParams struct {

@@ -494,7 +494,9 @@ final class AppStore {
 
         for family in families {
             let thread = family.thread
-            let norm = thread.normalizedCwd
+            let norm = thread.project.flatMap { ref in
+                projects.first(where: { $0.id == ref.id }).map { normalizeDirectoryPath($0.cwd) }
+            } ?? thread.normalizedCwd
             if map[norm] == nil {
                 map[norm] = []
                 rawCwdByNorm[norm] = thread.cwd

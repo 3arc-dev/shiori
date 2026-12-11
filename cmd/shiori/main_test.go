@@ -1193,6 +1193,64 @@ func TestVersionFlagPrintsBuildVersion(t *testing.T) {
 	}
 }
 
+func TestWorktreeProjectGrouping(t *testing.T) {
+	f := newFixture(t)
+	repo := filepath.Join(f.root, "repo")
+	worktree := filepath.Join(f.root, "worktree")
+	git := func(args ...string) {
+		t.Helper()
+		cmd := exec.Command("git", args...)
+		if output, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v: %s", args, err, output)
+		}
+	}
+	git("init", repo)
+	git("-C", repo, "-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "--allow-empty", "-m", "Initial")
+	git("-C", repo, "remote", "add", "origin", "https://github.com/example/project.git")
+	git("-C", repo, "worktree", "add", "-b", "test-worktree", worktree)
+	old := strings.TrimPrefix(strings.TrimSpace(string(f.call("draft", "--provider", "codex", "--cwd", worktree, "existing"))), "shiori://thread/")
+	f.call("projects", "add", "--name", "Project", "--cwd", repo)
+	newID := strings.TrimPrefix(strings.TrimSpace(string(f.call("draft", "--provider", "codex", "--cwd", worktree, "new"))), "shiori://thread/")
+	var items []struct {
+		ID      string             `json:"id"`
+		Project *domain.ProjectRef `json:"project"`
+	}
+	if err := json.Unmarshal(f.call("list", "--project", "Project", "--json"), &items); err != nil {
+		t.Fatal(err)
+	}
+	if len(items) != 2 {
+		t.Fatalf("expected both worktree drafts, got %+v", items)
+	}
+	for _, item := range items {
+		if (item.ID != old && item.ID != newID) || item.Project == nil || item.Project.Name != "Project" {
+			t.Fatalf("unexpected project assignment: %+v", item)
+		}
+	}
+	store, err := state.Open(filepath.Join(f.root, "state"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Read(func(tx *state.Tx) error {
+		if tx.ThreadRepoKey(old) != "" || tx.ThreadRepoKey(newID) != "example/project" {
+			t.Fatalf("unexpected repo keys: old=%q new=%q", tx.ThreadRepoKey(old), tx.ThreadRepoKey(newID))
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	socket, _, _ := f.ui()
+	items = nil
+	socket.call("threads.list", nil, "", &items)
+	if len(items) != 2 {
+		t.Fatalf("serve returned %d threads", len(items))
+	}
+	for _, item := range items {
+		if item.Project == nil || item.Project.Name != "Project" {
+			t.Fatalf("serve did not resolve project: %+v", item)
+		}
+	}
+}
+
 func TestListFiltersCwdProjectAndArchived(t *testing.T) {
 	f := newFixture(t)
 	cwdA := filepath.Join(f.root, "proj-a")
