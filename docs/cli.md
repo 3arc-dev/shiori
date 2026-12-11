@@ -38,9 +38,19 @@ printf '%s\n' 'Summarize the build instructions.' | shiori run --project demo --
 | `serve [--exit-on-stdin-close]` | Start a read-only local Unix-socket service. |
 | `daemon [install\|uninstall\|start\|stop\|restart\|status]` | Manage the optional daemon using launchd on macOS or systemd --user on Linux. |
 | `remote pair`, `remote devices`, `remote revoke DEVICE_ID` | Pair, list, or revoke [remote devices](iphone.md). |
+| `remote targets [--json]`, `remote targets pair NAME`, `remote targets remove NAME` | Manage locally paired gateway targets. |
+| `remote projects --target NAME [--json]` | List projects registered on a target. |
+| `remote run --target NAME --project NAME_OR_ID [options] "prompt"` | Start a target-owned session. |
+| `remote show --target NAME THREAD_ID`, `remote answer --target NAME THREAD_ID REQUEST_ID OPTION_ID` | Inspect a target thread or answer an approval. |
 | `migrate --from OLD_ROOT --to NEW_ROOT [--json]` | Migrate legacy TypeScript state from a backup. |
 
 For thread arguments, use the full ID or a unique UUID prefix of at least two characters, optionally prefixed with `#`. Quote the `#` form in the shell. `list --json` includes `shortId`, project information, timestamps, last turn status, and subsession links.
+
+## Remote targets
+
+On the target, enable remote access and obtain a short-lived pairing URI with `shiori remote pair | cat`. Transfer the URI securely and supply it on standard input to `shiori remote targets pair NAME`; avoid placing it in shell history. The client pins the URI's CA before sending the code. Target records and device tokens remain under `local/`, outside history sync. Removing a local target does not revoke the device on the target: use `shiori remote revoke DEVICE_ID` there.
+
+Choose a target and one of its registered projects with `shiori remote projects --target NAME`. Use `shiori remote run --target NAME --project PROJECT --provider codex "prompt"` to create and send a draft on that target. `--model`, `--effort`, and `--permission-mode` are optional; target-side project and permission checks still apply. The command prints the target and project before sending, and returns machine and thread IDs. `remote show` returns the mobile thread detail as JSON, including status, recent messages and approval information. For a lost send or approval reply, inspect the thread before deciding what to do; the client does not retry either operation.
 
 ## Provider diagnostics
 

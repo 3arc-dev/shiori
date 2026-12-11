@@ -696,6 +696,7 @@ type draftParams struct {
 	PreserveAttachments     bool         `json:"preserveAttachments,omitempty"`
 	ID                      string       `json:"id"`
 	ProjectID               string       `json:"projectId"`
+	PermissionMode          string       `json:"permissionMode,omitempty"`
 	Cwd                     string       `json:"cwd"`
 	Draft                   *socketDraft `json:"draft"`
 }
@@ -720,7 +721,7 @@ func (c *commandLine) draftMethod(ui *app.UI, existing bool, remoteOnly ...bool)
 		if !domain.ValidModelJSON(p.Draft.Model) || !domain.ValidEffortJSON(p.Draft.Effort) {
 			return nil, domain.Invalid("Invalid model or effort")
 		}
-		baseInput := state.DraftInput{ID: p.ID, Cwd: p.Cwd, Fast: p.Draft.Fast,
+		baseInput := state.DraftInput{ID: p.ID, Cwd: p.Cwd, Fast: p.Draft.Fast, PermissionMode: p.PermissionMode,
 			Draft: domain.Draft{Provider: p.Draft.Provider, Prompt: p.Draft.Prompt, Attachments: p.Draft.Attachments, Model: domain.StringValue(p.Draft.Model), Effort: p.Draft.Effort}}
 		if existing && baseInput.Fast == nil {
 			fast := false

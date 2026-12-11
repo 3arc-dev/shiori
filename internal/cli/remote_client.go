@@ -1,0 +1,248 @@
+package cli
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"strings"
+
+	"github.com/3arc-dev/shiori/internal/domain"
+	"github.com/3arc-dev/shiori/internal/remote"
+	"github.com/3arc-dev/shiori/internal/state"
+)
+
+func (c *commandLine) remoteClientCommand(command string, args []string) error {
+	root, err := state.DefaultRoot()
+	if err != nil {
+		return err
+	}
+	if command == "targets" {
+		return c.remoteTargets(root, args)
+	}
+	opts, err := parse(args, "target project provider model effort permission-mode", "json")
+	if err != nil {
+		return err
+	}
+	if opts.help {
+		usage := map[string]string{
+			"projects": "shiori remote projects --target NAME [--json]",
+			"run":      "shiori remote run --target NAME --project NAME|ID [--provider PROVIDER] [--model MODEL] [--effort EFFORT] [--permission-mode MODE] \"prompt\"",
+			"show":     "shiori remote show --target NAME THREAD_ID",
+			"answer":   "shiori remote answer --target NAME THREAD_ID REQUEST_ID OPTION_ID",
+		}
+		_, err = fmt.Fprintf(c.out, "Usage: %s\n", usage[command])
+		return err
+	}
+	if opts.get("target") == "" {
+		return errors.New("--target is required")
+	}
+	target, err := remote.LoadTarget(root, opts.get("target"))
+	if err != nil {
+		return err
+	}
+	client := remote.NewClient(target)
+	switch command {
+	case "projects":
+		if len(opts.args) != 0 {
+			return errors.New("unexpected arguments")
+		}
+		var projects []domain.Project
+		if err = client.RPC(c.ctx, "projects.list", struct{}{}, &projects); err != nil {
+			return err
+		}
+		if opts.flag("json") {
+			return json.NewEncoder(c.out).Encode(projects)
+		}
+		for _, p := range projects {
+			fmt.Fprintf(c.out, "%s\t%s\t%s\n", p.ID, p.Name, p.Cwd)
+		}
+		return nil
+	case "run":
+		if opts.get("project") == "" || len(opts.args) != 1 {
+			return errors.New("--project and one prompt are required")
+		}
+		prompt := opts.args[0]
+		if prompt == "-" {
+			b, e := io.ReadAll(io.LimitReader(c.in, 1<<20))
+			if e != nil {
+				return e
+			}
+			prompt = string(b)
+		}
+		if strings.TrimSpace(prompt) == "" {
+			return errors.New("prompt is required")
+		}
+		var projects []domain.Project
+		if err = client.RPC(c.ctx, "projects.list", struct{}{}, &projects); err != nil {
+			return err
+		}
+		var matches []domain.Project
+		for _, p := range projects {
+			if p.ID == opts.get("project") || p.Name == opts.get("project") {
+				matches = append(matches, p)
+			}
+		}
+		if len(matches) != 1 {
+			return errors.New("target project not found or ambiguous")
+		}
+		p := matches[0]
+		provider := opts.get("provider")
+		if provider == "" {
+			provider = "codex"
+		}
+		draft := map[string]any{"provider": provider, "prompt": prompt}
+		if opts.has("model") {
+			draft["model"] = opts.get("model")
+		}
+		if opts.has("effort") {
+			draft["effort"] = opts.get("effort")
+		}
+		params := map[string]any{"projectId": p.ID, "draft": draft}
+		if opts.has("permission-mode") {
+			params["permissionMode"] = opts.get("permission-mode")
+		}
+		var status struct {
+			MachineID string `json:"machineId"`
+		}
+		if err = client.RPC(c.ctx, "app.status", struct{}{}, &status); err != nil {
+			return err
+		}
+		if status.MachineID == "" {
+			return errors.New("target did not return a machine ID")
+		}
+		if _, err = fmt.Fprintf(c.stderr, "Target: %s (%s); project: %s (%s)\n", target.Name, status.MachineID, p.Name, p.ID); err != nil {
+			return fmt.Errorf("display target and project: %w", err)
+		}
+		var created mutationResult
+		if err = client.RPC(c.ctx, "threads.createDraft", params, &created); err != nil {
+			return fmt.Errorf("create draft: %w", err)
+		}
+		if created.ID == "" || created.DraftGeneration == 0 {
+			return errors.New("invalid draft response")
+		}
+		if _, err = fmt.Fprintf(c.stderr, "Thread: %s\n", created.ID); err != nil {
+			return fmt.Errorf("display thread %s on target %s before sending: %w", created.ID, status.MachineID, err)
+		}
+		var sent mutationResult
+		if err = client.RPC(c.ctx, "threads.send", map[string]any{"id": created.ID, "draftGeneration": created.DraftGeneration}, &sent); err != nil {
+			return fmt.Errorf("send failed or response lost: %w; inspect thread %s on target %s before deciding whether to retry", err, created.ID, target.Name)
+		}
+		if err = json.NewEncoder(c.out).Encode(map[string]string{"machineId": status.MachineID, "threadId": created.ID}); err != nil {
+			return fmt.Errorf("send succeeded, but could not write result; inspect thread %s on target machine %s: %w", created.ID, status.MachineID, err)
+		}
+		return nil
+	case "show":
+		if len(opts.args) != 1 {
+			return errors.New("thread ID is required")
+		}
+		var detail json.RawMessage
+		if err = client.RPC(c.ctx, "threads.getMobile", map[string]string{"id": opts.args[0]}, &detail); err != nil {
+			return err
+		}
+		_, err = fmt.Fprintln(c.out, string(detail))
+		return err
+	case "answer":
+		if len(opts.args) != 3 {
+			return errors.New("thread ID, request ID and option ID are required")
+		}
+		var detail struct {
+			ID    string `json:"id"`
+			Turns []struct {
+				ID string `json:"id"`
+			} `json:"turns"`
+		}
+		if err = client.RPC(c.ctx, "threads.getMobile", map[string]string{"id": opts.args[0]}, &detail); err != nil {
+			return err
+		}
+		if len(detail.Turns) == 0 {
+			return errors.New("thread has no active turn")
+		}
+		var result mutationResult
+		err = client.RPC(c.ctx, "threads.answerPermission", map[string]string{"id": detail.ID, "turnId": detail.Turns[len(detail.Turns)-1].ID, "requestId": opts.args[1], "optionId": opts.args[2]}, &result)
+		if err != nil {
+			return fmt.Errorf("approval response failed or reply lost: %w; inspect thread %s before deciding whether to retry", err, detail.ID)
+		}
+		return json.NewEncoder(c.out).Encode(result)
+	}
+	return errors.New("unknown remote command")
+}
+func (c *commandLine) remoteTargets(root string, args []string) error {
+	if len(args) > 0 && (args[0] == "pair" || args[0] == "remove") {
+		opts, err := parse(args[1:], "", "")
+		if err != nil {
+			return err
+		}
+		if opts.help {
+			usage := "Usage: shiori remote targets " + args[0] + " NAME"
+			if args[0] == "pair" {
+				usage += " (read pairing URI from stdin)"
+			}
+			_, err = fmt.Fprintln(c.out, usage)
+			return err
+		}
+	}
+	if len(args) > 0 && args[0] == "pair" {
+		if len(args) != 2 {
+			return errors.New("usage: remote targets pair NAME (read pairing URI from stdin)")
+		}
+		if _, err := remote.LoadTarget(root, args[1]); err == nil {
+			return errors.New("target already exists; remove it first")
+		} else if !strings.HasPrefix(err.Error(), "unknown target ") {
+			return err
+		}
+		b, err := io.ReadAll(io.LimitReader(c.in, 2049))
+		if err != nil {
+			return err
+		}
+		offer, code, err := remote.ParseOffer(string(b))
+		if err != nil {
+			return err
+		}
+		target, err := remote.NewClient(offer).Pair(c.ctx, code, args[1])
+		if err != nil {
+			return err
+		}
+		if err = remote.SaveTarget(root, target); err != nil {
+			return fmt.Errorf("could not save target; revoke device %s on target: %w", target.DeviceID, err)
+		}
+		_, err = fmt.Fprintf(c.out, "Paired target %s (device %s)\n", target.Name, target.DeviceID)
+		return err
+	}
+	if len(args) > 0 && args[0] == "remove" {
+		if len(args) != 2 {
+			return errors.New("usage: remote targets remove NAME")
+		}
+		if err := remote.RemoveTarget(root, args[1]); err != nil {
+			if errors.Is(err, os.ErrNotExist) {
+				return fmt.Errorf("unknown target %q", args[1])
+			}
+			return err
+		}
+		_, err := fmt.Fprintf(c.out, "Removed target %s; revoke its device on the target if needed\n", args[1])
+		return err
+	}
+	opts, err := parse(args, "", "json")
+	if err != nil {
+		return err
+	}
+	if opts.help {
+		_, err = fmt.Fprintln(c.out, "Usage: shiori remote targets [--json] | pair NAME | remove NAME")
+		return err
+	}
+	if len(opts.args) > 0 {
+		return errors.New("unknown targets operation")
+	}
+	targets, err := remote.ListTargets(root)
+	if err != nil {
+		return err
+	}
+	if opts.flag("json") {
+		return json.NewEncoder(c.out).Encode(targets)
+	}
+	for _, t := range targets {
+		fmt.Fprintf(c.out, "%s\t%s\t%s\n", t.Name, t.URL, t.DeviceID)
+	}
+	return nil
+}
