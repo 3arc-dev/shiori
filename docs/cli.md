@@ -48,6 +48,12 @@ For thread arguments, use the full ID or a unique UUID prefix of at least two ch
 - `--model MODEL` selects the model. Pi uses `provider/model`. Codex and Claude use their CLI default when no model is set. A resumed thread retains its saved model selection.
 - `--effort low|medium|high|xhigh|max` sets reasoning effort where supported. Codex maps `max` to `xhigh`.
 - `--fast` and `--no-fast` set Codex Fast mode.
+- `--permission-mode MODE` selects the same mode as the Mac app. Omit it to keep the provider default for a new thread or the saved mode for an existing thread. `inherit` uses the provider's own settings. The other modes are:
+  - Cursor: `cursor_ask` (ask mode), `cursor_plan` (plan mode), `cursor_sandbox` (force with sandbox enabled), `cursor_force` (force).
+  - Codex: `sandbox_read_only`, `sandbox_workspace_write`, `sandbox_danger_full_access`.
+  - Pi: `tools_read_only`.
+  - Claude: `claude_plan`, `claude_accept_edits`, `claude_auto`, `claude_dont_ask`, `claude_bypass`.
+  - Antigravity: `agy_plan`, `agy_accept_edits`, `agy_auto`, `allow_all`, `agy_turbo`.
 - `--cwd DIR` sets the working directory. Repeat `--additional-dir DIR` or `--add-dir DIR` to include additional directories.
 - `--thread ID` continues an existing thread or saves a draft for it.
 
@@ -63,6 +69,8 @@ Omit the prompt or use `-` to read it from stdin. Codex, Pi, Claude, and Cursor 
 ## Output and approvals
 
 Successful foreground runs return exit code 0. Without `--json`, the last reply goes to stdout and the thread ID to stderr. Failure, cancellation, or timeout returns a nonzero exit code. Use `--json` for structured state, including error information. During a wait, a heartbeat goes to stderr every 15 seconds by default. Set `SHIORI_HEARTBEAT_MS` to change the interval or to `0` to suppress it. Completion records are appended to `events/completions.jsonl` under the state directory.
+
+A Cursor run is recorded as a sandbox error when it reports a rejected tool, no other tool result, and no answer. A rejection alongside an answer or another tool result does not by itself determine the outcome.
 
 For an Antigravity approval, use `shiori show ID --json` to find the pending request and available option IDs. Pass the chosen option to `shiori answer ID REQUEST_ID OPTION_ID`. For Codex Computer Use approvals, the options are `accept` and `decline`. An app approval applies to the same server and app for that turn. Sensitive follow-up operations can require their own approvals. See [permissions](configuration.md#permissions) for the optional Codex Computer Use environment setting.
 

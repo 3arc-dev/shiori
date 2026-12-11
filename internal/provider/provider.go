@@ -203,8 +203,10 @@ type ParsedEvent struct {
 }
 
 type Result struct {
-	Events    []ParsedEvent
-	SessionID *string
+	Events                []ParsedEvent
+	SessionID             *string
+	CursorRejected        bool
+	CursorOtherToolResult bool
 }
 
 type Parser struct {
@@ -793,8 +795,14 @@ func (p *Parser) parseCursor(value map[string]any, line string) Result {
 			if res := record(output); res != nil && (res["error"] != nil || res["rejected"] != nil) {
 				status = "failed"
 			}
+			if res := record(output); res != nil && res["rejected"] != nil {
+				result.CursorRejected = true
+			} else {
+				result.CursorOtherToolResult = true
+			}
 		case "failed", "error":
 			status = "failed"
+			result.CursorOtherToolResult = true
 		}
 		result.Events = tool(key, name, input, output, status)
 		return result

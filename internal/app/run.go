@@ -107,6 +107,7 @@ func executeJSONL(ctx context.Context, store *state.Store, started state.Started
 	var lastError string
 	var lastErrorKey string
 	var hasTurnError bool
+	var cursorRejected, cursorOtherToolResult, cursorText bool
 	var pendingSession *string
 	var saveErr error
 	flush := func(end *state.End) error {
@@ -175,7 +176,12 @@ readOutput:
 				continue
 			}
 			result := parser.Parse(line)
+			cursorRejected = cursorRejected || result.CursorRejected
+			cursorOtherToolResult = cursorOtherToolResult || result.CursorOtherToolResult
 			for _, item := range result.Events {
+				if item.Value["type"] == "text" && strings.TrimSpace(fmt.Sprint(item.Value["text"])) != "" {
+					cursorText = true
+				}
 				key := item.Key
 				if message, ok := item.Value["message"].(string); ok && item.Value["type"] == "error" {
 					if key == "" {
@@ -243,6 +249,12 @@ readOutput:
 		end.Status, threadStatus = "stopped", "stopped"
 		end.ExitCode = 1
 		end.ErrorKind = domain.ErrorKindCanceled
+	case t.Provider == "cursor" && cursorRejected && !cursorOtherToolResult && !cursorText && commandErr == nil && !hasTurnError:
+		msg := "Cursor tool permission denied; no tool completed and no answer was produced"
+		classified := provider.ClassifyError(provider.ClassifyInput{Provider: t.Provider, ExitCode: 1, EventError: msg})
+		end.Status, threadStatus, end.ExitCode = "error", "error", 1
+		end.ErrorKind, end.Error = classified.Kind, &msg
+		buffer.add("", buildErrorEvent(classified))
 	case commandErr != nil || hasTurnError:
 		exitCode := provider.ExtractExitCode(commandErr)
 		if exitCode == 0 {
