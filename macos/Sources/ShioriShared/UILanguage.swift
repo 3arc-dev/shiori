@@ -297,9 +297,548 @@ public enum UIString: String, CaseIterable, Sendable {
 
     case minutesAgo, hoursAgo, daysAgo
 
+    case storePollFailure
+    case storeNotificationError
+    case storeTaskFailed
+    case storeTaskCompleted
+    case storeDaemonMismatch
+    case storeDaemonVersionMismatch
+    case storeNotConnected
+    case storeHandoffDestinationQuota
+    case storeHandoffParentQuota
+    case storeHandoffNoteFailed
+    case storeHandoffDraftFailed
+    case storeNewDraft
+    case storeApprovalRequired
+    case storeReviewThread
+    case storeSaveDraftSessionOpen
+    case storeInspectThread
+    case storeSaveCurrentDraft
+    case storeModelsFailed
+    case storeConnectCore
+    case storeEmptyResponse
+    case storeQuotaFailed
+    case storeConfirmDraft
+    case storeSaveDraftError
+    case storeCheckDraftSaved
+    case storeUnsaved
+    case storeDraftRevisionFailed
+    case storeSentFetchFailed
+    case storeSettingsSaveFailed
+    case storeEnterSessionName
+    case storeSaveDraftFailed
+    case storeArchiveCanceled
+    case storeSelect
+    case storeDaemonLost
+    case storeNotificationTitle
+    case sharedAwaitingApproval
+    case sharedLow
+    case sharedMedium
+    case sharedHigh
+    case sharedHandoffStandard
+    case sharedHandoffQuick
+    case sharedHandoffAgy
+    case sharedHandoffLimit
+    case sharedWaitingCrit
+    case sharedRunningTool
+    case sharedCritStopped
+    case sharedCritCommand
+    case sharedCritFile
+    case sharedPermissionRequest
+    case sharedUsageFull
+    case sharedUsage
+    case sharedContinuedIn
+    case sharedContinuedFrom
+    case sharedMore
+    case sharedChanged
+    case sharedEditTarget
+    case sharedFiles
+    case sharedSearch
+    case sharedRead
+    case sharedTool
+    case sharedAdded
+    case sharedDeleted
+    case sharedMoved
+    case sharedCreateSummary
+    case sharedEditSummary
+    case sharedImageInvalid
+    case sharedImageTooMany
+    case sharedImageTooLarge
+    case sharedUnavailable
+    case sharedNewProjectError
+    case sharedUpdatedProjectError
+    case sharedRequestTooLarge
+    case sharedInvalidRPC
+
+    case sharedOneImage
+    case sharedImages
+    case sharedOneTextAttachment
+    case sharedTextAttachments
+    case sharedOneAttachment
+    case sharedAttachments
+    case sharedOneCommandSearch
+    case sharedCommandSearches
+    case sharedOneError
+    case sharedErrors
+    case sharedFilesMore
+
+    case sharedXHigh
+    case sharedMax
+
+    case contentSubsessionResponse
+    case contentSubsessionError
+    case contentSubsessionStopped
+    case contentResponseOmitted
+    case contentShowFullMessage
+    case contentCollapse
+    case contentCopyInstruction
+    case contentThinking
+    case contentActivity
+    case contentResponse
+    case contentOneTool
+    case contentCopied
+    case contentCopyResponse
+    case contentCopyFullResponse
+    case contentRunError
+    case contentFollowup
+    case contentFileNotFound
+    case contentFileUnreadable
+    case contentPreview
+    case contentImageUnreadable
+    case contentShowFinder
+    case contentOpen
+    case contentFileOpenError
+    case contentAllowlist
+    case contentApprovedTurn
+    case contentReadOnly
+    case contentApprovalRequired
+    case contentPermissionRequest
+    case contentApprovalTimedOut
+    case contentApprovalClosed
+    case contentSendingResponse
+    case contentUnanswered
+    case contentCode
+    case contentCopy
+    case contentCopyCode
+    case contentPlan
+    case contentShowFewer
+    case contentCommand
+    case contentTarget
+    case contentReplacement
+    case contentContents
+    case contentOutput
+    case contentCopyOutput
+    case contentRawData
+    case contentInput
+    case contentWorking
+    case contentAwaitingApproval
+    case contentNeedPermission
+    case contentWaitingHelp
+    case contentApprovalRequest
+    case contentDismissPopup
+    case contentCurrentlyOpen
+    case contentOpenSession
+    case contentApprove
+    case contentDeny
+    case contentAddAllowlist
+    case contentClose
+    case contentFullApproval
+    case contentCommandsAllow
+    case contentExactMatches
+    case contentAdded
+    case contentCancel
+    case contentAdding
+    case contentAdd
+    case contentCoreStatus
+    case contentRefresh
+    case contentStateDirectory
+    case contentMachineID
+    case contentVersion
+    case contentThreads
+    case contentRunningThreads
+    case contentConfigured
+    case contentNotConfigured
+    case contentHeld
+    case contentNotHeld
+    case contentCoreStatusHelp
+    case contentCoreStatusError
+    case contentLessThan
+    case contentSelectedModel
+    case contentQuotaHelp
+    case contentRefreshing
+    case contentAIQuotas
+    case contentRefreshFailed
+    case contentNoQuotaHistory
+    case contentAIQuotasAccessibility
+    case contentQuotaLoadError
+    case contentIneligible
+    case contentNoQuota
+    case contentRemainingQuota
+    case contentWeekly
+    case contentMonthly
+    case contentUnknownWindow
+    case contentElapsed
+    case contentAddProject
+    case contentProjectSettings
+    case contentProjectName
+    case contentWorkingDirectory
+    case contentChoose
+    case contentAdditionalDirs
+    case contentNone
+    case contentRemoveDir
+    case contentChooseAdditional
+    case contentUnregisterProject
+    case contentSave
+    case contentUnregisterQuestion
+    case contentUnregister
+    case contentThreadsRemain
+    case contentRenameSession
+    case contentSessionName
+    case contentLoadingModels
+    case contentNoModels
+    case contentModel
+    case contentChooseModel
+    case contentFilterModels
+    case contentClearFilter
+    case contentNoMatchingModels
+    case contentRecentModels
+    case contentAllModels
+    case contentHandoffStandardHelp
+    case contentQuickHandoff
+    case contentContinueProvider
+    case contentStop
+    case contentStopHandoffHelp
+    case contentPreparingHandoff
+    case contentMode
+    case contentHandoffMode
+    case contentProvider
+    case contentRecentTurns
+    case contentEffort
+    case contentDestinationModel
+    case contentMemoModel
+    case contentNextInstructionOptional
+    case contentNextInstruction
+    case contentBlankReuse
+    case contentBlankContinue
+    case contentDiscard
+    case contentDiscardHandoff
+    case contentStartQuick
+    case contentContinue
+    case contentProject
+    case contentActivitySummary
+    case contentTools
+    case contentResetsAt
+    case contentAutoApproved
+    case contentAnswered
+    case contentShowMore
+    case contentShowMoreFiles
+    case contentFileChanges
+    case contentFilesChanged
+    case contentFilesSelected
+    case contentRunningCount
+    case contentThreadsRunning
+    case contentThreadsApproval
+    case contentOneRunning
+    case contentOneApproval
+    case contentCoreThreads
+    case contentCoreLog
+    case contentQuotaExhausted
+    case contentQuotaRemains
+    case contentQuotaLeft
+    case contentQuotaUpdated
+    case contentQuotaRowLeft
+    case contentResetsDate
+    case contentResets
+    case contentWindowRemains
+    case contentModelLabel
+    case contentQuickModeHelp
+    case contentQuickCreate
+    case contentHandoffCreate
+    case contentWritingHandoff
+    case contentFailedTools
+    case contentAndMore
+
+    case tailLastSeen
+    case tailBotChecked
+    case tailStaleBotChecked
+    case tailInDaysHours
+    case tailInDays
+    case tailInHoursMinutes
+    case tailInHours
+    case tailInMinutes
+    case tailCharactersLimit
+    case tailCharacters
+
     public func text(_ language: UILanguage, preferredLanguages: [String] = Locale.preferredLanguages) -> String {
         if language.resolved(preferredLanguages: preferredLanguages) == .japanese {
             return switch self {
+            case .tailLastSeen: "最終確認 %@"
+            case .tailBotChecked: "Bot が確認 %@"
+            case .tailStaleBotChecked: "情報が古い · Bot が確認 %@"
+            case .tailInDaysHours: "%lld日%lld時間後"
+            case .tailInDays: "%lld日後"
+            case .tailInHoursMinutes: "%lld時間%lld分後"
+            case .tailInHours: "%lld時間後"
+            case .tailInMinutes: "%lld分後"
+            case .tailCharactersLimit: "%lld / %lld 文字（先頭の %lld 文字のみ保存されます）"
+            case .tailCharacters: "%lld / %lld 文字"
+            case .contentSubsessionResponse: "サブセッションの応答"
+            case .contentSubsessionError: "サブセッションのエラー"
+            case .contentSubsessionStopped: "サブセッション停止"
+            case .contentResponseOmitted: "応答の一部が省略された。"
+            case .contentShowFullMessage: "メッセージ全体を表示"
+            case .contentCollapse: "折りたたむ"
+            case .contentCopyInstruction: "指示をコピー"
+            case .contentThinking: "思考中"
+            case .contentActivity: "アクティビティ"
+            case .contentResponse: "応答"
+            case .contentOneTool: "ツール1件"
+            case .contentCopied: "コピー済み"
+            case .contentCopyResponse: "応答をコピー"
+            case .contentCopyFullResponse: "応答全体をクリップボードにコピー"
+            case .contentRunError: "実行中にエラーが発生した"
+            case .contentFollowup: "追加の指示"
+            case .contentFileNotFound: "ファイルが見つからない"
+            case .contentFileUnreadable: "ファイルを読み取れない"
+            case .contentPreview: "プレビュー"
+            case .contentImageUnreadable: "画像を読み取れない"
+            case .contentShowFinder: "Finderで表示"
+            case .contentOpen: "開く"
+            case .contentFileOpenError: "ファイルを開けない"
+            case .contentAllowlist: "許可リスト"
+            case .contentApprovedTurn: "このターンでは承認済み"
+            case .contentReadOnly: "読み取り専用"
+            case .contentApprovalRequired: "承認が必要"
+            case .contentPermissionRequest: "権限リクエスト"
+            case .contentApprovalTimedOut: "承認がタイムアウトした"
+            case .contentApprovalClosed: "承認リクエストは終了した"
+            case .contentSendingResponse: "応答を送信中…"
+            case .contentUnanswered: "未回答"
+            case .contentCode: "コード"
+            case .contentCopy: "コピー"
+            case .contentCopyCode: "コードをクリップボードにコピー"
+            case .contentPlan: "計画"
+            case .contentShowFewer: "折りたたむ"
+            case .contentCommand: "コマンド"
+            case .contentTarget: "対象"
+            case .contentReplacement: "置換後"
+            case .contentContents: "内容"
+            case .contentOutput: "出力"
+            case .contentCopyOutput: "出力をコピー"
+            case .contentRawData: "生データ"
+            case .contentInput: "入力"
+            case .contentWorking: "実行中"
+            case .contentAwaitingApproval: "承認待ち"
+            case .contentNeedPermission: "必要な権限が許可されなかったため実行が終了した"
+            case .contentWaitingHelp: "このスレッドは承認待ち。選択して応答する。"
+            case .contentApprovalRequest: "承認リクエスト"
+            case .contentDismissPopup: "このポップアップを閉じる"
+            case .contentCurrentlyOpen: "現在開いているセッション"
+            case .contentOpenSession: "このセッションを開く"
+            case .contentApprove: "承認"
+            case .contentDeny: "拒否"
+            case .contentAddAllowlist: "許可リストに追加"
+            case .contentClose: "閉じる"
+            case .contentFullApproval: "承認リクエスト全文"
+            case .contentCommandsAllow: "許可するコマンド"
+            case .contentExactMatches: "完全一致するコマンドは次のターンからこのマシン上のすべてのプロジェクトで許可される。置換やリダイレクトを含むコマンドには引き続き個別の承認が必要。"
+            case .contentAdded: "追加済み"
+            case .contentCancel: "キャンセル"
+            case .contentAdding: "追加中…"
+            case .contentAdd: "追加"
+            case .contentCoreStatus: "Coreの状態"
+            case .contentRefresh: "更新"
+            case .contentStateDirectory: "状態ディレクトリ"
+            case .contentMachineID: "マシンID"
+            case .contentVersion: "バージョン"
+            case .contentThreads: "スレッド"
+            case .contentRunningThreads: "実行中のスレッド"
+            case .contentConfigured: "設定済み"
+            case .contentNotConfigured: "未設定"
+            case .contentHeld: "保持中"
+            case .contentNotHeld: "未保持"
+            case .contentCoreStatusHelp: "GUIとCLIで表示されるスレッドが異なる場合は、shiori statusを実行し、その状態ディレクトリを上記と比較する。"
+            case .contentCoreStatusError: "Coreの状態を取得できない"
+            case .contentLessThan: "0.1%未満"
+            case .contentSelectedModel: "選択中のモデル"
+            case .contentQuotaHelp: "詳細を表示してクォータを更新"
+            case .contentRefreshing: "更新中…"
+            case .contentAIQuotas: "AIクォータ"
+            case .contentRefreshFailed: "更新に失敗した。最後に取得した値を表示中。"
+            case .contentNoQuotaHistory: "クォータ履歴はまだない"
+            case .contentAIQuotasAccessibility: "AIクォータ"
+            case .contentQuotaLoadError: "クォータデータを読み込めなかった"
+            case .contentIneligible: "対象外"
+            case .contentNoQuota: "クォータなし"
+            case .contentRemainingQuota: "残りのクォータ"
+            case .contentWeekly: "週単位"
+            case .contentMonthly: "月単位"
+            case .contentUnknownWindow: "不明な期間"
+            case .contentElapsed: "経過済み"
+            case .contentAddProject: "プロジェクトを追加"
+            case .contentProjectSettings: "プロジェクト設定"
+            case .contentProjectName: "プロジェクト名"
+            case .contentWorkingDirectory: "作業ディレクトリ"
+            case .contentChoose: "選択…"
+            case .contentAdditionalDirs: "追加ディレクトリ（--add-dirでCodex、Antigravity、Claude、Cursorに渡される）"
+            case .contentNone: "なし"
+            case .contentRemoveDir: "追加ディレクトリから削除"
+            case .contentChooseAdditional: "追加ディレクトリを選択…"
+            case .contentUnregisterProject: "プロジェクトの登録解除"
+            case .contentSave: "保存"
+            case .contentUnregisterQuestion: "このプロジェクトの登録を解除する？"
+            case .contentUnregister: "登録解除"
+            case .contentThreadsRemain: "スレッドとローカルファイルは引き続き利用できる。"
+            case .contentRenameSession: "セッション名を変更"
+            case .contentSessionName: "セッション名"
+            case .contentLoadingModels: "モデルを読み込み中…"
+            case .contentNoModels: "モデルなし"
+            case .contentModel: "モデル"
+            case .contentChooseModel: "モデルを選択"
+            case .contentFilterModels: "モデルを絞り込み…"
+            case .contentClearFilter: "絞り込みを解除"
+            case .contentNoMatchingModels: "一致するモデルがない"
+            case .contentRecentModels: "最近使ったモデル"
+            case .contentAllModels: "すべてのモデル"
+            case .contentHandoffStandardHelp: "親スレッドにターンを追加し、現在のプロバイダーに引き継ぎメモを作成させる。"
+            case .contentQuickHandoff: "クイック引き継ぎ"
+            case .contentContinueProvider: "別のプロバイダーで続行"
+            case .contentStop: "停止"
+            case .contentStopHandoffHelp: "メモの作成を停止する。引き継ぎを再実行するとメモなしで続行できる。"
+            case .contentPreparingHandoff: "引き継ぎを準備して送信中…"
+            case .contentMode: "モード"
+            case .contentHandoffMode: "引き継ぎモード"
+            case .contentProvider: "プロバイダー"
+            case .contentRecentTurns: "含める最近のターン数"
+            case .contentEffort: "推論強度"
+            case .contentDestinationModel: "引き継ぎ先モデル"
+            case .contentMemoModel: "引き継ぎメモを作成するモデル"
+            case .contentNextInstructionOptional: "次の指示（任意）"
+            case .contentNextInstruction: "次の指示"
+            case .contentBlankReuse: "空欄の場合、最後の未完了ターンのリクエストを再利用する。"
+            case .contentBlankContinue: "空欄の場合、最近の会話を引き継ぐ。"
+            case .contentDiscard: "破棄"
+            case .contentDiscardHandoff: "進行中の引き継ぎを破棄"
+            case .contentStartQuick: "クイック引き継ぎを開始"
+            case .contentContinue: "続行"
+            case .contentProject: "プロジェクト"
+            case .contentActivitySummary: "アクティビティ · %@"
+            case .contentTools: "ツール%lld件"
+            case .contentResetsAt: "%@にリセット"
+            case .contentAutoApproved: "自動承認（%@）: %@"
+            case .contentAnswered: "回答済み · %@"
+            case .contentShowMore: "さらに%lld件表示"
+            case .contentShowMoreFiles: "さらに%lld件表示"
+            case .contentFileChanges: "変更または編集対象のファイル%lld件"
+            case .contentFilesChanged: "変更されたファイル%lld件"
+            case .contentFilesSelected: "編集対象のファイル%lld件"
+            case .contentRunningCount: "実行中%lld件"
+            case .contentThreadsRunning: "%lld件のスレッドを実行中"
+            case .contentThreadsApproval: "%lld件のスレッドが承認待ち。応答するにはスレッドを開く。"
+            case .contentOneRunning: "1件のスレッドを実行中"
+            case .contentOneApproval: "1件のスレッドが承認待ち。開いて応答する。"
+            case .contentCoreThreads: "このマシン %lld / 他のマシン %lld / アーカイブ済み %lld"
+            case .contentCoreLog: "Coreログ（直近%lld行）"
+            case .contentQuotaExhausted: "%@のクォータを使い切ったため実行できない。"
+            case .contentQuotaRemains: "残り%@（%@のクォータ）。"
+            case .contentQuotaLeft: "残り%@"
+            case .contentQuotaUpdated: "更新日時: %@"
+            case .contentQuotaRowLeft: "残り%@"
+            case .contentResetsDate: "%@にリセット（%@）"
+            case .contentResets: "%@にリセット"
+            case .contentWindowRemains: "期間の残り%@"
+            case .contentModelLabel: "モデル: %@"
+            case .contentQuickModeHelp: "引き継ぎメモを依頼せず、直近%lldターンを新しいプロバイダーに渡す。"
+            case .contentQuickCreate: "直近最大%lldターンを「%@」から自動送信する新しいスレッドを作成する。"
+            case .contentHandoffCreate: "「%@」のコンテキストを含む新しいスレッドを作成し、最初のメッセージを自動送信する。"
+            case .contentWritingHandoff: "親スレッドで引き継ぎメモを作成中…（%@）"
+            case .contentFailedTools: "失敗（%lld）: %@%@"
+            case .contentAndMore: " ほか%lld件"
+            case .sharedXHigh: "非常に高い"
+            case .sharedMax: "最大"
+            case .sharedOneImage: "画像 1 件"
+            case .sharedImages: "画像 %lld 件"
+            case .sharedOneTextAttachment: "テキスト添付 1 件"
+            case .sharedTextAttachments: "テキスト添付 %lld 件"
+            case .sharedOneAttachment: "添付ファイル 1 件"
+            case .sharedAttachments: "添付ファイル %lld 件"
+            case .sharedOneCommandSearch: "コマンドまたは検索 1 件"
+            case .sharedCommandSearches: "コマンドまたは検索 %lld 件"
+            case .sharedOneError: "エラー 1 件"
+            case .sharedErrors: "エラー %lld 件"
+            case .sharedFilesMore: "%@、他 %lld 件"
+            case .storePollFailure: "core への接続に %lld 回連続で失敗しました。表示されている情報が古い可能性があります。"
+            case .storeNotificationError: "エラー: %@ (%@)"
+            case .storeTaskFailed: "タスクが失敗しました (%@)"
+            case .storeTaskCompleted: "タスクが完了しました (%@)"
+            case .storeDaemonMismatch: "daemon の状態ディレクトリまたは機能が一致しません。詳細は shiori daemon status を実行して確認してください。"
+            case .storeDaemonVersionMismatch: "daemon (%@) と同梱の core (%@) のバージョンが異なります。shiori daemon status で実行ファイルを確認し、shiori daemon stop を実行してバイナリを更新した後、shiori daemon start を実行してください。"
+            case .storeNotConnected: "サーバーに接続されていません。"
+            case .storeHandoffDestinationQuota: "引き継ぎ先のモデルには利用枠が残っていません。"
+            case .storeHandoffParentQuota: "親スレッドのモデルには利用枠が残っていないため、引き継ぎメモを作成できません。"
+            case .storeHandoffNoteFailed: "引き継ぎメモを作成できませんでした。メモなしで引き継ぎを続行しました。"
+            case .storeHandoffDraftFailed: "引き継ぎの下書きを送信できませんでした: %@"
+            case .storeNewDraft: "新しい下書き (%@)"
+            case .storeApprovalRequired: "承認が必要です"
+            case .storeReviewThread: "スレッドを開いて確認してください。"
+            case .storeSaveDraftSessionOpen: "下書きを保存できませんでした。現在のセッションは開いたままです。"
+            case .storeInspectThread: "%@\n確認コマンド: shiori show %@ --json"
+            case .storeSaveCurrentDraft: "現在の下書きを保存できませんでした。"
+            case .storeModelsFailed: "一部のモデルを読み込めませんでした (%@)。"
+            case .storeConnectCore: "core に接続できませんでした。"
+            case .storeEmptyResponse: "応答が空でした。"
+            case .storeQuotaFailed: "利用枠の情報を読み込めませんでした。"
+            case .storeConfirmDraft: "下書きが保存されたことを確認できませんでした。"
+            case .storeSaveDraftError: "下書きを保存できませんでした: %@"
+            case .storeCheckDraftSaved: "下書きが保存されたか確認してください: %@"
+            case .storeUnsaved: "未保存…"
+            case .storeDraftRevisionFailed: "下書きのリビジョンを読み込めませんでした。"
+            case .storeSentFetchFailed: "送信しました。最新の状態を取得できませんでした。"
+            case .storeSettingsSaveFailed: "設定を保存できませんでした。メッセージは送信されていません。"
+            case .storeEnterSessionName: "セッション名を入力してください。"
+            case .storeSaveDraftFailed: "下書きを保存できませんでした。"
+            case .storeArchiveCanceled: "下書きを保存できなかったため、アーカイブを中止しました。"
+            case .storeSelect: "選択"
+            case .storeDaemonLost: "daemon との接続が切れました。再接続する前に、変更が保存され、メッセージが送信されたか確認してください。"
+            case .storeNotificationTitle: "%@ (%@)"
+            case .sharedAwaitingApproval: "承認待ち"
+            case .sharedLow: "低"
+            case .sharedMedium: "中"
+            case .sharedHigh: "高"
+            case .sharedHandoffStandard: "標準（引き継ぎメモを作成）"
+            case .sharedHandoffQuick: "クイック（最近のターンを使用）"
+            case .sharedHandoffAgy: "Antigravity は引き継ぎメモを自動生成できません。"
+            case .sharedHandoffLimit: "親セッションが使用制限に達したため、クイック引き継ぎが選択されました。"
+            case .sharedWaitingCrit: "crit のレビュー待ち"
+            case .sharedRunningTool: "%@ を実行中"
+            case .sharedCritStopped: "crit のレビュー待ちの間にターンが停止しました。"
+            case .sharedCritCommand: " コメントを読むには crit comments --session %@ を実行してください。"
+            case .sharedCritFile: " 最終結果は %@ にあります。"
+            case .sharedPermissionRequest: "権限のリクエスト"
+            case .sharedUsageFull: "使用量: %@/%@ (%lld%%)"
+            case .sharedUsage: "使用量: %@"
+            case .sharedContinuedIn: "引き継ぎ先: %@%@"
+            case .sharedContinuedFrom: "引き継ぎ元: %@"
+            case .sharedMore: "（他 %lld 件）"
+            case .sharedChanged: "変更"
+            case .sharedEditTarget: "編集対象"
+            case .sharedFiles: "%lld ファイル"
+            case .sharedSearch: "検索"
+            case .sharedRead: "読み取り"
+            case .sharedTool: "ツール"
+            case .sharedAdded: "追加"
+            case .sharedDeleted: "削除"
+            case .sharedMoved: "移動"
+            case .sharedCreateSummary: "作成リクエストの概要"
+            case .sharedEditSummary: "編集リクエストの概要"
+            case .sharedImageInvalid: "画像を読み込めませんでした"
+            case .sharedImageTooMany: "一度に添付できる画像は 4 枚までです"
+            case .sharedImageTooLarge: "メッセージと添付ファイルの合計が 1 MiB の上限を超えています"
+            case .sharedUnavailable: "利用できません"
+            case .sharedNewProjectError: "新しいプロジェクトを取得できませんでした"
+            case .sharedUpdatedProjectError: "更新されたプロジェクトを取得できませんでした"
+            case .sharedRequestTooLarge: "リクエストが 1 MiB の上限を超えています"
+            case .sharedInvalidRPC: "RPC の応答が無効です"
             case .encounteredError: "Shiori でエラーが発生しました"
             case .tryRestarting: "再起動を試す"
             case .startingShiori: "Shiori を起動中…"
@@ -718,6 +1257,273 @@ public enum UIString: String, CaseIterable, Sendable {
             }
         } else {
             return switch self {
+            case .tailLastSeen: "Last seen %@"
+            case .tailBotChecked: "Bot checked %@"
+            case .tailStaleBotChecked: "Stale · Bot checked %@"
+            case .tailInDaysHours: "in %lldd %lldh"
+            case .tailInDays: "in %lldd"
+            case .tailInHoursMinutes: "in %lldh %lldm"
+            case .tailInHours: "in %lldh"
+            case .tailInMinutes: "in %lldm"
+            case .tailCharactersLimit: "%lld / %lld characters (only the first %lld will be saved)"
+            case .tailCharacters: "%lld / %lld characters"
+            case .contentSubsessionResponse: "Subsession Response"
+            case .contentSubsessionError: "Subsession Error"
+            case .contentSubsessionStopped: "Subsession Stopped"
+            case .contentResponseOmitted: "Part of the response was omitted."
+            case .contentShowFullMessage: "Show Full Message"
+            case .contentCollapse: "Collapse"
+            case .contentCopyInstruction: "Copy Instruction"
+            case .contentThinking: "Thinking"
+            case .contentActivity: "Activity"
+            case .contentResponse: "Response"
+            case .contentOneTool: "1 tool"
+            case .contentCopied: "Copied"
+            case .contentCopyResponse: "Copy Response"
+            case .contentCopyFullResponse: "Copy the full response to the clipboard"
+            case .contentRunError: "An error occurred during the run"
+            case .contentFollowup: "Follow-up Instruction"
+            case .contentFileNotFound: "File not found"
+            case .contentFileUnreadable: "Unable to read the file"
+            case .contentPreview: "Preview"
+            case .contentImageUnreadable: "Unable to read the image"
+            case .contentShowFinder: "Show in Finder"
+            case .contentOpen: "Open"
+            case .contentFileOpenError: "Unable to open the file"
+            case .contentAllowlist: "Allowlist"
+            case .contentApprovedTurn: "Approved for this turn"
+            case .contentReadOnly: "Read-only"
+            case .contentApprovalRequired: "Approval Required"
+            case .contentPermissionRequest: "Permission Request"
+            case .contentApprovalTimedOut: "Approval timed out"
+            case .contentApprovalClosed: "Approval request closed"
+            case .contentSendingResponse: "Sending response…"
+            case .contentUnanswered: "Unanswered"
+            case .contentCode: "code"
+            case .contentCopy: "Copy"
+            case .contentCopyCode: "Copy code to the clipboard"
+            case .contentPlan: "Plan"
+            case .contentShowFewer: "Show Fewer"
+            case .contentCommand: "Command"
+            case .contentTarget: "Target"
+            case .contentReplacement: "Replacement"
+            case .contentContents: "Contents"
+            case .contentOutput: "Output"
+            case .contentCopyOutput: "Copy Output"
+            case .contentRawData: "Raw Data"
+            case .contentInput: "Input"
+            case .contentWorking: "Working"
+            case .contentAwaitingApproval: "Awaiting Approval"
+            case .contentNeedPermission: "The run ended because required permission wasn’t granted"
+            case .contentWaitingHelp: "This thread is awaiting approval. Select it to respond."
+            case .contentApprovalRequest: "Approval Request"
+            case .contentDismissPopup: "Dismiss this pop-up"
+            case .contentCurrentlyOpen: "Currently open session"
+            case .contentOpenSession: "Open this session"
+            case .contentApprove: "Approve"
+            case .contentDeny: "Deny"
+            case .contentAddAllowlist: "Add to Allowlist"
+            case .contentClose: "Close"
+            case .contentFullApproval: "Full approval request"
+            case .contentCommandsAllow: "Commands to Allow"
+            case .contentExactMatches: "Exact matches are allowed in all projects on this machine starting with the next turn. Commands with substitutions or redirects still require individual approval."
+            case .contentAdded: "Added"
+            case .contentCancel: "Cancel"
+            case .contentAdding: "Adding…"
+            case .contentAdd: "Add"
+            case .contentCoreStatus: "Core Status"
+            case .contentRefresh: "Refresh"
+            case .contentStateDirectory: "State directory"
+            case .contentMachineID: "Machine ID"
+            case .contentVersion: "Version"
+            case .contentThreads: "Threads"
+            case .contentRunningThreads: "Running threads"
+            case .contentConfigured: "Configured"
+            case .contentNotConfigured: "Not configured"
+            case .contentHeld: "Held"
+            case .contentNotHeld: "Not held"
+            case .contentCoreStatusHelp: "If the GUI and CLI show different threads, run shiori status and compare its state directory with the one above."
+            case .contentCoreStatusError: "Unable to get core status"
+            case .contentLessThan: "less than 0.1%"
+            case .contentSelectedModel: "the selected model"
+            case .contentQuotaHelp: "Show details and refresh the quota"
+            case .contentRefreshing: "Refreshing…"
+            case .contentAIQuotas: "AI Quotas"
+            case .contentRefreshFailed: "Refresh failed. Showing the last known values."
+            case .contentNoQuotaHistory: "No quota history yet"
+            case .contentAIQuotasAccessibility: "AI quotas"
+            case .contentQuotaLoadError: "Couldn’t load quota data"
+            case .contentIneligible: "Ineligible"
+            case .contentNoQuota: "No quota"
+            case .contentRemainingQuota: "Remaining quota"
+            case .contentWeekly: "Weekly"
+            case .contentMonthly: "Monthly"
+            case .contentUnknownWindow: "Unknown window"
+            case .contentElapsed: "Elapsed"
+            case .contentAddProject: "Add Project"
+            case .contentProjectSettings: "Project Settings"
+            case .contentProjectName: "Project name"
+            case .contentWorkingDirectory: "Working directory"
+            case .contentChoose: "Choose…"
+            case .contentAdditionalDirs: "Additional directories (passed via --add-dir to Codex, Antigravity, Claude, and Cursor)"
+            case .contentNone: "None"
+            case .contentRemoveDir: "Remove from additional directories"
+            case .contentChooseAdditional: "Choose Additional Directory…"
+            case .contentUnregisterProject: "Unregister Project"
+            case .contentSave: "Save"
+            case .contentUnregisterQuestion: "Unregister this project?"
+            case .contentUnregister: "Unregister"
+            case .contentThreadsRemain: "Your threads and local files will remain available."
+            case .contentRenameSession: "Rename Session"
+            case .contentSessionName: "Session name"
+            case .contentLoadingModels: "Loading models…"
+            case .contentNoModels: "No models"
+            case .contentModel: "Model"
+            case .contentChooseModel: "Choose a model"
+            case .contentFilterModels: "Filter models…"
+            case .contentClearFilter: "Clear filter"
+            case .contentNoMatchingModels: "No matching models"
+            case .contentRecentModels: "Recent Models"
+            case .contentAllModels: "All Models"
+            case .contentHandoffStandardHelp: "Add a turn to the parent thread so the current provider can write a handoff note."
+            case .contentQuickHandoff: "Quick Handoff"
+            case .contentContinueProvider: "Continue with Another Provider"
+            case .contentStop: "Stop"
+            case .contentStopHandoffHelp: "Stop writing the note. You can run the handoff again to continue without it."
+            case .contentPreparingHandoff: "Preparing and sending the handoff…"
+            case .contentMode: "Mode"
+            case .contentHandoffMode: "Handoff Mode"
+            case .contentProvider: "Provider"
+            case .contentRecentTurns: "Recent Turns to Include"
+            case .contentEffort: "Effort"
+            case .contentDestinationModel: "the destination model"
+            case .contentMemoModel: "the model writing the handoff note"
+            case .contentNextInstructionOptional: "Next Instruction (Optional)"
+            case .contentNextInstruction: "Next Instruction"
+            case .contentBlankReuse: "Leave this blank to reuse the request from the last unfinished turn."
+            case .contentBlankContinue: "Leave this blank to continue with the recent conversation."
+            case .contentDiscard: "Discard"
+            case .contentDiscardHandoff: "Discard the handoff in progress"
+            case .contentStartQuick: "Start Quick Handoff"
+            case .contentContinue: "Continue"
+            case .contentProject: "project"
+            case .contentActivitySummary: "Activity · %@"
+            case .contentTools: "%lld tools"
+            case .contentResetsAt: "Resets at %@"
+            case .contentAutoApproved: "Automatically approved (%@): %@"
+            case .contentAnswered: "Answered · %@"
+            case .contentShowMore: "Show %lld More"
+            case .contentShowMoreFiles: "Show %lld More"
+            case .contentFileChanges: "%lld files changed or selected for editing"
+            case .contentFilesChanged: "%lld files changed"
+            case .contentFilesSelected: "%lld files selected for editing"
+            case .contentRunningCount: "%lld running"
+            case .contentThreadsRunning: "%lld threads are running"
+            case .contentThreadsApproval: "%lld threads are awaiting approval. Open a thread to respond."
+            case .contentOneRunning: "1 thread is running"
+            case .contentOneApproval: "1 thread is awaiting approval. Open it to respond."
+            case .contentCoreThreads: "This machine %lld / Other machines %lld / Archived %lld"
+            case .contentCoreLog: "Core log (last %lld lines)"
+            case .contentQuotaExhausted: "The quota for %@ is exhausted. You can’t run it."
+            case .contentQuotaRemains: "%@ of the quota for %@ remains."
+            case .contentQuotaLeft: "%@ left"
+            case .contentQuotaUpdated: "Updated %@"
+            case .contentQuotaRowLeft: "%@ left"
+            case .contentResetsDate: "Resets %@ (%@)"
+            case .contentResets: "Resets %@"
+            case .contentWindowRemains: "%@ of the window remains"
+            case .contentModelLabel: "Model: %@"
+            case .contentQuickModeHelp: "Pass the most recent %lld turns to the new provider without requesting a handoff note."
+            case .contentQuickCreate: "Create a new thread and automatically send up to %lld recent turns from “%@”."
+            case .contentHandoffCreate: "Create a new thread with context from “%@” and send the first message automatically."
+            case .contentWritingHandoff: "Writing a handoff note in the parent thread… (%@)"
+            case .contentFailedTools: "Failed (%lld): %@%@"
+            case .contentAndMore: " and %lld more"
+            case .sharedXHigh: "XHigh"
+            case .sharedMax: "Max"
+            case .sharedOneImage: "1 image"
+            case .sharedImages: "%lld images"
+            case .sharedOneTextAttachment: "1 text attachment"
+            case .sharedTextAttachments: "%lld text attachments"
+            case .sharedOneAttachment: "1 attachment"
+            case .sharedAttachments: "%lld attachments"
+            case .sharedOneCommandSearch: "1 command or search"
+            case .sharedCommandSearches: "%lld commands or searches"
+            case .sharedOneError: "1 error"
+            case .sharedErrors: "%lld errors"
+            case .sharedFilesMore: "%@ and %lld more"
+            case .storePollFailure: "Couldn't reach the core after %lld consecutive attempts. The information shown may be out of date."
+            case .storeNotificationError: "Error: %@ (%@)"
+            case .storeTaskFailed: "Task failed (%@)"
+            case .storeTaskCompleted: "Task completed (%@)"
+            case .storeDaemonMismatch: "The daemon's state directory or capabilities don't match. Run shiori daemon status for details."
+            case .storeDaemonVersionMismatch: "The daemon (%@) and the bundled core (%@) have different versions. Run shiori daemon status to find the executable, then run shiori daemon stop, update the binary, and run shiori daemon start."
+            case .storeNotConnected: "Not connected to the server."
+            case .storeHandoffDestinationQuota: "The destination model has no quota remaining for the handoff."
+            case .storeHandoffParentQuota: "The parent thread's model has no quota remaining and can't write a handoff note."
+            case .storeHandoffNoteFailed: "Couldn't create a handoff note. The handoff continued without it."
+            case .storeHandoffDraftFailed: "Couldn't send the handoff draft: %@"
+            case .storeNewDraft: "New draft (%@)"
+            case .storeApprovalRequired: "Approval required"
+            case .storeReviewThread: "Open the thread to review."
+            case .storeSaveDraftSessionOpen: "Couldn't save the draft. The current session is still open."
+            case .storeInspectThread: "%@\nInspect with: shiori show %@ --json"
+            case .storeSaveCurrentDraft: "Couldn't save the current draft."
+            case .storeModelsFailed: "Some models couldn't be loaded (%@)."
+            case .storeConnectCore: "Couldn't connect to the core."
+            case .storeEmptyResponse: "The response was empty."
+            case .storeQuotaFailed: "Couldn't load quota information."
+            case .storeConfirmDraft: "Couldn't confirm that the draft was saved."
+            case .storeSaveDraftError: "Couldn't save the draft: %@"
+            case .storeCheckDraftSaved: "Check whether the draft was saved: %@"
+            case .storeUnsaved: "Unsaved…"
+            case .storeDraftRevisionFailed: "Couldn't load the draft revision."
+            case .storeSentFetchFailed: "Sent. Couldn't fetch the latest state."
+            case .storeSettingsSaveFailed: "Couldn't save the settings. The message wasn't sent."
+            case .storeEnterSessionName: "Enter a session name."
+            case .storeSaveDraftFailed: "Couldn't save the draft."
+            case .storeArchiveCanceled: "Archive canceled because the draft couldn't be saved."
+            case .storeSelect: "Select"
+            case .storeDaemonLost: "Lost the connection to the daemon. Check whether your changes were saved and your message was sent before reconnecting."
+            case .storeNotificationTitle: "%@ (%@)"
+            case .sharedAwaitingApproval: "Awaiting approval"
+            case .sharedLow: "Low"
+            case .sharedMedium: "Medium"
+            case .sharedHigh: "High"
+            case .sharedHandoffStandard: "Standard (write a handoff note)"
+            case .sharedHandoffQuick: "Quick (use recent turns)"
+            case .sharedHandoffAgy: "Antigravity can't generate a handoff note automatically."
+            case .sharedHandoffLimit: "The parent reached its usage limit, so Quick Handoff was selected."
+            case .sharedWaitingCrit: "Waiting for crit review"
+            case .sharedRunningTool: "Running %@"
+            case .sharedCritStopped: "The turn stopped while waiting for a crit review."
+            case .sharedCritCommand: " Run crit comments --session %@ to read the comments."
+            case .sharedCritFile: " The final result is in %@."
+            case .sharedPermissionRequest: "Permission Request"
+            case .sharedUsageFull: "Usage: %@/%@ (%lld%%)"
+            case .sharedUsage: "Usage: %@"
+            case .sharedContinuedIn: "Continued in: %@%@"
+            case .sharedContinuedFrom: "Continued from: %@"
+            case .sharedMore: " (and %lld more)"
+            case .sharedChanged: "Changed"
+            case .sharedEditTarget: "Edit target"
+            case .sharedFiles: "%lld files"
+            case .sharedSearch: "Search"
+            case .sharedRead: "Read"
+            case .sharedTool: "tool"
+            case .sharedAdded: "Added"
+            case .sharedDeleted: "Deleted"
+            case .sharedMoved: "Moved"
+            case .sharedCreateSummary: "Create request summary"
+            case .sharedEditSummary: "Edit request summary"
+            case .sharedImageInvalid: "Couldn't load the image"
+            case .sharedImageTooMany: "You can attach up to four images at a time"
+            case .sharedImageTooLarge: "The message and attachments exceed the 1 MiB limit"
+            case .sharedUnavailable: "Unavailable"
+            case .sharedNewProjectError: "Couldn't retrieve the new project"
+            case .sharedUpdatedProjectError: "Couldn't retrieve the updated project"
+            case .sharedRequestTooLarge: "The request exceeds the 1 MiB limit"
+            case .sharedInvalidRPC: "Invalid RPC response"
             case .encounteredError: "Shiori encountered an error"
             case .tryRestarting: "Try Restarting"
             case .startingShiori: "Starting Shiori…"

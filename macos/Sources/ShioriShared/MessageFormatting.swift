@@ -286,8 +286,8 @@ public struct TurnFileSummaryItem: Equatable, Sendable, Identifiable {
 
         public var label: String {
             switch self {
-            case .changed: "Changed"
-            case .editTarget: "Edit target"
+            case .changed: UIString.sharedChanged.text(UILanguage.stored())
+            case .editTarget: UIString.sharedEditTarget.text(UILanguage.stored())
             }
         }
     }
@@ -361,7 +361,7 @@ private func toolPresentation(_ event: AgentEventItem, cwd: String, includeDiffs
 
     if !codexChanges.isEmpty {
         let first = codexChanges[0].displayName
-        let title = codexChanges.count == 1 ? first : "\(first) and \(codexChanges.count - 1) more"
+        let title = codexChanges.count == 1 ? first : String(format: UIString.sharedFilesMore.text(UILanguage.stored()), first, Int64(codexChanges.count - 1))
         let hasUnifiedDiff = codexChanges.contains { $0.diffLines != nil }
         let totalAdded = codexChanges.reduce(0) { $0 + $1.addedLines }
         let totalRemoved = codexChanges.reduce(0) { $0 + $1.removedLines }
@@ -371,7 +371,7 @@ private func toolPresentation(_ event: AgentEventItem, cwd: String, includeDiffs
         } else if codexChanges.count == 1, let kind = codexChanges[0].kindLabel {
             subtitle = kind
         } else {
-            subtitle = "\(codexChanges.count) files"
+            subtitle = String(format: UIString.sharedFiles.text(UILanguage.stored()), Int64(codexChanges.count))
         }
         return ToolPresentation(
             category: .edit,
@@ -397,7 +397,7 @@ private func toolPresentation(_ event: AgentEventItem, cwd: String, includeDiffs
 
     let command = extractToolEventCommand(name: lowerName, input: event.input)
     if isCommand || command != nil {
-        let title = command.map { runningCommandPreview($0, maxLength: 90) } ?? (rawName.isEmpty ? "Command" : rawName)
+        let title = command.map { runningCommandPreview($0, maxLength: 90) } ?? (rawName.isEmpty ? UIString.command.text(UILanguage.stored()) : rawName)
         return ToolPresentation(
             category: .command,
             iconName: "terminal",
@@ -410,7 +410,7 @@ private func toolPresentation(_ event: AgentEventItem, cwd: String, includeDiffs
 
     let query = isRead ? nil : extractSearchSummary(from: event.input, allowString: isSearch)
     if isSearch || query != nil {
-        let title = query.map { runningCommandPreview($0, maxLength: 90) } ?? (rawName.isEmpty ? "Search" : rawName)
+        let title = query.map { runningCommandPreview($0, maxLength: 90) } ?? (rawName.isEmpty ? UIString.sharedSearch.text(UILanguage.stored()) : rawName)
         return ToolPresentation(
             category: .search,
             iconName: "magnifyingglass",
@@ -422,7 +422,7 @@ private func toolPresentation(_ event: AgentEventItem, cwd: String, includeDiffs
 
     let target = extractPathDisplayName(name: rawName, input: event.input, cwd: cwd, allowString: isRead)
     if isRead || target != nil {
-        let title = target ?? (rawName.isEmpty ? "Read" : rawName)
+        let title = target ?? (rawName.isEmpty ? UIString.sharedRead.text(UILanguage.stored()) : rawName)
         return ToolPresentation(
             category: .read,
             iconName: "doc.text",
@@ -432,7 +432,7 @@ private func toolPresentation(_ event: AgentEventItem, cwd: String, includeDiffs
         )
     }
 
-    let fallbackTitle = rawName.isEmpty ? "tool" : rawName
+    let fallbackTitle = rawName.isEmpty ? UIString.sharedTool.text(UILanguage.stored()) : rawName
     return ToolPresentation(
         category: .other,
         iconName: "wrench",
@@ -619,10 +619,10 @@ private func extractChangeKind(from value: JSONValue?) -> String? {
 
 private func localizedChangeKind(_ raw: String?) -> String? {
     switch raw {
-    case "add", "create": return "Added"
-    case "delete", "remove": return "Deleted"
-    case "update", "modify", "edit": return "Changed"
-    case "move", "rename": return "Moved"
+    case "add", "create": return UIString.sharedAdded.text(UILanguage.stored())
+    case "delete", "remove": return UIString.sharedDeleted.text(UILanguage.stored())
+    case "update", "modify", "edit": return UIString.sharedChanged.text(UILanguage.stored())
+    case "move", "rename": return UIString.sharedMoved.text(UILanguage.stored())
     default: return nil
     }
 }
@@ -648,7 +648,7 @@ private func extractEditRequestDetail(name: String, input: JSONValue?, cwd: Stri
         return false
     }()
     let isCreate = targetText == nil && replacementText == nil && contentText != nil && !isAppend
-    let actionLabel = isCreate ? "Create request summary" : "Edit request summary"
+    let actionLabel = isCreate ? UIString.sharedCreateSummary.text(UILanguage.stored()) : UIString.sharedEditSummary.text(UILanguage.stored())
 
     var detail = ToolEditRequestDetail(
         rawPath: rawPath,

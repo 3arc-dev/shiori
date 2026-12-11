@@ -45,7 +45,7 @@ struct PollFailureMonitor {
 
     var noticeText: String? {
         guard isDegraded else { return nil }
-        return "Couldn't reach the core after \(consecutiveFailures) consecutive attempts. The information shown may be out of date."
+        return String(format: UIString.storePollFailure.text(UILanguage.stored()), Int64(consecutiveFailures))
     }
 }
 
@@ -105,12 +105,12 @@ func threadCompletionNotificationContent(for thread: ThreadItem) -> ThreadNotifi
     let title: String
     if thread.status == .error {
         if let kind = thread.errorKind {
-            title = "Error: \(kind.label) (\(thread.provider.rawValue))"
+            title = String(format: UIString.storeNotificationError.text(UILanguage.stored()), kind.label, thread.provider.rawValue)
         } else {
-            title = "Task failed (\(thread.provider.rawValue))"
+            title = String(format: UIString.storeTaskFailed.text(UILanguage.stored()), thread.provider.rawValue)
         }
     } else {
-        title = "Task completed (\(thread.provider.rawValue))"
+        title = String(format: UIString.storeTaskCompleted.text(UILanguage.stored()), thread.provider.rawValue)
     }
 
     var preview = ""
@@ -176,7 +176,20 @@ final class AppStore {
     var draftEffort: EffortLevel? = .high
     var draftFast: Bool = false
     var draftCwd: String = ""
-    var saveStateText: String = "Saved"
+    private enum SaveState {
+        case saved, unsaved, sentFetchFailed
+        case checkSaved(String)
+    }
+    private var saveState: SaveState = .saved
+    var saveStateText: String {
+        let language = UILanguage.stored()
+        switch saveState {
+        case .saved: UIString.saved.text(language)
+        case .unsaved: UIString.storeUnsaved.text(language)
+        case .sentFetchFailed: UIString.storeSentFetchFailed.text(language)
+        case .checkSaved(let error): String(format: UIString.storeCheckDraftSaved.text(language), error)
+        }
+    }
     var isSending: Bool = false
     var isSyncingEditor: Bool = false
     var focusPromptTrigger: Int = 0
@@ -596,10 +609,10 @@ final class AppStore {
                           status.capabilities?.contains("draft-generation") == true,
                           status.capabilities?.contains("stop-turn") == true else {
                         await client.close()
-                        throw APIError.invalidResponse("The daemon's state directory or capabilities don't match. Run shiori daemon status for details.")
+                        throw APIError.invalidResponse(UIString.storeDaemonMismatch.text(UILanguage.stored()))
                     }
                     if let local = info.localVersion, local != status.version {
-                        self.coreNotice = "The daemon (\(status.version)) and the bundled core (\(local)) have different versions. Run shiori daemon status to find the executable, then run shiori daemon stop, update the binary, and run shiori daemon start."
+                        self.coreNotice = String(format: UIString.storeDaemonVersionMismatch.text(UILanguage.stored()), status.version, local)
                     }
                 }
                 try await client.verifyConnection()
@@ -818,7 +831,7 @@ final class AppStore {
         newChild: Bool = false,
         prompt: String
     ) async -> String? {
-        guard let api else { return "Not connected to the server." }
+        guard let api else { return UIString.storeNotConnected.text(UILanguage.stored()) }
         isHandoffRunning = true
         defer { isHandoffRunning = false }
         let resolvedModel: String?
@@ -835,11 +848,11 @@ final class AppStore {
         }
         if !didLoadQuota { await loadQuota() }
         if lowQuota(for: provider, model: resolvedModel) == 0 {
-            return "The destination model has no quota remaining for the handoff."
+            return UIString.storeHandoffDestinationQuota.text(UILanguage.stored())
         }
         if !noMemo, let parent = selectedThread, parent.id == parentID,
            lowQuota(for: parent.provider, model: parent.model) == 0 {
-            return "The parent thread's model has no quota remaining and can't write a handoff note."
+            return UIString.storeHandoffParentQuota.text(UILanguage.stored())
         }
         let result: HandoffMutation
         do {
@@ -857,7 +870,7 @@ final class AppStore {
             return error.localizedDescription
         }
         if result.memoFailed == true {
-            handoffNotice = "Couldn't create a handoff note. The handoff continued without it."
+            handoffNotice = UIString.storeHandoffNoteFailed.text(UILanguage.stored())
         }
         await refreshList()
         guard let generation = result.draftGeneration, generation > 0 else {
@@ -877,13 +890,13 @@ final class AppStore {
             return nil
         } catch {
             selectThread(result.id, focusPrompt: false)
-            return "Couldn't send the handoff draft: \(error.localizedDescription)"
+            return String(format: UIString.storeHandoffDraftFailed.text(UILanguage.stored()), error.localizedDescription)
         }
     }
 
     /// Discard an in-progress handoff from the sheet.
     func cancelHandoff(id: String) async -> String? {
-        guard let api else { return "Not connected to the server." }
+        guard let api else { return UIString.storeNotConnected.text(UILanguage.stored()) }
         do {
             try await api.cancelHandoff(id: id)
             await refreshList()
@@ -931,7 +944,7 @@ final class AppStore {
         guard Bundle.main.bundleURL.pathExtension == "app",
               UserDefaults.standard.object(forKey: "notifyDraft") as? Bool ?? true else { return }
         let content = UNMutableNotificationContent()
-        content.title = "New draft (\(thread.provider.rawValue))"
+        content.title = String(format: UIString.storeNewDraft.text(UILanguage.stored()), thread.provider.rawValue)
         content.subtitle = thread.title
         let preview = thread.draft?.prompt.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         content.body = String(preview.prefix(120))
@@ -951,7 +964,7 @@ final class AppStore {
         guard Bundle.main.bundleURL.pathExtension == "app",
               UserDefaults.standard.object(forKey: key) as? Bool ?? true else { return }
         let payload = isPermission
-            ? ThreadNotificationPayload(identifier: "thread-permission-\(thread.id)-\(thread.updatedAt)", title: "\(thread.status == .needsPermission ? thread.status.label : "Approval required") (\(thread.provider.rawValue))", subtitle: thread.title, body: "Open the thread to review.")
+            ? ThreadNotificationPayload(identifier: "thread-permission-\(thread.id)-\(thread.updatedAt)", title: String(format: UIString.storeNotificationTitle.text(UILanguage.stored()), thread.status == .needsPermission ? thread.status.label : UIString.storeApprovalRequired.text(UILanguage.stored()), thread.provider.rawValue), subtitle: thread.title, body: UIString.storeReviewThread.text(UILanguage.stored()))
             : threadCompletionNotificationContent(for: thread)
         let content = UNMutableNotificationContent()
         content.title = payload.title
@@ -1017,7 +1030,7 @@ final class AppStore {
                 if self.selectionGeneration == generation { self.isSelectingThread = false }
             }
             guard saved else {
-                self.alertMessage = "Couldn't save the draft. The current session is still open."
+                self.alertMessage = UIString.storeSaveDraftSessionOpen.text(UILanguage.stored())
                 return
             }
             if historyTarget == nil {
@@ -1076,7 +1089,7 @@ final class AppStore {
                     }
                 } else if case APIError.responseTooLarge(let threadId, let message) = error {
                     self.selectedThread = nil
-                    self.detailError = "\(message)\nInspect with: shiori show \(threadId ?? id) --json"
+                    self.detailError = String(format: UIString.storeInspectThread.text(UILanguage.stored()), message, threadId ?? id)
                 } else {
                     self.detailError = error.localizedDescription
                 }
@@ -1153,7 +1166,7 @@ final class AppStore {
                 let needsPermissionUpdate = expectedAfterSwitch != resolved.permissionMode
                 if needsDraftUpdate || needsPermissionUpdate {
                     guard await flushPendingSave() else {
-                        alertMessage = "Couldn't save the current draft."
+                        alertMessage = UIString.storeSaveCurrentDraft.text(UILanguage.stored())
                         return
                     }
                     do {
@@ -1184,7 +1197,7 @@ final class AppStore {
         }
 
         guard await flushPendingSave() else {
-            alertMessage = "Couldn't save the current draft."
+            alertMessage = UIString.storeSaveCurrentDraft.text(UILanguage.stored())
             return
         }
         do {
@@ -1221,7 +1234,7 @@ final class AppStore {
         cwd: String,
         additionalDirs: [String]
     ) async -> String? {
-        guard let api else { return "Not connected to the server." }
+        guard let api else { return UIString.storeNotConnected.text(UILanguage.stored()) }
         let previousCwd = id.flatMap { targetId in
             projects.first(where: { $0.id == targetId })?.cwd
         }
@@ -1255,7 +1268,7 @@ final class AppStore {
     }
 
     func deleteProject(id: String) async -> String? {
-        guard let api else { return "Not connected to the server." }
+        guard let api else { return UIString.storeNotConnected.text(UILanguage.stored()) }
         do {
             try await api.deleteProject(id: id)
             await loadProjects()
@@ -1370,7 +1383,7 @@ final class AppStore {
                     .sorted { $0.key < $1.key }
                     .map { "\($0.key): \($0.value)" }
                     .joined(separator: ", ")
-                modelsError = "Some models couldn't be loaded (\(detail))."
+                modelsError = String(format: UIString.storeModelsFailed.text(UILanguage.stored()), detail)
             }
             if let current = selectedThread, !current.status.isActive {
                 let activeProvider = activeEditorProvider
@@ -1408,22 +1421,22 @@ final class AppStore {
     }
 
     func loadApprovalSettings() async throws -> ApprovalSettings {
-        guard let api else { throw APIError.transport("Couldn't connect to the core.") }
+        guard let api else { throw APIError.transport(UIString.storeConnectCore.text(UILanguage.stored())) }
         return try await api.fetchApprovalSettings()
     }
 
     func loadProviderDiagnostics() async throws -> ProviderDiagnostics {
-        guard let api else { throw APIError.transport("Couldn't connect to the core.") }
+        guard let api else { throw APIError.transport(UIString.storeConnectCore.text(UILanguage.stored())) }
         return try await api.fetchProviderDiagnostics()
     }
 
     func saveApprovalSettings(_ settings: ApprovalSettings, previousExactCommands: [String]) async throws {
-        guard let api else { throw APIError.transport("Couldn't connect to the core.") }
+        guard let api else { throw APIError.transport(UIString.storeConnectCore.text(UILanguage.stored())) }
         try await api.saveApprovalSettings(settings, previousExactCommands: previousExactCommands)
     }
 
     func addExactApprovalCommands(_ commands: [String]) async throws {
-        guard let api else { throw APIError.transport("Couldn't connect to the core.") }
+        guard let api else { throw APIError.transport(UIString.storeConnectCore.text(UILanguage.stored())) }
         try await api.addExactApprovalCommands(commands)
     }
 
@@ -1435,7 +1448,7 @@ final class AppStore {
     }
 
     func fetchDefaultPermissionModes() async throws -> [ProviderKind: PermissionMode] {
-        guard let api else { throw APIError.transport("Couldn't connect to the core.") }
+        guard let api else { throw APIError.transport(UIString.storeConnectCore.text(UILanguage.stored())) }
         let modes = try await api.fetchDefaultPermissionModes()
         defaultPermissionModes = modes
         return modes
@@ -1443,7 +1456,7 @@ final class AppStore {
 
     @discardableResult
     func saveDefaultPermissionModes(_ modes: [ProviderKind: PermissionMode]) async throws -> [ProviderKind: PermissionMode] {
-        guard let api else { throw APIError.transport("Couldn't connect to the core.") }
+        guard let api else { throw APIError.transport(UIString.storeConnectCore.text(UILanguage.stored())) }
         let saved = try await api.saveDefaultPermissionModes(modes)
         defaultPermissionModes = saved
         return saved
@@ -1564,9 +1577,9 @@ final class AppStore {
         }
         guard !scopedRows.isEmpty else {
             if let tool {
-                quotaProviderErrors[tool] = "The response was empty."
+                quotaProviderErrors[tool] = UIString.storeEmptyResponse.text(UILanguage.stored())
             } else {
-                quotaError = "The response was empty."
+                quotaError = UIString.storeEmptyResponse.text(UILanguage.stored())
             }
             return
         }
@@ -1574,7 +1587,7 @@ final class AppStore {
             if toolRows.contains(where: { $0.remaining != nil || $0.note == "disabled" }) {
                 quotaSnapshots[tool] = QuotaSnapshot(rows: Self.orderedQuotaRows(tool: tool, rows: toolRows), fetchedAt: fetchedAt)
             } else {
-                quotaProviderErrors[tool] = toolRows.first?.note ?? "Couldn't load quota information."
+                quotaProviderErrors[tool] = toolRows.first?.note ?? UIString.storeQuotaFailed.text(UILanguage.stored())
             }
         }
         if let data = try? JSONEncoder().encode(quotaSnapshots) {
@@ -1664,14 +1677,14 @@ final class AppStore {
             defer { explicitDraftSave = nil }
             do {
                 guard let saved = try await savePendingDraft(), saved.thread.id == thread.id else {
-                    alertMessage = "Couldn't confirm that the draft was saved."
+                    alertMessage = UIString.storeConfirmDraft.text(UILanguage.stored())
                     return false
                 }
                 savedDraftIDs.insert(thread.id)
                 defaults.set(savedDraftIDs.sorted(), forKey: Self.savedDraftIDsDefaultsKey)
                 return true
             } catch {
-                alertMessage = "Couldn't save the draft: \(error.localizedDescription)"
+                alertMessage = String(format: UIString.storeSaveDraftError.text(UILanguage.stored()), error.localizedDescription)
                 return false
             }
         }
@@ -1723,7 +1736,7 @@ final class AppStore {
                     selectedThread = updated
                     if generation == saveGeneration {
                         activeDraftEdits[pending.id] = nil
-                        saveStateText = "Saved"
+                        saveState = .saved
                     }
                 }
                 return (thread: updated, revision: generation)
@@ -1731,7 +1744,7 @@ final class AppStore {
                 if selectedThreadId == pending.id, generation == saveGeneration, pendingSave == nil {
                     if !usesDraftGeneration { pendingSave = pending }
                     else { conflictedDraftEdits[pending.id] = (draftPrompt, draftAttachments, pending.generation) }
-                    saveStateText = "Check whether the draft was saved: \(error.localizedDescription)"
+                    saveState = .checkSaved(error.localizedDescription)
                 }
                 throw error
             }
@@ -1747,7 +1760,7 @@ final class AppStore {
             activeDraftEdits[thread.id] = (draftPrompt, draftAttachments)
             return
         }
-        saveStateText = "Unsaved…"
+        saveState = .unsaved
         saveTask?.cancel()
         saveGeneration += 1
         let threadId = thread.id
@@ -1815,14 +1828,14 @@ final class AppStore {
             do {
                 guard let saved = try await self.savePendingDraft(), saved.revision == revision,
                       saved.thread.id == threadId, let generation = saved.thread.draftGeneration, generation > 0 else {
-                    throw APIError.invalidResponse("Couldn't load the draft revision.")
+                    throw APIError.invalidResponse(UIString.storeDraftRevisionFailed.text(UILanguage.stored()))
                 }
                 if !self.didLoadQuota { await self.loadQuota() }
                 _ = try await api.sendThread(id: threadId, draftGeneration: generation)
                 self.activeDraftEdits[threadId] = nil
                 self.conflictedDraftEdits[threadId] = nil
                 guard let started = try? await api.getThread(id: threadId) else {
-                    self.saveStateText = "Sent. Couldn't fetch the latest state."
+                    self.saveState = .sentFetchFailed
                     await self.refreshList()
                     return
                 }
@@ -1963,7 +1976,7 @@ final class AppStore {
             if !self.didLoadQuota { await self.loadQuota() }
             if self.pendingSave?.id == threadId || self.inFlightSave != nil {
                 guard await self.flushPendingSave() else {
-                    self.alertMessage = "Couldn't save the settings. The message wasn't sent."
+                    self.alertMessage = UIString.storeSettingsSaveFailed.text(UILanguage.stored())
                     return
                 }
             }
@@ -2157,7 +2170,7 @@ final class AppStore {
     func renameThread(id: String, title: String) async -> String? {
         let normalized = ThreadItem.normalizeTitle(title)
         guard !normalized.isEmpty else {
-            return "Enter a session name."
+            return UIString.storeEnterSessionName.text(UILanguage.stored())
         }
         guard let api else {
             if selectedThread?.id == id {
@@ -2170,7 +2183,7 @@ final class AppStore {
         }
         if pendingSave?.id == id || inFlightSave != nil {
             guard await flushPendingSave() else {
-                return "Couldn't save the draft."
+                return UIString.storeSaveDraftFailed.text(UILanguage.stored())
             }
         }
         do {
@@ -2331,7 +2344,7 @@ final class AppStore {
         }
         Task {
             if pendingSave?.id == target.id, !(await flushPendingSave()) {
-                alertMessage = "Archive canceled because the draft couldn't be saved."
+                alertMessage = UIString.storeArchiveCanceled.text(UILanguage.stored())
                 return
             }
             do {
@@ -2426,7 +2439,7 @@ final class AppStore {
         panel.canChooseDirectories = true
         panel.canChooseFiles = false
         panel.allowsMultipleSelection = false
-        panel.prompt = "Select"
+        panel.prompt = UIString.storeSelect.text(UILanguage.stored())
         let trimmed = draftCwd.trimmingCharacters(in: .whitespacesAndNewlines)
         if !trimmed.isEmpty, FileManager.default.fileExists(atPath: trimmed) {
             panel.directoryURL = URL(fileURLWithPath: trimmed)
@@ -2536,7 +2549,7 @@ final class AppStore {
             draftFast = draft.provider == .codex ? (draft.fast ?? thread.fast ?? false) : false
         }
         draftCwd = thread.cwd
-        saveStateText = "Saved"
+        saveState = .saved
         loadedEditorThreadId = thread.id
         loadedEditorTurnCount = thread.turns.count
         loadedEditorDraftGeneration = conflict?.generation ?? thread.draftGeneration
@@ -2615,7 +2628,7 @@ final class AppStore {
                         self.pendingSave = nil
                         await client.close()
                         self.api = nil
-                        self.fatalError = "Lost the connection to the daemon. Check whether your changes were saved and your message was sent before reconnecting."
+                        self.fatalError = UIString.storeDaemonLost.text(UILanguage.stored())
                     }
                     break // Polling remains available for the inherited UI core.
                 }
@@ -2689,7 +2702,7 @@ final class AppStore {
         } catch let APIError.responseTooLarge(threadId, message) {
             guard !Task.isCancelled, selectedThreadId == id, selectionGeneration == generation else { return }
             selectedThread = nil
-            detailError = "\(message)\nInspect with: shiori show \(threadId ?? id) --json"
+            detailError = String(format: UIString.storeInspectThread.text(UILanguage.stored()), message, threadId ?? id)
             detailPollingTask?.cancel()
         } catch {
             pollFailures.recordFailure()
