@@ -210,12 +210,9 @@ func TestRemoteMutationHTTPBoundaries(t *testing.T) {
 		t.Fatal(err)
 	}
 	check("threads.archive", map[string]any{"id": other.ID}, "conflict")
-	dangerDraft := check("threads.createDraft", map[string]any{"projectId": project.ID, "draft": draft}, "")
+	dangerDraft := check("threads.createDraft", map[string]any{"projectId": project.ID, "permissionMode": "sandbox_danger_full_access", "draft": draft}, "")
 	var danger mutationResult
 	if err := json.Unmarshal(dangerDraft["result"], &danger); err != nil {
-		t.Fatal(err)
-	}
-	if err := store.Update(func(tx *state.Tx) error { return tx.SetPermissionMode(danger.ID, "sandbox_danger_full_access") }); err != nil {
 		t.Fatal(err)
 	}
 	check("threads.send", map[string]any{"id": danger.ID, "draftGeneration": danger.DraftGeneration}, "forbidden")
@@ -223,6 +220,7 @@ func TestRemoteMutationHTTPBoundaries(t *testing.T) {
 	if err := json.Unmarshal(startedAllowed["result"], &allowed); err != nil || !domain.ValidID(allowed.TurnID) {
 		t.Fatalf("send result: %s (%v)", startedAllowed["result"], err)
 	}
+	check("threads.send", map[string]any{"id": allowed.ID, "draftGeneration": allowed.DraftGeneration}, "conflict")
 	check("threads.enqueue", map[string]any{"id": allowed.ID, "prompt": "next"}, "invalid_params")
 	check("threads.enqueue", map[string]any{"id": allowed.ID, "turnId": result.ID, "prompt": "next"}, "conflict")
 	if err := store.Update(func(tx *state.Tx) error { return tx.SetPermissionMode(result.ID, "sandbox_workspace_write") }); err != nil {

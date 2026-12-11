@@ -33,6 +33,10 @@ func (c *commandLine) remoteMutationMethods(ui *app.UI, methods socketapi.Method
 					if existing {
 						return invalid()
 					}
+				case "permissionMode":
+					if existing {
+						return invalid()
+					}
 				default:
 					return invalid()
 				}

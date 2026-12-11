@@ -54,6 +54,11 @@ shiori migrate --from <backup> --to <new-root> [--json]
 shiori serve [--exit-on-stdin-close]
 shiori daemon [install [--binary ABSOLUTE_PATH] | uninstall | start | stop | restart | status]
 shiori remote pair | devices | revoke <deviceId>
+shiori remote targets [--json] | targets pair NAME | targets remove NAME
+shiori remote projects --target NAME [--json]
+shiori remote run --target NAME --project NAME|ID [--provider PROVIDER] [--model MODEL] [--effort EFFORT] [--permission-mode MODE] "prompt"
+shiori remote show --target NAME THREAD_ID
+shiori remote answer --target NAME THREAD_ID REQUEST_ID OPTION_ID
 shiori --version | -V
 shiori --help | -h | help
 

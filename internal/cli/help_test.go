@@ -59,6 +59,13 @@ func TestHelpListsAcceptedOptions(t *testing.T) {
 		{[]string{"status", "--help"}, []string{"shiori status [--json]"}},
 		{[]string{"migrate", "--help"}, []string{"--from", "--to", "--json"}},
 		{[]string{"remote", "--help"}, []string{"pair", "devices", "revoke"}},
+		{[]string{"remote", "targets", "--help"}, []string{"shiori remote targets", "pair", "remove"}},
+		{[]string{"remote", "targets", "pair", "--help"}, []string{"shiori remote targets pair NAME", "stdin"}},
+		{[]string{"remote", "targets", "remove", "-h"}, []string{"shiori remote targets remove NAME"}},
+		{[]string{"remote", "projects", "-h"}, []string{"shiori remote projects", "--target"}},
+		{[]string{"remote", "run", "--help"}, []string{"shiori remote run", "--target", "--project", "--permission-mode"}},
+		{[]string{"remote", "show", "-h"}, []string{"shiori remote show", "THREAD_ID"}},
+		{[]string{"remote", "answer", "--help"}, []string{"shiori remote answer", "REQUEST_ID", "OPTION_ID"}},
 		{[]string{"rename", "thread", "--help"}, []string{`shiori rename <ID> [--json]`}},
 		{[]string{"handoff", "thread", "--help"}, []string{"--provider", "--model", "--fast", "--no-fast", "--no-memo", "--turns", "--new", "--cancel"}},
 	}
@@ -67,6 +74,20 @@ func TestHelpListsAcceptedOptions(t *testing.T) {
 		for _, needle := range tc.want {
 			if !strings.Contains(out, needle) {
 				t.Errorf("%v help missing %q\n%s", tc.args, needle, out)
+			}
+		}
+	}
+}
+
+func TestRemoteClientHelpFlags(t *testing.T) {
+	for _, command := range [][]string{
+		{"targets"}, {"targets", "pair"}, {"targets", "remove"},
+		{"projects"}, {"run"}, {"show"}, {"answer"},
+	} {
+		for _, flag := range []string{"--help", "-h"} {
+			args := append(append([]string{"remote"}, command...), flag)
+			if out := runHelp(t, args); !strings.Contains(out, "Usage: shiori remote "+strings.Join(command, " ")) {
+				t.Errorf("%v: unexpected help %q", args, out)
 			}
 		}
 	}
