@@ -64,6 +64,64 @@ func ResolveProject(projects []domain.Project, query string) (domain.Project, er
 	return *match, nil
 }
 
+// ProjectMatcher resolves a working directory to a registered project.
+type ProjectMatcher struct {
+	projects []domain.Project
+	cache    map[string]*domain.ProjectRef
+}
+
+func NewProjectMatcher(projects []domain.Project) *ProjectMatcher {
+	return &ProjectMatcher{projects: projects, cache: map[string]*domain.ProjectRef{}}
+}
+
+func (m *ProjectMatcher) Find(cwd string) *domain.ProjectRef {
+	if result, ok := m.cache[cwd]; ok {
+		return result
+	}
+	var match *domain.ProjectRef
+	for _, project := range m.projects {
+		if filepath.Clean(cwd) == filepath.Clean(project.Cwd) && cwd != "" {
+			match = &domain.ProjectRef{ID: project.ID, Name: project.Name}
+			break
+		}
+	}
+	if match == nil && cwd != "" {
+		common := gitCommonDir(cwd)
+		key := RepoKey(cwd)
+		for _, project := range m.projects {
+			if common != "" && common == gitCommonDir(project.Cwd) {
+				match = &domain.ProjectRef{ID: project.ID, Name: project.Name}
+				break
+			}
+		}
+		if match == nil && key != "" {
+			for _, project := range m.projects {
+				if project.RepoKey == key {
+					if match != nil {
+						match = nil
+						break
+					}
+					match = &domain.ProjectRef{ID: project.ID, Name: project.Name}
+				}
+			}
+		}
+	}
+	m.cache[cwd] = match
+	return match
+}
+
+func gitCommonDir(cwd string) string {
+	out, err := exec.Command("git", "-C", cwd, "rev-parse", "--path-format=absolute", "--git-common-dir").Output()
+	if err != nil {
+		return ""
+	}
+	path := strings.TrimSpace(string(out))
+	if resolved, err := filepath.EvalSymlinks(path); err == nil {
+		return resolved
+	}
+	return path
+}
+
 func (s *Store) SaveProject(query string, input domain.Project) (domain.Project, error) {
 	var autoKey string
 	if query == "" || input.Cwd != "" {

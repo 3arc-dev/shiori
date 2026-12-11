@@ -3072,6 +3072,19 @@ final class ShioriTests: XCTestCase {
     }
 
     @MainActor
+    func testWorktreeThreadUsesResolvedProjectGroup() {
+        let store = AppStore()
+        store.projects = [ProjectItem(id: "project", name: "Project", cwd: "/tmp/repository")]
+        store.threads = [ThreadItem(
+            id: "thread", title: "Worktree", provider: .codex, cwd: "/tmp/worktree",
+            createdAt: "2026-01-01T00:00:00Z", updatedAt: "2026-01-01T00:00:00Z", status: .idle,
+            project: ProjectRef(id: "project", name: "Project")
+        )]
+        XCTAssertEqual(store.groupedThreads.count, 1)
+        XCTAssertEqual(store.groupedThreads.first?.threads.map(\.id), ["thread"])
+    }
+
+    @MainActor
     func testAppStoreGroupedThreadsOrdersPinnedProjectsFirstAndPersists() throws {
         let suite = "shiori.tests.storePinning.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suite)!

@@ -137,6 +137,20 @@ func (tx *Tx) saveDraftWithNewID(input DraftInput, now time.Time, ui bool, newID
 		if err != nil {
 			return domain.Thread{}, 0, err
 		}
+		if input.RepoKey == "" {
+			projects, err := tx.Projects()
+			if err != nil {
+				return domain.Thread{}, 0, err
+			}
+			if ref := NewProjectMatcher(projects).Find(cwd); ref != nil {
+				for _, project := range projects {
+					if project.ID == ref.ID {
+						input.RepoKey = project.RepoKey
+						break
+					}
+				}
+			}
+		}
 		dirs, err := domain.WorkDirs(input.AdditionalDirs, cwd)
 		if err != nil {
 			return domain.Thread{}, 0, err
