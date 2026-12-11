@@ -63,7 +63,7 @@ For Codex models that use strict code mode, set `SHIORI_CODEX_COMPUTER_USE=1` in
 
 ## Completion webhooks
 
-To send a notification after a CLI-initiated turn, pass `--notify` to `shiori run` and configure an endpoint in `local/config.json`. Use `--notify-webhook URL` to opt in and override the destination for that turn. A configured project endpoint takes precedence over the global endpoint. Project keys use the normalized repository key or the legacy absolute working directory.
+To send notifications when a CLI-initiated turn waits for approval and when it ends, pass `--notify` to `shiori run` and configure an endpoint in `local/config.json`. Use `--notify-webhook URL` to opt in and override the destination for that turn. A configured project endpoint takes precedence over the global endpoint. Project keys use the normalized repository key or the legacy absolute working directory.
 
 ```json
 {
@@ -89,7 +89,7 @@ secret-tool store --label="Shiori webhook" service shiori-webhook
 
 The user service needs access to the Secret Service D-Bus session and unlocked keyring. Missing `secret-tool` or an unavailable item leaves the secret unset.
 
-HTTPS is the standard transport. The Go CLI also accepts HTTP when the destination is a verified Tailnet IP and the connection can go directly from the local Tailscale IP. A notification failure does not change the run result. The optional destination override is kept locally until completion handling. See [what a webhook contains](privacy.md#network-access).
+HTTPS is the standard transport. The Go CLI also accepts HTTP when the destination is a verified Tailnet IP and the connection can go directly from the local Tailscale IP. The JSON uses `status: "waiting_permission"` for an approval request, with `permission.requestId`, `permission.title`, optional `permission.command`, and `permission.options` (option ID, name, and kind). The top-level `cwd` is the thread working directory. Completion payloads retain their existing status and fields. Each request ID is attempted once per turn; delivery failures do not change the run result. Approval titles and commands can contain sensitive data supplied by the provider, so configure only a trusted destination. Environment variables and provider metadata are not added to the payload. The optional destination override is kept locally until completion handling. See [what a webhook contains](privacy.md#network-access).
 
 ## Quota display
 

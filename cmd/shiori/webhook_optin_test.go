@@ -57,3 +57,65 @@ func TestBackgroundWebhookOptIn(t *testing.T) {
 		t.Fatalf("notification marker should be gone: %v", err)
 	}
 }
+
+func TestPermissionWebhookOptIn(t *testing.T) {
+	f := newFixture(t)
+	received := make(chan map[string]any, 8)
+	server := webhookTestServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var payload map[string]any
+		if json.NewDecoder(r.Body).Decode(&payload) != nil {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		received <- payload
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	for _, enabled := range []bool{false, true} {
+		args := []string{"run", "-b", "--json", "--provider", "agy", "--cwd", f.root}
+		if enabled {
+			args = append(args, "--notify", "--notify-webhook", server.URL)
+		}
+		args = append(args, "read-only probe")
+		var started struct {
+			ThreadID string `json:"threadId"`
+		}
+		if err := json.Unmarshal(f.call(args...), &started); err != nil {
+			t.Fatal(err)
+		}
+		waitForThreadStatus(t, f, started.ThreadID, "waiting_permission")
+		if enabled {
+			select {
+			case p := <-received:
+				perm, ok := p["permission"].(map[string]any)
+				if !ok || p["status"] != "waiting_permission" || perm["requestId"] != "p-readonly" || perm["command"] != "ls" {
+					t.Fatalf("permission payload: %v", p)
+				}
+			case <-time.After(10 * time.Second):
+				t.Fatal("permission webhook missing")
+			}
+		}
+		f.call("answer", started.ThreadID, "p-readonly", "allow")
+		f.call("wait", started.ThreadID, "--timeout", "10")
+		if enabled {
+			select {
+			case p := <-received:
+				if p["status"] != "completed" {
+					t.Fatalf("completion payload: %v", p)
+				}
+			case <-time.After(10 * time.Second):
+				t.Fatal("completion webhook missing")
+			}
+		} else {
+			select {
+			case p := <-received:
+				t.Fatalf("unmarked run notified: %v", p)
+			case <-time.After(250 * time.Millisecond):
+			}
+		}
+	}
+	select {
+	case p := <-received:
+		t.Fatalf("duplicate notification: %v", p)
+	case <-time.After(250 * time.Millisecond):
+	}
+}
