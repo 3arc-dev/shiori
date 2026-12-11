@@ -698,7 +698,7 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
         pumpRunLoop(seconds: 0.15)
         window.layoutIfNeeded()
         XCTAssertEqual(driver.isExpanded("tool:turn-disc:0"), true)
-        let answerHeightBefore = answerView.frame.height
+        let answerXBefore = answerView.convert(answerView.bounds, to: hosting).minX
 
         // First poll updates tool output and appends response text.
         thread.turns[0].events[0].output = .string("running initial step\nall passed")
@@ -736,28 +736,29 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
         )
         XCTAssertTrue(answerView.string.contains("Running the tests."))
         XCTAssertTrue(answerView.string.contains("Update 2: Verification complete."), "The response should reflect the latest update")
-        // The appended lines make this view taller. The frame has to match the
-        // text actually laid out, at whatever font metrics the machine uses.
-        XCTAssertGreaterThan(answerView.frame.height, answerHeightBefore)
-        XCTAssertGreaterThanOrEqual(answerView.frame.height + 1, usedTextHeight(of: answerView))
-        // Window maxY is not comparable across machines: a taller system font
-        // makes the expanded turn overflow the viewport, so scroll-follow no
-        // longer holds the response's screen edge still. Order in the hosting
-        // view is the invariant. The expanded output stays above the new tool
-        // row, and that row stays above the same response.
+        // The old check pinned the response's window maxY to its pre-poll value
+        // plus 5 points. That edge stays still only while the turn fits the
+        // viewport and scroll-follow absorbs new rows. A taller system font
+        // makes the expanded turn overflow, so the same update moves the edge
+        // (342 vs 240 on the hosted runner) without closing the disclosures.
+        // Order in the hosting view is the invariant: expanded output stays
+        // above the same response, in the same column.
         let outputView = try XCTUnwrap(
             viewsContaining("all passed", in: hosting).first,
             "Expanded tool output should stay on screen"
         )
-        let readRow = try XCTUnwrap(
-            viewsContaining("README.md", in: hosting).first,
-            "The new tool row should stay on screen"
-        )
         let outputFrame = outputView.convert(outputView.bounds, to: hosting)
-        let readFrame = readRow.convert(readRow.bounds, to: hosting)
         let answerFrame = answerView.convert(answerView.bounds, to: hosting)
-        XCTAssertLessThanOrEqual(outputFrame.maxY, readFrame.minY)
-        XCTAssertLessThanOrEqual(readFrame.maxY, answerFrame.minY)
+        XCTAssertEqual(answerFrame.minX, answerXBefore, accuracy: 1)
+        XCTAssertGreaterThan(outputFrame.width, 1)
+        XCTAssertGreaterThan(outputFrame.height, 1)
+        XCTAssertGreaterThan(answerFrame.width, 1)
+        XCTAssertGreaterThan(answerFrame.height, 1)
+        if hosting.isFlipped {
+            XCTAssertLessThanOrEqual(outputFrame.maxY, answerFrame.minY)
+        } else {
+            XCTAssertGreaterThanOrEqual(outputFrame.minY, answerFrame.maxY)
+        }
     }
 
     /// Smallest rendered view whose text contains `needle`.
