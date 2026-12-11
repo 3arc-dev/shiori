@@ -1,5 +1,6 @@
 import Darwin
 import Foundation
+import ShioriShared
 
 public enum ServerProcessError: LocalizedError, Sendable {
     case message(String)

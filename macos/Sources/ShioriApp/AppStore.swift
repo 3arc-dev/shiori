@@ -183,7 +183,7 @@ final class AppStore {
     private var saveState: SaveState = .saved
     var saveStateText: String {
         let language = UILanguage.stored()
-        switch saveState {
+        return switch saveState {
         case .saved: UIString.saved.text(language)
         case .unsaved: UIString.storeUnsaved.text(language)
         case .sentFetchFailed: UIString.storeSentFetchFailed.text(language)

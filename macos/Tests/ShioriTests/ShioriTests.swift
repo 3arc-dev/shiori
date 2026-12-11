@@ -338,7 +338,7 @@ final class ShioriTests: XCTestCase {
         let organized = organizeTurnEvents(events)
         XCTAssertEqual(organized.thought, "Thought 1. Thought 2.")
         XCTAssertEqual(organized.usage, UsageSummary(used: 250, size: 1000))
-        XCTAssertEqual(organized.usage?.displayText, "Usage: 250/1,000 (25%)")
+        XCTAssertEqual(organized.usage?.displayText, String(format: UIString.sharedUsageFull.text(UILanguage.stored()), "250", "1,000", Int64(25)))
         XCTAssertEqual(organized.otherRaw, [
             "agy ACP initialized",
             #"{"sessionUpdate":"unknown_future_event"}"#,
@@ -346,7 +346,7 @@ final class ShioriTests: XCTestCase {
         XCTAssertEqual(organized.messages.compactMap(\.text), ["Answer body"])
         XCTAssertEqual(organized.activity.map(\.type), ["tool", "tool", "permission", "error"])
         XCTAssertFalse(organized.activity.contains { $0.type == "status" })
-        XCTAssertEqual(activitySummaryLabel(organized), "2 commands or searches · 1 error")
+        XCTAssertEqual(activitySummaryLabel(organized), [String(format: UIString.sharedCommandSearches.text(UILanguage.stored()), Int64(2)), UIString.sharedOneError.text(UILanguage.stored())].joined(separator: " · "))
 
         let quiet = organizeTurnEvents([
             AgentEventItem(type: "status", status: "idle"),
@@ -717,12 +717,12 @@ final class ShioriTests: XCTestCase {
         XCTAssertEqual(PermissionMode.displayed(stored: .sandboxDangerFullAccess, provider: .agy), .inherit)
 
         XCTAssertEqual(PermissionMode.defaultMode(for: .agy), .inherit)
-        XCTAssertEqual(PermissionMode.inherit.label(for: .agy), "Default (Antigravity settings)")
-        XCTAssertEqual(PermissionMode.agyPlan.label(for: .agy), "Plan only (plan)")
-        XCTAssertEqual(PermissionMode.agyAcceptEdits.label(for: .agy), "Auto-approve edits")
-        XCTAssertEqual(PermissionMode.agyAuto.label(for: .agy), "Automatic (auto)")
-        XCTAssertEqual(PermissionMode.allowAll.label(for: .agy), "Auto-approve within sandbox")
-        XCTAssertEqual(PermissionMode.agyTurbo.label(for: .agy), "Turbo (no sandbox, dangerous)")
+        XCTAssertEqual(PermissionMode.inherit.label(for: .agy), UIString.modeDefaultAgy.text(UILanguage.stored()))
+        XCTAssertEqual(PermissionMode.agyPlan.label(for: .agy), UIString.modePlan.text(UILanguage.stored()))
+        XCTAssertEqual(PermissionMode.agyAcceptEdits.label(for: .agy), UIString.modeEdits.text(UILanguage.stored()))
+        XCTAssertEqual(PermissionMode.agyAuto.label(for: .agy), UIString.modeAuto.text(UILanguage.stored()))
+        XCTAssertEqual(PermissionMode.allowAll.label(for: .agy), UIString.modeSandbox.text(UILanguage.stored()))
+        XCTAssertEqual(PermissionMode.agyTurbo.label(for: .agy), UIString.modeTurbo.text(UILanguage.stored()))
         XCTAssertEqual(PermissionMode.defaultMode(for: .codex), .inherit)
         XCTAssertEqual(PermissionMode.defaultMode(for: .pi), .inherit)
         XCTAssertEqual(PermissionMode.displayed(stored: nil, provider: .pi), .inherit)
@@ -762,9 +762,9 @@ final class ShioriTests: XCTestCase {
             cwd: "/tmp", createdAt: "", updatedAt: "", status: .idle, permissionMode: .toolsReadOnly
         )
         XCTAssertEqual(piReadOnly.effectivePermissionMode, .toolsReadOnly)
-        XCTAssertEqual(PermissionMode.inherit.label(for: .codex), "Default (Codex settings)")
-        XCTAssertEqual(PermissionMode.inherit.label(for: .pi), "Default (pi tool settings)")
-        XCTAssertEqual(PermissionMode.sandboxDangerFullAccess.label(for: .codex), "Full access without sandbox (dangerous)")
+        XCTAssertEqual(PermissionMode.inherit.label(for: .codex), UIString.modeDefaultCodex.text(UILanguage.stored()))
+        XCTAssertEqual(PermissionMode.inherit.label(for: .pi), UIString.modeDefaultPi.text(UILanguage.stored()))
+        XCTAssertEqual(PermissionMode.sandboxDangerFullAccess.label(for: .codex), UIString.modeFull.text(UILanguage.stored()))
     }
 
     func testEmptyDraftReuseAndEventEquatableAndDateParsing() {
@@ -1048,7 +1048,7 @@ final class ShioriTests: XCTestCase {
         for url in [webURL, missingFileURL] {
             let menu = view.linkMenu(for: url, at: .zero)
             menu.update()
-            let copyItem = try XCTUnwrap(menu.item(withTitle: "Copy Link"))
+            let copyItem = try XCTUnwrap(menu.item(withTitle: UIString.copyLink.text(UILanguage.stored())))
             XCTAssertTrue(copyItem.isEnabled, url.absoluteString)
         }
     }
@@ -1444,7 +1444,7 @@ final class ShioriTests: XCTestCase {
         XCTAssertTrue(limited.memoEnabled)
         XCTAssertEqual(limited.defaultMode, .quick)
         XCTAssertNotNil(limited.memoNote)
-        XCTAssertTrue(limited.memoNote?.contains("usage limit") == true)
+        XCTAssertTrue(limited.memoNote == UIString.sharedHandoffLimit.text(UILanguage.stored()))
 
         // A preferredMode of .quick selects Quick Handoff for a normal turn as well.
         let preferredQuick = handoffSheetConfig(parentProvider: .codex, preferredMode: .quick)
@@ -1505,7 +1505,7 @@ final class ShioriTests: XCTestCase {
         XCTAssertTrue(rows[0].toChild)
         XCTAssertEqual(rows[0].extraCount, 1)
         XCTAssertTrue(rows[0].label.contains("New child"))
-        XCTAssertTrue(rows[0].label.contains("and 1 more"))
+        XCTAssertTrue(rows[0].label.contains(String(format: UIString.sharedMore.text(UILanguage.stored()), Int64(1))))
 
         let child = ThreadItem(
             id: "child", title: "Child", provider: .pi,
@@ -2004,7 +2004,7 @@ final class ShioriTests: XCTestCase {
         )
         let idlePayload = threadCompletionNotificationContent(for: completed)
         XCTAssertEqual(idlePayload.identifier, "thread-finished-t1-2026-11-28T07:05:00.000Z")
-        XCTAssertEqual(idlePayload.title, "Task completed (agy)")
+        XCTAssertEqual(idlePayload.title, String(format: UIString.storeTaskCompleted.text(UILanguage.stored()), "agy"))
         XCTAssertEqual(idlePayload.subtitle, "Implement notifications")
         XCTAssertEqual(idlePayload.body, "Completion notifications are now available.")
 
@@ -2020,7 +2020,7 @@ final class ShioriTests: XCTestCase {
             project: ProjectRef(id: "p1", name: "shiori")
         )
         let errorPayload = threadCompletionNotificationContent(for: summaryOnly)
-        XCTAssertEqual(errorPayload.title, "Task failed (codex)")
+        XCTAssertEqual(errorPayload.title, String(format: UIString.storeTaskFailed.text(UILanguage.stored()), "codex"))
         XCTAssertEqual(errorPayload.subtitle, "Check the build")
         XCTAssertEqual(errorPayload.body, "shiori")
     }
@@ -2085,10 +2085,10 @@ final class ShioriTests: XCTestCase {
         XCTAssertEqual(thread.errorKind, .usageLimit)
         XCTAssertEqual(thread.resolvedErrorKind, .usageLimit)
         XCTAssertEqual(thread.resolvedErrorResetAt, "2026-11-29T03:00:00Z")
-        XCTAssertEqual(thread.resolvedErrorKind?.label, "Usage limit")
+        XCTAssertEqual(thread.resolvedErrorKind?.label, UIString.errorUsage.text(UILanguage.stored()))
 
         let notif = threadCompletionNotificationContent(for: thread)
-        XCTAssertEqual(notif.title, "Error: Usage limit (codex)")
+        XCTAssertEqual(notif.title, String(format: UIString.storeNotificationError.text(UILanguage.stored()), UIString.errorUsage.text(UILanguage.stored()), "codex"))
         XCTAssertTrue(notif.body.contains("usage limit"))
 
         // Treat a legacy error without a kind as unknown.
@@ -2187,7 +2187,7 @@ final class ShioriTests: XCTestCase {
     func testNeedsPermissionIsTerminalAndReadable() throws {
         let status = try JSONDecoder().decode(ThreadStatus.self, from: Data("\"needs_permission\"".utf8))
         XCTAssertEqual(status, .needsPermission)
-        XCTAssertEqual(status.label, "Stopped without approval")
+        XCTAssertEqual(status.label, UIString.statusNeedsPermission.text(UILanguage.stored()))
         XCTAssertFalse(status.isActive)
     }
 
@@ -3057,10 +3057,10 @@ final class ShioriTests: XCTestCase {
         let inMinutes = try XCTUnwrap(parseISO8601Date("2030-01-01T00:30:00Z"))
         let past = try XCTUnwrap(parseISO8601Date("2029-12-31T23:30:00Z"))
 
-        XCTAssertEqual(quotaRemainingTimeText(until: inDays, now: now), "in 4d 12h")
-        XCTAssertEqual(quotaRemainingTimeText(until: inHours, now: now), "in 1h 30m")
-        XCTAssertEqual(quotaRemainingTimeText(until: inMinutes, now: now), "in 30m")
-        XCTAssertEqual(quotaRemainingTimeText(until: past, now: now), "Elapsed")
+        XCTAssertEqual(quotaRemainingTimeText(until: inDays, now: now), String(format: UIString.tailInDaysHours.text(UILanguage.stored()), Int64(4), Int64(12)))
+        XCTAssertEqual(quotaRemainingTimeText(until: inHours, now: now), String(format: UIString.tailInHoursMinutes.text(UILanguage.stored()), Int64(1), Int64(30)))
+        XCTAssertEqual(quotaRemainingTimeText(until: inMinutes, now: now), String(format: UIString.tailInMinutes.text(UILanguage.stored()), Int64(30)))
+        XCTAssertEqual(quotaRemainingTimeText(until: past, now: now), UIString.contentElapsed.text(UILanguage.stored()))
 
         let weeklyRow = try JSONDecoder().decode(QuotaRow.self, from: Data("""
         {"tool":"agy","window":"gemini-weekly","remaining":10,"reset":"2030-01-05T12:00:00Z","note":"live"}
@@ -3625,7 +3625,7 @@ final class ShioriTests: XCTestCase {
         )
         let acpEditPres = summarizeToolEvent(acpEdit, cwd: cwd)
         XCTAssertEqual(acpEditPres.category, .edit)
-        XCTAssertEqual(acpEditPres.editRequest?.actionLabel, "Edit request summary")
+        XCTAssertEqual(acpEditPres.editRequest?.actionLabel, UIString.sharedEditSummary.text(UILanguage.stored()))
         XCTAssertEqual(acpEditPres.editRequest?.displayName, "internal/app/acp.go")
 
         // 5. Failed & running edit tools must NOT count as succeeded changes
