@@ -97,6 +97,14 @@ private struct RenameThreadSheetTarget: Identifiable {
     let thread: ThreadItem
 }
 
+private struct SidebarDragPreview {
+    let title: String
+    let icon: String
+    let location: CGPoint
+    let targetId: String?
+    let insertAfter: Bool
+}
+
 private struct PinnedThreadRowBounds: Equatable {
     let groupId: String
     let frame: CGRect
@@ -134,9 +142,9 @@ struct ContentView: View {
     @State private var hoveredProjectGroupId: String?
     @Namespace private var sidebarThreadDragSpace
     @State private var pinnedThreadRowBounds: [String: PinnedThreadRowBounds] = [:]
-    @GestureState private var pinnedThreadDropTargetId: String?
+    @GestureState private var pinnedThreadDragPreview: SidebarDragPreview?
     @State private var pinnedProjectRowBounds: [String: CGRect] = [:]
-    @GestureState private var pinnedProjectDropTargetId: String?
+    @GestureState private var pinnedProjectDragPreview: SidebarDragPreview?
     @State private var isRenameButtonHovered = false
     @State private var copiedHeaderShortId: String?
     @State private var sidebarVisibility: NavigationSplitViewVisibility = .automatic
@@ -480,6 +488,13 @@ struct ContentView: View {
                     .padding(.horizontal, 8)
                     .padding(.vertical, 6)
                 }
+                .overlay(alignment: .topLeading) {
+                    if let preview = pinnedProjectDragPreview ?? pinnedThreadDragPreview {
+                        sidebarDragPreview(preview)
+                            .offset(x: max(0, preview.location.x - 200), y: preview.location.y + 12)
+                            .allowsHitTesting(false)
+                    }
+                }
                 .coordinateSpace(name: sidebarThreadDragSpace)
                 .onPreferenceChange(PinnedThreadRowBoundsKey.self) { pinnedThreadRowBounds = $0 }
                 .onPreferenceChange(PinnedProjectRowBoundsKey.self) { pinnedProjectRowBounds = $0 }
@@ -624,7 +639,7 @@ struct ContentView: View {
                         .foregroundStyle(.secondary)
                         .frame(width: 20, height: 22)
                         .contentShape(Rectangle())
-                        .gesture(pinnedProjectDrag(groupId: group.id))
+                        .gesture(pinnedProjectDrag(groupId: group.id, title: group.title, icon: group.project != nil ? "folder.fill" : "folder"))
                         .accessibilityLabel(String(format: UIString.projectReorder.text(language), group.title))
                         .help(UIString.reorderPinnedProjects.text(language))
                 }
@@ -716,11 +731,6 @@ struct ContentView: View {
                 in: RoundedRectangle(cornerRadius: 7)
             )
             .overlay {
-                if pinnedProjectDropTargetId == group.id {
-                    RoundedRectangle(cornerRadius: 7)
-                        .strokeBorder(Color.accentColor, lineWidth: 1)
-                        .allowsHitTesting(false)
-                }
                 if hasCollapsedRunning {
                     RoundedRectangle(cornerRadius: 7)
                         .strokeBorder(Color.blue.opacity(0.28), lineWidth: 1)
@@ -787,9 +797,14 @@ struct ContentView: View {
                 }
             }
         }
+        .overlay {
+            if let preview = pinnedProjectDragPreview, preview.targetId == group.id {
+                sidebarDropIndicator(after: preview.insertAfter)
+            }
+        }
     }
 
-    private func pinnedProjectDrag(groupId: String) -> some Gesture {
+    private func pinnedProjectDrag(groupId: String, title: String, icon: String) -> some Gesture {
         func targetId(at location: CGPoint) -> String? {
             pinnedProjectRowBounds.first { id, frame in
                 id != groupId && frame.contains(location)
@@ -797,8 +812,11 @@ struct ContentView: View {
         }
 
         return DragGesture(minimumDistance: 5, coordinateSpace: .named(sidebarThreadDragSpace))
-            .updating($pinnedProjectDropTargetId) { value, target, _ in
-                target = targetId(at: value.location)
+            .updating($pinnedProjectDragPreview) { value, preview, _ in
+                let target = targetId(at: value.location)
+                let sourceY = pinnedProjectRowBounds[groupId]?.midY ?? value.startLocation.y
+                let targetY = target.flatMap { pinnedProjectRowBounds[$0]?.midY } ?? sourceY
+                preview = SidebarDragPreview(title: title, icon: icon, location: value.location, targetId: target, insertAfter: targetY > sourceY)
             }
             .onEnded { value in
                 guard let target = targetId(at: value.location) else { return }
@@ -862,6 +880,11 @@ struct ContentView: View {
                 }
             }
         }
+        .overlay {
+            if let preview = pinnedThreadDragPreview, preview.targetId == family.id {
+                sidebarDropIndicator(after: preview.insertAfter)
+            }
+        }
     }
 
     @ViewBuilder
@@ -893,18 +916,22 @@ struct ContentView: View {
                     canPin: groupId != nil, isPinned: isPinned
                 )
                 if isPinned {
-                    let pin = Image(systemName: "pin.fill")
+                    if let reorderGroupId {
+                        Image(systemName: "line.3.horizontal")
+                            .shioriFont(.caption)
+                            .foregroundStyle(.secondary)
+                            .frame(width: 20, height: 26)
+                            .contentShape(Rectangle())
+                            .gesture(pinnedThreadDrag(threadId: family.id, groupId: reorderGroupId, title: family.thread.title))
+                            .accessibilityLabel(UIString.reorderPinnedThreads.text(language))
+                            .help(UIString.reorderPinnedThreads.text(language))
+                    }
+                    Image(systemName: "pin.fill")
                         .shioriFont(.caption)
                         .foregroundStyle(Color.accentColor)
                         .frame(width: 24, height: 26)
                         .contentShape(Rectangle())
                         .accessibilityLabel(UIString.pinned.text(language))
-                    if let reorderGroupId {
-                        pin.gesture(pinnedThreadDrag(threadId: family.id, groupId: reorderGroupId))
-                            .help(UIString.reorderPinnedThreads.text(language))
-                    } else {
-                        pin
-                    }
                 }
             }
         if let reorderGroupId {
@@ -920,19 +947,12 @@ struct ContentView: View {
                         )
                     }
                 }
-                .overlay {
-                    if pinnedThreadDropTargetId == family.id {
-                        RoundedRectangle(cornerRadius: 7)
-                            .strokeBorder(Color.accentColor, lineWidth: 1)
-                            .allowsHitTesting(false)
-                    }
-                }
         } else {
             header
         }
     }
 
-    private func pinnedThreadDrag(threadId: String, groupId: String) -> some Gesture {
+    private func pinnedThreadDrag(threadId: String, groupId: String, title: String) -> some Gesture {
         func targetId(at location: CGPoint) -> String? {
             pinnedThreadRowBounds.first { id, bounds in
                 id != threadId && bounds.groupId == groupId && bounds.frame.contains(location)
@@ -940,8 +960,11 @@ struct ContentView: View {
         }
 
         return DragGesture(minimumDistance: 5, coordinateSpace: .named(sidebarThreadDragSpace))
-            .updating($pinnedThreadDropTargetId) { value, target, _ in
-                target = targetId(at: value.location)
+            .updating($pinnedThreadDragPreview) { value, preview, _ in
+                let target = targetId(at: value.location)
+                let sourceY = pinnedThreadRowBounds[threadId]?.frame.midY ?? value.startLocation.y
+                let targetY = target.flatMap { pinnedThreadRowBounds[$0]?.frame.midY } ?? sourceY
+                preview = SidebarDragPreview(title: title, icon: "pin.fill", location: value.location, targetId: target, insertAfter: targetY > sourceY)
             }
             .onEnded { value in
                 guard let target = targetId(at: value.location) else { return }
@@ -949,6 +972,32 @@ struct ContentView: View {
                     _ = store.movePinnedThread(threadId, onto: target, in: groupId)
                 }
             }
+    }
+
+    private func sidebarDragPreview(_ preview: SidebarDragPreview) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: preview.icon)
+                .foregroundStyle(Color.accentColor)
+            Text(preview.title)
+                .lineLimit(1)
+        }
+        .shioriFont(.callout)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 7)
+        .frame(width: 190, alignment: .leading)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 7))
+        .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(Color.primary.opacity(0.15)))
+        .shadow(radius: 4, y: 2)
+        .accessibilityHidden(true)
+    }
+
+    private func sidebarDropIndicator(after: Bool) -> some View {
+        VStack(spacing: 0) {
+            if after { Spacer(minLength: 0) }
+            Capsule().fill(Color.accentColor).frame(height: 3)
+            if !after { Spacer(minLength: 0) }
+        }
+        .allowsHitTesting(false)
     }
 
     private func sidebarThreadRow(
