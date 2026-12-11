@@ -42,10 +42,10 @@ public func verifyLocalPeerCredential(fd: Int32) throws {
         getsockopt(fd, SOL_LOCAL, LOCAL_PEERCRED, ptr, &len)
     }
     guard rc == 0 else {
-        throw ServerProcessError.message("Couldn't get socket peer credentials (errno=\(errno))")
+        throw ServerProcessError.message(String(format: UIString.peerCredentials.text(UILanguage.stored()), Int64(errno)))
     }
     guard cred.cr_uid == getuid() else {
-        throw ServerProcessError.message("The socket peer UID doesn't match")
+        throw ServerProcessError.message(UIString.peerUID.text(UILanguage.stored()))
     }
 }
 
@@ -67,15 +67,15 @@ public final class ServerProcess: @unchecked Sendable {
         if FileManager.default.fileExists(atPath: configURL.path) {
             let data = try Data(contentsOf: configURL)
             guard let config = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-                throw ServerProcessError.message("Invalid local/config.json")
+                throw ServerProcessError.message(UIString.invalidConfig.text(UILanguage.stored()))
             }
             if let value = config["daemon"] {
                 guard let daemon = value as? [String: Any] else {
-                    throw ServerProcessError.message("Invalid daemon configuration")
+                    throw ServerProcessError.message(UIString.invalidDaemonConfig.text(UILanguage.stored()))
                 }
                 if let enabledValue = daemon["enabled"] {
                     guard let enabled = enabledValue as? Bool else {
-                        throw ServerProcessError.message("daemon.enabled must be a boolean")
+                        throw ServerProcessError.message(UIString.daemonBoolean.text(UILanguage.stored()))
                     }
                     if enabled {
                         let coreURL = try resolveCoreBinary()
@@ -90,7 +90,7 @@ public final class ServerProcess: @unchecked Sendable {
 
         var fds: [Int32] = [-1, -1]
         guard Darwin.socketpair(AF_UNIX, SOCK_STREAM, 0, &fds) == 0 else {
-            throw ServerProcessError.message("Couldn't create the UI socket pair (errno=\(errno))")
+            throw ServerProcessError.message(String(format: UIString.uiSocketPair.text(UILanguage.stored()), Int64(errno)))
         }
         let uiFD = fds[0]
         let coreFD = fds[1]
@@ -98,7 +98,7 @@ public final class ServerProcess: @unchecked Sendable {
             if fcntl(fd, F_SETFD, FD_CLOEXEC) != 0 {
                 Darwin.close(uiFD)
                 Darwin.close(coreFD)
-                throw ServerProcessError.message("Couldn't set FD_CLOEXEC on the socket pair (errno=\(errno))")
+                throw ServerProcessError.message(String(format: UIString.socketCloexec.text(UILanguage.stored()), Int64(errno)))
             }
         }
         var noSigPipe: Int32 = 1
@@ -135,7 +135,7 @@ public final class ServerProcess: @unchecked Sendable {
         } catch {
             Darwin.close(coreFD)
             Darwin.close(uiFD)
-            throw ServerProcessError.message("Couldn't start the Shiori core: \(error.localizedDescription)\nBinary: \(coreURL.path)")
+            throw ServerProcessError.message(String(format: UIString.startCore.text(UILanguage.stored()), error.localizedDescription, coreURL.path))
         }
         // Close the parent's copy of the core socket immediately so only the core holds it.
         Darwin.close(coreFD)
@@ -174,7 +174,7 @@ public final class ServerProcess: @unchecked Sendable {
             if !wasStopped {
                 let stderr = self.currentStderr()
                 let detail = stderr.isEmpty ? "" : "\n\(stderr)"
-                self.onUnexpectedExit?("The Shiori core exited unexpectedly (exit code \(terminated.terminationStatus)).\(detail)")
+                self.onUnexpectedExit?(String(format: UIString.coreExited.text(UILanguage.stored()), Int64(terminated.terminationStatus), detail))
             }
         }
 
@@ -190,7 +190,7 @@ public final class ServerProcess: @unchecked Sendable {
         let base = env["XDG_STATE_HOME"].flatMap { $0.hasPrefix("/") ? $0 : nil } ?? "\(home)/.local/state"
         let root = URL(fileURLWithPath: base).appendingPathComponent("shiori").standardizedFileURL.path
         if !FileManager.default.fileExists(atPath: root), FileManager.default.fileExists(atPath: "\(base)/agent-desk") {
-            throw ServerProcessError.message("Found legacy agent-desk state. Run shiori migrate.")
+            throw ServerProcessError.message(UIString.legacyState.text(UILanguage.stored()))
         }
         return root
     }
@@ -205,7 +205,7 @@ public final class ServerProcess: @unchecked Sendable {
         proc.waitUntilExit()
         guard proc.terminationStatus == 0,
               let version = String(data: output.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines),
-              !version.isEmpty else { throw ServerProcessError.message("Couldn't determine the bundled core version") }
+              !version.isEmpty else { throw ServerProcessError.message(UIString.coreVersion.text(UILanguage.stored())) }
         return version
     }
 
@@ -226,7 +226,7 @@ public final class ServerProcess: @unchecked Sendable {
         proc.waitUntilExit()
         guard proc.terminationStatus == 0 else {
             let detail = String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
-            throw ServerProcessError.message("shiori daemon start failed (exit code \(proc.terminationStatus))\n\(detail)")
+            throw ServerProcessError.message(String(format: UIString.daemonStart.text(UILanguage.stored()), Int64(proc.terminationStatus), detail))
         }
     }
 
@@ -235,7 +235,7 @@ public final class ServerProcess: @unchecked Sendable {
         let bytes = Array(path.utf8CString)
         var address = sockaddr_un()
         guard bytes.count <= MemoryLayout.size(ofValue: address.sun_path) else {
-            throw ServerProcessError.message("Daemon socket path is too long: \(path)")
+            throw ServerProcessError.message(String(format: UIString.socketPathLong.text(UILanguage.stored()), path))
         }
         address.sun_family = sa_family_t(AF_UNIX)
         withUnsafeMutableBytes(of: &address.sun_path) { dest in
@@ -249,7 +249,7 @@ public final class ServerProcess: @unchecked Sendable {
         var lastError: Int32 = 0
         repeat {
             let fd = Darwin.socket(AF_UNIX, SOCK_STREAM, 0)
-            guard fd >= 0 else { throw ServerProcessError.message("Couldn't create a socket: \(errno)") }
+            guard fd >= 0 else { throw ServerProcessError.message(String(format: UIString.createSocket.text(UILanguage.stored()), Int64(errno))) }
             _ = fcntl(fd, F_SETFD, FD_CLOEXEC)
             let result = withUnsafePointer(to: &address) {
                 $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { Darwin.connect(fd, $0, socklen_t(MemoryLayout<sockaddr_un>.size)) }
@@ -279,7 +279,7 @@ public final class ServerProcess: @unchecked Sendable {
             Thread.sleep(forTimeInterval: 0.1)
         } while clock.now < deadline
         let detail = startError.map { "\n\($0)" } ?? ""
-        throw ServerProcessError.message("Couldn't connect to the daemon at \(path) (errno=\(lastError)). Run shiori daemon status.\(detail)")
+        throw ServerProcessError.message(String(format: UIString.connectDaemon.text(UILanguage.stored()), path, Int64(lastError), detail))
     }
 
     public func stop() {
@@ -346,7 +346,7 @@ public final class ServerProcess: @unchecked Sendable {
         if let overrideBin = ProcessInfo.processInfo.environment["SHIORI_BIN"], !overrideBin.isEmpty {
             let candidate = URL(fileURLWithPath: overrideBin)
             if fm.isExecutableFile(atPath: candidate.path) { return candidate }
-            throw ServerProcessError.message("Couldn't find the specified Shiori binary: \(candidate.path)")
+            throw ServerProcessError.message(String(format: UIString.specifiedBinary.text(UILanguage.stored()), candidate.path))
         }
         if let overrideDir = ProcessInfo.processInfo.environment["SHIORI_SERVER_DIR"], !overrideDir.isEmpty {
             let base = URL(fileURLWithPath: overrideDir)
@@ -354,7 +354,7 @@ public final class ServerProcess: @unchecked Sendable {
                 let candidate = base.appendingPathComponent(rel)
                 if fm.isExecutableFile(atPath: candidate.path) { return candidate }
             }
-            throw ServerProcessError.message("Couldn't find a Shiori binary in \(overrideDir)")
+            throw ServerProcessError.message(String(format: UIString.binaryInDir.text(UILanguage.stored()), overrideDir))
         }
         if let resourceURL = Bundle.main.resourceURL {
             for rel in ["bin/shiori", "shiori"] {
@@ -367,7 +367,7 @@ public final class ServerProcess: @unchecked Sendable {
             let candidate = base.appendingPathComponent("shiori")
             if fm.isExecutableFile(atPath: candidate.path) { return candidate }
         }
-        throw ServerProcessError.message("Couldn't find the bundled Shiori binary")
+        throw ServerProcessError.message(UIString.bundledBinary.text(UILanguage.stored()))
     }
 
     private static func loginPath() -> String {

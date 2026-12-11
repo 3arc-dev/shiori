@@ -24,7 +24,7 @@ final class ShioriTests: XCTestCase {
         XCTAssertTrue(isPreviewImage(image))
         XCTAssertFalse(isPreviewImage(text))
         XCTAssertNil(filePreviewError(image))
-        XCTAssertEqual(filePreviewError(dir.appendingPathComponent("missing.png")), "File not found")
+        XCTAssertEqual(filePreviewError(dir.appendingPathComponent("missing.png")), UIString.fileNotFound.text(UILanguage.stored()))
         XCTAssertTrue(toolFileURLs(input: .object([:]), cwd: dir.path).isEmpty)
         XCTAssertTrue(toolFileURLs(input: .object(["path": .string("relative")]), cwd: "").isEmpty)
     }

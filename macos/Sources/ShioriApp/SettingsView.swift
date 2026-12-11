@@ -178,7 +178,7 @@ struct SettingsView: View {
     private var providerSettings: some View {
         Section {
             if let providerDiagnostics {
-                Text(providerDiagnostics.source == "daemon" ? "Resolved by the daemon." : "Resolved by the local core.")
+                Text(providerDiagnostics.source == "daemon" ? UIString.resolvedDaemon.text(language) : UIString.resolvedCore.text(language))
                     .foregroundStyle(.secondary)
                 ForEach(providerDiagnostics.providers) { diagnostic in
                     VStack(alignment: .leading, spacing: 4) {
@@ -186,7 +186,7 @@ struct SettingsView: View {
                         if let path = diagnostic.path, !path.isEmpty {
                             Text(path).textSelection(.enabled)
                             if let resolved = diagnostic.displayResolvedPath {
-                                Text("Resolved: \(resolved)").textSelection(.enabled)
+                                Text(String(format: UIString.resolvedPath.text(language), resolved)).textSelection(.enabled)
                             }
                         }
                         if let version = diagnostic.version, !version.isEmpty {
@@ -199,19 +199,19 @@ struct SettingsView: View {
                 }
             }
             if loadingProviderDiagnostics {
-                ProgressView("Checking provider CLIs…")
+                ProgressView(UIString.checkingCLIs.text(language))
             }
             if let providerDiagnosticsError {
                 Text(providerDiagnosticsError).foregroundStyle(.red)
             }
-            Button("Reload", systemImage: "arrow.clockwise") {
+            Button(UIString.reload.text(language), systemImage: "arrow.clockwise") {
                 Task { await loadProviderDiagnostics() }
             }
             .disabled(loadingProviderDiagnostics || store.isBooting || store.fatalError != nil)
         } header: {
-            Text("Provider Executables")
+            Text(UIString.providerExecutables.text(language))
         } footer: {
-            Text("Paths and versions are checked in the environment used to start provider sessions.")
+            Text(UIString.providerPathsInfo.text(language))
         }
     }
 
@@ -243,19 +243,19 @@ struct SettingsView: View {
                     ForEach($mcpRules) { $row in
                         let id = row.id
                         HStack {
-                            TextField("Server Name", text: $row.value.server)
-                            TextField("Tool Name", text: $row.value.tool)
-                            removeRuleButton("Remove MCP Rule") { mcpRules.removeAll { $0.id == id } }
+                            TextField(UIString.serverName.text(language), text: $row.value.server)
+                            TextField(UIString.toolName.text(language), text: $row.value.tool)
+                            removeRuleButton(UIString.removeMCPRule.text(language)) { mcpRules.removeAll { $0.id == id } }
                         }
                         .textFieldStyle(.roundedBorder)
                     }
-                    Button("Add MCP Rule", systemImage: "plus") {
+                    Button(UIString.addMCPRule.text(language), systemImage: "plus") {
                         mcpRules.append(RuleRow(value: .init(server: "", tool: "")))
                     }
                 } header: {
-                    Text("MCP (Codex)")
+                    Text(UIString.mcpCodex.text(language))
                 } footer: {
-                    Text("Calls are approved when both the server and tool names match exactly. Approval ignores tool arguments.")
+                    Text(UIString.mcpRulesInfo.text(language))
                 }
 
                 if savedApprovals.exactCommands != nil {
@@ -263,19 +263,19 @@ struct SettingsView: View {
                         ForEach($exactCommandRules) { $row in
                             let id = row.id
                             HStack {
-                                TextField("Command", text: $row.value, axis: .vertical)
+                                TextField(UIString.command.text(language), text: $row.value, axis: .vertical)
                                     .textFieldStyle(.roundedBorder)
                                     .font(.system(.body, design: .monospaced))
-                                removeRuleButton("Remove Exact-Match Rule") { exactCommandRules.removeAll { $0.id == id } }
+                                removeRuleButton(UIString.removeExactRule.text(language)) { exactCommandRules.removeAll { $0.id == id } }
                             }
                         }
-                        Button("Add Exact-Match Rule", systemImage: "plus") {
+                        Button(UIString.addExactRule.text(language), systemImage: "plus") {
                             exactCommandRules.append(RuleRow(value: ""))
                         }
                     } header: {
-                        Text("Shell Commands (Exact Match)")
+                        Text(UIString.shellExact.text(language))
                     } footer: {
-                        Text("Commands saved from approval cards appear here.")
+                        Text(UIString.exactRulesInfo.text(language))
                     }
                 }
 
@@ -283,37 +283,37 @@ struct SettingsView: View {
                     ForEach($commandRules) { $row in
                         let id = row.id
                         HStack {
-                            TextField("Regular Expression", text: $row.value, axis: .vertical)
+                            TextField(UIString.regularExpression.text(language), text: $row.value, axis: .vertical)
                                 .textFieldStyle(.roundedBorder)
                                 .font(.system(.body, design: .monospaced))
-                            removeRuleButton("Remove Shell Rule") { commandRules.removeAll { $0.id == id } }
+                            removeRuleButton(UIString.removeShellRule.text(language)) { commandRules.removeAll { $0.id == id } }
                         }
                     }
-                    Button("Add Shell Rule", systemImage: "plus") {
+                    Button(UIString.addShellRule.text(language), systemImage: "plus") {
                         commandRules.append(RuleRow(value: ""))
                     }
                 } header: {
-                    Text("Shell Commands (Regular Expressions)")
+                    Text(UIString.shellRegex.text(language))
                 } footer: {
-                    Text("Go regular expressions match the entire command string. When commands are joined by a pipe or another operator, each command must match a rule.")
+                    Text(UIString.shellRegexInfo.text(language))
                 }
 
                 Section {
                     HStack {
-                        Button("Save") {
+                        Button(UIString.save.text(language)) {
                             isSavingApprovals = true
                             Task { await saveApprovals(draft, previousExactCommands: savedApprovals.exactCommands ?? []) }
                         }
                         .disabled(draft == savedApprovals)
                         if didSaveApprovals && draft == savedApprovals {
-                            Text("Saved").foregroundStyle(.secondary)
+                            Text(UIString.saved.text(language)).foregroundStyle(.secondary)
                         }
                     }
                     if let approvalError {
                         Text(approvalError).foregroundStyle(.red)
                     }
                 } footer: {
-                    Text("Starting with the next turn, matching requests will be approved automatically in every project on this Mac.")
+                    Text(UIString.approvalsInfo.text(language))
                 }
             }
             .disabled(isSavingApprovals || store.isBooting || store.fatalError != nil)
@@ -321,14 +321,14 @@ struct SettingsView: View {
             Section {
                 Text(error).foregroundStyle(.red)
                 if store.fatalError == nil {
-                    Button("Reload") {
+                    Button(UIString.reload.text(language)) {
                         approvalError = nil
                         Task { await loadApprovals() }
                     }
                 }
             }
         } else {
-            ProgressView("Loading approval rules…")
+            ProgressView(UIString.loadingRules.text(language))
         }
     }
 
@@ -346,7 +346,7 @@ struct SettingsView: View {
                         }
                     )) {
                         ForEach(defaultSelectablePermissionModes(for: provider)) { mode in
-                            Text(mode.label(for: provider)).tag(mode)
+                            Text(mode.localizedSettingsLabel(for: provider, language: language)).tag(mode)
                         }
                     }
                 }
@@ -354,21 +354,21 @@ struct SettingsView: View {
             } else if let error = store.fatalError ?? defaultModesError {
                 Text(error).foregroundStyle(.red)
                 if store.fatalError == nil {
-                    Button("Reload") {
+                    Button(UIString.reload.text(language)) {
                         defaultModesError = nil
                         Task { await loadDefaultPermissionModes() }
                     }
                 }
             } else {
-                ProgressView("Loading default permission modes…")
+                ProgressView(UIString.loadingModes.text(language))
             }
             if defaultModesLoaded, let defaultModesError {
                 Text(defaultModesError).foregroundStyle(.red)
             }
         } header: {
-            Text("Default Permission Modes by Provider")
+            Text(UIString.defaultModes.text(language))
         } footer: {
-            Text("These defaults apply to new threads and to subsessions or handoffs that use a different provider. If a parent uses read-only or plan mode, its child inherits read-only mode. Modes that bypass the sandbox are unavailable as defaults.")
+            Text(UIString.defaultModesInfo.text(language))
         }
     }
 
@@ -445,35 +445,38 @@ struct SettingsView: View {
     private var quotaSettings: some View {
         Section {
             HStack {
-                SecureField("New API Key", text: $opencodeGoKeyDraft)
+                SecureField(UIString.newAPIKey.text(language), text: $opencodeGoKeyDraft)
                     .textFieldStyle(.roundedBorder)
-                Button("Save") {
+                Button(UIString.save.text(language)) {
                     let draft = opencodeGoKeyDraft
                     opencodeGoKeyDraft = ""
                     Task { await store.saveOpencodeGoKey(draft) }
                 }
                 .disabled(opencodeGoKeyDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 if store.opencodeGoKeyConfigured {
-                    Button("Delete") {
+                    Button(UIString.delete.text(language)) {
                         Task { await store.saveOpencodeGoKey("") }
                     }
                 }
             }
             .disabled(store.isBooting || store.fatalError != nil)
         } header: {
-            Text("OpenCodeGo API Key")
+            Text(UIString.openCodeKey.text(language))
         } footer: {
             Text(store.opencodeGoKeyConfigured
-                ? "Configured for checking OpenCodeGo quota."
-                : "The OpenCode CLI credentials file (~/.local/share/opencode/auth.json) is used when no key is configured.")
+                ? UIString.quotaConfigured.text(language)
+                : UIString.quotaCredentials.text(language))
         }
     }
 }
 
 private struct iPhonePairingSettings: View {
+    @AppStorage(UILanguage.defaultsKey) private var languageRaw = UILanguage.system.rawValue
+    private var language: UILanguage { UILanguage(rawValue: languageRaw) ?? .system }
     @State private var requestID: UUID?
     @State private var qrCode: CGImage?
     @State private var message: String?
+    @State private var messageKey: UIString?
     @State private var isLoading = false
     @State private var projects: [ProjectItem] = []
     @State private var allowed: [String: Bool] = [:]
@@ -494,16 +497,17 @@ private struct iPhonePairingSettings: View {
 
     var body: some View {
         Section {
-            Text("Connect your iPhone to the same Tailscale network. In Shiori on your iPhone, open Settings and select Scan QR Code.")
-            Button(qrCode == nil ? "Show Pairing QR Code" : "Show New QR Code", systemImage: "qrcode") {
+            Text(UIString.pairInstructions.text(language))
+            Button(qrCode == nil ? UIString.showPairQR.text(language) : UIString.showNewQR.text(language), systemImage: "qrcode") {
                 isLoading = true
                 qrCode = nil
                 message = nil
+                messageKey = nil
                 requestID = UUID()
             }
             .disabled(isLoading)
             if isLoading {
-                ProgressView("Creating QR code…")
+                ProgressView(UIString.creatingQR.text(language))
             }
             if let qrCode {
                 Image(decorative: qrCode, scale: 1)
@@ -513,46 +517,48 @@ private struct iPhonePairingSettings: View {
                     .padding(24)
                     .background(.white)
                     .privacySensitive()
-                    .accessibilityLabel("Shiori Pairing QR Code")
-                Text("After scanning, tap Pair on your iPhone. The QR code can be used once and expires after 3 minutes.")
+                    .accessibilityLabel(UIString.pairQRLabel.text(language))
+                Text(UIString.scanInstructions.text(language))
                     .foregroundStyle(.secondary)
             }
-            if let message {
+            if let messageKey {
+                Text(messageKey.text(language)).foregroundStyle(.secondary)
+            } else if let message {
                 Text(message).foregroundStyle(.secondary)
             }
         } header: {
-            Text("Pairing")
+            Text(UIString.pairing.text(language))
         } footer: {
-            Text("Showing a QR code for the first time enables iPhone connections over Tailscale.")
+            Text(UIString.pairingEnableInfo.text(language))
         }
 
         Section {
             if loadingDevices && !devicesLoaded {
-                ProgressView("Loading devices…")
+                ProgressView(UIString.loadingDevices.text(language))
             } else if remoteDisabled {
-                Text("Show a QR code to enable iPhone connections.")
+                Text(UIString.enablePhone.text(language))
                     .foregroundStyle(.secondary)
             } else if devices.isEmpty {
-                Text("No paired devices.")
+                Text(UIString.noPairedDevices.text(language))
                     .foregroundStyle(.secondary)
             } else {
                 ForEach(devices) { device in
                     HStack {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(device.name.isEmpty ? "Unnamed Device" : device.name)
+                            Text(device.name.isEmpty ? UIString.unnamedDevice.text(language) : device.name)
                             Text(deviceTimestampText(device))
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         }
                         Spacer()
-                        Button("Revoke", role: .destructive) {
+                        Button(UIString.revoke.text(language), role: .destructive) {
                             deviceToRevoke = device
                         }
                         .disabled(revokingDeviceID != nil)
                     }
                 }
             }
-            Button("Reload Devices", systemImage: "arrow.clockwise") {
+            Button(UIString.reloadDevices.text(language), systemImage: "arrow.clockwise") {
                 Task { await loadDevices() }
             }
             .disabled(loadingDevices || revokingDeviceID != nil)
@@ -560,13 +566,13 @@ private struct iPhonePairingSettings: View {
                 Text(devicesError).foregroundStyle(.red)
             }
         } header: {
-            Text("Paired Devices")
+            Text(UIString.pairedDevices.text(language))
         } footer: {
-            Text("Revoking a device immediately disconnects it. To reconnect, pair it again by scanning a new QR code from this Mac.")
+            Text(UIString.revokeInfo.text(language))
         }
 
         Section {
-            Text("Remote messages in approved projects use the Mac's provider settings. Remote runs exclude unrestricted permission modes.")
+            Text(UIString.remoteInfo.text(language))
                 .foregroundStyle(.secondary)
             ForEach(projects) { project in
                 Toggle(project.name, isOn: Binding(
@@ -576,30 +582,30 @@ private struct iPhonePairingSettings: View {
             }
             if let settingsError { Text(settingsError).foregroundStyle(.red) }
         } header: {
-            Text("Remote Sending with Inherited Permissions")
+            Text(UIString.remotePermissions.text(language))
         }
 
         Section {
-            Toggle("Send mobile notifications via ntfy", isOn: $notifyDraft.enabled)
-            TextField("ntfy Endpoint URL", text: $notifyDraft.endpoint, prompt: Text("https://ntfy.sh/your-topic"))
+            Toggle(UIString.sendNtfy.text(language), isOn: $notifyDraft.enabled)
+            TextField(UIString.ntfyEndpoint.text(language), text: $notifyDraft.endpoint, prompt: Text("https://ntfy.sh/your-topic"))
                 .textFieldStyle(.roundedBorder)
-            Toggle("Include project names in notifications", isOn: $notifyDraft.includeProject)
+            Toggle(UIString.includeProject.text(language), isOn: $notifyDraft.includeProject)
             HStack {
-                Button("Save") {
+                Button(UIString.save.text(language)) {
                     Task { await saveNotify() }
                 }
                 .disabled(savingNotify || savedNotify == notifyDraft)
                 if didSaveNotify && savedNotify == notifyDraft {
-                    Text("Saved").foregroundStyle(.secondary)
+                    Text(UIString.saved.text(language)).foregroundStyle(.secondary)
                 }
             }
             if let notifyError {
                 Text(notifyError).foregroundStyle(.red)
             }
         } header: {
-            Text("iPhone Notifications (ntfy)")
+            Text(UIString.iphoneNotifications.text(language))
         } footer: {
-            Text("Settings are saved to local/config.json and take effect the next time the Shiori daemon starts.")
+            Text(UIString.notifySettingsInfo.text(language))
         }
         .disabled(savingNotify)
         .task {
@@ -615,30 +621,31 @@ private struct iPhonePairingSettings: View {
             requestID = nil
             qrCode = nil
             message = nil
+            messageKey = nil
             isLoading = false
         }
         .confirmationDialog(
-            "Revoke this device's access?",
+            UIString.revokeQuestion.text(language),
             isPresented: Binding(get: { deviceToRevoke != nil }, set: { if !$0 { deviceToRevoke = nil } }),
             presenting: deviceToRevoke
         ) { device in
-            Button("Revoke", role: .destructive) {
+            Button(UIString.revoke.text(language), role: .destructive) {
                 deviceToRevoke = nil
                 Task { await revokeDevice(device) }
             }
-            Button("Cancel", role: .cancel) {
+            Button(UIString.cancel.text(language), role: .cancel) {
                 deviceToRevoke = nil
             }
         } message: { device in
-            Text("\(device.name.isEmpty ? "Unnamed Device" : device.name) will be disconnected immediately. To reconnect, pair it again with a new QR code.")
+            Text(String(format: UIString.revokeDeviceInfo.text(language), device.name.isEmpty ? UIString.unnamedDevice.text(language) : device.name))
         }
     }
 
     private func deviceTimestampText(_ device: RemoteDevice) -> String {
         if let lastSeen = device.lastSeenAt, !lastSeen.isEmpty {
-            return "Last connected: \(formatISO8601(lastSeen)) · Paired: \(formatISO8601(device.createdAt))"
+            return String(format: UIString.lastConnectedPaired.text(language), formatISO8601(lastSeen), formatISO8601(device.createdAt))
         }
-        return "Paired: \(formatISO8601(device.createdAt))"
+        return String(format: UIString.pairedAt.text(language), formatISO8601(device.createdAt))
     }
 
     private func formatISO8601(_ raw: String) -> String {
@@ -789,7 +796,7 @@ private struct iPhonePairingSettings: View {
             guard !Task.isCancelled, requestID == id else { return }
             isLoading = false
             guard let image = makePairingQRCode(uri) else {
-                message = "Couldn't display the QR code. Try again."
+                messageKey = .qrDisplayError
                 return
             }
             if clock.now < expiry {
@@ -798,18 +805,18 @@ private struct iPhonePairingSettings: View {
             }
             guard !Task.isCancelled, requestID == id else { return }
             qrCode = nil
-            message = "The QR code has expired. Show a new code."
+            messageKey = .qrExpired
         } catch {
             guard !Task.isCancelled, requestID == id else { return }
             isLoading = false
             if case APIError.rpc("forbidden", _) = error {
-                message = "The running Shiori daemon doesn't support enabling pairing from Settings. Start a newer daemon and try again."
+                messageKey = .pairingUnsupported
             } else if error is ServerProcessError {
-                message = "Couldn't connect to the Shiori daemon. Start the daemon and try again."
+                messageKey = .daemonConnectError
             } else if let error = error as? APIError, error.code != nil {
                 message = error.localizedDescription
             } else {
-                message = "Couldn't create the QR code. Try again."
+                messageKey = .qrCreateError
             }
         }
     }
@@ -821,4 +828,36 @@ func makePairingQRCode(_ uri: String) -> CGImage? {
     filter.correctionLevel = "M"
     guard let image = filter.outputImage else { return nil }
     return CIContext().createCGImage(image, from: image.extent)
+}
+
+private extension PermissionMode {
+    func localizedSettingsLabel(for provider: ProviderKind, language: UILanguage) -> String {
+        let key: UIString
+        switch self {
+        case .ask: key = .modeAsk
+        case .readOnly: key = .modeReads
+        case .allowAll, .cursorSandbox: key = .modeSandbox
+        case .inherit:
+            switch provider {
+            case .pi: key = .modeDefaultPi
+            case .claude: key = .modeDefaultClaude
+            case .cursor: key = .modeDefaultCursor
+            case .agy: key = .modeDefaultAgy
+            case .codex: key = .modeDefaultCodex
+            }
+        case .agyPlan, .cursorPlan: key = .modePlan
+        case .agyAcceptEdits, .claudeAcceptEdits: key = .modeEdits
+        case .agyAuto, .claudeAuto: key = .modeAuto
+        case .agyTurbo: key = .modeTurbo
+        case .sandboxReadOnly, .toolsReadOnly: key = .modeReadOnly
+        case .sandboxWorkspaceWrite: key = .modeWorkspace
+        case .sandboxDangerFullAccess: key = .modeFull
+        case .claudePlan: key = .modeClaudePlan
+        case .claudeDontAsk: key = .modeDontAsk
+        case .claudeBypass: key = .modeBypass
+        case .cursorAsk: key = .modeCursorAsk
+        case .cursorForce: key = .modeForce
+        }
+        return key.text(language)
+    }
 }
