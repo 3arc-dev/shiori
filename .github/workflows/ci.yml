@@ -39,4 +39,4 @@ jobs:
         with:
           go-version-file: go.mod
       - run: ruby macos/build_app.rb
-      - run: swift test --package-path macos
+      - run: swift test --disable-sandbox --package-path macos
