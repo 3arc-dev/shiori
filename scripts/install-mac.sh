@@ -30,13 +30,30 @@ done <<< "$pids"
 
 mise exec -- ruby macos/build_app.rb
 
-# If the daemon is running, stop it before replacing the app and restart it afterward.
+# If a daemon is running, stop it before replacing the app and restart it afterward.
+# Also remove LaunchAgents from the previous com.u1tnk.shiori* label so an upgrade
+# does not leave two daemons.
 daemon_domain="gui/$(id -u)"
-daemon_service="$daemon_domain/com.u1tnk.shiori.daemon"
+daemon_label="dev.3arc.shiori.daemon"
+daemon_service="$daemon_domain/$daemon_label"
+agents_dir="${HOME:-}/Library/LaunchAgents"
 daemon_was_loaded=0
-if launchctl print "$daemon_service" >/dev/null 2>&1; then
-  daemon_was_loaded=1
-  launchctl bootout "$daemon_service"
+bootout_if_loaded() {
+  local service="$1"
+  if launchctl print "$service" >/dev/null 2>&1; then
+    launchctl bootout "$service"
+    daemon_was_loaded=1
+  fi
+}
+bootout_if_loaded "$daemon_service"
+if [[ -n "${HOME:-}" && -d "$agents_dir" ]]; then
+  shopt -s nullglob
+  for plist in "$agents_dir"/com.u1tnk.shiori*.plist; do
+    label="$(basename -- "$plist" .plist)"
+    bootout_if_loaded "$daemon_domain/$label"
+    rm -f -- "$plist"
+  done
+  shopt -u nullglob
 fi
 
 # Stage the new copy before replacing the app. Restore the prior copy if the move fails.
@@ -55,6 +72,11 @@ if [[ -e "$app" ]]; then
 fi
 mv -- "$stage/shiori.app" "$install_dir/"
 if (( daemon_was_loaded == 1 )); then
-  "$app/Contents/Resources/bin/shiori" daemon start
+  core="$app/Contents/Resources/bin/shiori"
+  if [[ -e "$agents_dir/${daemon_label}.plist" ]]; then
+    "$core" daemon start
+  else
+    "$core" daemon install --binary "$core"
+  fi
 fi
 open "$app"

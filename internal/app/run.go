@@ -88,8 +88,10 @@ func executeJSONL(ctx context.Context, store *state.Store, started state.Started
 		Provider: t.Provider, Cwd: t.Cwd, AdditionalDirs: t.AdditionalDirs, Model: t.Model,
 		Effort: domain.StringValue(t.Effort), SessionID: t.ProviderSessionID,
 		Fast: t.Fast != nil && *t.Fast, PermissionMode: t.PermissionMode,
-		Prompt: startedPrompt(started), Env: providerEnv(),
+		Prompt: startedPrompt(started),
 	}
+	cliEnv, cliEnvErr := providerCLIEnv(store.Root())
+	command.Env = cliEnv
 	var images [][]byte
 	for _, attachment := range started.Attachments {
 		if len(attachment.Image) > 0 {
@@ -125,7 +127,10 @@ func executeJSONL(ctx context.Context, store *state.Store, started state.Started
 	defer cancel()
 	var stderr string
 	lines := make(chan string, 32)
-	if ctx.Err() != nil {
+	if ctx.Err() != nil || cliEnvErr != nil {
+		if cliEnvErr != nil {
+			commandErr = cliEnvErr
+		}
 		close(lines)
 	} else {
 		go func() {

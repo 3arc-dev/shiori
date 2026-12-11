@@ -97,7 +97,7 @@ This inherits the principle from [docs/go-rewrite-design.md](./go-rewrite-design
 
 ### 3.2 `launchd` residency, a fixed environment, and shutdown
 
-- On macOS, install as a user LaunchAgent in the `gui/<uid>` domain (`~/Library/LaunchAgents/com.u1tnk.shiori.daemon.plist`).
+- On macOS, install as a user LaunchAgent in the `gui/<uid>` domain (`~/Library/LaunchAgents/dev.3arc.shiori.daemon.plist`).
 - Initially, set up and update explicitly through the CLI (`shiori daemon install` / `uninstall` / `restart` / `status`).
 - **Fixed execution environment**:
   - The plist points the binary at a stable absolute path (for example `/Applications/shiori.app/Contents/Resources/bin/shiori`, or an explicitly specified path).
@@ -331,7 +331,7 @@ Not a shrunken copy of the macOS screens: focused on one-handed review, approval
    - Pick a registered project (`projectId` required) → enter a prompt → save & send (or save the draft only).
 4. **Settings and diagnostics**
    - QR-code pairing, the connected URL and PC version, push registration status, unpairing.
-- Bundle ID: `com.u1tnk.shiori.ios`, URL scheme: `shiori://thread/<id>` (view selection only).
+- Bundle ID: `dev.3arc.shiori.ios`, URL scheme: `shiori://thread/<id>` (view selection only).
 - Signing and migration: Personal Team provisioning lasts 7 days, and TestFlight builds up to 90 days. When moving from a Personal Team to a paid team, do not assume Keychain inheritance; migrate by re-pairing.
 
 ---

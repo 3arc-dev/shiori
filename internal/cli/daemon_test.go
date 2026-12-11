@@ -168,9 +168,85 @@ func TestDaemonPlistPinsEnvironmentAndEscapesValues(t *testing.T) {
 	if err := xml.Unmarshal(data, &node); err != nil {
 		t.Fatal(err)
 	}
-	for _, value := range []string{"/tmp/a&amp;b/shiori", "/bin:/tmp/a&amp;b", "<key>SuccessfulExit</key><false/>", "<key>ExitTimeOut</key><integer>20</integer>", "<key>SHIORI_STATE_DIR</key>"} {
+	for _, value := range []string{"/tmp/a&amp;b/shiori", "/bin:/tmp/a&amp;b", "<key>SuccessfulExit</key><false/>", "<key>ExitTimeOut</key><integer>20</integer>", "<key>SHIORI_STATE_DIR</key>", "<string>" + daemonLabel + "</string>"} {
 		if !strings.Contains(string(data), value) {
 			t.Errorf("missing %s in plist", value)
 		}
+	}
+	if daemonLabel != "dev.3arc.shiori.daemon" || strings.Contains(string(data), "com.u1tnk") {
+		t.Fatalf("plist label = %s\n%s", daemonLabel, data)
+	}
+}
+
+func TestDaemonProcessEnvOmitsProviderSecrets(t *testing.T) {
+	const secret = "cursor-test-token"
+	env := daemonProcessEnv("/tmp/home", "/tmp/state", "/usr/bin", func(key string) (string, bool) {
+		switch key {
+		case "CURSOR_API_KEY", "ANTHROPIC_API_KEY", "OPENAI_API_KEY":
+			return secret, true
+		case "SHIORI_CURSOR_BIN":
+			return "/usr/local/bin/agent", true
+		default:
+			return "", false
+		}
+	})
+	if _, ok := env["CURSOR_API_KEY"]; ok {
+		t.Fatal("LaunchAgent environment copied CURSOR_API_KEY")
+	}
+	if env["SHIORI_CURSOR_BIN"] != "/usr/local/bin/agent" || env["PATH"] != "/usr/bin" {
+		t.Fatalf("expected non-secret paths to be copied: %#v", env)
+	}
+	plist := string(daemonPlist("/bin/shiori", "/tmp/home", env))
+	if strings.Contains(plist, "CURSOR_API_KEY") || strings.Contains(plist, secret) || strings.Contains(plist, "ANTHROPIC_API_KEY") {
+		t.Fatal("provider secret reached the LaunchAgent plist")
+	}
+}
+
+func TestRemoveLegacyLaunchAgentsKeepsCurrentLabel(t *testing.T) {
+	dir := t.TempDir()
+	for _, name := range []string{
+		legacyLaunchAgentPrefix + ".daemon.plist",
+		legacyLaunchAgentPrefix + ".phase0.probe.plist",
+		daemonLabel + ".plist",
+		"com.example.other.plist",
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("plist"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var booted []string
+	err := removePrefixedLaunchAgents(dir, "gui/1", legacyLaunchAgentPrefix, func(service string) bool {
+		return strings.HasSuffix(service, legacyLaunchAgentPrefix+".daemon")
+	}, func(service string) error {
+		booted = append(booted, service)
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(booted) != 1 || booted[0] != "gui/1/"+legacyLaunchAgentPrefix+".daemon" {
+		t.Fatalf("bootout = %v", booted)
+	}
+	for _, name := range []string{legacyLaunchAgentPrefix + ".daemon.plist", legacyLaunchAgentPrefix + ".phase0.probe.plist"} {
+		if _, err := os.Stat(filepath.Join(dir, name)); !os.IsNotExist(err) {
+			t.Fatalf("%s still present: %v", name, err)
+		}
+	}
+	for _, name := range []string{daemonLabel + ".plist", "com.example.other.plist"} {
+		if _, err := os.Stat(filepath.Join(dir, name)); err != nil {
+			t.Fatalf("%s missing: %v", name, err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(dir, legacyLaunchAgentPrefix+".daemon.plist"), []byte("plist"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	err = removePrefixedLaunchAgents(dir, "gui/1", legacyLaunchAgentPrefix, func(string) bool { return true }, func(string) error {
+		return os.ErrPermission
+	})
+	if err == nil {
+		t.Fatal("bootout failure was ignored")
+	}
+	if _, err := os.Stat(filepath.Join(dir, legacyLaunchAgentPrefix+".daemon.plist")); err != nil {
+		t.Fatalf("plist removed after bootout failure: %v", err)
 	}
 }

@@ -1,5 +1,13 @@
 # Shiori's Go Migration Design
 
+> **Design record, not the user guide.** Current behavior is the [README](../README.md), the [CLI reference](cli.md), and the code. This document is behind the tree in at least these ways:
+>
+> - There is no Linux GTK app and no `cmd/shiori-gtk` target. See [linux/README.md](../linux/README.md).
+> - `shiori run` can launch Antigravity over ACP from the terminal (`ExecuteACPCLI`). It does not only save a draft.
+> - Providers include Claude Code and Cursor, not only Codex, Pi, and Antigravity. See [configuration](configuration.md#providers).
+> - A new draft defaults to permission mode `inherit`, not `read_only`.
+> - `shiori draft` prints `shiori://thread/<id>` for every provider. A foreground `shiori run` prints the reply, not that URL.
+
 ## 1. Migration Scope
 
 This design records the migration of the TypeScript CLI, provider execution manager, and state store to the Go `shiori` binary. The CLI can create drafts, browse threads, and run codex or pi without starting a server. The SwiftUI app on macOS and the Go and GTK4 app on Linux communicate with the Go core over Unix sockets. On both platforms, the migration removes the browser UI, its HTTP listener, launch secrets, cookies, CSRF protections, Origin and Host validation, and SSE. Shiori bundles UI assets locally and uses no telemetry, analytics, or external CDN. Configured completion webhooks and network traffic from provider CLIs continue to work.

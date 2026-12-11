@@ -151,7 +151,12 @@ func openACPProcess(ctx context.Context, host *acpHost, owner runner.Identity, j
 		cancel()
 		return nil, err
 	}
-	command := runner.Command{Provider: "agy", Cwd: t.Cwd, AdditionalDirs: t.AdditionalDirs, PermissionMode: t.PermissionMode, Env: providerEnv()}
+	cliEnv, err := providerCLIEnv(host.store.Root())
+	if err != nil {
+		cancel()
+		return nil, err
+	}
+	command := runner.Command{Provider: "agy", Cwd: t.Cwd, AdditionalDirs: t.AdditionalDirs, PermissionMode: t.PermissionMode, Env: cliEnv}
 	process, err := runner.StartACP(processCtx, command, func(i runner.Identity) error {
 		if ctx.Err() != nil {
 			return ctx.Err()

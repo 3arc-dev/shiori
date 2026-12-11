@@ -3,4 +3,9 @@ node_modules/
 macos/.build/
 macos/build/
 
+.DS_Store
+**/xcuserdata/
+*.xcuserstate
+DerivedData/
+
 /LEARNING.md

@@ -1358,10 +1358,24 @@ final class ShioriTests: XCTestCase {
         return count
     }
 
+    private static func executableOnPath(_ name: String) -> String? {
+        let paths = (ProcessInfo.processInfo.environment["PATH"] ?? "").split(separator: ":")
+        for directory in paths {
+            let candidate = "\(directory)/\(name)"
+            if FileManager.default.isExecutableFile(atPath: candidate) {
+                return candidate
+            }
+        }
+        return nil
+    }
+
+    /// Uses mise when it is installed, so a local pin is honored. CI puts Go
+    /// on PATH with setup-go and does not install mise.
     private func buildGoBinary(repoRoot: URL, output: URL) throws {
         let proc = Process()
         proc.executableURL = URL(fileURLWithPath: "/usr/bin/env")
-        proc.arguments = ["mise", "exec", "--", "go", "build", "-o", output.path, "./cmd/shiori"]
+        let goBuild = ["go", "build", "-o", output.path, "./cmd/shiori"]
+        proc.arguments = Self.executableOnPath("mise") == nil ? goBuild : ["mise", "exec", "--"] + goBuild
         proc.currentDirectoryURL = repoRoot
         var env = ProcessInfo.processInfo.environment
         env["GOTOOLCHAIN"] = "local"

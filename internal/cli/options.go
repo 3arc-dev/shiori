@@ -15,6 +15,10 @@ type options struct {
 	mode   string
 }
 
+func helpRequested(args []string) bool {
+	return len(args) > 0 && (args[0] == "--help" || args[0] == "-h")
+}
+
 func parse(args []string, permittedValues, permittedFlags string) (options, error) {
 	values := strings.Fields(permittedValues)
 	flags := strings.Fields(permittedFlags)

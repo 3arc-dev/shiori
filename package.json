@@ -2,7 +2,8 @@
   "name": "shiori",
   "version": "0.1.0",
   "private": true,
-  "description": "Local session management for coding agents",
+  "license": "MIT",
+  "description": "Legacy TypeScript browser app for Shiori. The current app and CLI are the Swift package and the Go module.",
   "type": "module",
   "engines": {
     "node": ">=26"

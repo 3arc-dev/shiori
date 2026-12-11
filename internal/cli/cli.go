@@ -22,26 +22,43 @@ import (
 const help = `shiori — manage agent drafts and runs locally
 
 Usage:
-shiori projects [add|update|remove] [--json]
-shiori draft [--project NAME|ID] [--provider codex|pi|agy|claude|cursor] [--thread ID] "prompt"
-shiori run [--project NAME|ID] [--provider codex|pi|agy|claude|cursor] [--thread ID] [--json] [--background] [--notify] [--notify-webhook URL] "prompt"
-shiori handoff <ID> --provider codex|pi|agy|claude|cursor --model <M> [--effort E] [--no-memo]
-                  [--turns N] [--new] [--cancel] [--json] "next instruction"
-shiori subsession spawn --parent <ID> [--provider P] [--model M] [--effort E]
+shiori projects [--json]
+shiori projects add [--name NAME] [--cwd DIR] [--repo-key KEY]
+                  [--additional-dir DIR | --add-dir DIR]... [--json]
+shiori projects update NAME|ID [--name NAME] [--cwd DIR] [--repo-key KEY]
+                  [--additional-dir DIR | --add-dir DIR]... [--clear-add-dirs] [--json]
+shiori projects remove NAME|ID [--json]
+shiori draft [--project NAME|ID] [--provider codex|pi|agy|claude|cursor]
+             [--model MODEL] [--effort low|medium|high|xhigh|max] [--fast | --no-fast]
+             [--cwd DIR] [--thread ID] [--additional-dir DIR | --add-dir DIR]... "prompt"
+shiori run [--project NAME|ID] [--provider codex|pi|agy|claude|cursor]
+           [--model MODEL] [--effort low|medium|high|xhigh|max] [--fast | --no-fast]
+           [--cwd DIR] [--thread ID] [--additional-dir DIR | --add-dir DIR]...
+           [--json] [--background | -b] [--notify] [--notify-webhook URL]
+           [--on-done COMMAND] "prompt"
+shiori handoff <ID> --provider codex|pi|agy|claude|cursor --model MODEL
+               [--effort low|medium|high|xhigh|max] [--fast | --no-fast] [--no-memo]
+               [--turns N] [--new] [--cancel] [--json] "next instruction"
+shiori subsession spawn --parent <ID> [--provider codex|pi|agy|claude|cursor]
+                        [--model MODEL] [--effort low|medium|high|xhigh|max]
                         [--title TITLE] [--request-id ID] [--json] "prompt"
 shiori subsession wait <ID>... [--timeout SECONDS] [--json]
 shiori wait <ID> [--timeout SECONDS] [--json]
 shiori list [--project NAME|ID] [--cwd DIR] [--archived] [--json]
-shiori show <ID> [--last|--all|--json]
+shiori show <ID> [--last | --all | --json]
 shiori rename <ID> [--json] "new title"
 shiori answer <ID> <request-id> <option-id>
-shiori --version
 shiori status [--json]
-shiori migrate --from <backup> --to <new-root>
+shiori migrate --from <backup> --to <new-root> [--json]
 shiori serve [--exit-on-stdin-close]
-shiori daemon [install|uninstall|start|stop|restart|status]
-shiori remote [pair|devices|revoke <deviceId>]
+shiori daemon [install [--binary ABSOLUTE_PATH] | uninstall | start | stop | restart | status]
+shiori remote pair | devices | revoke <deviceId>
+shiori --version | -V
+shiori --help | -h | help
+
 Use "-" or omit the prompt to read from standard input.
+Value options accept "--name value" and "--name=value". "--" ends option parsing.
+Repeat --additional-dir or its alias --add-dir to include more directories.
 `
 
 type commandLine struct {

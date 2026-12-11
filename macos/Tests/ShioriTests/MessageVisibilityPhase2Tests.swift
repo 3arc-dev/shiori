@@ -379,7 +379,15 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
         scrollView.contentView.scroll(to: NSPoint(x: 0, y: nearBottomY))
         scrollView.reflectScrolledClipView(scrollView.contentView)
         pumpRunLoop(seconds: 0.2)
-        let nearBottomOriginY = scrollView.contentView.bounds.origin.y
+        // Clip-view origin is not comparable across machines. Growing the
+        // document rebases that origin by the appended block's height (114
+        // points on the hosted runner, inside a 20-point window locally)
+        // while the same line stays on screen. Compare the line's position
+        // in the visible rect.
+        let readingAnchor = try XCTUnwrap(
+            allDescendants(of: LinkTextView.self, in: hosting).first { $0.string.hasPrefix("Reply for turn 9.") }
+        )
+        let readingAnchorY = readingAnchor.convert(readingAnchor.bounds, to: scrollView.contentView).minY
         thread.turns[9].events.append(
             AgentEventItem(type: "text", text: "\n\n" + String(repeating: "More text arrived while reading.\n", count: 8))
         )
@@ -387,7 +395,15 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
         store.threads = [thread]
         window.layoutIfNeeded()
         pumpRunLoop(seconds: 0.25)
-        XCTAssertEqual(scrollView.contentView.bounds.origin.y, nearBottomOriginY, accuracy: 20)
+        let readingAnchorAfter = try XCTUnwrap(
+            allDescendants(of: LinkTextView.self, in: hosting).first { $0.string.hasPrefix("Reply for turn 9.") }
+        )
+        XCTAssertEqual(
+            readingAnchorAfter.convert(readingAnchorAfter.bounds, to: scrollView.contentView).minY,
+            readingAnchorY,
+            accuracy: 4,
+            "A reader who is near the bottom keeps the same line in view"
+        )
 
         // Scroll to the top to read earlier turns.
         scrollView.contentView.scroll(to: NSPoint(x: 0, y: 0))
@@ -698,7 +714,7 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
         pumpRunLoop(seconds: 0.15)
         window.layoutIfNeeded()
         XCTAssertEqual(driver.isExpanded("tool:turn-disc:0"), true)
-        let expandedAnswerY = answerView.convert(answerView.bounds, to: nil).maxY
+        let answerXBefore = answerView.convert(answerView.bounds, to: hosting).minX
 
         // First poll updates tool output and appends response text.
         thread.turns[0].events[0].output = .string("running initial step\nall passed")
@@ -730,8 +746,65 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
         XCTAssertEqual(driver.isExpanded("activity:turn-disc"), true, "Activity should stay expanded after polling")
         XCTAssertEqual(driver.isExpanded("tool:turn-disc:0"), true, "The first tool should stay expanded after polling")
         XCTAssertEqual(driver.isExpanded("tool:turn-disc:1"), false, "The new tool row should render")
-        XCTAssertLessThanOrEqual(answerView.convert(answerView.bounds, to: nil).maxY, expandedAnswerY + 5)
+        XCTAssertTrue(
+            allDescendants(of: LinkTextView.self, in: hosting).contains { $0 === answerView },
+            "Polling should keep updating the same response view"
+        )
+        XCTAssertTrue(answerView.string.contains("Running the tests."))
         XCTAssertTrue(answerView.string.contains("Update 2: Verification complete."), "The response should reflect the latest update")
+        // The old check pinned the response's window maxY to its pre-poll value
+        // plus 5 points. That edge stays still only while the turn fits the
+        // viewport and scroll-follow absorbs new rows. A taller system font
+        // makes the expanded turn overflow, so the same update moves the edge
+        // (342 vs 240 on the hosted runner) without closing the disclosures.
+        // Order in the hosting view is the invariant: expanded output stays
+        // above the same response, in the same column.
+        let outputView = try XCTUnwrap(
+            viewsContaining("all passed", in: hosting).first,
+            "Expanded tool output should stay on screen"
+        )
+        let outputFrame = outputView.convert(outputView.bounds, to: hosting)
+        let answerFrame = answerView.convert(answerView.bounds, to: hosting)
+        XCTAssertEqual(answerFrame.minX, answerXBefore, accuracy: 1)
+        XCTAssertGreaterThan(outputFrame.width, 1)
+        XCTAssertGreaterThan(outputFrame.height, 1)
+        XCTAssertGreaterThan(answerFrame.width, 1)
+        XCTAssertGreaterThan(answerFrame.height, 1)
+        if hosting.isFlipped {
+            XCTAssertLessThanOrEqual(outputFrame.maxY, answerFrame.minY)
+        } else {
+            XCTAssertGreaterThanOrEqual(outputFrame.minY, answerFrame.maxY)
+        }
+    }
+
+    /// Smallest rendered view whose text contains `needle`.
+    /// Prefers the text view itself over an ancestor that repeats the string.
+    private func viewsContaining(_ needle: String, in root: NSView) -> [NSView] {
+        var found: [NSView] = []
+        func walk(_ view: NSView) {
+            let matches: Bool
+            if let field = view as? NSTextField {
+                matches = field.stringValue.contains(needle)
+            } else if let textView = view as? NSTextView {
+                matches = textView.string.contains(needle)
+            } else if let value = view.accessibilityValue() as? String {
+                matches = value.contains(needle)
+            } else {
+                matches = false
+            }
+            if matches {
+                found.append(view)
+            }
+            for subview in view.subviews {
+                walk(subview)
+            }
+        }
+        walk(root)
+        return found
+            .filter { $0.bounds.width > 1 && $0.bounds.height > 1 }
+            .sorted { lhs, rhs in
+                lhs.bounds.width * lhs.bounds.height < rhs.bounds.width * rhs.bounds.height
+            }
     }
 
     // MARK: - 2B: Thought summaries and running activity priority

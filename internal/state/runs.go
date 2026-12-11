@@ -279,8 +279,11 @@ func (tx *Tx) Attach(id, runID string, identity runner.Identity) error {
 	if err != nil {
 		return err
 	}
+	if local.Metadata.Provider == "agy" {
+		return domain.ErrJSONLRunnerNotAGY
+	}
 	if !domain.CLIProvider(local.Metadata.Provider) {
-		return errors.New("agy cannot be launched from the CLI")
+		return fmt.Errorf("unsupported provider %q for the JSONL runner", local.Metadata.Provider)
 	}
 	if !validIdentity(identity) || identity.PID != identity.PGID || identity.UID != r.Owner.UID {
 		return errors.New("Invalid child process identity")

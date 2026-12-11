@@ -2,6 +2,7 @@ package provider
 
 import (
 	"errors"
+	"os"
 	"os/exec"
 	"regexp"
 	"strings"
@@ -123,6 +124,7 @@ var (
 		regexp.MustCompile("Could not verify the child process group"),
 		regexp.MustCompile("\u5b50\u306e\u30d7\u30ed\u30bb\u30b9\u30b0\u30eb\u30fc\u30d7\u3092\u7167\u5408\u3067\u304d\u307e\u305b\u3093"),
 		regexp.MustCompile("Provider launch was denied"),
+		regexp.MustCompile(`daemon\.providerEnvFile`),
 		regexp.MustCompile("\u30d7\u30ed\u30d0\u30a4\u30c0\u30fc\u306e\u8d77\u52d5\u304c\u8a31\u53ef\u3055\u308c\u307e\u305b\u3093\u3067\u3057\u305f"),
 		regexp.MustCompile("Internal launch requires an inherited permission pipe"),
 		regexp.MustCompile("\u5185\u90e8\u8d77\u52d5\u306b\u306f\u7d99\u627f\u3055\u308c\u305f\u8a31\u53ef\u30d1\u30a4\u30d7\u304c\u5fc5\u8981\u3067\u3059"),
@@ -171,11 +173,34 @@ func ClassifyError(in ClassifyInput) domain.RunError {
 	if kind == domain.ErrorKindUsageLimit {
 		resetAt = ExtractResetAt(combined)
 	}
+	if in.Provider == "cursor" && kind == domain.ErrorKindAuth && os.Getenv("SHIORI_DAEMON") == "1" && cursorShellAuth(message) {
+		message = cursorDaemonAuthMessage(message)
+	}
 	return domain.RunError{
 		Kind:    kind,
 		Message: message,
 		ResetAt: resetAt,
 	}
+}
+
+func cursorShellAuth(message string) bool {
+	lower := strings.ToLower(message)
+	return strings.Contains(lower, "authentication required") ||
+		strings.Contains(message, "CURSOR_API_KEY") ||
+		strings.Contains(lower, "not logged in") ||
+		strings.Contains(lower, "agent login")
+}
+
+const cursorDaemonAuthHint = "The Shiori daemon does not inherit your shell environment, so CURSOR_API_KEY set in a terminal is not available. Run `agent login` to store Cursor credentials for this user, or set daemon.providerEnvFile in local/config.json to an absolute path of a mode 0600 file containing allowlisted provider variables. Do not put secrets in the LaunchAgent plist."
+
+func cursorDaemonAuthMessage(message string) string {
+	if strings.Contains(message, "does not inherit your shell environment") {
+		return message
+	}
+	if message == "" {
+		return cursorDaemonAuthHint
+	}
+	return message + "\n" + cursorDaemonAuthHint
 }
 
 func classifyText(text string, exitCode int) domain.ErrorKind {

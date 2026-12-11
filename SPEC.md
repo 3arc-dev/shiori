@@ -1,6 +1,6 @@
 # Legacy TypeScript specification
 
-This document describes the older Node.js browser app in `src/` and `bin/`. The [documentation index](docs/README.md) covers the native Mac app and current Go CLI. See the [Go migration design](docs/go-rewrite-design.md) for differences in state and process ownership.
+This document describes the older Node.js browser app in `src/` and `bin/`. It is not how the current Mac app or Go CLI behaves. `shiori serve` in the Go binary is a read-only Unix socket and rejects the HTTP flags below. The [documentation index](docs/README.md) covers the native Mac app and current Go CLI.
 
 ## Runtime and storage
 

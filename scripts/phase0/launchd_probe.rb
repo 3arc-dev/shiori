@@ -10,7 +10,7 @@ require "time"
 require "tmpdir"
 
 ROOT = File.expand_path("../..", __dir__)
-LABEL = "com.u1tnk.shiori.phase0.probe"
+LABEL = "dev.3arc.shiori.phase0.probe"
 PLIST_PATH = File.join(Dir.home, "Library", "LaunchAgents", "#{LABEL}.plist")
 DEFAULT_OUT = "/tmp/shiori-phase0-launchd.json"
 DUMMY_SERVICE_NAME = "shiori-phase0-dummy"

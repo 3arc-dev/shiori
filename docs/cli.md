@@ -2,6 +2,8 @@
 
 Build the Go CLI from the repository root with `mise exec -- go build -o shiori ./cmd/shiori` (or `go build -o shiori ./cmd/shiori` with Go on PATH). The examples use `shiori` on PATH. Substitute `./shiori` when running from the build directory. To run an agent, install and sign in to its [CLI](configuration.md#providers).
 
+`shiori --help` lists every command and the options the binary accepts. This page explains behavior, defaults, and examples.
+
 ```sh
 shiori projects add --name demo --cwd "$PWD"
 shiori draft --project demo --provider codex "Summarize the project layout."
@@ -20,7 +22,7 @@ printf '%s\n' 'Summarize the build instructions.' | shiori run --project demo --
 | Command | Purpose |
 | --- | --- |
 | `projects [--json]` | List registered projects as TSV or JSON. |
-| `projects add [options]`, `projects update NAME_OR_ID [options]`, `projects remove NAME_OR_ID` | Manage projects. Use `--clear-add-dirs` on update to clear additional directories. |
+| `projects add`, `projects update NAME_OR_ID`, `projects remove NAME_OR_ID` | Manage projects. `add` and `update` accept `--name`, `--cwd`, `--repo-key`, and repeatable `--additional-dir` (alias `--add-dir`). `update` also accepts `--clear-add-dirs`. All three accept `--json`. |
 | `draft [options] "prompt"` | Save an unsent draft without calling a provider. |
 | `run [options] "prompt"` | Start or resume a turn. |
 | `wait ID [--timeout SECONDS] [--json]` | Wait for an active turn and return the result. |

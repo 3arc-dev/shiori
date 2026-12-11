@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"context"
 	"encoding/xml"
 	"errors"
 	"fmt"
@@ -19,7 +20,14 @@ import (
 	"github.com/3arc-dev/shiori/internal/state"
 )
 
-const daemonLabel = "com.u1tnk.shiori.daemon"
+const daemonLabel = "dev.3arc.shiori.daemon"
+
+// legacyLaunchAgentPrefix matches LaunchAgent labels from before the
+// dev.3arc.shiori rename. install and uninstall remove those plists so an
+// upgrade does not leave two daemons running.
+const legacyLaunchAgentPrefix = "com.u1tnk.shiori"
+
+const daemonUsageText = "Usage: shiori daemon [install [--binary ABSOLUTE_PATH] | uninstall | start | stop | restart | status]\n"
 
 type daemonStderr struct {
 	store *state.Store
@@ -47,8 +55,8 @@ func (c *commandLine) daemon(args []string) error {
 	if len(args) == 0 {
 		return c.serve(nil, false, true)
 	}
-	if len(args) == 1 && (args[0] == "--help" || args[0] == "-h") {
-		_, err := fmt.Fprintln(c.out, "Usage: shiori daemon [install [--binary ABSOLUTE_PATH] | uninstall | start | stop | restart | status]")
+	if helpRequested(args) || (len(args) >= 2 && args[0] == "install" && helpRequested(args[1:])) {
+		_, err := io.WriteString(c.out, daemonUsageText)
 		return err
 	}
 	if runtime.GOOS != "darwin" {
@@ -69,6 +77,10 @@ func (c *commandLine) daemon(args []string) error {
 	case "install":
 		opts, err := parse(args[1:], "binary", "")
 		if err != nil {
+			return err
+		}
+		if opts.help {
+			_, err := io.WriteString(c.out, daemonUsageText)
 			return err
 		}
 		if len(opts.args) != 0 {
@@ -99,11 +111,9 @@ func (c *commandLine) daemon(args []string) error {
 		if err != nil {
 			return err
 		}
-		env := map[string]string{"HOME": home, "PATH": os.Getenv("PATH"), "SHIORI_STATE_DIR": root}
-		for _, key := range []string{"XDG_STATE_HOME", "SHIORI_CODEX_BIN", "SHIORI_PI_BIN", "SHIORI_AGY_BIN", "SHIORI_CLAUDE_BIN", "SHIORI_CURSOR_BIN", "CODEX_HOME", "SHIORI_DISABLED_PROVIDERS", "SHIORI_ARCHIVE_RETENTION_DAYS"} {
-			if value, ok := os.LookupEnv(key); ok {
-				env[key] = value
-			}
+		env := daemonProcessEnv(home, root, os.Getenv("PATH"), os.LookupEnv)
+		if err := removeLegacyLaunchAgents(c.ctx, filepath.Dir(path), domain, launchctl); err != nil {
+			return err
 		}
 		if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 			return err
@@ -129,12 +139,18 @@ func (c *commandLine) daemon(args []string) error {
 		if err := exec.CommandContext(c.ctx, "/bin/launchctl", "print", domain).Run(); err != nil {
 			return fmt.Errorf("could not find the launchd domain for the logged-in user: %w", err)
 		}
+		if err := removeLegacyLaunchAgents(c.ctx, filepath.Dir(path), domain, launchctl); err != nil {
+			return err
+		}
 		if exec.CommandContext(c.ctx, "/bin/launchctl", "print", domain+"/"+daemonLabel).Run() == nil {
 			if err := launchctl("bootout", domain+"/"+daemonLabel); err != nil {
 				return err
 			}
 		}
-		return os.Remove(path)
+		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+		return nil
 	case "start":
 		if len(args) != 1 {
 			return errors.New("Unexpected arguments")
@@ -165,6 +181,87 @@ func (c *commandLine) daemon(args []string) error {
 	default:
 		return fmt.Errorf("unsupported daemon operation: %s", args[0])
 	}
+}
+
+// daemonInheritedEnvKeys are copied into the LaunchAgent at install time.
+// Provider credentials such as CURSOR_API_KEY are intentionally absent.
+// launchd does not inherit the interactive shell, and the plist must not
+// store secrets. Use `agent login` or daemon.providerEnvFile instead.
+var daemonInheritedEnvKeys = []string{
+	"XDG_STATE_HOME",
+	"SHIORI_CODEX_BIN",
+	"SHIORI_PI_BIN",
+	"SHIORI_AGY_BIN",
+	"SHIORI_CLAUDE_BIN",
+	"SHIORI_CURSOR_BIN",
+	"CODEX_HOME",
+	"SHIORI_DISABLED_PROVIDERS",
+	"SHIORI_ARCHIVE_RETENTION_DAYS",
+}
+
+func daemonProcessEnv(home, root, path string, lookup func(string) (string, bool)) map[string]string {
+	env := map[string]string{"HOME": home, "PATH": path, "SHIORI_STATE_DIR": root}
+	for _, key := range daemonInheritedEnvKeys {
+		if value, ok := lookup(key); ok {
+			env[key] = value
+		}
+	}
+	return env
+}
+
+// launchAgentLabels returns plist labels in dir whose names start with prefix.
+func launchAgentLabels(dir, prefix string) ([]string, error) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	var labels []string
+	for _, entry := range entries {
+		name := entry.Name()
+		if entry.IsDir() || !strings.HasPrefix(name, prefix) || !strings.HasSuffix(name, ".plist") {
+			continue
+		}
+		label := strings.TrimSuffix(name, ".plist")
+		if label == "" || strings.Contains(label, "/") {
+			continue
+		}
+		labels = append(labels, label)
+	}
+	sort.Strings(labels)
+	return labels, nil
+}
+
+func removeLegacyLaunchAgents(ctx context.Context, dir, domain string, launchctl func(...string) error) error {
+	loaded := func(service string) bool {
+		return exec.CommandContext(ctx, "/bin/launchctl", "print", service).Run() == nil
+	}
+	return removePrefixedLaunchAgents(dir, domain, legacyLaunchAgentPrefix, loaded, func(service string) error {
+		return launchctl("bootout", service)
+	})
+}
+
+func removePrefixedLaunchAgents(dir, domain, prefix string, loaded func(string) bool, bootout func(string) error) error {
+	labels, err := launchAgentLabels(dir, prefix)
+	if err != nil {
+		return err
+	}
+	var errs []error
+	for _, label := range labels {
+		service := domain + "/" + label
+		if loaded(service) {
+			if err := bootout(service); err != nil {
+				errs = append(errs, err)
+				continue
+			}
+		}
+		if err := os.Remove(filepath.Join(dir, label+".plist")); err != nil && !errors.Is(err, os.ErrNotExist) {
+			errs = append(errs, err)
+		}
+	}
+	return errors.Join(errs...)
 }
 
 func daemonPlist(binary, home string, env map[string]string) []byte {
