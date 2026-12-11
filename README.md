@@ -62,10 +62,11 @@ The CLI is a separate Go binary. The Mac build above already embeds one in the a
 ```sh
 mise exec -- go build -o shiori ./cmd/shiori
 ./shiori draft --provider codex --cwd "$PWD" "Summarize this repository."
+./shiori run --provider cursor --permission-mode cursor_ask "Summarize this repository."
 ./shiori list --json
 ```
 
-`shiori --help` lists the commands and options. The [CLI reference](docs/cli.md) explains behavior, defaults, and examples. To execute a draft or start a run directly from the terminal, start there.
+`draft` and `run` accept `--permission-mode MODE` using the same provider-specific names as the app. Omit it to retain the provider default or the existing thread setting. Cursor modes are `inherit`, `cursor_ask`, `cursor_plan`, `cursor_sandbox`, and `cursor_force`. `shiori --help` lists the commands and options. The [CLI reference](docs/cli.md) explains behavior, defaults, and examples.
 
 ## Documentation
 

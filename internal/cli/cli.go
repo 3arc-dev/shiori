@@ -30,10 +30,10 @@ shiori projects update NAME|ID [--name NAME] [--cwd DIR] [--repo-key KEY]
 shiori projects remove NAME|ID [--json]
 shiori draft [--project NAME|ID] [--provider codex|pi|agy|claude|cursor]
              [--model MODEL] [--effort low|medium|high|xhigh|max] [--fast | --no-fast]
-             [--cwd DIR] [--thread ID] [--additional-dir DIR | --add-dir DIR]... "prompt"
+             [--permission-mode MODE] [--cwd DIR] [--thread ID] [--additional-dir DIR | --add-dir DIR]... "prompt"
 shiori run [--project NAME|ID] [--provider codex|pi|agy|claude|cursor]
            [--model MODEL] [--effort low|medium|high|xhigh|max] [--fast | --no-fast]
-           [--cwd DIR] [--thread ID] [--additional-dir DIR | --add-dir DIR]...
+           [--permission-mode MODE] [--cwd DIR] [--thread ID] [--additional-dir DIR | --add-dir DIR]...
            [--json] [--background | -b] [--notify] [--notify-webhook URL]
            [--on-done COMMAND] "prompt"
 shiori handoff <ID> --provider codex|pi|agy|claude|cursor --model MODEL
@@ -59,6 +59,8 @@ shiori --help | -h | help
 Use "-" or omit the prompt to read from standard input.
 Value options accept "--name value" and "--name=value". "--" ends option parsing.
 Repeat --additional-dir or its alias --add-dir to include more directories.
+--permission-mode selects a provider-specific mode, e.g. inherit, cursor_ask,
+cursor_plan, cursor_sandbox, or cursor_force. Omit it to keep the default or thread setting.
 `
 
 type commandLine struct {
@@ -389,7 +391,7 @@ func (c *commandLine) migrate(args []string) error {
 }
 
 func (c *commandLine) draft(args []string, run bool) error {
-	values := "project provider model effort cwd thread additional-dir"
+	values := "project provider model effort cwd thread additional-dir permission-mode"
 	flags := "fast no-fast"
 	if run {
 		values += " on-done notify-webhook"
@@ -474,8 +476,20 @@ func (c *commandLine) draft(args []string, run bool) error {
 		if input.Draft.Provider == "" {
 			return errors.New("Specify --provider codex|pi|agy|claude|cursor or --thread")
 		}
+		if opts.has("permission-mode") {
+			input.PermissionMode = opts.get("permission-mode")
+			if input.PermissionMode == "" || !domain.ValidModeForProvider(input.Draft.Provider, input.PermissionMode) {
+				return errors.New("Invalid --permission-mode for provider")
+			}
+		}
 		var saveErr error
 		thread, generation, saveErr = tx.SaveDraft(input, time.Now())
+		if saveErr == nil && input.ID != "" && opts.has("permission-mode") {
+			saveErr = tx.SetPermissionMode(thread.ID, input.PermissionMode)
+			if saveErr == nil {
+				thread, saveErr = tx.Get(thread.ID, nil)
+			}
+		}
 		return saveErr
 	})
 	if err != nil {
