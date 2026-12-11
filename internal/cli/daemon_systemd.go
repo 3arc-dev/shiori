@@ -4,9 +4,11 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
+	"unicode"
 )
 
 const systemdUnitName = "shiori-daemon.service"
@@ -16,10 +18,13 @@ func systemdQuote(value string) string {
 	return strconv.Quote(strings.ReplaceAll(value, "%", "%%"))
 }
 
-func daemonSystemdUnit(binary, home string, env map[string]string) []byte {
+func daemonSystemdUnit(binary, home string, env map[string]string) ([]byte, error) {
+	if !filepath.IsAbs(home) || strings.IndexFunc(home, unicode.IsControl) >= 0 || strings.HasSuffix(home, " ") || strings.HasSuffix(home, `\`) {
+		return nil, errors.New("home directory cannot be represented in a systemd unit")
+	}
 	var b bytes.Buffer
 	b.WriteString("[Unit]\nDescription=Shiori daemon\n\n[Service]\nType=simple\n")
-	fmt.Fprintf(&b, "ExecStart=%s daemon\nWorkingDirectory=%s\nRestart=on-failure\nTimeoutStopSec=20\n", systemdQuote(strings.ReplaceAll(binary, "$", "$$")), systemdQuote(home))
+	fmt.Fprintf(&b, "ExecStart=%s daemon\nWorkingDirectory=%s\nRestart=on-failure\nTimeoutStopSec=20\n", systemdQuote(strings.ReplaceAll(binary, "$", "$$")), strings.ReplaceAll(home, "%", "%%"))
 	keys := make([]string, 0, len(env))
 	for k := range env {
 		keys = append(keys, k)
@@ -29,7 +34,7 @@ func daemonSystemdUnit(binary, home string, env map[string]string) []byte {
 		fmt.Fprintf(&b, "Environment=%s\n", systemdQuote(k+"="+env[k]))
 	}
 	b.WriteString("\n[Install]\nWantedBy=default.target\n")
-	return b.Bytes()
+	return b.Bytes(), nil
 }
 
 func systemctlArgs(operation string) ([]string, error) {

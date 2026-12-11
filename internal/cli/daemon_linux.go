@@ -63,6 +63,10 @@ func (c *commandLine) manageDaemon(args []string) error {
 		if err != nil {
 			return err
 		}
+		unit, err := daemonSystemdUnit(binary, home, daemonProcessEnv(home, root, os.Getenv("PATH"), os.LookupEnv))
+		if err != nil {
+			return err
+		}
 		if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 			return err
 		}
@@ -70,7 +74,7 @@ func (c *commandLine) manageDaemon(args []string) error {
 		if err != nil {
 			return fmt.Errorf("could not create the systemd unit (existing configuration is preserved): %w", err)
 		}
-		if _, err = f.Write(daemonSystemdUnit(binary, home, daemonProcessEnv(home, root, os.Getenv("PATH"), os.LookupEnv))); err != nil {
+		if _, err = f.Write(unit); err != nil {
 			f.Close()
 			os.Remove(path)
 			return err
