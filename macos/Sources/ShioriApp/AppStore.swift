@@ -1407,6 +1407,11 @@ final class AppStore {
         return try await api.fetchApprovalSettings()
     }
 
+    func loadProviderDiagnostics() async throws -> ProviderDiagnostics {
+        guard let api else { throw APIError.transport("Couldn't connect to the core.") }
+        return try await api.fetchProviderDiagnostics()
+    }
+
     func saveApprovalSettings(_ settings: ApprovalSettings, previousExactCommands: [String]) async throws {
         guard let api else { throw APIError.transport("Couldn't connect to the core.") }
         try await api.saveApprovalSettings(settings, previousExactCommands: previousExactCommands)

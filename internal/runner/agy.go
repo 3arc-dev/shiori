@@ -7,7 +7,7 @@ import (
 	"time"
 
 	"github.com/3arc-dev/shiori/internal/domain"
-	"golang.org/x/sys/unix"
+	"github.com/3arc-dev/shiori/internal/provider"
 )
 
 type ACPProcess struct {
@@ -68,13 +68,7 @@ func ACPChild(args []string) error {
 	if !domain.ValidModeForProvider("agy", command.PermissionMode) {
 		return errors.New("Invalid ACP permission mode")
 	}
-	bin := os.Getenv("SHIORI_AGY_BIN")
-	if bin == "" {
-		bin = "agy"
-		if unix.Access("/opt/homebrew/bin/agy", unix.X_OK) == nil {
-			bin = "/opt/homebrew/bin/agy"
-		}
-	}
+	bin := provider.Bin("agy")
 	argv := []string{"acp", "--disable-telemetry"}
 	switch domain.EffectivePermissionMode("agy", command.PermissionMode) {
 	case "allow_all":

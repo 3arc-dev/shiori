@@ -41,6 +41,29 @@ func isExecutable(path string) bool {
 	return err == nil && info.Mode().IsRegular() && unix.Access(path, unix.X_OK) == nil
 }
 
+// Bin selects the executable using the same rules as provider launches.
+func Bin(name string) string {
+	switch name {
+	case "cursor":
+		return CursorBin()
+	case "agy":
+		if value := os.Getenv("SHIORI_AGY_BIN"); value != "" {
+			return value
+		}
+		if unix.Access("/opt/homebrew/bin/agy", unix.X_OK) == nil {
+			return "/opt/homebrew/bin/agy"
+		}
+		return "agy"
+	case "codex":
+		return envBin("SHIORI_CODEX_BIN", "codex")
+	case "pi":
+		return envBin("SHIORI_PI_BIN", "pi")
+	case "claude":
+		return envBin("SHIORI_CLAUDE_BIN", "claude")
+	}
+	return ""
+}
+
 // Command builds CLI arguments for the CLI providers.
 func Command(name, cwd string, dirs []string, model, effort, session *string, fast bool, permissionMode string, images []string) (string, []string, error) {
 	if name == "agy" {
@@ -81,7 +104,7 @@ func Command(name, cwd string, dirs []string, model, effort, session *string, fa
 		for _, path := range images {
 			args = append(args, "@"+path)
 		}
-		return envBin("SHIORI_PI_BIN", "pi"), args, nil
+		return Bin("pi"), args, nil
 
 	case "claude":
 		args := []string{"-p", "--output-format", "stream-json", "--verbose", "--include-partial-messages"}
@@ -112,7 +135,7 @@ func Command(name, cwd string, dirs []string, model, effort, session *string, fa
 		if session != nil {
 			args = append(args, "--resume", *session)
 		}
-		return envBin("SHIORI_CLAUDE_BIN", "claude"), args, nil
+		return Bin("claude"), args, nil
 
 	case "cursor":
 		args := []string{"-p", "--output-format", "stream-json", "--stream-partial-output", "--trust", "--workspace", cwd}
@@ -145,7 +168,7 @@ func Command(name, cwd string, dirs []string, model, effort, session *string, fa
 		if session != nil {
 			args = append(args, "--resume", *session)
 		}
-		return CursorBin(), args, nil
+		return Bin("cursor"), args, nil
 	}
 
 	args := []string{"exec"}
@@ -187,7 +210,7 @@ func Command(name, cwd string, dirs []string, model, effort, session *string, fa
 	for _, path := range images {
 		args = append(args, "--image="+path)
 	}
-	return envBin("SHIORI_CODEX_BIN", "codex"), args, nil
+	return Bin("codex"), args, nil
 }
 
 func envBin(key, fallback string) string {

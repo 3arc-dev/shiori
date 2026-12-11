@@ -1,5 +1,26 @@
 import Foundation
 
+public struct ProviderDiagnostics: Decodable, Equatable, Sendable {
+    public let source: String
+    public let providers: [ProviderDiagnostic]
+}
+
+public struct ProviderDiagnostic: Decodable, Equatable, Identifiable, Sendable {
+    public let provider: String
+    public let path: String?
+    public let resolvedPath: String?
+    public let version: String?
+    public let available: Bool
+    public let error: String?
+
+    public var id: String { provider }
+    public var displayError: String? { available ? nil : (error?.isEmpty == false ? error : "Unavailable") }
+    public var displayResolvedPath: String? {
+        guard let resolvedPath, !resolvedPath.isEmpty, resolvedPath != path else { return nil }
+        return resolvedPath
+    }
+}
+
 public struct RemoteDevice: Decodable, Identifiable, Equatable, Sendable {
     public let id: String
     public let name: String
@@ -132,6 +153,10 @@ public actor APIClient {
 
     public func verifyConnection() async throws {
         _ = try await listThreads()
+    }
+
+    public func fetchProviderDiagnostics() async throws -> ProviderDiagnostics {
+        try await callDecode(method: "providers.diagnostics", params: nil)
     }
 
     public func createRemotePairingURI() async throws -> String {

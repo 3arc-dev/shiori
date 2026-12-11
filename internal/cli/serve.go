@@ -17,6 +17,7 @@ import (
 	"github.com/3arc-dev/shiori/internal/app"
 	"github.com/3arc-dev/shiori/internal/domain"
 	"github.com/3arc-dev/shiori/internal/notify"
+	"github.com/3arc-dev/shiori/internal/provider"
 	"github.com/3arc-dev/shiori/internal/socketapi"
 	"github.com/3arc-dev/shiori/internal/state"
 )
@@ -221,7 +222,7 @@ func (c *commandLine) serve(args []string, inherited, daemon bool) (serveErr err
 		})
 		if daemon {
 			remoteMethods := socketapi.Methods{}
-			for _, name := range []string{"app.status", "threads.list", "projects.list", "ui.waitChanges"} {
+			for _, name := range []string{"app.status", "providers.diagnostics", "threads.list", "projects.list", "ui.waitChanges"} {
 				remoteMethods[name] = methods[name]
 			}
 			remoteMethods["threads.previewFile"] = c.mobileFilePreviewMethod()
@@ -535,6 +536,15 @@ func (c *commandLine) readMethods(ui *app.UI, warn func(error)) socketapi.Method
 		})
 	}
 	return socketapi.Methods{
+		"providers.diagnostics": handle(func(ctx context.Context, _ struct{}) (any, error) {
+			report := provider.Diagnostics(ctx)
+			if c.daemonMode {
+				report.Source = "daemon"
+			} else {
+				report.Source = "local"
+			}
+			return report, nil
+		}),
 		"app.status": handle(func(_ context.Context, _ struct{}) (any, error) {
 			return c.collectStatus()
 		}),
