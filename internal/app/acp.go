@@ -1031,6 +1031,7 @@ func (t *acpTurn) permission(m acpMessage, inCurrentPrompt bool) error {
 		return t.respond(m.ID, optionID)
 	}
 	if inCurrentPrompt && isShellApproval {
+		event["command"] = command
 		if candidates := approvalCommandCandidates(command); len(candidates) > 0 {
 			event["commandCandidates"] = candidates
 		}

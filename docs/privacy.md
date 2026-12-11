@@ -23,7 +23,7 @@ The core communicates with the Mac app over Unix sockets for the same operating-
 | Agent execution | The selected CLI may send prompts, attachments, or files it accesses to its provider. Shiori does not operate a relay for this traffic. |
 | Provider handoff | The receiving agent gets recent conversation context and any handoff summary in its initial prompt. The full transcript file is stored locally and is available to the agent according to its permissions. |
 | Quota and model updates | Shiori queries supported CLIs and local data sources. OpenCode Go quota checks contact OpenCode using the selected API key. [Provider configuration](configuration.md#quota-display) |
-| Completion webhooks | An opted-in CLI run sends status, IDs, model and provider, and may include project, host, working directory, or error details, to the configured receiver. The token is sent in the authorization header. [Webhook setup](configuration.md#completion-webhooks) |
+| Completion webhooks | An opted-in CLI run sends status, IDs, model and provider, and may include project, host, working directory, error details, or approval request titles, commands and options, to the configured receiver. The token is sent in the authorization header. [Webhook setup](configuration.md#completion-webhooks) |
 | iPhone access | When enabled, paired devices can read session data and send supported requests to the Mac over HTTPS on the Tailnet. [Pairing and revocation](iphone.md) |
 | Optional iPhone notifications | Configured ntfy delivery sends event and thread metadata to the specified endpoint. Project names are included only when enabled. [Notification setup](iphone.md#optional-notifications) |
 

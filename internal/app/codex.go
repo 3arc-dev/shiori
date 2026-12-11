@@ -688,7 +688,7 @@ func (t *codexTurn) commandPermission(m acpMessage) error {
 	if cwd := str(params["cwd"]); cwd != "" {
 		display += "\nWorking directory: " + cwd
 	}
-	event := domain.Event{"title": display, "options": codexApprovalOptions("Allow")}
+	event := domain.Event{"title": display, "command": command, "options": codexApprovalOptions("Allow")}
 	if candidates := approvalCommandCandidates(command); len(candidates) > 0 {
 		event["commandCandidates"] = candidates
 	}

@@ -162,3 +162,38 @@ func TestAttachRejectsAGYOnJSONLPath(t *testing.T) {
 		return nil
 	})
 }
+
+func TestClaimWebhookPermissionOnceWithoutConsumingCompletion(t *testing.T) {
+	store := newTestStore(t)
+	id, gen := makeDraft(t, store, "codex")
+	var started Started
+	update(t, store, func(tx *Tx) error {
+		var err error
+		started, err = tx.StartCLIWithWebhook(id, gen, testOwner, time.Now(), WebhookNotification{Override: "https://example.invalid"})
+		return err
+	})
+	update(t, store, func(tx *Tx) error {
+		first, err := tx.ClaimWebhookPermission(id, started.Run.TurnID, "same-request")
+		if err != nil {
+			return err
+		}
+		if first == nil {
+			t.Fatal("first claim missing")
+		}
+		second, err := tx.ClaimWebhookPermission(id, started.Run.TurnID, "same-request")
+		if err != nil {
+			return err
+		}
+		if second != nil {
+			t.Fatal("duplicate claim")
+		}
+		done, err := tx.TakeWebhookNotification(id, started.Run.TurnID)
+		if err != nil {
+			return err
+		}
+		if done == nil || done.Override != "https://example.invalid" {
+			t.Fatal("completion notification was consumed")
+		}
+		return nil
+	})
+}

@@ -1126,6 +1126,9 @@ func saveOutput(store *state.Store, started state.Started, job *uiRun, buffer *e
 		}
 		return err
 	})
+	if err == nil {
+		notifySavedPermissions(store, started, buffer.pending)
+	}
 	if err == nil && job != nil {
 		job.pending = nil
 		if job.mobile != nil {

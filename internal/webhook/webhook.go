@@ -1,4 +1,4 @@
-// Package webhook sends completion notifications using local configuration.
+// Package webhook sends turn notifications using local configuration.
 package webhook
 
 import (
@@ -29,7 +29,15 @@ type config struct {
 	} `json:"webhook"`
 }
 
+type Permission struct {
+	RequestID string `json:"requestId"`
+	Title     string `json:"title"`
+	Command   string `json:"command,omitempty"`
+	Options   any    `json:"options"`
+}
+
 type payload struct {
+	Permission   *Permission        `json:"permission,omitempty"`
 	ThreadID     string             `json:"threadId"`
 	TurnID       string             `json:"turnId"`
 	Status       string             `json:"status"`
@@ -49,10 +57,15 @@ type payload struct {
 // NotifyWithRepoKey applies the repository-key configuration before the legacy cwd key.
 func NotifyWithRepoKey(ctx context.Context, root, override, repoKey string, thread domain.Thread, turnID, status, finishedAt string, project *domain.ProjectRef) error {
 	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	return notifyRepo(ctx, client, root, override, repoKey, thread, turnID, status, finishedAt, project)
+	return notifyRepo(ctx, client, root, override, repoKey, thread, turnID, status, finishedAt, project, nil)
 }
 
-func notifyRepo(ctx context.Context, client *http.Client, root, override, repoKey string, thread domain.Thread, turnID, status, finishedAt string, project *domain.ProjectRef) error {
+func NotifyPermission(ctx context.Context, root, override, repoKey string, thread domain.Thread, turnID string, project *domain.ProjectRef, permission Permission) error {
+	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	return notifyRepo(ctx, client, root, override, repoKey, thread, turnID, "waiting_permission", "", project, &permission)
+}
+
+func notifyRepo(ctx context.Context, client *http.Client, root, override, repoKey string, thread domain.Thread, turnID, status, finishedAt string, project *domain.ProjectRef, permissions ...*Permission) error {
 	c, err := readConfig(root)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
@@ -110,6 +123,9 @@ func notifyRepo(ctx context.Context, client *http.Client, root, override, repoKe
 		Host:         hostname(),
 		FinishedAt:   finishedAt,
 	}
+	if len(permissions) > 0 {
+		p.Permission = permissions[0]
+	}
 	if status == "error" || status == "stopped" {
 		kind, msg, resetAt := resolvePayloadError(thread, turnID, status)
 		p.ErrorKind = kind
@@ -120,7 +136,11 @@ func notifyRepo(ctx context.Context, client *http.Client, root, override, repoKe
 	if err != nil {
 		return err
 	}
-	for attempt := 0; attempt < 2; attempt++ {
+	attempts := 2
+	if status == "waiting_permission" {
+		attempts = 1
+	}
+	for attempt := 0; attempt < attempts; attempt++ {
 		reqCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
 		req, reqErr := http.NewRequestWithContext(reqCtx, http.MethodPost, target.String(), strings.NewReader(string(body)))
 		if reqErr == nil {

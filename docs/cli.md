@@ -73,7 +73,7 @@ Omit the prompt or use `-` to read it from stdin. Codex, Pi, Claude, and Cursor 
 
 - `--background` or `-b` starts a detached run and immediately returns its thread ID. Use `wait` for the result.
 - `--json` returns structured output. For a background run, read the thread ID from the initial JSON and pass it to `wait`.
-- `--notify` or `--notify-webhook URL` opts into a [completion webhook](configuration.md#completion-webhooks).
+- `--notify` or `--notify-webhook URL` opts into a [approval and completion webhooks](configuration.md#completion-webhooks).
 - `--on-done COMMAND` runs a local shell hook on completion, failure, or cancellation. The hook receives `SHIORI_THREAD_ID`, `SHIORI_TURN_ID`, `SHIORI_STATUS`, `SHIORI_THREAD_STATUS`, `SHIORI_EXIT_CODE`, `SHIORI_PROVIDER`, `SHIORI_EVENT_FILE`, and `SHIORI_ERROR_KIND`.
 
 ## Output and approvals
