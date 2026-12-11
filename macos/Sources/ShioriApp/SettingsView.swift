@@ -11,6 +11,7 @@ struct SettingsView: View {
         case iphone = "iPhone Connection"
         case approvals = "Permissions & Approvals"
         case quota = "AI Quotas"
+        case providers = "Provider CLIs"
 
         var icon: String {
             switch self {
@@ -20,6 +21,7 @@ struct SettingsView: View {
             case .iphone: "iphone"
             case .approvals: "checkmark.shield"
             case .quota: "chart.bar"
+            case .providers: "terminal"
             }
         }
     }
@@ -49,6 +51,9 @@ struct SettingsView: View {
     @State private var approvalError: String?
     @State private var isSavingApprovals = false
     @State private var didSaveApprovals = false
+    @State private var providerDiagnostics: ProviderDiagnostics?
+    @State private var providerDiagnosticsError: String?
+    @State private var loadingProviderDiagnostics = false
 
     var body: some View {
         let category = selection ?? .display
@@ -117,6 +122,8 @@ struct SettingsView: View {
                             approvalSettings
                         case .quota:
                             quotaSettings
+                        case .providers:
+                            providerSettings
                         }
                     }
                     .formStyle(.grouped)
@@ -141,6 +148,65 @@ struct SettingsView: View {
                     await loadApprovals()
                 }
             }
+        }
+        .task(id: category == .providers && !store.isBooting) {
+            if category == .providers && !store.isBooting && providerDiagnostics == nil {
+                await loadProviderDiagnostics()
+            }
+        }
+    }
+
+    private var providerSettings: some View {
+        Section {
+            if let providerDiagnostics {
+                Text(providerDiagnostics.source == "daemon" ? "Resolved by the daemon." : "Resolved by the local core.")
+                    .foregroundStyle(.secondary)
+                ForEach(providerDiagnostics.providers) { diagnostic in
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(diagnostic.provider).fontWeight(.semibold)
+                        if let path = diagnostic.path, !path.isEmpty {
+                            Text(path).textSelection(.enabled)
+                            if let resolved = diagnostic.displayResolvedPath {
+                                Text("Resolved: \(resolved)").textSelection(.enabled)
+                            }
+                        }
+                        if let version = diagnostic.version, !version.isEmpty {
+                            Text(version).textSelection(.enabled)
+                        }
+                        if let error = diagnostic.displayError {
+                            Text(error).foregroundStyle(.red)
+                        }
+                    }
+                }
+            }
+            if loadingProviderDiagnostics {
+                ProgressView("Checking provider CLIs…")
+            }
+            if let providerDiagnosticsError {
+                Text(providerDiagnosticsError).foregroundStyle(.red)
+            }
+            Button("Reload", systemImage: "arrow.clockwise") {
+                Task { await loadProviderDiagnostics() }
+            }
+            .disabled(loadingProviderDiagnostics || store.isBooting || store.fatalError != nil)
+        } header: {
+            Text("Provider Executables")
+        } footer: {
+            Text("Paths and versions are checked in the environment used to start provider sessions.")
+        }
+    }
+
+    private func loadProviderDiagnostics() async {
+        guard !loadingProviderDiagnostics else { return }
+        loadingProviderDiagnostics = true
+        defer { loadingProviderDiagnostics = false }
+        do {
+            let diagnostics = try await store.loadProviderDiagnostics()
+            guard !Task.isCancelled else { return }
+            providerDiagnostics = diagnostics
+            providerDiagnosticsError = nil
+        } catch {
+            if !Task.isCancelled { providerDiagnosticsError = error.localizedDescription }
         }
     }
 

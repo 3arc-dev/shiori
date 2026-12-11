@@ -64,9 +64,12 @@ mise exec -- go build -o shiori ./cmd/shiori
 ./shiori draft --provider codex --cwd "$PWD" "Summarize this repository."
 ./shiori run --provider cursor --permission-mode cursor_ask "Summarize this repository."
 ./shiori list --json
+./shiori doctor
 ```
 
 `draft` and `run` accept `--permission-mode MODE` using the same provider-specific names as the app. Omit it to retain the provider default or the existing thread setting. Cursor modes are `inherit`, `cursor_ask`, `cursor_plan`, `cursor_sandbox`, and `cursor_force`. `shiori --help` lists the commands and options. The [CLI reference](docs/cli.md) explains behavior, defaults, and examples.
+
+`shiori doctor` reports the executable paths and versions used for supported providers. It checks the daemon's environment when the daemon is running; otherwise it identifies the results as local to the CLI's environment. Use `shiori doctor --json` for structured output, or inspect and refresh the same information in the Mac app's settings.
 
 ## Documentation
 

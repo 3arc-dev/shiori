@@ -49,6 +49,7 @@ shiori show <ID> [--last | --all | --json]
 shiori rename <ID> [--json] "new title"
 shiori answer <ID> <request-id> <option-id>
 shiori status [--json]
+shiori doctor [--json]
 shiori migrate --from <backup> --to <new-root> [--json]
 shiori serve [--exit-on-stdin-close]
 shiori daemon [install [--binary ABSOLUTE_PATH] | uninstall | start | stop | restart | status]
@@ -87,6 +88,8 @@ func Run(ctx context.Context, args []string, in io.Reader, out, stderr io.Writer
 		return c.migrate(args[1:])
 	case "status":
 		return c.status(args[1:])
+	case "doctor":
+		return c.doctor(args[1:])
 	case "_provider-child":
 		return runner.ProviderChild(args[1:])
 	case "serve", "_serve-ui":

@@ -34,12 +34,22 @@ printf '%s\n' 'Summarize the build instructions.' | shiori run --project demo --
 | `subsession spawn --parent ID [options] "prompt"` | Run a child under an active local parent. |
 | `subsession wait ID... [--timeout SECONDS] [--json]` | Read child status or wait for the first turn. |
 | `status [--json]`, `--version` | Inspect the state root, instance information, or binary version. |
+| `doctor [--json]` | Inspect provider CLI paths, versions, and availability. |
 | `serve [--exit-on-stdin-close]` | Start a read-only local Unix-socket service. |
 | `daemon [install\|uninstall\|start\|stop\|restart\|status]` | Manage the optional macOS daemon. |
 | `remote pair`, `remote devices`, `remote revoke DEVICE_ID` | Pair, list, or revoke [remote devices](iphone.md). |
 | `migrate --from OLD_ROOT --to NEW_ROOT [--json]` | Migrate legacy TypeScript state from a backup. |
 
 For thread arguments, use the full ID or a unique UUID prefix of at least two characters, optionally prefixed with `#`. Quote the `#` form in the shell. `list --json` includes `shortId`, project information, timestamps, last turn status, and subsession links.
+
+## Provider diagnostics
+
+```sh
+shiori doctor
+shiori doctor --json
+```
+
+The report covers Codex, Cursor, Pi, Antigravity, and Claude. It shows each executable path, its resolved path when available, its version, and any reason the executable or version could not be obtained. When the daemon is running, the report uses the daemon's environment and provider resolution settings, which can differ from the current shell's `PATH`. When the daemon is stopped, the report identifies its results as local and uses the CLI's environment instead. The Mac app's settings also show this information and offer a refresh button.
 
 ## Run and draft options
 
