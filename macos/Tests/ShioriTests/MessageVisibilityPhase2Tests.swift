@@ -379,7 +379,15 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
         scrollView.contentView.scroll(to: NSPoint(x: 0, y: nearBottomY))
         scrollView.reflectScrolledClipView(scrollView.contentView)
         pumpRunLoop(seconds: 0.2)
-        let nearBottomOriginY = scrollView.contentView.bounds.origin.y
+        // Clip-view origin is not comparable across machines. Growing the
+        // document rebases that origin by the appended block's height (114
+        // points on the hosted runner, inside a 20-point window locally)
+        // while the same line stays on screen. Compare the line's position
+        // in the visible rect.
+        let readingAnchor = try XCTUnwrap(
+            allDescendants(of: LinkTextView.self, in: hosting).first { $0.string.hasPrefix("Reply for turn 9.") }
+        )
+        let readingAnchorY = readingAnchor.convert(readingAnchor.bounds, to: scrollView.contentView).minY
         thread.turns[9].events.append(
             AgentEventItem(type: "text", text: "\n\n" + String(repeating: "More text arrived while reading.\n", count: 8))
         )
@@ -387,7 +395,15 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
         store.threads = [thread]
         window.layoutIfNeeded()
         pumpRunLoop(seconds: 0.25)
-        XCTAssertEqual(scrollView.contentView.bounds.origin.y, nearBottomOriginY, accuracy: 20)
+        let readingAnchorAfter = try XCTUnwrap(
+            allDescendants(of: LinkTextView.self, in: hosting).first { $0.string.hasPrefix("Reply for turn 9.") }
+        )
+        XCTAssertEqual(
+            readingAnchorAfter.convert(readingAnchorAfter.bounds, to: scrollView.contentView).minY,
+            readingAnchorY,
+            accuracy: 4,
+            "A reader who is near the bottom keeps the same line in view"
+        )
 
         // Scroll to the top to read earlier turns.
         scrollView.contentView.scroll(to: NSPoint(x: 0, y: 0))
