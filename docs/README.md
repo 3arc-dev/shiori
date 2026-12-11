@@ -1,6 +1,6 @@
 # Shiori documentation
 
-Start with the [quickstart](../README.md#quickstart) to build the Mac app and create your first draft.
+Start with the [macOS build instructions](../README.md#build-the-macos-app) to build the app and create your first draft.
 
 ## Use Shiori
 
@@ -11,6 +11,7 @@ Start with the [quickstart](../README.md#quickstart) to build the Mac app and cr
 ## Configure Shiori
 
 - [Providers, permissions, quotas, and notifications](configuration.md)
+- [Provider interfaces and protocols](providers.md)
 - [Privacy, data storage, and network access](privacy.md)
 - [Security reporting](../SECURITY.md)
 

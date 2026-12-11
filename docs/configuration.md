@@ -4,6 +4,8 @@ Shiori uses the agent CLI already installed on your machine. Choose one provider
 
 ## Providers
 
+For communication protocols, permission mappings, and session behavior, see [Provider interfaces](providers.md).
+
 | Provider | Executable | Override |
 | --- | --- | --- |
 | Codex | `codex` | `SHIORI_CODEX_BIN` |
