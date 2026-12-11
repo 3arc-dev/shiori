@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 
 	"github.com/3arc-dev/shiori/internal/state"
 )
@@ -63,6 +64,10 @@ func (c *commandLine) manageDaemon(args []string) error {
 		if err != nil {
 			return err
 		}
+		unit, err := daemonSystemdUnit(binary, home, daemonProcessEnv(home, root, os.Getenv("PATH"), os.LookupEnv))
+		if err != nil {
+			return err
+		}
 		if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 			return err
 		}
@@ -70,7 +75,7 @@ func (c *commandLine) manageDaemon(args []string) error {
 		if err != nil {
 			return fmt.Errorf("could not create the systemd unit (existing configuration is preserved): %w", err)
 		}
-		if _, err = f.Write(daemonSystemdUnit(binary, home, daemonProcessEnv(home, root, os.Getenv("PATH"), os.LookupEnv))); err != nil {
+		if _, err = f.Write(unit); err != nil {
 			f.Close()
 			os.Remove(path)
 			return err
@@ -90,7 +95,22 @@ func (c *commandLine) manageDaemon(args []string) error {
 			return errors.New("Unexpected arguments")
 		}
 		if err := systemctl("uninstall"); err != nil {
-			return err
+			cmd := exec.CommandContext(c.ctx, "systemctl", "--user", "show", "--property=LoadState", "--property=ActiveState", systemdUnitName)
+			output, showErr := cmd.Output()
+			properties := strings.Split(strings.TrimSpace(string(output)), "\n")
+			loadState, activeState := "", ""
+			for _, property := range properties {
+				if value, ok := strings.CutPrefix(property, "LoadState="); ok {
+					loadState = value
+				}
+				if value, ok := strings.CutPrefix(property, "ActiveState="); ok {
+					activeState = value
+				}
+			}
+			if showErr != nil || (loadState != "not-found" && loadState != "bad-setting") || (activeState != "inactive" && activeState != "failed") {
+				return err
+			}
+			_ = systemctl("disable")
 		}
 		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return err
