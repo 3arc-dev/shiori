@@ -110,6 +110,14 @@ private struct PinnedThreadRowBoundsKey: PreferenceKey {
     }
 }
 
+private struct PinnedProjectRowBoundsKey: PreferenceKey {
+    static let defaultValue: [String: CGRect] = [:]
+
+    static func reduce(value: inout [String: CGRect], nextValue: () -> [String: CGRect]) {
+        value.merge(nextValue(), uniquingKeysWith: { _, new in new })
+    }
+}
+
 struct ContentView: View {
     private enum KeyboardPanel { case shortcuts, search }
 
@@ -126,6 +134,8 @@ struct ContentView: View {
     @Namespace private var sidebarThreadDragSpace
     @State private var pinnedThreadRowBounds: [String: PinnedThreadRowBounds] = [:]
     @GestureState private var pinnedThreadDropTargetId: String?
+    @State private var pinnedProjectRowBounds: [String: CGRect] = [:]
+    @GestureState private var pinnedProjectDropTargetId: String?
     @State private var isRenameButtonHovered = false
     @State private var copiedHeaderShortId: String?
     @State private var sidebarVisibility: NavigationSplitViewVisibility = .automatic
@@ -469,6 +479,7 @@ struct ContentView: View {
                 }
                 .coordinateSpace(name: sidebarThreadDragSpace)
                 .onPreferenceChange(PinnedThreadRowBoundsKey.self) { pinnedThreadRowBounds = $0 }
+                .onPreferenceChange(PinnedProjectRowBoundsKey.self) { pinnedProjectRowBounds = $0 }
                 .focusable()
                 .focusEffectDisabled()
                 .focused($isSidebarSessionListFocused)
@@ -604,6 +615,17 @@ struct ContentView: View {
                 .disabled(isSidebarSearching)
                 .help("\(isCollapsed ? "Expand" : "Collapse") · \(group.cwd)")
 
+                if isPinned && !isSidebarSearching {
+                    Image(systemName: "line.3.horizontal")
+                        .shioriFont(.caption)
+                        .foregroundStyle(.secondary)
+                        .frame(width: 20, height: 22)
+                        .contentShape(Rectangle())
+                        .gesture(pinnedProjectDrag(groupId: group.id))
+                        .accessibilityLabel("Reorder pinned project \(group.title)")
+                        .help("Drag to reorder pinned projects")
+                }
+
                 if let pinButtonIcon {
                     Button {
                         if hoveredProjectGroupId == group.id {
@@ -667,6 +689,16 @@ struct ContentView: View {
             }
             .padding(.trailing, 2)
             .contentShape(Rectangle())
+            .background {
+                if isPinned && !isSidebarSearching {
+                    GeometryReader { proxy in
+                        let space = CoordinateSpace.named(sidebarThreadDragSpace)
+                        let viewport = proxy.bounds(of: .named(sidebarThreadDragSpace))?.size ?? .zero
+                        let frame = proxy.frame(in: space).intersection(CGRect(origin: .zero, size: viewport))
+                        Color.clear.preference(key: PinnedProjectRowBoundsKey.self, value: [group.id: frame])
+                    }
+                }
+            }
             .onHover { hovering in
                 if hovering {
                     hoveredProjectGroupId = group.id
@@ -681,6 +713,11 @@ struct ContentView: View {
                 in: RoundedRectangle(cornerRadius: 7)
             )
             .overlay {
+                if pinnedProjectDropTargetId == group.id {
+                    RoundedRectangle(cornerRadius: 7)
+                        .strokeBorder(Color.accentColor, lineWidth: 1)
+                        .allowsHitTesting(false)
+                }
                 if hasCollapsedRunning {
                     RoundedRectangle(cornerRadius: 7)
                         .strokeBorder(Color.blue.opacity(0.28), lineWidth: 1)
@@ -747,6 +784,25 @@ struct ContentView: View {
                 }
             }
         }
+    }
+
+    private func pinnedProjectDrag(groupId: String) -> some Gesture {
+        func targetId(at location: CGPoint) -> String? {
+            pinnedProjectRowBounds.first { id, frame in
+                id != groupId && frame.contains(location)
+            }?.key
+        }
+
+        return DragGesture(minimumDistance: 5, coordinateSpace: .named(sidebarThreadDragSpace))
+            .updating($pinnedProjectDropTargetId) { value, target, _ in
+                target = targetId(at: value.location)
+            }
+            .onEnded { value in
+                guard let target = targetId(at: value.location) else { return }
+                withAnimation(.easeInOut(duration: 0.15)) {
+                    store.movePinnedProject(groupId, onto: target)
+                }
+            }
     }
 
     private var sidebarArchiveSection: some View {

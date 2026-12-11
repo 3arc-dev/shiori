@@ -2925,6 +2925,15 @@ final class ShioriTests: XCTestCase {
         let loaded = SidebarProjectPinning.load(from: defaults)
         XCTAssertEqual(loaded.pinnedIds, ["/tmp/a", "/tmp/b"])
 
+        var reordered = loaded
+        XCTAssertFalse(reordered.move("/tmp/a", onto: "/tmp/missing"))
+        XCTAssertFalse(reordered.move("/tmp/a", onto: "/tmp/a/"))
+        XCTAssertTrue(reordered.move("/tmp/b/", onto: "/tmp/a"))
+        reordered.save(to: defaults)
+        XCTAssertEqual(SidebarProjectPinning.load(from: defaults).pinnedIds, ["/tmp/b", "/tmp/a"])
+        XCTAssertTrue(reordered.move("/tmp/b", onto: "/tmp/a"))
+        XCTAssertEqual(reordered.pinnedIds, ["/tmp/a", "/tmp/b"])
+
         // Return the project to the end when it is unpinned.
         var mutableLoaded = loaded
         mutableLoaded.toggle(groupId: "/tmp/a/")
@@ -3121,6 +3130,9 @@ final class ShioriTests: XCTestCase {
         XCTAssertEqual(store1.groupedThreads.map(\.id), ["/tmp/beta"])
         store1.searchQuery = ""
 
+        store1.movePinnedProject("/tmp/beta", onto: "/tmp/gamma")
+        XCTAssertEqual(store1.groupedThreads.map(\.id), ["/tmp/beta", "/tmp/gamma", "/tmp/alpha"])
+
         // Reflect thread updates from pinned projects in groupedThreads.
         var updatedAlpha = alphaThread
         updatedAlpha.title = "Updated title"
@@ -3137,7 +3149,7 @@ final class ShioriTests: XCTestCase {
         let store2 = AppStore(defaults: defaults)
         store2.projects = [projA, projB]
         store2.threads = [alphaThread, unregisteredThread]
-        XCTAssertEqual(store2.groupedThreads.map(\.id), ["/tmp/gamma", "/tmp/beta", "/tmp/alpha"])
+        XCTAssertEqual(store2.groupedThreads.map(\.id), ["/tmp/beta", "/tmp/gamma", "/tmp/alpha"])
         XCTAssertEqual(store2.groupedThreads.map(\.isPinned), [true, true, false])
 
         // Restore the original order when pins are removed.

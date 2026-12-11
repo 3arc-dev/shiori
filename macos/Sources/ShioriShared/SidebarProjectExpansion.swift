@@ -86,6 +86,18 @@ public struct SidebarProjectPinning: Equatable, Sendable {
         }
     }
 
+    @discardableResult
+    public mutating func move(_ groupId: String, onto targetId: String) -> Bool {
+        let sourceId = normalizeDirectoryPath(groupId)
+        let destinationId = normalizeDirectoryPath(targetId)
+        guard sourceId != destinationId,
+              let source = pinnedIds.firstIndex(of: sourceId),
+              let target = pinnedIds.firstIndex(of: destinationId) else { return false }
+        pinnedIds.remove(at: source)
+        pinnedIds.insert(sourceId, at: target)
+        return true
+    }
+
     /// Keep a project's pinned state and order when its working directory changes.
     public mutating func migrate(from oldGroupId: String, to newGroupId: String) {
         let oldNorm = normalizeDirectoryPath(oldGroupId)
