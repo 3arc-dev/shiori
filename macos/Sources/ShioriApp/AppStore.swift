@@ -315,6 +315,11 @@ final class AppStore {
         sidebarPinning.save(to: defaults)
     }
 
+    func movePinnedProject(_ groupId: String, onto targetId: String) {
+        guard sidebarPinning.move(groupId, onto: targetId) else { return }
+        sidebarPinning.save(to: defaults)
+    }
+
     func toggleThreadPin(_ threadId: String) {
         guard groupedThreads.contains(where: { $0.families.contains { $0.id == threadId } }) else { return }
         if pinnedThreadIds.contains(threadId) {
