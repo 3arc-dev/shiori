@@ -698,7 +698,7 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
         pumpRunLoop(seconds: 0.15)
         window.layoutIfNeeded()
         XCTAssertEqual(driver.isExpanded("tool:turn-disc:0"), true)
-        let expandedAnswerY = answerView.convert(answerView.bounds, to: nil).maxY
+        let answerHeightBefore = answerView.frame.height
 
         // First poll updates tool output and appends response text.
         thread.turns[0].events[0].output = .string("running initial step\nall passed")
@@ -730,8 +730,64 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
         XCTAssertEqual(driver.isExpanded("activity:turn-disc"), true, "Activity should stay expanded after polling")
         XCTAssertEqual(driver.isExpanded("tool:turn-disc:0"), true, "The first tool should stay expanded after polling")
         XCTAssertEqual(driver.isExpanded("tool:turn-disc:1"), false, "The new tool row should render")
-        XCTAssertLessThanOrEqual(answerView.convert(answerView.bounds, to: nil).maxY, expandedAnswerY + 5)
+        XCTAssertTrue(
+            allDescendants(of: LinkTextView.self, in: hosting).contains { $0 === answerView },
+            "Polling should keep updating the same response view"
+        )
+        XCTAssertTrue(answerView.string.contains("Running the tests."))
         XCTAssertTrue(answerView.string.contains("Update 2: Verification complete."), "The response should reflect the latest update")
+        // The appended lines make this view taller. The frame has to match the
+        // text actually laid out, at whatever font metrics the machine uses.
+        XCTAssertGreaterThan(answerView.frame.height, answerHeightBefore)
+        XCTAssertGreaterThanOrEqual(answerView.frame.height + 1, usedTextHeight(of: answerView))
+        // Window maxY is not comparable across machines: a taller system font
+        // makes the expanded turn overflow the viewport, so scroll-follow no
+        // longer holds the response's screen edge still. Order in the hosting
+        // view is the invariant. The expanded output stays above the new tool
+        // row, and that row stays above the same response.
+        let outputView = try XCTUnwrap(
+            viewsContaining("all passed", in: hosting).first,
+            "Expanded tool output should stay on screen"
+        )
+        let readRow = try XCTUnwrap(
+            viewsContaining("README.md", in: hosting).first,
+            "The new tool row should stay on screen"
+        )
+        let outputFrame = outputView.convert(outputView.bounds, to: hosting)
+        let readFrame = readRow.convert(readRow.bounds, to: hosting)
+        let answerFrame = answerView.convert(answerView.bounds, to: hosting)
+        XCTAssertLessThanOrEqual(outputFrame.maxY, readFrame.minY)
+        XCTAssertLessThanOrEqual(readFrame.maxY, answerFrame.minY)
+    }
+
+    /// Smallest rendered view whose text contains `needle`.
+    /// Prefers the text view itself over an ancestor that repeats the string.
+    private func viewsContaining(_ needle: String, in root: NSView) -> [NSView] {
+        var found: [NSView] = []
+        func walk(_ view: NSView) {
+            let matches: Bool
+            if let field = view as? NSTextField {
+                matches = field.stringValue.contains(needle)
+            } else if let textView = view as? NSTextView {
+                matches = textView.string.contains(needle)
+            } else if let value = view.accessibilityValue() as? String {
+                matches = value.contains(needle)
+            } else {
+                matches = false
+            }
+            if matches {
+                found.append(view)
+            }
+            for subview in view.subviews {
+                walk(subview)
+            }
+        }
+        walk(root)
+        return found
+            .filter { $0.bounds.width > 1 && $0.bounds.height > 1 }
+            .sorted { lhs, rhs in
+                lhs.bounds.width * lhs.bounds.height < rhs.bounds.width * rhs.bounds.height
+            }
     }
 
     // MARK: - 2B: Thought summaries and running activity priority

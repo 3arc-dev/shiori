@@ -32,7 +32,12 @@ jobs:
   # CodeQL for Swift is not enabled. The Mac app build is already covered by
   # the CI macOS job, and CodeQL's Swift analysis needs a full Xcode build that
   # is slow on hosted runners. Go analysis covers the core.
+  #
+  # Code scanning needs GitHub Advanced Security, which this private repository
+  # does not have. Skip until the repository is public; push and pull_request
+  # both carry repository.private for the repository that owns the workflow.
   codeql:
+    if: ${{ !github.event.repository.private }}
     runs-on: ubuntu-latest
     permissions:
       actions: read
