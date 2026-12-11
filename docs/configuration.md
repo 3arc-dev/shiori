@@ -18,9 +18,9 @@ Shiori also looks for Antigravity in Homebrew's standard executable directory an
 
 ## Daemon environment
 
-`shiori daemon` runs under launchd. A LaunchAgent does not inherit variables from your interactive shell. `shiori daemon install` writes `HOME`, `PATH`, the state directory, and a fixed list of non-secret settings (`SHIORI_*_BIN`, `CODEX_HOME`, `XDG_STATE_HOME`, and the disabled-provider and archive settings) into the plist. It does not copy provider credentials such as `CURSOR_API_KEY`.
+`shiori daemon` runs under launchd on macOS and systemd --user on Linux. The service does not inherit variables from your interactive shell. `shiori daemon install` writes `HOME`, `PATH`, the state directory, and a fixed list of non-secret settings (`SHIORI_*_BIN`, `CODEX_HOME`, `XDG_STATE_HOME`, and the disabled-provider and archive settings) into the plist or systemd unit. On Linux, install enables and starts the user service; uninstall disables and removes it. It does not copy provider credentials such as `CURSOR_API_KEY`.
 
-If a Cursor run started by the daemon fails with `Authentication required` / `errorKind=auth`, the Cursor CLI has no credentials in that process. Run `agent login` in a terminal. That stores credentials for your user account, and the daemon can use them because the plist sets `HOME`. Do not put the API key in the LaunchAgent plist.
+If a Cursor run started by the daemon fails with `Authentication required` / `errorKind=auth`, the Cursor CLI has no credentials in that process. Run `agent login` in a terminal. That stores credentials for your user account, and the daemon can use them because the service sets `HOME`. Do not put the API key in the LaunchAgent plist or systemd unit.
 
 To pass provider credentials without storing them in the plist, opt in with an env file that only your user can read:
 
@@ -75,11 +75,19 @@ To send a notification after a CLI-initiated turn, pass `--notify` to `shiori ru
 }
 ```
 
-The sender uses `SHIORI_WEBHOOK_SECRET` or falls back to the configured macOS Keychain item. Store the token in the Keychain by supplying it interactively:
+The sender uses `SHIORI_WEBHOOK_SECRET` first, then the configured macOS Keychain item or Linux Secret Service item. Store the token in the Keychain by supplying it interactively:
 
 ```sh
 security add-generic-password -a "$USER" -s shiori-webhook -w
 ```
+
+On Linux, store the token interactively in an unlocked Secret Service keyring (the service attribute must match `keychainService`):
+
+```sh
+secret-tool store --label="Shiori webhook" service shiori-webhook
+```
+
+The user service needs access to the Secret Service D-Bus session and unlocked keyring. Missing `secret-tool` or an unavailable item leaves the secret unset.
 
 HTTPS is the standard transport. The Go CLI also accepts HTTP when the destination is a verified Tailnet IP and the connection can go directly from the local Tailscale IP. A notification failure does not change the run result. The optional destination override is kept locally until completion handling. See [what a webhook contains](privacy.md#network-access).
 
