@@ -24,7 +24,9 @@ jobs:
           go-version-file: go.mod
       - name: govulncheck
         run: |
-          go install golang.org/x/vuln/cmd/govulncheck@v1.1.4
+          # v1.1.4 pulls golang.org/x/tools v0.29.0, which panics while
+          # building SSA on Go 1.27. v1.11.0 is the current release.
+          go install golang.org/x/vuln/cmd/govulncheck@v1.11.0
           "$(go env GOPATH)/bin/govulncheck" ./...
 
   # CodeQL for Swift is not enabled. The Mac app build is already covered by
