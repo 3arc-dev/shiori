@@ -208,6 +208,9 @@ func (tx *Tx) applySeqFile(dir, machineID string, seq uint64, name string, own b
 			return false, "Thread ID conflicts with a local draft"
 		}
 	}
+	if item.MachineID == tx.store.machine && machineID != tx.store.machine {
+		return false, "Batch claims the local machine ID in another namespace; possible duplicate identity"
+	}
 	if item.Seq != seq || item.MachineID != machineID || tx.apply(item) != nil {
 		return false, "Invalid history identifier, schema, or state transition"
 	}
