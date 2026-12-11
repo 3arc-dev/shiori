@@ -20,6 +20,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -585,7 +586,27 @@ func (s *testConn) call(method string, params any, wantError string, dst any) {
 	}
 }
 
-func (f fixture) ui() (*testConn, *exec.Cmd, *bytes.Buffer) {
+// safeBuffer is a mutex-guarded bytes.Buffer that captures the output of a
+// running child process. os/exec copies into it from a background goroutine,
+// so tests may read it concurrently with the writes.
+type safeBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *safeBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *safeBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
+}
+
+func (f fixture) ui() (*testConn, *exec.Cmd, *safeBuffer) {
 	f.t.Helper()
 	fds, err := unix.Socketpair(unix.AF_UNIX, unix.SOCK_STREAM, 0)
 	if err != nil {
@@ -604,7 +625,7 @@ func (f fixture) ui() (*testConn, *exec.Cmd, *bytes.Buffer) {
 	f.t.Cleanup(func() { _ = conn.Close() })
 	cmd := f.command("_serve-ui")
 	cmd.Stdin = right
-	var stderr bytes.Buffer
+	var stderr safeBuffer
 	cmd.Stderr = &stderr
 	if err := cmd.Start(); err != nil {
 		f.t.Fatal(err)
