@@ -24,8 +24,18 @@ const daemonLabel = "dev.3arc.shiori.daemon"
 // dev.3arc.shiori rename. install and uninstall remove those plists so an
 // upgrade does not leave two daemons running.
 const legacyLaunchAgentPrefix = "com.u1tnk.shiori"
+const legacyDaemonLabel = legacyLaunchAgentPrefix + ".daemon"
 
 const daemonUsageText = "Usage: shiori daemon [install [--binary ABSOLUTE_PATH] | uninstall | start | stop | restart | status]\n"
+
+func installedDaemonLabel(dir string) string {
+	if _, err := os.Lstat(filepath.Join(dir, daemonLabel+".plist")); errors.Is(err, os.ErrNotExist) {
+		if _, err := os.Lstat(filepath.Join(dir, legacyDaemonLabel+".plist")); err == nil {
+			return legacyDaemonLabel
+		}
+	}
+	return daemonLabel
+}
 
 type daemonStderr struct {
 	store *state.Store

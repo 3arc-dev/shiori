@@ -30,6 +30,18 @@ done <<< "$pids"
 
 mise exec -- ruby macos/build_app.rb
 
+# Stage the new copy before stopping the daemon. Restore the prior copy if the move fails.
+stage=$(mktemp -d "$install_dir/.shiori-install.XXXXXX")
+cleanup() {
+  if [[ -e "$stage/previous.app" && ! -e "$app" ]]; then
+    mv -- "$stage/previous.app" "$app" || return
+  fi
+  rm -rf -- "$stage"
+}
+trap cleanup EXIT
+
+ditto macos/build/shiori.app "$stage/shiori.app"
+
 # If a daemon is running, stop it before replacing the app and restart it afterward.
 # Also remove LaunchAgents from the previous com.u1tnk.shiori* label so an upgrade
 # does not leave two daemons.
@@ -56,17 +68,6 @@ if [[ -n "${HOME:-}" && -d "$agents_dir" ]]; then
   shopt -u nullglob
 fi
 
-# Stage the new copy before replacing the app. Restore the prior copy if the move fails.
-stage=$(mktemp -d "$install_dir/.shiori-install.XXXXXX")
-cleanup() {
-  if [[ -e "$stage/previous.app" && ! -e "$app" ]]; then
-    mv -- "$stage/previous.app" "$app" || return
-  fi
-  rm -rf -- "$stage"
-}
-trap cleanup EXIT
-
-ditto macos/build/shiori.app "$stage/shiori.app"
 if [[ -e "$app" ]]; then
   mv -- "$app" "$stage/previous.app"
 fi

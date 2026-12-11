@@ -110,7 +110,7 @@ This inherits the principle from [docs/go-rewrite-design.md](./go-rewrite-design
 
 #### Local operations in Phase 1
 
-`shiori daemon install --binary /absolute/path/shiori` pins that binary, plus the current PATH, HOME, state root, and configured provider paths, into the LaunchAgent and starts it. It does not overwrite an existing plist. Check the connection target and settings with `shiori daemon status`; to update, run `shiori daemon stop`, replace the binary, then `shiori daemon start`. `restart` reloads the same settings after stopping, and `uninstall` stops the running service and deletes the plist.
+`shiori daemon install --binary /absolute/path/shiori` pins that binary, plus the current PATH, HOME, state root, and configured provider paths, into the LaunchAgent and starts it. It does not overwrite an existing current-label plist. Check the connection target and settings with `shiori daemon status`. To update, run `shiori daemon stop`, replace the binary, then `shiori daemon start`. `restart` reloads the same settings after stopping, and `uninstall` stops the running service and deletes the plist. `start`, `stop`, `restart`, and `status` also work with the previous `com.u1tnk.shiori.daemon` label when only its plist is installed. `install` and `uninstall` remove legacy Shiori LaunchAgents.
 
 The daemon logs diagnostics with timestamps to `local/daemon.log` under the state root. At 1 MiB it moves the previous log to `local/daemon.log.1`. When a turn's completion handling fails, the thread ID, turn ID, and provider name identify the relevant lines.
 

@@ -178,6 +178,23 @@ func TestDaemonPlistPinsEnvironmentAndEscapesValues(t *testing.T) {
 	}
 }
 
+func TestInstalledDaemonLabelPrefersCurrentPlist(t *testing.T) {
+	dir := t.TempDir()
+	check := func(want string) {
+		t.Helper()
+		if got := installedDaemonLabel(dir); got != want {
+			t.Fatalf("selected %q, want %q", got, want)
+		}
+	}
+	check(daemonLabel)
+	for _, label := range []string{legacyDaemonLabel, daemonLabel} {
+		if err := os.WriteFile(filepath.Join(dir, label+".plist"), nil, 0600); err != nil {
+			t.Fatal(err)
+		}
+		check(label)
+	}
+}
+
 func TestDaemonProcessEnvOmitsProviderSecrets(t *testing.T) {
 	const secret = "cursor-test-token"
 	env := daemonProcessEnv("/tmp/home", "/tmp/state", "/usr/bin", func(key string) (string, bool) {

@@ -17,8 +17,12 @@ func (c *commandLine) manageDaemon(args []string) error {
 	if err != nil {
 		return err
 	}
-	path := filepath.Join(home, "Library", "LaunchAgents", daemonLabel+".plist")
+	agentsDir := filepath.Join(home, "Library", "LaunchAgents")
+	path := filepath.Join(agentsDir, daemonLabel+".plist")
 	domain := "gui/" + strconv.Itoa(os.Getuid())
+	installedLabel := installedDaemonLabel(agentsDir)
+	installedPath := filepath.Join(agentsDir, installedLabel+".plist")
+	service := domain + "/" + installedLabel
 	launchctl := func(args ...string) error {
 		cmd := exec.CommandContext(c.ctx, "/bin/launchctl", args...)
 		cmd.Stdout, cmd.Stderr = c.out, c.stderr
@@ -106,29 +110,28 @@ func (c *commandLine) manageDaemon(args []string) error {
 		if len(args) != 1 {
 			return errors.New("Unexpected arguments")
 		}
-		service := domain + "/" + daemonLabel
 		if exec.CommandContext(c.ctx, "/bin/launchctl", "print", service).Run() == nil {
 			return launchctl("kickstart", service)
 		}
-		return launchctl("bootstrap", domain, path)
+		return launchctl("bootstrap", domain, installedPath)
 	case "stop":
 		if len(args) != 1 {
 			return errors.New("Unexpected arguments")
 		}
-		return launchctl("bootout", domain+"/"+daemonLabel)
+		return launchctl("bootout", service)
 	case "restart":
 		if len(args) != 1 {
 			return errors.New("Unexpected arguments")
 		}
-		if err := launchctl("bootout", domain+"/"+daemonLabel); err != nil {
+		if err := launchctl("bootout", service); err != nil {
 			return err
 		}
-		return launchctl("bootstrap", domain, path)
+		return launchctl("bootstrap", domain, installedPath)
 	case "status":
 		if len(args) != 1 {
 			return errors.New("Unexpected arguments")
 		}
-		return launchctl("print", domain+"/"+daemonLabel)
+		return launchctl("print", service)
 	default:
 		return fmt.Errorf("unsupported daemon operation: %s", args[0])
 	}
