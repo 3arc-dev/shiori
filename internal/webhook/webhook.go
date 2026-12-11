@@ -13,7 +13,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
 	"time"
@@ -202,20 +201,29 @@ func readConfig(root string) (config, error) {
 	return c, nil
 }
 
-func keychain(ctx context.Context, service string) string {
-	if runtime.GOOS != "darwin" {
-		return ""
-	}
+type secretCommand func(context.Context, string, ...string) ([]byte, error)
+
+func lookupSecret(ctx context.Context, service string, command secretCommand) string {
 	if service == "" {
 		service = "shiori-webhook"
 	}
+	name, args := secretLookupCommand(service)
+	if name == "" {
+		return ""
+	}
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
-	out, err := exec.CommandContext(ctx, "/usr/bin/security", "find-generic-password", "-s", service, "-w").Output()
+	out, err := command(ctx, name, args...)
 	if err != nil {
 		return ""
 	}
 	return strings.TrimSpace(string(out))
+}
+
+func keychain(ctx context.Context, service string) string {
+	return lookupSecret(ctx, service, func(ctx context.Context, name string, args ...string) ([]byte, error) {
+		return exec.CommandContext(ctx, name, args...).Output()
+	})
 }
 
 func hostname() string { h, _ := os.Hostname(); return h }

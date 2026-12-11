@@ -127,7 +127,7 @@ func completeRemoteConfig(ctx context.Context, config remoteConfig) (remoteConfi
 		output, err := exec.CommandContext(ctx, binary, "ip", "-4").Output()
 		ipv4, parseErr := netip.ParseAddr(strings.TrimSpace(string(output)))
 		if err != nil || parseErr != nil || !ipv4.Is4() || !remotetls.IsTailscaleIP(ipv4) {
-			return remoteConfig{}, domain.Invalid("Connect Tailscale on the Mac and try again")
+			return remoteConfig{}, domain.Invalid("Connect Tailscale on this machine and try again")
 		}
 		config.Bind = netip.AddrPortFrom(ipv4, 4318).String()
 	}

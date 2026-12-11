@@ -36,7 +36,7 @@ printf '%s\n' 'Summarize the build instructions.' | shiori run --project demo --
 | `status [--json]`, `--version` | Inspect the state root, instance information, or binary version. |
 | `doctor [--json]` | Inspect provider CLI paths, versions, and availability. |
 | `serve [--exit-on-stdin-close]` | Start a read-only local Unix-socket service. |
-| `daemon [install\|uninstall\|start\|stop\|restart\|status]` | Manage the optional macOS daemon. |
+| `daemon [install\|uninstall\|start\|stop\|restart\|status]` | Manage the optional daemon using launchd on macOS or systemd --user on Linux. |
 | `remote pair`, `remote devices`, `remote revoke DEVICE_ID` | Pair, list, or revoke [remote devices](iphone.md). |
 | `migrate --from OLD_ROOT --to NEW_ROOT [--json]` | Migrate legacy TypeScript state from a backup. |
 
