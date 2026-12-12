@@ -82,19 +82,52 @@ func TestPermissionWebhookOptIn(t *testing.T) {
 		if err := json.Unmarshal(f.call(args...), &started); err != nil {
 			t.Fatal(err)
 		}
-		waitForThreadStatus(t, f, started.ThreadID, "waiting_permission")
+		waiting := waitForThreadStatus(t, f, started.ThreadID, "waiting_permission")
+		var event map[string]any
+		var requestID, optionID string
+		for _, e := range waiting.Turns[len(waiting.Turns)-1].Events {
+			if e["type"] == "permission" && e["decision"] == nil {
+				event = e
+				requestID, _ = e["requestId"].(string)
+			}
+		}
+		if event == nil || requestID == "" || requestID == "p-readonly" {
+			t.Fatalf("permission card: %v", event)
+		}
+		// "ls" is not guard-recognized: masked card with a single opaque deny option.
+		if event["masked"] != true {
+			t.Fatalf("unrecognized command must stay masked: %v", event)
+		}
+		for _, raw := range event["options"].([]any) {
+			option, _ := raw.(map[string]any)
+			if option["kind"] == "reject_once" {
+				optionID, _ = option["optionId"].(string)
+			}
+			if option["kind"] == "allow_once" || option["kind"] == "allow_always" {
+				t.Fatalf("masked card must not expose allow options: %v", event)
+			}
+		}
+		if optionID == "" || optionID == "reject" {
+			t.Fatalf("opaque deny option missing: %v", event)
+		}
 		if enabled {
 			select {
 			case p := <-received:
 				perm, ok := p["permission"].(map[string]any)
-				if !ok || p["status"] != "waiting_permission" || perm["requestId"] != "p-readonly" || perm["command"] != "ls" {
+				if !ok || p["status"] != "waiting_permission" || perm["requestId"] != requestID {
 					t.Fatalf("permission payload: %v", p)
+				}
+				if _, leaks := perm["command"]; leaks {
+					t.Fatalf("masked payload leaked the command: %v", p)
+				}
+				if perm["masked"] != true {
+					t.Fatalf("webhook payload must carry masked explicitly: %v", p)
 				}
 			case <-time.After(10 * time.Second):
 				t.Fatal("permission webhook missing")
 			}
 		}
-		f.call("answer", started.ThreadID, "p-readonly", "allow")
+		f.call("answer", started.ThreadID, requestID, optionID)
 		f.call("wait", started.ThreadID, "--timeout", "10")
 		if enabled {
 			select {

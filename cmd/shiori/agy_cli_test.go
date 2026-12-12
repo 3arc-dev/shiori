@@ -136,19 +136,47 @@ func TestAgyBackgroundRunAnswersPermissions(t *testing.T) {
 	}
 	waiting := waitForThreadStatus(t, f, started.ThreadID, "waiting_permission")
 	turn := waiting.Turns[len(waiting.Turns)-1]
+	// Provider request and option IDs are private; the card only exposes fresh
+	// opaque public IDs. Requests without a recognized shell command are masked
+	// and deny-only: the safe deny option is the single answerable choice.
+	denyOptions := map[string]string{}
 	seen := map[string]bool{}
 	for _, event := range turn.Events {
-		if event["type"] == "permission" && event["decision"] == nil {
-			if requestID, _ := event["requestId"].(string); requestID != "" {
-				seen[requestID] = true
+		if event["type"] != "permission" || event["decision"] != nil {
+			continue
+		}
+		requestID, _ := event["requestId"].(string)
+		if requestID == "p1" || requestID == "p2" {
+			t.Fatalf("private provider ID leaked in permission card: %v", event)
+		}
+		if event["masked"] != true {
+			t.Fatalf("unrecognized request must be masked: %v", event)
+		}
+		options, _ := event["options"].([]any)
+		rejectOnce := 0
+		for _, raw := range options {
+			option, _ := raw.(map[string]any)
+			id, _ := option["optionId"].(string)
+			kind, _ := option["kind"].(string)
+			if kind == "allow_once" || kind == "allow_always" {
+				t.Fatalf("masked permission card must not expose allow options: %v", event)
+			}
+			if kind == "reject_once" {
+				rejectOnce++
+				denyOptions[requestID] = id
 			}
 		}
+		if rejectOnce != 1 || denyOptions[requestID] == "" || denyOptions[requestID] == "reject" {
+			t.Fatalf("masked permission card must expose exactly one opaque deny option: %v", event)
+		}
+		seen[requestID] = true
 	}
-	if !seen["p1"] || !seen["p2"] {
+	if len(seen) != 2 {
 		t.Fatalf("permission requests missing: %v", seen)
 	}
-	f.call("answer", started.ThreadID, "p1", "allow")
-	f.call("answer", started.ThreadID, "p2", "allow")
+	for requestID, optionID := range denyOptions {
+		f.call("answer", started.ThreadID, requestID, optionID)
+	}
 	final := waitForThreadStatus(t, f, started.ThreadID, "idle")
 	last := final.Turns[len(final.Turns)-1]
 	if last.Status != "completed" {
@@ -161,14 +189,38 @@ func TestAgyBackgroundRunAnswersPermissions(t *testing.T) {
 			decided[requestID], _ = event["decision"].(string)
 		}
 	}
-	if decided["p1"] != "allow" || decided["p2"] != "allow" {
-		t.Fatalf("permission decisions: %v", decided)
+	for requestID, optionID := range denyOptions {
+		if decided[requestID] != optionID {
+			t.Fatalf("permission decisions: %v", decided)
+		}
+	}
+	if len(decided) != 2 {
+		t.Fatalf("permission decisions incomplete: %v", decided)
 	}
 	trace := f.readTrace()
-	if !strings.Contains(trace, "permission p1 selected allow") || !strings.Contains(trace, "permission p2 selected allow") {
+	if !strings.Contains(trace, "permission p1 selected reject") || !strings.Contains(trace, "permission p2 selected reject") {
 		t.Fatalf("answers did not reach the ACP process: %s", trace)
 	}
 	if strings.Count(trace, "acp\n") != 1 {
 		t.Fatalf("unexpected ACP launch count: %s", trace)
 	}
+}
+
+// optionIDForKind returns the opaque public option ID of the requested kind
+// from a permission card. Provider option IDs must never appear in the card.
+func optionIDForKind(t *testing.T, event domain.Event, kind string) string {
+	t.Helper()
+	options, _ := event["options"].([]any)
+	for _, raw := range options {
+		option, _ := raw.(map[string]any)
+		id, _ := option["optionId"].(string)
+		if k, _ := option["kind"].(string); k == kind {
+			if id == "" {
+				t.Fatalf("missing opaque option ID: %v", event)
+			}
+			return id
+		}
+	}
+	t.Fatalf("option %s missing: %v", kind, event)
+	return ""
 }
