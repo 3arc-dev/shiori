@@ -59,6 +59,7 @@ func TestApprovalOwnerManualLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
 // Regression test: durable reservation monotonicity must not block manual
 // answers for requests that never entered judging, including reverse order.
 func TestApprovalOwnerManualAnswersInReverseOrder(t *testing.T) {

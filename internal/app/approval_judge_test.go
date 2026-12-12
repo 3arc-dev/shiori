@@ -114,6 +114,38 @@ func TestApprovalJudgeProductionClosed(t *testing.T) {
 	}
 }
 
+// Regression test: MCP-only static rules must not enable the shell approval
+// negotiation flag; only shell command rules or an eligible judge do.
+func TestApprovalJudgeShellFlagExcludesMCP(t *testing.T) {
+	engine, request := approvalJudgeFixture(t)
+	engine.observe = func(GuardRequest) GuardObservation { return GuardObservation{} }
+	setRules := func(auto map[string]any) {
+		t.Helper()
+		if err := engine.store.UpdateLocalConfig(func(m map[string]json.RawMessage) error {
+			merged, err := json.Marshal(auto)
+			if err != nil {
+				return err
+			}
+			m["autoApprove"] = merged
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	setRules(map[string]any{"commands": []string{}, "exactCommands": []string{}, "mcp": []any{map[string]any{"server": "safe-server", "tool": "safe-tool"}}})
+	if engine.enabledForThread(request) {
+		t.Fatal("MCP-only rules enabled the shell flag")
+	}
+	setRules(map[string]any{"commands": []string{"^pwd$"}, "exactCommands": []string{}, "mcp": []any{map[string]any{"server": "safe-server", "tool": "safe-tool"}}})
+	if !engine.enabledForThread(request) {
+		t.Fatal("shell command rules did not enable the flag")
+	}
+	setRules(map[string]any{"commands": []string{}, "exactCommands": []string{"pwd"}, "mcp": []any{}})
+	if !engine.enabledForThread(request) {
+		t.Fatal("exact command rules did not enable the flag")
+	}
+}
+
 func TestApprovalJudgeCredentialRotationAndPendingResponse(t *testing.T) {
 	engine, request := approvalJudgeFixture(t)
 	var calls atomic.Int32
