@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"time"
 
 	"github.com/3arc-dev/shiori/internal/domain"
@@ -54,16 +55,13 @@ func validApprovalProgress(r *Run) bool {
 	if r.ApprovalVersion != approvalProgressVersion || r.Approvals == nil {
 		return false
 	}
-	seen := make(map[string]bool, len(r.Approvals))
+	seen := make(map[string][]ApprovalProgress, len(r.Approvals))
 	for id, p := range r.Approvals {
 		digest, err := hex.DecodeString(p.Correlation)
 		if !domain.ValidID(id) || p.Generation == 0 || err != nil || len(digest) != sha256.Size || p.Correlation != hex.EncodeToString(digest) {
 			return false
 		}
-		if seen[p.Correlation] {
-			return false
-		}
-		seen[p.Correlation] = true
+		seen[p.Correlation] = append(seen[p.Correlation], p)
 		switch p.State {
 		case "judging":
 			if p.Decision != "" {
@@ -83,6 +81,18 @@ func validApprovalProgress(r *Run) bool {
 			}
 		default:
 			return false
+		}
+	}
+	for _, entries := range seen {
+		for i, p := range entries {
+			for j, other := range entries {
+				if i == j {
+					continue
+				}
+				if p.Generation == other.Generation || (p.State != "cancelled" && (other.State != "cancelled" || other.Generation >= p.Generation)) {
+					return false
+				}
+			}
 		}
 	}
 	return true
@@ -152,7 +162,7 @@ func (tx *Tx) BeginApproval(id, runID, requestID string, generation uint64, prov
 	}
 	digest := ApprovalCorrelation(runID, providerReference)
 	for _, p := range r.Approvals {
-		if p.Correlation == digest {
+		if p.Correlation == digest && (p.State != "cancelled" || p.Generation >= generation) {
 			return domain.ErrConflict
 		}
 	}
@@ -201,7 +211,7 @@ func (tx *Tx) RecordApprovalOutcome(id, runID, requestID string, generation uint
 		return err
 	}
 	p, ok := r.Approvals[requestID]
-	if !ok || p.Generation != generation || providerReference == "" || p.Correlation != ApprovalCorrelation(runID, providerReference) || (p.State != "response_sent" && p.State != "resolving" && p.State != "outcome_unknown") {
+	if !ok || p.Generation != generation || providerReference == "" || p.Correlation != ApprovalCorrelation(runID, providerReference) || (p.State != "response_sent" && p.State != "resolving") {
 		return domain.ErrConflict
 	}
 	p.State = "completed"
@@ -271,4 +281,54 @@ func (tx *Tx) ResolveApprovalOutcome(id, runID, requestID string, generation uin
 		return err
 	}
 	return tx.recoverRun(id, now)
+}
+
+// ApprovalRecoveryRequest is a sanitized, owner-local recovery projection.
+type ApprovalRecoveryRequest struct {
+	RequestID  string `json:"requestId"`
+	Generation uint64 `json:"generation"`
+	State      string `json:"state"`
+}
+type ApprovalRecovery struct {
+	RunID    string                    `json:"runId"`
+	Requests []ApprovalRecoveryRequest `json:"requests"`
+}
+
+// ApprovalRecoveryForThread exposes only unresolved public identifiers. It
+// never changes a run or starts a provider.
+func (tx *Tx) ApprovalRecoveryForThread(id string) (ApprovalRecovery, error) {
+	if !domain.ValidID(id) {
+		return ApprovalRecovery{}, domain.ErrConflict
+	}
+	thread, err := tx.Get(id, nil)
+	if err != nil {
+		return ApprovalRecovery{}, err
+	}
+	if thread.ReadOnly || thread.OwnerMachineID != tx.store.machine {
+		return ApprovalRecovery{}, domain.ErrReadOnly
+	}
+	rec, err := tx.readCrashRecoveryRaw(id)
+	if err != nil {
+		return ApprovalRecovery{}, err
+	}
+	if rec == nil || rec.Reason != CrashRecoveryApprovalOutcomeUnknown {
+		return ApprovalRecovery{}, domain.ErrConflict
+	}
+	owner, err := tx.ownership(id)
+	if err != nil || owner == nil || owner.TurnID != rec.InterruptedTurnID {
+		return ApprovalRecovery{}, domain.ErrConflict
+	}
+	progress, err := tx.ApprovalProgressForRun(id, owner.RunID)
+	if err != nil {
+		return ApprovalRecovery{}, err
+	}
+	result := ApprovalRecovery{RunID: owner.RunID, Requests: make([]ApprovalRecoveryRequest, 0)}
+	for id, p := range progress {
+		if p.State == "completed" || p.State == "cancelled" || p.State == "human_resolved" {
+			continue
+		}
+		result.Requests = append(result.Requests, ApprovalRecoveryRequest{RequestID: id, Generation: p.Generation, State: p.State})
+	}
+	sort.Slice(result.Requests, func(i, j int) bool { return result.Requests[i].RequestID < result.Requests[j].RequestID })
+	return result, nil
 }

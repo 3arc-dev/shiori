@@ -2,6 +2,7 @@ package state
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -226,4 +227,97 @@ func TestApprovalPersistenceFailurePreventsResponse(t *testing.T) {
 		}
 		return nil
 	})
+}
+
+func TestApprovalCancelledCorrelationReuse(t *testing.T) {
+	store := newTestStore(t)
+	id, gen := makeDraft(t, store, "pi")
+	started := startFixture(t, store, id, gen, deadOwner(t))
+	update(t, store, func(tx *Tx) error {
+		if err := tx.BeginApproval(id, started.Run.ID, "old", 1, "call"); err != nil {
+			return err
+		}
+		if err := tx.CancelJudgingApproval(id, started.Run.ID, "old", 1); err != nil {
+			return err
+		}
+		if err := tx.BeginApproval(id, started.Run.ID, "stale", 1, "call"); !errors.Is(err, domain.ErrConflict) {
+			t.Fatalf("stale generation: %v", err)
+		}
+		if err := tx.BeginApproval(id, started.Run.ID, "new", 2, "call"); err != nil {
+			return err
+		}
+		if err := tx.RecordApprovalOutcome(id, started.Run.ID, "old", 1, "call"); !errors.Is(err, domain.ErrConflict) {
+			t.Fatalf("old outcome: %v", err)
+		}
+		if err := tx.PrepareApprovalResponse(id, started.Run.ID, "new", 2); err != nil {
+			return err
+		}
+		if err := tx.MarkApprovalResponseSent(id, started.Run.ID, "new", 2); err != nil {
+			return err
+		}
+		if err := tx.RecordApprovalOutcome(id, started.Run.ID, "new", 2, "call"); err != nil {
+			return err
+		}
+		if err := tx.RecordApprovalOutcome(id, started.Run.ID, "new", 2, "call"); !errors.Is(err, domain.ErrConflict) {
+			t.Fatalf("duplicate outcome: %v", err)
+		}
+		if err := tx.BeginApproval(id, started.Run.ID, "later", 3, "call"); !errors.Is(err, domain.ErrConflict) {
+			t.Fatalf("reused sent reference: %v", err)
+		}
+		return nil
+	})
+}
+func TestApprovalUnknownCannotResolveFromLateOutcome(t *testing.T) {
+	store := newTestStore(t)
+	id, gen := makeDraft(t, store, "pi")
+	started := startFixture(t, store, id, gen, deadOwner(t))
+	update(t, store, func(tx *Tx) error {
+		if err := tx.BeginApproval(id, started.Run.ID, "request", 1, "call"); err != nil {
+			return err
+		}
+		if err := tx.PrepareApprovalResponse(id, started.Run.ID, "request", 1); err != nil {
+			return err
+		}
+		if err := tx.MarkApprovalResponseUnknown(id, started.Run.ID, "request", 1); err != nil {
+			return err
+		}
+		if err := tx.RecordApprovalOutcome(id, started.Run.ID, "request", 1, "call"); !errors.Is(err, domain.ErrConflict) {
+			t.Fatalf("late ambiguous outcome: %v", err)
+		}
+		if err := tx.BeginApproval(id, started.Run.ID, "another", 2, "call"); !errors.Is(err, domain.ErrConflict) {
+			t.Fatalf("unknown reused: %v", err)
+		}
+		return nil
+	})
+}
+
+func TestApprovalRecoveryProjection(t *testing.T) {
+	store := newTestStore(t)
+	id, gen := makeDraft(t, store, "pi")
+	started := startFixture(t, store, id, gen, deadOwner(t))
+	update(t, store, func(tx *Tx) error {
+		if err := tx.BeginApproval(id, started.Run.ID, "request", 1, "private-reference"); err != nil {
+			return err
+		}
+		if err := tx.PrepareApprovalResponse(id, started.Run.ID, "request", 1); err != nil {
+			return err
+		}
+		return tx.Recover(time.Now())
+	})
+	if err := store.Read(func(tx *Tx) error {
+		r, err := tx.ApprovalRecoveryForThread(id)
+		if err != nil {
+			return err
+		}
+		data, err := json.Marshal(r)
+		if err != nil {
+			return err
+		}
+		if r.RunID != started.Run.ID || len(r.Requests) != 1 || r.Requests[0].RequestID != "request" || bytes.Contains(data, []byte("private-reference")) {
+			t.Fatalf("projection: %s", data)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
 }
