@@ -68,7 +68,7 @@ The table is exhaustive for the UI, named socket and HTTPS registries in `intern
 | `projects.add`, `projects.update`, `projects.remove` | LocalManagementService/AddProject, UpdateProject, RemoveProject | U; L |
 | `opencodeGo.key.get`, `opencodeGo.key.set` | LocalManagementService/GetOpenCodeGoKey, SetOpenCodeGoKey | U; L |
 | `approvalSettings.get`, `approvalSettings.set`, `approvalSettings.addExactCommands` | LocalManagementService/GetApprovalSettings, SetApprovalSettings, AddExactCommands | U; L |
-| Proposed judge settings and key management | LocalManagementService/GetJudgeSettings, SetJudgeSettings, SetJudgeKey, ClearJudgeKey | U; L |
+| `judgeSettings.get`, `judgeSettings.set`, `judgeKey.set`, `judgeKey.clear` | LocalManagementService/GetJudgeSettings, SetJudgeSettings, SetJudgeKey, ClearJudgeKey | U; L |
 | Proposed sanitized judge status | ObservationService/GetJudgeStatus | U, H; Read-only |
 | `defaultPermissionModes.get`, `defaultPermissionModes.set` | LocalManagementService/GetDefaultPermissionModes, SetDefaultPermissionModes | U; L |
 | `remoteProjects.get`, `remoteProjects.set` | LocalManagementService/GetRemoteProjects, SetRemoteProjects | U; L |

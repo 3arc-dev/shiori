@@ -59,6 +59,12 @@ Configure automatic approvals in Settings or with `autoApprove` in `local/config
 - Shell rules for Codex and Antigravity match the full command text using Go regular expressions. Every command in a pipeline or conditional list must match. Redirection, command substitution, and other unsupported syntax require manual approval.
 - Shell rules apply across working directories, including requests to rerun commands outside the Codex sandbox. Automatic decisions are recorded in the session history.
 
+### Model-assisted approval settings
+
+The local UI can configure `autoApprove.judge` independently of existing approval rules. It defaults to disabled, with a five-second timeout and a 0.95 confidence threshold. Project overrides are keyed by registered project ID; exclusions are regular expressions. Candidate and evidence records are local settings and do not themselves grant approval. Phase 0 verification and the remaining approval safeguards are required before model-assisted decisions can be enabled in practice. This settings interface does not itself send requests to a model.
+
+Judge credentials are managed on the owner machine through the local UI connection. The configuration stores an opaque reference bound to the exact preset and base URL; changing the global destination clears that binding. A project destination override cannot use a key bound to another destination. Settings responses never include keys or references. The configured indicator reports a matching stored binding without accessing the credential store; it does not verify that the credential remains available. A deletion error means the binding was cleared or replaced but the old credential may still exist in the credential store. A failed settings write after credential creation may leave an unused credential. Custom destinations require their own bound credential. External modifications do not participate in Shiori's state lock; changes are detected at validation boundaries, and data already transmitted cannot be recalled. See [the design](auto-approval.md) for the remaining rollout requirements.
+
 For Codex models that use strict code mode, set `SHIORI_CODEX_COMPUTER_USE=1` in the Shiori process environment to opt into the corresponding Codex tool setting. It changes how that run exposes eligible third-party MCP tools as well as Computer Use.
 
 ## Completion webhooks

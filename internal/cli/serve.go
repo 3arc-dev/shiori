@@ -996,6 +996,20 @@ func (c *commandLine) uiMethods(ui *app.UI, warn func(error)) socketapi.Methods 
 		}
 		return map[string]any{"configured": opencodeGoKeyConfigured(c.store.Root())}, nil
 	})
+	methods["judgeSettings.get"] = handle(func(_ context.Context, _ struct{}) (any, error) {
+		return readJudgeSettings(c.store)
+	})
+	methods["judgeSettings.set"] = handle(func(_ context.Context, p struct {
+		Settings json.RawMessage `json:"settings"`
+	}) (any, error) { return setJudgeSettings(c.store, p.Settings) })
+	methods["judgeKey.set"] = handle(func(_ context.Context, p struct {
+		Key     string `json:"key"`
+		BaseURL string `json:"baseURL"`
+		Preset  string `json:"preset"`
+	}) (any, error) { return setJudgeKey(c.store, p.Key, p.BaseURL, p.Preset) })
+	methods["judgeKey.clear"] = handle(func(_ context.Context, _ struct{}) (any, error) {
+		return clearJudgeKey(c.store)
+	})
 	methods["approvalSettings.get"] = handle(func(_ context.Context, _ struct{}) (any, error) {
 		return app.ReadApprovalSettings(c.store.Root())
 	})
