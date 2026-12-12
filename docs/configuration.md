@@ -59,6 +59,8 @@ Configure automatic approvals in Settings or with `autoApprove` in `local/config
 - Shell rules for Codex and Antigravity match the full command text using Go regular expressions. Every command in a pipeline or conditional list must match. Redirection, command substitution, and other unsupported syntax require manual approval.
 - Shell rules apply across working directories, including requests to rerun commands outside the Codex sandbox. Automatic decisions are recorded in the session history.
 
+The planned mandatory whole-invocation guard is implemented as an isolated API but is not yet connected to provider approval handling. Once integrated it will run before static, MCP and turn-scoped approvals. Its initial supported shell subset is limited to exact `pwd`, `git status --short`, `git diff --no-ext-diff --no-textconv`, `go test ./...`, `go build ./...` and `git commit --no-edit` invocations with verified isolation evidence. Model routing also requires a registered candidate; static test, build and commit rules require an exact invocation; unsupported commands and syntax require manual approval. Existing behavior remains in effect until that integration.
+
 ### Model-assisted approval settings
 
 The local UI can configure `autoApprove.judge` independently of existing approval rules. It defaults to disabled, with a five-second timeout and a 0.95 confidence threshold. Project overrides are keyed by registered project ID; exclusions are regular expressions. Candidate and evidence records are local settings and do not themselves grant approval. Phase 0 verification and the remaining approval safeguards are required before model-assisted decisions can be enabled in practice. This settings interface does not itself send requests to a model.
