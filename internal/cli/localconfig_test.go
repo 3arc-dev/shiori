@@ -123,7 +123,7 @@ func TestApprovalSettingsOverUIAPI(t *testing.T) {
 		t.Fatal(err)
 	}
 	path := filepath.Join(store.Root(), "local", "config.json")
-	if err := os.WriteFile(path, []byte(`{"opencodeGo":{"apiKey":"test-key"},"autoApprove":{"commands":["pwd"]}}`), 0o600); err != nil {
+	if err := os.WriteFile(path, []byte(`{"opencodeGo":{"apiKey":"test-key"},"autoApprove":{"commands":["pwd"],"judge":{"enabled":false,"futureField":{"value":1}},"futureField":[1,2]}}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	c := commandLine{store: store}
@@ -191,6 +191,22 @@ func TestApprovalSettingsOverUIAPI(t *testing.T) {
 	}
 	if !opencodeGoKeyConfigured(store.Root()) {
 		t.Fatal("saving approval settings removed the OpenCodeGo key")
+	}
+	var saved struct {
+		AutoApprove map[string]json.RawMessage `json:"autoApprove"`
+	}
+	if err := json.Unmarshal(mustRead(t, path), &saved); err != nil {
+		t.Fatal(err)
+	}
+	var judge struct {
+		Enabled     bool `json:"enabled"`
+		FutureField struct {
+			Value int `json:"value"`
+		} `json:"futureField"`
+	}
+	var future []int
+	if json.Unmarshal(saved.AutoApprove["judge"], &judge) != nil || judge.Enabled || judge.FutureField.Value != 1 || json.Unmarshal(saved.AutoApprove["futureField"], &future) != nil || !slices.Equal(future, []int{1, 2}) {
+		t.Fatalf("unknown approval settings were lost: %s", mustRead(t, path))
 	}
 }
 
