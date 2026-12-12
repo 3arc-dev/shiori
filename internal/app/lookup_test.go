@@ -48,6 +48,7 @@ esac`
 		t.Setenv(name, bin)
 	}
 	t.Setenv("SHIORI_CURSOR_BIN", cursorBin)
+	t.Setenv("SHIORI_CODEX_BIN", fakeCodex(t, "codex-test"))
 	var lookup Lookup
 	want := ModelsResult{
 		Codex:  []ModelOption{{"codex-test", "codex-test"}},
@@ -134,9 +135,12 @@ esac
 	t.Setenv("SHIORI_AGY_BIN", failBin)
 	t.Setenv("SHIORI_PI_BIN", failBin)
 	t.Setenv("SHIORI_CURSOR_BIN", failBin)
+	t.Setenv("SHIORI_CODEX_BIN", filepath.Join(root, "missing"))
+	t.Setenv("CODEX_HOME", root)
 	if _, err := lookup.Models(context.Background(), false); !errors.Is(err, ErrUnavailable) {
 		t.Fatalf("expected ErrUnavailable when all fail, got %v", err)
 	}
+	t.Setenv("SHIORI_CODEX_BIN", fakeCodex(t, "codex-ok"))
 	// Partial failure returns available models without caching incomplete data.
 	t.Setenv("SHIORI_PI_BIN", okBin)
 	partial, err := lookup.Models(context.Background(), false)
@@ -162,6 +166,7 @@ esac
 	if err != nil || !reflect.DeepEqual(cached, full) {
 		t.Fatalf("expected cached models, got %+v %v", cached, err)
 	}
+	t.Setenv("SHIORI_CODEX_BIN", filepath.Join(root, "missing"))
 	if _, err := lookup.Models(context.Background(), true); !errors.Is(err, ErrUnavailable) {
 		t.Fatalf("expected ErrUnavailable on refresh failure, got %v", err)
 	}
@@ -231,5 +236,44 @@ func TestModelsSkipsDisabledProvider(t *testing.T) {
 	}
 	if _, err := os.Stat(agyMarker); !os.IsNotExist(err) {
 		t.Fatalf("disabled provider binary was executed on cache hit: %v", err)
+	}
+}
+
+func fakeCodex(t *testing.T, id string) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "codex")
+	script := `#!/bin/sh
+[ "$1" = app-server ] || exit 1
+read -r line
+printf '%s\n' '{"id":1,"result":{}}'
+read -r line
+read -r line
+printf '%s\n' '{"id":2,"result":{"data":[{"id":"` + id + `","displayName":"` + id + `"},{"id":"hidden","hidden":true}]}}'
+`
+	if err := os.WriteFile(path, []byte(script), 0700); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func TestCodexIndependentLookup(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("CODEX_HOME", root)
+	t.Setenv("SHIORI_PI_BIN", filepath.Join(root, "missing-pi"))
+	t.Setenv("SHIORI_CURSOR_BIN", filepath.Join(root, "missing-cursor"))
+	t.Setenv("SHIORI_AGY_BIN", filepath.Join(root, "missing-agy"))
+	t.Setenv("SHIORI_CODEX_BIN", fakeCodex(t, "server-model"))
+	var l Lookup
+	got, err := l.Models(context.Background(), true)
+	if err != nil || !reflect.DeepEqual(got.Codex, []ModelOption{{"server-model", "server-model"}}) {
+		t.Fatalf("server: %+v %v", got, err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "models_cache.json"), []byte(`{"models":[{"slug":"cache-model","display_name":"Cache"},{"slug":"hidden","visibility":"hide"}]}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("SHIORI_CODEX_BIN", filepath.Join(root, "missing-codex"))
+	got, err = l.Models(context.Background(), true)
+	if err != nil || !reflect.DeepEqual(got.Codex, []ModelOption{{"cache-model", "Cache"}}) {
+		t.Fatalf("cache: %+v %v", got, err)
 	}
 }
