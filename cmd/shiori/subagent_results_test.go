@@ -33,6 +33,13 @@ func TestSubagentResultWakesFinishedParentAndDeliversManualRetry(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// A valid crash/replay keeps both the durable run record and its matching
+	// active-run ownership file; recovery fails closed without either.
+	ownershipPath := filepath.Join(store.Root(), "local", "active-runs", childID+".json")
+	ownership, err := os.ReadFile(ownershipPath)
+	if err != nil {
+		t.Fatal(err)
+	}
 	releaseParent()
 	awaitResultThread(t, store, parent, func(th domain.Thread) bool { return th.Status == "idle" })
 	_ = ui.conn.Close()
@@ -55,6 +62,9 @@ func TestSubagentResultWakesFinishedParentAndDeliversManualRetry(t *testing.T) {
 	if err := os.WriteFile(runPath, run, 0600); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.WriteFile(ownershipPath, ownership, 0600); err != nil {
+		t.Fatal(err)
+	}
 	item := integrated.Turns[1]
 	staleQueue, err := json.Marshal(map[string]any{"version": 1, "messages": []domain.QueuedMessage{
 		{ID: item.ID, Prompt: item.Prompt, CreatedAt: item.SentAt},
@@ -74,6 +84,9 @@ func TestSubagentResultWakesFinishedParentAndDeliversManualRetry(t *testing.T) {
 	}
 	if _, err := os.Stat(runPath); !os.IsNotExist(err) {
 		t.Fatalf("child run was not reconciled: %v", err)
+	}
+	if _, err := os.Stat(ownershipPath); !os.IsNotExist(err) {
+		t.Fatalf("child ownership was not reconciled: %v", err)
 	}
 
 	// A closing delimiter in the child answer must stay inside the data block.
