@@ -1,0 +1,67 @@
+package state
+
+import (
+	"errors"
+	"os"
+	"path/filepath"
+
+	"github.com/3arc-dev/shiori/internal/domain"
+)
+
+// ResolveJudgeProject matches only explicitly registered canonical worktrees.
+// Additional directories must themselves be registered; repository identity is
+// deliberately not used as an authorization shortcut.
+func ResolveJudgeProject(projects []domain.Project, cwd string, additional []string) (domain.Project, error) {
+	canonical := func(path string) (string, error) {
+		if !filepath.IsAbs(path) {
+			return "", errors.New("directory must be absolute")
+		}
+		p, err := filepath.EvalSymlinks(path)
+		if err != nil {
+			return "", err
+		}
+		info, err := os.Stat(p)
+		if err != nil {
+			return "", err
+		}
+		if !info.IsDir() {
+			return "", errors.New("not a directory")
+		}
+		return filepath.Clean(p), nil
+	}
+	roots := make(map[string][]domain.Project)
+	for _, p := range projects {
+		root, err := canonical(p.Cwd)
+		if err != nil {
+			return domain.Project{}, errors.New("invalid project directory")
+		}
+		roots[root] = append(roots[root], p)
+	}
+	dir, err := canonical(cwd)
+	if err != nil {
+		return domain.Project{}, err
+	}
+	if len(roots[dir]) != 1 {
+		return domain.Project{}, errors.New("project directory is unregistered or ambiguous")
+	}
+	approved := map[string]bool{}
+	if roots[dir][0].AdditionalDirs != nil {
+		for _, path := range *roots[dir][0].AdditionalDirs {
+			resolved, err := canonical(path)
+			if err != nil {
+				return domain.Project{}, err
+			}
+			approved[resolved] = true
+		}
+	}
+	for _, path := range additional {
+		dir, err := canonical(path)
+		if err != nil {
+			return domain.Project{}, err
+		}
+		if len(roots[dir]) != 1 || !approved[dir] {
+			return domain.Project{}, errors.New("additional directory is unregistered, unapproved or ambiguous")
+		}
+	}
+	return roots[dir][0], nil
+}
