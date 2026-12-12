@@ -24,7 +24,7 @@ final class ShioriTests: XCTestCase {
         XCTAssertTrue(isPreviewImage(image))
         XCTAssertFalse(isPreviewImage(text))
         XCTAssertNil(filePreviewError(image))
-        XCTAssertEqual(filePreviewError(dir.appendingPathComponent("missing.png")), UIString.fileNotFound.text(UILanguage.stored()))
+        XCTAssertEqual(filePreviewError(dir.appendingPathComponent("missing.png")), UIString.contentFileNotFound.text(UILanguage.stored()))
         XCTAssertTrue(toolFileURLs(input: .object([:]), cwd: dir.path).isEmpty)
         XCTAssertTrue(toolFileURLs(input: .object(["path": .string("relative")]), cwd: "").isEmpty)
     }
@@ -1324,7 +1324,7 @@ final class ShioriTests: XCTestCase {
         XCTAssertFalse(monitor.isDegraded)
         monitor.recordFailure()
         XCTAssertTrue(monitor.isDegraded)
-        XCTAssertTrue(monitor.noticeText?.contains("5 consecutive attempts") == true)
+        XCTAssertEqual(monitor.noticeText, String(format: UIString.storePollFailure.text(UILanguage.stored()), Int64(5)))
         monitor.recordSuccess()
         XCTAssertFalse(monitor.isDegraded)
         XCTAssertNil(monitor.noticeText)

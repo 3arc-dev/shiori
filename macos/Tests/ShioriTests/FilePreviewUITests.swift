@@ -142,7 +142,12 @@ final class FilePreviewUITests: XCTestCase {
             XCTAssertEqual(source.string, markdown)
             XCTAssertEqual(source.highlightedLineRange, 2...2)
 
-            try click(UIString.rendered.text(UILanguage.stored()), in: window)
+            let picker = try XCTUnwrap(descendants(of: NSSegmentedControl.self, in: window.contentView).first)
+            let rendered = UIString.rendered.text(UILanguage.stored())
+            let segment = try XCTUnwrap((0..<picker.segmentCount).first { picker.label(forSegment: $0) == rendered })
+            picker.selectedSegment = segment
+            XCTAssertTrue(picker.sendAction(picker.action, to: picker.target))
+            settleLayout(window)
             XCTAssertNil(codeView(in: window))
             XCTAssertTrue(descendants(of: LinkTextView.self, in: window.contentView).contains { $0.string.contains("Nested") })
         }
