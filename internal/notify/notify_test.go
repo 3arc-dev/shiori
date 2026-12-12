@@ -126,3 +126,26 @@ func TestFailureAndFullQueueDoNotBlock(t *testing.T) {
 		t.Fatal("default must be disabled")
 	}
 }
+
+func TestNotificationRevalidatesWaitingBeforeSend(t *testing.T) {
+	got := make(chan string, 2)
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got <- r.Header.Get("Tags")
+	}))
+	defer s.Close()
+	d, err := New(Config{Endpoint: s.URL, CachePath: filepath.Join(t.TempDir(), "sent.json")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	d.Enqueue(Event{Kind: WaitingPermission, Provider: "codex", ThreadID: "thread-1", TurnID: "turn-1", RequestID: "request-1", Pending: func() bool { return false }})
+	d.Enqueue(Event{Kind: Completed, Provider: "codex", ThreadID: "thread-1"})
+	select {
+	case kind := <-got:
+		if kind != string(Completed) {
+			t.Fatalf("got %q, want completion", kind)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("completion not received")
+	}
+}

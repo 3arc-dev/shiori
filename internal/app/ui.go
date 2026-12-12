@@ -38,6 +38,10 @@ type UI struct {
 }
 
 type uiRun struct {
+	notificationMu       sync.Mutex
+	notificationStopped  bool
+	notificationContext  context.Context
+	notificationCancel   context.CancelFunc
 	mobile               *mobileNotifications
 	started              state.Started
 	cancel               context.CancelFunc
@@ -113,6 +117,9 @@ func NewUIWithNotifications(ctx context.Context, store *state.Store, warn func(e
 
 func (u *UI) Close() {
 	u.mu.Lock()
+	for _, job := range u.active {
+		job.stopNotifications()
+	}
 	u.cancel()
 	for id, item := range u.idle {
 		delete(u.idle, id)
@@ -729,6 +736,7 @@ func (u *UI) SteerQueued(ctx context.Context, id, messageID string) (SteerResult
 	job.interruptSteerResult = ch
 	job.mu.Unlock()
 	u.mu.Unlock()
+	job.stopNotifications()
 	job.cancel()
 	select {
 	case outcome := <-ch:
@@ -997,6 +1005,7 @@ func (u *UI) StopTurn(id, turnID string) error {
 	if job.started.Run.TurnID != turnID {
 		return domain.ErrConflict
 	}
+	job.stopNotifications()
 	job.cancel()
 	return nil
 }
@@ -1004,6 +1013,7 @@ func (u *UI) StopTurn(id, turnID string) error {
 func (u *UI) Stop(id string) error {
 	job, err := u.ownedRun(id)
 	if err == nil {
+		job.stopNotifications()
 		job.cancel()
 	} else if errors.Is(err, domain.ErrConflict) {
 		err = stopWorker(u.ctx, u.store, id)
@@ -1114,7 +1124,7 @@ func (j *uiRun) publish(buffer *eventBuffer) {
 	}
 }
 
-func saveOutput(store *state.Store, started state.Started, job *uiRun, buffer *eventBuffer, session, title *string, commands *[]domain.AvailableCommand, end *state.End, final *domain.Thread) error {
+func saveOutput(store *state.Store, started state.Started, job *uiRun, buffer *eventBuffer, session, title *string, commands *[]domain.AvailableCommand, end *state.End, final *domain.Thread, notificationJobs ...*uiRun) error {
 	if job != nil {
 		job.mu.Lock()
 		defer job.mu.Unlock()
@@ -1127,12 +1137,16 @@ func saveOutput(store *state.Store, started state.Started, job *uiRun, buffer *e
 		return err
 	})
 	if err == nil {
-		notifySavedPermissions(store, started, buffer.pending)
+		notificationJob := job
+		if notificationJob == nil && len(notificationJobs) != 0 {
+			notificationJob = notificationJobs[0]
+		}
+		notifySavedPermissions(store, started, notificationJob, buffer.pending)
 	}
 	if err == nil && job != nil {
 		job.pending = nil
 		if job.mobile != nil {
-			job.mobile.enqueueSaved(store, started, buffer.pending, end)
+			job.mobile.enqueueSaved(store, started, job, buffer.pending, end)
 		}
 	}
 	return err
