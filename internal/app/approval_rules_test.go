@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/3arc-dev/shiori/internal/domain"
+	"github.com/3arc-dev/shiori/internal/runner"
 )
 
 func writeApprovalRules(t *testing.T, root, body string) {
@@ -69,6 +70,49 @@ func TestCodexApprovalRulesInActiveTurn(t *testing.T) {
 		var response map[string]any
 		if err := f.decoder.Decode(&response); err != nil || object(response["result"])["decision"] != "decline" {
 			t.Fatalf("response: %v %v", response, err)
+		}
+	}
+}
+
+func TestCodexShellNegotiationCombinations(t *testing.T) {
+	for _, tc := range []struct{ static, judge, want bool }{{false, false, false}, {true, false, true}, {false, true, true}, {true, true, true}} {
+		f := newCodexPermissionFixture(t)
+		f.turn.threadID, f.turn.activeTurnID = "session", "turn"
+		f.turn.shellApprovals = codexShellApprovals(tc.static, tc.judge)
+		params := codexThreadParams(runner.Command{}, f.turn.shellApprovals)
+		if object(params["approvalPolicy"])["granular"].(map[string]bool)["sandbox_approval"] != tc.want {
+			t.Fatal("wrong negotiation")
+		}
+		request := acpMessage{ID: json.RawMessage(`1`), Method: codexCommandApprovalMethod, Params: map[string]any{"threadId": "session", "turnId": "turn", "itemId": "item", "command": "pwd"}}
+		if err := f.turn.handle(request); err != nil {
+			t.Fatal(err)
+		}
+		if (len(f.turn.pending) == 1) != tc.want {
+			t.Fatalf("handler differs from negotiation: %+v", tc)
+		}
+		if tc.want {
+			f.answer(t, "decline")
+			assertCommandDecision(t, f, 1, "decline")
+		} else {
+			var response map[string]any
+			if err := f.decoder.Decode(&response); err != nil || object(response["error"])["code"] != float64(-32601) {
+				t.Fatal("request was not rejected")
+			}
+		}
+	}
+}
+
+func TestCodexAmbiguousAvailableDecisions(t *testing.T) {
+	for _, decisions := range []any{[]any{"accept", "accept", "decline"}, []any{"accept", map[string]any{"accept": true}, "decline"}, []any{"accept"}, "invalid"} {
+		f := newCodexPermissionFixture(t)
+		f.turn.threadID, f.turn.activeTurnID = "session", "turn"
+		request := acpMessage{ID: json.RawMessage(`1`), Method: codexCommandApprovalMethod, Params: map[string]any{"threadId": "session", "turnId": "turn", "itemId": "item", "command": "pwd", "availableDecisions": decisions}}
+		if err := f.turn.handle(request); err != nil {
+			t.Fatal(err)
+		}
+		var response map[string]any
+		if err := f.decoder.Decode(&response); err != nil || object(response["error"])["code"] != float64(-32601) || len(f.turn.pending) != 0 {
+			t.Fatalf("ambiguous decisions accepted: %v %v", response, err)
 		}
 	}
 }

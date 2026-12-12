@@ -293,7 +293,7 @@ func newCodexPermissionFixture(t *testing.T) *codexPermissionFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	turn := &codexTurn{ctx: context.Background(), store: store, started: started, process: &runner.CodexAppServer{In: w}, parser: provider.NewCodexAppServerParser(), buffer: newEventBuffer(), pending: map[string]permissionRequest{}}
+	turn := &codexTurn{ctx: context.Background(), store: store, started: started, process: &runner.CodexAppServer{In: w}, parser: provider.NewCodexAppServerParser(), buffer: newEventBuffer(), pending: map[string]permissionRequest{}, shellApprovals: true}
 	t.Cleanup(func() {
 		r.Close()
 		w.Close()
@@ -573,6 +573,294 @@ func TestCodexCompletedCommandCancelsPrivateItem(t *testing.T) {
 	assertCommandDecision(t, f, 9, "decline")
 	if len(f.turn.pending) != 0 {
 		t.Fatal("completed command remained pending")
+	}
+}
+
+func codexOwnerFixture(t *testing.T) (*codexPermissionFixture, *approvalOwner) {
+	t.Helper()
+	owner := approvalOwnerFixture(t)
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { r.Close(); w.Close() })
+	turn := &codexTurn{ctx: context.Background(), store: owner.engine.store, started: owner.started, process: &runner.CodexAppServer{In: w}, parser: provider.NewCodexAppServerParser(), buffer: newEventBuffer(), pending: map[string]permissionRequest{}, owner: owner, shellApprovals: true, threadID: "session", activeTurnID: "turn"}
+	return &codexPermissionFixture{turn: turn, store: owner.engine.store, thread: owner.started.Thread.ID, decoder: json.NewDecoder(r)}, owner
+}
+
+func TestCodexJudgeCancellationRejectsUnpublishedAndLateAnswers(t *testing.T) {
+	f, owner := codexOwnerFixture(t)
+	owner.engine.credentials.managed = func(ctx context.Context, _, _ string) (string, error) { <-ctx.Done(); return "", ctx.Err() }
+	request := acpMessage{ID: json.RawMessage(`9`), Method: codexCommandApprovalMethod, Params: map[string]any{"threadId": "session", "turnId": "turn", "itemId": "item-a", "command": "pwd"}}
+	if err := f.turn.handle(request); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.turn.judging) != 1 {
+		t.Fatal("judge did not start")
+	}
+	var id, option string
+	var generation uint64
+	for id = range f.turn.judging {
+		generation = f.turn.judging[id]
+		for public, private := range f.turn.pending[id].optionIDs {
+			if private == "accept" {
+				option = public
+			}
+		}
+	}
+	if err := f.turn.answer(permissionAnswer{id: id, option: option}); !errors.Is(err, domain.ErrConflict) {
+		t.Fatalf("unpublished answer accepted: %v", err)
+	}
+	if err := f.turn.handle(acpMessage{Method: "serverRequest/resolved", Params: map[string]any{"requestId": float64(9)}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.turn.finishJudging(approvalJudgeCompletion{RequestID: id, Generation: generation}); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.turn.pending) != 0 || len(f.turn.judging) != 0 {
+		t.Fatal("cancelled request revived")
+	}
+	var saved domain.Thread
+	if err := f.store.Read(func(tx *state.Tx) error { var err error; saved, err = tx.Get(f.thread, nil); return err }); err != nil {
+		t.Fatal(err)
+	}
+	for _, event := range saved.Turns[0].Events {
+		if event["requestId"] == id {
+			t.Fatal("unpublished request became visible")
+		}
+	}
+}
+
+func TestCodexJudgeFallbackPublishesOnlyOnce(t *testing.T) {
+	f, owner := codexOwnerFixture(t)
+	owner.engine.credentials.managed = func(ctx context.Context, _, _ string) (string, error) { <-ctx.Done(); return "", ctx.Err() }
+	request := acpMessage{ID: json.RawMessage(`9`), Method: codexCommandApprovalMethod, Params: map[string]any{"threadId": "session", "turnId": "turn", "itemId": "item-a", "command": "pwd"}}
+	if err := f.turn.handle(request); err != nil {
+		t.Fatal(err)
+	}
+	var result approvalJudgeCompletion
+	for id, gen := range f.turn.judging {
+		result = approvalJudgeCompletion{RequestID: id, Generation: gen}
+	}
+	if result.RequestID == "" {
+		t.Fatal("judge did not start")
+	}
+	if err := f.turn.finishJudging(result); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.turn.judging) != 0 || len(f.turn.pending) != 1 {
+		t.Fatal("manual fallback missing")
+	}
+	if err := f.turn.finishJudging(result); err != nil {
+		t.Fatal(err)
+	}
+	var saved domain.Thread
+	if err := f.store.Read(func(tx *state.Tx) error { var err error; saved, err = tx.Get(f.thread, nil); return err }); err != nil {
+		t.Fatal(err)
+	}
+	count := 0
+	for _, event := range saved.Turns[0].Events {
+		if event["requestId"] == result.RequestID {
+			count++
+		}
+	}
+	if count != 1 {
+		t.Fatalf("manual request published %d times", count)
+	}
+	f.answer(t, "decline")
+	assertCommandDecision(t, f, 9, "decline")
+}
+
+func TestCodexFinishCancelsJudgingBeforeFinalSave(t *testing.T) {
+	f, owner := codexOwnerFixture(t)
+	owner.engine.credentials.managed = func(ctx context.Context, _, _ string) (string, error) { <-ctx.Done(); return "", ctx.Err() }
+	request := acpMessage{ID: json.RawMessage(`9`), Method: codexCommandApprovalMethod, Params: map[string]any{"threadId": "session", "turnId": "turn", "itemId": "item-a", "command": "pwd"}}
+	if err := f.turn.handle(request); err != nil {
+		t.Fatal(err)
+	}
+	var stale approvalJudgeCompletion
+	for id, gen := range f.turn.judging {
+		stale = approvalJudgeCompletion{RequestID: id, Generation: gen}
+	}
+	if stale.RequestID == "" {
+		t.Fatal("judge did not start")
+	}
+	if _, err := f.turn.finish(nil); err != nil {
+		t.Fatal(err)
+	}
+	if !owner.stopped || len(f.turn.pending) != 0 {
+		t.Fatal("judge was not stopped")
+	}
+	if err := f.turn.finishJudging(stale); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestCodexJudgeResultHandledByOwnerLoop(t *testing.T) {
+	f, owner := codexOwnerFixture(t)
+	owner.engine.credentials.managed = func(ctx context.Context, _, _ string) (string, error) { <-ctx.Done(); return "", ctx.Err() }
+	request := acpMessage{ID: json.RawMessage(`9`), Method: codexCommandApprovalMethod, Params: map[string]any{"threadId": "session", "turnId": "turn", "itemId": "item-a", "command": "pwd"}}
+	if err := f.turn.handle(request); err != nil {
+		t.Fatal(err)
+	}
+	for id, gen := range f.turn.judging {
+		owner.results <- approvalJudgeCompletion{RequestID: id, Generation: gen}
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	defer cancel()
+	f.turn.ctx = ctx
+	if _, err := f.turn.nextWithSteer(nil, true); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("loop: %v", err)
+	}
+	if len(f.turn.judging) != 0 || len(f.turn.pending) != 1 {
+		t.Fatal("loop did not publish fallback")
+	}
+}
+
+func TestCodexJudgeSupersessionDiscardsLateResult(t *testing.T) {
+	f, owner := codexOwnerFixture(t)
+	owner.engine.credentials.managed = func(ctx context.Context, _, _ string) (string, error) { <-ctx.Done(); return "", ctx.Err() }
+	request := acpMessage{ID: json.RawMessage(`1`), Method: codexCommandApprovalMethod, Params: map[string]any{"threadId": "session", "turnId": "turn", "itemId": "item-a", "command": "pwd"}}
+	if err := f.turn.handle(request); err != nil {
+		t.Fatal(err)
+	}
+	var stale approvalJudgeCompletion
+	for id, gen := range f.turn.judging {
+		stale = approvalJudgeCompletion{RequestID: id, Generation: gen}
+	}
+	request.ID = json.RawMessage(`2`)
+	if err := f.turn.handle(request); err != nil {
+		t.Fatal(err)
+	}
+	assertCommandDecision(t, f, 1, "decline")
+	if err := f.turn.finishJudging(stale); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.turn.judging) != 0 || len(f.turn.pending) != 1 {
+		t.Fatal("replacement not published for manual review")
+	}
+	f.answer(t, "accept")
+	assertCommandDecision(t, f, 2, "accept")
+}
+
+func TestCodexAvailableDecisionsAndOpaqueDecision(t *testing.T) {
+	f := newCodexPermissionFixture(t)
+	f.turn.threadID, f.turn.activeTurnID = "session", "turn"
+	request := acpMessage{ID: json.RawMessage(`1`), Method: codexCommandApprovalMethod, Params: map[string]any{"threadId": "session", "turnId": "turn", "itemId": "item-a", "command": "pwd", "availableDecisions": []any{"accept", "acceptWithExecpolicyAmendment", "cancel"}}}
+	if err := f.turn.handle(request); err != nil {
+		t.Fatal(err)
+	}
+	var public string
+	for id, p := range f.turn.pending {
+		for option, private := range p.optionIDs {
+			if private == "cancel" {
+				public = option
+				if err := f.turn.answer(permissionAnswer{id: id, option: option}); err != nil {
+					t.Fatal(err)
+				}
+				break
+			}
+		}
+	}
+	assertCommandDecision(t, f, 1, "cancel")
+	var thread domain.Thread
+	if err := f.store.Read(func(tx *state.Tx) error { var err error; thread, err = tx.Get(f.thread, nil); return err }); err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, event := range thread.Turns[0].Events {
+		if event["type"] == "permission" && event["decision"] == public {
+			found = true
+		}
+	}
+	if public == "" || public == "cancel" || !found {
+		t.Fatalf("decision not opaque: %s", public)
+	}
+	request.ID = json.RawMessage(`2`)
+	request.Params["itemId"] = "item-b"
+	if err := f.turn.handle(request); err != nil {
+		t.Fatal(err)
+	}
+	f.answer(t, "accept")
+	assertCommandDecision(t, f, 2, "accept")
+}
+
+func TestCodexCwdAndUnsupportedMetadataAreMasked(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		params map[string]any
+		masked bool
+	}{
+		{"matching cwd", map[string]any{"cwd": "matching"}, false},
+		{"different cwd", map[string]any{"cwd": t.TempDir()}, true},
+		{"non-string cwd", map[string]any{"cwd": map[string]any{}}, true},
+		{"unsupported metadata", map[string]any{"additionalPermissions": map[string]any{"network": true}}, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newCodexPermissionFixture(t)
+			f.turn.threadID, f.turn.activeTurnID = "session", "turn"
+			params := map[string]any{"threadId": "session", "turnId": "turn", "itemId": "item-a", "command": "pwd", "availableDecisions": []any{"accept", "cancel"}}
+			for key, value := range tc.params {
+				if text, ok := value.(string); ok && text == "matching" {
+					value = f.turn.started.Run.Cwd
+				}
+				params[key] = value
+			}
+			if err := f.turn.handle(acpMessage{ID: json.RawMessage(`1`), Method: codexCommandApprovalMethod, Params: params}); err != nil {
+				t.Fatal(err)
+			}
+			for _, p := range f.turn.pending {
+				if p.masked != tc.masked {
+					t.Fatalf("masked=%v", p.masked)
+				}
+				if tc.masked && len(p.optionIDs) != 1 {
+					t.Fatal("masked request permits allow")
+				}
+			}
+			f.answer(t, "cancel")
+			assertCommandDecision(t, f, 1, "cancel")
+		})
+	}
+}
+
+func TestCodexManualAllowTracksOnlyMatchingCompletion(t *testing.T) {
+	f, owner := codexOwnerFixture(t)
+	owner.engine.observe = func(GuardRequest) GuardObservation { return GuardObservation{} }
+	for _, tc := range []struct{ id, item string }{{"1", "item-a"}, {"2", "item-b"}} {
+		request := acpMessage{ID: json.RawMessage(tc.id), Method: codexCommandApprovalMethod, Params: map[string]any{"threadId": "session", "turnId": "turn", "itemId": tc.item, "command": "pwd"}}
+		if err := f.turn.handle(request); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var first string
+	for id, pending := range f.turn.pending {
+		if pending.itemID == "item-a" {
+			first = id
+			for public, private := range pending.optionIDs {
+				if private == "accept" {
+					if err := f.turn.answer(permissionAnswer{id: id, option: public}); err != nil {
+						t.Fatal(err)
+					}
+					break
+				}
+			}
+		}
+	}
+	assertCommandDecision(t, f, 1, "accept")
+	if first == "" || owner.pending[first] == nil {
+		t.Fatal("allow did not await outcome")
+	}
+	if err := f.turn.handle(acpMessage{Method: "item/completed", Params: map[string]any{"item": map[string]any{"type": "commandExecution", "id": "other", "status": "completed"}}}); err != nil {
+		t.Fatal(err)
+	}
+	if owner.pending[first] == nil {
+		t.Fatal("unrelated completion settled approval")
+	}
+	if err := f.turn.handle(acpMessage{Method: "item/completed", Params: map[string]any{"item": map[string]any{"type": "commandExecution", "id": "item-a", "status": "completed"}}}); err != nil {
+		t.Fatal(err)
+	}
+	if owner.pending[first] != nil || len(f.turn.pending) != 1 {
+		t.Fatal("matching completion failed or changed other request")
 	}
 }
 
