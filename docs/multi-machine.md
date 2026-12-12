@@ -78,6 +78,8 @@ The table is exhaustive for the UI, named socket and HTTPS registries in `intern
 | `threads.previewFile` | FileService/PreviewFile | H; Execute |
 | `devices.unregister` | PairingService/UnregisterSelf | H; any paired device, self only |
 
+Masked approval requests are initially deny/cancel only, enforced by the execution owner; no local reveal or confirmation RPC is registered. A future confirmation operation requires a separately designed local-only LocalManagementService RPC before it can be offered.
+
 Pairing's existing `/pair` HTTP endpoint becomes PairingService/RequestPairing and is available without a device token only with a valid pairing code; `/health` requires a paired device Bearer token with at least Read-only scope. The separate per-run `run.stop`, `run.steer`, and `permission.answer` sockets are internal worker protocols, not UI/HTTPS registrations: migrate them to internal local-only RPCs with the same ownership and lifetime, or retain them explicitly until their independent removal is verified. The migration test enumerates the source registries and compares them against this table, exercises each replacement and its listener/scope denial, and verifies no legacy listener remains.
 
 ## 1. Share history
