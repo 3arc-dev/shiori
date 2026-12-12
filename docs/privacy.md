@@ -16,6 +16,8 @@ The app automatically archives inactive sessions according to recency and projec
 
 The core communicates with the Mac app over Unix sockets for the same operating-system user. A standalone `shiori serve` serves read-only methods on a local socket. Local processes running as the same user can have access to Shiori state or approvals. The local MCP session reader can read across projects within that state directory.
 
+Approval requests and tool events can contain sensitive text supplied by the provider, such as command lines, titles, option labels and tool input. Shiori stores sanitized permission events, not the provider's raw request; the raw request exists only in the execution owner's memory during the turn. Masked requests keep titles, commands and options hidden and expose only denial choices. Sanitization applies at ingestion to new events: records already written to the append-only history are not retroactively scrubbed.
+
 ## Network access
 
 | Feature | Destination and data |
@@ -24,6 +26,7 @@ The core communicates with the Mac app over Unix sockets for the same operating-
 | Provider handoff | The receiving agent gets recent conversation context and any handoff summary in its initial prompt. The full transcript file is stored locally and is available to the agent according to its permissions. |
 | Quota and model updates | Shiori queries supported CLIs and local data sources. OpenCode Go quota checks contact OpenCode using the selected API key. [Provider configuration](configuration.md#quota-display) |
 | Completion webhooks | An opted-in CLI run sends status, IDs, model and provider, and may include project, host, working directory, error details, or approval request titles, commands and options, to the configured receiver. The token is sent in the authorization header. [Webhook setup](configuration.md#completion-webhooks) |
+| Model-assisted approval judge | If a judge destination and key are configured, an eligible request's tool type, exact command, working directory and relevant paths would be sent to that configured OpenAI-compatible endpoint, with the key only in the authorization header. No request is sent in this release: automatic approval requires verified isolation evidence that no production provider passes yet, and disabling the judge or missing credentials also prevents calls. [Approval settings](configuration.md#model-assisted-approval-settings) |
 | iPhone access | When enabled, paired devices can read session data and send supported requests to the Mac over HTTPS on the Tailnet. [Pairing and revocation](iphone.md) |
 | Optional iPhone notifications | Configured ntfy delivery sends event and thread metadata to the specified endpoint. Project names are included only when enabled. [Notification setup](iphone.md#optional-notifications) |
 

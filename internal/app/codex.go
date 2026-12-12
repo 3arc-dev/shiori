@@ -51,6 +51,7 @@ type codexTurn struct {
 	turnStatus      string
 	turnError       string
 	errorKind       domain.ErrorKind
+	resetAt         string
 	threadID        string
 	activeTurnID    string
 	steerImageDir   string
@@ -245,8 +246,12 @@ func (t *codexTurn) finish(runErr error) (domain.Thread, error) {
 		}
 		classified := provider.ClassifyError(provider.ClassifyInput{Provider: "codex", ExitCode: 1, EventError: message, CommandErr: runErr})
 		classified.Message = "Provider error"
+		classified.ResetAt = provider.ValidatedResetAt(classified.ResetAt)
 		if t.errorKind != "" {
 			classified.Kind = t.errorKind
+		}
+		if classified.Kind == domain.ErrorKindUsageLimit && t.resetAt != "" {
+			classified.ResetAt = t.resetAt
 		}
 		end.Status, status, end.ExitCode = "error", "error", 1
 		end.ErrorKind, end.ResetAt = classified.Kind, classified.ResetAt
@@ -630,6 +635,9 @@ func (t *codexTurn) handle(m acpMessage) error {
 	}
 	if result.ErrorKind != "" {
 		t.errorKind = result.ErrorKind
+	}
+	if result.Error != "" {
+		t.resetAt = result.ResetAt
 	}
 	return nil
 }

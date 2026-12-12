@@ -1,6 +1,10 @@
 package provider
 
-import "github.com/3arc-dev/shiori/internal/domain"
+import (
+	"time"
+
+	"github.com/3arc-dev/shiori/internal/domain"
+)
 
 // AppServerResult contains the display events and turn lifecycle information
 // from a Codex app-server notification.
@@ -10,6 +14,7 @@ type AppServerResult struct {
 	TurnStatus string
 	Error      string
 	ErrorKind  domain.ErrorKind
+	ResetAt    string
 }
 
 type CodexAppServerParser struct {
@@ -81,13 +86,14 @@ func (p *CodexAppServerParser) Parse(method string, params map[string]any) AppSe
 		turn := record(params["turn"])
 		status, _ := turn["status"].(string)
 		err := record(turn["error"])
-		return AppServerResult{TurnStatus: status, Error: appServerError(err), ErrorKind: appServerErrorKind(err)}
+		message, kind, reset := appServerError(err)
+		return AppServerResult{TurnStatus: status, Error: message, ErrorKind: kind, ResetAt: reset}
 	case "error":
 		if params["willRetry"] != true {
 			err := record(params["error"])
-			message := appServerError(err)
+			message, kind, reset := appServerError(err)
 			if message != "" {
-				return AppServerResult{Error: message, ErrorKind: appServerErrorKind(err), Events: single("error", "message", message)}
+				return AppServerResult{Error: message, ErrorKind: kind, ResetAt: reset, Events: single("error", "message", message)}
 			}
 		}
 	}
@@ -173,11 +179,29 @@ func (p *CodexAppServerParser) toolItem(item map[string]any, completed bool) []P
 	return tool("codex:"+publicID, name, input, "[redacted]", status)
 }
 
-func appServerError(value map[string]any) string {
-	if len(value) == 0 {
+// ValidatedResetAt only exposes a fully parsed timestamp, never free-form hints.
+func ValidatedResetAt(value string) string {
+	if _, err := time.Parse(time.RFC3339Nano, value); err != nil {
 		return ""
 	}
-	return "Provider error"
+	return value
+}
+
+func appServerError(value map[string]any) (string, domain.ErrorKind, string) {
+	if len(value) == 0 {
+		return "", "", ""
+	}
+	raw, _ := value["message"].(string)
+	classified := ClassifyError(ClassifyInput{Provider: "codex", ExitCode: 1, EventError: raw})
+	kind := appServerErrorKind(value)
+	if kind == "" {
+		kind = classified.Kind
+	}
+	reset := ""
+	if kind == domain.ErrorKindUsageLimit {
+		reset = ValidatedResetAt(ExtractResetAt(raw))
+	}
+	return "Provider error", kind, reset
 }
 
 func appServerErrorKind(value map[string]any) domain.ErrorKind {

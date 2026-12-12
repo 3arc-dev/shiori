@@ -157,6 +157,25 @@ func TestCodexCanRetryHistoricalComputerUseTimeout(t *testing.T) {
 	}
 }
 
+func TestCodexQuotaErrorPreservesValidatedResetWithoutRawMessage(t *testing.T) {
+	f := newCodexPermissionFixture(t)
+	msg := acpMessage{Method: "turn/completed", Params: map[string]any{"turn": map[string]any{"status": "failed", "error": map[string]any{"message": "usage limit synthetic-secret; retry at 2026-11-29T03:00:00Z", "codexErrorInfo": "usageLimitExceeded"}}}}
+	if err := f.turn.handle(msg); err != nil {
+		t.Fatal(err)
+	}
+	thread, err := f.turn.finish(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if thread.ErrorKind != domain.ErrorKindUsageLimit || thread.ErrorResetAt != "2026-11-29T03:00:00Z" || thread.Error != "Provider error" {
+		t.Fatalf("classification: %+v", thread)
+	}
+	encoded, _ := json.Marshal(thread)
+	if strings.Contains(string(encoded), "synthetic-secret") {
+		t.Fatal("raw provider message exposed")
+	}
+}
+
 func TestCodexComputerPermissionRequiresExactMetadataAndRejectsStaleAnswer(t *testing.T) {
 	turn := &codexTurn{ctx: context.Background(), pending: map[string]permissionRequest{}}
 	var params map[string]any

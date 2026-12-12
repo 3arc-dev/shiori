@@ -84,3 +84,25 @@ func TestCodexAppServerUsageAndFailure(t *testing.T) {
 		t.Fatalf("retry reported as failure: %+v", retry)
 	}
 }
+
+func TestCodexAppServerClassifiesPrivateQuotaError(t *testing.T) {
+	for _, method := range []string{"turn/completed", "error"} {
+		p := NewCodexAppServerParser()
+		errValue := map[string]any{"message": "usage limit synthetic-secret; retry at 2026-11-29T03:00:00Z", "codexErrorInfo": "usageLimitExceeded"}
+		params := map[string]any{"error": errValue}
+		if method == "turn/completed" {
+			params = map[string]any{"turn": map[string]any{"status": "failed", "error": errValue}}
+		}
+		result := p.Parse(method, params)
+		if result.Error != "Provider error" || result.ErrorKind != domain.ErrorKindUsageLimit || result.ResetAt != "2026-11-29T03:00:00Z" {
+			t.Fatalf("classification: %+v", result)
+		}
+		encoded, _ := json.Marshal(result)
+		if strings.Contains(string(encoded), "synthetic-secret") {
+			t.Fatal("raw provider message exposed")
+		}
+	}
+	if ValidatedResetAt("2026-99-99T03:00:00Z") != "" || ValidatedResetAt("tomorrow synthetic-secret") != "" {
+		t.Fatal("unvalidated reset time accepted")
+	}
+}

@@ -146,6 +146,23 @@ func TestACPProviderErrorDoesNotLeak(t *testing.T) {
 	}
 }
 
+func TestACPQuotaClassificationKeepsOnlyValidatedReset(t *testing.T) {
+	turn := &acpTurn{job: &uiRun{}, buffer: newEventBuffer(), ctx: context.Background()}
+	end, _ := acpFinish(turn, &acpError{Code: -32000, Message: "RESOURCE_EXHAUSTED: quota exceeded synthetic-secret; retry at 2026-11-29T05:00:00Z"})
+	if end.ErrorKind != domain.ErrorKindUsageLimit || end.ResetAt != "2026-11-29T05:00:00Z" || end.Error == nil || *end.Error != "Provider error" {
+		t.Fatalf("classification: %+v", end)
+	}
+	encoded, _ := json.Marshal([]any{end, turn.buffer.pending})
+	if strings.Contains(string(encoded), "synthetic-secret") {
+		t.Fatal("raw provider message exposed")
+	}
+	turn = &acpTurn{job: &uiRun{}, buffer: newEventBuffer(), ctx: context.Background()}
+	end, _ = acpFinish(turn, &acpError{Code: -32000, Message: "quota exceeded; try again at synthetic-secret"})
+	if end.ResetAt != "" {
+		t.Fatalf("unvalidated reset: %q", end.ResetAt)
+	}
+}
+
 func TestACPPermissionSecretIDsAndOptionsAreOwnerOnly(t *testing.T) {
 	root := t.TempDir()
 	store, err := state.Open(root)

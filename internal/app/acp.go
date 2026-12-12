@@ -50,7 +50,7 @@ type acpError struct {
 	Message string `json:"message"`
 }
 
-func (e *acpError) Error() string { return "agy provider error" }
+func (e *acpError) Error() string { return "Provider error" }
 
 type permissionRequest struct {
 	id        json.RawMessage
@@ -250,21 +250,25 @@ func acpFinish(t *acpTurn, runErr error) (state.End, string) {
 		if exitCode == 0 {
 			exitCode = 1
 		}
+		message := runErr.Error()
+		var rpc *acpError
+		if errors.As(runErr, &rpc) {
+			message = rpc.Message
+		}
 		classified := provider.ClassifyError(provider.ClassifyInput{
 			Provider:   "agy",
 			ExitCode:   exitCode,
-			EventError: runErr.Error(),
-			CommandErr: runErr,
+			EventError: message,
 		})
-		var rpc *acpError
 		if errors.As(runErr, &rpc) && classified.Kind == domain.ErrorKindUnknown {
 			classified.Kind = domain.ErrorKindProviderError
 		}
 		end.Status, status = "error", "error"
 		end.ExitCode = exitCode
 		end.ErrorKind = classified.Kind
+		classified.ResetAt = provider.ValidatedResetAt(classified.ResetAt)
 		end.ResetAt = classified.ResetAt
-		classified.Message = "agy provider error"
+		classified.Message = "Provider error"
 		msg := classified.Message
 		end.Error = &msg
 		t.buffer.add("", buildErrorEvent(classified))
