@@ -17,12 +17,14 @@ import (
 
 // Run records the local information necessary to reconcile a committed turn.
 type Run struct {
-	ID      string          `json:"id"`
-	TurnID  string          `json:"turnId"`
-	Cwd     string          `json:"cwd"`
-	Owner   runner.Identity `json:"owner"`
-	ChildID string          `json:"acpChildId,omitempty"`
-	Reaped  bool            `json:"reaped,omitempty"`
+	ID              string                      `json:"id"`
+	TurnID          string                      `json:"turnId"`
+	Cwd             string                      `json:"cwd"`
+	Owner           runner.Identity             `json:"owner"`
+	ChildID         string                      `json:"acpChildId,omitempty"`
+	Reaped          bool                        `json:"reaped,omitempty"`
+	ApprovalVersion int                         `json:"approvalVersion"`
+	Approvals       map[string]ApprovalProgress `json:"approvals"`
 }
 
 func (r Run) instanceID() string {
@@ -166,6 +168,12 @@ func (tx *Tx) RetryComputerUse(id, turnID string, owner runner.Identity, now tim
 }
 
 func (tx *Tx) startDraftRun(id string, h historyThread, local *localThread, generation uint64, draft domain.Draft, owner runner.Identity, now time.Time, turnID string, notification ...WebhookNotification) (Started, error) {
+	if err := tx.checkApprovalOutcomeRecovery(id); err != nil {
+		return Started{}, err
+	}
+	if owner, err := tx.ownership(id); err != nil || owner != nil {
+		return Started{}, errors.New("The previous active run ownership must be reconciled")
+	}
 	if h.thread.Running() || domain.StringValue(h.thread.ArchivedAt) != nil || domain.StringValue(local.ArchivedAt) != nil {
 		return Started{}, domain.ErrConflict
 	}
@@ -223,7 +231,10 @@ func (tx *Tx) startDraftRun(id string, h historyThread, local *localThread, gene
 	if err := writeJSON(tx.localFile(id), local, false); err != nil {
 		return Started{}, err
 	}
-	r := Run{ID: instance, TurnID: turnID, Cwd: cwd, Owner: owner}
+	r := Run{ID: instance, TurnID: turnID, Cwd: cwd, Owner: owner, ApprovalVersion: approvalProgressVersion, Approvals: map[string]ApprovalProgress{}}
+	if err := writeJSON(tx.ownershipPath(id), activeRunOwnership{Version: approvalProgressVersion, RunID: instance, TurnID: turnID}, true); err != nil {
+		return Started{}, err
+	}
 	if err := writeJSON(tx.runPath(id), r, true); err != nil {
 		return Started{}, err
 	}
@@ -349,6 +360,11 @@ func (tx *Tx) SaveRunOutput(id, runID string, events []Event, session, title *st
 		if err := tx.projectCompletion(id, *r); err != nil {
 			return err
 		}
+		if rec, err := tx.readCrashRecoveryRaw(id); err != nil {
+			return err
+		} else if rec != nil && rec.Reason == CrashRecoveryApprovalOutcomeUnknown {
+			return nil
+		}
 		if activeRecovery != nil && activeRecovery.ResumeTurnID == end.TurnID {
 			if end.Status == "error" {
 				nextRec := *activeRecovery
@@ -375,6 +391,13 @@ func (tx *Tx) projectCompletion(id string, r Run) error {
 	if h.finish == nil || h.finish.TurnID != r.TurnID {
 		return domain.ErrConflict
 	}
+	owner, err := tx.ownership(id)
+	if err != nil || owner == nil || owner.RunID != r.ID || owner.TurnID != r.TurnID || unresolvedApprovals(&r) {
+		return tx.markUnknownApproval(id, r.TurnID, time.Now())
+	}
+	if err := tx.checkApprovalOutcomeRecovery(id); err != nil {
+		return err
+	}
 	event := *h.finish
 	if local, err := tx.readLocal(id); err == nil && local != nil && local.Metadata.Provider != "" {
 		event.Provider = local.Metadata.Provider
@@ -388,7 +411,10 @@ func (tx *Tx) projectCompletion(id string, r Run) error {
 	if err := removeFile(tx.childPath(r)); err != nil {
 		return err
 	}
-	return removeFile(tx.runPath(id))
+	if err := removeFile(tx.runPath(id)); err != nil {
+		return err
+	}
+	return removeFile(tx.ownershipPath(id))
 }
 
 // Recover reconciles only local records. An unproved process disappearance is
@@ -411,6 +437,44 @@ func (tx *Tx) Recover(now time.Time) error {
 			tx.Diagnostics = append(tx.Diagnostics, Diagnostic{MachineID: tx.store.machine, Reason: fmt.Sprintf("Thread %s: %v", id, err), Kind: "run"})
 		}
 	}
+	owners, err := os.ReadDir(filepath.Dir(tx.ownershipPath("x")))
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	for _, file := range owners {
+		id := strings.TrimSuffix(file.Name(), ".json")
+		if id == file.Name() || !domain.ValidID(id) {
+			continue
+		}
+		owner, ownerErr := tx.ownership(id)
+		r, runErr := tx.run(id)
+		if ownerErr != nil {
+			tx.Diagnostics = append(tx.Diagnostics, Diagnostic{MachineID: tx.store.machine, Kind: "run", Reason: ownerErr.Error()})
+			if h := tx.history[id]; h.thread.OwnerMachineID == tx.store.machine && len(h.thread.Turns) > 0 {
+				if err := tx.markUnknownApproval(id, h.thread.Turns[len(h.thread.Turns)-1].ID, now); err != nil {
+					return err
+				}
+			}
+			continue
+		}
+		if owner != nil && (runErr != nil || r == nil || r.ID != owner.RunID || r.TurnID != owner.TurnID) {
+			if err := tx.markUnknownApproval(id, owner.TurnID, now); err != nil {
+				tx.Diagnostics = append(tx.Diagnostics, Diagnostic{MachineID: tx.store.machine, Kind: "run", Reason: err.Error()})
+			}
+		}
+	}
+	for id, h := range tx.history {
+		if h.thread.OwnerMachineID != tx.store.machine || !h.thread.Running() || len(h.thread.Turns) == 0 {
+			continue
+		}
+		owner, ownerErr := tx.ownership(id)
+		r, runErr := tx.run(id)
+		if ownerErr != nil || runErr != nil || owner == nil || r == nil || owner.RunID != r.ID || owner.TurnID != r.TurnID {
+			if err := tx.markUnknownApproval(id, h.thread.Turns[len(h.thread.Turns)-1].ID, now); err != nil {
+				return err
+			}
+		}
+	}
 	tx.recoverSubagents()
 	if err := tx.recoverDeferredSubagentResults(); err != nil {
 		tx.Diagnostics = append(tx.Diagnostics, Diagnostic{MachineID: tx.store.machine, Kind: "subagent", Reason: err.Error()})
@@ -426,6 +490,11 @@ func (tx *Tx) recoverRun(id string, now time.Time) error {
 	h := tx.history[id]
 	if h.thread.ID != "" && h.thread.OwnerMachineID != tx.store.machine {
 		return domain.ErrReadOnly
+	}
+	ownerRecord, ownerErr := tx.ownership(id)
+	unknown := ownerErr != nil || ownerRecord == nil || ownerRecord.RunID != r.ID || ownerRecord.TurnID != r.TurnID || unresolvedApprovals(r)
+	if len(h.thread.Turns) > 0 && h.thread.Turns[len(h.thread.Turns)-1].ID != r.TurnID {
+		unknown = true
 	}
 	if h.finish != nil && h.finish.TurnID == r.TurnID {
 		return tx.projectCompletion(id, *r)
@@ -446,8 +515,22 @@ func (tx *Tx) recoverRun(id string, now time.Time) error {
 			return errors.New("Could not confirm that the child process was reaped. Resending has been stopped")
 		}
 	}
+	if unknown {
+		if err := tx.markUnknownApproval(id, r.TurnID, now); err != nil {
+			return err
+		}
+		if h.thread.Running() && len(h.thread.Turns) > 0 && h.thread.Turns[len(h.thread.Turns)-1].ID == r.TurnID {
+			turn := h.thread.Turns[len(h.thread.Turns)-1]
+			events := cancelPermissions(turn.Events, h.eventIndex)
+			return tx.SaveOutput(id, r.ID, events, nil, &End{TurnID: r.TurnID, Status: "stopped", ExitCode: 1, ErrorKind: domain.ErrorKindCanceled}, now)
+		}
+		return nil
+	}
 	if !h.thread.Running() || h.thread.Turns[len(h.thread.Turns)-1].ID != r.TurnID {
-		return removeFile(tx.runPath(id))
+		if err := removeFile(tx.runPath(id)); err != nil {
+			return err
+		}
+		return removeFile(tx.ownershipPath(id))
 	}
 	turn := h.thread.Turns[len(h.thread.Turns)-1]
 	prevRec, _ := tx.crashRecovery(id)

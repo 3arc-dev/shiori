@@ -173,6 +173,16 @@ func TestClaimWebhookPermissionOnceWithoutConsumingCompletion(t *testing.T) {
 		return err
 	})
 	update(t, store, func(tx *Tx) error {
+		claim, err := tx.ClaimWebhookPermission(id, started.Run.TurnID, "same-request")
+		if err == nil && claim != nil {
+			t.Fatal("claimed a request that was not pending")
+		}
+		return err
+	})
+	update(t, store, func(tx *Tx) error {
+		return tx.SaveOutput(id, started.Run.ID, []Event{{"perm", domain.Event{"type": "permission", "requestId": "same-request", "title": "Test", "options": []any{}}}}, nil, nil, time.Now())
+	})
+	update(t, store, func(tx *Tx) error {
 		first, err := tx.ClaimWebhookPermission(id, started.Run.TurnID, "same-request")
 		if err != nil {
 			return err

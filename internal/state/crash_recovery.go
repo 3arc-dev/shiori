@@ -17,9 +17,10 @@ import (
 // The history and localThread schemas are independent of these records.
 
 const (
-	crashRecoveryVersion        = 1
-	DefaultCrashAutoResumeLimit = 2
-	CrashResumePrompt           = "Shiori exited unexpectedly and interrupted the previous task. Check the current state of the working directory, then resume the task, taking care to avoid duplicate work or damage."
+	crashRecoveryVersion                = 1
+	DefaultCrashAutoResumeLimit         = 2
+	CrashResumePrompt                   = "Shiori exited unexpectedly and interrupted the previous task. Check the current state of the working directory, then resume the task, taking care to avoid duplicate work or damage."
+	CrashRecoveryApprovalOutcomeUnknown = "approval_outcome_unknown"
 )
 
 type crashRecoveryFile struct {
@@ -73,6 +74,9 @@ func (tx *Tx) crashRecovery(id string) (*domain.CrashRecovery, error) {
 		return nil, nil
 	}
 	lastTurn := h.thread.Turns[len(h.thread.Turns)-1]
+	if rec.Reason == CrashRecoveryApprovalOutcomeUnknown && lastTurn.ID == rec.InterruptedTurnID {
+		return rec, nil
+	}
 	switch rec.Status {
 	case domain.CrashRecoveryStatusResuming:
 		if rec.ResumeTurnID == "" || lastTurn.ID != rec.ResumeTurnID {
@@ -100,6 +104,9 @@ func (tx *Tx) saveCrashRecovery(id string, rec domain.CrashRecovery) error {
 
 func (tx *Tx) clearCrashRecovery(id string) error {
 	if err := tx.requireWrite(); err != nil {
+		return err
+	}
+	if err := tx.checkApprovalOutcomeRecovery(id); err != nil {
 		return err
 	}
 	return removeFile(tx.crashRecoveryFile(id))
@@ -194,6 +201,9 @@ func (tx *Tx) MarkCrashRecoveryManual(id, reason, errMsg string, now time.Time) 
 	if _, _, err := tx.owned(id); err != nil {
 		return err
 	}
+	if err := tx.checkApprovalOutcomeRecovery(id); err != nil {
+		return err
+	}
 	rec, err := tx.crashRecovery(id)
 	if err != nil {
 		return err
@@ -214,7 +224,21 @@ func (tx *Tx) DismissCrashRecovery(id string) error {
 	if _, _, err := tx.owned(id); err != nil {
 		return err
 	}
+	if err := tx.checkApprovalOutcomeRecovery(id); err != nil {
+		return err
+	}
 	return tx.clearCrashRecovery(id)
+}
+
+func (tx *Tx) checkApprovalOutcomeRecovery(id string) error {
+	rec, err := tx.readCrashRecoveryRaw(id)
+	if err != nil {
+		return err
+	}
+	if rec != nil && rec.Reason == CrashRecoveryApprovalOutcomeUnknown {
+		return domain.ErrConflict
+	}
+	return nil
 }
 
 // StartCrashResume starts a continuation turn for a thread interrupted by a core
@@ -237,6 +261,9 @@ func (tx *Tx) StartCrashResume(id, turnID string, auto bool, owner runner.Identi
 		return Started{}, err
 	}
 	if rec == nil {
+		return Started{}, domain.ErrConflict
+	}
+	if rec.Reason == CrashRecoveryApprovalOutcomeUnknown {
 		return Started{}, domain.ErrConflict
 	}
 	lastTurn := h.thread.Turns[len(h.thread.Turns)-1]
