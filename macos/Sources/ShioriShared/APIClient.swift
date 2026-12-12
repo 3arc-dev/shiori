@@ -364,6 +364,24 @@ public actor APIClient {
         return try await getThread(id: id)
     }
 
+    public struct ApprovalRecoveryRequest: Codable, Equatable, Sendable {
+        public let requestId: String
+        public let generation: UInt64
+        public let state: String
+    }
+    public struct ApprovalRecovery: Codable, Equatable, Sendable {
+        public let runId: String
+        public let requests: [ApprovalRecoveryRequest]
+    }
+    public func fetchApprovalRecovery(id: String) async throws -> ApprovalRecovery {
+        try await callDecode(method: "threads.approvalRecovery", params: ["id": id])
+    }
+    public func resolveApprovalOutcome(id: String, runId: String, requestId: String, generation: UInt64) async throws {
+        struct Result: Decodable { let ok: Bool }
+        let result: Result = try await callDecode(method: "threads.resolveApprovalOutcome", params: ["id": id, "runId": runId, "requestId": requestId, "generation": generation])
+        guard result.ok else { throw APIError.invalidResponse("Could not resolve approval outcome") }
+    }
+
     public func dismissCrashRecovery(id: String) async throws -> ThreadItem {
         _ = try await call(method: "threads.dismissCrashRecovery", params: ["id": id])
         return try await getThread(id: id)
@@ -491,6 +509,10 @@ public actor APIClient {
         struct Response: Decodable { let rows: [QuotaRow] }
         let res: Response = try await callDecode(method: "quota.get", params: tool.map { ["tool": $0] })
         return res.rows
+    }
+
+    public func fetchJudgeStatus() async throws -> JudgeStatus {
+        try await callDecode(method: "judgeStatus.get", params: [:])
     }
 
     public func fetchStatus() async throws -> CoreStatus {

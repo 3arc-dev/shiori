@@ -66,6 +66,14 @@ The local UI can configure `autoApprove.judge` independently of existing approva
 
 Judge credentials are managed on the owner machine through the local UI connection. The configuration stores an opaque reference bound to the exact preset and base URL; changing the global destination clears that binding. A project destination override cannot use a key bound to another destination. Settings responses never include keys or references. The configured indicator reports a matching stored binding without accessing the credential store; it does not verify that the credential remains available. A deletion error means the binding was cleared or replaced but the old credential may still exist in the credential store. A failed settings write after credential creation may leave an unused credential. Custom destinations require their own bound credential. External modifications do not participate in Shiori's state lock; changes are detected at validation boundaries, and data already transmitted cannot be recalled. See [the design](auto-approval.md) for the remaining rollout requirements.
 
+### Status and outcome review
+
+Status is a read-only enabled/available indicator on the Mac and, over the paired connection, on the iPhone Settings screen (no editing or key entry there). `available` is fixed to false in this release because no provider has passed verification, so judging stays inert even when enabled.
+
+If a sent approval cannot be matched to a confirmed provider result, the thread shows an unknown-outcome banner instead of the normal crash-recovery resume actions. Review outcomes walks the unresolved requests one by one, shows the recorded state, and requires you to check the actual operation result before confirming each request; an unconfirmed request stays unresolved. These threads are excluded from bulk resume, and ordinary resume or dismissing the banner does not clear them. The session never restarts automatically.
+
+Decided model audits and masked approval cards are sanitized in history and in the Mac and iPhone clients: masked cards carry no command and only denial options, model names outside the public allowlist are shown as redacted, and no model audit is written to history in this release.
+
 For Codex models that use strict code mode, set `SHIORI_CODEX_COMPUTER_USE=1` in the Shiori process environment to opt into the corresponding Codex tool setting. It changes how that run exposes eligible third-party MCP tools as well as Computer Use.
 
 ## Completion webhooks

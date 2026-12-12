@@ -725,6 +725,29 @@ public enum JSONValue: Codable, Equatable, Sendable {
     }
 }
 
+public struct JudgeStatus: Codable, Equatable, Sendable {
+    public let enabled: Bool
+    public let available: Bool
+}
+
+public func publicApprovalModel(_ value: String?) -> String? {
+    guard let value else { return nil }
+    return ["gpt-4.1-mini", "gpt-4.1-nano", "gpt-4o-mini", "gemini-2.5-flash", "gemini-2.5-flash-lite"].contains(value) ? value : "redacted"
+}
+
+public func validatedApprovalTimestamp(_ value: String?) -> String? {
+    guard let value, value.utf8.count <= 40 else { return nil }
+    let formatter = ISO8601DateFormatter()
+    if formatter.date(from: value) != nil { return value }
+    formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+    return formatter.date(from: value) != nil ? value : nil
+}
+
+public func validatedApprovalCommand(_ value: String?) -> String? {
+    guard let value, ["pwd", "git status --short", "git diff --no-ext-diff --no-textconv", "go test ./...", "go build ./...", "git commit --no-edit"].contains(value) else { return nil }
+    return value
+}
+
 public struct AgentEventItem: Codable, Equatable, Sendable, Identifiable {
     public var id: String
     public var type: String
@@ -742,6 +765,13 @@ public struct AgentEventItem: Codable, Equatable, Sendable, Identifiable {
     public var decision: String?
     public var autoApproved: Bool?
     public var autoApprovedReason: String?
+    public var reasonCode: String?
+    public var model: String?
+    public var command: String?
+    public var latencyMs: Int?
+    public var timestamp: String?
+    public var outcome: String?
+    public var masked: Bool?
     public var commandCandidates: [String]?
     public var message: String?
     public var kind: ErrorKind?
@@ -772,6 +802,13 @@ public struct AgentEventItem: Codable, Equatable, Sendable, Identifiable {
             && lhs.decision == rhs.decision
             && lhs.autoApproved == rhs.autoApproved
             && lhs.autoApprovedReason == rhs.autoApprovedReason
+            && lhs.reasonCode == rhs.reasonCode
+            && lhs.model == rhs.model
+            && lhs.command == rhs.command
+            && lhs.latencyMs == rhs.latencyMs
+            && lhs.timestamp == rhs.timestamp
+            && lhs.outcome == rhs.outcome
+            && lhs.masked == rhs.masked
             && lhs.commandCandidates == rhs.commandCandidates
             && lhs.message == rhs.message
             && lhs.kind == rhs.kind
@@ -790,6 +827,7 @@ public struct AgentEventItem: Codable, Equatable, Sendable, Identifiable {
     enum CodingKeys: String, CodingKey {
         case type, text, name, input, output, status
         case requestId, title, appName, bundleId, serverName, options, decision, autoApproved, autoApprovedReason, commandCandidates
+        case reasonCode, model, command, latencyMs, timestamp, outcome, masked
         case message, kind, resetAt, line, used, size, startedAt
         case subtype, prompt, sentAt, attachments, queueMessageId
     }
@@ -811,6 +849,13 @@ public struct AgentEventItem: Codable, Equatable, Sendable, Identifiable {
         decision: String? = nil,
         autoApproved: Bool? = nil,
         autoApprovedReason: String? = nil,
+        reasonCode: String? = nil,
+        model: String? = nil,
+        command: String? = nil,
+        latencyMs: Int? = nil,
+        timestamp: String? = nil,
+        outcome: String? = nil,
+        masked: Bool? = nil,
         commandCandidates: [String]? = nil,
         message: String? = nil,
         kind: ErrorKind? = nil,
@@ -841,6 +886,13 @@ public struct AgentEventItem: Codable, Equatable, Sendable, Identifiable {
         self.decision = decision
         self.autoApproved = autoApproved
         self.autoApprovedReason = autoApprovedReason
+        self.reasonCode = reasonCode
+        self.model = model
+        self.command = command
+        self.latencyMs = latencyMs
+        self.timestamp = timestamp
+        self.outcome = outcome
+        self.masked = masked
         self.commandCandidates = commandCandidates
         self.message = message
         self.kind = kind
@@ -873,6 +925,17 @@ public struct AgentEventItem: Codable, Equatable, Sendable, Identifiable {
         self.decision = try c.decodeIfPresent(String.self, forKey: .decision)
         self.autoApproved = try c.decodeIfPresent(Bool.self, forKey: .autoApproved)
         self.autoApprovedReason = try c.decodeIfPresent(String.self, forKey: .autoApprovedReason)
+        let code = try? c.decode(String.self, forKey: .reasonCode)
+        self.reasonCode = code == "allowed" ? code : nil
+        let modelValue = try? c.decode(String.self, forKey: .model)
+        self.model = publicApprovalModel(modelValue)
+        self.command = validatedApprovalCommand(try? c.decode(String.self, forKey: .command))
+        let latency = try? c.decode(Int.self, forKey: .latencyMs)
+        self.latencyMs = latency.flatMap { (0...86_400_000).contains($0) ? $0 : nil }
+        self.timestamp = validatedApprovalTimestamp(try? c.decode(String.self, forKey: .timestamp))
+        let outcomeValue = try? c.decode(String.self, forKey: .outcome)
+        self.outcome = outcomeValue.flatMap { ["decision_recorded", "response_sent", "completed", "outcome_unknown", "manual"].contains($0) ? $0 : nil }
+        self.masked = c.contains(.masked) ? ((try? c.decode(Bool.self, forKey: .masked)) ?? true) : nil
         self.commandCandidates = try c.decodeIfPresent([String].self, forKey: .commandCandidates)
         self.message = try c.decodeIfPresent(String.self, forKey: .message)
         self.kind = try c.decodeIfPresent(ErrorKind.self, forKey: .kind)
@@ -1034,6 +1097,10 @@ public struct CrashRecoveryInfo: Codable, Equatable, Sendable {
     public var isManualRequired: Bool {
         status == "manual_required"
     }
+
+    public var isApprovalOutcomeUnknown: Bool {
+        reason == "approval_outcome_unknown"
+    }
 }
 
 public struct ThreadItem: Codable, Equatable, Sendable, Identifiable {
@@ -1090,7 +1157,7 @@ public struct ThreadItem: Codable, Equatable, Sendable, Identifiable {
     }
 
     public var needsManualCrashResume: Bool {
-        !readOnly && !isArchived && !status.isActive && crashRecovery?.isManualRequired == true
+        !readOnly && !isArchived && !status.isActive && crashRecovery?.isManualRequired == true && crashRecovery?.isApprovalOutcomeUnknown != true
     }
 
     public static let maxTitleLength = 80
@@ -1516,7 +1583,7 @@ public func activitySummaryLabel(_ organized: OrganizedTurn) -> String? {
 
 public func turnRenderIdentity(_ turn: TurnItem) -> String {
     let stamp = turn.events.map { event in
-        [event.type, event.subtype, event.text, event.prompt, event.status, event.name, event.kind?.rawValue, event.message, event.resetAt, event.line]
+        [event.type, event.subtype, event.text, event.prompt, event.status, event.name, event.kind?.rawValue, event.message, event.resetAt, event.line, event.autoApprovedReason, event.decision, event.reasonCode, event.model, event.command, event.timestamp, event.outcome, event.latencyMs.map { String($0) }, event.masked.map { String($0) }]
             .compactMap { $0 }
             .joined(separator: ":")
     }.joined(separator: "|")
@@ -2534,6 +2601,8 @@ public struct PendingPermissionRequest: Equatable, Sendable, Identifiable {
     public var title: String
     public var options: [PermissionOption]
     public var commandCandidates: [String]
+    public var masked: Bool
+    public var command: String?
 
     public var id: String { "\(threadId)::\(requestId)" }
 
@@ -2546,8 +2615,12 @@ public struct PendingPermissionRequest: Equatable, Sendable, Identifiable {
         requestId: String,
         title: String,
         options: [PermissionOption],
-        commandCandidates: [String] = []
+        commandCandidates: [String] = [],
+        masked: Bool = false,
+        command: String? = nil
     ) {
+        self.command = masked ? nil : validatedApprovalCommand(command)
+        self.masked = masked
         self.threadId = threadId
         self.threadTitle = threadTitle
         self.projectName = projectName
@@ -2572,6 +2645,7 @@ public func extractPendingPermissionRequests(from thread: ThreadItem) -> [Pendin
         guard event.type == "permission",
               let requestId = event.requestId, !requestId.isEmpty,
               event.autoApproved != true,
+              event.autoApprovedReason != "model",
               event.decision == nil else {
             return nil
         }
@@ -2582,9 +2656,11 @@ public func extractPendingPermissionRequests(from thread: ThreadItem) -> [Pendin
             provider: thread.provider,
             turnId: turn.id,
             requestId: requestId,
-            title: event.title ?? UIString.sharedPermissionRequest.text(UILanguage.stored()),
-            options: event.options ?? [],
-            commandCandidates: event.commandCandidates ?? []
+            title: event.masked == true ? UIString.sharedPermissionRequest.text(UILanguage.stored()) : (event.title ?? UIString.sharedPermissionRequest.text(UILanguage.stored())),
+            options: event.masked == true ? (event.options ?? []).filter { $0.kind == "reject_once" || $0.kind == "reject_always" } : (event.options ?? []),
+            commandCandidates: event.masked == true ? [] : (event.commandCandidates ?? []),
+            masked: event.masked == true,
+            command: event.masked == true ? nil : event.command
         )
     }
 }

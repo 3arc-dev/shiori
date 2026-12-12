@@ -412,6 +412,10 @@ public enum UIString: String, CaseIterable, Sendable {
     case contentAllowlist
     case contentApprovedTurn
     case contentReadOnly
+    case contentModelApproval
+    case approvalOutcomeUnknown, approvalReview, approvalConfirmTitle, approvalConfirmMessage, approvalConfirmAction
+    case approvalAuditModel, approvalAuditLatency, approvalAuditOutcome, approvalAuditCommand, approvalAuditTime, approvalAuditReason, approvalReasonAllowed
+    case approvalOutcomeRecorded, approvalOutcomeSent, approvalOutcomeCompleted, approvalOutcomeManual, approvalOutcomeJudging, approvalOutcomeResolving
     case contentApprovalRequired
     case contentPermissionRequest
     case contentApprovalTimedOut
@@ -643,6 +647,25 @@ public enum UIString: String, CaseIterable, Sendable {
             case .contentFileOpenError: "ファイルを開けない"
             case .contentAllowlist: "許可リスト"
             case .contentApprovedTurn: "このターンでは承認済み"
+            case .contentModelApproval: "モデル判定"
+            case .approvalOutcomeUnknown: "承認した操作の結果が不明です。実際の結果を確認してから個別に解決してください。"
+            case .approvalReview: "結果を確認"
+            case .approvalConfirmTitle: "操作の結果を確認しましたか？"
+            case .approvalConfirmMessage: "実際の操作結果を確認した場合のみ、この要求を解決してください。セッションは自動再開しません。"
+            case .approvalConfirmAction: "確認して解決"
+            case .approvalAuditModel: "モデル"
+            case .approvalAuditLatency: "所要時間"
+            case .approvalAuditOutcome: "状態"
+            case .approvalAuditCommand: "コマンド"
+            case .approvalAuditTime: "時刻"
+            case .approvalAuditReason: "理由"
+            case .approvalReasonAllowed: "許可"
+            case .approvalOutcomeRecorded: "判定を記録"
+            case .approvalOutcomeSent: "応答を送信"
+            case .approvalOutcomeCompleted: "完了"
+            case .approvalOutcomeManual: "手動確認"
+            case .approvalOutcomeJudging: "判定中"
+            case .approvalOutcomeResolving: "応答処理中"
             case .contentReadOnly: "読み取り専用"
             case .contentApprovalRequired: "承認が必要"
             case .contentPermissionRequest: "権限リクエスト"
@@ -1363,6 +1386,25 @@ public enum UIString: String, CaseIterable, Sendable {
             case .contentFileOpenError: "Unable to open the file"
             case .contentAllowlist: "Allowlist"
             case .contentApprovedTurn: "Approved for this turn"
+            case .contentModelApproval: "Model"
+            case .approvalOutcomeUnknown: "An approved operation has an unknown outcome. Check the actual result before resolving each request."
+            case .approvalReview: "Review outcomes"
+            case .approvalConfirmTitle: "Have you checked the operation outcome?"
+            case .approvalConfirmMessage: "Resolve this request only after checking the actual outcome. The session will not restart automatically."
+            case .approvalConfirmAction: "Confirm and resolve"
+            case .approvalAuditModel: "Model"
+            case .approvalAuditLatency: "Latency"
+            case .approvalAuditOutcome: "State"
+            case .approvalAuditCommand: "Command"
+            case .approvalAuditTime: "Time"
+            case .approvalAuditReason: "Reason"
+            case .approvalReasonAllowed: "Allowed"
+            case .approvalOutcomeRecorded: "Decision recorded"
+            case .approvalOutcomeSent: "Response sent"
+            case .approvalOutcomeCompleted: "Completed"
+            case .approvalOutcomeManual: "Manual review"
+            case .approvalOutcomeJudging: "Judging"
+            case .approvalOutcomeResolving: "Sending response"
             case .contentReadOnly: "Read-only"
             case .contentApprovalRequired: "Approval Required"
             case .contentPermissionRequest: "Permission Request"
