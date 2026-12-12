@@ -15,13 +15,14 @@ type AppServerResult struct {
 type CodexAppServerParser struct {
 	parser    *Parser
 	tools     map[string]map[string]any
+	publicIDs map[string]string
 	outputs   map[string]string
 	reasoning map[string]bool
 	usageBase *int
 }
 
 func NewCodexAppServerParser() *CodexAppServerParser {
-	return &CodexAppServerParser{parser: NewParser("codex"), tools: map[string]map[string]any{}, outputs: map[string]string{}, reasoning: map[string]bool{}}
+	return &CodexAppServerParser{parser: NewParser("codex"), tools: map[string]map[string]any{}, publicIDs: map[string]string{}, outputs: map[string]string{}, reasoning: map[string]bool{}}
 }
 
 // CommandDisplay returns the command from a tool notification for display.
@@ -53,8 +54,6 @@ func (p *CodexAppServerParser) Parse(method string, params map[string]any) AppSe
 		}
 	case "item/commandExecution/outputDelta", "item/fileChange/outputDelta":
 		id, _ := params["itemId"].(string)
-		delta, _ := params["delta"].(string)
-		p.outputs[id] += delta
 		if item := p.tools[id]; item != nil {
 			return AppServerResult{Events: p.toolItem(item, false)}
 		}
@@ -135,6 +134,15 @@ func (p *CodexAppServerParser) item(item map[string]any, completed bool) []Parse
 
 func (p *CodexAppServerParser) toolItem(item map[string]any, completed bool) []ParsedEvent {
 	id, _ := item["id"].(string)
+	publicID := p.publicIDs[id]
+	if publicID == "" {
+		var err error
+		publicID, err = domain.NewID()
+		if err != nil {
+			return nil
+		}
+		p.publicIDs[id] = publicID
+	}
 	name := itemType(item)
 	if name == "mcp_tool_call" && item["server"] == "shiori" {
 		switch tool := stringOr(item["tool"], ""); tool {
@@ -151,18 +159,25 @@ func (p *CodexAppServerParser) toolItem(item map[string]any, completed bool) []P
 		}
 	case "declined", "interrupted":
 		status = "failed"
+	case "completed", "failed":
+	default:
+		status = "running"
 	}
-	input := first(item, "command", "arguments", "changes", "query", "path")
-	output := first(item, "aggregatedOutput", "result", "error")
-	if output == nil && p.outputs[id] != "" {
-		output = p.outputs[id]
+	var input any = "[redacted]"
+	if name == "command_execution" {
+		switch command := stringOr(item["command"], ""); command {
+		case "pwd", "git status --short", "git diff --no-ext-diff --no-textconv", "go test ./...", "go build ./...", "git commit --no-edit":
+			input = command
+		}
 	}
-	return tool("codex:"+id, name, input, output, status)
+	return tool("codex:"+publicID, name, input, "[redacted]", status)
 }
 
 func appServerError(value map[string]any) string {
-	message, _ := value["message"].(string)
-	return message
+	if len(value) == 0 {
+		return ""
+	}
+	return "Provider error"
 }
 
 func appServerErrorKind(value map[string]any) domain.ErrorKind {

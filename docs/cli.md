@@ -83,7 +83,7 @@ Omit the prompt or use `-` to read it from stdin. Codex, Pi, Claude, and Cursor 
 
 - `--background` or `-b` starts a detached run and immediately returns its thread ID. Use `wait` for the result.
 - `--json` returns structured output. For a background run, read the thread ID from the initial JSON and pass it to `wait`.
-- `--notify` or `--notify-webhook URL` opts into a [approval and completion webhooks](configuration.md#completion-webhooks).
+- `--notify` or `--notify-webhook URL` opts into [approval and completion webhooks](configuration.md#completion-webhooks).
 - `--on-done COMMAND` runs a local shell hook on completion, failure, or cancellation. The hook receives `SHIORI_THREAD_ID`, `SHIORI_TURN_ID`, `SHIORI_STATUS`, `SHIORI_THREAD_STATUS`, `SHIORI_EXIT_CODE`, `SHIORI_PROVIDER`, `SHIORI_EVENT_FILE`, and `SHIORI_ERROR_KIND`.
 
 ## Output and approvals
@@ -92,7 +92,9 @@ Successful foreground runs return exit code 0. Without `--json`, the last reply 
 
 A Cursor run is recorded as a sandbox error when it reports a rejected tool, no other tool result, and no answer. A rejection alongside an answer or another tool result does not by itself determine the outcome.
 
-For an Antigravity approval, use `shiori show ID --json` to find the pending request and available option IDs. Pass the chosen option to `shiori answer ID REQUEST_ID OPTION_ID`. For Codex Computer Use approvals, the options are `accept` and `decline`. An app approval applies to the same server and app for that turn. Sensitive follow-up operations can require their own approvals. See [permissions](configuration.md#permissions) for the optional Codex Computer Use environment setting.
+For an Antigravity or Codex approval, use `shiori show ID --json` or the current webhook to find the pending request and its option IDs. Pass the chosen option to `shiori answer ID REQUEST_ID OPTION_ID`. Request and option IDs are fresh for each request; automation must not use fixed values such as `accept` or `decline`. Masked requests permit denial only. See [permissions](configuration.md#permissions) for the optional Codex Computer Use environment setting.
+
+An opted-in run sends at most one waiting webhook attempt per pending request and rechecks that it is unresolved before sending. For Codex runs, stopping cancels queued waiting notifications; a request already sent cannot be recalled. Delivery is not guaranteed, including after a failed attempt or a crash. Automatically approved requests do not send waiting notifications. Completion notifications are separate. A masked permission webhook includes `permission.masked: true` and only denial options.
 
 ## Handoff
 

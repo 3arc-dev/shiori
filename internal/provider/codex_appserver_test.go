@@ -2,6 +2,7 @@ package provider
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/3arc-dev/shiori/internal/domain"
@@ -14,6 +15,21 @@ func appServerParams(t *testing.T, input string) map[string]any {
 		t.Fatal(err)
 	}
 	return params
+}
+
+func TestCodexAppServerToolAndErrorsHideProviderSecrets(t *testing.T) {
+	p := NewCodexAppServerParser()
+	item := appServerParams(t, `{"item":{"id":"secret-id","type":"commandExecution","command":"echo secret-command","aggregatedOutput":"secret-output","status":"secret-status"}}`)
+	result := p.Parse("item/completed", item)
+	encoded, err := json.Marshal(result.Events)
+	if err != nil || strings.Contains(string(encoded), "secret-") {
+		t.Fatalf("provider data exposed: %s (%v)", encoded, err)
+	}
+	failed := p.Parse("error", appServerParams(t, `{"error":{"message":"secret-error"}}`))
+	encoded, _ = json.Marshal(failed)
+	if strings.Contains(string(encoded), "secret-") {
+		t.Fatalf("provider error exposed: %s", encoded)
+	}
 }
 
 func TestCodexAppServerStreamingAndTools(t *testing.T) {
@@ -34,7 +50,7 @@ func TestCodexAppServerStreamingAndTools(t *testing.T) {
 	}
 	p.Parse("item/started", appServerParams(t, `{"item":{"id":"c1","type":"commandExecution","command":"pwd","status":"inProgress"}}`))
 	chunk := p.Parse("item/commandExecution/outputDelta", appServerParams(t, `{"itemId":"c1","delta":"/tmp\n"}`))
-	if chunk.Events[0].Key != "codex:c1" || chunk.Events[0].Value["output"] != "/tmp\n" || chunk.Events[0].Value["status"] != "running" {
+	if chunk.Events[0].Key == "codex:c1" || chunk.Events[0].Value["output"] != "[redacted]" || chunk.Events[0].Value["status"] != "running" {
 		t.Fatalf("tool delta: %+v", chunk.Events)
 	}
 	finished := p.Parse("item/completed", appServerParams(t, `{"item":{"id":"c1","type":"commandExecution","command":"pwd","aggregatedOutput":"/tmp\n","status":"completed"}}`))
@@ -47,7 +63,7 @@ func TestCodexAppServerStreamingAndTools(t *testing.T) {
 	}
 	spawn := p.Parse("item/completed", appServerParams(t, `{"item":{"id":"spawn","type":"mcpToolCall","server":"shiori","tool":"spawn_subsession","arguments":{"request_id":"delegate-1"},"status":"completed"}}`))
 	event := spawn.Events[0].Value
-	if event["name"] != "shiori.spawn_subsession" || record(event["input"])["request_id"] != "delegate-1" {
+	if event["name"] != "shiori.spawn_subsession" || event["input"] != "[redacted]" {
 		t.Fatalf("shiori spawn tool: %+v", event)
 	}
 }
@@ -60,7 +76,7 @@ func TestCodexAppServerUsageAndFailure(t *testing.T) {
 		t.Fatalf("turn usage = %v", got)
 	}
 	failed := p.Parse("turn/completed", appServerParams(t, `{"turn":{"status":"failed","error":{"message":"try later","codexErrorInfo":"usageLimitExceeded"}}}`))
-	if failed.TurnStatus != "failed" || failed.Error != "try later" || failed.ErrorKind != domain.ErrorKindUsageLimit {
+	if failed.TurnStatus != "failed" || failed.Error != "Provider error" || failed.ErrorKind != domain.ErrorKindUsageLimit {
 		t.Fatalf("turn: %+v", failed)
 	}
 	retry := p.Parse("error", appServerParams(t, `{"willRetry":true,"error":{"message":"temporary"}}`))

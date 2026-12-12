@@ -78,12 +78,11 @@ func TestCodexNewPermissionReplacesStaleRequestForSameApp(t *testing.T) {
 		if event["type"] != "permission" {
 			continue
 		}
-		switch {
-		case event["bundleId"] == "dev.example.one" && event["decision"] == "cancelled":
+		if event["decision"] == "cancelled" {
 			old = event
-		case event["bundleId"] == "dev.example.one" && event["decision"] == nil:
+		} else if event["decision"] == nil && current == nil {
 			current = event
-		case event["bundleId"] == "dev.example.two" && event["decision"] == nil:
+		} else if event["decision"] == nil {
 			other = event
 		}
 	}
@@ -207,12 +206,12 @@ func TestCodexSubagentMCPRequiresApprovalForEachToolCall(t *testing.T) {
 	}
 	events := saved.Turns[0].Events
 	if saved.Status != "waiting_permission" || !slices.ContainsFunc(events, func(event domain.Event) bool {
-		return event["type"] == "permission" && event["title"] == "shiori: spawn_subsession — Run the test" && event["decision"] == nil
+		return event["type"] == "permission" && event["title"] == "shiori: spawn_subsession (details hidden)" && event["decision"] == nil
 	}) {
 		t.Fatalf("approval was not persisted: %+v", saved)
 	}
-	f.answer(t, "accept")
-	f.response(t, 0, "accept")
+	f.answer(t, "decline")
+	f.response(t, 0, "decline")
 	if len(f.turn.approvedApps) != 0 {
 		t.Fatal("shiori approval must not be reused")
 	}
@@ -318,10 +317,16 @@ func (f *codexPermissionFixture) answer(t *testing.T, decision string) {
 	if len(f.turn.pending) != 1 {
 		t.Fatalf("expected one pending request, got %d", len(f.turn.pending))
 	}
-	for id := range f.turn.pending {
-		if err := f.turn.answer(permissionAnswer{id: id, option: decision}); err != nil {
-			t.Fatal(err)
+	for id, pending := range f.turn.pending {
+		for public, private := range pending.optionIDs {
+			if private == decision {
+				if err := f.turn.answer(permissionAnswer{id: id, option: public}); err != nil {
+					t.Fatal(err)
+				}
+				return
+			}
 		}
+		t.Fatalf("decision %s unavailable", decision)
 	}
 }
 
@@ -372,12 +377,12 @@ func TestCodexReadSessionApproval(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, pending := range f.turn.pending {
-		if pending.event["title"] != "shiori: read_session — "+ref {
+		if pending.event["title"] != "shiori: read_session (details hidden)" {
 			t.Fatalf("unexpected approval title: %v", pending.event["title"])
 		}
 	}
-	f.answer(t, "accept")
-	f.response(t, 1, "accept")
+	f.answer(t, "decline")
+	f.response(t, 1, "decline")
 	if len(f.turn.approvedApps) != 0 {
 		t.Fatal("history approval must apply only to this call")
 	}
@@ -397,81 +402,25 @@ func TestCodexReadSessionApproval(t *testing.T) {
 
 func TestCodexApprovalIsScopedToTurnServerAndBundle(t *testing.T) {
 	f := newCodexPermissionFixture(t)
-	f.request(t, "1", "cua_repl", "dev.example.Test_App", false)
-	for _, pending := range f.turn.pending {
-		options := pending.event["options"].([]any)
-		if object(options[0])["name"] != "Allow for this turn" {
-			t.Fatal("approval card does not explain its turn scope")
-		}
-	}
-	f.answer(t, "accept")
-	f.response(t, 1, "accept")
-	// macOS bundle identifiers are compared case-insensitively for the same server.
-	f.request(t, "2", "cua_repl", "DEV.EXAMPLE.test_app", false)
-	if len(f.turn.pending) != 0 {
-		t.Fatal("same app did not reuse the decision")
-	}
-	f.response(t, 2, "accept")
-	var thread domain.Thread
-	if err := f.store.Read(func(tx *state.Tx) error { var err error; thread, err = tx.Get(f.thread, nil); return err }); err != nil {
-		t.Fatal(err)
-	}
-	foundAuto := false
-	for _, e := range thread.Turns[0].Events {
-		if e["type"] == "permission" && e["bundleId"] == "DEV.EXAMPLE.test_app" && e["decision"] == "accept" && e["autoApproved"] == true {
-			foundAuto = true
-		}
-	}
-	if !foundAuto {
-		t.Fatal("automatic approval was not recorded")
-	}
-	for _, tc := range []struct{ id, server, bundle string }{{"3", "node_repl", "dev.example.Test_App"}, {"4", "cua_repl", "dev.example.other"}} {
-		f.request(t, tc.id, tc.server, tc.bundle, false)
-		if len(f.turn.pending) != 1 {
-			t.Fatalf("different app/server was automatically approved: %+v", tc)
+	f.turn.approvedApps = map[computerApp]bool{appKey("cua_repl", "dev.example.app"): true}
+	for _, tc := range []struct {
+		id        string
+		sensitive bool
+	}{{"1", false}, {"2", true}} {
+		f.request(t, tc.id, "cua_repl", "dev.example.app", tc.sensitive)
+		for requestID, p := range f.turn.pending {
+			if !p.masked || len(p.optionIDs) != 1 {
+				t.Fatalf("expected masked deny only: %+v", p.event)
+			}
+			if err := f.turn.answer(permissionAnswer{id: requestID, option: "accept"}); !errors.Is(err, domain.ErrConflict) {
+				t.Fatalf("masked allow: %v", err)
+			}
 		}
 		f.answer(t, "decline")
 		var response map[string]any
-		if err := f.decoder.Decode(&response); err != nil {
-			t.Fatal(err)
+		if err := f.decoder.Decode(&response); err != nil || object(response["result"])["action"] != "decline" {
+			t.Fatalf("response: %v %v", response, err)
 		}
-		if object(response["result"])["action"] != "decline" {
-			t.Fatalf("unexpected response: %#v", response)
-		}
-	}
-	otherTurn := newCodexPermissionFixture(t)
-	otherTurn.request(t, "5", "cua_repl", "dev.example.Test_App", false)
-	if len(otherTurn.turn.pending) != 1 {
-		t.Fatal("approval leaked to another turn")
-	}
-}
-
-func TestCodexDeclineAndSensitiveApprovalAreNotReused(t *testing.T) {
-	for _, tc := range []struct {
-		name, firstDecision string
-		sensitive           bool
-	}{
-		{"decline", "decline", false},
-		{"sensitive approval", "accept", true},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			f := newCodexPermissionFixture(t)
-			f.request(t, "1", "cua_repl", "dev.example.app", tc.sensitive)
-			f.answer(t, tc.firstDecision)
-			f.response(t, 1, tc.firstDecision)
-			f.request(t, "2", "cua_repl", "dev.example.app", false)
-			if len(f.turn.pending) != 1 {
-				t.Fatal("decision was reused without an app approval")
-			}
-		})
-	}
-	f := newCodexPermissionFixture(t)
-	f.request(t, "3", "cua_repl", "dev.example.app", false)
-	f.answer(t, "accept")
-	f.response(t, 3, "accept")
-	f.request(t, "4", "cua_repl", "dev.example.app", true)
-	if len(f.turn.pending) != 1 {
-		t.Fatal("sensitive action was automatically approved")
 	}
 }
 
@@ -525,8 +474,8 @@ func TestCodexServerRequestResolvedKeepsOtherApprovalPending(t *testing.T) {
 	}) {
 		t.Fatalf("expected first approval cancelled while still waiting: %+v", saved)
 	}
-	f.answer(t, "accept")
-	f.response(t, 2, "accept")
+	f.answer(t, "decline")
+	f.response(t, 2, "decline")
 }
 
 func TestCodexCompletedToolCancelsOnlyMatchingPermission(t *testing.T) {
@@ -547,6 +496,109 @@ func TestCodexCompletedToolCancelsOnlyMatchingPermission(t *testing.T) {
 		if string(p.id) != "2" {
 			t.Fatalf("wrong pending request: %s", p.id)
 		}
+	}
+}
+
+func TestCodexPrivateIDsAndReusedProviderRequest(t *testing.T) {
+	f := newCodexPermissionFixture(t)
+	f.turn.activeTurnID = "turn-1"
+	request := acpMessage{ID: json.RawMessage(`7`), Method: "mcpServer/elicitation/request", Params: map[string]any{
+		"serverName": "cua_repl", "_meta": map[string]any{"callId": "secret-call-id", "tool_params": map[string]any{"app": "dev.example.secret"}},
+	}}
+	if err := f.turn.permission(request); err != nil {
+		t.Fatal(err)
+	}
+	var firstID, firstOption string
+	for id, p := range f.turn.pending {
+		firstID = id
+		for option := range p.optionIDs {
+			firstOption = option
+		}
+	}
+	if err := f.turn.handle(acpMessage{Method: "item/completed", Params: map[string]any{"item": map[string]any{"type": "mcpToolCall", "id": "secret-call-id"}}}); err != nil {
+		t.Fatal(err)
+	}
+	f.response(t, 7, "cancel")
+	f.turn.activeTurnID = "turn-2"
+	if err := f.turn.permission(request); err != nil {
+		t.Fatal(err)
+	}
+	for id, p := range f.turn.pending {
+		if id == firstID {
+			t.Fatal("provider request ID was reused publicly")
+		}
+		if _, exists := p.optionIDs[firstOption]; exists {
+			t.Fatal("option ID was reused")
+		}
+		if err := f.turn.answer(permissionAnswer{id: firstID, option: firstOption}); !errors.Is(err, domain.ErrConflict) {
+			t.Fatal("stale answer accepted")
+		}
+	}
+	var thread domain.Thread
+	if err := f.store.Read(func(tx *state.Tx) error { var err error; thread, err = tx.Get(f.thread, nil); return err }); err != nil {
+		t.Fatal(err)
+	}
+	data, _ := json.Marshal(thread.Turns[0].Events)
+	if strings.Contains(string(data), "secret-call-id") || strings.Contains(string(data), "dev.example.secret") {
+		t.Fatalf("private IDs exposed: %s", data)
+	}
+}
+
+func TestCodexRecognizedCommandUsesOpaqueManualOption(t *testing.T) {
+	f := newCodexPermissionFixture(t)
+	f.turn.threadID, f.turn.activeTurnID = "session", "turn"
+	request := acpMessage{ID: json.RawMessage(`9`), Method: codexCommandApprovalMethod, Params: map[string]any{"threadId": "session", "turnId": "turn", "itemId": "private-item", "command": "pwd"}}
+	if err := f.turn.handle(request); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range f.turn.pending {
+		if p.masked || p.event["command"] != "pwd" {
+			t.Fatalf("safe command hidden: %+v", p.event)
+		}
+	}
+	f.answer(t, "accept")
+	assertCommandDecision(t, f, 9, "accept")
+}
+
+func TestCodexCompletedCommandCancelsPrivateItem(t *testing.T) {
+	f := newCodexPermissionFixture(t)
+	f.turn.threadID, f.turn.activeTurnID = "session", "turn"
+	request := acpMessage{ID: json.RawMessage(`9`), Method: codexCommandApprovalMethod, Params: map[string]any{"threadId": "session", "turnId": "turn", "itemId": "secret-item-id", "command": "pwd"}}
+	if err := f.turn.handle(request); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.turn.handle(acpMessage{Method: "item/completed", Params: map[string]any{"item": map[string]any{"type": "commandExecution", "id": "secret-item-id"}}}); err != nil {
+		t.Fatal(err)
+	}
+	assertCommandDecision(t, f, 9, "decline")
+	if len(f.turn.pending) != 0 {
+		t.Fatal("completed command remained pending")
+	}
+}
+
+func TestCodexEmptyMCPFormIsManualAndMasked(t *testing.T) {
+	f := newCodexPermissionFixture(t)
+	f.turn.threadID, f.turn.activeTurnID = "session", "turn"
+	request := acpMessage{ID: json.RawMessage(`3`), Method: "mcpServer/elicitation/request", Params: map[string]any{"threadId": "session", "turnId": "turn", "serverName": "secret-server", "mode": "form", "requestedSchema": map[string]any{"type": "object", "properties": map[string]any{}}, "_meta": map[string]any{"codex_approval_kind": "mcp_tool_call", "callId": "secret-call"}}}
+	if err := f.turn.handle(request); err != nil {
+		t.Fatal(err)
+	}
+	for _, pending := range f.turn.pending {
+		data, _ := json.Marshal(pending.event)
+		if !pending.masked || strings.Contains(string(data), "secret-") {
+			t.Fatalf("unsafe event: %s", data)
+		}
+	}
+	f.answer(t, "decline")
+	f.response(t, 3, "decline")
+	request.ID = json.RawMessage(`4`)
+	request.Params["requestedSchema"] = map[string]any{"type": "object", "properties": map[string]any{"value": map[string]any{"type": "string"}}}
+	if err := f.turn.handle(request); err != nil {
+		t.Fatal(err)
+	}
+	var response map[string]any
+	if err := f.decoder.Decode(&response); err != nil || object(response["error"])["code"] != float64(-32601) {
+		t.Fatalf("unsupported form: %v %v", response, err)
 	}
 }
 

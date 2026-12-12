@@ -27,6 +27,7 @@ type codexTurn struct {
 	store           *state.Store
 	started         state.Started
 	job             *uiRun
+	notificationJob *uiRun
 	process         *runner.CodexAppServer
 	lines           <-chan string
 	answers         chan permissionAnswer
@@ -60,6 +61,9 @@ type computerApp struct{ server, bundleID string }
 
 func executeCodexAppServer(ctx context.Context, store *state.Store, started state.Started, job *uiRun, beforeFinish func()) (domain.Thread, error) {
 	t := &codexTurn{ctx: ctx, store: store, started: started, job: job, answers: make(chan permissionAnswer), remoteSteers: make(chan steerRequest), parser: provider.NewCodexAppServerParser(), buffer: newEventBuffer(), loopGuard: newCommandLoopGuard(0), pending: map[string]permissionRequest{}}
+	if job == nil {
+		t.notificationJob = &uiRun{notificationContext: ctx}
+	}
 	defer func() {
 		if t.steerImageDir != "" {
 			_ = os.RemoveAll(t.steerImageDir)
@@ -191,9 +195,6 @@ func executeCodexAppServer(ctx context.Context, store *state.Store, started stat
 			if errors.Is(t.process.Err, runner.ErrReapUnconfirmed) {
 				return thread, fmt.Errorf("Codex turn/completed status=%q: %w", t.turnStatus, t.process.Err)
 			}
-			if runErr != nil && ctx.Err() == nil && t.process.Stderr != "" {
-				runErr = fmt.Errorf("%w\n%s", runErr, stderrTail(t.process.Stderr))
-			}
 		}
 	}
 	closePermissionSocket()
@@ -220,7 +221,7 @@ func (t *codexTurn) finish(runErr error) (domain.Thread, error) {
 	case t.loopErr != nil:
 		end.Status, status, end.ExitCode = "error", "error", 1
 		end.ErrorKind = domain.ErrorKindProviderError
-		msg := t.loopErr.Error()
+		msg := "Provider error"
 		end.Error = &msg
 		t.add("codex-error", buildErrorEvent(domain.RunError{Kind: domain.ErrorKindProviderError, Message: msg}))
 	case t.turnStatus == "interrupted":
@@ -233,6 +234,7 @@ func (t *codexTurn) finish(runErr error) (domain.Thread, error) {
 			message = runErr.Error()
 		}
 		classified := provider.ClassifyError(provider.ClassifyInput{Provider: "codex", ExitCode: 1, EventError: message, CommandErr: runErr})
+		classified.Message = "Provider error"
 		if t.errorKind != "" {
 			classified.Kind = t.errorKind
 		}
@@ -264,7 +266,7 @@ func (t *codexTurn) flush(end *state.End) error {
 		return nil
 	}
 	t.buffer.sealText()
-	if err := saveOutput(t.store, t.started, t.job, t.buffer, t.session, nil, nil, end, &t.final); err != nil {
+	if err := saveOutput(t.store, t.started, t.job, t.buffer, t.session, nil, nil, end, &t.final, t.notificationJob); err != nil {
 		return err
 	}
 	t.buffer.clear()
@@ -501,20 +503,19 @@ func (t *codexTurn) handle(m acpMessage) error {
 		return nil
 	}
 	if len(m.ID) > 0 && string(m.ID) != "null" {
-		if m.Method == codexCommandApprovalMethod && len(t.approvals.commands) > 0 && t.currentApprovalTurn(m.Params) {
+		if m.Method == codexCommandApprovalMethod && t.currentApprovalTurn(m.Params) {
 			return t.commandPermission(m)
 		}
 		if m.Method == "mcpServer/elicitation/request" && t.threadID != "" && str(m.Params["threadId"]) == t.threadID {
-			if t.isComputerPermission(m.Params) {
+			if t.currentApprovalTurn(m.Params) && t.isComputerPermission(m.Params) {
 				return t.permission(m)
 			}
 			if tool := t.shioriApprovalTool(m.Params); tool != "" {
 				return t.shioriPermission(m, tool)
 			}
 			server := str(m.Params["serverName"])
-			tool := str(object(m.Params["_meta"])["tool_name"])
-			if server != "shiori" && t.allowsMCPApproval(m.Params, server, tool) {
-				return t.autoApprove(m, domain.Event{"title": server + ": " + tool, "serverName": server})
+			if server != "" && server != "shiori" && t.currentApprovalTurn(m.Params) && isEmptyToolApproval(m.Params) && object(m.Params["_meta"])["connector_id"] == nil && object(m.Params["_meta"])["codex_requires_user_input"] != true {
+				return t.queuePermission(m, "", domain.Event{"title": "MCP tool approval (details hidden)", "masked": true, "options": codexApprovalOptions("Allow")})
 			}
 		}
 		if m.Method == "mcpServer/elicitation/request" && object(m.Params["_meta"])["connector_id"] == "computer-use" {
@@ -548,10 +549,25 @@ func (t *codexTurn) handle(m acpMessage) error {
 	}
 	if m.Method == "item/completed" {
 		item := object(m.Params["item"])
+		if item["type"] == "commandExecution" {
+			itemID := str(item["id"])
+			for id, pending := range t.pending {
+				if itemID != "" && pending.method == codexCommandApprovalMethod && pending.itemID == itemID {
+					t.needsPermission = true
+					t.decide(id, pending, "cancelled")
+					if err := t.flush(nil); err != nil {
+						return err
+					}
+					if err := t.respondPermission(pending.id, pending.method, "decline"); err != nil {
+						return err
+					}
+				}
+			}
+		}
 		if item["type"] == "mcpToolCall" {
 			callID := str(item["id"])
 			for id, pending := range t.pending {
-				if callID != "" && pending.event["callId"] == callID {
+				if callID != "" && pending.callID == callID {
 					t.needsPermission = true
 					t.decide(id, pending, "cancelled")
 					if err := t.flush(nil); err != nil {
@@ -596,7 +612,7 @@ func (t *codexTurn) isComputerPermission(params map[string]any) bool {
 	meta := object(params["_meta"])
 	app := str(object(meta["tool_params"])["app"])
 	server := str(params["serverName"])
-	return (server == "node_repl" || server == "cua_repl") && isEmptyToolApproval(params) && meta["connector_id"] == "computer-use" && len(app) <= 256 && codexBundleID.MatchString(app)
+	return (server == "node_repl" || server == "cua_repl") && isEmptyToolApproval(params) && meta["connector_id"] == "computer-use" && meta["codex_requires_user_input"] != true && len(app) <= 256 && codexBundleID.MatchString(app)
 }
 
 func isEmptyToolApproval(params map[string]any) bool {
@@ -610,7 +626,7 @@ func isEmptyToolApproval(params map[string]any) bool {
 func (t *codexTurn) shioriApprovalTool(params map[string]any) string {
 	meta := object(params["_meta"])
 	if params["serverName"] != "shiori" || !t.currentApprovalTurn(params) ||
-		meta["connector_id"] != nil || !isEmptyToolApproval(params) {
+		meta["connector_id"] != nil || meta["codex_requires_user_input"] == true || !isEmptyToolApproval(params) {
 		return ""
 	}
 	switch tool := str(meta["tool_name"]); tool {
@@ -636,22 +652,7 @@ func (t *codexTurn) allowsMCPApproval(params map[string]any, server, tool string
 }
 
 func (t *codexTurn) shioriPermission(m acpMessage, tool string) error {
-	meta := object(m.Params["_meta"])
-	args := object(meta["tool_params"])
-	title := "shiori: " + tool
-	if prompt := str(args["prompt"]); tool == "spawn_subsession" && prompt != "" {
-		title += " — " + domain.Title(prompt)
-	}
-	if session := strings.TrimSpace(str(args["session"])); tool == "read_session" && domain.ValidThreadRef(session) {
-		title += " — " + session
-	}
-	event := domain.Event{"title": title, "serverName": "shiori", "options": codexApprovalOptions("Allow")}
-	if callID := str(meta["callId"]); callID != "" {
-		event["callId"] = callID
-	}
-	if t.allowsMCPApproval(m.Params, "shiori", tool) {
-		return t.autoApprove(m, event)
-	}
+	event := domain.Event{"title": "shiori: " + tool + " (details hidden)", "serverName": "shiori", "masked": true, "options": codexApprovalOptions("Allow")}
 	return t.queuePermission(m, "", event)
 }
 
@@ -670,50 +671,21 @@ func (t *codexTurn) commandPermission(m acpMessage) error {
 	}
 	if raw := params["availableDecisions"]; raw != nil {
 		decisions, ok := raw.([]any)
+		if ok && !slices.Contains(decisions, any("decline")) {
+			return t.write(map[string]any{"id": m.ID, "error": map[string]any{"code": -32601, "message": "Request is not supported by shiori"}})
+		}
 		if !ok || !slices.Contains(decisions, any("accept")) {
 			return t.respondPermission(m.ID, m.Method, "decline")
 		}
 	}
-	display := t.parser.CommandDisplay(itemID)
-	if matchesApprovalCommand(command, t.approvals.commands) {
-		title := display
-		if title == "" {
-			title = "Shell command"
-		}
-		return t.autoApprove(m, domain.Event{"title": title})
-	}
-	if display == "" || params["approvalId"] != nil {
-		display = unwrapApprovalShell(command)
-	}
-	if cwd := str(params["cwd"]); cwd != "" {
-		display += "\nWorking directory: " + cwd
-	}
-	event := domain.Event{"title": display, "command": command, "options": codexApprovalOptions("Allow")}
-	if candidates := approvalCommandCandidates(command); len(candidates) > 0 {
-		event["commandCandidates"] = candidates
+	_, visible := PublicGuardCommand(command)
+	event := domain.Event{"title": "Shell command (details hidden)", "masked": true, "options": codexApprovalOptions("Allow")}
+	if visible {
+		event["title"] = command
+		event["command"] = command
+		delete(event, "masked")
 	}
 	return t.queuePermission(m, "", event)
-}
-
-func (t *codexTurn) autoApprove(m acpMessage, event domain.Event) error {
-	if err := t.ctx.Err(); err != nil {
-		return err
-	}
-	id, err := domain.NewID()
-	if err != nil {
-		return err
-	}
-	event["type"], event["requestId"], event["decision"] = "permission", id, "accept"
-	event["options"] = []any{}
-	event["autoApproved"], event["autoApprovedReason"] = true, "allowed_list"
-	t.add("permission:"+id, event)
-	if err := t.flush(nil); err != nil {
-		return err
-	}
-	if err := t.ctx.Err(); err != nil {
-		return err
-	}
-	return t.respondPermission(m.ID, m.Method, "accept")
 }
 
 func (t *codexTurn) permission(m acpMessage) error {
@@ -729,51 +701,13 @@ func (t *codexTurn) permission(m acpMessage) error {
 	// stale card; requests for other apps remain independent.
 	var superseded []json.RawMessage
 	for pendingID, pending := range t.pending {
-		oldCall, newCall := str(pending.event["callId"]), str(meta["callId"])
-		if pending.event["serverName"] == server && strings.EqualFold(str(pending.event["bundleId"]), app) && (oldCall == "" || newCall == "" || oldCall == newCall) {
+		oldCall, newCall := pending.callID, str(meta["callId"])
+		if pending.itemID == server+"\x00"+strings.ToLower(app) && (oldCall == "" || newCall == "" || oldCall == newCall) {
 			superseded = append(superseded, pending.id)
 			t.decide(pendingID, pending, "cancelled")
 		}
 	}
-	name := app
-	if display, ok := meta["tool_params_display"].([]any); ok {
-		for _, entry := range display {
-			v := object(entry)
-			if v["name"] == "app" && str(v["value"]) != "" {
-				name = str(v["value"])
-				break
-			}
-		}
-	}
-	allowName := "Allow for this turn"
-	if meta["codex_sensitive_action"] == true || meta["codex_requires_user_input"] == true {
-		allowName = "Allow"
-	}
-	title := fmt.Sprintf("Computer Use: %s (%s)", name, app)
-	if tool := str(meta["tool_name"]); tool != "" && len(tool) <= 128 && !strings.ContainsAny(tool, "\r\n") {
-		title += " — " + tool
-	}
-	event := domain.Event{"type": "permission", "requestId": id, "title": title, "appName": name, "bundleId": app, "serverName": server, "options": codexApprovalOptions(allowName)}
-	sensitive := meta["codex_sensitive_action"] == true || meta["codex_requires_user_input"] == true
-	if sensitive {
-		event["sensitive"] = true
-	}
-	if callID := str(meta["callId"]); callID != "" {
-		event["callId"] = callID
-	}
-	if !sensitive && t.approvedApps[appKey(server, app)] {
-		event["decision"], event["autoApproved"], event["autoApprovedReason"] = "accept", true, "turn"
-		t.add("permission:"+id, event)
-		if err := t.flush(nil); err != nil {
-			return err
-		}
-		for _, oldID := range superseded {
-			if err := t.write(map[string]any{"id": oldID, "result": map[string]any{"action": "cancel", "content": nil}}); err != nil {
-				return err
-			}
-		}
-		return t.respondPermission(m.ID, m.Method, "accept")
-	}
+	event := domain.Event{"type": "permission", "requestId": id, "title": "Computer Use (details hidden)", "masked": true, "options": codexApprovalOptions("Allow")}
 	if err := t.queuePermission(m, id, event); err != nil {
 		return err
 	}
@@ -793,21 +727,44 @@ func (t *codexTurn) queuePermission(m acpMessage, id string, event domain.Event)
 			return err
 		}
 	}
-	event["type"], event["requestId"] = "permission", id
-	t.pending[id] = permissionRequest{id: m.ID, event: event, method: m.Method}
+	masked := event["masked"] == true
+	optionIDs := make(map[string]string)
+	options := []any{}
+	for _, entry := range codexApprovalOptions("Allow") {
+		option := object(entry)
+		privateID := str(option["optionId"])
+		if masked && privateID == "accept" {
+			continue
+		}
+		publicID, err := domain.NewID()
+		if err != nil {
+			return err
+		}
+		optionIDs[publicID] = privateID
+		option["optionId"] = publicID
+		options = append(options, option)
+	}
+	event["type"], event["requestId"], event["options"] = "permission", id, options
+	meta := object(m.Params["_meta"])
+	itemID := str(m.Params["itemId"])
+	if object(meta["tool_params"])["app"] != nil {
+		itemID = str(m.Params["serverName"]) + "\x00" + strings.ToLower(str(object(meta["tool_params"])["app"]))
+	}
+	t.pending[id] = permissionRequest{id: m.ID, event: event, method: m.Method, optionIDs: optionIDs, masked: masked, callID: str(meta["callId"]), itemID: itemID}
 	t.add("permission:"+id, event)
 	return t.flush(nil)
 }
 
 func (t *codexTurn) answer(answer permissionAnswer) error {
 	pending, ok := t.pending[answer.id]
-	if !ok || (answer.option != "accept" && answer.option != "decline") || t.ctx.Err() != nil || answer.ctx != nil && answer.ctx.Err() != nil {
+	decision, found := pending.optionIDs[answer.option]
+	if !ok || !found || (pending.masked && decision != "decline") || t.ctx.Err() != nil || answer.ctx != nil && answer.ctx.Err() != nil {
 		return domain.ErrConflict
 	}
-	if answer.option == "decline" {
+	if decision == "decline" {
 		t.needsPermission = true
 	}
-	t.decide(answer.id, pending, answer.option)
+	t.decide(answer.id, pending, decision)
 	if err := t.flush(nil); err != nil {
 		return err
 	}
@@ -822,14 +779,8 @@ func (t *codexTurn) answer(answer permissionAnswer) error {
 		}
 		return domain.ErrConflict
 	}
-	if err := t.respondPermission(pending.id, pending.method, answer.option); err != nil {
+	if err := t.respondPermission(pending.id, pending.method, decision); err != nil {
 		return err
-	}
-	if answer.option == "accept" && str(pending.event["bundleId"]) != "" && pending.event["sensitive"] != true {
-		if t.approvedApps == nil {
-			t.approvedApps = make(map[computerApp]bool)
-		}
-		t.approvedApps[appKey(str(pending.event["serverName"]), str(pending.event["bundleId"]))] = true
 	}
 	return nil
 }
