@@ -71,6 +71,8 @@ mise exec -- go build -o shiori ./cmd/shiori
 
 `shiori doctor` reports the executable paths and versions used for supported providers. It checks the daemon's environment when the daemon is running; otherwise it identifies the results as local to the CLI's environment. Use `shiori doctor --json` for structured output, or inspect and refresh the same information in the Mac app's settings.
 
+The Mac app's Permissions & Approvals settings include local model-assisted approval settings. The feature is disabled by default; enabling it requires consent to send eligible operation data to the configured external destination. Project overrides show their effective destination. Credentials are managed globally and are bound to their destination; a different project destination does not inherit the global key. Candidate and evidence records must describe actual operator-verified conditions: registration alone does not authorize an operation. See the [design](docs/auto-approval.md) for the remaining rollout and verification requirements.
+
 ## Documentation
 
 - [Mac app and keyboard shortcuts](docs/desktop.md)

@@ -1425,6 +1425,26 @@ final class AppStore {
         return try await api.fetchApprovalSettings()
     }
 
+    func loadJudgeSettings() async throws -> JudgeSettingsResponse {
+        guard let api else { throw APIError.transport(UIString.storeConnectCore.text(UILanguage.stored())) }
+        return try await api.fetchJudgeSettings()
+    }
+
+    func saveJudgeSettings(_ settings: [String: JudgeJSON]) async throws -> JudgeSettingsResponse {
+        guard let api else { throw APIError.transport(UIString.storeConnectCore.text(UILanguage.stored())) }
+        return try await api.saveJudgeSettings(settings)
+    }
+
+    func setJudgeKey(_ key: String, baseURL: String, preset: String) async throws -> JudgeSettingsResponse {
+        guard let api else { throw APIError.transport(UIString.storeConnectCore.text(UILanguage.stored())) }
+        return try await api.setJudgeKey(key, baseURL: baseURL, preset: preset)
+    }
+
+    func clearJudgeKey() async throws -> JudgeSettingsResponse {
+        guard let api else { throw APIError.transport(UIString.storeConnectCore.text(UILanguage.stored())) }
+        return try await api.clearJudgeKey()
+    }
+
     func loadProviderDiagnostics() async throws -> ProviderDiagnostics {
         guard let api else { throw APIError.transport(UIString.storeConnectCore.text(UILanguage.stored())) }
         return try await api.fetchProviderDiagnostics()

@@ -69,6 +69,39 @@ public struct ApprovalSettings: Decodable, Equatable, Sendable {
     }
 }
 
+// The backend owns the candidate and evidence record schemas. Preserve their
+// fields when editing settings rather than constructing verification records.
+public indirect enum JudgeJSON: Codable, Equatable, Sendable {
+    case object([String: JudgeJSON]), array([JudgeJSON]), string(String), number(Double), bool(Bool), null
+
+    public init(from decoder: Decoder) throws {
+        let value = try decoder.singleValueContainer()
+        if value.decodeNil() { self = .null }
+        else if let v = try? value.decode(Bool.self) { self = .bool(v) }
+        else if let v = try? value.decode(Double.self) { self = .number(v) }
+        else if let v = try? value.decode(String.self) { self = .string(v) }
+        else if let v = try? value.decode([JudgeJSON].self) { self = .array(v) }
+        else { self = .object(try value.decode([String: JudgeJSON].self)) }
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var value = encoder.singleValueContainer()
+        switch self {
+        case .object(let v): try value.encode(v)
+        case .array(let v): try value.encode(v)
+        case .string(let v): try value.encode(v)
+        case .number(let v): try value.encode(v)
+        case .bool(let v): try value.encode(v)
+        case .null: try value.encodeNil()
+        }
+    }
+}
+
+public struct JudgeSettingsResponse: Decodable, Equatable, Sendable {
+    public let settings: [String: JudgeJSON]
+    public let keyConfigured: Bool
+}
+
 public enum APIError: LocalizedError, Sendable {
     case rpc(code: String, message: String)
     case responseTooLarge(threadId: String?, message: String)
@@ -485,6 +518,24 @@ public actor APIClient {
 
     public func fetchApprovalSettings() async throws -> ApprovalSettings {
         try await callDecode(method: "approvalSettings.get", params: nil)
+    }
+
+    public func fetchJudgeSettings() async throws -> JudgeSettingsResponse {
+        try await callDecode(method: "judgeSettings.get", params: [:])
+    }
+
+    public func saveJudgeSettings(_ settings: [String: JudgeJSON]) async throws -> JudgeSettingsResponse {
+        let data = try JSONEncoder().encode(settings)
+        let object = try JSONSerialization.jsonObject(with: data)
+        return try await callDecode(method: "judgeSettings.set", params: ["settings": object])
+    }
+
+    public func setJudgeKey(_ key: String, baseURL: String, preset: String) async throws -> JudgeSettingsResponse {
+        try await callDecode(method: "judgeKey.set", params: ["key": key, "baseURL": baseURL, "preset": preset])
+    }
+
+    public func clearJudgeKey() async throws -> JudgeSettingsResponse {
+        try await callDecode(method: "judgeKey.clear", params: [:])
     }
 
     public func saveApprovalSettings(_ settings: ApprovalSettings, previousExactCommands: [String]) async throws {

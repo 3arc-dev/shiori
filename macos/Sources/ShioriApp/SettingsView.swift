@@ -232,6 +232,7 @@ struct SettingsView: View {
     @ViewBuilder
     private var approvalSettings: some View {
         defaultPermissionModesSection
+        JudgeSettingsView(store: store, language: language)
         if let savedApprovals {
             let draft = ApprovalSettings(
                 mcp: mcpRules.map(\.value),
