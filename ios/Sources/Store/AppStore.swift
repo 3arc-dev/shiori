@@ -44,6 +44,10 @@ final class AppStore: ObservableObject {
     @Published var busy = false
     @Published var models = ModelCatalog.empty
     @Published var modelLoadError: String?
+    // Read-only minimum sanitized judge status. Never carries credentials,
+    // endpoints, or server error text.
+    @Published private(set) var judgeStatus: JudgeStatus?
+    @Published private(set) var judgeStatusUnavailable = false
     private struct ModelSelections: Codable {
         var lastProvider: ProviderKind?
         var lastModels: [String: String] = [:]
@@ -115,6 +119,7 @@ final class AppStore: ObservableObject {
         self.device = device
         self.transport = transport
         client = APIClient(transport: transport)
+        resetJudgeStatus()
         connection = .connecting
     }
 
@@ -143,6 +148,7 @@ final class AppStore: ObservableObject {
         detailError = nil; generation = 0; instanceID = nil
         autosaveError = nil; autosaveGenerations = [:]; localDrafts = [:]
         models = .empty; modelLoadError = nil
+        resetJudgeStatus()
         resetOlderTurns()
         connection = .unpaired
         let warning: String?
@@ -341,6 +347,14 @@ final class AppStore: ObservableObject {
     private func handleConnectionError(_ error: Error) {
         if let error = error as? HTTPTransportError, case .unauthorized = error { connection = .unauthorized }
         else { connection = .offline }
+        resetJudgeStatus()
+    }
+
+    /// Cached judge status belongs to one owner; clear it on disconnect or
+    /// unpair so a reconnecting device never displays a stale value.
+    func resetJudgeStatus() {
+        judgeStatus = nil
+        judgeStatusUnavailable = false
     }
 
     func isErrorConfirmed(_ thread: ThreadItem) -> Bool {
@@ -557,5 +571,21 @@ final class AppStore: ObservableObject {
         busy = true; defer { busy = false }
         do { _ = try await client.answerPermission(id: id, turnId: turnID, requestId: requestID, optionId: optionID); await afterMutation("Response accepted.") }
         catch { await mutationFailure(error, action: "answer the request") }
+    }
+
+    /// Fetches the sanitized read-only judge status. Failures clear the value
+    /// and set a flag; server error text is never stored or shown.
+    func loadJudgeStatus() async {
+        guard let client, connection == .online else { return }
+        do {
+            let status = try await client.fetchJudgeStatus()
+            guard self.client === client, !Task.isCancelled else { return }
+            judgeStatus = status
+            judgeStatusUnavailable = false
+        } catch {
+            guard self.client === client, !Task.isCancelled else { return }
+            judgeStatus = nil
+            judgeStatusUnavailable = true
+        }
     }
 }

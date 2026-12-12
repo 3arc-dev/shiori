@@ -194,4 +194,104 @@ final class ThreadConversationTests: XCTestCase {
         XCTAssertTrue(tracker.isNearBottom)
         XCTAssertFalse(tracker.showsJumpToLatest)
     }
+
+    // MARK: - Model decision audit
+
+    private func modelDecisionEvent(masked: Bool = false, decision: String? = "allow_once", command: String? = "pwd", outcome: String = "completed", latency: Int = 137) throws -> AgentEventItem {
+        var event: [String: Any] = [
+            "id": "audit-1",
+            "type": "permission",
+            "requestId": "req-audit-1",
+            "title": "Shell command",
+            "autoApproved": true,
+            "autoApprovedReason": "model",
+            "reasonCode": "allowed",
+            "model": "redacted",
+            "latencyMs": latency,
+            "timestamp": "2026-12-13T09:30:00Z",
+            "outcome": outcome,
+            "masked": masked,
+            "options": [] as [Any],
+        ]
+        if let command { event["command"] = command }
+        if let decision { event["decision"] = decision }
+        let data = try JSONSerialization.data(withJSONObject: event)
+        return try JSONDecoder().decode(AgentEventItem.self, from: data)
+    }
+
+    func testModelDecisionAuditProjectsSafeFields() throws {
+        let audit = try XCTUnwrap(MobileModelDecisionAudit(event: try modelDecisionEvent()))
+        XCTAssertEqual(audit.command, "pwd")
+        XCTAssertFalse(audit.isMasked)
+        XCTAssertEqual(audit.model, "redacted")
+        XCTAssertEqual(audit.reasonCode, "allowed")
+        XCTAssertEqual(audit.outcome, "completed")
+        XCTAssertEqual(ModelAuditText.outcome(.english, audit.outcome), "Completed")
+        XCTAssertEqual(audit.statusIconName, "checkmark.circle")
+        XCTAssertEqual(audit.latencyMS, 137)
+        XCTAssertEqual(audit.timestamp, parseISO8601Date("2026-12-13T09:30:00Z"))
+    }
+
+    func testModelAuditLocalization() {
+        let english = UILanguage.english
+        let japanese = UILanguage.japanese
+        XCTAssertEqual(ModelAuditText.sectionTitle(english), "Model Decisions")
+        XCTAssertEqual(ModelAuditText.sectionTitle(japanese), "モデル判定")
+        XCTAssertEqual(ModelAuditText.decision(japanese), "モデル判定")
+        XCTAssertEqual(ModelAuditText.detailsHidden(english), "Details hidden")
+        XCTAssertEqual(ModelAuditText.detailsHidden(japanese), "詳細は非表示")
+        XCTAssertEqual(ModelAuditText.allowed(japanese), "許可")
+        XCTAssertEqual(ModelAuditText.model(japanese), "モデル")
+        XCTAssertEqual(ModelAuditText.latency(japanese, 137), "137ミリ秒")
+        XCTAssertEqual(ModelAuditText.latency(english, 137), "137 ms")
+        XCTAssertEqual(ModelAuditText.outcome(english, "decision_recorded"), "Decision recorded")
+        XCTAssertEqual(ModelAuditText.outcome(japanese, "response_sent"), "応答を送信")
+        XCTAssertEqual(ModelAuditText.outcome(japanese, "completed"), "完了")
+        XCTAssertEqual(ModelAuditText.outcome(japanese, "outcome_unknown"), "結果は不明")
+        // Manual fallback has not been answered by a human yet.
+        XCTAssertEqual(ModelAuditText.outcome(english, "manual"), "Awaiting human answer")
+        XCTAssertEqual(ModelAuditText.outcome(japanese, "manual"), "人の回答待ち")
+        XCTAssertNotEqual(ModelAuditText.outcome(english, "manual"), "Answered manually")
+    }
+
+    func testMaskedModelDecisionHidesCommand() throws {
+        let audit = try XCTUnwrap(MobileModelDecisionAudit(event: try modelDecisionEvent(masked: true)))
+        XCTAssertTrue(audit.isMasked)
+        XCTAssertNil(audit.command)
+        // The raw event title is never rendered; masked rows use the fixed label.
+        XCTAssertEqual(ModelAuditText.decision(.english), "Model decision")
+        // Latency above the core's cap cannot be projected.
+        let overCap = try XCTUnwrap(MobileModelDecisionAudit(event: try modelDecisionEvent(masked: true, latency: 86400001)))
+        XCTAssertNil(overCap.latencyMS)
+    }
+
+    func testModelDecisionWithoutDecisionNeverRendersAsAudit() throws {
+        XCTAssertNil(MobileModelDecisionAudit(event: try modelDecisionEvent(decision: nil)))
+    }
+
+    func testAuditOutcomesNeverUseSuccessStyling() throws {
+        for outcome in ["decision_recorded", "response_sent", "outcome_unknown", "manual", "completed"] {
+            let audit = try XCTUnwrap(MobileModelDecisionAudit(event: try modelDecisionEvent(outcome: outcome)))
+            XCTAssertNotEqual(audit.statusIconName, "checkmark.circle.fill", outcome)
+        }
+        let unknown = try XCTUnwrap(MobileModelDecisionAudit(event: try modelDecisionEvent(outcome: "outcome_unknown")))
+        XCTAssertEqual(unknown.statusIconName, "exclamationmark.circle")
+        let manual = try XCTUnwrap(MobileModelDecisionAudit(event: try modelDecisionEvent(outcome: "manual")))
+        XCTAssertEqual(manual.statusIconName, "hourglass")
+        // A terminal completed outcome marks correlation only; the provider
+        // result may be a failure, so it stays neutral like every other state.
+        let completed = try XCTUnwrap(MobileModelDecisionAudit(event: try modelDecisionEvent()))
+        XCTAssertEqual(completed.statusIconName, "checkmark.circle")
+        // A decided record is never an answerable card regardless of outcome.
+        XCTAssertTrue(isModelDecisionAudit(try modelDecisionEvent()))
+    }
+
+    func testNonAuditEventsAreExcluded() throws {
+        XCTAssertNil(MobileModelDecisionAudit(event: AgentEventItem(type: "permission", title: "Manual", options: [])))
+        var manual = AgentEventItem(type: "permission", title: "Manual", options: [])
+        manual.autoApproved = true
+        manual.autoApprovedReason = "read_only"
+        XCTAssertNil(MobileModelDecisionAudit(event: manual))
+        XCTAssertFalse(isModelDecisionAudit(manual))
+    }
 }

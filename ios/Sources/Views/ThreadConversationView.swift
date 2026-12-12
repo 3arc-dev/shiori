@@ -18,6 +18,91 @@ func stableToolRowKey(turnID: String, index: Int, event: AgentEventItem) -> Stri
     "\(turnID):tool:\(index):\(event.name ?? event.title ?? event.type)"
 }
 
+/// A decided model audit event: the judge auto-approved the request and the
+/// core recorded the decision. These are records only — they never render as
+/// pending approvals, never offer an answer, and never reuse read-only styling.
+func isModelDecisionAudit(_ event: AgentEventItem) -> Bool {
+    event.type == "permission" && event.autoApproved == true && event.autoApprovedReason == "model"
+}
+
+/// Localized audit labels. The core sends sanitized values only; the raw event
+/// title is never rendered — audits always use this fixed label.
+enum ModelAuditText {
+    static func language() -> UILanguage { UILanguage.stored().resolved() }
+
+    static func sectionTitle(_ language: UILanguage) -> String {
+        language == .japanese ? "モデル判定" : "Model Decisions"
+    }
+    static func decision(_ language: UILanguage) -> String {
+        language == .japanese ? "モデル判定" : "Model decision"
+    }
+    static func detailsHidden(_ language: UILanguage) -> String {
+        language == .japanese ? "詳細は非表示" : "Details hidden"
+    }
+    static func allowed(_ language: UILanguage) -> String {
+        language == .japanese ? "許可" : "Allowed"
+    }
+    static func model(_ language: UILanguage) -> String {
+        language == .japanese ? "モデル" : "Model"
+    }
+    static func latency(_ language: UILanguage, _ value: Int) -> String {
+        language == .japanese ? "\(value)ミリ秒" : "\(value) ms"
+    }
+    static func outcome(_ language: UILanguage, _ outcome: String?) -> String {
+        switch outcome {
+        case "decision_recorded": language == .japanese ? "判定を記録" : "Decision recorded"
+        case "response_sent": language == .japanese ? "応答を送信" : "Response sent"
+        case "completed": language == .japanese ? "完了" : "Completed"
+        case "outcome_unknown": language == .japanese ? "結果は不明" : "Outcome unknown"
+        // Manual fallback: the decision was routed back to a human and has not
+        // been answered yet.
+        case "manual": language == .japanese ? "人の回答待ち" : "Awaiting human answer"
+        default: ""
+        }
+    }
+}
+
+/// Minimum sanitized projection of a model decision audit event. The core has
+/// already filtered secret-bearing content; masked events hide the command.
+struct MobileModelDecisionAudit: Equatable, Sendable {
+    let command: String?
+    let model: String?
+    let reasonCode: String?
+    let outcome: String?
+    let latencyMS: Int?
+    let timestamp: Date?
+    let isMasked: Bool
+
+    init?(event: AgentEventItem) {
+        // A record without a decision can never be shown as decided.
+        guard isModelDecisionAudit(event), event.decision != nil else { return nil }
+        isMasked = event.masked == true
+        let trimmedCommand = event.command?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        command = isMasked || trimmedCommand.isEmpty ? nil : trimmedCommand
+        let trimmedModel = event.model?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        model = trimmedModel.isEmpty ? nil : trimmedModel
+        let trimmedReason = event.reasonCode?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        reasonCode = trimmedReason.isEmpty ? nil : trimmedReason
+        let trimmedOutcome = event.outcome?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        outcome = trimmedOutcome.isEmpty ? nil : trimmedOutcome
+        latencyMS = event.latencyMs.flatMap { $0 >= 0 && $0 <= 86400000 ? $0 : nil }
+        timestamp = event.timestamp.flatMap(parseISO8601Date)
+    }
+
+    /// Audit icons distinguish states without asserting a successful result.
+    /// A terminal `completed` outcome proves only that the provider reported a
+    /// result for the correlated operation; the result itself may be a failure,
+    /// so audits never use success styling.
+    var statusIconName: String {
+        switch outcome {
+        case "completed": "checkmark.circle"
+        case "outcome_unknown": "exclamationmark.circle"
+        case "manual": "hourglass"
+        default: "circle.dashed"
+        }
+    }
+}
+
 struct ConversationScrollMetrics: Equatable, Sendable {
     static let nearBottomThreshold = 48
     let distanceFromBottom: Int
@@ -230,7 +315,8 @@ private struct MobileTurnCardView: View {
     var body: some View {
         let organized = organizeTurnEvents(turn.events, provider: provider)
         let errorEvents = organized.activity.filter { $0.type == "error" }
-        let toolEvents = organized.activity.filter { $0.type != "error" && $0.type != "permission" }
+        let modelDecisions = organized.activity.compactMap(MobileModelDecisionAudit.init)
+        let toolEvents = organized.activity.filter { !isModelDecisionAudit($0) && $0.type != "error" && $0.type != "permission" }
         let responseSegments = organized.segments
             .map { $0.messages.compactMap(\.text).joined() }
             .filter { !$0.isEmpty }
@@ -269,6 +355,10 @@ private struct MobileTurnCardView: View {
                 .background(Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 10))
             }
 
+            if !modelDecisions.isEmpty {
+                ModelDecisionsSection(decisions: modelDecisions)
+            }
+
             if !toolEvents.isEmpty || organized.usage != nil {
                 let parts = [toolEvents.isEmpty ? nil : "\(toolEvents.count) events", organized.usage?.displayText].compactMap { $0 }
                 DisclosureGroup(isExpanded: $isToolsExpanded) {
@@ -305,6 +395,77 @@ private struct MobileTurnCardView: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// Distinct audit section for model decisions: decided records only, no
+/// pending cards and no answer affordances.
+private struct ModelDecisionsSection: View {
+    let decisions: [MobileModelDecisionAudit]
+    @State private var isExpanded = false
+
+    var body: some View {
+        DisclosureGroup(isExpanded: $isExpanded) {
+            VStack(alignment: .leading, spacing: 6) {
+                ForEach(Array(decisions.enumerated()), id: \.offset) { _, decision in
+                    MobileModelDecisionRow(decision: decision)
+                    Divider()
+                }
+            }
+            .padding(.top, 6)
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: "sparkles").font(.caption).foregroundStyle(.purple)
+                Text(verbatim: ModelAuditText.sectionTitle(ModelAuditText.language()))
+                    .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                Text("\(decisions.count)").font(.caption2).foregroundStyle(.tertiary).monospacedDigit()
+            }
+        }
+        .padding(10)
+        .background(Color.purple.opacity(0.08), in: RoundedRectangle(cornerRadius: 10))
+        .accessibilityIdentifier("model-decisions-section")
+    }
+}
+
+private struct MobileModelDecisionRow: View {
+    let decision: MobileModelDecisionAudit
+
+    var body: some View {
+        let language = ModelAuditText.language()
+        VStack(alignment: .leading, spacing: 3) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Image(systemName: "sparkles").font(.caption2).foregroundStyle(.purple)
+                Text(verbatim: decision.command ?? ModelAuditText.decision(language))
+                    .font(decision.command == nil ? .caption : .caption.monospaced())
+                    .lineLimit(2).truncationMode(.middle)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                // All outcomes stay neutral: a terminal result may be a
+                // failure, so no success styling is applied to audits.
+                Image(systemName: decision.statusIconName)
+                    .font(.caption2)
+                    .foregroundStyle(Color.secondary)
+            }
+            if decision.command == nil, decision.isMasked {
+                Text(verbatim: ModelAuditText.detailsHidden(language))
+                    .font(.caption2).foregroundStyle(.secondary)
+            }
+            Text(verbatim: auditMeta(language))
+                .font(.caption2).foregroundStyle(.secondary)
+                .lineLimit(2)
+        }
+    }
+
+    private func auditMeta(_ language: UILanguage) -> String {
+        var parts: [String] = []
+        if let model = decision.model { parts.append("\(ModelAuditText.model(language)): \(model)") }
+        if decision.reasonCode == "allowed" { parts.append(ModelAuditText.allowed(language)) }
+        if let latency = decision.latencyMS { parts.append(ModelAuditText.latency(language, latency)) }
+        let outcome = ModelAuditText.outcome(language, decision.outcome)
+        if !outcome.isEmpty { parts.append(outcome) }
+        if let timestamp = decision.timestamp {
+            parts.append(timestamp.formatted(date: .omitted, time: .shortened))
+        }
+        return parts.joined(separator: " · ")
     }
 }
 
@@ -452,6 +613,9 @@ private struct MobileRunningStatusBanner: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                 } else if event.type == "error", let msg = event.message ?? event.text {
                     Text(msg).font(.caption).foregroundStyle(.red)
+                } else if let audit = MobileModelDecisionAudit(event: event) {
+                    MobileModelDecisionRow(decision: audit)
+                        .id(stableToolRowKey(turnID: "\(turnID):running", index: index, event: event))
                 } else {
                     MobileToolEventRow(event: event, cwd: cwd)
                         .id(stableToolRowKey(turnID: "\(turnID):running", index: index, event: event))
