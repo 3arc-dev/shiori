@@ -2,6 +2,7 @@ package socketclient
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"os/exec"
@@ -9,6 +10,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/3arc-dev/shiori/internal/domain"
 )
 
 func TestParseThreadURL(t *testing.T) {
@@ -69,8 +72,19 @@ $stdin.each_line do |line|
     text = msg.dig("params", "prompt", 0, "text") || ""
     if text == "need-permission"
       puts JSON.generate({
+        jsonrpc: "2.0", method: "session/update",
+        params: { update: { sessionUpdate: "tool_call", toolCallId: "tc-pwd", kind: "execute", title: "pwd", rawInput: { command: "pwd" }, status: "running" } }
+      })
+      puts JSON.generate({
         jsonrpc: "2.0", id: "p1", method: "session/request_permission",
-        params: { requestId: "p1", title: "Confirm", options: [{ optionId: "allow", name: "Allow", kind: "allow_once" }] }
+        params: {
+          requestId: "p1", sessionId: "go-client-acp", title: "Confirm",
+          toolCall: { toolCallId: "tc-pwd", kind: "execute", rawInput: { command: "pwd" } },
+          options: [
+            { optionId: "allow", name: "Allow", kind: "allow_once" },
+            { optionId: "deny", name: "Deny", kind: "reject_once" }
+          ]
+        }
       })
     else
       puts JSON.generate({ jsonrpc: "2.0", method: "session/update", params: { update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "ok" } } } })
@@ -80,6 +94,11 @@ $stdin.each_line do |line|
     puts JSON.generate({ jsonrpc: "2.0", id: prompt_id, result: { stopReason: "cancelled" } }) if prompt_id
   when nil
     if msg["id"] == "p1"
+      puts JSON.generate({
+        jsonrpc: "2.0", method: "session/update",
+        params: { update: { sessionUpdate: "tool_call_update", toolCallId: "tc-pwd", kind: "execute", title: "pwd", rawInput: { command: "pwd" }, status: "completed" } }
+      })
+      puts JSON.generate({ jsonrpc: "2.0", method: "session/update", params: { update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "ok" } } } })
       puts JSON.generate({ jsonrpc: "2.0", id: prompt_id, result: { stopReason: "end_turn" } }) if prompt_id
     end
   end
@@ -156,7 +175,50 @@ end
 	}
 
 	waitStatus("waiting_permission")
-	if err := client.AnswerPermission(ctx, id, sent.TurnID, "p1", "allow"); err != nil {
+	// The core issues opaque public request and option IDs; the fixture's
+	// private ACP IDs must never appear in the returned permission card.
+	pending, err := client.GetThread(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(pending.Turns) == 0 {
+		t.Fatal("missing sent turn")
+	}
+	var card domain.Event
+	for _, e := range pending.Turns[len(pending.Turns)-1].Events {
+		if e["type"] == "permission" && e["decision"] == nil {
+			card = e
+		}
+	}
+	if card == nil {
+		t.Fatal("no pending permission card")
+	}
+	requestID, _ := card["requestId"].(string)
+	var allowID, denyID string
+	for _, raw := range card["options"].([]any) {
+		option, _ := raw.(map[string]any)
+		switch option["kind"] {
+		case "allow_once":
+			allowID, _ = option["optionId"].(string)
+		case "reject_once":
+			denyID, _ = option["optionId"].(string)
+		}
+	}
+	if requestID == "" || allowID == "" || denyID == "" ||
+		requestID == "p1" || allowID == "allow" || denyID == "deny" ||
+		requestID == allowID || requestID == denyID || allowID == denyID {
+		t.Fatalf("private IDs exposed or opaque IDs missing: request %q allow %q deny %q", requestID, allowID, denyID)
+	}
+	encoded, err := json.Marshal(pending)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, secret := range []string{`"p1"`, `"tc-pwd"`} {
+		if strings.Contains(string(encoded), secret) {
+			t.Fatalf("private ACP ID %s exposed in thread detail", secret)
+		}
+	}
+	if err := client.AnswerPermission(ctx, id, sent.TurnID, requestID, allowID); err != nil {
 		t.Fatal(err)
 	}
 	waitStatus("idle")
@@ -174,7 +236,7 @@ end
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Count(string(traceBytes), "acp\n") != 1 || strings.Count(string(traceBytes), "session/prompt\n") != 2 {
+	if strings.Count(string(traceBytes), "acp\n") != 1 || strings.Count(string(traceBytes), "session/prompt\n") != 2 || strings.Count(string(traceBytes), "session/new\n") != 1 {
 		t.Fatalf("unexpected agy trace:\n%s", traceBytes)
 	}
 	if err := client.Close(); err != nil {
