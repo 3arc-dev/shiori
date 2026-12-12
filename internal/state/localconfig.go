@@ -28,6 +28,9 @@ func (s *Store) UpdateLocalConfig(update func(map[string]json.RawMessage) error)
 		if err != nil {
 			return err
 		}
+		if err := s.advanceJudgeGeneration(); err != nil {
+			return err
+		}
 		return writeFile(path, append(data, '\n'), false)
 	})
 }

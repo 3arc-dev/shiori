@@ -211,6 +211,9 @@ func (tx *Tx) saveProject(query string, input domain.Project, autoKey string) (d
 	} else {
 		projects[index] = project
 	}
+	if err := tx.store.advanceJudgeGeneration(); err != nil {
+		return domain.Project{}, err
+	}
 	return project, writeJSON(tx.projectsPath(), projectsFile{projects}, false)
 }
 
@@ -231,6 +234,9 @@ func (tx *Tx) RemoveProject(query string) (domain.Project, error) {
 		if project.ID != match.ID {
 			filtered = append(filtered, project)
 		}
+	}
+	if err := tx.store.advanceJudgeGeneration(); err != nil {
+		return domain.Project{}, err
 	}
 	return match, writeJSON(tx.projectsPath(), projectsFile{filtered}, false)
 }
