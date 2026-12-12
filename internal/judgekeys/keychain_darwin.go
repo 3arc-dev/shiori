@@ -4,12 +4,16 @@ package judgekeys
 
 import (
 	"bytes"
+	"context"
 	"encoding/base64"
 	"errors"
 	"os"
 	"os/exec"
 	"strings"
+	"time"
 )
+
+var securityCommand = exec.CommandContext
 
 type macKeychain struct{}
 
@@ -21,7 +25,9 @@ func (macKeychain) put(service, account, key string) error {
 		return errors.New("keychain unavailable")
 	}
 	// Interactive security reads the encoded secret from stdin rather than argv.
-	cmd := exec.Command("/usr/bin/security", "-i")
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	cmd := securityCommand(ctx, "/usr/bin/security", "-i")
 	line := "add-generic-password -s shiori-judge-" + service + " -a " + account + " -w " + base64.StdEncoding.EncodeToString([]byte(key)) + "\n"
 	cmd.Stdin = strings.NewReader(line)
 	var out bytes.Buffer
@@ -34,14 +40,21 @@ func (macKeychain) put(service, account, key string) error {
 	if strings.Contains(strings.ToLower(out.String()), "error") {
 		return errors.New("keychain write failed")
 	}
-	value, err := (macKeychain{}).get(service, account)
+	value, err := (macKeychain{}).getContext(ctx, service, account)
 	if err != nil || value != key {
 		return errors.New("keychain write verification failed")
 	}
 	return nil
 }
 func (macKeychain) get(service, account string) (string, error) {
-	cmd := exec.Command("/usr/bin/security", "find-generic-password", "-s", "shiori-judge-"+service, "-a", account, "-w")
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	return (macKeychain{}).getContext(ctx, service, account)
+}
+func (macKeychain) getContext(ctx context.Context, service, account string) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	cmd := securityCommand(ctx, "/usr/bin/security", "find-generic-password", "-s", "shiori-judge-"+service, "-a", account, "-w")
 	out, err := cmd.Output()
 	if err != nil {
 		return "", errors.New("keychain read failed")
@@ -53,7 +66,9 @@ func (macKeychain) get(service, account string) (string, error) {
 	return string(b), nil
 }
 func (macKeychain) delete(service, account string) error {
-	cmd := exec.Command("/usr/bin/security", "delete-generic-password", "-s", "shiori-judge-"+service, "-a", account)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	cmd := securityCommand(ctx, "/usr/bin/security", "delete-generic-password", "-s", "shiori-judge-"+service, "-a", account)
 	if err := cmd.Run(); err != nil {
 		return errors.New("keychain delete failed")
 	}

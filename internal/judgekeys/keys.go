@@ -2,6 +2,7 @@
 package judgekeys
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
@@ -9,6 +10,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"golang.org/x/sys/unix"
 )
@@ -27,7 +29,16 @@ type store struct{ keychain keychain }
 func Put(root, key string) (string, error) { return (store{platformKeychain()}).put(root, key) }
 
 // Get retrieves the key associated with a reference in this state root.
-func Get(root, ref string) (string, error) { return (store{platformKeychain()}).get(root, ref) }
+func Get(root, ref string) (string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	return (store{platformKeychain()}).getContext(ctx, root, ref)
+}
+
+// GetContext retrieves a key with cancellation applied to keychain operations.
+func GetContext(ctx context.Context, root, ref string) (string, error) {
+	return (store{platformKeychain()}).getContext(ctx, root, ref)
+}
 
 // Delete removes the key associated with a reference in this state root.
 func Delete(root, ref string) error { return (store{platformKeychain()}).delete(root, ref) }
@@ -111,6 +122,12 @@ func (s store) put(root, key string) (string, error) {
 	return ref, nil
 }
 func (s store) get(root, ref string) (string, error) {
+	return s.getContext(context.Background(), root, ref)
+}
+func (s store) getContext(ctx context.Context, root, ref string) (string, error) {
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
 	if !validRef(ref) {
 		return "", errors.New("invalid key reference")
 	}
@@ -122,6 +139,11 @@ func (s store) get(root, ref string) (string, error) {
 		return "", errors.New("key reference belongs to another state root")
 	}
 	if ref[0] == 'k' {
+		if k, ok := s.keychain.(interface {
+			getContext(context.Context, string, string) (string, error)
+		}); ok {
+			return k.getContext(ctx, id, ref)
+		}
 		return s.keychain.get(id, ref)
 	}
 	return getFile(root, ref)
