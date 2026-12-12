@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -174,11 +175,11 @@ func TestACPPermissionSecretIDsAndOptionsAreOwnerOnly(t *testing.T) {
 	defer writer.Close()
 	turn := &acpTurn{host: &acpHost{store: store, warn: func(error) {}}, job: &uiRun{started: started, done: make(chan struct{})}, acp: &acpSession{process: &runner.ACPProcess{In: writer}}, buffer: newEventBuffer(), loopGuard: newCommandLoopGuard(0), ctx: context.Background(), permissions: map[string]permissionRequest{}}
 	secret := "synthetic-provider-secret"
-	m := acpMessage{ID: json.RawMessage(`"synthetic-provider-secret"`), Params: map[string]any{"requestId": secret, "title": secret, "toolCall": map[string]any{"toolCallId": secret, "kind": "execute", "title": secret, "rawInput": map[string]any{"command": secret}}, "options": []any{map[string]any{"optionId": secret, "name": secret, "kind": "allow_once"}, map[string]any{"optionId": "private-deny", "name": secret, "kind": "reject_once"}}}}
+	m := acpMessage{ID: json.RawMessage(`"synthetic-provider-secret"`), Params: map[string]any{"requestId": secret, "title": secret, "toolCall": map[string]any{"toolCallId": secret, "kind": "execute", "title": secret, "rawInput": map[string]any{"command": "git push"}}, "options": []any{map[string]any{"optionId": secret, "name": secret, "kind": "allow_once"}, map[string]any{"optionId": "private-always", "kind": "allow_always"}, map[string]any{"optionId": "private-deny", "name": secret, "kind": "reject_once"}}}}
 	if err := turn.permission(m, true); err != nil {
 		t.Fatal(err)
 	}
-	var publicID, deny, allow string
+	var publicID, deny string
 	for id, pending := range turn.permissions {
 		publicID = id
 		data, e := json.Marshal(pending.event)
@@ -194,18 +195,18 @@ func TestACPPermissionSecretIDsAndOptionsAreOwnerOnly(t *testing.T) {
 		for _, v := range pending.event["options"].([]any) {
 			if object(v)["kind"] == "reject_once" {
 				deny = str(object(v)["optionId"])
-			} else if object(v)["kind"] == "allow_once" {
-				allow = str(object(v)["optionId"])
+			} else {
+				t.Fatal("masked request exposed a non-deny option")
 			}
 		}
 	}
-	if publicID == "" || deny == "" || allow == "" {
+	if publicID == "" || deny == "" {
 		t.Fatal("missing public identifiers")
 	}
 	if err := turn.answer(permissionAnswer{id: secret, option: secret}); !errors.Is(err, domain.ErrConflict) {
 		t.Fatal("stale private identifiers accepted")
 	}
-	if err := turn.answer(permissionAnswer{id: publicID, option: allow}); !errors.Is(err, domain.ErrConflict) {
+	if err := turn.answer(permissionAnswer{id: publicID, option: "synthetic-forged-allow"}); !errors.Is(err, domain.ErrConflict) {
 		t.Fatal("masked public allow bypassed handler")
 	}
 	if err := turn.answer(permissionAnswer{id: publicID, option: deny}); err != nil {
@@ -261,5 +262,186 @@ func TestACPErrorRetainsPrivateSessionFallback(t *testing.T) {
 	rpc := &acpError{Code: -32602, Message: "unknown session synthetic-secret"}
 	if !missingSession.MatchString(rpc.Message) || strings.Contains(rpc.Error(), "synthetic-secret") {
 		t.Fatal("private fallback classification lost or leaked")
+	}
+}
+
+func TestACPApprovalOwnerManualAndCompletion(t *testing.T) {
+	owner := approvalOwnerFixture(t)
+	// Force the production fail-closed guard: no synthetic isolation evidence.
+	owner.engine.observe = func(GuardRequest) GuardObservation { return GuardObservation{} }
+	reader, writer, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reader.Close()
+	defer writer.Close()
+	turn := &acpTurn{host: &acpHost{store: owner.engine.store, warn: func(error) {}}, job: &uiRun{started: owner.started, done: make(chan struct{})}, acp: &acpSession{process: &runner.ACPProcess{In: writer}}, owner: owner, buffer: newEventBuffer(), loopGuard: newCommandLoopGuard(0), ctx: context.Background(), permissions: map[string]permissionRequest{}}
+	m := acpMessage{ID: json.RawMessage(`1`), Params: map[string]any{"toolCall": map[string]any{"toolCallId": "fixture-private-item", "kind": "execute", "rawInput": map[string]any{"command": "git status --short"}}, "options": []any{map[string]any{"optionId": "private-allow", "kind": "allow_once"}, map[string]any{"optionId": "private-always", "kind": "allow_always"}, map[string]any{"optionId": "private-deny", "kind": "reject_once"}}}}
+	if err := turn.permission(m, true); err != nil {
+		t.Fatal(err)
+	}
+	var id, allow string
+	for k, p := range turn.permissions {
+		id = k
+		if len(p.optionIDs) != 2 {
+			t.Fatal("unanswerable always option exposed")
+		}
+		for _, opt := range p.event["options"].([]any) {
+			if object(opt)["kind"] == "allow_once" {
+				allow = str(object(opt)["optionId"])
+			}
+		}
+	}
+	if id == "" || allow == "" || id == "1" || allow == "private-allow" {
+		t.Fatal("missing opaque identifiers")
+	}
+	second := acpMessage{ID: json.RawMessage(`2`), Params: map[string]any{"toolCall": map[string]any{"toolCallId": "other-private-item", "kind": "execute", "rawInput": map[string]any{"command": "git status --short"}}, "options": []any{map[string]any{"optionId": "other-allow", "kind": "allow_once"}, map[string]any{"optionId": "other-deny", "kind": "reject_once"}}}}
+	if err := turn.permission(second, true); err != nil {
+		t.Fatal(err)
+	}
+	if len(turn.permissions) != 2 {
+		t.Fatal("multiple pending requests lost")
+	}
+	mismatch := acpMessage{ID: json.RawMessage(`3`), Params: map[string]any{"toolCall": map[string]any{"toolCallId": "different-cwd-item", "kind": "execute", "rawInput": map[string]any{"command": "pwd", "cwd": t.TempDir()}}, "options": []any{map[string]any{"optionId": "hidden-allow", "kind": "allow_once"}, map[string]any{"optionId": "visible-deny", "kind": "reject_once"}}}}
+	if err := turn.permission(mismatch, true); err != nil {
+		t.Fatal(err)
+	}
+	for pendingID, p := range turn.permissions {
+		if p.itemID == "different-cwd-item" {
+			if p.event["masked"] != true || len(p.optionIDs) != 1 || owner.pending[pendingID] != nil {
+				t.Fatal("mismatched cwd was routed or exposed")
+			}
+		}
+	}
+	if err := turn.answer(permissionAnswer{id: id, option: allow}); err != nil {
+		t.Fatal(err)
+	}
+	var response struct {
+		Result struct {
+			Outcome struct {
+				OptionID string `json:"optionId"`
+			} `json:"outcome"`
+		} `json:"result"`
+	}
+	if err := json.NewDecoder(reader).Decode(&response); err != nil || response.Result.Outcome.OptionID != "private-allow" {
+		t.Fatal("provider answer mismatch")
+	}
+	if owner.pending[id] == nil {
+		t.Fatal("response incorrectly treated as completion")
+	}
+	if err := turn.completeApproval("unrelated"); err != nil {
+		t.Fatal(err)
+	}
+	if owner.pending[id] == nil {
+		t.Fatal("unrelated completion resolved approval")
+	}
+	if err := turn.completeApproval("fixture-private-item"); err != nil {
+		t.Fatal(err)
+	}
+	if owner.pending[id] != nil {
+		t.Fatal("matching completion not resolved")
+	}
+	if len(turn.permissions) != 2 {
+		t.Fatal("unrelated request was lost")
+	}
+	if err := turn.cancelPermissions(false); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestACPApprovalRejectsUnpublishedAndLate(t *testing.T) {
+	turn := &acpTurn{ctx: context.Background(), judging: map[string]bool{"opaque": true}, permissions: map[string]permissionRequest{"opaque": {itemID: "private", optionIDs: map[string]string{"allow": "private-allow"}, event: domain.Event{"options": []any{map[string]any{"optionId": "allow", "kind": "allow_once"}}}}}}
+	if err := turn.answer(permissionAnswer{id: "opaque", option: "allow"}); !errors.Is(err, domain.ErrConflict) {
+		t.Fatal("unpublished request accepted")
+	}
+	delete(turn.permissions, "opaque")
+	if err := turn.finishApproval(approvalJudgeCompletion{RequestID: "opaque", Generation: 1}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestACPApprovalJudgingWithdrawalIgnoresLateResult(t *testing.T) {
+	owner := approvalOwnerFixture(t)
+	entered := make(chan struct{}, 1)
+	owner.engine.credentials.managed = func(ctx context.Context, _, _ string) (string, error) {
+		select {
+		case entered <- struct{}{}:
+		default:
+		}
+		<-ctx.Done()
+		return "", ctx.Err()
+	}
+	reader, writer, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reader.Close()
+	defer writer.Close()
+	turn := &acpTurn{host: &acpHost{store: owner.engine.store, warn: func(error) {}}, job: &uiRun{started: owner.started, done: make(chan struct{})}, acp: &acpSession{process: &runner.ACPProcess{In: writer}}, owner: owner, buffer: newEventBuffer(), loopGuard: newCommandLoopGuard(0), ctx: context.Background(), permissions: map[string]permissionRequest{}}
+	m := acpMessage{ID: json.RawMessage(`1`), Params: map[string]any{"toolCall": map[string]any{"toolCallId": "private-item", "kind": "execute", "rawInput": map[string]any{"command": "pwd"}}, "options": []any{map[string]any{"optionId": "private-allow", "kind": "allow_once"}, map[string]any{"optionId": "private-deny", "kind": "reject_once"}}}}
+	if err := turn.permission(m, true); err != nil {
+		t.Fatal(err)
+	}
+	var id, allow string
+	for k, p := range turn.permissions {
+		id = k
+		for _, v := range p.event["options"].([]any) {
+			if object(v)["kind"] == "allow_once" {
+				allow = str(object(v)["optionId"])
+			}
+		}
+	}
+	if !turn.judging[id] || len(turn.buffer.pending) != 0 {
+		t.Fatal("judging request was published")
+	}
+	if err := turn.answer(permissionAnswer{id: id, option: allow}); !errors.Is(err, domain.ErrConflict) {
+		t.Fatal("unpublished approval accepted")
+	}
+	generation := owner.pending[id].generation
+	if err := turn.completeApproval("private-item"); err != nil {
+		t.Fatal(err)
+	}
+	if len(turn.permissions) != 0 || owner.pending[id] != nil {
+		t.Fatal("withdrawal did not cancel")
+	}
+	if err := turn.finishApproval(approvalJudgeCompletion{RequestID: id, Generation: generation}); err != nil {
+		t.Fatal(err)
+	}
+	if len(turn.buffer.pending) != 0 {
+		t.Fatal("late result was published")
+	}
+}
+
+func TestACPApprovalDeclaredCwd(t *testing.T) {
+	actual := t.TempDir()
+	other := t.TempDir()
+	turn := &acpTurn{job: &uiRun{started: state.Started{Run: state.Run{Cwd: actual}}}}
+	link := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(actual, link); err != nil {
+		t.Fatal(err)
+	}
+	cases := []struct {
+		value any
+		want  bool
+	}{{actual, true}, {link, true}, {other, false}, {"relative", false}, {filepath.Join(actual, "missing"), false}, {42, false}}
+	for _, tc := range cases {
+		tool := map[string]any{"rawInput": map[string]any{"Cwd": tc.value}}
+		if got := turn.approvalCwdMatches(tool); got != tc.want {
+			t.Errorf("cwd %v: got %v", tc.value, got)
+		}
+	}
+}
+
+func TestACPApprovalMaskedOwnerBypassRejected(t *testing.T) {
+	owner := approvalOwnerFixture(t)
+	if err := owner.answer(context.Background(), "unregistered-public-id", "private-item", func() error { t.Fatal("sent masked approval"); return nil }); err == nil {
+		t.Fatal("owner allowed unregistered masked request")
+	}
+}
+
+func TestACPApprovalLateAfterStopDoesNotPublish(t *testing.T) {
+	turn := &acpTurn{ctx: context.Background(), stopped: true, judging: map[string]bool{"opaque": true}, permissions: map[string]permissionRequest{"opaque": {event: domain.Event{"options": []any{}}}}}
+	if err := turn.finishApproval(approvalJudgeCompletion{RequestID: "opaque", Generation: 1}); err != nil {
+		t.Fatal(err)
 	}
 }

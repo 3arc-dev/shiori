@@ -91,6 +91,8 @@ type acpTurn struct {
 	loopGuard   *commandLoopGuard
 	loopErr     error
 	permissions map[string]permissionRequest
+	owner       *approvalOwner
+	judging     map[string]bool
 	toolCalls   map[string]*acpToolCallState
 	session     *string
 	title       *string
@@ -325,14 +327,21 @@ func ExecuteACPCLI(ctx context.Context, store *state.Store, started state.Starte
 	}
 	ticker := time.NewTicker(flushInterval)
 	defer ticker.Stop()
-	t := &acpTurn{host: host, job: job, acp: a, buffer: newEventBuffer(), loopGuard: newCommandLoopGuard(0), permissions: map[string]permissionRequest{}, tick: ticker.C, ctx: ctx}
+	t := &acpTurn{host: host, job: job, acp: a, owner: newApprovalOwner(store, started), buffer: newEventBuffer(), loopGuard: newCommandLoopGuard(0), permissions: map[string]permissionRequest{}, tick: ticker.C, ctx: ctx}
+	if runErr == nil && t.owner == nil {
+		runErr = errors.New("approval owner unavailable")
+	}
 	if runErr == nil {
 		runErr = t.run()
 	}
+	defer t.owner.stop()
 	if t.stopTimer != nil {
 		t.stopTimer.Stop()
 	}
-	t.cancelPermissions(false)
+	if err := t.cancelPermissions(false); err != nil && runErr == nil {
+		runErr = err
+	}
+	t.owner.stop()
 	if a != nil {
 		a.cancel()
 		<-a.process.Done
@@ -366,14 +375,21 @@ func (u *UI) executeACP(ctx context.Context, job *uiRun, current *acpSession) (*
 	}
 	ticker := time.NewTicker(flushInterval)
 	defer ticker.Stop()
-	t := &acpTurn{host: &acpHost{store: u.store, warn: u.warn}, job: job, acp: a, buffer: newEventBuffer(), loopGuard: newCommandLoopGuard(0), permissions: map[string]permissionRequest{}, tick: ticker.C, ctx: ctx}
+	t := &acpTurn{host: &acpHost{store: u.store, warn: u.warn}, job: job, acp: a, owner: newApprovalOwner(u.store, started), buffer: newEventBuffer(), loopGuard: newCommandLoopGuard(0), permissions: map[string]permissionRequest{}, tick: ticker.C, ctx: ctx}
+	if runErr == nil && t.owner == nil {
+		runErr = errors.New("approval owner unavailable")
+	}
 	if runErr == nil {
 		runErr = t.run()
 	}
+	defer t.owner.stop()
 	if t.stopTimer != nil {
 		t.stopTimer.Stop()
 	}
-	t.cancelPermissions(false)
+	if err := t.cancelPermissions(false); err != nil && runErr == nil {
+		runErr = err
+	}
+	t.owner.stop()
 	if runErr != nil && a != nil {
 		a.cancel()
 		<-a.process.Done
@@ -450,6 +466,10 @@ func (t *acpTurn) request(method string, params any) (map[string]any, error) {
 		deadline = timer.C
 	}
 	stop := t.ctx.Done()
+	var ownerResults <-chan approvalJudgeCompletion
+	if t.owner != nil {
+		ownerResults = t.owner.results
+	}
 	for {
 		select {
 		case <-deadline:
@@ -463,6 +483,7 @@ func (t *acpTurn) request(method string, params any) (map[string]any, error) {
 			if err := t.cancelPermissions(true); err != nil {
 				return nil, err
 			}
+			t.owner.stop()
 			if method == "session/prompt" {
 				if err := a.write(map[string]any{"method": "session/cancel", "params": map[string]any{"sessionId": a.sessionID}}); err != nil {
 					return nil, err
@@ -470,6 +491,10 @@ func (t *acpTurn) request(method string, params any) (map[string]any, error) {
 			}
 		case <-t.tick:
 			if err := t.flush(nil); err != nil {
+				return nil, err
+			}
+		case result := <-ownerResults:
+			if err := t.finishApproval(result); err != nil {
 				return nil, err
 			}
 		case answer := <-t.job.permissions:
@@ -661,6 +686,9 @@ func (t *acpTurn) handle(m acpMessage, line string, prompting bool) error {
 		if prompting || isACPSessionMetadataUpdate(str(update["sessionUpdate"])) {
 			t.update(update, line)
 		}
+		if t.saveErr != nil {
+			return t.saveErr
+		}
 		return t.loopErr
 	}
 	if m.Method == "" || len(m.ID) == 0 || string(m.ID) == "null" {
@@ -728,6 +756,12 @@ func (t *acpTurn) update(update map[string]any, line string) {
 		cwd := ""
 		if t.acp != nil {
 			cwd = t.acp.thread.Cwd
+		}
+		if kind == "tool_call_update" && (str(update["status"]) == "completed" || str(update["status"]) == "failed") {
+			if err := t.completeApproval(id); err != nil {
+				t.saveErr = err
+				return
+			}
 		}
 		event := t.mergeToolCall(id, kind, update, cwd)
 		eventID := t.buffer.add("agy:"+id, event)
@@ -1010,9 +1044,28 @@ func (t *acpTurn) permission(m acpMessage, inCurrentPrompt bool) error {
 		seen[id] = kind
 	}
 	tool := object(m.Params["toolCall"])
+	reference := str(tool["toolCallId"])
+	if reference != "" {
+		for oldID, old := range t.permissions {
+			if old.itemID == reference {
+				if err := t.owner.cancel(oldID); err != nil {
+					return err
+				}
+				delete(t.judging, oldID)
+				if _, waiting := t.buffer.ids["permission:"+oldID]; waiting {
+					t.decide(oldID, old, "cancelled")
+				} else {
+					delete(t.permissions, oldID)
+				}
+				if err := t.respond(old.id, ""); err != nil {
+					return err
+				}
+			}
+		}
+	}
 	_, command, shell := acpApprovalCommand(tool, raw)
 	_, safe := PublicGuardCommand(command)
-	masked := !inCurrentPrompt || !shell || !safe
+	masked := !inCurrentPrompt || !shell || !safe || reference == "" || !t.approvalCwdMatches(tool)
 	id, err := domain.NewID()
 	if err != nil {
 		return err
@@ -1026,9 +1079,12 @@ func (t *acpTurn) permission(m acpMessage, inCurrentPrompt bool) error {
 		var name string
 		switch kind {
 		case "allow_once":
+			if masked {
+				continue
+			}
 			name = "Allow once"
 		case "allow_always":
-			name = "Always allow"
+			continue
 		case "reject_once":
 			name = "Deny once"
 			hasDeny = true
@@ -1054,9 +1110,119 @@ func (t *acpTurn) permission(m acpMessage, inCurrentPrompt bool) error {
 	} else {
 		event["command"] = command
 	}
-	t.permissions[id] = permissionRequest{id: m.ID, event: event, optionIDs: optionIDs, masked: masked, itemID: str(tool["toolCallId"])}
-	t.add("permission:"+id, event)
+	pending := permissionRequest{id: m.ID, event: event, optionIDs: optionIDs, masked: masked, itemID: reference}
+	t.permissions[id] = pending
+	if !masked && t.owner != nil {
+		waiting, err := t.owner.begin(t.ctx, id, reference, command, true)
+		if err != nil {
+			delete(t.permissions, id)
+			return err
+		}
+		if waiting {
+			if t.judging == nil {
+				t.judging = map[string]bool{}
+			}
+			t.judging[id] = true
+			return nil
+		}
+	}
+	return t.publishApproval(id, pending)
+}
+
+func (t *acpTurn) publishApproval(id string, pending permissionRequest) error {
+	if t.stopped || t.ctx == nil || t.ctx.Err() != nil {
+		return nil
+	}
+	t.add("permission:"+id, pending.event)
 	return t.flush(nil)
+}
+func (t *acpTurn) finishApproval(result approvalJudgeCompletion) error {
+	if t.stopped || t.ctx == nil || t.ctx.Err() != nil {
+		return nil
+	}
+	pending, ok := t.permissions[result.RequestID]
+	if !ok || !t.judging[result.RequestID] {
+		return nil
+	}
+	var publicID, privateID string
+	for _, option := range pending.event["options"].([]any) {
+		o := object(option)
+		if o["kind"] == "allow_once" {
+			publicID = str(o["optionId"])
+			privateID = pending.optionIDs[publicID]
+		}
+	}
+	if publicID == "" || privateID == "" {
+		return errors.New("invalid approval options")
+	}
+	sent := false
+	approved, err := t.owner.finish(t.ctx, result, func() error { sent = true; return t.respond(pending.id, privateID) })
+	if err != nil {
+		return err
+	}
+	if !approved {
+		if t.stopped || t.ctx.Err() != nil {
+			return nil
+		}
+		delete(t.judging, result.RequestID)
+		return t.publishApproval(result.RequestID, pending)
+	}
+	if sent {
+		delete(t.judging, result.RequestID)
+		delete(t.permissions, result.RequestID)
+		return nil
+	}
+	return nil
+}
+func (t *acpTurn) completeApproval(reference string) error {
+	if reference == "" {
+		return nil
+	}
+	// A terminal tool update also withdraws an unanswered request for that tool.
+	for id, p := range t.permissions {
+		if p.itemID != reference {
+			continue
+		}
+		if err := t.owner.cancel(id); err != nil {
+			return err
+		}
+		if t.judging[id] {
+			delete(t.judging, id)
+			delete(t.permissions, id)
+		} else {
+			t.decide(id, p, "cancelled")
+		}
+	}
+	return t.owner.completed(reference)
+}
+
+// approvalCwdMatches checks any explicitly supplied directory against the
+// execution owner's existing canonical working directory.
+func (t *acpTurn) approvalCwdMatches(tool map[string]any) bool {
+	input := object(tool["rawInput"])
+	for _, field := range []string{"cwd", "Cwd"} {
+		value, exists := input[field]
+		if !exists {
+			continue
+		}
+		path, ok := value.(string)
+		if !ok || path == "" || !filepath.IsAbs(path) || t.job == nil || !filepath.IsAbs(t.job.started.Run.Cwd) {
+			return false
+		}
+		actual, err := filepath.EvalSymlinks(t.job.started.Run.Cwd)
+		if err != nil {
+			return false
+		}
+		declared, err := filepath.EvalSymlinks(path)
+		if err != nil || filepath.Clean(declared) != filepath.Clean(actual) {
+			return false
+		}
+		info, err := os.Stat(declared)
+		if err != nil || !info.IsDir() {
+			return false
+		}
+	}
+	return true
 }
 
 func acpApprovalCommand(tool map[string]any, options []any) (string, string, bool) {
@@ -1153,21 +1319,37 @@ func fileToolAction(tool map[string]any) string {
 
 func (t *acpTurn) answer(answer permissionAnswer) error {
 	pending, ok := t.permissions[answer.id]
-	if !ok || t.stopped || t.ctx.Err() != nil {
+	if !ok || t.judging[answer.id] || t.stopped || t.ctx.Err() != nil || (answer.ctx != nil && answer.ctx.Err() != nil) {
 		return domain.ErrConflict
 	}
 	for _, option := range pending.event["options"].([]any) {
 		if object(option)["optionId"] == answer.option {
 			kind := str(object(option)["kind"])
 			privateID, exists := pending.optionIDs[answer.option]
-			if !exists || (pending.masked && kind != "reject_once" && kind != "reject_always") {
+			if !exists || kind == "allow_always" || (pending.masked && kind != "reject_once" && kind != "reject_always") {
 				return domain.ErrConflict
 			}
-			t.decide(answer.id, pending, answer.option)
-			if err := t.flush(nil); err != nil {
+			send := func() error { return t.respond(pending.id, privateID) }
+			var err error
+			if kind == "allow_once" || kind == "allow_always" {
+				if pending.itemID == "" {
+					return domain.ErrConflict
+				}
+				ctx := answer.ctx
+				if ctx == nil {
+					ctx = t.ctx
+				}
+				err = t.owner.answer(ctx, answer.id, pending.itemID, send)
+			} else {
+				if err = t.owner.cancel(answer.id); err == nil {
+					err = send()
+				}
+			}
+			if err != nil {
 				return err
 			}
-			return t.respond(pending.id, privateID)
+			t.decide(answer.id, pending, answer.option)
+			return t.flush(nil)
 		}
 	}
 	return domain.ErrConflict
@@ -1186,7 +1368,15 @@ func (t *acpTurn) decide(id string, pending permissionRequest, decision string) 
 func (t *acpTurn) cancelPermissions(respond bool) error {
 	var ids []json.RawMessage
 	for id, pending := range t.permissions {
-		t.decide(id, pending, "cancelled")
+		if err := t.owner.cancel(id); err != nil {
+			return err
+		}
+		if t.judging[id] {
+			delete(t.judging, id)
+			delete(t.permissions, id)
+		} else {
+			t.decide(id, pending, "cancelled")
+		}
 		ids = append(ids, pending.id)
 	}
 	if !respond || len(ids) == 0 {
