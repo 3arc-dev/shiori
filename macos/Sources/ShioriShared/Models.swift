@@ -343,8 +343,8 @@ private func splitAgyModelOption(_ option: ModelOption) -> (baseId: String, base
         let suffix = "-\(level.rawValue)"
         if option.id.hasSuffix(suffix) {
             let baseId = String(option.id.dropLast(suffix.count))
-            let labelSuffix = " (\(level.label))"
-            let baseLabel = option.label.hasSuffix(labelSuffix)
+            let labelSuffix = " (\(level.rawValue))"
+            let baseLabel = option.label.lowercased().hasSuffix(labelSuffix)
                 ? String(option.label.dropLast(labelSuffix.count))
                 : option.label
             return (baseId, baseLabel, level)
