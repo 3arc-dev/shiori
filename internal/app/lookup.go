@@ -66,9 +66,12 @@ func (l *Lookup) Models(ctx context.Context, refresh bool) (ModelsResult, error)
 	var wg sync.WaitGroup
 	var agy, pi, cursor []byte
 	var agyErr, piErr, cursorErr error
+	var codex []ModelOption
+	var codexErr error
 	// Skip running binaries or making requests for temporarily disabled providers.
 	agyDisabled := domain.ProviderDisabled("agy")
-	wg.Add(2)
+	wg.Add(3)
+	go func() { defer wg.Done(); codex, codexErr = lookupCodex(ctx) }()
 	go func() { defer wg.Done(); pi, piErr = lookupCommand(ctx, envOr("SHIORI_PI_BIN", "pi"), "--list-models") }()
 	go func() { defer wg.Done(); cursor, cursorErr = lookupCommand(ctx, provider.CursorBin(), "models") }()
 	if !agyDisabled {
@@ -79,7 +82,7 @@ func (l *Lookup) Models(ctx context.Context, refresh bool) (ModelsResult, error)
 	if ctx.Err() != nil {
 		return ModelsResult{}, ctx.Err()
 	}
-	if !agyDisabled && agyErr != nil && piErr != nil && cursorErr != nil {
+	if !agyDisabled && agyErr != nil && piErr != nil && cursorErr != nil && len(codex) == 0 {
 		return ModelsResult{}, ErrUnavailable
 	}
 	failures := map[string]string{}
@@ -98,11 +101,19 @@ func (l *Lookup) Models(ctx context.Context, refresh bool) (ModelsResult, error)
 	}
 	result.Agy = parseAgy(agy)
 	var anthropic []ModelOption
-	result.Pi, result.Codex, anthropic = parsePi(pi)
+	result.Pi, anthropic = parsePi(pi)
+	result.Codex = codex
 	result.Claude = claudeModels(anthropic)
 	result.Cursor = parseCursor(cursor)
 	cursorReady := cursorErr == nil || errors.Is(cursorErr, exec.ErrNotFound) || errors.Is(cursorErr, os.ErrNotExist)
-	if (agyDisabled || agyErr == nil) && piErr == nil && cursorReady {
+	codexReady := codexErr == nil || errors.Is(codexErr, exec.ErrNotFound) || errors.Is(codexErr, os.ErrNotExist)
+	if codexErr != nil && !codexReady {
+		if result.Errors == nil {
+			result.Errors = map[string]string{}
+		}
+		result.Errors["codex"] = codexErr.Error()
+	}
+	if (agyDisabled || agyErr == nil) && piErr == nil && cursorReady && codexReady {
 		l.mu.Lock()
 		l.models, l.cached = result, true
 		l.mu.Unlock()
@@ -326,6 +337,144 @@ func (w *limitedBuffer) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
+func lookupCodex(ctx context.Context) ([]ModelOption, error) {
+	models, err := codexServerModels(ctx)
+	if err == nil && len(models) > 0 {
+		return models, nil
+	}
+	home := os.Getenv("CODEX_HOME")
+	if home == "" {
+		if dir, e := os.UserHomeDir(); e == nil {
+			home = filepath.Join(dir, ".codex")
+		}
+	}
+	data, readErr := os.ReadFile(filepath.Join(home, "models_cache.json"))
+	if readErr == nil {
+		var cache struct {
+			Models []struct {
+				Slug       string `json:"slug"`
+				Display    string `json:"display_name"`
+				Visibility string `json:"visibility"`
+			} `json:"models"`
+		}
+		if json.Unmarshal(data, &cache) == nil {
+			seen := map[string]bool{}
+			for _, m := range cache.Models {
+				if m.Visibility == "" || m.Visibility == "list" {
+					models = appendModel(models, seen, m.Slug, m.Display)
+				}
+			}
+			if len(models) > 0 {
+				return models, nil
+			}
+		}
+	}
+	if err == nil {
+		err = errors.New("Codex returned no models")
+	}
+	return nil, err
+}
+
+func appendModel(out []ModelOption, seen map[string]bool, id, label string) []ModelOption {
+	if !domain.ValidModel(&id) || seen[id] {
+		return out
+	}
+	seen[id] = true
+	if label == "" {
+		label = id
+	}
+	return append(out, ModelOption{id, label})
+}
+
+func codexServerModels(ctx context.Context) ([]ModelOption, error) {
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, provider.Bin("codex"), "app-server")
+	cmd.Env = providerEnv()
+	in, err := cmd.StdinPipe()
+	if err != nil {
+		return nil, err
+	}
+	out, err := cmd.StdoutPipe()
+	if err != nil {
+		return nil, err
+	}
+	if err = cmd.Start(); err != nil {
+		return nil, err
+	}
+	defer func() { _ = cmd.Process.Kill(); _ = cmd.Wait() }()
+	enc := json.NewEncoder(in)
+	scanner := bufio.NewScanner(out)
+	scanner.Buffer(make([]byte, 4096), lookupOutputLimit)
+	request := func(id int, method string, params any) (json.RawMessage, error) {
+		if err := enc.Encode(map[string]any{"id": id, "method": method, "params": params}); err != nil {
+			return nil, err
+		}
+		for scanner.Scan() {
+			var msg struct {
+				ID     *int            `json:"id"`
+				Result json.RawMessage `json:"result"`
+				Error  json.RawMessage `json:"error"`
+			}
+			if json.Unmarshal(scanner.Bytes(), &msg) != nil {
+				return nil, errors.New("Invalid Codex response")
+			}
+			if msg.ID != nil && *msg.ID == id {
+				if len(msg.Error) > 0 && string(msg.Error) != "null" {
+					return nil, errors.New("Codex request failed")
+				}
+				return msg.Result, nil
+			}
+		}
+		return nil, errors.New("Codex app-server closed")
+	}
+	if _, err = request(1, "initialize", map[string]any{"clientInfo": map[string]string{"name": "shiori", "version": "dev"}}); err != nil {
+		return nil, err
+	}
+	if err = enc.Encode(map[string]any{"method": "initialized"}); err != nil {
+		return nil, err
+	}
+	var models []ModelOption
+	seen := map[string]bool{}
+	cursor := ""
+	for page := 0; page < 100; page++ {
+		params := map[string]any{}
+		if cursor != "" {
+			params["cursor"] = cursor
+		}
+		raw, err := request(2, "model/list", params)
+		if err != nil {
+			return nil, err
+		}
+		var result struct {
+			Data []struct {
+				ID      string `json:"id"`
+				Model   string `json:"model"`
+				Display string `json:"displayName"`
+				Hidden  bool   `json:"hidden"`
+			} `json:"data"`
+			Next string `json:"nextCursor"`
+		}
+		if json.Unmarshal(raw, &result) != nil {
+			return nil, errors.New("Invalid Codex models")
+		}
+		for _, m := range result.Data {
+			if !m.Hidden {
+				id := m.ID
+				if id == "" {
+					id = m.Model
+				}
+				models = appendModel(models, seen, id, m.Display)
+			}
+		}
+		if result.Next == "" {
+			return models, nil
+		}
+		cursor = result.Next
+	}
+	return nil, errors.New("Codex model page limit exceeded")
+}
+
 func parseAgy(data []byte) []ModelOption {
 	out := []ModelOption{}
 	seen := map[string]bool{}
@@ -347,8 +496,8 @@ func parseAgy(data []byte) []ModelOption {
 	}
 	return out
 }
-func parsePi(data []byte) ([]ModelOption, []ModelOption, []ModelOption) {
-	pi, c, anthropic := []ModelOption{}, []ModelOption{}, []ModelOption{}
+func parsePi(data []byte) ([]ModelOption, []ModelOption) {
+	pi, anthropic := []ModelOption{}, []ModelOption{}
 	seen := map[string]bool{}
 	sc := bufio.NewScanner(strings.NewReader(string(data)))
 	for sc.Scan() {
@@ -362,14 +511,11 @@ func parsePi(data []byte) ([]ModelOption, []ModelOption, []ModelOption) {
 		}
 		seen[id] = true
 		pi = append(pi, ModelOption{id, id})
-		if f[0] == "openai-codex" && domain.ValidModel(&f[1]) {
-			c = append(c, ModelOption{f[1], f[1]})
-		}
 		if f[0] == "anthropic" && domain.ValidModel(&f[1]) {
 			anthropic = append(anthropic, ModelOption{f[1], f[1]})
 		}
 	}
-	return pi, c, anthropic
+	return pi, anthropic
 }
 
 func claudeModels(extra []ModelOption) []ModelOption {

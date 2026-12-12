@@ -373,6 +373,9 @@ func fakeCodexAppServer(trace *os.File) int {
 		switch request.Method {
 		case "initialize":
 			_ = encoder.Encode(map[string]any{"id": request.ID, "result": map[string]any{}})
+		case "initialized":
+		case "model/list":
+			_ = encoder.Encode(map[string]any{"id": request.ID, "result": map[string]any{"data": []map[string]any{{"id": "fake-codex-model", "displayName": "Fake Codex"}}}})
 		case "thread/start", "thread/resume":
 			policy, _ := request.Params["approvalPolicy"].(map[string]any)
 			granular, _ := policy["granular"].(map[string]any)
