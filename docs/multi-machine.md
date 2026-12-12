@@ -4,6 +4,20 @@ This is a proposed design, not a description of features that are already availa
 
 History replication and remote execution both go through Shiori's own authenticated HTTPS gateway, so a standalone Shiori installation needs no external sync tool. Because Shiori cannot tell a private overlay network from an ordinary LAN, every non-loopback connection requires an explicit pairing performed by the operator. The two flows are kept apart: history sync is pull-only (a machine fetches batches it is missing), while remote execution commands are separate requests that change state on the target. A Tailnet or similar private overlay is the recommended deployment, but the protocol is designed as if the network were an untrusted LAN.
 
+## Overview
+
+Each machine owns its threads and append-only history. Peers pull validated history independently; remote execution is an explicit, separately authorized action on a chosen target. Handoff transfers reviewed context into a new target-owned thread, not a running process or provider session. Pairing and scope checks apply even on a private network. See [history](#1-share-history), [remote execution](#2-start-a-session-on-another-machine), and [handoff](#3-handoff-and-resume).
+
+### Decision log
+
+| Decision | Consequence |
+| --- | --- |
+| Use ConnectRPC over both Unix sockets and HTTPS; remove JSON-RPC | Migrate all clients and preserve local socket boundaries ([transport](#transport-connectrpc)). |
+| Pull history only; execute through separate requests | Sync never starts a run and no peer writes another owner's history. |
+| Execute permits project-scoped previews and session changes | The target checks its allowlist; approvals require Full ([scopes](#device-scopes)). |
+| Share handoff links through an extended history schema | Update all readers before enabling writers; after an event is written, incompatible downgrades are forbidden ([rollout](#3-handoff-and-resume)). |
+| Transfer context instead of moving provider state | The target owns a new draft and sending it requires a separate explicit action. |
+
 ## Current behavior
 
 The Go store already has a foundation for shared history. Each installation generates a random machine ID in `local/machine.json`. It publishes immutable, numbered JSON batches under `history/<machine-id>/`, serialized by a local lock and committed atomically. The reader replays each machine's sequence and validates the schema and state transitions. A thread belongs to its creating machine; other machines can read it but cannot mutate it. Gaps, conflicting files, invalid batches, and unsupported versions stop replay of the affected sequence; damaged local history also prevents local writes. Timestamps affect display order, not replay order. `shiori doctor` reports replay positions, history findings and missing or ambiguous local project mappings without changing history. A conflict in the local namespace or a batch claiming the local ID in another namespace warns of a possible duplicate identity; indistinguishable valid batches from two writers sharing an ID cannot be detected by this format. Drafts, project registrations, paths, provider session IDs, run records, and handoff records are local. See [storage and sync design](go-rewrite-design.md#3-state-and-sync) and [privacy](privacy.md#local-state).
@@ -17,6 +31,16 @@ Current `shiori handoff` creates a new thread on the initiating machine, optiona
 All local Unix sockets and the remote HTTPS listener will use ConnectRPC with Protobuf. The legacy JSON-RPC transport will be removed from both. Define versioned services under `proto/shiori/{service}/v1/`: PairingService, SessionService, ObservationService, HistorySyncService, FileService, and a local-only management service. Buf generates Go (connect-go) and Swift (connect-swift and swift-protobuf) code; commit generated files and check regeneration produces no diff, `buf lint`, and `buf breaking` in CI.
 
 Preserve the `shiori.sock` read-only and `ui.sock` UI permission boundary, same-UID peer credential verification, and inherited socketpair connections. Swift on macOS must support HTTP over Unix domain sockets. Register the local-only management service only in the Unix listener's service registry; the HTTPS listener must use a separate registry that cannot register it. Prototype these boundaries, including socketpair and peer credentials, before migration.
+
+### Listener and service boundaries
+
+| Listener | Services and access |
+| --- | --- |
+| `shiori.sock` | Same-UID read-only methods and explicit notification exceptions; no general UI or management operations. |
+| `ui.sock` / inherited socketpair | Same-UID UI and local management methods. |
+| HTTPS | PairingService code exchange; authenticated ObservationService and HistorySyncService reads at Read-only; SessionService methods at their listed scopes; FileService preview at Execute. Local management and local-only methods are denied. |
+
+The [migration inventory](#json-rpc-migration-inventory) gives method-level registrations. SessionService mixes remote and local-only methods: enforce HTTPS access per method, never by service alone. Test rejection of both unregistered and local-only methods over HTTPS, and UI and management operations over `shiori.sock` (preserving notification exceptions).
 
 HTTPS uses TLS 1.3, CA SPKI pinning and rejects redirects. An interceptor enforces an explicit RPC-to-scope mapping and denies unlisted methods. Revocation or scope reduction cancels that device's active streams. Change notifications and large history batches use server streaming. File previews return protobuf bytes and retain existing size, extension, directory and symlink restrictions. Clients do not automatically retry after sending a request.
 
@@ -52,7 +76,7 @@ The table is exhaustive for the UI, named socket and HTTPS registries in `intern
 | `threads.previewFile` | FileService/PreviewFile | H; Execute |
 | `devices.unregister` | PairingService/UnregisterSelf | H; any paired device, self only |
 
-Pairing's existing `/pair` HTTP endpoint becomes PairingService/RequestPairing and is available without a device token only with a valid pairing code; `/health` becomes an unauthenticated health endpoint. The separate per-run `run.stop`, `run.steer`, and `permission.answer` sockets are internal worker protocols, not UI/HTTPS registrations: migrate them to internal local-only RPCs with the same ownership and lifetime, or retain them explicitly until their independent removal is verified. The migration test enumerates the source registries and compares them against this table, exercises each replacement and its listener/scope denial, and verifies no legacy listener remains.
+Pairing's existing `/pair` HTTP endpoint becomes PairingService/RequestPairing and is available without a device token only with a valid pairing code; `/health` requires a paired device Bearer token with at least Read-only scope. The separate per-run `run.stop`, `run.steer`, and `permission.answer` sockets are internal worker protocols, not UI/HTTPS registrations: migrate them to internal local-only RPCs with the same ownership and lifetime, or retain them explicitly until their independent removal is verified. The migration test enumerates the source registries and compares them against this table, exercises each replacement and its listener/scope denial, and verifies no legacy listener remains.
 
 ## 1. Share history
 
@@ -63,6 +87,19 @@ Pairing's existing `/pair` HTTP endpoint becomes PairingService/RequestPairing a
 | CRDT | Can merge some concurrent edits offline | Adds schema, merge and tombstone complexity; does not resolve competing provider execution or filesystem side effects. Unnecessary with one owner per thread. |
 | Git | Auditable snapshots and familiar transport | Concurrent commits, merges, large histories and frequent batches make continuous replication cumbersome. Useful for explicit backups, not the live protocol. |
 | A shared mutable database or one shared append file | Familiar single-store interface | Cross-host locks and partial writes are unreliable across hosts; conflicting writers can corrupt or overwrite state. Do not use. |
+
+### Synchronization stop conditions
+
+| Condition | Behavior |
+| --- | --- |
+| Gap in a sequence | Wait for the missing batch; do not advance that sequence. |
+| Different hashes for the same owner and sequence | Report a conflict; do not overwrite or merge. |
+| Invalid batch, unsupported schema or state transition | Stop replay and sync of the affected namespace; report the error. |
+| Batch exceeds 256 MiB | Stop the namespace and follow the recovery procedure below. |
+| Peer has a sequence missing from the puller's own namespace | Stop that namespace; diagnose missing local data or duplicate identity, never import it automatically. |
+| Damaged local history | Block local writes until repaired. |
+
+See [receiving batches](#receiving-batches) and [manifest comparison](#manifest-comparison) for validation and recovery.
 
 ### Gateway-based replication
 
@@ -127,19 +164,21 @@ The operator chooses a scope when approving a device, and can lower or revoke it
 
 | Scope | Allowed | Not allowed |
 | --- | --- | --- |
-| Read-only | Pull shared history (manifest and batches); view status, providers, models, projects, thread lists and details; wait for change notifications | Anything that changes state on the target; reading project file contents |
-| Execute (recommended default) | Everything in Read-only, plus previewing project files, creating and saving drafts, sending, queuing messages, stopping, and archiving threads, including existing threads started locally or on another device, only in projects on the target's allowlist and subject to the target's permission rules | Answering approval requests from the remote side; projects outside the allowlist |
+| Read-only | Pull shared history (manifest and batches); view health, status, providers, models, projects, thread lists and details; wait for change notifications | Anything that changes state on the target; reading project file contents |
+| Execute (recommended default) | Everything in Read-only, plus accepting and querying handoff packages, previewing project files, creating and saving drafts, sending, queuing messages, stopping, and archiving threads, including existing threads started locally or on another device, only in projects on the target's allowlist and subject to the target's permission rules | Answering approval requests from the remote side; projects outside the allowlist |
 | Full | Everything in Execute, plus answering supported approval requests (`answer`) from the remote device | Operations outside the remote method allowlist, including all administrative actions below |
 
 The interceptor enforces the following mapping for every remote RPC; unlisted methods are denied. PairingService alone accepts an unpaired request with a valid one-time code, and issues a token only after local approval.
 
 | Operation | Minimum scope |
 | --- | --- |
-| HistorySyncService manifest and batch stream; status, provider, model, project and thread reads; ObservationService change stream | Read-only |
+| HistorySyncService manifest and batch stream; `/health`; status, provider, model, project and thread reads; ObservationService change stream | Read-only |
 | FileService preview; session draft, send, enqueue, stop and archive | Execute, only for allowlisted projects |
+| SessionService AcceptHandoff and GetHandoffAcceptance | Execute, only for the allowlisted target project |
 | SessionService answerPermission | Full |
 | Unregister the calling device | Any paired device, only itself |
-| Pairing approval, scope and device administration, project registration, allowlist and permission changes, handoff and deletion | Local-only management service; unavailable over HTTPS |
+| Initiate handoff on the source; session deletion | Local-only SessionService methods; unavailable over HTTPS |
+| Pairing approval, scope and device administration, project registration, allowlist and permission changes | Local-only management service; unavailable over HTTPS |
 
 For every project-bound operation, the daemon checks the target project's allowlist membership, including preview, stop and archive of existing threads regardless of origin. It rejects and audits access outside the allowlist. Full inherits the same project restriction. Audit records omit tokens, codes and prompt bodies.
 
@@ -169,6 +208,14 @@ iOS reads display data from the daemon API, not history files. Define `ThreadRef
 
 This requires a new cross-machine package and target-side acceptance contract; existing local handoff records, transcript paths, and immediate-start semantics cannot simply be reused. The initial feature should support a new provider session with context, not transfer of the source thread's ownership. If target acceptance succeeds but its history has not synced, the source may temporarily show no child. Cancellation before send leaves a draft; cancellation after send is a target-side stop, not rollback of tool effects.
 
+### Remote handoff acceptance contract
+
+`SessionService/AcceptHandoff` accepts a reviewed immutable package, its stable handoff ID, target project ID and provider. `SessionService/GetHandoffAcceptance` takes the handoff ID and returns the acceptance state and, when complete, the child thread ID and draft generation. Both are HTTPS methods requiring Execute; the receiver checks the target project is registered and allowlisted on acceptance and on every query, and rejects and audits violations. The query returns no package contents. These methods are distinct from local-only `SessionService/Handoff`, which initiates the operation on the source.
+
+Acceptance creates a draft only, before explicit send. Bind the handoff ID to a canonical digest of all package and target parameters and a reserved child ID in durable target-local state, atomically with draft creation. Serialize acceptance by handoff ID. A repeated ID with the same digest returns the same result; a different digest is rejected without changing state. Persist an acceptance intent and use the reserved child ID and handoff ID to publish exactly one child-owned history event. Do not report acceptance as complete or permit the draft to be sent until that event is durable. If a crash occurs between draft creation and event publication, recovery resumes the intent, checks for the existing event before publishing, and completes it without creating another draft or event. Queries report pending during recovery; they never create a second child. The source history is unchanged. After an ambiguous response, query before a user-directed retry; send is separately authorized and generation-checked.
+
+Test identical and conflicting retries, concurrent requests, lost replies, crashes at each persistence boundary, recovery with an already published event, allowlist rejection on both methods, and explicit send only after completed acceptance.
+
 ### Provider continuation limits
 
 The current per-provider mechanisms are summarized in [provider interfaces](providers.md). IDs alone are not proof that provider state exists or is portable on another machine. Destination credentials, CLI versions, workspace paths, provider storage, and any service-side account restrictions must be checked independently. The following describes current Shiori calls, not a guarantee of cross-machine support:
@@ -185,12 +232,18 @@ Native cross-machine resume is a future opt-in capability only after each provid
 
 ## Implementation phases
 
-Phase 1 documented per-machine history and added `shiori doctor` diagnostics (merged in PR #14). Phase 2a implemented target selection, pairing/client storage and remote CLI on the existing gateway (merged in PR #15). Cross-OS deployment and verification remain.
+| Stage | Status |
+| --- | --- |
+| Phase 1: history diagnostics | Implemented. |
+| Phase 2a: remote CLI on the existing gateway | Implemented. |
+| Phase 2: cross-OS deployment and verification | Remaining; real two-machine verification is outstanding. |
+| ConnectRPC migration, history sync, receiver approval and device scopes | Not implemented; start with the transport prototype below. |
+| Phase 3 handoff and provider-specific resume research | Not implemented; follow transport migration. |
 
 1. **Prototype transport.** Verify on Go and iOS devices CA SPKI pinning, TLS 1.3, redirect rejection and stream cancellation. On macOS verify HTTP over UDS and inherited socketpair with concurrent RPCs; disconnect the UI and verify its child process exits and resources are cleaned up. Test rejection of a different peer UID and rejection of UI and administrative operations on shiori.sock, while preserving the notification exceptions.
-2. **Define protocol and authorization.** Add versioned proto, committed Go and Swift generation and CI checks; implement the deny-by-default scope interceptor and receiver-approved pairing. Discard old device credentials and require clean re-pairing. Verify stream cancellation on revocation and scope reduction and that local management cannot be registered on HTTPS.
-3. **Migrate existing methods.** Switch all methods in the migration inventory below to ConnectRPC, including change streaming and bytes previews. Preserve no automatic retry after send; test permission boundaries and project allowlist rejection and audit for existing threads.
+2. **Define protocol and authorization.** Add versioned proto, committed Go and Swift generation and CI checks; implement the deny-by-default scope interceptor and receiver-approved pairing. Discard old device credentials and require clean re-pairing. Verify stream cancellation on revocation and scope reduction and that local management cannot be registered on HTTPS. Test per-method HTTPS rejection for unregistered and local-only SessionService methods, and Bearer authentication and Read-only scope for `/health`.
+3. **Migrate existing methods.** Switch all methods in the migration inventory above to ConnectRPC, including change streaming and bytes previews. Preserve no automatic retry after send; test permission boundaries and project allowlist rejection and audit for existing threads.
 4. **Sync history.** Implement pull, paginated manifests, chunk validation, common-range conflict detection, locked validation and publish, and hub operation. Verify on real Mac and Linux machines, including large batches, interrupted streams, own namespaces, concurrent publication and offline recovery.
 5. **Remove legacy transport.** Remove JSON-RPC from both HTTPS and Unix sockets after clients have migrated; verify no legacy listener remains.
-6. **Phase 3: context handoff.** Implement reviewed packages, explicit send, durable idempotent child creation and additive shared provenance. Verify automatic parent-child link propagation to other machines and iOS, the reader-first rollout and old-reader rejection, conflicts, retries and crashes.
+6. **Phase 3: context handoff.** Implement reviewed packages, explicit send, durable idempotent child creation and additive shared provenance. Verify automatic parent-child link propagation to other machines and iOS, the reader-first rollout and old-reader rejection, conflicts, retries and crashes, including the acceptance contract tests above.
 7. **Provider-specific resume research.** Evaluate portability separately per provider and version; unsupported cases remain explicit context handoffs without silent fallback.
