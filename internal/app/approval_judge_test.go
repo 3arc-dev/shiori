@@ -167,3 +167,103 @@ func TestApprovalJudgeStaticAndProjectRemoval(t *testing.T) {
 		t.Fatal("deleted project accepted")
 	}
 }
+
+func approvalJudgeResponseFixture(t *testing.T) *approvalJudgeJob {
+	t.Helper()
+	engine, request := approvalJudgeFixture(t)
+	decision, job := engine.prepare(context.Background(), request, "11111111-1111-4111-8111-111111111111", 1, func() error { return nil })
+	if decision != GuardJudge {
+		t.Fatalf("prepare: %s", decision)
+	}
+	credential, err := engine.credentials.resolve(context.Background(), job.credential)
+	if err != nil {
+		t.Fatal(err)
+	}
+	job.identity = credential.Identity
+	job.allowed.Store(true)
+	return job
+}
+
+func TestApprovalJudgeResponseDeadlineAtTransition(t *testing.T) {
+	for _, cancelTurn := range []bool{false, true} {
+		t.Run(map[bool]string{false: "deadline", true: "cancellation"}[cancelTurn], func(t *testing.T) {
+			job := approvalJudgeResponseFixture(t)
+			var count atomic.Int32
+			entered := make(chan struct{})
+			release := make(chan struct{})
+			snapshot, err := job.engine.store.ReserveJudgeSnapshot(func() ([]byte, error) {
+				if count.Add(1) == 5 {
+					close(entered)
+					<-release
+				}
+				return []byte("fixture"), nil
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			job.snapshot = snapshot
+			job.deadline = time.Now().Add(500 * time.Millisecond)
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			result := make(chan error, 1)
+			go func() {
+				result <- job.transitionResponse(ctx, GuardJudge, func() error { t.Error("response committed after expiration"); return nil })
+			}()
+			select {
+			case <-entered:
+			case <-time.After(2 * time.Second):
+				close(release)
+				t.Fatal("transition did not start")
+			}
+			if cancelTurn {
+				cancel()
+			} else {
+				<-time.After(time.Until(job.deadline) + 10*time.Millisecond)
+			}
+			close(release)
+			select {
+			case err := <-result:
+				if err == nil {
+					t.Fatal("stale response accepted")
+				}
+			case <-time.After(2 * time.Second):
+				t.Fatal("transition did not finish")
+			}
+		})
+	}
+}
+
+func TestApprovalJudgeResponseSlowCredentialDoesNotBlock(t *testing.T) {
+	job := approvalJudgeResponseFixture(t)
+	started := make(chan struct{})
+	release := make(chan struct{})
+	done := make(chan struct{})
+	job.engine.credentials.managed = func(context.Context, string, string) (string, error) {
+		close(started)
+		<-release
+		close(done)
+		return "synthetic-key", nil
+	}
+	job.deadline = time.Now().Add(150 * time.Millisecond)
+	result := make(chan error, 1)
+	go func() {
+		result <- job.transitionResponse(context.Background(), GuardJudge, func() error { t.Error("late response committed"); return nil })
+	}()
+	select {
+	case <-started:
+	case <-time.After(2 * time.Second):
+		close(release)
+		t.Fatal("credential lookup did not start")
+	}
+	select {
+	case err := <-result:
+		if err == nil {
+			t.Fatal("slow credential accepted")
+		}
+	case <-time.After(2 * time.Second):
+		close(release)
+		t.Fatal("owner blocked by credential lookup")
+	}
+	close(release)
+	<-done
+}

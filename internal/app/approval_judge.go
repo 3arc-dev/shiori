@@ -231,10 +231,46 @@ func (j *approvalJudgeJob) launch(parent context.Context) (<-chan approvalJudgeC
 // transitionResponse rechecks immediately before an owner commits its response.
 // commit must be short and must not perform network I/O or reacquire state lock.
 func (j *approvalJudgeJob) transitionResponse(ctx context.Context, decision GuardDecision, commit func() error) error {
-	if commit == nil || decision != j.route || (decision != GuardStatic && decision != GuardJudge) || (decision == GuardJudge && (!j.allowed.Load() || !time.Now().Before(j.deadline))) || !j.valid(ctx, decision) {
-		return errors.New("approval state changed")
+	fail := errors.New("approval state changed")
+	if ctx == nil || commit == nil || decision != j.route || (decision != GuardStatic && decision != GuardJudge) {
+		return fail
 	}
-	return j.engine.store.JudgeTransition(j.snapshot, commit)
+	if decision == GuardJudge {
+		if !j.allowed.Load() || !time.Now().Before(j.deadline) {
+			return fail
+		}
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithDeadline(ctx, j.deadline)
+		defer cancel()
+		// A credential provider may ignore cancellation. Keep such lookups bounded
+		// and let the owner fall back as soon as the deadline or turn expires.
+		select {
+		case approvalJudgeAdmission <- struct{}{}:
+		default:
+			return fail
+		}
+		validated := make(chan bool, 1)
+		go func() {
+			defer func() { <-approvalJudgeAdmission }()
+			validated <- j.valid(ctx, decision)
+		}()
+		select {
+		case valid := <-validated:
+			if !valid {
+				return fail
+			}
+		case <-ctx.Done():
+			return fail
+		}
+	} else if !j.valid(ctx, decision) {
+		return fail
+	}
+	return j.engine.store.JudgeTransition(j.snapshot, func() error {
+		if ctx.Err() != nil || (decision == GuardJudge && !time.Now().Before(j.deadline)) {
+			return fail
+		}
+		return commit()
+	})
 }
 
 // enabledForThread preserves shell static-rule negotiation even when judge is
