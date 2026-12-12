@@ -222,7 +222,7 @@ func (c *commandLine) serve(args []string, inherited, daemon bool) (serveErr err
 		})
 		if daemon {
 			remoteMethods := socketapi.Methods{}
-			for _, name := range []string{"app.status", "providers.diagnostics", "threads.list", "projects.list", "ui.waitChanges"} {
+			for _, name := range []string{"app.status", "judgeStatus.get", "providers.diagnostics", "threads.list", "projects.list", "ui.waitChanges"} {
 				remoteMethods[name] = methods[name]
 			}
 			remoteMethods["threads.previewFile"] = c.mobileFilePreviewMethod()
@@ -799,6 +799,43 @@ func (c *commandLine) draftMethod(ui *app.UI, existing bool, remoteOnly ...bool)
 
 func (c *commandLine) uiMethods(ui *app.UI, warn func(error)) socketapi.Methods {
 	methods := c.readMethods(ui, warn)
+	judgeStatus := handle(func(_ context.Context, _ struct{}) (any, error) {
+		settings, err := readJudgeSettings(c.store)
+		if err != nil {
+			return nil, errors.New("Could not read judge status")
+		}
+		return struct {
+			Enabled   bool `json:"enabled"`
+			Available bool `json:"available"`
+		}{settings.Settings.Enabled, false}, nil
+	})
+	methods["judgeStatus.get"] = func(ctx context.Context, raw json.RawMessage) (any, *socketapi.Error) {
+		var params map[string]json.RawMessage
+		if err := json.Unmarshal(raw, &params); err != nil || params == nil || len(params) != 0 {
+			return nil, &socketapi.Error{Code: "invalid_params", Message: "Invalid params fields"}
+		}
+		return judgeStatus(ctx, raw)
+	}
+	methods["threads.approvalRecovery"] = handle(func(_ context.Context, p struct {
+		ID string `json:"id"`
+	}) (any, error) {
+		var result state.ApprovalRecovery
+		err := c.store.Read(func(tx *state.Tx) error { var err error; result, err = tx.ApprovalRecoveryForThread(p.ID); return err })
+		return result, err
+	})
+	methods["threads.resolveApprovalOutcome"] = handle(func(_ context.Context, p struct {
+		ID         string `json:"id"`
+		RunID      string `json:"runId"`
+		RequestID  string `json:"requestId"`
+		Generation uint64 `json:"generation"`
+	}) (any, error) {
+		err := c.store.Update(func(tx *state.Tx) error {
+			return tx.ResolveApprovalOutcome(p.ID, p.RunID, p.RequestID, p.Generation, time.Now())
+		})
+		return struct {
+			OK bool `json:"ok"`
+		}{err == nil}, err
+	})
 	methods["threads.createDraft"] = c.draftMethod(ui, false, false)
 	methods["threads.saveDraft"] = c.draftMethod(ui, true, false)
 	methods["threads.send"] = handle(func(_ context.Context, p threadParams) (any, error) {

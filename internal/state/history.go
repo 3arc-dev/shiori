@@ -500,6 +500,13 @@ func validEvent(e domain.Event) bool {
 			return true
 		}
 	case "permission":
+		// Model audit events must never be replayed as answerable requests.
+		if e["autoApprovedReason"] == "model" {
+			decision, ok := e["decision"].(string)
+			if e["autoApproved"] != true || !ok || decision == "" {
+				return false
+			}
+		}
 		options, ok := e["options"].([]any)
 		if !ok || !str("requestId") || !str("title") || (e["decision"] != nil && !str("decision")) {
 			return false

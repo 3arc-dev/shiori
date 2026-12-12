@@ -63,13 +63,14 @@ The table is exhaustive for the UI, named socket and HTTPS registries in `intern
 | `threads.createDraft`, `threads.saveDraft`, `threads.send`, `threads.enqueue`, `threads.stop`, `threads.archive` | SessionService/CreateDraft, SaveDraft, Send, Enqueue, Stop, Archive | U, H; Execute |
 | `threads.answerPermission` | SessionService/AnswerPermission | U, H; Full |
 | `threads.retryComputerUse`, `threads.resumeInterrupted`, `threads.dismissCrashRecovery` | SessionService/RetryComputerUse, ResumeInterrupted, DismissCrashRecovery | U; L |
+| `threads.approvalRecovery`, `threads.resolveApprovalOutcome` | LocalManagementService/GetApprovalRecovery, ResolveApprovalOutcome | U; L, individual explicit resolution only |
 | `threads.dequeue`, `threads.sendQueued`, `threads.steerQueued` | SessionService/Dequeue, SendQueued, SteerQueued | U; L |
 | `threads.handoff`, `threads.setPermissionMode`, `threads.setTitle`, `threads.unarchive`, `threads.delete` | SessionService/Handoff, SetPermissionMode, SetTitle, Unarchive, Delete | U; L |
 | `projects.add`, `projects.update`, `projects.remove` | LocalManagementService/AddProject, UpdateProject, RemoveProject | U; L |
 | `opencodeGo.key.get`, `opencodeGo.key.set` | LocalManagementService/GetOpenCodeGoKey, SetOpenCodeGoKey | U; L |
 | `approvalSettings.get`, `approvalSettings.set`, `approvalSettings.addExactCommands` | LocalManagementService/GetApprovalSettings, SetApprovalSettings, AddExactCommands | U; L |
 | `judgeSettings.get`, `judgeSettings.set`, `judgeKey.set`, `judgeKey.clear` | LocalManagementService/GetJudgeSettings, SetJudgeSettings, SetJudgeKey, ClearJudgeKey | U; L |
-| Proposed sanitized judge status | ObservationService/GetJudgeStatus | U, H; Read-only |
+| `judgeStatus.get` | ObservationService/GetJudgeStatus | U, H; Read-only, `enabled` and rollout availability only |
 | `defaultPermissionModes.get`, `defaultPermissionModes.set` | LocalManagementService/GetDefaultPermissionModes, SetDefaultPermissionModes | U; L |
 | `remoteProjects.get`, `remoteProjects.set` | LocalManagementService/GetRemoteProjects, SetRemoteProjects | U; L |
 | `mobileNotifications.get`, `mobileNotifications.set` | LocalManagementService/GetMobileNotifications, SetMobileNotifications | U; L |
@@ -79,6 +80,8 @@ The table is exhaustive for the UI, named socket and HTTPS registries in `intern
 | `devices.unregister` | PairingService/UnregisterSelf | H; any paired device, self only |
 
 Masked approval requests are initially deny/cancel only, enforced by the execution owner; no local reveal or confirmation RPC is registered. A future confirmation operation requires a separately designed local-only LocalManagementService RPC before it can be offered.
+
+Model audit fields are reader-first: deploy compatible history readers and mobile projections everywhere, verify sync and backups, then explicitly enable a future writer. Production does not write model audit events in this phase. After the first such event, incompatible readers and backups must not be used for downgrade or restore. Older permission events without audit fields remain valid. Unknown approval outcomes require an individual local decision; neither resume nor banner dismissal resolves them.
 
 Pairing's existing `/pair` HTTP endpoint becomes PairingService/RequestPairing and is available without a device token only with a valid pairing code; `/health` requires a paired device Bearer token with at least Read-only scope. The separate per-run `run.stop`, `run.steer`, and `permission.answer` sockets are internal worker protocols, not UI/HTTPS registrations: migrate them to internal local-only RPCs with the same ownership and lifetime, or retain them explicitly until their independent removal is verified. The migration test enumerates the source registries and compares them against this table, exercises each replacement and its listener/scope denial, and verifies no legacy listener remains.
 
