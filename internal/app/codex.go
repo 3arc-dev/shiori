@@ -41,7 +41,6 @@ type codexTurn struct {
 	judging         map[string]uint64
 	owner           *approvalOwner
 	shellApprovals  bool
-	approvedApps    map[computerApp]bool
 	approvals       approvalRules
 	session         *string
 	final           domain.Thread
@@ -60,8 +59,6 @@ type codexTurn struct {
 }
 
 const codexCommandApprovalMethod = "item/commandExecution/requestApproval"
-
-type computerApp struct{ server, bundleID string }
 
 func executeCodexAppServer(ctx context.Context, store *state.Store, started state.Started, job *uiRun, beforeFinish func()) (domain.Thread, error) {
 	t := &codexTurn{ctx: ctx, store: store, started: started, job: job, answers: make(chan permissionAnswer), remoteSteers: make(chan steerRequest), parser: provider.NewCodexAppServerParser(), buffer: newEventBuffer(), loopGuard: newCommandLoopGuard(0), pending: map[string]permissionRequest{}, judging: map[string]uint64{}, owner: newApprovalOwner(store, started)}
@@ -644,10 +641,6 @@ func (t *codexTurn) handle(m acpMessage) error {
 
 var codexBundleID = regexp.MustCompile(`^[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)+$`)
 
-func appKey(server, bundleID string) computerApp {
-	return computerApp{server, strings.ToLower(bundleID)}
-}
-
 func (t *codexTurn) isComputerPermission(params map[string]any) bool {
 	meta := object(params["_meta"])
 	app := str(object(meta["tool_params"])["app"])
@@ -679,16 +672,6 @@ func (t *codexTurn) shioriApprovalTool(params map[string]any) string {
 
 func (t *codexTurn) currentApprovalTurn(params map[string]any) bool {
 	return t.threadID != "" && params["threadId"] == t.threadID && t.activeTurnID != "" && params["turnId"] == t.activeTurnID
-}
-
-func (t *codexTurn) allowsMCPApproval(params map[string]any, server, tool string) bool {
-	if !t.approvals.mcp[MCPApprovalRule{Server: server, Tool: tool}] || !t.currentApprovalTurn(params) || !isEmptyToolApproval(params) {
-		return false
-	}
-	meta := object(params["_meta"])
-	return params["environmentId"] == nil && meta["connector_id"] == nil &&
-		(meta["codex_sensitive_action"] == nil || meta["codex_sensitive_action"] == false) &&
-		(meta["codex_requires_user_input"] == nil || meta["codex_requires_user_input"] == false)
 }
 
 func (t *codexTurn) shioriPermission(m acpMessage, tool string) error {

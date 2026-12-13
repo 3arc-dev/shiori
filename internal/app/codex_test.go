@@ -231,9 +231,6 @@ func TestCodexSubagentMCPRequiresApprovalForEachToolCall(t *testing.T) {
 	}
 	f.answer(t, "decline")
 	f.response(t, 0, "decline")
-	if len(f.turn.approvedApps) != 0 {
-		t.Fatal("shiori approval must not be reused")
-	}
 
 	request.ID = json.RawMessage("1")
 	meta := object(request.Params["_meta"])
@@ -402,9 +399,6 @@ func TestCodexReadSessionApproval(t *testing.T) {
 	}
 	f.answer(t, "decline")
 	f.response(t, 1, "decline")
-	if len(f.turn.approvedApps) != 0 {
-		t.Fatal("history approval must apply only to this call")
-	}
 	refJSON, err := json.Marshal(ref)
 	if err != nil {
 		t.Fatal(err)
@@ -421,7 +415,6 @@ func TestCodexReadSessionApproval(t *testing.T) {
 
 func TestCodexApprovalIsScopedToTurnServerAndBundle(t *testing.T) {
 	f := newCodexPermissionFixture(t)
-	f.turn.approvedApps = map[computerApp]bool{appKey("cua_repl", "dev.example.app"): true}
 	for _, tc := range []struct {
 		id        string
 		sensitive bool

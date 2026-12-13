@@ -209,7 +209,7 @@ func (s *Store) JudgeTransition(snapshot *JudgeSnapshot, transition func() error
 func (s *Store) WatchJudgeSnapshot(parent context.Context, snapshot *JudgeSnapshot, interval time.Duration) (context.Context, context.CancelFunc) {
 	ctx, cancel := context.WithCancel(parent)
 	if interval <= 0 {
-		interval = 50 * time.Millisecond
+		interval = 250 * time.Millisecond
 	}
 	go func() {
 		defer cancel()

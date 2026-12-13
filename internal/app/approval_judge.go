@@ -186,7 +186,7 @@ func (j *approvalJudgeJob) launch(parent context.Context) (<-chan approvalJudgeC
 		watched, stopCredentials := context.WithCancel(watched)
 		defer stopCredentials()
 		go func() {
-			ticker := time.NewTicker(50 * time.Millisecond)
+			ticker := time.NewTicker(250 * time.Millisecond)
 			defer ticker.Stop()
 			for {
 				select {
