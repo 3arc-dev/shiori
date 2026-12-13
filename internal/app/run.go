@@ -73,7 +73,7 @@ func executeJSONL(ctx context.Context, store *state.Store, started state.Started
 	}
 	switch started.Thread.Provider {
 	case "codex":
-		return executeCodexAppServer(ctx, store, started, job, beforeFinish)
+		return executeCodexAppServer(ctx, store, started, job, beforeFinish, warn)
 	case "agy":
 		if job != nil {
 			// The UI dispatches agy through executeACP. Reaching this branch indicates a dispatch error.

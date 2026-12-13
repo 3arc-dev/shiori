@@ -63,7 +63,7 @@ const codexCommandApprovalMethod = "item/commandExecution/requestApproval"
 
 type computerApp struct{ server, bundleID string }
 
-func executeCodexAppServer(ctx context.Context, store *state.Store, started state.Started, job *uiRun, beforeFinish func()) (domain.Thread, error) {
+func executeCodexAppServer(ctx context.Context, store *state.Store, started state.Started, job *uiRun, beforeFinish func(), warn func(error)) (domain.Thread, error) {
 	t := &codexTurn{ctx: ctx, store: store, started: started, job: job, answers: make(chan permissionAnswer), remoteSteers: make(chan steerRequest), parser: provider.NewCodexAppServerParser(), buffer: newEventBuffer(), loopGuard: newCommandLoopGuard(0), pending: map[string]permissionRequest{}, judging: map[string]uint64{}, owner: newApprovalOwner(store, started)}
 	if t.owner == nil {
 		return started.Thread, errors.New("approval owner unavailable")
@@ -201,12 +201,14 @@ func executeCodexAppServer(ctx context.Context, store *state.Store, started stat
 			cancel()
 			<-t.process.Done
 			if errors.Is(t.process.Err, runner.ErrReapUnconfirmed) {
-				return thread, fmt.Errorf("Codex turn/completed status=%q: %w", t.turnStatus, t.process.Err)
-			}
-			if runErr != nil && ctx.Err() == nil && t.process.Stderr != "" {
+				runErr = t.process.Err
+			} else if runErr != nil && ctx.Err() == nil && t.process.Stderr != "" {
 				runErr = fmt.Errorf("%w\n%s", runErr, stderrTail(t.process.Stderr))
 			}
 		}
+	}
+	if warn != nil && errors.Is(runErr, runner.ErrReapUnconfirmed) {
+		warn(fmt.Errorf("Codex cleanup failed for thread %s turn %s: %w", started.Thread.ID, started.Run.TurnID, runErr))
 	}
 	closePermissionSocket()
 	beforeFinish()
@@ -226,6 +228,15 @@ func (t *codexTurn) finish(runErr error) (domain.Thread, error) {
 	end := state.End{TurnID: t.started.Run.TurnID, Status: "completed"}
 	status := "idle"
 	switch {
+	case errors.Is(runErr, runner.ErrReapUnconfirmed):
+		message := "Shiori could not confirm that the Codex process exited."
+		if t.turnStatus == "completed" {
+			message = "Codex completed the turn, but Shiori could not confirm that the Codex process exited."
+		}
+		end.Status, status, end.ExitCode = "error", "error", 1
+		end.ErrorKind, end.Error = domain.ErrorKindInternal, &message
+		end.ReapUnconfirmed = true
+		t.add("codex-error", buildErrorEvent(domain.RunError{Kind: end.ErrorKind, Message: message}))
 	case t.ctx.Err() != nil:
 		end.Status, status, end.ExitCode = "stopped", "stopped", 1
 		end.ErrorKind = domain.ErrorKindCanceled

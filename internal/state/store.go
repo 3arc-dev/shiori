@@ -986,6 +986,11 @@ func (tx *Tx) Delete(id string, now time.Time) error {
 	if h.thread.Running() {
 		return domain.ErrConflict
 	}
+	if run, err := tx.run(id); err != nil {
+		return err
+	} else if run != nil && !run.Reaped {
+		return domain.ErrConflict
+	}
 	if h.thread.ID != "" {
 		if err := tx.append(id, domain.Timestamp(now), change{Kind: "delete"}); err != nil {
 			return err

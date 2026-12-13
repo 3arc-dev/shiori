@@ -344,10 +344,12 @@ func (tx *Tx) SaveRunOutput(id, runID string, events []Event, session, title *st
 			return domain.ErrConflict
 		}
 		activeRecovery, _ = tx.crashRecovery(id)
-		// The provider has returned or the child has been reaped.
-		r.Reaped = true
-		if err := writeJSON(tx.runPath(id), r, false); err != nil {
-			return err
+		if !end.ReapUnconfirmed {
+			// The provider has returned or the child has been reaped.
+			r.Reaped = true
+			if err := writeJSON(tx.runPath(id), r, false); err != nil {
+				return err
+			}
 		}
 		changes = append(changes, change{Kind: "finish", Finish: end})
 	}
@@ -407,6 +409,16 @@ func (tx *Tx) projectCompletion(id string, r Run) error {
 		return tx.queueSubagentResult(event, h.thread.Turns[len(h.thread.Turns)-1])
 	}); err != nil {
 		return err
+	}
+	if !r.Reaped {
+		// Retain the run until orphan recovery confirms the process is gone.
+		path := tx.childPath(r)
+		if r.ChildID != "" {
+			path = tx.acpPath(r.ChildID)
+		}
+		if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
 	}
 	if err := removeFile(tx.childPath(r)); err != nil {
 		return err

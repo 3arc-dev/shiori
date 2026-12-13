@@ -275,6 +275,63 @@ func TestCodexStopClearsPendingSubagentPermission(t *testing.T) {
 	}
 }
 
+func TestCodexCleanupFailureSavesAnswerAndBlocksAnotherRun(t *testing.T) {
+	f := newCodexPermissionFixture(t)
+	run := f.turn.started.Run
+	child := run.Owner
+	child.PID, child.PGID = 900001, 900001 // An identity for the fixture, never signaled.
+	now := time.Now()
+	if err := f.store.Update(func(tx *state.Tx) error {
+		return tx.Attach(f.thread, run.ID, child)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	f.turn.turnStatus = "completed"
+	f.turn.add("answer", domain.Event{"type": "text", "text": "Final answer"})
+	saved, err := f.turn.finish(runner.ErrReapUnconfirmed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	turn := saved.Turns[0]
+	if saved.Status != "error" || turn.ErrorKind != domain.ErrorKindInternal ||
+		!strings.Contains(turn.Error, "Codex completed the turn") || !slices.ContainsFunc(turn.Events, func(event domain.Event) bool {
+		return event["type"] == "text" && event["text"] == "Final answer"
+	}) {
+		t.Fatalf("expected a cleanup error and the answer, got %+v", turn)
+	}
+	childPath := filepath.Join(f.store.Root(), "local", "children", run.ID+".json")
+	reopened, err := state.Open(f.store.Root())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var generation uint64
+	if err := reopened.Update(func(tx *state.Tx) error {
+		if err := tx.Recover(now); err != nil {
+			return err
+		}
+		if err := tx.Delete(f.thread, now); !errors.Is(err, domain.ErrConflict) {
+			t.Fatalf("delete before cleanup: %v", err)
+		}
+		_, gen, err := tx.SaveDraft(state.DraftInput{ID: f.thread, Cwd: f.store.Root(), Draft: domain.Draft{Provider: "codex", Prompt: "Next"}}, now)
+		generation = gen
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := StartCLI(reopened, f.thread, generation); err == nil {
+		t.Fatal("a new run started before cleanup was confirmed")
+	}
+	if err := os.Remove(childPath); err != nil {
+		t.Fatalf("the child record must survive until orphan recovery removes it: %v", err)
+	}
+	if err := reopened.Update(func(tx *state.Tx) error { return tx.Recover(now) }); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := StartCLI(reopened, f.thread, generation); err != nil {
+		t.Fatalf("could not start after cleanup was confirmed: %v", err)
+	}
+}
+
 type codexPermissionFixture struct {
 	turn    *codexTurn
 	store   *state.Store

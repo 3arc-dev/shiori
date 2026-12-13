@@ -44,6 +44,9 @@ type End struct {
 	Error     *string          `json:"error"`
 	ErrorKind domain.ErrorKind `json:"errorKind,omitempty"`
 	ResetAt   string           `json:"resetAt,omitempty"`
+
+	// ReapUnconfirmed applies only to local run cleanup.
+	ReapUnconfirmed bool `json:"-"`
 }
 
 type change struct {
