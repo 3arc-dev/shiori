@@ -8,6 +8,7 @@ public enum ProviderKind: String, Codable, CaseIterable, Sendable, Identifiable 
     case cursor
 
     public var id: String { rawValue }
+    public var displayName: String { self == .cursor ? "Grok Build" : rawValue }
 
     /// Providers that are temporarily disabled. Empty by default since Antigravity updated section 6 of its additional terms.
     /// To disable a provider, also update internal/domain in the Go core and src/types.ts. See the README.

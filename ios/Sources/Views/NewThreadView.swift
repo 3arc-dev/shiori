@@ -35,7 +35,7 @@ struct NewThreadView: View {
                     model = store.lastModel(for: next)
                     store.recordModelSelection(provider: next, model: model)
                 })) {
-                    ForEach(ProviderKind.allCases.filter { !$0.isDisabled }) { Text($0.rawValue).tag($0) }
+                    ForEach(ProviderKind.allCases.filter { !$0.isDisabled }) { Text($0.displayName).tag($0) }
                 }
                 Picker("Model", selection: Binding(get: { selectedModel ?? "" }, set: { next in
                     model = next

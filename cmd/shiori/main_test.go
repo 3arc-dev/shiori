@@ -538,7 +538,7 @@ func TestCLICursorPermissionModeAndRejectedTools(t *testing.T) {
 		{"denied", "error"}, {"", "completed"}, {"answer", "completed"}, {"other-tool", "completed"},
 	} {
 		t.Run(tc.scenario, func(t *testing.T) {
-			cmd := f.command("run", "--provider", "cursor", "--permission-mode", "cursor_plan", "--json", "test")
+			cmd := f.command("run", "--provider", "grok", "--permission-mode", "cursor_plan", "--json", "test")
 			cmd.Env = append(cmd.Env, "SHIORI_TEST_CURSOR_REJECTION="+tc.scenario)
 			var stderr bytes.Buffer
 			cmd.Stderr = &stderr
@@ -551,7 +551,7 @@ func TestCLICursorPermissionModeAndRejectedTools(t *testing.T) {
 				t.Fatal(err)
 			}
 			turn := thread.Turns[len(thread.Turns)-1]
-			if thread.PermissionMode != "cursor_plan" || turn.Status != tc.status {
+			if thread.Provider != "cursor" || thread.PermissionMode != "cursor_plan" || turn.Status != tc.status {
 				t.Fatalf("thread = %+v, turn = %+v", thread, turn)
 			}
 			if tc.status == "error" && (turn.ErrorKind != domain.ErrorKindSandbox || !strings.Contains(stderr.String(), "permission denied")) {

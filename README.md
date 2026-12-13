@@ -6,7 +6,7 @@ Built by a programmer who has spent 20 years writing code and still loves Vim. U
 
 **Status: alpha.** Commands, on-disk state, and the apps may change incompatibly before a stable release. There are no version tags yet. Pin a commit if you need a fixed snapshot.
 
-- **One place for your sessions.** Run Codex, Claude Code, Cursor, Pi, or Antigravity, revisit their logs, and hand work off to a different agent.
+- **One place for your sessions.** Run Codex, Claude Code, Grok Build, Pi, or Antigravity, revisit their logs, and hand work off to a different agent.
 - **Scriptable from day one.** Bots can create drafts, run agents, wait for results, and read JSON. Runs started by the CLI appear in the Mac app with their logs when both use the same state directory.
 - **Local by default.** Shiori stores session history on your machine and has no Shiori cloud service or telemetry. It integrates with agent CLIs and supported interfaces such as ACP. The selected agent can communicate with its provider, and configured notifications send data to the destination you choose. [Privacy and network access](docs/privacy.md)
 
@@ -67,7 +67,7 @@ mise exec -- go build -o shiori ./cmd/shiori
 ./shiori doctor
 ```
 
-`draft` and `run` accept `--permission-mode MODE` using the same provider-specific names as the app. Omit it to retain the provider default or the existing thread setting. Cursor modes are `inherit`, `cursor_ask`, `cursor_plan`, `cursor_sandbox`, and `cursor_force`. `shiori --help` lists the commands and options. The [CLI reference](docs/cli.md) explains behavior, defaults, and examples.
+`draft` and `run` accept `--permission-mode MODE` using the same provider-specific names as the app. Omit it to retain the provider default or the existing thread setting. Use `--provider grok` for Grok Build (formerly Cursor). Shiori uses the existing `cursor-agent` or `agent` CLI and keeps `cursor` as the provider ID for saved sessions and scripts. Grok Build modes are `inherit`, `cursor_ask`, `cursor_plan`, `cursor_sandbox`, and `cursor_force`. `shiori --help` lists the commands and options. The [CLI reference](docs/cli.md) explains behavior, defaults, and examples.
 
 `shiori doctor` reports the executable paths and versions used for supported providers. It checks the daemon's environment when the daemon is running; otherwise it identifies the results as local to the CLI's environment. Use `shiori doctor --json` for structured output, or inspect and refresh the same information in the Mac app's settings.
 

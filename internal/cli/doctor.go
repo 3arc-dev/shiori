@@ -53,7 +53,11 @@ func (c *commandLine) doctor(args []string) error {
 		return err
 	}
 	for _, p := range report.Providers {
-		if _, err = fmt.Fprintf(c.out, "\n%s\n", p.Provider); err != nil {
+		name := p.Provider
+		if name == "cursor" {
+			name = "Grok Build (cursor)"
+		}
+		if _, err = fmt.Fprintf(c.out, "\n%s\n", name); err != nil {
 			return err
 		}
 		if p.Path != "" {

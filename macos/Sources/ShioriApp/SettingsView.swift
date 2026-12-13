@@ -182,7 +182,7 @@ struct SettingsView: View {
                     .foregroundStyle(.secondary)
                 ForEach(providerDiagnostics.providers) { diagnostic in
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(diagnostic.provider).fontWeight(.semibold)
+                        Text(ProviderKind(rawValue: diagnostic.provider)?.displayName ?? diagnostic.provider).fontWeight(.semibold)
                         if let path = diagnostic.path, !path.isEmpty {
                             Text(path).textSelection(.enabled)
                             if let resolved = diagnostic.displayResolvedPath {
@@ -338,7 +338,7 @@ struct SettingsView: View {
         Section {
             if defaultModesLoaded {
                 ForEach(ProviderKind.allCases.filter { !$0.isDisabled }) { provider in
-                    Picker(provider.rawValue, selection: Binding(
+                    Picker(provider.displayName, selection: Binding(
                         get: {
                             PermissionMode.defaultMode(for: provider, defaults: defaultPermissionModes)
                         },

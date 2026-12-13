@@ -14,7 +14,7 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// CursorBin resolves the Cursor CLI executable path.
+// CursorBin resolves the Grok Build CLI executable path.
 func CursorBin() string {
 	if value := os.Getenv("SHIORI_CURSOR_BIN"); value != "" {
 		return value
@@ -836,7 +836,7 @@ func (p *Parser) parseCursor(value map[string]any, line string) Result {
 		if isError {
 			message := firstText(value, "result", "error", "message")
 			if message == "" {
-				message = "Cursor reported an error"
+				message = "Grok Build reported an error"
 			}
 			result.Events = append(result.Events, single("error", "message", message)...)
 		} else if !p.cursorEmittedText {
@@ -850,7 +850,7 @@ func (p *Parser) parseCursor(value map[string]any, line string) Result {
 	case "error":
 		message := firstText(value, "message", "error")
 		if message == "" {
-			message = stringOr(record(value["error"])["message"], "Cursor reported an error")
+			message = stringOr(record(value["error"])["message"], "Grok Build reported an error")
 		}
 		result.Events = single("error", "message", message)
 		return result

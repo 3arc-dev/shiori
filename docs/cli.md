@@ -59,17 +59,17 @@ shiori doctor
 shiori doctor --json
 ```
 
-The report covers Codex, Cursor, Pi, Antigravity, and Claude. It shows each executable path, its resolved path when available, its version, and any reason the executable or version could not be obtained. When the daemon is running, the report uses the daemon's environment and provider resolution settings, which can differ from the current shell's `PATH`. When the daemon is stopped, the report identifies its results as local and uses the CLI's environment instead. The Mac app's settings also show this information and offer a refresh button. The CLI also reports the local machine ID, replayed history sequences, gaps and damaged or unexpected files, with recovery guidance, and missing or ambiguous project mappings for remote threads. History inspection is read-only. Duplicate identities without observable conflicts cannot be reliably detected.
+The report covers Codex, Grok Build, Pi, Antigravity, and Claude. It shows each executable path, its resolved path when available, its version, and any reason the executable or version could not be obtained. When the daemon is running, the report uses the daemon's environment and provider resolution settings, which can differ from the current shell's `PATH`. When the daemon is stopped, the report identifies its results as local and uses the CLI's environment instead. The Mac app's settings also show this information and offer a refresh button. The CLI also reports the local machine ID, replayed history sequences, gaps and damaged or unexpected files, with recovery guidance, and missing or ambiguous project mappings for remote threads. History inspection is read-only. Duplicate identities without observable conflicts cannot be reliably detected.
 
 ## Run and draft options
 
 - `--project NAME_OR_ID` uses the registered working directory and additional directories.
-- `--provider codex|pi|agy|claude|cursor` selects the provider. A resumed thread supplies the provider when the option is omitted.
+- `--provider codex|pi|agy|claude|grok|cursor` selects the provider. Both `grok` and `cursor` select Grok Build. JSON and saved threads use `cursor`. A resumed thread supplies the provider when the option is omitted.
 - `--model MODEL` selects the model. Pi uses `provider/model`. Codex and Claude use their CLI default when no model is set. A resumed thread retains its saved model selection.
 - `--effort low|medium|high|xhigh|max` sets reasoning effort where supported. Codex maps `max` to `xhigh`.
 - `--fast` and `--no-fast` set Codex Fast mode.
 - `--permission-mode MODE` selects the same mode as the Mac app. Omit it to keep the provider default for a new thread or the saved mode for an existing thread. `inherit` uses the provider's own settings. The other modes are:
-  - Cursor: `cursor_ask` (ask mode), `cursor_plan` (plan mode), `cursor_sandbox` (force with sandbox enabled), `cursor_force` (force).
+  - Grok Build: `cursor_ask` (ask mode), `cursor_plan` (plan mode), `cursor_sandbox` (force with sandbox enabled), `cursor_force` (force).
   - Codex: `sandbox_read_only`, `sandbox_workspace_write`, `sandbox_danger_full_access`.
   - Pi: `tools_read_only`.
   - Claude: `claude_plan`, `claude_accept_edits`, `claude_auto`, `claude_dont_ask`, `claude_bypass`.
@@ -77,7 +77,7 @@ The report covers Codex, Cursor, Pi, Antigravity, and Claude. It shows each exec
 - `--cwd DIR` sets the working directory. Repeat `--additional-dir DIR` or `--add-dir DIR` to include additional directories.
 - `--thread ID` continues an existing thread or saves a draft for it.
 
-Omit the prompt or use `-` to read it from stdin. Codex, Pi, Claude, and Cursor runs use their provider CLI. Antigravity uses ACP, including when launched from the terminal.
+Omit the prompt or use `-` to read it from stdin. Codex, Pi, Claude, and Grok Build runs use their provider CLI. Antigravity uses ACP, including when launched from the terminal.
 
 `run` also accepts:
 
@@ -90,7 +90,7 @@ Omit the prompt or use `-` to read it from stdin. Codex, Pi, Claude, and Cursor 
 
 Successful foreground runs return exit code 0. Without `--json`, the last reply goes to stdout and the thread ID to stderr. Failure, cancellation, or timeout returns a nonzero exit code. Use `--json` for structured state, including error information. During a wait, a heartbeat goes to stderr every 15 seconds by default. Set `SHIORI_HEARTBEAT_MS` to change the interval or to `0` to suppress it. Completion records are appended to `events/completions.jsonl` under the state directory.
 
-A Cursor run is recorded as a sandbox error when it reports a rejected tool, no other tool result, and no answer. A rejection alongside an answer or another tool result does not by itself determine the outcome.
+A Grok Build run is recorded as a sandbox error when it reports a rejected tool, no other tool result, and no answer. A rejection alongside an answer or another tool result does not by itself determine the outcome.
 
 For an Antigravity or Codex approval, use `shiori show ID --json` or the current webhook to find the pending request and its option IDs. Pass the chosen option to `shiori answer ID REQUEST_ID OPTION_ID`. Request and option IDs are fresh for each request; automation must not use fixed values such as `accept` or `decline`. Unrecognized commands, including pipelines, conditional chains and wrappers, are masked: they cannot be approved, only denied, and they are cancelled when no denial option exists. See [permissions](configuration.md#permissions) for the optional Codex Computer Use environment setting.
 
@@ -106,7 +106,7 @@ shiori handoff '#a3' --provider claude --model opus --effort high \
 ```
 
 - `--turns N` selects 1–50 recent turns. The default is 5. The package is limited to 128 KiB.
-- Set `--effort` for Codex, Pi, or Claude. For Cursor and Antigravity it is optional.
+- Set `--effort` for Codex, Pi, or Claude. For Grok Build and Antigravity it is optional.
 - Repeating a completed handoff reuses the existing result. Use `--new` to create another child or `--cancel` to clear an in-progress handoff before retrying.
 - The receiving session starts immediately. Handoff records and transcript files stay under `local/handoffs/` on the initiating machine.
 
@@ -133,4 +133,4 @@ The follow-up result is queued for the parent. For the current turn of the child
 
 ## Local MCP
 
-The local `shiori` MCP server exposes `read_session`, `spawn_subsession`, `wait_subsessions`, and `create_draft` to supported providers. `read_session` can read another thread by its full or short ID, including in plan or read-only modes. Draft creation is disabled in those modes. A subsession cannot launch another subsession. Pi needs a version with `registerMcpServer`, and Cursor uses its regular MCP permission settings.
+The local `shiori` MCP server exposes `read_session`, `spawn_subsession`, `wait_subsessions`, and `create_draft` to supported providers. `read_session` can read another thread by its full or short ID, including in plan or read-only modes. Draft creation is disabled in those modes. A subsession cannot launch another subsession. Pi needs a version with `registerMcpServer`, and Grok Build uses its regular MCP permission settings.

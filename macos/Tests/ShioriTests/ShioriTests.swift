@@ -691,6 +691,8 @@ final class ShioriTests: XCTestCase {
         XCTAssertTrue(claudeCaps.supportsPermissionMode)
         XCTAssertEqual(claudeCaps.availableEfforts, EffortLevel.allCases)
 
+        XCTAssertEqual(ProviderKind.cursor.displayName, "Grok Build")
+        XCTAssertEqual(ProviderKind.cursor.rawValue, "cursor")
         let cursorCaps = providerUICapabilities(for: .cursor, selectedModelOrBase: "auto", catalog: catalog)
         XCTAssertFalse(cursorCaps.supportsFast)
         XCTAssertTrue(cursorCaps.supportsPermissionMode)

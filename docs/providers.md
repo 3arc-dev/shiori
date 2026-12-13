@@ -66,13 +66,13 @@ The base command is `claude -p --output-format stream-json --verbose --include-p
 
 Shiori passes an inline `--mcp-config` and an `--allowedTools` list for its MCP tools. `create_draft` is included only when the permission mode allows it. Headless execution has no Shiori approval response channel.
 
-## Cursor (`cursor`)
+## Grok Build (`cursor`)
 
 The base command is `cursor-agent -p --output-format stream-json --stream-partial-output --trust --workspace CWD`, with optional `--model`, repeated `--add-dir`, and `--resume`. Without an override, Shiori searches `cursor-agent` on `PATH`, executable `~/.local/bin/cursor-agent` and `~/.local/bin/agent`, then `agent` on `PATH`. Temporary JPEG image paths are listed in the stdin prompt and their parent directories are added with `--add-dir`.
 
-The stream parser converts assistant and thinking output, tool calls, results and errors. If Cursor rejects a tool and produces neither another tool result nor answer text, Shiori reports an error. `inherit` adds no permission flag; `cursor_ask` maps to `--mode ask`, `cursor_plan` to `--mode plan`, `cursor_sandbox` to `--force --sandbox enabled`, and `cursor_force` to `--force`.
+The stream parser converts assistant and thinking output, tool calls, results and errors. If Grok Build rejects a tool and produces neither another tool result nor answer text, Shiori reports an error. `inherit` adds no permission flag; `cursor_ask` maps to `--mode ask`, `cursor_plan` to `--mode plan`, `cursor_sandbox` to `--force --sandbox enabled`, and `cursor_force` to `--force`.
 
-Shiori supplies its MCP server using a temporary plugin directory and `--plugin-dir`. Cursor authentication in a daemon may differ from an interactive shell; see [Daemon environment](configuration.md#daemon-environment).
+Shiori supplies its MCP server using a temporary plugin directory and `--plugin-dir`. Grok Build authentication in a daemon may differ from an interactive shell; see [Daemon environment](configuration.md#daemon-environment).
 
 ## Pi (`pi`)
 
@@ -82,4 +82,4 @@ Pi message updates and tool execution records become text and tool events; error
 
 ## Quotas
 
-The bundled quota reader is separate from the execution transports. Codex quota uses `codex app-server` and `account/rateLimits/read`, falling back to the most recent saved session quota if the live read fails. The agy reader checks its version (at least 1.1.11) and runs `agy -p /usage --output-format json`. Cursor uses the optional Grok Bot cache; the bundled reader does not make an authenticated Cursor dashboard request. OpenCode Go quota uses its configured key, environment key, or OpenCode CLI credentials, in that order, and calls the usage endpoint. Pi handles model discovery and execution authentication separately; the OpenCode Go quota is not a general Pi quota. See [Quota display](configuration.md#quota-display) and [`internal/app/ai-quota.rb`](../internal/app/ai-quota.rb).
+The bundled quota reader is separate from the execution transports. Codex quota uses `codex app-server` and `account/rateLimits/read`, falling back to the most recent saved session quota if the live read fails. The agy reader checks its version (at least 1.1.11) and runs `agy -p /usage --output-format json`. Grok Build uses the optional Grok Bot cache; the bundled reader does not make an authenticated Grok Build dashboard request. OpenCode Go quota uses its configured key, environment key, or OpenCode CLI credentials, in that order, and calls the usage endpoint. Pi handles model discovery and execution authentication separately; the OpenCode Go quota is not a general Pi quota. See [Quota display](configuration.md#quota-display) and [`internal/app/ai-quota.rb`](../internal/app/ai-quota.rb).

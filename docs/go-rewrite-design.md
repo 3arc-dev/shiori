@@ -4,7 +4,7 @@
 >
 > - There is no Linux GTK app and no `cmd/shiori-gtk` target. See [linux/README.md](../linux/README.md).
 > - `shiori run` can launch Antigravity over ACP from the terminal (`ExecuteACPCLI`). It does not only save a draft.
-> - Providers include Claude Code and Cursor, not only Codex, Pi, and Antigravity. See [configuration](configuration.md#providers).
+> - Providers include Claude Code and Grok Build, not only Codex, Pi, and Antigravity. See [configuration](configuration.md#providers).
 > - A new draft defaults to permission mode `inherit`, not `read_only`.
 > - `shiori draft` prints `shiori://thread/<id>` for every provider. A foreground `shiori run` prints the reply, not that URL.
 

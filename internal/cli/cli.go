@@ -28,18 +28,18 @@ shiori projects add [--name NAME] [--cwd DIR] [--repo-key KEY]
 shiori projects update NAME|ID [--name NAME] [--cwd DIR] [--repo-key KEY]
                   [--additional-dir DIR | --add-dir DIR]... [--clear-add-dirs] [--json]
 shiori projects remove NAME|ID [--json]
-shiori draft [--project NAME|ID] [--provider codex|pi|agy|claude|cursor]
+shiori draft [--project NAME|ID] [--provider codex|pi|agy|claude|grok|cursor]
              [--model MODEL] [--effort low|medium|high|xhigh|max] [--fast | --no-fast]
              [--permission-mode MODE] [--cwd DIR] [--thread ID] [--additional-dir DIR | --add-dir DIR]... "prompt"
-shiori run [--project NAME|ID] [--provider codex|pi|agy|claude|cursor]
+shiori run [--project NAME|ID] [--provider codex|pi|agy|claude|grok|cursor]
            [--model MODEL] [--effort low|medium|high|xhigh|max] [--fast | --no-fast]
            [--permission-mode MODE] [--cwd DIR] [--thread ID] [--additional-dir DIR | --add-dir DIR]...
            [--json] [--background | -b] [--notify] [--notify-webhook URL]
            [--on-done COMMAND] "prompt"
-shiori handoff <ID> --provider codex|pi|agy|claude|cursor --model MODEL
+shiori handoff <ID> --provider codex|pi|agy|claude|grok|cursor --model MODEL
                [--effort low|medium|high|xhigh|max] [--fast | --no-fast] [--no-memo]
                [--turns N] [--new] [--cancel] [--json] "next instruction"
-shiori subsession spawn --parent <ID> [--provider codex|pi|agy|claude|cursor]
+shiori subsession spawn --parent <ID> [--provider codex|pi|agy|claude|grok|cursor]
                         [--model MODEL] [--effort low|medium|high|xhigh|max]
                         [--title TITLE] [--request-id ID] [--json] "prompt"
 shiori subsession wait <ID>... [--timeout SECONDS] [--json]
@@ -65,6 +65,7 @@ shiori --help | -h | help
 Use "-" or omit the prompt to read from standard input.
 Value options accept "--name value" and "--name=value". "--" ends option parsing.
 Repeat --additional-dir or its alias --add-dir to include more directories.
+--provider grok selects Grok Build (stored as cursor).
 --permission-mode selects a provider-specific mode, e.g. inherit, cursor_ask,
 cursor_plan, cursor_sandbox, or cursor_force. Omit it to keep the default or thread setting.
 `
@@ -187,7 +188,7 @@ func (c *commandLine) handoff(args []string) error {
 		return err
 	}
 	if opts.help {
-		_, err := io.WriteString(c.out, "Usage: shiori handoff <parent-id> --provider codex|pi|agy|claude|cursor --model <M> [--effort low|medium|high|xhigh|max] [--fast|--no-fast] [--no-memo] [--turns N] [--new] [--cancel] [--json] \"next instruction\"\n")
+		_, err := io.WriteString(c.out, "Usage: shiori handoff <parent-id> --provider codex|pi|agy|claude|grok|cursor --model <M> [--effort low|medium|high|xhigh|max] [--fast|--no-fast] [--no-memo] [--turns N] [--new] [--cancel] [--json] \"next instruction\"\n")
 		return err
 	}
 	if len(opts.args) > 2 {
@@ -435,7 +436,7 @@ func (c *commandLine) draft(args []string, run bool) error {
 		return errors.New("Invalid ID for --thread")
 	}
 	if opts.has("provider") && !domain.ValidProvider(input.Draft.Provider) {
-		return errors.New("Choose codex, pi, agy, claude, or cursor for --provider")
+		return errors.New("Choose codex, pi, agy, claude, grok, or cursor for --provider")
 	}
 	if opts.has("model") {
 		model := opts.get("model")
@@ -482,7 +483,7 @@ func (c *commandLine) draft(args []string, run bool) error {
 			}
 		}
 		if input.Draft.Provider == "" {
-			return errors.New("Specify --provider codex|pi|agy|claude|cursor or --thread")
+			return errors.New("Specify --provider codex|pi|agy|claude|grok|cursor or --thread")
 		}
 		if opts.has("permission-mode") {
 			input.PermissionMode = opts.get("permission-mode")

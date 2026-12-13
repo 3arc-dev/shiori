@@ -143,7 +143,7 @@ struct InboxView: View {
     }
 
     private func subtitle(for thread: ThreadItem) -> String {
-        var parts = [thread.project?.name ?? thread.provider.rawValue]
+        var parts = [thread.project?.name ?? thread.provider.displayName]
         if let relation = InboxFilter.relationSummary(for: thread) {
             parts.append(relation)
         }

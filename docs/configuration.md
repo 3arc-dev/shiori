@@ -10,17 +10,17 @@ For communication protocols, permission mappings, and session behavior, see [Pro
 | --- | --- | --- |
 | Codex | `codex` | `SHIORI_CODEX_BIN` |
 | Claude Code | `claude` | `SHIORI_CLAUDE_BIN` |
-| Cursor | `cursor-agent` or `agent` | `SHIORI_CURSOR_BIN` |
+| Grok Build | `cursor-agent` or `agent` | `SHIORI_CURSOR_BIN` |
 | Pi | `pi` | `SHIORI_PI_BIN` |
 | Antigravity | `agy` with ACP support | `SHIORI_AGY_BIN` |
 
-Shiori also looks for Antigravity in Homebrew's standard executable directory and Cursor in `~/.local/bin`. Set `SHIORI_DISABLED_PROVIDERS` to a comma-separated list of provider IDs to disable them. Existing sessions remain available to read.
+Shiori also looks for Antigravity in Homebrew's standard executable directory and Grok Build in `~/.local/bin`. Set `SHIORI_DISABLED_PROVIDERS` to a comma-separated list of provider IDs to disable them. Existing sessions remain available to read.
 
 ## Daemon environment
 
 `shiori daemon` runs under launchd on macOS and systemd --user on Linux. The service does not inherit variables from your interactive shell. `shiori daemon install` writes `HOME`, `PATH`, the state directory, and a fixed list of non-secret settings (`SHIORI_*_BIN`, `CODEX_HOME`, `XDG_STATE_HOME`, and the disabled-provider and archive settings) into the plist or systemd unit. On Linux, install enables and starts the user service; uninstall disables and removes it. It does not copy provider credentials such as `CURSOR_API_KEY`.
 
-If a Cursor run started by the daemon fails with `Authentication required` / `errorKind=auth`, the Cursor CLI has no credentials in that process. Run `agent login` in a terminal. That stores credentials for your user account, and the daemon can use them because the service sets `HOME`. Do not put the API key in the LaunchAgent plist or systemd unit.
+If a Grok Build run started by the daemon fails with `Authentication required` / `errorKind=auth`, the Grok Build CLI has no credentials in that process. Run `agent login` in a terminal. That stores credentials for your user account, and the daemon can use them because the service sets `HOME`. Do not put the API key in the LaunchAgent plist or systemd unit.
 
 To pass provider credentials without storing them in the plist, opt in with an env file that only your user can read:
 
@@ -109,7 +109,7 @@ HTTPS is the standard transport. The Go CLI also accepts HTTP when the destinati
 
 ## Quota display
 
-The Mac app's quota panel uses the bundled Ruby reader. Codex and Antigravity use their own tooling or locally available quota data. For Cursor, Shiori reads the optional Grok Bot cache at `$XDG_STATE_HOME/ai-quota/grokbot.json` (default `~/.local/state/ai-quota/grokbot.json`). It does not retrieve the Cursor credential or call the dashboard as a signed-in client.
+The Mac app's quota panel uses the bundled Ruby reader. Codex and Antigravity use their own tooling or locally available quota data. For Grok Build, Shiori reads the optional Grok Bot cache at `$XDG_STATE_HOME/ai-quota/grokbot.json` (default `~/.local/state/ai-quota/grokbot.json`). It does not retrieve the Grok Build credential or call the dashboard as a signed-in client.
 
 OpenCode Go quota requests use the key in `local/config.json`, then `OPENCODE_API_KEY`, then the OpenCode CLI's credential file when neither explicit setting exists. Add or remove a key in the Mac quota panel or configure it as follows:
 

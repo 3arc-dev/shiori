@@ -166,7 +166,8 @@ public func sidebarThreadFamilies(_ threads: [ThreadItem], query: String = "") -
     let query = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
     func matches(_ thread: ThreadItem) -> Bool {
         query.isEmpty || thread.title.lowercased().contains(query)
-            || thread.provider.rawValue.lowercased().contains(query)
+            || thread.provider.rawValue.contains(query)
+            || thread.provider.displayName.lowercased().contains(query)
             || thread.cwd.lowercased().contains(query)
     }
     return threads.compactMap { thread in

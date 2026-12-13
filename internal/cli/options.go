@@ -62,6 +62,9 @@ func parse(args []string, permittedValues, permittedFlags string) (options, erro
 				}
 				value = args[index]
 			}
+			if key == "provider" && value == "grok" {
+				value = "cursor"
+			}
 			result.values[key] = append(result.values[key], value)
 		default:
 			return result, fmt.Errorf("unknown option: %s", arg)

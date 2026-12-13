@@ -250,7 +250,7 @@ readOutput:
 		end.ExitCode = 1
 		end.ErrorKind = domain.ErrorKindCanceled
 	case t.Provider == "cursor" && cursorRejected && !cursorOtherToolResult && !cursorText && commandErr == nil && !hasTurnError:
-		msg := "Cursor tool permission denied; no tool completed and no answer was produced"
+		msg := "Grok Build tool permission denied; no tool completed and no answer was produced"
 		classified := provider.ClassifyError(provider.ClassifyInput{Provider: t.Provider, ExitCode: 1, EventError: msg})
 		end.Status, threadStatus, end.ExitCode = "error", "error", 1
 		end.ErrorKind, end.Error = classified.Kind, &msg

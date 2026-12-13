@@ -232,7 +232,7 @@ The current per-provider mechanisms are summarized in [provider interfaces](prov
 | Codex | app-server `thread/resume` | Treat the ID and provider state as local; use a new session with context unless portable resume is separately demonstrated. |
 | agy | ACP `session/load`; unsupported or recognized missing sessions may fall back to a new session | A fallback is not a resumed conversation. Use context handoff and make a new session explicit. |
 | Claude | CLI `--resume` | Do not assume the ID or local provider data is available on the target; use context handoff. |
-| Cursor | CLI `--resume` | Do not assume session storage or workspace identity is portable; use context handoff. |
+| Grok Build | CLI `--resume` | Do not assume session storage or workspace identity is portable; use context handoff. |
 | Pi | CLI `--session-id` | Reusing an ID alone does not transfer session contents; use context handoff. |
 
 Native cross-machine resume is a future opt-in capability only after each provider/version is verified with an explicit, supported transfer method, target workspace mapping, credentials, and failure reporting. Never silently downgrade a requested native resume to an empty or context-only session. A lost or unreachable source is not evidence that its execution stopped; do not automatically take over its thread or reuse its provider session. A same-thread ownership transfer would require durable fencing against an offline old owner and a new history protocol; it is outside this proposal.

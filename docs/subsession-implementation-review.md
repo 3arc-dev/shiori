@@ -44,7 +44,7 @@ Swift model and rendering tests cover missing parents, row limits at the parent 
 
 ## Provider Verification
 
-Automated reservation tests cover all 25 ordered pairs across five providers in both read-only and normal modes. They check working directory and project inheritance, same-provider inheritance of model, reasoning effort, and Fast, explicit overrides, and cross-provider defaults and permission mapping. Runner tests cover Claude's permitted tools, Pi's extension, and Cursor's plugin configuration.
+Automated reservation tests cover all 25 ordered pairs across five providers in both read-only and normal modes. They check working directory and project inheritance, same-provider inheritance of model, reasoning effort, and Fast, explicit overrides, and cross-provider defaults and permission mapping. Runner tests cover Claude's permitted tools, Pi's extension, and Grok Build's plugin configuration.
 
 For live verification, launch a child in a test project, handle any required approvals, and retrieve its first result with the wait tool. Repeat with a read-only parent to verify that child permissions are inherited or mapped and that the child cannot delegate again.
 

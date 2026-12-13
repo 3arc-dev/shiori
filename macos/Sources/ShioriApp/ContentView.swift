@@ -396,7 +396,7 @@ struct ContentView: View {
         case .deleteProject(let project):
             return String(format: UIString.unregisterQuestion.text(language), project.name)
         case .switchProvider(_, let from, let to):
-            return String(format: UIString.switchProviderQuestion.text(language), from.rawValue, to.rawValue)
+            return String(format: UIString.switchProviderQuestion.text(language), from.displayName, to.displayName)
         case nil:
             return ""
         }
@@ -1052,7 +1052,7 @@ struct ContentView: View {
                         }
                     }
                     if isChild {
-                        Text(thread.provider.rawValue)
+                        Text(thread.provider.displayName)
                             .shioriFont(.caption2)
                             .foregroundStyle(.secondary)
                     }
@@ -1231,7 +1231,7 @@ struct ContentView: View {
                 HStack(spacing: 10) {
                     Image(systemName: "tray.and.arrow.down.fill")
                         .foregroundStyle(Color.accentColor)
-                    Text(String(format: UIString.incomingDraft.text(language), incoming.title, incoming.provider.rawValue))
+                    Text(String(format: UIString.incomingDraft.text(language), incoming.title, incoming.provider.displayName))
                         .shioriFont(.callout, weight: .medium)
                         .lineLimit(1)
                         .truncationMode(.tail)
@@ -1657,7 +1657,7 @@ struct ContentView: View {
         let isInitialDraft = thread.turns.isEmpty && !thread.isArchived && !thread.readOnly
         let provider = (!thread.isArchived && !thread.readOnly) ? store.activeEditorProvider : thread.provider
         let metadata = [
-            provider.rawValue,
+            provider.displayName,
             isInitialDraft ? nil : thread.model,
             isInitialDraft || provider == .agy || provider == .cursor ? nil : thread.effort?.localizedContentLabel(language),
             !isInitialDraft && thread.fast == true ? UIString.fast.text(language) : nil,
@@ -2123,14 +2123,14 @@ struct ContentView: View {
                     set: { store.requestProviderChange(to: $0) }
                 )) {
                     ForEach(ProviderKind.allCases) { provider in
-                        Text(provider.isDisabled ? String(format: UIString.providerDisabled.text(language), provider.rawValue) : provider.rawValue)
+                        Text(provider.isDisabled ? String(format: UIString.providerDisabled.text(language), provider.displayName) : provider.displayName)
                             .tag(provider)
                             .disabled(provider.isDisabled)
                     }
                 }
                 .id(store.providerPickerRevision)
                 .labelsHidden()
-                .frame(width: 108)
+                .frame(width: 124)
                 .disabled(!canEditOptions)
                 .help(
                     isInitialDraft
@@ -2951,7 +2951,7 @@ struct SubagentThreadRow: View {
                         .lineLimit(1)
                         .truncationMode(.middle)
                     if let thread {
-                        Text(thread.provider.rawValue)
+                        Text(thread.provider.displayName)
                             .foregroundStyle(.secondary)
                     }
                     if link.launchStatus == "failed" {
@@ -4607,7 +4607,7 @@ private struct PermissionPopupCard: View {
                     .shioriFont(.callout)
                 Text(UIString.contentApprovalRequest.text(uiLanguage))
                     .shioriFont(.callout, weight: .bold)
-                Text(popup.provider.rawValue)
+                Text(popup.provider.displayName)
                     .shioriFont(.caption2, weight: .semibold)
                     .padding(.horizontal, 6)
                     .padding(.vertical, 1.5)
@@ -5937,7 +5937,7 @@ private struct HandoffSheet: View {
                 HStack(spacing: 8) {
                     ProgressView()
                         .controlSize(.small)
-                    Text(String(format: UIString.contentWritingHandoff.text(uiLanguage), parent.provider.rawValue))
+                    Text(String(format: UIString.contentWritingHandoff.text(uiLanguage), parent.provider.displayName))
                         .font(.callout)
                 }
                 if let thread = store.selectedThread, thread.id == parent.id {
@@ -6000,7 +6000,7 @@ private struct HandoffSheet: View {
                     .font(.callout)
                 Picker(UIString.contentProvider.text(uiLanguage), selection: $provider) {
                     ForEach(config.childProviders) { child in
-                        Text(child.rawValue).tag(child)
+                        Text(child.displayName).tag(child)
                     }
                 }
                 .labelsHidden()

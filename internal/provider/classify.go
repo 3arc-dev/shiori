@@ -191,7 +191,7 @@ func cursorShellAuth(message string) bool {
 		strings.Contains(lower, "agent login")
 }
 
-const cursorDaemonAuthHint = "The Shiori daemon does not inherit your shell environment, so CURSOR_API_KEY set in a terminal is not available. Run `agent login` to store Cursor credentials for this user, or set daemon.providerEnvFile in local/config.json to an absolute path of a mode 0600 file containing allowlisted provider variables. Do not put secrets in the LaunchAgent plist."
+const cursorDaemonAuthHint = "The Shiori daemon does not inherit your shell environment, so CURSOR_API_KEY set in a terminal is not available. Run `agent login` to store Grok Build credentials for this user, or set daemon.providerEnvFile in local/config.json to an absolute path of a mode 0600 file containing allowlisted provider variables. Do not put secrets in the LaunchAgent plist."
 
 func cursorDaemonAuthMessage(message string) string {
 	if strings.Contains(message, "does not inherit your shell environment") {

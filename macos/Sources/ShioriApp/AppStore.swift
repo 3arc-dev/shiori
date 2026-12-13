@@ -105,12 +105,12 @@ func threadCompletionNotificationContent(for thread: ThreadItem) -> ThreadNotifi
     let title: String
     if thread.status == .error {
         if let kind = thread.errorKind {
-            title = String(format: UIString.storeNotificationError.text(UILanguage.stored()), kind.label, thread.provider.rawValue)
+            title = String(format: UIString.storeNotificationError.text(UILanguage.stored()), kind.label, thread.provider.displayName)
         } else {
-            title = String(format: UIString.storeTaskFailed.text(UILanguage.stored()), thread.provider.rawValue)
+            title = String(format: UIString.storeTaskFailed.text(UILanguage.stored()), thread.provider.displayName)
         }
     } else {
-        title = String(format: UIString.storeTaskCompleted.text(UILanguage.stored()), thread.provider.rawValue)
+        title = String(format: UIString.storeTaskCompleted.text(UILanguage.stored()), thread.provider.displayName)
     }
 
     var preview = ""
@@ -944,7 +944,7 @@ final class AppStore {
         guard Bundle.main.bundleURL.pathExtension == "app",
               UserDefaults.standard.object(forKey: "notifyDraft") as? Bool ?? true else { return }
         let content = UNMutableNotificationContent()
-        content.title = String(format: UIString.storeNewDraft.text(UILanguage.stored()), thread.provider.rawValue)
+        content.title = String(format: UIString.storeNewDraft.text(UILanguage.stored()), thread.provider.displayName)
         content.subtitle = thread.title
         let preview = thread.draft?.prompt.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         content.body = String(preview.prefix(120))
@@ -964,7 +964,7 @@ final class AppStore {
         guard Bundle.main.bundleURL.pathExtension == "app",
               UserDefaults.standard.object(forKey: key) as? Bool ?? true else { return }
         let payload = isPermission
-            ? ThreadNotificationPayload(identifier: "thread-permission-\(thread.id)-\(thread.updatedAt)", title: String(format: UIString.storeNotificationTitle.text(UILanguage.stored()), thread.status == .needsPermission ? thread.status.label : UIString.storeApprovalRequired.text(UILanguage.stored()), thread.provider.rawValue), subtitle: thread.title, body: UIString.storeReviewThread.text(UILanguage.stored()))
+            ? ThreadNotificationPayload(identifier: "thread-permission-\(thread.id)-\(thread.updatedAt)", title: String(format: UIString.storeNotificationTitle.text(UILanguage.stored()), thread.status == .needsPermission ? thread.status.label : UIString.storeApprovalRequired.text(UILanguage.stored()), thread.provider.displayName), subtitle: thread.title, body: UIString.storeReviewThread.text(UILanguage.stored()))
             : threadCompletionNotificationContent(for: thread)
         let content = UNMutableNotificationContent()
         content.title = payload.title
