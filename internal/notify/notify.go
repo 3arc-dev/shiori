@@ -37,6 +37,10 @@ type Event struct {
 	ThreadID  string
 	TurnID    string
 	RequestID string
+	// Pending is checked by the worker immediately before a waiting attempt.
+	Pending func() bool
+	// Start serializes the final live check with the run owner's stop operation.
+	Start func() (context.Context, bool)
 }
 
 // Config is disabled when Endpoint is empty. CachePath is required when enabled.
@@ -153,6 +157,9 @@ func (d *Dispatcher) run(ctx context.Context) {
 		if ctx.Err() != nil {
 			return
 		}
+		sendCtx := ctx
+		var cancel context.CancelFunc
+		var unregister func() bool
 		if e.Kind == WaitingPermission {
 			keyData, _ := json.Marshal([]string{e.ThreadID, e.TurnID, e.RequestID})
 			sum := sha256.Sum256(keyData)
@@ -165,8 +172,28 @@ func (d *Dispatcher) run(ctx context.Context) {
 				delete(d.seen, key)
 				continue
 			}
+			if e.Pending != nil && !e.Pending() {
+				continue
+			}
+			if e.Start != nil {
+				ownerCtx, ok := e.Start()
+				if !ok || ownerCtx == nil {
+					continue
+				}
+				sendCtx, cancel = context.WithCancel(ownerCtx)
+				unregister = context.AfterFunc(ctx, cancel)
+				if ctx.Err() != nil {
+					cancel()
+				}
+			}
 		}
-		d.send(ctx, e)
+		d.send(sendCtx, e)
+		if unregister != nil {
+			unregister()
+		}
+		if cancel != nil {
+			cancel()
+		}
 	}
 }
 

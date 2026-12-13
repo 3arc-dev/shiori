@@ -33,6 +33,13 @@ func TestSubagentResultWakesFinishedParentAndDeliversManualRetry(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// A valid crash/replay keeps both the durable run record and its matching
+	// active-run ownership file; recovery fails closed without either.
+	ownershipPath := filepath.Join(store.Root(), "local", "active-runs", childID+".json")
+	ownership, err := os.ReadFile(ownershipPath)
+	if err != nil {
+		t.Fatal(err)
+	}
 	releaseParent()
 	awaitResultThread(t, store, parent, func(th domain.Thread) bool { return th.Status == "idle" })
 	_ = ui.conn.Close()
@@ -55,6 +62,9 @@ func TestSubagentResultWakesFinishedParentAndDeliversManualRetry(t *testing.T) {
 	if err := os.WriteFile(runPath, run, 0600); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.WriteFile(ownershipPath, ownership, 0600); err != nil {
+		t.Fatal(err)
+	}
 	item := integrated.Turns[1]
 	staleQueue, err := json.Marshal(map[string]any{"version": 1, "messages": []domain.QueuedMessage{
 		{ID: item.ID, Prompt: item.Prompt, CreatedAt: item.SentAt},
@@ -74,6 +84,9 @@ func TestSubagentResultWakesFinishedParentAndDeliversManualRetry(t *testing.T) {
 	}
 	if _, err := os.Stat(runPath); !os.IsNotExist(err) {
 		t.Fatalf("child run was not reconciled: %v", err)
+	}
+	if _, err := os.Stat(ownershipPath); !os.IsNotExist(err) {
+		t.Fatalf("child ownership was not reconciled: %v", err)
 	}
 
 	// A closing delimiter in the child answer must stay inside the data block.
@@ -135,15 +148,18 @@ func TestSubagentApprovalDoesNotDeliverResultUntilFinished(t *testing.T) {
 	f := newFixture(t)
 	store := openSubagentResultStore(t)
 	ui, _, parent, releaseParent := startSubagentResultParent(t, f)
-	t.Setenv("SHIORI_TEST_CODEX_PERMISSION", "1")
+	// A recognized shell command keeps the approval card unmasked with an
+	// opaque public allow option; the answer must use public IDs.
+	writeApprovalConfig(t, f, `{"autoApprove":{"commands":["pwd"]}}`)
+	t.Setenv("SHIORI_TEST_CODEX_COMMAND_APPROVAL", "pwd")
 	childID := spawnResultChild(t, f, store, parent, "codex", "child task")
 	child := awaitResultThread(t, store, childID, func(th domain.Thread) bool { return th.Status == "waiting_permission" })
 	releaseParent()
 	awaitResultThread(t, store, parent, idleWithTurns(1))
 	for _, event := range child.Turns[0].Events {
-		if event["type"] == "permission" {
+		if event["type"] == "permission" && event["decision"] == nil {
 			ui.call("threads.answerPermission", map[string]any{
-				"id": childID, "turnId": child.Turns[0].ID, "requestId": event["requestId"], "optionId": "accept",
+				"id": childID, "turnId": child.Turns[0].ID, "requestId": event["requestId"], "optionId": optionIDForKind(t, event, "allow_once"),
 			}, "", nil)
 			child = awaitResultThread(t, store, childID, idleWithTurns(1))
 			integrated := awaitResultThread(t, store, parent, idleWithTurns(2))

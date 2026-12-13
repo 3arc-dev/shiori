@@ -3,18 +3,26 @@ package cli
 import (
 	"encoding/json"
 	"fmt"
+	"strconv"
 	"unicode/utf8"
 
+	"github.com/3arc-dev/shiori/internal/app"
 	"github.com/3arc-dev/shiori/internal/domain"
 )
 
 const (
-	mobileTurnLimit       = 256 << 10
-	mobileResponseLimit   = 4 << 20
-	mobileTextLimit       = 32 << 10
-	mobileInitialTurns    = 3
-	mobileTurnPageDefault = 10
-	mobileTurnPageMax     = 20
+	mobileTurnLimit     = 256 << 10
+	mobileResponseLimit = 4 << 20
+	mobileTextLimit     = 32 << 10
+	// A valid RFC3339 timestamp is bounded; anything longer is not one.
+	mobileTimestampLimit = 64
+
+	// Fixed projection title for masked pending approvals; provider-supplied
+	// titles are never forwarded for masked requests.
+	mobileMaskedPermissionTitle = "Permission request (details hidden)"
+	mobileInitialTurns          = 3
+	mobileTurnPageDefault       = 10
+	mobileTurnPageMax           = 20
 )
 
 type mobileAttachment struct {
@@ -160,6 +168,13 @@ func mobileEvent(e domain.Event, truncated *bool) domain.Event {
 	if e["type"] == "raw" {
 		return mobileRawThought(e, truncated)
 	}
+	if e["type"] == "permission" && e["autoApprovedReason"] == "model" {
+		if e["autoApproved"] != true {
+			*truncated = true
+			return nil
+		}
+		return mobileModelApproval(e, truncated)
+	}
 	out := domain.Event{}
 	for _, key := range []string{"type", "text", "name", "status", "input", "output", "message", "kind", "resetAt", "startedAt", "title", "requestId", "decision", "appName", "bundleId", "serverName", "used", "size"} {
 		switch v := e[key].(type) {
@@ -191,6 +206,102 @@ func mobileEvent(e domain.Event, truncated *bool) domain.Event {
 				out[key] = changes
 			}
 		}
+	}
+	if e["type"] == "permission" {
+		if masked, ok := e["masked"].(bool); ok && masked {
+			out["masked"] = true
+			// Stored masked titles are replaced with the fixed sanitized title.
+			out["title"] = mobileMaskedPermissionTitle
+		}
+	}
+	if e["type"] == "permission" && e["autoApproved"] == true {
+		out["autoApproved"] = true
+		if _, ok := out["decision"]; !ok {
+			out["decision"] = "automatic"
+		}
+		if reason, ok := e["autoApprovedReason"].(string); ok && (reason == "allowed_list" || reason == "turn" || reason == "read_only") {
+			out["autoApprovedReason"] = reason
+		}
+	}
+	return out
+}
+
+func mobileModelApproval(e domain.Event, truncated *bool) domain.Event {
+	out := domain.Event{"type": "permission", "title": "Model decision", "options": []any{}, "decision": "unknown", "autoApproved": true, "autoApprovedReason": "model", "model": "redacted"}
+	if decision, ok := e["decision"].(string); ok {
+		switch decision {
+		case "allow_once", "accept", "decline", "cancelled":
+			out["decision"] = decision
+		default:
+			*truncated = true
+		}
+	} else {
+		*truncated = true
+	}
+	if e["reasonCode"] == "allowed" {
+		out["reasonCode"] = "allowed"
+	} else {
+		*truncated = true
+	}
+	if id, ok := e["requestId"].(string); ok && domain.ValidMachineID(id) {
+		out["requestId"] = id
+	} else {
+		*truncated = true
+	}
+	// Masked audits never disclose a command, even a recognized safe one.
+	if masked, _ := e["masked"].(bool); masked {
+		if _, ok := e["command"]; ok {
+			*truncated = true
+		}
+	} else if command, ok := e["command"].(string); ok {
+		if _, safe := app.PublicGuardCommand(command); safe {
+			out["command"] = command
+		} else {
+			*truncated = true
+		}
+	}
+	if model, ok := e["model"].(string); ok {
+		switch model {
+		case "redacted", "gpt-4.1-mini", "gpt-4.1-nano", "gpt-4o-mini", "gemini-2.5-flash", "gemini-2.5-flash-lite":
+			out["model"] = model
+		default:
+			*truncated = true
+		}
+	}
+	if ts, ok := e["timestamp"].(string); ok && len(ts) <= mobileTimestampLimit && domain.ValidTime(ts) {
+		out["timestamp"] = ts
+	} else {
+		*truncated = true
+	}
+	if masked, ok := e["masked"].(bool); ok {
+		out["masked"] = masked
+	}
+	if outcome, ok := e["outcome"].(string); ok {
+		switch outcome {
+		case "decision_recorded", "response_sent", "completed", "outcome_unknown", "manual":
+			out["outcome"] = outcome
+		default:
+			*truncated = true
+		}
+	}
+	var latency int64
+	var err error
+	switch n := e["latencyMs"].(type) {
+	case json.Number:
+		latency, err = n.Int64()
+	case float64:
+		latency, err = strconv.ParseInt(strconv.FormatFloat(n, 'f', -1, 64), 10, 64)
+	case int:
+		latency = int64(n)
+	case int64:
+		latency = n
+	default:
+		err = fmt.Errorf("invalid latency")
+	}
+	if err == nil && latency >= 0 && latency <= 86400000 {
+		out["latencyMs"] = latency
+	} else {
+		*truncated = true
 	}
 	return out
 }
@@ -259,19 +370,39 @@ func projectMobileTurn(t domain.Turn, includePendingPermission bool) (mobileTurn
 	reservedPermissions := map[int]domain.Event{}
 	if includePendingPermission {
 		for i, e := range t.Events {
-			if e["type"] != "permission" || e["decision"] != nil || e["autoApproved"] == true {
+			if e["type"] != "permission" || e["decision"] != nil || e["autoApproved"] == true || e["autoApprovedReason"] == "model" {
 				continue
 			}
 			permission := domain.Event{"type": "permission"}
-			for _, key := range []string{"requestId", "title", "appName", "bundleId", "serverName"} {
-				if value, ok := e[key].(string); ok {
-					permission[key] = value
+			if requestID, ok := e["requestId"].(string); ok && domain.ValidID(requestID) {
+				permission["requestId"] = requestID
+			}
+			masked, _ := e["masked"].(bool)
+			if masked {
+				// Masked requests never disclose details and are deny-only.
+				permission["masked"] = true
+				permission["title"] = mobileMaskedPermissionTitle
+			} else {
+				for _, key := range []string{"title", "appName", "bundleId", "serverName"} {
+					if value, ok := e[key].(string); ok {
+						permission[key] = value
+					}
+				}
+				// A generic pending card still shows a recognized safe shell command.
+				if command, ok := e["command"].(string); ok {
+					if _, safe := app.PublicGuardCommand(command); safe {
+						permission["command"] = command
+					}
 				}
 			}
 			options, _ := e["options"].([]any)
 			cleanOptions := make([]any, 0, len(options))
 			for _, raw := range options {
 				option, _ := raw.(map[string]any)
+				kind, _ := option["kind"].(string)
+				if masked && kind != "reject_once" && kind != "reject_always" {
+					continue
+				}
 				clean := map[string]any{}
 				for _, key := range []string{"optionId", "name", "kind"} {
 					if value, ok := option[key].(string); ok {
@@ -304,6 +435,7 @@ func projectMobileTurn(t domain.Turn, includePendingPermission bool) (mobileTurn
 		changed := false
 		item := mobileEvent(event, &changed)
 		if item == nil {
+			mt.Truncated = mt.Truncated || changed
 			continue
 		}
 		n, err := mobileSize(item)

@@ -311,7 +311,7 @@ func fakeProvider() int {
 			case "stop on EOF":
 				promptID = msg.ID
 				_ = enc.Encode(map[string]any{"jsonrpc": "2.0", "id": "p-stop", "method": "session/request_permission",
-					"params": map[string]any{"requestId": "p-stop", "options": []map[string]string{{"optionId": "allow", "kind": "allow_once"}}}})
+					"params": map[string]any{"requestId": "p-stop", "options": []map[string]string{{"optionId": "allow", "kind": "allow_once"}, {"optionId": "reject", "kind": "reject_once"}}}})
 			case "remember read-only", "changed arguments":
 				promptID = msg.ID
 				command := "git worktree list"
@@ -346,6 +346,10 @@ func fakeProvider() int {
 		case "":
 			fmt.Fprintln(trace, "permission", msg.ID, msg.Result.Outcome.Outcome, msg.Result.Outcome.OptionID)
 			if (msg.ID == "p-remember" || msg.ID == "p-readonly") && msg.Result.Outcome.OptionID == "allow" {
+				reply(promptID, map[string]string{"stopReason": "end_turn"})
+			}
+			if msg.ID == "p-readonly" && msg.Result.Outcome.OptionID == "reject" {
+				// A denied command means the agent finishes the prompt without executing it.
 				reply(promptID, map[string]string{"stopReason": "end_turn"})
 			}
 			if (msg.ID == "p1" || msg.ID == "p2") && msg.Result.Outcome.Outcome == "selected" {
@@ -412,9 +416,9 @@ func fakeCodexAppServer(trace *os.File) int {
 			if command := os.Getenv("SHIORI_TEST_CODEX_COMMAND_APPROVAL"); command != "" || os.Getenv("SHIORI_TEST_CODEX_PERMISSION") == "1" {
 				method := "mcpServer/elicitation/request"
 				params := map[string]any{
-					"threadId": "test-session", "serverName": "node_repl", "mode": "form", "message": "Allow app?",
+					"threadId": "test-session", "turnId": "turn-1", "serverName": "node_repl", "mode": "form", "message": "Allow app?",
 					"requestedSchema": map[string]any{"type": "object", "properties": map[string]any{}},
-					"_meta":           map[string]any{"connector_id": "computer-use", "codex_approval_kind": "mcp_tool_call", "tool_name": "click", "tool_params": map[string]any{"app": "dev.example.test", "element_index": 3}, "tool_params_display": []any{map[string]any{"name": "app", "value": "Test App"}}},
+					"_meta":           map[string]any{"codex_approval_kind": "mcp_tool_call"},
 				}
 				if command != "" {
 					if !shellApprovals {
@@ -433,6 +437,9 @@ func fakeCodexAppServer(trace *os.File) int {
 				}
 				if err := json.NewEncoder(trace).Encode(answer.Result); err != nil {
 					return 2
+				}
+				if command != "" && answer.Result["decision"] == "accept" {
+					_ = encoder.Encode(map[string]any{"method": "item/completed", "params": map[string]any{"threadId": "test-session", "item": map[string]any{"type": "commandExecution", "id": "exec-1", "status": "completed"}}})
 				}
 			}
 			_ = encoder.Encode(map[string]any{"method": "item/completed", "params": map[string]any{"threadId": "test-session", "item": map[string]any{"type": "agentMessage", "id": "sample", "text": "reply " + prompt}}})
@@ -900,7 +907,12 @@ func TestUIAgyPermissionModesAndNoLocalAutoApprove(t *testing.T) {
 	if options, _ := json.Marshal(event["options"]); bytes.Contains(options, []byte("shiori:remember-read-only")) {
 		t.Fatalf("unexpected remember option in event: %+v", event)
 	}
-	socket.call("threads.answerPermission", map[string]any{"id": draft.ID, "turnId": turn1.TurnID, "requestId": event["requestId"], "optionId": "allow"}, "", nil)
+	// "ls" is not a guard-recognized command, so the card is masked and only
+	// the safe deny choice is answerable.
+	if event["masked"] != true {
+		t.Fatalf("unrecognized command must stay masked: %v", event)
+	}
+	socket.call("threads.answerPermission", map[string]any{"id": draft.ID, "turnId": turn1.TurnID, "requestId": event["requestId"], "optionId": optionIDForKind(t, event, "reject_once")}, "", nil)
 	socket.thread(draft.ID, "idle")
 
 	// 2. agy_plan reuses the read_only ACP process because neither mode exposes create_draft.
@@ -1024,10 +1036,21 @@ func TestUIDedicatedSendPermissionAndDisconnect(t *testing.T) {
 	}
 	socket.call("quota.get", nil, "", nil)
 	socket.call("threads.send", d, "conflict", nil)
-	socket.thread(d.ID, "waiting_permission")
-	socket.call("threads.answerPermission", map[string]any{"id": d.ID, "turnId": initial.TurnID, "requestId": "p2", "optionId": "bad"}, "conflict", nil)
-	for _, request := range []struct{ id, option string }{{"p2", "reject"}, {"p1", "allow"}} {
-		socket.call("threads.answerPermission", map[string]any{"id": d.ID, "turnId": initial.TurnID, "requestId": request.id, "optionId": request.option}, "", nil)
+	waiting := socket.thread(d.ID, "waiting_permission")
+	var pending []domain.Event
+	for _, event := range waiting.Turns[len(waiting.Turns)-1].Events {
+		if event["type"] == "permission" && event["decision"] == nil {
+			pending = append(pending, event)
+		}
+	}
+	if len(pending) != 2 {
+		t.Fatalf("expected two pending permissions: %+v", waiting.Turns[len(waiting.Turns)-1].Events)
+	}
+	// Requests without a recognized command are masked and deny-only; the
+	// answerable choice is the opaque public reject option.
+	socket.call("threads.answerPermission", map[string]any{"id": d.ID, "turnId": initial.TurnID, "requestId": pending[0]["requestId"], "optionId": "bad"}, "conflict", nil)
+	for _, event := range pending {
+		socket.call("threads.answerPermission", map[string]any{"id": d.ID, "turnId": initial.TurnID, "requestId": event["requestId"], "optionId": optionIDForKind(t, event, "reject_once")}, "", nil)
 	}
 	socket.thread(d.ID, "idle")
 	next := socket.draft(d.ID, "agy", "next turn")
@@ -1042,8 +1065,22 @@ func TestUIDedicatedSendPermissionAndDisconnect(t *testing.T) {
 	stop := socket.draft(d.ID, "agy", "permissions")
 	var final testMutation
 	socket.call("threads.send", stop, "", &final)
-	socket.thread(d.ID, "waiting_permission")
-	socket.call("threads.answerPermission", map[string]any{"id": d.ID, "turnId": initial.TurnID, "requestId": "p1", "optionId": "allow"}, "conflict", nil)
+	staleWaiting := socket.thread(d.ID, "waiting_permission")
+	var staleRequest string
+	var staleCard domain.Event
+	for _, event := range staleWaiting.Turns[len(staleWaiting.Turns)-1].Events {
+		if event["type"] == "permission" && event["decision"] == nil {
+			staleCard = event
+			staleRequest, _ = event["requestId"].(string)
+		}
+	}
+	if staleRequest == "" || staleRequest == "p1" {
+		t.Fatalf("permission card request ID: %q", staleRequest)
+	}
+	// Answering against the previous turn's ID must conflict even with the
+	// live public request ID and a valid public option from the same card.
+	staleOption := optionIDForKind(t, staleCard, "reject_once")
+	socket.call("threads.answerPermission", map[string]any{"id": d.ID, "turnId": initial.TurnID, "requestId": staleRequest, "optionId": staleOption}, "conflict", nil)
 	if final.TurnID == initial.TurnID {
 		t.Fatal("permission turns unexpectedly share an ID")
 	}
@@ -1885,7 +1922,17 @@ func TestUISwitchProviderAndPermissionMidThread(t *testing.T) {
 	if reqID == "" {
 		t.Fatalf("expected permission prompt after switching to agy_plan: %+v", waiting.Turns[len(waiting.Turns)-1].Events)
 	}
-	socket.call("threads.answerPermission", map[string]any{"id": d1.ID, "turnId": turn4.TurnID, "requestId": reqID, "optionId": "allow"}, "", nil)
+	// "ls" is not guard-recognized: the card is masked and deny-only.
+	var denyID string
+	for _, ev := range waiting.Turns[len(waiting.Turns)-1].Events {
+		if ev["type"] == "permission" && ev["decision"] == nil {
+			if ev["masked"] != true {
+				t.Fatalf("unrecognized command must stay masked: %v", ev)
+			}
+			denyID = optionIDForKind(t, ev, "reject_once")
+		}
+	}
+	socket.call("threads.answerPermission", map[string]any{"id": d1.ID, "turnId": turn4.TurnID, "requestId": reqID, "optionId": denyID}, "", nil)
 	socket.thread(d1.ID, "idle")
 	trace = f.readTrace()
 	if strings.Count(trace, "acp\n") != 2 || strings.Count(trace, "session/new\n") != 1 || strings.Count(trace, "session/load\n") != 1 || strings.Count(trace, "session/prompt\n") != 2 ||

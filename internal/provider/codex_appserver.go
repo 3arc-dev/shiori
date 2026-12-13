@@ -1,6 +1,10 @@
 package provider
 
-import "github.com/3arc-dev/shiori/internal/domain"
+import (
+	"time"
+
+	"github.com/3arc-dev/shiori/internal/domain"
+)
 
 // AppServerResult contains the display events and turn lifecycle information
 // from a Codex app-server notification.
@@ -10,18 +14,20 @@ type AppServerResult struct {
 	TurnStatus string
 	Error      string
 	ErrorKind  domain.ErrorKind
+	ResetAt    string
 }
 
 type CodexAppServerParser struct {
 	parser    *Parser
 	tools     map[string]map[string]any
+	publicIDs map[string]string
 	outputs   map[string]string
 	reasoning map[string]bool
 	usageBase *int
 }
 
 func NewCodexAppServerParser() *CodexAppServerParser {
-	return &CodexAppServerParser{parser: NewParser("codex"), tools: map[string]map[string]any{}, outputs: map[string]string{}, reasoning: map[string]bool{}}
+	return &CodexAppServerParser{parser: NewParser("codex"), tools: map[string]map[string]any{}, publicIDs: map[string]string{}, outputs: map[string]string{}, reasoning: map[string]bool{}}
 }
 
 // CommandDisplay returns the command from a tool notification for display.
@@ -53,8 +59,6 @@ func (p *CodexAppServerParser) Parse(method string, params map[string]any) AppSe
 		}
 	case "item/commandExecution/outputDelta", "item/fileChange/outputDelta":
 		id, _ := params["itemId"].(string)
-		delta, _ := params["delta"].(string)
-		p.outputs[id] += delta
 		if item := p.tools[id]; item != nil {
 			return AppServerResult{Events: p.toolItem(item, false)}
 		}
@@ -82,13 +86,14 @@ func (p *CodexAppServerParser) Parse(method string, params map[string]any) AppSe
 		turn := record(params["turn"])
 		status, _ := turn["status"].(string)
 		err := record(turn["error"])
-		return AppServerResult{TurnStatus: status, Error: appServerError(err), ErrorKind: appServerErrorKind(err)}
+		message, kind, reset := appServerError(err)
+		return AppServerResult{TurnStatus: status, Error: message, ErrorKind: kind, ResetAt: reset}
 	case "error":
 		if params["willRetry"] != true {
 			err := record(params["error"])
-			message := appServerError(err)
+			message, kind, reset := appServerError(err)
 			if message != "" {
-				return AppServerResult{Error: message, ErrorKind: appServerErrorKind(err), Events: single("error", "message", message)}
+				return AppServerResult{Error: message, ErrorKind: kind, ResetAt: reset, Events: single("error", "message", message)}
 			}
 		}
 	}
@@ -135,6 +140,15 @@ func (p *CodexAppServerParser) item(item map[string]any, completed bool) []Parse
 
 func (p *CodexAppServerParser) toolItem(item map[string]any, completed bool) []ParsedEvent {
 	id, _ := item["id"].(string)
+	publicID := p.publicIDs[id]
+	if publicID == "" {
+		var err error
+		publicID, err = domain.NewID()
+		if err != nil {
+			return nil
+		}
+		p.publicIDs[id] = publicID
+	}
 	name := itemType(item)
 	if name == "mcp_tool_call" && item["server"] == "shiori" {
 		switch tool := stringOr(item["tool"], ""); tool {
@@ -151,18 +165,43 @@ func (p *CodexAppServerParser) toolItem(item map[string]any, completed bool) []P
 		}
 	case "declined", "interrupted":
 		status = "failed"
+	case "completed", "failed":
+	default:
+		status = "running"
 	}
-	input := first(item, "command", "arguments", "changes", "query", "path")
-	output := first(item, "aggregatedOutput", "result", "error")
-	if output == nil && p.outputs[id] != "" {
-		output = p.outputs[id]
+	var input any = "[redacted]"
+	if name == "command_execution" {
+		switch command := stringOr(item["command"], ""); command {
+		case "pwd", "git status --short", "git diff --no-ext-diff --no-textconv", "go test ./...", "go build ./...", "git commit --no-edit":
+			input = command
+		}
 	}
-	return tool("codex:"+id, name, input, output, status)
+	return tool("codex:"+publicID, name, input, "[redacted]", status)
 }
 
-func appServerError(value map[string]any) string {
-	message, _ := value["message"].(string)
-	return message
+// ValidatedResetAt only exposes a fully parsed timestamp, never free-form hints.
+func ValidatedResetAt(value string) string {
+	if _, err := time.Parse(time.RFC3339Nano, value); err != nil {
+		return ""
+	}
+	return value
+}
+
+func appServerError(value map[string]any) (string, domain.ErrorKind, string) {
+	if len(value) == 0 {
+		return "", "", ""
+	}
+	raw, _ := value["message"].(string)
+	classified := ClassifyError(ClassifyInput{Provider: "codex", ExitCode: 1, EventError: raw})
+	kind := appServerErrorKind(value)
+	if kind == "" {
+		kind = classified.Kind
+	}
+	reset := ""
+	if kind == domain.ErrorKindUsageLimit {
+		reset = ValidatedResetAt(ExtractResetAt(raw))
+	}
+	return "Provider error", kind, reset
 }
 
 func appServerErrorKind(value map[string]any) domain.ErrorKind {

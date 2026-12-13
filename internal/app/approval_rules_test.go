@@ -2,13 +2,13 @@ package app
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
-	"slices"
 	"testing"
 
 	"github.com/3arc-dev/shiori/internal/domain"
-	"github.com/3arc-dev/shiori/internal/state"
+	"github.com/3arc-dev/shiori/internal/runner"
 )
 
 func writeApprovalRules(t *testing.T, root, body string) {
@@ -34,75 +34,86 @@ func TestInvalidApprovalRulesDisableTheWholeAllowlist(t *testing.T) {
 func TestCodexApprovalRulesInActiveTurn(t *testing.T) {
 	f := newCodexPermissionFixture(t)
 	f.turn.threadID, f.turn.activeTurnID = "codex-session", "current-turn"
-	writeApprovalRules(t, f.store.Root(), `{"autoApprove":{"mcp":[{"server":"shiori","tool":"read_session"}],"commands":["cat xxxx","grep xxx"]}}`)
+	writeApprovalRules(t, f.store.Root(), `{"autoApprove":{"mcp":[{"server":"shiori","tool":"read_session"}],"commands":[".*"]}}`)
 	rules, err := loadApprovalRules(f.store.Root())
 	if err != nil {
 		t.Fatal(err)
 	}
 	f.turn.approvals = rules
-
 	var mcp acpMessage
-	if err := json.Unmarshal([]byte(`{"method":"mcpServer/elicitation/request","id":10,"params":{"threadId":"codex-session","turnId":"current-turn","serverName":"shiori","mode":"form","requestedSchema":{"type":"object","properties":{}},"_meta":{"codex_approval_kind":"mcp_tool_call","tool_name":"read_session"}}}`), &mcp); err != nil {
+	if err := json.Unmarshal([]byte(`{"method":"mcpServer/elicitation/request","id":10,"params":{"threadId":"codex-session","turnId":"current-turn","serverName":"shiori","mode":"form","requestedSchema":{"type":"object","properties":{}},"_meta":{"codex_approval_kind":"mcp_tool_call","tool_name":"read_session","callId":"secret-call-id"}}}`), &mcp); err != nil {
 		t.Fatal(err)
 	}
 	if err := f.turn.handle(mcp); err != nil {
 		t.Fatal(err)
-	}
-	f.response(t, 10, "accept")
-	mcp.ID = json.RawMessage("11")
-	object(mcp.Params["_meta"])["codex_requires_user_input"] = true
-	if err := f.turn.handle(mcp); err != nil {
-		t.Fatal(err)
-	}
-	f.answer(t, "accept")
-	f.response(t, 11, "accept")
-
-	command := acpMessage{ID: json.RawMessage("12"), Method: codexCommandApprovalMethod, Params: map[string]any{
-		"threadId": "codex-session", "turnId": "current-turn", "itemId": "cmd-1",
-		"command": "/bin/zsh -lc 'cat xxxx | grep xxx'", "availableDecisions": []any{"accept", "decline"},
-	}}
-	if err := f.turn.handle(command); err != nil {
-		t.Fatal(err)
-	}
-	assertCommandDecision(t, f, 12, "accept")
-	command.ID = json.RawMessage("13")
-	command.Params["command"] = "/bin/zsh -lc 'cat xxxx | grep yyy'"
-	if err := f.turn.handle(command); err != nil {
-		t.Fatal(err)
-	}
-	for _, pending := range f.turn.pending {
-		want := []string{"cat xxxx", "grep yyy"}
-		got, ok := pending.event["commandCandidates"].([]string)
-		if !ok || !slices.Equal(got, want) {
-			t.Fatalf("pending command candidates = %q, want %q", got, want)
-		}
 	}
 	f.answer(t, "decline")
-	assertCommandDecision(t, f, 13, "decline")
-	command.ID = json.RawMessage("14")
-	command.Params["command"] = "/bin/zsh -lc 'cat xxxx | grep xxx'"
-	command.Params["additionalPermissions"] = map[string]any{"network": map[string]any{"enabled": true}}
-	if err := f.turn.handle(command); err != nil {
-		t.Fatal(err)
-	}
-	assertCommandDecision(t, f, 14, "decline")
-
-	var thread domain.Thread
-	if err := f.store.Read(func(tx *state.Tx) error {
-		var err error
-		thread, err = tx.Get(f.thread, nil)
-		return err
-	}); err != nil {
-		t.Fatal(err)
-	}
-	var approved []string
-	for _, event := range thread.Turns[0].Events {
-		if event["type"] == "permission" && event["autoApproved"] == true && event["autoApprovedReason"] == "allowed_list" {
-			approved = append(approved, str(event["title"]))
+	f.response(t, 10, "decline")
+	for _, tc := range []struct {
+		id      string
+		command string
+		masked  bool
+	}{{"11", "pwd", false}, {"12", "git push origin main", true}, {"13", "/bin/zsh -lc 'cat xxxx | grep xxx'", true}} {
+		command := acpMessage{ID: json.RawMessage(tc.id), Method: codexCommandApprovalMethod, Params: map[string]any{"threadId": "codex-session", "turnId": "current-turn", "itemId": "secret-item-id", "command": tc.command, "availableDecisions": []any{"accept", "decline"}}}
+		if err := f.turn.handle(command); err != nil {
+			t.Fatal(err)
+		}
+		for id, pending := range f.turn.pending {
+			if pending.masked != tc.masked {
+				t.Fatalf("masked: %+v", pending.event)
+			}
+			if err := f.turn.answer(permissionAnswer{id: id, option: "accept"}); !errors.Is(err, domain.ErrConflict) {
+				t.Fatalf("non-opaque ID accepted: %v", err)
+			}
+		}
+		f.answer(t, "decline")
+		var response map[string]any
+		if err := f.decoder.Decode(&response); err != nil || object(response["result"])["decision"] != "decline" {
+			t.Fatalf("response: %v %v", response, err)
 		}
 	}
-	if len(approved) != 2 || approved[0] != "shiori: read_session" || approved[1] != "Shell command" {
-		t.Fatalf("automatically approved events: %v", approved)
+}
+
+func TestCodexShellNegotiationCombinations(t *testing.T) {
+	for _, tc := range []struct{ static, judge, want bool }{{false, false, false}, {true, false, true}, {false, true, true}, {true, true, true}} {
+		f := newCodexPermissionFixture(t)
+		f.turn.threadID, f.turn.activeTurnID = "session", "turn"
+		f.turn.shellApprovals = codexShellApprovals(tc.static, tc.judge)
+		params := codexThreadParams(runner.Command{}, f.turn.shellApprovals)
+		if object(params["approvalPolicy"])["granular"].(map[string]bool)["sandbox_approval"] != tc.want {
+			t.Fatal("wrong negotiation")
+		}
+		request := acpMessage{ID: json.RawMessage(`1`), Method: codexCommandApprovalMethod, Params: map[string]any{"threadId": "session", "turnId": "turn", "itemId": "item", "command": "pwd"}}
+		if err := f.turn.handle(request); err != nil {
+			t.Fatal(err)
+		}
+		if (len(f.turn.pending) == 1) != tc.want {
+			t.Fatalf("handler differs from negotiation: %+v", tc)
+		}
+		if tc.want {
+			f.answer(t, "decline")
+			assertCommandDecision(t, f, 1, "decline")
+		} else {
+			var response map[string]any
+			if err := f.decoder.Decode(&response); err != nil || object(response["error"])["code"] != float64(-32601) {
+				t.Fatal("request was not rejected")
+			}
+		}
+	}
+}
+
+func TestCodexAmbiguousAvailableDecisions(t *testing.T) {
+	for _, decisions := range []any{[]any{"accept", "accept", "decline"}, []any{"accept", map[string]any{"accept": true}, "decline"}, []any{"accept"}, "invalid"} {
+		f := newCodexPermissionFixture(t)
+		f.turn.threadID, f.turn.activeTurnID = "session", "turn"
+		request := acpMessage{ID: json.RawMessage(`1`), Method: codexCommandApprovalMethod, Params: map[string]any{"threadId": "session", "turnId": "turn", "itemId": "item", "command": "pwd", "availableDecisions": decisions}}
+		if err := f.turn.handle(request); err != nil {
+			t.Fatal(err)
+		}
+		var response map[string]any
+		if err := f.decoder.Decode(&response); err != nil || object(response["error"])["code"] != float64(-32601) || len(f.turn.pending) != 0 {
+			t.Fatalf("ambiguous decisions accepted: %v %v", response, err)
+		}
 	}
 }
 

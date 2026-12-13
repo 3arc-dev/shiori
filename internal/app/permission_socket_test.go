@@ -167,16 +167,24 @@ func TestUIAnswersAgyRunStartedByCLI(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	requestID, err := domain.NewID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	optionID, err := domain.NewID()
+	if err != nil {
+		t.Fatal(err)
+	}
 	if err := store.Update(func(tx *state.Tx) error {
 		return tx.SaveOutput(thread.ID, started.Run.ID, []state.Event{{ID: "permission", Value: domain.Event{
-			"type": "permission", "requestId": "current", "title": "Test tool", "options": []any{map[string]any{"optionId": "allow", "name": "Allow"}},
+			"type": "permission", "requestId": requestID, "title": "Test tool", "options": []any{map[string]any{"optionId": optionID, "name": "Allow"}},
 		}}}, nil, nil, time.Now())
 	}); err != nil {
 		t.Fatal(err)
 	}
 	var calls atomic.Int32
 	cleanup, err := StartPermissionSocket(context.Background(), root, thread.ID, started.Run.TurnID, func(_ context.Context, request, option string) error {
-		if request != "current" || option != "allow" {
+		if request != requestID || option != optionID {
 			return domain.ErrConflict
 		}
 		calls.Add(1)
@@ -191,13 +199,13 @@ func TestUIAnswersAgyRunStartedByCLI(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer ui.Close()
-	if err := ui.Answer(context.Background(), thread.ID, "wrong-turn", "current", "allow"); !errors.Is(err, domain.ErrConflict) {
+	if err := ui.Answer(context.Background(), thread.ID, "wrong-turn", requestID, optionID); !errors.Is(err, domain.ErrConflict) {
 		t.Fatalf("wrong turn: %v", err)
 	}
-	if err := ui.Answer(context.Background(), thread.ID, started.Run.TurnID, "stale", "allow"); !errors.Is(err, domain.ErrConflict) {
+	if err := ui.Answer(context.Background(), thread.ID, started.Run.TurnID, "stale", optionID); !errors.Is(err, domain.ErrConflict) {
 		t.Fatalf("stale request: %v", err)
 	}
-	if err := ui.Answer(context.Background(), thread.ID, started.Run.TurnID, "current", "allow"); err != nil {
+	if err := ui.Answer(context.Background(), thread.ID, started.Run.TurnID, requestID, optionID); err != nil {
 		t.Fatalf("valid answer: %v", err)
 	}
 	if calls.Load() != 1 {

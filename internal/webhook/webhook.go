@@ -31,6 +31,7 @@ type config struct {
 
 type Permission struct {
 	RequestID string `json:"requestId"`
+	Masked    bool   `json:"masked,omitempty"`
 	Title     string `json:"title"`
 	Command   string `json:"command,omitempty"`
 	Options   any    `json:"options"`

@@ -1,0 +1,85 @@
+import Foundation
+import XCTest
+import ShioriShared
+
+private actor RecoveryTransport: RPCTransport {
+    private var calls: [String] = []
+    private var statusParams: JudgeJSON?
+    func send(requestBody: Data) async throws -> Data {
+        let request = try JSONDecoder().decode([String: JudgeJSON].self, from: requestBody)
+        guard case let .string(method) = request["method"] else { throw APIError.invalidResponse("Missing method") }
+        calls.append(method)
+        if method == "judgeStatus.get" { statusParams = request["params"] }
+        let result: JudgeJSON
+        switch method {
+        case "judgeStatus.get": result = .object(["enabled": .bool(true), "available": .bool(false)])
+        case "threads.approvalRecovery": result = .object(["runId": .string("run"), "requests": .array([.object(["requestId": .string("request"), "generation": .number(3), "state": .string("outcome_unknown")])])])
+        case "threads.resolveApprovalOutcome": result = .object(["ok": .bool(true)])
+        default: throw APIError.invalidResponse("Unexpected method")
+        }
+        return try JSONEncoder().encode(JudgeJSON.object(["v": .number(1), "id": request["id"] ?? .number(0), "result": result]))
+    }
+    func close() {}
+    func methods() -> [String] { calls }
+    func capturedStatusParams() -> JudgeJSON? { statusParams }
+}
+
+final class JudgeApprovalRecoveryTests: XCTestCase {
+    func testJudgeAuditDecodingAndEquality() throws {
+        let data = Data(#"{"type":"permission","requestId":"public-request","options":[{"optionId":"public-allow","name":"Allow once","kind":"allow_once"}],"decision":"public-allow","autoApproved":true,"autoApprovedReason":"model","reasonCode":"allowed","model":"gpt-4.1-mini","command":"pwd","latencyMs":42,"timestamp":"2026-12-12T00:00:00Z","outcome":"completed","masked":false}"#.utf8)
+        let event = try JSONDecoder().decode(AgentEventItem.self, from: data)
+        XCTAssertEqual(event.model, "gpt-4.1-mini")
+        XCTAssertEqual(event.options?.first?.kind, "allow_once")
+        XCTAssertEqual(event.decision, "public-allow")
+        XCTAssertEqual(event.latencyMs, 42)
+        XCTAssertEqual(event.outcome, "completed")
+        var changed = event
+        changed.outcome = "manual"
+        XCTAssertNotEqual(event, changed)
+        let unsafe = try JSONDecoder().decode(AgentEventItem.self, from: Data(#"{"type":"permission","model":"bad secret","command":"git push","latencyMs":-1,"outcome":"unexpected"}"#.utf8))
+        XCTAssertEqual(unsafe.model, "redacted"); XCTAssertNil(unsafe.command); XCTAssertNil(unsafe.latencyMs); XCTAssertNil(unsafe.outcome)
+        let malformed = try JSONDecoder().decode(AgentEventItem.self, from: Data(#"{"type":"permission","model":42,"command":false,"latencyMs":"invalid","timestamp":[],"outcome":{},"masked":"invalid"}"#.utf8))
+        XCTAssertNil(malformed.model); XCTAssertNil(malformed.command); XCTAssertNil(malformed.latencyMs); XCTAssertNil(malformed.timestamp); XCTAssertNil(malformed.outcome); XCTAssertEqual(malformed.masked, true)
+        let overflow = try JSONDecoder().decode(AgentEventItem.self, from: Data(#"{"type":"permission","latencyMs":86400001}"#.utf8))
+        XCTAssertNil(overflow.latencyMs)
+    }
+
+    func testApprovalRecoveryRequiresIndividualResolution() async throws {
+        let transport = RecoveryTransport()
+        let api = APIClient(transport: transport)
+        let status = try await api.fetchJudgeStatus()
+        XCTAssertTrue(status.enabled); XCTAssertFalse(status.available)
+        let recovery = try await api.fetchApprovalRecovery(id: "thread")
+        XCTAssertEqual(recovery.requests.first?.generation, 3)
+        try await api.resolveApprovalOutcome(id: "thread", runId: recovery.runId, requestId: "request", generation: 3)
+        let calls = await transport.methods()
+        let statusParams = await transport.capturedStatusParams()
+        XCTAssertEqual(statusParams, .object([:]))
+        XCTAssertEqual(calls, ["judgeStatus.get", "threads.approvalRecovery", "threads.resolveApprovalOutcome"])
+    }
+
+    func testApprovalMaskedAndModelAreNotApprovable() {
+        let options = [PermissionOption(optionId: "allow", name: "Allow", kind: "allow_once"), PermissionOption(optionId: "reject", name: "Deny", kind: "reject_once")]
+        let turn = TurnItem(id: "turn", prompt: "", sentAt: "", events: [
+            AgentEventItem(type: "permission", requestId: "masked", title: "synthetic secret", options: options, command: "pwd", masked: true),
+            AgentEventItem(type: "permission", requestId: "model", options: options, autoApprovedReason: "model"),
+            AgentEventItem(type: "permission", requestId: "visible", options: options, command: "pwd")
+        ], status: "running")
+        let thread = ThreadItem(id: "thread", title: "Thread", provider: .agy, cwd: "/tmp", createdAt: "", updatedAt: "", status: .waitingPermission, turns: [turn])
+        let requests = extractPendingPermissionRequests(from: thread)
+        XCTAssertEqual(requests.count, 2)
+        XCTAssertTrue(requests[0].masked)
+        XCTAssertNotEqual(requests[0].title, "synthetic secret")
+        XCTAssertEqual(requests[0].options.map(\.optionId), ["reject"])
+        XCTAssertNil(requests[0].command)
+        XCTAssertEqual(requests[1].command, "pwd")
+    }
+
+    func testRecoveryLocaleAndUnknownReason() {
+        let recovery = CrashRecoveryInfo(originTurnId: "one", interruptedTurnId: "two", status: "manual_required", attempts: 0, maxAttempts: 1, reason: "approval_outcome_unknown", updatedAt: "")
+        XCTAssertTrue(recovery.isApprovalOutcomeUnknown)
+        let thread = ThreadItem(id: "thread", title: "Thread", provider: .agy, cwd: "/tmp", createdAt: "", updatedAt: "", status: .stopped, crashRecovery: recovery)
+        XCTAssertFalse(thread.needsManualCrashResume)
+        XCTAssertNotEqual(UIString.approvalConfirmAction.text(.english), UIString.approvalConfirmAction.text(.japanese))
+    }
+}

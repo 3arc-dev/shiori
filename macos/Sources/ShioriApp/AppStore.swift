@@ -1425,6 +1425,26 @@ final class AppStore {
         return try await api.fetchApprovalSettings()
     }
 
+    func loadJudgeSettings() async throws -> JudgeSettingsResponse {
+        guard let api else { throw APIError.transport(UIString.storeConnectCore.text(UILanguage.stored())) }
+        return try await api.fetchJudgeSettings()
+    }
+
+    func saveJudgeSettings(_ settings: [String: JudgeJSON]) async throws -> JudgeSettingsResponse {
+        guard let api else { throw APIError.transport(UIString.storeConnectCore.text(UILanguage.stored())) }
+        return try await api.saveJudgeSettings(settings)
+    }
+
+    func setJudgeKey(_ key: String, baseURL: String, preset: String) async throws -> JudgeSettingsResponse {
+        guard let api else { throw APIError.transport(UIString.storeConnectCore.text(UILanguage.stored())) }
+        return try await api.setJudgeKey(key, baseURL: baseURL, preset: preset)
+    }
+
+    func clearJudgeKey() async throws -> JudgeSettingsResponse {
+        guard let api else { throw APIError.transport(UIString.storeConnectCore.text(UILanguage.stored())) }
+        return try await api.clearJudgeKey()
+    }
+
     func loadProviderDiagnostics() async throws -> ProviderDiagnostics {
         guard let api else { throw APIError.transport(UIString.storeConnectCore.text(UILanguage.stored())) }
         return try await api.fetchProviderDiagnostics()
@@ -2037,7 +2057,8 @@ final class AppStore {
     }
 
     func resumeInterruptedThread(threadId: String, turnId: String) {
-        guard let api, !isSending else { return }
+        guard let api, !isSending,
+              ((selectedThread?.id == threadId ? selectedThread : nil) ?? threads.first { $0.id == threadId })?.crashRecovery?.isApprovalOutcomeUnknown != true else { return }
         isSending = true
         Task {
             defer { self.isSending = false }
@@ -2065,6 +2086,7 @@ final class AppStore {
         guard let api, !isSending else { return }
         let targets = manualResumeThreads.compactMap { thread -> (String, String)? in
             guard !thread.provider.isDisabled,
+                  thread.crashRecovery?.isApprovalOutcomeUnknown != true,
                   lowQuota(for: thread.provider, model: thread.model) != 0,
                   let turnId = thread.crashRecovery?.interruptedTurnId else { return nil }
             return (thread.id, turnId)
@@ -2098,7 +2120,8 @@ final class AppStore {
     }
 
     func dismissCrashRecovery(threadId: String) {
-        guard let api else { return }
+        guard let api,
+              ((selectedThread?.id == threadId ? selectedThread : nil) ?? threads.first { $0.id == threadId })?.crashRecovery?.isApprovalOutcomeUnknown != true else { return }
         Task {
             do {
                 let updated = try await api.dismissCrashRecovery(id: threadId)
@@ -2109,6 +2132,41 @@ final class AppStore {
             } catch {
                 self.alertMessage = error.localizedDescription
                 await self.refreshList()
+            }
+        }
+    }
+
+    func reviewApprovalRecovery(threadId: String) {
+        guard let api, !isSending,
+              selectedThread?.id == threadId,
+              selectedThread?.crashRecovery?.isApprovalOutcomeUnknown == true else { return }
+        isSending = true
+        Task {
+            defer { self.isSending = false }
+            do {
+                let recovery = try await api.fetchApprovalRecovery(id: threadId)
+                for request in recovery.requests {
+                    let alert = NSAlert()
+                    let language = UILanguage.stored()
+                    alert.messageText = UIString.approvalConfirmTitle.text(language)
+                    let stateKey: UIString = switch request.state {
+                    case "judging": .approvalOutcomeJudging
+                    case "resolving": .approvalOutcomeResolving
+                    case "response_sent": .approvalOutcomeSent
+                    default: .approvalOutcomeUnknown
+                    }
+                    let state = stateKey.text(language)
+                    alert.informativeText = UIString.approvalConfirmMessage.text(language) + "\n\n" + request.requestId + "\n" + state
+                    alert.addButton(withTitle: UIString.cancel.text(language))
+                    alert.addButton(withTitle: UIString.approvalConfirmAction.text(language))
+                    guard alert.runModal() == .alertSecondButtonReturn else { break }
+                    try await api.resolveApprovalOutcome(id: threadId, runId: recovery.runId, requestId: request.requestId, generation: request.generation)
+                }
+                if selectedThreadId == threadId { selectedThread = try await api.getThread(id: threadId) }
+                await refreshList()
+            } catch {
+                alertMessage = error.localizedDescription
+                await refreshList()
             }
         }
     }
@@ -2239,6 +2297,10 @@ final class AppStore {
 
     func answerPermission(threadId: String, turnId: String, requestId: String, optionId: String) {
         guard let api, !answeringRequestIds.contains(requestId) else { return }
+        let current = (selectedThread?.id == threadId ? selectedThread : nil) ?? threads.first { $0.id == threadId }
+        if let event = current?.turns.first(where: { $0.id == turnId })?.events.first(where: { $0.requestId == requestId }), event.masked == true {
+            guard let option = event.options?.first(where: { $0.optionId == optionId }), option.kind == "reject_once" || option.kind == "reject_always" else { return }
+        }
         if let listed = threads.first(where: { $0.id == threadId }), listed.readOnly || listed.canAnswerPermission == false {
             return
         }

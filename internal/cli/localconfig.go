@@ -14,9 +14,16 @@ import (
 func updateApprovalSettings(store *state.Store, update func(*app.ApprovalSettings) error) error {
 	return store.UpdateLocalConfig(func(config map[string]json.RawMessage) error {
 		var settings app.ApprovalSettings
+		fields := map[string]json.RawMessage{}
 		if data, ok := config["autoApprove"]; ok {
 			if err := json.Unmarshal(data, &settings); err != nil {
 				return err
+			}
+			if err := json.Unmarshal(data, &fields); err != nil {
+				return err
+			}
+			if fields == nil {
+				fields = map[string]json.RawMessage{}
 			}
 		}
 		if err := update(&settings); err != nil {
@@ -29,7 +36,17 @@ func updateApprovalSettings(store *state.Store, update func(*app.ApprovalSetting
 		if err != nil {
 			return err
 		}
-		config["autoApprove"] = data
+		var updated map[string]json.RawMessage
+		if err := json.Unmarshal(data, &updated); err != nil {
+			return err
+		}
+		for key, value := range updated {
+			fields[key] = value
+		}
+		config["autoApprove"], err = json.Marshal(fields)
+		if err != nil {
+			return err
+		}
 		return nil
 	})
 }

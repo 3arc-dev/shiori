@@ -167,7 +167,99 @@ private actor InboxTransport: RPCTransport {
     }
 }
 
+private actor JudgeStatusTransport: RPCTransport {
+    private let enabled: Bool
+    private let available: Bool
+    private let failure: String?
+    private var calls = 0
+    private var failAfterFirst = false
+
+    init(enabled: Bool, available: Bool, failWith: String? = nil) {
+        self.enabled = enabled
+        self.available = available
+        self.failure = failWith
+    }
+
+    func failAfterFirstCall(_ value: Bool) {
+        failAfterFirst = value
+    }
+
+    func close() async {}
+    func send(requestBody: Data) async throws -> Data {
+        let request = try JSONSerialization.jsonObject(with: requestBody) as! [String: Any]
+        let id = request["id"] as! Int
+        let method = request["method"] as! String
+        if method == "judgeStatus.get" {
+            calls += 1
+            if let failure {
+                return try JSONSerialization.data(withJSONObject: ["v": 1, "id": id, "error": ["code": "internal", "message": failure]])
+            }
+            if failAfterFirst && calls > 1 {
+                return try JSONSerialization.data(withJSONObject: ["v": 1, "id": id, "error": ["code": "capacity", "message": "reconnecting"]])
+            }
+            return try JSONSerialization.data(withJSONObject: ["v": 1, "id": id, "result": ["enabled": enabled, "available": available]])
+        }
+        return try JSONSerialization.data(withJSONObject: ["v": 1, "id": id, "result": [:]])
+    }
+}
+
 @MainActor final class AppStoreTests: XCTestCase {
+    func testJudgeStatusFetchesSanitizedReadOnlyValue() async throws {
+        let store = AppStore(client: APIClient(transport: JudgeStatusTransport(enabled: true, available: false)), defaults: UserDefaults.standard)
+        await store.loadJudgeStatus()
+        let expected = try JSONDecoder().decode(JudgeStatus.self, from: Data("{\"enabled\":true,\"available\":false}".utf8))
+        XCTAssertEqual(store.judgeStatus, expected)
+        XCTAssertFalse(store.judgeStatusUnavailable)
+    }
+
+    func testJudgeStatusLocalizationOffersBothLanguages() {
+        XCTAssertEqual(JudgeStatusText.sectionTitle(.english), "Model Decisions")
+        XCTAssertEqual(JudgeStatusText.sectionTitle(.japanese), "モデル判定の状態")
+        XCTAssertEqual(JudgeStatusText.enabled(.english), "Enabled")
+        XCTAssertEqual(JudgeStatusText.enabled(.japanese), "有効")
+        // available=false is a neutral state, not a promise.
+        XCTAssertEqual(JudgeStatusText.unavailable(.english), "Unavailable")
+        XCTAssertEqual(JudgeStatusText.unavailable(.japanese), "利用できません")
+        XCTAssertEqual(JudgeStatusText.loadFailed(.japanese), "状態を読み込めませんでした。")
+        // Forced languages resolve to themselves; the system default resolves
+        // through UILanguage without any editing affordance.
+        XCTAssertEqual(JudgeStatusText.language(.english), .english)
+        XCTAssertEqual(JudgeStatusText.language(.japanese), .japanese)
+    }
+
+    func testJudgeStatusFailureStoresNoServerText() async throws {
+        let store = AppStore(client: APIClient(transport: JudgeStatusTransport(enabled: true, available: true, failWith: "internal: judge endpoint https://secret.example/v1 unreachable")), defaults: UserDefaults.standard)
+        await store.loadJudgeStatus()
+        XCTAssertNil(store.judgeStatus)
+        XCTAssertTrue(store.judgeStatusUnavailable)
+        XCTAssertNil(store.message)
+        XCTAssertEqual(store.connection, .online)
+    }
+
+    func testJudgeStatusClearsOnDisconnectAndUnpair() async throws {
+        let transport = JudgeStatusTransport(enabled: true, available: true)
+        let store = AppStore(client: APIClient(transport: transport), defaults: UserDefaults.standard)
+        await store.loadJudgeStatus()
+        XCTAssertNotNil(store.judgeStatus)
+        // Disconnecting (offline or unauthorized) must not leave a cached
+        // value behind for a different owner.
+        store.resetJudgeStatus()
+        XCTAssertNil(store.judgeStatus)
+        XCTAssertFalse(store.judgeStatusUnavailable)
+    }
+
+    func testJudgeStatusRefreshReplacesStaleValue() async throws {
+        let transport = JudgeStatusTransport(enabled: true, available: true)
+        await transport.failAfterFirstCall(true)
+        let store = AppStore(client: APIClient(transport: transport), defaults: UserDefaults.standard)
+        await store.loadJudgeStatus()
+        XCTAssertNotNil(store.judgeStatus)
+        // A later fetch failing (e.g. after disconnect) clears the cached value.
+        await store.loadJudgeStatus()
+        XCTAssertNil(store.judgeStatus)
+        XCTAssertTrue(store.judgeStatusUnavailable)
+    }
+
     func testOpeningErrorConfirmsOnlyTheDisplayedTurn() async throws {
         let suite = "shiori.ios.tests.confirmedErrors.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))

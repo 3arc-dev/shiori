@@ -31,6 +31,16 @@ shiori remote revoke "$DEVICE_ID"
 
 Remote runs use registered projects and the permission policies configured on the Mac. Enable the per-project remote option if you intend to submit from an iPhone with the provider's inherited permission mode. Keep the daemon and remote access on a trusted Tailnet.
 
+## Model decision status and activity
+
+The iPhone app is read-only for model-assisted approvals; configuration stays on the Mac.
+
+- **Status**: Settings shows a *Model Decisions* section with Enabled and Available only, in English or Japanese. There is no editing and no key entry. Available reflects the rollout state on the Mac; it is fixed to Unavailable in this release because no provider has passed verification yet.
+- **Decided requests**: a turn's Model Decisions section lists judge audits with a fixed label, the sanitized model, latency, outcome and time. A masked audit shows no command. Decided requests never render as answer cards, and the app cannot answer them.
+- **Pending requests**: masked approval cards show a fixed "details hidden" title and expose only denial options.
+
+The sanitized event fields and outcome states are defined in the [auto-approval design](auto-approval.md#audit-clients-and-multi-machine).
+
 ## Optional notifications
 
 Configure an ntfy endpoint in the Mac's iPhone connection settings. Changes take effect at the next daemon start. Approval, completion, and error events can open the corresponding thread in the iPhone app. You can opt into including the project name in the notification.

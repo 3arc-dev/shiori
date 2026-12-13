@@ -77,10 +77,33 @@ enum PermissionApprovalState: Equatable, Sendable {
             guard event.type == "permission",
                   event.decision == nil,
                   event.autoApproved != true,
+                  // A model-reason request is a decided audit, never a pending
+                  // answer. Exclude it even when the flag itself is malformed.
+                  (event.autoApprovedReason ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased() != "model",
                   let requestID = event.requestId, !requestID.isEmpty else {
                 return nil
             }
-            let title = normalized(event.title) ?? "Permission Request"
+            if event.masked == true {
+                // Masked cards reveal nothing: fixed localized title, no
+                // provider metadata, and denial choices only.
+                return PermissionApprovalItem(
+                    turnID: turn.id,
+                    requestID: requestID,
+                    title: maskedTitle(),
+                    appName: nil,
+                    bundleId: nil,
+                    serverName: nil,
+                    options: (event.options ?? []).filter { option in
+                        let kind = (option.kind ?? "").lowercased()
+                        return kind == "reject_once" || kind == "reject_always"
+                    }
+                )
+            }
+            // A validated safe command is the most concrete sanitized title;
+            // otherwise keep the core-sanitized title.
+            let title = validatedApprovalCommand(event.command)
+                ?? normalized(event.title)
+                ?? "Permission Request"
             return PermissionApprovalItem(
                 turnID: turn.id,
                 requestID: requestID,
@@ -110,6 +133,10 @@ enum PermissionApprovalState: Equatable, Sendable {
             return nil
         }
         return trimmed
+    }
+
+    private static func maskedTitle() -> String {
+        UILanguage.stored().resolved() == .japanese ? "権限リクエスト（詳細は非表示）" : "Permission request (details hidden)"
     }
 }
 

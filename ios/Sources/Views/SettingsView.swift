@@ -1,5 +1,34 @@
 import SwiftUI
+import ShioriShared
 @preconcurrency import AVFoundation
+
+/// Localized labels for the read-only model decision status. English and
+/// Japanese only; the display is sanitized and offers no editing.
+enum JudgeStatusText {
+    static func language(_ stored: UILanguage = .stored()) -> UILanguage { stored.resolved() }
+
+    static func sectionTitle(_ language: UILanguage) -> String {
+        language == .japanese ? "モデル判定の状態" : "Model Decisions"
+    }
+    static func enabled(_ language: UILanguage) -> String {
+        language == .japanese ? "有効" : "Enabled"
+    }
+    static func on(_ language: UILanguage) -> String {
+        language == .japanese ? "オン" : "On"
+    }
+    static func off(_ language: UILanguage) -> String {
+        language == .japanese ? "オフ" : "Off"
+    }
+    static func available(_ language: UILanguage) -> String {
+        language == .japanese ? "利用可能" : "Available"
+    }
+    static func unavailable(_ language: UILanguage) -> String {
+        language == .japanese ? "利用できません" : "Unavailable"
+    }
+    static func loadFailed(_ language: UILanguage) -> String {
+        language == .japanese ? "状態を読み込めませんでした。" : "Could not load the status."
+    }
+}
 
 struct SettingsView: View {
     private struct PendingPairing {
@@ -61,6 +90,9 @@ struct SettingsView: View {
                     Text("Manage notification subscriptions in the ntfy app.")
                         .font(.footnote)
                 }
+                if store.device != nil {
+                    JudgeStatusSection()
+                }
                 if let connectionMessage { Text(connectionMessage).foregroundStyle(.secondary) }
             }
             .navigationTitle("Settings")
@@ -106,6 +138,32 @@ struct SettingsView: View {
                     }
                 }
             }
+        }
+    }
+}
+
+/// Read-only minimum sanitized model decision status. No editing, no key
+/// entry, and no endpoint or credential details.
+private struct JudgeStatusSection: View {
+    @EnvironmentObject private var store: AppStore
+
+    var body: some View {
+        let language = JudgeStatusText.language()
+        Section(JudgeStatusText.sectionTitle(language)) {
+            if let status = store.judgeStatus {
+                LabeledContent(JudgeStatusText.enabled(language), value: status.enabled ? JudgeStatusText.on(language) : JudgeStatusText.off(language))
+                LabeledContent(JudgeStatusText.available(language), value: status.available ? JudgeStatusText.on(language) : JudgeStatusText.unavailable(language))
+            } else if store.judgeStatusUnavailable {
+                Text(JudgeStatusText.loadFailed(language))
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .task { await store.loadJudgeStatus() }
+        // A reconnect while this sheet is open must replace any cached value
+        // from a previous owner.
+        .onChange(of: store.connection) { _, connection in
+            if connection == .online { Task { await store.loadJudgeStatus() } }
         }
     }
 }

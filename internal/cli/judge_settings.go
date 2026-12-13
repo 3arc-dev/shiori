@@ -1,0 +1,451 @@
+package cli
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/3arc-dev/shiori/internal/domain"
+	"github.com/3arc-dev/shiori/internal/judgekeys"
+	"github.com/3arc-dev/shiori/internal/state"
+)
+
+type judgeCredential struct {
+	Ref     string `json:"ref"`
+	Preset  string `json:"preset"`
+	BaseURL string `json:"baseURL"`
+}
+type judgeSettingsResult struct {
+	Settings      state.JudgeSettings `json:"settings"`
+	KeyConfigured bool                `json:"keyConfigured"`
+}
+
+// These indirections allow tests to use an in-memory synthetic credential store.
+var judgePut = judgekeys.Put
+var judgeDelete = judgekeys.Delete
+var judgeUpdateConfig = (*state.Store).UpdateLocalConfig
+
+func judgeObject(raw json.RawMessage) (map[string]json.RawMessage, error) {
+	if len(raw) == 0 {
+		return map[string]json.RawMessage{}, nil
+	}
+	var obj map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &obj); err != nil || obj == nil {
+		return nil, errors.New("invalid judge configuration")
+	}
+	return obj, nil
+}
+
+// validateJudgeJSON checks for duplicate keys before compatibility projection.
+func validateJudgeJSON(raw []byte) error {
+	d := json.NewDecoder(bytes.NewReader(raw))
+	var scan func() error
+	scan = func() error {
+		tok, err := d.Token()
+		if err != nil {
+			return err
+		}
+		delim, ok := tok.(json.Delim)
+		if !ok {
+			return nil
+		}
+		switch delim {
+		case '{':
+			seen := map[string]bool{}
+			for d.More() {
+				t, err := d.Token()
+				if err != nil {
+					return err
+				}
+				k, ok := t.(string)
+				if !ok || seen[k] {
+					return errors.New("duplicate judge field")
+				}
+				seen[k] = true
+				if err := scan(); err != nil {
+					return err
+				}
+			}
+		case '[':
+			for d.More() {
+				if err := scan(); err != nil {
+					return err
+				}
+			}
+		default:
+			return errors.New("invalid judge JSON")
+		}
+		_, err = d.Token()
+		return err
+	}
+	return scan()
+}
+
+// projectJudgeJSON strips unknown persisted fields for the current validator,
+// retaining the original document for the locked merge.
+func projectJudgeJSON(fields map[string]json.RawMessage) ([]byte, error) {
+	allowed := map[string]bool{"enabled": true, "preset": true, "baseURL": true, "model": true, "timeoutSeconds": true, "minConfidence": true, "exclusions": true, "projects": true, "candidates": true, "evidence": true}
+	copyFields := func(input map[string]json.RawMessage, names map[string]bool) map[string]json.RawMessage {
+		out := map[string]json.RawMessage{}
+		for k, v := range input {
+			if names[k] {
+				out[k] = v
+			}
+		}
+		return out
+	}
+	out := copyFields(fields, allowed)
+	if raw, ok := out["projects"]; ok {
+		projects, err := judgeObject(raw)
+		if err != nil {
+			return nil, err
+		}
+		overrides := map[string]bool{"enabled": true, "preset": true, "baseURL": true, "model": true, "timeoutSeconds": true, "minConfidence": true, "exclusions": true}
+		for id, value := range projects {
+			f, err := judgeObject(value)
+			if err != nil {
+				return nil, err
+			}
+			projects[id], err = json.Marshal(copyFields(f, overrides))
+			if err != nil {
+				return nil, err
+			}
+		}
+		out["projects"], err = json.Marshal(projects)
+		if err != nil {
+			return nil, err
+		}
+	}
+	for key, names := range map[string]map[string]bool{
+		"candidates": {"version": true, "id": true, "projectID": true, "cwd": true, "operation": true, "command": true, "evidenceID": true, "verifiedConditions": true},
+		"evidence":   {"version": true, "id": true, "enabled": true, "provider": true, "providerVersion": true, "executablePath": true, "executableSHA256": true, "sandbox": true, "requestKind": true, "operation": true, "configFingerprint": true, "testResults": true},
+	} {
+		raw, ok := out[key]
+		if !ok {
+			continue
+		}
+		var records []json.RawMessage
+		if err := json.Unmarshal(raw, &records); err != nil || records == nil {
+			return nil, errors.New("invalid judge records")
+		}
+		for i, value := range records {
+			f, err := judgeObject(value)
+			if err != nil {
+				return nil, err
+			}
+			records[i], err = json.Marshal(copyFields(f, names))
+			if err != nil {
+				return nil, err
+			}
+		}
+		encoded, err := json.Marshal(records)
+		if err != nil {
+			return nil, err
+		}
+		out[key] = encoded
+	}
+	return json.Marshal(out)
+}
+func judgeSections(config map[string]json.RawMessage) (map[string]json.RawMessage, map[string]json.RawMessage, state.JudgeSettings, judgeCredential, error) {
+	section, err := judgeObject(config["autoApprove"])
+	if err != nil {
+		return nil, nil, state.JudgeSettings{}, judgeCredential{}, err
+	}
+	fields, err := judgeObject(section["judge"])
+	if err != nil {
+		return nil, nil, state.JudgeSettings{}, judgeCredential{}, err
+	}
+	settings := state.DefaultJudgeSettings()
+	if len(section["judge"]) != 0 {
+		if err := validateJudgeJSON(section["judge"]); err != nil {
+			return nil, nil, settings, judgeCredential{}, errors.New("invalid judge settings")
+		}
+		projected, err := projectJudgeJSON(fields)
+		if err != nil {
+			return nil, nil, settings, judgeCredential{}, err
+		}
+		if err := json.Unmarshal(projected, &settings); err != nil {
+			return nil, nil, settings, judgeCredential{}, errors.New("invalid judge settings")
+		}
+	}
+	if err := settings.Validate(); err != nil {
+		return nil, nil, settings, judgeCredential{}, domain.Invalid("Invalid judge settings")
+	}
+	var credential judgeCredential
+	if raw := section["judgeCredential"]; len(raw) != 0 {
+		if err := json.Unmarshal(raw, &credential); err != nil {
+			return nil, nil, settings, credential, errors.New("invalid judge credential binding")
+		}
+	}
+	return section, fields, settings, credential, nil
+}
+func judgeResult(settings state.JudgeSettings, c judgeCredential) judgeSettingsResult {
+	return judgeSettingsResult{Settings: settings, KeyConfigured: c.Ref != "" && c.Preset == settings.Preset && c.BaseURL == settings.BaseURL}
+}
+func readJudgeSettings(store *state.Store) (judgeSettingsResult, error) {
+	config := map[string]json.RawMessage{}
+	data, err := os.ReadFile(filepath.Join(store.Root(), "local", "config.json"))
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return judgeSettingsResult{}, err
+	}
+	if len(data) > 0 {
+		if err := json.Unmarshal(data, &config); err != nil || config == nil {
+			return judgeSettingsResult{}, errors.New("invalid local configuration")
+		}
+	}
+	_, _, settings, c, err := judgeSections(config)
+	if err != nil {
+		return judgeSettingsResult{}, err
+	}
+	return judgeResult(settings, c), nil
+}
+
+// mergeJudgeFields applies only present settings fields, retaining unknown fields
+// from newer writers. A supplied projects map replaces its membership.
+func mergeJudgeFields(old, patch map[string]json.RawMessage) (map[string]json.RawMessage, error) {
+	allowed := map[string]bool{"enabled": true, "preset": true, "baseURL": true, "model": true, "timeoutSeconds": true, "minConfidence": true, "exclusions": true, "projects": true, "candidates": true, "evidence": true}
+	for k, v := range patch {
+		if !allowed[k] {
+			return nil, domain.Invalid("Unknown judge settings field")
+		}
+		if string(v) == "null" {
+			return nil, domain.Invalid("Null judge settings field")
+		}
+		if k == "projects" {
+			incoming, err := judgeObject(v)
+			if err != nil {
+				return nil, domain.Invalid("Invalid project overrides")
+			}
+			previous, err := judgeObject(old[k])
+			if err != nil {
+				return nil, err
+			}
+			for id, raw := range incoming {
+				next, err := judgeObject(raw)
+				if err != nil {
+					return nil, domain.Invalid("Invalid project override")
+				}
+				prior, err := judgeObject(previous[id])
+				if err != nil {
+					return nil, err
+				}
+				for field := range prior {
+					if allowed[field] && field != "projects" && field != "candidates" && field != "evidence" {
+						delete(prior, field)
+					}
+				}
+				for field, val := range next {
+					if !allowed[field] || field == "projects" || field == "candidates" || field == "evidence" || string(val) == "null" {
+						return nil, domain.Invalid("Invalid project override field")
+					}
+					prior[field] = val
+				}
+				incoming[id], err = json.Marshal(prior)
+				if err != nil {
+					return nil, err
+				}
+			}
+			v, err = json.Marshal(incoming)
+			if err != nil {
+				return nil, err
+			}
+		}
+		old[k] = v
+	}
+	return old, nil
+}
+func setJudgeSettings(store *state.Store, patch json.RawMessage) (judgeSettingsResult, error) {
+	var input state.JudgeSettings
+	if len(patch) == 0 || json.Unmarshal(patch, &input) != nil {
+		return judgeSettingsResult{}, domain.Invalid("Invalid judge settings")
+	}
+	fields, err := judgeObject(patch)
+	if err != nil || len(patch) == 0 {
+		return judgeSettingsResult{}, domain.Invalid("Settings are required")
+	}
+	var result judgeSettingsResult
+	var obsolete string
+	err = store.UpdateLocalConfig(func(config map[string]json.RawMessage) error {
+		section, existing, prev, credential, err := judgeSections(config)
+		if err != nil {
+			return err
+		}
+		existing, err = mergeJudgeFields(existing, fields)
+		if err != nil {
+			return err
+		}
+		raw, err := projectJudgeJSON(existing)
+		if err != nil {
+			return err
+		}
+		next := state.DefaultJudgeSettings()
+		if err = json.Unmarshal(raw, &next); err != nil {
+			return domain.Invalid("Invalid judge settings")
+		}
+		// Selecting a preset while retaining the old URL requests that preset's
+		// pinned endpoint. Explicit mismatched URLs remain invalid.
+		if next.Preset != prev.Preset && next.Preset != "custom" && next.BaseURL == prev.BaseURL {
+			next.BaseURL = ""
+		}
+		if err = next.Validate(); err != nil {
+			return domain.Invalid("Invalid judge settings")
+		}
+		// Preserve sparse inheritance while storing any explicit preset in its
+		// effective normalized form (a changed project URL becomes custom).
+		for id, override := range next.Projects {
+			if override.Preset != nil {
+				effective, err := next.Effective(id)
+				if err != nil {
+					return domain.Invalid("Invalid judge project override")
+				}
+				value := effective.Preset
+				override.Preset = &value
+				next.Projects[id] = override
+			}
+		}
+		// Write normalized known fields while retaining fields unknown to this version.
+		normalized, err := json.Marshal(next)
+		if err != nil {
+			return err
+		}
+		var known map[string]json.RawMessage
+		if err = json.Unmarshal(normalized, &known); err != nil {
+			return err
+		}
+		for k, v := range known {
+			if k != "projects" && k != "candidates" && k != "evidence" {
+				existing[k] = v
+			}
+		}
+		if projectRaw, ok := existing["projects"]; ok {
+			projects, err := judgeObject(projectRaw)
+			if err != nil {
+				return err
+			}
+			for id, override := range next.Projects {
+				stored, err := judgeObject(projects[id])
+				if err != nil {
+					return err
+				}
+				for _, field := range []string{"enabled", "preset", "baseURL", "model", "timeoutSeconds", "minConfidence", "exclusions"} {
+					delete(stored, field)
+				}
+				normalized, err := json.Marshal(override)
+				if err != nil {
+					return err
+				}
+				var fields map[string]json.RawMessage
+				if err = json.Unmarshal(normalized, &fields); err != nil {
+					return err
+				}
+				for k, v := range fields {
+					stored[k] = v
+				}
+				projects[id], err = json.Marshal(stored)
+				if err != nil {
+					return err
+				}
+			}
+			existing["projects"], err = json.Marshal(projects)
+			if err != nil {
+				return err
+			}
+		}
+		section["judge"], err = json.Marshal(existing)
+		if err != nil {
+			return err
+		}
+		if prev.Preset != next.Preset || prev.BaseURL != next.BaseURL {
+			obsolete = credential.Ref
+			delete(section, "judgeCredential")
+			credential = judgeCredential{}
+		}
+		config["autoApprove"], err = json.Marshal(section)
+		if err != nil {
+			return err
+		}
+		result = judgeResult(next, credential)
+		return nil
+	})
+	if err == nil && obsolete != "" {
+		if judgeDelete(filepath.Join(store.Root(), "local"), obsolete) != nil {
+			return result, errors.New("Settings saved, but the previous judge credential could not be deleted")
+		}
+	}
+	return result, err
+}
+func setJudgeKey(store *state.Store, key, baseURL, preset string) (judgeSettingsResult, error) {
+	if strings.TrimSpace(key) == "" || len(key) > 4096 {
+		return judgeSettingsResult{}, domain.Invalid("Invalid key")
+	}
+	var result judgeSettingsResult
+	var oldRef string
+	root := filepath.Join(store.Root(), "local")
+	newRef, err := judgePut(root, key)
+	if err != nil {
+		return result, errors.New("Could not store judge credential")
+	}
+	accepted := false
+	err = judgeUpdateConfig(store, func(config map[string]json.RawMessage) error {
+		section, _, settings, old, err := judgeSections(config)
+		if err != nil {
+			return err
+		}
+		if settings.BaseURL != baseURL || settings.Preset != preset || baseURL == "" {
+			return domain.Invalid("Credential destination does not match settings")
+		}
+		oldRef = old.Ref
+		raw, err := json.Marshal(judgeCredential{Ref: newRef, Preset: preset, BaseURL: baseURL})
+		if err != nil {
+			return err
+		}
+		section["judgeCredential"] = raw
+		config["autoApprove"], err = json.Marshal(section)
+		if err != nil {
+			return err
+		}
+		result = judgeSettingsResult{Settings: settings, KeyConfigured: true}
+		accepted = true
+		return nil
+	})
+	if err != nil {
+		if !accepted && judgeDelete(root, newRef) != nil {
+			return result, errors.New("Could not save judge credential or delete the unused credential")
+		}
+		if accepted {
+			return result, errors.New("Could not confirm saving judge credential; the new credential was retained")
+		}
+		return result, err
+	}
+	if oldRef != "" && judgeDelete(root, oldRef) != nil {
+		return result, errors.New("New judge credential saved, but the previous credential could not be deleted")
+	}
+	return result, nil
+}
+func clearJudgeKey(store *state.Store) (judgeSettingsResult, error) {
+	var result judgeSettingsResult
+	var oldRef string
+	err := store.UpdateLocalConfig(func(config map[string]json.RawMessage) error {
+		section, _, settings, old, err := judgeSections(config)
+		if err != nil {
+			return err
+		}
+		oldRef = old.Ref
+		delete(section, "judgeCredential")
+		config["autoApprove"], err = json.Marshal(section)
+		if err != nil {
+			return err
+		}
+		result = judgeSettingsResult{Settings: settings}
+		return nil
+	})
+	if err == nil && oldRef != "" {
+		if judgeDelete(filepath.Join(store.Root(), "local"), oldRef) != nil {
+			return result, errors.New("Judge credential cleared from settings, but could not be deleted")
+		}
+	}
+	return result, err
+}

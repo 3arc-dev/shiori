@@ -24,7 +24,7 @@ final class ShioriTests: XCTestCase {
         XCTAssertTrue(isPreviewImage(image))
         XCTAssertFalse(isPreviewImage(text))
         XCTAssertNil(filePreviewError(image))
-        XCTAssertEqual(filePreviewError(dir.appendingPathComponent("missing.png")), UIString.fileNotFound.text(UILanguage.stored()))
+        XCTAssertEqual(filePreviewError(dir.appendingPathComponent("missing.png")), UIString.contentFileNotFound.text(UILanguage.stored()))
         XCTAssertTrue(toolFileURLs(input: .object([:]), cwd: dir.path).isEmpty)
         XCTAssertTrue(toolFileURLs(input: .object(["path": .string("relative")]), cwd: "").isEmpty)
     }
@@ -564,9 +564,24 @@ final class ShioriTests: XCTestCase {
             XCTFail("missing turnId")
             return
         }
-        _ = try await client.answerPermission(id: cliThreadId, turnId: turnId, requestId: "p1", optionId: "allow")
+        // The core issues opaque public request and option IDs; the fixture's
+        // private ACP IDs must never appear in the returned permission card.
+        let permissionEvent = try XCTUnwrap(waiting.turns.last?.events.last(where: { $0.type == "permission" }))
+        let publicRequestId = try XCTUnwrap(permissionEvent.requestId)
+        let allowOption = try XCTUnwrap(permissionEvent.options?.first(where: { $0.kind == "allow_once" }))
+        let denyOption = try XCTUnwrap(permissionEvent.options?.first(where: { $0.kind == "reject_once" }))
+        XCTAssertNotEqual(publicRequestId, "p1")
+        XCTAssertNotEqual(allowOption.optionId, "allow")
+        XCTAssertNotEqual(denyOption.optionId, "deny")
+        _ = try await client.answerPermission(id: cliThreadId, turnId: turnId, requestId: publicRequestId, optionId: allowOption.optionId)
         let afterFirst = try await waitForStatus(client: client, id: cliThreadId, target: .idle)
         XCTAssertEqual(afterFirst.turns.count, 1)
+        // Tool projections are sanitized: fixed "Tool" name with redacted input.
+        XCTAssertTrue(afterFirst.turns[0].events.contains { $0.type == "tool" && $0.name == "Tool" && $0.status == "completed" })
+        XCTAssertTrue(afterFirst.turns[0].events.contains { $0.type == "text" && $0.text == "first answer" })
+        // The decision echo uses the opaque public option ID, never the fixture's private ID.
+        let decided = afterFirst.turns[0].events.last(where: { $0.type == "permission" && $0.requestId == publicRequestId })
+        XCTAssertEqual(decided?.decision, allowOption.optionId)
 
         // 4. Explicit follow-up send (2nd turn) reuses the same ACP session.
         let longPaste = String(repeating: "Full log excerpt\n", count: 240)
@@ -1350,7 +1365,7 @@ final class ShioriTests: XCTestCase {
         XCTAssertFalse(monitor.isDegraded)
         monitor.recordFailure()
         XCTAssertTrue(monitor.isDegraded)
-        XCTAssertTrue(monitor.noticeText?.contains("5 consecutive attempts") == true)
+        XCTAssertEqual(monitor.noticeText, String(format: UIString.storePollFailure.text(UILanguage.stored()), Int64(5)))
         monitor.recordSuccess()
         XCTAssertFalse(monitor.isDegraded)
         XCTAssertNil(monitor.noticeText)
@@ -1795,12 +1810,22 @@ final class ShioriTests: XCTestCase {
             if text == "first prompt"
               puts JSON.generate({
                 jsonrpc: "2.0",
+                method: "session/update",
+                params: { update: { sessionUpdate: "tool_call", toolCallId: "tc-pwd", kind: "execute", title: "pwd", rawInput: { command: "pwd" }, status: "running" } }
+              })
+              puts JSON.generate({
+                jsonrpc: "2.0",
                 id: "p1",
                 method: "session/request_permission",
                 params: {
                   requestId: "p1",
+                  sessionId: "swift-acp-session",
                   title: "Fake permission",
-                  options: [{ optionId: "allow", name: "Allow", kind: "allow_once" }]
+                  toolCall: { toolCallId: "tc-pwd", kind: "execute", rawInput: { command: "pwd" } },
+                  options: [
+                    { optionId: "allow", name: "Allow", kind: "allow_once" },
+                    { optionId: "deny", name: "Deny", kind: "reject_once" }
+                  ]
                 }
               })
             else
@@ -1820,6 +1845,11 @@ final class ShioriTests: XCTestCase {
             puts JSON.generate({ jsonrpc: "2.0", id: prompt_id, result: { stopReason: "cancelled" } }) if prompt_id
           when nil
             if msg["id"] == "p1"
+              puts JSON.generate({
+                jsonrpc: "2.0",
+                method: "session/update",
+                params: { update: { sessionUpdate: "tool_call_update", toolCallId: "tc-pwd", kind: "execute", title: "pwd", rawInput: { command: "pwd" }, status: "completed" } }
+              })
               puts JSON.generate({
                 jsonrpc: "2.0",
                 method: "session/update",

@@ -1347,7 +1347,17 @@ struct ContentView: View {
                 if let thread = store.selectedThread, thread.id == id {
                     VStack(spacing: 0) {
                         threadHeader(thread)
-                        if thread.needsManualCrashResume, let recovery = thread.crashRecovery {
+                        if thread.crashRecovery?.isApprovalOutcomeUnknown == true && !thread.readOnly && !thread.isArchived {
+                            Divider()
+                            HStack {
+                                Text(UIString.approvalOutcomeUnknown.text(language))
+                                Spacer()
+                                Button(UIString.approvalReview.text(language)) { store.reviewApprovalRecovery(threadId: thread.id) }
+                                    .disabled(store.isSending)
+                            }
+                            .padding(12)
+                            .background(.orange.opacity(0.10))
+                        } else if thread.needsManualCrashResume, let recovery = thread.crashRecovery {
                             Divider()
                             crashRecoveryBanner(thread, recovery: recovery)
                         }
@@ -2688,7 +2698,7 @@ private struct PermissionRequestsView: View {
     var body: some View {
         if thread.status == .waitingPermission, !thread.readOnly, let turn = thread.turns.last {
             ForEach(turn.events.filter {
-                $0.type == "permission" && $0.requestId != nil && $0.autoApproved != true && $0.decision == nil
+                $0.type == "permission" && $0.requestId != nil && $0.autoApproved != true && $0.autoApprovedReason != "model" && $0.decision == nil
             }, id: \.requestId) { event in
                 EventRowView(event: event, answeringRequestIds: store.answeringRequestIds) { requestId, optionId in
                     store.answerPermission(turnId: turn.id, requestId: requestId, optionId: optionId)
@@ -3741,13 +3751,34 @@ private struct EventRowView: View {
             ToolEventRowView(event: event, cwd: cwd, disclosureKey: disclosureKey)
 
         case "permission":
-            if event.autoApproved == true {
-                let reason = event.autoApprovedReason == "allowed_list" ? UIString.contentAllowlist.text(uiLanguage) : event.autoApprovedReason == "turn" ? UIString.contentApprovedTurn.text(uiLanguage) : UIString.contentReadOnly.text(uiLanguage)
-                Text(String(format: UIString.contentAutoApproved.text(uiLanguage), reason, event.title ?? ""))
-                    .shioriFont(.caption)
-                    .foregroundStyle(.secondary)
-                    .textSelection(.enabled)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+            if event.autoApproved == true || event.autoApprovedReason == "model" {
+                let reason = event.autoApprovedReason == "model" ? UIString.contentModelApproval.text(uiLanguage) : event.autoApprovedReason == "allowed_list" ? UIString.contentAllowlist.text(uiLanguage) : event.autoApprovedReason == "turn" ? UIString.contentApprovedTurn.text(uiLanguage) : UIString.contentReadOnly.text(uiLanguage)
+                VStack(alignment: .leading, spacing: 3) {
+                    if event.autoApprovedReason == "model" {
+                        Text(UIString.contentModelApproval.text(uiLanguage))
+                        if event.reasonCode == "allowed" { Text("\(UIString.approvalAuditReason.text(uiLanguage)): \(UIString.approvalReasonAllowed.text(uiLanguage))") }
+                        if event.masked != true, let command = validatedApprovalCommand(event.command) { Text("\(UIString.approvalAuditCommand.text(uiLanguage)): \(command)") }
+                        if let timestamp = validatedApprovalTimestamp(event.timestamp) { Text("\(UIString.approvalAuditTime.text(uiLanguage)): \(timestamp)") }
+                        if let model = publicApprovalModel(event.model) { Text("\(UIString.approvalAuditModel.text(uiLanguage)): \(model)") }
+                        if let latency = event.latencyMs, (0...86_400_000).contains(latency) { Text("\(UIString.approvalAuditLatency.text(uiLanguage)): \(latency) ms") }
+                        if let outcome = event.outcome {
+                            let label: UIString = switch outcome {
+                            case "decision_recorded": .approvalOutcomeRecorded
+                            case "response_sent": .approvalOutcomeSent
+                            case "completed": .approvalOutcomeCompleted
+                            case "outcome_unknown": .approvalOutcomeUnknown
+                            default: .approvalOutcomeManual
+                            }
+                            Text("\(UIString.approvalAuditOutcome.text(uiLanguage)): \(label.text(uiLanguage))")
+                        }
+                    } else {
+                        Text(String(format: UIString.contentAutoApproved.text(uiLanguage), reason, event.title ?? ""))
+                    }
+                }
+                .shioriFont(.caption)
+                .foregroundStyle(.secondary)
+                .textSelection(.enabled)
+                .frame(maxWidth: .infinity, alignment: .leading)
             } else {
                 VStack(alignment: .leading, spacing: 10) {
                     if onAnswerPermission != nil {
@@ -3755,9 +3786,12 @@ private struct EventRowView: View {
                             .shioriFont(.caption, weight: .semibold)
                             .accessibilityAddTraits(.isHeader)
                     }
-                    Text(event.title ?? UIString.contentPermissionRequest.text(uiLanguage))
+                    Text(event.masked == true ? UIString.contentPermissionRequest.text(uiLanguage) : (event.title ?? UIString.contentPermissionRequest.text(uiLanguage)))
                         .shioriFont(.callout, weight: .medium)
                         .textSelection(.enabled)
+                    if event.masked != true, let command = validatedApprovalCommand(event.command) {
+                        Text(command).shioriFont(.callout, design: .monospaced).textSelection(.enabled)
+                    }
                     if event.decision == "timed_out" {
                         Text(UIString.contentApprovalTimedOut.text(uiLanguage))
                             .shioriFont(.caption)
@@ -3770,10 +3804,10 @@ private struct EventRowView: View {
                         let isAnswering = answeringRequestIds.contains(requestId)
                         ViewThatFits(in: .horizontal) {
                             HStack(spacing: 8) {
-                                permissionButtons(options, requestId: requestId, action: onAnswerPermission)
+                                permissionButtons(event.masked == true ? options.filter { $0.kind == "reject_once" || $0.kind == "reject_always" } : options, requestId: requestId, action: onAnswerPermission)
                             }
                             VStack(alignment: .leading, spacing: 6) {
-                                permissionButtons(options, requestId: requestId, action: onAnswerPermission)
+                                permissionButtons(event.masked == true ? options.filter { $0.kind == "reject_once" || $0.kind == "reject_always" } : options, requestId: requestId, action: onAnswerPermission)
                             }
                         }
                         .disabled(isAnswering)
@@ -4559,7 +4593,7 @@ private struct PermissionPopupCard: View {
     @AppStorage("fontSize") private var fontSize: Double = 13
 
     var body: some View {
-        let approveOption = resolveApprovalOption(in: popup.options)
+        let approveOption = popup.masked ? nil : resolveApprovalOption(in: popup.options)
         let rejectOption = resolveRejectionOption(in: popup.options)
         let isAnswering = store.answeringRequestIds.contains(popup.requestId)
         let contextLabel: String = {
@@ -4620,6 +4654,9 @@ private struct PermissionPopupCard: View {
                 pointSize: shioriFontPointSize(.callout, fontSize: fontSize)
             )
             .frame(height: 64 * fontSize / 13)
+            if let command = popup.command, !popup.masked {
+                Text(command).shioriFont(.callout, design: .monospaced).textSelection(.enabled)
+            }
 
             if isAnswering {
                 HStack(spacing: 6) {

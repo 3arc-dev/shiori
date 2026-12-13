@@ -169,6 +169,9 @@ func TestRPCReadBoundary(t *testing.T) {
 	}
 	started := make(chan struct{}, 2)
 	g := &Gateway{Devices: d, Methods: socketapi.Methods{
+		"judgeStatus.get": func(context.Context, json.RawMessage) (any, *socketapi.Error) {
+			return map[string]bool{"enabled": true, "available": false}, nil
+		},
 		"app.status": func(context.Context, json.RawMessage) (any, *socketapi.Error) {
 			return map[string]bool{"ok": true}, nil
 		},
@@ -178,6 +181,9 @@ func TestRPCReadBoundary(t *testing.T) {
 			return nil, &socketapi.Error{Code: "cancelled", Message: "cancelled"}
 		},
 	}}
+	for _, name := range []string{"judgeSettings.get", "judgeKey.set", "threads.approvalRecovery", "threads.resolveApprovalOutcome"} {
+		g.Methods[name] = func(context.Context, json.RawMessage) (any, *socketapi.Error) { return "should not run", nil }
+	}
 	request := func(body, auth, origin string) *httptest.ResponseRecorder {
 		r := httptest.NewRequest("POST", "/rpc", strings.NewReader(body))
 		r.Header.Set("Content-Type", "application/json")
@@ -195,6 +201,12 @@ func TestRPCReadBoundary(t *testing.T) {
 		status             int
 		contains           string
 	}{
+		{`{"v":1,"id":1,"method":"judgeStatus.get","params":{}}`, good, "", 200, `"available":false`},
+		{`{"v":1,"id":1,"method":"judgeStatus.get","params":{}}`, "", "", 401, ""},
+		{`{"v":1,"id":1,"method":"judgeSettings.get","params":{}}`, good, "", 200, `"forbidden"`},
+		{`{"v":1,"id":1,"method":"judgeKey.set","params":{}}`, good, "", 200, `"forbidden"`},
+		{`{"v":1,"id":1,"method":"threads.approvalRecovery","params":{}}`, good, "", 200, `"forbidden"`},
+		{`{"v":1,"id":1,"method":"threads.resolveApprovalOutcome","params":{}}`, good, "", 200, `"forbidden"`},
 		{`{"v":1,"id":1,"method":"threads.get","params":{}}`, good, "", 200, `"forbidden"`},
 		{`{"v":1,"id":1,"method":"app.status","params":{}}`, "", "", 401, ""},
 		{`{"v":1,"id":null,"method":"app.status","params":{}}`, good, "", 400, ""},

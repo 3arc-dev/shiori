@@ -192,6 +192,8 @@ func (g *Gateway) rpc(w http.ResponseWriter, r *http.Request) {
 		} else {
 			reply.Result = struct{}{}
 		}
+	} else if localJudgeMethod(req.Method) {
+		reply.Error = &socketapi.Error{Code: "forbidden", Message: "method forbidden"}
 	} else if handler, exists := g.Methods[req.Method]; !exists {
 		reply.Error = &socketapi.Error{Code: "forbidden", Message: "method forbidden"}
 	} else {
@@ -253,6 +255,15 @@ func (g *Gateway) rpc(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_, _ = w.Write(data)
+}
+
+// These methods remain local even if accidentally added to a gateway registry.
+func localJudgeMethod(method string) bool {
+	switch method {
+	case "judgeSettings.get", "judgeSettings.set", "judgeKey.set", "judgeKey.clear", "threads.approvalRecovery", "threads.resolveApprovalOutcome":
+		return true
+	}
+	return false
 }
 
 func validID(raw json.RawMessage) bool {

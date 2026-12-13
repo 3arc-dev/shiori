@@ -1,6 +1,7 @@
 package state
 
 import (
+	"errors"
 	"os"
 	"testing"
 	"time"
@@ -8,6 +9,33 @@ import (
 	"github.com/3arc-dev/shiori/internal/domain"
 	"github.com/3arc-dev/shiori/internal/runner"
 )
+
+func TestUnknownApprovalOutcomeBlocksRecovery(t *testing.T) {
+	store := newTestStore(t)
+	id, gen := makeDraft(t, store, "pi")
+	first := startFixture(t, store, id, gen, deadOwner(t))
+	update(t, store, func(tx *Tx) error { return tx.Recover(time.Now()) })
+	update(t, store, func(tx *Tx) error {
+		rec, err := tx.crashRecovery(id)
+		if err != nil {
+			return err
+		}
+		rec.Status = domain.CrashRecoveryStatusManualRequired
+		rec.Reason = CrashRecoveryApprovalOutcomeUnknown
+		return tx.saveCrashRecovery(id, *rec)
+	})
+	update(t, store, func(tx *Tx) error {
+		if err := tx.DismissCrashRecovery(id); !errors.Is(err, domain.ErrConflict) {
+			t.Fatalf("dismiss: %v", err)
+		}
+		for _, auto := range []bool{false, true} {
+			if _, err := tx.StartCrashResume(id, first.Run.TurnID, auto, testOwner, time.Now()); !errors.Is(err, domain.ErrConflict) {
+				t.Fatalf("resume auto=%v: %v", auto, err)
+			}
+		}
+		return nil
+	})
+}
 
 func deadOwner(t *testing.T) runner.Identity {
 	t.Helper()

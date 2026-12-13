@@ -1,0 +1,111 @@
+package state
+
+import (
+	"encoding/json"
+	"strings"
+	"testing"
+)
+
+func TestJudgeSettingsDefaultsAndPresets(t *testing.T) {
+	var s JudgeSettings
+	if err := json.Unmarshal([]byte(`{}`), &s); err != nil {
+		t.Fatal(err)
+	}
+	if s.Enabled || s.TimeoutSeconds != 5 || s.MinConfidence != .95 || s.Preset != "custom" {
+		t.Fatalf("defaults: %+v", s)
+	}
+	for _, tc := range []struct{ preset, url string }{{"opencodeGo", JudgeOpenCodeGoURL}, {"openRouter", JudgeOpenRouterURL}} {
+		v := DefaultJudgeSettings()
+		v.Preset = tc.preset
+		if err := v.Validate(); err != nil || v.BaseURL != tc.url {
+			t.Fatalf("preset: %+v %v", v, err)
+		}
+		v.BaseURL = tc.url + "/other"
+		if v.Validate() == nil {
+			t.Fatal("mismatched preset accepted")
+		}
+	}
+	for _, raw := range []string{`{"timeoutSeconds":null}`, `{"projects":{"p":null}}`, `{"projects":{"p":{"enabled":null}}}`, `{"projects":{"p":{"Enabled":true}}}`, `{"unknown":true}`, `{"enabled":true,"enabled":false}`, `{"candidates":[{"id":null}]}`} {
+		if json.Unmarshal([]byte(raw), &s) == nil {
+			t.Fatalf("invalid JSON accepted: %s", raw)
+		}
+	}
+}
+
+func TestJudgeSettingsValidationAndOverrides(t *testing.T) {
+	base := DefaultJudgeSettings()
+	base.Preset = "openRouter"
+	base.Model = "example"
+	base.Enabled = true
+	if err := base.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	url := "https://example.invalid/api/v1"
+	no := false
+	base.Projects = map[string]JudgeProjectOverride{"project-1": {BaseURL: &url, Enabled: &no}}
+	effective, err := base.Effective("project-1")
+	if err != nil || effective.Preset != "custom" || effective.BaseURL != url || effective.Enabled {
+		t.Fatalf("override: %+v %v", effective, err)
+	}
+	if base.Preset != "openRouter" || base.BaseURL != JudgeOpenRouterURL {
+		t.Fatal("global settings changed")
+	}
+	bad := []string{"http://example.invalid/v1", "https://user@example.invalid/v1", "https://example.invalid:443/v1", "https://example.invalid:/v1", "https://example.invalid/v1?q=1", "https://example.invalid/v1#fragment", "https://example.invalid/v1#", "https://example.invalid/%76%31", "https://example.invalid/v1%2fextra", "https://example.invalid/v1/../x"}
+	for _, u := range bad {
+		s := DefaultJudgeSettings()
+		s.BaseURL = u
+		if s.Validate() == nil {
+			t.Fatalf("accepted URL %s", u)
+		}
+	}
+	s := DefaultJudgeSettings()
+	s.Exclusions = []string{"["}
+	if s.Validate() == nil {
+		t.Fatal("invalid regex accepted")
+	}
+	zero := 0
+	s = DefaultJudgeSettings()
+	s.Projects = map[string]JudgeProjectOverride{"project-1": {TimeoutSeconds: &zero}}
+	if s.Validate() == nil {
+		t.Fatal("invalid override accepted")
+	}
+}
+
+func TestJudgeProjectPresetAndDestination(t *testing.T) {
+	for _, tc := range []struct{ global, preset, endpoint, wantPreset string }{
+		{"openRouter", "opencodeGo", JudgeOpenCodeGoURL, "opencodeGo"},
+		{"opencodeGo", "openRouter", JudgeOpenRouterURL, "openRouter"},
+		{"openRouter", "openRouter", JudgeOpenCodeGoURL, "custom"},
+		{"openRouter", "", JudgeOpenCodeGoURL, "custom"},
+	} {
+		s := DefaultJudgeSettings()
+		s.Preset = tc.global
+		o := JudgeProjectOverride{BaseURL: &tc.endpoint}
+		if tc.preset != "" {
+			o.Preset = &tc.preset
+		}
+		s.Projects = map[string]JudgeProjectOverride{"project-1": o}
+		got, err := s.Effective("project-1")
+		if err != nil || got.Preset != tc.wantPreset || got.BaseURL != tc.endpoint {
+			t.Fatalf("global=%s preset=%s: %+v, %v", tc.global, tc.preset, got, err)
+		}
+	}
+}
+
+func TestJudgeRecordsBindings(t *testing.T) {
+	s := DefaultJudgeSettings()
+	s.Evidence = []JudgeEvidence{{Version: 1, ID: "evidence-1", Enabled: true, Provider: "codex", ProviderVersion: "1.0", ExecutablePath: "/bin/example", ExecutableSHA256: strings.Repeat("a", 64), Sandbox: "restricted", RequestKind: "shell", Operation: "test", ConfigFingerprint: strings.Repeat("b", 64), TestResults: "fixture-1"}}
+	s.Candidates = []JudgeCandidate{{Version: 1, ID: "candidate-1", ProjectID: "project-1", Cwd: "/workspace/project", Operation: "test", Command: "go test ./...", EvidenceID: "evidence-1", VerifiedConditions: []string{"isolated"}}}
+	if err := s.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	s.Candidates[0].Operation = "commit"
+	if s.Validate() == nil {
+		t.Fatal("mismatched evidence accepted")
+	}
+	s.Candidates[0].Operation = "test"
+	s.Evidence[0].ExecutableSHA256 = "bad"
+	if s.Validate() == nil {
+		t.Fatal("bad digest accepted")
+	}
+}
