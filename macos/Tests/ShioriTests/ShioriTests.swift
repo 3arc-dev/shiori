@@ -576,8 +576,7 @@ final class ShioriTests: XCTestCase {
         _ = try await client.answerPermission(id: cliThreadId, turnId: turnId, requestId: publicRequestId, optionId: allowOption.optionId)
         let afterFirst = try await waitForStatus(client: client, id: cliThreadId, target: .idle)
         XCTAssertEqual(afterFirst.turns.count, 1)
-        // Tool projections are sanitized: fixed "Tool" name with redacted input.
-        XCTAssertTrue(afterFirst.turns[0].events.contains { $0.type == "tool" && $0.name == "Tool" && $0.status == "completed" })
+        XCTAssertTrue(afterFirst.turns[0].events.contains { $0.type == "tool" && $0.name == "pwd" && $0.status == "completed" })
         XCTAssertTrue(afterFirst.turns[0].events.contains { $0.type == "text" && $0.text == "first answer" })
         // The decision echo uses the opaque public option ID, never the fixture's private ID.
         let decided = afterFirst.turns[0].events.last(where: { $0.type == "permission" && $0.requestId == publicRequestId })

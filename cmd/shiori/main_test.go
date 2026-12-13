@@ -907,12 +907,7 @@ func TestUIAgyPermissionModesAndNoLocalAutoApprove(t *testing.T) {
 	if options, _ := json.Marshal(event["options"]); bytes.Contains(options, []byte("shiori:remember-read-only")) {
 		t.Fatalf("unexpected remember option in event: %+v", event)
 	}
-	// "ls" is not a guard-recognized command, so the card is masked and only
-	// the safe deny choice is answerable.
-	if event["masked"] != true {
-		t.Fatalf("unrecognized command must stay masked: %v", event)
-	}
-	socket.call("threads.answerPermission", map[string]any{"id": draft.ID, "turnId": turn1.TurnID, "requestId": event["requestId"], "optionId": optionIDForKind(t, event, "reject_once")}, "", nil)
+	socket.call("threads.answerPermission", map[string]any{"id": draft.ID, "turnId": turn1.TurnID, "requestId": event["requestId"], "optionId": optionIDForKind(t, event, "allow_once")}, "", nil)
 	socket.thread(draft.ID, "idle")
 
 	// 2. agy_plan reuses the read_only ACP process because neither mode exposes create_draft.
@@ -1046,11 +1041,13 @@ func TestUIDedicatedSendPermissionAndDisconnect(t *testing.T) {
 	if len(pending) != 2 {
 		t.Fatalf("expected two pending permissions: %+v", waiting.Turns[len(waiting.Turns)-1].Events)
 	}
-	// Requests without a recognized command are masked and deny-only; the
-	// answerable choice is the opaque public reject option.
 	socket.call("threads.answerPermission", map[string]any{"id": d.ID, "turnId": initial.TurnID, "requestId": pending[0]["requestId"], "optionId": "bad"}, "conflict", nil)
-	for _, event := range pending {
-		socket.call("threads.answerPermission", map[string]any{"id": d.ID, "turnId": initial.TurnID, "requestId": event["requestId"], "optionId": optionIDForKind(t, event, "reject_once")}, "", nil)
+	for i, event := range pending {
+		kind := "allow_once"
+		if i == 0 {
+			kind = "reject_once"
+		}
+		socket.call("threads.answerPermission", map[string]any{"id": d.ID, "turnId": initial.TurnID, "requestId": event["requestId"], "optionId": optionIDForKind(t, event, kind)}, "", nil)
 	}
 	socket.thread(d.ID, "idle")
 	next := socket.draft(d.ID, "agy", "next turn")
@@ -1922,17 +1919,13 @@ func TestUISwitchProviderAndPermissionMidThread(t *testing.T) {
 	if reqID == "" {
 		t.Fatalf("expected permission prompt after switching to agy_plan: %+v", waiting.Turns[len(waiting.Turns)-1].Events)
 	}
-	// "ls" is not guard-recognized: the card is masked and deny-only.
-	var denyID string
+	var allowID string
 	for _, ev := range waiting.Turns[len(waiting.Turns)-1].Events {
 		if ev["type"] == "permission" && ev["decision"] == nil {
-			if ev["masked"] != true {
-				t.Fatalf("unrecognized command must stay masked: %v", ev)
-			}
-			denyID = optionIDForKind(t, ev, "reject_once")
+			allowID = optionIDForKind(t, ev, "allow_once")
 		}
 	}
-	socket.call("threads.answerPermission", map[string]any{"id": d1.ID, "turnId": turn4.TurnID, "requestId": reqID, "optionId": denyID}, "", nil)
+	socket.call("threads.answerPermission", map[string]any{"id": d1.ID, "turnId": turn4.TurnID, "requestId": reqID, "optionId": allowID}, "", nil)
 	socket.thread(d1.ID, "idle")
 	trace = f.readTrace()
 	if strings.Count(trace, "acp\n") != 2 || strings.Count(trace, "session/new\n") != 1 || strings.Count(trace, "session/load\n") != 1 || strings.Count(trace, "session/prompt\n") != 2 ||

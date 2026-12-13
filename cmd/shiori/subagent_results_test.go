@@ -148,10 +148,7 @@ func TestSubagentApprovalDoesNotDeliverResultUntilFinished(t *testing.T) {
 	f := newFixture(t)
 	store := openSubagentResultStore(t)
 	ui, _, parent, releaseParent := startSubagentResultParent(t, f)
-	// A recognized shell command keeps the approval card unmasked with an
-	// opaque public allow option; the answer must use public IDs.
-	writeApprovalConfig(t, f, `{"autoApprove":{"commands":["pwd"]}}`)
-	t.Setenv("SHIORI_TEST_CODEX_COMMAND_APPROVAL", "pwd")
+	t.Setenv("SHIORI_TEST_CODEX_PERMISSION", "1")
 	childID := spawnResultChild(t, f, store, parent, "codex", "child task")
 	child := awaitResultThread(t, store, childID, func(th domain.Thread) bool { return th.Status == "waiting_permission" })
 	releaseParent()

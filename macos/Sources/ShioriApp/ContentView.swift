@@ -3757,7 +3757,7 @@ private struct EventRowView: View {
                     if event.autoApprovedReason == "model" {
                         Text(UIString.contentModelApproval.text(uiLanguage))
                         if event.reasonCode == "allowed" { Text("\(UIString.approvalAuditReason.text(uiLanguage)): \(UIString.approvalReasonAllowed.text(uiLanguage))") }
-                        if event.masked != true, let command = validatedApprovalCommand(event.command) { Text("\(UIString.approvalAuditCommand.text(uiLanguage)): \(command)") }
+                        if let command = event.command, !command.isEmpty { Text("\(UIString.approvalAuditCommand.text(uiLanguage)): \(command)") }
                         if let timestamp = validatedApprovalTimestamp(event.timestamp) { Text("\(UIString.approvalAuditTime.text(uiLanguage)): \(timestamp)") }
                         if let model = publicApprovalModel(event.model) { Text("\(UIString.approvalAuditModel.text(uiLanguage)): \(model)") }
                         if let latency = event.latencyMs, (0...86_400_000).contains(latency) { Text("\(UIString.approvalAuditLatency.text(uiLanguage)): \(latency) ms") }
@@ -3786,12 +3786,9 @@ private struct EventRowView: View {
                             .shioriFont(.caption, weight: .semibold)
                             .accessibilityAddTraits(.isHeader)
                     }
-                    Text(event.masked == true ? UIString.contentPermissionRequest.text(uiLanguage) : (event.title ?? UIString.contentPermissionRequest.text(uiLanguage)))
+                    Text(event.title ?? UIString.contentPermissionRequest.text(uiLanguage))
                         .shioriFont(.callout, weight: .medium)
                         .textSelection(.enabled)
-                    if event.masked != true, let command = validatedApprovalCommand(event.command) {
-                        Text(command).shioriFont(.callout, design: .monospaced).textSelection(.enabled)
-                    }
                     if event.decision == "timed_out" {
                         Text(UIString.contentApprovalTimedOut.text(uiLanguage))
                             .shioriFont(.caption)
@@ -3804,10 +3801,10 @@ private struct EventRowView: View {
                         let isAnswering = answeringRequestIds.contains(requestId)
                         ViewThatFits(in: .horizontal) {
                             HStack(spacing: 8) {
-                                permissionButtons(event.masked == true ? options.filter { $0.kind == "reject_once" || $0.kind == "reject_always" } : options, requestId: requestId, action: onAnswerPermission)
+                                permissionButtons(options, requestId: requestId, action: onAnswerPermission)
                             }
                             VStack(alignment: .leading, spacing: 6) {
-                                permissionButtons(event.masked == true ? options.filter { $0.kind == "reject_once" || $0.kind == "reject_always" } : options, requestId: requestId, action: onAnswerPermission)
+                                permissionButtons(options, requestId: requestId, action: onAnswerPermission)
                             }
                         }
                         .disabled(isAnswering)
@@ -4593,7 +4590,7 @@ private struct PermissionPopupCard: View {
     @AppStorage("fontSize") private var fontSize: Double = 13
 
     var body: some View {
-        let approveOption = popup.masked ? nil : resolveApprovalOption(in: popup.options)
+        let approveOption = resolveApprovalOption(in: popup.options)
         let rejectOption = resolveRejectionOption(in: popup.options)
         let isAnswering = store.answeringRequestIds.contains(popup.requestId)
         let contextLabel: String = {
@@ -4654,9 +4651,6 @@ private struct PermissionPopupCard: View {
                 pointSize: shioriFontPointSize(.callout, fontSize: fontSize)
             )
             .frame(height: 64 * fontSize / 13)
-            if let command = popup.command, !popup.masked {
-                Text(command).shioriFont(.callout, design: .monospaced).textSelection(.enabled)
-            }
 
             if isAnswering {
                 HStack(spacing: 6) {

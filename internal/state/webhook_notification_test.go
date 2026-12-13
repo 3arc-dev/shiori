@@ -30,11 +30,11 @@ func TestWebhookNotificationPendingFlagsAndMultiple(t *testing.T) {
 				}
 				return err
 			})
-			event := func(id string, masked bool, decision any) Event {
-				return Event{id, domain.Event{"type": "permission", "requestId": id, "title": "hidden", "masked": masked, "decision": decision, "options": []any{map[string]any{"optionId": "opaque", "name": "Deny", "kind": "reject_once"}}}}
+			event := func(id string, decision any) Event {
+				return Event{id, domain.Event{"type": "permission", "requestId": id, "title": "Approve command", "decision": decision, "options": []any{map[string]any{"optionId": "opaque", "name": "Deny", "kind": "reject_once"}}}}
 			}
 			update(t, store, func(tx *Tx) error {
-				return tx.SaveOutput(id, run.Run.ID, []Event{event("first", true, nil), event("second", false, nil), event("auto", false, "accept")}, nil, nil, time.Now())
+				return tx.SaveOutput(id, run.Run.ID, []Event{event("first", nil), event("second", nil), event("auto", "accept")}, nil, nil, time.Now())
 			})
 			update(t, store, func(tx *Tx) error {
 				for _, request := range []string{"first", "second", "auto"} {

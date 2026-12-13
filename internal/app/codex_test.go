@@ -157,9 +157,10 @@ func TestCodexCanRetryHistoricalComputerUseTimeout(t *testing.T) {
 	}
 }
 
-func TestCodexQuotaErrorPreservesValidatedResetWithoutRawMessage(t *testing.T) {
+func TestCodexQuotaErrorPreservesValidatedReset(t *testing.T) {
 	f := newCodexPermissionFixture(t)
-	msg := acpMessage{Method: "turn/completed", Params: map[string]any{"turn": map[string]any{"status": "failed", "error": map[string]any{"message": "usage limit synthetic-secret; retry at 2026-11-29T03:00:00Z", "codexErrorInfo": "usageLimitExceeded"}}}}
+	msgText := "usage limit reached; retry at 2026-11-29T03:00:00Z"
+	msg := acpMessage{Method: "turn/completed", Params: map[string]any{"turn": map[string]any{"status": "failed", "error": map[string]any{"message": msgText, "codexErrorInfo": "usageLimitExceeded"}}}}
 	if err := f.turn.handle(msg); err != nil {
 		t.Fatal(err)
 	}
@@ -167,12 +168,8 @@ func TestCodexQuotaErrorPreservesValidatedResetWithoutRawMessage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if thread.ErrorKind != domain.ErrorKindUsageLimit || thread.ErrorResetAt != "2026-11-29T03:00:00Z" || thread.Error != "Provider error" {
+	if thread.ErrorKind != domain.ErrorKindUsageLimit || thread.ErrorResetAt != "2026-11-29T03:00:00Z" || thread.Error != msgText {
 		t.Fatalf("classification: %+v", thread)
-	}
-	encoded, _ := json.Marshal(thread)
-	if strings.Contains(string(encoded), "synthetic-secret") {
-		t.Fatal("raw provider message exposed")
 	}
 }
 
@@ -225,12 +222,12 @@ func TestCodexSubagentMCPRequiresApprovalForEachToolCall(t *testing.T) {
 	}
 	events := saved.Turns[0].Events
 	if saved.Status != "waiting_permission" || !slices.ContainsFunc(events, func(event domain.Event) bool {
-		return event["type"] == "permission" && event["title"] == "shiori: spawn_subsession (details hidden)" && event["decision"] == nil
+		return event["type"] == "permission" && event["title"] == "shiori: spawn_subsession — Run the test" && event["decision"] == nil
 	}) {
 		t.Fatalf("approval was not persisted: %+v", saved)
 	}
-	f.answer(t, "decline")
-	f.response(t, 0, "decline")
+	f.answer(t, "accept")
+	f.response(t, 0, "accept")
 
 	request.ID = json.RawMessage("1")
 	meta := object(request.Params["_meta"])
@@ -393,12 +390,12 @@ func TestCodexReadSessionApproval(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, pending := range f.turn.pending {
-		if pending.event["title"] != "shiori: read_session (details hidden)" {
+		if pending.event["title"] != "shiori: read_session — "+ref {
 			t.Fatalf("unexpected approval title: %v", pending.event["title"])
 		}
 	}
-	f.answer(t, "decline")
-	f.response(t, 1, "decline")
+	f.answer(t, "accept")
+	f.response(t, 1, "accept")
 	refJSON, err := json.Marshal(ref)
 	if err != nil {
 		t.Fatal(err)
@@ -415,25 +412,32 @@ func TestCodexReadSessionApproval(t *testing.T) {
 
 func TestCodexApprovalIsScopedToTurnServerAndBundle(t *testing.T) {
 	f := newCodexPermissionFixture(t)
-	for _, tc := range []struct {
-		id        string
-		sensitive bool
-	}{{"1", false}, {"2", true}} {
-		f.request(t, tc.id, "cua_repl", "dev.example.app", tc.sensitive)
-		for requestID, p := range f.turn.pending {
-			if !p.masked || len(p.optionIDs) != 1 {
-				t.Fatalf("expected masked deny only: %+v", p.event)
-			}
-			if err := f.turn.answer(permissionAnswer{id: requestID, option: "accept"}); !errors.Is(err, domain.ErrConflict) {
-				t.Fatalf("masked allow: %v", err)
-			}
+	f.request(t, "1", "cua_repl", "dev.example.app", false)
+	for requestID, p := range f.turn.pending {
+		if len(p.optionIDs) != 2 {
+			t.Fatalf("expected allow and deny options: %+v", p.event)
 		}
-		f.answer(t, "decline")
-		var response map[string]any
-		if err := f.decoder.Decode(&response); err != nil || object(response["result"])["action"] != "decline" {
-			t.Fatalf("response: %v %v", response, err)
+		if err := f.turn.answer(permissionAnswer{id: requestID, option: "accept"}); !errors.Is(err, domain.ErrConflict) {
+			t.Fatalf("private option ID accepted: %v", err)
 		}
 	}
+	f.answer(t, "accept")
+	f.response(t, 1, "accept")
+
+	// Second non-sensitive request for same server + bundle is auto-approved for this turn.
+	f.request(t, "2", "cua_repl", "dev.example.app", false)
+	if len(f.turn.pending) != 0 {
+		t.Fatalf("same bundle in same turn should auto-approve: %+v", f.turn.pending)
+	}
+	f.response(t, 2, "accept")
+
+	// Sensitive request requires explicit approval even after bundle was approved.
+	f.request(t, "3", "cua_repl", "dev.example.app", true)
+	if len(f.turn.pending) != 1 {
+		t.Fatalf("sensitive request must require approval")
+	}
+	f.answer(t, "decline")
+	f.response(t, 3, "decline")
 }
 
 func TestCodexRejectsCancelledAnswerOrRun(t *testing.T) {
@@ -551,8 +555,8 @@ func TestCodexPrivateIDsAndReusedProviderRequest(t *testing.T) {
 		t.Fatal(err)
 	}
 	data, _ := json.Marshal(thread.Turns[0].Events)
-	if strings.Contains(string(data), "secret-call-id") || strings.Contains(string(data), "dev.example.secret") {
-		t.Fatalf("private IDs exposed: %s", data)
+	if strings.Contains(string(data), "secret-call-id") {
+		t.Fatalf("private callId exposed: %s", data)
 	}
 }
 
@@ -564,8 +568,8 @@ func TestCodexRecognizedCommandUsesOpaqueManualOption(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, p := range f.turn.pending {
-		if p.masked || p.event["command"] != "pwd" {
-			t.Fatalf("safe command hidden: %+v", p.event)
+		if p.event["command"] != "pwd" {
+			t.Fatalf("command hidden: %+v", p.event)
 		}
 	}
 	f.answer(t, "accept")
@@ -797,20 +801,21 @@ func TestCodexAvailableDecisionsAndOpaqueDecision(t *testing.T) {
 	assertCommandDecision(t, f, 2, "accept")
 }
 
-func TestCodexCwdAndUnsupportedMetadataAreMasked(t *testing.T) {
+func TestCodexCwdAndUnsupportedMetadataHandling(t *testing.T) {
 	for _, tc := range []struct {
-		name   string
-		params map[string]any
-		masked bool
+		name     string
+		params   map[string]any
+		tracked  bool
+		rejected bool
 	}{
-		{"matching cwd", map[string]any{"cwd": "matching"}, false},
-		{"different cwd", map[string]any{"cwd": t.TempDir()}, true},
-		{"non-string cwd", map[string]any{"cwd": map[string]any{}}, true},
-		{"unsupported metadata", map[string]any{"additionalPermissions": map[string]any{"network": true}}, true},
+		{"matching cwd", map[string]any{"cwd": "matching"}, true, false},
+		{"different cwd", map[string]any{"cwd": t.TempDir()}, false, false},
+		{"non-string cwd", map[string]any{"cwd": map[string]any{}}, false, false},
+		{"unsupported additionalPermissions", map[string]any{"additionalPermissions": map[string]any{"network": true}}, false, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			f := newCodexPermissionFixture(t)
-			f.turn.threadID, f.turn.activeTurnID = "session", "turn"
+			f, owner := codexOwnerFixture(t)
+			owner.engine.observe = func(GuardRequest) GuardObservation { return GuardObservation{} }
 			params := map[string]any{"threadId": "session", "turnId": "turn", "itemId": "item-a", "command": "pwd", "availableDecisions": []any{"accept", "cancel"}}
 			for key, value := range tc.params {
 				if text, ok := value.(string); ok && text == "matching" {
@@ -821,12 +826,22 @@ func TestCodexCwdAndUnsupportedMetadataAreMasked(t *testing.T) {
 			if err := f.turn.handle(acpMessage{ID: json.RawMessage(`1`), Method: codexCommandApprovalMethod, Params: params}); err != nil {
 				t.Fatal(err)
 			}
-			for _, p := range f.turn.pending {
-				if p.masked != tc.masked {
-					t.Fatalf("masked=%v", p.masked)
+			if tc.rejected {
+				if len(f.turn.pending) != 0 {
+					t.Fatalf("unsupported request queued: %+v", f.turn.pending)
 				}
-				if tc.masked && len(p.optionIDs) != 1 {
-					t.Fatal("masked request permits allow")
+				assertCommandDecision(t, f, 1, "cancel")
+				return
+			}
+			if len(f.turn.pending) != 1 {
+				t.Fatalf("expected 1 pending request, got %d", len(f.turn.pending))
+			}
+			for _, p := range f.turn.pending {
+				if p.tracked != tc.tracked {
+					t.Fatalf("tracked=%v want %v", p.tracked, tc.tracked)
+				}
+				if len(p.optionIDs) != 2 {
+					t.Fatalf("expected allow and cancel options, got %v", p.optionIDs)
 				}
 			}
 			f.answer(t, "cancel")
@@ -876,21 +891,23 @@ func TestCodexManualAllowTracksOnlyMatchingCompletion(t *testing.T) {
 	}
 }
 
-func TestCodexEmptyMCPFormIsManualAndMasked(t *testing.T) {
+func TestCodexEmptyMCPFormIsManual(t *testing.T) {
 	f := newCodexPermissionFixture(t)
 	f.turn.threadID, f.turn.activeTurnID = "session", "turn"
-	request := acpMessage{ID: json.RawMessage(`3`), Method: "mcpServer/elicitation/request", Params: map[string]any{"threadId": "session", "turnId": "turn", "serverName": "secret-server", "mode": "form", "requestedSchema": map[string]any{"type": "object", "properties": map[string]any{}}, "_meta": map[string]any{"codex_approval_kind": "mcp_tool_call", "callId": "secret-call"}}}
+	request := acpMessage{ID: json.RawMessage(`3`), Method: "mcpServer/elicitation/request", Params: map[string]any{"threadId": "session", "turnId": "turn", "serverName": "github", "mode": "form", "requestedSchema": map[string]any{"type": "object", "properties": map[string]any{}}, "_meta": map[string]any{"codex_approval_kind": "mcp_tool_call", "tool_name": "create_issue", "callId": "secret-call"}}}
 	if err := f.turn.handle(request); err != nil {
 		t.Fatal(err)
 	}
+	if len(f.turn.pending) != 1 {
+		t.Fatalf("expected 1 pending request, got %d", len(f.turn.pending))
+	}
 	for _, pending := range f.turn.pending {
-		data, _ := json.Marshal(pending.event)
-		if !pending.masked || strings.Contains(string(data), "secret-") {
-			t.Fatalf("unsafe event: %s", data)
+		if pending.event["title"] != "github: create_issue" || len(pending.optionIDs) != 2 {
+			t.Fatalf("unexpected manual MCP event: %+v", pending.event)
 		}
 	}
-	f.answer(t, "decline")
-	f.response(t, 3, "decline")
+	f.answer(t, "accept")
+	f.response(t, 3, "accept")
 	request.ID = json.RawMessage(`4`)
 	request.Params["requestedSchema"] = map[string]any{"type": "object", "properties": map[string]any{"value": map[string]any{"type": "string"}}}
 	if err := f.turn.handle(request); err != nil {

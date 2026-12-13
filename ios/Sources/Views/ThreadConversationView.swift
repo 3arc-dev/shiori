@@ -36,9 +36,6 @@ enum ModelAuditText {
     static func decision(_ language: UILanguage) -> String {
         language == .japanese ? "モデル判定" : "Model decision"
     }
-    static func detailsHidden(_ language: UILanguage) -> String {
-        language == .japanese ? "詳細は非表示" : "Details hidden"
-    }
     static func allowed(_ language: UILanguage) -> String {
         language == .japanese ? "許可" : "Allowed"
     }
@@ -62,8 +59,7 @@ enum ModelAuditText {
     }
 }
 
-/// Minimum sanitized projection of a model decision audit event. The core has
-/// already filtered secret-bearing content; masked events hide the command.
+/// Projection of a model decision audit event.
 struct MobileModelDecisionAudit: Equatable, Sendable {
     let command: String?
     let model: String?
@@ -71,14 +67,12 @@ struct MobileModelDecisionAudit: Equatable, Sendable {
     let outcome: String?
     let latencyMS: Int?
     let timestamp: Date?
-    let isMasked: Bool
 
     init?(event: AgentEventItem) {
         // A record without a decision can never be shown as decided.
         guard isModelDecisionAudit(event), event.decision != nil else { return nil }
-        isMasked = event.masked == true
         let trimmedCommand = event.command?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        command = isMasked || trimmedCommand.isEmpty ? nil : trimmedCommand
+        command = trimmedCommand.isEmpty ? nil : trimmedCommand
         let trimmedModel = event.model?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         model = trimmedModel.isEmpty ? nil : trimmedModel
         let trimmedReason = event.reasonCode?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
@@ -444,10 +438,6 @@ private struct MobileModelDecisionRow: View {
                 Image(systemName: decision.statusIconName)
                     .font(.caption2)
                     .foregroundStyle(Color.secondary)
-            }
-            if decision.command == nil, decision.isMasked {
-                Text(verbatim: ModelAuditText.detailsHidden(language))
-                    .font(.caption2).foregroundStyle(.secondary)
             }
             Text(verbatim: auditMeta(language))
                 .font(.caption2).foregroundStyle(.secondary)

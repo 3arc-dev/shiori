@@ -187,9 +187,12 @@ func TestApprovalIntegrationDangerAndProductionGate(t *testing.T) {
 	if err := f.turn.handle(approvalIntegrationRequest("git push origin main")); err != nil {
 		t.Fatal(err)
 	}
+	if len(f.turn.judging) != 0 || calls.Load() != 0 || len(f.turn.pending) != 1 {
+		t.Fatal("danger started judge instead of falling back to manual")
+	}
 	for _, p := range f.turn.pending {
-		if !p.masked || len(p.optionIDs) != 1 {
-			t.Fatal("danger was not deny only")
+		if len(p.optionIDs) != 2 {
+			t.Fatalf("manual fallback must expose allow and deny options: %v", p.optionIDs)
 		}
 	}
 	f.answer(t, "cancel")
@@ -205,8 +208,8 @@ func TestApprovalIntegrationDangerAndProductionGate(t *testing.T) {
 		t.Fatal("production guard started judge")
 	}
 	for id, p := range f.turn.pending {
-		if p.masked {
-			t.Fatal("safe command masked")
+		if len(p.optionIDs) != 2 {
+			t.Fatalf("safe command missing options: %v", p.optionIDs)
 		}
 		if err := f.turn.answer(permissionAnswer{id: id, option: "accept"}); !errors.Is(err, domain.ErrConflict) {
 			t.Fatal("private option accepted")

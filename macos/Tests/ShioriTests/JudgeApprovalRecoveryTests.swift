@@ -37,9 +37,9 @@ final class JudgeApprovalRecoveryTests: XCTestCase {
         changed.outcome = "manual"
         XCTAssertNotEqual(event, changed)
         let unsafe = try JSONDecoder().decode(AgentEventItem.self, from: Data(#"{"type":"permission","model":"bad secret","command":"git push","latencyMs":-1,"outcome":"unexpected"}"#.utf8))
-        XCTAssertEqual(unsafe.model, "redacted"); XCTAssertNil(unsafe.command); XCTAssertNil(unsafe.latencyMs); XCTAssertNil(unsafe.outcome)
-        let malformed = try JSONDecoder().decode(AgentEventItem.self, from: Data(#"{"type":"permission","model":42,"command":false,"latencyMs":"invalid","timestamp":[],"outcome":{},"masked":"invalid"}"#.utf8))
-        XCTAssertNil(malformed.model); XCTAssertNil(malformed.command); XCTAssertNil(malformed.latencyMs); XCTAssertNil(malformed.timestamp); XCTAssertNil(malformed.outcome); XCTAssertEqual(malformed.masked, true)
+        XCTAssertEqual(unsafe.model, "redacted"); XCTAssertEqual(unsafe.command, "git push"); XCTAssertNil(unsafe.latencyMs); XCTAssertNil(unsafe.outcome)
+        let malformed = try JSONDecoder().decode(AgentEventItem.self, from: Data(#"{"type":"permission","model":42,"command":false,"latencyMs":"invalid","timestamp":[],"outcome":{}}"#.utf8))
+        XCTAssertNil(malformed.model); XCTAssertNil(malformed.command); XCTAssertNil(malformed.latencyMs); XCTAssertNil(malformed.timestamp); XCTAssertNil(malformed.outcome)
         let overflow = try JSONDecoder().decode(AgentEventItem.self, from: Data(#"{"type":"permission","latencyMs":86400001}"#.utf8))
         XCTAssertNil(overflow.latencyMs)
     }
@@ -58,21 +58,18 @@ final class JudgeApprovalRecoveryTests: XCTestCase {
         XCTAssertEqual(calls, ["judgeStatus.get", "threads.approvalRecovery", "threads.resolveApprovalOutcome"])
     }
 
-    func testApprovalMaskedAndModelAreNotApprovable() {
+    func testModelAuditIsExcludedFromPendingRequests() {
         let options = [PermissionOption(optionId: "allow", name: "Allow", kind: "allow_once"), PermissionOption(optionId: "reject", name: "Deny", kind: "reject_once")]
         let turn = TurnItem(id: "turn", prompt: "", sentAt: "", events: [
-            AgentEventItem(type: "permission", requestId: "masked", title: "synthetic secret", options: options, command: "pwd", masked: true),
             AgentEventItem(type: "permission", requestId: "model", options: options, autoApprovedReason: "model"),
-            AgentEventItem(type: "permission", requestId: "visible", options: options, command: "pwd")
+            AgentEventItem(type: "permission", requestId: "visible", title: "shiori: spawn_subsession", options: options, command: "pwd")
         ], status: "running")
         let thread = ThreadItem(id: "thread", title: "Thread", provider: .agy, cwd: "/tmp", createdAt: "", updatedAt: "", status: .waitingPermission, turns: [turn])
         let requests = extractPendingPermissionRequests(from: thread)
-        XCTAssertEqual(requests.count, 2)
-        XCTAssertTrue(requests[0].masked)
-        XCTAssertNotEqual(requests[0].title, "synthetic secret")
-        XCTAssertEqual(requests[0].options.map(\.optionId), ["reject"])
-        XCTAssertNil(requests[0].command)
-        XCTAssertEqual(requests[1].command, "pwd")
+        XCTAssertEqual(requests.count, 1)
+        XCTAssertEqual(requests[0].requestId, "visible")
+        XCTAssertEqual(requests[0].title, "shiori: spawn_subsession")
+        XCTAssertEqual(requests[0].options.map(\.optionId), ["allow", "reject"])
     }
 
     func testRecoveryLocaleAndUnknownReason() {

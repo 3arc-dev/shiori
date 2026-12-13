@@ -6,7 +6,6 @@ import (
 	"strconv"
 	"unicode/utf8"
 
-	"github.com/3arc-dev/shiori/internal/app"
 	"github.com/3arc-dev/shiori/internal/domain"
 )
 
@@ -15,14 +14,10 @@ const (
 	mobileResponseLimit = 4 << 20
 	mobileTextLimit     = 32 << 10
 	// A valid RFC3339 timestamp is bounded; anything longer is not one.
-	mobileTimestampLimit = 64
-
-	// Fixed projection title for masked pending approvals; provider-supplied
-	// titles are never forwarded for masked requests.
-	mobileMaskedPermissionTitle = "Permission request (details hidden)"
-	mobileInitialTurns          = 3
-	mobileTurnPageDefault       = 10
-	mobileTurnPageMax           = 20
+	mobileTimestampLimit  = 64
+	mobileInitialTurns    = 3
+	mobileTurnPageDefault = 10
+	mobileTurnPageMax     = 20
 )
 
 type mobileAttachment struct {
@@ -207,13 +202,6 @@ func mobileEvent(e domain.Event, truncated *bool) domain.Event {
 			}
 		}
 	}
-	if e["type"] == "permission" {
-		if masked, ok := e["masked"].(bool); ok && masked {
-			out["masked"] = true
-			// Stored masked titles are replaced with the fixed sanitized title.
-			out["title"] = mobileMaskedPermissionTitle
-		}
-	}
 	if e["type"] == "permission" && e["autoApproved"] == true {
 		out["autoApproved"] = true
 		if _, ok := out["decision"]; !ok {
@@ -248,17 +236,8 @@ func mobileModelApproval(e domain.Event, truncated *bool) domain.Event {
 	} else {
 		*truncated = true
 	}
-	// Masked audits never disclose a command, even a recognized safe one.
-	if masked, _ := e["masked"].(bool); masked {
-		if _, ok := e["command"]; ok {
-			*truncated = true
-		}
-	} else if command, ok := e["command"].(string); ok {
-		if _, safe := app.PublicGuardCommand(command); safe {
-			out["command"] = command
-		} else {
-			*truncated = true
-		}
+	if command, ok := e["command"].(string); ok && command != "" {
+		out["command"] = mobileText(command, truncated)
 	}
 	if model, ok := e["model"].(string); ok {
 		switch model {
@@ -272,9 +251,6 @@ func mobileModelApproval(e domain.Event, truncated *bool) domain.Event {
 		out["timestamp"] = ts
 	} else {
 		*truncated = true
-	}
-	if masked, ok := e["masked"].(bool); ok {
-		out["masked"] = masked
 	}
 	if outcome, ok := e["outcome"].(string); ok {
 		switch outcome {
@@ -377,32 +353,15 @@ func projectMobileTurn(t domain.Turn, includePendingPermission bool) (mobileTurn
 			if requestID, ok := e["requestId"].(string); ok && domain.ValidID(requestID) {
 				permission["requestId"] = requestID
 			}
-			masked, _ := e["masked"].(bool)
-			if masked {
-				// Masked requests never disclose details and are deny-only.
-				permission["masked"] = true
-				permission["title"] = mobileMaskedPermissionTitle
-			} else {
-				for _, key := range []string{"title", "appName", "bundleId", "serverName"} {
-					if value, ok := e[key].(string); ok {
-						permission[key] = value
-					}
-				}
-				// A generic pending card still shows a recognized safe shell command.
-				if command, ok := e["command"].(string); ok {
-					if _, safe := app.PublicGuardCommand(command); safe {
-						permission["command"] = command
-					}
+			for _, key := range []string{"title", "appName", "bundleId", "serverName", "command"} {
+				if value, ok := e[key].(string); ok {
+					permission[key] = value
 				}
 			}
 			options, _ := e["options"].([]any)
 			cleanOptions := make([]any, 0, len(options))
 			for _, raw := range options {
 				option, _ := raw.(map[string]any)
-				kind, _ := option["kind"].(string)
-				if masked && kind != "reject_once" && kind != "reject_always" {
-					continue
-				}
 				clean := map[string]any{}
 				for _, key := range []string{"optionId", "name", "kind"} {
 					if value, ok := option[key].(string); ok {

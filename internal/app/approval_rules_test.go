@@ -34,44 +34,48 @@ func TestInvalidApprovalRulesDisableTheWholeAllowlist(t *testing.T) {
 func TestCodexApprovalRulesInActiveTurn(t *testing.T) {
 	f := newCodexPermissionFixture(t)
 	f.turn.threadID, f.turn.activeTurnID = "codex-session", "current-turn"
-	writeApprovalRules(t, f.store.Root(), `{"autoApprove":{"mcp":[{"server":"shiori","tool":"read_session"}],"commands":[".*"]}}`)
+	writeApprovalRules(t, f.store.Root(), `{"autoApprove":{"mcp":[{"server":"shiori","tool":"read_session"}],"commands":["cat xxxx","grep xxx"]}}`)
 	rules, err := loadApprovalRules(f.store.Root())
 	if err != nil {
 		t.Fatal(err)
 	}
 	f.turn.approvals = rules
 	var mcp acpMessage
-	if err := json.Unmarshal([]byte(`{"method":"mcpServer/elicitation/request","id":10,"params":{"threadId":"codex-session","turnId":"current-turn","serverName":"shiori","mode":"form","requestedSchema":{"type":"object","properties":{}},"_meta":{"codex_approval_kind":"mcp_tool_call","tool_name":"read_session","callId":"secret-call-id"}}}`), &mcp); err != nil {
+	if err := json.Unmarshal([]byte(`{"method":"mcpServer/elicitation/request","id":10,"params":{"threadId":"codex-session","turnId":"current-turn","serverName":"shiori","mode":"form","requestedSchema":{"type":"object","properties":{}},"_meta":{"codex_approval_kind":"mcp_tool_call","tool_name":"read_session","callId":"call-id"}}}`), &mcp); err != nil {
 		t.Fatal(err)
 	}
 	if err := f.turn.handle(mcp); err != nil {
 		t.Fatal(err)
 	}
-	f.answer(t, "decline")
-	f.response(t, 10, "decline")
-	for _, tc := range []struct {
-		id      string
-		command string
-		masked  bool
-	}{{"11", "pwd", false}, {"12", "git push origin main", true}, {"13", "/bin/zsh -lc 'cat xxxx | grep xxx'", true}} {
-		command := acpMessage{ID: json.RawMessage(tc.id), Method: codexCommandApprovalMethod, Params: map[string]any{"threadId": "codex-session", "turnId": "current-turn", "itemId": "secret-item-id", "command": tc.command, "availableDecisions": []any{"accept", "decline"}}}
-		if err := f.turn.handle(command); err != nil {
-			t.Fatal(err)
+	f.response(t, 10, "accept")
+	if len(f.turn.pending) != 0 {
+		t.Fatalf("allowed MCP rule stayed pending: %+v", f.turn.pending)
+	}
+	autoCmd := acpMessage{ID: json.RawMessage("11"), Method: codexCommandApprovalMethod, Params: map[string]any{"threadId": "codex-session", "turnId": "current-turn", "itemId": "item-auto", "command": "/bin/zsh -lc 'cat xxxx | grep xxx'", "availableDecisions": []any{"accept", "decline"}}}
+	if err := f.turn.handle(autoCmd); err != nil {
+		t.Fatal(err)
+	}
+	assertCommandDecision(t, f, 11, "accept")
+	if len(f.turn.pending) != 0 {
+		t.Fatalf("allowed command rule stayed pending: %+v", f.turn.pending)
+	}
+	manualCmd := acpMessage{ID: json.RawMessage("12"), Method: codexCommandApprovalMethod, Params: map[string]any{"threadId": "codex-session", "turnId": "current-turn", "itemId": "item-manual", "command": "git push origin main", "availableDecisions": []any{"accept", "decline"}}}
+	if err := f.turn.handle(manualCmd); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.turn.pending) != 1 {
+		t.Fatalf("unmatched command should be pending: %+v", f.turn.pending)
+	}
+	for id, pending := range f.turn.pending {
+		if len(pending.optionIDs) != 2 {
+			t.Fatalf("manual card must expose allow and deny options: %+v", pending.event)
 		}
-		for id, pending := range f.turn.pending {
-			if pending.masked != tc.masked {
-				t.Fatalf("masked: %+v", pending.event)
-			}
-			if err := f.turn.answer(permissionAnswer{id: id, option: "accept"}); !errors.Is(err, domain.ErrConflict) {
-				t.Fatalf("non-opaque ID accepted: %v", err)
-			}
-		}
-		f.answer(t, "decline")
-		var response map[string]any
-		if err := f.decoder.Decode(&response); err != nil || object(response["result"])["decision"] != "decline" {
-			t.Fatalf("response: %v %v", response, err)
+		if err := f.turn.answer(permissionAnswer{id: id, option: "accept"}); !errors.Is(err, domain.ErrConflict) {
+			t.Fatalf("non-opaque ID accepted: %v", err)
 		}
 	}
+	f.answer(t, "decline")
+	assertCommandDecision(t, f, 12, "decline")
 }
 
 func TestCodexShellNegotiationCombinations(t *testing.T) {

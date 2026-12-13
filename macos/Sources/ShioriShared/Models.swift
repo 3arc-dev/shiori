@@ -743,11 +743,6 @@ public func validatedApprovalTimestamp(_ value: String?) -> String? {
     return formatter.date(from: value) != nil ? value : nil
 }
 
-public func validatedApprovalCommand(_ value: String?) -> String? {
-    guard let value, ["pwd", "git status --short", "git diff --no-ext-diff --no-textconv", "go test ./...", "go build ./...", "git commit --no-edit"].contains(value) else { return nil }
-    return value
-}
-
 public struct AgentEventItem: Codable, Equatable, Sendable, Identifiable {
     public var id: String
     public var type: String
@@ -771,7 +766,6 @@ public struct AgentEventItem: Codable, Equatable, Sendable, Identifiable {
     public var latencyMs: Int?
     public var timestamp: String?
     public var outcome: String?
-    public var masked: Bool?
     public var commandCandidates: [String]?
     public var message: String?
     public var kind: ErrorKind?
@@ -808,7 +802,6 @@ public struct AgentEventItem: Codable, Equatable, Sendable, Identifiable {
             && lhs.latencyMs == rhs.latencyMs
             && lhs.timestamp == rhs.timestamp
             && lhs.outcome == rhs.outcome
-            && lhs.masked == rhs.masked
             && lhs.commandCandidates == rhs.commandCandidates
             && lhs.message == rhs.message
             && lhs.kind == rhs.kind
@@ -827,7 +820,7 @@ public struct AgentEventItem: Codable, Equatable, Sendable, Identifiable {
     enum CodingKeys: String, CodingKey {
         case type, text, name, input, output, status
         case requestId, title, appName, bundleId, serverName, options, decision, autoApproved, autoApprovedReason, commandCandidates
-        case reasonCode, model, command, latencyMs, timestamp, outcome, masked
+        case reasonCode, model, command, latencyMs, timestamp, outcome
         case message, kind, resetAt, line, used, size, startedAt
         case subtype, prompt, sentAt, attachments, queueMessageId
     }
@@ -855,7 +848,6 @@ public struct AgentEventItem: Codable, Equatable, Sendable, Identifiable {
         latencyMs: Int? = nil,
         timestamp: String? = nil,
         outcome: String? = nil,
-        masked: Bool? = nil,
         commandCandidates: [String]? = nil,
         message: String? = nil,
         kind: ErrorKind? = nil,
@@ -892,7 +884,6 @@ public struct AgentEventItem: Codable, Equatable, Sendable, Identifiable {
         self.latencyMs = latencyMs
         self.timestamp = timestamp
         self.outcome = outcome
-        self.masked = masked
         self.commandCandidates = commandCandidates
         self.message = message
         self.kind = kind
@@ -929,13 +920,12 @@ public struct AgentEventItem: Codable, Equatable, Sendable, Identifiable {
         self.reasonCode = code == "allowed" ? code : nil
         let modelValue = try? c.decode(String.self, forKey: .model)
         self.model = publicApprovalModel(modelValue)
-        self.command = validatedApprovalCommand(try? c.decode(String.self, forKey: .command))
+        self.command = try? c.decode(String.self, forKey: .command)
         let latency = try? c.decode(Int.self, forKey: .latencyMs)
         self.latencyMs = latency.flatMap { (0...86_400_000).contains($0) ? $0 : nil }
         self.timestamp = validatedApprovalTimestamp(try? c.decode(String.self, forKey: .timestamp))
         let outcomeValue = try? c.decode(String.self, forKey: .outcome)
         self.outcome = outcomeValue.flatMap { ["decision_recorded", "response_sent", "completed", "outcome_unknown", "manual"].contains($0) ? $0 : nil }
-        self.masked = c.contains(.masked) ? ((try? c.decode(Bool.self, forKey: .masked)) ?? true) : nil
         self.commandCandidates = try c.decodeIfPresent([String].self, forKey: .commandCandidates)
         self.message = try c.decodeIfPresent(String.self, forKey: .message)
         self.kind = try c.decodeIfPresent(ErrorKind.self, forKey: .kind)
@@ -1583,7 +1573,7 @@ public func activitySummaryLabel(_ organized: OrganizedTurn) -> String? {
 
 public func turnRenderIdentity(_ turn: TurnItem) -> String {
     let stamp = turn.events.map { event in
-        [event.type, event.subtype, event.text, event.prompt, event.status, event.name, event.kind?.rawValue, event.message, event.resetAt, event.line, event.autoApprovedReason, event.decision, event.reasonCode, event.model, event.command, event.timestamp, event.outcome, event.latencyMs.map { String($0) }, event.masked.map { String($0) }]
+        [event.type, event.subtype, event.text, event.prompt, event.status, event.name, event.kind?.rawValue, event.message, event.resetAt, event.line, event.autoApprovedReason, event.decision, event.reasonCode, event.model, event.command, event.timestamp, event.outcome, event.latencyMs.map { String($0) }]
             .compactMap { $0 }
             .joined(separator: ":")
     }.joined(separator: "|")
@@ -2601,8 +2591,6 @@ public struct PendingPermissionRequest: Equatable, Sendable, Identifiable {
     public var title: String
     public var options: [PermissionOption]
     public var commandCandidates: [String]
-    public var masked: Bool
-    public var command: String?
 
     public var id: String { "\(threadId)::\(requestId)" }
 
@@ -2615,12 +2603,8 @@ public struct PendingPermissionRequest: Equatable, Sendable, Identifiable {
         requestId: String,
         title: String,
         options: [PermissionOption],
-        commandCandidates: [String] = [],
-        masked: Bool = false,
-        command: String? = nil
+        commandCandidates: [String] = []
     ) {
-        self.command = masked ? nil : validatedApprovalCommand(command)
-        self.masked = masked
         self.threadId = threadId
         self.threadTitle = threadTitle
         self.projectName = projectName
@@ -2656,11 +2640,9 @@ public func extractPendingPermissionRequests(from thread: ThreadItem) -> [Pendin
             provider: thread.provider,
             turnId: turn.id,
             requestId: requestId,
-            title: event.masked == true ? UIString.sharedPermissionRequest.text(UILanguage.stored()) : (event.title ?? UIString.sharedPermissionRequest.text(UILanguage.stored())),
-            options: event.masked == true ? (event.options ?? []).filter { $0.kind == "reject_once" || $0.kind == "reject_always" } : (event.options ?? []),
-            commandCandidates: event.masked == true ? [] : (event.commandCandidates ?? []),
-            masked: event.masked == true,
-            command: event.masked == true ? nil : event.command
+            title: event.title ?? UIString.sharedPermissionRequest.text(UILanguage.stored()),
+            options: event.options ?? [],
+            commandCandidates: event.commandCandidates ?? []
         )
     }
 }

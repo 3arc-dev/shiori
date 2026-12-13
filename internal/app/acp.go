@@ -50,14 +50,14 @@ type acpError struct {
 	Message string `json:"message"`
 }
 
-func (e *acpError) Error() string { return "Provider error" }
+func (e *acpError) Error() string { return e.Message }
 
 type permissionRequest struct {
 	id        json.RawMessage
 	event     domain.Event
 	method    string
 	optionIDs map[string]string
-	masked    bool
+	tracked   bool
 	callID    string
 	itemID    string
 }
@@ -234,11 +234,7 @@ func acpFinish(t *acpTurn, runErr error) (state.End, string) {
 		end.Status, status = "error", "error"
 		end.ExitCode = 1
 		end.ErrorKind = domain.ErrorKindProviderError
-		msg := "Stopped after repeated tool commands"
-		var loop *commandLoopError
-		if errors.As(t.loopErr, &loop) {
-			msg = fmt.Sprintf("Stopped after repeated tool commands (%d times)", loop.Count)
-		}
+		msg := t.loopErr.Error()
 		end.Error = &msg
 		t.buffer.add("", buildErrorEvent(domain.RunError{Kind: domain.ErrorKindProviderError, Message: msg}))
 	case t.stopped || t.ctx.Err() != nil:
@@ -268,7 +264,6 @@ func acpFinish(t *acpTurn, runErr error) (state.End, string) {
 		end.ErrorKind = classified.Kind
 		classified.ResetAt = provider.ValidatedResetAt(classified.ResetAt)
 		end.ResetAt = classified.ResetAt
-		classified.Message = "Provider error"
 		msg := classified.Message
 		end.Error = &msg
 		t.buffer.add("", buildErrorEvent(classified))
@@ -513,7 +508,7 @@ func (t *acpTurn) request(method string, params any) (map[string]any, error) {
 			}
 			var message acpMessage
 			if err := json.Unmarshal([]byte(line), &message); err != nil {
-				t.add("", domain.Event{"type": "raw", "line": "[redacted]"})
+				t.add("", domain.Event{"type": "raw", "line": line})
 				continue
 			}
 			if message.Method == "" && (string(message.ID) == strconv.Itoa(id) || string(message.ID) == strconv.Quote(strconv.Itoa(id))) {
@@ -731,25 +726,19 @@ func (t *acpTurn) update(update map[string]any, line string) {
 			t.add("", event)
 		}
 	case "session_info_update":
-		// Provider titles are free-form; retain the existing title.
-
+		if title := strings.TrimSpace(str(update["title"])); title != "" {
+			t.title = &title
+		}
 	case "available_commands_update":
-		if items, ok := update["availableCommands"].([]any); ok {
+		if raw, ok := update["availableCommands"].([]any); ok {
 			commands := []domain.AvailableCommand{}
-			seen := map[string]bool{}
-			for _, item := range items {
-				name := str(object(item)["name"])
-				switch name {
-				case "plan", "help", "compact":
-					if !seen[name] {
-						commands = append(commands, domain.AvailableCommand{Name: name})
-						seen[name] = true
-					}
+			for _, item := range raw {
+				c := object(item)
+				if name := str(c["name"]); name != "" {
+					commands = append(commands, domain.AvailableCommand{Name: name, Description: str(c["description"])})
 				}
 			}
-			if len(commands) > 0 {
-				t.commands = &commands
-			}
+			t.commands = &commands
 		}
 	case "current_mode_update", "config_option_update":
 	case "tool_call", "tool_call_update":
@@ -767,20 +756,9 @@ func (t *acpTurn) update(update map[string]any, line string) {
 				return
 			}
 		}
-		event := t.mergeToolCall(id, kind, update, cwd)
-		eventID := t.buffer.add("agy:"+id, event)
-		if t.job != nil {
-			t.job.publish(t.buffer)
-		}
-		if t.loopErr == nil {
-			raw := t.toolCalls[id]
-			internal := domain.Event{"type": "tool", "name": raw.title, "input": raw.rawInput, "status": raw.status}
-			if err := t.loopGuard.observe(eventID, internal); err != nil {
-				t.loopErr = err
-			}
-		}
+		t.add("agy:"+id, t.mergeToolCall(id, kind, update, cwd))
 	default:
-		t.add("", domain.Event{"type": "raw", "line": "[redacted]"})
+		t.add("", domain.Event{"type": "raw", "line": line})
 	}
 }
 
@@ -847,16 +825,30 @@ func (t *acpTurn) mergeToolCall(id, kind string, update map[string]any, cwd stri
 		}
 	}
 
+	name := st.title
+	if name == "" {
+		name = "tool"
+	}
 	status := st.status
-	switch status {
-	case "pending", "running", "completed", "failed":
-	default:
+	if status == "" {
 		status = "running"
 		if kind == "tool_call" {
 			status = "pending"
 		}
 	}
-	return domain.Event{"type": "tool", "name": "Tool", "input": map[string]any{"redacted": true}, "output": "[redacted]", "status": status}
+	var output any
+	if st.rawOutput != nil {
+		output = cloneJSONValue(st.rawOutput)
+	} else {
+		output = extractACPContentText(st.content)
+	}
+	return domain.Event{
+		"type":   "tool",
+		"name":   name,
+		"input":  cloneJSONValue(st.rawInput),
+		"output": output,
+		"status": status,
+	}
 }
 
 func extractACPContentText(parts []any) any {
@@ -1032,28 +1024,27 @@ func (t *acpTurn) permission(m acpMessage, inCurrentPrompt bool) error {
 	if !ok || len(raw) == 0 {
 		return t.respond(m.ID, "")
 	}
-	seen := make(map[string]string)
+	seen := make(map[string]bool)
 	for _, item := range raw {
 		o := object(item)
-		id, kind := str(o["optionId"]), str(o["kind"])
-		if id == "" || kind == "" {
+		id := str(o["optionId"])
+		if id == "" {
+			continue
+		}
+		if seen[id] {
 			return t.respond(m.ID, "")
 		}
-		if prev, exists := seen[id]; exists && prev != kind {
-			return t.respond(m.ID, "")
-		}
-		if _, exists := seen[id]; exists {
-			return t.respond(m.ID, "")
-		}
-		seen[id] = kind
+		seen[id] = true
 	}
 	tool := object(m.Params["toolCall"])
 	reference := str(tool["toolCallId"])
 	if reference != "" {
 		for oldID, old := range t.permissions {
 			if old.itemID == reference {
-				if err := t.owner.cancel(oldID); err != nil {
-					return err
+				if old.tracked {
+					if err := t.owner.cancel(oldID); err != nil {
+						return err
+					}
 				}
 				delete(t.judging, oldID)
 				if _, waiting := t.buffer.ids["permission:"+oldID]; waiting {
@@ -1067,56 +1058,64 @@ func (t *acpTurn) permission(m acpMessage, inCurrentPrompt bool) error {
 			}
 		}
 	}
-	_, command, shell := acpApprovalCommand(tool, raw)
-	_, safe := PublicGuardCommand(command)
-	masked := !inCurrentPrompt || !shell || !safe || reference == "" || !t.approvalCwdMatches(tool)
 	id, err := domain.NewID()
 	if err != nil {
 		return err
 	}
 	options := make([]any, 0, len(raw))
 	optionIDs := make(map[string]string)
-	hasDeny := false
 	for _, item := range raw {
 		o := object(item)
-		privateID, kind := str(o["optionId"]), str(o["kind"])
-		var name string
-		switch kind {
-		case "allow_once":
-			if masked {
-				continue
-			}
-			name = "Allow once"
-		case "allow_always":
+		privateID := str(o["optionId"])
+		if privateID == "" {
 			continue
-		case "reject_once":
-			name = "Deny once"
-			hasDeny = true
-		case "reject_always":
-			name = "Always deny"
-			hasDeny = true
-		default:
-			return t.respond(m.ID, "")
+		}
+		name := str(o["name"])
+		if name == "" {
+			name = privateID
 		}
 		publicID, err := domain.NewID()
 		if err != nil {
 			return err
 		}
 		optionIDs[publicID] = privateID
-		options = append(options, map[string]any{"optionId": publicID, "name": name, "kind": kind})
+		option := map[string]any{"optionId": publicID, "name": name}
+		if kind := str(o["kind"]); kind != "" {
+			option["kind"] = kind
+		}
+		options = append(options, option)
 	}
-	if masked && !hasDeny {
+	if len(options) == 0 {
 		return t.respond(m.ID, "")
 	}
-	event := domain.Event{"type": "permission", "requestId": id, "title": "Permission request", "options": options}
-	if masked {
-		event["masked"] = true
-	} else {
+	title := permissionTitle(tool, str(m.Params["title"]))
+	event := domain.Event{"type": "permission", "requestId": id, "title": title, "options": options}
+	optionID, command, isShellApproval := acpApprovalCommand(tool, raw)
+	if inCurrentPrompt && isShellApproval && matchesApprovalCommand(command, t.approvals.commands) {
+		if err := t.ctx.Err(); err != nil {
+			return err
+		}
 		event["command"] = command
+		event["decision"], event["autoApproved"], event["autoApprovedReason"] = optionID, true, "allowed_list"
+		t.add("permission:"+id, event)
+		if err := t.flush(nil); err != nil {
+			return err
+		}
+		if err := t.ctx.Err(); err != nil {
+			return err
+		}
+		return t.respond(m.ID, optionID)
 	}
-	pending := permissionRequest{id: m.ID, event: event, optionIDs: optionIDs, masked: masked, itemID: reference}
+	if inCurrentPrompt && isShellApproval {
+		event["command"] = command
+		if candidates := approvalCommandCandidates(command); len(candidates) > 0 {
+			event["commandCandidates"] = candidates
+		}
+	}
+	tracked := inCurrentPrompt && isShellApproval && reference != "" && t.approvalCwdMatches(tool) && t.owner != nil
+	pending := permissionRequest{id: m.ID, event: event, optionIDs: optionIDs, tracked: tracked, itemID: reference}
 	t.permissions[id] = pending
-	if !masked && t.owner != nil {
+	if tracked {
 		waiting, err := t.owner.begin(t.ctx, id, reference, command, true)
 		if err != nil {
 			delete(t.permissions, id)
@@ -1330,30 +1329,34 @@ func (t *acpTurn) answer(answer permissionAnswer) error {
 		if object(option)["optionId"] == answer.option {
 			kind := str(object(option)["kind"])
 			privateID, exists := pending.optionIDs[answer.option]
-			if !exists || kind == "allow_always" || (pending.masked && kind != "reject_once" && kind != "reject_always") {
+			if !exists {
 				return domain.ErrConflict
 			}
 			send := func() error { return t.respond(pending.id, privateID) }
-			var err error
-			if kind == "allow_once" || kind == "allow_always" {
-				if pending.itemID == "" {
-					return domain.ErrConflict
+			if pending.tracked {
+				var err error
+				if kind == "allow_once" || kind == "allow_always" {
+					ctx := answer.ctx
+					if ctx == nil {
+						ctx = t.ctx
+					}
+					err = t.owner.answer(ctx, answer.id, pending.itemID, send)
+				} else {
+					if err = t.owner.cancel(answer.id); err == nil {
+						err = send()
+					}
 				}
-				ctx := answer.ctx
-				if ctx == nil {
-					ctx = t.ctx
+				if err != nil {
+					return err
 				}
-				err = t.owner.answer(ctx, answer.id, pending.itemID, send)
-			} else {
-				if err = t.owner.cancel(answer.id); err == nil {
-					err = send()
-				}
-			}
-			if err != nil {
-				return err
+				t.decide(answer.id, pending, answer.option)
+				return t.flush(nil)
 			}
 			t.decide(answer.id, pending, answer.option)
-			return t.flush(nil)
+			if err := t.flush(nil); err != nil {
+				return err
+			}
+			return send()
 		}
 	}
 	return domain.ErrConflict

@@ -35,22 +35,6 @@ printf '%s\n' '{"id":3,"result":{"turn":{"id":"turn-1"}}}'
 printf '%s\n' '` + quoted + `'`
 }
 
-// checkSanitizedError enforces the error projection: sanitized granular
-// providers must show exactly the fixed text without any raw provider detail;
-// other providers keep the classified original message.
-func checkSanitizedError(t *testing.T, sanitized bool, rawSubstring, got, where string) {
-	t.Helper()
-	if sanitized {
-		if got != "Provider error" || strings.Contains(got, rawSubstring) {
-			t.Fatalf("%s error = %q, want fixed projection without raw text", where, got)
-		}
-		return
-	}
-	if !strings.Contains(got, rawSubstring) {
-		t.Fatalf("%s error = %q, want substring %q", where, got, rawSubstring)
-	}
-}
-
 func TestFakeProvidersErrorClassificationShowListWaitAndWebhook(t *testing.T) {
 	cases := []struct {
 		name        string
@@ -60,9 +44,6 @@ func TestFakeProvidersErrorClassificationShowListWaitAndWebhook(t *testing.T) {
 		wantKind    domain.ErrorKind
 		wantMsgSub  string
 		wantResetAt string
-		// Granular app-server/ACP providers replace raw provider error text
-		// with the fixed "Provider error" projection; kind and resetAt survive.
-		sanitized bool
 	}{
 		{
 			name:        "codex usage_limit with resetAt",
@@ -72,7 +53,6 @@ func TestFakeProvidersErrorClassificationShowListWaitAndWebhook(t *testing.T) {
 			wantKind:    domain.ErrorKindUsageLimit,
 			wantMsgSub:  "usage limit",
 			wantResetAt: "2026-11-29T03:00:00Z",
-			sanitized:   true,
 		},
 		{
 			name:     "claude auth error",
@@ -111,16 +91,14 @@ exit 1`,
 			script:     fakeCodexFailure("Command blocked by sandbox: permission denied on /etc/hosts", "sandboxError"),
 			wantKind:   domain.ErrorKindSandbox,
 			wantMsgSub: "blocked by sandbox",
-			sanitized:  true,
 		},
 		{
-			name:       "codex unknown error keeps classification without raw message",
+			name:       "codex unknown error keeps original message",
 			provider:   "codex",
 			envKey:     "SHIORI_CODEX_BIN",
 			script:     fakeCodexFailure("mysterious custom failure 9999", "other"),
 			wantKind:   domain.ErrorKindUnknown,
 			wantMsgSub: "mysterious custom failure 9999",
-			sanitized:  true,
 		},
 	}
 
@@ -160,7 +138,9 @@ exit 1`,
 			if runThread.Status != "error" || runThread.ErrorKind != tc.wantKind {
 				t.Fatalf("runThread status=%q kind=%q, want error/%q", runThread.Status, runThread.ErrorKind, tc.wantKind)
 			}
-			checkSanitizedError(t, tc.sanitized, tc.wantMsgSub, runThread.Error, "run --json")
+			if !strings.Contains(runThread.Error, tc.wantMsgSub) {
+				t.Fatalf("runThread.Error = %q, want substring %q", runThread.Error, tc.wantMsgSub)
+			}
 			if runThread.ErrorResetAt != tc.wantResetAt {
 				t.Fatalf("runThread.ErrorResetAt = %q, want %q", runThread.ErrorResetAt, tc.wantResetAt)
 			}
@@ -175,11 +155,7 @@ exit 1`,
 				if !strings.Contains(out, "[error: "+string(tc.wantKind)+"]") {
 					t.Fatalf("%v missing error kind: %q", showArgs, out)
 				}
-				if tc.sanitized {
-					if strings.Contains(out, tc.wantMsgSub) {
-						t.Fatalf("%v leaked raw provider error: %q", showArgs, out)
-					}
-				} else if !strings.Contains(out, tc.wantMsgSub) {
+				if !strings.Contains(out, tc.wantMsgSub) {
 					t.Fatalf("%v missing error message: %q", showArgs, out)
 				}
 				if tc.wantResetAt != "" && !strings.Contains(out, tc.wantResetAt) {
@@ -191,10 +167,9 @@ exit 1`,
 			if err := json.Unmarshal(f.call("show", runThread.ID, "--json"), &showThread); err != nil {
 				t.Fatal(err)
 			}
-			if showThread.ErrorKind != tc.wantKind || showThread.ErrorResetAt != tc.wantResetAt {
+			if showThread.ErrorKind != tc.wantKind || !strings.Contains(showThread.Error, tc.wantMsgSub) || showThread.ErrorResetAt != tc.wantResetAt {
 				t.Fatalf("show --json mismatch: %+v", showThread)
 			}
-			checkSanitizedError(t, tc.sanitized, tc.wantMsgSub, showThread.Error, "show --json")
 
 			// 2. shiori list --json
 			var listed []struct {
@@ -207,10 +182,10 @@ exit 1`,
 			if err := json.Unmarshal(f.call("list", "--json"), &listed); err != nil {
 				t.Fatal(err)
 			}
-			if len(listed) != 1 || listed[0].ID != runThread.ID || listed[0].ErrorKind != tc.wantKind || listed[0].ErrorResetAt != tc.wantResetAt {
+			if len(listed) != 1 || listed[0].ID != runThread.ID || listed[0].ErrorKind != tc.wantKind ||
+				!strings.Contains(listed[0].Error, tc.wantMsgSub) || listed[0].ErrorResetAt != tc.wantResetAt {
 				t.Fatalf("list --json mismatch: %+v", listed)
 			}
-			checkSanitizedError(t, tc.sanitized, tc.wantMsgSub, listed[0].Error, "list --json")
 
 			// 3. shiori wait <ID> --json (already finished in error state)
 			waitCmd := f.command("wait", runThread.ID, "--json")
@@ -224,10 +199,9 @@ exit 1`,
 			if err := json.Unmarshal(waitOut.Bytes(), &waitThread); err != nil {
 				t.Fatalf("wait --json did not return valid JSON on error thread: %v\nout=%s", err, waitOut.String())
 			}
-			if waitThread.ErrorKind != tc.wantKind || waitThread.ErrorResetAt != tc.wantResetAt {
+			if waitThread.ErrorKind != tc.wantKind || !strings.Contains(waitThread.Error, tc.wantMsgSub) || waitThread.ErrorResetAt != tc.wantResetAt {
 				t.Fatalf("wait --json mismatch: %+v", waitThread)
 			}
-			checkSanitizedError(t, tc.sanitized, tc.wantMsgSub, waitThread.Error, "wait --json")
 
 			// 4. Webhook payload
 			webhookMu.Lock()
@@ -239,9 +213,7 @@ exit 1`,
 			if gotWebhook["errorKind"] != string(tc.wantKind) {
 				t.Fatalf("webhook errorKind = %v, want %q", gotWebhook["errorKind"], tc.wantKind)
 			}
-			if msg, _ := gotWebhook["error"].(string); tc.sanitized && msg != "Provider error" {
-				t.Fatalf("webhook error = %q, want the fixed projection", msg)
-			} else if !tc.sanitized && !strings.Contains(msg, tc.wantMsgSub) {
+			if msg, _ := gotWebhook["error"].(string); !strings.Contains(msg, tc.wantMsgSub) {
 				t.Fatalf("webhook error = %q, want substring %q", msg, tc.wantMsgSub)
 			}
 			if tc.wantResetAt != "" && gotWebhook["errorResetAt"] != tc.wantResetAt {
@@ -289,9 +261,8 @@ done`)
 	if errored.ErrorKind != domain.ErrorKindUsageLimit {
 		t.Fatalf("agy errorKind = %q, want usage_limit (thread=%+v)", errored.ErrorKind, errored)
 	}
-	// The raw ACP error text is sanitized to the fixed projection.
-	if errored.Error != "Provider error" || strings.Contains(errored.Error, "RESOURCE_EXHAUSTED") {
-		t.Fatalf("agy error = %q, want sanitized projection", errored.Error)
+	if !strings.Contains(errored.Error, "RESOURCE_EXHAUSTED") {
+		t.Fatalf("agy error = %q, want RESOURCE_EXHAUSTED", errored.Error)
 	}
 	if errored.ErrorResetAt != "2026-11-29T05:00:00Z" {
 		t.Fatalf("agy errorResetAt = %q, want 2026-11-29T05:00:00Z", errored.ErrorResetAt)

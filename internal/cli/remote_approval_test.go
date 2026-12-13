@@ -18,16 +18,10 @@ import (
 	"github.com/3arc-dev/shiori/internal/state"
 )
 
-// TestRemoteMaskedApprovalBypass proves through the production remote mutation
-// gateway that a live masked permission cannot be accepted remotely: forged or
-// private provider option IDs are rejected with conflict, only the opaque
-// public deny choice resolves the request, and the synthetic model never
-// executes anything. The run itself is owned by a real shiori binary worker
-// process (the go test binary cannot host gated provider children), while the
-// remote handler runs in this process and routes the answers through the
-// per-thread permission socket exactly as the desktop does. The authenticated
-// read boundary is covered by TestRPCReadBoundary; no daemon is started.
-func TestRemoteMaskedApprovalBypass(t *testing.T) {
+// TestRemoteApprovalOpaqueOptions proves through the production remote mutation
+// gateway that forged request IDs and private provider option IDs are rejected
+// with conflict, while opaque public options resolve the live request cleanly.
+func TestRemoteApprovalOpaqueOptions(t *testing.T) {
 	bin := filepath.Join(t.TempDir(), "shiori-core")
 	build := exec.Command("go", "build", "-o", bin, "../../cmd/shiori")
 	if out, err := build.CombinedOutput(); err != nil {
@@ -212,20 +206,20 @@ end
 		}
 		time.Sleep(30 * time.Millisecond)
 	}
-	if card["masked"] != true {
-		t.Fatalf("fixture request must stay masked: %v", card)
-	}
 	if id, _ := card["requestId"].(string); id == "" || id == "req-1" {
 		t.Fatalf("private provider request ID leaked: %v", card)
 	}
 	options, _ := card["options"].([]any)
-	var publicDeny string
+	var publicAllow, publicDeny string
 	for _, rawOption := range options {
 		option, _ := rawOption.(map[string]any)
 		kind, _ := option["kind"].(string)
 		id, _ := option["optionId"].(string)
-		if kind == "allow_once" || kind == "allow_always" {
-			t.Fatalf("masked card must not expose allow options: %v", card)
+		if kind == "allow_once" {
+			if id == "" || id == "allow" {
+				t.Fatalf("opaque public allow option missing: %v", card)
+			}
+			publicAllow = id
 		}
 		if kind == "reject_once" {
 			if id == "" || id == "reject" {
@@ -234,8 +228,8 @@ end
 			publicDeny = id
 		}
 	}
-	if publicDeny == "" {
-		t.Fatalf("deny option missing: %v", card)
+	if publicAllow == "" || publicDeny == "" {
+		t.Fatalf("expected both allow and deny options: %v", card)
 	}
 	turn := ""
 	var threadOnce domain.Thread

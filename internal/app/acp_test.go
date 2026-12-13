@@ -260,9 +260,9 @@ func TestACPToolCallMergeFlushReplayAndImmutability(t *testing.T) {
 	job.mu.Lock()
 	firstEvent := job.pending[0].Value
 	firstInput := firstEvent["input"].(map[string]any)
-	firstPath := firstInput["redacted"]
+	firstPath := firstInput["Path"]
 	job.mu.Unlock()
-	if firstPath != true {
+	if firstPath != "Sources/Main.swift" {
 		t.Fatalf("expected workspace-relative Path, got %#v", firstPath)
 	}
 
@@ -299,7 +299,7 @@ func TestACPToolCallMergeFlushReplayAndImmutability(t *testing.T) {
 	}, "")
 
 	// Verify earlier published snapshot was not mutated by later notifications.
-	if firstEvent["status"] != "pending" || firstInput["redacted"] != true {
+	if firstEvent["status"] != "pending" || firstInput["Target"] != "old" {
 		t.Fatalf("published snapshot was mutated: %#v", firstEvent)
 	}
 
@@ -347,14 +347,14 @@ func TestACPToolCallMergeFlushReplayAndImmutability(t *testing.T) {
 		t.Fatalf("unexpected order: %#v", replayedEvents)
 	}
 	toolEvent := replayedEvents[1]
-	if toolEvent["name"] != "Tool" || toolEvent["status"] != "completed" || toolEvent["output"] != "[redacted]" {
+	if toolEvent["name"] != "File Sources/Main.swift" || toolEvent["status"] != "completed" || toolEvent["output"] != "applied ok" {
 		t.Fatalf("merged tool event unexpected: %#v", toolEvent)
 	}
 	if str(toolEvent["startedAt"]) == "" {
 		t.Fatalf("expected startedAt preserved: %#v", toolEvent)
 	}
 	toolInput := toolEvent["input"].(map[string]any)
-	if toolInput["redacted"] != true || len(toolInput) != 1 {
+	if toolInput["Path"] != "Sources/Main.swift" || toolInput["Target"] != "old" || toolInput["Replacement"] != "new" {
 		t.Fatalf("merged tool input unexpected: %#v", toolInput)
 	}
 
@@ -389,7 +389,7 @@ func TestACPToolCallNullContentAndRawOutputRules(t *testing.T) {
 		"content":       []any{map[string]any{"type": "text", "text": "from-content"}},
 	}, "")
 	got := turn.buffer.pending[0].Value
-	if got["output"] != "[redacted]" {
+	if got["output"] != "from-content" {
 		t.Fatalf("expected content output, got %#v", got["output"])
 	}
 
@@ -400,7 +400,7 @@ func TestACPToolCallNullContentAndRawOutputRules(t *testing.T) {
 		"rawOutput":     "from-raw",
 	}, "")
 	got = turn.buffer.pending[0].Value
-	if got["output"] != "[redacted]" {
+	if got["output"] != "from-raw" {
 		t.Fatalf("expected rawOutput precedence, got %#v", got["output"])
 	}
 
@@ -411,7 +411,7 @@ func TestACPToolCallNullContentAndRawOutputRules(t *testing.T) {
 		"rawOutput":     nil,
 	}, "")
 	got = turn.buffer.pending[0].Value
-	if got["output"] != "[redacted]" {
+	if got["output"] != "from-content" {
 		t.Fatalf("expected fallback to content after rawOutput:null, got %#v", got["output"])
 	}
 
@@ -424,13 +424,13 @@ func TestACPToolCallNullContentAndRawOutputRules(t *testing.T) {
 		"rawInput":      nil,
 	}, "")
 	got = turn.buffer.pending[0].Value
-	if got["output"] != "[redacted]" {
+	if got["output"] != nil {
 		t.Fatalf("expected nil output after content:[], got %#v", got["output"])
 	}
-	if got["name"] != "Tool" {
+	if got["name"] != "run" {
 		t.Fatalf("title:null must keep previous title, got %#v", got["name"])
 	}
-	if got["input"].(map[string]any)["redacted"] != true {
+	if got["input"].(map[string]any)["command"] != "echo hi" {
 		t.Fatalf("rawInput:null must keep previous rawInput, got %#v", got["input"])
 	}
 }
@@ -505,7 +505,7 @@ func TestACPStructuredPathNormalization(t *testing.T) {
 		"rawInput":      map[string]any{"Path": filepath.Join(cwd, "sub/new.go"), "Content": "package sub\n"},
 	}, "")
 	p1 := turn.buffer.pending[0].Value["input"].(map[string]any)
-	if p1["redacted"] != true {
+	if p1["Path"] != "sub/new.go" {
 		t.Fatalf("expected relative path, got %#v", p1)
 	}
 
@@ -520,7 +520,7 @@ func TestACPStructuredPathNormalization(t *testing.T) {
 	if _, hasPath := p2["Path"]; hasPath {
 		t.Fatalf("outside absolute Path must be removed: %#v", p2)
 	}
-	if p2["redacted"] != true {
+	if p2["displayName"] != "credentials.txt" {
 		t.Fatalf("expected basename displayName, got %#v", p2)
 	}
 	rawJSON, _ := json.Marshal(p2)
@@ -539,7 +539,7 @@ func TestACPStructuredPathNormalization(t *testing.T) {
 	if _, hasPath := p3["Path"]; hasPath {
 		t.Fatalf("symlink escaping workspace must be removed from Path: %#v", p3)
 	}
-	if p3["redacted"] != true {
+	if p3["displayName"] != "link.txt" {
 		t.Fatalf("expected link basename displayName, got %#v", p3)
 	}
 
@@ -626,10 +626,10 @@ func TestACPTurnIgnoresReplayUpdatesOutsidePrompt(t *testing.T) {
 			t.Fatalf("metadata update %v failed: %v", u["sessionUpdate"], err)
 		}
 	}
-	if turn.title != nil {
-		t.Fatalf("untrusted title was published: %#v", turn.title)
+	if turn.title == nil || *turn.title != "Restored title" {
+		t.Fatalf("expected title from session_info_update, got %#v", turn.title)
 	}
-	if turn.commands == nil || len(*turn.commands) != 1 || (*turn.commands)[0].Name != "plan" || (*turn.commands)[0].Description != "" {
+	if turn.commands == nil || len(*turn.commands) != 1 || (*turn.commands)[0].Name != "plan" {
 		t.Fatalf("expected commands from available_commands_update, got %#v", turn.commands)
 	}
 
@@ -684,8 +684,8 @@ func TestACPRequestDropsSessionLoadReplayAndKeepsPromptOutput(t *testing.T) {
 	if len(turn.buffer.pending) != 0 {
 		t.Fatalf("session/load replay leaked into turn buffer: %#v", turn.buffer.pending)
 	}
-	if turn.title != nil {
-		t.Fatalf("untrusted session title was published: %#v", turn.title)
+	if turn.title == nil || *turn.title != "Session Title" {
+		t.Fatalf("expected session_info_update title during session/load, got %#v", turn.title)
 	}
 
 	if _, err := turn.request("session/prompt", map[string]any{"sessionId": "s-1"}); err != nil {

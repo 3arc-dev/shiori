@@ -94,34 +94,21 @@ func TestPermissionWebhookOptIn(t *testing.T) {
 		if event == nil || requestID == "" || requestID == "p-readonly" {
 			t.Fatalf("permission card: %v", event)
 		}
-		// "ls" is not guard-recognized: masked card with a single opaque deny option.
-		if event["masked"] != true {
-			t.Fatalf("unrecognized command must stay masked: %v", event)
-		}
 		for _, raw := range event["options"].([]any) {
 			option, _ := raw.(map[string]any)
-			if option["kind"] == "reject_once" {
+			if option["kind"] == "allow_once" {
 				optionID, _ = option["optionId"].(string)
 			}
-			if option["kind"] == "allow_once" || option["kind"] == "allow_always" {
-				t.Fatalf("masked card must not expose allow options: %v", event)
-			}
 		}
-		if optionID == "" || optionID == "reject" {
-			t.Fatalf("opaque deny option missing: %v", event)
+		if optionID == "" || optionID == "allow" {
+			t.Fatalf("opaque allow option missing: %v", event)
 		}
 		if enabled {
 			select {
 			case p := <-received:
 				perm, ok := p["permission"].(map[string]any)
-				if !ok || p["status"] != "waiting_permission" || perm["requestId"] != requestID {
+				if !ok || p["status"] != "waiting_permission" || perm["requestId"] != requestID || perm["command"] != "ls" {
 					t.Fatalf("permission payload: %v", p)
-				}
-				if _, leaks := perm["command"]; leaks {
-					t.Fatalf("masked payload leaked the command: %v", p)
-				}
-				if perm["masked"] != true {
-					t.Fatalf("webhook payload must carry masked explicitly: %v", p)
 				}
 			case <-time.After(10 * time.Second):
 				t.Fatal("permission webhook missing")

@@ -197,23 +197,3 @@ func TestWebhookErrorPayloadIncludesKindMessageAndResetAt(t *testing.T) {
 		t.Fatalf("legacy error webhook payload = %+v", captured)
 	}
 }
-
-func TestPermissionMaskedJSON(t *testing.T) {
-	for _, tc := range []struct {
-		masked bool
-		want   bool
-	}{{false, false}, {true, true}} {
-		data, err := json.Marshal(Permission{RequestID: "opaque", Masked: tc.masked})
-		if err != nil {
-			t.Fatal(err)
-		}
-		var fields map[string]any
-		if err := json.Unmarshal(data, &fields); err != nil {
-			t.Fatal(err)
-		}
-		value, present := fields["masked"]
-		if present != tc.want || present && value != true {
-			t.Fatalf("masked=%v in %s", value, data)
-		}
-	}
-}

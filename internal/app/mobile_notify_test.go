@@ -143,7 +143,7 @@ func TestNotificationQueuedStopAndCompletion(t *testing.T) {
 	case <-time.After(3 * time.Second):
 		t.Fatal("worker blocked")
 	}
-	if err := f.turn.queuePermission(acpMessage{}, "private", domain.Event{"title": "hidden", "masked": true, "options": codexApprovalOptions("allow")}); err != nil {
+	if err := f.turn.queuePermission(acpMessage{}, "private", domain.Event{"title": "Approve command", "options": codexApprovalOptions("Allow")}); err != nil {
 		t.Fatal(err)
 	}
 	job.stopNotifications()

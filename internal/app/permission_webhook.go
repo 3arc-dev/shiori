@@ -66,7 +66,7 @@ func notifySavedPermissions(store *state.Store, started state.Started, job *uiRu
 			}
 		}
 		command, _ := event["command"].(string)
-		permission := webhook.Permission{RequestID: id, Title: title, Command: command, Options: options, Masked: event["masked"] == true}
+		permission := webhook.Permission{RequestID: id, Title: title, Command: command, Options: options}
 		go func() {
 			var notification *state.WebhookNotification
 			var thread domain.Thread

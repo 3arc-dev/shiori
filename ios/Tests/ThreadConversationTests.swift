@@ -197,7 +197,7 @@ final class ThreadConversationTests: XCTestCase {
 
     // MARK: - Model decision audit
 
-    private func modelDecisionEvent(masked: Bool = false, decision: String? = "allow_once", command: String? = "pwd", outcome: String = "completed", latency: Int = 137) throws -> AgentEventItem {
+    private func modelDecisionEvent(decision: String? = "allow_once", command: String? = "pwd", outcome: String = "completed", latency: Int = 137) throws -> AgentEventItem {
         var event: [String: Any] = [
             "id": "audit-1",
             "type": "permission",
@@ -210,7 +210,6 @@ final class ThreadConversationTests: XCTestCase {
             "latencyMs": latency,
             "timestamp": "2026-12-13T09:30:00Z",
             "outcome": outcome,
-            "masked": masked,
             "options": [] as [Any],
         ]
         if let command { event["command"] = command }
@@ -222,7 +221,6 @@ final class ThreadConversationTests: XCTestCase {
     func testModelDecisionAuditProjectsSafeFields() throws {
         let audit = try XCTUnwrap(MobileModelDecisionAudit(event: try modelDecisionEvent()))
         XCTAssertEqual(audit.command, "pwd")
-        XCTAssertFalse(audit.isMasked)
         XCTAssertEqual(audit.model, "redacted")
         XCTAssertEqual(audit.reasonCode, "allowed")
         XCTAssertEqual(audit.outcome, "completed")
@@ -238,8 +236,6 @@ final class ThreadConversationTests: XCTestCase {
         XCTAssertEqual(ModelAuditText.sectionTitle(english), "Model Decisions")
         XCTAssertEqual(ModelAuditText.sectionTitle(japanese), "モデル判定")
         XCTAssertEqual(ModelAuditText.decision(japanese), "モデル判定")
-        XCTAssertEqual(ModelAuditText.detailsHidden(english), "Details hidden")
-        XCTAssertEqual(ModelAuditText.detailsHidden(japanese), "詳細は非表示")
         XCTAssertEqual(ModelAuditText.allowed(japanese), "許可")
         XCTAssertEqual(ModelAuditText.model(japanese), "モデル")
         XCTAssertEqual(ModelAuditText.latency(japanese, 137), "137ミリ秒")
@@ -254,14 +250,10 @@ final class ThreadConversationTests: XCTestCase {
         XCTAssertNotEqual(ModelAuditText.outcome(english, "manual"), "Answered manually")
     }
 
-    func testMaskedModelDecisionHidesCommand() throws {
-        let audit = try XCTUnwrap(MobileModelDecisionAudit(event: try modelDecisionEvent(masked: true)))
-        XCTAssertTrue(audit.isMasked)
-        XCTAssertNil(audit.command)
-        // The raw event title is never rendered; masked rows use the fixed label.
+    func testModelDecisionLatencyCap() throws {
         XCTAssertEqual(ModelAuditText.decision(.english), "Model decision")
         // Latency above the core's cap cannot be projected.
-        let overCap = try XCTUnwrap(MobileModelDecisionAudit(event: try modelDecisionEvent(masked: true, latency: 86400001)))
+        let overCap = try XCTUnwrap(MobileModelDecisionAudit(event: try modelDecisionEvent(latency: 86400001)))
         XCTAssertNil(overCap.latencyMS)
     }
 

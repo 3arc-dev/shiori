@@ -39,7 +39,7 @@ func TestWebhookNotificationFailedAttemptIsNotRepeated(t *testing.T) {
 	}
 	job := &uiRun{notificationContext: context.Background()}
 	f.turn.notificationJob = job
-	if err := f.turn.queuePermission(acpMessage{}, "public-request", domain.Event{"title": "hidden", "masked": true}); err != nil {
+	if err := f.turn.queuePermission(acpMessage{}, "public-request", domain.Event{"title": "Approve command"}); err != nil {
 		t.Fatal(err)
 	}
 	var payload map[string]any
@@ -52,11 +52,8 @@ func TestWebhookNotificationFailedAttemptIsNotRepeated(t *testing.T) {
 	if !ok {
 		t.Fatalf("permission=%v", payload)
 	}
-	if permission["masked"] != true {
-		t.Fatalf("masked=%v", permission["masked"])
-	}
 	options, ok := permission["options"].([]any)
-	if !ok || len(options) != 1 || options[0].(map[string]any)["kind"] != "reject_once" {
+	if !ok || len(options) != 2 || options[0].(map[string]any)["kind"] != "allow_once" || options[1].(map[string]any)["kind"] != "reject_once" {
 		t.Fatalf("options=%v", permission["options"])
 	}
 	event := state.Event{ID: "duplicate", Value: domain.Event{"type": "permission", "requestId": "public-request", "title": "hidden"}}
@@ -110,7 +107,7 @@ func TestCLINotificationStoppedBeforeQueuedWebhook(t *testing.T) {
 		t.Fatal(err)
 	}
 	cancel()
-	if err := f.turn.queuePermission(acpMessage{}, "public-request", domain.Event{"title": "hidden", "masked": true}); err != nil {
+	if err := f.turn.queuePermission(acpMessage{}, "public-request", domain.Event{"title": "Approve command"}); err != nil {
 		t.Fatal(err)
 	}
 	// The stopped owner must reject a start before it reaches the claim transaction.

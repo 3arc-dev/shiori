@@ -6,7 +6,6 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 
@@ -75,95 +74,31 @@ func TestACPApprovalCollisionCancelled(t *testing.T) {
 	}
 }
 
-func TestACPMaskedApprovalCannotBeAccepted(t *testing.T) {
-	turn := &acpTurn{ctx: context.Background(), permissions: map[string]permissionRequest{"public-request": {masked: true, optionIDs: map[string]string{"public-allow": "private-allow"}, event: domain.Event{"options": []any{map[string]any{"optionId": "public-allow", "kind": "allow_once"}}}}}}
-	if err := turn.answer(permissionAnswer{id: "public-request", option: "public-allow"}); !errors.Is(err, domain.ErrConflict) {
-		t.Fatal("masked approval accepted")
-	}
+func TestACPApprovalRejectsPrivateIDs(t *testing.T) {
+	turn := &acpTurn{ctx: context.Background(), permissions: map[string]permissionRequest{"public-request": {optionIDs: map[string]string{"public-allow": "private-allow"}, event: domain.Event{"options": []any{map[string]any{"optionId": "public-allow", "kind": "allow_once"}}}}}}
 	if err := turn.answer(permissionAnswer{id: "private-request", option: "private-allow"}); !errors.Is(err, domain.ErrConflict) {
 		t.Fatal("private IDs accepted")
 	}
-}
-
-func TestACPMaskedRequestWithoutDenyCancels(t *testing.T) {
-	r, w, err := os.Pipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer r.Close()
-	defer w.Close()
-	turn := &acpTurn{acp: &acpSession{process: &runner.ACPProcess{In: w}}, permissions: map[string]permissionRequest{}}
-	m := acpMessage{ID: json.RawMessage(`2`), Params: map[string]any{"toolCall": map[string]any{"kind": "execute", "rawInput": map[string]any{"command": "echo synthetic-secret"}}, "options": []any{map[string]any{"optionId": "private-id", "kind": "allow_once"}}}}
-	if err := turn.permission(m, true); err != nil {
-		t.Fatal(err)
-	}
-	var response struct {
-		Result struct {
-			Outcome struct {
-				Outcome string `json:"outcome"`
-			} `json:"outcome"`
-		} `json:"result"`
-	}
-	if err := json.NewDecoder(r).Decode(&response); err != nil {
-		t.Fatal(err)
-	}
-	if response.Result.Outcome.Outcome != "cancelled" {
-		t.Fatal("masked request without deny did not cancel")
+	if err := turn.answer(permissionAnswer{id: "public-request", option: "private-allow"}); !errors.Is(err, domain.ErrConflict) {
+		t.Fatal("private option ID accepted")
 	}
 }
 
-func TestACPToolSecretProjection(t *testing.T) {
-	turn := &acpTurn{buffer: newEventBuffer(), loopGuard: newCommandLoopGuard(0)}
-	secret := "synthetic-private-token"
-	turn.update(map[string]any{"sessionUpdate": "tool_call", "toolCallId": secret, "title": secret, "status": secret, "rawInput": map[string]any{"command": secret}, "rawOutput": secret, "content": []any{map[string]any{"text": secret}}}, secret)
-	turn.update(map[string]any{"sessionUpdate": "tool_call_update", "toolCallId": secret, "status": "completed", "rawOutput": secret}, secret)
-	turn.update(map[string]any{"sessionUpdate": "unknown", "text": secret}, secret)
-	if len(turn.buffer.pending) != 2 {
-		t.Fatalf("tool correlation failed: %d", len(turn.buffer.pending))
-	}
-	raw, err := json.Marshal(turn.buffer.pending)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if strings.Contains(string(raw), secret) {
-		t.Fatal("synthetic secret appeared in public events")
-	}
-	if turn.buffer.pending[0].Value["status"] != "completed" {
-		t.Fatal("tool update lost correlation")
-	}
-}
-
-func TestACPProviderErrorDoesNotLeak(t *testing.T) {
-	secret := "synthetic-private-error"
+func TestACPQuotaClassificationKeepsValidatedReset(t *testing.T) {
 	turn := &acpTurn{job: &uiRun{}, buffer: newEventBuffer(), ctx: context.Background()}
-	end, _ := acpFinish(turn, &acpError{Code: -1, Message: secret})
-	raw, err := json.Marshal([]any{end, turn.buffer.pending})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if strings.Contains(string(raw), secret) {
-		t.Fatal("provider error leaked")
-	}
-}
-
-func TestACPQuotaClassificationKeepsOnlyValidatedReset(t *testing.T) {
-	turn := &acpTurn{job: &uiRun{}, buffer: newEventBuffer(), ctx: context.Background()}
-	end, _ := acpFinish(turn, &acpError{Code: -32000, Message: "RESOURCE_EXHAUSTED: quota exceeded synthetic-secret; retry at 2026-11-29T05:00:00Z"})
-	if end.ErrorKind != domain.ErrorKindUsageLimit || end.ResetAt != "2026-11-29T05:00:00Z" || end.Error == nil || *end.Error != "Provider error" {
+	msg := "RESOURCE_EXHAUSTED: quota exceeded; retry at 2026-11-29T05:00:00Z"
+	end, _ := acpFinish(turn, &acpError{Code: -32000, Message: msg})
+	if end.ErrorKind != domain.ErrorKindUsageLimit || end.ResetAt != "2026-11-29T05:00:00Z" || end.Error == nil || *end.Error != msg {
 		t.Fatalf("classification: %+v", end)
 	}
-	encoded, _ := json.Marshal([]any{end, turn.buffer.pending})
-	if strings.Contains(string(encoded), "synthetic-secret") {
-		t.Fatal("raw provider message exposed")
-	}
 	turn = &acpTurn{job: &uiRun{}, buffer: newEventBuffer(), ctx: context.Background()}
-	end, _ = acpFinish(turn, &acpError{Code: -32000, Message: "quota exceeded; try again at synthetic-secret"})
+	end, _ = acpFinish(turn, &acpError{Code: -32000, Message: "quota exceeded; try again at invalid-time"})
 	if end.ResetAt != "" {
 		t.Fatalf("unvalidated reset: %q", end.ResetAt)
 	}
 }
 
-func TestACPPermissionSecretIDsAndOptionsAreOwnerOnly(t *testing.T) {
+func TestACPPermissionOpaqueIDsTranslateToProviderOptions(t *testing.T) {
 	root := t.TempDir()
 	store, err := state.Open(root)
 	if err != nil {
@@ -191,40 +126,34 @@ func TestACPPermissionSecretIDsAndOptionsAreOwnerOnly(t *testing.T) {
 	defer reader.Close()
 	defer writer.Close()
 	turn := &acpTurn{host: &acpHost{store: store, warn: func(error) {}}, job: &uiRun{started: started, done: make(chan struct{})}, acp: &acpSession{process: &runner.ACPProcess{In: writer}}, buffer: newEventBuffer(), loopGuard: newCommandLoopGuard(0), ctx: context.Background(), permissions: map[string]permissionRequest{}}
-	secret := "synthetic-provider-secret"
-	m := acpMessage{ID: json.RawMessage(`"synthetic-provider-secret"`), Params: map[string]any{"requestId": secret, "title": secret, "toolCall": map[string]any{"toolCallId": secret, "kind": "execute", "title": secret, "rawInput": map[string]any{"command": "git push"}}, "options": []any{map[string]any{"optionId": secret, "name": secret, "kind": "allow_once"}, map[string]any{"optionId": "private-always", "kind": "allow_always"}, map[string]any{"optionId": "private-deny", "name": secret, "kind": "reject_once"}}}}
+	m := acpMessage{ID: json.RawMessage(`"private-req-id"`), Params: map[string]any{"requestId": "private-req-id", "title": "Run git push", "toolCall": map[string]any{"toolCallId": "private-tool-id", "kind": "execute", "title": "Run git push", "rawInput": map[string]any{"command": "git push"}}, "options": []any{map[string]any{"optionId": "private-allow", "name": "Allow", "kind": "allow_once"}, map[string]any{"optionId": "private-always", "name": "Allow always", "kind": "allow_always"}, map[string]any{"optionId": "private-deny", "name": "Deny", "kind": "reject_once"}}}}
 	if err := turn.permission(m, true); err != nil {
 		t.Fatal(err)
 	}
-	var publicID, deny string
+	var publicID, allow, deny string
 	for id, pending := range turn.permissions {
 		publicID = id
-		data, e := json.Marshal(pending.event)
-		if e != nil {
-			t.Fatal(e)
-		}
-		if strings.Contains(string(data), secret) || strings.Contains(string(data), "private-deny") {
-			t.Fatal("private data exposed")
-		}
-		if pending.event["masked"] != true {
-			t.Fatal("expected masked event")
+		if id == "private-req-id" {
+			t.Fatal("private request ID leaked")
 		}
 		for _, v := range pending.event["options"].([]any) {
-			if object(v)["kind"] == "reject_once" {
-				deny = str(object(v)["optionId"])
-			} else {
-				t.Fatal("masked request exposed a non-deny option")
+			optID := str(object(v)["optionId"])
+			switch object(v)["kind"] {
+			case "allow_once":
+				allow = optID
+			case "reject_once":
+				deny = optID
 			}
 		}
 	}
-	if publicID == "" || deny == "" {
-		t.Fatal("missing public identifiers")
+	if publicID == "" || allow == "" || deny == "" || allow == "private-allow" || deny == "private-deny" {
+		t.Fatalf("missing opaque identifiers: id=%q allow=%q deny=%q", publicID, allow, deny)
 	}
-	if err := turn.answer(permissionAnswer{id: secret, option: secret}); !errors.Is(err, domain.ErrConflict) {
-		t.Fatal("stale private identifiers accepted")
+	if err := turn.answer(permissionAnswer{id: "private-req-id", option: "private-allow"}); !errors.Is(err, domain.ErrConflict) {
+		t.Fatal("private identifiers accepted")
 	}
-	if err := turn.answer(permissionAnswer{id: publicID, option: "synthetic-forged-allow"}); !errors.Is(err, domain.ErrConflict) {
-		t.Fatal("masked public allow bypassed handler")
+	if err := turn.answer(permissionAnswer{id: publicID, option: "private-allow"}); !errors.Is(err, domain.ErrConflict) {
+		t.Fatal("private option ID accepted")
 	}
 	if err := turn.answer(permissionAnswer{id: publicID, option: deny}); err != nil {
 		t.Fatal(err)
@@ -244,41 +173,10 @@ func TestACPPermissionSecretIDsAndOptionsAreOwnerOnly(t *testing.T) {
 	}
 }
 
-func TestACPMetadataAndToolCorrelationRemainPrivate(t *testing.T) {
-	title := "Existing title"
-	turn := &acpTurn{title: &title, buffer: newEventBuffer(), loopGuard: newCommandLoopGuard(0)}
-	turn.update(map[string]any{"sessionUpdate": "session_info_update", "title": "synthetic-secret"}, "")
-	turn.update(map[string]any{"sessionUpdate": "available_commands_update", "availableCommands": []any{map[string]any{"name": "plan", "description": "synthetic-secret"}, map[string]any{"name": "synthetic-secret", "description": "x"}, map[string]any{"name": "plan"}, map[string]any{"name": "compact"}}}, "")
-	if turn.title == nil || *turn.title != "Existing title" {
-		t.Fatal("existing title changed")
-	}
-	if turn.commands == nil || len(*turn.commands) != 2 || (*turn.commands)[0].Name != "plan" || (*turn.commands)[1].Name != "compact" || (*turn.commands)[0].Description != "" {
-		t.Fatalf("unexpected command projection: %#v", turn.commands)
-	}
-	turn.update(map[string]any{"sessionUpdate": "available_commands_update", "availableCommands": []any{map[string]any{"name": "synthetic-secret"}}}, "")
-	if turn.commands == nil || len(*turn.commands) != 2 {
-		t.Fatal("unknown commands cleared known commands")
-	}
-	id := "synthetic-private-tool-id"
-	turn.update(map[string]any{"sessionUpdate": "tool_call", "toolCallId": id}, "")
-	first := turn.toolCalls[id]
-	if first == nil || first.toolCallID != id {
-		t.Fatal("private correlation lost")
-	}
-	turn.update(map[string]any{"sessionUpdate": "tool_call_update", "toolCallId": id, "status": "completed"}, "")
-	if first != turn.toolCalls[id] || first.toolCallID != id || first.status != "completed" {
-		t.Fatal("completion correlation lost")
-	}
-	public, _ := json.Marshal(turn.buffer.pending)
-	if strings.Contains(string(public), id) {
-		t.Fatal("private tool ID leaked")
-	}
-}
-
-func TestACPErrorRetainsPrivateSessionFallback(t *testing.T) {
-	rpc := &acpError{Code: -32602, Message: "unknown session synthetic-secret"}
-	if !missingSession.MatchString(rpc.Message) || strings.Contains(rpc.Error(), "synthetic-secret") {
-		t.Fatal("private fallback classification lost or leaked")
+func TestACPErrorRetainsSessionFallback(t *testing.T) {
+	rpc := &acpError{Code: -32602, Message: "unknown session abc"}
+	if !missingSession.MatchString(rpc.Error()) {
+		t.Fatal("session fallback classification lost")
 	}
 }
 
@@ -300,8 +198,8 @@ func TestACPApprovalOwnerManualAndCompletion(t *testing.T) {
 	var id, allow string
 	for k, p := range turn.permissions {
 		id = k
-		if len(p.optionIDs) != 2 {
-			t.Fatal("unanswerable always option exposed")
+		if len(p.optionIDs) != 3 {
+			t.Fatalf("expected 3 options, got %d", len(p.optionIDs))
 		}
 		for _, opt := range p.event["options"].([]any) {
 			if object(opt)["kind"] == "allow_once" {
@@ -325,8 +223,8 @@ func TestACPApprovalOwnerManualAndCompletion(t *testing.T) {
 	}
 	for pendingID, p := range turn.permissions {
 		if p.itemID == "different-cwd-item" {
-			if p.event["masked"] != true || len(p.optionIDs) != 1 || owner.pending[pendingID] != nil {
-				t.Fatal("mismatched cwd was routed or exposed")
+			if p.tracked || len(p.optionIDs) != 2 || owner.pending[pendingID] != nil {
+				t.Fatal("mismatched cwd was routed through owner")
 			}
 		}
 	}
@@ -449,10 +347,10 @@ func TestACPApprovalDeclaredCwd(t *testing.T) {
 	}
 }
 
-func TestACPApprovalMaskedOwnerBypassRejected(t *testing.T) {
+func TestACPApprovalUnregisteredOwnerBypassRejected(t *testing.T) {
 	owner := approvalOwnerFixture(t)
-	if err := owner.answer(context.Background(), "unregistered-public-id", "private-item", func() error { t.Fatal("sent masked approval"); return nil }); err == nil {
-		t.Fatal("owner allowed unregistered masked request")
+	if err := owner.answer(context.Background(), "unregistered-public-id", "private-item", func() error { t.Fatal("sent unregistered approval"); return nil }); err == nil {
+		t.Fatal("owner allowed unregistered request")
 	}
 }
 

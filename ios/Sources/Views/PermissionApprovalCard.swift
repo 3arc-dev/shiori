@@ -83,27 +83,7 @@ enum PermissionApprovalState: Equatable, Sendable {
                   let requestID = event.requestId, !requestID.isEmpty else {
                 return nil
             }
-            if event.masked == true {
-                // Masked cards reveal nothing: fixed localized title, no
-                // provider metadata, and denial choices only.
-                return PermissionApprovalItem(
-                    turnID: turn.id,
-                    requestID: requestID,
-                    title: maskedTitle(),
-                    appName: nil,
-                    bundleId: nil,
-                    serverName: nil,
-                    options: (event.options ?? []).filter { option in
-                        let kind = (option.kind ?? "").lowercased()
-                        return kind == "reject_once" || kind == "reject_always"
-                    }
-                )
-            }
-            // A validated safe command is the most concrete sanitized title;
-            // otherwise keep the core-sanitized title.
-            let title = validatedApprovalCommand(event.command)
-                ?? normalized(event.title)
-                ?? "Permission Request"
+            let title = normalized(event.title) ?? normalized(event.command) ?? "Permission Request"
             return PermissionApprovalItem(
                 turnID: turn.id,
                 requestID: requestID,
@@ -133,10 +113,6 @@ enum PermissionApprovalState: Equatable, Sendable {
             return nil
         }
         return trimmed
-    }
-
-    private static func maskedTitle() -> String {
-        UILanguage.stored().resolved() == .japanese ? "権限リクエスト（詳細は非表示）" : "Permission request (details hidden)"
     }
 }
 

@@ -2297,10 +2297,6 @@ final class AppStore {
 
     func answerPermission(threadId: String, turnId: String, requestId: String, optionId: String) {
         guard let api, !answeringRequestIds.contains(requestId) else { return }
-        let current = (selectedThread?.id == threadId ? selectedThread : nil) ?? threads.first { $0.id == threadId }
-        if let event = current?.turns.first(where: { $0.id == turnId })?.events.first(where: { $0.requestId == requestId }), event.masked == true {
-            guard let option = event.options?.first(where: { $0.optionId == optionId }), option.kind == "reject_once" || option.kind == "reject_always" else { return }
-        }
         if let listed = threads.first(where: { $0.id == threadId }), listed.readOnly || listed.canAnswerPermission == false {
             return
         }
