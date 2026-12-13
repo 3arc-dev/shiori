@@ -16,7 +16,7 @@ The app automatically archives inactive sessions according to recency and projec
 
 The core communicates with the Mac app over Unix sockets for the same operating-system user. A standalone `shiori serve` serves read-only methods on a local socket. Local processes running as the same user can have access to Shiori state or approvals. The local MCP session reader can read across projects within that state directory.
 
-Approval requests and tool events can contain sensitive text supplied by the provider, such as command lines, titles, option labels and tool input. Shiori stores sanitized permission events, not the provider's raw request; the raw request exists only in the execution owner's memory during the turn. Masked requests keep titles, commands and options hidden and expose only denial choices. Sanitization applies at ingestion to new events: records already written to the append-only history are not retroactively scrubbed.
+Approval requests and tool events can contain sensitive text supplied by the provider, such as command lines, titles, option labels, and tool input or output. Shiori stores these events in local history so you can inspect and answer requests; provider request and option ID mappings remain in execution-owner memory during the turn. Treat the state directory and backups as sensitive.
 
 ## Network access
 
