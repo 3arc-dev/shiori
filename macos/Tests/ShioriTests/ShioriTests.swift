@@ -1084,6 +1084,32 @@ final class ShioriTests: XCTestCase {
     }
 
     @MainActor
+    func testLongLinkMeasurementsReuseLayoutAndKeepDrawingGeometry() throws {
+        let content = String(repeating: "A long paragraph with [a link](https://example.com) and text. ", count: 300)
+        let text = markdownAttributedText(content, cwd: "/tmp", fontSize: 13)
+        let view = makeLinkTextView()
+        view.applyAttributedText(text)
+        view.setFrameSize(NSSize(width: 320, height: 500))
+        let original = try XCTUnwrap(view.textContainer).containerSize
+        let measurement = LinkTextMeasurement()
+        let first = measurement.size(text, proposedWidth: 200)
+        for _ in 0..<20 { XCTAssertEqual(measurement.size(text, proposedWidth: 200), first) }
+        XCTAssertEqual(measurement.layoutCount, 1)
+        XCTAssertGreaterThan(first.height, 500)
+        XCTAssertGreaterThan(measurement.size(text, proposedWidth: 100).height, first.height)
+        _ = linkTextSize(view, proposedWidth: 200)
+        XCTAssertEqual(view.textContainer?.containerSize, original)
+        _ = measurement.size(NSAttributedString(string: "Changed", attributes: [.font: NSFont.systemFont(ofSize: 13)]), proposedWidth: 200)
+        XCTAssertEqual(measurement.layoutCount, 3)
+
+        let cell = markdownTableCellAttributedText(AttributedString(String(repeating: "Table link text ", count: 100)), cwd: "/tmp", fontSize: 13, isHeader: false)
+        let cellSize = measurement.size(cell, proposedWidth: 140)
+        XCTAssertGreaterThan(cellSize.height, 100)
+        XCTAssertEqual(measurement.size(cell, proposedWidth: 140), cellSize)
+        XCTAssertEqual(measurement.layoutCount, 4)
+    }
+
+    @MainActor
     func testLinkTextViewHasTextKitStackAndComputesNonZeroSize() throws {
         let view = makeLinkTextView()
         XCTAssertNotNil(view.textStorage)
