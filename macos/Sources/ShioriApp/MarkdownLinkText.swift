@@ -471,6 +471,12 @@ private struct MarkdownTableGridLayout: Layout {
             return .zero
         }
 
+        let targetWidth = availableWidth ?? proposal.width.flatMap { $0.isFinite ? $0 : nil }
+        if cache.columnWidths.count == columnCount, cache.rowHeights.count == rowCount,
+           cache.targetWidth == targetWidth {
+            return CGSize(width: max(1, cache.columnWidths.reduce(0, +)), height: max(1, cache.rowHeights.reduce(0, +)))
+        }
+
         var idealWidths = Array(repeating: CGFloat(0), count: columnCount)
         for row in 0..<rowCount {
             for col in 0..<columnCount {
@@ -481,7 +487,6 @@ private struct MarkdownTableGridLayout: Layout {
             }
         }
 
-        let targetWidth = availableWidth ?? proposal.width.flatMap { $0.isFinite ? $0 : nil }
         let columnWidths = computeMarkdownTableColumnWidths(
             idealWidths: idealWidths,
             availableWidth: targetWidth
@@ -592,38 +597,55 @@ func makeLinkTextView() -> LinkTextView {
 
 @MainActor
 func linkTextSize(_ view: LinkTextView, proposedWidth: CGFloat?) -> CGSize? {
-    guard let container = view.textContainer, let layout = view.layoutManager else { return nil }
-    view.isMeasuringSize = true
-    defer {
-        if view.bounds.width > 0 {
-            let drawSize = CGSize(width: view.bounds.width, height: .greatestFiniteMagnitude)
-            if container.containerSize != drawSize {
-                container.containerSize = drawSize
-                layout.textContainerChangedGeometry(container)
-                layout.ensureLayout(for: container)
+    guard let storage = view.textStorage else { return nil }
+    return view.measureText(storage, proposedWidth: proposedWidth)
+}
+
+final class LinkTextMeasurement {
+    private let storage = NSTextStorage()
+    private let layout = NSLayoutManager()
+    private let container = NSTextContainer(size: .zero)
+    private struct Key: Hashable { let width: CGFloat; let constrained: Bool }
+    private var sizes: [Key: CGSize] = [:]
+    private(set) var layoutCount = 0
+
+    init() {
+        container.lineFragmentPadding = 0
+        container.widthTracksTextView = false
+        layout.addTextContainer(container)
+        storage.addLayoutManager(layout)
+    }
+
+    func size(_ text: NSAttributedString, proposedWidth: CGFloat?) -> CGSize {
+        if !storage.isEqual(to: text) {
+            storage.setAttributedString(text)
+            sizes.removeAll()
+        }
+        let finiteWidth = proposedWidth.flatMap { $0.isFinite ? $0 : nil }
+        let targetWidth = max(1, finiteWidth ?? 100_000)
+        let key = Key(width: finiteWidth ?? targetWidth, constrained: finiteWidth != nil)
+        if let cached = sizes[key] { return cached }
+        let nextSize = CGSize(width: targetWidth, height: .greatestFiniteMagnitude)
+        if container.containerSize != nextSize {
+            container.containerSize = nextSize
+        }
+        layout.ensureLayout(for: container)
+        layoutCount += 1
+        let used = layout.usedRect(for: container).size
+        var width = finiteWidth.map { min(ceil(used.width), $0) } ?? ceil(used.width)
+        if let finiteWidth {
+            storage.enumerateAttribute(.shioriThematicBreak, in: NSRange(location: 0, length: storage.length)) { value, _, stop in
+                if value != nil {
+                    width = finiteWidth
+                    stop.pointee = true
+                }
             }
         }
-        view.isMeasuringSize = false
+        let result = CGSize(width: max(1, width), height: max(1, ceil(used.height)))
+        if sizes.count >= 8 { sizes.removeAll() }
+        sizes[key] = result
+        return result
     }
-    let finiteWidth = proposedWidth.flatMap { $0.isFinite ? $0 : nil }
-    let targetWidth = max(1, finiteWidth ?? 100_000)
-    let nextSize = CGSize(width: targetWidth, height: .greatestFiniteMagnitude)
-    if container.containerSize != nextSize {
-        container.containerSize = nextSize
-        layout.textContainerChangedGeometry(container)
-    }
-    layout.ensureLayout(for: container)
-    let used = layout.usedRect(for: container).size
-    var width = finiteWidth.map { min(ceil(used.width), $0) } ?? ceil(used.width)
-    if let finiteWidth, let storage = view.textStorage {
-        storage.enumerateAttribute(.shioriThematicBreak, in: NSRange(location: 0, length: storage.length)) { value, _, stop in
-            if value != nil {
-                width = finiteWidth
-                stop.pointee = true
-            }
-        }
-    }
-    return CGSize(width: max(1, width), height: max(1, ceil(used.height)))
 }
 
 final class LinkTextView: NSTextView {
@@ -633,7 +655,10 @@ final class LinkTextView: NSTextView {
         let lineRange: ClosedRange<Int>?
     }
 
-    var isMeasuringSize = false
+    private let measurement = LinkTextMeasurement()
+    func measureText(_ text: NSAttributedString, proposedWidth: CGFloat?) -> CGSize {
+        measurement.size(text, proposedWidth: proposedWidth)
+    }
     var openFileLinkPreview: (@MainActor (FilePreviewTarget) -> Void)?
     var openExternalURL: (URL) -> Void = { NSWorkspace.shared.open($0) }
     var revealFileInFinder: (URL) -> Void = { NSWorkspace.shared.activateFileViewerSelecting([$0]) }
@@ -656,18 +681,15 @@ final class LinkTextView: NSTextView {
     }
 
     override func setFrameSize(_ newSize: NSSize) {
-        guard !isMeasuringSize else { return }
         let widthChanged = abs(frame.size.width - newSize.width) > 0.5
         super.setFrameSize(newSize)
         if let container = textContainer, newSize.width > 0 {
             let next = CGSize(width: newSize.width, height: .greatestFiniteMagnitude)
             if abs(container.containerSize.width - next.width) > 0.5 || container.containerSize.height != next.height {
                 container.containerSize = next
-                layoutManager?.textContainerChangedGeometry(container)
             }
         }
         if widthChanged {
-            invalidateIntrinsicContentSize()
             if hoveredURL != nil {
                 scheduleHoverReevaluation()
             }
@@ -697,12 +719,6 @@ final class LinkTextView: NSTextView {
             }
         }
 
-        if let container = textContainer, let layout = layoutManager {
-            if bounds.width > 0 {
-                container.containerSize = CGSize(width: bounds.width, height: .greatestFiniteMagnitude)
-            }
-            layout.ensureLayout(for: container)
-        }
         invalidateIntrinsicContentSize()
         needsDisplay = true
         if let mouseLocationInWindow {
