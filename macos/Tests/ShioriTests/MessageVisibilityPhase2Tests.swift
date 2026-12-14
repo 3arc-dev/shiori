@@ -6,6 +6,46 @@ import XCTest
 
 @MainActor
 final class MessageVisibilityPhase2Tests: XCTestCase {
+    func testRepeatedMarkdownUpdatesSkippedUnchangedTextAfterFontSubstitution() throws {
+        final class Edits: NSObject, NSTextStorageDelegate {
+            var replacements = 0
+
+            func textStorage(
+                _ storage: NSTextStorage, willProcessEditing editedMask: NSTextStorageEditActions,
+                range editedRange: NSRange, changeInLength delta: Int
+            ) {
+                if editedMask.contains(.editedCharacters) { replacements += 1 }
+            }
+        }
+
+        let view = makeLinkTextView()
+        view.setFrameSize(NSSize(width: 480, height: 320))
+        let storage = try XCTUnwrap(view.textStorage)
+        let edits = Edits()
+        storage.delegate = edits
+        let source = String(repeating: "日本語 👋 **text** [link](https://example.com). ", count: 200)
+        let original = markdownAttributedText(source, cwd: "/tmp", fontSize: 13)
+        let repeated = markdownAttributedText(source, cwd: "/tmp", fontSize: 13)
+        view.applyAttributedText(original)
+        _ = usedTextHeight(of: view)
+        view.needsDisplay = false
+
+        for _ in 0..<100 {
+            view.applyAttributedText(repeated)
+            _ = usedTextHeight(of: view)
+        }
+        XCTAssertEqual(edits.replacements, 1)
+        XCTAssertFalse(view.needsDisplay)
+
+        let changed = NSMutableAttributedString(attributedString: repeated)
+        changed.addAttribute(.foregroundColor, value: NSColor.red, range: NSRange(location: 0, length: 1))
+        view.applyAttributedText(changed)
+        XCTAssertEqual(storage.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor, .red)
+        changed.append(NSAttributedString(string: " appended"))
+        view.applyAttributedText(changed)
+        XCTAssertEqual(view.string, changed.string)
+    }
+
     private func makeTestStore(thread: ThreadItem) -> AppStore {
         let suite = "shiori.tests.phase2.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suite)!
