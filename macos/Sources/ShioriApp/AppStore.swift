@@ -2741,7 +2741,7 @@ final class AppStore {
             }
             if loadedEditorThreadId == updated.id {
                 let draftChanged = daemonConnected && updated.draftGeneration != loadedEditorDraftGeneration
-                    && updated.draftGeneration != locallySavedGenerations[updated.id]
+                    && (updated.draftGeneration == nil || updated.draftGeneration != locallySavedGenerations[updated.id])
                 let editing = isSending || pendingSave?.id == id || inFlightSave != nil || activeDraftEdits[id] != nil || conflictedDraftEdits[id] != nil
                 if draftChanged {
                     if editing {
