@@ -343,6 +343,7 @@ public struct ModelFamily: Equatable, Sendable, Identifiable {
     public var id: String
     public var label: String
     public var defaultModelId: String
+    public var hasBaseModel: Bool
     public var variants: [EffortLevel: String]
 
     public var defaultEffort: EffortLevel? {
@@ -350,7 +351,7 @@ public struct ModelFamily: Equatable, Sendable, Identifiable {
     }
 
     public var availableEfforts: [EffortLevel] {
-        guard variants.count >= 2 || defaultModelId == id else { return [] }
+        guard variants.count >= 2 || hasBaseModel else { return [] }
         return EffortLevel.allCases.filter { variants[$0] != nil }
     }
 }
@@ -359,6 +360,7 @@ public struct ProviderUICapabilities: Equatable, Sendable {
     public var modelOptions: [ModelOption]
     public var availableEfforts: [EffortLevel]
     public var defaultEffort: EffortLevel?
+    public var hasEffortMetadata: Bool
     public var allowsUnspecifiedEffort: Bool
     public var supportsFast: Bool
     public var supportsPermissionMode: Bool
@@ -396,6 +398,7 @@ public func groupModelVariants(_ options: [ModelOption]) -> [ModelFamily] {
     var order: [String] = []
     var labels: [String: String] = [:]
     var defaults: [String: String] = [:]
+    var baseModels = Set<String>()
     var variants: [String: [EffortLevel: String]] = [:]
 
     for option in options {
@@ -407,21 +410,25 @@ public func groupModelVariants(_ options: [ModelOption]) -> [ModelFamily] {
         }
         if let effort = parts.effort {
             variants[parts.baseId]?[effort] = option.id
-        }
-        if parts.effort == nil || option.label.hasSuffix(" (default)") {
-            defaults[parts.baseId] = option.id
+        } else {
+            baseModels.insert(parts.baseId)
             labels[parts.baseId] = parts.baseLabel
+        }
+        if option.label.hasSuffix(" (default)") {
+            defaults[parts.baseId] = option.id
         }
     }
 
     return order.map { baseId in
         let familyVariants = variants[baseId] ?? [:]
         let levels = EffortLevel.allCases.filter { familyVariants[$0] != nil }
-        let fallback = defaultEffortLevel(in: levels).flatMap { familyVariants[$0] }
+        let hasBase = baseModels.contains(baseId)
+        let fallback = hasBase ? baseId : defaultEffortLevel(in: levels).flatMap { familyVariants[$0] }
         return ModelFamily(
             id: baseId,
             label: labels[baseId] ?? baseId,
             defaultModelId: defaults[baseId] ?? fallback ?? baseId,
+            hasBaseModel: hasBase,
             variants: familyVariants
         )
     }
@@ -438,7 +445,7 @@ public func decomposeModelVariant(
             return (family.id, family.availableEfforts.isEmpty ? nil : match.key)
         }
         if family.defaultModelId == modelId || family.id == modelId {
-            return (family.id, family.defaultEffort)
+            return (family.id, family.hasBaseModel ? nil : family.defaultEffort)
         }
     }
     return (modelId, nil)
@@ -458,7 +465,7 @@ public func resolveModelVariant(
     if let effort, let resolved = family.variants[effort] {
         return resolved
     }
-    return family.defaultModelId
+    return family.hasBaseModel ? family.id : family.defaultModelId
 }
 
 public func providerUICapabilities(
@@ -471,7 +478,7 @@ public func providerUICapabilities(
     if provider.embedsEffortInModel {
         let families = groupModelVariants(options)
         options = families.map { ModelOption(id: $0.id, label: $0.label, efforts: $0.availableEfforts, defaultEffort: $0.defaultEffort) }
-        allowsUnspecified = families.contains { $0.id == selectedModelOrBase && $0.defaultModelId == $0.id }
+        allowsUnspecified = families.contains { $0.id == selectedModelOrBase && $0.hasBaseModel }
     }
     if !selectedModelOrBase.isEmpty, !options.contains(where: { $0.id == selectedModelOrBase }) {
         options.insert(ModelOption(id: selectedModelOrBase, label: selectedModelOrBase), at: 0)
@@ -482,6 +489,7 @@ public func providerUICapabilities(
         modelOptions: options,
         availableEfforts: efforts,
         defaultEffort: selected?.defaultEffort.flatMap { efforts.contains($0) ? $0 : nil },
+        hasEffortMetadata: selected?.efforts != nil,
         allowsUnspecifiedEffort: allowsUnspecified,
         supportsFast: provider == .codex,
         supportsPermissionMode: true
@@ -2502,12 +2510,14 @@ public func resolveNewSessionSettings(
     let editorEffort: EffortLevel?
     if !provider.embedsEffortInModel, let reported = caps.defaultEffort {
         editorEffort = reported
-    } else if let saved = previous?.effort, caps.availableEfforts.contains(saved) {
+    } else if let saved = previous?.effort, !caps.hasEffortMetadata || caps.availableEfforts.contains(saved) {
         editorEffort = saved
+    } else if let variant = parts.effort {
+        editorEffort = variant
     } else if previous?.hasExplicitEffort == true && previous?.effort == nil && caps.allowsUnspecifiedEffort {
         editorEffort = nil
     } else {
-        editorEffort = parts.effort ?? caps.defaultEffort
+        editorEffort = caps.defaultEffort
     }
 
     let fast: Bool

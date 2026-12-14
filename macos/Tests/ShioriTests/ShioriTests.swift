@@ -730,6 +730,42 @@ final class ShioriTests: XCTestCase {
         XCTAssertEqual(settings(.cursor, "model", .high).wireModel, "model-high")
     }
 
+    func testVariantDefaultDoesNotHideBareModelOrLoseSavedSuffix() {
+        let bare = ModelOption(id: "model", label: "Model")
+        let high = ModelOption(id: "model-high", label: "Model High (default)")
+        for options in [[bare, high], [high, bare]] {
+            let catalog = ModelCatalog(codex: [], pi: [], agy: [], cursor: options)
+            let caps = providerUICapabilities(for: .cursor, selectedModelOrBase: "model", catalog: catalog)
+            XCTAssertTrue(caps.allowsUnspecifiedEffort)
+            XCTAssertEqual(caps.availableEfforts, [.high])
+            XCTAssertEqual(caps.defaultEffort, .high)
+            XCTAssertNil(decomposeModelVariant(modelId: "model", options: options).effort)
+            XCTAssertEqual(catalog.wireSettings(for: .cursor, model: "model", effort: nil).model, "model")
+            let last = LastModelSettings(provider: .cursor, model: "model-high", effort: nil, hasExplicitEffort: true)
+            let settings = resolveNewSessionSettings(last: last, catalog: catalog, recentModels: { _ in [] })
+            XCTAssertEqual(settings.editorEffort, .high)
+            XCTAssertEqual(settings.wireModel, "model-high")
+        }
+    }
+
+    @MainActor
+    func testDraftEffortRestorationWhileLoadingModels() {
+        let store = AppStore(defaults: UserDefaults(suiteName: "shiori.tests.effort.\(UUID().uuidString)")!)
+        store.draftProvider = .claude
+        store.draftModel = "opus"
+        func restore(_ saved: EffortLevel?, _ levels: [EffortLevel]?) -> EffortLevel? {
+            let option = ModelOption(id: "opus", label: "Opus", efforts: levels, defaultEffort: .medium)
+            let catalog = ModelCatalog(codex: [], pi: [], agy: [], claude: [option])
+            let caps = providerUICapabilities(for: .claude, selectedModelOrBase: "opus", catalog: catalog)
+            return store.restoredEffort(saved, caps: caps, useDefault: true)
+        }
+        XCTAssertEqual(restore(.max, nil), .max)
+        XCTAssertNil(restore(.max, []))
+        XCTAssertEqual(restore(nil, [.medium, .max]), .medium)
+        store.lastModelSettings = LastModelSettings(provider: .claude, model: "opus", effort: nil, hasExplicitEffort: true)
+        XCTAssertNil(restore(nil, [.medium, .max]))
+    }
+
     func testPermissionModesPerProviderAndCompatibility() throws {
         XCTAssertEqual(permissionModes(for: .agy), [.inherit, .agyPlan, .agyAcceptEdits, .agyAuto, .allowAll, .agyTurbo])
         XCTAssertEqual(permissionModes(for: .codex), [.inherit, .sandboxReadOnly, .sandboxWorkspaceWrite, .sandboxDangerFullAccess])

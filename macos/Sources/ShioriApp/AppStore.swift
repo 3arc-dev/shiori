@@ -1373,6 +1373,7 @@ final class AppStore {
                 isSyncingEditor = true
                 defer { isSyncingEditor = false }
                 let firstLoad = previousCatalog.options(for: activeProvider).isEmpty
+                let hasVariantID = activeProvider.embedsEffortInModel && !draftModel.isEmpty
                 if draftModel.isEmpty {
                     draftModel = preferredModelId(for: activeProvider)
                 } else if activeProvider.embedsEffortInModel {
@@ -1383,11 +1384,7 @@ final class AppStore {
                     }
                 }
                 let caps = providerUICapabilities(for: activeProvider, selectedModelOrBase: draftModel, catalog: catalog)
-                if let level = draftEffort, !caps.availableEfforts.contains(level) {
-                    draftEffort = caps.defaultEffort
-                } else if draftEffort == nil && (firstLoad && current.turns.isEmpty || !caps.allowsUnspecifiedEffort) {
-                    draftEffort = caps.defaultEffort
-                }
+                draftEffort = restoredEffort(draftEffort, caps: caps, useDefault: firstLoad && current.turns.isEmpty && !hasVariantID)
             }
         } catch {
             self.modelsError = error.localizedDescription
@@ -2507,6 +2504,19 @@ final class AppStore {
         )
     }
 
+    func restoredEffort(_ saved: EffortLevel?, caps: ProviderUICapabilities, useDefault: Bool) -> EffortLevel? {
+        guard caps.hasEffortMetadata else { return saved }
+        if let saved {
+            return caps.availableEfforts.contains(saved) ? saved : caps.defaultEffort
+        }
+        if !caps.allowsUnspecifiedEffort { return caps.defaultEffort }
+        if let last = lastModelSettings, last.provider == draftProvider, last.model == draftModel,
+           last.hasExplicitEffort && last.effort == nil {
+            return nil
+        }
+        return useDefault ? caps.defaultEffort : nil
+    }
+
     private func syncEditor(from thread: ThreadItem) {
         isSyncingEditor = true
         defer { isSyncingEditor = false }
@@ -2528,20 +2538,8 @@ final class AppStore {
             : (baseId: draft.model ?? "", effort: draft.effort)
         draftModel = parts.baseId.isEmpty ? preferredModelId(for: draft.provider) : parts.baseId
         let caps = providerUICapabilities(for: draft.provider, selectedModelOrBase: draftModel, catalog: modelCatalog)
-        if let saved = parts.effort, options.isEmpty || caps.availableEfforts.contains(saved) {
-            draftEffort = saved
-        } else if !caps.allowsUnspecifiedEffort || parts.effort != nil {
-            draftEffort = caps.defaultEffort
-        } else if thread.turns.isEmpty {
-            if let last = lastModelSettings, last.provider == draft.provider, last.model == draftModel,
-               last.hasExplicitEffort && last.effort == nil {
-                draftEffort = nil
-            } else {
-                draftEffort = caps.defaultEffort
-            }
-        } else {
-            draftEffort = nil
-        }
+        let hasVariantID = draft.provider.embedsEffortInModel && !parts.baseId.isEmpty
+        draftEffort = restoredEffort(parts.effort, caps: caps, useDefault: thread.turns.isEmpty && !hasVariantID)
         draftFast = draft.provider == .codex ? (draft.fast ?? thread.fast ?? false) : false
         draftCwd = thread.cwd
         saveState = .saved
@@ -2554,12 +2552,15 @@ final class AppStore {
 
     func applyLastModelSettingsIfEmptyDraft(_ thread: ThreadItem) {
         guard thread.isEmptyDraft, !isSavedDraft(thread.id), let last = lastModelSettings else { return }
-        let resolved = resolveNewSessionSettings(
+        var resolved = resolveNewSessionSettings(
             last: last,
             catalog: modelCatalog,
             recentModels: { self.recentModels(for: $0) },
             defaultPermissionModes: defaultPermissionModes
         )
+        if draftProvider == resolved.provider && draftModel == resolved.editorModel {
+            resolved.editorEffort = draftEffort
+        }
         let draftChanged = draftProvider != resolved.provider
             || draftModel != resolved.editorModel
             || draftEffort != resolved.editorEffort

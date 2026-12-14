@@ -298,7 +298,16 @@ func TestClaudeModelEfforts(t *testing.T) {
 	}
 	t.Setenv("SHIORI_CLAUDE_BIN", bin)
 	models, err := lookupClaude(context.Background())
-	if err != nil || len(models) != 3 || models[0].DefaultEffort != "low" || !reflect.DeepEqual(models[1].Efforts, []string{"low", "max"}) || len(models[2].Efforts) != 0 {
+	if err != nil || len(models) != 3 || models[0].DefaultEffort != "low" || !reflect.DeepEqual(models[1].Efforts, []string{"low", "max"}) || models[2].Efforts == nil || len(models[2].Efforts) != 0 {
 		t.Fatalf("%+v %v", models, err)
+	}
+	// A closed control channel must not cache the incomplete defaults.
+	truncated, _, _ := strings.Cut(script, " case ")
+	if err := os.WriteFile(bin, []byte(truncated), 0700); err != nil {
+		t.Fatal(err)
+	}
+	models, err = lookupClaude(context.Background())
+	if err == nil || len(models) != 3 || models[0].DefaultEffort != "" {
+		t.Fatalf("incomplete settings: %+v %v", models, err)
 	}
 }

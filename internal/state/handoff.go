@@ -27,7 +27,7 @@ const (
 type HandoffParams struct {
 	Provider string
 	Model    string
-	Effort   string // "" means unspecified (allowed only for agy children)
+	Effort   string // Empty lets the provider choose its default.
 	Fast     bool
 	NoMemo   bool
 	Turns    int

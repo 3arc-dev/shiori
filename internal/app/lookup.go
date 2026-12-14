@@ -35,7 +35,7 @@ var ErrUnavailable = errors.New("Failed to list models")
 type ModelOption struct {
 	ID            string   `json:"id"`
 	Label         string   `json:"label"`
-	Efforts       []string `json:"efforts,omitempty"`
+	Efforts       []string `json:"efforts"`
 	DefaultEffort string   `json:"defaultEffort,omitempty"`
 }
 type ModelsResult struct {
@@ -546,7 +546,7 @@ export default function (pi) {
     const settings = SettingsManager.create(ctx.cwd, undefined, { projectTrusted: false })
     const models = ctx.modelRegistry.getAvailable().map(model => {
       const id = model.provider + "/" + model.id
-      if (!model.reasoning) return { id }
+      if (!model.reasoning) return { id, efforts: [] }
       const level = settings.getModelThinkingLevel(model.provider, model.id) ?? settings.getDefaultThinkingLevel() ?? "medium"
       return { id, efforts: getSupportedThinkingLevels(model), defaultEffort: clampThinkingLevel(model, level) }
     })
@@ -634,7 +634,7 @@ func lookupClaude(ctx context.Context) ([]ModelOption, error) {
 			ID       string   `json:"value"`
 			Label    string   `json:"displayName"`
 			Resolved string   `json:"resolvedModel"`
-			Supports bool     `json:"supportsEffort"`
+			Supports *bool    `json:"supportsEffort"`
 			Efforts  []string `json:"supportedEffortLevels"`
 		} `json:"models"`
 	}
@@ -648,14 +648,20 @@ func lookupClaude(ctx context.Context) ([]ModelOption, error) {
 			continue
 		}
 		option := ModelOption{ID: m.ID, Label: m.Label}
-		if m.Supports && len(m.Efforts) > 0 {
+		if m.Supports != nil && !*m.Supports {
+			option.Efforts = []string{}
+		} else if len(m.Efforts) > 0 {
 			option.Efforts = m.Efforts
 			var settings struct {
 				Applied struct {
 					Effort string `json:"effort"`
 				} `json:"applied"`
 			}
-			if request("set_model", m.ID, nil) == nil && request("get_settings", "", &settings) == nil {
+			if err == nil {
+				err = request("set_model", m.ID, nil)
+				if err == nil {
+					err = request("get_settings", "", &settings)
+				}
 				option.DefaultEffort = settings.Applied.Effort
 			}
 		}
@@ -665,7 +671,7 @@ func lookupClaude(ctx context.Context) ([]ModelOption, error) {
 			models = appendModel(models, seen, option)
 		}
 	}
-	return models, nil
+	return models, err
 }
 
 func claudeModels(models, pi []ModelOption) []ModelOption {
