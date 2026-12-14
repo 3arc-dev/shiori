@@ -15,6 +15,8 @@ public enum ProviderKind: String, Codable, CaseIterable, Sendable, Identifiable 
     // Mutable so tests can override it temporarily.
     public nonisolated(unsafe) static var disabled: Set<ProviderKind> = []
 
+    public var embedsEffortInModel: Bool { self == .agy || self == .cursor }
+
     public var isDisabled: Bool { Self.disabled.contains(self) }
 
     /// Fallback when the default provider is disabled.
@@ -239,16 +241,21 @@ public func defaultSelectablePermissionModes(for provider: ProviderKind) -> [Per
 }
 
 public enum EffortLevel: String, Codable, CaseIterable, Sendable, Identifiable {
+    case off
+    case minimal
     case low
     case medium
     case high
     case xhigh
     case max
+    case ultra
+    case persistent
 
     public var id: String { rawValue }
 
     public var label: String {
         switch self {
+        case .off, .minimal, .ultra, .persistent: rawValue.capitalized
         case .low: UIString.sharedLow.text(UILanguage.stored())
         case .medium: UIString.sharedMedium.text(UILanguage.stored())
         case .high: UIString.sharedHigh.text(UILanguage.stored())
@@ -262,9 +269,14 @@ public struct ModelOption: Codable, Equatable, Sendable, Identifiable {
     public var id: String
     public var label: String
 
-    public init(id: String, label: String) {
+    public var efforts: [EffortLevel]?
+    public var defaultEffort: EffortLevel?
+
+    public init(id: String, label: String, efforts: [EffortLevel]? = nil, defaultEffort: EffortLevel? = nil) {
         self.id = id
         self.label = label
+        self.efforts = efforts
+        self.defaultEffort = defaultEffort
     }
 }
 
@@ -309,6 +321,13 @@ public struct ModelCatalog: Codable, Equatable, Sendable {
         self.errors = try c.decodeIfPresent([String: String].self, forKey: .errors)
     }
 
+    public func wireSettings(for provider: ProviderKind, model: String, effort: EffortLevel?) -> (model: String?, effort: EffortLevel?) {
+        if provider.embedsEffortInModel {
+            return (resolveModelVariant(baseId: model, effort: effort, options: options(for: provider)), nil)
+        }
+        return (model.isEmpty ? nil : model, effort)
+    }
+
     public func options(for provider: ProviderKind) -> [ModelOption] {
         switch provider {
         case .codex: codex
@@ -320,14 +339,19 @@ public struct ModelCatalog: Codable, Equatable, Sendable {
     }
 }
 
-public struct AgyModelFamily: Equatable, Sendable, Identifiable {
+public struct ModelFamily: Equatable, Sendable, Identifiable {
     public var id: String
     public var label: String
     public var defaultModelId: String
+    public var hasBaseModel: Bool
     public var variants: [EffortLevel: String]
 
+    public var defaultEffort: EffortLevel? {
+        availableEfforts.first { variants[$0] == defaultModelId }
+    }
+
     public var availableEfforts: [EffortLevel] {
-        guard variants.count >= 2 else { return [] }
+        guard variants.count >= 2 || hasBaseModel else { return [] }
         return EffortLevel.allCases.filter { variants[$0] != nil }
     }
 }
@@ -335,21 +359,29 @@ public struct AgyModelFamily: Equatable, Sendable, Identifiable {
 public struct ProviderUICapabilities: Equatable, Sendable {
     public var modelOptions: [ModelOption]
     public var availableEfforts: [EffortLevel]
+    public var defaultEffort: EffortLevel?
+    public var hasEffortMetadata: Bool
+    public var allowsUnspecifiedEffort: Bool
     public var supportsFast: Bool
     public var supportsPermissionMode: Bool
 }
 
-private func splitAgyModelOption(_ option: ModelOption) -> (baseId: String, baseLabel: String, effort: EffortLevel?) {
+private func splitModelVariantOption(_ option: ModelOption) -> (baseId: String, baseLabel: String, effort: EffortLevel?) {
+    let fast = option.id.hasSuffix("-fast") ? "-fast" : ""
+    let id = option.id.dropLast(fast.count)
     for level in EffortLevel.allCases {
         let suffix = "-\(level.rawValue)"
-        if option.id.hasSuffix(suffix) {
-            let baseId = String(option.id.dropLast(suffix.count))
-            let labelSuffix = " (\(level.rawValue))"
-            let baseLabel = option.label.lowercased().hasSuffix(labelSuffix)
-                ? String(option.label.dropLast(labelSuffix.count))
-                : option.label
-            return (baseId, baseLabel, level)
+        guard id.hasSuffix(suffix) else { continue }
+        let baseId = String(id.dropLast(suffix.count)) + fast
+        var label = option.label
+        for token in [" (\(level.rawValue))", " \(level.rawValue)", level == .xhigh ? " Extra High" : ""] where !token.isEmpty {
+            if let range = label.range(of: token, options: [.caseInsensitive, .backwards]),
+               range.upperBound == label.endIndex || label[range.upperBound] == " " {
+                label.removeSubrange(range)
+                break
+            }
         }
+        return (baseId, label, level)
     }
     return (option.id, option.label, nil)
 }
@@ -362,72 +394,78 @@ public func defaultEffortLevel(in availableEfforts: [EffortLevel]) -> EffortLeve
     return availableEfforts.first
 }
 
-public func groupAgyModels(_ options: [ModelOption]) -> [AgyModelFamily] {
+public func groupModelVariants(_ options: [ModelOption]) -> [ModelFamily] {
     var order: [String] = []
     var labels: [String: String] = [:]
     var defaults: [String: String] = [:]
+    var baseModels = Set<String>()
     var variants: [String: [EffortLevel: String]] = [:]
 
     for option in options {
-        let parts = splitAgyModelOption(option)
+        let parts = splitModelVariantOption(option)
         if labels[parts.baseId] == nil {
             order.append(parts.baseId)
             labels[parts.baseId] = parts.baseLabel
-            defaults[parts.baseId] = option.id
             variants[parts.baseId] = [:]
         }
         if let effort = parts.effort {
             variants[parts.baseId]?[effort] = option.id
-            if effort == .high {
-                defaults[parts.baseId] = option.id
-            }
+        } else {
+            baseModels.insert(parts.baseId)
+            labels[parts.baseId] = parts.baseLabel
+        }
+        if option.label.hasSuffix(" (default)") {
+            defaults[parts.baseId] = option.id
         }
     }
 
     return order.map { baseId in
         let familyVariants = variants[baseId] ?? [:]
-        return AgyModelFamily(
+        let levels = EffortLevel.allCases.filter { familyVariants[$0] != nil }
+        let hasBase = baseModels.contains(baseId)
+        let fallback = hasBase ? baseId : defaultEffortLevel(in: levels).flatMap { familyVariants[$0] }
+        return ModelFamily(
             id: baseId,
             label: labels[baseId] ?? baseId,
-            defaultModelId: familyVariants[.high] ?? familyVariants[.medium] ?? defaults[baseId] ?? baseId,
+            defaultModelId: defaults[baseId] ?? fallback ?? baseId,
+            hasBaseModel: hasBase,
             variants: familyVariants
         )
     }
 }
 
-public func decomposeAgyModel(
+public func decomposeModelVariant(
     modelId: String?,
     options: [ModelOption]
 ) -> (baseId: String, effort: EffortLevel?) {
     guard let modelId, !modelId.isEmpty else { return ("", nil) }
-    let families = groupAgyModels(options)
+    let families = groupModelVariants(options)
     for family in families {
         if let match = family.variants.first(where: { $0.value == modelId }) {
             return (family.id, family.availableEfforts.isEmpty ? nil : match.key)
         }
         if family.defaultModelId == modelId || family.id == modelId {
-            let fallback = defaultEffortLevel(in: family.availableEfforts)
-            return (family.id, family.availableEfforts.isEmpty ? nil : fallback)
+            return (family.id, family.hasBaseModel ? nil : family.defaultEffort)
         }
     }
     return (modelId, nil)
 }
 
-public func resolveAgyModel(
+public func resolveModelVariant(
     baseId: String,
     effort: EffortLevel?,
     options: [ModelOption]
 ) -> String? {
     let trimmed = baseId.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !trimmed.isEmpty else { return nil }
-    let families = groupAgyModels(options)
+    let families = groupModelVariants(options)
     guard let family = families.first(where: { $0.id == trimmed }) else {
         return trimmed
     }
     if let effort, let resolved = family.variants[effort] {
         return resolved
     }
-    return family.defaultModelId
+    return family.hasBaseModel ? family.id : family.defaultModelId
 }
 
 public func providerUICapabilities(
@@ -435,65 +473,27 @@ public func providerUICapabilities(
     selectedModelOrBase: String,
     catalog: ModelCatalog
 ) -> ProviderUICapabilities {
-    switch provider {
-    case .codex:
-        var options = catalog.codex
-        if !selectedModelOrBase.isEmpty, !options.contains(where: { $0.id == selectedModelOrBase }) {
-            options.insert(ModelOption(id: selectedModelOrBase, label: selectedModelOrBase), at: 0)
-        }
-        return ProviderUICapabilities(
-            modelOptions: options,
-            availableEfforts: [.low, .medium, .high, .xhigh],
-            supportsFast: true,
-            supportsPermissionMode: true
-        )
-    case .pi:
-        var options = catalog.pi
-        if !selectedModelOrBase.isEmpty, !options.contains(where: { $0.id == selectedModelOrBase }) {
-            options.insert(ModelOption(id: selectedModelOrBase, label: selectedModelOrBase), at: 0)
-        }
-        return ProviderUICapabilities(
-            modelOptions: options,
-            availableEfforts: EffortLevel.allCases,
-            supportsFast: false,
-            supportsPermissionMode: true
-        )
-    case .agy:
-        let families = groupAgyModels(catalog.agy)
-        var options = families.map { ModelOption(id: $0.id, label: $0.label) }
-        if !selectedModelOrBase.isEmpty, !options.contains(where: { $0.id == selectedModelOrBase }) {
-            options.insert(ModelOption(id: selectedModelOrBase, label: selectedModelOrBase), at: 0)
-        }
-        let selectedFamily = families.first(where: { $0.id == selectedModelOrBase })
-        return ProviderUICapabilities(
-            modelOptions: options,
-            availableEfforts: selectedFamily?.availableEfforts ?? [],
-            supportsFast: false,
-            supportsPermissionMode: true
-        )
-    case .claude:
-        var options = catalog.claude
-        if !selectedModelOrBase.isEmpty, !options.contains(where: { $0.id == selectedModelOrBase }) {
-            options.insert(ModelOption(id: selectedModelOrBase, label: selectedModelOrBase), at: 0)
-        }
-        return ProviderUICapabilities(
-            modelOptions: options,
-            availableEfforts: EffortLevel.allCases,
-            supportsFast: false,
-            supportsPermissionMode: true
-        )
-    case .cursor:
-        var options = catalog.cursor
-        if !selectedModelOrBase.isEmpty, !options.contains(where: { $0.id == selectedModelOrBase }) {
-            options.insert(ModelOption(id: selectedModelOrBase, label: selectedModelOrBase), at: 0)
-        }
-        return ProviderUICapabilities(
-            modelOptions: options,
-            availableEfforts: [],
-            supportsFast: false,
-            supportsPermissionMode: true
-        )
+    var options = catalog.options(for: provider)
+    var allowsUnspecified = true
+    if provider.embedsEffortInModel {
+        let families = groupModelVariants(options)
+        options = families.map { ModelOption(id: $0.id, label: $0.label, efforts: $0.availableEfforts, defaultEffort: $0.defaultEffort) }
+        allowsUnspecified = families.contains { $0.id == selectedModelOrBase && $0.hasBaseModel }
     }
+    if !selectedModelOrBase.isEmpty, !options.contains(where: { $0.id == selectedModelOrBase }) {
+        options.insert(ModelOption(id: selectedModelOrBase, label: selectedModelOrBase), at: 0)
+    }
+    let selected = options.first { $0.id == selectedModelOrBase }
+    let efforts = selected?.efforts ?? []
+    return ProviderUICapabilities(
+        modelOptions: options,
+        availableEfforts: efforts,
+        defaultEffort: selected?.defaultEffort.flatMap { efforts.contains($0) ? $0 : nil },
+        hasEffortMetadata: selected?.efforts != nil,
+        allowsUnspecifiedEffort: allowsUnspecified,
+        supportsFast: provider == .codex,
+        supportsPermissionMode: true
+    )
 }
 
 public struct OrderedModelOptions: Equatable, Sendable {
@@ -2481,7 +2481,7 @@ public struct ResolvedNewSessionSettings: Equatable, Sendable {
 }
 
 /// Resolves the model settings for a new session.
-/// Reuses the last settings if available, with High as the fallback reasoning effort.
+/// Prefer the reported model default over the previous session’s effort.
 public func resolveNewSessionSettings(
     last: LastModelSettings?,
     catalog: ModelCatalog,
@@ -2498,42 +2498,26 @@ public func resolveNewSessionSettings(
         useLast = false
     }
 
-    let editorModel: String
-    var decomposedAgyEffort: EffortLevel? = nil
-    if useLast, let last {
-        let raw = last.model?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        if provider == .agy {
-            let parts = decomposeAgyModel(modelId: raw, options: catalog.agy)
-            editorModel = parts.baseId.isEmpty
-                ? defaultModelId(for: .agy, catalog: catalog, recentIds: recentModels(.agy))
-                : parts.baseId
-            decomposedAgyEffort = parts.effort
-        } else {
-            editorModel = raw.isEmpty
-                ? defaultModelId(for: provider, catalog: catalog, recentIds: recentModels(provider))
-                : raw
-        }
-    } else {
-        editorModel = defaultModelId(for: provider, catalog: catalog, recentIds: recentModels(provider))
-    }
-
+    let previous = useLast ? last : nil
+    let raw = previous?.model?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+    let parts = provider.embedsEffortInModel
+        ? decomposeModelVariant(modelId: raw, options: catalog.options(for: provider))
+        : (baseId: raw, effort: nil)
+    let editorModel = parts.baseId.isEmpty
+        ? defaultModelId(for: provider, catalog: catalog, recentIds: recentModels(provider))
+        : parts.baseId
     let caps = providerUICapabilities(for: provider, selectedModelOrBase: editorModel, catalog: catalog)
-
     let editorEffort: EffortLevel?
-    if caps.availableEfforts.isEmpty {
+    if !provider.embedsEffortInModel, let reported = caps.defaultEffort {
+        editorEffort = reported
+    } else if let saved = previous?.effort, !caps.hasEffortMetadata || caps.availableEfforts.contains(saved) {
+        editorEffort = saved
+    } else if let variant = parts.effort {
+        editorEffort = variant
+    } else if previous?.hasExplicitEffort == true && previous?.effort == nil && caps.allowsUnspecifiedEffort {
         editorEffort = nil
-    } else if useLast, let last {
-        if let effort = last.effort, caps.availableEfforts.contains(effort) {
-            editorEffort = effort
-        } else if last.effort == nil && last.hasExplicitEffort && provider != .agy {
-            editorEffort = nil
-        } else if let effort = decomposedAgyEffort, caps.availableEfforts.contains(effort) {
-            editorEffort = effort
-        } else {
-            editorEffort = defaultEffortLevel(in: caps.availableEfforts)
-        }
     } else {
-        editorEffort = defaultEffortLevel(in: caps.availableEfforts)
+        editorEffort = caps.defaultEffort
     }
 
     let fast: Bool
@@ -2545,22 +2529,7 @@ public func resolveNewSessionSettings(
         fast = false
     }
 
-    let wireModel: String?
-    let wireEffort: EffortLevel?
-    switch provider {
-    case .agy:
-        wireModel = resolveAgyModel(baseId: editorModel, effort: editorEffort, options: catalog.agy)
-        wireEffort = nil
-    case .codex:
-        wireModel = editorModel.isEmpty ? nil : editorModel
-        wireEffort = editorEffort == .max ? .xhigh : editorEffort
-    case .pi, .claude:
-        wireModel = editorModel.isEmpty ? nil : editorModel
-        wireEffort = editorEffort
-    case .cursor:
-        wireModel = editorModel.isEmpty ? nil : editorModel
-        wireEffort = nil
-    }
+    let (wireModel, wireEffort) = catalog.wireSettings(for: provider, model: editorModel, effort: editorEffort)
 
     let permissionMode: PermissionMode
     if useLast, let lastMode = last?.permissionMode {

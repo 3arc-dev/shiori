@@ -26,9 +26,18 @@ Shiori starts a local stdio MCP server for a run and supplies it to each provide
 
 Provider processes inherit Shiori's environment with `SHIORI_WEBHOOK_SECRET` removed. An optional daemon provider environment file supplies only allowlisted API keys when the inherited value is empty; see [Daemon environment](configuration.md#daemon-environment). Authentication itself is managed by the installed provider CLI or its environment. Binary overrides apply to provider execution and do not necessarily apply to separate quota readers.
 
+## Model-specific reasoning effort
+
+The Mac editor and handoff sheet show the levels available for the selected model. New sessions and model changes start with the reported default. Existing drafts keep their supported selections. The **Default** option leaves the choice to the provider. Models without effort controls have no picker.
+
+- Codex reports levels and defaults through `model/list` or its local model cache.
+- Pi lists available models through a temporary RPC extension. It uses Pi's thinking helpers to apply per-model and global settings to the supported levels.
+- Claude Code reports levels for aliases and their resolved models during initialization. Shiori reads the applied effort after selecting each model in a temporary session. Additional IDs without capability information remain selectable.
+- Antigravity and Grok Build encode effort in model IDs. Shiori groups the listed variants, keeps Fast variants separate, and sends the exact selected ID. If there is no default or unsuffixed ID, Shiori prefers High, then Medium, then the first available level.
+
 ## Codex (`codex`)
 
-Shiori launches `codex app-server`, initializes JSON-RPC, then sends `thread/start` or `thread/resume` and `turn/start`. Model, reasoning effort and fast tier are sent in the request; `max` effort maps to `xhigh`. Additional directories are sent with the working directory as `runtimeWorkspaceRoots`. Images are written to temporary JPEG files and supplied as `localImage` inputs, including on `turn/steer`.
+Shiori launches `codex app-server`, initializes JSON-RPC, then sends `thread/start` or `thread/resume` and `turn/start`. Model, reasoning effort and fast tier are sent unchanged in the request. Additional directories are sent with the working directory as `runtimeWorkspaceRoots`. Images are written to temporary JPEG files and supplied as `localImage` inputs, including on `turn/steer`.
 
 App-server notifications become text and reasoning deltas, tool events, token usage, completion and errors. Shiori handles supported server-initiated approval and elicitation requests, including MCP and user input. The granular approval policy enables sandbox approval only when shell auto-approval rules are configured; rules, skill approval and permission escalation requests are disabled, while MCP elicitations are enabled. See [Permissions](configuration.md#permissions) for auto-approval behavior and the optional Computer Use setting.
 

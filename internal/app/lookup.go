@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -32,8 +33,10 @@ const lookupOutputLimit = 1 << 20
 var ErrUnavailable = errors.New("Failed to list models")
 
 type ModelOption struct {
-	ID    string `json:"id"`
-	Label string `json:"label"`
+	ID            string   `json:"id"`
+	Label         string   `json:"label"`
+	Efforts       []string `json:"efforts"`
+	DefaultEffort string   `json:"defaultEffort,omitempty"`
 }
 type ModelsResult struct {
 	Codex  []ModelOption `json:"codex"`
@@ -64,15 +67,17 @@ func (l *Lookup) Models(ctx context.Context, refresh bool) (ModelsResult, error)
 	l.mu.Unlock()
 	var result ModelsResult
 	var wg sync.WaitGroup
-	var agy, pi, cursor []byte
+	var agy, cursor []byte
+	var pi, claude []ModelOption
 	var agyErr, piErr, cursorErr error
 	var codex []ModelOption
-	var codexErr error
+	var codexErr, claudeErr error
 	// Skip running binaries or making requests for temporarily disabled providers.
 	agyDisabled := domain.ProviderDisabled("agy")
-	wg.Add(3)
+	wg.Add(4)
 	go func() { defer wg.Done(); codex, codexErr = lookupCodex(ctx) }()
-	go func() { defer wg.Done(); pi, piErr = lookupCommand(ctx, envOr("SHIORI_PI_BIN", "pi"), "--list-models") }()
+	go func() { defer wg.Done(); pi, piErr = lookupPi(ctx) }()
+	go func() { defer wg.Done(); claude, claudeErr = lookupClaude(ctx) }()
 	go func() { defer wg.Done(); cursor, cursorErr = lookupCommand(ctx, provider.CursorBin(), "models") }()
 	if !agyDisabled {
 		wg.Add(1)
@@ -82,7 +87,7 @@ func (l *Lookup) Models(ctx context.Context, refresh bool) (ModelsResult, error)
 	if ctx.Err() != nil {
 		return ModelsResult{}, ctx.Err()
 	}
-	if !agyDisabled && agyErr != nil && piErr != nil && cursorErr != nil && len(codex) == 0 {
+	if !agyDisabled && agyErr != nil && piErr != nil && cursorErr != nil && len(codex) == 0 && len(claude) == 0 {
 		return ModelsResult{}, ErrUnavailable
 	}
 	failures := map[string]string{}
@@ -92,20 +97,22 @@ func (l *Lookup) Models(ctx context.Context, refresh bool) (ModelsResult, error)
 	if !agyDisabled && agyErr != nil {
 		failures["agy"] = agyErr.Error()
 	}
-	// As with cursorReady, skip providers that are not installed.
+	// Skip providers that are not installed.
 	if cursorErr != nil && !errors.Is(cursorErr, exec.ErrNotFound) && !errors.Is(cursorErr, os.ErrNotExist) {
 		failures["cursor"] = cursorErr.Error()
+	}
+	if claudeErr != nil && !errors.Is(claudeErr, exec.ErrNotFound) && !errors.Is(claudeErr, os.ErrNotExist) {
+		failures["claude"] = claudeErr.Error()
 	}
 	if len(failures) > 0 {
 		result.Errors = failures
 	}
 	result.Agy = parseAgy(agy)
-	var anthropic []ModelOption
-	result.Pi, anthropic = parsePi(pi)
+	result.Pi = pi
 	result.Codex = codex
-	result.Claude = claudeModels(anthropic)
+	result.Claude = claudeModels(claude, pi)
 	result.Cursor = parseCursor(cursor)
-	cursorReady := cursorErr == nil || errors.Is(cursorErr, exec.ErrNotFound) || errors.Is(cursorErr, os.ErrNotExist)
+
 	codexReady := codexErr == nil || errors.Is(codexErr, exec.ErrNotFound) || errors.Is(codexErr, os.ErrNotExist)
 	if codexErr != nil && !codexReady {
 		if result.Errors == nil {
@@ -113,7 +120,7 @@ func (l *Lookup) Models(ctx context.Context, refresh bool) (ModelsResult, error)
 		}
 		result.Errors["codex"] = codexErr.Error()
 	}
-	if (agyDisabled || agyErr == nil) && piErr == nil && cursorReady && codexReady {
+	if len(result.Errors) == 0 {
 		l.mu.Lock()
 		l.models, l.cached = result, true
 		l.mu.Unlock()
@@ -355,13 +362,21 @@ func lookupCodex(ctx context.Context) ([]ModelOption, error) {
 				Slug       string `json:"slug"`
 				Display    string `json:"display_name"`
 				Visibility string `json:"visibility"`
+				Default    string `json:"default_reasoning_level"`
+				Levels     []struct {
+					Effort string `json:"effort"`
+				} `json:"supported_reasoning_levels"`
 			} `json:"models"`
 		}
 		if json.Unmarshal(data, &cache) == nil {
 			seen := map[string]bool{}
 			for _, m := range cache.Models {
 				if m.Visibility == "" || m.Visibility == "list" {
-					models = appendModel(models, seen, m.Slug, m.Display)
+					option := ModelOption{ID: m.Slug, Label: m.Display, DefaultEffort: m.Default}
+					for _, level := range m.Levels {
+						option.Efforts = append(option.Efforts, level.Effort)
+					}
+					models = appendModel(models, seen, option)
 				}
 			}
 			if len(models) > 0 {
@@ -375,37 +390,52 @@ func lookupCodex(ctx context.Context) ([]ModelOption, error) {
 	return nil, err
 }
 
-func appendModel(out []ModelOption, seen map[string]bool, id, label string) []ModelOption {
-	if !domain.ValidModel(&id) || seen[id] {
+func appendModel(out []ModelOption, seen map[string]bool, m ModelOption) []ModelOption {
+	if !domain.ValidModel(&m.ID) || seen[m.ID] {
 		return out
 	}
-	seen[id] = true
-	if label == "" {
-		label = id
+	seen[m.ID] = true
+	if m.Label == "" {
+		m.Label = m.ID
 	}
-	return append(out, ModelOption{id, label})
+	m.Efforts = slices.DeleteFunc(m.Efforts, func(level string) bool { return !domain.ValidEffort(level) })
+	if !slices.Contains(m.Efforts, m.DefaultEffort) {
+		m.DefaultEffort = ""
+	}
+	return append(out, m)
 }
 
-func codexServerModels(ctx context.Context) ([]ModelOption, error) {
+func modelProcess(ctx context.Context, name string, args ...string) (*json.Encoder, *bufio.Scanner, func(), error) {
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, provider.Bin("codex"), "app-server")
+	cmd := exec.CommandContext(ctx, provider.Bin(name), args...)
 	cmd.Env = providerEnv()
 	in, err := cmd.StdinPipe()
 	if err != nil {
-		return nil, err
+		cancel()
+		return nil, nil, nil, err
 	}
 	out, err := cmd.StdoutPipe()
 	if err != nil {
-		return nil, err
+		cancel()
+		return nil, nil, nil, err
 	}
 	if err = cmd.Start(); err != nil {
-		return nil, err
+		cancel()
+		return nil, nil, nil, err
 	}
-	defer func() { _ = cmd.Process.Kill(); _ = cmd.Wait() }()
+	closeProcess := func() { cancel(); _ = cmd.Wait() }
 	enc := json.NewEncoder(in)
 	scanner := bufio.NewScanner(out)
 	scanner.Buffer(make([]byte, 4096), lookupOutputLimit)
+	return enc, scanner, closeProcess, nil
+}
+
+func codexServerModels(ctx context.Context) ([]ModelOption, error) {
+	enc, scanner, closeProcess, err := modelProcess(ctx, "codex", "app-server")
+	if err != nil {
+		return nil, err
+	}
+	defer closeProcess()
 	request := func(id int, method string, params any) (json.RawMessage, error) {
 		if err := enc.Encode(map[string]any{"id": id, "method": method, "params": params}); err != nil {
 			return nil, err
@@ -452,6 +482,10 @@ func codexServerModels(ctx context.Context) ([]ModelOption, error) {
 				Model   string `json:"model"`
 				Display string `json:"displayName"`
 				Hidden  bool   `json:"hidden"`
+				Default string `json:"defaultReasoningEffort"`
+				Levels  []struct {
+					Effort string `json:"reasoningEffort"`
+				} `json:"supportedReasoningEfforts"`
 			} `json:"data"`
 			Next string `json:"nextCursor"`
 		}
@@ -464,7 +498,11 @@ func codexServerModels(ctx context.Context) ([]ModelOption, error) {
 				if id == "" {
 					id = m.Model
 				}
-				models = appendModel(models, seen, id, m.Display)
+				option := ModelOption{ID: id, Label: m.Display, DefaultEffort: m.Default}
+				for _, level := range m.Levels {
+					option.Efforts = append(option.Efforts, level.Effort)
+				}
+				models = appendModel(models, seen, option)
 			}
 		}
 		if result.Next == "" {
@@ -492,51 +530,167 @@ func parseAgy(data []byte) []ModelOption {
 		if label == "" {
 			label = id
 		}
-		out = append(out, ModelOption{id, label})
+		out = append(out, ModelOption{ID: id, Label: label})
 	}
 	return out
-}
-func parsePi(data []byte) ([]ModelOption, []ModelOption) {
-	pi, anthropic := []ModelOption{}, []ModelOption{}
-	seen := map[string]bool{}
-	sc := bufio.NewScanner(strings.NewReader(string(data)))
-	for sc.Scan() {
-		f := strings.Fields(sc.Text())
-		if len(f) < 2 || f[0] == "provider" {
-			continue
-		}
-		id := f[0] + "/" + f[1]
-		if seen[id] || !domain.ValidModel(&id) {
-			continue
-		}
-		seen[id] = true
-		pi = append(pi, ModelOption{id, id})
-		if f[0] == "anthropic" && domain.ValidModel(&f[1]) {
-			anthropic = append(anthropic, ModelOption{f[1], f[1]})
-		}
-	}
-	return pi, anthropic
 }
 
-func claudeModels(extra []ModelOption) []ModelOption {
-	out := []ModelOption{
-		{ID: "opus", Label: "Opus"},
-		{ID: "sonnet", Label: "Sonnet"},
-		{ID: "haiku", Label: "Haiku"},
-		{ID: "fable", Label: "Fable"},
-		{ID: "opusplan", Label: "Opus Plan"},
+// Pi's table only reports yes/no. Query the active registry with Pi's own
+// thinking helpers so custom providers and per-model settings are included.
+const piModelExtension = `import { writeFileSync } from "node:fs"
+import { getSupportedThinkingLevels, clampThinkingLevel } from "@earendil-works/pi-ai"
+import { SettingsManager } from "@earendil-works/pi-coding-agent"
+
+export default function (pi) {
+  pi.on("session_start", (_, ctx) => {
+    const settings = SettingsManager.create(ctx.cwd, undefined, { projectTrusted: false })
+    const models = ctx.modelRegistry.getAvailable().map(model => {
+      const id = model.provider + "/" + model.id
+      if (!model.reasoning) return { id, efforts: [] }
+      const level = settings.getModelThinkingLevel(model.provider, model.id) ?? settings.getDefaultThinkingLevel() ?? "medium"
+      return { id, efforts: getSupportedThinkingLevels(model), defaultEffort: clampThinkingLevel(model, level) }
+    })
+    // RPC mode redirects console and process.stdout to stderr.
+    writeFileSync(1, "SHIORI_MODELS " + JSON.stringify(models) + "\n")
+    ctx.shutdown()
+  })
+}
+`
+
+func lookupPi(ctx context.Context) ([]ModelOption, error) {
+	dir, err := os.MkdirTemp("", "shiori-pi-models-")
+	if err != nil {
+		return nil, err
 	}
+	defer os.RemoveAll(dir)
+	path := filepath.Join(dir, "models.ts")
+	if err := os.WriteFile(path, []byte(piModelExtension), 0600); err != nil {
+		return nil, err
+	}
+	data, err := lookupCommand(ctx, provider.Bin("pi"), "--mode", "rpc", "--no-session", "--extension", path)
+	if err != nil {
+		return nil, err
+	}
+	for line := range strings.SplitSeq(string(data), "\n") {
+		raw, ok := strings.CutPrefix(line, "SHIORI_MODELS ")
+		if !ok {
+			continue
+		}
+		var options []ModelOption
+		if err := json.Unmarshal([]byte(raw), &options); err != nil {
+			return nil, err
+		}
+		models := []ModelOption{}
+		seen := map[string]bool{}
+		for _, m := range options {
+			models = appendModel(models, seen, m)
+		}
+		return models, nil
+	}
+	return nil, errors.New("Pi did not return its model registry")
+}
+
+func lookupClaude(ctx context.Context) ([]ModelOption, error) {
+	enc, scanner, closeProcess, err := modelProcess(ctx, "claude", "--safe-mode", "-p", "--no-session-persistence", "--verbose", "--input-format", "stream-json", "--output-format", "stream-json")
+	if err != nil {
+		return nil, err
+	}
+	defer closeProcess()
+	// Wait for set_model to complete before reading its applied settings.
+	sequence := 0
+	request := func(subtype, model string, result any) error {
+		sequence++
+		id := fmt.Sprint(sequence)
+		params := map[string]string{"subtype": subtype}
+		if model != "" {
+			params["model"] = model
+		}
+		if err := enc.Encode(map[string]any{"type": "control_request", "request_id": id, "request": params}); err != nil {
+			return err
+		}
+		for scanner.Scan() {
+			var msg struct {
+				Response struct {
+					ID      string          `json:"request_id"`
+					Subtype string          `json:"subtype"`
+					Data    json.RawMessage `json:"response"`
+				} `json:"response"`
+			}
+			if json.Unmarshal(scanner.Bytes(), &msg) != nil || msg.Response.ID != id {
+				continue
+			}
+			if msg.Response.Subtype != "success" {
+				return errors.New("Claude rejected " + subtype)
+			}
+			if result == nil {
+				return nil
+			}
+			return json.Unmarshal(msg.Response.Data, result)
+		}
+		return errors.New("Claude closed during " + subtype)
+	}
+	var init struct {
+		Models []struct {
+			ID       string   `json:"value"`
+			Label    string   `json:"displayName"`
+			Resolved string   `json:"resolvedModel"`
+			Supports *bool    `json:"supportsEffort"`
+			Efforts  []string `json:"supportedEffortLevels"`
+		} `json:"models"`
+	}
+	if err := request("initialize", "", &init); err != nil {
+		return nil, err
+	}
+	var models []ModelOption
 	seen := map[string]bool{}
-	for _, item := range out {
-		seen[item.ID] = true
-	}
-	for _, item := range extra {
-		if !seen[item.ID] && domain.ValidModel(&item.ID) {
-			seen[item.ID] = true
-			out = append(out, item)
+	for _, m := range init.Models {
+		if !domain.ValidModel(&m.ID) {
+			continue
+		}
+		option := ModelOption{ID: m.ID, Label: m.Label}
+		if m.Supports != nil && !*m.Supports {
+			option.Efforts = []string{}
+		} else if len(m.Efforts) > 0 {
+			option.Efforts = m.Efforts
+			var settings struct {
+				Applied struct {
+					Effort string `json:"effort"`
+				} `json:"applied"`
+			}
+			if err == nil {
+				err = request("set_model", m.ID, nil)
+				if err == nil {
+					err = request("get_settings", "", &settings)
+				}
+				option.DefaultEffort = settings.Applied.Effort
+			}
+		}
+		models = appendModel(models, seen, option)
+		if m.Resolved != "" {
+			option.ID, option.Label = m.Resolved, m.Resolved
+			models = appendModel(models, seen, option)
 		}
 	}
-	return out
+	return models, err
+}
+
+func claudeModels(models, pi []ModelOption) []ModelOption {
+	seen := map[string]bool{}
+	for _, m := range models {
+		seen[m.ID] = true
+	}
+	for _, m := range []ModelOption{
+		{ID: "opus", Label: "Opus"}, {ID: "sonnet", Label: "Sonnet"}, {ID: "haiku", Label: "Haiku"},
+		{ID: "fable", Label: "Fable"}, {ID: "opusplan", Label: "Opus Plan"},
+	} {
+		models = appendModel(models, seen, m)
+	}
+	for _, m := range pi {
+		if id, ok := strings.CutPrefix(m.ID, "anthropic/"); ok {
+			models = appendModel(models, seen, ModelOption{ID: id, Label: id})
+		}
+	}
+	return models
 }
 
 func parseCursor(data []byte) []ModelOption {

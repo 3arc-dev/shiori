@@ -199,7 +199,10 @@ func (tx *Tx) ReserveSubagent(parentID, instance string, request SubagentRequest
 	draft := domain.Draft{Provider: provider, Prompt: request.Prompt}
 	var fast *bool
 	if provider == parent.Metadata.Provider {
-		draft.Model, draft.Effort, fast = parent.Model, parent.Effort, parent.Fast
+		draft.Model, fast = parent.Model, parent.Fast
+		if request.Model == "" || parent.Model != nil && request.Model == *parent.Model {
+			draft.Effort = parent.Effort
+		}
 	}
 	if request.Model != "" {
 		draft.Model = &request.Model

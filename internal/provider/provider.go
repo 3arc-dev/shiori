@@ -180,11 +180,7 @@ func Command(name, cwd string, dirs []string, model, effort, session *string, fa
 		args = append(args, "-m", *model)
 	}
 	if effort != nil {
-		level := *effort
-		if level == "max" {
-			level = "xhigh"
-		}
-		args = append(args, "-c", `model_reasoning_effort="`+level+`"`)
+		args = append(args, "-c", `model_reasoning_effort="`+*effort+`"`)
 	}
 	if fast {
 		args = append(args, "-c", `service_tier="fast"`)

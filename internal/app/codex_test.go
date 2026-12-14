@@ -1183,3 +1183,11 @@ func TestCodexAutoSteerSurvivesCorruptQueueAndBacksOffOnRPCRejection(t *testing.
 		t.Fatalf("expected retry RPC after unblock, got %d calls", calls)
 	}
 }
+
+func TestCodexTurnPreservesEffort(t *testing.T) {
+	for _, level := range []string{"max", "ultra", "persistent"} {
+		if !domain.ValidEffort(level) || codexTurnParams(runner.Command{Effort: &level}, "id", nil)["effort"] != level {
+			t.Fatalf("lost effort %s", level)
+		}
+	}
+}

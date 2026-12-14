@@ -25,13 +25,14 @@ func enableAllProvidersForTest(t *testing.T) {
 
 func TestLookupModelCacheRefreshAndQuota(t *testing.T) {
 	enableAllProvidersForTest(t)
+	t.Setenv("SHIORI_CLAUDE_BIN", filepath.Join(t.TempDir(), "missing"))
 	root := t.TempDir()
 	t.Setenv("SHIORI_TEST_LOOKUP_TRACE", filepath.Join(root, "trace"))
 	t.Setenv("SHIORI_WEBHOOK_SECRET", "synthetic-fixture-key")
 	program := "#!/bin/sh\ntest -z \"$SHIORI_WEBHOOK_SECRET\" || exit 2\nprintf '%s\\n' \"$1\" >> \"$SHIORI_TEST_LOOKUP_TRACE\"\n"
 	program += `case "$1" in
 models) printf 'agy-test\tTest model\n-bad\tbad\nagy-test\tduplicate\n' ;;
---list-models) printf 'provider model\nopenai-codex codex-test\nother pi-test\n' ;;
+--mode) printf '%s\n' 'SHIORI_MODELS [{"id":"openai-codex/codex-test","efforts":["off","high","max"],"defaultEffort":"high"},{"id":"other/pi-test"}]'  ;;
 --json) printf '[{"provider":"fixture"}]\n' ;;
 *) exit 2 ;;
 esac`
@@ -51,11 +52,11 @@ esac`
 	t.Setenv("SHIORI_CODEX_BIN", fakeCodex(t, "codex-test"))
 	var lookup Lookup
 	want := ModelsResult{
-		Codex:  []ModelOption{{"codex-test", "codex-test"}},
-		Pi:     []ModelOption{{"openai-codex/codex-test", "openai-codex/codex-test"}, {"other/pi-test", "other/pi-test"}},
-		Agy:    []ModelOption{{"agy-test", "Test model"}},
-		Claude: claudeModels(nil),
-		Cursor: []ModelOption{{"auto", "Auto (default)"}, {"grok-4.7-high-fast", "Grok 4.7 High Fast"}},
+		Codex:  []ModelOption{{ID: "codex-test", Label: "codex-test", Efforts: []string{"low", "ultra", "persistent"}, DefaultEffort: "low"}},
+		Pi:     []ModelOption{{ID: "openai-codex/codex-test", Label: "openai-codex/codex-test", Efforts: []string{"off", "high", "max"}, DefaultEffort: "high"}, {ID: "other/pi-test", Label: "other/pi-test"}},
+		Agy:    []ModelOption{{ID: "agy-test", Label: "Test model"}},
+		Claude: claudeModels(nil, nil),
+		Cursor: []ModelOption{{ID: "auto", Label: "Auto (default)"}, {ID: "grok-4.7-high-fast", Label: "Grok 4.7 High Fast"}},
 	}
 	for _, refresh := range []bool{false, false, true} {
 		got, err := lookup.Models(context.Background(), refresh)
@@ -67,7 +68,7 @@ esac`
 		t.Fatalf("bad quota: %v", err)
 	}
 	trace, err := os.ReadFile(os.Getenv("SHIORI_TEST_LOOKUP_TRACE"))
-	if err != nil || strings.Count(string(trace), "models\n") != 6 || strings.Count(string(trace), "--json\n") != 1 {
+	if err != nil || strings.Count(string(trace), "models\n") != 4 || strings.Count(string(trace), "--mode\n") != 2 || strings.Count(string(trace), "--json\n") != 1 {
 		t.Fatalf("bad refresh / command count: %q %v", trace, err)
 	}
 }
@@ -114,6 +115,7 @@ esac
 
 func TestLookupModelsFailureDoesNotCache(t *testing.T) {
 	enableAllProvidersForTest(t)
+	t.Setenv("SHIORI_CLAUDE_BIN", filepath.Join(t.TempDir(), "missing"))
 	root := t.TempDir()
 	failBin := filepath.Join(root, "fail")
 	okBin := filepath.Join(root, "ok")
@@ -124,7 +126,7 @@ func TestLookupModelsFailureDoesNotCache(t *testing.T) {
 	okScript := `#!/bin/sh
 case "$1" in
 models) printf 'agy-ok\tAgy OK\n' ;;
---list-models) printf 'provider model\nopenai-codex codex-ok\nother pi-ok\n' ;;
+--mode) printf '%s\n' 'SHIORI_MODELS [{"id":"openai-codex/codex-ok"},{"id":"other/pi-ok"}]'  ;;
 *) exit 2 ;;
 esac
 `
@@ -204,6 +206,7 @@ func TestQuotaInjectsConfiguredOpenCodeGoKey(t *testing.T) {
 }
 
 func TestModelsSkipsDisabledProvider(t *testing.T) {
+	t.Setenv("SHIORI_CLAUDE_BIN", filepath.Join(t.TempDir(), "missing"))
 	// Explicitly disable agy because all providers are enabled by default.
 	previous := domain.DisabledProviders
 	domain.DisabledProviders = []string{"agy"}
@@ -214,7 +217,7 @@ func TestModelsSkipsDisabledProvider(t *testing.T) {
 	if err := os.WriteFile(agyBin, []byte("#!/bin/sh\nprintf ran > \""+agyMarker+"\"\n"), 0700); err != nil {
 		t.Fatal(err)
 	}
-	okScript := "#!/bin/sh\ncase \"$1\" in\n--list-models) printf 'provider model\nother pi-ok\n' ;;\nmodels) printf 'auto - Auto\n' ;;\n*) exit 2 ;;\nesac\n"
+	okScript := "#!/bin/sh\ncase \"$1\" in\n--mode) printf '%s\\n' 'SHIORI_MODELS [{\"id\":\"other/pi-ok\"}]'  ;;\nmodels) printf 'auto - Auto\n' ;;\n*) exit 2 ;;\nesac\n"
 	okBin := filepath.Join(root, "ok")
 	if err := os.WriteFile(okBin, []byte(okScript), 0700); err != nil {
 		t.Fatal(err)
@@ -248,7 +251,7 @@ read -r line
 printf '%s\n' '{"id":1,"result":{}}'
 read -r line
 read -r line
-printf '%s\n' '{"id":2,"result":{"data":[{"id":"` + id + `","displayName":"` + id + `"},{"id":"hidden","hidden":true}]}}'
+printf '%s\n' '{"id":2,"result":{"data":[{"id":"` + id + `","displayName":"` + id + `","defaultReasoningEffort":"low","supportedReasoningEfforts":[{"reasoningEffort":"low"},{"reasoningEffort":"ultra"},{"reasoningEffort":"persistent"},{"reasoningEffort":"unknown"}]},{"id":"hidden","hidden":true}]}}'
 `
 	if err := os.WriteFile(path, []byte(script), 0700); err != nil {
 		t.Fatal(err)
@@ -257,6 +260,7 @@ printf '%s\n' '{"id":2,"result":{"data":[{"id":"` + id + `","displayName":"` + i
 }
 
 func TestCodexIndependentLookup(t *testing.T) {
+	t.Setenv("SHIORI_CLAUDE_BIN", filepath.Join(t.TempDir(), "missing"))
 	root := t.TempDir()
 	t.Setenv("CODEX_HOME", root)
 	t.Setenv("SHIORI_PI_BIN", filepath.Join(root, "missing-pi"))
@@ -265,15 +269,45 @@ func TestCodexIndependentLookup(t *testing.T) {
 	t.Setenv("SHIORI_CODEX_BIN", fakeCodex(t, "server-model"))
 	var l Lookup
 	got, err := l.Models(context.Background(), true)
-	if err != nil || !reflect.DeepEqual(got.Codex, []ModelOption{{"server-model", "server-model"}}) {
+	if err != nil || !reflect.DeepEqual(got.Codex, []ModelOption{{ID: "server-model", Label: "server-model", Efforts: []string{"low", "ultra", "persistent"}, DefaultEffort: "low"}}) {
 		t.Fatalf("server: %+v %v", got, err)
 	}
-	if err := os.WriteFile(filepath.Join(root, "models_cache.json"), []byte(`{"models":[{"slug":"cache-model","display_name":"Cache"},{"slug":"hidden","visibility":"hide"}]}`), 0600); err != nil {
+	if err := os.WriteFile(filepath.Join(root, "models_cache.json"), []byte(`{"models":[{"slug":"cache-model","display_name":"Cache","default_reasoning_level":"medium","supported_reasoning_levels":[{"effort":"medium"},{"effort":"max"}]},{"slug":"hidden","visibility":"hide"}]}`), 0600); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("SHIORI_CODEX_BIN", filepath.Join(root, "missing-codex"))
 	got, err = l.Models(context.Background(), true)
-	if err != nil || !reflect.DeepEqual(got.Codex, []ModelOption{{"cache-model", "Cache"}}) {
+	if err != nil || !reflect.DeepEqual(got.Codex, []ModelOption{{ID: "cache-model", Label: "Cache", Efforts: []string{"medium", "max"}, DefaultEffort: "medium"}}) {
 		t.Fatalf("cache: %+v %v", got, err)
+	}
+}
+
+func TestClaudeModelEfforts(t *testing.T) {
+	bin := filepath.Join(t.TempDir(), "claude")
+	script := `#!/bin/sh
+ read -r line
+ printf '%s\n' '{"response":{"request_id":"1","subtype":"success","response":{"models":[{"value":"opus","resolvedModel":"opus-test","supportsEffort":true,"supportedEffortLevels":["low","max"]},{"value":"other","supportsEffort":false}]}}}'
+ read -r line
+ case "$line" in *opus*set_model*) ;; *) exit 1 ;; esac
+ printf '%s\n' '{"response":{"request_id":"2","subtype":"success"}}'
+ read -r line
+ printf '%s\n' '{"response":{"request_id":"3","subtype":"success","response":{"applied":{"effort":"low"}}}}'
+ `
+	if err := os.WriteFile(bin, []byte(script), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("SHIORI_CLAUDE_BIN", bin)
+	models, err := lookupClaude(context.Background())
+	if err != nil || len(models) != 3 || models[0].DefaultEffort != "low" || !reflect.DeepEqual(models[1].Efforts, []string{"low", "max"}) || models[2].Efforts == nil || len(models[2].Efforts) != 0 {
+		t.Fatalf("%+v %v", models, err)
+	}
+	// A closed control channel must not cache the incomplete defaults.
+	truncated, _, _ := strings.Cut(script, " case ")
+	if err := os.WriteFile(bin, []byte(truncated), 0700); err != nil {
+		t.Fatal(err)
+	}
+	models, err = lookupClaude(context.Background())
+	if err == nil || len(models) != 3 || models[0].DefaultEffort != "" {
+		t.Fatalf("incomplete settings: %+v %v", models, err)
 	}
 }

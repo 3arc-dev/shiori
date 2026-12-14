@@ -478,7 +478,7 @@ func HandoffPermissionModeWithDefault(parentMode, fromProvider, toProvider, defa
 
 func ValidEffort(effort string) bool {
 	switch effort {
-	case "low", "medium", "high", "xhigh", "max":
+	case "off", "minimal", "low", "medium", "high", "xhigh", "max", "ultra", "persistent":
 		return true
 	}
 	return false

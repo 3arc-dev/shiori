@@ -646,8 +646,8 @@ final class ShioriTests: XCTestCase {
 
     func testProviderUICapabilitiesAndAgyModelGrouping() {
         let catalog = ModelCatalog(
-            codex: [ModelOption(id: "gpt-6.1-sol", label: "gpt-6.1-sol")],
-            pi: [ModelOption(id: "opencode-go/glm-5.3", label: "opencode-go/glm-5.3")],
+            codex: [ModelOption(id: "gpt-6.1-sol", label: "gpt-6.1-sol", efforts: [.low, .medium, .high, .xhigh], defaultEffort: .low)],
+            pi: [ModelOption(id: "opencode-go/glm-5.3", label: "opencode-go/glm-5.3", efforts: [.high, .max])],
             agy: [
                 ModelOption(id: "gemini-4-neon-high", label: "Gemini 4 Neon (High)"),
                 ModelOption(id: "gemini-4-neon-medium", label: "Gemini 4 Neon (Medium)"),
@@ -655,7 +655,7 @@ final class ShioriTests: XCTestCase {
                 ModelOption(id: "gemini-pro-orchestrator-neon", label: "Orchestrator (Neon)"),
                 ModelOption(id: "gpt-oss-120b-medium", label: "GPT-OSS 120B (Medium)"),
             ],
-            claude: [ModelOption(id: "opus", label: "Opus"), ModelOption(id: "sonnet", label: "Sonnet")],
+            claude: [ModelOption(id: "opus", label: "Opus", efforts: [.low, .medium, .high]), ModelOption(id: "sonnet", label: "Sonnet")],
             cursor: [ModelOption(id: "auto", label: "Auto (default)")]
         )
 
@@ -670,11 +670,11 @@ final class ShioriTests: XCTestCase {
         let agySingle = providerUICapabilities(for: .agy, selectedModelOrBase: "gpt-oss-120b", catalog: catalog)
         XCTAssertTrue(agySingle.availableEfforts.isEmpty)
 
-        let parts = decomposeAgyModel(modelId: "gemini-4-neon-high", options: catalog.agy)
+        let parts = decomposeModelVariant(modelId: "gemini-4-neon-high", options: catalog.agy)
         XCTAssertEqual(parts.baseId, "gemini-4-neon")
         XCTAssertEqual(parts.effort, .high)
-        XCTAssertEqual(resolveAgyModel(baseId: "gemini-4-neon", effort: .low, options: catalog.agy), "gemini-4-neon-low")
-        XCTAssertEqual(resolveAgyModel(baseId: "gpt-oss-120b", effort: nil, options: catalog.agy), "gpt-oss-120b-medium")
+        XCTAssertEqual(resolveModelVariant(baseId: "gemini-4-neon", effort: .low, options: catalog.agy), "gemini-4-neon-low")
+        XCTAssertEqual(resolveModelVariant(baseId: "gpt-oss-120b", effort: nil, options: catalog.agy), "gpt-oss-120b-medium")
 
         let codexCaps = providerUICapabilities(for: .codex, selectedModelOrBase: "gpt-6.1-sol", catalog: catalog)
         XCTAssertTrue(codexCaps.supportsFast)
@@ -684,12 +684,12 @@ final class ShioriTests: XCTestCase {
         let piCaps = providerUICapabilities(for: .pi, selectedModelOrBase: "opencode-go/glm-5.3", catalog: catalog)
         XCTAssertFalse(piCaps.supportsFast)
         XCTAssertTrue(piCaps.supportsPermissionMode)
-        XCTAssertEqual(piCaps.availableEfforts, EffortLevel.allCases)
+        XCTAssertEqual(piCaps.availableEfforts, [.high, .max])
 
         let claudeCaps = providerUICapabilities(for: .claude, selectedModelOrBase: "opus", catalog: catalog)
         XCTAssertFalse(claudeCaps.supportsFast)
         XCTAssertTrue(claudeCaps.supportsPermissionMode)
-        XCTAssertEqual(claudeCaps.availableEfforts, EffortLevel.allCases)
+        XCTAssertEqual(claudeCaps.availableEfforts, [.low, .medium, .high])
 
         XCTAssertEqual(ProviderKind.cursor.displayName, "Grok Build")
         XCTAssertEqual(ProviderKind.cursor.rawValue, "cursor")
@@ -701,6 +701,69 @@ final class ShioriTests: XCTestCase {
         // Decode legacy core responses with missing claude and cursor keys.
         let legacyCatalog = try? JSONDecoder().decode(ModelCatalog.self, from: Data(#"{"codex":[],"pi":[],"agy":[]}"#.utf8))
         XCTAssertEqual(legacyCatalog, .empty)
+    }
+
+    func testModelEffortDefaultsAndWireValues() throws {
+        let catalog = try JSONDecoder().decode(ModelCatalog.self, from: Data(#"""
+        {"codex":[{"id":"large","label":"Large","efforts":["low","max","ultra","persistent"],"defaultEffort":"low"},
+                  {"id":"small","label":"Small","efforts":["minimal","medium"],"defaultEffort":"medium"}],
+         "cursor":[{"id":"model-low-fast","label":"Model Low Fast"},{"id":"model-xhigh-fast","label":"Model Extra High Fast"},
+                   {"id":"model","label":"Model"},{"id":"model-high","label":"Model High"}]}
+        """#.utf8))
+        func settings(_ provider: ProviderKind, _ model: String, _ effort: EffortLevel?) -> ResolvedNewSessionSettings {
+            let last = LastModelSettings(provider: provider, model: model, effort: effort, hasExplicitEffort: effort != nil, fast: false)
+            return resolveNewSessionSettings(last: last, catalog: catalog, recentModels: { _ in [] })
+        }
+        XCTAssertEqual(settings(.codex, "large", nil).wireEffort, .low)
+        XCTAssertEqual(settings(.codex, "small", .ultra).wireEffort, .medium)
+        for effort in [EffortLevel.max, .ultra, .persistent] {
+            XCTAssertEqual(settings(.codex, "large", effort).wireEffort, .low)
+            XCTAssertEqual(catalog.wireSettings(for: .codex, model: "large", effort: effort).effort, effort)
+        }
+        let fast = providerUICapabilities(for: .cursor, selectedModelOrBase: "model-fast", catalog: catalog)
+        XCTAssertEqual(fast.availableEfforts, [.low, .xhigh])
+        XCTAssertEqual(fast.modelOptions.map(\.label), ["Model Fast", "Model"])
+        XCTAssertEqual(settings(.cursor, "model-fast", .xhigh).wireModel, "model-xhigh-fast")
+        XCTAssertEqual(settings(.cursor, "model-xhigh-fast", nil).editorEffort, .xhigh)
+        XCTAssertNil(settings(.cursor, "model-fast", .xhigh).wireEffort)
+        XCTAssertEqual(settings(.cursor, "model", nil).wireModel, "model")
+        XCTAssertEqual(settings(.cursor, "model", .high).wireModel, "model-high")
+    }
+
+    func testVariantDefaultDoesNotHideBareModelOrLoseSavedSuffix() {
+        let bare = ModelOption(id: "model", label: "Model")
+        let high = ModelOption(id: "model-high", label: "Model High (default)")
+        for options in [[bare, high], [high, bare]] {
+            let catalog = ModelCatalog(codex: [], pi: [], agy: [], cursor: options)
+            let caps = providerUICapabilities(for: .cursor, selectedModelOrBase: "model", catalog: catalog)
+            XCTAssertTrue(caps.allowsUnspecifiedEffort)
+            XCTAssertEqual(caps.availableEfforts, [.high])
+            XCTAssertEqual(caps.defaultEffort, .high)
+            XCTAssertNil(decomposeModelVariant(modelId: "model", options: options).effort)
+            XCTAssertEqual(catalog.wireSettings(for: .cursor, model: "model", effort: nil).model, "model")
+            let last = LastModelSettings(provider: .cursor, model: "model-high", effort: nil, hasExplicitEffort: true)
+            let settings = resolveNewSessionSettings(last: last, catalog: catalog, recentModels: { _ in [] })
+            XCTAssertEqual(settings.editorEffort, .high)
+            XCTAssertEqual(settings.wireModel, "model-high")
+        }
+    }
+
+    @MainActor
+    func testDraftEffortRestorationWhileLoadingModels() {
+        let store = AppStore(defaults: UserDefaults(suiteName: "shiori.tests.effort.\(UUID().uuidString)")!)
+        store.draftProvider = .claude
+        store.draftModel = "opus"
+        func restore(_ saved: EffortLevel?, _ levels: [EffortLevel]?) -> EffortLevel? {
+            let option = ModelOption(id: "opus", label: "Opus", efforts: levels, defaultEffort: .medium)
+            let catalog = ModelCatalog(codex: [], pi: [], agy: [], claude: [option])
+            let caps = providerUICapabilities(for: .claude, selectedModelOrBase: "opus", catalog: catalog)
+            return store.restoredEffort(saved, caps: caps, useDefault: true)
+        }
+        XCTAssertEqual(restore(.max, nil), .max)
+        XCTAssertNil(restore(.max, []))
+        XCTAssertEqual(restore(nil, [.medium, .max]), .medium)
+        store.lastModelSettings = LastModelSettings(provider: .claude, model: "opus", effort: nil, hasExplicitEffort: true)
+        XCTAssertNil(restore(nil, [.medium, .max]))
     }
 
     func testPermissionModesPerProviderAndCompatibility() throws {
@@ -2660,12 +2723,12 @@ final class ShioriTests: XCTestCase {
             ModelOption(id: "gemini-4-neon-medium", label: "Gemini 4 Neon (Medium)"),
             ModelOption(id: "gemini-4-neon-high", label: "Gemini 4 Neon (High)"),
         ]
-        let families = groupAgyModels(agyOptions)
+        let families = groupModelVariants(agyOptions)
         XCTAssertEqual(families.first?.defaultModelId, "gemini-4-neon-high")
-        let decomposed = decomposeAgyModel(modelId: "gemini-4-neon", options: agyOptions)
+        let decomposed = decomposeModelVariant(modelId: "gemini-4-neon", options: agyOptions)
         XCTAssertEqual(decomposed.baseId, "gemini-4-neon")
         XCTAssertEqual(decomposed.effort, .high)
-        XCTAssertEqual(resolveAgyModel(baseId: "gemini-4-neon", effort: nil, options: agyOptions), "gemini-4-neon-high")
+        XCTAssertEqual(resolveModelVariant(baseId: "gemini-4-neon", effort: nil, options: agyOptions), "gemini-4-neon-high")
     }
 
     @MainActor
@@ -2673,7 +2736,7 @@ final class ShioriTests: XCTestCase {
         let catalog = ModelCatalog(
             codex: [
                 ModelOption(id: "gpt-5.4", label: "GPT-5.4"),
-                ModelOption(id: "gpt-6.1-sol", label: "GPT-6.1 Sol"),
+                ModelOption(id: "gpt-6.1-sol", label: "GPT-6.1 Sol", efforts: [.low, .xhigh]),
             ],
             pi: [ModelOption(id: "opencode-go/glm-5.3", label: "GLM 5.3")],
             agy: [
@@ -2681,7 +2744,7 @@ final class ShioriTests: XCTestCase {
                 ModelOption(id: "gemini-4-neon-medium", label: "Gemini 4 Neon (Medium)"),
                 ModelOption(id: "gemini-4-neon-high", label: "Gemini 4 Neon (High)"),
             ],
-            claude: [ModelOption(id: "opus", label: "Opus"), ModelOption(id: "sonnet", label: "Sonnet")],
+            claude: [ModelOption(id: "opus", label: "Opus", efforts: [.low, .medium, .high]), ModelOption(id: "sonnet", label: "Sonnet")],
             cursor: [ModelOption(id: "auto", label: "Auto")]
         )
 
