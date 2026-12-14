@@ -10,7 +10,7 @@ import (
 func TestHelpListsAcceptedOptions(t *testing.T) {
 	required := []string{
 		"--model",
-		"--effort low|medium|high|xhigh|max",
+		"--effort off|minimal|low|medium|high|xhigh|max|ultra|persistent",
 		"--fast",
 		"--no-fast",
 		"--cwd",

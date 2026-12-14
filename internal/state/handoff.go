@@ -176,11 +176,8 @@ func validateHandoffParams(parent string, params HandoffParams) error {
 	if model == "" || !domain.ValidModel(&model) {
 		return domain.Invalid("Specify --model")
 	}
-	if params.Provider != "agy" && params.Provider != "cursor" && params.Effort == "" {
-		return domain.Invalid("--effort is required when handing off to codex, pi, or claude")
-	}
 	if params.Effort != "" && !domain.ValidEffort(params.Effort) {
-		return domain.Invalid("Specify one of low, medium, high, xhigh, or max for --effort")
+		return domain.Invalid("Specify one of off, minimal, low, medium, high, xhigh, max, ultra, or persistent for --effort")
 	}
 	return nil
 }

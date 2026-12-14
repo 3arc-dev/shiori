@@ -304,7 +304,7 @@ func TestHandoffRejections(t *testing.T) {
 	}{
 		{"same provider", []string{"handoff", parentID, "--provider", "codex", "--model", "m", "--effort", "high", "Instruction"}, "run --thread"},
 		{"missing model", []string{"handoff", parentID, "--provider", "pi", "--effort", "high", "Instruction"}, "--model"},
-		{"missing effort", []string{"handoff", parentID, "--provider", "pi", "--model", "m", "Instruction"}, "--effort"},
+		{"invalid effort", []string{"handoff", parentID, "--provider", "pi", "--model", "m", "--effort", "bogus", "Instruction"}, "--effort"},
 		{"turns zero", []string{"handoff", parentID, "--provider", "pi", "--model", "m", "--effort", "high", "--turns", "0", "Instruction"}, "--turns"},
 		{"turns too many", []string{"handoff", parentID, "--provider", "pi", "--model", "m", "--effort", "high", "--turns", "51", "Instruction"}, "--turns"},
 		{"turns not numeric", []string{"handoff", parentID, "--provider", "pi", "--model", "m", "--effort", "high", "--turns", "abc", "Instruction"}, "--turns"},

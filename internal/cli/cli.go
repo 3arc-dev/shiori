@@ -29,18 +29,18 @@ shiori projects update NAME|ID [--name NAME] [--cwd DIR] [--repo-key KEY]
                   [--additional-dir DIR | --add-dir DIR]... [--clear-add-dirs] [--json]
 shiori projects remove NAME|ID [--json]
 shiori draft [--project NAME|ID] [--provider codex|pi|agy|claude|grok|cursor]
-             [--model MODEL] [--effort low|medium|high|xhigh|max] [--fast | --no-fast]
+             [--model MODEL] [--effort off|minimal|low|medium|high|xhigh|max|ultra|persistent] [--fast | --no-fast]
              [--permission-mode MODE] [--cwd DIR] [--thread ID] [--additional-dir DIR | --add-dir DIR]... "prompt"
 shiori run [--project NAME|ID] [--provider codex|pi|agy|claude|grok|cursor]
-           [--model MODEL] [--effort low|medium|high|xhigh|max] [--fast | --no-fast]
+           [--model MODEL] [--effort off|minimal|low|medium|high|xhigh|max|ultra|persistent] [--fast | --no-fast]
            [--permission-mode MODE] [--cwd DIR] [--thread ID] [--additional-dir DIR | --add-dir DIR]...
            [--json] [--background | -b] [--notify] [--notify-webhook URL]
            [--on-done COMMAND] "prompt"
 shiori handoff <ID> --provider codex|pi|agy|claude|grok|cursor --model MODEL
-               [--effort low|medium|high|xhigh|max] [--fast | --no-fast] [--no-memo]
+               [--effort off|minimal|low|medium|high|xhigh|max|ultra|persistent] [--fast | --no-fast] [--no-memo]
                [--turns N] [--new] [--cancel] [--json] "next instruction"
 shiori subsession spawn --parent <ID> [--provider codex|pi|agy|claude|grok|cursor]
-                        [--model MODEL] [--effort low|medium|high|xhigh|max]
+                        [--model MODEL] [--effort off|minimal|low|medium|high|xhigh|max|ultra|persistent]
                         [--title TITLE] [--request-id ID] [--json] "prompt"
 shiori subsession wait <ID>... [--timeout SECONDS] [--json]
 shiori wait <ID> [--timeout SECONDS] [--json]
@@ -188,7 +188,7 @@ func (c *commandLine) handoff(args []string) error {
 		return err
 	}
 	if opts.help {
-		_, err := io.WriteString(c.out, "Usage: shiori handoff <parent-id> --provider codex|pi|agy|claude|grok|cursor --model <M> [--effort low|medium|high|xhigh|max] [--fast|--no-fast] [--no-memo] [--turns N] [--new] [--cancel] [--json] \"next instruction\"\n")
+		_, err := io.WriteString(c.out, "Usage: shiori handoff <parent-id> --provider codex|pi|agy|claude|grok|cursor --model <M> [--effort off|minimal|low|medium|high|xhigh|max|ultra|persistent] [--fast|--no-fast] [--no-memo] [--turns N] [--new] [--cancel] [--json] \"next instruction\"\n")
 		return err
 	}
 	if len(opts.args) > 2 {

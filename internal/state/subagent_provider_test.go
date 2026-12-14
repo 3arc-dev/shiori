@@ -79,7 +79,9 @@ func TestReserveSubagentProviderSettings(t *testing.T) {
 					request := SubagentRequest{Prompt: "child", RequestID: "provider-settings", Provider: childProvider.name}
 					if parentProvider.name == childProvider.name {
 						request.Model = "child-model"
-						request.Effort = "low"
+						if mode == "inherit" {
+							request.Effort = "low"
+						}
 					}
 					var childID string
 					update(t, s, func(tx *Tx) error {
@@ -104,7 +106,11 @@ func TestReserveSubagentProviderSettings(t *testing.T) {
 							t.Fatalf("permission mode = %q, want %q", child.PermissionMode, expectedMode)
 						}
 						if parentProvider.name == childProvider.name {
-							if child.Model == nil || *child.Model != "child-model" || string(child.Effort) != `"low"` || child.Fast == nil || !*child.Fast {
+							wantEffort := ""
+							if mode == "inherit" {
+								wantEffort = `"low"`
+							}
+							if child.Model == nil || *child.Model != "child-model" || string(child.Effort) != wantEffort || child.Fast == nil || !*child.Fast {
 								t.Fatalf("same-provider overrides/inheritance = model %v effort %s fast %v", child.Model, child.Effort, child.Fast)
 							}
 						} else if child.Model != nil || child.Effort != nil || child.Fast != nil {
