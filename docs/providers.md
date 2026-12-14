@@ -9,7 +9,7 @@ Shiori runs installed provider CLIs and translates their output into its own ses
 | `codex` | `codex` (`SHIORI_CODEX_BIN`) | `app-server`, newline-delimited JSON-RPC over stdio | Yes, for supported requests | `turn/steer` in the current turn | Cancel process group | `thread/resume` | App-server config |
 | `agy` | `agy` (`SHIORI_AGY_BIN`) | ACP JSON-RPC over stdio | Yes, `session/request_permission` | Interrupt and start a new turn | `session/cancel`, then process termination if needed | `session/load`, with limited fallback | ACP session configuration |
 | `claude` | `claude` (`SHIORI_CLAUDE_BIN`) | CLI stream JSON lines | No Shiori interactive approval | Interrupt and start a new turn | Process group signals | `--resume` | `--mcp-config` and `--allowedTools` |
-| `cursor` | `grok` (`SHIORI_GROK_BIN`, fallback `SHIORI_CURSOR_BIN`) | CLI streaming messages JSON lines | No Shiori interactive approval | Interrupt and start a new turn | Process group signals | `--resume` | Temporary plugin (`.mcp.json`; hooks-only on daemon route) |
+| `cursor` | `grok` (`SHIORI_GROK_BIN`) | CLI streaming messages JSON lines | No Shiori interactive approval | Interrupt and start a new turn | Process group signals | `--resume` | Temporary plugin (`.mcp.json`; hooks-only on daemon route) |
 | `pi` | `pi` (`SHIORI_PI_BIN`) | CLI JSON lines | No Shiori interactive approval | Interrupt and start a new turn | Process group signals | `--session-id` | Temporary extension; requires Pi MCP registration API |
 
 `waiting_permission` is used for supported Codex and agy requests. CLI providers can make their own headless permission decisions; Shiori does not relay interactive approvals for them. Queued messages can also wait for a later turn. Explicitly steering a queued message on a non-Codex UI run cancels the current turn and starts the queued one after it stops. Codex uses an in-turn request, including for eligible queued subsession results.
@@ -26,9 +26,19 @@ Shiori starts a local stdio MCP server for a run and supplies it to each provide
 
 Provider processes inherit Shiori's environment with `SHIORI_WEBHOOK_SECRET` removed. An optional daemon provider environment file supplies only allowlisted API keys when the inherited value is empty; see [Daemon environment](configuration.md#daemon-environment). Authentication itself is managed by the installed provider CLI or its environment. Binary overrides apply to provider execution and do not necessarily apply to separate quota readers.
 
+## Model-specific reasoning effort
+
+The Mac editor and handoff sheet show the levels available for the selected model. New sessions and model changes start with the reported default. Existing drafts keep their supported selections. The **Default** option leaves the choice to the provider. Models without effort controls have no picker.
+
+- Codex reports levels and defaults through `model/list` or its local model cache.
+- Pi lists available models through a temporary RPC extension. It uses Pi's thinking helpers to apply per-model and global settings to the supported levels.
+- Claude Code reports levels for aliases and their resolved models during initialization. Shiori reads the applied effort after selecting each model in a temporary session. Additional IDs without capability information remain selectable.
+- Grok Build lists models with `grok models`. Shiori reads the available levels and standard defaults for those IDs from `$GROK_HOME/agent-host/models_cache.json` (by default under `~/.grok`). Without matching metadata the model remains selectable and the picker stays hidden. The chosen effort is passed separately from the model ID.
+- Antigravity encodes effort in model IDs. Shiori groups the listed variants, keeps Fast variants separate, and sends the exact selected ID. If there is no default or unsuffixed ID, Shiori prefers High, then Medium, then the first available level.
+
 ## Codex (`codex`)
 
-Shiori launches `codex app-server`, initializes JSON-RPC, then sends `thread/start` or `thread/resume` and `turn/start`. Model, reasoning effort and fast tier are sent in the request; `max` effort maps to `xhigh`. Additional directories are sent with the working directory as `runtimeWorkspaceRoots`. Images are written to temporary JPEG files and supplied as `localImage` inputs, including on `turn/steer`.
+Shiori launches `codex app-server`, initializes JSON-RPC, then sends `thread/start` or `thread/resume` and `turn/start`. Model, reasoning effort and fast tier are sent unchanged in the request. Additional directories are sent with the working directory as `runtimeWorkspaceRoots`. Images are written to temporary JPEG files and supplied as `localImage` inputs, including on `turn/steer`.
 
 App-server notifications become text and reasoning deltas, tool events, token usage, completion and errors. Shiori handles supported server-initiated approval and elicitation requests, including MCP and user input. The granular approval policy enables sandbox approval only when shell auto-approval rules are configured; rules, skill approval and permission escalation requests are disabled, while MCP elicitations are enabled. See [Permissions](configuration.md#permissions) for auto-approval behavior and the optional Computer Use setting.
 
@@ -68,7 +78,7 @@ Shiori passes an inline `--mcp-config` and an `--allowedTools` list for its MCP 
 
 ## Grok Build (`cursor`)
 
-The base command is `grok -p --output-format streaming-messages-json --include-partial-messages --no-auto-update --trust --cwd CWD`, with optional `--model`, `--reasoning-effort`, and either `--resume` or repeated `--add-dir`. Without an override (`SHIORI_GROK_BIN`, or legacy `SHIORI_CURSOR_BIN`), Shiori searches `grok` on `PATH`, then executable `~/.grok/bin/grok` and `~/.local/bin/grok`. Because unified `grok` rejects `--add-dir` together with `--resume`, Shiori passes `--add-dir` only when starting a new session; resumed sessions retain their original directories. Temporary JPEG image paths are listed in the stdin prompt and, on a new session, their parent directories are added with `--add-dir`.
+The base command is `grok -p --output-format streaming-messages-json --include-partial-messages --no-auto-update --trust --cwd CWD`, with optional `--model`, `--reasoning-effort`, and either `--resume` or repeated `--add-dir`. Without an override (`SHIORI_GROK_BIN`), Shiori searches `grok` on `PATH`, then executable `~/.grok/bin/grok` and `~/.local/bin/grok`. Because unified `grok` rejects `--add-dir` together with `--resume`, Shiori passes `--add-dir` only when starting a new session; resumed sessions retain their original directories. Temporary JPEG image paths are listed in the stdin prompt and, on a new session, their parent directories are added with `--add-dir`.
 
 The stream parser handles unified `grok`'s `streaming-messages-json` events (`system`, `stream_event`, `assistant`, `user`, `result`) as well as `stream-json` events (`thinking`, `tool_call`, `retry`, `assistant`, `result`, `error`). If Grok Build rejects a tool and produces neither another tool result nor answer text, Shiori reports an error. `inherit` adds no permission flag; `cursor_ask` maps to `--mode ask`, `cursor_plan` to `--permission-mode plan`, `cursor_sandbox` to `--always-approve --sandbox enabled`, and `cursor_force` to `--always-approve`. Legacy `cursor-agent` sessions that unified `grok` reports as missing (`No session found with ID`) keep their Shiori history intact and surface an explanation suggesting a new thread or handoff.
 

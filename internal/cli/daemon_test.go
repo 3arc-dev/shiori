@@ -203,8 +203,6 @@ func TestDaemonProcessEnvOmitsProviderSecrets(t *testing.T) {
 			return secret, true
 		case "SHIORI_GROK_BIN":
 			return "/usr/local/bin/grok", true
-		case "SHIORI_CURSOR_BIN":
-			return "/usr/local/bin/agent", true
 		case "GROK_HOME":
 			return "/tmp/grok-home", true
 		default:
@@ -216,7 +214,7 @@ func TestDaemonProcessEnvOmitsProviderSecrets(t *testing.T) {
 			t.Fatalf("LaunchAgent environment copied %s", secretKey)
 		}
 	}
-	if env["SHIORI_GROK_BIN"] != "/usr/local/bin/grok" || env["SHIORI_CURSOR_BIN"] != "/usr/local/bin/agent" || env["GROK_HOME"] != "/tmp/grok-home" || env["PATH"] != "/usr/bin" {
+	if env["SHIORI_GROK_BIN"] != "/usr/local/bin/grok" || env["GROK_HOME"] != "/tmp/grok-home" || env["PATH"] != "/usr/bin" {
 		t.Fatalf("expected non-secret paths to be copied: %#v", env)
 	}
 	plist := string(daemonPlist("/bin/shiori", "/tmp/home", env))

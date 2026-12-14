@@ -44,6 +44,20 @@ func processKqueue(pid int) (int, error) {
 }
 
 func groupHasLiveMembers(pgid int) (bool, error) {
+	// After NOTE_EXIT, killpg can return EPERM while other exiting members
+	// still appear live in kern.proc.pgrp. Allow their status to settle
+	// before reporting a cleanup failure. The leader is still unreaped.
+	deadline := time.Now().Add(100 * time.Millisecond)
+	for {
+		live, err := groupHasLiveMembersNow(pgid)
+		if err != nil || !live || !time.Now().Before(deadline) {
+			return live, err
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+func groupHasLiveMembersNow(pgid int) (bool, error) {
 	procs, err := unix.SysctlKinfoProcSlice("kern.proc.pgrp", pgid)
 	if err != nil {
 		return false, err

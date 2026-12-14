@@ -112,6 +112,10 @@ func fakeProvider() int {
 		})
 		return 0
 	case "--mode":
+		if os.Args[2] == "rpc" {
+			fmt.Fprintln(os.Stdout, `SHIORI_MODELS [{"id":"openai-codex/example"}]`)
+			return 0
+		}
 		if path := os.Getenv("SHIORI_TEST_SUBAGENT_RELEASE"); path != "" {
 			deadline := time.Now().Add(10 * time.Second)
 			for {
@@ -233,9 +237,6 @@ func fakeProvider() int {
 			}
 		}
 		fmt.Fprintln(os.Stdout, "fake-model\tTest model")
-		return 0
-	case "--list-models":
-		fmt.Fprintln(os.Stdout, "provider model\nopenai-codex example")
 		return 0
 	case "--json":
 		fmt.Fprintln(os.Stdout, `[{"provider":"fake"}]`)
@@ -495,7 +496,6 @@ func newFixture(t *testing.T) fixture {
 		t.Setenv("SHIORI_"+key+"_BIN", fake)
 	}
 	t.Setenv("SHIORI_GROK_BIN", fakeCursor)
-	t.Setenv("SHIORI_CURSOR_BIN", "")
 	var inheritedSockets []string
 	for fd := 3; fd < 20; fd++ {
 		flags, err := unix.FcntlInt(uintptr(fd), unix.F_GETFD, 0)

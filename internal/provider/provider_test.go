@@ -397,13 +397,14 @@ func TestCommandClaudeAndCursorOptionsAndImages(t *testing.T) {
 	}
 
 	cursorModel := "grok-4.7"
-	_, cursorArgv, err := Command("cursor", "/w", nil, &cursorModel, &effort, nil, true, "cursor_plan", []string{"/tmp/img/image-1.jpg", "/tmp/img/image-2.jpg"})
+	grokEffort := "xhigh"
+	_, cursorArgv, err := Command("cursor", "/w", nil, &cursorModel, &grokEffort, nil, true, "cursor_plan", []string{"/tmp/img/image-1.jpg", "/tmp/img/image-2.jpg"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, seq := range [][]string{
 		{"--model", "grok-4.7"},
-		{"--reasoning-effort", "max"},
+		{"--reasoning-effort", "xhigh"},
 		{"--permission-mode", "plan"},
 		{"--add-dir", "/tmp/img"},
 	} {
@@ -421,10 +422,14 @@ func TestCommandClaudeAndCursorOptionsAndImages(t *testing.T) {
 		t.Fatalf("duplicate --add-dir for same image dir: %v", cursorArgv)
 	}
 
-	resumeID := "978d11ad-f60e-4f96-a71f-4982bb88cfe0"
-	_, resumedCursorArgv, err := Command("cursor", "/w", []string{"/extra"}, &cursorModel, &effort, &resumeID, false, "inherit", []string{"/tmp/img/image-1.jpg"})
+	resumeID := "test-session"
+	grokEffort = "off"
+	_, resumedCursorArgv, err := Command("cursor", "/w", []string{"/extra"}, &cursorModel, &grokEffort, &resumeID, false, "inherit", []string{"/tmp/img/image-1.jpg"})
 	if err != nil {
 		t.Fatal(err)
+	}
+	if !containsSeq(resumedCursorArgv, "--reasoning-effort", "none") {
+		t.Fatalf("Grok should receive none for off: %v", resumedCursorArgv)
 	}
 	if !containsSeq(resumedCursorArgv, "--resume", resumeID) || containsSeq(resumedCursorArgv, "--add-dir") {
 		t.Fatalf("resumed cursor argv should include --resume and omit --add-dir: %v", resumedCursorArgv)
@@ -628,7 +633,6 @@ func TestGrokBinResolution(t *testing.T) {
 	t.Setenv("HOME", home)
 	t.Setenv("PATH", pathDir)
 	t.Setenv("SHIORI_GROK_BIN", "")
-	t.Setenv("SHIORI_CURSOR_BIN", "")
 
 	// Legacy cursor-agent on PATH is not used implicitly as a fallback.
 	if err := os.WriteFile(filepath.Join(pathDir, "cursor-agent"), []byte("#!/bin/sh\n"), 0755); err != nil {
@@ -667,13 +671,9 @@ func TestGrokBinResolution(t *testing.T) {
 		t.Fatalf("with grok on PATH, GrokBin() = %q, want %q", got, "grok")
 	}
 
-	t.Setenv("SHIORI_CURSOR_BIN", "/custom/cursor-override")
-	if got := GrokBin(); got != "/custom/cursor-override" {
-		t.Fatalf("with SHIORI_CURSOR_BIN, GrokBin() = %q", got)
-	}
 	t.Setenv("SHIORI_GROK_BIN", "/custom/grok-override")
 	if got := GrokBin(); got != "/custom/grok-override" {
-		t.Fatalf("SHIORI_GROK_BIN must take precedence over SHIORI_CURSOR_BIN: got %q", got)
+		t.Fatalf("SHIORI_GROK_BIN override: got %q", got)
 	}
 }
 

@@ -19,9 +19,6 @@ func GrokBin() string {
 	if value := os.Getenv("SHIORI_GROK_BIN"); value != "" {
 		return value
 	}
-	if value := os.Getenv("SHIORI_CURSOR_BIN"); value != "" {
-		return value
-	}
 	if _, err := exec.LookPath("grok"); err == nil {
 		return "grok"
 	}
@@ -36,11 +33,6 @@ func GrokBin() string {
 	return "grok"
 }
 
-// CursorBin is a compatibility alias for GrokBin.
-func CursorBin() string {
-	return GrokBin()
-}
-
 func isExecutable(path string) bool {
 	info, err := os.Stat(path)
 	return err == nil && info.Mode().IsRegular() && unix.Access(path, unix.X_OK) == nil
@@ -50,7 +42,7 @@ func isExecutable(path string) bool {
 func Bin(name string) string {
 	switch name {
 	case "cursor":
-		return CursorBin()
+		return GrokBin()
 	case "agy":
 		if value := os.Getenv("SHIORI_AGY_BIN"); value != "" {
 			return value
@@ -155,7 +147,11 @@ func Command(name, cwd string, dirs []string, model, effort, session *string, fa
 			args = append(args, "--model", *model)
 		}
 		if effort != nil {
-			args = append(args, "--reasoning-effort", *effort)
+			level := *effort
+			if level == "off" {
+				level = "none"
+			}
+			args = append(args, "--reasoning-effort", level)
 		}
 		switch mode {
 		case "cursor_ask":
@@ -197,11 +193,7 @@ func Command(name, cwd string, dirs []string, model, effort, session *string, fa
 		args = append(args, "-m", *model)
 	}
 	if effort != nil {
-		level := *effort
-		if level == "max" {
-			level = "xhigh"
-		}
-		args = append(args, "-c", `model_reasoning_effort="`+level+`"`)
+		args = append(args, "-c", `model_reasoning_effort="`+*effort+`"`)
 	}
 	if fast {
 		args = append(args, "-c", `service_tier="fast"`)

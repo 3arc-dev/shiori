@@ -66,7 +66,7 @@ The report covers Codex, Grok Build, Pi, Antigravity, and Claude. It shows each 
 - `--project NAME_OR_ID` uses the registered working directory and additional directories.
 - `--provider codex|pi|agy|claude|grok|cursor` selects the provider. Both `grok` and `cursor` select Grok Build. JSON and saved threads use `cursor`. A resumed thread supplies the provider when the option is omitted.
 - `--model MODEL` selects the model. Pi uses `provider/model`. Codex and Claude use their CLI default when no model is set. A resumed thread retains its saved model selection.
-- `--effort low|medium|high|xhigh|max` sets reasoning effort where supported (Codex maps `max` to `xhigh`; Grok Build passes `--reasoning-effort`).
+- `--effort off|minimal|low|medium|high|xhigh|max|ultra|persistent` sets reasoning effort where supported. Use a level supported by the selected model. Grok Build passes the choice separately with `--reasoning-effort` (`off` maps to `none`). For agy, specify the full model ID including its effort suffix.
 - `--fast` and `--no-fast` set Codex Fast mode.
 - `--permission-mode MODE` selects the same mode as the Mac app. Omit it to keep the provider default for a new thread or the saved mode for an existing thread. `inherit` uses the provider's own settings. The other modes are:
   - Grok Build: `cursor_ask` (ask mode), `cursor_plan` (plan mode), `cursor_sandbox` (always-approve with sandbox enabled), `cursor_force` (always-approve).
@@ -106,7 +106,7 @@ shiori handoff '#a3' --provider claude --model opus --effort high \
 ```
 
 - `--turns N` selects 1–50 recent turns. The default is 5. The package is limited to 128 KiB.
-- Set `--effort` for Codex, Pi, or Claude. For Grok Build and Antigravity it is optional.
+- Omit `--effort` to let the receiving provider choose its default.
 - Repeating a completed handoff reuses the existing result. Use `--new` to create another child or `--cancel` to clear an in-progress handoff before retrying.
 - The receiving session starts immediately. Handoff records and transcript files stay under `local/handoffs/` on the initiating machine.
 

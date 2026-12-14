@@ -173,7 +173,7 @@ final class AppStore {
     var draftAttachments: [PromptAttachment] = []
     var draftProvider: ProviderKind = .codex
     var draftModel: String = ""
-    var draftEffort: EffortLevel? = .high
+    var draftEffort: EffortLevel?
     var draftFast: Bool = false
     var draftCwd: String = ""
     private enum SaveState {
@@ -368,8 +368,8 @@ final class AppStore {
         let trimmed = modelId.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
         let normalized: String
-        if provider == .agy {
-            normalized = decomposeAgyModel(modelId: trimmed, options: modelCatalog.agy).baseId
+        if provider.embedsEffortInModel {
+            normalized = decomposeModelVariant(modelId: trimmed, options: modelCatalog.options(for: provider)).baseId
         } else {
             normalized = trimmed
         }
@@ -396,8 +396,8 @@ final class AppStore {
         let normalizedModel: String?
         if trimmed.isEmpty {
             normalizedModel = nil
-        } else if provider == .agy {
-            let base = decomposeAgyModel(modelId: trimmed, options: modelCatalog.agy).baseId
+        } else if provider.embedsEffortInModel {
+            let base = decomposeModelVariant(modelId: trimmed, options: modelCatalog.options(for: provider)).baseId
             normalizedModel = base.isEmpty ? trimmed : base
         } else {
             normalizedModel = trimmed
@@ -834,18 +834,7 @@ final class AppStore {
         guard let api else { return UIString.storeNotConnected.text(UILanguage.stored()) }
         isHandoffRunning = true
         defer { isHandoffRunning = false }
-        let resolvedModel: String?
-        let resolvedEffort: EffortLevel?
-        if provider == .agy {
-            resolvedModel = resolveAgyModel(baseId: model, effort: nil, options: modelCatalog.agy)
-            resolvedEffort = nil
-        } else if provider == .cursor {
-            resolvedModel = model.isEmpty ? nil : model
-            resolvedEffort = nil
-        } else {
-            resolvedModel = model.isEmpty ? nil : model
-            resolvedEffort = effort
-        }
+        let (resolvedModel, resolvedEffort) = modelCatalog.wireSettings(for: provider, model: model, effort: effort)
         if !didLoadQuota { await loadQuota() }
         if lowQuota(for: provider, model: resolvedModel) == 0 {
             return UIString.storeHandoffDestinationQuota.text(UILanguage.stored())
@@ -1331,20 +1320,11 @@ final class AppStore {
             catalog: modelCatalog
         )
         let nextFast = nextCaps.supportsFast ? draftFast : false
-        let nextEffort: EffortLevel?
-        if nextCaps.availableEfforts.isEmpty {
-            nextEffort = nil
-        } else if let current = draftEffort, nextCaps.availableEfforts.contains(current) {
-            nextEffort = current
-        } else {
-            nextEffort = defaultEffortLevel(in: nextCaps.availableEfforts)
-        }
-
         isSyncingEditor = true
         draftProvider = newProvider
         draftModel = nextModel
         draftFast = nextFast
-        draftEffort = nextEffort
+        draftEffort = nextCaps.defaultEffort
         isSyncingEditor = false
 
         recordCurrentEditorModelSettings()
@@ -1377,6 +1357,7 @@ final class AppStore {
         defer { isLoadingModels = false }
         do {
             let catalog = try await api.fetchModels(refresh: refresh)
+            let previousCatalog = modelCatalog
             self.modelCatalog = catalog
             if let providerErrors = catalog.errors, !providerErrors.isEmpty {
                 let detail = providerErrors
@@ -1387,28 +1368,23 @@ final class AppStore {
             }
             if let current = selectedThread, !current.status.isActive {
                 let activeProvider = activeEditorProvider
+                let options = catalog.options(for: activeProvider)
+                guard !options.isEmpty else { return }
+                isSyncingEditor = true
+                defer { isSyncingEditor = false }
+                let firstLoad = previousCatalog.options(for: activeProvider).isEmpty
+                let hasVariantID = activeProvider.embedsEffortInModel && !draftModel.isEmpty
                 if draftModel.isEmpty {
-                    let fallback = preferredModelId(for: activeProvider)
-                    if !fallback.isEmpty {
-                        isSyncingEditor = true
-                        draftModel = fallback
-                        if activeProvider == .agy {
-                            let caps = providerUICapabilities(for: .agy, selectedModelOrBase: fallback, catalog: catalog)
-                            draftEffort = defaultEffortLevel(in: caps.availableEfforts)
-                        }
-                        isSyncingEditor = false
-                    }
-                } else if activeProvider == .agy {
-                    let parts = decomposeAgyModel(modelId: draftModel, options: catalog.agy)
+                    draftModel = preferredModelId(for: activeProvider)
+                } else if activeProvider.embedsEffortInModel {
+                    let parts = decomposeModelVariant(modelId: draftModel, options: options)
                     if parts.baseId != draftModel {
-                        isSyncingEditor = true
                         draftModel = parts.baseId
-                        if let effort = parts.effort {
-                            draftEffort = effort
-                        }
-                        isSyncingEditor = false
+                        draftEffort = parts.effort
                     }
                 }
+                let caps = providerUICapabilities(for: activeProvider, selectedModelOrBase: draftModel, catalog: catalog)
+                draftEffort = restoredEffort(draftEffort, caps: caps, useDefault: firstLoad && current.turns.isEmpty && !hasVariantID)
             }
         } catch {
             self.modelsError = error.localizedDescription
@@ -2517,39 +2493,28 @@ final class AppStore {
         let provider = draftProvider
         let rawModel = draftModel.trimmingCharacters(in: .whitespacesAndNewlines)
         let attachments = draftAttachments.isEmpty ? nil : draftAttachments
-        switch provider {
-        case .agy:
-            let resolved = resolveAgyModel(baseId: rawModel, effort: draftEffort, options: modelCatalog.agy)
-            return DraftPayload(prompt: draftPrompt, provider: .agy, model: resolved, effort: nil, fast: false, attachments: attachments)
-        case .codex:
-            let effort = draftEffort == .max ? .xhigh : draftEffort
-            return DraftPayload(
-                prompt: draftPrompt,
-                provider: .codex,
-                model: rawModel.isEmpty ? nil : rawModel,
-                effort: effort,
-                fast: draftFast,
-                attachments: attachments
-            )
-        case .pi, .claude:
-            return DraftPayload(
-                prompt: draftPrompt,
-                provider: provider,
-                model: rawModel.isEmpty ? nil : rawModel,
-                effort: draftEffort,
-                fast: false,
-                attachments: attachments
-            )
-        case .cursor:
-            return DraftPayload(
-                prompt: draftPrompt,
-                provider: .cursor,
-                model: rawModel.isEmpty ? nil : rawModel,
-                effort: nil,
-                fast: false,
-                attachments: attachments
-            )
+        let (model, effort) = modelCatalog.wireSettings(for: provider, model: rawModel, effort: draftEffort)
+        return DraftPayload(
+            prompt: draftPrompt,
+            provider: provider,
+            model: model,
+            effort: effort,
+            fast: provider == .codex && draftFast,
+            attachments: attachments
+        )
+    }
+
+    func restoredEffort(_ saved: EffortLevel?, caps: ProviderUICapabilities, useDefault: Bool) -> EffortLevel? {
+        guard caps.hasEffortMetadata else { return saved }
+        if let saved {
+            return caps.availableEfforts.contains(saved) ? saved : caps.defaultEffort
         }
+        if !caps.allowsUnspecifiedEffort { return caps.defaultEffort }
+        if let last = lastModelSettings, last.provider == draftProvider, last.model == draftModel,
+           last.hasExplicitEffort && last.effort == nil {
+            return nil
+        }
+        return useDefault ? caps.defaultEffort : nil
     }
 
     private func syncEditor(from thread: ThreadItem) {
@@ -2567,45 +2532,15 @@ final class AppStore {
         draftPrompt = conflict?.prompt ?? activeEdits?.prompt ?? draft.prompt
         draftAttachments = conflict?.attachments ?? activeEdits?.attachments ?? draft.attachments ?? []
         draftProvider = draft.provider
-        if draft.provider == .agy {
-            let parts = decomposeAgyModel(modelId: draft.model, options: modelCatalog.agy)
-            let effectiveBase = parts.baseId.isEmpty ? preferredModelId(for: .agy) : parts.baseId
-            draftModel = effectiveBase
-            let caps = providerUICapabilities(for: .agy, selectedModelOrBase: effectiveBase, catalog: modelCatalog)
-            if caps.availableEfforts.isEmpty {
-                draftEffort = nil
-            } else if let effort = parts.effort, caps.availableEfforts.contains(effort) {
-                draftEffort = effort
-            } else {
-                draftEffort = defaultEffortLevel(in: caps.availableEfforts)
-            }
-            draftFast = false
-        } else {
-            let existing = draft.model ?? ""
-            let effectiveModel = existing.isEmpty ? preferredModelId(for: draft.provider) : existing
-            draftModel = effectiveModel
-            let caps = providerUICapabilities(for: draft.provider, selectedModelOrBase: effectiveModel, catalog: modelCatalog)
-            if caps.availableEfforts.isEmpty {
-                draftEffort = nil
-            } else if let existingEffort = draft.effort ?? thread.effort, caps.availableEfforts.contains(existingEffort) {
-                draftEffort = existingEffort
-            } else if thread.turns.isEmpty {
-                if let last = lastModelSettings, last.provider == draft.provider {
-                    if let lastEffort = last.effort, caps.availableEfforts.contains(lastEffort) {
-                        draftEffort = lastEffort
-                    } else if last.effort == nil && last.hasExplicitEffort {
-                        draftEffort = nil
-                    } else {
-                        draftEffort = defaultEffortLevel(in: caps.availableEfforts)
-                    }
-                } else {
-                    draftEffort = defaultEffortLevel(in: caps.availableEfforts)
-                }
-            } else {
-                draftEffort = nil
-            }
-            draftFast = draft.provider == .codex ? (draft.fast ?? thread.fast ?? false) : false
-        }
+        let options = modelCatalog.options(for: draft.provider)
+        let parts = draft.provider.embedsEffortInModel
+            ? decomposeModelVariant(modelId: draft.model, options: options)
+            : (baseId: draft.model ?? "", effort: draft.effort)
+        draftModel = parts.baseId.isEmpty ? preferredModelId(for: draft.provider) : parts.baseId
+        let caps = providerUICapabilities(for: draft.provider, selectedModelOrBase: draftModel, catalog: modelCatalog)
+        let hasVariantID = draft.provider.embedsEffortInModel && !parts.baseId.isEmpty
+        draftEffort = restoredEffort(parts.effort, caps: caps, useDefault: thread.turns.isEmpty && !hasVariantID)
+        draftFast = draft.provider == .codex ? (draft.fast ?? thread.fast ?? false) : false
         draftCwd = thread.cwd
         saveState = .saved
         loadedEditorThreadId = thread.id
@@ -2617,12 +2552,15 @@ final class AppStore {
 
     func applyLastModelSettingsIfEmptyDraft(_ thread: ThreadItem) {
         guard thread.isEmptyDraft, !isSavedDraft(thread.id), let last = lastModelSettings else { return }
-        let resolved = resolveNewSessionSettings(
+        var resolved = resolveNewSessionSettings(
             last: last,
             catalog: modelCatalog,
             recentModels: { self.recentModels(for: $0) },
             defaultPermissionModes: defaultPermissionModes
         )
+        if draftProvider == resolved.provider && draftModel == resolved.editorModel {
+            resolved.editorEffort = draftEffort
+        }
         let draftChanged = draftProvider != resolved.provider
             || draftModel != resolved.editorModel
             || draftEffort != resolved.editorEffort
@@ -2741,7 +2679,7 @@ final class AppStore {
             }
             if loadedEditorThreadId == updated.id {
                 let draftChanged = daemonConnected && updated.draftGeneration != loadedEditorDraftGeneration
-                    && updated.draftGeneration != locallySavedGenerations[updated.id]
+                    && (updated.draftGeneration == nil || updated.draftGeneration != locallySavedGenerations[updated.id])
                 let editing = isSending || pendingSave?.id == id || inFlightSave != nil || activeDraftEdits[id] != nil || conflictedDraftEdits[id] != nil
                 if draftChanged {
                     if editing {

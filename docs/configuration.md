@@ -10,7 +10,7 @@ For communication protocols, permission mappings, and session behavior, see [Pro
 | --- | --- | --- |
 | Codex | `codex` | `SHIORI_CODEX_BIN` |
 | Claude Code | `claude` | `SHIORI_CLAUDE_BIN` |
-| Grok Build | `grok` (unified CLI 2.x) | `SHIORI_GROK_BIN` (fallback `SHIORI_CURSOR_BIN`) |
+| Grok Build | `grok` (unified CLI 2.x) | `SHIORI_GROK_BIN` |
 | Pi | `pi` | `SHIORI_PI_BIN` |
 | Antigravity | `agy` with ACP support | `SHIORI_AGY_BIN` |
 

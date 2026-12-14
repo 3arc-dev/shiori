@@ -556,10 +556,7 @@ private struct LinkTextRepresentable: NSViewRepresentable {
     @Environment(\.openFileLinkPreview) private var openFileLinkPreview
 
     func makeNSView(context: Context) -> LinkTextView {
-        let view = makeLinkTextView()
-        view.openFileLinkPreview = openFileLinkPreview
-        view.textStorage?.setAttributedString(text)
-        return view
+        makeLinkTextView()
     }
 
     func updateNSView(_ view: LinkTextView, context: Context) {
@@ -655,6 +652,8 @@ final class LinkTextView: NSTextView {
         let lineRange: ClosedRange<Int>?
     }
 
+    // TextKit substituted fallback fonts in storage, so it differed from unchanged Markdown input.
+    private var lastAppliedText: NSAttributedString?
     private let measurement = LinkTextMeasurement()
     func measureText(_ text: NSAttributedString, proposedWidth: CGFloat?) -> CGSize {
         measurement.size(text, proposedWidth: proposedWidth)
@@ -697,7 +696,8 @@ final class LinkTextView: NSTextView {
     }
 
     func applyAttributedText(_ text: NSAttributedString, mouseLocationInWindow: NSPoint? = nil) {
-        guard let storage = textStorage, !storage.isEqual(to: text) else { return }
+        guard let storage = textStorage, lastAppliedText?.isEqual(to: text) != true else { return }
+        lastAppliedText = NSAttributedString(attributedString: text)
 
         let previousSelection = selectedRange()
         let previousSelectedText: String?

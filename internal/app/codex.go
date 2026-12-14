@@ -493,11 +493,7 @@ func codexTurnParams(command runner.Command, session string, input []any) map[st
 		turn["model"] = *command.Model
 	}
 	if command.Effort != nil {
-		effort := *command.Effort
-		if effort == "max" {
-			effort = "xhigh"
-		}
-		turn["effort"] = effort
+		turn["effort"] = *command.Effort
 	}
 	if command.Fast {
 		turn["serviceTier"] = "fast"

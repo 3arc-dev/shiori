@@ -222,6 +222,9 @@ func (tx *Tx) saveDraftWithNewID(input DraftInput, now time.Time, ui bool, newID
 		return domain.Thread{}, 0, domain.Invalid("Invalid attachment format, size, or count")
 	}
 	if draft.Model != nil || ui {
+		if draft.Model != nil && (local.Model == nil || *local.Model != *draft.Model) {
+			local.Effort = nil
+		}
 		local.Model = draft.Model
 	}
 	if draft.Effort != nil || ui {

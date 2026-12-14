@@ -1659,7 +1659,7 @@ struct ContentView: View {
         let metadata = [
             provider.displayName,
             isInitialDraft ? nil : thread.model,
-            isInitialDraft || provider == .agy || provider == .cursor ? nil : thread.effort?.localizedContentLabel(language),
+            isInitialDraft || provider.embedsEffortInModel ? nil : thread.effort?.localizedContentLabel(language),
             !isInitialDraft && thread.fast == true ? UIString.fast.text(language) : nil,
         ].compactMap { $0 }.joined(separator: " · ")
 
@@ -2159,15 +2159,7 @@ struct ContentView: View {
                         selectedModelOrBase: newModel,
                         catalog: store.modelCatalog
                     )
-                    if nextCaps.availableEfforts.isEmpty {
-                        store.draftEffort = nil
-                    } else if activeProvider == .agy {
-                        if let current = store.draftEffort, nextCaps.availableEfforts.contains(current) {
-                            // Keep the current reasoning effort.
-                        } else {
-                            store.draftEffort = defaultEffortLevel(in: nextCaps.availableEfforts)
-                        }
-                    }
+                    store.draftEffort = nextCaps.defaultEffort
                     store.recordCurrentEditorModelSettings()
                     store.scheduleDraftSave()
                 }
@@ -2187,7 +2179,7 @@ struct ContentView: View {
             let tuningControls = HStack(spacing: 10) {
                 if !caps.availableEfforts.isEmpty {
                     Picker(UIString.reasoningEffort.text(language), selection: $store.draftEffort) {
-                        if activeProvider != .agy {
+                        if caps.allowsUnspecifiedEffort {
                             Text(UIString.defaultValue.text(language)).tag(EffortLevel?.none)
                         }
                         ForEach(caps.availableEfforts) { level in
@@ -3012,12 +3004,14 @@ private extension ErrorKind {
 
 private extension EffortLevel {
     func localizedContentLabel(_ language: UILanguage) -> String {
-        let key: UIString = switch self {
-        case .low: .effortLow
-        case .medium: .effortMedium
-        case .high: .effortHigh
-        case .xhigh: .effortXHigh
-        case .max: .effortMax
+        let key: UIString
+        switch self {
+        case .low: key = .effortLow
+        case .medium: key = .effortMedium
+        case .high: key = .effortHigh
+        case .xhigh: key = .effortXHigh
+        case .max: key = .effortMax
+        case .off, .minimal, .ultra, .persistent: return label
         }
         return key.text(language)
     }
@@ -5856,11 +5850,7 @@ private struct HandoffSheet: View {
             selectedModelOrBase: store.preferredModelId(for: initialProvider),
             catalog: store.modelCatalog
         )
-        if let parentEffort = parent.effort, caps.availableEfforts.contains(parentEffort) {
-            _effort = State(initialValue: parentEffort)
-        } else {
-            _effort = State(initialValue: defaultEffortLevel(in: caps.availableEfforts))
-        }
+        _effort = State(initialValue: caps.defaultEffort)
     }
 
     private var caps: ProviderUICapabilities {
@@ -6016,13 +6006,7 @@ private struct HandoffSheet: View {
                     let nextCaps = providerUICapabilities(
                         for: newProvider, selectedModelOrBase: model, catalog: store.modelCatalog
                     )
-                    if nextCaps.availableEfforts.isEmpty {
-                        effort = nil
-                    } else if let current = effort, nextCaps.availableEfforts.contains(current) {
-                        // Keep the current reasoning effort.
-                    } else {
-                        effort = defaultEffortLevel(in: nextCaps.availableEfforts)
-                    }
+                    effort = nextCaps.defaultEffort
                 }
 
                 Text(UIString.contentRecentTurns.text(uiLanguage))
@@ -6045,18 +6029,15 @@ private struct HandoffSheet: View {
                     let nextCaps = providerUICapabilities(
                         for: provider, selectedModelOrBase: newModel, catalog: store.modelCatalog
                     )
-                    if nextCaps.availableEfforts.isEmpty {
-                        effort = nil
-                    } else if let current = effort, nextCaps.availableEfforts.contains(current) {
-                        // Keep the current reasoning effort.
-                    } else {
-                        effort = defaultEffortLevel(in: nextCaps.availableEfforts)
-                    }
+                    effort = nextCaps.defaultEffort
                 }
                 .frame(minWidth: 220)
 
-                if !caps.availableEfforts.isEmpty && provider != .agy && provider != .cursor {
+                if !caps.availableEfforts.isEmpty {
                     Picker(UIString.contentEffort.text(uiLanguage), selection: $effort) {
+                        if caps.allowsUnspecifiedEffort {
+                            Text(UIString.defaultValue.text(uiLanguage)).tag(EffortLevel?.none)
+                        }
                         ForEach(caps.availableEfforts) { level in
                             Text(level.label).tag(Optional(level))
                         }
@@ -6143,7 +6124,7 @@ private struct HandoffSheet: View {
                         || model.isEmpty
                         || childLowQuota == 0
                         || parentLowQuota == 0
-                        || (!caps.availableEfforts.isEmpty && provider != .agy && provider != .cursor && effort == nil)
+                        || (!caps.availableEfforts.isEmpty && !caps.allowsUnspecifiedEffort && effort == nil)
                 )
             }
         }

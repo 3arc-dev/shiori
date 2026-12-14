@@ -121,6 +121,7 @@ private actor ExternalDraftTransport: RPCTransport {
     var generation = 1
     var prompt = "first"
     func change(_ next: Int, _ text: String) { generation = next; prompt = text }
+    func sendExternally() { generation = 0 }
     private var savedPrompts: [String] = []
     func saves() -> [String] { savedPrompts }
     func close() {}
@@ -141,7 +142,14 @@ private actor ExternalDraftTransport: RPCTransport {
             return try JSONSerialization.data(withJSONObject: ["v": 1, "id": request["id"]!, "result": ["id": "other", "title": "Other", "provider": "codex", "updatedAt": "now", "status": "idle", "turns": []]])
         }
         var thread: [String: Any] = ["id": "t", "title": "T", "provider": "codex", "cwd": "/tmp", "updatedAt": "now", "status": "idle", "draftGeneration": generation, "hasDraft": true]
-        if method == "threads.get" {
+        if generation == 0 {
+            thread["status"] = "running"
+            thread["hasDraft"] = false
+            if method == "threads.get" {
+                thread["draftGeneration"] = nil
+                thread["turns"] = [["id": "turn", "prompt": prompt, "sentAt": "now", "status": "running", "events": []] as [String: Any]]
+            }
+        } else if method == "threads.get" {
             thread["draft"] = ["prompt": prompt, "provider": "codex"]
             thread["turns"] = []
         }
@@ -191,6 +199,24 @@ final class SharedTransportTests: XCTestCase {
         await transport.update(finishedTurnCount: 3, status: "error")
         await restored.refreshList()
         XCTAssertTrue(restored.isThreadUnread(try XCTUnwrap(restored.threads.first)))
+    }
+
+    @MainActor
+    func testExternallySentDraftClearsEditor() async throws {
+        let transport = ExternalDraftTransport()
+        let store = AppStore(defaults: UserDefaults(suiteName: UUID().uuidString)!, api: APIClient(transport: transport))
+        store.daemonConnected = true
+        defer { store.shutdown() }
+        await store.refreshList()
+        store.selectThread("t", focusPrompt: false)
+        for _ in 0..<100 where store.selectedThread == nil { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(store.draftPrompt, "first")
+
+        await transport.sendExternally()
+        await store.refreshList()
+        XCTAssertEqual(store.selectedThread?.turns.first?.prompt, "first")
+        XCTAssertNil(store.selectedThread?.draft)
+        XCTAssertEqual(store.draftPrompt, "")
     }
 
     @MainActor

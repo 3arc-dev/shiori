@@ -66,8 +66,8 @@ func TestHandoffBeginValidations(t *testing.T) {
 	if _, err := beginPlanErr(t, s, id, HandoffParams{Provider: "pi", Effort: "high", Turns: 5, Prompt: "Instruction"}); !errors.Is(err, domain.ErrInvalid) || !strings.Contains(err.Error(), "--model") {
 		t.Fatalf("missing model accepted: %v", err)
 	}
-	if _, err := beginPlanErr(t, s, id, HandoffParams{Provider: "pi", Model: "m", Turns: 5, Prompt: "Instruction"}); !errors.Is(err, domain.ErrInvalid) || !strings.Contains(err.Error(), "--effort") {
-		t.Fatalf("missing effort accepted: %v", err)
+	if err := validateHandoffParams("codex", HandoffParams{Provider: "pi", Model: "m", Turns: 5, Prompt: "Instruction"}); err != nil {
+		t.Fatalf("model without effort rejected: %v", err)
 	}
 	if _, err := beginPlanErr(t, s, id, HandoffParams{Provider: "pi", Model: "m", Effort: "bogus", Turns: 5, Prompt: "Instruction"}); !errors.Is(err, domain.ErrInvalid) {
 		t.Fatalf("bad effort accepted: %v", err)

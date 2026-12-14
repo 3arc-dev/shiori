@@ -232,9 +232,8 @@ module AIQuota
 
   def self.find_grok(home)
     candidates = []
-    %w[SHIORI_GROK_BIN SHIORI_CURSOR_BIN].each do |key|
-      value = ENV[key]
-      next if value.nil? || value.empty?
+    value = ENV["SHIORI_GROK_BIN"]
+    unless value.nil? || value.empty?
       if value.include?("/")
         candidates << value
       else
