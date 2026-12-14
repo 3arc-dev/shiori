@@ -5162,7 +5162,7 @@ private struct QuotaCardView: View {
         case "codex": "Codex"
         case "opencode": "OpenCode Go"
         case "agy": "Antigravity"
-        case "grokbot": "Grok Bot"
+        case "grokbot": "Grok Build"
         default: tool
         }
     }

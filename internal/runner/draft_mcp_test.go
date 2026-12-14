@@ -61,9 +61,16 @@ func TestDraftMCPProviderArguments(t *testing.T) {
 				if _, err := os.Stat(filepath.Join(command.DraftMCPPath, ".cursor-plugin", "plugin.json")); err != nil {
 					t.Fatal(err)
 				}
+				dotConfig, err := os.ReadFile(filepath.Join(command.DraftMCPPath, ".mcp.json"))
+				if err != nil {
+					t.Fatal(err)
+				}
 				config, err = os.ReadFile(filepath.Join(command.DraftMCPPath, "mcp.json"))
 				if err != nil {
 					t.Fatal(err)
+				}
+				if string(dotConfig) != string(config) {
+					t.Fatalf(".mcp.json = %s, want %s", dotConfig, config)
 				}
 			}
 			var decoded struct {

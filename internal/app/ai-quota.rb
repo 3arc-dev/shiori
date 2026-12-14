@@ -230,11 +230,38 @@ module AIQuota
     rows
   end
 
+  def self.find_grok(home)
+    candidates = []
+    %w[SHIORI_GROK_BIN SHIORI_CURSOR_BIN].each do |key|
+      value = ENV[key]
+      next if value.nil? || value.empty?
+      if value.include?("/")
+        candidates << value
+      else
+        candidates.concat(ENV.fetch("PATH", "").split(File::PATH_SEPARATOR).map { |dir| File.join(dir, value) })
+      end
+    end
+    candidates.concat(ENV.fetch("PATH", "").split(File::PATH_SEPARATOR).map { |dir| File.join(dir, "grok") })
+    candidates << File.join(home, ".grok/bin/grok")
+    candidates << File.join(home, ".local/bin/grok")
+    candidates.find { |path| File.file?(path) && File.executable?(path) }
+  end
+
+  def self.grok_live(home)
+    binary = find_grok(home) or raise Error, "grok not found"
+    data = JSON.parse(command(binary, "usage", "--json"))
+    raise Error, "quota unavailable" unless data["status"] == "ok"
+    used = data["usedPercent"]
+    raise Error, "quota unavailable" unless used.is_a?(Numeric)
+    window_name = data["period"].is_a?(String) && !data["period"].empty? ? data["period"] : "weekly"
+    [row("grokbot", window_name, 100 - percent(used), data["resetsAt"], "live")]
+  end
+
   def self.grokbot_cache(home)
     File.join(ENV.fetch("XDG_STATE_HOME", File.join(home, ".local/state")), "ai-quota", "grokbot.json")
   end
 
-  def self.grokbot(home, now: Time.now)
+  def self.grokbot_cache_rows(home, now: Time.now)
     data = JSON.parse(File.read(grokbot_cache(home)))
     checked = Time.parse(data.fetch("checked_at"))
     reset = data.fetch("resets_at")
@@ -243,6 +270,12 @@ module AIQuota
     [row("grokbot", "weekly", percent(data.fetch("remaining_percent")), reset, note)]
   rescue Errno::ENOENT
     raise Error, "no saved quota"
+  end
+
+  def self.grokbot(home, now: Time.now)
+    Timeout.timeout(8) { grok_live(home) }
+  rescue StandardError
+    grokbot_cache_rows(home, now: now)
   end
 
   def self.agy_enabled?

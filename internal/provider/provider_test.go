@@ -3,6 +3,8 @@ package provider
 import (
 	"encoding/json"
 	"errors"
+	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -268,28 +270,44 @@ func TestCommandPermissionFlags(t *testing.T) {
 			name:     "cursor inherit",
 			provider: "cursor",
 			mode:     "inherit",
-			wantSeqs: [][]string{{"-p", "--output-format", "stream-json", "--stream-partial-output", "--trust", "--workspace", "/w"}},
-			wantNone: [][]string{{"--mode"}, {"--force"}, {"--sandbox"}},
+			wantSeqs: [][]string{{"-p", "--output-format", "streaming-messages-json", "--include-partial-messages", "--no-auto-update", "--trust", "--cwd", "/w"}},
+			wantNone: [][]string{{"--mode"}, {"--permission-mode"}, {"--always-approve"}, {"--force"}, {"--sandbox"}},
 		},
 		{
-			name:     "cursor ask with resume and add-dir",
+			name:     "cursor ask new session with add-dir",
+			provider: "cursor",
+			mode:     "cursor_ask",
+			dirs:     []string{"/extra"},
+			wantSeqs: [][]string{{"--mode", "ask"}, {"--add-dir", "/extra"}},
+			wantNone: [][]string{{"--resume"}},
+		},
+		{
+			name:     "cursor ask with resume omits add-dir",
 			provider: "cursor",
 			mode:     "cursor_ask",
 			session:  &codexSession,
 			dirs:     []string{"/extra"},
-			wantSeqs: [][]string{{"--mode", "ask"}, {"--add-dir", "/extra"}, {"--resume", codexSession}},
+			wantSeqs: [][]string{{"--mode", "ask"}, {"--resume", codexSession}},
+			wantNone: [][]string{{"--add-dir"}},
+		},
+		{
+			name:     "cursor plan",
+			provider: "cursor",
+			mode:     "cursor_plan",
+			wantSeqs: [][]string{{"--permission-mode", "plan"}},
+			wantNone: [][]string{{"--mode"}},
 		},
 		{
 			name:     "cursor sandbox",
 			provider: "cursor",
 			mode:     "cursor_sandbox",
-			wantSeqs: [][]string{{"--force", "--sandbox", "enabled"}},
+			wantSeqs: [][]string{{"--always-approve", "--sandbox", "enabled"}},
 		},
 		{
 			name:     "cursor force",
 			provider: "cursor",
 			mode:     "cursor_force",
-			wantSeqs: [][]string{{"--force"}},
+			wantSeqs: [][]string{{"--always-approve"}},
 			wantNone: [][]string{{"--sandbox"}},
 		},
 		{
@@ -378,14 +396,15 @@ func TestCommandClaudeAndCursorOptionsAndImages(t *testing.T) {
 		}
 	}
 
-	cursorModel := "auto"
+	cursorModel := "grok-4.7"
 	_, cursorArgv, err := Command("cursor", "/w", nil, &cursorModel, &effort, nil, true, "cursor_plan", []string{"/tmp/img/image-1.jpg", "/tmp/img/image-2.jpg"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, seq := range [][]string{
-		{"--model", "auto"},
-		{"--mode", "plan"},
+		{"--model", "grok-4.7"},
+		{"--reasoning-effort", "max"},
+		{"--permission-mode", "plan"},
 		{"--add-dir", "/tmp/img"},
 	} {
 		if !containsSeq(cursorArgv, seq...) {
@@ -400,6 +419,15 @@ func TestCommandClaudeAndCursorOptionsAndImages(t *testing.T) {
 	}
 	if addDirCount != 1 {
 		t.Fatalf("duplicate --add-dir for same image dir: %v", cursorArgv)
+	}
+
+	resumeID := "978d11ad-f60e-4f96-a71f-4982bb88cfe0"
+	_, resumedCursorArgv, err := Command("cursor", "/w", []string{"/extra"}, &cursorModel, &effort, &resumeID, false, "inherit", []string{"/tmp/img/image-1.jpg"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !containsSeq(resumedCursorArgv, "--resume", resumeID) || containsSeq(resumedCursorArgv, "--add-dir") {
+		t.Fatalf("resumed cursor argv should include --resume and omit --add-dir: %v", resumedCursorArgv)
 	}
 }
 
@@ -453,54 +481,113 @@ func TestParseClaudeEvents(t *testing.T) {
 }
 
 func TestParseCursorEvents(t *testing.T) {
-	lines := []string{
-		`{"type":"system","subtype":"init","session_id":"cursor-sess-1"}`,
-		`{"type":"user","message":{"role":"user","content":[{"type":"text","text":"ping"}]}}`,
-		`{"type":"thinking","subtype":"delta","delta":"Investigate"}`,
-		`{"type":"thinking","subtype":"completed"}`,
-		`{"type":"assistant","timestamp_ms":100,"message":{"role":"assistant","content":[{"type":"text","text":"Hel"}]}}`,
-		`{"type":"assistant","timestamp_ms":101,"message":{"role":"assistant","content":[{"type":"text","text":"lo"}]}}`,
-		`{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"Hello"}]}}`,
-		`{"type":"tool_call","subtype":"started","call_id":"c1","tool_call":{"readToolCall":{"args":{"path":"go.mod"}}}}`,
-		`{"type":"tool_call","subtype":"completed","call_id":"c1","tool_call":{"readToolCall":{"args":{"path":"go.mod"},"result":{"success":{"content":"module shiori"}}}}}`,
-		`{"type":"tool_call","subtype":"started","tool_call":{"id":"c2","name":"shell","arguments":{"command":"false"}}}`,
-		`{"type":"tool_call","subtype":"completed","tool_call":{"id":"c2","name":"shell","result":{"error":"exit 1"}}}`,
-		`{"type":"result","subtype":"success","is_error":false,"result":"Hello","session_id":"cursor-sess-1"}`,
-	}
-	parser := NewParser("cursor")
-	var events []domain.Event
-	var session string
-	for _, line := range lines {
-		res := parser.Parse(line)
-		if res.SessionID != nil {
-			session = *res.SessionID
+	t.Run("streaming-messages-json", func(t *testing.T) {
+		lines := []string{
+			`{"type":"system","subtype":"init","session_id":"6eb58a88-ec84-498e-bd1a-6f273bf89279","apiKeySource":"oauth","model":"grok-4.7"}`,
+			`{"type":"stream_event","event":{"type":"message_start"},"session_id":"6eb58a88-ec84-498e-bd1a-6f273bf89279"}`,
+			`{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"thinking_delta","thinking":"Check note.txt"}},"session_id":"6eb58a88-ec84-498e-bd1a-6f273bf89279"}`,
+			`{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"Hel"}},"session_id":"6eb58a88-ec84-498e-bd1a-6f273bf89279"}`,
+			`{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"lo."}},"session_id":"6eb58a88-ec84-498e-bd1a-6f273bf89279"}`,
+			`{"type":"assistant","session_id":"6eb58a88-ec84-498e-bd1a-6f273bf89279","message":{"id":"msg_0","role":"assistant","content":[{"type":"thinking","thinking":"Check note.txt"},{"type":"text","text":"Hello."},{"type":"tool_use","id":"tu1","name":"read_file","input":{"target_file":"note.txt"}}]}}`,
+			`{"type":"user","session_id":"6eb58a88-ec84-498e-bd1a-6f273bf89279","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"tu1","content":"hello-msg","is_error":false}]}}`,
+			`{"type":"assistant","session_id":"6eb58a88-ec84-498e-bd1a-6f273bf89279","message":{"id":"msg_1","role":"assistant","content":[{"type":"text","text":"Done."}]}}`,
+			`{"type":"result","subtype":"success","is_error":false,"result":"Done.","session_id":"6eb58a88-ec84-498e-bd1a-6f273bf89279","usage":{"input_tokens":10,"output_tokens":5,"cache_read_input_tokens":3,"cache_creation_input_tokens":2}}`,
 		}
-		for _, ev := range res.Events {
-			events = append(events, ev.Value)
+		parser := NewParser("cursor")
+		var events []domain.Event
+		var session string
+		for _, line := range lines {
+			res := parser.Parse(line)
+			if res.SessionID != nil {
+				session = *res.SessionID
+			}
+			for _, ev := range res.Events {
+				events = append(events, ev.Value)
+			}
 		}
-	}
-	if session != "cursor-sess-1" {
-		t.Fatalf("session=%q", session)
-	}
-	want := []domain.Event{
-		{"type": "thought", "text": "Investigate"},
-		{"type": "text", "text": "Hel"},
-		{"type": "text", "text": "lo"},
-		{"type": "tool", "name": "readToolCall", "input": map[string]any{"path": "go.mod"}, "output": nil, "status": "running"},
-		{"type": "tool", "name": "readToolCall", "input": map[string]any{"path": "go.mod"}, "output": map[string]any{"success": map[string]any{"content": "module shiori"}}, "status": "completed"},
-		{"type": "tool", "name": "shell", "input": map[string]any{"command": "false"}, "output": nil, "status": "running"},
-		{"type": "tool", "name": "shell", "input": map[string]any{"command": "false"}, "output": map[string]any{"error": "exit 1"}, "status": "failed"},
-	}
-	if !reflect.DeepEqual(events, want) {
-		got, _ := json.Marshal(events)
-		wantJSON, _ := json.Marshal(want)
-		t.Fatalf("events=%s\nwant=%s", got, wantJSON)
-	}
+		if session != "6eb58a88-ec84-498e-bd1a-6f273bf89279" {
+			t.Fatalf("session=%q", session)
+		}
+		want := []domain.Event{
+			{"type": "thought", "text": "Check note.txt"},
+			{"type": "text", "text": "Hel"},
+			{"type": "text", "text": "lo."},
+			{"type": "tool", "name": "read_file", "input": map[string]any{"target_file": "note.txt"}, "output": nil, "status": "running"},
+			{"type": "tool", "name": "read_file", "input": map[string]any{"target_file": "note.txt"}, "output": "hello-msg", "status": "completed"},
+			{"type": "text", "text": "Done."},
+			{"type": "usage", "used": 20},
+		}
+		if !reflect.DeepEqual(events, want) {
+			got, _ := json.Marshal(events)
+			wantJSON, _ := json.Marshal(want)
+			t.Fatalf("events=%s\nwant=%s", got, wantJSON)
+		}
 
-	fallback := NewParser("cursor").Parse(`{"type":"result","subtype":"success","is_error":false,"result":"only result"}`)
-	if len(fallback.Events) != 1 || fallback.Events[0].Value["type"] != "text" || fallback.Events[0].Value["text"] != "only result" {
-		t.Fatalf("fallback result failed: %#v", fallback.Events)
-	}
+		rejectedParser := NewParser("cursor")
+		_ = rejectedParser.Parse(`{"type":"assistant","message":{"id":"msg_0","role":"assistant","content":[{"type":"tool_use","id":"tu2","name":"run_terminal_command","input":{"command":"rm -rf x"}}]}}`)
+		rej := rejectedParser.Parse(`{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"tu2","content":"permission required: Edit x was not run, as a headless run cannot ask for approval","is_error":true}]}}`)
+		if !rej.CursorRejected || rej.CursorOtherToolResult || len(rej.Events) != 1 || rej.Events[0].Value["status"] != "failed" {
+			t.Fatalf("unexpected permission rejection result: %+v", rej)
+		}
+
+		errRes := NewParser("cursor").Parse(`{"type":"result","subtype":"error_during_execution","is_error":true,"errors":["hook blocked"]}`)
+		if len(errRes.Events) != 1 || errRes.Events[0].Value["type"] != "error" || errRes.Events[0].Value["message"] != "hook blocked" {
+			t.Fatalf("unexpected error result: %#v", errRes.Events)
+		}
+	})
+
+	t.Run("stream-json-compat", func(t *testing.T) {
+		lines := []string{
+			`{"type":"system","subtype":"init","session_id":"cursor-sess-1"}`,
+			`{"type":"user","message":{"role":"user","content":[{"type":"text","text":"ping"}]}}`,
+			`{"type":"retry","subtype":"starting","attempt":1,"session_id":"cursor-sess-1"}`,
+			`{"type":"thinking","subtype":"delta","text":"Investigate","timestamp_ms":99}`,
+			`{"type":"thinking","subtype":"completed","timestamp_ms":100}`,
+			`{"type":"assistant","timestamp_ms":100,"message":{"role":"assistant","content":[{"type":"text","text":"Hel"}]}}`,
+			`{"type":"assistant","timestamp_ms":101,"message":{"role":"assistant","content":[{"type":"text","text":"lo"}]}}`,
+			`{"type":"assistant","timestamp_ms":102,"message":{"role":"assistant","content":[{"type":"text","text":"Hello"}]}}`,
+			`{"type":"tool_call","subtype":"started","call_id":"c1","tool_call":{"function":{"name":"glob","arguments":"{\"target_directory\":\"go.mod\"}"},"startedAtMs":"103"}}`,
+			`{"type":"tool_call","subtype":"completed","call_id":"c1","tool_call":{"function":{"name":"glob","arguments":"{\"target_directory\":\"go.mod\"}","result":{"success":{"content":"go.mod"}}},"startedAtMs":"103","completedAtMs":"104"}}`,
+			`{"type":"tool_call","subtype":"started","call_id":"c2","tool_call":{"shellToolCall":{"args":{"command":"false"}}}}`,
+			`{"type":"tool_call","subtype":"completed","call_id":"c2","tool_call":{"shellToolCall":{"args":{"command":"false"},"result":{"failure":{"command":"false","exitCode":1}}}}}`,
+			`{"type":"result","subtype":"success","is_error":false,"result":"Hello","session_id":"cursor-sess-1","usage":{"inputTokens":10,"outputTokens":4,"cacheReadTokens":6,"cacheWriteTokens":0,"reasoningTokens":2}}`,
+		}
+		parser := NewParser("cursor")
+		var events []domain.Event
+		var session string
+		for _, line := range lines {
+			res := parser.Parse(line)
+			if res.SessionID != nil {
+				session = *res.SessionID
+			}
+			for _, ev := range res.Events {
+				events = append(events, ev.Value)
+			}
+		}
+		if session != "cursor-sess-1" {
+			t.Fatalf("session=%q", session)
+		}
+		want := []domain.Event{
+			{"type": "thought", "text": "Investigate"},
+			{"type": "text", "text": "Hel"},
+			{"type": "text", "text": "lo"},
+			{"type": "tool", "name": "glob", "input": map[string]any{"target_directory": "go.mod"}, "output": nil, "status": "running"},
+			{"type": "tool", "name": "glob", "input": map[string]any{"target_directory": "go.mod"}, "output": map[string]any{"success": map[string]any{"content": "go.mod"}}, "status": "completed"},
+			{"type": "tool", "name": "shellToolCall", "input": map[string]any{"command": "false"}, "output": nil, "status": "running"},
+			{"type": "tool", "name": "shellToolCall", "input": map[string]any{"command": "false"}, "output": map[string]any{"failure": map[string]any{"command": "false", "exitCode": float64(1)}}, "status": "failed"},
+			{"type": "usage", "used": 20},
+		}
+		if !reflect.DeepEqual(events, want) {
+			got, _ := json.Marshal(events)
+			wantJSON, _ := json.Marshal(want)
+			t.Fatalf("events=%s\nwant=%s", got, wantJSON)
+		}
+
+		fallback := NewParser("cursor").Parse(`{"type":"result","subtype":"success","is_error":false,"result":"only result"}`)
+		if len(fallback.Events) != 1 || fallback.Events[0].Value["type"] != "text" || fallback.Events[0].Value["text"] != "only result" {
+			t.Fatalf("fallback result failed: %#v", fallback.Events)
+		}
+	})
 }
 
 func TestParsePiToolExecutionLifecycle(t *testing.T) {
@@ -532,6 +619,61 @@ func TestParsePiToolExecutionLifecycle(t *testing.T) {
 		gotJSON, _ := json.Marshal(got)
 		wantJSON, _ := json.Marshal(want)
 		t.Fatalf("events=%s\nwant=%s", gotJSON, wantJSON)
+	}
+}
+
+func TestGrokBinResolution(t *testing.T) {
+	home := t.TempDir()
+	pathDir := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("PATH", pathDir)
+	t.Setenv("SHIORI_GROK_BIN", "")
+	t.Setenv("SHIORI_CURSOR_BIN", "")
+
+	// Legacy cursor-agent on PATH is not used implicitly as a fallback.
+	if err := os.WriteFile(filepath.Join(pathDir, "cursor-agent"), []byte("#!/bin/sh\n"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if got := GrokBin(); got != "grok" {
+		t.Fatalf("without grok installed, GrokBin() = %q, want %q", got, "grok")
+	}
+
+	localGrok := filepath.Join(home, ".local", "bin", "grok")
+	if err := os.MkdirAll(filepath.Dir(localGrok), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(localGrok, []byte("#!/bin/sh\n"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if got := GrokBin(); got != localGrok {
+		t.Fatalf("with ~/.local/bin/grok, GrokBin() = %q, want %q", got, localGrok)
+	}
+
+	grokHomeBin := filepath.Join(home, ".grok", "bin", "grok")
+	if err := os.MkdirAll(filepath.Dir(grokHomeBin), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(grokHomeBin, []byte("#!/bin/sh\n"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if got := GrokBin(); got != grokHomeBin {
+		t.Fatalf("with ~/.grok/bin/grok, GrokBin() = %q, want %q", got, grokHomeBin)
+	}
+
+	if err := os.WriteFile(filepath.Join(pathDir, "grok"), []byte("#!/bin/sh\n"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if got := GrokBin(); got != "grok" {
+		t.Fatalf("with grok on PATH, GrokBin() = %q, want %q", got, "grok")
+	}
+
+	t.Setenv("SHIORI_CURSOR_BIN", "/custom/cursor-override")
+	if got := GrokBin(); got != "/custom/cursor-override" {
+		t.Fatalf("with SHIORI_CURSOR_BIN, GrokBin() = %q", got)
+	}
+	t.Setenv("SHIORI_GROK_BIN", "/custom/grok-override")
+	if got := GrokBin(); got != "/custom/grok-override" {
+		t.Fatalf("SHIORI_GROK_BIN must take precedence over SHIORI_CURSOR_BIN: got %q", got)
 	}
 }
 

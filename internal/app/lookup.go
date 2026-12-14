@@ -73,7 +73,7 @@ func (l *Lookup) Models(ctx context.Context, refresh bool) (ModelsResult, error)
 	wg.Add(3)
 	go func() { defer wg.Done(); codex, codexErr = lookupCodex(ctx) }()
 	go func() { defer wg.Done(); pi, piErr = lookupCommand(ctx, envOr("SHIORI_PI_BIN", "pi"), "--list-models") }()
-	go func() { defer wg.Done(); cursor, cursorErr = lookupCommand(ctx, provider.CursorBin(), "models") }()
+	go func() { defer wg.Done(); cursor, cursorErr = lookupCommand(ctx, provider.GrokBin(), "models") }()
 	if !agyDisabled {
 		wg.Add(1)
 		go func() { defer wg.Done(); agy, agyErr = lookupCommand(ctx, agyBin(), "models") }()
@@ -81,6 +81,10 @@ func (l *Lookup) Models(ctx context.Context, refresh bool) (ModelsResult, error)
 	wg.Wait()
 	if ctx.Err() != nil {
 		return ModelsResult{}, ctx.Err()
+	}
+	if cursorErr == nil && strings.Contains(string(cursor), "You are not authenticated.") {
+		cursor = nil
+		cursorErr = errors.New("Grok Build is not authenticated; run `grok login`")
 	}
 	if !agyDisabled && agyErr != nil && piErr != nil && cursorErr != nil && len(codex) == 0 {
 		return ModelsResult{}, ErrUnavailable
@@ -544,7 +548,26 @@ func parseCursor(data []byte) []ModelOption {
 	seen := map[string]bool{}
 	sc := bufio.NewScanner(strings.NewReader(string(data)))
 	for sc.Scan() {
-		line := strings.TrimSpace(sc.Text())
+		line := strings.Trim(sc.Text(), " \t\r\n\u200b")
+		if line == "" {
+			continue
+		}
+		// Unified grok models output lists "- <id>" and "* <id> (default)".
+		if strings.HasPrefix(line, "- ") || strings.HasPrefix(line, "* ") {
+			rest := strings.Trim(line[2:], " \t\r\n\u200b")
+			fields := strings.Fields(rest)
+			if len(fields) == 0 {
+				continue
+			}
+			id := fields[0]
+			if !domain.ValidModel(&id) || seen[id] {
+				continue
+			}
+			seen[id] = true
+			out = append(out, ModelOption{ID: id, Label: rest})
+			continue
+		}
+		// Legacy cursor-agent models output uses "<id> - <label>".
 		id, label, ok := strings.Cut(line, " - ")
 		if !ok {
 			continue

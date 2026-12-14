@@ -163,7 +163,7 @@ end
 		"SHIORI_AGY_BIN=" + fakeAgy,
 		"SHIORI_DISABLED_PROVIDERS=",
 		"SHIORI_CODEX_BIN=/bin/false", "SHIORI_PI_BIN=/bin/false",
-		"SHIORI_CLAUDE_BIN=/bin/false", "SHIORI_CURSOR_BIN=/bin/false", "SHIORI_QUOTA_BIN=/bin/false",
+		"SHIORI_CLAUDE_BIN=/bin/false", "SHIORI_GROK_BIN=/bin/false", "SHIORI_CURSOR_BIN=/bin/false", "SHIORI_QUOTA_BIN=/bin/false",
 		"PATH=" + strings.Join([]string{filepath.Dir(rubyPath), "/bin", "/usr/bin"}, string(os.PathListSeparator)),
 	}
 

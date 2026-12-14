@@ -79,7 +79,17 @@ func TestClassifyErrorAllKindsAndProviders(t *testing.T) {
 			wantKind: domain.ErrorKindUsageLimit,
 		},
 		{
-			name: "cursor auth required",
+			name: "grok auth required",
+			in: ClassifyInput{
+				Provider: "cursor",
+				ExitCode: 1,
+				Stderr:   "Error: Not signed in. Run `grok login` to authenticate (or `grok login --device-code` if no browser is available).",
+			},
+			wantKind:   domain.ErrorKindAuth,
+			wantMsgSub: "Not signed in",
+		},
+		{
+			name: "legacy cursor auth required",
 			in: ClassifyInput{
 				Provider: "cursor",
 				ExitCode: 1,
@@ -214,29 +224,46 @@ func TestClassifyErrorAllKindsAndProviders(t *testing.T) {
 }
 
 func TestCursorDaemonAuthHint(t *testing.T) {
-	stderr := "Authentication required. Please run 'agent login' first, or set CURSOR_API_KEY"
-	t.Run("foreground", func(t *testing.T) {
-		t.Setenv("SHIORI_DAEMON", "")
-		got := ClassifyError(ClassifyInput{Provider: "cursor", ExitCode: 1, Stderr: stderr})
-		if got.Kind != domain.ErrorKindAuth {
-			t.Fatalf("kind = %s", got.Kind)
-		}
-		if strings.Contains(got.Message, "does not inherit your shell environment") {
-			t.Fatalf("foreground message included the daemon hint: %s", got.Message)
-		}
-	})
-	t.Run("daemon", func(t *testing.T) {
-		t.Setenv("SHIORI_DAEMON", "1")
-		got := ClassifyError(ClassifyInput{Provider: "cursor", ExitCode: 1, Stderr: stderr})
-		if got.Kind != domain.ErrorKindAuth {
-			t.Fatalf("kind = %s", got.Kind)
-		}
-		for _, needle := range []string{"agent login", "does not inherit your shell environment", "providerEnvFile", "LaunchAgent plist", stderr} {
-			if !strings.Contains(got.Message, needle) {
-				t.Fatalf("message missing %q: %s", needle, got.Message)
+	for _, stderr := range []string{
+		"Error: Not signed in. Run `grok login` to authenticate (or `grok login --device-code` if no browser is available).",
+		"Authentication required. Please run 'agent login' first, or set CURSOR_API_KEY",
+	} {
+		t.Run("foreground/"+stderr[:12], func(t *testing.T) {
+			t.Setenv("SHIORI_DAEMON", "")
+			got := ClassifyError(ClassifyInput{Provider: "cursor", ExitCode: 1, Stderr: stderr})
+			if got.Kind != domain.ErrorKindAuth {
+				t.Fatalf("kind = %s", got.Kind)
 			}
+			if strings.Contains(got.Message, "does not inherit your shell environment") {
+				t.Fatalf("foreground message included the daemon hint: %s", got.Message)
+			}
+		})
+		t.Run("daemon/"+stderr[:12], func(t *testing.T) {
+			t.Setenv("SHIORI_DAEMON", "1")
+			got := ClassifyError(ClassifyInput{Provider: "cursor", ExitCode: 1, Stderr: stderr})
+			if got.Kind != domain.ErrorKindAuth {
+				t.Fatalf("kind = %s", got.Kind)
+			}
+			for _, needle := range []string{"grok login", "XAI_API_KEY", "does not inherit your shell environment", "providerEnvFile", "LaunchAgent plist", stderr} {
+				if !strings.Contains(got.Message, needle) {
+					t.Fatalf("message missing %q: %s", needle, got.Message)
+				}
+			}
+		})
+	}
+}
+
+func TestCursorMissingSessionHint(t *testing.T) {
+	stderr := "Error: No session found with ID: 00000000-0000-4000-8000-000000000001. Sessions saved to the session registry weren't searched: no live xAI login is stored here; run `grok login` to search them."
+	got := ClassifyError(ClassifyInput{Provider: "cursor", ExitCode: 1, Stderr: stderr})
+	if got.Kind != domain.ErrorKindProviderError {
+		t.Fatalf("Kind = %q, want provider_error (got=%+v)", got.Kind, got)
+	}
+	for _, needle := range []string{stderr, "legacy `cursor-agent` sessions cannot be resumed", "history is preserved", "handoff"} {
+		if !strings.Contains(got.Message, needle) {
+			t.Fatalf("message missing %q: %s", needle, got.Message)
 		}
-	})
+	}
 }
 
 func containsSub(s, sub string) bool {

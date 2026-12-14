@@ -19,7 +19,7 @@ func TestDoctorJSONLocal(t *testing.T) {
 	t.Setenv("SHIORI_STATE_DIR", filepath.Join(dir, "state"))
 	t.Setenv("HOME", dir)
 	t.Setenv("PATH", dir)
-	for _, key := range []string{"SHIORI_CODEX_BIN", "SHIORI_CURSOR_BIN", "SHIORI_PI_BIN", "SHIORI_AGY_BIN", "SHIORI_CLAUDE_BIN"} {
+	for _, key := range []string{"SHIORI_CODEX_BIN", "SHIORI_GROK_BIN", "SHIORI_CURSOR_BIN", "SHIORI_PI_BIN", "SHIORI_AGY_BIN", "SHIORI_CLAUDE_BIN"} {
 		t.Setenv(key, "")
 	}
 	t.Setenv("SHIORI_AGY_BIN", filepath.Join(dir, "missing"))

@@ -147,7 +147,7 @@ func projectSkillRelDirs(provider string) []string {
 	case "claude":
 		return []string{filepath.Join(".claude", "skills"), filepath.Join(".agents", "skills")}
 	case "cursor":
-		return []string{filepath.Join(".cursor", "skills"), filepath.Join(".claude", "skills"), filepath.Join(".agents", "skills")}
+		return []string{filepath.Join(".grok", "skills"), filepath.Join(".cursor", "skills"), filepath.Join(".claude", "skills"), filepath.Join(".agents", "skills")}
 	case "agy":
 		return []string{filepath.Join(".gemini", "skills"), filepath.Join(".agents", "skills")}
 	default:
@@ -173,6 +173,11 @@ func userSkillDirs(provider, home, codexHome string) []string {
 			dirs = append(dirs, filepath.Join(home, ".claude", "skills"))
 		}
 	case "cursor":
+		if grokHome := strings.TrimSpace(os.Getenv("GROK_HOME")); grokHome != "" {
+			dirs = append(dirs, filepath.Join(grokHome, "skills"))
+		} else if home != "" {
+			dirs = append(dirs, filepath.Join(home, ".grok", "skills"))
+		}
 		if home != "" {
 			dirs = append(dirs, filepath.Join(home, ".cursor", "skills"), filepath.Join(home, ".claude", "skills"))
 		}
