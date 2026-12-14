@@ -8,7 +8,27 @@ import (
 	"os/exec"
 	"syscall"
 	"testing"
+	"time"
 )
+
+func TestDarwinGroupExitDuringCleanup(t *testing.T) {
+	cmd := exec.Command("/bin/sleep", "10")
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = cmd.Process.Kill(); _ = cmd.Wait() }()
+	pgid := cmd.Process.Pid
+	if live, err := groupHasLiveMembers(pgid); err != nil || !live {
+		t.Fatalf("expected a persistent member, live=%v err=%v", live, err)
+	}
+
+	timer := time.AfterFunc(20*time.Millisecond, func() { _ = cmd.Process.Kill() })
+	defer timer.Stop()
+	if live, err := groupHasLiveMembers(pgid); err != nil || live {
+		t.Fatalf("expected the last member to exit during cleanup, live=%v err=%v", live, err)
+	}
+}
 
 func TestIdentifyDarwin(t *testing.T) {
 	got, err := Identify(os.Getpid())
