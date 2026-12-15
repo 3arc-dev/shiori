@@ -11,7 +11,7 @@ func TestJudgeSettingsDefaultsAndPresets(t *testing.T) {
 	if err := json.Unmarshal([]byte(`{}`), &s); err != nil {
 		t.Fatal(err)
 	}
-	if s.Enabled || s.TimeoutSeconds != 5 || s.MinConfidence != .95 || s.Preset != "custom" {
+	if s.Enabled || s.TimeoutSeconds != 30 || s.MinConfidence != .95 || s.Preset != "custom" {
 		t.Fatalf("defaults: %+v", s)
 	}
 	for _, tc := range []struct{ preset, url string }{{"opencodeGo", JudgeOpenCodeGoURL}, {"openRouter", JudgeOpenRouterURL}} {
@@ -107,5 +107,41 @@ func TestJudgeRecordsBindings(t *testing.T) {
 	s.Evidence[0].ExecutableSHA256 = "bad"
 	if s.Validate() == nil {
 		t.Fatal("bad digest accepted")
+	}
+}
+
+func TestJudgeSessionSettings(t *testing.T) {
+	var s JudgeSettings
+	if err := json.Unmarshal([]byte(`{
+		"preset":"session","provider":"codex","consentProvider":"codex","model":"example",
+		"effort":"low","prompt":"Global","exclusions":["global"],
+		"projects":{"p":{"enabled":true,"prompt":"Local","exclusions":[]}}
+	}`), &s); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.Effective("p")
+	if err != nil || !got.Enabled || got.Provider != "codex" || got.ConsentProvider != "codex" ||
+		got.Model != "example" || got.Effort != "low" || got.Prompt != "Global\n\nLocal" ||
+		len(got.Exclusions) != 0 || got.TimeoutSeconds != 30 {
+		t.Fatalf("session override: %+v, %v", got, err)
+	}
+	if s.Enabled || s.Prompt != "Global" || len(s.Exclusions) != 1 {
+		t.Fatal("project override changed global settings")
+	}
+	for _, change := range []func(*JudgeSettings){
+		func(v *JudgeSettings) { v.Provider, v.ConsentProvider = "", "" },
+		func(v *JudgeSettings) { v.Provider, v.ConsentProvider = "unknown", "unknown" },
+		func(v *JudgeSettings) { v.ConsentProvider = "claude" },
+		func(v *JudgeSettings) { v.ConsentProvider = "" },
+		func(v *JudgeSettings) { v.Model = "" },
+		func(v *JudgeSettings) { v.Model = "--option" },
+		func(v *JudgeSettings) { v.Effort = "invalid" },
+		func(v *JudgeSettings) { v.BaseURL = JudgeOpenRouterURL },
+	} {
+		v := s
+		change(&v)
+		if v.Validate() == nil {
+			t.Fatalf("accepted invalid project-enabled session: %+v", v)
+		}
 	}
 }

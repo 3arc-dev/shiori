@@ -33,6 +33,10 @@ func ResolveJudgeProject(projects []domain.Project, cwd string, additional []str
 	for _, p := range projects {
 		root, err := canonical(p.Cwd)
 		if err != nil {
+			// An unrelated deleted worktree cannot match the live request.
+			if os.IsNotExist(err) {
+				continue
+			}
 			return domain.Project{}, errors.New("invalid project directory")
 		}
 		roots[root] = append(roots[root], p)

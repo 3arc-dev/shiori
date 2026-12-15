@@ -22,16 +22,20 @@ const (
 
 // JudgeSettings contains only public configuration, never credential references.
 type JudgeSettings struct {
-	Enabled        bool                            `json:"enabled"`
-	Preset         string                          `json:"preset"`
-	BaseURL        string                          `json:"baseURL"`
-	Model          string                          `json:"model"`
-	TimeoutSeconds int                             `json:"timeoutSeconds"`
-	MinConfidence  float64                         `json:"minConfidence"`
-	Exclusions     []string                        `json:"exclusions,omitempty"`
-	Projects       map[string]JudgeProjectOverride `json:"projects,omitempty"`
-	Candidates     []JudgeCandidate                `json:"candidates,omitempty"`
-	Evidence       []JudgeEvidence                 `json:"evidence,omitempty"`
+	Enabled         bool                            `json:"enabled"`
+	Preset          string                          `json:"preset"`
+	BaseURL         string                          `json:"baseURL"`
+	Model           string                          `json:"model"`
+	Provider        string                          `json:"provider,omitempty"`
+	Effort          string                          `json:"effort,omitempty"`
+	Prompt          string                          `json:"prompt,omitempty"`
+	ConsentProvider string                          `json:"consentProvider,omitempty"`
+	TimeoutSeconds  int                             `json:"timeoutSeconds"`
+	MinConfidence   float64                         `json:"minConfidence"`
+	Exclusions      []string                        `json:"exclusions,omitempty"`
+	Projects        map[string]JudgeProjectOverride `json:"projects,omitempty"`
+	Candidates      []JudgeCandidate                `json:"candidates,omitempty"`
+	Evidence        []JudgeEvidence                 `json:"evidence,omitempty"`
 }
 
 // JudgeProjectOverride uses pointers to distinguish absent fields from zero values.
@@ -40,6 +44,7 @@ type JudgeProjectOverride struct {
 	Preset         *string   `json:"preset,omitempty"`
 	BaseURL        *string   `json:"baseURL,omitempty"`
 	Model          *string   `json:"model,omitempty"`
+	Prompt         *string   `json:"prompt,omitempty"`
 	TimeoutSeconds *int      `json:"timeoutSeconds,omitempty"`
 	MinConfidence  *float64  `json:"minConfidence,omitempty"`
 	Exclusions     *[]string `json:"exclusions,omitempty"`
@@ -107,7 +112,7 @@ func (e *JudgeEvidence) UnmarshalJSON(data []byte) error {
 }
 
 func DefaultJudgeSettings() JudgeSettings {
-	return JudgeSettings{Preset: "custom", TimeoutSeconds: 5, MinConfidence: 0.95}
+	return JudgeSettings{Preset: "custom", TimeoutSeconds: 30, MinConfidence: 0.95}
 }
 
 func judgeJSONUnique(data []byte) error {
@@ -162,7 +167,7 @@ func (s *JudgeSettings) UnmarshalJSON(data []byte) error {
 	if judgeJSONUnique(data) != nil || json.Unmarshal(data, &fields) != nil || fields == nil {
 		return errors.New("invalid judge settings")
 	}
-	allowed := map[string]bool{"enabled": true, "preset": true, "baseURL": true, "model": true, "timeoutSeconds": true, "minConfidence": true, "exclusions": true, "projects": true, "candidates": true, "evidence": true}
+	allowed := map[string]bool{"enabled": true, "preset": true, "baseURL": true, "model": true, "prompt": true, "timeoutSeconds": true, "minConfidence": true, "exclusions": true, "provider": true, "effort": true, "consentProvider": true, "projects": true, "candidates": true, "evidence": true}
 	for key, value := range fields {
 		if !allowed[key] || bytes.Equal(bytes.TrimSpace(value), []byte("null")) {
 			return errors.New("invalid judge settings field")
@@ -189,7 +194,7 @@ func (o *JudgeProjectOverride) UnmarshalJSON(data []byte) error {
 	if err := json.Unmarshal(data, &fields); err != nil || fields == nil {
 		return errors.New("invalid judge project override")
 	}
-	allowed := map[string]bool{"enabled": true, "preset": true, "baseURL": true, "model": true, "timeoutSeconds": true, "minConfidence": true, "exclusions": true}
+	allowed := map[string]bool{"enabled": true, "preset": true, "baseURL": true, "model": true, "prompt": true, "timeoutSeconds": true, "minConfidence": true, "exclusions": true}
 	for k, v := range fields {
 		if !allowed[k] {
 			return errors.New("invalid judge project override")
@@ -211,6 +216,11 @@ func (o *JudgeProjectOverride) UnmarshalJSON(data []byte) error {
 func judgeDestination(preset, base string) (string, string, error) {
 	var expected string
 	switch preset {
+	case "session":
+		if base != "" {
+			return "", "", errors.New("session judge cannot use an endpoint")
+		}
+		return preset, base, nil
 	case "custom":
 	case "opencodeGo":
 		expected = JudgeOpenCodeGoURL
@@ -262,7 +272,20 @@ func (s *JudgeSettings) Validate() error {
 	if err != nil {
 		return err
 	}
-	if s.Enabled && (s.BaseURL == "" || !validJudgeString(s.Model, 256)) {
+	if s.Preset == "session" {
+		if s.Provider != "" && !domain.ValidProvider(s.Provider) || s.ConsentProvider != "" && !domain.ValidProvider(s.ConsentProvider) {
+			return errors.New("invalid judge provider")
+		}
+		if s.Model != "" && !domain.ValidModel(&s.Model) || s.Effort != "" && !domain.ValidEffort(s.Effort) {
+			return errors.New("invalid judge model or effort")
+		}
+		if s.Enabled && s.Provider != "codex" && s.Provider != "claude" && s.Provider != "pi" {
+			return errors.New("provider does not support tool-free approval review")
+		}
+		if s.Enabled && (s.Model == "" || s.ConsentProvider != s.Provider) {
+			return errors.New("enabled session judge requires provider, model and provider consent")
+		}
+	} else if s.Enabled && (s.BaseURL == "" || s.Model == "") {
 		return errors.New("enabled judge requires endpoint and model")
 	}
 	if s.Model != "" && !validJudgeString(s.Model, 256) {
@@ -330,6 +353,12 @@ func (s JudgeSettings) effective(projectID string) (JudgeSettings, error) {
 	}
 	if o.BaseURL != nil {
 		s.BaseURL = *o.BaseURL
+	}
+	if o.Prompt != nil && *o.Prompt != "" {
+		if s.Prompt != "" {
+			s.Prompt += "\n\n"
+		}
+		s.Prompt += *o.Prompt
 	}
 	if o.Model != nil {
 		s.Model = *o.Model

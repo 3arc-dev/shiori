@@ -22,9 +22,10 @@ type Input struct {
 	Paths              []string
 }
 type Result struct {
-	Allow     bool
-	Reason    string
-	LatencyMS int64
+	Allow     bool   `json:"allow"`
+	Summary   string `json:"summary"`
+	Reason    string `json:"reason"`
+	LatencyMS int64  `json:"durationMs"`
 }
 
 var admitted = make(chan struct{}, 6)
