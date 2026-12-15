@@ -40,6 +40,7 @@ type subagentMemo struct {
 }
 
 type Tx struct {
+	threadPinSet map[string]bool
 	subagentMemo *subagentMemo
 	store        *Store
 	history      map[string]historyThread
@@ -308,6 +309,7 @@ func (s *Store) transaction(write bool, operation func(*Tx) error) error {
 			if err == nil && tx.damaged == nil && len(tx.Diagnostics) == 0 {
 				tx.writable = false
 				tx.subagentMemo = nil
+				tx.threadPinSet = nil
 				if snap, snapErr := s.captureSnapshot(); snapErr == nil {
 					s.cached, s.snap = tx, snap
 				} else {
@@ -885,8 +887,23 @@ func archiveExpired(t domain.Thread, now time.Time, days float64) bool {
 	return err == nil && now.Sub(date).Hours()/24 >= days
 }
 
-// For each project (grouped by cwd), keep its five most recent sessions and
-// anything updated within 24 hours. Archive the remaining threads.
+func (tx *Tx) threadPins() (map[string]bool, error) {
+	if tx.threadPinSet == nil {
+		var ids []string
+		err := readJSON(filepath.Join(tx.store.root, "local", "pinned-threads.json"), &ids, true)
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return nil, fmt.Errorf("could not read pinned threads: %w", err)
+		}
+		tx.threadPinSet = make(map[string]bool, len(ids))
+		for _, id := range ids {
+			tx.threadPinSet[id] = true
+		}
+	}
+	return tx.threadPinSet, nil
+}
+
+// For each project (grouped by cwd), keep pinned sessions, the five newest
+// unpinned sessions, and anything updated within 24 hours. Archive the remaining threads.
 const (
 	AutoArchiveKeep  = 5
 	AutoArchiveHours = 24 * time.Hour
@@ -897,11 +914,15 @@ func (tx *Tx) AutoArchive(now time.Time) error {
 	if err != nil {
 		return err
 	}
+	pins, err := tx.threadPins()
+	if err != nil {
+		return err
+	}
 	// List sorts by descending UpdatedAt, so the first threads in each cwd group are the newest.
 	seen := map[string]int{}
 	var failures []error
 	for _, t := range threads {
-		if t.Running() || t.ReadOnly || domain.StringValue(t.ArchivedAt) != nil || len(t.QueuedMessages) > 0 {
+		if pins[t.ID] || t.Running() || t.ReadOnly || domain.StringValue(t.ArchivedAt) != nil || len(t.QueuedMessages) > 0 {
 			continue
 		}
 		if seen[t.Cwd] < AutoArchiveKeep {
@@ -953,6 +974,13 @@ func (tx *Tx) SetArchive(id string, archive bool, now time.Time) error {
 	}
 	item := change{Kind: "unarchive"}
 	if archive {
+		pins, err := tx.threadPins()
+		if err != nil {
+			return err
+		}
+		if pins[id] {
+			return domain.ErrConflict
+		}
 		item = change{Kind: "archive", Value: &at}
 	}
 	if h.thread.ID != "" {

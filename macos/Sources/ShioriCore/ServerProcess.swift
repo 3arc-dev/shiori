@@ -182,7 +182,7 @@ public final class ServerProcess: @unchecked Sendable {
         return ServerLaunchInfo(socketFD: uiFD)
     }
 
-    private static func stateRoot() throws -> String {
+    public static func stateRoot() throws -> String {
         let env = ProcessInfo.processInfo.environment
         let home = FileManager.default.homeDirectoryForCurrentUser.path
         if let root = env["SHIORI_STATE_DIR"], !root.isEmpty {

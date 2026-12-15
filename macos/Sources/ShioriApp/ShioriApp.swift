@@ -159,20 +159,15 @@ struct ShioriApp: App {
                     || !(store.selectedThread?.status.isActive ?? false) || (store.selectedThread?.readOnly ?? false))
 
                 Button(UIString.archive.text(language)) {
-                    if let current = store.selectedThread, current.id == store.selectedThreadId,
-                       !current.readOnly, !current.status.isActive, !current.isArchived {
+                    if let current = store.selectedThread, current.id == store.selectedThreadId {
                         store.archiveThread(current)
                     }
                 }
                 .keyboardShortcut(.delete, modifiers: [.command])
                 .disabled(
                     store.showsSettings
-                        || store.selectedThread == nil
                         || store.selectedThread?.id != store.selectedThreadId
-                        || store.isSending
-                        || (store.selectedThread?.readOnly ?? false)
-                        || (store.selectedThread?.status.isActive ?? false)
-                        || (store.selectedThread?.isArchived ?? false)
+                        || store.selectedThread.map(store.canArchive) != true
                 )
             }
         }

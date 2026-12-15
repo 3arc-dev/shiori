@@ -12,7 +12,7 @@ The directory contains:
 - `local/` for machine identity, projects, drafts, config, local handoff transcripts, and runtime records.
 - `events/` for completion records and, when remote access is active, the remote operation audit log.
 
-The app automatically archives inactive sessions according to recency and project. Expired archives and manually deleted sessions get a deletion marker. They disappear from normal queries, and prior data can remain in the append-only history. Treat the state directory and backups as sensitive.
+The app automatically archives inactive sessions according to recency and project. Pinning a session in the Mac sidebar keeps it out of automatic and manual archives on that Mac until you unpin it. Pins are stored in `local/pinned-threads.json` and do not sync to other machines. Expired archives and manually deleted sessions get a deletion marker. They disappear from normal queries, and prior data can remain in the append-only history. Treat the state directory and backups as sensitive.
 
 The core communicates with the Mac app over Unix sockets for the same operating-system user. A standalone `shiori serve` serves read-only methods on a local socket. Local processes running as the same user can have access to Shiori state or approvals. The local MCP session reader can read across projects within that state directory.
 

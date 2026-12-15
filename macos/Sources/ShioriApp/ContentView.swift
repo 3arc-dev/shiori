@@ -913,7 +913,7 @@ struct ContentView: View {
                 }
                 sidebarThreadRow(
                     family.thread, children: family.children, childrenCollapsed: !isExpanded,
-                    canPin: groupId != nil, isPinned: isPinned
+                    canPin: groupId != nil
                 )
                 if isPinned {
                     if let reorderGroupId {
@@ -1002,8 +1002,9 @@ struct ContentView: View {
 
     private func sidebarThreadRow(
         _ thread: ThreadItem, children: [ThreadItem] = [], childrenCollapsed: Bool = false,
-        isChild: Bool = false, canPin: Bool = false, isPinned: Bool = false
+        isChild: Bool = false, canPin: Bool = false
     ) -> some View {
+        let isPinned = store.pinnedThreadIds.contains(thread.id)
         let isSelected = (store.selectedThreadId == thread.id)
         let isRunning = (thread.status == .running)
         let isUnread = store.isThreadUnread(thread)
@@ -1120,7 +1121,7 @@ struct ContentView: View {
         .accessibilityAddTraits(isSelected ? .isSelected : [])
         .help(sidebarThreadHelpText(thread))
         .contextMenu {
-            if canPin {
+            if canPin || isPinned {
                 Button {
                     withAnimation(.easeInOut(duration: 0.15)) {
                         store.toggleThreadPin(thread.id)
@@ -1154,7 +1155,7 @@ struct ContentView: View {
                 Button(String(format: UIString.archiveDeletes.text(language), ThreadItem.archiveRetentionDays().formatted())) {
                     store.archiveThread(thread)
                 }
-                .disabled(thread.status.isActive)
+                .disabled(!store.canArchive(thread))
             }
         }
     }
@@ -1797,7 +1798,7 @@ struct ContentView: View {
                         Button(UIString.archiveTitle.text(language)) {
                             store.archiveThread(thread)
                         }
-                        .disabled(thread.status.isActive || store.isSending)
+                        .disabled(!store.canArchive(thread) || store.isSending)
                     }
                 } label: {
                     Label(UIString.threadActions.text(language), systemImage: "ellipsis.circle")
