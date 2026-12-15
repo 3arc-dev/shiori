@@ -1,6 +1,7 @@
 package state
 
 import (
+	"regexp"
 	"strings"
 	"time"
 
@@ -282,6 +283,8 @@ func normalizeThreadTitle(title string) string {
 	return domain.ShortName(titleWhitespaceReplacer.Replace(title))
 }
 
+var leadingSkills = regexp.MustCompile(`^((/skill:|/|\$)[a-zA-Z0-9][a-zA-Z0-9_-]*[\s\p{Zs}]+)+`)
+
 func draftAutoTitle(draft *domain.Draft) string {
 	if draft == nil {
 		return domain.UntitledDraftTitle
@@ -290,7 +293,7 @@ func draftAutoTitle(draft *domain.Draft) string {
 	if prompt == "" && len(draft.Attachments) > 0 {
 		return "Image"
 	}
-	return domain.Title(prompt)
+	return domain.Title(leadingSkills.ReplaceAllString(strings.TrimSpace(prompt), ""))
 }
 
 // isUntitledDraftTitle also recognizes the default title stored by earlier versions.

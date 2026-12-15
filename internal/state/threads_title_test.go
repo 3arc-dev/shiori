@@ -148,3 +148,18 @@ func TestSetTitleAllowedWhileRunning(t *testing.T) {
 		}
 	})
 }
+
+func TestDraftAutoTitleSkipsLeadingSkills(t *testing.T) {
+	for prompt, want := range map[string]string{
+		" /review Check the diff":             "Check the diff",
+		"$u1tnk-review\nCheck the diff\nMore": "Check the diff",
+		"/skill:review /test Check":           "Check",
+		"/review":                             "/review",
+		"Run /review":                         "Run /review",
+		"/tmp/file Check":                     "/tmp/file Check",
+	} {
+		if got := draftAutoTitle(&domain.Draft{Prompt: prompt}); got != want {
+			t.Errorf("draftAutoTitle(%q) = %q, want %q", prompt, got, want)
+		}
+	}
+}
