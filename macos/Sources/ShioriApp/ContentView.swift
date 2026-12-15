@@ -2324,13 +2324,13 @@ struct ContentView: View {
                     .disabled(store.isSending)
 
                     Button {
-                        insertSkillTrigger(for: activeProvider, in: displayedPrompt)
+                        insertSkillTrigger(in: displayedPrompt)
                     } label: {
                         Label(UIString.insertSkill.text(language), systemImage: "sparkles")
                             .labelStyle(.iconOnly)
                     }
                     .buttonStyle(.borderless)
-                    .help(String(format: UIString.insertSkillHelp.text(language), activeProvider == .codex ? "$ or /" : "/"))
+                    .help(String(format: UIString.insertSkillHelp.text(language), "/"))
                     .disabled(store.isSending)
 
                     Picker(UIString.permissionMode.text(language), selection: Binding(
@@ -2479,9 +2479,8 @@ struct ContentView: View {
         store.focusPromptTrigger += 1
     }
 
-    private func insertSkillTrigger(for provider: ProviderKind, in prompt: String) {
+    private func insertSkillTrigger(in prompt: String) {
         store.loadSkillsForCurrentEditor()
-        let trigger = String(skillTriggerCharacter(for: provider))
         let ns = prompt as NSString
         let loc = max(0, min(promptCursorUTF16, ns.length))
         var prefix = ""
@@ -2491,7 +2490,7 @@ struct ContentView: View {
                 prefix = " "
             }
         }
-        let insertion = prefix + trigger
+        let insertion = prefix + "/"
         let updated = ns.replacingCharacters(in: NSRange(location: loc, length: 0), with: insertion)
         let nextCursor = loc + (insertion as NSString).length
         dismissedSkillRange = nil

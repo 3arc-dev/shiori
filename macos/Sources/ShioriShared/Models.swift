@@ -1902,18 +1902,12 @@ public struct SkillTriggerMatch: Equatable, Sendable {
     }
 }
 
-/// Returns the provider's native syntax for invoking a skill.
+/// Returns the skill text shown in the composer.
 public func skillInvocationText(name: String, provider: ProviderKind) -> String {
     switch provider {
-    case .codex: "$\(name)"
     case .pi: "/skill:\(name)"
-    case .claude, .cursor, .agy: "/\(name)"
+    case .codex, .claude, .cursor, .agy: "/\(name)"
     }
-}
-
-/// Returns the default trigger to insert when the skills toolbar button is pressed.
-public func skillTriggerCharacter(for provider: ProviderKind) -> Character {
-    provider == .codex ? "$" : "/"
 }
 
 /// Finds the skill trigger before the cursor ("/", or "$" for Codex).
