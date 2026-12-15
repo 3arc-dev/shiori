@@ -192,6 +192,8 @@ func TestTimeoutAuthAndQueue(t *testing.T) {
 	if r.Allow || time.Since(start) > 2*time.Second {
 		t.Fatalf("auth timeout: %+v", r)
 	}
+	// A timed-out credential callback releases its slot asynchronously.
+	waitForIdlePool(t)
 	gate := make(chan struct{})
 	var once sync.Once
 	release := func() { once.Do(func() { close(gate) }) }
@@ -236,7 +238,12 @@ func TestTimeoutAuthAndQueue(t *testing.T) {
 		}
 	}
 	release()
-	deadline = time.Now().Add(3 * time.Second)
+	waitForIdlePool(t)
+}
+
+func waitForIdlePool(t *testing.T) {
+	t.Helper()
+	deadline := time.Now().Add(3 * time.Second)
 	for len(admitted) != 0 && time.Now().Before(deadline) {
 		time.Sleep(time.Millisecond)
 	}
