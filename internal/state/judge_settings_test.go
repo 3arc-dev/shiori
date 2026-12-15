@@ -16,7 +16,7 @@ func TestResolveJudgeProjectRequiresUniqueRegisteredWorktrees(t *testing.T) {
 		t.Fatal(err)
 	}
 	dirs := []string{other}
-	projects := []domain.Project{{ID: "one", Cwd: root, AdditionalDirs: &dirs}, {ID: "two", Cwd: other}}
+	projects := []domain.Project{{ID: "removed", Cwd: filepath.Join(root, "missing")}, {ID: "one", Cwd: root, AdditionalDirs: &dirs}, {ID: "two", Cwd: other}}
 	p, err := ResolveJudgeProject(projects, alias, []string{other})
 	if err != nil || p.ID != "one" {
 		t.Fatalf("match: %v %v", p, err)

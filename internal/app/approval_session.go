@@ -1,0 +1,204 @@
+package app
+
+import (
+	"context"
+	"os/exec"
+	"regexp"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/3arc-dev/shiori/internal/domain"
+	"github.com/3arc-dev/shiori/internal/judge"
+	"github.com/3arc-dev/shiori/internal/state"
+	"mvdan.cc/sh/v3/expand"
+	"mvdan.cc/sh/v3/syntax"
+)
+
+var sensitiveApproval = regexp.MustCompile(`(?i)(\.ssh/|\.aws/|\.gnupg/|\.netrc\b|\.env\b|/auth\.json|/credentials\b|private key|authorization:|password[ =]|api[_-]?key[ =]|token[ =]|github_pat_|gh[pousr]_|sk-[a-zA-Z0-9]{16}|://[^/ ]+@)`)
+
+// The preview and live paths share local checks. A non-empty reason ends
+// evaluation locally, including when model access has not been granted.
+func sessionChecks(r GuardRequest, s state.JudgeSettings) (verifiedPush bool, stop judge.Result) {
+	if excludedCommand(s.Exclusions, r.Command, r.Cwd, r.AdditionalDirs) {
+		return false, judge.Result{Summary: "The command or its working directory matches an exclusion.", Reason: "An exclusion requires manual approval."}
+	}
+	if sensitiveApproval.MatchString(r.Command) {
+		return false, judge.Result{Summary: "The command may reference confidential data.", Reason: "Not sent to the review provider."}
+	}
+	var calls [][]string
+	if !everyApprovalCall(r.Command, func(_ string, call *syntax.CallExpr) bool {
+		args, err := expand.Fields(nil, call.Args...)
+		if err != nil || len(args) == 0 {
+			return false
+		}
+		calls = append(calls, args)
+		return true
+	}) {
+		return false, judge.Result{Reason: "Dynamic arguments, redirection or unsupported shell syntax require manual review."}
+	}
+	for _, args := range calls {
+		if len(args) >= 3 && args[0] == "gh" && args[1] == "pr" && args[2] == "merge" {
+			return false, judge.Result{Summary: "Merges a pull request.", Reason: "Merging requires manual approval."}
+		}
+		for i, arg := range args {
+			switch arg {
+			case "push", "git-push":
+				if len(calls) != 1 || !verifiedBranchPush(r, args) {
+					return false, judge.Result{Summary: "This operation may publish Git changes.", Reason: "Only an explicit, same-name push to this thread's new PR branch on origin can be approved automatically."}
+				}
+				verifiedPush = true
+			case "sudo", "doas", "eval", "exec", "sh", "bash", "zsh", "/bin/sh", "/bin/bash", "/bin/zsh":
+				if arg == "exec" && i > 0 && (args[i-1] == "mise" || args[i-1] == "bundle") {
+					continue
+				}
+				return false, judge.Result{Reason: "Privilege changes and nested execution need manual review."}
+			}
+		}
+	}
+	return verifiedPush, stop
+}
+
+// Use local Git metadata only. A name prefix alone does not establish that
+// the current thread created the branch. Never contact a remote for a review.
+func verifiedBranchPush(r GuardRequest, args []string) bool {
+	if len(args) < 4 || args[0] != "git" || args[1] != "push" || r.ProjectID == "" {
+		return false
+	}
+	args = args[2:]
+	if args[0] == "-u" || args[0] == "--set-upstream" {
+		args = args[1:]
+	}
+	if len(args) != 2 || args[0] != "origin" {
+		return false
+	}
+	ref, dest, ok := strings.Cut(args[1], ":")
+	branch := strings.TrimPrefix(ref, "refs/heads/")
+	if !ok || ref != dest || branch == "" || ref == branch || strings.EqualFold(branch, "main") || strings.EqualFold(branch, "master") {
+		return false
+	}
+	created, err := time.Parse(time.RFC3339Nano, r.ThreadCreated)
+	if err != nil {
+		return false
+	}
+	var repo string
+	for _, p := range r.Projects {
+		if p.ID == r.ProjectID {
+			repo = p.RepoKey
+		}
+	}
+	if repo == "" {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	git := func(args ...string) string {
+		c := exec.CommandContext(ctx, "git", args...)
+		c.Dir = r.Cwd
+		data, err := c.Output()
+		if err != nil {
+			return ""
+		}
+		return strings.TrimSpace(string(data))
+	}
+	if git("symbolic-ref", "HEAD") != ref || git("symbolic-ref", "refs/remotes/origin/HEAD") == "refs/remotes/origin/"+branch {
+		return false
+	}
+	url := git("remote", "get-url", "--push", "--all", "origin")
+	url = strings.TrimSuffix(url, ".git")
+	if url != "git@github.com:"+repo && url != "https://github.com/"+repo && url != "ssh://git@github.com/"+repo {
+		return false
+	}
+	history := strings.Split(git("reflog", "show", "--date=unix", "--format=%gD%x09%gs", ref), "\n")
+	oldest := history[len(history)-1]
+	stamp, action, ok := strings.Cut(oldest, "}\t")
+	if !ok || !strings.HasPrefix(action, "branch: Created from ") {
+		return false
+	}
+	seconds, err := strconv.ParseInt(strings.TrimPrefix(stamp, ref+"@{"), 10, 64)
+	return err == nil && seconds >= created.Unix()
+}
+
+func PreviewApproval(ctx context.Context, store *state.Store, r GuardRequest) (judge.Result, error) {
+	rules, err := r.Static.compile()
+	if err != nil {
+		return judge.Result{}, err
+	}
+	s := r.Settings
+	if err = s.Validate(); err != nil {
+		return judge.Result{}, err
+	}
+	if r.ProjectID != "" {
+		s, err = s.Effective(r.ProjectID)
+		if err != nil {
+			return judge.Result{}, err
+		}
+		err = store.Read(func(tx *state.Tx) error { var e error; r.Projects, e = tx.Projects(); return e })
+		if err != nil {
+			return judge.Result{}, err
+		}
+		for _, p := range r.Projects {
+			if p.ID == r.ProjectID {
+				r.Cwd = p.Cwd
+				if p.AdditionalDirs != nil {
+					r.AdditionalDirs = *p.AdditionalDirs
+				}
+			}
+		}
+		if r.Cwd == "" {
+			return judge.Result{}, domain.Invalid("Unknown project")
+		}
+	}
+	push, stop := sessionChecks(r, s)
+	if stop.Reason != "" {
+		return stop, nil
+	}
+	if matchesApprovalCommand(r.Command, rules.commands) {
+		return judge.Result{Allow: true, Reason: "Matched a static command rule."}, nil
+	}
+	if !s.Enabled || s.Preset != "session" || domain.ProviderDisabled(s.Provider) {
+		return judge.Result{Reason: "No matching rule or enabled session reviewer."}, nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, time.Duration(s.TimeoutSeconds)*time.Second)
+	defer cancel()
+	return judge.EvaluateSession(ctx, s, r.Command, push), nil
+}
+
+func explainReview(event domain.Event, result judge.Result) {
+	if result.Allow {
+		result.Reason = "The operation changed or the approval expired before it could be sent."
+	}
+	if result.Reason == "" || result.Reason == "manual" {
+		result.Reason = "The reviewer was unavailable."
+	}
+	if result.Summary != "" {
+		event["approvalSummary"] = result.Summary
+	}
+	event["approvalReason"] = result.Reason
+}
+
+func (o *approvalOwner) explainManual(event domain.Event) {
+	if o == nil || str(event["command"]) == "" {
+		return
+	}
+	r, _, err := o.engine.current(o.request(str(event["command"]), true))
+	if err != nil {
+		return
+	}
+	settings := r.Settings
+	if r.ProjectID != "" {
+		settings, err = r.Settings.Effective(r.ProjectID)
+	}
+	if err != nil {
+		return
+	}
+	if _, stop := sessionChecks(r, settings); stop.Reason != "" {
+		explainReview(event, stop)
+	} else if settings.Enabled && settings.Preset == "session" {
+		reason := "This request cannot be safely associated with a single shell approval."
+		if r.ProjectID == "" {
+			reason = "The working directory or additional directories do not match a registered project."
+		}
+		explainReview(event, judge.Result{Reason: reason})
+	}
+}

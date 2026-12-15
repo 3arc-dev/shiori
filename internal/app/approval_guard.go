@@ -37,13 +37,13 @@ type GuardObservation struct {
 // snapshots. Only a supported shell request with one unambiguous allow-once
 // option is eligible. Other request kinds, including MCP and turn reuse, ask.
 type GuardRequest struct {
-	Kind, Command, Cwd, ProjectID string
-	AdditionalDirs                []string
-	UniqueAllowOnce               bool
-	Projects                      []domain.Project
-	Settings                      state.JudgeSettings
-	Static                        ApprovalSettings
-	Observation                   GuardObservation
+	Kind, Command, Cwd, ProjectID, ThreadCreated string
+	AdditionalDirs                               []string
+	UniqueAllowOnce                              bool
+	Projects                                     []domain.Project
+	Settings                                     state.JudgeSettings
+	Static                                       ApprovalSettings
+	Observation                                  GuardObservation
 }
 
 // PublicGuardCommand recognizes only literal invocations whose text can be
@@ -64,15 +64,26 @@ func PublicGuardCommand(command string) (operation string, ok bool) {
 	}
 }
 
-// AssessApprovalGuard returns manual unless every observed condition matches an
-// enabled evidence record. Model routing additionally requires an exact
-// registered candidate. The caller must
-// re-evaluate on fresh snapshots at reservation, HTTP start and response, and
-// use state coordination to serialize changes. Static and judge results are
-// routing decisions only and never bypass provider or isolation checks.
+// Session review is explicitly delegated by the user on a registered project.
+// The legacy HTTP route still requires independent isolation evidence.
+// Recheck the route at reservation, model start, and response.
 func AssessApprovalGuard(r GuardRequest) GuardDecision {
 	if r.Kind != "shell" || !r.UniqueAllowOnce {
 		return GuardManual
+	}
+	if r.Settings.Preset == "session" {
+		s, err := r.Settings.Effective(r.ProjectID)
+		if err != nil || !s.Enabled || s.Preset != "session" || domain.ProviderDisabled(s.Provider) {
+			return GuardManual
+		}
+		project, err := state.ResolveJudgeProject(r.Projects, r.Cwd, r.AdditionalDirs)
+		if err != nil || project.ID != r.ProjectID {
+			return GuardManual
+		}
+		if _, stop := sessionChecks(r, s); stop.Reason != "" {
+			return GuardManual
+		}
+		return GuardJudge
 	}
 	operation, ok := PublicGuardCommand(r.Command)
 	if !ok {

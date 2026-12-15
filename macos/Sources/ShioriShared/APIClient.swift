@@ -47,8 +47,8 @@ public struct MobileNotificationsConfig: Codable, Equatable, Sendable {
     }
 }
 
-public struct ApprovalSettings: Decodable, Equatable, Sendable {
-    public struct MCPRule: Decodable, Equatable, Sendable {
+public struct ApprovalSettings: Codable, Equatable, Sendable {
+    public struct MCPRule: Codable, Equatable, Sendable {
         public var server: String
         public var tool: String
 
@@ -95,6 +95,13 @@ public indirect enum JudgeJSON: Codable, Equatable, Sendable {
         case .null: try value.encodeNil()
         }
     }
+}
+
+public struct AutoApprovalTestResult: Decodable, Equatable, Sendable {
+    public let allow: Bool
+    public let summary: String
+    public let reason: String
+    public let durationMs: Int
 }
 
 public struct JudgeSettingsResponse: Decodable, Equatable, Sendable {
@@ -550,6 +557,29 @@ public actor APIClient {
         let data = try JSONEncoder().encode(settings)
         let object = try JSONSerialization.jsonObject(with: data)
         return try await callDecode(method: "judgeSettings.set", params: ["settings": object])
+    }
+
+    private func autoApprovalParams(_ settings: ApprovalSettings, judge: [String: JudgeJSON]) throws -> [String: Any] {
+        let encoder = JSONEncoder()
+        return [
+            "settings": try JSONSerialization.jsonObject(with: encoder.encode(settings)),
+            "judge": try JSONSerialization.jsonObject(with: encoder.encode(judge)),
+        ]
+    }
+
+    public func saveAutoApproval(_ settings: ApprovalSettings, previousExactCommands: [String],
+                                 judge: [String: JudgeJSON]) async throws -> JudgeSettingsResponse {
+        var params = try autoApprovalParams(settings, judge: judge)
+        params["previousExactCommands"] = previousExactCommands
+        return try await callDecode(method: "autoApproval.set", params: params)
+    }
+
+    public func testAutoApproval(_ settings: ApprovalSettings, judge: [String: JudgeJSON],
+                                 projectID: String, command: String) async throws -> AutoApprovalTestResult {
+        var params = try autoApprovalParams(settings, judge: judge)
+        params["projectID"] = projectID
+        params["command"] = command
+        return try await callDecode(method: "autoApproval.test", params: params)
     }
 
     public func setJudgeKey(_ key: String, baseURL: String, preset: String) async throws -> JudgeSettingsResponse {

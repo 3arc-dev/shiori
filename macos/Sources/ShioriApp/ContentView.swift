@@ -2676,6 +2676,29 @@ private struct QueuedMessagesView: View {
     }
 }
 
+private struct ApprovalExplanation: View {
+    let summary: String?
+    let reason: String?
+
+    var body: some View {
+        if let reason {
+            VStack(alignment: .leading, spacing: 3) {
+                if let summary {
+                    Text(verbatim: summary).shioriFont(.callout)
+                }
+                Label {
+                    Text(verbatim: reason)
+                } icon: {
+                    Image(systemName: "info.circle")
+                }
+                .shioriFont(.caption)
+                .foregroundStyle(.secondary)
+            }
+            .textSelection(.enabled)
+        }
+    }
+}
+
 private struct PermissionRequestsView: View {
     @AppStorage(UILanguage.defaultsKey) private var languageRaw = UILanguage.system.rawValue
     private var language: UILanguage { UILanguage(rawValue: languageRaw) ?? .system }
@@ -3783,6 +3806,7 @@ private struct EventRowView: View {
                     Text(event.title ?? UIString.contentPermissionRequest.text(uiLanguage))
                         .shioriFont(.callout, weight: .medium)
                         .textSelection(.enabled)
+                    ApprovalExplanation(summary: event.approvalSummary, reason: event.approvalReason)
                     if event.decision == "timed_out" {
                         Text(UIString.contentApprovalTimedOut.text(uiLanguage))
                             .shioriFont(.caption)
@@ -4645,6 +4669,8 @@ private struct PermissionPopupCard: View {
                 pointSize: shioriFontPointSize(.callout, fontSize: fontSize)
             )
             .frame(height: 64 * fontSize / 13)
+            ApprovalExplanation(summary: popup.approvalSummary, reason: popup.approvalReason)
+                .lineLimit(3)
 
             if isAnswering {
                 HStack(spacing: 6) {
@@ -5521,7 +5547,7 @@ private struct RenameThreadSheet: View {
     }
 }
 
-private struct ModelPickerButton: View {
+struct ModelPickerButton: View {
     @AppStorage(UILanguage.defaultsKey) private var languageRaw = UILanguage.system.rawValue
     private var uiLanguage: UILanguage { UILanguage(rawValue: languageRaw) ?? .system }
 

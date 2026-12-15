@@ -786,7 +786,7 @@ func (t *codexTurn) commandPermission(m acpMessage) error {
 	unsupported := false
 	for key, value := range params {
 		switch key {
-		case "threadId", "turnId", "itemId", "command", "cwd", "kind", "availableDecisions":
+		case "threadId", "turnId", "itemId", "command", "cwd", "kind", "availableDecisions", "reason", "commandActions", "approvalId", "proposedExecpolicyAmendment":
 		default:
 			if value != nil {
 				unsupported = true
@@ -822,7 +822,7 @@ func (t *codexTurn) commandPermission(m acpMessage) error {
 		}
 	}
 	display := t.parser.CommandDisplay(itemID)
-	if matchesApprovalCommand(command, t.approvals.commands) {
+	if !unsupported && !supersededJudging && t.owner.matchesStatic(command, t.approvals) {
 		title := display
 		if title == "" {
 			title = "Shell command"
@@ -974,6 +974,7 @@ func (t *codexTurn) queuePermissionWithOptions(m acpMessage, id string, event do
 			return nil
 		}
 	}
+	t.owner.explainManual(event)
 	t.add("permission:"+id, event)
 	return t.flush(nil)
 }
@@ -994,6 +995,7 @@ func (t *codexTurn) finishJudging(result approvalJudgeCompletion) error {
 		delete(t.pending, result.RequestID)
 		return nil
 	}
+	explainReview(pending.event, result.Result)
 	t.add("permission:"+result.RequestID, pending.event)
 	return t.flush(nil)
 }

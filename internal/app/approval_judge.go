@@ -35,18 +35,19 @@ type approvalJudgeConfig struct {
 }
 
 type approvalJudgeJob struct {
-	engine     *approvalJudge
-	request    GuardRequest
-	snapshot   *state.JudgeSnapshot
-	credential judgeCredentialInput
-	identity   string
-	settings   state.JudgeSettings
-	config     approvalJudgeConfig
-	route      GuardDecision
-	publicID   string
-	generation uint64
-	deadline   time.Time
-	allowed    atomic.Bool
+	engine       *approvalJudge
+	request      GuardRequest
+	snapshot     *state.JudgeSnapshot
+	credential   judgeCredentialInput
+	identity     string
+	settings     state.JudgeSettings
+	config       approvalJudgeConfig
+	route        GuardDecision
+	publicID     string
+	generation   uint64
+	deadline     time.Time
+	verifiedPush bool
+	allowed      atomic.Bool
 }
 
 type approvalJudgeCompletion struct {
@@ -128,6 +129,9 @@ func (e *approvalJudge) prepare(ctx context.Context, request GuardRequest, publi
 	deadline := began.Add(time.Duration(effective.TimeoutSeconds) * time.Second)
 	job.credential, job.settings, job.config = in, effective, cfg
 	job.deadline = deadline
+	if effective.Preset == "session" {
+		job.verifiedPush, _ = sessionChecks(r, effective)
+	}
 	if !time.Now().Before(deadline) || reserve == nil || reserve() != nil {
 		return GuardManual, nil
 	}
@@ -145,6 +149,9 @@ func (j *approvalJudgeJob) valid(ctx context.Context, want GuardDecision) bool {
 	if want == GuardJudge {
 		if !reflect.DeepEqual(cfg, j.config) {
 			return false
+		}
+		if j.settings.Preset == "session" {
+			return j.engine.store.JudgeTransition(j.snapshot, func() error { return nil }) == nil
 		}
 		c, err := j.engine.credentials.resolve(ctx, j.credential)
 		if err != nil || !c.Refreshable || c.Identity != j.identity {
@@ -169,6 +176,23 @@ func (j *approvalJudgeJob) launch(parent context.Context) (<-chan approvalJudgeC
 			defer func() { <-approvalJudgeAdmission }()
 		default:
 			out <- approvalJudgeCompletion{RequestID: j.publicID, Generation: j.generation, Result: judge.Result{Reason: "manual"}}
+			return
+		}
+		if j.settings.Preset == "session" {
+			watched, stop := j.engine.store.WatchJudgeSnapshot(ctx, j.snapshot, 0)
+			defer stop()
+			result := judge.Result{Reason: "The approval settings changed."}
+			if j.valid(watched, GuardJudge) {
+				result = judge.EvaluateSession(watched, j.settings, j.request.Command, j.verifiedPush)
+				if result.Allow {
+					if j.valid(watched, GuardJudge) {
+						j.allowed.Store(true)
+					} else {
+						result = judge.Result{Reason: "The operation or review settings changed."}
+					}
+				}
+			}
+			out <- approvalJudgeCompletion{RequestID: j.publicID, Generation: j.generation, Result: result}
 			return
 		}
 		credential, err := j.engine.credentials.resolve(ctx, j.credential)

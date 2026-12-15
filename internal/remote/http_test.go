@@ -181,7 +181,7 @@ func TestRPCReadBoundary(t *testing.T) {
 			return nil, &socketapi.Error{Code: "cancelled", Message: "cancelled"}
 		},
 	}}
-	for _, name := range []string{"judgeSettings.get", "judgeKey.set", "threads.approvalRecovery", "threads.resolveApprovalOutcome"} {
+	for _, name := range []string{"autoApproval.set", "autoApproval.test", "judgeSettings.get", "judgeKey.set", "threads.approvalRecovery", "threads.resolveApprovalOutcome"} {
 		g.Methods[name] = func(context.Context, json.RawMessage) (any, *socketapi.Error) { return "should not run", nil }
 	}
 	request := func(body, auth, origin string) *httptest.ResponseRecorder {
@@ -203,6 +203,8 @@ func TestRPCReadBoundary(t *testing.T) {
 	}{
 		{`{"v":1,"id":1,"method":"judgeStatus.get","params":{}}`, good, "", 200, `"available":false`},
 		{`{"v":1,"id":1,"method":"judgeStatus.get","params":{}}`, "", "", 401, ""},
+		{`{"v":1,"id":1,"method":"autoApproval.test","params":{}}`, good, "", 200, `"forbidden"`},
+		{`{"v":1,"id":1,"method":"autoApproval.set","params":{}}`, good, "", 200, `"forbidden"`},
 		{`{"v":1,"id":1,"method":"judgeSettings.get","params":{}}`, good, "", 200, `"forbidden"`},
 		{`{"v":1,"id":1,"method":"judgeKey.set","params":{}}`, good, "", 200, `"forbidden"`},
 		{`{"v":1,"id":1,"method":"threads.approvalRecovery","params":{}}`, good, "", 200, `"forbidden"`},

@@ -93,3 +93,52 @@ func (s ApprovalSettings) compile() (approvalRules, error) {
 	}
 	return rules, nil
 }
+
+// Match both the submitted script and each pipeline/conditional component.
+// An anchored exclusion must still win inside a compound command.
+func excludedCommand(patterns []string, command, cwd string, dirs []string) bool {
+	if len(patterns) == 0 {
+		return false
+	}
+	values := append([]string{command, unwrapApprovalShell(command), cwd}, dirs...)
+	values = append(values, approvalCommandCandidates(command)...)
+	for _, p := range patterns {
+		re, err := regexp.Compile(p)
+		if err != nil {
+			return true
+		}
+		for _, value := range values {
+			if value != "" && re.MatchString(value) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func (o *approvalOwner) matchesStatic(command string, rules approvalRules) bool {
+	if !matchesApprovalCommand(command, rules.commands) {
+		return false
+	}
+	if o == nil {
+		return true
+	}
+	r, _, err := o.engine.current(o.request(command, true))
+	if err != nil {
+		return false
+	}
+	settings := r.Settings
+	if r.ProjectID != "" {
+		settings, err = settings.Effective(r.ProjectID)
+	} else {
+		err = settings.Validate()
+	}
+	if err != nil {
+		return false
+	}
+	if _, stop := sessionChecks(r, settings); stop.Reason != "" {
+		return false
+	}
+	fresh, err := r.Static.compile()
+	return err == nil && matchesApprovalCommand(command, fresh.commands)
+}

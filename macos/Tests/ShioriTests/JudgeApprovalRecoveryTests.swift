@@ -58,6 +58,16 @@ final class JudgeApprovalRecoveryTests: XCTestCase {
         XCTAssertEqual(calls, ["judgeStatus.get", "threads.approvalRecovery", "threads.resolveApprovalOutcome"])
     }
 
+    func testManualReviewExplanationReachesPopup() throws {
+        let json = #"{"type":"permission","requestId":"manual","title":"git status","approvalSummary":"Lists changes.","approvalReason":"Excluded by project policy."}"#
+        let event = try JSONDecoder().decode(AgentEventItem.self, from: Data(json.utf8))
+        let turn = TurnItem(id: "turn", prompt: "", sentAt: "", events: [event], status: "running")
+        let thread = ThreadItem(id: "thread", title: "Thread", provider: .codex, cwd: "/tmp", createdAt: "", updatedAt: "", status: .waitingPermission, turns: [turn])
+        let popup = try XCTUnwrap(extractPendingPermissionRequests(from: thread).first)
+        XCTAssertEqual(popup.approvalSummary, "Lists changes.")
+        XCTAssertEqual(popup.approvalReason, "Excluded by project policy.")
+    }
+
     func testModelAuditIsExcludedFromPendingRequests() {
         let options = [PermissionOption(optionId: "allow", name: "Allow", kind: "allow_once"), PermissionOption(optionId: "reject", name: "Deny", kind: "reject_once")]
         let turn = TurnItem(id: "turn", prompt: "", sentAt: "", events: [

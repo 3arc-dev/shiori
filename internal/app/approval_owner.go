@@ -5,6 +5,7 @@ import (
 	"errors"
 	"sync"
 
+	"github.com/3arc-dev/shiori/internal/domain"
 	"github.com/3arc-dev/shiori/internal/state"
 )
 
@@ -34,11 +35,13 @@ func newApprovalOwner(store *state.Store, started state.Started) *approvalOwner 
 	if err != nil {
 		return nil
 	}
-	return &approvalOwner{engine: engine, lifecycle: newApprovalLifecycle(store, started.Thread.ID, started.Run.ID), started: started, results: make(chan approvalJudgeCompletion, 64), done: make(chan struct{}), pending: make(map[string]*approvalOwnerRequest)}
+	lifecycle := newApprovalLifecycle(store, started.Thread.ID, started.Run.ID)
+	lifecycle.audit = lifecycle.saveAudit
+	return &approvalOwner{engine: engine, lifecycle: lifecycle, started: started, results: make(chan approvalJudgeCompletion, 64), done: make(chan struct{}), pending: make(map[string]*approvalOwnerRequest)}
 }
 
 func (o *approvalOwner) request(command string, unique bool) GuardRequest {
-	r := GuardRequest{Kind: "shell", Command: command, Cwd: o.started.Run.Cwd, AdditionalDirs: o.started.Thread.AdditionalDirs, UniqueAllowOnce: unique}
+	r := GuardRequest{Kind: "shell", ThreadCreated: o.started.Thread.CreatedAt, Command: command, Cwd: o.started.Run.Cwd, AdditionalDirs: o.started.Thread.AdditionalDirs, UniqueAllowOnce: unique}
 	_ = o.engine.store.Read(func(tx *state.Tx) error {
 		projects, err := tx.Projects()
 		if err != nil {
@@ -63,6 +66,10 @@ func (o *approvalOwner) enabled() bool {
 	}
 	if (len(current.Static.Commands) > 0 || len(current.Static.ExactCommands) > 0) && current.Static.Validate() == nil {
 		return true
+	}
+	if current.Settings.Preset == "session" {
+		s, err := current.Settings.Effective(r.ProjectID)
+		return err == nil && s.Enabled && s.Preset == "session" && !domain.ProviderDisabled(s.Provider)
 	}
 	for _, candidate := range current.Settings.Candidates {
 		if candidate.ProjectID == r.ProjectID && o.engine.enabledForThread(o.request(candidate.Command, true)) {
