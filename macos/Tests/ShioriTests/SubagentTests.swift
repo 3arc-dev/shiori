@@ -149,7 +149,16 @@ final class SubagentTests: XCTestCase {
         let suite = "shiori.tests.threadPinning.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(suite)
+        let local = root.appendingPathComponent("local")
+        try FileManager.default.createDirectory(at: local, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        try Data().write(to: local.appendingPathComponent("machine.json"))
+        defaults.set(["oldest"], forKey: "shiori.pinnedThreadIds.v1")
         let store = AppStore(defaults: defaults)
+        try store.loadThreadPins(root: root)
+        let file = local.appendingPathComponent("pinned-threads.json")
+        XCTAssertEqual(try JSONDecoder().decode([String].self, from: Data(contentsOf: file)), ["oldest"])
         let project = ProjectItem(id: "main", name: "Main", cwd: "/repo")
         store.projects = [project]
         store.threads = [
@@ -158,7 +167,7 @@ final class SubagentTests: XCTestCase {
             thread("other", cwd: "/other"), thread("archived", archived: true),
         ]
 
-        for id in ["oldest", "other", "parent", "older", "child", "archived"] {
+        for id in ["other", "parent", "older", "child", "archived"] {
             store.toggleThreadPin(id)
         }
         let group = try XCTUnwrap(store.groupedThreads.first(where: { $0.id == project.cwd }))
@@ -172,11 +181,15 @@ final class SubagentTests: XCTestCase {
         XCTAssertTrue(store.movePinnedThread("oldest", onto: "parent", in: group.id))
 
         let restored = AppStore(defaults: defaults)
+        try restored.loadThreadPins(root: root)
         restored.projects = [project]
         restored.threads = store.threads
         XCTAssertEqual(restored.pinnedThreadIds, ["older", "other", "parent", "oldest"])
         XCTAssertEqual(restored.groupedThreads.first?.families.map(\.id), ["older", "parent", "oldest", "recent", "hidden"])
+        XCTAssertFalse(restored.canArchive(thread("parent")))
         restored.toggleThreadPin("parent")
+        XCTAssertTrue(restored.canArchive(thread("parent")))
+        XCTAssertEqual(try JSONDecoder().decode([String].self, from: Data(contentsOf: file)), ["older", "other", "oldest"])
         XCTAssertEqual(restored.groupedThreads.first?.families.map(\.id), ["older", "oldest", "recent", "parent", "hidden"])
     }
 

@@ -210,7 +210,8 @@ final class AppStore {
     var steeringMessageIds: Set<String> = []
     var projects: [ProjectItem] = []
     var sidebarPinning: SidebarProjectPinning = SidebarProjectPinning()
-    private(set) var pinnedThreadIds: [String]
+    private(set) var pinnedThreadIds: [String] = []
+    private var threadPinsURL: URL?
     var sidebarExpansion = SidebarProjectExpansion()
     var expandedSubagentParentIds: Set<String> = []
     var modelCatalog: ModelCatalog = .empty
@@ -295,7 +296,6 @@ final class AppStore {
         self.defaults = defaults
         self.api = api
         self.savedDraftIDs = Set(defaults.stringArray(forKey: Self.savedDraftIDsDefaultsKey) ?? [])
-        self.pinnedThreadIds = defaults.stringArray(forKey: Self.pinnedThreadIdsDefaultsKey) ?? []
         self.readTurnCounts = defaults.dictionary(forKey: Self.readTurnCountsDefaultsKey) as? [String: Int]
         self.recentModelsByProvider = Self.loadRecentModelsFromDefaults(defaults)
         self.lastModelSettings = Self.loadLastModelSettingsFromDefaults(defaults)
@@ -333,14 +333,40 @@ final class AppStore {
         sidebarPinning.save(to: defaults)
     }
 
-    func toggleThreadPin(_ threadId: String) {
-        guard groupedThreads.contains(where: { $0.families.contains { $0.id == threadId } }) else { return }
-        if pinnedThreadIds.contains(threadId) {
-            pinnedThreadIds.removeAll { $0 == threadId }
-        } else {
-            pinnedThreadIds.append(threadId)
+    // Import existing pins before the core runs its startup archive pass.
+    func loadThreadPins(root: URL) throws {
+        let local = root.appendingPathComponent("local")
+        let file = local.appendingPathComponent("pinned-threads.json")
+        threadPinsURL = file
+        if FileManager.default.fileExists(atPath: file.path) {
+            pinnedThreadIds = try JSONDecoder().decode([String].self, from: Data(contentsOf: file))
+        } else if FileManager.default.fileExists(atPath: local.appendingPathComponent("machine.json").path),
+                  let ids = defaults.stringArray(forKey: Self.pinnedThreadIdsDefaultsKey) {
+            try JSONEncoder().encode(ids).write(to: file, options: .atomic)
+            pinnedThreadIds = ids
+            defaults.removeObject(forKey: Self.pinnedThreadIdsDefaultsKey)
         }
-        defaults.set(pinnedThreadIds, forKey: Self.pinnedThreadIdsDefaultsKey)
+    }
+
+    @discardableResult
+    private func saveThreadPins(_ ids: [String]) -> Bool {
+        guard let threadPinsURL else { return false }
+        do {
+            try JSONEncoder().encode(ids).write(to: threadPinsURL, options: .atomic)
+            pinnedThreadIds = ids
+            return true
+        } catch {
+            alertMessage = error.localizedDescription
+            return false
+        }
+    }
+
+    func toggleThreadPin(_ threadId: String) {
+        if pinnedThreadIds.contains(threadId) {
+            saveThreadPins(pinnedThreadIds.filter { $0 != threadId })
+        } else if groupedThreads.contains(where: { $0.families.contains { $0.id == threadId } }) {
+            saveThreadPins(pinnedThreadIds + [threadId])
+        }
     }
 
     func movePinnedThread(_ threadId: String, onto targetId: String, in groupId: String) -> Bool {
@@ -350,10 +376,10 @@ final class AppStore {
               let group = groupedThreads.first(where: { $0.id == groupId }),
               group.families.contains(where: { $0.id == threadId }),
               group.families.contains(where: { $0.id == targetId }) else { return false }
-        pinnedThreadIds.remove(at: source)
-        pinnedThreadIds.insert(threadId, at: target)
-        defaults.set(pinnedThreadIds, forKey: Self.pinnedThreadIdsDefaultsKey)
-        return true
+        var ids = pinnedThreadIds
+        ids.remove(at: source)
+        ids.insert(threadId, at: target)
+        return saveThreadPins(ids)
     }
 
     func recentModels(for provider: ProviderKind) -> [String] {
@@ -598,6 +624,7 @@ final class AppStore {
         }
         Task {
             do {
+                try loadThreadPins(root: URL(fileURLWithPath: ServerProcess.stateRoot()))
                 let info = try await Task.detached(priority: .userInitiated) { [serverProcess] in
                     try serverProcess.start()
                 }.value
@@ -2365,8 +2392,13 @@ final class AppStore {
         dismissedPermissionPopupIds = dismissedPermissionPopupIds.intersection(activeKeys)
     }
 
+    func canArchive(_ target: ThreadItem) -> Bool {
+        !target.readOnly && !target.status.isActive && !target.isArchived
+            && !pinnedThreadIds.contains(target.id) && !(isSending && selectedThreadId == target.id)
+    }
+
     func archiveThread(_ target: ThreadItem) {
-        guard let api, !target.readOnly, !target.status.isActive, !(isSending && selectedThreadId == target.id) else { return }
+        guard let api, canArchive(target) else { return }
         let flatIds = groupedThreads.flatMap { $0.threads.map(\.id) }
         var nextId: String?
         if selectedThreadId == target.id, let idx = flatIds.firstIndex(of: target.id) {
@@ -2445,8 +2477,7 @@ final class AppStore {
                     self.defaults.set(self.readTurnCounts, forKey: Self.readTurnCountsDefaultsKey)
                 }
                 if self.pinnedThreadIds.contains(target.id) {
-                    self.pinnedThreadIds.removeAll { $0 == target.id }
-                    self.defaults.set(self.pinnedThreadIds, forKey: Self.pinnedThreadIdsDefaultsKey)
+                    self.saveThreadPins(self.pinnedThreadIds.filter { $0 != target.id })
                 }
                 self.activeDraftEdits[target.id] = nil
                 self.conflictedDraftEdits[target.id] = nil
