@@ -10,6 +10,7 @@ struct SettingsView: View {
         case notifications = "Notifications"
         case iphone = "iPhone Connection"
         case approvals = "Permissions & Approvals"
+        case autoApproval = "Auto-approval"
         case quota = "AI Quotas"
         case providers = "Provider CLIs"
 
@@ -20,6 +21,7 @@ struct SettingsView: View {
             case .notifications: .notifications
             case .iphone: .iphoneConnection
             case .approvals: .permissionsApprovals
+            case .autoApproval: .autoApproval
             case .quota: .aiQuotas
             case .providers: .providerCLIs
             }
@@ -32,15 +34,11 @@ struct SettingsView: View {
             case .notifications: "bell"
             case .iphone: "iphone"
             case .approvals: "checkmark.shield"
+            case .autoApproval: "checkmark.circle"
             case .quota: "chart.bar"
             case .providers: "terminal"
             }
         }
-    }
-
-    private struct RuleRow<Value>: Identifiable {
-        let id = UUID()
-        var value: Value
     }
 
     let store: AppStore
@@ -58,13 +56,7 @@ struct SettingsView: View {
     @State private var defaultModesLoaded = false
     @State private var defaultModesError: String?
     @State private var isSavingDefaultModes = false
-    @State private var savedApprovals: ApprovalSettings?
-    @State private var mcpRules: [RuleRow<ApprovalSettings.MCPRule>] = []
-    @State private var commandRules: [RuleRow<String>] = []
-    @State private var exactCommandRules: [RuleRow<String>] = []
-    @State private var approvalError: String?
-    @State private var isSavingApprovals = false
-    @State private var didSaveApprovals = false
+    @State private var autoApproval = AutoApprovalForm()
     @State private var providerDiagnostics: ProviderDiagnostics?
     @State private var providerDiagnosticsError: String?
     @State private var loadingProviderDiagnostics = false
@@ -138,7 +130,9 @@ struct SettingsView: View {
                         case .iphone:
                             iPhonePairingSettings()
                         case .approvals:
-                            approvalSettings
+                            defaultPermissionModesSection
+                        case .autoApproval:
+                            JudgeSettingsView(store: store, language: language, form: autoApproval)
                         case .quota:
                             quotaSettings
                         case .providers:
@@ -162,9 +156,6 @@ struct SettingsView: View {
             if category == .approvals && !store.isBooting {
                 if !defaultModesLoaded {
                     await loadDefaultPermissionModes()
-                }
-                if savedApprovals == nil {
-                    await loadApprovals()
                 }
             }
         }
@@ -226,110 +217,6 @@ struct SettingsView: View {
             providerDiagnosticsError = nil
         } catch {
             if !Task.isCancelled { providerDiagnosticsError = error.localizedDescription }
-        }
-    }
-
-    @ViewBuilder
-    private var approvalSettings: some View {
-        defaultPermissionModesSection
-        JudgeSettingsView(store: store, language: language)
-        if let savedApprovals {
-            let draft = ApprovalSettings(
-                mcp: mcpRules.map(\.value),
-                commands: commandRules.map(\.value),
-                exactCommands: savedApprovals.exactCommands.map { _ in exactCommandRules.map(\.value) }
-            )
-            Group {
-                Section {
-                    ForEach($mcpRules) { $row in
-                        let id = row.id
-                        HStack {
-                            TextField(UIString.serverName.text(language), text: $row.value.server)
-                            TextField(UIString.toolName.text(language), text: $row.value.tool)
-                            removeRuleButton(UIString.removeMCPRule.text(language)) { mcpRules.removeAll { $0.id == id } }
-                        }
-                        .textFieldStyle(.roundedBorder)
-                    }
-                    Button(UIString.addMCPRule.text(language), systemImage: "plus") {
-                        mcpRules.append(RuleRow(value: .init(server: "", tool: "")))
-                    }
-                } header: {
-                    Text(UIString.mcpCodex.text(language))
-                } footer: {
-                    Text(UIString.mcpRulesInfo.text(language))
-                }
-
-                if savedApprovals.exactCommands != nil {
-                    Section {
-                        ForEach($exactCommandRules) { $row in
-                            let id = row.id
-                            HStack {
-                                TextField(UIString.command.text(language), text: $row.value, axis: .vertical)
-                                    .textFieldStyle(.roundedBorder)
-                                    .font(.system(.body, design: .monospaced))
-                                removeRuleButton(UIString.removeExactRule.text(language)) { exactCommandRules.removeAll { $0.id == id } }
-                            }
-                        }
-                        Button(UIString.addExactRule.text(language), systemImage: "plus") {
-                            exactCommandRules.append(RuleRow(value: ""))
-                        }
-                    } header: {
-                        Text(UIString.shellExact.text(language))
-                    } footer: {
-                        Text(UIString.exactRulesInfo.text(language))
-                    }
-                }
-
-                Section {
-                    ForEach($commandRules) { $row in
-                        let id = row.id
-                        HStack {
-                            TextField(UIString.regularExpression.text(language), text: $row.value, axis: .vertical)
-                                .textFieldStyle(.roundedBorder)
-                                .font(.system(.body, design: .monospaced))
-                            removeRuleButton(UIString.removeShellRule.text(language)) { commandRules.removeAll { $0.id == id } }
-                        }
-                    }
-                    Button(UIString.addShellRule.text(language), systemImage: "plus") {
-                        commandRules.append(RuleRow(value: ""))
-                    }
-                } header: {
-                    Text(UIString.shellRegex.text(language))
-                } footer: {
-                    Text(UIString.shellRegexInfo.text(language))
-                }
-
-                Section {
-                    HStack {
-                        Button(UIString.save.text(language)) {
-                            isSavingApprovals = true
-                            Task { await saveApprovals(draft, previousExactCommands: savedApprovals.exactCommands ?? []) }
-                        }
-                        .disabled(draft == savedApprovals)
-                        if didSaveApprovals && draft == savedApprovals {
-                            Text(UIString.saved.text(language)).foregroundStyle(.secondary)
-                        }
-                    }
-                    if let approvalError {
-                        Text(approvalError).foregroundStyle(.red)
-                    }
-                } footer: {
-                    Text(UIString.approvalsInfo.text(language))
-                }
-            }
-            .disabled(isSavingApprovals || store.isBooting || store.fatalError != nil)
-        } else if let error = store.fatalError ?? approvalError {
-            Section {
-                Text(error).foregroundStyle(.red)
-                if store.fatalError == nil {
-                    Button(UIString.reload.text(language)) {
-                        approvalError = nil
-                        Task { await loadApprovals() }
-                    }
-                }
-            }
-        } else {
-            ProgressView(UIString.loadingRules.text(language))
         }
     }
 
@@ -405,41 +292,6 @@ struct SettingsView: View {
                 defaultPermissionModes = previous
                 defaultModesError = error.localizedDescription
             }
-        }
-    }
-
-    private func removeRuleButton(_ label: String, action: @escaping () -> Void) -> some View {
-        Button(role: .destructive, action: action) {
-            Label(label, systemImage: "minus.circle")
-                .labelStyle(.iconOnly)
-        }
-        .buttonStyle(.borderless)
-        .help(label)
-    }
-
-    private func loadApprovals() async {
-        do {
-            let settings = try await store.loadApprovalSettings()
-            guard !Task.isCancelled else { return }
-            mcpRules = settings.mcp.map { RuleRow(value: $0) }
-            commandRules = settings.commands.map { RuleRow(value: $0) }
-            exactCommandRules = (settings.exactCommands ?? []).map { RuleRow(value: $0) }
-            savedApprovals = settings
-            approvalError = nil
-        } catch {
-            if !Task.isCancelled { approvalError = error.localizedDescription }
-        }
-    }
-
-    private func saveApprovals(_ draft: ApprovalSettings, previousExactCommands: [String]) async {
-        defer { isSavingApprovals = false }
-        approvalError = nil
-        do {
-            try await store.saveApprovalSettings(draft, previousExactCommands: previousExactCommands)
-            savedApprovals = draft
-            didSaveApprovals = true
-        } catch {
-            approvalError = error.localizedDescription
         }
     }
 

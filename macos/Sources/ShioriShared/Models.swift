@@ -767,6 +767,8 @@ public struct AgentEventItem: Codable, Equatable, Sendable, Identifiable {
     public var latencyMs: Int?
     public var timestamp: String?
     public var outcome: String?
+    public var approvalSummary: String?
+    public var approvalReason: String?
     public var commandCandidates: [String]?
     public var message: String?
     public var kind: ErrorKind?
@@ -803,6 +805,8 @@ public struct AgentEventItem: Codable, Equatable, Sendable, Identifiable {
             && lhs.latencyMs == rhs.latencyMs
             && lhs.timestamp == rhs.timestamp
             && lhs.outcome == rhs.outcome
+            && lhs.approvalSummary == rhs.approvalSummary
+            && lhs.approvalReason == rhs.approvalReason
             && lhs.commandCandidates == rhs.commandCandidates
             && lhs.message == rhs.message
             && lhs.kind == rhs.kind
@@ -821,7 +825,7 @@ public struct AgentEventItem: Codable, Equatable, Sendable, Identifiable {
     enum CodingKeys: String, CodingKey {
         case type, text, name, input, output, status
         case requestId, title, appName, bundleId, serverName, options, decision, autoApproved, autoApprovedReason, commandCandidates
-        case reasonCode, model, command, latencyMs, timestamp, outcome
+        case reasonCode, model, command, latencyMs, timestamp, outcome, approvalSummary, approvalReason
         case message, kind, resetAt, line, used, size, startedAt
         case subtype, prompt, sentAt, attachments, queueMessageId
     }
@@ -927,6 +931,8 @@ public struct AgentEventItem: Codable, Equatable, Sendable, Identifiable {
         self.timestamp = validatedApprovalTimestamp(try? c.decode(String.self, forKey: .timestamp))
         let outcomeValue = try? c.decode(String.self, forKey: .outcome)
         self.outcome = outcomeValue.flatMap { ["decision_recorded", "response_sent", "completed", "outcome_unknown", "manual"].contains($0) ? $0 : nil }
+        self.approvalSummary = try c.decodeIfPresent(String.self, forKey: .approvalSummary)
+        self.approvalReason = try c.decodeIfPresent(String.self, forKey: .approvalReason)
         self.commandCandidates = try c.decodeIfPresent([String].self, forKey: .commandCandidates)
         self.message = try c.decodeIfPresent(String.self, forKey: .message)
         self.kind = try c.decodeIfPresent(ErrorKind.self, forKey: .kind)
@@ -2560,6 +2566,8 @@ public struct PendingPermissionRequest: Equatable, Sendable, Identifiable {
     public var requestId: String
     public var title: String
     public var options: [PermissionOption]
+    public var approvalSummary: String?
+    public var approvalReason: String?
     public var commandCandidates: [String]
 
     public var id: String { "\(threadId)::\(requestId)" }
@@ -2573,6 +2581,8 @@ public struct PendingPermissionRequest: Equatable, Sendable, Identifiable {
         requestId: String,
         title: String,
         options: [PermissionOption],
+        approvalSummary: String? = nil,
+        approvalReason: String? = nil,
         commandCandidates: [String] = []
     ) {
         self.threadId = threadId
@@ -2583,6 +2593,8 @@ public struct PendingPermissionRequest: Equatable, Sendable, Identifiable {
         self.requestId = requestId
         self.title = title
         self.options = options
+        self.approvalSummary = approvalSummary
+        self.approvalReason = approvalReason
         self.commandCandidates = commandCandidates
     }
 }
@@ -2612,6 +2624,8 @@ public func extractPendingPermissionRequests(from thread: ThreadItem) -> [Pendin
             requestId: requestId,
             title: event.title ?? UIString.sharedPermissionRequest.text(UILanguage.stored()),
             options: event.options ?? [],
+            approvalSummary: event.approvalSummary,
+            approvalReason: event.approvalReason,
             commandCandidates: event.commandCandidates ?? []
         )
     }

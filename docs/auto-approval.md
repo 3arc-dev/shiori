@@ -1,5 +1,7 @@
 # Model-assisted approval design
 
+> This document describes the original HTTP judge design. See [session approval settings](configuration.md#model-assisted-approval-settings) for the current opt-in CLI reviewer, its risks and the rules used in production.
+
 ## Background and goals
 
 Harnesses frequently request cautious approvals, increasing webhook notifications and human interruptions. An opt-in lightweight model can assess unresolved requests inside Shiori; only a verified safe decision may be approved automatically. Fail closed. The model is advisory, not a sandbox. This proposal changes existing static-rule behavior for dangerous operations and requires reader and provider rollout gates before enabling writes.

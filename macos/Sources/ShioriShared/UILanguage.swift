@@ -28,7 +28,8 @@ public enum UILanguage: String, CaseIterable, Sendable {
 
 public enum UIString: String, CaseIterable, Sendable {
     case language, system, english, japanese
-    case judgeProject, judgeGlobalSettings, judgeEffectiveProject, judgeEnable, judgeEnabled, judgePreset, judgeBaseURL, judgeModel, judgeModelID, judgeTimeout, judgeConfidence, judgeExclusions, judgeEffectiveDestination, judgeNoInheritedKey, judgeConsent, judgeExternalRace, judgeSave, judgeLoad, judgeTitle, judgeKeyConfigured, judgeKeyMissing, judgeNewKey, judgeReplaceKey, judgeClearKey, judgeKeyInfo, judgeCredential, judgeRecordInfo, judgeCandidates, judgeEvidence, judgeRegistration, judgeNotSet, judgeOverride, judgeRecordError, judgeSettingsError, judgeCustom
+    case judgeLimits, autoApproval, approvalRules, approvalExact, approvalRegex, judgeSession, judgePrompt, judgeAppend, judgeConsented, judgeConfirm, judgeConfirmTitle, judgeTest, judgeTestInfo, judgeAllow, judgeAsk
+    case judgeProject, judgeGlobalSettings, judgeEffectiveProject, judgeEnable, judgeEnabled, judgePreset, judgeBaseURL, judgeModel, judgeModelID, judgeTimeout, judgeConfidence, judgeExclusions, judgeEffectiveDestination, judgeNoInheritedKey, judgeConsent, judgeTitle, judgeKeyConfigured, judgeKeyMissing, judgeNewKey, judgeReplaceKey, judgeClearKey, judgeKeyInfo, judgeCredential, judgeNotSet, judgeOverride, judgeSettingsError, judgeCustom
     case settings, close, display, keyboard, notifications, iphoneConnection
     case permissionsApprovals, aiQuotas, providerCLIs, settingsCategories, textSize
     case shortcutPrefix, prefixKey, notifyApproval, notifyCompletion, notifyDraft
@@ -577,6 +578,21 @@ public enum UIString: String, CaseIterable, Sendable {
     public func text(_ language: UILanguage, preferredLanguages: [String] = Locale.preferredLanguages) -> String {
         if language.resolved(preferredLanguages: preferredLanguages) == .japanese {
             return switch self {
+            case .autoApproval: "自動承認"
+            case .approvalRules: "固定ルール（全プロジェクト）"
+            case .approvalExact: "完全一致"
+            case .approvalRegex: "正規表現"
+            case .judgeLimits: "詳細設定"
+            case .judgeSession: "セッションのプロバイダ"
+            case .judgePrompt: "追加プロンプト"
+            case .judgeAppend: "全体のプロンプトに追記"
+            case .judgeConsented: "送信に同意済み"
+            case .judgeConfirm: "送信に同意"
+            case .judgeConfirmTitle: "判定用のデータを送信する？"
+            case .judgeTest: "判定テスト"
+            case .judgeTestInfo: "保存前の設定で判定する。入力したコマンドは実行しない。"
+            case .judgeAllow: "自動承認"
+            case .judgeAsk: "手動承認が必要"
             case .judgeProject: "プロジェクト"
             case .judgeGlobalSettings: "全体設定"
             case .judgeEffectiveProject: "選択中のプロジェクトの実効設定"
@@ -591,10 +607,7 @@ public enum UIString: String, CaseIterable, Sendable {
             case .judgeExclusions: "除外正規表現（1 行に 1 件）"
             case .judgeEffectiveDestination: "実効送信先"
             case .judgeNoInheritedKey: "この送信先には全体設定のキーは引き継がれない。"
-            case .judgeConsent: "対象の操作データを設定した外部送信先に送信することに同意する。"
-            case .judgeExternalRace: "外部からの設定変更が送信開始済みの要求と競合する場合がある。候補や検証記録の登録自体は承認を許可しない。"
-            case .judgeSave: "判定設定を保存"
-            case .judgeLoad: "判定設定を読み込む"
+            case .judgeConsent: "対象のコマンドや作業情報、追加プロンプトを以下の送信先に送る。判定に応じて確認なしでコマンドの実行を許可する。"
             case .judgeTitle: "モデルによる承認"
             case .judgeKeyConfigured: "全体設定のキーは設定済み"
             case .judgeKeyMissing: "全体設定のキーは未設定"
@@ -603,13 +616,8 @@ public enum UIString: String, CaseIterable, Sendable {
             case .judgeClearKey: "キーを消去"
             case .judgeKeyInfo: "キーは保存済みの全体送信先にのみ適用される。送信先の変更は先に保存する。消去後はプリセットの代替認証が使われる場合がある。"
             case .judgeCredential: "全体の認証情報"
-            case .judgeRecordInfo: "バックエンド形式のレコード配列を入力する。実際に検証した証拠だけを登録する。"
-            case .judgeCandidates: "候補（JSON）"
-            case .judgeEvidence: "検証記録（JSON）"
-            case .judgeRegistration: "登録"
             case .judgeNotSet: "未設定"
             case .judgeOverride: "上書き"
-            case .judgeRecordError: "レコードはオブジェクトの配列で入力する。"
             case .judgeSettingsError: "判定設定が不正。修正してから編集する。"
             case .judgeCustom: "カスタム"
             case .tailLastSeen: "最終確認 %@"
@@ -1293,7 +1301,7 @@ public enum UIString: String, CaseIterable, Sendable {
             case .keyboard: "キーボード"
             case .notifications: "通知"
             case .iphoneConnection: "iPhone 接続"
-            case .permissionsApprovals: "権限と承認"
+            case .permissionsApprovals: "権限"
             case .aiQuotas: "AI 利用枠"
             case .providerCLIs: "プロバイダー CLI"
             case .settingsCategories: "設定カテゴリ"
@@ -1316,6 +1324,21 @@ public enum UIString: String, CaseIterable, Sendable {
             }
         } else {
             return switch self {
+            case .autoApproval: "Auto-approval"
+            case .approvalRules: "Fixed rules for all projects"
+            case .approvalExact: "Exact"
+            case .approvalRegex: "Regex"
+            case .judgeLimits: "Advanced"
+            case .judgeSession: "Session provider"
+            case .judgePrompt: "Additional instructions"
+            case .judgeAppend: "Append to global instructions"
+            case .judgeConsented: "Consent granted"
+            case .judgeConfirm: "Allow sending"
+            case .judgeConfirmTitle: "Send data for approval decisions?"
+            case .judgeTest: "Test decision"
+            case .judgeTestInfo: "Test the current settings without running the command."
+            case .judgeAllow: "Auto-approve"
+            case .judgeAsk: "Manual approval required"
             case .judgeProject: "Project"
             case .judgeGlobalSettings: "Global settings"
             case .judgeEffectiveProject: "Effective settings for the selected project"
@@ -1330,10 +1353,7 @@ public enum UIString: String, CaseIterable, Sendable {
             case .judgeExclusions: "Exclusion regexes (one per line)"
             case .judgeEffectiveDestination: "Effective destination"
             case .judgeNoInheritedKey: "This destination does not inherit the global key."
-            case .judgeConsent: "I agree to send eligible operation data to the configured external destination."
-            case .judgeExternalRace: "External edits can race a request already being sent. A registered candidate or evidence record does not itself grant approval."
-            case .judgeSave: "Save judge settings"
-            case .judgeLoad: "Load judge settings"
+            case .judgeConsent: "Eligible commands, task context and additional instructions will be sent to the destinations below. The model may approve commands without asking you."
             case .judgeTitle: "Model-assisted approval"
             case .judgeKeyConfigured: "Global key configured"
             case .judgeKeyMissing: "Global key not configured"
@@ -1342,13 +1362,8 @@ public enum UIString: String, CaseIterable, Sendable {
             case .judgeClearKey: "Clear key"
             case .judgeKeyInfo: "Keys apply only to the saved global destination. Save destination changes before managing the key. Clearing may restore a preset credential fallback."
             case .judgeCredential: "Global credential"
-            case .judgeRecordInfo: "Enter arrays of backend-defined records. Only register evidence that has actually been verified."
-            case .judgeCandidates: "Candidates (JSON)"
-            case .judgeEvidence: "Evidence (JSON)"
-            case .judgeRegistration: "Registration"
             case .judgeNotSet: "not set"
             case .judgeOverride: "Override"
-            case .judgeRecordError: "Records must be an array of objects."
             case .judgeSettingsError: "Invalid judge settings; correct them before editing."
             case .judgeCustom: "Custom"
             case .tailLastSeen: "Last seen %@"
@@ -2032,7 +2047,7 @@ public enum UIString: String, CaseIterable, Sendable {
             case .keyboard: "Keyboard"
             case .notifications: "Notifications"
             case .iphoneConnection: "iPhone Connection"
-            case .permissionsApprovals: "Permissions & Approvals"
+            case .permissionsApprovals: "Permissions"
             case .aiQuotas: "AI Quotas"
             case .providerCLIs: "Provider CLIs"
             case .settingsCategories: "Settings Categories"
