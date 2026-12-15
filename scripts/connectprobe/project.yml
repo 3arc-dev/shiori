@@ -1,0 +1,52 @@
+name: ConnectProbe
+packages:
+  connect-swift:
+    url: https://github.com/connectrpc/connect-swift.git
+    exactVersion: 1.2.3
+  swift-protobuf:
+    url: https://github.com/apple/swift-protobuf.git
+    exactVersion: 1.43.0
+targets:
+  ConnectProbe:
+    type: application
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources:
+      - Sources/HTTPSProbe.swift
+      - Fixture
+    dependencies:
+      - package: connect-swift
+        product: Connect
+      - package: swift-protobuf
+        product: SwiftProtobuf
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.3arc.shiori.connectprobe
+        SWIFT_VERSION: "6.0"
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_NSLocalNetworkUsageDescription: "Connect to the local HTTPS probe server."
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
+        TARGETED_DEVICE_FAMILY: "1"
+  ConnectProbeTests:
+    type: bundle.unit-test
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources: [Tests]
+    dependencies:
+      - target: ConnectProbe
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: dev.3arc.shiori.connectprobe.tests
+        SWIFT_VERSION: "6.0"
+schemes:
+  ConnectProbe:
+    build:
+      targets:
+        ConnectProbe: all
+    test:
+      targets: [ConnectProbeTests]
+      environmentVariables:
+        PROBE_ORIGIN: "$(PROBE_ORIGIN)"
+        PROBE_PIN: "$(PROBE_PIN)"
