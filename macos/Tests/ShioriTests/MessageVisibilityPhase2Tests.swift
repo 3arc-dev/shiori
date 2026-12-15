@@ -503,6 +503,35 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
         XCTAssertLessThanOrEqual(docView.frame.maxY - scrollView.contentView.bounds.maxY, 8)
     }
 
+    func testSmallScrollStepsWithinLongLatestReply() throws {
+        let date = "2026-12-03T10:00:00Z"
+        let turns = [24, 44].enumerated().map { index, paragraphs in
+            let reply = String(repeating: "Reply paragraph.\n\n", count: paragraphs)
+            return TurnItem(
+                id: "turn-\(index)", prompt: "Question \(index)", sentAt: date,
+                events: [AgentEventItem(type: "text", text: reply)], status: "completed"
+            )
+        }
+        let thread = ThreadItem(id: "scroll", title: "Scroll", provider: .agy, cwd: "/tmp/repo",
+                                createdAt: date, updatedAt: date, status: .idle, turns: turns)
+        let store = makeTestStore(thread: thread)
+        let (window, hosting) = makeHostedWindow(rootView: ContentView(store: store), size: NSSize(width: 980, height: 720))
+        defer { window.close() }
+        pumpRunLoop(seconds: 0.2)
+        let scroll = try XCTUnwrap(conversationScrollView(in: hosting))
+        let clip = scroll.contentView
+        let doc = try XCTUnwrap(scroll.documentView)
+        XCTAssertEqual(doc.frame.maxY, clip.bounds.maxY, accuracy: 2)
+        // Scroll far enough for the preceding turn to reenter the lazy layout.
+        for _ in 0..<65 {
+            let distance = doc.frame.maxY - clip.bounds.maxY
+            clip.scroll(to: NSPoint(x: 0, y: clip.bounds.minY - 12))
+            scroll.reflectScrolledClipView(clip)
+            pumpRunLoop(seconds: 0.03)
+            XCTAssertEqual(doc.frame.maxY - clip.bounds.maxY, distance + 12, accuracy: 2)
+        }
+    }
+
     func testSwitchingThreadsShowsLatestMessageWithoutManualScroll() throws {
         func thread(_ id: String, turnCount: Int, longResponseCount: Int = 4, longResponseLines: Int = 80) -> ThreadItem {
             let date = "2026-12-03T10:00:00Z"
