@@ -155,7 +155,7 @@ var (
 )
 
 // ClassifyError classifies a failed or canceled provider run into a structured RunError.
-// It always preserves the original provider error message (trimmed to a safe length).
+// It uses the trimmed provider message unless a specific recovery message applies.
 func ClassifyError(in ClassifyInput) domain.RunError {
 	message := buildErrorMessage(in)
 
@@ -167,6 +167,12 @@ func ClassifyError(in ClassifyInput) domain.RunError {
 	}
 
 	combined := combineSignals(in.EventError, in.Stderr, in.CommandErr)
+	if in.Provider == "codex" && strings.Contains(combined, "already has an active writer") {
+		return domain.RunError{
+			Kind:    domain.ErrorKindProviderError,
+			Message: "Another Codex process has this thread open for writing. Wait for any active work to finish, then quit the app holding the thread (such as ChatGPT) or close the other Codex session and retry in Shiori.",
+		}
+	}
 	if in.Provider == "cursor" && cursorMissingSession(combined) {
 		return domain.RunError{
 			Kind:    domain.ErrorKindProviderError,
