@@ -1497,8 +1497,8 @@ struct ContentView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
             ScrollViewReader { proxy in
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 22) {
+                GeometryReader { viewport in
+                    ScrollView {
                         LazyVStack(alignment: .leading, spacing: 22) {
                             if !linkRows.isEmpty {
                                 VStack(alignment: .leading, spacing: 6) {
@@ -1536,67 +1536,67 @@ struct ContentView: View {
                             ForEach(Array(thread.turns.dropLast().enumerated()), id: \.element.id) { index, turn in
                                 conversationTurn(thread, index: index, turn: turn)
                             }
-                        }
 
-                        // Measure the latest turn independently of the lazy history's estimated height.
-                        VStack(alignment: .leading, spacing: 22) {
-                            if let last = thread.turns.last {
-                                conversationTurn(thread, index: thread.turns.count - 1, turn: last)
-                                    .id(last.id)
-                            }
-                            if thread.status == .running {
-                                RunningStatusBanner(thread: thread)
-                            }
+                            VStack(alignment: .leading, spacing: 22) {
+                                if let last = thread.turns.last {
+                                    conversationTurn(thread, index: thread.turns.count - 1, turn: last)
+                                        .id(last.id)
+                                }
+                                if thread.status == .running {
+                                    RunningStatusBanner(thread: thread)
+                                }
 
-                            Color.clear
-                                .frame(height: 1)
-                                .id(bottomID)
-                        }
-                        .onGeometryChange(for: ConversationScrollMetrics?.self) { geometry in
-                            guard let bounds = geometry.bounds(of: .scrollView) else { return nil }
-                            let frame = geometry.frame(in: .scrollView)
-                            let contentY = geometry.frame(in: .named(contentSpace)).minY
-                            return ConversationScrollMetrics(
-                                distanceFromBottom: Int((frame.maxY - bounds.height).rounded()),
-                                scrollOffset: Int((contentY - frame.minY).rounded()),
-                                tailHeight: Int(geometry.size.height.rounded()),
-                                latestTurnID: latestTurnID
-                            )
-                        } action: { metrics in
-                            guard let metrics else { return }
-                            if isAtConversationBottom != metrics.isAtBottom {
-                                isAtConversationBottom = metrics.isAtBottom
+                                Color.clear
+                                    .frame(height: 1)
                             }
-                            if scrollCoalescer.updateMetrics(metrics) {
-                                scrollCoalescer.schedule(proxy: proxy, targetID: bottomID, following: true)
+                            .id(bottomID)
+                            .onGeometryChange(for: ConversationScrollMetrics?.self) { geometry in
+                                guard let bounds = geometry.bounds(of: .scrollView) else { return nil }
+                                let frame = geometry.frame(in: .scrollView)
+                                let contentY = geometry.frame(in: .named(contentSpace)).minY
+                                return ConversationScrollMetrics(
+                                    distanceFromBottom: Int((frame.maxY - bounds.height).rounded()),
+                                    scrollOffset: Int((contentY - frame.minY).rounded()),
+                                    tailHeight: Int(geometry.size.height.rounded()),
+                                    latestTurnID: latestTurnID
+                                )
+                            } action: { metrics in
+                                guard let metrics else { return }
+                                if isAtConversationBottom != metrics.isAtBottom {
+                                    isAtConversationBottom = metrics.isAtBottom
+                                }
+                                if scrollCoalescer.updateMetrics(metrics) {
+                                    scrollCoalescer.schedule(proxy: proxy, targetID: bottomID, following: true)
+                                }
                             }
                         }
+                        .padding(.horizontal, 24)
+                        .padding(.top, 22)
+                        .frame(maxWidth: 840)
+                        .frame(maxWidth: .infinity, minHeight: viewport.size.height, alignment: .top)
+                        .coordinateSpace(name: contentSpace)
                     }
-                    .padding(.horizontal, 24)
-                    .padding(.top, 22)
-                    .frame(maxWidth: 840)
-                    .frame(maxWidth: .infinity)
-                    .coordinateSpace(name: contentSpace)
-                }
-                .onAppear {
-                    scrollCoalescer.reset()
-                    isAtConversationBottom = true
-                    scrollCoalescer.schedule(proxy: proxy, targetID: bottomID)
-                }
-                .overlay(alignment: .bottomTrailing) {
-                    if !isAtConversationBottom {
-                        Button {
-                            withAnimation(.easeOut(duration: 0.2)) {
-                                proxy.scrollTo(bottomID, anchor: .bottom)
+                    .defaultScrollAnchor(.bottom)
+                    .onAppear {
+                        scrollCoalescer.reset()
+                        isAtConversationBottom = true
+                        scrollCoalescer.schedule(proxy: proxy, targetID: bottomID)
+                    }
+                    .overlay(alignment: .bottomTrailing) {
+                        if !isAtConversationBottom {
+                            Button {
+                                withAnimation(.easeOut(duration: 0.2)) {
+                                    proxy.scrollTo(bottomID, anchor: .bottom)
+                                }
+                            } label: {
+                                Label(UIString.jumpLatest.text(language), systemImage: "arrow.down")
+                                    .labelStyle(.iconOnly)
                             }
-                        } label: {
-                            Label(UIString.jumpLatest.text(language), systemImage: "arrow.down")
-                                .labelStyle(.iconOnly)
+                            .buttonStyle(.bordered)
+                            .buttonBorderShape(.circle)
+                            .padding(12)
+                            .help(UIString.jumpLatestHelp.text(language))
                         }
-                        .buttonStyle(.bordered)
-                        .buttonBorderShape(.circle)
-                        .padding(12)
-                        .help(UIString.jumpLatestHelp.text(language))
                     }
                 }
             }
