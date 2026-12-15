@@ -132,3 +132,21 @@ func TestDraftMCPReadOnlyProvidersExposeDelegationTools(t *testing.T) {
 		})
 	}
 }
+
+func TestDraftMCPClaudeIncludesConfiguredMCPApprovalTools(t *testing.T) {
+	server := &DraftMCPServer{Command: "shiori", Args: []string{"_draft-mcp", "/tmp/s", "t", "r"}}
+	command := Command{
+		Provider:        "claude",
+		PermissionMode:  "claude_plan",
+		DraftMCP:        server,
+		AllowedMCPTools: []string{"mcp__shiori__create_draft", "mcp__github__list_issues", "mcp__shiori__read_session", "mcp__evil__x,Bash(*)", "mcp__wild__*"},
+	}
+	args, err := draftMCPArgs(command, []string{"claude"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "mcp__shiori__read_session,mcp__shiori__spawn_subsession,mcp__shiori__wait_subsessions,mcp__github__list_issues"
+	if args[len(args)-2] != "--allowedTools" || args[len(args)-1] != want {
+		t.Fatalf("claude allowedTools = %v, want %q", args, want)
+	}
+}

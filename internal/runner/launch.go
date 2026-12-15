@@ -32,10 +32,11 @@ type Command struct {
 	Fast           bool
 	PermissionMode string
 	ImagePaths     []string
-	AppServer      bool
-	DraftMCP       *DraftMCPServer `json:",omitempty"`
-	DraftMCPPath   string          `json:",omitempty"`
-	Prompt         string          `json:"-"`
+	AppServer       bool
+	DraftMCP        *DraftMCPServer `json:",omitempty"`
+	DraftMCPPath    string          `json:",omitempty"`
+	AllowedMCPTools []string        `json:",omitempty"`
+	Prompt          string          `json:"-"`
 	Env            []string        `json:"-"`
 }
 

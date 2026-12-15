@@ -354,6 +354,21 @@ func updateJudgeSettings(store *state.Store, patch json.RawMessage, rules *appro
 		if err = next.Validate(); err != nil {
 			return domain.Invalid("Invalid judge settings")
 		}
+		if next.Preset == "session" {
+			if next.Provider != "" && !state.JudgeSessionProviderSupported(next.Provider) {
+				return domain.Invalid("Selected provider does not support tool-free automatic approval")
+			}
+			sessionEnabled := next.Enabled
+			for _, override := range next.Projects {
+				if override.Enabled != nil && *override.Enabled {
+					sessionEnabled = true
+					break
+				}
+			}
+			if sessionEnabled && domain.ProviderDisabled(next.Provider) {
+				return domain.Invalid("Selected provider is disabled")
+			}
+		}
 		// Preserve sparse inheritance while storing any explicit preset in its
 		// effective normalized form (a changed project URL becomes custom).
 		for id, override := range next.Projects {

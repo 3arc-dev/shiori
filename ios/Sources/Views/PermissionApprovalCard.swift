@@ -14,6 +14,8 @@ struct PermissionApprovalItem: Identifiable, Equatable, Sendable {
     let appName: String?
     let bundleId: String?
     let serverName: String?
+    let approvalSummary: String?
+    let approvalReason: String?
     let options: [PermissionOption]
 
     var id: String { "\(turnID):\(requestID)" }
@@ -91,6 +93,8 @@ enum PermissionApprovalState: Equatable, Sendable {
                 appName: normalized(event.appName),
                 bundleId: normalized(event.bundleId),
                 serverName: normalized(event.serverName),
+                approvalSummary: normalized(event.approvalSummary),
+                approvalReason: normalized(event.approvalReason),
                 options: event.options ?? []
             )
         }
@@ -241,6 +245,21 @@ struct PermissionApprovalCard: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             .frame(maxHeight: total == 1 ? 130 : 96)
+
+            if let reason = item.approvalReason {
+                VStack(alignment: .leading, spacing: 2) {
+                    if let summary = item.approvalSummary {
+                        Text(summary)
+                            .font(.caption.weight(.medium))
+                            .textSelection(.enabled)
+                    }
+                    Text(reason)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .textSelection(.enabled)
+                }
+                .fixedSize(horizontal: false, vertical: true)
+            }
 
             if item.options.isEmpty {
                 Text("Review this request on your computer to see the available choices.")

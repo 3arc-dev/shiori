@@ -262,6 +262,12 @@ func judgeOperation(s string) bool {
 	return s == "read" || s == "test" || s == "build" || s == "commit"
 }
 
+// JudgeSessionProviderSupported reports whether a provider supports tool-free
+// session execution for automatic approval review.
+func JudgeSessionProviderSupported(provider string) bool {
+	return provider == "codex" || provider == "claude" || provider == "pi"
+}
+
 // Validate normalizes preset endpoints and rejects invalid configuration.
 func (s *JudgeSettings) Validate() error {
 	if s == nil {
@@ -279,7 +285,7 @@ func (s *JudgeSettings) Validate() error {
 		if s.Model != "" && !domain.ValidModel(&s.Model) || s.Effort != "" && !domain.ValidEffort(s.Effort) {
 			return errors.New("invalid judge model or effort")
 		}
-		if s.Enabled && s.Provider != "codex" && s.Provider != "claude" && s.Provider != "pi" {
+		if s.Enabled && !JudgeSessionProviderSupported(s.Provider) {
 			return errors.New("provider does not support tool-free approval review")
 		}
 		if s.Enabled && (s.Model == "" || s.ConsentProvider != s.Provider) {

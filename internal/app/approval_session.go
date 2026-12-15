@@ -178,27 +178,78 @@ func explainReview(event domain.Event, result judge.Result) {
 }
 
 func (o *approvalOwner) explainManual(event domain.Event) {
-	if o == nil || str(event["command"]) == "" {
+	o.explainManualWithReason(event, "")
+}
+
+func (o *approvalOwner) explainManualWithReason(event domain.Event, fallbackReason string) {
+	if o == nil || str(event["approvalReason"]) != "" {
 		return
 	}
-	r, _, err := o.engine.current(o.request(str(event["command"]), true))
+	command := str(event["command"])
+	r, _, err := o.engine.current(o.request(command, true))
 	if err != nil {
+		explainReview(event, judge.Result{Reason: "Automatic approval settings could not be loaded or are invalid."})
 		return
 	}
 	settings := r.Settings
 	if r.ProjectID != "" {
 		settings, err = r.Settings.Effective(r.ProjectID)
+		if err != nil {
+			override := r.Settings.Projects[r.ProjectID]
+			projectEnabled := override.Enabled != nil && *override.Enabled
+			if r.Settings.Enabled || projectEnabled {
+				explainReview(event, judge.Result{Reason: "Automatic approval settings are invalid: " + err.Error()})
+			}
+			return
+		}
 	}
-	if err != nil {
+	if !settings.Enabled {
+		if command != "" && (len(r.Static.Commands) > 0 || len(r.Static.ExactCommands) > 0 || len(settings.Exclusions) > 0) {
+			if _, stop := sessionChecks(r, settings); stop.Reason != "" {
+				explainReview(event, stop)
+			}
+		}
+		return
+	}
+	if settings.Preset == "session" {
+		if !state.JudgeSessionProviderSupported(settings.Provider) {
+			explainReview(event, judge.Result{Reason: "The configured review provider does not support tool-free automatic approval."})
+			return
+		}
+		if domain.ProviderDisabled(settings.Provider) {
+			explainReview(event, judge.Result{Reason: "The configured review provider is disabled."})
+			return
+		}
+		if settings.Model == "" || settings.ConsentProvider != settings.Provider {
+			explainReview(event, judge.Result{Reason: "Automatic approval is incomplete: configure a review model and provider consent in Settings."})
+			return
+		}
+	}
+	if command == "" {
+		if fallbackReason != "" {
+			explainReview(event, judge.Result{Reason: fallbackReason})
+		} else if settings.Preset == "session" {
+			explainReview(event, judge.Result{Reason: "Automatic model review only evaluates shell commands; this request requires manual approval."})
+		} else {
+			explainReview(event, judge.Result{Reason: "Automatic approval did not run for this request."})
+		}
 		return
 	}
 	if _, stop := sessionChecks(r, settings); stop.Reason != "" {
 		explainReview(event, stop)
-	} else if settings.Enabled && settings.Preset == "session" {
+		return
+	}
+	if fallbackReason != "" {
+		explainReview(event, judge.Result{Reason: fallbackReason})
+		return
+	}
+	if settings.Preset == "session" {
 		reason := "This request cannot be safely associated with a single shell approval."
 		if r.ProjectID == "" {
 			reason = "The working directory or additional directories do not match a registered project."
 		}
 		explainReview(event, judge.Result{Reason: reason})
+		return
 	}
+	explainReview(event, judge.Result{Reason: "Automatic approval did not run because this command has no verified rule or evidence for the configured HTTP reviewer."})
 }

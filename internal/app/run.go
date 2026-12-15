@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -89,6 +90,20 @@ func executeJSONL(ctx context.Context, store *state.Store, started state.Started
 		Effort: domain.StringValue(t.Effort), SessionID: t.ProviderSessionID,
 		Fast: t.Fast != nil && *t.Fast, PermissionMode: t.PermissionMode,
 		Prompt: startedPrompt(started),
+	}
+	if t.Provider == "claude" {
+		if settings, err := ReadApprovalSettings(store.Root()); err != nil {
+			if warn != nil {
+				warn(err)
+			}
+		} else if len(settings.MCP) > 0 {
+			for _, rule := range settings.MCP {
+				if strings.TrimSpace(rule.Server) != "" && strings.TrimSpace(rule.Tool) != "" {
+					command.AllowedMCPTools = append(command.AllowedMCPTools, "mcp__"+rule.Server+"__"+rule.Tool)
+				}
+			}
+			slices.Sort(command.AllowedMCPTools)
+		}
 	}
 	cliEnv, cliEnvErr := providerCLIEnv(store.Root())
 	command.Env = cliEnv

@@ -120,3 +120,56 @@ func TestApprovalPRBranch(t *testing.T) {
 		t.Fatal("push URL changed")
 	}
 }
+
+func TestExplainManualAlwaysReportsReasonWhenAutoApprovalEnabled(t *testing.T) {
+	t.Run("disabled provider", func(t *testing.T) {
+		owner := approvalOwnerFixture(t)
+		s := state.DefaultJudgeSettings()
+		s.Enabled = true
+		s.Preset = "session"
+		s.Provider = "codex"
+		s.ConsentProvider = "codex"
+		s.Model = "fixture"
+		data, _ := json.Marshal(map[string]any{"autoApprove": map[string]any{"judge": s}})
+		writeApprovalRules(t, owner.engine.store.Root(), string(data))
+		previous := domain.DisabledProviders
+		domain.DisabledProviders = []string{"codex"}
+		t.Cleanup(func() { domain.DisabledProviders = previous })
+		event := domain.Event{"command": "git status"}
+		owner.explainManual(event)
+		if event["approvalReason"] != "The configured review provider is disabled." {
+			t.Fatalf("unexpected reason: %+v", event)
+		}
+	})
+	t.Run("unsupported provider in config", func(t *testing.T) {
+		owner := approvalOwnerFixture(t)
+		s := state.DefaultJudgeSettings()
+		s.Enabled = true
+		s.Preset = "session"
+		s.Provider = "agy"
+		s.ConsentProvider = "agy"
+		s.Model = "fixture"
+		data, _ := json.Marshal(map[string]any{"autoApprove": map[string]any{"judge": s}})
+		writeApprovalRules(t, owner.engine.store.Root(), string(data))
+		event := domain.Event{"command": "git status"}
+		owner.explainManual(event)
+		if str(event["approvalReason"]) == "" {
+			t.Fatalf("missing reason for unsupported provider: %+v", event)
+		}
+	})
+	t.Run("legacy HTTP preset enabled without evidence", func(t *testing.T) {
+		owner := approvalOwnerFixture(t)
+		s := state.DefaultJudgeSettings()
+		s.Enabled = true
+		s.Preset = "openRouter"
+		s.BaseURL = state.JudgeOpenRouterURL
+		s.Model = "fixture"
+		data, _ := json.Marshal(map[string]any{"autoApprove": map[string]any{"judge": s}})
+		writeApprovalRules(t, owner.engine.store.Root(), string(data))
+		event := domain.Event{"command": "git status"}
+		owner.explainManual(event)
+		if str(event["approvalReason"]) == "" {
+			t.Fatalf("missing reason for legacy HTTP preset: %+v", event)
+		}
+	})
+}

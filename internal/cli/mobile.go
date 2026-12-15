@@ -171,7 +171,7 @@ func mobileEvent(e domain.Event, truncated *bool) domain.Event {
 		return mobileModelApproval(e, truncated)
 	}
 	out := domain.Event{}
-	for _, key := range []string{"type", "text", "name", "status", "input", "output", "message", "kind", "resetAt", "startedAt", "title", "requestId", "decision", "appName", "bundleId", "serverName", "used", "size"} {
+	for _, key := range []string{"type", "text", "name", "status", "input", "output", "message", "kind", "resetAt", "startedAt", "title", "requestId", "decision", "appName", "bundleId", "serverName", "approvalSummary", "approvalReason", "used", "size"} {
 		switch v := e[key].(type) {
 		case string:
 			out[key] = mobileText(v, truncated)
@@ -353,7 +353,7 @@ func projectMobileTurn(t domain.Turn, includePendingPermission bool) (mobileTurn
 			if requestID, ok := e["requestId"].(string); ok && domain.ValidID(requestID) {
 				permission["requestId"] = requestID
 			}
-			for _, key := range []string{"title", "appName", "bundleId", "serverName", "command"} {
+			for _, key := range []string{"title", "appName", "bundleId", "serverName", "command", "approvalSummary", "approvalReason"} {
 				if value, ok := e[key].(string); ok {
 					permission[key] = value
 				}

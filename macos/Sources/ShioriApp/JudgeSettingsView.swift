@@ -234,9 +234,13 @@ struct JudgeSettingsView: View {
     private enum Action { case save, test }
     private var draft: JudgeDraft { form.draft }
     private var project: String { form.project }
+    private var availableJudgeProviders: [ProviderKind] {
+        [.codex, .claude, .pi].filter { !$0.isDisabled }
+    }
     private var provider: ProviderKind {
         let selected = ProviderKind(rawValue: draft.string("provider")) ?? ProviderKind.enabledDefault(store.draftProvider)
-        return selected == .agy || selected == .cursor ? .codex : selected
+        if availableJudgeProviders.contains(selected) { return selected }
+        return availableJudgeProviders.first ?? .codex
     }
 
     var body: some View {
@@ -481,44 +485,49 @@ struct JudgeSettingsView: View {
             : (baseId: draft.string("model"), effort: EffortLevel(rawValue: draft.string("effort")))
         let caps = providerUICapabilities(for: provider, selectedModelOrBase: selection.baseId, catalog: store.modelCatalog)
         return HStack {
-            Picker(UIString.provider.text(language), selection: Binding(get: { provider }, set: { value in
-                var next = draft
-                selectModel(&next, provider: value, model: store.preferredModelId(for: value))
-                request(next)
-            })) {
-                ForEach(ProviderKind.allCases) { item in
-                    Text(item.displayName).tag(item).disabled(item.isDisabled || item == .cursor || item == .agy)
-                }
-            }
-            .labelsHidden().frame(width: 120)
-            ModelPickerButton(
-                selection: .constant(selection.baseId),
-                options: caps.modelOptions,
-                recentIds: store.recentModels(for: provider),
-                isLoading: store.isLoadingModels,
-                disabled: false
-            ) { model in
-                var next = draft
-                selectModel(&next, provider: provider, model: model)
-                request(next)
-            }
-            if !caps.availableEfforts.isEmpty {
-                Picker(UIString.reasoningEffort.text(language), selection: Binding(
-                    get: { selection.effort },
-                    set: { effort in
-                        var next = draft
-                        setModel(&next, provider: provider, model: selection.baseId, effort: effort)
-                        request(next)
-                    }
-                )) {
-                    if caps.allowsUnspecifiedEffort {
-                        Text(UIString.defaultValue.text(language)).tag(EffortLevel?.none)
-                    }
-                    ForEach(caps.availableEfforts) { level in
-                        Text(level.label).tag(Optional(level))
+            if availableJudgeProviders.isEmpty {
+                Text(UIString.contentNoModels.text(language))
+                    .foregroundStyle(.secondary)
+            } else {
+                Picker(UIString.provider.text(language), selection: Binding(get: { provider }, set: { value in
+                    var next = draft
+                    selectModel(&next, provider: value, model: store.preferredModelId(for: value))
+                    request(next)
+                })) {
+                    ForEach(availableJudgeProviders) { item in
+                        Text(item.displayName).tag(item)
                     }
                 }
-                .labelsHidden().frame(width: 110)
+                .labelsHidden().frame(width: 120)
+                ModelPickerButton(
+                    selection: .constant(selection.baseId),
+                    options: caps.modelOptions,
+                    recentIds: store.recentModels(for: provider),
+                    isLoading: store.isLoadingModels,
+                    disabled: false
+                ) { model in
+                    var next = draft
+                    selectModel(&next, provider: provider, model: model)
+                    request(next)
+                }
+                if !caps.availableEfforts.isEmpty {
+                    Picker(UIString.reasoningEffort.text(language), selection: Binding(
+                        get: { selection.effort },
+                        set: { effort in
+                            var next = draft
+                            setModel(&next, provider: provider, model: selection.baseId, effort: effort)
+                            request(next)
+                        }
+                    )) {
+                        if caps.allowsUnspecifiedEffort {
+                            Text(UIString.defaultValue.text(language)).tag(EffortLevel?.none)
+                        }
+                        ForEach(caps.availableEfforts) { level in
+                            Text(level.label).tag(Optional(level))
+                        }
+                    }
+                    .labelsHidden().frame(width: 110)
+                }
             }
             Button(UIString.reloadModels.text(language), systemImage: "arrow.clockwise") {
                 Task { await store.loadModels(refresh: true) }

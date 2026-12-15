@@ -1090,6 +1090,23 @@ func (t *acpTurn) permission(m acpMessage, inCurrentPrompt bool) error {
 	}
 	title := permissionTitle(tool, str(m.Params["title"]))
 	event := domain.Event{"type": "permission", "requestId": id, "title": title, "options": options}
+	if inCurrentPrompt {
+		if mcpOptionID, server, _, ok := acpApprovalMCP(tool, str(m.Params["title"]), raw, t.approvals); ok {
+			if err := t.ctx.Err(); err != nil {
+				return err
+			}
+			event["serverName"] = server
+			event["decision"], event["autoApproved"], event["autoApprovedReason"] = mcpOptionID, true, "allowed_list"
+			t.add("permission:"+id, event)
+			if err := t.flush(nil); err != nil {
+				return err
+			}
+			if err := t.ctx.Err(); err != nil {
+				return err
+			}
+			return t.respond(m.ID, mcpOptionID)
+		}
+	}
 	optionID, command, isShellApproval := acpApprovalCommand(tool, raw)
 	if inCurrentPrompt && isShellApproval && t.owner.matchesStatic(command, t.approvals) {
 		if err := t.ctx.Err(); err != nil {
@@ -1129,7 +1146,11 @@ func (t *acpTurn) permission(m acpMessage, inCurrentPrompt bool) error {
 			return nil
 		}
 	}
-	t.owner.explainManual(pending.event)
+	fallbackReason := ""
+	if tool["kind"] == "execute" && !isShellApproval {
+		fallbackReason = acpExecuteFallbackReason(tool, raw)
+	}
+	t.owner.explainManualWithReason(pending.event, fallbackReason)
 	return t.publishApproval(id, pending)
 }
 
@@ -1230,6 +1251,81 @@ func (t *acpTurn) approvalCwdMatches(tool map[string]any) bool {
 	return true
 }
 
+func acpUniqueAllowOnce(options []any) (string, bool) {
+	var optionID string
+	for _, raw := range options {
+		option := object(raw)
+		if option["kind"] == "allow_once" {
+			if optionID != "" {
+				return "", false
+			}
+			optionID = str(option["optionId"])
+		}
+	}
+	return optionID, optionID != ""
+}
+
+func acpApprovalMCP(tool map[string]any, fallbackTitle string, options []any, rules approvalRules) (string, string, string, bool) {
+	if len(rules.mcp) == 0 {
+		return "", "", "", false
+	}
+	switch str(tool["kind"]) {
+	case "execute", "edit", "read", "delete", "move", "search":
+		return "", "", "", false
+	}
+	optionID, ok := acpUniqueAllowOnce(options)
+	if !ok {
+		return "", "", "", false
+	}
+	if server := str(tool["serverName"]); server != "" {
+		toolName := str(tool["toolName"])
+		if toolName == "" {
+			toolName = str(object(tool["_meta"])["tool_name"])
+		}
+		if toolName != "" && rules.mcp[MCPApprovalRule{Server: server, Tool: toolName}] {
+			return optionID, server, toolName, true
+		}
+		// Never fall back to title matching when a serverName is explicitly declared.
+		return "", "", "", false
+	}
+	candidates := []string{permissionTitle(tool, fallbackTitle), str(tool["title"]), fallbackTitle}
+	var matched MCPApprovalRule
+	matches := 0
+	for rule := range rules.mcp {
+		forms := []string{
+			"mcp_" + rule.Server + "_" + rule.Tool,
+			"mcp__" + rule.Server + "__" + rule.Tool,
+			rule.Server + ": " + rule.Tool,
+		}
+		hit := false
+		for _, candidate := range candidates {
+			if candidate == "" {
+				continue
+			}
+			for _, form := range forms {
+				if candidate == form {
+					hit = true
+					break
+				}
+			}
+			if hit {
+				break
+			}
+		}
+		if hit {
+			matched = rule
+			matches++
+			if matches > 1 {
+				return "", "", "", false
+			}
+		}
+	}
+	if matches == 1 {
+		return optionID, matched.Server, matched.Tool, true
+	}
+	return "", "", "", false
+}
+
 func acpApprovalCommand(tool map[string]any, options []any) (string, string, bool) {
 	if tool["kind"] != "execute" {
 		return "", "", false
@@ -1237,7 +1333,12 @@ func acpApprovalCommand(tool map[string]any, options []any) (string, string, boo
 	input := object(tool["rawInput"])
 	for key := range input {
 		switch key {
-		case "CommandLine", "command", "Cwd", "cwd", "SafeToAutoRun", "WaitMsBeforeAsync":
+		case "CommandLine", "command", "Cwd", "cwd", "SafeToAutoRun", "WaitMsBeforeAsync",
+			"toolSummary", "NotificationTimeoutSeconds", "IsDaemon":
+		case "BypassSandbox":
+			if bypass, ok := input["BypassSandbox"].(bool); !ok || bypass {
+				return "", "", false
+			}
 		default:
 			return "", "", false
 		}
@@ -1254,17 +1355,22 @@ func acpApprovalCommand(tool map[string]any, options []any) (string, string, boo
 			return "", "", false
 		}
 	}
-	var optionID string
-	for _, raw := range options {
-		option := object(raw)
-		if option["kind"] == "allow_once" {
-			if optionID != "" {
-				return "", "", false
-			}
-			optionID = str(option["optionId"])
-		}
+	optionID, ok := acpUniqueAllowOnce(options)
+	if !ok {
+		return "", "", false
 	}
-	return optionID, command, optionID != ""
+	return optionID, command, true
+}
+
+func acpExecuteFallbackReason(tool map[string]any, options []any) string {
+	input := object(tool["rawInput"])
+	if bypass, ok := input["BypassSandbox"].(bool); ok && bypass {
+		return "Commands running outside the sandbox require manual approval."
+	}
+	if _, ok := acpUniqueAllowOnce(options); !ok {
+		return "This shell approval request does not offer a single allow-once option for automatic review."
+	}
+	return "This shell approval request has unsupported options or parameters for automatic review."
 }
 
 func permissionTitle(tool map[string]any, fallback string) string {

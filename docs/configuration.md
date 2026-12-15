@@ -55,7 +55,7 @@ Configure automatic approvals in Settings or with `autoApprove` in `local/config
 }
 ```
 
-- MCP rules for Codex match the exact server and tool name and apply to every argument the tool accepts. Computer Use and requests for user input have separate approval paths.
+- MCP rules match the exact server and tool name across providers (Codex, Antigravity, and Claude Code) and apply to every argument the tool accepts. Computer Use and requests for user input have separate approval paths.
 - Shell rules for Codex and Antigravity match the full command text using Go regular expressions. Every command in a pipeline or conditional list must match. Redirection, command substitution, and other unsupported syntax require manual approval.
 - Shell rules apply across working directories, including requests to rerun commands outside the Codex sandbox. Automatic decisions are recorded in the session history.
 
