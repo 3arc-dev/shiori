@@ -278,3 +278,14 @@ func indexString(s, sub string) int {
 	}
 	return -1
 }
+
+func TestCodexActiveWriter(t *testing.T) {
+	got := ClassifyError(ClassifyInput{
+		Provider: "codex", ExitCode: 1,
+		EventError: "thread test-id already has an active writer\n\x1b[31mERROR thread-store conflict: thread test-id already has an active writer",
+	})
+	if got.Kind != domain.ErrorKindProviderError || !strings.Contains(got.Message, "ChatGPT") ||
+		!strings.Contains(got.Message, "retry") || strings.Contains(got.Message, "ERROR") {
+		t.Fatalf("unexpected writer conflict: %+v", got)
+	}
+}
