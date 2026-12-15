@@ -26,7 +26,7 @@ func (c *commandLine) serve(args []string, inherited, daemon bool) (serveErr err
 	c.daemonMode = daemon
 	if daemon {
 		// LaunchAgent jobs do not inherit the interactive shell. Child provider
-		// processes see this marker and can explain a missing CURSOR_API_KEY.
+		// processes see this marker and can explain missing shell credentials.
 		if err := os.Setenv("SHIORI_DAEMON", "1"); err != nil {
 			return err
 		}

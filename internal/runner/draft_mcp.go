@@ -74,6 +74,9 @@ func writeCursorDraftPlugin(dir string, server *DraftMCPServer) error {
 	if err != nil {
 		return err
 	}
+	if err := os.WriteFile(filepath.Join(dir, ".mcp.json"), config, 0600); err != nil {
+		return err
+	}
 	return os.WriteFile(filepath.Join(dir, "mcp.json"), config, 0600)
 }
 

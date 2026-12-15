@@ -199,22 +199,26 @@ func TestDaemonProcessEnvOmitsProviderSecrets(t *testing.T) {
 	const secret = "cursor-test-token"
 	env := daemonProcessEnv("/tmp/home", "/tmp/state", "/usr/bin", func(key string) (string, bool) {
 		switch key {
-		case "CURSOR_API_KEY", "ANTHROPIC_API_KEY", "OPENAI_API_KEY":
+		case "XAI_API_KEY", "GROK_BUILD_API_KEY", "CURSOR_API_KEY", "ANTHROPIC_API_KEY", "OPENAI_API_KEY":
 			return secret, true
-		case "SHIORI_CURSOR_BIN":
-			return "/usr/local/bin/agent", true
+		case "SHIORI_GROK_BIN":
+			return "/usr/local/bin/grok", true
+		case "GROK_HOME":
+			return "/tmp/grok-home", true
 		default:
 			return "", false
 		}
 	})
-	if _, ok := env["CURSOR_API_KEY"]; ok {
-		t.Fatal("LaunchAgent environment copied CURSOR_API_KEY")
+	for _, secretKey := range []string{"XAI_API_KEY", "GROK_BUILD_API_KEY", "CURSOR_API_KEY"} {
+		if _, ok := env[secretKey]; ok {
+			t.Fatalf("LaunchAgent environment copied %s", secretKey)
+		}
 	}
-	if env["SHIORI_CURSOR_BIN"] != "/usr/local/bin/agent" || env["PATH"] != "/usr/bin" {
+	if env["SHIORI_GROK_BIN"] != "/usr/local/bin/grok" || env["GROK_HOME"] != "/tmp/grok-home" || env["PATH"] != "/usr/bin" {
 		t.Fatalf("expected non-secret paths to be copied: %#v", env)
 	}
 	plist := string(daemonPlist("/bin/shiori", "/tmp/home", env))
-	if strings.Contains(plist, "CURSOR_API_KEY") || strings.Contains(plist, secret) || strings.Contains(plist, "ANTHROPIC_API_KEY") {
+	if strings.Contains(plist, "XAI_API_KEY") || strings.Contains(plist, "GROK_BUILD_API_KEY") || strings.Contains(plist, "CURSOR_API_KEY") || strings.Contains(plist, secret) || strings.Contains(plist, "ANTHROPIC_API_KEY") {
 		t.Fatal("provider secret reached the LaunchAgent plist")
 	}
 }

@@ -474,7 +474,7 @@ public actor APIClient {
             "newChild": newChild,
             "prompt": prompt,
         ]
-        if provider == .agy || provider == .cursor {
+        if provider.embedsEffortInModel {
             params["effort"] = NSNull()
         }
         return params

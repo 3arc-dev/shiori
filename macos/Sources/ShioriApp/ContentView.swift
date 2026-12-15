@@ -1659,7 +1659,7 @@ struct ContentView: View {
         let metadata = [
             provider.displayName,
             isInitialDraft ? nil : thread.model,
-            isInitialDraft || provider == .agy || provider == .cursor ? nil : thread.effort?.localizedContentLabel(language),
+            isInitialDraft || provider.embedsEffortInModel ? nil : thread.effort?.localizedContentLabel(language),
             !isInitialDraft && thread.fast == true ? UIString.fast.text(language) : nil,
         ].compactMap { $0 }.joined(separator: " · ")
 
@@ -5156,7 +5156,7 @@ private struct QuotaCardView: View {
         case "codex": "Codex"
         case "opencode": "OpenCode Go"
         case "agy": "Antigravity"
-        case "grokbot": "Grok Bot"
+        case "grokbot": "Grok Build"
         default: tool
         }
     }

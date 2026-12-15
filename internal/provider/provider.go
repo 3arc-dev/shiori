@@ -14,26 +14,23 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// CursorBin resolves the Grok Build CLI executable path.
-func CursorBin() string {
-	if value := os.Getenv("SHIORI_CURSOR_BIN"); value != "" {
+// GrokBin resolves the unified Grok Build CLI executable path.
+func GrokBin() string {
+	if value := os.Getenv("SHIORI_GROK_BIN"); value != "" {
 		return value
 	}
-	if _, err := exec.LookPath("cursor-agent"); err == nil {
-		return "cursor-agent"
+	if _, err := exec.LookPath("grok"); err == nil {
+		return "grok"
 	}
 	if home, err := os.UserHomeDir(); err == nil {
-		for _, rel := range []string{".local/bin/cursor-agent", ".local/bin/agent"} {
+		for _, rel := range []string{".grok/bin/grok", ".local/bin/grok"} {
 			candidate := filepath.Join(home, rel)
 			if isExecutable(candidate) {
 				return candidate
 			}
 		}
 	}
-	if _, err := exec.LookPath("agent"); err == nil {
-		return "agent"
-	}
-	return "cursor-agent"
+	return "grok"
 }
 
 func isExecutable(path string) bool {
@@ -45,7 +42,7 @@ func isExecutable(path string) bool {
 func Bin(name string) string {
 	switch name {
 	case "cursor":
-		return CursorBin()
+		return GrokBin()
 	case "agy":
 		if value := os.Getenv("SHIORI_AGY_BIN"); value != "" {
 			return value
@@ -138,35 +135,51 @@ func Command(name, cwd string, dirs []string, model, effort, session *string, fa
 		return Bin("claude"), args, nil
 
 	case "cursor":
-		args := []string{"-p", "--output-format", "stream-json", "--stream-partial-output", "--trust", "--workspace", cwd}
+		args := []string{
+			"-p",
+			"--output-format", "streaming-messages-json",
+			"--include-partial-messages",
+			"--no-auto-update",
+			"--trust",
+			"--cwd", cwd,
+		}
 		if model != nil {
 			args = append(args, "--model", *model)
+		}
+		if effort != nil {
+			level := *effort
+			if level == "off" {
+				level = "none"
+			}
+			args = append(args, "--reasoning-effort", level)
 		}
 		switch mode {
 		case "cursor_ask":
 			args = append(args, "--mode", "ask")
 		case "cursor_plan":
-			args = append(args, "--mode", "plan")
+			args = append(args, "--permission-mode", "plan")
 		case "cursor_sandbox":
-			args = append(args, "--force", "--sandbox", "enabled")
+			args = append(args, "--always-approve", "--sandbox", "enabled")
 		case "cursor_force":
-			args = append(args, "--force")
-		}
-		seenDirs := map[string]bool{cwd: true}
-		for _, dir := range dirs {
-			if !seenDirs[dir] {
-				seenDirs[dir] = true
-				args = append(args, "--add-dir", dir)
-			}
-		}
-		for _, path := range images {
-			if dir := filepath.Dir(path); dir != "" && dir != "." && !seenDirs[dir] {
-				seenDirs[dir] = true
-				args = append(args, "--add-dir", dir)
-			}
+			args = append(args, "--always-approve")
 		}
 		if session != nil {
+			// Unified grok rejects --add-dir with --resume; resumed sessions keep their original directories.
 			args = append(args, "--resume", *session)
+		} else {
+			seenDirs := map[string]bool{cwd: true}
+			for _, dir := range dirs {
+				if !seenDirs[dir] {
+					seenDirs[dir] = true
+					args = append(args, "--add-dir", dir)
+				}
+			}
+			for _, path := range images {
+				if dir := filepath.Dir(path); dir != "" && dir != "." && !seenDirs[dir] {
+					seenDirs[dir] = true
+					args = append(args, "--add-dir", dir)
+				}
+			}
 		}
 		return Bin("cursor"), args, nil
 	}
@@ -240,8 +253,10 @@ type Parser struct {
 	claudeStreamedThought bool
 	claudeEmittedText     bool
 	cursorStreamed        strings.Builder
+	cursorStreamedText    bool
 	cursorStreamedThought bool
 	cursorEmittedText     bool
+	cursorMessagesFormat  bool
 }
 
 func NewParser(provider string) *Parser {
@@ -429,18 +444,27 @@ func usageEvents(usage map[string]any) []ParsedEvent {
 	if usage == nil {
 		return nil
 	}
-	used, ok := tokenCount(usage, "total_tokens")
+	used, ok := firstTokenCount(usage, "total_tokens", "totalTokens")
 	if !ok {
-		in, inOK := tokenCount(usage, "input_tokens")
-		out, outOK := tokenCount(usage, "output_tokens")
-		cacheCreate, ccOK := tokenCount(usage, "cache_creation_input_tokens")
-		cacheRead, crOK := tokenCount(usage, "cache_read_input_tokens")
+		in, inOK := firstTokenCount(usage, "input_tokens", "inputTokens")
+		out, outOK := firstTokenCount(usage, "output_tokens", "outputTokens")
+		cacheCreate, ccOK := firstTokenCount(usage, "cache_creation_input_tokens", "cacheWriteTokens")
+		cacheRead, crOK := firstTokenCount(usage, "cache_read_input_tokens", "cacheReadTokens")
 		if !inOK && !outOK && !ccOK && !crOK {
 			return nil
 		}
 		used = in + out + cacheCreate + cacheRead
 	}
 	return []ParsedEvent{{Value: domain.Event{"type": "usage", "used": used}}}
+}
+
+func firstTokenCount(value map[string]any, keys ...string) (int, bool) {
+	for _, key := range keys {
+		if n, ok := tokenCount(value, key); ok {
+			return n, true
+		}
+	}
+	return 0, false
 }
 
 func tokenCount(value map[string]any, key string) (int, bool) {
@@ -746,7 +770,75 @@ func (p *Parser) parseCursor(value map[string]any, line string) Result {
 		result.SessionID = &session
 	}
 	switch value["type"] {
-	case "system", "user":
+	case "system", "retry":
+		return result
+	case "stream_event":
+		p.cursorMessagesFormat = true
+		ev := record(value["event"])
+		if ev == nil {
+			return result
+		}
+		switch ev["type"] {
+		case "message_start":
+			p.cursorStreamedText = false
+			p.cursorStreamedThought = false
+		case "content_block_start":
+			block := record(ev["content_block"])
+			if block["type"] == "tool_use" || block["type"] == "server_tool_use" {
+				id := stringOr(block["id"], "")
+				if id == "" {
+					id = p.nextToolID("tool")
+				}
+				key := "cursor:" + id
+				name, input := p.rememberTool(key, stringOr(block["name"], ""), block["input"])
+				result.Events = tool(key, name, input, nil, "running")
+			}
+		case "content_block_delta":
+			delta := record(ev["delta"])
+			switch delta["type"] {
+			case "text_delta":
+				if text, ok := delta["text"].(string); ok && text != "" {
+					p.cursorStreamedText = true
+					p.cursorEmittedText = true
+					result.Events = single("text", "text", text)
+				}
+			case "thinking_delta":
+				if thinking, ok := delta["thinking"].(string); ok && thinking != "" {
+					p.cursorStreamedThought = true
+					result.Events = single("thought", "text", thinking)
+				}
+			}
+		}
+		return result
+	case "user":
+		msg := record(value["message"])
+		if content, ok := msg["content"].([]any); ok {
+			for _, entry := range content {
+				block := record(entry)
+				if block == nil || block["type"] != "tool_result" {
+					continue
+				}
+				id := stringOr(block["tool_use_id"], stringOr(value["parent_tool_use_id"], ""))
+				if id == "" {
+					id = p.nextToolID("tool")
+				}
+				key := "cursor:" + id
+				name, input := p.rememberTool(key, "", nil)
+				output := toolContentOutput(block["content"])
+				status := "completed"
+				if block["is_error"] == true {
+					status = "failed"
+					if isCursorPermissionRejection(output) {
+						result.CursorRejected = true
+					} else {
+						result.CursorOtherToolResult = true
+					}
+				} else {
+					result.CursorOtherToolResult = true
+				}
+				result.Events = append(result.Events, tool(key, name, input, output, status)...)
+			}
+		}
 		return result
 	case "thinking":
 		subtype := stringOr(value["subtype"], "")
@@ -765,11 +857,67 @@ func (p *Parser) parseCursor(value map[string]any, line string) Result {
 		return result
 	case "assistant":
 		msg := record(value["message"])
+		if p.isCursorMessagesAssistant(value, msg) {
+			p.cursorMessagesFormat = true
+			if content, ok := msg["content"].([]any); ok {
+				for _, entry := range content {
+					block := record(entry)
+					if block == nil {
+						continue
+					}
+					switch block["type"] {
+					case "text":
+						if !p.cursorStreamedText {
+							if text, ok := block["text"].(string); ok && text != "" {
+								p.cursorEmittedText = true
+								result.Events = append(result.Events, single("text", "text", text)...)
+							}
+						}
+					case "thinking":
+						if !p.cursorStreamedThought {
+							if thinking := firstText(block, "thinking", "text"); thinking != "" {
+								result.Events = append(result.Events, single("thought", "text", thinking)...)
+							}
+						}
+					case "tool_use", "server_tool_use":
+						id := stringOr(block["id"], "")
+						if id == "" {
+							id = p.nextToolID("tool")
+						}
+						key := "cursor:" + id
+						name, input := p.rememberTool(key, stringOr(block["name"], ""), block["input"])
+						result.Events = append(result.Events, tool(key, name, input, nil, "running")...)
+					case "web_search_tool_result":
+						id := stringOr(block["tool_use_id"], "")
+						if id == "" {
+							id = p.nextToolID("tool")
+						}
+						key := "cursor:" + id
+						name, input := p.rememberTool(key, "web_search", nil)
+						output := toolContentOutput(block["content"])
+						status := "completed"
+						if errObj := record(block["content"]); errObj != nil && errObj["type"] == "web_search_tool_result_error" {
+							status = "failed"
+						}
+						result.CursorOtherToolResult = true
+						result.Events = append(result.Events, tool(key, name, input, output, status)...)
+					}
+				}
+			}
+			if errText := firstText(value, "error"); errText != "" {
+				result.Events = append(result.Events, single("error", "message", errText)...)
+			}
+			p.cursorStreamedText = false
+			p.cursorStreamedThought = false
+			return result
+		}
 		text := firstText(msg, "content", "text")
 		if text == "" {
 			text = firstText(value, "text", "delta")
 		}
-		if value["timestamp_ms"] != nil {
+		isWhole := value["timestamp_ms"] == nil || value["model_call_id"] != nil ||
+			(p.cursorStreamed.Len() > 0 && text == p.cursorStreamed.String())
+		if !isWhole {
 			if text != "" {
 				p.cursorStreamed.WriteString(text)
 				p.cursorEmittedText = true
@@ -811,7 +959,7 @@ func (p *Parser) parseCursor(value map[string]any, line string) Result {
 		switch subtype {
 		case "completed":
 			status = "completed"
-			if res := record(output); res != nil && (res["error"] != nil || res["rejected"] != nil) {
+			if res := record(output); res != nil && (res["error"] != nil || res["rejected"] != nil || res["failure"] != nil || res["spawnError"] != nil) {
 				status = "failed"
 			}
 			if res := record(output); res != nil && res["rejected"] != nil {
@@ -830,7 +978,7 @@ func (p *Parser) parseCursor(value map[string]any, line string) Result {
 		subtype := stringOr(value["subtype"], "")
 		isError := value["is_error"] == true || strings.HasPrefix(subtype, "error")
 		if isError {
-			message := firstText(value, "result", "error", "message")
+			message := firstText(value, "result", "errors", "error", "message")
 			if message == "" {
 				message = "Grok Build reported an error"
 			}
@@ -856,9 +1004,48 @@ func (p *Parser) parseCursor(value map[string]any, line string) Result {
 	}
 }
 
+func (p *Parser) isCursorMessagesAssistant(value, msg map[string]any) bool {
+	if value["timestamp_ms"] != nil {
+		return false
+	}
+	if p.cursorMessagesFormat {
+		return true
+	}
+	if msg == nil {
+		return false
+	}
+	if msg["id"] != nil || msg["stop_reason"] != nil {
+		return true
+	}
+	if content, ok := msg["content"].([]any); ok {
+		for _, entry := range content {
+			block := record(entry)
+			if block == nil {
+				continue
+			}
+			switch block["type"] {
+			case "thinking", "tool_use", "server_tool_use", "web_search_tool_result":
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func isCursorPermissionRejection(output any) bool {
+	text := strings.ToLower(strings.TrimSpace(fmt.Sprint(output)))
+	if text == "" {
+		return false
+	}
+	return strings.Contains(text, "permission required") ||
+		strings.Contains(text, "cannot ask for approval") ||
+		strings.Contains(text, "permission denied") ||
+		strings.Contains(text, "rejected")
+}
+
 func parseCursorToolPayload(tc map[string]any) (string, any, any) {
 	if name, ok := tc["name"].(string); ok && name != "" {
-		return name, first(tc, "args", "arguments", "input"), tc["result"]
+		return name, decodeCursorToolInput(first(tc, "args", "arguments", "input")), tc["result"]
 	}
 	keys := make([]string, 0, len(tc))
 	for key := range tc {
@@ -870,11 +1057,17 @@ func parseCursorToolPayload(tc map[string]any) (string, any, any) {
 		if inner == nil {
 			continue
 		}
-		input := first(inner, "args", "arguments", "input")
+		name := key
+		if key == "function" {
+			if fnName, ok := inner["name"].(string); ok && fnName != "" {
+				name = fnName
+			}
+		}
+		input := decodeCursorToolInput(first(inner, "args", "arguments", "input"))
 		if input == nil {
 			copied := map[string]any{}
 			for k, v := range inner {
-				if k != "result" {
+				if k != "result" && (key != "function" || k != "name") {
 					copied[k] = v
 				}
 			}
@@ -882,9 +1075,25 @@ func parseCursorToolPayload(tc map[string]any) (string, any, any) {
 				input = copied
 			}
 		}
-		return key, input, inner["result"]
+		return name, input, inner["result"]
 	}
 	return "", nil, nil
+}
+
+func decodeCursorToolInput(input any) any {
+	raw, ok := input.(string)
+	if !ok {
+		return input
+	}
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" || (trimmed[0] != '{' && trimmed[0] != '[') {
+		return input
+	}
+	var decoded any
+	if json.Unmarshal([]byte(trimmed), &decoded) == nil {
+		return decoded
+	}
+	return input
 }
 
 func toolContentOutput(content any) any {

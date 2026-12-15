@@ -117,8 +117,14 @@ func Run(ctx context.Context, command Command, images [][]byte, attach func(Iden
 			return "", err
 		}
 		defer os.RemoveAll(dir)
+		// Nest image files one level deeper so their parent directory never shares
+		// the same parent as a workspace under /tmp (rejected by unified grok --add-dir).
+		imageDir := filepath.Join(dir, "attachments")
+		if err := os.Mkdir(imageDir, 0700); err != nil {
+			return "", err
+		}
 		for index, image := range images {
-			path := filepath.Join(dir, "image-"+strconv.Itoa(index+1)+".jpg")
+			path := filepath.Join(imageDir, "image-"+strconv.Itoa(index+1)+".jpg")
 			if err := os.WriteFile(path, image, 0600); err != nil {
 				return "", err
 			}

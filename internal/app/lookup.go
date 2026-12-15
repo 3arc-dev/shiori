@@ -78,7 +78,7 @@ func (l *Lookup) Models(ctx context.Context, refresh bool) (ModelsResult, error)
 	go func() { defer wg.Done(); codex, codexErr = lookupCodex(ctx) }()
 	go func() { defer wg.Done(); pi, piErr = lookupPi(ctx) }()
 	go func() { defer wg.Done(); claude, claudeErr = lookupClaude(ctx) }()
-	go func() { defer wg.Done(); cursor, cursorErr = lookupCommand(ctx, provider.CursorBin(), "models") }()
+	go func() { defer wg.Done(); cursor, cursorErr = lookupCommand(ctx, provider.GrokBin(), "models") }()
 	if !agyDisabled {
 		wg.Add(1)
 		go func() { defer wg.Done(); agy, agyErr = lookupCommand(ctx, agyBin(), "models") }()
@@ -86,6 +86,10 @@ func (l *Lookup) Models(ctx context.Context, refresh bool) (ModelsResult, error)
 	wg.Wait()
 	if ctx.Err() != nil {
 		return ModelsResult{}, ctx.Err()
+	}
+	if cursorErr == nil && strings.Contains(string(cursor), "You are not authenticated.") {
+		cursor = nil
+		cursorErr = errors.New("Grok Build is not authenticated; run `grok login`")
 	}
 	if !agyDisabled && agyErr != nil && piErr != nil && cursorErr != nil && len(codex) == 0 && len(claude) == 0 {
 		return ModelsResult{}, ErrUnavailable
@@ -111,7 +115,7 @@ func (l *Lookup) Models(ctx context.Context, refresh bool) (ModelsResult, error)
 	result.Pi = pi
 	result.Codex = codex
 	result.Claude = claudeModels(claude, pi)
-	result.Cursor = parseCursor(cursor)
+	result.Cursor = parseGrokModels(cursor)
 
 	codexReady := codexErr == nil || errors.Is(codexErr, exec.ErrNotFound) || errors.Is(codexErr, os.ErrNotExist)
 	if codexErr != nil && !codexReady {
@@ -693,26 +697,94 @@ func claudeModels(models, pi []ModelOption) []ModelOption {
 	return models
 }
 
-func parseCursor(data []byte) []ModelOption {
+// grok models lists available IDs, but only the agent host cache includes their menus.
+func grokEfforts() map[string]ModelOption {
+	home := os.Getenv("GROK_HOME")
+	if home == "" {
+		userHome, err := os.UserHomeDir()
+		if err != nil {
+			return nil
+		}
+		home = filepath.Join(userHome, ".grok")
+	}
+	data, err := os.ReadFile(filepath.Join(home, "agent-host", "models_cache.json"))
+	if err != nil {
+		return nil
+	}
+	var cache struct {
+		Models map[string]struct {
+			Name                 string
+			ParameterDefinitions []struct {
+				ID            string
+				ParameterType struct {
+					EnumParameter struct{ Values []struct{ Value string } }
+				}
+			}
+			Variants []struct {
+				IsDefaultNonMaxConfig bool
+				ParameterValues       []struct{ ID, Value string }
+			}
+		}
+	}
+	if json.Unmarshal(data, &cache) != nil {
+		return nil
+	}
+	models := map[string]ModelOption{}
+	for _, m := range cache.Models {
+		option := ModelOption{Efforts: []string{}}
+		for _, p := range m.ParameterDefinitions {
+			switch p.ID {
+			case "effort", "reasoning", "reasoning_effort":
+			default:
+				continue
+			}
+			for _, v := range p.ParameterType.EnumParameter.Values {
+				option.Efforts = append(option.Efforts, grokEffort(v.Value))
+			}
+			for _, variant := range m.Variants {
+				if !variant.IsDefaultNonMaxConfig {
+					continue
+				}
+				for _, v := range variant.ParameterValues {
+					if v.ID == p.ID {
+						option.DefaultEffort = grokEffort(v.Value)
+					}
+				}
+			}
+		}
+		models[m.Name] = option
+	}
+	return models
+}
+
+func grokEffort(value string) string {
+	switch value {
+	case "none":
+		return "off"
+	case "extra-high":
+		return "xhigh"
+	}
+	return value
+}
+
+func parseGrokModels(data []byte) []ModelOption {
 	out := []ModelOption{}
+	if len(data) == 0 {
+		return out
+	}
+	menu := grokEfforts()
 	seen := map[string]bool{}
 	sc := bufio.NewScanner(strings.NewReader(string(data)))
 	for sc.Scan() {
-		line := strings.TrimSpace(sc.Text())
-		id, label, ok := strings.Cut(line, " - ")
-		if !ok {
+		line := strings.Trim(sc.Text(), " \t\r\n\u200b")
+		if !strings.HasPrefix(line, "- ") && !strings.HasPrefix(line, "* ") {
 			continue
 		}
-		id = strings.TrimSpace(id)
-		label = strings.Trim(label, " \t\r\n\u200b")
-		if !domain.ValidModel(&id) || seen[id] {
-			continue
-		}
-		seen[id] = true
-		if label == "" {
-			label = id
-		}
-		out = append(out, ModelOption{ID: id, Label: label})
+		label := strings.TrimSpace(line[2:])
+		id, _, _ := strings.Cut(label, " ")
+		option := menu[id]
+		option.ID, option.Label = id, label
+		out = appendModel(out, seen, option)
 	}
 	return out
 }

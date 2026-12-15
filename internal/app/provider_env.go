@@ -18,12 +18,14 @@ const providerEnvFileLimit = 16 << 10
 // daemon.providerEnvFile. Process-control variables such as PATH are rejected
 // so the file cannot redirect provider executables.
 var providerEnvAllowlist = map[string]struct{}{
-	"ANTHROPIC_API_KEY": {},
-	"CURSOR_API_KEY":    {},
-	"GEMINI_API_KEY":    {},
-	"GOOGLE_API_KEY":    {},
-	"OPENAI_API_KEY":    {},
-	"OPENCODE_API_KEY":  {},
+	"ANTHROPIC_API_KEY":  {},
+	"CURSOR_API_KEY":     {},
+	"GEMINI_API_KEY":     {},
+	"GOOGLE_API_KEY":     {},
+	"GROK_BUILD_API_KEY": {},
+	"OPENAI_API_KEY":     {},
+	"OPENCODE_API_KEY":   {},
+	"XAI_API_KEY":        {},
 }
 
 var providerEnvKeyPattern = regexp.MustCompile(`^[A-Z][A-Z0-9_]*$`)

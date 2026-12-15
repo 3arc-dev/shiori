@@ -15,7 +15,7 @@ public enum ProviderKind: String, Codable, CaseIterable, Sendable, Identifiable 
     // Mutable so tests can override it temporarily.
     public nonisolated(unsafe) static var disabled: Set<ProviderKind> = []
 
-    public var embedsEffortInModel: Bool { self == .agy || self == .cursor }
+    public var embedsEffortInModel: Bool { self == .agy }
 
     public var isDisabled: Bool { Self.disabled.contains(self) }
 

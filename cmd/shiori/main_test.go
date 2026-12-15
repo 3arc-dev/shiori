@@ -146,12 +146,15 @@ func fakeProvider() int {
 		if os.Getenv("SHIORI_TEST_CURSOR") == "1" {
 			fmt.Fprintln(trace, "cursor", strings.Join(os.Args[2:], " "))
 			if scenario := os.Getenv("SHIORI_TEST_CURSOR_REJECTION"); scenario != "" {
-				fmt.Fprintln(os.Stdout, `{"type":"tool_call","subtype":"completed","call_id":"c1","tool_call":{"shellToolCall":{"args":{"command":"pwd"},"result":{"rejected":{"reason":"not allowed"}}}}}`)
+				fmt.Fprintln(os.Stdout, `{"type":"system","subtype":"init","session_id":"cursor-test-session"}`)
+				fmt.Fprintln(os.Stdout, `{"type":"assistant","session_id":"cursor-test-session","message":{"id":"msg_0","role":"assistant","content":[{"type":"tool_use","id":"c1","name":"run_terminal_command","input":{"command":"pwd"}}]}}`)
+				fmt.Fprintln(os.Stdout, `{"type":"user","session_id":"cursor-test-session","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"c1","content":"permission required: Bash pwd was not run, as a headless run cannot ask for approval","is_error":true}]}}`)
 				if scenario == "answer" {
-					fmt.Fprintln(os.Stdout, `{"type":"assistant","message":{"content":"Answered without the tool"}}`)
+					fmt.Fprintln(os.Stdout, `{"type":"assistant","session_id":"cursor-test-session","message":{"id":"msg_1","role":"assistant","content":[{"type":"text","text":"Answered without the tool"}]}}`)
 				}
 				if scenario == "other-tool" {
-					fmt.Fprintln(os.Stdout, `{"type":"tool_call","subtype":"completed","call_id":"c2","tool_call":{"readToolCall":{"result":{"success":{"content":"ok"}}}}}`)
+					fmt.Fprintln(os.Stdout, `{"type":"assistant","session_id":"cursor-test-session","message":{"id":"msg_1","role":"assistant","content":[{"type":"tool_use","id":"c2","name":"read_file","input":{"target_file":"note.txt"}}]}}`)
+					fmt.Fprintln(os.Stdout, `{"type":"user","session_id":"cursor-test-session","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"c2","content":"ok","is_error":false}]}}`)
 				}
 				return 0
 			}
@@ -162,13 +165,13 @@ func fakeProvider() int {
 				"type": "system", "subtype": "init", "session_id": "cursor-test-session",
 			})
 			_ = json.NewEncoder(os.Stdout).Encode(map[string]any{
-				"type": "assistant", "timestamp_ms": 1, "message": map[string]any{
-					"role": "assistant", "content": []map[string]string{{"type": "text", "text": "cursor reply " + string(body)}},
+				"type": "stream_event", "session_id": "cursor-test-session", "event": map[string]any{
+					"type": "content_block_delta", "delta": map[string]string{"type": "text_delta", "text": "cursor reply " + string(body)},
 				},
 			})
 			_ = json.NewEncoder(os.Stdout).Encode(map[string]any{
-				"type": "assistant", "message": map[string]any{
-					"role": "assistant", "content": []map[string]string{{"type": "text", "text": "cursor reply " + string(body)}},
+				"type": "assistant", "session_id": "cursor-test-session", "message": map[string]any{
+					"id": "msg_0", "role": "assistant", "content": []map[string]string{{"type": "text", "text": "cursor reply " + string(body)}},
 				},
 			})
 			_ = json.NewEncoder(os.Stdout).Encode(map[string]any{
@@ -222,7 +225,7 @@ func fakeProvider() int {
 		return 0
 	case "models":
 		if os.Getenv("SHIORI_TEST_CURSOR") == "1" {
-			fmt.Fprintln(os.Stdout, "Available models\n\nauto - Auto (default)\ncursor-test - Cursor Test")
+			fmt.Fprintln(os.Stdout, "You are logged in with cursor.com.\n\nDefault model: grok-4.7\n\nAvailable models:\n  - default\n  * grok-4.7 (default)\n  - cursor-test")
 			return 0
 		}
 		if os.Getenv("SHIORI_TEST_SLOW_MODELS") == "1" {
@@ -492,7 +495,7 @@ func newFixture(t *testing.T) fixture {
 	for _, key := range []string{"CODEX", "PI", "AGY", "CLAUDE", "QUOTA"} {
 		t.Setenv("SHIORI_"+key+"_BIN", fake)
 	}
-	t.Setenv("SHIORI_CURSOR_BIN", fakeCursor)
+	t.Setenv("SHIORI_GROK_BIN", fakeCursor)
 	var inheritedSockets []string
 	for fd := 3; fd < 20; fd++ {
 		flags, err := unix.FcntlInt(uintptr(fd), unix.F_GETFD, 0)
@@ -560,8 +563,8 @@ func TestCLICursorPermissionModeAndRejectedTools(t *testing.T) {
 			}
 		})
 	}
-	if !strings.Contains(f.readTrace(), "--mode plan") {
-		t.Fatal("Cursor did not receive --mode plan")
+	if !strings.Contains(f.readTrace(), "--permission-mode plan") {
+		t.Fatal("Cursor did not receive --permission-mode plan")
 	}
 	id := strings.TrimSpace(strings.TrimPrefix(string(f.call("draft", "--provider", "cursor", "--permission-mode", "cursor_ask", "first")), "shiori://thread/"))
 	data := f.call("run", "--thread", id, "--permission-mode", "cursor_force", "--json", "second")
@@ -569,8 +572,8 @@ func TestCLICursorPermissionModeAndRejectedTools(t *testing.T) {
 	if err := json.Unmarshal(data, &resumed); err != nil || resumed.PermissionMode != "cursor_force" {
 		t.Fatalf("resumed mode: %+v, error: %v", resumed, err)
 	}
-	if !strings.Contains(f.readTrace(), "--force") {
-		t.Fatal("Cursor did not receive --force on resumed thread")
+	if !strings.Contains(f.readTrace(), "--always-approve") {
+		t.Fatal("Cursor did not receive --always-approve on resumed thread")
 	}
 	if err := f.command("draft", "--provider", "cursor", "--permission-mode", "claude_plan", "invalid").Run(); err == nil {
 		t.Fatal("provider-incompatible mode was accepted")
@@ -1770,7 +1773,7 @@ func TestClaudeAndCursorRunResumeImagesAndHandoff(t *testing.T) {
 		wantImg  string
 	}{
 		{"claude", "claude_plan", "--permission-mode plan", "claude-image-input"},
-		{"cursor", "cursor_sandbox", "--force --sandbox enabled", "cursor-image-prompt"},
+		{"cursor", "cursor_sandbox", "--always-approve --sandbox enabled", "cursor-image-prompt"},
 	} {
 		var created struct {
 			ID string `json:"id"`

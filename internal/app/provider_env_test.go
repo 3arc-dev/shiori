@@ -10,13 +10,15 @@ import (
 func TestProviderCLIEnvOptInFile(t *testing.T) {
 	root := t.TempDir()
 	t.Setenv("SHIORI_STATE_DIR", root)
+	unsetEnv(t, "XAI_API_KEY")
+	unsetEnv(t, "GROK_BUILD_API_KEY")
 	unsetEnv(t, "CURSOR_API_KEY")
 	unsetEnv(t, "OPENAI_API_KEY")
 	if err := os.MkdirAll(filepath.Join(root, "local"), 0700); err != nil {
 		t.Fatal(err)
 	}
 	envFile := filepath.Join(root, "daemon.env")
-	body := "# comment\nexport CURSOR_API_KEY=\"cursor-test-token\"\nOPENAI_API_KEY=openai-test-token\n"
+	body := "# comment\nexport XAI_API_KEY=\"xai-test-token\"\nGROK_BUILD_API_KEY=grok-build-token\nexport CURSOR_API_KEY=\"cursor-test-token\"\nOPENAI_API_KEY=openai-test-token\n"
 	if err := os.WriteFile(envFile, []byte(body), 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -28,6 +30,12 @@ func TestProviderCLIEnvOptInFile(t *testing.T) {
 	env, err := providerCLIEnv(root)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if got := envValue(env, "XAI_API_KEY"); got != "xai-test-token" {
+		t.Fatalf("XAI_API_KEY = %q", got)
+	}
+	if got := envValue(env, "GROK_BUILD_API_KEY"); got != "grok-build-token" {
+		t.Fatalf("GROK_BUILD_API_KEY = %q", got)
 	}
 	if got := envValue(env, "CURSOR_API_KEY"); got != "cursor-test-token" {
 		t.Fatalf("CURSOR_API_KEY = %q", got)

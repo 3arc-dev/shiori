@@ -707,8 +707,8 @@ final class ShioriTests: XCTestCase {
         let catalog = try JSONDecoder().decode(ModelCatalog.self, from: Data(#"""
         {"codex":[{"id":"large","label":"Large","efforts":["low","max","ultra","persistent"],"defaultEffort":"low"},
                   {"id":"small","label":"Small","efforts":["minimal","medium"],"defaultEffort":"medium"}],
-         "cursor":[{"id":"model-low-fast","label":"Model Low Fast"},{"id":"model-xhigh-fast","label":"Model Extra High Fast"},
-                   {"id":"model","label":"Model"},{"id":"model-high","label":"Model High"}]}
+         "cursor":[{"id":"grok-4.7","label":"Grok","efforts":["low","high","xhigh"],"defaultEffort":"high"},
+                   {"id":"other","label":"Other","efforts":[]}]}
         """#.utf8))
         func settings(_ provider: ProviderKind, _ model: String, _ effort: EffortLevel?) -> ResolvedNewSessionSettings {
             let last = LastModelSettings(provider: provider, model: model, effort: effort, hasExplicitEffort: effort != nil, fast: false)
@@ -720,28 +720,27 @@ final class ShioriTests: XCTestCase {
             XCTAssertEqual(settings(.codex, "large", effort).wireEffort, .low)
             XCTAssertEqual(catalog.wireSettings(for: .codex, model: "large", effort: effort).effort, effort)
         }
-        let fast = providerUICapabilities(for: .cursor, selectedModelOrBase: "model-fast", catalog: catalog)
-        XCTAssertEqual(fast.availableEfforts, [.low, .xhigh])
-        XCTAssertEqual(fast.modelOptions.map(\.label), ["Model Fast", "Model"])
-        XCTAssertEqual(settings(.cursor, "model-fast", .xhigh).wireModel, "model-xhigh-fast")
-        XCTAssertEqual(settings(.cursor, "model-xhigh-fast", nil).editorEffort, .xhigh)
-        XCTAssertNil(settings(.cursor, "model-fast", .xhigh).wireEffort)
-        XCTAssertEqual(settings(.cursor, "model", nil).wireModel, "model")
-        XCTAssertEqual(settings(.cursor, "model", .high).wireModel, "model-high")
+        let grok = providerUICapabilities(for: .cursor, selectedModelOrBase: "grok-4.7", catalog: catalog)
+        XCTAssertEqual(grok.availableEfforts, [.low, .high, .xhigh])
+        XCTAssertEqual(settings(.cursor, "grok-4.7", nil).wireEffort, .high)
+        let selected = catalog.wireSettings(for: .cursor, model: "grok-4.7", effort: .xhigh)
+        XCTAssertEqual(selected.model, "grok-4.7")
+        XCTAssertEqual(selected.effort, .xhigh)
+        XCTAssertNil(settings(.cursor, "other", .high).wireEffort)
     }
 
     func testVariantDefaultDoesNotHideBareModelOrLoseSavedSuffix() {
         let bare = ModelOption(id: "model", label: "Model")
         let high = ModelOption(id: "model-high", label: "Model High (default)")
         for options in [[bare, high], [high, bare]] {
-            let catalog = ModelCatalog(codex: [], pi: [], agy: [], cursor: options)
-            let caps = providerUICapabilities(for: .cursor, selectedModelOrBase: "model", catalog: catalog)
+            let catalog = ModelCatalog(codex: [], pi: [], agy: options)
+            let caps = providerUICapabilities(for: .agy, selectedModelOrBase: "model", catalog: catalog)
             XCTAssertTrue(caps.allowsUnspecifiedEffort)
             XCTAssertEqual(caps.availableEfforts, [.high])
             XCTAssertEqual(caps.defaultEffort, .high)
             XCTAssertNil(decomposeModelVariant(modelId: "model", options: options).effort)
-            XCTAssertEqual(catalog.wireSettings(for: .cursor, model: "model", effort: nil).model, "model")
-            let last = LastModelSettings(provider: .cursor, model: "model-high", effort: nil, hasExplicitEffort: true)
+            XCTAssertEqual(catalog.wireSettings(for: .agy, model: "model", effort: nil).model, "model")
+            let last = LastModelSettings(provider: .agy, model: "model-high", effort: nil, hasExplicitEffort: true)
             let settings = resolveNewSessionSettings(last: last, catalog: catalog, recentModels: { _ in [] })
             XCTAssertEqual(settings.editorEffort, .high)
             XCTAssertEqual(settings.wireModel, "model-high")
@@ -1636,7 +1635,7 @@ final class ShioriTests: XCTestCase {
         XCTAssertEqual(params["turns"] as? Int, 5)
         XCTAssertEqual(params["prompt"] as? String, "Next prompt")
 
-        // The request has a null effort for agy and cursor child threads.
+        // The request has a null effort for agy child threads.
         let agy = APIClient.handoffParams(
             id: "parent", provider: .agy, model: "agy-model",
             effort: .high, fast: false, noMemo: true, turns: 3,
@@ -1645,11 +1644,11 @@ final class ShioriTests: XCTestCase {
         XCTAssertTrue(agy["effort"] is NSNull)
 
         let cursor = APIClient.handoffParams(
-            id: "parent", provider: .cursor, model: "auto",
+            id: "parent", provider: .cursor, model: "grok-4.7",
             effort: .high, fast: false, noMemo: false, turns: 5,
             newChild: false, prompt: "Prompt"
         )
-        XCTAssertTrue(cursor["effort"] is NSNull)
+        XCTAssertEqual(cursor["effort"] as? String, "high")
 
         // A typical request fits within the existing 1 MiB limit.
         let body = try JSONSerialization.data(withJSONObject: params, options: [.withoutEscapingSlashes])

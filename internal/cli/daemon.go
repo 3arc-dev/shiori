@@ -71,17 +71,18 @@ func (c *commandLine) daemon(args []string) error {
 }
 
 // daemonInheritedEnvKeys are copied into the LaunchAgent at install time.
-// Provider credentials such as CURSOR_API_KEY are intentionally absent.
+// Provider credentials such as XAI_API_KEY or CURSOR_API_KEY are intentionally absent.
 // launchd does not inherit the interactive shell, and the plist must not
-// store secrets. Use `agent login` or daemon.providerEnvFile instead.
+// store secrets. Use `grok login` or daemon.providerEnvFile instead.
 var daemonInheritedEnvKeys = []string{
 	"XDG_STATE_HOME",
 	"SHIORI_CODEX_BIN",
 	"SHIORI_PI_BIN",
 	"SHIORI_AGY_BIN",
 	"SHIORI_CLAUDE_BIN",
-	"SHIORI_CURSOR_BIN",
+	"SHIORI_GROK_BIN",
 	"CODEX_HOME",
+	"GROK_HOME",
 	"SHIORI_DISABLED_PROVIDERS",
 	"SHIORI_ARCHIVE_RETENTION_DAYS",
 }

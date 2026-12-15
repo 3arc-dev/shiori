@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -40,15 +41,26 @@ esac`
 	if err := os.WriteFile(bin, []byte(program), 0700); err != nil {
 		t.Fatal(err)
 	}
-	cursorBin := filepath.Join(root, "cursor-bin")
-	cursorProgram := "#!/bin/sh\ntest -z \"$SHIORI_WEBHOOK_SECRET\" || exit 2\nprintf 'cursor-%s\\n' \"$1\" >> \"$SHIORI_TEST_LOOKUP_TRACE\"\nprintf 'Available models\\n\\nauto - Auto (default)\\ngrok-4.7-high-fast - Grok 4.7 High Fast\u200b\\n-bad - Bad\\n\\nTip: use --model <id>\\n'\n"
+	t.Setenv("GROK_HOME", root)
+	if err := os.Mkdir(filepath.Join(root, "agent-host"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	cache := `{"models":{
+ "0001":{"name":"grok-4.7","parameterDefinitions":[{"id":"reasoning_effort","parameterType":{"enumParameter":{"values":[{"value":"low"},{"value":"xhigh"},{"value":"unknown"}]}}}],
+ "variants":[{"isDefaultNonMaxConfig":true,"parameterValues":[{"id":"reasoning_effort","value":"xhigh"}]}]},
+ "0002":{"name":"grok-4.6"},"0003":{"name":"unlisted"}}}`
+	if err := os.WriteFile(filepath.Join(root, "agent-host", "models_cache.json"), []byte(cache), 0600); err != nil {
+		t.Fatal(err)
+	}
+	cursorBin := filepath.Join(root, "grok-bin")
+	cursorProgram := "#!/bin/sh\ntest -z \"$SHIORI_WEBHOOK_SECRET\" || exit 2\nprintf 'cursor-%s\\n' \"$1\" >> \"$SHIORI_TEST_LOOKUP_TRACE\"\nprintf 'You are logged in with cursor.com.\\n\\nDefault model: grok-4.7\\n\\nAvailable models:\\n  - default\\n  * grok-4.7 (default)\\n  - grok-4.6\u200b\\n  - -bad\\n'\n"
 	if err := os.WriteFile(cursorBin, []byte(cursorProgram), 0700); err != nil {
 		t.Fatal(err)
 	}
 	for _, name := range []string{"SHIORI_AGY_BIN", "SHIORI_PI_BIN", "SHIORI_QUOTA_BIN"} {
 		t.Setenv(name, bin)
 	}
-	t.Setenv("SHIORI_CURSOR_BIN", cursorBin)
+	t.Setenv("SHIORI_GROK_BIN", cursorBin)
 	t.Setenv("SHIORI_CODEX_BIN", fakeCodex(t, "codex-test"))
 	var lookup Lookup
 	want := ModelsResult{
@@ -56,7 +68,7 @@ esac`
 		Pi:     []ModelOption{{ID: "openai-codex/codex-test", Label: "openai-codex/codex-test", Efforts: []string{"off", "high", "max"}, DefaultEffort: "high"}, {ID: "other/pi-test", Label: "other/pi-test"}},
 		Agy:    []ModelOption{{ID: "agy-test", Label: "Test model"}},
 		Claude: claudeModels(nil, nil),
-		Cursor: []ModelOption{{ID: "auto", Label: "Auto (default)"}, {ID: "grok-4.7-high-fast", Label: "Grok 4.7 High Fast"}},
+		Cursor: []ModelOption{{ID: "default", Label: "default"}, {ID: "grok-4.7", Label: "grok-4.7 (default)", Efforts: []string{"low", "xhigh"}, DefaultEffort: "xhigh"}, {ID: "grok-4.6", Label: "grok-4.6", Efforts: []string{}}},
 	}
 	for _, refresh := range []bool{false, false, true} {
 		got, err := lookup.Models(context.Background(), refresh)
@@ -136,7 +148,7 @@ esac
 	var lookup Lookup
 	t.Setenv("SHIORI_AGY_BIN", failBin)
 	t.Setenv("SHIORI_PI_BIN", failBin)
-	t.Setenv("SHIORI_CURSOR_BIN", failBin)
+	t.Setenv("SHIORI_GROK_BIN", failBin)
 	t.Setenv("SHIORI_CODEX_BIN", filepath.Join(root, "missing"))
 	t.Setenv("CODEX_HOME", root)
 	if _, err := lookup.Models(context.Background(), false); !errors.Is(err, ErrUnavailable) {
@@ -155,7 +167,7 @@ esac
 	}
 	// Once agy and pi succeed while cursor binary is absent, refresh=false caches the available list.
 	t.Setenv("SHIORI_AGY_BIN", okBin)
-	t.Setenv("SHIORI_CURSOR_BIN", filepath.Join(root, "missing-cursor"))
+	t.Setenv("SHIORI_GROK_BIN", filepath.Join(root, "missing-grok"))
 	full, err := lookup.Models(context.Background(), false)
 	if err != nil || len(full.Agy) != 1 || len(full.Pi) != 2 || len(full.Codex) != 1 || len(full.Claude) == 0 {
 		t.Fatalf("expected full models after recovery: %+v %v", full, err)
@@ -163,7 +175,7 @@ esac
 	// Cached full list survives subsequent failures unless refresh=true.
 	t.Setenv("SHIORI_AGY_BIN", failBin)
 	t.Setenv("SHIORI_PI_BIN", failBin)
-	t.Setenv("SHIORI_CURSOR_BIN", failBin)
+	t.Setenv("SHIORI_GROK_BIN", failBin)
 	cached, err := lookup.Models(context.Background(), false)
 	if err != nil || !reflect.DeepEqual(cached, full) {
 		t.Fatalf("expected cached models, got %+v %v", cached, err)
@@ -224,7 +236,7 @@ func TestModelsSkipsDisabledProvider(t *testing.T) {
 	}
 	t.Setenv("SHIORI_AGY_BIN", agyBin)
 	t.Setenv("SHIORI_PI_BIN", okBin)
-	t.Setenv("SHIORI_CURSOR_BIN", okBin)
+	t.Setenv("SHIORI_GROK_BIN", okBin)
 	var lookup Lookup
 	got, err := lookup.Models(context.Background(), false)
 	if err != nil || len(got.Agy) != 0 || len(got.Pi) != 1 {
@@ -264,7 +276,7 @@ func TestCodexIndependentLookup(t *testing.T) {
 	root := t.TempDir()
 	t.Setenv("CODEX_HOME", root)
 	t.Setenv("SHIORI_PI_BIN", filepath.Join(root, "missing-pi"))
-	t.Setenv("SHIORI_CURSOR_BIN", filepath.Join(root, "missing-cursor"))
+	t.Setenv("SHIORI_GROK_BIN", filepath.Join(root, "missing-grok"))
 	t.Setenv("SHIORI_AGY_BIN", filepath.Join(root, "missing-agy"))
 	t.Setenv("SHIORI_CODEX_BIN", fakeCodex(t, "server-model"))
 	var l Lookup
@@ -279,6 +291,88 @@ func TestCodexIndependentLookup(t *testing.T) {
 	got, err = l.Models(context.Background(), true)
 	if err != nil || !reflect.DeepEqual(got.Codex, []ModelOption{{ID: "cache-model", Label: "Cache", Efforts: []string{"medium", "max"}, DefaultEffort: "medium"}}) {
 		t.Fatalf("cache: %+v %v", got, err)
+	}
+}
+
+func TestGrokModelsUnauthenticated(t *testing.T) {
+	root := t.TempDir()
+	unauthBin := filepath.Join(root, "grok-unauth")
+	unauthScript := "#!/bin/sh\nprintf 'You are not authenticated.\\n\\nDefault model: default\\n\\nAvailable models:\\n  * default (default)\\n'\n"
+	if err := os.WriteFile(unauthBin, []byte(unauthScript), 0700); err != nil {
+		t.Fatal(err)
+	}
+	piBin := filepath.Join(root, "pi")
+	if err := os.WriteFile(piBin, []byte("#!/bin/sh\nprintf 'provider model\\nother pi-ok\\n'\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("SHIORI_GROK_BIN", unauthBin)
+	t.Setenv("SHIORI_PI_BIN", piBin)
+	t.Setenv("SHIORI_AGY_BIN", filepath.Join(root, "missing-agy"))
+	t.Setenv("SHIORI_CODEX_BIN", fakeCodex(t, "codex-ok"))
+	var l Lookup
+	got, err := l.Models(context.Background(), true)
+	if err != nil {
+		t.Fatalf("Models() error = %v", err)
+	}
+	if len(got.Cursor) != 0 || !strings.Contains(got.Errors["cursor"], "grok login") {
+		t.Fatalf("unauthenticated grok should report error without models: models=%+v errors=%+v", got.Cursor, got.Errors)
+	}
+}
+
+func TestGrokQuotaLiveAndCacheFallback(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("HOME", root)
+	t.Setenv("XDG_STATE_HOME", filepath.Join(root, "state"))
+	t.Setenv("SHIORI_QUOTA_BIN", "")
+
+	liveGrok := filepath.Join(root, "grok-live")
+	liveScript := `#!/bin/sh
+if [ "$1" = "usage" ] && [ "$2" = "--json" ]; then
+  printf '{"status":"ok","plan":"Premium","period":"weekly","usedPercent":40.5,"resetsAt":"2026-12-18T09:40:50Z"}\n'
+  exit 0
+fi
+exit 1
+`
+	if err := os.WriteFile(liveGrok, []byte(liveScript), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("SHIORI_GROK_BIN", liveGrok)
+	var l Lookup
+	rows, err := l.Quota(context.Background(), "grokbot")
+	if err != nil || len(rows) != 1 {
+		t.Fatalf("live grok quota = %v, %v", rows, err)
+	}
+	var got quotaLimit
+	if err := json.Unmarshal(rows[0], &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.Tool != "grokbot" || got.Window != "weekly" || got.Remaining == nil || *got.Remaining != 59.5 || got.Note != "live" {
+		t.Fatalf("unexpected live quota row: %+v", got)
+	}
+
+	// When grok usage fails, fall back to the optional grokbot.json cache.
+	failGrok := filepath.Join(root, "grok-fail")
+	if err := os.WriteFile(failGrok, []byte("#!/bin/sh\nexit 1\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("SHIORI_GROK_BIN", failGrok)
+	cachePath := filepath.Join(root, "state", "ai-quota", "grokbot.json")
+	if err := os.MkdirAll(filepath.Dir(cachePath), 0700); err != nil {
+		t.Fatal(err)
+	}
+	cacheBody := `{"checked_at":"2026-12-14T08:00:00Z","resets_at":"2099-12-18T09:40:50Z","remaining_percent":25}`
+	if err := os.WriteFile(cachePath, []byte(cacheBody), 0600); err != nil {
+		t.Fatal(err)
+	}
+	rows, err = l.Quota(context.Background(), "grokbot")
+	if err != nil || len(rows) != 1 {
+		t.Fatalf("fallback grok quota = %v, %v", rows, err)
+	}
+	if err := json.Unmarshal(rows[0], &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.Tool != "grokbot" || got.Remaining == nil || *got.Remaining != 25 || !strings.Contains(got.Note, "bot read") {
+		t.Fatalf("unexpected fallback quota row: %+v", got)
 	}
 }
 

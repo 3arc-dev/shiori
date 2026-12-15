@@ -77,7 +77,7 @@ exit 0`,
 		{
 			name:     "cursor network error via stderr",
 			provider: "cursor",
-			envKey:   "SHIORI_CURSOR_BIN",
+			envKey:   "SHIORI_GROK_BIN",
 			script: `cat >/dev/null
 printf '%s\n' 'Error: fetch failed: ECONNREFUSED 127.0.0.1:443' >&2
 exit 1`,

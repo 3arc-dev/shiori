@@ -62,10 +62,10 @@ var (
 		regexp.MustCompile(`(?i)\bauth[_\s]*error\b`),
 		regexp.MustCompile(`(?i)\binvalid[\s_-]*api[\s_-]*key\b`),
 		regexp.MustCompile(`(?i)\bapi[\s_-]*key\b.*(invalid|missing|expired|required|not\s+set)`),
-		regexp.MustCompile(`(?i)\bnot\s+logged\s+in\b`),
+		regexp.MustCompile(`(?i)\bnot\s+(logged|signed)\s+in\b`),
 		regexp.MustCompile(`(?i)\blogin\s+required\b`),
 		regexp.MustCompile(`(?i)\bplease\s+log\s*in\b|\bplease\s+sign\s+in\b`),
-		regexp.MustCompile(`(?i)\brun\s+['"` + "`" + `]?(codex|claude|cursor-agent|agent|agy|pi)\s+login\b`),
+		regexp.MustCompile(`(?i)\brun\s+['"` + "`" + `]?(codex|claude|cursor-agent|agent|grok|agy|pi)\s+login\b`),
 		regexp.MustCompile(`(?i)\b(access|refresh|oauth|auth)?\s*token\s*(expired|invalid|revoked)\b`),
 		regexp.MustCompile(`(?i)\bsession\s+expired\b`),
 		regexp.MustCompile(`(?i)\bmissing\s+(credentials|api\s*key|auth)\b`),
@@ -167,6 +167,12 @@ func ClassifyError(in ClassifyInput) domain.RunError {
 	}
 
 	combined := combineSignals(in.EventError, in.Stderr, in.CommandErr)
+	if in.Provider == "cursor" && cursorMissingSession(combined) {
+		return domain.RunError{
+			Kind:    domain.ErrorKindProviderError,
+			Message: cursorMissingSessionMessage(message),
+		}
+	}
 	kind := classifyText(combined, in.ExitCode)
 
 	var resetAt string
@@ -183,15 +189,36 @@ func ClassifyError(in ClassifyInput) domain.RunError {
 	}
 }
 
+func cursorMissingSession(text string) bool {
+	lower := strings.ToLower(text)
+	return strings.Contains(lower, "no session found with id")
+}
+
+const cursorMissingSessionHint = "This Grok Build session could not be resumed by the unified `grok` CLI (legacy `cursor-agent` sessions cannot be resumed directly by `grok` 2.x). Your Shiori history is preserved; start a new thread or use handoff to continue with recent context."
+
+func cursorMissingSessionMessage(message string) string {
+	if strings.Contains(message, "legacy `cursor-agent` sessions cannot be resumed") {
+		return message
+	}
+	if message == "" {
+		return cursorMissingSessionHint
+	}
+	return message + "\n" + cursorMissingSessionHint
+}
+
 func cursorShellAuth(message string) bool {
 	lower := strings.ToLower(message)
 	return strings.Contains(lower, "authentication required") ||
+		strings.Contains(message, "XAI_API_KEY") ||
+		strings.Contains(message, "GROK_BUILD_API_KEY") ||
 		strings.Contains(message, "CURSOR_API_KEY") ||
 		strings.Contains(lower, "not logged in") ||
+		strings.Contains(lower, "not signed in") ||
+		strings.Contains(lower, "grok login") ||
 		strings.Contains(lower, "agent login")
 }
 
-const cursorDaemonAuthHint = "The Shiori daemon does not inherit your shell environment, so CURSOR_API_KEY set in a terminal is not available. Run `agent login` to store Grok Build credentials for this user, or set daemon.providerEnvFile in local/config.json to an absolute path of a mode 0600 file containing allowlisted provider variables. Do not put secrets in the LaunchAgent plist."
+const cursorDaemonAuthHint = "The Shiori daemon does not inherit your shell environment, so XAI_API_KEY or CURSOR_API_KEY set in a terminal is not available. Run `grok login` to store Grok Build credentials for this user, or set daemon.providerEnvFile in local/config.json to an absolute path of a mode 0600 file containing allowlisted provider variables. Do not put secrets in the LaunchAgent plist."
 
 func cursorDaemonAuthMessage(message string) string {
 	if strings.Contains(message, "does not inherit your shell environment") {
