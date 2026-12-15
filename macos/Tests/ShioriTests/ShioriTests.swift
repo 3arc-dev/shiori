@@ -2145,7 +2145,7 @@ final class ShioriTests: XCTestCase {
     }
 
     func testSkillInvocationAndTriggerDetection() {
-        XCTAssertEqual(skillInvocationText(name: "project-commit", provider: .codex), "$project-commit")
+        XCTAssertEqual(skillInvocationText(name: "project-commit", provider: .codex), "/project-commit")
         XCTAssertEqual(skillInvocationText(name: "project-commit", provider: .pi), "/skill:project-commit")
         XCTAssertEqual(skillInvocationText(name: "project-commit", provider: .claude), "/project-commit")
         XCTAssertEqual(skillInvocationText(name: "project-commit", provider: .cursor), "/project-commit")
@@ -2177,11 +2177,11 @@ final class ShioriTests: XCTestCase {
         let filtered = filterSkillOptions(skills, query: "commit")
         XCTAssertEqual(filtered.map(\.name), ["commit-check", "project-commit", "z-helper"])
 
-        // Replace the selection with native provider syntax and a trailing space.
+        // Replace the selection with slash syntax and a trailing space.
         let match = try! XCTUnwrap(detectSkillTrigger(in: "\u{4FEE}\u{6B63}\u{3057}\u{3066} /com", cursorUTF16: 9, provider: .codex))
         let appliedCodex = applySkillSelection(skills[1], match: match, in: "\u{4FEE}\u{6B63}\u{3057}\u{3066} /com", provider: .codex)
-        XCTAssertEqual(appliedCodex.text, "\u{4FEE}\u{6B63}\u{3057}\u{3066} $project-commit ")
-        XCTAssertEqual(appliedCodex.cursorUTF16, ("\u{4FEE}\u{6B63}\u{3057}\u{3066} $project-commit " as NSString).length)
+        XCTAssertEqual(appliedCodex.text, "\u{4FEE}\u{6B63}\u{3057}\u{3066} /project-commit ")
+        XCTAssertEqual(appliedCodex.cursorUTF16, ("\u{4FEE}\u{6B63}\u{3057}\u{3066} /project-commit " as NSString).length)
 
         let piMatch = try! XCTUnwrap(detectSkillTrigger(in: "/com", cursorUTF16: 4, provider: .pi))
         let appliedPi = applySkillSelection(skills[1], match: piMatch, in: "/com \u{3088}\u{308D}\u{3057}\u{304F}", provider: .pi)

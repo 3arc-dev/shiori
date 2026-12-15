@@ -18,7 +18,7 @@ The session prefix is **Ctrl+B** by default. Release it before pressing the next
 | Shift+Enter | Insert a newline |
 | Command+, | Open Settings |
 
-Type `/` or use the skill button to complete skills from the project and provider directories. Codex also accepts `$`. Shiori inserts the selected provider's syntax.
+Type `/` or use the skill button to complete skills from the project and provider directories. Suggestions and completed skills use `/name` (`/skill:name` for pi). In Codex, typing `$` also opens suggestions.
 
 ## Work with sessions
 
