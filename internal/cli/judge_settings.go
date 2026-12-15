@@ -6,8 +6,10 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
+	"github.com/3arc-dev/shiori/internal/app"
 	"github.com/3arc-dev/shiori/internal/domain"
 	"github.com/3arc-dev/shiori/internal/judgekeys"
 	"github.com/3arc-dev/shiori/internal/state"
@@ -84,10 +86,19 @@ func validateJudgeJSON(raw []byte) error {
 	return scan()
 }
 
+var judgeFields = map[string]bool{
+	"enabled": true, "preset": true, "baseURL": true, "model": true, "timeoutSeconds": true,
+	"provider": true, "effort": true, "prompt": true, "consentProvider": true,
+	"minConfidence": true, "exclusions": true, "projects": true, "candidates": true, "evidence": true,
+}
+var judgeOverrideFields = map[string]bool{
+	"enabled": true, "preset": true, "baseURL": true, "model": true, "timeoutSeconds": true,
+	"minConfidence": true, "exclusions": true, "prompt": true,
+}
+
 // projectJudgeJSON strips unknown persisted fields for the current validator,
 // retaining the original document for the locked merge.
 func projectJudgeJSON(fields map[string]json.RawMessage) ([]byte, error) {
-	allowed := map[string]bool{"enabled": true, "preset": true, "baseURL": true, "model": true, "timeoutSeconds": true, "minConfidence": true, "exclusions": true, "projects": true, "candidates": true, "evidence": true}
 	copyFields := func(input map[string]json.RawMessage, names map[string]bool) map[string]json.RawMessage {
 		out := map[string]json.RawMessage{}
 		for k, v := range input {
@@ -97,19 +108,18 @@ func projectJudgeJSON(fields map[string]json.RawMessage) ([]byte, error) {
 		}
 		return out
 	}
-	out := copyFields(fields, allowed)
+	out := copyFields(fields, judgeFields)
 	if raw, ok := out["projects"]; ok {
 		projects, err := judgeObject(raw)
 		if err != nil {
 			return nil, err
 		}
-		overrides := map[string]bool{"enabled": true, "preset": true, "baseURL": true, "model": true, "timeoutSeconds": true, "minConfidence": true, "exclusions": true}
 		for id, value := range projects {
 			f, err := judgeObject(value)
 			if err != nil {
 				return nil, err
 			}
-			projects[id], err = json.Marshal(copyFields(f, overrides))
+			projects[id], err = json.Marshal(copyFields(f, judgeOverrideFields))
 			if err != nil {
 				return nil, err
 			}
@@ -196,9 +206,12 @@ func readJudgeSettings(store *state.Store) (judgeSettingsResult, error) {
 			return judgeSettingsResult{}, errors.New("invalid local configuration")
 		}
 	}
-	_, _, settings, c, err := judgeSections(config)
+	_, fields, settings, c, err := judgeSections(config)
 	if err != nil {
 		return judgeSettingsResult{}, err
+	}
+	if len(fields) == 0 && c.Ref == "" {
+		settings.Preset = "session"
 	}
 	return judgeResult(settings, c), nil
 }
@@ -206,9 +219,8 @@ func readJudgeSettings(store *state.Store) (judgeSettingsResult, error) {
 // mergeJudgeFields applies only present settings fields, retaining unknown fields
 // from newer writers. A supplied projects map replaces its membership.
 func mergeJudgeFields(old, patch map[string]json.RawMessage) (map[string]json.RawMessage, error) {
-	allowed := map[string]bool{"enabled": true, "preset": true, "baseURL": true, "model": true, "timeoutSeconds": true, "minConfidence": true, "exclusions": true, "projects": true, "candidates": true, "evidence": true}
 	for k, v := range patch {
-		if !allowed[k] {
+		if !judgeFields[k] {
 			return nil, domain.Invalid("Unknown judge settings field")
 		}
 		if string(v) == "null" {
@@ -233,12 +245,12 @@ func mergeJudgeFields(old, patch map[string]json.RawMessage) (map[string]json.Ra
 					return nil, err
 				}
 				for field := range prior {
-					if allowed[field] && field != "projects" && field != "candidates" && field != "evidence" {
+					if judgeOverrideFields[field] {
 						delete(prior, field)
 					}
 				}
 				for field, val := range next {
-					if !allowed[field] || field == "projects" || field == "candidates" || field == "evidence" || string(val) == "null" {
+					if !judgeOverrideFields[field] || string(val) == "null" {
 						return nil, domain.Invalid("Invalid project override field")
 					}
 					prior[field] = val
@@ -257,7 +269,51 @@ func mergeJudgeFields(old, patch map[string]json.RawMessage) (map[string]json.Ra
 	}
 	return old, nil
 }
+
+type approvalSettingsUpdate struct {
+	Settings              *app.ApprovalSettings `json:"settings"`
+	PreviousExactCommands []string              `json:"previousExactCommands"`
+}
+
+func (p approvalSettingsUpdate) replace(current *app.ApprovalSettings) error {
+	if p.Settings == nil || p.Settings.MCP == nil || p.Settings.Commands == nil {
+		return domain.Invalid("MCP and shell command rule lists are required")
+	}
+	next := *p.Settings
+	if next.ExactCommands == nil {
+		next.ExactCommands = current.ExactCommands
+	} else if p.PreviousExactCommands != nil && !slices.Equal(current.ExactCommands, p.PreviousExactCommands) {
+		return domain.Invalid("Exact-match rules have changed. Reopen settings")
+	}
+	*current = next
+	return nil
+}
+
+func (p approvalSettingsUpdate) merge(section map[string]json.RawMessage) error {
+	var current app.ApprovalSettings
+	if raw, ok := section["exactCommands"]; ok {
+		if err := json.Unmarshal(raw, &current.ExactCommands); err != nil {
+			return err
+		}
+	}
+	if err := p.replace(&current); err != nil {
+		return err
+	}
+	if err := current.Validate(); err != nil {
+		return domain.Invalid(err.Error())
+	}
+	data, err := json.Marshal(current)
+	if err != nil {
+		return err
+	}
+	return json.Unmarshal(data, &section)
+}
+
 func setJudgeSettings(store *state.Store, patch json.RawMessage) (judgeSettingsResult, error) {
+	return updateJudgeSettings(store, patch, nil)
+}
+
+func updateJudgeSettings(store *state.Store, patch json.RawMessage, rules *approvalSettingsUpdate) (judgeSettingsResult, error) {
 	var input state.JudgeSettings
 	if len(patch) == 0 || json.Unmarshal(patch, &input) != nil {
 		return judgeSettingsResult{}, domain.Invalid("Invalid judge settings")
@@ -272,6 +328,11 @@ func setJudgeSettings(store *state.Store, patch json.RawMessage) (judgeSettingsR
 		section, existing, prev, credential, err := judgeSections(config)
 		if err != nil {
 			return err
+		}
+		if rules != nil {
+			if err := rules.merge(section); err != nil {
+				return err
+			}
 		}
 		existing, err = mergeJudgeFields(existing, fields)
 		if err != nil {
@@ -330,7 +391,7 @@ func setJudgeSettings(store *state.Store, patch json.RawMessage) (judgeSettingsR
 				if err != nil {
 					return err
 				}
-				for _, field := range []string{"enabled", "preset", "baseURL", "model", "timeoutSeconds", "minConfidence", "exclusions"} {
+				for field := range judgeOverrideFields {
 					delete(stored, field)
 				}
 				normalized, err := json.Marshal(override)

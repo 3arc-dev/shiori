@@ -22,7 +22,7 @@ type approvalLifecycle struct {
 	next        uint64
 	stopped     bool
 	pending     map[string]*lifecycleRequest
-	// audit is deliberately injectable only; production must leave it nil until readers are ready.
+	// Persist the decision before sending a provider response.
 	audit   func(lifecycleAudit) error
 	publish func(lifecycleAudit)
 }
@@ -210,7 +210,7 @@ func (l *approvalLifecycle) setCancel(id string, generation uint64, cancel conte
 	return true
 }
 
-// allowJob runs only a verified static decision or a test-enabled model decision.
+// allowJob runs only a verified static decision or a validated model decision.
 // send must be a bounded owner-local transport write and must not acquire the
 // state lock or reenter this lifecycle. It is invoked at most once.
 func (l *approvalLifecycle) allowJob(ctx context.Context, id string, generation uint64, job *approvalJudgeJob, decision GuardDecision, send func() error) error {
@@ -226,13 +226,14 @@ func (l *approvalLifecycle) allowJob(ctx context.Context, id string, generation 
 	a := lifecycleAudit{RequestID: id, Generation: generation, State: "decision_recorded", Timestamp: domain.Timestamp(time.Now())}
 	if decision == GuardJudge {
 		_, ok := PublicGuardCommand(job.request.Command)
-		if !ok {
+		if ok {
+			a.Command = job.request.Command
+		} else if job.settings.Preset != "session" {
 			return errApprovalStopped
 		}
-		a.Command = job.request.Command
 		a.ReasonCode = "allowed"
 		// Configuration strings are not a confidentiality boundary. Never expose a
-		// custom model identifier or free-form reason in this test-only projection.
+		// custom model identifier or free-form reason in the public projection.
 		a.Model = lifecyclePublicModel(job.settings.Model)
 		a.LatencyMS = time.Since(p.started).Milliseconds()
 		if a.LatencyMS < 0 {
@@ -376,4 +377,14 @@ func lifecyclePublicModel(model string) string {
 	default:
 		return "redacted"
 	}
+}
+
+func (l *approvalLifecycle) saveAudit(a lifecycleAudit) error {
+	event := domain.Event{"type": "permission", "requestId": a.RequestID, "title": "Model decision", "options": []any{}, "autoApproved": true, "autoApprovedReason": "model", "decision": "allow_once", "reasonCode": a.ReasonCode, "masked": a.Command == "", "model": a.Model, "latencyMs": a.LatencyMS, "timestamp": a.Timestamp, "outcome": a.State}
+	if a.Command != "" {
+		event["command"] = a.Command
+	}
+	return l.update(func(tx *state.Tx) error {
+		return tx.SaveOutput(l.thread, l.run, []state.Event{{ID: a.RequestID, Value: event}}, nil, nil, time.Now())
+	})
 }

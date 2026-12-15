@@ -42,7 +42,7 @@ func TestJudgeSettingsRPCPreservesRulesAndBindsKeys(t *testing.T) {
 		return result.(judgeSettingsResult)
 	}
 	initial := call("judgeSettings.get", `{}`)
-	if initial.Settings.Enabled || initial.Settings.TimeoutSeconds != 5 || initial.Settings.MinConfidence != 0.95 || initial.KeyConfigured {
+	if initial.Settings.Enabled || initial.Settings.TimeoutSeconds != 30 || initial.Settings.MinConfidence != 0.95 || initial.KeyConfigured {
 		t.Fatalf("defaults: %+v", initial)
 	}
 	call("judgeSettings.set", `{"settings":{"preset":"custom","baseURL":"https://example.invalid/v1","model":"fixture"}}`)
@@ -82,7 +82,7 @@ func TestJudgeSettingsRPCPreservesRulesAndBindsKeys(t *testing.T) {
 	}
 	call("judgeKey.clear", `{}`)
 	remote := c.remoteMutationMethods(nil, methods)
-	for _, name := range []string{"judgeSettings.get", "judgeSettings.set", "judgeKey.set", "judgeKey.clear"} {
+	for _, name := range []string{"autoApproval.set", "autoApproval.test", "judgeSettings.get", "judgeSettings.set", "judgeKey.set", "judgeKey.clear"} {
 		if methods[name] == nil || remote[name] != nil {
 			t.Fatalf("incorrect local/remote registration: %s", name)
 		}
@@ -312,5 +312,97 @@ func TestJudgeProjectOverrideNormalizesDestination(t *testing.T) {
 	preset = result.Settings.Projects["project-1"].Preset
 	if preset == nil || *preset != "custom" {
 		t.Fatal("normalized preset not persisted")
+	}
+}
+
+func TestAutoApprovalSetAtomic(t *testing.T) {
+	store, err := state.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(store.Root(), "local", "config.json")
+	initial := `{"other":1,"autoApprove":{"future":2,"exactCommands":["pwd"],
+		"judge":{"futureJudge":3,"projects":{"p":{"futureProject":4}}}}}`
+	if err := os.WriteFile(path, []byte(initial), 0600); err != nil {
+		t.Fatal(err)
+	}
+	methods := (&commandLine{store: store}).uiMethods(nil, func(error) {})
+	ctx := context.Background()
+	params := `{"settings":{"mcp":[],"commands":["ls"],"exactCommands":["date"]},
+		"previousExactCommands":["pwd"],"judge":{"enabled":true,"preset":"session",
+		"provider":"codex","consentProvider":"codex","model":"fixture","effort":"low",
+		"prompt":"Global","projects":{"p":{"prompt":"Local"}}}}`
+	for _, invalid := range []string{
+		strings.Replace(params, `["pwd"]`, `[]`, 1),
+		strings.Replace(params, `"previousExactCommands":["pwd"],`, "", 1),
+		strings.Replace(params, `"ls"`, `"["`, 1),
+		strings.Replace(params, `"consentProvider":"codex"`, `"consentProvider":"pi"`, 1),
+	} {
+		if _, rpcErr := methods["autoApproval.set"](ctx, json.RawMessage(invalid)); rpcErr == nil {
+			t.Fatalf("accepted invalid update: %s", invalid)
+		}
+		if data, err := os.ReadFile(path); err != nil || string(data) != initial {
+			t.Fatalf("partial update: %s, %v", data, err)
+		}
+	}
+	result, rpcErr := methods["autoApproval.set"](ctx, json.RawMessage(params))
+	if rpcErr != nil {
+		t.Fatal(rpcErr)
+	}
+	if got := result.(judgeSettingsResult); got.KeyConfigured || got.Settings.Provider != "codex" || !got.Settings.Enabled {
+		t.Fatalf("unexpected response: %+v", got)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{`"other": 1`, `"future": 2`, `"futureJudge": 3`, `"futureProject": 4`, `"ls"`, `"date"`} {
+		if !strings.Contains(string(data), want) {
+			t.Fatalf("missing %s in %s", want, data)
+		}
+	}
+	generation, err := os.ReadFile(filepath.Join(store.Root(), "local", "judge-generation.json"))
+	var counter struct{ Generation int }
+	if err != nil || json.Unmarshal(generation, &counter) != nil || counter.Generation != 1 {
+		t.Fatalf("expected one config update: %s, %v", generation, err)
+	}
+	saved, err := readJudgeSettings(store)
+	if err != nil {
+		t.Fatal(err)
+	}
+	effective, err := saved.Settings.Effective("p")
+	if err != nil || effective.Prompt != "Global\n\nLocal" || effective.Effort != "low" {
+		t.Fatalf("saved judge: %+v, %v", effective, err)
+	}
+	status, rpcErr := methods["judgeStatus.get"](ctx, json.RawMessage(`{}`))
+	encoded, _ := json.Marshal(status)
+	if rpcErr != nil || string(encoded) != `{"enabled":true,"available":true}` {
+		t.Fatalf("status: %s, %v", encoded, rpcErr)
+	}
+}
+
+func TestAutoApprovalPreviewDoesNotRunOrSave(t *testing.T) {
+	root := t.TempDir()
+	store, err := state.Open(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	methods := (&commandLine{store: store}).uiMethods(nil, func(error) {})
+	initial, problem := methods["judgeSettings.get"](t.Context(), json.RawMessage("{}"))
+	if problem != nil || initial.(judgeSettingsResult).Settings.Preset != "session" {
+		t.Fatalf("fresh settings: %+v %v", initial, problem)
+	}
+	target := filepath.Join(root, "not-executed")
+	cmd := "touch " + target
+	params, _ := json.Marshal(map[string]any{"settings": map[string]any{"mcp": []any{}, "commands": []any{}, "exactCommands": []string{cmd}}, "judge": map[string]any{"preset": "session"}, "projectID": "", "command": cmd})
+	result, problem := methods["autoApproval.test"](t.Context(), params)
+	encoded, _ := json.Marshal(result)
+	if problem != nil || !strings.Contains(string(encoded), `"allow":true`) {
+		t.Fatalf("%s %v", encoded, problem)
+	}
+	for _, path := range []string{target, filepath.Join(root, "local", "config.json")} {
+		if _, err := os.Stat(path); !os.IsNotExist(err) {
+			t.Fatalf("preview wrote %s", path)
+		}
 	}
 }

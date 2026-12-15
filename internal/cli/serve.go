@@ -807,7 +807,7 @@ func (c *commandLine) uiMethods(ui *app.UI, warn func(error)) socketapi.Methods 
 		return struct {
 			Enabled   bool `json:"enabled"`
 			Available bool `json:"available"`
-		}{settings.Settings.Enabled, false}, nil
+		}{settings.Settings.Enabled, settings.Settings.Enabled && settings.Settings.Preset == "session"}, nil
 	})
 	methods["judgeStatus.get"] = func(ctx context.Context, raw json.RawMessage) (any, *socketapi.Error) {
 		var params map[string]json.RawMessage
@@ -1054,23 +1054,25 @@ func (c *commandLine) uiMethods(ui *app.UI, warn func(error)) socketapi.Methods 
 	methods["approvalSettings.get"] = handle(func(_ context.Context, _ struct{}) (any, error) {
 		return app.ReadApprovalSettings(c.store.Root())
 	})
-	methods["approvalSettings.set"] = handle(func(_ context.Context, p struct {
-		Settings              *app.ApprovalSettings `json:"settings"`
-		PreviousExactCommands []string              `json:"previousExactCommands"`
+	methods["autoApproval.test"] = handle(func(ctx context.Context, p struct {
+		Settings  app.ApprovalSettings `json:"settings"`
+		Judge     state.JudgeSettings  `json:"judge"`
+		ProjectID string               `json:"projectID"`
+		Command   string               `json:"command"`
 	}) (any, error) {
-		if p.Settings == nil || p.Settings.MCP == nil || p.Settings.Commands == nil {
-			return nil, domain.Invalid("MCP and shell command rule lists are required")
+		return app.PreviewApproval(ctx, c.store, app.GuardRequest{Static: p.Settings, Settings: p.Judge, ProjectID: p.ProjectID, Command: p.Command})
+	})
+	methods["autoApproval.set"] = handle(func(_ context.Context, p struct {
+		approvalSettingsUpdate
+		Judge json.RawMessage `json:"judge"`
+	}) (any, error) {
+		if p.PreviousExactCommands == nil {
+			return nil, domain.Invalid("Previous exact-match rules are required")
 		}
-		err := updateApprovalSettings(c.store, func(settings *app.ApprovalSettings) error {
-			if p.Settings.ExactCommands == nil {
-				p.Settings.ExactCommands = settings.ExactCommands
-			} else if p.PreviousExactCommands != nil && !slices.Equal(settings.ExactCommands, p.PreviousExactCommands) {
-				return domain.Invalid("Exact-match rules have changed. Reopen settings")
-			}
-			*settings = *p.Settings
-			return nil
-		})
-		return struct{}{}, err
+		return updateJudgeSettings(c.store, p.Judge, &p.approvalSettingsUpdate)
+	})
+	methods["approvalSettings.set"] = handle(func(_ context.Context, p approvalSettingsUpdate) (any, error) {
+		return struct{}{}, updateApprovalSettings(c.store, p.replace)
 	})
 	methods["approvalSettings.addExactCommands"] = handle(func(_ context.Context, p struct {
 		Commands []string `json:"commands"`

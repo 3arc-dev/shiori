@@ -1091,7 +1091,7 @@ func (t *acpTurn) permission(m acpMessage, inCurrentPrompt bool) error {
 	title := permissionTitle(tool, str(m.Params["title"]))
 	event := domain.Event{"type": "permission", "requestId": id, "title": title, "options": options}
 	optionID, command, isShellApproval := acpApprovalCommand(tool, raw)
-	if inCurrentPrompt && isShellApproval && matchesApprovalCommand(command, t.approvals.commands) {
+	if inCurrentPrompt && isShellApproval && t.owner.matchesStatic(command, t.approvals) {
 		if err := t.ctx.Err(); err != nil {
 			return err
 		}
@@ -1129,6 +1129,7 @@ func (t *acpTurn) permission(m acpMessage, inCurrentPrompt bool) error {
 			return nil
 		}
 	}
+	t.owner.explainManual(pending.event)
 	return t.publishApproval(id, pending)
 }
 
@@ -1168,6 +1169,7 @@ func (t *acpTurn) finishApproval(result approvalJudgeCompletion) error {
 			return nil
 		}
 		delete(t.judging, result.RequestID)
+		explainReview(pending.event, result.Result)
 		return t.publishApproval(result.RequestID, pending)
 	}
 	if sent {

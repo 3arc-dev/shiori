@@ -128,3 +128,19 @@ func assertCommandDecision(t *testing.T, f *codexPermissionFixture, id float64, 
 		t.Fatalf("unexpected command approval response: %#v, %v", response, err)
 	}
 }
+
+func TestExclusionPrecedesStaticApproval(t *testing.T) {
+	f, _, _ := approvalIntegrationFixture(t)
+	writeApprovalRules(t, f.store.Root(), `{"autoApprove":{"commands":[".*"],"judge":{"exclusions":["^git status$"]}}}`)
+	rules, err := loadApprovalRules(f.store.Root())
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.turn.approvals = rules
+	if err := f.turn.handle(approvalIntegrationRequest("/bin/zsh -lc 'pwd && git status'")); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.turn.pending) != 1 || len(f.turn.judging) != 0 {
+		t.Fatal("excluded command bypassed manual approval")
+	}
+}

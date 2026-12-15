@@ -49,20 +49,31 @@ func matchesApprovalCommand(command string, patterns []*regexp.Regexp) bool {
 	if len(patterns) == 0 {
 		return false
 	}
+	return everyApprovalCall(command, func(text string, _ *syntax.CallExpr) bool {
+		for _, pattern := range patterns {
+			if pattern.MatchString(text) {
+				return true
+			}
+		}
+		return false
+	})
+}
+
+func everyApprovalCall(command string, match func(string, *syntax.CallExpr) bool) bool {
 	command = unwrapApprovalShell(command)
 	file := parseApprovalCommand(command)
 	if file == nil {
 		return false
 	}
 	for _, stmt := range file.Stmts {
-		if !matchesApprovalStatement(command, stmt, patterns) {
+		if !matchesApprovalStatement(command, stmt, match) {
 			return false
 		}
 	}
 	return true
 }
 
-func matchesApprovalStatement(source string, stmt *syntax.Stmt, patterns []*regexp.Regexp) bool {
+func matchesApprovalStatement(source string, stmt *syntax.Stmt, match func(string, *syntax.CallExpr) bool) bool {
 	if !plainApprovalStatement(stmt) {
 		return false
 	}
@@ -70,7 +81,7 @@ func matchesApprovalStatement(source string, stmt *syntax.Stmt, patterns []*rege
 	case *syntax.BinaryCmd:
 		switch cmd.Op {
 		case syntax.Pipe, syntax.AndStmt, syntax.OrStmt:
-			return matchesApprovalStatement(source, cmd.X, patterns) && matchesApprovalStatement(source, cmd.Y, patterns)
+			return matchesApprovalStatement(source, cmd.X, match) && matchesApprovalStatement(source, cmd.Y, match)
 		}
 	case *syntax.CallExpr:
 		if !staticApprovalCall(cmd) {
@@ -80,11 +91,7 @@ func matchesApprovalStatement(source string, stmt *syntax.Stmt, patterns []*rege
 		if start >= end || end > uint(len(source)) {
 			return false
 		}
-		for _, pattern := range patterns {
-			if pattern.MatchString(source[start:end]) {
-				return true
-			}
-		}
+		return match(source[start:end], cmd)
 	}
 	return false
 }
