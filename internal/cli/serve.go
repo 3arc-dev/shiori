@@ -804,10 +804,14 @@ func (c *commandLine) uiMethods(ui *app.UI, warn func(error)) socketapi.Methods 
 		if err != nil {
 			return nil, errors.New("Could not read judge status")
 		}
+		available := settings.Settings.Enabled &&
+			settings.Settings.Preset == "session" &&
+			state.JudgeSessionProviderSupported(settings.Settings.Provider) &&
+			!domain.ProviderDisabled(settings.Settings.Provider)
 		return struct {
 			Enabled   bool `json:"enabled"`
 			Available bool `json:"available"`
-		}{settings.Settings.Enabled, settings.Settings.Enabled && settings.Settings.Preset == "session"}, nil
+		}{settings.Settings.Enabled, available}, nil
 	})
 	methods["judgeStatus.get"] = func(ctx context.Context, raw json.RawMessage) (any, *socketapi.Error) {
 		var params map[string]json.RawMessage

@@ -23,20 +23,21 @@ import (
 // Command carries structured inputs to the gated child. The child reconstructs
 // the arguments for a CLI provider before replacing itself with that provider.
 type Command struct {
-	Provider       string
-	Cwd            string
-	AdditionalDirs []string
-	Model          *string
-	Effort         *string
-	SessionID      *string
-	Fast           bool
-	PermissionMode string
-	ImagePaths     []string
-	AppServer      bool
-	DraftMCP       *DraftMCPServer `json:",omitempty"`
-	DraftMCPPath   string          `json:",omitempty"`
-	Prompt         string          `json:"-"`
-	Env            []string        `json:"-"`
+	Provider        string
+	Cwd             string
+	AdditionalDirs  []string
+	Model           *string
+	Effort          *string
+	SessionID       *string
+	Fast            bool
+	PermissionMode  string
+	ImagePaths      []string
+	AppServer       bool
+	DraftMCP        *DraftMCPServer `json:",omitempty"`
+	DraftMCPPath    string          `json:",omitempty"`
+	AllowedMCPTools []string        `json:",omitempty"`
+	Prompt          string          `json:"-"`
+	Env             []string        `json:"-"`
 }
 
 const stderrTailLimit = 16 * 1024

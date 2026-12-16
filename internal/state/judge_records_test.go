@@ -131,6 +131,8 @@ func TestJudgeSessionSettings(t *testing.T) {
 	for _, change := range []func(*JudgeSettings){
 		func(v *JudgeSettings) { v.Provider, v.ConsentProvider = "", "" },
 		func(v *JudgeSettings) { v.Provider, v.ConsentProvider = "unknown", "unknown" },
+		func(v *JudgeSettings) { v.Provider, v.ConsentProvider = "agy", "agy" },
+		func(v *JudgeSettings) { v.Provider, v.ConsentProvider = "cursor", "cursor" },
 		func(v *JudgeSettings) { v.ConsentProvider = "claude" },
 		func(v *JudgeSettings) { v.ConsentProvider = "" },
 		func(v *JudgeSettings) { v.Model = "" },
@@ -142,6 +144,28 @@ func TestJudgeSessionSettings(t *testing.T) {
 		change(&v)
 		if v.Validate() == nil {
 			t.Fatalf("accepted invalid project-enabled session: %+v", v)
+		}
+	}
+}
+
+func TestJudgeSessionRejectsUnsupportedProvidersWhenEnabled(t *testing.T) {
+	for _, provider := range []string{"agy", "cursor"} {
+		s := DefaultJudgeSettings()
+		s.Preset = "session"
+		s.Enabled = true
+		s.Provider = provider
+		s.ConsentProvider = provider
+		s.Model = "example"
+		if s.Validate() == nil {
+			t.Fatalf("accepted unsupported session judge provider %q while enabled", provider)
+		}
+	}
+	if JudgeSessionProviderSupported("agy") || JudgeSessionProviderSupported("cursor") {
+		t.Fatal("agy/cursor must not be reported as supported session judge providers")
+	}
+	for _, provider := range []string{"codex", "claude", "pi"} {
+		if !JudgeSessionProviderSupported(provider) {
+			t.Fatalf("%q must be reported as a supported session judge provider", provider)
 		}
 	}
 }

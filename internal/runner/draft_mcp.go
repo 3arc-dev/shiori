@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	"github.com/3arc-dev/shiori/internal/domain"
 )
@@ -86,6 +87,11 @@ func draftMCPConfig(server *DraftMCPServer) ([]byte, error) {
 
 func draftMCPArgs(command Command, argv []string) ([]string, error) {
 	if command.DraftMCP == nil {
+		if command.Provider == "claude" && len(command.AllowedMCPTools) > 0 {
+			if allowed := claudeAllowedMCPTools(command, nil); allowed != "" {
+				return append(argv, "--allowedTools", allowed), nil
+			}
+		}
 		return argv, nil
 	}
 	switch command.Provider {
@@ -96,10 +102,11 @@ func draftMCPArgs(command Command, argv []string) ([]string, error) {
 		}
 		// In headless mode Claude denies MCP tools unless explicitly allowed.
 		// Delegation inherits the parent's mode. Creating a separate editable draft has its own gate.
-		allowed := readOnlyDraftMCPTools
+		base := strings.Split(readOnlyDraftMCPTools, ",")
 		if domain.CanCreateRunDraft(command.PermissionMode) {
-			allowed = "mcp__" + draftMCPName + "__create_draft," + allowed
+			base = append([]string{"mcp__" + draftMCPName + "__create_draft"}, base...)
 		}
+		allowed := claudeAllowedMCPTools(command, base)
 		return append(argv, "--mcp-config", string(config), "--allowedTools", allowed), nil
 	case "pi":
 		// Pi only declares MCP tools named in an explicit --tools list.
@@ -112,4 +119,46 @@ func draftMCPArgs(command Command, argv []string) ([]string, error) {
 	default:
 		return argv, nil
 	}
+}
+
+func claudeAllowedMCPTools(command Command, base []string) string {
+	seen := make(map[string]bool, len(base)+len(command.AllowedMCPTools))
+	out := make([]string, 0, len(base)+len(command.AllowedMCPTools))
+	for _, tool := range base {
+		if tool != "" && !seen[tool] {
+			seen[tool] = true
+			out = append(out, tool)
+		}
+	}
+	draftCreateTool := "mcp__" + draftMCPName + "__create_draft"
+	for _, tool := range command.AllowedMCPTools {
+		if !validClaudeMCPToolName(tool) || seen[tool] {
+			continue
+		}
+		if tool == draftCreateTool && !domain.CanCreateRunDraft(command.PermissionMode) {
+			continue
+		}
+		seen[tool] = true
+		out = append(out, tool)
+	}
+	return strings.Join(out, ",")
+}
+
+func validClaudeMCPToolName(name string) bool {
+	if !strings.HasPrefix(name, "mcp__") {
+		return false
+	}
+	rest := strings.TrimPrefix(name, "mcp__")
+	server, tool, ok := strings.Cut(rest, "__")
+	if !ok || server == "" || tool == "" {
+		return false
+	}
+	for _, part := range []string{server, tool} {
+		for _, r := range part {
+			if !((r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '_' || r == '-' || r == '.') {
+				return false
+			}
+		}
+	}
+	return true
 }

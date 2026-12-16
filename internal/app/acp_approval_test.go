@@ -360,3 +360,161 @@ func TestACPApprovalLateAfterStopDoesNotPublish(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestACPApprovalCommandAcceptsAntigravityMetadataAndRejectsBypassSandbox(t *testing.T) {
+	allow := []any{map[string]any{"optionId": "allow", "kind": "allow_once"}, map[string]any{"optionId": "deny", "kind": "reject_once"}}
+	tool := map[string]any{
+		"kind": "execute",
+		"rawInput": map[string]any{
+			"CommandLine":                "touch /tmp/test.txt",
+			"WaitMsBeforeAsync":          5000,
+			"toolSummary":                "Create test file",
+			"NotificationTimeoutSeconds": 30,
+			"IsDaemon":                   false,
+			"BypassSandbox":              false,
+		},
+	}
+	if id, cmd, ok := acpApprovalCommand(tool, allow); !ok || id != "allow" || cmd != "touch /tmp/test.txt" {
+		t.Fatalf("Antigravity metadata rejected: id=%q cmd=%q ok=%t", id, cmd, ok)
+	}
+	bypassTool := map[string]any{
+		"kind": "execute",
+		"rawInput": map[string]any{
+			"CommandLine":   "git status",
+			"BypassSandbox": true,
+			"toolSummary":   "Git status",
+		},
+	}
+	if _, _, ok := acpApprovalCommand(bypassTool, allow); ok {
+		t.Fatal("BypassSandbox=true was accepted for auto-approval")
+	}
+	if reason := acpExecuteFallbackReason(bypassTool, allow); reason != "Commands running outside the sandbox require manual approval." {
+		t.Fatalf("unexpected bypass reason: %q", reason)
+	}
+}
+
+func TestACPApprovalMCPAutoApprovesMatchingRuleAndExplainsManualFallback(t *testing.T) {
+	owner := approvalOwnerFixture(t)
+	s := state.DefaultJudgeSettings()
+	s.Enabled = true
+	s.Preset = "session"
+	s.Provider = "codex"
+	s.ConsentProvider = "codex"
+	s.Model = "fixture"
+	data, _ := json.Marshal(map[string]any{
+		"autoApprove": map[string]any{
+			"mcp":   []MCPApprovalRule{{Server: "shiori", Tool: "read_session"}},
+			"judge": s,
+		},
+	})
+	writeApprovalRules(t, owner.engine.store.Root(), string(data))
+	rules, err := loadApprovalRules(owner.engine.store.Root())
+	if err != nil {
+		t.Fatal(err)
+	}
+	reader, writer, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reader.Close()
+	defer writer.Close()
+	turn := &acpTurn{
+		host:        &acpHost{store: owner.engine.store, warn: func(error) {}},
+		job:         &uiRun{started: owner.started, done: make(chan struct{})},
+		acp:         &acpSession{process: &runner.ACPProcess{In: writer}},
+		owner:       owner,
+		approvals:   rules,
+		buffer:      newEventBuffer(),
+		loopGuard:   newCommandLoopGuard(0),
+		ctx:         context.Background(),
+		permissions: map[string]permissionRequest{},
+	}
+	options := []any{
+		map[string]any{"optionId": "private-allow", "name": "Allow", "kind": "allow_once"},
+		map[string]any{"optionId": "private-deny", "name": "Deny", "kind": "reject_once"},
+	}
+	// Matching MCP rule is auto-approved immediately.
+	matched := acpMessage{
+		ID: json.RawMessage(`10`),
+		Params: map[string]any{
+			"toolCall": map[string]any{"toolCallId": "mcp-1", "kind": "other", "title": "mcp_shiori_read_session"},
+			"options":  options,
+		},
+	}
+	if err := turn.permission(matched, true); err != nil {
+		t.Fatal(err)
+	}
+	var response struct {
+		Result struct {
+			Outcome struct {
+				OptionID string `json:"optionId"`
+			} `json:"outcome"`
+		} `json:"result"`
+	}
+	if err := json.NewDecoder(reader).Decode(&response); err != nil {
+		t.Fatal(err)
+	}
+	if response.Result.Outcome.OptionID != "private-allow" {
+		t.Fatalf("matched MCP tool was not auto-approved: %+v", response)
+	}
+	if len(turn.permissions) != 0 {
+		t.Fatalf("matched MCP tool left pending permission: %+v", turn.permissions)
+	}
+
+	// Unmatched MCP tool falls back to manual with an explanation because auto-approval is enabled.
+	unmatched := acpMessage{
+		ID: json.RawMessage(`11`),
+		Params: map[string]any{
+			"toolCall": map[string]any{"toolCallId": "mcp-2", "kind": "other", "title": "mcp_shiori_spawn_subsession"},
+			"options":  options,
+		},
+	}
+	if err := turn.permission(unmatched, true); err != nil {
+		t.Fatal(err)
+	}
+	if len(turn.permissions) != 1 {
+		t.Fatalf("expected 1 pending permission, got %d", len(turn.permissions))
+	}
+	for _, pending := range turn.permissions {
+		if str(pending.event["approvalReason"]) == "" {
+			t.Fatalf("unmatched MCP manual prompt missing approvalReason: %+v", pending.event)
+		}
+	}
+
+	// BypassSandbox execute request also falls back to manual with a specific sandbox reason.
+	bypass := acpMessage{
+		ID: json.RawMessage(`12`),
+		Params: map[string]any{
+			"toolCall": map[string]any{
+				"toolCallId": "exec-bypass",
+				"kind":       "execute",
+				"title":      "Run command",
+				"rawInput":   map[string]any{"CommandLine": "git status", "BypassSandbox": true},
+			},
+			"options": options,
+		},
+	}
+	if err := turn.permission(bypass, true); err != nil {
+		t.Fatal(err)
+	}
+	var foundBypass bool
+	for _, pending := range turn.permissions {
+		if pending.itemID == "exec-bypass" {
+			foundBypass = true
+			if pending.event["approvalReason"] != "Commands running outside the sandbox require manual approval." {
+				t.Fatalf("unexpected bypass approvalReason: %+v", pending.event)
+			}
+		}
+	}
+	if !foundBypass {
+		t.Fatal("bypass execute request not queued as manual permission")
+	}
+
+	// Mismatched explicit serverName must not fall back to title matching, and file kinds must not match MCP rules.
+	if _, _, _, ok := acpApprovalMCP(map[string]any{"kind": "other", "serverName": "other", "toolName": "delete", "title": "shiori: read_session"}, "", options, rules); ok {
+		t.Fatal("explicit mismatched serverName fell back to title match")
+	}
+	if _, _, _, ok := acpApprovalMCP(map[string]any{"kind": "edit", "title": "shiori: read_session"}, "", options, rules); ok {
+		t.Fatal("file edit kind matched MCP rule")
+	}
+}
