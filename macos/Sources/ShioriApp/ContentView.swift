@@ -168,7 +168,6 @@ struct ContentView: View {
     @State private var previewedFile: FilePreviewTarget?
     @State private var previewPaneWidth: CGFloat?
     @State private var isCompactForFilePreview = false
-    @AppStorage("fontSize") private var fontSize: Double = 13
     @State private var isAtConversationBottom = true
     @State private var scrollCoalescer = ScrollToBottomCoalescer()
     @State private var promptCursorUTF16: Int = 0
@@ -1592,11 +1591,6 @@ struct ContentView: View {
                         scrollCoalescer.reset()
                         isAtConversationBottom = true
                         scrollCoalescer.schedule(proxy: proxy, targetID: bottomID)
-                    }
-                    .onChange(of: fontSize) {
-                        if isAtConversationBottom {
-                            scrollCoalescer.schedule(proxy: proxy, targetID: bottomID)
-                        }
                     }
                     .overlay(alignment: .bottomTrailing) {
                         if !isAtConversationBottom {

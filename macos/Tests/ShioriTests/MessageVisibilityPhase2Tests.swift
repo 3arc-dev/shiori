@@ -650,11 +650,14 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
         scrollView.reflectScrolledClipView(scrollView.contentView)
         pumpRunLoop(seconds: 0.15)
 
-        let bottomY = max(0, docView.frame.height - scrollView.contentView.bounds.height)
-        scrollView.contentView.scroll(to: NSPoint(x: 0, y: bottomY))
-        scrollView.reflectScrolledClipView(scrollView.contentView)
-        window.layoutIfNeeded()
-        pumpRunLoop(seconds: 0.15)
+        func scrollToFinalTurn() {
+            let bottomY = max(0, docView.frame.height - scrollView.contentView.bounds.height)
+            scrollView.contentView.scroll(to: NSPoint(x: 0, y: bottomY))
+            scrollView.reflectScrolledClipView(scrollView.contentView)
+            window.layoutIfNeeded()
+            pumpRunLoop(seconds: 0.15)
+        }
+        scrollToFinalTurn()
 
         let findTargetView: () -> LinkTextView? = {
             self.allDescendants(of: LinkTextView.self, in: hosting).first { $0.string.contains(targetMarker) }
@@ -691,6 +694,8 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
         window.layoutIfNeeded()
         pumpRunLoop(seconds: 0.1)
 
+        // Larger history rows can move the final turn outside the lazy stack's viewport.
+        scrollToFinalTurn()
         let largeFontView = try XCTUnwrap(findTargetView())
         XCTAssertGreaterThan(largeFontView.frame.height, baseHeight + 10, "A larger font should increase the height")
         XCTAssertGreaterThanOrEqual(largeFontView.frame.height + 1, usedTextHeight(of: largeFontView))
