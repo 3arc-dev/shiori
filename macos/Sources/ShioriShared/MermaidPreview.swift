@@ -6,6 +6,7 @@ public struct MermaidPreview<Source: View>: View {
     let source: Source
     @State private var preview: Image?
     @State private var expanded = false
+    @State private var showingDiagram = false
 
     public init(_ code: String, @ViewBuilder source: () -> Source) {
         self.code = code
@@ -15,9 +16,24 @@ public struct MermaidPreview<Source: View>: View {
     public var body: some View {
         VStack(alignment: .leading) {
             if let preview {
-                preview.resizable().scaledToFit()
-                    .frame(maxWidth: .infinity, maxHeight: 800)
-                    .background(.white)
+                Button {
+                    showingDiagram = true
+                } label: {
+                    preview.resizable().scaledToFit()
+                        .frame(maxWidth: .infinity, maxHeight: 800)
+                        .background(.white)
+                        .overlay(alignment: .topTrailing) {
+                            Image(systemName: "plus.magnifyingglass")
+                                .padding(6)
+                                .background(.regularMaterial, in: Circle())
+                                .padding(6)
+                        }
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Enlarge Mermaid diagram")
+                .sheet(isPresented: $showingDiagram) {
+                    DiagramViewer(image: preview)
+                }
                 DisclosureGroup("Mermaid source", isExpanded: $expanded) { source }
             } else {
                 source
@@ -67,6 +83,40 @@ public struct MermaidPreview<Source: View>: View {
         return Image(nsImage: image)
         #else
         return Image(uiImage: image)
+        #endif
+    }
+}
+
+private struct DiagramViewer: View {
+    let image: Image
+    @Environment(\.dismiss) private var dismiss
+    @State private var zoom: CGFloat = 1.5
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack {
+                Button("Zoom out", systemImage: "minus.magnifyingglass") { zoom = max(0.5, zoom - 0.5) }
+                    .disabled(zoom <= 0.5)
+                Button("Fit width") { zoom = 1 }
+                Button("Zoom in", systemImage: "plus.magnifyingglass") { zoom = min(4, zoom + 0.5) }
+                    .disabled(zoom >= 4)
+                Spacer()
+                Button("Done") { dismiss() }
+                    .keyboardShortcut(.cancelAction)
+            }
+            .labelStyle(.iconOnly)
+            .padding()
+            GeometryReader { area in
+                ScrollView([.horizontal, .vertical]) {
+                    image.resizable().scaledToFit()
+                        .frame(width: area.size.width * zoom)
+                        .frame(minWidth: area.size.width, minHeight: area.size.height)
+                }
+                .background(.white)
+            }
+        }
+        #if os(macOS)
+        .frame(minWidth: 480, idealWidth: 960, minHeight: 360, idealHeight: 720)
         #endif
     }
 }
