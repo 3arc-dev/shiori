@@ -506,7 +506,7 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
     func testSmallScrollStepsWithinLongLatestReply() throws {
         let date = "2026-12-03T10:00:00Z"
         let turns = [24, 44].enumerated().map { index, paragraphs in
-            let reply = String(repeating: "Reply paragraph.\n\n", count: paragraphs)
+            let reply = "Reply \(index)\n" + String(repeating: "Reply paragraph.\n\n", count: paragraphs)
             return TurnItem(
                 id: "turn-\(index)", prompt: "Question \(index)", sentAt: date,
                 events: [AgentEventItem(type: "text", text: reply)], status: "completed"
@@ -530,6 +530,35 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
             pumpRunLoop(seconds: 0.03)
             XCTAssertEqual(doc.frame.maxY - clip.bounds.maxY, distance + 12, accuracy: 2)
         }
+        // Return to the end and check the rendered reply after lazy layout settles.
+        clip.scroll(to: NSPoint(x: 0, y: doc.frame.maxY - clip.bounds.height))
+        scroll.reflectScrolledClipView(clip)
+        pumpRunLoop(seconds: 0.2)
+        let reply = try XCTUnwrap(allDescendants(of: LinkTextView.self, in: clip).first {
+            $0.string.hasPrefix("Reply 1")
+        })
+        let gap = clip.bounds.maxY - reply.convert(reply.bounds, to: clip).maxY
+        XCTAssertTrue((0...100).contains(gap), "Unexpected space below the reply: \(gap)")
+        pumpRunLoop(seconds: 0.3)
+        XCTAssertEqual(clip.bounds.maxY - reply.convert(reply.bounds, to: clip).maxY, gap, accuracy: 2)
+
+        clip.scroll(to: NSPoint(x: 0, y: clip.bounds.minY - 180))
+        scroll.reflectScrolledClipView(clip)
+        pumpRunLoop(seconds: 0.2)
+        let offset = clip.bounds.minY
+        XCTAssertGreaterThan(doc.frame.maxY - clip.bounds.maxY, 100)
+
+        let other = ThreadItem(id: "other", title: "Other", provider: .agy, cwd: "/tmp/repo",
+                               createdAt: date, updatedAt: date, status: .idle, turns: [turns[0]])
+        store.threads = [thread, other]
+        for selected in [other, thread] {
+            store.selectedThreadId = selected.id
+            store.selectedThread = selected
+            window.layoutIfNeeded()
+            pumpRunLoop(seconds: 0.3)
+        }
+        let restored = try XCTUnwrap(conversationScrollView(in: hosting))
+        XCTAssertEqual(restored.contentView.bounds.minY, offset, accuracy: 2)
     }
 
     func testSwitchingThreadsShowsLatestMessageWithoutManualScroll() throws {
@@ -639,11 +668,14 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
         scrollView.reflectScrolledClipView(scrollView.contentView)
         pumpRunLoop(seconds: 0.15)
 
-        let bottomY = max(0, docView.frame.height - scrollView.contentView.bounds.height)
-        scrollView.contentView.scroll(to: NSPoint(x: 0, y: bottomY))
-        scrollView.reflectScrolledClipView(scrollView.contentView)
-        window.layoutIfNeeded()
-        pumpRunLoop(seconds: 0.15)
+        func scrollToFinalTurn() {
+            let bottomY = max(0, docView.frame.height - scrollView.contentView.bounds.height)
+            scrollView.contentView.scroll(to: NSPoint(x: 0, y: bottomY))
+            scrollView.reflectScrolledClipView(scrollView.contentView)
+            window.layoutIfNeeded()
+            pumpRunLoop(seconds: 0.15)
+        }
+        scrollToFinalTurn()
 
         let findTargetView: () -> LinkTextView? = {
             self.allDescendants(of: LinkTextView.self, in: hosting).first { $0.string.contains(targetMarker) }
@@ -680,6 +712,8 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
         window.layoutIfNeeded()
         pumpRunLoop(seconds: 0.1)
 
+        // Larger history rows can move the final turn outside the lazy stack's viewport.
+        scrollToFinalTurn()
         let largeFontView = try XCTUnwrap(findTargetView())
         XCTAssertGreaterThan(largeFontView.frame.height, baseHeight + 10, "A larger font should increase the height")
         XCTAssertGreaterThanOrEqual(largeFontView.frame.height + 1, usedTextHeight(of: largeFontView))

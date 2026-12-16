@@ -190,7 +190,7 @@ final class SharedTransportTests: XCTestCase {
         }
         func metrics(distance: Int) -> ConversationScrollMetrics {
             ConversationScrollMetrics(
-                distanceFromBottom: distance, scrollOffset: 800 - distance, contentHeight: 1200,
+                distanceFromBottom: distance, scrollOffset: 800 - distance, tailHeight: 1200,
                 position: ThreadReadPosition(detail), latestTurnID: detail.turns.last?.id
             )
         }
