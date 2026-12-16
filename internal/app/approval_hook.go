@@ -202,7 +202,12 @@ func startApprovalHooks(ctx context.Context, store *state.Store, started state.S
 				event = maps.Clone(event)
 				event["decision"] = a.option
 				manualDecision(event, a.option)
-				err := save()
+				var err error
+				if str(event["command"]) != "" && a.option == allow {
+					err = owner.answer(c, id, id, save)
+				} else {
+					err = save()
+				}
 				a.result <- err
 				if err != nil || a.option != allow {
 					return nil, denied

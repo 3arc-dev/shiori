@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"regexp/syntax"
 	"slices"
 	"strings"
 )
@@ -81,6 +82,16 @@ func (s ApprovalSettings) UnifiedPatterns() []string {
 	for _, m := range s.MCP {
 		out = append(out, "mcp "+regexp.QuoteMeta(m.Server)+" "+regexp.QuoteMeta(m.Tool)+" .*")
 	}
+	// The editor uses one line per rule. Preserve literal newlines, even
+	// inside a quoted expression, without splitting an existing permission.
+	for i, pattern := range out {
+		if strings.ContainsAny(pattern, "\r\n") {
+			kind, expr, _ := strings.Cut(pattern, " ")
+			if parsed, err := syntax.Parse(expr, syntax.Perl); err == nil {
+				out[i] = kind + " " + parsed.String()
+			}
+		}
+	}
 	return out
 }
 
@@ -90,7 +101,6 @@ func (s ApprovalSettings) compile() (approvalRules, error) {
 		if !validToolName(m.Server) || !validToolName(m.Tool) {
 			return approvalRules{}, fmt.Errorf("MCP rule %d requires a server name and a tool name", i+1)
 		}
-		rules.mcp[m] = true
 	}
 	for i, p := range s.Commands {
 		if strings.TrimSpace(p) == "" {
@@ -107,7 +117,8 @@ func (s ApprovalSettings) compile() (approvalRules, error) {
 		if !ok || (kind != "shell" && kind != "mcp" && kind != "tool") || strings.TrimSpace(expr) == "" {
 			return approvalRules{}, fmt.Errorf("Approval rule %d must begin with shell, mcp or tool followed by a pattern", i+1)
 		}
-		if _, err := regexp.Compile(expr); err != nil {
+		body, err := regexp.Compile(expr)
+		if err != nil {
 			return approvalRules{}, fmt.Errorf("Invalid approval expression on line %d", i+1)
 		}
 		re, err := regexp.Compile("\\A(?:" + expr + ")\\z")
@@ -116,6 +127,15 @@ func (s ApprovalSettings) compile() (approvalRules, error) {
 		}
 		if kind == "shell" {
 			rules.commands = append(rules.commands, re)
+		} else if kind == "mcp" {
+			// ACP may join names with underscores. Retain literal boundaries
+			// from the pattern only as parsing hints, never as an allowlist.
+			prefix, _ := body.LiteralPrefix()
+			server, rest, _ := strings.Cut(prefix, " ")
+			tool, _, ok := strings.Cut(rest, " ")
+			if ok && validToolName(server) && validToolName(tool) {
+				rules.mcp[MCPApprovalRule{Server: server, Tool: tool}] = true
+			}
 		}
 		rules.patterns = append(rules.patterns, re)
 		rules.kinds = append(rules.kinds, kind)

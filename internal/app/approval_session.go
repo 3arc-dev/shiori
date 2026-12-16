@@ -55,7 +55,7 @@ func sessionChecks(r GuardRequest, s state.JudgeSettings) (verifiedPush bool, st
 				if i == 0 {
 					return false, judge.Result{Reason: "Changing the working directory requires manual approval."}
 				}
-			case "sudo", "doas", "eval", "exec", "sh", "bash", "zsh", "/bin/sh", "/bin/bash", "/bin/zsh":
+			case "sudo", "doas", "eval", "exec", "sh", "bash", "zsh", "/bin/sh", "/bin/bash", "/bin/zsh", "/usr/bin/sh", "/usr/bin/bash", "/usr/bin/zsh":
 				if arg == "exec" && i > 0 && (args[i-1] == "mise" || args[i-1] == "bundle") {
 					continue
 				}

@@ -106,7 +106,11 @@ func TestApprovalHookRoundTrip(t *testing.T) {
 	}
 	defer stop()
 	call := func(name string) string {
-		req, _ := json.Marshal(hookInput{Event: "PermissionRequest", Name: name, Input: map[string]any{"file_path": "src/main.go"}, Cwd: started.Run.Cwd})
+		input := map[string]any{"file_path": "src/main.go"}
+		if name == "Bash" {
+			input = map[string]any{"command": "git status"}
+		}
+		req, _ := json.Marshal(hookInput{Event: "PermissionRequest", Name: name, Input: input, Cwd: started.Run.Cwd})
 		var out bytes.Buffer
 		if err := ServeApprovalHook(ctx, []string{root, started.Thread.ID, started.Run.ID}, bytes.NewReader(req), &out); err != nil {
 			t.Error(err)
@@ -116,28 +120,64 @@ func TestApprovalHookRoundTrip(t *testing.T) {
 	if result := call("Read"); !strings.Contains(result, `"behavior":"allow"`) {
 		t.Fatalf("static: %s", result)
 	}
-	done := make(chan string, 1)
-	go func() { done <- call("Edit") }()
-	for {
-		if err := store.Read(func(tx *state.Tx) error { var e error; thread, e = tx.Get(started.Thread.ID, nil); return e }); err != nil {
+	for _, tc := range []struct {
+		name     string
+		option   int
+		behavior string
+	}{
+		{"Edit", 1, "deny"}, {"Bash", 0, "allow"},
+	} {
+		done := make(chan string, 1)
+		go func() { done <- call(tc.name) }()
+		for {
+			if err := store.Read(func(tx *state.Tx) error { var e error; thread, e = tx.Get(started.Thread.ID, nil); return e }); err != nil {
+				t.Fatal(err)
+			}
+			if thread.Status == "waiting_permission" {
+				break
+			}
+			select {
+			case <-ctx.Done():
+				t.Fatal("missing manual card")
+			case <-time.After(15 * time.Millisecond):
+			}
+		}
+		events := thread.Turns[0].Events
+		card := events[len(events)-1]
+		opt := object(card["options"].([]any)[tc.option])
+		if err := AnswerPermissionSocket(ctx, root, thread.ID, started.Run.TurnID, str(card["requestId"]), str(opt["optionId"])); err != nil {
 			t.Fatal(err)
 		}
-		if thread.Status == "waiting_permission" {
-			break
-		}
-		select {
-		case <-ctx.Done():
-			t.Fatal("missing manual card")
-		case <-time.After(15 * time.Millisecond):
+		if result := <-done; !strings.Contains(result, `"behavior":"`+tc.behavior+`"`) {
+			t.Fatal(result)
 		}
 	}
-	events := thread.Turns[0].Events
-	card := events[len(events)-1]
-	opt := object(card["options"].([]any)[1])
-	if err := AnswerPermissionSocket(ctx, root, thread.ID, started.Run.TurnID, str(card["requestId"]), str(opt["optionId"])); err != nil {
+}
+
+func TestApprovalMigrationPreservesBoundaries(t *testing.T) {
+	legacy := ApprovalSettings{
+		ExactCommands: []string{"echo 'a\nshell pwd'"},
+		Commands:      []string{"printf 'a\n[b]'"},
+		MCP:           []MCPApprovalRule{{Server: "my_server", Tool: "read_file"}},
+	}
+	patterns := legacy.UnifiedPatterns()
+	if len(strings.Split(strings.Join(patterns, "\n"), "\n")) != len(patterns) {
+		t.Error("editor split one rule across lines")
+	}
+	rules, err := (ApprovalSettings{Patterns: patterns}).compile()
+	if err != nil {
 		t.Fatal(err)
 	}
-	if result := <-done; !strings.Contains(result, `"behavior":"deny"`) {
-		t.Fatal(result)
+	for _, op := range []string{"shell echo 'a\nshell pwd'", "shell printf 'a\nb'"} {
+		if _, ok := rules.match([]string{op}); !ok {
+			t.Fatal("lost multiline operation")
+		}
+	}
+	server, name, ok := acpMCPName(map[string]any{"title": "Run mcp_my_server_read_file"}, "", rules)
+	if !ok || server != "my_server" || name != "read_file" {
+		t.Error("lost server/tool boundary")
+	}
+	if _, stop := sessionChecks(GuardRequest{Command: "/usr/bin/bash -c 'pwd' extra"}, state.JudgeSettings{}); stop.Reason == "" {
+		t.Error("unparsed shell wrapper passed")
 	}
 }
