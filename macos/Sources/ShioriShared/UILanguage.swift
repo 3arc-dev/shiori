@@ -25,10 +25,44 @@ public enum UILanguage: String, CaseIterable, Sendable {
         return .english
     }
 
+    public func approvalTitle(_ title: String) -> String {
+        switch title {
+        case "Sensitive operation", "Model decision": approvalMessage(title)
+        default: title
+        }
+    }
+
+    public func approvalHistoryLabel(_ code: String) -> String {
+        switch code {
+        case "rule": UIString.contentAllowlist.text(self)
+        case "model": UIString.contentModelApproval.text(self)
+        case "manual": UIString.approvalOutcomeManual.text(self)
+        case "secret": UIString.approvalSecret.text(self)
+        case "allowed": UIString.approvalReasonAllowed.text(self)
+        case "denied": UIString.approvalDenied.text(self)
+        case "pending": UIString.approvalPending.text(self)
+        default: code
+        }
+    }
+
     // Stored events and previews contain English core messages alongside free-form model text.
     public func approvalMessage(_ message: String) -> String {
         guard resolved() == .japanese else { return message }
         switch message {
+        case "Changing the working directory requires manual approval.":
+            return "作業ディレクトリの変更には手動承認が必要です。"
+        case "Sensitive operation":
+            return "機密情報を含む可能性のある操作"
+        case "A potential secret was detected. Manual approval is required.":
+            return "秘密情報の可能性がある文字列を検出しました。手動承認が必要です。"
+        case "Model decision":
+            return "モデル判定"
+        case "allowed":
+            return "許可"
+        case "manual":
+            return "手動確認"
+        case "excluded":
+            return "除外条件に一致しました。"
         case "This request cannot be safely associated with a single shell approval.":
             return "承認対象のシェルコマンドを1件に特定できないため、手動で確認してください。"
         case "The working directory or additional directories do not match a registered project.":
@@ -109,7 +143,12 @@ public enum UILanguage: String, CaseIterable, Sendable {
 
 public enum UIString: String, CaseIterable, Sendable {
     case language, system, english, japanese
-    case judgeLimits, autoApproval, approvalRules, approvalExact, approvalRegex, judgeSession, judgePrompt, judgeAppend, judgeConsented, judgeConfirm, judgeConfirmTitle, judgeTest, judgeTestInfo, judgeAllow, judgeAsk
+    case approvalRules, approvalProjectRules, approvalRulesInfo, approvalHistory
+    case approvalSelectThread, approvalHistoryEmpty, approvalSuggestion, approvalAddPatterns
+    case approvalPreviewInfo, approvalMatchCounts, approvalLines, approvalSelect
+    case approvalDeniedMatch, approvalMatch, approvalDenied, approvalPending
+    case approvalSecret
+    case judgeLimits, autoApproval, judgeSession, judgePrompt, judgeAppend, judgeConsented, judgeConfirm, judgeConfirmTitle, judgeTest, judgeTestInfo, judgeAllow, judgeAsk
     case judgeProject, judgeGlobalSettings, judgeEffectiveProject, judgeEnable, judgeEnabled, judgePreset, judgeBaseURL, judgeModel, judgeModelID, judgeTimeout, judgeConfidence, judgeExclusions, judgeEffectiveDestination, judgeNoInheritedKey, judgeConsent, judgeTitle, judgeKeyConfigured, judgeKeyMissing, judgeNewKey, judgeReplaceKey, judgeClearKey, judgeKeyInfo, judgeCredential, judgeNotSet, judgeOverride, judgeSettingsError, judgeCustom
     case settings, close, display, keyboard, notifications, iphoneConnection
     case permissionsApprovals, aiQuotas, providerCLIs, settingsCategories, textSize
@@ -121,9 +160,9 @@ public enum UIString: String, CaseIterable, Sendable {
     case newSession, createProject, previousSession, nextSession
 
     case resolvedDaemon, resolvedCore, resolvedPath, checkingCLIs, reload, providerExecutables, providerPathsInfo
-    case serverName, toolName, removeMCPRule, addMCPRule, mcpCodex, mcpRulesInfo, command
-    case removeExactRule, addExactRule, shellExact, exactRulesInfo, regularExpression, removeShellRule, addShellRule
-    case shellRegex, shellRegexInfo, save, saved, approvalsInfo, loadingRules, loadingModes
+    case serverName, toolName, command
+    case regularExpression
+    case save, saved, approvalsInfo, loadingRules, loadingModes
     case defaultModes, defaultModesInfo, newAPIKey, delete, openCodeKey, quotaConfigured, quotaCredentials
     case pairInstructions, showPairQR, showNewQR, creatingQR, pairQRLabel, scanInstructions, pairing
     case pairingEnableInfo, loadingDevices, enablePhone, noPairedDevices, unnamedDevice, revoke, reloadDevices
@@ -660,9 +699,23 @@ public enum UIString: String, CaseIterable, Sendable {
         if language.resolved(preferredLanguages: preferredLanguages) == .japanese {
             return switch self {
             case .autoApproval: "自動承認"
-            case .approvalRules: "固定ルール（全プロジェクト）"
-            case .approvalExact: "完全一致"
-            case .approvalRegex: "正規表現"
+            case .approvalRules: "全体の許可（1 行に 1 正規表現）"
+            case .approvalProjectRules: "このプロジェクトの追加許可（1 行に 1 正規表現）"
+            case .approvalRulesInfo: "許可ルールは1行ずつ、種別（shell / mcp / tool）と半角スペースに続けて正規表現（Go RE2）を入力。全操作の全文一致で許可し、除外を優先します。許可ルールの例"
+            case .approvalHistory: "選択中のスレッドの承認履歴"
+            case .approvalSelectThread: "スレッドを選択すると承認履歴が表示される。"
+            case .approvalHistoryEmpty: "このスレッドに承認履歴はない。"
+            case .approvalSuggestion: "許可ルールの候補（編集可）"
+            case .approvalAddPatterns: "許可欄に追加"
+            case .approvalPreviewInfo: "全体の許可、選択したプロジェクトの追加許可、編集中の候補を履歴と照合。除外条件は含まない。"
+            case .approvalMatchCounts: "一致 %d 件（うち過去に拒否 %d 件）"
+            case .approvalLines: "適用行 %@"
+            case .approvalSelect: "候補を編集"
+            case .approvalDeniedMatch: "一致・過去に拒否"
+            case .approvalMatch: "一致"
+            case .approvalDenied: "拒否"
+            case .approvalPending: "承認待ち"
+            case .approvalSecret: "秘密情報の検出"
             case .judgeLimits: "詳細設定"
             case .judgeSession: "セッションのプロバイダ"
             case .judgePrompt: "追加プロンプト"
@@ -1234,20 +1287,8 @@ public enum UIString: String, CaseIterable, Sendable {
             case .providerPathsInfo: "パスとバージョンは、プロバイダーのセッションを起動する環境で確認します。"
             case .serverName: "サーバー名"
             case .toolName: "ツール名"
-            case .removeMCPRule: "MCP ルールを削除"
-            case .addMCPRule: "MCP ルールを追加"
-            case .mcpCodex: "MCP ツール"
-            case .mcpRulesInfo: "サーバー名とツール名が両方とも完全に一致すると、呼び出しを承認します。ツールの引数は判定しません。"
             case .command: "コマンド"
-            case .removeExactRule: "完全一致ルールを削除"
-            case .addExactRule: "完全一致ルールを追加"
-            case .shellExact: "シェルコマンド（完全一致）"
-            case .exactRulesInfo: "承認カードから保存したコマンドがここに表示されます。"
             case .regularExpression: "正規表現"
-            case .removeShellRule: "シェルルールを削除"
-            case .addShellRule: "シェルルールを追加"
-            case .shellRegex: "シェルコマンド（正規表現）"
-            case .shellRegexInfo: "Go の正規表現はコマンド文字列全体に照合されます。パイプなどの演算子でコマンドを連結した場合は、各コマンドがルールに一致する必要があります。"
             case .save: "保存"
             case .saved: "保存済み"
             case .approvalsInfo: "次のターンから、この Mac のすべてのプロジェクトで一致するリクエストが自動的に承認されます。"
@@ -1406,9 +1447,23 @@ public enum UIString: String, CaseIterable, Sendable {
         } else {
             return switch self {
             case .autoApproval: "Auto-approval"
-            case .approvalRules: "Fixed rules for all projects"
-            case .approvalExact: "Exact"
-            case .approvalRegex: "Regex"
+            case .approvalRules: "Global allow rules (one regex per line)"
+            case .approvalProjectRules: "Additional allow rules for this project (one regex per line)"
+            case .approvalRulesInfo: "Start each allow rule with shell, mcp or tool, a space and a Go RE2 pattern. Every operation must match in full. Exclusions take priority. Example rules"
+            case .approvalHistory: "Approval history for the selected thread"
+            case .approvalSelectThread: "Select a thread to view its approval history."
+            case .approvalHistoryEmpty: "No approval history for this thread."
+            case .approvalSuggestion: "Suggested allow rules (editable)"
+            case .approvalAddPatterns: "Add to allow rules"
+            case .approvalPreviewInfo: "Preview includes global rules, additions for the selected project and the suggestion being edited. Exclusions are not applied."
+            case .approvalMatchCounts: "%d matches, including %d previously denied"
+            case .approvalLines: "Rule lines %@"
+            case .approvalSelect: "Edit suggestion"
+            case .approvalDeniedMatch: "Match · previously denied"
+            case .approvalMatch: "Match"
+            case .approvalDenied: "Denied"
+            case .approvalPending: "Pending"
+            case .approvalSecret: "Potential secret"
             case .judgeLimits: "Advanced"
             case .judgeSession: "Session provider"
             case .judgePrompt: "Additional instructions"
@@ -1980,20 +2035,8 @@ public enum UIString: String, CaseIterable, Sendable {
             case .providerPathsInfo: "Paths and versions are checked in the environment used to start provider sessions."
             case .serverName: "Server Name"
             case .toolName: "Tool Name"
-            case .removeMCPRule: "Remove MCP Rule"
-            case .addMCPRule: "Add MCP Rule"
-            case .mcpCodex: "MCP Tools"
-            case .mcpRulesInfo: "Calls are approved when both the server and tool names match exactly. Approval ignores tool arguments."
             case .command: "Command"
-            case .removeExactRule: "Remove Exact-Match Rule"
-            case .addExactRule: "Add Exact-Match Rule"
-            case .shellExact: "Shell Commands (Exact Match)"
-            case .exactRulesInfo: "Commands saved from approval cards appear here."
             case .regularExpression: "Regular Expression"
-            case .removeShellRule: "Remove Shell Rule"
-            case .addShellRule: "Add Shell Rule"
-            case .shellRegex: "Shell Commands (Regular Expressions)"
-            case .shellRegexInfo: "Go regular expressions match the entire command string. When commands are joined by a pipe or another operator, each command must match a rule."
             case .save: "Save"
             case .saved: "Saved"
             case .approvalsInfo: "Starting with the next turn, matching requests will be approved automatically in every project on this Mac."

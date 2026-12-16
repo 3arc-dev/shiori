@@ -23,7 +23,7 @@ struct JudgeDraft: Equatable {
                 case "enabled": if case .bool = value {} else { return false }
                 case "preset", "baseURL", "model", "provider", "effort", "prompt", "consentProvider": if case .string = value {} else { return false }
                 case "timeoutSeconds", "minConfidence": if case .number = value {} else { return false }
-                case "exclusions":
+                case "exclusions", "patterns":
                     guard case .array(let values) = value, values.allSatisfy({ if case .string = $0 { return true }; return false }) else { return false }
                 default: break
                 }
@@ -131,8 +131,10 @@ struct JudgeDraft: Equatable {
         var result = self
         for scope in scopes {
             let fields = scope.isEmpty ? settings : overrides(scope)
-            if case .array(let values) = fields["exclusions"] {
-                result.set("exclusions", value: .array(values.filter { $0 != .string("") }), project: scope)
+            for field in ["exclusions", "patterns"] {
+                if case .array(let values) = fields[field] {
+                    result.set(field, value: .array(values.filter { $0 != .string("") }), project: scope)
+                }
             }
         }
         return result.settings
@@ -167,19 +169,7 @@ struct JudgeDraft: Equatable {
 
 @Observable
 final class AutoApprovalForm {
-    struct Command: Identifiable {
-        let id = UUID()
-        var exact: Bool
-        var value: String
-    }
-
-    struct MCP: Identifiable {
-        let id = UUID()
-        var value: ApprovalSettings.MCPRule
-    }
-
-    var commands: [Command] = []
-    var mcp: [MCP] = []
+    private var globalPatterns = ""
     var savedRules: ApprovalSettings?
     var draft = JudgeDraft(settings: [:])
     var saved = JudgeDraft(settings: [:])
@@ -192,20 +182,45 @@ final class AutoApprovalForm {
     var testCommand = ""
     var confirmed: Set<String> = []
 
-    var rules: ApprovalSettings {
-        ApprovalSettings(
-            mcp: mcp.map(\.value),
-            commands: commands.filter { !$0.exact }.map(\.value),
-            exactCommands: savedRules?.exactCommands.map { _ in commands.filter(\.exact).map(\.value) }
-        )
+    var patternText: String {
+        get {
+            if project.isEmpty { return globalPatterns }
+            guard case .array(let values) = draft.overrides(project)["patterns"] else { return "" }
+            return values.compactMap { if case .string(let s) = $0 { return s }; return nil }.joined(separator: "\n")
+        }
+        set {
+            if project.isEmpty {
+                globalPatterns = newValue
+            } else {
+                let lines = newValue.components(separatedBy: "\n").map(JudgeJSON.string)
+                draft.set("patterns", value: newValue.isEmpty ? nil : .array(lines), project: project)
+            }
+        }
     }
 
-    var changed: Bool { rules != savedRules || draft != saved }
+    static func lines(_ text: String) -> [String] {
+        text.split(separator: "\n").map(String.init)
+    }
+
+    var effectivePatterns: [String] {
+        Self.lines(globalPatterns) + (project.isEmpty ? [] : Self.lines(patternText))
+    }
+
+    func addPatterns(_ text: String) {
+        var existing = Set(effectivePatterns)
+        let additions = Self.lines(text).filter { existing.insert($0).inserted }
+        patternText = (Self.lines(patternText) + additions).joined(separator: "\n")
+    }
+
+    var rules: ApprovalSettings {
+        ApprovalSettings(mcp: [], commands: [], exactCommands: [],
+                         patterns: Self.lines(globalPatterns), previousPatterns: savedRules?.patterns ?? [])
+    }
+
+    var changed: Bool { rules.patterns != savedRules?.patterns || draft != saved }
 
     func loadRules(_ rules: ApprovalSettings) {
-        mcp = rules.mcp.map { MCP(value: $0) }
-        commands = (rules.exactCommands ?? []).map { Command(exact: true, value: $0) }
-            + rules.commands.map { Command(exact: false, value: $0) }
+        globalPatterns = (rules.patterns ?? []).joined(separator: "\n")
         savedRules = rules
     }
 
@@ -266,7 +281,7 @@ struct JudgeSettingsView: View {
                     }
             }
             if let error = store.fatalError ?? form.error {
-                Text(error).foregroundStyle(.red)
+                Text(language.approvalMessage(error)).foregroundStyle(.red)
                 if form.savedRules == nil {
                     Button(UIString.reload.text(language)) { Task { await load() } }
                 }
@@ -297,72 +312,48 @@ struct JudgeSettingsView: View {
         }
     }
 
-    @ViewBuilder private var fixedRules: some View {
-        Section {
-            DisclosureGroup("\(UIString.approvalRules.text(language)) (\(form.commands.count))") {
-                ForEach($form.commands) { $row in
-                    let id = row.id
-                    HStack {
-                        Picker(UIString.approvalRules.text(language), selection: $row.exact) {
-                            if form.savedRules?.exactCommands != nil {
-                                Text(UIString.approvalExact.text(language)).tag(true)
-                            }
-                            Text(UIString.approvalRegex.text(language)).tag(false)
-                        }
-                        .labelsHidden().frame(width: 94)
-                        TextField((row.exact ? UIString.command : .regularExpression).text(language),
-                                  text: $row.value, axis: .vertical)
-                            .font(.system(.body, design: .monospaced))
-                            .textFieldStyle(.roundedBorder)
-                        removeButton(row.exact ? .removeExactRule : .removeShellRule) {
-                            form.commands.removeAll { $0.id == id }
-                        }
-                    }
-                }
-                HStack {
-                    if form.savedRules?.exactCommands != nil {
-                        Button(UIString.addExactRule.text(language), systemImage: "plus") {
-                            form.commands.append(.init(exact: true, value: ""))
-                        }
-                    }
-                    Button(UIString.addShellRule.text(language), systemImage: "plus") {
-                        form.commands.append(.init(exact: false, value: ""))
-                    }
-                }
-            }
-            DisclosureGroup("\(UIString.mcpCodex.text(language)) (\(form.mcp.count))") {
-                ForEach($form.mcp) { $row in
-                    let id = row.id
-                    HStack {
-                        TextField(UIString.serverName.text(language), text: $row.value.server)
-                        TextField(UIString.toolName.text(language), text: $row.value.tool)
-                        removeButton(.removeMCPRule) { form.mcp.removeAll { $0.id == id } }
-                    }
-                    .textFieldStyle(.roundedBorder)
-                }
-                Button(UIString.addMCPRule.text(language), systemImage: "plus") {
-                    form.mcp.append(.init(value: .init(server: "", tool: "")))
-                }
-                Text(UIString.mcpRulesInfo.text(language)).font(.caption).foregroundStyle(.secondary)
-            }
-        } footer: {
-            Text(UIString.shellRegexInfo.text(language))
-        }
-    }
-
-    private func removeButton(_ label: UIString, action: @escaping () -> Void) -> some View {
-        Button(role: .destructive, action: action) {
-            Label(label.text(language), systemImage: "minus.circle").labelStyle(.iconOnly)
-        }
-        .buttonStyle(.borderless).help(label.text(language))
-    }
-
-    private var judgeSection: some View {
+    private var fixedRules: some View {
         Section {
             Picker(UIString.judgeProject.text(language), selection: $form.project) {
                 Text(UIString.judgeGlobalSettings.text(language)).tag("")
                 ForEach(store.projects) { item in Text("\(item.name) — \(item.cwd)").tag(item.id) }
             }
+            patternEditor(project.isEmpty ? .approvalRules : .approvalProjectRules, text: $form.patternText, height: 110)
+            overrideRow("exclusions") {
+                patternEditor(.judgeExclusions, text: exclusions, height: 64)
+            }
+            Text(UIString.approvalRulesInfo.text(language))
+                .font(.caption).foregroundStyle(.secondary)
+            Text(verbatim: """
+                shell git status
+                mcp shiori read_session [{]"session":"#[0-9]+"[}]
+                tool Read [{]"file_path":"/docs/[a-zA-Z0-9_-]+[.]md"[}]
+                """)
+                .font(.system(.caption, design: .monospaced)).textSelection(.enabled)
+            DisclosureGroup(UIString.approvalHistory.text(language)) {
+                if let threadId = store.selectedThreadId {
+                    ApprovalHistoryView(store: store, language: language, form: form, threadId: threadId)
+                        .id(threadId)
+                } else {
+                    Text(UIString.approvalSelectThread.text(language))
+                }
+            }
+        }
+    }
+
+    private func patternEditor(_ label: UIString, text: Binding<String>, height: CGFloat) -> some View {
+        VStack(alignment: .leading) {
+            Text(label.text(language))
+            TextEditor(text: text)
+                .font(.system(.body, design: .monospaced))
+                .frame(height: height)
+                .border(.separator)
+                .accessibilityLabel(label.text(language))
+        }
+    }
+
+    private var judgeSection: some View {
+        Section {
             overrideRow("enabled") {
                 Toggle(UIString.judgeEnable.text(language), isOn: Binding(
                     get: { draft.isEnabled(project) },
@@ -394,11 +385,6 @@ struct JudgeSettingsView: View {
             TextField((project.isEmpty ? UIString.judgePrompt : .judgeAppend).text(language),
                       text: prompt, axis: .vertical)
                 .lineLimit(2...6).textFieldStyle(.roundedBorder)
-            overrideRow("exclusions") {
-                TextField(UIString.judgeExclusions.text(language), text: exclusions, axis: .vertical)
-                    .font(.system(.body, design: .monospaced))
-                    .lineLimit(2...6).textFieldStyle(.roundedBorder)
-            }
         } header: { Text(UIString.judgeTitle.text(language)) }
     }
 
@@ -615,7 +601,7 @@ struct JudgeSettingsView: View {
                     let response = try await store.saveAutoApproval(
                         rules, previousExactCommands: form.savedRules?.exactCommands ?? [], judge: settings
                     )
-                    form.savedRules = rules
+                    form.loadRules(rules)
                     form.apply(response)
                     form.didSave = true
                 case .test:
@@ -634,7 +620,7 @@ struct JudgeSettingsView: View {
         do {
             let rules = try await store.loadApprovalSettings()
             let response = try await store.loadJudgeSettings()
-            guard JudgeDraft(settings: response.settings).isWellFormed else {
+            guard rules.patterns != nil, JudgeDraft(settings: response.settings).isWellFormed else {
                 throw APIError.invalidResponse(UIString.judgeSettingsError.text(language))
             }
             form.loadRules(rules)
@@ -660,5 +646,147 @@ struct JudgeSettingsView: View {
                 : try await store.setJudgeKey(value, baseURL: draft.string("baseURL"), preset: draft.string("preset"))
             form.apply(response)
         } catch { form.error = error.localizedDescription }
+    }
+}
+
+private struct ApprovalHistoryView: View {
+    let store: AppStore
+    let language: UILanguage
+    let form: AutoApprovalForm
+    let threadId: String
+
+    @State private var entries: [ApprovalHistoryEntry] = []
+    @State private var selectedIds = Set<String>()
+    @State private var suggestion = ""
+    @State private var matches: ApprovalMatches?
+    @State private var loadError: String?
+    @State private var matchError: String?
+    @State private var loading = true
+
+    private var preview: [String] {
+        form.effectivePatterns + AutoApprovalForm.lines(suggestion)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text(store.selectedThread?.title ?? threadId).lineLimit(1)
+                Spacer()
+                Button(UIString.reload.text(language)) { Task { await load() } }
+                    .disabled(loading)
+            }
+            if loading {
+                ProgressView().controlSize(.small)
+            } else if let loadError {
+                Text(loadError).foregroundStyle(.red)
+            } else if entries.isEmpty {
+                Text(UIString.approvalHistoryEmpty.text(language))
+            } else {
+                history
+                    .task(id: preview) { await check(preview) }
+            }
+        }
+        .task { await load() }
+        .onChange(of: form.project) { clearSelection() }
+    }
+
+    @ViewBuilder private var history: some View {
+        if !selectedIds.isEmpty {
+            Text(UIString.approvalSuggestion.text(language))
+            TextEditor(text: $suggestion)
+                .font(.system(.body, design: .monospaced))
+                .frame(height: 64).border(.separator)
+                .accessibilityLabel(UIString.approvalSuggestion.text(language))
+            HStack {
+                Button(UIString.approvalAddPatterns.text(language)) {
+                    form.addPatterns(suggestion)
+                    clearSelection()
+                }
+                .disabled(AutoApprovalForm.lines(suggestion).isEmpty)
+                Button(UIString.cancel.text(language)) { clearSelection() }
+            }
+        }
+        Text(UIString.approvalPreviewInfo.text(language)).font(.caption).foregroundStyle(.secondary)
+        if let matchError {
+            Text(matchError).foregroundStyle(.red)
+        } else if let matches {
+            Text(String(format: UIString.approvalMatchCounts.text(language), matches.matchedIds.count, matches.deniedIds.count))
+        } else {
+            ProgressView().controlSize(.small)
+        }
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 8) {
+                ForEach(entries) { entry in
+                    historyRow(entry)
+                    Divider()
+                }
+            }
+        }
+        .frame(height: 240)
+    }
+
+    private func historyRow(_ entry: ApprovalHistoryEntry) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Text(verbatim: language.approvalTitle(entry.title)).bold().lineLimit(2)
+                Spacer()
+                if entry.source != "secret" && !entry.suggestions.isEmpty {
+                    Button(UIString.approvalSelect.text(language)) {
+                        selectedIds.insert(entry.id)
+                        var seen = Set(AutoApprovalForm.lines(suggestion))
+                        let additions = entry.suggestions.filter { seen.insert($0).inserted }
+                        suggestion = (AutoApprovalForm.lines(suggestion) + additions).joined(separator: "\n")
+                    }
+                    .disabled(selectedIds.contains(entry.id))
+                }
+            }
+            HStack {
+                Text(language.approvalHistoryLabel(entry.source))
+                Text(language.approvalHistoryLabel(entry.outcome))
+                if !entry.ruleLines.isEmpty {
+                    Text(String(format: UIString.approvalLines.text(language), entry.ruleLines.map(String.init).joined(separator: ", ")))
+                }
+                if matches?.deniedIds.contains(entry.id) == true {
+                    Text(UIString.approvalDeniedMatch.text(language)).foregroundStyle(.red)
+                } else if matches?.matchedIds.contains(entry.id) == true {
+                    Text(UIString.approvalMatch.text(language)).foregroundStyle(.green)
+                }
+            }
+            .font(.caption)
+            if !entry.operations.isEmpty {
+                Text(verbatim: entry.operations.joined(separator: "\n"))
+                    .font(.system(.caption, design: .monospaced)).textSelection(.enabled)
+            }
+            if !entry.reason.isEmpty {
+                Text(verbatim: language.approvalMessage(entry.reason)).font(.caption).foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private func clearSelection() {
+        selectedIds.removeAll()
+        suggestion = ""
+    }
+
+    private func load() async {
+        loading = true
+        loadError = nil
+        clearSelection()
+        defer { loading = false }
+        do {
+            entries = try await store.approvalHistory(threadId: threadId).reversed()
+        } catch { loadError = language.approvalMessage(error.localizedDescription) }
+    }
+
+    private func check(_ patterns: [String]) async {
+        matches = nil
+        matchError = nil
+        do {
+            try await Task.sleep(for: .milliseconds(300))
+            let result = try await store.approvalMatches(threadId: threadId, patterns: patterns)
+            if !Task.isCancelled { matches = result }
+        } catch {
+            if !Task.isCancelled { matchError = language.approvalMessage(error.localizedDescription) }
+        }
     }
 }

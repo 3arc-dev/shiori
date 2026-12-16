@@ -769,6 +769,10 @@ public struct AgentEventItem: Codable, Equatable, Sendable, Identifiable {
     public var outcome: String?
     public var approvalSummary: String?
     public var approvalReason: String?
+    public var approvalOperations: [String]?
+    public var approvalSource: String?
+    public var approvalRuleLines: [Int]?
+    public var approvalOutcome: String?
     public var commandCandidates: [String]?
     public var message: String?
     public var kind: ErrorKind?
@@ -807,6 +811,10 @@ public struct AgentEventItem: Codable, Equatable, Sendable, Identifiable {
             && lhs.outcome == rhs.outcome
             && lhs.approvalSummary == rhs.approvalSummary
             && lhs.approvalReason == rhs.approvalReason
+            && lhs.approvalOperations == rhs.approvalOperations
+            && lhs.approvalSource == rhs.approvalSource
+            && lhs.approvalRuleLines == rhs.approvalRuleLines
+            && lhs.approvalOutcome == rhs.approvalOutcome
             && lhs.commandCandidates == rhs.commandCandidates
             && lhs.message == rhs.message
             && lhs.kind == rhs.kind
@@ -826,6 +834,7 @@ public struct AgentEventItem: Codable, Equatable, Sendable, Identifiable {
         case type, text, name, input, output, status
         case requestId, title, appName, bundleId, serverName, options, decision, autoApproved, autoApprovedReason, commandCandidates
         case reasonCode, model, command, latencyMs, timestamp, outcome, approvalSummary, approvalReason
+        case approvalOperations, approvalSource, approvalRuleLines, approvalOutcome
         case message, kind, resetAt, line, used, size, startedAt
         case subtype, prompt, sentAt, attachments, queueMessageId
     }
@@ -933,6 +942,10 @@ public struct AgentEventItem: Codable, Equatable, Sendable, Identifiable {
         self.outcome = outcomeValue.flatMap { ["decision_recorded", "response_sent", "completed", "outcome_unknown", "manual"].contains($0) ? $0 : nil }
         self.approvalSummary = try c.decodeIfPresent(String.self, forKey: .approvalSummary)
         self.approvalReason = try c.decodeIfPresent(String.self, forKey: .approvalReason)
+        self.approvalOperations = try c.decodeIfPresent([String].self, forKey: .approvalOperations)
+        self.approvalSource = try c.decodeIfPresent(String.self, forKey: .approvalSource)
+        self.approvalRuleLines = try c.decodeIfPresent([Int].self, forKey: .approvalRuleLines)
+        self.approvalOutcome = try c.decodeIfPresent(String.self, forKey: .approvalOutcome)
         self.commandCandidates = try c.decodeIfPresent([String].self, forKey: .commandCandidates)
         self.message = try c.decodeIfPresent(String.self, forKey: .message)
         self.kind = try c.decodeIfPresent(ErrorKind.self, forKey: .kind)

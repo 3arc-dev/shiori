@@ -61,12 +61,33 @@ public struct ApprovalSettings: Codable, Equatable, Sendable {
     public var mcp: [MCPRule]
     public var commands: [String]
     public var exactCommands: [String]?
+    public var patterns: [String]?
+    public var previousPatterns: [String]?
 
-    public init(mcp: [MCPRule], commands: [String], exactCommands: [String]? = nil) {
+    public init(mcp: [MCPRule], commands: [String], exactCommands: [String]? = nil,
+                patterns: [String]? = nil, previousPatterns: [String]? = nil) {
         self.mcp = mcp
         self.commands = commands
         self.exactCommands = exactCommands
+        self.patterns = patterns
+        self.previousPatterns = previousPatterns
     }
+}
+
+public struct ApprovalHistoryEntry: Decodable, Identifiable, Sendable {
+    public let id: String
+    public let title: String
+    public let operations: [String]
+    public let source: String
+    public let outcome: String
+    public let ruleLines: [Int]
+    public let reason: String
+    public let suggestions: [String]
+}
+
+public struct ApprovalMatches: Decodable, Sendable {
+    public let matchedIds: [String]
+    public let deniedIds: [String]
 }
 
 // The backend owns the candidate and evidence record schemas. Preserve their
@@ -549,6 +570,16 @@ public actor APIClient {
         try await callDecode(method: "approvalSettings.get", params: nil)
     }
 
+    public func approvalHistory(threadId: String) async throws -> [ApprovalHistoryEntry] {
+        struct Response: Decodable { let entries: [ApprovalHistoryEntry] }
+        let response: Response = try await callDecode(method: "autoApproval.history", params: ["threadId": threadId])
+        return response.entries
+    }
+
+    public func approvalMatches(threadId: String, patterns: [String]) async throws -> ApprovalMatches {
+        try await callDecode(method: "autoApproval.matches", params: ["threadId": threadId, "patterns": patterns])
+    }
+
     public func fetchJudgeSettings() async throws -> JudgeSettingsResponse {
         try await callDecode(method: "judgeSettings.get", params: [:])
     }
@@ -591,16 +622,9 @@ public actor APIClient {
     }
 
     public func saveApprovalSettings(_ settings: ApprovalSettings, previousExactCommands: [String]) async throws {
-        var rules: [String: Any] = [
-            "mcp": settings.mcp.map { ["server": $0.server, "tool": $0.tool] },
-            "commands": settings.commands,
-        ]
-        var params: [String: Any] = [:]
-        if let exactCommands = settings.exactCommands {
-            rules["exactCommands"] = exactCommands
-            params["previousExactCommands"] = previousExactCommands
-        }
-        params["settings"] = rules
+        let rules = try JSONSerialization.jsonObject(with: JSONEncoder().encode(settings))
+        var params: [String: Any] = ["settings": rules]
+        if settings.exactCommands != nil { params["previousExactCommands"] = previousExactCommands }
         _ = try await call(method: "approvalSettings.set", params: params)
     }
 

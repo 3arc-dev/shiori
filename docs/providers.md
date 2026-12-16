@@ -8,11 +8,11 @@ Shiori runs installed provider CLIs and translates their output into its own ses
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | `codex` | `codex` (`SHIORI_CODEX_BIN`) | `app-server`, newline-delimited JSON-RPC over stdio | Yes, for supported requests | `turn/steer` in the current turn | Cancel process group | `thread/resume` | App-server config |
 | `agy` | `agy` (`SHIORI_AGY_BIN`) | ACP JSON-RPC over stdio | Yes, `session/request_permission` | Interrupt and start a new turn | `session/cancel`, then process termination if needed | `session/load`, with limited fallback | ACP session configuration |
-| `claude` | `claude` (`SHIORI_CLAUDE_BIN`) | CLI stream JSON lines | No Shiori interactive approval | Interrupt and start a new turn | Process group signals | `--resume` | `--mcp-config` and `--allowedTools` |
+| `claude` | `claude` (`SHIORI_CLAUDE_BIN`) | CLI stream JSON lines | PermissionRequest hook | Interrupt and start a new turn | Process group signals | `--resume` | `--mcp-config` and a per-run hook |
 | `cursor` | `grok` (`SHIORI_GROK_BIN`) | CLI streaming messages JSON lines | No Shiori interactive approval | Interrupt and start a new turn | Process group signals | `--resume` | Temporary plugin (`.mcp.json`; hooks-only on daemon route) |
 | `pi` | `pi` (`SHIORI_PI_BIN`) | CLI JSON lines | No Shiori interactive approval | Interrupt and start a new turn | Process group signals | `--session-id` | Temporary extension; requires Pi MCP registration API |
 
-`waiting_permission` is used for supported Codex and agy requests. CLI providers can make their own headless permission decisions; Shiori does not relay interactive approvals for them. Queued messages can also wait for a later turn. Explicitly steering a queued message on a non-Codex UI run cancels the current turn and starts the queued one after it stops. Codex uses an in-turn request, including for eligible queued subsession results.
+`waiting_permission` is used for supported Codex, agy and Claude Code requests. Pi and Grok Build manage permissions in the provider. Queued messages can also wait for a later turn. Explicitly steering a queued message on a non-Codex UI run cancels the current turn and starts the queued one after it stops. Codex uses an in-turn request, including for eligible queued subsession results.
 
 For CLI providers and Codex, cancellation sends `SIGINT` to the process group, followed by `SIGTERM` after two seconds and `SIGKILL` after three seconds if needed. For agy, Shiori sends ACP `session/cancel` during a prompt and gives it three seconds before cancelling the process; process-group termination then follows. These mechanisms are implemented in [`internal/app/ui.go`](../internal/app/ui.go), [`internal/app/acp.go`](../internal/app/acp.go), and [`internal/runner/stop.go`](../internal/runner/stop.go).
 
@@ -74,7 +74,7 @@ The base command is `claude -p --output-format stream-json --verbose --include-p
 
 `stream_event`, assistant, user and result records are converted to streamed text, thoughts, tool events, usage and errors. `inherit` adds no permission flag. The explicit mappings are `claude_plan` to `--permission-mode plan`, `claude_accept_edits` to `acceptEdits`, `claude_auto` to `auto`, `claude_dont_ask` to `dontAsk`, and `claude_bypass` to `bypassPermissions`.
 
-Shiori passes an inline `--mcp-config` and an `--allowedTools` list for its MCP tools. `create_draft` is included only when the permission mode allows it. Headless execution has no Shiori approval response channel.
+Shiori passes an inline `--mcp-config` and installs a per-run `PermissionRequest` hook with `--settings`. Requests sent by Claude Code are checked against the shared approval rules and routed back through a private local socket. A missing or failed hook response from the core yields a denial. Tools Claude already allows do not trigger this hook. Shiori MCP tools keep their own permission checks.
 
 ## Grok Build (`cursor`)
 

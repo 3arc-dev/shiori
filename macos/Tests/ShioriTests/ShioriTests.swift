@@ -536,7 +536,7 @@ final class ShioriTests: XCTestCase {
         XCTAssertEqual(initialJudge.settings["preset"], .string("session"))
         var review = initialJudge.settings
         review["prompt"] = .string("Ask before publishing.")
-        let rules = ApprovalSettings(mcp: [], commands: [], exactCommands: ["git status"])
+        let rules = ApprovalSettings(mcp: [], commands: [], exactCommands: [], patterns: ["shell git status"], previousPatterns: [])
         let preview = try await client.testAutoApproval(rules, judge: review, projectID: "", command: "git status")
         XCTAssertTrue(preview.allow)
         let beforeSave = try await client.fetchApprovalSettings()
@@ -544,7 +544,8 @@ final class ShioriTests: XCTestCase {
         _ = try await client.saveAutoApproval(rules, previousExactCommands: [], judge: review)
         let savedRules = try await client.fetchApprovalSettings()
         let savedJudge = try await client.fetchJudgeSettings()
-        XCTAssertEqual(savedRules, rules)
+        XCTAssertEqual(savedRules.patterns, rules.patterns)
+        XCTAssertEqual(savedRules.exactCommands, [])
         XCTAssertEqual(savedJudge.settings["prompt"], review["prompt"])
 
         let listed = try await client.listThreads()
