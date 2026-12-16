@@ -33,6 +33,16 @@ extension EnvironmentValues {
     }
 }
 
+private extension View {
+    @ViewBuilder func conversationScrollAnchor() -> some View {
+        if #available(macOS 15, *) {
+            defaultScrollAnchor(.bottom, for: .initialOffset)
+        } else {
+            defaultScrollAnchor(.bottom)
+        }
+    }
+}
+
 private struct ConversationScrollMetrics: Equatable {
     let distanceFromBottom: Int
     let scrollOffset: Int
@@ -1576,7 +1586,7 @@ struct ContentView: View {
                         .frame(maxWidth: .infinity, minHeight: viewport.size.height, alignment: .top)
                         .coordinateSpace(name: contentSpace)
                     }
-                    .defaultScrollAnchor(.bottom)
+                    .conversationScrollAnchor()
                     .onAppear {
                         scrollCoalescer.reset()
                         isAtConversationBottom = true
