@@ -121,6 +121,7 @@ enum PermissionApprovalState: Equatable, Sendable {
 }
 
 struct PermissionApprovalCard: View {
+    @AppStorage(UILanguage.defaultsKey) private var language = UILanguage.system
     let detail: MobileThreadDetails
     let connection: AppStore.Connection
     let busy: Bool
@@ -249,11 +250,11 @@ struct PermissionApprovalCard: View {
             if let reason = item.approvalReason {
                 VStack(alignment: .leading, spacing: 2) {
                     if let summary = item.approvalSummary {
-                        Text(summary)
+                        Text(verbatim: language.approvalMessage(summary))
                             .font(.caption.weight(.medium))
                             .textSelection(.enabled)
                     }
-                    Text(reason)
+                    Text(verbatim: language.approvalMessage(reason))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .textSelection(.enabled)

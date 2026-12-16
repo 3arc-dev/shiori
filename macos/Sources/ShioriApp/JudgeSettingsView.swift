@@ -129,8 +129,6 @@ struct JudgeDraft: Equatable {
 
     var cleanedSettings: [String: JudgeJSON] {
         var result = self
-        var scopes = [""]
-        if case .object(let projects) = settings["projects"] { scopes += projects.keys }
         for scope in scopes {
             let fields = scope.isEmpty ? settings : overrides(scope)
             if case .array(let values) = fields["exclusions"] {
@@ -142,19 +140,21 @@ struct JudgeDraft: Equatable {
 
     var session: Bool { string("preset") == "session" }
 
-    var enabledScopes: [String] {
-        var scopes = [""]
-        if case .object(let projects) = settings["projects"] { scopes += projects.keys.sorted() }
-        return scopes.filter { effective("enabled", project: $0) == .bool(true) }
+    var scopes: Set<String> {
+        guard case .object(let projects) = settings["projects"] else { return [""] }
+        return Set(projects.keys).union([""])
+    }
+
+    func isEnabled(_ project: String) -> Bool {
+        effective("enabled", project: project) == .bool(true)
     }
 
     func destination(_ project: String) -> String {
-        let name = string("preset", project: project) == "session"
+        string("preset", project: project) == "session"
             ? string("provider", project: project) : string("baseURL", project: project)
-        return "\(name) — \(string("model", project: project))"
     }
 
-    var destinations: Set<String> { Set(enabledScopes.map(destination)) }
+    var destinations: Set<String> { Set(scopes.filter(isEnabled).map(destination)) }
 
     var hasProviderConsent: Bool {
         !session || (!string("provider").isEmpty && string("provider") == string("consentProvider"))
@@ -217,9 +217,10 @@ final class AutoApprovalForm {
     }
 
     func needsConsent(_ next: JudgeDraft) -> Bool {
-        guard !next.enabledScopes.isEmpty else { return false }
-        return !next.hasProviderConsent || !next.destinations.isSubset(of: confirmed)
-            || !Set(next.enabledScopes).isSubset(of: draft.enabledScopes)
+        let destinations = next.destinations
+        guard !destinations.isEmpty else { return false }
+        return !next.hasProviderConsent || !destinations.isSubset(of: confirmed)
+            || draft.scopes.union(next.scopes).contains { next.isEnabled($0) && !draft.isEnabled($0) }
     }
 }
 
@@ -364,7 +365,7 @@ struct JudgeSettingsView: View {
             }
             overrideRow("enabled") {
                 Toggle(UIString.judgeEnable.text(language), isOn: Binding(
-                    get: { draft.effective("enabled", project: project) == .bool(true) },
+                    get: { draft.isEnabled(project) },
                     set: { enabled in
                         var next = draft
                         next.set("enabled", value: .bool(enabled), project: project)
@@ -380,12 +381,13 @@ struct JudgeSettingsView: View {
                     TextField(UIString.judgeConfidence.text(language), value: number("minConfidence"), format: .number)
                 }
             } else {
-                LabeledContent(UIString.judgeEffectiveDestination.text(language), value: draft.destination(project))
+                LabeledContent(UIString.judgeEffectiveDestination.text(language),
+                               value: "\(draft.destination(project)) — \(draft.string("model", project: project))")
                 if !draft.destinationMatchesGlobal(project: project) {
                     Text(UIString.judgeNoInheritedKey.text(language)).font(.caption).foregroundStyle(.secondary)
                 }
             }
-            if draft.enabledScopes.contains(project), !form.needsConsent(draft) {
+            if draft.isEnabled(project), !form.needsConsent(draft) {
                 Label(UIString.judgeConsented.text(language), systemImage: "checkmark.shield")
                     .font(.caption).foregroundStyle(.secondary)
             }
@@ -578,8 +580,8 @@ struct JudgeSettingsView: View {
                 VStack(alignment: .leading) {
                     let outcome = result.allow ? UIString.judgeAllow : .judgeAsk
                     Text("\(outcome.text(language)) · \(result.durationMs) ms").bold()
-                    if !result.summary.isEmpty { Text(verbatim: result.summary) }
-                    Text(result.reason).foregroundStyle(.secondary)
+                    if !result.summary.isEmpty { Text(verbatim: language.approvalMessage(result.summary)) }
+                    Text(verbatim: language.approvalMessage(result.reason)).foregroundStyle(.secondary)
                 }
                 .textSelection(.enabled)
             }

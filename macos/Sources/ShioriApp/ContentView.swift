@@ -2677,6 +2677,7 @@ private struct QueuedMessagesView: View {
 }
 
 private struct ApprovalExplanation: View {
+    let language: UILanguage
     let summary: String?
     let reason: String?
 
@@ -2684,10 +2685,10 @@ private struct ApprovalExplanation: View {
         if let reason {
             VStack(alignment: .leading, spacing: 3) {
                 if let summary {
-                    Text(verbatim: summary).shioriFont(.callout)
+                    Text(verbatim: language.approvalMessage(summary)).shioriFont(.callout)
                 }
                 Label {
-                    Text(verbatim: reason)
+                    Text(verbatim: language.approvalMessage(reason))
                 } icon: {
                     Image(systemName: "info.circle")
                 }
@@ -3806,7 +3807,7 @@ private struct EventRowView: View {
                     Text(event.title ?? UIString.contentPermissionRequest.text(uiLanguage))
                         .shioriFont(.callout, weight: .medium)
                         .textSelection(.enabled)
-                    ApprovalExplanation(summary: event.approvalSummary, reason: event.approvalReason)
+                    ApprovalExplanation(language: uiLanguage, summary: event.approvalSummary, reason: event.approvalReason)
                     if event.decision == "timed_out" {
                         Text(UIString.contentApprovalTimedOut.text(uiLanguage))
                             .shioriFont(.caption)
@@ -4669,7 +4670,7 @@ private struct PermissionPopupCard: View {
                 pointSize: shioriFontPointSize(.callout, fontSize: fontSize)
             )
             .frame(height: 64 * fontSize / 13)
-            ApprovalExplanation(summary: popup.approvalSummary, reason: popup.approvalReason)
+            ApprovalExplanation(language: uiLanguage, summary: popup.approvalSummary, reason: popup.approvalReason)
                 .lineLimit(3)
 
             if isAnswering {

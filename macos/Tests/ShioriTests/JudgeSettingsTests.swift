@@ -146,13 +146,21 @@ final class JudgeSettingsTests: XCTestCase {
         XCTAssertEqual(next.string("prompt", project: "p"), "global\nextra")
         XCTAssertFalse(form.needsConsent(next))
         next.settings["model"] = .string("model-b")
-        XCTAssertTrue(form.needsConsent(next))
-        next.settings["model"] = .string("model-a")
+        next.settings["effort"] = .string("low")
+        XCTAssertFalse(form.needsConsent(next))
         next.settings["provider"] = .string("pi")
         XCTAssertFalse(next.hasProviderConsent)
         XCTAssertTrue(form.needsConsent(next))
         next = form.draft
         next.settings["enabled"] = .bool(true)
+        XCTAssertTrue(form.needsConsent(next))
+        form.draft = next
+        next.set("exclusions", value: .array([.string("git push")]), project: "inherited")
+        XCTAssertFalse(form.needsConsent(next))
+        next.set("enabled", value: .bool(false), project: "disabled")
+        XCTAssertFalse(form.needsConsent(next))
+        form.draft = next
+        next.set("enabled", value: nil, project: "disabled")
         XCTAssertTrue(form.needsConsent(next))
     }
 
