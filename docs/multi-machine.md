@@ -244,7 +244,8 @@ Native cross-machine resume is a future opt-in capability only after each provid
 | Phase 1: history diagnostics | Implemented. |
 | Phase 2a: remote CLI on the existing gateway | Implemented. |
 | Phase 2: cross-OS deployment and verification | Remaining; real two-machine verification is outstanding. |
-| ConnectRPC migration, history sync, receiver approval and device scopes | Not implemented; start with the transport prototype below. |
+| ConnectRPC transport prototype | [Standalone probe](../scripts/connectprobe/README.md) verified on Go, macOS and iOS Simulator. Physical iPhone verification remains. |
+| ConnectRPC migration, history sync, receiver approval and device scopes | Not implemented in the shipping clients or daemon. |
 | Phase 3 handoff and provider-specific resume research | Not implemented; follow transport migration. |
 
 1. **Prototype transport.** Verify on Go and iOS devices CA SPKI pinning, TLS 1.3, redirect rejection and stream cancellation. On macOS verify HTTP over UDS and inherited socketpair with concurrent RPCs; disconnect the UI and verify its child process exits and resources are cleaned up. Test rejection of a different peer UID and rejection of UI and administrative operations on shiori.sock, while preserving the notification exceptions.
