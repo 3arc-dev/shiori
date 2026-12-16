@@ -521,6 +521,13 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
         let scroll = try XCTUnwrap(conversationScrollView(in: hosting))
         let clip = scroll.contentView
         let doc = try XCTUnwrap(scroll.documentView)
+        func waitForLayout(_ reached: () -> Bool) {
+            let deadline = Date().addingTimeInterval(2)
+            while !reached(), Date() < deadline {
+                pumpRunLoop(seconds: 0.02)
+            }
+        }
+        waitForLayout { abs(doc.frame.maxY - clip.bounds.maxY) <= 2 }
         XCTAssertEqual(doc.frame.maxY, clip.bounds.maxY, accuracy: 2)
         // Scroll far enough for the preceding turn to reenter the lazy layout.
         for _ in 0..<65 {
@@ -541,6 +548,25 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
         XCTAssertTrue((0...100).contains(gap), "Unexpected space below the reply: \(gap)")
         pumpRunLoop(seconds: 0.3)
         XCTAssertEqual(clip.bounds.maxY - reply.convert(reply.bounds, to: clip).maxY, gap, accuracy: 2)
+
+        clip.scroll(to: NSPoint(x: 0, y: clip.bounds.minY - 180))
+        scroll.reflectScrolledClipView(clip)
+        pumpRunLoop(seconds: 0.2)
+        let offset = clip.bounds.minY
+        XCTAssertGreaterThan(doc.frame.maxY - clip.bounds.maxY, 100)
+
+        let other = ThreadItem(id: "other", title: "Other", provider: .agy, cwd: "/tmp/repo",
+                               createdAt: date, updatedAt: date, status: .idle, turns: [turns[0]])
+        store.threads = [thread, other]
+        for selected in [other, thread] {
+            store.selectedThreadId = selected.id
+            store.selectedThread = selected
+            window.layoutIfNeeded()
+            pumpRunLoop(seconds: 0.3)
+        }
+        let restored = try XCTUnwrap(conversationScrollView(in: hosting))
+        waitForLayout { abs(restored.contentView.bounds.minY - offset) <= 2 }
+        XCTAssertEqual(restored.contentView.bounds.minY, offset, accuracy: 2)
     }
 
     func testSwitchingThreadsShowsLatestMessageWithoutManualScroll() throws {
