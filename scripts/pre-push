@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+
+while read -r ref oid remote_ref remote_oid; do
+  [[ "$oid" =~ ^0+$ ]] && continue # Ref deletion
+  mkdir "$tmp/tree"
+  git archive "$oid" -- '*.go' | tar -xf - -C "$tmp/tree"
+  files=$(gofmt -l "$tmp/tree")
+  if [[ -n "$files" ]]; then
+    echo "Push blocked: run gofmt -w on these files and commit the changes to $ref:" >&2
+    prefix="$tmp/tree/"
+    echo "${files//$prefix/}" >&2
+    exit 1
+  fi
+  rm -rf "$tmp/tree"
+done
