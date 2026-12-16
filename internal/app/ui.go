@@ -1027,12 +1027,15 @@ func (u *UI) Stop(id string) error {
 
 func (u *UI) Answer(ctx context.Context, id, turnID, requestID, optionID string) error {
 	job, err := u.ownedRun(id)
+	if err == nil && job.started.Thread.Provider == "claude" && job.started.Run.TurnID == turnID {
+		return AnswerPermissionSocket(ctx, u.store.Root(), id, turnID, requestID, optionID)
+	}
 	if err != nil {
 		if !errors.Is(err, domain.ErrConflict) {
 			return err
 		}
 		// CLI workers run in a different process from the UI core. Route only
-		// live Codex and agy requests through their private, per-thread socket;
+		// live provider requests through their private, per-thread socket;
 		// the worker checks the request and option again when it receives them.
 		var thread domain.Thread
 		if err := u.store.Read(func(tx *state.Tx) error {
@@ -1045,7 +1048,7 @@ func (u *UI) Answer(ctx context.Context, id, turnID, requestID, optionID string)
 		if thread.ReadOnly {
 			return domain.ErrReadOnly
 		}
-		if thread.Provider != "codex" && thread.Provider != "agy" || thread.Status != "waiting_permission" || len(thread.Turns) == 0 || thread.Turns[len(thread.Turns)-1].ID != turnID {
+		if thread.Provider != "codex" && thread.Provider != "agy" && thread.Provider != "claude" || thread.Status != "waiting_permission" || len(thread.Turns) == 0 || thread.Turns[len(thread.Turns)-1].ID != turnID {
 			return domain.ErrConflict
 		}
 		if err := AnswerPermissionSocket(ctx, u.store.Root(), id, turnID, requestID, optionID); err != nil {

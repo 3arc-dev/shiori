@@ -473,7 +473,7 @@ func TestACPApprovalMCPAutoApprovesMatchingRuleAndExplainsManualFallback(t *test
 	if event["autoApproved"] != true || event["autoApprovedReason"] != "allowed_list" || event["title"] != "Run mcp_shiori_read_session" {
 		t.Fatalf("missing MCP allowlist event: %+v", event)
 	}
-	if _, _, _, ok := acpApprovalMCP(map[string]any{"kind": "other", "title": "mcp_shiori_read_session"}, "", options, rules); !ok {
+	if _, _, ok := acpMCPName(map[string]any{"kind": "other", "title": "mcp_shiori_read_session"}, "", rules); !ok {
 		t.Fatal("bare MCP title no longer matches")
 	}
 
@@ -527,10 +527,10 @@ func TestACPApprovalMCPAutoApprovesMatchingRuleAndExplainsManualFallback(t *test
 	}
 
 	// Mismatched explicit serverName must not fall back to title matching, and file kinds must not match MCP rules.
-	if _, _, _, ok := acpApprovalMCP(map[string]any{"kind": "other", "serverName": "other", "toolName": "delete", "title": "shiori: read_session"}, "", options, rules); ok {
+	if server, _, ok := acpMCPName(map[string]any{"kind": "other", "serverName": "other", "toolName": "delete", "title": "shiori: read_session"}, "", rules); ok && server != "other" {
 		t.Fatal("explicit mismatched serverName fell back to title match")
 	}
-	if _, _, _, ok := acpApprovalMCP(map[string]any{"kind": "edit", "title": "shiori: read_session"}, "", options, rules); ok {
+	if _, _, ok := acpMCPName(map[string]any{"kind": "edit", "title": "shiori: read_session"}, "", rules); ok {
 		t.Fatal("file edit kind matched MCP rule")
 	}
 }

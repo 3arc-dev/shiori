@@ -144,7 +144,7 @@ func AssessApprovalGuard(r GuardRequest) GuardDecision {
 	// Static approval needs evidence, but does not depend on a judge candidate.
 	// Side-effectful test/build/commit invocations additionally require an
 	// exact static registration and the independently verified project scope.
-	exactStatic := slices.Contains(r.Static.ExactCommands, r.Command)
+	exactStatic := slices.Contains(r.Static.ExactCommands, r.Command) || slices.Contains(r.Static.Patterns, "shell "+regexp.QuoteMeta(r.Command))
 	for _, e := range settings.Evidence {
 		if !guardEvidenceMatches(e, obs, executable, operation) {
 			continue

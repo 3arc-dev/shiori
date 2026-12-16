@@ -305,7 +305,7 @@ func (e *approvalJudge) enabledForThread(request GuardRequest) bool {
 	if err != nil {
 		return false
 	}
-	if len(r.Static.Commands) != 0 || len(r.Static.ExactCommands) != 0 {
+	if rules, err := r.Static.withProject(r.Settings, r.ProjectID).compile(); err == nil && len(rules.commands) > 0 {
 		return r.Static.Validate() == nil
 	}
 	return AssessApprovalGuard(r) == GuardJudge

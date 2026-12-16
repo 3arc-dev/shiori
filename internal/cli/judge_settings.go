@@ -92,7 +92,8 @@ var judgeFields = map[string]bool{
 	"minConfidence": true, "exclusions": true, "projects": true, "candidates": true, "evidence": true,
 }
 var judgeOverrideFields = map[string]bool{
-	"enabled": true, "preset": true, "baseURL": true, "model": true, "timeoutSeconds": true,
+	"patterns": true,
+	"enabled":  true, "preset": true, "baseURL": true, "model": true, "timeoutSeconds": true,
 	"minConfidence": true, "exclusions": true, "prompt": true,
 }
 
@@ -280,6 +281,14 @@ func (p approvalSettingsUpdate) replace(current *app.ApprovalSettings) error {
 		return domain.Invalid("MCP and shell command rule lists are required")
 	}
 	next := *p.Settings
+	if next.Patterns != nil {
+		if next.PreviousPatterns == nil || !slices.Equal(current.UnifiedPatterns(), next.PreviousPatterns) {
+			return domain.Invalid("Approval rules have changed. Reopen settings")
+		}
+		next.PreviousPatterns = nil
+	} else if len(current.Patterns) > 0 {
+		return domain.Invalid("Update Shiori to edit unified approval rules")
+	}
 	if next.ExactCommands == nil {
 		next.ExactCommands = current.ExactCommands
 	} else if p.PreviousExactCommands != nil && !slices.Equal(current.ExactCommands, p.PreviousExactCommands) {
@@ -291,9 +300,11 @@ func (p approvalSettingsUpdate) replace(current *app.ApprovalSettings) error {
 
 func (p approvalSettingsUpdate) merge(section map[string]json.RawMessage) error {
 	var current app.ApprovalSettings
-	if raw, ok := section["exactCommands"]; ok {
-		if err := json.Unmarshal(raw, &current.ExactCommands); err != nil {
-			return err
+	for key, ptr := range map[string]any{"exactCommands": &current.ExactCommands, "mcp": &current.MCP, "commands": &current.Commands, "patterns": &current.Patterns} {
+		if raw, ok := section[key]; ok {
+			if err := json.Unmarshal(raw, ptr); err != nil {
+				return err
+			}
 		}
 	}
 	if err := p.replace(&current); err != nil {
@@ -332,6 +343,11 @@ func updateJudgeSettings(store *state.Store, patch json.RawMessage, rules *appro
 		if rules != nil {
 			if err := rules.merge(section); err != nil {
 				return err
+			}
+		}
+		for _, project := range input.Projects {
+			if err := (app.ApprovalSettings{Patterns: project.Patterns}).Validate(); err != nil {
+				return domain.Invalid(err.Error())
 			}
 		}
 		existing, err = mergeJudgeFields(existing, fields)

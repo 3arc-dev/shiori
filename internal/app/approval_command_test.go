@@ -120,7 +120,7 @@ func TestUnwrapApprovalShell(t *testing.T) {
 		{`/bin/zsh -c 'cat xxxx' arg`, `/bin/zsh -c 'cat xxxx' arg`},
 		{`/bin/zsh -c 'cat xxxx' && rg xxx`, `/bin/zsh -c 'cat xxxx' && rg xxx`},
 		{`./zsh -c 'cat xxxx'`, `./zsh -c 'cat xxxx'`},
-		{`zsh -c 'cat xxxx'`, `zsh -c 'cat xxxx'`},
+		{`zsh -c 'cat xxxx'`, `cat xxxx`},
 	} {
 		if got := unwrapApprovalShell(tc.command); got != tc.want {
 			t.Errorf("unwrapApprovalShell(%q) = %q, want %q", tc.command, got, tc.want)

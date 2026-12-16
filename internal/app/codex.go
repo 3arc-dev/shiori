@@ -550,15 +550,12 @@ func (t *codexTurn) handle(m acpMessage) error {
 			}
 			server := str(m.Params["serverName"])
 			tool := str(object(m.Params["_meta"])["tool_name"])
-			if server != "shiori" && t.allowsMCPApproval(m.Params, server, tool) {
-				return t.autoApprove(m, domain.Event{"title": server + ": " + tool, "serverName": server})
-			}
 			if server != "" && server != "shiori" && t.currentApprovalTurn(m.Params) && isEmptyToolApproval(m.Params) && object(m.Params["_meta"])["connector_id"] == nil && object(m.Params["_meta"])["codex_requires_user_input"] != true {
 				title := server
 				if tool != "" {
 					title += ": " + tool
 				}
-				return t.queuePermission(m, "", domain.Event{"title": title, "serverName": server, "options": codexApprovalOptions("Allow")})
+				return t.mcpPermission(m, server, tool, title)
 			}
 		}
 		if m.Method == "mcpServer/elicitation/request" && object(m.Params["_meta"])["connector_id"] == "computer-use" {
@@ -698,14 +695,25 @@ func (t *codexTurn) currentApprovalTurn(params map[string]any) bool {
 	return t.threadID != "" && params["threadId"] == t.threadID && t.activeTurnID != "" && params["turnId"] == t.activeTurnID
 }
 
-func (t *codexTurn) allowsMCPApproval(params map[string]any, server, tool string) bool {
-	if !t.approvals.mcp[MCPApprovalRule{Server: server, Tool: tool}] || !t.currentApprovalTurn(params) || !isEmptyToolApproval(params) {
-		return false
+func (t *codexTurn) mcpPermission(m acpMessage, server, tool, title string) error {
+	meta := object(m.Params["_meta"])
+	event := domain.Event{"title": title, "serverName": server, "options": codexApprovalOptions("Allow")}
+	op := toolOperation("mcp", server, tool, meta["tool_params"])
+	if approvalSecret(title, meta["tool_params"], op) {
+		markSecret(event)
+		event["approvalOutcome"] = "pending"
+	} else if op != "" {
+		manualOperations(event, []string{op})
+		if m.Params["environmentId"] == nil && (meta["codex_sensitive_action"] == nil || meta["codex_sensitive_action"] == false) && (meta["codex_requires_user_input"] == nil || meta["codex_requires_user_input"] == false) {
+			if rules, ok := t.owner.currentRules(t.approvals); ok {
+				if lines, match := rules.toolMatch(op); match {
+					ruleOperations(event, []string{op}, lines)
+					return t.autoApprove(m, event)
+				}
+			}
+		}
 	}
-	meta := object(params["_meta"])
-	return params["environmentId"] == nil && meta["connector_id"] == nil &&
-		(meta["codex_sensitive_action"] == nil || meta["codex_sensitive_action"] == false) &&
-		(meta["codex_requires_user_input"] == nil || meta["codex_requires_user_input"] == false)
+	return t.queuePermission(m, "", event)
 }
 
 func (t *codexTurn) shioriPermission(m acpMessage, tool string) error {
@@ -718,11 +726,7 @@ func (t *codexTurn) shioriPermission(m acpMessage, tool string) error {
 	if session := strings.TrimSpace(str(args["session"])); tool == "read_session" && domain.ValidThreadRef(session) {
 		title += " — " + session
 	}
-	event := domain.Event{"title": title, "serverName": "shiori", "options": codexApprovalOptions("Allow")}
-	if t.allowsMCPApproval(m.Params, "shiori", tool) {
-		return t.autoApprove(m, event)
-	}
-	return t.queuePermission(m, "", event)
+	return t.mcpPermission(m, "shiori", tool, title)
 }
 
 func (t *codexTurn) autoApprove(m acpMessage, event domain.Event) error {
@@ -822,12 +826,19 @@ func (t *codexTurn) commandPermission(m acpMessage) error {
 		}
 	}
 	display := t.parser.CommandDisplay(itemID)
-	if !unsupported && !supersededJudging && t.owner.matchesStatic(command, t.approvals) {
+	if approvalSecret(command, unwrapApprovalShell(command), display, shellOperations(command)) {
+		event := domain.Event{"options": codexApprovalOptions("Allow"), "approvalOutcome": "pending"}
+		markSecret(event)
+		return t.queuePermissionWithOptions(m, "", event, deny, false, false)
+	}
+	if lines, ok := t.owner.staticLines(command, t.approvals); !unsupported && !supersededJudging && ok {
 		title := display
 		if title == "" {
 			title = "Shell command"
 		}
-		return t.autoApprove(m, domain.Event{"title": title, "command": command})
+		event := domain.Event{"title": title, "command": command}
+		ruleOperations(event, shellOperations(command), lines)
+		return t.autoApprove(m, event)
 	}
 	if display == "" || params["approvalId"] != nil {
 		display = unwrapApprovalShell(command)
@@ -836,6 +847,7 @@ func (t *codexTurn) commandPermission(m acpMessage) error {
 		display += "\nWorking directory: " + cwd
 	}
 	event := domain.Event{"title": display, "command": command, "options": codexApprovalOptions("Allow")}
+	manualOperations(event, shellOperations(command))
 	if candidates := approvalCommandCandidates(command); len(candidates) > 0 {
 		event["commandCandidates"] = candidates
 	}
@@ -1104,6 +1116,7 @@ func (t *codexTurn) decide(id string, pending permissionRequest, decision string
 		event[k] = v
 	}
 	event["decision"] = decision
+	manualDecision(event, decision)
 	t.add("permission:"+id, event)
 	delete(t.pending, id)
 }

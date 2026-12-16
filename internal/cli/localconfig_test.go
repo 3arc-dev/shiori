@@ -285,3 +285,44 @@ func TestDefaultPermissionModesOverUIAPI(t *testing.T) {
 		t.Fatal("saving defaultPermissionModes removed opencodeGo key")
 	}
 }
+
+func TestUnifiedRulesMigrationAndConflict(t *testing.T) {
+	store, err := state.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(store.Root(), "local", "config.json")
+	if err := os.WriteFile(path, []byte(`{"autoApprove":{"exactCommands":["cat file.go"],"commands":["^git status$"],"mcp":[{"server":"shiori","tool":"read_session"}]}}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	methods := (&commandLine{store: store}).uiMethods(nil, func(error) {})
+	read := func() app.ApprovalSettings {
+		t.Helper()
+		got, e := methods["approvalSettings.get"](t.Context(), nil)
+		if e != nil {
+			t.Fatal(e)
+		}
+		return got.(app.ApprovalSettings)
+	}
+	original := read()
+	if !slices.Equal(original.Patterns, []string{"shell ^git status$", `shell cat file\.go`, "mcp shiori read_session .*"}) {
+		t.Fatalf("migration: %+v", original)
+	}
+	next := append(slices.Clone(original.Patterns), "tool Read .*")
+	args, _ := json.Marshal(map[string]any{"settings": map[string]any{"patterns": next, "previousPatterns": original.Patterns, "commands": []string{}, "mcp": []string{}, "exactCommands": []string{}}, "previousExactCommands": original.ExactCommands, "judge": map[string]any{"projects": map[string]any{"project-1": map[string]any{"patterns": []string{"shell pwd"}}}}})
+	if _, e := methods["autoApproval.set"](t.Context(), args); e != nil {
+		t.Fatal(e)
+	}
+	saved := read()
+	if len(saved.Commands)+len(saved.ExactCommands)+len(saved.MCP) != 0 || !slices.Equal(saved.Patterns, next) {
+		t.Fatalf("unexpected saved rules: %+v", saved)
+	}
+	if _, e := methods["autoApproval.set"](t.Context(), args); e == nil {
+		t.Fatal("accepted stale update")
+	}
+	for _, name := range []string{"autoApproval.history", "autoApproval.matches"} {
+		if methods[name] == nil || (&commandLine{store: store}).remoteMutationMethods(nil, methods)[name] != nil {
+			t.Fatal(name)
+		}
+	}
+}

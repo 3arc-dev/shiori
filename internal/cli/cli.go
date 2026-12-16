@@ -108,6 +108,8 @@ func Run(ctx context.Context, args []string, in io.Reader, out, stderr io.Writer
 		return runner.ACPChild(args[1:])
 	case "_run-worker":
 		return c.worker(args[1:])
+	case "_approval-hook":
+		return app.ServeApprovalHook(ctx, args[1:], in, out)
 	case "_draft-mcp":
 		return app.ServeDraftMCPWithSubagents(ctx, args[1:], in, out, launchSubagentWorker)
 	case "agent-desk":

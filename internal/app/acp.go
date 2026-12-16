@@ -1090,30 +1090,42 @@ func (t *acpTurn) permission(m acpMessage, inCurrentPrompt bool) error {
 	}
 	title := permissionTitle(tool, str(m.Params["title"]))
 	event := domain.Event{"type": "permission", "requestId": id, "title": title, "options": options}
-	if inCurrentPrompt {
-		if mcpOptionID, server, _, ok := acpApprovalMCP(tool, str(m.Params["title"]), raw, t.approvals); ok {
-			if err := t.ctx.Err(); err != nil {
-				return err
-			}
+	optionID, command, isShellApproval := acpApprovalCommand(tool, raw)
+	input := tool["rawInput"]
+	if input == nil && t.toolCalls[reference] != nil {
+		input = t.toolCalls[reference].rawInput
+	}
+	secret := approvalSecret(title, input, unwrapApprovalShell(command), shellOperations(command))
+	var ops []string
+	var lines []int
+	var allowed bool
+	if secret {
+		markSecret(event)
+		isShellApproval = false
+	} else if isShellApproval {
+		ops = shellOperations(command)
+		if inCurrentPrompt && t.approvalCwdMatches(tool) {
+			lines, allowed = t.owner.staticLines(command, t.approvals)
+		}
+	} else if rules, ok := t.owner.currentRules(t.approvals); ok {
+		if server, name, ok := acpMCPName(tool, str(m.Params["title"]), rules); ok {
+			op := toolOperation("mcp", server, name, input)
+			ops = []string{op}
 			event["serverName"] = server
-			event["decision"], event["autoApproved"], event["autoApprovedReason"] = mcpOptionID, true, "allowed_list"
-			t.add("permission:"+id, event)
-			if err := t.flush(nil); err != nil {
-				return err
+			if optionID, ok = acpUniqueAllowOnce(raw); ok && inCurrentPrompt {
+				lines, allowed = rules.toolMatch(op)
 			}
-			if err := t.ctx.Err(); err != nil {
-				return err
-			}
-			return t.respond(m.ID, mcpOptionID)
 		}
 	}
-	optionID, command, isShellApproval := acpApprovalCommand(tool, raw)
-	if inCurrentPrompt && isShellApproval && t.owner.matchesStatic(command, t.approvals) {
+	if allowed {
 		if err := t.ctx.Err(); err != nil {
 			return err
 		}
-		event["command"] = command
+		if isShellApproval {
+			event["command"] = command
+		}
 		event["decision"], event["autoApproved"], event["autoApprovedReason"] = optionID, true, "allowed_list"
+		ruleOperations(event, ops, lines)
 		t.add("permission:"+id, event)
 		if err := t.flush(nil); err != nil {
 			return err
@@ -1122,6 +1134,11 @@ func (t *acpTurn) permission(m acpMessage, inCurrentPrompt bool) error {
 			return err
 		}
 		return t.respond(m.ID, optionID)
+	}
+	if !secret {
+		manualOperations(event, ops)
+	} else {
+		event["approvalOutcome"] = "pending"
 	}
 	if inCurrentPrompt && isShellApproval {
 		event["command"] = command
@@ -1265,66 +1282,43 @@ func acpUniqueAllowOnce(options []any) (string, bool) {
 	return optionID, optionID != ""
 }
 
-func acpApprovalMCP(tool map[string]any, fallbackTitle string, options []any, rules approvalRules) (string, string, string, bool) {
-	if len(rules.mcp) == 0 {
-		return "", "", "", false
-	}
+func acpMCPName(tool map[string]any, fallback string, rules approvalRules) (string, string, bool) {
 	switch str(tool["kind"]) {
-	case "execute", "edit", "read", "delete", "move", "search":
-		return "", "", "", false
+	case "other", "mcp", "":
+	default:
+		return "", "", false
 	}
-	optionID, ok := acpUniqueAllowOnce(options)
-	if !ok {
-		return "", "", "", false
+	name := str(tool["toolName"])
+	if name == "" {
+		name = str(object(tool["_meta"])["tool_name"])
 	}
 	if server := str(tool["serverName"]); server != "" {
-		toolName := str(tool["toolName"])
-		if toolName == "" {
-			toolName = str(object(tool["_meta"])["tool_name"])
-		}
-		if toolName != "" && rules.mcp[MCPApprovalRule{Server: server, Tool: toolName}] {
-			return optionID, server, toolName, true
-		}
-		// Never fall back to title matching when a serverName is explicitly declared.
-		return "", "", "", false
+		return server, name, validToolName(server) && validToolName(name)
 	}
-	candidates := []string{permissionTitle(tool, fallbackTitle), str(tool["title"]), fallbackTitle}
-	var matched MCPApprovalRule
-	matches := 0
-	for rule := range rules.mcp {
-		forms := []string{
-			"Run mcp_" + rule.Server + "_" + rule.Tool,
-			"mcp_" + rule.Server + "_" + rule.Tool,
-			"mcp__" + rule.Server + "__" + rule.Tool,
-			rule.Server + ": " + rule.Tool,
-		}
-		hit := false
-		for _, candidate := range candidates {
-			if candidate == "" {
-				continue
-			}
-			for _, form := range forms {
-				if candidate == form {
-					hit = true
-					break
+	title := permissionTitle(tool, fallback)
+	var server, toolName string
+	var ok bool
+	switch {
+	case strings.HasPrefix(title, "mcp__"):
+		server, toolName, ok = strings.Cut(title[5:], "__")
+	case strings.HasPrefix(title, "Run mcp_") || strings.HasPrefix(title, "mcp_"):
+		key := strings.TrimPrefix(strings.TrimPrefix(title, "Run "), "mcp_")
+		// Some servers contain underscores. Do not choose between ambiguous rules.
+		for m := range rules.mcp {
+			if key == m.Server+"_"+m.Tool {
+				if ok {
+					return "", "", false
 				}
-			}
-			if hit {
-				break
+				server, toolName, ok = m.Server, m.Tool, true
 			}
 		}
-		if hit {
-			matched = rule
-			matches++
-			if matches > 1 {
-				return "", "", "", false
-			}
+		if !ok {
+			server, toolName, ok = strings.Cut(key, "_")
 		}
+	default:
+		server, toolName, ok = strings.Cut(title, ": ")
 	}
-	if matches == 1 {
-		return optionID, matched.Server, matched.Tool, true
-	}
-	return "", "", "", false
+	return server, toolName, ok && validToolName(server) && validToolName(toolName) && (name == "" || name == toolName)
 }
 
 func acpApprovalCommand(tool map[string]any, options []any) (string, string, bool) {
@@ -1477,6 +1471,7 @@ func (t *acpTurn) decide(id string, pending permissionRequest, decision string) 
 		event[key] = value
 	}
 	event["decision"] = decision
+	manualDecision(event, decision)
 	t.add("permission:"+id, event)
 	delete(t.permissions, id)
 }

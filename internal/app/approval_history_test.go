@@ -1,0 +1,94 @@
+package app
+
+import (
+	"encoding/json"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/3arc-dev/shiori/internal/domain"
+)
+
+func historyPermission(id, source, outcome string, operations ...string) domain.Event {
+	return domain.Event{
+		"type": "permission", "requestId": id, "title": "Run command", "approvalReason": "Reviewed",
+		"approvalSource": source, "approvalOutcome": outcome, "approvalOperations": operations,
+	}
+}
+
+func TestApprovalHistory(t *testing.T) {
+	rule := historyPermission("rule", "rule", "allowed")
+	rule["approvalRuleLines"] = []any{json.Number("1"), json.Number("3")}
+	rule["approvalOperations"] = []any{"shell pwd", "shell git status"}
+	secret := historyPermission("secret", "secret", "allowed", "shell echo hidden")
+	secret["title"], secret["approvalReason"] = "echo hidden", "hidden"
+	thread := domain.Thread{Turns: []domain.Turn{
+		{Events: []domain.Event{{"type": "text"}, rule, secret}},
+		{Events: []domain.Event{
+			historyPermission("model", "model", "allowed", "shell pwd"),
+			historyPermission("pending", "manual", "pending", "shell pwd"),
+			historyPermission("denied", "manual", "denied", "shell pwd"),
+			historyPermission("manual", "manual", "allowed", "shell pwd", "shell git status"),
+		}},
+	}}
+	got := ApprovalHistory(thread)
+	if len(got) != 6 || got[0].ID != "rule" || got[0].Reason != "Reviewed" ||
+		!slices.Equal(got[0].RuleLines, []int{1, 3}) || !slices.Equal(got[0].Operations, []string{"shell pwd", "shell git status"}) {
+		t.Fatalf("unexpected history: %+v", got)
+	}
+	for _, entry := range got[:5] {
+		if len(entry.Suggestions) != 0 {
+			t.Fatalf("unexpected suggestions: %+v", entry)
+		}
+	}
+	data, _ := json.Marshal(got)
+	if strings.Contains(string(data), "hidden") || strings.Contains(string(data), "null") || len(got[1].Operations) != 0 {
+		t.Fatalf("unsafe history or missing arrays: %s", data)
+	}
+	if !slices.Equal(got[5].Suggestions, got[5].Operations) {
+		t.Fatalf("missing suggestions: %+v", got[5])
+	}
+}
+
+func TestApprovalHistoryGeneralizesArguments(t *testing.T) {
+	for _, tc := range []struct{ original, similar, outside string }{
+		{"shell curl https://example.org/a.txt -o a.txt", "shell curl https://example.org/a.txt -o b.txt", "shell curl https://example.org/b.txt -o b.txt"},
+		{"shell cat src/a.go", "shell cat src/b_2.go", "shell cat src/../b.go"},
+		{"shell cat 'a.txt'", "shell cat 'b.txt'", "shell cat '-x.txt'"},
+		{"shell gh pr view 145", "shell gh pr view 987", "shell gh pr view 4; pwd"},
+		{"shell ./test.sh foo.txt", "shell ./test.sh baz.txt", "shell ./other.sh baz.txt"},
+		{`mcp shiori read_session {"session":"#152"}`, `mcp shiori read_session {"session":"#93"}`, `mcp shiori read_session {"session":"#93","approvals":true}`},
+		{`tool Read {"file_path":"/tmp/a.go"}`, `tool Read {"file_path":"/tmp/b.go"}`, `tool Read {"file_path":"/tmp/b.sh"}`},
+		{`tool Read {"file_path":"/path"}`, `tool Read {"file_path":"/other"}`, `tool Read {"file_path":"/etc/other"}`},
+		{`tool Fetch {"id":123,"limit":10}`, `tool Fetch {"id":2,"limit":10}`, `tool Fetch {"id":2,"limit":12}`},
+	} {
+		t.Run(tc.original, func(t *testing.T) {
+			thread := domain.Thread{Turns: []domain.Turn{{Events: []domain.Event{
+				historyPermission("original", "manual", "allowed", tc.original),
+				historyPermission("similar", "manual", "denied", tc.similar),
+				historyPermission("outside", "manual", "denied", tc.outside),
+			}}}}
+			patterns := ApprovalHistory(thread)[0].Suggestions
+			matched, denied, err := ApprovalMatches(thread, patterns)
+			if err != nil || !slices.Equal(matched, []string{"original", "similar"}) || !slices.Equal(denied, []string{"similar"}) {
+				t.Fatalf("patterns %q matched %v, denied %v, err %v", patterns, matched, denied, err)
+			}
+		})
+	}
+}
+
+func TestApprovalMatches(t *testing.T) {
+	thread := domain.Thread{Turns: []domain.Turn{{Events: []domain.Event{
+		historyPermission("all", "rule", "allowed", "shell pwd", "shell git status"),
+		historyPermission("partial", "manual", "denied", "shell pwd", "shell git status --short"),
+		historyPermission("secret", "secret", "allowed"),
+		historyPermission("denied", "manual", "denied", "shell pwd"),
+	}}}}
+	matched, denied, err := ApprovalMatches(thread, []string{"shell pwd|shell echo", "shell git status"})
+	if err != nil || !slices.Equal(matched, []string{"all", "denied"}) || !slices.Equal(denied, []string{"denied"}) {
+		t.Fatalf("matched %v, denied %v, err %v", matched, denied, err)
+	}
+	if _, _, err := ApprovalMatches(thread, []string{"shell pwd", "["}); err == nil {
+		t.Fatal("accepted invalid RE2")
+	}
+}

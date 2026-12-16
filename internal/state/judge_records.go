@@ -40,6 +40,7 @@ type JudgeSettings struct {
 
 // JudgeProjectOverride uses pointers to distinguish absent fields from zero values.
 type JudgeProjectOverride struct {
+	Patterns       []string  `json:"patterns,omitempty"`
 	Enabled        *bool     `json:"enabled,omitempty"`
 	Preset         *string   `json:"preset,omitempty"`
 	BaseURL        *string   `json:"baseURL,omitempty"`
@@ -194,7 +195,7 @@ func (o *JudgeProjectOverride) UnmarshalJSON(data []byte) error {
 	if err := json.Unmarshal(data, &fields); err != nil || fields == nil {
 		return errors.New("invalid judge project override")
 	}
-	allowed := map[string]bool{"enabled": true, "preset": true, "baseURL": true, "model": true, "prompt": true, "timeoutSeconds": true, "minConfidence": true, "exclusions": true}
+	allowed := map[string]bool{"enabled": true, "preset": true, "baseURL": true, "model": true, "prompt": true, "timeoutSeconds": true, "minConfidence": true, "exclusions": true, "patterns": true}
 	for k, v := range fields {
 		if !allowed[k] {
 			return errors.New("invalid judge project override")
@@ -331,7 +332,12 @@ func (s *JudgeSettings) Validate() error {
 		}
 		ids[c.ID] = true
 	}
-	for id := range s.Projects {
+	for id, override := range s.Projects {
+		for i, pattern := range override.Patterns {
+			if _, err := regexp.Compile(pattern); err != nil || strings.TrimSpace(pattern) == "" {
+				return fmt.Errorf("invalid project approval rule on line %d", i+1)
+			}
+		}
 		if !domain.ValidID(id) {
 			return errors.New("invalid judge project ID")
 		}

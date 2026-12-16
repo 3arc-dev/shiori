@@ -20,7 +20,10 @@ var sensitiveApproval = regexp.MustCompile(`(?i)(\.ssh/|\.aws/|\.gnupg/|\.netrc\
 // The preview and live paths share local checks. A non-empty reason ends
 // evaluation locally, including when model access has not been granted.
 func sessionChecks(r GuardRequest, s state.JudgeSettings) (verifiedPush bool, stop judge.Result) {
-	if excludedCommand(s.Exclusions, r.Command, r.Cwd, r.AdditionalDirs) {
+	if approvalSecret(r.Command, unwrapApprovalShell(r.Command), shellOperations(r.Command)) {
+		return false, judge.Result{Reason: secretReason}
+	}
+	if excludedCommand(s.Exclusions, r.Command, r.Cwd, r.AdditionalDirs) || excludedOperations(s.Exclusions, shellOperations(r.Command)) {
 		return false, judge.Result{Summary: "The command or its working directory matches an exclusion.", Reason: "An exclusion requires manual approval."}
 	}
 	if sensitiveApproval.MatchString(r.Command) {
@@ -48,6 +51,10 @@ func sessionChecks(r GuardRequest, s state.JudgeSettings) (verifiedPush bool, st
 					return false, judge.Result{Summary: "This operation may publish Git changes.", Reason: "Only an explicit, same-name push to this thread's new PR branch on origin can be approved automatically."}
 				}
 				verifiedPush = true
+			case "cd", "pushd", "popd":
+				if i == 0 {
+					return false, judge.Result{Reason: "Changing the working directory requires manual approval."}
+				}
 			case "sudo", "doas", "eval", "exec", "sh", "bash", "zsh", "/bin/sh", "/bin/bash", "/bin/zsh":
 				if arg == "exec" && i > 0 && (args[i-1] == "mise" || args[i-1] == "bundle") {
 					continue
@@ -120,7 +127,7 @@ func verifiedBranchPush(r GuardRequest, args []string) bool {
 }
 
 func PreviewApproval(ctx context.Context, store *state.Store, r GuardRequest) (judge.Result, error) {
-	rules, err := r.Static.compile()
+	rules, err := r.Static.withProject(r.Settings, r.ProjectID).compile()
 	if err != nil {
 		return judge.Result{}, err
 	}
@@ -149,6 +156,16 @@ func PreviewApproval(ctx context.Context, store *state.Store, r GuardRequest) (j
 			return judge.Result{}, domain.Invalid("Unknown project")
 		}
 	}
+	if strings.HasPrefix(r.Command, "mcp ") || strings.HasPrefix(r.Command, "tool ") {
+		if approvalSecret(r.Command) {
+			return judge.Result{Reason: secretReason}, nil
+		}
+		if _, ok := rules.toolMatch(r.Command); ok && !excludedOperations(s.Exclusions, []string{r.Command}) {
+			return judge.Result{Allow: true, Reason: "Matched a static command rule."}, nil
+		}
+		return judge.Result{Reason: "Automatic model review only evaluates shell commands; this request requires manual approval."}, nil
+	}
+	r.Command = strings.TrimPrefix(r.Command, "shell ")
 	push, stop := sessionChecks(r, s)
 	if stop.Reason != "" {
 		return stop, nil
@@ -203,8 +220,12 @@ func (o *approvalOwner) explainManualWithReason(event domain.Event, fallbackReas
 			return
 		}
 	}
+	if ops, ok := event["approvalOperations"].([]string); ok && excludedOperations(settings.Exclusions, ops) {
+		explainReview(event, judge.Result{Reason: "An exclusion requires manual approval."})
+		return
+	}
 	if !settings.Enabled {
-		if command != "" && (len(r.Static.Commands) > 0 || len(r.Static.ExactCommands) > 0 || len(settings.Exclusions) > 0) {
+		if command != "" && (len(r.Static.Patterns) > 0 || len(r.Static.Commands) > 0 || len(r.Static.ExactCommands) > 0 || len(settings.Exclusions) > 0) {
 			if _, stop := sessionChecks(r, settings); stop.Reason != "" {
 				explainReview(event, stop)
 			}

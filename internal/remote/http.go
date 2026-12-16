@@ -260,7 +260,7 @@ func (g *Gateway) rpc(w http.ResponseWriter, r *http.Request) {
 // These methods remain local even if accidentally added to a gateway registry.
 func localJudgeMethod(method string) bool {
 	switch method {
-	case "autoApproval.set", "autoApproval.test", "judgeSettings.get", "judgeSettings.set", "judgeKey.set", "judgeKey.clear", "threads.approvalRecovery", "threads.resolveApprovalOutcome":
+	case "autoApproval.history", "autoApproval.matches", "autoApproval.set", "autoApproval.test", "judgeSettings.get", "judgeSettings.set", "judgeKey.set", "judgeKey.clear", "threads.approvalRecovery", "threads.resolveApprovalOutcome":
 		return true
 	}
 	return false

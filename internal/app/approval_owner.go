@@ -64,7 +64,7 @@ func (o *approvalOwner) enabled() bool {
 	if err != nil {
 		return false
 	}
-	if (len(current.Static.Commands) > 0 || len(current.Static.ExactCommands) > 0) && current.Static.Validate() == nil {
+	if rules, err := current.Static.withProject(current.Settings, r.ProjectID).compile(); err == nil && len(rules.commands) > 0 {
 		return true
 	}
 	if current.Settings.Preset == "session" {

@@ -21,7 +21,7 @@ import (
 
 const (
 	draftToolDescription       = "Create a new unsent shiori draft with the current session's settings. Call only when the user explicitly asks to move or copy work to a new shiori session. Write a self-contained initial prompt with the task and the relevant context."
-	readSessionToolDescription = "Read another shiori session by its short session number (e.g. 'a3' or '#a3') or full thread ID. Call when the user references a shiori session number/ID to inspect its conversation history."
+	readSessionToolDescription = "Read a shiori session by short number (e.g. 'a3' or '#a3') or full thread ID. Set approvals to true to inspect approval history and suggest full-match RE2 rules for user review. This tool cannot change settings."
 	defaultReadSessionTurns    = 10
 	maxReadSessionTurns        = 50
 	maxReadSessionBytes        = 64 * 1024
@@ -156,6 +156,10 @@ func draftMCPResult(ctx context.Context, request draftMCPRequest, store *state.S
 					"session": map[string]string{
 						"type":        "string",
 						"description": "Short session number (e.g. a3, #a3) or full thread ID.",
+					},
+					"approvals": map[string]any{
+						"type":        "boolean",
+						"description": "Return only approval history for the selected turns, including rule suggestions for manually allowed requests.",
 					},
 					"turns": map[string]any{
 						"type":        "integer",
@@ -323,13 +327,19 @@ func handleCreateDraftMCP(arguments map[string]json.RawMessage, store *state.Sto
 
 func handleReadSessionMCP(arguments map[string]json.RawMessage, store *state.Store, threadID, instance string) (any, *acpError) {
 	for key := range arguments {
-		if key != "session" && key != "turns" {
+		if key != "session" && key != "turns" && key != "approvals" {
 			return nil, &acpError{Code: -32602, Message: "read_session received an unknown argument: " + key}
 		}
 	}
 	var session string
 	if raw, ok := arguments["session"]; !ok || json.Unmarshal(raw, &session) != nil || !domain.ValidThreadRef(session) {
 		return nil, &acpError{Code: -32602, Message: "read_session requires a valid session number or thread ID"}
+	}
+	var approvals bool
+	if raw, ok := arguments["approvals"]; ok {
+		if string(raw) == "null" || json.Unmarshal(raw, &approvals) != nil {
+			return nil, &acpError{Code: -32602, Message: "approvals must be a boolean"}
+		}
 	}
 	turns := defaultReadSessionTurns
 	if raw, ok := arguments["turns"]; ok {
@@ -368,6 +378,22 @@ func handleReadSessionMCP(arguments map[string]json.RawMessage, store *state.Sto
 	}
 	if err != nil {
 		return draftMCPContent("Could not read the requested shiori session.", true), nil
+	}
+	if approvals {
+		target.Turns = target.Turns[max(0, len(target.Turns)-turns):]
+		entries := ApprovalHistory(target)
+		var result strings.Builder
+		result.WriteString("Approval history (newest first):\n")
+		for i := len(entries) - 1; i >= 0; i-- {
+			line, _ := json.Marshal(entries[i])
+			if result.Len()+len(line)+1 > maxReadSessionBytes-len("[truncated]") {
+				result.WriteString("[truncated]")
+				break
+			}
+			result.Write(line)
+			result.WriteByte('\n')
+		}
+		return draftMCPContent(result.String(), false), nil
 	}
 	return draftMCPContent(formatSessionForMCP(target, turns, maxReadSessionBytes), false), nil
 }
