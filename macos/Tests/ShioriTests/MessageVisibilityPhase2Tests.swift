@@ -521,6 +521,13 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
         let scroll = try XCTUnwrap(conversationScrollView(in: hosting))
         let clip = scroll.contentView
         let doc = try XCTUnwrap(scroll.documentView)
+        func waitForLayout(_ reached: () -> Bool) {
+            let deadline = Date().addingTimeInterval(2)
+            while !reached(), Date() < deadline {
+                pumpRunLoop(seconds: 0.02)
+            }
+        }
+        waitForLayout { abs(doc.frame.maxY - clip.bounds.maxY) <= 2 }
         XCTAssertEqual(doc.frame.maxY, clip.bounds.maxY, accuracy: 2)
         // Scroll far enough for the preceding turn to reenter the lazy layout.
         for _ in 0..<65 {
@@ -558,6 +565,7 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
             pumpRunLoop(seconds: 0.3)
         }
         let restored = try XCTUnwrap(conversationScrollView(in: hosting))
+        waitForLayout { abs(restored.contentView.bounds.minY - offset) <= 2 }
         XCTAssertEqual(restored.contentView.bounds.minY, offset, accuracy: 2)
     }
 

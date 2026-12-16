@@ -63,6 +63,7 @@ struct ConversationScrollMetrics: Equatable {
 @MainActor
 private final class ScrollToBottomCoalescer {
     private var pendingScroll: DispatchWorkItem?
+    private(set) var restoring = false
     private(set) var lastMetrics: ConversationScrollMetrics?
 
     var saved: [String: ConversationScrollMetrics] = [:]
@@ -70,6 +71,7 @@ private final class ScrollToBottomCoalescer {
     func reset() {
         pendingScroll?.cancel()
         pendingScroll = nil
+        restoring = false
         lastMetrics = nil
     }
 
@@ -83,12 +85,18 @@ private final class ScrollToBottomCoalescer {
             && (metrics.tailHeight > previous.tailHeight || metrics.latestTurnID != previous.latestTurnID)
     }
 
-    func schedule(proxy: ScrollViewProxy, targetID: String, following: Bool = false) {
+    func schedule(proxy: ScrollViewProxy, targetID: String, following: Bool = false, restoreOffset: Int? = nil) {
         guard pendingScroll == nil else { return }
+        restoring = restoreOffset != nil
         let offset = following ? lastMetrics?.scrollOffset : nil
         let work = DispatchWorkItem { [weak self] in
             guard let self else { return }
             self.pendingScroll = nil
+            self.restoring = false
+            if let restoreOffset, let metrics = self.lastMetrics {
+                proxy.scrollTo(targetID, anchor: metrics.anchor(for: restoreOffset))
+                return
+            }
             if let offset, let metrics = self.lastMetrics,
                metrics.scrollOffset < offset || metrics.isAtBottom {
                 return
@@ -1595,13 +1603,14 @@ struct ContentView: View {
                                         let anchor = metrics.anchor(for: offset)
                                         if metrics.scrollOffset != offset, !metrics.isAtBottom || anchor.y < 1 {
                                             visibleEnd = nil
-                                            proxy.scrollTo(contentSpace, anchor: anchor)
+                                            scrollCoalescer.schedule(proxy: proxy, targetID: contentSpace, restoreOffset: offset)
                                             return
                                         }
-                                    } else if !metrics.isAtBottom {
+                                    } else {
                                         scrollCoalescer.schedule(proxy: proxy, targetID: bottomID)
                                     }
                                 }
+                                guard !scrollCoalescer.restoring else { return }
                                 scrollCoalescer.saved[thread.id] = metrics
                                 visibleEnd = metrics.visibleEnd
                                 if follow {
