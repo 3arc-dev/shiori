@@ -506,7 +506,7 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
     func testSmallScrollStepsWithinLongLatestReply() throws {
         let date = "2026-12-03T10:00:00Z"
         let turns = [24, 44].enumerated().map { index, paragraphs in
-            let reply = String(repeating: "Reply paragraph.\n\n", count: paragraphs)
+            let reply = "Reply \(index)\n" + String(repeating: "Reply paragraph.\n\n", count: paragraphs)
             return TurnItem(
                 id: "turn-\(index)", prompt: "Question \(index)", sentAt: date,
                 events: [AgentEventItem(type: "text", text: reply)], status: "completed"
@@ -530,6 +530,17 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
             pumpRunLoop(seconds: 0.03)
             XCTAssertEqual(doc.frame.maxY - clip.bounds.maxY, distance + 12, accuracy: 2)
         }
+        // Return to the end and check the rendered reply after lazy layout settles.
+        clip.scroll(to: NSPoint(x: 0, y: doc.frame.maxY - clip.bounds.height))
+        scroll.reflectScrolledClipView(clip)
+        pumpRunLoop(seconds: 0.2)
+        let reply = try XCTUnwrap(allDescendants(of: LinkTextView.self, in: clip).first {
+            $0.string.hasPrefix("Reply 1")
+        })
+        let gap = clip.bounds.maxY - reply.convert(reply.bounds, to: clip).maxY
+        XCTAssertTrue((0...100).contains(gap), "Unexpected space below the reply: \(gap)")
+        pumpRunLoop(seconds: 0.3)
+        XCTAssertEqual(clip.bounds.maxY - reply.convert(reply.bounds, to: clip).maxY, gap, accuracy: 2)
     }
 
     func testSwitchingThreadsShowsLatestMessageWithoutManualScroll() throws {
