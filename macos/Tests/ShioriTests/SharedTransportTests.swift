@@ -188,7 +188,17 @@ final class SharedTransportTests: XCTestCase {
         detail.turns = ["completed", "completed", "running"].enumerated().map { index, status in
             TurnItem(id: "turn-\(index)", prompt: "", sentAt: "now", events: [], status: status)
         }
-        reopened.markThreadRead(ThreadReadPosition(detail))
+        func metrics(distance: Int) -> ConversationScrollMetrics {
+            ConversationScrollMetrics(
+                distanceFromBottom: distance, scrollOffset: 800 - distance, contentHeight: 1200,
+                position: ThreadReadPosition(detail), latestTurnID: detail.turns.last?.id
+            )
+        }
+        let above = metrics(distance: 400)
+        XCTAssertEqual(metrics(distance: 0).anchor(for: above.scrollOffset).y, 0.5)
+        if let end = above.visibleEnd { reopened.markThreadRead(end) }
+        XCTAssertTrue(reopened.isThreadUnread(unread))
+        reopened.markThreadRead(try XCTUnwrap(metrics(distance: 0).visibleEnd))
         reopened.markThreadRead(ThreadReadPosition(initial))
         XCTAssertFalse(reopened.isThreadUnread(unread))
 
