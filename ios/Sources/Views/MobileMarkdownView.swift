@@ -10,7 +10,9 @@ struct MobileMarkdownView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             ForEach(parseMarkdownBlocks(content)) { block in
-                if block.isCode {
+                if block.isCode && block.language.lowercased() == "mermaid" {
+                    MermaidPreview(block.content) { code(block) }
+                } else if block.isCode {
                     code(block)
                 } else if let segments = markdownSegments(block.content) {
                     ForEach(Array(segments.enumerated()), id: \.offset) { _, segment in

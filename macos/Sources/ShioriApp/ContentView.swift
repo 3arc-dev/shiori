@@ -3865,7 +3865,9 @@ struct MarkdownTextView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: isSecondary ? 8 : 12) {
             ForEach(parseMarkdownBlocks(text)) { block in
-                if block.isCode {
+                if block.isCode && block.language.lowercased() == "mermaid" {
+                    MermaidPreview(block.content) { CodeBlockCard(language: block.language, code: block.content) }
+                } else if block.isCode {
                     CodeBlockCard(language: block.language, code: block.content)
                         .opacity(isSecondary ? 0.9 : 1)
                 } else {

@@ -10,6 +10,8 @@ Built by a programmer who has spent 20 years writing code and still loves Vim. U
 - **Scriptable from day one.** Bots can create drafts, run agents, wait for results, and read JSON. Runs started by the CLI appear in the Mac app with their logs when both use the same state directory.
 - **Local by default.** Shiori stores session history on your machine and has no Shiori cloud service or telemetry. It integrates with agent CLIs and supported interfaces such as ACP. The selected agent can communicate with its provider, and configured notifications send data to the destination you choose. [Privacy and network access](docs/privacy.md)
 
+The Mac and iPhone apps preview fenced `mermaid` diagrams locally. Expand **Mermaid source** to read or copy the code. If rendering fails, the code stays visible.
+
 ## Platforms
 
 | Platform | Status | Notes |
