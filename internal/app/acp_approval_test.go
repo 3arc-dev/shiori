@@ -437,12 +437,15 @@ func TestACPApprovalMCPAutoApprovesMatchingRuleAndExplainsManualFallback(t *test
 	matched := acpMessage{
 		ID: json.RawMessage(`10`),
 		Params: map[string]any{
-			"toolCall": map[string]any{"toolCallId": "mcp-1", "kind": "other", "title": "mcp_shiori_read_session"},
+			"toolCall": map[string]any{"toolCallId": "mcp-1", "kind": "other", "title": "Run mcp_shiori_read_session"},
 			"options":  options,
 		},
 	}
 	if err := turn.permission(matched, true); err != nil {
 		t.Fatal(err)
+	}
+	if len(turn.permissions) != 0 {
+		t.Fatalf("matched MCP tool left pending permission: %+v", turn.permissions)
 	}
 	var response struct {
 		Result struct {
@@ -457,15 +460,28 @@ func TestACPApprovalMCPAutoApprovesMatchingRuleAndExplainsManualFallback(t *test
 	if response.Result.Outcome.OptionID != "private-allow" {
 		t.Fatalf("matched MCP tool was not auto-approved: %+v", response)
 	}
-	if len(turn.permissions) != 0 {
-		t.Fatalf("matched MCP tool left pending permission: %+v", turn.permissions)
+	var thread domain.Thread
+	if err := turn.host.store.Read(func(tx *state.Tx) error {
+		var err error
+		thread, err = tx.Get(owner.started.Thread.ID, nil)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	events := thread.Turns[0].Events
+	event := events[len(events)-1]
+	if event["autoApproved"] != true || event["autoApprovedReason"] != "allowed_list" || event["title"] != "Run mcp_shiori_read_session" {
+		t.Fatalf("missing MCP allowlist event: %+v", event)
+	}
+	if _, _, _, ok := acpApprovalMCP(map[string]any{"kind": "other", "title": "mcp_shiori_read_session"}, "", options, rules); !ok {
+		t.Fatal("bare MCP title no longer matches")
 	}
 
 	// Unmatched MCP tool falls back to manual with an explanation because auto-approval is enabled.
 	unmatched := acpMessage{
 		ID: json.RawMessage(`11`),
 		Params: map[string]any{
-			"toolCall": map[string]any{"toolCallId": "mcp-2", "kind": "other", "title": "mcp_shiori_spawn_subsession"},
+			"toolCall": map[string]any{"toolCallId": "mcp-2", "kind": "other", "title": "Run mcp_shiori_read_session_extra"},
 			"options":  options,
 		},
 	}

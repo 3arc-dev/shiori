@@ -1293,6 +1293,7 @@ func acpApprovalMCP(tool map[string]any, fallbackTitle string, options []any, ru
 	matches := 0
 	for rule := range rules.mcp {
 		forms := []string{
+			"Run mcp_" + rule.Server + "_" + rule.Tool,
 			"mcp_" + rule.Server + "_" + rule.Tool,
 			"mcp__" + rule.Server + "__" + rule.Tool,
 			rule.Server + ": " + rule.Tool,
