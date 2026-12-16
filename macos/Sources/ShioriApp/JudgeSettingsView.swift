@@ -580,8 +580,8 @@ struct JudgeSettingsView: View {
                 VStack(alignment: .leading) {
                     let outcome = result.allow ? UIString.judgeAllow : .judgeAsk
                     Text("\(outcome.text(language)) · \(result.durationMs) ms").bold()
-                    if !result.summary.isEmpty { Text(verbatim: result.summary) }
-                    Text(result.reason).foregroundStyle(.secondary)
+                    if !result.summary.isEmpty { Text(verbatim: language.approvalMessage(result.summary)) }
+                    Text(verbatim: language.approvalMessage(result.reason)).foregroundStyle(.secondary)
                 }
                 .textSelection(.enabled)
             }

@@ -24,6 +24,87 @@ public enum UILanguage: String, CaseIterable, Sendable {
         }
         return .english
     }
+
+    // Stored events and previews contain English core messages alongside free-form model text.
+    public func approvalMessage(_ message: String) -> String {
+        guard resolved() == .japanese else { return message }
+        switch message {
+        case "This request cannot be safely associated with a single shell approval.":
+            return "承認対象のシェルコマンドを1件に特定できないため、手動で確認してください。"
+        case "The working directory or additional directories do not match a registered project.":
+            return "作業ディレクトリまたは追加ディレクトリが登録済みのプロジェクトと一致しません。"
+        case "Automatic model review only evaluates shell commands; this request requires manual approval.":
+            return "モデルによる自動判定はシェルコマンドのみが対象です。このリクエストは手動で確認してください。"
+        case "Commands running outside the sandbox require manual approval.":
+            return "サンドボックス外で実行するコマンドには手動承認が必要です。"
+        case "This shell approval request does not offer a single allow-once option for automatic review.":
+            return "「今回のみ許可」に該当する選択肢を1つに特定できないため、自動判定できません。"
+        case "This shell approval request has unsupported options or parameters for automatic review.":
+            return "この承認リクエストには自動判定に対応していない選択肢や引数が含まれます。"
+        case "The command or its working directory matches an exclusion.":
+            return "コマンドまたは作業ディレクトリが除外条件に一致しました。"
+        case "An exclusion requires manual approval.":
+            return "除外対象には手動承認が必要です。"
+        case "The command may reference confidential data.":
+            return "機密情報を参照する可能性があります。"
+        case "Not sent to the review provider.":
+            return "判定用プロバイダには送信していません。"
+        case "Dynamic arguments, redirection or unsupported shell syntax require manual review.":
+            return "動的な引数、リダイレクト、または未対応のシェル構文を含むため、手動で確認してください。"
+        case "Merges a pull request.":
+            return "プルリクエストをマージします。"
+        case "Merging requires manual approval.":
+            return "マージには手動承認が必要です。"
+        case "This operation may publish Git changes.":
+            return "Git の変更をリモートに公開する可能性があります。"
+        case "Only an explicit, same-name push to this thread's new PR branch on origin can be approved automatically.":
+            return "自動承認できるのは、このスレッドで作成した PR 用ブランチから origin の同名ブランチへ送信元と送信先を明示した push のみです。"
+        case "Privilege changes and nested execution need manual review.":
+            return "権限の変更やコマンドの入れ子実行には手動確認が必要です。"
+        case "Matched a static command rule.":
+            return "固定のコマンドルールに一致しました。"
+        case "No matching rule or enabled session reviewer.":
+            return "一致するルールがなく、セッションによる自動判定も無効です。"
+        case "The operation changed or the approval expired before it could be sent.":
+            return "承認を送信する前に操作内容が変わったか、承認の期限が切れました。"
+        case "The reviewer was unavailable.":
+            return "自動判定を利用できませんでした。"
+        case "Automatic approval settings could not be loaded or are invalid.":
+            return "自動承認の設定を読み込めないか、設定に誤りがあります。"
+        case "The configured review provider does not support tool-free automatic approval.":
+            return "選択したプロバイダは、ツールを使わない自動判定に対応していません。"
+        case "The configured review provider is disabled.":
+            return "判定用プロバイダが無効です。"
+        case "Automatic approval is incomplete: configure a review model and provider consent in Settings.":
+            return "設定で判定モデルを選び、プロバイダへの送信に同意してください。"
+        case "Automatic approval did not run for this request.":
+            return "このリクエストでは自動承認を実行しませんでした。"
+        case "Automatic approval did not run because this command has no verified rule or evidence for the configured HTTP reviewer.":
+            return "このコマンドには HTTP 判定用の検証済みルールや検証記録がないため、自動承認を実行しませんでした。"
+        case "The approval settings changed.":
+            return "承認設定が変更されました。"
+        case "The operation or review settings changed.":
+            return "操作内容または判定設定が変更されました。"
+        case "The review was cancelled or timed out.":
+            return "判定がキャンセルされたか、時間切れになりました。"
+        case "The model review timed out.":
+            return "モデルの判定が時間切れになりました。"
+        case "The review was cancelled or the settings changed.":
+            return "判定がキャンセルされたか、設定が変更されました。"
+        case "The review provider failed. Check sign-in, quota and model availability.":
+            return "判定に失敗しました。ログイン状態、利用枠、モデルの利用可否を確認してください。"
+        case "The model returned an invalid decision.":
+            return "モデルの判定結果を読み取れませんでした。"
+        case "Model confidence was below the configured threshold.":
+            return "モデルの確信度が設定したしきい値を下回りました。"
+        default:
+            let prefix = "Automatic approval settings are invalid: "
+            if message.hasPrefix(prefix) {
+                return "自動承認の設定に誤りがあります（\(message.dropFirst(prefix.count))）。"
+            }
+            return message
+        }
+    }
 }
 
 public enum UIString: String, CaseIterable, Sendable {

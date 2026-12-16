@@ -21,6 +21,16 @@ final class UILanguageTests: XCTestCase {
         XCTAssertEqual(UILanguage.japanese.resolved(preferredLanguages: ["en-US"]), .japanese)
     }
 
+    func testApprovalMessagesFollowDisplayLanguage() {
+        let reason = "This request cannot be safely associated with a single shell approval."
+        XCTAssertEqual(UILanguage.japanese.approvalMessage(reason), "承認対象のシェルコマンドを1件に特定できないため、手動で確認してください。")
+        XCTAssertEqual(UILanguage.english.approvalMessage(reason), reason)
+        XCTAssertEqual(UILanguage.system.approvalMessage(reason), UILanguage.system.resolved().approvalMessage(reason))
+        XCTAssertEqual(UILanguage.japanese.approvalMessage("Merges a pull request."), "プルリクエストをマージします。")
+        let modelText = "Review the changes to README.md first."
+        XCTAssertEqual(UILanguage.japanese.approvalMessage(modelText), modelText)
+    }
+
     func testEveryStringHasBothTranslations() {
         for key in UIString.allCases {
             XCTAssertFalse(key.text(.english).isEmpty, "Missing English: \(key)")
