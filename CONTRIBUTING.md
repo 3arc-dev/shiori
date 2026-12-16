@@ -10,6 +10,16 @@ Use an issue for reproducible bugs or to discuss changes that affect workflows o
 
 Keep pull requests focused. Describe the change, why it helps, and how you verified it. Update the relevant guide when behavior or commands change. The user guides in the README and `docs/` are the current description of the product. Design notes are labeled in the [documentation index](docs/README.md) and can lag the code.
 
+## Go formatting
+
+Install the pre-push hook once per clone from the repository root. If you already have a pre-push hook or use a custom hooks directory, integrate `scripts/pre-push` into your existing setup instead.
+
+```sh
+install -m 755 scripts/pre-push "$(git rev-parse --git-common-dir)/hooks/pre-push"
+```
+
+The hook checks each outgoing revision with `gofmt -l`. If it blocks a push, run `gofmt -w` on the listed files, commit the changes, and push again. Reinstall after the script changes.
+
 ## Build and test
 
 The Go core and CLI live under `cmd/shiori` and `internal/`. The Mac SwiftUI app lives under `macos/` and is built with Swift Package Manager by `ruby macos/build_app.rb`. Xcode is not required for that app. The iPhone app under `ios/` is generated with XcodeGen and signed in Xcode. Swift models and transport interfaces in `macos/Sources/ShioriShared` are shared with iOS. `npm start` runs the legacy TypeScript server, not the current app.
