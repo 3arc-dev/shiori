@@ -948,12 +948,7 @@ final class AppStore {
             }
             return
         }
-        if !isEditingText {
-            incomingDraftBanner = nil
-            selectThread(thread.id, focusPrompt: true)
-        } else {
-            incomingDraftBanner = thread
-        }
+        incomingDraftBanner = thread
     }
 
     private func notifyIncomingDraft(_ thread: ThreadItem) {
