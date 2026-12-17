@@ -119,6 +119,8 @@ private actor DelayedDraftSaveTransport: RPCTransport {
 
 private actor ExternalDraftTransport: RPCTransport {
     var generation = 1
+    private var draftVisible = true
+    func setDraftVisible(_ visible: Bool) { draftVisible = visible }
     var prompt = "first"
     func change(_ next: Int, _ text: String) { generation = next; prompt = text }
     func sendExternally() { generation = 0 }
@@ -154,7 +156,7 @@ private actor ExternalDraftTransport: RPCTransport {
             thread["turns"] = []
         }
         let other: [String: Any] = ["id": "other", "title": "Other", "provider": "codex", "updatedAt": "now", "status": "idle", "draftGeneration": 0, "hasDraft": false]
-        let result: Any = method == "threads.list" ? [thread, other] : thread
+        let result: Any = method == "threads.list" ? (draftVisible ? [thread, other] : [other]) : thread
         return try JSONSerialization.data(withJSONObject: ["v": 1, "id": request["id"]!, "result": result])
     }
 }
@@ -188,7 +190,17 @@ final class SharedTransportTests: XCTestCase {
         detail.turns = ["completed", "completed", "running"].enumerated().map { index, status in
             TurnItem(id: "turn-\(index)", prompt: "", sentAt: "now", events: [], status: status)
         }
-        reopened.markThreadRead(ThreadReadPosition(detail))
+        func metrics(distance: Int) -> ConversationScrollMetrics {
+            ConversationScrollMetrics(
+                distanceFromBottom: distance, scrollOffset: 800 - distance, tailHeight: 1200,
+                position: ThreadReadPosition(detail), latestTurnID: detail.turns.last?.id
+            )
+        }
+        let above = metrics(distance: 400)
+        XCTAssertEqual(metrics(distance: 0).anchor(for: above.scrollOffset).y, 0.5)
+        if let end = above.visibleEnd { reopened.markThreadRead(end) }
+        XCTAssertTrue(reopened.isThreadUnread(unread))
+        reopened.markThreadRead(try XCTUnwrap(metrics(distance: 0).visibleEnd))
         reopened.markThreadRead(ThreadReadPosition(initial))
         XCTAssertFalse(reopened.isThreadUnread(unread))
 
@@ -199,6 +211,28 @@ final class SharedTransportTests: XCTestCase {
         await transport.update(finishedTurnCount: 3, status: "error")
         await restored.refreshList()
         XCTAssertTrue(restored.isThreadUnread(try XCTUnwrap(restored.threads.first)))
+    }
+
+    @MainActor
+    func testIncomingDraftKeepsReadingThreadUntilOpened() async throws {
+        let transport = ExternalDraftTransport()
+        let store = AppStore(defaults: UserDefaults(suiteName: UUID().uuidString)!, api: APIClient(transport: transport))
+        store.daemonConnected = true
+        defer { store.shutdown() }
+        await transport.setDraftVisible(false)
+        await store.refreshList()
+        store.selectThread("other", focusPrompt: false)
+        for _ in 0..<100 where store.selectedThread == nil { try await Task.sleep(for: .milliseconds(10)) }
+
+        await transport.setDraftVisible(true)
+        await store.refreshList()
+        XCTAssertEqual(store.selectedThreadId, "other")
+        XCTAssertEqual(store.incomingDraftBanner?.id, "t")
+
+        store.openIncomingDraft(threadId: "t")
+        for _ in 0..<100 where store.selectedThread?.id != "t" { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(store.selectedThread?.id, "t")
+        XCTAssertNil(store.incomingDraftBanner)
     }
 
     @MainActor

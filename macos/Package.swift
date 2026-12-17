@@ -12,7 +12,7 @@ let package = Package(
         .executable(name: "shiori", targets: ["ShioriApp"]),
     ],
     targets: [
-        .target(name: "ShioriShared", path: "Sources/ShioriShared"),
+        .target(name: "ShioriShared", path: "Sources/ShioriShared", resources: [.copy("Mermaid")]),
         .target(
             name: "ShioriCore",
             dependencies: ["ShioriShared"],

@@ -33,23 +33,45 @@ extension EnvironmentValues {
     }
 }
 
-private struct ConversationScrollMetrics: Equatable {
+private extension View {
+    @ViewBuilder func conversationScrollAnchor() -> some View {
+        if #available(macOS 15, *) {
+            defaultScrollAnchor(.bottom, for: .initialOffset)
+        } else {
+            defaultScrollAnchor(.bottom)
+        }
+    }
+}
+
+struct ConversationScrollMetrics: Equatable {
     let distanceFromBottom: Int
     let scrollOffset: Int
     let tailHeight: Int
+    let position: ThreadReadPosition
     let latestTurnID: String?
 
     var isAtBottom: Bool { distanceFromBottom <= 8 }
+    var visibleEnd: ThreadReadPosition? { isAtBottom ? position : nil }
+
+    // Align the same fraction of the content and viewport to recover the saved offset.
+    func anchor(for offset: Int) -> UnitPoint {
+        let range = max(1, scrollOffset + distanceFromBottom)
+        return UnitPoint(x: 0.5, y: min(1, max(0, CGFloat(offset) / CGFloat(range))))
+    }
 }
 
 @MainActor
 private final class ScrollToBottomCoalescer {
     private var pendingScroll: DispatchWorkItem?
-    private var lastMetrics: ConversationScrollMetrics?
+    private(set) var restoring = false
+    private(set) var lastMetrics: ConversationScrollMetrics?
+
+    var saved: [String: ConversationScrollMetrics] = [:]
 
     func reset() {
         pendingScroll?.cancel()
         pendingScroll = nil
+        restoring = false
         lastMetrics = nil
     }
 
@@ -63,12 +85,18 @@ private final class ScrollToBottomCoalescer {
             && (metrics.tailHeight > previous.tailHeight || metrics.latestTurnID != previous.latestTurnID)
     }
 
-    func schedule(proxy: ScrollViewProxy, targetID: String, following: Bool = false) {
+    func schedule(proxy: ScrollViewProxy, targetID: String, following: Bool = false, restoreOffset: Int? = nil) {
         guard pendingScroll == nil else { return }
+        restoring = restoreOffset != nil
         let offset = following ? lastMetrics?.scrollOffset : nil
         let work = DispatchWorkItem { [weak self] in
             guard let self else { return }
             self.pendingScroll = nil
+            self.restoring = false
+            if let restoreOffset, let metrics = self.lastMetrics {
+                proxy.scrollTo(targetID, anchor: metrics.anchor(for: restoreOffset))
+                return
+            }
             if let offset, let metrics = self.lastMetrics,
                metrics.scrollOffset < offset || metrics.isAtBottom {
                 return
@@ -158,7 +186,7 @@ struct ContentView: View {
     @State private var previewedFile: FilePreviewTarget?
     @State private var previewPaneWidth: CGFloat?
     @State private var isCompactForFilePreview = false
-    @State private var isAtConversationBottom = true
+    @State private var visibleEnd: ThreadReadPosition?
     @State private var scrollCoalescer = ScrollToBottomCoalescer()
     @State private var promptCursorUTF16: Int = 0
     @State private var pendingPromptCursorUTF16: Int? = nil
@@ -1479,7 +1507,7 @@ struct ContentView: View {
     private func visibleReadPosition(for thread: ThreadItem) -> ThreadReadPosition? {
         guard !thread.turns.isEmpty, appearsActive,
               !store.showsSettings, !showQuota, keyboardPanel != .search else { return nil }
-        return ThreadReadPosition(thread)
+        return visibleEnd == ThreadReadPosition(thread) ? visibleEnd : nil
     }
 
     @ViewBuilder
@@ -1488,6 +1516,7 @@ struct ContentView: View {
         let bottomID = "conversation-bottom"
         let contentSpace = "conversation-content"
         let latestTurnID = thread.turns.last?.id
+        let position = ThreadReadPosition(thread)
         if thread.turns.isEmpty && linkRows.isEmpty && !thread.readOnly && !thread.isArchived {
             ContentUnavailableView(
                 UIString.startConversation.text(language),
@@ -1551,21 +1580,40 @@ struct ContentView: View {
                             }
                             .id(bottomID)
                             .onGeometryChange(for: ConversationScrollMetrics?.self) { geometry in
-                                guard let bounds = geometry.bounds(of: .scrollView) else { return nil }
+                                guard let bounds = geometry.bounds(of: .scrollView), bounds.height > 0 else { return nil }
                                 let frame = geometry.frame(in: .scrollView)
-                                let contentY = geometry.frame(in: .named(contentSpace)).minY
                                 return ConversationScrollMetrics(
                                     distanceFromBottom: Int((frame.maxY - bounds.height).rounded()),
-                                    scrollOffset: Int((contentY - frame.minY).rounded()),
-                                    tailHeight: Int(geometry.size.height.rounded()),
+                                    scrollOffset: Int((geometry.frame(in: .named(contentSpace)).minY - frame.minY).rounded()),
+                                    tailHeight: Int(frame.height.rounded()),
+                                    position: position,
                                     latestTurnID: latestTurnID
                                 )
                             } action: { metrics in
-                                guard let metrics else { return }
-                                if isAtConversationBottom != metrics.isAtBottom {
-                                    isAtConversationBottom = metrics.isAtBottom
+                                guard let metrics, store.selectedThreadId == thread.id else { return }
+                                if scrollCoalescer.lastMetrics?.position.id != thread.id {
+                                    scrollCoalescer.reset()
                                 }
-                                if scrollCoalescer.updateMetrics(metrics) {
+                                let first = scrollCoalescer.lastMetrics == nil
+                                let follow = scrollCoalescer.updateMetrics(metrics)
+                                if first {
+                                    if let saved = scrollCoalescer.saved[thread.id],
+                                       !saved.isAtBottom || saved.position != position {
+                                        let offset = max(0, saved.scrollOffset)
+                                        let anchor = metrics.anchor(for: offset)
+                                        if metrics.scrollOffset != offset, !metrics.isAtBottom || anchor.y < 1 {
+                                            visibleEnd = nil
+                                            scrollCoalescer.schedule(proxy: proxy, targetID: contentSpace, restoreOffset: offset)
+                                            return
+                                        }
+                                    } else {
+                                        scrollCoalescer.schedule(proxy: proxy, targetID: bottomID)
+                                    }
+                                }
+                                guard !scrollCoalescer.restoring else { return }
+                                scrollCoalescer.saved[thread.id] = metrics
+                                visibleEnd = metrics.visibleEnd
+                                if follow {
                                     scrollCoalescer.schedule(proxy: proxy, targetID: bottomID, following: true)
                                 }
                             }
@@ -1574,16 +1622,18 @@ struct ContentView: View {
                         .padding(.top, 22)
                         .frame(maxWidth: 840)
                         .frame(maxWidth: .infinity, minHeight: viewport.size.height, alignment: .top)
+                        .id(contentSpace)
                         .coordinateSpace(name: contentSpace)
                     }
-                    .defaultScrollAnchor(.bottom)
-                    .onAppear {
-                        scrollCoalescer.reset()
-                        isAtConversationBottom = true
-                        scrollCoalescer.schedule(proxy: proxy, targetID: bottomID)
+                    .conversationScrollAnchor()
+                    .onDisappear {
+                        if scrollCoalescer.lastMetrics?.position.id == thread.id {
+                            scrollCoalescer.reset()
+                            visibleEnd = nil
+                        }
                     }
                     .overlay(alignment: .bottomTrailing) {
-                        if !isAtConversationBottom {
+                        if visibleEnd != position {
                             Button {
                                 withAnimation(.easeOut(duration: 0.2)) {
                                     proxy.scrollTo(bottomID, anchor: .bottom)
@@ -3865,7 +3915,9 @@ struct MarkdownTextView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: isSecondary ? 8 : 12) {
             ForEach(parseMarkdownBlocks(text)) { block in
-                if block.isCode {
+                if block.isCode && block.language.lowercased() == "mermaid" {
+                    MermaidPreview(block.content) { CodeBlockCard(language: block.language, code: block.content) }
+                } else if block.isCode {
                     CodeBlockCard(language: block.language, code: block.content)
                         .opacity(isSecondary ? 0.9 : 1)
                 } else {

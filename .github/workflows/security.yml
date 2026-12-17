@@ -65,4 +65,9 @@ jobs:
       - name: gitleaks
         run: |
           go install github.com/zricethezav/gitleaks/v8@v8.30.1
-          "$(go env GOPATH)/bin/gitleaks" detect --source . --redact --no-banner --exit-code 1
+          # Scan the full merge history without including unrelated open branches.
+          scope=()
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            scope=(--log-opts="--full-history HEAD")
+          fi
+          "$(go env GOPATH)/bin/gitleaks" detect --source . --redact --no-banner --exit-code 1 "${scope[@]}"

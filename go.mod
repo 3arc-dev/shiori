@@ -7,9 +7,9 @@ toolchain go1.27.5
 require (
 	github.com/skip2/go-qrcode v0.0.0-20200617195104-da1b6568686e
 	github.com/zricethezav/gitleaks/v8 v8.30.1
-	golang.org/x/sys v0.30.0
-	golang.org/x/term v0.29.0
-	mvdan.cc/sh/v3 v3.10.0
+	golang.org/x/sys v0.51.0
+	golang.org/x/term v0.49.0
+	mvdan.cc/sh/v3 v3.15.0
 )
 
 require (
@@ -75,7 +75,7 @@ require (
 	go4.org v0.0.0-20230225012048-214862532bf5 // indirect
 	golang.org/x/crypto v0.35.0 // indirect
 	golang.org/x/exp v0.0.0-20250218142911-aa4b98e5adaa // indirect
-	golang.org/x/sync v0.11.0 // indirect
+	golang.org/x/sync v0.25.0 // indirect
 	golang.org/x/text v0.22.0 // indirect
 	gopkg.in/ini.v1 v1.67.0 // indirect
 	gopkg.in/yaml.v3 v3.0.1 // indirect
