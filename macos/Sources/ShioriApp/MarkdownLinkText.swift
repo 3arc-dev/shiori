@@ -12,12 +12,13 @@ func markdownLinkTarget(_ url: URL, cwd: String) -> URL? {
 }
 
 struct MarkdownRichText: View {
+    @Environment(\.messageThreadLinks) private var threadLinks
     let content: String
     let cwd: String
     var isSecondary: Bool = false
 
     var body: some View {
-        let segments = markdownSegments(content)
+        let segments = markdownSegments(content, threadLinks: threadLinks)
         if let segments {
             if segments.count == 1, case .paragraphs(let paragraphs) = segments[0] {
                 MarkdownLinkText(paragraphs: paragraphs, cwd: cwd, isSecondary: isSecondary)
@@ -233,16 +234,20 @@ private func formattedMarkdownInline(
         location += length
         if let url = run.link {
             explicitRanges.append(range)
-            switch resolveMarkdownLink(url, cwd: cwd) {
-            case .web(let url):
+            if parseShioriThreadURL(url) != nil {
                 result.addAttribute(.link, value: url, range: range)
-            case .file(let target):
-                result.addAttribute(.link, value: target.url, range: range)
-                if let lineRange = target.lineRange {
-                    result.addAttribute(.shioriFileLineRange, value: lineRange, range: range)
+            } else {
+                switch resolveMarkdownLink(url, cwd: cwd) {
+                case .web(let url):
+                    result.addAttribute(.link, value: url, range: range)
+                case .file(let target):
+                    result.addAttribute(.link, value: target.url, range: range)
+                    if let lineRange = target.lineRange {
+                        result.addAttribute(.shioriFileLineRange, value: lineRange, range: range)
+                    }
+                case nil:
+                    break
                 }
-            case nil:
-                break
             }
         }
         guard let intent = run.inlinePresentationIntent else { continue }
@@ -553,6 +558,7 @@ extension EnvironmentValues {
 
 private struct LinkTextRepresentable: NSViewRepresentable {
     let text: NSAttributedString
+    @Environment(\.messageThreadLinks) private var threadLinks
     @Environment(\.openFileLinkPreview) private var openFileLinkPreview
 
     func makeNSView(context: Context) -> LinkTextView {
@@ -560,6 +566,7 @@ private struct LinkTextRepresentable: NSViewRepresentable {
     }
 
     func updateNSView(_ view: LinkTextView, context: Context) {
+        view.threadLinks = threadLinks
         view.openFileLinkPreview = openFileLinkPreview
         view.applyAttributedText(text)
     }
@@ -659,6 +666,7 @@ final class LinkTextView: NSTextView {
         measurement.size(text, proposedWidth: proposedWidth)
     }
     var openFileLinkPreview: (@MainActor (FilePreviewTarget) -> Void)?
+    var threadLinks = MessageThreadLinks([]) { _ in }
     var openExternalURL: (URL) -> Void = { NSWorkspace.shared.open($0) }
     var revealFileInFinder: (URL) -> Void = { NSWorkspace.shared.activateFileViewerSelecting([$0]) }
     var commandClickOverrideForTesting: Bool?
@@ -924,7 +932,7 @@ final class LinkTextView: NSTextView {
 
     private func updateHover(at point: NSPoint) {
         guard preview?.isShown != true || preview?.behavior == .applicationDefined,
-              let target = link(at: point) else {
+              let target = link(at: point), parseShioriThreadURL(target.url) == nil else {
             cancelHover()
             return
         }
@@ -1001,6 +1009,10 @@ final class LinkTextView: NSTextView {
         guard let url = link as? URL, let rect = linkRect(at: charIndex) else { return }
         cancelHover()
         preview?.close()
+        if parseShioriThreadURL(url) != nil {
+            _ = threadLinks.open(url)
+            return
+        }
         guard url.isFileURL else {
             openExternalURL(url)
             return
@@ -1055,7 +1067,7 @@ final class LinkTextView: NSTextView {
                 break
             }
             addItem(UIString.showFinder.text(language), action: #selector(revealLink(_:)))
-        } else {
+        } else if parseShioriThreadURL(url) == nil {
             addItem(UIString.openBrowser.text(language), action: #selector(openLink(_:)))
         }
         addItem(UIString.copyLink.text(language), action: #selector(copyMarkdownLink(_:)))

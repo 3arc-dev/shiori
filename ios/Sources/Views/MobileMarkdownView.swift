@@ -3,6 +3,7 @@ import SwiftUI
 import UIKit
 
 struct MobileMarkdownView: View {
+    @Environment(\.messageThreadLinks) private var threadLinks
     let content: String
     let cwd: String
     let onFileLink: (FileLinkTarget) -> Void
@@ -14,7 +15,7 @@ struct MobileMarkdownView: View {
                     MermaidPreview(block.content) { code(block) }
                 } else if block.isCode {
                     code(block)
-                } else if let segments = markdownSegments(block.content) {
+                } else if let segments = markdownSegments(block.content, threadLinks: threadLinks) {
                     ForEach(Array(segments.enumerated()), id: \.offset) { _, segment in
                         switch segment {
                         case .paragraphs(let paragraphs):
@@ -35,6 +36,7 @@ struct MobileMarkdownView: View {
             Button("Copy Reply", systemImage: "doc.on.doc") { UIPasteboard.general.string = content }
         }
         .environment(\.openURL, OpenURLAction { url in
+            if threadLinks.open(url) { return .handled }
             switch resolveMarkdownLink(url, cwd: cwd) {
             case .web(let destination): return .systemAction(destination)
             case .file(let target): onFileLink(target); return .handled

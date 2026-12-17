@@ -253,6 +253,9 @@ struct ThreadConversationView: View {
                 .padding()
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .coordinateSpace(name: contentSpace)
+                .environment(\.messageThreadLinks, MessageThreadLinks(store.threads) { id in
+                    Task { await store.select(id) }
+                })
             }
             .onAppear {
                 scrollTracker.reset()
@@ -299,6 +302,7 @@ struct ThreadConversationView: View {
 }
 
 private struct MobileTurnCardView: View {
+    @Environment(\.messageThreadLinks) private var threadLinks
     let turn: MobileTurn
     let cwd: String
     let provider: ProviderKind
@@ -318,7 +322,8 @@ private struct MobileTurnCardView: View {
         VStack(alignment: .leading, spacing: 10) {
             VStack(alignment: .leading, spacing: 4) {
                 if !turn.prompt.isEmpty {
-                    Text(verbatim: turn.prompt)
+                    Text(threadLinks.prompt(turn.prompt))
+                        .environment(\.openURL, OpenURLAction { threadLinks.open($0) ? .handled : .discarded })
                         .textSelection(.enabled)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }

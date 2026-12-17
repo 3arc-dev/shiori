@@ -1624,6 +1624,9 @@ struct ContentView: View {
                         .frame(maxWidth: .infinity, minHeight: viewport.size.height, alignment: .top)
                         .id(contentSpace)
                         .coordinateSpace(name: contentSpace)
+                        .environment(\.messageThreadLinks, MessageThreadLinks(store.threads) { id in
+                            store.selectThread(id, focusPrompt: false)
+                        })
                     }
                     .conversationScrollAnchor()
                     .onDisappear {
@@ -3363,6 +3366,7 @@ private struct SubsessionResultCard: View {
 }
 
 struct TurnCardView: View {
+    @Environment(\.messageThreadLinks) private var threadLinks
     @AppStorage(UILanguage.defaultsKey) private var languageRaw = UILanguage.system.rawValue
     private var uiLanguage: UILanguage { UILanguage(rawValue: languageRaw) ?? .system }
 
@@ -3401,7 +3405,8 @@ struct TurnCardView: View {
                     VStack(alignment: .leading, spacing: 7) {
                         if !turn.prompt.isEmpty {
                             let isLong = isLongPrompt(turn.prompt)
-                            Text(turn.prompt)
+                            Text(threadLinks.prompt(turn.prompt))
+                                .environment(\.openURL, OpenURLAction { threadLinks.open($0) ? .handled : .discarded })
                                 .shioriFont(.body, lineSpacing: 3)
                                 .textSelection(.enabled)
                                 .lineLimit(isLong && !isPromptExpanded ? 6 : nil)
