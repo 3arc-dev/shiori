@@ -6,7 +6,9 @@ public struct MermaidPreview<Source: View>: View {
     let source: Source
     @State private var preview: Image?
     @State private var expanded = false
+    #if os(iOS)
     @State private var showingDiagram = false
+    #endif
 
     public init(_ code: String, @ViewBuilder source: () -> Source) {
         self.code = code
@@ -17,7 +19,11 @@ public struct MermaidPreview<Source: View>: View {
         VStack(alignment: .leading) {
             if let preview {
                 Button {
+                    #if os(macOS)
+                    DiagramWindow.open(image: preview)
+                    #else
                     showingDiagram = true
+                    #endif
                 } label: {
                     preview.resizable().scaledToFit()
                         .frame(maxWidth: .infinity, maxHeight: 800)
@@ -31,9 +37,11 @@ public struct MermaidPreview<Source: View>: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Enlarge Mermaid diagram")
+                #if os(iOS)
                 .sheet(isPresented: $showingDiagram) {
                     DiagramViewer(image: preview)
                 }
+                #endif
                 DisclosureGroup("Mermaid source", isExpanded: $expanded) { source }
             } else {
                 source
@@ -87,9 +95,27 @@ public struct MermaidPreview<Source: View>: View {
     }
 }
 
+#if os(macOS)
+@MainActor
+enum DiagramWindow {
+    @discardableResult
+    static func open(image: Image) -> NSWindow {
+        let window = NSWindow(contentViewController: NSHostingController(rootView: DiagramViewer(image: image)))
+        window.title = "Mermaid Diagram"
+        window.isReleasedWhenClosed = false
+        window.setContentSize(NSSize(width: 960, height: 720))
+        window.center()
+        window.makeKeyAndOrderFront(nil)
+        return window
+    }
+}
+#endif
+
 private struct DiagramViewer: View {
     let image: Image
+    #if os(iOS)
     @Environment(\.dismiss) private var dismiss
+    #endif
     @State private var zoom: CGFloat = 1.5
 
     var body: some View {
@@ -101,8 +127,10 @@ private struct DiagramViewer: View {
                 Button("Zoom in", systemImage: "plus.magnifyingglass") { zoom = min(4, zoom + 0.5) }
                     .disabled(zoom >= 4)
                 Spacer()
+                #if os(iOS)
                 Button("Done") { dismiss() }
                     .keyboardShortcut(.cancelAction)
+                #endif
             }
             .labelStyle(.iconOnly)
             .padding()

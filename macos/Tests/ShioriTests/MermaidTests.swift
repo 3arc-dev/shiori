@@ -3,6 +3,25 @@ import XCTest
 @testable import ShioriShared
 
 final class MermaidTests: XCTestCase {
+    @MainActor func testDiagramOpensInMovableWindow() async throws {
+        weak var opened: NSWindow?
+        autoreleasepool {
+            opened = DiagramWindow.open(image: Image(systemName: "square"))
+        }
+        await Task.yield()
+        let window = try XCTUnwrap(opened)
+        defer { window.close() }
+        XCTAssertTrue(window.isVisible)
+        XCTAssertTrue(window.isMovable)
+        XCTAssertTrue(window.styleMask.contains([.titled, .resizable, .closable]))
+        let original = window.frame
+        window.setFrame(original.insetBy(dx: 24, dy: 24), display: true)
+        XCTAssertNotEqual(window.frame.origin, original.origin)
+        XCTAssertLessThan(window.frame.width, original.width)
+        XCTAssertNil(window.sheetParent)
+        XCTAssertFalse(NSApp.modalWindow === window)
+    }
+
     @MainActor func testFlowchart() async throws {
         let image = try await MermaidPreview<EmptyView>.render("""
         flowchart TD
