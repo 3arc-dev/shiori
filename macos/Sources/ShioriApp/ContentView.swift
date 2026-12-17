@@ -188,11 +188,6 @@ struct ContentView: View {
     @State private var isCompactForFilePreview = false
     @State private var visibleEnd: ThreadReadPosition?
     @State private var scrollCoalescer = ScrollToBottomCoalescer()
-    @State private var promptCursorUTF16: Int = 0
-    @State private var pendingPromptCursorUTF16: Int? = nil
-    @State private var promptHistory: (threadID: String, index: Int, text: String, draftCursor: Int)?
-    @State private var skillCompletionIndex: Int = 0
-    @State private var dismissedSkillRange: NSRange? = nil
 
     private var language: UILanguage { UILanguage(rawValue: languageRaw) ?? .system }
 
@@ -307,10 +302,6 @@ struct ContentView: View {
         }
         .onChange(of: store.selectedThreadId) { _, newId in
             previewedFile = nil
-            promptHistory = nil
-            dismissedSkillRange = nil
-            skillCompletionIndex = 0
-            pendingPromptCursorUTF16 = nil
             if store.archivedThreads.contains(where: { $0.id == newId }) {
                 showArchivedSection = true
             }
@@ -2132,15 +2123,6 @@ struct ContentView: View {
             catalog: store.modelCatalog
         )
 
-        let recalledPrompt = promptHistory?.threadID == thread.id ? promptHistory?.text : nil
-        let displayedPrompt = recalledPrompt ?? store.draftPrompt
-        let rawSkillMatch: SkillTriggerMatch? = (recalledPrompt != nil || store.isSending || store.selectedThreadId != thread.id)
-            ? nil
-            : detectSkillTrigger(in: store.draftPrompt, cursorUTF16: promptCursorUTF16, provider: activeProvider)
-        let activeSkillMatch: SkillTriggerMatch? = (rawSkillMatch?.range == dismissedSkillRange) ? nil : rawSkillMatch
-        let matchedSkills: [SkillOption] = activeSkillMatch.map { filterSkillOptions(store.availableSkills, query: $0.query) } ?? []
-        let selectedSkillIndex = matchedSkills.isEmpty ? 0 : max(0, min(skillCompletionIndex, matchedSkills.count - 1))
-
         return VStack(alignment: .leading, spacing: 10) {
             PermissionRequestsView(thread: thread, store: store)
             permissionWarning(permissionMode)
@@ -2297,6 +2279,57 @@ struct ContentView: View {
                 QuotaWarningLabel(remaining: lowQuota)
             }
 
+            PromptComposer(
+                store: store, thread: thread, language: language,
+                activeProvider: activeProvider, lowQuota: lowQuota, permissionMode: permissionMode
+            )
+            .id(thread.id)
+        }
+        .padding(.horizontal, 24)
+        .padding(.vertical, 12)
+        .frame(maxWidth: 840)
+        .frame(maxWidth: .infinity)
+        .background(Color(nsColor: .windowBackgroundColor))
+    }
+
+    private func relativeTimeString(_ iso: String) -> String {
+        guard let date = parseISO8601Date(iso) else { return "" }
+        let elapsed = Date().timeIntervalSince(date)
+        if elapsed < 60 { return UIString.now.text(language) }
+        if elapsed < 3600 { return String(format: UIString.minutesAgo.text(language), Int64(elapsed / 60)) }
+        if elapsed < 86400 { return String(format: UIString.hoursAgo.text(language), Int64(elapsed / 3600)) }
+        return String(format: UIString.daysAgo.text(language), Int64(elapsed / 86400))
+    }
+}
+
+// Keep draft and cursor observation local so typing doesn't rebuild the conversation or model controls.
+private struct PromptComposer: View {
+    let store: AppStore
+    let thread: ThreadItem
+    let language: UILanguage
+    let activeProvider: ProviderKind
+    let lowQuota: Double?
+    let permissionMode: PermissionMode
+
+    @State private var promptCursorUTF16: Int = 0
+    @State private var pendingPromptCursorUTF16: Int? = nil
+    @State private var promptHistory: (threadID: String, index: Int, text: String, draftCursor: Int)?
+    @State private var skillCompletionIndex: Int = 0
+    @State private var dismissedSkillRange: NSRange? = nil
+
+    var body: some View {
+        let isInitialDraft = thread.turns.isEmpty
+        let canEditOptions = !thread.status.isActive && !store.isSending
+        let recalledPrompt = promptHistory?.threadID == thread.id ? promptHistory?.text : nil
+        let displayedPrompt = recalledPrompt ?? store.draftPrompt
+        let rawSkillMatch: SkillTriggerMatch? = (recalledPrompt != nil || store.isSending || store.selectedThreadId != thread.id)
+            ? nil
+            : detectSkillTrigger(in: store.draftPrompt, cursorUTF16: promptCursorUTF16, provider: activeProvider)
+        let activeSkillMatch: SkillTriggerMatch? = (rawSkillMatch?.range == dismissedSkillRange) ? nil : rawSkillMatch
+        let matchedSkills: [SkillOption] = activeSkillMatch.map { filterSkillOptions(store.availableSkills, query: $0.query) } ?? []
+        let selectedSkillIndex = matchedSkills.isEmpty ? 0 : max(0, min(skillCompletionIndex, matchedSkills.count - 1))
+
+        return VStack(alignment: .leading, spacing: 10) {
             VStack(alignment: .leading, spacing: 0) {
                 if !store.draftAttachments.isEmpty {
                     PromptAttachmentsView(attachments: store.draftAttachments) { index in
@@ -2361,7 +2394,6 @@ struct ContentView: View {
                         onError: { store.alertMessage = $0 },
                         onSubmit: { sendPrompt(in: thread) }
                     )
-                    .id(thread.id)
                     .frame(minHeight: 64, idealHeight: 76, maxHeight: 88)
                 }
 
@@ -2484,11 +2516,6 @@ struct ContentView: View {
                 .foregroundStyle(.secondary)
             }
         }
-        .padding(.horizontal, 24)
-        .padding(.vertical, 12)
-        .frame(maxWidth: 840)
-        .frame(maxWidth: .infinity)
-        .background(Color(nsColor: .windowBackgroundColor))
     }
 
     private func recallPrompt(in thread: ThreadItem, older: Bool, cursor: Int) -> Bool {
@@ -2587,15 +2614,6 @@ struct ContentView: View {
         } catch {
             store.alertMessage = error.localizedDescription
         }
-    }
-
-    private func relativeTimeString(_ iso: String) -> String {
-        guard let date = parseISO8601Date(iso) else { return "" }
-        let elapsed = Date().timeIntervalSince(date)
-        if elapsed < 60 { return UIString.now.text(language) }
-        if elapsed < 3600 { return String(format: UIString.minutesAgo.text(language), Int64(elapsed / 60)) }
-        if elapsed < 86400 { return String(format: UIString.hoursAgo.text(language), Int64(elapsed / 3600)) }
-        return String(format: UIString.daysAgo.text(language), Int64(elapsed / 86400))
     }
 }
 
