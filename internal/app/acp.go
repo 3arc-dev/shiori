@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -1466,10 +1467,7 @@ func (t *acpTurn) answer(answer permissionAnswer) error {
 }
 
 func (t *acpTurn) decide(id string, pending permissionRequest, decision string) {
-	event := make(domain.Event, len(pending.event)+1)
-	for key, value := range pending.event {
-		event[key] = value
-	}
+	event := maps.Clone(pending.event)
 	event["decision"] = decision
 	manualDecision(event, decision)
 	t.add("permission:"+id, event)

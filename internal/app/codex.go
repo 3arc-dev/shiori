@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -1111,10 +1112,7 @@ func (t *codexTurn) respondPermission(id json.RawMessage, method, decision strin
 }
 
 func (t *codexTurn) decide(id string, pending permissionRequest, decision string) {
-	event := make(domain.Event, len(pending.event)+1)
-	for k, v := range pending.event {
-		event[k] = v
-	}
+	event := maps.Clone(pending.event)
 	event["decision"] = decision
 	manualDecision(event, decision)
 	t.add("permission:"+id, event)
