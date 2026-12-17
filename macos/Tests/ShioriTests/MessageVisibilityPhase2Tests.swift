@@ -6,6 +6,25 @@ import XCTest
 
 @MainActor
 final class MessageVisibilityPhase2Tests: XCTestCase {
+    func testMessageThreadLinkSelectsThreadInConversation() throws {
+        let source = ThreadItem(
+            id: "source", title: "Source", provider: .codex, cwd: "/tmp", createdAt: "", updatedAt: "", status: .idle,
+            turns: [TurnItem(id: "turn", prompt: "Question", sentAt: "", events: [
+                AgentEventItem(type: "text", text: "#7b\n\n```\n#7b\n```"),
+            ], status: "completed")]
+        )
+        let target = ThreadItem(id: "7b123-full", shortId: "7b", title: "Target", provider: .codex,
+                                cwd: "/tmp", createdAt: "", updatedAt: "", status: .idle)
+        let store = makeTestStore(thread: source)
+        store.threads.append(target)
+        let (window, hosting) = makeHostedWindow(rootView: ContentView(store: store))
+        defer { window.close() }
+        let link = try XCTUnwrap(allDescendants(of: LinkTextView.self, in: hosting).first)
+        let url = try XCTUnwrap(link.textStorage?.attribute(.link, at: 0, effectiveRange: nil) as? URL)
+        link.clicked(onLink: url, at: 0)
+        XCTAssertEqual(store.selectedThreadId, target.id)
+    }
+
     func testRepeatedMarkdownUpdatesSkippedUnchangedTextAfterFontSubstitution() throws {
         final class Edits: NSObject, NSTextStorageDelegate {
             var replacements = 0

@@ -1,4 +1,67 @@
-import Foundation
+import SwiftUI
+
+public struct MessageThreadLinks: Sendable {
+    private let ids: [String: String]
+    private let select: @MainActor @Sendable (String) -> Void
+
+    public init(_ threads: [ThreadItem], select: @escaping @MainActor @Sendable (String) -> Void) {
+        let grouped = Dictionary(grouping: threads) { $0.displayShortId.lowercased() }
+        ids = grouped.compactMapValues { $0.count == 1 ? $0.first?.id : nil }
+        self.select = select
+    }
+
+    @MainActor public func open(_ url: URL) -> Bool {
+        guard let id = parseShioriThreadURL(url), ids.values.contains(id) else { return false }
+        select(id)
+        return true
+    }
+
+    // Only match standalone references. Allow adjacent Japanese text, but exclude URL fragments.
+    private static let pattern = try! NSRegularExpression(
+        pattern: #"(?<![A-Za-z0-9_#/\\])#([A-Za-z0-9]{2,})(?![A-Za-z0-9_-])"#
+    )
+
+    // Prompts retain their literal Markdown, so only decorate source ranges belonging to prose.
+    public func prompt(_ source: String) -> AttributedString {
+        var result = AttributedString(source)
+        guard !ids.isEmpty, source.contains("#"),
+              let parsed = try? AttributedString(markdown: source, options: .init(appliesSourcePositionAttributes: true))
+        else { return result }
+        for run in parsed.runs {
+            guard run.link == nil, run.inlinePresentationIntent?.contains(.code) != true,
+                  run.presentationIntent?.components.contains(where: {
+                      if case .codeBlock = $0.kind { return true }
+                      return false
+                  }) != true,
+                  let position = run.markdownSourcePosition, let range = Range<String.Index>(position, in: source) else { continue }
+            decorate(&result, source: source, range: NSRange(range, in: source))
+        }
+        return result
+    }
+
+    func markdown(_ text: AttributedString) -> AttributedString {
+        guard !ids.isEmpty, text.characters.contains("#") else { return text }
+        var result = text
+        let source = String(text.characters)
+        for run in text.runs where run.link == nil && run.inlinePresentationIntent?.contains(.code) != true {
+            decorate(&result, source: source, range: NSRange(run.range, in: text))
+        }
+        return result
+    }
+
+    private func decorate(_ text: inout AttributedString, source: String, range: NSRange) {
+        for match in Self.pattern.matches(in: source, options: .withTransparentBounds, range: range) {
+            guard let key = Range(match.range(at: 1), in: source),
+                  let id = ids[source[key].lowercased()],
+                  let span = Range(match.range, in: text) else { continue }
+            text[span].link = URL(string: "shiori://thread/\(id)")
+        }
+    }
+}
+
+extension EnvironmentValues {
+    @Entry public var messageThreadLinks = MessageThreadLinks([]) { _ in }
+}
 
 public struct MarkdownParagraph: Equatable {
     public enum Style: Equatable {
@@ -43,7 +106,7 @@ private func stripTaskListPrefix(_ text: AttributedString) -> (checked: Bool, st
     return (checked, AttributedString(text[prefixEnd...]))
 }
 
-public func markdownSegments(_ content: String) -> [MarkdownSegment]? {
+public func markdownSegments(_ content: String, threadLinks: MessageThreadLinks? = nil) -> [MarkdownSegment]? {
     guard let attributed = try? AttributedString(markdown: content), !attributed.characters.isEmpty else { return nil }
     var segments: [MarkdownSegment] = []
     var currentParagraphs: [MarkdownParagraph] = []
@@ -86,6 +149,7 @@ public func markdownSegments(_ content: String) -> [MarkdownSegment]? {
     for (intent, range) in attributed.runs[\.presentationIntent] {
         guard let components = intent?.components, let component = components.first else { return nil }
         var slice = AttributedString(attributed[range])
+        if let threadLinks { slice = threadLinks.markdown(slice) }
 
         if case .tableCell(let columnIndex) = component.kind {
             guard let tableComp = components.first(where: {
