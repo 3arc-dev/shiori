@@ -26,7 +26,7 @@ func TestInvalidApprovalRulesDisableTheWholeAllowlist(t *testing.T) {
 	root := t.TempDir()
 	writeApprovalRules(t, root, `{"autoApprove":{"mcp":[{"server":"shiori","tool":"read_session"}],"commands":["cat xxxx","cat)|.*(?:grep"]}}`)
 	rules, err := loadApprovalRules(root)
-	if err == nil || len(rules.commands) != 0 || len(rules.mcp) != 0 {
+	if err == nil || rules.hasShell || len(rules.mcp) != 0 {
 		t.Fatalf("malformed pattern was accepted: %+v, %v", rules, err)
 	}
 }

@@ -320,6 +320,16 @@ func TestUnifiedRulesMigrationAndConflict(t *testing.T) {
 	if _, e := methods["autoApproval.set"](t.Context(), args); e == nil {
 		t.Fatal("accepted stale update")
 	}
+	add := methods["approvalSettings.addExactCommands"]
+	if _, e := add(t.Context(), json.RawMessage(`{"commands":["git  \"log\"","git log"]}`)); e != nil {
+		t.Fatal(e)
+	}
+	if _, e := add(t.Context(), json.RawMessage(`{"commands":["pwd","pwd && whoami"]}`)); e == nil {
+		t.Fatal("accepted a compound command as one exact rule")
+	}
+	if got := read().Patterns; !slices.Equal(got, append(next, "shell git log")) {
+		t.Fatalf("expected one normalized rule and no partial save: %v", got)
+	}
 	for _, name := range []string{"autoApproval.history", "autoApproval.matches"} {
 		if methods[name] == nil || (&commandLine{store: store}).remoteMutationMethods(nil, methods)[name] != nil {
 			t.Fatal(name)

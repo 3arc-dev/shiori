@@ -1096,7 +1096,8 @@ func (t *acpTurn) permission(m acpMessage, inCurrentPrompt bool) error {
 	if input == nil && t.toolCalls[reference] != nil {
 		input = t.toolCalls[reference].rawInput
 	}
-	secret := approvalSecret(title, input, unwrapApprovalShell(command), shellOperations(command))
+	shell := parseApprovalShell(command)
+	secret := shell.secret(title, input)
 	var ops []string
 	var lines []int
 	var allowed bool
@@ -1104,9 +1105,9 @@ func (t *acpTurn) permission(m acpMessage, inCurrentPrompt bool) error {
 		markSecret(event)
 		isShellApproval = false
 	} else if isShellApproval {
-		ops = shellOperations(command)
+		ops = shell.operations()
 		if inCurrentPrompt && t.approvalCwdMatches(tool) {
-			lines, allowed = t.owner.staticLines(command, t.approvals)
+			lines, allowed = t.owner.staticLines(shell, t.approvals)
 		}
 	} else if rules, ok := t.owner.currentRules(t.approvals); ok {
 		if server, name, ok := acpMCPName(tool, str(m.Params["title"]), rules); ok {
@@ -1143,7 +1144,7 @@ func (t *acpTurn) permission(m acpMessage, inCurrentPrompt bool) error {
 	}
 	if inCurrentPrompt && isShellApproval {
 		event["command"] = command
-		if candidates := approvalCommandCandidates(command); len(candidates) > 0 {
+		if candidates := shell.candidates(); len(candidates) > 0 {
 			event["commandCandidates"] = candidates
 		}
 	}

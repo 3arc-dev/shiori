@@ -60,9 +60,9 @@ func hookEvent(owner *approvalOwner, h hookInput) domain.Event {
 	sameDir := h.Cwd == owner.started.Run.Cwd
 	if h.Name == "Bash" {
 		command := str(h.Input["command"])
-
-		ops = shellOperations(command)
-		if approvalSecret(command, unwrapApprovalShell(command)) {
+		shell := parseApprovalShell(command)
+		ops = shell.operations()
+		if shell.secret() {
 			markSecret(event)
 			return event
 		}
@@ -75,7 +75,8 @@ func hookEvent(owner *approvalOwner, h hookInput) domain.Event {
 		}
 		if sameDir {
 			event["command"] = command
-			lines, allowed = owner.staticLines(command, approvalRules{})
+			event["commandCandidates"] = shell.candidates()
+			lines, allowed = owner.staticLines(shell, approvalRules{})
 		}
 	} else if rules, ok := owner.currentRules(approvalRules{}); ok && sameDir {
 		lines, allowed = rules.toolMatch(op)

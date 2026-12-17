@@ -92,3 +92,20 @@ func TestApprovalMatches(t *testing.T) {
 		t.Fatal("accepted invalid RE2")
 	}
 }
+
+func TestNormalizeHistoricalShellOperations(t *testing.T) {
+	old := []string{`shell git "status"`, `shell cat "src/a.go"`}
+	thread := domain.Thread{Turns: []domain.Turn{{Events: []domain.Event{
+		historyPermission("original", "manual", "allowed", old...),
+		historyPermission("denied", "manual", "denied", "shell git status", "shell cat src/b.go"),
+		historyPermission("dynamic", "manual", "allowed", "shell git status", "shell cat $HOME"),
+	}}}}
+	entries := ApprovalHistory(thread)
+	if !slices.Equal(entries[0].Operations, []string{"shell git status", "shell cat src/a.go"}) || old[0] != `shell git "status"` || len(entries[2].Suggestions) != 0 {
+		t.Fatalf("unexpected history: %+v", entries)
+	}
+	matched, denied, err := ApprovalMatches(thread, entries[0].Suggestions)
+	if err != nil || !slices.Equal(matched, []string{"original", "denied"}) || !slices.Equal(denied, []string{"denied"}) {
+		t.Fatalf("matches %v, denied %v, error %v", matched, denied, err)
+	}
+}

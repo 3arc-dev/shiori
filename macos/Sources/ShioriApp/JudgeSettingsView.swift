@@ -326,6 +326,7 @@ struct JudgeSettingsView: View {
                 .font(.caption).foregroundStyle(.secondary)
             Text(verbatim: """
                 shell git status
+                shell cat 'meeting notes[.]txt'
                 mcp shiori read_session [{]"session":"#[0-9]+"[}]
                 tool Read [{]"file_path":"/docs/[a-zA-Z0-9_-]+[.]md"[}]
                 """)

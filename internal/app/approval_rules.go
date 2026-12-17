@@ -31,7 +31,7 @@ type approvalRules struct {
 	kinds      []string
 	exclusions []string
 	mcp        map[MCPApprovalRule]bool
-	commands   []*regexp.Regexp
+	hasShell   bool
 }
 
 func loadApprovalRules(root string) (approvalRules, error) {
@@ -77,6 +77,9 @@ func (s ApprovalSettings) UnifiedPatterns() []string {
 		out = append(out, "shell "+pattern)
 	}
 	for _, cmd := range s.ExactCommands {
+		if normalized, ok := NormalizeApprovalCommand(cmd); ok {
+			cmd = normalized
+		}
 		out = append(out, "shell "+regexp.QuoteMeta(cmd))
 	}
 	for _, m := range s.MCP {
@@ -126,7 +129,7 @@ func (s ApprovalSettings) compile() (approvalRules, error) {
 			return approvalRules{}, fmt.Errorf("Invalid approval expression on line %d", i+1)
 		}
 		if kind == "shell" {
-			rules.commands = append(rules.commands, re)
+			rules.hasShell = true
 		} else if kind == "mcp" {
 			// ACP may join names with underscores. Retain literal boundaries
 			// from the pattern only as parsing hints, never as an allowlist.
@@ -167,36 +170,26 @@ func (r approvalRules) match(operations []string) ([]int, bool) {
 	return lines, len(operations) > 0
 }
 
-// Match both the submitted script and each pipeline/conditional component.
-// An anchored exclusion must still win inside a compound command.
-func excludedCommand(patterns []string, command, cwd string, dirs []string) bool {
+// Exclusions apply to both spellings, with or without the operation prefix.
+func (s approvalShell) excluded(patterns []string, cwd string, dirs []string) bool {
 	if len(patterns) == 0 {
 		return false
 	}
-	values := append([]string{command, unwrapApprovalShell(command), cwd}, dirs...)
-	values = append(values, approvalCommandCandidates(command)...)
-	for _, p := range patterns {
-		re, err := regexp.Compile(p)
-		if err != nil {
-			return true
-		}
-		for _, value := range values {
-			if value != "" && re.MatchString(value) {
-				return true
-			}
-		}
+	values := append([]string{s.raw, s.display, cwd}, dirs...)
+	for _, call := range s.calls {
+		values = append(values, call.raw, call.normalized, "shell "+call.raw, "shell "+call.normalized)
 	}
-	return false
+	return excludedOperations(patterns, values)
 }
 
-func (o *approvalOwner) staticLines(command string, rules approvalRules) ([]int, bool) {
+func (o *approvalOwner) staticLines(shell approvalShell, rules approvalRules) ([]int, bool) {
 	if o == nil {
-		if approvalSecret(command) || !matchesApprovalCommand(command, rules.commands) {
+		if shell.secret() || shell.excluded(rules.exclusions, "", nil) {
 			return nil, false
 		}
-		return rules.match(shellOperations(command))
+		return rules.match(shell.operations())
 	}
-	r, _, err := o.engine.current(o.request(command, true))
+	r, _, err := o.engine.current(o.request(shell.raw, true))
 	if err != nil {
 		return nil, false
 	}
@@ -209,12 +202,12 @@ func (o *approvalOwner) staticLines(command string, rules approvalRules) ([]int,
 	if err != nil {
 		return nil, false
 	}
-	if _, stop := sessionChecks(r, settings); stop.Reason != "" {
+	if _, stop := shell.checks(r, settings); stop.Reason != "" {
 		return nil, false
 	}
 	fresh, err := r.Static.withProject(r.Settings, r.ProjectID).compile()
 	if err != nil {
 		return nil, false
 	}
-	return fresh.match(shellOperations(command))
+	return fresh.match(shell.operations())
 }
