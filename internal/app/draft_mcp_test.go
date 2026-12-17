@@ -131,7 +131,14 @@ func TestReadSessionMCPInReadOnlyMode(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := store.Update(func(tx *state.Tx) error {
-		events := []state.Event{{ID: "text-1", Value: domain.Event{"type": "text", "text": "I checked the logs and identified the cause."}}}
+		allowed := historyPermission("p1", "manual", "allowed", "shell cat example.txt")
+		secret := historyPermission("p2", "secret", "allowed", "shell echo private-value")
+		allowed["options"], allowed["decision"] = []any{}, "allow_once"
+		secret["options"], secret["decision"] = []any{}, "allow_once"
+		events := []state.Event{
+			{ID: "text-1", Value: domain.Event{"type": "text", "text": "I checked the logs and identified the cause."}},
+			{ID: "p1", Value: allowed}, {ID: "p2", Value: secret},
+		}
 		return tx.SaveOutput(target.ID, targetStarted.Run.ID, events, nil, &state.End{TurnID: targetStarted.Run.TurnID, Status: "completed"}, time.Now())
 	}); err != nil {
 		t.Fatal(err)
@@ -175,14 +182,17 @@ func TestReadSessionMCPInReadOnlyMode(t *testing.T) {
 		fmt.Sprintf(`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"read_session","arguments":{"session":"#%s"}}}`, targetShort),
 		`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"create_draft","arguments":{"prompt":"should fail"}}}`,
 		`{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"read_session","arguments":{"session":"zzzz"}}}`,
+		fmt.Sprintf(`{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"read_session","arguments":{"session":"#%s","approvals":true}}}`, targetShort),
+		`{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"read_session","arguments":{"session":"zzzz","approvals":"true"}}}`,
+		`{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"read_session","arguments":{"session":"zzzz","approvals":true,"patterns":[".*"]}}}`,
 	}, "\n")
 	var responses bytes.Buffer
 	if err := ServeDraftMCP(context.Background(), []string{root, caller.ID, callerStarted.Run.ID}, strings.NewReader(requests), &responses); err != nil {
 		t.Fatal(err)
 	}
 	lines := strings.Split(strings.TrimSpace(responses.String()), "\n")
-	if len(lines) != 4 {
-		t.Fatalf("expected 4 responses, got %d: %s", len(lines), &responses)
+	if len(lines) != 7 {
+		t.Fatalf("expected 7 responses, got %d: %s", len(lines), &responses)
 	}
 	if strings.Contains(lines[0], `"name":"create_draft"`) || !strings.Contains(lines[0], `"name":"read_session"`) {
 		t.Fatalf("read-only mode should expose only read_session: %s", lines[0])
@@ -198,6 +208,16 @@ func TestReadSessionMCPInReadOnlyMode(t *testing.T) {
 	}
 	if !strings.Contains(lines[3], `"isError":true`) || !strings.Contains(lines[3], "Session not found") {
 		t.Fatalf("missing session should return error: %s", lines[3])
+	}
+	if !strings.Contains(lines[0], `"approvals"`) || strings.Contains(lines[1], "example.txt") ||
+		!strings.Contains(lines[4], "shell cat example.txt") || !strings.Contains(lines[4], "suggestions") ||
+		strings.Contains(lines[4], "private-value") || strings.Contains(lines[4], "Investigate the cause") {
+		t.Fatalf("unexpected approval history: %s", lines[4])
+	}
+	for _, line := range lines[5:] {
+		if !strings.Contains(line, `"code":-32602`) {
+			t.Fatalf("expected invalid arguments: %s", line)
+		}
 	}
 }
 

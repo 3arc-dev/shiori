@@ -9,9 +9,22 @@ private actor JudgeTransport: RPCTransport {
         let request = try JSONDecoder().decode([String: JudgeJSON].self, from: requestBody)
         requests.append(request)
         let id = request["id"] ?? .number(0)
-        let result: JudgeJSON = request["method"] == .string("autoApproval.test")
-            ? .object(["allow": .bool(false), "summary": .string("Review"), "reason": .string("excluded"), "durationMs": .number(8)])
-            : .object(["settings": .object([:]), "keyConfigured": .bool(true)])
+        let result: JudgeJSON
+        switch request["method"] {
+        case .string("autoApproval.test"):
+            result = .object(["allow": .bool(false), "summary": .string("Review"), "reason": .string("excluded"), "durationMs": .number(8)])
+        case .string("autoApproval.history"):
+            result = .object(["entries": .array([.object([
+                "id": .string("e1"), "title": .string("git status"), "source": .string("manual"),
+                "operations": .array([.string("shell git status")]), "outcome": .string("denied"),
+                "ruleLines": .array([.number(2)]), "reason": .string("excluded"),
+                "suggestions": .array([.string("shell git status")]),
+            ])])])
+        case .string("autoApproval.matches"):
+            result = .object(["matchedIds": .array([.string("e1")]), "deniedIds": .array([.string("e1")])])
+        default:
+            result = .object(["settings": .object([:]), "keyConfigured": .bool(true)])
+        }
         return try JSONEncoder().encode(JudgeJSON.object([
             "v": .number(1), "id": id,
             "result": result
@@ -167,23 +180,65 @@ final class JudgeSettingsTests: XCTestCase {
     func testCombinedRulesAndExplicitEmptyExclusions() {
         let form = AutoApprovalForm()
         let rules = ApprovalSettings(mcp: [.init(server: "server", tool: "tool")],
-                                     commands: ["^ls$"], exactCommands: ["pwd"])
+                                     commands: ["^ls$"], exactCommands: ["pwd"], patterns: ["shell pwd", "shell ls"])
         form.loadRules(rules)
-        XCTAssertEqual(form.rules, rules)
-        form.commands[0].exact = false
-        XCTAssertEqual(form.rules.exactCommands, [])
-        XCTAssertEqual(form.rules.commands, ["pwd", "^ls$"])
+        XCTAssertFalse(form.changed)
+        XCTAssertEqual(form.patternText, "shell pwd\nshell ls")
+        form.patternText = "shell pwd\n\nshell git status\n"
+        XCTAssertTrue(form.changed)
+        XCTAssertEqual(form.rules, ApprovalSettings(mcp: [], commands: [], exactCommands: [],
+                                                   patterns: ["shell pwd", "shell git status"],
+                                                   previousPatterns: rules.patterns))
+        XCTAssertEqual(form.savedRules?.exactCommands, ["pwd"])
+        form.project = "p"
+        XCTAssertEqual(form.patternText, "")
+        form.addPatterns("shell pwd\ntool Read .*\nmcp shiori read_session .*")
+        XCTAssertEqual(form.effectivePatterns, ["shell pwd", "shell git status", "tool Read .*", "mcp shiori read_session .*"])
+        XCTAssertEqual(form.rules.patterns, ["shell pwd", "shell git status"])
+        XCTAssertNil(form.draft.settings["patterns"])
+        form.patternText += "\n"
+        form.project = "q"
+        XCTAssertEqual(form.effectivePatterns, ["shell pwd", "shell git status"])
         form.draft.settings["exclusions"] = .array([.string("ls"), .string("")])
         form.draft.set("exclusions", value: .array([.string("")]), project: "p")
         let clean = JudgeDraft(settings: form.draft.cleanedSettings)
         XCTAssertEqual(clean.effective("exclusions", project: ""), .array([.string("ls")]))
         XCTAssertEqual(clean.effective("exclusions", project: "p"), .array([]))
+        XCTAssertEqual(clean.overrides("p")["patterns"], .array([.string("tool Read .*"), .string("mcp shiori read_session .*")]))
+    }
+
+    func testHistoryAndMatchesRPC() async throws {
+        let transport = JudgeTransport()
+        let client = APIClient(transport: transport)
+        let entries = try await client.approvalHistory(threadId: "t")
+        let entry = try XCTUnwrap(entries.first)
+        XCTAssertEqual(entry.operations, ["shell git status"])
+        XCTAssertEqual(entry.ruleLines, [2])
+        XCTAssertEqual(entry.outcome, "denied")
+        let matches = try await client.approvalMatches(threadId: "t", patterns: entry.suggestions)
+        XCTAssertEqual(matches.matchedIds, [entry.id])
+        XCTAssertEqual(matches.deniedIds, [entry.id])
+        let requests = await transport.captured()
+        XCTAssertEqual(requests[0]["params"], .object(["threadId": .string("t")]))
+        XCTAssertEqual(requests[1]["params"], .object(["threadId": .string("t"), "patterns": .array([.string("shell git status")])]))
+    }
+
+    func testPermissionHistoryFields() throws {
+        let data = Data(#"{"type":"permission","approvalOperations":["shell pwd"],"approvalSource":"rule","approvalOutcome":"allowed","approvalRuleLines":[1]}"#.utf8)
+        let event = try JSONDecoder().decode(AgentEventItem.self, from: data)
+        XCTAssertEqual(event.approvalOperations, ["shell pwd"])
+        XCTAssertEqual(event.approvalSource, "rule")
+        XCTAssertEqual(event.approvalOutcome, "allowed")
+        XCTAssertEqual(event.approvalRuleLines, [1])
     }
 
     func testCombinedSaveAndTestRPCUseCurrentDraft() async throws {
         let transport = JudgeTransport()
         let client = APIClient(transport: transport)
-        let rules = ApprovalSettings(mcp: [], commands: ["^ls$"], exactCommands: ["pwd"])
+        let form = AutoApprovalForm()
+        form.loadRules(ApprovalSettings(mcp: [], commands: [], exactCommands: ["date"], patterns: ["shell date"]))
+        form.patternText = "shell ls"
+        let rules = form.rules
         let judge: [String: JudgeJSON] = [
             "preset": .string("session"), "provider": .string("pi"), "effort": .string("low"),
             "model": .string("test"), "consentProvider": .string("pi"), "enabled": .bool(true),
@@ -194,10 +249,11 @@ final class JudgeSettingsTests: XCTestCase {
         XCTAssertEqual(result.summary, "Review")
         XCTAssertEqual(result.reason, "excluded")
         XCTAssertEqual(result.durationMs, 8)
-        _ = try await client.saveAutoApproval(rules, previousExactCommands: ["date"], judge: judge)
+        _ = try await client.saveAutoApproval(rules, previousExactCommands: form.savedRules?.exactCommands ?? [], judge: judge)
         let requests = await transport.captured()
         let settings: JudgeJSON = .object([
-            "mcp": .array([]), "commands": .array([.string("^ls$")]), "exactCommands": .array([.string("pwd")]),
+            "mcp": .array([]), "commands": .array([]), "exactCommands": .array([]),
+            "patterns": .array([.string("shell ls")]), "previousPatterns": .array([.string("shell date")]),
         ])
         XCTAssertEqual(requests.count, 2)
         XCTAssertEqual(requests[0]["method"], .string("autoApproval.test"))

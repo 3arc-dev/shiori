@@ -1,0 +1,183 @@
+package app
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"os"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/3arc-dev/shiori/internal/domain"
+	"github.com/3arc-dev/shiori/internal/state"
+)
+
+func TestUnifiedApprovalOperations(t *testing.T) {
+	o := approvalOwnerFixture(t)
+	project := o.request("", true).ProjectID
+	settings := map[string]any{"patterns": []string{"shell git status", "mcp shiori read_session .*", "tool Read .*"}, "judge": map[string]any{"projects": map[string]any{project: map[string]any{"patterns": []string{"shell pwd"}, "exclusions": []string{"^tool Read .*private"}}}}}
+	data, _ := json.Marshal(map[string]any{"autoApprove": settings})
+	writeApprovalRules(t, o.engine.store.Root(), string(data))
+	lines, ok := o.staticLines("git status && bash -c 'pwd | git status'", approvalRules{})
+	if !ok || !slices.Equal(lines, []int{1, 4}) {
+		t.Fatalf("nested calls: %v, %v", lines, ok)
+	}
+	for _, cmd := range []string{"git status && bash -c 'pwd | whoami'", "git status > file", "bash -c 'pwd && echo $(whoami)'", "git status && cd /tmp && pwd"} {
+		if _, ok := o.staticLines(cmd, approvalRules{}); ok {
+			t.Fatalf("allowed %q", cmd)
+		}
+	}
+	rules, ok := o.currentRules(approvalRules{})
+	if !ok {
+		t.Fatal("failed loading rules")
+	}
+	for input, want := range map[string]bool{"mcp shiori read_session {}": true, "mcp shiori read_session_extra {}": false, "tool Read {\"file_path\":\"private\"}": false, "tool Read {}": true, "tool git status": false} {
+		if _, ok := rules.toolMatch(input); ok != want {
+			t.Errorf("%s: %t", input, ok)
+		}
+	}
+}
+
+func TestApprovalSecretPrecedesRulesAndRedacts(t *testing.T) {
+	f, o, _ := approvalIntegrationFixture(t)
+	writeApprovalRules(t, f.store.Root(), `{"autoApprove":{"patterns":["shell .*","tool .*","mcp .*"]}}`)
+	token := "ghp_" + strings.Repeat("Ab71fEz4V3gL", 3)
+	cmd := "echo " + token
+	if !approvalSecret(cmd) {
+		t.Fatal("fixture was not detected")
+	}
+	if err := f.turn.handle(approvalIntegrationRequest(cmd)); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.turn.pending) != 1 || len(f.turn.judging) != 0 {
+		t.Fatal("secret did not go directly to manual review")
+	}
+	events := approvalIntegrationEvents(t, f)
+	e := events[len(events)-1]
+	if e["approvalReason"] != secretReason || e["command"] != nil || e["approvalOperations"] != nil {
+		t.Fatal("secret exposed in permission")
+	}
+	f.answer(t, "cancel")
+	for _, name := range []string{"Read", "mcp__shiori__read_session", "Bash"} {
+		event := hookEvent(o, hookInput{Name: name, Input: map[string]any{"arg": token}, Cwd: o.started.Run.Cwd})
+		if event["approvalSource"] != "secret" || event["autoApproved"] == true {
+			t.Fatal("secret reached tool rule")
+		}
+	}
+	b := newEventBuffer()
+	b.add("tool", domain.Event{"type": "tool", "name": "Read", "input": map[string]any{"key": token}})
+	raw, _ := json.Marshal([]any{b.pending, approvalIntegrationEvents(t, f)})
+	if bytes.Contains(raw, []byte(token)) {
+		t.Fatal("secret leaked into history")
+	}
+}
+
+func TestApprovalHookRoundTrip(t *testing.T) {
+	root, err := os.MkdirTemp("/tmp", "sh-hook-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(root)
+	store, err := state.Open(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var thread domain.Thread
+	var gen uint64
+	if err = store.Update(func(tx *state.Tx) error {
+		var e error
+		thread, gen, e = tx.SaveDraft(state.DraftInput{Draft: domain.Draft{Provider: "claude", Prompt: "fixture"}, Cwd: root}, time.Now())
+		return e
+	}); err != nil {
+		t.Fatal(err)
+	}
+	started, err := StartCLI(store, thread.ID, gen)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeApprovalRules(t, root, `{"autoApprove":{"patterns":["tool Read .*"]}}`)
+	ctx, cancel := context.WithTimeout(context.Background(), 6*time.Second)
+	defer cancel()
+	stop, err := startApprovalHooks(ctx, store, started, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stop()
+	call := func(name string) string {
+		input := map[string]any{"file_path": "src/main.go"}
+		if name == "Bash" {
+			input = map[string]any{"command": "git status"}
+		}
+		req, _ := json.Marshal(hookInput{Event: "PermissionRequest", Name: name, Input: input, Cwd: started.Run.Cwd})
+		var out bytes.Buffer
+		if err := ServeApprovalHook(ctx, []string{root, started.Thread.ID, started.Run.ID}, bytes.NewReader(req), &out); err != nil {
+			t.Error(err)
+		}
+		return out.String()
+	}
+	if result := call("Read"); !strings.Contains(result, `"behavior":"allow"`) {
+		t.Fatalf("static: %s", result)
+	}
+	for _, tc := range []struct {
+		name     string
+		option   int
+		behavior string
+	}{
+		{"Edit", 1, "deny"}, {"Bash", 0, "allow"},
+	} {
+		done := make(chan string, 1)
+		go func() { done <- call(tc.name) }()
+		for {
+			if err := store.Read(func(tx *state.Tx) error { var e error; thread, e = tx.Get(started.Thread.ID, nil); return e }); err != nil {
+				t.Fatal(err)
+			}
+			if thread.Status == "waiting_permission" {
+				break
+			}
+			select {
+			case <-ctx.Done():
+				t.Fatal("missing manual card")
+			case <-time.After(15 * time.Millisecond):
+			}
+		}
+		events := thread.Turns[0].Events
+		card := events[len(events)-1]
+		opt := object(card["options"].([]any)[tc.option])
+		if err := AnswerPermissionSocket(ctx, root, thread.ID, started.Run.TurnID, str(card["requestId"]), str(opt["optionId"])); err != nil {
+			t.Fatal(err)
+		}
+		if result := <-done; !strings.Contains(result, `"behavior":"`+tc.behavior+`"`) {
+			t.Fatal(result)
+		}
+	}
+}
+
+func TestApprovalMigrationPreservesBoundaries(t *testing.T) {
+	legacy := ApprovalSettings{
+		ExactCommands: []string{"echo 'a\nshell pwd'"},
+		Commands:      []string{"printf 'a\n[b]'"},
+		MCP:           []MCPApprovalRule{{Server: "my_server", Tool: "read_file"}},
+	}
+	patterns := legacy.UnifiedPatterns()
+	if len(strings.Split(strings.Join(patterns, "\n"), "\n")) != len(patterns) {
+		t.Error("editor split one rule across lines")
+	}
+	rules, err := (ApprovalSettings{Patterns: patterns}).compile()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, op := range []string{"shell echo 'a\nshell pwd'", "shell printf 'a\nb'"} {
+		if _, ok := rules.match([]string{op}); !ok {
+			t.Fatal("lost multiline operation")
+		}
+	}
+	server, name, ok := acpMCPName(map[string]any{"title": "Run mcp_my_server_read_file"}, "", rules)
+	if !ok || server != "my_server" || name != "read_file" {
+		t.Error("lost server/tool boundary")
+	}
+	if _, stop := sessionChecks(GuardRequest{Command: "/usr/bin/bash -c 'pwd' extra"}, state.JudgeSettings{}); stop.Reason == "" {
+		t.Error("unparsed shell wrapper passed")
+	}
+}

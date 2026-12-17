@@ -3854,7 +3854,7 @@ private struct EventRowView: View {
                             .shioriFont(.caption, weight: .semibold)
                             .accessibilityAddTraits(.isHeader)
                     }
-                    Text(event.title ?? UIString.contentPermissionRequest.text(uiLanguage))
+                    Text(uiLanguage.approvalTitle(event.title ?? UIString.contentPermissionRequest.text(uiLanguage)))
                         .shioriFont(.callout, weight: .medium)
                         .textSelection(.enabled)
                     ApprovalExplanation(language: uiLanguage, summary: event.approvalSummary, reason: event.approvalReason)
@@ -4718,7 +4718,7 @@ private struct PermissionPopupCard: View {
             .help(store.selectedThreadId == popup.threadId ? UIString.contentCurrentlyOpen.text(uiLanguage) : UIString.contentOpenSession.text(uiLanguage))
 
             PermissionMessageView(
-                text: popup.title,
+                text: uiLanguage.approvalTitle(popup.title),
                 pointSize: shioriFontPointSize(.callout, fontSize: fontSize)
             )
             .frame(height: 64 * fontSize / 13)

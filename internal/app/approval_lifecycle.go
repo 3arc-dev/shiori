@@ -381,7 +381,10 @@ func lifecyclePublicModel(model string) string {
 
 func (l *approvalLifecycle) saveAudit(a lifecycleAudit) error {
 	event := domain.Event{"type": "permission", "requestId": a.RequestID, "title": "Model decision", "options": []any{}, "autoApproved": true, "autoApprovedReason": "model", "decision": "allow_once", "reasonCode": a.ReasonCode, "masked": a.Command == "", "model": a.Model, "latencyMs": a.LatencyMS, "timestamp": a.Timestamp, "outcome": a.State}
+	event["approvalSource"] = "model"
+	event["approvalOutcome"] = "allowed"
 	if a.Command != "" {
+		event["approvalOperations"] = shellOperations(a.Command)
 		event["command"] = a.Command
 	}
 	return l.update(func(tx *state.Tx) error {

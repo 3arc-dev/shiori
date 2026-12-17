@@ -1035,7 +1035,7 @@ func TestUIDedicatedSendPermissionAndDisconnect(t *testing.T) {
 	}
 	socket.call("quota.get", nil, "", nil)
 	socket.call("threads.send", d, "conflict", nil)
-	waiting := socket.thread(d.ID, "waiting_permission")
+	waiting := waitForBothPermissions(t, func() domain.Thread { return socket.thread(d.ID, "waiting_permission") })
 	var pending []domain.Event
 	for _, event := range waiting.Turns[len(waiting.Turns)-1].Events {
 		if event["type"] == "permission" && event["decision"] == nil {

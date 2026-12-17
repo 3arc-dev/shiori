@@ -405,7 +405,7 @@ func executionFor(t domain.Thread, active map[string]string, hasUI, daemon bool)
 		} else {
 			owner = "cli"
 		}
-		canAnswer = t.Status == "waiting_permission" && (owner == "daemon" || t.Provider == "codex" || t.Provider == "agy")
+		canAnswer = t.Status == "waiting_permission" && (owner == "daemon" || t.Provider == "codex" || t.Provider == "agy" || t.Provider == "claude")
 	}
 	return executionInfo{ExecutionOwner: owner, CanStop: &canStop, CanAnswerPermission: &canAnswer, CanSteerQueued: &canSteer}
 }
@@ -1056,7 +1056,40 @@ func (c *commandLine) uiMethods(ui *app.UI, warn func(error)) socketapi.Methods 
 		return clearJudgeKey(c.store)
 	})
 	methods["approvalSettings.get"] = handle(func(_ context.Context, _ struct{}) (any, error) {
-		return app.ReadApprovalSettings(c.store.Root())
+		settings, err := app.ReadApprovalSettings(c.store.Root())
+		settings.Patterns = settings.UnifiedPatterns()
+		return settings, err
+	})
+	approvalThread := func(id string) (domain.Thread, error) {
+		var thread domain.Thread
+		if !domain.ValidID(id) {
+			return thread, domain.Invalid("Invalid thread ID")
+		}
+		err := c.store.Read(func(tx *state.Tx) error { var err error; thread, err = tx.Get(id, nil); return err })
+		return thread, err
+	}
+	methods["autoApproval.history"] = handle(func(_ context.Context, p struct {
+		ThreadID string `json:"threadId"`
+	}) (any, error) {
+		thread, err := approvalThread(p.ThreadID)
+		if err != nil {
+			return nil, err
+		}
+		return map[string]any{"entries": app.ApprovalHistory(thread)}, nil
+	})
+	methods["autoApproval.matches"] = handle(func(_ context.Context, p struct {
+		ThreadID string   `json:"threadId"`
+		Patterns []string `json:"patterns"`
+	}) (any, error) {
+		thread, err := approvalThread(p.ThreadID)
+		if err != nil {
+			return nil, err
+		}
+		matched, denied, err := app.ApprovalMatches(thread, p.Patterns)
+		if err != nil {
+			return nil, domain.Invalid(err.Error())
+		}
+		return map[string]any{"matchedIds": matched, "deniedIds": denied}, nil
 	})
 	methods["autoApproval.test"] = handle(func(ctx context.Context, p struct {
 		Settings  app.ApprovalSettings `json:"settings"`
@@ -1086,7 +1119,12 @@ func (c *commandLine) uiMethods(ui *app.UI, warn func(error)) socketapi.Methods 
 		}
 		err := updateApprovalSettings(c.store, func(settings *app.ApprovalSettings) error {
 			for _, command := range p.Commands {
-				if !slices.Contains(settings.ExactCommands, command) {
+				if settings.Patterns != nil {
+					pattern := "shell " + regexp.QuoteMeta(command)
+					if !slices.Contains(settings.Patterns, pattern) {
+						settings.Patterns = append(settings.Patterns, pattern)
+					}
+				} else if !slices.Contains(settings.ExactCommands, command) {
 					settings.ExactCommands = append(settings.ExactCommands, command)
 				}
 			}

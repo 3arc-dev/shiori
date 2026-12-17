@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"slices"
+
 	"strings"
 	"time"
 
@@ -91,22 +91,17 @@ func executeJSONL(ctx context.Context, store *state.Store, started state.Started
 		Fast: t.Fast != nil && *t.Fast, PermissionMode: t.PermissionMode,
 		Prompt: startedPrompt(started),
 	}
-	if t.Provider == "claude" {
-		if settings, err := ReadApprovalSettings(store.Root()); err != nil {
-			if warn != nil {
-				warn(err)
-			}
-		} else if len(settings.MCP) > 0 {
-			for _, rule := range settings.MCP {
-				if strings.TrimSpace(rule.Server) != "" && strings.TrimSpace(rule.Tool) != "" {
-					command.AllowedMCPTools = append(command.AllowedMCPTools, "mcp__"+rule.Server+"__"+rule.Tool)
-				}
-			}
-			slices.Sort(command.AllowedMCPTools)
-		}
-	}
 	cliEnv, cliEnvErr := providerCLIEnv(store.Root())
 	command.Env = cliEnv
+	if t.Provider == "claude" && cliEnvErr == nil {
+		stop, err := startApprovalHooks(ctx, store, started, job)
+		if err != nil {
+			cliEnvErr = err
+		} else {
+			defer stop()
+			command.ApprovalHook = &runner.ApprovalHook{StateRoot: store.Root(), ThreadID: id, RunID: started.Run.ID}
+		}
+	}
 	var images [][]byte
 	for _, attachment := range started.Attachments {
 		if len(attachment.Image) > 0 {
@@ -351,6 +346,9 @@ func newEventBuffer() *eventBuffer {
 
 func (b *eventBuffer) add(key string, event domain.Event) string {
 	id := ""
+	if event["type"] == "tool" && approvalSecret(event["name"], event["input"], event["command"]) {
+		event = domain.Event{"type": "tool", "name": "Sensitive operation", "status": event["status"], "masked": true}
+	}
 	if event["type"] == "text" {
 		text, _ := event["text"].(string)
 		b.text.WriteString(text)

@@ -1,0 +1,230 @@
+package app
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"maps"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/3arc-dev/shiori/internal/domain"
+	"github.com/3arc-dev/shiori/internal/socketapi"
+	"github.com/3arc-dev/shiori/internal/state"
+)
+
+// Claude invokes the hook outside the core. Keep all policy and pending
+// decisions in the owning run. Only a successful RPC is an allow response.
+func ServeApprovalHook(ctx context.Context, args []string, in io.Reader, out io.Writer) error {
+	decision := map[string]string{"behavior": "deny", "message": "Shiori did not approve this request."}
+	if len(args) == 3 && domain.ValidID(args[1]) && domain.ValidID(args[2]) {
+		path, err := permissionSocketPath(args[0], args[2])
+		data, e := io.ReadAll(io.LimitReader(in, 1<<20))
+		if err == nil && e == nil && len(data) < 1<<20 && json.Valid(data) {
+			ctx, cancel := context.WithTimeout(ctx, 590*time.Second)
+			defer cancel()
+			if callRunSocket(ctx, path, "hook.approve", map[string]any{"threadId": args[1], "runId": args[2], "request": json.RawMessage(data)}) == nil {
+				decision = map[string]string{"behavior": "allow"}
+			}
+		}
+	}
+	return json.NewEncoder(out).Encode(map[string]any{"hookSpecificOutput": map[string]any{"hookEventName": "PermissionRequest", "decision": decision}})
+}
+
+type hookInput struct {
+	Event string         `json:"hook_event_name"`
+	Name  string         `json:"tool_name"`
+	Input map[string]any `json:"tool_input"`
+	Cwd   string         `json:"cwd"`
+}
+
+func hookEvent(owner *approvalOwner, h hookInput) domain.Event {
+	event := domain.Event{"type": "permission", "options": []any{}, "title": h.Name, "approvalOutcome": "pending"}
+	if approvalSecret(h.Name, h.Input) {
+		markSecret(event)
+		return event
+	}
+	op := toolOperation("tool", "", h.Name, h.Input)
+	if strings.HasPrefix(h.Name, "mcp__") {
+		server, name, ok := strings.Cut(strings.TrimPrefix(h.Name, "mcp__"), "__")
+		if !ok {
+			return event
+		}
+		op = toolOperation("mcp", server, name, h.Input)
+	}
+	event["title"] = op
+	var lines []int
+	var allowed bool
+	ops := []string{op}
+	sameDir := h.Cwd == owner.started.Run.Cwd
+	if h.Name == "Bash" {
+		command := str(h.Input["command"])
+
+		ops = shellOperations(command)
+		if approvalSecret(command, unwrapApprovalShell(command)) {
+			markSecret(event)
+			return event
+		}
+		for k := range h.Input {
+			switch k {
+			case "command", "description", "timeout":
+			default:
+				sameDir = false
+			}
+		}
+		if sameDir {
+			event["command"] = command
+			lines, allowed = owner.staticLines(command, approvalRules{})
+		}
+	} else if rules, ok := owner.currentRules(approvalRules{}); ok && sameDir {
+		lines, allowed = rules.toolMatch(op)
+	}
+	if allowed {
+		ruleOperations(event, ops, lines)
+		event["autoApproved"], event["autoApprovedReason"], event["decision"] = true, "allowed_list", "allow_once"
+	} else {
+		manualOperations(event, ops)
+		owner.explainManual(event)
+	}
+	return event
+}
+
+func startApprovalHooks(ctx context.Context, store *state.Store, started state.Started, job *uiRun) (func(), error) {
+	path, err := permissionSocketPath(store.Root(), started.Run.ID)
+	if err != nil {
+		return nil, err
+	}
+	var pending sync.Map
+	cleanup, err := StartPermissionSocket(ctx, store.Root(), started.Thread.ID, started.Run.TurnID, func(c context.Context, id, option string) error {
+		v, ok := pending.Load(id)
+		if !ok {
+			return domain.ErrConflict
+		}
+		a := permissionAnswer{id: id, option: option, ctx: c, result: make(chan error, 1)}
+		select {
+		case v.(chan permissionAnswer) <- a:
+		case <-c.Done():
+			return c.Err()
+		case <-ctx.Done():
+			return domain.ErrConflict
+		}
+		select {
+		case err := <-a.result:
+			return err
+		case <-c.Done():
+			return c.Err()
+		case <-ctx.Done():
+			return domain.ErrConflict
+		}
+	})
+	if err != nil {
+		return nil, err
+	}
+	stop, err := startRunSocket(ctx, path, socketapi.Methods{"hook.approve": func(c context.Context, raw json.RawMessage) (any, *socketapi.Error) {
+		denied := &socketapi.Error{Code: "denied", Message: "Permission denied"}
+		var req struct {
+			ThreadID, RunID string
+			Request         hookInput
+		}
+		if json.Unmarshal(raw, &req) != nil || req.ThreadID != started.Thread.ID || req.RunID != started.Run.ID || req.Request.Event != "PermissionRequest" || !validToolName(req.Request.Name) || req.Request.Input == nil {
+			return nil, denied
+		}
+		// A separate owner keeps concurrent hooks from consuming each other's results.
+		owner := newApprovalOwner(store, started)
+		if owner == nil {
+			return nil, denied
+		}
+		defer owner.stop()
+		event := hookEvent(owner, req.Request)
+		id, e := domain.NewID()
+		if e != nil {
+			return nil, denied
+		}
+		event["requestId"] = id
+		save := func() error {
+			item := state.Event{ID: id, Value: event}
+			return saveOutput(store, started, job, &eventBuffer{pending: []state.Event{item}}, nil, nil, nil, nil, nil)
+		}
+		if event["autoApproved"] == true {
+			if save() != nil {
+				return nil, denied
+			}
+			return struct{}{}, nil
+		}
+		if cmd := str(event["command"]); cmd != "" {
+			waiting, err := owner.begin(c, id, id, cmd, true)
+			if err != nil {
+				return nil, denied
+			}
+			if waiting {
+				select {
+				case result := <-owner.results:
+					sent := false
+					approved, err := owner.finish(c, result, func() error { sent = true; return c.Err() })
+					if err != nil {
+						return nil, denied
+					}
+					if approved {
+						if !sent {
+							return nil, denied
+						}
+						return struct{}{}, nil
+					}
+					explainReview(event, result.Result)
+				case <-c.Done():
+					return nil, denied
+				}
+			}
+		}
+		allow, e := domain.NewID()
+		if e != nil {
+			return nil, denied
+		}
+		deny, e := domain.NewID()
+		if e != nil {
+			return nil, denied
+		}
+		event["options"] = []any{map[string]any{"optionId": allow, "kind": "allow_once", "name": "Allow"}, map[string]any{"optionId": deny, "kind": "reject_once", "name": "Deny"}}
+		answers := make(chan permissionAnswer)
+		pending.Store(id, answers)
+		defer pending.Delete(id)
+		if save() != nil {
+			return nil, denied
+		}
+		for {
+			select {
+			case a := <-answers:
+				if a.ctx.Err() != nil || a.option != allow && a.option != deny {
+					a.result <- domain.ErrConflict
+					continue
+				}
+				event = maps.Clone(event)
+				event["decision"] = a.option
+				manualDecision(event, a.option)
+				var err error
+				if str(event["command"]) != "" && a.option == allow {
+					err = owner.answer(c, id, id, save)
+				} else {
+					err = save()
+				}
+				a.result <- err
+				if err != nil || a.option != allow {
+					return nil, denied
+				}
+				return struct{}{}, nil
+			case <-c.Done():
+				event = maps.Clone(event)
+				event["decision"] = "cancelled"
+				manualDecision(event, "cancelled")
+				_ = save()
+				return nil, denied
+			}
+		}
+	}})
+	if err != nil {
+		cleanup()
+		return nil, err
+	}
+	return func() { stop(); cleanup() }, nil
+}

@@ -87,7 +87,7 @@ func draftMCPConfig(server *DraftMCPServer) ([]byte, error) {
 
 func draftMCPArgs(command Command, argv []string) ([]string, error) {
 	if command.DraftMCP == nil {
-		if command.Provider == "claude" && len(command.AllowedMCPTools) > 0 {
+		if command.Provider == "claude" && command.ApprovalHook == nil && len(command.AllowedMCPTools) > 0 {
 			if allowed := claudeAllowedMCPTools(command, nil); allowed != "" {
 				return append(argv, "--allowedTools", allowed), nil
 			}
@@ -100,14 +100,19 @@ func draftMCPArgs(command Command, argv []string) ([]string, error) {
 		if err != nil {
 			return nil, err
 		}
-		// In headless mode Claude denies MCP tools unless explicitly allowed.
+		argv = append(argv, "--mcp-config", string(config))
+		// Pre-allowed tools skip PermissionRequest, including Shiori's own tools.
+		if command.ApprovalHook != nil {
+			return argv, nil
+		}
+		// Without a hook, headless Claude denies MCP tools unless explicitly allowed.
 		// Delegation inherits the parent's mode. Creating a separate editable draft has its own gate.
 		base := strings.Split(readOnlyDraftMCPTools, ",")
 		if domain.CanCreateRunDraft(command.PermissionMode) {
 			base = append([]string{"mcp__" + draftMCPName + "__create_draft"}, base...)
 		}
 		allowed := claudeAllowedMCPTools(command, base)
-		return append(argv, "--mcp-config", string(config), "--allowedTools", allowed), nil
+		return append(argv, "--allowedTools", allowed), nil
 	case "pi":
 		// Pi only declares MCP tools named in an explicit --tools list.
 		if i := slices.Index(argv, "--tools"); i >= 0 && i+1 < len(argv) {

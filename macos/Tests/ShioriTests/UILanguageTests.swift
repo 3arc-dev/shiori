@@ -27,6 +27,13 @@ final class UILanguageTests: XCTestCase {
         XCTAssertEqual(UILanguage.english.approvalMessage(reason), reason)
         XCTAssertEqual(UILanguage.system.approvalMessage(reason), UILanguage.system.resolved().approvalMessage(reason))
         XCTAssertEqual(UILanguage.japanese.approvalMessage("Merges a pull request."), "プルリクエストをマージします。")
+        let secret = "A potential secret was detected. Manual approval is required."
+        XCTAssertEqual(UILanguage.english.approvalMessage(secret), secret)
+        XCTAssertEqual(UILanguage.japanese.approvalMessage(secret), "秘密情報の可能性がある文字列を検出しました。手動承認が必要です。")
+        XCTAssertEqual(UILanguage.japanese.approvalTitle("Sensitive operation"), "機密情報を含む可能性のある操作")
+        XCTAssertEqual(UILanguage.japanese.approvalTitle("manual"), "manual")
+        XCTAssertEqual(UILanguage.english.approvalHistoryLabel("denied"), "Denied")
+        XCTAssertEqual(UILanguage.japanese.approvalHistoryLabel("denied"), "拒否")
         let modelText = "Review the changes to README.md first."
         XCTAssertEqual(UILanguage.japanese.approvalMessage(modelText), modelText)
     }

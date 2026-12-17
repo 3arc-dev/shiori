@@ -11,6 +11,16 @@ import (
 )
 
 func approvalCommandCandidates(command string) []string {
+	var parts []string
+	if everyApprovalCall(command, func(text string, _ *syntax.CallExpr) bool {
+		if !slices.Contains(parts, text) {
+			parts = append(parts, text)
+		}
+		return true
+	}) {
+		return parts
+	}
+
 	source := unwrapApprovalShell(command)
 	file := parseApprovalCommand(source)
 	if file == nil {
@@ -60,20 +70,25 @@ func matchesApprovalCommand(command string, patterns []*regexp.Regexp) bool {
 }
 
 func everyApprovalCall(command string, match func(string, *syntax.CallExpr) bool) bool {
-	command = unwrapApprovalShell(command)
+	return walkApprovalCalls(command, match, 0)
+}
+func walkApprovalCalls(command string, match func(string, *syntax.CallExpr) bool, depth int) bool {
+	if depth > 8 {
+		return false
+	}
 	file := parseApprovalCommand(command)
 	if file == nil {
 		return false
 	}
 	for _, stmt := range file.Stmts {
-		if !matchesApprovalStatement(command, stmt, match) {
+		if !matchesApprovalStatement(command, stmt, match, depth) {
 			return false
 		}
 	}
 	return true
 }
 
-func matchesApprovalStatement(source string, stmt *syntax.Stmt, match func(string, *syntax.CallExpr) bool) bool {
+func matchesApprovalStatement(source string, stmt *syntax.Stmt, match func(string, *syntax.CallExpr) bool, depth int) bool {
 	if !plainApprovalStatement(stmt) {
 		return false
 	}
@@ -81,7 +96,7 @@ func matchesApprovalStatement(source string, stmt *syntax.Stmt, match func(strin
 	case *syntax.BinaryCmd:
 		switch cmd.Op {
 		case syntax.Pipe, syntax.AndStmt, syntax.OrStmt:
-			return matchesApprovalStatement(source, cmd.X, match) && matchesApprovalStatement(source, cmd.Y, match)
+			return matchesApprovalStatement(source, cmd.X, match, depth) && matchesApprovalStatement(source, cmd.Y, match, depth)
 		}
 	case *syntax.CallExpr:
 		if !staticApprovalCall(cmd) {
@@ -91,7 +106,13 @@ func matchesApprovalStatement(source string, stmt *syntax.Stmt, match func(strin
 		if start >= end || end > uint(len(source)) {
 			return false
 		}
-		return match(source[start:end], cmd)
+		text := source[start:end]
+		if len(cmd.Args) == 3 {
+			if script := unwrapApprovalShell(text); script != text {
+				return walkApprovalCalls(script, match, depth+1)
+			}
+		}
+		return match(text, cmd)
 	}
 	return false
 }
@@ -114,7 +135,7 @@ func unwrapApprovalShell(command string) string {
 		return command
 	}
 	switch argv[0] {
-	case "/bin/sh", "/bin/bash", "/bin/zsh", "/usr/bin/sh", "/usr/bin/bash", "/usr/bin/zsh":
+	case "bash", "sh", "zsh", "/bin/sh", "/bin/bash", "/bin/zsh", "/usr/bin/sh", "/usr/bin/bash", "/usr/bin/zsh":
 	default:
 		return command
 	}

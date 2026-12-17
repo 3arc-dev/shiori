@@ -44,31 +44,38 @@ Choose a permission mode per thread in the Mac app. A provider's default mode ca
 
 For Antigravity, the available modes include inherited settings, plan, accept edits, auto, sandboxed approvals, and Turbo. Turbo skips permission prompts and runs without the Antigravity sandbox. Choose modes appropriate to the files and actions you are allowing.
 
-Configure automatic approvals in Settings or with `autoApprove` in `local/config.json`. The Mac app and CLI use these rules on subsequent turns.
+Use **Settings → Auto-approval** to edit global allow rules and additional project rules. Each line starts with a literal operation type (`shell`, `mcp`, or `tool`) and a space. The remaining Go regular expression must match the entire body of that operation. The Mac app and CLI use saved rules on subsequent turns.
 
 ```json
 {
   "autoApprove": {
-    "mcp": [{ "server": "shiori", "tool": "read_session" }],
-    "commands": ["git status --short"]
+    "patterns": [
+      "shell git status( -sb)?",
+      "shell pwd",
+      "mcp shiori read_session .*",
+      "tool Read [{]\"file_path\":\"/project/docs/[a-zA-Z0-9_-]+[.]md\"[}]"
+    ]
   }
 }
 ```
 
-- MCP rules match the exact server and tool name across providers (Codex, Antigravity, and Claude Code) and apply to every argument the tool accepts. Computer Use and requests for user input have separate approval paths.
-- Shell rules for Codex and Antigravity match the full command text using Go regular expressions. Every command in a pipeline or conditional list must match. Redirection, command substitution, and other unsupported syntax require manual approval.
-- Shell rules apply across working directories, including requests to rerun commands outside the Codex sandbox. Automatic decisions are recorded in the session history.
+- Shell commands retain their original quoting. Every command in a pipeline or conditional list must match, including commands inside literal `bash -c` scripts. Dynamic expansion, redirection and directory changes require review. A broad shell rule can also authorize running outside the Codex sandbox.
+- MCP operations use `mcp SERVER TOOL JSON`. The example accepts all arguments, including requests for approval history. Other tools use `tool NAME JSON`. Keys are sorted and unavailable arguments appear as `null`. Computer Use and requests for user input have separate approval paths.
+- Existing exact commands, command expressions and MCP entries are converted to typed rules in the editor. Saving replaces the old lists. Global rules apply in every directory. Project additions require a unique project match.
+- Shiori scans incoming approval arguments locally with the built-in Gitleaks rules before automatic approval. A detection requires manual review, hides the arguments from approval history and excludes them from model review and suggestions. Detection is best effort. It does not sanitize the original provider session, user messages or all tool output.
+- Open **Approval history** for the selected thread to review outcomes and edit suggestions from manually allowed requests. File names and IDs can be generalized. Check previously denied matches and the selected project before adding a rule and saving. Counts describe pattern matches only. Exclusions and runtime checks still apply. In a session, request `read_session` with `approvals: true` to review the same history and propose rules. The MCP tool cannot save settings.
+- Provider-side decisions that never reach Shiori have no Shiori approval entry. Only new requests with structured approval records appear. Some model approvals omit command details for privacy.
 
 ### Model-assisted approval settings
 
-Open **Settings → Auto-approval** on the Mac. Edit exact commands and full-command Go regexes in the same list. Use **Save** to store the rules and model settings together. The default permission mode stays under Permissions & Approvals.
+Open **Settings → Auto-approval** on the Mac. Use **Save** to store the rules and model settings together. The default permission mode stays under Permissions & Approvals.
 
 1. Choose **Session provider** and pick a model and, where supported, reasoning effort. The reviewer uses a separate one-shot Codex, Claude Code or Pi CLI invocation with tools disabled. The CLI must be installed and authenticated on the machine running the command. Grok Build and Antigravity are unavailable as reviewers.
 2. Set any exclusions and policy notes. A project can override the enabled switch and exclusion list. Its policy notes follow the global notes. Use exclusions for mandatory manual review. Notes only influence model decisions.
 3. Enable model review and confirm the destination. Shiori asks again when you re-enable review or change providers or API endpoints. Switching models within the same provider keeps your consent. Eligible commands and your notes leave the machine. A model can misclassify an operation, and accepting a request may lift sandbox restrictions. Only enable review for trusted projects.
 4. **Test** evaluates the current draft without executing the command or saving changes. It may use your subscription. Start with a synthetic command like `git status --short`. A preview has no active thread, so it cannot verify a PR push. Save when ready and start a new turn.
 
-Shiori processes shell approvals that reach it from Codex or Antigravity. Exclusions match the script, individual commands and working directories. Local checks reject unsupported syntax, apparent secrets and unverified pushes before static approval or external review. A static match needs no model. Otherwise an enabled session reviewer can consider literal commands, pipelines and conditional lists in a uniquely registered worktree. Additional directories must be registered and approved for that project. The default policy favors routine tests, builds, local commits and PR creation. The default timeout is 30 seconds and minimum confidence is 0.95. Neither the checks nor the model can guarantee what a script, alias or hook will do.
+Shiori processes supported shell approvals from Codex, Antigravity and Claude Code. Exclusions match the script, individual commands and working directories. Local checks reject unsupported syntax, apparent secrets and unverified pushes before static approval or external review. A static match needs no model. Otherwise an enabled session reviewer can consider literal commands, pipelines and conditional lists in a uniquely registered worktree. Additional directories must be registered and approved for that project. The default policy favors routine tests, builds, local commits and PR creation. The default timeout is 30 seconds and minimum confidence is 0.95. Neither the checks nor the model can guarantee what a script, alias or hook will do.
 
 For a direct Git push, use a single explicit refspec such as `git push -u origin refs/heads/feature/example:refs/heads/feature/example`. Shiori checks the current branch, the registered GitHub repository, the effective push URL and local branch creation history against the thread start time. Main, master, the known remote default branch, force pushes, deletions and mismatched refs require manual review. Local metadata cannot prove authorship or the existence of a PR.
 

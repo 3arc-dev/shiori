@@ -134,7 +134,7 @@ func TestAgyBackgroundRunAnswersPermissions(t *testing.T) {
 	if started.Provider != "agy" || started.Status != "running" {
 		t.Fatalf("background start: %+v", started)
 	}
-	waiting := waitForThreadStatus(t, f, started.ThreadID, "waiting_permission")
+	waiting := waitForBothPermissions(t, func() domain.Thread { return waitForThreadStatus(t, f, started.ThreadID, "waiting_permission") })
 	turn := waiting.Turns[len(waiting.Turns)-1]
 	// Provider request and option IDs are private; the card exposes fresh
 	// opaque public IDs for both allow and deny options.
@@ -220,4 +220,27 @@ func optionIDForKind(t *testing.T, event domain.Event, kind string) string {
 	}
 	t.Fatalf("option %s missing: %v", kind, event)
 	return ""
+}
+
+// The fake ACP server sends two separate requests. The first one already
+// changes the thread status to waiting_permission.
+func waitForBothPermissions(t *testing.T, read func() domain.Thread) domain.Thread {
+	t.Helper()
+	deadline := time.Now().Add(6 * time.Second)
+	for {
+		thread := read()
+		count := 0
+		for _, e := range thread.Turns[len(thread.Turns)-1].Events {
+			if e["type"] == "permission" && e["decision"] == nil {
+				count++
+			}
+		}
+		if count >= 2 {
+			return thread
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("only %d pending permission requests", count)
+		}
+		time.Sleep(15 * time.Millisecond)
+	}
 }

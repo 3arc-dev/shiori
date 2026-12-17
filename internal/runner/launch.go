@@ -35,6 +35,7 @@ type Command struct {
 	AppServer       bool
 	DraftMCP        *DraftMCPServer `json:",omitempty"`
 	DraftMCPPath    string          `json:",omitempty"`
+	ApprovalHook    *ApprovalHook   `json:",omitempty"`
 	AllowedMCPTools []string        `json:",omitempty"`
 	Prompt          string          `json:"-"`
 	Env             []string        `json:"-"`
@@ -268,6 +269,13 @@ func ProviderChild(args []string) error {
 	argv, err = draftMCPArgs(command, argv)
 	if err != nil {
 		return err
+	}
+	if command.Provider == "claude" && command.ApprovalHook != nil {
+		settings, err := command.ApprovalHook.claudeSettings()
+		if err != nil {
+			return err
+		}
+		argv = append(argv, "--settings", settings)
 	}
 	return execProvider(bin, argv)
 }
