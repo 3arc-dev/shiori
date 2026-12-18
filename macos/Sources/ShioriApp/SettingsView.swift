@@ -98,6 +98,7 @@ struct SettingsView: View {
                     Form {
                         switch category {
                         case .display:
+                            PaletteSettings(language: language)
                             Section {
                                 Picker(UIString.language.text(language), selection: $languageRaw) {
                                     Text(UIString.system.text(language)).tag(UILanguage.system.rawValue)

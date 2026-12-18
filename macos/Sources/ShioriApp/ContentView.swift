@@ -155,6 +155,8 @@ private struct PinnedProjectRowBoundsKey: PreferenceKey {
 }
 
 struct ContentView: View {
+    @AppStorage(EditorPalette.key) private var paletteValue = ""
+    private var palette: EditorPalette? { EditorPalette(paletteValue) }
     private enum KeyboardPanel { case shortcuts, search }
 
     @Bindable var store: AppStore
@@ -233,6 +235,9 @@ struct ContentView: View {
                 .toolbarBackground(.hidden, for: .windowToolbar)
             }
         }
+        .environment(\.editorPalette, palette)
+        .preferredColorScheme(palette?.appearance)
+        .tint(palette.map { Color(nsColor: $0[13]) })
         .frame(minWidth: 820, minHeight: 560)
         .background {
             SessionShortcutMonitor(
@@ -1431,7 +1436,7 @@ struct ContentView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background {
-            Color(nsColor: .textBackgroundColor)
+            Color(nsColor: palette?[0] ?? .textBackgroundColor)
                 .ignoresSafeArea(edges: .top)
         }
         .toolbar {
@@ -2319,6 +2324,7 @@ struct ContentView: View {
 
 // Keep draft and cursor observation local so typing doesn't rebuild the conversation or model controls.
 private struct PromptComposer: View {
+    @Environment(\.editorPalette) private var palette
     let store: AppStore
     let thread: ThreadItem
     let language: UILanguage
@@ -2492,7 +2498,7 @@ private struct PromptComposer: View {
                 }
                 .padding(8)
             }
-            .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 11))
+            .background(Color(nsColor: palette?[0] ?? .textBackgroundColor), in: RoundedRectangle(cornerRadius: 11))
             .overlay {
                 RoundedRectangle(cornerRadius: 11)
                     .strokeBorder(.quaternary)

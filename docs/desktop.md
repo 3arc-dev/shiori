@@ -6,6 +6,8 @@ Use the **Back** and **Forward** arrows in the toolbar to move through sessions 
 
 ## Keyboard shortcuts
 
+Under **Settings → Display → Editor colors**, choose Gruvbox Dark or load a Base16 YAML file and click **Save**. The importer reads one six-digit RGB value per line from base00 through base0F, including indented palette entries. Only colors are saved. Choose System to restore the default conversation, composer, and code preview colors.
+
 The session prefix is **Ctrl+B** by default. Release it before pressing the next key. Change the prefix in Settings.
 
 | Keys | Action |

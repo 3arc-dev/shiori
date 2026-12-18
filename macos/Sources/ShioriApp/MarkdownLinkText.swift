@@ -42,6 +42,7 @@ struct MarkdownRichText: View {
 }
 
 struct MarkdownLinkText: View {
+    @Environment(\.editorPalette) private var palette
     private enum Source {
         case raw(String)
         case paragraphs([MarkdownParagraph])
@@ -68,9 +69,9 @@ struct MarkdownLinkText: View {
         let attributed: NSAttributedString
         switch source {
         case .raw(let content):
-            attributed = markdownAttributedText(content, cwd: cwd, fontSize: fontSize, isSecondary: isSecondary)
+            attributed = markdownAttributedText(content, cwd: cwd, fontSize: fontSize, isSecondary: isSecondary, palette: palette)
         case .paragraphs(let paragraphs):
-            attributed = markdownAttributedText(paragraphs: paragraphs, cwd: cwd, fontSize: fontSize, isSecondary: isSecondary)
+            attributed = markdownAttributedText(paragraphs: paragraphs, cwd: cwd, fontSize: fontSize, isSecondary: isSecondary, palette: palette)
         }
         return LinkTextRepresentable(text: attributed)
     }
@@ -91,22 +92,22 @@ private func isMarkdownListStyle(_ style: MarkdownParagraph.Style) -> Bool {
 }
 
 @MainActor
-func markdownAttributedText(_ content: String, cwd: String, fontSize: Double, isSecondary: Bool = false) -> NSAttributedString {
+func markdownAttributedText(_ content: String, cwd: String, fontSize: Double, isSecondary: Bool = false, palette: EditorPalette? = nil) -> NSAttributedString {
     let paragraphs = markdownParagraphs(content) ?? [MarkdownParagraph(
         text: (try? AttributedString(markdown: content, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)))
             ?? AttributedString(content),
         style: .body
     )]
-    return markdownAttributedText(paragraphs: paragraphs, cwd: cwd, fontSize: fontSize, isSecondary: isSecondary)
+    return markdownAttributedText(paragraphs: paragraphs, cwd: cwd, fontSize: fontSize, isSecondary: isSecondary, palette: palette)
 }
 
 @MainActor
 func markdownAttributedText(
-    paragraphs: [MarkdownParagraph], cwd: String, fontSize: Double, isSecondary: Bool = false
+    paragraphs: [MarkdownParagraph], cwd: String, fontSize: Double, isSecondary: Bool = false, palette: EditorPalette? = nil
 ) -> NSAttributedString {
     let result = NSMutableAttributedString()
     let bodyFont = NSFont.systemFont(ofSize: shioriFontPointSize(isSecondary ? .callout : .body, fontSize: fontSize))
-    let baseTextColor: NSColor = isSecondary ? .secondaryLabelColor : .labelColor
+    let baseTextColor: NSColor = palette?[isSecondary ? 4 : 5] ?? (isSecondary ? .secondaryLabelColor : .labelColor)
     let mutedColor: NSColor = isSecondary ? .tertiaryLabelColor : .secondaryLabelColor
     for (index, paragraph) in paragraphs.enumerated() {
         let style = NSMutableParagraphStyle()
@@ -1320,6 +1321,7 @@ func syntaxColor(_ kind: SyntaxTokenKind, isDark: Bool) -> NSColor {
 }
 
 struct CodePreviewScrollView: NSViewRepresentable {
+    @Environment(\.editorPalette) private var palette
     let loaded: LoadedPreviewText
     let lineRange: ClosedRange<Int>?
     let requestID: UUID
@@ -1354,7 +1356,8 @@ struct CodePreviewScrollView: NSViewRepresentable {
 
     func updateNSView(_ scroll: NSScrollView, context: Context) {
         guard let view = scroll.documentView as? CodePreviewTextView else { return }
-        view.update(loaded: loaded, lineRange: lineRange, requestID: requestID, pointSize: pointSize, isDark: isDark)
+        scroll.backgroundColor = palette?[0] ?? .textBackgroundColor
+        view.update(loaded: loaded, lineRange: lineRange, requestID: requestID, pointSize: pointSize, isDark: isDark, palette: palette)
         scroll.needsLayout = true
     }
 }
@@ -1375,11 +1378,13 @@ final class CodePreviewTextView: NSTextView {
     private var requestID: UUID?
     private var pointSize: CGFloat = 0
     private var isDark = false
+    private var palette: EditorPalette?
     private var needsLineScroll = false
     private(set) var highlightedLineRange: ClosedRange<Int>?
 
-    func update(loaded: LoadedPreviewText, lineRange: ClosedRange<Int>?, requestID: UUID, pointSize: CGFloat, isDark: Bool) {
-        if loadedText != loaded || self.pointSize != pointSize || self.isDark != isDark {
+    func update(loaded: LoadedPreviewText, lineRange: ClosedRange<Int>?, requestID: UUID, pointSize: CGFloat, isDark: Bool, palette: EditorPalette? = nil) {
+        if loadedText != loaded || self.pointSize != pointSize || self.isDark != isDark || self.palette != palette {
+            self.palette = palette
             let font = NSFont.monospacedSystemFont(ofSize: pointSize, weight: .regular)
             let source = loaded.text as NSString
             lineStarts = [0]
@@ -1395,9 +1400,9 @@ final class CodePreviewTextView: NSTextView {
             gutterWidth = ceil((String(lineStarts.count) as NSString).size(withAttributes: numberAttributes).width) + 20
             textContainerInset = NSSize(width: gutterWidth, height: 10)
 
-            let styled = NSMutableAttributedString(string: loaded.text, attributes: [.font: font, .foregroundColor: NSColor.textColor])
+            let styled = NSMutableAttributedString(string: loaded.text, attributes: [.font: font, .foregroundColor: palette?[5] ?? NSColor.textColor])
             for token in tokenizeSyntax(loaded.text, language: loaded.language) {
-                styled.addAttribute(.foregroundColor, value: syntaxColor(token.kind, isDark: isDark), range: token.range)
+                styled.addAttribute(.foregroundColor, value: palette?.syntax(token.kind) ?? syntaxColor(token.kind, isDark: isDark), range: token.range)
             }
             if loaded.language == .diff, loaded.text.utf8.count <= defaultSyntaxHighlightMaxBytes {
                 var offset = 0

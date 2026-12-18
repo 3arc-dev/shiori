@@ -11,6 +11,7 @@ enum PromptCompletionKey {
 }
 
 struct PromptEditor: NSViewRepresentable {
+    @Environment(\.editorPalette) private var palette
     @AppStorage("fontSize") private var fontSize: Double = 13
     @AppStorage(UILanguage.defaultsKey) private var languageRaw = UILanguage.system.rawValue
     private var language: UILanguage { UILanguage(rawValue: languageRaw) ?? .system }
@@ -68,7 +69,8 @@ struct PromptEditor: NSViewRepresentable {
         let coordinator = context.coordinator
         editor.setAccessibilityLabel(UIString.message.text(language))
         coordinator.parent = self
-        if editor.markdownFontSize != CGFloat(fontSize) {
+        if editor.markdownFontSize != CGFloat(fontSize) || editor.palette != palette {
+            editor.palette = palette
             editor.markdownFontSize = fontSize
             editor.refreshMarkdownStyle()
         }
@@ -196,6 +198,7 @@ struct PromptEditor: NSViewRepresentable {
 
 final class PasteTextView: NSTextView {
     private var lastStyledText = ""
+    var palette: EditorPalette?
     var markdownFontSize: CGFloat = 13
     var acceptsInput = true
     var onPaste: ((NSPasteboard) -> Bool)?
@@ -238,7 +241,7 @@ final class PasteTextView: NSTextView {
         let source = storage.string
         lastStyledText = source
         let baseFont = NSFont.systemFont(ofSize: markdownFontSize)
-        let base: [NSAttributedString.Key: Any] = [.font: baseFont, .foregroundColor: NSColor.textColor]
+        let base: [NSAttributedString.Key: Any] = [.font: baseFont, .foregroundColor: palette?[5] ?? NSColor.textColor]
         guard storage.length > 0 else {
             typingAttributes = base
             return

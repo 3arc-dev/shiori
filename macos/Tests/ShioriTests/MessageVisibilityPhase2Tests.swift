@@ -6,6 +6,15 @@ import XCTest
 
 @MainActor
 final class MessageVisibilityPhase2Tests: XCTestCase {
+    func testBase16PaletteImportAndRendering() throws {
+        let yaml = (0..<16).map { String(format: "  base%02X: \"#%06x\"", $0, $0) }.joined(separator: "\n")
+        XCTAssertNil(EditorPalette.read(yaml.replacingOccurrences(of: "base0F", with: "missing")))
+        let palette = try XCTUnwrap(EditorPalette(try XCTUnwrap(EditorPalette.read(yaml))))
+        XCTAssertEqual(palette.syntax(.keyword), palette[14])
+        let message = markdownAttributedText("Hello", cwd: "/", fontSize: 13, palette: palette)
+        XCTAssertEqual(message.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor, palette[5])
+    }
+
     func testMessageThreadLinkSelectsThreadInConversation() throws {
         let source = ThreadItem(
             id: "source", title: "Source", provider: .codex, cwd: "/tmp", createdAt: "", updatedAt: "", status: .idle,
