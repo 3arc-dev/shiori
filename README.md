@@ -1,16 +1,46 @@
 # Shiori · 栞
 
-Shiori is a local run manager for coding-agent sessions. The name means *bookmark* in Japanese. Pick up where you left off, even when you switch agents.
+Shiori brings sessions from multiple coding agents together by project on your Mac. Ask Codex to implement a change, hand it off to Grok Build for code review, and jump back to the original conversation. You can also follow progress from a paired iPhone.
 
-Built by a programmer who has spent 20 years writing code and still loves Vim. Use the keyboard to find, open, and revisit sessions. Keep your existing tools and work from a terminal, the Mac app, or a paired iPhone.
+The name 栞 means *bookmark*. Built by a programmer who has spent 20 years writing code and still loves Vim, Shiori lets you find and reopen sessions from the keyboard. Shiori works with **Codex, Claude Code, Grok Build, Pi, and Antigravity** through the agent tools you already use.
 
-**Status: alpha.** Commands, on-disk state, and the apps may change incompatibly before a stable release. There are no version tags yet. Pin a commit if you need a fixed snapshot.
+**Alpha** · [Try the CLI](#quickstart) · [Try Quick Handoff](#hand-off-a-change) · [Build the Mac app](#build-the-macos-app) · [Pair an iPhone](docs/iphone.md) · [Changelog](CHANGELOG.md)
 
-- **One place for your sessions.** Run Codex, Claude Code, Grok Build, Pi, or Antigravity, revisit their logs, and hand work off to a different agent.
-- **Scriptable from day one.** Bots can create drafts, run agents, wait for results, and read JSON. Runs started by the CLI appear in the Mac app with their logs when both use the same state directory.
-- **Local by default.** Shiori stores session history on your machine and has no Shiori cloud service or telemetry. It integrates with agent CLIs and supported interfaces such as ACP. The selected agent can communicate with its provider, and configured notifications send data to the destination you choose. [Privacy and network access](docs/privacy.md)
+Commands and stored data formats may change between alpha versions. Back up your [state directory](docs/privacy.md#local-state) before upgrading.
 
-The Mac and iPhone apps preview fenced `mermaid` diagrams locally. On Mac, click a diagram to open a movable, resizable window alongside the conversation. On iPhone, tap to zoom and scroll. Expand **Mermaid source** to read or copy the code. If rendering fails, the code stays visible.
+![Shiori on macOS showing a pinned project, Codex and Grok Build subsessions, and a Mermaid diagram alongside JavaScript](docs/images/macos-subsessions.jpg)
+
+*Sample data from an offline demo. The pinned task model session has two subsessions. Codex illustrates how a task enters the list, and Grok Build reviews edge cases.*
+
+## Quickstart
+
+For the desktop app, follow the [Mac build instructions](#build-the-macos-app).
+
+On macOS or Linux, use Go 1.27.5 (the version used by this project) to build the CLI. You can create and inspect a draft without signing in to an agent. This example saves a draft locally and makes no model request.
+
+```sh
+git clone https://github.com/3arc-dev/shiori.git
+cd shiori
+go build -o ./shiori ./cmd/shiori
+./shiori --version
+./shiori draft --provider codex --cwd "$PWD" "What does this project do?"
+./shiori list --json
+```
+
+The draft command prints a `shiori://thread/…` link. Look for the same thread ID in the list. Open the draft in the [Mac app](#build-the-macos-app) if it uses the same state directory, or [run a prompt from the terminal](#build-the-cli). Ruby is needed for the bundled quota reader.
+
+## Hand off a change
+
+Sign in to Codex and the unified `grok` CLI (2.x) on your Mac. Shiori uses those CLI logins, so you don’t need to enter API keys in Shiori for this workflow.
+
+Quick Handoff starts a new session in the same working directory. The receiving agent gets recent turns, Git status when available, and a reference to the local transcript. Check what you’re sharing before switching providers. [Handoff options](docs/cli.md#handoff)
+
+1. In a sample task list project, send Codex “Add a function that returns only completed tasks.” Wait for Codex to finish.
+2. Choose **Hand Off → Quick (use recent turns)**, then select **Grok Build** and a model.
+3. Enter “Review this change without editing the code.” Choose **Start Quick Handoff**.
+4. Read the review, then follow **Continued from** back to the Codex session. Both conversations remain available.
+
+Shiori keeps history on your machine and has no Shiori cloud service or telemetry. Agents communicate with their providers, and optional notifications send data to the destinations you configure. [Privacy and network access](docs/privacy.md)
 
 ## Platforms
 
@@ -21,20 +51,25 @@ The Mac and iPhone apps preview fenced `mermaid` diagrams locally. On Mac, click
 | iPhone app | Source build | SwiftUI app under `ios/`. Connects to a Mac running the Shiori daemon on the same Tailnet. |
 | Linux desktop app | Planned | Not in this repository. There is no GTK target. See [linux/README.md](linux/README.md). |
 
+The Mac and iPhone apps preview fenced `mermaid` diagrams locally. On Mac, click a diagram to open a movable, resizable window alongside the conversation. On iPhone, tap to zoom and scroll. Expand **Mermaid source** to read or copy the code. If rendering fails, the code stays visible.
+
 The Go core is the current implementation. `src/`, `bin/`, and `npm start` are the older TypeScript browser app, kept so its tests and migration path still run. New use should follow the Mac app and the Go CLI below. [Legacy specification](SPEC.md)
 
 ## Requirements
 
 To build the Mac app on macOS 14 or later:
 
-- Swift 6 (the Mac app is a Swift package; Xcode is not required for this app)
+- Swift 6 (the Mac app is a Swift package)
 - Ruby (the build script)
 - Go 1.27.5, the version pinned in `mise.toml` and `go.mod` ([mise](https://mise.jdx.dev/) selects it)
-- At least one [supported agent](docs/configuration.md#providers), installed and signed in, before you can run a prompt
+
+To run a prompt, install and sign in to at least one [supported agent](docs/configuration.md#providers).
 
 The iPhone app additionally needs Xcode, XcodeGen, and an Apple development signing identity. See [iPhone setup](docs/iphone.md).
 
 ## Build the macOS app
+
+If you completed the quickstart, skip the clone and start in the existing `shiori` directory.
 
 `macos/build_app.rb` is the supported way to produce the app. It compiles the SwiftUI executable with `swift build -c release`, builds the Go core, and places that binary at `shiori.app/Contents/Resources/bin/shiori`. The script writes `macos/build/shiori.app` and ad-hoc signs it (`codesign --sign -`). It does not set a development team and does not notarize. macOS may ask you to approve the app before it opens.
 
@@ -59,14 +94,17 @@ In the app, press **Ctrl+B**, then **Shift+n** to register a project and its wor
 
 ## Build the CLI
 
-The CLI is a separate Go binary. The Mac build above already embeds one in the app bundle. Build another copy when you want `shiori` on `PATH`:
+The Mac app includes its own CLI. Scripts can create drafts, start runs, wait for results, and read JSON. From a source checkout, build a standalone copy with the following command, or use the binary from the quickstart.
 
 ```sh
-mise exec -- go build -o shiori ./cmd/shiori
-./shiori draft --provider codex --cwd "$PWD" "Summarize this repository."
-./shiori run --provider cursor --permission-mode cursor_ask "Summarize this repository."
-./shiori list --json
-./shiori doctor
+go build -o ./shiori ./cmd/shiori
+./shiori doctor --json
+```
+
+To start a separate run with Grok Build in ask mode, use the following command. This sends a prompt to the agent.
+
+```sh
+./shiori run --provider grok --permission-mode cursor_ask "Summarize this repository."
 ```
 
 `draft` and `run` accept `--permission-mode MODE` using the same provider-specific names as the app. Omit it to retain the provider default or the existing thread setting. Use `--provider grok` for Grok Build (formerly Cursor). Shiori runs the unified `grok` CLI (2.x) and keeps `cursor` as the provider ID for saved sessions and scripts. Grok Build modes are `inherit`, `cursor_ask`, `cursor_plan`, `cursor_sandbox`, and `cursor_force`. `shiori --help` lists the commands and options. The [CLI reference](docs/cli.md) explains behavior, defaults, and examples.
