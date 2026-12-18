@@ -31,4 +31,5 @@ These files record plans and migration notes. They are not the user guide. Where
 - [Model-assisted approval design](auto-approval.md)
 - [Subsession design](subsession-design.md) and [verification](subsession-implementation-review.md)
 - [Keyboard navigation](keyboard-navigation-design.md), [message visibility](message-visibility-design.md), and [file previews](file-preview-design.md)
+- [Thread reference options](thread-reference-options.md)
 - [App benchmarks](app-benchmarks.md)
