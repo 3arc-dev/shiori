@@ -183,6 +183,7 @@ struct ContentView: View {
     @State private var handoffSheet: HandoffSheetTarget?
     @State private var renameSheet: RenameThreadSheetTarget?
     @State private var showArchivedSection = false
+    @State private var sidebarScrollTarget: String?
     @State private var previewedFile: FilePreviewTarget?
     @State private var previewPaneWidth: CGFloat?
     @State private var isCompactForFilePreview = false
@@ -302,7 +303,14 @@ struct ContentView: View {
         }
         .onChange(of: store.selectedThreadId) { _, newId in
             previewedFile = nil
-            if store.archivedThreads.contains(where: { $0.id == newId }) {
+            sidebarScrollTarget = newId
+            guard let newId else { return }
+            if isSidebarSearching && !visibleSidebarThreads.contains(where: { $0.id == newId }) {
+                store.searchQuery = ""
+            }
+            if let groupId = selectedSidebarGroupId() {
+                store.sidebarExpansion.expandedIds.insert(groupId)
+            } else if store.archivedThreads.contains(where: { $0.id == newId }) {
                 showArchivedSection = true
             }
         }
@@ -534,6 +542,10 @@ struct ContentView: View {
                 .focusable()
                 .focusEffectDisabled()
                 .focused($isSidebarSessionListFocused)
+                // Wait for the destination section to render its rows before scrolling.
+                .onChange(of: sidebarScrollTarget) { _, id in
+                    if let id { proxy.scrollTo(id) }
+                }
                 .onKeyPress(keys: [.upArrow, .downArrow]) { press in
                     guard isSidebarSessionListFocused,
                           press.modifiers.isDisjoint(with: [.command, .control, .option, .shift]) else {
@@ -547,7 +559,6 @@ struct ContentView: View {
                     if threads.indices.contains(targetIndex) {
                         let id = threads[targetIndex].id
                         store.selectThread(id, focusPrompt: false)
-                        proxy.scrollTo(id)
                     }
                     return .handled
                 }

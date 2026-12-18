@@ -4,6 +4,8 @@ Follow the [quickstart](../README.md#quickstart) to build and open Shiori. The a
 
 Use the **Back** and **Forward** arrows in the toolbar to move through sessions in the order you opened them. After following a session link, click **Back** to return to the conversation you came from.
 
+When you switch sessions, the sidebar opens the destination project or archive and scrolls the selected row into view. If the sidebar search hides that session, Shiori clears the search.
+
 ## Keyboard shortcuts
 
 The session prefix is **Ctrl+B** by default. Release it before pressing the next key. Change the prefix in Settings.
