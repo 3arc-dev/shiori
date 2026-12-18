@@ -1,10 +1,10 @@
 # Shiori · 栞
 
-Shiori is a local workspace for coding agents. Start a change with Codex, hand the same project to Grok Build for tests, and follow progress from a paired iPhone. The original conversation stays available.
+Shiori brings sessions from multiple coding agents together by project on your Mac. Ask Codex to implement a change, hand it off to Grok Build for code review, and jump back to the original conversation. You can also follow progress from a paired iPhone.
 
 The name 栞 means *bookmark*. Built by a programmer who has spent 20 years writing code and still loves Vim, Shiori lets you find and reopen sessions from the keyboard. Shiori works with **Codex, Claude Code, Grok Build, Pi, and Antigravity** through the agent tools you already use.
 
-**Alpha** · [Try the CLI](#quickstart) · [Build the Mac app](#build-the-macos-app) · [Pair an iPhone](docs/iphone.md) · [Changelog](CHANGELOG.md)
+**Alpha** · [Try the CLI](#quickstart) · [Try Quick Handoff](#hand-off-a-change) · [Build the Mac app](#build-the-macos-app) · [Pair an iPhone](docs/iphone.md) · [Changelog](CHANGELOG.md)
 
 Commands and stored data formats may change between alpha versions. Back up your [state directory](docs/privacy.md#local-state) before upgrading.
 
@@ -31,13 +31,14 @@ The draft command prints a `shiori://thread/…` link. Look for the same thread 
 
 ## Hand off a change
 
-With Codex and the unified Grok Build CLI (2.x) installed and signed in, open a task list project in the Mac app.
+Sign in to Codex and the unified `grok` CLI (2.x) on your Mac. Shiori uses those CLI logins, so you don’t need to enter API keys in Shiori for this workflow.
 
-1. Send Codex “Add a function to filter completed tasks. Leave tests for later.” Wait for the turn to finish.
-2. Choose **Hand Off → Quick (use recent turns)**. Select **Grok Build** and a model.
-3. Enter “Add tests for the function you just inherited.” and choose **Start Quick Handoff**.
+Quick Handoff starts a new session in the same working directory. The receiving agent gets recent turns, Git status when available, and a reference to the local transcript. Check what you’re sharing before switching providers. [Handoff options](docs/cli.md#handoff)
 
-Grok Build starts a new session in the same working directory. Quick Handoff includes recent turns, repository status when available, and a reference to the local transcript. Check what you are sharing before switching providers. [Handoff options](docs/cli.md#handoff)
+1. In a sample task list project, send Codex “Add a function that returns only completed tasks.” Wait for Codex to finish.
+2. Choose **Hand Off → Quick (use recent turns)**, then select **Grok Build** and a model.
+3. Enter “Review this change without editing the code.” Choose **Start Quick Handoff**.
+4. Read the review, then follow **Continued from** back to the Codex session. Both conversations remain available.
 
 Shiori keeps history on your machine and has no Shiori cloud service or telemetry. Agents communicate with their providers, and optional notifications send data to the destinations you configure. [Privacy and network access](docs/privacy.md)
 
