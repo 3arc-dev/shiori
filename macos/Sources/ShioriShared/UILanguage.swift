@@ -156,6 +156,10 @@ public enum UIString: String, CaseIterable, Sendable {
     case judgeLimits, autoApproval, judgeSession, judgePrompt, judgeAppend, judgeConsented, judgeConfirm, judgeConfirmTitle, judgeTest, judgeTestInfo, judgeAllow, judgeAsk
     case judgeProject, judgeGlobalSettings, judgeEffectiveProject, judgeEnable, judgeEnabled, judgePreset, judgeBaseURL, judgeModel, judgeModelID, judgeTimeout, judgeConfidence, judgeExclusions, judgeEffectiveDestination, judgeNoInheritedKey, judgeConsent, judgeTitle, judgeKeyConfigured, judgeKeyMissing, judgeNewKey, judgeReplaceKey, judgeClearKey, judgeKeyInfo, judgeCredential, judgeNotSet, judgeOverride, judgeSettingsError, judgeCustom
     case editorColors, loadPalette, invalidPalette
+    case themeMovePanel, themeAutomatic, themeFixed, themeEditing
+    case themeLight, themeDark, themeSearch, themeAppearance
+    case themeAll, themeShow, themeFavorites, themeRecent
+    case themeRemoveFavorite, themeAddFavorite
     case settings, close, display, keyboard, notifications, iphoneConnection
     case sessionProviders, visibleQuotas
     case permissionsApprovals, aiQuotas, providerCLIs, settingsCategories, textSize
@@ -1443,6 +1447,20 @@ public enum UIString: String, CaseIterable, Sendable {
             case .close: "閉じる"
             case .display: "表示"
             case .editorColors: "配色"
+            case .themeMovePanel: "パネルを移動"
+            case .themeAutomatic: "macOSに合わせる"
+            case .themeFixed: "固定"
+            case .themeEditing: "設定対象"
+            case .themeLight: "ライト"
+            case .themeDark: "ダーク"
+            case .themeSearch: "配色を検索"
+            case .themeAppearance: "外観"
+            case .themeAll: "すべて"
+            case .themeShow: "表示範囲"
+            case .themeFavorites: "お気に入り"
+            case .themeRecent: "最近使った配色"
+            case .themeRemoveFavorite: "お気に入りから削除"
+            case .themeAddFavorite: "お気に入りに追加"
             case .loadPalette: "Base16 YAML を読み込む…"
             case .invalidPalette: "base00 から base0F までの16色が必要です。"
             case .keyboard: "キーボード"
@@ -2204,6 +2222,20 @@ public enum UIString: String, CaseIterable, Sendable {
             case .close: "Close"
             case .display: "Display"
             case .editorColors: "Color themes"
+            case .themeMovePanel: "Move panel"
+            case .themeAutomatic: "Follow macOS"
+            case .themeFixed: "Fixed"
+            case .themeEditing: "Editing"
+            case .themeLight: "Light"
+            case .themeDark: "Dark"
+            case .themeSearch: "Search themes"
+            case .themeAppearance: "Appearance"
+            case .themeAll: "All"
+            case .themeShow: "Show"
+            case .themeFavorites: "Favorites"
+            case .themeRecent: "Recent"
+            case .themeRemoveFavorite: "Remove from favorites"
+            case .themeAddFavorite: "Add to favorites"
             case .loadPalette: "Load Base16 YAML…"
             case .invalidPalette: "Expected sixteen colors from base00 through base0F."
             case .keyboard: "Keyboard"
