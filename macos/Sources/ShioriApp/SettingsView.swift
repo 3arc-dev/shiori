@@ -57,6 +57,8 @@ struct SettingsView: View {
     @State private var defaultModesError: String?
     @State private var isSavingDefaultModes = false
     @State private var autoApproval = AutoApprovalForm()
+    @State private var hiddenQuotaTools = Set<String>()
+    @State private var hiddenProviders = Set<String>()
     @State private var providerDiagnostics: ProviderDiagnostics?
     @State private var providerDiagnosticsError: String?
     @State private var loadingProviderDiagnostics = false
@@ -152,6 +154,10 @@ struct SettingsView: View {
                 await store.loadOpencodeGoKeyState()
             }
         }
+        .onAppear {
+            hiddenQuotaTools = store.hiddenQuotaTools
+            hiddenProviders = store.hiddenProviders
+        }
         .task(id: category == .approvals && !store.isBooting) {
             if category == .approvals && !store.isBooting {
                 if !defaultModesLoaded {
@@ -166,7 +172,26 @@ struct SettingsView: View {
         }
     }
 
+    private func visibilityToggle(_ label: String, id: String, hidden: Binding<Set<String>>) -> some View {
+        Toggle(label, isOn: Binding(
+            get: { !hidden.wrappedValue.contains(id) },
+            set: { visible in
+                if visible { hidden.wrappedValue.remove(id) }
+                else { hidden.wrappedValue.insert(id) }
+            }
+        ))
+    }
+
+    @ViewBuilder
     private var providerSettings: some View {
+        let providers = ProviderKind.allCases.filter { !$0.isDisabled }
+        Section(UIString.sessionProviders.text(language)) {
+            ForEach(providers) { provider in
+                visibilityToggle(provider.displayName, id: provider.rawValue, hidden: $hiddenProviders)
+            }
+            Button(UIString.save.text(language)) { store.hiddenProviders = hiddenProviders }
+                .disabled(hiddenProviders == store.hiddenProviders || providers.allSatisfy { hiddenProviders.contains($0.rawValue) })
+        }
         Section {
             if let providerDiagnostics {
                 Text(providerDiagnostics.source == "daemon" ? UIString.resolvedDaemon.text(language) : UIString.resolvedCore.text(language))
@@ -295,7 +320,15 @@ struct SettingsView: View {
         }
     }
 
+    @ViewBuilder
     private var quotaSettings: some View {
+        Section(UIString.visibleQuotas.text(language)) {
+            ForEach(AppStore.quotaTools, id: \.self) { tool in
+                visibilityToggle(AppStore.toolName(tool), id: tool, hidden: $hiddenQuotaTools)
+            }
+            Button(UIString.save.text(language)) { store.hiddenQuotaTools = hiddenQuotaTools }
+                .disabled(hiddenQuotaTools == store.hiddenQuotaTools)
+        }
         Section {
             HStack {
                 SecureField(UIString.newAPIKey.text(language), text: $opencodeGoKeyDraft)

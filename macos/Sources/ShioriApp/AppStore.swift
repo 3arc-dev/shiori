@@ -294,6 +294,8 @@ final class AppStore {
 
     init(defaults: UserDefaults = .standard, api: APIClient? = nil) {
         self.defaults = defaults
+        hiddenQuotaTools = Set(defaults.stringArray(forKey: "shiori.hiddenQuotaTools") ?? [])
+        hiddenProviders = Set(defaults.stringArray(forKey: "shiori.hiddenProviders") ?? [])
         self.api = api
         self.savedDraftIDs = Set(defaults.stringArray(forKey: Self.savedDraftIDsDefaultsKey) ?? [])
         self.readTurnCounts = defaults.dictionary(forKey: Self.readTurnCountsDefaultsKey) as? [String: Int]
@@ -1143,7 +1145,8 @@ final class AppStore {
             last: lastModelSettings,
             catalog: modelCatalog,
             recentModels: { self.recentModels(for: $0) },
-            defaultPermissionModes: defaultPermissionModes
+            defaultPermissionModes: defaultPermissionModes,
+            providers: sessionProviders
         )
 
         let candidates = threads.filter { !isSavedDraft($0.id) }
@@ -1152,7 +1155,7 @@ final class AppStore {
         let reusable = latest.flatMap { $0.status == .draft && !$0.readOnly ? $0 : nil }
             ?? findReusableEmptyDraft(in: candidates, cwd: defaultCwd)
         if reuseExisting, let reusable {
-            if reusable.isEmptyDraft, lastModelSettings != nil {
+            if reusable.isEmptyDraft, lastModelSettings != nil || !sessionProviders.contains(reusable.provider) {
                 let desiredDraft = DraftPayload(
                     prompt: "",
                     provider: resolved.provider,
@@ -1547,8 +1550,33 @@ final class AppStore {
         selectedThread?.status.isActive == true ? selectedThread?.model : draftModel
     }
 
+    static func toolName(_ tool: String) -> String {
+        switch tool {
+        case "codex": "Codex"
+        case "opencode": "OpenCode Go"
+        case "agy": "Antigravity"
+        case "grokbot": "Grok Build"
+        default: tool
+        }
+    }
+
+    static let quotaTools = ["codex", "opencode", "agy", "grokbot"]
+    var hiddenQuotaTools: Set<String> {
+        didSet { defaults.set(Array(hiddenQuotaTools), forKey: "shiori.hiddenQuotaTools") }
+    }
+    var hiddenProviders: Set<String> {
+        didSet { defaults.set(Array(hiddenProviders), forKey: "shiori.hiddenProviders") }
+    }
+    var sessionProviders: [ProviderKind] {
+        let enabled = ProviderKind.allCases.filter { !$0.isDisabled }
+        let selected = enabled.filter { !hiddenProviders.contains($0.rawValue) }
+        return selected.isEmpty ? enabled : selected
+    }
+
     var editorQuotaTool: String? {
-        quotaTool(for: activeEditorProvider, model: editorQuotaModel)
+        guard let tool = quotaTool(for: activeEditorProvider, model: editorQuotaModel),
+              !hiddenQuotaTools.contains(tool) else { return nil }
+        return tool
     }
 
     var editorLowQuota: Double? {
@@ -2600,7 +2628,8 @@ final class AppStore {
             last: last,
             catalog: modelCatalog,
             recentModels: { self.recentModels(for: $0) },
-            defaultPermissionModes: defaultPermissionModes
+            defaultPermissionModes: defaultPermissionModes,
+            providers: sessionProviders
         )
         if draftProvider == resolved.provider && draftModel == resolved.editorModel {
             resolved.editorEffort = draftEffort

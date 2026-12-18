@@ -151,6 +151,7 @@ public enum UIString: String, CaseIterable, Sendable {
     case judgeLimits, autoApproval, judgeSession, judgePrompt, judgeAppend, judgeConsented, judgeConfirm, judgeConfirmTitle, judgeTest, judgeTestInfo, judgeAllow, judgeAsk
     case judgeProject, judgeGlobalSettings, judgeEffectiveProject, judgeEnable, judgeEnabled, judgePreset, judgeBaseURL, judgeModel, judgeModelID, judgeTimeout, judgeConfidence, judgeExclusions, judgeEffectiveDestination, judgeNoInheritedKey, judgeConsent, judgeTitle, judgeKeyConfigured, judgeKeyMissing, judgeNewKey, judgeReplaceKey, judgeClearKey, judgeKeyInfo, judgeCredential, judgeNotSet, judgeOverride, judgeSettingsError, judgeCustom
     case settings, close, display, keyboard, notifications, iphoneConnection
+    case sessionProviders, visibleQuotas
     case permissionsApprovals, aiQuotas, providerCLIs, settingsCategories, textSize
     case shortcutPrefix, prefixKey, notifyApproval, notifyCompletion, notifyDraft
     case newDraft, thread, searchThreads, rename, stopRun, archive
@@ -1426,6 +1427,8 @@ public enum UIString: String, CaseIterable, Sendable {
             case .permissionsApprovals: "権限"
             case .aiQuotas: "AI 利用枠"
             case .providerCLIs: "プロバイダー CLI"
+            case .sessionProviders: "セッションで使うプロバイダー"
+            case .visibleQuotas: "表示する利用枠"
             case .settingsCategories: "設定カテゴリ"
             case .textSize: "文字サイズ"
             case .shortcutPrefix: "ショートカットのプレフィックス"
@@ -2174,6 +2177,8 @@ public enum UIString: String, CaseIterable, Sendable {
             case .permissionsApprovals: "Permissions"
             case .aiQuotas: "AI Quotas"
             case .providerCLIs: "Provider CLIs"
+            case .sessionProviders: "Session providers"
+            case .visibleQuotas: "Visible quotas"
             case .settingsCategories: "Settings Categories"
             case .textSize: "Text Size"
             case .shortcutPrefix: "Shortcut Prefix"
