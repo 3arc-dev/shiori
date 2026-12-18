@@ -580,7 +580,7 @@ func (c *commandLine) readMethods(ui *app.UI, warn func(error)) socketapi.Method
 					item := listItem{ID: t.ID, ShortID: t.ShortID, Status: t.Status, Provider: t.Provider, Title: t.Title, Cwd: t.Cwd, UpdatedAt: t.UpdatedAt,
 						ErrorKind: t.ErrorKind, Error: t.Error, ErrorResetAt: t.ErrorResetAt,
 						OwnerMachineID: t.OwnerMachineID, ReadOnly: t.ReadOnly, ArchiveExpired: t.ArchiveExpired, Project: matcher.Find(t.Cwd),
-						HandoffFrom: t.HandoffFrom, HandoffTo: t.HandoffTo, SubagentFrom: t.SubagentFrom, SubagentTo: t.SubagentTo, QueuedCount: len(t.QueuedMessages),
+						ForkFrom: t.ForkFrom, ForkTurnID: t.ForkTurnID, HandoffFrom: t.HandoffFrom, HandoffTo: t.HandoffTo, SubagentFrom: t.SubagentFrom, SubagentTo: t.SubagentTo, QueuedCount: len(t.QueuedMessages),
 						CrashRecovery: t.CrashRecovery}
 					entry := summary{listItem: item, executionInfo: executionFor(t, active, ui != nil, c.daemonMode), ArchivedAt: t.ArchivedAt}
 					entry.FinishedTurnCount = len(t.Turns)
@@ -842,6 +842,18 @@ func (c *commandLine) uiMethods(ui *app.UI, warn func(error)) socketapi.Methods 
 	})
 	methods["threads.createDraft"] = c.draftMethod(ui, false, false)
 	methods["threads.saveDraft"] = c.draftMethod(ui, true, false)
+	methods["threads.fork"] = handle(func(_ context.Context, p struct {
+		ID     string `json:"id"`
+		TurnID string `json:"turnId"`
+	}) (any, error) {
+		var result mutationResult
+		err := c.store.Update(func(tx *state.Tx) error {
+			child, generation, err := tx.Fork(p.ID, p.TurnID, time.Now())
+			result = mutationResult{ID: child.ID, DraftGeneration: generation}
+			return err
+		})
+		return result, err
+	})
 	methods["threads.send"] = handle(func(_ context.Context, p threadParams) (any, error) {
 		turn, err := ui.Send(p.ID, p.DraftGeneration)
 		return mutationResult{ID: p.ID, TurnID: turn}, err

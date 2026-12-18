@@ -1120,13 +1120,13 @@ final class AppStore {
     private func revealSubagent(id: String?) {
         guard let id,
               let child = threads.first(where: { $0.id == id }) ?? (selectedThread?.id == id ? selectedThread : nil),
-              let parentId = child.subagentFrom,
-              let parent = threads.first(where: { $0.id == parentId && $0.isArchived == child.isArchived }) else { return }
-        let searchedFamilies = sidebarThreadFamilies(threads.filter { $0.isArchived == child.isArchived }, query: searchQuery)
-        if !searchedFamilies.contains(where: { $0.allThreads.contains(where: { $0.id == id }) }) {
+              child.sidebarParentId != nil else { return }
+        let siblings = threads.filter { $0.isArchived == child.isArchived }
+        guard let parent = sidebarThreadFamilies(siblings).first(where: { $0.depths[id] != nil })?.thread else { return }
+        if !searchQuery.isEmpty && !sidebarThreadFamilies(siblings, query: searchQuery).contains(where: { $0.depths[id] != nil }) {
             searchQuery = ""
         }
-        expandedSubagentParentIds.insert(parentId)
+        expandedSubagentParentIds.insert(parent.id)
         sidebarExpansion.expandedIds.insert(parent.normalizedCwd)
     }
 
@@ -1134,6 +1134,26 @@ final class AppStore {
         guard let thread = selectedThread, thread.id == selectedThreadId,
               !thread.cwd.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
         return thread.cwd
+    }
+
+    func forkThread(id: String, turnId: String) async {
+        guard let api, !isCreatingDraft, !isSelectingThread, !isSending, selectedThreadId == id else { return }
+        isCreatingDraft = true
+        defer { isCreatingDraft = false }
+        guard await flushPendingSave() else {
+            alertMessage = UIString.storeSaveCurrentDraft.text(UILanguage.stored())
+            return
+        }
+        do {
+            let child = try await api.forkThread(id: id, turnId: turnId)
+            locallyCreatedThreadIds.insert(child.id)
+            await refreshList()
+            if selectedThreadId == id {
+                await selectThread(child.id, historyTarget: nil)?.value
+            }
+        } catch {
+            alertMessage = error.localizedDescription
+        }
     }
 
     func createNewDraft(project: ProjectItem? = nil, inCwd: String? = nil, reuseExisting: Bool = true) {

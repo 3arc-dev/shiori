@@ -241,6 +241,10 @@ public actor APIClient {
         return result.generation
     }
 
+    public func forkThread(id: String, turnId: String) async throws -> MutationResult {
+        try await callDecode(method: "threads.fork", params: ["id": id, "turnId": turnId])
+    }
+
     public func getThread(id: String) async throws -> ThreadItem {
         do {
             return try await callDecode(method: "threads.get", params: ["id": id])

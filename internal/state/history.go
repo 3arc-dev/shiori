@@ -45,8 +45,9 @@ type End struct {
 	ErrorKind domain.ErrorKind `json:"errorKind,omitempty"`
 	ResetAt   string           `json:"resetAt,omitempty"`
 
-	// ReapUnconfirmed applies only to local run cleanup.
-	ReapUnconfirmed bool `json:"-"`
+	// Local completion details are not part of shared history.
+	CodexTurnID     string `json:"-"`
+	ReapUnconfirmed bool   `json:"-"`
 }
 
 type change struct {
@@ -233,6 +234,20 @@ func (tx *Tx) apply(item batch) error {
 		next.thread.Turns = append([]domain.Turn{}, previous.thread.Turns...)
 	}
 	for _, update := range item.Changes {
+		// The first running event carries the immutable link. Older history
+		// readers already accept additional fields on status events.
+		for _, event := range update.Events {
+			if event.ID == "running" && event.Value["forkFrom"] != nil {
+				from, _ := event.Value["forkFrom"].(string)
+				turn, _ := event.Value["forkTurnId"].(string)
+				if previous.thread.ID != "" || len(next.thread.Turns) != 1 || next.thread.ForkFrom != "" {
+					return errInvalidHistory
+				}
+				if err := tx.inheritReplies(&next.thread, forkPoint{from, turn}); err != nil {
+					return errInvalidHistory
+				}
+			}
+		}
 		if err := next.applyChange(item, update); err != nil {
 			return err
 		}

@@ -273,6 +273,7 @@ func (t *codexTurn) finish(runErr error) (domain.Thread, error) {
 		t.add("codex-error", buildErrorEvent(classified))
 	}
 	t.add("", domain.Event{"type": "status", "status": status})
+	end.CodexTurnID = t.activeTurnID
 	if err := t.flush(&end); err != nil {
 		return t.started.Thread, errors.Join(domain.ErrStorage, err)
 	}
@@ -437,7 +438,25 @@ func (t *codexTurn) run(command runner.Command) error {
 		method = "thread/resume"
 		params["threadId"] = *command.SessionID
 	}
-	result, err := t.request(method, params)
+	native := false
+	var result map[string]any
+	if point := t.started.CodexFork; point != nil && command.SessionID == nil {
+		params["threadId"] = point.ThreadID
+		params["lastTurnId"] = point.TurnID
+		result, err = t.request("thread/fork", params)
+		var rpc *acpError
+		if err != nil && (!errors.As(err, &rpc) || (rpc.Code != -32601 && rpc.Code != -32602)) {
+			return err
+		}
+		thread := object(result["thread"])
+		turns, _ := thread["turns"].([]any)
+		native = err == nil && str(thread["id"]) != point.ThreadID && str(thread["id"]) != "" && len(turns) > 0 && str(object(turns[len(turns)-1])["id"]) == point.TurnID
+		delete(params, "threadId")
+		delete(params, "lastTurnId")
+	}
+	if !native {
+		result, err = t.request(method, params)
+	}
 	if err != nil {
 		return err
 	}
@@ -451,7 +470,9 @@ func (t *codexTurn) run(command runner.Command) error {
 		return err
 	}
 	prompt := command.Prompt
-	if prompt == "" {
+	if native {
+		prompt = domain.PromptText(t.started.Prompt, t.started.Attachments)
+	} else if prompt == "" {
 		prompt = startedPrompt(t.started)
 	}
 	if prompt == "" && len(t.process.ImagePaths) > 0 {

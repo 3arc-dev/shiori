@@ -53,6 +53,14 @@ Quick Handoff starts a new session in the same working directory. The receiving 
 
 Shiori keeps history on your machine and has no Shiori cloud service or telemetry. Agents communicate with their providers, and optional notifications send data to the destinations you configure. [Privacy and network access](docs/privacy.md)
 
+## Fork a conversation on macOS
+
+Choose **Fork from here** under a completed reply to try another direction. The sidebar opens a child draft with the conversation through that reply above a divider. Choose a provider and model, then send a new instruction. Both conversations use the same working files. Fork does not undo edits or commands.
+
+For Codex replies with a recorded checkpoint, Shiori requests an independent Codex thread and checks its last turn before sending. Otherwise the new session receives the prompts and answers through the selected reply. For older replies without recorded settings, the draft defaults to the source thread’s current settings.
+
+If the text request exceeds 128 KiB, Shiori includes recent context and a path to the complete conversation text under `local/forks/`. This byte budget is independent of the model’s token limit. Earlier messages are available only if the agent can read the file. Check the destination before sending.
+
 ## Platforms
 
 | Platform | Status | Notes |

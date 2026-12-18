@@ -9,6 +9,7 @@ import (
 )
 
 type DraftInput struct {
+	fork           *forkPoint
 	ID             string
 	Draft          domain.Draft
 	Fast           *bool
@@ -164,8 +165,8 @@ func (tx *Tx) saveDraftWithNewID(input DraftInput, now time.Time, ui bool, newID
 			return domain.Thread{}, 0, domain.Invalid("Invalid draft settings")
 		}
 		local = &localThread{
-			Metadata: metadata{Provider: draft.Provider, CreatedAt: at, RepoKey: input.RepoKey},
-			Cwd:      cwd, AdditionalDirs: dirs, PermissionMode: mode,
+			Fork: input.fork, Metadata: metadata{Provider: draft.Provider, CreatedAt: at, RepoKey: input.RepoKey},
+			Cwd: cwd, AdditionalDirs: dirs, PermissionMode: mode,
 		}
 	} else {
 		h, existing, err := tx.owned(id)
@@ -192,7 +193,7 @@ func (tx *Tx) saveDraftWithNewID(input DraftInput, now time.Time, ui bool, newID
 			if err != nil {
 				return domain.Thread{}, 0, err
 			}
-			if cwd != existing.Cwd && (!ui || h.thread.ID != "") {
+			if cwd != existing.Cwd && (!ui || h.thread.ID != "" || existing.Fork != nil) {
 				return domain.Thread{}, 0, domain.Invalid("Cannot change the working directory of an existing thread")
 			}
 			if cwd != existing.Cwd {

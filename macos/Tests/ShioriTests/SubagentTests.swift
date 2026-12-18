@@ -42,6 +42,19 @@ final class SubagentTests: XCTestCase {
         XCTAssertEqual(try JSONDecoder().decode(ThreadItem.self, from: JSONEncoder().encode(child)).subagentFrom, "parent")
     }
 
+    func testForkOfForkKeepsAncestorsInSidebarSearch() {
+        var first = thread("first")
+        first.forkFrom = "root"
+        var second = thread("second")
+        second.forkFrom = "first"
+        let input = [second, first, thread("root"), thread("other", parent: "root")]
+        let families = sidebarThreadFamilies(input, query: "second")
+        XCTAssertEqual(families.map(\.id), ["root"])
+        XCTAssertEqual(families.first?.children.map(\.id), ["first", "second"])
+        XCTAssertEqual(families.first?.depths["second"], 2)
+        XCTAssertEqual(sidebarThreadFamilies([second]).map(\.id), ["second"])
+    }
+
     func testSpawnToolMatchesExplicitNamesAndStructuredRequestId() {
         let link = SubagentLink(threadId: "child", parentTurnId: "turn", requestId: "spawn-1")
         for name in ["spawn_subsession", "mcp__shiori__spawn_subsession", "shiori.spawn_subsession",

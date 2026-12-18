@@ -31,6 +31,8 @@ type listItem struct {
 	OwnerMachineID string                `json:"ownerMachineId"`
 	ReadOnly       bool                  `json:"readOnly"`
 	ArchiveExpired bool                  `json:"archiveExpired,omitempty"`
+	ForkFrom       string                `json:"forkFrom,omitempty"`
+	ForkTurnID     string                `json:"forkTurnId,omitempty"`
 	HandoffFrom    string                `json:"handoffFrom,omitempty"`
 	HandoffTo      []string              `json:"handoffTo,omitempty"`
 	QueuedCount    int                   `json:"queuedCount,omitempty"`
@@ -230,7 +232,7 @@ func (c *commandLine) list(opts options) error {
 			item := listItem{ID: t.ID, ShortID: t.ShortID, Status: t.Status, Provider: t.Provider, Title: t.Title, Cwd: t.Cwd, UpdatedAt: t.UpdatedAt,
 				ErrorKind: t.ErrorKind, Error: t.Error, ErrorResetAt: t.ErrorResetAt,
 				OwnerMachineID: t.OwnerMachineID, ReadOnly: t.ReadOnly, ArchiveExpired: t.ArchiveExpired,
-				HandoffFrom: t.HandoffFrom, HandoffTo: t.HandoffTo, SubagentFrom: t.SubagentFrom, SubagentTo: t.SubagentTo, CrashRecovery: t.CrashRecovery}
+				ForkFrom: t.ForkFrom, ForkTurnID: t.ForkTurnID, HandoffFrom: t.HandoffFrom, HandoffTo: t.HandoffTo, SubagentFrom: t.SubagentFrom, SubagentTo: t.SubagentTo, CrashRecovery: t.CrashRecovery}
 			item.Project = matcher.Find(t.Cwd)
 			if len(t.Turns) > 0 {
 				item.LastTurnStatus = &t.Turns[len(t.Turns)-1].Status

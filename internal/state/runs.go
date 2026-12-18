@@ -48,6 +48,8 @@ type Started struct {
 	Prompt      string
 	Attachments []domain.Attachment
 	PriorTurns  []domain.Turn
+	ForkContext string
+	CodexFork   *CodexCheckpoint
 }
 
 // ActiveRunTarget identifies a local live run before routing a stop to its worker.
@@ -219,6 +221,21 @@ func (tx *Tx) startDraftRun(id string, h historyThread, local *localThread, gene
 		turns := h.thread.Turns
 		priorTurns = turns[max(0, len(turns)-3):]
 	}
+	var forkContext string
+	var checkpoint *CodexCheckpoint
+	if local.Fork != nil && h.thread.ID == "" {
+		source, settings, err := tx.forkSource(*local.Fork)
+		if err != nil {
+			return Started{}, err
+		}
+		if local.Metadata.Provider == "codex" && settings.Provider == "codex" {
+			checkpoint = settings.Codex
+		}
+		forkContext, err = tx.forkContext(id, source.Turns, draft)
+		if err != nil {
+			return Started{}, err
+		}
+	}
 	if local.Metadata.Provider == "pi" && local.SessionID == nil {
 		session, err := domain.NewID()
 		if err != nil {
@@ -247,6 +264,10 @@ func (tx *Tx) startDraftRun(id string, h historyThread, local *localThread, gene
 		changes = append(changes, change{Kind: "create", Thread: &local.Metadata})
 	}
 	events := []Event{{"running", domain.Event{"type": "status", "status": "running"}}}
+	if h.thread.ID == "" && local.Fork != nil {
+		events[0].Value["forkFrom"] = local.Fork.From
+		events[0].Value["forkTurnId"] = local.Fork.TurnID
+	}
 	if len(draft.Attachments) > 0 {
 		data, err := json.Marshal(draft.Attachments)
 		if err != nil {
@@ -270,7 +291,7 @@ func (tx *Tx) startDraftRun(id string, h historyThread, local *localThread, gene
 		return Started{}, err
 	}
 	thread, err := tx.Get(id, nil)
-	return Started{Run: r, Thread: thread, Prompt: draft.Prompt, Attachments: draft.Attachments, PriorTurns: priorTurns}, err
+	return Started{Run: r, Thread: thread, Prompt: draft.Prompt, Attachments: draft.Attachments, PriorTurns: priorTurns, ForkContext: forkContext, CodexFork: checkpoint}, err
 }
 
 func (tx *Tx) ownedRun(id, runID string) (*Run, *localThread, error) {
@@ -381,6 +402,22 @@ func (tx *Tx) SaveRunOutput(id, runID string, events []Event, session, title *st
 			return errors.New("Invalid provider session ID")
 		}
 		local.SessionID = session
+	}
+	if end != nil && end.TurnID != r.TurnID {
+		return domain.ErrConflict
+	}
+	completed := end != nil && end.Status == "completed"
+	if completed {
+		if local.Replies == nil {
+			local.Replies = map[string]replySettings{}
+		}
+		settings := replySettings{Provider: local.Metadata.Provider, Model: local.Model}
+		if settings.Provider == "codex" && local.SessionID != nil && domain.ValidID(end.CodexTurnID) {
+			settings.Codex = &CodexCheckpoint{ThreadID: *local.SessionID, TurnID: end.CodexTurnID}
+		}
+		local.Replies[r.TurnID] = settings
+	}
+	if session != nil || completed {
 		if err := writeJSON(tx.localFile(id), local, false); err != nil {
 			return err
 		}
@@ -403,9 +440,6 @@ func (tx *Tx) SaveRunOutput(id, runID string, events []Event, session, title *st
 	}
 	var activeRecovery *domain.CrashRecovery
 	if end != nil {
-		if end.TurnID != r.TurnID {
-			return domain.ErrConflict
-		}
 		activeRecovery, _ = tx.crashRecovery(id)
 		if !end.ReapUnconfirmed {
 			// The provider has returned or the child has been reaped.
