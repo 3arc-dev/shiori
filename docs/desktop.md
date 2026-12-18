@@ -15,6 +15,7 @@ The session prefix is **Ctrl+B** by default. Release it before pressing the next
 | Ctrl+B, Shift+n | Create a project |
 | Ctrl+B, b | Go back to the previous session |
 | Ctrl+B, f | Go forward to the next session |
+| Ctrl+B, u | Jump to the next unread session in sidebar order, wrapping to the top. Archived sessions and sessions outside the current search are skipped. |
 | Command+F | Search |
 | Enter | Send the prompt |
 | Shift+Enter | Insert a newline |

@@ -32,6 +32,26 @@ final class SessionShortcutTests: XCTestCase {
         XCTAssertEqual(keys.handle(try key("f", 3, 5.6), prefix: "G", enabled: true), .pass)
     }
 
+    @MainActor
+    func testNextUnreadWrapsAndSkipsTheCurrentSession() throws {
+        let suite = "UnreadShortcut.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        defaults.set(["b": 1], forKey: "shiori.readTurnCounts.v1")
+        let store = AppStore(defaults: defaults)
+        store.threads = ["a", "b", "c"].map { id in
+            var thread = makeThread(id: id, title: id, cwd: "/tmp/tool")
+            thread.finishedTurnCount = 1
+            return thread
+        }
+        let unread = store.groupedThreads.flatMap(\.threads).filter(store.isThreadUnread)
+        XCTAssertEqual(unread.count, 2)
+        store.selectedThreadId = unread.last?.id
+        XCTAssertEqual(store.nextUnreadId, unread.first?.id)
+        store.markThreadRead(ThreadReadPosition(try XCTUnwrap(unread.first)))
+        XCTAssertNil(store.nextUnreadId)
+    }
+
     func testHistoryBranchesAfterBackAndSkipsRemovedEntry() {
         var history = SessionVisitHistory()
         for id in ["A", "B", "C"] { history.record(id) }
