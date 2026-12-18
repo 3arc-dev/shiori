@@ -187,7 +187,7 @@ func (j *approvalJudgeJob) launch(parent context.Context) (<-chan approvalJudgeC
 			result := judge.Result{Reason: "The approval settings changed."}
 			if j.valid(watched, GuardJudge) {
 				completion.Model = lifecyclePublicModel(j.settings.Model)
-				result = reviewSession(watched, j.settings, j.request, j.verifiedPush)
+				result = reviewSession(watched, j.engine.store, j.settings, j.request, j.verifiedPush)
 				if result.Allow {
 					if j.valid(watched, GuardJudge) {
 						j.auditReason = result.Reason

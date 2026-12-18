@@ -121,6 +121,7 @@ struct SettingsView: View {
                             }
                             Button(UIString.save.text(language)) {
                                 languageRaw = languageRawDraft
+                                store.syncApprovalLanguage(UILanguage(rawValue: languageRawDraft) ?? .system)
                                 fontSize = fontSizeDraft
                             }
                             .disabled(languageRaw == languageRawDraft && fontSize == fontSizeDraft)

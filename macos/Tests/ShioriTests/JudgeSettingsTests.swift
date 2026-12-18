@@ -35,6 +35,17 @@ private actor JudgeTransport: RPCTransport {
 }
 
 final class JudgeSettingsTests: XCTestCase {
+    func testApprovalLanguageTracksResolvedDisplayLanguage() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root.appendingPathComponent("local"), withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let file = root.appendingPathComponent("local/approval-language")
+        for language in [UILanguage.japanese, .english, .system] {
+            try language.writeApprovalLanguage(root: root)
+            XCTAssertEqual(try String(contentsOf: file, encoding: .utf8), language.resolved().rawValue)
+        }
+    }
+
     func testSparseSettingsPreserveBackendRecords() throws {
         let input = Data(#"{"settings":{"enabled":false,"candidates":[{"projectId":"p","verified":false}],"projects":{"p":{"enabled":false}}},"keyConfigured":false}"#.utf8)
         let response = try JSONDecoder().decode(JudgeSettingsResponse.self, from: input)
