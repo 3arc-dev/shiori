@@ -28,6 +28,7 @@ These files record plans and migration notes. They are not the user guide. Where
 - [Go core and native UI protocol](go-ui-contract.md)
 - [iPhone remote access design](ios-remote-design.md)
 - [Multi-machine sessions design](multi-machine.md)
+- [Forking a conversation at a turn](session-fork.md)
 - [Model-assisted approval design](auto-approval.md)
 - [Subsession design](subsession-design.md) and [verification](subsession-implementation-review.md)
 - [Keyboard navigation](keyboard-navigation-design.md), [message visibility](message-visibility-design.md), and [file previews](file-preview-design.md)
