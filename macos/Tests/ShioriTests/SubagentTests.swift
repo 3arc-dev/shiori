@@ -199,7 +199,7 @@ final class SubagentTests: XCTestCase {
         restored.threads = store.threads
         XCTAssertEqual(restored.pinnedThreadIds, ["older", "other", "parent", "oldest"])
         XCTAssertEqual(restored.groupedThreads.first?.families.map(\.id), ["older", "parent", "oldest", "recent", "hidden"])
-        XCTAssertFalse(restored.canArchive(thread("parent")))
+        XCTAssertTrue(restored.canArchive(thread("parent")))
         restored.toggleThreadPin("parent")
         XCTAssertTrue(restored.canArchive(thread("parent")))
         XCTAssertEqual(try JSONDecoder().decode([String].self, from: Data(contentsOf: file)), ["older", "other", "oldest"])

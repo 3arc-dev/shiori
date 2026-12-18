@@ -5,6 +5,7 @@ import Observation
 import UserNotifications
 
 enum PendingConfirmation: Equatable {
+    case archivePinnedThread(ThreadItem)
     case deleteThread(ThreadItem)
     case deleteProject(ProjectItem)
     case switchProvider(threadId: String, from: ProviderKind, to: ProviderKind)
@@ -779,6 +780,11 @@ final class AppStore {
                       let listed = latest.first(where: { $0.id == current.id }) else { return false }
                 return listed.status != current.status
             }()
+            // The core also removes pins when another client archives a session.
+            if !pinnedThreadIds.isEmpty {
+                let archived = Set(latest.lazy.filter(\.isArchived).map(\.id))
+                pinnedThreadIds.removeAll { archived.contains($0) }
+            }
             self.threads = latest
 
             if selectedChangedStatus || selectedDraftChanged, let id = selectedThreadId {
@@ -1387,6 +1393,8 @@ final class AppStore {
         guard let action = pendingConfirmation else { return }
         pendingConfirmation = nil
         switch action {
+        case .archivePinnedThread(let thread):
+            archiveThread(thread, confirmed: true)
         case .deleteThread(let thread):
             deleteThread(thread)
         case .deleteProject(let project):
@@ -2465,11 +2473,15 @@ final class AppStore {
 
     func canArchive(_ target: ThreadItem) -> Bool {
         !target.readOnly && !target.status.isActive && !target.isArchived
-            && !pinnedThreadIds.contains(target.id) && !(isSending && selectedThreadId == target.id)
+            && !(isSending && selectedThreadId == target.id)
     }
 
-    func archiveThread(_ target: ThreadItem) {
+    func archiveThread(_ target: ThreadItem, confirmed: Bool = false) {
         guard let api, canArchive(target) else { return }
+        if !confirmed && pinnedThreadIds.contains(target.id) {
+            pendingConfirmation = .archivePinnedThread(target)
+            return
+        }
         let flatIds = groupedThreads.flatMap { $0.threads.map(\.id) }
         var nextId: String?
         if selectedThreadId == target.id, let idx = flatIds.firstIndex(of: target.id) {
