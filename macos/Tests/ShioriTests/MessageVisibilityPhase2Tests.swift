@@ -6,6 +6,36 @@ import XCTest
 
 @MainActor
 final class MessageVisibilityPhase2Tests: XCTestCase {
+    func testSidebarFollowsSelectionAcrossCollapsedProjects() throws {
+        let threads = (0..<30).map { index in
+            ThreadItem(id: "t\(index)", title: "Session", provider: .codex, cwd: "/tmp/p\(index)",
+                       createdAt: "", updatedAt: "", status: .idle)
+        }
+        let store = makeTestStore(thread: threads[0])
+        store.threads = threads
+        let (window, hosting) = makeHostedWindow(rootView: ContentView(store: store))
+        defer { window.close() }
+        let sidebar = try XCTUnwrap(allDescendants(of: NSScrollView.self, in: hosting).first {
+            ($0.documentView?.frame.height ?? 0) > $0.frame.height && $0.frame.height > 200
+        })
+        let last = try XCTUnwrap(threads.last)
+        store.selectThread(last.id)
+        pumpRunLoop()
+        XCTAssertTrue(store.sidebarExpansion.expandedIds.contains(last.normalizedCwd))
+        XCTAssertGreaterThan(sidebar.documentVisibleRect.minY, 0)
+
+        store.selectThread(threads[0].id)
+        pumpRunLoop()
+        XCTAssertLessThan(sidebar.documentVisibleRect.minY, sidebar.documentVisibleRect.height / 2)
+
+        store.searchQuery = "p0"
+        pumpRunLoop()
+        store.selectThread(last.id)
+        pumpRunLoop()
+        XCTAssertEqual(store.searchQuery, "")
+        XCTAssertGreaterThan(sidebar.documentVisibleRect.minY, 0)
+    }
+
     func testMessageThreadLinkSelectsThreadInConversation() throws {
         let source = ThreadItem(
             id: "source", title: "Source", provider: .codex, cwd: "/tmp", createdAt: "", updatedAt: "", status: .idle,
