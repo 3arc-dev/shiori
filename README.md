@@ -73,6 +73,8 @@ mise exec -- go build -o shiori ./cmd/shiori
 
 `shiori doctor` reports the executable paths and versions used for supported providers. It checks the daemon's environment when the daemon is running; otherwise it identifies the results as local to the CLI's environment. Use `shiori doctor --json` for structured output, or inspect and refresh the same information in the Mac app's settings.
 
+In Mac settings, click **Save** in each edited section to apply changes. Closing settings discards unsaved edits. Pairing and revoking devices are separate actions.
+
 Use **Settings → Auto-approval** on the Mac to edit command rules, choose a reviewer from the session model picker, and test a command without running it. Session review is off by default. Enabling it sends eligible commands and policy notes to the selected provider and can authorize execution outside the original sandbox. Read the [scope and limitations](docs/configuration.md#model-assisted-approval-settings) before granting consent.
 
 ## Documentation
