@@ -684,12 +684,7 @@ func (t *codexTurn) shioriApprovalTool(params map[string]any) string {
 		meta["connector_id"] != nil || meta["codex_requires_user_input"] == true || !isEmptyToolApproval(params) {
 		return ""
 	}
-	switch tool := str(meta["tool_name"]); tool {
-	case "spawn_subsession", "wait_subsessions", "read_session":
-		return tool
-	default:
-		return ""
-	}
+	return str(meta["tool_name"])
 }
 
 func (t *codexTurn) currentApprovalTurn(params map[string]any) bool {
