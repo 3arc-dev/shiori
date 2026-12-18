@@ -1156,6 +1156,14 @@ public struct ThreadItem: Codable, Equatable, Sendable, Identifiable {
     public var project: ProjectRef?
     public var handoffFrom: String?
     public var handoffTo: [String]?
+    public var forkFrom: String?
+    public var forkTurnId: String?
+    public var sidebarParentId: String? { forkFrom ?? subagentFrom }
+
+    public var isForkDraft: Bool {
+        forkFrom != nil && forkTurnId != nil && (turns.last?.id == forkTurnId || (turns.isEmpty && status == .draft))
+    }
+
     public var subagentFrom: String?
     public var subagentTo: [SubagentLink]?
     public var queuedMessages: [QueuedMessage]?
@@ -1212,6 +1220,7 @@ public struct ThreadItem: Codable, Equatable, Sendable, Identifiable {
         case ownerMachineId, readOnly, archiveExpired, lastTurnStatus, finishedTurnCount
         case errorKind, error, errorResetAt, project
         case handoffFrom, handoffTo, queuedMessages, queuedCount
+        case forkFrom, forkTurnId
         case subagentFrom, subagentTo
         case thinkingSince, runningTools, critConnection
         case crashRecovery
@@ -1246,6 +1255,8 @@ public struct ThreadItem: Codable, Equatable, Sendable, Identifiable {
         project: ProjectRef? = nil,
         handoffFrom: String? = nil,
         handoffTo: [String]? = nil,
+        forkFrom: String? = nil,
+        forkTurnId: String? = nil,
         subagentFrom: String? = nil,
         subagentTo: [SubagentLink]? = nil,
         queuedMessages: [QueuedMessage]? = nil,
@@ -1287,6 +1298,8 @@ public struct ThreadItem: Codable, Equatable, Sendable, Identifiable {
         self.project = project
         self.handoffFrom = handoffFrom
         self.handoffTo = handoffTo
+        self.forkFrom = forkFrom
+        self.forkTurnId = forkTurnId
         self.subagentFrom = subagentFrom
         self.subagentTo = subagentTo
         self.queuedMessages = queuedMessages
@@ -1334,6 +1347,8 @@ public struct ThreadItem: Codable, Equatable, Sendable, Identifiable {
         self.project = try c.decodeIfPresent(ProjectRef.self, forKey: .project)
         self.handoffFrom = try c.decodeIfPresent(String.self, forKey: .handoffFrom)
         self.handoffTo = try c.decodeIfPresent([String].self, forKey: .handoffTo)
+        self.forkFrom = try c.decodeIfPresent(String.self, forKey: .forkFrom)
+        self.forkTurnId = try c.decodeIfPresent(String.self, forKey: .forkTurnId)
         self.subagentFrom = try c.decodeIfPresent(String.self, forKey: .subagentFrom)
         self.subagentTo = try c.decodeIfPresent([SubagentLink].self, forKey: .subagentTo)
         self.queuedMessages = try c.decodeIfPresent([QueuedMessage].self, forKey: .queuedMessages)
@@ -1396,7 +1411,7 @@ public struct ThreadItem: Codable, Equatable, Sendable, Identifiable {
     }
 
     public var isEmptyDraft: Bool {
-        guard !isArchived, !readOnly, status == .draft, turns.isEmpty, lastTurnStatus == nil else {
+        guard forkFrom == nil, !isArchived, !readOnly, status == .draft, turns.isEmpty, lastTurnStatus == nil else {
             return false
         }
         if let draft {

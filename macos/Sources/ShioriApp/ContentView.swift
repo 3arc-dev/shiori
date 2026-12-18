@@ -920,7 +920,7 @@ struct ContentView: View {
             if expanded {
                 ForEach(family.children) { child in
                     sidebarThreadRow(child, isChild: true)
-                        .padding(.leading, 24)
+                        .padding(.leading, 24 * CGFloat(min(family.depths[child.id] ?? 1, 4)))
                 }
             }
         }
@@ -953,7 +953,7 @@ struct ContentView: View {
                     }
                     .buttonStyle(.plain)
                     .disabled(isSidebarSearching)
-                    .accessibilityLabel(String(format: UIString.subsessionsFor.text(language), isExpanded ? UIString.collapse.text(language) : UIString.expand.text(language), family.thread.title))
+                    .accessibilityLabel(String(format: (family.children.contains { $0.forkFrom != nil } ? UIString.childThreadsFor : .subsessionsFor).text(language), isExpanded ? UIString.collapse.text(language) : UIString.expand.text(language), family.thread.title))
                 }
                 sidebarThreadRow(
                     family.thread, children: family.children, childrenCollapsed: !isExpanded,
@@ -1081,13 +1081,23 @@ struct ContentView: View {
                     Text(thread.title)
                         .shioriFont(.callout, weight: (isSelected || isRunning || isUnread) ? .semibold : .regular)
                         .lineLimit(1)
+                    if thread.forkFrom != nil {
+                        Label(UIString.forkLabel.text(language), systemImage: "arrow.triangle.branch")
+                            .shioriFont(.caption2)
+                            .foregroundStyle(.secondary)
+                            .fixedSize()
+                    }
                     if !children.isEmpty {
+                        let hasForks = children.contains { $0.forkFrom != nil }
+                        let countFormat: UIString = hasForks ? .childThreadCount : .subsessionCount
                         Text("\(children.count)")
                             .shioriFont(.caption2)
                             .foregroundStyle(.secondary)
-                            .help(children.count == 1 ? UIString.oneSubsession.text(language) : String(format: UIString.subsessionCount.text(language), Int64(children.count)))
+                            .help(!hasForks && children.count == 1
+                                ? UIString.oneSubsession.text(language)
+                                : String(format: countFormat.text(language), Int64(children.count)))
                         if hasHiddenUnreadChild {
-                            sidebarUnreadIndicator(UIString.hasUnreadSubsessions.text(language))
+                            sidebarUnreadIndicator((hasForks ? UIString.unreadChildThreads : .hasUnreadSubsessions).text(language))
                         }
                         if sidebarRunningCount(in: children) > 0 {
                             LocalizedProjectRunningBadge(count: sidebarRunningCount(in: children))
@@ -1696,8 +1706,21 @@ struct ContentView: View {
             turn: turn, cwd: thread.cwd, provider: thread.provider,
             subagentLinks: (thread.subagentTo ?? []).filter { $0.parentTurnId == turn.id },
             subagentThreads: store.threads,
-            onOpenSubagent: { store.selectThread($0, focusPrompt: false) }
+            onOpenSubagent: { store.selectThread($0, focusPrompt: false) },
+            onFork: thread.readOnly || thread.isArchived ? nil : {
+                Task { await store.forkThread(id: thread.id, turnId: turn.id) }
+            }
         )
+        if turn.id == thread.forkTurnId {
+            HStack(spacing: 10) {
+                Divider()
+                Label(UIString.forkDivider.text(language), systemImage: "arrow.triangle.branch")
+                    .shioriFont(.caption)
+                    .fixedSize()
+                Divider()
+            }
+            .foregroundStyle(.secondary)
+        }
     }
 
     private func threadAccessBar(_ thread: ThreadItem) -> some View {
@@ -1728,7 +1751,7 @@ struct ContentView: View {
     }
 
     private func threadHeader(_ thread: ThreadItem) -> some View {
-        let isInitialDraft = thread.turns.isEmpty && !thread.isArchived && !thread.readOnly
+        let isInitialDraft = (thread.turns.isEmpty || thread.isForkDraft) && !thread.isArchived && !thread.readOnly
         let provider = (!thread.isArchived && !thread.readOnly) ? store.activeEditorProvider : thread.provider
         let metadata = [
             provider.displayName,
@@ -1826,7 +1849,7 @@ struct ContentView: View {
                         .lineLimit(1)
                         .truncationMode(.middle)
                         .help(metadata)
-                    if !isInitialDraft {
+                    if !isInitialDraft || thread.isForkDraft {
                         Button {
                             store.revealInFinder(thread.cwd)
                         } label: {
@@ -2142,7 +2165,7 @@ struct ContentView: View {
 
     private func editorView(_ thread: ThreadItem) -> some View {
         let isInitialDraft = thread.turns.isEmpty
-        let canEditCwd = isInitialDraft && !thread.status.isActive && !store.isSending
+        let canEditCwd = isInitialDraft && thread.forkFrom == nil && !thread.status.isActive && !store.isSending
         let canEditOptions = !thread.status.isActive && !store.isSending
         let activeProvider = store.activeEditorProvider
         let lowQuota = store.editorLowQuota
@@ -2160,7 +2183,7 @@ struct ContentView: View {
                 QueuedMessagesView(thread: thread, messages: queued, store: store)
             }
 
-            if isInitialDraft {
+            if isInitialDraft && thread.forkFrom == nil {
                 HStack(spacing: 10) {
                     TextField(UIString.workingDirectory.text(language), text: $store.draftCwd)
                         .accessibilityLabel(UIString.workingDirectory.text(language))
@@ -2199,7 +2222,7 @@ struct ContentView: View {
                 .frame(width: 124)
                 .disabled(!canEditOptions)
                 .help(
-                    isInitialDraft
+                    isInitialDraft || thread.isForkDraft
                         ? UIString.chooseProvider.text(language)
                         : UIString.switchProviderHelp.text(language)
                 )
@@ -2296,6 +2319,13 @@ struct ContentView: View {
                         .id(tool)
                         .padding(.top, 4)
                 }
+            }
+
+            if thread.isForkDraft {
+                Label(String(format: UIString.forkSharing.text(language), activeProvider.displayName), systemImage: "info.circle")
+                    .shioriFont(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
 
             if let error = store.modelsError {
@@ -3424,6 +3454,7 @@ struct TurnCardView: View {
     var subagentLinks: [SubagentLink] = []
     var subagentThreads: [ThreadItem] = []
     var onOpenSubagent: ((String) -> Void)? = nil
+    var onFork: (() -> Void)? = nil
     @Environment(\.disclosureTestDriver) private var disclosureDriver
     @State private var copiedTurn = false
     @State private var isPromptExpanded = false
@@ -3623,6 +3654,14 @@ struct TurnCardView: View {
                             .foregroundStyle(.tertiary)
                     }
                     Spacer(minLength: 0)
+                    if turn.status == "completed", let onFork {
+                        Button(action: onFork) {
+                            Label(UIString.forkFromHere.text(uiLanguage), systemImage: "arrow.triangle.branch")
+                                .shioriFont(.caption)
+                        }
+                        .buttonStyle(.borderless)
+                        .foregroundStyle(.secondary)
+                    }
                     Button {
                         copyToPasteboard(fullResponseText)
                         copiedTurn = true

@@ -21,6 +21,12 @@ const flushInterval = 15 * time.Second
 
 func startedPrompt(started state.Started) string {
 	prompt := domain.PromptText(started.Prompt, started.Attachments)
+	if started.ForkContext != "" {
+		if prompt == "" {
+			prompt = "Review the attached images."
+		}
+		return started.ForkContext + "## Current instructions\n\n" + prompt
+	}
 	if len(started.PriorTurns) == 0 {
 		return prompt
 	}

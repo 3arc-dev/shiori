@@ -525,6 +525,13 @@ public enum UIString: String, CaseIterable, Sendable {
     case contentResponse
     case contentOneTool
     case contentCopied
+    case forkFromHere
+    case forkLabel
+    case forkDivider
+    case forkSharing
+    case childThreadsFor
+    case childThreadCount
+    case unreadChildThreads
     case contentCopyResponse
     case contentCopyFullResponse
     case contentRunError
@@ -782,6 +789,13 @@ public enum UIString: String, CaseIterable, Sendable {
             case .contentResponse: "応答"
             case .contentOneTool: "ツール1件"
             case .contentCopied: "コピー済み"
+            case .forkFromHere: "ここから分岐"
+            case .forkLabel: "分岐"
+            case .forkDivider: "ここで分岐"
+            case .forkSharing: "送信すると、分岐線までの会話を %@ と共有します。長い履歴はローカルファイルから参照される場合があります。作業ファイルは両方のスレッドで共通です。"
+            case .childThreadsFor: "%@ · %@ の子スレッド"
+            case .childThreadCount: "子スレッド %lld 件"
+            case .unreadChildThreads: "未読の子スレッドがあります"
             case .contentCopyResponse: "応答をコピー"
             case .contentCopyFullResponse: "応答全体をクリップボードにコピー"
             case .contentRunError: "実行中にエラーが発生した"
@@ -1533,6 +1547,13 @@ public enum UIString: String, CaseIterable, Sendable {
             case .contentResponse: "Response"
             case .contentOneTool: "1 tool"
             case .contentCopied: "Copied"
+            case .forkFromHere: "Fork from here"
+            case .forkLabel: "Fork"
+            case .forkDivider: "Forked here"
+            case .forkSharing: "Send shares the conversation above the fork line with %@. Long histories may be read from a local file. Both threads use the same files."
+            case .childThreadsFor: "%@ child threads for %@"
+            case .childThreadCount: "Child threads · %lld"
+            case .unreadChildThreads: "Has unread child threads"
             case .contentCopyResponse: "Copy Response"
             case .contentCopyFullResponse: "Copy the full response to the clipboard"
             case .contentRunError: "An error occurred during the run"

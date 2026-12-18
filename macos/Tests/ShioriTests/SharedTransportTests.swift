@@ -9,6 +9,7 @@ private let testPairingURI = "shiori-pair://v1?url=https%3A%2F%2F100.64.0.1%3A43
 
 private actor StubTransport: RPCTransport {
     var requests: [[String: Any]] = []
+    private(set) var forkParams: [String: String]?
     let pairingDisabled: Bool
     init(pairingDisabled: Bool = false) { self.pairingDisabled = pairingDisabled }
 
@@ -18,7 +19,20 @@ private actor StubTransport: RPCTransport {
         let id = request["id"]!
         let method = request["method"] as! String
         let result: Any
-        if method == "threads.list" {
+        if method == "threads.fork" {
+            forkParams = request["params"] as? [String: String]
+            result = ["id": "child"]
+        } else if forkParams != nil, method == "threads.list" || method == "threads.get" {
+            let parent = ["id": "parent", "title": "Parent", "provider": "codex", "updatedAt": "now", "status": "idle"]
+            var child = ["id": "child", "title": "Fork", "provider": "claude", "model": "chosen",
+                         "updatedAt": "now", "status": "draft", "forkFrom": "parent", "forkTurnId": "B"] as [String: Any]
+            if method == "threads.list" {
+                result = [parent, child]
+            } else {
+                child["turns"] = ["A", "B"].map { ["id": $0, "prompt": $0, "sentAt": "now", "status": "completed", "events": []] as [String: Any] }
+                result = child
+            }
+        } else if method == "threads.list" {
             result = [Any]()
         } else if method == "remote.pair" && pairingDisabled {
             return try JSONSerialization.data(withJSONObject: [
@@ -162,6 +176,41 @@ private actor ExternalDraftTransport: RPCTransport {
 }
 
 final class SharedTransportTests: XCTestCase {
+    @MainActor
+    func testForkLoadsChildDraftWithoutSending() async throws {
+        let transport = StubTransport()
+        let store = AppStore(defaults: UserDefaults(suiteName: UUID().uuidString)!, api: APIClient(transport: transport))
+        defer { store.shutdown() }
+        store.selectedThreadId = "parent"
+        store.draftPrompt = "Parent only"
+        let focus = store.focusPromptTrigger
+        await store.forkThread(id: "parent", turnId: "B")
+
+        let params = await transport.forkParams
+        XCTAssertEqual(params, ["id": "parent", "turnId": "B"])
+        let methods = await transport.methods()
+        XCTAssertEqual(methods.filter { $0.hasPrefix("threads.") && $0 != "threads.get" }, ["threads.fork", "threads.list"])
+        XCTAssertTrue(methods.contains("threads.get"))
+        XCTAssertEqual(store.selectedThreadId, "child")
+        var child = try XCTUnwrap(store.selectedThread)
+        XCTAssertEqual(child.turns.map(\.id), ["A", "B"])
+        XCTAssertEqual(child.forkTurnId, "B")
+        XCTAssertTrue(child.isForkDraft)
+        XCTAssertEqual(store.draftPrompt, "")
+        XCTAssertEqual(store.draftProvider, .claude)
+        XCTAssertEqual(store.draftModel, "chosen")
+        XCTAssertGreaterThan(store.focusPromptTrigger, focus)
+        XCTAssertTrue(store.expandedSubagentParentIds.contains("parent"))
+        let summary = try XCTUnwrap(store.threads.first { $0.id == "child" })
+        XCTAssertEqual(summary.forkFrom, "parent")
+        XCTAssertFalse(summary.isEmptyDraft)
+        child.turns.append(TurnItem(id: "D", prompt: "D", sentAt: "now", events: [], status: "running"))
+        XCTAssertFalse(child.isForkDraft)
+        store.requestProviderChange(to: .codex)
+        XCTAssertEqual(store.activeEditorProvider, .codex)
+        XCTAssertNil(store.pendingConfirmation)
+    }
+
     @MainActor
     func testUnreadRepliesUseFinishedTurnCountAndPersistReadPosition() async throws {
         let suite = "shiori.tests.unread.\(UUID().uuidString)"

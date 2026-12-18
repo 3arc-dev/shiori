@@ -1267,3 +1267,81 @@ func TestDiskFullFinalization(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestCodexForkVerifiesBoundaryBeforeSending(t *testing.T) {
+	for _, last := range []string{"selected", "later"} {
+		t.Run(last, func(t *testing.T) {
+			root, err := os.MkdirTemp("/tmp", "shiori-fork-")
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer os.RemoveAll(root)
+			store, err := state.Open(root)
+			if err != nil {
+				t.Fatal(err)
+			}
+			bin := filepath.Join(root, "codex")
+			script := `#!/usr/bin/env ruby
+require "json"
+$stdout.sync=true
+$stdin.each_line do |line|
+ req=JSON.parse(line)
+ p=req["params"]
+ result=case req["method"]
+ when "initialize" then {}
+ when "initialized" then next
+ when "thread/fork"
+   abort unless p["threadId"]=="parent" && p["lastTurnId"]=="selected"
+   {"thread"=>{"id"=>"forked","turns"=>[{"id"=>"` + last + `"}]}}
+ when "thread/start"
+   abort if p.key?("threadId") || p.key?("lastTurnId")
+   {"thread"=>{"id"=>"fresh"}}
+ when "turn/start"
+   File.write(File.join(__dir__,"sent"),JSON.generate(p))
+   {"turn"=>{"id"=>"new-turn"}}
+ else abort
+ end
+ puts JSON.generate({"id"=>req["id"],"result"=>result})
+ if req["method"]=="turn/start"
+   puts JSON.generate({"method"=>"turn/completed","params"=>{"threadId"=>p["threadId"],"turn"=>{"id"=>"new-turn","status"=>"completed"}}})
+ end
+end
+`
+			if err := os.WriteFile(bin, []byte(script), 0755); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("SHIORI_CODEX_BIN", bin)
+			var thread domain.Thread
+			var gen uint64
+			if err := store.Update(func(tx *state.Tx) error {
+				thread, gen, err = tx.SaveUIDraft(state.DraftInput{Draft: domain.Draft{Provider: "codex", Prompt: "try another direction"}, Cwd: root}, time.Now())
+				return err
+			}); err != nil {
+				t.Fatal(err)
+			}
+			started, err := StartCLI(store, thread.ID, gen)
+			if err != nil {
+				t.Fatal(err)
+			}
+			started.CodexFork = &state.CodexCheckpoint{ThreadID: "parent", TurnID: "selected"}
+			started.ForkContext = "history marker\n"
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			final, err := ExecuteStartedCLI(ctx, store, started, nil, func(err error) { t.Log(err) })
+			if err != nil || final.Status != "idle" {
+				t.Fatalf("run: %v %s %s", err, final.Status, final.Error)
+			}
+			sent, err := os.ReadFile(filepath.Join(root, "sent"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			expected := "forked"
+			if last != "selected" {
+				expected = "fresh"
+			}
+			if *final.ProviderSessionID != expected || !strings.Contains(string(sent), "try another direction") || strings.Contains(string(sent), "history marker") != (expected == "fresh") {
+				t.Fatalf("wrong fork: %s", sent)
+			}
+		})
+	}
+}

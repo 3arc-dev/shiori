@@ -153,6 +153,7 @@ public func sidebarPreviewThreads(_ threads: [ThreadItem], selectedId: String?) 
 public struct SidebarThreadFamily: Identifiable, Equatable, Sendable {
     public let thread: ThreadItem
     public let children: [ThreadItem]
+    public let depths: [String: Int]
     public var id: String { thread.id }
     public var allThreads: [ThreadItem] { [thread] + children }
 }
@@ -161,8 +162,8 @@ public struct SidebarThreadFamily: Identifiable, Equatable, Sendable {
 public func sidebarThreadFamilies(_ threads: [ThreadItem], query: String = "") -> [SidebarThreadFamily] {
     let ids = Set(threads.map(\.id))
     let childrenByParent = Dictionary(grouping: threads.filter {
-        $0.subagentFrom != nil && $0.subagentFrom != $0.id
-    }, by: { $0.subagentFrom! })
+        $0.sidebarParentId != nil && $0.sidebarParentId != $0.id
+    }, by: { $0.sidebarParentId! })
     let query = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
     func matches(_ thread: ThreadItem) -> Bool {
         query.isEmpty || thread.title.lowercased().contains(query)
@@ -171,15 +172,24 @@ public func sidebarThreadFamilies(_ threads: [ThreadItem], query: String = "") -
             || thread.cwd.lowercased().contains(query)
     }
     return threads.compactMap { thread in
-        if let parentId = thread.subagentFrom, parentId != thread.id, ids.contains(parentId) { return nil }
-        let children = childrenByParent[thread.id] ?? []
-        let byId = Dictionary(uniqueKeysWithValues: children.map { ($0.id, $0) })
-        let orderedIds = thread.subagentTo?.map(\.threadId) ?? []
-        let orderedChildren = orderedIds.compactMap { byId[$0] }
-            + children.filter { !orderedIds.contains($0.id) }
-        let visibleChildren = matches(thread) ? orderedChildren : orderedChildren.filter(matches)
+        if let parentId = thread.sidebarParentId, parentId != thread.id, ids.contains(parentId) { return nil }
+        var depths: [String: Int] = [:]
+        func descendants(of parent: ThreadItem, depth: Int, showAll: Bool) -> [ThreadItem] {
+            guard let children = childrenByParent[parent.id] else { return [] }
+            let byId = Dictionary(uniqueKeysWithValues: children.map { ($0.id, $0) })
+            let orderedIds = parent.subagentTo?.map(\.threadId) ?? []
+            let ordered = orderedIds.compactMap { byId[$0] } + children.filter { !orderedIds.contains($0.id) }
+            return ordered.flatMap { child -> [ThreadItem] in
+                let include = showAll || matches(child)
+                let nested = descendants(of: child, depth: depth + 1, showAll: include)
+                guard include || !nested.isEmpty else { return [] }
+                depths[child.id] = depth
+                return [child] + nested
+            }
+        }
+        let visibleChildren = descendants(of: thread, depth: 1, showAll: matches(thread))
         guard matches(thread) || !visibleChildren.isEmpty else { return nil }
-        return SidebarThreadFamily(thread: thread, children: visibleChildren)
+        return SidebarThreadFamily(thread: thread, children: visibleChildren, depths: depths)
     }
 }
 

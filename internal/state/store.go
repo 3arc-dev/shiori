@@ -67,6 +67,8 @@ type historySnapshot struct {
 }
 
 type localThread struct {
+	Fork              *forkPoint                `json:"fork,omitempty"`
+	Replies           map[string]replySettings  `json:"replies,omitempty"`
 	Metadata          metadata                  `json:"metadata"`
 	UpdatedAt         string                    `json:"updatedAt"`
 	Cwd               string                    `json:"cwd"`
@@ -794,6 +796,11 @@ func (tx *Tx) get(id string, projects []domain.Project) (domain.Thread, error) {
 				OwnerMachineID: tx.store.machine, Status: "draft", Turns: []domain.Turn{},
 				ArchivedAt: local.ArchivedAt, AvailableCommands: local.AvailableCommands,
 			}
+			if local.Fork != nil {
+				if err := tx.inheritReplies(&t, *local.Fork); err != nil {
+					return t, err
+				}
+			}
 		} else if local.Metadata.Provider != t.Provider {
 			t.Provider = local.Metadata.Provider
 			if local.SessionID == nil {
@@ -1046,6 +1053,9 @@ func (tx *Tx) Delete(id string, now time.Time) error {
 		return err
 	}
 	if err := removeFile(tx.crashRecoveryFile(id)); err != nil {
+		return err
+	}
+	if err := removeFile(filepath.Join(tx.store.root, "local", "forks", id+".md")); err != nil {
 		return err
 	}
 	return removeFile(tx.localFile(id))
