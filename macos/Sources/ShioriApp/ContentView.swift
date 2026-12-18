@@ -186,6 +186,7 @@ private struct PinnedProjectRowBoundsKey: PreferenceKey {
 }
 
 struct ContentView: View {
+    @Environment(\.disclosureTestDriver) private var navigationDriver
     @Environment(\.colorScheme) private var systemAppearance
     @State private var themes = ThemePreferences.load()
     @State private var choosingTheme = false
@@ -1657,56 +1658,58 @@ struct ContentView: View {
                                 .turnOrigin(index)
                             }
 
-                            VStack(alignment: .leading, spacing: 22) {
-                                if let last = thread.turns.last {
-                                    conversationTurn(thread, index: thread.turns.count - 1, turn: last)
-                                        .id(last.id)
-                                }
-                                if thread.status == .running {
-                                    RunningStatusBanner(thread: thread)
-                                }
-
-                                Color.clear
-                                    .frame(height: 1)
-                            }
-                            .id(bottomID)
-                            .turnOrigin(thread.turns.count - 1)
-                            .onGeometryChange(for: ConversationScrollMetrics?.self) { geometry in
-                                guard let bounds = geometry.bounds(of: .scrollView), bounds.height > 0 else { return nil }
-                                let frame = geometry.frame(in: .scrollView)
-                                return ConversationScrollMetrics(
-                                    distanceFromBottom: Int((frame.maxY - bounds.height).rounded()),
-                                    scrollOffset: Int((geometry.frame(in: .named(contentSpace)).minY - frame.minY).rounded()),
-                                    tailHeight: Int(frame.height.rounded()),
-                                    position: position,
-                                    latestTurnID: latestTurnID
-                                )
-                            } action: { metrics in
-                                guard let metrics, store.selectedThreadId == thread.id else { return }
-                                if scrollCoalescer.lastMetrics?.position.id != thread.id {
-                                    scrollCoalescer.reset()
-                                }
-                                let first = scrollCoalescer.lastMetrics == nil
-                                let follow = scrollCoalescer.updateMetrics(metrics)
-                                if first {
-                                    if let saved = scrollCoalescer.saved[thread.id],
-                                       !saved.isAtBottom || saved.position != position {
-                                        let offset = max(0, saved.scrollOffset)
-                                        let anchor = metrics.anchor(for: offset)
-                                        if metrics.scrollOffset != offset, !metrics.isAtBottom || anchor.y < 1 {
-                                            visibleEnd = nil
-                                            scrollCoalescer.schedule(proxy: proxy, targetID: contentSpace, restoreOffset: offset)
-                                            return
-                                        }
-                                    } else {
-                                        scrollCoalescer.schedule(proxy: proxy, targetID: bottomID)
+                            // Register the tail with the lazy stack even when it is far outside the viewport.
+                            ForEach([bottomID], id: \.self) { _ in
+                                VStack(alignment: .leading, spacing: 22) {
+                                    if let last = thread.turns.last {
+                                        conversationTurn(thread, index: thread.turns.count - 1, turn: last)
+                                            .id(last.id)
                                     }
+                                    if thread.status == .running {
+                                        RunningStatusBanner(thread: thread)
+                                    }
+
+                                    Color.clear
+                                        .frame(height: 1)
                                 }
-                                guard !scrollCoalescer.restoring else { return }
-                                scrollCoalescer.saved[thread.id] = metrics
-                                visibleEnd = metrics.visibleEnd
-                                if follow {
-                                    scrollCoalescer.schedule(proxy: proxy, targetID: bottomID, following: true)
+                                .turnOrigin(thread.turns.count - 1)
+                                .onGeometryChange(for: ConversationScrollMetrics?.self) { geometry in
+                                    guard let bounds = geometry.bounds(of: .scrollView), bounds.height > 0 else { return nil }
+                                    let frame = geometry.frame(in: .scrollView)
+                                    return ConversationScrollMetrics(
+                                        distanceFromBottom: Int((frame.maxY - bounds.height).rounded()),
+                                        scrollOffset: Int((geometry.frame(in: .named(contentSpace)).minY - frame.minY).rounded()),
+                                        tailHeight: Int(frame.height.rounded()),
+                                        position: position,
+                                        latestTurnID: latestTurnID
+                                    )
+                                } action: { metrics in
+                                    guard let metrics, store.selectedThreadId == thread.id else { return }
+                                    if scrollCoalescer.lastMetrics?.position.id != thread.id {
+                                        scrollCoalescer.reset()
+                                    }
+                                    let first = scrollCoalescer.lastMetrics == nil
+                                    let follow = scrollCoalescer.updateMetrics(metrics)
+                                    if first {
+                                        if let saved = scrollCoalescer.saved[thread.id],
+                                           !saved.isAtBottom || saved.position != position {
+                                            let offset = max(0, saved.scrollOffset)
+                                            let anchor = metrics.anchor(for: offset)
+                                            if metrics.scrollOffset != offset, !metrics.isAtBottom || anchor.y < 1 {
+                                                visibleEnd = nil
+                                                scrollCoalescer.schedule(proxy: proxy, targetID: contentSpace, restoreOffset: offset)
+                                                return
+                                            }
+                                        } else {
+                                            scrollCoalescer.schedule(proxy: proxy, targetID: bottomID)
+                                        }
+                                    }
+                                    guard !scrollCoalescer.restoring else { return }
+                                    scrollCoalescer.saved[thread.id] = metrics
+                                    visibleEnd = metrics.visibleEnd
+                                    if follow {
+                                        scrollCoalescer.schedule(proxy: proxy, targetID: bottomID, following: true)
+                                    }
                                 }
                             }
                         }
@@ -1732,13 +1735,17 @@ struct ContentView: View {
                             ForEach([false, true], id: \.self) { forward in
                                 let target = promptTarget(in: thread.turns, origins: origins, forward: forward)
                                 let title = (forward ? UIString.nextPrompt : .previousPrompt).text(language)
-                                Button {
+                                let jump: () -> Void = {
                                     guard let target else { return }
                                     let id = target == thread.turns.count - 1 ? bottomID : thread.turns[target].id
                                     proxy.scrollTo(id, anchor: .top)
-                                } label: {
+                                }
+                                Button(action: jump) {
                                     Label(title, systemImage: forward ? "arrow.down" : "arrow.up")
                                         .labelStyle(.iconOnly)
+                                }
+                                .onChange(of: target, initial: true) { _, _ in
+                                    navigationDriver?.register(key: forward ? "next-prompt" : "previous-prompt", toggle: jump, isExpanded: { target != nil })
                                 }
                                 .disabled(target == nil || (forward && origins[thread.turns.count - 1] != nil && visibleEnd == position))
                                 .help(title)

@@ -651,6 +651,32 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
         XCTAssertNil(promptTarget(in: turns, origins: [2: 0], forward: true))
     }
 
+    func testPromptButtonsReachedOffscreenLatestTurn() throws {
+        let date = "2026-12-03T10:00:00Z"
+        let turns = (0..<10).map { index in
+            TurnItem(id: "turn-\(index)", prompt: "Question \(index)", sentAt: date,
+                     events: [AgentEventItem(type: "text", text: "Reply \(index)\n" + String(repeating: "Long sentence.\n\n", count: 50))],
+                     status: "completed")
+        }
+        let thread = ThreadItem(id: "nav", title: "Nav", provider: .codex, cwd: "/tmp/repo",
+                                createdAt: date, updatedAt: date, status: .idle, turns: turns)
+        let store = makeTestStore(thread: thread)
+        let driver = DisclosureTestDriver()
+        let (window, hosting) = makeHostedWindow(rootView: ContentView(store: store).environment(\.disclosureTestDriver, driver))
+        defer { window.close() }
+        pumpRunLoop(seconds: 0.4)
+        let clip = try XCTUnwrap(conversationScrollView(in: hosting)).contentView
+        for (step, index) in [9, 8, 7, 6, 7, 8, 9].enumerated() {
+            let direction = step < 4 ? "previous-prompt" : "next-prompt"
+            XCTAssertEqual(driver.isExpanded(direction), true)
+            XCTAssertTrue(driver.toggle(direction))
+            pumpRunLoop(seconds: 0.35)
+            let message = try XCTUnwrap(allDescendants(of: LinkTextView.self, in: clip).first { $0.string.hasPrefix("Reply \(index)") }, "Missing \(index)")
+            let y = message.convert(message.bounds, to: clip).minY - clip.bounds.minY
+            XCTAssertTrue((0...180).contains(y), "Unexpected reply \(index) offset \(y)")
+        }
+    }
+
     func testSmallScrollStepsWithinLongLatestReply() throws {
         let date = "2026-12-03T10:00:00Z"
         let turns = [24, 44].enumerated().map { index, paragraphs in
