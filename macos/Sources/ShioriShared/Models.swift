@@ -1464,7 +1464,8 @@ public func turnDateDividerLabel(previousSentAt: String?, currentSentAt: String)
           let previousISO = previousSentAt,
           let previous = parseISO8601Date(previousISO) else { return nil }
     guard !Calendar.current.isDate(previous, inSameDayAs: current) else { return nil }
-    return current.formatted(.dateTime.year().month().day().weekday(.wide))
+    let style = Date.FormatStyle.dateTime.year().month().day().weekday(.wide)
+    return current.formatted(UILanguage.stored().resolved() == .japanese ? style.locale(Locale(identifier: "ja_JP")) : style)
 }
 
 public struct UsageSummary: Equatable, Sendable {
@@ -1782,9 +1783,10 @@ public struct HandoffSheetConfig: Equatable, Sendable {
 public func handoffSheetConfig(
     parentProvider: ProviderKind,
     parentErrorKind: ErrorKind? = nil,
-    preferredMode: HandoffMode? = nil
+    preferredMode: HandoffMode? = nil,
+    providers: [ProviderKind] = ProviderKind.allCases
 ) -> HandoffSheetConfig {
-    let children = ProviderKind.allCases.filter { $0 != parentProvider && !$0.isDisabled }
+    let children = providers.filter { $0 != parentProvider && !$0.isDisabled }
     if parentProvider == .agy {
         return HandoffSheetConfig(
             childProviders: children,
@@ -2499,15 +2501,16 @@ public func resolveNewSessionSettings(
     last: LastModelSettings?,
     catalog: ModelCatalog,
     recentModels: (ProviderKind) -> [String],
-    defaultPermissionModes: [ProviderKind: PermissionMode] = [:]
+    defaultPermissionModes: [ProviderKind: PermissionMode] = [:],
+    providers: [ProviderKind] = ProviderKind.allCases
 ) -> ResolvedNewSessionSettings {
     let provider: ProviderKind
     let useLast: Bool
-    if let last, !last.provider.isDisabled {
+    if let last, providers.contains(last.provider), !last.provider.isDisabled {
         provider = last.provider
         useLast = true
     } else {
-        provider = ProviderKind.enabledDefault(.agy)
+        provider = providers.contains(.agy) && !ProviderKind.agy.isDisabled ? .agy : providers.first { !$0.isDisabled } ?? .codex
         useLast = false
     }
 

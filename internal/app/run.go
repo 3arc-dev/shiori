@@ -346,7 +346,7 @@ func newEventBuffer() *eventBuffer {
 
 func (b *eventBuffer) add(key string, event domain.Event) string {
 	id := ""
-	if event["type"] == "tool" && approvalSecret(event["name"], event["input"], event["command"]) {
+	if event["type"] == "tool" && toolInputSecret(event) {
 		event = domain.Event{"type": "tool", "name": "Sensitive operation", "status": event["status"], "masked": true}
 	}
 	if event["type"] == "text" {

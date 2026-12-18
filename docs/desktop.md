@@ -4,13 +4,17 @@ Follow the [quickstart](../README.md#quickstart) to build and open Shiori. The a
 
 Use the **Back** and **Forward** arrows in the toolbar to move through sessions in the order you opened them. After following a session link, click **Back** to return to the conversation you came from.
 
-## Keyboard shortcuts
+When you switch sessions, the sidebar opens the destination project or archive and scrolls the selected row into view. If the sidebar search hides that session, Shiori clears the search.
+
+## Color themes
 
 Open **Settings → Display → Color themes**. Shiori follows macOS by default, using Dayfox in light mode and Nightfox in dark mode. Choose the Light or Dark slot to change its theme, or choose Fixed to use one theme all day. The main window uses your colors across the sidebar, toolbar, status indicators, conversation, composer and code previews. Settings and dialogs keep the system appearance.
 
 Search by name, filter by appearance, or browse Favorites and Recent. Click a star to mark a favorite. Select a row and use the arrow keys to preview themes in the main window. Move the panel to the other side with its arrow button. Save keeps your changes and Cancel discards them.
 
 The app includes 374 offline [Base16 themes from Tinted Theming](https://github.com/tinted-theming/schemes/tree/6f92e2d42f1ecff784a7a7b2e1dc9da00a97b8b6/base16). To add a custom theme, choose **Load Base16 YAML…**. The importer reads one six-digit RGB value per line from base00 through base0F, including indented palette entries. Shiori stores the filename stem and colors locally and does not need the original file after saving.
+
+## Keyboard shortcuts
 
 The session prefix is **Ctrl+B** by default. Release it before pressing the next key. Change the prefix in Settings.
 
@@ -21,6 +25,7 @@ The session prefix is **Ctrl+B** by default. Release it before pressing the next
 | Ctrl+B, Shift+n | Create a project |
 | Ctrl+B, b | Go back to the previous session |
 | Ctrl+B, f | Go forward to the next session |
+| Ctrl+B, u | Jump to the next unread session in sidebar order, wrapping to the top. Archived sessions and sessions outside the current search are skipped. |
 | Command+F | Search |
 | Enter | Send the prompt |
 | Shift+Enter | Insert a newline |
@@ -33,6 +38,8 @@ Type `/` or use the skill button to complete skills from the project and provide
 Create a project to keep its working directory and additional directories together. Select an agent, compose a prompt, and send it. You can attach images with the attachment button or paste them. Long pasted text becomes an expandable attachment. Shiori stores attachments with drafts and sent history.
 
 Use the activity area in the conversation to inspect progress and tool activity. Switch providers with a [handoff](cli.md#handoff), or delegate a task to a [subsession](cli.md#subsessions) under the active session.
+
+In **Settings → Provider CLIs**, select at least one provider for new sessions and handoffs, then save. Existing sessions keep their current provider. In **Settings → AI Quotas**, save a separate selection of quota displays. Hiding a quota leaves refresh and exhaustion checks active.
 
 The quota panel shows the last available values while refreshing. A low-quota warning appears at 10% or less for the selected model when quota data is available. At 0%, Shiori pauses sending and the queue while retaining drafts and queued messages.
 

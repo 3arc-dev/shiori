@@ -191,6 +191,7 @@ struct ContentView: View {
     @State private var handoffSheet: HandoffSheetTarget?
     @State private var renameSheet: RenameThreadSheetTarget?
     @State private var showArchivedSection = false
+    @State private var sidebarScrollTarget: String?
     @State private var previewedFile: FilePreviewTarget?
     @State private var previewPaneWidth: CGFloat?
     @State private var isCompactForFilePreview = false
@@ -327,7 +328,14 @@ struct ContentView: View {
         }
         .onChange(of: store.selectedThreadId) { _, newId in
             previewedFile = nil
-            if store.archivedThreads.contains(where: { $0.id == newId }) {
+            sidebarScrollTarget = newId
+            guard let newId else { return }
+            if isSidebarSearching && !visibleSidebarThreads.contains(where: { $0.id == newId }) {
+                store.searchQuery = ""
+            }
+            if let groupId = selectedSidebarGroupId() {
+                store.sidebarExpansion.expandedIds.insert(groupId)
+            } else if store.archivedThreads.contains(where: { $0.id == newId }) {
                 showArchivedSection = true
             }
         }
@@ -360,6 +368,7 @@ struct ContentView: View {
         case .newSession: return !store.isSelectingThread && !store.isSending && store.currentSessionDirectory != nil
         case .back: return store.canVisitSession(older: true)
         case .forward: return store.canVisitSession(older: false)
+        case .nextUnread: return !store.isSelectingThread && store.nextUnreadId != nil
         }
     }
 
@@ -422,6 +431,8 @@ struct ContentView: View {
         case .newProject: openProjectCreation()
         case .back: store.visitSession(older: true)
         case .forward: store.visitSession(older: false)
+        case .nextUnread:
+            if let id = store.nextUnreadId { store.selectThread(id) }
         }
     }
 
@@ -556,6 +567,10 @@ struct ContentView: View {
                 .focusable()
                 .focusEffectDisabled()
                 .focused($isSidebarSessionListFocused)
+                // Wait for the destination section to render its rows before scrolling.
+                .onChange(of: sidebarScrollTarget) { _, id in
+                    if let id { proxy.scrollTo(id) }
+                }
                 .onKeyPress(keys: [.upArrow, .downArrow]) { press in
                     guard isSidebarSessionListFocused,
                           press.modifiers.isDisjoint(with: [.command, .control, .option, .shift]) else {
@@ -569,7 +584,6 @@ struct ContentView: View {
                     if threads.indices.contains(targetIndex) {
                         let id = threads[targetIndex].id
                         store.selectThread(id, focusPrompt: false)
-                        proxy.scrollTo(id)
                     }
                     return .handled
                 }
@@ -1901,7 +1915,8 @@ struct ContentView: View {
     }
 
     private func canHandoff(_ thread: ThreadItem) -> Bool {
-        !thread.readOnly && !thread.isArchived && !thread.status.isActive && !thread.turns.isEmpty
+        guard store.sessionProviders.contains(where: { $0 != thread.provider }) else { return false }
+        return !thread.readOnly && !thread.isArchived && !thread.status.isActive && !thread.turns.isEmpty
     }
 
     private func globalManualResumeBanner(_ threads: [ThreadItem]) -> some View {
@@ -2199,7 +2214,7 @@ struct ContentView: View {
                     get: { store.draftProvider },
                     set: { store.requestProviderChange(to: $0) }
                 )) {
-                    ForEach(ProviderKind.allCases) { provider in
+                    ForEach(ProviderKind.allCases.filter { $0 == store.draftProvider || store.sessionProviders.contains($0) }) { provider in
                         Text(provider.isDisabled ? String(format: UIString.providerDisabled.text(language), provider.displayName) : provider.displayName)
                             .tag(provider)
                             .disabled(provider.isDisabled)
@@ -2316,7 +2331,7 @@ struct ContentView: View {
                     .help(error)
             }
 
-            if let lowQuota {
+            if let lowQuota, lowQuota == 0 || store.editorQuotaTool != nil {
                 QuotaWarningLabel(remaining: lowQuota)
             }
 
@@ -3000,7 +3015,7 @@ private struct RunningActivityDetails: View {
                     .accessibilityAddTraits(.isHeader)
                 Spacer()
                 if let updatedAt = parseISO8601Date(thread.updatedAt) {
-                    Text(String(format: UIString.historyUpdated.text(language), updatedAt.formatted(date: .abbreviated, time: .standard)))
+                    Text(String(format: UIString.historyUpdated.text(language), language.timestamp(updatedAt, date: .abbreviated, time: .standard)))
                         .shioriFont(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -3682,7 +3697,7 @@ struct TurnCardView: View {
     @ViewBuilder
     private func timestamp(_ iso: String?, alignment: Alignment) -> some View {
         if let iso, let sentAt = parseISO8601Date(iso) {
-            Text(sentAt.formatted(date: .omitted, time: .shortened))
+            Text(uiLanguage.timestamp(sentAt, date: .omitted, time: .shortened))
                 .shioriFont(.caption)
                 .foregroundStyle(.secondary)
                 .frame(maxWidth: .infinity, alignment: alignment)
@@ -3893,7 +3908,12 @@ private struct EventRowView: View {
                         Text(UIString.contentModelApproval.text(uiLanguage))
                         if event.reasonCode == "allowed" { Text("\(UIString.approvalAuditReason.text(uiLanguage)): \(UIString.approvalReasonAllowed.text(uiLanguage))") }
                         if let command = event.command, !command.isEmpty { Text("\(UIString.approvalAuditCommand.text(uiLanguage)): \(command)") }
-                        if let timestamp = validatedApprovalTimestamp(event.timestamp) { Text("\(UIString.approvalAuditTime.text(uiLanguage)): \(timestamp)") }
+                        if let timestamp = validatedApprovalTimestamp(event.timestamp) {
+                            let display = uiLanguage.resolved() == .japanese
+                                ? parseISO8601Date(timestamp).map { uiLanguage.timestamp($0, date: .abbreviated, time: .standard) } ?? timestamp
+                                : timestamp
+                            Text("\(UIString.approvalAuditTime.text(uiLanguage)): \(display)")
+                        }
                         if let model = publicApprovalModel(event.model) { Text("\(UIString.approvalAuditModel.text(uiLanguage)): \(model)") }
                         if let latency = event.latencyMs, (0...86_400_000).contains(latency) { Text("\(UIString.approvalAuditLatency.text(uiLanguage)): \(latency) ms") }
                         if let outcome = event.outcome {
@@ -5146,8 +5166,8 @@ private struct QuotaOverviewView: View {
     let close: () -> Void
 
     private var tools: [String] {
-        let available = Set(store.quotaSnapshots.keys).union(store.quotaProviderErrors.keys)
-        let order = ["codex", "opencode", "agy", "grokbot"]
+        let available = Set(store.quotaSnapshots.keys).union(store.quotaProviderErrors.keys).subtracting(store.hiddenQuotaTools)
+        let order = AppStore.quotaTools
         return order.filter { available.contains($0) } + available.subtracting(order).sorted()
     }
 
@@ -5219,7 +5239,7 @@ private struct QuotaCardView: View {
         let snapshot = store.quotaSnapshots[tool]
         return VStack(alignment: .leading, spacing: 9) {
             HStack {
-                Text(toolName(tool))
+                Text(AppStore.toolName(tool))
                     .shioriFont(.headline, weight: .semibold)
                 Spacer()
                 if let snapshot {
@@ -5299,16 +5319,6 @@ private struct QuotaCardView: View {
         }
     }
 
-    private func toolName(_ tool: String) -> String {
-        switch tool {
-        case "codex": "Codex"
-        case "opencode": "OpenCode Go"
-        case "agy": "Antigravity"
-        case "grokbot": "Grok Build"
-        default: tool
-        }
-    }
-
     private func windowName(_ window: String) -> String {
         if window.hasPrefix("gemini-") {
             return "Gemini · \(windowName(String(window.dropFirst("gemini-".count))))"
@@ -5342,7 +5352,7 @@ private struct QuotaCardView: View {
     }
 
     private func formatDate(_ date: Date) -> String {
-        date.formatted(date: .abbreviated, time: .shortened)
+        uiLanguage.timestamp(date, date: .abbreviated, time: .shortened)
     }
 }
 
@@ -5984,7 +5994,8 @@ private struct HandoffSheet: View {
         let config = handoffSheetConfig(
             parentProvider: parent.provider,
             parentErrorKind: parentErrorKind,
-            preferredMode: preferredMode
+            preferredMode: preferredMode,
+            providers: store.sessionProviders
         )
         self.config = config
         let initialProvider = config.childProviders.first ?? .codex

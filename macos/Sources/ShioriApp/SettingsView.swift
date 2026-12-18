@@ -46,18 +46,27 @@ struct SettingsView: View {
     let close: () -> Void
     @State private var selection: Category? = .display
     @AppStorage(UILanguage.defaultsKey) private var languageRaw = UILanguage.system.rawValue
+    @State private var languageRawDraft = UILanguage.system.rawValue
     private var language: UILanguage { UILanguage(rawValue: languageRaw) ?? .system }
     @AppStorage("fontSize") private var fontSize: Double = 13
+    @State private var fontSizeDraft: Double = 13
     @AppStorage(SessionShortcut.prefixSetting) private var shortcutPrefix = SessionShortcut.defaultPrefix
+    @State private var shortcutPrefixDraft = SessionShortcut.defaultPrefix
     @AppStorage("notifyPermission") private var notifyPermission = true
+    @State private var notifyPermissionDraft = true
     @AppStorage("notifyCompletion") private var notifyCompletion = true
+    @State private var notifyCompletionDraft = true
     @AppStorage("notifyDraft") private var notifyDraft = true
+    @State private var draftNotificationPreference = true
     @State private var opencodeGoKeyDraft = ""
     @State private var defaultPermissionModes: [ProviderKind: PermissionMode] = [:]
+    @State private var savedModes: [ProviderKind: PermissionMode] = [:]
     @State private var defaultModesLoaded = false
     @State private var defaultModesError: String?
     @State private var isSavingDefaultModes = false
     @State private var autoApproval = AutoApprovalForm()
+    @State private var hiddenQuotaTools = Set<String>()
+    @State private var hiddenProviders = Set<String>()
     @State private var providerDiagnostics: ProviderDiagnostics?
     @State private var providerDiagnosticsError: String?
     @State private var loadingProviderDiagnostics = false
@@ -101,20 +110,25 @@ struct SettingsView: View {
                         case .display:
                             Button(UIString.editorColors.text(language), action: chooseTheme)
                             Section {
-                                Picker(UIString.language.text(language), selection: $languageRaw) {
+                                Picker(UIString.language.text(language), selection: $languageRawDraft) {
                                     Text(UIString.system.text(language)).tag(UILanguage.system.rawValue)
                                     Text(UIString.english.text(language)).tag(UILanguage.english.rawValue)
                                     Text(UIString.japanese.text(language)).tag(UILanguage.japanese.rawValue)
                                 }
                                 LabeledContent(UIString.textSize.text(language)) {
-                                    Stepper("\(Int(fontSize)) pt", value: $fontSize, in: 11...20, step: 1)
+                                    Stepper("\(Int(fontSizeDraft)) pt", value: $fontSizeDraft, in: 11...20, step: 1)
                                 }
                             }
+                            Button(UIString.save.text(language)) {
+                                languageRaw = languageRawDraft
+                                fontSize = fontSizeDraft
+                            }
+                            .disabled(languageRaw == languageRawDraft && fontSize == fontSizeDraft)
                         case .keyboard:
                             LabeledContent(UIString.shortcutPrefix.text(language)) {
                                 HStack {
                                     Text("Ctrl +")
-                                    Picker(UIString.prefixKey.text(language), selection: $shortcutPrefix) {
+                                    Picker(UIString.prefixKey.text(language), selection: $shortcutPrefixDraft) {
                                         ForEach(Array("ABCDEFGHIJKLMNOPQRSTUVWXYZ").map(String.init), id: \.self) { key in
                                             Text(key).tag(key)
                                         }
@@ -123,12 +137,22 @@ struct SettingsView: View {
                                     .fixedSize()
                                 }
                             }
+                            Button(UIString.save.text(language)) {
+                                shortcutPrefix = shortcutPrefixDraft
+                            }
+                            .disabled(shortcutPrefix == shortcutPrefixDraft)
                         case .notifications:
                             Section {
-                                Toggle(UIString.notifyApproval.text(language), isOn: $notifyPermission)
-                                Toggle(UIString.notifyCompletion.text(language), isOn: $notifyCompletion)
-                                Toggle(UIString.notifyDraft.text(language), isOn: $notifyDraft)
+                                Toggle(UIString.notifyApproval.text(language), isOn: $notifyPermissionDraft)
+                                Toggle(UIString.notifyCompletion.text(language), isOn: $notifyCompletionDraft)
+                                Toggle(UIString.notifyDraft.text(language), isOn: $draftNotificationPreference)
                             }
+                            Button(UIString.save.text(language)) {
+                                notifyPermission = notifyPermissionDraft
+                                notifyCompletion = notifyCompletionDraft
+                                notifyDraft = draftNotificationPreference
+                            }
+                            .disabled(notifyPermission == notifyPermissionDraft && notifyCompletion == notifyCompletionDraft && notifyDraft == draftNotificationPreference)
                         case .iphone:
                             iPhonePairingSettings()
                         case .approvals:
@@ -149,10 +173,22 @@ struct SettingsView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color(nsColor: .windowBackgroundColor))
+        .onAppear {
+            languageRawDraft = languageRaw
+            fontSizeDraft = fontSize
+            shortcutPrefixDraft = shortcutPrefix
+            notifyPermissionDraft = notifyPermission
+            notifyCompletionDraft = notifyCompletion
+            draftNotificationPreference = notifyDraft
+        }
         .task(id: store.isBooting) {
             if !store.isBooting {
                 await store.loadOpencodeGoKeyState()
             }
+        }
+        .onAppear {
+            hiddenQuotaTools = store.hiddenQuotaTools
+            hiddenProviders = store.hiddenProviders
         }
         .task(id: category == .approvals && !store.isBooting) {
             if category == .approvals && !store.isBooting {
@@ -168,7 +204,26 @@ struct SettingsView: View {
         }
     }
 
+    private func visibilityToggle(_ label: String, id: String, hidden: Binding<Set<String>>) -> some View {
+        Toggle(label, isOn: Binding(
+            get: { !hidden.wrappedValue.contains(id) },
+            set: { visible in
+                if visible { hidden.wrappedValue.remove(id) }
+                else { hidden.wrappedValue.insert(id) }
+            }
+        ))
+    }
+
+    @ViewBuilder
     private var providerSettings: some View {
+        let providers = ProviderKind.allCases.filter { !$0.isDisabled }
+        Section(UIString.sessionProviders.text(language)) {
+            ForEach(providers) { provider in
+                visibilityToggle(provider.displayName, id: provider.rawValue, hidden: $hiddenProviders)
+            }
+            Button(UIString.save.text(language)) { store.hiddenProviders = hiddenProviders }
+                .disabled(hiddenProviders == store.hiddenProviders || providers.allSatisfy { hiddenProviders.contains($0.rawValue) })
+        }
         Section {
             if let providerDiagnostics {
                 Text(providerDiagnostics.source == "daemon" ? UIString.resolvedDaemon.text(language) : UIString.resolvedCore.text(language))
@@ -241,6 +296,8 @@ struct SettingsView: View {
                     }
                 }
                 .disabled(isSavingDefaultModes || store.isBooting || store.fatalError != nil)
+                Button(UIString.save.text(language)) { saveModes() }
+                .disabled(defaultPermissionModes == savedModes || isSavingDefaultModes || store.isBooting || store.fatalError != nil)
             } else if let error = store.fatalError ?? defaultModesError {
                 Text(error).foregroundStyle(.red)
                 if store.fatalError == nil {
@@ -266,6 +323,7 @@ struct SettingsView: View {
         do {
             let modes = try await store.fetchDefaultPermissionModes()
             guard !Task.isCancelled else { return }
+            savedModes = modes
             defaultPermissionModes = modes
             defaultModesLoaded = true
             defaultModesError = nil
@@ -275,29 +333,32 @@ struct SettingsView: View {
     }
 
     private func updateDefaultPermissionMode(for provider: ProviderKind, to next: PermissionMode) {
-        let previous = defaultPermissionModes
-        var updated = defaultPermissionModes
-        if next == .inherit {
-            updated.removeValue(forKey: provider)
-        } else {
-            updated[provider] = next
-        }
-        guard updated != previous else { return }
-        defaultPermissionModes = updated
+        defaultPermissionModes[provider] = next == .inherit ? nil : next
+    }
+
+    private func saveModes() {
         defaultModesError = nil
         isSavingDefaultModes = true
         Task {
             defer { isSavingDefaultModes = false }
             do {
-                defaultPermissionModes = try await store.saveDefaultPermissionModes(updated)
+                defaultPermissionModes = try await store.saveDefaultPermissionModes(defaultPermissionModes)
+                savedModes = defaultPermissionModes
             } catch {
-                defaultPermissionModes = previous
                 defaultModesError = error.localizedDescription
             }
         }
     }
 
+    @ViewBuilder
     private var quotaSettings: some View {
+        Section(UIString.visibleQuotas.text(language)) {
+            ForEach(AppStore.quotaTools, id: \.self) { tool in
+                visibilityToggle(AppStore.toolName(tool), id: tool, hidden: $hiddenQuotaTools)
+            }
+            Button(UIString.save.text(language)) { store.hiddenQuotaTools = hiddenQuotaTools }
+                .disabled(hiddenQuotaTools == store.hiddenQuotaTools)
+        }
         Section {
             HStack {
                 SecureField(UIString.newAPIKey.text(language), text: $opencodeGoKeyDraft)
@@ -334,6 +395,7 @@ private struct iPhonePairingSettings: View {
     @State private var messageKey: UIString?
     @State private var isLoading = false
     @State private var projects: [ProjectItem] = []
+    @State private var savedAllowed: [String: Bool] = [:]
     @State private var allowed: [String: Bool] = [:]
     @State private var settingsError: String?
     @State private var savingProject = false
@@ -432,9 +494,11 @@ private struct iPhonePairingSettings: View {
             ForEach(projects) { project in
                 Toggle(project.name, isOn: Binding(
                     get: { allowed[project.id] == true },
-                    set: { value in Task { await setAllowed(project.id, value) } }
+                    set: { allowed[project.id] = $0 }
                 )).disabled(savingProject)
             }
+            Button(UIString.save.text(language)) { Task { await saveAllowed() } }
+                .disabled(savingProject || changedProjects.isEmpty)
             if let settingsError { Text(settingsError).foregroundStyle(.red) }
         } header: {
             Text(UIString.remotePermissions.text(language))
@@ -509,7 +573,7 @@ private struct iPhonePairingSettings: View {
         let plain = ISO8601DateFormatter()
         plain.formatOptions = [.withInternetDateTime]
         guard let date = withFrac.date(from: raw) ?? plain.date(from: raw) else { return raw }
-        return date.formatted(date: .abbreviated, time: .shortened)
+        return language.timestamp(date, date: .abbreviated, time: .shortened)
     }
 
     private func loadDevices() async {
@@ -610,6 +674,7 @@ private struct iPhonePairingSettings: View {
             do {
                 let loadedProjects = try await client.listProjects()
                 allowed = try await client.remoteProjectInherit()
+                savedAllowed = allowed
                 projects = loadedProjects
                 settingsError = nil
             } catch { settingsError = error.localizedDescription }
@@ -617,7 +682,11 @@ private struct iPhonePairingSettings: View {
         } catch { settingsError = error.localizedDescription }
     }
 
-    private func setAllowed(_ id: String, _ value: Bool) async {
+    private var changedProjects: [ProjectItem] {
+        projects.filter { (allowed[$0.id] ?? false) != (savedAllowed[$0.id] ?? false) }
+    }
+
+    private func saveAllowed() async {
         guard !savingProject else { return }
         savingProject = true
         defer { savingProject = false }
@@ -625,8 +694,11 @@ private struct iPhonePairingSettings: View {
             let info = try await Task.detached { try ServerProcess.connectDaemon() }.value
             let client = APIClient(socketFD: info.socketFD)
             do {
-                try await client.setRemoteProjectInherit(projectID: id, allow: value)
-                allowed[id] = value
+                for project in changedProjects {
+                    let value = allowed[project.id] ?? false
+                    try await client.setRemoteProjectInherit(projectID: project.id, allow: value)
+                    savedAllowed[project.id] = value
+                }
                 settingsError = nil
             } catch { settingsError = error.localizedDescription }
             await client.close()

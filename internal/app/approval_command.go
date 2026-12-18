@@ -10,143 +10,142 @@ import (
 	"mvdan.cc/sh/v3/syntax"
 )
 
-func approvalCommandCandidates(command string) []string {
-	var parts []string
-	if everyApprovalCall(command, func(text string, _ *syntax.CallExpr) bool {
-		if !slices.Contains(parts, text) {
-			parts = append(parts, text)
-		}
-		return true
-	}) {
-		return parts
-	}
-
-	source := unwrapApprovalShell(command)
-	file := parseApprovalCommand(source)
-	if file == nil {
-		return nil
-	}
-	var candidates []string
-	var collect func(*syntax.Stmt)
-	collect = func(stmt *syntax.Stmt) {
-		if binary, ok := stmt.Cmd.(*syntax.BinaryCmd); ok && plainApprovalStatement(stmt) {
-			switch binary.Op {
-			case syntax.Pipe, syntax.AndStmt, syntax.OrStmt:
-				collect(binary.X)
-				collect(binary.Y)
-				return
-			}
-		}
-		part := *stmt
-		if stmt.Semicolon.IsValid() && !stmt.Background && !stmt.Coprocess {
-			part.Semicolon = syntax.Pos{}
-		}
-		start, end := part.Pos().Offset(), part.End().Offset()
-		if start < end && end <= uint(len(source)) {
-			candidate := source[start:end]
-			if !slices.Contains(candidates, candidate) {
-				candidates = append(candidates, candidate)
-			}
-		}
-	}
-	for _, stmt := range file.Stmts {
-		collect(stmt)
-	}
-	return candidates
+// Preserve the submitted command for the provider, review and audit. Only
+// the allowlist and its suggestions use the normalized spelling.
+type approvalShell struct {
+	raw, display string
+	calls        []approvalShellCall
+	scanOnly     []string
+	valid        bool
 }
 
-func matchesApprovalCommand(command string, patterns []*regexp.Regexp) bool {
-	if len(patterns) == 0 {
-		return false
-	}
-	return everyApprovalCall(command, func(text string, _ *syntax.CallExpr) bool {
-		for _, pattern := range patterns {
-			if pattern.MatchString(text) {
-				return true
-			}
-		}
-		return false
-	})
+type approvalShellCall struct {
+	raw, normalized string
+	argv            []string
 }
 
-func everyApprovalCall(command string, match func(string, *syntax.CallExpr) bool) bool {
-	return walkApprovalCalls(command, match, 0)
+func parseApprovalShell(command string) approvalShell {
+	s := approvalShell{raw: command, display: command}
+	s.valid = s.walk(command, 0) && len(s.calls) > 0
+	return s
 }
-func walkApprovalCalls(command string, match func(string, *syntax.CallExpr) bool, depth int) bool {
+
+func (s *approvalShell) walk(source string, depth int) bool {
 	if depth > 8 {
 		return false
 	}
-	file := parseApprovalCommand(command)
+	file := parseApprovalCommand(source)
 	if file == nil {
 		return false
 	}
+	ok := true
 	for _, stmt := range file.Stmts {
-		if !matchesApprovalStatement(command, stmt, match, depth) {
-			return false
+		if !s.collect(source, stmt, depth, depth == 0 && len(file.Stmts) == 1 && !stmt.Semicolon.IsValid()) {
+			ok = false
 		}
 	}
-	return true
+	return ok
 }
 
-func matchesApprovalStatement(source string, stmt *syntax.Stmt, match func(string, *syntax.CallExpr) bool, depth int) bool {
-	if !plainApprovalStatement(stmt) {
-		return false
-	}
+func (s *approvalShell) collect(source string, stmt *syntax.Stmt, depth int, outer bool) bool {
+	// An unsupported statement can still contain a credential in a literal argument.
+	plain := plainApprovalStatement(stmt)
 	switch cmd := stmt.Cmd.(type) {
 	case *syntax.BinaryCmd:
 		switch cmd.Op {
 		case syntax.Pipe, syntax.AndStmt, syntax.OrStmt:
-			return matchesApprovalStatement(source, cmd.X, match, depth) && matchesApprovalStatement(source, cmd.Y, match, depth)
+			// Visit both sides for secret detection even if one requires review.
+			left := s.collect(source, cmd.X, depth, false)
+			right := s.collect(source, cmd.Y, depth, false)
+			return plain && left && right
 		}
 	case *syntax.CallExpr:
 		if !staticApprovalCall(cmd) {
-			return false
-		}
-		start, end := cmd.Pos().Offset(), cmd.End().Offset()
-		if start >= end || end > uint(len(source)) {
-			return false
-		}
-		text := source[start:end]
-		if len(cmd.Args) == 3 {
-			if script := unwrapApprovalShell(text); script != text {
-				return walkApprovalCalls(script, match, depth+1)
+			// A dynamic argument must not hide a credential in a different word.
+			for _, word := range cmd.Args {
+				if staticApprovalWord(word) {
+					fields, _ := expand.Fields(nil, word)
+					s.scanOnly = append(s.scanOnly, fields...)
+				}
 			}
+			return false
 		}
-		return match(text, cmd)
+		start, firstEnd, end := cmd.Pos().Offset(), cmd.Args[0].End().Offset(), cmd.End().Offset()
+		if start >= firstEnd || firstEnd > end || end > uint(len(source)) {
+			return false
+		}
+		argv, err := expand.Fields(nil, cmd.Args...)
+		if err != nil || len(argv) != len(cmd.Args) || argv[0] == "" {
+			return false
+		}
+		if len(argv) == 3 && isApprovalShell(argv[0]) && (argv[1] == "-c" || argv[1] == "-lc") {
+			if plain && outer {
+				s.display = argv[2]
+			}
+			return s.walk(argv[2], depth+1) && plain
+		}
+		normalized := normalizeApprovalCall(source[start:firstEnd], argv[1:])
+		s.calls = append(s.calls, approvalShellCall{raw: source[start:end], normalized: normalized, argv: argv})
+		return plain && normalized != ""
 	}
 	return false
 }
 
-// Decode the shell's single script argument so the allowlist is checked
-// against the commands the shell sees.
-func unwrapApprovalShell(command string) string {
-	file := parseApprovalCommand(command)
-	if file == nil || len(file.Stmts) != 1 {
-		return command
-	}
-	stmt := file.Stmts[0]
-	call, ok := stmt.Cmd.(*syntax.CallExpr)
-	if !ok || !plainApprovalStatement(stmt) || stmt.Semicolon.IsValid() ||
-		len(call.Args) != 3 || !staticApprovalCall(call) {
-		return command
-	}
-	argv, err := expand.Fields(nil, call.Args...)
-	if err != nil || len(argv) != 3 {
-		return command
-	}
-	switch argv[0] {
+func isApprovalShell(name string) bool {
+	switch name {
 	case "bash", "sh", "zsh", "/bin/sh", "/bin/bash", "/bin/zsh", "/usr/bin/sh", "/usr/bin/bash", "/usr/bin/zsh":
-	default:
-		return command
+		return true
 	}
-	if flag := argv[1]; flag != "-c" && flag != "-lc" {
-		return command
-	}
-	return argv[2]
+	return false
 }
 
+var plainApprovalArgument = regexp.MustCompile(`^[a-zA-Z0-9@_+.,:/%-][a-zA-Z0-9@_+.,:/%=-]*$`)
+
+// Command-name quoting can suppress alias expansion. Only normalize arguments.
+// The result must be one line and parse as the same argument list.
+func normalizeApprovalCall(name string, args []string) string {
+	var b strings.Builder
+	b.WriteString(name)
+	for _, arg := range args {
+		b.WriteByte(' ')
+		if plainApprovalArgument.MatchString(arg) && !strings.Contains(arg, "==") {
+			b.WriteString(arg)
+		} else {
+			b.WriteByte('\'')
+			b.WriteString(strings.ReplaceAll(arg, "'", `'\''`))
+			b.WriteByte('\'')
+		}
+	}
+	if b.Len() > maxApprovalCommandBytes || strings.ContainsAny(b.String(), "\r\n") {
+		return ""
+	}
+	return b.String()
+}
+
+func (s approvalShell) candidates() []string {
+	if !s.valid {
+		return nil
+	}
+	var parts []string
+	for _, call := range s.calls {
+		if !slices.Contains(parts, call.normalized) {
+			parts = append(parts, call.normalized)
+		}
+	}
+	return parts
+}
+
+func (s approvalShell) operations() []string {
+	parts := s.candidates()
+	for i := range parts {
+		parts[i] = "shell " + parts[i]
+	}
+	return parts
+}
+
+const maxApprovalCommandBytes = 16 * 1024
+
 func parseApprovalCommand(command string) *syntax.File {
-	const maxApprovalCommandBytes = 16 * 1024
 	if len(command) > maxApprovalCommandBytes || !utf8.ValidString(command) || strings.ContainsAny(command, "\x00\r") {
 		return nil
 	}
@@ -172,29 +171,36 @@ func staticApprovalCall(call *syntax.CallExpr) bool {
 		return false
 	}
 	for _, word := range call.Args {
-		for _, part := range word.Parts {
-			switch part := part.(type) {
-			case *syntax.Lit:
-				if !staticApprovalLiteral(part.Value) {
-					return false
-				}
-			case *syntax.SglQuoted:
-				if part.Dollar {
-					return false
-				}
-			case *syntax.DblQuoted:
-				if part.Dollar {
-					return false
-				}
-				for _, quoted := range part.Parts {
-					literal, ok := quoted.(*syntax.Lit)
-					if !ok || strings.ContainsRune(literal.Value, '!') {
-						return false
-					}
-				}
-			default:
+		if !staticApprovalWord(word) {
+			return false
+		}
+	}
+	return true
+}
+
+func staticApprovalWord(word *syntax.Word) bool {
+	for _, part := range word.Parts {
+		switch part := part.(type) {
+		case *syntax.Lit:
+			if !staticApprovalLiteral(part.Value) {
 				return false
 			}
+		case *syntax.SglQuoted:
+			if part.Dollar {
+				return false
+			}
+		case *syntax.DblQuoted:
+			if part.Dollar {
+				return false
+			}
+			for _, quoted := range part.Parts {
+				literal, ok := quoted.(*syntax.Lit)
+				if !ok || strings.ContainsRune(literal.Value, '!') {
+					return false
+				}
+			}
+		default:
+			return false
 		}
 	}
 	return true

@@ -2,7 +2,6 @@ package app
 
 import (
 	"encoding/json"
-
 	"regexp"
 	"slices"
 	"strings"
@@ -47,7 +46,7 @@ func ApprovalHistory(thread domain.Thread) []ApprovalHistoryEntry {
 				Reason: str(event["approvalReason"]), RuleLines: approvalHistoryList[int](event["approvalRuleLines"]),
 				Operations: approvalHistoryList[string](event["approvalOperations"]), Suggestions: []string{},
 			}
-			if entry.Source == "secret" || approvalSecret(entry.Title, entry.Operations, entry.Reason) {
+			if entry.Source == "secret" || entry.normalizeAndCheckSecret() {
 				entry.Source, entry.Title, entry.Reason = "secret", "Sensitive operation", secretReason
 				entry.Operations = []string{}
 			} else if entry.Source == "manual" && entry.Outcome == "allowed" {
@@ -62,6 +61,30 @@ func ApprovalHistory(thread domain.Thread) []ApprovalHistoryEntry {
 		}
 	}
 	return entries
+}
+
+// Re-project historical spellings without modifying stored events. Never
+// suggest or match a partial script, but scan every argument for secrets.
+func (e *ApprovalHistoryEntry) normalizeAndCheckSecret() bool {
+	values := []any{e.Title, e.Operations, e.Reason}
+	ops := []string{}
+	valid := true
+	for _, op := range e.Operations {
+		command, shell := strings.CutPrefix(op, "shell ")
+		if !shell {
+			ops = append(ops, op)
+			continue
+		}
+		parsed := parseApprovalShell(command)
+		values = parsed.scanValues(values)
+		valid = valid && parsed.valid
+		ops = append(ops, parsed.operations()...)
+	}
+	if !valid {
+		ops = []string{}
+	}
+	e.Operations = ops
+	return approvalSecret(values...)
 }
 
 func ApprovalMatches(thread domain.Thread, patterns []string) (matchedIDs, deniedIDs []string, err error) {

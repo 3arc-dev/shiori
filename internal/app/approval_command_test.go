@@ -1,17 +1,38 @@
 package app
 
 import (
-	"regexp"
 	"slices"
 	"strings"
 	"testing"
 )
 
-func TestApprovalCommandCandidatesPreserveShellSyntax(t *testing.T) {
-	command := "/bin/zsh -lc 'ref=$(git rev-parse HEAD) && printf \"a&&b|c\" | cat; echo \u65e5\u672c\u8a9e\npwd || cat'"
-	want := []string{`ref=$(git rev-parse HEAD)`, `printf "a&&b|c"`, "cat", "echo \u65e5\u672c\u8a9e", "pwd"}
-	if got := approvalCommandCandidates(command); !slices.Equal(got, want) {
-		t.Fatalf("approvalCommandCandidates(%q) = %q, want %q", command, got, want)
+func TestApprovalCommandCandidates(t *testing.T) {
+	command := "/bin/zsh -lc 'printf \"a&&b|c\" | cat; echo \u65e5\u672c\u8a9e\npwd || cat'"
+	want := []string{`printf 'a&&b|c'`, "cat", "echo '\u65e5\u672c\u8a9e'", "pwd"}
+	if got := parseApprovalShell(command).candidates(); !slices.Equal(got, want) {
+		t.Fatalf("candidates(%q) = %q, want %q", command, got, want)
+	}
+	if got := parseApprovalShell(`ref=$(git rev-parse HEAD) && pwd`).candidates(); len(got) != 0 {
+		t.Fatal("unsafe script produced partial candidates", got)
+	}
+}
+
+func TestApprovalArgumentRoundTrip(t *testing.T) {
+	for _, tc := range []struct{ in, want string }{
+		{`git log "--max-count=1"`, `git log --max-count=1`},
+		{`cat a\ b.txt`, `cat 'a b.txt'`},
+		{`echo "a'b"`, `echo 'a'\''b'`},
+		{`echo "a^b" 'a!b' ""`, `echo 'a^b' 'a!b' ''`},
+		{`'git' "status"`, `'git' status`},
+	} {
+		first := parseApprovalShell(tc.in)
+		if !first.valid || len(first.calls) != 1 || first.calls[0].normalized != tc.want {
+			t.Fatalf("%q: %+v", tc.in, first)
+		}
+		next := parseApprovalShell(tc.want)
+		if !next.valid || len(next.calls) != 1 || !slices.Equal(first.calls[0].argv, next.calls[0].argv) || next.calls[0].normalized != tc.want {
+			t.Fatalf("lost argument boundaries for %q", tc.in)
+		}
 	}
 }
 
@@ -28,24 +49,23 @@ func TestExactApprovalCommandsAreLiteralAndKeepShellChecks(t *testing.T) {
 		command string
 		allowed bool
 	}{
-		{`/bin/zsh -lc 'printf "v1.2|[ok]"'`, false},
+		{`/bin/zsh -lc 'printf "v1.2|[ok]"'`, true},
 		{`printf 'v1.2|[ok]' && cat b`, true},
 		{`printf 'v1x2|[ok]'`, false},
 		{`printf 'v1.2|[ok]' && cat c`, false},
 		{`printf 'v1.2|[ok]' > out`, false},
 		{`echo "$(pwd)"`, false},
 	} {
-		if got := matchesApprovalCommand(tc.command, rules.commands); got != tc.allowed {
+		if _, got := rules.match(parseApprovalShell(tc.command).operations()); got != tc.allowed {
 			t.Errorf("matchesApprovalCommand(%q) = %t, want %t", tc.command, got, tc.allowed)
 		}
 	}
 }
 
 func TestMatchesApprovalCommand(t *testing.T) {
-	patterns := []*regexp.Regexp{
-		regexp.MustCompile(`\Acat xxxx\z`),
-		regexp.MustCompile(`\Agrep (-F )?(xxx|['"]a\|b['"]|a\\\|b|'` + "\u65e5\u672c\u8a9e" + `')\z`),
-		regexp.MustCompile(`\Arg xxx\z`),
+	rules, err := (ApprovalSettings{Commands: []string{"cat xxxx", `grep (-F )?(xxx|'a\|b'|'` + "\u65e5\u672c\u8a9e" + `')`, "rg xxx"}}).compile()
+	if err != nil {
+		t.Fatal(err)
 	}
 	for _, tc := range []struct {
 		command string
@@ -72,7 +92,7 @@ func TestMatchesApprovalCommand(t *testing.T) {
 		{`cat xxxx # comment`, false},
 	} {
 		t.Run(tc.command, func(t *testing.T) {
-			if got := matchesApprovalCommand(tc.command, patterns); got != tc.allowed {
+			if _, got := rules.match(parseApprovalShell(tc.command).operations()); got != tc.allowed {
 				t.Fatalf("matchesApprovalCommand(%q) = %t, want %t", tc.command, got, tc.allowed)
 			}
 		})
@@ -80,8 +100,12 @@ func TestMatchesApprovalCommand(t *testing.T) {
 }
 
 func TestMatchesApprovalCommandDeclinesUnsupportedSyntax(t *testing.T) {
-	patterns := []*regexp.Regexp{regexp.MustCompile(`\A(?s:.*)\z`)}
+	rules, err := (ApprovalSettings{Commands: []string{"(?s:.*)"}}).compile()
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, command := range []string{
+		"echo 'a\nb'",
 		`cat xxxx > report.txt`,
 		`echo $(printf hello)`,
 		"echo `printf hello`",
@@ -100,7 +124,7 @@ func TestMatchesApprovalCommandDeclinesUnsupportedSyntax(t *testing.T) {
 		`repeat 2 cat xxxx`,
 		strings.Repeat(" ", 16*1024) + "cat xxxx",
 	} {
-		if matchesApprovalCommand(command, patterns) {
+		if _, ok := rules.match(parseApprovalShell(command).operations()); ok {
 			t.Errorf("unsupported command %q was allowed", command)
 		}
 	}
@@ -122,7 +146,7 @@ func TestUnwrapApprovalShell(t *testing.T) {
 		{`./zsh -c 'cat xxxx'`, `./zsh -c 'cat xxxx'`},
 		{`zsh -c 'cat xxxx'`, `cat xxxx`},
 	} {
-		if got := unwrapApprovalShell(tc.command); got != tc.want {
+		if got := parseApprovalShell(tc.command).display; got != tc.want {
 			t.Errorf("unwrapApprovalShell(%q) = %q, want %q", tc.command, got, tc.want)
 		}
 	}

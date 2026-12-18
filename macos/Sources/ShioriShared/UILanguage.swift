@@ -25,6 +25,11 @@ public enum UILanguage: String, CaseIterable, Sendable {
         return .english
     }
 
+    public func timestamp(_ value: Date, date: Date.FormatStyle.DateStyle, time: Date.FormatStyle.TimeStyle) -> String {
+        guard resolved() == .japanese else { return value.formatted(date: date, time: time) }
+        return value.formatted(Date.FormatStyle(date: date, time: time).locale(Locale(identifier: "ja_JP")))
+    }
+
     public func approvalTitle(_ title: String) -> String {
         switch title {
         case "Sensitive operation", "Model decision": approvalMessage(title)
@@ -152,13 +157,14 @@ public enum UIString: String, CaseIterable, Sendable {
     case judgeProject, judgeGlobalSettings, judgeEffectiveProject, judgeEnable, judgeEnabled, judgePreset, judgeBaseURL, judgeModel, judgeModelID, judgeTimeout, judgeConfidence, judgeExclusions, judgeEffectiveDestination, judgeNoInheritedKey, judgeConsent, judgeTitle, judgeKeyConfigured, judgeKeyMissing, judgeNewKey, judgeReplaceKey, judgeClearKey, judgeKeyInfo, judgeCredential, judgeNotSet, judgeOverride, judgeSettingsError, judgeCustom
     case editorColors, loadPalette, invalidPalette
     case settings, close, display, keyboard, notifications, iphoneConnection
+    case sessionProviders, visibleQuotas
     case permissionsApprovals, aiQuotas, providerCLIs, settingsCategories, textSize
     case shortcutPrefix, prefixKey, notifyApproval, notifyCompletion, notifyDraft
     case newDraft, thread, searchThreads, rename, stopRun, archive
     case runningThreads, quitConfirmation, quit, cancel
     case searchPlaceholder, enterSessionID, noMatchingSessions, untitled, searchSessions
     case message, removeAttachment, enlargeImage, pastedLines, pastedCharacter, pastedCharacters
-    case newSession, createProject, previousSession, nextSession
+    case newSession, createProject, previousSession, nextSession, nextUnread
 
     case resolvedDaemon, resolvedCore, resolvedPath, checkingCLIs, reload, providerExecutables, providerPathsInfo
     case serverName, toolName, command
@@ -702,7 +708,7 @@ public enum UIString: String, CaseIterable, Sendable {
             case .autoApproval: "自動承認"
             case .approvalRules: "全体の許可（1 行に 1 正規表現）"
             case .approvalProjectRules: "このプロジェクトの追加許可（1 行に 1 正規表現）"
-            case .approvalRulesInfo: "許可ルールは1行ずつ、種別（shell / mcp / tool）と半角スペースに続けて正規表現（Go RE2）を入力。全操作の全文一致で許可し、除外を優先します。許可ルールの例"
+            case .approvalRulesInfo: "許可ルールは1行ずつ、種別（shell / mcp / tool）と半角スペースに続けて正規表現（Go RE2）を入力。シェル引数の引用符と区切りの空白を統一して照合します。全操作の全文一致で許可し、除外を優先します。許可ルールの例"
             case .approvalHistory: "選択中のスレッドの承認履歴"
             case .approvalSelectThread: "スレッドを選択すると承認履歴が表示される。"
             case .approvalHistoryEmpty: "このスレッドに承認履歴はない。"
@@ -843,7 +849,7 @@ public enum UIString: String, CaseIterable, Sendable {
             case .contentClose: "閉じる"
             case .contentFullApproval: "承認リクエスト全文"
             case .contentCommandsAllow: "許可するコマンド"
-            case .contentExactMatches: "完全一致するコマンドは次のターンからこのマシン上のすべてのプロジェクトで許可される。置換やリダイレクトを含むコマンドには引き続き個別の承認が必要。"
+            case .contentExactMatches: "引数の引用符と区切りの空白を統一した後に完全一致するコマンドは、次のターンからこのマシン上のすべてのプロジェクトで許可される。置換やリダイレクトを含むコマンドには引き続き個別の承認が必要。"
             case .contentAdded: "追加済み"
             case .contentCancel: "キャンセル"
             case .contentAdding: "追加中…"
@@ -1414,6 +1420,7 @@ public enum UIString: String, CaseIterable, Sendable {
             case .createProject: "プロジェクトを作成"
             case .previousSession: "前のセッションへ"
             case .nextSession: "次のセッションへ"
+            case .nextUnread: "次の未読セッションへ"
             case .language: "言語"
             case .system: "システム設定に従う"
             case .english: "英語"
@@ -1430,6 +1437,8 @@ public enum UIString: String, CaseIterable, Sendable {
             case .permissionsApprovals: "権限"
             case .aiQuotas: "AI 利用枠"
             case .providerCLIs: "プロバイダー CLI"
+            case .sessionProviders: "セッションで使うプロバイダー"
+            case .visibleQuotas: "表示する利用枠"
             case .settingsCategories: "設定カテゴリ"
             case .textSize: "文字サイズ"
             case .shortcutPrefix: "ショートカットのプレフィックス"
@@ -1453,7 +1462,7 @@ public enum UIString: String, CaseIterable, Sendable {
             case .autoApproval: "Auto-approval"
             case .approvalRules: "Global allow rules (one regex per line)"
             case .approvalProjectRules: "Additional allow rules for this project (one regex per line)"
-            case .approvalRulesInfo: "Start each allow rule with shell, mcp or tool, a space and a Go RE2 pattern. Every operation must match in full. Exclusions take priority. Example rules"
+            case .approvalRulesInfo: "Start each allow rule with shell, mcp or tool, a space and a Go RE2 pattern. Shell argument quoting and spacing are normalized. Every operation must match in full. Exclusions take priority. Example rules"
             case .approvalHistory: "Approval history for the selected thread"
             case .approvalSelectThread: "Select a thread to view its approval history."
             case .approvalHistoryEmpty: "No approval history for this thread."
@@ -1594,7 +1603,7 @@ public enum UIString: String, CaseIterable, Sendable {
             case .contentClose: "Close"
             case .contentFullApproval: "Full approval request"
             case .contentCommandsAllow: "Commands to Allow"
-            case .contentExactMatches: "Exact matches are allowed in all projects on this machine starting with the next turn. Commands with substitutions or redirects still require individual approval."
+            case .contentExactMatches: "From the next turn, all projects on this machine allow exact matches after normalizing argument quotes and spacing. Commands with substitutions or redirects still require individual approval."
             case .contentAdded: "Added"
             case .contentCancel: "Cancel"
             case .contentAdding: "Adding…"
@@ -2165,6 +2174,7 @@ public enum UIString: String, CaseIterable, Sendable {
             case .createProject: "Create Project"
             case .previousSession: "Go to Previous Session"
             case .nextSession: "Go to Next Session"
+            case .nextUnread: "Go to Next Unread Session"
             case .language: "Language"
             case .system: "System"
             case .english: "English"
@@ -2181,6 +2191,8 @@ public enum UIString: String, CaseIterable, Sendable {
             case .permissionsApprovals: "Permissions"
             case .aiQuotas: "AI Quotas"
             case .providerCLIs: "Provider CLIs"
+            case .sessionProviders: "Session providers"
+            case .visibleQuotas: "Visible quotas"
             case .settingsCategories: "Settings Categories"
             case .textSize: "Text Size"
             case .shortcutPrefix: "Shortcut Prefix"
