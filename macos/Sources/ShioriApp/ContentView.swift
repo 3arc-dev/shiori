@@ -1878,7 +1878,8 @@ struct ContentView: View {
     }
 
     private func canHandoff(_ thread: ThreadItem) -> Bool {
-        !thread.readOnly && !thread.isArchived && !thread.status.isActive && !thread.turns.isEmpty
+        guard store.sessionProviders.contains(where: { $0 != thread.provider }) else { return false }
+        return !thread.readOnly && !thread.isArchived && !thread.status.isActive && !thread.turns.isEmpty
     }
 
     private func globalManualResumeBanner(_ threads: [ThreadItem]) -> some View {
@@ -2176,7 +2177,7 @@ struct ContentView: View {
                     get: { store.draftProvider },
                     set: { store.requestProviderChange(to: $0) }
                 )) {
-                    ForEach(ProviderKind.allCases) { provider in
+                    ForEach(ProviderKind.allCases.filter { $0 == store.draftProvider || store.sessionProviders.contains($0) }) { provider in
                         Text(provider.isDisabled ? String(format: UIString.providerDisabled.text(language), provider.displayName) : provider.displayName)
                             .tag(provider)
                             .disabled(provider.isDisabled)
@@ -2293,7 +2294,7 @@ struct ContentView: View {
                     .help(error)
             }
 
-            if let lowQuota {
+            if let lowQuota, lowQuota == 0 || store.editorQuotaTool != nil {
                 QuotaWarningLabel(remaining: lowQuota)
             }
 
@@ -5123,8 +5124,8 @@ private struct QuotaOverviewView: View {
     let close: () -> Void
 
     private var tools: [String] {
-        let available = Set(store.quotaSnapshots.keys).union(store.quotaProviderErrors.keys)
-        let order = ["codex", "opencode", "agy", "grokbot"]
+        let available = Set(store.quotaSnapshots.keys).union(store.quotaProviderErrors.keys).subtracting(store.hiddenQuotaTools)
+        let order = AppStore.quotaTools
         return order.filter { available.contains($0) } + available.subtracting(order).sorted()
     }
 
@@ -5196,7 +5197,7 @@ private struct QuotaCardView: View {
         let snapshot = store.quotaSnapshots[tool]
         return VStack(alignment: .leading, spacing: 9) {
             HStack {
-                Text(toolName(tool))
+                Text(AppStore.toolName(tool))
                     .shioriFont(.headline, weight: .semibold)
                 Spacer()
                 if let snapshot {
@@ -5273,16 +5274,6 @@ private struct QuotaCardView: View {
                     .shioriFont(.caption)
                     .foregroundStyle(.secondary)
             }
-        }
-    }
-
-    private func toolName(_ tool: String) -> String {
-        switch tool {
-        case "codex": "Codex"
-        case "opencode": "OpenCode Go"
-        case "agy": "Antigravity"
-        case "grokbot": "Grok Build"
-        default: tool
         }
     }
 
@@ -5961,7 +5952,8 @@ private struct HandoffSheet: View {
         let config = handoffSheetConfig(
             parentProvider: parent.provider,
             parentErrorKind: parentErrorKind,
-            preferredMode: preferredMode
+            preferredMode: preferredMode,
+            providers: store.sessionProviders
         )
         self.config = config
         let initialProvider = config.childProviders.first ?? .codex

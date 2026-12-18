@@ -6,6 +6,23 @@ import SwiftUI
 import XCTest
 
 final class ShioriTests: XCTestCase {
+    @MainActor
+    func testProviderAndQuotaSelectionsPersistIndependently() throws {
+        let suite = "ProviderPreferences.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = AppStore(defaults: defaults)
+        store.hiddenQuotaTools = ["codex"]
+        store.hiddenProviders = ["agy"]
+        let reopened = AppStore(defaults: defaults)
+        XCTAssertTrue(reopened.sessionProviders.contains(.codex))
+        XCTAssertFalse(reopened.sessionProviders.contains(.agy))
+        XCTAssertEqual(reopened.hiddenQuotaTools, ["codex"])
+        let settings = resolveNewSessionSettings(last: nil, catalog: reopened.modelCatalog,
+                                                 recentModels: { _ in [] }, providers: reopened.sessionProviders)
+        XCTAssertEqual(settings.provider, .codex)
+    }
+
     func testToolFilePreviewHelpers() throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
