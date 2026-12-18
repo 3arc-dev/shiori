@@ -1144,6 +1144,7 @@ struct FileLinkPreviewPane: View {
 }
 
 private struct FileLinkPreviewRequest: View {
+    @Environment(\.editorPalette) private var palette
     @AppStorage(UILanguage.defaultsKey) private var languageRaw = UILanguage.system.rawValue
     private var language: UILanguage { UILanguage(rawValue: languageRaw) ?? .system }
     private enum Content {
@@ -1220,7 +1221,7 @@ private struct FileLinkPreviewRequest: View {
             .buttonStyle(.borderless)
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
-            .background(Color(nsColor: .windowBackgroundColor))
+            .background(Color(nsColor: palette?[1] ?? .windowBackgroundColor))
 
             Divider()
             previewBody
@@ -1263,7 +1264,7 @@ private struct FileLinkPreviewRequest: View {
                     }
                     .shioriFont(.caption)
                     .padding(8)
-                    .background(Color(nsColor: .controlBackgroundColor))
+                    .background(Color(nsColor: palette?[0] ?? .controlBackgroundColor))
                 }
                 if isMarkdown && !showSource {
                     ScrollView {
@@ -1396,7 +1397,7 @@ final class CodePreviewTextView: NSTextView {
                 if contentsEnd < end { lineStarts.append(end) }
                 offset = end
             }
-            numberAttributes = [.font: font, .foregroundColor: NSColor.secondaryLabelColor]
+            numberAttributes = [.font: font, .foregroundColor: palette?[4] ?? NSColor.secondaryLabelColor]
             gutterWidth = ceil((String(lineStarts.count) as NSString).size(withAttributes: numberAttributes).width) + 20
             textContainerInset = NSSize(width: gutterWidth, height: 10)
 
@@ -1418,8 +1419,8 @@ final class CodePreviewTextView: NSTextView {
                     }
                     let color: NSColor
                     switch line.kind {
-                    case .added: color = syntaxColor(.string, isDark: isDark)
-                    case .removed: color = syntaxColor(.property, isDark: isDark)
+                    case .added: color = palette?[11] ?? syntaxColor(.string, isDark: isDark)
+                    case .removed: color = palette?[8] ?? syntaxColor(.property, isDark: isDark)
                     case .hunkHeader: color = .controlAccentColor
                     case .fileHeader, .meta: color = .secondaryLabelColor
                     case .context: continue
@@ -1483,7 +1484,7 @@ final class CodePreviewTextView: NSTextView {
         guard let layout = layoutManager, let container = textContainer else { return }
         layout.ensureLayout(for: container)
 
-        NSColor.controlBackgroundColor.setFill()
+        (palette?[1] ?? NSColor.controlBackgroundColor).setFill()
         NSRect(x: 0, y: rect.minY, width: gutterWidth, height: rect.height).fill()
         NSColor.separatorColor.setFill()
         NSRect(x: gutterWidth - 1, y: rect.minY, width: 1, height: rect.height).fill()

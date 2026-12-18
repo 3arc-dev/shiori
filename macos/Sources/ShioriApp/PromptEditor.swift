@@ -71,6 +71,7 @@ struct PromptEditor: NSViewRepresentable {
         coordinator.parent = self
         if editor.markdownFontSize != CGFloat(fontSize) || editor.palette != palette {
             editor.palette = palette
+            editor.insertionPointColor = palette?[5] ?? .textColor
             editor.markdownFontSize = fontSize
             editor.refreshMarkdownStyle()
         }

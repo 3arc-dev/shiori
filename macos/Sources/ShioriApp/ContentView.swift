@@ -155,8 +155,14 @@ private struct PinnedProjectRowBoundsKey: PreferenceKey {
 }
 
 struct ContentView: View {
-    @AppStorage(EditorPalette.key) private var paletteValue = ""
-    private var palette: EditorPalette? { EditorPalette(paletteValue) }
+    @Environment(\.colorScheme) private var systemAppearance
+    @State private var themes = ThemePreferences.load()
+    @State private var choosingTheme = false
+    @State private var editingAppearance = ColorScheme.dark
+    private var palette: EditorPalette? {
+        themes.theme(themes.selection(for: choosingTheme ? editingAppearance : systemAppearance))
+            .flatMap { EditorPalette($0.value) }
+    }
     private enum KeyboardPanel { case shortcuts, search }
 
     @Bindable var store: AppStore
@@ -232,12 +238,14 @@ struct ContentView: View {
                     detailWithFilePreview
                 }
                 .onGeometryChange(for: Bool.self) { $0.size.width < 1100 } action: { isCompactForFilePreview = $0 }
-                .toolbarBackground(.hidden, for: .windowToolbar)
+                .toolbarBackground(Color(nsColor: palette?[1] ?? .windowBackgroundColor), for: .windowToolbar)
+                .toolbarBackground(.visible, for: .windowToolbar)
             }
         }
         .environment(\.editorPalette, palette)
-        .preferredColorScheme(palette?.appearance)
-        .tint(palette.map { Color(nsColor: $0[13]) })
+        .environment(\.colorScheme, palette?.appearance ?? systemAppearance)
+        .foregroundStyle(Color(nsColor: palette?[5] ?? .labelColor))
+        .accentColor(palette.map { Color(nsColor: $0[13]) })
         .frame(minWidth: 820, minHeight: 560)
         .background {
             SessionShortcutMonitor(
@@ -250,7 +258,19 @@ struct ContentView: View {
         .accessibilityHidden(showQuota || store.showsSettings || keyboardPanel == .search)
         .overlay {
             if store.showsSettings {
-                SettingsView(store: store) { store.showsSettings = false }
+                if choosingTheme {
+                    PaletteSettings(language: language, draft: $themes, target: $editingAppearance) { save in
+                        if save { themes.save(for: editingAppearance) }
+                        else { themes = ThemePreferences.load() }
+                        choosingTheme = false
+                        store.showsSettings = false
+                    }
+                } else {
+                    SettingsView(store: store, chooseTheme: {
+                        editingAppearance = systemAppearance
+                        choosingTheme = true
+                    }) { store.showsSettings = false }
+                }
             } else if showQuota {
                 QuotaOverviewView(store: store) { showQuota = false }
             } else if keyboardPanel == .search {
@@ -555,6 +575,7 @@ struct ContentView: View {
                 }
             }
         }
+        .background(Color(nsColor: palette?[1] ?? .windowBackgroundColor).ignoresSafeArea())
         .navigationSplitViewColumnWidth(min: 250, ideal: 290, max: 420)
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
@@ -761,14 +782,14 @@ struct ContentView: View {
             }
             .background(
                 hasCollapsedRunning
-                    ? Color.blue.opacity(0.09)
+                    ? Color.accentColor.opacity(0.09)
                     : (hasCollapsedSelection ? Color.accentColor.opacity(0.08) : Color.clear),
                 in: RoundedRectangle(cornerRadius: 7)
             )
             .overlay {
                 if hasCollapsedRunning {
                     RoundedRectangle(cornerRadius: 7)
-                        .strokeBorder(Color.blue.opacity(0.28), lineWidth: 1)
+                        .strokeBorder(Color.accentColor.opacity(0.28), lineWidth: 1)
                         .allowsHitTesting(false)
                 }
             }
@@ -1055,7 +1076,7 @@ struct ContentView: View {
                         sidebarUnreadIndicator(UIString.unread.text(language))
                     }
                     if isRunning {
-                        RunningSpinner(size: 12, lineWidth: 2, color: .blue)
+                        RunningSpinner(size: 12, lineWidth: 2, color: .accentColor)
                             .accessibilityHidden(true)
                     } else if thread.needsManualCrashResume {
                         Image(systemName: "arrow.clockwise.circle.fill")
@@ -1139,13 +1160,13 @@ struct ContentView: View {
             .background(
                 isSelected
                     ? Color.accentColor.opacity(0.18)
-                    : (isRunning ? Color.blue.opacity(0.10) : Color.clear),
+                    : (isRunning ? Color.accentColor.opacity(0.10) : Color.clear),
                 in: RoundedRectangle(cornerRadius: 7)
             )
             .overlay {
                 if isRunning {
                     RoundedRectangle(cornerRadius: 7)
-                        .strokeBorder(Color.blue.opacity(isSelected ? 0.5 : 0.3), lineWidth: 1)
+                        .strokeBorder(Color.accentColor.opacity(isSelected ? 0.5 : 0.3), lineWidth: 1)
                         .allowsHitTesting(false)
                 }
             }
@@ -1715,7 +1736,7 @@ struct ContentView: View {
         .foregroundStyle(.secondary)
         .padding(.horizontal, 24)
         .padding(.vertical, 12)
-        .background(.bar)
+        .background(Color(nsColor: palette?[1] ?? .windowBackgroundColor))
     }
 
     private func threadHeader(_ thread: ThreadItem) -> some View {
@@ -1876,7 +1897,7 @@ struct ContentView: View {
         }
         .padding(.horizontal, 24)
         .padding(.vertical, 15)
-        .background(.bar)
+        .background(Color(nsColor: palette?[1] ?? .windowBackgroundColor))
     }
 
     private func canHandoff(_ thread: ThreadItem) -> Bool {
@@ -2842,7 +2863,7 @@ private struct RunningStatusBanner: View {
                             .foregroundStyle(.orange)
                             .accessibilityHidden(true)
                     } else {
-                        RunningSpinner(size: 14, lineWidth: 2.2, color: .blue)
+                        RunningSpinner(size: 14, lineWidth: 2.2, color: .accentColor)
                             .accessibilityHidden(true)
                     }
                     Text(title)
@@ -2903,10 +2924,10 @@ private struct RunningStatusBanner: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(isWaitingReview ? Color.orange.opacity(0.12) : Color.blue.opacity(0.10), in: RoundedRectangle(cornerRadius: 10))
+        .background(isWaitingReview ? Color.orange.opacity(0.12) : Color.accentColor.opacity(0.10), in: RoundedRectangle(cornerRadius: 10))
         .overlay {
             RoundedRectangle(cornerRadius: 10)
-                .strokeBorder(isWaitingReview ? Color.clear : Color.blue.opacity(0.32), lineWidth: 1)
+                .strokeBorder(isWaitingReview ? Color.clear : Color.accentColor.opacity(0.32), lineWidth: 1)
                 .allowsHitTesting(false)
         }
         .onChange(of: thread.turns.last?.id) {
@@ -3181,6 +3202,7 @@ private extension PermissionMode {
 }
 
 private struct LocalizedProjectRunningBadge: View {
+    @Environment(\.editorPalette) private var palette
     @AppStorage(UILanguage.defaultsKey) private var languageRaw = UILanguage.system.rawValue
     private var language: UILanguage { UILanguage(rawValue: languageRaw) ?? .system }
     let count: Int
@@ -3189,15 +3211,15 @@ private struct LocalizedProjectRunningBadge: View {
 
     var body: some View {
         HStack(spacing: 4) {
-            RunningSpinner(size: 9, lineWidth: 1.8, color: .white)
+            RunningSpinner(size: 9, lineWidth: 1.8, color: Color(nsColor: palette?[0] ?? .white))
             Text("\(count)")
                 .monospacedDigit()
         }
         .font(.caption2.weight(.bold))
         .padding(.horizontal, 6)
         .padding(.vertical, 2)
-        .background(Color.blue, in: Capsule())
-        .foregroundStyle(.white)
+        .background(Color.accentColor, in: Capsule())
+        .foregroundStyle(Color(nsColor: palette?[0] ?? .white))
         .accessibilityLabel(String(format: UIString.countRunning.text(language), Int64(count)))
         .help(count == 1
             ? UIString.oneThreadRunning.text(language)
@@ -3237,8 +3259,8 @@ private struct LocalizedRunningThreadBadge: View {
         .font(.caption2.weight(.semibold))
         .padding(.horizontal, 6)
         .padding(.vertical, 2)
-        .background(activity?.isWaitingReview == true ? Color.orange.opacity(0.18) : Color.blue.opacity(0.16), in: Capsule())
-        .foregroundStyle(activity?.isWaitingReview == true ? Color.primary : Color.blue)
+        .background(activity?.isWaitingReview == true ? Color.orange.opacity(0.18) : Color.accentColor.opacity(0.16), in: Capsule())
+        .foregroundStyle(activity?.isWaitingReview == true ? Color.primary : Color.accentColor)
         .accessibilityElement(children: .combine)
     }
 }
@@ -3291,6 +3313,7 @@ private struct LocalizedWaitingPermissionBadge: View {
 }
 
 private struct LocalizedStatusBadge: View {
+    @Environment(\.editorPalette) private var palette
     @AppStorage(UILanguage.defaultsKey) private var languageRaw = UILanguage.system.rawValue
     private var language: UILanguage { UILanguage(rawValue: languageRaw) ?? .system }
     let status: ThreadStatus
@@ -3300,14 +3323,14 @@ private struct LocalizedStatusBadge: View {
     var body: some View {
         if status == .running {
             HStack(spacing: 5) {
-                RunningSpinner(size: 10, lineWidth: 1.8, color: .white)
+                RunningSpinner(size: 10, lineWidth: 1.8, color: Color(nsColor: palette?[0] ?? .white))
                 Text(status.localizedContentLabel(language))
             }
             .shioriFont(.caption2, weight: .bold)
             .padding(.horizontal, 8)
             .padding(.vertical, 3)
-            .background(Color.blue, in: Capsule())
-            .foregroundStyle(.white)
+            .background(Color.accentColor, in: Capsule())
+            .foregroundStyle(Color(nsColor: palette?[0] ?? .white))
         } else {
             Text(status == .waitingPermission ? UIString.statusAwaiting.text(language) : status.localizedContentLabel(language))
                 .shioriFont(.caption2, weight: .medium)
@@ -3321,9 +3344,9 @@ private struct LocalizedStatusBadge: View {
     private var color: Color {
         switch status {
         case .draft: .secondary
-        case .running: .blue
-        case .idle: .green
-        case .error: .red
+        case .running: .accentColor
+        case .idle: Color(nsColor: palette?[11] ?? .systemGreen)
+        case .error: Color(nsColor: palette?[8] ?? .systemRed)
         case .stopped: .gray
         case .waitingPermission, .needsPermission: .orange
         }
@@ -3978,16 +4001,16 @@ func codeBlockMaxHeight(lineCount: Int) -> CGFloat? {
     lineCount > 24 ? 420 : nil
 }
 
-private func diffAttributedString(from lines: [DiffLine]) -> AttributedString {
+private func diffAttributedString(from lines: [DiffLine], palette: EditorPalette?) -> AttributedString {
     var result = AttributedString()
     for (idx, line) in lines.enumerated() {
         var piece = AttributedString(idx + 1 < lines.count ? line.text + "\n" : line.text)
         switch line.kind {
         case .added:
-            piece.foregroundColor = Color(nsColor: .systemGreen)
+            piece.foregroundColor = Color(nsColor: palette?[11] ?? .systemGreen)
             piece.backgroundColor = Color.green.opacity(0.12)
         case .removed:
-            piece.foregroundColor = Color(nsColor: .systemRed)
+            piece.foregroundColor = Color(nsColor: palette?[8] ?? .systemRed)
             piece.backgroundColor = Color.red.opacity(0.12)
         case .hunkHeader:
             piece.foregroundColor = Color.accentColor
@@ -3997,7 +4020,7 @@ private func diffAttributedString(from lines: [DiffLine]) -> AttributedString {
         case .meta:
             piece.foregroundColor = Color.secondary
         case .context:
-            piece.foregroundColor = Color.primary
+            piece.foregroundColor = Color(nsColor: palette?[5] ?? .labelColor)
         }
         result.append(piece)
     }
@@ -4012,6 +4035,7 @@ private struct CodeBlockCard: View {
     let code: String
     @State private var copied = false
 
+    @Environment(\.editorPalette) private var palette
     @Environment(\.colorScheme) private var colorScheme
 
     private var codeText: some View {
@@ -4023,7 +4047,7 @@ private struct CodeBlockCard: View {
 
     private var highlightedCode: AttributedString {
         if isDiffLanguage(language) {
-            return diffAttributedString(from: classifyDiffLines(code))
+            return diffAttributedString(from: classifyDiffLines(code), palette: palette)
         }
         let firstLine = String(code.prefix { !$0.isNewline })
         let syntax = detectSyntaxLanguage(firstLine: firstLine, fenceLanguage: language)
@@ -4050,7 +4074,7 @@ private struct CodeBlockCard: View {
                   let upper = advanceUTF16(to: NSMaxRange(token.range)),
                   let start = AttributedString.Index(lower, within: styled),
                   let end = AttributedString.Index(upper, within: styled) else { continue }
-            styled[start..<end].foregroundColor = Color(nsColor: syntaxColor(token.kind, isDark: isDark))
+            styled[start..<end].foregroundColor = Color(nsColor: palette?.syntax(token.kind) ?? syntaxColor(token.kind, isDark: isDark))
         }
         return styled
     }
@@ -4078,7 +4102,7 @@ private struct CodeBlockCard: View {
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 5)
-            .background(Color(nsColor: .controlBackgroundColor))
+            .background(Color(nsColor: palette?[1] ?? .controlBackgroundColor))
 
             Divider()
 
@@ -4270,6 +4294,7 @@ private struct TurnFileSummaryBar: View {
 }
 
 private struct ToolEventRowView: View {
+    @Environment(\.editorPalette) private var palette
     @AppStorage(UILanguage.defaultsKey) private var languageRaw = UILanguage.system.rawValue
     private var uiLanguage: UILanguage { UILanguage(rawValue: languageRaw) ?? .system }
 
@@ -4321,7 +4346,7 @@ private struct ToolEventRowView: View {
                                 }
                             }
                             if let diffLines = change.diffLines {
-                                toolTextScroll(Text(diffAttributedString(from: diffLines)), lineCount: diffLines.count, maxHeight: 360)
+                                toolTextScroll(Text(diffAttributedString(from: diffLines, palette: palette)), lineCount: diffLines.count, maxHeight: 360)
                                 .background(Color.primary.opacity(0.035), in: RoundedRectangle(cornerRadius: 6))
                                 .overlay(
                                     RoundedRectangle(cornerRadius: 6)

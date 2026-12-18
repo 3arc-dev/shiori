@@ -42,6 +42,7 @@ struct SettingsView: View {
     }
 
     let store: AppStore
+    let chooseTheme: () -> Void
     let close: () -> Void
     @State private var selection: Category? = .display
     @AppStorage(UILanguage.defaultsKey) private var languageRaw = UILanguage.system.rawValue
@@ -98,7 +99,7 @@ struct SettingsView: View {
                     Form {
                         switch category {
                         case .display:
-                            PaletteSettings(language: language)
+                            Button(UIString.editorColors.text(language), action: chooseTheme)
                             Section {
                                 Picker(UIString.language.text(language), selection: $languageRaw) {
                                     Text(UIString.system.text(language)).tag(UILanguage.system.rawValue)

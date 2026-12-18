@@ -6,6 +6,55 @@ import XCTest
 
 @MainActor
 final class MessageVisibilityPhase2Tests: XCTestCase {
+    func testBundledThemesAndAppearancePreferences() throws {
+        let catalog = ColorTheme.catalog
+        XCTAssertEqual(catalog.count, 374)
+        XCTAssertEqual(Set(catalog.map(\.id)).count, catalog.count)
+        XCTAssertTrue(catalog.allSatisfy { EditorPalette($0.value) != nil })
+        let suite = "shiori.tests.themes.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        var draft = ThemePreferences.load(from: defaults)
+        XCTAssertEqual(draft.selection(for: .dark), "nightfox")
+        XCTAssertEqual(draft.selection(for: .light), "dayfox")
+        XCTAssertEqual(draft.theme("nightfox")?.variant, "dark")
+        XCTAssertEqual(draft.theme("dayfox")?.variant, "light")
+        let yaml = (0..<16).map { String(format: "base%02X: %06x", $0, $0) }.joined(separator: "\n")
+        let imported = try XCTUnwrap(ColorTheme(name: "Custom", yaml: yaml))
+        draft.imports.append(imported)
+        draft.favorites.insert(imported.id)
+        draft.select(imported.id, for: .dark)
+        XCTAssertEqual(ThemePreferences.load(from: defaults), ThemePreferences())
+        draft.save(for: .dark, to: defaults)
+        XCTAssertEqual(ThemePreferences.load(from: defaults), draft)
+        XCTAssertEqual(draft.recent.first, imported.id)
+        draft.mode = .fixed
+        draft.select("gruvbox-dark", for: .light)
+        XCTAssertEqual(draft.selection(for: .dark), "gruvbox-dark")
+        draft.save(for: .light, to: defaults)
+        draft.save(for: .light, to: defaults)
+        XCTAssertEqual(draft.recent, ["gruvbox-dark", imported.id, "dayfox"])
+        draft.mode = .automatic
+        XCTAssertEqual(draft.selection(for: .dark), imported.id)
+        XCTAssertEqual(draft.selection(for: .light), "dayfox")
+    }
+
+    func testThemePickerPreviewsSelectionInList() throws {
+        var preferences = ThemePreferences()
+        let picker = PaletteSettings(language: .english, draft: Binding(
+            get: { preferences }, set: { preferences = $0 }
+        ), target: .constant(.dark)) { _ in }
+        let (window, hosting) = makeHostedWindow(rootView: picker)
+        defer { window.close() }
+        let table = try XCTUnwrap(allDescendants(of: NSTableView.self, in: hosting).first)
+        XCTAssertEqual(table.numberOfRows, ColorTheme.catalog.count)
+        let index = try XCTUnwrap(ColorTheme.catalog.firstIndex { $0.id == "nightfox" })
+        XCTAssertEqual(table.selectedRow, index)
+        table.selectRowIndexes(IndexSet(integer: index + 1), byExtendingSelection: false)
+        pumpRunLoop()
+        XCTAssertEqual(preferences.dark, ColorTheme.catalog[index + 1].id)
+    }
+
     func testBase16PaletteImportAndRendering() throws {
         let yaml = (0..<16).map { String(format: "  base%02X: \"#%06x\"", $0, $0) }.joined(separator: "\n")
         XCTAssertNil(EditorPalette.read(yaml.replacingOccurrences(of: "base0F", with: "missing")))
