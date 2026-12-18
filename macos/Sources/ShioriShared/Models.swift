@@ -1464,7 +1464,8 @@ public func turnDateDividerLabel(previousSentAt: String?, currentSentAt: String)
           let previousISO = previousSentAt,
           let previous = parseISO8601Date(previousISO) else { return nil }
     guard !Calendar.current.isDate(previous, inSameDayAs: current) else { return nil }
-    return current.formatted(.dateTime.year().month().day().weekday(.wide))
+    let style = Date.FormatStyle.dateTime.year().month().day().weekday(.wide)
+    return current.formatted(UILanguage.stored().resolved() == .japanese ? style.locale(Locale(identifier: "ja_JP")) : style)
 }
 
 public struct UsageSummary: Equatable, Sendable {
