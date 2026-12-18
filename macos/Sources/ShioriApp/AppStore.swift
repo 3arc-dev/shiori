@@ -4,6 +4,16 @@ import Foundation
 import Observation
 import UserNotifications
 
+extension ThreadItem {
+    var canChangeRewind: Bool {
+        !status.isActive && !readOnly && !isArchived && effectiveQueuedCount == 0 && !isForkDraft
+    }
+
+    var canRewind: Bool {
+        canChangeRewind && rewindTurnId == nil && !turns.isEmpty
+    }
+}
+
 enum PendingConfirmation: Equatable {
     case deleteThread(ThreadItem)
     case deleteProject(ProjectItem)
@@ -16,7 +26,7 @@ func needsProviderSwitchWarning(
     from currentProvider: ProviderKind,
     to newProvider: ProviderKind
 ) -> Bool {
-    guard currentProvider != newProvider else { return false }
+    guard thread.rewindTurnId == nil, currentProvider != newProvider else { return false }
     guard let sessionId = thread.providerSessionId, !sessionId.isEmpty else { return false }
     return true
 }
@@ -1136,6 +1146,47 @@ final class AppStore {
         return thread.cwd
     }
 
+    func changeRewind(in thread: ThreadItem, to turnId: String?) async {
+        guard let api, selectedThreadId == thread.id, let current = selectedThread,
+              current.id == thread.id, current.canChangeRewind, current.rewindTurnId == thread.rewindTurnId,
+              current.turns.last?.id == thread.turns.last?.id,
+              !isSending, !isSelectingThread, !isCreatingDraft,
+              (turnId == nil) == (thread.rewindTurnId != nil) else { return }
+        if activeDraftEdits[thread.id] != nil || conflictedDraftEdits[thread.id] != nil {
+            scheduleDraftSave()
+        }
+        isSending = true
+        defer { isSending = false }
+        do {
+            let saved = try await savePendingDraft()
+            guard selectedThreadId == thread.id, !isSelectingThread else { return }
+            let savedGeneration = saved?.thread.id == thread.id ? saved?.thread.draftGeneration : nil
+            let generation = savedGeneration ?? loadedEditorDraftGeneration ?? thread.draftGeneration ?? 0
+            let result: MutationResult
+            if let turnId {
+                guard let last = thread.turns.last, thread.turns.contains(where: { $0.id == turnId }) else { return }
+                result = try await api.rewindThread(id: thread.id, turnId: turnId,
+                    expectedDraftGeneration: generation, lastTurnId: last.id)
+            } else {
+                result = try await api.undoRewind(id: thread.id, expectedDraftGeneration: generation)
+            }
+            let updated = try await api.getThread(id: result.id)
+            guard selectedThreadId == thread.id, !isSelectingThread else { return }
+            // Discard any detail poll started before the mutation completed.
+            selectionGeneration += 1
+            locallySavedGenerations[thread.id] = result.draftGeneration
+            locallySavedUpdatedAt[thread.id] = updated.updatedAt
+            activeDraftEdits[thread.id] = nil
+            conflictedDraftEdits[thread.id] = nil
+            selectedThread = updated
+            if let index = threads.firstIndex(where: { $0.id == thread.id }) { threads[index] = updated }
+            syncEditor(from: updated)
+            focusPromptTrigger += 1
+        } catch {
+            alertMessage = error.localizedDescription
+        }
+    }
+
     func forkThread(id: String, turnId: String) async {
         guard let api, !isCreatingDraft, !isSelectingThread, !isSending, selectedThreadId == id else { return }
         isCreatingDraft = true
@@ -1858,7 +1909,7 @@ final class AppStore {
         saveTask?.cancel()
         saveGeneration += 1
         let threadId = thread.id
-        let editable = thread.turns.isEmpty
+        let editable = thread.turns.isEmpty && thread.rewindTurnId == nil
         let payload = currentDraftPayload(for: thread)
         let cwdTrimmed = editable ? draftCwd.trimmingCharacters(in: .whitespacesAndNewlines) : nil
         let cwdToSend = (cwdTrimmed?.isEmpty == false) ? cwdTrimmed : nil
@@ -1895,7 +1946,7 @@ final class AppStore {
         saveGeneration += 1
         let revision = saveGeneration
         let threadId = thread.id
-        let editable = thread.turns.isEmpty
+        let editable = thread.turns.isEmpty && thread.rewindTurnId == nil
         let payload = currentDraftPayload(for: thread)
         recordLastModelSettings(
             provider: draftProvider,

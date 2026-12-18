@@ -317,6 +317,41 @@ final class ShioriTests: XCTestCase {
     }
 
     @MainActor
+    func testRewindDoubleEscapeRespectsCompletionAndConsumesReturn() throws {
+        _ = NSApplication.shared
+        let editor = PasteTextView()
+        editor.isEditable = true
+        editor.string = "Unsent"
+        editor.onSubmit = { XCTFail("Rewind must not submit") }
+        var keys: [UInt16] = []
+        var doubleEscapes: [Bool] = []
+        editor.onRewindKey = { key, twice in
+            keys.append(key)
+            if key == 53 { doubleEscapes.append(twice) }
+            return true
+        }
+        func press(_ key: UInt16, at time: TimeInterval) throws {
+            let event = try XCTUnwrap(NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: [], timestamp: time, windowNumber: 0,
+                context: nil, characters: "", charactersIgnoringModifiers: "", isARepeat: false, keyCode: key
+            ))
+            editor.keyDown(with: event)
+        }
+        editor.onCompletionKey = { $0 == .cancel }
+        try press(53, at: 1)
+        editor.onCompletionKey = nil
+        try press(53, at: 1.01)
+        try press(53, at: 2)
+        try press(53, at: 2.01)
+        try press(126, at: 5)
+        try press(125, at: 6)
+        try press(36, at: 7)
+        XCTAssertEqual(doubleEscapes, [false, false, true])
+        XCTAssertEqual(keys, [53, 53, 53, 126, 125, 36])
+        XCTAssertEqual(editor.string, "Unsent")
+    }
+
+    @MainActor
     func testEscapeInPromptEditorDoesNotSubmit() throws {
         _ = NSApplication.shared
         let editor = PasteTextView()

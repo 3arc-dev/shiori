@@ -207,6 +207,9 @@ func (tx *Tx) HandoffBegin(id string, params HandoffParams, memoPrompt, legacyMe
 	if err != nil {
 		return HandoffPlan{}, err
 	}
+	if local.Rewind != nil {
+		return HandoffPlan{}, domain.ErrConflict
+	}
 	if len(h.thread.Turns) == 0 {
 		return HandoffPlan{}, domain.Invalid("Specify a thread that has already run")
 	}

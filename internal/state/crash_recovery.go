@@ -253,7 +253,7 @@ func (tx *Tx) StartCrashResume(id, turnID string, auto bool, owner runner.Identi
 	if domain.ProviderDisabled(local.Metadata.Provider) {
 		return Started{}, domain.ProviderDisabledError(local.Metadata.Provider)
 	}
-	if len(h.thread.Turns) == 0 || h.thread.Running() {
+	if local.Rewind != nil || len(h.thread.Turns) == 0 || h.thread.Running() {
 		return Started{}, domain.ErrConflict
 	}
 	rec, err := tx.crashRecovery(id)
