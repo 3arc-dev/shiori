@@ -424,7 +424,7 @@ func (t *codexTurn) run(command runner.Command) error {
 		t.add("", domain.Event{"type": "error", "message": err.Error()})
 	}
 	t.approvals = rules
-	t.shellApprovals = codexShellApprovals(len(rules.commands) > 0, t.owner.enabled())
+	t.shellApprovals = codexShellApprovals(rules.hasShell, t.owner.enabled())
 	if _, err := t.request("initialize", map[string]any{"clientInfo": map[string]any{"name": "shiori", "version": "0.1.0"}, "capabilities": map[string]any{"experimentalApi": true, "mcpServerOpenaiFormElicitation": true}}); err != nil {
 		return err
 	}
@@ -827,29 +827,30 @@ func (t *codexTurn) commandPermission(m acpMessage) error {
 		}
 	}
 	display := t.parser.CommandDisplay(itemID)
-	if approvalSecret(command, unwrapApprovalShell(command), display, shellOperations(command)) {
+	shell := parseApprovalShell(command)
+	if shell.secret(display) {
 		event := domain.Event{"options": codexApprovalOptions("Allow"), "approvalOutcome": "pending"}
 		markSecret(event)
 		return t.queuePermissionWithOptions(m, "", event, deny, false, false)
 	}
-	if lines, ok := t.owner.staticLines(command, t.approvals); !unsupported && !supersededJudging && ok {
+	if lines, ok := t.owner.staticLines(shell, t.approvals); !unsupported && !supersededJudging && ok {
 		title := display
 		if title == "" {
 			title = "Shell command"
 		}
 		event := domain.Event{"title": title, "command": command}
-		ruleOperations(event, shellOperations(command), lines)
+		ruleOperations(event, shell.operations(), lines)
 		return t.autoApprove(m, event)
 	}
 	if display == "" || params["approvalId"] != nil {
-		display = unwrapApprovalShell(command)
+		display = shell.display
 	}
 	if cwd := str(params["cwd"]); cwd != "" {
 		display += "\nWorking directory: " + cwd
 	}
 	event := domain.Event{"title": display, "command": command, "options": codexApprovalOptions("Allow")}
-	manualOperations(event, shellOperations(command))
-	if candidates := approvalCommandCandidates(command); len(candidates) > 0 {
+	manualOperations(event, shell.operations())
+	if candidates := shell.candidates(); len(candidates) > 0 {
 		event["commandCandidates"] = candidates
 	}
 	return t.queuePermissionWithOptions(m, "", event, deny, !supersededJudging, !unsupported)

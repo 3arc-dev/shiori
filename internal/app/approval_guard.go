@@ -110,7 +110,7 @@ func AssessApprovalGuard(r GuardRequest) GuardDecision {
 	if err != nil {
 		return GuardManual
 	}
-	exclusionValues := []string{r.Command, r.Cwd, cwd}
+	exclusionValues := []string{r.Command, "shell " + r.Command, r.Cwd, cwd}
 	for _, dir := range r.AdditionalDirs {
 		resolved, err := filepath.EvalSymlinks(dir)
 		if err != nil || !filepath.IsAbs(resolved) {
@@ -145,11 +145,12 @@ func AssessApprovalGuard(r GuardRequest) GuardDecision {
 	// Side-effectful test/build/commit invocations additionally require an
 	// exact static registration and the independently verified project scope.
 	exactStatic := slices.Contains(r.Static.ExactCommands, r.Command) || slices.Contains(r.Static.Patterns, "shell "+regexp.QuoteMeta(r.Command))
+	_, match := rules.match([]string{"shell " + r.Command})
 	for _, e := range settings.Evidence {
 		if !guardEvidenceMatches(e, obs, executable, operation) {
 			continue
 		}
-		if matchesApprovalCommand(r.Command, rules.commands) && (operation == "read" || exactStatic) {
+		if match && (operation == "read" || exactStatic) {
 			return GuardStatic
 		}
 		if !effective.Enabled {

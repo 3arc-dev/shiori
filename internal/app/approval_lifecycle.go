@@ -384,7 +384,7 @@ func (l *approvalLifecycle) saveAudit(a lifecycleAudit) error {
 	event["approvalSource"] = "model"
 	event["approvalOutcome"] = "allowed"
 	if a.Command != "" {
-		event["approvalOperations"] = shellOperations(a.Command)
+		event["approvalOperations"] = parseApprovalShell(a.Command).operations()
 		event["command"] = a.Command
 	}
 	return l.update(func(tx *state.Tx) error {

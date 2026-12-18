@@ -20,12 +20,12 @@ func TestUnifiedApprovalOperations(t *testing.T) {
 	settings := map[string]any{"patterns": []string{"shell git status", "mcp shiori read_session .*", "tool Read .*"}, "judge": map[string]any{"projects": map[string]any{project: map[string]any{"patterns": []string{"shell pwd"}, "exclusions": []string{"^tool Read .*private"}}}}}
 	data, _ := json.Marshal(map[string]any{"autoApprove": settings})
 	writeApprovalRules(t, o.engine.store.Root(), string(data))
-	lines, ok := o.staticLines("git status && bash -c 'pwd | git status'", approvalRules{})
+	lines, ok := o.staticLines(parseApprovalShell("git status && bash -c 'pwd | git status'"), approvalRules{})
 	if !ok || !slices.Equal(lines, []int{1, 4}) {
 		t.Fatalf("nested calls: %v, %v", lines, ok)
 	}
 	for _, cmd := range []string{"git status && bash -c 'pwd | whoami'", "git status > file", "bash -c 'pwd && echo $(whoami)'", "git status && cd /tmp && pwd"} {
-		if _, ok := o.staticLines(cmd, approvalRules{}); ok {
+		if _, ok := o.staticLines(parseApprovalShell(cmd), approvalRules{}); ok {
 			t.Fatalf("allowed %q", cmd)
 		}
 	}
@@ -179,5 +179,96 @@ func TestApprovalMigrationPreservesBoundaries(t *testing.T) {
 	}
 	if _, stop := sessionChecks(GuardRequest{Command: "/usr/bin/bash -c 'pwd' extra"}, state.JudgeSettings{}); stop.Reason == "" {
 		t.Error("unparsed shell wrapper passed")
+	}
+}
+
+func TestNormalizedShellRules(t *testing.T) {
+	o := approvalOwnerFixture(t)
+	rules := ApprovalSettings{Patterns: []string{"shell git status", "shell cat 'a b[.]txt'", "shell echo ''", "shell pwd"}}
+	data, _ := json.Marshal(map[string]any{"autoApprove": rules})
+	writeApprovalRules(t, o.engine.store.Root(), string(data))
+	for _, tc := range []struct {
+		cmd   string
+		allow bool
+	}{
+		{`git   "status"`, true},
+		{`bash -c 'git sta"tus" && cat a\ b.txt' | pwd`, true},
+		{`cat "a b.txt"`, true},
+		{`cat a b.txt`, false},
+		{`echo ""`, true},
+		{`echo`, false},
+		{`'git' status`, false},
+		{`git "status" && rm file`, false},
+		{`git "status" && pwd > file`, false},
+		{`cat "$HOME"`, false},
+	} {
+		r := GuardRequest{Command: tc.cmd, Static: rules, Settings: state.DefaultJudgeSettings()}
+		preview, err := PreviewApproval(t.Context(), nil, r)
+		_, allowed := o.staticLines(parseApprovalShell(tc.cmd), approvalRules{})
+		if err != nil || preview.Allow != tc.allow || allowed != tc.allow {
+			t.Errorf("%q: live=%v preview=%v err=%v, want %v", tc.cmd, allowed, preview.Allow, err, tc.allow)
+		}
+	}
+	for _, pattern := range []string{`^git "status"$`, `^shell git "status"$`, `^git status$`, `^shell git status$`} {
+		s := state.DefaultJudgeSettings()
+		s.Exclusions = []string{pattern}
+		_, stop := sessionChecks(GuardRequest{Command: `pwd && git "status"`}, s)
+		if stop.Reason != "An exclusion requires manual approval." {
+			t.Errorf("missed exclusion %q", pattern)
+		}
+	}
+}
+
+func TestApprovalSecretAcrossQuotedParts(t *testing.T) {
+	f, o, _ := approvalIntegrationFixture(t)
+	writeApprovalRules(t, f.store.Root(), `{"autoApprove":{"patterns":["shell .*"]}}`)
+	token := "ghp_" + strings.Repeat("Ab71fEz4V3gL", 3)
+	cmd := "echo " + token[:14] + "''" + token[14:]
+	if approvalSecret(cmd) {
+		t.Fatal("fixture must require decoding")
+	}
+	if err := f.turn.handle(approvalIntegrationRequest(cmd)); err != nil {
+		t.Fatal(err)
+	}
+	events := approvalIntegrationEvents(t, f)
+	if len(f.turn.pending) != 1 || len(f.turn.judging) != 0 || events[len(events)-1]["approvalReason"] != secretReason {
+		t.Fatal("decoded secret did not go directly to manual review")
+	}
+	f.answer(t, "cancel")
+	if _, ok := NormalizeApprovalCommand(cmd); ok {
+		t.Error("generated rule for secret")
+	}
+	thread := domain.Thread{Turns: []domain.Turn{{Events: []domain.Event{historyPermission("old", "manual", "allowed", "shell "+cmd)}}}}
+	if entry := ApprovalHistory(thread)[0]; entry.Source != "secret" || len(entry.Suggestions) > 0 || len(entry.Operations) > 0 {
+		t.Error("historical credential exposed")
+	}
+	for _, input := range []any{cmd, map[string]any{"command": cmd}, map[string]any{"CommandLine": cmd + " > file"}, cmd + " $HOME"} {
+		b := newEventBuffer()
+		b.add("tool", domain.Event{"type": "tool", "name": "command_execution", "input": input})
+		if b.pending[0].Value["masked"] != true {
+			t.Error("decoded credential exposed in tool history")
+		}
+	}
+	event := hookEvent(o, hookInput{Name: "Bash", Input: map[string]any{"command": cmd}, Cwd: o.started.Run.Cwd})
+	if event["approvalSource"] != "secret" || event["commandCandidates"] != nil {
+		t.Error("hook exposed decoded secret")
+	}
+}
+
+func TestNormalizedRulePreservesProviderCommand(t *testing.T) {
+	f, o, _ := approvalIntegrationFixture(t)
+	writeApprovalRules(t, f.store.Root(), `{"autoApprove":{"patterns":["shell git status"]}}`)
+	const raw = `bash -c 'git   "status"'`
+	if err := f.turn.handle(approvalIntegrationRequest(raw)); err != nil {
+		t.Fatal(err)
+	}
+	assertCommandDecision(t, f, 9, "accept")
+	events := approvalIntegrationEvents(t, f)
+	hook := hookEvent(o, hookInput{Name: "Bash", Input: map[string]any{"command": raw}, Cwd: o.started.Run.Cwd})
+	for _, event := range []domain.Event{events[len(events)-1], hook} {
+		ops := approvalHistoryList[string](event["approvalOperations"])
+		if event["autoApproved"] != true || event["command"] != raw || !slices.Equal(ops, []string{"shell git status"}) {
+			t.Errorf("approval did not preserve both representations: %v", event)
+		}
 	}
 }

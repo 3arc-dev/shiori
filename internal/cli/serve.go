@@ -1118,7 +1118,11 @@ func (c *commandLine) uiMethods(ui *app.UI, warn func(error)) socketapi.Methods 
 			return nil, domain.Invalid("Specify the commands to add")
 		}
 		err := updateApprovalSettings(c.store, func(settings *app.ApprovalSettings) error {
-			for _, command := range p.Commands {
+			for _, raw := range p.Commands {
+				command, ok := app.NormalizeApprovalCommand(raw)
+				if !ok {
+					return domain.Invalid("Only a single, non-sensitive literal command can be added to the allowlist")
+				}
 				if settings.Patterns != nil {
 					pattern := "shell " + regexp.QuoteMeta(command)
 					if !slices.Contains(settings.Patterns, pattern) {

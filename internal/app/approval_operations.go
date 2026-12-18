@@ -75,12 +75,45 @@ func toolOperation(kind, server, name string, args any) string {
 	return prefix + name + " " + string(data)
 }
 
-func shellOperations(cmd string) []string {
-	var ops []string
-	for _, part := range approvalCommandCandidates(cmd) {
-		ops = append(ops, "shell "+part)
+// Scan the source and decoded values. Quoting can split a credential
+// across adjacent literal parts even in a single shell argument.
+func (s approvalShell) scanValues(values []any) []any {
+	values = append(values, s.raw)
+	if s.display != s.raw {
+		values = append(values, s.display)
 	}
-	return ops
+	for _, literal := range s.scanOnly {
+		values = append(values, literal)
+	}
+	for _, call := range s.calls {
+		values = append(values, call.raw, call.normalized, strings.Join(call.argv, " "))
+	}
+	return values
+}
+
+func (s approvalShell) secret(extra ...any) bool {
+	return approvalSecret(s.scanValues(extra)...)
+}
+
+func toolInputSecret(event domain.Event) bool {
+	cmd := extractToolCommand(event["input"])
+	if cmd == "" {
+		cmd = str(event["command"])
+	}
+	if cmd == "" {
+		return approvalSecret(event["name"], event["input"], event["command"])
+	}
+	return parseApprovalShell(cmd).secret(event["name"], event["input"], event["command"])
+}
+
+// NormalizeApprovalCommand accepts a single literal command for an exact
+// rule. Never turn a script into a rule for just one of its components.
+func NormalizeApprovalCommand(command string) (string, bool) {
+	s := parseApprovalShell(command)
+	if !s.valid || len(s.calls) != 1 || s.calls[0].raw != strings.TrimSpace(command) || s.secret() {
+		return "", false
+	}
+	return s.calls[0].normalized, true
 }
 
 func markSecret(event domain.Event) {
@@ -156,7 +189,7 @@ func excludedOperations(patterns, ops []string) bool {
 			return true
 		}
 		for _, op := range ops {
-			if re.MatchString(op) {
+			if op != "" && re.MatchString(op) {
 				return true
 			}
 		}

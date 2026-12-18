@@ -11,8 +11,6 @@ import (
 	"github.com/3arc-dev/shiori/internal/domain"
 	"github.com/3arc-dev/shiori/internal/judge"
 	"github.com/3arc-dev/shiori/internal/state"
-	"mvdan.cc/sh/v3/expand"
-	"mvdan.cc/sh/v3/syntax"
 )
 
 var sensitiveApproval = regexp.MustCompile(`(?i)(\.ssh/|\.aws/|\.gnupg/|\.netrc\b|\.env\b|/auth\.json|/credentials\b|private key|authorization:|password[ =]|api[_-]?key[ =]|token[ =]|github_pat_|gh[pousr]_|sk-[a-zA-Z0-9]{16}|://[^/ ]+@)`)
@@ -20,34 +18,37 @@ var sensitiveApproval = regexp.MustCompile(`(?i)(\.ssh/|\.aws/|\.gnupg/|\.netrc\
 // The preview and live paths share local checks. A non-empty reason ends
 // evaluation locally, including when model access has not been granted.
 func sessionChecks(r GuardRequest, s state.JudgeSettings) (verifiedPush bool, stop judge.Result) {
-	if approvalSecret(r.Command, unwrapApprovalShell(r.Command), shellOperations(r.Command)) {
+	return parseApprovalShell(r.Command).checks(r, s)
+}
+
+func (shell approvalShell) checks(r GuardRequest, s state.JudgeSettings) (verifiedPush bool, stop judge.Result) {
+	if shell.secret() {
 		return false, judge.Result{Reason: secretReason}
 	}
-	if excludedCommand(s.Exclusions, r.Command, r.Cwd, r.AdditionalDirs) || excludedOperations(s.Exclusions, shellOperations(r.Command)) {
+	if shell.excluded(s.Exclusions, r.Cwd, r.AdditionalDirs) {
 		return false, judge.Result{Summary: "The command or its working directory matches an exclusion.", Reason: "An exclusion requires manual approval."}
 	}
 	if sensitiveApproval.MatchString(r.Command) {
 		return false, judge.Result{Summary: "The command may reference confidential data.", Reason: "Not sent to the review provider."}
 	}
-	var calls [][]string
-	if !everyApprovalCall(r.Command, func(_ string, call *syntax.CallExpr) bool {
-		args, err := expand.Fields(nil, call.Args...)
-		if err != nil || len(args) == 0 {
-			return false
-		}
-		calls = append(calls, args)
-		return true
-	}) {
+	if !shell.valid {
 		return false, judge.Result{Reason: "Dynamic arguments, redirection or unsupported shell syntax require manual review."}
 	}
-	for _, args := range calls {
+	for _, call := range shell.calls {
+		args := call.argv
+		if sensitiveApproval.MatchString(strings.Join(args, " ")) {
+			return false, judge.Result{Summary: "The command may reference confidential data.", Reason: "Not sent to the review provider."}
+		}
 		if len(args) >= 3 && args[0] == "gh" && args[1] == "pr" && args[2] == "merge" {
 			return false, judge.Result{Summary: "Merges a pull request.", Reason: "Merging requires manual approval."}
 		}
 		for i, arg := range args {
+			if isApprovalShell(arg) {
+				return false, judge.Result{Reason: "Privilege changes and nested execution need manual review."}
+			}
 			switch arg {
 			case "push", "git-push":
-				if len(calls) != 1 || !verifiedBranchPush(r, args) {
+				if len(shell.calls) != 1 || !verifiedBranchPush(r, args) {
 					return false, judge.Result{Summary: "This operation may publish Git changes.", Reason: "Only an explicit, same-name push to this thread's new PR branch on origin can be approved automatically."}
 				}
 				verifiedPush = true
@@ -55,7 +56,7 @@ func sessionChecks(r GuardRequest, s state.JudgeSettings) (verifiedPush bool, st
 				if i == 0 {
 					return false, judge.Result{Reason: "Changing the working directory requires manual approval."}
 				}
-			case "sudo", "doas", "eval", "exec", "sh", "bash", "zsh", "/bin/sh", "/bin/bash", "/bin/zsh", "/usr/bin/sh", "/usr/bin/bash", "/usr/bin/zsh":
+			case "sudo", "doas", "eval", "exec":
 				if arg == "exec" && i > 0 && (args[i-1] == "mise" || args[i-1] == "bundle") {
 					continue
 				}
@@ -166,11 +167,12 @@ func PreviewApproval(ctx context.Context, store *state.Store, r GuardRequest) (j
 		return judge.Result{Reason: "Automatic model review only evaluates shell commands; this request requires manual approval."}, nil
 	}
 	r.Command = strings.TrimPrefix(r.Command, "shell ")
-	push, stop := sessionChecks(r, s)
+	shell := parseApprovalShell(r.Command)
+	push, stop := shell.checks(r, s)
 	if stop.Reason != "" {
 		return stop, nil
 	}
-	if matchesApprovalCommand(r.Command, rules.commands) {
+	if _, ok := rules.match(shell.operations()); ok {
 		return judge.Result{Allow: true, Reason: "Matched a static command rule."}, nil
 	}
 	if !s.Enabled || s.Preset != "session" || domain.ProviderDisabled(s.Provider) {
