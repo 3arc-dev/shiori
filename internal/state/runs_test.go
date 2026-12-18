@@ -207,3 +207,30 @@ func TestClaimWebhookPermissionOnceWithoutConsumingCompletion(t *testing.T) {
 		return nil
 	})
 }
+
+func TestDiskFullAfterHistoryCommit(t *testing.T) {
+	store := newTestStore(t)
+	id, gen := makeDraft(t, store, "codex")
+	started := startFixture(t, store, id, gen, testOwner)
+	file := store.CompletionFile()
+	if err := os.MkdirAll(file, 0700); err != nil {
+		t.Fatal(err)
+	}
+	err := store.Update(func(tx *Tx) error {
+		return tx.SaveOutput(id, started.Run.ID, nil, nil, &End{TurnID: started.Run.TurnID, Status: "completed"}, time.Now())
+	})
+	if err == nil {
+		t.Fatal("expected completion write failure")
+	}
+	if err := os.Remove(file); err != nil {
+		t.Fatal(err)
+	}
+	got, err := store.FinishDiskFull(t.Context(), started, nil, nil)
+	if err != nil || got.Status != "idle" {
+		t.Fatalf("committed result changed: %+v %v", got, err)
+	}
+	data, err := os.ReadFile(file)
+	if err != nil || bytes.Count(data, []byte(started.Run.TurnID)) != 1 {
+		t.Fatalf("completion: %s %v", data, err)
+	}
+}
