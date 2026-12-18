@@ -48,6 +48,8 @@ type uiRun struct {
 	done                 chan struct{}
 	mu                   sync.Mutex
 	pending              []state.Event
+	reapUnconfirmed      bool
+	pendingSession       *string
 	permissions          chan permissionAnswer
 	steers               chan steerRequest
 	steering             bool
@@ -895,6 +897,10 @@ func (u *UI) execute(ctx context.Context, job *uiRun, acp, retire *acpSession) {
 	} else {
 		thread, err = executeJSONL(ctx, u.store, job.started, job, nil, u.warn)
 	}
+	u.finishJob(job, acp, thread, err)
+}
+
+func (u *UI) finishJob(job *uiRun, acp *acpSession, thread domain.Thread, err error) {
 	u.mu.Lock()
 	id := job.started.Thread.ID
 	job.mu.Lock()
@@ -919,6 +925,9 @@ func (u *UI) execute(ctx context.Context, job *uiRun, acp, retire *acpSession) {
 	}
 	close(job.done)
 	u.mu.Unlock()
+	if errors.Is(err, syscall.ENOSPC) && !job.reapUnconfirmed {
+		thread, err = u.store.FinishDiskFull(u.ctx, job.started, job.pending, job.pendingSession)
+	}
 	if err != nil {
 		u.warn(fmt.Errorf("Failed to finalize turn threadId=%s turnId=%s provider=%s: %w",
 			id, job.started.Run.TurnID, job.started.Thread.Provider, err))
@@ -1145,6 +1154,11 @@ func saveOutput(store *state.Store, started state.Started, job *uiRun, buffer *e
 			notificationJob = notificationJobs[0]
 		}
 		notifySavedPermissions(store, started, notificationJob, buffer.pending)
+	}
+	if job != nil && end != nil && errors.Is(err, syscall.ENOSPC) {
+		job.pending = buffer.pending
+		job.pendingSession = session
+		job.reapUnconfirmed = end.ReapUnconfirmed
 	}
 	if err == nil && job != nil {
 		job.pending = nil

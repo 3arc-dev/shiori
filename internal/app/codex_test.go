@@ -9,6 +9,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -1189,5 +1190,67 @@ func TestCodexTurnPreservesEffort(t *testing.T) {
 		if !domain.ValidEffort(level) || codexTurnParams(runner.Command{Effort: &level}, "id", nil)["effort"] != level {
 			t.Fatalf("lost effort %s", level)
 		}
+	}
+}
+
+func TestDiskFullFinalization(t *testing.T) {
+	f := newCodexPermissionFixture(t)
+	ui, err := NewUI(t.Context(), f.store, func(err error) { t.Log(err) })
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ui.Close()
+	job := &uiRun{started: f.turn.started, done: make(chan struct{}), pending: []state.Event{{ID: "e1", Value: domain.Event{"type": "text", "text": "partial"}}}}
+	ui.active[f.thread] = job
+	visible := make(chan struct{}, 1)
+	f.store.SetUpdateObserver(func() {
+		select {
+		case visible <- struct{}{}:
+		default:
+		}
+	})
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		ui.finishJob(job, nil, job.started.Thread, errors.Join(domain.ErrStorage, &os.PathError{Op: "open", Path: "runs/tmp", Err: syscall.ENOSPC}))
+	}()
+	select {
+	case <-done:
+		t.Fatal("finalization abandoned while the persisted turn is still running")
+	case <-visible:
+	case <-time.After(5 * time.Second):
+		t.Fatal("missing error notification")
+	}
+	thread, _, _, err := ui.ReadThread(f.thread)
+	if err != nil || thread.Status != "error" || !strings.Contains(thread.Error, "disk space") || thread.Turns[0].Status != "error" {
+		t.Fatalf("pending error: %+v %v", thread, err)
+	}
+	err = f.store.Update(func(tx *state.Tx) error {
+		_, _, err := tx.SaveUIDraft(state.DraftInput{ID: f.thread, Draft: domain.Draft{Provider: "codex", Prompt: "next"}}, time.Now())
+		return err
+	})
+	if !errors.Is(err, domain.ErrConflict) {
+		t.Fatalf("follow-up before saving: %v", err)
+	}
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("did not retry")
+	}
+	reopened, err := state.Open(f.store.Root())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := reopened.Read(func(tx *state.Tx) error {
+		got, err := tx.Get(f.thread, nil)
+		if err != nil {
+			return err
+		}
+		if got.Status != "error" || !slices.ContainsFunc(got.Turns[0].Events, func(e domain.Event) bool { return e["text"] == "partial" }) {
+			t.Fatalf("saved turn: %+v", got)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
 	}
 }

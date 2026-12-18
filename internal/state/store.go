@@ -10,6 +10,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -30,6 +31,7 @@ type Store struct {
 	snap        *historySnapshot
 	fullReloads int
 	onUpdate    func()
+	diskFull    sync.Map // turn ID -> diskFullFinish, visible only to readers
 }
 
 type subagentMemo struct {
@@ -268,14 +270,18 @@ func (s *Store) SetUpdateObserver(observer func()) {
 func (s *Store) Update(operation func(*Tx) error) error {
 	err := s.transaction(true, operation)
 	if err == nil {
-		s.mu.Lock()
-		observer := s.onUpdate
-		s.mu.Unlock()
-		if observer != nil {
-			observer()
-		}
+		s.notifyUpdate()
 	}
 	return err
+}
+
+func (s *Store) notifyUpdate() {
+	s.mu.Lock()
+	observer := s.onUpdate
+	s.mu.Unlock()
+	if observer != nil {
+		observer()
+	}
 }
 
 func (s *Store) transaction(write bool, operation func(*Tx) error) error {
@@ -827,6 +833,18 @@ func (tx *Tx) get(id string, projects []domain.Project) (domain.Thread, error) {
 			return t, err
 		}
 		if run != nil {
+			if !tx.writable {
+				if pending, ok := tx.store.diskFull.Load(run.TurnID); ok {
+					f := pending.(diskFullFinish)
+					h.thread = t
+					h.thread.Turns = slices.Clone(t.Turns)
+					if err := h.applyChange(batch{}, change{Kind: "events", Events: f.eventsFor(h)}); err != nil {
+						return t, err
+					}
+					err := h.applyChange(batch{}, change{Kind: "finish", Finish: &f.end})
+					return h.thread, err
+				}
+			}
 			t.RunnerPID, t.RunnerStartedAt = run.Owner.PID, run.Owner.StartedAt
 		}
 	}

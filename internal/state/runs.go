@@ -2,13 +2,16 @@ package state
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/3arc-dev/shiori/internal/domain"
@@ -300,6 +303,66 @@ func (tx *Tx) Attach(id, runID string, identity runner.Identity) error {
 		return errors.New("Invalid child process identity")
 	}
 	return writeJSON(tx.childPath(*r), child{r.Owner, identity}, true)
+}
+
+type diskFullFinish struct {
+	events []Event
+	end    End
+}
+
+func (f diskFullFinish) eventsFor(h historyThread) []Event {
+	if h.thread.Status == "waiting_permission" {
+		last := h.thread.Turns[len(h.thread.Turns)-1]
+		return append(cancelPermissions(last.Events, h.eventIndex), f.events...)
+	}
+	return f.events
+}
+
+// FinishDiskFull keeps a failed turn visible while the on-disk run continues
+// to exclude new writers. Only the daemon that observed provider exit retries.
+func (s *Store) FinishDiskFull(ctx context.Context, started Started, pending []Event, session *string) (domain.Thread, error) {
+	id, run := started.Thread.ID, started.Run
+	message := "Shiori ran out of disk space while saving this turn."
+	f := diskFullFinish{end: End{TurnID: run.TurnID, Status: "error", ExitCode: 1, ErrorKind: domain.ErrorKindInternal, Error: &message}}
+	f.events = slices.Clone(pending)
+	for i, e := range f.events {
+		if e.Value["type"] == "permission" && e.Value["decision"] == nil {
+			f.events[i].Value = maps.Clone(e.Value)
+			f.events[i].Value["decision"] = "cancelled"
+		}
+	}
+	f.events = append(f.events,
+		Event{"disk-full", domain.Event{"type": "error", "kind": string(domain.ErrorKindInternal), "message": message}},
+		Event{"disk-full-status", domain.Event{"type": "status", "status": "error"}},
+	)
+	s.diskFull.Store(run.TurnID, f)
+	defer s.diskFull.Delete(run.TurnID)
+	s.notifyUpdate()
+	var thread domain.Thread
+	for delay := time.Second; ; delay = min(2*delay, 30*time.Second) {
+		select {
+		case <-ctx.Done():
+			return thread, ctx.Err()
+		case <-time.After(delay):
+		}
+		err := s.Update(func(tx *Tx) error {
+			h := tx.history[id]
+			if h.finish != nil && h.finish.TurnID == run.TurnID {
+				// The history append succeeded but completion projection ran out of space.
+				if err := tx.recoverRun(id, time.Now()); err != nil {
+					return err
+				}
+			} else if err := tx.SaveOutput(id, run.ID, f.eventsFor(h), session, &f.end, time.Now()); err != nil {
+				return err
+			}
+			var err error
+			thread, err = tx.Get(id, nil)
+			return err
+		})
+		if !errors.Is(err, syscall.ENOSPC) {
+			return thread, err
+		}
+	}
 }
 
 // SaveOutput commits only the pending changes. A final batch carries its
