@@ -291,8 +291,8 @@ public enum UIString: String, CaseIterable, Sendable {
     case sendFirstMessage
     case openDestination
     case openSource
-    case jumpLatest
-    case jumpLatestHelp
+    case previousPrompt
+    case nextPrompt
     case retentionExpired
     case oneDayRemaining
     case remoteReadOnly
@@ -1165,8 +1165,8 @@ public enum UIString: String, CaseIterable, Sendable {
             case .sendFirstMessage: "下の入力欄から最初のメッセージを送信してください。"
             case .openDestination: "引き継ぎ先のスレッドを開く"
             case .openSource: "引き継ぎ元のスレッドを開く"
-            case .jumpLatest: "最新のメッセージへ移動"
-            case .jumpLatestHelp: "最新のメッセージへ移動"
+            case .previousPrompt: "前の自分の発言へ移動"
+            case .nextPrompt: "次の自分の発言へ移動"
             case .retentionExpired: " · 保持期間が終了"
             case .oneDayRemaining: " · あと 1 日で削除"
             case .remoteReadOnly: "別のマシンのスレッド · 読み取り専用"
@@ -1940,8 +1940,8 @@ public enum UIString: String, CaseIterable, Sendable {
             case .sendFirstMessage: "Send your first message using the field below."
             case .openDestination: "Open the destination thread"
             case .openSource: "Open the source thread"
-            case .jumpLatest: "Jump to Latest Message"
-            case .jumpLatestHelp: "Jump to the latest message"
+            case .previousPrompt: "Previous prompt"
+            case .nextPrompt: "Next prompt"
             case .retentionExpired: " · Retention period expired"
             case .oneDayRemaining: " · Deletes in 1 day"
             case .remoteReadOnly: "Thread from another machine · Read-only"

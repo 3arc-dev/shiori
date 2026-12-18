@@ -639,6 +639,18 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
         XCTAssertLessThanOrEqual(docView.frame.maxY - scrollView.contentView.bounds.maxY, 8)
     }
 
+    func testPromptNavigationSkipsResultsAndFindsOffscreenTurns() {
+        let turns = ["first", "subagent-result-1", "last"].map { id in
+            TurnItem(id: id, prompt: "Result\n<subsession_result>\n{\"status\":\"completed\"}\n</subsession_result>",
+                     sentAt: "2026-12-03T10:00:00Z", events: [], status: "completed")
+        }
+        XCTAssertEqual(promptTarget(in: turns, origins: [0: 0], forward: true), 2)
+        XCTAssertEqual(promptTarget(in: turns, origins: [2: 0], forward: false), 0)
+        XCTAssertEqual(promptTarget(in: turns, origins: [2: -500], forward: false), 2)
+        XCTAssertNil(promptTarget(in: turns, origins: [0: 22], forward: false))
+        XCTAssertNil(promptTarget(in: turns, origins: [2: 0], forward: true))
+    }
+
     func testSmallScrollStepsWithinLongLatestReply() throws {
         let date = "2026-12-03T10:00:00Z"
         let turns = [24, 44].enumerated().map { index, paragraphs in
