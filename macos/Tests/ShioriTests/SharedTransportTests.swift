@@ -22,12 +22,19 @@ private actor StubTransport: RPCTransport {
         if method == "threads.fork" {
             forkParams = request["params"] as? [String: String]
             result = ["id": "child"]
+        } else if method == "threads.get", (request["params"] as? [String: String])?["id"] == "parent" {
+            let turns: [[String: Any]] = ["A", "B", "C", "D"].map { turnId in
+                ["id": turnId, "prompt": turnId, "sentAt": "now", "status": turnId == "D" ? "running" : "completed",
+                 "events": [["id": "answer", "type": "text", "text": turnId == "C" ? " " : turnId]]]
+            }
+            result = ["id": "parent", "title": "Parent", "provider": "codex", "updatedAt": "now", "status": "running", "turns": turns]
         } else if forkParams != nil, method == "threads.list" || method == "threads.get" {
             let parent = ["id": "parent", "title": "Parent", "provider": "codex", "updatedAt": "now", "status": "idle"]
             var child = ["id": "child", "title": "Fork", "provider": "claude", "model": "chosen",
                          "updatedAt": "now", "status": "draft", "forkFrom": "parent", "forkTurnId": "B"] as [String: Any]
             if method == "threads.list" {
-                result = [parent, child]
+                let other = ["id": "other", "title": "Other", "provider": "codex", "updatedAt": "now", "status": "idle"]
+                result = [parent, child, other]
             } else {
                 child["turns"] = ["A", "B"].map { ["id": $0, "prompt": $0, "sentAt": "now", "status": "completed", "events": []] as [String: Any] }
                 result = child
@@ -176,6 +183,18 @@ private actor ExternalDraftTransport: RPCTransport {
 }
 
 final class SharedTransportTests: XCTestCase {
+    @MainActor
+    func testForkLatestReplyFromUnselectedSidebarThread() async {
+        let transport = StubTransport()
+        let store = AppStore(defaults: UserDefaults(suiteName: UUID().uuidString)!, api: APIClient(transport: transport))
+        defer { store.shutdown() }
+        store.selectedThreadId = "other"
+        await store.forkThread(id: "parent")
+        let params = await transport.forkParams
+        XCTAssertEqual(params, ["id": "parent", "turnId": "B"])
+        XCTAssertEqual(store.selectedThreadId, "child")
+    }
+
     @MainActor
     func testForkLoadsChildDraftWithoutSending() async throws {
         let transport = StubTransport()

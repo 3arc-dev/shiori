@@ -1136,8 +1136,9 @@ final class AppStore {
         return thread.cwd
     }
 
-    func forkThread(id: String, turnId: String) async {
-        guard let api, !isCreatingDraft, !isSelectingThread, !isSending, selectedThreadId == id else { return }
+    func forkThread(id: String, turnId: String? = nil) async {
+        guard let api, !isCreatingDraft, !isSelectingThread, !isSending else { return }
+        let originalSelection = selectedThreadId
         isCreatingDraft = true
         defer { isCreatingDraft = false }
         guard await flushPendingSave() else {
@@ -1145,10 +1146,26 @@ final class AppStore {
             return
         }
         do {
-            let child = try await api.forkThread(id: id, turnId: turnId)
+            let boundary: String
+            if let turnId {
+                boundary = turnId
+            } else {
+                // Sidebar rows contain summaries, including when another thread is selected.
+                let source = try await api.getThread(id: id)
+                guard let reply = source.turns.last(where: { turn in
+                    turn.status == "completed" && turn.events.contains {
+                        $0.type == "text" && $0.text?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
+                    }
+                }) else {
+                    alertMessage = UIString.noReplyToFork.text(UILanguage.stored())
+                    return
+                }
+                boundary = reply.id
+            }
+            let child = try await api.forkThread(id: id, turnId: boundary)
             locallyCreatedThreadIds.insert(child.id)
             await refreshList()
-            if selectedThreadId == id {
+            if selectedThreadId == originalSelection {
                 await selectThread(child.id, historyTarget: nil)?.value
             }
         } catch {

@@ -554,6 +554,8 @@ public enum UIString: String, CaseIterable, Sendable {
     case contentOneTool
     case contentCopied
     case forkFromHere
+    case forkLatestReply
+    case noReplyToFork
     case forkLabel
     case forkDivider
     case forkSharing
@@ -818,6 +820,8 @@ public enum UIString: String, CaseIterable, Sendable {
             case .contentOneTool: "ツール1件"
             case .contentCopied: "コピー済み"
             case .forkFromHere: "ここから分岐"
+            case .forkLatestReply: "最新の回答から分岐"
+            case .noReplyToFork: "分岐できる完了済みの回答がありません。"
             case .forkLabel: "分岐"
             case .forkDivider: "ここで分岐"
             case .forkSharing: "送信すると、分岐線までの会話を %@ と共有します。長い履歴はローカルファイルから参照される場合があります。作業ファイルは両方のスレッドで共通です。"
@@ -1593,6 +1597,8 @@ public enum UIString: String, CaseIterable, Sendable {
             case .contentOneTool: "1 tool"
             case .contentCopied: "Copied"
             case .forkFromHere: "Fork from here"
+            case .forkLatestReply: "Fork from latest reply"
+            case .noReplyToFork: "There is no completed reply to fork from."
             case .forkLabel: "Fork"
             case .forkDivider: "Forked here"
             case .forkSharing: "Send shares the conversation above the fork line with %@. Long histories may be read from a local file. Both threads use the same files."
