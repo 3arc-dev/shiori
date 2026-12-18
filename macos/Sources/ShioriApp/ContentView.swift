@@ -1672,7 +1672,6 @@ struct ContentView: View {
                                     Color.clear
                                         .frame(height: 1)
                                 }
-                                .turnOrigin(thread.turns.count - 1)
                                 .onGeometryChange(for: ConversationScrollMetrics?.self) { geometry in
                                     guard let bounds = geometry.bounds(of: .scrollView), bounds.height > 0 else { return nil }
                                     let frame = geometry.frame(in: .scrollView)
@@ -1701,7 +1700,7 @@ struct ContentView: View {
                                                 return
                                             }
                                         } else {
-                                            scrollCoalescer.schedule(proxy: proxy, targetID: bottomID)
+                                            scrollCoalescer.schedule(proxy: proxy, targetID: contentSpace)
                                         }
                                     }
                                     guard !scrollCoalescer.restoring else { return }
@@ -1712,6 +1711,7 @@ struct ContentView: View {
                                     }
                                 }
                             }
+                            .turnOrigin(thread.turns.count - 1)
                         }
                         .padding(.horizontal, 24)
                         .padding(.top, 22)
