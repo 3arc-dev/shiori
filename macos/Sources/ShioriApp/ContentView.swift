@@ -374,6 +374,17 @@ struct ContentView: View {
         }
     }
 
+    private func sessionNavigationButton(_ shortcut: SessionShortcut, systemImage: String) -> some View {
+        let title = shortcut.localizedTitle(language)
+        return Button {
+            runSessionShortcut(shortcut)
+        } label: {
+            Label(title, systemImage: systemImage)
+        }
+        .help(title)
+        .disabled(!canRun(shortcut))
+    }
+
     private func runSessionShortcut(_ shortcut: SessionShortcut) {
         guard canRun(shortcut) else { return }
         if shortcut != .search { dismissKeyboardPanel(restoreFocus: false) }
@@ -1424,6 +1435,10 @@ struct ContentView: View {
                 .ignoresSafeArea(edges: .top)
         }
         .toolbar {
+            ToolbarItemGroup(placement: .navigation) {
+                sessionNavigationButton(.back, systemImage: "chevron.backward")
+                sessionNavigationButton(.forward, systemImage: "chevron.forward")
+            }
             ToolbarItem(placement: .automatic) {
                 Button {
                     showCoreStatus.toggle()
