@@ -88,7 +88,11 @@ func TestPreToolHookPlugins(t *testing.T) {
 	hook := &ApprovalHook{StateRoot: "/tmp/state with spaces", ThreadID: "thread", RunID: "run"}
 	for _, name := range []string{"pi", "cursor"} {
 		t.Run(name, func(t *testing.T) {
-			command := Command{Provider: name, ApprovalHook: hook, DraftMCP: &DraftMCPServer{Command: "shiori"}}
+			piHook := *hook
+			if name == "pi" {
+				piHook.StateRoot = "/tmp/日本語/quote\" apostrophe' slash\\ newline\nbacktick`"
+			}
+			command := Command{Provider: name, ApprovalHook: &piHook, DraftMCP: &DraftMCPServer{Command: "shiori"}}
 			cleanup, err := prepareDraftMCP(&command)
 			if err != nil {
 				t.Fatal(err)
@@ -108,19 +112,29 @@ func TestPreToolHookPlugins(t *testing.T) {
 				}
 				return
 			}
-			if _, err := exec.LookPath("node"); err != nil {
-				t.Skip("node unavailable")
-			}
-			data, err := os.ReadFile(command.DraftMCPPath)
+			dir := filepath.Dir(command.DraftMCPPath)
+			path := filepath.Join(dir, "shiori-mcp.json")
+			data, err := os.ReadFile(path)
 			if err != nil {
 				t.Fatal(err)
+			}
+			var config struct {
+				Servers  map[string]DraftMCPServer `json:"mcpServers"`
+				Approval []string                  `json:"approval"`
 			}
 			exe, err := os.Executable()
 			if err != nil {
 				t.Fatal(err)
 			}
+			if err := json.Unmarshal(data, &config); err != nil || !slices.Equal(config.Approval, []string{exe, "_approval-hook", piHook.StateRoot, "thread", "run"}) {
+				t.Fatalf("invalid hook arguments: %s (%v)", data, err)
+			}
+			if _, err := exec.LookPath("node"); err != nil {
+				t.Skip("node unavailable")
+			}
 			bin := filepath.Join(t.TempDir(), "mock")
 			if err := os.WriteFile(bin, []byte(`#!/bin/sh
+[ "$#" = 4 ] && [ "$2" = "$EXPECTED_ROOT" ] || exit 9
 read -r line
 case "$line" in
  *tool_call*read_session*) echo '{"hookSpecificOutput":{"decision":{"behavior":"allow"}}}' ;;
@@ -129,14 +143,38 @@ esac
 `), 0700); err != nil {
 				t.Fatal(err)
 			}
-			source := strings.Replace(string(data), exe, bin, 1)
-			source = strings.Replace(source, "export default function", "function register", 1) + `
-let handler;
-register({on: (name, fn) => {if (name==="tool_call") handler=fn;}});
+			config.Approval[0] = bin
+			data, err = json.Marshal(config)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(path, data, 0600); err != nil {
+				t.Fatal(err)
+			}
+			// Use an ES module extension even on Node versions without TypeScript support.
+			module := filepath.Join(dir, "extension.mjs")
+			if err := os.Rename(command.DraftMCPPath, module); err != nil {
+				t.Fatal(err)
+			}
+			const source = `import register from "./extension.mjs";
+import {unlinkSync} from "node:fs";
+let handler, server;
+const pi = {
+  on: (name, fn) => {if (name==="tool_call") handler=fn;},
+  registerMcpServer: (name, config) => {if (name==="shiori") server=config;}
+};
+register(pi);
+if (server?.command !== "shiori" || server.exposure !== "direct") process.exit(2);
 const invoke = toolName => handler({toolName,input:{}},{cwd:"/project"});
 if (await invoke("mcp__shiori__read_session") || !(await invoke("write"))?.block) process.exit(1);
+unlinkSync("./shiori-mcp.json");
+register(pi);
+if (!(await invoke("mcp__shiori__read_session"))?.block) process.exit(3);
 `
-			if out, err := exec.Command("node", "--input-type=module", "-e", source).CombinedOutput(); err != nil {
+			cmd := exec.Command("node", "--input-type=module", "-e", source)
+			cmd.Dir = dir
+			cmd.Env = append(os.Environ(), "EXPECTED_ROOT="+piHook.StateRoot)
+			if out, err := cmd.CombinedOutput(); err != nil {
 				t.Fatalf("%s %v", out, err)
 			}
 		})

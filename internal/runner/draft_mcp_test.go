@@ -41,19 +41,10 @@ func TestDraftMCPProviderArguments(t *testing.T) {
 				if !reflect.DeepEqual(args, []string{"original", "--extension", command.DraftMCPPath}) {
 					t.Fatalf("unexpected Pi args: %v", args)
 				}
-				data, err := os.ReadFile(command.DraftMCPPath)
-				if err != nil {
-					t.Fatal(err)
+				config, err = os.ReadFile(filepath.Join(filepath.Dir(command.DraftMCPPath), "shiori-mcp.json"))
+				if err != nil || strings.Contains(string(config), `"approval"`) {
+					t.Fatalf("unexpected Pi config: %s (%v)", config, err)
 				}
-				_, after, ok := strings.Cut(string(data), `pi.registerMcpServer("shiori", `)
-				if !ok {
-					t.Fatalf("missing Pi registration: %s", data)
-				}
-				raw, _, ok := strings.Cut(after, ");")
-				if !ok || !strings.Contains(raw, `"exposure":"direct"`) {
-					t.Fatalf("unexpected Pi server config: %s", after)
-				}
-				config = []byte(`{"mcpServers":{"shiori":` + raw + `}}`)
 			case "cursor":
 				if !reflect.DeepEqual(args, []string{"original", "--plugin-dir", command.DraftMCPPath}) {
 					t.Fatalf("unexpected Cursor args: %v", args)
