@@ -17,7 +17,7 @@ The native desktop UI for the Go version lets users recall sent messages from th
 
 ## Prefix and Settings
 
-Add a **Keyboard** category to the existing macOS settings. On Linux GTK, open keyboard settings from **Shortcuts** in the upper right. Show the prefix as `Ctrl + [B ▾]` and let the user choose a letter from A to Z to pair with Ctrl. The default is `B`. Save the choice in the client's local settings and apply it immediately to shortcut handling and labels. The second key uses the assignments in the table above. [macOS settings](../macos/Sources/ShioriApp/SettingsView.swift#L4)
+Add a **Keyboard** category to the existing macOS settings. On Linux GTK, open keyboard settings from **Shortcuts** in the upper right. Show the prefix as `Ctrl + [B ▾]` and let the user choose a letter from A to Z to pair with Ctrl. The default is `B`. Save the choice in the client's local settings and apply it after clicking **Save** to shortcut handling and labels. The second key uses the assignments in the table above. [macOS settings](../macos/Sources/ShioriApp/SettingsView.swift#L4)
 
 1. Consume the configured Ctrl-plus-letter combination and wait for a second key while the main window is active and accepting ordinary input. Search, settings, creation dialogs, and text fields with active IME composition keep their own key handling.
 2. Consume the next non-modifier keystroke once, leave the waiting state, and run the corresponding action. Consume unassigned and unavailable actions too. For example, pressing `Enter` while waiting leaves the message unsent.
