@@ -215,12 +215,25 @@ final class JudgeSettingsTests: XCTestCase {
         XCTAssertEqual(entry.operations, ["shell git status"])
         XCTAssertEqual(entry.ruleLines, [2])
         XCTAssertEqual(entry.outcome, "denied")
+        XCTAssertNil(entry.model)
+        XCTAssertNil(entry.latencyMs)
         let matches = try await client.approvalMatches(threadId: "t", patterns: entry.suggestions)
         XCTAssertEqual(matches.matchedIds, [entry.id])
         XCTAssertEqual(matches.deniedIds, [entry.id])
         let requests = await transport.captured()
         XCTAssertEqual(requests[0]["params"], .object(["threadId": .string("t")]))
         XCTAssertEqual(requests[1]["params"], .object(["threadId": .string("t"), "patterns": .array([.string("shell git status")])]))
+    }
+
+    func testModelApprovalHistoryDetails() throws {
+        let data = Data(#"{"id":"x","title":"Model decision","operations":[],"source":"model","outcome":"allowed","ruleLines":[],"reason":"The reviewer classified this as a routine test.","suggestions":[],"summary":"shell go test …","model":"gpt-6-luna","latencyMs":42,"execution":"response_sent"}"#.utf8)
+        let entry = try JSONDecoder().decode(ApprovalHistoryEntry.self, from: data)
+        XCTAssertEqual(entry.summary, "shell go test …")
+        XCTAssertEqual(publicApprovalModel(entry.model), "gpt-6-luna")
+        XCTAssertEqual(entry.latencyMs, 42)
+        XCTAssertEqual(UILanguage.japanese.approvalHistoryLabel(try XCTUnwrap(entry.execution)), UIString.approvalOutcomeSent.text(.japanese))
+        XCTAssertEqual(UILanguage.japanese.approvalMessage(entry.reason), "モデルが通常のテストと判定しました。")
+        XCTAssertEqual(UILanguage.english.approvalMessage(entry.reason), entry.reason)
     }
 
     func testPermissionHistoryFields() throws {

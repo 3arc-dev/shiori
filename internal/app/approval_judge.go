@@ -47,10 +47,12 @@ type approvalJudgeJob struct {
 	generation   uint64
 	deadline     time.Time
 	verifiedPush bool
+	auditReason  string
 	allowed      atomic.Bool
 }
 
 type approvalJudgeCompletion struct {
+	Model      string
 	RequestID  string
 	Generation uint64
 	Result     judge.Result
@@ -175,24 +177,28 @@ func (j *approvalJudgeJob) launch(parent context.Context) (<-chan approvalJudgeC
 		case approvalJudgeAdmission <- struct{}{}:
 			defer func() { <-approvalJudgeAdmission }()
 		default:
-			out <- approvalJudgeCompletion{RequestID: j.publicID, Generation: j.generation, Result: judge.Result{Reason: "manual"}}
+			out <- approvalJudgeCompletion{RequestID: j.publicID, Generation: j.generation, Result: judge.Result{Reason: "The review queue is full."}}
 			return
 		}
 		if j.settings.Preset == "session" {
 			watched, stop := j.engine.store.WatchJudgeSnapshot(ctx, j.snapshot, 0)
 			defer stop()
+			completion := approvalJudgeCompletion{RequestID: j.publicID, Generation: j.generation}
 			result := judge.Result{Reason: "The approval settings changed."}
 			if j.valid(watched, GuardJudge) {
-				result = judge.EvaluateSession(watched, j.settings, j.request.Command, j.verifiedPush)
+				completion.Model = lifecyclePublicModel(j.settings.Model)
+				result = reviewSession(watched, j.settings, j.request.Command, j.verifiedPush)
 				if result.Allow {
 					if j.valid(watched, GuardJudge) {
+						j.auditReason = result.Reason
 						j.allowed.Store(true)
 					} else {
-						result = judge.Result{Reason: "The operation or review settings changed."}
+						result = judge.Result{Reason: "The operation or review settings changed.", LatencyMS: result.LatencyMS}
 					}
 				}
 			}
-			out <- approvalJudgeCompletion{RequestID: j.publicID, Generation: j.generation, Result: result}
+			completion.Result = result
+			out <- completion
 			return
 		}
 		credential, err := j.engine.credentials.resolve(ctx, j.credential)

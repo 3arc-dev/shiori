@@ -109,3 +109,18 @@ func TestNormalizeHistoricalShellOperations(t *testing.T) {
 		t.Fatalf("matches %v, denied %v, error %v", matched, denied, err)
 	}
 }
+
+func TestApprovalHistoryReviewDetails(t *testing.T) {
+	event := historyPermission("review", "manual", "denied", "shell pwd")
+	event["approvalSummary"], event["model"], event["latencyMs"] = "Lists files.", "private-model", json.Number("0")
+	secret := historyPermission("secret", "manual", "allowed", "shell pwd")
+	secret["approvalSummary"] = "ghp_" + strings.Repeat("Ab71fEz4V3gL", 3)
+	secret["model"], secret["latencyMs"], secret["approvalRuleLines"] = "private-model", 42, []int{3}
+	h := ApprovalHistory(domain.Thread{Turns: []domain.Turn{{Events: []domain.Event{event, secret}}}})
+	if h[0].Summary != "Lists files." || h[0].Model != "redacted" || h[0].LatencyMS == nil || *h[0].LatencyMS != 0 {
+		t.Fatal(h[0])
+	}
+	if h[1].Source != "secret" || h[1].Summary != "" || h[1].Model != "" || h[1].LatencyMS != nil || len(h[1].RuleLines) > 0 || len(h[1].Operations) > 0 || len(h[1].Suggestions) > 0 {
+		t.Fatal("secret metadata exposed")
+	}
+}

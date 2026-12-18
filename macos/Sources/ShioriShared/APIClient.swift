@@ -83,6 +83,10 @@ public struct ApprovalHistoryEntry: Decodable, Identifiable, Sendable {
     public let ruleLines: [Int]
     public let reason: String
     public let suggestions: [String]
+    public let summary: String?
+    public let model: String?
+    public let latencyMs: Int?
+    public let execution: String?
 }
 
 public struct ApprovalMatches: Decodable, Sendable {

@@ -2,8 +2,10 @@ package app
 
 import (
 	"encoding/json"
+	"fmt"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/3arc-dev/shiori/internal/domain"
@@ -18,6 +20,10 @@ type ApprovalHistoryEntry struct {
 	Outcome     string   `json:"outcome"`
 	RuleLines   []int    `json:"ruleLines"`
 	Reason      string   `json:"reason"`
+	Summary     string   `json:"summary,omitempty"`
+	Model       string   `json:"model,omitempty"`
+	LatencyMS   *int64   `json:"latencyMs,omitempty"`
+	Execution   string   `json:"execution,omitempty"`
 	Suggestions []string `json:"suggestions"`
 }
 
@@ -43,13 +49,28 @@ func ApprovalHistory(thread domain.Thread) []ApprovalHistoryEntry {
 			entry := ApprovalHistoryEntry{
 				ID: str(event["requestId"]), Title: str(event["title"]),
 				Source: str(event["approvalSource"]), Outcome: str(event["approvalOutcome"]),
-				Reason: str(event["approvalReason"]), RuleLines: approvalHistoryList[int](event["approvalRuleLines"]),
+				Summary: str(event["approvalSummary"]), Reason: str(event["approvalReason"]), RuleLines: approvalHistoryList[int](event["approvalRuleLines"]),
 				Operations: approvalHistoryList[string](event["approvalOperations"]), Suggestions: []string{},
 			}
 			if entry.Source == "secret" || entry.normalizeAndCheckSecret() {
 				entry.Source, entry.Title, entry.Reason = "secret", "Sensitive operation", secretReason
-				entry.Operations = []string{}
-			} else if entry.Source == "manual" && entry.Outcome == "allowed" {
+				entry.Operations, entry.RuleLines, entry.Summary = []string{}, []int{}, ""
+				entries = append(entries, entry)
+				continue
+			}
+			if model := str(event["model"]); model != "" {
+				entry.Model = lifecyclePublicModel(model)
+			}
+			if ms, err := strconv.ParseInt(fmt.Sprint(event["latencyMs"]), 10, 64); err == nil && ms >= 0 && ms <= 86_400_000 {
+				entry.LatencyMS = &ms
+			}
+			if entry.Source == "model" {
+				switch outcome := str(event["outcome"]); outcome {
+				case "decision_recorded", "response_sent", "completed", "outcome_unknown", "manual":
+					entry.Execution = outcome
+				}
+			}
+			if entry.Source == "manual" && entry.Outcome == "allowed" {
 				for _, operation := range entry.Operations {
 					pattern := approvalSuggestion(operation)
 					if !slices.Contains(entry.Suggestions, pattern) {
@@ -66,7 +87,7 @@ func ApprovalHistory(thread domain.Thread) []ApprovalHistoryEntry {
 // Re-project historical spellings without modifying stored events. Never
 // suggest or match a partial script, but scan every argument for secrets.
 func (e *ApprovalHistoryEntry) normalizeAndCheckSecret() bool {
-	values := []any{e.Title, e.Operations, e.Reason}
+	values := []any{e.Title, e.Operations, e.Reason, e.Summary}
 	ops := []string{}
 	valid := true
 	for _, op := range e.Operations {

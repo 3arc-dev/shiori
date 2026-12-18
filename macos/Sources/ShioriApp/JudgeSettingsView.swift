@@ -754,6 +754,23 @@ private struct ApprovalHistoryView: View {
                 }
             }
             .font(.caption)
+            if entry.model != nil || entry.latencyMs != nil || entry.execution != nil {
+                HStack {
+                    if let model = publicApprovalModel(entry.model) {
+                        Text(verbatim: language.approvalMessage(model))
+                    }
+                    if let ms = entry.latencyMs, (0...86_400_000).contains(ms) {
+                        Text(verbatim: "\(ms) ms")
+                    }
+                    if let execution = entry.execution {
+                        Text(language.approvalHistoryLabel(execution))
+                    }
+                }
+                .font(.caption).foregroundStyle(.secondary)
+            }
+            if let summary = entry.summary, !summary.isEmpty {
+                Text(verbatim: language.approvalMessage(summary)).font(.caption).textSelection(.enabled)
+            }
             if !entry.operations.isEmpty {
                 Text(verbatim: entry.operations.joined(separator: "\n"))
                     .font(.system(.caption, design: .monospaced)).textSelection(.enabled)

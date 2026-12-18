@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -39,14 +40,48 @@ func (shell approvalShell) checks(r GuardRequest, s state.JudgeSettings) (verifi
 		if sensitiveApproval.MatchString(strings.Join(args, " ")) {
 			return false, judge.Result{Summary: "The command may reference confidential data.", Reason: "Not sent to the review provider."}
 		}
-		if len(args) >= 3 && args[0] == "gh" && args[1] == "pr" && args[2] == "merge" {
-			return false, judge.Result{Summary: "Merges a pull request.", Reason: "Merging requires manual approval."}
+		// These arguments are data, not commands. Sensitive values and
+		// exclusions above still apply to every argument.
+		switch args[0] {
+		case "echo", "/bin/echo", "cat", "/bin/cat":
+			continue
 		}
-		for i, arg := range args {
-			if isApprovalShell(arg) {
+		prOptions := len(args)
+		for i := 0; i < len(args); i++ {
+			arg := args[i]
+			if i > 1 && args[0] == "git" {
+				if arg == "--" && (args[1] == "log" || args[1] == "diff" || args[1] == "status" || args[1] == "show") {
+					break // Remaining arguments are pathspecs.
+				}
+				if args[1] == "log" {
+					switch arg {
+					case "--grep", "--author", "--committer", "-G", "-S":
+						i++
+						continue
+					}
+				}
+			}
+			name := arg
+			if i == 0 {
+				name = filepath.Base(arg)
+			}
+			if filepath.Base(arg) == "gh" {
+				action, rest := ghPRAction(args[i+1:])
+				if action == "merge" {
+					return false, judge.Result{Summary: "Merges a pull request.", Reason: "Merging requires manual approval."}
+				}
+				if action == "create" && i == 0 && args[0] == "gh" {
+					prOptions = len(args) - len(rest)
+				}
+			}
+			if i >= prOptions && (arg == "--title" || arg == "-t" || arg == "--body" || arg == "-b") {
+				i++
+				continue
+			}
+			if isApprovalShell(name) {
 				return false, judge.Result{Reason: "Privilege changes and nested execution need manual review."}
 			}
-			switch arg {
+			switch name {
 			case "push", "git-push":
 				if len(shell.calls) != 1 || !verifiedBranchPush(r, args) {
 					return false, judge.Result{Summary: "This operation may publish Git changes.", Reason: "Only an explicit, same-name push to this thread's new PR branch on origin can be approved automatically."}
@@ -65,6 +100,31 @@ func (shell approvalShell) checks(r GuardRequest, s state.JudgeSettings) (verifi
 		}
 	}
 	return verifiedPush, stop
+}
+
+// gh accepts repository flags before or between its subcommands.
+func ghPRAction(args []string) (string, []string) {
+	pr := false
+	for len(args) > 0 {
+		word := args[0]
+		args = args[1:]
+		switch {
+		case word == "-R" || word == "--repo":
+			if len(args) == 0 {
+				return "", nil
+			}
+			args = args[1:]
+		case strings.HasPrefix(word, "-"):
+			continue
+		case pr:
+			return word, args
+		case word == "pr":
+			pr = true
+		default:
+			return "", nil
+		}
+	}
+	return "", nil
 }
 
 // Use local Git metadata only. A name prefix alone does not establish that
@@ -180,7 +240,28 @@ func PreviewApproval(ctx context.Context, store *state.Store, r GuardRequest) (j
 	}
 	ctx, cancel := context.WithTimeout(ctx, time.Duration(s.TimeoutSeconds)*time.Second)
 	defer cancel()
-	return judge.EvaluateSession(ctx, s, r.Command, push), nil
+	return reviewSession(ctx, s, r.Command, push), nil
+}
+
+// Apply the same disclosure policy to the test preview and live decisions.
+func reviewSession(ctx context.Context, s state.JudgeSettings, command string, push bool) judge.Result {
+	result := judge.EvaluateSession(ctx, s, command, push)
+	if approvalSecret(result.Summary, result.Reason) {
+		return judge.Result{Reason: secretReason, LatencyMS: result.LatencyMS}
+	}
+	if result.Allow {
+		result.Reason = sessionAuditReason(result.Reason, push)
+	}
+	return result
+}
+
+// Keep reviewer metadata on manual fallbacks too, including timeouts.
+func (c approvalJudgeCompletion) explainManual(event domain.Event) {
+	if c.Model != "" {
+		event["model"] = c.Model
+		event["latencyMs"] = c.Result.LatencyMS
+	}
+	explainReview(event, c.Result)
 }
 
 func explainReview(event domain.Event, result judge.Result) {
@@ -227,10 +308,16 @@ func (o *approvalOwner) explainManualWithReason(event domain.Event, fallbackReas
 		return
 	}
 	if !settings.Enabled {
-		if command != "" && (len(r.Static.Patterns) > 0 || len(r.Static.Commands) > 0 || len(r.Static.ExactCommands) > 0 || len(settings.Exclusions) > 0) {
+		if command != "" {
 			if _, stop := sessionChecks(r, settings); stop.Reason != "" {
 				explainReview(event, stop)
+				return
 			}
+		}
+		if fallbackReason != "" {
+			event["approvalReason"] = fallbackReason
+		} else if ops, ok := event["approvalOperations"].([]string); ok && len(ops) > 0 {
+			event["approvalReason"] = "No applicable allow rule. Model review is disabled."
 		}
 		return
 	}
