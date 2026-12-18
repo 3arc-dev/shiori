@@ -155,6 +155,7 @@ public enum UIString: String, CaseIterable, Sendable {
     case approvalSecret
     case judgeLimits, autoApproval, judgeSession, judgePrompt, judgeAppend, judgeConsented, judgeConfirm, judgeConfirmTitle, judgeTest, judgeTestInfo, judgeAllow, judgeAsk
     case judgeProject, judgeGlobalSettings, judgeEffectiveProject, judgeEnable, judgeEnabled, judgePreset, judgeBaseURL, judgeModel, judgeModelID, judgeTimeout, judgeConfidence, judgeExclusions, judgeEffectiveDestination, judgeNoInheritedKey, judgeConsent, judgeTitle, judgeKeyConfigured, judgeKeyMissing, judgeNewKey, judgeReplaceKey, judgeClearKey, judgeKeyInfo, judgeCredential, judgeNotSet, judgeOverride, judgeSettingsError, judgeCustom
+    case editorColors, loadPalette, invalidPalette
     case settings, close, display, keyboard, notifications, iphoneConnection
     case sessionProviders, visibleQuotas
     case permissionsApprovals, aiQuotas, providerCLIs, settingsCategories, textSize
@@ -1427,6 +1428,9 @@ public enum UIString: String, CaseIterable, Sendable {
             case .settings: "設定"
             case .close: "閉じる"
             case .display: "表示"
+            case .editorColors: "配色"
+            case .loadPalette: "Base16 YAML を読み込む…"
+            case .invalidPalette: "base00 から base0F までの16色が必要です。"
             case .keyboard: "キーボード"
             case .notifications: "通知"
             case .iphoneConnection: "iPhone 接続"
@@ -2178,6 +2182,9 @@ public enum UIString: String, CaseIterable, Sendable {
             case .settings: "Settings"
             case .close: "Close"
             case .display: "Display"
+            case .editorColors: "Color themes"
+            case .loadPalette: "Load Base16 YAML…"
+            case .invalidPalette: "Expected sixteen colors from base00 through base0F."
             case .keyboard: "Keyboard"
             case .notifications: "Notifications"
             case .iphoneConnection: "iPhone Connection"

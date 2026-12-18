@@ -1,0 +1,246 @@
+import UniformTypeIdentifiers
+import SwiftUI
+import ShioriCore
+
+struct EditorPalette: Equatable, Sendable {
+    private let colors: [UInt32]
+
+    init?(_ value: String) {
+        let fields = value.split(separator: " ")
+        guard fields.count == 16, fields.allSatisfy({ $0.count == 6 && $0.allSatisfy { $0.isASCII && $0.isHexDigit } }) else { return nil }
+        colors = fields.compactMap { UInt32($0, radix: 16) }
+    }
+
+    // Read only the sixteen Base16 scalar entries, including indented palette blocks.
+    static func read(_ yaml: String) -> String? {
+        var entries: [String: String] = [:]
+        for line in yaml.split(whereSeparator: \.isNewline) {
+            let pair = line.split(separator: ":", maxSplits: 1)
+            guard pair.count == 2 else { continue }
+            let key = pair[0].trimmingCharacters(in: .whitespaces).lowercased()
+            guard key.hasPrefix("base"), key.count == 6 else { continue }
+            let value = pair[1].split(whereSeparator: \.isWhitespace).first ?? ""
+            entries[key] = value.trimmingCharacters(in: CharacterSet(charactersIn: "\"'#"))
+        }
+        let result = (0..<16).map { entries[String(format: "base%02x", $0)] ?? "" }.joined(separator: " ")
+        return EditorPalette(result) == nil ? nil : result
+    }
+
+    subscript(index: Int) -> NSColor {
+        let rgb = colors[index]
+        return NSColor(srgbRed: CGFloat(rgb >> 16) / 255, green: CGFloat((rgb >> 8) & 255) / 255,
+                       blue: CGFloat(rgb & 255) / 255, alpha: 1)
+    }
+
+    var appearance: ColorScheme {
+        let bg = self[0]
+        return bg.redComponent * 0.299 + bg.greenComponent * 0.587 + bg.blueComponent * 0.114 < 0.5 ? .dark : .light
+    }
+
+    func syntax(_ kind: SyntaxTokenKind) -> NSColor {
+        switch kind {
+        case .keyword: self[14]
+        case .type: self[10]
+        case .string: self[11]
+        case .number: self[9]
+        case .comment: self[4]
+        case .function: self[13]
+        case .property: self[8]
+        }
+    }
+}
+
+extension EnvironmentValues {
+    @Entry var editorPalette: EditorPalette? = nil
+}
+
+struct ColorTheme: Codable, Identifiable, Equatable, Sendable {
+    let id: String
+    let name: String
+    let variant: String
+    let value: String
+
+    static let catalog: [ColorTheme] = {
+        let bundle = Bundle.main.url(forResource: "Shiori_ShioriApp", withExtension: "bundle")
+            .flatMap(Bundle.init(url:)) ?? Bundle.module
+        guard let url = bundle.url(forResource: "catalog", withExtension: "json", subdirectory: "Base16"),
+              let data = try? Data(contentsOf: url),
+              let themes = try? JSONDecoder().decode([ColorTheme].self, from: data) else { return [] }
+        return themes
+    }()
+
+    init?(name: String, yaml: String) {
+        guard let value = EditorPalette.read(yaml), let palette = EditorPalette(value) else { return nil }
+        id = "import-" + value.lowercased()
+        self.name = name
+        variant = palette.appearance == .dark ? "dark" : "light"
+        self.value = value
+    }
+}
+
+struct ThemePreferences: Codable, Equatable {
+    static let key = "themePreferences"
+    enum Mode: String, Codable { case automatic, fixed }
+    var mode = Mode.automatic
+    var dark = "nightfox"
+    var light = "dayfox"
+    var fixed = "nightfox"
+    var imports: [ColorTheme] = []
+    var favorites: Set<String> = []
+    var recent: [String] = []
+
+    static func load(from defaults: UserDefaults = .standard) -> Self {
+        guard let data = defaults.data(forKey: key),
+              let saved = try? JSONDecoder().decode(Self.self, from: data) else { return Self() }
+        return saved
+    }
+
+    func theme(_ id: String) -> ColorTheme? {
+        imports.first { $0.id == id } ?? ColorTheme.catalog.first { $0.id == id }
+    }
+
+    func selection(for appearance: ColorScheme) -> String {
+        mode == .fixed ? fixed : (appearance == .dark ? dark : light)
+    }
+
+    mutating func select(_ id: String, for appearance: ColorScheme) {
+        if mode == .fixed { fixed = id }
+        else if appearance == .dark { dark = id }
+        else { light = id }
+    }
+
+    mutating func save(for appearance: ColorScheme, to defaults: UserDefaults = .standard) {
+        let ids = mode == .fixed ? [fixed] : [selection(for: appearance), selection(for: appearance == .dark ? .light : .dark)]
+        for id in ids.reversed() {
+            recent.removeAll { $0 == id }
+            recent.insert(id, at: 0)
+        }
+        recent = Array(recent.prefix(10))
+        if let data = try? JSONEncoder().encode(self) { defaults.set(data, forKey: Self.key) }
+    }
+}
+
+struct PaletteSettings: View {
+    let language: UILanguage
+    @Binding var draft: ThemePreferences
+    @Binding var target: ColorScheme
+    let finish: (Bool) -> Void
+    @State private var search = ""
+    @State private var variant = ""
+    @State private var group = GroupFilter.all
+    @State private var invalid = false
+    @State private var onRight = false
+    @FocusState private var listFocused: Bool
+    private enum GroupFilter { case all, favorites, recent }
+
+    private var selection: String { draft.selection(for: target) }
+    private var themes: [ColorTheme] {
+        let all = draft.imports + ColorTheme.catalog
+        let source = switch group {
+        case .all: all
+        case .favorites: all.filter { draft.favorites.contains($0.id) }
+        case .recent: draft.recent.compactMap(draft.theme)
+        }
+        return source.filter {
+            (variant.isEmpty || $0.variant == variant) && (search.isEmpty || $0.name.localizedCaseInsensitiveContains(search))
+        }
+    }
+
+    var body: some View {
+        VStack(spacing: 10) {
+            HStack {
+                Text(UIString.editorColors.text(language)).font(.headline)
+                Spacer()
+                Button { onRight.toggle() } label: {
+                    Label("Move panel", systemImage: onRight ? "arrow.left" : "arrow.right")
+                }.labelStyle(.iconOnly)
+            }
+            Picker("Mode", selection: $draft.mode) {
+                Text("Follow macOS").tag(ThemePreferences.Mode.automatic)
+                Text("Fixed").tag(ThemePreferences.Mode.fixed)
+            }.pickerStyle(.segmented).labelsHidden()
+            if draft.mode == .automatic {
+                Picker("Editing", selection: $target) {
+                    Text("Light").tag(ColorScheme.light)
+                    Text("Dark").tag(ColorScheme.dark)
+                }.pickerStyle(.segmented)
+            }
+            Text(draft.theme(selection)?.name ?? selection).lineLimit(1)
+            HStack {
+                TextField("Search themes", text: $search)
+                Picker("Appearance", selection: $variant) {
+                    Text("All").tag("")
+                    Text("Dark").tag("dark")
+                    Text("Light").tag("light")
+                }.labelsHidden().frame(width: 90)
+            }
+            Picker("Show", selection: $group) {
+                Text("All").tag(GroupFilter.all)
+                Text("Favorites").tag(GroupFilter.favorites)
+                Text("Recent").tag(GroupFilter.recent)
+            }.pickerStyle(.segmented).labelsHidden()
+            themeList
+            if invalid { Text(UIString.invalidPalette.text(language)).foregroundStyle(.red) }
+            HStack {
+                Button(UIString.loadPalette.text(language), action: load)
+                Spacer()
+                Button(UIString.cancelAction.text(language)) { finish(false) }.keyboardShortcut(.cancelAction)
+                Button(UIString.save.text(language)) { finish(true) }.keyboardShortcut(.defaultAction)
+            }
+        }
+        .padding(16)
+        .frame(width: 390).frame(maxHeight: 640)
+        .background(Color(nsColor: .windowBackgroundColor), in: RoundedRectangle(cornerRadius: 12))
+        .shadow(radius: 10)
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: onRight ? .trailing : .leading)
+    }
+
+    private var themeList: some View {
+        ScrollViewReader { proxy in
+            List(themes, selection: Binding<String?>(
+                get: { selection },
+                set: { if let id = $0 { draft.select(id, for: target) } }
+            )) { theme in
+                HStack {
+                    Text(theme.name).lineLimit(1)
+                    Spacer()
+                    if let palette = EditorPalette(theme.value) {
+                        HStack(spacing: 0) {
+                            ForEach(0..<16, id: \.self) { index in Color(nsColor: palette[index]) }
+                        }.frame(width: 128, height: 16)
+                    }
+                    let favorite = draft.favorites.contains(theme.id)
+                    Button {
+                        if favorite { draft.favorites.remove(theme.id) }
+                        else { draft.favorites.insert(theme.id) }
+                    } label: {
+                        Image(systemName: favorite ? "star.fill" : "star")
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(favorite ? "Remove from favorites" : "Add to favorites")
+                }.tag(theme.id)
+            }
+            .focused($listFocused)
+            .onAppear { listFocused = true; proxy.scrollTo(selection, anchor: .center) }
+            .onChange(of: selection) { proxy.scrollTo(selection) }
+        }
+    }
+
+    private func load() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.yaml]
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        guard let text = try? String(contentsOf: url, encoding: .utf8),
+              let theme = ColorTheme(name: url.deletingPathExtension().lastPathComponent, yaml: text)
+        else { invalid = true; return }
+        invalid = false
+        search = ""
+        variant = ""
+        group = .all
+        draft.imports.removeAll { $0.id == theme.id }
+        draft.imports.insert(theme, at: 0)
+        draft.select(theme.id, for: target)
+        listFocused = true
+    }
+}

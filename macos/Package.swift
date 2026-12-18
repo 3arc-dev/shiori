@@ -21,7 +21,7 @@ let package = Package(
         .executableTarget(
             name: "ShioriApp",
             dependencies: ["ShioriCore"],
-            path: "Sources/ShioriApp"
+            path: "Sources/ShioriApp", resources: [.copy("Base16")]
         ),
         .testTarget(
             name: "ShioriTests",

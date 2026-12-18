@@ -6,6 +6,14 @@ Use the **Back** and **Forward** arrows in the toolbar to move through sessions 
 
 When you switch sessions, the sidebar opens the destination project or archive and scrolls the selected row into view. If the sidebar search hides that session, Shiori clears the search.
 
+## Color themes
+
+Open **Settings → Display → Color themes**. Shiori follows macOS by default, using Dayfox in light mode and Nightfox in dark mode. Choose the Light or Dark slot to change its theme, or choose Fixed to use one theme all day. The main window uses your colors across the sidebar, toolbar, status indicators, conversation, composer and code previews. Settings and dialogs keep the system appearance.
+
+Search by name, filter by appearance, or browse Favorites and Recent. Click a star to mark a favorite. Select a row and use the arrow keys to preview themes in the main window. Move the panel to the other side with its arrow button. Save keeps your changes and Cancel discards them.
+
+The app includes 374 offline [Base16 themes from Tinted Theming](https://github.com/tinted-theming/schemes/tree/6f92e2d42f1ecff784a7a7b2e1dc9da00a97b8b6/base16). To add a custom theme, choose **Load Base16 YAML…**. The importer reads one six-digit RGB value per line from base00 through base0F, including indented palette entries. Shiori stores the filename stem and colors locally and does not need the original file after saving.
+
 ## Keyboard shortcuts
 
 The session prefix is **Ctrl+B** by default. Release it before pressing the next key. Change the prefix in Settings.

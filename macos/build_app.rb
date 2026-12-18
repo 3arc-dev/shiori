@@ -25,6 +25,7 @@ FileUtils.rm_rf(app_bundle)
 FileUtils.mkdir_p([macos_bin_dir, File.join(resources_dir, "bin")])
 
 FileUtils.cp_r(File.join(macos_dir, ".build", "release", "Shiori_ShioriShared.bundle"), resources_dir)
+FileUtils.cp_r(File.join(macos_dir, ".build", "release", "Shiori_ShioriApp.bundle"), resources_dir)
 FileUtils.cp(built_binary, File.join(macos_bin_dir, "shiori"))
 File.chmod(0o755, File.join(macos_bin_dir, "shiori"))
 

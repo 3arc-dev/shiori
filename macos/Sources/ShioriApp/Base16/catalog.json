@@ -1,0 +1,2620 @@
+[
+  {
+    "id": "0x96f",
+    "name": "0x96f",
+    "author": "Filip Janevski (https://0x96f.dev/theme)",
+    "variant": "dark",
+    "value": "262427 3b393c 514f52 676567 7c7b7d fcfcfc eae9eb fcfcfc ff7272 fc9d6f ffca58 bcdf59 aee8f4 49cae4 a093e2 ff8787"
+  },
+  {
+    "id": "3024",
+    "name": "3024",
+    "author": "Jan T. Sott (http://github.com/idleberg)",
+    "variant": "dark",
+    "value": "090300 3a3432 4a4543 5c5855 807d7c a5a2a2 d6d5d4 f7f7f7 db2d20 e8bbd0 fded02 01a252 b5e4f4 01a0e4 a16a94 cdab53"
+  },
+  {
+    "id": "ataerm",
+    "name": "Aftertaerm",
+    "author": "Radek Polasek (https://github.com/radekp31), based on Taerminal by cozywigwam",
+    "variant": "dark",
+    "value": "26282a 303234 3c3e41 6f6f6f a8a8a8 f0f0f0 f1f1f1 ffffff ff8878 ffb88a fffcb7 b4fb73 a2e1f8 8bbce5 ffb2fe d69a8a"
+  },
+  {
+    "id": "apathy",
+    "name": "Apathy",
+    "author": "Jannik Siebert (https://github.com/janniks)",
+    "variant": "dark",
+    "value": "031A16 0B342D 184E45 2B685E 5F9C92 81B5AC A7CEC8 D2E7E4 3E9688 3E7996 3E4C96 883E96 963E4C 96883E 4C963E 3E965B"
+  },
+  {
+    "id": "apprentice",
+    "name": "Apprentice",
+    "author": "Romain Lafourcade (https://github.com/romainl)",
+    "variant": "dark",
+    "value": "262626 303030 3A3A3A 444444 6C6C6C BCBCBC DFDFDF FFFFFF AF5F5F FF8700 87875F 5F875F 5F8787 5F87AF 5F5F87 AF5F5F"
+  },
+  {
+    "id": "arroz-con-dulce",
+    "name": "Arroz con Dulce",
+    "author": "Richard Martinez",
+    "variant": "light",
+    "value": "FFF8E7 F7EBD3 EAD6B8 C8A77A 765B45 4A2C20 321C14 21110B A11D48 A3470A 855500 A2380C 98263E 5940A0 8C1F68 653221"
+  },
+  {
+    "id": "arroz-con-dulce-dark",
+    "name": "Arroz con Dulce Dark",
+    "author": "Richard Martinez",
+    "variant": "dark",
+    "value": "21140F 2C1A13 3B241A A98568 C8A77A F2DFC0 F8EBD3 FFF8E7 E07A8A E68A4A D9A441 D47A50 D98276 B99AC8 D58AB4 B97755"
+  },
+  {
+    "id": "ascendancy",
+    "name": "Ascendancy",
+    "author": "EmergentMind (https://github.com/emergentmind/ascendancy-scheme)",
+    "variant": "dark",
+    "value": "282828 212F3D 504945 928374 BDAE93 D5C7A1 EBDBB2 fbf1c7 D05000 FE8019 FFCC1B B8BB26 8F3F71 458588 FABD2F B59B4D"
+  },
+  {
+    "id": "ashes",
+    "name": "Ashes",
+    "author": "Jannik Siebert (https://github.com/janniks)",
+    "variant": "dark",
+    "value": "1C2023 393F45 565E65 747C84 ADB3BA C7CCD1 DFE2E5 F3F4F5 C7AE95 C7C795 AEC795 95C7AE 95AEC7 AE95C7 C795AE C79595"
+  },
+  {
+    "id": "atelier-cave",
+    "name": "Atelier Cave",
+    "author": "Bram de Haan (http://atelierbramdehaan.nl)",
+    "variant": "dark",
+    "value": "19171c 26232a 585260 655f6d 7e7887 8b8792 e2dfe7 efecf4 be4678 aa573c a06e3b 2a9292 398bc6 576ddb 955ae7 bf40bf"
+  },
+  {
+    "id": "atelier-cave-light",
+    "name": "Atelier Cave Light",
+    "author": "Bram de Haan (http://atelierbramdehaan.nl)",
+    "variant": "light",
+    "value": "efecf4 e2dfe7 8b8792 7e7887 655f6d 585260 26232a 19171c be4678 aa573c a06e3b 2a9292 398bc6 576ddb 955ae7 bf40bf"
+  },
+  {
+    "id": "atelier-dune",
+    "name": "Atelier Dune",
+    "author": "Bram de Haan (http://atelierbramdehaan.nl)",
+    "variant": "dark",
+    "value": "20201d 292824 6e6b5e 7d7a68 999580 a6a28c e8e4cf fefbec d73737 b65611 ae9513 60ac39 1fad83 6684e1 b854d4 d43552"
+  },
+  {
+    "id": "atelier-dune-light",
+    "name": "Atelier Dune Light",
+    "author": "Bram de Haan (http://atelierbramdehaan.nl)",
+    "variant": "light",
+    "value": "fefbec e8e4cf a6a28c 999580 7d7a68 6e6b5e 292824 20201d d73737 b65611 ae9513 60ac39 1fad83 6684e1 b854d4 d43552"
+  },
+  {
+    "id": "atelier-estuary",
+    "name": "Atelier Estuary",
+    "author": "Bram de Haan (http://atelierbramdehaan.nl)",
+    "variant": "dark",
+    "value": "22221b 302f27 5f5e4e 6c6b5a 878573 929181 e7e6df f4f3ec ba6236 ae7313 a5980d 7d9726 5b9d48 36a166 5f9182 9d6c7c"
+  },
+  {
+    "id": "atelier-estuary-light",
+    "name": "Atelier Estuary Light",
+    "author": "Bram de Haan (http://atelierbramdehaan.nl)",
+    "variant": "light",
+    "value": "f4f3ec e7e6df 929181 878573 6c6b5a 5f5e4e 302f27 22221b ba6236 ae7313 a5980d 7d9726 5b9d48 36a166 5f9182 9d6c7c"
+  },
+  {
+    "id": "atelier-forest",
+    "name": "Atelier Forest",
+    "author": "Bram de Haan (http://atelierbramdehaan.nl)",
+    "variant": "dark",
+    "value": "1b1918 2c2421 68615e 766e6b 9c9491 a8a19f e6e2e0 f1efee f22c40 df5320 c38418 7b9726 3d97b8 407ee7 6666ea c33ff3"
+  },
+  {
+    "id": "atelier-forest-light",
+    "name": "Atelier Forest Light",
+    "author": "Bram de Haan (http://atelierbramdehaan.nl)",
+    "variant": "light",
+    "value": "f1efee e6e2e0 a8a19f 9c9491 766e6b 68615e 2c2421 1b1918 f22c40 df5320 c38418 7b9726 3d97b8 407ee7 6666ea c33ff3"
+  },
+  {
+    "id": "atelier-heath",
+    "name": "Atelier Heath",
+    "author": "Bram de Haan (http://atelierbramdehaan.nl)",
+    "variant": "dark",
+    "value": "1b181b 292329 695d69 776977 9e8f9e ab9bab d8cad8 f7f3f7 ca402b a65926 bb8a35 918b3b 159393 516aec 7b59c0 cc33cc"
+  },
+  {
+    "id": "atelier-heath-light",
+    "name": "Atelier Heath Light",
+    "author": "Bram de Haan (http://atelierbramdehaan.nl)",
+    "variant": "light",
+    "value": "f7f3f7 d8cad8 ab9bab 9e8f9e 776977 695d69 292329 1b181b ca402b a65926 bb8a35 918b3b 159393 516aec 7b59c0 cc33cc"
+  },
+  {
+    "id": "atelier-lakeside",
+    "name": "Atelier Lakeside",
+    "author": "Bram de Haan (http://atelierbramdehaan.nl)",
+    "variant": "dark",
+    "value": "161b1d 1f292e 516d7b 5a7b8c 7195a8 7ea2b4 c1e4f6 ebf8ff d22d72 935c25 8a8a0f 568c3b 2d8f6f 257fad 6b6bb8 b72dd2"
+  },
+  {
+    "id": "atelier-lakeside-light",
+    "name": "Atelier Lakeside Light",
+    "author": "Bram de Haan (http://atelierbramdehaan.nl)",
+    "variant": "light",
+    "value": "ebf8ff c1e4f6 7ea2b4 7195a8 5a7b8c 516d7b 1f292e 161b1d d22d72 935c25 8a8a0f 568c3b 2d8f6f 257fad 6b6bb8 b72dd2"
+  },
+  {
+    "id": "atelier-plateau",
+    "name": "Atelier Plateau",
+    "author": "Bram de Haan (http://atelierbramdehaan.nl)",
+    "variant": "dark",
+    "value": "1b1818 292424 585050 655d5d 7e7777 8a8585 e7dfdf f4ecec ca4949 b45a3c a06e3b 4b8b8b 5485b6 7272ca 8464c4 bd5187"
+  },
+  {
+    "id": "atelier-plateau-light",
+    "name": "Atelier Plateau Light",
+    "author": "Bram de Haan (http://atelierbramdehaan.nl)",
+    "variant": "light",
+    "value": "f4ecec e7dfdf 8a8585 7e7777 655d5d 585050 292424 1b1818 ca4949 b45a3c a06e3b 4b8b8b 5485b6 7272ca 8464c4 bd5187"
+  },
+  {
+    "id": "atelier-savanna",
+    "name": "Atelier Savanna",
+    "author": "Bram de Haan (http://atelierbramdehaan.nl)",
+    "variant": "dark",
+    "value": "171c19 232a25 526057 5f6d64 78877d 87928a dfe7e2 ecf4ee b16139 9f713c a07e3b 489963 1c9aa0 478c90 55859b 867469"
+  },
+  {
+    "id": "atelier-savanna-light",
+    "name": "Atelier Savanna Light",
+    "author": "Bram de Haan (http://atelierbramdehaan.nl)",
+    "variant": "light",
+    "value": "ecf4ee dfe7e2 87928a 78877d 5f6d64 526057 232a25 171c19 b16139 9f713c a07e3b 489963 1c9aa0 478c90 55859b 867469"
+  },
+  {
+    "id": "atelier-seaside",
+    "name": "Atelier Seaside",
+    "author": "Bram de Haan (http://atelierbramdehaan.nl)",
+    "variant": "dark",
+    "value": "131513 242924 5e6e5e 687d68 809980 8ca68c cfe8cf f4fbf4 e6193c 87711d 98981b 29a329 1999b3 3d62f5 ad2bee e619c3"
+  },
+  {
+    "id": "atelier-seaside-light",
+    "name": "Atelier Seaside Light",
+    "author": "Bram de Haan (http://atelierbramdehaan.nl)",
+    "variant": "light",
+    "value": "f4fbf4 cfe8cf 8ca68c 809980 687d68 5e6e5e 242924 131513 e6193c 87711d 98981b 29a329 1999b3 3d62f5 ad2bee e619c3"
+  },
+  {
+    "id": "atelier-sulphurpool",
+    "name": "Atelier Sulphurpool",
+    "author": "Bram de Haan (http://atelierbramdehaan.nl)",
+    "variant": "dark",
+    "value": "202746 293256 5e6687 6b7394 898ea4 979db4 dfe2f1 f5f7ff c94922 c76b29 c08b30 ac9739 22a2c9 3d8fd1 6679cc 9c637a"
+  },
+  {
+    "id": "atelier-sulphurpool-light",
+    "name": "Atelier Sulphurpool Light",
+    "author": "Bram de Haan (http://atelierbramdehaan.nl)",
+    "variant": "light",
+    "value": "f5f7ff dfe2f1 979db4 898ea4 6b7394 5e6687 293256 202746 c94922 c76b29 c08b30 ac9739 22a2c9 3d8fd1 6679cc 9c637a"
+  },
+  {
+    "id": "atlas",
+    "name": "Atlas",
+    "author": "Alex Lende (https://ajlende.com)",
+    "variant": "dark",
+    "value": "002635 00384d 517F8D 6C8B91 869696 a1a19a e6e6dc fafaf8 ff5a67 f08e48 ffcc1b 7fc06e 5dd7b9 14747e 9a70a4 c43060"
+  },
+  {
+    "id": "ayu-dark",
+    "name": "Ayu Dark",
+    "author": "Tinted Theming (https://github.com/tinted-theming), Ayu Theme (https://github.com/ayu-theme)",
+    "variant": "dark",
+    "value": "0b0e14 131721 202229 3e4b59 bfbdb6 e6e1cf ece8db f2f0e7 f07178 ff8f40 ffb454 aad94c 95e6cb 59c2ff d2a6ff e6b450"
+  },
+  {
+    "id": "ayu-light",
+    "name": "Ayu Light",
+    "author": "Tinted Theming (https://github.com/tinted-theming), Ayu Theme (https://github.com/ayu-theme)",
+    "variant": "light",
+    "value": "f8f9fa edeff1 d2d4d8 a0a6ac 8A9199 5c6166 4e5257 404447 f07171 fa8d3e f2ae49 6cbf49 4cbf99 399ee6 a37acc e6ba7e"
+  },
+  {
+    "id": "ayu-mirage",
+    "name": "Ayu Mirage",
+    "author": "Tinted Theming (https://github.com/tinted-theming), Ayu Theme (https://github.com/ayu-theme)",
+    "variant": "dark",
+    "value": "1f2430 242936 323844 4A5059 707a8c cccac2 d9d7ce f3f4f5 f28779 ffad66 ffd173 d5ff80 95e6cb 73d0ff d4bfff f27983"
+  },
+  {
+    "id": "aztec",
+    "name": "Aztec",
+    "author": "TheNeverMan (github.com/TheNeverMan)",
+    "variant": "dark",
+    "value": "101600 1A1E01 242604 2E2E05 FFD129 FFDA51 FFE178 FFEBA0 EE2E00 EE8800 EEBB00 63D932 3D94A5 5B4A9F 883E9F A928B9"
+  },
+  {
+    "id": "berlin",
+    "name": "Berlin",
+    "author": "xscriptor (https://github.com/xscriptor)",
+    "variant": "dark",
+    "value": "000000 0e0e0e 181818 333333 707070 cccccc d6d6d6 ffffff 999999 bbbbbb dddddd bbbbbb cccccc 888888 aaaaaa 7a7a7a"
+  },
+  {
+    "id": "bespin",
+    "name": "Bespin",
+    "author": "Jan T. Sott",
+    "variant": "dark",
+    "value": "28211c 36312e 5e5d5c 666666 797977 8a8986 9d9b97 baae9e cf6a4c cf7d34 f9ee98 54be0d afc4db 5ea6ea 9b859d 937121"
+  },
+  {
+    "id": "black-metal",
+    "name": "Black Metal",
+    "author": "metalelf0 (https://github.com/metalelf0)",
+    "variant": "dark",
+    "value": "000000 121212 222222 333333 999999 c1c1c1 999999 c1c1c1 5f8787 aaaaaa a06666 dd9999 aaaaaa 888888 999999 444444"
+  },
+  {
+    "id": "black-metal-bathory",
+    "name": "Black Metal (Bathory)",
+    "author": "metalelf0 (https://github.com/metalelf0)",
+    "variant": "dark",
+    "value": "000000 121212 222222 333333 999999 c1c1c1 999999 c1c1c1 5f8787 aaaaaa e78a53 fbcb97 aaaaaa 888888 999999 444444"
+  },
+  {
+    "id": "black-metal-burzum",
+    "name": "Black Metal (Burzum)",
+    "author": "metalelf0 (https://github.com/metalelf0)",
+    "variant": "dark",
+    "value": "000000 121212 222222 333333 999999 c1c1c1 999999 c1c1c1 5f8787 aaaaaa 99bbaa ddeecc aaaaaa 888888 999999 444444"
+  },
+  {
+    "id": "black-metal-dark-funeral",
+    "name": "Black Metal (Dark Funeral)",
+    "author": "metalelf0 (https://github.com/metalelf0)",
+    "variant": "dark",
+    "value": "000000 121212 222222 333333 999999 c1c1c1 999999 c1c1c1 5f8787 aaaaaa 5f81a5 d0dfee aaaaaa 888888 999999 444444"
+  },
+  {
+    "id": "black-metal-gorgoroth",
+    "name": "Black Metal (Gorgoroth)",
+    "author": "metalelf0 (https://github.com/metalelf0)",
+    "variant": "dark",
+    "value": "000000 121212 222222 333333 999999 c1c1c1 999999 c1c1c1 5f8787 aaaaaa 8c7f70 9b8d7f aaaaaa 888888 999999 444444"
+  },
+  {
+    "id": "black-metal-immortal",
+    "name": "Black Metal (Immortal)",
+    "author": "metalelf0 (https://github.com/metalelf0)",
+    "variant": "dark",
+    "value": "000000 121212 222222 333333 999999 c1c1c1 999999 c1c1c1 5f8787 aaaaaa 556677 7799bb aaaaaa 888888 999999 444444"
+  },
+  {
+    "id": "black-metal-khold",
+    "name": "Black Metal (Khold)",
+    "author": "metalelf0 (https://github.com/metalelf0)",
+    "variant": "dark",
+    "value": "000000 121212 222222 333333 999999 c1c1c1 999999 c1c1c1 5f8787 aaaaaa 974b46 eceee3 aaaaaa 888888 999999 444444"
+  },
+  {
+    "id": "black-metal-marduk",
+    "name": "Black Metal (Marduk)",
+    "author": "metalelf0 (https://github.com/metalelf0)",
+    "variant": "dark",
+    "value": "000000 121212 222222 333333 999999 c1c1c1 999999 c1c1c1 5f8787 aaaaaa 626b67 a5aaa7 aaaaaa 888888 999999 444444"
+  },
+  {
+    "id": "black-metal-mayhem",
+    "name": "Black Metal (Mayhem)",
+    "author": "metalelf0 (https://github.com/metalelf0)",
+    "variant": "dark",
+    "value": "000000 121212 222222 333333 999999 c1c1c1 999999 c1c1c1 5f8787 aaaaaa eecc6c f3ecd4 aaaaaa 888888 999999 444444"
+  },
+  {
+    "id": "black-metal-nile",
+    "name": "Black Metal (Nile)",
+    "author": "metalelf0 (https://github.com/metalelf0)",
+    "variant": "dark",
+    "value": "000000 121212 222222 333333 999999 c1c1c1 999999 c1c1c1 5f8787 aaaaaa 777755 aa9988 aaaaaa 888888 999999 444444"
+  },
+  {
+    "id": "black-metal-venom",
+    "name": "Black Metal (Venom)",
+    "author": "metalelf0 (https://github.com/metalelf0)",
+    "variant": "dark",
+    "value": "000000 121212 222222 333333 999999 c1c1c1 999999 c1c1c1 5f8787 aaaaaa 79241f f8f7f2 aaaaaa 888888 999999 444444"
+  },
+  {
+    "id": "blueforest",
+    "name": "Blue Forest",
+    "author": "alonsodomin (https://github.com/alonsodomin)",
+    "variant": "dark",
+    "value": "141F2E 1e5c1e 273e5c a0ffa0 1e5c1e FFCC33 91CCFF 375780 fffab1 FF8080 91CCFF 80ff80 80ff80 a2cff5 0099FF e7e7e7"
+  },
+  {
+    "id": "blueish",
+    "name": "Blueish",
+    "author": "Ben Mayoras",
+    "variant": "dark",
+    "value": "182430 243C54 46290A 616D78 74AFE7 C8E1F8 DDEAF6 8F98A0 4CE587 F6A85C F6CD5C C3E88D 5FD1FF 82AAFF FF84DD BBD2E8"
+  },
+  {
+    "id": "bogota",
+    "name": "Bogota",
+    "author": "xscriptor (https://github.com/xscriptor)",
+    "variant": "dark",
+    "value": "200b0a 2f1b1b 3a2727 525053 968a91 f7f1ff f9f4ff f7f1ff fc618d fea78b ffed89 7bd88f 47e6ff 47e6ff ff9999 b0705e"
+  },
+  {
+    "id": "bosque",
+    "name": "Bosque",
+    "author": "Teshre",
+    "variant": "dark",
+    "value": "0E1410 16211A 1E3023 5C6E5E 96AA98 CFE5D2 DAEBDA E4F0E2 E2706A 7DC97A C8B84A 6FC56E 5FD0B8 6DAE9E B894D0 35503E"
+  },
+  {
+    "id": "brasa",
+    "name": "Brasa",
+    "author": "Teshre",
+    "variant": "dark",
+    "value": "1A0F0A 2B1C14 45261A 7A6150 B59D88 F0D8C0 F6E1CC FBEAD8 F2685A FF7A4D F0B23A B8C24A 6BC8B8 9AA6E0 E68AA2 5A3A28"
+  },
+  {
+    "id": "brewer",
+    "name": "Brewer",
+    "author": "Timothée Poisot (http://github.com/tpoisot)",
+    "variant": "dark",
+    "value": "0c0d0e 2e2f30 515253 737475 959697 b7b8b9 dadbdc fcfdfe e31a1c e6550d dca060 31a354 80b1d3 3182bd 756bb1 b15928"
+  },
+  {
+    "id": "bright",
+    "name": "Bright",
+    "author": "Chris Kempson (http://chriskempson.com)",
+    "variant": "dark",
+    "value": "000000 303030 505050 b0b0b0 d0d0d0 e0e0e0 f5f5f5 ffffff fb0120 fc6d24 fda331 a1c659 76c7b7 6fb3d2 d381c3 be643c"
+  },
+  {
+    "id": "brogrammer",
+    "name": "Brogrammer",
+    "author": "Vik Ramanujam (http://github.com/piggyslasher)",
+    "variant": "dark",
+    "value": "1f1f1f f81118 2dc55e ecba0f 2a84d2 4e5ab7 1081d6 d6dbe5 d6dbe5 de352e 1dd361 f3bd09 1081d6 5350b9 0f7ddb ffffff"
+  },
+  {
+    "id": "brushtrees",
+    "name": "Brush Trees",
+    "author": "Abraham White <abelincoln.white@gmail.com>",
+    "variant": "light",
+    "value": "E3EFEF C9DBDC B0C5C8 98AFB5 8299A1 6D828E 5A6D7A 485867 b38686 d8bba2 aab386 87b386 86b3b3 868cb3 b386b2 b39f9f"
+  },
+  {
+    "id": "brushtrees-dark",
+    "name": "Brush Trees Dark",
+    "author": "Abraham White <abelincoln.white@gmail.com>",
+    "variant": "dark",
+    "value": "485867 5A6D7A 6D828E 8299A1 98AFB5 B0C5C8 C9DBDC E3EFEF b38686 d8bba2 aab386 87b386 86b3b3 868cb3 b386b2 b39f9f"
+  },
+  {
+    "id": "cacao",
+    "name": "Cacao",
+    "author": "Teshre",
+    "variant": "dark",
+    "value": "160F0C 241913 3A281E 766052 AF9B8B E8D6C4 EEDECD F4E6D6 E0705C C77B4A E8A84A 9AC97A 74C8B0 A89AD0 CE8AB0 4E382A"
+  },
+  {
+    "id": "catppuccin-frappe",
+    "name": "Catppuccin Frappe",
+    "author": "https://github.com/catppuccin/catppuccin",
+    "variant": "dark",
+    "value": "303446 292c3c 414559 51576d 626880 c6d0f5 f2d5cf babbf1 e78284 ef9f76 e5c890 a6d189 81c8be 8caaee ca9ee6 eebebe"
+  },
+  {
+    "id": "catppuccin-latte",
+    "name": "Catppuccin Latte",
+    "author": "https://github.com/catppuccin/catppuccin",
+    "variant": "light",
+    "value": "eff1f5 e6e9ef ccd0da bcc0cc acb0be 4c4f69 dc8a78 7287fd d20f39 fe640b df8e1d 40a02b 179299 1e66f5 8839ef dd7878"
+  },
+  {
+    "id": "catppuccin-macchiato",
+    "name": "Catppuccin Macchiato",
+    "author": "https://github.com/catppuccin/catppuccin",
+    "variant": "dark",
+    "value": "24273a 1e2030 363a4f 494d64 5b6078 cad3f5 f4dbd6 b7bdf8 ed8796 f5a97f eed49f a6da95 8bd5ca 8aadf4 c6a0f6 f0c6c6"
+  },
+  {
+    "id": "catppuccin-mocha",
+    "name": "Catppuccin Mocha",
+    "author": "https://github.com/catppuccin/catppuccin",
+    "variant": "dark",
+    "value": "1e1e2e 181825 313244 45475a 585b70 cdd6f4 f5e0dc b4befe f38ba8 fab387 f9e2af a6e3a1 94e2d5 89b4fa cba6f7 f2cdcd"
+  },
+  {
+    "id": "cerulean-signal-dark",
+    "name": "Cerulean Signal Dark",
+    "author": "Aaron Colichia (https://aaron.colichia.org/)",
+    "variant": "dark",
+    "value": "101722 131c29 173a5a 8fa0b5 aab8ca dce6f2 f1f6fc f7f9fc ff8a9a f5a35c e2c85f 70e1b0 58d9df 7dd3ff ff74d4 d59b7d"
+  },
+  {
+    "id": "cerulean-signal-light",
+    "name": "Cerulean Signal Light",
+    "author": "Aaron Colichia (https://aaron.colichia.org/)",
+    "variant": "light",
+    "value": "f7f9fc eef4fb dde7f1 637287 566579 232b38 202b3a 141d2a b4233d 9a4f00 6f6300 17795e 00727e 006fa8 a0007d 7a4e3c"
+  },
+  {
+    "id": "chalk",
+    "name": "Chalk",
+    "author": "Chris Kempson (http://chriskempson.com)",
+    "variant": "dark",
+    "value": "151515 202020 303030 505050 b0b0b0 d0d0d0 e0e0e0 f5f5f5 fb9fb1 eda987 ddb26f acc267 12cfc0 6fc2ef e1a3ee deaf8f"
+  },
+  {
+    "id": "charcoal-dark",
+    "name": "Charcoal Dark",
+    "author": "Mubin Muhammad (https://github.com/mubin6th)",
+    "variant": "dark",
+    "value": "0f0b05 231b0e 2a2012 57462c a88c62 c3a983 dec8a7 231b0e a88c62 dec8a7 dec8a7 dec8a7 dec8a7 c3a983 a88c62 876e48"
+  },
+  {
+    "id": "charcoal-light",
+    "name": "Charcoal Light",
+    "author": "Mubin Muhammad (https://github.com/mubin6th)",
+    "variant": "light",
+    "value": "cabda0 bcad8c af9f7d 645538 110e06 382e1b 4b3e26 bcad8c 382e1b 110e06 110e06 110e06 110e06 251e0f 382e1b 4b3e26"
+  },
+  {
+    "id": "chicago-day",
+    "name": "Chicago Day",
+    "author": "Wendell, Ryan <ryanjwendell@gmail.com>",
+    "variant": "light",
+    "value": "e8f0ea d1e0d7 b9d0c3 8a9a91 4b5a51 364c40 2a3b32 1e2a24 c60c30 f9461c 968400 009b3a 00a1de 522398 e27ea6 62361b"
+  },
+  {
+    "id": "chicago-night",
+    "name": "Chicago Night",
+    "author": "Wendell, Ryan <ryanjwendell@gmail.com>",
+    "variant": "dark",
+    "value": "1e2a24 2a3b32 364c40 5f7368 8a9a91 a7b8af c1cdc7 dbe3de c60c30 f9461c f9e300 009b3a 00a1de 522398 e27ea6 62361b"
+  },
+  {
+    "id": "chinoiserie",
+    "name": "Chinoiserie",
+    "author": "Di Wang (https://cs.cmu.edu/~diw3)",
+    "variant": "light",
+    "value": "ffffff e0e0e0 d6d6d6 80766e 918072 4a4035 2f2f35 131124 c04851 fb8b05 d6a01d 428675 2b73af 815c94 c08eaf 945833"
+  },
+  {
+    "id": "chinoiserie-midnight",
+    "name": "Chinoiserie Midnight",
+    "author": "Di Wang (https://cs.cmu.edu/~diw3)",
+    "variant": "dark",
+    "value": "1d1d1d 282828 373737 918072 bdaead c4cbcf eee7f2 fffef9 ed5a56 fc8c23 fbb957 aeb831 88b68d 81a2a2 cf8997 cd6227"
+  },
+  {
+    "id": "chinoiserie-morandi",
+    "name": "Chinoiserie Morandi",
+    "author": "Di Wang (https://cs.cmu.edu/~diw3)",
+    "variant": "dark",
+    "value": "1d1d1d 282828 373737 918072 bdaead c4cbcf eee7f2 fffef9 c06061 ff937f e5bc84 8ca07b 5e8c9b 839ec9 98a1d8 d9cdb4"
+  },
+  {
+    "id": "chinoiserie-night",
+    "name": "Chinoiserie Night",
+    "author": "Di Wang (https://cs.cmu.edu/~diw3)",
+    "variant": "dark",
+    "value": "1d1d1d 282828 373737 918072 bdaead c4cbcf eee7f2 fffef9 f07c82 f4a83a f4ce69 b2cf87 b0d5df 8fb2c9 be9db9 b89485"
+  },
+  {
+    "id": "circus",
+    "name": "Circus",
+    "author": "Stephan Boyer (https://github.com/stepchowfun) and Esther Wang (https://github.com/ewang12)",
+    "variant": "dark",
+    "value": "191919 202020 303030 5f5a60 505050 a7a7a7 808080 ffffff dc657d 4bb1a7 c3ba63 84b97c 4bb1a7 639ee4 b888e2 b888e2"
+  },
+  {
+    "id": "classic-dark",
+    "name": "Classic Dark",
+    "author": "Jason Heeris (http://heeris.id.au)",
+    "variant": "dark",
+    "value": "151515 202020 303030 505050 B0B0B0 D0D0D0 E0E0E0 F5F5F5 AC4142 D28445 F4BF75 90A959 75B5AA 6A9FB5 AA759F 8F5536"
+  },
+  {
+    "id": "classic-light",
+    "name": "Classic Light",
+    "author": "Jason Heeris (http://heeris.id.au)",
+    "variant": "light",
+    "value": "F5F5F5 E0E0E0 D0D0D0 B0B0B0 505050 303030 202020 151515 AC4142 D28445 F4BF75 90A959 75B5AA 6A9FB5 AA759F 8F5536"
+  },
+  {
+    "id": "codeschool",
+    "name": "Codeschool",
+    "author": "blockloop",
+    "variant": "dark",
+    "value": "232c31 1c3657 2a343a 3f4944 84898c 9ea7a6 a7cfa3 b5d8f6 2a5491 43820d a03b1e 237986 b02f30 484d79 c59820 c98344"
+  },
+  {
+    "id": "colors",
+    "name": "Colors",
+    "author": "mrmrs (http://clrs.cc)",
+    "variant": "dark",
+    "value": "111111 333333 555555 777777 999999 bbbbbb dddddd ffffff ff4136 ff851b ffdc00 2ecc40 7fdbff 0074d9 b10dc9 85144b"
+  },
+  {
+    "id": "corduroy",
+    "name": "Corduroy",
+    "author": "taysatte (https://github.com/taysatte)",
+    "variant": "dark",
+    "value": "1d1920 261e2a 2e2533 6f6373 887b8c cdc8d0 cdc8d0 504757 e06278 e99d90 edb392 4b8686 e99d90 d27f91 c285b2 887b8c"
+  },
+  {
+    "id": "corduroy-dark",
+    "name": "Corduroy Dark",
+    "author": "taysatte (https://github.com/taysatte)",
+    "variant": "dark",
+    "value": "141016 1b151e 221a26 7d7082 9a8d9e ddd8df ddd8df 5a5160 e8758a f0a89b f0bd9c 55a0a0 f0a89b dc92a3 cf98c4 9a8d9e"
+  },
+  {
+    "id": "cupcake",
+    "name": "Cupcake",
+    "author": "Chris Kempson (http://chriskempson.com)",
+    "variant": "light",
+    "value": "fbf1f2 f2f1f4 d8d5dd bfb9c6 a59daf 8b8198 72677E 585062 D57E85 EBB790 DCB16C A3B367 69A9A7 7297B9 BB99B4 BAA58C"
+  },
+  {
+    "id": "cupertino",
+    "name": "Cupertino",
+    "author": "Defman21",
+    "variant": "light",
+    "value": "ffffff c0c0c0 c0c0c0 808080 808080 404040 404040 5e5e5e c41a15 eb8500 826b28 007400 318495 0000ff a90d91 826b28"
+  },
+  {
+    "id": "cyberpunk",
+    "name": "Cyberpunk",
+    "author": "benjujo",
+    "variant": "dark",
+    "value": "000000 2b2b2b 383838 4f4f4f 8b8989 dcdccc f8f8f8 ffffff ff0000 ffa500 ffff00 61ce3c 93e0e3 4c83ff ff1493 ff8c00"
+  },
+  {
+    "id": "da-one-black",
+    "name": "Da One Black",
+    "author": "NNB (https://github.com/NNBnh)",
+    "variant": "dark",
+    "value": "000000 282828 585858 888888 c8c8c8 ffffff ffffff ffffff fa7883 ffc387 ff9470 98c379 8af5ff 6bb8ff e799ff b3684f"
+  },
+  {
+    "id": "da-one-gray",
+    "name": "Da One Gray",
+    "author": "NNB (https://github.com/NNBnh)",
+    "variant": "dark",
+    "value": "181818 282828 585858 888888 c8c8c8 ffffff ffffff ffffff fa7883 ffc387 ff9470 98c379 8af5ff 6bb8ff e799ff b3684f"
+  },
+  {
+    "id": "da-one-ocean",
+    "name": "Da One Ocean",
+    "author": "NNB (https://github.com/NNBnh)",
+    "variant": "dark",
+    "value": "171726 22273d 525866 878d96 c8c8c8 ffffff ffffff ffffff fa7883 ffc387 ff9470 98c379 8af5ff 6bb8ff e799ff b3684f"
+  },
+  {
+    "id": "da-one-paper",
+    "name": "Da One Paper",
+    "author": "NNB (https://github.com/NNBnh)",
+    "variant": "light",
+    "value": "faf0dc c8c8c8 888888 585858 282828 181818 000000 000000 de5d6e ff9470 b3684f 76a85d 64b5a7 5890f8 c173d1 b3684f"
+  },
+  {
+    "id": "da-one-sea",
+    "name": "Da One Sea",
+    "author": "NNB (https://github.com/NNBnh)",
+    "variant": "dark",
+    "value": "22273d 374059 525866 878d96 c8c8c8 ffffff ffffff ffffff fa7883 ffc387 ff9470 98c379 8af5ff 6bb8ff e799ff b3684f"
+  },
+  {
+    "id": "da-one-white",
+    "name": "Da One White",
+    "author": "NNB (https://github.com/NNBnh)",
+    "variant": "light",
+    "value": "ffffff c8c8c8 888888 585858 282828 181818 000000 000000 de5d6e ff9470 b3684f 76a85d 64b5a7 5890f8 c173d1 b3684f"
+  },
+  {
+    "id": "danqing",
+    "name": "DanQing",
+    "author": "Wenhan Zhu (Cosmos) (zhuwenhan950913@gmail.com)",
+    "variant": "dark",
+    "value": "2d302f 434846 5a605d 9da8a3 cad8d2 e0f0eF ecf6f2 fcfefd F9906F B38A61 F0C239 8AB361 30DFF3 B0A4E3 CCA4E3 CA6924"
+  },
+  {
+    "id": "danqing-light",
+    "name": "DanQing Light",
+    "author": "Wenhan Zhu (Cosmos) (zhuwenhan950913@gmail.com)",
+    "variant": "light",
+    "value": "fcfefd ecf6f2 e0f0eF cad8d2 9da8a3 5a605d 434846 2d302f F9906F B38A61 F0C239 8AB361 30DFF3 B0A4E3 CCA4E3 CA6924"
+  },
+  {
+    "id": "darcula",
+    "name": "Darcula",
+    "author": "jetbrains",
+    "variant": "dark",
+    "value": "2b2b2b 323232 323232 606366 a4a3a3 a9b7c6 ffc66d ffffff 4eade5 689757 bbb529 6a8759 629755 9876aa cc7832 808080"
+  },
+  {
+    "id": "darkviolet",
+    "name": "Dark Violet",
+    "author": "ruler501 (https://github.com/ruler501/base16-darkviolet)",
+    "variant": "dark",
+    "value": "000000 231a40 432d59 593380 00ff00 b08ae6 9045e6 a366ff a82ee6 bb66cc f29df2 4595e6 40dfff 4136d9 7e5ce6 a886bf"
+  },
+  {
+    "id": "darktooth",
+    "name": "Darktooth",
+    "author": "Jason Milkins (https://github.com/jasonm23)",
+    "variant": "dark",
+    "value": "1D2021 32302F 504945 665C54 928374 A89984 D5C4A1 FDF4C1 FB543F FE8625 FAC03B 95C085 8BA59B 0D6678 8F4673 A87322"
+  },
+  {
+    "id": "decaf",
+    "name": "Decaf",
+    "author": "Alex Mirrington (https://github.com/alexmirrington)",
+    "variant": "dark",
+    "value": "2d2d2d 393939 515151 777777 b4b7b4 cccccc e0e0e0 ffffff ff7f7b ffbf70 ffd67c beda78 bed6ff 90bee1 efb3f7 ff93b3"
+  },
+  {
+    "id": "deep-oceanic-next",
+    "name": "Deep Oceanic Next",
+    "author": "spearkkk (https://github.com/spearkkk)",
+    "variant": "dark",
+    "value": "001c1f 002931 003640 004852 0093a3 d4e1e8 e0e9ef f2f7f9 d3464d e37552 f3b863 63b784 4fb7ae 568ccf 8b66d6 d0658e"
+  },
+  {
+    "id": "default-dark",
+    "name": "Default Dark",
+    "author": "Chris Kempson (http://chriskempson.com)",
+    "variant": "dark",
+    "value": "181818 282828 383838 585858 b8b8b8 d8d8d8 e8e8e8 f8f8f8 ab4642 dc9656 f7ca88 a1b56c 86c1b9 7cafc2 ba8baf a16946"
+  },
+  {
+    "id": "default-light",
+    "name": "Default Light",
+    "author": "Chris Kempson (http://chriskempson.com)",
+    "variant": "light",
+    "value": "f8f8f8 e8e8e8 d8d8d8 b8b8b8 585858 383838 282828 181818 ab4642 dc9656 f7ca88 a1b56c 86c1b9 7cafc2 ba8baf a16946"
+  },
+  {
+    "id": "digital-rain",
+    "name": "Digital Rain",
+    "author": "Nathan Byrd (https://github.com/cognitivegears)",
+    "variant": "dark",
+    "value": "000000 4A806C 4A8D7E 7C8D7C 919893 00FF00 C4CEC4 D8E2DC C85A46 C86428 A67A50 64C83C 468C78 5482AF 9472B4 B37C5E"
+  },
+  {
+    "id": "dracula",
+    "name": "Dracula",
+    "author": "clach04 (https://github.com/clach04)",
+    "variant": "dark",
+    "value": "282a36 21222c 44475A 6272a4 9ea8c7 f8f8f2 f8f8f2 ffffff ff5555 FFB86C f1fa8c 50fa7b 8be9fd bd93f9 ff79c6 993333"
+  },
+  {
+    "id": "edge-dark",
+    "name": "Edge Dark",
+    "author": "cjayross (https://github.com/cjayross), Tinted Theming (https://github.com/tinted-theming)",
+    "variant": "dark",
+    "value": "262729 313235 3d3f42 4a4c4f 95989d afb2b5 caccce e4e5e6 e77171 eba31a dbb774 a1bf78 5ebaa5 73b3e7 d390e7 5ebaa5"
+  },
+  {
+    "id": "edge-light",
+    "name": "Edge Light",
+    "author": "cjayross (https://github.com/cjayross), Tinted Theming (https://github.com/tinted-theming)",
+    "variant": "light",
+    "value": "fafafa e3e5e8 acb1b9 9197a1 5e646f 474752 3a3a46 2e2e38 db7070 eba31a ebcc1a 7c9f4b 509c93 6587bf b870ce 509c93"
+  },
+  {
+    "id": "eighties",
+    "name": "Eighties",
+    "author": "Chris Kempson (http://chriskempson.com)",
+    "variant": "dark",
+    "value": "2d2d2d 393939 515151 747369 a09f93 d3d0c8 e8e6df f2f0ec f2777a f99157 ffcc66 99cc99 66cccc 6699cc cc99cc d27b53"
+  },
+  {
+    "id": "eldritch",
+    "name": "Eldritch",
+    "author": "https://github.com/eldritch-theme",
+    "variant": "dark",
+    "value": "212337 323449 3b4261 7081d0 a1abe0 ebfafa f0f2f4 ffffff f16c75 f7c67f f1fc79 37f499 04d1f9 39ddfd a48cf2 f265b5"
+  },
+  {
+    "id": "embers",
+    "name": "Embers",
+    "author": "Jannik Siebert (https://github.com/janniks)",
+    "variant": "dark",
+    "value": "16130F 2C2620 433B32 5A5047 8A8075 A39A90 BEB6AE DBD6D1 826D57 828257 6D8257 57826D 576D82 6D5782 82576D 825757"
+  },
+  {
+    "id": "embers-light",
+    "name": "Embers Light",
+    "author": "Jannik Siebert (https://github.com/janniks)",
+    "variant": "light",
+    "value": "dbd6d1 beb6ae a39a90 8a8075 5a5047 433b32 2c2620 16130f 826d57 828257 6d8257 57826d 576d82 6d5782 82576d 825757"
+  },
+  {
+    "id": "equilibrium-dark",
+    "name": "Equilibrium Dark",
+    "author": "Carlo Abelli",
+    "variant": "dark",
+    "value": "0c1118 181c22 22262d 7b776e 949088 afaba2 cac6bd e7e2d9 f04339 df5923 bb8801 7f8b00 00948b 008dd1 6a7fd2 e3488e"
+  },
+  {
+    "id": "equilibrium-gray-dark",
+    "name": "Equilibrium Gray Dark",
+    "author": "Carlo Abelli",
+    "variant": "dark",
+    "value": "111111 1b1b1b 262626 777777 919191 ababab c6c6c6 e2e2e2 f04339 df5923 bb8801 7f8b00 00948b 008dd1 6a7fd2 e3488e"
+  },
+  {
+    "id": "equilibrium-gray-light",
+    "name": "Equilibrium Gray Light",
+    "author": "Carlo Abelli",
+    "variant": "light",
+    "value": "f1f1f1 e2e2e2 d4d4d4 777777 5e5e5e 474747 303030 1b1b1b d02023 bf3e05 9d6f00 637200 007a72 0073b5 4e66b6 c42775"
+  },
+  {
+    "id": "equilibrium-light",
+    "name": "Equilibrium Light",
+    "author": "Carlo Abelli",
+    "variant": "light",
+    "value": "f5f0e7 e7e2d9 d8d4cb 73777f 5a5f66 43474e 2c3138 181c22 d02023 bf3e05 9d6f00 637200 007a72 0073b5 4e66b6 c42775"
+  },
+  {
+    "id": "espresso",
+    "name": "Espresso",
+    "author": "Unknown. Maintained by Alex Mirrington (https://github.com/alexmirrington)",
+    "variant": "dark",
+    "value": "2d2d2d 393939 515151 777777 b4b7b4 cccccc e0e0e0 ffffff d25252 f9a959 ffc66d a5c261 bed6ff 6c99bb d197d9 f97394"
+  },
+  {
+    "id": "eva",
+    "name": "Eva",
+    "author": "kjakapat (https://github.com/kjakapat)",
+    "variant": "dark",
+    "value": "2a3b4d 3d566f 4b6988 55799c 7e90a3 9fa2a6 d6d7d9 ffffff c4676c ff9966 ffff66 66ff66 4b8f77 15f4ee 9c6cd3 bb64a9"
+  },
+  {
+    "id": "eva-dim",
+    "name": "Eva Dim",
+    "author": "kjakapat (https://github.com/kjakapat)",
+    "variant": "dark",
+    "value": "2a3b4d 3d566f 4b6988 55799c 7e90a3 9fa2a6 d6d7d9 ffffff c4676c ff9966 cfd05d 5de561 4b8f77 1ae1dc 9c6cd3 bb64a9"
+  },
+  {
+    "id": "evenok-dark",
+    "name": "Evenok Dark",
+    "author": "Mekeor Melire",
+    "variant": "dark",
+    "value": "000000 202020 303030 505050 b0b0b0 d0d0d0 e0e0e0 ffffff f5708a ee8122 b8a300 54bc5c 00bab3 00aff2 9095ff d47ada"
+  },
+  {
+    "id": "everforest",
+    "name": "Everforest",
+    "author": "Sainnhe Park (https://github.com/sainnhe)",
+    "variant": "dark",
+    "value": "2d353b 343f44 475258 859289 9da9a0 d3c6aa e6e2cc fdf6e3 e67e80 e69875 dbbc7f a7c080 83c092 7fbbb3 d699b6 9da9a0"
+  },
+  {
+    "id": "everforest-dark-hard",
+    "name": "Everforest Dark Hard",
+    "author": "Sainnhe Park (https://github.com/sainnhe)",
+    "variant": "dark",
+    "value": "272e33 2e383c 414b50 859289 9da9a0 d3c6aa edeada fffbef e67e80 e69875 dbbc7f a7c080 83c092 7fbbb3 d699b6 9da9a0"
+  },
+  {
+    "id": "everforest-dark-medium",
+    "name": "Everforest Dark Medium",
+    "author": "Sainnhe Park (https://github.com/sainnhe)",
+    "variant": "dark",
+    "value": "2d353b 343f44 3d484d 475258 7a8478 859289 9da9a0 d3c6aa e67e80 e69875 dbbc7f a7c080 83c092 7fbbb3 d699b6 514045"
+  },
+  {
+    "id": "everforest-dark-soft",
+    "name": "Everforest Dark Soft",
+    "author": "Sainnhe Park (https://github.com/sainnhe)",
+    "variant": "dark",
+    "value": "333c43 3a464c 4d5960 859289 9da9a0 d3c6aa ddd8be f3ead3 e67e80 e69875 dbbc7f a7c080 83c092 7fbbb3 d699b6 9da9a0"
+  },
+  {
+    "id": "everforest-light-hard",
+    "name": "Everforest Light (Hard)",
+    "author": "Márcio Sobel (https://github.com/marciosobel)",
+    "variant": "light",
+    "value": "fffbef f8f5e4 edeada 939f91 829181 5c6a72 414b50 272e33 f85552 f57d26 dfa000 8da101 35a77c 3a94c5 df69ba 829181"
+  },
+  {
+    "id": "everforest-light-medium",
+    "name": "Everforest Light (Medium)",
+    "author": "Márcio Sobel (https://github.com/marciosobel)",
+    "variant": "light",
+    "value": "fdf6e3 f4f0d9 e6e2cc 939f91 829181 5c6a72 475258 2d353b f85552 f57d26 dfa000 8da101 35a77c 3a94c5 df69ba 829181"
+  },
+  {
+    "id": "everforest-light-soft",
+    "name": "Everforest Light (Soft)",
+    "author": "Márcio Sobel (https://github.com/marciosobel)",
+    "variant": "light",
+    "value": "f3ead3 eae4ca ddd8be 939f91 829181 5c6a72 4d5960 333c43 f85552 f57d26 dfa000 8da101 35a77c 3a94c5 df69ba 829181"
+  },
+  {
+    "id": "flat",
+    "name": "Flat",
+    "author": "Chris Kempson (http://chriskempson.com)",
+    "variant": "dark",
+    "value": "2C3E50 34495E 7F8C8D 95A5A6 BDC3C7 e0e0e0 f5f5f5 ECF0F1 E74C3C E67E22 F1C40F 2ECC71 1ABC9C 3498DB 9B59B6 be643c"
+  },
+  {
+    "id": "flexoki-dark",
+    "name": "Flexoki Dark",
+    "author": "Steph Ango (https://github.com/kepano/flexoki)",
+    "variant": "dark",
+    "value": "100F0F 1C1B1A 282726 575653 878580 CECDC3 E6E4D9 FFFCF0 D14D41 DA702C D0A215 879A39 3AA99F 4385BE 8B7EC8 CE5D97"
+  },
+  {
+    "id": "flexoki-light",
+    "name": "Flexoki Light",
+    "author": "Steph Ango (https://github.com/kepano/flexoki)",
+    "variant": "light",
+    "value": "FFFCF0 F2F0E5 E6E4D9 CECDC3 9F9D96 403E3C 282726 100F0F AF3029 BC5215 AD8301 66800B 24837B 205EA6 5E409D A02F6F"
+  },
+  {
+    "id": "framer",
+    "name": "Framer",
+    "author": "Framer (Maintained by Jesse Hoyos)",
+    "variant": "dark",
+    "value": "181818 151515 464646 747474 B9B9B9 D0D0D0 E8E8E8 EEEEEE FD886B FC4769 FECB6E 32CCDC ACDDFD 20BCFC BA8CFC B15F4A"
+  },
+  {
+    "id": "fruit-soda",
+    "name": "Fruit Soda",
+    "author": "jozip",
+    "variant": "light",
+    "value": "f1ecf1 e0dee0 d8d5d5 b5b4b6 979598 515151 474545 2d2c2c fe3e31 fe6d08 f7e203 47f74c 0f9cfd 2931df 611fce b16f40"
+  },
+  {
+    "id": "gigavolt",
+    "name": "Gigavolt",
+    "author": "Aidan Swope (http://github.com/Whillikers)",
+    "variant": "dark",
+    "value": "202126 2d303d 5a576e a1d2e6 cad3ff e9e7e1 eff0f9 f2fbff ff661a 19f988 ffdc2d f2e6a9 fb6acb 40bfff ae94f9 6187ff"
+  },
+  {
+    "id": "github",
+    "name": "Github",
+    "author": "Tinted Theming (https://github.com/tinted-theming)",
+    "variant": "light",
+    "value": "ffffff f6f8fa d1d9e0 818b98 59636e 454c54 25292e 1f2328 cf222e 953800 9a6700 116329 1b7c83 0969da 8250df a40e26"
+  },
+  {
+    "id": "github-dark",
+    "name": "Github Dark",
+    "author": "Tinted Theming (https://github.com/tinted-theming)",
+    "variant": "dark",
+    "value": "0d1117 151b23 2f3742 656c76 9198a1 d1d7e0 f0f6fc ffffff ff7b72 ffa657 d29922 3fb950 39c5cf 58a6ff be8fff ffa198"
+  },
+  {
+    "id": "github-dark-colorblind",
+    "name": "Github Dark Colorblind",
+    "author": "Tinted Theming (https://github.com/tinted-theming)",
+    "variant": "dark",
+    "value": "0d1117 151b23 2f3742 656c76 9198a1 d1d7e0 f0f6fc ffffff f0883e ffa657 d29922 58a6ff 39c5cf 58a6ff be8fff ffa657"
+  },
+  {
+    "id": "github-dark-dimmed",
+    "name": "Github Dark Dimmed",
+    "author": "Tinted Theming (https://github.com/tinted-theming)",
+    "variant": "dark",
+    "value": "0d1117 151b23 2f3742 656c76 9198a1 d1d7e0 f0f6fc cdd9e5 f47067 f69d50 c69026 57ab5a 39c5cf 539bf5 b083f0 ff938a"
+  },
+  {
+    "id": "github-dark-high-contrast",
+    "name": "Github Dark High Contrast",
+    "author": "Tinted Theming (https://github.com/tinted-theming)",
+    "variant": "dark",
+    "value": "0d1117 151b23 2f3742 656c76 9198a1 d1d7e0 f0f6fc ffffff ff9492 ffb757 f0b72f 28d751 39c5cf 71b7ff cb9eff ffb1af"
+  },
+  {
+    "id": "github-light-colorblind",
+    "name": "Github Light Colorblind",
+    "author": "Tinted Theming (https://github.com/tinted-theming)",
+    "variant": "light",
+    "value": "ffffff f6f8fa d1d9e0 818b98 59636e 454c54 25292e 1f2328 bc4c00 953800 9a6700 0550ae 1b7c83 0969da 8250df 953800"
+  },
+  {
+    "id": "github-light-high-contrast",
+    "name": "Github Light High Contrast",
+    "author": "Tinted Theming (https://github.com/tinted-theming)",
+    "variant": "light",
+    "value": "ffffff f6f8fa d1d9e0 818b98 59636e 454c54 25292e 010409 a0111f 702c00 603700 024c1a 1b7c83 0349b4 622cbc 86061d"
+  },
+  {
+    "id": "google-dark",
+    "name": "Google Dark",
+    "author": "Seth Wright (http://sethawright.com)",
+    "variant": "dark",
+    "value": "1d1f21 282a2e 373b41 969896 b4b7b4 c5c8c6 e0e0e0 ffffff CC342B F96A38 FBA922 198844 3971ED 3971ED A36AC7 3971ED"
+  },
+  {
+    "id": "google-light",
+    "name": "Google Light",
+    "author": "Seth Wright (http://sethawright.com)",
+    "variant": "light",
+    "value": "ffffff e0e0e0 c5c8c6 b4b7b4 969896 373b41 282a2e 1d1f21 CC342B F96A38 FBA922 198844 3971ED 3971ED A36AC7 3971ED"
+  },
+  {
+    "id": "gotham",
+    "name": "Gotham",
+    "author": "Andrea Leopardi (arranged by Brett Jones)",
+    "variant": "dark",
+    "value": "0c1014 11151c 091f2e 0a3749 245361 599cab 99d1ce d3ebe9 c23127 d26937 edb443 33859E 2aa889 195466 888ca6 4e5166"
+  },
+  {
+    "id": "grayscale-dark",
+    "name": "Grayscale Dark",
+    "author": "Alexandre Gavioli (https://github.com/Alexx2/)",
+    "variant": "dark",
+    "value": "101010 252525 464646 525252 ababab b9b9b9 e3e3e3 f7f7f7 7c7c7c 999999 a0a0a0 8e8e8e 868686 686868 747474 5e5e5e"
+  },
+  {
+    "id": "grayscale-light",
+    "name": "Grayscale Light",
+    "author": "Alexandre Gavioli (https://github.com/Alexx2/)",
+    "variant": "light",
+    "value": "f7f7f7 e3e3e3 b9b9b9 ababab 525252 464646 252525 101010 7c7c7c 999999 a0a0a0 8e8e8e 868686 686868 747474 5e5e5e"
+  },
+  {
+    "id": "greenscreen",
+    "name": "Green Screen",
+    "author": "Chris Kempson (http://chriskempson.com)",
+    "variant": "dark",
+    "value": "001100 003300 005500 007700 009900 00bb00 00dd00 00ff00 007700 009900 007700 00bb00 005500 009900 00bb00 005500"
+  },
+  {
+    "id": "gruber",
+    "name": "Gruber",
+    "author": "Patel, Nimai <nimai.m.patel@gmail.com>, colors from www.github.com/rexim/gruber-darker-theme",
+    "variant": "dark",
+    "value": "181818 453d41 484848 52494e e4e4ef f4f4ff f5f5f5 e4e4ef f43841 c73c3f ffdd33 73c936 95a99f 96a6c8 9e95c7 cc8c3c"
+  },
+  {
+    "id": "gruvbox-dark-medium-forest",
+    "name": "Gruvbox Dark Medium (Forest)",
+    "author": "Muhammad Talha (muhammadtalha.quant@gmail.com), morhetz (https://github.com/morhetz/gruvbox)",
+    "variant": "dark",
+    "value": "282828 3c3836 504945 665c50 bdae93 d5c4a1 ebdbb2 fbf1c7 fb4934 fe8019 fabd2f b8bb26 5f6c1f b8bb26 96bda2 d65d0e"
+  },
+  {
+    "id": "gruvbox-light",
+    "name": "Gruvbox Light",
+    "author": "Tinted Theming (https://github.com/tinted-theming), morhetz (https://github.com/morhetz/gruvbox)",
+    "variant": "light",
+    "value": "fbf1c7 ebdbb2 d5c4a1 bdae93 7c6f64 3c3836 282828 1d2021 cc241d d65d0e d79921 98971a 689d6a 458588 b16286 9d0006"
+  },
+  {
+    "id": "gruvbox-material-dark-hard",
+    "name": "Gruvbox Material Dark, Hard",
+    "author": "Mayush Kumar (https://github.com/MayushKumar), sainnhe (https://github.com/sainnhe/gruvbox-material-vscode)",
+    "variant": "dark",
+    "value": "202020 2a2827 504945 5a524c bdae93 ddc7a1 ebdbb2 fbf1c7 ea6962 e78a4e d8a657 a9b665 89b482 7daea3 d3869b bd6f3e"
+  },
+  {
+    "id": "gruvbox-material-dark-medium",
+    "name": "Gruvbox Material Dark, Medium",
+    "author": "Mayush Kumar (https://github.com/MayushKumar), sainnhe (https://github.com/sainnhe/gruvbox-material-vscode)",
+    "variant": "dark",
+    "value": "292828 32302f 504945 665c54 bdae93 ddc7a1 ebdbb2 fbf1c7 ea6962 e78a4e d8a657 a9b665 89b482 7daea3 d3869b bd6f3e"
+  },
+  {
+    "id": "gruvbox-material-dark-soft",
+    "name": "Gruvbox Material Dark, Soft",
+    "author": "Mayush Kumar (https://github.com/MayushKumar), sainnhe (https://github.com/sainnhe/gruvbox-material-vscode)",
+    "variant": "dark",
+    "value": "32302f 3c3836 5a524c 7c6f64 bdae93 ddc7a1 ebdbb2 fbf1c7 ea6962 e78a4e d8a657 a9b665 89b482 7daea3 d3869b bd6f3e"
+  },
+  {
+    "id": "gruvbox-material-light-hard",
+    "name": "Gruvbox Material Light, Hard",
+    "author": "Mayush Kumar (https://github.com/MayushKumar), sainnhe (https://github.com/sainnhe/gruvbox-material-vscode)",
+    "variant": "light",
+    "value": "f9f5d7 fbf1c7 e0cfa9 a89984 c9b99a 654735 3c3836 282828 c14a4a c35e0a b47109 6c782e 4c7a5d 45707a 945e80 e78a4e"
+  },
+  {
+    "id": "gruvbox-material-light-medium",
+    "name": "Gruvbox Material Light, Medium",
+    "author": "Mayush Kumar (https://github.com/MayushKumar), sainnhe (https://github.com/sainnhe/gruvbox-material-vscode)",
+    "variant": "light",
+    "value": "fbf1c7 f2e5bc d5c4a1 bdae93 665c54 654735 3c3836 282828 c14a4a c35e0a b47109 6c782e 4c7a5d 45707a 945e80 e78a4e"
+  },
+  {
+    "id": "gruvbox-material-light-soft",
+    "name": "Gruvbox Material Light, Soft",
+    "author": "Mayush Kumar (https://github.com/MayushKumar), sainnhe (https://github.com/sainnhe/gruvbox-material-vscode)",
+    "variant": "light",
+    "value": "f2e5bc ebdbb2 c9b99a a89984 665c54 654735 3c3836 282828 c14a4a c35e0a b47109 6c782e 4c7a5d 45707a 945e80 e78a4e"
+  },
+  {
+    "id": "gruvbox-dark",
+    "name": "Gruvbox dark",
+    "author": "Tinted Theming (https://github.com/tinted-theming), morhetz (https://github.com/morhetz/gruvbox)",
+    "variant": "dark",
+    "value": "282828 3c3836 504945 665c54 928374 ebdbb2 fbf1c7 f9f5d7 cc241d d65d0e d79921 98971a 689d6a 458588 b16286 9d0006"
+  },
+  {
+    "id": "gruvbox-dark-hard",
+    "name": "Gruvbox dark, hard",
+    "author": "Dawid Kurek (dawikur@gmail.com), morhetz (https://github.com/morhetz/gruvbox)",
+    "variant": "dark",
+    "value": "1d2021 3c3836 504945 665c54 bdae93 d5c4a1 ebdbb2 fbf1c7 fb4934 fe8019 fabd2f b8bb26 8ec07c 83a598 d3869b d65d0e"
+  },
+  {
+    "id": "gruvbox-dark-medium",
+    "name": "Gruvbox dark, medium",
+    "author": "Dawid Kurek (dawikur@gmail.com), morhetz (https://github.com/morhetz/gruvbox)",
+    "variant": "dark",
+    "value": "282828 3c3836 504945 665c54 bdae93 d5c4a1 ebdbb2 fbf1c7 fb4934 fe8019 fabd2f b8bb26 8ec07c 83a598 d3869b d65d0e"
+  },
+  {
+    "id": "gruvbox-dark-pale",
+    "name": "Gruvbox dark, pale",
+    "author": "Dawid Kurek (dawikur@gmail.com), morhetz (https://github.com/morhetz/gruvbox)",
+    "variant": "dark",
+    "value": "262626 3a3a3a 4e4e4e 8a8a8a 949494 dab997 d5c4a1 ebdbb2 d75f5f ff8700 ffaf00 afaf00 85ad85 83adad d485ad d65d0e"
+  },
+  {
+    "id": "gruvbox-dark-soft",
+    "name": "Gruvbox dark, soft",
+    "author": "Dawid Kurek (dawikur@gmail.com), morhetz (https://github.com/morhetz/gruvbox)",
+    "variant": "dark",
+    "value": "32302f 3c3836 504945 665c54 bdae93 d5c4a1 ebdbb2 fbf1c7 fb4934 fe8019 fabd2f b8bb26 8ec07c 83a598 d3869b d65d0e"
+  },
+  {
+    "id": "gruvbox-light-hard",
+    "name": "Gruvbox light, hard",
+    "author": "Dawid Kurek (dawikur@gmail.com), morhetz (https://github.com/morhetz/gruvbox)",
+    "variant": "light",
+    "value": "f9f5d7 ebdbb2 d5c4a1 bdae93 665c54 504945 3c3836 282828 9d0006 af3a03 b57614 79740e 427b58 076678 8f3f71 d65d0e"
+  },
+  {
+    "id": "gruvbox-light-medium",
+    "name": "Gruvbox light, medium",
+    "author": "Dawid Kurek (dawikur@gmail.com), morhetz (https://github.com/morhetz/gruvbox)",
+    "variant": "light",
+    "value": "fbf1c7 ebdbb2 d5c4a1 bdae93 665c54 504945 3c3836 282828 9d0006 af3a03 b57614 79740e 427b58 076678 8f3f71 d65d0e"
+  },
+  {
+    "id": "gruvbox-light-soft",
+    "name": "Gruvbox light, soft",
+    "author": "Dawid Kurek (dawikur@gmail.com), morhetz (https://github.com/morhetz/gruvbox)",
+    "variant": "light",
+    "value": "f2e5bc ebdbb2 d5c4a1 bdae93 665c54 504945 3c3836 282828 9d0006 af3a03 b57614 79740e 427b58 076678 8f3f71 d65d0e"
+  },
+  {
+    "id": "hardcore",
+    "name": "Hardcore",
+    "author": "Chris Caller",
+    "variant": "dark",
+    "value": "212121 303030 353535 4A4A4A 707070 cdcdcd e5e5e5 ffffff f92672 fd971f e6db74 a6e22e 708387 66d9ef 9e6ffe e8b882"
+  },
+  {
+    "id": "hardhacker",
+    "name": "Hardhacker",
+    "author": "fe2-Nyxar, based on the https://github.com/hardhackerlabs",
+    "variant": "dark",
+    "value": "211e2a 2c2737 3f3951 6e6780 8a829e e4dee9 f2e8f0 ffffff e965a5 f4b870 ebde76 b1f2a7 b3f4f3 95a6f4 ff79c6 bd93f9"
+  },
+  {
+    "id": "harmonic16-dark",
+    "name": "Harmonic16 Dark",
+    "author": "Jannik Siebert (https://github.com/janniks)",
+    "variant": "dark",
+    "value": "0b1c2c 223b54 405c79 627e99 aabcce cbd6e2 e5ebf1 f7f9fb bf8b56 bfbf56 8bbf56 56bf8b 568bbf 8b56bf bf568b bf5656"
+  },
+  {
+    "id": "harmonic16-light",
+    "name": "Harmonic16 Light",
+    "author": "Jannik Siebert (https://github.com/janniks)",
+    "variant": "light",
+    "value": "f7f9fb e5ebf1 cbd6e2 aabcce 627e99 405c79 223b54 0b1c2c bf8b56 bfbf56 8bbf56 56bf8b 568bbf 8b56bf bf568b bf5656"
+  },
+  {
+    "id": "heetch",
+    "name": "Heetch Dark",
+    "author": "Geoffrey Teale (tealeg@gmail.com)",
+    "variant": "dark",
+    "value": "190134 392551 5A496E 7B6D8B 9C92A8 BDB6C5 DEDAE2 FEFFFF 27D9D5 5BA2B6 8F6C97 C33678 F80059 BD0152 82034C 470546"
+  },
+  {
+    "id": "heetch-light",
+    "name": "Heetch Light",
+    "author": "Geoffrey Teale (tealeg@gmail.com), Tinted Theming (https://github.com/tinted-theming)",
+    "variant": "light",
+    "value": "feffff dedae2 bdb6c5 9c92a8 7b6d8b 5a496e 392551 190134 f80059 bd0152 bd9701 5bb66a 47f9f5 5ba2b6 8f6c97 58425d"
+  },
+  {
+    "id": "helios",
+    "name": "Helios",
+    "author": "Alex Meyer (https://github.com/reyemxela)",
+    "variant": "dark",
+    "value": "1d2021 383c3e 53585b 6f7579 cdcdcd d5d5d5 dddddd e5e5e5 d72638 eb8413 f19d1a 88b92d 1ba595 1e8bac be4264 c85e0d"
+  },
+  {
+    "id": "helsinki",
+    "name": "Helsinki",
+    "author": "xscriptor (https://github.com/xscriptor)",
+    "variant": "light",
+    "value": "f8fafe edeef1 e4e5e7 b0a999 8d8a82 544d40 3b362d 000000 1faa9e 268da6 2e70ad 733d9a bd4c3d b55a0f 3e9d21 1b6374"
+  },
+  {
+    "id": "hopscotch",
+    "name": "Hopscotch",
+    "author": "Jan T. Sott",
+    "variant": "dark",
+    "value": "322931 433b42 5c545b 797379 989498 b9b5b8 d5d3d5 ffffff dd464c fd8b19 fdcc59 8fc13e 149b93 1290bf c85e7c b33508"
+  },
+  {
+    "id": "horizon-dark",
+    "name": "Horizon Dark",
+    "author": "Michaël Ball (http://github.com/michael-ball/)",
+    "variant": "dark",
+    "value": "1C1E26 232530 2E303E 6F6F70 9DA0A2 CBCED0 DCDFE4 E3E6EE E93C58 E58D7D EFB993 EFAF8E 24A8B4 DF5273 B072D1 E4A382"
+  },
+  {
+    "id": "horizon-light",
+    "name": "Horizon Light",
+    "author": "Michaël Ball (http://github.com/michael-ball/)",
+    "variant": "light",
+    "value": "FDF0ED FADAD1 F9CBBE BDB3B1 948C8A 403C3D 302C2D 201C1D F7939B F6661E FBE0D9 94E1B0 DC3318 DA103F 1D8991 E58C92"
+  },
+  {
+    "id": "horizon-terminal-dark",
+    "name": "Horizon Terminal Dark",
+    "author": "Michaël Ball (http://github.com/michael-ball/)",
+    "variant": "dark",
+    "value": "1C1E26 232530 2E303E 6F6F70 9DA0A2 CBCED0 DCDFE4 E3E6EE E95678 FAB795 FAC29A 29D398 59E1E3 26BBD9 EE64AC F09383"
+  },
+  {
+    "id": "horizon-terminal-light",
+    "name": "Horizon Terminal Light",
+    "author": "Michaël Ball (http://github.com/michael-ball/)",
+    "variant": "light",
+    "value": "FDF0ED FADAD1 F9CBBE BDB3B1 948C8A 403C3D 302C2D 201C1D E95678 F9CEC3 FADAD1 29D398 59E1E3 26BBD9 EE64AC F9CBBE"
+  },
+  {
+    "id": "humanoid-dark",
+    "name": "Humanoid dark",
+    "author": "Thomas (tasmo) Friese",
+    "variant": "dark",
+    "value": "232629 333b3d 484e54 60615d c0c0bd f8f8f2 fcfcf6 fcfcfc f11235 ff9505 ffb627 02d849 0dd9d6 00a6fb f15ee3 b27701"
+  },
+  {
+    "id": "humanoid-light",
+    "name": "Humanoid light",
+    "author": "Thomas (tasmo) Friese",
+    "variant": "light",
+    "value": "f8f8f2 efefe9 deded8 c0c0bd 60615d 232629 2f3337 070708 b0151a ff3d00 ffb627 388e3c 008e8e 0082c9 700f98 b27701"
+  },
+  {
+    "id": "irblack",
+    "name": "IR Black",
+    "author": "Timothée Poisot (http://timotheepoisot.fr)",
+    "variant": "dark",
+    "value": "000000 242422 484844 6c6c66 918f88 b5b3aa d9d7cc fdfbee ff6c60 e9c062 ffffb6 a8ff60 c6c5fe 96cbfe ff73fd b18a3d"
+  },
+  {
+    "id": "icy",
+    "name": "Icy Dark",
+    "author": "icyphox (https://icyphox.ga)",
+    "variant": "dark",
+    "value": "021012 031619 041f23 052e34 064048 095b67 0c7c8c 109cb0 16c1d9 b3ebf2 80deea 4dd0e1 26c6da 00bcd4 00acc1 0097a7"
+  },
+  {
+    "id": "isotope",
+    "name": "Isotope",
+    "author": "Jan T. Sott",
+    "variant": "dark",
+    "value": "000000 404040 606060 808080 c0c0c0 d0d0d0 e0e0e0 ffffff ff0000 ff9900 ff0099 33ff00 00ffff 0066ff cc00ff 3300ff"
+  },
+  {
+    "id": "jabuti",
+    "name": "Jabuti",
+    "author": "https://github.com/notusknot",
+    "variant": "dark",
+    "value": "292A37 343545 3c3e51 45475d 50526b c0cbe3 d9e0ee ffffff ec6a88 efb993 e1c697 3FDAA4 ff7eb6 3FC6DE be95ff 8b8da9"
+  },
+  {
+    "id": "jellybeans",
+    "name": "Jellybeans",
+    "author": "FredHappyface (https://github.com/fredHappyface), converted to Base16 by https://github.com/nonetrix",
+    "variant": "dark",
+    "value": "121212 929292 bdbdbd c5c5c5 cdcdcd d5d5d5 dedede ffffff ffa1a1 ffba7b ffdca0 bddeab 1ab2a8 b1d8f6 fbdaff 713939"
+  },
+  {
+    "id": "kanagawa",
+    "name": "Kanagawa",
+    "author": "Tommaso Laurenzi (https://github.com/rebelot)",
+    "variant": "dark",
+    "value": "1F1F28 16161D 223249 54546D 727169 DCD7BA C8C093 717C7C C34043 FFA066 C0A36E 76946A 6A9589 7E9CD8 957FB8 D27E99"
+  },
+  {
+    "id": "kanagawa-dragon",
+    "name": "Kanagawa Dragon",
+    "author": "Stefan Weigl-Bosker (https://github.com/sweiglbosker), Tommaso Laurenzi (https://github.com/rebelot/kanagawa.nvim)",
+    "variant": "dark",
+    "value": "181616 282727 393836 625e5a 737c73 c5c9c5 c8c093 c5c9c5 c4746e b6927b c4b28a 8a9a7b 8ea4a2 8ba4b0 a292a3 b98d7b"
+  },
+  {
+    "id": "katy",
+    "name": "Katy",
+    "author": "George Essig (https://github.com/gessig)",
+    "variant": "dark",
+    "value": "292d3e 444267 5c598b 676e95 8796b0 959dcb 959dcb ffffff 6e98e1 f78c6c e0a557 78c06e 83b7e5 82aaff c792ea ff5370"
+  },
+  {
+    "id": "kimber",
+    "name": "Kimber",
+    "author": "Mishka Nguyen (https://github.com/akhsiM)",
+    "variant": "dark",
+    "value": "222222 313131 555D55 644646 5A5A5A DEDEE7 C3C3B4 FFFFE6 C88C8C 476C88 D8B56D 99C899 78B4B4 537C9C 86CACD 704F4F"
+  },
+  {
+    "id": "kissa-latte",
+    "name": "Kissa Latte",
+    "author": "rwendell (https://github.com/rwendell/kissa)",
+    "variant": "light",
+    "value": "F5F4F0 E8E7E3 D5D2CB 91887D 746C62 1F1C16 6E6459 FEFCFA 9E3E3E 8F5D22 7D6820 387050 287070 3468A8 6438A0 943A68"
+  },
+  {
+    "id": "kissa-macchiato",
+    "name": "Kissa Macchiato",
+    "author": "rwendell (https://github.com/rwendell/kissa)",
+    "variant": "dark",
+    "value": "1F1C16 35322D 47443F B8A48C D4C4A8 FAF0E6 E8D5B7 FEF4E4 E87777 DA9050 EAC67A 8CB870 6AB8B0 7FA8D4 B094CC CC88AA"
+  },
+  {
+    "id": "lahabana",
+    "name": "Lahabana",
+    "author": "xscriptor (https://github.com/xscriptor)",
+    "variant": "dark",
+    "value": "19191a 29282a 343335 76747a 939098 f7f1ff f9f4ff f7f1ff fc618d f0b095 e5ff9d 7bd88f 5ad4e6 fd9353 948ae3 a57b6a"
+  },
+  {
+    "id": "lavense",
+    "name": "Lavense",
+    "author": "Madeline Hashcube <hashcube.dev>",
+    "variant": "dark",
+    "value": "4c143e 5b1f4b 6a2b58 773764 834570 bca3b2 c4b4be cdc4c9 f49ab6 f3a286 deb250 80d16e 54d1bc a3b7f3 d0a4f0 ec9ad1"
+  },
+  {
+    "id": "lichen-chartreuse-dark",
+    "name": "Lichen Chartreuse Dark",
+    "author": "Aaron Colichia (https://aaron.colichia.org/)",
+    "variant": "dark",
+    "value": "151613 1c1e1a 3e5123 899282 a0a598 e0e5da ecefe7 fcfcfa e28b82 d5ad73 b2d084 83bda5 9cc6c9 78adc4 bfa6d4 d2a0b2"
+  },
+  {
+    "id": "lichen-chartreuse-light",
+    "name": "Lichen Chartreuse Light",
+    "author": "Aaron Colichia (https://aaron.colichia.org/)",
+    "variant": "light",
+    "value": "f5f7f2 ecefe7 cfe4ae 687161 4e5149 2d302b 232420 151613 a34740 8b5d27 506b29 2f7462 356569 356e8a 6e5689 8a4f67"
+  },
+  {
+    "id": "linux-vt",
+    "name": "Linux VT",
+    "author": "j-c-m (https://github.com/j-c-m/)",
+    "variant": "dark",
+    "value": "000000 333333 444444 555555 888888 AAAAAA CCCCCC FFFFFF AA0000 FF5555 FFFF55 00AA00 00AAAA 5555FF FF55FF AA5500"
+  },
+  {
+    "id": "london",
+    "name": "London",
+    "author": "xscriptor (https://github.com/xscriptor)",
+    "variant": "light",
+    "value": "ffffff f1f1f1 e7e7e7 333333 7a7a7a 333333 242424 aaaaaa 333333 444444 555555 444444 888888 666666 777777 303030"
+  },
+  {
+    "id": "tube",
+    "name": "London Tube",
+    "author": "Jan T. Sott",
+    "variant": "dark",
+    "value": "231f20 1c3f95 5a5758 737171 959ca1 d9d8d8 e7e7e8 ffffff ee2e24 f386a1 ffd204 00853e 85cebc 009ddc 98005d b06110"
+  },
+  {
+    "id": "macintosh",
+    "name": "Macintosh",
+    "author": "Rebecca Bettencourt (http://www.kreativekorp.com)",
+    "variant": "dark",
+    "value": "000000 404040 404040 808080 808080 c0c0c0 c0c0c0 ffffff dd0907 ff6403 fbf305 1fb714 02abea 0000d3 4700a5 90713a"
+  },
+  {
+    "id": "madrid",
+    "name": "Madrid",
+    "author": "xscriptor (https://github.com/xscriptor)",
+    "variant": "light",
+    "value": "fafafa eaeaea dfdfdf 4d4d4d 686868 1a1a1a 121212 1a1a1a 990026 923217 8a6408 007a28 007a9e 007a9e 4d2699 662310"
+  },
+  {
+    "id": "marrakesh",
+    "name": "Marrakesh",
+    "author": "Alexandre Gavioli (http://github.com/Alexx2/)",
+    "variant": "dark",
+    "value": "201602 302e00 5f5b17 6c6823 86813b 948e48 ccc37a faf0a5 c35359 b36144 a88339 18974e 75a738 477ca1 8868b3 b3588e"
+  },
+  {
+    "id": "materia",
+    "name": "Materia",
+    "author": "Defman21",
+    "variant": "dark",
+    "value": "263238 2C393F 37474F 707880 C9CCD3 CDD3DE D5DBE5 FFFFFF EC5F67 EA9560 FFCC00 8BD649 80CBC4 89DDFF 82AAFF EC5F67"
+  },
+  {
+    "id": "material",
+    "name": "Material",
+    "author": "Nate Peterson",
+    "variant": "dark",
+    "value": "263238 2E3C43 314549 546E7A B2CCD6 EEFFFF EEFFFF FFFFFF F07178 F78C6C FFCB6B C3E88D 89DDFF 82AAFF C792EA FF5370"
+  },
+  {
+    "id": "material-darker",
+    "name": "Material Darker",
+    "author": "Nate Peterson",
+    "variant": "dark",
+    "value": "212121 303030 353535 4A4A4A B2CCD6 EEFFFF EEFFFF FFFFFF F07178 F78C6C FFCB6B C3E88D 89DDFF 82AAFF C792EA FF5370"
+  },
+  {
+    "id": "material-lighter",
+    "name": "Material Lighter",
+    "author": "Nate Peterson",
+    "variant": "light",
+    "value": "FAFAFA E7EAEC CCEAE7 CCD7DA 8796B0 80CBC4 43A39A 000000 FF5370 F76D47 FFB62C 91B859 39ADB5 6182B8 7C4DFF E53935"
+  },
+  {
+    "id": "material-palenight",
+    "name": "Material Palenight",
+    "author": "Nate Peterson",
+    "variant": "dark",
+    "value": "292D3E 444267 32374D 676E95 8796B0 959DCB 959DCB FFFFFF F07178 F78C6C FFCB6B C3E88D 89DDFF 82AAFF C792EA FF5370"
+  },
+  {
+    "id": "material-vivid",
+    "name": "Material Vivid",
+    "author": "joshyrobot",
+    "variant": "dark",
+    "value": "202124 27292c 323639 44464d 676c71 80868b 9e9e9e ffffff f44336 ff9800 ffeb3b 00e676 00bcd4 2196f3 673ab7 8d6e63"
+  },
+  {
+    "id": "measured-dark",
+    "name": "Measured Dark",
+    "author": "Measured (https://measured.co)",
+    "variant": "dark",
+    "value": "00211f 003a38 005453 ababab c3c3c3 dcdcdc efefef f5f5f5 ce7e8e dca37c bfac4e 56c16f 62c0be 88b0da b39be0 d89aba"
+  },
+  {
+    "id": "measured-light",
+    "name": "Measured Light",
+    "author": "Measured (https://measured.co)",
+    "variant": "light",
+    "value": "fdf9f5 f9f5f1 ffeada 5a5a5a 404040 292929 181818 000000 ac1f35 ad5601 645a00 0c680c 01716f 0158ad 6645c2 a81a66"
+  },
+  {
+    "id": "mellow-purple",
+    "name": "Mellow Purple",
+    "author": "gidsi",
+    "variant": "dark",
+    "value": "1e0528 1A092D 331354 320f55 873582 ffeeff ffeeff f8c0ff 00d9e9 aa00a3 955ae7 05cb0d b900b1 550068 8991bb 4d6fff"
+  },
+  {
+    "id": "mexico-light",
+    "name": "Mexico Light",
+    "author": "Sheldon Johnson",
+    "variant": "light",
+    "value": "f8f8f8 e8e8e8 d8d8d8 b8b8b8 585858 383838 282828 181818 ab4642 dc9656 f79a0e 538947 4b8093 7cafc2 96609e a16946"
+  },
+  {
+    "id": "mezcal",
+    "name": "Mezcal",
+    "author": "Teshre",
+    "variant": "dark",
+    "value": "13110E 221F14 36301E 6E6450 A79E8C E0D8C8 E9E1CF F2EAD6 DA6E54 D9A441 D9A441 A8B84A 6FC8AE 8AA6C0 C28AA8 4E462C"
+  },
+  {
+    "id": "miami",
+    "name": "Miami",
+    "author": "xscriptor (https://github.com/xscriptor)",
+    "variant": "dark",
+    "value": "000000 111112 1e1d1f 69676c 88858c f7f1ff f9f4ff f7f1ff ff4c8b ff926c ffd84c 7fffd4 47cfff 00ffa8 d36cff a65f46"
+  },
+  {
+    "id": "mocha",
+    "name": "Mocha",
+    "author": "Chris Kempson (http://chriskempson.com)",
+    "variant": "dark",
+    "value": "3B3228 534636 645240 7e705a b8afad d0c8c6 e9e1dd f5eeeb cb6077 d28b71 f4bc87 beb55b 7bbda4 8ab3b5 a89bb9 bb9584"
+  },
+  {
+    "id": "monokai",
+    "name": "Monokai",
+    "author": "Wimer Hazenberg (http://www.monokai.nl)",
+    "variant": "dark",
+    "value": "272822 383830 49483e 75715e a59f85 f8f8f2 f5f4f1 f9f8f5 f92672 fd971f f4bf75 a6e22e a1efe4 66d9ef ae81ff cc6633"
+  },
+  {
+    "id": "moonlight",
+    "name": "Moonlight",
+    "author": "Jeremy Swinarton (https://github.com/jswinarton)",
+    "variant": "dark",
+    "value": "212337 403c64 596399 748cd6 a1abe0 a3ace1 b4a4f4 ef43fa ff5370 f67f81 ffc777 2df4c0 04d1f9 40ffff b994f1 ecb2f0"
+  },
+  {
+    "id": "mountain",
+    "name": "Mountain",
+    "author": "gnsfujiwara (https://github.com/gnsfujiwara)",
+    "variant": "dark",
+    "value": "0f0f0f 191919 262626 393939 4c4c4c cacaca e7e7e7 f0f0f0 ac8a8c ceb188 aca98a 8aac8b 8aabac 8f8aac ac8aac ac8a8c"
+  },
+  {
+    "id": "nebula",
+    "name": "Nebula",
+    "author": "Gabriel Fontes (https://github.com/Misterio77)",
+    "variant": "dark",
+    "value": "22273b 414f60 5a8380 6e6f72 87888b a4a6a9 c7c9cd 8dbdaa 777abc 94929e 4f9062 6562a8 226f68 4d6bb6 716cae 8c70a7"
+  },
+  {
+    "id": "neovim-dark",
+    "name": "Neovim Dark",
+    "author": "https://github.com/neovim/neovim/blob/master/src/nvim/highlight_group.c",
+    "variant": "dark",
+    "value": "14161b 07080d 4f5258 9b9ea4 c4c6cd e0e2ea eef1f8 eef1f8 ffc0b9 ffa500 fce094 b3f6c0 8cf8f7 a6dbff ffcaff cd853f"
+  },
+  {
+    "id": "neovim-light",
+    "name": "Neovim Light",
+    "author": "https://github.com/neovim/neovim/blob/master/src/nvim/highlight_group.c",
+    "variant": "light",
+    "value": "e0e2ea eef1f8 9b9ea4 4f5258 2c2e33 14161b 07080d 07080d 590008 8b4513 6b5300 005523 007373 004c73 470045 a52a2a"
+  },
+  {
+    "id": "noche",
+    "name": "Noche",
+    "author": "Teshre",
+    "variant": "dark",
+    "value": "0C0E16 181C2C 232A40 5A6178 939BB2 CBD4EC D9E0F3 E6ECFA E2727E 82A6E0 D8C062 7CC596 6DD8D0 7AA0E8 B79AE0 3A4260"
+  },
+  {
+    "id": "nord",
+    "name": "Nord",
+    "author": "arcticicestudio",
+    "variant": "dark",
+    "value": "2E3440 3B4252 434C5E 4C566A D8DEE9 E5E9F0 ECEFF4 8FBCBB BF616A D08770 EBCB8B A3BE8C 88C0D0 81A1C1 B48EAD 5E81AC"
+  },
+  {
+    "id": "nord-light",
+    "name": "Nord Light",
+    "author": "threddast, based on fuxialexander's doom-nord-light-theme (Doom Emacs)",
+    "variant": "light",
+    "value": "e5e9f0 c2d0e7 b8c5db aebacf 60728c 2e3440 3b4252 29838d 99324b ac4426 9a7500 4f894c 398eac 3b6ea8 97365b 5272af"
+  },
+  {
+    "id": "nova",
+    "name": "Nova",
+    "author": "George Essig (https://github.com/gessig), Trevor D. Miller (https://trevordmiller.com)",
+    "variant": "dark",
+    "value": "3C4C55 556873 6A7D89 899BA6 899BA6 C5D4DD 899BA6 556873 83AFE5 7FC1CA A8CE93 7FC1CA F2C38F 83AFE5 9A93E1 F2C38F"
+  },
+  {
+    "id": "ocean",
+    "name": "Ocean",
+    "author": "Chris Kempson (http://chriskempson.com)",
+    "variant": "dark",
+    "value": "2b303b 343d46 4f5b66 65737e a7adba c0c5ce dfe1e8 eff1f5 bf616a d08770 ebcb8b a3be8c 96b5b4 8fa1b3 b48ead ab7967"
+  },
+  {
+    "id": "oceanicnext",
+    "name": "OceanicNext",
+    "author": "https://github.com/voronianski/oceanic-next-color-scheme",
+    "variant": "dark",
+    "value": "1B2B34 343D46 4F5B66 65737E A7ADBA C0C5CE CDD3DE D8DEE9 EC5f67 F99157 FAC863 99C794 5FB3B3 6699CC C594C5 AB7967"
+  },
+  {
+    "id": "ocote",
+    "name": "Ocote",
+    "author": "Teshre",
+    "variant": "dark",
+    "value": "14100C 211B13 3A2E1C 6B6253 A99F8D E7DCC6 F1E9D9 FAF6EC E8635A E8843A E8B43A 7DC97A 6DD8C8 82A6E0 C58AE0 4A3E2C"
+  },
+  {
+    "id": "one-light",
+    "name": "One Light",
+    "author": "Daniel Pfeifer (http://github.com/purpleKarrot)",
+    "variant": "light",
+    "value": "fafafa f0f0f1 e5e5e6 a0a1a7 696c77 383a42 202227 090a0b ca1243 d75f00 c18401 50a14f 0184bc 4078f2 a626a4 986801"
+  },
+  {
+    "id": "onedark",
+    "name": "OneDark",
+    "author": "Lalit Magant (http://github.com/tilal6991)",
+    "variant": "dark",
+    "value": "282c34 353b45 3e4451 545862 565c64 abb2bf b6bdca c8ccd4 e06c75 d19a66 e5c07b 98c379 56b6c2 61afef c678dd be5046"
+  },
+  {
+    "id": "onedark-dark",
+    "name": "OneDark Dark",
+    "author": "olimorris (https://github.com/olimorris)",
+    "variant": "dark",
+    "value": "000000 1c1f24 2c313a 434852 565c64 abb2bf b6bdca c8ccd4 ef596f d19a66 e5c07b 89ca78 2bbac5 61afef d55fde be5046"
+  },
+  {
+    "id": "oslo",
+    "name": "Oslo",
+    "author": "xscriptor (https://github.com/xscriptor)",
+    "variant": "dark",
+    "value": "3f4451 474c59 4c515e 6c727f 7a808e abb2bf bcc1cc ffffff e05561 d8725a d18f52 8cc265 42b3c2 4aa5f0 c162de a26257"
+  },
+  {
+    "id": "outrun-dark",
+    "name": "Outrun Dark",
+    "author": "Hugo Delahousse (http://github.com/hugodelahousse/)",
+    "variant": "dark",
+    "value": "00002A 20204A 30305A 50507A B0B0DA D0D0FA E0E0FF F5F5FF FF4242 FC8D28 F3E877 59F176 0EF0F0 66B0FF F10596 F003EF"
+  },
+  {
+    "id": "oxocarbon-dark",
+    "name": "Oxocarbon Dark",
+    "author": "shaunsingh/IBM, Tinted Theming (https://github.com/tinted-theming)",
+    "variant": "dark",
+    "value": "161616 262626 393939 525252 dde1e6 f2f4f8 ffffff 08bdba ee5396 ff7eb6 ff6f00 42be65 3ddbd9 33b1ff be95ff 82cfff"
+  },
+  {
+    "id": "oxocarbon-light",
+    "name": "Oxocarbon Light",
+    "author": "shaunsingh/IBM, Tinted Theming (https://github.com/tinted-theming)",
+    "variant": "light",
+    "value": "f2f4f8 dde1e6 bec6cf a1acba 68788d 525f70 3d4652 272d35 ff7eb6 ee5396 ff6f00 42be65 673ab7 0f62fe be95ff 803800"
+  },
+  {
+    "id": "papel",
+    "name": "Papel",
+    "author": "Teshre",
+    "variant": "light",
+    "value": "F5EFE2 8E8576 E0D0AC 9A8C76 6A5D4B 3A2E20 958B7C EFE8D8 C0392B C25C1F A8761A 5E7A28 2A8A7A 2C6CA0 9B4D8E 6E6353"
+  },
+  {
+    "id": "papercolor-dark",
+    "name": "PaperColor Dark",
+    "author": "Jon Leopard (http://github.com/jonleopard), Tinted Theming (https://github.com/tinted-theming), based on PaperColor Theme (https://github.com/NLKNguyen/papercolor-theme)",
+    "variant": "dark",
+    "value": "1c1c1c 363636 424242 585858 808080 9e9e9e b8b8b8 d0d0d0 ff5faf d7af5f ffaf00 5faf5f 00afaf 5fafd7 af87d7 af005f"
+  },
+  {
+    "id": "papercolor-light",
+    "name": "PaperColor Light",
+    "author": "Jon Leopard (http://github.com/jonleopard), Tinted Theming (https://github.com/tinted-theming), based on PaperColor Theme (https://github.com/NLKNguyen/papercolor-theme)",
+    "variant": "light",
+    "value": "eeeeee c4c4c4 9e9e9e 858585 6b6b6b 5e5e5e 525252 444444 d70000 d75f00 d75f00 008700 0087af 005f87 8700af af0000"
+  },
+  {
+    "id": "paraiso",
+    "name": "Paraiso",
+    "author": "Jan T. Sott",
+    "variant": "dark",
+    "value": "2f1e2e 41323f 4f424c 776e71 8d8687 a39e9b b9b6b0 e7e9db ef6155 f99b15 fec418 48b685 5bc4bf 06b6ef 815ba4 e96ba8"
+  },
+  {
+    "id": "paris",
+    "name": "Paris",
+    "author": "xscriptor (https://github.com/xscriptor)",
+    "variant": "dark",
+    "value": "1a0a30 291a3e 352649 c4bdff 9489a2 f7f1ff f9f4ff f7f1ff fc618d fca37a fce566 7bd88f a3f3ff a3f3ff c4bdff ad6d60"
+  },
+  {
+    "id": "pasque",
+    "name": "Pasque",
+    "author": "Gabriel Fontes (https://github.com/Misterio77)",
+    "variant": "dark",
+    "value": "271C3A 100323 3E2D5C 5D5766 BEBCBF DEDCDF EDEAEF BBAADD A92258 918889 804ead C6914B 7263AA 8E7DC6 953B9D 59325C"
+  },
+  {
+    "id": "pastelon-de-amarillos",
+    "name": "Pastelón de Amarillos",
+    "author": "Richard Martinez (https://sonofmartinus.com)",
+    "variant": "light",
+    "value": "fff4d6 f2d083 d69b45 80616b 684653 432c3b 2f1c2e 1c0f20 bd3548 ad570f 946400 167451 007270 1e5da8 8d3f89 7c3528"
+  },
+  {
+    "id": "pastelon-de-amarillos-dark",
+    "name": "Pastelón de Amarillos Dark",
+    "author": "Richard Martinez (https://sonofmartinus.com)",
+    "variant": "dark",
+    "value": "180d18 2a1424 432031 a0747c c39a89 ffe0a3 ffebc5 fff7e6 ff646a f99a32 ffc84a 3ccb83 35c4b6 5a9fe6 d978cf e2764a"
+  },
+  {
+    "id": "penumbra-dark",
+    "name": "Penumbra Dark",
+    "author": "Neal McKee (https://github.com/nealmckee/penumbra)",
+    "variant": "dark",
+    "value": "2C2E31 383A3D 484A4D 5E6063 777879 8B8B8B B4B1AD EFE8DD BA616A B3763E 948A1D 4F9158 008986 0081B4 7176AE 9C67A1"
+  },
+  {
+    "id": "penumbra-dark-contrast-plus",
+    "name": "Penumbra Dark Contrast Plus",
+    "author": "Neal McKee (https://github.com/nealmckee/penumbra)",
+    "variant": "dark",
+    "value": "1D2024 292B30 404246 5B5D62 7F7F81 999999 BAB8B4 EFE8DD CD6B76 C58145 A39720 58A061 009894 008FC6 7D82C0 AC72B2"
+  },
+  {
+    "id": "penumbra-dark-contrast-plus-plus",
+    "name": "Penumbra Dark Contrast Plus Plus",
+    "author": "Neal McKee (https://github.com/nealmckee/penumbra)",
+    "variant": "dark",
+    "value": "101317 1B1E23 393C42 575B62 88898B A9A9A9 C2C0BD EEE8DD E17782 D88F4C B4A724 62B06C 00A8A4 009EDB 8A90D4 BE7FC4"
+  },
+  {
+    "id": "penumbra-light",
+    "name": "Penumbra Light",
+    "author": "Neal McKee (https://github.com/nealmckee/penumbra)",
+    "variant": "light",
+    "value": "EFE8DD DFD9D0 D1CCC5 B4B1AD A19F9D 8B8B8B 5E6063 2C2E31 BB626B B4763E 958A1C 509259 008A87 0082B5 7177B0 9D68A2"
+  },
+  {
+    "id": "phd",
+    "name": "PhD",
+    "author": "Hennig Hasemann (http://leetless.de/vim.html)",
+    "variant": "dark",
+    "value": "061229 2a3448 4d5666 717885 9a99a3 b8bbc2 dbdde0 ffffff d07346 f0a000 fbd461 99bf52 72b9bf 5299bf 9989cc b08060"
+  },
+  {
+    "id": "pico",
+    "name": "Pico",
+    "author": "PICO-8 (http://www.lexaloffle.com/pico-8.php)",
+    "variant": "dark",
+    "value": "000000 1d2b53 7e2553 008751 ab5236 5f574f c2c3c7 fff1e8 ff004d ffa300 fff024 00e756 29adff 83769c ff77a8 ffccaa"
+  },
+  {
+    "id": "pop",
+    "name": "Pop",
+    "author": "Chris Kempson (http://chriskempson.com)",
+    "variant": "dark",
+    "value": "000000 202020 303030 505050 b0b0b0 d0d0d0 e0e0e0 ffffff eb008a f29333 f8ca12 37b349 00aabb 0e5a94 b31e8d 7a2d00"
+  },
+  {
+    "id": "porple",
+    "name": "Porple",
+    "author": "Niek den Breeje (https://github.com/AuditeMarlow)",
+    "variant": "dark",
+    "value": "292c36 333344 474160 65568a b8b8b8 d8d8d8 e8e8e8 f8f8f8 f84547 d28e5d efa16b 95c76f 64878f 8485ce b74989 986841"
+  },
+  {
+    "id": "praha",
+    "name": "Praha",
+    "author": "xscriptor (https://github.com/xscriptor)",
+    "variant": "dark",
+    "value": "1a1a1a 2a2a2a 353535 6272a4 989898 ffffff ffffff ffffff ff5555 ff9c7c ffe4a3 b8e6a0 8be9fd bd93f9 ff9aa2 af6e5a"
+  },
+  {
+    "id": "precious-dark-eleven",
+    "name": "Precious Dark Eleven",
+    "author": "4lex4 <4lex49@zoho.com>",
+    "variant": "dark",
+    "value": "1c1e20 292b2d 37393a 858585 a8a8a7 b8b7b6 b8b7b6 b8b7b6 ff8782 ea9755 d0a543 95b658 42bda7 68b0ee b799fe f382d8"
+  },
+  {
+    "id": "precious-dark-fifteen",
+    "name": "Precious Dark Fifteen",
+    "author": "4lex4 <4lex49@zoho.com>",
+    "variant": "dark",
+    "value": "23262b 303337 3e4044 898989 abaaa8 bab9b6 bab9b6 bab9b6 ff8782 e99857 cfa546 95b659 42bda7 66b0ef b799ff f382d8"
+  },
+  {
+    "id": "precious-light-warm",
+    "name": "Precious Light Warm",
+    "author": "4lex4 <4lex49@zoho.com>",
+    "variant": "light",
+    "value": "fff5e5 ece4d6 d9d3c8 7f8080 5d6065 4e5359 4e5359 4e5359 b14745 a25600 876500 557300 0e7767 246da5 7a50c6 a83f92"
+  },
+  {
+    "id": "precious-light-white",
+    "name": "Precious Light White",
+    "author": "4lex4 <4lex49@zoho.com>",
+    "variant": "light",
+    "value": "ffffff ededed dbdbdb 848484 636363 555555 555555 555555 af4947 a0570d 876500 557301 087767 186daa 7b4ecb a93e93"
+  },
+  {
+    "id": "primer-dark",
+    "name": "Primer Dark",
+    "author": "Jimmy Lin",
+    "variant": "dark",
+    "value": "010409 21262d 30363d 484f58 8b949e b1bac4 c9d1d9 f0f6fc ff7b72 f0883e d29922 3fb950 a5d6ff 58a6ff f778ba bd561d"
+  },
+  {
+    "id": "primer-dark-dimmed",
+    "name": "Primer Dark Dimmed",
+    "author": "Jimmy Lin",
+    "variant": "dark",
+    "value": "1c2128 373e47 444c56 545d68 768390 909dab adbac7 cdd9e5 f47067 e0823d c69026 57ab5a 96d0ff 539bf5 e275ad ae5622"
+  },
+  {
+    "id": "primer-light",
+    "name": "Primer Light",
+    "author": "Jimmy Lin",
+    "variant": "light",
+    "value": "fafbfc e1e4e8 d1d5da 959da5 444d56 2f363d 24292e 1b1f23 d73a49 f66a0a ffd33d 28a745 79b8ff 0366d6 ea4aaa a04100"
+  },
+  {
+    "id": "purpledream",
+    "name": "Purpledream",
+    "author": "malet",
+    "variant": "dark",
+    "value": "100510 302030 403040 605060 bbb0bb ddd0dd eee0ee fff0ff FF1D0D CCAE14 F000A0 14CC64 0075B0 00A0F0 B000D0 6A2A3C"
+  },
+  {
+    "id": "qualia",
+    "name": "Qualia",
+    "author": "isaacwhanson",
+    "variant": "dark",
+    "value": "101010 454545 454545 454545 808080 C0C0C0 C0C0C0 454545 EFA6A2 A3B8EF E6A3DC 80C990 C8C874 50CACD E0AF85 808080"
+  },
+  {
+    "id": "railscasts",
+    "name": "Railscasts",
+    "author": "Ryan Bates (http://railscasts.com)",
+    "variant": "dark",
+    "value": "2b2b2b 272935 3a4055 5a647e d4cfc9 e6e1dc f4f1ed f9f7f3 da4939 cc7833 ffc66d a5c261 519f50 6d9cbe b6b3eb bc9458"
+  },
+  {
+    "id": "rebecca",
+    "name": "Rebecca",
+    "author": "Victor Borja (http://github.com/vic) based on Rebecca Theme (http://github.com/vic/rebecca-theme)",
+    "variant": "dark",
+    "value": "292a44 663399 383a62 666699 a0a0c5 f1eff8 ccccff 53495d a0a0c5 efe4a1 ae81ff 6dfedf 8eaee0 2de0a7 7aa5ff ff79c6"
+  },
+  {
+    "id": "rose-pine",
+    "name": "Rosé Pine",
+    "author": "Emilia Dunfelt <edun@dunfelt.se>",
+    "variant": "dark",
+    "value": "191724 1f1d2e 26233a 6e6a86 908caa e0def4 e0def4 524f67 eb6f92 f6c177 ebbcba 31748f 9ccfd8 c4a7e7 f6c177 524f67"
+  },
+  {
+    "id": "rose-pine-dawn",
+    "name": "Rosé Pine Dawn",
+    "author": "Emilia Dunfelt <edun@dunfelt.se>",
+    "variant": "light",
+    "value": "faf4ed fffaf3 f2e9de 9893a5 797593 575279 575279 cecacd b4637a ea9d34 d7827e 286983 56949f 907aa9 ea9d34 cecacd"
+  },
+  {
+    "id": "rose-pine-moon",
+    "name": "Rosé Pine Moon",
+    "author": "Emilia Dunfelt <edun@dunfelt.se>",
+    "variant": "dark",
+    "value": "232136 2a273f 393552 6e6a86 908caa e0def4 e0def4 56526e eb6f92 f6c177 ea9a97 3e8fb0 9ccfd8 c4a7e7 f6c177 56526e"
+  },
+  {
+    "id": "saga",
+    "name": "SAGA",
+    "author": "https://github.com/SAGAtheme/SAGA",
+    "variant": "dark",
+    "value": "05080a 0a1014 0f181e 141f27 192630 dce2f7 f8eae7 ccd3fe ffd4e9 fbcbae fbebc8 f7ddff c5edc1 c9fff7 dcc3f9 f6dddd"
+  },
+  {
+    "id": "sagelight",
+    "name": "Sagelight",
+    "author": "Carter Veldhuizen",
+    "variant": "light",
+    "value": "f8f8f8 e8e8e8 d8d8d8 b8b8b8 585858 383838 282828 181818 fa8480 ffaa61 ffdc61 a0d2c8 a2d6f5 a0a7d2 c8a0d2 d2b2a0"
+  },
+  {
+    "id": "sakura",
+    "name": "Sakura",
+    "author": "Misterio77 (http://github.com/Misterio77)",
+    "variant": "light",
+    "value": "feedf3 f8e2e7 e0ccd1 755f64 665055 564448 42383a 33292b df2d52 f6661e c29461 2e916d 1d8991 006e93 5e2180 ba0d35"
+  },
+  {
+    "id": "sandcastle",
+    "name": "Sandcastle",
+    "author": "George Essig (https://github.com/gessig)",
+    "variant": "dark",
+    "value": "282c34 2c323b 3e4451 665c54 928374 a89984 d5c4a1 fdf4c1 83a598 a07e3b a07e3b 528b8b 83a598 83a598 d75f5f a87322"
+  },
+  {
+    "id": "sequoia-monochrome-dark",
+    "name": "Sequoia Monochrome Dark",
+    "author": "Micheal Andreuzza (https://michaelandreuzza.com/)",
+    "variant": "dark",
+    "value": "0f1014 111216 111216 43444d 575861 868690 868690 0f1014 999eb2 999eb2 d3d5de 626983 b6bac8 7c829d d3d5de 626983"
+  },
+  {
+    "id": "sequoia-monochrome-light",
+    "name": "Sequoia Monochrome Light",
+    "author": "Micheal Andreuzza (https://michaelandreuzza.com/)",
+    "variant": "light",
+    "value": "edeef2 e2e3e8 e2e3e8 9da2ad 42434e 282930 282930 0f1014 525666 525666 50535e 2e3038 454752 5f6370 50535e 2e3038"
+  },
+  {
+    "id": "sequoia-moonlight-dark",
+    "name": "Sequoia Moonlight Dark",
+    "author": "Micheal Andreuzza (https://michaelandreuzza.com/)",
+    "variant": "dark",
+    "value": "0f1014 111216 111216 43444d 575861 868690 868690 0f1014 f58ee0 f58ee0 9898a6 8eb6f5 ffbb88 c58fff 9898a6 8eb6f5"
+  },
+  {
+    "id": "sequoia-moonlight-light",
+    "name": "Sequoia Moonlight Light",
+    "author": "Micheal Andreuzza (https://michaelandreuzza.com/)",
+    "variant": "light",
+    "value": "edeef2 e2e3e8 e2e3e8 565760 42434e 282930 282930 0f1014 c94da8 c94da8 6a6a78 4a85d4 d9884a 9a5fd9 6a6a78 4a85d4"
+  },
+  {
+    "id": "sequoia-retro-dark",
+    "name": "Sequoia Retro Dark",
+    "author": "Micheal Andreuzza (https://michaelandreuzza.com/)",
+    "variant": "dark",
+    "value": "0f1014 111216 111216 43444d 575861 868690 868690 0f1014 829fa7 829fa7 da674b 648f68 a27e57 5c87a4 da674b 648f68"
+  },
+  {
+    "id": "sequoia-retro-light",
+    "name": "Sequoia Retro Light",
+    "author": "Micheal Andreuzza (https://michaelandreuzza.com/)",
+    "variant": "light",
+    "value": "edeef2 e2e3e8 e2e3e8 565760 42434e 282930 282930 0f1014 5f7982 5f7982 bf5238 4a704e 8a6539 456a82 bf5238 4a704e"
+  },
+  {
+    "id": "serendipity-midnight",
+    "name": "Serendipity Midnight",
+    "author": "Micheal Andreuzza (https://michaelandreuzza.com/)",
+    "variant": "dark",
+    "value": "151726 1c1e2d 1c1e2d 6b6d7c 8d8f9e dee0ef dee0ef 151726 ee8679 ee8679 a78bfa 5ba2d0 f8d2c9 94b8ff a78bfa 5ba2d0"
+  },
+  {
+    "id": "serendipity-morning",
+    "name": "Serendipity Morning",
+    "author": "Micheal Andreuzza (https://michaelandreuzza.com/)",
+    "variant": "light",
+    "value": "f6f7fb eaebee eaebee 6d7296 505575 3f4363 3f4363 f6f7fb c25a4d c25a4d 785fd0 2f7aab e58678 6288d8 785fd0 2f7aab"
+  },
+  {
+    "id": "serendipity-sunset",
+    "name": "Serendipity Sunset",
+    "author": "Micheal Andreuzza (https://michaelandreuzza.com/)",
+    "variant": "dark",
+    "value": "202231 272938 272938 8d8f9e 6b6d7c dee0ef dee0ef 202231 d1918f d1918f a392dc 709bbd d6b4b4 a0b6e8 a392dc 709bbd"
+  },
+  {
+    "id": "seti",
+    "name": "Seti UI",
+    "author": "",
+    "variant": "dark",
+    "value": "151718 282a2b 3B758C 41535B 43a5d5 d6d6d6 eeeeee ffffff Cd3f45 db7b55 e6cd69 9fca56 55dbbe 55b5db a074c4 8a553f"
+  },
+  {
+    "id": "shadesmear-dark",
+    "name": "ShadeSmear Dark",
+    "author": "Kyle Giammarco (http://kyle.giammar.co)",
+    "variant": "dark",
+    "value": "232323 1C1C1C 4E4E4E C0C0C0 E4E4E4 DBDBDB E4E4E4 1C1C1C CC5450 A64270 307878 71983B C57D42 376388 D7AB54 6D6D6D"
+  },
+  {
+    "id": "shadesmear-light",
+    "name": "ShadeSmear Light",
+    "author": "Kyle Giammarco (http://kyle.giammar.co)",
+    "variant": "light",
+    "value": "DBDBDB E4E4E4 C0C0C0 4E4E4E 1C1C1C 232323 1C1C1C E4E4E4 CC5450 A64270 307878 71983B C57D42 376388 D7AB54 6D6D6D"
+  },
+  {
+    "id": "shades-of-purple",
+    "name": "Shades of Purple",
+    "author": "Iolar Demartini Junior (http://github.com/demartini), based on Shades of Purple Theme (https://github.com/ahmadawais/shades-of-purple-vscode)",
+    "variant": "dark",
+    "value": "1e1e3f 43d426 f1d000 808080 6871ff c7c7c7 ff77ff ffffff d90429 f92a1c ffe700 3ad900 00c5c7 6943ff ff2c70 79e8fb"
+  },
+  {
+    "id": "shapeshifter",
+    "name": "Shapeshifter",
+    "author": "Tyler Benziger (http://tybenz.com)",
+    "variant": "light",
+    "value": "f9f9f9 e0e0e0 ababab 555555 343434 102015 040404 000000 e92f2f e09448 dddd13 0ed839 23edda 3b48e3 f996e2 69542d"
+  },
+  {
+    "id": "silk-dark",
+    "name": "Silk Dark",
+    "author": "Gabriel Fontes (https://github.com/Misterio77)",
+    "variant": "dark",
+    "value": "0e3c46 1D494E 2A5054 587073 9DC8CD C7DBDD CBF2F7 D2FAFF fb6953 fcab74 fce380 73d8ad 3fb2b9 46bddd 756b8a 9b647b"
+  },
+  {
+    "id": "silk-light",
+    "name": "Silk Light",
+    "author": "Gabriel Fontes (https://github.com/Misterio77)",
+    "variant": "light",
+    "value": "E9F1EF CCD4D3 90B7B6 5C787B 4B5B5F 385156 0e3c46 D2FAFF CF432E D27F46 CFAD25 6CA38C 329CA2 39AAC9 6E6582 865369"
+  },
+  {
+    "id": "snazzy",
+    "name": "Snazzy",
+    "author": "Chawye Hsu (https://github.com/chawyehsu), based on Hyper Snazzy Theme (https://github.com/sindresorhus/hyper-snazzy)",
+    "variant": "dark",
+    "value": "282a36 34353e 43454f 78787e a5a5a9 e2e4e5 eff0eb f1f1f0 ff5c57 ff9f43 f3f99d 5af78e 9aedfe 57c7ff ff6ac1 b2643c"
+  },
+  {
+    "id": "soft-server",
+    "name": "Soft Server",
+    "author": "FredHappyface (https://github.com/fredHappyface)",
+    "variant": "dark",
+    "value": "211e2a 2c2737 3f3951 6e6780 8a829e e4dee9 f2e8f0 ffffff e965a5 f4b870 ebde76 b1f2a7 b3f4f3 95a6f4 ff79c6 bd93f9"
+  },
+  {
+    "id": "solarflare",
+    "name": "Solar Flare",
+    "author": "Chuck Harmston (https://chuck.harmston.ch)",
+    "variant": "dark",
+    "value": "18262F 222E38 586875 667581 85939E A6AFB8 E8E9ED F5F7FA EF5253 E66B2B E4B51C 7CC844 52CBB0 33B5E1 A363D5 D73C9A"
+  },
+  {
+    "id": "solarflare-light",
+    "name": "Solar Flare Light",
+    "author": "Chuck Harmston (https://chuck.harmston.ch)",
+    "variant": "light",
+    "value": "F5F7FA E8E9ED A6AFB8 85939E 667581 586875 222E38 18262F EF5253 E66B2B E4B51C 7CC844 52CBB0 33B5E1 A363D5 D73C9A"
+  },
+  {
+    "id": "solarized-dark",
+    "name": "Solarized Dark",
+    "author": "Ethan Schoonover (modified by aramisgithub)",
+    "variant": "dark",
+    "value": "002b36 073642 586e75 657b83 839496 93a1a1 eee8d5 fdf6e3 dc322f cb4b16 b58900 859900 2aa198 268bd2 6c71c4 d33682"
+  },
+  {
+    "id": "solarized-light",
+    "name": "Solarized Light",
+    "author": "Ethan Schoonover (modified by aramisgithub)",
+    "variant": "light",
+    "value": "fdf6e3 eee8d5 93a1a1 839496 657b83 586e75 073642 002b36 dc322f cb4b16 b58900 859900 2aa198 268bd2 6c71c4 d33682"
+  },
+  {
+    "id": "spaceduck",
+    "name": "Spaceduck",
+    "author": "Guillermo Rodriguez (https://github.com/pineapplegiant), packaged by Gabriel Fontes (https://github.com/Misterio77)",
+    "variant": "dark",
+    "value": "16172d 1b1c36 30365F 686f9a 818596 ecf0c1 c1c3cc ffffff e33400 e39400 f2ce00 5ccc96 00a3cc 7a5ccc b3a1e6 ce6f8f"
+  },
+  {
+    "id": "spacemacs",
+    "name": "Spacemacs",
+    "author": "Nasser Alshammari (https://github.com/nashamri/spacemacs-theme)",
+    "variant": "dark",
+    "value": "1f2022 282828 444155 585858 b8b8b8 a3a3a3 e8e8e8 f8f8f8 f2241f ffa500 b1951d 67b11d 2d9574 4f97d7 a31db1 b03060"
+  },
+  {
+    "id": "sparky",
+    "name": "Sparky",
+    "author": "Leila Sother (https://github.com/mixcoac)",
+    "variant": "dark",
+    "value": "072B31 00313C 003C46 003B49 00778B F4F5F0 F5F5F1 FFFFFF FF585D FF8F1C FBDD40 78D64B 2DCCD3 4698CB D59ED7 9B704D"
+  },
+  {
+    "id": "stella",
+    "name": "Stella",
+    "author": "Shrimpram",
+    "variant": "dark",
+    "value": "2B213C 362B48 4D4160 655978 7F7192 998BAD B4A5C8 EBDCFF C79987 8865C6 C7C691 ACC79B 9BC7BF A5AAD4 C594FF C7AB87"
+  },
+  {
+    "id": "still-alive",
+    "name": "Still Alive",
+    "author": "Derrick McKee (derrick.mckee@gmail.com), Tinted Theming (https://github.com/tinted-theming)",
+    "variant": "light",
+    "value": "f0f0f0 d6d6d6 bdbdbd a3a3a3 605758 4c383b 331f21 140c0d d80000 f0d848 fff018 30a860 36d3ff 365eff 9036ff 140c0d"
+  },
+  {
+    "id": "stranger-theme-dimension-x",
+    "name": "Stranger Theme Dimension X",
+    "author": "Stranger Theme (https://github.com/stranger-theme/stranger-theme)",
+    "variant": "dark",
+    "value": "1e1a1a 322e2e 523535 9a7c7c b8a5a5 e8d5d5 f4e1e1 ffffff ff6b6b ff6b6b d19a66 8fae7e 7fb5b0 c678dd ff55aa d74343"
+  },
+  {
+    "id": "stranger-theme-hawkins",
+    "name": "Stranger Theme Hawkins",
+    "author": "Stranger Theme (https://github.com/stranger-theme/stranger-theme)",
+    "variant": "dark",
+    "value": "2c2218 40362c 4d4339 9e8766 b8ac98 e8dcc8 f4e8d4 ffffff bf616a d08770 ebcb8b a3be8c 88c0d0 81a1c1 b48ead a85f48"
+  },
+  {
+    "id": "stranger-theme-starcourt",
+    "name": "Stranger Theme Starcourt",
+    "author": "Stranger Theme (https://github.com/stranger-theme/stranger-theme)",
+    "variant": "dark",
+    "value": "1a1a2e 2e2e42 3d3d66 8c77c3 bababa eaeaea f6f6f6 ffffff ff6b6b ffb347 ffd700 00fa9a 00ced1 ba55d3 ff1493 d78b1f"
+  },
+  {
+    "id": "stranger-theme-the-lab",
+    "name": "Stranger Theme The Lab",
+    "author": "Stranger Theme (https://github.com/stranger-theme/stranger-theme)",
+    "variant": "dark",
+    "value": "1a1d26 2e313a 3c3f48 73879c b0b5bc e0e5ec ecf1f8 ffffff ff4136 ff851b ffdc00 2ecc40 39cccc 7fdbff b10dc9 d75d00"
+  },
+  {
+    "id": "stranger-theme-tigers",
+    "name": "Stranger Theme Tigers",
+    "author": "Stranger Theme (https://github.com/stranger-theme/stranger-theme)",
+    "variant": "dark",
+    "value": "181e18 2c322c 38463a 758975 c5c5c5 f5f5f5 ffffff ffffff cc6666 de935f f0c674 b5bd68 8abeb7 81a2be b294bb b66b37"
+  },
+  {
+    "id": "stranger-theme-upside-down",
+    "name": "Stranger Theme Upside Down",
+    "author": "Stranger Theme (https://github.com/stranger-theme/stranger-theme)",
+    "variant": "dark",
+    "value": "0d1117 21252b 2a3c4a 7a8495 c8c8c2 f8f8f2 fffffe ffffff e06c75 d19a66 e5c07b 98c379 56b6c2 61afef c678dd a9723e"
+  },
+  {
+    "id": "summerfruit-dark",
+    "name": "Summerfruit Dark",
+    "author": "Christopher Corley (http://christop.club/)",
+    "variant": "dark",
+    "value": "151515 202020 303030 505050 B0B0B0 D0D0D0 E0E0E0 FFFFFF FF0086 FD8900 ABA800 00C918 1FAAAA 3777E6 AD00A1 CC6633"
+  },
+  {
+    "id": "summerfruit-light",
+    "name": "Summerfruit Light",
+    "author": "Christopher Corley (http://christop.club/)",
+    "variant": "light",
+    "value": "FFFFFF E0E0E0 D0D0D0 B0B0B0 000000 101010 151515 202020 FF0086 FD8900 ABA800 00C918 1FAAAA 3777E6 AD00A1 CC6633"
+  },
+  {
+    "id": "swamp-dark",
+    "name": "Swamp Dark",
+    "author": "Masroof Maindak (https://github.com/masroof-maindak)",
+    "variant": "dark",
+    "value": "242015 3A3124 4D3F32 5F4E41 B8A58C D2C3A4 EBE0BB F1E9D0 DB930D EBE0BB A82D56 7A7653 DB930D C1666B 91506C 61A0A8"
+  },
+  {
+    "id": "swamp-light",
+    "name": "Swamp Light",
+    "author": "Masroof Maindak (https://github.com/masroof-maindak)",
+    "variant": "light",
+    "value": "F1E3D1 DDCEBC C9B9A7 B5A492 A0907D 64513E 786653 8C7B68 D09700 64513E 993333 908D6A d09700 BF7979 9E5581 75858C"
+  },
+  {
+    "id": "synth-midnight-dark",
+    "name": "Synth Midnight Terminal Dark",
+    "author": "Michaël Ball (http://github.com/michael-ball/)",
+    "variant": "dark",
+    "value": "050608 1a1b1c 28292a 474849 a3a5a6 c1c3c4 cfd1d2 dddfe0 b53b50 ea770d c9d364 06ea61 42fff9 03aeff ea5ce2 cd6320"
+  },
+  {
+    "id": "synth-midnight-light",
+    "name": "Synth Midnight Terminal Light",
+    "author": "Michaël Ball (http://github.com/michael-ball/)",
+    "variant": "light",
+    "value": "dddfe0 cfd1d2 c1c3c4 a3a5a6 474849 28292a 1a1b1c 050608 b53b50 ea770d c9d364 06ea61 42fff9 03aeff ea5ce2 cd6320"
+  },
+  {
+    "id": "tango",
+    "name": "Tango",
+    "author": "@Schnouki, based on the Tango Desktop Project",
+    "variant": "dark",
+    "value": "2e3436 8ae234 fce94f 555753 729fcf d3d7cf ad7fa8 eeeeec cc0000 ef2929 c4a000 4e9a06 06989a 3465a4 75507b 34e2e2"
+  },
+  {
+    "id": "terracotta",
+    "name": "Terracotta",
+    "author": "Alexander Rossell Hayes (https://github.com/rossellhayes)",
+    "variant": "light",
+    "value": "efeae8 dfd6d1 d0c1bb c0aca4 59453d 473731 352a25 241c19 a75045 bd6942 ce943e 7a894a 847f9e 625574 8d5968 b07158"
+  },
+  {
+    "id": "terracotta-dark",
+    "name": "Terracotta Dark",
+    "author": "Alexander Rossell Hayes (https://github.com/rossellhayes)",
+    "variant": "dark",
+    "value": "241d1a 362b27 473933 594740 a78e84 b8a59d cabbb5 dcd2ce f6998f ffa888 ffc37a b6c68a c0bcdb b0a4c3 d8a2b0 f1ae97"
+  },
+  {
+    "id": "tinta",
+    "name": "Tinta",
+    "author": "Teshre",
+    "variant": "dark",
+    "value": "101012 202023 2C2C30 62626A 9D9C9D D8D6D0 E3E1DB EEECE6 D0726A E8843A C8B86A 9AA890 80B8B4 8A9AB0 B0A0B8 4A4A50"
+  },
+  {
+    "id": "tokio",
+    "name": "Tokio",
+    "author": "xscriptor (https://github.com/xscriptor)",
+    "variant": "dark",
+    "value": "1c1c1d 2b2b2d 363638 78757c 949199 f7f1ff f9f4ff f7f1ff fc618d fca37a fce566 7bd88f 5ad4e6 fd9353 948ae3 ae7459"
+  },
+  {
+    "id": "tokyo-city-dark",
+    "name": "Tokyo City Dark",
+    "author": "Michaël Ball",
+    "variant": "dark",
+    "value": "171D23 1D252C 28323A 526270 B7C5D3 D8E2EC F6F6F8 FBFBFD F7768E FF9E64 B7C5D3 9ECE6A 89DDFF 7AA2F7 BB9AF7 BB9AF7"
+  },
+  {
+    "id": "tokyo-city-light",
+    "name": "Tokyo City Light",
+    "author": "Michaël Ball",
+    "variant": "light",
+    "value": "FBFBFD F6F6F8 EDEFF6 9699A3 4c505e 343B59 1D252C 171D23 8C4351 965027 4C505E 485E30 4C505E 34548a 5A4A78 5A4A78"
+  },
+  {
+    "id": "tokyo-city-terminal-dark",
+    "name": "Tokyo City Terminal Dark",
+    "author": "Michaël Ball",
+    "variant": "dark",
+    "value": "171D23 1D252C 28323A 526270 B7C5D3 D8E2EC F6F6F8 FBFBFD D95468 FF9E64 EBBF83 8BD49C 70E1E8 539AFC B62D65 DD9D82"
+  },
+  {
+    "id": "tokyo-city-terminal-light",
+    "name": "Tokyo City Terminal Light",
+    "author": "Michaël Ball",
+    "variant": "light",
+    "value": "FBFBFD F6F6F8 D8E2EC B7C5D3 526270 28323A 1D252C 171D23 8C4351 965027 8f5E15 33635C 0F4B6E 34548A 5A4A78 7E5140"
+  },
+  {
+    "id": "tokyo-night-dark",
+    "name": "Tokyo Night Dark",
+    "author": "Michaël Ball",
+    "variant": "dark",
+    "value": "1A1B26 16161E 2F3549 444B6A 787C99 A9B1D6 CBCCD1 D5D6DB C0CAF5 A9B1D6 0DB9D7 9ECE6A B4F9F8 2AC3DE BB9AF7 F7768E"
+  },
+  {
+    "id": "tokyo-night-light",
+    "name": "Tokyo Night Light",
+    "author": "Michaël Ball",
+    "variant": "light",
+    "value": "D5D6DB CBCCD1 DFE0E5 9699A3 4C505E 343B59 1A1B26 1A1B26 343B58 965027 166775 485E30 3E6968 34548A 5A4A78 8C4351"
+  },
+  {
+    "id": "tokyo-night-moon",
+    "name": "Tokyo Night Moon",
+    "author": "Ólafur Bjarki Bogason",
+    "variant": "dark",
+    "value": "222436 1e2030 2d3f76 3b4261 636da6 828bb8 aeb4d1 c8d3f5 ff757f ffc777 ffdf77 c3e88d 86e1fc 82aaff fca7ea c53b53"
+  },
+  {
+    "id": "tokyo-night-storm",
+    "name": "Tokyo Night Storm",
+    "author": "Michaël Ball",
+    "variant": "dark",
+    "value": "24283B 16161E 343A52 444B6A 787C99 A9B1D6 CBCCD1 D5D6DB C0CAF5 A9B1D6 0DB9D7 9ECE6A B4F9F8 2AC3DE BB9AF7 F7768E"
+  },
+  {
+    "id": "tokyo-night-terminal-dark",
+    "name": "Tokyo Night Terminal Dark",
+    "author": "Michaël Ball",
+    "variant": "dark",
+    "value": "16161E 1A1B26 2F3549 444B6A 787C99 787C99 CBCCD1 D5D6DB F7768E FF9E64 E0AF68 41A6B5 7DCFFF 7AA2F7 BB9AF7 D18616"
+  },
+  {
+    "id": "tokyo-night-terminal-light",
+    "name": "Tokyo Night Terminal Light",
+    "author": "Michaël Ball",
+    "variant": "light",
+    "value": "D5D6DB CBCCD1 DFE0E5 9699A3 4C505E 4C505E 1A1B26 1A1B26 8C4351 965027 8F5E15 33635C 0F4B6E 34548A 5A4A78 655259"
+  },
+  {
+    "id": "tokyo-night-terminal-storm",
+    "name": "Tokyo Night Terminal Storm",
+    "author": "Michaël Ball",
+    "variant": "dark",
+    "value": "24283B 1A1B26 343A52 444B6A 787C99 787C99 CBCCD1 D5D6DB F7768E FF9E64 E0AF68 41A6B5 7DCFFF 7AA2F7 BB9AF7 D18616"
+  },
+  {
+    "id": "tokyodark",
+    "name": "Tokyodark",
+    "author": "Jamy Golden (https://github.com/JamyGolden), Based on Tokyodark.nvim (https://github.com/tiagovla/tokyodark.nvim)",
+    "variant": "dark",
+    "value": "11121d 212234 212234 353945 4a5057 a0a8cd abb2bf bcc2dc ee6d85 f6955b d7a65f 95c561 9fbbf3 7199ee a485dd 773440"
+  },
+  {
+    "id": "tokyodark-terminal",
+    "name": "Tokyodark Terminal",
+    "author": "Tiagovla (https://github.com/tiagovla/)",
+    "variant": "dark",
+    "value": "11121d 1A1B2A 212234 282c34 4a5057 a0a8cd a0a8cd a0a8cd ee6d85 f6955b d7a65f 95c561 38a89d 7199ee a485dd 773440"
+  },
+  {
+    "id": "tomorrow",
+    "name": "Tomorrow",
+    "author": "Chris Kempson (http://chriskempson.com)",
+    "variant": "light",
+    "value": "ffffff e0e0e0 c5c8c6 b4b7b4 969896 373b41 282a2e 1d1f21 c82829 f5871f eab700 718c00 3e999f 4271ae 8959a8 a3685a"
+  },
+  {
+    "id": "tomorrow-night",
+    "name": "Tomorrow Night",
+    "author": "Chris Kempson (http://chriskempson.com)",
+    "variant": "dark",
+    "value": "1d1f21 282a2e 373b41 969896 b4b7b4 c5c8c6 e0e0e0 ffffff cc6666 de935f f0c674 b5bd68 8abeb7 81a2be b294bb a3685a"
+  },
+  {
+    "id": "tomorrow-night-eighties",
+    "name": "Tomorrow Night Eighties",
+    "author": "Chris Kempson (http://chriskempson.com)",
+    "variant": "dark",
+    "value": "2d2d2d 393939 515151 999999 b4b7b4 cccccc e0e0e0 ffffff f2777a f99157 ffcc66 99cc99 66cccc 6699cc cc99cc a3685a"
+  },
+  {
+    "id": "twilight",
+    "name": "Twilight",
+    "author": "David Hart (https://github.com/hartbit)",
+    "variant": "dark",
+    "value": "1e1e1e 323537 464b50 5f5a60 838184 a7a7a7 c3c3c3 ffffff cf6a4c cda869 f9ee98 8f9d6a afc4db 7587a6 9b859d 9b703f"
+  },
+  {
+    "id": "unikitty-dark",
+    "name": "Unikitty Dark",
+    "author": "Josh W Lewis (@joshwlewis)",
+    "variant": "dark",
+    "value": "2e2a31 4a464d 666369 838085 9f9da2 bcbabe d8d7da f5f4f7 d8137f d65407 dc8a0e 17ad98 149bda 796af5 bb60ea c720ca"
+  },
+  {
+    "id": "unikitty-light",
+    "name": "Unikitty Light",
+    "author": "Josh W Lewis (@joshwlewis)",
+    "variant": "light",
+    "value": "ffffff e1e1e2 c4c3c5 a7a5a8 89878b 6c696e 4f4b51 322d34 d8137f d65407 dc8a0e 17ad98 149bda 775dff aa17e6 e013d0"
+  },
+  {
+    "id": "unikitty-reversible",
+    "name": "Unikitty Reversible",
+    "author": "Josh W Lewis (@joshwlewis)",
+    "variant": "dark",
+    "value": "2e2a31 4b484e 69666b 878589 a5a3a6 c3c2c4 e1e0e1 ffffff d8137f d65407 dc8a0e 17ad98 149bda 7864fa b33ce8 d41acd"
+  },
+  {
+    "id": "uwunicorn",
+    "name": "UwUnicorn",
+    "author": "Fernando Marques (https://github.com/RakkiUwU) and Gabriel Fontes (https://github.com/Misterio77)",
+    "variant": "dark",
+    "value": "241b26 2f2a3f 46354a 6c3cb2 7e5f83 eed5d9 d9c2c6 e4ccd0 877bb6 de5b44 a84a73 c965bf 9c5fce 6a9eb5 78a38f a3a079"
+  },
+  {
+    "id": "valua",
+    "name": "Valua",
+    "author": "Nonetrix (https://github.com/nonetrix)",
+    "variant": "dark",
+    "value": "131f1f 213132 273d3c 3e5c53 6d9877 98c1a3 a5cbb9 aacbcb d7586e e6b466 dfe754 59d678 76dbd2 4ed2d2 a874e0 c05a8f"
+  },
+  {
+    "id": "vesper",
+    "name": "Vesper",
+    "author": "FormalSnake (https://github.com/formalsnake)",
+    "variant": "dark",
+    "value": "101010 232323 222222 333333 999999 b7b7b7 c1c1c1 d5d5d5 de6e6e dab083 ffc799 5f8787 60a592 8eaaaa d69094 876c4f"
+  },
+  {
+    "id": "windows-10",
+    "name": "Windows 10",
+    "author": "Fergus Collins (https://github.com/ferguscollins)",
+    "variant": "dark",
+    "value": "0c0c0c 2f2f2f 535353 767676 b9b9b9 cccccc dfdfdf f2f2f2 e74856 c19c00 f9f1a5 16c60c 61d6d6 3b78ff b4009e 13a10e"
+  },
+  {
+    "id": "windows-10-light",
+    "name": "Windows 10 Light",
+    "author": "Fergus Collins (https://github.com/ferguscollins)",
+    "variant": "light",
+    "value": "f2f2f2 e5e5e5 d9d9d9 cccccc ababab 767676 414141 0c0c0c c50f1f f9f1a5 c19c00 13a10e 3a96dd 0037da 881798 16c60c"
+  },
+  {
+    "id": "windows-95",
+    "name": "Windows 95",
+    "author": "Fergus Collins (https://github.com/ferguscollins)",
+    "variant": "dark",
+    "value": "000000 1C1C1C 383838 545454 7e7e7e a8a8a8 d2d2d2 fcfcfc fc5454 a85400 fcfc54 54fc54 54fcfc 5454fc fc54fc 00a800"
+  },
+  {
+    "id": "windows-95-light",
+    "name": "Windows 95 Light",
+    "author": "Fergus Collins (https://github.com/ferguscollins)",
+    "variant": "light",
+    "value": "fcfcfc e0e0e0 c4c4c4 a8a8a8 7e7e7e 545454 2a2a2a 000000 a80000 fcfc54 a85400 00a800 00a8a8 0000a8 a800a8 54fc54"
+  },
+  {
+    "id": "windows-highcontrast",
+    "name": "Windows High Contrast",
+    "author": "Fergus Collins (https://github.com/ferguscollins)",
+    "variant": "dark",
+    "value": "000000 1C1C1C 383838 545454 a2a2a2 c0c0c0 dedede fcfcfc fc5454 808000 fcfc54 54fc54 54fcfc 5454fc fc54fc 008000"
+  },
+  {
+    "id": "windows-highcontrast-light",
+    "name": "Windows High Contrast Light",
+    "author": "Fergus Collins (https://github.com/ferguscollins)",
+    "variant": "light",
+    "value": "fcfcfc e8e8e8 d4d4d4 c0c0c0 7e7e7e 545454 2a2a2a 000000 800000 fcfc54 808000 008000 008080 000080 800080 54fc54"
+  },
+  {
+    "id": "windows-nt",
+    "name": "Windows NT",
+    "author": "Fergus Collins (https://github.com/ferguscollins)",
+    "variant": "dark",
+    "value": "000000 2a2a2a 555555 808080 a1a1a1 c0c0c0 e0e0e0 ffffff ff0000 808000 ffff00 00ff00 00ffff 0000ff ff00ff 008000"
+  },
+  {
+    "id": "windows-nt-light",
+    "name": "Windows NT Light",
+    "author": "Fergus Collins (https://github.com/ferguscollins)",
+    "variant": "light",
+    "value": "ffffff eaeaea d5d5d5 c0c0c0 a0a0a0 808080 404040 000000 800000 ffff00 808000 008000 008080 000080 800080 00ff00"
+  },
+  {
+    "id": "woodland",
+    "name": "Woodland",
+    "author": "Jay Cornwall (https://jcornwall.com)",
+    "variant": "dark",
+    "value": "231e18 302b25 48413a 9d8b70 b4a490 cabcb1 d7c8bc e4d4c8 d35c5c ca7f32 e0ac16 b7ba53 6eb958 88a4d3 bb90e2 b49368"
+  },
+  {
+    "id": "x",
+    "name": "X",
+    "author": "xscriptor (https://github.com/xscriptor)",
+    "variant": "dark",
+    "value": "050505 161616 222123 6b686e 8a878e f7f1ff f9f4ff f7f1ff fc618d fca37a fce566 7bd88f 5ad4e6 fd9353 948ae3 a66c51"
+  },
+  {
+    "id": "xcode-dusk",
+    "name": "XCode Dusk",
+    "author": "Elsa Gonsiorowski (https://github.com/gonsie)",
+    "variant": "dark",
+    "value": "282B35 3D4048 53555D 686A71 7E8086 939599 A9AAAE BEBFC2 B21889 786DC5 438288 DF0002 00A0BE 790EAD B21889 C77C48"
+  },
+  {
+    "id": "yesterday",
+    "name": "Yesterday",
+    "author": "FroZnShiva (https://github.com/FroZnShiva)",
+    "variant": "dark",
+    "value": "1D1F21 282A2E 4D4D4C 969896 8E908C D6D6D6 EFEFEF FFFFFF C82829 F5871F EAB700 718C00 3E999F 4271AE 8959A8 7F2A1D"
+  },
+  {
+    "id": "yesterday-bright",
+    "name": "Yesterday Bright",
+    "author": "FroZnShiva (https://github.com/FroZnShiva)",
+    "variant": "dark",
+    "value": "343D46 4F5B66 65737E A7ADBA C0C5CE DFE1E8 EFF1F5 FFFFFF D54E53 E78C45 E7C547 B9CA4A 70C0B1 7AA6DA C397D8 9A806D"
+  },
+  {
+    "id": "yesterday-night",
+    "name": "Yesterday Night",
+    "author": "FroZnShiva (https://github.com/FroZnShiva)",
+    "variant": "dark",
+    "value": "343D46 4F5B66 65737E A7ADBA C0C5CE DFE1E8 EFF1F5 FFFFFF CC6666 DE935F F0C674 B5BD68 8ABEB7 81A2BE B294BB A3685A"
+  },
+  {
+    "id": "zenbones",
+    "name": "Zenbones",
+    "author": "mcchrish",
+    "variant": "dark",
+    "value": "191919 DE6E7C 819B69 B77E64 6099C0 B279A7 66A5AD BBBBBB 3D3839 E8838F 8BAE68 D68C67 61ABDA CF86C1 65B8C1 8E8E8E"
+  },
+  {
+    "id": "zenburn",
+    "name": "Zenburn",
+    "author": "elnawe",
+    "variant": "dark",
+    "value": "383838 404040 606060 6f6f6f 808080 dcdccc c0c0c0 ffffff dca3a3 dfaf8f e0cf9f 5f7f5f 93e0e3 7cb8bb dc8cc3 000000"
+  },
+  {
+    "id": "boo-shnickle-dark",
+    "name": "boo-shnickle",
+    "author": "boo-shnickle (@boo_shnickle)",
+    "variant": "dark",
+    "value": "191914 3a3a2e 5b5b49 7c7c63 9c9c7d bdbd97 dedeb2 ffffcc ffbfa5 ffdc99 fff299 e7ff99 bfffc5 bfbfd9 f2bfd9 e5d6a6"
+  },
+  {
+    "id": "boo-shnickle-light",
+    "name": "boo-shnickle-light",
+    "author": "boo-shnickle (@boo_shnickle)",
+    "variant": "light",
+    "value": "ffffcc dedeb2 bdbd97 9c9c7d 7c7c63 5b5b49 3a3a2e 191914 ffbfa5 ffdc99 fff299 e7ff99 bfffc5 bfbfd9 f2bfd9 e5d6a6"
+  },
+  {
+    "id": "carbonfox",
+    "name": "carbonfox",
+    "author": "EdenEast (https://github.com/EdenEast)",
+    "variant": "dark",
+    "value": "161616 252525 353535 484848 7b7c7e f2f4f8 b6b8bb e4e4e5 ee5396 3ddbd9 08bdba 25be6a 33b1ff 78a9ff be95ff ff7eb6"
+  },
+  {
+    "id": "caroline",
+    "name": "caroline",
+    "author": "ed (https://codeberg.org/ed)",
+    "variant": "dark",
+    "value": "1c1213 3a2425 563837 6d4745 8b5d57 a87569 c58d7b e3a68c c24f57 a63650 f28171 806c61 6b6566 684c59 a63650 893f45"
+  },
+  {
+    "id": "darkmoss",
+    "name": "darkmoss",
+    "author": "Gabriel Avanzi (https://github.com/avanzzzi)",
+    "variant": "dark",
+    "value": "171e1f 252c2d 373c3d 555e5f 818f80 c7c7a5 e3e3c8 e1eaef ff4658 e6db74 fdb11f 499180 66d9ef 498091 9bc0c8 d27b53"
+  },
+  {
+    "id": "dawnfox",
+    "name": "dawnfox",
+    "author": "EdenEast (https://github.com/EdenEast)",
+    "variant": "light",
+    "value": "faf4ed ebe0df ebdfe4 5f5695 a8a3b3 575279 625c87 e6ebf3 b4637a d7827e ea9d34 618774 56949f 286983 907aa9 d685af"
+  },
+  {
+    "id": "dayfox",
+    "name": "dayfox",
+    "author": "EdenEast (https://github.com/EdenEast)",
+    "variant": "light",
+    "value": "f6f2ee dbd1dd d3c7bb 534c45 824d5b 3d2b5a 643f61 f4ece6 a5222f 955f61 ac5402 396847 287980 2848a9 6e33ce a440b5"
+  },
+  {
+    "id": "dirtysea",
+    "name": "dirtysea",
+    "author": "Kahlil (Kal) Hodgson",
+    "variant": "light",
+    "value": "e0e0e0 d0dad0 d0d0d0 707070 202020 000000 f8f8f8 c4d9c4 840000 006565 755B00 730073 755B00 007300 000090 755B00"
+  },
+  {
+    "id": "duskfox",
+    "name": "duskfox",
+    "author": "EdenEast (https://github.com/EdenEast)",
+    "variant": "dark",
+    "value": "232136 2d2a45 373354 47407d 6e6a86 e0def4 cdcbe0 e2e0f7 eb6f92 ea9a97 f6c177 a3be8c 9ccfd8 569fba c4a7e7 eb98c3"
+  },
+  {
+    "id": "emil",
+    "name": "emil",
+    "author": "limelier",
+    "variant": "light",
+    "value": "efefef bebed2 9e9eaf 7c7c98 505063 313145 22223a 1a1a2f f43979 d22a8b ff669b 0073a8 2155d6 471397 6916b6 8d17a5"
+  },
+  {
+    "id": "eris",
+    "name": "eris",
+    "author": "ed (https://codeberg.org/ed), Tinted Theming (https://github.com/tinted-theming)",
+    "variant": "dark",
+    "value": "0a0920 13133a 23255a 333773 4a5293 606bac 7986c5 9aaae5 f768a3 f78968 f7d668 a2faa8 a2faf0 258fc4 c368f7 b85600"
+  },
+  {
+    "id": "ia-dark",
+    "name": "iA Dark",
+    "author": "iA Inc. (modified by aramisgithub)",
+    "variant": "dark",
+    "value": "1a1a1a 222222 1d414d 767676 b8b8b8 cccccc e8e8e8 f8f8f8 d88568 d86868 b99353 83a471 7c9cae 8eccdd b98eb2 8b6c37"
+  },
+  {
+    "id": "ia-light",
+    "name": "iA Light",
+    "author": "iA Inc. (modified by aramisgithub)",
+    "variant": "light",
+    "value": "f6f6f6 dedede bde5f2 898989 767676 181818 e8e8e8 f8f8f8 9c5a02 c43e18 c48218 38781c 2d6bb1 48bac2 a94598 8b6c37"
+  },
+  {
+    "id": "lime",
+    "name": "lime",
+    "author": "limelier",
+    "variant": "dark",
+    "value": "1a1a2f 202030 2a2a3f 313140 515155 818175 fff2d1 fff8e1 ff662a ff773a ffd15e 8cd97c 4cad83 2b926f 1b825f b4d97c"
+  },
+  {
+    "id": "nightfox",
+    "name": "nightfox",
+    "author": "EdenEast (https://github.com/EdenEast)",
+    "variant": "dark",
+    "value": "192330 212e3f 29394f 575860 71839b cdcecf aeafb0 e4e4e5 c94f6d f4a261 dbc074 81b29a 63cdcf 719cd6 9d79d6 d67ad2"
+  },
+  {
+    "id": "nordfox",
+    "name": "nordfox",
+    "author": "EdenEast (https://github.com/EdenEast)",
+    "variant": "dark",
+    "value": "2e3440 39404f 444c5e 465780 7e8188 cdcecf abb1bb e7ecf4 bf616a c9826b ebcb8b a3be8c 88c0d0 81a1c1 b48ead bf88bc"
+  },
+  {
+    "id": "pandora",
+    "name": "pandora",
+    "author": "Cassandra Fox",
+    "variant": "dark",
+    "value": "131213 2f1823 472234 ffbee3 9b2a46 f15c99 81506a 632227 b00b69 ff9153 ffcc00 9ddf69 714ca6 008080 a24030 a24030"
+  },
+  {
+    "id": "pinky",
+    "name": "pinky",
+    "author": "Benjamin (https://github.com/b3nj5m1n)",
+    "variant": "dark",
+    "value": "171517 1b181b 1d1b1d 383338 e7dbdb f5f5f5 ffffff f7f3f7 ffa600 00ff66 20df6c ff0066 6600ff 00ffff 007fff df206c"
+  },
+  {
+    "id": "selenized-black",
+    "name": "selenized-black",
+    "author": "Jan Warchol (https://github.com/jan-warchol/selenized) / adapted to base16 by ali",
+    "variant": "dark",
+    "value": "181818 252525 3b3b3b 777777 777777 b9b9b9 dedede dedede ed4a46 e67f43 dbb32d 70b433 3fc5b7 368aeb a580e2 eb6eb7"
+  },
+  {
+    "id": "selenized-dark",
+    "name": "selenized-dark",
+    "author": "Jan Warchol (https://github.com/jan-warchol/selenized) / adapted to base16 by ali",
+    "variant": "dark",
+    "value": "103c48 184956 2d5b69 72898f 72898f adbcbc cad8d9 cad8d9 fa5750 ed8649 dbb32d 75b938 41c7b9 4695f7 af88eb f275be"
+  },
+  {
+    "id": "selenized-light",
+    "name": "selenized-light",
+    "author": "Jan Warchol (https://github.com/jan-warchol/selenized) / adapted to base16 by ali",
+    "variant": "light",
+    "value": "fbf3db ece3cc d5cdb6 909995 909995 53676d 3a4d53 3a4d53 cc1729 bc5819 a78300 428b00 00978a 006dce 825dc0 c44392"
+  },
+  {
+    "id": "selenized-white",
+    "name": "selenized-white",
+    "author": "Jan Warchol (https://github.com/jan-warchol/selenized) / adapted to base16 by ali",
+    "variant": "light",
+    "value": "ffffff ebebeb cdcdcd 878787 878787 474747 282828 282828 bf0000 ba3700 af8500 008400 009a8a 0054cf 6b40c3 dd0f9d"
+  },
+  {
+    "id": "standardized-dark",
+    "name": "standardized-dark",
+    "author": "ali (https://github.com/ali-githb/base16-standardized-scheme)",
+    "variant": "dark",
+    "value": "222222 303030 555555 898989 898989 c0c0c0 e0e0e0 ffffff e15d67 fc804e e1b31a 5db129 21c992 00a3f2 b46ee0 b87d28"
+  },
+  {
+    "id": "standardized-light",
+    "name": "standardized-light",
+    "author": "ali (https://github.com/ali-githb/base16-standardized-scheme)",
+    "variant": "light",
+    "value": "ffffff eeeeee cccccc 767676 767676 444444 333333 222222 d03e3e d7691d ad8200 31861f 00998f 3173c5 9e57c2 895025"
+  },
+  {
+    "id": "summercamp",
+    "name": "summercamp",
+    "author": "zoe firi (zoefiri.github.io)",
+    "variant": "dark",
+    "value": "1c1810 2a261c 3a3527 504b38 5f5b45 736e55 bab696 f8f5de e35142 fba11b f2ff27 5ceb5a 5aebbc 489bf0 FF8080 F69BE7"
+  },
+  {
+    "id": "tarot",
+    "name": "tarot",
+    "author": "ed (https://codeberg.org/ed)",
+    "variant": "dark",
+    "value": "0e091d 2a153c 4b2054 74316b 8c406f aa556f c4686d dc8f7c c53253 ea4d60 ff6565 a68e5a 8c9785 6e6080 a45782 984d51"
+  },
+  {
+    "id": "tender",
+    "name": "tender",
+    "author": "Jacobo Tabernero (https://github/com/jacoborus/tender.vim)",
+    "variant": "dark",
+    "value": "282828 383838 484848 4c4c4c b8b8b8 eeeeee e8e8e8 feffff f43753 dc9656 ffc24b c9d05c 73cef4 b3deef d3b987 a16946"
+  },
+  {
+    "id": "terafox",
+    "name": "terafox",
+    "author": "EdenEast (https://github.com/EdenEast)",
+    "variant": "dark",
+    "value": "152528 1d3337 254147 4e5157 587b7b e6eaea cbd9d8 eeeeee e85c51 ff8349 fda47f 7aa4a1 a1cdd8 5a93aa ad5c7c cb7985"
+  },
+  {
+    "id": "vice",
+    "name": "vice",
+    "author": "Thomas Leon Highbaugh thighbaugh@zoho.com",
+    "variant": "dark",
+    "value": "17191E 22262d 3c3f4c 383a47 555e70 8b9cbe b2bfd9 f4f4f7 ff29a8 85ffe0 f0ffaa 0badff 8265ff 00eaff 00f6d9 ff3d81"
+  },
+  {
+    "id": "vulcan",
+    "name": "vulcan",
+    "author": "Andrey Varfolomeev",
+    "variant": "dark",
+    "value": "041523 122339 003552 7a5759 6b6977 5b778c 333238 214d68 818591 9198a3 adb4b9 977d7c 977d7c 977d7c 9198a3 977d7c"
+  }
+]
