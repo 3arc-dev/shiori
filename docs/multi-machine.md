@@ -26,6 +26,50 @@ The resident daemon owns its UI runs, approvals, and provider processes. Local c
 
 Current `shiori handoff` creates a new thread on the initiating machine, optionally asks the source provider for a memo, and supplies recent context and a local transcript reference to the new session. Its records and transcripts are local, and it starts the receiving session immediately. It is not a cross-machine handoff ([CLI reference](cli.md#handoff)).
 
+## Cross-OS verification plan
+
+### 1. Establish a standalone Linux baseline
+
+Use a disposable checkout and an independent state directory. Run the following from the repository root in a Linux shell. The foreground daemon exercises the UI socket without installing a service or requiring a graphical session.
+
+```sh
+scratch="$(mktemp -d)"
+export SHIORI_STATE_DIR="$scratch/state"
+go build -o "$scratch/shiori" ./cmd/shiori
+export PATH="$scratch:$PATH"
+shiori projects add --name demo --cwd "$PWD"
+shiori draft --project demo --provider codex "Describe the test fixture."
+shiori list --project demo --json
+shiori daemon
+```
+
+Before starting the daemon, note the temporary directory for a second shell. Use the same state directory and binary there. Check that `shiori doctor --json` reports the daemon as the provider diagnostics source. Stop the foreground daemon with Ctrl+C, restart it with the same state, and check that the machine ID and draft ID survive. A draft alone does not exercise a provider. For a separate execution check, use an authenticated test provider and a synthetic prompt in the [CLI workflow](cli.md#cli-and-automation). Verify a completed turn and a follow-up using the same local thread ID. Test the [systemd user service](../linux/README.md) separately in a disposable user account. A cross-build alone verifies neither service startup nor provider discovery.
+
+### 2. Verify both remote directions
+
+Use independent state roots and distinct machine IDs. Register a disposable project on each target under different absolute paths. Follow [remote pairing](cli.md#remote-targets) in each direction on the private network. Keep pairing URIs and credentials out of the test record. The current gateway grants broad access, so only pair trusted test clients. Remote runs send immediately and may incur provider charges.
+
+| Initiator | Target | Evidence required |
+| --- | --- | --- |
+| macOS | Linux | List the Linux project, start one target-owned session, and match the returned machine and thread IDs against the Linux CLI. |
+| Linux | macOS | Repeat with the Mac project and confirm the same thread appears in the Mac app. |
+
+For each row, substitute the paired target name and the project ID returned by the target. Use a provider configured on that target.
+
+```sh
+shiori remote projects --target "$target"
+shiori remote run --target "$target" --project "$project" --provider codex "Reply with the word ready. Do not run tools."
+shiori remote show --target "$target" "$thread"
+```
+
+Set `thread` from the run response before the last command. Check that the provider ran on the target and that the initiator did not acquire a local run. If a reply is lost, inspect the target list before considering another send. Revoke the test device on the target and verify that listing projects fails. Remove the local target entry separately.
+
+### 3. Distinguish remote control, replication and continuation
+
+A successful remote show proves connectivity. For the future sync test, disconnect the source after a completed pull, restart the receiving daemon and verify that its local list still contains the source-owned, read-only thread. Reconnect and pull again to check for duplicates.
+
+For the future [handoff contract](#remote-handoff-acceptance-contract), use a source conversation with a unique marker in the reviewed excerpt and a second marker excluded from it. Exercise both directions. Verify a new target-owned draft with only the reviewed marker, no provider invocation before Send and no source provider session ID. Drop the acceptance reply and query its ID to recover the same child. After sending, verify that follow-ups resume on the target and that the original thread still resumes independently on the source. Record the OS pair, provider versions, ownership checks and pass or failure for each stage separately.
+
 ## Transport: ConnectRPC
 
 All local Unix sockets and the remote HTTPS listener will use ConnectRPC with Protobuf. The legacy JSON-RPC transport will be removed from both. Define versioned services under `proto/shiori/{service}/v1/`: PairingService, SessionService, ObservationService, HistorySyncService, FileService, and a local-only management service. Buf generates Go (connect-go) and Swift (connect-swift and swift-protobuf) code; commit generated files and check regeneration produces no diff, `buf lint`, and `buf breaking` in CI.
