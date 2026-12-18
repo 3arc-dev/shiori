@@ -927,28 +927,22 @@ final class AppStore {
             return
         }
         notifyIncomingDraft(thread)
-        let isEditingText = daemonConnected
-            ? pendingSave != nil || inFlightSave != nil || activeDraftEdits[selectedThreadId ?? ""] != nil
-            : hasDraftContent || pendingSave != nil
-        if daemonConnected, selectedThreadId == thread.id {
+        guard selectedThreadId == thread.id else {
+            incomingDraftBanner = thread
+            return
+        }
+        if daemonConnected {
             Task { await refreshSelectedDetail(id: thread.id) }
             return
         }
-        if selectedThreadId == thread.id {
-            if !isEditingText {
-                if let current = selectedThread, !current.turns.isEmpty, thread.turns.isEmpty {
-                    Task { await refreshSelectedDetail(id: thread.id) }
-                } else {
-                    selectedThread = thread
-                    syncEditor(from: thread)
-                    focusPromptTrigger += 1
-                }
-            } else {
-                incomingDraftBanner = thread
-            }
-            return
+        guard !hasDraftContent, pendingSave == nil else { return }
+        if let current = selectedThread, !current.turns.isEmpty, thread.turns.isEmpty {
+            Task { await refreshSelectedDetail(id: thread.id) }
+        } else {
+            selectedThread = thread
+            syncEditor(from: thread)
+            focusPromptTrigger += 1
         }
-        incomingDraftBanner = thread
     }
 
     private func notifyIncomingDraft(_ thread: ThreadItem) {
@@ -1074,8 +1068,10 @@ final class AppStore {
                 }
                 self.revealSubagent(id: thread.id)
                 self.updateCachedPermissions(for: thread)
-                if adoptingIncomingDraft {
+                if self.incomingDraftBanner?.id == thread.id {
                     self.incomingDraftBanner = nil
+                }
+                if adoptingIncomingDraft {
                     self.conflictedDraftEdits[thread.id] = nil
                     self.activeDraftEdits[thread.id] = nil
                 }
@@ -2730,9 +2726,7 @@ final class AppStore {
                     && (updated.draftGeneration == nil || updated.draftGeneration != locallySavedGenerations[updated.id])
                 let editing = isSending || pendingSave?.id == id || inFlightSave != nil || activeDraftEdits[id] != nil || conflictedDraftEdits[id] != nil
                 if draftChanged {
-                    if editing {
-                        incomingDraftBanner = updated
-                    } else {
+                    if !editing {
                         syncEditor(from: updated)
                     }
                 } else if loadedEditorTurnCount != updated.turns.count {
