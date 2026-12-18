@@ -46,6 +46,10 @@ public enum UILanguage: String, CaseIterable, Sendable {
         case "allowed": UIString.approvalReasonAllowed.text(self)
         case "denied": UIString.approvalDenied.text(self)
         case "pending": UIString.approvalPending.text(self)
+        case "decision_recorded": UIString.approvalOutcomeRecorded.text(self)
+        case "response_sent": UIString.approvalOutcomeSent.text(self)
+        case "completed": UIString.approvalOutcomeCompleted.text(self)
+        case "outcome_unknown": UIString.approvalOutcomeUnknown.text(self)
         default: code
         }
     }
@@ -54,6 +58,25 @@ public enum UILanguage: String, CaseIterable, Sendable {
     public func approvalMessage(_ message: String) -> String {
         guard resolved() == .japanese else { return message }
         switch message {
+        case "redacted": return "非公開"
+        case "Matched an allow rule.": return "許可ルールに一致しました。"
+        case "No applicable allow rule. Model review is disabled.":
+            return "適用できる許可ルールがなく、モデル判定は無効です。"
+        case "The review queue is full.": return "判定待ちの件数が上限に達しました。"
+        case "The reviewer classified this as a read-only inspection.":
+            return "モデルが読み取りのみの確認と判定しました。"
+        case "The reviewer classified this as a routine test.":
+            return "モデルが通常のテストと判定しました。"
+        case "The reviewer classified this as a routine build.":
+            return "モデルが通常のビルドと判定しました。"
+        case "The reviewer classified this as a local commit.":
+            return "モデルがローカルのコミットと判定しました。"
+        case "The reviewer classified this as opening a pull request.":
+            return "モデルが PR の作成と判定しました。"
+        case "The reviewer approved a verified push to the current PR branch.":
+            return "現在の PR ブランチへの push であることを確認し、モデルが許可しました。"
+        case "The reviewer approved this operation at or above the confidence threshold.":
+            return "モデルが許可と判定し、信頼度が設定した基準を満たしました。"
         case "Changing the working directory requires manual approval.":
             return "作業ディレクトリの変更には手動承認が必要です。"
         case "Sensitive operation":

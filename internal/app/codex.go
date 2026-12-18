@@ -1004,7 +1004,7 @@ func (t *codexTurn) finishJudging(result approvalJudgeCompletion) error {
 		delete(t.pending, result.RequestID)
 		return nil
 	}
-	explainReview(pending.event, result.Result)
+	result.explainManual(pending.event)
 	t.add("permission:"+result.RequestID, pending.event)
 	return t.flush(nil)
 }

@@ -136,6 +136,7 @@ func manualOperations(event domain.Event, ops []string) {
 
 func ruleOperations(event domain.Event, ops []string, lines []int) {
 	event["approvalSource"] = "rule"
+	event["approvalReason"] = "Matched an allow rule."
 	event["approvalOutcome"] = "allowed"
 	event["approvalOperations"] = ops
 	event["approvalRuleLines"] = lines

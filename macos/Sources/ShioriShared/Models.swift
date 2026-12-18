@@ -733,7 +733,11 @@ public struct JudgeStatus: Codable, Equatable, Sendable {
 
 public func publicApprovalModel(_ value: String?) -> String? {
     guard let value else { return nil }
-    return ["gpt-4.1-mini", "gpt-4.1-nano", "gpt-4o-mini", "gemini-2.5-flash", "gemini-2.5-flash-lite"].contains(value) ? value : "redacted"
+    return [
+        "gpt-6-luna", "gpt-5.4-mini", "gpt-5.4", "claude-haiku-4-5", "claude-haiku-4-5-20251001",
+        "haiku", "sonnet", "opus", "gpt-4.1-mini", "gpt-4.1-nano", "gpt-4o-mini",
+        "gemini-2.5-flash", "gemini-2.5-flash-lite"
+    ].contains(value) ? value : "redacted"
 }
 
 public func validatedApprovalTimestamp(_ value: String?) -> String? {

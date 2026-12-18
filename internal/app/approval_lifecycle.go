@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"errors"
+	"strings"
 	"sync"
 	"time"
 
@@ -32,6 +33,8 @@ type lifecycleAudit struct {
 	State      string
 	Command    string
 	ReasonCode string
+	Reason     string
+	Summary    string
 	Model      string
 	LatencyMS  int64
 	Timestamp  string
@@ -225,10 +228,12 @@ func (l *approvalLifecycle) allowJob(ctx context.Context, id string, generation 
 	}
 	a := lifecycleAudit{RequestID: id, Generation: generation, State: "decision_recorded", Timestamp: domain.Timestamp(time.Now())}
 	if decision == GuardJudge {
-		_, ok := PublicGuardCommand(job.request.Command)
-		if ok {
+		if job.settings.Preset == "session" {
+			a.Command, a.Summary = sessionAuditCommand(job.request.Command)
+			a.Reason = job.auditReason
+		} else if _, ok := PublicGuardCommand(job.request.Command); ok {
 			a.Command = job.request.Command
-		} else if job.settings.Preset != "session" {
+		} else {
 			return errApprovalStopped
 		}
 		a.ReasonCode = "allowed"
@@ -368,11 +373,70 @@ func (l *approvalLifecycle) stop() error {
 	return result
 }
 
+// Only fixed descriptions reach the audit. Never copy a model's free-form
+// answer, the project policy, or a private command argument into it.
+func sessionAuditReason(category string, verifiedPush bool) string {
+	if verifiedPush {
+		return "The reviewer approved a verified push to the current PR branch."
+	}
+	switch category {
+	case "inspection":
+		return "The reviewer classified this as a read-only inspection."
+	case "test":
+		return "The reviewer classified this as a routine test."
+	case "build":
+		return "The reviewer classified this as a routine build."
+	case "local_commit":
+		return "The reviewer classified this as a local commit."
+	case "pull_request":
+		return "The reviewer classified this as opening a pull request."
+	default:
+		return "The reviewer approved this operation at or above the confidence threshold."
+	}
+}
+
+// Complete public commands may participate in history matching. Partial
+// descriptions are display-only, never inputs for matching or rule generation.
+func sessionAuditCommand(raw string) (command, summary string) {
+	shell := parseApprovalShell(raw)
+	if !shell.valid {
+		return "", ""
+	}
+	var descriptions []string
+	for _, call := range shell.calls {
+		cmd := call.normalized
+		if _, ok := PublicGuardCommand(cmd); ok || cmd == "git status" || cmd == "git status -sb" {
+			if len(shell.calls) == 1 {
+				return cmd, ""
+			}
+			descriptions = append(descriptions, "shell "+cmd)
+			continue
+		}
+		description := "shell …"
+		for _, prefix := range []string{
+			"mise exec -- go test", "go test", "go build", "swift test", "swift build",
+			"git log", "git diff", "git status", "git commit", "git push", "gh pr create", "gh pr view",
+			"git", "gh", "mise", "ls", "rg", "cat", "echo",
+		} {
+			if cmd == prefix || strings.HasPrefix(cmd, prefix+" ") {
+				description = "shell " + prefix
+				if cmd != prefix {
+					description += " …"
+				}
+				break
+			}
+		}
+		descriptions = append(descriptions, description)
+	}
+	return "", strings.Join(descriptions, "\n")
+}
+
 // Model names are public only when explicitly reviewed; custom identifiers may
 // contain secrets and are never passed through merely because they look valid.
 func lifecyclePublicModel(model string) string {
 	switch model {
-	case "gpt-4.1-mini", "gpt-4.1-nano", "gpt-4o-mini", "gemini-2.5-flash", "gemini-2.5-flash-lite":
+	case "gpt-6-luna", "gpt-5.4-mini", "gpt-5.4", "claude-haiku-4-5", "claude-haiku-4-5-20251001",
+		"haiku", "sonnet", "opus", "gpt-4.1-mini", "gpt-4.1-nano", "gpt-4o-mini", "gemini-2.5-flash", "gemini-2.5-flash-lite":
 		return model
 	default:
 		return "redacted"
@@ -383,6 +447,12 @@ func (l *approvalLifecycle) saveAudit(a lifecycleAudit) error {
 	event := domain.Event{"type": "permission", "requestId": a.RequestID, "title": "Model decision", "options": []any{}, "autoApproved": true, "autoApprovedReason": "model", "decision": "allow_once", "reasonCode": a.ReasonCode, "masked": a.Command == "", "model": a.Model, "latencyMs": a.LatencyMS, "timestamp": a.Timestamp, "outcome": a.State}
 	event["approvalSource"] = "model"
 	event["approvalOutcome"] = "allowed"
+	if a.Summary != "" {
+		event["approvalSummary"] = a.Summary
+	}
+	if a.Reason != "" {
+		event["approvalReason"] = a.Reason
+	}
 	if a.Command != "" {
 		event["approvalOperations"] = parseApprovalShell(a.Command).operations()
 		event["command"] = a.Command

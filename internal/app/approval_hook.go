@@ -172,7 +172,7 @@ func startApprovalHooks(ctx context.Context, store *state.Store, started state.S
 						}
 						return struct{}{}, nil
 					}
-					explainReview(event, result.Result)
+					result.explainManual(event)
 				case <-c.Done():
 					return nil, denied
 				}

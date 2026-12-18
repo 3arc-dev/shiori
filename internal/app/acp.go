@@ -1209,7 +1209,7 @@ func (t *acpTurn) finishApproval(result approvalJudgeCompletion) error {
 			return nil
 		}
 		delete(t.judging, result.RequestID)
-		explainReview(pending.event, result.Result)
+		result.explainManual(pending.event)
 		return t.publishApproval(result.RequestID, pending)
 	}
 	if sent {

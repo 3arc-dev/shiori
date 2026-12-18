@@ -3865,7 +3865,12 @@ private struct EventRowView: View {
                 VStack(alignment: .leading, spacing: 3) {
                     if event.autoApprovedReason == "model" {
                         Text(UIString.contentModelApproval.text(uiLanguage))
-                        if event.reasonCode == "allowed" { Text("\(UIString.approvalAuditReason.text(uiLanguage)): \(UIString.approvalReasonAllowed.text(uiLanguage))") }
+                        if let summary = event.approvalSummary { Text(verbatim: uiLanguage.approvalMessage(summary)) }
+                        if let detail = event.approvalReason {
+                            Text(verbatim: uiLanguage.approvalMessage(detail))
+                        } else if event.reasonCode == "allowed" {
+                            Text("\(UIString.approvalAuditReason.text(uiLanguage)): \(UIString.approvalReasonAllowed.text(uiLanguage))")
+                        }
                         if let command = event.command, !command.isEmpty { Text("\(UIString.approvalAuditCommand.text(uiLanguage)): \(command)") }
                         if let timestamp = validatedApprovalTimestamp(event.timestamp) {
                             let display = uiLanguage.resolved() == .japanese
@@ -3873,20 +3878,16 @@ private struct EventRowView: View {
                                 : timestamp
                             Text("\(UIString.approvalAuditTime.text(uiLanguage)): \(display)")
                         }
-                        if let model = publicApprovalModel(event.model) { Text("\(UIString.approvalAuditModel.text(uiLanguage)): \(model)") }
+                        if let model = publicApprovalModel(event.model) { Text("\(UIString.approvalAuditModel.text(uiLanguage)): \(uiLanguage.approvalMessage(model))") }
                         if let latency = event.latencyMs, (0...86_400_000).contains(latency) { Text("\(UIString.approvalAuditLatency.text(uiLanguage)): \(latency) ms") }
                         if let outcome = event.outcome {
-                            let label: UIString = switch outcome {
-                            case "decision_recorded": .approvalOutcomeRecorded
-                            case "response_sent": .approvalOutcomeSent
-                            case "completed": .approvalOutcomeCompleted
-                            case "outcome_unknown": .approvalOutcomeUnknown
-                            default: .approvalOutcomeManual
-                            }
-                            Text("\(UIString.approvalAuditOutcome.text(uiLanguage)): \(label.text(uiLanguage))")
+                            Text("\(UIString.approvalAuditOutcome.text(uiLanguage)): \(uiLanguage.approvalHistoryLabel(outcome))")
                         }
                     } else {
                         Text(String(format: UIString.contentAutoApproved.text(uiLanguage), reason, event.title ?? ""))
+                        if let lines = event.approvalRuleLines, !lines.isEmpty {
+                            Text(String(format: UIString.approvalLines.text(uiLanguage), lines.map(String.init).joined(separator: ", ")))
+                        }
                     }
                 }
                 .shioriFont(.caption)
