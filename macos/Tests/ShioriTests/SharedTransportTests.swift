@@ -272,9 +272,9 @@ final class SharedTransportTests: XCTestCase {
         store.scheduleDraftSave()
         await transport.change(3, "new external")
         await store.refreshList()
-        for _ in 0..<100 where store.incomingDraftBanner == nil { try await Task.sleep(for: .milliseconds(5)) }
         XCTAssertEqual(store.draftPrompt, "local edit")
-        XCTAssertEqual(store.incomingDraftBanner?.draftGeneration, 3)
+        XCTAssertEqual(store.selectedThread?.draftGeneration, 3)
+        XCTAssertNil(store.incomingDraftBanner)
     }
 
     @MainActor
@@ -300,7 +300,8 @@ final class SharedTransportTests: XCTestCase {
         await transport.change(3, "new iphone")
         await store.refreshList()
         XCTAssertEqual(store.draftPrompt, "sending local")
-        XCTAssertEqual(store.incomingDraftBanner?.draftGeneration, 3)
+        XCTAssertEqual(store.selectedThread?.draftGeneration, 3)
+        XCTAssertNil(store.incomingDraftBanner)
     }
 
     @MainActor

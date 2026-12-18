@@ -28,4 +28,6 @@ Use the activity area in the conversation to inspect progress and tool activity.
 
 The quota panel shows the last available values while refreshing. A low-quota warning appears at 10% or less for the selected model when quota data is available. At 0%, Shiori pauses sending and the queue while retaining drafts and queued messages.
 
+The new draft banner appears only for other sessions. Opening the session clears its banner.
+
 Settings controls local notifications for approvals, completion, errors, and new drafts. The app must be running and have macOS notification permission. [Completion webhooks](configuration.md#completion-webhooks) and [iPhone notifications](iphone.md#optional-notifications) have separate settings.
