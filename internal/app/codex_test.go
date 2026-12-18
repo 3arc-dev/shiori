@@ -950,17 +950,30 @@ func TestCodexManualAllowTracksOnlyMatchingCompletion(t *testing.T) {
 }
 
 func TestCodexEmptyMCPFormIsManual(t *testing.T) {
+	for _, tc := range []struct{ server, tool string }{
+		{"github", "create_issue"},
+		{"shiori", "create_draft"},
+		{"shiori", "another_tool"},
+	} {
+		t.Run(tc.server+"/"+tc.tool, func(t *testing.T) {
+			checkManualMCPForm(t, tc.server, tc.tool)
+		})
+	}
+}
+
+func checkManualMCPForm(t *testing.T, server, tool string) {
+	t.Helper()
 	f := newCodexPermissionFixture(t)
 	f.turn.threadID, f.turn.activeTurnID = "session", "turn"
-	request := acpMessage{ID: json.RawMessage(`3`), Method: "mcpServer/elicitation/request", Params: map[string]any{"threadId": "session", "turnId": "turn", "serverName": "github", "mode": "form", "requestedSchema": map[string]any{"type": "object", "properties": map[string]any{}}, "_meta": map[string]any{"codex_approval_kind": "mcp_tool_call", "tool_name": "create_issue", "callId": "secret-call"}}}
+	request := acpMessage{ID: json.RawMessage(`3`), Method: "mcpServer/elicitation/request", Params: map[string]any{"threadId": "session", "turnId": "turn", "serverName": server, "mode": "form", "requestedSchema": map[string]any{"type": "object", "properties": map[string]any{}}, "_meta": map[string]any{"codex_approval_kind": "mcp_tool_call", "tool_name": tool, "callId": "secret-call"}}}
 	if err := f.turn.handle(request); err != nil {
 		t.Fatal(err)
 	}
 	if len(f.turn.pending) != 1 {
-		t.Fatalf("expected 1 pending request, got %d", len(f.turn.pending))
+		t.Fatalf("%s: %s: expected 1 pending request, got %d", server, tool, len(f.turn.pending))
 	}
 	for _, pending := range f.turn.pending {
-		if pending.event["title"] != "github: create_issue" || len(pending.optionIDs) != 2 {
+		if pending.event["title"] != server+": "+tool || len(pending.optionIDs) != 2 {
 			t.Fatalf("unexpected manual MCP event: %+v", pending.event)
 		}
 	}
