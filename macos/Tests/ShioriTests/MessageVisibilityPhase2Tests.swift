@@ -639,6 +639,33 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
         XCTAssertLessThanOrEqual(docView.frame.maxY - scrollView.contentView.bounds.maxY, 8)
     }
 
+    func testPromptHistoryPausedUntilEditedTextWasCleared() throws {
+        let date = "2026-12-03T10:00:00Z"
+        let turn = TurnItem(id: "turn", prompt: "Previous", sentAt: date, events: [], status: "completed")
+        let thread = ThreadItem(id: "draft", title: "Draft", provider: .codex, cwd: "/tmp/repo",
+                                createdAt: date, updatedAt: date, status: .idle, turns: [turn])
+        let store = makeTestStore(thread: thread)
+        let (window, hosting) = makeHostedWindow(rootView: ContentView(store: store))
+        defer { window.close() }
+        let editor = try XCTUnwrap(allDescendants(of: PasteTextView.self, in: hosting).first)
+        func replaceText(_ text: String) {
+            editor.string = text
+            editor.didChangeText()
+            pumpRunLoop()
+        }
+        replaceText("Draft")
+        XCTAssertEqual(editor.onHistoryKey?(true, 0), false)
+        replaceText("")
+        XCTAssertEqual(editor.onHistoryKey?(true, 0), true)
+        pumpRunLoop()
+        XCTAssertEqual(editor.string, "Previous")
+        replaceText("Previous edited")
+        XCTAssertEqual(editor.onHistoryKey?(true, 0), false)
+        XCTAssertEqual(editor.onHistoryKey?(false, editor.string.utf16.count), false)
+        replaceText("")
+        XCTAssertEqual(editor.onHistoryKey?(true, 0), true)
+    }
+
     func testSmallScrollStepsWithinLongLatestReply() throws {
         let date = "2026-12-03T10:00:00Z"
         let turns = [24, 44].enumerated().map { index, paragraphs in

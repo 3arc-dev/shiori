@@ -28,6 +28,7 @@ The session prefix is **Ctrl+B** by default. Release it before pressing the next
 | Ctrl+B, u | Jump to the next unread session in sidebar order, wrapping to the top. Archived sessions and sessions outside the current search are skipped. |
 | Command+F | Search |
 | Enter | Send the prompt |
+| ↑ / ↓ | Browse previous prompts from an empty composer. Typing or editing pauses history until you clear the text. |
 | Shift+Enter | Insert a newline |
 | Command+, | Open Settings |
 

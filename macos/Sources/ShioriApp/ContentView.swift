@@ -2607,7 +2607,7 @@ private struct PromptComposer: View {
 
     private func recallPrompt(in thread: ThreadItem, older: Bool, cursor: Int) -> Bool {
         let history = promptHistory?.threadID == thread.id ? promptHistory : nil
-        guard older || history != nil else { return false }
+        guard history != nil || (older && store.draftPrompt.isEmpty) else { return false }
         let prompts = thread.turns.map(\.prompt).filter {
             !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         }
