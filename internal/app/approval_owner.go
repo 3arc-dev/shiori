@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"errors"
+	"strings"
 	"sync"
 
 	"github.com/3arc-dev/shiori/internal/domain"
@@ -79,7 +80,7 @@ func (o *approvalOwner) enabled() bool {
 	return false
 }
 
-func (o *approvalOwner) begin(ctx context.Context, id, reference, command string, unique bool) (bool, error) {
+func (o *approvalOwner) begin(ctx context.Context, id, reference string, event domain.Event, unique bool) (bool, error) {
 	if o == nil {
 		return false, nil
 	}
@@ -105,7 +106,12 @@ func (o *approvalOwner) begin(ctx context.Context, id, reference, command string
 	p := &approvalOwnerRequest{reference: reference, generation: gen}
 	o.pending[id] = p
 	var reserveErr error
-	decision, job := o.engine.prepare(ctx, o.request(command, unique), id, gen, func() error { reserveErr = o.lifecycle.reserve(id, reference, gen, nil); return reserveErr })
+	r := o.request(str(event["command"]), unique)
+	if op := reviewToolOperation(event); op != "" {
+		r.Kind, _, _ = strings.Cut(op, " ")
+		r.Command = op
+	}
+	decision, job := o.engine.prepare(ctx, r, id, gen, func() error { reserveErr = o.lifecycle.reserve(id, reference, gen, nil); return reserveErr })
 	if reserveErr != nil {
 		delete(o.pending, id)
 		return false, reserveErr

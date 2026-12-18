@@ -405,7 +405,7 @@ func executionFor(t domain.Thread, active map[string]string, hasUI, daemon bool)
 		} else {
 			owner = "cli"
 		}
-		canAnswer = t.Status == "waiting_permission" && (owner == "daemon" || t.Provider == "codex" || t.Provider == "agy" || t.Provider == "claude")
+		canAnswer = t.Status == "waiting_permission" && (owner == "daemon" || domain.ValidProvider(t.Provider))
 	}
 	return executionInfo{ExecutionOwner: owner, CanStop: &canStop, CanAnswerPermission: &canAnswer, CanSteerQueued: &canSteer}
 }

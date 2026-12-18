@@ -637,6 +637,11 @@ func (t *codexTurn) handle(m acpMessage) error {
 		}
 		if item["type"] == "mcpToolCall" {
 			callID := str(item["id"])
+			if callID != "" && (item["status"] == "completed" || item["status"] == "failed") {
+				if err := t.owner.completed("mcp:" + callID); err != nil {
+					return err
+				}
+			}
 			for id, pending := range t.pending {
 				if callID != "" && pending.callID == callID {
 					t.needsPermission = true
@@ -727,6 +732,9 @@ func (t *codexTurn) mcpPermission(m acpMessage, server, tool, title string) erro
 					ruleOperations(event, []string{op}, lines)
 					return t.autoApprove(m, event)
 				}
+			}
+			if str(meta["callId"]) != "" && object(meta["tool_params"]) != nil {
+				return t.queuePermissionWithOptions(m, "", event, "decline", true, true)
 			}
 		}
 	}
@@ -986,10 +994,13 @@ func (t *codexTurn) queuePermissionWithOptions(m acpMessage, id string, event do
 	if object(meta["tool_params"])["app"] != nil {
 		itemID = str(m.Params["serverName"]) + "\x00" + strings.ToLower(str(object(meta["tool_params"])["app"]))
 	}
-	tracked := m.Method == codexCommandApprovalMethod && trackOwner && itemID != "" && t.owner != nil
+	if trackOwner && m.Method == "mcpServer/elicitation/request" {
+		itemID = "mcp:" + str(meta["callId"])
+	}
+	tracked := trackOwner && itemID != "" && t.owner != nil
 	t.pending[id] = permissionRequest{id: m.ID, event: event, method: m.Method, optionIDs: optionIDs, tracked: tracked, callID: str(meta["callId"]), itemID: itemID}
 	if tracked {
-		waiting, err := t.owner.begin(t.ctx, id, itemID, str(event["command"]), unique)
+		waiting, err := t.owner.begin(t.ctx, id, itemID, event, unique)
 		if err != nil {
 			delete(t.pending, id)
 			return err

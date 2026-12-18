@@ -75,6 +75,16 @@ func TestApprovalSecretPrecedesRulesAndRedacts(t *testing.T) {
 }
 
 func TestApprovalHookRoundTrip(t *testing.T) {
+	for _, tc := range []struct{ provider, event, shell, mcp string }{
+		{"claude", "PermissionRequest", "Bash", "mcp__shiori__read_session"},
+		{"pi", "tool_call", "bash", "mcp__shiori__read_session"},
+		{"cursor", "PreToolUse", "run_terminal_command", "shiori__read_session"},
+	} {
+		t.Run(tc.provider, func(t *testing.T) { testApprovalHookRoundTrip(t, tc.provider, tc.event, tc.shell, tc.mcp) })
+	}
+}
+
+func testApprovalHookRoundTrip(t *testing.T, provider, event, shell, mcp string) {
 	root, err := os.MkdirTemp("/tmp", "sh-hook-")
 	if err != nil {
 		t.Fatal(err)
@@ -88,7 +98,7 @@ func TestApprovalHookRoundTrip(t *testing.T) {
 	var gen uint64
 	if err = store.Update(func(tx *state.Tx) error {
 		var e error
-		thread, gen, e = tx.SaveDraft(state.DraftInput{Draft: domain.Draft{Provider: "claude", Prompt: "fixture"}, Cwd: root}, time.Now())
+		thread, gen, e = tx.SaveDraft(state.DraftInput{Draft: domain.Draft{Provider: provider, Prompt: "fixture"}, Cwd: root}, time.Now())
 		return e
 	}); err != nil {
 		t.Fatal(err)
@@ -97,7 +107,13 @@ func TestApprovalHookRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	writeApprovalRules(t, root, `{"autoApprove":{"patterns":["tool Read .*"]}}`)
+	if preToolHooksEnabled(store, started) {
+		t.Fatal("unexpected hook on unconfigured session")
+	}
+	writeApprovalRules(t, root, `{"autoApprove":{"patterns":["tool Read .*","mcp shiori read_session .*","shell git status"]}}`)
+	if !preToolHooksEnabled(store, started) {
+		t.Fatal("missing hook")
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 6*time.Second)
 	defer cancel()
 	stop, err := startApprovalHooks(ctx, store, started, nil)
@@ -107,25 +123,36 @@ func TestApprovalHookRoundTrip(t *testing.T) {
 	defer stop()
 	call := func(name string) string {
 		input := map[string]any{"file_path": "src/main.go"}
-		if name == "Bash" {
+		if name == shell {
 			input = map[string]any{"command": "git status"}
 		}
-		req, _ := json.Marshal(hookInput{Event: "PermissionRequest", Name: name, Input: input, Cwd: started.Run.Cwd})
+		req, _ := json.Marshal(hookInput{Event: event, Name: name, Input: input, Cwd: started.Run.Cwd})
 		var out bytes.Buffer
-		if err := ServeApprovalHook(ctx, []string{root, started.Thread.ID, started.Run.ID}, bytes.NewReader(req), &out); err != nil {
+		args := []string{root, started.Thread.ID, started.Run.ID}
+		if provider == "cursor" {
+			args = append(args, "grok")
+		}
+		if err := ServeApprovalHook(ctx, args, bytes.NewReader(req), &out); err != nil {
 			t.Error(err)
 		}
 		return out.String()
 	}
-	if result := call("Read"); !strings.Contains(result, `"behavior":"allow"`) {
-		t.Fatalf("static: %s", result)
+	field := "behavior"
+	if provider == "cursor" {
+		field = "decision"
 	}
+	for _, name := range []string{"Read", shell, mcp} {
+		if result := call(name); !strings.Contains(result, `"`+field+`":"allow"`) {
+			t.Fatalf("static %s: %s", name, result)
+		}
+	}
+	writeApprovalRules(t, root, `{}`)
 	for _, tc := range []struct {
 		name     string
 		option   int
 		behavior string
 	}{
-		{"Edit", 1, "deny"}, {"Bash", 0, "allow"},
+		{"Edit", 1, "deny"}, {shell, 0, "allow"},
 	} {
 		done := make(chan string, 1)
 		go func() { done <- call(tc.name) }()
@@ -145,10 +172,14 @@ func TestApprovalHookRoundTrip(t *testing.T) {
 		events := thread.Turns[0].Events
 		card := events[len(events)-1]
 		opt := object(card["options"].([]any)[tc.option])
-		if err := AnswerPermissionSocket(ctx, root, thread.ID, started.Run.TurnID, str(card["requestId"]), str(opt["optionId"])); err != nil {
+		ui := &UI{store: store}
+		if tc.option == 0 {
+			ui.active = map[string]*uiRun{thread.ID: {started: started}}
+		}
+		if err := ui.Answer(ctx, thread.ID, started.Run.TurnID, str(card["requestId"]), str(opt["optionId"])); err != nil {
 			t.Fatal(err)
 		}
-		if result := <-done; !strings.Contains(result, `"behavior":"`+tc.behavior+`"`) {
+		if result := <-done; !strings.Contains(result, `"`+field+`":"`+tc.behavior+`"`) {
 			t.Fatal(result)
 		}
 	}
@@ -270,5 +301,28 @@ func TestNormalizedRulePreservesProviderCommand(t *testing.T) {
 		if event["autoApproved"] != true || event["command"] != raw || !slices.Equal(ops, []string{"shell git status"}) {
 			t.Errorf("approval did not preserve both representations: %v", event)
 		}
+	}
+}
+
+func TestGrokApprovalBoundaries(t *testing.T) {
+	o := approvalOwnerFixture(t)
+	writeApprovalRules(t, o.engine.store.Root(), `{"autoApprove":{"patterns":["shell .*","tool .*","mcp shiori read_session .*"]}}`)
+	h := hookInput{Event: "PreToolUse", Cwd: o.started.Run.Cwd, Name: "use_tool", Input: map[string]any{"tool_name": "shiori__read_session", "tool_input": map[string]any{"session": "#152"}}}
+	if e := hookEvent(o, h); e["autoApproved"] != true || reviewToolOperation(e) != `mcp shiori read_session {"session":"#152"}` {
+		t.Fatal(e)
+	}
+	h.Truncated = true
+	if e := hookEvent(o, h); e["autoApproved"] == true || reviewToolOperation(e) != "" {
+		t.Fatal(e)
+	}
+	h.Truncated = false
+	h.Input = map[string]any{"tool_input_file": "args.json", "tool_name": "shiori__read_session"}
+	if e := hookEvent(o, h); e["autoApproved"] == true || reviewToolOperation(e) != "" {
+		t.Fatal(e)
+	}
+	h.Name = "run_terminal_command"
+	h.Input = map[string]any{"command": "git push origin main"}
+	if e := hookEvent(o, h); e["autoApproved"] == true || reviewToolOperation(e) != "" {
+		t.Fatal(e)
 	}
 }

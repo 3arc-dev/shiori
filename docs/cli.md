@@ -29,7 +29,7 @@ printf '%s\n' 'Summarize the build instructions.' | shiori run --project demo --
 | `list [--project NAME_OR_ID] [--cwd DIR] [--archived] [--json]` | List threads. Archived threads require `--archived`. |
 | `show ID [--last\|--all\|--json]` | Show the last reply, all replies, or the thread JSON. Passing a turn ID identifies its owning thread. |
 | `rename ID [--json] "title"` | Rename a thread. The title can be up to 80 characters. |
-| `answer ID REQUEST_ID OPTION_ID` | Answer a pending Codex Computer Use or Antigravity approval. |
+| `answer ID REQUEST_ID OPTION_ID` | Answer a pending Shiori approval. |
 | `handoff ID [options] "prompt"` | Continue in a new session with another provider. |
 | `subsession spawn --parent ID [options] "prompt"` | Run a child under an active local parent. |
 | `subsession wait ID... [--timeout SECONDS] [--json]` | Read child status or wait for the first turn. |
@@ -92,7 +92,7 @@ Successful foreground runs return exit code 0. Without `--json`, the last reply 
 
 A Grok Build run is recorded as a sandbox error when it reports a rejected tool, no other tool result, and no answer. A rejection alongside an answer or another tool result does not by itself determine the outcome.
 
-For an Antigravity or Codex approval, use `shiori show ID --json` or the current webhook to find the pending request and its option IDs. Pass the chosen option to `shiori answer ID REQUEST_ID OPTION_ID`. Request and option IDs are fresh for each request; automation must not use fixed values such as `accept` or `decline`. Unrecognized commands, including pipelines, conditional chains and wrappers, are masked: they cannot be approved, only denied, and they are cancelled when no denial option exists. See [permissions](configuration.md#permissions) for the optional Codex Computer Use environment setting.
+For a pending Shiori approval, use `shiori show ID --json` or the current webhook to find the pending request and its option IDs. Pass the chosen option to `shiori answer ID REQUEST_ID OPTION_ID`. Request and option IDs are fresh for each request; automation must not use fixed values such as `accept` or `decline`. Unrecognized commands, including pipelines, conditional chains and wrappers, are masked: they cannot be approved, only denied, and they are cancelled when no denial option exists. See [permissions](configuration.md#permissions) for the optional Codex Computer Use environment setting.
 
 An opted-in run sends at most one waiting webhook attempt per pending request and rechecks that it is unresolved before sending. For Codex runs, stopping cancels queued waiting notifications; a request already sent cannot be recalled. Delivery is not guaranteed, including after a failed attempt or a crash. Automatically approved requests do not send waiting notifications. Completion notifications are separate. A masked permission webhook includes `permission.masked: true` and only denial options.
 

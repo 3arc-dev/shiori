@@ -34,8 +34,8 @@ type GuardObservation struct {
 }
 
 // GuardRequest is evaluated against fresh, owner-local project and settings
-// snapshots. Only a supported shell request with one unambiguous allow-once
-// option is eligible. Other request kinds, including MCP and turn reuse, ask.
+// snapshots. Only a single operation with an unambiguous allow-once
+// option can be reviewed. HTTP evidence is specific to shell commands.
 type GuardRequest struct {
 	Kind, Command, Cwd, ProjectID, ThreadCreated string
 	AdditionalDirs                               []string
@@ -68,7 +68,7 @@ func PublicGuardCommand(command string) (operation string, ok bool) {
 // The legacy HTTP route still requires independent isolation evidence.
 // Recheck the route at reservation, model start, and response.
 func AssessApprovalGuard(r GuardRequest) GuardDecision {
-	if r.Kind != "shell" || !r.UniqueAllowOnce {
+	if !r.UniqueAllowOnce || (r.Kind != "shell" && r.Kind != "mcp" && r.Kind != "tool") {
 		return GuardManual
 	}
 	if r.Settings.Preset == "session" {
@@ -84,6 +84,9 @@ func AssessApprovalGuard(r GuardRequest) GuardDecision {
 			return GuardManual
 		}
 		return GuardJudge
+	}
+	if r.Kind != "shell" {
+		return GuardManual
 	}
 	operation, ok := PublicGuardCommand(r.Command)
 	if !ok {

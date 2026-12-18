@@ -229,7 +229,11 @@ func (l *approvalLifecycle) allowJob(ctx context.Context, id string, generation 
 	a := lifecycleAudit{RequestID: id, Generation: generation, State: "decision_recorded", Timestamp: domain.Timestamp(time.Now())}
 	if decision == GuardJudge {
 		if job.settings.Preset == "session" {
-			a.Command, a.Summary = sessionAuditCommand(job.request.Command)
+			if job.request.Kind == "shell" {
+				a.Command, a.Summary = sessionAuditCommand(job.request.Command)
+			} else {
+				a.Summary = job.request.Kind + " …"
+			}
 			a.Reason = job.auditReason
 		} else if _, ok := PublicGuardCommand(job.request.Command); ok {
 			a.Command = job.request.Command

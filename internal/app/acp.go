@@ -1100,7 +1100,7 @@ func (t *acpTurn) permission(m acpMessage, inCurrentPrompt bool) error {
 	secret := shell.secret(title, input)
 	var ops []string
 	var lines []int
-	var allowed bool
+	var allowed, structuredTool bool
 	if secret {
 		markSecret(event)
 		isShellApproval = false
@@ -1116,6 +1116,14 @@ func (t *acpTurn) permission(m acpMessage, inCurrentPrompt bool) error {
 			event["serverName"] = server
 			if optionID, ok = acpUniqueAllowOnce(raw); ok && inCurrentPrompt {
 				lines, allowed = rules.toolMatch(op)
+				structuredTool = str(tool["serverName"]) != "" && object(input) != nil
+			}
+		} else if name := str(tool["toolName"]); validToolName(name) && tool["serverName"] == nil && object(input) != nil && (tool["kind"] == "read" || tool["kind"] == "search" || tool["kind"] == "edit") {
+			op := toolOperation("tool", "", name, input)
+			ops = []string{op}
+			if optionID, ok = acpUniqueAllowOnce(raw); ok && inCurrentPrompt && t.approvalCwdMatches(tool) {
+				lines, allowed = rules.toolMatch(op)
+				structuredTool = true
 			}
 		}
 	}
@@ -1148,11 +1156,11 @@ func (t *acpTurn) permission(m acpMessage, inCurrentPrompt bool) error {
 			event["commandCandidates"] = candidates
 		}
 	}
-	tracked := inCurrentPrompt && isShellApproval && reference != "" && t.approvalCwdMatches(tool) && t.owner != nil
+	tracked := inCurrentPrompt && (isShellApproval || structuredTool) && reference != "" && t.approvalCwdMatches(tool) && t.owner != nil
 	pending := permissionRequest{id: m.ID, event: event, optionIDs: optionIDs, tracked: tracked, itemID: reference}
 	t.permissions[id] = pending
 	if tracked {
-		waiting, err := t.owner.begin(t.ctx, id, reference, command, true)
+		waiting, err := t.owner.begin(t.ctx, id, reference, event, true)
 		if err != nil {
 			delete(t.permissions, id)
 			return err

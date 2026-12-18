@@ -35,7 +35,7 @@ func approvalOwnerFixture(t *testing.T) *approvalOwner {
 func TestApprovalOwnerManualLifecycle(t *testing.T) {
 	o := approvalOwnerFixture(t)
 	id := "11111111-1111-4111-8111-111111111111"
-	wait, err := o.begin(context.Background(), id, "item-a", "unsupported", true)
+	wait, err := o.begin(context.Background(), id, "item-a", domain.Event{"command": "unsupported"}, true)
 	if err != nil || wait {
 		t.Fatalf("begin: %v %v", wait, err)
 	}
@@ -70,14 +70,14 @@ func TestApprovalOwnerManualAnswersInReverseOrder(t *testing.T) {
 		{"33333333-3333-4333-8333-333333333333", "item-c"},
 	}
 	for _, req := range requests {
-		if _, err := o.begin(context.Background(), req.id, req.reference, "unsupported", true); err != nil {
+		if _, err := o.begin(context.Background(), req.id, req.reference, domain.Event{"command": "unsupported"}, true); err != nil {
 			t.Fatalf("begin %s: %v", req.reference, err)
 		}
 	}
 	// A judged request whose generation is older than later reservations ends
 	// up manual too; its answer must stay valid after the newer ones reserved.
 	ctx, cancel := context.WithCancel(context.Background())
-	if _, err := o.begin(ctx, "44444444-4444-4444-8444-444444444444", "item-d", "pwd", true); err != nil {
+	if _, err := o.begin(ctx, "44444444-4444-4444-8444-444444444444", "item-d", domain.Event{"command": "pwd"}, true); err != nil {
 		t.Fatalf("begin judged: %v", err)
 	}
 	cancel()
@@ -111,7 +111,7 @@ func TestApprovalOwnerManualAnswersInReverseOrder(t *testing.T) {
 func TestApprovalOwnerLateAndStop(t *testing.T) {
 	o := approvalOwnerFixture(t)
 	id := "11111111-1111-4111-8111-111111111111"
-	wait, err := o.begin(context.Background(), id, "item-a", "pwd", true)
+	wait, err := o.begin(context.Background(), id, "item-a", domain.Event{"command": "pwd"}, true)
 	if err != nil || !wait {
 		t.Fatalf("begin: %v %v", wait, err)
 	}
@@ -124,7 +124,7 @@ func TestApprovalOwnerLateAndStop(t *testing.T) {
 		t.Fatalf("late: %v %v", approved, err)
 	}
 	o.stop()
-	if _, err := o.begin(context.Background(), id, "item-b", "pwd", true); !errors.Is(err, errApprovalStopped) {
+	if _, err := o.begin(context.Background(), id, "item-b", domain.Event{"command": "pwd"}, true); !errors.Is(err, errApprovalStopped) {
 		t.Fatalf("after stop: %v", err)
 	}
 }
@@ -138,7 +138,7 @@ func TestApprovalOwnerPrepareDoesNotResolveCredential(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	wait, err := o.begin(ctx, "11111111-1111-4111-8111-111111111111", "item-a", "pwd", true)
+	wait, err := o.begin(ctx, "11111111-1111-4111-8111-111111111111", "item-a", domain.Event{"command": "pwd"}, true)
 	if err != nil || !wait {
 		t.Fatalf("begin: %v %v", wait, err)
 	}

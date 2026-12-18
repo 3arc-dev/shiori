@@ -179,6 +179,9 @@ func (o *approvalOwner) currentRules(fallback approvalRules) (approvalRules, boo
 		}
 	}
 	rules, err := r.Static.withProject(r.Settings, r.ProjectID).compile()
+	if excludedOperations(s.Exclusions, append([]string{r.Cwd}, r.AdditionalDirs...)) {
+		return approvalRules{exclusions: s.Exclusions}, err == nil
+	}
 	rules.exclusions = s.Exclusions
 	return rules, err == nil
 }
