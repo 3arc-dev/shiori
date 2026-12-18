@@ -313,6 +313,16 @@ final class AppStore {
         return ThreadReadPosition(thread).turnCount > (readTurnCounts[thread.id] ?? 0)
     }
 
+    var nextUnreadId: String? {
+        let ordered = groupedThreads.flatMap(\.threads)
+        let start = ordered.firstIndex { $0.id == selectedThreadId }.map { $0 + 1 } ?? 0
+        for offset in ordered.indices {
+            let thread = ordered[(start + offset) % ordered.count]
+            if thread.id != selectedThreadId && isThreadUnread(thread) { return thread.id }
+        }
+        return nil
+    }
+
     func markThreadRead(_ position: ThreadReadPosition) {
         guard let readTurnCounts, position.turnCount > (readTurnCounts[position.id] ?? 0) else { return }
         self.readTurnCounts?[position.id] = position.turnCount

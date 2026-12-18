@@ -335,6 +335,7 @@ struct ContentView: View {
         case .newSession: return !store.isSelectingThread && !store.isSending && store.currentSessionDirectory != nil
         case .back: return store.canVisitSession(older: true)
         case .forward: return store.canVisitSession(older: false)
+        case .nextUnread: return !store.isSelectingThread && store.nextUnreadId != nil
         }
     }
 
@@ -397,6 +398,8 @@ struct ContentView: View {
         case .newProject: openProjectCreation()
         case .back: store.visitSession(older: true)
         case .forward: store.visitSession(older: false)
+        case .nextUnread:
+            if let id = store.nextUnreadId { store.selectThread(id) }
         }
     }
 
