@@ -1689,7 +1689,8 @@ struct ContentView: View {
                     .conversationScrollAnchor()
                     .onChange(of: latestTurnID) { _, _ in
                         // The old tail can leave the lazy viewport before the new one reports its geometry.
-                        guard visibleEnd?.id == thread.id else { return }
+                        // Queued turns advance the finished count and use the existing geometry-based follow.
+                        guard visibleEnd == position else { return }
                         scrollCoalescer.schedule(proxy: proxy, targetID: bottomID)
                     }
                     .onDisappear {
