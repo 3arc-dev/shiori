@@ -2375,7 +2375,7 @@ struct ContentView: View {
         .padding(.vertical, 12)
         .frame(maxWidth: 840)
         .frame(maxWidth: .infinity)
-        .background(Color(nsColor: .windowBackgroundColor))
+        .background(Color(nsColor: palette?[1] ?? .windowBackgroundColor))
     }
 
     private func relativeTimeString(_ iso: String) -> String {

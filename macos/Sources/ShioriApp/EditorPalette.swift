@@ -152,32 +152,32 @@ struct PaletteSettings: View {
                 Text(UIString.editorColors.text(language)).font(.headline)
                 Spacer()
                 Button { onRight.toggle() } label: {
-                    Label("Move panel", systemImage: onRight ? "arrow.left" : "arrow.right")
+                    Label(UIString.themeMovePanel.text(language), systemImage: onRight ? "arrow.left" : "arrow.right")
                 }.labelStyle(.iconOnly)
             }
-            Picker("Mode", selection: $draft.mode) {
-                Text("Follow macOS").tag(ThemePreferences.Mode.automatic)
-                Text("Fixed").tag(ThemePreferences.Mode.fixed)
+            Picker(UIString.contentMode.text(language), selection: $draft.mode) {
+                Text(UIString.themeAutomatic.text(language)).tag(ThemePreferences.Mode.automatic)
+                Text(UIString.themeFixed.text(language)).tag(ThemePreferences.Mode.fixed)
             }.pickerStyle(.segmented).labelsHidden()
             if draft.mode == .automatic {
-                Picker("Editing", selection: $target) {
-                    Text("Light").tag(ColorScheme.light)
-                    Text("Dark").tag(ColorScheme.dark)
+                Picker(UIString.themeEditing.text(language), selection: $target) {
+                    Text(UIString.themeLight.text(language)).tag(ColorScheme.light)
+                    Text(UIString.themeDark.text(language)).tag(ColorScheme.dark)
                 }.pickerStyle(.segmented)
             }
             Text(draft.theme(selection)?.name ?? selection).lineLimit(1)
             HStack {
-                TextField("Search themes", text: $search)
-                Picker("Appearance", selection: $variant) {
-                    Text("All").tag("")
-                    Text("Dark").tag("dark")
-                    Text("Light").tag("light")
+                TextField(UIString.themeSearch.text(language), text: $search)
+                Picker(UIString.themeAppearance.text(language), selection: $variant) {
+                    Text(UIString.themeAll.text(language)).tag("")
+                    Text(UIString.themeDark.text(language)).tag("dark")
+                    Text(UIString.themeLight.text(language)).tag("light")
                 }.labelsHidden().frame(width: 90)
             }
-            Picker("Show", selection: $group) {
-                Text("All").tag(GroupFilter.all)
-                Text("Favorites").tag(GroupFilter.favorites)
-                Text("Recent").tag(GroupFilter.recent)
+            Picker(UIString.themeShow.text(language), selection: $group) {
+                Text(UIString.themeAll.text(language)).tag(GroupFilter.all)
+                Text(UIString.themeFavorites.text(language)).tag(GroupFilter.favorites)
+                Text(UIString.themeRecent.text(language)).tag(GroupFilter.recent)
             }.pickerStyle(.segmented).labelsHidden()
             themeList
             if invalid { Text(UIString.invalidPalette.text(language)).foregroundStyle(.red) }
@@ -218,7 +218,7 @@ struct PaletteSettings: View {
                         Image(systemName: favorite ? "star.fill" : "star")
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel(favorite ? "Remove from favorites" : "Add to favorites")
+                    .accessibilityLabel((favorite ? UIString.themeRemoveFavorite : .themeAddFavorite).text(language))
                 }.tag(theme.id)
             }
             .focused($listFocused)

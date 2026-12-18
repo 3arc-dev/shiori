@@ -39,6 +39,35 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
         XCTAssertEqual(draft.selection(for: .light), "dayfox")
     }
 
+    func testComposerSurroundUsesTheme() throws {
+        let thread = ThreadItem(id: "theme", title: "Theme", provider: .codex, cwd: "/tmp",
+                                createdAt: "", updatedAt: "", status: .idle)
+        let (window, hosting) = makeHostedWindow(rootView: ContentView(store: makeTestStore(thread: thread)))
+        defer { window.close() }
+        let editor = try XCTUnwrap(allDescendants(of: PasteTextView.self, in: hosting).first)
+        // Compare rendered padding on both surfaces in the same display color space.
+        func paddingColor(at y: CGFloat) throws -> NSColor {
+            let rect = NSRect(x: hosting.bounds.maxX - 10, y: y, width: 2, height: 2)
+            let bitmap = try XCTUnwrap(hosting.bitmapImageRepForCachingDisplay(in: rect))
+            hosting.cacheDisplay(in: rect, to: bitmap)
+            return try XCTUnwrap(bitmap.colorAt(x: 0, y: 0))
+        }
+        let headerY = hosting.isFlipped ? 20 : hosting.bounds.maxY - 20
+        let composerY = editor.convert(editor.bounds, to: hosting).midY
+        XCTAssertEqual(try paddingColor(at: composerY), try paddingColor(at: headerY))
+    }
+
+    func testJapaneseThemePicker() {
+        let picker = PaletteSettings(language: .japanese, draft: .constant(ThemePreferences()),
+                                     target: .constant(.dark)) { _ in }
+        let (window, hosting) = makeHostedWindow(rootView: picker)
+        defer { window.close() }
+        let labels = allDescendants(of: NSSegmentedControl.self, in: hosting).flatMap { control in
+            (0..<control.segmentCount).compactMap { control.label(forSegment: $0) }
+        }
+        XCTAssertTrue(labels.contains("固定"), "Rendered labels: \(labels)")
+    }
+
     func testThemePickerPreviewsSelectionInList() throws {
         var preferences = ThemePreferences()
         let picker = PaletteSettings(language: .english, draft: Binding(
