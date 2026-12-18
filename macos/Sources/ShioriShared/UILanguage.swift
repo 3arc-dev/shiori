@@ -95,6 +95,8 @@ public enum UILanguage: String, CaseIterable, Sendable {
             return "承認対象のシェルコマンドを1件に特定できないため、手動で確認してください。"
         case "The working directory or additional directories do not match a registered project.":
             return "作業ディレクトリまたは追加ディレクトリが登録済みのプロジェクトと一致しません。"
+        case "This tool request requires manual review.":
+            return "このツールの実行には手動承認が必要です。"
         case "Automatic model review only evaluates shell commands; this request requires manual approval.":
             return "モデルによる自動判定はシェルコマンドのみが対象です。このリクエストは手動で確認してください。"
         case "Commands running outside the sandbox require manual approval.":
@@ -782,7 +784,7 @@ public enum UIString: String, CaseIterable, Sendable {
             case .judgeExclusions: "除外正規表現（1 行に 1 件）"
             case .judgeEffectiveDestination: "実効送信先"
             case .judgeNoInheritedKey: "この送信先には全体設定のキーは引き継がれない。"
-            case .judgeConsent: "対象のコマンドや作業情報、追加プロンプトを以下の送信先に送る。判定に応じて確認なしでコマンドの実行を許可する。"
+            case .judgeConsent: "対象のコマンド、MCP・CLI ツールの名前と引数、追加プロンプトを以下の送信先に送ります。モデルの判定に応じて、確認なしで実行を許可します。"
             case .judgeTitle: "モデルによる承認"
             case .judgeKeyConfigured: "全体設定のキーは設定済み"
             case .judgeKeyMissing: "全体設定のキーは未設定"
@@ -1557,7 +1559,7 @@ public enum UIString: String, CaseIterable, Sendable {
             case .judgeExclusions: "Exclusion regexes (one per line)"
             case .judgeEffectiveDestination: "Effective destination"
             case .judgeNoInheritedKey: "This destination does not inherit the global key."
-            case .judgeConsent: "Eligible commands, task context and additional instructions will be sent to the destinations below. The model may approve commands without asking you."
+            case .judgeConsent: "Eligible commands, MCP and CLI tool names and arguments, and policy notes will be sent to the destinations below. The model may approve operations without asking you."
             case .judgeTitle: "Model-assisted approval"
             case .judgeKeyConfigured: "Global key configured"
             case .judgeKeyMissing: "Global key not configured"

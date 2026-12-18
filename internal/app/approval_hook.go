@@ -14,11 +14,28 @@ import (
 	"github.com/3arc-dev/shiori/internal/state"
 )
 
-// Claude invokes the hook outside the core. Keep all policy and pending
+func usesApprovalHook(provider string) bool {
+	return provider == "claude" || provider == "pi" || provider == "cursor"
+}
+
+// Unlike Claude permission requests, pre-tool hooks run even on operations
+// the CLI normally performs silently. Preserve unconfigured sessions.
+func preToolHooksEnabled(store *state.Store, started state.Started) bool {
+	o := newApprovalOwner(store, started)
+	if o == nil {
+		return true
+	}
+	defer o.stop()
+	rules, ok := o.currentRules(approvalRules{})
+	return !ok || len(rules.patterns) != 0 || len(rules.exclusions) != 0 || o.enabled()
+}
+
+// The provider invokes the hook outside the core. Keep all policy and pending
 // decisions in the owning run. Only a successful RPC is an allow response.
 func ServeApprovalHook(ctx context.Context, args []string, in io.Reader, out io.Writer) error {
 	decision := map[string]string{"behavior": "deny", "message": "Shiori did not approve this request."}
-	if len(args) == 3 && domain.ValidID(args[1]) && domain.ValidID(args[2]) {
+	grok := len(args) == 4 && args[3] == "grok"
+	if (grok || len(args) == 3) && domain.ValidID(args[1]) && domain.ValidID(args[2]) {
 		path, err := permissionSocketPath(args[0], args[2])
 		data, e := io.ReadAll(io.LimitReader(in, 1<<20))
 		if err == nil && e == nil && len(data) < 1<<20 && json.Valid(data) {
@@ -29,14 +46,30 @@ func ServeApprovalHook(ctx context.Context, args []string, in io.Reader, out io.
 			}
 		}
 	}
+	if grok {
+		return json.NewEncoder(out).Encode(map[string]string{"decision": decision["behavior"], "reason": decision["message"]})
+	}
 	return json.NewEncoder(out).Encode(map[string]any{"hookSpecificOutput": map[string]any{"hookEventName": "PermissionRequest", "decision": decision}})
 }
 
 type hookInput struct {
-	Event string         `json:"hook_event_name"`
-	Name  string         `json:"tool_name"`
-	Input map[string]any `json:"tool_input"`
-	Cwd   string         `json:"cwd"`
+	Truncated bool           `json:"toolInputTruncated"`
+	Event     string         `json:"hook_event_name"`
+	Name      string         `json:"tool_name"`
+	Input     map[string]any `json:"tool_input"`
+	Cwd       string         `json:"cwd"`
+}
+
+func (h hookInput) matchesProvider(provider string) bool {
+	switch provider {
+	case "claude":
+		return h.Event == "PermissionRequest"
+	case "pi":
+		return h.Event == "tool_call"
+	case "cursor":
+		return h.Event == "PreToolUse"
+	}
+	return false
 }
 
 func hookEvent(owner *approvalOwner, h hookInput) domain.Event {
@@ -44,6 +77,21 @@ func hookEvent(owner *approvalOwner, h hookInput) domain.Event {
 	if approvalSecret(h.Name, h.Input) {
 		markSecret(event)
 		return event
+	}
+	if h.Truncated {
+		event["approvalReason"] = manualToolReason
+		return event
+	}
+	if h.Event == "PreToolUse" && h.Name == "use_tool" {
+		// Only inline MCP calls expose the actual tool and all its arguments.
+		if len(h.Input) != 2 || object(h.Input["tool_input"]) == nil || !strings.Contains(str(h.Input["tool_name"]), "__") {
+			event["approvalReason"] = manualToolReason
+			return event
+		}
+		h.Name, h.Input = str(h.Input["tool_name"]), object(h.Input["tool_input"])
+	}
+	if h.Event == "PreToolUse" && strings.Contains(h.Name, "__") && !strings.HasPrefix(h.Name, "mcp__") {
+		h.Name = "mcp__" + h.Name
 	}
 	op := toolOperation("tool", "", h.Name, h.Input)
 	if strings.HasPrefix(h.Name, "mcp__") {
@@ -58,7 +106,7 @@ func hookEvent(owner *approvalOwner, h hookInput) domain.Event {
 	var allowed bool
 	ops := []string{op}
 	sameDir := h.Cwd == owner.started.Run.Cwd
-	if h.Name == "Bash" {
+	if h.Name == "Bash" || h.Event == "tool_call" && h.Name == "bash" || h.Event == "PreToolUse" && (h.Name == "run_terminal_command" || h.Name == "Shell" || h.Name == "bash") {
 		command := str(h.Input["command"])
 		shell := parseApprovalShell(command)
 		ops = shell.operations()
@@ -69,6 +117,10 @@ func hookEvent(owner *approvalOwner, h hookInput) domain.Event {
 		for k := range h.Input {
 			switch k {
 			case "command", "description", "timeout":
+			case "cwd":
+				sameDir = sameDir && h.Event == "PreToolUse" && h.Input[k] == h.Cwd
+			case "explanation", "timeout_ms", "block_until_ms":
+				sameDir = sameDir && h.Event == "PreToolUse"
 			default:
 				sameDir = false
 			}
@@ -128,7 +180,7 @@ func startApprovalHooks(ctx context.Context, store *state.Store, started state.S
 			ThreadID, RunID string
 			Request         hookInput
 		}
-		if json.Unmarshal(raw, &req) != nil || req.ThreadID != started.Thread.ID || req.RunID != started.Run.ID || req.Request.Event != "PermissionRequest" || !validToolName(req.Request.Name) || req.Request.Input == nil {
+		if json.Unmarshal(raw, &req) != nil || req.ThreadID != started.Thread.ID || req.RunID != started.Run.ID || !req.Request.matchesProvider(started.Thread.Provider) || !validToolName(req.Request.Name) || req.Request.Input == nil {
 			return nil, denied
 		}
 		// A separate owner keeps concurrent hooks from consuming each other's results.
@@ -153,8 +205,9 @@ func startApprovalHooks(ctx context.Context, store *state.Store, started state.S
 			}
 			return struct{}{}, nil
 		}
-		if cmd := str(event["command"]); cmd != "" {
-			waiting, err := owner.begin(c, id, id, cmd, true)
+		tracked := str(event["command"]) != "" || (req.Request.Cwd == started.Run.Cwd && reviewToolOperation(event) != "")
+		if tracked {
+			waiting, err := owner.begin(c, id, id, event, true)
 			if err != nil {
 				return nil, denied
 			}
@@ -204,7 +257,7 @@ func startApprovalHooks(ctx context.Context, store *state.Store, started state.S
 				event["decision"] = a.option
 				manualDecision(event, a.option)
 				var err error
-				if str(event["command"]) != "" && a.option == allow {
+				if tracked && a.option == allow {
 					err = owner.answer(c, id, id, save)
 				} else {
 					err = save()

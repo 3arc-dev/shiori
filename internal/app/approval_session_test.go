@@ -246,3 +246,65 @@ func TestManualWithoutMatchingRule(t *testing.T) {
 		t.Fatal(event)
 	}
 }
+
+func TestSessionToolReview(t *testing.T) {
+	f, owner, _ := approvalIntegrationFixture(t)
+	owner.lifecycle.audit = owner.lifecycle.saveAudit
+	s := state.DefaultJudgeSettings()
+	s.Enabled, s.Preset, s.Provider, s.ConsentProvider, s.Model = true, "session", "codex", "codex", "gpt-6-luna"
+	s.Exclusions = []string{"^tool .*private"}
+	data, _ := json.Marshal(map[string]any{"autoApprove": map[string]any{"judge": s}})
+	writeApprovalRules(t, f.store.Root(), string(data))
+	bin := filepath.Join(t.TempDir(), "codex")
+	if err := os.WriteFile(bin, []byte(`#!/bin/sh
+case "$(cat)" in
+ *"mcp shiori read_session "*"152"*) echo '{"decision":"allow","summary":"Reads the session.","reason":"inspection","confidence":1}' ;;
+ *"tool Read "*"main.go"*) echo '{"decision":"ask","summary":"Reads a file.","reason":"Check access.","confidence":1}' ;;
+ *) exit 3 ;;
+esac
+`), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("SHIORI_CODEX_BIN", bin)
+	var req acpMessage
+	if err := json.Unmarshal([]byte(`{"id":9,"method":"mcpServer/elicitation/request","params":{"threadId":"session","turnId":"turn","serverName":"shiori","mode":"form","requestedSchema":{"type":"object","properties":{}},"_meta":{"codex_approval_kind":"mcp_tool_call","tool_name":"read_session","tool_params":{"session":"#152"},"callId":"call1"}}}`), &req); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.turn.handle(req); err != nil || len(f.turn.judging) != 1 {
+		t.Fatalf("review not started: %v", err)
+	}
+	select {
+	case result := <-owner.results:
+		if !result.Result.Allow {
+			t.Fatalf("decision %+v", result)
+		}
+		if err := f.turn.finishJudging(result); err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("missing decision")
+	}
+	f.response(t, 9, "accept")
+	if err := f.turn.handle(acpMessage{Method: "item/completed", Params: map[string]any{"item": map[string]any{"type": "mcpToolCall", "id": "call1", "status": "completed"}}}); err != nil {
+		t.Fatal(err)
+	}
+	events := approvalIntegrationEvents(t, f)
+	last := events[len(events)-1]
+	if last["approvalSummary"] != "mcp …" || last["outcome"] != "completed" || last["approvalOperations"] != nil || last["command"] != nil {
+		t.Fatalf("unsafe audit: %+v", last)
+	}
+	r, _, _ := owner.engine.current(owner.request("", true))
+	r.Settings = s
+	r.Command = `tool Read {"file_path":"main.go"}`
+	result, err := PreviewApproval(t.Context(), f.store, r)
+	if err != nil || result.Allow || result.Reason != "Check access." {
+		t.Fatalf("preview %+v %v", result, err)
+	}
+	for _, op := range []string{`tool Read null`, `tool Read {"path":"private"}`, `tool Read {"path":".env"}`, `mcp x exec {"command":"git push"}`, `tool Edit {"new_string":"contents"}`, `tool Read {"path":"a","path":"b"}`} {
+		r.Command = op
+		r.Kind, _, _ = strings.Cut(op, " ")
+		if AssessApprovalGuard(r) != GuardManual {
+			t.Errorf("unsafe review: %s", op)
+		}
+	}
+}

@@ -83,3 +83,62 @@ func TestClaudeApprovalHookWithoutDraftMCP(t *testing.T) {
 		t.Fatalf("with hook: %q, %v", args, err)
 	}
 }
+
+func TestPreToolHookPlugins(t *testing.T) {
+	hook := &ApprovalHook{StateRoot: "/tmp/state with spaces", ThreadID: "thread", RunID: "run"}
+	for _, name := range []string{"pi", "cursor"} {
+		t.Run(name, func(t *testing.T) {
+			command := Command{Provider: name, ApprovalHook: hook, DraftMCP: &DraftMCPServer{Command: "shiori"}}
+			cleanup, err := prepareDraftMCP(&command)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer cleanup()
+			args, err := draftMCPArgs(command, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if name == "cursor" {
+				if !slices.Equal(args, []string{"--no-leader", "--plugin-dir", command.DraftMCPPath}) {
+					t.Fatal(args)
+				}
+				data, err := os.ReadFile(filepath.Join(command.DraftMCPPath, "hooks", "hooks.json"))
+				if err != nil || !json.Valid(data) || !strings.Contains(string(data), `"PreToolUse"`) || !strings.Contains(string(data), `"failClosed":true`) || !strings.Contains(string(data), "'_approval-hook' '/tmp/state with spaces' 'thread' 'run' 'grok'") {
+					t.Fatalf("hook: %s %v", data, err)
+				}
+				return
+			}
+			if _, err := exec.LookPath("node"); err != nil {
+				t.Skip("node unavailable")
+			}
+			data, err := os.ReadFile(command.DraftMCPPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			exe, err := os.Executable()
+			if err != nil {
+				t.Fatal(err)
+			}
+			bin := filepath.Join(t.TempDir(), "mock")
+			if err := os.WriteFile(bin, []byte(`#!/bin/sh
+read -r line
+case "$line" in
+ *tool_call*read_session*) echo '{"hookSpecificOutput":{"decision":{"behavior":"allow"}}}' ;;
+ *) exit 2 ;;
+esac
+`), 0700); err != nil {
+				t.Fatal(err)
+			}
+			source := strings.Replace(string(data), exe, bin, 1)
+			source = strings.Replace(source, "export default function", "function register", 1) + `
+let handler;
+register({on: (name, fn) => {if (name==="tool_call") handler=fn;}});
+const invoke = toolName => handler({toolName,input:{}},{cwd:"/project"});
+if (await invoke("mcp__shiori__read_session") || !(await invoke("write"))?.block) process.exit(1);
+`
+			if out, err := exec.Command("node", "--input-type=module", "-e", source).CombinedOutput(); err != nil {
+				t.Fatalf("%s %v", out, err)
+			}
+		})
+	}
+}

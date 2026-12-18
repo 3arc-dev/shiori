@@ -33,10 +33,20 @@ func prepareDraftMCP(command *Command) (func(), error) {
 	cleanup := func() { _ = os.RemoveAll(dir) }
 	if command.Provider == "pi" {
 		command.DraftMCPPath = filepath.Join(dir, "shiori-mcp.ts")
-		err = writePiDraftExtension(command.DraftMCPPath, command.DraftMCP)
+		err = writePiDraftExtension(command.DraftMCPPath, command.DraftMCP, command.ApprovalHook)
 	} else {
 		command.DraftMCPPath = dir
 		err = writeCursorDraftPlugin(dir, command.DraftMCP)
+		if err == nil && command.ApprovalHook != nil {
+			var config string
+			config, err = command.ApprovalHook.settings("PreToolUse")
+			if err == nil {
+				err = os.Mkdir(filepath.Join(dir, "hooks"), 0700)
+			}
+			if err == nil {
+				err = os.WriteFile(filepath.Join(dir, "hooks", "hooks.json"), []byte(config), 0600)
+			}
+		}
 	}
 	if err != nil {
 		cleanup()
@@ -45,7 +55,7 @@ func prepareDraftMCP(command *Command) (func(), error) {
 	return cleanup, nil
 }
 
-func writePiDraftExtension(path string, server *DraftMCPServer) error {
+func writePiDraftExtension(path string, server *DraftMCPServer, hook *ApprovalHook) error {
 	config, err := json.Marshal(struct {
 		*DraftMCPServer
 		Exposure string `json:"exposure"`
@@ -58,9 +68,40 @@ func writePiDraftExtension(path string, server *DraftMCPServer) error {
   if (typeof pi.registerMcpServer === "function") {
     pi.registerMcpServer("` + draftMCPName + `", ` + string(config) + `);
   }
-}
 `
-	return os.WriteFile(path, []byte(source), 0600)
+	if hook != nil {
+		exe, err := os.Executable()
+		if err != nil {
+			return err
+		}
+		args, err := json.Marshal([]string{exe, "_approval-hook", hook.StateRoot, hook.ThreadID, hook.RunID})
+		if err != nil {
+			return err
+		}
+		source += `  pi.on("tool_call", async (event, ctx) => {
+    const denied = {block: true, reason: "Shiori did not approve this request."};
+    try {
+      const {execFile} = await import("node:child_process");
+      const [exe, ...args] = ` + string(args) + `;
+      return await new Promise(resolve => {
+        const child = execFile(exe, args, {timeout: 600000}, (err, stdout) => {
+          try {
+            if (!err && JSON.parse(stdout).hookSpecificOutput.decision.behavior === "allow") {
+              resolve(undefined);
+              return;
+            }
+          } catch {}
+          resolve(denied);
+        });
+        child.stdin.on("error", () => resolve(denied));
+        child.stdin.end(JSON.stringify({hook_event_name: "tool_call", cwd: ctx.cwd,
+          tool_name: event.toolName, tool_input: event.input}));
+      });
+    } catch { return denied; }
+  });
+`
+	}
+	return os.WriteFile(path, []byte(source+"}\n"), 0600)
 }
 
 func writeCursorDraftPlugin(dir string, server *DraftMCPServer) error {
@@ -120,6 +161,9 @@ func draftMCPArgs(command Command, argv []string) ([]string, error) {
 		}
 		return append(argv, "--extension", command.DraftMCPPath), nil
 	case "cursor":
+		if command.ApprovalHook != nil {
+			argv = append(argv, "--no-leader")
+		}
 		return append(argv, "--plugin-dir", command.DraftMCPPath), nil
 	default:
 		return argv, nil
