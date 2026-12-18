@@ -329,7 +329,7 @@ private struct MobileTurnCardView: View {
                 }
                 TurnAttachmentsSummaryView(attachments: turn.attachments)
                 if let sentAt = parseISO8601Date(turn.sentAt) {
-                    Text(sentAt.formatted(date: .omitted, time: .shortened))
+                    Text(UILanguage.stored().timestamp(sentAt, date: .omitted, time: .shortened))
                         .font(.caption2).foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity, alignment: .trailing)
                 }
@@ -458,7 +458,7 @@ private struct MobileModelDecisionRow: View {
         let outcome = ModelAuditText.outcome(language, decision.outcome)
         if !outcome.isEmpty { parts.append(outcome) }
         if let timestamp = decision.timestamp {
-            parts.append(timestamp.formatted(date: .omitted, time: .shortened))
+            parts.append(UILanguage.stored().timestamp(timestamp, date: .omitted, time: .shortened))
         }
         return parts.joined(separator: " · ")
     }
@@ -589,7 +589,7 @@ private struct MobileRunningStatusBanner: View {
         let start = max(0, end - pageSize)
 
         if let parsed = parseISO8601Date(updatedAt) {
-            Text("Updated \(parsed.formatted(date: .omitted, time: .standard))").font(.caption2).foregroundStyle(.secondary)
+            Text("Updated \(UILanguage.stored().timestamp(parsed, date: .omitted, time: .standard))").font(.caption2).foregroundStyle(.secondary)
         }
         if events.isEmpty {
             Text("Waiting for the first message in this turn.").font(.caption).foregroundStyle(.secondary)

@@ -2973,7 +2973,7 @@ private struct RunningActivityDetails: View {
                     .accessibilityAddTraits(.isHeader)
                 Spacer()
                 if let updatedAt = parseISO8601Date(thread.updatedAt) {
-                    Text(String(format: UIString.historyUpdated.text(language), updatedAt.formatted(date: .abbreviated, time: .standard)))
+                    Text(String(format: UIString.historyUpdated.text(language), language.timestamp(updatedAt, date: .abbreviated, time: .standard)))
                         .shioriFont(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -3653,7 +3653,7 @@ struct TurnCardView: View {
     @ViewBuilder
     private func timestamp(_ iso: String?, alignment: Alignment) -> some View {
         if let iso, let sentAt = parseISO8601Date(iso) {
-            Text(sentAt.formatted(date: .omitted, time: .shortened))
+            Text(uiLanguage.timestamp(sentAt, date: .omitted, time: .shortened))
                 .shioriFont(.caption)
                 .foregroundStyle(.secondary)
                 .frame(maxWidth: .infinity, alignment: alignment)
@@ -3864,7 +3864,12 @@ private struct EventRowView: View {
                         Text(UIString.contentModelApproval.text(uiLanguage))
                         if event.reasonCode == "allowed" { Text("\(UIString.approvalAuditReason.text(uiLanguage)): \(UIString.approvalReasonAllowed.text(uiLanguage))") }
                         if let command = event.command, !command.isEmpty { Text("\(UIString.approvalAuditCommand.text(uiLanguage)): \(command)") }
-                        if let timestamp = validatedApprovalTimestamp(event.timestamp) { Text("\(UIString.approvalAuditTime.text(uiLanguage)): \(timestamp)") }
+                        if let timestamp = validatedApprovalTimestamp(event.timestamp) {
+                            let display = uiLanguage.resolved() == .japanese
+                                ? parseISO8601Date(timestamp).map { uiLanguage.timestamp($0, date: .abbreviated, time: .standard) } ?? timestamp
+                                : timestamp
+                            Text("\(UIString.approvalAuditTime.text(uiLanguage)): \(display)")
+                        }
                         if let model = publicApprovalModel(event.model) { Text("\(UIString.approvalAuditModel.text(uiLanguage)): \(model)") }
                         if let latency = event.latencyMs, (0...86_400_000).contains(latency) { Text("\(UIString.approvalAuditLatency.text(uiLanguage)): \(latency) ms") }
                         if let outcome = event.outcome {
@@ -5311,7 +5316,7 @@ private struct QuotaCardView: View {
     }
 
     private func formatDate(_ date: Date) -> String {
-        date.formatted(date: .abbreviated, time: .shortened)
+        uiLanguage.timestamp(date, date: .abbreviated, time: .shortened)
     }
 }
 

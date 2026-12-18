@@ -3,6 +3,15 @@ import ShioriShared
 import XCTest
 
 final class UILanguageTests: XCTestCase {
+    func testTimestampFollowsDisplayLanguage() {
+        let date = Date(timeIntervalSince1970: 1_800_000_000)
+        let japanese = UILanguage.japanese.timestamp(date, date: .abbreviated, time: .shortened)
+        XCTAssertTrue(japanese.contains("2027年"))
+        XCTAssertTrue(japanese.contains("月"))
+        XCTAssertEqual(UILanguage.english.timestamp(date, date: .abbreviated, time: .shortened),
+                       date.formatted(date: .abbreviated, time: .shortened))
+    }
+
     func testPersistence() throws {
         let name = "UILanguageTests.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: name))

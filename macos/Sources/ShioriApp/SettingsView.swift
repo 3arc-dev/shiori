@@ -538,7 +538,7 @@ private struct iPhonePairingSettings: View {
         let plain = ISO8601DateFormatter()
         plain.formatOptions = [.withInternetDateTime]
         guard let date = withFrac.date(from: raw) ?? plain.date(from: raw) else { return raw }
-        return date.formatted(date: .abbreviated, time: .shortened)
+        return language.timestamp(date, date: .abbreviated, time: .shortened)
     }
 
     private func loadDevices() async {

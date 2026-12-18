@@ -25,6 +25,11 @@ public enum UILanguage: String, CaseIterable, Sendable {
         return .english
     }
 
+    public func timestamp(_ value: Date, date: Date.FormatStyle.DateStyle, time: Date.FormatStyle.TimeStyle) -> String {
+        guard resolved() == .japanese else { return value.formatted(date: date, time: time) }
+        return value.formatted(Date.FormatStyle(date: date, time: time).locale(Locale(identifier: "ja_JP")))
+    }
+
     public func approvalTitle(_ title: String) -> String {
         switch title {
         case "Sensitive operation", "Model decision": approvalMessage(title)
