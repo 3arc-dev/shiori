@@ -4,7 +4,7 @@ Shiori brings sessions from multiple coding agents together by project on your M
 
 The name 栞 means *bookmark*. Built by a programmer who has spent 20 years writing code and still loves Vim, Shiori lets you find and reopen sessions from the keyboard. Shiori works with **Codex, Claude Code, Grok Build, Pi, and Antigravity** through the agent tools you already use.
 
-**Alpha** · [Try the CLI](#quickstart) · [Try Quick Handoff](#hand-off-a-change) · [Build the Mac app](#build-the-macos-app) · [Pair an iPhone](docs/iphone.md) · [Changelog](CHANGELOG.md)
+**Alpha** · [Install v0.1.0-alpha.1](#install-the-alpha-cli) · [Try the CLI](#quickstart) · [Try Quick Handoff](#hand-off-a-change) · [Build the Mac app](#build-the-macos-app) · [Pair an iPhone](docs/iphone.md) · [Changelog](CHANGELOG.md)
 
 Commands and stored data formats may change between alpha versions. Back up your [state directory](docs/privacy.md#local-state) before upgrading.
 
@@ -12,9 +12,20 @@ Commands and stored data formats may change between alpha versions. Back up your
 
 *Sample data from an offline demo. The pinned task model session has two subsessions. Codex illustrates how a task enters the list, and Grok Build reviews edge cases.*
 
+## Install the alpha CLI
+
+Shiori is distributed as source. On macOS or Linux with Go 1.27.5, check [GitHub Releases](https://github.com/3arc-dev/shiori/releases) for `v0.1.0-alpha.1`. If the tag is not available yet, use the [source quickstart](#quickstart) below.
+
+```sh
+go install github.com/3arc-dev/shiori/cmd/shiori@v0.1.0-alpha.1
+shiori --version
+```
+
+Expect `v0.1.0-alpha.1`. If the shell cannot find `shiori`, add the directory from `go env GOBIN` to your `PATH`. If that setting is empty, use `$(go env GOPATH)/bin`.
+
 ## Quickstart
 
-For the desktop app, follow the [Mac build instructions](#build-the-macos-app).
+If you installed the CLI above, run just the last two commands in a sample project, using `shiori` in place of `./shiori`. For the desktop app, follow the [Mac build instructions](#build-the-macos-app).
 
 On macOS or Linux, use Go 1.27.5 (the version used by this project) to build the CLI. You can create and inspect a draft without signing in to an agent. This example saves a draft locally and makes no model request.
 
@@ -69,7 +80,7 @@ The iPhone app additionally needs Xcode, XcodeGen, and an Apple development sign
 
 ## Build the macOS app
 
-If you completed the quickstart, skip the clone and start in the existing `shiori` directory.
+If you already cloned Shiori in the quickstart, skip the clone and start in the existing `shiori` directory.
 
 `macos/build_app.rb` is the supported way to produce the app. It compiles the SwiftUI executable with `swift build -c release`, builds the Go core, and places that binary at `shiori.app/Contents/Resources/bin/shiori`. The script writes `macos/build/shiori.app` and ad-hoc signs it (`codesign --sign -`). It does not set a development team and does not notarize. macOS may ask you to approve the app before it opens.
 
