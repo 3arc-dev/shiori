@@ -1139,7 +1139,7 @@ struct FileLinkPreviewPane: View {
 
     var body: some View {
         FileLinkPreviewRequest(target: target, onClose: onClose)
-            .id(target.url)
+            .id(target.id)
     }
 }
 
@@ -1229,10 +1229,6 @@ private struct FileLinkPreviewRequest: View {
         }
         .onChange(of: languageRaw) {
             if case .error = content { content = Self.loadContent(from: target.url) }
-        }
-        .onChange(of: target.id) {
-            showSource = target.lineRange != nil
-            copied = false
         }
     }
 

@@ -365,7 +365,7 @@ struct ContentView: View {
             if isSidebarSearching && !visibleSidebarThreads.contains(where: { $0.id == newId }) {
                 store.searchQuery = ""
             }
-            if let groupId = selectedSidebarGroupId() {
+            if let groupId = selectedSidebarGroupId(in: store.groupedThreads) {
                 store.sidebarExpansion.expandedIds.insert(groupId)
             } else if store.archivedThreads.contains(where: { $0.id == newId }) {
                 showArchivedSection = true
@@ -479,11 +479,11 @@ struct ContentView: View {
         !store.searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
-    private func selectedSidebarGroupId(for threadId: String? = nil) -> String? {
-        let id = threadId ?? store.selectedThreadId
+    private func selectedSidebarGroupId(in groups: [AppStore.ProjectGroup]) -> String? {
+        let id = store.selectedThreadId
         return sidebarGroupId(
             containingThreadId: id,
-            in: store.groupedThreads.map { ($0.id, $0.threads.map(\.id)) }
+            in: groups.map { ($0.id, $0.threads.map(\.id)) }
         )
     }
 
@@ -572,6 +572,7 @@ struct ContentView: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 8) {
                         let groups = store.groupedThreads
+                        let selectedGroupId = selectedSidebarGroupId(in: groups)
                         if groups.isEmpty && store.archivedThreads.isEmpty {
                             Text(isSidebarSearching ? UIString.noMatchingThreads.text(language) : UIString.noThreadsYet.text(language))
                                 .shioriFont(.callout)
@@ -579,7 +580,7 @@ struct ContentView: View {
                                 .padding(16)
                         } else {
                             ForEach(groups) { group in
-                                sidebarProjectSection(group)
+                                sidebarProjectSection(group, selectedGroupId: selectedGroupId)
                             }
                             if !store.archivedThreads.isEmpty {
                                 Divider()
@@ -683,15 +684,15 @@ struct ContentView: View {
     }
 
     private var visibleSidebarThreads: [ThreadItem] {
-        let selectedGroupId = selectedSidebarGroupId()
-        let threads = store.groupedThreads.filter {
+        let groups = store.groupedThreads
+        let selectedGroupId = selectedSidebarGroupId(in: groups)
+        let threads = groups.filter {
             isSidebarProjectExpanded($0, selectedGroupId: selectedGroupId)
         }.flatMap { visibleThreads(in: sidebarThreadList(for: $0).rows) }
         return isSidebarArchiveExpanded ? threads + visibleThreads(in: sidebarThreadFamilies(store.archivedThreads)) : threads
     }
 
-    private func sidebarProjectSection(_ group: AppStore.ProjectGroup) -> some View {
-        let selectedGroupId = selectedSidebarGroupId()
+    private func sidebarProjectSection(_ group: AppStore.ProjectGroup, selectedGroupId: String?) -> some View {
         let isCollapsed = !isSidebarProjectExpanded(group, selectedGroupId: selectedGroupId)
         let attentionCount = sidebarWaitingPermissionCount(in: group.threads)
         let runningCount = sidebarRunningCount(in: group.threads)
@@ -2718,7 +2719,7 @@ private struct PromptComposer: View {
         }
     }
 
-    private var rewindPrompts: [TurnItem] {
+    private var userPrompts: [TurnItem] {
         thread.turns.filter { SubsessionResult.decode(prompt: $0.prompt, messageID: $0.id) == nil }
     }
 
@@ -2728,13 +2729,13 @@ private struct PromptComposer: View {
             return false
         }
         if key == 53 {
-            if doubleEscape { rewindSelection = rewindPrompts.last?.id }
+            if doubleEscape { rewindSelection = userPrompts.last?.id }
             return true
         }
         guard let selected = rewindSelection else { return false }
         switch key {
         case 125, 126:
-            let prompts = rewindPrompts
+            let prompts = userPrompts
             if let index = prompts.firstIndex(where: { $0.id == selected }) {
                 rewindSelection = prompts[min(max(0, index + (key == 126 ? -1 : 1)), prompts.count - 1)].id
             }
@@ -2749,7 +2750,7 @@ private struct PromptComposer: View {
     }
 
     private func rewindPicker(selected: String) -> some View {
-        let prompts = rewindPrompts
+        let prompts = userPrompts
         return ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 2) {
@@ -2783,7 +2784,7 @@ private struct PromptComposer: View {
     private func recallPrompt(in thread: ThreadItem, older: Bool, cursor: Int) -> Bool {
         let history = promptHistory?.threadID == thread.id ? promptHistory : nil
         guard history != nil || (older && store.draftPrompt.isEmpty) else { return false }
-        let prompts = thread.turns.map(\.prompt).filter {
+        let prompts = userPrompts.map(\.prompt).filter {
             !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         }
         guard !prompts.isEmpty else { return false }

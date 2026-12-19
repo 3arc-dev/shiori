@@ -564,7 +564,7 @@ final class AppStore {
     var groupedThreads: [ProjectGroup] {
         let query = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         let activeThreads = threads.filter { !$0.isArchived }
-        let families = sidebarThreadFamilies(activeThreads, query: query)
+        let families = sidebarThreadFamilies(activeThreads, query: query, projects: projects)
 
         var map: [String: [SidebarThreadFamily]] = [:]
         var rawCwdByNorm: [String: String] = [:]
@@ -629,7 +629,7 @@ final class AppStore {
     var archivedThreads: [ThreadItem] {
         let query = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         let archived = threads.filter(\.isArchived)
-        return sidebarThreadFamilies(archived, query: query).flatMap(\.allThreads)
+        return sidebarThreadFamilies(archived, query: query, projects: projects).flatMap(\.allThreads)
     }
 
     func handleOpenURL(_ url: URL) {

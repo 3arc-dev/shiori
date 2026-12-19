@@ -681,7 +681,10 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
         let date = "2026-12-03T10:00:00Z"
         let turn = TurnItem(id: "turn", prompt: "Previous", sentAt: date, events: [], status: "completed")
         let thread = ThreadItem(id: "draft", title: "Draft", provider: .codex, cwd: "/tmp/repo",
-                                createdAt: date, updatedAt: date, status: .idle, turns: [turn])
+                                createdAt: date, updatedAt: date, status: .idle, turns: [
+                                    turn, TurnItem(id: "subagent-result-42", prompt: "Result\n<subsession_result>\n{\"status\":\"completed\"}\n</subsession_result>",
+                                                   sentAt: date, events: [], status: "completed")
+                                ])
         let store = makeTestStore(thread: thread)
         let (window, hosting) = makeHostedWindow(rootView: ContentView(store: store))
         defer { window.close() }

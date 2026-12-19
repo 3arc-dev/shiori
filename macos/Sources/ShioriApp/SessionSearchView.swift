@@ -6,27 +6,15 @@ struct SessionSearchResult: Identifiable, Equatable {
     let shortID: String
     let title: String
     let project: String
+    let archived: Bool
+    let readOnly: Bool
 
     static func matching(_ query: String, threads: [ThreadItem], projects: [ProjectItem]) -> [Self] {
-        let searchingID = query.hasPrefix("#")
-        let idPrefix = query.dropFirst().trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        if searchingID && idPrefix.isEmpty { return [] }
-        let terms = query.split(whereSeparator: \.isWhitespace)
-        let projectNames = Dictionary(
-            projects.map { (normalizeDirectoryPath($0.cwd), $0.name) },
-            uniquingKeysWith: { first, _ in first }
-        )
+        let search = SessionQuery(query, projects: projects)
         return threads.compactMap { thread in
-            let directoryName = URL(fileURLWithPath: thread.cwd).lastPathComponent
-            let project = projectNames[thread.normalizedCwd] ?? (directoryName.isEmpty ? thread.cwd : directoryName)
-            if searchingID {
-                guard thread.id.lowercased().hasPrefix(idPrefix) else { return nil }
-            } else {
-                guard terms.allSatisfy({
-                    project.localizedCaseInsensitiveContains(String($0)) || thread.title.localizedCaseInsensitiveContains(String($0))
-                }) else { return nil }
-            }
-            return Self(id: thread.id, shortID: thread.displayShortId, title: thread.title, project: project)
+            guard search.matches(thread) else { return nil }
+            return Self(id: thread.id, shortID: thread.displayShortId, title: thread.title,
+                        project: search.projectName(for: thread), archived: thread.isArchived, readOnly: thread.readOnly)
         }
     }
 }
@@ -88,6 +76,12 @@ struct SessionSearchView: View {
                                                 .lineLimit(1)
                                         }
                                         Spacer(minLength: 0)
+                                        if result.archived {
+                                            Image(systemName: "archivebox").accessibilityLabel(UIString.archiveTitle.text(language))
+                                        }
+                                        if result.readOnly {
+                                            Image(systemName: "lock").accessibilityLabel(UIString.readOnly.text(language))
+                                        }
                                         Text("#\(result.shortID)")
                                             .shioriFont(.caption, design: .monospaced)
                                             .foregroundStyle(.secondary)
