@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -10,6 +11,8 @@ import (
 	"regexp/syntax"
 	"slices"
 	"strings"
+
+	"github.com/3arc-dev/shiori/internal/state"
 )
 
 type MCPApprovalRule struct {
@@ -184,14 +187,27 @@ func (s approvalShell) excluded(patterns []string, cwd string, dirs []string) bo
 
 func (o *approvalOwner) staticLines(shell approvalShell, rules approvalRules) ([]int, bool) {
 	if o == nil {
-		if shell.secret() || shell.excluded(rules.exclusions, "", nil) {
+		if _, stop := shell.checks(GuardRequest{Command: shell.raw}, state.JudgeSettings{Exclusions: rules.exclusions}); stop.Reason != "" {
 			return nil, false
 		}
 		return rules.match(shell.operations())
 	}
+	lines, push, ok := o.staticCandidate(shell)
+	if !ok || push == nil || !push.needsPR {
+		return lines, ok
+	}
+	if !push.confirmed(context.Background()) {
+		return nil, false
+	}
+	// Rules, project or HEAD may have changed during the GitHub read.
+	lines, current, ok := o.staticCandidate(shell)
+	return lines, ok && current != nil && *current == *push
+}
+
+func (o *approvalOwner) staticCandidate(shell approvalShell) ([]int, *approvalPush, bool) {
 	r, _, err := o.engine.current(o.request(shell.raw, true))
 	if err != nil {
-		return nil, false
+		return nil, nil, false
 	}
 	settings := r.Settings
 	if r.ProjectID != "" {
@@ -200,14 +216,16 @@ func (o *approvalOwner) staticLines(shell approvalShell, rules approvalRules) ([
 		err = settings.Validate()
 	}
 	if err != nil {
-		return nil, false
+		return nil, nil, false
 	}
-	if _, stop := shell.checks(r, settings); stop.Reason != "" {
-		return nil, false
+	push, stop := shell.checks(r, settings)
+	if stop.Reason != "" {
+		return nil, nil, false
 	}
 	fresh, err := r.Static.withProject(r.Settings, r.ProjectID).compile()
 	if err != nil {
-		return nil, false
+		return nil, nil, false
 	}
-	return fresh.match(shell.operations())
+	lines, ok := fresh.match(shell.operations())
+	return lines, push, ok
 }

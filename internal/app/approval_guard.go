@@ -68,23 +68,35 @@ func PublicGuardCommand(command string) (operation string, ok bool) {
 // The legacy HTTP route still requires independent isolation evidence.
 // Recheck the route at reservation, model start, and response.
 func AssessApprovalGuard(r GuardRequest) GuardDecision {
+	decision, _ := assessApprovalGuard(r)
+	return decision
+}
+
+// Only inspect local state during routing. The asynchronous reviewer checks
+// any pending PR evidence before the command can reach the model.
+func assessApprovalGuard(r GuardRequest) (GuardDecision, *approvalPush) {
 	if !r.UniqueAllowOnce || (r.Kind != "shell" && r.Kind != "mcp" && r.Kind != "tool") {
-		return GuardManual
+		return GuardManual, nil
 	}
 	if r.Settings.Preset == "session" {
 		s, err := r.Settings.Effective(r.ProjectID)
 		if err != nil || !s.Enabled || s.Preset != "session" || domain.ProviderDisabled(s.Provider) {
-			return GuardManual
+			return GuardManual, nil
 		}
 		project, err := state.ResolveJudgeProject(r.Projects, r.Cwd, r.AdditionalDirs)
 		if err != nil || project.ID != r.ProjectID {
-			return GuardManual
+			return GuardManual, nil
 		}
-		if _, stop := sessionChecks(r, s); stop.Reason != "" {
-			return GuardManual
+		push, stop := sessionChecks(r, s)
+		if stop.Reason != "" {
+			return GuardManual, nil
 		}
-		return GuardJudge
+		return GuardJudge, push
 	}
+	return assessHTTPGuard(r), nil
+}
+
+func assessHTTPGuard(r GuardRequest) GuardDecision {
 	if r.Kind != "shell" {
 		return GuardManual
 	}

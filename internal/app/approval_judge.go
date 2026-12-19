@@ -35,20 +35,20 @@ type approvalJudgeConfig struct {
 }
 
 type approvalJudgeJob struct {
-	engine       *approvalJudge
-	request      GuardRequest
-	snapshot     *state.JudgeSnapshot
-	credential   judgeCredentialInput
-	identity     string
-	settings     state.JudgeSettings
-	config       approvalJudgeConfig
-	route        GuardDecision
-	publicID     string
-	generation   uint64
-	deadline     time.Time
-	verifiedPush bool
-	auditReason  string
-	allowed      atomic.Bool
+	engine      *approvalJudge
+	request     GuardRequest
+	snapshot    *state.JudgeSnapshot
+	credential  judgeCredentialInput
+	identity    string
+	settings    state.JudgeSettings
+	config      approvalJudgeConfig
+	route       GuardDecision
+	publicID    string
+	generation  uint64
+	deadline    time.Time
+	push        *approvalPush
+	auditReason string
+	allowed     atomic.Bool
 }
 
 type approvalJudgeCompletion struct {
@@ -102,7 +102,7 @@ func (e *approvalJudge) prepare(ctx context.Context, request GuardRequest, publi
 	if err != nil {
 		return GuardManual, nil
 	}
-	decision := AssessApprovalGuard(r)
+	decision, push := assessApprovalGuard(r)
 	if decision == GuardManual {
 		return decision, nil
 	}
@@ -112,10 +112,13 @@ func (e *approvalJudge) prepare(ctx context.Context, request GuardRequest, publi
 	}
 	// Reread after the snapshot so it cannot bless stale registration or config.
 	r, cfg, err = e.current(request)
-	if err != nil || AssessApprovalGuard(r) != decision || e.store.JudgeTransition(snap, func() error { return nil }) != nil {
+	if err != nil {
 		return GuardManual, nil
 	}
-	job := &approvalJudgeJob{engine: e, request: request, snapshot: snap, route: decision, publicID: publicID, generation: generation}
+	if next, target := assessApprovalGuard(r); next != decision || !reflect.DeepEqual(target, push) || e.store.JudgeTransition(snap, func() error { return nil }) != nil {
+		return GuardManual, nil
+	}
+	job := &approvalJudgeJob{engine: e, request: request, snapshot: snap, route: decision, push: push, publicID: publicID, generation: generation}
 	if decision == GuardStatic {
 		return decision, job
 	}
@@ -131,9 +134,6 @@ func (e *approvalJudge) prepare(ctx context.Context, request GuardRequest, publi
 	deadline := began.Add(time.Duration(effective.TimeoutSeconds) * time.Second)
 	job.credential, job.settings, job.config = in, effective, cfg
 	job.deadline = deadline
-	if effective.Preset == "session" && r.Kind == "shell" {
-		job.verifiedPush, _ = sessionChecks(r, effective)
-	}
 	if !time.Now().Before(deadline) || reserve == nil || reserve() != nil {
 		return GuardManual, nil
 	}
@@ -145,7 +145,10 @@ func (j *approvalJudgeJob) valid(ctx context.Context, want GuardDecision) bool {
 		return false
 	}
 	r, cfg, err := j.engine.current(j.request)
-	if err != nil || AssessApprovalGuard(r) != want {
+	if err != nil {
+		return false
+	}
+	if route, push := assessApprovalGuard(r); route != want || !reflect.DeepEqual(push, j.push) {
 		return false
 	}
 	if want == GuardJudge {
@@ -185,11 +188,15 @@ func (j *approvalJudgeJob) launch(parent context.Context) (<-chan approvalJudgeC
 			defer stop()
 			completion := approvalJudgeCompletion{RequestID: j.publicID, Generation: j.generation}
 			result := judge.Result{Reason: "The approval settings changed."}
-			if j.valid(watched, GuardJudge) {
+			if !j.push.confirmed(watched) {
+				result = pushReviewRequired()
+			} else if j.valid(watched, GuardJudge) {
 				completion.Model = lifecyclePublicModel(j.settings.Model)
-				result = reviewSession(watched, j.engine.store, j.settings, j.request, j.verifiedPush)
+				result = reviewSession(watched, j.engine.store, j.settings, j.request, j.push != nil)
 				if result.Allow {
-					if j.valid(watched, GuardJudge) {
+					if !j.push.confirmed(watched) {
+						result = pushReviewRequired()
+					} else if j.valid(watched, GuardJudge) {
 						j.auditReason = result.Reason
 						j.allowed.Store(true)
 					} else {
