@@ -474,3 +474,81 @@ func TestNeedsPermissionShowsTerminalReason(t *testing.T) {
 		t.Fatalf("run: %v", got)
 	}
 }
+
+func TestViewFilters(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("SHIORI_STATE_DIR", root)
+	store, err := state.Open(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC().Truncate(time.Second)
+	var id string
+	err = store.Update(func(tx *state.Tx) error {
+		for _, at := range []time.Time{now.Add(-2 * time.Hour), now} {
+			draft, generation, err := tx.SaveDraft(state.DraftInput{ID: id, Cwd: root, Draft: domain.Draft{Provider: "pi", Prompt: "test"}}, at)
+			if err != nil {
+				return fmt.Errorf("draft: %w", err)
+			}
+			id = draft.ID
+			started, err := tx.StartCLI(id, generation, runner.Identity{PID: 2, PGID: 2, StartedAt: "fixture"}, at)
+			if err != nil {
+				return fmt.Errorf("start: %w", err)
+			}
+			events := []state.Event{
+				{ID: "tool", Value: domain.Event{"type": "tool", "name": "read", "status": "completed", "output": "bulk"}},
+				{ID: "raw", Value: domain.Event{"type": "raw", "line": "bulk"}},
+				{ID: "text", Value: domain.Event{"type": "text", "text": "reply"}},
+				{ID: "error", Value: domain.Event{"type": "error", "message": "problem"}},
+				{ID: "permission", Value: domain.Event{"type": "permission", "requestId": "req", "decision": "yes", "title": "Allow?", "options": []any{map[string]any{"optionId": "yes", "name": "Allow"}}}},
+			}
+			if err := tx.SaveOutput(id, started.Run.ID, events, nil, &state.End{TurnID: started.Run.TurnID, Status: "completed"}, at); err != nil {
+				return fmt.Errorf("save: %w", err)
+			}
+		}
+		_, _, err := tx.SaveDraft(state.DraftInput{Cwd: root, Draft: domain.Draft{Provider: "pi", Prompt: "older"}}, now.Add(-time.Hour))
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	call := func(args ...string) string {
+		t.Helper()
+		var out bytes.Buffer
+		if err := Run(context.Background(), args, strings.NewReader(""), &out, io.Discard); err != nil {
+			t.Fatal(err)
+		}
+		return out.String()
+	}
+	cutoff := now.In(time.FixedZone("JST", 9*3600)).Format(time.RFC3339)
+	for _, args := range [][]string{{"--since", cutoff}, {"--since", "30m"}, {"--limit", "1"}} {
+		var items []listItem
+		if err := json.Unmarshal([]byte(call(append([]string{"list", "--json"}, args...)...)), &items); err != nil || len(items) != 1 || items[0].ID != id {
+			t.Fatalf("%v: %v %v", args, items, err)
+		}
+	}
+	var result domain.Thread
+	lean := call("show", id, "--json", "--no-tools", "--since", cutoff)
+	if err := json.Unmarshal([]byte(lean), &result); err != nil || len(result.Turns) != 1 || strings.Contains(lean, "bulk") {
+		t.Fatalf("lean: %s", lean)
+	}
+	events := result.Turns[0].Events
+	if len(events) != 4 || events[1]["text"] != "reply" || events[2]["message"] != "problem" ||
+		events[3]["requestId"] != "req" || events[3]["options"] == nil {
+		t.Fatalf("events: %v", events)
+	}
+	if full := call("show", id, "--json"); strings.Count(full, "bulk") != 4 {
+		t.Fatalf("full: %s", full)
+	}
+	if got := call("show", id, "--all", "--since", "30m"); strings.Count(got, "reply") != 1 {
+		t.Fatalf("filtered turns: %s", got)
+	}
+	if got := call("show", id, "--since", now.Add(time.Hour).Format(time.RFC3339)); got != "" {
+		t.Fatalf("future: %s", got)
+	}
+	for _, args := range [][]string{{"list", "--limit", "0"}, {"list", "--limit", "x"}, {"list", "--since", "-2h"}, {"show", id, "--since", "bad"}, {"show", id, "--no-tools"}} {
+		if err := Run(context.Background(), args, strings.NewReader(""), io.Discard, io.Discard); err == nil || !strings.Contains(err.Error(), "--") {
+			t.Errorf("%v: %v", args, err)
+		}
+	}
+}

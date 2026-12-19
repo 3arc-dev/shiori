@@ -197,3 +197,46 @@ func TestWebhookErrorPayloadIncludesKindMessageAndResetAt(t *testing.T) {
 		t.Fatalf("legacy error webhook payload = %+v", captured)
 	}
 }
+
+func TestWebhookReply(t *testing.T) {
+	t.Setenv("SHIORI_WEBHOOK_SECRET", "fixture")
+	const link = "https://github.com/example/demo/pull/42"
+	const other = "https://github.com/example/another.repo/pull/7"
+	prefix := strings.Repeat("a", 4095)
+	thread := domain.Thread{Turns: []domain.Turn{
+		{ID: "target", Events: []domain.Event{
+			{"type": "text", "text": prefix},
+			{"type": "tool", "text": "private"},
+			{"type": "text", "text": "栞 [" + link + "](" + link + ") " + other + "/files"},
+		}},
+		{ID: "different", Events: []domain.Event{{"type": "text", "text": "different reply"}}},
+	}}
+	for _, status := range []string{"completed", "error", "stopped", "waiting_permission"} {
+		var got map[string]any
+		client := &http.Client{Transport: transportFunc(func(r *http.Request) (*http.Response, error) {
+			if err := json.NewDecoder(r.Body).Decode(&got); err != nil {
+				t.Fatal(err)
+			}
+			return &http.Response{StatusCode: 204, Body: http.NoBody}, nil
+		})}
+		var permission *Permission
+		if status == "waiting_permission" {
+			permission = &Permission{RequestID: "req"}
+		}
+		if err := notifyRepo(context.Background(), client, t.TempDir(), "https://example.invalid/hook", "", thread, "target", status, "", nil, permission); err != nil {
+			t.Fatal(err)
+		}
+		if permission != nil {
+			if got["permission"] == nil || got["finalText"] != nil || got["truncated"] != nil || got["prUrls"] != nil {
+				t.Fatal("unexpected approval payload")
+			}
+		} else if got["finalText"] != prefix || got["truncated"] != true || !reflect.DeepEqual(got["prUrls"], []any{link, other}) {
+			t.Errorf("incorrect reply for %s", status)
+		}
+	}
+	var p payload
+	p.setReply(prefix + "b")
+	if p.Truncated || p.FinalText != prefix+"b" || len(p.PRURLs) != 0 {
+		t.Error("unexpected truncation at limit")
+	}
+}

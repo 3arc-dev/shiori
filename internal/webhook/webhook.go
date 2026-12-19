@@ -13,9 +13,11 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/3arc-dev/shiori/internal/domain"
 	"github.com/3arc-dev/shiori/internal/remotetls"
@@ -37,6 +39,9 @@ type Permission struct {
 }
 
 type payload struct {
+	FinalText    string             `json:"finalText,omitempty"`
+	Truncated    bool               `json:"truncated,omitempty"`
+	PRURLs       []string           `json:"prUrls,omitempty"`
 	Permission   *Permission        `json:"permission,omitempty"`
 	ThreadID     string             `json:"sessionId"`
 	TurnID       string             `json:"turnId"`
@@ -126,6 +131,14 @@ func notifyRepo(ctx context.Context, client *http.Client, root, override, repoKe
 	if len(permissions) > 0 {
 		p.Permission = permissions[0]
 	}
+	if status != "waiting_permission" {
+		for _, turn := range thread.Turns {
+			if turn.ID == turnID {
+				p.setReply(domain.TurnText(turn))
+				break
+			}
+		}
+	}
 	if status == "error" || status == "stopped" {
 		kind, msg, resetAt := resolvePayloadError(thread, turnID, status)
 		p.ErrorKind = kind
@@ -161,6 +174,28 @@ func notifyRepo(ctx context.Context, client *http.Client, root, override, repoKe
 		}
 	}
 	return errors.New("webhook request failed")
+}
+
+var pullRequestURL = regexp.MustCompile(`https://github\.com/[A-Za-z0-9-]+/[A-Za-z0-9_.-]+/pull/[0-9]+\b`)
+
+func (p *payload) setReply(text string) {
+	seen := make(map[string]bool)
+	for _, link := range pullRequestURL.FindAllString(text, -1) {
+		if !seen[link] {
+			p.PRURLs = append(p.PRURLs, link)
+			seen[link] = true
+		}
+	}
+	const maxBytes = 4096
+	if len(text) > maxBytes {
+		n := maxBytes
+		for !utf8.RuneStart(text[n]) {
+			n--
+		}
+		text = text[:n]
+		p.Truncated = true
+	}
+	p.FinalText = text
 }
 
 func tailnetSource(ctx context.Context, host string) netip.Addr {
