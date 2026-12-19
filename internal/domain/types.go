@@ -186,6 +186,7 @@ type Thread struct {
 	ErrorKind         ErrorKind          `json:"errorKind,omitempty"`
 	Error             string             `json:"error,omitempty"`
 	ErrorResetAt      string             `json:"errorResetAt,omitempty"`
+	RewindTurnID      string             `json:"rewindTurnId,omitempty"`
 	ForkFrom          string             `json:"forkFrom,omitempty"`
 	ForkTurnID        string             `json:"forkTurnId,omitempty"`
 	// Populate handoff links at read time from files in local/handoffs/.

@@ -555,6 +555,7 @@ public enum UIString: String, CaseIterable, Sendable {
     case contentResponse
     case contentOneTool
     case contentCopied
+    case rewindToHere, undoRewind
     case forkFromHere
     case forkLabel
     case forkDivider
@@ -819,6 +820,8 @@ public enum UIString: String, CaseIterable, Sendable {
             case .contentResponse: "応答"
             case .contentOneTool: "ツール1件"
             case .contentCopied: "コピー済み"
+            case .rewindToHere: "ここまで巻き戻す"
+            case .undoRewind: "巻き戻しを取り消す"
             case .forkFromHere: "ここから分岐"
             case .forkLabel: "分岐"
             case .forkDivider: "ここで分岐"
@@ -1594,6 +1597,8 @@ public enum UIString: String, CaseIterable, Sendable {
             case .contentResponse: "Response"
             case .contentOneTool: "1 tool"
             case .contentCopied: "Copied"
+            case .rewindToHere: "Rewind to here"
+            case .undoRewind: "Undo rewind"
             case .forkFromHere: "Fork from here"
             case .forkLabel: "Fork"
             case .forkDivider: "Forked here"

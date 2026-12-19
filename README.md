@@ -61,6 +61,14 @@ For Codex replies with a recorded checkpoint, Shiori requests an independent Cod
 
 If the text request exceeds 128 KiB, Shiori includes recent context and a path to the complete conversation text under `local/forks/`. This byte budget is independent of the model’s token limit. Earlier messages are available only if the agent can read the file. Check the destination before sending.
 
+## Rewind a conversation on macOS
+
+Choose **Rewind to here** on a previous prompt, or press Escape twice in the idle composer. Use ↑ and ↓ to select a prompt, Return to rewind, or Escape to cancel. Shiori puts that prompt and its attachments back in the editor and hides everything from that prompt onward in the same thread. You can change the current provider and model before sending.
+
+Choose **Undo rewind** above the editor to restore the conversation and your previous draft. Sending commits the replacement and ends undo. The original events remain in the history log. Existing forks and working files stay unchanged.
+
+Shiori uses a matching Codex checkpoint when available. Otherwise it starts a fresh session with the conversation before the selected prompt, subject to the same text limit as Fork. Rewinding to the first prompt starts with no previous conversation.
+
 ## Platforms
 
 | Platform | Status | Notes |
