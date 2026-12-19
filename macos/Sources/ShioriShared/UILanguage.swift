@@ -612,7 +612,7 @@ public enum UIString: String, CaseIterable, Sendable {
     case contentDismissPopup
     case contentCurrentlyOpen
     case contentOpenSession
-    case contentApprove
+    case contentApprove, allowThisTurn, allowAlways
     case contentDeny
     case contentAddAllowlist
     case contentClose
@@ -895,7 +895,9 @@ public enum UIString: String, CaseIterable, Sendable {
             case .contentDismissPopup: "このポップアップを閉じる"
             case .contentCurrentlyOpen: "現在開いているセッション"
             case .contentOpenSession: "このセッションを開く"
-            case .contentApprove: "承認"
+            case .contentApprove: "今回のみ許可"
+            case .allowThisTurn: "このターンのみ許可"
+            case .allowAlways: "常に許可"
             case .contentDeny: "拒否"
             case .contentAddAllowlist: "許可リストに追加"
             case .contentClose: "閉じる"
@@ -1676,7 +1678,9 @@ public enum UIString: String, CaseIterable, Sendable {
             case .contentDismissPopup: "Dismiss this pop-up"
             case .contentCurrentlyOpen: "Currently open session"
             case .contentOpenSession: "Open this session"
-            case .contentApprove: "Approve"
+            case .contentApprove: "Allow once"
+            case .allowThisTurn: "Allow for this turn"
+            case .allowAlways: "Always allow"
             case .contentDeny: "Deny"
             case .contentAddAllowlist: "Add to Allowlist"
             case .contentClose: "Close"

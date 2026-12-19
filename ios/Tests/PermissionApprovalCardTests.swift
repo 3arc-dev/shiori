@@ -161,7 +161,7 @@ final class PermissionApprovalCardTests: XCTestCase {
         XCTAssertEqual(items.map(\.requestID), ["req-1"])
     }
 
-    // Uses the event title when present, and falls back to command when title is empty.
+    // Keep the full command visible alongside descriptive titles.
     func testResolveUsesTitleAndCommandFallback() throws {
         let detail = try decodeDetails("""
         {
@@ -194,7 +194,7 @@ final class PermissionApprovalCardTests: XCTestCase {
         guard case .pending(let items, _) = PermissionApprovalState.resolve(detail: detail, connection: .online) else {
             return XCTFail("expected pending state")
         }
-        XCTAssertEqual(items.map(\.title), ["Run tests", "git status"])
+        XCTAssertEqual(items.map(\.title), ["Run tests\ngo test ./...", "git status"])
     }
 
     func testResolveSingleRequestCompatibilityWithoutMetadata() throws {

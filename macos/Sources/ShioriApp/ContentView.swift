@@ -3054,6 +3054,9 @@ private struct PermissionRequestsView: View {
                 }
                 .disabled(thread.canAnswerPermission == false)
                 .help(thread.canAnswerPermission == false ? UIString.cannotAnswer.text(language) : "")
+                if let candidates = event.commandCandidates, !candidates.isEmpty {
+                    AllowlistButton(candidates: candidates, store: store)
+                }
             }
         }
     }
@@ -4169,7 +4172,7 @@ private struct EventRowView: View {
                             .shioriFont(.caption, weight: .semibold)
                             .accessibilityAddTraits(.isHeader)
                     }
-                    Text(uiLanguage.approvalTitle(event.title ?? UIString.contentPermissionRequest.text(uiLanguage)))
+                    Text(verbatim: uiLanguage.approvalTitle(event.permissionMessage ?? UIString.contentPermissionRequest.text(uiLanguage)))
                         .shioriFont(.callout, weight: .medium)
                         .textSelection(.enabled)
                     ApprovalExplanation(language: uiLanguage, summary: event.approvalSummary, reason: event.approvalReason)
@@ -4215,7 +4218,7 @@ private struct EventRowView: View {
 
     private func permissionButtons(_ options: [PermissionOption], requestId: String, action: @escaping (String, String) -> Void) -> some View {
         ForEach(options) { option in
-            Button(option.name) { action(requestId, option.optionId) }
+            Button(option.approvalLabel(uiLanguage)) { action(requestId, option.optionId) }
                 .buttonStyle(.bordered)
                 .help(option.name)
         }
@@ -4974,12 +4977,12 @@ private struct PermissionPopupCard: View {
 
     let popup: PendingPermissionRequest
     let store: AppStore
-    @State private var showsCommandCandidates = false
     @AppStorage("fontSize") private var fontSize: Double = 13
 
     var body: some View {
-        let approveOption = resolveApprovalOption(in: popup.options)
-        let rejectOption = resolveRejectionOption(in: popup.options)
+        // Broader or untyped choices require opening the session to review the full list.
+        let approveOption = popup.quickApproval
+        let rejectOption = popup.options.first { $0.kind == "reject_once" }
         let isAnswering = store.answeringRequestIds.contains(popup.requestId)
         let contextLabel: String = {
             if let project = popup.projectName, !project.isEmpty {
@@ -5053,7 +5056,7 @@ private struct PermissionPopupCard: View {
             } else {
                 HStack(spacing: 8) {
                     if let approveOption {
-                        Button(UIString.contentApprove.text(uiLanguage)) {
+                        Button(approveOption.approvalLabel(uiLanguage)) {
                             store.answerPermission(
                                 threadId: popup.threadId,
                                 turnId: popup.turnId,
@@ -5079,31 +5082,14 @@ private struct PermissionPopupCard: View {
                         .controlSize(.small)
                         .help(rejectOption.name)
                     }
-                    if approveOption == nil && rejectOption == nil {
-                        ForEach(popup.options.prefix(2)) { option in
-                            Button(option.name) {
-                                store.answerPermission(
-                                    threadId: popup.threadId,
-                                    turnId: popup.turnId,
-                                    requestId: popup.requestId,
-                                    optionId: option.optionId
-                                )
-                            }
-                            .buttonStyle(.bordered)
-                            .controlSize(.small)
+                    if approveOption == nil {
+                        Button(UIString.openAction.text(uiLanguage)) {
+                            store.selectThread(popup.threadId, focusPrompt: false)
                         }
+                        .controlSize(.small)
                     }
                     if !popup.commandCandidates.isEmpty {
-                        Button(UIString.contentAddAllowlist.text(uiLanguage)) { showsCommandCandidates = true }
-                            .buttonStyle(.bordered)
-                            .controlSize(.small)
-                            .popover(isPresented: $showsCommandCandidates) {
-                                PermissionCommandCandidatesView(
-                                    candidates: popup.commandCandidates,
-                                    store: store,
-                                    close: { showsCommandCandidates = false }
-                                )
-                            }
+                        AllowlistButton(candidates: popup.commandCandidates, store: store)
                     }
                     Spacer(minLength: 4)
                     Button(UIString.contentClose.text(uiLanguage)) {
@@ -5155,6 +5141,22 @@ struct PermissionMessageView: NSViewRepresentable {
         view.setAccessibilityLabel(UIString.contentFullApproval.text(uiLanguage))
         view.font = .systemFont(ofSize: pointSize, weight: .medium)
         view.textColor = .labelColor
+    }
+}
+
+private struct AllowlistButton: View {
+    @AppStorage(UILanguage.defaultsKey) private var language = UILanguage.system
+    let candidates: [String]
+    let store: AppStore
+    @State private var presented = false
+
+    var body: some View {
+        Button(UIString.contentAddAllowlist.text(language)) { presented = true }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+            .popover(isPresented: $presented) {
+                PermissionCommandCandidatesView(candidates: candidates, store: store) { presented = false }
+            }
     }
 }
 

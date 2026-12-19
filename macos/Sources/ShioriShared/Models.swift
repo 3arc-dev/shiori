@@ -663,6 +663,16 @@ public struct PermissionOption: Codable, Equatable, Sendable, Identifiable {
 
     public var id: String { optionId }
 
+    public func approvalLabel(_ language: UILanguage) -> String {
+        switch kind {
+        case "allow_once" where name == "Allow for this turn": UIString.allowThisTurn.text(language)
+        case "allow_once" where ["Allow", "Allow once", "Approve"].contains(name): UIString.contentApprove.text(language)
+        case "allow_always": UIString.allowAlways.text(language)
+        case "reject_once" where ["Deny", "Reject"].contains(name): UIString.contentDeny.text(language)
+        default: name
+        }
+    }
+
     public init(optionId: String, name: String, kind: String? = nil) {
         self.optionId = optionId
         self.name = name
@@ -2604,6 +2614,7 @@ public struct PendingPermissionRequest: Equatable, Sendable, Identifiable {
     public var commandCandidates: [String]
 
     public var id: String { "\(threadId)::\(requestId)" }
+    public var quickApproval: PermissionOption? { options.first { $0.kind == "allow_once" } }
 
     public init(
         threadId: String,
@@ -2632,6 +2643,18 @@ public struct PendingPermissionRequest: Equatable, Sendable, Identifiable {
     }
 }
 
+extension AgentEventItem {
+    /// Only use fields supplied by the core, which omits commands from masked requests.
+    public var permissionMessage: String? {
+        let label = title?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        guard let command, !command.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            return label.isEmpty ? nil : label
+        }
+        if label.isEmpty { return command }
+        return label.contains(command) ? label : label + "\n" + command
+    }
+}
+
 /// Extracts unanswered permission requests from threads awaiting approval.
 public func extractPendingPermissionRequests(from thread: ThreadItem) -> [PendingPermissionRequest] {
     guard thread.status == .waitingPermission,
@@ -2655,7 +2678,7 @@ public func extractPendingPermissionRequests(from thread: ThreadItem) -> [Pendin
             provider: thread.provider,
             turnId: turn.id,
             requestId: requestId,
-            title: event.title ?? UIString.sharedPermissionRequest.text(UILanguage.stored()),
+            title: event.permissionMessage ?? UIString.sharedPermissionRequest.text(UILanguage.stored()),
             options: event.options ?? [],
             approvalSummary: event.approvalSummary,
             approvalReason: event.approvalReason,

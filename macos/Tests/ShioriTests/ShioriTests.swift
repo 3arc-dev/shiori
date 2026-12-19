@@ -3051,6 +3051,12 @@ final class ShioriTests: XCTestCase {
             provider: .codex, turnId: "turn-2", requestId: "req-open-2",
             title: "Run command", options: codexOptions
         )
+        XCTAssertEqual(extracted[0].quickApproval?.optionId, "allow_once")
+        var persistent = extracted[0]
+        persistent.options.removeAll { $0.kind == "allow_once" }
+        XCTAssertNil(persistent.quickApproval)
+        XCTAssertEqual(persistent.options.first?.approvalLabel(.english), "Always allow")
+        XCTAssertEqual(codexOptions[0].approvalLabel(.english), "Allow for this turn")
         let both = extracted + [secondPopup]
 
         // Show all undismissed requests, including multiple requests from the active session.
@@ -3058,11 +3064,14 @@ final class ShioriTests: XCTestCase {
         // Exclude only requests that were dismissed.
         XCTAssertEqual(visiblePermissionPopups(from: both, dismissedKeys: [extracted[0].id]).map(\.requestId), ["req-open-2"])
 
-        // Show the pop-up even when AppStore is displaying the active session.
+        // Keep the popup until the selected session can show the request inline.
         let store = AppStore()
         store.selectedThreadId = "th-a"
         store.pendingPermissionPopups = both
         XCTAssertEqual(store.visiblePermissionPopups.map(\.requestId), ["req-open", "req-open-2"])
+        store.selectedThread = threadA
+        XCTAssertEqual(store.visiblePermissionPopups.map(\.requestId), ["req-open-2"])
+        store.selectedThreadId = nil
         store.dismissPermissionPopup(id: extracted[0].id)
         XCTAssertEqual(store.visiblePermissionPopups.map(\.requestId), ["req-open-2"])
     }

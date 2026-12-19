@@ -85,7 +85,7 @@ enum PermissionApprovalState: Equatable, Sendable {
                   let requestID = event.requestId, !requestID.isEmpty else {
                 return nil
             }
-            let title = normalized(event.title) ?? normalized(event.command) ?? "Permission Request"
+            let title = event.permissionMessage ?? "Permission Request"
             return PermissionApprovalItem(
                 turnID: turn.id,
                 requestID: requestID,
@@ -299,7 +299,7 @@ struct PermissionApprovalCard: View {
                     ProgressView()
                         .controlSize(.small)
                 }
-                Text(option.name)
+                Text(option.approvalLabel(language))
                     .fontWeight(tone == .approve ? .semibold : .regular)
                     .multilineTextAlignment(.center)
             }

@@ -305,9 +305,13 @@ final class AppStore {
     private static let readTurnCountsDefaultsKey = "shiori.readTurnCounts.v1"
 
     var visiblePermissionPopups: [PendingPermissionRequest] {
-        ShioriCore.visiblePermissionPopups(
+        let inline = selectedThread.flatMap { thread in
+            thread.id == selectedThreadId && detailError == nil ? thread : nil
+        }
+        let displayed = inline.map { extractPendingPermissionRequests(from: $0).map(\.id) } ?? []
+        return ShioriCore.visiblePermissionPopups(
             from: pendingPermissionPopups,
-            dismissedKeys: dismissedPermissionPopupIds
+            dismissedKeys: dismissedPermissionPopupIds.union(displayed)
         )
     }
 
