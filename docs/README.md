@@ -30,5 +30,6 @@ These files record plans and migration notes. They are not the user guide. Where
 - [Multi-machine sessions design](multi-machine.md)
 - [Model-assisted approval design](auto-approval.md)
 - [Subsession design](subsession-design.md) and [verification](subsession-implementation-review.md)
+- [Per-turn email notifications](notify-mail-design.md)
 - [Keyboard navigation](keyboard-navigation-design.md), [message visibility](message-visibility-design.md), and [file previews](file-preview-design.md)
 - [App benchmarks](app-benchmarks.md)
