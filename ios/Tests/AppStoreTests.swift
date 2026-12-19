@@ -801,3 +801,42 @@ private actor HistoryTransport: RPCTransport {
         return try JSONSerialization.data(withJSONObject: response)
     }
 }
+import XCTest
+import ShioriShared
+@testable import ShioriIOS
+
+private actor LinkTransport: RPCTransport {
+    let error: String?
+    init(error: String? = nil) { self.error = error }
+    func close() async {}
+    func send(requestBody: Data) async throws -> Data {
+        let request = try JSONSerialization.jsonObject(with: requestBody) as! [String: Any]
+        let id = request["id"] as! Int
+        if let error {
+            return try JSONSerialization.data(withJSONObject: ["v": 1, "id": id, "error": ["code": "invalid", "message": error]])
+        }
+        return try JSONSerialization.data(withJSONObject: ["v": 1, "id": id, "result": ["id": "abc123", "title": "Session", "provider": "codex", "updatedAt": "", "status": "idle", "turns": []]])
+    }
+}
+
+@MainActor final class SessionLinkTests: XCTestCase {
+    func testURLParsing() {
+        XCTAssertEqual(parseShioriThreadURL(URL(string: "shiori://session/abc123")!), "abc123")
+        XCTAssertEqual(parseShioriThreadURL(URL(string: "shiori://thread/abc123")!), "abc123")
+        for value in ["shiori://session/", "shiori://session/a/b", "shiori://session/bad%20id", "https://session/abc"] {
+            XCTAssertNil(parseShioriThreadURL(URL(string: value)!))
+        }
+    }
+
+    func testResolutionAndErrors() async {
+        let store = AppStore(client: APIClient(transport: LinkTransport()))
+        await store.openSessionLink("abc")
+        XCTAssertEqual(store.selectedID, "abc123")
+        for reason in ["session not found", "Multiple sessions match"] {
+            let failed = AppStore(client: APIClient(transport: LinkTransport(error: reason)))
+            await failed.openSessionLink("abc")
+            XCTAssertNil(failed.selectedID)
+            XCTAssertEqual(failed.message, reason)
+        }
+    }
+}

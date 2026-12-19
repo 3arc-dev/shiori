@@ -44,6 +44,8 @@ Search for sessions by title, project, provider, or path. Combine words to narro
 
 Click the session number beside the title to copy a reference such as `#:7a`. On Mac and iPhone, a reference in a prompt or reply opens the session when it matches exactly one displayed ID. In `Fix #123 in #:123`, only `#:123` opens a session. Older references containing letters, such as `#7a`, still work.
 
+To link to a session from another app, right-click it in the Mac sidebar and choose **Copy Session Link**. The URL has the form `shiori://session/<session-id>` and can also be opened from a terminal with `open 'shiori://session/<session-id>'`. A full ID or a unique prefix is accepted; missing or ambiguous IDs are reported instead of opening another session. Existing `shiori://thread/` links continue to work.
+
 Use the up and down arrows in the lower-right corner of the conversation to move between your prompts. They skip subsession results.
 
 Expand a queued message to read its full text and attachments without removing it. **Add to Current Run** sends a follow-up to the running Codex turn. **Interrupt and Send** stops the current run before starting the queued instruction. Text in the composer stays in memory while the run is active. Shiori saves it as a draft when the run ends.

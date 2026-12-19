@@ -47,6 +47,13 @@ final class ShioriTests: XCTestCase {
     }
 
     func testParseShioriThreadURLAndPathMarker() {
+        XCTAssertEqual(parseShioriThreadURL(URL(string: "shiori://session/AB1")!), "AB1")
+        XCTAssertNil(parseShioriThreadURL(URL(string: "shiori://session/ab1?x=1")!))
+        let ids = ["ab12-1234", "ab13-5678", "cd34-5678"]
+        XCTAssertEqual(resolveSessionLink("AB12", ids: ids), .found("ab12-1234"))
+        XCTAssertEqual(resolveSessionLink("ab", ids: ids), .ambiguous)
+        XCTAssertEqual(resolveSessionLink("ee", ids: ids), .missing)
+        XCTAssertEqual(resolveSessionLink("ab12-1234", ids: ids), .found("ab12-1234"))
         XCTAssertEqual(
             parseShioriThreadURL(URL(string: "shiori://thread/11111111-1111-4111-8111-111111111111")!),
             "11111111-1111-4111-8111-111111111111"

@@ -646,9 +646,19 @@ final class AppStore {
         guard let threadId = parseShioriThreadURL(url) else { return }
         NSApp.activate(ignoringOtherApps: true)
         if api != nil {
-            selectThread(threadId, focusPrompt: false)
+            openLinkedThread(threadId)
         } else {
             pendingOpenThreadId = threadId
+        }
+    }
+
+    private func openLinkedThread(_ id: String) {
+        switch resolveSessionLink(id, ids: threads.map(\.id)) {
+        case .found(let resolved): selectThread(resolved, focusPrompt: false)
+        case .missing:
+            alertMessage = UILanguage.stored().resolved() == .japanese ? "セッションが見つかりません: \(id)" : "Session not found: \(id)"
+        case .ambiguous:
+            alertMessage = UILanguage.stored().resolved() == .japanese ? "複数のセッションが一致します: \(id)" : "Multiple sessions match: \(id)"
         }
     }
 
@@ -708,7 +718,7 @@ final class AppStore {
                 Task { await self.loadModels(refresh: false) }
                 if let pendingId = self.pendingOpenThreadId {
                     self.pendingOpenThreadId = nil
-                    self.selectThread(pendingId, focusPrompt: false)
+                    self.openLinkedThread(pendingId)
                 } else if self.selectedThreadId == nil, let first = self.threads.first(where: { !$0.isArchived }) {
                     self.selectThread(first.id, focusPrompt: false)
                 }
