@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
@@ -297,12 +298,17 @@ func PreviewApproval(ctx context.Context, store *state.Store, r GuardRequest) (j
 	}
 	ctx, cancel := context.WithTimeout(ctx, time.Duration(s.TimeoutSeconds)*time.Second)
 	defer cancel()
-	return reviewSession(ctx, s, r, push), nil
+	return reviewSession(ctx, store, s, r, push), nil
 }
 
 // Apply the same disclosure policy to the test preview and live decisions.
-func reviewSession(ctx context.Context, s state.JudgeSettings, r GuardRequest, push bool) judge.Result {
-	result := judge.EvaluateSession(ctx, s, r.Kind, r.Command, push)
+func reviewSession(ctx context.Context, store *state.Store, s state.JudgeSettings, r GuardRequest, push bool) judge.Result {
+	// Read on each review so running sessions pick up Mac display changes.
+	var language []byte
+	if store != nil {
+		language, _ = os.ReadFile(filepath.Join(store.Root(), "local", "approval-language"))
+	}
+	result := judge.EvaluateSession(ctx, s, r.Kind, r.Command, push, string(language))
 	if approvalSecret(result.Summary, result.Reason) {
 		return judge.Result{Reason: secretReason, LatencyMS: result.LatencyMS}
 	}

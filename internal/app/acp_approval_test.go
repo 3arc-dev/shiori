@@ -191,6 +191,7 @@ func TestACPApprovalOwnerManualAndCompletion(t *testing.T) {
 	defer reader.Close()
 	defer writer.Close()
 	turn := &acpTurn{host: &acpHost{store: owner.engine.store, warn: func(error) {}}, job: &uiRun{started: owner.started, done: make(chan struct{})}, acp: &acpSession{process: &runner.ACPProcess{In: writer}}, owner: owner, buffer: newEventBuffer(), loopGuard: newCommandLoopGuard(0), ctx: context.Background(), permissions: map[string]permissionRequest{}}
+	defer turn.job.stopNotifications() // Finish permission store access before TempDir cleanup.
 	m := acpMessage{ID: json.RawMessage(`1`), Params: map[string]any{"toolCall": map[string]any{"toolCallId": "fixture-private-item", "kind": "execute", "rawInput": map[string]any{"command": "git status --short"}}, "options": []any{map[string]any{"optionId": "private-allow", "kind": "allow_once"}, map[string]any{"optionId": "private-always", "kind": "allow_always"}, map[string]any{"optionId": "private-deny", "kind": "reject_once"}}}}
 	if err := turn.permission(m, true); err != nil {
 		t.Fatal(err)

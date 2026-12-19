@@ -4,6 +4,14 @@ import Foundation
 import Observation
 import UserNotifications
 
+extension UILanguage {
+    // The daemon and CLI workers cannot read the app's UserDefaults.
+    func writeApprovalLanguage(root: URL) throws {
+        let file = root.appendingPathComponent("local/approval-language")
+        try Data(resolved().rawValue.utf8).write(to: file, options: .atomic)
+    }
+}
+
 extension ThreadItem {
     var canChangeRewind: Bool {
         !status.isActive && !readOnly && !isArchived && effectiveQueuedCount == 0 && !isForkDraft
@@ -630,6 +638,15 @@ final class AppStore {
         }
     }
 
+    func syncApprovalLanguage(_ language: UILanguage) {
+        guard api != nil else { return }
+        do {
+            try language.writeApprovalLanguage(root: URL(fileURLWithPath: ServerProcess.stateRoot()))
+        } catch {
+            alertMessage = error.localizedDescription
+        }
+    }
+
     func boot() {
         guard !hasStartedBoot else { return }
         hasStartedBoot = true
@@ -668,6 +685,7 @@ final class AppStore {
                 try await client.verifyConnection()
                 self.daemonConnected = info.daemonStateRoot != nil
                 self.api = client
+                self.syncApprovalLanguage(.stored(in: self.defaults))
                 self.isBooting = false
                 await self.refreshList()
                 await self.loadProjects()

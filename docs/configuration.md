@@ -86,7 +86,7 @@ For shell commands, exclusions match the script, individual commands and working
 
 For a direct Git push, use a single explicit refspec such as `git push -u origin refs/heads/feature/example:refs/heads/feature/example`. Shiori checks the current branch, the registered GitHub repository, the effective push URL and local branch creation history against the thread start time. Main, master, the known remote default branch, force pushes, deletions and mismatched refs require manual review. Local metadata cannot prove authorship or the existence of a PR.
 
-The Mac approval card shows the review summary and reason when the model asks for a human decision. Local exclusions, missing credentials, invalid output, changed settings and timeouts can also require manual review. The explanation is advisory. Check the original command before approving.
+The Mac approval card shows the review summary and reason when the model asks for a human decision. Live reviews and previews request explanations in the reviewing Mac’s display language (English or Japanese). The app writes the resolved language to `local/approval-language` on startup and when display settings are saved. Without that preference, the reviewer follows the language of the policy notes. Existing explanations keep their original language. Local exclusions, missing credentials, invalid output, changed settings and timeouts can also require manual review. The explanation is advisory. Check the original command before approving.
 
 The legacy OpenAI-compatible presets retain their separate evidence requirements and do not initiate model calls in a standard installation. The [original HTTP design](auto-approval.md) describes those requirements.
 
