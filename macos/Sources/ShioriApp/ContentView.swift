@@ -1864,7 +1864,8 @@ struct ContentView: View {
                 HStack(spacing: 8) {
                     Text(thread.title)
                         .shioriFont(.title2, weight: .semibold)
-                        .lineLimit(2)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
                         .textSelection(.enabled)
                         .accessibilityAddTraits(.isHeader)
                         .help(thread.title)
