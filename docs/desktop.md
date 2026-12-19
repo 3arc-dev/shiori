@@ -28,6 +28,7 @@ The session prefix is **Ctrl+B** by default. Release it before pressing the next
 | Ctrl+B, u | Jump to the next unread session in sidebar order, wrapping to the top. Archived sessions and sessions outside the current search are skipped. |
 | Command+F | Search |
 | Enter | Send the prompt |
+| ↑ / ↓ | Browse previous prompts from an empty composer. Typing or editing pauses history until you clear the text. |
 | Shift+Enter | Insert a newline |
 | Command+, | Open Settings |
 
@@ -36,6 +37,8 @@ Type `/` or use the skill button to complete skills from the project and provide
 ## Work with sessions
 
 Create a project to keep its working directory and additional directories together. Select an agent, compose a prompt, and send it. You can attach images with the attachment button or paste them. Long pasted text becomes an expandable attachment. Shiori stores attachments with drafts and sent history.
+
+Use the up and down arrows in the lower-right corner of the conversation to move between your prompts. They skip subsession results.
 
 Use the activity area in the conversation to inspect progress and tool activity. Switch providers with a [handoff](cli.md#handoff), or delegate a task to a [subsession](cli.md#subsessions) under the active session.
 

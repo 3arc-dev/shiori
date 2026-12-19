@@ -291,8 +291,8 @@ public enum UIString: String, CaseIterable, Sendable {
     case sendFirstMessage
     case openDestination
     case openSource
-    case jumpLatest
-    case jumpLatestHelp
+    case previousPrompt
+    case nextPrompt
     case retentionExpired
     case oneDayRemaining
     case remoteReadOnly
@@ -402,6 +402,8 @@ public enum UIString: String, CaseIterable, Sendable {
     case oneSubsession
     case subsessionCount
     case copySessionMenu
+    case archivePinnedQuestion
+    case archivePinnedInfo
     case archiveDeletes
     case incomingDraft
     case coreNotice
@@ -555,6 +557,7 @@ public enum UIString: String, CaseIterable, Sendable {
     case contentResponse
     case contentOneTool
     case contentCopied
+    case rewindToHere, undoRewind
     case forkFromHere
     case forkLabel
     case forkDivider
@@ -819,6 +822,8 @@ public enum UIString: String, CaseIterable, Sendable {
             case .contentResponse: "応答"
             case .contentOneTool: "ツール1件"
             case .contentCopied: "コピー済み"
+            case .rewindToHere: "ここまで巻き戻す"
+            case .undoRewind: "巻き戻しを取り消す"
             case .forkFromHere: "ここから分岐"
             case .forkLabel: "分岐"
             case .forkDivider: "ここで分岐"
@@ -1165,8 +1170,8 @@ public enum UIString: String, CaseIterable, Sendable {
             case .sendFirstMessage: "下の入力欄から最初のメッセージを送信してください。"
             case .openDestination: "引き継ぎ先のスレッドを開く"
             case .openSource: "引き継ぎ元のスレッドを開く"
-            case .jumpLatest: "最新のメッセージへ移動"
-            case .jumpLatestHelp: "最新のメッセージへ移動"
+            case .previousPrompt: "前の自分の発言へ移動"
+            case .nextPrompt: "次の自分の発言へ移動"
             case .retentionExpired: " · 保持期間が終了"
             case .oneDayRemaining: " · あと 1 日で削除"
             case .remoteReadOnly: "別のマシンのスレッド · 読み取り専用"
@@ -1229,7 +1234,7 @@ public enum UIString: String, CaseIterable, Sendable {
             case .queueHelp: "Enter でキューに入れると、実行終了時に自動送信されます。改行は Shift+Enter を押してください。"
             case .sendHelp: "Enter で送信、Shift+Enter で改行します。"
             case .history: "↑↓ 履歴"
-            case .historyHelp: "1 行目で ↑ を押すと古いメッセージを表示します。最終行で ↓ を押すと新しいメッセージや下書きに戻ります。"
+            case .historyHelp: "入力欄が空のときに ↑ で履歴を表示します。↓ で新しい発言に戻ります。編集後は入力欄を空にすると再び履歴を使えます。"
             case .messageTooLarge: "メッセージと添付ファイルが 1 MiB の上限を超えています。"
             case .now: "今"
             case .sendingPaused: "自動送信を一時停止中"
@@ -1276,6 +1281,8 @@ public enum UIString: String, CaseIterable, Sendable {
             case .oneSubsession: "サブセッション 1 件"
             case .subsessionCount: "サブセッション %lld 件"
             case .copySessionMenu: "セッション番号をコピー（%@）"
+            case .archivePinnedQuestion: "「%@」をアーカイブしますか？"
+            case .archivePinnedInfo: "アーカイブするとピン留めも解除されます。"
             case .archiveDeletes: "アーカイブ（%@ 日後に削除）"
             case .incomingDraft: "新しい下書きを受信: %@（%@）"
             case .coreNotice: "Core: %@"
@@ -1594,6 +1601,8 @@ public enum UIString: String, CaseIterable, Sendable {
             case .contentResponse: "Response"
             case .contentOneTool: "1 tool"
             case .contentCopied: "Copied"
+            case .rewindToHere: "Rewind to here"
+            case .undoRewind: "Undo rewind"
             case .forkFromHere: "Fork from here"
             case .forkLabel: "Fork"
             case .forkDivider: "Forked here"
@@ -1940,8 +1949,8 @@ public enum UIString: String, CaseIterable, Sendable {
             case .sendFirstMessage: "Send your first message using the field below."
             case .openDestination: "Open the destination thread"
             case .openSource: "Open the source thread"
-            case .jumpLatest: "Jump to Latest Message"
-            case .jumpLatestHelp: "Jump to the latest message"
+            case .previousPrompt: "Previous prompt"
+            case .nextPrompt: "Next prompt"
             case .retentionExpired: " · Retention period expired"
             case .oneDayRemaining: " · Deletes in 1 day"
             case .remoteReadOnly: "Thread from another machine · Read-only"
@@ -2004,7 +2013,7 @@ public enum UIString: String, CaseIterable, Sendable {
             case .queueHelp: "Press Enter to queue for automatic delivery when the run finishes. Press Shift+Enter for a new line."
             case .sendHelp: "Press Enter to send or Shift+Enter for a new line."
             case .history: "↑↓ History"
-            case .historyHelp: "Press ↑ on the first line for older messages. Press ↓ on the last line for newer messages or to return to your draft."
+            case .historyHelp: "Press ↑ in an empty editor to recall a prompt. Press ↓ for newer prompts. After editing, clear the text to browse again."
             case .messageTooLarge: "Your message and attachments exceed the 1 MiB limit."
             case .now: "Now"
             case .sendingPaused: "Automatic sending paused"
@@ -2051,6 +2060,8 @@ public enum UIString: String, CaseIterable, Sendable {
             case .oneSubsession: "1 subsession"
             case .subsessionCount: "%lld subsessions"
             case .copySessionMenu: "Copy Session Number (%@)"
+            case .archivePinnedQuestion: "Archive “%@”?"
+            case .archivePinnedInfo: "Archiving this session will also unpin it."
             case .archiveDeletes: "Archive (deletes after %@ days)"
             case .incomingDraft: "New draft received: %@ (%@)"
             case .coreNotice: "Core: %@"

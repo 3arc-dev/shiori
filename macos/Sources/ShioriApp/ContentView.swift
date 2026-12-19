@@ -34,6 +34,14 @@ extension EnvironmentValues {
 }
 
 private extension View {
+    func turnOrigin(_ index: Int) -> some View {
+        background {
+            GeometryReader { geometry in
+                Color.clear.preference(key: TurnOrigins.self, value: [index: geometry.frame(in: .scrollView).minY])
+            }
+        }
+    }
+
     @ViewBuilder func conversationScrollAnchor() -> some View {
         if #available(macOS 15, *) {
             defaultScrollAnchor(.bottom, for: .initialOffset)
@@ -41,6 +49,29 @@ private extension View {
             defaultScrollAnchor(.bottom)
         }
     }
+}
+
+private struct TurnOrigins: PreferenceKey {
+    static let defaultValue: [Int: CGFloat] = [:]
+
+    static func reduce(value: inout [Int: CGFloat], nextValue: () -> [Int: CGFloat]) {
+        value.merge(nextValue(), uniquingKeysWith: { _, new in new })
+    }
+}
+
+func promptTarget(in turns: [TurnItem], origins: [Int: CGFloat], forward: Bool) -> Int? {
+    // Lazy stacks report only the rows near the viewport. Search beyond those rows by index.
+    guard !turns.isEmpty, let first = origins.keys.min(), let last = origins.keys.max() else { return nil }
+    let start = forward
+        ? origins.filter { $0.key > 0 && $0.value > 1 }.keys.min() ?? last + 1
+        : origins.filter { $0.value < -1 }.keys.max() ?? first - 1
+    var index = start
+    while turns.indices.contains(index) {
+        let turn = turns[index]
+        if SubsessionResult.decode(prompt: turn.prompt, messageID: turn.id) == nil { return index }
+        index += forward ? 1 : -1
+    }
+    return nil
 }
 
 struct ConversationScrollMetrics: Equatable {
@@ -155,6 +186,7 @@ private struct PinnedProjectRowBoundsKey: PreferenceKey {
 }
 
 struct ContentView: View {
+    @Environment(\.disclosureTestDriver) private var navigationDriver
     @Environment(\.colorScheme) private var systemAppearance
     @State private var themes = ThemePreferences.load()
     @State private var choosingTheme = false
@@ -457,6 +489,8 @@ struct ContentView: View {
 
     private var confirmationTitle: String {
         switch store.pendingConfirmation {
+        case .archivePinnedThread(let thread):
+            return String(format: UIString.archivePinnedQuestion.text(language), thread.title)
         case .deleteThread(let thread):
             return String(format: UIString.deleteThreadQuestion.text(language), thread.title)
         case .deleteProject(let project):
@@ -470,6 +504,7 @@ struct ContentView: View {
 
     private var confirmationButtonLabel: String {
         switch store.pendingConfirmation {
+        case .archivePinnedThread: return UIString.archive.text(language)
         case .deleteThread: return UIString.deleteThread.text(language)
         case .deleteProject: return UIString.unregister.text(language)
         case .switchProvider: return UIString.switchProvider.text(language)
@@ -479,6 +514,8 @@ struct ContentView: View {
 
     private var confirmationMessage: String {
         switch store.pendingConfirmation {
+        case .archivePinnedThread:
+            return UIString.archivePinnedInfo.text(language)
         case .deleteThread:
             return UIString.deleteThreadInfo.text(language)
         case .deleteProject:
@@ -1451,6 +1488,9 @@ struct ContentView: View {
                         }
                         Divider()
                         conversationView(thread)
+                            .onChange(of: thread.rewindTurnId) {
+                                scrollCoalescer.saved[thread.id] = nil
+                            }
                         if thread.readOnly || thread.isArchived {
                             Divider()
                             threadAccessBar(thread)
@@ -1619,60 +1659,67 @@ struct ContentView: View {
                             }
 
                             ForEach(Array(thread.turns.dropLast().enumerated()), id: \.element.id) { index, turn in
-                                conversationTurn(thread, index: index, turn: turn)
+                                VStack(alignment: .leading, spacing: 22) {
+                                    conversationTurn(thread, index: index, turn: turn)
+                                }
+                                .id(turn.id)
+                                .turnOrigin(index)
                             }
 
-                            VStack(alignment: .leading, spacing: 22) {
-                                if let last = thread.turns.last {
-                                    conversationTurn(thread, index: thread.turns.count - 1, turn: last)
-                                        .id(last.id)
-                                }
-                                if thread.status == .running {
-                                    RunningStatusBanner(thread: thread)
-                                }
+                            // Register the tail with the lazy stack even when it is far outside the viewport.
+                            ForEach([bottomID], id: \.self) { _ in
+                                VStack(alignment: .leading, spacing: 22) {
+                                    if let last = thread.turns.last {
+                                        conversationTurn(thread, index: thread.turns.count - 1, turn: last)
+                                            .id(last.id)
+                                    }
+                                    if thread.status == .running {
+                                        RunningStatusBanner(thread: thread)
+                                    }
 
-                                Color.clear
-                                    .frame(height: 1)
-                            }
-                            .id(bottomID)
-                            .onGeometryChange(for: ConversationScrollMetrics?.self) { geometry in
-                                guard let bounds = geometry.bounds(of: .scrollView), bounds.height > 0 else { return nil }
-                                let frame = geometry.frame(in: .scrollView)
-                                return ConversationScrollMetrics(
-                                    distanceFromBottom: Int((frame.maxY - bounds.height).rounded()),
-                                    scrollOffset: Int((geometry.frame(in: .named(contentSpace)).minY - frame.minY).rounded()),
-                                    tailHeight: Int(frame.height.rounded()),
-                                    position: position,
-                                    latestTurnID: latestTurnID
-                                )
-                            } action: { metrics in
-                                guard let metrics, store.selectedThreadId == thread.id else { return }
-                                if scrollCoalescer.lastMetrics?.position.id != thread.id {
-                                    scrollCoalescer.reset()
+                                    Color.clear
+                                        .frame(height: 1)
                                 }
-                                let first = scrollCoalescer.lastMetrics == nil
-                                let follow = scrollCoalescer.updateMetrics(metrics)
-                                if first {
-                                    if let saved = scrollCoalescer.saved[thread.id],
-                                       !saved.isAtBottom || saved.position != position {
-                                        let offset = max(0, saved.scrollOffset)
-                                        let anchor = metrics.anchor(for: offset)
-                                        if metrics.scrollOffset != offset, !metrics.isAtBottom || anchor.y < 1 {
-                                            visibleEnd = nil
-                                            scrollCoalescer.schedule(proxy: proxy, targetID: contentSpace, restoreOffset: offset)
-                                            return
+                                .onGeometryChange(for: ConversationScrollMetrics?.self) { geometry in
+                                    guard let bounds = geometry.bounds(of: .scrollView), bounds.height > 0 else { return nil }
+                                    let frame = geometry.frame(in: .scrollView)
+                                    return ConversationScrollMetrics(
+                                        distanceFromBottom: Int((frame.maxY - bounds.height).rounded()),
+                                        scrollOffset: Int((geometry.frame(in: .named(contentSpace)).minY - frame.minY).rounded()),
+                                        tailHeight: Int(frame.height.rounded()),
+                                        position: position,
+                                        latestTurnID: latestTurnID
+                                    )
+                                } action: { metrics in
+                                    guard let metrics, store.selectedThreadId == thread.id else { return }
+                                    if scrollCoalescer.lastMetrics?.position.id != thread.id {
+                                        scrollCoalescer.reset()
+                                    }
+                                    let first = scrollCoalescer.lastMetrics == nil
+                                    let follow = scrollCoalescer.updateMetrics(metrics)
+                                    if first {
+                                        if let saved = scrollCoalescer.saved[thread.id],
+                                           !saved.isAtBottom || saved.position != position {
+                                            let offset = max(0, saved.scrollOffset)
+                                            let anchor = metrics.anchor(for: offset)
+                                            if metrics.scrollOffset != offset, !metrics.isAtBottom || anchor.y < 1 {
+                                                visibleEnd = nil
+                                                scrollCoalescer.schedule(proxy: proxy, targetID: contentSpace, restoreOffset: offset)
+                                                return
+                                            }
+                                        } else {
+                                            scrollCoalescer.schedule(proxy: proxy, targetID: contentSpace)
                                         }
-                                    } else {
-                                        scrollCoalescer.schedule(proxy: proxy, targetID: bottomID)
+                                    }
+                                    guard !scrollCoalescer.restoring else { return }
+                                    scrollCoalescer.saved[thread.id] = metrics
+                                    visibleEnd = metrics.visibleEnd
+                                    if follow {
+                                        scrollCoalescer.schedule(proxy: proxy, targetID: bottomID, following: true)
                                     }
                                 }
-                                guard !scrollCoalescer.restoring else { return }
-                                scrollCoalescer.saved[thread.id] = metrics
-                                visibleEnd = metrics.visibleEnd
-                                if follow {
-                                    scrollCoalescer.schedule(proxy: proxy, targetID: bottomID, following: true)
-                                }
                             }
+                            .turnOrigin(thread.turns.count - 1)
                         }
                         .padding(.horizontal, 24)
                         .padding(.top, 22)
@@ -1685,27 +1732,47 @@ struct ContentView: View {
                         })
                     }
                     .conversationScrollAnchor()
+                    .onChange(of: latestTurnID) { _, _ in
+                        // The old tail can leave the lazy viewport before the new one reports its geometry.
+                        // Queued turns advance the finished count and use the existing geometry-based follow.
+                        guard visibleEnd == position else { return }
+                        scrollCoalescer.schedule(proxy: proxy, targetID: bottomID)
+                    }
+                    .onChange(of: thread.rewindTurnId) {
+                        scrollCoalescer.reset()
+                        scrollCoalescer.schedule(proxy: proxy, targetID: bottomID)
+                    }
                     .onDisappear {
                         if scrollCoalescer.lastMetrics?.position.id == thread.id {
                             scrollCoalescer.reset()
                             visibleEnd = nil
                         }
                     }
-                    .overlay(alignment: .bottomTrailing) {
-                        if visibleEnd != position {
-                            Button {
-                                withAnimation(.easeOut(duration: 0.2)) {
-                                    proxy.scrollTo(bottomID, anchor: .bottom)
+                    .overlayPreferenceValue(TurnOrigins.self) { origins in
+                        VStack {
+                            ForEach([false, true], id: \.self) { forward in
+                                let target = promptTarget(in: thread.turns, origins: origins, forward: forward)
+                                let title = (forward ? UIString.nextPrompt : .previousPrompt).text(language)
+                                let jump: () -> Void = {
+                                    guard let target else { return }
+                                    let id = target == thread.turns.count - 1 ? bottomID : thread.turns[target].id
+                                    proxy.scrollTo(id, anchor: .top)
                                 }
-                            } label: {
-                                Label(UIString.jumpLatest.text(language), systemImage: "arrow.down")
-                                    .labelStyle(.iconOnly)
+                                Button(action: jump) {
+                                    Label(title, systemImage: forward ? "arrow.down" : "arrow.up")
+                                        .labelStyle(.iconOnly)
+                                }
+                                .onChange(of: target, initial: true) { _, _ in
+                                    navigationDriver?.register(key: forward ? "next-prompt" : "previous-prompt", toggle: jump, isExpanded: { target != nil })
+                                }
+                                .disabled(target == nil || (forward && origins[thread.turns.count - 1] != nil && visibleEnd == position))
+                                .help(title)
                             }
-                            .buttonStyle(.bordered)
-                            .buttonBorderShape(.circle)
-                            .padding(12)
-                            .help(UIString.jumpLatestHelp.text(language))
                         }
+                        .buttonStyle(.bordered)
+                        .buttonBorderShape(.circle)
+                        .padding(12)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
                     }
                 }
             }
@@ -1733,6 +1800,9 @@ struct ContentView: View {
             subagentLinks: (thread.subagentTo ?? []).filter { $0.parentTurnId == turn.id },
             subagentThreads: store.threads,
             onOpenSubagent: { store.selectThread($0, focusPrompt: false) },
+            onRewind: thread.canRewind && !store.isSending && !store.isSelectingThread ? {
+                Task { await store.changeRewind(in: thread, to: turn.id) }
+            } : nil,
             onFork: thread.readOnly || thread.isArchived ? nil : {
                 Task { await store.forkThread(id: thread.id, turnId: turn.id) }
             }
@@ -2190,7 +2260,7 @@ struct ContentView: View {
     }
 
     private func editorView(_ thread: ThreadItem) -> some View {
-        let isInitialDraft = thread.turns.isEmpty
+        let isInitialDraft = thread.turns.isEmpty && thread.rewindTurnId == nil
         let canEditCwd = isInitialDraft && thread.forkFrom == nil && !thread.status.isActive && !store.isSending
         let canEditOptions = !thread.status.isActive && !store.isSending
         let activeProvider = store.activeEditorProvider
@@ -2248,7 +2318,7 @@ struct ContentView: View {
                 .frame(width: 124)
                 .disabled(!canEditOptions)
                 .help(
-                    isInitialDraft || thread.isForkDraft
+                    isInitialDraft || thread.isForkDraft || thread.rewindTurnId != nil
                         ? UIString.chooseProvider.text(language)
                         : UIString.switchProviderHelp.text(language)
                 )
@@ -2365,10 +2435,20 @@ struct ContentView: View {
                 QuotaWarningLabel(remaining: lowQuota)
             }
 
+            if thread.rewindTurnId != nil {
+                Button {
+                    Task { await store.changeRewind(in: thread, to: nil) }
+                } label: {
+                    Label(UIString.undoRewind.text(language), systemImage: "arrow.uturn.backward")
+                }
+                .disabled(!thread.canChangeRewind || store.isSending || store.isSelectingThread)
+            }
+
             PromptComposer(
                 store: store, thread: thread, language: language,
                 activeProvider: activeProvider, lowQuota: lowQuota, permissionMode: permissionMode
             )
+            .id(thread.rewindTurnId)
             .id(thread.id)
         }
         .padding(.horizontal, 24)
@@ -2401,11 +2481,12 @@ private struct PromptComposer: View {
     @State private var promptCursorUTF16: Int = 0
     @State private var pendingPromptCursorUTF16: Int? = nil
     @State private var promptHistory: (threadID: String, index: Int, text: String, draftCursor: Int)?
+    @State private var rewindSelection: String?
     @State private var skillCompletionIndex: Int = 0
     @State private var dismissedSkillRange: NSRange? = nil
 
     var body: some View {
-        let isInitialDraft = thread.turns.isEmpty
+        let isInitialDraft = thread.turns.isEmpty && thread.rewindTurnId == nil
         let canEditOptions = !thread.status.isActive && !store.isSending
         let recalledPrompt = promptHistory?.threadID == thread.id ? promptHistory?.text : nil
         let displayedPrompt = recalledPrompt ?? store.draftPrompt
@@ -2445,6 +2526,7 @@ private struct PromptComposer: View {
                         text: Binding(
                             get: { displayedPrompt },
                             set: {
+                                rewindSelection = nil
                                 promptHistory = nil
                                 store.draftPrompt = $0
                                 dismissedSkillRange = nil
@@ -2458,6 +2540,10 @@ private struct PromptComposer: View {
                         onConsumePendingCursor: { pendingPromptCursorUTF16 = nil },
                         onCursorChange: { promptCursorUTF16 = $0 },
                         onCompletionKey: { key in
+                            if rewindSelection != nil, key == .cancel {
+                                rewindSelection = nil
+                                return true
+                            }
                             guard let match = activeSkillMatch, !matchedSkills.isEmpty else { return false }
                             switch key {
                             case .moveUp:
@@ -2474,6 +2560,7 @@ private struct PromptComposer: View {
                                 return true
                             }
                         },
+                        onRewindKey: handleRewindKey,
                         onHistoryKey: { older, cursor in
                             recallPrompt(in: thread, older: older, cursor: cursor)
                         },
@@ -2571,7 +2658,11 @@ private struct PromptComposer: View {
                     .allowsHitTesting(false)
             }
             .overlay(alignment: .topLeading) {
-                if let match = activeSkillMatch, !matchedSkills.isEmpty {
+                if let rewindSelection, thread.canRewind {
+                    rewindPicker(selected: rewindSelection)
+                        .alignmentGuide(.top) { $0[.bottom] + 6 }
+                        .zIndex(20)
+                } else if let match = activeSkillMatch, !matchedSkills.isEmpty {
                     SkillCompletionPopover(
                         skills: matchedSkills,
                         provider: activeProvider,
@@ -2605,9 +2696,71 @@ private struct PromptComposer: View {
         }
     }
 
+    private var rewindPrompts: [TurnItem] {
+        thread.turns.filter { SubsessionResult.decode(prompt: $0.prompt, messageID: $0.id) == nil }
+    }
+
+    private func handleRewindKey(_ key: UInt16, doubleEscape: Bool) -> Bool {
+        guard thread.canRewind else {
+            rewindSelection = nil
+            return false
+        }
+        if key == 53 {
+            if doubleEscape { rewindSelection = rewindPrompts.last?.id }
+            return true
+        }
+        guard let selected = rewindSelection else { return false }
+        switch key {
+        case 125, 126:
+            let prompts = rewindPrompts
+            if let index = prompts.firstIndex(where: { $0.id == selected }) {
+                rewindSelection = prompts[min(max(0, index + (key == 126 ? -1 : 1)), prompts.count - 1)].id
+            }
+        case 36, 76:
+            rewindSelection = nil
+            Task { await store.changeRewind(in: thread, to: selected) }
+        default:
+            rewindSelection = nil
+            return false
+        }
+        return true
+    }
+
+    private func rewindPicker(selected: String) -> some View {
+        let prompts = rewindPrompts
+        return ScrollViewReader { proxy in
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 2) {
+                    ForEach(prompts) { turn in
+                        Button {
+                            rewindSelection = nil
+                            Task { await store.changeRewind(in: thread, to: turn.id) }
+                        } label: {
+                            Text(turn.prompt.isEmpty
+                                ? String(format: UIString.attachmentCount.text(language), Int64(turn.attachments?.count ?? 0))
+                                : turn.prompt)
+                                .lineLimit(1)
+                                .frame(maxWidth: .infinity, minHeight: 26, alignment: .leading)
+                                .padding(.horizontal, 6)
+                                .background(turn.id == selected ? Color.accentColor.opacity(0.2) : .clear)
+                        }
+                        .buttonStyle(.plain)
+                        .id(turn.id)
+                    }
+                }
+            }
+            .frame(height: CGFloat(min(prompts.count, 6)) * 28)
+            .onChange(of: selected, initial: true) { proxy.scrollTo(selected) }
+        }
+        .accessibilityLabel(UIString.rewindToHere.text(language))
+        .padding(6)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8))
+        .shadow(radius: 4)
+    }
+
     private func recallPrompt(in thread: ThreadItem, older: Bool, cursor: Int) -> Bool {
         let history = promptHistory?.threadID == thread.id ? promptHistory : nil
-        guard older || history != nil else { return false }
+        guard history != nil || (older && store.draftPrompt.isEmpty) else { return false }
         let prompts = thread.turns.map(\.prompt).filter {
             !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         }
@@ -3483,6 +3636,7 @@ struct TurnCardView: View {
     var subagentLinks: [SubagentLink] = []
     var subagentThreads: [ThreadItem] = []
     var onOpenSubagent: ((String) -> Void)? = nil
+    var onRewind: (() -> Void)? = nil
     var onFork: (() -> Void)? = nil
     @Environment(\.disclosureTestDriver) private var disclosureDriver
     @State private var copiedTurn = false
@@ -3545,7 +3699,19 @@ struct TurnCardView: View {
                 }
             }
 
-            timestamp(turn.sentAt, alignment: incomingResult == nil ? .trailing : .leading)
+            HStack {
+                if incomingResult == nil {
+                    Spacer()
+                    Button { onRewind?() } label: {
+                        Label(UIString.rewindToHere.text(uiLanguage), systemImage: "backward.end")
+                            .shioriFont(.caption)
+                    }
+                    .buttonStyle(.borderless)
+                    .disabled(onRewind == nil)
+                }
+                timestamp(turn.sentAt, alignment: incomingResult == nil ? .trailing : .leading)
+                    .fixedSize()
+            }
 
             if turn.status == "stopped", let hint = critWaitRecoveryHint(in: turn) {
                 HStack(alignment: .top, spacing: 8) {
