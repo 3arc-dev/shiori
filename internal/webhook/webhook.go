@@ -176,12 +176,14 @@ func notifyRepo(ctx context.Context, client *http.Client, root, override, repoKe
 	return errors.New("webhook request failed")
 }
 
-var pullRequestURL = regexp.MustCompile(`https://github\.com/[A-Za-z0-9-]+/[A-Za-z0-9_.-]+/pull/[0-9]+\b`)
+var replyURL = regexp.MustCompile(`https?://[^\s<>()\[\]"'\x60、。]+`)
+var pullRequestURL = regexp.MustCompile(`^https://github\.com/[A-Za-z0-9-]+/[A-Za-z0-9_.-]+/pull/[0-9]+\b`)
 
 func (p *payload) setReply(text string) {
 	seen := make(map[string]bool)
-	for _, link := range pullRequestURL.FindAllString(text, -1) {
-		if !seen[link] {
+	for _, candidate := range replyURL.FindAllString(text, -1) {
+		link := pullRequestURL.FindString(candidate)
+		if link != "" && !seen[link] {
 			p.PRURLs = append(p.PRURLs, link)
 			seen[link] = true
 		}

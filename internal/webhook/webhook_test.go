@@ -207,6 +207,7 @@ func TestWebhookReply(t *testing.T) {
 		{ID: "target", Events: []domain.Event{
 			{"type": "text", "text": prefix},
 			{"type": "tool", "text": "private"},
+			{"type": "text", "text": "栞 https://example.invalid/?next=https://github.com/example/demo/pull/99 "},
 			{"type": "text", "text": "栞 [" + link + "](" + link + ") " + other + "/files"},
 		}},
 		{ID: "different", Events: []domain.Event{{"type": "text", "text": "different reply"}}},
