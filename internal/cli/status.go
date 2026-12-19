@@ -18,11 +18,11 @@ type statusReport struct {
 	StateRoot         string   `json:"stateRoot"`
 	MachineID         string   `json:"machineId"`
 	Version           string   `json:"version,omitempty"`
-	Threads           int      `json:"threads"`
-	OwnThreads        int      `json:"ownThreads"`
-	OtherThreads      int      `json:"otherThreads"`
-	ArchivedThreads   int      `json:"archivedThreads"`
-	ActiveThreads     int      `json:"activeThreads"`
+	Threads           int      `json:"sessions"`
+	OwnThreads        int      `json:"ownSessions"`
+	OtherThreads      int      `json:"otherSessions"`
+	ArchivedThreads   int      `json:"archivedSessions"`
+	ActiveThreads     int      `json:"activeSessions"`
 	RunningRecords    int      `json:"runningRecords"`
 	CompletionLogRows int      `json:"completionLogRows"`
 	WebhookConfigured bool     `json:"webhookConfigured"`

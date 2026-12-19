@@ -28,14 +28,14 @@ func (f fixture) handoffOutput(args ...string) (string, string, error) {
 // runCompletedThread creates a parent thread with a completed codex turn.
 func runCompletedThread(t *testing.T, f fixture, prompt string) string {
 	t.Helper()
-	var started struct{ ThreadID string }
+	var started struct{ SessionID string }
 	if err := json.Unmarshal(f.call("run", "-b", "--json", "--provider", "codex", prompt), &started); err != nil {
 		t.Fatal(err)
 	}
-	if body := strings.TrimSpace(string(f.call("wait", started.ThreadID, "--timeout", "5"))); body != "reply "+prompt {
+	if body := strings.TrimSpace(string(f.call("wait", started.SessionID, "--timeout", "5"))); body != "reply "+prompt {
 		t.Fatalf("parent did not complete: %q", body)
 	}
-	return started.ThreadID
+	return started.SessionID
 }
 
 func handoffChildID(t *testing.T, diag string) string {
@@ -339,7 +339,7 @@ func TestHandoffRejections(t *testing.T) {
 
 	// Reject a running parent. Set its history to running without creating a run record.
 	running := runCompletedThread(t, f, "Another parent")
-	f.call("draft", "--thread", running, "Next draft")
+	f.call("draft", "--session", running, "Next draft")
 	store, err := state.Open(filepath.Join(f.root, "state"))
 	if err != nil {
 		t.Fatal(err)

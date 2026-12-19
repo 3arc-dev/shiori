@@ -241,7 +241,7 @@ func handleSpawnSubagentMCP(arguments map[string]json.RawMessage, store *state.S
 }
 
 type SubsessionStart struct {
-	ThreadID string `json:"threadId"`
+	ThreadID string `json:"sessionId"`
 	ShortID  string `json:"shortId,omitempty"`
 	Status   string `json:"status"`
 	Error    string `json:"error,omitempty"`

@@ -38,10 +38,10 @@ type Permission struct {
 
 type payload struct {
 	Permission   *Permission        `json:"permission,omitempty"`
-	ThreadID     string             `json:"threadId"`
+	ThreadID     string             `json:"sessionId"`
 	TurnID       string             `json:"turnId"`
 	Status       string             `json:"status"`
-	ThreadStatus string             `json:"threadStatus"`
+	ThreadStatus string             `json:"sessionStatus"`
 	ExitCode     int                `json:"exitCode"`
 	Provider     string             `json:"provider"`
 	Model        *string            `json:"model"`

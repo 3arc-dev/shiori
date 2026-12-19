@@ -166,12 +166,12 @@ func TestStage5SyntheticMigrationVerificationAndRollbackRehearsal(t *testing.T) 
 	// 3. Migrate backup -> migrated and verify criteria.
 	t.Setenv("SHIORI_STATE_DIR", migrated)
 	var report struct {
-		Threads, Turns, Projects, Completions, Stopped int
+		Sessions, Turns, Projects, Completions, Stopped int
 	}
 	if err := json.Unmarshal(f.call("migrate", "--from", backup, "--to", migrated, "--json"), &report); err != nil {
 		t.Fatal(err)
 	}
-	if report.Threads != 4 || report.Projects != 1 || report.Completions != 1 || report.Stopped != 1 {
+	if report.Sessions != 4 || report.Projects != 1 || report.Completions != 1 || report.Stopped != 1 {
 		t.Fatalf("unexpected migration report: %+v", report)
 	}
 

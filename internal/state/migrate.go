@@ -14,7 +14,7 @@ import (
 )
 
 type MigrationReport struct {
-	Threads     int      `json:"threads"`
+	Threads     int      `json:"sessions"`
 	Turns       int      `json:"turns"`
 	Projects    int      `json:"projects"`
 	Completions int      `json:"completions"`

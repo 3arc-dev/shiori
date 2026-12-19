@@ -83,8 +83,8 @@ func TestAgyCLIRunExecutesOverACP(t *testing.T) {
 		t.Fatalf("agy was not launched over ACP once: %s", trace)
 	}
 
-	// Continuing with --thread restores the existing session via session/load.
-	out, diag, err = runAgyOutput(f, "run", "--provider", "agy", "--thread", id, "hello again")
+	// Continuing with --session restores the existing session via session/load.
+	out, diag, err = runAgyOutput(f, "run", "--provider", "agy", "--session", id, "hello again")
 	if err != nil {
 		t.Fatalf("agy continuation failed: %v %s", err, diag)
 	}
@@ -110,7 +110,7 @@ func TestAgyCLIRunExecutesOverACP(t *testing.T) {
 			if payload == nil {
 				t.Fatal("webhook was not delivered")
 			}
-			if payload["provider"] != "agy" || payload["threadStatus"] != "idle" {
+			if payload["provider"] != "agy" || payload["sessionStatus"] != "idle" {
 				t.Fatalf("webhook payload: %v", payload)
 			}
 			break
@@ -124,7 +124,7 @@ func TestAgyCLIRunExecutesOverACP(t *testing.T) {
 func TestAgyBackgroundRunAnswersPermissions(t *testing.T) {
 	f := newFixture(t)
 	var started struct {
-		ThreadID string `json:"threadId"`
+		ThreadID string `json:"sessionId"`
 		Status   string `json:"status"`
 		Provider string `json:"provider"`
 	}

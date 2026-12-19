@@ -135,7 +135,7 @@ func subagentResultPrompt(event domain.Completion, turn domain.Turn) string {
 		budget -= len(*field)
 	}
 	result := struct {
-		ThreadID  string `json:"threadId"`
+		ThreadID  string `json:"sessionId"`
 		TurnID    string `json:"turnId"`
 		Status    string `json:"status"`
 		Answer    string `json:"answer,omitempty"`

@@ -517,7 +517,7 @@ func (c *commandLine) draft(args []string, run bool) error {
 			return err
 		}
 		if opts.flag("json") {
-			return c.json(map[string]string{"threadId": thread.ID, "status": "running", "provider": thread.Provider})
+			return c.json(map[string]string{"sessionId": thread.ID, "status": "running", "provider": thread.Provider})
 		}
 		_, err = fmt.Fprintf(c.out, "session: %s\n", thread.ID)
 		return err

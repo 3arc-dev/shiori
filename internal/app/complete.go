@@ -55,8 +55,8 @@ func Complete(store *state.Store, thread domain.Thread, hook string, warn func(e
 	eventFile := store.CompletionFile()
 	cmd := exec.CommandContext(ctx, "/bin/sh", "-c", hook)
 	cmd.Dir = thread.Cwd
-	cmd.Env = append(providerEnv(), "SHIORI_THREAD_ID="+thread.ID, "SHIORI_TURN_ID="+turn.ID,
-		"SHIORI_STATUS="+turn.Status, "SHIORI_THREAD_STATUS="+thread.Status, "SHIORI_EXIT_CODE="+code,
+	cmd.Env = append(providerEnv(), "SHIORI_SESSION_ID="+thread.ID, "SHIORI_TURN_ID="+turn.ID,
+		"SHIORI_STATUS="+turn.Status, "SHIORI_SESSION_STATUS="+thread.Status, "SHIORI_EXIT_CODE="+code,
 		"SHIORI_PROVIDER="+thread.Provider, "SHIORI_EVENT_FILE="+eventFile,
 		"SHIORI_ERROR_KIND="+string(turn.ErrorKind))
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}

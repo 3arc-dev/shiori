@@ -2,6 +2,8 @@
 
 The iPhone app connects to a Mac running Shiori on the same Tailscale network. You need an iPhone with iOS 17 or later, Xcode, XcodeGen, and an Apple development signing identity. Start with the [Mac quickstart](../README.md#quickstart).
 
+Build the iPhone app, Mac app, and daemon from the same revision. Older builds use different JSON keys for session counts and subsession links.
+
 ## Build and install
 
 1. Join the Mac and iPhone to the same Tailnet. Identify the Mac's Tailscale IP with `tailscale ip -4`.

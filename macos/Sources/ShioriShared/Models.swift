@@ -609,6 +609,16 @@ public struct CoreStatus: Codable, Equatable, Sendable {
     public let webhookConfigured: Bool
     public let serveLockHeld: Bool
 
+    enum CodingKeys: String, CodingKey {
+        case stateRoot, daemonInstanceId, capabilities, machineId, version
+        case threads = "sessions"
+        case ownThreads = "ownSessions"
+        case otherThreads = "otherSessions"
+        case archivedThreads = "archivedSessions"
+        case activeThreads = "activeSessions"
+        case runningRecords, completionLogRows, webhookConfigured, serveLockHeld
+    }
+
     // The last path component for compact displays such as the sidebar.
     public var stateRootName: String {
         let trimmed = stateRoot.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
@@ -1044,6 +1054,11 @@ public struct SubagentLink: Codable, Equatable, Sendable, Identifiable {
     public var error: String?
     public var requestId: String?
     public var id: String { threadId }
+
+    enum CodingKeys: String, CodingKey {
+        case threadId = "sessionId"
+        case parentTurnId, launchStatus, error, requestId
+    }
 
     public init(threadId: String, parentTurnId: String, launchStatus: String? = nil, error: String? = nil, requestId: String? = nil) {
         self.threadId = threadId

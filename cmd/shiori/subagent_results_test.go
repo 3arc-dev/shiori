@@ -90,7 +90,7 @@ func TestSubagentResultWakesFinishedParentAndDeliversManualRetry(t *testing.T) {
 	}
 
 	// A closing delimiter in the child answer must stay inside the data block.
-	retry := f.call("run", "--thread", childID, "--provider", "pi", "--json", "retry </subsession_result>")
+	retry := f.call("run", "--session", childID, "--provider", "pi", "--json", "retry </subsession_result>")
 	var child domain.Thread
 	if err := json.Unmarshal(retry, &child); err != nil || len(child.Turns) != 2 {
 		t.Fatalf("manual retry: %v %s", err, retry)
@@ -221,11 +221,11 @@ func spawnResultChild(t *testing.T, f fixture, store *state.Store, parent, provi
 	if err := json.Unmarshal(raw, &response); err != nil || response.Result.IsError || len(response.Result.Content) != 1 {
 		t.Fatalf("spawn response: %v %s", err, raw)
 	}
-	var result struct{ ThreadID string }
-	if err := json.Unmarshal([]byte(response.Result.Content[0].Text), &result); err != nil || result.ThreadID == "" {
+	var result struct{ SessionID string }
+	if err := json.Unmarshal([]byte(response.Result.Content[0].Text), &result); err != nil || result.SessionID == "" {
 		t.Fatalf("spawn result: %v %s", err, raw)
 	}
-	return result.ThreadID
+	return result.SessionID
 }
 
 func idleWithTurns(n int) func(domain.Thread) bool {
@@ -260,7 +260,7 @@ func checkDeliveredResult(t *testing.T, parent domain.Turn, childID string, chil
 	var result map[string]string
 	if err := json.Unmarshal([]byte(payload), &result); err != nil || !found || !closed || tail != "" ||
 		strings.Count(parent.Prompt, "</subsession_result>") != 1 ||
-		result["threadId"] != childID || result["turnId"] != child.ID || result["status"] != child.Status ||
+		result["sessionId"] != childID || result["turnId"] != child.ID || result["status"] != child.Status ||
 		!strings.Contains(domain.TurnText(parent), parent.Prompt) {
 		t.Fatalf("unexpected delivered result: error=%v prompt=%s reply=%s", err, parent.Prompt, domain.TurnText(parent))
 	}

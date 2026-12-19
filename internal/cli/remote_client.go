@@ -129,7 +129,7 @@ func (c *commandLine) remoteClientCommand(command string, args []string) error {
 		if err = client.RPC(c.ctx, "threads.send", map[string]any{"id": created.ID, "draftGeneration": created.DraftGeneration}, &sent); err != nil {
 			return fmt.Errorf("send failed or response lost: %w; inspect session %s on target %s before deciding whether to retry", err, created.ID, target.Name)
 		}
-		if err = json.NewEncoder(c.out).Encode(map[string]string{"machineId": status.MachineID, "threadId": created.ID}); err != nil {
+		if err = json.NewEncoder(c.out).Encode(map[string]string{"machineId": status.MachineID, "sessionId": created.ID}); err != nil {
 			return fmt.Errorf("send succeeded, but could not write result; inspect session %s on target machine %s: %w", created.ID, status.MachineID, err)
 		}
 		return nil

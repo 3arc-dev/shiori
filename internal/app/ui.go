@@ -929,7 +929,7 @@ func (u *UI) finishJob(job *uiRun, acp *acpSession, thread domain.Thread, err er
 		thread, err = u.store.FinishDiskFull(u.ctx, job.started, job.pending, job.pendingSession)
 	}
 	if err != nil {
-		u.warn(fmt.Errorf("Failed to finalize turn threadId=%s turnId=%s provider=%s: %w",
+		u.warn(fmt.Errorf("Failed to finalize turn sessionId=%s turnId=%s provider=%s: %w",
 			id, job.started.Run.TurnID, job.started.Thread.Provider, err))
 		if interruptSteerCh != nil {
 			interruptSteerCh <- steerOutcome{err: err}

@@ -41,10 +41,7 @@ func parse(args []string, permittedValues, permittedFlags string) (options, erro
 			arg = "--background"
 		}
 		key, value, assigned := strings.Cut(strings.TrimPrefix(arg, "--"), "=")
-		switch key {
-		case "thread":
-			key = "session"
-		case "add-dir":
+		if key == "add-dir" {
 			key = "additional-dir"
 		}
 		switch {

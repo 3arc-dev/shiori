@@ -20,7 +20,7 @@ const (
 )
 
 type SubsessionResult struct {
-	ThreadID  string `json:"threadId"`
+	ThreadID  string `json:"sessionId"`
 	TurnID    string `json:"turnId,omitempty"`
 	Status    string `json:"status"`
 	Answer    string `json:"answer,omitempty"`
