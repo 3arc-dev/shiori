@@ -17,8 +17,9 @@ public struct MessageThreadLinks: Sendable {
     }
 
     // Only match standalone references. Allow adjacent Japanese text, but exclude URL fragments.
+    // Keep legacy references containing letters, but leave GitHub issue numbers alone.
     private static let pattern = try! NSRegularExpression(
-        pattern: #"(?<![A-Za-z0-9_#/\\])#([A-Za-z0-9]{2,})(?![A-Za-z0-9_-])"#
+        pattern: #"(?<![A-Za-z0-9_#/\\])#(?::|(?=[0-9]*[A-Za-z]))([A-Za-z0-9]{2,})(?![A-Za-z0-9_-])"#
     )
 
     // Prompts retain their literal Markdown, so only decorate source ranges belonging to prose.

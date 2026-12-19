@@ -1120,7 +1120,7 @@ struct ContentView: View {
         let isRunning = (thread.status == .running)
         let isUnread = store.isThreadUnread(thread)
         let hasHiddenUnreadChild = childrenCollapsed && children.contains(where: store.isThreadUnread)
-        let sessionNumber = "#\(thread.displayShortId)"
+        let sessionNumber = "#:\(thread.displayShortId)"
         return Button {
             isSidebarSessionListFocused = true
             store.selectThread(thread.id, focusPrompt: false)
@@ -1291,7 +1291,7 @@ struct ContentView: View {
     }
 
     private func sidebarThreadHelpText(_ thread: ThreadItem) -> String {
-        let base = "#\(thread.displayShortId) \(thread.title)"
+        let base = "#:\(thread.displayShortId) \(thread.title)"
         guard thread.status == .error, let kind = thread.resolvedErrorKind else {
             return base
         }
@@ -1441,7 +1441,7 @@ struct ContentView: View {
                         .lineLimit(2)
                     Spacer()
                     Button(UIString.retry.text(language)) {
-                        store.retryConnection()
+                        store.requestListRefresh()
                     }
                     .buttonStyle(.bordered)
                     .controlSize(.small)
@@ -1616,11 +1616,12 @@ struct ContentView: View {
     @ViewBuilder
     private func conversationView(_ thread: ThreadItem) -> some View {
         let linkRows = handoffLinkRows(for: thread) { store.threadTitle(for: $0) }
+        let outgoing = store.outgoingDraft.flatMap { $0.id == thread.id ? $0.draft : nil }
         let bottomID = "conversation-bottom"
         let contentSpace = "conversation-content"
         let latestTurnID = thread.turns.last?.id
         let position = ThreadReadPosition(thread)
-        if thread.turns.isEmpty && linkRows.isEmpty && !thread.readOnly && !thread.isArchived {
+        if outgoing == nil && thread.turns.isEmpty && linkRows.isEmpty && !thread.readOnly && !thread.isArchived {
             ContentUnavailableView(
                 UIString.startConversation.text(language),
                 systemImage: "bubble.left",
@@ -1684,6 +1685,25 @@ struct ContentView: View {
                                         RunningStatusBanner(thread: thread)
                                     }
 
+                                    if let outgoing {
+                                        VStack(alignment: .trailing, spacing: 6) {
+                                            if !outgoing.prompt.isEmpty {
+                                                Text(verbatim: outgoing.prompt)
+                                                    .shioriFont(.body, lineSpacing: 3)
+                                                    .lineLimit(6)
+                                            }
+                                            if let attachments = outgoing.attachments {
+                                                PromptAttachmentsView(attachments: attachments)
+                                            }
+                                            Label(UIString.sending.text(language), systemImage: "clock")
+                                                .shioriFont(.caption)
+                                                .foregroundStyle(.secondary)
+                                        }
+                                        .padding(.horizontal, 12)
+                                        .padding(.vertical, 9)
+                                        .background(Color.accentColor.opacity(0.13), in: RoundedRectangle(cornerRadius: 12))
+                                        .frame(maxWidth: .infinity, alignment: .trailing)
+                                    }
                                     Color.clear
                                         .frame(height: 1)
                                 }
@@ -1870,7 +1890,7 @@ struct ContentView: View {
             !isInitialDraft && thread.fast == true ? UIString.fast.text(language) : nil,
         ].compactMap { $0 }.joined(separator: " · ")
 
-        let sessionNumber = "#\(thread.displayShortId)"
+        let sessionNumber = "#:\(thread.displayShortId)"
         let copiedShortId = (copiedHeaderShortId == thread.id)
 
         return HStack(alignment: .top, spacing: 14) {
@@ -2544,9 +2564,11 @@ private struct PromptComposer: View {
     var body: some View {
         let isInitialDraft = thread.turns.isEmpty && thread.rewindTurnId == nil
         let canEditOptions = !thread.status.isActive && !store.isSending
+        let canType = (!store.isSending || store.outgoingDraft?.id == thread.id)
+            && !store.isSelectingThread && store.selectedThreadId == thread.id
         let recalledPrompt = promptHistory?.threadID == thread.id ? promptHistory?.text : nil
         let displayedPrompt = recalledPrompt ?? store.draftPrompt
-        let rawSkillMatch: SkillTriggerMatch? = (recalledPrompt != nil || store.isSending || store.selectedThreadId != thread.id)
+        let rawSkillMatch: SkillTriggerMatch? = (recalledPrompt != nil || !canType)
             ? nil
             : detectSkillTrigger(in: store.draftPrompt, cursorUTF16: promptCursorUTF16, provider: activeProvider)
         let activeSkillMatch: SkillTriggerMatch? = (rawSkillMatch?.range == dismissedSkillRange) ? nil : rawSkillMatch
@@ -2561,7 +2583,7 @@ private struct PromptComposer: View {
                         store.scheduleDraftSave()
                     }
                     .padding([.horizontal, .top], 8)
-                    .disabled(store.isSending)
+                    .disabled(!canType)
                 }
                 ZStack(alignment: .topLeading) {
                     if displayedPrompt.isEmpty {
@@ -2593,7 +2615,7 @@ private struct PromptComposer: View {
                             }
                         ),
                         focusTrigger: store.focusPromptTrigger,
-                        isEditable: !store.isSending && !store.isSelectingThread && store.selectedThreadId == thread.id,
+                        isEditable: canType,
                         pendingCursorUTF16: pendingPromptCursorUTF16,
                         onConsumePendingCursor: { pendingPromptCursorUTF16 = nil },
                         onCursorChange: { promptCursorUTF16 = $0 },
@@ -2638,7 +2660,7 @@ private struct PromptComposer: View {
                     }
                     .buttonStyle(.borderless)
                     .help(UIString.attachImageHelp.text(language))
-                    .disabled(store.isSending)
+                    .disabled(!canType)
 
                     Button {
                         insertSkillTrigger(in: displayedPrompt)
@@ -2648,7 +2670,7 @@ private struct PromptComposer: View {
                     }
                     .buttonStyle(.borderless)
                     .help(String(format: UIString.insertSkillHelp.text(language), "/"))
-                    .disabled(store.isSending)
+                    .disabled(!canType)
 
                     Picker(UIString.permissionMode.text(language), selection: Binding(
                         get: { permissionMode },
@@ -2742,7 +2764,7 @@ private struct PromptComposer: View {
                             .help(UIString.historyHelp.text(language))
                     }
                     Spacer(minLength: 0)
-                    if !thread.status.isActive && store.hasDraftContent {
+                    if !store.isSending && !thread.status.isActive && store.hasDraftContent {
                         Text(store.saveStateText)
                             .lineLimit(1)
                             .help(store.saveStateText)
@@ -5898,7 +5920,7 @@ private struct RenameThreadSheet: View {
             HStack(spacing: 8) {
                 Text(UIString.contentRenameSession.text(uiLanguage))
                     .shioriFont(.title3, weight: .bold)
-                Text("#\(thread.displayShortId)")
+                Text("#:\(thread.displayShortId)")
                     .shioriFont(.caption, weight: .medium, design: .monospaced)
                     .foregroundStyle(.secondary)
                     .padding(.horizontal, 6)

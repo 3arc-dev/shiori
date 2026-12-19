@@ -44,7 +44,7 @@ printf '%s\n' 'Summarize the build instructions.' | shiori run --project demo --
 | `remote show --target NAME SESSION_ID`, `remote answer --target NAME SESSION_ID REQUEST_ID OPTION_ID` | Inspect a target session or answer an approval. |
 | `migrate --from OLD_ROOT --to NEW_ROOT [--json]` | Migrate legacy TypeScript state from a backup. |
 
-For session arguments, use the full ID or a unique UUID prefix of at least two characters, optionally prefixed with `#`. Quote the `#` form in the shell. `list --json` includes `shortId`, project information, timestamps, last turn status, and subsession links.
+For session arguments, use the full ID or a unique UUID prefix of at least two characters, optionally prefixed with `#:`. Quote copied references in the shell, for example `shiori show '#:7a'`. `list --json` includes `shortId`, project information, timestamps, last turn status, and subsession links.
 
 ## Remote targets
 
@@ -110,7 +110,7 @@ An opted-in run sends at most one waiting webhook attempt per pending request an
 Handoff creates a new session with another provider while preserving the original session. Specify the receiving provider and model. A step that asks the source agent for a handoff summary is enabled by default when supported. Use `--no-memo` to skip it. The receiving prompt includes recent turns, any summary, a reference to a local transcript, repository status where available, and the next instruction.
 
 ```sh
-shiori handoff '#a3' --provider claude --model opus --effort high \
+shiori handoff '#:a3' --provider claude --model opus --effort high \
   "Continue the review from the current state."
 ```
 
@@ -124,8 +124,8 @@ shiori handoff '#a3' --provider claude --model opus --effort high \
 Use an active local parent to launch a child and receive its result. A child inherits the parent's working directory. Permission modes are inherited or mapped according to the receiving provider.
 
 ```sh
-shiori subsession spawn --parent '#a3' --json "Find the cause of the failing test."
-shiori subsession wait '#b7' '#c9' --timeout 20 --json
+shiori subsession spawn --parent '#:a3' --json "Find the cause of the failing test."
+shiori subsession wait '#:b7' '#:c9' --timeout 20 --json
 ```
 
 `spawn` also accepts `--provider`, `--model`, `--effort`, `--title`, and `--request-id`. Use the same request ID and options to retry an identical request during the same parent turn. The JSON response includes `sessionId`, `status`, and `shortId` when available.
@@ -135,10 +135,10 @@ shiori subsession wait '#b7' '#c9' --timeout 20 --json
 To retry a failed child or give it follow-up work, send a new turn to the existing session. Omit `--provider` to reuse the child's provider.
 
 ```sh
-shiori run --session '#b7' --background "Check the work already on disk, then continue the test investigation."
+shiori run --session '#:b7' --background "Check the work already on disk, then continue the test investigation."
 ```
 
-The follow-up result is queued for the parent. For the current turn of the child, use `shiori wait '#b7' --json`.
+The follow-up result is queued for the parent. For the current turn of the child, use `shiori wait '#:b7' --json`.
 
 ## Local MCP
 

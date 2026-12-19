@@ -179,10 +179,10 @@ func TestReadSessionMCPInReadOnlyMode(t *testing.T) {
 
 	requests := strings.Join([]string{
 		`{"jsonrpc":"2.0","id":1,"method":"tools/list"}`,
-		fmt.Sprintf(`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"read_session","arguments":{"session":"#%s"}}}`, targetShort),
+		fmt.Sprintf(`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"read_session","arguments":{"session":"#:%s"}}}`, targetShort),
 		`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"create_draft","arguments":{"prompt":"should fail"}}}`,
 		`{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"read_session","arguments":{"session":"zzzz"}}}`,
-		fmt.Sprintf(`{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"read_session","arguments":{"session":"#%s","approvals":true}}}`, targetShort),
+		fmt.Sprintf(`{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"read_session","arguments":{"session":"#:%s","approvals":true}}}`, targetShort),
 		`{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"read_session","arguments":{"session":"zzzz","approvals":"true"}}}`,
 		`{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"read_session","arguments":{"session":"zzzz","approvals":true,"patterns":[".*"]}}}`,
 	}, "\n")

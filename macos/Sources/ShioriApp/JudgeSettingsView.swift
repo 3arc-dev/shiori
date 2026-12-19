@@ -327,7 +327,7 @@ struct JudgeSettingsView: View {
             Text(verbatim: """
                 shell git status
                 shell cat 'meeting notes[.]txt'
-                mcp shiori read_session [{]"session":"#[0-9]+"[}]
+                mcp shiori read_session [{]"session":"#:[0-9]+"[}]
                 tool Read [{]"file_path":"/docs/[a-zA-Z0-9_-]+[.]md"[}]
                 """)
                 .font(.system(.caption, design: .monospaced)).textSelection(.enabled)

@@ -20,6 +20,44 @@ import (
 	"github.com/3arc-dev/shiori/internal/state"
 )
 
+func TestEnqueueAcknowledgesMessageWhenAutoStartFails(t *testing.T) {
+	store, err := state.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	cwd := t.TempDir()
+	var thread domain.Thread
+	if err := store.Update(func(tx *state.Tx) error {
+		var err error
+		thread, _, err = tx.SaveUIDraft(state.DraftInput{
+			Draft: domain.Draft{Provider: "codex", Prompt: "first"}, Cwd: cwd,
+		}, time.Now())
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	ui, err := app.NewUI(context.Background(), store, func(error) {})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ui.Close()
+	// A missing working directory prevents starting the turn after queue persistence.
+	if err := os.Remove(cwd); err != nil {
+		t.Fatal(err)
+	}
+	methods := (&commandLine{store: store}).uiMethods(ui, func(error) {})
+	params, _ := json.Marshal(map[string]string{"id": thread.ID, "prompt": "next"})
+	result, rpcErr := methods["threads.enqueue"](context.Background(), params)
+	if rpcErr != nil {
+		t.Fatal(rpcErr)
+	}
+	data, err := json.Marshal(result)
+	var reply struct{ MessageID, StartError, TurnID string }
+	if err != nil || json.Unmarshal(data, &reply) != nil || reply.MessageID == "" || reply.StartError == "" || reply.TurnID != "" {
+		t.Fatalf("unexpected enqueue response %s (%v)", data, err)
+	}
+}
+
 func TestExecutionForQueuedSteer(t *testing.T) {
 	thread := domain.Thread{ID: "thread", Status: "running", Provider: "claude", Turns: []domain.Turn{{ID: "turn"}}}
 	for _, daemon := range []bool{false, true} {

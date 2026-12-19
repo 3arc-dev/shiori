@@ -213,7 +213,7 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
         let source = ThreadItem(
             id: "source", title: "Source", provider: .codex, cwd: "/tmp", createdAt: "", updatedAt: "", status: .idle,
             turns: [TurnItem(id: "turn", prompt: "Question", sentAt: "", events: [
-                AgentEventItem(type: "text", text: "#7b\n\n```\n#7b\n```"),
+                AgentEventItem(type: "text", text: "#:7b\n\n```\n#:7b\n```"),
             ], status: "completed")]
         )
         let target = ThreadItem(id: "7b123-full", shortId: "7b", title: "Target", provider: .codex,
@@ -857,6 +857,36 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
         let restored = try XCTUnwrap(conversationScrollView(in: hosting))
         waitForLayout { abs(restored.contentView.bounds.minY - offset) <= 2 }
         XCTAssertEqual(restored.contentView.bounds.minY, offset, accuracy: 2)
+    }
+
+    func testComposerAcceptsNextMessageBeforeSaveResponds() async throws {
+        let committed = expectation(description: "save waiting for response")
+        let started = expectation(description: "turn started")
+        let transport = DelayedDraftSaveTransport(firstSaveCommitted: committed, turnStarted: started)
+        let store = AppStore(defaults: UserDefaults(suiteName: UUID().uuidString)!, api: APIClient(transport: transport))
+        defer { store.shutdown() }
+        store.daemonConnected = true
+        store.isBooting = false
+        store.selectedThreadId = "t"
+        store.selectedThread = ThreadItem(id: "t", title: "T", provider: .codex, cwd: "/tmp", createdAt: "", updatedAt: "", status: .draft)
+        store.draftPrompt = "first"
+        let (window, hosting) = makeHostedWindow(rootView: ContentView(store: store))
+        defer { window.close() }
+        let editor = try XCTUnwrap(allDescendants(of: PasteTextView.self, in: hosting).first)
+        editor.onSubmit?()
+        await fulfillment(of: [committed], timeout: 2)
+        pumpRunLoop()
+        XCTAssertEqual(store.outgoingDraft?.draft.prompt, "first")
+        XCTAssertTrue(editor.isEditable && editor.acceptsInput)
+        XCTAssertEqual(editor.string, "")
+        editor.insertText("next", replacementRange: editor.selectedRange())
+        XCTAssertEqual(store.draftPrompt, "next")
+        await transport.releaseFirstSaveReply()
+        await fulfillment(of: [started], timeout: 2)
+        for _ in 0..<100 where store.isSending { try await Task.sleep(for: .milliseconds(10)) }
+        pumpRunLoop()
+        XCTAssertNil(store.outgoingDraft)
+        XCTAssertEqual(editor.string, "next")
     }
 
     func testSendingAfterLongReplyShowsNewTurnWithoutScrolling() throws {

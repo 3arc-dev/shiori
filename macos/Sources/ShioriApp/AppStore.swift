@@ -202,7 +202,7 @@ final class AppStore {
     var draftFast: Bool = false
     var draftCwd: String = ""
     private enum SaveState {
-        case saved, unsaved, sentFetchFailed
+        case saved, unsaved
         case checkSaved(String)
     }
     private var saveState: SaveState = .saved
@@ -211,10 +211,10 @@ final class AppStore {
         return switch saveState {
         case .saved: UIString.saved.text(language)
         case .unsaved: UIString.storeUnsaved.text(language)
-        case .sentFetchFailed: UIString.storeSentFetchFailed.text(language)
         case .checkSaved(let error): String(format: UIString.storeCheckDraftSaved.text(language), error)
         }
     }
+    private(set) var outgoingDraft: (id: String, draft: DraftPayload)?
     var isSending: Bool = false {
         didSet {
             if !isSending { saveActiveDraftIfReady() }
@@ -696,12 +696,12 @@ final class AppStore {
                         self.coreNotice = String(format: UIString.storeDaemonVersionMismatch.text(UILanguage.stored()), status.version, local)
                     }
                 }
-                try await client.verifyConnection()
+                let initialThreads = try await client.listThreads()
                 self.daemonConnected = info.daemonStateRoot != nil
                 self.api = client
                 self.syncApprovalLanguage(.stored(in: self.defaults))
                 self.isBooting = false
-                await self.refreshList()
+                await self.refreshList(preloaded: initialThreads)
                 await self.loadProjects()
                 await self.loadDefaultPermissionModes()
                 Task { await self.loadCoreStatus() }
@@ -752,7 +752,7 @@ final class AppStore {
                 let saved = try? await request?.value
                 if let pending {
                     let generation = saved?.id == pending.id ? saved?.draftGeneration ?? pending.generation : pending.generation
-                    _ = try? await currentAPI.saveDraft(id: pending.id, draft: pending.draft, cwd: pending.cwd, expectedDraftGeneration: wasDaemon ? generation : nil, fallback: pending.thread)
+                    _ = try? await currentAPI.saveDraft(id: pending.id, draft: pending.draft, cwd: pending.cwd, expectedDraftGeneration: wasDaemon ? generation : nil, fallback: pending.thread, refresh: false)
                 }
                 await currentAPI.close()
                 sema.signal()
@@ -767,7 +767,7 @@ final class AppStore {
         serverProcess.stop()
     }
 
-    func refreshList() async {
+    func refreshList(preloaded: [ThreadItem]? = nil) async {
         guard let api else { return }
         if isRefreshingList {
             listRefreshPending = true
@@ -782,7 +782,9 @@ final class AppStore {
             }
         }
         do {
-            let latest = try await api.listThreads()
+            let latest: [ThreadItem]
+            if let preloaded { latest = preloaded }
+            else { latest = try await api.listThreads() }
             if readTurnCounts == nil, latest.isEmpty || latest.contains(where: { $0.finishedTurnCount != nil }) {
                 // The first list is the baseline, so existing conversations start read.
                 readTurnCounts = latest.reduce(into: [:]) { counts, item in
@@ -875,7 +877,7 @@ final class AppStore {
         }
     }
 
-    func retryConnection() {
+    func requestListRefresh() {
         Task { await refreshList() }
     }
 
@@ -1010,7 +1012,7 @@ final class AppStore {
             Task { await refreshSelectedDetail(id: thread.id) }
             return
         }
-        guard !hasDraftContent, pendingSave == nil else { return }
+        guard !isSending, !hasDraftContent, pendingSave == nil else { return }
         if let current = selectedThread, !current.turns.isEmpty, thread.turns.isEmpty {
             Task { await refreshSelectedDetail(id: thread.id) }
         } else {
@@ -1923,7 +1925,7 @@ final class AppStore {
         }
     }
 
-    private func savePendingDraft() async throws -> (thread: ThreadItem, revision: Int)? {
+    private func savePendingDraft(forSend: Bool = false) async throws -> (thread: ThreadItem, revision: Int)? {
         saveTask?.cancel()
         saveTask = nil
         var saved: (thread: ThreadItem, revision: Int)?
@@ -1937,7 +1939,7 @@ final class AppStore {
         pendingSave = nil
         // Shutdown blocks the main actor, so the RPC must be able to finish independently.
         let request = Task.detached {
-            try await api.saveDraft(id: pending.id, draft: pending.draft, cwd: pending.cwd, expectedDraftGeneration: usesDraftGeneration ? pending.generation : nil, fallback: pending.thread)
+            try await api.saveDraft(id: pending.id, draft: pending.draft, cwd: pending.cwd, expectedDraftGeneration: usesDraftGeneration ? pending.generation : nil, fallback: pending.thread, refresh: !forSend)
         }
         let task = Task {
             defer { self.inFlightSave = nil }
@@ -1947,7 +1949,6 @@ final class AppStore {
                    let savedGeneration = updated.draftGeneration {
                     pendingSave?.generation = savedGeneration
                 }
-                locallySavedUpdatedAt[updated.id] = updated.updatedAt
                 conflictedDraftEdits[updated.id] = nil
                 if let savedGeneration = updated.draftGeneration {
                     locallySavedGenerations[updated.id] = savedGeneration
@@ -1956,17 +1957,17 @@ final class AppStore {
                         incomingDraftBanner = nil
                     }
                 }
-                if let index = threads.firstIndex(where: { $0.id == updated.id }) {
-                    threads[index] = updated
-                }
-                if selectedThreadId != pending.id {
-                    activeDraftEdits[pending.id] = nil
-                } else {
-                    selectedThread = updated
-                    if generation == saveGeneration {
-                        activeDraftEdits[pending.id] = nil
-                        saveState = .saved
+                // Send fetches the full detail after starting the turn. Still commit the editor state now.
+                if !forSend {
+                    locallySavedUpdatedAt[updated.id] = updated.updatedAt
+                    if let index = threads.firstIndex(where: { $0.id == updated.id }) {
+                        threads[index] = updated
                     }
+                    if selectedThreadId == pending.id { selectedThread = updated }
+                }
+                if selectedThreadId != pending.id || generation == saveGeneration {
+                    activeDraftEdits[pending.id] = nil
+                    if selectedThreadId == pending.id { saveState = .saved }
                 }
                 return (thread: updated, revision: generation)
             } catch {
@@ -2029,19 +2030,95 @@ final class AppStore {
         else { return false }
 
         draftPrompt = prompt
-        if thread.status.isActive {
-            scheduleDraftSave()
-            enqueueCurrentDraft(api: api, thread: thread)
-            return true
-        }
-
-        saveTask?.cancel()
-        isSending = true
-        saveGeneration += 1
-        let revision = saveGeneration
-        let threadId = thread.id
-        let editable = thread.turns.isEmpty && thread.rewindTurnId == nil
         let payload = currentDraftPayload(for: thread)
+        let threadId = thread.id
+        let queue = thread.status.isActive
+        saveTask?.cancel()
+        if !queue {
+            saveGeneration += 1
+            prepareDraftForSend(payload, in: thread)
+        }
+        let revision = saveGeneration
+        // Keep the submitted payload separate from any edits made while the core responds.
+        isSending = true
+        outgoingDraft = (threadId, payload)
+        draftPrompt = ""
+        draftAttachments = []
+        focusPromptTrigger += 1
+        selectionGeneration += 1 // Discard detail polls started before submission.
+        sendingTask = Task {
+            defer {
+                outgoingDraft = nil
+                sendingTask = nil
+                isSending = false
+                requestListRefresh()
+            }
+            do {
+                if queue {
+                    if !didLoadQuota { await loadQuota() }
+                    let result = try await api.enqueueMessage(id: threadId, prompt: payload.prompt, attachments: payload.attachments)
+                    if let error = result.startError { alertMessage = error }
+                } else {
+                    guard let saved = try await savePendingDraft(forSend: true), saved.revision == revision,
+                          saved.thread.id == threadId, let generation = saved.thread.draftGeneration, generation > 0 else {
+                        throw APIError.invalidResponse(UIString.storeDraftRevisionFailed.text(UILanguage.stored()))
+                    }
+                    if !didLoadQuota { await loadQuota() }
+                    _ = try await api.sendThread(id: threadId, draftGeneration: generation)
+                }
+            } catch {
+                if !queue && daemonConnected { pendingSave = nil }
+                let latest = try? await api.getThread(id: threadId)
+                if selectedThreadId == threadId {
+                    if let latest { selectedThread = latest }
+                    let edited = !draftPrompt.isEmpty || !draftAttachments.isEmpty
+                    draftPrompt = [payload.prompt, draftPrompt].filter { !$0.isEmpty }.joined(separator: "\n\n")
+                    draftAttachments = (payload.attachments ?? []) + draftAttachments
+                    if edited || queue { saveState = .unsaved }
+                    if queue {
+                        activeDraftEdits[threadId] = (currentDraftPayload(for: thread), loadedEditorDraftGeneration ?? 0)
+                    } else if pendingSave?.id == threadId {
+                        pendingSave?.draft = currentDraftPayload(for: thread)
+                    } else if daemonConnected || edited {
+                        conflictedDraftEdits[threadId] = (draftPrompt, draftAttachments, loadedEditorDraftGeneration ?? 0)
+                    }
+                }
+                alertMessage = error.localizedDescription
+                return
+            }
+
+            // A failed read after a successful mutation must never restore the sent message.
+            activeDraftEdits[threadId] = nil
+            conflictedDraftEdits[threadId] = nil
+            let updated = try? await api.getThread(id: threadId)
+            guard selectedThreadId == threadId else { return }
+            if !queue { loadedEditorDraftGeneration = nil }
+            if !draftPrompt.isEmpty || !draftAttachments.isEmpty {
+                activeDraftEdits[threadId] = (currentDraftPayload(for: thread), loadedEditorDraftGeneration ?? 0)
+                saveState = .unsaved
+            }
+            guard let updated else {
+                if !queue, let edits = activeDraftEdits.removeValue(forKey: threadId) {
+                    conflictedDraftEdits[threadId] = (edits.draft.prompt, edits.draft.attachments ?? [], edits.generation)
+                }
+                if alertMessage == nil { alertMessage = UIString.storeSentFetchFailed.text(UILanguage.stored()) }
+                return
+            }
+            _ = completionTracker.ingestThread(updated)
+            if let index = threads.firstIndex(where: { $0.id == threadId }) { threads[index] = updated }
+            selectedThread = updated
+            if queue {
+                loadedEditorTurnCount = updated.turns.count
+            } else {
+                syncEditor(from: updated)
+            }
+            startDetailPolling(for: threadId)
+        }
+        return true
+    }
+
+    private func prepareDraftForSend(_ payload: DraftPayload, in thread: ThreadItem) {
+        let editable = thread.turns.isEmpty && thread.rewindTurnId == nil
         recordLastModelSettings(
             provider: draftProvider,
             model: draftModel,
@@ -2057,100 +2134,7 @@ final class AppStore {
         let cwdToSend = editable ? draftCwd.trimmingCharacters(in: .whitespacesAndNewlines) : nil
         let cwdForSave = (cwdToSend?.isEmpty == false) ? cwdToSend : nil
         // Keep the draft in pendingSave until the save starts, so quitting immediately can still save it.
-        pendingSave = (id: threadId, draft: payload, cwd: cwdForSave, generation: (daemonConnected ? loadedEditorDraftGeneration : thread.draftGeneration) ?? 0, thread: thread)
-
-        sendingTask = Task {
-            defer {
-                self.isSending = false
-                self.sendingTask = nil
-            }
-            do {
-                guard let saved = try await self.savePendingDraft(), saved.revision == revision,
-                      saved.thread.id == threadId, let generation = saved.thread.draftGeneration, generation > 0 else {
-                    throw APIError.invalidResponse(UIString.storeDraftRevisionFailed.text(UILanguage.stored()))
-                }
-                if !self.didLoadQuota { await self.loadQuota() }
-                _ = try await api.sendThread(id: threadId, draftGeneration: generation)
-                self.activeDraftEdits[threadId] = nil
-                self.conflictedDraftEdits[threadId] = nil
-                guard let started = try? await api.getThread(id: threadId) else {
-                    self.saveState = .sentFetchFailed
-                    await self.refreshList()
-                    return
-                }
-                _ = self.completionTracker.ingestThread(started)
-                if let index = self.threads.firstIndex(where: { $0.id == started.id }) {
-                    self.threads[index] = started
-                }
-                guard self.selectedThreadId == threadId else {
-                    await self.refreshList()
-                    return
-                }
-                self.selectedThread = started
-                self.syncEditor(from: started)
-                await self.refreshList()
-                self.startDetailPolling(for: threadId)
-            } catch {
-                if self.daemonConnected {
-                    self.pendingSave = nil
-                    if self.selectedThreadId == threadId {
-                        self.conflictedDraftEdits[threadId] = (self.draftPrompt, self.draftAttachments, self.loadedEditorDraftGeneration ?? 0)
-                    }
-                }
-                self.alertMessage = error.localizedDescription
-                // Reload the state after a failure or conflict and leave the retry to the user.
-                if let latest = try? await api.getThread(id: threadId), self.selectedThreadId == threadId {
-                    self.selectedThread = latest
-                }
-                await self.refreshList()
-            }
-        }
-        return true
-    }
-
-    private func enqueueCurrentDraft(api: APIClient, thread: ThreadItem) {
-        saveTask?.cancel()
-        isSending = true
-        let threadId = thread.id
-        let prompt = draftPrompt
-        let attachments = draftAttachments.isEmpty ? nil : draftAttachments
-
-        sendingTask = Task {
-            defer {
-                self.isSending = false
-                self.sendingTask = nil
-            }
-            if !self.didLoadQuota { await self.loadQuota() }
-            do {
-                let updated = try await api.enqueueMessage(
-                    id: threadId,
-                    prompt: prompt,
-                    attachments: attachments
-                )
-                self.activeDraftEdits[threadId] = nil
-                self.conflictedDraftEdits[threadId] = nil
-                _ = self.completionTracker.ingestThread(updated)
-                guard self.selectedThreadId == threadId else {
-                    await self.refreshList()
-                    return
-                }
-                self.isSyncingEditor = true
-                self.draftPrompt = ""
-                self.draftAttachments = []
-                self.isSyncingEditor = false
-                self.selectedThread = updated
-                self.loadedEditorTurnCount = updated.turns.count
-                self.focusPromptTrigger += 1
-                await self.refreshList()
-                self.startDetailPolling(for: threadId)
-            } catch {
-                self.alertMessage = error.localizedDescription
-                if let latest = try? await api.getThread(id: threadId), self.selectedThreadId == threadId {
-                    self.selectedThread = latest
-                }
-                await self.refreshList()
-            }
-        }
+        pendingSave = (id: thread.id, draft: payload, cwd: cwdForSave, generation: (daemonConnected ? loadedEditorDraftGeneration : thread.draftGeneration) ?? 0, thread: thread)
     }
 
     func removeQueuedMessage(id messageId: String) {
@@ -2246,8 +2230,8 @@ final class AppStore {
                 }
                 self.selectedThread = started
                 self.loadedEditorTurnCount = started.turns.count
-                await self.refreshList()
                 self.startDetailPolling(for: threadId)
+                self.requestListRefresh()
             } catch {
                 self.alertMessage = error.localizedDescription
                 if let latest = try? await api.getThread(id: threadId), self.selectedThreadId == threadId {
@@ -2275,7 +2259,7 @@ final class AppStore {
                     self.loadedEditorTurnCount = updated.turns.count
                     self.startDetailPolling(for: threadId)
                 }
-                await self.refreshList()
+                self.requestListRefresh()
             } catch {
                 self.alertMessage = error.localizedDescription
                 if let latest = try? await api.getThread(id: threadId), self.selectedThreadId == threadId {
@@ -2308,7 +2292,7 @@ final class AppStore {
                     self.loadedEditorTurnCount = updated.turns.count
                     self.startDetailPolling(for: threadId)
                 }
-                await self.refreshList()
+                self.requestListRefresh()
             } catch {
                 self.alertMessage = error.localizedDescription
                 if let latest = try? await api.getThread(id: threadId), self.selectedThreadId == threadId {
@@ -2427,8 +2411,8 @@ final class AppStore {
                 }
                 self.selectedThread = updated
                 self.loadedEditorTurnCount = updated.turns.count
-                await self.refreshList()
                 self.startDetailPolling(for: threadId)
+                self.requestListRefresh()
             } catch {
                 self.alertMessage = error.localizedDescription
                 if let latest = try? await api.getThread(id: threadId), self.selectedThreadId == threadId {
@@ -2919,7 +2903,7 @@ final class AppStore {
         detailPollingTask?.cancel()
         guard api != nil else { return }
         detailPollingTask = Task {
-            await self.refreshSelectedDetail(id: id)
+            // Each caller has just loaded the selected session.
             while !Task.isCancelled && self.selectedThreadId == id {
                 let isActive = self.selectedThread?.status.isActive == true
                 try? await Task.sleep(for: .seconds(isActive ? 1 : 2))
@@ -2930,7 +2914,7 @@ final class AppStore {
     }
 
     private func refreshSelectedDetail(id: String) async {
-        guard let api, selectedThreadId == id, !isRefreshingDetail else { return }
+        guard let api, selectedThreadId == id, outgoingDraft?.id != id, !isRefreshingDetail else { return }
         let generation = selectionGeneration
         isRefreshingDetail = true
         defer { isRefreshingDetail = false }

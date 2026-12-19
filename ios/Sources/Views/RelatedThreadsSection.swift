@@ -16,7 +16,7 @@ struct RelatedThreadsSection: View {
                     } label: {
                         HStack(spacing: 8) {
                             VStack(alignment: .leading, spacing: 2) {
-                                Text("\(link.kind.rawValue) #\(link.shortID)")
+                                Text("\(link.kind.rawValue) #:\(link.shortID)")
                                     .font(.caption2)
                                     .foregroundStyle(.secondary)
                                 Text(link.title)
