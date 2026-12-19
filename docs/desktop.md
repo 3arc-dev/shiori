@@ -44,6 +44,8 @@ Search for sessions by title, project, provider, or path. Combine words to narro
 
 Use the up and down arrows in the lower-right corner of the conversation to move between your prompts. They skip subsession results.
 
+Expand a queued message to read its full text and attachments without removing it. **Add to Current Run** sends a follow-up to the running Codex turn. **Interrupt and Send** stops the current run before starting the queued instruction. Text in the composer stays in memory while the run is active. Shiori saves it as a draft when the run ends.
+
 Use the activity area in the conversation to inspect progress and tool activity. Switch providers with a [handoff](cli.md#handoff), or delegate a task to a [subsession](cli.md#subsessions) under the active session.
 
 In **Settings → Provider CLIs**, select at least one provider for new sessions and handoffs, then save. Existing sessions keep their current provider. In **Settings → AI Quotas**, save a separate selection of quota displays. Hiding a quota leaves refresh and exhaustion checks active.

@@ -39,6 +39,92 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
         XCTAssertEqual(draft.selection(for: .light), "dayfox")
     }
 
+    private func queuedThread(provider: ProviderKind = .codex) -> ThreadItem {
+        let turn = TurnItem(id: "t1", prompt: "Review", sentAt: "", events: [
+            AgentEventItem(type: "text", text: "Checking the results.")
+        ], status: "running")
+        var thread = ThreadItem(id: "queue", title: "Review", provider: provider, cwd: "/tmp",
+                                createdAt: "", updatedAt: "", status: .running, turns: [turn])
+        thread.queuedMessages = (1...3).map {
+            QueuedMessage(id: "q\($0)", prompt: String(repeating: "Check the project. ", count: 200) + "End \($0)",
+                          attachments: [PromptAttachment(text: "Attached note")])
+        }
+        return thread
+    }
+
+    func testSmallWindowKeepsConversationAndComposerVisible() throws {
+        for waiting in [true, false] {
+            var thread = queuedThread()
+            thread.model = "gpt-5"
+            thread.effort = .high
+            if waiting {
+                thread.status = .waitingPermission
+                thread.turns[0].events.append(AgentEventItem(type: "permission", requestId: "req", title: "Run tests",
+                    options: [PermissionOption(optionId: "approve", name: "Allow once", kind: "allow_once")]))
+            } else {
+                thread.permissionMode = .sandboxDangerFullAccess
+            }
+            let store = makeTestStore(thread: thread)
+            store.modelCatalog.codex = [ModelOption(id: "gpt-5", label: "GPT-5", efforts: [.low, .high])]
+            store.draftModel = "gpt-5"
+            store.draftEffort = .high
+            if !waiting { store.draftAttachments = [PromptAttachment(text: String(repeating: "long text ", count: 150))] }
+            let defaults = UserDefaults(suiteName: UUID().uuidString)!
+            defaults.set(waiting ? 13 : 20, forKey: "fontSize")
+            let driver = DisclosureTestDriver()
+            let (window, hosting) = makeHostedWindow(
+                rootView: ContentView(store: store).shioriFont(.body).defaultAppStorage(defaults)
+                    .environment(\.disclosureTestDriver, driver),
+                size: NSSize(width: 820, height: 560)
+            )
+            defer { window.close() }
+            let scrolls = allDescendants(of: NSScrollView.self, in: hosting)
+            let conversation = try XCTUnwrap(scrolls.first { $0.frame.width > 500 })
+            XCTAssertGreaterThanOrEqual(conversation.frame.height, 100)
+            let editor = try XCTUnwrap(allDescendants(of: PasteTextView.self, in: hosting).first?.enclosingScrollView)
+            XCTAssertGreaterThanOrEqual(hosting.bounds.maxY - editor.convert(editor.bounds, to: hosting).maxY, 40)
+            let controls = try XCTUnwrap(scrolls.first { $0.frame.width == editor.frame.width && $0 !== editor })
+            XCTAssertEqual(driver.isExpanded("queue"), false)
+            if waiting {
+                thread.turns[0].events[1].title = String(repeating: "Run tests\n", count: 40)
+                store.selectedThread = thread
+            } else {
+                XCTAssertTrue(driver.toggle("queue"))
+            }
+            pumpRunLoop()
+            XCTAssertGreaterThanOrEqual(conversation.frame.height, 100)
+            XCTAssertGreaterThan(controls.frame.height, 0)
+            XCTAssertGreaterThan(controls.documentView?.frame.height ?? 0, controls.frame.height)
+        }
+    }
+
+    func testQueuedActionAndReadOnlyExpansion() throws {
+        let thread = queuedThread()
+        XCTAssertEqual(thread.queuedActionTitle(.japanese), "実行中に追加")
+        XCTAssertEqual(queuedThread(provider: .claude).queuedActionTitle(.japanese), "中断して送信")
+        let store = makeTestStore(thread: thread)
+        store.draftPrompt = "Unsent"
+        let driver = DisclosureTestDriver()
+        let (window, hosting) = makeHostedWindow(
+            rootView: ContentView(store: store).environment(\.disclosureTestDriver, driver),
+            size: NSSize(width: 1200, height: 850)
+        )
+        defer { window.close() }
+        let editor = try XCTUnwrap(allDescendants(of: PasteTextView.self, in: hosting).first?.enclosingScrollView)
+        let controls = try XCTUnwrap(allDescendants(of: NSScrollView.self, in: hosting).first {
+            $0.frame.width == editor.frame.width && $0 !== editor
+        })
+        let initialHeight = try XCTUnwrap(controls.documentView?.frame.height)
+        XCTAssertTrue(driver.toggle("queued:q1"))
+        pumpRunLoop()
+        XCTAssertGreaterThan(controls.documentView?.frame.height ?? 0, controls.frame.height)
+        XCTAssertTrue(driver.toggle("queued:q1"))
+        pumpRunLoop()
+        XCTAssertEqual(controls.documentView?.frame.height, initialHeight)
+        XCTAssertEqual(store.selectedThread?.queuedMessages, thread.queuedMessages)
+        XCTAssertEqual(store.draftPrompt, "Unsent")
+    }
+
     func testComposerSurroundUsesTheme() throws {
         let thread = ThreadItem(id: "theme", title: "Theme", provider: .codex, cwd: "/tmp",
                                 createdAt: "", updatedAt: "", status: .idle)

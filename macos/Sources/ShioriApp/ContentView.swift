@@ -227,6 +227,7 @@ struct ContentView: View {
     @State private var previewedFile: FilePreviewTarget?
     @State private var previewPaneWidth: CGFloat?
     @State private var isCompactForFilePreview = false
+    @State private var editorControlsHeight: CGFloat?
     @State private var visibleEnd: ThreadReadPosition?
     @State private var scrollCoalescer = ScrollToBottomCoalescer()
 
@@ -1312,7 +1313,7 @@ struct ContentView: View {
             let previewWidth = min(max(previewPaneWidth ?? defaultPreviewWidth, minPreviewWidth), maxPreviewWidth)
 
             HStack(spacing: 0) {
-                detailView
+                detailView(compactEditor: geometry.size.height < 700)
                     .frame(width: previewedFile == nil ? availableWidth : availableWidth - previewWidth - dividerWidth)
                     .clipped()
                     .overlay(alignment: .topTrailing) {
@@ -1347,7 +1348,7 @@ struct ContentView: View {
     }
 
     @ViewBuilder
-    private var detailView: some View {
+    private func detailView(compactEditor: Bool) -> some View {
         VStack(spacing: 0) {
             if let incoming = store.incomingDraftBanner {
                 HStack(spacing: 10) {
@@ -1492,6 +1493,7 @@ struct ContentView: View {
                         }
                         Divider()
                         conversationView(thread)
+                            .frame(minHeight: 120)
                             .onChange(of: thread.rewindTurnId) {
                                 scrollCoalescer.saved[thread.id] = nil
                             }
@@ -1499,7 +1501,8 @@ struct ContentView: View {
                             Divider()
                             threadAccessBar(thread)
                         } else {
-                            editorView(thread)
+                            editorView(thread, compact: compactEditor)
+                            .layoutPriority(1)
                         }
                     }
                     .onChange(of: visibleReadPosition(for: thread), initial: true) { _, position in
@@ -2272,7 +2275,7 @@ struct ContentView: View {
             }
             Label {
                 Text(message)
-                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
             } icon: {
                 Image(systemName: "exclamationmark.shield.fill")
                     .foregroundStyle(.red)
@@ -2284,7 +2287,7 @@ struct ContentView: View {
         }
     }
 
-    private func editorView(_ thread: ThreadItem) -> some View {
+    private func editorView(_ thread: ThreadItem, compact: Bool) -> some View {
         let isInitialDraft = thread.turns.isEmpty && thread.rewindTurnId == nil
         let canEditCwd = isInitialDraft && thread.forkFrom == nil && !thread.status.isActive && !store.isSending
         let canEditOptions = !thread.status.isActive && !store.isSending
@@ -2297,11 +2300,11 @@ struct ContentView: View {
             catalog: store.modelCatalog
         )
 
-        return VStack(alignment: .leading, spacing: 10) {
+        let controls = VStack(alignment: .leading, spacing: 10) {
             PermissionRequestsView(thread: thread, store: store)
             permissionWarning(permissionMode)
             if let queued = thread.queuedMessages, !queued.isEmpty {
-                QueuedMessagesView(thread: thread, messages: queued, store: store)
+                QueuedMessagesView(thread: thread, messages: queued, store: store, compact: compact)
             }
 
             if isInitialDraft && thread.forkFrom == nil {
@@ -2421,20 +2424,30 @@ struct ContentView: View {
                 }
             }
 
-            HStack(alignment: .top, spacing: 10) {
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 10) {
-                        modelControls
+            let settings = ViewThatFits(in: .horizontal) {
+                HStack(spacing: 10) {
+                    modelControls
+                    tuningControls
+                }
+                VStack(alignment: .leading, spacing: 8) {
+                    modelControls
+                    if !caps.availableEfforts.isEmpty || caps.supportsFast {
                         tuningControls
                     }
-                    VStack(alignment: .leading, spacing: 8) {
-                        modelControls
-                        if !caps.availableEfforts.isEmpty || caps.supportsFast {
-                            tuningControls
-                        }
-                    }
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+
+            HStack(alignment: .top, spacing: 10) {
+                if compact && !isInitialDraft {
+                    DisclosureGroup {
+                        settings
+                    } label: {
+                        Label(UIString.contentModel.text(language), systemImage: "slider.horizontal.3")
+                            .shioriFont(.callout)
+                    }
+                } else {
+                    settings.frame(maxWidth: .infinity, alignment: .leading)
+                }
                 if let tool = store.editorQuotaTool {
                     QuotaSummaryButton(store: store, tool: tool)
                         .id(tool)
@@ -2468,11 +2481,23 @@ struct ContentView: View {
                 }
                 .disabled(!thread.canChangeRewind || store.isSending || store.isSelectingThread)
             }
+        }
+
+        return VStack(alignment: .leading, spacing: 10) {
+            // Keep a single set of controls so expanding a queue row can start scrolling without losing its state.
+            ScrollView {
+                controls
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { editorControlsHeight = $0 }
+            }
+            .frame(maxHeight: editorControlsHeight)
+            .id(thread.id)
 
             PromptComposer(
                 store: store, thread: thread, language: language,
                 activeProvider: activeProvider, lowQuota: lowQuota, permissionMode: permissionMode
             )
+            .fixedSize(horizontal: false, vertical: true)
             .id(thread.rewindTurnId)
             .id(thread.id)
         }
@@ -2490,6 +2515,12 @@ struct ContentView: View {
         if elapsed < 3600 { return String(format: UIString.minutesAgo.text(language), Int64(elapsed / 60)) }
         if elapsed < 86400 { return String(format: UIString.hoursAgo.text(language), Int64(elapsed / 3600)) }
         return String(format: UIString.daysAgo.text(language), Int64(elapsed / 86400))
+    }
+}
+
+extension ThreadItem {
+    func queuedActionTitle(_ language: UILanguage) -> String {
+        (provider == .codex ? UIString.addToRun : .interruptAndSend).text(language)
     }
 }
 
@@ -2538,7 +2569,9 @@ private struct PromptComposer: View {
                             isInitialDraft
                                 ? UIString.enterMessage.text(language)
                                 : (thread.status.isActive
-                                    ? (thread.allowsQueuedSteer ? UIString.queueOrApply.text(language) : UIString.queueFollowUp.text(language))
+                                    ? (thread.allowsQueuedSteer
+                                        ? String(format: UIString.queueWithAction.text(language), thread.queuedActionTitle(language))
+                                        : UIString.queueFollowUp.text(language))
                                     : UIString.enterFollowUp.text(language))
                         )
                             .shioriFont(.body)
@@ -2668,7 +2701,7 @@ private struct PromptComposer: View {
                     .help(
                         thread.status.isActive
                             ? (thread.allowsQueuedSteer
-                                ? UIString.queueSteerHelp.text(language)
+                                ? String(format: UIString.queueSteerHelp.text(language), thread.queuedActionTitle(language))
                                 : UIString.queueHelp.text(language))
                             : UIString.sendHelp.text(language)
                     )
@@ -2890,19 +2923,30 @@ private struct QueuedMessagesView: View {
     let thread: ThreadItem
     let messages: [QueuedMessage]
     let store: AppStore
-
-    init(thread: ThreadItem, messages: [QueuedMessage], store: AppStore) {
-        self.thread = thread
-        self.messages = messages
-        self.store = store
-    }
+    let compact: Bool
+    @State private var showsMessages = false
+    @State private var expandedID: String?
+    @Environment(\.disclosureTestDriver) private var disclosureDriver
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 8) {
-                Label(String(format: UIString.queuedCount.text(language), Int64(messages.count)), systemImage: "clock")
-                    .shioriFont(.caption, weight: .semibold)
-                    .foregroundStyle(.secondary)
+                let count = String(format: UIString.queuedCount.text(language), Int64(messages.count))
+                if compact {
+                    let toggle = { showsMessages.toggle() }
+                    Button(action: toggle) {
+                        Label(count, systemImage: showsMessages ? "chevron.down" : "chevron.right")
+                            .shioriFont(.caption, weight: .semibold)
+                    }
+                    .buttonStyle(.plain)
+                    .onAppear {
+                        disclosureDriver?.register(key: "queue", toggle: toggle, isExpanded: { showsMessages })
+                    }
+                } else {
+                    Label(count, systemImage: "clock")
+                        .shioriFont(.caption, weight: .semibold)
+                        .foregroundStyle(.secondary)
+                }
                 if !thread.status.isActive {
                     Text(UIString.sendingPaused.text(language))
                         .shioriFont(.caption2)
@@ -2922,84 +2966,11 @@ private struct QueuedMessagesView: View {
                 }
             }
 
-            let isSteeringThread = messages.contains { store.steeringMessageIds.contains($0.id) }
-            let list = VStack(alignment: .leading, spacing: 4) {
+            if !compact || showsMessages {
+                let isSteeringThread = messages.contains { store.steeringMessageIds.contains($0.id) }
                 ForEach(Array(messages.enumerated()), id: \.element.id) { index, message in
-                    let isSteeringThis = store.steeringMessageIds.contains(message.id)
-                    HStack(alignment: .top, spacing: 8) {
-                        Text("\(index + 1).")
-                            .shioriFont(.caption, design: .monospaced)
-                            .foregroundStyle(.secondary)
-                            .frame(minWidth: 18, alignment: .trailing)
-
-                        VStack(alignment: .leading, spacing: 2) {
-                            let trimmed = message.prompt.trimmingCharacters(in: .whitespacesAndNewlines)
-                            if !trimmed.isEmpty {
-                                Text(trimmed)
-                                    .shioriFont(.callout)
-                                    .lineLimit(2)
-                                    .truncationMode(.tail)
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                            }
-                            if let attachments = message.attachments, !attachments.isEmpty {
-                                Label(attachments.count == 1 ? UIString.oneAttachment.text(language) : String(format: UIString.attachmentCount.text(language), Int64(attachments.count)), systemImage: "paperclip")
-                                    .shioriFont(.caption2)
-                                    .foregroundStyle(.secondary)
-                            }
-                        }
-
-                        if thread.status.isActive && thread.allowsQueuedSteer {
-                            Button {
-                                store.steerQueuedMessage(message)
-                            } label: {
-                                Label(isSteeringThis ? UIString.applying.text(language) : UIString.applyNow.text(language), systemImage: "bolt.fill")
-                                    .shioriFont(.caption)
-                            }
-                            .buttonStyle(.bordered)
-                            .controlSize(.small)
-                            .disabled(isSteeringThread || thread.provider.isDisabled || store.editorLowQuota == 0)
-                            .help(
-                                thread.provider == .codex
-                                    ? UIString.applyWhileRunning.text(language)
-                                    : UIString.interruptAndApply.text(language)
-                            )
-                        }
-
-                        Button {
-                            store.editQueuedMessage(message)
-                        } label: {
-                            Label(UIString.returnComposer.text(language), systemImage: "arrow.uturn.down")
-                                .labelStyle(.iconOnly)
-                        }
-                        .buttonStyle(.borderless)
-                        .foregroundStyle(.secondary)
-                        .disabled(isSteeringThis)
-                        .help(UIString.returnComposerHelp.text(language))
-
-                        Button {
-                            store.removeQueuedMessage(id: message.id)
-                        } label: {
-                            Label(UIString.removeQueue.text(language), systemImage: "xmark")
-                                .labelStyle(.iconOnly)
-                        }
-                        .buttonStyle(.borderless)
-                        .foregroundStyle(.secondary)
-                        .disabled(isSteeringThis)
-                        .help(UIString.removeQueueHelp.text(language))
-                    }
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 5)
-                    .background(Color(nsColor: .textBackgroundColor).opacity(0.7), in: RoundedRectangle(cornerRadius: 6))
+                    row(message, index: index, isSteeringThread: isSteeringThread)
                 }
-            }
-
-            if messages.count > 3 {
-                ScrollView {
-                    list
-                }
-                .frame(maxHeight: 140)
-            } else {
-                list
             }
         }
         .padding(10)
@@ -3009,6 +2980,99 @@ private struct QueuedMessagesView: View {
                 .strokeBorder(.quaternary)
                 .allowsHitTesting(false)
         }
+    }
+
+    private func row(_ message: QueuedMessage, index: Int, isSteeringThread: Bool) -> some View {
+        let isSteeringThis = store.steeringMessageIds.contains(message.id)
+        let expanded = expandedID == message.id
+        let toggle = { expandedID = expandedID == message.id ? nil : message.id }
+
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .top, spacing: 8) {
+                Button(action: toggle) {
+                    HStack(alignment: .top, spacing: 6) {
+                        Label("\(index + 1).", systemImage: expanded ? "chevron.down" : "chevron.right")
+                            .shioriFont(.caption, design: .monospaced)
+                            .foregroundStyle(.secondary)
+                        if !expanded {
+                            VStack(alignment: .leading, spacing: 2) {
+                                let trimmed = message.prompt.trimmingCharacters(in: .whitespacesAndNewlines)
+                                if !trimmed.isEmpty {
+                                    Text(trimmed)
+                                        .shioriFont(.callout)
+                                        .lineLimit(2)
+                                }
+                                if let attachments = message.attachments, !attachments.isEmpty {
+                                    Label(attachments.count == 1 ? UIString.oneAttachment.text(language) : String(format: UIString.attachmentCount.text(language), Int64(attachments.count)), systemImage: "paperclip")
+                                        .shioriFont(.caption2)
+                                        .foregroundStyle(.secondary)
+                                }
+                            }
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help((expanded ? UIString.collapse : .expand).text(language))
+                .onAppear {
+                    disclosureDriver?.register(key: "queued:\(message.id)", toggle: toggle, isExpanded: { expandedID == message.id })
+                }
+
+                if thread.status.isActive && thread.allowsQueuedSteer {
+                    Button {
+                        store.steerQueuedMessage(message)
+                    } label: {
+                        Label(isSteeringThis ? UIString.applying.text(language) : thread.queuedActionTitle(language), systemImage: "bolt.fill")
+                            .shioriFont(.caption)
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                    .disabled(isSteeringThread || thread.provider.isDisabled || store.editorLowQuota == 0)
+                    .help(
+                        thread.provider == .codex
+                            ? UIString.applyWhileRunning.text(language)
+                            : UIString.interruptAndApply.text(language)
+                    )
+                }
+
+                Button {
+                    store.editQueuedMessage(message)
+                } label: {
+                    Label(UIString.returnComposer.text(language), systemImage: "arrow.uturn.down")
+                        .labelStyle(.iconOnly)
+                }
+                .buttonStyle(.borderless)
+                .foregroundStyle(.secondary)
+                .disabled(isSteeringThis)
+                .help(UIString.returnComposerHelp.text(language))
+
+                Button {
+                    store.removeQueuedMessage(id: message.id)
+                } label: {
+                    Label(UIString.removeQueue.text(language), systemImage: "xmark")
+                        .labelStyle(.iconOnly)
+                }
+                .buttonStyle(.borderless)
+                .foregroundStyle(.secondary)
+                .disabled(isSteeringThis)
+                .help(UIString.removeQueueHelp.text(language))
+            }
+            if expanded {
+                if !message.prompt.isEmpty {
+                    Text(message.prompt)
+                        .shioriFont(.callout)
+                        .textSelection(.enabled)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                if let attachments = message.attachments, !attachments.isEmpty {
+                    PromptAttachmentsView(attachments: attachments)
+                }
+            }
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 5)
+        .background(Color(nsColor: .textBackgroundColor).opacity(0.7), in: RoundedRectangle(cornerRadius: 6))
     }
 }
 
