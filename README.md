@@ -121,6 +121,8 @@ To replace `/Applications/shiori.app` (this rebuilds, stops a running copy, and 
 
 In the app, press **Ctrl+B**, then **Shift+n** to register a project and its working directory. With the project selected, press **Ctrl+B**, then **n** to start a session. Choose an agent, enter a prompt, and press **Enter** to send it. Use **Ctrl+B**, then **Space** to find existing sessions.
 
+When you send or queue a message, it appears in the conversation with a clock icon. You can type the next message immediately. Send stays disabled until the request finishes. If submission fails, the app restores the original message and attachments above any new input. Review both before retrying.
+
 ## Build the CLI
 
 The Mac app includes its own CLI. Scripts can create drafts, start runs, wait for results, and read JSON. From a source checkout, build a standalone copy with the following command, or use the binary from the quickstart.

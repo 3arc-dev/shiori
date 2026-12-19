@@ -859,6 +859,36 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
         XCTAssertEqual(restored.contentView.bounds.minY, offset, accuracy: 2)
     }
 
+    func testComposerAcceptsNextMessageBeforeSaveResponds() async throws {
+        let committed = expectation(description: "save waiting for response")
+        let started = expectation(description: "turn started")
+        let transport = DelayedDraftSaveTransport(firstSaveCommitted: committed, turnStarted: started)
+        let store = AppStore(defaults: UserDefaults(suiteName: UUID().uuidString)!, api: APIClient(transport: transport))
+        defer { store.shutdown() }
+        store.daemonConnected = true
+        store.isBooting = false
+        store.selectedThreadId = "t"
+        store.selectedThread = ThreadItem(id: "t", title: "T", provider: .codex, cwd: "/tmp", createdAt: "", updatedAt: "", status: .draft)
+        store.draftPrompt = "first"
+        let (window, hosting) = makeHostedWindow(rootView: ContentView(store: store))
+        defer { window.close() }
+        let editor = try XCTUnwrap(allDescendants(of: PasteTextView.self, in: hosting).first)
+        editor.onSubmit?()
+        await fulfillment(of: [committed], timeout: 2)
+        pumpRunLoop()
+        XCTAssertEqual(store.outgoingDraft?.draft.prompt, "first")
+        XCTAssertTrue(editor.isEditable && editor.acceptsInput)
+        XCTAssertEqual(editor.string, "")
+        editor.insertText("next", replacementRange: editor.selectedRange())
+        XCTAssertEqual(store.draftPrompt, "next")
+        await transport.releaseFirstSaveReply()
+        await fulfillment(of: [started], timeout: 2)
+        for _ in 0..<100 where store.isSending { try await Task.sleep(for: .milliseconds(10)) }
+        pumpRunLoop()
+        XCTAssertNil(store.outgoingDraft)
+        XCTAssertEqual(editor.string, "next")
+    }
+
     func testSendingAfterLongReplyShowsNewTurnWithoutScrolling() throws {
         let date = "2026-12-03T10:00:00Z"
         let turns = (0..<10).map { index in

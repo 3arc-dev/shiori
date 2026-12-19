@@ -925,11 +925,20 @@ func (c *commandLine) uiMethods(ui *app.UI, warn func(error)) socketapi.Methods 
 			return nil, domain.Invalid("Invalid session ID")
 		}
 		msg, turn, err := ui.Enqueue(p.ID, p.Prompt, p.Attachments)
-		return struct {
-			ID        string `json:"id"`
-			MessageID string `json:"messageId,omitempty"`
-			TurnID    string `json:"turnId,omitempty"`
-		}{ID: p.ID, MessageID: msg.ID, TurnID: turn}, err
+		if err != nil && msg.ID == "" {
+			return nil, err
+		}
+		// Once persisted, the message must not be resubmitted if auto-start fails.
+		result := struct {
+			ID         string `json:"id"`
+			MessageID  string `json:"messageId"`
+			TurnID     string `json:"turnId,omitempty"`
+			StartError string `json:"startError,omitempty"`
+		}{ID: p.ID, MessageID: msg.ID, TurnID: turn}
+		if err != nil {
+			result.StartError = err.Error()
+		}
+		return result, nil
 	})
 	methods["threads.dequeue"] = handle(func(_ context.Context, p struct {
 		ID        string `json:"id"`

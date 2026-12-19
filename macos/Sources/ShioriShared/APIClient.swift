@@ -167,6 +167,7 @@ public struct MutationResult: Codable, Equatable, Sendable {
     public var id: String
     public var draftGeneration: UInt64?
     public var turnId: String?
+    public var startError: String?
     public var status: String?
 }
 
@@ -425,7 +426,7 @@ public actor APIClient {
         id: String,
         prompt: String,
         attachments: [PromptAttachment]? = nil
-    ) async throws -> ThreadItem {
+    ) async throws -> MutationResult {
         var params: [String: Any] = ["id": id, "prompt": prompt]
         if let attachments, !attachments.isEmpty {
             params["attachments"] = attachments.map { attachment -> [String: String] in
@@ -435,8 +436,7 @@ public actor APIClient {
                 return ["text": attachment.text ?? ""]
             }
         }
-        _ = try await call(method: "threads.enqueue", params: params)
-        return try await getThread(id: id)
+        return try await callDecode(method: "threads.enqueue", params: params)
     }
 
     public func enqueueMobileMessage(id: String, turnId: String, prompt: String) async throws {
