@@ -696,11 +696,11 @@ func (tx *Tx) readLocal(id string) (*localThread, error) {
 		(local.Draft != nil && (local.Generation == 0 || !domain.ValidDraft(*local.Draft) ||
 			!domain.ValidAttachments(local.Draft.Attachments) ||
 			local.Draft.Provider != local.Metadata.Provider)) {
-		return nil, fmt.Errorf("Invalid local thread %s", id)
+		return nil, fmt.Errorf("Invalid local session %s", id)
 	}
 	for _, dir := range local.AdditionalDirs {
 		if !filepath.IsAbs(dir) {
-			return nil, fmt.Errorf("Invalid additional directory for local thread %s", id)
+			return nil, fmt.Errorf("Invalid additional directory for local session %s", id)
 		}
 	}
 	// The replacement start and its cutoff commit in the same history batch.
@@ -725,7 +725,7 @@ func (tx *Tx) owned(id string) (historyThread, *localThread, error) {
 		return historyThread{}, nil, err
 	}
 	if !domain.ValidID(id) {
-		return historyThread{}, nil, errors.New("Invalid thread ID")
+		return historyThread{}, nil, errors.New("Invalid session ID")
 	}
 	h := tx.history[id]
 	if h.deleted {
@@ -740,7 +740,7 @@ func (tx *Tx) owned(id string) (historyThread, *localThread, error) {
 	}
 	if local == nil {
 		if h.thread.ID != "" {
-			return h, nil, errors.New("Local thread settings are missing")
+			return h, nil, errors.New("Local session settings are missing")
 		}
 		return h, nil, domain.ErrNotFound
 	}
@@ -763,7 +763,7 @@ func (tx *Tx) Get(id string, projects []domain.Project) (domain.Thread, error) {
 
 func (tx *Tx) get(id string, projects []domain.Project) (domain.Thread, error) {
 	if !domain.ValidID(id) {
-		return domain.Thread{}, errors.New("Invalid thread ID")
+		return domain.Thread{}, errors.New("Invalid session ID")
 	}
 	h := tx.history[id]
 	if h.deleted {
@@ -933,7 +933,7 @@ func (tx *Tx) threadPinsPath() string {
 func (tx *Tx) threadPins() ([]string, error) {
 	var ids []string
 	if err := readJSON(tx.threadPinsPath(), &ids, true); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return nil, fmt.Errorf("could not read pinned threads: %w", err)
+		return nil, fmt.Errorf("could not read pinned sessions: %w", err)
 	}
 	return ids, nil
 }
@@ -974,7 +974,7 @@ func (tx *Tx) AutoArchive(now time.Time) error {
 			continue
 		}
 		if err := tx.setArchive(t.ID, true, now); err != nil {
-			failures = append(failures, fmt.Errorf("Could not automatically archive thread %s: %w", t.ID, err))
+			failures = append(failures, fmt.Errorf("Could not automatically archive session %s: %w", t.ID, err))
 		}
 	}
 	return errors.Join(failures...)
@@ -989,7 +989,7 @@ func (tx *Tx) Sweep(now time.Time, days float64) error {
 	for _, t := range threads {
 		if !t.ReadOnly && archiveExpired(t, now, days) {
 			if err := tx.Delete(t.ID, now); err != nil {
-				failures = append(failures, fmt.Errorf("Could not process expiration for thread %s: %w", t.ID, err))
+				failures = append(failures, fmt.Errorf("Could not process expiration for session %s: %w", t.ID, err))
 			}
 		}
 	}

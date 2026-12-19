@@ -21,7 +21,7 @@ import (
 
 const (
 	draftToolDescription       = "Create a new unsent shiori draft with the current session's settings. Call only when the user explicitly asks to move or copy work to a new shiori session. Write a self-contained initial prompt with the task and the relevant context."
-	readSessionToolDescription = "Read a shiori session by short number (e.g. 'a3' or '#a3') or full thread ID. Set approvals to true to inspect approval history and suggest full-match RE2 rules for user review. This tool cannot change settings."
+	readSessionToolDescription = "Read a shiori session by short number (e.g. 'a3' or '#a3') or full session ID. Set approvals to true to inspect approval history and suggest full-match RE2 rules for user review. This tool cannot change settings."
 	defaultReadSessionTurns    = 10
 	maxReadSessionTurns        = 50
 	maxReadSessionBytes        = 64 * 1024
@@ -109,7 +109,7 @@ func draftMCPResult(ctx context.Context, request draftMCPRequest, store *state.S
 			"serverInfo":      map[string]string{"name": "shiori", "version": "1.0.0"},
 		}
 		if launch != nil {
-			result["instructions"] = "When the user asks to start a subsession or delegate work in Shiori, use spawn_subsession when available so the work appears under the current thread in the Shiori sidebar. Use the provider's built-in subagents if the user explicitly requests them."
+			result["instructions"] = "When the user asks to start a subsession or delegate work in Shiori, use spawn_subsession when available so the work appears under the current session in the Shiori sidebar. Use the provider's built-in subagents if the user explicitly requests them."
 		}
 		return result, nil
 	case "ping":
@@ -138,7 +138,7 @@ func draftMCPResult(ctx context.Context, request draftMCPRequest, store *state.S
 			})
 		}
 		tools = append(tools, map[string]any{
-			"name": "wait_subsessions", "description": "Check subsessions by full thread ID or briefly wait for a first turn to finish or need permission. Shiori delivers subsession results asynchronously. Do not poll for completion.",
+			"name": "wait_subsessions", "description": "Check subsessions by full session ID or briefly wait for a first turn to finish or need permission. Shiori delivers subsession results asynchronously. Do not poll for completion.",
 			"annotations": map[string]bool{"readOnlyHint": true},
 			"inputSchema": map[string]any{
 				"type": "object", "required": []string{"ids"}, "additionalProperties": false,
@@ -155,7 +155,7 @@ func draftMCPResult(ctx context.Context, request draftMCPRequest, store *state.S
 				"properties": map[string]any{
 					"session": map[string]string{
 						"type":        "string",
-						"description": "Short session number (e.g. a3, #a3) or full thread ID.",
+						"description": "Short session number (e.g. a3, #a3) or full session ID.",
 					},
 					"approvals": map[string]any{
 						"type":        "boolean",
@@ -172,7 +172,7 @@ func draftMCPResult(ctx context.Context, request draftMCPRequest, store *state.S
 		})
 		if canSpawn {
 			tools = append(tools, map[string]any{
-				"name": "spawn_subsession", "description": "Delegate work to a subsession under the current thread in the Shiori sidebar. Shiori queues results back to this thread, so you can continue your work or finish the turn. Provide a self-contained prompt and reuse the request ID if retrying the same delegation in this turn.",
+				"name": "spawn_subsession", "description": "Delegate work to a subsession under the current session in the Shiori sidebar. Shiori queues results back to this session, so you can continue your work or finish the turn. Provide a self-contained prompt and reuse the request ID if retrying the same delegation in this turn.",
 				"inputSchema": map[string]any{
 					"type": "object", "required": []string{"prompt", "request_id"}, "additionalProperties": false,
 					"properties": map[string]any{
@@ -333,7 +333,7 @@ func handleReadSessionMCP(arguments map[string]json.RawMessage, store *state.Sto
 	}
 	var session string
 	if raw, ok := arguments["session"]; !ok || json.Unmarshal(raw, &session) != nil || !domain.ValidThreadRef(session) {
-		return nil, &acpError{Code: -32602, Message: "read_session requires a valid session number or thread ID"}
+		return nil, &acpError{Code: -32602, Message: "read_session requires a valid session number or session ID"}
 	}
 	var approvals bool
 	if raw, ok := arguments["approvals"]; ok {

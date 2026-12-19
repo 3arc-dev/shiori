@@ -205,7 +205,7 @@ func TestRemoteClientOutputAndApprovalFailures(t *testing.T) {
 		t.Fatalf("result display failure: %v; sends=%d", err, sends.Load())
 	}
 	err = Run(context.Background(), []string{"remote", "answer", "--target", "target", threadID, "request-123", "allow"}, strings.NewReader(""), io.Discard, io.Discard)
-	if err == nil || !strings.Contains(err.Error(), "reply lost") || !strings.Contains(err.Error(), "inspect thread "+threadID) || answers.Load() != 1 {
+	if err == nil || !strings.Contains(err.Error(), "reply lost") || !strings.Contains(err.Error(), "inspect session "+threadID) || answers.Load() != 1 {
 		t.Fatalf("lost approval response: %v; answers=%d", err, answers.Load())
 	}
 }

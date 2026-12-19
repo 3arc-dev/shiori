@@ -51,7 +51,7 @@ func (tx *Tx) ShortIDs() (map[string]string, error) {
 func (tx *Tx) ResolveThreadID(ref string) (string, error) {
 	normalized := domain.NormalizeThreadRef(ref)
 	if !domain.ValidID(normalized) {
-		return "", domain.Invalid("Specify a valid thread ID")
+		return "", domain.Invalid("Specify a valid session ID")
 	}
 	ids, err := tx.activeThreadIDs()
 	if err != nil {
@@ -95,7 +95,7 @@ func (tx *Tx) ResolveThreadID(ref string) (string, error) {
 				parts = append(parts, label)
 			}
 		}
-		message := fmt.Sprintf("Multiple threads match thread number %q: %s", normalized, strings.Join(parts, ", "))
+		message := fmt.Sprintf("Multiple sessions match session number %q: %s", normalized, strings.Join(parts, ", "))
 		if len(matches) > maxCandidates {
 			message += fmt.Sprintf(" and %d more", len(matches)-maxCandidates)
 		}

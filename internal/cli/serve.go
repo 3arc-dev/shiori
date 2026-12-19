@@ -256,7 +256,7 @@ func (c *commandLine) serve(args []string, inherited, daemon bool) (serveErr err
 					return nil, &socketapi.Error{Code: "invalid_params", Message: err.Error()}
 				}
 				if !domain.ValidID(p.ID) {
-					return nil, &socketapi.Error{Code: "invalid_params", Message: "Invalid thread ID"}
+					return nil, &socketapi.Error{Code: "invalid_params", Message: "Invalid session ID"}
 				}
 				if strings.TrimSpace(p.BeforeTurnID) == "" {
 					return nil, &socketapi.Error{Code: "invalid_params", Message: "beforeTurnId is required"}
@@ -303,7 +303,7 @@ func (c *commandLine) serve(args []string, inherited, daemon bool) (serveErr err
 				})
 				named["ui.notifySubagentQueue"] = handle(func(_ context.Context, id string) (any, error) {
 					if !domain.ValidID(id) {
-						return nil, domain.Invalid("Invalid parent thread ID")
+						return nil, domain.Invalid("Invalid parent session ID")
 					}
 					if ctx.Err() != nil {
 						return nil, domain.ErrConflict
@@ -612,7 +612,7 @@ func (c *commandLine) readMethods(ui *app.UI, warn func(error)) socketapi.Method
 		}),
 		"threads.get": handle(func(_ context.Context, p threadParams) (any, error) {
 			if !domain.ValidThreadRef(p.ID) {
-				return nil, domain.Invalid("Invalid thread ID")
+				return nil, domain.Invalid("Invalid session ID")
 			}
 			var detail threadDetails
 			var projects []domain.Project
@@ -716,7 +716,7 @@ func (c *commandLine) draftMethod(ui *app.UI, existing bool, remoteOnly ...bool)
 			return nil, domain.Invalid("Invalid draft")
 		}
 		if p.PreserveAttachments && (!existing || p.ExpectedDraftGeneration == nil) {
-			return nil, domain.Invalid("An existing thread and draft generation are required to keep attachments")
+			return nil, domain.Invalid("An existing session and draft generation are required to keep attachments")
 		}
 		if !domain.ValidModelJSON(p.Draft.Model) || !domain.ValidEffortJSON(p.Draft.Effort) {
 			return nil, domain.Invalid("Invalid model or effort")
@@ -756,7 +756,7 @@ func (c *commandLine) draftMethod(ui *app.UI, existing bool, remoteOnly ...bool)
 			}
 			if p.ProjectID != "" {
 				if existing {
-					return domain.Invalid("A project cannot be specified for an existing thread")
+					return domain.Invalid("A project cannot be specified for an existing session")
 				}
 				projects, err := tx.Projects()
 				if err != nil {
@@ -867,7 +867,7 @@ func (c *commandLine) uiMethods(ui *app.UI, warn func(error)) socketapi.Methods 
 		Expected uint64 `json:"expectedDraftGeneration"`
 	}) (any, error) {
 		if !domain.ValidID(p.ID) || p.Expected == 0 {
-			return nil, domain.Invalid("Invalid thread or draft generation")
+			return nil, domain.Invalid("Invalid session or draft generation")
 		}
 		result := mutationResult{ID: p.ID}
 		err := c.store.Update(func(tx *state.Tx) error {
@@ -898,7 +898,7 @@ func (c *commandLine) uiMethods(ui *app.UI, warn func(error)) socketapi.Methods 
 		TurnID string `json:"turnId"`
 	}) (any, error) {
 		if !domain.ValidID(p.ID) || !domain.ValidID(p.TurnID) {
-			return nil, domain.Invalid("Invalid thread ID or turn ID")
+			return nil, domain.Invalid("Invalid session ID or turn ID")
 		}
 		turn, err := ui.RetryComputerUse(p.ID, p.TurnID)
 		return mutationResult{ID: p.ID, TurnID: turn}, err
@@ -908,7 +908,7 @@ func (c *commandLine) uiMethods(ui *app.UI, warn func(error)) socketapi.Methods 
 		TurnID string `json:"turnId"`
 	}) (any, error) {
 		if !domain.ValidID(p.ID) || !domain.ValidID(p.TurnID) {
-			return nil, domain.Invalid("Invalid thread ID or turn ID")
+			return nil, domain.Invalid("Invalid session ID or turn ID")
 		}
 		turn, err := ui.ResumeInterrupted(p.ID, p.TurnID)
 		return mutationResult{ID: p.ID, TurnID: turn}, err
@@ -917,7 +917,7 @@ func (c *commandLine) uiMethods(ui *app.UI, warn func(error)) socketapi.Methods 
 		ID string `json:"id"`
 	}) (any, error) {
 		if !domain.ValidID(p.ID) {
-			return nil, domain.Invalid("Invalid thread ID")
+			return nil, domain.Invalid("Invalid session ID")
 		}
 		err := ui.DismissCrashRecovery(p.ID)
 		return mutationResult{ID: p.ID}, err
@@ -928,7 +928,7 @@ func (c *commandLine) uiMethods(ui *app.UI, warn func(error)) socketapi.Methods 
 		Attachments []domain.Attachment `json:"attachments,omitempty"`
 	}) (any, error) {
 		if !domain.ValidID(p.ID) {
-			return nil, domain.Invalid("Invalid thread ID")
+			return nil, domain.Invalid("Invalid session ID")
 		}
 		msg, turn, err := ui.Enqueue(p.ID, p.Prompt, p.Attachments)
 		return struct {
@@ -942,7 +942,7 @@ func (c *commandLine) uiMethods(ui *app.UI, warn func(error)) socketapi.Methods 
 		MessageID string `json:"messageId"`
 	}) (any, error) {
 		if !domain.ValidID(p.ID) {
-			return nil, domain.Invalid("Invalid thread ID")
+			return nil, domain.Invalid("Invalid session ID")
 		}
 		msg, err := ui.Dequeue(p.ID, p.MessageID)
 		return struct {
@@ -952,7 +952,7 @@ func (c *commandLine) uiMethods(ui *app.UI, warn func(error)) socketapi.Methods 
 	})
 	methods["threads.sendQueued"] = handle(func(_ context.Context, p threadParams) (any, error) {
 		if !domain.ValidID(p.ID) {
-			return nil, domain.Invalid("Invalid thread ID")
+			return nil, domain.Invalid("Invalid session ID")
 		}
 		turn, err := ui.SendQueued(p.ID)
 		return mutationResult{ID: p.ID, TurnID: turn}, err
@@ -962,7 +962,7 @@ func (c *commandLine) uiMethods(ui *app.UI, warn func(error)) socketapi.Methods 
 		MessageID string `json:"messageId,omitempty"`
 	}) (any, error) {
 		if !domain.ValidID(p.ID) {
-			return nil, domain.Invalid("Invalid thread ID")
+			return nil, domain.Invalid("Invalid session ID")
 		}
 		if p.MessageID != "" && !domain.ValidID(p.MessageID) {
 			return nil, domain.Invalid("Invalid queue item ID")
@@ -984,7 +984,7 @@ func (c *commandLine) uiMethods(ui *app.UI, warn func(error)) socketapi.Methods 
 	// It returns a child draft that the GUI sends automatically with threads.send (docs/go-ui-contract.md).
 	methods["threads.handoff"] = handle(func(ctx context.Context, p handoffParams) (any, error) {
 		if !domain.ValidID(p.ID) {
-			return nil, domain.Invalid("Invalid thread ID")
+			return nil, domain.Invalid("Invalid session ID")
 		}
 		return ui.Handoff(ctx, app.UIHandoffParams{
 			ID: p.ID, Provider: p.Provider, Model: p.Model, Effort: p.Effort,
@@ -1033,7 +1033,7 @@ func (c *commandLine) uiMethods(ui *app.UI, warn func(error)) socketapi.Methods 
 		ID string `json:"id"`
 	}) (any, error) {
 		if !domain.ValidID(p.ID) {
-			return nil, domain.Invalid("Invalid thread ID")
+			return nil, domain.Invalid("Invalid session ID")
 		}
 		err := c.store.Update(func(tx *state.Tx) error { return tx.SetArchive(p.ID, true, time.Now()) })
 		if err == nil {
@@ -1110,7 +1110,7 @@ func (c *commandLine) uiMethods(ui *app.UI, warn func(error)) socketapi.Methods 
 	approvalThread := func(id string) (domain.Thread, error) {
 		var thread domain.Thread
 		if !domain.ValidID(id) {
-			return thread, domain.Invalid("Invalid thread ID")
+			return thread, domain.Invalid("Invalid session ID")
 		}
 		err := c.store.Read(func(tx *state.Tx) error { var err error; thread, err = tx.Get(id, nil); return err })
 		return thread, err

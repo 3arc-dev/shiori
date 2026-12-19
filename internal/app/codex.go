@@ -209,7 +209,7 @@ func executeCodexAppServer(ctx context.Context, store *state.Store, started stat
 		}
 	}
 	if warn != nil && errors.Is(runErr, runner.ErrReapUnconfirmed) {
-		warn(fmt.Errorf("Codex cleanup failed for thread %s turn %s: %w", started.Thread.ID, started.Run.TurnID, runErr))
+		warn(fmt.Errorf("Codex cleanup failed for session %s turn %s: %w", started.Thread.ID, started.Run.TurnID, runErr))
 	}
 	closePermissionSocket()
 	beforeFinish()

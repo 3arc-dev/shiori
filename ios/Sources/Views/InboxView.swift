@@ -47,7 +47,7 @@ struct InboxView: View {
                 }
                 if filtered.isEmpty {
                     Section {
-                        Text(scope == .archived ? "No archived threads" : "No matching threads")
+                        Text(scope == .archived ? "No archived sessions" : "No matching sessions")
                             .font(.footnote)
                             .foregroundStyle(.secondary)
                     }

@@ -13,7 +13,7 @@ struct ShioriIOSApp: App {
                 .onOpenURL { url in
                     guard let id = parseShioriThreadURL(url) else { return }
                     guard store.device != nil else {
-                        store.message = "Pair with your Mac in Settings to open this thread."
+                        store.message = "Pair with your Mac in Settings to open this session."
                         return
                     }
                     Task { await store.select(id) }

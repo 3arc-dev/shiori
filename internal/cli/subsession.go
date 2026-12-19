@@ -39,7 +39,7 @@ func (c *commandLine) spawnSubsession(args []string) error {
 	}
 	parent := opts.get("parent")
 	if !domain.ValidThreadRef(parent) {
-		return errors.New("Specify a valid parent thread ID with --parent")
+		return errors.New("Specify a valid parent session ID with --parent")
 	}
 	if len(opts.args) > 1 {
 		return errors.New("Specify exactly one prompt")
@@ -75,7 +75,7 @@ func (c *commandLine) spawnSubsession(args []string) error {
 	if opts.flag("json") {
 		err = c.json(result)
 	} else {
-		_, err = fmt.Fprintf(c.out, "thread: %s\nstatus: %s\n", result.ThreadID, result.Status)
+		_, err = fmt.Fprintf(c.out, "session: %s\nstatus: %s\n", result.ThreadID, result.Status)
 	}
 	if err != nil {
 		return err

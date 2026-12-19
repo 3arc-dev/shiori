@@ -211,7 +211,7 @@ func (tx *Tx) applySeqFile(dir, machineID string, seq uint64, name string, own b
 	}
 	if !own && domain.ValidID(item.ThreadID) && tx.history[item.ThreadID].thread.ID == "" {
 		if _, err := os.Lstat(tx.localFile(item.ThreadID)); !errors.Is(err, os.ErrNotExist) {
-			return false, "Thread ID conflicts with a local draft"
+			return false, "Session ID conflicts with a local draft"
 		}
 	}
 	if item.MachineID == tx.store.machine && machineID != tx.store.machine {
