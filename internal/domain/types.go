@@ -180,6 +180,7 @@ type Thread struct {
 	AvailableCommands []AvailableCommand `json:"availableCommands,omitempty"`
 	Turns             []Turn             `json:"turns"`
 	Draft             *Draft             `json:"draft"`
+	DraftGeneration   uint64             `json:"-"` // Local snapshot metadata, exposed only by the UI RPCs.
 	OwnerMachineID    string             `json:"ownerMachineId,omitempty"`
 	ReadOnly          bool               `json:"readOnly"`
 	ArchiveExpired    bool               `json:"archiveExpired,omitempty"`

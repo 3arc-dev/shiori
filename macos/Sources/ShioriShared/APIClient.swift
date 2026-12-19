@@ -350,40 +350,28 @@ public actor APIClient {
         return try await getThread(id: res.id)
     }
 
-    public func saveDraft(id: String, draft: DraftPayload, cwd: String?, expectedDraftGeneration: UInt64? = nil, fallback: ThreadItem? = nil) async throws -> ThreadItem {
-        var draftDict: [String: Any] = [
-            "prompt": draft.prompt,
-            "provider": draft.provider.rawValue,
-            "fast": draft.fast ?? false,
-        ]
-        draftDict["model"] = draft.model ?? NSNull()
-        draftDict["effort"] = draft.effort?.rawValue ?? NSNull()
-        if let attachments = draft.attachments, !attachments.isEmpty {
-            draftDict["attachments"] = attachments.map { attachment -> [String: String] in
-                if let image = attachment.image {
-                    return ["image": image.base64EncodedString()]
-                }
-                return ["text": attachment.text ?? ""]
-            }
-        }
-        var params: [String: Any] = ["id": id, "draft": draftDict]
+    public func saveDraft(
+        id: String, draft: DraftPayload, cwd: String?, expectedDraftGeneration: UInt64? = nil,
+        fallback: ThreadItem? = nil, refresh: Bool = true
+    ) async throws -> ThreadItem {
+        var params: [String: Any] = ["id": id, "draft": Self.draftParameters(draft)]
         if let cwd {
             params["cwd"] = cwd
         }
         if let expectedDraftGeneration { params["expectedDraftGeneration"] = expectedDraftGeneration }
         let res: MutationResult = try await callDecode(method: "threads.saveDraft", params: params)
-        let thread: ThreadItem
-        do {
-            thread = try await getThread(id: res.id)
-        } catch {
-            guard var saved = fallback, let gen = res.draftGeneration else { throw error }
-            saved.draft = draft
-            saved.draftGeneration = gen
+        if var saved = fallback, let generation = res.draftGeneration {
+            if refresh, let latest = try? await getThread(id: res.id) {
+                saved = latest
+            } else {
+                saved.draft = draft
+            }
+            saved.draftGeneration = generation
             return saved
         }
-        var saved = thread
-        if let gen = res.draftGeneration { saved.draftGeneration = gen }
-        return saved
+        var thread = try await getThread(id: res.id)
+        if let generation = res.draftGeneration { thread.draftGeneration = generation }
+        return thread
     }
 
     public func setPermissionMode(id: String, mode: PermissionMode) async throws -> ThreadItem {

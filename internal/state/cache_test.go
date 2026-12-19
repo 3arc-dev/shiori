@@ -113,3 +113,21 @@ func TestReadsShareLock(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestCachedHistoryRejectsNonCanonicalSequence(t *testing.T) {
+	s := newTestStore(t)
+	finishedFixture(t, s)
+	dir := historyPath(s)
+	last := fileName(s.cached.seq)
+	if err := os.Rename(filepath.Join(dir, last), filepath.Join(dir, "+"+last[1:])); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Read(func(tx *Tx) error {
+		if len(tx.Diagnostics) == 0 {
+			t.Fatal("invalid history name was accepted as a sequence number")
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+}

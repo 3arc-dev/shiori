@@ -591,12 +591,8 @@ func (c *commandLine) readMethods(ui *app.UI, warn func(error)) socketapi.Method
 							entry.FinishedTurnCount--
 						}
 					}
-					if !t.ReadOnly {
-						if generation, err := tx.DraftGeneration(t.ID); err == nil {
-							entry.DraftGeneration = generation
-							entry.HasDraft = t.Draft != nil && (strings.TrimSpace(t.Draft.Prompt) != "" || len(t.Draft.Attachments) > 0)
-						}
-					}
+					entry.DraftGeneration = t.DraftGeneration
+					entry.HasDraft = !t.ReadOnly && t.Draft != nil && (strings.TrimSpace(t.Draft.Prompt) != "" || len(t.Draft.Attachments) > 0)
 					if t.Running() && len(t.Turns) > 0 {
 						entry.CurrentTurnID = t.Turns[len(t.Turns)-1].ID
 					}
@@ -639,9 +635,7 @@ func (c *commandLine) readMethods(ui *app.UI, warn func(error)) socketapi.Method
 						return err
 					}
 					detail.Thread, err = tx.Get(resolvedID, projects)
-					if err == nil && detail.Draft != nil && !detail.ReadOnly {
-						detail.DraftGeneration, err = tx.DraftGeneration(resolvedID)
-					}
+					detail.DraftGeneration = detail.Thread.DraftGeneration
 					return err
 				})
 			}

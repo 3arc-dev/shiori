@@ -89,6 +89,7 @@ private actor DelayedDraftSaveTransport: RPCTransport {
     private var generation: UInt64 = 0
     private var prompt: String?
     private(set) var sentPrompts: [String] = []
+    private(set) var detailReadsBeforeSend = 0
 
     init(firstSaveCommitted: XCTestExpectation, turnStarted: XCTestExpectation) {
         self.firstSaveCommitted = firstSaveCommitted
@@ -133,6 +134,9 @@ private actor DelayedDraftSaveTransport: RPCTransport {
                 response["error"] = ["code": "conflict", "message": "Draft generation mismatch"]
             }
         default:
+            if request["method"] as? String == "threads.get", sentPrompts.isEmpty {
+                detailReadsBeforeSend += 1
+            }
             let thread: [String: Any] = ["id": "t", "title": "T", "provider": "codex", "cwd": "/tmp", "createdAt": "now", "updatedAt": "now", "status": "idle", "draftGeneration": generation, "turns": []]
             response["result"] = request["method"] as? String == "threads.get" ? thread : [thread]
         }
@@ -166,6 +170,7 @@ private actor ExternalDraftTransport: RPCTransport {
         let method = request["method"] as! String
         let params = request["params"] as? [String: Any] ?? [:]
         if method == "threads.stop" { status = "stopped" }
+        if method == "threads.send" { throw APIError.rpc(code: "conflict", message: "Send failed") }
         if method == "threads.dequeue", pauseDequeue {
             await withCheckedContinuation { dequeueReply = $0 }
             detailFailures = 2
@@ -606,6 +611,24 @@ final class SharedTransportTests: XCTestCase {
     }
 
     @MainActor
+    func testFailedSendKeepsCommittedDraftSaved() async throws {
+        let transport = ExternalDraftTransport()
+        let store = AppStore(defaults: UserDefaults(suiteName: UUID().uuidString)!, api: APIClient(transport: transport))
+        defer { store.shutdown() }
+        store.daemonConnected = true
+        try await select("t", in: store)
+        store.draftPrompt = "keep this"
+        store.scheduleDraftSave()
+        XCTAssertTrue(store.sendCurrentDraft())
+        for _ in 0..<100 where store.isSending { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(store.alertMessage, "Send failed")
+        XCTAssertEqual(store.draftPrompt, "keep this")
+        XCTAssertEqual(store.saveStateText, UIString.saved.text(UILanguage.stored()))
+        let saves = await transport.saves()
+        XCTAssertEqual(saves, ["keep this"])
+    }
+
+    @MainActor
     func testSendWaitsForCommittedAutosaveAndSendsLatestEdit() async {
         let firstSaveCommitted = expectation(description: "autosave committed before the reply")
         let turnStarted = expectation(description: "latest draft sent")
@@ -630,6 +653,8 @@ final class SharedTransportTests: XCTestCase {
         await fulfillment(of: [turnStarted], timeout: 2)
         let sentPrompts = await transport.sentPrompts
         XCTAssertEqual(sentPrompts, ["latest text"])
+        let reads = await transport.detailReadsBeforeSend
+        XCTAssertEqual(reads, 1, "Only the in-flight autosave should fetch details before send")
     }
 
     func testMobileDetailsPreservesAttachmentMetadata() throws {
