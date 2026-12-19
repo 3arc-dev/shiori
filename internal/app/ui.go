@@ -1102,7 +1102,6 @@ func (u *UI) ReadThread(id string) (domain.Thread, uint64, []domain.Project, err
 		defer job.mu.Unlock()
 	}
 	var t domain.Thread
-	var generation uint64
 	var projects []domain.Project
 	err := u.store.Read(func(tx *state.Tx) error {
 		var err error
@@ -1114,16 +1113,12 @@ func (u *UI) ReadThread(id string) (domain.Thread, uint64, []domain.Project, err
 		if err != nil {
 			return err
 		}
-		if t.Draft != nil && !t.ReadOnly {
-			generation, err = tx.DraftGeneration(id)
-			return err
-		}
-		if job != nil {
+		if job != nil && t.Draft == nil {
 			t, err = tx.WithPending(t, job.started.Run.TurnID, job.pending)
 		}
 		return err
 	})
-	return t, generation, projects, err
+	return t, t.DraftGeneration, projects, err
 }
 
 func (j *uiRun) publish(buffer *eventBuffer) {

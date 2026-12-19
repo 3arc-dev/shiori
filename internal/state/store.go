@@ -513,18 +513,23 @@ func (s *Store) tryIncremental(nowNano int64) (bool, error) {
 			continue
 		}
 		dir := filepath.Join(root, machineID)
-		entries, err := os.ReadDir(dir)
+		// The continuity check only needs names, in any order.
+		directory, err := os.Open(dir)
+		if err != nil {
+			return false, nil
+		}
+		names, err := directory.Readdirnames(-1)
+		directory.Close()
 		if err != nil {
 			return false, nil
 		}
 		prevSeq := s.cached.applied[machineID]
 		var count, maxSeq uint64
-		for _, entry := range entries {
-			name := entry.Name()
+		for _, name := range names {
 			if strings.HasPrefix(name, ".shiori-tmp-") {
 				continue
 			}
-			if !seqPattern.MatchString(name) {
+			if len(name) != len("00000000000000000000.json") || !strings.HasSuffix(name, ".json") {
 				return false, nil
 			}
 			seq, err := strconv.ParseUint(name[:20], 10, 64)
@@ -823,6 +828,7 @@ func (tx *Tx) get(id string, projects []domain.Project) (domain.Thread, error) {
 		}
 		if local.Draft != nil && local.Generation > h.generation {
 			t.Draft = local.Draft
+			t.DraftGeneration = local.Generation
 			if local.UpdatedAt > t.UpdatedAt {
 				t.UpdatedAt = local.UpdatedAt
 			}
