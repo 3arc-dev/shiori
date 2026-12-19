@@ -770,6 +770,40 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
         XCTAssertEqual(restored.contentView.bounds.minY, offset, accuracy: 2)
     }
 
+    func testSendingAfterLongReplyShowsNewTurnWithoutScrolling() throws {
+        let date = "2026-12-03T10:00:00Z"
+        let turns = (0..<10).map { index in
+            TurnItem(id: "turn-\(index)", prompt: "Question \(index)", sentAt: date,
+                     events: [AgentEventItem(type: "text", text: String(repeating: "Reply.\n\n", count: 50))],
+                     status: "completed")
+        }
+        var thread = ThreadItem(id: "send", title: "Send", provider: .codex, cwd: "/tmp/repo",
+                                createdAt: date, updatedAt: date, status: .idle, turns: turns)
+        let store = makeTestStore(thread: thread)
+        let (window, hosting) = makeHostedWindow(rootView: ContentView(store: store))
+        defer { window.close() }
+        pumpRunLoop(seconds: 0.4)
+        store.draftPrompt = String(repeating: "Question\n", count: 12)
+        pumpRunLoop(seconds: 0.15)
+        store.draftPrompt = ""
+        thread.turns.append(TurnItem(id: "new", prompt: "Next question", sentAt: date,
+                                     events: [], status: "running"))
+        thread.status = .running
+        store.selectedThread = thread
+        pumpRunLoop(seconds: 0.5)
+        let clip = try XCTUnwrap(conversationScrollView(in: hosting)).contentView
+        // Lazy content height can still be estimated. Measure the rendered reply instead.
+        let previous = try XCTUnwrap(allDescendants(of: LinkTextView.self, in: clip).first { $0.string.hasPrefix("Reply.") })
+        let space = clip.bounds.maxY - previous.convert(previous.bounds, to: clip).maxY
+        XCTAssertTrue((80...clip.bounds.height).contains(space), "Expected the new prompt below the previous reply, gap = \(space)")
+
+        thread.turns[10].events = [AgentEventItem(type: "text", text: "New reply")]
+        store.selectedThread = thread
+        pumpRunLoop(seconds: 0.5)
+        let message = try XCTUnwrap(allDescendants(of: LinkTextView.self, in: clip).first { $0.string == "New reply" })
+        XCTAssertTrue(clip.bounds.intersects(message.convert(message.bounds, to: clip)))
+    }
+
     func testSwitchingThreadsShowsLatestMessageWithoutManualScroll() throws {
         func thread(_ id: String, turnCount: Int, longResponseCount: Int = 4, longResponseLines: Int = 80) -> ThreadItem {
             let date = "2026-12-03T10:00:00Z"
