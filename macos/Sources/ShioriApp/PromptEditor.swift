@@ -22,6 +22,7 @@ struct PromptEditor: NSViewRepresentable {
     var onConsumePendingCursor: () -> Void = {}
     var onCursorChange: (Int) -> Void = { _ in }
     var onCompletionKey: (PromptCompletionKey) -> Bool = { _ in false }
+    var onRewindKey: (UInt16, Bool) -> Bool = { _, _ in false }
     var onHistoryKey: (_ older: Bool, _ cursor: Int) -> Bool = { _, _ in false }
     var onAttachments: ([PromptAttachment]) -> Void
     var onError: (String) -> Void
@@ -54,6 +55,9 @@ struct PromptEditor: NSViewRepresentable {
         scroll.autohidesScrollers = true
         editor.onCompletionKey = { [weak coordinator = context.coordinator] key in
             coordinator?.parent.onCompletionKey(key) ?? false
+        }
+        editor.onRewindKey = { [weak coordinator = context.coordinator] key, doubleEscape in
+            coordinator?.parent.onRewindKey(key, doubleEscape) ?? false
         }
         editor.onHistoryKey = { [weak coordinator = context.coordinator] older, cursor in
             coordinator?.parent.onHistoryKey(older, cursor) ?? false
@@ -204,6 +208,8 @@ final class PasteTextView: NSTextView {
     var acceptsInput = true
     var onPaste: ((NSPasteboard) -> Bool)?
     var onCompletionKey: ((PromptCompletionKey) -> Bool)?
+    private var lastEscape: TimeInterval?
+    var onRewindKey: ((UInt16, Bool) -> Bool)?
     var onHistoryKey: ((_ older: Bool, _ cursor: Int) -> Bool)?
     var onSubmit: (() -> Void)?
 
@@ -347,6 +353,8 @@ final class PasteTextView: NSTextView {
     }
 
     override func keyDown(with event: NSEvent) {
+        let previousEscape = lastEscape
+        lastEscape = nil
         guard acceptsInput else { return }
         guard isEditable, !hasMarkedText() else {
             super.keyDown(with: event)
@@ -354,6 +362,17 @@ final class PasteTextView: NSTextView {
         }
         let modifiers = event.modifierFlags.intersection([.shift, .control, .option, .command])
         if modifiers.isEmpty {
+            if event.keyCode == 53 {
+                guard !event.isARepeat else { return }
+                if onCompletionKey?(.cancel) == true { return }
+                let twice = previousEscape.map { event.timestamp - $0 <= 0.5 } ?? false
+                if onRewindKey?(53, twice) == true {
+                    if !twice { lastEscape = event.timestamp }
+                    return
+                }
+            } else if onRewindKey?(event.keyCode, false) == true {
+                return
+            }
             switch event.keyCode {
             case 125, 126: // Down / Up Arrow
                 let older = event.keyCode == 126
@@ -363,8 +382,6 @@ final class PasteTextView: NSTextView {
                    onHistoryKey?(older, selection.location) == true { return }
             case 48: // Tab
                 if !event.isARepeat, onCompletionKey?(.confirm) == true { return }
-            case 53: // Escape
-                if !event.isARepeat, onCompletionKey?(.cancel) == true { return }
             case 36, 76: // Return / Keypad Enter
                 if !event.isARepeat {
                     if onCompletionKey?(.confirm) == true { return }

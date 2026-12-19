@@ -85,6 +85,9 @@ func (tx *Tx) enqueue(id, prompt string, attachments []domain.Attachment, now ti
 	if err != nil {
 		return domain.QueuedMessage{}, err
 	}
+	if local.Rewind != nil {
+		return domain.QueuedMessage{}, domain.ErrConflict
+	}
 	if domain.ProviderDisabled(local.Metadata.Provider) {
 		return domain.QueuedMessage{}, domain.ProviderDisabledError(local.Metadata.Provider)
 	}
@@ -204,6 +207,9 @@ func (tx *Tx) StartQueuedMessage(id, messageID string, owner runner.Identity, no
 			return Started{}, false, domain.ErrNotFound
 		}
 		return Started{}, false, nil
+	}
+	if local.Rewind != nil {
+		return Started{}, false, domain.ErrConflict
 	}
 	index := 0
 	if messageID != "" {

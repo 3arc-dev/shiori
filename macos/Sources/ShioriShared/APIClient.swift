@@ -245,6 +245,16 @@ public actor APIClient {
         return result.generation
     }
 
+    public func rewindThread(id: String, turnId: String, expectedDraftGeneration: UInt64 = 0, lastTurnId: String) async throws -> MutationResult {
+        try await callDecode(method: "threads.rewind", params: [
+            "id": id, "turnId": turnId, "expectedDraftGeneration": expectedDraftGeneration, "lastTurnId": lastTurnId
+        ])
+    }
+
+    public func undoRewind(id: String, expectedDraftGeneration: UInt64 = 0) async throws -> MutationResult {
+        try await callDecode(method: "threads.undoRewind", params: ["id": id, "expectedDraftGeneration": expectedDraftGeneration])
+    }
+
     public func forkThread(id: String, turnId: String) async throws -> MutationResult {
         try await callDecode(method: "threads.fork", params: ["id": id, "turnId": turnId])
     }

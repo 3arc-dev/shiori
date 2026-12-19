@@ -67,6 +67,7 @@ type historySnapshot struct {
 }
 
 type localThread struct {
+	Rewind            *pendingRewind            `json:"rewind,omitempty"`
 	Fork              *forkPoint                `json:"fork,omitempty"`
 	Replies           map[string]replySettings  `json:"replies,omitempty"`
 	Metadata          metadata                  `json:"metadata"`
@@ -704,6 +705,10 @@ func (tx *Tx) readLocal(id string) (*localThread, error) {
 			return nil, fmt.Errorf("Invalid additional directory for local thread %s", id)
 		}
 	}
+	// The replacement start and its cutoff commit in the same history batch.
+	if local.Rewind != nil && local.Rewind.BaseGeneration != tx.history[id].generation {
+		local.Rewind = nil
+	}
 	return &local, nil
 }
 
@@ -809,6 +814,15 @@ func (tx *Tx) get(id string, projects []domain.Project) (domain.Thread, error) {
 		}
 		t.Cwd, t.AdditionalDirs, t.PermissionMode = local.Cwd, local.AdditionalDirs, local.PermissionMode
 		t.Model, t.Effort, t.Fast, t.ProviderSessionID = local.Model, local.Effort, local.Fast, local.SessionID
+		if local.Rewind != nil {
+			t.RewindTurnID = local.Rewind.TurnID
+			t.Turns, err = beforePrompt(t.Turns, t.RewindTurnID)
+			if err != nil {
+				return t, err
+			}
+			t.Status, t.Error, t.ErrorKind, t.ErrorResetAt = "idle", "", "", ""
+			t.AvailableCommands = nil
+		}
 		if local.Draft != nil && local.Generation > h.generation {
 			t.Draft = local.Draft
 			if local.UpdatedAt > t.UpdatedAt {
@@ -833,7 +847,9 @@ func (tx *Tx) get(id string, projects []domain.Project) (domain.Thread, error) {
 	if err != nil {
 		return t, err
 	}
-	t.CrashRecovery = recovery
+	if t.RewindTurnID == "" {
+		t.CrashRecovery = recovery
+	}
 	if t.Running() {
 		run, err := tx.run(id)
 		if err != nil {

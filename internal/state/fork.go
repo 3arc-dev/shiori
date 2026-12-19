@@ -31,11 +31,20 @@ func (tx *Tx) inheritReplies(child *domain.Thread, point forkPoint) error {
 	if parent.ID == "" || parent.OwnerMachineID != child.OwnerMachineID || parent.ID == child.ID {
 		return domain.ErrConflict
 	}
-	for i, turn := range parent.Turns {
+	turns := parent.Turns
+	if findTurn(turns, point.TurnID) == nil {
+		for _, old := range tx.history[point.From].replaced {
+			if findTurn(old, point.TurnID) != nil {
+				turns = old
+				break
+			}
+		}
+	}
+	for i, turn := range turns {
 		if turn.ID == point.TurnID && turn.Status == "completed" && strings.TrimSpace(domain.TurnText(turn)) != "" {
 			child.ForkFrom, child.ForkTurnID = point.From, point.TurnID
 			// Never append into the parent's backing array.
-			child.Turns = append(parent.Turns[:i+1:i+1], child.Turns...)
+			child.Turns = append(turns[:i+1:i+1], child.Turns...)
 			return nil
 		}
 	}
@@ -55,25 +64,37 @@ func (tx *Tx) forkSource(point forkPoint) (domain.Thread, replySettings, error) 
 	if err := tx.inheritReplies(&source, point); err != nil {
 		return domain.Thread{}, settings, err
 	}
-	settings, ok := local.Replies[point.TurnID]
+	settings, err = tx.replySettings(h, local, point.TurnID)
+	return source, settings, err
+}
+
+func (tx *Tx) replySettings(h historyThread, local *localThread, turnID string) (replySettings, error) {
+	settings, ok := local.Replies[turnID]
 	// An inherited reply belongs to an earlier ancestor.
 	for !ok && h.thread.ForkFrom != "" {
 		h = tx.history[h.thread.ForkFrom]
 		ancestor, err := tx.readLocal(h.thread.ID)
 		if err != nil {
-			return domain.Thread{}, settings, err
+			return settings, err
 		}
 		if ancestor != nil {
-			settings, ok = ancestor.Replies[point.TurnID]
+			settings, ok = ancestor.Replies[turnID]
 		}
 	}
 	if !ok {
 		settings = replySettings{Provider: local.Metadata.Provider, Model: local.Model}
 	}
-	return source, settings, nil
+	return settings, nil
 }
 
 func (tx *Tx) Fork(id, turnID string, now time.Time) (domain.Thread, uint64, error) {
+	visible, err := tx.Get(id, nil)
+	if err != nil {
+		return domain.Thread{}, 0, err
+	}
+	if findTurn(visible.Turns, turnID) == nil {
+		return domain.Thread{}, 0, domain.ErrConflict
+	}
 	point := forkPoint{id, turnID}
 	source, settings, err := tx.forkSource(point)
 	if err != nil {
