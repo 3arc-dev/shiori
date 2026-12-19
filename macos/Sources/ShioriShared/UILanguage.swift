@@ -559,6 +559,8 @@ public enum UIString: String, CaseIterable, Sendable {
     case contentCopied
     case rewindToHere, undoRewind
     case forkFromHere
+    case forkLatestReply
+    case noReplyToFork
     case forkLabel
     case forkDivider
     case forkSharing
@@ -825,6 +827,8 @@ public enum UIString: String, CaseIterable, Sendable {
             case .rewindToHere: "ここまで巻き戻す"
             case .undoRewind: "巻き戻しを取り消す"
             case .forkFromHere: "ここから分岐"
+            case .forkLatestReply: "最新の回答から分岐"
+            case .noReplyToFork: "分岐できる完了済みの回答がありません。"
             case .forkLabel: "分岐"
             case .forkDivider: "ここで分岐"
             case .forkSharing: "送信すると、分岐線までの会話を %@ と共有します。長い履歴はローカルファイルから参照される場合があります。作業ファイルは両方のセッションで共通です。"
@@ -1604,6 +1608,8 @@ public enum UIString: String, CaseIterable, Sendable {
             case .rewindToHere: "Rewind to here"
             case .undoRewind: "Undo rewind"
             case .forkFromHere: "Fork from here"
+            case .forkLatestReply: "Fork from latest reply"
+            case .noReplyToFork: "There is no completed reply to fork from."
             case .forkLabel: "Fork"
             case .forkDivider: "Forked here"
             case .forkSharing: "Send shares the conversation above the fork line with %@. Long histories may be read from a local file. Both sessions use the same files."

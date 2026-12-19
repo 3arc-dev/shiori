@@ -1248,6 +1248,7 @@ struct ContentView: View {
                 }
             }
             if !thread.readOnly {
+                forkMenuButton(thread)
                 Button(UIString.renameEllipsis.text(language)) {
                     renameSheet = RenameThreadSheetTarget(thread: thread)
                 }
@@ -1978,6 +1979,7 @@ struct ContentView: View {
 
             if !thread.readOnly {
                 Menu {
+                    forkMenuButton(thread)
                     Button(UIString.renameEllipsis.text(language)) {
                         renameSheet = RenameThreadSheetTarget(thread: thread)
                     }
@@ -2005,6 +2007,18 @@ struct ContentView: View {
         .padding(.horizontal, 24)
         .padding(.vertical, 15)
         .background(Color(nsColor: palette?[1] ?? .windowBackgroundColor))
+    }
+
+    @ViewBuilder
+    private func forkMenuButton(_ thread: ThreadItem) -> some View {
+        if !thread.isArchived {
+            Button {
+                Task { await store.forkThread(id: thread.id) }
+            } label: {
+                Label(UIString.forkLatestReply.text(language), systemImage: "arrow.triangle.branch")
+            }
+            .disabled(store.isSending || store.isSelectingThread || (thread.finishedTurnCount ?? thread.turns.count) == 0)
+        }
     }
 
     private func canHandoff(_ thread: ThreadItem) -> Bool {
