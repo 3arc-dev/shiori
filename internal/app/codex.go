@@ -857,14 +857,16 @@ func (t *codexTurn) commandPermission(m acpMessage) error {
 		markSecret(event)
 		return t.queuePermissionWithOptions(m, "", event, deny, false, false)
 	}
-	if lines, ok := t.owner.staticLines(shell, t.approvals); !unsupported && !supersededJudging && ok {
-		title := display
-		if title == "" {
-			title = "Shell command"
+	if !unsupported && !supersededJudging {
+		if lines, ok := t.owner.staticLines(shell, t.approvals); ok {
+			title := display
+			if title == "" {
+				title = "Shell command"
+			}
+			event := domain.Event{"title": title, "command": command}
+			ruleOperations(event, shell.operations(), lines)
+			return t.autoApprove(m, event)
 		}
-		event := domain.Event{"title": title, "command": command}
-		ruleOperations(event, shell.operations(), lines)
-		return t.autoApprove(m, event)
 	}
 	if display == "" || params["approvalId"] != nil {
 		display = shell.display

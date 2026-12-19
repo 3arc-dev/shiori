@@ -66,30 +66,30 @@ func toolChecks(r GuardRequest, s state.JudgeSettings) judge.Result {
 
 // The preview and live paths share local checks. A non-empty reason ends
 // evaluation locally, including when model access has not been granted.
-func sessionChecks(r GuardRequest, s state.JudgeSettings) (verifiedPush bool, stop judge.Result) {
+func sessionChecks(r GuardRequest, s state.JudgeSettings) (push *approvalPush, stop judge.Result) {
 	if r.Kind == "tool" || r.Kind == "mcp" {
-		return false, toolChecks(r, s)
+		return nil, toolChecks(r, s)
 	}
 	return parseApprovalShell(r.Command).checks(r, s)
 }
 
-func (shell approvalShell) checks(r GuardRequest, s state.JudgeSettings) (verifiedPush bool, stop judge.Result) {
+func (shell approvalShell) checks(r GuardRequest, s state.JudgeSettings) (push *approvalPush, stop judge.Result) {
 	if shell.secret() {
-		return false, judge.Result{Reason: secretReason}
+		return nil, judge.Result{Reason: secretReason}
 	}
 	if shell.excluded(s.Exclusions, r.Cwd, r.AdditionalDirs) {
-		return false, judge.Result{Summary: "The command or its working directory matches an exclusion.", Reason: "An exclusion requires manual approval."}
+		return nil, judge.Result{Summary: "The command or its working directory matches an exclusion.", Reason: "An exclusion requires manual approval."}
 	}
 	if sensitiveApproval.MatchString(r.Command) {
-		return false, judge.Result{Summary: "The command may reference confidential data.", Reason: "Not sent to the review provider."}
+		return nil, judge.Result{Summary: "The command may reference confidential data.", Reason: "Not sent to the review provider."}
 	}
 	if !shell.valid {
-		return false, judge.Result{Reason: "Dynamic arguments, redirection or unsupported shell syntax require manual review."}
+		return nil, judge.Result{Reason: "Dynamic arguments, redirection or unsupported shell syntax require manual review."}
 	}
 	for _, call := range shell.calls {
 		args := call.argv
 		if sensitiveApproval.MatchString(strings.Join(args, " ")) {
-			return false, judge.Result{Summary: "The command may reference confidential data.", Reason: "Not sent to the review provider."}
+			return nil, judge.Result{Summary: "The command may reference confidential data.", Reason: "Not sent to the review provider."}
 		}
 		// These arguments are data, not commands. Sensitive values and
 		// exclusions above still apply to every argument.
@@ -119,7 +119,7 @@ func (shell approvalShell) checks(r GuardRequest, s state.JudgeSettings) (verifi
 			if filepath.Base(arg) == "gh" {
 				action, rest := ghPRAction(args[i+1:])
 				if action == "merge" {
-					return false, judge.Result{Summary: "Merges a pull request.", Reason: "Merging requires manual approval."}
+					return nil, judge.Result{Summary: "Merges a pull request.", Reason: "Merging requires manual approval."}
 				}
 				if action == "create" && i == 0 && args[0] == "gh" {
 					prOptions = len(args) - len(rest)
@@ -130,27 +130,29 @@ func (shell approvalShell) checks(r GuardRequest, s state.JudgeSettings) (verifi
 				continue
 			}
 			if isApprovalShell(name) {
-				return false, judge.Result{Reason: "Privilege changes and nested execution need manual review."}
+				return nil, judge.Result{Reason: "Privilege changes and nested execution need manual review."}
 			}
 			switch name {
 			case "push", "git-push":
-				if len(shell.calls) != 1 || !verifiedBranchPush(r, args) {
-					return false, judge.Result{Summary: "This operation may publish Git changes.", Reason: "Only an explicit, same-name push to this session's new PR branch on origin can be approved automatically."}
+				if len(shell.calls) == 1 {
+					push = localPushTarget(r, args)
 				}
-				verifiedPush = true
+				if push == nil {
+					return nil, judge.Result{Summary: "This operation may publish Git changes.", Reason: pushScopeReason}
+				}
 			case "cd", "pushd", "popd":
 				if i == 0 {
-					return false, judge.Result{Reason: "Changing the working directory requires manual approval."}
+					return nil, judge.Result{Reason: "Changing the working directory requires manual approval."}
 				}
 			case "sudo", "doas", "eval", "exec":
 				if arg == "exec" && i > 0 && (args[i-1] == "mise" || args[i-1] == "bundle") {
 					continue
 				}
-				return false, judge.Result{Reason: "Privilege changes and nested execution need manual review."}
+				return nil, judge.Result{Reason: "Privilege changes and nested execution need manual review."}
 			}
 		}
 	}
-	return verifiedPush, stop
+	return push, stop
 }
 
 // gh accepts repository flags before or between its subcommands.
@@ -178,27 +180,98 @@ func ghPRAction(args []string) (string, []string) {
 	return "", nil
 }
 
-// Use local Git metadata only. A name prefix alone does not establish that
-// the current thread created the branch. Never contact a remote for a review.
-func verifiedBranchPush(r GuardRequest, args []string) bool {
-	if len(args) < 4 || args[0] != "git" || args[1] != "push" || r.ProjectID == "" {
+// A locally valid target is only a candidate. Older branches also need
+// evidence from GitHub before a rule or a model may approve the push.
+type approvalPush struct {
+	repo, branch string
+	needsPR      bool
+}
+
+const pushScopeReason = "Only a single explicit push from the current branch to the same non-default branch on the registered origin is eligible."
+const pushVerificationReason = "Could not verify an open PR by the signed-in GitHub user for this branch in the same repository."
+
+func pushReviewRequired() judge.Result {
+	return judge.Result{Summary: "This operation may publish Git changes.", Reason: pushVerificationReason}
+}
+
+// Fetch only the registered repository's PR metadata. Never send command
+// text, branch names or the working directory to GitHub for verification.
+const approvalPRQuery = `query($owner:String!, $name:String!, $endCursor:String) {
+  repository(owner:$owner, name:$name) {
+    nameWithOwner
+    defaultBranchRef { name }
+    pullRequests(states:OPEN, first:100, after:$endCursor) {
+      pageInfo { hasNextPage endCursor }
+      nodes { state headRefName headRepository { nameWithOwner } viewerDidAuthor }
+    }
+  }
+}`
+
+func (p *approvalPush) confirmed(ctx context.Context) bool {
+	if p == nil || !p.needsPR {
+		return true
+	}
+	owner, name, _ := strings.Cut(p.repo, "/")
+	ctx, cancel := context.WithTimeout(ctx, 4*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "gh", "api", "graphql", "--hostname", "github.com", "--paginate", "--slurp",
+		"-f", "query="+approvalPRQuery, "-f", "owner="+owner, "-f", "name="+name)
+	cmd.Dir = "/"
+	cmd.Env = append(providerEnv(), "GH_PROMPT_DISABLED=1")
+	cmd.WaitDelay = time.Second
+	out, err := cmd.Output()
+	if err != nil || ctx.Err() != nil {
 		return false
+	}
+	var pages []struct {
+		Errors []json.RawMessage
+		Data   struct {
+			Repository struct {
+				NameWithOwner    string
+				DefaultBranchRef struct{ Name string }
+				PullRequests     struct {
+					Nodes []struct {
+						State, HeadRefName string
+						HeadRepository     struct{ NameWithOwner string }
+						ViewerDidAuthor    bool
+					}
+				}
+			}
+		}
+	}
+	if json.Unmarshal(out, &pages) != nil {
+		return false
+	}
+	found := false
+	for _, page := range pages {
+		repo := page.Data.Repository
+		if len(page.Errors) != 0 || !strings.EqualFold(repo.NameWithOwner, p.repo) || repo.DefaultBranchRef.Name == "" || repo.DefaultBranchRef.Name == p.branch {
+			return false
+		}
+		for _, pr := range repo.PullRequests.Nodes {
+			if pr.State == "OPEN" && pr.ViewerDidAuthor && pr.HeadRefName == p.branch && strings.EqualFold(pr.HeadRepository.NameWithOwner, p.repo) {
+				found = true
+			}
+		}
+	}
+	return found
+}
+
+func localPushTarget(r GuardRequest, args []string) *approvalPush {
+	if len(args) < 4 || args[0] != "git" || args[1] != "push" || r.ProjectID == "" {
+		return nil
 	}
 	args = args[2:]
 	if args[0] == "-u" || args[0] == "--set-upstream" {
 		args = args[1:]
 	}
 	if len(args) != 2 || args[0] != "origin" {
-		return false
+		return nil
 	}
 	ref, dest, ok := strings.Cut(args[1], ":")
 	branch := strings.TrimPrefix(ref, "refs/heads/")
 	if !ok || ref != dest || branch == "" || ref == branch || strings.EqualFold(branch, "main") || strings.EqualFold(branch, "master") {
-		return false
-	}
-	created, err := time.Parse(time.RFC3339Nano, r.ThreadCreated)
-	if err != nil {
-		return false
+		return nil
 	}
 	var repo string
 	for _, p := range r.Projects {
@@ -206,8 +279,8 @@ func verifiedBranchPush(r GuardRequest, args []string) bool {
 			repo = p.RepoKey
 		}
 	}
-	if repo == "" {
-		return false
+	if !domain.ValidRepoKey(repo) || strings.Count(repo, "/") != 1 {
+		return nil
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
@@ -221,21 +294,29 @@ func verifiedBranchPush(r GuardRequest, args []string) bool {
 		return strings.TrimSpace(string(data))
 	}
 	if git("symbolic-ref", "HEAD") != ref || git("symbolic-ref", "refs/remotes/origin/HEAD") == "refs/remotes/origin/"+branch {
-		return false
+		return nil
 	}
 	url := git("remote", "get-url", "--push", "--all", "origin")
 	url = strings.TrimSuffix(url, ".git")
 	if url != "git@github.com:"+repo && url != "https://github.com/"+repo && url != "ssh://git@github.com/"+repo {
-		return false
+		return nil
+	}
+	target := &approvalPush{repo: repo, branch: branch, needsPR: true}
+	created, err := time.Parse(time.RFC3339Nano, r.ThreadCreated)
+	// Only a positive result containing the local ref alone can qualify
+	// for the first-push path. A failed ref lookup is not proof of absence.
+	if err != nil || git("for-each-ref", "--format=%(refname)", ref, "refs/remotes/origin/"+branch) != ref {
+		return target
 	}
 	history := strings.Split(git("reflog", "show", "--date=unix", "--format=%gD%x09%gs", ref), "\n")
 	oldest := history[len(history)-1]
 	stamp, action, ok := strings.Cut(oldest, "}\t")
 	if !ok || !strings.HasPrefix(action, "branch: Created from ") {
-		return false
+		return target
 	}
 	seconds, err := strconv.ParseInt(strings.TrimPrefix(stamp, ref+"@{"), 10, 64)
-	return err == nil && seconds >= created.Unix()
+	target.needsPR = err != nil || seconds < created.Unix()
+	return target
 }
 
 func PreviewApproval(ctx context.Context, store *state.Store, r GuardRequest) (judge.Result, error) {
@@ -268,7 +349,7 @@ func PreviewApproval(ctx context.Context, store *state.Store, r GuardRequest) (j
 			return judge.Result{}, domain.Invalid("Unknown project")
 		}
 	}
-	var push bool
+	var push *approvalPush
 	if strings.HasPrefix(r.Command, "mcp ") || strings.HasPrefix(r.Command, "tool ") {
 		if approvalSecret(r.Command) {
 			return judge.Result{Reason: secretReason}, nil
@@ -290,6 +371,9 @@ func PreviewApproval(ctx context.Context, store *state.Store, r GuardRequest) (j
 			return stop, nil
 		}
 		if _, ok := rules.match(shell.operations()); ok {
+			if !push.confirmed(ctx) {
+				return pushReviewRequired(), nil
+			}
 			return judge.Result{Allow: true, Reason: "Matched a static command rule."}, nil
 		}
 	}
@@ -298,22 +382,25 @@ func PreviewApproval(ctx context.Context, store *state.Store, r GuardRequest) (j
 	}
 	ctx, cancel := context.WithTimeout(ctx, time.Duration(s.TimeoutSeconds)*time.Second)
 	defer cancel()
-	return reviewSession(ctx, store, s, r, push), nil
+	if !push.confirmed(ctx) {
+		return pushReviewRequired(), nil
+	}
+	return reviewSession(ctx, store, s, r, push != nil), nil
 }
 
 // Apply the same disclosure policy to the test preview and live decisions.
-func reviewSession(ctx context.Context, store *state.Store, s state.JudgeSettings, r GuardRequest, push bool) judge.Result {
+func reviewSession(ctx context.Context, store *state.Store, s state.JudgeSettings, r GuardRequest, verifiedPush bool) judge.Result {
 	// Read on each review so running sessions pick up Mac display changes.
 	var language []byte
 	if store != nil {
 		language, _ = os.ReadFile(filepath.Join(store.Root(), "local", "approval-language"))
 	}
-	result := judge.EvaluateSession(ctx, s, r.Kind, r.Command, push, string(language))
+	result := judge.EvaluateSession(ctx, s, r.Kind, r.Command, verifiedPush, string(language))
 	if approvalSecret(result.Summary, result.Reason) {
 		return judge.Result{Reason: secretReason, LatencyMS: result.LatencyMS}
 	}
 	if result.Allow {
-		result.Reason = sessionAuditReason(result.Reason, push)
+		result.Reason = sessionAuditReason(result.Reason, verifiedPush)
 	}
 	return result
 }
@@ -372,9 +459,17 @@ func (o *approvalOwner) explainManualWithReason(event domain.Event, fallbackReas
 	}
 	if !settings.Enabled {
 		if command != "" {
-			if _, stop := sessionChecks(r, settings); stop.Reason != "" {
+			push, stop := sessionChecks(r, settings)
+			if stop.Reason != "" {
 				explainReview(event, stop)
 				return
+			}
+			if push != nil && push.needsPR {
+				rules, err := r.Static.withProject(r.Settings, r.ProjectID).compile()
+				if _, matched := rules.match(parseApprovalShell(command).operations()); err == nil && matched {
+					explainReview(event, pushReviewRequired())
+					return
+				}
 			}
 		}
 		if fallbackReason != "" {

@@ -121,6 +121,10 @@ public enum UILanguage: String, CaseIterable, Sendable {
             return "マージには手動承認が必要です。"
         case "This operation may publish Git changes.":
             return "Git の変更をリモートに公開する可能性があります。"
+        case "Only a single explicit push from the current branch to the same non-default branch on the registered origin is eligible.":
+            return "自動承認の対象は、現在のブランチから登録済みの origin の同名ブランチへ、送信元と送信先を明示した単独の push のみです。デフォルトブランチは対象外です。"
+        case "Could not verify an open PR by the signed-in GitHub user for this branch in the same repository.":
+            return "同じリポジトリ内で、ログイン中の GitHub ユーザーがこのブランチから作成したオープン中の PR を確認できませんでした。"
         case "Only an explicit, same-name push to this session's new PR branch on origin can be approved automatically.":
             return "自動承認できるのは、このセッションで作成した PR 用ブランチから origin の同名ブランチへ送信元と送信先を明示した push のみです。"
         case "Privilege changes and nested execution need manual review.":
@@ -773,7 +777,7 @@ public enum UIString: String, CaseIterable, Sendable {
             case .judgeConfirm: "送信に同意"
             case .judgeConfirmTitle: "判定用のデータを送信する？"
             case .judgeTest: "判定テスト"
-            case .judgeTestInfo: "保存前の設定で判定する。入力したコマンドは実行しない。"
+            case .judgeTestInfo: "保存前の設定で判定する。入力したコマンドは実行しない。既存ブランチへの push は gh で GitHub の PR を照合する。"
             case .judgeAllow: "自動承認"
             case .judgeAsk: "手動承認が必要"
             case .judgeProject: "プロジェクト"
@@ -1558,7 +1562,7 @@ public enum UIString: String, CaseIterable, Sendable {
             case .judgeConfirm: "Allow sending"
             case .judgeConfirmTitle: "Send data for approval decisions?"
             case .judgeTest: "Test decision"
-            case .judgeTestInfo: "Test the current settings without running the command."
+            case .judgeTestInfo: "Test the current settings without running the command. Pushes to existing branches use gh to check GitHub PRs."
             case .judgeAllow: "Auto-approve"
             case .judgeAsk: "Manual approval required"
             case .judgeProject: "Project"

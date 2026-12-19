@@ -36,6 +36,11 @@ final class UILanguageTests: XCTestCase {
         XCTAssertEqual(UILanguage.english.approvalMessage(reason), reason)
         XCTAssertEqual(UILanguage.system.approvalMessage(reason), UILanguage.system.resolved().approvalMessage(reason))
         XCTAssertEqual(UILanguage.japanese.approvalMessage("Merges a pull request."), "プルリクエストをマージします。")
+        let push = "Could not verify an open PR by the signed-in GitHub user for this branch in the same repository."
+        XCTAssertEqual(UILanguage.english.approvalMessage(push), push)
+        XCTAssertTrue(UILanguage.japanese.approvalMessage(push).contains("オープン中の PR"))
+        let scope = "Only a single explicit push from the current branch to the same non-default branch on the registered origin is eligible."
+        XCTAssertTrue(UILanguage.japanese.approvalMessage(scope).contains("同名ブランチ"))
         let secret = "A potential secret was detected. Manual approval is required."
         XCTAssertEqual(UILanguage.english.approvalMessage(secret), secret)
         XCTAssertEqual(UILanguage.japanese.approvalMessage(secret), "秘密情報の可能性がある文字列を検出しました。手動承認が必要です。")
