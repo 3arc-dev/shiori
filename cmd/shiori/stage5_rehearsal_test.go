@@ -214,7 +214,7 @@ func TestStage5SyntheticMigrationVerificationAndRollbackRehearsal(t *testing.T) 
 		t.Fatalf("waiting thread not reconciled properly: %+v", waiting)
 	}
 	var completed domain.Thread
-	if err := json.Unmarshal(f.call("show", "11111111-1111-4111-8111-111111111111", "--json"), &completed); err != nil {
+	if err := json.Unmarshal(f.call("show", "11111111-1111-4111-8111-111111111111", "--json", "--with-tool-logs"), &completed); err != nil {
 		t.Fatal(err)
 	}
 	if completed.Turns[0].Events[0]["output"] != "ok" {

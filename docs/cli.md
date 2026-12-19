@@ -26,8 +26,8 @@ printf '%s\n' 'Summarize the build instructions.' | shiori run --project demo --
 | `draft [options] "prompt"` | Save an unsent draft without calling a provider. |
 | `run [options] "prompt"` | Start or resume a turn. |
 | `wait ID [--timeout SECONDS] [--json]` | Wait for an active turn and return the result. |
-| `list [--project NAME_OR_ID] [--cwd DIR] [--archived] [--json]` | List sessions. Archived sessions require `--archived`. |
-| `show ID [--last\|--all\|--json]` | Show the last reply, all replies, or the session JSON. Passing a turn ID identifies its owning session. |
+| `list [--project NAME_OR_ID] [--cwd DIR] [--archived] [--since TIME] [--limit N] [--json]` | List sessions. Archived sessions require `--archived`. |
+| `show ID [--since TIME] [--last\|--all\|--json [--with-tool-logs]]` | Show the last reply, all replies, or the session JSON. Passing a turn ID identifies its owning session. |
 | `rename ID [--json] "title"` | Rename a session. The title can be up to 80 characters. |
 | `answer ID REQUEST_ID OPTION_ID` | Answer a pending Shiori approval. |
 | `handoff ID [options] "prompt"` | Continue in a new session with another provider. |
@@ -89,6 +89,13 @@ Omit the prompt or use `-` to read it from stdin. Codex, Pi, Claude, and Grok Bu
 ## Output and approvals
 
 Use `--json` where available in scripts. Read `sessionId` from background runs, remote runs, subsession results, and entries in `subagentTo`. The status report uses `sessions`, `ownSessions`, `otherSessions`, `archivedSessions`, and `activeSessions` for counts.
+
+For incremental polling, use `shiori list --since 2h --limit 10 --json`. Sessions are ordered by most recent update. The positive integer limit applies after all filters. Both `list` and `show` accept an inclusive RFC3339 timestamp such as `2026-12-19T15:00:00+09:00` or a positive duration such as `30m` or `2h` before the current time. Neither command reads or changes GUI read counts.
+
+- `list --since` compares session `updatedAt`.
+- `show ID --since 30m --all` selects whole turns by `sentAt`. A turn sent before the cutoff is excluded even if it finished later. The default view shows the last matching reply. JSON also filters queued messages by `createdAt` and drafts by session `updatedAt`.
+- `show ID --json` keeps text, errors, permissions (including request and option IDs), status and usage events. It omits tool input and output, raw events and thoughts by default. Prompts and attachments remain.
+- Use `show ID --json --with-tool-logs` for all events. Scripts that previously read tool logs from `show ID --json` need this flag. Both forms support `--since`.
 
 Successful foreground runs return exit code 0. Without `--json`, the last reply goes to stdout and the session ID to stderr. Failure, cancellation, or timeout returns a nonzero exit code. Use `--json` for structured state, including error information. During a wait, a heartbeat goes to stderr every 15 seconds by default. Set `SHIORI_HEARTBEAT_MS` to change the interval or to `0` to suppress it. Completion records are appended to `events/completions.jsonl` under the state directory.
 

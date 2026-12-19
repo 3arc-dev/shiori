@@ -118,6 +118,8 @@ To send notifications when a CLI-initiated turn waits for approval and when it e
 }
 ```
 
+Completion notifications (including `completed`, `error` and `stopped`) include `finalText` when the turn produced reply text. This field contains the first 4,096 UTF-8 bytes at most, ending on a character boundary. If `truncated` is true, use `shiori show ID --json` and match `turnId` to retrieve the full reply. When present, `prUrls` lists distinct GitHub pull request URLs in order of appearance in the full reply, including links beyond the cutoff. Approval requests omit all three fields.
+
 The sender uses `SHIORI_WEBHOOK_SECRET` first, then the configured macOS Keychain item or Linux Secret Service item. Store the token in the Keychain by supplying it interactively:
 
 ```sh

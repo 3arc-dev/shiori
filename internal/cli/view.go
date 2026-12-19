@@ -44,9 +44,9 @@ func (c *commandLine) view(command string, args []string) error {
 	var values, flags string
 	switch command {
 	case "list":
-		values, flags = "project cwd", "json archived"
+		values, flags = "project cwd since limit", "json archived"
 	case "show":
-		flags = "last all json"
+		values, flags = "since", "last all json with-tool-logs"
 	case "wait":
 		values, flags = "timeout", "json"
 	}
@@ -64,11 +64,26 @@ func (c *commandLine) view(command string, args []string) error {
 	if command != "list" && (len(opts.args) != 1 || !domain.ValidThreadRef(opts.args[0])) {
 		return errors.New("Specify a valid session ID")
 	}
+	if opts.flag("with-tool-logs") && opts.mode != "json" {
+		return errors.New("--with-tool-logs requires --json")
+	}
+	var since time.Time
+	if opts.has("since") {
+		value := opts.get("since")
+		since, err = time.Parse(time.RFC3339, value)
+		if err != nil {
+			d, err := time.ParseDuration(value)
+			if err != nil || d <= 0 {
+				return errors.New("--since requires an RFC3339 timestamp or a positive duration such as 2h or 30m")
+			}
+			since = time.Now().Add(-d)
+		}
+	}
 	if err := c.open(); err != nil {
 		return err
 	}
 	if command == "list" {
-		return c.list(opts)
+		return c.list(opts, since)
 	}
 	ref := opts.args[0]
 	var id string
@@ -101,6 +116,24 @@ func (c *commandLine) view(command string, args []string) error {
 	}
 	if command == "wait" {
 		return c.wait(id, opts, get, &thread)
+	}
+	if opts.has("since") {
+		thread.Turns = slices.DeleteFunc(thread.Turns, func(t domain.Turn) bool { return before(t.SentAt, since) })
+		thread.QueuedMessages = slices.DeleteFunc(thread.QueuedMessages, func(m domain.QueuedMessage) bool { return before(m.CreatedAt, since) })
+		if before(thread.UpdatedAt, since) {
+			thread.Draft = nil
+		}
+	}
+	if opts.mode == "json" && !opts.flag("with-tool-logs") {
+		for i, turn := range thread.Turns {
+			thread.Turns[i].Events = slices.DeleteFunc(turn.Events, func(e domain.Event) bool {
+				switch e["type"] {
+				case "text", "error", "permission", "status", "usage":
+					return false
+				}
+				return true
+			})
+		}
 	}
 	if opts.mode != "json" {
 		for _, child := range thread.HandoffTo {
@@ -189,7 +222,20 @@ func (c *commandLine) wait(id string, opts options, get func() error, thread *do
 	return c.runResult(*thread, opts.flag("json"))
 }
 
-func (c *commandLine) list(opts options) error {
+func before(timestamp string, since time.Time) bool {
+	at, err := time.Parse(time.RFC3339, timestamp)
+	return err != nil || at.Before(since)
+}
+
+func (c *commandLine) list(opts options, since time.Time) error {
+	var limit int
+	if opts.has("limit") {
+		n, err := strconv.Atoi(opts.get("limit"))
+		if err != nil || n <= 0 {
+			return errors.New("--limit requires a positive integer")
+		}
+		limit = n
+	}
 	var threads []domain.Thread
 	var projects []domain.Project
 	err := c.read(func(tx *state.Tx) error {
@@ -225,6 +271,12 @@ func (c *commandLine) list(opts options) error {
 			return err
 		}
 		threads = slices.DeleteFunc(threads, func(t domain.Thread) bool { return t.Cwd != dir })
+	}
+	if opts.has("since") {
+		threads = slices.DeleteFunc(threads, func(t domain.Thread) bool { return before(t.UpdatedAt, since) })
+	}
+	if limit > 0 && limit < len(threads) {
+		threads = threads[:limit]
 	}
 	asJSON := opts.flag("json")
 	if asJSON {
