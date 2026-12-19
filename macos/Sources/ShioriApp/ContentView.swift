@@ -291,18 +291,20 @@ struct ContentView: View {
         .accessibilityHidden(showQuota || store.showsSettings || keyboardPanel == .search)
         .overlay {
             if store.showsSettings {
+                SettingsView(store: store, chooseTheme: {
+                    editingAppearance = systemAppearance
+                    choosingTheme = true
+                }) { store.showsSettings = false }
+                .opacity(choosingTheme ? 0 : 1)
+                .disabled(choosingTheme)
+                .allowsHitTesting(!choosingTheme)
+                .accessibilityHidden(choosingTheme)
                 if choosingTheme {
                     PaletteSettings(language: language, draft: $themes, target: $editingAppearance) { save in
                         if save { themes.save(for: editingAppearance) }
                         else { themes = ThemePreferences.load() }
                         choosingTheme = false
-                        store.showsSettings = false
                     }
-                } else {
-                    SettingsView(store: store, chooseTheme: {
-                        editingAppearance = systemAppearance
-                        choosingTheme = true
-                    }) { store.showsSettings = false }
                 }
             } else if showQuota {
                 QuotaOverviewView(store: store) { showQuota = false }
@@ -458,7 +460,7 @@ struct ContentView: View {
         case .search: showKeyboardPanel(.search)
         case .newSession:
             if let cwd = store.currentSessionDirectory {
-                store.createNewDraft(inCwd: cwd, reuseExisting: false)
+                store.createNewDraft(inCwd: cwd)
             }
         case .newProject: openProjectCreation()
         case .back: store.visitSession(older: true)
@@ -5360,7 +5362,7 @@ private struct QuotaSummaryButton: View {
     @State private var showsDetails = false
 
     var body: some View {
-        let remaining = store.quotaSnapshots[tool]?.rows.compactMap(\.remaining).min()
+        let remaining = store.editorRemainingQuota
         let amount = remaining.map(quotaRemainingPercentText) ?? "—"
 
         Button {
@@ -5694,10 +5696,11 @@ private struct ProjectEditorSheet: View {
                                 panel.directoryURL = URL(fileURLWithPath: cwd)
                             }
                             if panel.runModal() == .OK, let url = panel.url {
-                                cwd = url.path
-                                if name.trimmingCharacters(in: .whitespaces).isEmpty || existing == nil {
+                                if name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                                    || (existing == nil && name == URL(fileURLWithPath: cwd).lastPathComponent) {
                                     name = url.lastPathComponent
                                 }
+                                cwd = url.path
                             }
                         }
                     }

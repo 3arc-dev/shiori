@@ -1252,17 +1252,17 @@ final class AppStore {
         }
     }
 
-    func createNewDraft(project: ProjectItem? = nil, inCwd: String? = nil, reuseExisting: Bool = true) {
+    func createNewDraft(project: ProjectItem? = nil, inCwd: String? = nil) {
         guard !isCreatingDraft else { return }
         isCreatingDraft = true
         Task {
             defer { isCreatingDraft = false }
             if let explicitDraftSave, !(await explicitDraftSave.value) { return }
-            await createOrReuseDraft(project: project, inCwd: inCwd, reuseExisting: reuseExisting)
+            await createOrReuseDraft(project: project, inCwd: inCwd)
         }
     }
 
-    private func createOrReuseDraft(project: ProjectItem?, inCwd: String?, reuseExisting: Bool) async {
+    private func createOrReuseDraft(project: ProjectItem?, inCwd: String?) async {
         guard let api else { return }
         let targetNorm = normalizeDirectoryPath(inCwd ?? project?.cwd ?? selectedThread?.cwd ?? "")
         let effectiveProject = project ?? projects.first(where: { normalizeDirectoryPath($0.cwd) == targetNorm })
@@ -1275,13 +1275,12 @@ final class AppStore {
             providers: sessionProviders
         )
 
-        let candidates = threads.filter { !isSavedDraft($0.id) }
-        let target = normalizeDirectoryPath(defaultCwd)
-        let latest = candidates.first { !$0.isArchived && $0.normalizedCwd == target }
-        let reusable = latest.flatMap { $0.status == .draft && !$0.readOnly ? $0 : nil }
-            ?? findReusableEmptyDraft(in: candidates, cwd: defaultCwd)
-        if reuseExisting, let reusable {
-            if reusable.isEmptyDraft, lastModelSettings != nil || !sessionProviders.contains(reusable.provider) {
+        let candidates = threads.filter {
+            !isSavedDraft($0.id) && ($0.id != selectedThreadId || !hasDraftContent)
+                && activeDraftEdits[$0.id] == nil && conflictedDraftEdits[$0.id] == nil
+        }
+        if let reusable = findReusableEmptyDraft(in: candidates, cwd: defaultCwd) {
+            if lastModelSettings != nil || !sessionProviders.contains(reusable.provider) {
                 let desiredDraft = DraftPayload(
                     prompt: "",
                     provider: resolved.provider,
@@ -1722,6 +1721,15 @@ final class AppStore {
     }
 
     func lowQuota(for provider: ProviderKind, model: String?, now: Date = .now) -> Double? {
+        guard let remaining = remainingQuota(for: provider, model: model, now: now), remaining <= 10 else { return nil }
+        return remaining
+    }
+
+    var editorRemainingQuota: Double? {
+        remainingQuota(for: activeEditorProvider, model: editorQuotaModel)
+    }
+
+    func remainingQuota(for provider: ProviderKind, model: String?, now: Date = .now) -> Double? {
         guard let tool = quotaTool(for: provider, model: model) else { return nil }
         let modelID = model?.lowercased() ?? ""
         var windowPrefix = ""
@@ -1737,7 +1745,7 @@ final class AppStore {
         return quotaSnapshots[tool]?.rows.compactMap { row -> Double? in
             guard (windowPrefix.isEmpty || row.window.hasPrefix(windowPrefix)),
                   row.note != "disabled", row.note?.hasPrefix("stale,") != true,
-                  let remaining = row.remaining, (0...10).contains(remaining) else { return nil }
+                  let remaining = row.remaining, (0...100).contains(remaining) else { return nil }
             if let reset = row.reset {
                 guard let date = parseISO8601Date(reset), date > now else { return nil }
             }

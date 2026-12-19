@@ -1436,6 +1436,7 @@ public struct ThreadItem: Codable, Equatable, Sendable, Identifiable {
             return draft.prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                 && draft.attachments?.isEmpty != false
         }
+        guard hasDraft != true else { return false }
         // Match both the current placeholder and the title stored by older versions.
         return title == "Untitled draft" || title == "\u{7121}\u{984C}\u{306E}\u{4E0B}\u{66F8}\u{304D}"
     }

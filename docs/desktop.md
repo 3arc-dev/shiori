@@ -38,6 +38,10 @@ Type `/` or use the skill button to complete skills from the project and provide
 
 Create a project to keep its working directory and additional directories together. Select an agent, compose a prompt, and send it. You can attach images with the attachment button or paste them. Long pasted text becomes an expandable attachment. Shiori stores attachments with drafts and sent history.
 
+**New Draft** (Command+N, Ctrl+B then n, or the project’s + button) opens a blank editor. An empty draft in the same directory can be reused. **Keep Draft** reserves a draft in the sidebar even if you clear its contents later.
+
+Search for sessions by title, project, provider, or path. Combine words to narrow the results, or type # followed by the start of a session ID.
+
 Use the up and down arrows in the lower-right corner of the conversation to move between your prompts. They skip subsession results.
 
 Use the activity area in the conversation to inspect progress and tool activity. Switch providers with a [handoff](cli.md#handoff), or delegate a task to a [subsession](cli.md#subsessions) under the active session.

@@ -947,6 +947,10 @@ final class ShioriTests: XCTestCase {
             draft: DraftPayload(prompt: "hello", provider: .agy, model: nil)
         )
         XCTAssertTrue(empty.isEmptyDraft)
+        var summary = empty
+        summary.draft = nil
+        summary.hasDraft = true
+        XCTAssertFalse(summary.isEmptyDraft)
         XCTAssertFalse(nonEmpty.isEmptyDraft)
         XCTAssertEqual(findReusableEmptyDraft(in: [nonEmpty, empty], cwd: "/tmp/proj")?.id, "t1")
         XCTAssertNil(findReusableEmptyDraft(in: [nonEmpty], cwd: "/tmp/proj"))
@@ -1387,6 +1391,15 @@ final class ShioriTests: XCTestCase {
         relaunched.createNewDraft(project: project)
         let reused = try await waitForSelection(in: relaunched)
         XCTAssertEqual(reused, scratch)
+
+        relaunched.draftPrompt = "in progress"
+        relaunched.scheduleDraftSave()
+        relaunched.createNewDraft(project: project)
+        let blank = try await waitForSelection(in: relaunched, after: scratch)
+        XCTAssertTrue(relaunched.draftPrompt.isEmpty)
+        relaunched.selectThread(scratch)
+        _ = try await waitForSelection(in: relaunched, after: blank)
+        XCTAssertEqual(relaunched.draftPrompt, "in progress")
 
         relaunched.selectThread(first)
         _ = try await waitForSelection(in: relaunched, after: scratch)
@@ -3168,6 +3181,8 @@ final class ShioriTests: XCTestCase {
         """.utf8))
         store.recordQuota(rows, fetchedAt: now)
 
+        XCTAssertEqual(store.remainingQuota(for: .agy, model: "gemini-4-neon", now: now), 10)
+        XCTAssertEqual(store.remainingQuota(for: .codex, model: nil, now: now), 10.01)
         XCTAssertEqual(store.lowQuota(for: .agy, model: "gemini-4-neon", now: now), 10)
         XCTAssertEqual(store.lowQuota(for: .agy, model: "claude-sonnet", now: now), 0)
         XCTAssertNil(store.lowQuota(for: .agy, model: nil, now: now))
