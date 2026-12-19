@@ -1159,12 +1159,12 @@ func TestUIAttachmentsReachCLIProviders(t *testing.T) {
 
 func TestShowTurnIDGuidesToOwningThread(t *testing.T) {
 	f := newFixture(t)
-	var started struct{ ThreadID string }
+	var started struct{ SessionID string }
 	if err := json.Unmarshal(f.call("run", "-b", "--json", "--provider", "codex", "turn guide"), &started); err != nil {
 		t.Fatal(err)
 	}
 	var thread domain.Thread
-	if err := json.Unmarshal(f.call("wait", started.ThreadID, "--timeout", "5", "--json"), &thread); err != nil || len(thread.Turns) == 0 {
+	if err := json.Unmarshal(f.call("wait", started.SessionID, "--timeout", "5", "--json"), &thread); err != nil || len(thread.Turns) == 0 {
 		t.Fatalf("bad wait result: %+v %v", thread, err)
 	}
 	turnID := thread.Turns[0].ID
@@ -1241,7 +1241,7 @@ func TestUIRunVisibleFromSameRootAndFreshRootWarns(t *testing.T) {
 	}
 	var report struct {
 		StateRoot  string `json:"stateRoot"`
-		OwnThreads int    `json:"ownThreads"`
+		OwnThreads int    `json:"ownSessions"`
 	}
 	if err := json.Unmarshal(f.call("status", "--json"), &report); err != nil ||
 		report.StateRoot != filepath.Join(f.root, "state") || report.OwnThreads < 1 {
@@ -1412,10 +1412,10 @@ func TestStatusReportsRootCountsAndServeLock(t *testing.T) {
 		StateRoot         string `json:"stateRoot"`
 		MachineID         string `json:"machineId"`
 		Version           string `json:"version"`
-		Threads           int    `json:"threads"`
-		OwnThreads        int    `json:"ownThreads"`
-		OtherThreads      int    `json:"otherThreads"`
-		ArchivedThreads   int    `json:"archivedThreads"`
+		Threads           int    `json:"sessions"`
+		OwnThreads        int    `json:"ownSessions"`
+		OtherThreads      int    `json:"otherSessions"`
+		ArchivedThreads   int    `json:"archivedSessions"`
 		RunningRecords    int    `json:"runningRecords"`
 		CompletionLogRows int    `json:"completionLogRows"`
 		WebhookConfigured bool   `json:"webhookConfigured"`
@@ -1468,13 +1468,13 @@ func TestStatusReportsRootCountsAndServeLock(t *testing.T) {
 
 func TestBackgroundStartWaitAndHook(t *testing.T) {
 	f := newFixture(t)
-	hook := `test -z "$SHIORI_WEBHOOK_SECRET" && printf '%s\n' "$SHIORI_THREAD_ID" "$SHIORI_TURN_ID" "$SHIORI_STATUS" "$SHIORI_THREAD_STATUS" "$SHIORI_EXIT_CODE" "$SHIORI_PROVIDER" "$SHIORI_EVENT_FILE" > hook.txt`
-	var started struct{ ThreadID, Status, Provider string }
+	hook := `test -z "$SHIORI_WEBHOOK_SECRET" && printf '%s\n' "$SHIORI_SESSION_ID" "$SHIORI_TURN_ID" "$SHIORI_STATUS" "$SHIORI_SESSION_STATUS" "$SHIORI_EXIT_CODE" "$SHIORI_PROVIDER" "$SHIORI_EVENT_FILE" > hook.txt`
+	var started struct{ SessionID, Status, Provider string }
 	if err := json.Unmarshal(f.call("run", "-b", "--json", "--provider", "codex", "--on-done", hook, "work"), &started); err != nil ||
-		started.Status != "running" || started.Provider != "codex" || !domain.ValidID(started.ThreadID) {
+		started.Status != "running" || started.Provider != "codex" || !domain.ValidID(started.SessionID) {
 		t.Fatalf("bad background response: %+v %v", started, err)
 	}
-	if body := f.call("wait", started.ThreadID, "--timeout", "5"); string(body) != "reply work\n" {
+	if body := f.call("wait", started.SessionID, "--timeout", "5"); string(body) != "reply work\n" {
 		t.Fatalf("bad wait output: %q", body)
 	}
 	deadline := time.Now().Add(5 * time.Second)
@@ -1485,7 +1485,7 @@ func TestBackgroundStartWaitAndHook(t *testing.T) {
 			time.Sleep(10 * time.Millisecond)
 			continue
 		}
-		if fields[0] != started.ThreadID || !domain.ValidID(fields[1]) || fields[2] != "completed" || fields[3] != "idle" ||
+		if fields[0] != started.SessionID || !domain.ValidID(fields[1]) || fields[2] != "completed" || fields[3] != "idle" ||
 			fields[4] != strconv.Itoa(0) || fields[5] != "codex" || !strings.HasSuffix(fields[6], "/events/completions.jsonl") {
 			t.Fatalf("wrong hook environment: %v", fields)
 		}
@@ -1745,7 +1745,7 @@ func TestClaudeAndCursorRunResumeImagesAndHandoff(t *testing.T) {
 	if claudeThread.Provider != "claude" || claudeThread.Status != "idle" || claudeThread.ProviderSessionID == nil || *claudeThread.ProviderSessionID != "claude-test-session" {
 		t.Fatalf("unexpected claude thread: %+v", claudeThread)
 	}
-	second := string(f.call("run", "--thread", claudeThread.ID, "follow up"))
+	second := string(f.call("run", "--session", claudeThread.ID, "follow up"))
 	if strings.TrimSpace(second) != "claude reply follow up" {
 		t.Fatalf("unexpected claude follow-up: %q", second)
 	}

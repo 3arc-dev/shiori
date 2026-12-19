@@ -132,7 +132,7 @@ type AvailableCommand struct {
 }
 
 type SubagentLink struct {
-	ThreadID     string `json:"threadId"`
+	ThreadID     string `json:"sessionId"`
 	ParentTurnID string `json:"parentTurnId"`
 	RequestID    string `json:"requestId,omitempty"`
 	LaunchStatus string `json:"launchStatus,omitempty"`

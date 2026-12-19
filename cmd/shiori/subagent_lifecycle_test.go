@@ -169,7 +169,7 @@ func TestSubagentSurvivesMCPExitAndOtherParentReadsFirstResult(t *testing.T) {
 		t.Fatalf("first result: %s", first)
 	}
 	// A manually started second child turn must not replace the delegated result.
-	f.call("run", "--thread", childID, "--json", "follow up")
+	f.call("run", "--session", childID, "--json", "follow up")
 	if got := wait(); got != first {
 		t.Fatalf("first result changed after follow-up: %s vs %s", got, first)
 	}

@@ -1051,7 +1051,7 @@ final class ShioriTests: XCTestCase {
     @MainActor
     func testCoreStatusDecodingAndCoreWarningDedup() throws {
         let status = try JSONDecoder().decode(CoreStatus.self, from: Data("""
-        {"stateRoot":"/tmp/state/shiori","machineId":"11111111-1111-4111-8111-111111111111","version":"dev-abc123","threads":3,"ownThreads":2,"otherThreads":1,"archivedThreads":1,"activeThreads":0,"runningRecords":0,"completionLogRows":5,"webhookConfigured":true,"serveLockHeld":true}
+        {"stateRoot":"/tmp/state/shiori","machineId":"11111111-1111-4111-8111-111111111111","version":"dev-abc123","sessions":3,"ownSessions":2,"otherSessions":1,"archivedSessions":1,"activeSessions":0,"runningRecords":0,"completionLogRows":5,"webhookConfigured":true,"serveLockHeld":true}
         """.utf8))
         XCTAssertEqual(status.stateRootName, "shiori")
         XCTAssertTrue(status.webhookConfigured)

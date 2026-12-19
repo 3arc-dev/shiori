@@ -17,7 +17,7 @@ func TestFakeCodexShellApprovalFromLocalConfig(t *testing.T) {
 	t.Setenv("SHIORI_TEST_CODEX_COMMAND_APPROVAL", "/bin/zsh -lc 'cat xxxx | grep xxx'")
 	writeApprovalConfig(t, f, `{"autoApprove":{"commands":["cat xxxx","grep xxx"]}}`)
 	var started struct {
-		ThreadID string `json:"threadId"`
+		ThreadID string `json:"sessionId"`
 	}
 	if err := json.Unmarshal(f.call("run", "-b", "--json", "--provider", "codex", "exercise"), &started); err != nil {
 		t.Fatal(err)
@@ -33,7 +33,7 @@ func TestFakeAgyShellApprovalFromLocalConfig(t *testing.T) {
 	f := newFixture(t)
 	writeApprovalConfig(t, f, `{"autoApprove":{"commands":["ls","head -20"]}}`)
 	var started struct {
-		ThreadID string `json:"threadId"`
+		ThreadID string `json:"sessionId"`
 	}
 	if err := json.Unmarshal(f.call("run", "-b", "--json", "--provider", "agy", "--cwd", f.root, "wrapped read-only probe"), &started); err != nil {
 		t.Fatal(err)
@@ -102,7 +102,7 @@ func TestFakeCodexPermissionRoundTrip(t *testing.T) {
 				t.Setenv("SHIORI_TEST_CODEX_COMMAND_APPROVAL", "pwd")
 			}
 			var started struct {
-				ThreadID string `json:"threadId"`
+				ThreadID string `json:"sessionId"`
 			}
 			if err := json.Unmarshal(f.call("run", "-b", "--json", "--provider", "codex", "exercise"), &started); err != nil {
 				t.Fatal(err)

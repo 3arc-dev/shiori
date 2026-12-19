@@ -75,7 +75,7 @@ private actor NotFoundTransport: RPCTransport {
                     statusStarted[pendingStatus.count - 1].fulfill()
                 }
             }
-            response["result"] = ["stateRoot": "", "machineId": "", "version": "", "threads": 0, "ownThreads": 0, "otherThreads": 0, "archivedThreads": 0, "activeThreads": 0, "runningRecords": 0, "completionLogRows": 0, "webhookConfigured": false, "serveLockHeld": false]
+            response["result"] = ["stateRoot": "", "machineId": "", "version": "", "sessions": 0, "ownSessions": 0, "otherSessions": 0, "archivedSessions": 0, "activeSessions": 0, "runningRecords": 0, "completionLogRows": 0, "webhookConfigured": false, "serveLockHeld": false]
         case "threads.list", "projects.list":
             response["result"] = []
         case "ui.waitChanges":
@@ -159,7 +159,7 @@ private actor InboxTransport: RPCTransport {
         case "projects.list":
             result = []
         case "app.status":
-            result = ["stateRoot": "", "machineId": "", "version": "", "threads": 1, "ownThreads": 1, "otherThreads": 0, "archivedThreads": 1, "activeThreads": 0, "runningRecords": 0, "completionLogRows": 0, "webhookConfigured": false, "serveLockHeld": false]
+            result = ["stateRoot": "", "machineId": "", "version": "", "sessions": 1, "ownSessions": 1, "otherSessions": 0, "archivedSessions": 1, "activeSessions": 0, "runningRecords": 0, "completionLogRows": 0, "webhookConfigured": false, "serveLockHeld": false]
         default:
             throw URLError(.unsupportedURL)
         }
@@ -681,7 +681,7 @@ private actor HistoryTransport: RPCTransport {
                 response["error"] = ["code": "invalid_params", "message": "unknown cursor"]
             }
         case "app.status":
-            response["result"] = ["stateRoot": "", "machineId": "", "version": "", "threads": 0, "ownThreads": 0, "otherThreads": 0, "archivedThreads": 0, "activeThreads": 0, "runningRecords": 0, "completionLogRows": 0, "webhookConfigured": false, "serveLockHeld": false]
+            response["result"] = ["stateRoot": "", "machineId": "", "version": "", "sessions": 0, "ownSessions": 0, "otherSessions": 0, "archivedSessions": 0, "activeSessions": 0, "runningRecords": 0, "completionLogRows": 0, "webhookConfigured": false, "serveLockHeld": false]
         case "threads.list", "projects.list":
             response["result"] = []
         default:

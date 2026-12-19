@@ -25,7 +25,7 @@ type HistoryFinding struct {
 }
 type ProjectMappingHint struct {
 	MachineID string `json:"machineId"`
-	ThreadID  string `json:"threadId"`
+	ThreadID  string `json:"sessionId"`
 	RepoKey   string `json:"repoKey"`
 	Status    string `json:"status"`
 }

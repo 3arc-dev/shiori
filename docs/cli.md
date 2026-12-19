@@ -75,7 +75,7 @@ The report covers Codex, Grok Build, Pi, Antigravity, and Claude. It shows each 
   - Claude: `claude_plan`, `claude_accept_edits`, `claude_auto`, `claude_dont_ask`, `claude_bypass`.
   - Antigravity: `agy_plan`, `agy_accept_edits`, `agy_auto`, `allow_all`, `agy_turbo`.
 - `--cwd DIR` sets the working directory. Repeat `--additional-dir DIR` or `--add-dir DIR` to include additional directories.
-- `--session ID` continues an existing session or saves a draft for it. Existing scripts can still use `--thread ID`.
+- `--session ID` continues an existing session or saves a draft for it.
 
 Omit the prompt or use `-` to read it from stdin. Codex, Pi, Claude, and Grok Build runs use their provider CLI. Antigravity uses ACP, including when launched from the terminal.
 
@@ -84,11 +84,11 @@ Omit the prompt or use `-` to read it from stdin. Codex, Pi, Claude, and Grok Bu
 - `--background` or `-b` starts a detached run and immediately returns its session ID. Use `wait` for the result.
 - `--json` returns structured output. For a background run, read the session ID from the initial JSON and pass it to `wait`.
 - `--notify` or `--notify-webhook URL` opts into [approval and completion webhooks](configuration.md#completion-webhooks).
-- `--on-done COMMAND` runs a local shell hook on completion, failure, or cancellation. The hook receives `SHIORI_THREAD_ID`, `SHIORI_TURN_ID`, `SHIORI_STATUS`, `SHIORI_THREAD_STATUS`, `SHIORI_EXIT_CODE`, `SHIORI_PROVIDER`, `SHIORI_EVENT_FILE`, and `SHIORI_ERROR_KIND`.
+- `--on-done COMMAND` runs a local shell hook on completion, failure, or cancellation. The hook receives `SHIORI_SESSION_ID`, `SHIORI_TURN_ID`, `SHIORI_STATUS`, `SHIORI_SESSION_STATUS`, `SHIORI_EXIT_CODE`, `SHIORI_PROVIDER`, `SHIORI_EVENT_FILE`, and `SHIORI_ERROR_KIND`.
 
 ## Output and approvals
 
-Human-readable output now labels IDs with `session:` instead of `thread:`. For scripts, use `--json`. Existing JSON keys such as `threadId` and hook variables such as `SHIORI_THREAD_ID` are unchanged.
+Use `--json` where available in scripts. Read `sessionId` from background runs, remote runs, subsession results, and entries in `subagentTo`. The status report uses `sessions`, `ownSessions`, `otherSessions`, `archivedSessions`, and `activeSessions` for counts.
 
 Successful foreground runs return exit code 0. Without `--json`, the last reply goes to stdout and the session ID to stderr. Failure, cancellation, or timeout returns a nonzero exit code. Use `--json` for structured state, including error information. During a wait, a heartbeat goes to stderr every 15 seconds by default. Set `SHIORI_HEARTBEAT_MS` to change the interval or to `0` to suppress it. Completion records are appended to `events/completions.jsonl` under the state directory.
 
@@ -121,7 +121,7 @@ shiori subsession spawn --parent '#a3' --json "Find the cause of the failing tes
 shiori subsession wait '#b7' '#c9' --timeout 20 --json
 ```
 
-`spawn` also accepts `--provider`, `--model`, `--effort`, `--title`, and `--request-id`. Use the same request ID and options to retry an identical request during the same parent turn. The JSON response includes `threadId`, `status`, and `shortId` when available.
+`spawn` also accepts `--provider`, `--model`, `--effort`, `--title`, and `--request-id`. Use the same request ID and options to retry an identical request during the same parent turn. The JSON response includes `sessionId`, `status`, and `shortId` when available.
 
 `wait` accepts one to four IDs. The timeout is 0–30 seconds, with a default of 20. A timeout of 0 returns immediately. The `subsessions` JSON array reports each child's first turn, even after the parent finishes or the child receives another prompt.
 

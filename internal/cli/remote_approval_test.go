@@ -169,7 +169,7 @@ end
 
 	// Start the run in a real binary worker process, as the CLI does.
 	var started struct {
-		ThreadID string `json:"threadId"`
+		ThreadID string `json:"sessionId"`
 	}
 	runCmd := exec.Command(bin, "run", "-b", "--json", "--provider", "agy", "--cwd", root, "masked fixture")
 	runCmd.Env = childEnv

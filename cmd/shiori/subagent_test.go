@@ -52,13 +52,13 @@ func TestSubsessionCLI(t *testing.T) {
 		if err := json.Unmarshal(out, &result); err != nil {
 			t.Fatalf("subsession spawn output: %v: %s", err, out)
 		}
-		if result["threadId"] == "" || result["shortId"] == "" || result["status"] == "" {
+		if result["sessionId"] == "" || result["shortId"] == "" || result["status"] == "" {
 			t.Fatalf("subsession spawn result = %s", out)
 		}
 		return result
 	}
 	first := spawn("#" + parent.ShortID)
-	if retry := spawn(parent.ID); retry["threadId"] != first["threadId"] {
+	if retry := spawn(parent.ID); retry["sessionId"] != first["sessionId"] {
 		t.Fatalf("same request spawned a second child: first=%v retry=%v", first, retry)
 	}
 	if err := store.Update(func(tx *state.Tx) error {
@@ -70,8 +70,8 @@ func TestSubsessionCLI(t *testing.T) {
 		!strings.Contains(string(out), "Specify a running parent session") {
 		t.Fatalf("spawn from inactive parent: %v: %s", err, out)
 	}
-	waitForSubagentTurn(t, store, first["threadId"])
-	f.call("run", "--thread", first["threadId"], "follow up")
+	waitForSubagentTurn(t, store, first["sessionId"])
+	f.call("run", "--session", first["sessionId"], "follow up")
 
 	cmd := f.command("subsession", "wait", first["shortId"], "--timeout", "0", "--json")
 	out, err := cmd.Output()
@@ -80,7 +80,7 @@ func TestSubsessionCLI(t *testing.T) {
 	}
 	var response struct {
 		Subsessions []struct {
-			ThreadID string `json:"threadId"`
+			ThreadID string `json:"sessionId"`
 			TurnID   string `json:"turnId"`
 			Status   string `json:"status"`
 			Answer   string `json:"answer"`
@@ -90,7 +90,7 @@ func TestSubsessionCLI(t *testing.T) {
 		t.Fatalf("subsession wait output: %v: %s", err, out)
 	}
 	result := response.Subsessions[0]
-	if result.ThreadID != first["threadId"] || result.TurnID == "" || result.Status != "completed" || !strings.Contains(result.Answer, "child task") {
+	if result.ThreadID != first["sessionId"] || result.TurnID == "" || result.Status != "completed" || !strings.Contains(result.Answer, "child task") {
 		t.Fatalf("subsession wait result = %+v", result)
 	}
 }
@@ -140,7 +140,7 @@ func TestSubagentMCPStartsWorkerInMCPStateRoot(t *testing.T) {
 			t.Fatalf("MCP spawn response = %s, err = %v", out, err)
 		}
 		var result map[string]string
-		if err := json.Unmarshal([]byte(response.Result.Content[0].Text), &result); err != nil || result["threadId"] == "" {
+		if err := json.Unmarshal([]byte(response.Result.Content[0].Text), &result); err != nil || result["sessionId"] == "" {
 			t.Fatalf("MCP spawn response = %s, err = %v", out, err)
 		}
 		return result
@@ -193,14 +193,14 @@ func TestSubagentMCPStartsWorkerInMCPStateRoot(t *testing.T) {
 			t.Fatal(err)
 		}
 		result := decode(out.Bytes(), true)
-		if result["error"] != "worker executable missing" || (failedChildID != "" && failedChildID != result["threadId"]) || launches != 1 {
+		if result["error"] != "worker executable missing" || (failedChildID != "" && failedChildID != result["sessionId"]) || launches != 1 {
 			t.Fatalf("failed spawn/replay = %+v, worker launches = %d", result, launches)
 		}
-		failedChildID = result["threadId"]
+		failedChildID = result["sessionId"]
 	}
 	result := decode(call(request, parent.ID, started.Run.ID), false)
-	childID := result["threadId"]
-	if retry := decode(call(request, parent.ID, started.Run.ID), false); retry["threadId"] != childID {
+	childID := result["sessionId"]
+	if retry := decode(call(request, parent.ID, started.Run.ID), false); retry["sessionId"] != childID {
 		t.Fatalf("retry = %+v, want %s", retry, childID)
 	}
 	if out := call(list, childID, started.Run.ID); strings.Contains(string(out), `"name":"spawn_subsession"`) {

@@ -7,6 +7,16 @@ import (
 	"testing"
 )
 
+func TestRejectsThreadOption(t *testing.T) {
+	for _, command := range []string{"run", "draft"} {
+		var out bytes.Buffer
+		err := Run(context.Background(), []string{command, "--thread", "a3", "prompt"}, strings.NewReader(""), &out, &out)
+		if err == nil || !strings.Contains(err.Error(), "unknown option: --thread") {
+			t.Fatalf("%s accepted obsolete option or returned the wrong error: %v", command, err)
+		}
+	}
+}
+
 func TestHelpListsAcceptedOptions(t *testing.T) {
 	required := []string{
 		"--model",

@@ -23,7 +23,7 @@ final class SubagentTests: XCTestCase {
         XCTAssertNil(decoded.subagentFrom)
         XCTAssertNil(decoded.subagentTo)
 
-        let linked = Data(#"{"id":"parent","title":"parent","provider":"codex","updatedAt":"2026-12-04T00:00:00Z","status":"idle","subagentFrom":null,"subagentTo":[{"threadId":"child-2","parentTurnId":"turn-2"},{"threadId":"child-1","parentTurnId":"turn-1"}]}"#.utf8)
+        let linked = Data(#"{"id":"parent","title":"parent","provider":"codex","updatedAt":"2026-12-04T00:00:00Z","status":"idle","subagentFrom":null,"subagentTo":[{"sessionId":"child-2","parentTurnId":"turn-2"},{"sessionId":"child-1","parentTurnId":"turn-1"}]}"#.utf8)
         let parent = try JSONDecoder().decode(ThreadItem.self, from: linked)
         let legacyLink = try XCTUnwrap(parent.subagentTo?.first)
         XCTAssertNil(legacyLink.launchStatus)
@@ -256,7 +256,7 @@ final class SubagentTests: XCTestCase {
 
     @MainActor
     func testFailedLaunchLinkRendersErrorAndReasonWithoutChild() throws {
-        let data = Data(#"{"threadId":"missing-child","parentTurnId":"origin-turn","launchStatus":"failed","error":"Could not launch worker: executable not found","requestId":"spawn-failed"}"#.utf8)
+        let data = Data(#"{"sessionId":"missing-child","parentTurnId":"origin-turn","launchStatus":"failed","error":"Could not launch worker: executable not found","requestId":"spawn-failed"}"#.utf8)
         let link = try JSONDecoder().decode(SubagentLink.self, from: data)
         XCTAssertEqual(link.launchStatus, "failed")
         XCTAssertEqual(link.error, "Could not launch worker: executable not found")

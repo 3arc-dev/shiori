@@ -38,7 +38,7 @@ func TestBackgroundWebhookOptIn(t *testing.T) {
 		t.Fatal("unmarked foreground turn notified")
 	}
 	var started struct {
-		ThreadID string `json:"threadId"`
+		ThreadID string `json:"sessionId"`
 	}
 	if err := json.Unmarshal(f.call("run", "-b", "--json", "--notify", "--provider", "pi", "background"), &started); err != nil {
 		t.Fatal(err)
@@ -77,7 +77,7 @@ func TestPermissionWebhookOptIn(t *testing.T) {
 		}
 		args = append(args, "read-only probe")
 		var started struct {
-			ThreadID string `json:"threadId"`
+			ThreadID string `json:"sessionId"`
 		}
 		if err := json.Unmarshal(f.call(args...), &started); err != nil {
 			t.Fatal(err)

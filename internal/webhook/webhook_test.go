@@ -62,7 +62,7 @@ func TestNeedsPermissionWebhook(t *testing.T) {
 	if err := notifyRepo(context.Background(), client, t.TempDir(), "https://shiori.invalid/hook", "", thread, "turn", "needs_permission", "timestamp", nil); err != nil {
 		t.Fatal(err)
 	}
-	if got["status"] != "needs_permission" || got["threadStatus"] != "needs_permission" || got["exitCode"] != float64(1) {
+	if got["status"] != "needs_permission" || got["sessionStatus"] != "needs_permission" || got["exitCode"] != float64(1) {
 		t.Fatalf("unexpected webhook: %#v", got)
 	}
 }
@@ -97,7 +97,7 @@ func TestWebhookPriorityPayloadAndRetry(t *testing.T) {
 					if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 						t.Fatal(err)
 					}
-					expected := []string{"threadId", "turnId", "status", "threadStatus", "exitCode", "provider", "model", "project", "cwd", "host", "finishedAt"}
+					expected := []string{"sessionId", "turnId", "status", "sessionStatus", "exitCode", "provider", "model", "project", "cwd", "host", "finishedAt"}
 					if len(body) != len(expected) {
 						t.Errorf("payload field count = %d", len(body))
 					}
@@ -106,7 +106,7 @@ func TestWebhookPriorityPayloadAndRetry(t *testing.T) {
 							t.Errorf("missing payload field %s", field)
 						}
 					}
-					for field, value := range map[string]any{"threadId": "fixture", "turnId": "turn", "status": "completed", "threadStatus": "idle", "exitCode": float64(0), "cwd": scenario.cwd} {
+					for field, value := range map[string]any{"sessionId": "fixture", "turnId": "turn", "status": "completed", "sessionStatus": "idle", "exitCode": float64(0), "cwd": scenario.cwd} {
 						if !reflect.DeepEqual(body[field], value) {
 							t.Errorf("wrong %s", field)
 						}
