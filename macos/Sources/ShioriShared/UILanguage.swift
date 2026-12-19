@@ -346,7 +346,7 @@ public enum UIString: String, CaseIterable, Sendable {
     case stopFromCLI
     case stopShortcut
     case draftSaved
-    case saveDraft
+    case saveDraft, keepDraft
     case saveDraftHelp
     case sending
     case queue
@@ -1231,7 +1231,8 @@ public enum UIString: String, CaseIterable, Sendable {
             case .stopFromCLI: "開始元の CLI からこの実行を停止してください"
             case .stopShortcut: "実行を停止（⌘.）"
             case .draftSaved: "保持中"
-            case .saveDraft: "下書きを保持"
+            case .saveDraft: "下書きを保存"
+            case .keepDraft: "下書きを保持"
             case .saveDraftHelp: "この下書きをサイドバーに残します。別のセッションを始めるには「新しい下書き」（⌘N）を使ってください。"
             case .sending: "送信中…"
             case .queue: "キューに入れる"
@@ -2014,7 +2015,8 @@ public enum UIString: String, CaseIterable, Sendable {
             case .stopFromCLI: "Stop this run from the CLI that started it"
             case .stopShortcut: "Stop the run (⌘.)"
             case .draftSaved: "Draft Kept"
-            case .saveDraft: "Keep Draft"
+            case .saveDraft: "Save Draft"
+            case .keepDraft: "Keep Draft"
             case .saveDraftHelp: "Keep this draft in the sidebar. Use New Draft (⌘N) to start another session."
             case .sending: "Sending…"
             case .queue: "Queue"

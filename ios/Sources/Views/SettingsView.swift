@@ -88,8 +88,8 @@ struct SettingsView: View {
                             .disabled(uri.isEmpty || store.busy)
                     }
                 }
-                Section("Notifications") {
-                    Text("Manage notification subscriptions in the ntfy app.")
+                Section(UIString.notifications.text(language)) {
+                    Text(japanese ? "通知の購読は ntfy アプリで管理してください。" : "Manage notification subscriptions in the ntfy app.")
                         .font(.footnote)
                 }
                 if store.device != nil {

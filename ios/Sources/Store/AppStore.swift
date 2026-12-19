@@ -56,6 +56,24 @@ final class AppStore: ObservableObject {
     @Published var loadingOlderTurns = false
     @Published var olderTurnsError: String?
     @Published var selectedID: String?
+
+    struct SessionRoute: Hashable {
+        let id: String
+        let depth: Int
+    }
+    struct PreviousSession {
+        let detail: MobileThreadDetails
+        let olderTurns: [MobileTurn]
+        let hasMore: Bool
+        let cursor: String?
+    }
+    @Published private(set) var history: [PreviousSession] = []
+    var sessionPath: [SessionRoute] {
+        var path = history.enumerated().map { SessionRoute(id: $1.detail.thread.id, depth: $0) }
+        if let selectedID { path.append(SessionRoute(id: selectedID, depth: history.count)) }
+        return path
+    }
+
     @Published var status: CoreStatus?
     @Published var message: String?
     @Published var busy = false
@@ -78,7 +96,7 @@ final class AppStore: ObservableObject {
     var language: UILanguage { UILanguage.stored(in: defaults).resolved() }
     private var japanese: Bool { language == .japanese }
 
-    struct LocalDraft {
+    struct LocalDraft: Equatable {
         var prompt: String
         var generation: UInt64?
         var revision: Int
@@ -90,7 +108,14 @@ final class AppStore: ObservableObject {
     @Published var autosavingIDs: Set<String> = []
     @Published var autosaveError: String?
     @Published var autosaveGenerations: [String: UInt64] = [:]
-    var localDrafts: [String: LocalDraft] = [:]
+
+    struct UnconfirmedCreation {
+        let projectID: String
+        let draft: DraftPayload
+    }
+    @Published var unconfirmedCreation: UnconfirmedCreation?
+    @Published var queueDrafts: [String: String] = [:]
+    @Published var localDrafts: [String: LocalDraft] = [:]
     private var client: APIClient?
     private var transport: HTTPTransport?
     private var observer: Task<Void, Never>?
@@ -165,7 +190,9 @@ final class AppStore: ObservableObject {
         client = nil; self.transport = nil; device = nil
         threads = []; projects = []; details = nil; selectedID = nil; status = nil
         detailError = nil; generation = 0; instanceID = nil
-        autosaveError = nil; autosaveGenerations = [:]; localDrafts = [:]
+        autosaveError = nil; autosaveGenerations = [:]; localDrafts = [:]; queueDrafts = [:]
+        unconfirmedCreation = nil
+        history = []
         models = .empty; modelLoadError = nil
         resetJudgeStatus()
         resetOlderTurns()
@@ -263,11 +290,40 @@ final class AppStore: ObservableObject {
     }
 
     func select(_ id: String?) async {
+        if id == nil {
+            history = []
+        } else if let details, details.thread.id != id {
+            history.append(PreviousSession(detail: details, olderTurns: olderTurns,
+                                           hasMore: hasMoreOlderTurns, cursor: olderTurnsCursor))
+        }
+        setSelection(id)
+        if let id { await refreshSelection(id) }
+    }
+
+    // Restore the visible page synchronously so a pop keeps its scroll view and loaded history.
+    func popSessions(to count: Int) {
+        guard count < sessionPath.count else { return }
+        history.removeLast(history.count - count)
+        let previous = history.popLast()
+        setSelection(previous?.detail.thread.id, restoring: previous)
+        if let selectedID { Task { await refreshSelection(selectedID) } }
+    }
+
+    private func setSelection(_ id: String?, restoring previous: PreviousSession? = nil) {
         detailSequence += 1
         if id != selectedID { message = nil; autosaveError = nil }
-        selectedID = id; details = nil; detailError = nil
+        selectedID = id; details = previous?.detail; detailError = nil
         resetOlderTurns()
-        guard let id else { return }
+        if let previous {
+            olderTurns = previous.olderTurns
+            hasMoreOlderTurns = previous.hasMore
+            olderTurnsCursor = previous.cursor
+            olderTurnsThreadID = id
+        }
+    }
+
+    private func refreshSelection(_ id: String) async {
+        guard selectedID == id else { return }
         do { try await loadDetail(id: id) }
         catch {
             guard !Task.isCancelled, selectedID == id else { return }
@@ -467,6 +523,7 @@ final class AppStore: ObservableObject {
     func save(id: String, draft: DraftPayload, generation: UInt64, send: Bool, preserveAttachments: Bool = false) async -> SaveOutcome {
         guard let client, !busy, connection == .online else { return .rejected }
         busy = true; defer { busy = false }
+        let submitted = localDrafts[id]
         let saved: MutationResult
         do { saved = try await client.saveMobileDraft(id: id, draft: draft, expectedDraftGeneration: generation, preserveAttachments: preserveAttachments) }
         catch {
@@ -487,6 +544,10 @@ final class AppStore: ObservableObject {
             await mutationFailure(error, action: japanese ? "メッセージを送信" : "send the message", prefix: japanese ? "下書きを保存しました。" : "Draft saved. ")
             return rejectionReason(error) == nil ? .refreshRequired : .saved(savedGeneration)
         }
+        if localDrafts[id] == submitted {
+            localDrafts[id] = nil
+            autosaveGenerations[id] = nil
+        }
         await afterMutation(japanese ? "メッセージを受け付けました。" : "Message accepted.")
         return .sent
     }
@@ -498,13 +559,16 @@ final class AppStore: ObservableObject {
         do { created = try await client.createMobileDraft(projectId: projectID, draft: draft) }
         catch {
             await mutationFailure(error, action: japanese ? "下書きを作成" : "create the draft")
-            // A lost create response may already have created a draft. Close the composer
-            // so the refreshed Inbox can be inspected before another attempt.
-            return rejectionReason(error) == nil
+            guard rejectionReason(error) == nil else { return false }
+            // The Mac may have committed the draft. Keep a local copy without retrying.
+            unconfirmedCreation = .init(projectID: projectID, draft: draft)
+            message = japanese
+                ? "作成結果を確認できません。Inbox を更新し、セッションがなければ入力を復元してください。"
+                : "Could not confirm creation. Refresh the Inbox and restore your input only if the session is missing."
+            return true
         }
-        detailSequence += 1
-        selectedID = created.id; details = nil; detailError = nil
-        resetOlderTurns()
+        unconfirmedCreation = nil
+        setSelection(created.id)
         guard send else { await afterMutation(japanese ? "下書きを作成しました。" : "Draft created."); return true }
         guard let generation = created.draftGeneration else {
             await afterMutation(japanese ? "下書きを作成しましたが、バージョンを取得できませんでした。送信前に更新してください。" : "Draft created, but the saved version is missing. Refresh before sending.")
@@ -581,11 +645,17 @@ final class AppStore: ObservableObject {
         }
     }
 
+    func takeQueueDraft(id: String, appendingTo prompt: String) -> String {
+        guard let queued = queueDrafts.removeValue(forKey: id) else { return prompt }
+        return prompt.isEmpty ? queued : prompt + "\n" + queued
+    }
+
     func enqueue(id: String, turnID: String, prompt: String) async -> Bool {
         guard let client, !busy, connection == .online else { return false }
         busy = true; defer { busy = false }
         do {
             try await client.enqueueMobileMessage(id: id, turnId: turnID, prompt: prompt)
+            if queueDrafts[id] == prompt { queueDrafts[id] = nil }
             await afterMutation(japanese ? "次のメッセージをキューに追加しました。" : "Next message queued.")
             return true
         } catch {

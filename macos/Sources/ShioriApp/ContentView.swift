@@ -2645,7 +2645,7 @@ private struct PromptComposer: View {
                     }
                     if thread.status == .draft {
                         let saved = store.isSavedDraft(thread.id)
-                        Button(saved ? UIString.draftSaved.text(language) : UIString.saveDraft.text(language)) {
+                        Button(saved ? UIString.draftSaved.text(language) : UIString.keepDraft.text(language)) {
                             store.saveCurrentDraft()
                         }
                         .buttonStyle(.bordered)

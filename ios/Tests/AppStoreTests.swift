@@ -5,10 +5,17 @@ import ShioriShared
 private actor FakeTransport: RPCTransport {
     private var requests: [String] = []
     private var generationSent: Int?
+    private var beforeSendResponse: (@MainActor @Sendable () async -> Void)?
+    func onSend(_ action: @escaping @MainActor @Sendable () async -> Void) {
+        beforeSendResponse = action
+    }
+
+    let loseCreate: Bool
     let conflict: Bool
     let rejectSend: Bool
     let loseSend: Bool
-    init(conflict: Bool = false, rejectSend: Bool = false, loseSend: Bool = false) {
+    init(conflict: Bool = false, rejectSend: Bool = false, loseSend: Bool = false, loseCreate: Bool = false) {
+        self.loseCreate = loseCreate
         self.conflict = conflict
         self.rejectSend = rejectSend
         self.loseSend = loseSend
@@ -20,6 +27,7 @@ private actor FakeTransport: RPCTransport {
         requests.append(method)
         let id = request["id"] as! Int
         if method == "threads.createDraft" {
+            if loseCreate { throw URLError(.networkConnectionLost) }
             return try JSONSerialization.data(withJSONObject: ["v": 1, "id": id, "result": ["id": "t", "draftGeneration": 8]])
         }
         if method == "threads.saveDraft" {
@@ -28,6 +36,8 @@ private actor FakeTransport: RPCTransport {
         }
         if method == "threads.send" {
             generationSent = (request["params"] as? [String: Any])?["draftGeneration"] as? Int
+            await beforeSendResponse?()
+            beforeSendResponse = nil
             if loseSend { throw URLError(.networkConnectionLost) }
             if rejectSend { return try JSONSerialization.data(withJSONObject: ["v": 1, "id": id, "error": ["code": "forbidden", "message": "send denied"]]) }
             return try JSONSerialization.data(withJSONObject: ["v": 1, "id": id, "result": ["id": "t", "turnId": "turn"]])
@@ -346,6 +356,22 @@ private actor JudgeStatusTransport: RPCTransport {
         XCTAssertEqual(withDefault.recentModels(for: .codex), ["first", "second"])
     }
 
+    func testLostCreateResponseOffersRecoveryWithoutRetry() async {
+        let transport = FakeTransport(loseCreate: true)
+        let store = AppStore(client: APIClient(transport: transport))
+        let draft = DraftPayload(prompt: "hello", provider: .codex, model: "model",
+                                 attachments: [PromptAttachment(image: Data([1, 2, 3]))])
+        let dismissed = await store.create(projectID: "p", draft: draft, send: true)
+
+        XCTAssertTrue(dismissed)
+        XCTAssertNil(store.selectedID)
+        let requests = await transport.methods()
+        XCTAssertEqual(requests.filter { $0.hasPrefix("threads.") }, ["threads.createDraft"])
+        XCTAssertTrue(store.message?.contains("Inbox") == true)
+        XCTAssertEqual(store.unconfirmedCreation?.projectID, "p")
+        XCTAssertEqual(store.unconfirmedCreation?.draft, draft)
+    }
+
     func testCreateNotFoundKeepsComposerOpenWithoutRetry() async {
         let transport = NotFoundTransport()
         let store = AppStore(client: APIClient(transport: transport))
@@ -355,6 +381,7 @@ private actor JudgeStatusTransport: RPCTransport {
         XCTAssertNil(store.selectedID)
         XCTAssertEqual(methods.filter { $0 == "threads.createDraft" }.count, 1)
         XCTAssertTrue(store.message?.contains("project missing") == true)
+        XCTAssertNil(store.unconfirmedCreation)
     }
 
     func testRefreshClearsDisplayedDetailOnNotFound() async {
@@ -371,6 +398,34 @@ private actor JudgeStatusTransport: RPCTransport {
         XCTAssertNil(store.details)
         XCTAssertEqual(store.connection, .online)
         XCTAssertEqual(store.selectedID, "t")
+    }
+
+    func testAcceptedSendClearsOnlyTheSubmittedDraftAfterLeaving() async {
+        let transport = FakeTransport()
+        let store = AppStore(client: APIClient(transport: transport))
+        store.selectedID = "t"
+        await transport.onSend { await store.select(nil) }
+        store.localDrafts["t"] = .init(prompt: "hello", generation: 7, revision: 2, dirty: true)
+        store.autosaveGenerations["t"] = 7
+        let result = await store.save(id: "t", draft: DraftPayload(prompt: "hello", provider: .codex, model: nil),
+                                      generation: 7, send: true)
+        XCTAssertEqual(result, .sent)
+        XCTAssertNil(store.localDrafts["t"])
+        XCTAssertNil(store.autosaveGenerations["t"])
+    }
+
+    func testAcceptedSendKeepsEditsMadeBeforeTheResponse() async {
+        let transport = FakeTransport()
+        let store = AppStore(client: APIClient(transport: transport))
+        store.localDrafts["t"] = .init(prompt: "hello", generation: 7, revision: 2, dirty: true)
+        await transport.onSend {
+            store.localDrafts["t"]?.prompt += " again"
+            store.localDrafts["t"]?.revision += 1
+        }
+        let result = await store.save(id: "t", draft: DraftPayload(prompt: "hello", provider: .codex, model: nil),
+                                      generation: 7, send: true)
+        XCTAssertEqual(result, .sent)
+        XCTAssertEqual(store.localDrafts["t"]?.prompt, "hello again")
     }
 
     func testAcceptedSendRemainsSuccessfulWhenRefreshFails() async {
@@ -537,6 +592,37 @@ private actor JudgeStatusTransport: RPCTransport {
 
         await transport.finishStatus(1, with: .success(()))
         _ = await second.value
+    }
+
+    func testQueueInputCanBeAppendedOnceWithoutReplacingAnotherDraft() async {
+        let store = AppStore(client: APIClient(transport: HistoryTransport()))
+        await store.select("t1")
+        store.queueDrafts["t1"] = "next"
+        await store.select("t2")
+        store.queueDrafts["t2"] = "other"
+        store.popSessions(to: 1)
+
+        let prompt = store.takeQueueDraft(id: "t1", appendingTo: store.details?.draft?.prompt ?? "")
+        XCTAssertEqual(prompt, "draft-keep\nnext")
+        XCTAssertNil(store.queueDrafts["t1"])
+        XCTAssertEqual(store.queueDrafts["t2"], "other")
+    }
+
+    func testBackRestoresLoadedHistoryAndPagination() async {
+        let store = AppStore(client: APIClient(transport: HistoryTransport()))
+        await store.select("t1")
+        await store.loadOlderTurns(limit: 2)
+        await store.select("t2")
+        XCTAssertEqual(store.sessionPath.map(\.id), ["t1", "t2"])
+
+        store.popSessions(to: 1)
+        XCTAssertEqual(store.selectedID, "t1")
+        XCTAssertEqual(store.displayedTurns.first?.id, "turn3")
+        await store.loadOlderTurns(limit: 2)
+        XCTAssertEqual(store.displayedTurns.first?.id, "turn1")
+        store.popSessions(to: 0)
+        XCTAssertNil(store.selectedID)
+        XCTAssertTrue(store.sessionPath.isEmpty)
     }
 
     func testLoadOlderTurnsPagesDeduplicatesAndPreservesActiveStateAndDraft() async {
