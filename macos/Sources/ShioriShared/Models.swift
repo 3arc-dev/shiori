@@ -1463,7 +1463,9 @@ public struct ThreadItem: Codable, Equatable, Sendable, Identifiable {
 
 public func parseShioriThreadURL(_ url: URL) -> String? {
     guard url.scheme?.lowercased() == "shiori",
-          url.host?.lowercased() == "thread" else {
+          ["thread", "session"].contains(url.host?.lowercased() ?? ""),
+          url.user == nil, url.password == nil, url.port == nil,
+          url.query == nil, url.fragment == nil else {
         return nil
     }
     let parts = url.pathComponents.filter { $0 != "/" }
@@ -1471,6 +1473,22 @@ public func parseShioriThreadURL(_ url: URL) -> String? {
     let id = parts[0]
     guard isValidShioriID(id) else { return nil }
     return id
+}
+
+public enum SessionLinkResolution: Equatable {
+    case found(String)
+    case missing
+    case ambiguous
+}
+
+public func resolveSessionLink(_ id: String, ids: [String]) -> SessionLinkResolution {
+    let matches = ids.filter { $0.lowercased().hasPrefix(id.lowercased()) }
+    if matches.contains(id) { return .found(id) }
+    let exact = matches.filter { $0.caseInsensitiveCompare(id) == .orderedSame }
+    if exact.count == 1 { return .found(exact[0]) }
+    if matches.isEmpty { return .missing }
+    if matches.count != 1 { return .ambiguous }
+    return .found(matches[0])
 }
 
 public func isValidShioriID(_ id: String) -> Bool {

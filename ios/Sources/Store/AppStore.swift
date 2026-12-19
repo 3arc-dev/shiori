@@ -300,6 +300,26 @@ final class AppStore: ObservableObject {
         if let id { await refreshSelection(id) }
     }
 
+    func openSessionLink(_ id: String) async {
+        guard let client else {
+            message = japanese ? "設定で Mac とペアリングしてください。" : "Pair with your Mac in Settings to open this session."
+            return
+        }
+        do {
+            let detail = try await client.getMobileThread(id: id)
+            guard self.client === client else { return }
+            await select(detail.thread.id)
+        } catch {
+            guard self.client === client else { return }
+            if case APIError.rpc(let code, let reason) = error {
+                message = reason.isEmpty ? code : reason
+            } else {
+                handleConnectionError(error)
+                message = japanese ? "セッションを開けませんでした。" : "Could not open the session."
+            }
+        }
+    }
+
     // Restore the visible page synchronously so a pop keeps its scroll view and loaded history.
     func popSessions(to count: Int) {
         guard count < sessionPath.count else { return }

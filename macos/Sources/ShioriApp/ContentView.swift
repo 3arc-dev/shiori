@@ -1261,6 +1261,9 @@ struct ContentView: View {
             Button(String(format: UIString.copySessionMenu.text(language), sessionNumber)) {
                 copyToPasteboard(sessionNumber)
             }
+            Button(language.resolved() == .japanese ? "セッションリンクをコピー" : "Copy Session Link") {
+                copyToPasteboard("shiori://session/\(thread.id)")
+            }
             Button(UIString.openWorkingFinder.text(language)) {
                 store.revealInFinder(thread.cwd)
             }
