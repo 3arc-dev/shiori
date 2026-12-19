@@ -46,7 +46,7 @@ func (c *commandLine) view(command string, args []string) error {
 	case "list":
 		values, flags = "project cwd since limit", "json archived"
 	case "show":
-		values, flags = "since", "last all json no-tools"
+		values, flags = "since", "last all json with-tool-logs"
 	case "wait":
 		values, flags = "timeout", "json"
 	}
@@ -64,8 +64,8 @@ func (c *commandLine) view(command string, args []string) error {
 	if command != "list" && (len(opts.args) != 1 || !domain.ValidThreadRef(opts.args[0])) {
 		return errors.New("Specify a valid session ID")
 	}
-	if opts.flag("no-tools") && opts.mode != "json" {
-		return errors.New("--no-tools requires --json")
+	if opts.flag("with-tool-logs") && opts.mode != "json" {
+		return errors.New("--with-tool-logs requires --json")
 	}
 	var since time.Time
 	if opts.has("since") {
@@ -124,7 +124,7 @@ func (c *commandLine) view(command string, args []string) error {
 			thread.Draft = nil
 		}
 	}
-	if opts.flag("no-tools") {
+	if opts.mode == "json" && !opts.flag("with-tool-logs") {
 		for i, turn := range thread.Turns {
 			thread.Turns[i].Events = slices.DeleteFunc(turn.Events, func(e domain.Event) bool {
 				switch e["type"] {

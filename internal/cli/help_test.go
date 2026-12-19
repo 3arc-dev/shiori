@@ -35,6 +35,7 @@ func TestHelpListsAcceptedOptions(t *testing.T) {
 		"--binary",
 		"--exit-on-stdin-close",
 		"--archived",
+		"--with-tool-logs",
 		"--session",
 		"--parent",
 		"--request-id",

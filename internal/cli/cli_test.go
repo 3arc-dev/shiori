@@ -498,6 +498,8 @@ func TestViewFilters(t *testing.T) {
 			events := []state.Event{
 				{ID: "tool", Value: domain.Event{"type": "tool", "name": "read", "status": "completed", "output": "bulk"}},
 				{ID: "raw", Value: domain.Event{"type": "raw", "line": "bulk"}},
+				{ID: "thought", Value: domain.Event{"type": "thought", "text": "bulk"}},
+				{ID: "usage", Value: domain.Event{"type": "usage", "used": 42}},
 				{ID: "text", Value: domain.Event{"type": "text", "text": "reply"}},
 				{ID: "error", Value: domain.Event{"type": "error", "message": "problem"}},
 				{ID: "permission", Value: domain.Event{"type": "permission", "requestId": "req", "decision": "yes", "title": "Allow?", "options": []any{map[string]any{"optionId": "yes", "name": "Allow"}}}},
@@ -528,16 +530,17 @@ func TestViewFilters(t *testing.T) {
 		}
 	}
 	var result domain.Thread
-	lean := call("show", id, "--json", "--no-tools", "--since", cutoff)
+	lean := call("show", id, "--json", "--since", cutoff)
 	if err := json.Unmarshal([]byte(lean), &result); err != nil || len(result.Turns) != 1 || strings.Contains(lean, "bulk") {
 		t.Fatalf("lean: %s", lean)
 	}
 	events := result.Turns[0].Events
-	if len(events) != 4 || events[1]["text"] != "reply" || events[2]["message"] != "problem" ||
-		events[3]["requestId"] != "req" || events[3]["options"] == nil {
+	if len(events) != 5 || events[0]["type"] != "status" || events[1]["type"] != "usage" ||
+		events[2]["text"] != "reply" || events[3]["message"] != "problem" ||
+		events[4]["requestId"] != "req" || events[4]["options"] == nil {
 		t.Fatalf("events: %v", events)
 	}
-	if full := call("show", id, "--json"); strings.Count(full, "bulk") != 4 {
+	if full := call("show", id, "--json", "--with-tool-logs"); strings.Count(full, "bulk") != 6 {
 		t.Fatalf("full: %s", full)
 	}
 	if got := call("show", id, "--all", "--since", "30m"); strings.Count(got, "reply") != 1 {
@@ -546,7 +549,7 @@ func TestViewFilters(t *testing.T) {
 	if got := call("show", id, "--since", now.Add(time.Hour).Format(time.RFC3339)); got != "" {
 		t.Fatalf("future: %s", got)
 	}
-	for _, args := range [][]string{{"list", "--limit", "0"}, {"list", "--limit", "x"}, {"list", "--since", "-2h"}, {"show", id, "--since", "bad"}, {"show", id, "--no-tools"}} {
+	for _, args := range [][]string{{"list", "--limit", "0"}, {"list", "--limit", "x"}, {"list", "--since", "-2h"}, {"show", id, "--since", "bad"}, {"show", id, "--with-tool-logs"}, {"show", id, "--json", "--no-tools"}} {
 		if err := Run(context.Background(), args, strings.NewReader(""), io.Discard, io.Discard); err == nil || !strings.Contains(err.Error(), "--") {
 			t.Errorf("%v: %v", args, err)
 		}

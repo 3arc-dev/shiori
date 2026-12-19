@@ -45,7 +45,7 @@ shiori subsession spawn --parent <ID> [--provider codex|pi|agy|claude|grok|curso
 shiori subsession wait <ID>... [--timeout SECONDS] [--json]
 shiori wait <ID> [--timeout SECONDS] [--json]
 shiori list [--project NAME|ID] [--cwd DIR] [--archived] [--since TIME] [--limit N] [--json]
-shiori show <ID> [--since TIME] [--last | --all | --json [--no-tools]]
+shiori show <ID> [--since TIME] [--last | --all | --json [--with-tool-logs]]
 shiori rename <ID> [--json] "new title"
 shiori answer <ID> <request-id> <option-id>
 shiori status [--json]
@@ -62,6 +62,8 @@ shiori remote answer --target NAME SESSION_ID REQUEST_ID OPTION_ID
 shiori --version | -V
 shiori --help | -h | help
 
+show --json omits tool input and output, raw events and thoughts by default.
+Add --with-tool-logs to include all events.
 Use "-" or omit the prompt to read from standard input.
 Value options accept "--name value" and "--name=value". "--" ends option parsing.
 Repeat --additional-dir or its alias --add-dir to include more directories.
