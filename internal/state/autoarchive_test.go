@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -48,7 +49,7 @@ func TestAutoArchiveKeepsFiveNewestOrRecent(t *testing.T) {
 	assertArchived(t, s, idsB[5], true)
 }
 
-func TestPinnedThreadsSkipArchiveUntilUnpinned(t *testing.T) {
+func TestPinnedThreadsSkipAutoArchiveAndUnpinOnManualArchive(t *testing.T) {
 	s := newTestStore(t)
 	now := time.Now()
 	var ids []string
@@ -60,20 +61,17 @@ func TestPinnedThreadsSkipArchiveUntilUnpinned(t *testing.T) {
 	if err := writeJSON(path, []string{ids[0], ids[7]}, false); err != nil {
 		t.Fatal(err)
 	}
-	err := s.Update(func(tx *Tx) error { return tx.SetArchive(ids[7], true, now) })
-	if !errors.Is(err, domain.ErrConflict) {
-		t.Errorf("manual archive of pinned thread: got %v, want conflict", err)
-	}
 	update(t, s, func(tx *Tx) error { return tx.AutoArchive(now) })
 	assertArchived(t, s, ids[5], false) // The newest pin does not consume a slot.
 	assertArchived(t, s, ids[6], true)
 	assertArchived(t, s, ids[7], false)
 
-	if err := writeJSON(path, []string{}, false); err != nil {
-		t.Fatal(err)
-	}
-	update(t, s, func(tx *Tx) error { return tx.AutoArchive(now) })
+	update(t, s, func(tx *Tx) error { return tx.SetArchive(ids[7], true, now) })
 	assertArchived(t, s, ids[7], true)
+	var pins []string
+	if err := readJSON(path, &pins, true); err != nil || !slices.Equal(pins, ids[:1]) {
+		t.Fatalf("pins after manual archive: %v, err: %v", pins, err)
+	}
 }
 
 // Skip running and previously archived threads. Leave threads owned by another

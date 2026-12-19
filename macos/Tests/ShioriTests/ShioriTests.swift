@@ -1455,17 +1455,25 @@ final class ShioriTests: XCTestCase {
         let originallySelected = try XCTUnwrap(store.selectedThread)
         store.draftPrompt = "typed just before archiving"
         store.scheduleDraftSave()
+        store.toggleThreadPin(threadId)
         store.archiveThread(originallySelected)
+        XCTAssertEqual(store.pendingConfirmation, .archivePinnedThread(originallySelected))
+        store.pendingConfirmation = nil
+        XCTAssertTrue(store.pinnedThreadIds.contains(threadId))
+        store.archiveThread(originallySelected)
+        store.confirmPendingAction()
         while !store.threads.contains(where: { $0.id == threadId && $0.isArchived }) && Date() < deadline {
             try await Task.sleep(for: .milliseconds(30))
         }
         let archived = try XCTUnwrap(store.threads.first { $0.id == threadId && $0.isArchived })
         XCTAssertEqual(archived.title, "typed just before archiving")
+        XCTAssertFalse(store.pinnedThreadIds.contains(threadId))
         store.unarchiveThread(archived)
         while (store.selectedThread?.id != threadId || store.selectedThread?.isArchived != false) && Date() < deadline {
             try await Task.sleep(for: .milliseconds(30))
         }
         XCTAssertEqual(store.draftPrompt, "typed just before archiving")
+        XCTAssertFalse(store.pinnedThreadIds.contains(threadId))
 
         // Quitting immediately after submission preserves the draft, even before the pre-submit save begins.
         store.draftPrompt = "typed just before quit"

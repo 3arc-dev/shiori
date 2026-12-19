@@ -489,6 +489,8 @@ struct ContentView: View {
 
     private var confirmationTitle: String {
         switch store.pendingConfirmation {
+        case .archivePinnedThread(let thread):
+            return String(format: UIString.archivePinnedQuestion.text(language), thread.title)
         case .deleteThread(let thread):
             return String(format: UIString.deleteThreadQuestion.text(language), thread.title)
         case .deleteProject(let project):
@@ -502,6 +504,7 @@ struct ContentView: View {
 
     private var confirmationButtonLabel: String {
         switch store.pendingConfirmation {
+        case .archivePinnedThread: return UIString.archive.text(language)
         case .deleteThread: return UIString.deleteThread.text(language)
         case .deleteProject: return UIString.unregister.text(language)
         case .switchProvider: return UIString.switchProvider.text(language)
@@ -511,6 +514,8 @@ struct ContentView: View {
 
     private var confirmationMessage: String {
         switch store.pendingConfirmation {
+        case .archivePinnedThread:
+            return UIString.archivePinnedInfo.text(language)
         case .deleteThread:
             return UIString.deleteThreadInfo.text(language)
         case .deleteProject:
