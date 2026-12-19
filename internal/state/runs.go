@@ -94,7 +94,7 @@ func (tx *Tx) run(id string) (*Run, error) {
 	}
 	if err != nil || !domain.ValidID(r.ID) || !domain.ValidID(r.TurnID) ||
 		!filepath.IsAbs(r.Cwd) || !validIdentity(r.Owner) || r.ChildID != "" && !domain.ValidID(r.ChildID) {
-		return nil, fmt.Errorf("Invalid run record for thread %s", id)
+		return nil, fmt.Errorf("Invalid run record for session %s", id)
 	}
 	return &r, nil
 }
@@ -217,13 +217,33 @@ func (tx *Tx) startDraftRun(id string, h historyThread, local *localThread, gene
 	}
 	// Pi assigns its new session ID here, so check for a fresh session first.
 	var priorTurns []domain.Turn
-	if local.SessionID == nil {
+	if local.SessionID == nil && local.Rewind == nil {
 		turns := h.thread.Turns
 		priorTurns = turns[max(0, len(turns)-3):]
 	}
 	var forkContext string
 	var checkpoint *CodexCheckpoint
-	if local.Fork != nil && h.thread.ID == "" {
+	if local.Rewind != nil {
+		prefix, err := beforePrompt(h.thread.Turns, local.Rewind.TurnID)
+		if err != nil {
+			return Started{}, err
+		}
+		local.SessionID = nil
+		if len(prefix) > 0 {
+			last := prefix[len(prefix)-1]
+			if local.Metadata.Provider == "codex" && last.Status == "completed" {
+				settings, err := tx.replySettings(h, local, last.ID)
+				if err != nil {
+					return Started{}, err
+				}
+				checkpoint = settings.Codex
+			}
+			forkContext, err = tx.forkContext(id, prefix, draft)
+			if err != nil {
+				return Started{}, err
+			}
+		}
+	} else if local.Fork != nil && h.thread.ID == "" {
 		source, settings, err := tx.forkSource(*local.Fork)
 		if err != nil {
 			return Started{}, err
@@ -264,6 +284,9 @@ func (tx *Tx) startDraftRun(id string, h historyThread, local *localThread, gene
 		changes = append(changes, change{Kind: "create", Thread: &local.Metadata})
 	}
 	events := []Event{{"running", domain.Event{"type": "status", "status": "running"}}}
+	if local.Rewind != nil {
+		events[0].Value["rewindTurnId"] = local.Rewind.TurnID
+	}
 	if h.thread.ID == "" && local.Fork != nil {
 		events[0].Value["forkFrom"] = local.Fork.From
 		events[0].Value["forkTurnId"] = local.Fork.TurnID
@@ -543,7 +566,7 @@ func (tx *Tx) Recover(now time.Time) error {
 			continue
 		}
 		if err := tx.recoverRun(id, now); err != nil {
-			tx.Diagnostics = append(tx.Diagnostics, Diagnostic{MachineID: tx.store.machine, Reason: fmt.Sprintf("Thread %s: %v", id, err), Kind: "run"})
+			tx.Diagnostics = append(tx.Diagnostics, Diagnostic{MachineID: tx.store.machine, Reason: fmt.Sprintf("Session %s: %v", id, err), Kind: "run"})
 		}
 	}
 	owners, err := os.ReadDir(filepath.Dir(tx.ownershipPath("x")))

@@ -36,12 +36,12 @@ func handleWaitSubagentsMCP(ctx context.Context, arguments map[string]json.RawMe
 	}
 	var ids []string
 	if json.Unmarshal(arguments["ids"], &ids) != nil || len(ids) < 1 || len(ids) > MaxSubsessionWaitIDs {
-		return nil, &acpError{Code: -32602, Message: "ids must contain 1 to 4 full thread IDs"}
+		return nil, &acpError{Code: -32602, Message: "ids must contain 1 to 4 full session IDs"}
 	}
 	seen := make(map[string]bool, len(ids))
 	for _, id := range ids {
 		if !domain.ValidID(id) || seen[id] {
-			return nil, &acpError{Code: -32602, Message: "ids must contain distinct valid full thread IDs"}
+			return nil, &acpError{Code: -32602, Message: "ids must contain distinct valid full session IDs"}
 		}
 		seen[id] = true
 	}

@@ -51,14 +51,14 @@ func (tx *Tx) readCrashRecoveryRaw(id string) (*domain.CrashRecovery, error) {
 		return nil, nil
 	}
 	if err != nil || file.Version != crashRecoveryVersion {
-		return nil, fmt.Errorf("Invalid crash recovery record for thread %s", id)
+		return nil, fmt.Errorf("Invalid crash recovery record for session %s", id)
 	}
 	rec := file.Recovery
 	if !domain.ValidID(rec.OriginTurnID) || !domain.ValidID(rec.InterruptedTurnID) ||
 		(rec.ResumeTurnID != "" && !domain.ValidID(rec.ResumeTurnID)) ||
 		!validCrashRecoveryStatus(rec.Status) || rec.Attempts < 0 || rec.MaxAttempts < 1 ||
 		!domain.ValidTime(rec.UpdatedAt) {
-		return nil, fmt.Errorf("Invalid crash recovery record for thread %s", id)
+		return nil, fmt.Errorf("Invalid crash recovery record for session %s", id)
 	}
 	return &rec, nil
 }
@@ -147,7 +147,7 @@ func (tx *Tx) recordCrashInterruption(id, turnID string, prev *domain.CrashRecov
 // CrashRecovery returns the validated crash recovery state for a thread.
 func (tx *Tx) CrashRecovery(id string) (*domain.CrashRecovery, error) {
 	if !domain.ValidID(id) {
-		return nil, domain.Invalid("Invalid thread ID")
+		return nil, domain.Invalid("Invalid session ID")
 	}
 	return tx.crashRecovery(id)
 }
@@ -253,7 +253,7 @@ func (tx *Tx) StartCrashResume(id, turnID string, auto bool, owner runner.Identi
 	if domain.ProviderDisabled(local.Metadata.Provider) {
 		return Started{}, domain.ProviderDisabledError(local.Metadata.Provider)
 	}
-	if len(h.thread.Turns) == 0 || h.thread.Running() {
+	if local.Rewind != nil || len(h.thread.Turns) == 0 || h.thread.Running() {
 		return Started{}, domain.ErrConflict
 	}
 	rec, err := tx.crashRecovery(id)

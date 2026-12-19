@@ -112,7 +112,7 @@ func formatStatus(out io.Writer, report statusReport) error {
 		serve = "held"
 	}
 	_, err := fmt.Fprintf(out,
-		"State root: %s\nMachine ID: %s\nThreads: %d (local: %d, remote: %d, archived: %d)\nRunning threads: %d\nRun records: %d\nCompletion log: %d lines\nwebhook: %s\nserve.lock: %s\n",
+		"State root: %s\nMachine ID: %s\nSessions: %d (local: %d, remote: %d, archived: %d)\nRunning sessions: %d\nRun records: %d\nCompletion log: %d lines\nwebhook: %s\nserve.lock: %s\n",
 		report.StateRoot, report.MachineID, report.Threads, report.OwnThreads, report.OtherThreads,
 		report.ArchivedThreads, report.ActiveThreads, report.RunningRecords, report.CompletionLogRows, webhook, serve)
 	return err

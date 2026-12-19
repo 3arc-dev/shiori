@@ -64,7 +64,7 @@ func TestAgyCLIRunExecutesOverACP(t *testing.T) {
 	if body := strings.TrimSpace(out); body != "ACP answer" {
 		t.Fatalf("agy run body: %q", body)
 	}
-	if !strings.Contains(diag, "thread: ") {
+	if !strings.Contains(diag, "session: ") {
 		t.Fatalf("stderr misses the thread line: %s", diag)
 	}
 	id := handoffChildID(t, diag)

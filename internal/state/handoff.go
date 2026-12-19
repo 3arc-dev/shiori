@@ -107,7 +107,7 @@ func (tx *Tx) loadHandoffs(id string) ([]HandoffRecord, error) {
 		return nil, nil
 	}
 	if err != nil || file.Version != handoffVersion {
-		return nil, fmt.Errorf("Invalid handoff record for thread %s", id)
+		return nil, fmt.Errorf("Invalid handoff record for session %s", id)
 	}
 	pending := 0
 	for _, record := range file.Records {
@@ -120,14 +120,14 @@ func (tx *Tx) loadHandoffs(id string) ([]HandoffRecord, error) {
 			record.MemoTurnID != "" && !domain.ValidID(record.MemoTurnID) ||
 			record.Status == handoffChildPending && record.MemoTurnID != "" ||
 			record.TranscriptPath != "" && !filepath.IsAbs(record.TranscriptPath) {
-			return nil, fmt.Errorf("Invalid handoff record for thread %s", id)
+			return nil, fmt.Errorf("Invalid handoff record for session %s", id)
 		}
 		if record.Status != handoffChildCreated {
 			pending++
 		}
 	}
 	if pending > 1 {
-		return nil, fmt.Errorf("Invalid handoff record for thread %s", id)
+		return nil, fmt.Errorf("Invalid handoff record for session %s", id)
 	}
 	return file.Records, nil
 }
@@ -164,7 +164,7 @@ func validateHandoffParams(parent string, params HandoffParams) error {
 		return domain.ProviderDisabledError(params.Provider)
 	}
 	if params.Provider == parent {
-		return domain.Invalid("Cannot hand off to the same provider. Use shiori run --thread <ID> to continue")
+		return domain.Invalid("Cannot hand off to the same provider. Use shiori run --session <ID> to continue")
 	}
 	if strings.TrimSpace(params.Prompt) == "" {
 		return domain.Invalid("Specify the next instruction")
@@ -207,8 +207,11 @@ func (tx *Tx) HandoffBegin(id string, params HandoffParams, memoPrompt, legacyMe
 	if err != nil {
 		return HandoffPlan{}, err
 	}
+	if local.Rewind != nil {
+		return HandoffPlan{}, domain.ErrConflict
+	}
 	if len(h.thread.Turns) == 0 {
-		return HandoffPlan{}, domain.Invalid("Specify a thread that has already run")
+		return HandoffPlan{}, domain.Invalid("Specify a session that has already run")
 	}
 	records, err := tx.loadHandoffs(id)
 	if err != nil {
@@ -220,10 +223,10 @@ func (tx *Tx) HandoffBegin(id string, params HandoffParams, memoPrompt, legacyMe
 		if active != nil && active.MemoTurnID == last {
 			return HandoffPlan{}, fmt.Errorf("The handoff memo turn is running. Wait for it with shiori wait %s or stop it and retry: %w", id, domain.ErrConflict)
 		}
-		return HandoffPlan{}, fmt.Errorf("The parent thread is running: %w", domain.ErrConflict)
+		return HandoffPlan{}, fmt.Errorf("The parent session is running: %w", domain.ErrConflict)
 	}
 	if domain.StringValue(h.thread.ArchivedAt) != nil || domain.StringValue(local.ArchivedAt) != nil {
-		return HandoffPlan{}, domain.Invalid("Archived threads cannot be handed off")
+		return HandoffPlan{}, domain.Invalid("Archived sessions cannot be handed off")
 	}
 	if err := validateHandoffParams(local.Metadata.Provider, params); err != nil {
 		return HandoffPlan{}, err
@@ -258,7 +261,7 @@ func (tx *Tx) HandoffBegin(id string, params HandoffParams, memoPrompt, legacyMe
 					if local.Draft.Prompt == memoPrompt || local.Draft.Prompt == legacyMemoPrompt {
 						return HandoffPlan{Kind: HandoffPlanMemo, ChildID: active.ChildThreadID, MemoGeneration: generation}, nil
 					}
-					return HandoffPlan{}, domain.Invalid("The parent thread has an unsent draft. Send or delete it before handing off")
+					return HandoffPlan{}, domain.Invalid("The parent session has an unsent draft. Send or delete it before handing off")
 				}
 				return tx.beginFreshHandoff(id, local.Metadata.Provider, params, memoPrompt, now, discardActiveHandoff(records))
 			}
@@ -284,7 +287,7 @@ func (tx *Tx) beginFreshHandoff(id, parentProvider string, params HandoffParams,
 		return HandoffPlan{}, err
 	} else if generation != 0 && local != nil && local.Draft != nil &&
 		domain.HasPrompt(local.Draft.Prompt, local.Draft.Attachments) {
-		return HandoffPlan{}, domain.Invalid("The parent thread has an unsent draft. Send or delete it before handing off")
+		return HandoffPlan{}, domain.Invalid("The parent session has an unsent draft. Send or delete it before handing off")
 	}
 	childID, err := domain.NewID()
 	if err != nil {
@@ -337,13 +340,13 @@ func (tx *Tx) HandoffCreateChild(id, transcriptPath, pkg string, now time.Time) 
 		return domain.Thread{}, err
 	}
 	if len(h.thread.Turns) == 0 {
-		return domain.Thread{}, domain.Invalid("Specify a thread that has already run")
+		return domain.Thread{}, domain.Invalid("Specify a session that has already run")
 	}
 	if h.thread.Running() {
-		return domain.Thread{}, fmt.Errorf("The parent thread is running: %w", domain.ErrConflict)
+		return domain.Thread{}, fmt.Errorf("The parent session is running: %w", domain.ErrConflict)
 	}
 	if domain.StringValue(h.thread.ArchivedAt) != nil || domain.StringValue(local.ArchivedAt) != nil {
-		return domain.Thread{}, domain.Invalid("Archived threads cannot be handed off")
+		return domain.Thread{}, domain.Invalid("Archived sessions cannot be handed off")
 	}
 	if run, err := tx.run(id); err != nil {
 		return domain.Thread{}, err
@@ -366,7 +369,7 @@ func (tx *Tx) HandoffCreateChild(id, transcriptPath, pkg string, now time.Time) 
 	}
 	childID := active.ChildThreadID
 	if other := tx.history[childID]; other.thread.ID != "" || other.deleted {
-		return domain.Thread{}, fmt.Errorf("The child thread ID is already in use: %w", domain.ErrConflict)
+		return domain.Thread{}, fmt.Errorf("The child session ID is already in use: %w", domain.ErrConflict)
 	}
 	child, err := tx.readLocal(childID)
 	if err != nil {
@@ -433,7 +436,7 @@ func (tx *Tx) createChildDraft(parent localThread, active HandoffRecord, parentT
 	draft := domain.Draft{Provider: active.Provider, Prompt: pkg, Attachments: attachments,
 		Model: &active.Model, Effort: effort, Fast: active.Fast}
 	if !domain.ValidDraft(draft) || !domain.ValidAttachments(draft.Attachments) {
-		return nil, domain.Invalid("Invalid child thread settings")
+		return nil, domain.Invalid("Invalid child session settings")
 	}
 	child := &localThread{
 		Metadata: metadata{Title: title, Provider: active.Provider, CreatedAt: at, RepoKey: parent.Metadata.RepoKey},
@@ -498,11 +501,11 @@ func (tx *Tx) handoffLinks(id string) (string, []string, error) {
 	var mirror handoffChildMirror
 	err := readJSON(tx.handoffChildFile(id), &mirror, true)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return "", nil, fmt.Errorf("Invalid handoff record for thread %s", id)
+		return "", nil, fmt.Errorf("Invalid handoff record for session %s", id)
 	}
 	if err == nil {
 		if mirror.Version != handoffVersion || !domain.ValidID(mirror.ParentID) {
-			return "", nil, fmt.Errorf("Invalid handoff record for thread %s", id)
+			return "", nil, fmt.Errorf("Invalid handoff record for session %s", id)
 		}
 		from = mirror.ParentID
 	}

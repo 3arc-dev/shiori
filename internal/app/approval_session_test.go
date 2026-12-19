@@ -34,6 +34,9 @@ func TestSessionApproval(t *testing.T) {
 			if !owner.enabled() {
 				t.Fatal("shell approvals not negotiated")
 			}
+			if err := os.WriteFile(filepath.Join(f.store.Root(), "local", "approval-language"), []byte("japanese"), 0600); err != nil {
+				t.Fatal(err)
+			}
 			bin := filepath.Join(t.TempDir(), "codex")
 			answer := decision
 			reason := "Checks the local project."
@@ -45,7 +48,7 @@ func TestSessionApproval(t *testing.T) {
 			}
 			if err := os.WriteFile(bin, []byte(`#!/bin/sh
 case "$(cat)" in
- *"global instructions"*"project instructions"*"mise exec -- go test ./..."*) ;;
+ *"global instructions"*"project instructions"*"reason for ask in Japanese"*"mise exec -- go test ./..."*) ;;
  *) exit 4 ;;
 esac
 echo '{"decision":"`+answer+`","summary":"Runs project tests.","reason":"`+reason+`","confidence":0.99}'
@@ -244,5 +247,100 @@ func TestManualWithoutMatchingRule(t *testing.T) {
 	o.explainManual(event)
 	if event["approvalReason"] != "No applicable allow rule. Model review is disabled." {
 		t.Fatal(event)
+	}
+}
+
+func TestSessionToolReview(t *testing.T) {
+	f, owner, _ := approvalIntegrationFixture(t)
+	owner.lifecycle.audit = owner.lifecycle.saveAudit
+	s := state.DefaultJudgeSettings()
+	s.Enabled, s.Preset, s.Provider, s.ConsentProvider, s.Model = true, "session", "codex", "codex", "gpt-6-luna"
+	s.Exclusions = []string{"^tool .*private"}
+	data, _ := json.Marshal(map[string]any{"autoApprove": map[string]any{"judge": s}})
+	writeApprovalRules(t, f.store.Root(), string(data))
+	bin := filepath.Join(t.TempDir(), "codex")
+	if err := os.WriteFile(bin, []byte(`#!/bin/sh
+case "$(cat)" in
+ *"mcp shiori read_session "*"152"*) echo '{"decision":"allow","summary":"Reads the session.","reason":"inspection","confidence":1}' ;;
+ *"tool Read "*"main.go"*) echo '{"decision":"ask","summary":"Reads a file.","reason":"Check access.","confidence":1}' ;;
+ *) exit 3 ;;
+esac
+`), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("SHIORI_CODEX_BIN", bin)
+	var req acpMessage
+	if err := json.Unmarshal([]byte(`{"id":9,"method":"mcpServer/elicitation/request","params":{"threadId":"session","turnId":"turn","serverName":"shiori","mode":"form","requestedSchema":{"type":"object","properties":{}},"_meta":{"codex_approval_kind":"mcp_tool_call","tool_name":"read_session","tool_params":{"session":"#152"},"callId":"call1"}}}`), &req); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.turn.handle(req); err != nil || len(f.turn.judging) != 1 {
+		t.Fatalf("review not started: %v", err)
+	}
+	select {
+	case result := <-owner.results:
+		if !result.Result.Allow {
+			t.Fatalf("decision %+v", result)
+		}
+		if err := f.turn.finishJudging(result); err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("missing decision")
+	}
+	f.response(t, 9, "accept")
+	if err := f.turn.handle(acpMessage{Method: "item/completed", Params: map[string]any{"item": map[string]any{"type": "mcpToolCall", "id": "call1", "status": "completed"}}}); err != nil {
+		t.Fatal(err)
+	}
+	events := approvalIntegrationEvents(t, f)
+	last := events[len(events)-1]
+	if last["approvalSummary"] != "mcp …" || last["outcome"] != "completed" || last["approvalOperations"] != nil || last["command"] != nil {
+		t.Fatalf("unsafe audit: %+v", last)
+	}
+	r, _, _ := owner.engine.current(owner.request("", true))
+	r.Settings = s
+	r.Command = `tool Read {"file_path":"main.go"}`
+	result, err := PreviewApproval(t.Context(), f.store, r)
+	if err != nil || result.Allow || result.Reason != "Check access." {
+		t.Fatalf("preview %+v %v", result, err)
+	}
+	for _, op := range []string{`tool Read null`, `tool Read {"path":"private"}`, `tool Read {"path":".env"}`, `mcp x exec {"command":"git push"}`, `tool Edit {"new_string":"contents"}`, `tool Read {"path":"a","path":"b"}`} {
+		r.Command = op
+		r.Kind, _, _ = strings.Cut(op, " ")
+		if AssessApprovalGuard(r) != GuardManual {
+			t.Errorf("unsafe review: %s", op)
+		}
+	}
+}
+
+func TestPreviewReviewLanguage(t *testing.T) {
+	owner := approvalOwnerFixture(t)
+	store := owner.engine.store
+	s := state.DefaultJudgeSettings()
+	s.Enabled, s.Preset, s.Provider, s.ConsentProvider, s.Model = true, "session", "codex", "codex", "gpt-6-luna"
+	s.Prompt = "日本語の追加指示"
+	bin := filepath.Join(t.TempDir(), "codex")
+	if err := os.WriteFile(bin, []byte(`#!/bin/sh
+case "$(cat)" in
+ *UNTRUSTED_VALUE*) exit 2 ;;
+ *"reason for ask in English"*) lang=English ;;
+ *"reason for ask in Japanese"*) lang=Japanese ;;
+ *"Use the language of the policy notes"*) lang=notes ;;
+ *) exit 3 ;;
+esac
+echo '{"decision":"ask","summary":"Review.","reason":"'$lang'","confidence":1}'
+`), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("SHIORI_CODEX_BIN", bin)
+	for _, tc := range []struct{ pref, want string }{{"", "notes"}, {"english", "English"}, {"japanese", "Japanese"}, {"UNTRUSTED_VALUE", "notes"}} {
+		if tc.pref != "" {
+			if err := os.WriteFile(filepath.Join(store.Root(), "local", "approval-language"), []byte(tc.pref), 0600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		result, err := PreviewApproval(t.Context(), store, GuardRequest{Settings: s, Command: "git status"})
+		if err != nil || result.Allow || result.Reason != tc.want {
+			t.Fatalf("language %q: %+v %v", tc.pref, result, err)
+		}
 	}
 }

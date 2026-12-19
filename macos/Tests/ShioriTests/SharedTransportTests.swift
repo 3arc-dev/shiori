@@ -544,3 +544,107 @@ final class SharedTransportTests: XCTestCase {
         do { _ = try await task.value; XCTFail("expected cancellation or close") } catch {}
     }
 }
+
+private actor RewindTransport: RPCTransport {
+    private(set) var calls: [String] = []
+    private var generation = 0
+    private var pending = false
+    private var prior = ""
+
+    func send(requestBody: Data) async throws -> Data {
+        let request = try JSONSerialization.jsonObject(with: requestBody) as! [String: Any]
+        let method = request["method"] as! String
+        let params = request["params"] as! [String: Any]
+        var result: [String: Any] = ["id": "t"]
+        if method.hasPrefix("threads.") {
+            calls.append(method)
+            XCTAssertEqual(params["id"] as? String, "t")
+        }
+        switch method {
+        case "threads.saveDraft", "threads.rewind", "threads.undoRewind":
+            XCTAssertEqual(params["expectedDraftGeneration"] as? Int, generation)
+            generation += 1
+            result["draftGeneration"] = generation
+            if method == "threads.saveDraft" {
+                prior = (params["draft"] as! [String: Any])["prompt"] as! String
+            } else if method == "threads.rewind" {
+                XCTAssertEqual(params["turnId"] as? String, "A")
+                XCTAssertEqual(params["lastTurnId"] as? String, "B")
+                pending = true
+            } else {
+                pending = false
+            }
+        case "threads.get":
+            result = ["id": "t", "title": "Test", "status": "idle", "updatedAt": "now",
+                      "provider": "codex", "providerSessionId": "session", "draftGeneration": generation]
+            if pending {
+                result["rewindTurnId"] = "A"
+                result["draft"] = ["prompt": "First", "provider": "codex", "model": "chosen",
+                                   "attachments": [["text": "file"]]] as [String: Any]
+            } else {
+                result["draft"] = ["prompt": prior, "provider": "codex", "model": "chosen"]
+                result["turns"] = ["A", "B"].map {
+                    ["id": $0, "prompt": $0, "status": "completed", "sentAt": "now", "events": []] as [String: Any]
+                }
+            }
+        default: break
+        }
+        return try JSONSerialization.data(withJSONObject: ["v": 1, "id": request["id"]!, "result": result])
+    }
+
+    func close() {}
+}
+
+extension SharedTransportTests {
+    @MainActor
+    func testRewindFirstPromptAndUndoFlushDraftWithoutSending() async throws {
+        let transport = RewindTransport()
+        let api = APIClient(transport: transport)
+        let store = AppStore(defaults: UserDefaults(suiteName: UUID().uuidString)!, api: api)
+        defer { store.shutdown() }
+        store.daemonConnected = true
+        var thread = try await api.getThread(id: "t")
+        store.selectedThreadId = thread.id
+        store.selectedThread = thread
+        store.threads = [thread]
+        store.draftPrompt = "Unsent"
+        store.scheduleDraftSave()
+        let focus = store.focusPromptTrigger
+        await store.changeRewind(in: thread, to: "A")
+        let rewound = try XCTUnwrap(store.selectedThread)
+        XCTAssertTrue(rewound.turns.isEmpty)
+        XCTAssertEqual(store.threads.first?.rewindTurnId, "A")
+        XCTAssertFalse(rewound.canRewind)
+        XCTAssertTrue(rewound.canChangeRewind)
+        XCTAssertEqual(store.draftPrompt, "First")
+        XCTAssertEqual(store.draftAttachments, [PromptAttachment(text: "file")])
+        XCTAssertEqual(store.draftModel, "chosen")
+        XCTAssertFalse(needsProviderSwitchWarning(thread: rewound, from: .codex, to: .claude))
+        XCTAssertGreaterThan(store.focusPromptTrigger, focus)
+        await store.changeRewind(in: rewound, to: nil)
+        XCTAssertEqual(store.selectedThread?.turns.map(\.id), ["A", "B"])
+        XCTAssertNil(store.selectedThread?.rewindTurnId)
+        XCTAssertEqual(store.draftPrompt, "Unsent")
+        XCTAssertTrue(store.draftAttachments.isEmpty)
+        let calls = await transport.calls
+        XCTAssertEqual(calls, ["threads.get", "threads.saveDraft", "threads.get", "threads.rewind",
+                               "threads.get", "threads.undoRewind", "threads.get"])
+
+        XCTAssertTrue(thread.canRewind)
+        thread.status = .running
+        XCTAssertFalse(thread.canRewind)
+        thread.status = .idle
+        thread.queuedCount = 1
+        XCTAssertFalse(thread.canRewind)
+        thread.queuedCount = 0
+        thread.readOnly = true
+        XCTAssertFalse(thread.canRewind)
+        thread.readOnly = false
+        thread.archivedAt = "now"
+        XCTAssertFalse(thread.canRewind)
+        thread.archivedAt = nil
+        thread.forkFrom = "parent"
+        thread.forkTurnId = "B"
+        XCTAssertFalse(thread.canRewind)
+    }
+}

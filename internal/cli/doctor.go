@@ -85,7 +85,7 @@ func (c *commandLine) doctor(args []string) error {
 		fmt.Fprintf(c.out, "%s: %s. %s\n", location, finding.Reason, finding.Recovery)
 	}
 	for _, hint := range history.ProjectMappings {
-		fmt.Fprintf(c.out, "  Machine %s thread %s: %s project mapping for %s; select a local project explicitly.\n", hint.MachineID, hint.ThreadID, hint.Status, hint.RepoKey)
+		fmt.Fprintf(c.out, "  Machine %s session %s: %s project mapping for %s; select a local project explicitly.\n", hint.MachineID, hint.ThreadID, hint.Status, hint.RepoKey)
 	}
 	return nil
 }

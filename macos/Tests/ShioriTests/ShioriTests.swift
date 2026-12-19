@@ -317,6 +317,41 @@ final class ShioriTests: XCTestCase {
     }
 
     @MainActor
+    func testRewindDoubleEscapeRespectsCompletionAndConsumesReturn() throws {
+        _ = NSApplication.shared
+        let editor = PasteTextView()
+        editor.isEditable = true
+        editor.string = "Unsent"
+        editor.onSubmit = { XCTFail("Rewind must not submit") }
+        var keys: [UInt16] = []
+        var doubleEscapes: [Bool] = []
+        editor.onRewindKey = { key, twice in
+            keys.append(key)
+            if key == 53 { doubleEscapes.append(twice) }
+            return true
+        }
+        func press(_ key: UInt16, at time: TimeInterval) throws {
+            let event = try XCTUnwrap(NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: [], timestamp: time, windowNumber: 0,
+                context: nil, characters: "", charactersIgnoringModifiers: "", isARepeat: false, keyCode: key
+            ))
+            editor.keyDown(with: event)
+        }
+        editor.onCompletionKey = { $0 == .cancel }
+        try press(53, at: 1)
+        editor.onCompletionKey = nil
+        try press(53, at: 1.01)
+        try press(53, at: 2)
+        try press(53, at: 2.01)
+        try press(126, at: 5)
+        try press(125, at: 6)
+        try press(36, at: 7)
+        XCTAssertEqual(doubleEscapes, [false, false, true])
+        XCTAssertEqual(keys, [53, 53, 53, 126, 125, 36])
+        XCTAssertEqual(editor.string, "Unsent")
+    }
+
+    @MainActor
     func testEscapeInPromptEditorDoesNotSubmit() throws {
         _ = NSApplication.shared
         let editor = PasteTextView()
@@ -1420,17 +1455,25 @@ final class ShioriTests: XCTestCase {
         let originallySelected = try XCTUnwrap(store.selectedThread)
         store.draftPrompt = "typed just before archiving"
         store.scheduleDraftSave()
+        store.toggleThreadPin(threadId)
         store.archiveThread(originallySelected)
+        XCTAssertEqual(store.pendingConfirmation, .archivePinnedThread(originallySelected))
+        store.pendingConfirmation = nil
+        XCTAssertTrue(store.pinnedThreadIds.contains(threadId))
+        store.archiveThread(originallySelected)
+        store.confirmPendingAction()
         while !store.threads.contains(where: { $0.id == threadId && $0.isArchived }) && Date() < deadline {
             try await Task.sleep(for: .milliseconds(30))
         }
         let archived = try XCTUnwrap(store.threads.first { $0.id == threadId && $0.isArchived })
         XCTAssertEqual(archived.title, "typed just before archiving")
+        XCTAssertFalse(store.pinnedThreadIds.contains(threadId))
         store.unarchiveThread(archived)
         while (store.selectedThread?.id != threadId || store.selectedThread?.isArchived != false) && Date() < deadline {
             try await Task.sleep(for: .milliseconds(30))
         }
         XCTAssertEqual(store.draftPrompt, "typed just before archiving")
+        XCTAssertFalse(store.pinnedThreadIds.contains(threadId))
 
         // Quitting immediately after submission preserves the draft, even before the pre-submit save begins.
         store.draftPrompt = "typed just before quit"

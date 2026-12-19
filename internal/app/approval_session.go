@@ -2,6 +2,8 @@ package app
 
 import (
 	"context"
+	"encoding/json"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
@@ -16,9 +18,58 @@ import (
 
 var sensitiveApproval = regexp.MustCompile(`(?i)(\.ssh/|\.aws/|\.gnupg/|\.netrc\b|\.env\b|/auth\.json|/credentials\b|private key|authorization:|password[ =]|api[_-]?key[ =]|token[ =]|github_pat_|gh[pousr]_|sk-[a-zA-Z0-9]{16}|://[^/ ]+@)`)
 
+const manualToolReason = "This tool request requires manual review."
+
+// Shell commands keep their own namespace even when the executable is
+// literally named "tool" or "mcp". Only provider adapters create tool records.
+func reviewToolOperation(event domain.Event) string {
+	ops, _ := event["approvalOperations"].([]string)
+	if event["command"] == nil && len(ops) == 1 && (strings.HasPrefix(ops[0], "tool ") || strings.HasPrefix(ops[0], "mcp ")) {
+		return ops[0]
+	}
+	return ""
+}
+
+// Never send embedded commands, file bodies, prompts or credentials to
+// another provider. A shell wrapper must use the shell checks instead.
+var privateToolField = regexp.MustCompile(`(?i)"(command(_?line)?|cmd|script|code|contents?|file_?text|body|prompt|old_?string|new_?string|old_?text|new_?text|authorization|password|api[_-]?key|([a-z]+[_-]?)?token|secret|credentials)"\s*:`)
+
+func toolChecks(r GuardRequest, s state.JudgeSettings) judge.Result {
+	if approvalSecret(r.Command) {
+		return judge.Result{Reason: secretReason}
+	}
+	if excludedOperations(s.Exclusions, append([]string{r.Command, r.Cwd}, r.AdditionalDirs...)) {
+		return judge.Result{Reason: "An exclusion requires manual approval."}
+	}
+	kind, rest, _ := strings.Cut(r.Command, " ")
+	if kind == "mcp" {
+		server, tail, _ := strings.Cut(rest, " ")
+		if !validToolName(server) {
+			return judge.Result{Reason: manualToolReason}
+		}
+		rest = tail
+	}
+	name, raw, _ := strings.Cut(rest, " ")
+	var args map[string]any
+	if kind != r.Kind || !validToolName(name) || json.Unmarshal([]byte(raw), &args) != nil || args == nil || !judgeCredentialJSONUnique([]byte(raw)) {
+		return judge.Result{Reason: manualToolReason}
+	}
+	if approvalSecret(args) {
+		return judge.Result{Reason: secretReason}
+	}
+	normalized, _ := json.Marshal(args)
+	if privateToolField.Match(normalized) || sensitiveApproval.Match(normalized) {
+		return judge.Result{Reason: "Not sent to the review provider."}
+	}
+	return judge.Result{}
+}
+
 // The preview and live paths share local checks. A non-empty reason ends
 // evaluation locally, including when model access has not been granted.
 func sessionChecks(r GuardRequest, s state.JudgeSettings) (verifiedPush bool, stop judge.Result) {
+	if r.Kind == "tool" || r.Kind == "mcp" {
+		return false, toolChecks(r, s)
+	}
 	return parseApprovalShell(r.Command).checks(r, s)
 }
 
@@ -84,7 +135,7 @@ func (shell approvalShell) checks(r GuardRequest, s state.JudgeSettings) (verifi
 			switch name {
 			case "push", "git-push":
 				if len(shell.calls) != 1 || !verifiedBranchPush(r, args) {
-					return false, judge.Result{Summary: "This operation may publish Git changes.", Reason: "Only an explicit, same-name push to this thread's new PR branch on origin can be approved automatically."}
+					return false, judge.Result{Summary: "This operation may publish Git changes.", Reason: "Only an explicit, same-name push to this session's new PR branch on origin can be approved automatically."}
 				}
 				verifiedPush = true
 			case "cd", "pushd", "popd":
@@ -217,35 +268,47 @@ func PreviewApproval(ctx context.Context, store *state.Store, r GuardRequest) (j
 			return judge.Result{}, domain.Invalid("Unknown project")
 		}
 	}
+	var push bool
 	if strings.HasPrefix(r.Command, "mcp ") || strings.HasPrefix(r.Command, "tool ") {
 		if approvalSecret(r.Command) {
 			return judge.Result{Reason: secretReason}, nil
 		}
-		if _, ok := rules.toolMatch(r.Command); ok && !excludedOperations(s.Exclusions, []string{r.Command}) {
+		if _, ok := rules.toolMatch(r.Command); ok && !excludedOperations(s.Exclusions, append([]string{r.Command, r.Cwd}, r.AdditionalDirs...)) {
 			return judge.Result{Allow: true, Reason: "Matched a static command rule."}, nil
 		}
-		return judge.Result{Reason: "Automatic model review only evaluates shell commands; this request requires manual approval."}, nil
-	}
-	r.Command = strings.TrimPrefix(r.Command, "shell ")
-	shell := parseApprovalShell(r.Command)
-	push, stop := shell.checks(r, s)
-	if stop.Reason != "" {
-		return stop, nil
-	}
-	if _, ok := rules.match(shell.operations()); ok {
-		return judge.Result{Allow: true, Reason: "Matched a static command rule."}, nil
+		r.Kind, _, _ = strings.Cut(r.Command, " ")
+		if stop := toolChecks(r, s); stop.Reason != "" {
+			return stop, nil
+		}
+	} else {
+		r.Kind = "shell"
+		r.Command = strings.TrimPrefix(r.Command, "shell ")
+		shell := parseApprovalShell(r.Command)
+		var stop judge.Result
+		push, stop = shell.checks(r, s)
+		if stop.Reason != "" {
+			return stop, nil
+		}
+		if _, ok := rules.match(shell.operations()); ok {
+			return judge.Result{Allow: true, Reason: "Matched a static command rule."}, nil
+		}
 	}
 	if !s.Enabled || s.Preset != "session" || domain.ProviderDisabled(s.Provider) {
 		return judge.Result{Reason: "No matching rule or enabled session reviewer."}, nil
 	}
 	ctx, cancel := context.WithTimeout(ctx, time.Duration(s.TimeoutSeconds)*time.Second)
 	defer cancel()
-	return reviewSession(ctx, s, r.Command, push), nil
+	return reviewSession(ctx, store, s, r, push), nil
 }
 
 // Apply the same disclosure policy to the test preview and live decisions.
-func reviewSession(ctx context.Context, s state.JudgeSettings, command string, push bool) judge.Result {
-	result := judge.EvaluateSession(ctx, s, command, push)
+func reviewSession(ctx context.Context, store *state.Store, s state.JudgeSettings, r GuardRequest, push bool) judge.Result {
+	// Read on each review so running sessions pick up Mac display changes.
+	var language []byte
+	if store != nil {
+		language, _ = os.ReadFile(filepath.Join(store.Root(), "local", "approval-language"))
+	}
+	result := judge.EvaluateSession(ctx, s, r.Kind, r.Command, push, string(language))
 	if approvalSecret(result.Summary, result.Reason) {
 		return judge.Result{Reason: secretReason, LatencyMS: result.LatencyMS}
 	}
@@ -339,7 +402,17 @@ func (o *approvalOwner) explainManualWithReason(event domain.Event, fallbackReas
 		if fallbackReason != "" {
 			explainReview(event, judge.Result{Reason: fallbackReason})
 		} else if settings.Preset == "session" {
-			explainReview(event, judge.Result{Reason: "Automatic model review only evaluates shell commands; this request requires manual approval."})
+			reason := manualToolReason
+			if op := reviewToolOperation(event); op != "" {
+				r.Kind, _, _ = strings.Cut(op, " ")
+				r.Command = op
+				if stop := toolChecks(r, settings); stop.Reason != "" {
+					reason = stop.Reason
+				} else if r.ProjectID == "" {
+					reason = "The working directory or additional directories do not match a registered project."
+				}
+			}
+			explainReview(event, judge.Result{Reason: reason})
 		} else {
 			explainReview(event, judge.Result{Reason: "Automatic approval did not run for this request."})
 		}

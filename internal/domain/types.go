@@ -186,6 +186,7 @@ type Thread struct {
 	ErrorKind         ErrorKind          `json:"errorKind,omitempty"`
 	Error             string             `json:"error,omitempty"`
 	ErrorResetAt      string             `json:"errorResetAt,omitempty"`
+	RewindTurnID      string             `json:"rewindTurnId,omitempty"`
 	ForkFrom          string             `json:"forkFrom,omitempty"`
 	ForkTurnID        string             `json:"forkTurnId,omitempty"`
 	// Populate handoff links at read time from files in local/handoffs/.
@@ -607,8 +608,8 @@ func WorkDirs(inputs []string, cwd string) ([]string, error) {
 
 var (
 	ErrInvalid  = errors.New("Invalid input")
-	ErrNotFound = errors.New("Thread not found")
-	ErrReadOnly = errors.New("Threads from other machines are read-only")
+	ErrNotFound = errors.New("Session not found")
+	ErrReadOnly = errors.New("Sessions from other machines are read-only")
 	ErrConflict = errors.New("The state changed before the operation could complete")
 	ErrStorage  = errors.New("Could not confirm that state was saved")
 )

@@ -42,7 +42,6 @@ type subagentMemo struct {
 }
 
 type Tx struct {
-	threadPinSet map[string]bool
 	subagentMemo *subagentMemo
 	store        *Store
 	history      map[string]historyThread
@@ -67,6 +66,7 @@ type historySnapshot struct {
 }
 
 type localThread struct {
+	Rewind            *pendingRewind            `json:"rewind,omitempty"`
 	Fork              *forkPoint                `json:"fork,omitempty"`
 	Replies           map[string]replySettings  `json:"replies,omitempty"`
 	Metadata          metadata                  `json:"metadata"`
@@ -317,7 +317,6 @@ func (s *Store) transaction(write bool, operation func(*Tx) error) error {
 			if err == nil && tx.damaged == nil && len(tx.Diagnostics) == 0 {
 				tx.writable = false
 				tx.subagentMemo = nil
-				tx.threadPinSet = nil
 				if snap, snapErr := s.captureSnapshot(); snapErr == nil {
 					s.cached, s.snap = tx, snap
 				} else {
@@ -697,12 +696,16 @@ func (tx *Tx) readLocal(id string) (*localThread, error) {
 		(local.Draft != nil && (local.Generation == 0 || !domain.ValidDraft(*local.Draft) ||
 			!domain.ValidAttachments(local.Draft.Attachments) ||
 			local.Draft.Provider != local.Metadata.Provider)) {
-		return nil, fmt.Errorf("Invalid local thread %s", id)
+		return nil, fmt.Errorf("Invalid local session %s", id)
 	}
 	for _, dir := range local.AdditionalDirs {
 		if !filepath.IsAbs(dir) {
-			return nil, fmt.Errorf("Invalid additional directory for local thread %s", id)
+			return nil, fmt.Errorf("Invalid additional directory for local session %s", id)
 		}
+	}
+	// The replacement start and its cutoff commit in the same history batch.
+	if local.Rewind != nil && local.Rewind.BaseGeneration != tx.history[id].generation {
+		local.Rewind = nil
 	}
 	return &local, nil
 }
@@ -722,7 +725,7 @@ func (tx *Tx) owned(id string) (historyThread, *localThread, error) {
 		return historyThread{}, nil, err
 	}
 	if !domain.ValidID(id) {
-		return historyThread{}, nil, errors.New("Invalid thread ID")
+		return historyThread{}, nil, errors.New("Invalid session ID")
 	}
 	h := tx.history[id]
 	if h.deleted {
@@ -737,7 +740,7 @@ func (tx *Tx) owned(id string) (historyThread, *localThread, error) {
 	}
 	if local == nil {
 		if h.thread.ID != "" {
-			return h, nil, errors.New("Local thread settings are missing")
+			return h, nil, errors.New("Local session settings are missing")
 		}
 		return h, nil, domain.ErrNotFound
 	}
@@ -760,7 +763,7 @@ func (tx *Tx) Get(id string, projects []domain.Project) (domain.Thread, error) {
 
 func (tx *Tx) get(id string, projects []domain.Project) (domain.Thread, error) {
 	if !domain.ValidID(id) {
-		return domain.Thread{}, errors.New("Invalid thread ID")
+		return domain.Thread{}, errors.New("Invalid session ID")
 	}
 	h := tx.history[id]
 	if h.deleted {
@@ -809,6 +812,15 @@ func (tx *Tx) get(id string, projects []domain.Project) (domain.Thread, error) {
 		}
 		t.Cwd, t.AdditionalDirs, t.PermissionMode = local.Cwd, local.AdditionalDirs, local.PermissionMode
 		t.Model, t.Effort, t.Fast, t.ProviderSessionID = local.Model, local.Effort, local.Fast, local.SessionID
+		if local.Rewind != nil {
+			t.RewindTurnID = local.Rewind.TurnID
+			t.Turns, err = beforePrompt(t.Turns, t.RewindTurnID)
+			if err != nil {
+				return t, err
+			}
+			t.Status, t.Error, t.ErrorKind, t.ErrorResetAt = "idle", "", "", ""
+			t.AvailableCommands = nil
+		}
 		if local.Draft != nil && local.Generation > h.generation {
 			t.Draft = local.Draft
 			if local.UpdatedAt > t.UpdatedAt {
@@ -833,7 +845,9 @@ func (tx *Tx) get(id string, projects []domain.Project) (domain.Thread, error) {
 	if err != nil {
 		return t, err
 	}
-	t.CrashRecovery = recovery
+	if t.RewindTurnID == "" {
+		t.CrashRecovery = recovery
+	}
 	if t.Running() {
 		run, err := tx.run(id)
 		if err != nil {
@@ -912,19 +926,16 @@ func archiveExpired(t domain.Thread, now time.Time, days float64) bool {
 	return err == nil && now.Sub(date).Hours()/24 >= days
 }
 
-func (tx *Tx) threadPins() (map[string]bool, error) {
-	if tx.threadPinSet == nil {
-		var ids []string
-		err := readJSON(filepath.Join(tx.store.root, "local", "pinned-threads.json"), &ids, true)
-		if err != nil && !errors.Is(err, os.ErrNotExist) {
-			return nil, fmt.Errorf("could not read pinned threads: %w", err)
-		}
-		tx.threadPinSet = make(map[string]bool, len(ids))
-		for _, id := range ids {
-			tx.threadPinSet[id] = true
-		}
+func (tx *Tx) threadPinsPath() string {
+	return filepath.Join(tx.store.root, "local", "pinned-threads.json")
+}
+
+func (tx *Tx) threadPins() ([]string, error) {
+	var ids []string
+	if err := readJSON(tx.threadPinsPath(), &ids, true); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return nil, fmt.Errorf("could not read pinned sessions: %w", err)
 	}
-	return tx.threadPinSet, nil
+	return ids, nil
 }
 
 // For each project (grouped by cwd), keep pinned sessions, the five newest
@@ -939,9 +950,13 @@ func (tx *Tx) AutoArchive(now time.Time) error {
 	if err != nil {
 		return err
 	}
-	pins, err := tx.threadPins()
+	ids, err := tx.threadPins()
 	if err != nil {
 		return err
+	}
+	pins := make(map[string]bool, len(ids))
+	for _, id := range ids {
+		pins[id] = true
 	}
 	// List sorts by descending UpdatedAt, so the first threads in each cwd group are the newest.
 	seen := map[string]int{}
@@ -958,8 +973,8 @@ func (tx *Tx) AutoArchive(now time.Time) error {
 		if err != nil || now.Sub(updated) < AutoArchiveHours {
 			continue
 		}
-		if err := tx.SetArchive(t.ID, true, now); err != nil {
-			failures = append(failures, fmt.Errorf("Could not automatically archive thread %s: %w", t.ID, err))
+		if err := tx.setArchive(t.ID, true, now); err != nil {
+			failures = append(failures, fmt.Errorf("Could not automatically archive session %s: %w", t.ID, err))
 		}
 	}
 	return errors.Join(failures...)
@@ -974,7 +989,7 @@ func (tx *Tx) Sweep(now time.Time, days float64) error {
 	for _, t := range threads {
 		if !t.ReadOnly && archiveExpired(t, now, days) {
 			if err := tx.Delete(t.ID, now); err != nil {
-				failures = append(failures, fmt.Errorf("Could not process expiration for thread %s: %w", t.ID, err))
+				failures = append(failures, fmt.Errorf("Could not process expiration for session %s: %w", t.ID, err))
 			}
 		}
 	}
@@ -982,6 +997,23 @@ func (tx *Tx) Sweep(now time.Time, days float64) error {
 }
 
 func (tx *Tx) SetArchive(id string, archive bool, now time.Time) error {
+	if !archive {
+		return tx.setArchive(id, false, now)
+	}
+	pins, err := tx.threadPins()
+	if err != nil {
+		return err
+	}
+	if err := tx.setArchive(id, true, now); err != nil {
+		return err
+	}
+	if slices.Contains(pins, id) {
+		return writeJSON(tx.threadPinsPath(), slices.DeleteFunc(pins, func(pin string) bool { return pin == id }), false)
+	}
+	return nil
+}
+
+func (tx *Tx) setArchive(id string, archive bool, now time.Time) error {
 	h, local, err := tx.owned(id)
 	if err != nil {
 		return err
@@ -999,13 +1031,6 @@ func (tx *Tx) SetArchive(id string, archive bool, now time.Time) error {
 	}
 	item := change{Kind: "unarchive"}
 	if archive {
-		pins, err := tx.threadPins()
-		if err != nil {
-			return err
-		}
-		if pins[id] {
-			return domain.ErrConflict
-		}
 		item = change{Kind: "archive", Value: &at}
 	}
 	if h.thread.ID != "" {

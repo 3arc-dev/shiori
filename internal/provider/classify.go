@@ -200,7 +200,7 @@ func cursorMissingSession(text string) bool {
 	return strings.Contains(lower, "no session found with id")
 }
 
-const cursorMissingSessionHint = "This Grok Build session could not be resumed by the unified `grok` CLI (legacy `cursor-agent` sessions cannot be resumed directly by `grok` 2.x). Your Shiori history is preserved; start a new thread or use handoff to continue with recent context."
+const cursorMissingSessionHint = "This Grok Build session could not be resumed by the unified `grok` CLI (legacy `cursor-agent` sessions cannot be resumed directly by `grok` 2.x). Your Shiori history is preserved; start a new session or use handoff to continue with recent context."
 
 func cursorMissingSessionMessage(message string) string {
 	if strings.Contains(message, "legacy `cursor-agent` sessions cannot be resumed") {

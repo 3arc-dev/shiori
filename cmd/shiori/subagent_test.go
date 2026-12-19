@@ -67,7 +67,7 @@ func TestSubsessionCLI(t *testing.T) {
 		t.Fatal(err)
 	}
 	if out, err := f.command("subsession", "spawn", "--parent", parent.ID, "another child").CombinedOutput(); err == nil ||
-		!strings.Contains(string(out), "Specify a running parent thread") {
+		!strings.Contains(string(out), "Specify a running parent session") {
 		t.Fatalf("spawn from inactive parent: %v: %s", err, out)
 	}
 	waitForSubagentTurn(t, store, first["threadId"])

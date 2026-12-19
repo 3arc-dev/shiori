@@ -64,7 +64,7 @@ enum PermissionApprovalState: Equatable, Sendable {
         connection: AppStore.Connection
     ) -> PermissionApprovalState {
         if detail.thread.readOnly || detail.thread.isArchived {
-            return .unavailable("This thread is read-only.")
+            return .unavailable("This session is read-only.")
         }
         if detail.thread.canAnswerPermission != true {
             if detail.thread.executionOwner == "cli" {

@@ -11,7 +11,7 @@ import (
 
 func (c *commandLine) answerPermission(args []string) error {
 	if len(args) != 3 || !domain.ValidThreadRef(args[0]) || args[1] == "" || args[2] == "" {
-		return errors.New("Usage: shiori answer <thread-id> <request-id> <option-id>")
+		return errors.New("Usage: shiori answer <session-id> <request-id> <option-id>")
 	}
 	if err := c.open(); err != nil {
 		return err

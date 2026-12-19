@@ -20,7 +20,7 @@ Use the same host for the Xcode build setting and the HTTPS pairing address. The
 
 1. In Shiori on the Mac, open **Settings** and select the iPhone connection section. Choose the action to show the pairing QR code. The first use enables remote access for the Mac daemon.
 2. In Shiori on the iPhone, open **Settings**, select the QR scanner, then scan and confirm the connection. To pair without using the camera, run `shiori remote pair | cat` on the Mac and enter the resulting URI in the iPhone app.
-3. Open a thread on the phone, or choose a registered project to start a draft.
+3. Open a session on the phone, or choose a registered project to start a draft.
 
 The QR code and URI contain a short-lived pairing code. Share them only with the device you intend to pair. To view or revoke paired devices, use Mac settings or:
 
@@ -42,6 +42,6 @@ The sanitized event fields and outcome states are defined in the [auto-approval 
 
 ## Optional notifications
 
-Configure an ntfy endpoint in the Mac's iPhone connection settings. Changes take effect at the next daemon start. Approval, completion, and error events can open the corresponding thread in the iPhone app. You can opt into including the project name in the notification.
+Configure an ntfy endpoint in the Mac's iPhone connection settings. Changes take effect at the next daemon start. Approval, completion, and error events can open the corresponding session in the iPhone app. You can opt into including the project name in the notification.
 
 For the transport, access controls, and RPC contract, see the [remote access design](ios-remote-design.md).

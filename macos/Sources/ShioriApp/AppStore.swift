@@ -4,7 +4,26 @@ import Foundation
 import Observation
 import UserNotifications
 
+extension UILanguage {
+    // The daemon and CLI workers cannot read the app's UserDefaults.
+    func writeApprovalLanguage(root: URL) throws {
+        let file = root.appendingPathComponent("local/approval-language")
+        try Data(resolved().rawValue.utf8).write(to: file, options: .atomic)
+    }
+}
+
+extension ThreadItem {
+    var canChangeRewind: Bool {
+        !status.isActive && !readOnly && !isArchived && effectiveQueuedCount == 0 && !isForkDraft
+    }
+
+    var canRewind: Bool {
+        canChangeRewind && rewindTurnId == nil && !turns.isEmpty
+    }
+}
+
 enum PendingConfirmation: Equatable {
+    case archivePinnedThread(ThreadItem)
     case deleteThread(ThreadItem)
     case deleteProject(ProjectItem)
     case switchProvider(threadId: String, from: ProviderKind, to: ProviderKind)
@@ -16,7 +35,7 @@ func needsProviderSwitchWarning(
     from currentProvider: ProviderKind,
     to newProvider: ProviderKind
 ) -> Bool {
-    guard currentProvider != newProvider else { return false }
+    guard thread.rewindTurnId == nil, currentProvider != newProvider else { return false }
     guard let sessionId = thread.providerSessionId, !sessionId.isEmpty else { return false }
     return true
 }
@@ -619,6 +638,15 @@ final class AppStore {
         }
     }
 
+    func syncApprovalLanguage(_ language: UILanguage) {
+        guard api != nil else { return }
+        do {
+            try language.writeApprovalLanguage(root: URL(fileURLWithPath: ServerProcess.stateRoot()))
+        } catch {
+            alertMessage = error.localizedDescription
+        }
+    }
+
     func boot() {
         guard !hasStartedBoot else { return }
         hasStartedBoot = true
@@ -657,6 +685,7 @@ final class AppStore {
                 try await client.verifyConnection()
                 self.daemonConnected = info.daemonStateRoot != nil
                 self.api = client
+                self.syncApprovalLanguage(.stored(in: self.defaults))
                 self.isBooting = false
                 await self.refreshList()
                 await self.loadProjects()
@@ -779,6 +808,11 @@ final class AppStore {
                       let listed = latest.first(where: { $0.id == current.id }) else { return false }
                 return listed.status != current.status
             }()
+            // The core also removes pins when another client archives a session.
+            if !pinnedThreadIds.isEmpty {
+                let archived = Set(latest.lazy.filter(\.isArchived).map(\.id))
+                pinnedThreadIds.removeAll { archived.contains($0) }
+            }
             self.threads = latest
 
             if selectedChangedStatus || selectedDraftChanged, let id = selectedThreadId {
@@ -1136,6 +1170,47 @@ final class AppStore {
         return thread.cwd
     }
 
+    func changeRewind(in thread: ThreadItem, to turnId: String?) async {
+        guard let api, selectedThreadId == thread.id, let current = selectedThread,
+              current.id == thread.id, current.canChangeRewind, current.rewindTurnId == thread.rewindTurnId,
+              current.turns.last?.id == thread.turns.last?.id,
+              !isSending, !isSelectingThread, !isCreatingDraft,
+              (turnId == nil) == (thread.rewindTurnId != nil) else { return }
+        if activeDraftEdits[thread.id] != nil || conflictedDraftEdits[thread.id] != nil {
+            scheduleDraftSave()
+        }
+        isSending = true
+        defer { isSending = false }
+        do {
+            let saved = try await savePendingDraft()
+            guard selectedThreadId == thread.id, !isSelectingThread else { return }
+            let savedGeneration = saved?.thread.id == thread.id ? saved?.thread.draftGeneration : nil
+            let generation = savedGeneration ?? loadedEditorDraftGeneration ?? thread.draftGeneration ?? 0
+            let result: MutationResult
+            if let turnId {
+                guard let last = thread.turns.last, thread.turns.contains(where: { $0.id == turnId }) else { return }
+                result = try await api.rewindThread(id: thread.id, turnId: turnId,
+                    expectedDraftGeneration: generation, lastTurnId: last.id)
+            } else {
+                result = try await api.undoRewind(id: thread.id, expectedDraftGeneration: generation)
+            }
+            let updated = try await api.getThread(id: result.id)
+            guard selectedThreadId == thread.id, !isSelectingThread else { return }
+            // Discard any detail poll started before the mutation completed.
+            selectionGeneration += 1
+            locallySavedGenerations[thread.id] = result.draftGeneration
+            locallySavedUpdatedAt[thread.id] = updated.updatedAt
+            activeDraftEdits[thread.id] = nil
+            conflictedDraftEdits[thread.id] = nil
+            selectedThread = updated
+            if let index = threads.firstIndex(where: { $0.id == thread.id }) { threads[index] = updated }
+            syncEditor(from: updated)
+            focusPromptTrigger += 1
+        } catch {
+            alertMessage = error.localizedDescription
+        }
+    }
+
     func forkThread(id: String, turnId: String? = nil) async {
         guard let api, !isCreatingDraft, !isSelectingThread, !isSending else { return }
         let originalSelection = selectedThreadId
@@ -1404,6 +1479,8 @@ final class AppStore {
         guard let action = pendingConfirmation else { return }
         pendingConfirmation = nil
         switch action {
+        case .archivePinnedThread(let thread):
+            archiveThread(thread, confirmed: true)
         case .deleteThread(let thread):
             deleteThread(thread)
         case .deleteProject(let project):
@@ -1875,7 +1952,7 @@ final class AppStore {
         saveTask?.cancel()
         saveGeneration += 1
         let threadId = thread.id
-        let editable = thread.turns.isEmpty
+        let editable = thread.turns.isEmpty && thread.rewindTurnId == nil
         let payload = currentDraftPayload(for: thread)
         let cwdTrimmed = editable ? draftCwd.trimmingCharacters(in: .whitespacesAndNewlines) : nil
         let cwdToSend = (cwdTrimmed?.isEmpty == false) ? cwdTrimmed : nil
@@ -1912,7 +1989,7 @@ final class AppStore {
         saveGeneration += 1
         let revision = saveGeneration
         let threadId = thread.id
-        let editable = thread.turns.isEmpty
+        let editable = thread.turns.isEmpty && thread.rewindTurnId == nil
         let payload = currentDraftPayload(for: thread)
         recordLastModelSettings(
             provider: draftProvider,
@@ -2482,11 +2559,15 @@ final class AppStore {
 
     func canArchive(_ target: ThreadItem) -> Bool {
         !target.readOnly && !target.status.isActive && !target.isArchived
-            && !pinnedThreadIds.contains(target.id) && !(isSending && selectedThreadId == target.id)
+            && !(isSending && selectedThreadId == target.id)
     }
 
-    func archiveThread(_ target: ThreadItem) {
+    func archiveThread(_ target: ThreadItem, confirmed: Bool = false) {
         guard let api, canArchive(target) else { return }
+        if !confirmed && pinnedThreadIds.contains(target.id) {
+            pendingConfirmation = .archivePinnedThread(target)
+            return
+        }
         let flatIds = groupedThreads.flatMap { $0.threads.map(\.id) }
         var nextId: String?
         if selectedThreadId == target.id, let idx = flatIds.firstIndex(of: target.id) {

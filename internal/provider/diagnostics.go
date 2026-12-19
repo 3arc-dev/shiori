@@ -31,7 +31,7 @@ func Diagnostics(ctx context.Context) DiagnosticReport {
 		entry := Diagnostic{Provider: name}
 		bin := Bin(name)
 		if strings.ContainsRune(bin, '/') && !filepath.IsAbs(bin) {
-			entry.Error = "relative executable path depends on the thread working directory"
+			entry.Error = "relative executable path depends on the session working directory"
 			report.Providers = append(report.Providers, entry)
 			continue
 		}

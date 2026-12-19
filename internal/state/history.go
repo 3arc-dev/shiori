@@ -70,6 +70,8 @@ type batch struct {
 }
 
 type historyThread struct {
+	// An unsent fork can still point into a replaced conversation.
+	replaced   [][]domain.Turn
 	thread     domain.Thread
 	repoKey    string
 	generation uint64
@@ -209,7 +211,7 @@ func (tx *Tx) applySeqFile(dir, machineID string, seq uint64, name string, own b
 	}
 	if !own && domain.ValidID(item.ThreadID) && tx.history[item.ThreadID].thread.ID == "" {
 		if _, err := os.Lstat(tx.localFile(item.ThreadID)); !errors.Is(err, os.ErrNotExist) {
-			return false, "Thread ID conflicts with a local draft"
+			return false, "Session ID conflicts with a local draft"
 		}
 	}
 	if item.MachineID == tx.store.machine && machineID != tx.store.machine {
@@ -237,6 +239,20 @@ func (tx *Tx) apply(item batch) error {
 		// The first running event carries the immutable link. Older history
 		// readers already accept additional fields on status events.
 		for _, event := range update.Events {
+			if event.ID == "running" && event.Value["rewindTurnId"] != nil {
+				target, _ := event.Value["rewindTurnId"].(string)
+				old := previous.thread.Turns
+				if len(next.thread.Turns) != len(old)+1 || event.Value["status"] != "running" || event.Value["type"] != "status" {
+					return errInvalidHistory
+				}
+				prefix, err := beforePrompt(old, target)
+				if err != nil {
+					return errInvalidHistory
+				}
+				next.replaced = append(previous.replaced, old)
+				next.thread.Turns = append(prefix, next.thread.Turns[len(old)])
+				next.thread.AvailableCommands = nil
+			}
 			if event.ID == "running" && event.Value["forkFrom"] != nil {
 				from, _ := event.Value["forkFrom"].(string)
 				turn, _ := event.Value["forkTurnId"].(string)

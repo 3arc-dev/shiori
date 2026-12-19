@@ -32,7 +32,7 @@ func (c *commandLine) mobileFilePreviewMethod() socketapi.Handler {
 	}) (any, error) {
 		parsed, _ := url.Parse(p.Path)
 		if !domain.ValidThreadRef(p.ID) || p.Path == "" || strings.ContainsRune(p.Path, 0) || strings.Contains(p.Path, "://") || (parsed != nil && parsed.Scheme != "") {
-			return nil, domain.Invalid("Invalid thread ID or path")
+			return nil, domain.Invalid("Invalid session ID or path")
 		}
 		var thread domain.Thread
 		var projects []domain.Project

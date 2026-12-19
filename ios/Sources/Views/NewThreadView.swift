@@ -73,7 +73,7 @@ struct NewThreadView: View {
                 if let creationError { Text(creationError).foregroundStyle(.secondary) }
             }
             .disabled(store.busy || store.connection != .online)
-            .navigationTitle("New Thread")
+            .navigationTitle("New Session")
             .task {
                 await store.loadModels()
                 loadingModels = false

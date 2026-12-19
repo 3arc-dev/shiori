@@ -1003,7 +1003,7 @@ func (u *UI) ActiveTurns() map[string]string {
 // cancellation share the same lock as starting and retiring UI runs.
 func (u *UI) StopTurn(id, turnID string) error {
 	if !domain.ValidID(id) || !domain.ValidID(turnID) {
-		return domain.Invalid("Invalid thread ID or turn ID")
+		return domain.Invalid("Invalid session ID or turn ID")
 	}
 	u.mu.Lock()
 	defer u.mu.Unlock()
@@ -1036,7 +1036,7 @@ func (u *UI) Stop(id string) error {
 
 func (u *UI) Answer(ctx context.Context, id, turnID, requestID, optionID string) error {
 	job, err := u.ownedRun(id)
-	if err == nil && job.started.Thread.Provider == "claude" && job.started.Run.TurnID == turnID {
+	if err == nil && usesApprovalHook(job.started.Thread.Provider) && job.started.Run.TurnID == turnID {
 		return AnswerPermissionSocket(ctx, u.store.Root(), id, turnID, requestID, optionID)
 	}
 	if err != nil {
@@ -1057,7 +1057,7 @@ func (u *UI) Answer(ctx context.Context, id, turnID, requestID, optionID string)
 		if thread.ReadOnly {
 			return domain.ErrReadOnly
 		}
-		if thread.Provider != "codex" && thread.Provider != "agy" && thread.Provider != "claude" || thread.Status != "waiting_permission" || len(thread.Turns) == 0 || thread.Turns[len(thread.Turns)-1].ID != turnID {
+		if !domain.ValidProvider(thread.Provider) || thread.Status != "waiting_permission" || len(thread.Turns) == 0 || thread.Turns[len(thread.Turns)-1].ID != turnID {
 			return domain.ErrConflict
 		}
 		if err := AnswerPermissionSocket(ctx, u.store.Root(), id, turnID, requestID, optionID); err != nil {

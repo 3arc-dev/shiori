@@ -129,7 +129,7 @@ func (tx *Tx) ReserveCLISubagent(parentRef string, request SubagentRequest, rese
 		return SubagentRecord{}, 0, err
 	}
 	if run == nil {
-		return SubagentRecord{}, 0, domain.Invalid("Specify a running parent thread")
+		return SubagentRecord{}, 0, domain.Invalid("Specify a running parent session")
 	}
 	return tx.ReserveSubagent(id, run.instanceID(), request, reserver, now)
 }
@@ -413,7 +413,7 @@ func (tx *Tx) scanSubagentsByParent() (map[string][]SubagentRecord, error) {
 
 func (tx *Tx) subagents(parentID string) ([]SubagentRecord, error) {
 	if !domain.ValidID(parentID) {
-		return nil, domain.Invalid("Invalid parent thread ID")
+		return nil, domain.Invalid("Invalid parent session ID")
 	}
 	grouped, err := tx.subagentsByParent()
 	return grouped[parentID], err

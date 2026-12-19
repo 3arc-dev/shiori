@@ -31,6 +31,7 @@ type listItem struct {
 	OwnerMachineID string                `json:"ownerMachineId"`
 	ReadOnly       bool                  `json:"readOnly"`
 	ArchiveExpired bool                  `json:"archiveExpired,omitempty"`
+	RewindTurnID   string                `json:"rewindTurnId,omitempty"`
 	ForkFrom       string                `json:"forkFrom,omitempty"`
 	ForkTurnID     string                `json:"forkTurnId,omitempty"`
 	HandoffFrom    string                `json:"handoffFrom,omitempty"`
@@ -61,7 +62,7 @@ func (c *commandLine) view(command string, args []string) error {
 		return errors.New("Unexpected arguments")
 	}
 	if command != "list" && (len(opts.args) != 1 || !domain.ValidThreadRef(opts.args[0])) {
-		return errors.New("Specify a valid thread ID")
+		return errors.New("Specify a valid session ID")
 	}
 	if err := c.open(); err != nil {
 		return err
@@ -93,7 +94,7 @@ func (c *commandLine) view(command string, args []string) error {
 		if errors.Is(err, domain.ErrNotFound) {
 			normalized := domain.NormalizeThreadRef(ref)
 			if owner, found := c.turnOwner(normalized); found {
-				return fmt.Errorf("%s identifies a turn in thread %s. Use shiori show %s to view the thread", normalized, owner, owner)
+				return fmt.Errorf("%s identifies a turn in session %s. Use shiori show %s to view the session", normalized, owner, owner)
 			}
 		}
 		return err
@@ -232,7 +233,7 @@ func (c *commandLine) list(opts options) error {
 			item := listItem{ID: t.ID, ShortID: t.ShortID, Status: t.Status, Provider: t.Provider, Title: t.Title, Cwd: t.Cwd, UpdatedAt: t.UpdatedAt,
 				ErrorKind: t.ErrorKind, Error: t.Error, ErrorResetAt: t.ErrorResetAt,
 				OwnerMachineID: t.OwnerMachineID, ReadOnly: t.ReadOnly, ArchiveExpired: t.ArchiveExpired,
-				ForkFrom: t.ForkFrom, ForkTurnID: t.ForkTurnID, HandoffFrom: t.HandoffFrom, HandoffTo: t.HandoffTo, SubagentFrom: t.SubagentFrom, SubagentTo: t.SubagentTo, CrashRecovery: t.CrashRecovery}
+				RewindTurnID: t.RewindTurnID, ForkFrom: t.ForkFrom, ForkTurnID: t.ForkTurnID, HandoffFrom: t.HandoffFrom, HandoffTo: t.HandoffTo, SubagentFrom: t.SubagentFrom, SubagentTo: t.SubagentTo, CrashRecovery: t.CrashRecovery}
 			item.Project = matcher.Find(t.Cwd)
 			if len(t.Turns) > 0 {
 				item.LastTurnStatus = &t.Turns[len(t.Turns)-1].Status
@@ -242,7 +243,7 @@ func (c *commandLine) list(opts options) error {
 		return c.json(items)
 	}
 	if len(threads) == 0 {
-		_, err := fmt.Fprintln(c.out, "No threads")
+		_, err := fmt.Fprintln(c.out, "No sessions")
 		return err
 	}
 	for _, t := range threads {

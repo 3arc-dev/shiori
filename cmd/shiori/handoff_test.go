@@ -41,8 +41,8 @@ func runCompletedThread(t *testing.T, f fixture, prompt string) string {
 func handoffChildID(t *testing.T, diag string) string {
 	t.Helper()
 	for _, line := range strings.Split(diag, "\n") {
-		if strings.HasPrefix(line, "thread: ") {
-			return strings.TrimSpace(strings.TrimPrefix(line, "thread: "))
+		if strings.HasPrefix(line, "session: ") {
+			return strings.TrimSpace(strings.TrimPrefix(line, "session: "))
 		}
 	}
 	t.Fatalf("stderr misses the child thread line: %s", diag)
@@ -235,7 +235,7 @@ func TestHandoffParentAgySkipsMemoAndChildAgyRuns(t *testing.T) {
 	}
 	childID := handoffChildID(t, diag)
 	child := readThreadJSON(t, f, childID)
-	if !strings.Contains(child.Turns[0].Prompt, "the parent thread uses agy, which does not support automatic memos") {
+	if !strings.Contains(child.Turns[0].Prompt, "the parent session uses agy, which does not support automatic memos") {
 		t.Fatalf("agy reason missing:\n%s", child.Turns[0].Prompt)
 	}
 	if parent := readThreadJSON(t, f, parentID); len(parent.Turns) != 1 {
@@ -253,7 +253,7 @@ func TestHandoffParentAgySkipsMemoAndChildAgyRuns(t *testing.T) {
 		t.Fatalf("handoff to agy failed: %v %s", err, diag)
 	}
 	agyChildID := handoffChildID(t, diag)
-	if !strings.Contains(body, "ACP answer") || !strings.Contains(diag, "thread: "+agyChildID) {
+	if !strings.Contains(body, "ACP answer") || !strings.Contains(diag, "session: "+agyChildID) {
 		t.Fatalf("unexpected agy child answer: %q", body)
 	}
 	agyChild := readThreadJSON(t, f, agyChildID)
@@ -302,7 +302,7 @@ func TestHandoffRejections(t *testing.T) {
 		args    []string
 		message string
 	}{
-		{"same provider", []string{"handoff", parentID, "--provider", "codex", "--model", "m", "--effort", "high", "Instruction"}, "run --thread"},
+		{"same provider", []string{"handoff", parentID, "--provider", "codex", "--model", "m", "--effort", "high", "Instruction"}, "run --session"},
 		{"missing model", []string{"handoff", parentID, "--provider", "pi", "--effort", "high", "Instruction"}, "--model"},
 		{"invalid effort", []string{"handoff", parentID, "--provider", "pi", "--model", "m", "--effort", "bogus", "Instruction"}, "--effort"},
 		{"turns zero", []string{"handoff", parentID, "--provider", "pi", "--model", "m", "--effort", "high", "--turns", "0", "Instruction"}, "--turns"},
@@ -326,12 +326,12 @@ func TestHandoffRejections(t *testing.T) {
 	link := strings.TrimSpace(string(f.call("draft", "--provider", "codex", "Never run")))
 	unexecuted := strings.TrimPrefix(link, "shiori://thread/")
 	if _, diag, err := f.handoffOutput("handoff", unexecuted, "--provider", "pi", "--model", "m", "--effort", "high", "Instruction"); err == nil ||
-		!strings.Contains(diag, "Specify a thread that has already run") {
+		!strings.Contains(diag, "Specify a session that has already run") {
 		t.Fatalf("unexecuted parent accepted: %v %s", err, diag)
 	}
 
 	// Reject a parent with an unsent draft.
-	f.call("draft", "--thread", parentID, "Unsent draft")
+	f.call("draft", "--session", parentID, "Unsent draft")
 	if _, diag, err := f.handoffOutput("handoff", parentID, "--provider", "pi", "--model", "m", "--effort", "high", "Instruction"); err == nil ||
 		!strings.Contains(diag, "has an unsent draft") {
 		t.Fatalf("parent with an unsent draft accepted: %v %s", err, diag)
@@ -359,7 +359,7 @@ func TestHandoffRejections(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, diag, err := f.handoffOutput("handoff", running, "--provider", "pi", "--model", "m", "--effort", "high", "Instruction"); err == nil ||
-		!strings.Contains(diag, "The parent thread is running") {
+		!strings.Contains(diag, "The parent session is running") {
 		t.Fatalf("running parent accepted: %v %s", err, diag)
 	}
 }

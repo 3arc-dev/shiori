@@ -131,7 +131,7 @@ func (e *approvalJudge) prepare(ctx context.Context, request GuardRequest, publi
 	deadline := began.Add(time.Duration(effective.TimeoutSeconds) * time.Second)
 	job.credential, job.settings, job.config = in, effective, cfg
 	job.deadline = deadline
-	if effective.Preset == "session" {
+	if effective.Preset == "session" && r.Kind == "shell" {
 		job.verifiedPush, _ = sessionChecks(r, effective)
 	}
 	if !time.Now().Before(deadline) || reserve == nil || reserve() != nil {
@@ -187,7 +187,7 @@ func (j *approvalJudgeJob) launch(parent context.Context) (<-chan approvalJudgeC
 			result := judge.Result{Reason: "The approval settings changed."}
 			if j.valid(watched, GuardJudge) {
 				completion.Model = lifecyclePublicModel(j.settings.Model)
-				result = reviewSession(watched, j.settings, j.request.Command, j.verifiedPush)
+				result = reviewSession(watched, j.engine.store, j.settings, j.request, j.verifiedPush)
 				if result.Allow {
 					if j.valid(watched, GuardJudge) {
 						j.auditReason = result.Reason

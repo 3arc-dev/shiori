@@ -339,7 +339,7 @@ final class AppStore: ObservableObject {
                 detailError = message.isEmpty ? code : message
                 return false
             }
-            detailError = "Could not load thread details."
+            detailError = "Could not load session details."
             throw error
         }
     }
@@ -503,9 +503,9 @@ final class AppStore: ObservableObject {
         do {
             try await client.requestThreadArchive(id: id)
             if selectedID == id { await select(nil) }
-            await afterMutation("Thread archived.")
+            await afterMutation("Session archived.")
         } catch {
-            await mutationFailure(error, action: "archive the thread")
+            await mutationFailure(error, action: "archive the session")
         }
     }
 

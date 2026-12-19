@@ -500,6 +500,44 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
 
     // MARK: - 2A Condition 3: Following new text and preserving the position while reading earlier turns
 
+    func testPromptNavigationSkipsResultsAndFindsOffscreenTurns() {
+        let turns = ["first", "subagent-result-1", "last"].map { id in
+            TurnItem(id: id, prompt: "Result\n<subsession_result>\n{\"status\":\"completed\"}\n</subsession_result>",
+                     sentAt: "2026-12-03T10:00:00Z", events: [], status: "completed")
+        }
+        XCTAssertEqual(promptTarget(in: turns, origins: [0: 0], forward: true), 2)
+        XCTAssertEqual(promptTarget(in: turns, origins: [2: 0], forward: false), 0)
+        XCTAssertEqual(promptTarget(in: turns, origins: [2: -500], forward: false), 2)
+        XCTAssertNil(promptTarget(in: turns, origins: [0: 22], forward: false))
+        XCTAssertNil(promptTarget(in: turns, origins: [2: 0], forward: true))
+    }
+
+    func testPromptButtonsReachedOffscreenLatestTurn() throws {
+        let date = "2026-12-03T10:00:00Z"
+        let turns = (0..<10).map { index in
+            TurnItem(id: "turn-\(index)", prompt: "Question \(index)", sentAt: date,
+                     events: [AgentEventItem(type: "text", text: "Reply \(index)\n" + String(repeating: "Long sentence.\n\n", count: 50))],
+                     status: "completed")
+        }
+        let thread = ThreadItem(id: "nav", title: "Nav", provider: .codex, cwd: "/tmp/repo",
+                                createdAt: date, updatedAt: date, status: .idle, turns: turns)
+        let store = makeTestStore(thread: thread)
+        let driver = DisclosureTestDriver()
+        let (window, hosting) = makeHostedWindow(rootView: ContentView(store: store).environment(\.disclosureTestDriver, driver))
+        defer { window.close() }
+        pumpRunLoop(seconds: 0.4)
+        let clip = try XCTUnwrap(conversationScrollView(in: hosting)).contentView
+        for (step, index) in [9, 8, 7, 6, 7, 8, 9].enumerated() {
+            let direction = step < 4 ? "previous-prompt" : "next-prompt"
+            XCTAssertEqual(driver.isExpanded(direction), true)
+            XCTAssertTrue(driver.toggle(direction))
+            pumpRunLoop(seconds: 0.35)
+            let message = try XCTUnwrap(allDescendants(of: LinkTextView.self, in: clip).first { $0.string.hasPrefix("Reply \(index)") }, "Missing \(index)")
+            let y = message.convert(message.bounds, to: clip).minY - clip.bounds.minY
+            XCTAssertTrue((0...180).contains(y), "Unexpected reply \(index) offset \(y)")
+        }
+    }
+
     func testPhase2A_ScrollFollowsAtBottomAndPreservesPositionWhenScrolledUp() throws {
         let turns: [TurnItem] = (0..<10).map { i in
             TurnItem(
@@ -639,6 +677,33 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
         XCTAssertLessThanOrEqual(docView.frame.maxY - scrollView.contentView.bounds.maxY, 8)
     }
 
+    func testPromptHistoryPausedUntilEditedTextWasCleared() throws {
+        let date = "2026-12-03T10:00:00Z"
+        let turn = TurnItem(id: "turn", prompt: "Previous", sentAt: date, events: [], status: "completed")
+        let thread = ThreadItem(id: "draft", title: "Draft", provider: .codex, cwd: "/tmp/repo",
+                                createdAt: date, updatedAt: date, status: .idle, turns: [turn])
+        let store = makeTestStore(thread: thread)
+        let (window, hosting) = makeHostedWindow(rootView: ContentView(store: store))
+        defer { window.close() }
+        let editor = try XCTUnwrap(allDescendants(of: PasteTextView.self, in: hosting).first)
+        func replaceText(_ text: String) {
+            editor.string = text
+            editor.didChangeText()
+            pumpRunLoop()
+        }
+        replaceText("Draft")
+        XCTAssertEqual(editor.onHistoryKey?(true, 0), false)
+        replaceText("")
+        XCTAssertEqual(editor.onHistoryKey?(true, 0), true)
+        pumpRunLoop()
+        XCTAssertEqual(editor.string, "Previous")
+        replaceText("Previous edited")
+        XCTAssertEqual(editor.onHistoryKey?(true, 0), false)
+        XCTAssertEqual(editor.onHistoryKey?(false, editor.string.utf16.count), false)
+        replaceText("")
+        XCTAssertEqual(editor.onHistoryKey?(true, 0), true)
+    }
+
     func testSmallScrollStepsWithinLongLatestReply() throws {
         let date = "2026-12-03T10:00:00Z"
         let turns = [24, 44].enumerated().map { index, paragraphs in
@@ -703,6 +768,40 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
         let restored = try XCTUnwrap(conversationScrollView(in: hosting))
         waitForLayout { abs(restored.contentView.bounds.minY - offset) <= 2 }
         XCTAssertEqual(restored.contentView.bounds.minY, offset, accuracy: 2)
+    }
+
+    func testSendingAfterLongReplyShowsNewTurnWithoutScrolling() throws {
+        let date = "2026-12-03T10:00:00Z"
+        let turns = (0..<10).map { index in
+            TurnItem(id: "turn-\(index)", prompt: "Question \(index)", sentAt: date,
+                     events: [AgentEventItem(type: "text", text: String(repeating: "Reply.\n\n", count: 50))],
+                     status: "completed")
+        }
+        var thread = ThreadItem(id: "send", title: "Send", provider: .codex, cwd: "/tmp/repo",
+                                createdAt: date, updatedAt: date, status: .idle, turns: turns)
+        let store = makeTestStore(thread: thread)
+        let (window, hosting) = makeHostedWindow(rootView: ContentView(store: store))
+        defer { window.close() }
+        pumpRunLoop(seconds: 0.4)
+        store.draftPrompt = String(repeating: "Question\n", count: 12)
+        pumpRunLoop(seconds: 0.15)
+        store.draftPrompt = ""
+        thread.turns.append(TurnItem(id: "new", prompt: "Next question", sentAt: date,
+                                     events: [], status: "running"))
+        thread.status = .running
+        store.selectedThread = thread
+        pumpRunLoop(seconds: 0.5)
+        let clip = try XCTUnwrap(conversationScrollView(in: hosting)).contentView
+        // Lazy content height can still be estimated. Measure the rendered reply instead.
+        let previous = try XCTUnwrap(allDescendants(of: LinkTextView.self, in: clip).first { $0.string.hasPrefix("Reply.") })
+        let space = clip.bounds.maxY - previous.convert(previous.bounds, to: clip).maxY
+        XCTAssertTrue((80...clip.bounds.height).contains(space), "Expected the new prompt below the previous reply, gap = \(space)")
+
+        thread.turns[10].events = [AgentEventItem(type: "text", text: "New reply")]
+        store.selectedThread = thread
+        pumpRunLoop(seconds: 0.5)
+        let message = try XCTUnwrap(allDescendants(of: LinkTextView.self, in: clip).first { $0.string == "New reply" })
+        XCTAssertTrue(clip.bounds.intersects(message.convert(message.bounds, to: clip)))
     }
 
     func testSwitchingThreadsShowsLatestMessageWithoutManualScroll() throws {
