@@ -1,0 +1,37 @@
+1
+00:00:00,000 --> 00:00:05,000
+Manage sessions from multiple coding agents by
+project in Shiori.
+
+2
+00:00:05,000 --> 00:00:10,000
+Shiori uses your existing CLI logins. No need to
+copy API keys into Shiori for this workflow.
+
+3
+00:00:10,000 --> 00:00:14,000
+Ask Codex to return only completed tasks.
+
+4
+00:00:14,000 --> 00:00:19,000
+If only “Write docs” is complete, this function
+returns just that task.
+
+5
+00:00:19,000 --> 00:00:24,000
+When Codex finishes, choose Hand Off
+to continue with Grok Build.
+
+6
+00:00:24,000 --> 00:00:30,000
+Quick Handoff passes recent turns to Grok Build
+in the same working directory.
+
+7
+00:00:30,000 --> 00:00:34,000
+Ask Grok Build to review the change.
+
+8
+00:00:34,000 --> 00:00:40,000
+Follow Continued from to return to Codex.
+Both conversations stay available.
