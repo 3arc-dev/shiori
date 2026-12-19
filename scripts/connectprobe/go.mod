@@ -10,7 +10,7 @@ require (
 
 require (
 	github.com/coder/websocket v1.8.15 // indirect
-	golang.org/x/sys v0.30.0 // indirect
+	golang.org/x/sys v0.51.0 // indirect
 )
 
 replace github.com/3arc-dev/shiori => ../..
