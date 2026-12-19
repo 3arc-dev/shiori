@@ -650,6 +650,26 @@ struct JudgeSettingsView: View {
     }
 }
 
+struct ApprovalRuleSelection {
+    private(set) var ids = Set<String>()
+    var text = ""
+
+    static func canSelect(_ entry: ApprovalHistoryEntry) -> Bool {
+        entry.source == "manual" && entry.outcome == "allowed" && !entry.suggestions.isEmpty
+    }
+
+    mutating func append(_ entries: [ApprovalHistoryEntry], excluding matchedIds: [String] = [], existing: [String] = []) {
+        let matched = Set(matchedIds)
+        var lines = AutoApprovalForm.lines(text)
+        var seen = Set(existing + lines)
+        for entry in entries where Self.canSelect(entry) && !matched.contains(entry.id) {
+            guard ids.insert(entry.id).inserted else { continue }
+            lines += entry.suggestions.filter { seen.insert($0).inserted }
+        }
+        text = lines.joined(separator: "\n")
+    }
+}
+
 private struct ApprovalHistoryView: View {
     let store: AppStore
     let language: UILanguage
@@ -657,15 +677,18 @@ private struct ApprovalHistoryView: View {
     let threadId: String
 
     @State private var entries: [ApprovalHistoryEntry] = []
-    @State private var selectedIds = Set<String>()
-    @State private var suggestion = ""
-    @State private var matches: ApprovalMatches?
+    @State private var selection = ApprovalRuleSelection()
+    @State private var checked: (patterns: [String], result: ApprovalMatches)?
+
+    private var matches: ApprovalMatches? {
+        checked?.patterns == preview ? checked?.result : nil
+    }
     @State private var loadError: String?
     @State private var matchError: String?
     @State private var loading = true
 
     private var preview: [String] {
-        form.effectivePatterns + AutoApprovalForm.lines(suggestion)
+        form.effectivePatterns + AutoApprovalForm.lines(selection.text)
     }
 
     var body: some View {
@@ -691,19 +714,35 @@ private struct ApprovalHistoryView: View {
         .onChange(of: form.project) { clearSelection() }
     }
 
+    private func unmatchedSelection(_ matches: ApprovalMatches) -> ApprovalRuleSelection {
+        var result = ApprovalRuleSelection()
+        result.append(entries, excluding: matches.matchedIds, existing: form.effectivePatterns)
+        return result
+    }
+
     @ViewBuilder private var history: some View {
-        if !selectedIds.isEmpty {
+        let matches = self.matches
+        if selection.ids.isEmpty {
+            if let matches {
+                let candidates = unmatchedSelection(matches)
+                if !candidates.text.isEmpty {
+                    Button(String(format: UIString.approvalSelectUnmatched.text(language), candidates.ids.count)) {
+                        selection = candidates
+                    }
+                }
+            }
+        } else {
             Text(UIString.approvalSuggestion.text(language))
-            TextEditor(text: $suggestion)
+            TextEditor(text: $selection.text)
                 .font(.system(.body, design: .monospaced))
                 .frame(height: 64).border(.separator)
                 .accessibilityLabel(UIString.approvalSuggestion.text(language))
             HStack {
                 Button(UIString.approvalAddPatterns.text(language)) {
-                    form.addPatterns(suggestion)
+                    form.addPatterns(selection.text)
                     clearSelection()
                 }
-                .disabled(AutoApprovalForm.lines(suggestion).isEmpty)
+                .disabled(matches == nil || AutoApprovalForm.lines(selection.text).isEmpty)
                 Button(UIString.cancel.text(language)) { clearSelection() }
             }
         }
@@ -718,7 +757,7 @@ private struct ApprovalHistoryView: View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 8) {
                 ForEach(entries) { entry in
-                    historyRow(entry)
+                    historyRow(entry, matches: matches)
                     Divider()
                 }
             }
@@ -726,19 +765,16 @@ private struct ApprovalHistoryView: View {
         .frame(height: 240)
     }
 
-    private func historyRow(_ entry: ApprovalHistoryEntry) -> some View {
+    private func historyRow(_ entry: ApprovalHistoryEntry, matches: ApprovalMatches?) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack {
                 Text(verbatim: language.approvalTitle(entry.title)).bold().lineLimit(2)
                 Spacer()
-                if entry.source != "secret" && !entry.suggestions.isEmpty {
+                if ApprovalRuleSelection.canSelect(entry) {
                     Button(UIString.approvalSelect.text(language)) {
-                        selectedIds.insert(entry.id)
-                        var seen = Set(AutoApprovalForm.lines(suggestion))
-                        let additions = entry.suggestions.filter { seen.insert($0).inserted }
-                        suggestion = (AutoApprovalForm.lines(suggestion) + additions).joined(separator: "\n")
+                        selection.append([entry])
                     }
-                    .disabled(selectedIds.contains(entry.id))
+                    .disabled(selection.ids.contains(entry.id))
                 }
             }
             HStack {
@@ -782,13 +818,13 @@ private struct ApprovalHistoryView: View {
     }
 
     private func clearSelection() {
-        selectedIds.removeAll()
-        suggestion = ""
+        selection = ApprovalRuleSelection()
     }
 
     private func load() async {
         loading = true
         loadError = nil
+        checked = nil
         clearSelection()
         defer { loading = false }
         do {
@@ -797,12 +833,12 @@ private struct ApprovalHistoryView: View {
     }
 
     private func check(_ patterns: [String]) async {
-        matches = nil
+        checked = nil
         matchError = nil
         do {
             try await Task.sleep(for: .milliseconds(300))
             let result = try await store.approvalMatches(threadId: threadId, patterns: patterns)
-            if !Task.isCancelled { matches = result }
+            if !Task.isCancelled { checked = (patterns, result) }
         } catch {
             if !Task.isCancelled { matchError = language.approvalMessage(error.localizedDescription) }
         }

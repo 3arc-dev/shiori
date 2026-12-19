@@ -175,7 +175,7 @@ public enum UIString: String, CaseIterable, Sendable {
     case language, system, english, japanese
     case approvalRules, approvalProjectRules, approvalRulesInfo, approvalHistory
     case approvalSelectThread, approvalHistoryEmpty, approvalSuggestion, approvalAddPatterns
-    case approvalPreviewInfo, approvalMatchCounts, approvalLines, approvalSelect
+    case approvalPreviewInfo, approvalMatchCounts, approvalLines, approvalSelect, approvalSelectUnmatched
     case approvalDeniedMatch, approvalMatch, approvalDenied, approvalPending
     case approvalSecret
     case judgeLimits, autoApproval, judgeSession, judgePrompt, judgeAppend, judgeConsented, judgeConfirm, judgeConfirmTitle, judgeTest, judgeTestInfo, judgeAllow, judgeAsk
@@ -760,6 +760,7 @@ public enum UIString: String, CaseIterable, Sendable {
             case .approvalMatchCounts: "一致 %d 件（うち過去に拒否 %d 件）"
             case .approvalLines: "適用行 %@"
             case .approvalSelect: "候補を編集"
+            case .approvalSelectUnmatched: "ルールに未一致の手動許可 %d 件から候補を作成"
             case .approvalDeniedMatch: "一致・過去に拒否"
             case .approvalMatch: "一致"
             case .approvalDenied: "拒否"
@@ -1545,6 +1546,7 @@ public enum UIString: String, CaseIterable, Sendable {
             case .approvalMatchCounts: "%d matches, including %d previously denied"
             case .approvalLines: "Rule lines %@"
             case .approvalSelect: "Edit suggestion"
+            case .approvalSelectUnmatched: "Suggest rules for %d unmatched manual approvals"
             case .approvalDeniedMatch: "Match · previously denied"
             case .approvalMatch: "Match"
             case .approvalDenied: "Denied"
