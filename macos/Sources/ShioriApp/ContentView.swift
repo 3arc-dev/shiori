@@ -1120,7 +1120,7 @@ struct ContentView: View {
         let isRunning = (thread.status == .running)
         let isUnread = store.isThreadUnread(thread)
         let hasHiddenUnreadChild = childrenCollapsed && children.contains(where: store.isThreadUnread)
-        let sessionNumber = "#\(thread.displayShortId)"
+        let sessionNumber = "#:\(thread.displayShortId)"
         return Button {
             isSidebarSessionListFocused = true
             store.selectThread(thread.id, focusPrompt: false)
@@ -1291,7 +1291,7 @@ struct ContentView: View {
     }
 
     private func sidebarThreadHelpText(_ thread: ThreadItem) -> String {
-        let base = "#\(thread.displayShortId) \(thread.title)"
+        let base = "#:\(thread.displayShortId) \(thread.title)"
         guard thread.status == .error, let kind = thread.resolvedErrorKind else {
             return base
         }
@@ -1870,7 +1870,7 @@ struct ContentView: View {
             !isInitialDraft && thread.fast == true ? UIString.fast.text(language) : nil,
         ].compactMap { $0 }.joined(separator: " · ")
 
-        let sessionNumber = "#\(thread.displayShortId)"
+        let sessionNumber = "#:\(thread.displayShortId)"
         let copiedShortId = (copiedHeaderShortId == thread.id)
 
         return HStack(alignment: .top, spacing: 14) {
@@ -5898,7 +5898,7 @@ private struct RenameThreadSheet: View {
             HStack(spacing: 8) {
                 Text(UIString.contentRenameSession.text(uiLanguage))
                     .shioriFont(.title3, weight: .bold)
-                Text("#\(thread.displayShortId)")
+                Text("#:\(thread.displayShortId)")
                     .shioriFont(.caption, weight: .medium, design: .monospaced)
                     .foregroundStyle(.secondary)
                     .padding(.horizontal, 6)

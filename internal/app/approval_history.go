@@ -129,9 +129,9 @@ func ApprovalMatches(thread domain.Thread, patterns []string) (matchedIDs, denie
 var (
 	approvalShellPath = regexp.MustCompile(`^[a-zA-Z0-9_./][a-zA-Z0-9_./-]*$`)
 	approvalFilename  = regexp.MustCompile(`^([a-zA-Z0-9_][a-zA-Z0-9_-]*)(\.[a-zA-Z0-9_]+)*$`)
-	approvalNumber    = regexp.MustCompile(`^#?[0-9]+$`)
+	approvalNumber    = regexp.MustCompile(`^[0-9]+$`)
 	approvalUUID      = regexp.MustCompile(`(?i)^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$`)
-	approvalSessionID = regexp.MustCompile(`(?i)^#?[a-f0-9]+$`)
+	approvalSessionID = regexp.MustCompile(`(?i)^[a-f0-9]+$`)
 	approvalJSONField = regexp.MustCompile(`"([a-zA-Z_]+)":("[^"\\]*"|[0-9]+\b)`)
 )
 
@@ -141,15 +141,18 @@ func approvalArgumentPattern(arg, key string) string {
 	switch key {
 	case "", "session", "id", "threadid", "thread_id", "requestid", "request_id":
 		prefix := ""
-		if strings.HasPrefix(arg, "#") {
+		if key == "session" && strings.HasPrefix(arg, "#:") {
+			prefix = "#:"
+		} else if strings.HasPrefix(arg, "#") {
 			prefix = "#"
 		}
+		value := strings.TrimPrefix(arg, prefix)
 		switch {
-		case approvalNumber.MatchString(arg):
+		case approvalNumber.MatchString(value):
 			return prefix + `[0-9]+`
 		case approvalUUID.MatchString(arg):
 			return `[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12}`
-		case key == "session" && approvalSessionID.MatchString(arg):
+		case key == "session" && approvalSessionID.MatchString(value):
 			return prefix + `[a-fA-F0-9]+`
 		case key != "":
 			return regexp.QuoteMeta(arg)

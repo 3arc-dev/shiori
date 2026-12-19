@@ -165,7 +165,7 @@ public struct SessionQuery {
 
     public init(_ query: String, projects: [ProjectItem] = []) {
         let text = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        idPrefix = text.hasPrefix("#") ? text.dropFirst().trimmingCharacters(in: .whitespaces).lowercased() : nil
+        idPrefix = text.hasPrefix("#") ? text.dropFirst(text.hasPrefix("#:") ? 2 : 1).trimmingCharacters(in: .whitespaces).lowercased() : nil
         terms = text.split(whereSeparator: \.isWhitespace).map(String.init)
         projectNames = Dictionary(
             projects.map { (normalizeDirectoryPath($0.cwd), $0.name) }, uniquingKeysWith: { first, _ in first }

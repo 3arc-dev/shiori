@@ -68,7 +68,7 @@ struct InboxView: View {
                 }
             }
             .navigationTitle("Inbox")
-            .searchable(text: $searchQuery, prompt: japanese ? "タイトル、プロジェクト、プロバイダー、パス、#ID" : "Title, project, provider, path, or #ID")
+            .searchable(text: $searchQuery, prompt: japanese ? "タイトル、プロジェクト、プロバイダー、パス、#:ID" : "Title, project, provider, path, or #:ID")
             .toolbar {
                 ToolbarItem(placement: .navigationBarLeading) { Button(UIString.settings.text(language), systemImage: "gear") { showingSettings = true } }
                 ToolbarItem(placement: .navigationBarTrailing) { Button(UIString.newSession.text(language), systemImage: "square.and.pencil") { showingNew = true }
@@ -99,7 +99,7 @@ struct InboxView: View {
                                     .foregroundStyle(.primary)
                                     .lineLimit(1)
                                 Spacer(minLength: 4)
-                                Text("#\(thread.displayShortId)")
+                                Text("#:\(thread.displayShortId)")
                                     .font(.caption2.monospaced())
                                     .foregroundStyle(.secondary)
                             }

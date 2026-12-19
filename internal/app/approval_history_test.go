@@ -58,6 +58,7 @@ func TestApprovalHistoryGeneralizesArguments(t *testing.T) {
 		{"shell gh pr view 145", "shell gh pr view 987", "shell gh pr view 4; pwd"},
 		{"shell ./test.sh foo.txt", "shell ./test.sh baz.txt", "shell ./other.sh baz.txt"},
 		{`mcp shiori read_session {"session":"#152"}`, `mcp shiori read_session {"session":"#93"}`, `mcp shiori read_session {"session":"#93","approvals":true}`},
+		{`mcp shiori read_session {"session":"#:7a"}`, `mcp shiori read_session {"session":"#:ab"}`, `mcp shiori read_session {"session":"#:ab","approvals":true}`},
 		{`tool Read {"file_path":"/tmp/a.go"}`, `tool Read {"file_path":"/tmp/b.go"}`, `tool Read {"file_path":"/tmp/b.sh"}`},
 		{`tool Read {"file_path":"/path"}`, `tool Read {"file_path":"/other"}`, `tool Read {"file_path":"/etc/other"}`},
 		{`tool Fetch {"id":123,"limit":10}`, `tool Fetch {"id":2,"limit":10}`, `tool Fetch {"id":2,"limit":12}`},

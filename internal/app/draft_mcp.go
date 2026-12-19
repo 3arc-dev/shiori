@@ -21,7 +21,7 @@ import (
 
 const (
 	draftToolDescription       = "Create a new unsent shiori draft with the current session's settings. Call only when the user explicitly asks to move or copy work to a new shiori session. Write a self-contained initial prompt with the task and the relevant context."
-	readSessionToolDescription = "Read a shiori session by short number (e.g. 'a3' or '#a3') or full session ID. Set approvals to true to inspect approval history and suggest full-match RE2 rules for user review. This tool cannot change settings."
+	readSessionToolDescription = "Read a shiori session by short number (e.g. 'a3' or '#:a3') or full session ID. Set approvals to true to inspect approval history and suggest full-match RE2 rules for user review. This tool cannot change settings."
 	defaultReadSessionTurns    = 10
 	maxReadSessionTurns        = 50
 	maxReadSessionBytes        = 64 * 1024
@@ -155,7 +155,7 @@ func draftMCPResult(ctx context.Context, request draftMCPRequest, store *state.S
 				"properties": map[string]any{
 					"session": map[string]string{
 						"type":        "string",
-						"description": "Short session number (e.g. a3, #a3) or full session ID.",
+						"description": "Short session number (e.g. a3, #:a3) or full session ID.",
 					},
 					"approvals": map[string]any{
 						"type":        "boolean",
