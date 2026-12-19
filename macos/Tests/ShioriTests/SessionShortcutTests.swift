@@ -89,6 +89,7 @@ final class SessionShortcutTests: XCTestCase {
         }
         XCTAssertEqual(matches("\u{7BA1}\u{7406} \u{30AD}\u{30FC}\u{30DC}\u{30FC}\u{30C9}"), ["ab12"])
         XCTAssertEqual(matches("#AB"), ["ab12", "ab34"])
+        XCTAssertEqual(matches("#:AB1"), ["ab12"])
         XCTAssertEqual(matches("#ab1"), ["ab12"])
         XCTAssertEqual(matches("#"), [])
     }

@@ -57,7 +57,7 @@ struct SessionSearchView: View {
             .background(.background, in: RoundedRectangle(cornerRadius: 8))
 
             if results.isEmpty {
-                Text((query == "#" ? UIString.enterSessionID : .noMatchingSessions).text(language))
+                Text((query == "#" || query == "#:" ? UIString.enterSessionID : .noMatchingSessions).text(language))
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
@@ -82,7 +82,7 @@ struct SessionSearchView: View {
                                         if result.readOnly {
                                             Image(systemName: "lock").accessibilityLabel(UIString.readOnly.text(language))
                                         }
-                                        Text("#\(result.shortID)")
+                                        Text("#:\(result.shortID)")
                                             .shioriFont(.caption, design: .monospaced)
                                             .foregroundStyle(.secondary)
                                     }

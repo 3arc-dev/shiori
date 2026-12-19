@@ -7,9 +7,12 @@ import (
 
 const MinShortIDLength = 2
 
-// NormalizeThreadRef strips surrounding whitespace and an optional leading '#'.
+// NormalizeThreadRef strips surrounding whitespace and an optional '#:' or legacy '#' prefix.
 func NormalizeThreadRef(ref string) string {
 	s := strings.TrimSpace(ref)
+	if id, ok := strings.CutPrefix(s, "#:"); ok {
+		return id
+	}
 	return strings.TrimPrefix(s, "#")
 }
 

@@ -213,7 +213,7 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
         let source = ThreadItem(
             id: "source", title: "Source", provider: .codex, cwd: "/tmp", createdAt: "", updatedAt: "", status: .idle,
             turns: [TurnItem(id: "turn", prompt: "Question", sentAt: "", events: [
-                AgentEventItem(type: "text", text: "#7b\n\n```\n#7b\n```"),
+                AgentEventItem(type: "text", text: "#:7b\n\n```\n#:7b\n```"),
             ], status: "completed")]
         )
         let target = ThreadItem(id: "7b123-full", shortId: "7b", title: "Target", provider: .codex,

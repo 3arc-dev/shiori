@@ -37,7 +37,7 @@ func TestCLIShortSessionID(t *testing.T) {
 
 	// run --session accepts short ID and appends a second turn to the same thread.
 	var second domain.Thread
-	if err := json.Unmarshal(f.call("run", "--session", "#"+shortID, "--json", "Follow-up instruction"), &second); err != nil {
+	if err := json.Unmarshal(f.call("run", "--session", "#:"+shortID, "--json", "Follow-up instruction"), &second); err != nil {
 		t.Fatal(err)
 	}
 	if second.ID != threadID || len(second.Turns) != 2 || second.ShortID != shortID {
