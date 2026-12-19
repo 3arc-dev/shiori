@@ -1441,7 +1441,7 @@ struct ContentView: View {
                         .lineLimit(2)
                     Spacer()
                     Button(UIString.retry.text(language)) {
-                        store.retryConnection()
+                        store.requestListRefresh()
                     }
                     .buttonStyle(.bordered)
                     .controlSize(.small)

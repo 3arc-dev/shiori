@@ -696,12 +696,12 @@ final class AppStore {
                         self.coreNotice = String(format: UIString.storeDaemonVersionMismatch.text(UILanguage.stored()), status.version, local)
                     }
                 }
-                try await client.verifyConnection()
+                let initialThreads = try await client.listThreads()
                 self.daemonConnected = info.daemonStateRoot != nil
                 self.api = client
                 self.syncApprovalLanguage(.stored(in: self.defaults))
                 self.isBooting = false
-                await self.refreshList()
+                await self.refreshList(preloaded: initialThreads)
                 await self.loadProjects()
                 await self.loadDefaultPermissionModes()
                 Task { await self.loadCoreStatus() }
@@ -752,7 +752,7 @@ final class AppStore {
                 let saved = try? await request?.value
                 if let pending {
                     let generation = saved?.id == pending.id ? saved?.draftGeneration ?? pending.generation : pending.generation
-                    _ = try? await currentAPI.saveDraft(id: pending.id, draft: pending.draft, cwd: pending.cwd, expectedDraftGeneration: wasDaemon ? generation : nil, fallback: pending.thread)
+                    _ = try? await currentAPI.saveDraft(id: pending.id, draft: pending.draft, cwd: pending.cwd, expectedDraftGeneration: wasDaemon ? generation : nil, fallback: pending.thread, refresh: false)
                 }
                 await currentAPI.close()
                 sema.signal()
@@ -767,7 +767,7 @@ final class AppStore {
         serverProcess.stop()
     }
 
-    func refreshList() async {
+    func refreshList(preloaded: [ThreadItem]? = nil) async {
         guard let api else { return }
         if isRefreshingList {
             listRefreshPending = true
@@ -782,7 +782,9 @@ final class AppStore {
             }
         }
         do {
-            let latest = try await api.listThreads()
+            let latest: [ThreadItem]
+            if let preloaded { latest = preloaded }
+            else { latest = try await api.listThreads() }
             if readTurnCounts == nil, latest.isEmpty || latest.contains(where: { $0.finishedTurnCount != nil }) {
                 // The first list is the baseline, so existing conversations start read.
                 readTurnCounts = latest.reduce(into: [:]) { counts, item in
@@ -875,7 +877,7 @@ final class AppStore {
         }
     }
 
-    func retryConnection() {
+    func requestListRefresh() {
         Task { await refreshList() }
     }
 
@@ -1923,7 +1925,7 @@ final class AppStore {
         }
     }
 
-    private func savePendingDraft() async throws -> (thread: ThreadItem, revision: Int)? {
+    private func savePendingDraft(forSend: Bool = false) async throws -> (thread: ThreadItem, revision: Int)? {
         saveTask?.cancel()
         saveTask = nil
         var saved: (thread: ThreadItem, revision: Int)?
@@ -1937,7 +1939,7 @@ final class AppStore {
         pendingSave = nil
         // Shutdown blocks the main actor, so the RPC must be able to finish independently.
         let request = Task.detached {
-            try await api.saveDraft(id: pending.id, draft: pending.draft, cwd: pending.cwd, expectedDraftGeneration: usesDraftGeneration ? pending.generation : nil, fallback: pending.thread)
+            try await api.saveDraft(id: pending.id, draft: pending.draft, cwd: pending.cwd, expectedDraftGeneration: usesDraftGeneration ? pending.generation : nil, fallback: pending.thread, refresh: !forSend)
         }
         let task = Task {
             defer { self.inFlightSave = nil }
@@ -1947,7 +1949,6 @@ final class AppStore {
                    let savedGeneration = updated.draftGeneration {
                     pendingSave?.generation = savedGeneration
                 }
-                locallySavedUpdatedAt[updated.id] = updated.updatedAt
                 conflictedDraftEdits[updated.id] = nil
                 if let savedGeneration = updated.draftGeneration {
                     locallySavedGenerations[updated.id] = savedGeneration
@@ -1956,17 +1957,17 @@ final class AppStore {
                         incomingDraftBanner = nil
                     }
                 }
-                if let index = threads.firstIndex(where: { $0.id == updated.id }) {
-                    threads[index] = updated
-                }
-                if selectedThreadId != pending.id {
-                    activeDraftEdits[pending.id] = nil
-                } else {
-                    selectedThread = updated
-                    if generation == saveGeneration {
-                        activeDraftEdits[pending.id] = nil
-                        saveState = .saved
+                // Send fetches the full detail after starting the turn. Still commit the editor state now.
+                if !forSend {
+                    locallySavedUpdatedAt[updated.id] = updated.updatedAt
+                    if let index = threads.firstIndex(where: { $0.id == updated.id }) {
+                        threads[index] = updated
                     }
+                    if selectedThreadId == pending.id { selectedThread = updated }
+                }
+                if selectedThreadId != pending.id || generation == saveGeneration {
+                    activeDraftEdits[pending.id] = nil
+                    if selectedThreadId == pending.id { saveState = .saved }
                 }
                 return (thread: updated, revision: generation)
             } catch {
@@ -2065,7 +2066,7 @@ final class AppStore {
                 self.sendingTask = nil
             }
             do {
-                guard let saved = try await self.savePendingDraft(), saved.revision == revision,
+                guard let saved = try await self.savePendingDraft(forSend: true), saved.revision == revision,
                       saved.thread.id == threadId, let generation = saved.thread.draftGeneration, generation > 0 else {
                     throw APIError.invalidResponse(UIString.storeDraftRevisionFailed.text(UILanguage.stored()))
                 }
@@ -2088,8 +2089,8 @@ final class AppStore {
                 }
                 self.selectedThread = started
                 self.syncEditor(from: started)
-                await self.refreshList()
                 self.startDetailPolling(for: threadId)
+                self.requestListRefresh()
             } catch {
                 if self.daemonConnected {
                     self.pendingSave = nil
@@ -2141,8 +2142,8 @@ final class AppStore {
                 self.selectedThread = updated
                 self.loadedEditorTurnCount = updated.turns.count
                 self.focusPromptTrigger += 1
-                await self.refreshList()
                 self.startDetailPolling(for: threadId)
+                self.requestListRefresh()
             } catch {
                 self.alertMessage = error.localizedDescription
                 if let latest = try? await api.getThread(id: threadId), self.selectedThreadId == threadId {
@@ -2246,8 +2247,8 @@ final class AppStore {
                 }
                 self.selectedThread = started
                 self.loadedEditorTurnCount = started.turns.count
-                await self.refreshList()
                 self.startDetailPolling(for: threadId)
+                self.requestListRefresh()
             } catch {
                 self.alertMessage = error.localizedDescription
                 if let latest = try? await api.getThread(id: threadId), self.selectedThreadId == threadId {
@@ -2275,7 +2276,7 @@ final class AppStore {
                     self.loadedEditorTurnCount = updated.turns.count
                     self.startDetailPolling(for: threadId)
                 }
-                await self.refreshList()
+                self.requestListRefresh()
             } catch {
                 self.alertMessage = error.localizedDescription
                 if let latest = try? await api.getThread(id: threadId), self.selectedThreadId == threadId {
@@ -2308,7 +2309,7 @@ final class AppStore {
                     self.loadedEditorTurnCount = updated.turns.count
                     self.startDetailPolling(for: threadId)
                 }
-                await self.refreshList()
+                self.requestListRefresh()
             } catch {
                 self.alertMessage = error.localizedDescription
                 if let latest = try? await api.getThread(id: threadId), self.selectedThreadId == threadId {
@@ -2427,8 +2428,8 @@ final class AppStore {
                 }
                 self.selectedThread = updated
                 self.loadedEditorTurnCount = updated.turns.count
-                await self.refreshList()
                 self.startDetailPolling(for: threadId)
+                self.requestListRefresh()
             } catch {
                 self.alertMessage = error.localizedDescription
                 if let latest = try? await api.getThread(id: threadId), self.selectedThreadId == threadId {
@@ -2919,7 +2920,7 @@ final class AppStore {
         detailPollingTask?.cancel()
         guard api != nil else { return }
         detailPollingTask = Task {
-            await self.refreshSelectedDetail(id: id)
+            // Each caller has just loaded the selected session.
             while !Task.isCancelled && self.selectedThreadId == id {
                 let isActive = self.selectedThread?.status.isActive == true
                 try? await Task.sleep(for: .seconds(isActive ? 1 : 2))
