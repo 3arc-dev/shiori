@@ -2,7 +2,7 @@
 
 Shiori brings sessions from multiple coding agents together by project on your Mac. Ask Codex to implement a change, hand it off to Grok Build for code review, and jump back to the original conversation. You can also follow progress from a paired iPhone.
 
-**[Watch Quick Handoff from Codex to Grok Build](docs/videos/quick-handoff.mp4?raw=true)** · 40-second illustrated walkthrough using a sample project · [English subtitles](docs/videos/quick-handoff.en.srt)
+**[Download the Quick Handoff demo (MP4, 40 seconds)](docs/videos/quick-handoff.mp4?raw=true)** · Illustrated walkthrough with a sample project · [English subtitles](docs/videos/quick-handoff.en.srt)
 
 The name 栞 means *bookmark*. Built by a programmer who has spent 20 years writing code and still loves Vim, Shiori lets you find and reopen sessions from the keyboard. Shiori works with **Codex, Claude Code, Grok Build, Pi, and Antigravity** through the agent tools you already use.
 
