@@ -31,7 +31,7 @@ func (tx *Tx) SaveUIDraft(input DraftInput, now time.Time) (domain.Thread, uint6
 // creating new drafts from an MCP tool call. Safe inside read transactions.
 func (tx *Tx) ThreadCanCreateDraft(id string) (bool, error) {
 	if !domain.ValidID(id) {
-		return false, domain.Invalid("Invalid thread ID")
+		return false, domain.Invalid("Invalid session ID")
 	}
 	if h := tx.history[id]; h.deleted || (h.thread.ID != "" && h.thread.OwnerMachineID != tx.store.machine) {
 		return false, nil
@@ -194,7 +194,7 @@ func (tx *Tx) saveDraftWithNewID(input DraftInput, now time.Time, ui bool, newID
 				return domain.Thread{}, 0, err
 			}
 			if cwd != existing.Cwd && (!ui || h.thread.ID != "" || existing.Fork != nil) {
-				return domain.Thread{}, 0, domain.Invalid("Cannot change the working directory of an existing thread")
+				return domain.Thread{}, 0, domain.Invalid("Cannot change the working directory of an existing session")
 			}
 			if cwd != existing.Cwd {
 				existing.Cwd = cwd

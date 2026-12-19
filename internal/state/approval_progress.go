@@ -40,7 +40,7 @@ func (tx *Tx) ownership(id string) (*activeRunOwnership, error) {
 		return nil, nil
 	}
 	if err != nil || entry.Version != approvalProgressVersion || !domain.ValidID(entry.RunID) || !domain.ValidID(entry.TurnID) {
-		return nil, fmt.Errorf("Invalid active run ownership for thread %s", id)
+		return nil, fmt.Errorf("Invalid active run ownership for session %s", id)
 	}
 	return &entry, nil
 }

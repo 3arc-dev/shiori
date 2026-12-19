@@ -26,9 +26,9 @@ printf '%s\n' 'Summarize the build instructions.' | shiori run --project demo --
 | `draft [options] "prompt"` | Save an unsent draft without calling a provider. |
 | `run [options] "prompt"` | Start or resume a turn. |
 | `wait ID [--timeout SECONDS] [--json]` | Wait for an active turn and return the result. |
-| `list [--project NAME_OR_ID] [--cwd DIR] [--archived] [--json]` | List threads. Archived threads require `--archived`. |
-| `show ID [--last\|--all\|--json]` | Show the last reply, all replies, or the thread JSON. Passing a turn ID identifies its owning thread. |
-| `rename ID [--json] "title"` | Rename a thread. The title can be up to 80 characters. |
+| `list [--project NAME_OR_ID] [--cwd DIR] [--archived] [--json]` | List sessions. Archived sessions require `--archived`. |
+| `show ID [--last\|--all\|--json]` | Show the last reply, all replies, or the session JSON. Passing a turn ID identifies its owning session. |
+| `rename ID [--json] "title"` | Rename a session. The title can be up to 80 characters. |
 | `answer ID REQUEST_ID OPTION_ID` | Answer a pending Shiori approval. |
 | `handoff ID [options] "prompt"` | Continue in a new session with another provider. |
 | `subsession spawn --parent ID [options] "prompt"` | Run a child under an active local parent. |
@@ -41,16 +41,16 @@ printf '%s\n' 'Summarize the build instructions.' | shiori run --project demo --
 | `remote targets [--json]`, `remote targets pair NAME`, `remote targets remove NAME` | Manage locally paired gateway targets. |
 | `remote projects --target NAME [--json]` | List projects registered on a target. |
 | `remote run --target NAME --project NAME_OR_ID [options] "prompt"` | Start a target-owned session. |
-| `remote show --target NAME THREAD_ID`, `remote answer --target NAME THREAD_ID REQUEST_ID OPTION_ID` | Inspect a target thread or answer an approval. |
+| `remote show --target NAME SESSION_ID`, `remote answer --target NAME SESSION_ID REQUEST_ID OPTION_ID` | Inspect a target session or answer an approval. |
 | `migrate --from OLD_ROOT --to NEW_ROOT [--json]` | Migrate legacy TypeScript state from a backup. |
 
-For thread arguments, use the full ID or a unique UUID prefix of at least two characters, optionally prefixed with `#`. Quote the `#` form in the shell. `list --json` includes `shortId`, project information, timestamps, last turn status, and subsession links.
+For session arguments, use the full ID or a unique UUID prefix of at least two characters, optionally prefixed with `#`. Quote the `#` form in the shell. `list --json` includes `shortId`, project information, timestamps, last turn status, and subsession links.
 
 ## Remote targets
 
 On the target, enable remote access and obtain a short-lived pairing URI with `shiori remote pair | cat`. Transfer the URI securely and supply it on standard input to `shiori remote targets pair NAME`; avoid placing it in shell history. The client pins the URI's CA before sending the code. Target records and device tokens remain under `local/`, outside history sync. Removing a local target does not revoke the device on the target: use `shiori remote revoke DEVICE_ID` there.
 
-Choose a target and one of its registered projects with `shiori remote projects --target NAME`. Use `shiori remote run --target NAME --project PROJECT --provider codex "prompt"` to create and send a draft on that target. `--model`, `--effort`, and `--permission-mode` are optional; target-side project and permission checks still apply. The command prints the target and project before sending, and returns machine and thread IDs. `remote show` returns the mobile thread detail as JSON, including status, recent messages and approval information. For a lost send or approval reply, inspect the thread before deciding what to do; the client does not retry either operation.
+Choose a target and one of its registered projects with `shiori remote projects --target NAME`. Use `shiori remote run --target NAME --project PROJECT --provider codex "prompt"` to create and send a draft on that target. `--model`, `--effort`, and `--permission-mode` are optional; target-side project and permission checks still apply. The command prints the target and project before sending, and returns machine and session IDs. `remote show` returns the mobile session detail as JSON, including status, recent messages and approval information. For a lost send or approval reply, inspect the session before deciding what to do; the client does not retry either operation.
 
 ## Provider diagnostics
 
@@ -59,36 +59,38 @@ shiori doctor
 shiori doctor --json
 ```
 
-The report covers Codex, Grok Build, Pi, Antigravity, and Claude. It shows each executable path, its resolved path when available, its version, and any reason the executable or version could not be obtained. When the daemon is running, the report uses the daemon's environment and provider resolution settings, which can differ from the current shell's `PATH`. When the daemon is stopped, the report identifies its results as local and uses the CLI's environment instead. The Mac app's settings also show this information and offer a refresh button. The CLI also reports the local machine ID, replayed history sequences, gaps and damaged or unexpected files, with recovery guidance, and missing or ambiguous project mappings for remote threads. History inspection is read-only. Duplicate identities without observable conflicts cannot be reliably detected.
+The report covers Codex, Grok Build, Pi, Antigravity, and Claude. It shows each executable path, its resolved path when available, its version, and any reason the executable or version could not be obtained. When the daemon is running, the report uses the daemon's environment and provider resolution settings, which can differ from the current shell's `PATH`. When the daemon is stopped, the report identifies its results as local and uses the CLI's environment instead. The Mac app's settings also show this information and offer a refresh button. The CLI also reports the local machine ID, replayed history sequences, gaps and damaged or unexpected files, with recovery guidance, and missing or ambiguous project mappings for remote sessions. History inspection is read-only. Duplicate identities without observable conflicts cannot be reliably detected.
 
 ## Run and draft options
 
 - `--project NAME_OR_ID` uses the registered working directory and additional directories.
-- `--provider codex|pi|agy|claude|grok|cursor` selects the provider. Both `grok` and `cursor` select Grok Build. JSON and saved threads use `cursor`. A resumed thread supplies the provider when the option is omitted.
-- `--model MODEL` selects the model. Pi uses `provider/model`. Codex and Claude use their CLI default when no model is set. A resumed thread retains its saved model selection.
+- `--provider codex|pi|agy|claude|grok|cursor` selects the provider. Both `grok` and `cursor` select Grok Build. JSON and saved sessions use `cursor`. A resumed session supplies the provider when the option is omitted.
+- `--model MODEL` selects the model. Pi uses `provider/model`. Codex and Claude use their CLI default when no model is set. A resumed session retains its saved model selection.
 - `--effort off|minimal|low|medium|high|xhigh|max|ultra|persistent` sets reasoning effort where supported. Use a level supported by the selected model. Grok Build passes the choice separately with `--reasoning-effort` (`off` maps to `none`). For agy, specify the full model ID including its effort suffix.
 - `--fast` and `--no-fast` set Codex Fast mode.
-- `--permission-mode MODE` selects the same mode as the Mac app. Omit it to keep the provider default for a new thread or the saved mode for an existing thread. `inherit` uses the provider's own settings. The other modes are:
+- `--permission-mode MODE` selects the same mode as the Mac app. Omit it to keep the provider default for a new session or the saved mode for an existing session. `inherit` uses the provider's own settings. The other modes are:
   - Grok Build: `cursor_ask` (ask mode), `cursor_plan` (plan mode), `cursor_sandbox` (always-approve with sandbox enabled), `cursor_force` (always-approve).
   - Codex: `sandbox_read_only`, `sandbox_workspace_write`, `sandbox_danger_full_access`.
   - Pi: `tools_read_only`.
   - Claude: `claude_plan`, `claude_accept_edits`, `claude_auto`, `claude_dont_ask`, `claude_bypass`.
   - Antigravity: `agy_plan`, `agy_accept_edits`, `agy_auto`, `allow_all`, `agy_turbo`.
 - `--cwd DIR` sets the working directory. Repeat `--additional-dir DIR` or `--add-dir DIR` to include additional directories.
-- `--thread ID` continues an existing thread or saves a draft for it.
+- `--session ID` continues an existing session or saves a draft for it. Existing scripts can still use `--thread ID`.
 
 Omit the prompt or use `-` to read it from stdin. Codex, Pi, Claude, and Grok Build runs use their provider CLI. Antigravity uses ACP, including when launched from the terminal.
 
 `run` also accepts:
 
-- `--background` or `-b` starts a detached run and immediately returns its thread ID. Use `wait` for the result.
-- `--json` returns structured output. For a background run, read the thread ID from the initial JSON and pass it to `wait`.
+- `--background` or `-b` starts a detached run and immediately returns its session ID. Use `wait` for the result.
+- `--json` returns structured output. For a background run, read the session ID from the initial JSON and pass it to `wait`.
 - `--notify` or `--notify-webhook URL` opts into [approval and completion webhooks](configuration.md#completion-webhooks).
 - `--on-done COMMAND` runs a local shell hook on completion, failure, or cancellation. The hook receives `SHIORI_THREAD_ID`, `SHIORI_TURN_ID`, `SHIORI_STATUS`, `SHIORI_THREAD_STATUS`, `SHIORI_EXIT_CODE`, `SHIORI_PROVIDER`, `SHIORI_EVENT_FILE`, and `SHIORI_ERROR_KIND`.
 
 ## Output and approvals
 
-Successful foreground runs return exit code 0. Without `--json`, the last reply goes to stdout and the thread ID to stderr. Failure, cancellation, or timeout returns a nonzero exit code. Use `--json` for structured state, including error information. During a wait, a heartbeat goes to stderr every 15 seconds by default. Set `SHIORI_HEARTBEAT_MS` to change the interval or to `0` to suppress it. Completion records are appended to `events/completions.jsonl` under the state directory.
+Human-readable output now labels IDs with `session:` instead of `thread:`. For scripts, use `--json`. Existing JSON keys such as `threadId` and hook variables such as `SHIORI_THREAD_ID` are unchanged.
+
+Successful foreground runs return exit code 0. Without `--json`, the last reply goes to stdout and the session ID to stderr. Failure, cancellation, or timeout returns a nonzero exit code. Use `--json` for structured state, including error information. During a wait, a heartbeat goes to stderr every 15 seconds by default. Set `SHIORI_HEARTBEAT_MS` to change the interval or to `0` to suppress it. Completion records are appended to `events/completions.jsonl` under the state directory.
 
 A Grok Build run is recorded as a sandbox error when it reports a rejected tool, no other tool result, and no answer. A rejection alongside an answer or another tool result does not by itself determine the outcome.
 
@@ -98,7 +100,7 @@ An opted-in run sends at most one waiting webhook attempt per pending request an
 
 ## Handoff
 
-Handoff creates a new thread with another provider while preserving the original thread. Specify the receiving provider and model. A step that asks the source agent for a handoff summary is enabled by default when supported. Use `--no-memo` to skip it. The receiving prompt includes recent turns, any summary, a reference to a local transcript, repository status where available, and the next instruction.
+Handoff creates a new session with another provider while preserving the original session. Specify the receiving provider and model. A step that asks the source agent for a handoff summary is enabled by default when supported. Use `--no-memo` to skip it. The receiving prompt includes recent turns, any summary, a reference to a local transcript, repository status where available, and the next instruction.
 
 ```sh
 shiori handoff '#a3' --provider claude --model opus --effort high \
@@ -123,14 +125,14 @@ shiori subsession wait '#b7' '#c9' --timeout 20 --json
 
 `wait` accepts one to four IDs. The timeout is 0–30 seconds, with a default of 20. A timeout of 0 returns immediately. The `subsessions` JSON array reports each child's first turn, even after the parent finishes or the child receives another prompt.
 
-To retry a failed child or give it follow-up work, send a new turn to the existing thread. Omit `--provider` to reuse the child's provider.
+To retry a failed child or give it follow-up work, send a new turn to the existing session. Omit `--provider` to reuse the child's provider.
 
 ```sh
-shiori run --thread '#b7' --background "Check the work already on disk, then continue the test investigation."
+shiori run --session '#b7' --background "Check the work already on disk, then continue the test investigation."
 ```
 
 The follow-up result is queued for the parent. For the current turn of the child, use `shiori wait '#b7' --json`.
 
 ## Local MCP
 
-The local `shiori` MCP server exposes `read_session`, `spawn_subsession`, `wait_subsessions`, and `create_draft` to supported providers. `read_session` can read another thread by its full or short ID, including in plan or read-only modes. Draft creation is disabled in those modes. A subsession cannot launch another subsession. Pi needs a version with `registerMcpServer`, and Grok Build uses its regular MCP permission settings.
+The local `shiori` MCP server exposes `read_session`, `spawn_subsession`, `wait_subsessions`, and `create_draft` to supported providers. `read_session` can read another session by its full or short ID, including in plan or read-only modes. Draft creation is disabled in those modes. A subsession cannot launch another subsession. Pi needs a version with `registerMcpServer`, and Grok Build uses its regular MCP permission settings.

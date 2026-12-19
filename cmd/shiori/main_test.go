@@ -567,7 +567,7 @@ func TestCLICursorPermissionModeAndRejectedTools(t *testing.T) {
 		t.Fatal("Cursor did not receive --permission-mode plan")
 	}
 	id := strings.TrimSpace(strings.TrimPrefix(string(f.call("draft", "--provider", "cursor", "--permission-mode", "cursor_ask", "first")), "shiori://thread/"))
-	data := f.call("run", "--thread", id, "--permission-mode", "cursor_force", "--json", "second")
+	data := f.call("run", "--session", id, "--permission-mode", "cursor_force", "--json", "second")
 	var resumed domain.Thread
 	if err := json.Unmarshal(data, &resumed); err != nil || resumed.PermissionMode != "cursor_force" {
 		t.Fatalf("resumed mode: %+v, error: %v", resumed, err)
@@ -1179,7 +1179,7 @@ func TestShowTurnIDGuidesToOwningThread(t *testing.T) {
 		t.Fatalf("show with a turn ID should fail: %s %s", out.String(), diag.String())
 	}
 	message := diag.String()
-	if !strings.Contains(message, "identifies a turn in thread") || !strings.Contains(message, thread.ID) ||
+	if !strings.Contains(message, "identifies a turn in session") || !strings.Contains(message, thread.ID) ||
 		!strings.Contains(message, "shiori show "+thread.ID) {
 		t.Fatalf("guidance should name the owning thread: %s", message)
 	}
@@ -1187,7 +1187,7 @@ func TestShowTurnIDGuidesToOwningThread(t *testing.T) {
 	cmd = f.command("wait", turnID, "--timeout", "1")
 	cmd.Stdout = &out
 	cmd.Stderr = &diag
-	if err := cmd.Run(); err == nil || !strings.Contains(diag.String(), "identifies a turn in thread") {
+	if err := cmd.Run(); err == nil || !strings.Contains(diag.String(), "identifies a turn in session") {
 		t.Fatalf("wait with a turn ID should guide too: %v %s", err, diag.String())
 	}
 }

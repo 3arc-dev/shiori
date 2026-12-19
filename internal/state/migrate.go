@@ -304,7 +304,7 @@ func (d *migrationData) convert(tx *Tx) error {
 			key = RepoKey(t.Cwd)
 		}
 		if key == "" {
-			d.report.Notes = append(d.report.Notes, "Thread without a repoKey: "+t.ID)
+			d.report.Notes = append(d.report.Notes, "Session without a repoKey: "+t.ID)
 		}
 		metadata := metadata{t.Title, t.Provider, t.CreatedAt, key}
 		local := localThread{
@@ -360,7 +360,7 @@ func (d *migrationData) convert(tx *Tx) error {
 				}
 			}
 			if err := tx.append(t.ID, t.UpdatedAt, changes...); err != nil {
-				return fmt.Errorf("Could not migrate thread %s: %w", t.ID, err)
+				return fmt.Errorf("Could not migrate session %s: %w", t.ID, err)
 			}
 		}
 	}
@@ -377,7 +377,7 @@ func (d *migrationData) verify(tx *Tx) error {
 	}
 	threads, err := tx.List(projects)
 	if err != nil || len(threads) != d.report.Threads || len(tx.Diagnostics) != 0 {
-		return errors.New("Could not verify the thread count")
+		return errors.New("Could not verify the session count")
 	}
 	for _, source := range d.threads {
 		target, err := tx.Get(source.ID, projects)
@@ -387,17 +387,17 @@ func (d *migrationData) verify(tx *Tx) error {
 			!sameJSON(source.ArchivedAt, target.ArchivedAt) ||
 			len(target.AvailableCommands) != len(source.AvailableCommands) ||
 			!sameJSON(source.Draft, target.Draft) || !sameJSON(source.ProviderSessionID, target.ProviderSessionID) {
-			return fmt.Errorf("Could not verify metadata or turn count for thread %s", source.ID)
+			return fmt.Errorf("Could not verify metadata or turn count for session %s", source.ID)
 		}
 		for i, oldTurn := range source.Turns {
 			newTurn := target.Turns[i]
 			if oldTurn.ID != newTurn.ID || oldTurn.SentAt != newTurn.SentAt || oldTurn.Prompt != newTurn.Prompt ||
 				len(newTurn.Events) < len(oldTurn.Events) || len(newTurn.Events) > len(oldTurn.Events)+1 {
-				return fmt.Errorf("Could not verify history for thread %s", source.ID)
+				return fmt.Errorf("Could not verify history for session %s", source.ID)
 			}
 			for j, expected := range oldTurn.Events {
 				if !sameJSON(expected, newTurn.Events[j]) {
-					return fmt.Errorf("Could not verify events for thread %s", source.ID)
+					return fmt.Errorf("Could not verify events for session %s", source.ID)
 				}
 			}
 		}

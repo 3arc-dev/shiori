@@ -208,7 +208,7 @@ func callRunSocket(ctx context.Context, path, method string, params any) error {
 		case "run.steer":
 			label = "steer"
 		}
-		return fmt.Errorf("Could not confirm the result of the %s request. Check the thread status before retrying: %w", label, err)
+		return fmt.Errorf("Could not confirm the result of the %s request. Check the session status before retrying: %w", label, err)
 	}
 	written, err := buffers.WriteTo(conn)
 	if err != nil {

@@ -94,7 +94,7 @@ func (tx *Tx) run(id string) (*Run, error) {
 	}
 	if err != nil || !domain.ValidID(r.ID) || !domain.ValidID(r.TurnID) ||
 		!filepath.IsAbs(r.Cwd) || !validIdentity(r.Owner) || r.ChildID != "" && !domain.ValidID(r.ChildID) {
-		return nil, fmt.Errorf("Invalid run record for thread %s", id)
+		return nil, fmt.Errorf("Invalid run record for session %s", id)
 	}
 	return &r, nil
 }
@@ -566,7 +566,7 @@ func (tx *Tx) Recover(now time.Time) error {
 			continue
 		}
 		if err := tx.recoverRun(id, now); err != nil {
-			tx.Diagnostics = append(tx.Diagnostics, Diagnostic{MachineID: tx.store.machine, Reason: fmt.Sprintf("Thread %s: %v", id, err), Kind: "run"})
+			tx.Diagnostics = append(tx.Diagnostics, Diagnostic{MachineID: tx.store.machine, Reason: fmt.Sprintf("Session %s: %v", id, err), Kind: "run"})
 		}
 	}
 	owners, err := os.ReadDir(filepath.Dir(tx.ownershipPath("x")))

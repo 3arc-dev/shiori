@@ -135,7 +135,7 @@ func (shell approvalShell) checks(r GuardRequest, s state.JudgeSettings) (verifi
 			switch name {
 			case "push", "git-push":
 				if len(shell.calls) != 1 || !verifiedBranchPush(r, args) {
-					return false, judge.Result{Summary: "This operation may publish Git changes.", Reason: "Only an explicit, same-name push to this thread's new PR branch on origin can be approved automatically."}
+					return false, judge.Result{Summary: "This operation may publish Git changes.", Reason: "Only an explicit, same-name push to this session's new PR branch on origin can be approved automatically."}
 				}
 				verifiedPush = true
 			case "cd", "pushd", "popd":

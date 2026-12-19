@@ -9,7 +9,7 @@ struct RelatedThreadsSection: View {
         let links = RelatedThreadLink.links(for: thread, in: store.threads)
         if !links.isEmpty {
             VStack(alignment: .leading, spacing: 8) {
-                Text("Related Threads").font(.caption).foregroundStyle(.secondary)
+                Text("Related Sessions").font(.caption).foregroundStyle(.secondary)
                 ForEach(links) { link in
                     Button {
                         Task { await store.select(link.threadID) }

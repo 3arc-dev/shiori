@@ -62,7 +62,7 @@ func (c *commandLine) view(command string, args []string) error {
 		return errors.New("Unexpected arguments")
 	}
 	if command != "list" && (len(opts.args) != 1 || !domain.ValidThreadRef(opts.args[0])) {
-		return errors.New("Specify a valid thread ID")
+		return errors.New("Specify a valid session ID")
 	}
 	if err := c.open(); err != nil {
 		return err
@@ -94,7 +94,7 @@ func (c *commandLine) view(command string, args []string) error {
 		if errors.Is(err, domain.ErrNotFound) {
 			normalized := domain.NormalizeThreadRef(ref)
 			if owner, found := c.turnOwner(normalized); found {
-				return fmt.Errorf("%s identifies a turn in thread %s. Use shiori show %s to view the thread", normalized, owner, owner)
+				return fmt.Errorf("%s identifies a turn in session %s. Use shiori show %s to view the session", normalized, owner, owner)
 			}
 		}
 		return err
@@ -243,7 +243,7 @@ func (c *commandLine) list(opts options) error {
 		return c.json(items)
 	}
 	if len(threads) == 0 {
-		_, err := fmt.Fprintln(c.out, "No threads")
+		_, err := fmt.Fprintln(c.out, "No sessions")
 		return err
 	}
 	for _, t := range threads {

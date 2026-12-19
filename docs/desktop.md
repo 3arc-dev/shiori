@@ -1,6 +1,6 @@
 # Mac app
 
-Follow the [quickstart](../README.md#quickstart) to build and open Shiori. The app starts the bundled Go core or connects to a configured local daemon. The [CLI](cli.md) and the app display the same projects and threads when they use the same [state directory](privacy.md#local-state).
+Follow the [quickstart](../README.md#quickstart) to build and open Shiori. The app starts the bundled Go core or connects to a configured local daemon. The [CLI](cli.md) and the app display the same projects and sessions when they use the same [state directory](privacy.md#local-state).
 
 Use the **Back** and **Forward** arrows in the toolbar to move through sessions in the order you opened them. After following a session link, click **Back** to return to the conversation you came from.
 

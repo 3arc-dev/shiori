@@ -37,7 +37,7 @@ func startedPrompt(started state.Started) string {
 	if prompt == "" {
 		prompt = "Review the attached images."
 	}
-	return "## Recent conversation in this thread\n\n" + history + "## Current instructions\n\n" + prompt
+	return "## Recent conversation in this session\n\n" + history + "## Current instructions\n\n" + prompt
 }
 
 // StartCLI commits the saved draft before a foreground or worker launch.

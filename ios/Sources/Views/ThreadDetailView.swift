@@ -21,7 +21,7 @@ struct ThreadDetailView: View {
             if let detail = store.details {
                 ThreadConversationView(detail: detail) { previewedFile = $0 }
                 .safeAreaInset(edge: .bottom) { bottom(detail) }
-                .navigationTitle(detail.thread.title.isEmpty ? "Thread" : detail.thread.title)
+                .navigationTitle(detail.thread.title.isEmpty ? "Session" : detail.thread.title)
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     if !detail.thread.readOnly, !detail.thread.isArchived, !detail.thread.status.isActive {
@@ -34,7 +34,7 @@ struct ThreadDetailView: View {
                             .disabled(store.busy || store.connection != .online)
                     }
                 }
-                .confirmationDialog("Archive Thread", isPresented: $confirmingArchive, titleVisibility: .visible) {
+                .confirmationDialog("Archive Session", isPresented: $confirmingArchive, titleVisibility: .visible) {
                     Button("Archive", role: .destructive) {
                         submitting = true
                         Task {
@@ -43,7 +43,7 @@ struct ThreadDetailView: View {
                         }
                     }
                 } message: {
-                    Text("Archived threads are deleted after the retention period set on your Mac.")
+                    Text("Archived sessions are deleted after the retention period set on your Mac.")
                 }
                 .onAppear { if !edited || editorThreadID != detail.thread.id { restore(detail) } }
                 .onChange(of: detail.thread.id) { restore(detail) }
@@ -68,14 +68,14 @@ struct ThreadDetailView: View {
                     }
                 }
             } else if let error = store.detailError {
-                ContentUnavailableView { Label("Could Not Display Thread Details", systemImage: "exclamationmark.circle") }
+                ContentUnavailableView { Label("Could Not Display Session Details", systemImage: "exclamationmark.circle") }
                     description: { Text(store.message ?? error) }
                     actions: { Button("Refresh") { Task { await store.refresh() } } }
             } else if let message = store.message {
-                ContentUnavailableView { Label("Thread Details", systemImage: "bubble.left") }
+                ContentUnavailableView { Label("Session Details", systemImage: "bubble.left") }
                     description: { Text(message) }
                     actions: { Button("Refresh") { Task { await store.refresh() } }.disabled(store.busy) }
-            } else { ProgressView("Loading thread details…") }
+            } else { ProgressView("Loading session details…") }
         }
     }
     private func effectiveGeneration(_ detail: MobileThreadDetails) -> UInt64? {

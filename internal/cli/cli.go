@@ -30,10 +30,10 @@ shiori projects update NAME|ID [--name NAME] [--cwd DIR] [--repo-key KEY]
 shiori projects remove NAME|ID [--json]
 shiori draft [--project NAME|ID] [--provider codex|pi|agy|claude|grok|cursor]
              [--model MODEL] [--effort off|minimal|low|medium|high|xhigh|max|ultra|persistent] [--fast | --no-fast]
-             [--permission-mode MODE] [--cwd DIR] [--thread ID] [--additional-dir DIR | --add-dir DIR]... "prompt"
+             [--permission-mode MODE] [--cwd DIR] [--session ID] [--additional-dir DIR | --add-dir DIR]... "prompt"
 shiori run [--project NAME|ID] [--provider codex|pi|agy|claude|grok|cursor]
            [--model MODEL] [--effort off|minimal|low|medium|high|xhigh|max|ultra|persistent] [--fast | --no-fast]
-           [--permission-mode MODE] [--cwd DIR] [--thread ID] [--additional-dir DIR | --add-dir DIR]...
+           [--permission-mode MODE] [--cwd DIR] [--session ID] [--additional-dir DIR | --add-dir DIR]...
            [--json] [--background | -b] [--notify] [--notify-webhook URL]
            [--on-done COMMAND] "prompt"
 shiori handoff <ID> --provider codex|pi|agy|claude|grok|cursor --model MODEL
@@ -57,8 +57,8 @@ shiori remote pair | devices | revoke <deviceId>
 shiori remote targets [--json] | targets pair NAME | targets remove NAME
 shiori remote projects --target NAME [--json]
 shiori remote run --target NAME --project NAME|ID [--provider PROVIDER] [--model MODEL] [--effort EFFORT] [--permission-mode MODE] "prompt"
-shiori remote show --target NAME THREAD_ID
-shiori remote answer --target NAME THREAD_ID REQUEST_ID OPTION_ID
+shiori remote show --target NAME SESSION_ID
+shiori remote answer --target NAME SESSION_ID REQUEST_ID OPTION_ID
 shiori --version | -V
 shiori --help | -h | help
 
@@ -67,7 +67,7 @@ Value options accept "--name value" and "--name=value". "--" ends option parsing
 Repeat --additional-dir or its alias --add-dir to include more directories.
 --provider grok selects Grok Build (stored as cursor).
 --permission-mode selects a provider-specific mode, e.g. inherit, cursor_ask,
-cursor_plan, cursor_sandbox, or cursor_force. Omit it to keep the default or thread setting.
+cursor_plan, cursor_sandbox, or cursor_force. Omit it to keep the default or session setting.
 `
 
 type commandLine struct {
@@ -151,11 +151,11 @@ func (c *commandLine) rename(args []string) error {
 		return err
 	}
 	if len(opts.args) != 2 {
-		return errors.New("Specify the thread ID and a new title")
+		return errors.New("Specify the session ID and a new title")
 	}
 	ref, title := opts.args[0], opts.args[1]
 	if !domain.ValidThreadRef(ref) {
-		return errors.New("Invalid thread ID")
+		return errors.New("Invalid session ID")
 	}
 	if err := c.open(); err != nil {
 		return err
@@ -194,14 +194,14 @@ func (c *commandLine) handoff(args []string) error {
 		return err
 	}
 	if len(opts.args) > 2 {
-		return errors.New("Specify only the parent thread ID and the next instruction")
+		return errors.New("Specify only the parent session ID and the next instruction")
 	}
 	if len(opts.args) == 0 {
-		return errors.New("Specify a parent thread ID")
+		return errors.New("Specify a parent session ID")
 	}
 	id := opts.args[0]
 	if !domain.ValidThreadRef(id) {
-		return errors.New("Invalid parent thread ID")
+		return errors.New("Invalid parent session ID")
 	}
 	prompt := ""
 	if len(opts.args) == 2 && opts.args[1] != "-" {
@@ -309,7 +309,7 @@ func (c *commandLine) handoff(args []string) error {
 		generation, err = tx.DraftGeneration(result.Child.ID)
 		return err
 	}); err != nil || generation == 0 {
-		return errors.New("Could not get the child thread's draft generation")
+		return errors.New("Could not get the child session's draft generation")
 	}
 	stop := c.heartbeat(result.Child.ID)
 	thread, err := app.ExecuteCLI(c.ctx, c.store, result.Child.ID, generation, c.warn)
@@ -396,13 +396,13 @@ func (c *commandLine) migrate(args []string) error {
 	if opts.flag("json") {
 		return c.json(report)
 	}
-	_, err = fmt.Fprintf(c.out, "Migration complete: %d threads, %d turns, %d projects, %d completion log entries, %d stopped runs\n",
+	_, err = fmt.Fprintf(c.out, "Migration complete: %d sessions, %d turns, %d projects, %d completion log entries, %d stopped runs\n",
 		report.Threads, report.Turns, report.Projects, report.Completions, report.Stopped)
 	return err
 }
 
 func (c *commandLine) draft(args []string, run bool) error {
-	values := "project provider model effort cwd thread additional-dir permission-mode"
+	values := "project provider model effort cwd session additional-dir permission-mode"
 	flags := "fast no-fast"
 	if run {
 		values += " on-done notify-webhook"
@@ -430,12 +430,12 @@ func (c *commandLine) draft(args []string, run bool) error {
 		prompt = opts.args[0]
 	}
 	input := state.DraftInput{
-		ID: opts.get("thread"), Cwd: opts.get("cwd"), AdditionalDirs: opts.values["additional-dir"],
+		ID: opts.get("session"), Cwd: opts.get("cwd"), AdditionalDirs: opts.values["additional-dir"],
 		Draft: domain.Draft{Provider: opts.get("provider"), Prompt: prompt},
 		Fast:  opts.fast,
 	}
-	if opts.has("thread") && !domain.ValidThreadRef(input.ID) {
-		return errors.New("Invalid ID for --thread")
+	if opts.has("session") && !domain.ValidThreadRef(input.ID) {
+		return errors.New("Invalid ID for --session")
 	}
 	if opts.has("provider") && !domain.ValidProvider(input.Draft.Provider) {
 		return errors.New("Choose codex, pi, agy, claude, grok, or cursor for --provider")
@@ -485,7 +485,7 @@ func (c *commandLine) draft(args []string, run bool) error {
 			}
 		}
 		if input.Draft.Provider == "" {
-			return errors.New("Specify --provider codex|pi|agy|claude|grok|cursor or --thread")
+			return errors.New("Specify --provider codex|pi|agy|claude|grok|cursor or --session")
 		}
 		if opts.has("permission-mode") {
 			input.PermissionMode = opts.get("permission-mode")
@@ -519,7 +519,7 @@ func (c *commandLine) draft(args []string, run bool) error {
 		if opts.flag("json") {
 			return c.json(map[string]string{"threadId": thread.ID, "status": "running", "provider": thread.Provider})
 		}
-		_, err = fmt.Fprintf(c.out, "thread: %s\n", thread.ID)
+		_, err = fmt.Fprintf(c.out, "session: %s\n", thread.ID)
 		return err
 	}
 	stop := c.heartbeat(thread.ID)
@@ -561,7 +561,7 @@ func (c *commandLine) heartbeat(id string) func() {
 			case <-done:
 				return
 			case <-ticker.C:
-				fmt.Fprintf(c.stderr, "[shiori] running thread=%s elapsed=%ds\n", id, int(time.Since(start).Seconds()))
+				fmt.Fprintf(c.stderr, "[shiori] running session=%s elapsed=%ds\n", id, int(time.Since(start).Seconds()))
 			}
 		}
 	}()
@@ -570,7 +570,7 @@ func (c *commandLine) heartbeat(id string) func() {
 
 func (c *commandLine) runResult(thread domain.Thread, asJSON bool) error {
 	if len(thread.Turns) == 0 {
-		return errors.New("The thread has not run yet")
+		return errors.New("The session has not run yet")
 	}
 	turn := thread.Turns[len(thread.Turns)-1]
 	if asJSON {
@@ -582,7 +582,7 @@ func (c *commandLine) runResult(thread domain.Thread, asJSON bool) error {
 		}
 		return formatTurnError(turn)
 	}
-	fmt.Fprintf(c.stderr, "thread: %s\n", thread.ID)
+	fmt.Fprintf(c.stderr, "session: %s\n", thread.ID)
 	if turn.Status == "completed" {
 		return c.writeBody(turnText(turn))
 	}
@@ -601,15 +601,15 @@ func formatTurnError(turn domain.Turn) error {
 			}
 			return fmt.Errorf("[%s] %s", kind, message)
 		}
-		return fmt.Errorf("the thread ended with an error (%s)", kind)
+		return fmt.Errorf("the session ended with an error (%s)", kind)
 	}
 	if message != "" {
 		return errors.New(message)
 	}
 	if kind != "" {
-		return fmt.Errorf("the thread ended with status %s (%s)", turn.Status, kind)
+		return fmt.Errorf("the session ended with status %s (%s)", turn.Status, kind)
 	}
-	return fmt.Errorf("the thread ended with status %s", turn.Status)
+	return fmt.Errorf("the session ended with status %s", turn.Status)
 }
 
 func resolveTurnError(turn domain.Turn) (domain.ErrorKind, string, string) {

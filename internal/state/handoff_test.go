@@ -60,7 +60,7 @@ func TestHandoffBeginValidations(t *testing.T) {
 	id := finishedFixture(t, s)
 
 	// Reject the same provider and invalid arguments.
-	if _, err := beginPlanErr(t, s, id, handoffParams("codex")); !errors.Is(err, domain.ErrInvalid) || !strings.Contains(err.Error(), "run --thread") {
+	if _, err := beginPlanErr(t, s, id, handoffParams("codex")); !errors.Is(err, domain.ErrInvalid) || !strings.Contains(err.Error(), "run --session") {
 		t.Fatalf("same provider accepted: %v", err)
 	}
 	if _, err := beginPlanErr(t, s, id, HandoffParams{Provider: "pi", Effort: "high", Turns: 5, Prompt: "Instruction"}); !errors.Is(err, domain.ErrInvalid) || !strings.Contains(err.Error(), "--model") {

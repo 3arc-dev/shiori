@@ -36,12 +36,12 @@ func (tx *Tx) loadQueue(id string) ([]domain.QueuedMessage, error) {
 		return nil, nil
 	}
 	if err != nil || file.Version != queueVersion {
-		return nil, fmt.Errorf("Invalid message queue for thread %s", id)
+		return nil, fmt.Errorf("Invalid message queue for session %s", id)
 	}
 	for _, msg := range file.Messages {
 		if !domain.ValidID(msg.ID) || !domain.ValidTime(msg.CreatedAt) ||
 			!domain.HasPrompt(msg.Prompt, msg.Attachments) || !domain.ValidAttachments(msg.Attachments) {
-			return nil, fmt.Errorf("Invalid message queue for thread %s", id)
+			return nil, fmt.Errorf("Invalid message queue for session %s", id)
 		}
 	}
 	// A result may be delivered as a new turn or as an event in a live turn.

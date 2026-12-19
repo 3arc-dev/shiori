@@ -29,8 +29,8 @@ func (c *commandLine) remoteClientCommand(command string, args []string) error {
 		usage := map[string]string{
 			"projects": "shiori remote projects --target NAME [--json]",
 			"run":      "shiori remote run --target NAME --project NAME|ID [--provider PROVIDER] [--model MODEL] [--effort EFFORT] [--permission-mode MODE] \"prompt\"",
-			"show":     "shiori remote show --target NAME THREAD_ID",
-			"answer":   "shiori remote answer --target NAME THREAD_ID REQUEST_ID OPTION_ID",
+			"show":     "shiori remote show --target NAME SESSION_ID",
+			"answer":   "shiori remote answer --target NAME SESSION_ID REQUEST_ID OPTION_ID",
 		}
 		_, err = fmt.Fprintf(c.out, "Usage: %s\n", usage[command])
 		return err
@@ -122,20 +122,20 @@ func (c *commandLine) remoteClientCommand(command string, args []string) error {
 		if created.ID == "" || created.DraftGeneration == 0 {
 			return errors.New("invalid draft response")
 		}
-		if _, err = fmt.Fprintf(c.stderr, "Thread: %s\n", created.ID); err != nil {
-			return fmt.Errorf("display thread %s on target %s before sending: %w", created.ID, status.MachineID, err)
+		if _, err = fmt.Fprintf(c.stderr, "Session: %s\n", created.ID); err != nil {
+			return fmt.Errorf("display session %s on target %s before sending: %w", created.ID, status.MachineID, err)
 		}
 		var sent mutationResult
 		if err = client.RPC(c.ctx, "threads.send", map[string]any{"id": created.ID, "draftGeneration": created.DraftGeneration}, &sent); err != nil {
-			return fmt.Errorf("send failed or response lost: %w; inspect thread %s on target %s before deciding whether to retry", err, created.ID, target.Name)
+			return fmt.Errorf("send failed or response lost: %w; inspect session %s on target %s before deciding whether to retry", err, created.ID, target.Name)
 		}
 		if err = json.NewEncoder(c.out).Encode(map[string]string{"machineId": status.MachineID, "threadId": created.ID}); err != nil {
-			return fmt.Errorf("send succeeded, but could not write result; inspect thread %s on target machine %s: %w", created.ID, status.MachineID, err)
+			return fmt.Errorf("send succeeded, but could not write result; inspect session %s on target machine %s: %w", created.ID, status.MachineID, err)
 		}
 		return nil
 	case "show":
 		if len(opts.args) != 1 {
-			return errors.New("thread ID is required")
+			return errors.New("session ID is required")
 		}
 		var detail json.RawMessage
 		if err = client.RPC(c.ctx, "threads.getMobile", map[string]string{"id": opts.args[0]}, &detail); err != nil {
@@ -145,7 +145,7 @@ func (c *commandLine) remoteClientCommand(command string, args []string) error {
 		return err
 	case "answer":
 		if len(opts.args) != 3 {
-			return errors.New("thread ID, request ID and option ID are required")
+			return errors.New("session ID, request ID and option ID are required")
 		}
 		var detail struct {
 			ID    string `json:"id"`
@@ -157,12 +157,12 @@ func (c *commandLine) remoteClientCommand(command string, args []string) error {
 			return err
 		}
 		if len(detail.Turns) == 0 {
-			return errors.New("thread has no active turn")
+			return errors.New("session has no active turn")
 		}
 		var result mutationResult
 		err = client.RPC(c.ctx, "threads.answerPermission", map[string]string{"id": detail.ID, "turnId": detail.Turns[len(detail.Turns)-1].ID, "requestId": opts.args[1], "optionId": opts.args[2]}, &result)
 		if err != nil {
-			return fmt.Errorf("approval response failed or reply lost: %w; inspect thread %s before deciding whether to retry", err, detail.ID)
+			return fmt.Errorf("approval response failed or reply lost: %w; inspect session %s before deciding whether to retry", err, detail.ID)
 		}
 		return json.NewEncoder(c.out).Encode(result)
 	}

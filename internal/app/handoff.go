@@ -59,9 +59,9 @@ var handoffBaseLimits = handoffLimits{
 
 // MemoPrompt asks the current provider for a handoff memo.
 func MemoPrompt(childProvider string) string {
-	return "Prepare a handoff memo so another AI agent (provider: " + childProvider + ") can continue this thread. " +
+	return "Prepare a handoff memo so another AI agent (provider: " + childProvider + ") can continue this session. " +
 		"Answer with the memo only. Do not perform any other work. Include these sections:\n\n" +
-		"1. Goal: What this thread is trying to accomplish.\n" +
+		"1. Goal: What this session is trying to accomplish.\n" +
 		"2. Decisions: Agreed approaches, designs, and names, with the reasons behind them.\n" +
 		"3. Work completed: Implementations, fixes, and commits, with filenames and commit hashes when available.\n" +
 		"4. Work remaining: Pending implementation, unverified changes, and known issues.\n" +
@@ -85,7 +85,7 @@ func LegacyMemoPrompt(childProvider string) string {
 // These reasons appear in the handoff package when there is no memo.
 const (
 	HandoffMemoReasonNoMemo    = "No handoff memo was created because --no-memo was specified. Use the recent turns and transcript below for context."
-	HandoffMemoReasonParentAgy = "No handoff memo was created because the parent thread uses agy, which does not support automatic memos. Use the recent turns and transcript below for context."
+	HandoffMemoReasonParentAgy = "No handoff memo was created because the parent session uses agy, which does not support automatic memos. Use the recent turns and transcript below for context."
 	HandoffMemoReasonEmpty     = "No handoff memo was created because the memo turn finished with an empty answer. Use the recent turns and transcript below for context."
 )
 
@@ -229,8 +229,8 @@ func assembleHandoffPackage(input HandoffPackageInput, turnsBody string, omitted
 	if title == "" {
 		title = domain.UntitledDraftTitle
 	}
-	fmt.Fprintf(&b, "Continue the work from thread \"%s\" (ID: %s, provider: %s)\n", title, input.Parent.ID, input.Parent.Provider)
-	fmt.Fprintf(&b, "in this thread (provider: %s).\n", input.ChildProvider)
+	fmt.Fprintf(&b, "Continue the work from session \"%s\" (ID: %s, provider: %s)\n", title, input.Parent.ID, input.Parent.Provider)
+	fmt.Fprintf(&b, "in this session (provider: %s).\n", input.ChildProvider)
 	b.WriteString("Read the handoff material below, then follow the instructions in the last section.\n\n")
 
 	b.WriteString("## 1. Handoff memo from the previous provider\n")
@@ -252,7 +252,7 @@ func assembleHandoffPackage(input HandoffPackageInput, turnsBody string, omitted
 	}
 
 	b.WriteString("\n## 3. Full transcript\n")
-	b.WriteString("The following file contains every turn in the parent thread, including prompts, answers, tool calls, and reasoning:\n")
+	b.WriteString("The following file contains every turn in the parent session, including prompts, answers, tool calls, and reasoning:\n")
 	b.WriteString("  " + input.TranscriptPath + "\n")
 	b.WriteString("Read it as needed for full tool output. If the file is unavailable, section 2 contains enough context to resume.\n")
 

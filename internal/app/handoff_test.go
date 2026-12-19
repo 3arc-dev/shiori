@@ -49,8 +49,8 @@ func TestBuildHandoffPackageSections(t *testing.T) {
 		Instruction:    "Continue the work",
 	})
 	for _, want := range []string{
-		"Continue the work from thread \"Parent thread\" (ID: parent-id, provider: codex)",
-		"in this thread (provider: pi).",
+		"Continue the work from session \"Parent thread\" (ID: parent-id, provider: codex)",
+		"in this session (provider: pi).",
 		"## 1. Handoff memo from the previous provider\nThis is the memo.",
 		"## 2. Recent turns (verbatim, oldest first)",
 		"### Turn 1/2 (completed)\nPrompt:\nFirst prompt\nAnswer:\nFirst answer.",

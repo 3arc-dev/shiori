@@ -1003,7 +1003,7 @@ func (u *UI) ActiveTurns() map[string]string {
 // cancellation share the same lock as starting and retiring UI runs.
 func (u *UI) StopTurn(id, turnID string) error {
 	if !domain.ValidID(id) || !domain.ValidID(turnID) {
-		return domain.Invalid("Invalid thread ID or turn ID")
+		return domain.Invalid("Invalid session ID or turn ID")
 	}
 	u.mu.Lock()
 	defer u.mu.Unlock()

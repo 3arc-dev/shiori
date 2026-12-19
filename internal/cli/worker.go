@@ -105,18 +105,18 @@ func launchWorkerCommand(job workerJob, executable string, args []string, ackTim
 		if !subagent {
 			stopWorker()
 		}
-		return false, fmt.Errorf("could not send the request to start a background run for thread %s: %w", job.ID, err)
+		return false, fmt.Errorf("could not send the request to start a background run for session %s: %w", job.ID, err)
 	}
 	_ = requestW.Close()
 	var reply workerReply
 	if err := json.NewDecoder(io.LimitReader(replyR, 64<<10)).Decode(&reply); err != nil {
 		if subagent {
-			ackErr := fmt.Errorf("could not confirm the delegated run started for thread %s: %w", job.ID, err)
+			ackErr := fmt.Errorf("could not confirm the delegated run started for session %s: %w", job.ID, err)
 			if errors.Is(err, io.EOF) {
 				select {
 				case <-waitDone:
 					// The caller checks persisted history before marking the reservation failed.
-					return true, fmt.Errorf("the delegation worker exited before acknowledging startup for thread %s: %w", job.ID, err)
+					return true, fmt.Errorf("the delegation worker exited before acknowledging startup for session %s: %w", job.ID, err)
 				case <-time.After(workerExitConfirmTimeout):
 				}
 			}
@@ -124,13 +124,13 @@ func launchWorkerCommand(job workerJob, executable string, args []string, ackTim
 		}
 		stopped := stopWorker()
 		if stopped {
-			return false, fmt.Errorf("could not confirm the background run started for thread %s. It may have started. Check with shiori show %s: %w", job.ID, job.ID, err)
+			return false, fmt.Errorf("could not confirm the background run started for session %s. It may have started. Check with shiori show %s: %w", job.ID, job.ID, err)
 		}
-		return false, fmt.Errorf("could not confirm startup or shutdown of the background run for thread %s. It may still be running. Check with shiori show %s: %w", job.ID, job.ID, err)
+		return false, fmt.Errorf("could not confirm startup or shutdown of the background run for session %s. It may still be running. Check with shiori show %s: %w", job.ID, job.ID, err)
 	}
 	if !reply.OK {
 		if subagent && reply.Error == "" {
-			return false, fmt.Errorf("invalid startup response for delegated thread %s", job.ID)
+			return false, fmt.Errorf("invalid startup response for delegated session %s", job.ID)
 		}
 		return true, errors.New(reply.Error)
 	}
