@@ -34,6 +34,14 @@ extension EnvironmentValues {
 }
 
 private extension View {
+    func turnOrigin(_ index: Int) -> some View {
+        background {
+            GeometryReader { geometry in
+                Color.clear.preference(key: TurnOrigins.self, value: [index: geometry.frame(in: .scrollView).minY])
+            }
+        }
+    }
+
     @ViewBuilder func conversationScrollAnchor() -> some View {
         if #available(macOS 15, *) {
             defaultScrollAnchor(.bottom, for: .initialOffset)
@@ -41,6 +49,29 @@ private extension View {
             defaultScrollAnchor(.bottom)
         }
     }
+}
+
+private struct TurnOrigins: PreferenceKey {
+    static let defaultValue: [Int: CGFloat] = [:]
+
+    static func reduce(value: inout [Int: CGFloat], nextValue: () -> [Int: CGFloat]) {
+        value.merge(nextValue(), uniquingKeysWith: { _, new in new })
+    }
+}
+
+func promptTarget(in turns: [TurnItem], origins: [Int: CGFloat], forward: Bool) -> Int? {
+    // Lazy stacks report only the rows near the viewport. Search beyond those rows by index.
+    guard !turns.isEmpty, let first = origins.keys.min(), let last = origins.keys.max() else { return nil }
+    let start = forward
+        ? origins.filter { $0.key > 0 && $0.value > 1 }.keys.min() ?? last + 1
+        : origins.filter { $0.value < -1 }.keys.max() ?? first - 1
+    var index = start
+    while turns.indices.contains(index) {
+        let turn = turns[index]
+        if SubsessionResult.decode(prompt: turn.prompt, messageID: turn.id) == nil { return index }
+        index += forward ? 1 : -1
+    }
+    return nil
 }
 
 struct ConversationScrollMetrics: Equatable {
@@ -155,6 +186,7 @@ private struct PinnedProjectRowBoundsKey: PreferenceKey {
 }
 
 struct ContentView: View {
+    @Environment(\.disclosureTestDriver) private var navigationDriver
     @Environment(\.colorScheme) private var systemAppearance
     @State private var themes = ThemePreferences.load()
     @State private var choosingTheme = false
@@ -1622,60 +1654,67 @@ struct ContentView: View {
                             }
 
                             ForEach(Array(thread.turns.dropLast().enumerated()), id: \.element.id) { index, turn in
-                                conversationTurn(thread, index: index, turn: turn)
+                                VStack(alignment: .leading, spacing: 22) {
+                                    conversationTurn(thread, index: index, turn: turn)
+                                }
+                                .id(turn.id)
+                                .turnOrigin(index)
                             }
 
-                            VStack(alignment: .leading, spacing: 22) {
-                                if let last = thread.turns.last {
-                                    conversationTurn(thread, index: thread.turns.count - 1, turn: last)
-                                        .id(last.id)
-                                }
-                                if thread.status == .running {
-                                    RunningStatusBanner(thread: thread)
-                                }
+                            // Register the tail with the lazy stack even when it is far outside the viewport.
+                            ForEach([bottomID], id: \.self) { _ in
+                                VStack(alignment: .leading, spacing: 22) {
+                                    if let last = thread.turns.last {
+                                        conversationTurn(thread, index: thread.turns.count - 1, turn: last)
+                                            .id(last.id)
+                                    }
+                                    if thread.status == .running {
+                                        RunningStatusBanner(thread: thread)
+                                    }
 
-                                Color.clear
-                                    .frame(height: 1)
-                            }
-                            .id(bottomID)
-                            .onGeometryChange(for: ConversationScrollMetrics?.self) { geometry in
-                                guard let bounds = geometry.bounds(of: .scrollView), bounds.height > 0 else { return nil }
-                                let frame = geometry.frame(in: .scrollView)
-                                return ConversationScrollMetrics(
-                                    distanceFromBottom: Int((frame.maxY - bounds.height).rounded()),
-                                    scrollOffset: Int((geometry.frame(in: .named(contentSpace)).minY - frame.minY).rounded()),
-                                    tailHeight: Int(frame.height.rounded()),
-                                    position: position,
-                                    latestTurnID: latestTurnID
-                                )
-                            } action: { metrics in
-                                guard let metrics, store.selectedThreadId == thread.id else { return }
-                                if scrollCoalescer.lastMetrics?.position.id != thread.id {
-                                    scrollCoalescer.reset()
+                                    Color.clear
+                                        .frame(height: 1)
                                 }
-                                let first = scrollCoalescer.lastMetrics == nil
-                                let follow = scrollCoalescer.updateMetrics(metrics)
-                                if first {
-                                    if let saved = scrollCoalescer.saved[thread.id],
-                                       !saved.isAtBottom || saved.position != position {
-                                        let offset = max(0, saved.scrollOffset)
-                                        let anchor = metrics.anchor(for: offset)
-                                        if metrics.scrollOffset != offset, !metrics.isAtBottom || anchor.y < 1 {
-                                            visibleEnd = nil
-                                            scrollCoalescer.schedule(proxy: proxy, targetID: contentSpace, restoreOffset: offset)
-                                            return
+                                .onGeometryChange(for: ConversationScrollMetrics?.self) { geometry in
+                                    guard let bounds = geometry.bounds(of: .scrollView), bounds.height > 0 else { return nil }
+                                    let frame = geometry.frame(in: .scrollView)
+                                    return ConversationScrollMetrics(
+                                        distanceFromBottom: Int((frame.maxY - bounds.height).rounded()),
+                                        scrollOffset: Int((geometry.frame(in: .named(contentSpace)).minY - frame.minY).rounded()),
+                                        tailHeight: Int(frame.height.rounded()),
+                                        position: position,
+                                        latestTurnID: latestTurnID
+                                    )
+                                } action: { metrics in
+                                    guard let metrics, store.selectedThreadId == thread.id else { return }
+                                    if scrollCoalescer.lastMetrics?.position.id != thread.id {
+                                        scrollCoalescer.reset()
+                                    }
+                                    let first = scrollCoalescer.lastMetrics == nil
+                                    let follow = scrollCoalescer.updateMetrics(metrics)
+                                    if first {
+                                        if let saved = scrollCoalescer.saved[thread.id],
+                                           !saved.isAtBottom || saved.position != position {
+                                            let offset = max(0, saved.scrollOffset)
+                                            let anchor = metrics.anchor(for: offset)
+                                            if metrics.scrollOffset != offset, !metrics.isAtBottom || anchor.y < 1 {
+                                                visibleEnd = nil
+                                                scrollCoalescer.schedule(proxy: proxy, targetID: contentSpace, restoreOffset: offset)
+                                                return
+                                            }
+                                        } else {
+                                            scrollCoalescer.schedule(proxy: proxy, targetID: contentSpace)
                                         }
-                                    } else {
-                                        scrollCoalescer.schedule(proxy: proxy, targetID: bottomID)
+                                    }
+                                    guard !scrollCoalescer.restoring else { return }
+                                    scrollCoalescer.saved[thread.id] = metrics
+                                    visibleEnd = metrics.visibleEnd
+                                    if follow {
+                                        scrollCoalescer.schedule(proxy: proxy, targetID: bottomID, following: true)
                                     }
                                 }
-                                guard !scrollCoalescer.restoring else { return }
-                                scrollCoalescer.saved[thread.id] = metrics
-                                visibleEnd = metrics.visibleEnd
-                                if follow {
-                                    scrollCoalescer.schedule(proxy: proxy, targetID: bottomID, following: true)
-                                }
                             }
+                            .turnOrigin(thread.turns.count - 1)
                         }
                         .padding(.horizontal, 24)
                         .padding(.top, 22)
@@ -1698,21 +1737,31 @@ struct ContentView: View {
                             visibleEnd = nil
                         }
                     }
-                    .overlay(alignment: .bottomTrailing) {
-                        if visibleEnd != position {
-                            Button {
-                                withAnimation(.easeOut(duration: 0.2)) {
-                                    proxy.scrollTo(bottomID, anchor: .bottom)
+                    .overlayPreferenceValue(TurnOrigins.self) { origins in
+                        VStack {
+                            ForEach([false, true], id: \.self) { forward in
+                                let target = promptTarget(in: thread.turns, origins: origins, forward: forward)
+                                let title = (forward ? UIString.nextPrompt : .previousPrompt).text(language)
+                                let jump: () -> Void = {
+                                    guard let target else { return }
+                                    let id = target == thread.turns.count - 1 ? bottomID : thread.turns[target].id
+                                    proxy.scrollTo(id, anchor: .top)
                                 }
-                            } label: {
-                                Label(UIString.jumpLatest.text(language), systemImage: "arrow.down")
-                                    .labelStyle(.iconOnly)
+                                Button(action: jump) {
+                                    Label(title, systemImage: forward ? "arrow.down" : "arrow.up")
+                                        .labelStyle(.iconOnly)
+                                }
+                                .onChange(of: target, initial: true) { _, _ in
+                                    navigationDriver?.register(key: forward ? "next-prompt" : "previous-prompt", toggle: jump, isExpanded: { target != nil })
+                                }
+                                .disabled(target == nil || (forward && origins[thread.turns.count - 1] != nil && visibleEnd == position))
+                                .help(title)
                             }
-                            .buttonStyle(.bordered)
-                            .buttonBorderShape(.circle)
-                            .padding(12)
-                            .help(UIString.jumpLatestHelp.text(language))
                         }
+                        .buttonStyle(.bordered)
+                        .buttonBorderShape(.circle)
+                        .padding(12)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
                     }
                 }
             }
