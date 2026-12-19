@@ -126,9 +126,11 @@ func ApprovalMatches(thread domain.Thread, patterns []string) (matchedIDs, denie
 	return matchedIDs, deniedIDs, nil
 }
 
+const quotedFilenameStem = `[\p{L}\p{N}_][\p{L}\p{M}\p{N}_ -]*`
+
 var (
-	approvalShellPath = regexp.MustCompile(`^[a-zA-Z0-9_./][a-zA-Z0-9_./-]*$`)
-	approvalFilename  = regexp.MustCompile(`^([a-zA-Z0-9_][a-zA-Z0-9_-]*)(\.[a-zA-Z0-9_]+)*$`)
+	approvalShellPath = regexp.MustCompile(`^[\p{L}\p{N}_./][\p{L}\p{M}\p{N}_./ -]*$`)
+	approvalFilename  = regexp.MustCompile(`^(` + quotedFilenameStem + `)(\.[\p{L}\p{M}\p{N}_]+)*$`)
 	approvalNumber    = regexp.MustCompile(`^[0-9]+$`)
 	approvalUUID      = regexp.MustCompile(`(?i)^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$`)
 	approvalSessionID = regexp.MustCompile(`(?i)^[a-f0-9]+$`)
@@ -137,7 +139,7 @@ var (
 
 // Preserve directories, suffixes, and argument boundaries. Never widen the
 // command, server, tool, options, or arbitrary free-form JSON strings.
-func approvalArgumentPattern(arg, key string) string {
+func approvalArgumentPattern(arg, key string, quoted bool) string {
 	switch key {
 	case "", "session", "id", "threadid", "thread_id", "requestid", "request_id":
 		prefix := ""
@@ -168,7 +170,12 @@ func approvalArgumentPattern(arg, key string) string {
 	name := arg[start:]
 	isFile := key != "" || strings.Contains(name, ".") || strings.HasPrefix(arg, "/") || strings.HasPrefix(arg, "./")
 	if match := approvalFilename.FindStringSubmatch(name); isFile && match != nil {
-		return regexp.QuoteMeta(arg[:start]) + `[a-zA-Z0-9_][a-zA-Z0-9_-]*` + regexp.QuoteMeta(name[len(match[1]):])
+		// Only quoted arguments can contain spaces without matching extra words.
+		stem := `[a-zA-Z0-9_][a-zA-Z0-9_-]*`
+		if quoted {
+			stem = quotedFilenameStem
+		}
+		return regexp.QuoteMeta(arg[:start]) + stem + regexp.QuoteMeta(name[len(match[1]):])
 	}
 	return regexp.QuoteMeta(arg)
 }
@@ -177,12 +184,13 @@ func approvalSuggestion(operation string) string {
 	var result strings.Builder
 	last := 0
 	replace := func(start, end int, key string) {
-		if end-start >= 2 && (operation[start] == '"' || operation[start] == '\'') && operation[end-1] == operation[start] {
+		quoted := end-start >= 2 && (operation[start] == '"' || operation[start] == '\'') && operation[end-1] == operation[start]
+		if quoted {
 			start++
 			end--
 		}
 		result.WriteString(regexp.QuoteMeta(operation[last:start]))
-		result.WriteString(approvalArgumentPattern(operation[start:end], key))
+		result.WriteString(approvalArgumentPattern(operation[start:end], key, quoted))
 		last = end
 	}
 	if command, ok := strings.CutPrefix(operation, "shell "); ok {

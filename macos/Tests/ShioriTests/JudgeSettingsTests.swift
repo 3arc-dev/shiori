@@ -218,6 +218,32 @@ final class JudgeSettingsTests: XCTestCase {
         XCTAssertEqual(clean.overrides("p")["patterns"], .array([.string("tool Read .*"), .string("mcp shiori read_session .*")]))
     }
 
+    func testBulkSuggestionsUseOnlyUnmatchedManualApprovalsAndPreserveEdits() throws {
+        func entry(_ id: String, _ rules: [String], source: String = "manual", outcome: String = "allowed") throws -> ApprovalHistoryEntry {
+            let object: [String: Any] = [
+                "id": id, "title": "Run", "operations": [], "source": source, "outcome": outcome,
+                "ruleLines": [], "reason": "", "suggestions": rules
+            ]
+            return try JSONDecoder().decode(ApprovalHistoryEntry.self, from: JSONSerialization.data(withJSONObject: object))
+        }
+        let entries = try [
+            entry("first", ["shell pwd", "shell cat [a-z]+[.]txt"]),
+            entry("second", ["shell cat [a-z]+[.]txt"]),
+            entry("covered", ["shell git status"]),
+            entry("denied", ["shell rm"], outcome: "denied"),
+            entry("secret", ["hidden"], source: "secret"),
+            entry("model", ["shell ls"], source: "model"),
+            entry("empty", [])
+        ]
+        var selection = ApprovalRuleSelection()
+        selection.append(entries, excluding: ["covered"], existing: ["shell pwd"])
+        XCTAssertEqual(selection.ids, ["first", "second"])
+        XCTAssertEqual(selection.text, "shell cat [a-z]+[.]txt")
+        selection.text = "shell cat a[.]txt"
+        selection.append([entries[0], entries[2]])
+        XCTAssertEqual(selection.text, "shell cat a[.]txt\nshell git status")
+    }
+
     func testHistoryAndMatchesRPC() async throws {
         let transport = JudgeTransport()
         let client = APIClient(transport: transport)
