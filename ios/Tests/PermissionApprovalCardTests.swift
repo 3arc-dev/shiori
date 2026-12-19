@@ -109,7 +109,7 @@ final class PermissionApprovalCardTests: XCTestCase {
         }
         """)
 
-        let state = PermissionApprovalState.resolve(detail: detail, connection: .online)
+        let state = PermissionApprovalState.resolve(detail: detail, connection: .online, language: .english)
         guard case .pending(let items, let blockedReason) = state else {
             return XCTFail("expected pending state, got \(state)")
         }
@@ -117,12 +117,12 @@ final class PermissionApprovalCardTests: XCTestCase {
         XCTAssertEqual(items.count, 2)
         XCTAssertEqual(items[0].turnID, "turn-1")
         XCTAssertEqual(items[0].requestID, "req-1")
-        XCTAssertEqual(items[0].metadataBadges, ["App: Terminal (com.apple.Terminal)", "MCP: cua_repl"])
+        XCTAssertEqual(items[0].metadataBadges(.english), ["App: Terminal (com.apple.Terminal)", "MCP: cua_repl"])
         XCTAssertEqual(items[0].tone(for: items[0].options[0]), .approve)
         XCTAssertEqual(items[0].tone(for: items[0].options[1]), .reject)
 
         XCTAssertEqual(items[1].requestID, "req-2")
-        XCTAssertEqual(items[1].metadataBadges, ["MCP: shiori"])
+        XCTAssertEqual(items[1].metadataBadges(.english), ["MCP: shiori"])
     }
 
     // A model-reason request is a decided audit, never a pending answer —
@@ -224,14 +224,14 @@ final class PermissionApprovalCardTests: XCTestCase {
         }
         """)
 
-        let state = PermissionApprovalState.resolve(detail: detail, connection: .online)
+        let state = PermissionApprovalState.resolve(detail: detail, connection: .online, language: .english)
         guard case .pending(let items, let blockedReason) = state else {
             return XCTFail("expected pending state, got \(state)")
         }
         XCTAssertNil(blockedReason)
         XCTAssertEqual(items.count, 1)
         XCTAssertEqual(items[0].title, "Permission Request")
-        XCTAssertTrue(items[0].metadataBadges.isEmpty)
+        XCTAssertTrue(items[0].metadataBadges(.english).isEmpty)
         XCTAssertEqual(items[0].tone(for: items[0].options[0]), .approve)
     }
 
@@ -280,7 +280,13 @@ final class PermissionApprovalCardTests: XCTestCase {
           ]
         }
         """)
-        if case .pending(_, let blockedReason) = PermissionApprovalState.resolve(detail: onlineDetail, connection: .offline) {
+        guard case .pending(let items, let reason) = PermissionApprovalState.resolve(detail: onlineDetail, connection: .offline, language: .japanese) else {
+            return XCTFail("expected pending approval")
+        }
+        XCTAssertEqual(reason, "オフラインです。接続を確認してから回答してください。")
+        XCTAssertEqual(items.first?.title, "Approve")
+        XCTAssertEqual(items.first?.options.first?.name, "Allow")
+        if case .pending(_, let blockedReason) = PermissionApprovalState.resolve(detail: onlineDetail, connection: .offline, language: .english) {
             XCTAssertTrue(blockedReason?.contains("offline") == true)
         } else {
             XCTFail("expected blockedReason when offline")

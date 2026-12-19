@@ -20,16 +20,17 @@ struct PermissionApprovalItem: Identifiable, Equatable, Sendable {
 
     var id: String { "\(turnID):\(requestID)" }
 
-    var metadataBadges: [String] {
+    func metadataBadges(_ language: UILanguage) -> [String] {
+        let app = language.resolved() == .japanese ? "アプリ" : "App"
         var badges: [String] = []
         if let appName {
             if let bundleId, bundleId != appName {
-                badges.append("App: \(appName) (\(bundleId))")
+                badges.append("\(app): \(appName) (\(bundleId))")
             } else {
-                badges.append("App: \(appName)")
+                badges.append("\(app): \(appName)")
             }
         } else if let bundleId {
-            badges.append("App: \(bundleId)")
+            badges.append("\(app): \(bundleId)")
         }
         if let serverName {
             badges.append("MCP: \(serverName)")
@@ -61,19 +62,23 @@ enum PermissionApprovalState: Equatable, Sendable {
 
     static func resolve(
         detail: MobileThreadDetails,
-        connection: AppStore.Connection
+        connection: AppStore.Connection,
+        language: UILanguage = .stored()
     ) -> PermissionApprovalState {
+        let japanese = language.resolved() == .japanese
+        let loadFailure = japanese ? "承認リクエストを読み込めませんでした。更新して再試行してください。"
+            : "Could not load the approval request. Refresh to try again."
         if detail.thread.readOnly || detail.thread.isArchived {
-            return .unavailable("This session is read-only.")
+            return .unavailable(japanese ? "このセッションは読み取り専用です。" : "This session is read-only.")
         }
         if detail.thread.canAnswerPermission != true {
             if detail.thread.executionOwner == "cli" {
-                return .unavailable("Answer this request on the computer running the CLI.")
+                return .unavailable(japanese ? "CLI を実行中のパソコンで回答してください。" : "Answer this request on the computer running the CLI.")
             }
-            return .unavailable("Answer this request on your computer.")
+            return .unavailable(japanese ? "パソコンで回答してください。" : "Answer this request on your computer.")
         }
         guard let turn = detail.turns.last else {
-            return .unavailable("Could not load the approval request. Refresh to try again.")
+            return .unavailable(loadFailure)
         }
         let items = turn.events.compactMap { event -> PermissionApprovalItem? in
             guard event.type == "permission",
@@ -85,7 +90,7 @@ enum PermissionApprovalState: Equatable, Sendable {
                   let requestID = event.requestId, !requestID.isEmpty else {
                 return nil
             }
-            let title = event.permissionMessage ?? "Permission Request"
+            let title = event.permissionMessage ?? UIString.sharedPermissionRequest.text(language)
             return PermissionApprovalItem(
                 turnID: turn.id,
                 requestID: requestID,
@@ -99,14 +104,14 @@ enum PermissionApprovalState: Equatable, Sendable {
             )
         }
         guard !items.isEmpty else {
-            return .unavailable("Could not load the approval request. Refresh to try again.")
+            return .unavailable(loadFailure)
         }
         let blockedReason: String? = switch connection {
         case .online: nil
-        case .offline: "You're offline. Check your connection before answering."
-        case .connecting: "Wait for the connection before answering."
-        case .unauthorized: "Pair this device again before answering."
-        case .unpaired: "Connect to your Mac before answering."
+        case .offline: japanese ? "オフラインです。接続を確認してから回答してください。" : "You're offline. Check your connection before answering."
+        case .connecting: japanese ? "接続が完了してから回答してください。" : "Wait for the connection before answering."
+        case .unauthorized: japanese ? "この端末を再度ペアリングしてから回答してください。" : "Pair this device again before answering."
+        case .unpaired: japanese ? "Mac に接続してから回答してください。" : "Connect to your Mac before answering."
         }
         return .pending(items, blockedReason: blockedReason)
     }
@@ -130,8 +135,10 @@ struct PermissionApprovalCard: View {
 
     @State private var answeringKey: String?
 
+    private var japanese: Bool { language.resolved() == .japanese }
+
     private var state: PermissionApprovalState {
-        PermissionApprovalState.resolve(detail: detail, connection: connection)
+        PermissionApprovalState.resolve(detail: detail, connection: connection, language: language)
     }
 
     private var isAnswering: Bool {
@@ -148,7 +155,7 @@ struct PermissionApprovalCard: View {
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                 if detail.thread.canAnswerPermission == true, !detail.thread.readOnly, !detail.thread.isArchived {
-                    Button("Refresh") {
+                    Button(UIString.contentRefresh.text(language)) {
                         Task { await onRefresh() }
                     }
                     .buttonStyle(.bordered)
@@ -162,7 +169,7 @@ struct PermissionApprovalCard: View {
                     HStack(spacing: 8) {
                         ProgressView()
                             .controlSize(.small)
-                        Text("Sending response…")
+                        Text(japanese ? "回答を送信中…" : "Sending response…")
                             .font(.footnote)
                             .foregroundStyle(.secondary)
                     }
@@ -199,11 +206,11 @@ struct PermissionApprovalCard: View {
 
     private func header(count: Int?) -> some View {
         HStack(spacing: 8) {
-            Label("Awaiting Approval", systemImage: "hand.raised.fill")
+            Label(UIString.statusAwaiting.text(language), systemImage: "hand.raised.fill")
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(.orange)
             if let count {
-                Text("\(count) requests")
+                Text(japanese ? "\(count) 件" : "\(count) requests")
                     .font(.caption.weight(.semibold))
                     .padding(.horizontal, 8)
                     .padding(.vertical, 2)
@@ -223,14 +230,15 @@ struct PermissionApprovalCard: View {
     ) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             if let index {
-                Text("Request \(index) of \(total)")
+                Text(japanese ? "リクエスト \(index)/\(total)" : "Request \(index) of \(total)")
                     .font(.caption.weight(.medium))
                     .foregroundStyle(.secondary)
             }
 
-            if !item.metadataBadges.isEmpty {
+            let badges = item.metadataBadges(language)
+            if !badges.isEmpty {
                 VStack(alignment: .leading, spacing: 4) {
-                    ForEach(item.metadataBadges, id: \.self) { badge in
+                    ForEach(badges, id: \.self) { badge in
                         Text(badge)
                             .font(.caption)
                             .foregroundStyle(.secondary)
@@ -263,7 +271,7 @@ struct PermissionApprovalCard: View {
             }
 
             if item.options.isEmpty {
-                Text("Review this request on your computer to see the available choices.")
+                Text(japanese ? "選択肢を確認するには、パソコンでこのリクエストを開いてください。" : "Review this request on your computer to see the available choices.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             } else {

@@ -14,21 +14,22 @@ struct InboxView: View {
         store.threads.filter { InboxFilter.matches($0, query: searchQuery, projectID: projectID, scope: scope) }
     }
     var body: some View {
+        let language = store.language
         let sortedThreads = filtered.sorted { $0.updatedAt > $1.updatedAt }
         NavigationStack {
             List {
                 Section {
-                    HStack { Text("Connection"); Spacer(); Text(store.connection.rawValue).foregroundStyle(.secondary) }
+                    HStack { Text(language == .japanese ? "接続" : "Connection"); Spacer(); Text(store.connection.label(language)).foregroundStyle(.secondary) }
                     Picker("Show", selection: $scope) {
                         ForEach(InboxScope.allCases) { Text($0.rawValue).tag($0) }
                     }
                     .pickerStyle(.segmented)
                     if store.connection != .online {
-                        Text(store.connection.guidance)
+                        Text(store.connection.guidance(language))
                             .font(.footnote)
                             .foregroundStyle(.secondary)
                         if store.connection == .unpaired || store.connection == .unauthorized {
-                            Button("Open Settings") { showingSettings = true }
+                            Button(language == .japanese ? "設定を開く" : "Open Settings") { showingSettings = true }
                         }
                     }
                     Picker("Project", selection: $projectID) {
@@ -56,7 +57,7 @@ struct InboxView: View {
             .navigationTitle("Inbox")
             .searchable(text: $searchQuery, prompt: "Title, project, or #ID")
             .toolbar {
-                ToolbarItem(placement: .navigationBarLeading) { Button("Settings", systemImage: "gear") { showingSettings = true } }
+                ToolbarItem(placement: .navigationBarLeading) { Button(UIString.settings.text(language), systemImage: "gear") { showingSettings = true } }
                 ToolbarItem(placement: .navigationBarTrailing) { Button("New", systemImage: "square.and.pencil") { showingNew = true }.disabled(store.connection != .online) }
             }
             .refreshable { await store.refresh() }
@@ -69,7 +70,7 @@ struct InboxView: View {
                 NewThreadView(provider: provider, model: store.lastModel(for: provider))
             }
             .alert("Shiori", isPresented: Binding(get: { !showingSettings && !showingNew && store.selectedID == nil && store.message != nil }, set: { if !$0 { store.message = nil } })) {
-                Button("Close", role: .cancel) { store.message = nil }
+                Button(UIString.close.text(language), role: .cancel) { store.message = nil }
             } message: { Text(store.message ?? "") }
         }
     }

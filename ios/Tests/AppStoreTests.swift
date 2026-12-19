@@ -375,7 +375,7 @@ private actor JudgeStatusTransport: RPCTransport {
 
     func testAcceptedSendRemainsSuccessfulWhenRefreshFails() async {
         let transport = FakeTransport()
-        let store = AppStore(client: APIClient(transport: transport))
+        let store = makeStore(transport, language: .english)
         let result = await store.save(id: "t", draft: DraftPayload(prompt: "hello", provider: .codex, model: nil), generation: 7, send: true)
         let methods = await transport.methods()
         let generation = await transport.sentGeneration()
@@ -441,6 +441,20 @@ private actor JudgeStatusTransport: RPCTransport {
         XCTAssertEqual(store.connection, .offline)
     }
 
+    private func makeStore(_ transport: FakeTransport, language: UILanguage) -> AppStore {
+        let suite = "shiori.ios.tests.language.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        addTeardownBlock { UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
+        language.save(in: defaults)
+        return AppStore(client: APIClient(transport: transport), defaults: defaults)
+    }
+
+    func testJapaneseSendRejectionPreservesServerReason() async {
+        let store = makeStore(FakeTransport(rejectSend: true), language: .japanese)
+        _ = await store.save(id: "t", draft: DraftPayload(prompt: "hello", provider: .codex, model: nil), generation: 7, send: true)
+        XCTAssertEqual(store.message, "下書きを保存しました。メッセージを送信できませんでした。send denied")
+    }
+
     func testSendRejectionKeepsSavedGenerationAndReason() async {
         let transport = FakeTransport(rejectSend: true)
         let store = AppStore(client: APIClient(transport: transport))
@@ -453,7 +467,7 @@ private actor JudgeStatusTransport: RPCTransport {
 
     func testLostSendResponseRequiresRefreshWithoutResending() async {
         let transport = FakeTransport(loseSend: true)
-        let store = AppStore(client: APIClient(transport: transport))
+        let store = makeStore(transport, language: .english)
         let result = await store.save(id: "t", draft: DraftPayload(prompt: "hello", provider: .codex, model: nil), generation: 7, send: true)
         let methods = await transport.methods()
         XCTAssertEqual(result, .refreshRequired)
@@ -463,7 +477,7 @@ private actor JudgeStatusTransport: RPCTransport {
 
     func testNewDraftSendRejectionOpensSavedThread() async {
         let transport = FakeTransport(rejectSend: true)
-        let store = AppStore(client: APIClient(transport: transport))
+        let store = makeStore(transport, language: .english)
         let result = await store.create(projectID: "p", draft: DraftPayload(prompt: "hello", provider: .codex, model: nil), send: true)
         let methods = await transport.methods()
         XCTAssertTrue(result)
@@ -579,9 +593,17 @@ private actor JudgeStatusTransport: RPCTransport {
         XCTAssertEqual(store.displayedTurns.map(\.id), ["turn3", "turn4", "turn5", "turn6", "turn7", "turn8"])
     }
 
+    func testJapaneseConnectionAndRecoveryGuidance() {
+        XCTAssertEqual(AppStore.Connection.offline.label(.english), "Offline")
+        XCTAssertEqual(AppStore.Connection.offline.label(.japanese), "オフライン")
+        XCTAssertEqual(AppStore.Connection.online.guidance(.japanese), "Mac に接続しました。")
+        XCTAssertEqual(MobileStatusFormatter.errorGuidance(for: .network, language: .japanese), "ネットワークエラーが発生しました。接続を確認して再試行してください。")
+        XCTAssertEqual(MobileStatusFormatter.formatResetAt("tomorrow", language: .japanese), "リセット時刻: tomorrow")
+    }
+
     func testMobileStatusFormatterFormatsResetAtAndCrashRecovery() {
         let utc = TimeZone(secondsFromGMT: 0)!
-        XCTAssertEqual(MobileStatusFormatter.formatResetAt("2026-12-09T03:05:00Z", timeZone: utc), "Resets at: 12/9 03:05")
+        XCTAssertEqual(MobileStatusFormatter.formatResetAt("2026-12-09T03:05:00Z", timeZone: utc, language: .english), "Resets at: 12/9 03:05")
         XCTAssertNil(MobileStatusFormatter.formatResetAt("   ", timeZone: utc))
 
         let manual = CrashRecoveryInfo(
@@ -593,7 +615,10 @@ private actor JudgeStatusTransport: RPCTransport {
             error: "process crashed",
             updatedAt: "2026-12-09T03:00:00Z"
         )
-        let summary = MobileStatusFormatter.crashRecoverySummary(manual)
+        let japanese = MobileStatusFormatter.crashRecoverySummary(manual, language: .japanese)
+        XCTAssertEqual(japanese.title, "クラッシュにより中断しました")
+        XCTAssertTrue(japanese.detail.contains("2/2"))
+        let summary = MobileStatusFormatter.crashRecoverySummary(manual, language: .english)
         XCTAssertTrue(summary.title.contains("Interrupted"))
         XCTAssertTrue(summary.detail.contains("2/2"))
     }

@@ -1,4 +1,5 @@
 import SwiftUI
+import ShioriShared
 
 struct OlderTurnsLoadView: View {
     let hasMore: Bool
@@ -8,13 +9,14 @@ struct OlderTurnsLoadView: View {
     let onLoadMore: () -> Void
 
     var body: some View {
+        let japanese = UILanguage.stored().resolved() == .japanese
         if hasMore || isLoading || error != nil {
             VStack(spacing: 8) {
                 if isLoading {
                     HStack(spacing: 8) {
                         ProgressView()
                             .controlSize(.small)
-                        Text("Loading earlier messages…")
+                        Text(japanese ? "以前のメッセージを読み込み中…" : "Loading earlier messages…")
                             .font(.footnote)
                             .foregroundStyle(.secondary)
                     }
@@ -22,7 +24,7 @@ struct OlderTurnsLoadView: View {
                     .padding(.vertical, 6)
                 } else if hasMore {
                     Button(action: onLoadMore) {
-                        Label("Load Earlier Messages", systemImage: "clock.arrow.circlepath")
+                        Label(japanese ? "以前のメッセージを読み込む" : "Load Earlier Messages", systemImage: "clock.arrow.circlepath")
                             .font(.subheadline)
                             .frame(maxWidth: .infinity)
                     }

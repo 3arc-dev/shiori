@@ -44,39 +44,41 @@ struct SettingsView: View {
     @State private var confirmUnpair = false
     @State private var connectionMessage: String?
     var body: some View {
+        let language = store.language
+        let japanese = language == .japanese
         NavigationStack {
             Form {
-                Section("Connection") {
-                    LabeledContent("Status", value: store.connection.rawValue)
-                    Text(store.connection.guidance)
+                Section(japanese ? "接続" : "Connection") {
+                    LabeledContent(UIString.status.text(language), value: store.connection.label(language))
+                    Text(store.connection.guidance(language))
                         .font(.footnote)
                         .foregroundStyle(.secondary)
-                    if let device = store.device { LabeledContent("Host", value: device.origin.absoluteString) }
-                    if let version = store.status?.version { LabeledContent("Host Version", value: version) }
+                    if let device = store.device { LabeledContent(japanese ? "ホスト" : "Host", value: device.origin.absoluteString) }
+                    if let version = store.status?.version { LabeledContent(japanese ? "ホストのバージョン" : "Host Version", value: version) }
                     if store.device != nil && (store.connection == .offline || store.connection == .connecting) {
-                        Button("Reconnect") {
+                        Button(japanese ? "再接続" : "Reconnect") {
                             Task {
                                 connectionMessage = nil
                                 let ok = await store.refresh()
-                                if ok { connectionMessage = "Reconnected to your Mac." }
+                                if ok { connectionMessage = japanese ? "Mac に再接続しました。" : "Reconnected to your Mac." }
                             }
                         }
                         .disabled(store.busy)
                     }
                     if store.device != nil {
-                        Button("Unpair", role: .destructive) { confirmUnpair = true }
+                        Button(japanese ? "ペアリングを解除" : "Unpair", role: .destructive) { confirmUnpair = true }
                     }
                 }
                 if store.device == nil {
-                    Section("Pair") {
-                        Button("Scan QR Code") {
+                    Section(japanese ? "ペアリング" : "Pair") {
+                        Button(japanese ? "QR コードを読み取る" : "Scan QR Code") {
                             connectionMessage = nil
                             scanning = true
                         }
                         .disabled(store.busy)
-                        TextField("Enter Pairing URI", text: $uri, axis: .vertical)
+                        TextField(japanese ? "ペアリング用 URI を入力" : "Enter Pairing URI", text: $uri, axis: .vertical)
                             .textInputAutocapitalization(.never).autocorrectionDisabled()
-                        Button("Pair Using URI") {
+                        Button(japanese ? "URI でペアリング" : "Pair Using URI") {
                             Task {
                                 connectionMessage = nil
                                 connectionMessage = await store.pair(uri: uri)
@@ -95,8 +97,8 @@ struct SettingsView: View {
                 }
                 if let connectionMessage { Text(connectionMessage).foregroundStyle(.secondary) }
             }
-            .navigationTitle("Settings")
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Close") { dismiss() }.disabled(store.busy) } }
+            .navigationTitle(UIString.settings.text(language))
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button(UIString.close.text(language)) { dismiss() }.disabled(store.busy) } }
             .interactiveDismissDisabled(store.busy)
             .sheet(isPresented: $scanning) {
                 QRScannerView { value in
@@ -107,16 +109,16 @@ struct SettingsView: View {
                         pendingPairing = PendingPairing(uri: trimmed, host: offer.origin.absoluteString)
                         connectionMessage = nil
                     } catch {
-                        connectionMessage = "Scan the Shiori pairing QR code from Settings on your Mac."
+                        connectionMessage = japanese ? "Mac の Shiori の設定でペアリング用 QR コードを表示して読み取ってください。" : "Scan the Shiori pairing QR code from Settings on your Mac."
                     }
                 }
             }
             .confirmationDialog(
-                "Pair with this Mac?",
+                japanese ? "この Mac とペアリングしますか？" : "Pair with this Mac?",
                 isPresented: Binding(get: { pendingPairing != nil }, set: { if !$0 { pendingPairing = nil } }),
                 presenting: pendingPairing
             ) { pending in
-                Button("Pair") {
+                Button(japanese ? "ペアリング" : "Pair") {
                     pendingPairing = nil
                     Task {
                         connectionMessage = nil
@@ -124,14 +126,14 @@ struct SettingsView: View {
                         if store.device != nil { uri = "" }
                     }
                 }
-                Button("Cancel", role: .cancel) {
+                Button(UIString.cancel.text(language), role: .cancel) {
                     pendingPairing = nil
                 }
             } message: { pending in
-                Text("Host: \(pending.host)")
+                Text(japanese ? "ホスト: \(pending.host)" : "Host: \(pending.host)")
             }
-            .confirmationDialog("Unpair this device?", isPresented: $confirmUnpair) {
-                Button("Unpair", role: .destructive) {
+            .confirmationDialog(japanese ? "この端末のペアリングを解除しますか？" : "Unpair this device?", isPresented: $confirmUnpair) {
+                Button(japanese ? "ペアリングを解除" : "Unpair", role: .destructive) {
                     Task {
                         connectionMessage = nil
                         connectionMessage = await store.unpair()
@@ -173,21 +175,23 @@ struct QRScannerView: View {
     @State private var permission = AVCaptureDevice.authorizationStatus(for: .video)
     let onScan: (String) -> Void
     var body: some View {
+        let language = UILanguage.stored().resolved()
+        let japanese = language == .japanese
         NavigationStack {
             Group {
                 if permission == .authorized {
                     CameraPreview(onScan: onScan).ignoresSafeArea(edges: .bottom)
                 } else {
                     VStack(spacing: 12) {
-                        Text("The camera is unavailable. Enter the pairing URI in Settings.")
+                        Text(japanese ? "カメラを利用できません。設定でペアリング用 URI を入力してください。" : "The camera is unavailable. Enter the pairing URI in Settings.")
                         if permission == .notDetermined {
-                            Button("Allow Camera Access") { Task { _ = await AVCaptureDevice.requestAccess(for: .video); permission = AVCaptureDevice.authorizationStatus(for: .video) } }
+                            Button(japanese ? "カメラへのアクセスを許可" : "Allow Camera Access") { Task { _ = await AVCaptureDevice.requestAccess(for: .video); permission = AVCaptureDevice.authorizationStatus(for: .video) } }
                         }
                     }.padding()
                 }
             }
-            .navigationTitle("QR Code")
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } } }
+            .navigationTitle(japanese ? "QR コード" : "QR Code")
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button(UIString.close.text(language)) { dismiss() } } }
         }
     }
 }

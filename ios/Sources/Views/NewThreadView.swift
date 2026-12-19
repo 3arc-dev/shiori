@@ -23,6 +23,7 @@ struct NewThreadView: View {
     }
 
     var body: some View {
+        let language = store.language
         let orderedModels = orderModelOptions(modelOptions, recentIds: store.recentModels(for: provider), query: "")
         NavigationStack {
             Form {
@@ -52,8 +53,8 @@ struct NewThreadView: View {
                 if let error = store.modelLoadError {
                     Text(error).font(.footnote).foregroundStyle(.secondary)
                 }
-                TextField("Prompt", text: $prompt, axis: .vertical).lineLimit(4...10)
-                Section("Image Attachments") {
+                TextField(language == .japanese ? "指示" : "Prompt", text: $prompt, axis: .vertical).lineLimit(4...10)
+                Section(language == .japanese ? "画像の添付" : "Image Attachments") {
                     ImageAttachmentComposerView(
                         state: $attachmentState,
                         prompt: prompt,
@@ -64,21 +65,21 @@ struct NewThreadView: View {
                     )
                 }
                 Section {
-                    Button("Save Draft") { create(send: false) }
-                    Button("Save and Send") { create(send: true) }
+                    Button(UIString.saveDraft.text(language)) { create(send: false) }
+                    Button(language == .japanese ? "保存して送信" : "Save and Send") { create(send: true) }
                 }.disabled(projectID.isEmpty
                     || !attachmentState.canSend(prompt: prompt, existing: [])
                     || (loadingModels && !model.isEmpty && selectedModel == nil))
-                if store.busy { ProgressView("Saving and sending…") }
+                if store.busy { ProgressView(language == .japanese ? "保存して送信中…" : "Saving and sending…") }
                 if let creationError { Text(creationError).foregroundStyle(.secondary) }
             }
             .disabled(store.busy || store.connection != .online)
-            .navigationTitle("New Session")
+            .navigationTitle(UIString.newSession.text(language))
             .task {
                 await store.loadModels()
                 loadingModels = false
             }
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() }.disabled(store.busy) } }
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button(UIString.cancel.text(language)) { dismiss() }.disabled(store.busy) } }
             .interactiveDismissDisabled(store.busy)
         }
     }
