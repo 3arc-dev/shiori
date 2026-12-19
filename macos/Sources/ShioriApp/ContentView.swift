@@ -1726,6 +1726,13 @@ struct ContentView: View {
                         .padding(.top, 22)
                         .frame(maxWidth: 840)
                         .frame(maxWidth: .infinity, minHeight: viewport.size.height, alignment: .top)
+                        // Lazy layout can revise the estimated height before the tail is visible.
+                        // Keep targeting the last row until it reports its own geometry.
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { _ in
+                            guard store.selectedThreadId == thread.id,
+                                  scrollCoalescer.lastMetrics?.position.id != thread.id else { return }
+                            scrollCoalescer.schedule(proxy: proxy, targetID: bottomID)
+                        }
                         .id(contentSpace)
                         .coordinateSpace(name: contentSpace)
                         .environment(\.messageThreadLinks, MessageThreadLinks(store.threads) { id in

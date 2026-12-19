@@ -804,6 +804,35 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
         XCTAssertTrue(clip.bounds.intersects(message.convert(message.bounds, to: clip)))
     }
 
+    func testOpeningUnevenHistoryShowsLatestReplyAndEnablesPreviousPrompt() throws {
+        let date = "2026-12-03T10:00:00Z"
+        let turns = (0..<37).map { index in
+            let reply = String(repeating: "Reply \(index).\n\n", count: index < 2 ? 90 : 14)
+            return TurnItem(id: "turn-\(index)", prompt: "Question \(index)", sentAt: date,
+                            events: [AgentEventItem(type: "text", text: reply)], status: "completed")
+        }
+        let thread = ThreadItem(id: "uneven", title: "Uneven", provider: .codex, cwd: "/tmp/repo",
+                                createdAt: date, updatedAt: date, status: .idle, turns: turns)
+        let store = makeTestStore(thread: thread)
+        store.selectedThread = nil
+        let driver = DisclosureTestDriver()
+        let (window, hosting) = makeHostedWindow(
+            rootView: ContentView(store: store).environment(\.disclosureTestDriver, driver),
+            size: NSSize(width: 1440, height: 900)
+        )
+        defer { window.close() }
+        store.selectedThread = thread
+        window.layoutIfNeeded()
+        pumpRunLoop(seconds: 0.35)
+
+        let clip = try XCTUnwrap(conversationScrollView(in: hosting)).contentView
+        let messages = allDescendants(of: LinkTextView.self, in: clip)
+        XCTAssertTrue(messages.contains {
+            $0.string.hasPrefix("Reply 36.") && clip.bounds.intersects($0.convert($0.bounds, to: clip))
+        })
+        XCTAssertEqual(driver.isExpanded("previous-prompt"), true)
+    }
+
     func testSwitchingThreadsShowsLatestMessageWithoutManualScroll() throws {
         func thread(_ id: String, turnCount: Int, longResponseCount: Int = 4, longResponseLines: Int = 80) -> ThreadItem {
             let date = "2026-12-03T10:00:00Z"
