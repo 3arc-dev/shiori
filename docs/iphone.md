@@ -31,6 +31,12 @@ shiori remote revoke "$DEVICE_ID"
 
 Remote runs use registered projects and the permission policies configured on the Mac. Enable the per-project remote option if you intend to submit from an iPhone with the provider's inherited permission mode. Keep the daemon and remote access on a trusted Tailnet.
 
+## Resume an interrupted draft
+
+If Shiori cannot confirm that the Mac created a session, refresh the Inbox first. Check for the session before using **Restore Input**. This restores the prompt, images, and project without resending them. **Discard Local Copy** clears the copy on the phone. The copy is held in memory until the app quits or you unpair the device.
+
+Unsent queue text stays with its session while you review an approval. After the run ends, choose **Append Unsent Queue Text** to add it to the current draft.
+
 ## Model decision status and activity
 
 The iPhone app is read-only for model-assisted approvals; configuration stays on the Mac.
