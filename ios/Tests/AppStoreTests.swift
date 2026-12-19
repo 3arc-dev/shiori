@@ -5,10 +5,17 @@ import ShioriShared
 private actor FakeTransport: RPCTransport {
     private var requests: [String] = []
     private var generationSent: Int?
+    private var beforeSendResponse: (@MainActor @Sendable () async -> Void)?
+    func onSend(_ action: @escaping @MainActor @Sendable () async -> Void) {
+        beforeSendResponse = action
+    }
+
+    let loseCreate: Bool
     let conflict: Bool
     let rejectSend: Bool
     let loseSend: Bool
-    init(conflict: Bool = false, rejectSend: Bool = false, loseSend: Bool = false) {
+    init(conflict: Bool = false, rejectSend: Bool = false, loseSend: Bool = false, loseCreate: Bool = false) {
+        self.loseCreate = loseCreate
         self.conflict = conflict
         self.rejectSend = rejectSend
         self.loseSend = loseSend
@@ -20,6 +27,7 @@ private actor FakeTransport: RPCTransport {
         requests.append(method)
         let id = request["id"] as! Int
         if method == "threads.createDraft" {
+            if loseCreate { throw URLError(.networkConnectionLost) }
             return try JSONSerialization.data(withJSONObject: ["v": 1, "id": id, "result": ["id": "t", "draftGeneration": 8]])
         }
         if method == "threads.saveDraft" {
@@ -28,6 +36,8 @@ private actor FakeTransport: RPCTransport {
         }
         if method == "threads.send" {
             generationSent = (request["params"] as? [String: Any])?["draftGeneration"] as? Int
+            await beforeSendResponse?()
+            beforeSendResponse = nil
             if loseSend { throw URLError(.networkConnectionLost) }
             if rejectSend { return try JSONSerialization.data(withJSONObject: ["v": 1, "id": id, "error": ["code": "forbidden", "message": "send denied"]]) }
             return try JSONSerialization.data(withJSONObject: ["v": 1, "id": id, "result": ["id": "t", "turnId": "turn"]])
@@ -346,6 +356,22 @@ private actor JudgeStatusTransport: RPCTransport {
         XCTAssertEqual(withDefault.recentModels(for: .codex), ["first", "second"])
     }
 
+    func testLostCreateResponseOffersRecoveryWithoutRetry() async {
+        let transport = FakeTransport(loseCreate: true)
+        let store = AppStore(client: APIClient(transport: transport))
+        let draft = DraftPayload(prompt: "hello", provider: .codex, model: "model",
+                                 attachments: [PromptAttachment(image: Data([1, 2, 3]))])
+        let dismissed = await store.create(projectID: "p", draft: draft, send: true)
+
+        XCTAssertTrue(dismissed)
+        XCTAssertNil(store.selectedID)
+        let requests = await transport.methods()
+        XCTAssertEqual(requests.filter { $0.hasPrefix("threads.") }, ["threads.createDraft"])
+        XCTAssertTrue(store.message?.contains("Inbox") == true)
+        XCTAssertEqual(store.unconfirmedCreation?.projectID, "p")
+        XCTAssertEqual(store.unconfirmedCreation?.draft, draft)
+    }
+
     func testCreateNotFoundKeepsComposerOpenWithoutRetry() async {
         let transport = NotFoundTransport()
         let store = AppStore(client: APIClient(transport: transport))
@@ -355,6 +381,7 @@ private actor JudgeStatusTransport: RPCTransport {
         XCTAssertNil(store.selectedID)
         XCTAssertEqual(methods.filter { $0 == "threads.createDraft" }.count, 1)
         XCTAssertTrue(store.message?.contains("project missing") == true)
+        XCTAssertNil(store.unconfirmedCreation)
     }
 
     func testRefreshClearsDisplayedDetailOnNotFound() async {
@@ -373,9 +400,37 @@ private actor JudgeStatusTransport: RPCTransport {
         XCTAssertEqual(store.selectedID, "t")
     }
 
-    func testAcceptedSendRemainsSuccessfulWhenRefreshFails() async {
+    func testAcceptedSendClearsOnlyTheSubmittedDraftAfterLeaving() async {
         let transport = FakeTransport()
         let store = AppStore(client: APIClient(transport: transport))
+        store.selectedID = "t"
+        await transport.onSend { await store.select(nil) }
+        store.localDrafts["t"] = .init(prompt: "hello", generation: 7, revision: 2, dirty: true)
+        store.autosaveGenerations["t"] = 7
+        let result = await store.save(id: "t", draft: DraftPayload(prompt: "hello", provider: .codex, model: nil),
+                                      generation: 7, send: true)
+        XCTAssertEqual(result, .sent)
+        XCTAssertNil(store.localDrafts["t"])
+        XCTAssertNil(store.autosaveGenerations["t"])
+    }
+
+    func testAcceptedSendKeepsEditsMadeBeforeTheResponse() async {
+        let transport = FakeTransport()
+        let store = AppStore(client: APIClient(transport: transport))
+        store.localDrafts["t"] = .init(prompt: "hello", generation: 7, revision: 2, dirty: true)
+        await transport.onSend {
+            store.localDrafts["t"]?.prompt += " again"
+            store.localDrafts["t"]?.revision += 1
+        }
+        let result = await store.save(id: "t", draft: DraftPayload(prompt: "hello", provider: .codex, model: nil),
+                                      generation: 7, send: true)
+        XCTAssertEqual(result, .sent)
+        XCTAssertEqual(store.localDrafts["t"]?.prompt, "hello again")
+    }
+
+    func testAcceptedSendRemainsSuccessfulWhenRefreshFails() async {
+        let transport = FakeTransport()
+        let store = makeStore(transport, language: .english)
         let result = await store.save(id: "t", draft: DraftPayload(prompt: "hello", provider: .codex, model: nil), generation: 7, send: true)
         let methods = await transport.methods()
         let generation = await transport.sentGeneration()
@@ -441,6 +496,20 @@ private actor JudgeStatusTransport: RPCTransport {
         XCTAssertEqual(store.connection, .offline)
     }
 
+    private func makeStore(_ transport: FakeTransport, language: UILanguage) -> AppStore {
+        let suite = "shiori.ios.tests.language.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        addTeardownBlock { UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
+        language.save(in: defaults)
+        return AppStore(client: APIClient(transport: transport), defaults: defaults)
+    }
+
+    func testJapaneseSendRejectionPreservesServerReason() async {
+        let store = makeStore(FakeTransport(rejectSend: true), language: .japanese)
+        _ = await store.save(id: "t", draft: DraftPayload(prompt: "hello", provider: .codex, model: nil), generation: 7, send: true)
+        XCTAssertEqual(store.message, "下書きを保存しました。メッセージを送信できませんでした。send denied")
+    }
+
     func testSendRejectionKeepsSavedGenerationAndReason() async {
         let transport = FakeTransport(rejectSend: true)
         let store = AppStore(client: APIClient(transport: transport))
@@ -453,7 +522,7 @@ private actor JudgeStatusTransport: RPCTransport {
 
     func testLostSendResponseRequiresRefreshWithoutResending() async {
         let transport = FakeTransport(loseSend: true)
-        let store = AppStore(client: APIClient(transport: transport))
+        let store = makeStore(transport, language: .english)
         let result = await store.save(id: "t", draft: DraftPayload(prompt: "hello", provider: .codex, model: nil), generation: 7, send: true)
         let methods = await transport.methods()
         XCTAssertEqual(result, .refreshRequired)
@@ -463,7 +532,7 @@ private actor JudgeStatusTransport: RPCTransport {
 
     func testNewDraftSendRejectionOpensSavedThread() async {
         let transport = FakeTransport(rejectSend: true)
-        let store = AppStore(client: APIClient(transport: transport))
+        let store = makeStore(transport, language: .english)
         let result = await store.create(projectID: "p", draft: DraftPayload(prompt: "hello", provider: .codex, model: nil), send: true)
         let methods = await transport.methods()
         XCTAssertTrue(result)
@@ -525,6 +594,37 @@ private actor JudgeStatusTransport: RPCTransport {
         _ = await second.value
     }
 
+    func testQueueInputCanBeAppendedOnceWithoutReplacingAnotherDraft() async {
+        let store = AppStore(client: APIClient(transport: HistoryTransport()))
+        await store.select("t1")
+        store.queueDrafts["t1"] = "next"
+        await store.select("t2")
+        store.queueDrafts["t2"] = "other"
+        store.popSessions(to: 1)
+
+        let prompt = store.takeQueueDraft(id: "t1", appendingTo: store.details?.draft?.prompt ?? "")
+        XCTAssertEqual(prompt, "draft-keep\nnext")
+        XCTAssertNil(store.queueDrafts["t1"])
+        XCTAssertEqual(store.queueDrafts["t2"], "other")
+    }
+
+    func testBackRestoresLoadedHistoryAndPagination() async {
+        let store = AppStore(client: APIClient(transport: HistoryTransport()))
+        await store.select("t1")
+        await store.loadOlderTurns(limit: 2)
+        await store.select("t2")
+        XCTAssertEqual(store.sessionPath.map(\.id), ["t1", "t2"])
+
+        store.popSessions(to: 1)
+        XCTAssertEqual(store.selectedID, "t1")
+        XCTAssertEqual(store.displayedTurns.first?.id, "turn3")
+        await store.loadOlderTurns(limit: 2)
+        XCTAssertEqual(store.displayedTurns.first?.id, "turn1")
+        store.popSessions(to: 0)
+        XCTAssertNil(store.selectedID)
+        XCTAssertTrue(store.sessionPath.isEmpty)
+    }
+
     func testLoadOlderTurnsPagesDeduplicatesAndPreservesActiveStateAndDraft() async {
         let transport = HistoryTransport()
         let store = AppStore(client: APIClient(transport: transport))
@@ -579,9 +679,17 @@ private actor JudgeStatusTransport: RPCTransport {
         XCTAssertEqual(store.displayedTurns.map(\.id), ["turn3", "turn4", "turn5", "turn6", "turn7", "turn8"])
     }
 
+    func testJapaneseConnectionAndRecoveryGuidance() {
+        XCTAssertEqual(AppStore.Connection.offline.label(.english), "Offline")
+        XCTAssertEqual(AppStore.Connection.offline.label(.japanese), "オフライン")
+        XCTAssertEqual(AppStore.Connection.online.guidance(.japanese), "Mac に接続しました。")
+        XCTAssertEqual(MobileStatusFormatter.errorGuidance(for: .network, language: .japanese), "ネットワークエラーが発生しました。接続を確認して再試行してください。")
+        XCTAssertEqual(MobileStatusFormatter.formatResetAt("tomorrow", language: .japanese), "リセット時刻: tomorrow")
+    }
+
     func testMobileStatusFormatterFormatsResetAtAndCrashRecovery() {
         let utc = TimeZone(secondsFromGMT: 0)!
-        XCTAssertEqual(MobileStatusFormatter.formatResetAt("2026-12-09T03:05:00Z", timeZone: utc), "Resets at: 12/9 03:05")
+        XCTAssertEqual(MobileStatusFormatter.formatResetAt("2026-12-09T03:05:00Z", timeZone: utc, language: .english), "Resets at: 12/9 03:05")
         XCTAssertNil(MobileStatusFormatter.formatResetAt("   ", timeZone: utc))
 
         let manual = CrashRecoveryInfo(
@@ -593,7 +701,10 @@ private actor JudgeStatusTransport: RPCTransport {
             error: "process crashed",
             updatedAt: "2026-12-09T03:00:00Z"
         )
-        let summary = MobileStatusFormatter.crashRecoverySummary(manual)
+        let japanese = MobileStatusFormatter.crashRecoverySummary(manual, language: .japanese)
+        XCTAssertEqual(japanese.title, "クラッシュにより中断しました")
+        XCTAssertTrue(japanese.detail.contains("2/2"))
+        let summary = MobileStatusFormatter.crashRecoverySummary(manual, language: .english)
         XCTAssertTrue(summary.title.contains("Interrupted"))
         XCTAssertTrue(summary.detail.contains("2/2"))
     }

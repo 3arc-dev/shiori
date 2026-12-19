@@ -171,14 +171,15 @@ struct ImageAttachmentComposerView: View {
     }
 
     var body: some View {
+        let language = UILanguage.stored().resolved()
         VStack(alignment: .leading, spacing: 8) {
             if let summary = visibleExisting.attachmentSummaryText {
                 HStack(spacing: 8) {
-                    Label("Existing attachment: \(summary)", systemImage: visibleExisting.attachmentSummarySymbol)
+                    Label(language == .japanese ? "添付済み: \(summary)" : "Existing attachment: \(summary)", systemImage: visibleExisting.attachmentSummarySymbol)
                         .font(.caption)
                         .foregroundStyle(.secondary)
                     Spacer()
-                    Button("Remove Existing Attachment", role: .destructive) {
+                    Button(language == .japanese ? "添付済みのファイルを削除" : "Remove Existing Attachment", role: .destructive) {
                         state.clearExisting()
                         onChanged()
                     }
@@ -211,7 +212,7 @@ struct ImageAttachmentComposerView: View {
                                         }
                                         .buttonStyle(.plain)
                                         .disabled(disabled || loading)
-                                        .accessibilityLabel("Remove Attachment")
+                                        .accessibilityLabel(UIString.removeAttachment.text(language))
                                     }
                             }
                         }
@@ -226,7 +227,7 @@ struct ImageAttachmentComposerView: View {
                     matching: .images,
                     photoLibrary: .shared()
                 ) {
-                    Label("Photos", systemImage: "photo.on.rectangle")
+                    Label(language == .japanese ? "写真" : "Photos", systemImage: "photo.on.rectangle")
                 }
                 .buttonStyle(.bordered)
                 .controlSize(.small)

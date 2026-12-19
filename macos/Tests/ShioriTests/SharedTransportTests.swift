@@ -85,6 +85,7 @@ private actor DelayedDraftSaveTransport: RPCTransport {
     private let firstSaveCommitted: XCTestExpectation
     private let turnStarted: XCTestExpectation
     private var firstSaveReply: CheckedContinuation<Void, Never>?
+    private(set) var closedDuringSave = false
     private var generation: UInt64 = 0
     private var prompt: String?
     private(set) var sentPrompts: [String] = []
@@ -100,6 +101,7 @@ private actor DelayedDraftSaveTransport: RPCTransport {
     }
 
     func close() {
+        closedDuringSave = firstSaveReply != nil
         releaseFirstSaveReply()
     }
 
@@ -145,19 +147,40 @@ private actor ExternalDraftTransport: RPCTransport {
     var prompt = "first"
     func change(_ next: Int, _ text: String) { generation = next; prompt = text }
     func sendExternally() { generation = 0 }
-    private var savedPrompts: [String] = []
-    func saves() -> [String] { savedPrompts }
+    private var status = "running"
+    func finish() { status = "idle" }
+    private(set) var savedDrafts: [DraftPayload] = []
+    func saves() -> [String] { savedDrafts.map(\.prompt) }
+    private var dequeueReply: CheckedContinuation<Void, Never>?
+    private var pauseDequeue = false
+    private var detailFailures = 0
+    func delayDequeue() { pauseDequeue = true }
+    func releaseDequeue() {
+        pauseDequeue = false
+        dequeueReply?.resume()
+        dequeueReply = nil
+    }
     func close() {}
     func send(requestBody: Data) async throws -> Data {
         let request = try JSONSerialization.jsonObject(with: requestBody) as! [String: Any]
         let method = request["method"] as! String
         let params = request["params"] as? [String: Any] ?? [:]
+        if method == "threads.stop" { status = "stopped" }
+        if method == "threads.dequeue", pauseDequeue {
+            await withCheckedContinuation { dequeueReply = $0 }
+            detailFailures = 2
+        }
+        if method == "threads.get", params["id"] as? String == "t", detailFailures > 0 {
+            detailFailures -= 1
+            throw APIError.transport("Detail unavailable")
+        }
         if method == "threads.saveDraft" {
             guard params["expectedDraftGeneration"] as? Int == generation else {
                 return try JSONSerialization.data(withJSONObject: ["v": 1, "id": request["id"]!, "error": ["code": "conflict", "message": "conflict"]])
             }
             prompt = (params["draft"] as? [String: Any])?["prompt"] as? String ?? ""
-            savedPrompts.append(prompt)
+            let data = try JSONSerialization.data(withJSONObject: params["draft"]!)
+            savedDrafts.append(try JSONDecoder().decode(DraftPayload.self, from: data))
             generation += 1
             return try JSONSerialization.data(withJSONObject: ["v": 1, "id": request["id"]!, "result": ["id": "t", "draftGeneration": generation]])
         }
@@ -166,7 +189,7 @@ private actor ExternalDraftTransport: RPCTransport {
         }
         var thread: [String: Any] = ["id": "t", "title": "T", "provider": "codex", "cwd": "/tmp", "updatedAt": "now", "status": "idle", "draftGeneration": generation, "hasDraft": true]
         if generation == 0 {
-            thread["status"] = "running"
+            thread["status"] = status
             thread["hasDraft"] = false
             if method == "threads.get" {
                 thread["draftGeneration"] = nil
@@ -402,6 +425,143 @@ final class SharedTransportTests: XCTestCase {
         store.selectThread("t", focusPrompt: false)
         for _ in 0..<100 where store.selectedThread?.id != "t" { try await Task.sleep(for: .milliseconds(10)) }
         XCTAssertEqual(store.draftPrompt, "iphone")
+    }
+
+    @MainActor
+    private func select(_ id: String, in store: AppStore) async throws {
+        store.selectThread(id, focusPrompt: false)
+        for _ in 0..<100 where store.isSelectingThread { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(store.selectedThread?.id, id)
+    }
+
+    @MainActor
+    func testQueuedEditSurvivesReselectionWhileRunning() async throws {
+        let transport = ExternalDraftTransport()
+        await transport.sendExternally()
+        let store = AppStore(defaults: UserDefaults(suiteName: UUID().uuidString)!, api: APIClient(transport: transport))
+        defer { store.shutdown() }
+        try await select("t", in: store)
+        store.draftPrompt = "typed"
+        store.draftAttachments = [PromptAttachment(text: "existing")]
+        store.scheduleDraftSave()
+        let message = QueuedMessage(id: "q", prompt: "queued", attachments: [PromptAttachment(text: "file")])
+        store.editQueuedMessage(message)
+        for _ in 0..<100 where store.draftPrompt == "typed" { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(store.draftPrompt, "queued\n\ntyped")
+        try await select("other", in: store)
+        XCTAssertTrue(store.draftPrompt.isEmpty)
+        try await select("t", in: store)
+        XCTAssertEqual(store.draftPrompt, "queued\n\ntyped")
+        XCTAssertEqual(store.draftAttachments, [PromptAttachment(text: "file"), PromptAttachment(text: "existing")])
+        let saves = await transport.saves()
+        XCTAssertTrue(saves.isEmpty)
+    }
+
+    @MainActor
+    func testQueuedEditKeepsOriginalSessionWhenDetailFailsAfterSwitch() async throws {
+        let transport = ExternalDraftTransport()
+        await transport.sendExternally()
+        await transport.delayDequeue()
+        let store = AppStore(defaults: UserDefaults(suiteName: UUID().uuidString)!, api: APIClient(transport: transport))
+        defer { store.shutdown() }
+        try await select("t", in: store)
+        store.draftPrompt = "typed"
+        store.scheduleDraftSave()
+        let message = QueuedMessage(id: "q", prompt: "queued", attachments: [PromptAttachment(text: "file")])
+        store.editQueuedMessage(message)
+        try await select("other", in: store)
+        await transport.releaseDequeue()
+        for _ in 0..<100 where store.alertMessage == nil { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertNotNil(store.alertMessage)
+        XCTAssertTrue(store.draftPrompt.isEmpty)
+        XCTAssertTrue(store.draftAttachments.isEmpty)
+        try await select("t", in: store)
+        XCTAssertEqual(store.draftPrompt, "queued\n\ntyped")
+        XCTAssertEqual(store.draftAttachments, message.attachments)
+
+        store.draftPrompt += " again"
+        store.scheduleDraftSave()
+        try await select("other", in: store)
+        try await select("t", in: store)
+        XCTAssertEqual(store.draftPrompt, "queued\n\ntyped again")
+        XCTAssertEqual(store.draftAttachments, message.attachments)
+    }
+
+    @MainActor
+    private func finishWithPendingReply() async -> (AppStore, DelayedDraftSaveTransport) {
+        let committed = expectation(description: "draft committed")
+        let transport = DelayedDraftSaveTransport(firstSaveCommitted: committed, turnStarted: XCTestExpectation())
+        let store = AppStore(defaults: UserDefaults(suiteName: UUID().uuidString)!, api: APIClient(transport: transport))
+        store.daemonConnected = true
+        store.selectedThreadId = "t"
+        store.selectedThread = ThreadItem(id: "t", title: "T", provider: .codex, cwd: "/tmp", createdAt: "now", updatedAt: "now", status: .running)
+        store.draftPrompt = "follow-up"
+        store.scheduleDraftSave()
+        await store.refreshList()
+        XCTAssertEqual(store.selectedThread?.status, .idle)
+        await fulfillment(of: [committed], timeout: 2)
+        return (store, transport)
+    }
+
+    @MainActor
+    func testActiveDraftSavesOnlyAfterCompletionAndWaitsForReply() async {
+        let (store, transport) = await finishWithPendingReply()
+        defer { store.shutdown() }
+        XCTAssertEqual(store.saveStateText, UIString.storeUnsaved.text(UILanguage.stored()))
+        await transport.releaseFirstSaveReply()
+        let saved = await store.flushPendingSave()
+        XCTAssertTrue(saved)
+        XCTAssertEqual(store.saveStateText, UIString.saved.text(UILanguage.stored()))
+    }
+
+    @MainActor
+    func testActiveDraftShutdownWaitsForInFlightSave() async {
+        let (store, transport) = await finishWithPendingReply()
+        let reply = Task.detached {
+            try? await Task.sleep(for: .milliseconds(100))
+            await transport.releaseFirstSaveReply()
+        }
+        store.shutdown()
+        await reply.value
+        let closedDuringSave = await transport.closedDuringSave
+        XCTAssertFalse(closedDuringSave)
+    }
+
+    @MainActor
+    func testActiveDraftFinishesWhileAnotherSessionIsSelected() async throws {
+        let transport = ExternalDraftTransport()
+        await transport.sendExternally()
+        let store = AppStore(defaults: UserDefaults(suiteName: UUID().uuidString)!, api: APIClient(transport: transport))
+        defer { store.shutdown() }
+        store.daemonConnected = true
+        try await select("t", in: store)
+        store.draftPrompt = "follow-up"
+        store.scheduleDraftSave()
+        try await select("other", in: store)
+        await transport.finish()
+        await store.refreshList()
+        let saves = await transport.saves()
+        XCTAssertEqual(saves, ["follow-up"])
+        XCTAssertEqual(store.selectedThread?.id, "other")
+        XCTAssertTrue(store.draftPrompt.isEmpty)
+    }
+
+    @MainActor
+    func testActiveDraftSurvivesStopAndImmediateShutdown() async throws {
+        let transport = ExternalDraftTransport()
+        await transport.sendExternally()
+        let store = AppStore(defaults: UserDefaults(suiteName: UUID().uuidString)!, api: APIClient(transport: transport))
+        store.daemonConnected = true
+        try await select("t", in: store)
+        store.draftPrompt = "follow-up"
+        store.draftAttachments = [PromptAttachment(text: "file")]
+        store.scheduleDraftSave()
+        await store.stopThread(id: "t")
+        XCTAssertEqual(store.selectedThread?.status, .stopped)
+        store.shutdown()
+        let drafts = await transport.savedDrafts
+        XCTAssertEqual(drafts.map(\.prompt), ["follow-up"])
+        XCTAssertEqual(drafts.first?.attachments, [PromptAttachment(text: "file")])
     }
 
     func testListSendsEmptyParamsObject() async throws {

@@ -44,6 +44,8 @@ final class InboxFilterTests: XCTestCase {
 
         XCTAssertTrue(InboxFilter.matches(active, query: "\u{691c}\u{7d22}", projectID: "", scope: .active))
         XCTAssertTrue(InboxFilter.matches(active, query: "shiori", projectID: "", scope: .active))
+        XCTAssertTrue(InboxFilter.matches(active, query: "shiori codex inbox", projectID: "", scope: .active))
+        XCTAssertFalse(InboxFilter.matches(active, query: "#alpha", projectID: "", scope: .active))
         XCTAssertTrue(InboxFilter.matches(active, query: "#A3", projectID: "", scope: .active))
         XCTAssertFalse(InboxFilter.matches(active, query: "#b7", projectID: "", scope: .active))
         XCTAssertFalse(InboxFilter.matches(active, query: "", projectID: "", scope: .archived))

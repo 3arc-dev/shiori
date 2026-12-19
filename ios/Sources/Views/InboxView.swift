@@ -14,62 +14,77 @@ struct InboxView: View {
         store.threads.filter { InboxFilter.matches($0, query: searchQuery, projectID: projectID, scope: scope) }
     }
     var body: some View {
+        let language = store.language
+        let japanese = language == .japanese
         let sortedThreads = filtered.sorted { $0.updatedAt > $1.updatedAt }
-        NavigationStack {
+        NavigationStack(path: Binding(get: { store.sessionPath }, set: { store.popSessions(to: $0.count) })) {
             List {
                 Section {
-                    HStack { Text("Connection"); Spacer(); Text(store.connection.rawValue).foregroundStyle(.secondary) }
-                    Picker("Show", selection: $scope) {
-                        ForEach(InboxScope.allCases) { Text($0.rawValue).tag($0) }
+                    HStack { Text(language == .japanese ? "接続" : "Connection"); Spacer(); Text(store.connection.label(language)).foregroundStyle(.secondary) }
+                    Picker(japanese ? "表示" : "Show", selection: $scope) {
+                        Text(japanese ? "通常" : InboxScope.active.rawValue).tag(InboxScope.active)
+                        Text(UIString.archiveTitle.text(language)).tag(InboxScope.archived)
                     }
                     .pickerStyle(.segmented)
                     if store.connection != .online {
-                        Text(store.connection.guidance)
+                        Text(store.connection.guidance(language))
                             .font(.footnote)
                             .foregroundStyle(.secondary)
                         if store.connection == .unpaired || store.connection == .unauthorized {
-                            Button("Open Settings") { showingSettings = true }
+                            Button(language == .japanese ? "設定を開く" : "Open Settings") { showingSettings = true }
                         }
                     }
-                    Picker("Project", selection: $projectID) {
-                        Text("All").tag("")
+                    Picker(UIString.judgeProject.text(language), selection: $projectID) {
+                        Text(UIString.themeAll.text(language)).tag("")
                         ForEach(store.projects) { Text($0.name).tag($0.id) }
+                    }
+                }
+                if store.unconfirmedCreation != nil {
+                    Section(japanese ? "作成結果が不明なセッション" : "Unconfirmed Session") {
+                        Button(japanese ? "入力を復元" : "Restore Input") { showingNew = true }
+                            .disabled(store.connection != .online)
+                        Button(japanese ? "端末の控えを破棄" : "Discard Local Copy", role: .destructive) {
+                            store.unconfirmedCreation = nil
+                        }
                     }
                 }
                 if scope == .active {
                     ForEach(InboxSection.allCases, id: \.self) { section in
-                        threadSection(section.rawValue, sortedThreads.filter {
+                        threadSection(section.label(language), sortedThreads.filter {
                             InboxSection(status: $0.status, errorConfirmed: store.isErrorConfirmed($0)) == section
                         })
                     }
                 } else {
-                    threadSection("Archive", sortedThreads)
+                    threadSection(UIString.archiveTitle.text(language), sortedThreads)
                 }
-                if filtered.isEmpty {
+                if sortedThreads.isEmpty {
                     Section {
-                        Text(scope == .archived ? "No archived sessions" : "No matching sessions")
+                        Text(scope == .archived
+                             ? (japanese ? "アーカイブ済みのセッションはありません" : "No archived sessions")
+                             : UIString.noMatchingSessions.text(language))
                             .font(.footnote)
                             .foregroundStyle(.secondary)
                     }
                 }
             }
             .navigationTitle("Inbox")
-            .searchable(text: $searchQuery, prompt: "Title, project, or #ID")
+            .searchable(text: $searchQuery, prompt: japanese ? "タイトル、プロジェクト、プロバイダー、パス、#ID" : "Title, project, provider, path, or #ID")
             .toolbar {
-                ToolbarItem(placement: .navigationBarLeading) { Button("Settings", systemImage: "gear") { showingSettings = true } }
-                ToolbarItem(placement: .navigationBarTrailing) { Button("New", systemImage: "square.and.pencil") { showingNew = true }.disabled(store.connection != .online) }
+                ToolbarItem(placement: .navigationBarLeading) { Button(UIString.settings.text(language), systemImage: "gear") { showingSettings = true } }
+                ToolbarItem(placement: .navigationBarTrailing) { Button(UIString.newSession.text(language), systemImage: "square.and.pencil") { showingNew = true }
+                    .disabled(store.connection != .online || store.unconfirmedCreation != nil) }
             }
             .refreshable { await store.refresh() }
-            .navigationDestination(isPresented: Binding(get: { store.selectedID != nil }, set: { if !$0 { Task { await store.select(nil) } } })) {
-                ThreadDetailView()
+            .navigationDestination(for: AppStore.SessionRoute.self) { route in
+                ThreadDetailView(route: route)
             }
             .sheet(isPresented: $showingSettings) { SettingsView() }
             .sheet(isPresented: $showingNew) {
                 let provider = store.lastModelProvider
-                NewThreadView(provider: provider, model: store.lastModel(for: provider))
+                NewThreadView(provider: provider, model: store.lastModel(for: provider), recovery: store.unconfirmedCreation)
             }
             .alert("Shiori", isPresented: Binding(get: { !showingSettings && !showingNew && store.selectedID == nil && store.message != nil }, set: { if !$0 { store.message = nil } })) {
-                Button("Close", role: .cancel) { store.message = nil }
+                Button(UIString.close.text(language), role: .cancel) { store.message = nil }
             } message: { Text(store.message ?? "") }
         }
     }
@@ -80,7 +95,7 @@ struct InboxView: View {
                     Button { Task { await store.select(thread.id) } } label: {
                         VStack(alignment: .leading, spacing: 4) {
                             HStack(alignment: .firstTextBaseline, spacing: 6) {
-                                Text(thread.title.isEmpty ? "Untitled" : thread.title)
+                                Text(thread.title.isEmpty ? UIString.untitled.text(store.language) : thread.title)
                                     .foregroundStyle(.primary)
                                     .lineLimit(1)
                                 Spacer(minLength: 4)

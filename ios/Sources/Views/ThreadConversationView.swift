@@ -176,6 +176,7 @@ func makeRunningBannerModel(for detail: MobileThreadDetails) -> MobileRunningBan
 
 struct ThreadConversationView: View {
     let detail: MobileThreadDetails
+    let previous: AppStore.PreviousSession?
     let onFileLink: (FileLinkTarget) -> Void
     @EnvironmentObject private var store: AppStore
     @State private var bannerState = RunningBannerState()
@@ -186,7 +187,7 @@ struct ThreadConversationView: View {
     private let contentSpace = "mobile-conversation-content"
 
     var body: some View {
-        let turns = store.displayedTurns
+        let turns = previous.map { $0.olderTurns + detail.turns } ?? store.displayedTurns
         let latestTurnID = detail.turns.last?.id
         let runningBanner = makeRunningBannerModel(for: detail)
 
@@ -206,8 +207,12 @@ struct ThreadConversationView: View {
                         RelatedThreadsSection(thread: detail.thread)
                     }
 
-                    OlderTurnsLoadView(hasMore: store.hasMoreOlderTurns, isLoading: store.loadingOlderTurns,
-                                       error: store.olderTurnsError, disabled: store.connection != .online) {
+                    OlderTurnsLoadView(
+                        hasMore: previous?.hasMore ?? store.hasMoreOlderTurns,
+                        isLoading: previous == nil && store.loadingOlderTurns,
+                        error: previous == nil ? store.olderTurnsError : nil,
+                        disabled: store.connection != .online
+                    ) {
                         Task { await store.loadOlderTurns() }
                     }
                     LazyVStack(alignment: .leading, spacing: 16) {
@@ -258,6 +263,7 @@ struct ThreadConversationView: View {
                 })
             }
             .onAppear {
+                guard scrollTracker.lastMetrics == nil else { return }
                 scrollTracker.reset()
                 scheduleScrollToBottom(proxy: proxy, onlyIfFollowing: false)
             }

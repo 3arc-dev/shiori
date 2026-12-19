@@ -78,7 +78,7 @@ final class JudgeApprovalRecoveryTests: XCTestCase {
         let requests = extractPendingPermissionRequests(from: thread)
         XCTAssertEqual(requests.count, 1)
         XCTAssertEqual(requests[0].requestId, "visible")
-        XCTAssertEqual(requests[0].title, "shiori: spawn_subsession")
+        XCTAssertEqual(requests[0].title, "shiori: spawn_subsession\npwd")
         XCTAssertEqual(requests[0].options.map(\.optionId), ["allow", "reject"])
     }
 

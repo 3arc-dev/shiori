@@ -66,6 +66,18 @@ final class SessionShortcutTests: XCTestCase {
         XCTAssertEqual(history.target(older: true)?.id, "A")
     }
 
+    @MainActor
+    func testSidebarAndSessionSearchUseTheSameTerms() {
+        let store = AppStore()
+        store.projects = [ProjectItem(id: "p", name: "Marigold", cwd: "/tmp/repo")]
+        store.threads = [makeThread(id: "abc123", title: "Review task list", cwd: "/tmp/repo")]
+        for term in ["#AB", "Marigold list", "review LIST", "codex", "repo"] {
+            store.searchQuery = term
+            XCTAssertEqual(store.groupedThreads.flatMap(\.threads).map(\.id), ["abc123"], term)
+            XCTAssertEqual(SessionSearchResult.matching(term, threads: store.threads, projects: store.projects).map(\.id), ["abc123"], term)
+        }
+    }
+
     func testSearchMatchesProjectAndTitleAndUsesFullIDs() {
         let project = ProjectItem(id: "p1", name: "\u{7BA1}\u{7406}\u{30C4}\u{30FC}\u{30EB}", cwd: "/tmp/tool")
         let threads = [

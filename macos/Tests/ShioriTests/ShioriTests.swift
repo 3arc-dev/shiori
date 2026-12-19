@@ -947,6 +947,10 @@ final class ShioriTests: XCTestCase {
             draft: DraftPayload(prompt: "hello", provider: .agy, model: nil)
         )
         XCTAssertTrue(empty.isEmptyDraft)
+        var summary = empty
+        summary.draft = nil
+        summary.hasDraft = true
+        XCTAssertFalse(summary.isEmptyDraft)
         XCTAssertFalse(nonEmpty.isEmptyDraft)
         XCTAssertEqual(findReusableEmptyDraft(in: [nonEmpty, empty], cwd: "/tmp/proj")?.id, "t1")
         XCTAssertNil(findReusableEmptyDraft(in: [nonEmpty], cwd: "/tmp/proj"))
@@ -1387,6 +1391,15 @@ final class ShioriTests: XCTestCase {
         relaunched.createNewDraft(project: project)
         let reused = try await waitForSelection(in: relaunched)
         XCTAssertEqual(reused, scratch)
+
+        relaunched.draftPrompt = "in progress"
+        relaunched.scheduleDraftSave()
+        relaunched.createNewDraft(project: project)
+        let blank = try await waitForSelection(in: relaunched, after: scratch)
+        XCTAssertTrue(relaunched.draftPrompt.isEmpty)
+        relaunched.selectThread(scratch)
+        _ = try await waitForSelection(in: relaunched, after: blank)
+        XCTAssertEqual(relaunched.draftPrompt, "in progress")
 
         relaunched.selectThread(first)
         _ = try await waitForSelection(in: relaunched, after: scratch)
@@ -3051,6 +3064,12 @@ final class ShioriTests: XCTestCase {
             provider: .codex, turnId: "turn-2", requestId: "req-open-2",
             title: "Run command", options: codexOptions
         )
+        XCTAssertEqual(extracted[0].quickApproval?.optionId, "allow_once")
+        var persistent = extracted[0]
+        persistent.options.removeAll { $0.kind == "allow_once" }
+        XCTAssertNil(persistent.quickApproval)
+        XCTAssertEqual(persistent.options.first?.approvalLabel(.english), "Always allow")
+        XCTAssertEqual(codexOptions[0].approvalLabel(.english), "Allow for this turn")
         let both = extracted + [secondPopup]
 
         // Show all undismissed requests, including multiple requests from the active session.
@@ -3058,11 +3077,14 @@ final class ShioriTests: XCTestCase {
         // Exclude only requests that were dismissed.
         XCTAssertEqual(visiblePermissionPopups(from: both, dismissedKeys: [extracted[0].id]).map(\.requestId), ["req-open-2"])
 
-        // Show the pop-up even when AppStore is displaying the active session.
+        // Keep the popup until the selected session can show the request inline.
         let store = AppStore()
         store.selectedThreadId = "th-a"
         store.pendingPermissionPopups = both
         XCTAssertEqual(store.visiblePermissionPopups.map(\.requestId), ["req-open", "req-open-2"])
+        store.selectedThread = threadA
+        XCTAssertEqual(store.visiblePermissionPopups.map(\.requestId), ["req-open-2"])
+        store.selectedThreadId = nil
         store.dismissPermissionPopup(id: extracted[0].id)
         XCTAssertEqual(store.visiblePermissionPopups.map(\.requestId), ["req-open-2"])
     }
@@ -3159,6 +3181,8 @@ final class ShioriTests: XCTestCase {
         """.utf8))
         store.recordQuota(rows, fetchedAt: now)
 
+        XCTAssertEqual(store.remainingQuota(for: .agy, model: "gemini-4-neon", now: now), 10)
+        XCTAssertEqual(store.remainingQuota(for: .codex, model: nil, now: now), 10.01)
         XCTAssertEqual(store.lowQuota(for: .agy, model: "gemini-4-neon", now: now), 10)
         XCTAssertEqual(store.lowQuota(for: .agy, model: "claude-sonnet", now: now), 0)
         XCTAssertNil(store.lowQuota(for: .agy, model: nil, now: now))

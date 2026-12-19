@@ -2,6 +2,7 @@ import SwiftUI
 import ShioriShared
 
 struct ThreadDetailView: View {
+    let route: AppStore.SessionRoute
     @EnvironmentObject private var store: AppStore
     @State private var prompt = ""
     @State private var editGeneration: UInt64?
@@ -17,25 +18,27 @@ struct ThreadDetailView: View {
     @State private var previewedFile: FileLinkTarget?
 
     var body: some View {
+        let language = store.language
         Group {
-            if let detail = store.details {
-                ThreadConversationView(detail: detail) { previewedFile = $0 }
+            let previous = store.history.indices.contains(route.depth) ? store.history[route.depth] : nil
+            if let detail = previous?.detail ?? store.details, detail.thread.id == route.id {
+                ThreadConversationView(detail: detail, previous: previous) { previewedFile = $0 }
                 .safeAreaInset(edge: .bottom) { bottom(detail) }
-                .navigationTitle(detail.thread.title.isEmpty ? "Session" : detail.thread.title)
+                .navigationTitle(detail.thread.title.isEmpty ? UIString.thread.text(language) : detail.thread.title)
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     if !detail.thread.readOnly, !detail.thread.isArchived, !detail.thread.status.isActive {
-                        Button("Archive", systemImage: "archivebox") { confirmingArchive = true }
+                        Button(UIString.archive.text(language), systemImage: "archivebox") { confirmingArchive = true }
                             .disabled(edited || saving || submitting || store.busy || store.connection != .online)
                     }
                     if !detail.thread.isArchived, !detail.thread.readOnly,
                        detail.thread.canStop == true, let turnID = detail.turns.last?.id {
-                        Button("Stop", role: .destructive) { Task { await store.stop(id: detail.thread.id, turnID: turnID) } }
+                        Button(UIString.stop.text(language), role: .destructive) { Task { await store.stop(id: detail.thread.id, turnID: turnID) } }
                             .disabled(store.busy || store.connection != .online)
                     }
                 }
-                .confirmationDialog("Archive Session", isPresented: $confirmingArchive, titleVisibility: .visible) {
-                    Button("Archive", role: .destructive) {
+                .confirmationDialog(language == .japanese ? "セッションをアーカイブ" : "Archive Session", isPresented: $confirmingArchive, titleVisibility: .visible) {
+                    Button(UIString.archive.text(language), role: .destructive) {
                         submitting = true
                         Task {
                             defer { submitting = false }
@@ -43,7 +46,7 @@ struct ThreadDetailView: View {
                         }
                     }
                 } message: {
-                    Text("Archived sessions are deleted after the retention period set on your Mac.")
+                    Text(language == .japanese ? "アーカイブしたセッションは Mac で設定した保存期間が過ぎると削除されます。" : "Archived sessions are deleted after the retention period set on your Mac.")
                 }
                 .onAppear { if !edited || editorThreadID != detail.thread.id { restore(detail) } }
                 .onChange(of: detail.thread.id) { restore(detail) }
@@ -61,21 +64,24 @@ struct ThreadDetailView: View {
                     editGeneration = local.generation
                     edited = local.dirty
                 }
-                .onDisappear { rememberEdit() }
+                .onChange(of: store.localDrafts[detail.thread.id]?.revision) {
+                    // A send can finish after the editor was reopened.
+                    if edited, store.localDrafts[detail.thread.id] == nil { clearSentDraft() }
+                }
                 .sheet(item: $previewedFile) { target in
                     MobileFilePreviewView(target: target, onFileLink: { previewedFile = $0 }) {
                         try await store.previewFile(threadID: detail.thread.id, path: target.url.path)
                     }
                 }
             } else if let error = store.detailError {
-                ContentUnavailableView { Label("Could Not Display Session Details", systemImage: "exclamationmark.circle") }
+                ContentUnavailableView { Label(language == .japanese ? "セッションの詳細を表示できませんでした" : "Could Not Display Session Details", systemImage: "exclamationmark.circle") }
                     description: { Text(store.message ?? error) }
-                    actions: { Button("Refresh") { Task { await store.refresh() } } }
+                    actions: { Button(UIString.contentRefresh.text(language)) { Task { await store.refresh() } } }
             } else if let message = store.message {
-                ContentUnavailableView { Label("Session Details", systemImage: "bubble.left") }
+                ContentUnavailableView { Label(language == .japanese ? "セッションの詳細" : "Session Details", systemImage: "bubble.left") }
                     description: { Text(message) }
-                    actions: { Button("Refresh") { Task { await store.refresh() } }.disabled(store.busy) }
-            } else { ProgressView("Loading session details…") }
+                    actions: { Button(UIString.contentRefresh.text(language)) { Task { await store.refresh() } }.disabled(store.busy) }
+            } else { ProgressView(language == .japanese ? "セッションの詳細を読み込み中…" : "Loading session details…") }
         }
     }
     private func effectiveGeneration(_ detail: MobileThreadDetails) -> UInt64? {
@@ -115,8 +121,9 @@ struct ThreadDetailView: View {
         store.autosaveError = nil
     }
     @ViewBuilder private func bottom(_ detail: MobileThreadDetails) -> some View {
+        let language = store.language
         VStack(alignment: .leading) {
-            if submitting { ProgressView("Sending and saving…") }
+            if submitting { ProgressView(language == .japanese ? "送信・保存中…" : "Sending and saving…") }
             if let message = store.message { Text(message).font(.footnote).foregroundStyle(.secondary).textSelection(.enabled) }
             if detail.thread.status == .waitingPermission {
                 PermissionApprovalCard(
@@ -136,10 +143,10 @@ struct ThreadDetailView: View {
                     }
                 )
             } else if detail.thread.readOnly || detail.thread.isArchived {
-                Text("Read Only").font(.footnote).foregroundStyle(.secondary)
+                Text(language == .japanese ? "読み取り専用" : "Read Only").font(.footnote).foregroundStyle(.secondary)
             } else if !detail.thread.status.isActive {
                 if detail.truncated == true && (detail.draft?.prompt.utf8.count ?? 0) >= 32765 {
-                    Text("Edit this draft on your computer to see the full text.").font(.footnote)
+                    Text(language == .japanese ? "全文を確認するには、パソコンでこの下書きを編集してください。" : "Edit this draft on your computer to see the full text.").font(.footnote)
                 } else {
                     let existing = detail.draft?.attachments ?? []
                     let editorLocked = submitting || store.busy || store.connection != .online
@@ -159,22 +166,29 @@ struct ThreadDetailView: View {
                         scheduleAutosave(detail)
                     }
                     if hasAttachmentEdits {
-                        Text("Save the draft or send the message to apply attachment changes.").font(.footnote).foregroundStyle(.secondary)
+                        Text(language == .japanese ? "添付ファイルの変更を反映するには、下書きを保存するかメッセージを送信してください。" : "Save the draft or send the message to apply attachment changes.").font(.footnote).foregroundStyle(.secondary)
                     }
-                    TextField("Follow-up prompt", text: Binding(get: { prompt }, set: { value in
+                    let input = Binding(get: { prompt }, set: { (value: String) in
                         guard !submitting else { return }
                         prompt = value
                         edited = true
                         editRevision += 1
                         rememberEdit()
                         scheduleAutosave(detail)
-                    }), axis: .vertical)
+                    })
+                    if store.queueDrafts[detail.thread.id] != nil {
+                        Button(language == .japanese ? "未送信の入力を末尾に追加" : "Append Unsent Queue Text") {
+                            input.wrappedValue = store.takeQueueDraft(id: detail.thread.id, appendingTo: prompt)
+                        }.disabled(submitting || store.busy)
+                    }
+                    TextField(language == .japanese ? "追加の指示" : "Follow-up prompt", text: input, axis: .vertical)
                     .lineLimit(2...5)
                     .textFieldStyle(.roundedBorder)
                     .disabled(submitting)
                     if let error = store.autosaveError { Text(error).font(.footnote).foregroundStyle(.secondary) }
                     if editGeneration == nil || editGeneration != effectiveGeneration(detail) || awaitingAttachmentMetadata(detail) {
-                        Button(edited ? "Discard Changes and Refresh" : "Refresh") {
+                        let discard = language == .japanese ? "変更を破棄して更新" : "Discard Changes and Refresh"
+                        Button(edited ? discard : UIString.contentRefresh.text(language)) {
                             submitting = true
                             Task {
                                 defer { submitting = false }
@@ -185,10 +199,10 @@ struct ThreadDetailView: View {
                         }.disabled(submitting || store.busy)
                     }
                     HStack {
-                        Button("Save Draft") { submit(detail, send: false) }
+                        Button(UIString.saveDraft.text(language)) { submit(detail, send: false) }
                             .disabled(submittingDisabled || !attachmentState.canSave(prompt: prompt, existing: existing, edited: edited))
                         Spacer()
-                        Button("Send") { submit(detail, send: true) }.buttonStyle(.borderedProminent)
+                        Button(UIString.send.text(language)) { submit(detail, send: true) }.buttonStyle(.borderedProminent)
                             .disabled(submittingDisabled || !attachmentState.canSend(prompt: prompt, existing: existing))
                     }
                 }
@@ -251,6 +265,13 @@ struct ThreadDetailView: View {
         }
     }
 
+    private func clearSentDraft() {
+        prompt = ""
+        attachmentState.reset()
+        editGeneration = 0
+        edited = false
+    }
+
     private func submit(_ detail: MobileThreadDetails, send: Bool) {
         autosaveTask?.cancel()
         guard !submitting, !saving, !awaitingAttachmentMetadata(detail), let generation = editGeneration else { return }
@@ -266,12 +287,7 @@ struct ThreadDetailView: View {
             guard store.selectedID == detail.thread.id else { return }
             switch outcome {
             case .sent:
-                store.autosaveGenerations[detail.thread.id] = nil
-                store.localDrafts[detail.thread.id] = nil
-                prompt = ""
-                attachmentState.reset()
-                editGeneration = 0
-                edited = false
+                if store.localDrafts[detail.thread.id] == nil { clearSentDraft() }
             case .saved(let savedGeneration):
                 if let savedGeneration {
                     attachmentState.markSaved()

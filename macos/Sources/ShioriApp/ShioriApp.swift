@@ -156,7 +156,8 @@ struct ShioriApp: App {
                 }
                 .keyboardShortcut(".", modifiers: .command)
                 .disabled(store.showsSettings || store.selectedThread?.id != store.selectedThreadId
-                    || !(store.selectedThread?.status.isActive ?? false) || (store.selectedThread?.readOnly ?? false))
+                    || !(store.selectedThread?.status.isActive ?? false) || (store.selectedThread?.readOnly ?? false)
+                    || store.selectedThread?.canStop == false)
 
                 Button(UIString.archive.text(language)) {
                     if let current = store.selectedThread, current.id == store.selectedThreadId {

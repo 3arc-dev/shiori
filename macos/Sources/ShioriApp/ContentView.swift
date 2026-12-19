@@ -227,6 +227,7 @@ struct ContentView: View {
     @State private var previewedFile: FilePreviewTarget?
     @State private var previewPaneWidth: CGFloat?
     @State private var isCompactForFilePreview = false
+    @State private var editorControlsHeight: CGFloat?
     @State private var visibleEnd: ThreadReadPosition?
     @State private var scrollCoalescer = ScrollToBottomCoalescer()
 
@@ -291,18 +292,20 @@ struct ContentView: View {
         .accessibilityHidden(showQuota || store.showsSettings || keyboardPanel == .search)
         .overlay {
             if store.showsSettings {
+                SettingsView(store: store, chooseTheme: {
+                    editingAppearance = systemAppearance
+                    choosingTheme = true
+                }) { store.showsSettings = false }
+                .opacity(choosingTheme ? 0 : 1)
+                .disabled(choosingTheme)
+                .allowsHitTesting(!choosingTheme)
+                .accessibilityHidden(choosingTheme)
                 if choosingTheme {
                     PaletteSettings(language: language, draft: $themes, target: $editingAppearance) { save in
                         if save { themes.save(for: editingAppearance) }
                         else { themes = ThemePreferences.load() }
                         choosingTheme = false
-                        store.showsSettings = false
                     }
-                } else {
-                    SettingsView(store: store, chooseTheme: {
-                        editingAppearance = systemAppearance
-                        choosingTheme = true
-                    }) { store.showsSettings = false }
                 }
             } else if showQuota {
                 QuotaOverviewView(store: store) { showQuota = false }
@@ -365,7 +368,7 @@ struct ContentView: View {
             if isSidebarSearching && !visibleSidebarThreads.contains(where: { $0.id == newId }) {
                 store.searchQuery = ""
             }
-            if let groupId = selectedSidebarGroupId() {
+            if let groupId = selectedSidebarGroupId(in: store.groupedThreads) {
                 store.sidebarExpansion.expandedIds.insert(groupId)
             } else if store.archivedThreads.contains(where: { $0.id == newId }) {
                 showArchivedSection = true
@@ -458,7 +461,7 @@ struct ContentView: View {
         case .search: showKeyboardPanel(.search)
         case .newSession:
             if let cwd = store.currentSessionDirectory {
-                store.createNewDraft(inCwd: cwd, reuseExisting: false)
+                store.createNewDraft(inCwd: cwd)
             }
         case .newProject: openProjectCreation()
         case .back: store.visitSession(older: true)
@@ -479,11 +482,11 @@ struct ContentView: View {
         !store.searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
-    private func selectedSidebarGroupId(for threadId: String? = nil) -> String? {
-        let id = threadId ?? store.selectedThreadId
+    private func selectedSidebarGroupId(in groups: [AppStore.ProjectGroup]) -> String? {
+        let id = store.selectedThreadId
         return sidebarGroupId(
             containingThreadId: id,
-            in: store.groupedThreads.map { ($0.id, $0.threads.map(\.id)) }
+            in: groups.map { ($0.id, $0.threads.map(\.id)) }
         )
     }
 
@@ -572,6 +575,7 @@ struct ContentView: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 8) {
                         let groups = store.groupedThreads
+                        let selectedGroupId = selectedSidebarGroupId(in: groups)
                         if groups.isEmpty && store.archivedThreads.isEmpty {
                             Text(isSidebarSearching ? UIString.noMatchingThreads.text(language) : UIString.noThreadsYet.text(language))
                                 .shioriFont(.callout)
@@ -579,7 +583,7 @@ struct ContentView: View {
                                 .padding(16)
                         } else {
                             ForEach(groups) { group in
-                                sidebarProjectSection(group)
+                                sidebarProjectSection(group, selectedGroupId: selectedGroupId)
                             }
                             if !store.archivedThreads.isEmpty {
                                 Divider()
@@ -683,15 +687,15 @@ struct ContentView: View {
     }
 
     private var visibleSidebarThreads: [ThreadItem] {
-        let selectedGroupId = selectedSidebarGroupId()
-        let threads = store.groupedThreads.filter {
+        let groups = store.groupedThreads
+        let selectedGroupId = selectedSidebarGroupId(in: groups)
+        let threads = groups.filter {
             isSidebarProjectExpanded($0, selectedGroupId: selectedGroupId)
         }.flatMap { visibleThreads(in: sidebarThreadList(for: $0).rows) }
         return isSidebarArchiveExpanded ? threads + visibleThreads(in: sidebarThreadFamilies(store.archivedThreads)) : threads
     }
 
-    private func sidebarProjectSection(_ group: AppStore.ProjectGroup) -> some View {
-        let selectedGroupId = selectedSidebarGroupId()
+    private func sidebarProjectSection(_ group: AppStore.ProjectGroup, selectedGroupId: String?) -> some View {
         let isCollapsed = !isSidebarProjectExpanded(group, selectedGroupId: selectedGroupId)
         let attentionCount = sidebarWaitingPermissionCount(in: group.threads)
         let runningCount = sidebarRunningCount(in: group.threads)
@@ -1309,7 +1313,7 @@ struct ContentView: View {
             let previewWidth = min(max(previewPaneWidth ?? defaultPreviewWidth, minPreviewWidth), maxPreviewWidth)
 
             HStack(spacing: 0) {
-                detailView
+                detailView(compactEditor: geometry.size.height < 700)
                     .frame(width: previewedFile == nil ? availableWidth : availableWidth - previewWidth - dividerWidth)
                     .clipped()
                     .overlay(alignment: .topTrailing) {
@@ -1344,7 +1348,7 @@ struct ContentView: View {
     }
 
     @ViewBuilder
-    private var detailView: some View {
+    private func detailView(compactEditor: Bool) -> some View {
         VStack(spacing: 0) {
             if let incoming = store.incomingDraftBanner {
                 HStack(spacing: 10) {
@@ -1489,6 +1493,7 @@ struct ContentView: View {
                         }
                         Divider()
                         conversationView(thread)
+                            .frame(minHeight: 120)
                             .onChange(of: thread.rewindTurnId) {
                                 scrollCoalescer.saved[thread.id] = nil
                             }
@@ -1496,7 +1501,8 @@ struct ContentView: View {
                             Divider()
                             threadAccessBar(thread)
                         } else {
-                            editorView(thread)
+                            editorView(thread, compact: compactEditor)
+                            .layoutPriority(1)
                         }
                     }
                     .onChange(of: visibleReadPosition(for: thread), initial: true) { _, position in
@@ -2269,7 +2275,7 @@ struct ContentView: View {
             }
             Label {
                 Text(message)
-                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
             } icon: {
                 Image(systemName: "exclamationmark.shield.fill")
                     .foregroundStyle(.red)
@@ -2281,7 +2287,7 @@ struct ContentView: View {
         }
     }
 
-    private func editorView(_ thread: ThreadItem) -> some View {
+    private func editorView(_ thread: ThreadItem, compact: Bool) -> some View {
         let isInitialDraft = thread.turns.isEmpty && thread.rewindTurnId == nil
         let canEditCwd = isInitialDraft && thread.forkFrom == nil && !thread.status.isActive && !store.isSending
         let canEditOptions = !thread.status.isActive && !store.isSending
@@ -2294,11 +2300,11 @@ struct ContentView: View {
             catalog: store.modelCatalog
         )
 
-        return VStack(alignment: .leading, spacing: 10) {
+        let controls = VStack(alignment: .leading, spacing: 10) {
             PermissionRequestsView(thread: thread, store: store)
             permissionWarning(permissionMode)
             if let queued = thread.queuedMessages, !queued.isEmpty {
-                QueuedMessagesView(thread: thread, messages: queued, store: store)
+                QueuedMessagesView(thread: thread, messages: queued, store: store, compact: compact)
             }
 
             if isInitialDraft && thread.forkFrom == nil {
@@ -2418,20 +2424,30 @@ struct ContentView: View {
                 }
             }
 
-            HStack(alignment: .top, spacing: 10) {
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 10) {
-                        modelControls
+            let settings = ViewThatFits(in: .horizontal) {
+                HStack(spacing: 10) {
+                    modelControls
+                    tuningControls
+                }
+                VStack(alignment: .leading, spacing: 8) {
+                    modelControls
+                    if !caps.availableEfforts.isEmpty || caps.supportsFast {
                         tuningControls
                     }
-                    VStack(alignment: .leading, spacing: 8) {
-                        modelControls
-                        if !caps.availableEfforts.isEmpty || caps.supportsFast {
-                            tuningControls
-                        }
-                    }
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+
+            HStack(alignment: .top, spacing: 10) {
+                if compact && !isInitialDraft {
+                    DisclosureGroup {
+                        settings
+                    } label: {
+                        Label(UIString.contentModel.text(language), systemImage: "slider.horizontal.3")
+                            .shioriFont(.callout)
+                    }
+                } else {
+                    settings.frame(maxWidth: .infinity, alignment: .leading)
+                }
                 if let tool = store.editorQuotaTool {
                     QuotaSummaryButton(store: store, tool: tool)
                         .id(tool)
@@ -2465,11 +2481,23 @@ struct ContentView: View {
                 }
                 .disabled(!thread.canChangeRewind || store.isSending || store.isSelectingThread)
             }
+        }
+
+        return VStack(alignment: .leading, spacing: 10) {
+            // Keep a single set of controls so expanding a queue row can start scrolling without losing its state.
+            ScrollView {
+                controls
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { editorControlsHeight = $0 }
+            }
+            .frame(maxHeight: editorControlsHeight)
+            .id(thread.id)
 
             PromptComposer(
                 store: store, thread: thread, language: language,
                 activeProvider: activeProvider, lowQuota: lowQuota, permissionMode: permissionMode
             )
+            .fixedSize(horizontal: false, vertical: true)
             .id(thread.rewindTurnId)
             .id(thread.id)
         }
@@ -2487,6 +2515,12 @@ struct ContentView: View {
         if elapsed < 3600 { return String(format: UIString.minutesAgo.text(language), Int64(elapsed / 60)) }
         if elapsed < 86400 { return String(format: UIString.hoursAgo.text(language), Int64(elapsed / 3600)) }
         return String(format: UIString.daysAgo.text(language), Int64(elapsed / 86400))
+    }
+}
+
+extension ThreadItem {
+    func queuedActionTitle(_ language: UILanguage) -> String {
+        (provider == .codex ? UIString.addToRun : .interruptAndSend).text(language)
     }
 }
 
@@ -2535,7 +2569,9 @@ private struct PromptComposer: View {
                             isInitialDraft
                                 ? UIString.enterMessage.text(language)
                                 : (thread.status.isActive
-                                    ? (thread.allowsQueuedSteer ? UIString.queueOrApply.text(language) : UIString.queueFollowUp.text(language))
+                                    ? (thread.allowsQueuedSteer
+                                        ? String(format: UIString.queueWithAction.text(language), thread.queuedActionTitle(language))
+                                        : UIString.queueFollowUp.text(language))
                                     : UIString.enterFollowUp.text(language))
                         )
                             .shioriFont(.body)
@@ -2642,7 +2678,7 @@ private struct PromptComposer: View {
                     }
                     if thread.status == .draft {
                         let saved = store.isSavedDraft(thread.id)
-                        Button(saved ? UIString.draftSaved.text(language) : UIString.saveDraft.text(language)) {
+                        Button(saved ? UIString.draftSaved.text(language) : UIString.keepDraft.text(language)) {
                             store.saveCurrentDraft()
                         }
                         .buttonStyle(.bordered)
@@ -2665,7 +2701,7 @@ private struct PromptComposer: View {
                     .help(
                         thread.status.isActive
                             ? (thread.allowsQueuedSteer
-                                ? UIString.queueSteerHelp.text(language)
+                                ? String(format: UIString.queueSteerHelp.text(language), thread.queuedActionTitle(language))
                                 : UIString.queueHelp.text(language))
                             : UIString.sendHelp.text(language)
                     )
@@ -2718,7 +2754,7 @@ private struct PromptComposer: View {
         }
     }
 
-    private var rewindPrompts: [TurnItem] {
+    private var userPrompts: [TurnItem] {
         thread.turns.filter { SubsessionResult.decode(prompt: $0.prompt, messageID: $0.id) == nil }
     }
 
@@ -2728,13 +2764,13 @@ private struct PromptComposer: View {
             return false
         }
         if key == 53 {
-            if doubleEscape { rewindSelection = rewindPrompts.last?.id }
+            if doubleEscape { rewindSelection = userPrompts.last?.id }
             return true
         }
         guard let selected = rewindSelection else { return false }
         switch key {
         case 125, 126:
-            let prompts = rewindPrompts
+            let prompts = userPrompts
             if let index = prompts.firstIndex(where: { $0.id == selected }) {
                 rewindSelection = prompts[min(max(0, index + (key == 126 ? -1 : 1)), prompts.count - 1)].id
             }
@@ -2749,7 +2785,7 @@ private struct PromptComposer: View {
     }
 
     private func rewindPicker(selected: String) -> some View {
-        let prompts = rewindPrompts
+        let prompts = userPrompts
         return ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 2) {
@@ -2783,7 +2819,7 @@ private struct PromptComposer: View {
     private func recallPrompt(in thread: ThreadItem, older: Bool, cursor: Int) -> Bool {
         let history = promptHistory?.threadID == thread.id ? promptHistory : nil
         guard history != nil || (older && store.draftPrompt.isEmpty) else { return false }
-        let prompts = thread.turns.map(\.prompt).filter {
+        let prompts = userPrompts.map(\.prompt).filter {
             !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         }
         guard !prompts.isEmpty else { return false }
@@ -2887,19 +2923,30 @@ private struct QueuedMessagesView: View {
     let thread: ThreadItem
     let messages: [QueuedMessage]
     let store: AppStore
-
-    init(thread: ThreadItem, messages: [QueuedMessage], store: AppStore) {
-        self.thread = thread
-        self.messages = messages
-        self.store = store
-    }
+    let compact: Bool
+    @State private var showsMessages = false
+    @State private var expandedID: String?
+    @Environment(\.disclosureTestDriver) private var disclosureDriver
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 8) {
-                Label(String(format: UIString.queuedCount.text(language), Int64(messages.count)), systemImage: "clock")
-                    .shioriFont(.caption, weight: .semibold)
-                    .foregroundStyle(.secondary)
+                let count = String(format: UIString.queuedCount.text(language), Int64(messages.count))
+                if compact {
+                    let toggle = { showsMessages.toggle() }
+                    Button(action: toggle) {
+                        Label(count, systemImage: showsMessages ? "chevron.down" : "chevron.right")
+                            .shioriFont(.caption, weight: .semibold)
+                    }
+                    .buttonStyle(.plain)
+                    .onAppear {
+                        disclosureDriver?.register(key: "queue", toggle: toggle, isExpanded: { showsMessages })
+                    }
+                } else {
+                    Label(count, systemImage: "clock")
+                        .shioriFont(.caption, weight: .semibold)
+                        .foregroundStyle(.secondary)
+                }
                 if !thread.status.isActive {
                     Text(UIString.sendingPaused.text(language))
                         .shioriFont(.caption2)
@@ -2919,84 +2966,11 @@ private struct QueuedMessagesView: View {
                 }
             }
 
-            let isSteeringThread = messages.contains { store.steeringMessageIds.contains($0.id) }
-            let list = VStack(alignment: .leading, spacing: 4) {
+            if !compact || showsMessages {
+                let isSteeringThread = messages.contains { store.steeringMessageIds.contains($0.id) }
                 ForEach(Array(messages.enumerated()), id: \.element.id) { index, message in
-                    let isSteeringThis = store.steeringMessageIds.contains(message.id)
-                    HStack(alignment: .top, spacing: 8) {
-                        Text("\(index + 1).")
-                            .shioriFont(.caption, design: .monospaced)
-                            .foregroundStyle(.secondary)
-                            .frame(minWidth: 18, alignment: .trailing)
-
-                        VStack(alignment: .leading, spacing: 2) {
-                            let trimmed = message.prompt.trimmingCharacters(in: .whitespacesAndNewlines)
-                            if !trimmed.isEmpty {
-                                Text(trimmed)
-                                    .shioriFont(.callout)
-                                    .lineLimit(2)
-                                    .truncationMode(.tail)
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                            }
-                            if let attachments = message.attachments, !attachments.isEmpty {
-                                Label(attachments.count == 1 ? UIString.oneAttachment.text(language) : String(format: UIString.attachmentCount.text(language), Int64(attachments.count)), systemImage: "paperclip")
-                                    .shioriFont(.caption2)
-                                    .foregroundStyle(.secondary)
-                            }
-                        }
-
-                        if thread.status.isActive && thread.allowsQueuedSteer {
-                            Button {
-                                store.steerQueuedMessage(message)
-                            } label: {
-                                Label(isSteeringThis ? UIString.applying.text(language) : UIString.applyNow.text(language), systemImage: "bolt.fill")
-                                    .shioriFont(.caption)
-                            }
-                            .buttonStyle(.bordered)
-                            .controlSize(.small)
-                            .disabled(isSteeringThread || thread.provider.isDisabled || store.editorLowQuota == 0)
-                            .help(
-                                thread.provider == .codex
-                                    ? UIString.applyWhileRunning.text(language)
-                                    : UIString.interruptAndApply.text(language)
-                            )
-                        }
-
-                        Button {
-                            store.editQueuedMessage(message)
-                        } label: {
-                            Label(UIString.returnComposer.text(language), systemImage: "arrow.uturn.down")
-                                .labelStyle(.iconOnly)
-                        }
-                        .buttonStyle(.borderless)
-                        .foregroundStyle(.secondary)
-                        .disabled(isSteeringThis)
-                        .help(UIString.returnComposerHelp.text(language))
-
-                        Button {
-                            store.removeQueuedMessage(id: message.id)
-                        } label: {
-                            Label(UIString.removeQueue.text(language), systemImage: "xmark")
-                                .labelStyle(.iconOnly)
-                        }
-                        .buttonStyle(.borderless)
-                        .foregroundStyle(.secondary)
-                        .disabled(isSteeringThis)
-                        .help(UIString.removeQueueHelp.text(language))
-                    }
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 5)
-                    .background(Color(nsColor: .textBackgroundColor).opacity(0.7), in: RoundedRectangle(cornerRadius: 6))
+                    row(message, index: index, isSteeringThread: isSteeringThread)
                 }
-            }
-
-            if messages.count > 3 {
-                ScrollView {
-                    list
-                }
-                .frame(maxHeight: 140)
-            } else {
-                list
             }
         }
         .padding(10)
@@ -3006,6 +2980,99 @@ private struct QueuedMessagesView: View {
                 .strokeBorder(.quaternary)
                 .allowsHitTesting(false)
         }
+    }
+
+    private func row(_ message: QueuedMessage, index: Int, isSteeringThread: Bool) -> some View {
+        let isSteeringThis = store.steeringMessageIds.contains(message.id)
+        let expanded = expandedID == message.id
+        let toggle = { expandedID = expandedID == message.id ? nil : message.id }
+
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .top, spacing: 8) {
+                Button(action: toggle) {
+                    HStack(alignment: .top, spacing: 6) {
+                        Label("\(index + 1).", systemImage: expanded ? "chevron.down" : "chevron.right")
+                            .shioriFont(.caption, design: .monospaced)
+                            .foregroundStyle(.secondary)
+                        if !expanded {
+                            VStack(alignment: .leading, spacing: 2) {
+                                let trimmed = message.prompt.trimmingCharacters(in: .whitespacesAndNewlines)
+                                if !trimmed.isEmpty {
+                                    Text(trimmed)
+                                        .shioriFont(.callout)
+                                        .lineLimit(2)
+                                }
+                                if let attachments = message.attachments, !attachments.isEmpty {
+                                    Label(attachments.count == 1 ? UIString.oneAttachment.text(language) : String(format: UIString.attachmentCount.text(language), Int64(attachments.count)), systemImage: "paperclip")
+                                        .shioriFont(.caption2)
+                                        .foregroundStyle(.secondary)
+                                }
+                            }
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help((expanded ? UIString.collapse : .expand).text(language))
+                .onAppear {
+                    disclosureDriver?.register(key: "queued:\(message.id)", toggle: toggle, isExpanded: { expandedID == message.id })
+                }
+
+                if thread.status.isActive && thread.allowsQueuedSteer {
+                    Button {
+                        store.steerQueuedMessage(message)
+                    } label: {
+                        Label(isSteeringThis ? UIString.applying.text(language) : thread.queuedActionTitle(language), systemImage: "bolt.fill")
+                            .shioriFont(.caption)
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                    .disabled(isSteeringThread || thread.provider.isDisabled || store.editorLowQuota == 0)
+                    .help(
+                        thread.provider == .codex
+                            ? UIString.applyWhileRunning.text(language)
+                            : UIString.interruptAndApply.text(language)
+                    )
+                }
+
+                Button {
+                    store.editQueuedMessage(message)
+                } label: {
+                    Label(UIString.returnComposer.text(language), systemImage: "arrow.uturn.down")
+                        .labelStyle(.iconOnly)
+                }
+                .buttonStyle(.borderless)
+                .foregroundStyle(.secondary)
+                .disabled(isSteeringThis)
+                .help(UIString.returnComposerHelp.text(language))
+
+                Button {
+                    store.removeQueuedMessage(id: message.id)
+                } label: {
+                    Label(UIString.removeQueue.text(language), systemImage: "xmark")
+                        .labelStyle(.iconOnly)
+                }
+                .buttonStyle(.borderless)
+                .foregroundStyle(.secondary)
+                .disabled(isSteeringThis)
+                .help(UIString.removeQueueHelp.text(language))
+            }
+            if expanded {
+                if !message.prompt.isEmpty {
+                    Text(message.prompt)
+                        .shioriFont(.callout)
+                        .textSelection(.enabled)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                if let attachments = message.attachments, !attachments.isEmpty {
+                    PromptAttachmentsView(attachments: attachments)
+                }
+            }
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 5)
+        .background(Color(nsColor: .textBackgroundColor).opacity(0.7), in: RoundedRectangle(cornerRadius: 6))
     }
 }
 
@@ -3054,6 +3121,9 @@ private struct PermissionRequestsView: View {
                 }
                 .disabled(thread.canAnswerPermission == false)
                 .help(thread.canAnswerPermission == false ? UIString.cannotAnswer.text(language) : "")
+                if let candidates = event.commandCandidates, !candidates.isEmpty {
+                    AllowlistButton(candidates: candidates, store: store)
+                }
             }
         }
     }
@@ -4169,7 +4239,7 @@ private struct EventRowView: View {
                             .shioriFont(.caption, weight: .semibold)
                             .accessibilityAddTraits(.isHeader)
                     }
-                    Text(uiLanguage.approvalTitle(event.title ?? UIString.contentPermissionRequest.text(uiLanguage)))
+                    Text(verbatim: uiLanguage.approvalTitle(event.permissionMessage ?? UIString.contentPermissionRequest.text(uiLanguage)))
                         .shioriFont(.callout, weight: .medium)
                         .textSelection(.enabled)
                     ApprovalExplanation(language: uiLanguage, summary: event.approvalSummary, reason: event.approvalReason)
@@ -4215,7 +4285,7 @@ private struct EventRowView: View {
 
     private func permissionButtons(_ options: [PermissionOption], requestId: String, action: @escaping (String, String) -> Void) -> some View {
         ForEach(options) { option in
-            Button(option.name) { action(requestId, option.optionId) }
+            Button(option.approvalLabel(uiLanguage)) { action(requestId, option.optionId) }
                 .buttonStyle(.bordered)
                 .help(option.name)
         }
@@ -4974,12 +5044,12 @@ private struct PermissionPopupCard: View {
 
     let popup: PendingPermissionRequest
     let store: AppStore
-    @State private var showsCommandCandidates = false
     @AppStorage("fontSize") private var fontSize: Double = 13
 
     var body: some View {
-        let approveOption = resolveApprovalOption(in: popup.options)
-        let rejectOption = resolveRejectionOption(in: popup.options)
+        // Broader or untyped choices require opening the session to review the full list.
+        let approveOption = popup.quickApproval
+        let rejectOption = popup.options.first { $0.kind == "reject_once" }
         let isAnswering = store.answeringRequestIds.contains(popup.requestId)
         let contextLabel: String = {
             if let project = popup.projectName, !project.isEmpty {
@@ -5053,7 +5123,7 @@ private struct PermissionPopupCard: View {
             } else {
                 HStack(spacing: 8) {
                     if let approveOption {
-                        Button(UIString.contentApprove.text(uiLanguage)) {
+                        Button(approveOption.approvalLabel(uiLanguage)) {
                             store.answerPermission(
                                 threadId: popup.threadId,
                                 turnId: popup.turnId,
@@ -5079,31 +5149,14 @@ private struct PermissionPopupCard: View {
                         .controlSize(.small)
                         .help(rejectOption.name)
                     }
-                    if approveOption == nil && rejectOption == nil {
-                        ForEach(popup.options.prefix(2)) { option in
-                            Button(option.name) {
-                                store.answerPermission(
-                                    threadId: popup.threadId,
-                                    turnId: popup.turnId,
-                                    requestId: popup.requestId,
-                                    optionId: option.optionId
-                                )
-                            }
-                            .buttonStyle(.bordered)
-                            .controlSize(.small)
+                    if approveOption == nil {
+                        Button(UIString.openAction.text(uiLanguage)) {
+                            store.selectThread(popup.threadId, focusPrompt: false)
                         }
+                        .controlSize(.small)
                     }
                     if !popup.commandCandidates.isEmpty {
-                        Button(UIString.contentAddAllowlist.text(uiLanguage)) { showsCommandCandidates = true }
-                            .buttonStyle(.bordered)
-                            .controlSize(.small)
-                            .popover(isPresented: $showsCommandCandidates) {
-                                PermissionCommandCandidatesView(
-                                    candidates: popup.commandCandidates,
-                                    store: store,
-                                    close: { showsCommandCandidates = false }
-                                )
-                            }
+                        AllowlistButton(candidates: popup.commandCandidates, store: store)
                     }
                     Spacer(minLength: 4)
                     Button(UIString.contentClose.text(uiLanguage)) {
@@ -5155,6 +5208,22 @@ struct PermissionMessageView: NSViewRepresentable {
         view.setAccessibilityLabel(UIString.contentFullApproval.text(uiLanguage))
         view.font = .systemFont(ofSize: pointSize, weight: .medium)
         view.textColor = .labelColor
+    }
+}
+
+private struct AllowlistButton: View {
+    @AppStorage(UILanguage.defaultsKey) private var language = UILanguage.system
+    let candidates: [String]
+    let store: AppStore
+    @State private var presented = false
+
+    var body: some View {
+        Button(UIString.contentAddAllowlist.text(language)) { presented = true }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+            .popover(isPresented: $presented) {
+                PermissionCommandCandidatesView(candidates: candidates, store: store) { presented = false }
+            }
     }
 }
 
@@ -5357,7 +5426,7 @@ private struct QuotaSummaryButton: View {
     @State private var showsDetails = false
 
     var body: some View {
-        let remaining = store.quotaSnapshots[tool]?.rows.compactMap(\.remaining).min()
+        let remaining = store.editorRemainingQuota
         let amount = remaining.map(quotaRemainingPercentText) ?? "—"
 
         Button {
@@ -5691,10 +5760,11 @@ private struct ProjectEditorSheet: View {
                                 panel.directoryURL = URL(fileURLWithPath: cwd)
                             }
                             if panel.runModal() == .OK, let url = panel.url {
-                                cwd = url.path
-                                if name.trimmingCharacters(in: .whitespaces).isEmpty || existing == nil {
+                                if name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                                    || (existing == nil && name == URL(fileURLWithPath: cwd).lastPathComponent) {
                                     name = url.lastPathComponent
                                 }
+                                cwd = url.path
                             }
                         }
                     }

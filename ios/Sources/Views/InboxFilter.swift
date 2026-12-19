@@ -12,6 +12,15 @@ enum InboxSection: String, CaseIterable {
     case running = "Running"
     case recent = "Recent Updates"
 
+    func label(_ language: UILanguage) -> String {
+        guard language.resolved() == .japanese else { return rawValue }
+        return switch self {
+        case .attention: "要確認"
+        case .running: UIString.statusRunning.text(language)
+        case .recent: "最近の更新"
+        }
+    }
+
     init(status: ThreadStatus, errorConfirmed: Bool) {
         switch status {
         case .waitingPermission, .needsPermission: self = .attention
@@ -33,24 +42,11 @@ enum InboxFilter {
         if !projectID.isEmpty, thread.project?.id != projectID {
             return false
         }
-        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return true }
-
-        if trimmed.hasPrefix("#") {
-            let needle = String(trimmed.dropFirst()).trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !needle.isEmpty else { return true }
-            return matchesID(thread, needle: needle)
-        }
-
-        if thread.title.localizedCaseInsensitiveContains(trimmed) { return true }
-        if let projectName = thread.project?.name, projectName.localizedCaseInsensitiveContains(trimmed) { return true }
-        return matchesID(thread, needle: trimmed)
-    }
-
-    private static func matchesID(_ thread: ThreadItem, needle: String) -> Bool {
-        if thread.displayShortId.localizedCaseInsensitiveContains(needle) { return true }
-        if let shortId = thread.shortId, shortId.localizedCaseInsensitiveContains(needle) { return true }
-        return thread.id.localizedCaseInsensitiveContains(needle)
+        let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !term.isEmpty else { return true }
+        if !term.hasPrefix("#") && (thread.displayShortId.localizedCaseInsensitiveContains(term)
+            || thread.id.localizedCaseInsensitiveContains(term)) { return true }
+        return SessionQuery(term).matches(thread)
     }
 
     static func runningSummary(for thread: ThreadItem) -> String? {

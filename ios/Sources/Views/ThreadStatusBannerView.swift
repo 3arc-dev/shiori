@@ -3,39 +3,56 @@ import SwiftUI
 import ShioriShared
 
 enum MobileStatusFormatter {
-    static func formatResetAt(_ raw: String?, timeZone: TimeZone = .current) -> String? {
+    static func formatResetAt(_ raw: String?, timeZone: TimeZone = .current, language: UILanguage = .stored()) -> String? {
         guard let raw, !raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let date = parseISO8601(trimmed) else { return "Resets at: \(trimmed)" }
+        let format = language.resolved() == .japanese ? UIString.resetsAt.text(language) : "Resets at: %@"
+        guard let date = parseISO8601(trimmed) else { return String(format: format, trimmed) }
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.timeZone = timeZone
         formatter.dateFormat = "M/d HH:mm"
-        return "Resets at: \(formatter.string(from: date))"
+        return String(format: format, formatter.string(from: date))
     }
 
-    static func errorGuidance(for kind: ErrorKind) -> String {
-        switch kind {
+    static func errorGuidance(for kind: ErrorKind, language: UILanguage = .stored()) -> String {
+        let japanese = language.resolved() == .japanese
+        return switch kind {
         case .usageLimit:
-            "You've reached the usage limit. Try again after the limit resets."
+            japanese ? "利用上限に達しました。上限がリセットされてから再試行してください。"
+                : "You've reached the usage limit. Try again after the limit resets."
         case .auth:
-            "Authentication failed. Check your sign-in on the Mac."
+            japanese ? "認証に失敗しました。Mac でログイン状態を確認してください。"
+                : "Authentication failed. Check your sign-in on the Mac."
         case .providerError:
-            "The provider returned an error. Try again later."
+            japanese ? "プロバイダーがエラーを返しました。しばらくしてから再試行してください。"
+                : "The provider returned an error. Try again later."
         case .network:
-            "A network error occurred. Check your connection and try again."
+            japanese ? "ネットワークエラーが発生しました。接続を確認して再試行してください。"
+                : "A network error occurred. Check your connection and try again."
         case .sandbox:
-            "Permission restrictions blocked the run. Check the permission settings on your Mac."
+            japanese ? "権限の制限により実行できませんでした。Mac で権限設定を確認してください。"
+                : "Permission restrictions blocked the run. Check the permission settings on your Mac."
         case .canceled:
-            "The run was canceled."
+            japanese ? "実行をキャンセルしました。"
+                : "The run was canceled."
         case .internal:
-            "An internal error occurred. Check the logs on your Mac."
+            japanese ? "内部エラーが発生しました。Mac でログを確認してください。"
+                : "An internal error occurred. Check the logs on your Mac."
         case .unknown:
-            "An error occurred."
+            japanese ? "エラーが発生しました。"
+                : "An error occurred."
         }
     }
 
-    static func crashRecoverySummary(_ recovery: CrashRecoveryInfo) -> (title: String, detail: String) {
+    static func crashRecoverySummary(_ recovery: CrashRecoveryInfo, language: UILanguage = .stored()) -> (title: String, detail: String) {
+        if language.resolved() == .japanese {
+            let progress = "\(recovery.attempts)/\(recovery.maxAttempts)"
+            if recovery.isManualRequired {
+                return ("クラッシュにより中断しました", "自動復旧の上限に達しました（\(progress) 回）。Mac でターンを確認して再開してください。")
+            }
+            return ("クラッシュから復旧中", "中断したターンを確認しています（\(progress) 回目）。")
+        }
         if recovery.isManualRequired {
             return (
                 "Interrupted by a crash",
@@ -80,7 +97,9 @@ struct ThreadStatusBannerView: View {
                     icon: "hand.raised.fill",
                     tint: .orange,
                     title: ThreadStatus.needsPermission.label,
-                    subtitle: "The run ended before permissions were approved. Check permission settings on your Mac.",
+                    subtitle: UILanguage.stored().resolved() == .japanese
+                        ? "承認される前に実行が終了しました。Mac で権限設定を確認してください。"
+                        : "The run ended before permissions were approved. Check permission settings on your Mac.",
                     detail: nil
                 )
             }
@@ -88,13 +107,14 @@ struct ThreadStatusBannerView: View {
             if thread.status == .error || thread.errorKind != nil {
                 let kind = thread.errorKind ?? latestTurn?.errorKind ?? .unknown
                 let resetAt = MobileStatusFormatter.formatResetAt(thread.errorResetAt ?? latestTurn?.errorResetAt)
+                let guidance = MobileStatusFormatter.errorGuidance(for: kind)
                 let rawError = nonEmpty(thread.error) ?? nonEmpty(latestTurn?.error)
                 bannerCard(
                     icon: "exclamationmark.octagon.fill",
                     tint: .red,
                     title: kind.label,
-                    subtitle: resetAt ?? MobileStatusFormatter.errorGuidance(for: kind),
-                    detail: resetAt != nil ? [MobileStatusFormatter.errorGuidance(for: kind), rawError].compactMap { $0 }.joined(separator: "\n") : rawError
+                    subtitle: resetAt ?? guidance,
+                    detail: resetAt != nil ? [guidance, rawError].compactMap { $0 }.joined(separator: "\n") : rawError
                 )
             }
         }

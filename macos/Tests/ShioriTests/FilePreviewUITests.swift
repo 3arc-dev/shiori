@@ -91,6 +91,21 @@ final class FilePreviewUITests: XCTestCase {
         }
     }
 
+    func testAnotherLinkToTheSameFileReadsUpdatedSource() throws {
+        try withFixtures { dir in
+            let file = dir.appendingPathComponent("main.go")
+            try "// first\n// two".write(to: file, atomically: true, encoding: .utf8)
+            let window = host("[First](main.go#L1) [Second](main.go#L2)", in: dir)
+            defer { window.close() }
+            try click("First", in: window)
+            XCTAssertEqual(codeView(in: window)?.string, "// first\n// two")
+            try "// new\n// changed".write(to: file, atomically: true, encoding: .utf8)
+            try click("Second", in: window)
+            XCTAssertEqual(codeView(in: window)?.string, "// new\n// changed")
+            XCTAssertEqual(codeView(in: window)?.highlightedLineRange, 2...2)
+        }
+    }
+
     func testLineLinksRescrollAfterManualScrollAndPreserveCleanURL() throws {
         try withFixtures { dir in
             let file = dir.appendingPathComponent("main.go")

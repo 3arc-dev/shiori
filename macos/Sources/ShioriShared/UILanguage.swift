@@ -333,7 +333,7 @@ public enum UIString: String, CaseIterable, Sendable {
     case defaultValue
     case fastHelp
     case enterMessage
-    case queueOrApply
+    case queueWithAction
     case queueFollowUp
     case enterFollowUp
     case attachImage
@@ -346,7 +346,7 @@ public enum UIString: String, CaseIterable, Sendable {
     case stopFromCLI
     case stopShortcut
     case draftSaved
-    case saveDraft
+    case saveDraft, keepDraft
     case saveDraftHelp
     case sending
     case queue
@@ -362,7 +362,8 @@ public enum UIString: String, CaseIterable, Sendable {
     case sendNext
     case oneAttachment
     case applying
-    case applyNow
+    case addToRun
+    case interruptAndSend
     case applyWhileRunning
     case interruptAndApply
     case returnComposer
@@ -612,7 +613,7 @@ public enum UIString: String, CaseIterable, Sendable {
     case contentDismissPopup
     case contentCurrentlyOpen
     case contentOpenSession
-    case contentApprove
+    case contentApprove, allowThisTurn, allowAlways
     case contentDeny
     case contentAddAllowlist
     case contentClose
@@ -895,7 +896,9 @@ public enum UIString: String, CaseIterable, Sendable {
             case .contentDismissPopup: "このポップアップを閉じる"
             case .contentCurrentlyOpen: "現在開いているセッション"
             case .contentOpenSession: "このセッションを開く"
-            case .contentApprove: "承認"
+            case .contentApprove: "今回のみ許可"
+            case .allowThisTurn: "このターンのみ許可"
+            case .allowAlways: "常に許可"
             case .contentDeny: "拒否"
             case .contentAddAllowlist: "許可リストに追加"
             case .contentClose: "閉じる"
@@ -1216,7 +1219,7 @@ public enum UIString: String, CaseIterable, Sendable {
             case .defaultValue: "デフォルト"
             case .fastHelp: "Codex の Fast モードを有効にする（service_tier=fast）"
             case .enterMessage: "メッセージを入力…"
-            case .queueOrApply: "追加の指示をキューに入れるか、今すぐ適用…"
+            case .queueWithAction: "キューに入れた後で「%@」を選べます…"
             case .queueFollowUp: "追加の指示をキューに入れる…"
             case .enterFollowUp: "追加の指示を入力…"
             case .attachImage: "画像を添付"
@@ -1228,13 +1231,14 @@ public enum UIString: String, CaseIterable, Sendable {
             case .stop: "停止"
             case .stopFromCLI: "開始元の CLI からこの実行を停止してください"
             case .stopShortcut: "実行を停止（⌘.）"
-            case .draftSaved: "下書きを保存しました"
+            case .draftSaved: "保持中"
             case .saveDraft: "下書きを保存"
+            case .keepDraft: "下書きを保持"
             case .saveDraftHelp: "この下書きをサイドバーに残します。別のセッションを始めるには「新しい下書き」（⌘N）を使ってください。"
             case .sending: "送信中…"
             case .queue: "キューに入れる"
             case .send: "送信"
-            case .queueSteerHelp: "Enter でキューに入れると、実行終了時に自動送信されます。早く送信するにはキューの「今すぐ適用」を選択してください。改行は Shift+Enter を押してください。"
+            case .queueSteerHelp: "Enter でキューに入れると、実行終了時に自動送信されます。早く送信するにはキューの「%@」を選択してください。改行は Shift+Enter を押してください。"
             case .queueHelp: "Enter でキューに入れると、実行終了時に自動送信されます。改行は Shift+Enter を押してください。"
             case .sendHelp: "Enter で送信、Shift+Enter で改行します。"
             case .history: "↑↓ 履歴"
@@ -1245,8 +1249,9 @@ public enum UIString: String, CaseIterable, Sendable {
             case .sendNext: "次を送信"
             case .oneAttachment: "添付ファイル 1 件"
             case .applying: "適用中…"
-            case .applyNow: "今すぐ適用"
-            case .applyWhileRunning: "現在の実行を続けながら、この指示を今すぐ適用"
+            case .addToRun: "実行中に追加"
+            case .interruptAndSend: "中断して送信"
+            case .applyWhileRunning: "現在の実行を続けながら、この指示を追加"
             case .interruptAndApply: "現在の実行を中断し、この指示を今すぐ送信"
             case .returnComposer: "入力欄に戻す"
             case .returnComposerHelp: "編集するために入力欄に戻す"
@@ -1676,7 +1681,9 @@ public enum UIString: String, CaseIterable, Sendable {
             case .contentDismissPopup: "Dismiss this pop-up"
             case .contentCurrentlyOpen: "Currently open session"
             case .contentOpenSession: "Open this session"
-            case .contentApprove: "Approve"
+            case .contentApprove: "Allow once"
+            case .allowThisTurn: "Allow for this turn"
+            case .allowAlways: "Always allow"
             case .contentDeny: "Deny"
             case .contentAddAllowlist: "Add to Allowlist"
             case .contentClose: "Close"
@@ -1997,7 +2004,7 @@ public enum UIString: String, CaseIterable, Sendable {
             case .defaultValue: "Default"
             case .fastHelp: "Enable Fast mode for Codex (service_tier=fast)"
             case .enterMessage: "Enter a message…"
-            case .queueOrApply: "Queue a follow-up or apply it now…"
+            case .queueWithAction: "Queue a follow-up, then choose “%@” to send it now…"
             case .queueFollowUp: "Queue a follow-up…"
             case .enterFollowUp: "Enter a follow-up instruction…"
             case .attachImage: "Attach Image"
@@ -2009,13 +2016,14 @@ public enum UIString: String, CaseIterable, Sendable {
             case .stop: "Stop"
             case .stopFromCLI: "Stop this run from the CLI that started it"
             case .stopShortcut: "Stop the run (⌘.)"
-            case .draftSaved: "Draft Saved"
+            case .draftSaved: "Draft Kept"
             case .saveDraft: "Save Draft"
+            case .keepDraft: "Keep Draft"
             case .saveDraftHelp: "Keep this draft in the sidebar. Use New Draft (⌘N) to start another session."
             case .sending: "Sending…"
             case .queue: "Queue"
             case .send: "Send"
-            case .queueSteerHelp: "Press Enter to queue for automatic delivery when the run finishes. Choose Apply Now in the queue to send sooner. Press Shift+Enter for a new line."
+            case .queueSteerHelp: "Press Enter to queue for automatic delivery when the run finishes. Choose “%@” in the queue to send sooner. Press Shift+Enter for a new line."
             case .queueHelp: "Press Enter to queue for automatic delivery when the run finishes. Press Shift+Enter for a new line."
             case .sendHelp: "Press Enter to send or Shift+Enter for a new line."
             case .history: "↑↓ History"
@@ -2026,8 +2034,9 @@ public enum UIString: String, CaseIterable, Sendable {
             case .sendNext: "Send Next"
             case .oneAttachment: "1 attachment"
             case .applying: "Applying…"
-            case .applyNow: "Apply Now"
-            case .applyWhileRunning: "Apply this instruction now while the current run continues"
+            case .addToRun: "Add to Current Run"
+            case .interruptAndSend: "Interrupt and Send"
+            case .applyWhileRunning: "Add this instruction without interrupting the current run"
             case .interruptAndApply: "Interrupt the current run and send this instruction now"
             case .returnComposer: "Return to Composer"
             case .returnComposerHelp: "Return to the composer to edit"

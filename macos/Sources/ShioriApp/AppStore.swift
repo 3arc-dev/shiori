@@ -178,7 +178,13 @@ struct ThreadReadPosition: Equatable {
 final class AppStore {
     var threads: [ThreadItem] = []
     var selectedThreadId: String?
-    var selectedThread: ThreadItem?
+    var selectedThread: ThreadItem? {
+        didSet {
+            if oldValue?.id == selectedThread?.id, oldValue?.status.isActive == true {
+                saveActiveDraftIfReady()
+            }
+        }
+    }
     private(set) var isSelectingThread = false
     private var selectionGeneration = 0
     private var selectionSave: Task<Bool, Never>?
@@ -209,7 +215,11 @@ final class AppStore {
         case .checkSaved(let error): String(format: UIString.storeCheckDraftSaved.text(language), error)
         }
     }
-    var isSending: Bool = false
+    var isSending: Bool = false {
+        didSet {
+            if !isSending { saveActiveDraftIfReady() }
+        }
+    }
     var isSyncingEditor: Bool = false
     var focusPromptTrigger: Int = 0
     var providerPickerRevision: Int = 0
@@ -283,14 +293,14 @@ final class AppStore {
     private var listPollingTask: Task<Void, Never>?
     private var detailPollingTask: Task<Void, Never>?
     private var saveTask: Task<Void, Never>?
-    private var inFlightSave: Task<(thread: ThreadItem, revision: Int), Error>?
+    private var inFlightSave: (request: Task<ThreadItem, Error>, completion: Task<(thread: ThreadItem, revision: Int), Error>)?
     private var explicitDraftSave: Task<Bool, Never>?
     private var savedDraftIDs: Set<String>
     private var isCreatingDraft = false
     private var sendingTask: Task<Void, Never>?
     private var saveGeneration: Int = 0
     private var pendingSave: (id: String, draft: DraftPayload, cwd: String?, generation: UInt64, thread: ThreadItem)?
-    private var activeDraftEdits: [String: (prompt: String, attachments: [PromptAttachment])] = [:]
+    private var activeDraftEdits: [String: (draft: DraftPayload, generation: UInt64)] = [:]
     private var conflictedDraftEdits: [String: (prompt: String, attachments: [PromptAttachment], generation: UInt64)] = [:]
     private var loadedEditorThreadId: String?
     private var loadedEditorTurnCount: Int = -1
@@ -305,9 +315,13 @@ final class AppStore {
     private static let readTurnCountsDefaultsKey = "shiori.readTurnCounts.v1"
 
     var visiblePermissionPopups: [PendingPermissionRequest] {
-        ShioriCore.visiblePermissionPopups(
+        let inline = selectedThread.flatMap { thread in
+            thread.id == selectedThreadId && detailError == nil ? thread : nil
+        }
+        let displayed = inline.map { extractPendingPermissionRequests(from: $0).map(\.id) } ?? []
+        return ShioriCore.visiblePermissionPopups(
             from: pendingPermissionPopups,
-            dismissedKeys: dismissedPermissionPopupIds
+            dismissedKeys: dismissedPermissionPopupIds.union(displayed)
         )
     }
 
@@ -560,7 +574,7 @@ final class AppStore {
     var groupedThreads: [ProjectGroup] {
         let query = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         let activeThreads = threads.filter { !$0.isArchived }
-        let families = sidebarThreadFamilies(activeThreads, query: query)
+        let families = sidebarThreadFamilies(activeThreads, query: query, projects: projects)
 
         var map: [String: [SidebarThreadFamily]] = [:]
         var rawCwdByNorm: [String: String] = [:]
@@ -625,7 +639,7 @@ final class AppStore {
     var archivedThreads: [ThreadItem] {
         let query = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         let archived = threads.filter(\.isArchived)
-        return sidebarThreadFamilies(archived, query: query).flatMap(\.allThreads)
+        return sidebarThreadFamilies(archived, query: query, projects: projects).flatMap(\.allThreads)
     }
 
     func handleOpenURL(_ url: URL) {
@@ -730,11 +744,16 @@ final class AppStore {
         }
         let pending = pendingSave
         pendingSave = nil
-        if let pending {
+        let request = inFlightSave?.request
+        if pending != nil || request != nil {
             // Allow a single one-second synchronous wait to save the unsent draft and close the connection.
             let sema = DispatchSemaphore(value: 0)
             Task.detached {
-                _ = try? await currentAPI.saveDraft(id: pending.id, draft: pending.draft, cwd: pending.cwd, expectedDraftGeneration: wasDaemon ? pending.generation : nil, fallback: pending.thread)
+                let saved = try? await request?.value
+                if let pending {
+                    let generation = saved?.id == pending.id ? saved?.draftGeneration ?? pending.generation : pending.generation
+                    _ = try? await currentAPI.saveDraft(id: pending.id, draft: pending.draft, cwd: pending.cwd, expectedDraftGeneration: wasDaemon ? generation : nil, fallback: pending.thread)
+                }
                 await currentAPI.close()
                 sema.signal()
             }
@@ -817,6 +836,16 @@ final class AppStore {
 
             if selectedChangedStatus || selectedDraftChanged, let id = selectedThreadId {
                 await refreshSelectedDetail(id: id)
+            }
+
+            // A run can finish while its editor is no longer selected.
+            if !activeDraftEdits.isEmpty {
+                for item in latest where item.id != selectedThreadId && !item.status.isActive && !item.readOnly && !item.isArchived {
+                    guard !isSelectingThread, !isSending, pendingSave == nil, inFlightSave == nil else { break }
+                    guard let edit = activeDraftEdits[item.id], conflictedDraftEdits[item.id] == nil else { continue }
+                    pendingSave = (item.id, edit.draft, nil, edit.generation, item)
+                    await flushPendingSave()
+                }
             }
 
             syncPendingPermissionPopups(from: latest)
@@ -1123,9 +1152,7 @@ final class AppStore {
                 }
                 self.syncEditor(from: thread)
                 self.applyLastModelSettingsIfEmptyDraft(thread)
-                if !thread.status.isActive && self.activeDraftEdits[thread.id] != nil && self.conflictedDraftEdits[thread.id] == nil && self.pendingSave?.id != thread.id {
-                    self.scheduleDraftSave()
-                }
+                self.saveActiveDraftIfReady()
                 if focusPrompt && !thread.readOnly && !thread.isArchived {
                     self.focusPromptTrigger += 1
                 }
@@ -1248,17 +1275,17 @@ final class AppStore {
         }
     }
 
-    func createNewDraft(project: ProjectItem? = nil, inCwd: String? = nil, reuseExisting: Bool = true) {
+    func createNewDraft(project: ProjectItem? = nil, inCwd: String? = nil) {
         guard !isCreatingDraft else { return }
         isCreatingDraft = true
         Task {
             defer { isCreatingDraft = false }
             if let explicitDraftSave, !(await explicitDraftSave.value) { return }
-            await createOrReuseDraft(project: project, inCwd: inCwd, reuseExisting: reuseExisting)
+            await createOrReuseDraft(project: project, inCwd: inCwd)
         }
     }
 
-    private func createOrReuseDraft(project: ProjectItem?, inCwd: String?, reuseExisting: Bool) async {
+    private func createOrReuseDraft(project: ProjectItem?, inCwd: String?) async {
         guard let api else { return }
         let targetNorm = normalizeDirectoryPath(inCwd ?? project?.cwd ?? selectedThread?.cwd ?? "")
         let effectiveProject = project ?? projects.first(where: { normalizeDirectoryPath($0.cwd) == targetNorm })
@@ -1271,13 +1298,12 @@ final class AppStore {
             providers: sessionProviders
         )
 
-        let candidates = threads.filter { !isSavedDraft($0.id) }
-        let target = normalizeDirectoryPath(defaultCwd)
-        let latest = candidates.first { !$0.isArchived && $0.normalizedCwd == target }
-        let reusable = latest.flatMap { $0.status == .draft && !$0.readOnly ? $0 : nil }
-            ?? findReusableEmptyDraft(in: candidates, cwd: defaultCwd)
-        if reuseExisting, let reusable {
-            if reusable.isEmptyDraft, lastModelSettings != nil || !sessionProviders.contains(reusable.provider) {
+        let candidates = threads.filter {
+            !isSavedDraft($0.id) && ($0.id != selectedThreadId || !hasDraftContent)
+                && activeDraftEdits[$0.id] == nil && conflictedDraftEdits[$0.id] == nil
+        }
+        if let reusable = findReusableEmptyDraft(in: candidates, cwd: defaultCwd) {
+            if lastModelSettings != nil || !sessionProviders.contains(reusable.provider) {
                 let desiredDraft = DraftPayload(
                     prompt: "",
                     provider: resolved.provider,
@@ -1718,6 +1744,15 @@ final class AppStore {
     }
 
     func lowQuota(for provider: ProviderKind, model: String?, now: Date = .now) -> Double? {
+        guard let remaining = remainingQuota(for: provider, model: model, now: now), remaining <= 10 else { return nil }
+        return remaining
+    }
+
+    var editorRemainingQuota: Double? {
+        remainingQuota(for: activeEditorProvider, model: editorQuotaModel)
+    }
+
+    func remainingQuota(for provider: ProviderKind, model: String?, now: Date = .now) -> Double? {
         guard let tool = quotaTool(for: provider, model: model) else { return nil }
         let modelID = model?.lowercased() ?? ""
         var windowPrefix = ""
@@ -1733,7 +1768,7 @@ final class AppStore {
         return quotaSnapshots[tool]?.rows.compactMap { row -> Double? in
             guard (windowPrefix.isEmpty || row.window.hasPrefix(windowPrefix)),
                   row.note != "disabled", row.note?.hasPrefix("stale,") != true,
-                  let remaining = row.remaining, (0...10).contains(remaining) else { return nil }
+                  let remaining = row.remaining, (0...100).contains(remaining) else { return nil }
             if let reset = row.reset {
                 guard let date = parseISO8601Date(reset), date > now else { return nil }
             }
@@ -1894,16 +1929,20 @@ final class AppStore {
         var saved: (thread: ThreadItem, revision: Int)?
         // A request already sent can commit even if its Swift task is cancelled.
         while let inFlightSave {
-            saved = try await inFlightSave.value
+            saved = try await inFlightSave.completion.value
         }
         guard let pending = pendingSave, let api else { return saved }
         let generation = saveGeneration
         let usesDraftGeneration = daemonConnected
         pendingSave = nil
+        // Shutdown blocks the main actor, so the RPC must be able to finish independently.
+        let request = Task.detached {
+            try await api.saveDraft(id: pending.id, draft: pending.draft, cwd: pending.cwd, expectedDraftGeneration: usesDraftGeneration ? pending.generation : nil, fallback: pending.thread)
+        }
         let task = Task {
             defer { self.inFlightSave = nil }
             do {
-                let updated = try await api.saveDraft(id: pending.id, draft: pending.draft, cwd: pending.cwd, expectedDraftGeneration: usesDraftGeneration ? pending.generation : nil, fallback: pending.thread)
+                let updated = try await request.value
                 if pendingSave?.id == pending.id, pendingSave?.generation == pending.generation,
                    let savedGeneration = updated.draftGeneration {
                     pendingSave?.generation = savedGeneration
@@ -1920,7 +1959,9 @@ final class AppStore {
                 if let index = threads.firstIndex(where: { $0.id == updated.id }) {
                     threads[index] = updated
                 }
-                if selectedThreadId == pending.id {
+                if selectedThreadId != pending.id {
+                    activeDraftEdits[pending.id] = nil
+                } else {
                     selectedThread = updated
                     if generation == saveGeneration {
                         activeDraftEdits[pending.id] = nil
@@ -1929,7 +1970,9 @@ final class AppStore {
                 }
                 return (thread: updated, revision: generation)
             } catch {
-                if selectedThreadId == pending.id, generation == saveGeneration, pendingSave == nil {
+                if selectedThreadId != pending.id {
+                    conflictedDraftEdits[pending.id] = (pending.draft.prompt, pending.draft.attachments ?? [], pending.generation)
+                } else if generation == saveGeneration, pendingSave == nil {
                     if !usesDraftGeneration { pendingSave = pending }
                     else { conflictedDraftEdits[pending.id] = (draftPrompt, draftAttachments, pending.generation) }
                     saveState = .checkSaved(error.localizedDescription)
@@ -1937,26 +1980,34 @@ final class AppStore {
                 throw error
             }
         }
-        inFlightSave = task
+        inFlightSave = (request, task)
         return try await task.value
+    }
+
+    private func saveActiveDraftIfReady() {
+        guard let thread = selectedThread, !thread.status.isActive, activeDraftEdits[thread.id] != nil,
+              conflictedDraftEdits[thread.id] == nil, pendingSave == nil else { return }
+        scheduleDraftSave()
     }
 
     func scheduleDraftSave(immediate: Bool = false) {
         guard !isSyncingEditor, !isSending, let thread = selectedThread, thread.id == selectedThreadId,
               !thread.readOnly, !thread.isArchived else { return }
+        saveState = .unsaved
+        let payload = currentDraftPayload(for: thread)
+        let generation = (daemonConnected ? loadedEditorDraftGeneration : thread.draftGeneration) ?? 0
         if thread.status.isActive {
-            activeDraftEdits[thread.id] = (draftPrompt, draftAttachments)
+            conflictedDraftEdits[thread.id] = nil
+            activeDraftEdits[thread.id] = (payload, generation)
             return
         }
-        saveState = .unsaved
         saveTask?.cancel()
         saveGeneration += 1
         let threadId = thread.id
         let editable = thread.turns.isEmpty && thread.rewindTurnId == nil
-        let payload = currentDraftPayload(for: thread)
         let cwdTrimmed = editable ? draftCwd.trimmingCharacters(in: .whitespacesAndNewlines) : nil
         let cwdToSend = (cwdTrimmed?.isEmpty == false) ? cwdTrimmed : nil
-        pendingSave = (id: threadId, draft: payload, cwd: cwdToSend, generation: (daemonConnected ? loadedEditorDraftGeneration : thread.draftGeneration) ?? 0, thread: thread)
+        pendingSave = (id: threadId, draft: payload, cwd: cwdToSend, generation: generation, thread: thread)
 
         saveTask = Task {
             if !immediate {
@@ -2123,32 +2174,50 @@ final class AppStore {
         guard let api, let thread = selectedThread, selectedThreadId == thread.id,
               !thread.readOnly, !thread.isArchived else { return }
         let threadId = thread.id
+        let original = currentDraftPayload(for: thread)
+        let generation = loadedEditorDraftGeneration ?? 0
         Task {
+            let updated: ThreadItem?
             do {
-                let updated = try await api.dequeueMessage(id: threadId, messageId: message.id)
-                guard self.selectedThreadId == threadId else {
-                    await self.refreshList()
-                    return
-                }
-                self.selectedThread = updated
-                self.isSyncingEditor = true
-                if self.draftPrompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    self.draftPrompt = message.prompt
-                } else if !message.prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    self.draftPrompt = message.prompt + "\n\n" + self.draftPrompt
-                }
-                if let queuedAttachments = message.attachments, !queuedAttachments.isEmpty {
-                    self.draftAttachments.insert(contentsOf: queuedAttachments, at: 0)
-                }
-                self.isSyncingEditor = false
-                if !updated.status.isActive {
-                    self.scheduleDraftSave()
+                updated = try await api.dequeueMessage(id: threadId, messageId: message.id)
+            } catch {
+                // Dequeue may have committed before the follow-up detail request failed.
+                self.alertMessage = error.localizedDescription
+                updated = try? await api.getThread(id: threadId)
+                if updated?.queuedMessages?.contains(where: { $0.id == message.id }) == true { return }
+            }
+            let selected = self.selectedThreadId == threadId && self.selectedThread?.id == threadId
+            let edit = self.activeDraftEdits[threadId]
+            let conflict = self.conflictedDraftEdits[threadId]
+            var draft = selected ? self.currentDraftPayload(for: thread) : edit?.draft ?? updated?.draft ?? original
+            if !selected, let conflict {
+                draft.prompt = conflict.prompt
+                draft.attachments = conflict.attachments
+            }
+            if draft.prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                draft.prompt = message.prompt
+            } else if !message.prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                draft.prompt = message.prompt + "\n\n" + draft.prompt
+            }
+            let attachments = (message.attachments ?? []) + (draft.attachments ?? [])
+            draft.attachments = attachments.isEmpty ? nil : attachments
+            if updated == nil || conflict != nil {
+                // Keep unconfirmed input local until the user edits or sends it.
+                self.conflictedDraftEdits[threadId] = (draft.prompt, attachments, conflict?.generation ?? generation)
+            } else if !selected {
+                self.activeDraftEdits[threadId] = (draft, edit?.generation ?? generation)
+            }
+            if selected {
+                self.draftPrompt = draft.prompt
+                self.draftAttachments = attachments
+                self.saveState = .unsaved
+                if let updated {
+                    self.selectedThread = updated
+                    if conflict == nil { self.scheduleDraftSave() }
                 }
                 self.focusPromptTrigger += 1
-                await self.refreshList()
-            } catch {
-                self.alertMessage = error.localizedDescription
             }
+            await self.refreshList()
         }
     }
 
@@ -2729,8 +2798,9 @@ final class AppStore {
         )
         let conflict = conflictedDraftEdits[thread.id]
         let activeEdits = activeDraftEdits[thread.id]
-        draftPrompt = conflict?.prompt ?? activeEdits?.prompt ?? draft.prompt
-        draftAttachments = conflict?.attachments ?? activeEdits?.attachments ?? draft.attachments ?? []
+        let content = activeEdits?.draft ?? draft
+        draftPrompt = conflict?.prompt ?? content.prompt
+        draftAttachments = conflict?.attachments ?? content.attachments ?? []
         draftProvider = draft.provider
         let options = modelCatalog.options(for: draft.provider)
         let parts = draft.provider.embedsEffortInModel
@@ -2742,10 +2812,10 @@ final class AppStore {
         draftEffort = restoredEffort(parts.effort, caps: caps, useDefault: thread.turns.isEmpty && !hasVariantID)
         draftFast = draft.provider == .codex ? (draft.fast ?? thread.fast ?? false) : false
         draftCwd = thread.cwd
-        saveState = .saved
+        saveState = conflict == nil && activeEdits == nil ? .saved : .unsaved
         loadedEditorThreadId = thread.id
         loadedEditorTurnCount = thread.turns.count
-        loadedEditorDraftGeneration = conflict?.generation ?? thread.draftGeneration
+        loadedEditorDraftGeneration = conflict?.generation ?? activeEdits?.generation ?? thread.draftGeneration
         let skillProvider = activeEditorProvider
         loadSkills(provider: skillProvider, cwd: thread.cwd, additionalDirs: thread.additionalDirs ?? [])
     }

@@ -158,19 +158,42 @@ public struct SidebarThreadFamily: Identifiable, Equatable, Sendable {
     public var allThreads: [ThreadItem] { [thread] + children }
 }
 
+public struct SessionQuery {
+    private let idPrefix: String?
+    private let terms: [String]
+    private let projectNames: [String: String]
+
+    public init(_ query: String, projects: [ProjectItem] = []) {
+        let text = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        idPrefix = text.hasPrefix("#") ? text.dropFirst().trimmingCharacters(in: .whitespaces).lowercased() : nil
+        terms = text.split(whereSeparator: \.isWhitespace).map(String.init)
+        projectNames = Dictionary(
+            projects.map { (normalizeDirectoryPath($0.cwd), $0.name) }, uniquingKeysWith: { first, _ in first }
+        )
+    }
+
+    public func projectName(for thread: ThreadItem) -> String {
+        projectNames[thread.normalizedCwd] ?? thread.project?.name ?? URL(fileURLWithPath: thread.cwd).lastPathComponent
+    }
+
+    public func matches(_ thread: ThreadItem) -> Bool {
+        if let idPrefix {
+            return !idPrefix.isEmpty && (thread.id.lowercased().hasPrefix(idPrefix)
+                || thread.displayShortId.lowercased().hasPrefix(idPrefix))
+        }
+        guard !terms.isEmpty else { return true }
+        let fields = [thread.title, projectName(for: thread), thread.provider.rawValue, thread.provider.displayName, thread.cwd]
+        return terms.allSatisfy { term in fields.contains { $0.localizedCaseInsensitiveContains(term) } }
+    }
+}
+
 /// Build within one list (active or archived), so a child with an absent parent stays reachable.
-public func sidebarThreadFamilies(_ threads: [ThreadItem], query: String = "") -> [SidebarThreadFamily] {
+public func sidebarThreadFamilies(_ threads: [ThreadItem], query: String = "", projects: [ProjectItem] = []) -> [SidebarThreadFamily] {
     let ids = Set(threads.map(\.id))
     let childrenByParent = Dictionary(grouping: threads.filter {
         $0.sidebarParentId != nil && $0.sidebarParentId != $0.id
     }, by: { $0.sidebarParentId! })
-    let query = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-    func matches(_ thread: ThreadItem) -> Bool {
-        query.isEmpty || thread.title.lowercased().contains(query)
-            || thread.provider.rawValue.contains(query)
-            || thread.provider.displayName.lowercased().contains(query)
-            || thread.cwd.lowercased().contains(query)
-    }
+    let matches = SessionQuery(query, projects: query.isEmpty ? [] : projects).matches
     return threads.compactMap { thread in
         if let parentId = thread.sidebarParentId, parentId != thread.id, ids.contains(parentId) { return nil }
         var depths: [String: Int] = [:]
@@ -187,8 +210,9 @@ public func sidebarThreadFamilies(_ threads: [ThreadItem], query: String = "") -
                 return [child] + nested
             }
         }
-        let visibleChildren = descendants(of: thread, depth: 1, showAll: matches(thread))
-        guard matches(thread) || !visibleChildren.isEmpty else { return nil }
+        let matched = matches(thread)
+        let visibleChildren = descendants(of: thread, depth: 1, showAll: matched)
+        guard matched || !visibleChildren.isEmpty else { return nil }
         return SidebarThreadFamily(thread: thread, children: visibleChildren, depths: depths)
     }
 }
