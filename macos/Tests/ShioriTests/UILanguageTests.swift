@@ -41,6 +41,15 @@ final class UILanguageTests: XCTestCase {
         XCTAssertTrue(UILanguage.japanese.approvalMessage(push).contains("オープン中の PR"))
         let scope = "Only a single explicit push from the current branch to the same non-default branch on the registered origin is eligible."
         XCTAssertTrue(UILanguage.japanese.approvalMessage(scope).contains("同名ブランチ"))
+        for message in [
+            "The Codex approval request contains unsupported metadata.",
+            "The command targets an unverified Codex environment.",
+            "The command directory is outside the session's approved worktrees.",
+            "Codex replaced a command while its approval was under review."
+        ] {
+            XCTAssertNotEqual(UILanguage.japanese.approvalMessage(message), message)
+            XCTAssertEqual(UILanguage.english.approvalMessage(message), message)
+        }
         let secret = "A potential secret was detected. Manual approval is required."
         XCTAssertEqual(UILanguage.english.approvalMessage(secret), secret)
         XCTAssertEqual(UILanguage.japanese.approvalMessage(secret), "秘密情報の可能性がある文字列を検出しました。手動承認が必要です。")

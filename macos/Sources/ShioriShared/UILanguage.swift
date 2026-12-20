@@ -91,6 +91,14 @@ public enum UILanguage: String, CaseIterable, Sendable {
             return "手動確認"
         case "excluded":
             return "除外条件に一致しました。"
+        case "The Codex approval request contains unsupported metadata.":
+            return "Codex の承認リクエストに未対応の項目または不正な値が含まれています。"
+        case "The command targets an unverified Codex environment.":
+            return "Codex の実行環境がローカルであることを確認できませんでした。"
+        case "The command directory is outside the session's approved worktrees.":
+            return "コマンドの作業ディレクトリが、このセッションで許可された worktree と一致しません。"
+        case "Codex replaced a command while its approval was under review.":
+            return "自動判定中に Codex がコマンドの承認リクエストを差し替えました。"
         case "This request cannot be safely associated with a single shell approval.":
             return "承認対象のシェルコマンドを1件に特定できないため、手動で確認してください。"
         case "The working directory or additional directories do not match a registered project.":

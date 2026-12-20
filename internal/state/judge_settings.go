@@ -1,9 +1,13 @@
 package state
 
 import (
+	"context"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strings"
+	"time"
 
 	"github.com/3arc-dev/shiori/internal/domain"
 )
@@ -68,4 +72,40 @@ func ResolveJudgeProject(projects []domain.Project, cwd string, additional []str
 		}
 	}
 	return roots[dir][0], nil
+}
+
+// IsLinkedWorktree checks both sides of Git's worktree registration. A matching
+// remote, a nested directory or a .git file pointing at another checkout is insufficient.
+func IsLinkedWorktree(root, dir string) bool {
+	if !filepath.IsAbs(root) || !filepath.IsAbs(dir) {
+		return false
+	}
+	info, err := os.Lstat(filepath.Join(dir, ".git"))
+	if err != nil || !info.Mode().IsRegular() {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	common := gitCommonDir(root)
+	if common == "" {
+		return false
+	}
+	out, err := exec.CommandContext(ctx, "git", "-C", dir, "rev-parse", "--absolute-git-dir").Output()
+	if err != nil {
+		return false
+	}
+	admin, err := filepath.EvalSymlinks(strings.TrimSuffix(string(out), "\n"))
+	if err != nil || filepath.Dir(admin) != filepath.Join(common, "worktrees") {
+		return false
+	}
+	backlink, err := os.ReadFile(filepath.Join(admin, "gitdir"))
+	if err != nil {
+		return false
+	}
+	path := strings.TrimSuffix(string(backlink), "\n")
+	if !filepath.IsAbs(path) {
+		path = filepath.Join(admin, path)
+	}
+	target, err := filepath.EvalSymlinks(path)
+	return err == nil && target == filepath.Join(dir, ".git") && gitCommonDir(dir) == common
 }

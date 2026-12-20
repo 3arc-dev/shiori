@@ -521,3 +521,129 @@ func TestPushLocalRejectionsSkipGitHub(t *testing.T) {
 		t.Fatal("queried GitHub for a locally rejected push")
 	}
 }
+
+// Local app-server request captured with Codex 0.177.1 and synthetic IDs.
+func codexLocalRequest(t *testing.T, cwd string) acpMessage {
+	t.Helper()
+	var m acpMessage
+	if err := json.Unmarshal([]byte(`{"method":"item/commandExecution/requestApproval","id":9,"params":{
+		"kind":"command","threadId":"session","turnId":"turn","itemId":"c1","startedAtMs":1797736479211,
+		"environmentId":"local","command":"/bin/zsh -lc 'git status --short'","reason":"Allow test?",
+		"commandActions":[{"type":"unknown","command":"git status --short"}],
+		"proposedExecpolicyAmendment":["git","status","--short"],
+		"availableDecisions":["accept",{"acceptWithExecpolicyAmendment":{"execpolicy_amendment":["git","status","--short"]}},"cancel"]
+	}}`), &m); err != nil {
+		t.Fatal(err)
+	}
+	m.Params["cwd"] = cwd
+	return m
+}
+
+func TestCodexLocalApproval(t *testing.T) {
+	for _, mode := range []string{"rule", "model", "worktree", "linkedModel", "moved", "registered", "mislinked", "foreign", "unknown", "remote", "timestamp", "excluded"} {
+		t.Run(mode, func(t *testing.T) {
+			f, owner, _ := approvalIntegrationFixture(t)
+			owner.lifecycle.audit = owner.lifecycle.saveAudit
+			cwd := owner.started.Run.Cwd
+			s := state.DefaultJudgeSettings()
+			s.Enabled, s.Preset, s.Provider, s.ConsentProvider, s.Model = true, "session", "codex", "codex", "gpt-6-luna"
+			cfg := map[string]any{"judge": s}
+			if mode != "model" && mode != "linkedModel" && mode != "moved" {
+				cfg["patterns"] = []string{"shell git status --short"}
+			}
+			bin := filepath.Join(t.TempDir(), "codex")
+			if err := os.WriteFile(bin, []byte(`#!/bin/sh
+cat >/dev/null
+echo '{"decision":"allow","summary":"Check status.","reason":"inspection","confidence":1}'
+`), 0700); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("SHIORI_CODEX_BIN", bin)
+			m := codexLocalRequest(t, cwd)
+			want := mode
+			reason := ""
+			switch mode {
+			case "worktree", "linkedModel", "moved", "registered", "mislinked", "foreign", "excluded":
+				git := initApprovalBranch(t, cwd)
+				dir := filepath.Join(t.TempDir(), "linked")
+				if mode == "foreign" {
+					git("clone", "--quiet", cwd, dir)
+					git("-C", dir, "remote", "set-url", "origin", "https://github.com/example/test.git")
+					reason = "The command directory is outside the session's approved worktrees."
+				} else {
+					git("worktree", "add", "--detach", dir, "HEAD")
+					want = "rule"
+					if mode == "linkedModel" {
+						want = "model"
+					}
+					if mode == "registered" {
+						if _, err := f.store.SaveProject("", domain.Project{Cwd: dir}); err != nil {
+							t.Fatal(err)
+						}
+						reason = codexDirectoryReason
+					}
+					if mode == "mislinked" {
+						if err := os.WriteFile(filepath.Join(dir, ".git"), []byte("gitdir: "+filepath.Join(cwd, ".git")+"\n"), 0600); err != nil {
+							t.Fatal(err)
+						}
+						reason = codexDirectoryReason
+					}
+					if mode == "excluded" {
+						s.Exclusions = []string{"linked$"}
+						cfg["judge"] = s
+						reason = "An exclusion requires manual approval."
+					}
+				}
+				m.Params["cwd"] = dir
+			case "unknown":
+				m.Params["unrecognized"] = true
+				reason = "The Codex approval request contains unsupported metadata."
+			case "remote":
+				m.Params["environmentId"] = "remote"
+				reason = "The command targets an unverified Codex environment."
+			case "timestamp":
+				m.Params["startedAtMs"] = "invalid"
+				reason = "The Codex approval request contains unsupported metadata."
+			}
+			data, _ := json.Marshal(map[string]any{"autoApprove": cfg})
+			writeApprovalRules(t, f.store.Root(), string(data))
+			if err := f.turn.handle(m); err != nil {
+				t.Fatal(err)
+			}
+			if len(f.turn.judging) > 0 {
+				select {
+				case result := <-owner.results:
+					if mode == "moved" {
+						path := filepath.Join(str(m.Params["cwd"]), ".git")
+						if err := os.Rename(path, path+".moved"); err != nil {
+							t.Fatal(err)
+						}
+						reason = "The operation changed or the approval expired before it could be sent."
+					}
+					if err := f.turn.finishJudging(result); err != nil {
+						t.Fatal(err)
+					}
+				case <-time.After(5 * time.Second):
+					t.Fatal("review timeout")
+				}
+			}
+			events := approvalIntegrationEvents(t, f)
+			if len(events) == 0 {
+				t.Fatal("no approval event")
+			}
+			last := events[len(events)-1]
+			if reason != "" {
+				if last["approvalSource"] != "manual" || last["approvalReason"] != reason {
+					t.Fatalf("unexpected manual fallback %v", last)
+				}
+				f.answer(t, "cancel")
+				assertCommandDecision(t, f, 9, "cancel")
+			} else {
+				if last["approvalSource"] != want {
+					t.Fatalf("want %s, got %v", want, last["approvalSource"])
+				}
+				assertCommandDecision(t, f, 9, "accept")
+			}
+		})
+	}
+}

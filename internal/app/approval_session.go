@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -76,6 +77,20 @@ func sessionChecks(r GuardRequest, s state.JudgeSettings) (push *approvalPush, s
 func (shell approvalShell) checks(r GuardRequest, s state.JudgeSettings) (push *approvalPush, stop judge.Result) {
 	if shell.secret() {
 		return nil, judge.Result{Reason: secretReason}
+	}
+	if r.worktree != "" {
+		dir, err := filepath.EvalSymlinks(r.worktree)
+		project, projectErr := state.ResolveJudgeProject(r.Projects, r.Cwd, r.AdditionalDirs)
+		if err != nil || projectErr != nil || project.ID != r.ProjectID || !state.IsLinkedWorktree(r.Cwd, dir) {
+			return nil, judge.Result{Reason: codexDirectoryReason}
+		}
+		for _, other := range r.Projects {
+			if path, err := filepath.EvalSymlinks(other.Cwd); err == nil && path == dir {
+				return nil, judge.Result{Reason: codexDirectoryReason}
+			}
+		}
+		r.AdditionalDirs = append(slices.Clone(r.AdditionalDirs), r.Cwd, r.worktree)
+		r.Cwd = dir
 	}
 	if shell.excluded(s.Exclusions, r.Cwd, r.AdditionalDirs) {
 		return nil, judge.Result{Summary: "The command or its working directory matches an exclusion.", Reason: "An exclusion requires manual approval."}
@@ -441,6 +456,7 @@ func (o *approvalOwner) explainManualWithReason(event domain.Event, fallbackReas
 		explainReview(event, judge.Result{Reason: "Automatic approval settings could not be loaded or are invalid."})
 		return
 	}
+	r.worktree = str(event["commandCwd"])
 	settings := r.Settings
 	if r.ProjectID != "" {
 		settings, err = r.Settings.Effective(r.ProjectID)
