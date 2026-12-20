@@ -50,6 +50,16 @@ printf '%s\n' 'Summarize the build instructions.' | shiori run --project demo --
 
 For session arguments, use the full ID or a unique UUID prefix of at least two characters, optionally prefixed with `#:`. Quote copied references in the shell, for example `shiori show '#:7a'`. `list --json` includes `shortId`, project information, timestamps, last turn status, and subsession links.
 
+## Connect two computers
+
+Update both daemons and apps together and reopen the apps in daemon mode. Pairings from before receiver approval must be replaced. Use a private Tailnet. Open **Settings → Computers** on both desktops. The desktop and CLI share the same local registrations.
+
+1. On the computer whose sessions you want to read, issue a pairing code. On Mac use **Receive**, on Linux choose **Create pairing URI**. If prompted, confirm enabling the HTTPS gateway on the Tailscale address.
+2. On the other computer, add a connection (under **Connections** on Mac). Give it a short local name, paste the single-use URI privately within five minutes and check the requesting device name. Keep the URI out of shell history and logs.
+3. Back on the receiver, verify the pending request and choose the least access needed. **Read-only** permits reading and copying all shared history, including copies from peers. **Execute** also permits session changes in allowed projects. **Full** adds approval answers. Decline requests you do not recognize.
+4. Check the connection and pull once or enable automatic pulls. For two-way sync, repeat the steps in the other direction. See [pull and recovery](#pull-history-from-another-computer). Removing a connection only forgets the local credential. Revoke the device on the receiver to end its access. Existing copies remain.
+5. To run a session, grant remote execution to the project on the receiver. Select a connected computer and project, then review the provider, permission mode and prompt before sending. Inheritance needs its own grant. Check the remote session for pending approvals or the latest reply. After an interrupted send, inspect the session ID before doing anything else. A draft can exist even if sending failed.
+
 ## Remote targets
 
 Upgrade the daemon, CLI and apps together. Previous pairings are discarded. Keep the daemon on a trusted Tailnet. The following steps give one computer access to another.

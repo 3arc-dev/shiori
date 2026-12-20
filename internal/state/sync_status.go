@@ -11,6 +11,7 @@ import (
 // Only the daemon updates these files. The grant ID, not a mutable target
 // alias, owns the opt-in. Persisting status must never invalidate a Watch.
 type SyncStatus struct {
+	DeviceID    string `json:"deviceId"`
 	Name        string `json:"name"`
 	MachineID   string `json:"machineId"`
 	Enabled     bool   `json:"enabled"`
@@ -21,8 +22,8 @@ type SyncStatus struct {
 }
 
 func (s *Store) ReadSyncStatus(deviceID, name, machine string) (SyncStatus, error) {
-	empty := SyncStatus{Name: name, MachineID: machine}
-	if !domain.ValidID("d" + deviceID) {
+	empty := SyncStatus{Name: name, MachineID: machine, DeviceID: deviceID}
+	if deviceID == "" || !domain.ValidID("d"+deviceID) {
 		return empty, errInvalidHistory
 	}
 	var status SyncStatus
@@ -33,15 +34,17 @@ func (s *Store) ReadSyncStatus(deviceID, name, machine string) (SyncStatus, erro
 	if err != nil {
 		return empty, err
 	}
-	if status.MachineID != machine || status.Name != name {
+	// The original file format identified the grant by filename alone.
+	if (status.DeviceID != "" && status.DeviceID != deviceID) || status.MachineID != machine || status.Name != name {
 		return empty, nil
 	}
+	status.DeviceID = deviceID
 	status.Running = false
 	return status, nil
 }
 
 func (s *Store) SaveSyncStatus(deviceID string, status SyncStatus) error {
-	if !domain.ValidID("d" + deviceID) {
+	if deviceID == "" || !domain.ValidID("d"+deviceID) {
 		return errInvalidHistory
 	}
 	status.Running = false

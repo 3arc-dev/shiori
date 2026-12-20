@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/3arc-dev/shiori/internal/app"
 	"github.com/3arc-dev/shiori/internal/domain"
 	"github.com/3arc-dev/shiori/internal/remote"
 	"github.com/3arc-dev/shiori/internal/remotetls"
@@ -53,10 +54,10 @@ func syncSession(t *testing.T, s *state.Store, output string) string {
 
 // Exercise the actual HTTPS registry and pinned client without enabling a
 // system service or using the operator's state or credentials.
-func pairSyncPeer(t *testing.T, from, to *state.Store, name string) (*remote.Devices, remote.Target) {
+func peerGateway(t *testing.T, to *state.Store, ui *app.UI) (*remote.Devices, remote.Target) {
 	t.Helper()
-	c := &commandLine{store: to}
-	local := c.uiMethods(nil, func(err error) { t.Error(err) })
+	c := &commandLine{store: to, daemonMode: true}
+	local := c.uiMethods(ui, func(err error) { t.Error(err) })
 	var mu sync.Mutex
 	var gen uint64
 	signal := make(chan struct{})
@@ -66,7 +67,7 @@ func pairSyncPeer(t *testing.T, from, to *state.Store, name string) (*remote.Dev
 	if err != nil {
 		t.Fatal(err)
 	}
-	gateway := newRemoteGateway(to, devices, "test", c.httpsMethods(nil, local), func(err error) { t.Error(err) })
+	gateway := newRemoteGateway(to, devices, "test", c.httpsMethods(ui, local), func(err error) { t.Error(err) })
 	bundle, err := remotetls.EnsureBundle(remotetls.Options{Dir: filepath.Join(to.Root(), "tls"), IPs: []netip.Addr{netip.MustParseAddr("127.0.0.1")}})
 	if err != nil {
 		t.Fatal(err)
@@ -76,11 +77,17 @@ func pairSyncPeer(t *testing.T, from, to *state.Store, name string) (*remote.Dev
 	server.EnableHTTP2 = true
 	server.StartTLS()
 	t.Cleanup(server.Close)
+	return devices, remote.Target{URL: server.URL, Pin: bundle.CASPKIPin}
+}
+
+func pairSyncPeer(t *testing.T, from, to *state.Store, name string) (*remote.Devices, remote.Target) {
+	t.Helper()
+	devices, offer := peerGateway(t, to, nil)
 	device, token := pairTestDevice(t, devices)
 	if err := devices.SetScope(device.ID, wire.ReadOnly); err != nil {
 		t.Fatal(err)
 	}
-	target := remote.Target{Version: 2, Scope: wire.ReadOnly, Name: name, MachineID: to.MachineID(), DeviceID: device.ID, Token: token, Pin: bundle.CASPKIPin, URL: server.URL}
+	target := remote.Target{Version: 2, Scope: wire.ReadOnly, Name: name, MachineID: to.MachineID(), DeviceID: device.ID, Token: token, Pin: offer.Pin, URL: offer.URL}
 	if err := remote.SaveTarget(from.Root(), target); err != nil {
 		t.Fatal(err)
 	}
@@ -98,7 +105,7 @@ func TestHistorySyncHTTPSHub(t *testing.T) {
 		t.Helper()
 		manager := remote.StartSync(t.Context(), s, func(err error) { t.Error(err) })
 		defer manager.Close()
-		got, err := manager.Pull(t.Context(), name)
+		got, err := manager.Pull(t.Context(), name, "")
 		if err != nil || got.Enabled || got.Imported != want || got.LastSuccess == "" || got.LastError != "" {
 			t.Fatalf("pull %s: %+v, %v", name, got, err)
 		}
@@ -132,7 +139,7 @@ func TestHistorySyncLifecycle(t *testing.T) {
 		return remote.StartSync(t.Context(), dst, func(err error) { t.Error(err) })
 	}
 	m := start()
-	if _, err := m.Set("desk", true); err != nil {
+	if _, err := m.Set("desk", target.DeviceID, true); err != nil {
 		t.Fatal(err)
 	}
 	wait := func(n int) {
@@ -167,7 +174,7 @@ func TestHistorySyncLifecycle(t *testing.T) {
 	if err := devices.Revoke(target.DeviceID); err != nil {
 		t.Fatal(err)
 	}
-	if status, err := m.Pull(t.Context(), "desk"); err == nil || status.LastError == "" || status.Enabled {
+	if status, err := m.Pull(t.Context(), "desk", target.DeviceID); err == nil || status.LastError == "" || status.Enabled {
 		t.Fatalf("revoked: %+v %v", status, err)
 	}
 	if err := remote.RemoveTarget(dst.Root(), "desk"); err != nil {
@@ -188,7 +195,7 @@ func TestHistorySyncPageBoundary(t *testing.T) {
 	pairSyncPeer(t, dst, src, "pages")
 	m := remote.StartSync(t.Context(), dst, func(err error) { t.Error(err) })
 	defer m.Close()
-	status, err := m.Pull(t.Context(), "pages")
+	status, err := m.Pull(t.Context(), "pages", "")
 	if err != nil || status.Imported != state.ManifestPageSize+2 {
 		t.Fatalf("page boundary: %v %v", status, err)
 	}

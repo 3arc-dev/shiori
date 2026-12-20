@@ -39,6 +39,11 @@ func CallerID(ctx context.Context) string {
 	return device.ID
 }
 
+func CallerScope(ctx context.Context) wire.Scope {
+	device, _ := ctx.Value(deviceKey{}).(Device)
+	return device.Scope
+}
+
 func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	if r.Context().Err() != nil {

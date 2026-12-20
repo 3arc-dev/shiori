@@ -130,7 +130,7 @@ func (d *Devices) Request(ctx context.Context, code, name string, now time.Time)
 	return result.device, result.token, result.err
 }
 
-func validDeviceName(name string) bool {
+func ValidDeviceName(name string) bool {
 	return name != "" && len(name) <= 128 && utf8.ValidString(name) && strings.TrimSpace(name) == name &&
 		strings.IndexFunc(name, func(r rune) bool { return !unicode.IsGraphic(r) && r != 0x200c && r != 0x200d }) < 0
 }
@@ -151,7 +151,7 @@ func (d *Devices) begin(ctx context.Context, code, name string, now time.Time) (
 		d.audit("", "devices.pair", "unauthorized", "")
 		return nil, ErrPairing
 	}
-	if !validDeviceName(name) {
+	if !ValidDeviceName(name) {
 		d.audit("", "devices.pair", "invalid_name", "")
 		return nil, errDeviceName
 	}
@@ -230,6 +230,26 @@ func (d *Devices) Authenticate(token string) (Device, bool) {
 	defer d.mu.Unlock()
 	device, ok, _ := d.authenticate(token, time.Time{})
 	return device, ok
+}
+
+// IssuedHere checks the freshly approved grant against this installation's
+// registry, without modifying or claiming the device's last-seen timestamp.
+func IssuedHere(store *state.Store, t Target) (bool, error) {
+	devices, err := store.ReadRemoteDevices()
+	if err != nil {
+		return false, err
+	}
+	for _, device := range devices {
+		if device.ID == t.DeviceID {
+			hash := sha256.Sum256([]byte(t.Token))
+			stored, err := hex.DecodeString(device.TokenHash)
+			if err != nil || subtle.ConstantTimeCompare(hash[:], stored) != 1 {
+				return false, errors.New("The new device ID matches a local registration but the token does not")
+			}
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 func (d *Devices) authenticate(token string, now time.Time) (Device, bool, error) {

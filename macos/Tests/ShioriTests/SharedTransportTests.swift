@@ -756,12 +756,43 @@ final class SharedTransportTests: XCTestCase {
         XCTAssertEqual(methods, ["remote.pair"])
     }
 
-    func testPairingEnablesRemoteWhenDisabled() async throws {
+    func testPairingRequiresExplicitEnableWhenDisabled() async throws {
         let transport = StubTransport(pairingDisabled: true)
-        let uri = try await APIClient(transport: transport).createRemotePairingURI()
+        let client = APIClient(transport: transport)
+        do {
+            _ = try await client.createRemotePairingURI()
+            XCTFail("The gateway must not be enabled without confirmation")
+        } catch APIError.rpc(let code, _) {
+            XCTAssertEqual(code, "remote_disabled")
+        }
+        let beforeConfirmation = await transport.methods()
+        XCTAssertEqual(beforeConfirmation, ["remote.pair"])
+        let uri = try await client.enableRemoteAndPair()
         XCTAssertEqual(uri, testPairingURI)
         let methods = await transport.methods()
         XCTAssertEqual(methods, ["remote.pair", "remote.enableAndPair"])
+    }
+
+    func testPeerProjectRevocationPrecedesGrant() async throws {
+        let transport = StubTransport()
+        // The previous grant may have succeeded even when its reply was lost.
+        let draft = PhoneSettingsDraft(savedAllowed: [:], allowed: [:], execution: ["p": true])
+        try await draft.applyAccess(to: [ProjectItem(id: "p", name: "Project", cwd: "/project")],
+                                    using: APIClient(transport: transport))
+        let methods = await transport.methods()
+        XCTAssertEqual(methods, ["remoteProjects.set", "executionProjects.set"])
+    }
+
+    func testPeerResponsesKeepDraftIDAndTruncationWhenOptionalFieldsAreAbsent() throws {
+        let run = try JSONDecoder().decode(PeerRun.self, from: Data(#"{"id":"child","problem":"lost reply"}"#.utf8))
+        XCTAssertFalse(run.sent)
+        XCTAssertEqual(run.id, "child")
+        let session = try JSONDecoder().decode(PeerSession.self, from: Data(
+            #"{"id":"child","status":"idle","provider":"codex","truncated":true}"#.utf8
+        ))
+        XCTAssertTrue(session.truncated)
+        XCTAssertFalse(session.canAnswer)
+        XCTAssertEqual(session.approvals.count, 0)
     }
 
     func testSaveUsesMutationGenerationAndSendsExpectedGeneration() async throws {

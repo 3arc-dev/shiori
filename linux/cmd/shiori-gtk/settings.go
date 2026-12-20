@@ -112,13 +112,21 @@ func (w *window) openSettings(sectionName string) {
 		name  string
 		build func(*gtk.Window, *gtk.Box)
 	}
+	var leavePeer func()
+	closePeer := func() {
+		if leavePeer != nil {
+			leavePeer()
+			leavePeer = nil
+		}
+	}
 	sections := []section{
 		{"Display", w.displaySettings},
 		{"Provider CLIs", w.providerSettings},
 		{"AI quotas", w.quotaSettings},
 		{"Permissions", w.permissionSettings},
 		{"Auto-approval", w.approvalSettings},
-		{"iPhone", w.mobileSettings},
+		{"Computers", func(win *gtk.Window, panel *gtk.Box) { leavePeer = w.peerSettings(win, panel, false) }},
+		{"iPhone", func(win *gtk.Window, panel *gtk.Box) { leavePeer = w.peerSettings(win, panel, true) }},
 		{"About", w.about},
 	}
 	panels := map[string]*gtk.Box{}
@@ -129,6 +137,7 @@ func (w *window) openSettings(sectionName string) {
 		panels[s.name] = panel
 	}
 	show := func() {
+		closePeer()
 		name := stack.VisibleChildName()
 		panel := panels[name]
 		if panel == nil || panel.FirstChild() != nil {
@@ -143,7 +152,10 @@ func (w *window) openSettings(sectionName string) {
 	}
 	stack.SetVisibleChildName(sectionName)
 	stack.NotifyProperty("visible-child-name", show)
-	win.ConnectHide(func() { w.quotaPanel = nil })
+	win.ConnectHide(func() {
+		closePeer()
+		w.quotaPanel = nil
+	})
 	show()
 	win.Present()
 }

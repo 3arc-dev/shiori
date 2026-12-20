@@ -24,10 +24,12 @@ public struct ProviderDiagnostic: Decodable, Equatable, Identifiable, Sendable {
 public struct RemoteDevice: Decodable, Identifiable, Equatable, Sendable {
     public let id: String
     public let name: String
+    public let scope: PeerScope
     public let createdAt: String
     public let lastSeenAt: String?
 
-    public init(id: String, name: String, createdAt: String, lastSeenAt: String? = nil) {
+    public init(id: String, name: String, createdAt: String, lastSeenAt: String? = nil, scope: PeerScope = .readOnly) {
+        self.scope = scope
         self.id = id
         self.name = name
         self.createdAt = createdAt
@@ -224,13 +226,14 @@ public actor APIClient {
 
     public func createRemotePairingURI() async throws -> String {
         struct Pairing: Decodable { let uri: String }
-        do {
-            let pairing: Pairing = try await callDecode(method: "remote.pair", params: nil)
-            return pairing.uri
-        } catch APIError.rpc("remote_disabled", _) {
-            let pairing: Pairing = try await callDecode(method: "remote.enableAndPair", params: nil)
-            return pairing.uri
-        }
+        let pairing: Pairing = try await callDecode(method: "remote.pair", params: nil)
+        return pairing.uri
+    }
+
+    public func enableRemoteAndPair() async throws -> String {
+        struct Pairing: Decodable { let uri: String }
+        let pairing: Pairing = try await callDecode(method: "remote.enableAndPair", params: nil)
+        return pairing.uri
     }
 
     public func listThreads() async throws -> [ThreadItem] {
@@ -700,8 +703,92 @@ public actor APIClient {
         _ = try await call(method: "remoteProjects.set", params: ["projectId": projectID, "allow": allow])
     }
 
+    public func executionProjects() async throws -> [String: Bool] {
+        try await callDecode(method: "executionProjects.get", params: nil)
+    }
+
+    public func setExecutionProject(projectID: String, allow: Bool) async throws {
+        _ = try await call(method: "executionProjects.set", params: ["projectId": projectID, "allow": allow])
+    }
+
+    public func listPendingPairings() async throws -> [PendingPairing] {
+        let result: PeerList<PendingPairing> = try await callDecode(method: "remote.pending", params: nil)
+        return result.items
+    }
+
+    public func decidePairing(id: String, approve: Bool, scope: PeerScope? = nil) async throws {
+        var params: [String: Any] = ["id": id, "approve": approve]
+        if approve { params["scope"] = (scope ?? .readOnly).rawValue }
+        _ = try await call(method: "remote.decide", params: params)
+    }
+
     public func listRemoteDevices() async throws -> [RemoteDevice] {
-        try await callDecode(method: "remote.devices", params: nil)
+        let result: PeerList<RemoteDevice> = try await callDecode(method: "remote.devices", params: nil)
+        return result.items
+    }
+
+    public func setRemoteDeviceScope(id: String, scope: PeerScope) async throws {
+        _ = try await call(method: "remote.scope", params: ["id": id, "scope": scope.rawValue])
+    }
+
+    public func listTargets() async throws -> [PeerTarget] {
+        let result: PeerList<PeerTarget> = try await callDecode(method: "targets.list", params: nil)
+        return result.items
+    }
+
+    public func pairTarget(name: String, uri: String, deviceName: String) async throws -> PeerTarget {
+        try await callDecode(method: "targets.pair", params: ["name": name, "uri": uri, "deviceName": deviceName])
+    }
+
+    public func removeTarget(_ target: PeerTarget) async throws {
+        _ = try await call(method: "targets.remove", params: ["name": target.name, "deviceId": target.deviceId])
+    }
+
+    public func checkTarget(_ target: PeerTarget) async throws -> PeerCheck {
+        try await callDecode(method: "targets.check", params: ["name": target.name, "deviceId": target.deviceId])
+    }
+
+    public func runTarget(_ target: PeerTarget, projectID: String, provider: ProviderKind,
+                          prompt: String, permissionMode: PermissionMode) async throws -> PeerRun {
+        try await callDecode(method: "targets.run", params: [
+            "name": target.name, "deviceId": target.deviceId, "projectId": projectID,
+            "provider": provider.rawValue, "prompt": prompt, "permissionMode": permissionMode.rawValue,
+        ])
+    }
+
+    public func targetSession(_ target: PeerTarget, id: String) async throws -> PeerSession {
+        try await callDecode(method: "targets.session", params: [
+            "name": target.name, "deviceId": target.deviceId, "id": id,
+        ])
+    }
+
+    public func answerTarget(_ target: PeerTarget, id: String, turnID: String,
+                             requestID: String, optionID: String) async throws {
+        _ = try await call(method: "targets.answer", params: [
+            "name": target.name, "deviceId": target.deviceId, "id": id,
+            "turnId": turnID, "requestId": requestID, "optionId": optionID,
+        ])
+    }
+
+    public func syncStatus() async throws -> [PeerSyncStatus] {
+        let result: PeerList<PeerSyncStatus> = try await callDecode(method: "sync.status", params: nil)
+        return result.items
+    }
+
+    public func setHistorySync(_ target: PeerTarget, enabled: Bool) async throws -> PeerSyncStatus {
+        struct Response: Decodable { let status: PeerSyncStatus }
+        let result: Response = try await callDecode(method: "sync.set", params: [
+            "name": target.name, "deviceId": target.deviceId, "enabled": enabled,
+        ])
+        return result.status
+    }
+
+    public func pullHistory(_ target: PeerTarget) async throws -> PeerSyncStatus {
+        struct Response: Decodable { let status: PeerSyncStatus }
+        let result: Response = try await callDecode(method: "sync.pull", params: [
+            "name": target.name, "deviceId": target.deviceId,
+        ])
+        return result.status
     }
 
     public func revokeRemoteDevice(id: String) async throws {
@@ -724,7 +811,8 @@ public actor APIClient {
     }
 
     public func listProjects() async throws -> [ProjectItem] {
-        try await callDecode(method: "projects.list", params: nil)
+        let result: PeerList<ProjectItem> = try await callDecode(method: "projects.list", params: nil)
+        return result.items
     }
 
     public func addProject(

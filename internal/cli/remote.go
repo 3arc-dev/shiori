@@ -52,21 +52,22 @@ func readRemoteConfig(root string) (remoteConfig, error) {
 func setupRemote(ctx context.Context, store *state.Store, instance string, uiMethods, remoteMethods socketapi.Methods, warn func(error)) func() {
 	root := store.Root()
 	syncer := remote.StartSync(ctx, store, warn)
+	registerTargetMethods(store, syncer, uiMethods)
 	uiMethods["sync.status"] = handle(func(_ context.Context, p struct{ Name string }) (any, error) {
 		return syncer.Status(p.Name)
 	})
 	uiMethods["sync.set"] = handle(func(_ context.Context, p struct {
-		Name    string
-		Enabled *bool
+		Name, DeviceID string
+		Enabled        *bool
 	}) (any, error) {
 		if p.Enabled == nil {
 			return nil, domain.Invalid("Specify whether to sync history")
 		}
-		status, err := syncer.Set(p.Name, *p.Enabled)
+		status, err := syncer.Set(p.Name, p.DeviceID, *p.Enabled)
 		return map[string]any{"status": status}, err
 	})
-	uiMethods["sync.pull"] = handle(func(ctx context.Context, p struct{ Name string }) (any, error) {
-		status, err := syncer.Pull(ctx, p.Name)
+	uiMethods["sync.pull"] = handle(func(ctx context.Context, p struct{ Name, DeviceID string }) (any, error) {
+		status, err := syncer.Pull(ctx, p.Name, p.DeviceID)
 		return map[string]any{"status": status}, err
 	})
 	var mu sync.RWMutex

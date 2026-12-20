@@ -203,6 +203,7 @@ struct ThreadReadPosition: Equatable {
 @MainActor
 @Observable
 final class AppStore {
+    let peerConnections = PeerConnections()
     var threads: [ThreadItem] = []
     var selectedThreadId: String?
     var selectedThread: ThreadItem? {

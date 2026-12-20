@@ -154,6 +154,15 @@ public nonisolated struct Shiori_Observation_V1_GetStatusResponse: Sendable {
   /// Clears the value of `serveLockHeld`. Subsequent reads from it will return its default value.
   public mutating func clearServeLockHeld() {self._serveLockHeld = nil}
 
+  public var deviceScope: String {
+    get {_deviceScope ?? String()}
+    set {_deviceScope = newValue}
+  }
+  /// Returns true if `deviceScope` has been explicitly set.
+  public var hasDeviceScope: Bool {self._deviceScope != nil}
+  /// Clears the value of `deviceScope`. Subsequent reads from it will return its default value.
+  public mutating func clearDeviceScope() {self._deviceScope = nil}
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -171,6 +180,7 @@ public nonisolated struct Shiori_Observation_V1_GetStatusResponse: Sendable {
   fileprivate var _completionLogRows: Int64? = nil
   fileprivate var _webhookConfigured: Bool? = nil
   fileprivate var _serveLockHeld: Bool? = nil
+  fileprivate var _deviceScope: String? = nil
 }
 
 public nonisolated struct Shiori_Observation_V1_GetProviderDiagnosticsRequest: Sendable {
@@ -767,7 +777,7 @@ nonisolated extension Shiori_Observation_V1_GetStatusRequest: SwiftProtobuf.Mess
 
 nonisolated extension Shiori_Observation_V1_GetStatusResponse: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".GetStatusResponse"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}daemon_instance_id\0\u{1}capabilities\0\u{3}state_root\0\u{3}machine_id\0\u{1}version\0\u{1}sessions\0\u{3}own_sessions\0\u{3}other_sessions\0\u{3}archived_sessions\0\u{3}active_sessions\0\u{3}running_records\0\u{3}completion_log_rows\0\u{3}webhook_configured\0\u{3}serve_lock_held\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}daemon_instance_id\0\u{1}capabilities\0\u{3}state_root\0\u{3}machine_id\0\u{1}version\0\u{1}sessions\0\u{3}own_sessions\0\u{3}other_sessions\0\u{3}archived_sessions\0\u{3}active_sessions\0\u{3}running_records\0\u{3}completion_log_rows\0\u{3}webhook_configured\0\u{3}serve_lock_held\0\u{3}device_scope\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -789,6 +799,7 @@ nonisolated extension Shiori_Observation_V1_GetStatusResponse: SwiftProtobuf.Mes
       case 12: try { try decoder.decodeSingularInt64Field(value: &self._completionLogRows) }()
       case 13: try { try decoder.decodeSingularBoolField(value: &self._webhookConfigured) }()
       case 14: try { try decoder.decodeSingularBoolField(value: &self._serveLockHeld) }()
+      case 15: try { try decoder.decodeSingularStringField(value: &self._deviceScope) }()
       default: break
       }
     }
@@ -841,6 +852,9 @@ nonisolated extension Shiori_Observation_V1_GetStatusResponse: SwiftProtobuf.Mes
     try { if let v = self._serveLockHeld {
       try visitor.visitSingularBoolField(value: v, fieldNumber: 14)
     } }()
+    try { if let v = self._deviceScope {
+      try visitor.visitSingularStringField(value: v, fieldNumber: 15)
+    } }()
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -859,6 +873,7 @@ nonisolated extension Shiori_Observation_V1_GetStatusResponse: SwiftProtobuf.Mes
     if lhs._completionLogRows != rhs._completionLogRows {return false}
     if lhs._webhookConfigured != rhs._webhookConfigured {return false}
     if lhs._serveLockHeld != rhs._serveLockHeld {return false}
+    if lhs._deviceScope != rhs._deviceScope {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

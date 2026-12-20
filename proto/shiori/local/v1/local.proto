@@ -75,6 +75,20 @@ service LocalManagementService {
   rpc ListSyncStatus(ListSyncStatusRequest) returns (ListSyncStatusResponse);
   rpc SetHistorySync(SetHistorySyncRequest) returns (SetHistorySyncResponse);
   rpc PullHistory(PullHistoryRequest) returns (PullHistoryResponse);
+  // targets.list
+  rpc ListTargets(ListTargetsRequest) returns (ListTargetsResponse);
+  // targets.pair
+  rpc PairTarget(PairTargetRequest) returns (PairTargetResponse);
+  // targets.remove
+  rpc RemoveTarget(RemoveTargetRequest) returns (RemoveTargetResponse);
+  // targets.check
+  rpc CheckTarget(CheckTargetRequest) returns (CheckTargetResponse);
+  // targets.run
+  rpc RunOnTarget(RunOnTargetRequest) returns (RunOnTargetResponse);
+  // targets.session
+  rpc GetTargetSession(GetTargetSessionRequest) returns (GetTargetSessionResponse);
+  // targets.answer
+  rpc AnswerTargetPermission(AnswerTargetPermissionRequest) returns (AnswerTargetPermissionResponse);
 }
 
 // Flatten collection wrappers to arrays or maps in legacy JSON. A present
@@ -522,6 +536,7 @@ message SyncStatus {
   optional string last_success = 5;
   optional string last_error = 6;
   optional uint64 imported = 7;
+  optional string device_id = 8;
 }
 
 message ListSyncStatusRequest {
@@ -535,6 +550,7 @@ message ListSyncStatusResponse {
 message SetHistorySyncRequest {
   optional string name = 1;
   optional bool enabled = 2;
+  optional string device_id = 3;
 }
 
 message SetHistorySyncResponse {
@@ -543,8 +559,123 @@ message SetHistorySyncResponse {
 
 message PullHistoryRequest {
   optional string name = 1;
+  optional string device_id = 2;
 }
 
 message PullHistoryResponse {
   SyncStatus status = 1;
 }
+
+message TargetInfo {
+  optional string name = 1;
+  optional string machine_id = 2;
+  optional string device_id = 3;
+  optional string scope = 4;
+}
+
+message ListTargetsRequest {}
+
+message ListTargetsResponse {
+  repeated TargetInfo items = 1;
+}
+
+message PairTargetRequest {
+  optional string name = 1;
+  optional string uri = 2;
+  optional string device_name = 3;
+}
+
+message PairTargetResponse {
+  optional string name = 1;
+  optional string machine_id = 2;
+  optional string device_id = 3;
+  optional string scope = 4;
+}
+
+message RemoveTargetRequest {
+  optional string name = 1;
+  optional string device_id = 2;
+}
+
+message RemoveTargetResponse {}
+
+message CheckTargetRequest {
+  optional string name = 1;
+  optional string device_id = 2;
+}
+
+message TargetProject {
+  optional string id = 1;
+  optional string name = 2;
+  optional string cwd = 3;
+}
+
+message TargetSession {
+  optional string id = 1;
+  optional string title = 2;
+  optional string status = 3;
+  optional string provider = 4;
+}
+
+message CheckTargetResponse {
+  optional string machine_id = 1;
+  optional string scope = 2;
+  repeated TargetProject projects = 3;
+  repeated TargetSession sessions = 4;
+}
+
+message RunOnTargetRequest {
+  optional string name = 1;
+  optional string device_id = 2;
+  optional string project_id = 3;
+  optional string provider = 4;
+  optional string permission_mode = 5;
+  optional string prompt = 6;
+}
+
+message RunOnTargetResponse {
+  optional string id = 1;
+  optional bool sent = 2;
+  optional string problem = 3;
+}
+
+message TargetOption {
+  optional string option_id = 1;
+  optional string name = 2;
+}
+
+message TargetApproval {
+  optional string request_id = 1;
+  optional string title = 2;
+  optional string command = 3;
+  repeated TargetOption options = 4;
+}
+
+message GetTargetSessionRequest {
+  optional string name = 1;
+  optional string device_id = 2;
+  optional string id = 3;
+}
+
+message GetTargetSessionResponse {
+  optional string id = 1;
+  optional string title = 2;
+  optional string status = 3;
+  optional string provider = 4;
+  optional string turn_id = 5;
+  optional bool can_answer = 6;
+  optional string output = 7;
+  repeated TargetApproval approvals = 8;
+  optional bool truncated = 9;
+}
+
+message AnswerTargetPermissionRequest {
+  optional string name = 1;
+  optional string device_id = 2;
+  optional string id = 3;
+  optional string turn_id = 4;
+  optional string request_id = 5;
+  optional string option_id = 6;
+}
+
+message AnswerTargetPermissionResponse {}

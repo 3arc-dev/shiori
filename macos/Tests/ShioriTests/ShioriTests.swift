@@ -624,6 +624,13 @@ final class ShioriTests: XCTestCase {
         let status = try await client.fetchStatus()
         XCTAssertEqual(status.stateRoot, root.path)
         XCTAssertNotNil(status.daemonInstanceId)
+        // A pull-only desktop has no HTTPS listener or stored registrations.
+        let targets = try await client.listTargets()
+        let sync = try await client.syncStatus()
+        let devices = try await client.listRemoteDevices()
+        let incoming = try await client.listPendingPairings()
+        let execution = try await client.executionProjects()
+        XCTAssertTrue(targets.isEmpty && sync.isEmpty && devices.isEmpty && incoming.isEmpty && execution.isEmpty)
         var watch = try await client.changes().makeAsyncIterator()
         let first = try await watch.next()
         XCTAssertEqual(first?.daemonInstanceId, status.daemonInstanceId)

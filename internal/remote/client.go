@@ -57,7 +57,7 @@ func (t Target) valid() bool {
 // concurrent callers cannot erase a replacement installed under the same name.
 func removeTargetFile(path string, old *Target) error {
 	f, err := os.Open(path)
-	if old != nil && errors.Is(err, os.ErrNotExist) {
+	if old != nil && old.Version == 0 && errors.Is(err, os.ErrNotExist) {
 		return nil
 	}
 	if err != nil {
@@ -69,21 +69,21 @@ func removeTargetFile(path string, old *Target) error {
 	}
 	var current Target
 	if old != nil && (json.NewDecoder(f).Decode(&current) != nil || current != *old) {
-		return nil
+		return domain.ErrConflict
 	}
 	info, err := f.Stat()
 	if err != nil {
 		return err
 	}
 	named, err := os.Lstat(path)
-	if old != nil && errors.Is(err, os.ErrNotExist) {
+	if old != nil && old.Version == 0 && errors.Is(err, os.ErrNotExist) {
 		return nil
 	}
 	if err != nil {
 		return err
 	}
 	if !os.SameFile(info, named) {
-		return nil
+		return domain.ErrConflict
 	}
 	return os.Remove(path)
 }
@@ -235,7 +235,7 @@ type Client struct {
 func (c *Client) Close() { c.http.CloseIdleConnections() }
 
 func (c *Client) Pair(ctx context.Context, code, name string) (Target, error) {
-	if !validDeviceName(name) {
+	if !ValidDeviceName(name) {
 		return Target{}, errDeviceName
 	}
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)

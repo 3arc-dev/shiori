@@ -73,6 +73,12 @@ func (tx *Tx) checkWriter() error {
 	return nil
 }
 
+func (s *Store) StopDuplicateWriter() error {
+	return s.transaction(receiveHistory, func(tx *Tx) error {
+		return tx.stopWriter(0, "Paired machine has the same machine ID")
+	})
+}
+
 func (tx *Tx) stopWriter(seq uint64, reason string) error {
 	finding := HistoryFinding{MachineID: tx.store.machine, Sequence: seq, Reason: reason, Recovery: "Stop all writers, restore verified originals or resolve the duplicate machine ID, verify with shiori doctor, then remove local/history-write-stop.json."}
 	err := writeJSON(tx.store.stopPath(), finding, true)

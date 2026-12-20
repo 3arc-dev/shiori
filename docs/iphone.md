@@ -2,7 +2,7 @@
 
 The iPhone app connects to a Mac running Shiori on the same Tailscale network. You need an iPhone with iOS 17 or later, Xcode, XcodeGen, and an Apple development signing identity. Start with the [Mac quickstart](../README.md#quickstart).
 
-Build the iPhone app, Mac app, and daemon from the same revision. Older builds use different JSON keys for session counts and subsession links.
+Build the iPhone app, Mac app, and daemon from the same revision. The ConnectRPC migration requires upgrading all clients and pairing again.
 
 ## Build and install
 
@@ -20,9 +20,9 @@ Use the same host for the Xcode build setting and the HTTPS pairing address. The
 
 ## Pair and try a session
 
-1. In Shiori on the Mac, open **Settings** and select the iPhone connection section. Choose the action to show the pairing QR code. The first use enables remote access for the Mac daemon.
+1. In Shiori on the Mac, open **Settings → Computers → Receive**. Choose **Issue Pairing Code** and confirm enabling remote access if needed. On Linux, use **Settings → iPhone**.
 2. In Shiori on the iPhone, open **Settings**, select the QR scanner, then scan and confirm the connection. To pair without using the camera, run `shiori remote pair | cat` on the Mac and enter the resulting URI in the iPhone app.
-3. While the phone waits, review `shiori remote pending` on the receiving computer and run `shiori remote approve ID read-only`, `execute` or `full` with that request ID. If you did not initiate the request, run `shiori remote deny ID`. Older clients must update and pair again.
+3. While the phone waits, confirm the pending device name and approve the required scope in the same panel. Alternatively, review `shiori remote pending` on the receiving computer and run `shiori remote approve ID read-only`, `execute` or `full` with that request ID. If you did not initiate the request, run `shiori remote deny ID`. Older clients must update and pair again.
 4. Open a session on the phone. To create drafts, send messages or preview files, use at least Execute and enable the project with `shiori remote allow-project PROJECT_ID on`. Answering approvals requires Full.
 
 The QR code and URI contain a short-lived pairing code. Share them only with the device you intend to pair. To view or revoke paired devices, use Mac settings or:
@@ -51,6 +51,6 @@ The sanitized event fields and outcome states are defined in the [auto-approval 
 
 ## Optional notifications
 
-Configure an ntfy endpoint in the Mac's iPhone connection settings. Changes take effect at the next daemon start. Approval, completion, and error events can open the corresponding session in the iPhone app. You can opt into including the project name in the notification.
+Configure an ntfy endpoint under **Settings → Computers → iPhone Notifications** on Mac. Changes take effect at the next daemon start. Approval, completion, and error events can open the corresponding session in the iPhone app. You can opt into including the project name in the notification.
 
 For the transport, access controls, and RPC contract, see the [remote access design](ios-remote-design.md).

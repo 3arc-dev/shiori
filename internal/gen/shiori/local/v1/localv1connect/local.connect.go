@@ -135,6 +135,27 @@ const (
 	// LocalManagementServicePullHistoryProcedure is the procedure name of the LocalManagementService's
 	// PullHistory RPC.
 	LocalManagementServicePullHistoryProcedure = "/shiori.local.v1.LocalManagementService/PullHistory"
+	// LocalManagementServiceListTargetsProcedure is the procedure name of the LocalManagementService's
+	// ListTargets RPC.
+	LocalManagementServiceListTargetsProcedure = "/shiori.local.v1.LocalManagementService/ListTargets"
+	// LocalManagementServicePairTargetProcedure is the procedure name of the LocalManagementService's
+	// PairTarget RPC.
+	LocalManagementServicePairTargetProcedure = "/shiori.local.v1.LocalManagementService/PairTarget"
+	// LocalManagementServiceRemoveTargetProcedure is the procedure name of the LocalManagementService's
+	// RemoveTarget RPC.
+	LocalManagementServiceRemoveTargetProcedure = "/shiori.local.v1.LocalManagementService/RemoveTarget"
+	// LocalManagementServiceCheckTargetProcedure is the procedure name of the LocalManagementService's
+	// CheckTarget RPC.
+	LocalManagementServiceCheckTargetProcedure = "/shiori.local.v1.LocalManagementService/CheckTarget"
+	// LocalManagementServiceRunOnTargetProcedure is the procedure name of the LocalManagementService's
+	// RunOnTarget RPC.
+	LocalManagementServiceRunOnTargetProcedure = "/shiori.local.v1.LocalManagementService/RunOnTarget"
+	// LocalManagementServiceGetTargetSessionProcedure is the procedure name of the
+	// LocalManagementService's GetTargetSession RPC.
+	LocalManagementServiceGetTargetSessionProcedure = "/shiori.local.v1.LocalManagementService/GetTargetSession"
+	// LocalManagementServiceAnswerTargetPermissionProcedure is the procedure name of the
+	// LocalManagementService's AnswerTargetPermission RPC.
+	LocalManagementServiceAnswerTargetPermissionProcedure = "/shiori.local.v1.LocalManagementService/AnswerTargetPermission"
 )
 
 var (
@@ -397,6 +418,55 @@ var (
 			Procedure:  LocalManagementServicePullHistoryProcedure,
 		}
 	})
+	localManagementServiceListTargetsSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_shiori_local_v1_local_proto.Services().ByName("LocalManagementService").Methods().ByName("ListTargets"),
+			Procedure:  LocalManagementServiceListTargetsProcedure,
+		}
+	})
+	localManagementServicePairTargetSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_shiori_local_v1_local_proto.Services().ByName("LocalManagementService").Methods().ByName("PairTarget"),
+			Procedure:  LocalManagementServicePairTargetProcedure,
+		}
+	})
+	localManagementServiceRemoveTargetSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_shiori_local_v1_local_proto.Services().ByName("LocalManagementService").Methods().ByName("RemoveTarget"),
+			Procedure:  LocalManagementServiceRemoveTargetProcedure,
+		}
+	})
+	localManagementServiceCheckTargetSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_shiori_local_v1_local_proto.Services().ByName("LocalManagementService").Methods().ByName("CheckTarget"),
+			Procedure:  LocalManagementServiceCheckTargetProcedure,
+		}
+	})
+	localManagementServiceRunOnTargetSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_shiori_local_v1_local_proto.Services().ByName("LocalManagementService").Methods().ByName("RunOnTarget"),
+			Procedure:  LocalManagementServiceRunOnTargetProcedure,
+		}
+	})
+	localManagementServiceGetTargetSessionSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_shiori_local_v1_local_proto.Services().ByName("LocalManagementService").Methods().ByName("GetTargetSession"),
+			Procedure:  LocalManagementServiceGetTargetSessionProcedure,
+		}
+	})
+	localManagementServiceAnswerTargetPermissionSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_shiori_local_v1_local_proto.Services().ByName("LocalManagementService").Methods().ByName("AnswerTargetPermission"),
+			Procedure:  LocalManagementServiceAnswerTargetPermissionProcedure,
+		}
+	})
 )
 
 // LocalManagementServiceClient is a client for the shiori.local.v1.LocalManagementService service.
@@ -469,6 +539,20 @@ type LocalManagementServiceClient interface {
 	ListSyncStatus(context.Context, *v1.ListSyncStatusRequest) (*v1.ListSyncStatusResponse, error)
 	SetHistorySync(context.Context, *v1.SetHistorySyncRequest) (*v1.SetHistorySyncResponse, error)
 	PullHistory(context.Context, *v1.PullHistoryRequest) (*v1.PullHistoryResponse, error)
+	// targets.list
+	ListTargets(context.Context, *v1.ListTargetsRequest) (*v1.ListTargetsResponse, error)
+	// targets.pair
+	PairTarget(context.Context, *v1.PairTargetRequest) (*v1.PairTargetResponse, error)
+	// targets.remove
+	RemoveTarget(context.Context, *v1.RemoveTargetRequest) (*v1.RemoveTargetResponse, error)
+	// targets.check
+	CheckTarget(context.Context, *v1.CheckTargetRequest) (*v1.CheckTargetResponse, error)
+	// targets.run
+	RunOnTarget(context.Context, *v1.RunOnTargetRequest) (*v1.RunOnTargetResponse, error)
+	// targets.session
+	GetTargetSession(context.Context, *v1.GetTargetSessionRequest) (*v1.GetTargetSessionResponse, error)
+	// targets.answer
+	AnswerTargetPermission(context.Context, *v1.AnswerTargetPermissionRequest) (*v1.AnswerTargetPermissionResponse, error)
 }
 
 // NewLocalManagementServiceClient constructs a client for the
@@ -549,6 +633,20 @@ type LocalManagementServiceHandler interface {
 	ListSyncStatus(context.Context, *v1.ListSyncStatusRequest) (*v1.ListSyncStatusResponse, error)
 	SetHistorySync(context.Context, *v1.SetHistorySyncRequest) (*v1.SetHistorySyncResponse, error)
 	PullHistory(context.Context, *v1.PullHistoryRequest) (*v1.PullHistoryResponse, error)
+	// targets.list
+	ListTargets(context.Context, *v1.ListTargetsRequest) (*v1.ListTargetsResponse, error)
+	// targets.pair
+	PairTarget(context.Context, *v1.PairTargetRequest) (*v1.PairTargetResponse, error)
+	// targets.remove
+	RemoveTarget(context.Context, *v1.RemoveTargetRequest) (*v1.RemoveTargetResponse, error)
+	// targets.check
+	CheckTarget(context.Context, *v1.CheckTargetRequest) (*v1.CheckTargetResponse, error)
+	// targets.run
+	RunOnTarget(context.Context, *v1.RunOnTargetRequest) (*v1.RunOnTargetResponse, error)
+	// targets.session
+	GetTargetSession(context.Context, *v1.GetTargetSessionRequest) (*v1.GetTargetSessionResponse, error)
+	// targets.answer
+	AnswerTargetPermission(context.Context, *v1.AnswerTargetPermissionRequest) (*v1.AnswerTargetPermissionResponse, error)
 }
 
 // RegisterLocalManagementServiceHandler registers svc as the shiori.local.v1.LocalManagementService
@@ -593,6 +691,13 @@ func RegisterLocalManagementServiceHandler(server *connect.Server, svc LocalMana
 		connect.Method{Spec: localManagementServiceListSyncStatusSpec(), Handler: adapter.listSyncStatus},
 		connect.Method{Spec: localManagementServiceSetHistorySyncSpec(), Handler: adapter.setHistorySync},
 		connect.Method{Spec: localManagementServicePullHistorySpec(), Handler: adapter.pullHistory},
+		connect.Method{Spec: localManagementServiceListTargetsSpec(), Handler: adapter.listTargets},
+		connect.Method{Spec: localManagementServicePairTargetSpec(), Handler: adapter.pairTarget},
+		connect.Method{Spec: localManagementServiceRemoveTargetSpec(), Handler: adapter.removeTarget},
+		connect.Method{Spec: localManagementServiceCheckTargetSpec(), Handler: adapter.checkTarget},
+		connect.Method{Spec: localManagementServiceRunOnTargetSpec(), Handler: adapter.runOnTarget},
+		connect.Method{Spec: localManagementServiceGetTargetSessionSpec(), Handler: adapter.getTargetSession},
+		connect.Method{Spec: localManagementServiceAnswerTargetPermissionSpec(), Handler: adapter.answerTargetPermission},
 	)
 }
 
@@ -745,6 +850,34 @@ func (UnimplementedLocalManagementServiceHandler) SetHistorySync(context.Context
 
 func (UnimplementedLocalManagementServiceHandler) PullHistory(context.Context, *v1.PullHistoryRequest) (*v1.PullHistoryResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, "shiori.local.v1.LocalManagementService.PullHistory is not implemented")
+}
+
+func (UnimplementedLocalManagementServiceHandler) ListTargets(context.Context, *v1.ListTargetsRequest) (*v1.ListTargetsResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "shiori.local.v1.LocalManagementService.ListTargets is not implemented")
+}
+
+func (UnimplementedLocalManagementServiceHandler) PairTarget(context.Context, *v1.PairTargetRequest) (*v1.PairTargetResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "shiori.local.v1.LocalManagementService.PairTarget is not implemented")
+}
+
+func (UnimplementedLocalManagementServiceHandler) RemoveTarget(context.Context, *v1.RemoveTargetRequest) (*v1.RemoveTargetResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "shiori.local.v1.LocalManagementService.RemoveTarget is not implemented")
+}
+
+func (UnimplementedLocalManagementServiceHandler) CheckTarget(context.Context, *v1.CheckTargetRequest) (*v1.CheckTargetResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "shiori.local.v1.LocalManagementService.CheckTarget is not implemented")
+}
+
+func (UnimplementedLocalManagementServiceHandler) RunOnTarget(context.Context, *v1.RunOnTargetRequest) (*v1.RunOnTargetResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "shiori.local.v1.LocalManagementService.RunOnTarget is not implemented")
+}
+
+func (UnimplementedLocalManagementServiceHandler) GetTargetSession(context.Context, *v1.GetTargetSessionRequest) (*v1.GetTargetSessionResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "shiori.local.v1.LocalManagementService.GetTargetSession is not implemented")
+}
+
+func (UnimplementedLocalManagementServiceHandler) AnswerTargetPermission(context.Context, *v1.AnswerTargetPermissionRequest) (*v1.AnswerTargetPermissionResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "shiori.local.v1.LocalManagementService.AnswerTargetPermission is not implemented")
 }
 
 type localManagementServiceClient struct {
@@ -1042,6 +1175,62 @@ func (c *localManagementServiceClient) SetHistorySync(ctx context.Context, req *
 func (c *localManagementServiceClient) PullHistory(ctx context.Context, req *v1.PullHistoryRequest) (*v1.PullHistoryResponse, error) {
 	var res v1.PullHistoryResponse
 	if err := c.client.CallUnary(ctx, localManagementServicePullHistorySpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *localManagementServiceClient) ListTargets(ctx context.Context, req *v1.ListTargetsRequest) (*v1.ListTargetsResponse, error) {
+	var res v1.ListTargetsResponse
+	if err := c.client.CallUnary(ctx, localManagementServiceListTargetsSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *localManagementServiceClient) PairTarget(ctx context.Context, req *v1.PairTargetRequest) (*v1.PairTargetResponse, error) {
+	var res v1.PairTargetResponse
+	if err := c.client.CallUnary(ctx, localManagementServicePairTargetSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *localManagementServiceClient) RemoveTarget(ctx context.Context, req *v1.RemoveTargetRequest) (*v1.RemoveTargetResponse, error) {
+	var res v1.RemoveTargetResponse
+	if err := c.client.CallUnary(ctx, localManagementServiceRemoveTargetSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *localManagementServiceClient) CheckTarget(ctx context.Context, req *v1.CheckTargetRequest) (*v1.CheckTargetResponse, error) {
+	var res v1.CheckTargetResponse
+	if err := c.client.CallUnary(ctx, localManagementServiceCheckTargetSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *localManagementServiceClient) RunOnTarget(ctx context.Context, req *v1.RunOnTargetRequest) (*v1.RunOnTargetResponse, error) {
+	var res v1.RunOnTargetResponse
+	if err := c.client.CallUnary(ctx, localManagementServiceRunOnTargetSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *localManagementServiceClient) GetTargetSession(ctx context.Context, req *v1.GetTargetSessionRequest) (*v1.GetTargetSessionResponse, error) {
+	var res v1.GetTargetSessionResponse
+	if err := c.client.CallUnary(ctx, localManagementServiceGetTargetSessionSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *localManagementServiceClient) AnswerTargetPermission(ctx context.Context, req *v1.AnswerTargetPermissionRequest) (*v1.AnswerTargetPermissionResponse, error) {
+	var res v1.AnswerTargetPermissionResponse
+	if err := c.client.CallUnary(ctx, localManagementServiceAnswerTargetPermissionSpec(), req, &res); err != nil {
 		return nil, err
 	}
 	return &res, nil
@@ -1487,6 +1676,90 @@ func (h localManagementServiceHandler) pullHistory(ctx context.Context, _ connec
 		return err
 	}
 	res, err := h.svc.PullHistory(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h localManagementServiceHandler) listTargets(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.ListTargetsRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.ListTargets(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h localManagementServiceHandler) pairTarget(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.PairTargetRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.PairTarget(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h localManagementServiceHandler) removeTarget(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.RemoveTargetRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.RemoveTarget(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h localManagementServiceHandler) checkTarget(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.CheckTargetRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.CheckTarget(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h localManagementServiceHandler) runOnTarget(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.RunOnTargetRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.RunOnTarget(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h localManagementServiceHandler) getTargetSession(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.GetTargetSessionRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.GetTargetSession(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h localManagementServiceHandler) answerTargetPermission(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.AnswerTargetPermissionRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.AnswerTargetPermission(ctx, &req)
 	if err != nil {
 		return err
 	}

@@ -191,8 +191,9 @@ func (c *commandLine) serve(args []string, inherited, daemon bool) (serveErr err
 		}
 		if daemon {
 			c.addRemoteProjectMethods(methods)
-			methods["app.status"] = handle(func(_ context.Context, _ struct{}) (any, error) {
+			methods["app.status"] = handle(func(ctx context.Context, _ struct{}) (any, error) {
 				report, err := c.collectStatus()
+				report.DeviceScope = string(remote.CallerScope(ctx))
 				report.DaemonInstanceID = instance
 				report.Capabilities = []string{"daemon", "draft-generation", "stop-turn"}
 				return report, err
@@ -331,6 +332,14 @@ func (c *commandLine) httpsMethods(ui *app.UI, methods socketapi.Methods) socket
 		if !ok {
 			return nil, &socketapi.Error{Code: "internal", Message: "invalid detail"}
 		}
+		if detail.CanAnswerPermission != nil && *detail.CanAnswerPermission || detail.CanStop != nil && *detail.CanStop {
+			if err := c.store.Read(func(tx *state.Tx) error {
+				detail.executionInfo.restrictRemote(tx, detail.Thread, remote.CallerID(ctx))
+				return nil
+			}); err != nil {
+				return nil, rpcError(err)
+			}
+		}
 		mobile, err := makeMobileDetails(detail)
 		return mobile, rpcError(err)
 	}
@@ -446,6 +455,15 @@ type threadDetails struct {
 	DraftGeneration uint64             `json:"draftGeneration,omitempty"`
 	Project         *domain.ProjectRef `json:"project"`
 	ThinkingSince   string             `json:"thinkingSince,omitempty"`
+}
+
+func (info *executionInfo) restrictRemote(tx *state.Tx, thread domain.Thread, deviceID string) {
+	if info.CanStop != nil && *info.CanStop {
+		*info.CanStop = tx.ValidateRemoteAccess(thread, deviceID, domain.RemoteExecute) == nil
+	}
+	if info.CanAnswerPermission != nil && *info.CanAnswerPermission {
+		*info.CanAnswerPermission = tx.ValidateRemoteAccess(thread, deviceID, domain.RemoteFull) == nil
+	}
 }
 
 func runningTurn(thread domain.Thread) *domain.Turn {
@@ -579,10 +597,12 @@ func (c *commandLine) readMethods(ui *app.UI, warn func(error)) socketapi.Method
 			}
 			return report, nil
 		}),
-		"app.status": handle(func(_ context.Context, _ struct{}) (any, error) {
-			return c.collectStatus()
+		"app.status": handle(func(ctx context.Context, _ struct{}) (any, error) {
+			report, err := c.collectStatus()
+			report.DeviceScope = string(remote.CallerScope(ctx))
+			return report, err
 		}),
-		"threads.list": handle(func(_ context.Context, _ struct{}) (any, error) {
+		"threads.list": handle(func(ctx context.Context, _ struct{}) (any, error) {
 			type summary struct {
 				listItem
 				executionInfo
@@ -617,6 +637,9 @@ func (c *commandLine) readMethods(ui *app.UI, warn func(error)) socketapi.Method
 						RewindTurnID: t.RewindTurnID, ForkFrom: t.ForkFrom, ForkTurnID: t.ForkTurnID, HandoffFrom: t.HandoffFrom, HandoffTo: t.HandoffTo, SubagentFrom: t.SubagentFrom, SubagentTo: t.SubagentTo, QueuedCount: len(t.QueuedMessages),
 						CrashRecovery: t.CrashRecovery}
 					entry := summary{listItem: item, executionInfo: executionFor(t, active, ui != nil, c.daemonMode), ArchivedAt: t.ArchivedAt}
+					if deviceID := remote.CallerID(ctx); deviceID != "" {
+						entry.restrictRemote(tx, t, deviceID)
+					}
 					entry.FinishedTurnCount = len(t.Turns)
 					if len(t.Turns) > 0 {
 						last := &t.Turns[len(t.Turns)-1]

@@ -86,10 +86,11 @@ func (tx *Tx) ValidateRemoteExecution(thread domain.Thread, deviceID string) err
 	if domain.ProviderDisabled(thread.Provider) {
 		return fmt.Errorf("%w: This provider is unavailable", ErrRemoteForbidden)
 	}
-	switch domain.EffectivePermissionMode(thread.Provider, thread.PermissionMode) {
-	case "sandbox_workspace_write", "sandbox_read_only", "agy_plan", "agy_accept_edits", "agy_auto", "claude_plan", "claude_accept_edits", "claude_auto", "cursor_ask", "cursor_plan", "cursor_sandbox", "tools_read_only":
+	mode := domain.EffectivePermissionMode(thread.Provider, thread.PermissionMode)
+	if ExplicitRemoteMode(thread.Provider, mode) {
 		return nil
-	case "inherit":
+	}
+	if mode == "inherit" {
 		inherit, err := RemoteProjectInherit(tx.store.root)
 		if err == nil && inherit[id] {
 			return nil
@@ -108,4 +109,18 @@ func (tx *Tx) ValidateQueuedRemote(thread domain.Thread, msg domain.QueuedMessag
 		}
 	}
 	return err
+}
+
+// ExplicitRemoteMode is shared by desktop controls and the execution check.
+// Provider defaults can include local-only modes such as claude_dont_ask.
+func ExplicitRemoteMode(provider, mode string) bool {
+	if !domain.ValidModeForProvider(provider, mode) {
+		return false
+	}
+	switch mode {
+	case "sandbox_workspace_write", "sandbox_read_only", "agy_plan", "agy_accept_edits", "agy_auto", "claude_plan", "claude_accept_edits", "claude_auto", "cursor_ask", "cursor_plan", "cursor_sandbox", "tools_read_only":
+		return true
+
+	}
+	return false
 }

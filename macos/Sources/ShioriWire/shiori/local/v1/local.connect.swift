@@ -153,6 +153,34 @@ public protocol Shiori_Local_V1_LocalManagementServiceClientInterface: Sendable 
 
     @available(iOS 13, *)
     func `pullHistory`(request: Shiori_Local_V1_PullHistoryRequest, headers: Connect.Headers) async -> ResponseMessage<Shiori_Local_V1_PullHistoryResponse>
+
+    /// targets.list
+    @available(iOS 13, *)
+    func `listTargets`(request: Shiori_Local_V1_ListTargetsRequest, headers: Connect.Headers) async -> ResponseMessage<Shiori_Local_V1_ListTargetsResponse>
+
+    /// targets.pair
+    @available(iOS 13, *)
+    func `pairTarget`(request: Shiori_Local_V1_PairTargetRequest, headers: Connect.Headers) async -> ResponseMessage<Shiori_Local_V1_PairTargetResponse>
+
+    /// targets.remove
+    @available(iOS 13, *)
+    func `removeTarget`(request: Shiori_Local_V1_RemoveTargetRequest, headers: Connect.Headers) async -> ResponseMessage<Shiori_Local_V1_RemoveTargetResponse>
+
+    /// targets.check
+    @available(iOS 13, *)
+    func `checkTarget`(request: Shiori_Local_V1_CheckTargetRequest, headers: Connect.Headers) async -> ResponseMessage<Shiori_Local_V1_CheckTargetResponse>
+
+    /// targets.run
+    @available(iOS 13, *)
+    func `runOnTarget`(request: Shiori_Local_V1_RunOnTargetRequest, headers: Connect.Headers) async -> ResponseMessage<Shiori_Local_V1_RunOnTargetResponse>
+
+    /// targets.session
+    @available(iOS 13, *)
+    func `getTargetSession`(request: Shiori_Local_V1_GetTargetSessionRequest, headers: Connect.Headers) async -> ResponseMessage<Shiori_Local_V1_GetTargetSessionResponse>
+
+    /// targets.answer
+    @available(iOS 13, *)
+    func `answerTargetPermission`(request: Shiori_Local_V1_AnswerTargetPermissionRequest, headers: Connect.Headers) async -> ResponseMessage<Shiori_Local_V1_AnswerTargetPermissionResponse>
 }
 
 /// Concrete implementation of `Shiori_Local_V1_LocalManagementServiceClientInterface`.
@@ -346,5 +374,40 @@ public final class Shiori_Local_V1_LocalManagementServiceClient: Shiori_Local_V1
     @available(iOS 13, *)
     public func `pullHistory`(request: Shiori_Local_V1_PullHistoryRequest, headers: Connect.Headers = [:]) async -> ResponseMessage<Shiori_Local_V1_PullHistoryResponse> {
         return await self.client.unary(path: "/shiori.local.v1.LocalManagementService/PullHistory", idempotencyLevel: .unknown, request: request, headers: headers)
+    }
+
+    @available(iOS 13, *)
+    public func `listTargets`(request: Shiori_Local_V1_ListTargetsRequest, headers: Connect.Headers = [:]) async -> ResponseMessage<Shiori_Local_V1_ListTargetsResponse> {
+        return await self.client.unary(path: "/shiori.local.v1.LocalManagementService/ListTargets", idempotencyLevel: .unknown, request: request, headers: headers)
+    }
+
+    @available(iOS 13, *)
+    public func `pairTarget`(request: Shiori_Local_V1_PairTargetRequest, headers: Connect.Headers = [:]) async -> ResponseMessage<Shiori_Local_V1_PairTargetResponse> {
+        return await self.client.unary(path: "/shiori.local.v1.LocalManagementService/PairTarget", idempotencyLevel: .unknown, request: request, headers: headers)
+    }
+
+    @available(iOS 13, *)
+    public func `removeTarget`(request: Shiori_Local_V1_RemoveTargetRequest, headers: Connect.Headers = [:]) async -> ResponseMessage<Shiori_Local_V1_RemoveTargetResponse> {
+        return await self.client.unary(path: "/shiori.local.v1.LocalManagementService/RemoveTarget", idempotencyLevel: .unknown, request: request, headers: headers)
+    }
+
+    @available(iOS 13, *)
+    public func `checkTarget`(request: Shiori_Local_V1_CheckTargetRequest, headers: Connect.Headers = [:]) async -> ResponseMessage<Shiori_Local_V1_CheckTargetResponse> {
+        return await self.client.unary(path: "/shiori.local.v1.LocalManagementService/CheckTarget", idempotencyLevel: .unknown, request: request, headers: headers)
+    }
+
+    @available(iOS 13, *)
+    public func `runOnTarget`(request: Shiori_Local_V1_RunOnTargetRequest, headers: Connect.Headers = [:]) async -> ResponseMessage<Shiori_Local_V1_RunOnTargetResponse> {
+        return await self.client.unary(path: "/shiori.local.v1.LocalManagementService/RunOnTarget", idempotencyLevel: .unknown, request: request, headers: headers)
+    }
+
+    @available(iOS 13, *)
+    public func `getTargetSession`(request: Shiori_Local_V1_GetTargetSessionRequest, headers: Connect.Headers = [:]) async -> ResponseMessage<Shiori_Local_V1_GetTargetSessionResponse> {
+        return await self.client.unary(path: "/shiori.local.v1.LocalManagementService/GetTargetSession", idempotencyLevel: .unknown, request: request, headers: headers)
+    }
+
+    @available(iOS 13, *)
+    public func `answerTargetPermission`(request: Shiori_Local_V1_AnswerTargetPermissionRequest, headers: Connect.Headers = [:]) async -> ResponseMessage<Shiori_Local_V1_AnswerTargetPermissionResponse> {
+        return await self.client.unary(path: "/shiori.local.v1.LocalManagementService/AnswerTargetPermission", idempotencyLevel: .unknown, request: request, headers: headers)
     }
 }

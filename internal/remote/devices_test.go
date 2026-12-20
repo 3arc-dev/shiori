@@ -62,6 +62,28 @@ func approvePair(t *testing.T, d *Devices, c *Client, code string) (Target, erro
 	return target, err
 }
 
+func TestIssuedHereRejectsUnreadableRegistry(t *testing.T) {
+	d := testDevices(t, t.TempDir())
+	token, err := randomToken()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(d.store.RemoteDevicesPath(), []byte("{"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := IssuedHere(d.store, Target{Token: token}); ok || err == nil {
+		t.Fatal("unreadable registry mistaken for a different issuer")
+	}
+	for _, hash := range []string{"zz", "ff"} {
+		if err := d.store.SaveRemoteDevices([]state.RemoteDevice{{ID: "grant", TokenHash: hash, Scope: wire.Full}}); err != nil {
+			t.Fatal(err)
+		}
+		if ok, err := IssuedHere(d.store, Target{DeviceID: "grant", Token: token}); ok || err == nil {
+			t.Fatal("damaged token hash mistaken for a different issuer")
+		}
+	}
+}
+
 func TestExchangeOnceAndRevoke(t *testing.T) {
 	d := testDevices(t, t.TempDir())
 	path := d.store.RemoteDevicesPath()

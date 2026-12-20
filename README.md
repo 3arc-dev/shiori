@@ -155,6 +155,7 @@ Use **Settings → Auto-approval** on the Mac to edit command rules, choose a re
 - [Mac app and keyboard shortcuts](docs/desktop.md)
 - [Linux app and keyboard shortcuts](linux/README.md)
 - [CLI, bot automation, and local MCP](docs/cli.md)
+- [Pair computers, sync history and run sessions remotely](docs/cli.md#connect-two-computers)
 - [Build and pair the iPhone app](docs/iphone.md)
 - [Providers, permissions, and notifications](docs/configuration.md)
 - [Data storage and network access](docs/privacy.md)

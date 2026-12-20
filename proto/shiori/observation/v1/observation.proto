@@ -39,6 +39,7 @@ message GetStatusResponse {
   optional int64 completion_log_rows = 12;
   optional bool webhook_configured = 13;
   optional bool serve_lock_held = 14;
+  optional string device_scope = 15;
 }
 
 message GetProviderDiagnosticsRequest {}

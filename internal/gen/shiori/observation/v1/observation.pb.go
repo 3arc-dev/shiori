@@ -73,6 +73,7 @@ type GetStatusResponse struct {
 	CompletionLogRows *int64                 `protobuf:"varint,12,opt,name=completion_log_rows,json=completionLogRows,proto3,oneof" json:"completion_log_rows,omitempty"`
 	WebhookConfigured *bool                  `protobuf:"varint,13,opt,name=webhook_configured,json=webhookConfigured,proto3,oneof" json:"webhook_configured,omitempty"`
 	ServeLockHeld     *bool                  `protobuf:"varint,14,opt,name=serve_lock_held,json=serveLockHeld,proto3,oneof" json:"serve_lock_held,omitempty"`
+	DeviceScope       *string                `protobuf:"bytes,15,opt,name=device_scope,json=deviceScope,proto3,oneof" json:"device_scope,omitempty"`
 	unknownFields     protoimpl.UnknownFields
 	sizeCache         protoimpl.SizeCache
 }
@@ -203,6 +204,13 @@ func (x *GetStatusResponse) GetServeLockHeld() bool {
 		return *x.ServeLockHeld
 	}
 	return false
+}
+
+func (x *GetStatusResponse) GetDeviceScope() string {
+	if x != nil && x.DeviceScope != nil {
+		return *x.DeviceScope
+	}
+	return ""
 }
 
 type GetProviderDiagnosticsRequest struct {
@@ -1315,7 +1323,7 @@ var File_shiori_observation_v1_observation_proto protoreflect.FileDescriptor
 const file_shiori_observation_v1_observation_proto_rawDesc = "" +
 	"\n" +
 	"'shiori/observation/v1/observation.proto\x12\x15shiori.observation.v1\"\x12\n" +
-	"\x10GetStatusRequest\"\xdd\x06\n" +
+	"\x10GetStatusRequest\"\x96\a\n" +
 	"\x11GetStatusResponse\x121\n" +
 	"\x12daemon_instance_id\x18\x01 \x01(\tH\x00R\x10daemonInstanceId\x88\x01\x01\x12\"\n" +
 	"\fcapabilities\x18\x02 \x03(\tR\fcapabilities\x12\"\n" +
@@ -1334,7 +1342,8 @@ const file_shiori_observation_v1_observation_proto_rawDesc = "" +
 	"\x13completion_log_rows\x18\f \x01(\x03H\n" +
 	"R\x11completionLogRows\x88\x01\x01\x122\n" +
 	"\x12webhook_configured\x18\r \x01(\bH\vR\x11webhookConfigured\x88\x01\x01\x12+\n" +
-	"\x0fserve_lock_held\x18\x0e \x01(\bH\fR\rserveLockHeld\x88\x01\x01B\x15\n" +
+	"\x0fserve_lock_held\x18\x0e \x01(\bH\fR\rserveLockHeld\x88\x01\x01\x12&\n" +
+	"\fdevice_scope\x18\x0f \x01(\tH\rR\vdeviceScope\x88\x01\x01B\x15\n" +
 	"\x13_daemon_instance_idB\r\n" +
 	"\v_state_rootB\r\n" +
 	"\v_machine_idB\n" +
@@ -1348,7 +1357,8 @@ const file_shiori_observation_v1_observation_proto_rawDesc = "" +
 	"\x10_running_recordsB\x16\n" +
 	"\x14_completion_log_rowsB\x15\n" +
 	"\x13_webhook_configuredB\x12\n" +
-	"\x10_serve_lock_held\"\x1f\n" +
+	"\x10_serve_lock_heldB\x0f\n" +
+	"\r_device_scope\"\x1f\n" +
 	"\x1dGetProviderDiagnosticsRequest\"\x91\x01\n" +
 	"\x1eGetProviderDiagnosticsResponse\x12\x1b\n" +
 	"\x06source\x18\x01 \x01(\tH\x00R\x06source\x88\x01\x01\x12G\n" +

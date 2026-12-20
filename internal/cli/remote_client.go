@@ -188,33 +188,22 @@ func (c *commandLine) remoteTargets(root string, args []string) error {
 		if len(args) != 2 {
 			return errors.New("usage: remote targets pair NAME (read pairing URI from stdin)")
 		}
-		if _, err := remote.LoadTarget(root, args[1]); err == nil {
-			return errors.New("target already exists; remove it first")
-		} else if !errors.Is(err, remote.ErrUnknownTarget) {
-			return err
-		}
 		b, err := io.ReadAll(io.LimitReader(c.in, 2049))
 		if err != nil {
 			return err
 		}
-		offer, code, err := remote.ParseOffer(string(b))
-		if err != nil {
-			return err
-		}
-		client := remote.NewClient(offer)
-		defer client.Close()
 		name, err := os.Hostname()
 		if err != nil || name == "" {
 			return errors.New("Could not determine the requesting computer name")
 		}
-		fmt.Fprintln(c.stderr, "Waiting for approval on the receiving machine for", name)
-		target, err := client.Pair(c.ctx, code, name)
-		target.Name = args[1]
+		store, err := state.Open(root)
 		if err != nil {
 			return err
 		}
-		if err = remote.SaveTarget(root, target); err != nil {
-			return fmt.Errorf("could not save target; revoke device %s on target: %w", target.DeviceID, err)
+		fmt.Fprintln(c.stderr, "Waiting for approval on the receiving machine for", name)
+		target, err := pairTarget(c.ctx, store, pairTargetRequest{Name: args[1], URI: string(b), DeviceName: name})
+		if err != nil {
+			return err
 		}
 		_, err = fmt.Fprintf(c.out, "Paired target %s (device %s, scope %s)\n", target.Name, target.DeviceID, target.Scope)
 		return err

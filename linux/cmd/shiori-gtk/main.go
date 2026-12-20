@@ -65,6 +65,7 @@ type window struct {
 	cancel                                                         context.CancelFunc
 	core                                                           *socketclient.Client
 	connecting, loading, refreshAgain, ready, closing, runStarting bool
+	pairingComputer                                                bool
 	epoch                                                          uint64
 	pendingRef                                                     string
 	prefs                                                          preferences
@@ -248,9 +249,20 @@ func (w *window) rpc(method string, args, result any, done func(error)) {
 	}
 	go func() {
 		ctx := w.ctx
-		if method != "threads.handoff" {
+		timeout := 90 * time.Second
+		switch method {
+		case "threads.handoff":
+			timeout = 0
+		case "targets.pair":
+			timeout = 6 * time.Minute
+		case "targets.check":
+			timeout = 130 * time.Second
+		case "sync.pull":
+			timeout = 31 * time.Minute
+		}
+		if timeout > 0 {
 			var stop context.CancelFunc
-			ctx, stop = context.WithTimeout(w.ctx, 90*time.Second)
+			ctx, stop = context.WithTimeout(w.ctx, timeout)
 			defer stop()
 		}
 		err := c.Call(ctx, method, args, result)

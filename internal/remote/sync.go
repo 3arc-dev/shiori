@@ -129,7 +129,7 @@ func (m *SyncManager) Status(name string) ([]state.SyncStatus, error) {
 	return result, nil
 }
 
-func (m *SyncManager) Set(name string, enabled bool) (state.SyncStatus, error) {
+func (m *SyncManager) Set(name, deviceID string, enabled bool) (state.SyncStatus, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	t, status, err := m.lookup(name)
@@ -138,6 +138,9 @@ func (m *SyncManager) Set(name string, enabled bool) (state.SyncStatus, error) {
 	}
 	if m.ctx.Err() != nil {
 		return status, m.ctx.Err()
+	}
+	if deviceID != "" && deviceID != t.DeviceID {
+		return state.SyncStatus{}, domain.ErrConflict
 	}
 	status.Enabled = enabled
 	if err = m.store.SaveSyncStatus(t.DeviceID, status); err != nil {
@@ -207,7 +210,7 @@ func (m *SyncManager) scheduled(ctx context.Context, t Target) {
 	poll := time.NewTicker(5 * time.Minute)
 	defer poll.Stop()
 	for ctx.Err() == nil {
-		_, _ = m.pull(ctx, t.Name, &t)
+		_, _ = m.pull(ctx, t.Name, t.DeviceID, &t)
 		select {
 		case <-ctx.Done():
 			return
@@ -222,11 +225,11 @@ func (m *SyncManager) scheduled(ctx context.Context, t Target) {
 	}
 }
 
-func (m *SyncManager) Pull(ctx context.Context, name string) (state.SyncStatus, error) {
-	return m.pull(ctx, name, nil)
+func (m *SyncManager) Pull(ctx context.Context, name, deviceID string) (state.SyncStatus, error) {
+	return m.pull(ctx, name, deviceID, nil)
 }
 
-func (m *SyncManager) pull(request context.Context, name string, scheduled *Target) (state.SyncStatus, error) {
+func (m *SyncManager) pull(request context.Context, name, deviceID string, scheduled *Target) (state.SyncStatus, error) {
 	m.mu.Lock()
 	// Do not lose a Watch invalidation while a manual pull is downloading
 	// an older snapshot. Coalesce updates and recheck the registration after it.
@@ -248,6 +251,10 @@ func (m *SyncManager) pull(request context.Context, name string, scheduled *Targ
 	if err != nil || m.ctx.Err() != nil || request.Err() != nil {
 		m.mu.Unlock()
 		return status, errors.Join(err, m.ctx.Err(), request.Err())
+	}
+	if deviceID != "" && t.DeviceID != deviceID {
+		m.mu.Unlock()
+		return state.SyncStatus{}, domain.ErrConflict
 	}
 	if scheduled != nil && (*scheduled != t || !status.Enabled) {
 		m.mu.Unlock()
@@ -299,4 +306,29 @@ func (m *SyncManager) pull(request context.Context, name string, scheduled *Targ
 		}
 	}
 	return status, errors.Join(pullErr, m.store.SaveSyncStatus(t.DeviceID, status))
+}
+
+// Remove only the exact grant selected in the management UI. A name can be
+// reused by another process while the confirmation dialog is open.
+func (m *SyncManager) Remove(name, deviceID string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	t, err := LoadTarget(m.store.Root(), name)
+	if err != nil {
+		return err
+	}
+	if t.DeviceID != deviceID {
+		return domain.ErrConflict
+	}
+	path, err := targetPath(m.store.Root(), name)
+	if err != nil {
+		return err
+	}
+	if err := removeTargetFile(path, &t); err != nil {
+		return err
+	}
+	if p := m.peers[name]; p != nil && p.target == t {
+		m.forget(name)
+	}
+	return nil
 }

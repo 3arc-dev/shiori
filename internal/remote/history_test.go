@@ -25,7 +25,7 @@ func TestScheduledPullWaitsForManualAndRechecksRegistration(t *testing.T) {
 		active := &syncPeer{target: target, pull: func() {}, idle: make(chan struct{})}
 		m := SyncManager{store: store, ctx: t.Context(), peers: map[string]*syncPeer{target.Name: active}}
 		done := make(chan error, 1)
-		go func() { _, err := m.pull(t.Context(), target.Name, &target); done <- err }()
+		go func() { _, err := m.pull(t.Context(), target.Name, "", &target); done <- err }()
 		synctest.Wait()
 		select {
 		case err := <-done:
