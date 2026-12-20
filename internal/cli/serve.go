@@ -222,10 +222,9 @@ func (c *commandLine) serve(args []string, inherited, daemon bool) (serveErr err
 		})
 		if daemon {
 			remoteMethods := socketapi.Methods{}
-			for _, name := range []string{"app.status", "judgeStatus.get", "providers.diagnostics", "threads.list", "projects.list", "ui.waitChanges"} {
+			for _, name := range []string{"app.status", "judgeStatus.get", "providers.diagnostics", "threads.list", "projects.list", "ui.waitChanges", "threads.previewFile"} {
 				remoteMethods[name] = methods[name]
 			}
-			remoteMethods["threads.previewFile"] = c.mobileFilePreviewMethod()
 			remoteMethods["models.list"] = handle(func(ctx context.Context, _ struct{ Refresh bool }) (any, error) {
 				return ui.Lookup.Models(ctx, false)
 			})
@@ -793,6 +792,7 @@ func (c *commandLine) draftMethod(ui *app.UI, existing bool, remoteOnly ...bool)
 
 func (c *commandLine) uiMethods(ui *app.UI, warn func(error)) socketapi.Methods {
 	methods := c.readMethods(ui, warn)
+	methods["threads.previewFile"] = c.mobileFilePreviewMethod()
 	judgeStatus := handle(func(_ context.Context, _ struct{}) (any, error) {
 		settings, err := readJudgeSettings(c.store)
 		if err != nil {

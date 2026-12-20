@@ -70,7 +70,12 @@ func TestMobileFilePreviewHTTP(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	g := &remote.Gateway{Devices: devices, Methods: socketapi.Methods{"threads.previewFile": (&commandLine{store: store}).mobileFilePreviewMethod()}}
+	c := &commandLine{store: store}
+	preview := c.uiMethods(nil, func(error) {})["threads.previewFile"]
+	if preview == nil || c.readMethods(nil, func(error) {})["threads.previewFile"] != nil {
+		t.Fatal("project files must be accessible on UI transports but not shiori.sock")
+	}
+	g := &remote.Gateway{Devices: devices, Methods: socketapi.Methods{"threads.previewFile": preview}}
 	server := httptest.NewTLSServer(g)
 	defer server.Close()
 	for _, tc := range []struct{ name, id, path, want, content string }{
