@@ -88,6 +88,12 @@ public protocol Shiori_Session_V1_SessionServiceClientInterface: Sendable {
 
     @available(iOS 13, *)
     func `delete`(request: Shiori_Session_V1_DeleteRequest, headers: Connect.Headers) async -> ResponseMessage<Shiori_Session_V1_DeleteResponse>
+
+    @available(iOS 13, *)
+    func `acceptHandoff`(request: Shiori_Session_V1_AcceptHandoffRequest, headers: Connect.Headers) async -> ResponseMessage<Shiori_Session_V1_AcceptHandoffResponse>
+
+    @available(iOS 13, *)
+    func `getHandoffAcceptance`(request: Shiori_Session_V1_GetHandoffAcceptanceRequest, headers: Connect.Headers) async -> ResponseMessage<Shiori_Session_V1_GetHandoffAcceptanceResponse>
 }
 
 /// Concrete implementation of `Shiori_Session_V1_SessionServiceClientInterface`.
@@ -226,5 +232,15 @@ public final class Shiori_Session_V1_SessionServiceClient: Shiori_Session_V1_Ses
     @available(iOS 13, *)
     public func `delete`(request: Shiori_Session_V1_DeleteRequest, headers: Connect.Headers = [:]) async -> ResponseMessage<Shiori_Session_V1_DeleteResponse> {
         return await self.client.unary(path: "/shiori.session.v1.SessionService/Delete", idempotencyLevel: .unknown, request: request, headers: headers)
+    }
+
+    @available(iOS 13, *)
+    public func `acceptHandoff`(request: Shiori_Session_V1_AcceptHandoffRequest, headers: Connect.Headers = [:]) async -> ResponseMessage<Shiori_Session_V1_AcceptHandoffResponse> {
+        return await self.client.unary(path: "/shiori.session.v1.SessionService/AcceptHandoff", idempotencyLevel: .unknown, request: request, headers: headers)
+    }
+
+    @available(iOS 13, *)
+    public func `getHandoffAcceptance`(request: Shiori_Session_V1_GetHandoffAcceptanceRequest, headers: Connect.Headers = [:]) async -> ResponseMessage<Shiori_Session_V1_GetHandoffAcceptanceResponse> {
+        return await self.client.unary(path: "/shiori.session.v1.SessionService/GetHandoffAcceptance", idempotencyLevel: .unknown, request: request, headers: headers)
     }
 }

@@ -702,6 +702,20 @@ func (tx *Tx) localFile(id string) string {
 }
 
 func (tx *Tx) readLocal(id string) (*localThread, error) {
+	// After the history link but before the receipt, a crash may leave a
+	// fully written draft. Hide it from readers and all tx.owned mutations.
+	if h := tx.history[id]; h.handoff != nil && h.thread.OwnerMachineID == tx.store.machine && h.generation == 0 {
+		r, err := tx.incoming(h.handoff.HandoffID)
+		if err != nil {
+			return nil, err
+		}
+		if r.Link != *h.handoff {
+			return nil, domain.ErrConflict
+		}
+		if r.Prepared != nil {
+			return nil, nil
+		}
+	}
 	var local localThread
 	err := readJSON(tx.localFile(id), &local, true)
 	if errors.Is(err, os.ErrNotExist) {
@@ -810,6 +824,9 @@ func (tx *Tx) get(id string, projects []domain.Project) (domain.Thread, error) {
 	}
 	if local == nil && t.ID == "" {
 		return t, domain.ErrNotFound
+	}
+	if local == nil && h.handoff != nil {
+		t.ReadOnly = true
 	}
 	if local != nil {
 		if t.ID == "" {

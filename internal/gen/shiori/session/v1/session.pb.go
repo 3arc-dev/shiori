@@ -6544,6 +6544,318 @@ func (x *HandoffLink) GetChild() *ThreadRef {
 	return nil
 }
 
+type AcceptHandoffRequest struct {
+	state           protoimpl.MessageState `protogen:"open.v1"`
+	HandoffId       *string                `protobuf:"bytes,1,opt,name=handoff_id,json=handoffId,proto3,oneof" json:"handoff_id,omitempty"`
+	TargetMachineId *string                `protobuf:"bytes,2,opt,name=target_machine_id,json=targetMachineId,proto3,oneof" json:"target_machine_id,omitempty"`
+	ProjectId       *string                `protobuf:"bytes,3,opt,name=project_id,json=projectId,proto3,oneof" json:"project_id,omitempty"`
+	Provider        *string                `protobuf:"bytes,4,opt,name=provider,proto3,oneof" json:"provider,omitempty"`
+	PermissionMode  *string                `protobuf:"bytes,5,opt,name=permission_mode,json=permissionMode,proto3,oneof" json:"permission_mode,omitempty"`
+	Parent          *ThreadRef             `protobuf:"bytes,6,opt,name=parent,proto3,oneof" json:"parent,omitempty"`
+	SourceSequence  *uint64                `protobuf:"varint,7,opt,name=source_sequence,json=sourceSequence,proto3,oneof" json:"source_sequence,omitempty"`
+	LastTurnId      *string                `protobuf:"bytes,8,opt,name=last_turn_id,json=lastTurnId,proto3,oneof" json:"last_turn_id,omitempty"`
+	Context         *string                `protobuf:"bytes,9,opt,name=context,proto3,oneof" json:"context,omitempty"`
+	NextInstruction *string                `protobuf:"bytes,10,opt,name=next_instruction,json=nextInstruction,proto3,oneof" json:"next_instruction,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
+}
+
+func (x *AcceptHandoffRequest) Reset() {
+	*x = AcceptHandoffRequest{}
+	mi := &file_shiori_session_v1_session_proto_msgTypes[81]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AcceptHandoffRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AcceptHandoffRequest) ProtoMessage() {}
+
+func (x *AcceptHandoffRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_shiori_session_v1_session_proto_msgTypes[81]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AcceptHandoffRequest.ProtoReflect.Descriptor instead.
+func (*AcceptHandoffRequest) Descriptor() ([]byte, []int) {
+	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{81}
+}
+
+func (x *AcceptHandoffRequest) GetHandoffId() string {
+	if x != nil && x.HandoffId != nil {
+		return *x.HandoffId
+	}
+	return ""
+}
+
+func (x *AcceptHandoffRequest) GetTargetMachineId() string {
+	if x != nil && x.TargetMachineId != nil {
+		return *x.TargetMachineId
+	}
+	return ""
+}
+
+func (x *AcceptHandoffRequest) GetProjectId() string {
+	if x != nil && x.ProjectId != nil {
+		return *x.ProjectId
+	}
+	return ""
+}
+
+func (x *AcceptHandoffRequest) GetProvider() string {
+	if x != nil && x.Provider != nil {
+		return *x.Provider
+	}
+	return ""
+}
+
+func (x *AcceptHandoffRequest) GetPermissionMode() string {
+	if x != nil && x.PermissionMode != nil {
+		return *x.PermissionMode
+	}
+	return ""
+}
+
+func (x *AcceptHandoffRequest) GetParent() *ThreadRef {
+	if x != nil {
+		return x.Parent
+	}
+	return nil
+}
+
+func (x *AcceptHandoffRequest) GetSourceSequence() uint64 {
+	if x != nil && x.SourceSequence != nil {
+		return *x.SourceSequence
+	}
+	return 0
+}
+
+func (x *AcceptHandoffRequest) GetLastTurnId() string {
+	if x != nil && x.LastTurnId != nil {
+		return *x.LastTurnId
+	}
+	return ""
+}
+
+func (x *AcceptHandoffRequest) GetContext() string {
+	if x != nil && x.Context != nil {
+		return *x.Context
+	}
+	return ""
+}
+
+func (x *AcceptHandoffRequest) GetNextInstruction() string {
+	if x != nil && x.NextInstruction != nil {
+		return *x.NextInstruction
+	}
+	return ""
+}
+
+type AcceptHandoffResponse struct {
+	state           protoimpl.MessageState `protogen:"open.v1"`
+	HandoffId       *string                `protobuf:"bytes,1,opt,name=handoff_id,json=handoffId,proto3,oneof" json:"handoff_id,omitempty"`
+	State           *string                `protobuf:"bytes,2,opt,name=state,proto3,oneof" json:"state,omitempty"`
+	Digest          *string                `protobuf:"bytes,3,opt,name=digest,proto3,oneof" json:"digest,omitempty"`
+	Id              *string                `protobuf:"bytes,4,opt,name=id,proto3,oneof" json:"id,omitempty"`
+	DraftGeneration *uint64                `protobuf:"varint,5,opt,name=draft_generation,json=draftGeneration,proto3,oneof" json:"draft_generation,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
+}
+
+func (x *AcceptHandoffResponse) Reset() {
+	*x = AcceptHandoffResponse{}
+	mi := &file_shiori_session_v1_session_proto_msgTypes[82]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AcceptHandoffResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AcceptHandoffResponse) ProtoMessage() {}
+
+func (x *AcceptHandoffResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_shiori_session_v1_session_proto_msgTypes[82]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AcceptHandoffResponse.ProtoReflect.Descriptor instead.
+func (*AcceptHandoffResponse) Descriptor() ([]byte, []int) {
+	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{82}
+}
+
+func (x *AcceptHandoffResponse) GetHandoffId() string {
+	if x != nil && x.HandoffId != nil {
+		return *x.HandoffId
+	}
+	return ""
+}
+
+func (x *AcceptHandoffResponse) GetState() string {
+	if x != nil && x.State != nil {
+		return *x.State
+	}
+	return ""
+}
+
+func (x *AcceptHandoffResponse) GetDigest() string {
+	if x != nil && x.Digest != nil {
+		return *x.Digest
+	}
+	return ""
+}
+
+func (x *AcceptHandoffResponse) GetId() string {
+	if x != nil && x.Id != nil {
+		return *x.Id
+	}
+	return ""
+}
+
+func (x *AcceptHandoffResponse) GetDraftGeneration() uint64 {
+	if x != nil && x.DraftGeneration != nil {
+		return *x.DraftGeneration
+	}
+	return 0
+}
+
+type GetHandoffAcceptanceRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	HandoffId     *string                `protobuf:"bytes,1,opt,name=handoff_id,json=handoffId,proto3,oneof" json:"handoff_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetHandoffAcceptanceRequest) Reset() {
+	*x = GetHandoffAcceptanceRequest{}
+	mi := &file_shiori_session_v1_session_proto_msgTypes[83]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetHandoffAcceptanceRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetHandoffAcceptanceRequest) ProtoMessage() {}
+
+func (x *GetHandoffAcceptanceRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_shiori_session_v1_session_proto_msgTypes[83]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetHandoffAcceptanceRequest.ProtoReflect.Descriptor instead.
+func (*GetHandoffAcceptanceRequest) Descriptor() ([]byte, []int) {
+	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{83}
+}
+
+func (x *GetHandoffAcceptanceRequest) GetHandoffId() string {
+	if x != nil && x.HandoffId != nil {
+		return *x.HandoffId
+	}
+	return ""
+}
+
+type GetHandoffAcceptanceResponse struct {
+	state           protoimpl.MessageState `protogen:"open.v1"`
+	HandoffId       *string                `protobuf:"bytes,1,opt,name=handoff_id,json=handoffId,proto3,oneof" json:"handoff_id,omitempty"`
+	State           *string                `protobuf:"bytes,2,opt,name=state,proto3,oneof" json:"state,omitempty"`
+	Digest          *string                `protobuf:"bytes,3,opt,name=digest,proto3,oneof" json:"digest,omitempty"`
+	Id              *string                `protobuf:"bytes,4,opt,name=id,proto3,oneof" json:"id,omitempty"`
+	DraftGeneration *uint64                `protobuf:"varint,5,opt,name=draft_generation,json=draftGeneration,proto3,oneof" json:"draft_generation,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
+}
+
+func (x *GetHandoffAcceptanceResponse) Reset() {
+	*x = GetHandoffAcceptanceResponse{}
+	mi := &file_shiori_session_v1_session_proto_msgTypes[84]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetHandoffAcceptanceResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetHandoffAcceptanceResponse) ProtoMessage() {}
+
+func (x *GetHandoffAcceptanceResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_shiori_session_v1_session_proto_msgTypes[84]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetHandoffAcceptanceResponse.ProtoReflect.Descriptor instead.
+func (*GetHandoffAcceptanceResponse) Descriptor() ([]byte, []int) {
+	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{84}
+}
+
+func (x *GetHandoffAcceptanceResponse) GetHandoffId() string {
+	if x != nil && x.HandoffId != nil {
+		return *x.HandoffId
+	}
+	return ""
+}
+
+func (x *GetHandoffAcceptanceResponse) GetState() string {
+	if x != nil && x.State != nil {
+		return *x.State
+	}
+	return ""
+}
+
+func (x *GetHandoffAcceptanceResponse) GetDigest() string {
+	if x != nil && x.Digest != nil {
+		return *x.Digest
+	}
+	return ""
+}
+
+func (x *GetHandoffAcceptanceResponse) GetId() string {
+	if x != nil && x.Id != nil {
+		return *x.Id
+	}
+	return ""
+}
+
+func (x *GetHandoffAcceptanceResponse) GetDraftGeneration() uint64 {
+	if x != nil && x.DraftGeneration != nil {
+		return *x.DraftGeneration
+	}
+	return 0
+}
+
 var File_shiori_session_v1_session_proto protoreflect.FileDescriptor
 
 const file_shiori_session_v1_session_proto_rawDesc = "" +
@@ -7553,7 +7865,61 @@ const file_shiori_session_v1_session_proto_rawDesc = "" +
 	"handoff_id\x18\x01 \x01(\tH\x00R\thandoffId\x88\x01\x01\x124\n" +
 	"\x06parent\x18\x02 \x01(\v2\x1c.shiori.session.v1.ThreadRefR\x06parent\x122\n" +
 	"\x05child\x18\x03 \x01(\v2\x1c.shiori.session.v1.ThreadRefR\x05childB\r\n" +
-	"\v_handoff_id2\xe3\x12\n" +
+	"\v_handoff_id\"\xe3\x04\n" +
+	"\x14AcceptHandoffRequest\x12\"\n" +
+	"\n" +
+	"handoff_id\x18\x01 \x01(\tH\x00R\thandoffId\x88\x01\x01\x12/\n" +
+	"\x11target_machine_id\x18\x02 \x01(\tH\x01R\x0ftargetMachineId\x88\x01\x01\x12\"\n" +
+	"\n" +
+	"project_id\x18\x03 \x01(\tH\x02R\tprojectId\x88\x01\x01\x12\x1f\n" +
+	"\bprovider\x18\x04 \x01(\tH\x03R\bprovider\x88\x01\x01\x12,\n" +
+	"\x0fpermission_mode\x18\x05 \x01(\tH\x04R\x0epermissionMode\x88\x01\x01\x129\n" +
+	"\x06parent\x18\x06 \x01(\v2\x1c.shiori.session.v1.ThreadRefH\x05R\x06parent\x88\x01\x01\x12,\n" +
+	"\x0fsource_sequence\x18\a \x01(\x04H\x06R\x0esourceSequence\x88\x01\x01\x12%\n" +
+	"\flast_turn_id\x18\b \x01(\tH\aR\n" +
+	"lastTurnId\x88\x01\x01\x12\x1d\n" +
+	"\acontext\x18\t \x01(\tH\bR\acontext\x88\x01\x01\x12.\n" +
+	"\x10next_instruction\x18\n" +
+	" \x01(\tH\tR\x0fnextInstruction\x88\x01\x01B\r\n" +
+	"\v_handoff_idB\x14\n" +
+	"\x12_target_machine_idB\r\n" +
+	"\v_project_idB\v\n" +
+	"\t_providerB\x12\n" +
+	"\x10_permission_modeB\t\n" +
+	"\a_parentB\x12\n" +
+	"\x10_source_sequenceB\x0f\n" +
+	"\r_last_turn_idB\n" +
+	"\n" +
+	"\b_contextB\x13\n" +
+	"\x11_next_instruction\"\xf8\x01\n" +
+	"\x15AcceptHandoffResponse\x12\"\n" +
+	"\n" +
+	"handoff_id\x18\x01 \x01(\tH\x00R\thandoffId\x88\x01\x01\x12\x19\n" +
+	"\x05state\x18\x02 \x01(\tH\x01R\x05state\x88\x01\x01\x12\x1b\n" +
+	"\x06digest\x18\x03 \x01(\tH\x02R\x06digest\x88\x01\x01\x12\x13\n" +
+	"\x02id\x18\x04 \x01(\tH\x03R\x02id\x88\x01\x01\x12.\n" +
+	"\x10draft_generation\x18\x05 \x01(\x04H\x04R\x0fdraftGeneration\x88\x01\x01B\r\n" +
+	"\v_handoff_idB\b\n" +
+	"\x06_stateB\t\n" +
+	"\a_digestB\x05\n" +
+	"\x03_idB\x13\n" +
+	"\x11_draft_generation\"P\n" +
+	"\x1bGetHandoffAcceptanceRequest\x12\"\n" +
+	"\n" +
+	"handoff_id\x18\x01 \x01(\tH\x00R\thandoffId\x88\x01\x01B\r\n" +
+	"\v_handoff_id\"\xff\x01\n" +
+	"\x1cGetHandoffAcceptanceResponse\x12\"\n" +
+	"\n" +
+	"handoff_id\x18\x01 \x01(\tH\x00R\thandoffId\x88\x01\x01\x12\x19\n" +
+	"\x05state\x18\x02 \x01(\tH\x01R\x05state\x88\x01\x01\x12\x1b\n" +
+	"\x06digest\x18\x03 \x01(\tH\x02R\x06digest\x88\x01\x01\x12\x13\n" +
+	"\x02id\x18\x04 \x01(\tH\x03R\x02id\x88\x01\x01\x12.\n" +
+	"\x10draft_generation\x18\x05 \x01(\x04H\x04R\x0fdraftGeneration\x88\x01\x01B\r\n" +
+	"\v_handoff_idB\b\n" +
+	"\x06_stateB\t\n" +
+	"\a_digestB\x05\n" +
+	"\x03_idB\x13\n" +
+	"\x11_draft_generation2\xc0\x14\n" +
 	"\x0eSessionService\x12\\\n" +
 	"\vListThreads\x12%.shiori.session.v1.ListThreadsRequest\x1a&.shiori.session.v1.ListThreadsResponse\x12V\n" +
 	"\tGetThread\x12#.shiori.session.v1.GetThreadRequest\x1a$.shiori.session.v1.GetThreadResponse\x12_\n" +
@@ -7582,7 +7948,9 @@ const file_shiori_session_v1_session_proto_rawDesc = "" +
 	"\x11SetPermissionMode\x12+.shiori.session.v1.SetPermissionModeRequest\x1a,.shiori.session.v1.SetPermissionModeResponse\x12S\n" +
 	"\bSetTitle\x12\".shiori.session.v1.SetTitleRequest\x1a#.shiori.session.v1.SetTitleResponse\x12V\n" +
 	"\tUnarchive\x12#.shiori.session.v1.UnarchiveRequest\x1a$.shiori.session.v1.UnarchiveResponse\x12M\n" +
-	"\x06Delete\x12 .shiori.session.v1.DeleteRequest\x1a!.shiori.session.v1.DeleteResponseBEZCgithub.com/3arc-dev/shiori/internal/gen/shiori/session/v1;sessionv1b\x06proto3"
+	"\x06Delete\x12 .shiori.session.v1.DeleteRequest\x1a!.shiori.session.v1.DeleteResponse\x12b\n" +
+	"\rAcceptHandoff\x12'.shiori.session.v1.AcceptHandoffRequest\x1a(.shiori.session.v1.AcceptHandoffResponse\x12w\n" +
+	"\x14GetHandoffAcceptance\x12..shiori.session.v1.GetHandoffAcceptanceRequest\x1a/.shiori.session.v1.GetHandoffAcceptanceResponseBEZCgithub.com/3arc-dev/shiori/internal/gen/shiori/session/v1;sessionv1b\x06proto3"
 
 var (
 	file_shiori_session_v1_session_proto_rawDescOnce sync.Once
@@ -7596,7 +7964,7 @@ func file_shiori_session_v1_session_proto_rawDescGZIP() []byte {
 	return file_shiori_session_v1_session_proto_rawDescData
 }
 
-var file_shiori_session_v1_session_proto_msgTypes = make([]protoimpl.MessageInfo, 81)
+var file_shiori_session_v1_session_proto_msgTypes = make([]protoimpl.MessageInfo, 85)
 var file_shiori_session_v1_session_proto_goTypes = []any{
 	(*ListThreadsRequest)(nil),           // 0: shiori.session.v1.ListThreadsRequest
 	(*ListThreadsResponse)(nil),          // 1: shiori.session.v1.ListThreadsResponse
@@ -7679,6 +8047,10 @@ var file_shiori_session_v1_session_proto_goTypes = []any{
 	(*FileChangeKindObject)(nil),         // 78: shiori.session.v1.FileChangeKindObject
 	(*ThreadRef)(nil),                    // 79: shiori.session.v1.ThreadRef
 	(*HandoffLink)(nil),                  // 80: shiori.session.v1.HandoffLink
+	(*AcceptHandoffRequest)(nil),         // 81: shiori.session.v1.AcceptHandoffRequest
+	(*AcceptHandoffResponse)(nil),        // 82: shiori.session.v1.AcceptHandoffResponse
+	(*GetHandoffAcceptanceRequest)(nil),  // 83: shiori.session.v1.GetHandoffAcceptanceRequest
+	(*GetHandoffAcceptanceResponse)(nil), // 84: shiori.session.v1.GetHandoffAcceptanceResponse
 }
 var file_shiori_session_v1_session_proto_depIdxs = []int32{
 	53, // 0: shiori.session.v1.ListThreadsResponse.items:type_name -> shiori.session.v1.ThreadSummary
@@ -7737,63 +8109,68 @@ var file_shiori_session_v1_session_proto_depIdxs = []int32{
 	78, // 53: shiori.session.v1.FileChangeKind.object:type_name -> shiori.session.v1.FileChangeKindObject
 	79, // 54: shiori.session.v1.HandoffLink.parent:type_name -> shiori.session.v1.ThreadRef
 	79, // 55: shiori.session.v1.HandoffLink.child:type_name -> shiori.session.v1.ThreadRef
-	0,  // 56: shiori.session.v1.SessionService.ListThreads:input_type -> shiori.session.v1.ListThreadsRequest
-	2,  // 57: shiori.session.v1.SessionService.GetThread:input_type -> shiori.session.v1.GetThreadRequest
-	4,  // 58: shiori.session.v1.SessionService.ListProjects:input_type -> shiori.session.v1.ListProjectsRequest
-	6,  // 59: shiori.session.v1.SessionService.GetMobileThread:input_type -> shiori.session.v1.GetMobileThreadRequest
-	8,  // 60: shiori.session.v1.SessionService.GetMobileTurns:input_type -> shiori.session.v1.GetMobileTurnsRequest
-	10, // 61: shiori.session.v1.SessionService.CreateDraft:input_type -> shiori.session.v1.CreateDraftRequest
-	12, // 62: shiori.session.v1.SessionService.SaveDraft:input_type -> shiori.session.v1.SaveDraftRequest
-	14, // 63: shiori.session.v1.SessionService.Send:input_type -> shiori.session.v1.SendRequest
-	16, // 64: shiori.session.v1.SessionService.Enqueue:input_type -> shiori.session.v1.EnqueueRequest
-	19, // 65: shiori.session.v1.SessionService.Stop:input_type -> shiori.session.v1.StopRequest
-	21, // 66: shiori.session.v1.SessionService.Archive:input_type -> shiori.session.v1.ArchiveRequest
-	23, // 67: shiori.session.v1.SessionService.AnswerPermission:input_type -> shiori.session.v1.AnswerPermissionRequest
-	25, // 68: shiori.session.v1.SessionService.Fork:input_type -> shiori.session.v1.ForkRequest
-	27, // 69: shiori.session.v1.SessionService.Rewind:input_type -> shiori.session.v1.RewindRequest
-	29, // 70: shiori.session.v1.SessionService.UndoRewind:input_type -> shiori.session.v1.UndoRewindRequest
-	31, // 71: shiori.session.v1.SessionService.RetryComputerUse:input_type -> shiori.session.v1.RetryComputerUseRequest
-	33, // 72: shiori.session.v1.SessionService.ResumeInterrupted:input_type -> shiori.session.v1.ResumeInterruptedRequest
-	35, // 73: shiori.session.v1.SessionService.DismissCrashRecovery:input_type -> shiori.session.v1.DismissCrashRecoveryRequest
-	37, // 74: shiori.session.v1.SessionService.Dequeue:input_type -> shiori.session.v1.DequeueRequest
-	39, // 75: shiori.session.v1.SessionService.SendQueued:input_type -> shiori.session.v1.SendQueuedRequest
-	41, // 76: shiori.session.v1.SessionService.SteerQueued:input_type -> shiori.session.v1.SteerQueuedRequest
-	43, // 77: shiori.session.v1.SessionService.Handoff:input_type -> shiori.session.v1.HandoffRequest
-	45, // 78: shiori.session.v1.SessionService.SetPermissionMode:input_type -> shiori.session.v1.SetPermissionModeRequest
-	47, // 79: shiori.session.v1.SessionService.SetTitle:input_type -> shiori.session.v1.SetTitleRequest
-	49, // 80: shiori.session.v1.SessionService.Unarchive:input_type -> shiori.session.v1.UnarchiveRequest
-	51, // 81: shiori.session.v1.SessionService.Delete:input_type -> shiori.session.v1.DeleteRequest
-	1,  // 82: shiori.session.v1.SessionService.ListThreads:output_type -> shiori.session.v1.ListThreadsResponse
-	3,  // 83: shiori.session.v1.SessionService.GetThread:output_type -> shiori.session.v1.GetThreadResponse
-	5,  // 84: shiori.session.v1.SessionService.ListProjects:output_type -> shiori.session.v1.ListProjectsResponse
-	7,  // 85: shiori.session.v1.SessionService.GetMobileThread:output_type -> shiori.session.v1.GetMobileThreadResponse
-	9,  // 86: shiori.session.v1.SessionService.GetMobileTurns:output_type -> shiori.session.v1.GetMobileTurnsResponse
-	11, // 87: shiori.session.v1.SessionService.CreateDraft:output_type -> shiori.session.v1.CreateDraftResponse
-	13, // 88: shiori.session.v1.SessionService.SaveDraft:output_type -> shiori.session.v1.SaveDraftResponse
-	15, // 89: shiori.session.v1.SessionService.Send:output_type -> shiori.session.v1.SendResponse
-	18, // 90: shiori.session.v1.SessionService.Enqueue:output_type -> shiori.session.v1.EnqueueResponse
-	20, // 91: shiori.session.v1.SessionService.Stop:output_type -> shiori.session.v1.StopResponse
-	22, // 92: shiori.session.v1.SessionService.Archive:output_type -> shiori.session.v1.ArchiveResponse
-	24, // 93: shiori.session.v1.SessionService.AnswerPermission:output_type -> shiori.session.v1.AnswerPermissionResponse
-	26, // 94: shiori.session.v1.SessionService.Fork:output_type -> shiori.session.v1.ForkResponse
-	28, // 95: shiori.session.v1.SessionService.Rewind:output_type -> shiori.session.v1.RewindResponse
-	30, // 96: shiori.session.v1.SessionService.UndoRewind:output_type -> shiori.session.v1.UndoRewindResponse
-	32, // 97: shiori.session.v1.SessionService.RetryComputerUse:output_type -> shiori.session.v1.RetryComputerUseResponse
-	34, // 98: shiori.session.v1.SessionService.ResumeInterrupted:output_type -> shiori.session.v1.ResumeInterruptedResponse
-	36, // 99: shiori.session.v1.SessionService.DismissCrashRecovery:output_type -> shiori.session.v1.DismissCrashRecoveryResponse
-	38, // 100: shiori.session.v1.SessionService.Dequeue:output_type -> shiori.session.v1.DequeueResponse
-	40, // 101: shiori.session.v1.SessionService.SendQueued:output_type -> shiori.session.v1.SendQueuedResponse
-	42, // 102: shiori.session.v1.SessionService.SteerQueued:output_type -> shiori.session.v1.SteerQueuedResponse
-	44, // 103: shiori.session.v1.SessionService.Handoff:output_type -> shiori.session.v1.HandoffResponse
-	46, // 104: shiori.session.v1.SessionService.SetPermissionMode:output_type -> shiori.session.v1.SetPermissionModeResponse
-	48, // 105: shiori.session.v1.SessionService.SetTitle:output_type -> shiori.session.v1.SetTitleResponse
-	50, // 106: shiori.session.v1.SessionService.Unarchive:output_type -> shiori.session.v1.UnarchiveResponse
-	52, // 107: shiori.session.v1.SessionService.Delete:output_type -> shiori.session.v1.DeleteResponse
-	82, // [82:108] is the sub-list for method output_type
-	56, // [56:82] is the sub-list for method input_type
-	56, // [56:56] is the sub-list for extension type_name
-	56, // [56:56] is the sub-list for extension extendee
-	0,  // [0:56] is the sub-list for field type_name
+	79, // 56: shiori.session.v1.AcceptHandoffRequest.parent:type_name -> shiori.session.v1.ThreadRef
+	0,  // 57: shiori.session.v1.SessionService.ListThreads:input_type -> shiori.session.v1.ListThreadsRequest
+	2,  // 58: shiori.session.v1.SessionService.GetThread:input_type -> shiori.session.v1.GetThreadRequest
+	4,  // 59: shiori.session.v1.SessionService.ListProjects:input_type -> shiori.session.v1.ListProjectsRequest
+	6,  // 60: shiori.session.v1.SessionService.GetMobileThread:input_type -> shiori.session.v1.GetMobileThreadRequest
+	8,  // 61: shiori.session.v1.SessionService.GetMobileTurns:input_type -> shiori.session.v1.GetMobileTurnsRequest
+	10, // 62: shiori.session.v1.SessionService.CreateDraft:input_type -> shiori.session.v1.CreateDraftRequest
+	12, // 63: shiori.session.v1.SessionService.SaveDraft:input_type -> shiori.session.v1.SaveDraftRequest
+	14, // 64: shiori.session.v1.SessionService.Send:input_type -> shiori.session.v1.SendRequest
+	16, // 65: shiori.session.v1.SessionService.Enqueue:input_type -> shiori.session.v1.EnqueueRequest
+	19, // 66: shiori.session.v1.SessionService.Stop:input_type -> shiori.session.v1.StopRequest
+	21, // 67: shiori.session.v1.SessionService.Archive:input_type -> shiori.session.v1.ArchiveRequest
+	23, // 68: shiori.session.v1.SessionService.AnswerPermission:input_type -> shiori.session.v1.AnswerPermissionRequest
+	25, // 69: shiori.session.v1.SessionService.Fork:input_type -> shiori.session.v1.ForkRequest
+	27, // 70: shiori.session.v1.SessionService.Rewind:input_type -> shiori.session.v1.RewindRequest
+	29, // 71: shiori.session.v1.SessionService.UndoRewind:input_type -> shiori.session.v1.UndoRewindRequest
+	31, // 72: shiori.session.v1.SessionService.RetryComputerUse:input_type -> shiori.session.v1.RetryComputerUseRequest
+	33, // 73: shiori.session.v1.SessionService.ResumeInterrupted:input_type -> shiori.session.v1.ResumeInterruptedRequest
+	35, // 74: shiori.session.v1.SessionService.DismissCrashRecovery:input_type -> shiori.session.v1.DismissCrashRecoveryRequest
+	37, // 75: shiori.session.v1.SessionService.Dequeue:input_type -> shiori.session.v1.DequeueRequest
+	39, // 76: shiori.session.v1.SessionService.SendQueued:input_type -> shiori.session.v1.SendQueuedRequest
+	41, // 77: shiori.session.v1.SessionService.SteerQueued:input_type -> shiori.session.v1.SteerQueuedRequest
+	43, // 78: shiori.session.v1.SessionService.Handoff:input_type -> shiori.session.v1.HandoffRequest
+	45, // 79: shiori.session.v1.SessionService.SetPermissionMode:input_type -> shiori.session.v1.SetPermissionModeRequest
+	47, // 80: shiori.session.v1.SessionService.SetTitle:input_type -> shiori.session.v1.SetTitleRequest
+	49, // 81: shiori.session.v1.SessionService.Unarchive:input_type -> shiori.session.v1.UnarchiveRequest
+	51, // 82: shiori.session.v1.SessionService.Delete:input_type -> shiori.session.v1.DeleteRequest
+	81, // 83: shiori.session.v1.SessionService.AcceptHandoff:input_type -> shiori.session.v1.AcceptHandoffRequest
+	83, // 84: shiori.session.v1.SessionService.GetHandoffAcceptance:input_type -> shiori.session.v1.GetHandoffAcceptanceRequest
+	1,  // 85: shiori.session.v1.SessionService.ListThreads:output_type -> shiori.session.v1.ListThreadsResponse
+	3,  // 86: shiori.session.v1.SessionService.GetThread:output_type -> shiori.session.v1.GetThreadResponse
+	5,  // 87: shiori.session.v1.SessionService.ListProjects:output_type -> shiori.session.v1.ListProjectsResponse
+	7,  // 88: shiori.session.v1.SessionService.GetMobileThread:output_type -> shiori.session.v1.GetMobileThreadResponse
+	9,  // 89: shiori.session.v1.SessionService.GetMobileTurns:output_type -> shiori.session.v1.GetMobileTurnsResponse
+	11, // 90: shiori.session.v1.SessionService.CreateDraft:output_type -> shiori.session.v1.CreateDraftResponse
+	13, // 91: shiori.session.v1.SessionService.SaveDraft:output_type -> shiori.session.v1.SaveDraftResponse
+	15, // 92: shiori.session.v1.SessionService.Send:output_type -> shiori.session.v1.SendResponse
+	18, // 93: shiori.session.v1.SessionService.Enqueue:output_type -> shiori.session.v1.EnqueueResponse
+	20, // 94: shiori.session.v1.SessionService.Stop:output_type -> shiori.session.v1.StopResponse
+	22, // 95: shiori.session.v1.SessionService.Archive:output_type -> shiori.session.v1.ArchiveResponse
+	24, // 96: shiori.session.v1.SessionService.AnswerPermission:output_type -> shiori.session.v1.AnswerPermissionResponse
+	26, // 97: shiori.session.v1.SessionService.Fork:output_type -> shiori.session.v1.ForkResponse
+	28, // 98: shiori.session.v1.SessionService.Rewind:output_type -> shiori.session.v1.RewindResponse
+	30, // 99: shiori.session.v1.SessionService.UndoRewind:output_type -> shiori.session.v1.UndoRewindResponse
+	32, // 100: shiori.session.v1.SessionService.RetryComputerUse:output_type -> shiori.session.v1.RetryComputerUseResponse
+	34, // 101: shiori.session.v1.SessionService.ResumeInterrupted:output_type -> shiori.session.v1.ResumeInterruptedResponse
+	36, // 102: shiori.session.v1.SessionService.DismissCrashRecovery:output_type -> shiori.session.v1.DismissCrashRecoveryResponse
+	38, // 103: shiori.session.v1.SessionService.Dequeue:output_type -> shiori.session.v1.DequeueResponse
+	40, // 104: shiori.session.v1.SessionService.SendQueued:output_type -> shiori.session.v1.SendQueuedResponse
+	42, // 105: shiori.session.v1.SessionService.SteerQueued:output_type -> shiori.session.v1.SteerQueuedResponse
+	44, // 106: shiori.session.v1.SessionService.Handoff:output_type -> shiori.session.v1.HandoffResponse
+	46, // 107: shiori.session.v1.SessionService.SetPermissionMode:output_type -> shiori.session.v1.SetPermissionModeResponse
+	48, // 108: shiori.session.v1.SessionService.SetTitle:output_type -> shiori.session.v1.SetTitleResponse
+	50, // 109: shiori.session.v1.SessionService.Unarchive:output_type -> shiori.session.v1.UnarchiveResponse
+	52, // 110: shiori.session.v1.SessionService.Delete:output_type -> shiori.session.v1.DeleteResponse
+	82, // 111: shiori.session.v1.SessionService.AcceptHandoff:output_type -> shiori.session.v1.AcceptHandoffResponse
+	84, // 112: shiori.session.v1.SessionService.GetHandoffAcceptance:output_type -> shiori.session.v1.GetHandoffAcceptanceResponse
+	85, // [85:113] is the sub-list for method output_type
+	57, // [57:85] is the sub-list for method input_type
+	57, // [57:57] is the sub-list for extension type_name
+	57, // [57:57] is the sub-list for extension extendee
+	0,  // [0:57] is the sub-list for field type_name
 }
 
 func init() { file_shiori_session_v1_session_proto_init() }
@@ -7889,13 +8266,17 @@ func file_shiori_session_v1_session_proto_init() {
 	file_shiori_session_v1_session_proto_msgTypes[78].OneofWrappers = []any{}
 	file_shiori_session_v1_session_proto_msgTypes[79].OneofWrappers = []any{}
 	file_shiori_session_v1_session_proto_msgTypes[80].OneofWrappers = []any{}
+	file_shiori_session_v1_session_proto_msgTypes[81].OneofWrappers = []any{}
+	file_shiori_session_v1_session_proto_msgTypes[82].OneofWrappers = []any{}
+	file_shiori_session_v1_session_proto_msgTypes[83].OneofWrappers = []any{}
+	file_shiori_session_v1_session_proto_msgTypes[84].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_shiori_session_v1_session_proto_rawDesc), len(file_shiori_session_v1_session_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   81,
+			NumMessages:   85,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

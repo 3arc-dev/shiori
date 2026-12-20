@@ -53,6 +53,25 @@ func setupRemote(ctx context.Context, store *state.Store, instance string, uiMet
 	root := store.Root()
 	syncer := remote.StartSync(ctx, store, warn)
 	registerTargetMethods(store, syncer, uiMethods)
+	uiMethods["remote.handoffWrites"] = handle(func(_ context.Context, p struct {
+		Action            string
+		AllReadersUpdated bool
+	}) (any, error) {
+		switch p.Action {
+		case "status":
+		case "enable", "disable":
+			if p.Action == "enable" && !p.AllReadersUpdated {
+				return nil, domain.Invalid("Update all readers first. Downgrades are unsupported after writing a handoff")
+			}
+			if err := store.SetHandoffWrites(p.Action == "enable"); err != nil {
+				return nil, err
+			}
+		default:
+			return nil, domain.Invalid("Choose handoff write status, enable or disable")
+		}
+		enabled, err := store.HandoffWrites()
+		return map[string]bool{"enabled": enabled}, err
+	})
 	uiMethods["sync.status"] = handle(func(_ context.Context, p struct{ Name string }) (any, error) {
 		return syncer.Status(p.Name)
 	})
@@ -295,7 +314,7 @@ func (c *commandLine) remoteCommand(args []string) error {
 		}
 	}
 	if len(args) == 0 || (len(args) == 1 && (args[0] == "--help" || args[0] == "-h")) {
-		const usage = "Usage: shiori remote pair | enable-and-pair | pending | approve ID SCOPE | deny ID | devices | scope ID SCOPE | revoke ID | allowed-projects | allow-project PROJECT_ID on|off | targets | sync [NAME [status|on|off|now]] | projects | run | show | answer\nSCOPE: read-only, execute or full\n"
+		const usage = "Usage: shiori remote pair | enable-and-pair | pending | approve ID SCOPE | deny ID | devices | scope ID SCOPE | revoke ID | allowed-projects | allow-project PROJECT_ID on|off | handoff-writes status|disable|enable --all-readers-updated | targets | sync [NAME [status|on|off|now]] | projects | run | show | answer\nSCOPE: read-only, execute or full\n"
 		if len(args) == 1 {
 			_, err := io.WriteString(c.out, usage)
 			return err
@@ -343,6 +362,14 @@ func remoteCommandRequest(args []string) (string, map[string]any, error) {
 		return "", nil, errors.New("Remote operation is required")
 	}
 	switch args[0] {
+	case "handoff-writes":
+		if len(args) == 2 && (args[1] == "status" || args[1] == "disable") {
+			return "remote.handoffWrites", map[string]any{"action": args[1]}, nil
+		}
+		if len(args) == 3 && args[1] == "enable" && args[2] == "--all-readers-updated" {
+			return "remote.handoffWrites", map[string]any{"action": "enable", "allReadersUpdated": true}, nil
+		}
+		return "", nil, errors.New("Usage: shiori remote handoff-writes status | disable | enable --all-readers-updated (no downgrades after first use)")
 	case "pair", "devices", "pending", "enable-and-pair", "allowed-projects":
 		if len(args) != 1 {
 			return "", nil, errors.New("Unexpected arguments")

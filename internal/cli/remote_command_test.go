@@ -25,6 +25,9 @@ func TestRemoteCommandRequest(t *testing.T) {
 		{"allow-project a on", "executionProjects.set", map[string]any{"projectId": "a", "allow": true}},
 		{"allow-project a off", "executionProjects.set", map[string]any{"projectId": "a", "allow": false}},
 		{"allowed-projects", "executionProjects.get", nil},
+		{"handoff-writes status", "remote.handoffWrites", map[string]any{"action": "status"}},
+		{"handoff-writes disable", "remote.handoffWrites", map[string]any{"action": "disable"}},
+		{"handoff-writes enable --all-readers-updated", "remote.handoffWrites", map[string]any{"action": "enable", "allReadersUpdated": true}},
 		{"enable-and-pair", "remote.enableAndPair", nil},
 		{"sync", "sync.status", nil},
 		{"sync laptop", "sync.status", map[string]any{"name": "laptop"}},
@@ -56,6 +59,7 @@ func TestRemoteCommandInvalidArgs(t *testing.T) {
 		{"scope", "d", "unknown"}, {"scope", "d", "full", "extra"},
 		{"allow-project", "a"}, {"allow-project", "a", "true"}, {"allow-project", " ", "on"},
 		{"allowed-projects", "extra"}, {"enable-and-pair", "extra"},
+		{"handoff-writes", "enable"}, {"handoff-writes", "enable", "--force"},
 		{"sync", ""}, {"sync", " ", "on"}, {"sync", "laptop", "unknown"},
 		{"sync", "laptop", "status", "extra"}, {"sync", "laptop", "now", "extra"},
 	} {

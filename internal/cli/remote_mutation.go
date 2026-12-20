@@ -3,11 +3,13 @@ package cli
 import (
 	"context"
 	"encoding/json"
+	"time"
 
 	"github.com/3arc-dev/shiori/internal/app"
 	"github.com/3arc-dev/shiori/internal/domain"
 	"github.com/3arc-dev/shiori/internal/remote"
 	"github.com/3arc-dev/shiori/internal/socketapi"
+	"github.com/3arc-dev/shiori/internal/state"
 )
 
 // remoteMutationMethods restricts inputs before invoking the same transactions as the desktop.
@@ -53,6 +55,24 @@ func (c *commandLine) remoteMutationMethods(ui *app.UI, methods socketapi.Method
 		}
 	}
 	return socketapi.Methods{
+		"threads.acceptHandoff": handle(func(ctx context.Context, p state.HandoffPackage) (any, error) {
+			var result state.HandoffAcceptance
+			err := c.store.Update(func(tx *state.Tx) error {
+				var err error
+				result, err = tx.AcceptHandoff(p, remote.CallerID(ctx), time.Now())
+				return err
+			})
+			return result, err
+		}),
+		"threads.getHandoffAcceptance": handle(func(ctx context.Context, p struct{ HandoffID string }) (any, error) {
+			var result state.HandoffAcceptance
+			err := c.store.Read(func(tx *state.Tx) error {
+				var err error
+				result, err = tx.GetHandoffAcceptance(p.HandoffID, remote.CallerID(ctx))
+				return err
+			})
+			return result, err
+		}),
 		"threads.enqueue": handle(func(ctx context.Context, p struct {
 			ID     string `json:"id"`
 			TurnID string `json:"turnId"`

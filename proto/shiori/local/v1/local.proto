@@ -89,6 +89,7 @@ service LocalManagementService {
   rpc GetTargetSession(GetTargetSessionRequest) returns (GetTargetSessionResponse);
   // targets.answer
   rpc AnswerTargetPermission(AnswerTargetPermissionRequest) returns (AnswerTargetPermissionResponse);
+  rpc HandoffWrites(HandoffWritesRequest) returns (HandoffWritesResponse);
 }
 
 // Flatten collection wrappers to arrays or maps in legacy JSON. A present
@@ -679,3 +680,12 @@ message AnswerTargetPermissionRequest {
 }
 
 message AnswerTargetPermissionResponse {}
+
+message HandoffWritesRequest {
+  optional string action = 1;
+  optional bool all_readers_updated = 2;
+}
+
+message HandoffWritesResponse {
+  optional bool enabled = 1;
+}

@@ -56,6 +56,7 @@ shiori daemon [install [--binary ABSOLUTE_PATH] | uninstall | start | stop | res
 shiori remote pair | enable-and-pair | pending | approve ID SCOPE | deny ID
 shiori remote devices | scope ID SCOPE | revoke ID
 shiori remote allowed-projects | allow-project PROJECT_ID on|off
+shiori remote handoff-writes status | disable | enable --all-readers-updated
 shiori remote targets [--json] | targets pair NAME | targets remove NAME
 shiori remote sync [NAME [status|on|off|now]]
 shiori remote projects --target NAME [--json]

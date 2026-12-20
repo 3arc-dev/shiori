@@ -134,6 +134,13 @@ func (tx *Tx) startRunWithTurnID(id string, generation uint64, owner runner.Iden
 	if generation <= h.generation || generation != local.Generation || local.Draft == nil {
 		return Started{}, domain.ErrConflict
 	}
+	if h.handoff != nil && generation == 1 && reservedTurnID == "" {
+		r, err := tx.incoming(h.handoff.HandoffID)
+		if err != nil {
+			return Started{}, err
+		}
+		reservedTurnID = r.TurnID
+	}
 	return tx.startDraftRun(id, h, local, generation, *local.Draft, owner, now, reservedTurnID, notification...)
 }
 

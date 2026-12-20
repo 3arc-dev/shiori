@@ -42,6 +42,8 @@ printf '%s\n' 'Summarize the build instructions.' | shiori run --project demo --
 | `remote devices`, `remote scope ID SCOPE`, `remote revoke ID` | List devices and change or revoke access on the receiver. |
 | `remote allowed-projects`, `remote allow-project PROJECT_ID on\|off` | List or change the target's project allowlist. |
 | `remote targets [--json]`, `remote targets pair NAME`, `remote targets remove NAME` | Manage locally paired gateway targets. |
+| `remote handoff-writes status`, `remote handoff-writes disable` | Inspect or turn off new incoming cross-computer handoffs on this daemon. |
+| `remote handoff-writes enable --all-readers-updated` | Enable after updating **every** reader and verifying backups. A written link makes older readers incompatible. [Rollout](multi-machine.md#3-handoff-and-resume). |
 | `remote sync [NAME [status\|on\|off\|now]]` | Inspect local sync status, opt in or out of automatic pulls, or pull once. |
 | `remote projects --target NAME [--json]` | List projects registered on a target. |
 | `remote run --target NAME --project NAME_OR_ID [options] "prompt"` | Start a target-owned session. |

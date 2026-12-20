@@ -181,6 +181,9 @@ public protocol Shiori_Local_V1_LocalManagementServiceClientInterface: Sendable 
     /// targets.answer
     @available(iOS 13, *)
     func `answerTargetPermission`(request: Shiori_Local_V1_AnswerTargetPermissionRequest, headers: Connect.Headers) async -> ResponseMessage<Shiori_Local_V1_AnswerTargetPermissionResponse>
+
+    @available(iOS 13, *)
+    func `handoffWrites`(request: Shiori_Local_V1_HandoffWritesRequest, headers: Connect.Headers) async -> ResponseMessage<Shiori_Local_V1_HandoffWritesResponse>
 }
 
 /// Concrete implementation of `Shiori_Local_V1_LocalManagementServiceClientInterface`.
@@ -409,5 +412,10 @@ public final class Shiori_Local_V1_LocalManagementServiceClient: Shiori_Local_V1
     @available(iOS 13, *)
     public func `answerTargetPermission`(request: Shiori_Local_V1_AnswerTargetPermissionRequest, headers: Connect.Headers = [:]) async -> ResponseMessage<Shiori_Local_V1_AnswerTargetPermissionResponse> {
         return await self.client.unary(path: "/shiori.local.v1.LocalManagementService/AnswerTargetPermission", idempotencyLevel: .unknown, request: request, headers: headers)
+    }
+
+    @available(iOS 13, *)
+    public func `handoffWrites`(request: Shiori_Local_V1_HandoffWritesRequest, headers: Connect.Headers = [:]) async -> ResponseMessage<Shiori_Local_V1_HandoffWritesResponse> {
+        return await self.client.unary(path: "/shiori.local.v1.LocalManagementService/HandoffWrites", idempotencyLevel: .unknown, request: request, headers: headers)
     }
 }

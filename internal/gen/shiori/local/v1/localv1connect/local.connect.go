@@ -156,6 +156,9 @@ const (
 	// LocalManagementServiceAnswerTargetPermissionProcedure is the procedure name of the
 	// LocalManagementService's AnswerTargetPermission RPC.
 	LocalManagementServiceAnswerTargetPermissionProcedure = "/shiori.local.v1.LocalManagementService/AnswerTargetPermission"
+	// LocalManagementServiceHandoffWritesProcedure is the procedure name of the
+	// LocalManagementService's HandoffWrites RPC.
+	LocalManagementServiceHandoffWritesProcedure = "/shiori.local.v1.LocalManagementService/HandoffWrites"
 )
 
 var (
@@ -467,6 +470,13 @@ var (
 			Procedure:  LocalManagementServiceAnswerTargetPermissionProcedure,
 		}
 	})
+	localManagementServiceHandoffWritesSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_shiori_local_v1_local_proto.Services().ByName("LocalManagementService").Methods().ByName("HandoffWrites"),
+			Procedure:  LocalManagementServiceHandoffWritesProcedure,
+		}
+	})
 )
 
 // LocalManagementServiceClient is a client for the shiori.local.v1.LocalManagementService service.
@@ -553,6 +563,7 @@ type LocalManagementServiceClient interface {
 	GetTargetSession(context.Context, *v1.GetTargetSessionRequest) (*v1.GetTargetSessionResponse, error)
 	// targets.answer
 	AnswerTargetPermission(context.Context, *v1.AnswerTargetPermissionRequest) (*v1.AnswerTargetPermissionResponse, error)
+	HandoffWrites(context.Context, *v1.HandoffWritesRequest) (*v1.HandoffWritesResponse, error)
 }
 
 // NewLocalManagementServiceClient constructs a client for the
@@ -647,6 +658,7 @@ type LocalManagementServiceHandler interface {
 	GetTargetSession(context.Context, *v1.GetTargetSessionRequest) (*v1.GetTargetSessionResponse, error)
 	// targets.answer
 	AnswerTargetPermission(context.Context, *v1.AnswerTargetPermissionRequest) (*v1.AnswerTargetPermissionResponse, error)
+	HandoffWrites(context.Context, *v1.HandoffWritesRequest) (*v1.HandoffWritesResponse, error)
 }
 
 // RegisterLocalManagementServiceHandler registers svc as the shiori.local.v1.LocalManagementService
@@ -698,6 +710,7 @@ func RegisterLocalManagementServiceHandler(server *connect.Server, svc LocalMana
 		connect.Method{Spec: localManagementServiceRunOnTargetSpec(), Handler: adapter.runOnTarget},
 		connect.Method{Spec: localManagementServiceGetTargetSessionSpec(), Handler: adapter.getTargetSession},
 		connect.Method{Spec: localManagementServiceAnswerTargetPermissionSpec(), Handler: adapter.answerTargetPermission},
+		connect.Method{Spec: localManagementServiceHandoffWritesSpec(), Handler: adapter.handoffWrites},
 	)
 }
 
@@ -878,6 +891,10 @@ func (UnimplementedLocalManagementServiceHandler) GetTargetSession(context.Conte
 
 func (UnimplementedLocalManagementServiceHandler) AnswerTargetPermission(context.Context, *v1.AnswerTargetPermissionRequest) (*v1.AnswerTargetPermissionResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, "shiori.local.v1.LocalManagementService.AnswerTargetPermission is not implemented")
+}
+
+func (UnimplementedLocalManagementServiceHandler) HandoffWrites(context.Context, *v1.HandoffWritesRequest) (*v1.HandoffWritesResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "shiori.local.v1.LocalManagementService.HandoffWrites is not implemented")
 }
 
 type localManagementServiceClient struct {
@@ -1231,6 +1248,14 @@ func (c *localManagementServiceClient) GetTargetSession(ctx context.Context, req
 func (c *localManagementServiceClient) AnswerTargetPermission(ctx context.Context, req *v1.AnswerTargetPermissionRequest) (*v1.AnswerTargetPermissionResponse, error) {
 	var res v1.AnswerTargetPermissionResponse
 	if err := c.client.CallUnary(ctx, localManagementServiceAnswerTargetPermissionSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *localManagementServiceClient) HandoffWrites(ctx context.Context, req *v1.HandoffWritesRequest) (*v1.HandoffWritesResponse, error) {
+	var res v1.HandoffWritesResponse
+	if err := c.client.CallUnary(ctx, localManagementServiceHandoffWritesSpec(), req, &res); err != nil {
 		return nil, err
 	}
 	return &res, nil
@@ -1760,6 +1785,18 @@ func (h localManagementServiceHandler) answerTargetPermission(ctx context.Contex
 		return err
 	}
 	res, err := h.svc.AnswerTargetPermission(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h localManagementServiceHandler) handoffWrites(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.HandoffWritesRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.HandoffWrites(ctx, &req)
 	if err != nil {
 		return err
 	}

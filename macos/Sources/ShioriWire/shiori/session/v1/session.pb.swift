@@ -4846,6 +4846,260 @@ public nonisolated struct Shiori_Session_V1_HandoffLink: Sendable {
   fileprivate var _child: Shiori_Session_V1_ThreadRef? = nil
 }
 
+public nonisolated struct Shiori_Session_V1_AcceptHandoffRequest: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var handoffID: String {
+    get {_handoffID ?? String()}
+    set {_handoffID = newValue}
+  }
+  /// Returns true if `handoffID` has been explicitly set.
+  public var hasHandoffID: Bool {self._handoffID != nil}
+  /// Clears the value of `handoffID`. Subsequent reads from it will return its default value.
+  public mutating func clearHandoffID() {self._handoffID = nil}
+
+  public var targetMachineID: String {
+    get {_targetMachineID ?? String()}
+    set {_targetMachineID = newValue}
+  }
+  /// Returns true if `targetMachineID` has been explicitly set.
+  public var hasTargetMachineID: Bool {self._targetMachineID != nil}
+  /// Clears the value of `targetMachineID`. Subsequent reads from it will return its default value.
+  public mutating func clearTargetMachineID() {self._targetMachineID = nil}
+
+  public var projectID: String {
+    get {_projectID ?? String()}
+    set {_projectID = newValue}
+  }
+  /// Returns true if `projectID` has been explicitly set.
+  public var hasProjectID: Bool {self._projectID != nil}
+  /// Clears the value of `projectID`. Subsequent reads from it will return its default value.
+  public mutating func clearProjectID() {self._projectID = nil}
+
+  public var provider: String {
+    get {_provider ?? String()}
+    set {_provider = newValue}
+  }
+  /// Returns true if `provider` has been explicitly set.
+  public var hasProvider: Bool {self._provider != nil}
+  /// Clears the value of `provider`. Subsequent reads from it will return its default value.
+  public mutating func clearProvider() {self._provider = nil}
+
+  public var permissionMode: String {
+    get {_permissionMode ?? String()}
+    set {_permissionMode = newValue}
+  }
+  /// Returns true if `permissionMode` has been explicitly set.
+  public var hasPermissionMode: Bool {self._permissionMode != nil}
+  /// Clears the value of `permissionMode`. Subsequent reads from it will return its default value.
+  public mutating func clearPermissionMode() {self._permissionMode = nil}
+
+  public var parent: Shiori_Session_V1_ThreadRef {
+    get {_parent ?? Shiori_Session_V1_ThreadRef()}
+    set {_parent = newValue}
+  }
+  /// Returns true if `parent` has been explicitly set.
+  public var hasParent: Bool {self._parent != nil}
+  /// Clears the value of `parent`. Subsequent reads from it will return its default value.
+  public mutating func clearParent() {self._parent = nil}
+
+  public var sourceSequence: UInt64 {
+    get {_sourceSequence ?? 0}
+    set {_sourceSequence = newValue}
+  }
+  /// Returns true if `sourceSequence` has been explicitly set.
+  public var hasSourceSequence: Bool {self._sourceSequence != nil}
+  /// Clears the value of `sourceSequence`. Subsequent reads from it will return its default value.
+  public mutating func clearSourceSequence() {self._sourceSequence = nil}
+
+  public var lastTurnID: String {
+    get {_lastTurnID ?? String()}
+    set {_lastTurnID = newValue}
+  }
+  /// Returns true if `lastTurnID` has been explicitly set.
+  public var hasLastTurnID: Bool {self._lastTurnID != nil}
+  /// Clears the value of `lastTurnID`. Subsequent reads from it will return its default value.
+  public mutating func clearLastTurnID() {self._lastTurnID = nil}
+
+  public var context: String {
+    get {_context ?? String()}
+    set {_context = newValue}
+  }
+  /// Returns true if `context` has been explicitly set.
+  public var hasContext: Bool {self._context != nil}
+  /// Clears the value of `context`. Subsequent reads from it will return its default value.
+  public mutating func clearContext() {self._context = nil}
+
+  public var nextInstruction: String {
+    get {_nextInstruction ?? String()}
+    set {_nextInstruction = newValue}
+  }
+  /// Returns true if `nextInstruction` has been explicitly set.
+  public var hasNextInstruction: Bool {self._nextInstruction != nil}
+  /// Clears the value of `nextInstruction`. Subsequent reads from it will return its default value.
+  public mutating func clearNextInstruction() {self._nextInstruction = nil}
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+
+  fileprivate var _handoffID: String? = nil
+  fileprivate var _targetMachineID: String? = nil
+  fileprivate var _projectID: String? = nil
+  fileprivate var _provider: String? = nil
+  fileprivate var _permissionMode: String? = nil
+  fileprivate var _parent: Shiori_Session_V1_ThreadRef? = nil
+  fileprivate var _sourceSequence: UInt64? = nil
+  fileprivate var _lastTurnID: String? = nil
+  fileprivate var _context: String? = nil
+  fileprivate var _nextInstruction: String? = nil
+}
+
+public nonisolated struct Shiori_Session_V1_AcceptHandoffResponse: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var handoffID: String {
+    get {_handoffID ?? String()}
+    set {_handoffID = newValue}
+  }
+  /// Returns true if `handoffID` has been explicitly set.
+  public var hasHandoffID: Bool {self._handoffID != nil}
+  /// Clears the value of `handoffID`. Subsequent reads from it will return its default value.
+  public mutating func clearHandoffID() {self._handoffID = nil}
+
+  public var state: String {
+    get {_state ?? String()}
+    set {_state = newValue}
+  }
+  /// Returns true if `state` has been explicitly set.
+  public var hasState: Bool {self._state != nil}
+  /// Clears the value of `state`. Subsequent reads from it will return its default value.
+  public mutating func clearState() {self._state = nil}
+
+  public var digest: String {
+    get {_digest ?? String()}
+    set {_digest = newValue}
+  }
+  /// Returns true if `digest` has been explicitly set.
+  public var hasDigest: Bool {self._digest != nil}
+  /// Clears the value of `digest`. Subsequent reads from it will return its default value.
+  public mutating func clearDigest() {self._digest = nil}
+
+  public var id: String {
+    get {_id ?? String()}
+    set {_id = newValue}
+  }
+  /// Returns true if `id` has been explicitly set.
+  public var hasID: Bool {self._id != nil}
+  /// Clears the value of `id`. Subsequent reads from it will return its default value.
+  public mutating func clearID() {self._id = nil}
+
+  public var draftGeneration: UInt64 {
+    get {_draftGeneration ?? 0}
+    set {_draftGeneration = newValue}
+  }
+  /// Returns true if `draftGeneration` has been explicitly set.
+  public var hasDraftGeneration: Bool {self._draftGeneration != nil}
+  /// Clears the value of `draftGeneration`. Subsequent reads from it will return its default value.
+  public mutating func clearDraftGeneration() {self._draftGeneration = nil}
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+
+  fileprivate var _handoffID: String? = nil
+  fileprivate var _state: String? = nil
+  fileprivate var _digest: String? = nil
+  fileprivate var _id: String? = nil
+  fileprivate var _draftGeneration: UInt64? = nil
+}
+
+public nonisolated struct Shiori_Session_V1_GetHandoffAcceptanceRequest: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var handoffID: String {
+    get {_handoffID ?? String()}
+    set {_handoffID = newValue}
+  }
+  /// Returns true if `handoffID` has been explicitly set.
+  public var hasHandoffID: Bool {self._handoffID != nil}
+  /// Clears the value of `handoffID`. Subsequent reads from it will return its default value.
+  public mutating func clearHandoffID() {self._handoffID = nil}
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+
+  fileprivate var _handoffID: String? = nil
+}
+
+public nonisolated struct Shiori_Session_V1_GetHandoffAcceptanceResponse: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var handoffID: String {
+    get {_handoffID ?? String()}
+    set {_handoffID = newValue}
+  }
+  /// Returns true if `handoffID` has been explicitly set.
+  public var hasHandoffID: Bool {self._handoffID != nil}
+  /// Clears the value of `handoffID`. Subsequent reads from it will return its default value.
+  public mutating func clearHandoffID() {self._handoffID = nil}
+
+  public var state: String {
+    get {_state ?? String()}
+    set {_state = newValue}
+  }
+  /// Returns true if `state` has been explicitly set.
+  public var hasState: Bool {self._state != nil}
+  /// Clears the value of `state`. Subsequent reads from it will return its default value.
+  public mutating func clearState() {self._state = nil}
+
+  public var digest: String {
+    get {_digest ?? String()}
+    set {_digest = newValue}
+  }
+  /// Returns true if `digest` has been explicitly set.
+  public var hasDigest: Bool {self._digest != nil}
+  /// Clears the value of `digest`. Subsequent reads from it will return its default value.
+  public mutating func clearDigest() {self._digest = nil}
+
+  public var id: String {
+    get {_id ?? String()}
+    set {_id = newValue}
+  }
+  /// Returns true if `id` has been explicitly set.
+  public var hasID: Bool {self._id != nil}
+  /// Clears the value of `id`. Subsequent reads from it will return its default value.
+  public mutating func clearID() {self._id = nil}
+
+  public var draftGeneration: UInt64 {
+    get {_draftGeneration ?? 0}
+    set {_draftGeneration = newValue}
+  }
+  /// Returns true if `draftGeneration` has been explicitly set.
+  public var hasDraftGeneration: Bool {self._draftGeneration != nil}
+  /// Clears the value of `draftGeneration`. Subsequent reads from it will return its default value.
+  public mutating func clearDraftGeneration() {self._draftGeneration = nil}
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+
+  fileprivate var _handoffID: String? = nil
+  fileprivate var _state: String? = nil
+  fileprivate var _digest: String? = nil
+  fileprivate var _id: String? = nil
+  fileprivate var _draftGeneration: UInt64? = nil
+}
+
 // MARK: - Code below here is support for the SwiftProtobuf runtime.
 
 fileprivate nonisolated let _protobuf_package = "shiori.session.v1"
@@ -10051,6 +10305,227 @@ nonisolated extension Shiori_Session_V1_HandoffLink: SwiftProtobuf.Message, Swif
     if lhs._handoffID != rhs._handoffID {return false}
     if lhs._parent != rhs._parent {return false}
     if lhs._child != rhs._child {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Shiori_Session_V1_AcceptHandoffRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".AcceptHandoffRequest"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}handoff_id\0\u{3}target_machine_id\0\u{3}project_id\0\u{1}provider\0\u{3}permission_mode\0\u{1}parent\0\u{3}source_sequence\0\u{3}last_turn_id\0\u{1}context\0\u{3}next_instruction\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self._handoffID) }()
+      case 2: try { try decoder.decodeSingularStringField(value: &self._targetMachineID) }()
+      case 3: try { try decoder.decodeSingularStringField(value: &self._projectID) }()
+      case 4: try { try decoder.decodeSingularStringField(value: &self._provider) }()
+      case 5: try { try decoder.decodeSingularStringField(value: &self._permissionMode) }()
+      case 6: try { try decoder.decodeSingularMessageField(value: &self._parent) }()
+      case 7: try { try decoder.decodeSingularUInt64Field(value: &self._sourceSequence) }()
+      case 8: try { try decoder.decodeSingularStringField(value: &self._lastTurnID) }()
+      case 9: try { try decoder.decodeSingularStringField(value: &self._context) }()
+      case 10: try { try decoder.decodeSingularStringField(value: &self._nextInstruction) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    // The use of inline closures is to circumvent an issue where the compiler
+    // allocates stack space for every if/case branch local when no optimizations
+    // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+    // https://github.com/apple/swift-protobuf/issues/1182
+    try { if let v = self._handoffID {
+      try visitor.visitSingularStringField(value: v, fieldNumber: 1)
+    } }()
+    try { if let v = self._targetMachineID {
+      try visitor.visitSingularStringField(value: v, fieldNumber: 2)
+    } }()
+    try { if let v = self._projectID {
+      try visitor.visitSingularStringField(value: v, fieldNumber: 3)
+    } }()
+    try { if let v = self._provider {
+      try visitor.visitSingularStringField(value: v, fieldNumber: 4)
+    } }()
+    try { if let v = self._permissionMode {
+      try visitor.visitSingularStringField(value: v, fieldNumber: 5)
+    } }()
+    try { if let v = self._parent {
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 6)
+    } }()
+    try { if let v = self._sourceSequence {
+      try visitor.visitSingularUInt64Field(value: v, fieldNumber: 7)
+    } }()
+    try { if let v = self._lastTurnID {
+      try visitor.visitSingularStringField(value: v, fieldNumber: 8)
+    } }()
+    try { if let v = self._context {
+      try visitor.visitSingularStringField(value: v, fieldNumber: 9)
+    } }()
+    try { if let v = self._nextInstruction {
+      try visitor.visitSingularStringField(value: v, fieldNumber: 10)
+    } }()
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Shiori_Session_V1_AcceptHandoffRequest, rhs: Shiori_Session_V1_AcceptHandoffRequest) -> Bool {
+    if lhs._handoffID != rhs._handoffID {return false}
+    if lhs._targetMachineID != rhs._targetMachineID {return false}
+    if lhs._projectID != rhs._projectID {return false}
+    if lhs._provider != rhs._provider {return false}
+    if lhs._permissionMode != rhs._permissionMode {return false}
+    if lhs._parent != rhs._parent {return false}
+    if lhs._sourceSequence != rhs._sourceSequence {return false}
+    if lhs._lastTurnID != rhs._lastTurnID {return false}
+    if lhs._context != rhs._context {return false}
+    if lhs._nextInstruction != rhs._nextInstruction {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Shiori_Session_V1_AcceptHandoffResponse: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".AcceptHandoffResponse"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}handoff_id\0\u{1}state\0\u{1}digest\0\u{1}id\0\u{3}draft_generation\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self._handoffID) }()
+      case 2: try { try decoder.decodeSingularStringField(value: &self._state) }()
+      case 3: try { try decoder.decodeSingularStringField(value: &self._digest) }()
+      case 4: try { try decoder.decodeSingularStringField(value: &self._id) }()
+      case 5: try { try decoder.decodeSingularUInt64Field(value: &self._draftGeneration) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    // The use of inline closures is to circumvent an issue where the compiler
+    // allocates stack space for every if/case branch local when no optimizations
+    // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+    // https://github.com/apple/swift-protobuf/issues/1182
+    try { if let v = self._handoffID {
+      try visitor.visitSingularStringField(value: v, fieldNumber: 1)
+    } }()
+    try { if let v = self._state {
+      try visitor.visitSingularStringField(value: v, fieldNumber: 2)
+    } }()
+    try { if let v = self._digest {
+      try visitor.visitSingularStringField(value: v, fieldNumber: 3)
+    } }()
+    try { if let v = self._id {
+      try visitor.visitSingularStringField(value: v, fieldNumber: 4)
+    } }()
+    try { if let v = self._draftGeneration {
+      try visitor.visitSingularUInt64Field(value: v, fieldNumber: 5)
+    } }()
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Shiori_Session_V1_AcceptHandoffResponse, rhs: Shiori_Session_V1_AcceptHandoffResponse) -> Bool {
+    if lhs._handoffID != rhs._handoffID {return false}
+    if lhs._state != rhs._state {return false}
+    if lhs._digest != rhs._digest {return false}
+    if lhs._id != rhs._id {return false}
+    if lhs._draftGeneration != rhs._draftGeneration {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Shiori_Session_V1_GetHandoffAcceptanceRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".GetHandoffAcceptanceRequest"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}handoff_id\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self._handoffID) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    // The use of inline closures is to circumvent an issue where the compiler
+    // allocates stack space for every if/case branch local when no optimizations
+    // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+    // https://github.com/apple/swift-protobuf/issues/1182
+    try { if let v = self._handoffID {
+      try visitor.visitSingularStringField(value: v, fieldNumber: 1)
+    } }()
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Shiori_Session_V1_GetHandoffAcceptanceRequest, rhs: Shiori_Session_V1_GetHandoffAcceptanceRequest) -> Bool {
+    if lhs._handoffID != rhs._handoffID {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Shiori_Session_V1_GetHandoffAcceptanceResponse: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".GetHandoffAcceptanceResponse"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}handoff_id\0\u{1}state\0\u{1}digest\0\u{1}id\0\u{3}draft_generation\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self._handoffID) }()
+      case 2: try { try decoder.decodeSingularStringField(value: &self._state) }()
+      case 3: try { try decoder.decodeSingularStringField(value: &self._digest) }()
+      case 4: try { try decoder.decodeSingularStringField(value: &self._id) }()
+      case 5: try { try decoder.decodeSingularUInt64Field(value: &self._draftGeneration) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    // The use of inline closures is to circumvent an issue where the compiler
+    // allocates stack space for every if/case branch local when no optimizations
+    // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+    // https://github.com/apple/swift-protobuf/issues/1182
+    try { if let v = self._handoffID {
+      try visitor.visitSingularStringField(value: v, fieldNumber: 1)
+    } }()
+    try { if let v = self._state {
+      try visitor.visitSingularStringField(value: v, fieldNumber: 2)
+    } }()
+    try { if let v = self._digest {
+      try visitor.visitSingularStringField(value: v, fieldNumber: 3)
+    } }()
+    try { if let v = self._id {
+      try visitor.visitSingularStringField(value: v, fieldNumber: 4)
+    } }()
+    try { if let v = self._draftGeneration {
+      try visitor.visitSingularUInt64Field(value: v, fieldNumber: 5)
+    } }()
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Shiori_Session_V1_GetHandoffAcceptanceResponse, rhs: Shiori_Session_V1_GetHandoffAcceptanceResponse) -> Bool {
+    if lhs._handoffID != rhs._handoffID {return false}
+    if lhs._state != rhs._state {return false}
+    if lhs._digest != rhs._digest {return false}
+    if lhs._id != rhs._id {return false}
+    if lhs._draftGeneration != rhs._draftGeneration {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

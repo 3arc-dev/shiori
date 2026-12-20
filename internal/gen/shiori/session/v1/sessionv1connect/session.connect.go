@@ -84,6 +84,12 @@ const (
 	SessionServiceUnarchiveProcedure = "/shiori.session.v1.SessionService/Unarchive"
 	// SessionServiceDeleteProcedure is the procedure name of the SessionService's Delete RPC.
 	SessionServiceDeleteProcedure = "/shiori.session.v1.SessionService/Delete"
+	// SessionServiceAcceptHandoffProcedure is the procedure name of the SessionService's AcceptHandoff
+	// RPC.
+	SessionServiceAcceptHandoffProcedure = "/shiori.session.v1.SessionService/AcceptHandoff"
+	// SessionServiceGetHandoffAcceptanceProcedure is the procedure name of the SessionService's
+	// GetHandoffAcceptance RPC.
+	SessionServiceGetHandoffAcceptanceProcedure = "/shiori.session.v1.SessionService/GetHandoffAcceptance"
 )
 
 var (
@@ -269,6 +275,20 @@ var (
 			Procedure:  SessionServiceDeleteProcedure,
 		}
 	})
+	sessionServiceAcceptHandoffSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_shiori_session_v1_session_proto.Services().ByName("SessionService").Methods().ByName("AcceptHandoff"),
+			Procedure:  SessionServiceAcceptHandoffProcedure,
+		}
+	})
+	sessionServiceGetHandoffAcceptanceSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_shiori_session_v1_session_proto.Services().ByName("SessionService").Methods().ByName("GetHandoffAcceptance"),
+			Procedure:  SessionServiceGetHandoffAcceptanceProcedure,
+		}
+	})
 )
 
 // SessionServiceClient is a client for the shiori.session.v1.SessionService service.
@@ -299,6 +319,8 @@ type SessionServiceClient interface {
 	SetTitle(context.Context, *v1.SetTitleRequest) (*v1.SetTitleResponse, error)
 	Unarchive(context.Context, *v1.UnarchiveRequest) (*v1.UnarchiveResponse, error)
 	Delete(context.Context, *v1.DeleteRequest) (*v1.DeleteResponse, error)
+	AcceptHandoff(context.Context, *v1.AcceptHandoffRequest) (*v1.AcceptHandoffResponse, error)
+	GetHandoffAcceptance(context.Context, *v1.GetHandoffAcceptanceRequest) (*v1.GetHandoffAcceptanceResponse, error)
 }
 
 // NewSessionServiceClient constructs a client for the shiori.session.v1.SessionService service.
@@ -335,6 +357,8 @@ type SessionServiceHandler interface {
 	SetTitle(context.Context, *v1.SetTitleRequest) (*v1.SetTitleResponse, error)
 	Unarchive(context.Context, *v1.UnarchiveRequest) (*v1.UnarchiveResponse, error)
 	Delete(context.Context, *v1.DeleteRequest) (*v1.DeleteResponse, error)
+	AcceptHandoff(context.Context, *v1.AcceptHandoffRequest) (*v1.AcceptHandoffResponse, error)
+	GetHandoffAcceptance(context.Context, *v1.GetHandoffAcceptanceRequest) (*v1.GetHandoffAcceptanceResponse, error)
 }
 
 // RegisterSessionServiceHandler registers svc as the shiori.session.v1.SessionService
@@ -368,6 +392,8 @@ func RegisterSessionServiceHandler(server *connect.Server, svc SessionServiceHan
 		connect.Method{Spec: sessionServiceSetTitleSpec(), Handler: adapter.setTitle},
 		connect.Method{Spec: sessionServiceUnarchiveSpec(), Handler: adapter.unarchive},
 		connect.Method{Spec: sessionServiceDeleteSpec(), Handler: adapter.delete},
+		connect.Method{Spec: sessionServiceAcceptHandoffSpec(), Handler: adapter.acceptHandoff},
+		connect.Method{Spec: sessionServiceGetHandoffAcceptanceSpec(), Handler: adapter.getHandoffAcceptance},
 	)
 }
 
@@ -476,6 +502,14 @@ func (UnimplementedSessionServiceHandler) Unarchive(context.Context, *v1.Unarchi
 
 func (UnimplementedSessionServiceHandler) Delete(context.Context, *v1.DeleteRequest) (*v1.DeleteResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, "shiori.session.v1.SessionService.Delete is not implemented")
+}
+
+func (UnimplementedSessionServiceHandler) AcceptHandoff(context.Context, *v1.AcceptHandoffRequest) (*v1.AcceptHandoffResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "shiori.session.v1.SessionService.AcceptHandoff is not implemented")
+}
+
+func (UnimplementedSessionServiceHandler) GetHandoffAcceptance(context.Context, *v1.GetHandoffAcceptanceRequest) (*v1.GetHandoffAcceptanceResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "shiori.session.v1.SessionService.GetHandoffAcceptance is not implemented")
 }
 
 type sessionServiceClient struct {
@@ -685,6 +719,22 @@ func (c *sessionServiceClient) Unarchive(ctx context.Context, req *v1.UnarchiveR
 func (c *sessionServiceClient) Delete(ctx context.Context, req *v1.DeleteRequest) (*v1.DeleteResponse, error) {
 	var res v1.DeleteResponse
 	if err := c.client.CallUnary(ctx, sessionServiceDeleteSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *sessionServiceClient) AcceptHandoff(ctx context.Context, req *v1.AcceptHandoffRequest) (*v1.AcceptHandoffResponse, error) {
+	var res v1.AcceptHandoffResponse
+	if err := c.client.CallUnary(ctx, sessionServiceAcceptHandoffSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *sessionServiceClient) GetHandoffAcceptance(ctx context.Context, req *v1.GetHandoffAcceptanceRequest) (*v1.GetHandoffAcceptanceResponse, error) {
+	var res v1.GetHandoffAcceptanceResponse
+	if err := c.client.CallUnary(ctx, sessionServiceGetHandoffAcceptanceSpec(), req, &res); err != nil {
 		return nil, err
 	}
 	return &res, nil
@@ -998,6 +1048,30 @@ func (h sessionServiceHandler) delete(ctx context.Context, _ connect.Spec, strea
 		return err
 	}
 	res, err := h.svc.Delete(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h sessionServiceHandler) acceptHandoff(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.AcceptHandoffRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.AcceptHandoff(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h sessionServiceHandler) getHandoffAcceptance(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.GetHandoffAcceptanceRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.GetHandoffAcceptance(ctx, &req)
 	if err != nil {
 		return err
 	}
