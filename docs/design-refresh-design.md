@@ -30,26 +30,34 @@ Keep the existing [sidebar](../macos/Sources/ShioriApp/ContentView.swift) widths
 ▸ api-server                             [run] 1    [hand] 1
 ```
 
-- Keep disclosure, indentation and pin controls in their existing hierarchy. Within each depth, reserve the 7 pt unread dot and a small symbol slot even when empty. Size the row once per font setting from the tallest single-line title, symbol or label plus common insets. Center the contents on that line. Polling, hover and transitions between states must leave neighboring baselines and hit areas in place.
-- Give the title the flexible width. Align the monospaced `#:ID` and a trailing field for relative update time or an attention label. For a run, leave the time field empty. Remove the second line, repeating spinner, running-only bold weight, tint and border. Only selection fills the row. Use semibold for selection or unread. Show the command and elapsed time in the selected session's existing activity area.
+- Keep disclosure, indentation and pin controls in their existing hierarchy. Within each depth, reserve the 7 pt unread dot and a small symbol slot even when empty. Size the row once per font setting from the tallest single-line title, symbol or label plus common insets. Center the contents on that line. Polling, hover and transitions between states must leave neighboring baselines and hit areas in place for a fixed font, depth and order. Existing updatedAt sorting can still move rows.
+- Give the title the flexible width. Align the monospaced `#:ID` and a trailing field for relative update time or an attention label. For a run, leave the time field empty. Keep PR1’s subtle spinner, switching to static `arrow.triangle.2.circlepath` with Reduce Motion. Remove the second line, running-only bold weight, tint and border. Only selection fills the row. Use semibold for selection or unread. Show the command and elapsed time in the selected session's existing activity area.
 - Under pressure, drop provider and lineage text first, then relative time and redundant status text, then the ID as a unit. Preserve the tree, unread dot, status symbol and an identifiable title, truncating it last. Never shrink the font or wrap the row. Expose the full title, ID, relationship and localized state to accessibility and in the opened session. Keep ID copying in the context menu.
 
 ### What each mark means
 
-Use the existing [session and turn fields](../macos/Sources/ShioriShared/Models.swift). The first six rows below describe the run. Unread and archive are independent of it.
+Use the existing [session and turn fields](../macos/Sources/ShioriShared/Models.swift). Resolve the first matching condition in this order. Use the same primary mark for parents, subsessions and detail.
 
-| Condition | Tree and header | Next action |
+| Priority and condition | Mark and label | Next action |
 | --- | --- | --- |
-| Running | Static `arrow.triangle.2.circlepath` in the tree. A small, static Running label in the header. | Select the session to see the current command, duration or review instructions. |
-| Awaiting approval (`waitingPermission`) | Attention-colored `hand.raised.fill` and **Awaiting Approval**. | Open the pending request. Offer choices only when this client can answer. |
-| Permission missing (`needsPermission`) | `hand.raised.slash.fill` and **Stopped without approval**, including the explanation banner. | The run ended. Explain why and, where writable, how to send another instruction and answer the next request. No live approval buttons. |
-| Completed or idle | On an idle session with an explicitly completed last turn, use a quiet checkmark and relative time. Otherwise show time alone. Use the same treatment for children. | Read the result. Use `lastTurnStatus` in the list and the latest turn in detail. Idle alone says nothing about success. |
-| Error or interrupted run | Failure-colored `exclamationmark.circle.fill` and one specific error label when known. Keep the restart arrow for manual recovery. | Show the reason and existing recovery action in detail. Preserve review of unknown approval outcomes. |
-| Draft or stopped | Neutral pencil or stop circle, with the corresponding header label. | Resume editing or inspect the stopped turn. |
-| Unread | Static dot in its own slot, including alongside a running or completed mark. | Keep read tracking. Prefix → `u` skips archived sessions and those outside the current search. |
-| Archived | Separate counted section, archive box in search and retention information in detail. Suppress the live header badge. | Show the access bar in place of input. Restore only where allowed. Keep the lock for remote read-only sessions. |
+| 1. Unknown approval outcome | Warning triangle, Review approval outcome | Verify the individual outcome before offering normal recovery. |
+| 2. Manual recovery required | Restart arrow, Manual recovery required | Use the recovery controls, even when the underlying status is stopped. |
+| 3. `waitingPermission` | `hand.raised.fill`, Awaiting Approval | Inspect outstanding requests. |
+| 4. `running` | PR1 spinner or static fallback, Running in header | Inspect activity. |
+| 5. `needsPermission` | `hand.raised.slash.fill`, Stopped without approval | Explain the termination. Where writable, send another instruction and answer a new request. |
+| 6. `error` | `exclamationmark.circle.fill`, specific error when known | Inspect the cause. |
+| 7. `stopped` | `stop.circle`, Stopped | Inspect the stopped turn. |
+| 8. `draft` | Pencil, Draft | Edit the draft. |
+| 9. `idle` with explicit last turn `completed` | `checkmark`, Completed and relative time | Read the result. Use lastTurnStatus in summaries and the latest turn in detail. |
+| 10. Other `idle` | Time only in the tree, Idle in detail | Enter an instruction. |
 
-For collapsed projects and families, show static counts by symbol for hidden runs, pending decisions and runs stopped without approval. Only `waitingPermission` contributes to the raised-hand count. Keep a separate dot for hidden unread sessions. Drop the routine running count first if space runs out. Exclude visible children from these counts. Preserve [compact list exceptions](../macos/Sources/ShioriShared/SidebarProjectExpansion.swift) for the selection and sessions needing attention.
+Unread, archive and read-only access are independent. Reading clears only the dot. An unread finished turn can coexist with an error, a missing permission or the next run. Keep the archive section, search mark and retention details. Suppress live actions and badges in archives but retain failure and recovery reasons. Explain the lock on read-only sessions.
+
+Count sessions hidden by disclosure within the filtered tree. A closed project covers the entire matching tree. A closed parent covers only its hidden descendants, never itself. Fully expanded trees have no aggregate badges. Keep total child count separate. Show independent running, waiting, stopped-without-approval and unread indicators. Drop running first under pressure. Count read-only sessions too. Preserve compact exceptions, unread navigation, permission notifications for both permission states, distinct mobile notification types, iPhone attention filtering and archive eligibility.
+
+Follow core snapshots. One answer can leave more pending. Denial can pass through running before termination. A new turn never revives old requests. Model evaluation creates no new state. Model and allowlist approvals alone produce no hand, count, popup or waiting notification. Show only outstanding manual requests after fallback or alongside automatic history. Remove answered requests on refresh without a minimum display time.
+
+Keep symbol shapes intact under truncation. Include localized state and next steps in VoiceOver and tooltips, with text in headers and explanation banners. Share completion, precedence, symbol names, translations and unanswered request detection in ShioriShared. Keep colors, motion, layout, disclosure and Inbox sections platform-specific.
 
 ## Conversation and composer
 
@@ -57,7 +65,7 @@ Keep the title, copyable ID, state and session actions in the header. Keep right
 
 ### Activity belongs to the turn
 
-Use the existing `RunningStatusBanner` at the conversation tail as the one place for live elapsed time and motion. Show a short command or a progress summary, monospaced digits and a disclosure control. If waiting for review, show the eye and instructions even when collapsed. With Reduce Motion, use the static run symbol and skip animated transitions.
+Use the existing `RunningStatusBanner` at the conversation tail as the one place for live elapsed time. Show a short command or a progress summary, monospaced digits and a disclosure control. If waiting for review, show the eye and instructions even when collapsed. With Reduce Motion, use the static run symbol and skip animated transitions.
 
 Expand the status area **in place** by keyboard or pointer to show progress and tool history in event order. Give each tool one compact summary with its outcome and command or target. Keep a failure visible when collapsed. Expansion reveals labeled, selectable **Command** and **Output** blocks, bounded scrolling, Copy Output and existing diff or file details. Keep raw data behind its own disclosure. Preserve open blocks and text selection through polling. After completion, the turn retains its tool history. See [message visibility](message-visibility-design.md).
 
@@ -75,6 +83,8 @@ Start from the current compact threshold (detail height below **700 pt**) and th
 Preserve the draft, caret, attachments and expanded item across refreshes and resizing. Keep **Add to Current Run** distinct from **Interrupt and Send** according to provider capability. Maintain existing disabled states and the ability to type the next prompt during submission.
 
 ### Approval choices
+
+Count unanswered requests separately from waiting sessions. One waiting session can have two requests and zero locally actionable choices. Enable responses only for writable, unarchived sessions with an answerable, unsent request. Discard stale detail responses after resolution.
 
 Keep the selected session's live request inline and suppress its duplicate popup by request identity. Other sessions can show a compact popup with project, session, provider, the scrollable request and **Open**. A popup must never take typing focus. Use attention color on the hand and heading. Give equivalent allow and deny actions the same bordered weight in both locations, with explicit scope and no default approval on Return.
 
@@ -137,12 +147,13 @@ Use the same synthetic project for before/after screenshots. Start with a pinned
 
 | PR | Depends on | Scope | Evidence for review |
 | --- | --- | --- | --- |
-| 1. Quiet running rows | None | Limit the change to `sidebarThreadRow` and its running indicators. Replace the spinner and second line with one static mark. Remove running-only decoration. Reuse the existing activity tail. | Compare rest → three runs → rest at 290 pt. Overlay the captures to check title baselines and row count. Move selection while commands change and find the current command and timer in detail. |
-| 2. Distinguish decisions and outcomes | 1 | Align tree slots, counts for hidden sessions, state labels and header symbols. Match the iPhone hands and equalize inline and popup action emphasis. | Compare 250/420 pt, English/Japanese, 13/20 pt and grayscale. Collapse a mixed family. Verify separate counts, completed vs idle, unread and archive. Exercise dismiss, deny, one-time allow, read-only and duplicate suppression with fixtures. |
+| 1. Quiet running rows | None | Limit the change to `sidebarThreadRow` and its running indicators. Keep the subtle spinner and remove the second line. Remove running-only decoration. Reuse the existing activity tail. | Compare rest → three runs → rest at 290 pt. Overlay the captures to check title baselines and row count. Move selection while commands change and find the current command and timer in detail. |
+| 2a. Unify status display | 1 | Apply precedence, fixed slots and row height, hidden counts, headers and termination explanations. | Cover all seven statuses, both recovery cases and explicit completion. Collapse 2 running, 1 waiting, 1 stopped without approval and 1 overlapping unread. Expand and search without double counting. Check two requests in one session, read transitions, automatic approvals without controls and no duplicate polling notifications. Compare title origins and heights at 250/420 pt, English/Japanese, 13/20 pt, deep nesting, selected/unselected and grayscale on default and low-contrast themes. |
+| 2b. Unify approval actions | 2a | Align inline and popup emphasis, eligibility, sending, duplicate suppression, expiry and automatic decisions. | Exercise dismiss, deny and one-time allow. Block read-only, unanswerable and archived submissions. Verify delayed detail cannot revive resolved controls. |
 | 3. Show keyboard focus | 1 | Connect the list, filter, switcher and composer rings to actual focus. | Capture each target with the same session selected. Test arrows, Escape, window deactivation, Japanese IME, skill completion and history without a mouse. |
-| 4. Resolve theme pairs | 2, 3 | Apply color roles and scaled type to the affected rows, header, badges and rings. | Require zero resolved pairs below their thresholds across the catalog and a low-contrast import. Compare both defaults and the two low-contrast examples in preview, after Cancel and after Save. Check localized views in both appearances. |
-| 5. Protect composer space | 2, 3 | Fold secondary settings, queue and attachments. Bound overflow while retaining the request and action row. | Compare 1200 × 850 and 820 × 560 pt. Combine three queued items, an attachment, warning and long request. Verify the last answer, permission mode and submit verb remain visible. Expand, resize and check draft and queue contents. |
-| 6. Clarify tool activity | 4 | Limit motion to the tail and align command, output and failure summaries within the current turn. | Record a polling update with two tools, one failure and long output. Check expanded state, copying, selection, scroll position, review instructions and Reduce Motion. |
+| 4. Resolve theme pairs | 2a, 3 | Apply color roles and scaled type to the affected rows, header, badges and rings. | Require zero resolved pairs below their thresholds across the catalog and a low-contrast import. Compare both defaults and the two low-contrast examples in preview, after Cancel and after Save. Check localized views in both appearances. |
+| 5. Protect composer space | 2b, 3 | Fold secondary settings, queue and attachments. Bound overflow while retaining the request and action row. | Compare 1200 × 850 and 820 × 560 pt. Combine three queued items, an attachment, warning and long request. Verify the last answer, permission mode and submit verb remain visible. Expand, resize and check draft and queue contents. |
+| 6. Clarify tool activity | 4 | Keep detailed progress in the tail and align command, output and failure summaries within the current turn. | Record a polling update with two tools, one failure and long output. Check expanded state, copying, selection, scroll position, review instructions and Reduce Motion. |
 | 7. Align quota feedback | 4, 5 | Use one urgency scale and expose refresh and failure details. | Exercise 35, 15, 10.01, 10, 0.01 and 0%, stale zero, hidden display and failed refresh. Check overview and composer against the same model and verify queue retention. |
 | 8. Show what was saved | Independent, scheduled last | Standardize local feedback for independent settings sections. | Edit two sections, save only one, close and reopen. Simulate a failed save, cancel a palette preview and check that consent still appears when required. |
 
