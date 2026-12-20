@@ -10,11 +10,15 @@ A raised hand means a session is waiting for approval. A crossed-out hand means 
 
 Collapsed projects and sessions show counts for hidden sessions. Two pending requests in one session count as one hand. A lock marks a read-only session. If an approval outcome is unknown after a crash, check what happened before resuming.
 
+In Settings, **Unsaved** applies to the section next to the Save button. **Saving…** indicates a write in progress. **Saved** stays visible until you edit that section. If a write fails, retry in the same section. Closing Settings discards other unsaved edits. Quota visibility and credentials have separate controls.
+
 ## Color themes
 
 Open **Settings → Display → Color themes**. Shiori follows macOS by default, using Dayfox in light mode and Nightfox in dark mode. Choose the Light or Dark slot to change its theme, or choose Fixed to use one theme all day. The main window uses your colors across the sidebar, toolbar, status indicators, conversation, composer and code previews. Settings and dialogs keep the system appearance.
 
 Search by name, filter by appearance, or browse Favorites and Recent. Click a star to mark a favorite. Select a row and use the arrow keys to preview themes in the main window. Move the panel to the other side with its arrow button. Save keeps your changes and Cancel discards them.
+
+Shiori adjusts low-contrast text, symbols and keyboard focus outlines for the current background. The preview flags weak body text contrast. Your original palette, syntax and diff colors stay intact.
 
 The app includes 374 offline [Base16 themes from Tinted Theming](https://github.com/tinted-theming/schemes/tree/6f92e2d42f1ecff784a7a7b2e1dc9da00a97b8b6/base16). To add a custom theme, choose **Load Base16 YAML…**. The importer reads one six-digit RGB value per line from base00 through base0F, including indented palette entries. Shiori stores the filename stem and colors locally and does not need the original file after saving.
 
@@ -52,13 +56,17 @@ To link to a session from another app, right-click it in the Mac sidebar and cho
 
 Use the up and down arrows in the lower-right corner of the conversation to move between your prompts. They skip subsession results.
 
+In short windows, expand the provider and model summary to change follow-up options. On a new draft the folder and initial model stay visible. Use the attachment count to inspect or remove items. Pending requests scroll above the editor, with their count and permission warning kept in view.
+
 Expand a queued message to read its full text and attachments without removing it. **Add to Current Run** sends a follow-up to the running Codex turn. **Interrupt and Send** stops the current run before starting the queued instruction. Text in the composer stays in memory while the run is active. Shiori saves it as a draft when the run ends.
 
-Use the activity area in the conversation to inspect progress and tool activity. Switch providers with a [handoff](cli.md#handoff), or delegate a task to a [subsession](cli.md#subsessions) under the active session.
+Click the running status at the end of the conversation or focus it and press Space or Return. Expand a tool to inspect its command and output, copy the output or open raw data. Failures remain visible while collapsed. After completion, open **Activity** in the corresponding turn.
+
+Switch providers with a [handoff](cli.md#handoff), or delegate a task to a [subsession](cli.md#subsessions) under the active session.
 
 In **Settings → Provider CLIs**, select at least one provider for new sessions and handoffs, then save. Existing sessions keep their current provider. In **Settings → AI Quotas**, save a separate selection of quota displays. Hiding a quota leaves refresh and exhaustion checks active.
 
-The quota panel shows the last available values while refreshing. A low-quota warning appears at 10% or less for the selected model when quota data is available. At 0%, Shiori pauses sending and the queue while retaining drafts and queued messages.
+The quota panel keeps the last reading and update time during refresh and after a failed request. Use **Retry** after a failure or press Command+R in the overview to refresh. Stale and missing readings do not count as zero. A positive amount under 1% appears as `<1%`. A low-quota warning appears at 10% or less for the selected model when quota data is available. At 0%, Shiori pauses sending and the queue while retaining drafts and queued messages.
 
 The new draft banner appears only for other sessions. Opening the session clears its banner.
 

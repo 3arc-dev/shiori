@@ -30,6 +30,8 @@ struct SessionSearchView: View {
     @State private var query = ""
     @State private var highlightedID: String?
 
+    @State private var queryFocused = false
+
     var body: some View {
         let results = SessionSearchResult.matching(query, threads: threads, projects: projects)
         VStack(alignment: .leading, spacing: 10) {
@@ -41,6 +43,7 @@ struct SessionSearchView: View {
                     placeholder: UIString.searchPlaceholder.text(language),
                     focusTrigger: 0,
                     tabMovesSelection: true,
+                    onFocusChange: { queryFocused = $0 },
                     onMoveDown: { moveHighlight(in: results, by: 1) },
                     onMoveUp: { moveHighlight(in: results, by: -1) },
                     onSubmit: {
@@ -55,6 +58,7 @@ struct SessionSearchView: View {
             .padding(.horizontal, 12)
             .padding(.vertical, 6)
             .background(.background, in: RoundedRectangle(cornerRadius: 8))
+            .overlay { KeyboardFocusRing(focused: queryFocused, surface: .windowBackgroundColor) }
 
             if results.isEmpty {
                 Text((query == "#" || query == "#:" ? UIString.enterSessionID : .noMatchingSessions).text(language))

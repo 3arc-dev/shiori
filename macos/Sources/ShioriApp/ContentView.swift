@@ -228,6 +228,7 @@ struct ContentView: View {
     @State private var previewPaneWidth: CGFloat?
     @State private var isCompactForFilePreview = false
     @State private var editorControlsHeight: CGFloat?
+    @State private var showsModelOptions = false
     @State private var visibleEnd: ThreadReadPosition?
     @State private var scrollCoalescer = ScrollToBottomCoalescer()
 
@@ -278,7 +279,7 @@ struct ContentView: View {
         }
         .environment(\.editorPalette, palette)
         .environment(\.colorScheme, palette?.appearance ?? systemAppearance)
-        .foregroundStyle(Color(nsColor: palette?[5] ?? .labelColor))
+        .foregroundStyle(Color(nsColor: palette?.bodyText ?? .labelColor))
         .accentColor(palette.map { Color(nsColor: $0[13]) })
         .frame(minWidth: 820, minHeight: 560)
         .background {
@@ -408,7 +409,11 @@ struct ContentView: View {
     }
 
     private func showKeyboardPanel(_ panel: KeyboardPanel) {
-        if keyboardPanel == nil { keyboardPanelFocus = NSApp.keyWindow?.firstResponder }
+        if keyboardPanel == nil {
+            keyboardPanelFocus = (NSApp.keyWindow?.firstResponder as? NSTextView).flatMap {
+                $0.isFieldEditor ? $0.delegate as? NSView : nil
+            } ?? NSApp.keyWindow?.firstResponder
+        }
         keyboardPanel = panel
     }
 
@@ -567,6 +572,9 @@ struct ContentView: View {
             .padding(.horizontal, 10)
             .padding(.vertical, 8)
             .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 8))
+            .overlay {
+                KeyboardFocusRing(focused: isSearchFocused, surface: palette?[1] ?? .windowBackgroundColor)
+            }
             .padding(.horizontal, 12)
             .padding(.top, 6)
             .padding(.bottom, 8)
@@ -608,6 +616,9 @@ struct ContentView: View {
                 .focusable()
                 .focusEffectDisabled()
                 .focused($isSidebarSessionListFocused)
+                .overlay {
+                    KeyboardFocusRing(focused: isSidebarSessionListFocused, surface: palette?[1] ?? .windowBackgroundColor)
+                }
                 // Wait for the destination section to render its rows before scrolling.
                 .onChange(of: sidebarScrollTarget) { _, id in
                     if let id { proxy.scrollTo(id) }
@@ -630,6 +641,7 @@ struct ContentView: View {
                 }
             }
         }
+        .foregroundStyle(Color(nsColor: palette?.chromeText ?? .labelColor))
         .background(Color(nsColor: palette?[1] ?? .windowBackgroundColor).ignoresSafeArea())
         .navigationSplitViewColumnWidth(min: 250, ideal: 290, max: 420)
         .toolbar {
@@ -1137,9 +1149,15 @@ struct ContentView: View {
             .padding(.vertical, 7)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(
-                isSelected ? Color.accentColor.opacity(0.18) : Color.clear,
+                isSelected ? (palette.map { Color(nsColor: $0.selection) } ?? Color.accentColor.opacity(0.18)) : Color.clear,
                 in: RoundedRectangle(cornerRadius: 7)
             )
+            .overlay(alignment: .leading) {
+                if isSelected, let palette, EditorPalette.contrast(palette.selection, palette[1]) < 3 {
+                    Capsule().fill(palette.mark(13, on: palette.selection))
+                        .frame(width: 3).padding(.vertical, 5).padding(.leading, 3)
+                }
+            }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -1757,6 +1775,7 @@ struct ContentView: View {
         }
         TurnCardView(
             turn: turn, cwd: thread.cwd, provider: thread.provider,
+            hasLiveTail: thread.status == .running && index == thread.turns.count - 1,
             subagentLinks: (thread.subagentTo ?? []).filter { $0.parentTurnId == turn.id },
             subagentThreads: store.threads,
             onOpenSubagent: { store.selectThread($0, focusPrompt: false) },
@@ -1803,6 +1822,7 @@ struct ContentView: View {
         .foregroundStyle(.secondary)
         .padding(.horizontal, 24)
         .padding(.vertical, 12)
+        .foregroundStyle(Color(nsColor: palette?.chromeText ?? .labelColor))
         .background(Color(nsColor: palette?[1] ?? .windowBackgroundColor))
     }
 
@@ -1863,10 +1883,9 @@ struct ContentView: View {
                                     .shioriFont(.caption2, weight: .semibold)
                             }
                         }
-                        .foregroundStyle(copiedShortId ? Color.accentColor : .secondary)
+                        .foregroundStyle(Color(nsColor: palette.map { $0.text(on: $0[1], secondary: !copiedShortId) } ?? .secondaryLabelColor))
                         .padding(.horizontal, 6)
                         .padding(.vertical, 2)
-                        .background(Color.secondary.opacity(0.12), in: Capsule())
                     }
                     .buttonStyle(.plain)
                     .fixedSize()
@@ -1882,7 +1901,7 @@ struct ContentView: View {
                     }
                     if thread.readOnly {
                         Image(systemName: "lock")
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(Color(nsColor: palette.map { $0.text(on: $0[1], secondary: true) } ?? .secondaryLabelColor))
                             .accessibilityLabel(UIString.readOnly.text(language))
                     }
                     if !thread.isArchived {
@@ -1913,7 +1932,7 @@ struct ContentView: View {
                     }
                 }
                 .shioriFont(.caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Color(nsColor: palette.map { $0.text(on: $0[1], secondary: true) } ?? .secondaryLabelColor))
             }
             .frame(maxWidth: .infinity, alignment: .leading)
 
@@ -1956,6 +1975,7 @@ struct ContentView: View {
         }
         .padding(.horizontal, 24)
         .padding(.vertical, 15)
+        .foregroundStyle(Color(nsColor: palette?.chromeText ?? .labelColor))
         .background(Color(nsColor: palette?[1] ?? .windowBackgroundColor))
     }
 
@@ -2239,8 +2259,7 @@ struct ContentView: View {
         )
 
         let controls = VStack(alignment: .leading, spacing: 10) {
-            PermissionRequestsView(store: store)
-            permissionWarning(permissionMode)
+            PermissionRequestsView(store: store, showsHeading: false)
             if let queued = thread.queuedMessages, !queued.isEmpty {
                 QueuedMessagesView(thread: thread, messages: queued, store: store, compact: compact)
             }
@@ -2376,13 +2395,24 @@ struct ContentView: View {
             }
 
             HStack(alignment: .top, spacing: 10) {
-                if compact && !isInitialDraft {
-                    DisclosureGroup {
-                        settings
-                    } label: {
-                        Label(UIString.contentModel.text(language), systemImage: "slider.horizontal.3")
-                            .shioriFont(.callout)
+                if compact {
+                    VStack(alignment: .leading, spacing: 6) {
+                        if isInitialDraft { modelControls }
+                        if !isInitialDraft || !caps.availableEfforts.isEmpty || caps.supportsFast {
+                            DisclosureGroup(isExpanded: $showsModelOptions) {
+                                if isInitialDraft { tuningControls } else { settings }
+                            } label: {
+                                let model = caps.modelOptions.first { $0.id == store.draftModel }?.label
+                                    ?? (store.draftModel.isEmpty ? UIString.defaultValue.text(language) : store.draftModel)
+                                Label(isInitialDraft ? UIString.contentModel.text(language) :
+                                        "\(activeProvider.displayName) · \(model)", systemImage: "slider.horizontal.3")
+                                    .shioriFont(.callout)
+                                    .lineLimit(1)
+                                    .truncationMode(.middle)
+                            }
+                        }
                     }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 } else {
                     settings.frame(maxWidth: .infinity, alignment: .leading)
                 }
@@ -2407,10 +2437,6 @@ struct ContentView: View {
                     .help(error)
             }
 
-            if let lowQuota, lowQuota == 0 || store.editorQuotaTool != nil {
-                QuotaWarningLabel(remaining: lowQuota)
-            }
-
             if thread.rewindTurnId != nil {
                 Button {
                     Task { await store.changeRewind(in: thread, to: nil) }
@@ -2421,7 +2447,16 @@ struct ContentView: View {
             }
         }
 
-        return VStack(alignment: .leading, spacing: 10) {
+        return VStack(alignment: .leading, spacing: compact ? 6 : 10) {
+            let count = store.inlinePermissionRequests.count
+            if count > 0 {
+                Label("\(UIString.contentApprovalRequired.text(language)) (\(count))", systemImage: "hand.raised.fill")
+                    .shioriFont(.caption, weight: .semibold)
+                    .foregroundStyle(palette.map { $0.mark(9, on: $0[1]) } ?? .orange)
+                    .accessibilityAddTraits(.isHeader)
+            }
+            permissionWarning(permissionMode)
+            if lowQuota == 0 { QuotaWarningLabel(remaining: 0) }
             // Keep a single set of controls so expanding a queue row can start scrolling without losing its state.
             ScrollView {
                 controls
@@ -2429,10 +2464,11 @@ struct ContentView: View {
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { editorControlsHeight = $0 }
             }
             .frame(maxHeight: editorControlsHeight)
+            .onChange(of: thread.id) { showsModelOptions = false }
             .id(thread.id)
 
             PromptComposer(
-                store: store, thread: thread, language: language,
+                store: store, thread: thread, language: language, compact: compact,
                 activeProvider: activeProvider, lowQuota: lowQuota, permissionMode: permissionMode
             )
             .fixedSize(horizontal: false, vertical: true)
@@ -2443,6 +2479,7 @@ struct ContentView: View {
         .padding(.vertical, 12)
         .frame(maxWidth: 840)
         .frame(maxWidth: .infinity)
+        .foregroundStyle(Color(nsColor: palette?.chromeText ?? .labelColor))
         .background(Color(nsColor: palette?[1] ?? .windowBackgroundColor))
     }
 
@@ -2468,10 +2505,13 @@ private struct PromptComposer: View {
     let store: AppStore
     let thread: ThreadItem
     let language: UILanguage
+    let compact: Bool
     let activeProvider: ProviderKind
     let lowQuota: Double?
     let permissionMode: PermissionMode
 
+    @State private var showsAttachments = false
+    @State private var promptFocused = false
     @State private var promptCursorUTF16: Int = 0
     @State private var pendingPromptCursorUTF16: Int? = nil
     @State private var promptHistory: (threadID: String, index: Int, text: String, draftCursor: Int)?
@@ -2496,12 +2536,32 @@ private struct PromptComposer: View {
         return VStack(alignment: .leading, spacing: 10) {
             VStack(alignment: .leading, spacing: 0) {
                 if !store.draftAttachments.isEmpty {
-                    PromptAttachmentsView(attachments: store.draftAttachments) { index in
+                    let attachments = PromptAttachmentsView(attachments: store.draftAttachments) { index in
                         store.draftAttachments.remove(at: index)
                         store.scheduleDraftSave()
                     }
-                    .padding([.horizontal, .top], 8)
                     .disabled(!canType)
+                    Group {
+                        if compact {
+                            let count = store.draftAttachments.count
+                            Button {
+                                showsAttachments.toggle()
+                            } label: {
+                                Label(count == 1 ? UIString.oneAttachment.text(language) :
+                                      String(format: UIString.attachmentCount.text(language), Int64(count)),
+                                      systemImage: "paperclip")
+                                    .shioriFont(.caption)
+                            }
+                            .buttonStyle(.borderless)
+                            .popover(isPresented: $showsAttachments) {
+                                attachments.frame(width: 320).padding(12)
+                            }
+                            .onDisappear { showsAttachments = false }
+                        } else {
+                            attachments
+                        }
+                    }
+                    .padding([.horizontal, .top], 8)
                 }
                 ZStack(alignment: .topLeading) {
                     if displayedPrompt.isEmpty {
@@ -2534,6 +2594,7 @@ private struct PromptComposer: View {
                         ),
                         focusTrigger: store.focusPromptTrigger,
                         isEditable: canType,
+                        onFocusChange: { promptFocused = $0 },
                         pendingCursorUTF16: pendingPromptCursorUTF16,
                         onConsumePendingCursor: { pendingPromptCursorUTF16 = nil },
                         onCursorChange: { promptCursorUTF16 = $0 },
@@ -2566,7 +2627,10 @@ private struct PromptComposer: View {
                         onError: { store.alertMessage = $0 },
                         onSubmit: { sendPrompt(in: thread) }
                     )
-                    .frame(minHeight: 64, idealHeight: 76, maxHeight: 88)
+                    .frame(minHeight: 48, idealHeight: compact ? 56 : 76, maxHeight: 88)
+                    .overlay {
+                        KeyboardFocusRing(focused: promptFocused, surface: palette?[0] ?? .textBackgroundColor)
+                    }
                 }
 
                 HStack(spacing: 8) {
@@ -2649,6 +2713,7 @@ private struct PromptComposer: View {
                 }
                 .padding(8)
             }
+            .foregroundStyle(Color(nsColor: palette?.bodyText ?? .labelColor))
             .background(Color(nsColor: palette?[0] ?? .textBackgroundColor), in: RoundedRectangle(cornerRadius: 11))
             .overlay {
                 RoundedRectangle(cornerRadius: 11)
@@ -2913,7 +2978,10 @@ private struct QueuedMessagesView: View {
                 }
             }
         }
-        .padding(10)
+        .onChange(of: compact) {
+            if compact, expandedID != nil { showsMessages = true }
+        }
+        .padding(compact ? 6 : 10)
         .background(.quaternary.opacity(0.35), in: RoundedRectangle(cornerRadius: 9))
         .overlay {
             RoundedRectangle(cornerRadius: 9)
@@ -3044,14 +3112,17 @@ private struct PermissionRequestsView: View {
     @AppStorage(UILanguage.defaultsKey) private var languageRaw = UILanguage.system.rawValue
     private var language: UILanguage { UILanguage(rawValue: languageRaw) ?? .system }
     let store: AppStore
+    var showsHeading = true
 
     var body: some View {
         ForEach(store.inlinePermissionRequests) { request in
             VStack(alignment: .leading, spacing: 10) {
-                Label(UIString.contentApprovalRequired.text(language), systemImage: "hand.raised.fill")
-                    .shioriFont(.caption, weight: .semibold)
-                    .foregroundStyle(.orange)
-                    .accessibilityAddTraits(.isHeader)
+                if showsHeading {
+                    Label(UIString.contentApprovalRequired.text(language), systemImage: "hand.raised.fill")
+                        .shioriFont(.caption, weight: .semibold)
+                        .foregroundStyle(.orange)
+                        .accessibilityAddTraits(.isHeader)
+                }
                 Text(verbatim: language.approvalTitle(request.title))
                     .shioriFont(.callout, weight: .medium)
                     .textSelection(.enabled)
@@ -3104,6 +3175,8 @@ private struct PermissionActions: View {
 }
 
 private struct RunningStatusBanner: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.editorPalette) private var palette
     @AppStorage(UILanguage.defaultsKey) private var languageRaw = UILanguage.system.rawValue
     private var language: UILanguage { UILanguage(rawValue: languageRaw) ?? .system }
     let thread: ThreadItem
@@ -3114,66 +3187,30 @@ private struct RunningStatusBanner: View {
 
     var body: some View {
         let activity = runningActivity(for: thread)
-        let thoughtSummary = activity == nil ? runningThoughtSummary(for: thread) : nil
-        let thinkingStart = thinkingStartedAt(for: thread)
-        let title = localizedRunningTitle(activity, thinkingStart: thinkingStart, language: language)
         let isWaitingReview = activity?.isWaitingReview == true
-
+        let summary = summarizeTurnActivity(thread.turns.last?.events ?? [], cwd: thread.cwd)
         VStack(alignment: .leading, spacing: 0) {
-            VStack(alignment: .leading, spacing: 6) {
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    if isWaitingReview {
-                        Image(systemName: "eye.circle.fill")
-                            .foregroundStyle(.orange)
-                            .accessibilityHidden(true)
-                    } else {
-                        RunningSpinner(size: 14, lineWidth: 2.2, color: .accentColor)
-                            .accessibilityHidden(true)
-                    }
-                    Text(title)
-                        .shioriFont(.callout, weight: .semibold, design: isWaitingReview || activity?.command == nil ? .default : .monospaced)
-                        .lineLimit(2)
-                        .truncationMode(.middle)
-                        .textSelection(.enabled)
-                    if isWaitingReview {
-                        Spacer(minLength: 0)
-                    }
-                    if let startedAt = activity == nil ? thinkingStart : activity?.startedAt {
-                        TimelineView(.periodic(from: .now, by: 1)) { context in
-                            Text(formatElapsedDuration(context.date.timeIntervalSince(startedAt)))
-                                .shioriFont(.caption, weight: isWaitingReview ? .regular : .medium)
-                                .monospacedDigit()
-                                .foregroundStyle(isWaitingReview ? Color.secondary : .blue)
-                        }
-                        .fixedSize()
-                    }
-                    if !isWaitingReview {
-                        Spacer(minLength: 0)
-                    }
-                    Image(systemName: showsActivity ? "chevron.up" : "chevron.down")
-                        .shioriFont(.caption, weight: .medium)
-                        .foregroundStyle(.secondary)
-                        .accessibilityHidden(true)
+            heading(activity)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(12)
+                .contentShape(Rectangle())
+                .onTapGesture { toggleActivity() }
+                .focusable()
+                .onKeyPress(keys: [.space, .return]) { press in
+                    guard press.modifiers.isEmpty else { return .ignored }
+                    toggleActivity()
+                    return .handled
                 }
-                if let thoughtSummary {
-                    Text(thoughtSummary)
-                        .shioriFont(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(2)
-                        .textSelection(.enabled)
-                        .padding(.leading, 22)
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(12)
-            .contentShape(Rectangle())
-            .simultaneousGesture(TapGesture().onEnded { toggleActivity() })
-            .accessibilityElement(children: .combine)
-            .accessibilityValue(showsActivity ? UIString.expanded.text(language) : UIString.collapsed.text(language))
-            .accessibilityAddTraits(.isButton)
-            .accessibilityAction { toggleActivity() }
-            .help(showsActivity ? UIString.hideRunMessages.text(language) : UIString.showRunMessages.text(language))
+                .accessibilityElement(children: .combine)
+                .accessibilityValue(showsActivity ? UIString.expanded.text(language) : UIString.collapsed.text(language))
+                .accessibilityAddTraits(.isButton)
+                .accessibilityAction { toggleActivity() }
+                .help(showsActivity ? UIString.hideRunMessages.text(language) : UIString.showRunMessages.text(language))
 
+            if !summary.isEmpty {
+                TurnFileSummaryBar(summary: summary)
+                    .padding([.horizontal, .bottom], 12)
+            }
             if isWaitingReview || showsActivity {
                 VStack(alignment: .leading, spacing: 8) {
                     if let activity, isWaitingReview {
@@ -3188,10 +3225,12 @@ private struct RunningStatusBanner: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(isWaitingReview ? Color.orange.opacity(0.12) : Color.accentColor.opacity(0.10), in: RoundedRectangle(cornerRadius: 10))
+        .foregroundStyle(Color(nsColor: palette?.chromeText ?? .labelColor))
+        .background(Color(nsColor: palette?[1] ?? .windowBackgroundColor), in: RoundedRectangle(cornerRadius: 10))
+        .transaction { if reduceMotion { $0.disablesAnimations = true } }
         .overlay {
             RoundedRectangle(cornerRadius: 10)
-                .strokeBorder(isWaitingReview ? Color.clear : Color.accentColor.opacity(0.32), lineWidth: 1)
+                .strokeBorder(isWaitingReview ? Color.orange : Color.accentColor.opacity(0.32), lineWidth: 1)
                 .allowsHitTesting(false)
         }
         .onChange(of: thread.turns.last?.id) {
@@ -3199,6 +3238,59 @@ private struct RunningStatusBanner: View {
         }
         .onAppear {
             disclosureDriver?.register(key: "running-activity", toggle: toggleActivity, isExpanded: { showsActivity })
+        }
+    }
+
+    private func heading(_ activity: RunningActivity?) -> some View {
+        let thoughtSummary = activity == nil ? runningThoughtSummary(for: thread) : nil
+        let thinkingStart = thinkingStartedAt(for: thread)
+        let title = localizedRunningTitle(activity, thinkingStart: thinkingStart, language: language)
+        let isWaitingReview = activity?.isWaitingReview == true
+        let timerColor = Color(nsColor: palette.map { $0.text(on: $0[1], secondary: true) } ?? .secondaryLabelColor)
+
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                if isWaitingReview {
+                    Image(systemName: "eye.circle.fill")
+                        .foregroundStyle(.orange)
+                        .accessibilityHidden(true)
+                } else {
+                    RunningSpinner(size: 14, lineWidth: 2.2, color: palette.map { $0.mark(13, on: $0[1]) } ?? .accentColor)
+                        .accessibilityHidden(true)
+                }
+                Text(title)
+                    .shioriFont(.callout, weight: .semibold, design: isWaitingReview || activity?.command == nil ? .default : .monospaced)
+                    .lineLimit(2)
+                    .truncationMode(.middle)
+                    .textSelection(.enabled)
+                if isWaitingReview {
+                    Spacer(minLength: 0)
+                }
+                if let startedAt = activity == nil ? thinkingStart : activity?.startedAt {
+                    TimelineView(.periodic(from: .now, by: 1)) { context in
+                        Text(formatElapsedDuration(context.date.timeIntervalSince(startedAt)))
+                            .shioriFont(.caption, weight: isWaitingReview ? .regular : .medium)
+                            .monospacedDigit()
+                            .foregroundStyle(timerColor)
+                    }
+                    .fixedSize()
+                }
+                if !isWaitingReview {
+                    Spacer(minLength: 0)
+                }
+                Image(systemName: showsActivity ? "chevron.up" : "chevron.down")
+                    .shioriFont(.caption, weight: .medium)
+                    .foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
+            }
+            if let thoughtSummary {
+                Text(thoughtSummary)
+                    .shioriFont(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(2)
+                    .textSelection(.enabled)
+                    .padding(.leading, 22)
+            }
         }
     }
 
@@ -3247,15 +3339,12 @@ private struct RunningActivityDetails: View {
     @AppStorage(UILanguage.defaultsKey) private var languageRaw = UILanguage.system.rawValue
     private var language: UILanguage { UILanguage(rawValue: languageRaw) ?? .system }
     let thread: ThreadItem
-    @State private var historyEnd: Int?
-    private let pageSize = 5
-
-    init(thread: ThreadItem) { self.thread = thread }
-
     var body: some View {
-        let events = runningActivityEvents(thread.turns.last?.events ?? [])
-        let end = min(historyEnd ?? events.count, events.count)
-        let start = max(0, end - pageSize)
+        let turn = thread.turns.last
+        let links = (thread.subagentTo ?? []).filter { $0.parentTurnId == turn?.id }
+        let source = turn?.events ?? []
+        let matched = Set(subagentSpawnTools(links: links, events: source).values.map(\.id))
+        let events = runningActivityEvents(source.filter { !matched.contains($0.id) })
 
         VStack(alignment: .leading, spacing: 10) {
             HStack {
@@ -3276,7 +3365,7 @@ private struct RunningActivityDetails: View {
             } else {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 8) {
-                        ForEach(start..<end, id: \.self) { index in
+                        ForEach(events.indices, id: \.self) { index in
                             let event = events[index]
                             if let text = event.text, event.type == "text" || event.type == "thought" {
                                 VStack(alignment: .leading, spacing: 4) {
@@ -3289,31 +3378,13 @@ private struct RunningActivityDetails: View {
                                 }
                                 .frame(maxWidth: .infinity, alignment: .leading)
                             } else {
-                                EventRowView(event: event, cwd: thread.cwd)
+                                EventRowView(event: event, cwd: thread.cwd, disclosureKey: "live-tool:\(turn?.id ?? ""):\(index)")
                             }
-                            if index + 1 < end { Divider() }
+                            if index + 1 < events.count { Divider() }
                         }
                     }
                 }
-                .id(historyEnd)
-                .frame(height: 260)
-                if events.count > pageSize {
-                    HStack {
-                        Button(UIString.olderMessages.text(language)) { historyEnd = start }
-                            .disabled(start == 0)
-                        Spacer()
-                        Text("\(start + 1)–\(end) / \(events.count)")
-                            .monospacedDigit()
-                            .foregroundStyle(.secondary)
-                        Spacer()
-                        Button(UIString.newerMessages.text(language)) {
-                            let nextEnd = end + pageSize
-                            historyEnd = nextEnd < events.count ? nextEnd : nil
-                        }
-                        .disabled(end == events.count)
-                    }
-                    .shioriFont(.caption)
-                }
+                .frame(height: 300)
             }
         }
     }
@@ -3473,7 +3544,20 @@ private struct LocalizedRunningThreadBadge: View {
 }
 
 private extension SessionStatus {
-    func color(in scheme: ColorScheme) -> Color {
+    func color(in scheme: ColorScheme, palette: EditorPalette?, selected: Bool = false) -> Color {
+        if let palette {
+            let surface = selected ? palette.selection : palette[1]
+            switch self {
+            case .manualRecovery, .outcomeUnknown, .run(.waitingPermission), .run(.needsPermission):
+                return palette.mark(9, on: surface)
+            case .run(.error): return palette.mark(8, on: surface)
+            default: return palette.mark(4, on: surface)
+            }
+        }
+        return fallbackColor(in: scheme)
+    }
+
+    private func fallbackColor(in scheme: ColorScheme) -> Color {
         switch self {
         case .manualRecovery, .outcomeUnknown, .run(.waitingPermission), .run(.needsPermission):
             scheme == .dark ? .orange : Color(nsColor: .systemBrown)
@@ -3484,14 +3568,17 @@ private extension SessionStatus {
 }
 
 struct HiddenSessionBadges: View {
+    @Environment(\.editorPalette) private var palette
     @Environment(\.colorScheme) private var scheme
+    var selected = false
     let running: Int
     let waiting: Int
     let ended: Int
     let unread: Int
     let language: UILanguage
 
-    init(threads: [ThreadItem], isUnread: (ThreadItem) -> Bool, language: UILanguage) {
+    init(threads: [ThreadItem], isUnread: (ThreadItem) -> Bool, language: UILanguage, selected: Bool = false) {
+        self.selected = selected
         running = sidebarRunningCount(in: threads)
         waiting = sidebarWaitingPermissionCount(in: threads)
         ended = threads.filter { $0.status == .needsPermission }.count
@@ -3513,7 +3600,7 @@ struct HiddenSessionBadges: View {
             if ended > 0 { badge(.needsPermission, ended) }
             if unread > 0 {
                 HStack(spacing: 2) {
-                    Circle().fill(Color.accentColor).overlay(Circle().strokeBorder(.primary, lineWidth: 1)).frame(width: 7, height: 7)
+                    Circle().fill(palette.map { $0.mark(13, on: selected ? $0.selection : $0[1]) } ?? .accentColor).frame(width: 7, height: 7)
                     Text("\(unread)")
                 }
                 .accessibilityElement(children: .ignore)
@@ -3521,7 +3608,7 @@ struct HiddenSessionBadges: View {
                 .help(UIString.hasUnreadThreads.text(language))
             }
         }
-        .font(.caption.weight(.medium))
+        .shioriFont(.caption, weight: .medium)
         .monospacedDigit()
         .fixedSize()
     }
@@ -3530,7 +3617,7 @@ struct HiddenSessionBadges: View {
         let mark = SessionStatus.run(status)
         let text = "\(mark.label(language)) \(count)"
         return HStack(spacing: 2) {
-            Image(systemName: mark.symbol).foregroundStyle(mark.color(in: scheme))
+            Image(systemName: mark.symbol).foregroundStyle(mark.color(in: scheme, palette: palette, selected: selected))
             Text("\(count)")
         }
         .accessibilityElement(children: .ignore)
@@ -3540,6 +3627,7 @@ struct HiddenSessionBadges: View {
 }
 
 struct SidebarSessionLabel: View {
+    @Environment(\.editorPalette) private var palette
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage("fontSize") private var fontSize: Double = 13
@@ -3558,17 +3646,17 @@ struct SidebarSessionLabel: View {
         let titleSize = shioriFontPointSize(.callout, fontSize: fontSize)
         let state = status.label(language, error: thread.resolvedErrorKind)
         HStack(spacing: 5) {
-            Circle().fill(Color.accentColor).overlay(Circle().strokeBorder(.primary, lineWidth: 1)).frame(width: 7, height: 7)
+            Circle().fill(palette.map { $0.mark(13, on: selected ? $0.selection : $0[1]) } ?? .accentColor).frame(width: 7, height: 7)
                 .opacity(unread ? 1 : 0)
                 .accessibilityLabel(UIString.unread.text(language))
                 .accessibilityHidden(!unread)
             ZStack {
                 if status == .run(.running) && !reduceMotion {
-                    RunningSpinner(size: titleSize, lineWidth: 1.5, color: .secondary)
+                    RunningSpinner(size: titleSize, lineWidth: 1.5, color: status.color(in: scheme, palette: palette, selected: selected))
                 } else if status != .run(.idle) {
                     Image(systemName: status.symbol)
                         .font(.system(size: titleSize, weight: .medium))
-                        .foregroundStyle(status.color(in: scheme))
+                        .foregroundStyle(status.color(in: scheme, palette: palette, selected: selected))
                 }
             }
             .frame(width: ceil(titleSize * 1.5))
@@ -3584,7 +3672,7 @@ struct SidebarSessionLabel: View {
                 Text("\(childCount)")
                     .help(String(format: UIString.childThreadCount.text(language), Int64(childCount)))
                 if !hidden.isEmpty {
-                    HiddenSessionBadges(threads: hidden, isUnread: isUnread, language: language)
+                    HiddenSessionBadges(threads: hidden, isUnread: isUnread, language: language, selected: selected)
                 }
             }
             ViewThatFits(in: .horizontal) {
@@ -3609,8 +3697,9 @@ struct SidebarSessionLabel: View {
                 sessionID
                 Color.clear.frame(width: 0, height: 0)
             }
-            .foregroundStyle(.secondary)
+            .foregroundStyle(Color(nsColor: palette.map { $0.text(on: selected ? $0.selection : $0[1], secondary: true) } ?? .secondaryLabelColor))
         }
+        .foregroundStyle(Color(nsColor: palette.map { $0.text(on: selected ? $0.selection : $0[1]) } ?? .labelColor))
         .shioriFont(.caption2)
         .lineLimit(1)
         .frame(height: ceil(titleSize * 1.5))
@@ -3623,32 +3712,36 @@ struct SidebarSessionLabel: View {
     @ViewBuilder private func trailing(_ status: SessionStatus, _ state: String) -> some View {
         switch status {
         case .run(.waitingPermission), .run(.needsPermission):
-            Text(state).foregroundStyle(.primary)
+            Text(state).foregroundStyle(Color(nsColor: palette.map { $0.text(on: selected ? $0.selection : $0[1]) } ?? .labelColor))
         case .run(.running): EmptyView()
         default: Text(time).monospacedDigit()
         }
     }
 }
 
-private struct LocalizedStatusBadge: View {
+struct LocalizedStatusBadge: View {
+    @Environment(\.editorPalette) private var palette
+    @Environment(\.colorScheme) private var scheme
     @AppStorage(UILanguage.defaultsKey) private var languageRaw = UILanguage.system.rawValue
     let status: SessionStatus
     var error: ErrorKind?
 
     var body: some View {
         let language = UILanguage(rawValue: languageRaw) ?? .system
-        let tint: Color = switch status {
-        case .run(.waitingPermission), .run(.needsPermission), .manualRecovery, .outcomeUnknown: .orange
-        case .run(.running): .accentColor
-        case .run(.error): .red
-        default: .secondary
+        let running = status == .run(.running)
+        let fill = palette.map { Color(nsColor: $0[running ? 13 : 1]) } ?? (running ? .accentColor : Color(nsColor: .windowBackgroundColor))
+        let text = palette.map { Color(nsColor: running ? $0.runningText : $0.chromeText) } ?? (running ? .white : .primary)
+        Label {
+            Text(status.label(language, error: error))
+        } icon: {
+            Image(systemName: status.symbol)
+                .foregroundStyle(running ? text : status.color(in: scheme, palette: palette))
         }
-        Label(status.label(language, error: error), systemImage: status.symbol)
-            .shioriFont(.caption2, weight: .medium)
-            .padding(.horizontal, 7)
-            .padding(.vertical, 3)
-            .background(tint.opacity(0.14), in: Capsule())
-            .foregroundStyle(.primary)
+        .shioriFont(.caption2, weight: .medium)
+        .padding(.horizontal, 7)
+        .padding(.vertical, 3)
+        .background(fill, in: Capsule())
+        .foregroundStyle(text)
     }
 }
 
@@ -3734,6 +3827,7 @@ struct TurnCardView: View {
     let turn: TurnItem
     var cwd: String = ""
     var provider: ProviderKind? = nil
+    var hasLiveTail = false
     var subagentLinks: [SubagentLink] = []
     var subagentThreads: [ThreadItem] = []
     var onOpenSubagent: ((String) -> Void)? = nil
@@ -3751,7 +3845,7 @@ struct TurnCardView: View {
         let matchedToolIds = Set(spawnTools.values.map(\.id))
         let organized = {
             var remaining = fullTurn
-            remaining.activity.removeAll { matchedToolIds.contains($0.id) }
+            remaining.activity.removeAll { matchedToolIds.contains($0.id) || (hasLiveTail && $0.type == "tool") }
             return remaining
         }()
         let errors = organized.activity.filter { $0.type == "error" }
@@ -3829,7 +3923,7 @@ struct TurnCardView: View {
                 .background(.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: 9))
             }
 
-            let fileSummary = summarizeTurnActivity(turn.events, cwd: cwd)
+            let fileSummary = hasLiveTail ? TurnFileSummary() : summarizeTurnActivity(turn.events, cwd: cwd)
             let toolCount = fullTurn.activity.filter { $0.type == "tool" }.count
 
             if let thought = organized.thought,
@@ -4062,10 +4156,14 @@ struct TurnCardView: View {
             }
 
             if !organized.otherRaw.isEmpty {
-                Text(organized.otherRaw.joined(separator: "\n"))
-                    .shioriFont(.caption, design: .monospaced)
-                    .foregroundStyle(.secondary)
-                    .textSelection(.enabled)
+                DisclosureGroup(UIString.contentRawData.text(uiLanguage)) {
+                    ScrollView {
+                        Text(verbatim: organized.otherRaw.joined(separator: "\n"))
+                            .shioriFont(.caption, design: .monospaced)
+                            .textSelection(.enabled)
+                    }
+                    .frame(maxHeight: 240)
+                }
             }
 
         }
@@ -4494,7 +4592,7 @@ private struct PlanChecklistView: View {
                 .foregroundStyle(.green)
         case .inProgress:
             if isRunning {
-                RunningSpinner(size: 11, lineWidth: 1.8, color: .blue)
+                RunningSpinner(size: 11, lineWidth: 1.8, color: .accentColor)
             } else {
                 Image(systemName: "clock.fill")
                     .shioriFont(.caption)
@@ -4512,6 +4610,7 @@ private struct TurnFileSummaryBar: View {
     @AppStorage(UILanguage.defaultsKey) private var languageRaw = UILanguage.system.rawValue
     private var uiLanguage: UILanguage { UILanguage(rawValue: languageRaw) ?? .system }
 
+    @Environment(\.editorPalette) private var palette
     let summary: TurnFileSummary
     @State private var showAllFiles = false
 
@@ -4533,10 +4632,9 @@ private struct TurnFileSummaryBar: View {
                 HStack(alignment: .top, spacing: 6) {
                     Image(systemName: "xmark.circle.fill")
                         .shioriFont(.caption)
-                        .foregroundStyle(.red)
+                        .foregroundStyle(palette.map { $0.mark(8, on: $0[1]) } ?? .red)
                     Text(String(format: UIString.contentFailedTools.text(uiLanguage), Int64(summary.failedToolTitles.count), summary.failedToolTitles.prefix(3).joined(separator: ", "), summary.failedToolTitles.count > 3 ? String(format: UIString.contentAndMore.text(uiLanguage), Int64(summary.failedToolTitles.count - 3)) : ""))
                         .shioriFont(.caption)
-                        .foregroundStyle(.red)
                         .lineLimit(2)
                         .textSelection(.enabled)
                 }
@@ -4582,7 +4680,8 @@ private struct TurnFileSummaryBar: View {
         .padding(.horizontal, 10)
         .padding(.vertical, 8)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.primary.opacity(0.03), in: RoundedRectangle(cornerRadius: 8))
+        .foregroundStyle(Color(nsColor: palette?.chromeText ?? .labelColor))
+        .background(Color(nsColor: palette?[1] ?? .windowBackgroundColor), in: RoundedRectangle(cornerRadius: 8))
         .overlay(
             RoundedRectangle(cornerRadius: 8)
                 .stroke(Color(nsColor: .separatorColor).opacity(0.7), lineWidth: 1)
@@ -4591,6 +4690,7 @@ private struct TurnFileSummaryBar: View {
 }
 
 private struct ToolEventRowView: View {
+    @AppStorage("fontSize") private var fontSize: Double = 13
     @Environment(\.editorPalette) private var palette
     @AppStorage(UILanguage.defaultsKey) private var languageRaw = UILanguage.system.rawValue
     private var uiLanguage: UILanguage { UILanguage(rawValue: languageRaw) ?? .system }
@@ -4608,13 +4708,8 @@ private struct ToolEventRowView: View {
             VStack(alignment: .leading, spacing: 8) {
                 if let command = presentation.commandText {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(UIString.contentCommand.text(uiLanguage)).shioriFont(.caption).foregroundStyle(.secondary)
-                        Text(command)
-                            .shioriFont(.caption, design: .monospaced)
-                            .textSelection(.enabled)
-                            .padding(8)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 6))
+                        Text(UIString.contentCommand.text(uiLanguage)).shioriFont(.caption, weight: .medium)
+                        toolBlock(command, limit: 160)
                     }
                 }
 
@@ -4692,7 +4787,7 @@ private struct ToolEventRowView: View {
                 if let outputText = presentation.outputText {
                     VStack(alignment: .leading, spacing: 4) {
                         HStack {
-                            Text(UIString.contentOutput.text(uiLanguage)).shioriFont(.caption).foregroundStyle(.secondary)
+                            Text(UIString.contentOutput.text(uiLanguage)).shioriFont(.caption, weight: .medium)
                             Spacer()
                             Button {
                                 copyToPasteboard(outputText)
@@ -4709,12 +4804,7 @@ private struct ToolEventRowView: View {
                                 }
                             }
                         }
-                        toolTextScroll(outputText, maxHeight: 320)
-                        .background(Color.primary.opacity(0.035), in: RoundedRectangle(cornerRadius: 6))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 6)
-                                .stroke(Color(nsColor: .separatorColor), lineWidth: 1)
-                        )
+                        toolBlock(outputText, limit: 320)
                     }
                 }
 
@@ -4761,7 +4851,12 @@ private struct ToolEventRowView: View {
                         .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 4))
                 }
                 Spacer(minLength: 4)
-                toolStatusIcon(presentation.status)
+                HStack(spacing: 4) {
+                    toolStatusIcon(presentation.status)
+                    Text(outcome(presentation.status).text(uiLanguage))
+                        .shioriFont(.caption2, weight: .medium)
+                }
+                .fixedSize()
             }
         }
         .onAppear {
@@ -4773,6 +4868,29 @@ private struct ToolEventRowView: View {
                 )
             }
         }
+    }
+
+    private func outcome(_ status: ToolVisualStatus) -> UIString {
+        switch status {
+        case .running: .statusRunning
+        case .pending: .toolPending
+        case .completed: .statusCompleted
+        case .failed: .toolFailed
+        }
+    }
+
+    private func toolBlock(_ text: String, limit: CGFloat) -> some View {
+        let font = NSFont.monospacedSystemFont(ofSize: shioriFontPointSize(.caption, fontSize: fontSize), weight: .regular)
+        let value = NSAttributedString(string: text, attributes: [
+            .font: font, .foregroundColor: palette?.bodyText ?? NSColor.textColor
+        ])
+        return ScrollView([.horizontal, .vertical]) {
+            LinkTextRepresentable(text: value).padding(8)
+        }
+        .frame(maxWidth: .infinity, maxHeight: limit, alignment: .topLeading)
+        .scrollBounceBehavior(.basedOnSize)
+        .background(Color(nsColor: palette?[0] ?? .textBackgroundColor), in: RoundedRectangle(cornerRadius: 6))
+        .overlay { RoundedRectangle(cornerRadius: 6).strokeBorder(.quaternary).allowsHitTesting(false) }
     }
 
     private func toolTextScroll(_ text: String, maxHeight: CGFloat, padding: CGFloat = 8) -> some View {
@@ -4795,7 +4913,7 @@ private struct ToolEventRowView: View {
     private func toolStatusIcon(_ status: ToolVisualStatus) -> some View {
         switch status {
         case .running:
-            RunningSpinner(size: 11, lineWidth: 1.8, color: .blue)
+            RunningSpinner(size: 11, lineWidth: 1.8, color: .accentColor)
         case .pending:
             Image(systemName: "clock")
                 .shioriFont(.caption)
@@ -4821,25 +4939,32 @@ func copyToPasteboard(_ text: String) {
 // MARK: - Badges & Popovers & Sheets
 
 struct RunningSpinner: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var size: CGFloat = 12
     var lineWidth: CGFloat = 2
     var color: Color = .blue
     @State private var isSpinning = false
 
     var body: some View {
-        ZStack {
-            Circle()
-                .stroke(color.opacity(0.22), lineWidth: lineWidth)
-            Circle()
-                .trim(from: 0, to: 0.72)
-                .stroke(color, style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
-                .rotationEffect(.degrees(isSpinning ? 360 : 0))
-        }
-        .frame(width: size, height: size)
-        .onAppear {
-            guard !isSpinning else { return }
-            withAnimation(.linear(duration: 0.9).repeatForever(autoreverses: false)) {
-                isSpinning = true
+        if reduceMotion {
+            Image(systemName: SessionStatus.run(.running).symbol)
+                .font(.system(size: size))
+                .foregroundStyle(color)
+        } else {
+            ZStack {
+                Circle()
+                    .stroke(color.opacity(0.22), lineWidth: lineWidth)
+                Circle()
+                    .trim(from: 0, to: 0.72)
+                    .stroke(color, style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
+                    .rotationEffect(.degrees(isSpinning ? 360 : 0))
+            }
+            .frame(width: size, height: size)
+            .onAppear {
+                guard !isSpinning else { return }
+                withAnimation(.linear(duration: 0.9).repeatForever(autoreverses: false)) {
+                    isSpinning = true
+                }
             }
         }
     }
@@ -5333,9 +5458,43 @@ private struct CoreStatusPopoverView: View {
     }
 }
 
-private func quotaRemainingPercentText(_ remaining: Double) -> String {
-    if remaining > 0 && remaining < 0.1 { return UIString.contentLessThan.text(UILanguage.stored()) }
-    return (remaining / 100).formatted(.percent.precision(.fractionLength(0...1)))
+func quotaRemainingPercentText(_ remaining: Double) -> String {
+    if remaining > 0 && remaining < 1 { return "<1%" }
+    return (remaining / 100).formatted(.percent.precision(.fractionLength(0...2)))
+}
+
+private extension QuotaReading {
+    var tint: Color {
+        switch self {
+        case .low: .orange
+        case .exhausted: .red
+        default: .secondary
+        }
+    }
+
+    @ViewBuilder
+    func label(_ language: UILanguage) -> some View {
+        switch self {
+        case .normal(let amount):
+            Text(String(format: UIString.contentQuotaLeft.text(language), quotaRemainingPercentText(amount)))
+                .foregroundStyle(.primary)
+        case .low(let amount):
+            Label {
+                Text(UIString.quotaLow.text(language) + " · " + quotaRemainingPercentText(amount))
+            } icon: {
+                Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(tint)
+            }
+        case .exhausted:
+            Label {
+                Text(UIString.quotaExhausted.text(language) + " · 0%")
+            } icon: {
+                Image(systemName: "exclamationmark.octagon.fill").foregroundStyle(tint)
+            }
+        case .stale: Text(UIString.quotaStale.text(language))
+        case .disabled: Text(UIString.contentIneligible.text(language))
+        case .unknown: Text(UIString.quotaUnknown.text(language))
+        }
+    }
 }
 
 private struct QuotaWarningLabel: View {
@@ -5346,14 +5505,22 @@ private struct QuotaWarningLabel: View {
     var modelLabel: String? = nil
 
     var body: some View {
-        let amount = quotaRemainingPercentText(remaining)
-        let modelLabel = modelLabel ?? UIString.contentSelectedModel.text(uiLanguage)
-        Label(
-            remaining == 0 ? String(format: UIString.contentQuotaExhausted.text(uiLanguage), modelLabel) : String(format: UIString.contentQuotaRemains.text(uiLanguage), amount, modelLabel),
-            systemImage: remaining == 0 ? "exclamationmark.octagon.fill" : "exclamationmark.triangle.fill"
-        )
+        let message: String
+        if remaining > 0 {
+            message = String(format: UIString.contentQuotaRemains.text(uiLanguage),
+                             quotaRemainingPercentText(remaining), modelLabel ?? UIString.contentSelectedModel.text(uiLanguage))
+        } else if let modelLabel {
+            message = String(format: UIString.contentQuotaExhausted.text(uiLanguage), modelLabel)
+        } else {
+            message = UIString.quotaPaused.text(uiLanguage)
+        }
+        return Label {
+            Text(message)
+        } icon: {
+            Image(systemName: remaining == 0 ? "exclamationmark.octagon.fill" : "exclamationmark.triangle.fill")
+                .foregroundStyle(remaining == 0 ? Color.red : Color.orange)
+        }
         .shioriFont(.caption)
-        .foregroundStyle(remaining == 0 ? Color.red : Color.orange)
     }
 }
 
@@ -5366,31 +5533,31 @@ private struct QuotaSummaryButton: View {
     @State private var showsDetails = false
 
     var body: some View {
-        let remaining = store.editorRemainingQuota
-        let amount = remaining.map(quotaRemainingPercentText) ?? "—"
-
         Button {
             showsDetails.toggle()
         } label: {
-            Text(String(format: UIString.contentQuotaLeft.text(uiLanguage), amount))
-                .shioriFont(.caption)
-                .monospacedDigit()
-                .fixedSize()
+            HStack(spacing: 4) {
+                store.editorQuotaReading.label(uiLanguage)
+                if store.isLoadingQuota() || store.isLoadingQuota(tool: tool) {
+                    Text(UIString.contentRefreshing.text(uiLanguage))
+                } else if store.quotaProviderErrors[tool] != nil || store.quotaError != nil {
+                    Image(systemName: "exclamationmark.circle")
+                        .accessibilityLabel(UIString.contentQuotaLoadError.text(uiLanguage))
+                }
+            }
+            .shioriFont(.caption)
+            .monospacedDigit()
         }
         .buttonStyle(.borderless)
         .help(UIString.contentQuotaHelp.text(uiLanguage))
         .popover(isPresented: $showsDetails, arrowEdge: .bottom) {
-            VStack(alignment: .leading, spacing: 0) {
-                if store.isLoadingQuota(tool: tool) {
-                    ProgressView(UIString.contentRefreshing.text(uiLanguage))
-                        .controlSize(.small)
-                        .shioriFont(.caption)
-                        .padding([.top, .horizontal], 16)
+            QuotaCardView(store: store, tool: tool, inPopover: true)
+                .frame(width: 390)
+                .task {
+                    if store.quotaProviderErrors[tool] == nil && store.quotaError == nil {
+                        await store.loadQuota(tool: tool)
+                    }
                 }
-                QuotaCardView(store: store, tool: tool)
-            }
-            .frame(width: 390)
-            .task { await store.loadQuota(tool: tool) }
         }
     }
 }
@@ -5425,16 +5592,17 @@ private struct QuotaOverviewView: View {
                 } label: {
                     Label(UIString.contentRefresh.text(uiLanguage), systemImage: "arrow.clockwise")
                 }
+                .keyboardShortcut("r", modifiers: .command)
                 .disabled(store.isLoadingQuota())
                 Button(UIString.contentClose.text(uiLanguage), action: close)
                     .keyboardShortcut(.cancelAction)
             }
 
             if let error = store.quotaError {
-                Label(store.quotaSnapshots.isEmpty ? error : UIString.contentRefreshFailed.text(uiLanguage), systemImage: "exclamationmark.circle")
+                Label(UIString.contentQuotaLoadError.text(uiLanguage) + " · " + error, systemImage: "exclamationmark.circle")
                     .shioriFont(.caption)
                     .foregroundStyle(.orange)
-                    .help(error)
+                    .textSelection(.enabled)
             }
 
             if tools.isEmpty {
@@ -5471,6 +5639,7 @@ private struct QuotaCardView: View {
 
     let store: AppStore
     let tool: String
+    var inPopover = false
 
     var body: some View {
         let snapshot = store.quotaSnapshots[tool]
@@ -5485,11 +5654,21 @@ private struct QuotaCardView: View {
                         .foregroundStyle(.secondary)
                 }
             }
-            if let error = store.quotaProviderErrors[tool] {
+            if store.isLoadingQuota(tool: tool) || (inPopover && store.isLoadingQuota()) {
+                ProgressView(UIString.contentRefreshing.text(uiLanguage))
+                    .controlSize(.small)
+                    .shioriFont(.caption)
+            } else if let error = store.quotaProviderErrors[tool] ?? (inPopover ? store.quotaError : nil) {
                 Label(snapshot == nil ? UIString.contentQuotaLoadError.text(uiLanguage) : UIString.contentRefreshFailed.text(uiLanguage), systemImage: "exclamationmark.circle")
                     .shioriFont(.caption)
                     .foregroundStyle(.orange)
-                    .help(error)
+                Text(error).shioriFont(.caption).textSelection(.enabled)
+                Button(UIString.retry.text(uiLanguage)) {
+                    Task { await store.loadQuota(tool: store.quotaProviderErrors[tool] == nil ? nil : tool) }
+                }
+                .keyboardShortcut(inPopover ? KeyboardShortcut("r", modifiers: .command) : nil)
+            } else if snapshot == nil {
+                Text(UIString.quotaUnknown.text(uiLanguage)).shioriFont(.caption)
             }
             if let snapshot {
                 ForEach(snapshot.rows) { row in quotaRow(row) }
@@ -5501,29 +5680,24 @@ private struct QuotaCardView: View {
     }
 
     private func quotaRow(_ row: QuotaRow) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
+        let now = Date()
+        let reading = QuotaReading(row: row, now: now)
+        return VStack(alignment: .leading, spacing: 4) {
             HStack {
                 if row.window != "-" {
                     Text(windowName(row.window))
                         .shioriFont(.subheadline, weight: .medium)
                 }
-                if let remaining = row.remaining {
-                    Spacer()
-                    Text(String(format: UIString.contentQuotaRowLeft.text(uiLanguage), quotaRemainingPercentText(remaining)))
-                        .shioriFont(.subheadline, weight: .semibold)
-                        .monospacedDigit()
-                } else {
-                    Text(row.note == "disabled" ? UIString.contentIneligible.text(uiLanguage) : UIString.contentNoQuota.text(uiLanguage))
-                        .shioriFont(.caption)
-                        .foregroundStyle(.secondary)
-                }
+                Spacer()
+                reading.label(uiLanguage)
+                    .shioriFont(.subheadline, weight: .semibold)
+                    .monospacedDigit()
             }
-            if let remaining = row.remaining {
-                ProgressView(value: min(max(remaining, 0), 100), total: 100)
-                    .tint(quotaColor(remaining))
+            if let remaining = reading.remaining {
+                ProgressView(value: remaining, total: 100)
+                    .tint(reading.tint)
                     .accessibilityLabel(UIString.contentRemainingQuota.text(uiLanguage))
             }
-            let now = Date()
             let resetDate = row.reset.flatMap(parseISO8601Date)
             let timeLeft = quotaTimeLeftPercent(for: row, now: now)
             if row.reset != nil || timeLeft != nil {
@@ -5580,12 +5754,6 @@ private struct QuotaCardView: View {
         if note.hasPrefix("bot read ") { return String(format: UIString.tailBotChecked.text(uiLanguage), String(note.dropFirst("bot read ".count))) }
         if note.hasPrefix("stale, bot read ") { return String(format: UIString.tailStaleBotChecked.text(uiLanguage), String(note.dropFirst("stale, bot read ".count))) }
         return note
-    }
-
-    private func quotaColor(_ remaining: Double) -> Color {
-        if remaining <= 15 { return .red }
-        if remaining <= 35 { return .orange }
-        return .accentColor
     }
 
     private func formatDate(_ date: Date) -> String {

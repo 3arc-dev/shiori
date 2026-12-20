@@ -82,6 +82,8 @@ Start from the current compact threshold (detail height below **700 pt**) and th
 
 Preserve the draft, caret, attachments and expanded item across refreshes and resizing. Keep **Add to Current Run** distinct from **Interrupt and Send** according to provider capability. Maintain existing disabled states and the ability to type the next prompt during submission.
 
+**Compact layout review (PR5).** Keep the request count, permission risk and an exhausted quota above the scrolling controls. A long command can otherwise scroll the only explanation out of sight. Keep request details and choices first in that scroll view. Present attachment previews from a count button so inspecting a file never grows the editor. When resizing down with a queue item open, keep its parent disclosure open too. Changing window height must not recreate the text view.
+
 ### Approval choices
 
 Count unanswered requests separately from waiting sessions. One waiting session can have two requests and zero locally actionable choices. Enable responses only for writable, unarchived sessions with an answerable, unsent request. Discard stale detail responses after resolution.

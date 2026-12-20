@@ -18,6 +18,7 @@ struct PromptEditor: NSViewRepresentable {
     @Binding var text: String
     var focusTrigger: Int
     var isEditable: Bool
+    var onFocusChange: (Bool) -> Void = { _ in }
     var pendingCursorUTF16: Int? = nil
     var onConsumePendingCursor: () -> Void = {}
     var onCursorChange: (Int) -> Void = { _ in }
@@ -47,6 +48,7 @@ struct PromptEditor: NSViewRepresentable {
         editor.markdownFontSize = fontSize
         editor.refreshMarkdownStyle()
         context.coordinator.lastKnownText = text
+        editor.onFocusChange = onFocusChange
         editor.onPaste = { [weak coordinator = context.coordinator] pasteboard in
             coordinator?.paste(pasteboard) ?? false
         }
@@ -75,7 +77,7 @@ struct PromptEditor: NSViewRepresentable {
         coordinator.parent = self
         if editor.markdownFontSize != CGFloat(fontSize) || editor.palette != palette {
             editor.palette = palette
-            editor.insertionPointColor = palette?[5] ?? .textColor
+            editor.insertionPointColor = palette?.bodyText ?? .textColor
             editor.markdownFontSize = fontSize
             editor.refreshMarkdownStyle()
         }
@@ -202,6 +204,20 @@ struct PromptEditor: NSViewRepresentable {
 }
 
 final class PasteTextView: NSTextView {
+    var onFocusChange: (Bool) -> Void = { _ in }
+
+    override func becomeFirstResponder() -> Bool {
+        guard super.becomeFirstResponder() else { return false }
+        onFocusChange(true)
+        return true
+    }
+
+    override func resignFirstResponder() -> Bool {
+        guard super.resignFirstResponder() else { return false }
+        onFocusChange(false)
+        return true
+    }
+
     private var lastStyledText = ""
     var palette: EditorPalette?
     var markdownFontSize: CGFloat = 13
@@ -248,7 +264,7 @@ final class PasteTextView: NSTextView {
         let source = storage.string
         lastStyledText = source
         let baseFont = NSFont.systemFont(ofSize: markdownFontSize)
-        let base: [NSAttributedString.Key: Any] = [.font: baseFont, .foregroundColor: palette?[5] ?? NSColor.textColor]
+        let base: [NSAttributedString.Key: Any] = [.font: baseFont, .foregroundColor: palette?.bodyText ?? NSColor.textColor]
         guard storage.length > 0 else {
             typingAttributes = base
             return

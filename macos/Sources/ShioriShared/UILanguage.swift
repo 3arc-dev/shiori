@@ -210,7 +210,7 @@ public enum UIString: String, CaseIterable, Sendable {
     case resolvedDaemon, resolvedCore, resolvedPath, checkingCLIs, reload, providerExecutables, providerPathsInfo
     case serverName, toolName, command
     case regularExpression
-    case save, saved, approvalsInfo, loadingRules, loadingModes
+    case save, saved, unsaved, saving, settingsSaveFailed, approvalsInfo, loadingRules, loadingModes
     case defaultModes, defaultModesInfo, newAPIKey, delete, openCodeKey, quotaConfigured, quotaCredentials
     case pairInstructions, showPairQR, showNewQR, creatingQR, pairQRLabel, scanInstructions, pairing
     case pairingEnableInfo, loadingDevices, enablePhone, noPairedDevices, unnamedDevice, revoke, reloadDevices
@@ -649,7 +649,7 @@ public enum UIString: String, CaseIterable, Sendable {
     case contentNotHeld
     case contentCoreStatusHelp
     case contentCoreStatusError
-    case contentLessThan
+    case quotaLow, quotaExhausted, quotaStale, quotaUnknown, quotaPaused
     case contentSelectedModel
     case contentQuotaHelp
     case contentRefreshing
@@ -742,6 +742,7 @@ public enum UIString: String, CaseIterable, Sendable {
     case contentQuickCreate
     case contentHandoffCreate
     case contentWritingHandoff
+    case toolPending, toolFailed
     case contentFailedTools
     case contentAndMore
 
@@ -935,7 +936,11 @@ public enum UIString: String, CaseIterable, Sendable {
             case .contentNotHeld: "未保持"
             case .contentCoreStatusHelp: "GUIとCLIで表示されるセッションが異なる場合は、shiori statusを実行し、その状態ディレクトリを上記と比較する。"
             case .contentCoreStatusError: "Coreの状態を取得できない"
-            case .contentLessThan: "0.1%未満"
+            case .quotaLow: "残りわずか"
+            case .quotaExhausted: "残量なし"
+            case .quotaStale: "情報が古い"
+            case .quotaUnknown: "残量不明"
+            case .quotaPaused: "選択中のモデルの利用枠を使い切ったため、送信とキュー処理を一時停止中。"
             case .contentSelectedModel: "選択中のモデル"
             case .contentQuotaHelp: "詳細を表示してクォータを更新"
             case .contentRefreshing: "更新中…"
@@ -1016,7 +1021,7 @@ public enum UIString: String, CaseIterable, Sendable {
             case .contentCoreThreads: "このマシン %lld / 他のマシン %lld / アーカイブ済み %lld"
             case .contentCoreLog: "Coreログ（直近%lld行）"
             case .contentQuotaExhausted: "%@のクォータを使い切ったため実行できない。"
-            case .contentQuotaRemains: "残り%@（%@のクォータ）。"
+            case .contentQuotaRemains: "残りわずか · 残り%@（%@のクォータ）。"
             case .contentQuotaLeft: "残り%@"
             case .contentQuotaUpdated: "更新日時: %@"
             case .contentQuotaRowLeft: "残り%@"
@@ -1028,6 +1033,8 @@ public enum UIString: String, CaseIterable, Sendable {
             case .contentQuickCreate: "直近最大%lldターンを「%@」から自動送信する新しいセッションを作成する。"
             case .contentHandoffCreate: "「%@」のコンテキストを含む新しいセッションを作成し、最初のメッセージを自動送信する。"
             case .contentWritingHandoff: "親セッションで引き継ぎメモを作成中…（%@）"
+            case .toolPending: "待機中"
+            case .toolFailed: "失敗"
             case .contentFailedTools: "失敗（%lld）: %@%@"
             case .contentAndMore: " ほか%lld件"
             case .sharedXHigh: "非常に高い"
@@ -1372,6 +1379,9 @@ public enum UIString: String, CaseIterable, Sendable {
             case .regularExpression: "正規表現"
             case .save: "保存"
             case .saved: "保存済み"
+            case .unsaved: "未保存"
+            case .saving: "保存中…"
+            case .settingsSaveFailed: "変更を保存できませんでした。"
             case .approvalsInfo: "次のターンから、この Mac のすべてのプロジェクトで一致するリクエストが自動的に承認されます。"
             case .loadingRules: "承認ルールを読み込み中…"
             case .loadingModes: "デフォルトの権限モードを読み込み中…"
@@ -1723,7 +1733,11 @@ public enum UIString: String, CaseIterable, Sendable {
             case .contentNotHeld: "Not held"
             case .contentCoreStatusHelp: "If the GUI and CLI show different sessions, run shiori status and compare its state directory with the one above."
             case .contentCoreStatusError: "Unable to get core status"
-            case .contentLessThan: "less than 0.1%"
+            case .quotaLow: "Low"
+            case .quotaExhausted: "Exhausted"
+            case .quotaStale: "Stale"
+            case .quotaUnknown: "Quota unknown"
+            case .quotaPaused: "Quota exhausted for the selected model. Sending and queue processing are paused."
             case .contentSelectedModel: "the selected model"
             case .contentQuotaHelp: "Show details and refresh the quota"
             case .contentRefreshing: "Refreshing…"
@@ -1804,7 +1818,7 @@ public enum UIString: String, CaseIterable, Sendable {
             case .contentCoreThreads: "This machine %lld / Other machines %lld / Archived %lld"
             case .contentCoreLog: "Core log (last %lld lines)"
             case .contentQuotaExhausted: "The quota for %@ is exhausted. You can’t run it."
-            case .contentQuotaRemains: "%@ of the quota for %@ remains."
+            case .contentQuotaRemains: "Low · %@ of the quota for %@ remains."
             case .contentQuotaLeft: "%@ left"
             case .contentQuotaUpdated: "Updated %@"
             case .contentQuotaRowLeft: "%@ left"
@@ -1816,6 +1830,8 @@ public enum UIString: String, CaseIterable, Sendable {
             case .contentQuickCreate: "Create a new session and automatically send up to %lld recent turns from “%@”."
             case .contentHandoffCreate: "Create a new session with context from “%@” and send the first message automatically."
             case .contentWritingHandoff: "Writing a handoff note in the parent session… (%@)"
+            case .toolPending: "Pending"
+            case .toolFailed: "Failed"
             case .contentFailedTools: "Failed (%lld): %@%@"
             case .contentAndMore: " and %lld more"
             case .sharedXHigh: "XHigh"
@@ -2160,6 +2176,9 @@ public enum UIString: String, CaseIterable, Sendable {
             case .regularExpression: "Regular Expression"
             case .save: "Save"
             case .saved: "Saved"
+            case .unsaved: "Unsaved"
+            case .saving: "Saving…"
+            case .settingsSaveFailed: "Could not save changes."
             case .approvalsInfo: "Starting with the next turn, matching requests will be approved automatically in every project on this Mac."
             case .loadingRules: "Loading approval rules…"
             case .loadingModes: "Loading default permission modes…"

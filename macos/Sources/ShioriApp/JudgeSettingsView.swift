@@ -177,7 +177,7 @@ final class AutoApprovalForm {
     var project = ""
     var error: String?
     var busy = false
-    var didSave = false
+    var saveState = SettingsSaveState.idle
     var result: AutoApprovalTestResult?
     var testCommand = ""
     var confirmed: Set<String> = []
@@ -244,6 +244,7 @@ struct JudgeSettingsView: View {
     let language: UILanguage
     @Bindable var form: AutoApprovalForm
     @State private var key = ""
+    @State private var keySave = SettingsSaveState.idle
     @State private var pending: JudgeDraft?
     @State private var afterConsent: Action?
 
@@ -267,12 +268,10 @@ struct JudgeSettingsView: View {
                 if !draft.session && project.isEmpty { credentialSection }
                 testSection
                 HStack {
-                    Button(UIString.save.text(language)) { request(draft, action: .save) }
-                        .disabled(!form.changed)
-                    if form.busy { ProgressView().controlSize(.small) }
-                    if form.didSave && !form.changed {
-                        Text(UIString.saved.text(language)).foregroundStyle(.secondary)
+                    SettingsSaveRow(language: language, state: $form.saveState, changed: form.changed) {
+                        request(draft, action: .save)
                     }
+                    if form.busy && form.saveState != .saving { ProgressView().controlSize(.small) }
                 }
             } else if form.error == nil && store.fatalError == nil {
                 ProgressView(UIString.loadingRules.text(language))
@@ -295,6 +294,10 @@ struct JudgeSettingsView: View {
         .onChange(of: form.rules) { form.result = nil }
         .onChange(of: form.draft) { form.result = nil }
         .onChange(of: project) { form.result = nil }
+        .onChange(of: [draft.string("baseURL"), draft.string("preset")]) {
+            key = ""
+            keySave = .idle
+        }
         .onChange(of: form.testCommand) { form.result = nil }
         .alert(UIString.judgeConfirmTitle.text(language),
                isPresented: Binding(get: { pending != nil }, set: { if !$0 { pending = nil } }),
@@ -546,8 +549,14 @@ struct JudgeSettingsView: View {
                 Button(UIString.judgeReplaceKey.text(language)) { Task { await updateKey(clear: false) } }
                     .disabled(key.isEmpty)
                 Button(UIString.judgeClearKey.text(language)) { Task { await updateKey(clear: true) } }
+                    .disabled(!key.isEmpty)
+                if let label = keySave.label(changed: !key.isEmpty) {
+                    Text(label.text(language))
+                        .foregroundStyle(keySave == .failed ? Color.red : Color.secondary)
+                }
             }
             .disabled(form.saved != draft)
+            .onChange(of: key.isEmpty) { keySave.draftChanged(!key.isEmpty) }
         } header: {
             Text(UIString.judgeCredential.text(language))
         } footer: {
@@ -589,6 +598,7 @@ struct JudgeSettingsView: View {
     }
 
     private func perform(_ action: Action) {
+        if action == .save { form.saveState = .saving }
         form.busy = true
         form.error = nil
         form.result = nil
@@ -604,13 +614,16 @@ struct JudgeSettingsView: View {
                     )
                     form.loadRules(rules)
                     form.apply(response)
-                    form.didSave = true
+                    form.saveState = .saved
                 case .test:
                     form.result = try await store.testAutoApproval(
                         form.rules, judge: settings, projectID: project, command: form.testCommand
                     )
                 }
-            } catch { form.error = error.localizedDescription }
+            } catch {
+                if action == .save { form.saveState = .failed }
+                else { form.error = error.localizedDescription }
+            }
         }
     }
 
@@ -638,7 +651,7 @@ struct JudgeSettingsView: View {
     private func updateKey(clear: Bool) async {
         guard draft == form.saved else { return }
         let value = key
-        key = ""
+        keySave = .saving
         form.busy = true
         form.error = nil
         defer { form.busy = false }
@@ -646,7 +659,9 @@ struct JudgeSettingsView: View {
             let response = clear ? try await store.clearJudgeKey()
                 : try await store.setJudgeKey(value, baseURL: draft.string("baseURL"), preset: draft.string("preset"))
             form.apply(response)
-        } catch { form.error = error.localizedDescription }
+            key = ""
+            keySave = .saved
+        } catch { keySave = .failed }
     }
 }
 
