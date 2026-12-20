@@ -1112,6 +1112,13 @@ func (c *commandLine) uiMethods(ui *app.UI, warn func(error)) socketapi.Methods 
 	})
 	approvalThread := func(id string) (domain.Thread, error) {
 		var thread domain.Thread
+		if id == "" {
+			err := c.store.Read(func(tx *state.Tx) error {
+				thread.Turns = []domain.Turn{{Events: tx.RecentApprovalEvents(100)}}
+				return nil
+			})
+			return thread, err
+		}
 		if !domain.ValidID(id) {
 			return thread, domain.Invalid("Invalid session ID")
 		}
@@ -1128,14 +1135,18 @@ func (c *commandLine) uiMethods(ui *app.UI, warn func(error)) socketapi.Methods 
 		return map[string]any{"entries": app.ApprovalHistory(thread)}, nil
 	})
 	methods["autoApproval.matches"] = handle(func(_ context.Context, p struct {
-		ThreadID string   `json:"threadId"`
-		Patterns []string `json:"patterns"`
+		ThreadID string                     `json:"threadId"`
+		Patterns []string                   `json:"patterns"`
+		Entries  []app.ApprovalHistoryEntry `json:"entries"`
 	}) (any, error) {
-		thread, err := approvalThread(p.ThreadID)
-		if err != nil {
-			return nil, err
+		if p.Entries == nil {
+			thread, err := approvalThread(p.ThreadID)
+			if err != nil {
+				return nil, err
+			}
+			p.Entries = app.ApprovalHistory(thread)
 		}
-		matched, denied, err := app.ApprovalMatches(thread, p.Patterns)
+		matched, denied, err := app.MatchApprovalEntries(p.Entries, p.Patterns)
 		if err != nil {
 			return nil, domain.Invalid(err.Error())
 		}

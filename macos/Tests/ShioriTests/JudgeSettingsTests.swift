@@ -247,19 +247,24 @@ final class JudgeSettingsTests: XCTestCase {
     func testHistoryAndMatchesRPC() async throws {
         let transport = JudgeTransport()
         let client = APIClient(transport: transport)
-        let entries = try await client.approvalHistory(threadId: "t")
+        let entries = try await client.approvalHistory()
         let entry = try XCTUnwrap(entries.first)
         XCTAssertEqual(entry.operations, ["shell git status"])
         XCTAssertEqual(entry.ruleLines, [2])
         XCTAssertEqual(entry.outcome, "denied")
         XCTAssertNil(entry.model)
         XCTAssertNil(entry.latencyMs)
-        let matches = try await client.approvalMatches(threadId: "t", patterns: entry.suggestions)
+        let matches = try await client.approvalMatches(entries: entries, patterns: entry.suggestions)
         XCTAssertEqual(matches.matchedIds, [entry.id])
         XCTAssertEqual(matches.deniedIds, [entry.id])
         let requests = await transport.captured()
-        XCTAssertEqual(requests[0]["params"], .object(["threadId": .string("t")]))
-        XCTAssertEqual(requests[1]["params"], .object(["threadId": .string("t"), "patterns": .array([.string("shell git status")])]))
+        XCTAssertEqual(requests[0]["params"], .object([:]))
+        XCTAssertEqual(requests[1]["params"], .object([
+            "entries": .array([.object([
+                "id": .string("e1"), "operations": .array([.string("shell git status")]), "outcome": .string("denied")
+            ])]),
+            "patterns": .array([.string("shell git status")])
+        ]))
     }
 
     func testModelApprovalHistoryDetails() throws {

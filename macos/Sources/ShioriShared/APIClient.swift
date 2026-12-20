@@ -576,14 +576,17 @@ public actor APIClient {
         try await callDecode(method: "approvalSettings.get", params: nil)
     }
 
-    public func approvalHistory(threadId: String) async throws -> [ApprovalHistoryEntry] {
+    public func approvalHistory() async throws -> [ApprovalHistoryEntry] {
         struct Response: Decodable { let entries: [ApprovalHistoryEntry] }
-        let response: Response = try await callDecode(method: "autoApproval.history", params: ["threadId": threadId])
+        let response: Response = try await callDecode(method: "autoApproval.history", params: [:])
         return response.entries
     }
 
-    public func approvalMatches(threadId: String, patterns: [String]) async throws -> ApprovalMatches {
-        try await callDecode(method: "autoApproval.matches", params: ["threadId": threadId, "patterns": patterns])
+    public func approvalMatches(entries: [ApprovalHistoryEntry], patterns: [String]) async throws -> ApprovalMatches {
+        let snapshot: [[String: Any]] = entries.map {
+            ["id": $0.id, "operations": $0.operations, "outcome": $0.outcome]
+        }
+        return try await callDecode(method: "autoApproval.matches", params: ["entries": snapshot, "patterns": patterns])
     }
 
     public func fetchJudgeSettings() async throws -> JudgeSettingsResponse {

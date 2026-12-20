@@ -1616,14 +1616,14 @@ final class AppStore {
         return try await api.fetchApprovalSettings()
     }
 
-    func approvalHistory(threadId: String) async throws -> [ApprovalHistoryEntry] {
+    func approvalHistory() async throws -> [ApprovalHistoryEntry] {
         guard let api else { throw APIError.transport(UIString.storeConnectCore.text(UILanguage.stored())) }
-        return try await api.approvalHistory(threadId: threadId)
+        return try await api.approvalHistory()
     }
 
-    func approvalMatches(threadId: String, patterns: [String]) async throws -> ApprovalMatches {
+    func approvalMatches(entries: [ApprovalHistoryEntry], patterns: [String]) async throws -> ApprovalMatches {
         guard let api else { throw APIError.transport(UIString.storeConnectCore.text(UILanguage.stored())) }
-        return try await api.approvalMatches(threadId: threadId, patterns: patterns)
+        return try await api.approvalMatches(entries: entries, patterns: patterns)
     }
 
     func loadJudgeSettings() async throws -> JudgeSettingsResponse {

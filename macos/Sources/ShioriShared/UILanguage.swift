@@ -186,7 +186,7 @@ public enum UILanguage: String, CaseIterable, Sendable {
 public enum UIString: String, CaseIterable, Sendable {
     case language, system, english, japanese
     case approvalRules, approvalProjectRules, approvalRuleHelp, approvalRulesInfo, approvalHistory
-    case approvalSelectThread, approvalHistoryEmpty, approvalSuggestion, approvalAddPatterns
+    case approvalHistoryEmpty, approvalSuggestion, approvalAddPatterns
     case approvalPreviewInfo, approvalMatchCounts, approvalLines, approvalSelect, approvalSelectUnmatched
     case approvalDeniedMatch, approvalMatch, approvalDenied, approvalPending
     case approvalSecret
@@ -765,9 +765,8 @@ public enum UIString: String, CaseIterable, Sendable {
             case .approvalProjectRules: "このプロジェクトの追加許可（1 行に 1 正規表現）"
             case .approvalRuleHelp: "ルールの書き方と例"
             case .approvalRulesInfo: "許可ルールは1行ずつ、種別（shell / mcp / tool）と半角スペースに続けて正規表現（Go RE2）を入力。シェル引数の引用符と区切りの空白を統一して照合します。全操作の全文一致で許可し、除外を優先します。"
-            case .approvalHistory: "選択中のセッションの承認履歴"
-            case .approvalSelectThread: "セッションを選択すると承認履歴が表示される。"
-            case .approvalHistoryEmpty: "このセッションに承認履歴はない。"
+            case .approvalHistory: "最近の承認履歴（全セッション）"
+            case .approvalHistoryEmpty: "承認履歴はない。"
             case .approvalSuggestion: "許可ルールの候補（編集可）"
             case .approvalAddPatterns: "許可欄に追加"
             case .approvalPreviewInfo: "全体の許可、選択したプロジェクトの追加許可、編集中の候補を履歴と照合。除外条件は含まない。"
@@ -1564,9 +1563,8 @@ public enum UIString: String, CaseIterable, Sendable {
             case .approvalProjectRules: "Additional allow rules for this project (one regex per line)"
             case .approvalRuleHelp: "Rule syntax and examples"
             case .approvalRulesInfo: "Start each allow rule with shell, mcp or tool, a space and a Go RE2 pattern. Shell argument quoting and spacing are normalized. Every operation must match in full. Exclusions take priority."
-            case .approvalHistory: "Approval history for the selected session"
-            case .approvalSelectThread: "Select a session to view its approval history."
-            case .approvalHistoryEmpty: "No approval history for this session."
+            case .approvalHistory: "Recent approvals across all sessions"
+            case .approvalHistoryEmpty: "No approval history."
             case .approvalSuggestion: "Suggested allow rules (editable)"
             case .approvalAddPatterns: "Add to allow rules"
             case .approvalPreviewInfo: "Preview includes global rules, additions for the selected project and the suggestion being edited. Exclusions are not applied."

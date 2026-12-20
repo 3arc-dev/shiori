@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -331,6 +332,7 @@ func (h *historyThread) applyChange(item batch, c change) error {
 		for id, i := range h.eventIndex {
 			index[id] = i
 		}
+		copiedTimes := false
 		for _, entry := range c.Events {
 			if !domain.ValidID(entry.ID) || !validEvent(entry.Value) {
 				return errInvalidHistory
@@ -354,6 +356,15 @@ func (h *historyThread) applyChange(item batch, c change) error {
 			} else {
 				index[entry.ID] = len(last.Events)
 				last.Events = append(last.Events, entry.Value)
+			}
+			if entry.Value["type"] == "permission" {
+				if !copiedTimes {
+					times := make(map[int]string, len(last.ApprovalTimes)+1)
+					maps.Copy(times, last.ApprovalTimes)
+					last.ApprovalTimes = times
+					copiedTimes = true
+				}
+				last.ApprovalTimes[index[entry.ID]] = item.At
 			}
 			if finished {
 				last.ThinkingSince = item.At
@@ -487,6 +498,54 @@ func (h *historyThread) applyChange(item batch, c change) error {
 		return errInvalidHistory
 	}
 	return nil
+}
+
+// RecentApprovalEvents uses the last recorded batch for each permission,
+// including decisions on requests made earlier in a long-running turn.
+func (tx *Tx) RecentApprovalEvents(limit int) []domain.Event {
+	type record struct {
+		at, turn string
+		index    int
+		event    domain.Event
+	}
+	var records []record
+	seen := make(map[string]bool)
+	for _, h := range tx.history {
+		if h.deleted {
+			continue
+		}
+		for _, turn := range h.thread.Turns {
+			// Forks share the original turns.
+			if len(turn.ApprovalTimes) == 0 || seen[turn.ID] {
+				continue
+			}
+			seen[turn.ID] = true
+			for i, at := range turn.ApprovalTimes {
+				event := turn.Events[i]
+				if source, _ := event["approvalSource"].(string); source != "" {
+					records = append(records, record{at, turn.ID, i, event})
+				}
+			}
+		}
+	}
+	sort.Slice(records, func(i, j int) bool {
+		a, b := records[i], records[j]
+		if a.at != b.at {
+			return a.at > b.at
+		}
+		if a.turn != b.turn {
+			return a.turn < b.turn
+		}
+		return a.index > b.index
+	})
+	records = records[:min(limit, len(records))]
+	events := make([]domain.Event, 0, len(records))
+	for _, r := range records {
+		event := maps.Clone(r.event)
+		event["requestId"] = fmt.Sprintf("%s:%d", r.turn, r.index)
+		events = append(events, event)
+	}
+	return events
 }
 
 func toolFinished(event domain.Event) bool {
