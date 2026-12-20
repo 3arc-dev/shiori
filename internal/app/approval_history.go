@@ -3,6 +3,7 @@ package app
 import (
 	"encoding/json"
 	"fmt"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
@@ -208,6 +209,15 @@ func approvalShellSuggestion(command string, call *syntax.CallExpr) string {
 	args := make([]string, len(call.Args))
 	for i, word := range call.Args {
 		args[i] = command[word.Pos().Offset():word.End().Offset()]
+	}
+	// Interpreter arguments may name a script or contain executable code.
+	executable := args[0]
+	if len(args) > 3 && slices.Equal(args[:3], []string{"mise", "exec", "--"}) {
+		executable = args[3]
+	}
+	switch filepath.Base(executable) {
+	case "sh", "bash", "zsh", "ruby", "python", "python3", "node", "perl":
+		return "shell " + regexp.QuoteMeta(command)
 	}
 	var result strings.Builder
 	result.WriteString("shell " + regexp.QuoteMeta(args[0]))

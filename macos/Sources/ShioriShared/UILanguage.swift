@@ -187,6 +187,7 @@ public enum UIString: String, CaseIterable, Sendable {
     case language, system, english, japanese
     case approvalRules, approvalProjectRules, approvalRuleHelp, approvalRulesInfo, approvalHistory
     case approvalHistoryEmpty, approvalSuggestion, approvalAddPatterns
+    case organizeRules, organizeInfo, organizeSetup, organizeFailure, organizeSame, organizeDiff, organizeRestore
     case approvalPreviewInfo, approvalMatchCounts, approvalLines, approvalSelect, approvalSelectUnmatched
     case approvalDeniedMatch, approvalMatch, approvalDenied, approvalPending
     case approvalSecret
@@ -769,6 +770,13 @@ public enum UIString: String, CaseIterable, Sendable {
             case .approvalHistoryEmpty: "承認履歴はない。"
             case .approvalSuggestion: "許可ルールの候補（編集可）"
             case .approvalAddPatterns: "許可欄に追加"
+            case .organizeRules: "AIで整理"
+            case .organizeInfo: "全セッションから選んだ対象のシェル候補（パスを含む）を %@ に送信します。git add はファイルの組み合わせや順序も変えられるため、追加前に差分を確認してください。"
+            case .organizeSetup: "AIで整理するには、セッションの判定モデルを有効にし、送信先に同意して保存してください。"
+            case .organizeFailure: "整理に失敗したか、過去の拒否操作に新しく一致したため、候補を変更しませんでした。"
+            case .organizeSame: "まとめられる候補はありませんでした。"
+            case .organizeDiff: "変更を確認（%d 件 → %d 件）"
+            case .organizeRestore: "整理前の候補に戻す"
             case .approvalPreviewInfo: "全体の許可、選択したプロジェクトの追加許可、編集中の候補を履歴と照合。除外条件は含まない。"
             case .approvalMatchCounts: "一致 %d 件（うち過去に拒否 %d 件）"
             case .approvalLines: "適用行 %@"
@@ -1567,6 +1575,13 @@ public enum UIString: String, CaseIterable, Sendable {
             case .approvalHistoryEmpty: "No approval history."
             case .approvalSuggestion: "Suggested allow rules (editable)"
             case .approvalAddPatterns: "Add to allow rules"
+            case .organizeRules: "Organize with AI"
+            case .organizeInfo: "Sends eligible generated shell patterns across sessions, including paths, to %@. Git add groups allow new file combinations and ordering. Review before adding."
+            case .organizeSetup: "To organize with AI, enable and save a session review model with provider consent."
+            case .organizeFailure: "Could not get a valid grouping without new denied matches. The draft is unchanged."
+            case .organizeSame: "No related suggestions were grouped."
+            case .organizeDiff: "Review changes (%d → %d rules)"
+            case .organizeRestore: "Restore original suggestions"
             case .approvalPreviewInfo: "Preview includes global rules, additions for the selected project and the suggestion being edited. Exclusions are not applied."
             case .approvalMatchCounts: "%d matches, including %d previously denied"
             case .approvalLines: "Rule lines %@"

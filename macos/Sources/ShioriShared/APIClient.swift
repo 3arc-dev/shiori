@@ -582,6 +582,15 @@ public actor APIClient {
         return response.entries
     }
 
+    public func organizeApprovals(patterns: [String], existing: [String], projectID: String,
+                                  provider: String, model: String) async throws -> [String] {
+        struct Response: Decodable { let patterns: [String] }
+        let response: Response = try await callDecode(method: "autoApproval.organize", params: [
+            "patterns": patterns, "existing": existing, "projectID": projectID, "provider": provider, "model": model
+        ])
+        return response.patterns
+    }
+
     public func approvalMatches(entries: [ApprovalHistoryEntry], patterns: [String]) async throws -> ApprovalMatches {
         let snapshot: [[String: Any]] = entries.map {
             ["id": $0.id, "operations": $0.operations, "outcome": $0.outcome]

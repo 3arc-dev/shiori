@@ -20,6 +20,8 @@ private actor JudgeTransport: RPCTransport {
                 "ruleLines": .array([.number(2)]), "reason": .string("excluded"),
                 "suggestions": .array([.string("shell git status")]),
             ])])])
+        case .string("autoApproval.organize"):
+            result = .object(["patterns": .array([.string("shell git diff --(stat|check)")])])
         case .string("autoApproval.matches"):
             result = .object(["matchedIds": .array([.string("e1")]), "deniedIds": .array([.string("e1")])])
         default:
@@ -242,6 +244,22 @@ final class JudgeSettingsTests: XCTestCase {
         selection.text = "shell cat a[.]txt"
         selection.append([entries[0], entries[2]])
         XCTAssertEqual(selection.text, "shell cat a[.]txt\nshell git status")
+    }
+
+    func testOrganizeApprovalsRPC() async throws {
+        let transport = JudgeTransport()
+        let client = APIClient(transport: transport)
+        let result = try await client.organizeApprovals(patterns: ["shell git diff --stat", "shell git diff --check"],
+                                                        existing: ["shell pwd"], projectID: "p", provider: "codex", model: "m")
+        XCTAssertEqual(result, ["shell git diff --(stat|check)"])
+        let requests = await transport.captured()
+        XCTAssertEqual(requests.count, 1)
+        XCTAssertEqual(requests[0]["method"], .string("autoApproval.organize"))
+        XCTAssertEqual(requests[0]["params"], .object([
+            "patterns": .array([.string("shell git diff --stat"), .string("shell git diff --check")]),
+            "existing": .array([.string("shell pwd")]), "projectID": .string("p"),
+            "provider": .string("codex"), "model": .string("m")
+        ]))
     }
 
     func testHistoryAndMatchesRPC() async throws {

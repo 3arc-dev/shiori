@@ -1134,6 +1134,45 @@ func (c *commandLine) uiMethods(ui *app.UI, warn func(error)) socketapi.Methods 
 		}
 		return map[string]any{"entries": app.ApprovalHistory(thread)}, nil
 	})
+	methods["autoApproval.organize"] = handle(func(ctx context.Context, p struct {
+		Provider  string   `json:"provider"`
+		Model     string   `json:"model"`
+		ProjectID string   `json:"projectID"`
+		Patterns  []string `json:"patterns"`
+		Existing  []string `json:"existing"`
+	}) (any, error) {
+		thread, err := approvalThread("")
+		if err != nil {
+			return nil, err
+		}
+		entries := app.ApprovalHistory(thread)
+		saved, err := readJudgeSettings(c.store)
+		if err != nil {
+			return nil, err
+		}
+		settings := saved.Settings
+		if p.ProjectID != "" {
+			settings, err = settings.Effective(p.ProjectID)
+			if err != nil {
+				return nil, err
+			}
+		}
+		if settings.Provider != p.Provider || settings.Model != p.Model {
+			return nil, domain.Invalid("Review model changed. Reload settings.")
+		}
+		// The recent list spans projects, so respect exclusions from every scope.
+		settings.Exclusions = slices.Clone(saved.Settings.Exclusions)
+		for _, override := range saved.Settings.Projects {
+			if override.Exclusions != nil {
+				settings.Exclusions = append(settings.Exclusions, *override.Exclusions...)
+			}
+		}
+		patterns, err := app.OrganizeApprovals(ctx, settings, entries, p.Patterns, p.Existing)
+		if err != nil {
+			return nil, domain.Invalid(err.Error())
+		}
+		return map[string]any{"patterns": patterns}, nil
+	})
 	methods["autoApproval.matches"] = handle(func(_ context.Context, p struct {
 		ThreadID string                     `json:"threadId"`
 		Patterns []string                   `json:"patterns"`
