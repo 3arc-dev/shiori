@@ -12,6 +12,7 @@ enum PromptCompletionKey {
 
 struct PromptEditor: NSViewRepresentable {
     @Environment(\.editorPalette) private var palette
+    @AppStorage("fontFamily") private var fontFamily = ""
     @AppStorage("fontSize") private var fontSize: Double = 13
     @AppStorage(UILanguage.defaultsKey) private var languageRaw = UILanguage.system.rawValue
     private var language: UILanguage { UILanguage(rawValue: languageRaw) ?? .system }
@@ -45,6 +46,7 @@ struct PromptEditor: NSViewRepresentable {
         editor.setAccessibilityLabel(UIString.message.text(language))
         editor.delegate = context.coordinator
         editor.string = text
+        editor.markdownFontFamily = fontFamily
         editor.markdownFontSize = fontSize
         editor.refreshMarkdownStyle()
         context.coordinator.lastKnownText = text
@@ -75,9 +77,10 @@ struct PromptEditor: NSViewRepresentable {
         let coordinator = context.coordinator
         editor.setAccessibilityLabel(UIString.message.text(language))
         coordinator.parent = self
-        if editor.markdownFontSize != CGFloat(fontSize) || editor.palette != palette {
+        if editor.markdownFontFamily != fontFamily || editor.markdownFontSize != CGFloat(fontSize) || editor.palette != palette {
             editor.palette = palette
             editor.insertionPointColor = palette?.bodyText ?? .textColor
+            editor.markdownFontFamily = fontFamily
             editor.markdownFontSize = fontSize
             editor.refreshMarkdownStyle()
         }
@@ -220,6 +223,7 @@ final class PasteTextView: NSTextView {
 
     private var lastStyledText = ""
     var palette: EditorPalette?
+    var markdownFontFamily = ""
     var markdownFontSize: CGFloat = 13
     var acceptsInput = true
     var onPaste: ((NSPasteboard) -> Bool)?
@@ -263,7 +267,7 @@ final class PasteTextView: NSTextView {
         guard !hasMarkedText(), let storage = textStorage else { return }
         let source = storage.string
         lastStyledText = source
-        let baseFont = NSFont.systemFont(ofSize: markdownFontSize)
+        let baseFont = shioriTextFont(markdownFontFamily, ofSize: markdownFontSize)
         let base: [NSAttributedString.Key: Any] = [.font: baseFont, .foregroundColor: palette?.bodyText ?? NSColor.textColor]
         guard storage.length > 0 else {
             typingAttributes = base
@@ -325,7 +329,7 @@ final class PasteTextView: NSTextView {
             if code || bold || inline.contains(.emphasized) {
                 let weight: NSFont.Weight = bold ? .bold : .regular
                 var font: NSFont = code ? .monospacedSystemFont(ofSize: size, weight: weight)
-                    : .systemFont(ofSize: size, weight: weight)
+                    : shioriTextFont(markdownFontFamily, ofSize: size, weight: weight)
                 if inline.contains(.emphasized) {
                     font = NSFontManager.shared.convert(font, toHaveTrait: .italicFontMask)
                 }

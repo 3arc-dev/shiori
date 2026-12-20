@@ -185,7 +185,7 @@ public enum UILanguage: String, CaseIterable, Sendable {
 
 public enum UIString: String, CaseIterable, Sendable {
     case language, system, english, japanese
-    case approvalRules, approvalProjectRules, approvalRulesInfo, approvalHistory
+    case approvalRules, approvalProjectRules, approvalRuleHelp, approvalRulesInfo, approvalHistory
     case approvalSelectThread, approvalHistoryEmpty, approvalSuggestion, approvalAddPatterns
     case approvalPreviewInfo, approvalMatchCounts, approvalLines, approvalSelect, approvalSelectUnmatched
     case approvalDeniedMatch, approvalMatch, approvalDenied, approvalPending
@@ -199,7 +199,7 @@ public enum UIString: String, CaseIterable, Sendable {
     case themeRemoveFavorite, themeAddFavorite
     case settings, close, display, keyboard, notifications, iphoneConnection
     case sessionProviders, visibleQuotas
-    case permissionsApprovals, aiQuotas, providerCLIs, settingsCategories, textSize
+    case permissionsApprovals, aiQuotas, providerCLIs, settingsCategories, fontFamily, textSize
     case shortcutPrefix, prefixKey, notifyApproval, notifyCompletion, notifyDraft
     case newDraft, thread, searchThreads, rename, stopRun, archive
     case runningThreads, quitConfirmation, quit, cancel
@@ -763,7 +763,8 @@ public enum UIString: String, CaseIterable, Sendable {
             case .autoApproval: "自動承認"
             case .approvalRules: "全体の許可（1 行に 1 正規表現）"
             case .approvalProjectRules: "このプロジェクトの追加許可（1 行に 1 正規表現）"
-            case .approvalRulesInfo: "許可ルールは1行ずつ、種別（shell / mcp / tool）と半角スペースに続けて正規表現（Go RE2）を入力。シェル引数の引用符と区切りの空白を統一して照合します。全操作の全文一致で許可し、除外を優先します。許可ルールの例"
+            case .approvalRuleHelp: "ルールの書き方と例"
+            case .approvalRulesInfo: "許可ルールは1行ずつ、種別（shell / mcp / tool）と半角スペースに続けて正規表現（Go RE2）を入力。シェル引数の引用符と区切りの空白を統一して照合します。全操作の全文一致で許可し、除外を優先します。"
             case .approvalHistory: "選択中のセッションの承認履歴"
             case .approvalSelectThread: "セッションを選択すると承認履歴が表示される。"
             case .approvalHistoryEmpty: "このセッションに承認履歴はない。"
@@ -1538,6 +1539,7 @@ public enum UIString: String, CaseIterable, Sendable {
             case .sessionProviders: "セッションで使うプロバイダー"
             case .visibleQuotas: "表示する利用枠"
             case .settingsCategories: "設定カテゴリ"
+            case .fontFamily: "フォント"
             case .textSize: "文字サイズ"
             case .shortcutPrefix: "ショートカットのプレフィックス"
             case .prefixKey: "プレフィックスキー"
@@ -1560,7 +1562,8 @@ public enum UIString: String, CaseIterable, Sendable {
             case .autoApproval: "Auto-approval"
             case .approvalRules: "Global allow rules (one regex per line)"
             case .approvalProjectRules: "Additional allow rules for this project (one regex per line)"
-            case .approvalRulesInfo: "Start each allow rule with shell, mcp or tool, a space and a Go RE2 pattern. Shell argument quoting and spacing are normalized. Every operation must match in full. Exclusions take priority. Example rules"
+            case .approvalRuleHelp: "Rule syntax and examples"
+            case .approvalRulesInfo: "Start each allow rule with shell, mcp or tool, a space and a Go RE2 pattern. Shell argument quoting and spacing are normalized. Every operation must match in full. Exclusions take priority."
             case .approvalHistory: "Approval history for the selected session"
             case .approvalSelectThread: "Select a session to view its approval history."
             case .approvalHistoryEmpty: "No approval history for this session."
@@ -2335,6 +2338,7 @@ public enum UIString: String, CaseIterable, Sendable {
             case .sessionProviders: "Session providers"
             case .visibleQuotas: "Visible quotas"
             case .settingsCategories: "Settings Categories"
+            case .fontFamily: "Font"
             case .textSize: "Text Size"
             case .shortcutPrefix: "Shortcut Prefix"
             case .prefixKey: "Prefix Key"

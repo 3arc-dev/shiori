@@ -48,11 +48,8 @@ struct SettingsView: View {
         let japanese = language == .japanese
         NavigationStack {
             Form {
-                Section(japanese ? "接続" : "Connection") {
+                Section {
                     LabeledContent(UIString.status.text(language), value: store.connection.label(language))
-                    Text(store.connection.guidance(language))
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
                     if let device = store.device { LabeledContent(japanese ? "ホスト" : "Host", value: device.origin.absoluteString) }
                     if let version = store.status?.version { LabeledContent(japanese ? "ホストのバージョン" : "Host Version", value: version) }
                     if store.device != nil && (store.connection == .offline || store.connection == .connecting) {
@@ -68,14 +65,25 @@ struct SettingsView: View {
                     if store.device != nil {
                         Button(japanese ? "ペアリングを解除" : "Unpair", role: .destructive) { confirmUnpair = true }
                     }
+                } header: {
+                    Text(japanese ? "接続" : "Connection")
+                } footer: {
+                    Text(store.connection.guidance(language))
+                    if let connectionMessage { Text(connectionMessage) }
                 }
                 if store.device == nil {
-                    Section(japanese ? "ペアリング" : "Pair") {
-                        Button(japanese ? "QR コードを読み取る" : "Scan QR Code") {
+                    Section {
+                        Button {
                             connectionMessage = nil
                             scanning = true
+                        } label: {
+                            Label(japanese ? "QR コードを読み取る" : "Scan QR Code", systemImage: "qrcode.viewfinder")
                         }
                         .disabled(store.busy)
+                    } header: {
+                        Text(japanese ? "ペアリング" : "Pair")
+                    }
+                    Section(japanese ? "手動ペアリング" : "Manual Pairing") {
                         TextField(japanese ? "ペアリング用 URI を入力" : "Enter Pairing URI", text: $uri, axis: .vertical)
                             .textInputAutocapitalization(.never).autocorrectionDisabled()
                         Button(japanese ? "URI でペアリング" : "Pair Using URI") {
@@ -85,17 +93,17 @@ struct SettingsView: View {
                                 if store.device != nil { uri = "" }
                             }
                         }
-                            .disabled(uri.isEmpty || store.busy)
+                        .disabled(uri.isEmpty || store.busy)
                     }
-                }
-                Section(UIString.notifications.text(language)) {
-                    Text(japanese ? "通知の購読は ntfy アプリで管理してください。" : "Manage notification subscriptions in the ntfy app.")
-                        .font(.footnote)
                 }
                 if store.device != nil {
                     JudgeStatusSection()
                 }
-                if let connectionMessage { Text(connectionMessage).foregroundStyle(.secondary) }
+                Section(UIString.notifications.text(language)) {
+                    Text(japanese ? "通知の購読は ntfy アプリで管理してください。" : "Manage notification subscriptions in the ntfy app.")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
             }
             .navigationTitle(UIString.settings.text(language))
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button(UIString.close.text(language)) { dismiss() }.disabled(store.busy) } }

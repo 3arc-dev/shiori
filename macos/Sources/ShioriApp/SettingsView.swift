@@ -27,12 +27,14 @@ struct SettingsSaveRow: View {
 
     var body: some View {
         HStack {
-            Button((state == .failed && changed ? UIString.retry : .save).text(language), action: save)
-                .disabled(!changed || state == .saving)
             if let label = state.label(changed: changed) {
                 Text(label.text(language))
                     .foregroundStyle(state == .failed ? Color.red : Color.secondary)
             }
+            Spacer()
+            Button((state == .failed && changed ? UIString.retry : .save).text(language), action: save)
+                .disabled(!changed || state == .saving)
+                .buttonStyle(.borderedProminent)
         }
         .onChange(of: changed) { state.draftChanged(changed) }
     }
@@ -83,6 +85,8 @@ struct SettingsView: View {
     @AppStorage(UILanguage.defaultsKey) private var languageRaw = UILanguage.system.rawValue
     @State private var languageRawDraft = UILanguage.system.rawValue
     private var language: UILanguage { UILanguage(rawValue: languageRaw) ?? .system }
+    @AppStorage("fontFamily") private var fontFamily = ""
+    @State private var fontFamilyDraft = ""
     @AppStorage("fontSize") private var fontSize: Double = 13
     @State private var fontSizeDraft: Double = 13
     @AppStorage(SessionShortcut.prefixSetting) private var shortcutPrefix = SessionShortcut.defaultPrefix
@@ -133,9 +137,10 @@ struct SettingsView: View {
                 List(Category.allCases, id: \.self, selection: $selection) { item in
                     Label(item.title.text(language), systemImage: item.icon)
                         .tag(item)
+                        .listRowSeparator(.hidden)
                 }
                 .listStyle(.inset)
-                .scrollContentBackground(.hidden)
+                .environment(\.defaultMinListRowHeight, 36)
                 .frame(width: 200)
                 .accessibilityLabel(Text(UIString.settingsCategories.text(language)))
 
@@ -150,60 +155,73 @@ struct SettingsView: View {
                     Form {
                         switch category {
                         case .display:
-                            Button(UIString.editorColors.text(language), action: chooseTheme)
+                            Button(action: chooseTheme) {
+                                Label(UIString.editorColors.text(language), systemImage: "paintpalette")
+                            }
                             Section {
                                 Picker(UIString.language.text(language), selection: $languageRawDraft) {
                                     Text(UIString.system.text(language)).tag(UILanguage.system.rawValue)
                                     Text(UIString.english.text(language)).tag(UILanguage.english.rawValue)
                                     Text(UIString.japanese.text(language)).tag(UILanguage.japanese.rawValue)
                                 }
+                                Picker(UIString.fontFamily.text(language), selection: $fontFamilyDraft) {
+                                    Text(UIString.system.text(language)).tag("")
+                                    Divider()
+                                    ForEach(NSFontManager.shared.availableFontFamilies, id: \.self) { family in
+                                        Text(verbatim: family).tag(family)
+                                    }
+                                }
                                 LabeledContent(UIString.textSize.text(language)) {
                                     Stepper("\(Int(fontSizeDraft)) pt", value: $fontSizeDraft, in: 11...20, step: 1)
                                 }
-                            }
-                            SettingsSaveRow(language: language, state: $displaySave,
-                                            changed: languageRaw != languageRawDraft || fontSize != fontSizeDraft) {
-                                do {
-                                    if languageRaw != languageRawDraft {
-                                        try store.syncApprovalLanguage(UILanguage(rawValue: languageRawDraft) ?? .system)
+                                SettingsSaveRow(language: language, state: $displaySave,
+                                                changed: languageRaw != languageRawDraft || fontFamily != fontFamilyDraft
+                                                    || fontSize != fontSizeDraft) {
+                                    do {
+                                        if languageRaw != languageRawDraft {
+                                            try store.syncApprovalLanguage(UILanguage(rawValue: languageRawDraft) ?? .system)
+                                        }
+                                        languageRaw = languageRawDraft
+                                        fontFamily = fontFamilyDraft
+                                        fontSize = fontSizeDraft
+                                        displaySave = .saved
+                                    } catch {
+                                        displaySave = .failed
                                     }
-                                    languageRaw = languageRawDraft
-                                    fontSize = fontSizeDraft
-                                    displaySave = .saved
-                                } catch {
-                                    displaySave = .failed
                                 }
                             }
                         case .keyboard:
-                            LabeledContent(UIString.shortcutPrefix.text(language)) {
-                                HStack {
-                                    Text("Ctrl +")
-                                    Picker(UIString.prefixKey.text(language), selection: $shortcutPrefixDraft) {
-                                        ForEach(Array("ABCDEFGHIJKLMNOPQRSTUVWXYZ").map(String.init), id: \.self) { key in
-                                            Text(key).tag(key)
+                            Section {
+                                LabeledContent(UIString.shortcutPrefix.text(language)) {
+                                    HStack {
+                                        Text("Ctrl +")
+                                        Picker(UIString.prefixKey.text(language), selection: $shortcutPrefixDraft) {
+                                            ForEach(Array("ABCDEFGHIJKLMNOPQRSTUVWXYZ").map(String.init), id: \.self) { key in
+                                                Text(key).tag(key)
+                                            }
                                         }
+                                        .labelsHidden()
+                                        .fixedSize()
                                     }
-                                    .labelsHidden()
-                                    .fixedSize()
                                 }
-                            }
-                            SettingsSaveRow(language: language, state: $keyboardSave,
-                                            changed: shortcutPrefix != shortcutPrefixDraft) {
-                                shortcutPrefix = shortcutPrefixDraft
-                                keyboardSave = .saved
+                                SettingsSaveRow(language: language, state: $keyboardSave,
+                                                changed: shortcutPrefix != shortcutPrefixDraft) {
+                                    shortcutPrefix = shortcutPrefixDraft
+                                    keyboardSave = .saved
+                                }
                             }
                         case .notifications:
                             Section {
                                 Toggle(UIString.notifyApproval.text(language), isOn: $notifyPermissionDraft)
                                 Toggle(UIString.notifyCompletion.text(language), isOn: $notifyCompletionDraft)
                                 Toggle(UIString.notifyDraft.text(language), isOn: $draftNotificationPreference)
-                            }
-                            SettingsSaveRow(language: language, state: $notificationsSave,
-                                            changed: notifyPermission != notifyPermissionDraft || notifyCompletion != notifyCompletionDraft || notifyDraft != draftNotificationPreference) {
-                                notifyPermission = notifyPermissionDraft
-                                notifyCompletion = notifyCompletionDraft
-                                notifyDraft = draftNotificationPreference
-                                notificationsSave = .saved
+                                SettingsSaveRow(language: language, state: $notificationsSave,
+                                                changed: notifyPermission != notifyPermissionDraft || notifyCompletion != notifyCompletionDraft || notifyDraft != draftNotificationPreference) {
+                                    notifyPermission = notifyPermissionDraft
+                                    notifyCompletion = notifyCompletionDraft
+                                    notifyDraft = draftNotificationPreference
+                                    notificationsSave = .saved
+                                }
                             }
                         case .iphone:
                             iPhonePairingSettings(phone: $phone)
@@ -218,15 +236,17 @@ struct SettingsView: View {
                         }
                     }
                     .formStyle(.grouped)
-                    .frame(maxWidth: 760)
+                    .environment(\.defaultMinListRowHeight, 44)
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .frame(maxWidth: 760)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color(nsColor: .windowBackgroundColor))
         .onAppear {
             languageRawDraft = languageRaw
+            fontFamilyDraft = NSFontManager.shared.availableFontFamilies.contains(fontFamily) ? fontFamily : ""
             fontSizeDraft = fontSize
             shortcutPrefixDraft = shortcutPrefix
             notifyPermissionDraft = notifyPermission
@@ -284,20 +304,21 @@ struct SettingsView: View {
                 Text(providerDiagnostics.source == "daemon" ? UIString.resolvedDaemon.text(language) : UIString.resolvedCore.text(language))
                     .foregroundStyle(.secondary)
                 ForEach(providerDiagnostics.providers) { diagnostic in
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(ProviderKind(rawValue: diagnostic.provider)?.displayName ?? diagnostic.provider).fontWeight(.semibold)
-                        if let path = diagnostic.path, !path.isEmpty {
+                    let name = ProviderKind(rawValue: diagnostic.provider)?.displayName ?? diagnostic.provider
+                    if let path = diagnostic.path, !path.isEmpty {
+                        DisclosureGroup {
                             Text(path).textSelection(.enabled)
                             if let resolved = diagnostic.displayResolvedPath {
                                 Text(String(format: UIString.resolvedPath.text(language), resolved)).textSelection(.enabled)
                             }
+                        } label: {
+                            LabeledContent(name, value: diagnostic.version ?? "").textSelection(.enabled)
                         }
-                        if let version = diagnostic.version, !version.isEmpty {
-                            Text(version).textSelection(.enabled)
-                        }
-                        if let error = diagnostic.displayError {
-                            Text(error).foregroundStyle(.red)
-                        }
+                    } else {
+                        LabeledContent(name, value: diagnostic.version ?? "").textSelection(.enabled)
+                    }
+                    if let error = diagnostic.displayError {
+                        Text(error).foregroundStyle(.red)
                     }
                 }
             }
@@ -556,8 +577,6 @@ private struct iPhonePairingSettings: View {
         }
 
         Section {
-            Text(UIString.remoteInfo.text(language))
-                .foregroundStyle(.secondary)
             ForEach(phone.projects) { project in
                 Toggle(project.name, isOn: Binding(
                     get: { phone.allowed[project.id] == true },
@@ -570,6 +589,8 @@ private struct iPhonePairingSettings: View {
             if let settingsError { Text(settingsError).foregroundStyle(.red) }
         } header: {
             Text(UIString.remotePermissions.text(language))
+        } footer: {
+            Text(UIString.remoteInfo.text(language))
         }
 
         Section {
