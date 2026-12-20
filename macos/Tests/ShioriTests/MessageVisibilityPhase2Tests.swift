@@ -93,6 +93,16 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
             }
             pumpRunLoop(seconds: 0.15)
         }
+        key("\u{1b}", 53)
+        XCTAssertFalse(window.firstResponder === editor)
+        key("\u{1b}", 53)
+        XCTAssertTrue(window.firstResponder === editor)
+        key("\u{1b}", 53) // Dismiss the rewind picker.
+        XCTAssertTrue(window.firstResponder === editor)
+        key("\u{1b}", 53)
+        key("k", 40)
+        key("i", 34)
+        XCTAssertTrue(window.firstResponder === editor)
         for _ in 0..<4 { key("\t", 48) }
         let bottom = scroll.contentView.bounds.minY
         XCTAssertGreaterThan(bottom, 0)

@@ -234,6 +234,8 @@ struct ContentView: View {
     @FocusState private var editorFocus: EditorFocus?
     @State private var selectedSetting: Setting = .provider
     @State private var openModelTrigger = 0
+    @State private var rewindDeadline: ContinuousClock.Instant?
+    @State private var rewindTrigger = 0
     @State private var waitingForG = false
     @FocusState private var isSearchFocused: Bool
     @FocusState private var isSidebarSessionListFocused: Bool
@@ -419,7 +421,6 @@ struct ContentView: View {
     private func canRun(_ shortcut: SessionShortcut) -> Bool {
         guard canRunSessionShortcuts else { return false }
         switch shortcut {
-        case .messages: return store.selectedThread != nil
         case .search, .newProject: return true
         case .newSession: return !store.isSelectingThread && !store.isSending && store.currentSessionDirectory != nil
         case .back: return store.canVisitSession(older: true)
@@ -483,7 +484,6 @@ struct ContentView: View {
         guard canRun(shortcut) else { return }
         if shortcut != .search { dismissKeyboardPanel(restoreFocus: false) }
         switch shortcut {
-        case .messages: editorFocus = .messages
         case .search: showKeyboardPanel(.search)
         case .newSession:
             if let cwd = store.currentSessionDirectory {
@@ -1464,7 +1464,11 @@ struct ContentView: View {
                             .overlay {
                                 KeyboardFocusRing(focused: editorFocus == .messages, surface: palette?[0] ?? .textBackgroundColor)
                             }
-                            .onChange(of: editorFocus) { waitingForG = false }
+                            .onChange(of: editorFocus) {
+                                waitingForG = false
+                                if editorFocus != .messages { rewindDeadline = nil }
+                            }
+                            .onChange(of: thread.id) { rewindDeadline = nil }
                             .onKeyPress { press in
                                 guard editorFocus == .messages else { return .ignored }
                                 return handleMessageKey(press, thread: thread, compact: compactEditor)
@@ -2311,6 +2315,14 @@ struct ContentView: View {
     }
 
     private func handleMessageKey(_ press: KeyPress, thread: ThreadItem, compact: Bool) -> KeyPress.Result {
+        let deadline = rewindDeadline
+        rewindDeadline = nil
+        if press.key == .escape, press.modifiers.isEmpty, press.phase == .down,
+           let deadline, ContinuousClock.now <= deadline, thread.canRewind {
+            rewindTrigger += 1
+            store.focusPromptTrigger += 1
+            return .handled
+        }
         let pending = waitingForG
         waitingForG = false
         if !thread.readOnly && !thread.isArchived {
@@ -2607,6 +2619,11 @@ struct ContentView: View {
             PromptComposer(
                 store: store, thread: thread, language: language, compact: compact,
                 activeProvider: activeProvider, lowQuota: lowQuota, permissionMode: permissionMode,
+                rewindTrigger: rewindTrigger,
+                onEscape: {
+                    rewindDeadline = thread.canRewind ? .now + .milliseconds(500) : nil
+                    editorFocus = .messages
+                },
                 onTab: { backwards in
                     if backwards { editorFocus = .messages }
                     else { focusSettings(backwards: false, thread: thread, compact: compact) }
@@ -2650,6 +2667,8 @@ private struct PromptComposer: View {
     let activeProvider: ProviderKind
     let lowQuota: Double?
     let permissionMode: PermissionMode
+    let rewindTrigger: Int
+    let onEscape: () -> Void
     let onTab: (Bool) -> Void
 
     @State private var showsAttachments = false
@@ -2771,6 +2790,7 @@ private struct PromptComposer: View {
                         onSubmit: { sendPrompt(in: thread) }
                     )
                     .frame(minHeight: 48, idealHeight: compact ? 56 : 76, maxHeight: 88)
+                    .onChange(of: rewindTrigger) { rewindSelection = userPrompts.last?.id }
                     .overlay {
                         KeyboardFocusRing(focused: promptFocused, surface: palette?[0] ?? .textBackgroundColor)
                     }
@@ -2900,14 +2920,14 @@ private struct PromptComposer: View {
         thread.turns.filter { SubsessionResult.decode(prompt: $0.prompt, messageID: $0.id) == nil }
     }
 
-    private func handleRewindKey(_ key: UInt16, doubleEscape: Bool) -> Bool {
+    private func handleRewindKey(_ key: UInt16) -> Bool {
+        if key == 53 {
+            onEscape()
+            return true
+        }
         guard thread.canRewind else {
             rewindSelection = nil
             return false
-        }
-        if key == 53 {
-            if doubleEscape { rewindSelection = userPrompts.last?.id }
-            return true
         }
         guard let selected = rewindSelection else { return false }
         switch key {

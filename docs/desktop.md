@@ -38,7 +38,7 @@ The session prefix is **Ctrl+B** by default. Release it before pressing the next
 | Ctrl+B, b | Go back to the previous session |
 | Ctrl+B, f | Go forward to the next session |
 | Ctrl+B, u | Jump to the next unread session in sidebar order, wrapping to the top. Archived sessions and sessions outside the current search are skipped. |
-| Ctrl+B, m | Focus the conversation |
+| Esc | Focus the conversation from the prompt. Esc dismisses suggestions first. Press Esc twice quickly to open the rewind picker when available. |
 | Tab / Shift+Tab | Move forward / backward through the prompt, provider, model, reasoning effort and conversation. Unavailable controls are skipped. Tab accepts a highlighted completion first. |
 | j / k | Scroll down / up one line while the conversation has focus |
 | Ctrl+D / Ctrl+U | Scroll down / up half a screen while the conversation has focus |

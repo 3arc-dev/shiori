@@ -25,7 +25,7 @@ struct PromptEditor: NSViewRepresentable {
     var onConsumePendingCursor: () -> Void = {}
     var onCursorChange: (Int) -> Void = { _ in }
     var onCompletionKey: (PromptCompletionKey) -> Bool = { _ in false }
-    var onRewindKey: (UInt16, Bool) -> Bool = { _, _ in false }
+    var onRewindKey: (UInt16) -> Bool = { _ in false }
     var onHistoryKey: (_ older: Bool, _ cursor: Int) -> Bool = { _, _ in false }
     var onAttachments: ([PromptAttachment]) -> Void
     var onError: (String) -> Void
@@ -61,8 +61,8 @@ struct PromptEditor: NSViewRepresentable {
         editor.onCompletionKey = { [weak coordinator = context.coordinator] key in
             coordinator?.parent.onCompletionKey(key) ?? false
         }
-        editor.onRewindKey = { [weak coordinator = context.coordinator] key, doubleEscape in
-            coordinator?.parent.onRewindKey(key, doubleEscape) ?? false
+        editor.onRewindKey = { [weak coordinator = context.coordinator] key in
+            coordinator?.parent.onRewindKey(key) ?? false
         }
         editor.onHistoryKey = { [weak coordinator = context.coordinator] older, cursor in
             coordinator?.parent.onHistoryKey(older, cursor) ?? false
@@ -231,8 +231,7 @@ final class PasteTextView: NSTextView {
     var onPaste: ((NSPasteboard) -> Bool)?
     var onTab: ((Bool) -> Void)?
     var onCompletionKey: ((PromptCompletionKey) -> Bool)?
-    private var lastEscape: TimeInterval?
-    var onRewindKey: ((UInt16, Bool) -> Bool)?
+    var onRewindKey: ((UInt16) -> Bool)?
     var onHistoryKey: ((_ older: Bool, _ cursor: Int) -> Bool)?
     var onSubmit: (() -> Void)?
 
@@ -376,8 +375,6 @@ final class PasteTextView: NSTextView {
     }
 
     override func keyDown(with event: NSEvent) {
-        let previousEscape = lastEscape
-        lastEscape = nil
         guard acceptsInput else { return }
         guard isEditable, !hasMarkedText() else {
             super.keyDown(with: event)
@@ -396,12 +393,8 @@ final class PasteTextView: NSTextView {
             if event.keyCode == 53 {
                 guard !event.isARepeat else { return }
                 if onCompletionKey?(.cancel) == true { return }
-                let twice = previousEscape.map { event.timestamp - $0 <= 0.5 } ?? false
-                if onRewindKey?(53, twice) == true {
-                    if !twice { lastEscape = event.timestamp }
-                    return
-                }
-            } else if onRewindKey?(event.keyCode, false) == true {
+            }
+            if onRewindKey?(event.keyCode) == true {
                 return
             }
             switch event.keyCode {
