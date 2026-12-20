@@ -6,6 +6,7 @@ import (
 
 	"github.com/3arc-dev/shiori/internal/app"
 	"github.com/3arc-dev/shiori/internal/domain"
+	"github.com/3arc-dev/shiori/internal/remote"
 	"github.com/3arc-dev/shiori/internal/socketapi"
 )
 
@@ -52,7 +53,7 @@ func (c *commandLine) remoteMutationMethods(ui *app.UI, methods socketapi.Method
 		}
 	}
 	return socketapi.Methods{
-		"threads.enqueue": handle(func(_ context.Context, p struct {
+		"threads.enqueue": handle(func(ctx context.Context, p struct {
 			ID     string `json:"id"`
 			TurnID string `json:"turnId"`
 			Prompt string `json:"prompt"`
@@ -60,7 +61,7 @@ func (c *commandLine) remoteMutationMethods(ui *app.UI, methods socketapi.Method
 			if !domain.ValidID(p.ID) || !domain.ValidID(p.TurnID) {
 				return nil, domain.Invalid("Turn ID is required")
 			}
-			msg, err := ui.EnqueueRemote(p.ID, p.TurnID, p.Prompt)
+			msg, err := ui.EnqueueRemote(p.ID, p.TurnID, p.Prompt, remote.CallerID(ctx))
 			return struct {
 				ID        string `json:"id"`
 				MessageID string `json:"messageId,omitempty"`
@@ -69,24 +70,24 @@ func (c *commandLine) remoteMutationMethods(ui *app.UI, methods socketapi.Method
 		"threads.createDraft": draft(false),
 		"threads.saveDraft":   draft(true),
 		"threads.archive":     methods["threads.archive"],
-		"threads.send": handle(func(_ context.Context, p struct {
+		"threads.send": handle(func(ctx context.Context, p struct {
 			ID              string  `json:"id"`
 			DraftGeneration *uint64 `json:"draftGeneration"`
 		}) (any, error) {
 			if !domain.ValidID(p.ID) || p.DraftGeneration == nil || *p.DraftGeneration == 0 {
 				return nil, domain.Invalid("Draft generation is required")
 			}
-			turn, err := ui.SendRemote(p.ID, *p.DraftGeneration)
+			turn, err := ui.SendRemote(p.ID, *p.DraftGeneration, remote.CallerID(ctx))
 			return mutationResult{ID: p.ID, TurnID: turn}, err
 		}),
-		"threads.stop": handle(func(_ context.Context, p struct {
+		"threads.stop": handle(func(ctx context.Context, p struct {
 			ID     string `json:"id"`
 			TurnID string `json:"turnId"`
 		}) (any, error) {
 			if !domain.ValidID(p.ID) || !domain.ValidID(p.TurnID) {
 				return nil, domain.Invalid("Turn ID is required")
 			}
-			return mutationResult{ID: p.ID, TurnID: p.TurnID}, ui.StopTurn(p.ID, p.TurnID)
+			return mutationResult{ID: p.ID, TurnID: p.TurnID}, ui.StopRemoteTurn(p.ID, p.TurnID, remote.CallerID(ctx))
 		}),
 		"threads.answerPermission": func(ctx context.Context, raw json.RawMessage) (any, *socketapi.Error) {
 			result, err := methods["threads.answerPermission"](ctx, raw)

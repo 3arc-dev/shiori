@@ -1066,7 +1066,7 @@ func TestCodexSteerRejectsRevokedRemoteQueue(t *testing.T) {
 	var queued domain.QueuedMessage
 	if err := f.store.Update(func(tx *state.Tx) error {
 		var err error
-		queued, err = tx.EnqueueRemote(f.thread, "next", time.Now())
+		queued, err = tx.EnqueueRemote(f.thread, "next", "gone", time.Now())
 		return err
 	}); err != nil {
 		t.Fatal(err)

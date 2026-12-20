@@ -23,7 +23,7 @@ struct PinnedHTTPClient: HTTPClientInterface {
         }
         var post = URLRequest(url: url)
         post.httpMethod = "POST"
-        post.timeoutInterval = pairing ? 600 : (url.lastPathComponent == "UnregisterSelf" ? 5 : 40)
+        post.timeoutInterval = url.lastPathComponent == "UnregisterSelf" ? 5 : session.configuration.timeoutIntervalForRequest
         for (name, values) in request.headers where !values.isEmpty {
             post.setValue(values.joined(separator: ","), forHTTPHeaderField: name)
         }

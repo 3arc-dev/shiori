@@ -22,7 +22,8 @@ Use the same host for the Xcode build setting and the HTTPS pairing address. The
 
 1. In Shiori on the Mac, open **Settings** and select the iPhone connection section. Choose the action to show the pairing QR code. The first use enables remote access for the Mac daemon.
 2. In Shiori on the iPhone, open **Settings**, select the QR scanner, then scan and confirm the connection. To pair without using the camera, run `shiori remote pair | cat` on the Mac and enter the resulting URI in the iPhone app.
-3. Open a session on the phone, or choose a registered project to start a draft.
+3. While the phone waits, review `shiori remote pending` on the receiving computer and run `shiori remote approve ID read-only`, `execute` or `full` with that request ID. If you did not initiate the request, run `shiori remote deny ID`. Older clients must update and pair again.
+4. Open a session on the phone. To create drafts, send messages or preview files, use at least Execute and enable the project with `shiori remote allow-project PROJECT_ID on`. Answering approvals requires Full.
 
 The QR code and URI contain a short-lived pairing code. Share them only with the device you intend to pair. To view or revoke paired devices, use Mac settings or:
 
@@ -31,7 +32,7 @@ shiori remote devices
 shiori remote revoke "$DEVICE_ID"
 ```
 
-Remote runs use registered projects and the permission policies configured on the Mac. Enable the per-project remote option if you intend to submit from an iPhone with the provider's inherited permission mode. Keep the daemon and remote access on a trusted Tailnet.
+Remote runs use registered projects and the permission policies configured on the Mac. The [execution allowlist](cli.md#remote-targets) and permission inheritance are independent. To send with the provider's inherited permissions, enable both for the project. Keep the daemon and remote access on a trusted Tailnet.
 
 ## Resume an interrupted draft
 

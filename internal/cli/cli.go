@@ -53,7 +53,9 @@ shiori doctor [--json]
 shiori migrate --from <backup> --to <new-root> [--json]
 shiori serve [--exit-on-stdin-close]
 shiori daemon [install [--binary ABSOLUTE_PATH] | uninstall | start | stop | restart | status]
-shiori remote pair | devices | revoke <deviceId>
+shiori remote pair | enable-and-pair | pending | approve ID SCOPE | deny ID
+shiori remote devices | scope ID SCOPE | revoke ID
+shiori remote allowed-projects | allow-project PROJECT_ID on|off
 shiori remote targets [--json] | targets pair NAME | targets remove NAME
 shiori remote projects --target NAME [--json]
 shiori remote run --target NAME --project NAME|ID [--provider PROVIDER] [--model MODEL] [--effort EFFORT] [--permission-mode MODE] "prompt"

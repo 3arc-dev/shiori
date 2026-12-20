@@ -37,7 +37,10 @@ printf '%s\n' 'Summarize the build instructions.' | shiori run --project demo --
 | `doctor [--json]` | Inspect provider availability and history replication diagnostics. |
 | `serve [--exit-on-stdin-close]` | Start a read-only local Unix-socket service. |
 | `daemon [install\|uninstall\|start\|stop\|restart\|status]` | Manage the optional daemon using launchd on macOS or systemd --user on Linux. |
-| `remote pair`, `remote devices`, `remote revoke DEVICE_ID` | Pair, list, or revoke [remote devices](iphone.md). |
+| `remote enable-and-pair`, `remote pair` | Enable the gateway on a Tailscale address, or issue a new pairing code on an enabled daemon. |
+| `remote pending`, `remote approve ID SCOPE`, `remote deny ID` | Review the incoming request and decide locally. |
+| `remote devices`, `remote scope ID SCOPE`, `remote revoke ID` | List devices and change or revoke access on the receiver. |
+| `remote allowed-projects`, `remote allow-project PROJECT_ID on\|off` | List or change the target's project allowlist. |
 | `remote targets [--json]`, `remote targets pair NAME`, `remote targets remove NAME` | Manage locally paired gateway targets. |
 | `remote projects --target NAME [--json]` | List projects registered on a target. |
 | `remote run --target NAME --project NAME_OR_ID [options] "prompt"` | Start a target-owned session. |
@@ -48,7 +51,14 @@ For session arguments, use the full ID or a unique UUID prefix of at least two c
 
 ## Remote targets
 
-On the target, enable remote access and obtain a short-lived pairing URI with `shiori remote pair | cat`. Transfer the URI securely and supply it on standard input to `shiori remote targets pair NAME`; avoid placing it in shell history. The client pins the URI's CA before sending the code. Target records and device tokens remain under `local/`, outside history sync. Removing a local target does not revoke the device on the target: use `shiori remote revoke DEVICE_ID` there.
+Upgrade the daemon, CLI and apps together. Previous pairings are discarded. Keep the daemon on a trusted Tailnet. The following steps give one computer access to another.
+
+1. On the receiver, start the daemon. Run `shiori remote enable-and-pair | cat` to opt in, or `shiori remote pair | cat` to renew the code. Transfer the single-line URI privately. It contains a one-use secret and a CA pin, and expires after five minutes.
+2. On the client, run `shiori remote targets pair NAME`, paste the URI into standard input and signal EOF. Choose a local alias such as `lab`. The client sends its own computer name and waits for approval.
+3. On the receiver, check `shiori remote pending`. Confirm that the request matches the computer you intended to pair. The display name is self-reported. Run `shiori remote approve ID read-only` or `shiori remote deny ID`. Use `execute` for session changes or `full` to also answer approvals. Only the receiver can change scope. After a lost response, check `shiori remote devices`, revoke the same ID if issued, and request a new code.
+4. To enable changes on a project, run `shiori remote allow-project PROJECT_ID on` on the receiver. This is separate from allowing the provider to inherit permissions. Read access covers history outside the allowlist too. Turn a grant off with `shiori remote allow-project PROJECT_ID off`.
+
+Local targets and tokens live under `local/`. The client records the scope at pairing. The receiver enforces its current grant on each operation. Removing a target only forgets the local credential. Run `shiori remote revoke DEVICE_ID` on the receiver to revoke it.
 
 Choose a target and one of its registered projects with `shiori remote projects --target NAME`. Use `shiori remote run --target NAME --project PROJECT --provider codex "prompt"` to create and send a draft on that target. `--model`, `--effort`, and `--permission-mode` are optional; target-side project and permission checks still apply. The command prints the target and project before sending, and returns machine and session IDs. `remote show` returns the mobile session detail as JSON, including status, recent messages and approval information. For a lost send or approval reply, inspect the session before deciding what to do; the client does not retry either operation.
 

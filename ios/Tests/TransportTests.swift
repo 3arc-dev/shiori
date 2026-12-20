@@ -7,6 +7,13 @@ import XCTest
 final class TransportTests: XCTestCase {
     private let token = String(repeating: "A", count: 43)
 
+    func testPairingDeviceNames() {
+        XCTAssertTrue(validDeviceName("Phone 👨‍💻"))
+        for name in ["", " trailing ", "bad\nname", "hidden\u{202E}", String(repeating: "あ", count: 43)] {
+            XCTAssertFalse(validDeviceName(name))
+        }
+    }
+
     private func uri(_ origin: String) -> String {
         var query = URLComponents()
         query.queryItems = [URLQueryItem(name: "url", value: origin), URLQueryItem(name: "pin", value: token), URLQueryItem(name: "code", value: token)]
@@ -26,13 +33,66 @@ final class TransportTests: XCTestCase {
         XCTAssertThrowsError(try PairingOffer(uri: String(repeating: "x", count: 2049)))
     }
 
+    private let deviceID = String(repeating: "_", count: 42) + "8"
+    private let machineID = "12345678-1234-4abc-8def-123456789abc"
+    private let origin = URL(string: "https://100.64.0.0:4318")!
+
     func testStoredDeviceRoundTripAndValidation() throws {
-        let device = PairedDevice(origin: URL(string: "https://100.64.0.0:4318")!, pin: token, token: token)
-        let decoded = try JSONDecoder().decode(PairedDevice.self, from: JSONEncoder().encode(device))
-        XCTAssertEqual(decoded.origin, device.origin)
-        XCTAssertNoThrow(try decoded.validate())
-        let invalid = PairedDevice(origin: URL(string: "https://127.0.0.1:4318")!, pin: token, token: token)
-        XCTAssertThrowsError(try invalid.validate())
+        for scope in ["read-only", "execute", "full"] {
+            let device = try PairedDevice(origin: origin, pin: token, deviceID: deviceID, token: token,
+                                          machineID: machineID.uppercased(), scope: scope)
+            let data = try JSONEncoder().encode(device)
+            let decoded = try XCTUnwrap(PairedDevice.restore(from: data))
+            XCTAssertEqual(decoded.origin, origin)
+            XCTAssertEqual(decoded.deviceID, deviceID)
+            XCTAssertEqual(decoded.machineID, machineID.uppercased())
+            XCTAssertEqual(decoded.token, token)
+            XCTAssertEqual(decoded.scope, scope)
+        }
+        XCTAssertThrowsError(try PairedDevice(origin: URL(string: "https://127.0.0.1:4318")!, pin: token,
+                                              deviceID: deviceID, token: token, machineID: machineID, scope: "full"))
+    }
+
+    func testPairingRejectsLegacyAndMalformedResponses() throws {
+        func pair(_ id: String, _ secret: String, _ machine: String, _ scope: String) throws {
+            _ = try PairedDevice(origin: origin, pin: token, deviceID: id, token: secret, machineID: machine, scope: scope)
+        }
+        for scope in ["", "read", "FULL", "full "] {
+            XCTAssertThrowsError(try pair(deviceID, token, machineID, scope))
+        }
+        for value in ["", token + "=", String(token.dropLast()), String(token.dropLast()) + "B",
+                      String(repeating: "/", count: 42) + "8"] {
+            XCTAssertThrowsError(try pair(value, token, machineID, "full"))
+            XCTAssertThrowsError(try pair(deviceID, value, machineID, "full"))
+        }
+        XCTAssertThrowsError(try pair(token, token, machineID, "full"))
+        for machine in ["", machineID + "\n", machineID.replacingOccurrences(of: "-4abc", with: "-9abc"),
+                        machineID.replacingOccurrences(of: "-8def", with: "-7def")] {
+            XCTAssertThrowsError(try pair(deviceID, token, machine, "full"))
+        }
+    }
+
+    func testStoredCredentialsRequireV2AndApprovedScope() throws {
+        var record: [String: Any] = ["origin": origin.absoluteString, "pin": token, "token": token]
+        func restore() throws -> PairedDevice? {
+            try PairedDevice.restore(from: JSONSerialization.data(withJSONObject: record))
+        }
+        XCTAssertNil(try restore())
+        record["deviceID"] = deviceID
+        record["machineID"] = machineID
+        record["scope"] = "full"
+        XCTAssertNil(try restore())
+        record["version"] = 1
+        XCTAssertNil(try restore())
+        record["version"] = 2
+        XCTAssertEqual(try restore()?.scope, "full")
+        record["version"] = 3
+        XCTAssertThrowsError(try restore())
+        record["version"] = 2
+        record["scope"] = "unknown"
+        XCTAssertThrowsError(try restore())
+        record["scope"] = nil
+        XCTAssertThrowsError(try restore())
     }
 
     func testCAPinMatchesExpectedAndRejectsDifferentPin() throws {

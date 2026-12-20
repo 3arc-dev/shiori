@@ -119,12 +119,37 @@ func IsRunningTool(event Event) bool {
 	return event["type"] == "tool" && (event["status"] == "running" || event["status"] == "in_progress")
 }
 
+type RemoteScope string
+
+const (
+	RemoteReadOnly RemoteScope = "read-only"
+	RemoteExecute  RemoteScope = "execute"
+	RemoteFull     RemoteScope = "full"
+)
+
+// Covers compares device scopes only. Neither an unrecognized scope nor a
+// one-time pairing code grants any of these privileges.
+func (s RemoteScope) Covers(required RemoteScope) bool {
+	switch required {
+	case RemoteReadOnly:
+		return s == RemoteReadOnly || s == RemoteExecute || s == RemoteFull
+	case RemoteExecute:
+		return s == RemoteExecute || s == RemoteFull
+	case RemoteFull:
+		return s == RemoteFull
+	default:
+		return false
+	}
+}
+
 type QueuedMessage struct {
-	ID          string       `json:"id"`
-	Remote      bool         `json:"remote,omitempty"`
-	Prompt      string       `json:"prompt"`
-	Attachments []Attachment `json:"attachments,omitempty"`
-	CreatedAt   string       `json:"createdAt"`
+	// The origin is stored in local/queues only and never sent in a session projection.
+	RemoteDeviceID string       `json:"-"`
+	ID             string       `json:"id"`
+	Remote         bool         `json:"remote,omitempty"`
+	Prompt         string       `json:"prompt"`
+	Attachments    []Attachment `json:"attachments,omitempty"`
+	CreatedAt      string       `json:"createdAt"`
 }
 
 type AvailableCommand struct {

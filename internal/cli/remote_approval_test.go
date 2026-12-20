@@ -41,7 +41,11 @@ func TestRemoteApprovalOpaqueOptions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.SaveProject("", domain.Project{Name: "test-project", Cwd: root}); err != nil {
+	project, err := store.SaveProject("", domain.Project{Name: "test-project", Cwd: root})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SetRemoteProjectExecution(project.ID, true); err != nil {
 		t.Fatal(err)
 	}
 	ui, err := app.NewUI(context.Background(), store, func(error) {})
@@ -51,19 +55,12 @@ func TestRemoteApprovalOpaqueOptions(t *testing.T) {
 	defer ui.Close()
 	c := &commandLine{store: store}
 	methods := c.remoteMutationMethods(ui, c.uiMethods(ui, func(error) {}))
-	devices, err := remote.OpenDevices(filepath.Join(root, "local/devices.json"))
+	devices, err := remote.OpenDevices(store)
 	if err != nil {
 		t.Fatal(err)
 	}
-	code, err := devices.PairCode(time.Now())
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, token, err := devices.Exchange(code, "dummy", time.Now())
-	if err != nil {
-		t.Fatal(err)
-	}
-	gateway := &remote.Gateway{Devices: devices, Methods: methods, Audit: &remote.Audit{Path: filepath.Join(root, "events/remote-audit.jsonl")}}
+	_, token := pairTestDevice(t, devices)
+	gateway := &remote.Gateway{MachineID: store.MachineID(), Devices: devices, Methods: methods, Audit: &remote.Audit{Path: filepath.Join(root, "events/remote-audit.jsonl")}}
 	call := gatewayCall(t, gateway)
 	rpcCode := func(method string, params any) string {
 		t.Helper()

@@ -8,10 +8,10 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/3arc-dev/shiori/internal/remote"
 	"github.com/3arc-dev/shiori/internal/socketapi"
+	"github.com/3arc-dev/shiori/internal/state"
 )
 
 func TestProviderDiagnosticsRPCAndHTTP(t *testing.T) {
@@ -48,19 +48,16 @@ func TestProviderDiagnosticsRPCAndHTTP(t *testing.T) {
 		t.Fatalf("invalid params: %+v", rpcErr)
 	}
 
-	devices, err := remote.OpenDevices(filepath.Join(t.TempDir(), "devices.json"))
+	store, err := state.Open(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
-	code, err := devices.PairCode(time.Now())
+	devices, err := remote.OpenDevices(store)
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, token, err := devices.Exchange(code, "test", time.Now())
-	if err != nil {
-		t.Fatal(err)
-	}
-	gateway := remote.Gateway{Devices: devices, Methods: socketapi.Methods{"providers.diagnostics": handler}}
+	_, token := pairTestDevice(t, devices)
+	gateway := remote.Gateway{MachineID: store.MachineID(), Devices: devices, Methods: socketapi.Methods{"providers.diagnostics": handler}}
 	call := gatewayCall(t, &gateway)
 	if _, code := call("", "providers.diagnostics", nil); code != "unauthorized" {
 		t.Fatalf("unauthenticated: %s", code)

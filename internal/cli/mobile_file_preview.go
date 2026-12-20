@@ -12,6 +12,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/3arc-dev/shiori/internal/domain"
+	"github.com/3arc-dev/shiori/internal/remote"
 	"github.com/3arc-dev/shiori/internal/socketapi"
 	"github.com/3arc-dev/shiori/internal/state"
 	"golang.org/x/sys/unix"
@@ -26,7 +27,7 @@ type mobileFilePreview struct {
 }
 
 func (c *commandLine) mobileFilePreviewMethod() socketapi.Handler {
-	return handle(func(_ context.Context, p struct {
+	return handle(func(ctx context.Context, p struct {
 		ID   string `json:"id"`
 		Path string `json:"path"`
 	}) (any, error) {
@@ -46,6 +47,9 @@ func (c *commandLine) mobileFilePreviewMethod() socketapi.Handler {
 				return err
 			}
 			thread, err = tx.Get(id, projects)
+			if deviceID := remote.CallerID(ctx); deviceID != "" && err == nil {
+				return tx.ValidateRemoteAccess(thread, deviceID, domain.RemoteExecute)
+			}
 			return err
 		})
 		if err != nil {
@@ -54,20 +58,29 @@ func (c *commandLine) mobileFilePreviewMethod() socketapi.Handler {
 		if thread.ReadOnly {
 			return nil, domain.ErrReadOnly
 		}
-		var roots []string
-		for _, project := range projects {
-			if filepath.Clean(project.Cwd) != filepath.Clean(thread.Cwd) {
-				continue
+		// Compare the physical directories, but accept paths written through
+		// either registered alias. Never resolve a symlink below a permitted root.
+		type previewRoot struct{ alias, real string }
+		var roots []previewRoot
+		match := func(registered, active string) bool {
+			real, err := filepath.EvalSymlinks(registered)
+			if err != nil {
+				return false
 			}
-			roots = append(roots, project.Cwd)
-			if project.AdditionalDirs == nil {
+			other, err := filepath.EvalSymlinks(active)
+			if err != nil || real != other {
+				return false
+			}
+			roots = append(roots, previewRoot{registered, real}, previewRoot{active, real}, previewRoot{real, real})
+			return true
+		}
+		for _, project := range projects {
+			if !match(project.Cwd, thread.Cwd) || project.AdditionalDirs == nil {
 				continue
 			}
 			for _, dir := range *project.AdditionalDirs {
 				for _, active := range thread.AdditionalDirs {
-					if filepath.Clean(active) == filepath.Clean(dir) {
-						roots = append(roots, dir)
-					}
+					match(dir, active)
 				}
 			}
 		}
@@ -80,12 +93,21 @@ func (c *commandLine) mobileFilePreviewMethod() socketapi.Handler {
 		if kind == "" {
 			return nil, fmt.Errorf("%w: this file format cannot be previewed", state.ErrRemoteForbidden)
 		}
+		// An explicitly registered nested root takes precedence over its
+		// parent, including when the nested root is itself a symlink.
+		var best previewRoot
+		var relative string
 		for _, root := range roots {
-			rel, err := filepath.Rel(root, path)
+			rel, err := filepath.Rel(root.alias, path)
 			if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || filepath.IsAbs(rel) {
 				continue
 			}
-			data, err := readPreview(root, rel)
+			if len(root.alias) > len(best.alias) {
+				best, relative = root, rel
+			}
+		}
+		if relative != "" {
+			data, err := readPreview(best.real, relative)
 			if err != nil {
 				return nil, err
 			}
@@ -115,11 +137,7 @@ func previewKind(path string) string {
 // Open every component relative to a directory descriptor. Symlinks are rejected,
 // including when a component is replaced concurrently; FIFOs cannot block open.
 func readPreview(root, rel string) ([]byte, error) {
-	root, err := filepath.EvalSymlinks(root)
-	if err != nil {
-		return nil, fmt.Errorf("%w: could not open the working directory", state.ErrRemoteForbidden)
-	}
-	root, err = filepath.Abs(root)
+	root, err := filepath.Abs(root)
 	if err != nil {
 		return nil, err
 	}

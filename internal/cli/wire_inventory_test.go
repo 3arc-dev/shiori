@@ -50,7 +50,7 @@ func TestRPCInventoryByListener(t *testing.T) {
 	stop := setupRemote(t.Context(), store, "test", ui, https, warn)
 	defer stop()
 	// New daemon and gateway procedures are contracted before the cutover.
-	check("daemon UI", wire.UI|wire.Daemon, ui, "executionProjects.get", "executionProjects.set", "remote.pending", "remote.decide", "remote.scope")
+	check("daemon UI", wire.UI|wire.Daemon, ui)
 	check("HTTPS", wire.HTTPS, https, "devices.unregister", "devices.pair", "history.manifest", "history.batch")
 	check("private sockets", wire.Worker, nil, "permission.answer", "hook.approve", "run.stop", "run.steer")
 }

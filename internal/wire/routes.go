@@ -1,6 +1,7 @@
 package wire
 
 import (
+	"github.com/3arc-dev/shiori/internal/domain"
 	file "github.com/3arc-dev/shiori/internal/gen/shiori/file/v1/filev1connect"
 	history "github.com/3arc-dev/shiori/internal/gen/shiori/history/v1/historyv1connect"
 	local "github.com/3arc-dev/shiori/internal/gen/shiori/local/v1/localv1connect"
@@ -23,30 +24,15 @@ const (
 	Worker
 )
 
-type Scope string
+type Scope = domain.RemoteScope
 
 const (
 	LocalOnly Scope = ""
 	PairCode  Scope = "pair"
-	ReadOnly  Scope = "read-only"
-	Execute   Scope = "execute"
-	Full      Scope = "full"
+	ReadOnly        = domain.RemoteReadOnly
+	Execute         = domain.RemoteExecute
+	Full            = domain.RemoteFull
 )
-
-// Covers compares device scopes only. Neither an unrecognized scope nor a
-// one-time pairing code grants any of these privileges.
-func (s Scope) Covers(required Scope) bool {
-	switch required {
-	case ReadOnly:
-		return s == ReadOnly || s == Execute || s == Full
-	case Execute:
-		return s == Execute || s == Full
-	case Full:
-		return s == Full
-	default:
-		return false
-	}
-}
 
 type Route struct {
 	Procedure string

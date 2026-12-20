@@ -110,6 +110,26 @@ func (tx *Tx) defaultPermissionMode(provider string) string {
 
 // RemoteProjectInherit returns explicit opt-ins, without exposing other local settings.
 func RemoteProjectInherit(root string) (map[string]bool, error) {
+	return remoteProjectFlags(root, "remoteAllowInherit")
+}
+func RemoteProjectExecution(root string) (map[string]bool, error) {
+	flags, err := remoteProjectFlags(root, "remoteAllowExecution")
+	if err != nil {
+		return nil, err
+	}
+	projects, err := (&Tx{store: &Store{root: root}}).Projects()
+	if err != nil {
+		return nil, err
+	}
+	result := map[string]bool{}
+	for _, p := range projects {
+		if flags[p.ID] {
+			result[p.ID] = true
+		}
+	}
+	return result, nil
+}
+func remoteProjectFlags(root, key string) (map[string]bool, error) {
 	result := map[string]bool{}
 	data, err := os.ReadFile(filepath.Join(root, "local", "config.json"))
 	if errors.Is(err, os.ErrNotExist) {
@@ -119,15 +139,19 @@ func RemoteProjectInherit(root string) (map[string]bool, error) {
 		return nil, err
 	}
 	var config struct {
-		RemoteProjects map[string]struct {
-			Allow bool `json:"remoteAllowInherit"`
-		} `json:"remoteProjects"`
+		RemoteProjects map[string]map[string]json.RawMessage `json:"remoteProjects"`
 	}
 	if err := json.Unmarshal(data, &config); err != nil {
 		return nil, err
 	}
 	for id, project := range config.RemoteProjects {
-		if project.Allow {
+		var allow bool
+		if field, ok := project[key]; ok {
+			if err := json.Unmarshal(field, &allow); err != nil {
+				return nil, err
+			}
+		}
+		if allow {
 			result[id] = true
 		}
 	}
@@ -135,6 +159,12 @@ func RemoteProjectInherit(root string) (map[string]bool, error) {
 }
 
 func (s *Store) SetRemoteProjectInherit(id string, allow bool) error {
+	return s.setRemoteProjectFlag(id, "remoteAllowInherit", allow)
+}
+func (s *Store) SetRemoteProjectExecution(id string, allow bool) error {
+	return s.setRemoteProjectFlag(id, "remoteAllowExecution", allow)
+}
+func (s *Store) setRemoteProjectFlag(id, key string, allow bool) error {
 	return s.UpdateLocalConfig(func(config map[string]json.RawMessage) error {
 		projects, err := (&Tx{store: s}).Projects()
 		if err != nil {
@@ -168,7 +198,7 @@ func (s *Store) SetRemoteProjectInherit(id string, allow bool) error {
 				fields = map[string]json.RawMessage{}
 			}
 		}
-		fields["remoteAllowInherit"], _ = json.Marshal(allow)
+		fields[key], _ = json.Marshal(allow)
 		entries[id], err = json.Marshal(fields)
 		if err != nil {
 			return err

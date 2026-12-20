@@ -15,20 +15,26 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"syscall"
 	"time"
 
 	"connectrpc.com/connect/v2"
 	"connectrpc.com/connect/v2/connecthttp"
+	"github.com/3arc-dev/shiori/internal/domain"
 	"github.com/3arc-dev/shiori/internal/socketapi"
 	"github.com/3arc-dev/shiori/internal/wire"
 )
 
 type Target struct {
-	Name     string `json:"name"`
-	URL      string `json:"url"`
-	Pin      string `json:"pin"`
-	DeviceID string `json:"deviceId"`
-	Token    string `json:"token,omitempty"`
+	Version   int    `json:"version"`
+	MachineID string `json:"machineId"`
+	// Scope records the approved scope. Only the receiver knows the current grant.
+	Scope    wire.Scope `json:"scope"`
+	Name     string     `json:"name"`
+	URL      string     `json:"url"`
+	Pin      string     `json:"pin"`
+	DeviceID string     `json:"deviceId"`
+	Token    string     `json:"token,omitempty"`
 }
 
 var targetName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$`)
@@ -39,6 +45,49 @@ func targetPath(root, name string) (string, error) {
 	}
 	return filepath.Join(root, "local", "targets", name+".json"), nil
 }
+
+var ErrUnknownTarget = errors.New("unknown target")
+
+func (t Target) valid() bool {
+	return t.Version == 2 && domain.ValidMachineID(t.MachineID) && t.Scope.Covers(wire.ReadOnly) &&
+		validToken(t.Token) && validToken(t.Pin) && validToken(t.DeviceID) && t.Token != t.DeviceID && validURL(t.URL)
+}
+
+// Old targets have no explicit grant. Serialize removal on the old inode so
+// concurrent callers cannot erase a replacement installed under the same name.
+func removeTargetFile(path string, old *Target) error {
+	f, err := os.Open(path)
+	if old != nil && errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX); err != nil {
+		return err
+	}
+	var current Target
+	if old != nil && (json.NewDecoder(f).Decode(&current) != nil || current != *old) {
+		return nil
+	}
+	info, err := f.Stat()
+	if err != nil {
+		return err
+	}
+	named, err := os.Lstat(path)
+	if old != nil && errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if !os.SameFile(info, named) {
+		return nil
+	}
+	return os.Remove(path)
+}
+
 func LoadTarget(root, name string) (Target, error) {
 	p, e := targetPath(root, name)
 	if e != nil {
@@ -46,18 +95,30 @@ func LoadTarget(root, name string) (Target, error) {
 	}
 	b, e := os.ReadFile(p)
 	if errors.Is(e, os.ErrNotExist) {
-		return Target{}, fmt.Errorf("unknown target %q; pair it first", name)
+		return Target{}, fmt.Errorf("%w %q; pair it first", ErrUnknownTarget, name)
 	}
 	if e != nil {
 		return Target{}, e
 	}
 	var t Target
-	if json.Unmarshal(b, &t) != nil || t.Name != name || !validToken(t.Token) || !validToken(t.Pin) || t.DeviceID == "" || !validURL(t.URL) {
+	if json.Unmarshal(b, &t) != nil || t.Name != name {
+		return Target{}, errors.New("invalid target record")
+	}
+	if t.Version == 0 && t.MachineID == "" && t.Scope == "" && validToken(t.Token) && validToken(t.DeviceID) && validToken(t.Pin) && validURL(t.URL) {
+		if err := removeTargetFile(p, &t); err != nil {
+			return Target{}, err
+		}
+		return Target{}, fmt.Errorf("%w %q; pair it again", ErrUnknownTarget, name)
+	}
+	if !t.valid() {
 		return Target{}, errors.New("invalid target record")
 	}
 	return t, nil
 }
 func SaveTarget(root string, t Target) error {
+	if !t.valid() {
+		return errors.New("invalid target record")
+	}
 	p, e := targetPath(root, t.Name)
 	if e != nil {
 		return e
@@ -89,7 +150,7 @@ func RemoveTarget(root, name string) error {
 	if e != nil {
 		return e
 	}
-	return os.Remove(p)
+	return removeTargetFile(p, nil)
 }
 func ListTargets(root string) ([]Target, error) {
 	entries, e := os.ReadDir(filepath.Join(root, "local", "targets"))
@@ -105,6 +166,9 @@ func ListTargets(root string) ([]Target, error) {
 			continue
 		}
 		t, e := LoadTarget(root, strings.TrimSuffix(v.Name(), ".json"))
+		if errors.Is(e, ErrUnknownTarget) {
+			continue
+		}
 		if e != nil {
 			return nil, e
 		}
@@ -171,19 +235,27 @@ type Client struct {
 func (c *Client) Close() { c.http.CloseIdleConnections() }
 
 func (c *Client) Pair(ctx context.Context, code, name string) (Target, error) {
-	ctx, cancel := context.WithTimeout(ctx, 11*time.Minute)
+	if !validDeviceName(name) {
+		return Target{}, errDeviceName
+	}
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
 	defer cancel()
 	var reply struct {
-		DeviceID string `json:"deviceId"`
-		Token    string `json:"token"`
+		MachineID string     `json:"machineId"`
+		Scope     wire.Scope `json:"scope"`
+		DeviceID  string     `json:"deviceId"`
+		Token     string     `json:"token"`
 	}
 	if err := socketapi.Call(ctx, c.client, "devices.pair", map[string]string{"code": code, "name": name}, &reply); err != nil {
 		return Target{}, err
 	}
-	if !validToken(reply.Token) || !validToken(reply.DeviceID) {
+	if !validToken(reply.Token) || !validToken(reply.DeviceID) || reply.DeviceID == reply.Token || !reply.Scope.Covers(wire.ReadOnly) || !domain.ValidMachineID(reply.MachineID) {
 		return Target{}, errors.New("invalid pairing response")
 	}
 	t := c.target
+	t.Version = 2
+	t.MachineID = reply.MachineID
+	t.Scope = reply.Scope
 	t.Name = name
 	t.DeviceID = reply.DeviceID
 	t.Token = reply.Token
@@ -193,6 +265,7 @@ func (c *Client) Pair(ctx context.Context, code, name string) (Target, error) {
 func (c *Client) authorized(ctx context.Context) context.Context {
 	ctx, info := connect.NewClientContext(ctx)
 	info.RequestHeader().Set("Authorization", "Bearer "+c.target.Token)
+	info.RequestHeader().Set("Shiori-Machine-Id", c.target.MachineID)
 	return ctx
 }
 

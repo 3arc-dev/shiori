@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -23,6 +24,12 @@ func TestRemoteQueueChecksTurnAndRevalidatesBeforeStart(t *testing.T) {
 	}
 	project, err := store.SaveProject("", domain.Project{Name: "test", Cwd: root})
 	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SetRemoteProjectExecution(project.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SaveRemoteDevices([]state.RemoteDevice{{ID: "device", TokenHash: "fixture", Scope: domain.RemoteExecute}}); err != nil {
 		t.Fatal(err)
 	}
 	ui, err := NewUI(context.Background(), store, func(error) {})
@@ -45,20 +52,38 @@ func TestRemoteQueueChecksTurnAndRevalidatesBeforeStart(t *testing.T) {
 		t.Fatal(err)
 	}
 	ui.active[thread.ID] = &uiRun{started: started}
-	if _, err := ui.EnqueueRemote(thread.ID, "wrong-turn", "wrong"); !errors.Is(err, domain.ErrConflict) {
+	if _, err := ui.EnqueueRemote(thread.ID, "wrong-turn", "wrong", "device"); !errors.Is(err, domain.ErrConflict) {
 		t.Fatalf("wrong turn: %v", err)
 	}
-	msg, err := ui.EnqueueRemote(thread.ID, started.Run.TurnID, "next")
+	msg, err := ui.EnqueueRemote(thread.ID, started.Run.TurnID, "next", "device")
 	if err != nil || !msg.Remote {
 		t.Fatalf("enqueue: %+v %v", msg, err)
 	}
+	t.Run("disabled provider audits both steer routes", func(t *testing.T) {
+		previous := domain.DisabledProviders
+		domain.DisabledProviders = []string{"codex"}
+		defer func() { domain.DisabledProviders = previous }()
+		for _, external := range []bool{false, true} {
+			if external {
+				delete(ui.active, thread.ID)
+			}
+			if _, err := ui.SteerQueued(t.Context(), thread.ID, msg.ID); !errors.Is(err, state.ErrRemoteForbidden) {
+				t.Fatalf("external=%v: %v", external, err)
+			}
+		}
+		data, err := os.ReadFile(store.RemoteAudit().Path)
+		if err != nil || strings.Count(string(data), "queue.steer") != 2 {
+			t.Fatalf("expected two audited steer denials, got %s %v", data, err)
+		}
+		ui.active[thread.ID] = &uiRun{started: started}
+	})
 	if err := store.Update(func(tx *state.Tx) error {
 		_, err := tx.RemoveProject(project.ID)
 		return err
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := ui.EnqueueRemote(thread.ID, started.Run.TurnID, "denied"); !errors.Is(err, state.ErrRemoteForbidden) {
+	if _, err := ui.EnqueueRemote(thread.ID, started.Run.TurnID, "denied", "device"); !errors.Is(err, state.ErrRemoteForbidden) {
 		t.Fatalf("revoked enqueue: %v", err)
 	}
 	if err := store.Update(func(tx *state.Tx) error {
@@ -84,7 +109,11 @@ func TestRemoteQueueChecksTurnAndRevalidatesBeforeStart(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.SaveProject("", domain.Project{Name: "test", Cwd: root}); err != nil {
+	again, err := store.SaveProject("", domain.Project{Name: "test", Cwd: root})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SetRemoteProjectExecution(again.ID, true); err != nil {
 		t.Fatal(err)
 	}
 	if err := store.Update(func(tx *state.Tx) error {

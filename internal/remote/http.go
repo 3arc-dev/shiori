@@ -29,12 +29,15 @@ type Gateway struct {
 	Warn      func(error)
 	init      sync.Once
 	mux       *http.ServeMux
-	mu        sync.Mutex
-	failures  int
-	next      time.Time
 }
 
 type deviceKey struct{}
+
+// CallerID is populated only by the HTTPS interceptor after authenticating a bearer.
+func CallerID(ctx context.Context) string {
+	device, _ := ctx.Value(deviceKey{}).(Device)
+	return device.ID
+}
 
 func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
@@ -57,7 +60,7 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "authentication failed", http.StatusInternalServerError)
 			return
 		}
-		if !ok {
+		if expected := r.Header.Get("Shiori-Machine-Id"); !ok || (expected != "" && expected != g.MachineID) {
 			http.Error(w, "unauthorized", http.StatusUnauthorized)
 			return
 		}
@@ -148,6 +151,9 @@ func (g *Gateway) authenticate(next connect.ServerFunc) connect.ServerFunc {
 			return next(ctx, spec, stream)
 		}
 		info, _ := connect.CallInfoForServerContext(ctx)
+		if expected := info.RequestHeader().Get("Shiori-Machine-Id"); expected != "" && expected != g.MachineID {
+			return wire.Failure("unauthorized", "The receiving machine changed. Pair again.")
+		}
 		token := bearer(info.RequestHeader().Values("Authorization"))
 		device, ok, err := g.Devices.AuthenticateDeviceAndTouch(token, time.Now())
 		if err != nil {
@@ -159,7 +165,7 @@ func (g *Gateway) authenticate(next connect.ServerFunc) connect.ServerFunc {
 		ctx = context.WithValue(ctx, deviceKey{}, device)
 		out := &outgoing{ServerStream: stream}
 		if route.Minimum == wire.Execute || route.Minimum == wire.Full || route.Name == "devices.unregister" {
-			record := &auditRecord{At: time.Now().UTC(), DeviceID: device.ID, Method: route.Name, ResultCode: "ok"}
+			record := &auditRecord{At: time.Now().UTC(), DeviceID: device.ID, Scope: device.Scope, Method: route.Name, ResultCode: "ok"}
 			out.audit = record
 			defer func() {
 				if err != nil {
@@ -169,11 +175,14 @@ func (g *Gateway) authenticate(next connect.ServerFunc) connect.ServerFunc {
 					}
 				}
 				if g.Audit != nil {
-					if writeErr := g.Audit.append(*record); writeErr != nil && g.Warn != nil {
+					if writeErr := g.Audit.Append(*record); writeErr != nil && g.Warn != nil {
 						g.Warn(writeErr)
 					}
 				}
 			}()
+		}
+		if !device.Scope.Covers(route.Minimum) {
+			return wire.Failure("forbidden", "This device's scope does not allow that operation")
 		}
 		if spec.StreamType == connect.StreamTypeServer {
 			out.controller, _ = ctx.Value(writeDeadlineKey{}).(*http.ResponseController)
@@ -188,39 +197,25 @@ func (g *Gateway) authenticate(next connect.ServerFunc) connect.ServerFunc {
 	}
 }
 
-func (g *Gateway) pair(_ context.Context, raw json.RawMessage) (any, *socketapi.Error) {
+func (g *Gateway) pair(ctx context.Context, raw json.RawMessage) (any, *socketapi.Error) {
 	var p struct{ Code, Name string }
-	if json.Unmarshal(raw, &p) != nil || !validToken(p.Code) || len(p.Name) == 0 || len(p.Name) > 128 || strings.TrimSpace(p.Name) != p.Name {
+	if json.Unmarshal(raw, &p) != nil {
 		return nil, &socketapi.Error{Code: "invalid_params", Message: "Invalid pairing request"}
 	}
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	now := time.Now()
-	if now.Before(g.next) || g.failures >= 10 {
+	d, token, err := g.Devices.Request(ctx, p.Code, p.Name, time.Now())
+	switch {
+	case errors.Is(err, errDeviceName):
+		return nil, &socketapi.Error{Code: "invalid_params", Message: errDeviceName.Error()}
+	case errors.Is(err, errRate):
 		return nil, &socketapi.Error{Code: "capacity", Message: "Retry later or request a new code"}
-	}
-	d, token, err := g.Devices.Exchange(p.Code, p.Name, now)
-	if errors.Is(err, ErrPairing) {
-		g.failures++
-		g.next = now.Add(time.Second << min(g.failures-1, 5))
+	case errors.Is(err, ErrPairing):
 		return nil, &socketapi.Error{Code: "unauthorized", Message: "Invalid or expired code"}
-	}
-	if err != nil {
+	case errors.Is(err, errDenied):
+		return nil, &socketapi.Error{Code: "denied", Message: "Pairing declined on the receiving machine"}
+	case err != nil:
 		return nil, &socketapi.Error{Code: "internal", Message: "Pairing failed"}
 	}
-	g.failures = 0
-	g.next = time.Time{}
-	return map[string]string{"deviceId": d.ID, "token": token, "machineId": g.MachineID}, nil
+	return map[string]string{"deviceId": d.ID, "token": token, "machineId": g.MachineID, "scope": string(d.Scope)}, nil
 }
 
-// NewCode resets the attempt budget on an explicit local request.
-func (g *Gateway) NewCode(now time.Time) (string, error) {
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	code, err := g.Devices.PairCode(now)
-	if err == nil {
-		g.failures = 0
-		g.next = time.Time{}
-	}
-	return code, err
-}
+func (g *Gateway) NewCode(now time.Time) (string, error) { return g.Devices.PairCode(now) }

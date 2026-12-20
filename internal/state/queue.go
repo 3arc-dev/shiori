@@ -21,6 +21,8 @@ const (
 )
 
 type queueFile struct {
+	// Legacy remote entries lack an origin and cannot execute.
+	Origins  map[string]string      `json:"origins,omitempty"`
 	Version  int                    `json:"version"`
 	Messages []domain.QueuedMessage `json:"messages"`
 }
@@ -38,7 +40,10 @@ func (tx *Tx) loadQueue(id string) ([]domain.QueuedMessage, error) {
 	if err != nil || file.Version != queueVersion {
 		return nil, fmt.Errorf("Invalid message queue for session %s", id)
 	}
-	for _, msg := range file.Messages {
+	for i, msg := range file.Messages {
+		if msg.Remote {
+			file.Messages[i].RemoteDeviceID = file.Origins[msg.ID]
+		}
 		if !domain.ValidID(msg.ID) || !domain.ValidTime(msg.CreatedAt) ||
 			!domain.HasPrompt(msg.Prompt, msg.Attachments) || !domain.ValidAttachments(msg.Attachments) {
 			return nil, fmt.Errorf("Invalid message queue for session %s", id)
@@ -69,18 +74,30 @@ func (tx *Tx) writeQueue(id string, messages []domain.QueuedMessage) error {
 	if len(messages) == 0 {
 		return removeFile(tx.queueFile(id))
 	}
-	return writeJSON(tx.queueFile(id), queueFile{Version: queueVersion, Messages: messages}, false)
+	file := queueFile{Version: queueVersion, Messages: messages}
+	for _, msg := range messages {
+		if msg.Remote && msg.RemoteDeviceID != "" {
+			if file.Origins == nil {
+				file.Origins = make(map[string]string)
+			}
+			file.Origins[msg.ID] = msg.RemoteDeviceID
+		}
+	}
+	return writeJSON(tx.queueFile(id), file, false)
 }
 
 func (tx *Tx) Enqueue(id, prompt string, attachments []domain.Attachment, now time.Time) (domain.QueuedMessage, error) {
-	return tx.enqueue(id, prompt, attachments, now, false)
+	return tx.enqueue(id, prompt, attachments, now, "")
 }
 
-func (tx *Tx) EnqueueRemote(id, prompt string, now time.Time) (domain.QueuedMessage, error) {
-	return tx.enqueue(id, prompt, nil, now, true)
+func (tx *Tx) EnqueueRemote(id, prompt, deviceID string, now time.Time) (domain.QueuedMessage, error) {
+	if deviceID == "" {
+		return domain.QueuedMessage{}, ErrRemoteForbidden
+	}
+	return tx.enqueue(id, prompt, nil, now, deviceID)
 }
 
-func (tx *Tx) enqueue(id, prompt string, attachments []domain.Attachment, now time.Time, remote bool) (domain.QueuedMessage, error) {
+func (tx *Tx) enqueue(id, prompt string, attachments []domain.Attachment, now time.Time, deviceID string) (domain.QueuedMessage, error) {
 	h, local, err := tx.owned(id)
 	if err != nil {
 		return domain.QueuedMessage{}, err
@@ -112,11 +129,12 @@ func (tx *Tx) enqueue(id, prompt string, attachments []domain.Attachment, now ti
 		return domain.QueuedMessage{}, err
 	}
 	msg := domain.QueuedMessage{
-		ID:          msgID,
-		Remote:      remote,
-		Prompt:      prompt,
-		Attachments: attachments,
-		CreatedAt:   domain.Timestamp(now),
+		ID:             msgID,
+		Remote:         deviceID != "",
+		RemoteDeviceID: deviceID,
+		Prompt:         prompt,
+		Attachments:    attachments,
+		CreatedAt:      domain.Timestamp(now),
 	}
 	messages = append(messages, msg)
 	if err := tx.writeQueue(id, messages); err != nil {
@@ -224,9 +242,6 @@ func (tx *Tx) StartQueuedMessage(id, messageID string, owner runner.Identity, no
 			return Started{}, false, domain.ErrNotFound
 		}
 	}
-	if domain.ProviderDisabled(local.Metadata.Provider) {
-		return Started{}, false, domain.ProviderDisabledError(local.Metadata.Provider)
-	}
 	if h.thread.Running() || domain.StringValue(h.thread.ArchivedAt) != nil || domain.StringValue(local.ArchivedAt) != nil {
 		return Started{}, false, domain.ErrConflict
 	}
@@ -236,17 +251,20 @@ func (tx *Tx) StartQueuedMessage(id, messageID string, owner runner.Identity, no
 		if err != nil {
 			return Started{}, false, err
 		}
-		if err := tx.ValidateRemoteExecution(t); err != nil {
-			if messageID != "" || !errors.Is(err, ErrRemoteForbidden) {
+		for msg.Remote {
+			err := tx.ValidateQueuedRemote(t, msg, "queue.start")
+			if err == nil {
+				break
+			}
+			if messageID != "" || !errors.Is(err, ErrRemoteForbidden) || index+1 >= len(messages) {
 				return Started{}, false, err
 			}
-			nextLocal := slices.IndexFunc(messages[index+1:], func(item domain.QueuedMessage) bool { return !item.Remote })
-			if nextLocal < 0 {
-				return Started{}, false, err
-			}
-			index += nextLocal + 1
+			index++
 			msg = messages[index]
 		}
+	}
+	if domain.ProviderDisabled(local.Metadata.Provider) {
+		return Started{}, false, domain.ProviderDisabledError(local.Metadata.Provider)
 	}
 	draft := domain.Draft{
 		Provider:    local.Metadata.Provider,

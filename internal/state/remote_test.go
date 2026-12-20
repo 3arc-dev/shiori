@@ -25,13 +25,27 @@ func TestRemoteExecutionPolicy(t *testing.T) {
 	thread := domain.Thread{Cwd: s.root, Provider: "codex", PermissionMode: "sandbox_workspace_write"}
 	check := func(want bool) {
 		t.Helper()
-		err := s.Read(func(tx *Tx) error { return tx.ValidateRemoteExecution(thread) })
+		err := s.Read(func(tx *Tx) error { return tx.ValidateRemoteExecution(thread, "d") })
 		if (err == nil) != want {
 			t.Fatalf("thread %+v: %v", thread, err)
 		}
 		if err != nil && !errors.Is(err, ErrRemoteForbidden) {
 			t.Fatal(err)
 		}
+	}
+	if err := s.SaveRemoteDevices([]RemoteDevice{{ID: "d", TokenHash: "fixture", Scope: domain.RemoteExecute}}); err != nil {
+		t.Fatal(err)
+	}
+	check(false)
+	if err := s.SetRemoteProjectInherit(project.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	check(false)
+	if err := s.SetRemoteProjectInherit(project.ID, false); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetRemoteProjectExecution(project.ID, true); err != nil {
+		t.Fatal(err)
 	}
 	check(true)
 	thread.AdditionalDirs = extra
@@ -47,7 +61,7 @@ func TestRemoteExecutionPolicy(t *testing.T) {
 	check(false)
 	thread.PermissionMode = "inherit"
 	check(false)
-	config, _ := json.Marshal(map[string]any{"remoteProjects": map[string]any{project.ID: map[string]bool{"remoteAllowInherit": true}}})
+	config, _ := json.Marshal(map[string]any{"remoteProjects": map[string]any{project.ID: map[string]bool{"remoteAllowInherit": true, "remoteAllowExecution": true}}})
 	if err := os.WriteFile(filepath.Join(s.root, "local", "config.json"), config, 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -58,7 +72,14 @@ func TestRemoteExecutionPolicy(t *testing.T) {
 
 func TestRemoteExecutionRejectsSymlinkEscapeAndDisabledProvider(t *testing.T) {
 	s := newTestStore(t)
-	if _, err := s.SaveProject("", domain.Project{Cwd: s.root}); err != nil {
+	project, err := s.SaveProject("", domain.Project{Cwd: s.root})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SaveRemoteDevices([]RemoteDevice{{ID: "d", TokenHash: "fixture", Scope: domain.RemoteExecute}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetRemoteProjectExecution(project.ID, true); err != nil {
 		t.Fatal(err)
 	}
 	escape := filepath.Join(s.root, "escape")
@@ -68,7 +89,7 @@ func TestRemoteExecutionRejectsSymlinkEscapeAndDisabledProvider(t *testing.T) {
 	thread := domain.Thread{Cwd: s.root, AdditionalDirs: []string{escape}, Provider: "codex", PermissionMode: "sandbox_workspace_write"}
 	check := func() {
 		t.Helper()
-		if err := s.Read(func(tx *Tx) error { return tx.ValidateRemoteExecution(thread) }); !errors.Is(err, ErrRemoteForbidden) {
+		if err := s.Read(func(tx *Tx) error { return tx.ValidateRemoteExecution(thread, "d") }); !errors.Is(err, ErrRemoteForbidden) {
 			t.Fatalf("expected forbidden: %v", err)
 		}
 	}

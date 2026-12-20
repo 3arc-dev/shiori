@@ -110,8 +110,8 @@ func (c *commandLine) remoteClientCommand(command string, args []string) error {
 		if err = client.RPC(c.ctx, "app.status", struct{}{}, &status); err != nil {
 			return err
 		}
-		if status.MachineID == "" {
-			return errors.New("target did not return a machine ID")
+		if status.MachineID != target.MachineID {
+			return errors.New("target machine ID changed; pair again")
 		}
 		if _, err = fmt.Fprintf(c.stderr, "Target: %s (%s); project: %s (%s)\n", target.Name, status.MachineID, p.Name, p.ID); err != nil {
 			return fmt.Errorf("display target and project: %w", err)
@@ -190,7 +190,7 @@ func (c *commandLine) remoteTargets(root string, args []string) error {
 		}
 		if _, err := remote.LoadTarget(root, args[1]); err == nil {
 			return errors.New("target already exists; remove it first")
-		} else if !strings.HasPrefix(err.Error(), "unknown target ") {
+		} else if !errors.Is(err, remote.ErrUnknownTarget) {
 			return err
 		}
 		b, err := io.ReadAll(io.LimitReader(c.in, 2049))
@@ -201,14 +201,22 @@ func (c *commandLine) remoteTargets(root string, args []string) error {
 		if err != nil {
 			return err
 		}
-		target, err := remote.NewClient(offer).Pair(c.ctx, code, args[1])
+		client := remote.NewClient(offer)
+		defer client.Close()
+		name, err := os.Hostname()
+		if err != nil || name == "" {
+			return errors.New("Could not determine the requesting computer name")
+		}
+		fmt.Fprintln(c.stderr, "Waiting for approval on the receiving machine for", name)
+		target, err := client.Pair(c.ctx, code, name)
+		target.Name = args[1]
 		if err != nil {
 			return err
 		}
 		if err = remote.SaveTarget(root, target); err != nil {
 			return fmt.Errorf("could not save target; revoke device %s on target: %w", target.DeviceID, err)
 		}
-		_, err = fmt.Fprintf(c.out, "Paired target %s (device %s)\n", target.Name, target.DeviceID)
+		_, err = fmt.Fprintf(c.out, "Paired target %s (device %s, scope %s)\n", target.Name, target.DeviceID, target.Scope)
 		return err
 	}
 	if len(args) > 0 && args[0] == "remove" {

@@ -107,13 +107,14 @@ public final class ConnectAPI: Sendable {
         }
     }
 
-    public func pair(code: String, name: String) async throws -> String {
+    public func pair(code: String, name: String) async throws -> (
+        deviceID: String, token: String, machineID: String, scope: String
+    ) {
         let response = try await invoke(pairing.requestPairing, request: .with {
             $0.code = code
             $0.name = name
         })
-        guard !response.token.isEmpty else { throw APIError.invalidResponse("Missing pairing token") }
-        return response.token
+        return (response.deviceID, response.token, response.machineID, response.scope)
     }
 
     private func invoke<Input: Message, Output: Message>(

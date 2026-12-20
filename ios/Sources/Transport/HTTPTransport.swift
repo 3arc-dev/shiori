@@ -78,7 +78,7 @@ public final class HTTPTransport: RPCTransport {
     public init(device: PairedDevice) throws {
         try device.validate()
         self.device = device
-        let session = Self.makeSession(origin: device.origin, pin: device.pin)
+        let session = Self.makeSession(origin: device.origin, pin: device.pin, machineID: device.machineID)
         self.session = session
         api = ConnectAPI(http: PinnedHTTPClient(session: session, origin: device.origin),
                          origin: device.origin.absoluteString, token: device.token)
@@ -86,27 +86,29 @@ public final class HTTPTransport: RPCTransport {
 
     deinit { session.invalidateAndCancel() }
 
-    private static func makeSession(origin: URL, pin: String) -> URLSession {
+    private static func makeSession(origin: URL, pin: String, machineID: String? = nil, pairing: Bool = false) -> URLSession {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.tlsMinimumSupportedProtocolVersion = .TLSv13
+        if let machineID { configuration.httpAdditionalHeaders = ["Shiori-Machine-Id": machineID] }
         configuration.urlCache = nil
         configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
         configuration.httpCookieStorage = nil
         configuration.urlCredentialStorage = nil
-        // The request timeout resets on each heartbeat. Keep the default long resource timeout.
-        configuration.timeoutIntervalForRequest = 40
+        // Bound the entire approval wait without limiting long-lived watch streams.
+        configuration.timeoutIntervalForRequest = pairing ? 300 : 40
+        if pairing { configuration.timeoutIntervalForResource = 300 }
         return URLSession(configuration: configuration, delegate: PinnedSessionDelegate(origin: origin, pin: pin), delegateQueue: nil)
     }
 
     public static func pair(_ offer: PairingOffer, name: String) async throws -> PairedDevice {
-        let session = makeSession(origin: offer.origin, pin: offer.pin)
+        guard validDeviceName(name) else { throw PairingError.invalidName }
+        let session = makeSession(origin: offer.origin, pin: offer.pin, pairing: true)
         defer { session.invalidateAndCancel() }
         let api = ConnectAPI(http: PinnedHTTPClient(session: session, origin: offer.origin),
                              origin: offer.origin.absoluteString)
-        let token = try await translatingAuthorization { try await api.pair(code: offer.code, name: name) }
-        let device = PairedDevice(origin: offer.origin, pin: offer.pin, token: token)
-        try device.validate()
-        return device
+        let response = try await translatingAuthorization { try await api.pair(code: offer.code, name: name) }
+        return try PairedDevice(origin: offer.origin, pin: offer.pin, deviceID: response.deviceID,
+                                token: response.token, machineID: response.machineID, scope: response.scope)
     }
 
     private static func translatingAuthorization<T>(_ operation: () async throws -> T) async throws -> T {

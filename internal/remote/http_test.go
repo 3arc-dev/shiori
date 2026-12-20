@@ -10,7 +10,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -23,11 +22,8 @@ import (
 
 func testGateway(t *testing.T, methods socketapi.Methods) (*Gateway, *httptest.Server, *Client) {
 	t.Helper()
-	devices, err := OpenDevices(filepath.Join(t.TempDir(), "devices.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	g := &Gateway{Devices: devices, Instance: "test", Methods: methods}
+	devices := testDevices(t, t.TempDir())
+	g := &Gateway{Devices: devices, Instance: "test", MachineID: devices.store.MachineID(), Methods: methods, Audit: devices.store.RemoteAudit()}
 	server := httptest.NewUnstartedServer(g)
 	server.TLS = &tls.Config{MinVersion: tls.VersionTLS13}
 	server.EnableHTTP2 = true
@@ -44,7 +40,7 @@ func testPair(t *testing.T, g *Gateway, c *Client) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	c.target, err = c.Pair(t.Context(), code, "Test")
+	c.target, err = approvePair(t, g.Devices, c, code)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -102,6 +98,7 @@ func TestHTTPSPairHealthAndLimits(t *testing.T) {
 	for range cap(results) {
 		go func() { paired, _ := c.Pair(t.Context(), code, "test"); results <- paired }()
 	}
+	approveNext(t, g.Devices, wire.Full)
 	successes := 0
 	var chosen Target
 	for range cap(results) {
@@ -115,7 +112,7 @@ func TestHTTPSPairHealthAndLimits(t *testing.T) {
 		t.Fatalf("accepted %d uses of a single code", successes)
 	}
 	request("GET", "/health", c.target.Token, "", 200)
-	saved, err := os.ReadFile(g.Devices.path)
+	saved, err := os.ReadFile(g.Devices.store.RemoteDevicesPath())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -123,20 +120,24 @@ func TestHTTPSPairHealthAndLimits(t *testing.T) {
 		t.Fatal("plaintext saved")
 	}
 	list := wire.ByName("remote.devices").Output.New().Interface()
-	if err := wire.Encode(g.Devices.List(), list); err != nil {
+	registered, err := g.Devices.List()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := wire.Encode(registered, list); err != nil {
 		t.Fatalf("device list: %v", err)
 	}
 	for _, attachments := range []any{nil, []any{}} {
 		wantFailure(t, c.RPC(t.Context(), "threads.enqueue", map[string]any{"attachments": attachments}, nil), "invalid_params")
 	}
-	if g.Devices.List()[0].LastSeenAt == nil {
+	if registered[0].LastSeenAt == nil {
 		t.Fatal("missing last seen")
 	}
 	if err := g.Devices.Revoke(c.target.DeviceID); err != nil {
 		t.Fatal(err)
 	}
 	request("GET", "/health", c.target.Token, "", 401)
-	code, _ = g.NewCode(time.Now().Add(-4 * time.Minute))
+	code, _ = g.NewCode(time.Now().Add(-6 * time.Minute))
 	_, err = c.Pair(t.Context(), code, "expired")
 	wantFailure(t, err, "unauthorized")
 	_, err = c.Pair(t.Context(), code, "throttled")
@@ -244,6 +245,101 @@ func TestRevocationDoesNotCancelAcceptedMutation(t *testing.T) {
 	close(finish)
 	wantFailure(t, rejected, "unauthorized")
 	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestScopesOnHTTPSAndDowngrade(t *testing.T) {
+	invoked := 0
+	op := func(ctx context.Context, _ json.RawMessage) (any, *socketapi.Error) {
+		if CallerID(ctx) == "" {
+			t.Error("missing caller")
+		}
+		invoked++
+		return struct{}{}, nil
+	}
+	g, _, c := testGateway(t, socketapi.Methods{"threads.stop": op, "threads.answerPermission": op, "threads.previewFile": op})
+	testPair(t, g, c)
+	machine := c.target.MachineID
+	c.target.MachineID = "different"
+	wantFailure(t, c.RPC(t.Context(), "threads.answerPermission", nil, nil), "unauthorized")
+	c.target.MachineID = machine
+	ctx, cancel, ok := g.Devices.WaitContext(t.Context(), c.target.Token)
+	if !ok {
+		t.Fatal("stream registration")
+	}
+	defer cancel()
+	if err := g.Devices.SetScope(c.target.DeviceID, wire.Execute); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-ctx.Done():
+	default:
+		t.Fatal("scope reduction did not cancel the stream")
+	}
+	wantFailure(t, c.RPC(t.Context(), "threads.answerPermission", nil, nil), "forbidden")
+	if err := c.RPC(t.Context(), "threads.stop", nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := g.Devices.SetScope(c.target.DeviceID, wire.ReadOnly); err != nil {
+		t.Fatal(err)
+	}
+	for _, method := range []string{"threads.stop", "threads.answerPermission", "threads.previewFile"} {
+		wantFailure(t, c.RPC(t.Context(), method, nil, nil), "forbidden")
+	}
+	if invoked != 1 {
+		t.Fatalf("called %d times", invoked)
+	}
+	data, err := os.ReadFile(g.Audit.Path)
+	if err != nil || !bytes.Contains(data, []byte(`"resultCode":"forbidden"`)) || bytes.Contains(data, []byte(c.target.Token)) {
+		t.Fatal("missing or unsafe denial audit")
+	}
+	if err := c.RPC(t.Context(), "devices.unregister", nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := g.Devices.Authenticate(c.target.Token); ok {
+		t.Fatal("self revoke failed")
+	}
+}
+
+func TestLegacyDeviceAndTargetAreDiscarded(t *testing.T) {
+	g, _, c := testGateway(t, nil)
+	testPair(t, g, c)
+	raw, err := g.Devices.store.ReadRemoteDevices()
+	if err != nil {
+		t.Fatal(err)
+	}
+	legacy, _ := json.Marshal([]map[string]string{{"id": raw[0].ID, "tokenHash": raw[0].TokenHash, "name": "old"}})
+	if err := os.WriteFile(g.Devices.store.RemoteDevicesPath(), legacy, 0600); err != nil {
+		t.Fatal(err)
+	}
+	d, err := OpenDevices(g.Devices.store)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := d.Authenticate(c.target.Token); ok {
+		t.Fatal("legacy token accepted")
+	}
+	root := d.store.Root()
+	target := c.target
+	target.URL = "https://example.org:4242"
+	target.Pin = target.DeviceID
+	if err := SaveTarget(root, target); err != nil {
+		t.Fatal(err)
+	}
+	path, _ := targetPath(root, target.Name)
+	data, _ := json.Marshal(map[string]string{"name": target.Name, "url": target.URL, "pin": target.Pin, "token": target.Token, "deviceId": target.DeviceID})
+	if err := os.WriteFile(path, data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	targets, err := ListTargets(root)
+	if err != nil || len(targets) != 0 {
+		t.Fatal("legacy outbound pairing retained", err)
+	}
+	if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("old credential still on disk")
+	}
+	if err := SaveTarget(root, target); err != nil {
 		t.Fatal(err)
 	}
 }

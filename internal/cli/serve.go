@@ -18,6 +18,7 @@ import (
 	"github.com/3arc-dev/shiori/internal/domain"
 	"github.com/3arc-dev/shiori/internal/notify"
 	"github.com/3arc-dev/shiori/internal/provider"
+	"github.com/3arc-dev/shiori/internal/remote"
 	"github.com/3arc-dev/shiori/internal/socketapi"
 	"github.com/3arc-dev/shiori/internal/state"
 	"github.com/3arc-dev/shiori/internal/wire"
@@ -717,7 +718,7 @@ type socketDraft struct {
 }
 
 func (c *commandLine) draftMethod(ui *app.UI, existing bool, remoteOnly ...bool) socketapi.Handler {
-	return handle(func(_ context.Context, p draftParams) (any, error) {
+	return handle(func(ctx context.Context, p draftParams) (any, error) {
 		if p.Draft == nil || !domain.ValidProvider(p.Draft.Provider) || (existing && !domain.ValidID(p.ID)) || (!existing && p.ID != "") {
 			return nil, domain.Invalid("Invalid draft")
 		}
@@ -737,18 +738,19 @@ func (c *commandLine) draftMethod(ui *app.UI, existing bool, remoteOnly ...bool)
 		var forgetIdle bool
 		err := c.store.Update(func(tx *state.Tx) error {
 			input := baseInput
-			var prevProvider string
-			if existing && p.ExpectedDraftGeneration != nil {
-				current, err := tx.DraftGeneration(p.ID)
-				if err != nil {
-					return err
-				}
-				if current != *p.ExpectedDraftGeneration {
-					return domain.ErrConflict
-				}
+			isRemote := len(remoteOnly) > 0 && remoteOnly[0]
+			deviceID := remote.CallerID(ctx)
+			if isRemote && deviceID == "" {
+				return state.ErrRemoteForbidden
 			}
+			var prevProvider string
 			if existing {
 				if prev, getErr := tx.Get(p.ID, nil); getErr == nil {
+					if isRemote {
+						if err := tx.ValidateRemoteAccess(prev, deviceID, domain.RemoteExecute); err != nil {
+							return err
+						}
+					}
 					prevProvider = prev.Provider
 					if p.PreserveAttachments && prev.Draft != nil && len(prev.Draft.Attachments) > 0 {
 						merged := make([]domain.Attachment, 0, len(prev.Draft.Attachments)+len(input.Draft.Attachments))
@@ -756,8 +758,17 @@ func (c *commandLine) draftMethod(ui *app.UI, existing bool, remoteOnly ...bool)
 						merged = append(merged, input.Draft.Attachments...)
 						input.Draft.Attachments = merged
 					}
-				} else if p.PreserveAttachments {
+				} else if isRemote || p.PreserveAttachments {
 					return getErr
+				}
+			}
+			if existing && p.ExpectedDraftGeneration != nil {
+				current, err := tx.DraftGeneration(p.ID)
+				if err != nil {
+					return err
+				}
+				if current != *p.ExpectedDraftGeneration {
+					return domain.ErrConflict
 				}
 			}
 			if p.ProjectID != "" {
@@ -768,7 +779,7 @@ func (c *commandLine) draftMethod(ui *app.UI, existing bool, remoteOnly ...bool)
 				if err != nil {
 					return err
 				}
-				if len(remoteOnly) > 0 && remoteOnly[0] {
+				if isRemote {
 					found := false
 					for _, project := range projects {
 						if project.ID == p.ProjectID {
@@ -787,6 +798,14 @@ func (c *commandLine) draftMethod(ui *app.UI, existing bool, remoteOnly ...bool)
 				input.Cwd, input.RepoKey = project.Cwd, project.RepoKey
 				if project.AdditionalDirs != nil {
 					input.AdditionalDirs = *project.AdditionalDirs
+				}
+			}
+			if isRemote && !existing {
+				if input.Cwd == "" {
+					return state.ErrRemoteForbidden
+				}
+				if err := tx.ValidateRemoteAccess(domain.Thread{Cwd: input.Cwd, AdditionalDirs: input.AdditionalDirs}, deviceID, domain.RemoteExecute); err != nil {
+					return err
 				}
 			}
 			t, generation, err := tx.SaveUIDraft(input, time.Now())
@@ -1012,7 +1031,7 @@ func (c *commandLine) uiMethods(ui *app.UI, warn func(error)) socketapi.Methods 
 		if !domain.ValidID(p.TurnID) || p.RequestID == "" || len(p.RequestID) > 256 || p.OptionID == "" {
 			return nil, domain.Invalid("Invalid permission option")
 		}
-		return mutationResult{ID: p.ID}, ui.Answer(ctx, p.ID, p.TurnID, p.RequestID, p.OptionID)
+		return mutationResult{ID: p.ID}, ui.AnswerFrom(ctx, p.ID, p.TurnID, p.RequestID, p.OptionID, remote.CallerID(ctx))
 	})
 	threadMutation := func(name string, forget bool, op func(*state.Tx, threadParams) error) {
 		methods[name] = handle(func(_ context.Context, p threadParams) (any, error) {
@@ -1045,13 +1064,24 @@ func (c *commandLine) uiMethods(ui *app.UI, warn func(error)) socketapi.Methods 
 	threadMutation("threads.setTitle", false, func(tx *state.Tx, p threadParams) error {
 		return tx.SetTitle(p.ID, p.Title, time.Now())
 	})
-	methods["threads.archive"] = handle(func(_ context.Context, p struct {
+	methods["threads.archive"] = handle(func(ctx context.Context, p struct {
 		ID string `json:"id"`
 	}) (any, error) {
 		if !domain.ValidID(p.ID) {
 			return nil, domain.Invalid("Invalid session ID")
 		}
-		err := c.store.Update(func(tx *state.Tx) error { return tx.SetArchive(p.ID, true, time.Now()) })
+		err := c.store.Update(func(tx *state.Tx) error {
+			if deviceID := remote.CallerID(ctx); deviceID != "" {
+				t, err := tx.Get(p.ID, nil)
+				if err != nil {
+					return err
+				}
+				if err = tx.ValidateRemoteAccess(t, deviceID, domain.RemoteExecute); err != nil {
+					return err
+				}
+			}
+			return tx.SetArchive(p.ID, true, time.Now())
+		})
 		if err == nil {
 			ui.ForgetIdle(p.ID)
 		}
@@ -1285,21 +1315,24 @@ func (c *commandLine) uiMethods(ui *app.UI, warn func(error)) socketapi.Methods 
 
 // addRemoteProjectMethods is installed only on the daemon UI socket.
 func (c *commandLine) addRemoteProjectMethods(methods socketapi.Methods) {
-	methods["remoteProjects.get"] = handle(func(_ context.Context, _ struct{}) (any, error) {
-		return state.RemoteProjectInherit(c.store.Root())
-	})
-	methods["remoteProjects.set"] = handle(func(_ context.Context, p struct {
-		ProjectID string `json:"projectId"`
-		Allow     *bool  `json:"allow"`
-	}) (any, error) {
-		if !domain.ValidID(p.ProjectID) || p.Allow == nil {
-			return nil, domain.Invalid("Project ID and permission settings are required")
-		}
-		if err := c.store.SetRemoteProjectInherit(p.ProjectID, *p.Allow); err != nil {
-			return nil, err
-		}
-		return struct{}{}, nil
-	})
+	for name, policy := range map[string]struct {
+		get func(string) (map[string]bool, error)
+		set func(string, bool) error
+	}{
+		"remoteProjects":    {state.RemoteProjectInherit, c.store.SetRemoteProjectInherit},
+		"executionProjects": {state.RemoteProjectExecution, c.store.SetRemoteProjectExecution},
+	} {
+		methods[name+".get"] = handle(func(_ context.Context, _ struct{}) (any, error) { return policy.get(c.store.Root()) })
+		methods[name+".set"] = handle(func(_ context.Context, p struct {
+			ProjectID string `json:"projectId"`
+			Allow     *bool  `json:"allow"`
+		}) (any, error) {
+			if !domain.ValidID(p.ProjectID) || p.Allow == nil {
+				return nil, domain.Invalid("Project ID and permission settings are required")
+			}
+			return struct{}{}, policy.set(p.ProjectID, *p.Allow)
+		})
+	}
 	methods["mobileNotifications.get"] = handle(func(_ context.Context, _ struct{}) (any, error) {
 		return readMobileNotificationsConfig(c.store.Root())
 	})

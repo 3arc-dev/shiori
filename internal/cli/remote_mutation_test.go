@@ -10,7 +10,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"connectrpc.com/connect/v2"
 	"connectrpc.com/connect/v2/connecthttp"
@@ -31,6 +30,14 @@ func TestRemoteMutationHTTPBoundaries(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	configPath := filepath.Join(root, "local", "config.json")
+	initial := `{"other":{"keep":42},"remoteProjects":{"` + project.ID + `":{"otherSetting":"keep"},"other-project":{"remoteAllowInherit":true}}}`
+	if err := os.WriteFile(configPath, []byte(initial), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SetRemoteProjectExecution(project.ID, true); err != nil {
+		t.Fatal(err)
+	}
 	ui, err := app.NewUI(context.Background(), store, func(error) {})
 	if err != nil {
 		t.Fatal(err)
@@ -43,20 +50,13 @@ func TestRemoteMutationHTTPBoundaries(t *testing.T) {
 		t.Fatal("local remoteProjects.set is missing")
 	}
 	methods := c.remoteMutationMethods(ui, c.uiMethods(ui, func(error) {}))
-	devices, err := remote.OpenDevices(filepath.Join(root, "local/devices.json"))
+	devices, err := remote.OpenDevices(store)
 	if err != nil {
 		t.Fatal(err)
 	}
-	code, err := devices.PairCode(time.Now())
-	if err != nil {
-		t.Fatal(err)
-	}
-	device, token, err := devices.Exchange(code, "dummy", time.Now())
-	if err != nil {
-		t.Fatal(err)
-	}
+	device, token := pairTestDevice(t, devices)
 	auditPath := filepath.Join(root, "events/remote-audit.jsonl")
-	gateway := &remote.Gateway{Devices: devices, Methods: methods, Audit: &remote.Audit{Path: auditPath}}
+	gateway := &remote.Gateway{MachineID: store.MachineID(), Devices: devices, Methods: methods, Audit: &remote.Audit{Path: auditPath}}
 	call := gatewayCall(t, gateway)
 	check := func(method string, params any, expected string) json.RawMessage {
 		t.Helper()
@@ -135,11 +135,6 @@ func TestRemoteMutationHTTPBoundaries(t *testing.T) {
 	check("threads.send", map[string]any{"id": result.ID, "draftGeneration": result.DraftGeneration}, "forbidden")
 	check("remoteProjects.set", map[string]any{"projectId": project.ID, "allow": true}, "unimplemented")
 	check("remoteProjects.get", map[string]any{}, "unimplemented")
-	configPath := filepath.Join(root, "local", "config.json")
-	initial := `{"other":{"keep":42},"remoteProjects":{"` + project.ID + `":{"otherSetting":"keep"},"other-project":{"remoteAllowInherit":true}}}`
-	if err := os.WriteFile(configPath, []byte(initial), 0600); err != nil {
-		t.Fatal(err)
-	}
 	setLocal := func(id string, allow bool) *socketapi.Error {
 		raw, _ := json.Marshal(map[string]any{"projectId": id, "allow": allow})
 		_, rpcErr := localMethods["remoteProjects.set"](context.Background(), raw)
@@ -177,6 +172,10 @@ func TestRemoteMutationHTTPBoundaries(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	check("threads.createDraft", map[string]any{"projectId": otherProject.ID, "draft": draft}, "forbidden")
+	if err := store.SetRemoteProjectExecution(otherProject.ID, true); err != nil {
+		t.Fatal(err)
+	}
 	otherDraft := check("threads.createDraft", map[string]any{"projectId": otherProject.ID, "draft": draft}, "")
 	var other mutationResult
 	if err := json.Unmarshal(otherDraft, &other); err != nil {
@@ -198,6 +197,17 @@ func TestRemoteMutationHTTPBoundaries(t *testing.T) {
 		t.Fatalf("send result: %s (%v)", startedAllowed, err)
 	}
 	check("threads.send", map[string]any{"id": allowed.ID, "draftGeneration": allowed.DraftGeneration}, "conflict")
+	if err := store.SetRemoteProjectExecution(project.ID, false); err != nil {
+		t.Fatal(err)
+	}
+	check("threads.stop", map[string]any{"id": allowed.ID, "turnId": allowed.TurnID}, "forbidden")
+	check("threads.archive", map[string]any{"id": allowed.ID}, "forbidden")
+	check("threads.answerPermission", map[string]any{"id": allowed.ID, "turnId": allowed.TurnID, "requestId": "abc", "optionId": "approve"}, "forbidden")
+	check("threads.enqueue", map[string]any{"id": allowed.ID, "turnId": allowed.TurnID, "prompt": "unapproved"}, "forbidden")
+	check("threads.saveDraft", map[string]any{"id": result.ID, "draft": draft, "expectedDraftGeneration": next.DraftGeneration}, "forbidden")
+	if err := store.SetRemoteProjectExecution(project.ID, true); err != nil {
+		t.Fatal(err)
+	}
 	check("threads.enqueue", map[string]any{"id": allowed.ID, "prompt": "next"}, "invalid_params")
 	check("threads.enqueue", map[string]any{"id": allowed.ID, "turnId": result.ID, "prompt": "next"}, "conflict")
 	if err := store.Update(func(tx *state.Tx) error { return tx.SetPermissionMode(result.ID, "sandbox_workspace_write") }); err != nil {
@@ -258,7 +268,7 @@ func TestRemoteMutationHTTPBoundaries(t *testing.T) {
 		}
 		for key := range record {
 			switch key {
-			case "at", "deviceId", "method", "threadId", "turnId", "resultCode":
+			case "at", "deviceId", "method", "threadId", "turnId", "resultCode", "scope":
 			default:
 				t.Fatalf("audit field %s", key)
 			}

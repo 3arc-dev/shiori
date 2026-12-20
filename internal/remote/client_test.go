@@ -20,12 +20,9 @@ import (
 
 func TestClientGateway(t *testing.T) {
 	root := t.TempDir()
-	devices, err := OpenDevices(filepath.Join(root, "devices"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	devices := testDevices(t, root)
 	var sends atomic.Int32
-	gateway := &Gateway{Devices: devices, Methods: socketapi.Methods{"projects.list": func(context.Context, json.RawMessage) (any, *socketapi.Error) {
+	gateway := &Gateway{MachineID: devices.store.MachineID(), Devices: devices, Methods: socketapi.Methods{"projects.list": func(context.Context, json.RawMessage) (any, *socketapi.Error) {
 		return []map[string]string{{"name": "project"}}, nil
 	}, "threads.send": func(context.Context, json.RawMessage) (any, *socketapi.Error) { sends.Add(1); return struct{}{}, nil }}}
 	bundle, err := remotetls.EnsureBundle(remotetls.Options{Dir: filepath.Join(root, "tls"), IPs: []netip.Addr{netip.MustParseAddr("127.0.0.1")}})
@@ -57,7 +54,7 @@ func TestClientGateway(t *testing.T) {
 	if _, err = NewClient(wrong).Pair(context.Background(), code, "test"); err == nil || !strings.Contains(err.Error(), "pin mismatch") {
 		t.Fatalf("pin mismatch: %v", err)
 	}
-	target, err := NewClient(offer).Pair(context.Background(), code, "test")
+	target, err := approvePair(t, devices, NewClient(offer), code)
 	if err != nil {
 		t.Fatal(err)
 	}

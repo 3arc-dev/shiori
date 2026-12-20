@@ -1292,7 +1292,7 @@ func (t *codexTurn) steer(req steerRequest) (error, bool) {
 			if err != nil {
 				return err
 			}
-			return tx.ValidateRemoteExecution(thread)
+			return tx.ValidateQueuedRemote(thread, msg, "queue.steer")
 		})
 		if err != nil {
 			return err, false

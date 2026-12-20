@@ -77,6 +77,7 @@ final class AppStore: ObservableObject {
     @Published var status: CoreStatus?
     @Published var message: String?
     @Published var busy = false
+    @Published private(set) var waitingForApproval = false
     @Published var models = ModelCatalog.empty
     @Published var modelLoadError: String?
     // Read-only minimum sanitized judge status. Never carries credentials,
@@ -170,12 +171,32 @@ final class AppStore: ObservableObject {
         busy = true; defer { busy = false }
         do {
             let offer = try PairingOffer(uri: uri.trimmingCharacters(in: .whitespacesAndNewlines))
+            waitingForApproval = true
+            defer { waitingForApproval = false }
             let device = try await HTTPTransport.pair(offer, name: UIDevice.current.name)
-            try DeviceKeychain.save(device)
-            try configure(device)
+            do {
+                try DeviceKeychain.save(device)
+                try configure(device)
+            } catch {
+                return japanese
+                    ? "接続情報を保存できませんでした。接続先で端末 \(device.deviceID) を失効してから再登録してください。"
+                    : "Could not save the pairing. Revoke device \(device.deviceID) on the receiving computer before pairing again."
+            }
             start()
             return nil
-        } catch { return japanese ? "ペアリングできませんでした。\(error.localizedDescription)" : "Could not pair: \(error.localizedDescription)" }
+        } catch PairingError.invalidName {
+            return japanese ? "端末名を制御文字や前後の空白を含まない128バイト以内の名前に変更してください。" : "Use a device name of up to 128 bytes without control characters or surrounding spaces."
+        } catch PairingError.invalidOffer {
+            return language == .japanese ? "ペアリング用 URI が無効です。接続先で QR コードを再発行してください。" : "Invalid pairing URI. Scan the QR code or paste the full URI from the receiving computer."
+        } catch PairingError.invalidResponse {
+            return language == .japanese ? "ペアリング応答が無効です。接続先の Shiori を更新して再登録してください。" : "Invalid pairing response. Update Shiori on the receiving computer and pair again."
+        } catch HTTPTransportError.unauthorized {
+            return language == .japanese ? "承認が拒否されたか、コードが失効しました。接続先で再発行してください。" : "Pairing was denied or the code expired. Request a new code on the receiving computer."
+        } catch APIError.rpc("denied", _), APIError.rpc("permission_denied", _), APIError.rpc("forbidden", _) {
+            return language == .japanese ? "接続先がペアリングを拒否しました。新しいコードでやり直してください。" : "The receiving computer declined pairing. Request a new code to try again."
+        } catch {
+            return language == .japanese ? "ペアリング結果を確認できません。接続先で端末一覧を確認し、登録済みなら失効してから再登録してください。" : "Pairing could not be confirmed. Check the device list on the receiving computer and revoke this request if it was approved before trying again."
+        }
     }
 
     func unpair() async -> String? {
@@ -263,6 +284,8 @@ final class AppStore: ObservableObject {
         let sequence = snapshotSequence
         do {
             let newStatus = try await client.fetchStatus()
+            guard self.client === client else { return false }
+            if let device, newStatus.machineId != device.machineID { throw HTTPTransportError.unauthorized }
             let newThreads = try await client.listThreads()
             let newProjects = try await client.listProjects()
             try Task.checkCancellation()
