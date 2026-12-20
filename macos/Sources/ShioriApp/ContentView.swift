@@ -2746,6 +2746,9 @@ private struct PromptComposer: View {
                     .shioriFont(.caption)
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, alignment: .trailing)
+            } else if !isInitialDraft {
+                // Keep the conversation viewport stable when sending clears the draft.
+                Text(" ").shioriFont(.caption).hidden()
             }
         }
     }
