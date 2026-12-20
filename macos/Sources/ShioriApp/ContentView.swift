@@ -228,6 +228,7 @@ struct ContentView: View {
     @State private var previewPaneWidth: CGFloat?
     @State private var isCompactForFilePreview = false
     @State private var editorControlsHeight: CGFloat?
+    @State private var showsModelOptions = false
     @State private var visibleEnd: ThreadReadPosition?
     @State private var scrollCoalescer = ScrollToBottomCoalescer()
 
@@ -2257,8 +2258,7 @@ struct ContentView: View {
         )
 
         let controls = VStack(alignment: .leading, spacing: 10) {
-            PermissionRequestsView(store: store)
-            permissionWarning(permissionMode)
+            PermissionRequestsView(store: store, showsHeading: false)
             if let queued = thread.queuedMessages, !queued.isEmpty {
                 QueuedMessagesView(thread: thread, messages: queued, store: store, compact: compact)
             }
@@ -2394,13 +2394,24 @@ struct ContentView: View {
             }
 
             HStack(alignment: .top, spacing: 10) {
-                if compact && !isInitialDraft {
-                    DisclosureGroup {
-                        settings
-                    } label: {
-                        Label(UIString.contentModel.text(language), systemImage: "slider.horizontal.3")
-                            .shioriFont(.callout)
+                if compact {
+                    VStack(alignment: .leading, spacing: 6) {
+                        if isInitialDraft { modelControls }
+                        if !isInitialDraft || !caps.availableEfforts.isEmpty || caps.supportsFast {
+                            DisclosureGroup(isExpanded: $showsModelOptions) {
+                                if isInitialDraft { tuningControls } else { settings }
+                            } label: {
+                                let model = caps.modelOptions.first { $0.id == store.draftModel }?.label
+                                    ?? (store.draftModel.isEmpty ? UIString.defaultValue.text(language) : store.draftModel)
+                                Label(isInitialDraft ? UIString.contentModel.text(language) :
+                                        "\(activeProvider.displayName) · \(model)", systemImage: "slider.horizontal.3")
+                                    .shioriFont(.callout)
+                                    .lineLimit(1)
+                                    .truncationMode(.middle)
+                            }
+                        }
                     }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 } else {
                     settings.frame(maxWidth: .infinity, alignment: .leading)
                 }
@@ -2425,7 +2436,7 @@ struct ContentView: View {
                     .help(error)
             }
 
-            if let lowQuota, lowQuota == 0 || store.editorQuotaTool != nil {
+            if let lowQuota, lowQuota > 0, store.editorQuotaTool != nil {
                 QuotaWarningLabel(remaining: lowQuota)
             }
 
@@ -2439,7 +2450,16 @@ struct ContentView: View {
             }
         }
 
-        return VStack(alignment: .leading, spacing: 10) {
+        return VStack(alignment: .leading, spacing: compact ? 6 : 10) {
+            let count = store.inlinePermissionRequests.count
+            if count > 0 {
+                Label("\(UIString.contentApprovalRequired.text(language)) (\(count))", systemImage: "hand.raised.fill")
+                    .shioriFont(.caption, weight: .semibold)
+                    .foregroundStyle(palette.map { $0.mark(9, on: $0[1]) } ?? .orange)
+                    .accessibilityAddTraits(.isHeader)
+            }
+            permissionWarning(permissionMode)
+            if lowQuota == 0 { QuotaWarningLabel(remaining: 0) }
             // Keep a single set of controls so expanding a queue row can start scrolling without losing its state.
             ScrollView {
                 controls
@@ -2447,10 +2467,11 @@ struct ContentView: View {
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { editorControlsHeight = $0 }
             }
             .frame(maxHeight: editorControlsHeight)
+            .onChange(of: thread.id) { showsModelOptions = false }
             .id(thread.id)
 
             PromptComposer(
-                store: store, thread: thread, language: language,
+                store: store, thread: thread, language: language, compact: compact,
                 activeProvider: activeProvider, lowQuota: lowQuota, permissionMode: permissionMode
             )
             .fixedSize(horizontal: false, vertical: true)
@@ -2487,10 +2508,12 @@ private struct PromptComposer: View {
     let store: AppStore
     let thread: ThreadItem
     let language: UILanguage
+    let compact: Bool
     let activeProvider: ProviderKind
     let lowQuota: Double?
     let permissionMode: PermissionMode
 
+    @State private var showsAttachments = false
     @State private var promptFocused = false
     @State private var promptCursorUTF16: Int = 0
     @State private var pendingPromptCursorUTF16: Int? = nil
@@ -2516,12 +2539,32 @@ private struct PromptComposer: View {
         return VStack(alignment: .leading, spacing: 10) {
             VStack(alignment: .leading, spacing: 0) {
                 if !store.draftAttachments.isEmpty {
-                    PromptAttachmentsView(attachments: store.draftAttachments) { index in
+                    let attachments = PromptAttachmentsView(attachments: store.draftAttachments) { index in
                         store.draftAttachments.remove(at: index)
                         store.scheduleDraftSave()
                     }
-                    .padding([.horizontal, .top], 8)
                     .disabled(!canType)
+                    Group {
+                        if compact {
+                            let count = store.draftAttachments.count
+                            Button {
+                                showsAttachments.toggle()
+                            } label: {
+                                Label(count == 1 ? UIString.oneAttachment.text(language) :
+                                      String(format: UIString.attachmentCount.text(language), Int64(count)),
+                                      systemImage: "paperclip")
+                                    .shioriFont(.caption)
+                            }
+                            .buttonStyle(.borderless)
+                            .popover(isPresented: $showsAttachments) {
+                                attachments.frame(width: 320).padding(12)
+                            }
+                            .onDisappear { showsAttachments = false }
+                        } else {
+                            attachments
+                        }
+                    }
+                    .padding([.horizontal, .top], 8)
                 }
                 ZStack(alignment: .topLeading) {
                     if displayedPrompt.isEmpty {
@@ -2587,7 +2630,7 @@ private struct PromptComposer: View {
                         onError: { store.alertMessage = $0 },
                         onSubmit: { sendPrompt(in: thread) }
                     )
-                    .frame(minHeight: 64, idealHeight: 76, maxHeight: 88)
+                    .frame(minHeight: 48, idealHeight: compact ? 56 : 76, maxHeight: 88)
                     .overlay {
                         KeyboardFocusRing(focused: promptFocused, surface: palette?[0] ?? .textBackgroundColor)
                     }
@@ -2673,6 +2716,7 @@ private struct PromptComposer: View {
                 }
                 .padding(8)
             }
+            .foregroundStyle(Color(nsColor: palette?.bodyText ?? .labelColor))
             .background(Color(nsColor: palette?[0] ?? .textBackgroundColor), in: RoundedRectangle(cornerRadius: 11))
             .overlay {
                 RoundedRectangle(cornerRadius: 11)
@@ -2937,7 +2981,10 @@ private struct QueuedMessagesView: View {
                 }
             }
         }
-        .padding(10)
+        .onChange(of: compact) {
+            if compact, expandedID != nil { showsMessages = true }
+        }
+        .padding(compact ? 6 : 10)
         .background(.quaternary.opacity(0.35), in: RoundedRectangle(cornerRadius: 9))
         .overlay {
             RoundedRectangle(cornerRadius: 9)
@@ -3068,14 +3115,17 @@ private struct PermissionRequestsView: View {
     @AppStorage(UILanguage.defaultsKey) private var languageRaw = UILanguage.system.rawValue
     private var language: UILanguage { UILanguage(rawValue: languageRaw) ?? .system }
     let store: AppStore
+    var showsHeading = true
 
     var body: some View {
         ForEach(store.inlinePermissionRequests) { request in
             VStack(alignment: .leading, spacing: 10) {
-                Label(UIString.contentApprovalRequired.text(language), systemImage: "hand.raised.fill")
-                    .shioriFont(.caption, weight: .semibold)
-                    .foregroundStyle(.orange)
-                    .accessibilityAddTraits(.isHeader)
+                if showsHeading {
+                    Label(UIString.contentApprovalRequired.text(language), systemImage: "hand.raised.fill")
+                        .shioriFont(.caption, weight: .semibold)
+                        .foregroundStyle(.orange)
+                        .accessibilityAddTraits(.isHeader)
+                }
                 Text(verbatim: language.approvalTitle(request.title))
                     .shioriFont(.callout, weight: .medium)
                     .textSelection(.enabled)

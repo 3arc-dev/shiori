@@ -104,7 +104,7 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
             store.modelCatalog.codex = [ModelOption(id: "gpt-5", label: "GPT-5", efforts: [.low, .high])]
             store.draftModel = "gpt-5"
             store.draftEffort = .high
-            if !waiting { store.draftAttachments = [PromptAttachment(text: String(repeating: "long text ", count: 150))] }
+            store.draftAttachments = [PromptAttachment(text: String(repeating: "long text ", count: 150))]
             let defaults = UserDefaults(suiteName: UUID().uuidString)!
             defaults.set(waiting ? 13 : 20, forKey: "fontSize")
             let driver = DisclosureTestDriver()
@@ -122,6 +122,7 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
             let controls = try XCTUnwrap(scrolls.first { $0.frame.width == editor.frame.width && $0 !== editor })
             XCTAssertEqual(driver.isExpanded("queue"), false)
             if waiting {
+                thread.permissionMode = .sandboxDangerFullAccess
                 thread.turns[0].events[1].title = String(repeating: "Run tests\n", count: 40)
                 store.selectedThread = thread
             } else {
@@ -157,6 +158,15 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
         XCTAssertTrue(driver.toggle("queued:q1"))
         pumpRunLoop()
         XCTAssertEqual(controls.documentView?.frame.height, initialHeight)
+        let textView = try XCTUnwrap(editor.documentView as? PasteTextView)
+        textView.setSelectedRange(NSRange(location: 2, length: 0))
+        XCTAssertTrue(driver.toggle("queued:q1"))
+        window.setContentSize(NSSize(width: 820, height: 560))
+        pumpRunLoop(seconds: 0.3)
+        XCTAssertEqual(driver.isExpanded("queue"), true)
+        XCTAssertEqual(driver.isExpanded("queued:q1"), true)
+        XCTAssertTrue(allDescendants(of: PasteTextView.self, in: hosting).first === textView)
+        XCTAssertEqual(textView.selectedRange().location, 2)
         XCTAssertEqual(store.selectedThread?.queuedMessages, thread.queuedMessages)
         XCTAssertEqual(store.draftPrompt, "Unsent")
     }
