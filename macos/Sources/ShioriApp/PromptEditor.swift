@@ -77,7 +77,7 @@ struct PromptEditor: NSViewRepresentable {
         coordinator.parent = self
         if editor.markdownFontSize != CGFloat(fontSize) || editor.palette != palette {
             editor.palette = palette
-            editor.insertionPointColor = palette?[5] ?? .textColor
+            editor.insertionPointColor = palette?.bodyText ?? .textColor
             editor.markdownFontSize = fontSize
             editor.refreshMarkdownStyle()
         }
@@ -264,7 +264,7 @@ final class PasteTextView: NSTextView {
         let source = storage.string
         lastStyledText = source
         let baseFont = NSFont.systemFont(ofSize: markdownFontSize)
-        let base: [NSAttributedString.Key: Any] = [.font: baseFont, .foregroundColor: palette?[5] ?? NSColor.textColor]
+        let base: [NSAttributedString.Key: Any] = [.font: baseFont, .foregroundColor: palette?.bodyText ?? NSColor.textColor]
         guard storage.length > 0 else {
             typingAttributes = base
             return

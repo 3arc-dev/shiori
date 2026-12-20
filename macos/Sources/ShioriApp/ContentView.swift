@@ -278,7 +278,7 @@ struct ContentView: View {
         }
         .environment(\.editorPalette, palette)
         .environment(\.colorScheme, palette?.appearance ?? systemAppearance)
-        .foregroundStyle(Color(nsColor: palette?[5] ?? .labelColor))
+        .foregroundStyle(Color(nsColor: palette?.bodyText ?? .labelColor))
         .accentColor(palette.map { Color(nsColor: $0[13]) })
         .frame(minWidth: 820, minHeight: 560)
         .background {
@@ -640,6 +640,7 @@ struct ContentView: View {
                 }
             }
         }
+        .foregroundStyle(Color(nsColor: palette?.chromeText ?? .labelColor))
         .background(Color(nsColor: palette?[1] ?? .windowBackgroundColor).ignoresSafeArea())
         .navigationSplitViewColumnWidth(min: 250, ideal: 290, max: 420)
         .toolbar {
@@ -1147,9 +1148,15 @@ struct ContentView: View {
             .padding(.vertical, 7)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(
-                isSelected ? Color.accentColor.opacity(0.18) : Color.clear,
+                isSelected ? (palette.map { Color(nsColor: $0.selection) } ?? Color.accentColor.opacity(0.18)) : Color.clear,
                 in: RoundedRectangle(cornerRadius: 7)
             )
+            .overlay(alignment: .leading) {
+                if isSelected, let palette, EditorPalette.contrast(palette.selection, palette[1]) < 3 {
+                    Capsule().fill(palette.mark(13, on: palette.selection))
+                        .frame(width: 3).padding(.vertical, 5).padding(.leading, 3)
+                }
+            }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -1813,6 +1820,7 @@ struct ContentView: View {
         .foregroundStyle(.secondary)
         .padding(.horizontal, 24)
         .padding(.vertical, 12)
+        .foregroundStyle(Color(nsColor: palette?.chromeText ?? .labelColor))
         .background(Color(nsColor: palette?[1] ?? .windowBackgroundColor))
     }
 
@@ -1873,10 +1881,9 @@ struct ContentView: View {
                                     .shioriFont(.caption2, weight: .semibold)
                             }
                         }
-                        .foregroundStyle(copiedShortId ? Color.accentColor : .secondary)
+                        .foregroundStyle(Color(nsColor: palette.map { $0.text(on: $0[1], secondary: !copiedShortId) } ?? .secondaryLabelColor))
                         .padding(.horizontal, 6)
                         .padding(.vertical, 2)
-                        .background(Color.secondary.opacity(0.12), in: Capsule())
                     }
                     .buttonStyle(.plain)
                     .fixedSize()
@@ -1892,7 +1899,7 @@ struct ContentView: View {
                     }
                     if thread.readOnly {
                         Image(systemName: "lock")
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(Color(nsColor: palette.map { $0.text(on: $0[1], secondary: true) } ?? .secondaryLabelColor))
                             .accessibilityLabel(UIString.readOnly.text(language))
                     }
                     if !thread.isArchived {
@@ -1923,7 +1930,7 @@ struct ContentView: View {
                     }
                 }
                 .shioriFont(.caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Color(nsColor: palette.map { $0.text(on: $0[1], secondary: true) } ?? .secondaryLabelColor))
             }
             .frame(maxWidth: .infinity, alignment: .leading)
 
@@ -1966,6 +1973,7 @@ struct ContentView: View {
         }
         .padding(.horizontal, 24)
         .padding(.vertical, 15)
+        .foregroundStyle(Color(nsColor: palette?.chromeText ?? .labelColor))
         .background(Color(nsColor: palette?[1] ?? .windowBackgroundColor))
     }
 
@@ -2453,6 +2461,7 @@ struct ContentView: View {
         .padding(.vertical, 12)
         .frame(maxWidth: 840)
         .frame(maxWidth: .infinity)
+        .foregroundStyle(Color(nsColor: palette?.chromeText ?? .labelColor))
         .background(Color(nsColor: palette?[1] ?? .windowBackgroundColor))
     }
 
@@ -3488,7 +3497,20 @@ private struct LocalizedRunningThreadBadge: View {
 }
 
 private extension SessionStatus {
-    func color(in scheme: ColorScheme) -> Color {
+    func color(in scheme: ColorScheme, palette: EditorPalette?, selected: Bool = false) -> Color {
+        if let palette {
+            let surface = selected ? palette.selection : palette[1]
+            switch self {
+            case .manualRecovery, .outcomeUnknown, .run(.waitingPermission), .run(.needsPermission):
+                return palette.mark(9, on: surface)
+            case .run(.error): return palette.mark(8, on: surface)
+            default: return palette.mark(4, on: surface)
+            }
+        }
+        return fallbackColor(in: scheme)
+    }
+
+    private func fallbackColor(in scheme: ColorScheme) -> Color {
         switch self {
         case .manualRecovery, .outcomeUnknown, .run(.waitingPermission), .run(.needsPermission):
             scheme == .dark ? .orange : Color(nsColor: .systemBrown)
@@ -3499,14 +3521,17 @@ private extension SessionStatus {
 }
 
 struct HiddenSessionBadges: View {
+    @Environment(\.editorPalette) private var palette
     @Environment(\.colorScheme) private var scheme
+    var selected = false
     let running: Int
     let waiting: Int
     let ended: Int
     let unread: Int
     let language: UILanguage
 
-    init(threads: [ThreadItem], isUnread: (ThreadItem) -> Bool, language: UILanguage) {
+    init(threads: [ThreadItem], isUnread: (ThreadItem) -> Bool, language: UILanguage, selected: Bool = false) {
+        self.selected = selected
         running = sidebarRunningCount(in: threads)
         waiting = sidebarWaitingPermissionCount(in: threads)
         ended = threads.filter { $0.status == .needsPermission }.count
@@ -3528,7 +3553,7 @@ struct HiddenSessionBadges: View {
             if ended > 0 { badge(.needsPermission, ended) }
             if unread > 0 {
                 HStack(spacing: 2) {
-                    Circle().fill(Color.accentColor).overlay(Circle().strokeBorder(.primary, lineWidth: 1)).frame(width: 7, height: 7)
+                    Circle().fill(palette.map { $0.mark(13, on: selected ? $0.selection : $0[1]) } ?? .accentColor).frame(width: 7, height: 7)
                     Text("\(unread)")
                 }
                 .accessibilityElement(children: .ignore)
@@ -3536,7 +3561,7 @@ struct HiddenSessionBadges: View {
                 .help(UIString.hasUnreadThreads.text(language))
             }
         }
-        .font(.caption.weight(.medium))
+        .shioriFont(.caption, weight: .medium)
         .monospacedDigit()
         .fixedSize()
     }
@@ -3545,7 +3570,7 @@ struct HiddenSessionBadges: View {
         let mark = SessionStatus.run(status)
         let text = "\(mark.label(language)) \(count)"
         return HStack(spacing: 2) {
-            Image(systemName: mark.symbol).foregroundStyle(mark.color(in: scheme))
+            Image(systemName: mark.symbol).foregroundStyle(mark.color(in: scheme, palette: palette, selected: selected))
             Text("\(count)")
         }
         .accessibilityElement(children: .ignore)
@@ -3555,6 +3580,7 @@ struct HiddenSessionBadges: View {
 }
 
 struct SidebarSessionLabel: View {
+    @Environment(\.editorPalette) private var palette
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage("fontSize") private var fontSize: Double = 13
@@ -3573,17 +3599,17 @@ struct SidebarSessionLabel: View {
         let titleSize = shioriFontPointSize(.callout, fontSize: fontSize)
         let state = status.label(language, error: thread.resolvedErrorKind)
         HStack(spacing: 5) {
-            Circle().fill(Color.accentColor).overlay(Circle().strokeBorder(.primary, lineWidth: 1)).frame(width: 7, height: 7)
+            Circle().fill(palette.map { $0.mark(13, on: selected ? $0.selection : $0[1]) } ?? .accentColor).frame(width: 7, height: 7)
                 .opacity(unread ? 1 : 0)
                 .accessibilityLabel(UIString.unread.text(language))
                 .accessibilityHidden(!unread)
             ZStack {
                 if status == .run(.running) && !reduceMotion {
-                    RunningSpinner(size: titleSize, lineWidth: 1.5, color: .secondary)
+                    RunningSpinner(size: titleSize, lineWidth: 1.5, color: status.color(in: scheme, palette: palette, selected: selected))
                 } else if status != .run(.idle) {
                     Image(systemName: status.symbol)
                         .font(.system(size: titleSize, weight: .medium))
-                        .foregroundStyle(status.color(in: scheme))
+                        .foregroundStyle(status.color(in: scheme, palette: palette, selected: selected))
                 }
             }
             .frame(width: ceil(titleSize * 1.5))
@@ -3599,7 +3625,7 @@ struct SidebarSessionLabel: View {
                 Text("\(childCount)")
                     .help(String(format: UIString.childThreadCount.text(language), Int64(childCount)))
                 if !hidden.isEmpty {
-                    HiddenSessionBadges(threads: hidden, isUnread: isUnread, language: language)
+                    HiddenSessionBadges(threads: hidden, isUnread: isUnread, language: language, selected: selected)
                 }
             }
             ViewThatFits(in: .horizontal) {
@@ -3624,8 +3650,9 @@ struct SidebarSessionLabel: View {
                 sessionID
                 Color.clear.frame(width: 0, height: 0)
             }
-            .foregroundStyle(.secondary)
+            .foregroundStyle(Color(nsColor: palette.map { $0.text(on: selected ? $0.selection : $0[1], secondary: true) } ?? .secondaryLabelColor))
         }
+        .foregroundStyle(Color(nsColor: palette.map { $0.text(on: selected ? $0.selection : $0[1]) } ?? .labelColor))
         .shioriFont(.caption2)
         .lineLimit(1)
         .frame(height: ceil(titleSize * 1.5))
@@ -3638,32 +3665,36 @@ struct SidebarSessionLabel: View {
     @ViewBuilder private func trailing(_ status: SessionStatus, _ state: String) -> some View {
         switch status {
         case .run(.waitingPermission), .run(.needsPermission):
-            Text(state).foregroundStyle(.primary)
+            Text(state).foregroundStyle(Color(nsColor: palette.map { $0.text(on: selected ? $0.selection : $0[1]) } ?? .labelColor))
         case .run(.running): EmptyView()
         default: Text(time).monospacedDigit()
         }
     }
 }
 
-private struct LocalizedStatusBadge: View {
+struct LocalizedStatusBadge: View {
+    @Environment(\.editorPalette) private var palette
+    @Environment(\.colorScheme) private var scheme
     @AppStorage(UILanguage.defaultsKey) private var languageRaw = UILanguage.system.rawValue
     let status: SessionStatus
     var error: ErrorKind?
 
     var body: some View {
         let language = UILanguage(rawValue: languageRaw) ?? .system
-        let tint: Color = switch status {
-        case .run(.waitingPermission), .run(.needsPermission), .manualRecovery, .outcomeUnknown: .orange
-        case .run(.running): .accentColor
-        case .run(.error): .red
-        default: .secondary
+        let running = status == .run(.running)
+        let fill = palette.map { Color(nsColor: $0[running ? 13 : 1]) } ?? (running ? .accentColor : Color(nsColor: .windowBackgroundColor))
+        let text = palette.map { Color(nsColor: running ? $0.runningText : $0.chromeText) } ?? (running ? .white : .primary)
+        Label {
+            Text(status.label(language, error: error))
+        } icon: {
+            Image(systemName: status.symbol)
+                .foregroundStyle(running ? text : status.color(in: scheme, palette: palette))
         }
-        Label(status.label(language, error: error), systemImage: status.symbol)
-            .shioriFont(.caption2, weight: .medium)
-            .padding(.horizontal, 7)
-            .padding(.vertical, 3)
-            .background(tint.opacity(0.14), in: Capsule())
-            .foregroundStyle(.primary)
+        .shioriFont(.caption2, weight: .medium)
+        .padding(.horizontal, 7)
+        .padding(.vertical, 3)
+        .background(fill, in: Capsule())
+        .foregroundStyle(text)
     }
 }
 

@@ -166,6 +166,12 @@ struct PaletteSettings: View {
                 }.pickerStyle(.segmented)
             }
             Text(draft.theme(selection)?.name ?? selection).lineLimit(1)
+            if let theme = draft.theme(selection), let colors = EditorPalette(theme.value),
+               EditorPalette.contrast(colors[5], colors[0]) < 4.5 {
+                Label(language.resolved() == .japanese ? "コントラストが低いため本文の色を調整しました" :
+                      "Low contrast. Body text adjusted for readability.", systemImage: "exclamationmark.triangle")
+                    .shioriFont(.caption)
+            }
             HStack {
                 TextField(UIString.themeSearch.text(language), text: $search)
                 Picker(UIString.themeAppearance.text(language), selection: $variant) {
@@ -262,6 +268,13 @@ struct KeyboardFocusRing: View {
     }
 
     static func stroke(_ palette: EditorPalette?, against surface: NSColor) -> NSColor {
+        EditorPalette.symbol(palette?[13] ?? .controlAccentColor, on: surface,
+                             fallback: palette?[5] ?? .labelColor)
+    }
+}
+
+extension EditorPalette {
+    static func contrast(_ a: NSColor, _ b: NSColor) -> CGFloat {
         func luminance(_ color: NSColor) -> CGFloat {
             let rgb = color.usingColorSpace(.sRGB) ?? .black
             func linear(_ c: CGFloat) -> CGFloat {
@@ -270,13 +283,36 @@ struct KeyboardFocusRing: View {
             return 0.2126 * linear(rgb.redComponent) + 0.7152 * linear(rgb.greenComponent)
                 + 0.0722 * linear(rgb.blueComponent)
         }
-        let background = luminance(surface)
-        for color in [palette?[13] ?? .controlAccentColor, palette?[5] ?? .labelColor] {
-            let value = luminance(color)
-            if (max(value, background) + 0.05) / (min(value, background) + 0.05) >= 3 {
-                return color
-            }
-        }
-        return background > 0.18 ? .black : .white
+        let x = luminance(a), y = luminance(b)
+        return (max(x, y) + 0.05) / (min(x, y) + 0.05)
+    }
+
+    static func readable(_ proposed: NSColor, on surface: NSColor) -> NSColor {
+        if contrast(proposed, surface) >= 4.5 { return proposed }
+        return contrast(.black, surface) > contrast(.white, surface) ? .black : .white
+    }
+
+    static func symbol(_ proposed: NSColor, on surface: NSColor, fallback: NSColor) -> NSColor {
+        contrast(proposed, surface) >= 3 ? proposed : readable(fallback, on: surface)
+    }
+
+    var selection: NSColor {
+        let chrome = self[1], accent = self[13]
+        return NSColor(srgbRed: chrome.redComponent * 0.82 + accent.redComponent * 0.18,
+                       green: chrome.greenComponent * 0.82 + accent.greenComponent * 0.18,
+                       blue: chrome.blueComponent * 0.82 + accent.blueComponent * 0.18, alpha: 1)
+    }
+
+    func text(on surface: NSColor, secondary: Bool = false) -> NSColor {
+        if secondary, Self.contrast(self[4], surface) >= 4.5 { return self[4] }
+        return Self.readable(self[5], on: surface)
+    }
+
+    var bodyText: NSColor { text(on: self[0]) }
+    var chromeText: NSColor { text(on: self[1]) }
+    var runningText: NSColor { Self.readable(self[0], on: self[13]) }
+
+    func mark(_ index: Int, on surface: NSColor) -> Color {
+        Color(nsColor: Self.symbol(self[index], on: surface, fallback: self[5]))
     }
 }

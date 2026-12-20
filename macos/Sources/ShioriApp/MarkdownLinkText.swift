@@ -107,7 +107,7 @@ func markdownAttributedText(
 ) -> NSAttributedString {
     let result = NSMutableAttributedString()
     let bodyFont = NSFont.systemFont(ofSize: shioriFontPointSize(isSecondary ? .callout : .body, fontSize: fontSize))
-    let baseTextColor: NSColor = palette?[isSecondary ? 4 : 5] ?? (isSecondary ? .secondaryLabelColor : .labelColor)
+    let baseTextColor: NSColor = palette.map { $0.text(on: $0[0], secondary: isSecondary) } ?? (isSecondary ? .secondaryLabelColor : .labelColor)
     let mutedColor: NSColor = isSecondary ? .tertiaryLabelColor : .secondaryLabelColor
     for (index, paragraph) in paragraphs.enumerated() {
         let style = NSMutableParagraphStyle()

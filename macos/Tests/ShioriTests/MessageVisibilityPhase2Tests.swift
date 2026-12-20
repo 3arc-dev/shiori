@@ -21,6 +21,20 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
         XCTAssertEqual(draft.theme("dayfox")?.variant, "light")
         let yaml = (0..<16).map { String(format: "base%02X: %06x", $0, $0) }.joined(separator: "\n")
         let imported = try XCTUnwrap(ColorTheme(name: "Custom", yaml: yaml))
+        for theme in catalog + [imported] {
+            let palette = try XCTUnwrap(EditorPalette(theme.value))
+            XCTAssertGreaterThanOrEqual(EditorPalette.contrast(palette.runningText, palette[13]), 4.5, theme.id)
+            for surface in [palette[0], palette[1], palette.selection] {
+                for secondary in [false, true] {
+                    XCTAssertGreaterThanOrEqual(EditorPalette.contrast(palette.text(on: surface, secondary: secondary), surface), 4.5, theme.id)
+                }
+                for index in [4, 8, 9, 13] {
+                    let mark = EditorPalette.symbol(palette[index], on: surface, fallback: palette[5])
+                    XCTAssertGreaterThanOrEqual(EditorPalette.contrast(mark, surface), 3, theme.id)
+                }
+                XCTAssertGreaterThanOrEqual(EditorPalette.contrast(KeyboardFocusRing.stroke(palette, against: surface), surface), 3, theme.id)
+            }
+        }
         draft.imports.append(imported)
         draft.favorites.insert(imported.id)
         draft.select(imported.id, for: .dark)
