@@ -1130,23 +1130,28 @@ struct ContentView: View {
                     if isUnread {
                         sidebarUnreadIndicator(UIString.unread.text(language))
                     }
-                    if isRunning {
-                        RunningSpinner(size: 12, lineWidth: 2, color: .accentColor)
-                            .accessibilityHidden(true)
-                    } else if thread.needsManualCrashResume {
-                        Image(systemName: "arrow.clockwise.circle.fill")
-                            .shioriFont(.caption)
-                            .foregroundStyle(.orange)
-                            .accessibilityLabel(UIString.waitingManualResume.text(language))
-                            .help(thread.crashRecovery?.error ?? UIString.interruptedShutdown.text(language))
-                    } else if thread.status == .error {
-                        Image(systemName: "exclamationmark.circle.fill")
-                            .shioriFont(.caption)
-                            .foregroundStyle(.red)
-                            .accessibilityLabel(thread.resolvedErrorKind?.localizedContentLabel(language) ?? UIString.errorTitle.text(language))
+                    Group {
+                        if isRunning {
+                            Image(systemName: "arrow.triangle.2.circlepath")
+                                .shioriFont(.caption)
+                                .foregroundStyle(.secondary)
+                                .accessibilityHidden(true)
+                        } else if thread.needsManualCrashResume {
+                            Image(systemName: "arrow.clockwise.circle.fill")
+                                .shioriFont(.caption)
+                                .foregroundStyle(.orange)
+                                .accessibilityLabel(UIString.waitingManualResume.text(language))
+                                .help(thread.crashRecovery?.error ?? UIString.interruptedShutdown.text(language))
+                        } else if thread.status == .error {
+                            Image(systemName: "exclamationmark.circle.fill")
+                                .shioriFont(.caption)
+                                .foregroundStyle(.red)
+                                .accessibilityLabel(thread.resolvedErrorKind?.localizedContentLabel(language) ?? UIString.errorTitle.text(language))
+                        }
                     }
+                    .frame(width: 12)
                     Text(thread.title)
-                        .shioriFont(.callout, weight: (isSelected || isRunning || isUnread) ? .semibold : .regular)
+                        .shioriFont(.callout, weight: (isSelected || isUnread) ? .semibold : .regular)
                         .lineLimit(1)
                     if thread.forkFrom != nil {
                         Label(UIString.forkLabel.text(language), systemImage: "arrow.triangle.branch")
@@ -1211,30 +1216,14 @@ struct ContentView: View {
                             .fixedSize()
                     }
                 }
-                if isRunning {
-                    LocalizedRunningThreadBadge(
-                        activity: runningActivity(for: thread),
-                        thinkingStart: thinkingStartedAt(for: thread)
-                    )
-                    .padding(.leading, 18)
-                }
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 7)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(
-                isSelected
-                    ? Color.accentColor.opacity(0.18)
-                    : (isRunning ? Color.accentColor.opacity(0.10) : Color.clear),
+                isSelected ? Color.accentColor.opacity(0.18) : Color.clear,
                 in: RoundedRectangle(cornerRadius: 7)
             )
-            .overlay {
-                if isRunning {
-                    RoundedRectangle(cornerRadius: 7)
-                        .strokeBorder(Color.accentColor.opacity(isSelected ? 0.5 : 0.3), lineWidth: 1)
-                        .allowsHitTesting(false)
-                }
-            }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
