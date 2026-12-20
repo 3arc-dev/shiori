@@ -595,7 +595,7 @@ public enum UIString: String, CaseIterable, Sendable {
     case contentApprovedTurn
     case contentReadOnly
     case contentModelApproval
-    case approvalOutcomeUnknown, approvalReview, approvalConfirmTitle, approvalConfirmMessage, approvalConfirmAction
+    case approvalOutcomeUnknown, approvalSendBlocked, approvalReview, approvalConfirmTitle, approvalConfirmMessage, approvalConfirmAction
     case approvalAuditModel, approvalAuditLatency, approvalAuditOutcome, approvalAuditCommand, approvalAuditTime, approvalAuditReason, approvalReasonAllowed
     case approvalOutcomeRecorded, approvalOutcomeSent, approvalOutcomeCompleted, approvalOutcomeManual, approvalOutcomeJudging, approvalOutcomeResolving
     case contentApprovalRequired
@@ -865,6 +865,7 @@ public enum UIString: String, CaseIterable, Sendable {
             case .contentApprovedTurn: "このターンでは承認済み"
             case .contentModelApproval: "モデル判定"
             case .approvalOutcomeUnknown: "承認した操作の結果が不明です。実際の結果を確認してから個別に解決してください。"
+            case .approvalSendBlocked: "承認した操作の結果が不明なため、送信できません。画面上部の「結果を確認」を開き、実際の結果を確認した操作ごとに「確認して解決」を選んでから、もう一度送信してください。"
             case .approvalReview: "結果を確認"
             case .approvalConfirmTitle: "操作の結果を確認しましたか？"
             case .approvalConfirmMessage: "実際の操作結果を確認した場合のみ、この要求を解決してください。セッションは自動再開しません。"
@@ -1662,6 +1663,7 @@ public enum UIString: String, CaseIterable, Sendable {
             case .contentApprovedTurn: "Approved for this turn"
             case .contentModelApproval: "Model"
             case .approvalOutcomeUnknown: "An approved operation has an unknown outcome. Check the actual result before resolving each request."
+            case .approvalSendBlocked: "Cannot send because an approved operation has an unknown outcome. Open “Review outcomes” at the top of the session. Verify each result before choosing “Confirm and resolve”, then send your message again."
             case .approvalReview: "Review outcomes"
             case .approvalConfirmTitle: "Have you checked the operation outcome?"
             case .approvalConfirmMessage: "Resolve this request only after checking the actual outcome. The session will not restart automatically."

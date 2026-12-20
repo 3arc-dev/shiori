@@ -2125,7 +2125,11 @@ final class AppStore {
                         conflictedDraftEdits[threadId] = (draftPrompt, draftAttachments, loadedEditorDraftGeneration ?? 0)
                     }
                 }
-                alertMessage = error.localizedDescription
+                if (error as? APIError)?.isConflict == true, (latest ?? thread).crashRecovery?.isApprovalOutcomeUnknown == true {
+                    alertMessage = UIString.approvalSendBlocked.text(UILanguage.stored())
+                } else {
+                    alertMessage = error.localizedDescription
+                }
                 return
             }
 
