@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/3arc-dev/shiori/internal/domain"
 )
@@ -92,7 +93,7 @@ func TestStage5SyntheticMigrationVerificationAndRollbackRehearsal(t *testing.T) 
 	tArchived := map[string]any{
 		"id": "22222222-2222-4222-8222-222222222222", "title": "Archived", "provider": "pi", "cwd": work,
 		"createdAt": "2026-01-02T00:00:00.000Z", "updatedAt": "2026-01-02T00:05:00.000Z",
-		"archivedAt": "2026-11-20T00:00:00.000Z", "status": "idle", "permissionMode": "read_only", "turns": []any{},
+		"archivedAt": time.Now().UTC().Format(time.RFC3339Nano), "status": "idle", "permissionMode": "read_only", "turns": []any{},
 	}
 	tWaiting := map[string]any{
 		"id": "33333333-3333-4333-8333-333333333333", "title": "Awaiting approval", "provider": "agy", "cwd": work,
