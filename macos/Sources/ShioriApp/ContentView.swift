@@ -2739,22 +2739,16 @@ private struct PromptComposer: View {
                 }
             }
 
-            if !isInitialDraft || (!thread.status.isActive && store.hasDraftContent) {
-                HStack(spacing: 10) {
-                    if !isInitialDraft {
-                        Text(UIString.history.text(language))
-                            .fixedSize()
-                            .help(UIString.historyHelp.text(language))
-                    }
-                    Spacer(minLength: 0)
-                    if !store.isSending && !thread.status.isActive && store.hasDraftContent {
-                        Text(store.saveStateText)
-                            .lineLimit(1)
-                            .help(store.saveStateText)
-                    }
-                }
-                .shioriFont(.caption)
-                .foregroundStyle(.secondary)
+            if !store.isSending && !thread.status.isActive && store.hasDraftContent {
+                Text(store.saveStateText)
+                    .lineLimit(1)
+                    .help(store.saveStateText)
+                    .shioriFont(.caption)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+            } else if !isInitialDraft {
+                // Keep the conversation viewport stable when sending clears the draft.
+                Text(" ").shioriFont(.caption).hidden()
             }
         }
     }
