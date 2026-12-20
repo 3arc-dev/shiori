@@ -557,7 +557,7 @@ extension EnvironmentValues {
     }
 }
 
-private struct LinkTextRepresentable: NSViewRepresentable {
+struct LinkTextRepresentable: NSViewRepresentable {
     let text: NSAttributedString
     @Environment(\.messageThreadLinks) private var threadLinks
     @Environment(\.openFileLinkPreview) private var openFileLinkPreview

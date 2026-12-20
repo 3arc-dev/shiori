@@ -742,6 +742,7 @@ public enum UIString: String, CaseIterable, Sendable {
     case contentQuickCreate
     case contentHandoffCreate
     case contentWritingHandoff
+    case toolPending, toolFailed
     case contentFailedTools
     case contentAndMore
 
@@ -1028,6 +1029,8 @@ public enum UIString: String, CaseIterable, Sendable {
             case .contentQuickCreate: "直近最大%lldターンを「%@」から自動送信する新しいセッションを作成する。"
             case .contentHandoffCreate: "「%@」のコンテキストを含む新しいセッションを作成し、最初のメッセージを自動送信する。"
             case .contentWritingHandoff: "親セッションで引き継ぎメモを作成中…（%@）"
+            case .toolPending: "待機中"
+            case .toolFailed: "失敗"
             case .contentFailedTools: "失敗（%lld）: %@%@"
             case .contentAndMore: " ほか%lld件"
             case .sharedXHigh: "非常に高い"
@@ -1816,6 +1819,8 @@ public enum UIString: String, CaseIterable, Sendable {
             case .contentQuickCreate: "Create a new session and automatically send up to %lld recent turns from “%@”."
             case .contentHandoffCreate: "Create a new session with context from “%@” and send the first message automatically."
             case .contentWritingHandoff: "Writing a handoff note in the parent session… (%@)"
+            case .toolPending: "Pending"
+            case .toolFailed: "Failed"
             case .contentFailedTools: "Failed (%lld): %@%@"
             case .contentAndMore: " and %lld more"
             case .sharedXHigh: "XHigh"

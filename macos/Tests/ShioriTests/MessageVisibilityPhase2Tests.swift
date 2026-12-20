@@ -222,7 +222,7 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
         let palette = try XCTUnwrap(EditorPalette(try XCTUnwrap(EditorPalette.read(yaml))))
         XCTAssertEqual(palette.syntax(.keyword), palette[14])
         let message = markdownAttributedText("Hello", cwd: "/", fontSize: 13, palette: palette)
-        XCTAssertEqual(message.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor, palette[5])
+        XCTAssertEqual(message.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor, palette.bodyText)
     }
 
     func testSidebarFollowsSelectionAcrossCollapsedProjects() throws {
@@ -1240,24 +1240,27 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
         let answerView = try XCTUnwrap(allDescendants(of: LinkTextView.self, in: hosting).first)
 
         // The activity starts collapsed.
-        XCTAssertEqual(driver.isExpanded("activity:turn-disc"), false)
+        XCTAssertEqual(driver.isExpanded("running-activity"), false)
 
         // Expand the activity.
-        XCTAssertTrue(driver.toggle("activity:turn-disc"))
+        XCTAssertTrue(driver.toggle("running-activity"))
         pumpRunLoop(seconds: 0.15)
         window.layoutIfNeeded()
-        XCTAssertEqual(driver.isExpanded("activity:turn-disc"), true)
-        XCTAssertEqual(driver.isExpanded("tool:turn-disc:0"), false)
+        XCTAssertEqual(driver.isExpanded("running-activity"), true)
+        XCTAssertEqual(driver.isExpanded("live-tool:turn-disc:0"), false)
 
         // Expand the tool row.
-        XCTAssertTrue(driver.toggle("tool:turn-disc:0"))
+        XCTAssertTrue(driver.toggle("live-tool:turn-disc:0"))
         pumpRunLoop(seconds: 0.15)
         window.layoutIfNeeded()
-        XCTAssertEqual(driver.isExpanded("tool:turn-disc:0"), true)
+        XCTAssertEqual(driver.isExpanded("live-tool:turn-disc:0"), true)
         let answerXBefore = answerView.convert(answerView.bounds, to: hosting).minX
 
+        let output = try XCTUnwrap(allDescendants(of: LinkTextView.self, in: hosting).first { $0.string == "running initial step" })
+        let selected = NSRange(location: 0, length: 7)
+        output.setSelectedRange(selected)
         // First poll updates tool output and appends response text.
-        thread.turns[0].events[0].output = .string("running initial step\nall passed")
+        thread.turns[0].events[0].output = .string("running initial step\nall passed" + String(repeating: "\nlog line", count: 80))
         thread.turns[0].events[0].status = "completed"
         thread.turns[0].events.append(AgentEventItem(type: "text", text: "\nUpdate 1: Almost done."))
         thread.updatedAt = "2026-12-03T10:00:01Z"
@@ -1272,7 +1275,7 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
             type: "tool",
             name: "read_file",
             input: .object(["path": .string("README.md")]),
-            status: "completed"
+            status: "failed"
         ))
         thread.turns[0].events.append(AgentEventItem(type: "text", text: "\nUpdate 2: Verification complete."))
         thread.updatedAt = "2026-12-03T10:00:02Z"
@@ -1283,68 +1286,29 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
         pumpRunLoop(seconds: 0.1)
 
         // Activity and tool details stay expanded, and the second tool row is mounted.
-        XCTAssertEqual(driver.isExpanded("activity:turn-disc"), true, "Activity should stay expanded after polling")
-        XCTAssertEqual(driver.isExpanded("tool:turn-disc:0"), true, "The first tool should stay expanded after polling")
-        XCTAssertEqual(driver.isExpanded("tool:turn-disc:1"), false, "The new tool row should render")
+        XCTAssertEqual(driver.isExpanded("running-activity"), true, "Activity should stay expanded after polling")
+        XCTAssertEqual(driver.isExpanded("live-tool:turn-disc:0"), true, "The first tool should stay expanded after polling")
+        XCTAssertEqual(driver.isExpanded("live-tool:turn-disc:3"), false, "The new tool row should render")
         XCTAssertTrue(
             allDescendants(of: LinkTextView.self, in: hosting).contains { $0 === answerView },
             "Polling should keep updating the same response view"
         )
         XCTAssertTrue(answerView.string.contains("Running the tests."))
         XCTAssertTrue(answerView.string.contains("Update 2: Verification complete."), "The response should reflect the latest update")
-        // The old check pinned the response's window maxY to its pre-poll value
-        // plus 5 points. That edge stays still only while the turn fits the
-        // viewport and scroll-follow absorbs new rows. A taller system font
-        // makes the expanded turn overflow, so the same update moves the edge
-        // (342 vs 240 on the hosted runner) without closing the disclosures.
-        // Order in the hosting view is the invariant: expanded output stays
-        // above the same response, in the same column.
-        let outputView = try XCTUnwrap(
-            viewsContaining("all passed", in: hosting).first,
-            "Expanded tool output should stay on screen"
-        )
-        let outputFrame = outputView.convert(outputView.bounds, to: hosting)
-        let answerFrame = answerView.convert(answerView.bounds, to: hosting)
-        XCTAssertEqual(answerFrame.minX, answerXBefore, accuracy: 1)
-        XCTAssertGreaterThan(outputFrame.width, 1)
-        XCTAssertGreaterThan(outputFrame.height, 1)
-        XCTAssertGreaterThan(answerFrame.width, 1)
-        XCTAssertGreaterThan(answerFrame.height, 1)
-        if hosting.isFlipped {
-            XCTAssertLessThanOrEqual(outputFrame.maxY, answerFrame.minY)
-        } else {
-            XCTAssertGreaterThanOrEqual(outputFrame.minY, answerFrame.maxY)
-        }
-    }
-
-    /// Smallest rendered view whose text contains `needle`.
-    /// Prefers the text view itself over an ancestor that repeats the string.
-    private func viewsContaining(_ needle: String, in root: NSView) -> [NSView] {
-        var found: [NSView] = []
-        func walk(_ view: NSView) {
-            let matches: Bool
-            if let field = view as? NSTextField {
-                matches = field.stringValue.contains(needle)
-            } else if let textView = view as? NSTextView {
-                matches = textView.string.contains(needle)
-            } else if let value = view.accessibilityValue() as? String {
-                matches = value.contains(needle)
-            } else {
-                matches = false
-            }
-            if matches {
-                found.append(view)
-            }
-            for subview in view.subviews {
-                walk(subview)
-            }
-        }
-        walk(root)
-        return found
-            .filter { $0.bounds.width > 1 && $0.bounds.height > 1 }
-            .sorted { lhs, rhs in
-                lhs.bounds.width * lhs.bounds.height < rhs.bounds.width * rhs.bounds.height
-            }
+        XCTAssertEqual(output.selectedRange(), selected)
+        XCTAssertTrue(output.string.contains("all passed"))
+        XCTAssertTrue(output.isDescendant(of: hosting))
+        XCTAssertEqual(answerView.convert(answerView.bounds, to: hosting).minX, answerXBefore, accuracy: 1)
+        XCTAssertTrue(driver.toggle("running-activity"))
+        pumpRunLoop()
+        XCTAssertTrue(allAccessibilityStaticTexts(in: hosting).contains { $0.contains("README.md") })
+        thread.status = .idle
+        thread.turns[0].status = "completed"
+        store.selectedThread = thread
+        pumpRunLoop(seconds: 0.2)
+        XCTAssertTrue(driver.toggle("activity:turn-disc"))
+        pumpRunLoop()
+        XCTAssertEqual(driver.isExpanded("tool:turn-disc:0"), false)
     }
 
     // MARK: - 2B: Thought summaries and running activity priority

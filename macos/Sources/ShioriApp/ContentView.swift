@@ -1775,6 +1775,7 @@ struct ContentView: View {
         }
         TurnCardView(
             turn: turn, cwd: thread.cwd, provider: thread.provider,
+            hasLiveTail: thread.status == .running && index == thread.turns.count - 1,
             subagentLinks: (thread.subagentTo ?? []).filter { $0.parentTurnId == turn.id },
             subagentThreads: store.threads,
             onOpenSubagent: { store.selectThread($0, focusPrompt: false) },
@@ -3178,6 +3179,8 @@ private struct PermissionActions: View {
 }
 
 private struct RunningStatusBanner: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.editorPalette) private var palette
     @AppStorage(UILanguage.defaultsKey) private var languageRaw = UILanguage.system.rawValue
     private var language: UILanguage { UILanguage(rawValue: languageRaw) ?? .system }
     let thread: ThreadItem
@@ -3188,66 +3191,30 @@ private struct RunningStatusBanner: View {
 
     var body: some View {
         let activity = runningActivity(for: thread)
-        let thoughtSummary = activity == nil ? runningThoughtSummary(for: thread) : nil
-        let thinkingStart = thinkingStartedAt(for: thread)
-        let title = localizedRunningTitle(activity, thinkingStart: thinkingStart, language: language)
         let isWaitingReview = activity?.isWaitingReview == true
-
+        let summary = summarizeTurnActivity(thread.turns.last?.events ?? [], cwd: thread.cwd)
         VStack(alignment: .leading, spacing: 0) {
-            VStack(alignment: .leading, spacing: 6) {
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    if isWaitingReview {
-                        Image(systemName: "eye.circle.fill")
-                            .foregroundStyle(.orange)
-                            .accessibilityHidden(true)
-                    } else {
-                        RunningSpinner(size: 14, lineWidth: 2.2, color: .accentColor)
-                            .accessibilityHidden(true)
-                    }
-                    Text(title)
-                        .shioriFont(.callout, weight: .semibold, design: isWaitingReview || activity?.command == nil ? .default : .monospaced)
-                        .lineLimit(2)
-                        .truncationMode(.middle)
-                        .textSelection(.enabled)
-                    if isWaitingReview {
-                        Spacer(minLength: 0)
-                    }
-                    if let startedAt = activity == nil ? thinkingStart : activity?.startedAt {
-                        TimelineView(.periodic(from: .now, by: 1)) { context in
-                            Text(formatElapsedDuration(context.date.timeIntervalSince(startedAt)))
-                                .shioriFont(.caption, weight: isWaitingReview ? .regular : .medium)
-                                .monospacedDigit()
-                                .foregroundStyle(isWaitingReview ? Color.secondary : .blue)
-                        }
-                        .fixedSize()
-                    }
-                    if !isWaitingReview {
-                        Spacer(minLength: 0)
-                    }
-                    Image(systemName: showsActivity ? "chevron.up" : "chevron.down")
-                        .shioriFont(.caption, weight: .medium)
-                        .foregroundStyle(.secondary)
-                        .accessibilityHidden(true)
+            heading(activity)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(12)
+                .contentShape(Rectangle())
+                .onTapGesture { toggleActivity() }
+                .focusable()
+                .onKeyPress(keys: [.space, .return]) { press in
+                    guard press.modifiers.isEmpty else { return .ignored }
+                    toggleActivity()
+                    return .handled
                 }
-                if let thoughtSummary {
-                    Text(thoughtSummary)
-                        .shioriFont(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(2)
-                        .textSelection(.enabled)
-                        .padding(.leading, 22)
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(12)
-            .contentShape(Rectangle())
-            .simultaneousGesture(TapGesture().onEnded { toggleActivity() })
-            .accessibilityElement(children: .combine)
-            .accessibilityValue(showsActivity ? UIString.expanded.text(language) : UIString.collapsed.text(language))
-            .accessibilityAddTraits(.isButton)
-            .accessibilityAction { toggleActivity() }
-            .help(showsActivity ? UIString.hideRunMessages.text(language) : UIString.showRunMessages.text(language))
+                .accessibilityElement(children: .combine)
+                .accessibilityValue(showsActivity ? UIString.expanded.text(language) : UIString.collapsed.text(language))
+                .accessibilityAddTraits(.isButton)
+                .accessibilityAction { toggleActivity() }
+                .help(showsActivity ? UIString.hideRunMessages.text(language) : UIString.showRunMessages.text(language))
 
+            if !summary.isEmpty {
+                TurnFileSummaryBar(summary: summary)
+                    .padding([.horizontal, .bottom], 12)
+            }
             if isWaitingReview || showsActivity {
                 VStack(alignment: .leading, spacing: 8) {
                     if let activity, isWaitingReview {
@@ -3262,10 +3229,12 @@ private struct RunningStatusBanner: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(isWaitingReview ? Color.orange.opacity(0.12) : Color.accentColor.opacity(0.10), in: RoundedRectangle(cornerRadius: 10))
+        .foregroundStyle(Color(nsColor: palette?.chromeText ?? .labelColor))
+        .background(Color(nsColor: palette?[1] ?? .windowBackgroundColor), in: RoundedRectangle(cornerRadius: 10))
+        .transaction { if reduceMotion { $0.disablesAnimations = true } }
         .overlay {
             RoundedRectangle(cornerRadius: 10)
-                .strokeBorder(isWaitingReview ? Color.clear : Color.accentColor.opacity(0.32), lineWidth: 1)
+                .strokeBorder(isWaitingReview ? Color.orange : Color.accentColor.opacity(0.32), lineWidth: 1)
                 .allowsHitTesting(false)
         }
         .onChange(of: thread.turns.last?.id) {
@@ -3273,6 +3242,59 @@ private struct RunningStatusBanner: View {
         }
         .onAppear {
             disclosureDriver?.register(key: "running-activity", toggle: toggleActivity, isExpanded: { showsActivity })
+        }
+    }
+
+    private func heading(_ activity: RunningActivity?) -> some View {
+        let thoughtSummary = activity == nil ? runningThoughtSummary(for: thread) : nil
+        let thinkingStart = thinkingStartedAt(for: thread)
+        let title = localizedRunningTitle(activity, thinkingStart: thinkingStart, language: language)
+        let isWaitingReview = activity?.isWaitingReview == true
+        let timerColor = Color(nsColor: palette.map { $0.text(on: $0[1], secondary: true) } ?? .secondaryLabelColor)
+
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                if isWaitingReview {
+                    Image(systemName: "eye.circle.fill")
+                        .foregroundStyle(.orange)
+                        .accessibilityHidden(true)
+                } else {
+                    RunningSpinner(size: 14, lineWidth: 2.2, color: palette.map { $0.mark(13, on: $0[1]) } ?? .accentColor)
+                        .accessibilityHidden(true)
+                }
+                Text(title)
+                    .shioriFont(.callout, weight: .semibold, design: isWaitingReview || activity?.command == nil ? .default : .monospaced)
+                    .lineLimit(2)
+                    .truncationMode(.middle)
+                    .textSelection(.enabled)
+                if isWaitingReview {
+                    Spacer(minLength: 0)
+                }
+                if let startedAt = activity == nil ? thinkingStart : activity?.startedAt {
+                    TimelineView(.periodic(from: .now, by: 1)) { context in
+                        Text(formatElapsedDuration(context.date.timeIntervalSince(startedAt)))
+                            .shioriFont(.caption, weight: isWaitingReview ? .regular : .medium)
+                            .monospacedDigit()
+                            .foregroundStyle(timerColor)
+                    }
+                    .fixedSize()
+                }
+                if !isWaitingReview {
+                    Spacer(minLength: 0)
+                }
+                Image(systemName: showsActivity ? "chevron.up" : "chevron.down")
+                    .shioriFont(.caption, weight: .medium)
+                    .foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
+            }
+            if let thoughtSummary {
+                Text(thoughtSummary)
+                    .shioriFont(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(2)
+                    .textSelection(.enabled)
+                    .padding(.leading, 22)
+            }
         }
     }
 
@@ -3321,15 +3343,12 @@ private struct RunningActivityDetails: View {
     @AppStorage(UILanguage.defaultsKey) private var languageRaw = UILanguage.system.rawValue
     private var language: UILanguage { UILanguage(rawValue: languageRaw) ?? .system }
     let thread: ThreadItem
-    @State private var historyEnd: Int?
-    private let pageSize = 5
-
-    init(thread: ThreadItem) { self.thread = thread }
-
     var body: some View {
-        let events = runningActivityEvents(thread.turns.last?.events ?? [])
-        let end = min(historyEnd ?? events.count, events.count)
-        let start = max(0, end - pageSize)
+        let turn = thread.turns.last
+        let links = (thread.subagentTo ?? []).filter { $0.parentTurnId == turn?.id }
+        let source = turn?.events ?? []
+        let matched = Set(subagentSpawnTools(links: links, events: source).values.map(\.id))
+        let events = runningActivityEvents(source.filter { !matched.contains($0.id) })
 
         VStack(alignment: .leading, spacing: 10) {
             HStack {
@@ -3350,7 +3369,7 @@ private struct RunningActivityDetails: View {
             } else {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 8) {
-                        ForEach(start..<end, id: \.self) { index in
+                        ForEach(events.indices, id: \.self) { index in
                             let event = events[index]
                             if let text = event.text, event.type == "text" || event.type == "thought" {
                                 VStack(alignment: .leading, spacing: 4) {
@@ -3363,31 +3382,13 @@ private struct RunningActivityDetails: View {
                                 }
                                 .frame(maxWidth: .infinity, alignment: .leading)
                             } else {
-                                EventRowView(event: event, cwd: thread.cwd)
+                                EventRowView(event: event, cwd: thread.cwd, disclosureKey: "live-tool:\(turn?.id ?? ""):\(index)")
                             }
-                            if index + 1 < end { Divider() }
+                            if index + 1 < events.count { Divider() }
                         }
                     }
                 }
-                .id(historyEnd)
-                .frame(height: 260)
-                if events.count > pageSize {
-                    HStack {
-                        Button(UIString.olderMessages.text(language)) { historyEnd = start }
-                            .disabled(start == 0)
-                        Spacer()
-                        Text("\(start + 1)–\(end) / \(events.count)")
-                            .monospacedDigit()
-                            .foregroundStyle(.secondary)
-                        Spacer()
-                        Button(UIString.newerMessages.text(language)) {
-                            let nextEnd = end + pageSize
-                            historyEnd = nextEnd < events.count ? nextEnd : nil
-                        }
-                        .disabled(end == events.count)
-                    }
-                    .shioriFont(.caption)
-                }
+                .frame(height: 300)
             }
         }
     }
@@ -3830,6 +3831,7 @@ struct TurnCardView: View {
     let turn: TurnItem
     var cwd: String = ""
     var provider: ProviderKind? = nil
+    var hasLiveTail = false
     var subagentLinks: [SubagentLink] = []
     var subagentThreads: [ThreadItem] = []
     var onOpenSubagent: ((String) -> Void)? = nil
@@ -3847,7 +3849,7 @@ struct TurnCardView: View {
         let matchedToolIds = Set(spawnTools.values.map(\.id))
         let organized = {
             var remaining = fullTurn
-            remaining.activity.removeAll { matchedToolIds.contains($0.id) }
+            remaining.activity.removeAll { matchedToolIds.contains($0.id) || (hasLiveTail && $0.type == "tool") }
             return remaining
         }()
         let errors = organized.activity.filter { $0.type == "error" }
@@ -3925,7 +3927,7 @@ struct TurnCardView: View {
                 .background(.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: 9))
             }
 
-            let fileSummary = summarizeTurnActivity(turn.events, cwd: cwd)
+            let fileSummary = hasLiveTail ? TurnFileSummary() : summarizeTurnActivity(turn.events, cwd: cwd)
             let toolCount = fullTurn.activity.filter { $0.type == "tool" }.count
 
             if let thought = organized.thought,
@@ -4158,10 +4160,14 @@ struct TurnCardView: View {
             }
 
             if !organized.otherRaw.isEmpty {
-                Text(organized.otherRaw.joined(separator: "\n"))
-                    .shioriFont(.caption, design: .monospaced)
-                    .foregroundStyle(.secondary)
-                    .textSelection(.enabled)
+                DisclosureGroup(UIString.contentRawData.text(uiLanguage)) {
+                    ScrollView {
+                        Text(verbatim: organized.otherRaw.joined(separator: "\n"))
+                            .shioriFont(.caption, design: .monospaced)
+                            .textSelection(.enabled)
+                    }
+                    .frame(maxHeight: 240)
+                }
             }
 
         }
@@ -4590,7 +4596,7 @@ private struct PlanChecklistView: View {
                 .foregroundStyle(.green)
         case .inProgress:
             if isRunning {
-                RunningSpinner(size: 11, lineWidth: 1.8, color: .blue)
+                RunningSpinner(size: 11, lineWidth: 1.8, color: .accentColor)
             } else {
                 Image(systemName: "clock.fill")
                     .shioriFont(.caption)
@@ -4608,6 +4614,7 @@ private struct TurnFileSummaryBar: View {
     @AppStorage(UILanguage.defaultsKey) private var languageRaw = UILanguage.system.rawValue
     private var uiLanguage: UILanguage { UILanguage(rawValue: languageRaw) ?? .system }
 
+    @Environment(\.editorPalette) private var palette
     let summary: TurnFileSummary
     @State private var showAllFiles = false
 
@@ -4629,10 +4636,9 @@ private struct TurnFileSummaryBar: View {
                 HStack(alignment: .top, spacing: 6) {
                     Image(systemName: "xmark.circle.fill")
                         .shioriFont(.caption)
-                        .foregroundStyle(.red)
+                        .foregroundStyle(palette.map { $0.mark(8, on: $0[1]) } ?? .red)
                     Text(String(format: UIString.contentFailedTools.text(uiLanguage), Int64(summary.failedToolTitles.count), summary.failedToolTitles.prefix(3).joined(separator: ", "), summary.failedToolTitles.count > 3 ? String(format: UIString.contentAndMore.text(uiLanguage), Int64(summary.failedToolTitles.count - 3)) : ""))
                         .shioriFont(.caption)
-                        .foregroundStyle(.red)
                         .lineLimit(2)
                         .textSelection(.enabled)
                 }
@@ -4678,7 +4684,8 @@ private struct TurnFileSummaryBar: View {
         .padding(.horizontal, 10)
         .padding(.vertical, 8)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.primary.opacity(0.03), in: RoundedRectangle(cornerRadius: 8))
+        .foregroundStyle(Color(nsColor: palette?.chromeText ?? .labelColor))
+        .background(Color(nsColor: palette?[1] ?? .windowBackgroundColor), in: RoundedRectangle(cornerRadius: 8))
         .overlay(
             RoundedRectangle(cornerRadius: 8)
                 .stroke(Color(nsColor: .separatorColor).opacity(0.7), lineWidth: 1)
@@ -4687,6 +4694,7 @@ private struct TurnFileSummaryBar: View {
 }
 
 private struct ToolEventRowView: View {
+    @AppStorage("fontSize") private var fontSize: Double = 13
     @Environment(\.editorPalette) private var palette
     @AppStorage(UILanguage.defaultsKey) private var languageRaw = UILanguage.system.rawValue
     private var uiLanguage: UILanguage { UILanguage(rawValue: languageRaw) ?? .system }
@@ -4704,13 +4712,8 @@ private struct ToolEventRowView: View {
             VStack(alignment: .leading, spacing: 8) {
                 if let command = presentation.commandText {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(UIString.contentCommand.text(uiLanguage)).shioriFont(.caption).foregroundStyle(.secondary)
-                        Text(command)
-                            .shioriFont(.caption, design: .monospaced)
-                            .textSelection(.enabled)
-                            .padding(8)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 6))
+                        Text(UIString.contentCommand.text(uiLanguage)).shioriFont(.caption, weight: .medium)
+                        toolBlock(command, limit: 160)
                     }
                 }
 
@@ -4788,7 +4791,7 @@ private struct ToolEventRowView: View {
                 if let outputText = presentation.outputText {
                     VStack(alignment: .leading, spacing: 4) {
                         HStack {
-                            Text(UIString.contentOutput.text(uiLanguage)).shioriFont(.caption).foregroundStyle(.secondary)
+                            Text(UIString.contentOutput.text(uiLanguage)).shioriFont(.caption, weight: .medium)
                             Spacer()
                             Button {
                                 copyToPasteboard(outputText)
@@ -4805,12 +4808,7 @@ private struct ToolEventRowView: View {
                                 }
                             }
                         }
-                        toolTextScroll(outputText, maxHeight: 320)
-                        .background(Color.primary.opacity(0.035), in: RoundedRectangle(cornerRadius: 6))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 6)
-                                .stroke(Color(nsColor: .separatorColor), lineWidth: 1)
-                        )
+                        toolBlock(outputText, limit: 320)
                     }
                 }
 
@@ -4857,7 +4855,12 @@ private struct ToolEventRowView: View {
                         .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 4))
                 }
                 Spacer(minLength: 4)
-                toolStatusIcon(presentation.status)
+                HStack(spacing: 4) {
+                    toolStatusIcon(presentation.status)
+                    Text(outcome(presentation.status).text(uiLanguage))
+                        .shioriFont(.caption2, weight: .medium)
+                }
+                .fixedSize()
             }
         }
         .onAppear {
@@ -4869,6 +4872,29 @@ private struct ToolEventRowView: View {
                 )
             }
         }
+    }
+
+    private func outcome(_ status: ToolVisualStatus) -> UIString {
+        switch status {
+        case .running: .statusRunning
+        case .pending: .toolPending
+        case .completed: .statusCompleted
+        case .failed: .toolFailed
+        }
+    }
+
+    private func toolBlock(_ text: String, limit: CGFloat) -> some View {
+        let font = NSFont.monospacedSystemFont(ofSize: shioriFontPointSize(.caption, fontSize: fontSize), weight: .regular)
+        let value = NSAttributedString(string: text, attributes: [
+            .font: font, .foregroundColor: palette?.bodyText ?? NSColor.textColor
+        ])
+        return ScrollView([.horizontal, .vertical]) {
+            LinkTextRepresentable(text: value).padding(8)
+        }
+        .frame(maxWidth: .infinity, maxHeight: limit, alignment: .topLeading)
+        .scrollBounceBehavior(.basedOnSize)
+        .background(Color(nsColor: palette?[0] ?? .textBackgroundColor), in: RoundedRectangle(cornerRadius: 6))
+        .overlay { RoundedRectangle(cornerRadius: 6).strokeBorder(.quaternary).allowsHitTesting(false) }
     }
 
     private func toolTextScroll(_ text: String, maxHeight: CGFloat, padding: CGFloat = 8) -> some View {
@@ -4891,7 +4917,7 @@ private struct ToolEventRowView: View {
     private func toolStatusIcon(_ status: ToolVisualStatus) -> some View {
         switch status {
         case .running:
-            RunningSpinner(size: 11, lineWidth: 1.8, color: .blue)
+            RunningSpinner(size: 11, lineWidth: 1.8, color: .accentColor)
         case .pending:
             Image(systemName: "clock")
                 .shioriFont(.caption)
@@ -4917,25 +4943,32 @@ func copyToPasteboard(_ text: String) {
 // MARK: - Badges & Popovers & Sheets
 
 struct RunningSpinner: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var size: CGFloat = 12
     var lineWidth: CGFloat = 2
     var color: Color = .blue
     @State private var isSpinning = false
 
     var body: some View {
-        ZStack {
-            Circle()
-                .stroke(color.opacity(0.22), lineWidth: lineWidth)
-            Circle()
-                .trim(from: 0, to: 0.72)
-                .stroke(color, style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
-                .rotationEffect(.degrees(isSpinning ? 360 : 0))
-        }
-        .frame(width: size, height: size)
-        .onAppear {
-            guard !isSpinning else { return }
-            withAnimation(.linear(duration: 0.9).repeatForever(autoreverses: false)) {
-                isSpinning = true
+        if reduceMotion {
+            Image(systemName: SessionStatus.run(.running).symbol)
+                .font(.system(size: size))
+                .foregroundStyle(color)
+        } else {
+            ZStack {
+                Circle()
+                    .stroke(color.opacity(0.22), lineWidth: lineWidth)
+                Circle()
+                    .trim(from: 0, to: 0.72)
+                    .stroke(color, style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
+                    .rotationEffect(.degrees(isSpinning ? 360 : 0))
+            }
+            .frame(width: size, height: size)
+            .onAppear {
+                guard !isSpinning else { return }
+                withAnimation(.linear(duration: 0.9).repeatForever(autoreverses: false)) {
+                    isSpinning = true
+                }
             }
         }
     }
