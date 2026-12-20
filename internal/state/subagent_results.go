@@ -63,7 +63,7 @@ func (tx *Tx) appendSubagentResult(parentID string, msg domain.QueuedMessage) er
 	if err != nil {
 		return err
 	}
-	if tx.hasDeliveredSubagentResult(parentID, msg.ID) || slices.ContainsFunc(messages, func(queued domain.QueuedMessage) bool {
+	if tx.hasDeliveredQueueItem(parentID, msg.ID) || slices.ContainsFunc(messages, func(queued domain.QueuedMessage) bool {
 		return queued.ID == msg.ID
 	}) {
 		return nil

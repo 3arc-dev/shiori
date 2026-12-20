@@ -1,0 +1,303 @@
+package main
+
+import (
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/3arc-dev/shiori/internal/domain"
+	"github.com/diamondburned/gotk4/pkg/gtk/v4"
+)
+
+type quotaRow struct {
+	Tool, Window, Reset, Note string
+	Remaining                 *float64
+}
+
+func (w *window) loadModels(refresh bool) {
+	var models catalog
+	w.rpc("models.list", params{"refresh": refresh}, &models, func(err error) {
+		if err != nil {
+			w.issues = err.Error()
+			if refresh {
+				w.notice(err.Error())
+			}
+			return
+		}
+		w.models = models
+		w.issues = ""
+		if refresh {
+			w.notice("Provider model lists refreshed.")
+		}
+	})
+}
+func (w *window) loadQuota(manual bool) {
+	if w.quotaLoading {
+		return
+	}
+	w.quotaLoading = true
+	w.quotaAt = time.Now()
+	var result struct{ Rows []quotaRow }
+	w.rpc("quota.get", nil, &result, func(err error) {
+		w.quotaLoading = false
+		if err != nil {
+			w.quotaError = err.Error()
+			if manual {
+				w.notice(err.Error())
+			}
+		} else {
+			w.quota = result.Rows
+			w.quotaError = ""
+		}
+		w.showStatus()
+		if w.quotaPanel != nil {
+			w.renderQuota()
+		}
+	})
+}
+
+// Match the core's quota groups. The core makes the final decision on send.
+func (w *window) lowQuota(d domain.Draft) (float64, bool) {
+	tool, prefix, model := d.Provider, "", strings.ToLower(textValue(d.Model))
+	switch tool {
+	case "codex":
+	case "cursor":
+		tool = "grokbot"
+	case "pi":
+		if !strings.HasPrefix(model, "opencode-go/") {
+			return 0, false
+		}
+		tool = "opencode"
+	case "agy":
+		switch {
+		case strings.HasPrefix(model, "gemini-"):
+			prefix = "gemini-"
+		case strings.HasPrefix(model, "claude-"), strings.HasPrefix(model, "gpt-"):
+			prefix = "3p-"
+		default:
+			return 0, false
+		}
+	default:
+		return 0, false
+	}
+	lowest := 100.0
+	for _, q := range w.quota {
+		if q.Tool != tool || q.Remaining == nil || !strings.HasPrefix(q.Window, prefix) || q.Note == "disabled" || strings.HasPrefix(q.Note, "stale,") {
+			continue
+		}
+		if q.Reset != "" {
+			reset, err := time.Parse(time.RFC3339, q.Reset)
+			if err != nil || !time.Now().Before(reset) {
+				continue
+			}
+		}
+		lowest = min(lowest, *q.Remaining)
+	}
+	return lowest, lowest <= 10
+}
+
+func namedField(name string, widget gtk.Widgetter) *gtk.Box {
+	l := label(name)
+	l.SetWidthChars(15)
+	return row(8, l, widget)
+}
+
+func check(text string, active bool) *gtk.CheckButton {
+	b := gtk.NewCheckButtonWithLabel(text)
+	b.SetActive(active)
+	return b
+}
+
+func (w *window) agentForm(d *domain.Draft, available []string, requireModel bool) *gtk.Box {
+	form := column(10)
+	options := column(10)
+	draw := func() {
+		clear(options)
+		models := w.models.options(d.Provider)
+		defaultModel, placeholder := "Provider default", "Optional model ID"
+		if requireModel {
+			defaultModel, placeholder = "Choose a model", "Required model ID"
+		}
+		names := map[string]string{"": defaultModel}
+		ids := []string{""}
+		for _, m := range models {
+			if m.ID == "" {
+				continue
+			}
+			if _, ok := names[m.ID]; !ok {
+				ids = append(ids, m.ID)
+			}
+			names[m.ID] = m.Label
+			if m.Label == "" {
+				names[m.ID] = m.ID
+			}
+		}
+		custom := field(textValue(d.Model), placeholder)
+		efforts := row(4)
+		drawEffort := func() {
+			clear(efforts)
+			values := []string{""}
+			key := textValue(domain.StringValue(d.Effort))
+			for _, m := range models {
+				if m.ID == textValue(d.Model) {
+					for _, effort := range m.Efforts {
+						if domain.ValidEffort(effort) {
+							values = append(values, effort)
+						}
+					}
+					break
+				}
+			}
+			if len(values) == 1 && d.Provider != "agy" {
+				values = append(values, "off", "minimal", "low", "medium", "high", "xhigh", "max", "ultra", "persistent")
+			}
+			if !slices.Contains(values, key) {
+				values = append(values, key)
+			}
+			efforts.SetVisible(len(values) > 1)
+			efforts.Append(namedField("Effort", dropdown(values, key, func(v string) string {
+				if v == "" {
+					return "Default"
+				}
+				return v
+			}, func(v string) { d.Effort = effortValue(v) })))
+		}
+		custom.ConnectChanged(func() {
+			id := strings.TrimSpace(custom.Text())
+			if id == textValue(d.Model) {
+				return
+			}
+			d.Model = nil
+			if id != "" {
+				d.Model = &id
+			}
+			d.Effort = nil
+			drawEffort()
+		})
+		current := textValue(d.Model)
+		if !slices.Contains(ids, current) {
+			ids = append(ids, current)
+			names[current] = current
+		}
+		modelList := dropdown(ids, current, func(id string) string {
+			name := []rune(names[id])
+			if len(name) > 42 {
+				return string(name[:40]) + "…"
+			}
+			return string(name)
+		}, custom.SetText)
+		options.Append(namedField("Model", modelList))
+		options.Append(namedField("Model ID", custom))
+		options.Append(efforts)
+		drawEffort()
+		if d.Provider == "codex" {
+			fast := check("Fast mode", d.Fast)
+			fast.ConnectToggled(func() { d.Fast = fast.Active() })
+			options.Append(fast)
+		}
+		if issue := w.models.Errors[d.Provider]; issue != "" || len(models) == 0 {
+			options.Append(paragraph("No model list available. You can enter a model ID manually.", "dim-label"))
+		}
+	}
+	form.Append(namedField("Provider", dropdown(available, d.Provider, providerName, func(p string) {
+		if d.Provider != p {
+			d.Provider = p
+			d.Model = nil
+			d.Effort = nil
+			d.Fast = false
+			draw()
+		}
+	})))
+	form.Append(options)
+	draw()
+	return form
+}
+
+func (w *window) configureAgent() {
+	e := w.active
+	if e == nil || e.running {
+		return
+	}
+	d := e.value
+	win, b := dialog(w.win, "Session model", 510, -1)
+	b.Append(w.agentForm(&d, w.enabledProviders(d.Provider), false))
+	info := paragraph("", "error")
+	b.Append(info)
+	apply := func() {
+		if w.active != e || e.running || e.sending != nil {
+			win.Close()
+			return
+		}
+		if !domain.ValidModel(d.Model) {
+			info.SetText("Invalid model ID.")
+			return
+		}
+		if e.value.Provider != d.Provider {
+			e.mode = ""
+		}
+		d.Prompt, d.Attachments = e.value.Prompt, e.value.Attachments
+		e.update(d)
+		w.prefs.Provider = d.Provider
+		w.savePrefs()
+		w.showEditor()
+		w.flush(e, false)
+		win.Close()
+	}
+	save := func() {
+		if e.value.Provider != d.Provider && w.detail != nil && len(w.detail.Turns) > 0 {
+			confirm(win, "Switch provider?", "The new provider will receive recent conversation context and start a new provider session. This resets provider permissions.", "Switch provider", apply)
+		} else {
+			apply()
+		}
+	}
+	b.Append(row(6, button("Refresh models", func() { win.Close(); w.loadModels(true) }), space(), button("Cancel", win.Close), button("Apply", save, "suggested-action")))
+	win.Present()
+}
+
+func (w *window) choosePermission() {
+	e := w.active
+	if e == nil || e.running || e.busy {
+		return
+	}
+	win, b := dialog(w.win, "Session permissions", 460, -1)
+	modes := permissionModes(e.value.Provider, false)
+	mode := e.mode
+	if w.detail != nil {
+		mode = w.detail.PermissionMode
+	}
+	if mode == "" {
+		modes = append([]string{""}, modes...)
+	} else if !slices.Contains(modes, mode) {
+		modes = append(modes, mode)
+	}
+	b.Append(namedField(providerName(e.value.Provider), dropdown(modes, mode, func(k string) string {
+		if k == "" {
+			return "Provider default"
+		}
+		return modeName(k)
+	}, func(k string) { mode = k })))
+	b.Append(paragraph("These permissions apply to subsequent runs in this session.", "dim-label"))
+	apply := func() {
+		win.Close()
+		if e != w.active || e.running {
+			return
+		}
+		if e.id == "" {
+			e.mode = mode
+			w.showEditor()
+			return
+		}
+		if mode != "" {
+			w.mutate("threads.setPermissionMode", params{"id": e.id, "permissionMode": mode}, nil)
+		}
+	}
+	b.Append(row(6, space(), button("Cancel", win.Close), button("Apply", func() {
+		if domain.DangerousPermissionMode(mode) {
+			confirm(win, "Allow unrestricted execution?", fmt.Sprintf("%s can bypass approvals or sandbox restrictions. Only continue in a trusted workspace.", providerName(e.value.Provider)), "Allow", apply)
+		} else {
+			apply()
+		}
+	}, "suggested-action")))
+	win.Present()
+}

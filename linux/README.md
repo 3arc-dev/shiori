@@ -1,12 +1,81 @@
-# Linux
+# Shiori for Linux
 
-A Linux desktop app is planned and is not in this repository. There is no GTK binary and no `cmd/shiori-gtk` package.
+The GTK4 desktop app and the CLI use the same Go core, projects, permissions and session history. GTK and cgo are dependencies of the [desktop module](go.mod) only. For a headless host, build the [CLI](../README.md#build-the-cli) on its own.
 
-The Go CLI builds on Linux:
+## Build and run
+
+Use Go 1.27.5, a C compiler, Make, pkg-config, GTK 4.14 or later, and GObject Introspection development files. On Ubuntu 24.04 or Debian 13, install the native dependencies with:
 
 ```sh
-go build -o shiori ./cmd/shiori
-go test ./...
+sudo apt-get install build-essential pkg-config libgtk-4-dev libgirepository1.0-dev librsvg2-common adwaita-icon-theme
 ```
 
-`shiori daemon install` creates and starts a systemd user service; use `shiori daemon status`, `start`, `stop`, `restart`, or `uninstall` to manage it. A working `systemd --user` session is required. Webhook secrets can be stored using `secret-tool` and an unlocked Secret Service keyring; see [configuration](../docs/configuration.md#completion-webhooks). Day-to-day commands are in the [CLI reference](../docs/cli.md). The [Go migration design](../docs/go-rewrite-design.md) sketches a GTK app; that sketch is not implemented.
+From the repository root:
+
+```sh
+make -C linux
+./linux/build/bin/shiori-gtk
+```
+
+The first build compiles the GTK bindings and can take several minutes. The app looks for `shiori` beside `shiori-gtk` first, then on `PATH`. Keep both binaries together with `share/shiori/Base16`. Install Ruby for the bundled quota reader. Install and sign in to the [agent CLIs](../docs/configuration.md#providers) you want to use. Check **Settings → Provider CLIs** if an agent is missing from your desktop session's environment.
+
+To try opening a CLI draft without running an agent, quit the first window or use the same desktop session and state directory:
+
+```sh
+link=$(./linux/build/bin/shiori draft --provider codex --cwd "$PWD" "Explain this project.")
+./linux/build/bin/shiori-gtk "$link"
+```
+
+Opening a link selects the session. Only **Send** starts the draft. With a session bus, a second launch passes the link to the existing window.
+
+## Install for your user
+
+```sh
+make -C linux install
+xdg-mime default dev._3arc.shiori.desktop x-scheme-handler/shiori
+```
+
+The default prefix is `~/.local`. Installation writes **both** executables, the theme catalog and its license, the existing Shiori icon and a desktop entry. Choose another prefix with `PREFIX=/path/to/prefix` or stage a package using `DESTDIR=/tmp/package PREFIX=/usr`. The optional `xdg-mime` command selects Shiori for `shiori://session/<id>` and `shiori://thread/<id>` links. The desktop file uses the D-Bus spelling `dev._3arc.shiori` because a component cannot start with a digit.
+
+## Work in a session
+
+- Add a project, including any additional directories, or select a working directory for a new session. Use **Settings** to enable providers, check quotas, choose permission defaults, review approval history and test auto-approval rules. After editing a suggested rule, choose **Check matches** to see how many requests in the session match the combined rules, including requests you previously denied. Adding rules to the draft does not enable them until you save.
+- Choose a provider, model, effort and permission mode below the prompt. Type `/` for skills. Use the paperclip or drop up to four files at a time into the composer. You can attach text, paste a screenshot or choose JPEG, PNG and GIF images. Shiori scales images to at most 2048 pixels per side and sends JPEG attachments up to 160 KiB each. The full local request must fit in 1 MiB.
+- Edit while the agent works. **Queue** adds a follow-up. Queued messages support editing, removal and, when the provider permits it, steering. **Stop** targets the current run. Review pending approvals and expand the activity row for tool output. If a request offers **Review exact commands**, adding selected commands to the global allowlist affects future requests. Answer the current request separately.
+- Use a reply's menu to fork a completed answer or rewind to a prompt. A rewind stays reversible until you send a replacement. Use the session menu for handoff, rename, pin, archive, restore or delete. For a handoff, select the receiving model and between 1 and 50 recent turns. Leave the memo option unchecked for a quick handoff. Check the instruction before selecting **Hand off and send**. Forked sessions and subsessions appear under their parent when both are in the same section.
+- Follow `#:id` references and project file links in replies. File previews use the core's registered-directory checks. Fenced diagrams display as source. The Linux app currently uses English labels.
+- Drafts autosave per session. Unsent input during a run stays in memory until the run ends. If the saved version changes or acknowledgement is lost, **Review** the saved draft and your edits before continuing. Check the queue and conversation before sending again. The client never retries a send automatically. If another client deletes the session, use **Recover draft** in the sidebar to copy unsaved text and images before closing.
+
+### Keyboard
+
+| Keys | Action |
+| --- | --- |
+| Ctrl+N / Ctrl+Shift+N | New session / add project |
+| Ctrl+F, then ↑ or ↓ and Enter | Search and open a session |
+| Alt+← / Alt+→ | Back / forward through visited sessions |
+| Alt+↑ / Alt+↓ | Previous / next prompt in the conversation |
+| ↑ / ↓ in an empty editor | Recall sent prompts without saving a preview |
+| Enter / Shift+Enter | Send or queue / insert a line break |
+| Escape twice in the idle editor | Choose a prompt to rewind |
+| Ctrl+, / Ctrl+R / Ctrl+Q | Settings / refresh / quit |
+
+The keyboard menu lists the current prefix shortcuts. Press **Ctrl+B** followed by **Space**, **N**, **Shift+N**, **B**, **F** or **U** for search, new session, add project, back, forward or next unread. Change the prefix under **Settings → Display**. A custom prefix takes precedence over another shortcut using the same key.
+
+## Core and local data
+
+By default the app starts a private core over a socketpair. Closing the window stops runs owned by that core, with a confirmation if work is active. To keep runs alive with the window closed, install the [daemon](../docs/cli.md) using `shiori daemon install` in a working systemd user session and reopen the app. Use `shiori daemon status`, `start`, `stop`, `restart` or `uninstall` to manage it.
+
+With the daemon enabled, Shiori connects to the same user's `ui.sock`, checks the state root and required capabilities, and asks the service manager to start a stopped daemon. Connection errors are shown in the window. The **iPhone** panel requires this mode for pairing, revocation, project permissions and mobile notification settings. Enabling the HTTPS gateway is a separate, explicit action.
+
+The [state directory](../docs/privacy.md#local-state) follows `SHIORI_STATE_DIR`. Session pins in `local/pinned-threads.json` protect sessions from automatic archiving. Desktop preferences, including themes, project pins and the shortcut prefix, live in `$XDG_CONFIG_HOME/shiori/desktop.json` (normally `~/.config/shiori/desktop.json`). Webhook secrets can use `secret-tool` and an unlocked Secret Service keyring. See [configuration](../docs/configuration.md#completion-webhooks).
+
+## Test
+
+On Ubuntu or Debian, add the test tools and run from the repository root:
+
+```sh
+sudo apt-get install desktop-file-utils dbus-x11 xvfb xauth xdotool xclip python3 fonts-dejavu-core
+make -C linux test smoke
+```
+
+`test` runs vet, race-enabled tests of the Go state and presentation logic, and desktop entry validation. `smoke` builds the regular GTK executable, opens it under Xvfb and a private session bus, and drives it with a temporary home, state directory and fake provider. It covers explicit start and resume, prompt recall, links, saving on close and image paste. Native GTK objects use the regular build because the pinned bindings' weak-pointer dependency is incompatible with Go's race-build pointer checks. The virtual display does not exercise a Wayland compositor, a systemd user session or a physical iPhone.

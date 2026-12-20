@@ -1,0 +1,227 @@
+package main
+
+import (
+	_ "embed"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+
+	"github.com/3arc-dev/shiori/internal/domain"
+	"github.com/3arc-dev/shiori/internal/state"
+	"github.com/diamondburned/gotk4/pkg/gdk/v4"
+	"github.com/diamondburned/gotk4/pkg/gtk/v4"
+)
+
+type preferences struct {
+	Pinned                        []string `json:"-"`
+	ProjectPins, Collapsed        map[string]bool
+	ExpandArchive, Notify         bool
+	Prefix, Light, Dark, Fixed    string
+	Provider                      string
+	HiddenProviders, HiddenQuotas map[string]bool
+	Custom                        []theme
+}
+
+func preferencesPath() (string, error) {
+	dir, err := os.UserConfigDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, "shiori", "desktop.json"), nil
+}
+
+func loadPrefs() preferences {
+	p := preferences{Prefix: "b", Notify: true, Light: "dayfox", Dark: "nightfox", Provider: "codex"}
+	if path, err := preferencesPath(); err == nil {
+		if data, err := os.ReadFile(path); err == nil {
+			var saved = p
+			if json.Unmarshal(data, &saved) == nil {
+				p = saved
+			}
+		}
+	}
+	if p.ProjectPins == nil {
+		p.ProjectPins = map[string]bool{}
+	}
+	if p.Collapsed == nil {
+		p.Collapsed = map[string]bool{}
+	}
+	if p.HiddenProviders == nil {
+		p.HiddenProviders = map[string]bool{}
+	}
+	if p.HiddenQuotas == nil {
+		p.HiddenQuotas = map[string]bool{}
+	}
+	return p
+}
+
+func (w *window) savePrefs() {
+	if err := w.prefs.write(); err != nil {
+		w.notice("Could not save desktop settings. " + err.Error())
+	}
+}
+
+func (p preferences) write() error {
+	path, err := preferencesPath()
+	if err != nil {
+		return err
+	}
+	return saveJSON(path, p)
+}
+
+func saveJSON(path string, value any) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		return err
+	}
+	f, err := os.CreateTemp(filepath.Dir(path), "desktop-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(f.Name())
+	err = json.NewEncoder(f).Encode(value)
+	if closeErr := f.Close(); err != nil {
+		return err
+	} else if closeErr != nil {
+		return closeErr
+	}
+	return os.Rename(f.Name(), path)
+}
+
+func (w *window) enabledProviders(current string) []string {
+	var enabled []string
+	for _, p := range providers {
+		if p == current || (!w.prefs.HiddenProviders[p] && !domain.ProviderDisabled(p)) {
+			enabled = append(enabled, p)
+		}
+	}
+	return enabled
+}
+
+type theme struct {
+	ID, Name, Variant, Value string
+}
+
+// Fallback palettes are from the bundled Tinted Theming catalog.
+var defaults = []theme{
+	{"dayfox", "Dayfox", "light", "f6f2ee dbd1dd d3c7bb 534c45 824d5b 3d2b5a 643f61 f4ece6 a5222f 955f61 ac5402 396847 287980 2848a9 6e33ce a440b5"},
+	{"nightfox", "Nightfox", "dark", "192330 212e3f 29394f 575860 71839b cdcecf aeafb0 e4e4e5 c94f6d f4a261 dbc074 81b29a 63cdcf 719cd6 9d79d6 d67ad2"},
+}
+
+var palettePattern = regexp.MustCompile(`^([a-fA-F0-9]{6} ){15}[a-fA-F0-9]{6}$`)
+
+func readThemes() []theme {
+	exe, _ := os.Executable()
+	path := filepath.Join(filepath.Dir(exe), "..", "share", "shiori", "Base16", "catalog.json")
+	data, err := os.ReadFile(path)
+	var themes []theme
+	if err == nil && json.Unmarshal(data, &themes) == nil && len(themes) > 0 {
+		return themes
+	}
+	return slices.Clone(defaults)
+}
+
+func parseTheme(name string, data []byte) (theme, error) {
+	var colors [16]string
+	entry := regexp.MustCompile(`(?i)^\s*base0([0-9a-f]):\s*["']?#?([0-9a-f]{6})["']?\s*(?:#.*)?$`)
+	for line := range strings.SplitSeq(string(data), "\n") {
+		if m := entry.FindStringSubmatch(line); m != nil {
+			colors[strings.Index("0123456789abcdef", strings.ToLower(m[1]))] = m[2]
+		}
+	}
+	t := theme{ID: "custom/" + name, Name: name, Value: strings.Join(colors[:], " ")}
+	if !palettePattern.MatchString(t.Value) {
+		return theme{}, errors.New("Expected six-digit RGB values for base00 through base0F")
+	}
+	return t, nil
+}
+
+//go:embed style.css
+var stylesheet string
+
+func (w *window) applyStyle() {
+	s := gtk.SettingsGetDefault()
+	if w.css == nil {
+		w.themes = readThemes()
+		w.css = gtk.NewCSSProvider()
+		gtk.StyleContextAddProviderForDisplay(gdk.DisplayGetDefault(), w.css, gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+		s.NotifyProperty("gtk-application-prefer-dark-theme", w.applyStyle)
+		s.NotifyProperty("gtk-theme-name", w.applyStyle)
+	}
+	id := w.prefs.Fixed
+	name, _ := s.ObjectProperty("gtk-theme-name").(string)
+	dark := s.ObjectProperty("gtk-application-prefer-dark-theme") == true || strings.Contains(strings.ToLower(name), "dark")
+	t := defaults[0]
+	if dark {
+		t = defaults[1]
+	}
+	if id == "" {
+		id = w.prefs.Light
+		if dark {
+			id = w.prefs.Dark
+		}
+	}
+	for _, v := range append(slices.Clip(w.themes), w.prefs.Custom...) {
+		if v.ID == id && palettePattern.MatchString(v.Value) {
+			t = v
+			break
+		}
+	}
+	var defs strings.Builder
+	for i, v := range strings.Fields(t.Value) {
+		fmt.Fprintf(&defs, "@define-color sh%x #%s;\n", i, v)
+	}
+	w.css.LoadFromString(defs.String() + stylesheet)
+}
+
+// The core's startup archive pass reads this same file on both desktops.
+// Keep its ordering when pinning or unpinning a single session.
+func sessionPins() (string, []string, error) {
+	root, err := state.DefaultRoot()
+	if err != nil {
+		return "", nil, err
+	}
+	path := filepath.Join(root, "local", "pinned-threads.json")
+	data, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return path, nil, nil
+	}
+	if err != nil {
+		return path, nil, err
+	}
+	var ids []string
+	err = json.Unmarshal(data, &ids)
+	return path, ids, err
+}
+
+func setPinned(id string, pin bool) ([]string, error) {
+	path, ids, err := sessionPins()
+	if err != nil {
+		return nil, err
+	}
+	i := slices.Index(ids, id)
+	if pin && i < 0 {
+		ids = append(ids, id)
+	} else if !pin && i >= 0 {
+		ids = slices.Delete(ids, i, i+1)
+	} else {
+		return ids, nil
+	}
+	return ids, saveJSON(path, ids)
+}
+
+func (w *window) pin(id string, pin bool) {
+	ids, err := setPinned(id, pin)
+	if err != nil {
+		w.notice("Could not update pinned sessions. " + err.Error())
+		return
+	}
+	w.prefs.Pinned = ids
+	w.epoch++
+	w.renderSidebar()
+	w.renderHeader()
+}

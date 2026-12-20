@@ -18,7 +18,14 @@ func TestParseThreadURL(t *testing.T) {
 	if id, ok := ParseThreadURL("shiori://thread/11111111-1111-4111-8111-111111111111"); !ok || id != "11111111-1111-4111-8111-111111111111" {
 		t.Fatalf("valid URL rejected: %q %v", id, ok)
 	}
+	if id, ok := ParseThreadURL("shiori://session/7a"); !ok || id != "7a" {
+		t.Fatalf("valid session prefix rejected: %q %v", id, ok)
+	}
 	for _, bad := range []string{
+		"shiori://session/7a?send=1",
+		"shiori://session/7a#extra",
+		"shiori://user@thread/7a",
+		"shiori://session/%2Ftmp",
 		"http://127.0.0.1:43170/#/thread/11111111-1111-4111-8111-111111111111",
 		"shiori://other/11111111-1111-4111-8111-111111111111",
 		"shiori://thread/",

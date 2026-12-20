@@ -1,6 +1,6 @@
 # Keyboard Navigation Design
 
-> **Design note.** The macOS shortcut list that ships is [Mac app](desktop.md). Sections that tell you to build `./cmd/shiori-gtk` describe a Linux app that is not in this repository.
+> **Design note.** See the [Mac](desktop.md) and [Linux](../linux/README.md#keyboard) guides for the shortcuts in each app.
 
 The native desktop UI for the Go version lets users recall sent messages from the composer and use the keyboard to find, create, and switch sessions. Implement the behavior on macOS first, then match it in Linux GTK. Each client detects wrapping from the visual lines its composer actually renders. [Desktop guide](desktop.md)
 
@@ -17,7 +17,7 @@ The native desktop UI for the Go version lets users recall sent messages from th
 
 ## Prefix and Settings
 
-Add a **Keyboard** category to the existing macOS settings. On Linux GTK, open keyboard settings from **Shortcuts** in the upper right. Show the prefix as `Ctrl + [B ▾]` and let the user choose a letter from A to Z to pair with Ctrl. The default is `B`. Save the choice in the client's local settings and apply it after clicking **Save** to shortcut handling and labels. The second key uses the assignments in the table above. [macOS settings](../macos/Sources/ShioriApp/SettingsView.swift#L4)
+On Linux, choose the Ctrl prefix letter under **Settings → Display**. The default is `B`. The client saves changes immediately. The upper-right keyboard menu shows the current assignments. [macOS settings](../macos/Sources/ShioriApp/SettingsView.swift)
 
 1. Consume the configured Ctrl-plus-letter combination and wait for a second key while the main window is active and accepting ordinary input. Search, settings, creation dialogs, and text fields with active IME composition keep their own key handling.
 2. Consume the next non-modifier keystroke once, leave the waiting state, and run the corresponding action. Consume unassigned and unavailable actions too. For example, pressing `Enter` while waiting leaves the message unsent.
@@ -29,7 +29,7 @@ Let native input handle `↑` and `↓` first during IME composition, with a tex
 
 - Pressing `↑` on the first line recalls the most recent sent text from the session's `turns`, skipping empty messages. While in history, `↑` recalls older text and `↓` recalls newer text. Stepping past the newest entry restores the original draft and caret position. Place the caret at the beginning when recalling with `↑` and at the end with `↓`.
 - Recalled text appears temporarily. Keep the working draft and its attachments while browsing history, and leave past attachments out. Adopt the recalled text as the working input when the user edits it or when the send or queue action is accepted. [macOS `promptHistory` and send action](../macos/Sources/ShioriApp/ContentView.swift#L1830)
-- Keep the working draft under its original ID when switching sessions. On macOS, use `flushPendingSave` and keep the input if saving fails. For input that autosave skips during a run, keep a copy in memory by session ID. On Linux, preserve unsent drafts by saving the edited text under the outgoing ID before switching, then restoring the selected session's draft or saved input. After sending, GTK clears the composer only if its session ID and edit revision still match the submission. [macOS draft saving](../macos/Sources/ShioriApp/AppStore.swift#L1342)
+- Keep the working draft under its original ID when switching sessions. On macOS, use `flushPendingSave` and keep the input if saving fails. For input that autosave skips during a run, keep a copy in memory by session ID. GTK starts a save for the outgoing session and restores the selected session's editor without waiting for the save. A send moves its content to a snapshot so a later acknowledgement cannot erase new input. [GTK editor](../linux/cmd/shiori-gtk/editor.go)
 
 ## Session Search
 
@@ -52,7 +52,7 @@ Keep an in-memory list of full session IDs and the current position per window. 
 | Client | Changes and existing entry points |
 | --- | --- |
 | macOS | Handle the prefix in the main `ShioriApp` window and add settings in `SettingsView`. Put the shortcuts button in the upper-right `ContentView` toolbar. Reuse `PopoverSearchField` and model picker navigation for search. The existing `⌘F` continues to open sidebar search. Navigate via `AppStore.selectThread` and create projects through `ProjectEditorSheet` → `saveProject`. [Window and key settings](../macos/Sources/ShioriApp/ShioriApp.swift#L85) · [Upper-right toolbar](../macos/Sources/ShioriApp/ContentView.swift#L1021) · [Project form](../macos/Sources/ShioriApp/ContentView.swift#L4158) |
-| Linux GTK | Add the upper-right button, search popover, keyboard settings, and project form to `buildWindow`. Navigate with `selectThread`. Use `ListProjects` and `CreateDraft` to start sessions. Connect the existing `projects.add` RPC to the Go client and include the already provided `shortId` in `ThreadSummary`. Pin the GTK dependency and verify the build during Linux development. [Go client](../internal/socketclient/client.go#L346) · [Project registration RPC](../internal/cli/serve.go#L638) · [Go dependencies](../go.mod) |
+| Linux GTK | [Sidebar and shortcuts](../linux/cmd/shiori-gtk/sidebar.go) · [Composer](../linux/cmd/shiori-gtk/composer.go) · [Project form and settings](../linux/cmd/shiori-gtk/settings.go) · [Go client](../internal/socketclient/desktop.go) |
 
 `prefix → n` always creates a fresh session ID. Because macOS `createNewDraft` can reuse an existing draft, use its fresh-creation path for this action. Use the current registered project's ID and working directory. If it is unregistered, use the current session's working directory. Disable the action if no working directory can be determined. Resolve the model, permission mode, and additional directories using the existing client and core creation paths. [macOS draft creation](../macos/Sources/ShioriApp/AppStore.swift#L884) · [Core project resolution](../internal/cli/serve.go#L476)
 
@@ -63,4 +63,4 @@ Keep an in-memory list of full session IDs and the current position per window. 
 | 1. macOS composer and selection | Test explicit line breaks, wrapping, window resizing, trailing blank lines, text selection, Japanese IME, and skill completion. Verify that browsing history restores the draft, attachments, and caret. Ensure a save failure or a switch during a run preserves edits. |
 | 2. Navigation history and search | Mix sidebar, link, and search navigation when going back, going forward, and branching. Exercise soft deletion, fetch failure, and rapid navigation. Test queries combining project names and titles, duplicate titles, a bare `#`, copied short IDs, full IDs, ambiguous matches, and disappearing results. Hover and IME confirmation leave the current session open, while Enter and click open the selected ID. |
 | 3. Prefix, settings, shortcuts, and creation | Test the default `Ctrl+B`, timeout, `Esc`, unassigned keys, modifier-only input, key repeat, and switching windows. Changing the prefix to `G` makes `Ctrl+G → Space` open search and gives `Ctrl+B` back to ordinary input. Check the `prefix → b` binding, shortcut labels, and settings persistence after restart. Keys and clicks run the same actions. Verify that `n` creates a fresh ID even when a draft exists and that `N` opens the project form. Run `npm run test:macos` and `mise exec -- ruby macos/build_app.rb`, then check the built app. |
-| 4. Linux GTK | Run `CGO_ENABLED=1 go build -tags gtk4 ./cmd/shiori-gtk` on Linux. In the app, check wrapping and trailing blank lines, IME key priority, search confirmation, settings changes, and switching during a send with per-session input restoration. |
+| 4. Linux GTK | Run `make -C linux test smoke` on Linux. In the app, check wrapping and trailing blank lines, IME key priority, search confirmation, settings changes, and switching during a send with per-session input restoration. |

@@ -1,0 +1,413 @@
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"reflect"
+	"slices"
+	"strings"
+
+	"github.com/3arc-dev/shiori/internal/domain"
+	"github.com/diamondburned/gotk4/pkg/glib/v2"
+	"github.com/diamondburned/gotk4/pkg/gtk/v4"
+)
+
+type turnView struct {
+	turn                           domain.Turn
+	view                           *gtk.Box
+	editable, canAnswer, canRewind bool
+}
+
+type conversation struct {
+	chatPane, feed, past, turns, tail, jumpButtons *gtk.Box
+	chatScroll                                     *gtk.ScrolledWindow
+	visible                                        []turnView
+	first                                          int
+	expanded                                       map[string]bool
+	atEnd                                          bool
+	handingOff                                     map[string]bool
+}
+
+func (w *window) buildConversation() {
+	w.handingOff = map[string]bool{}
+	w.past = column(8)
+	w.turns = column(28)
+	w.tail = column(10)
+	w.feed = column(16, w.past, w.turns, w.tail)
+	margin(&w.feed.Widget, 14, 26)
+	w.chatScroll = scroller(w.feed)
+	overlay := gtk.NewOverlay()
+	overlay.SetChild(w.chatScroll)
+	w.jumpButtons = row(3, icon("go-up", "Previous prompt  ·  Alt+Up", func() { w.jump(-1) }), icon("go-down", "Next prompt  ·  Alt+Down", func() { w.jump(1) }))
+	w.jumpButtons.AddCSSClass("jump-buttons")
+	w.jumpButtons.SetVAlign(gtk.AlignEnd)
+	w.jumpButtons.SetHAlign(gtk.AlignEnd)
+	margin(&w.jumpButtons.Widget, 6, 16)
+	w.jumpButtons.SetVisible(false)
+	overlay.AddOverlay(w.jumpButtons)
+	w.chatPane = column(0, overlay)
+	w.chatPane.SetVExpand(true)
+	w.resetChat()
+}
+
+func (w *window) resetChat() {
+	clear(w.past)
+	clear(w.turns)
+	clear(w.tail)
+	w.visible = nil
+	w.first = -1
+	w.expanded = map[string]bool{}
+	w.atEnd = true
+	w.jumpButtons.SetVisible(false)
+}
+
+func (w *window) jump(delta int) {
+	adj := w.chatScroll.VAdjustment()
+	y := adj.Value()
+	for i := range w.visible {
+		if delta < 0 {
+			i = len(w.visible) - 1 - i
+		}
+		item := w.visible[i]
+		if subsessionResult(item.turn.Prompt) {
+			continue
+		}
+		_, top, ok := item.view.TranslateCoordinates(w.feed, 0, 0)
+		if !ok {
+			continue
+		}
+		if delta < 0 && top < y-4 || delta > 0 && top > y+4 {
+			adj.SetValue(top)
+			return
+		}
+	}
+	if delta > 0 {
+		adj.SetValue(adj.Upper())
+	} else if w.first > 0 {
+		w.earlier()
+	} else {
+		adj.SetValue(0)
+	}
+}
+
+func (w *window) earlier() {
+	adj := w.chatScroll.VAdjustment()
+	gap := adj.Upper() - adj.Value()
+	w.first = max(0, w.first-16)
+	w.renderConversation()
+	id := w.sel
+	glib.TimeoutAdd(55, func() {
+		if w.sel == id {
+			adj.SetValue(adj.Upper() - gap)
+		}
+	})
+}
+
+func (w *window) renderConversation() {
+	s := w.detail
+	e := w.edits[w.sel]
+	adj := w.chatScroll.VAdjustment()
+	bottom := w.atEnd || adj.Value()+adj.PageSize()+35 >= adj.Upper()
+	w.atEnd = false
+	clear(w.past)
+	clear(w.tail)
+	var turns []domain.Turn
+	if s != nil {
+		turns = s.Turns
+	}
+	if w.first < 0 || w.first > len(turns) {
+		w.first = max(0, len(turns)-16)
+	}
+	if w.first > 0 {
+		w.past.Append(button(fmt.Sprintf("Show earlier turns  ·  %d", w.first), w.earlier, "flat"))
+	}
+	if s != nil {
+		w.relationships(*s)
+	}
+	w.jumpButtons.SetVisible(len(turns) > 1)
+	// Keep stable widgets for earlier turns, including selections and expanders.
+	i := 0
+	for j := w.first; j < len(turns) && i < len(w.visible); j++ {
+		v := w.visible[i]
+		if !reflect.DeepEqual(v.turn, turns[j]) || v.editable != s.writable() || v.canAnswer != canAnswer(*s, j) || v.canRewind != s.canRewind() {
+			break
+		}
+		i++
+	}
+	for _, v := range w.visible[i:] {
+		w.turns.Remove(v.view)
+	}
+	w.visible = slices.Delete(w.visible, i, len(w.visible))
+	for j := w.first + i; j < len(turns); j++ {
+		v := w.renderTurn(*s, j)
+		w.turns.Append(v)
+		w.visible = append(w.visible, turnView{turns[j], v, s.writable(), canAnswer(*s, j), s.canRewind()})
+	}
+	if e != nil && e.unavailable {
+		w.feed.SetVAlign(gtk.AlignStart)
+		w.tail.Append(paragraph("This session is no longer available. Copy your unsaved draft before closing.", "warning"))
+		if e.problem != "" {
+			w.tail.Append(paragraph(e.problem))
+		}
+		w.tail.Append(w.draftPreview("Unsaved draft", e.value))
+	} else if len(turns) == 0 && (e == nil || e.sending == nil) {
+		w.feed.SetVAlign(gtk.AlignCenter)
+		w.welcome(s)
+	} else {
+		w.feed.SetVAlign(gtk.AlignStart)
+	}
+	if e != nil && e.sending != nil {
+		w.tail.Append(w.question("Sending…", e.sending.draft.Prompt, e.sending.draft.Attachments, ""))
+		bottom = true
+	}
+	if s != nil {
+		if s.RewindTurnID != "" && s.writable() {
+			w.tail.Append(row(8, line("Rewound to an earlier prompt.", "accent"), button("Undo rewind", w.undoRewind)))
+		}
+		if s.CrashRecovery != nil {
+			w.recovery(*s)
+		}
+		if len(s.QueuedMessages) > 0 {
+			w.queue(*s)
+		}
+		if s.ReadOnly || s.archived() {
+			msg := "Archived session"
+			if s.ReadOnly {
+				msg = "Read only  ·  " + s.OwnerMachineID
+			}
+			w.tail.Append(paragraph(msg, "muted"))
+		}
+	}
+	if bottom {
+		id := w.sel
+		glib.TimeoutAdd(45, func() {
+			if id == w.sel {
+				adj.SetValue(adj.Upper())
+			}
+		})
+	}
+}
+
+func (w *window) welcome(s *session) {
+	title := "What would you like to work on?"
+	if s != nil && s.Status == "draft" {
+		title = "Continue your draft"
+	}
+	card := column(12, label("栞", "brand-mark", "accent"), paragraph(title, "hero"))
+	card.SetHAlign(gtk.AlignCenter)
+	if s == nil || s.writable() {
+		card.Append(paragraph("Write a prompt below or choose a starting point.", "muted"))
+		shortcuts := column(8)
+		add := func(key, title string, run func()) {
+			b := button("", run, "flat")
+			b.SetChild(row(12, label(key, "shortcut", "muted", "small"), label(title)))
+			shortcuts.Append(b)
+		}
+		add("/", "Browse skills", w.pickSkill)
+		add("Ctrl + Shift + N", "Add a project", func() { w.projectDialog(domain.Project{}) })
+		add("Ctrl + ,", "Configure providers and appearance", w.settings)
+		card.Append(shortcuts)
+	}
+	w.tail.Append(card)
+}
+
+func (w *window) relationships(s session) {
+	var links []action
+	add := func(kind, id string) {
+		if id == "" {
+			return
+		}
+		name := "#:" + id
+		if v, ok := w.seen[id]; ok {
+			name = v.ref() + "  " + v.name()
+		}
+		runes := []rune(name)
+		if len(runes) > 50 {
+			name = string(runes[:49]) + "…"
+		}
+		links = append(links, action{kind + "  " + name, func() { w.follow(id) }})
+	}
+	add("Forked from", s.ForkFrom)
+	add("Parent", s.SubagentFrom)
+	add("Handed off from", s.HandoffFrom)
+	for _, id := range s.HandoffTo {
+		add("Handed off to", id)
+	}
+	for _, child := range s.SubagentTo {
+		add("Subsession", child.ThreadID)
+	}
+	for _, item := range w.sessions {
+		if item.ForkFrom == s.ID {
+			add("Fork", item.ID)
+		}
+	}
+	if len(links) > 0 {
+		w.past.Append(row(5, menu(fmt.Sprintf("%d related sessions", len(links)), "Related sessions", links...), space()))
+	}
+}
+
+func (w *window) follow(id string) {
+	if target, err := resolve(w.sessions, id); err != nil {
+		w.notice(err.Error())
+	} else {
+		w.open(target)
+	}
+}
+
+func (w *window) message(text string) *gtk.Label {
+	l := paragraph("", "message")
+	l.SetMarkup(messageMarkup(text))
+	l.ConnectActivateLink(func(uri string) bool {
+		if target, ok := strings.CutPrefix(uri, "shiori-preview:"); ok {
+			w.showPreview(target)
+			return true
+		}
+		if !messageLinkAllowed(uri) {
+			return true
+		}
+		if scheme, _, _ := strings.Cut(uri, ":"); strings.EqualFold(scheme, "shiori") {
+			if id, err := linkRef(uri); err == nil {
+				w.follow(id)
+			} else {
+				w.notice(err.Error())
+			}
+			return true
+		}
+		return false
+	})
+	return l
+}
+
+func subsessionResult(text string) bool {
+	return strings.HasPrefix(text, "Shiori subsession result.") || strings.HasPrefix(text, "Shiori subagent result.")
+}
+
+func (w *window) question(author, text string, files []domain.Attachment, when string) *gtk.Box {
+	if subsessionResult(text) {
+		author = "Subsession result"
+	}
+	head := row(6, label(author, "strong"), line(prettyTime(when), "muted", "small"), icon("edit-copy", "Copy prompt", func() { copyText(domain.PromptText(text, files)) }))
+	b := column(4, head)
+	b.AddCSSClass("question")
+	if text != "" {
+		if subsessionResult(text) {
+			exp := gtk.NewExpander("View result")
+			exp.SetChild(w.message(text))
+			b.Append(exp)
+		} else {
+			b.Append(w.message(text))
+		}
+	}
+	if len(files) > 0 {
+		bar := row(6)
+		for _, file := range files {
+			bar.Append(w.attachmentButton(file))
+		}
+		area := gtk.NewScrolledWindow()
+		area.SetPolicy(gtk.PolicyAutomatic, gtk.PolicyNever)
+		area.SetChild(bar)
+		b.Append(area)
+	}
+	return b
+}
+
+func canAnswer(s session, i int) bool {
+	return s.writable() && s.Status == "waiting_permission" && i == len(s.Turns)-1 &&
+		(s.CanAnswerPermission == nil || *s.CanAnswerPermission)
+}
+
+func (w *window) renderTurn(s session, i int) *gtk.Box {
+	t := s.Turns[i]
+	b := column(10, w.question("You", t.Prompt, t.Attachments, t.SentAt))
+	response := domain.TurnText(t)
+	id := t.ID
+	header := row(6, label(providerName(s.Provider), "strong", "accent"), line(usageText(t), "muted", "small"))
+	if response != "" {
+		header.Append(icon("edit-copy", "Copy reply", func() { copyText(response) }))
+	}
+	var controls []action
+	if s.writable() && t.Status == "completed" && strings.TrimSpace(response) != "" {
+		controls = append(controls, action{"Fork from this reply", func() { w.fork(id) }})
+	}
+	if s.canRewind() {
+		controls = append(controls, action{"Rewind to this prompt…", func() { w.rewind(id) }})
+	}
+	if len(controls) > 0 {
+		header.Append(menu("view-more-symbolic", "Turn actions", controls...))
+	}
+	b.Append(header)
+	w.activity(b, t)
+	var chunk strings.Builder
+	flush := func() {
+		if strings.TrimSpace(chunk.String()) != "" {
+			b.Append(w.message(chunk.String()))
+		}
+		chunk.Reset()
+	}
+	for _, event := range t.Events {
+		switch event["type"] {
+		case "text":
+			chunk.WriteString(str(event, "text"))
+		case "raw":
+			if event["subtype"] == "steer" {
+				flush()
+				var files []domain.Attachment
+				if json.Unmarshal([]byte(str(event, "attachments")), &files) != nil || !domain.ValidAttachments(files) {
+					files = nil
+				}
+				b.Append(w.question("Added to run", str(event, "prompt", "line"), files, str(event, "sentAt")))
+			}
+		}
+	}
+	flush()
+	if canAnswer(s, i) {
+		for _, event := range t.Events {
+			if event["type"] == "permission" && str(event, "requestId") != "" && event["decision"] == nil && event["autoApproved"] != true && event["autoApprovedReason"] != "model" {
+				b.Append(w.approval(s.ID, t.ID, event))
+			}
+		}
+	}
+	kind, message, reset := domain.ResolveTurnError(t)
+	if message != "" || t.Status == "error" {
+		if message == "" {
+			message = string(kind)
+		}
+		if reset != "" {
+			message += "\nResets " + reset
+		}
+		b.Append(paragraph(message, "warning"))
+		if s.writable() && i == len(s.Turns)-1 && slices.ContainsFunc(t.Events, func(e domain.Event) bool {
+			return e["type"] == "error" && e["subtype"] == domain.ComputerUseApprovalTimeout
+		}) {
+			b.Append(button("Retry computer use", func() { w.mutate("threads.retryComputerUse", params{"id": w.sel, "turnId": id}, nil) }))
+		}
+	} else if t.Status == "stopped" {
+		b.Append(label("Stopped", "muted"))
+	}
+	if s.ForkTurnID == t.ID && s.ForkFrom != "" {
+		b.Append(gtk.NewSeparator(gtk.OrientationHorizontal))
+		b.Append(label("Forked conversation  ·  New messages start here", "small", "accent"))
+	}
+	return b
+}
+
+func str(e domain.Event, keys ...string) string {
+	for _, k := range keys {
+		if v, ok := e[k].(string); ok && v != "" {
+			return v
+		}
+	}
+	return ""
+}
+
+func usageText(t domain.Turn) string {
+	for _, e := range slices.Backward(t.Events) {
+		if e["type"] == "usage" && e["used"] != nil {
+			if e["size"] != nil {
+				return fmt.Sprintf("%v / %v tokens", e["used"], e["size"])
+			}
+			return fmt.Sprintf("%v tokens", e["used"])
+		}
+	}
+	return ""
+}

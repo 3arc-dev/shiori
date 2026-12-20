@@ -182,3 +182,51 @@ func TestQueueStartSpecificMessagePreservesOrder(t *testing.T) {
 		t.Fatalf("unexpected remaining queue: %+v", started.Thread.QueuedMessages)
 	}
 }
+
+func TestSendNextQueuedPreservesEditedDraft(t *testing.T) {
+	s := newTestStore(t)
+	id := finishedFixture(t, s)
+	var queued domain.QueuedMessage
+	var saved uint64
+	update(t, s, func(tx *Tx) error {
+		now := time.Now()
+		first, err := tx.Enqueue(id, "Edit this", []domain.Attachment{{Text: "keep the file"}}, now)
+		if err != nil {
+			return err
+		}
+		queued, err = tx.Enqueue(id, "Run this", nil, now)
+		if err != nil {
+			return err
+		}
+		edited, err := tx.Dequeue(id, first.ID)
+		if err != nil {
+			return err
+		}
+		_, saved, err = tx.SaveUIDraft(DraftInput{ID: id, Draft: domain.Draft{Provider: "codex", Prompt: edited.Prompt, Attachments: edited.Attachments}}, now)
+		return err
+	})
+	update(t, s, func(tx *Tx) error {
+		run, ok, err := tx.StartNextQueued(id, testOwner, time.Now())
+		if err != nil {
+			return err
+		}
+		if !ok || run.Run.TurnID != queued.ID || run.Prompt != queued.Prompt || len(run.Attachments) != 0 {
+			t.Fatalf("started wrong prompt: %+v", run)
+		}
+		// Simulate an interruption after the start was published, before cleanup.
+		return tx.writeQueue(id, []domain.QueuedMessage{queued})
+	})
+	if err := s.Read(func(tx *Tx) error {
+		session, err := tx.Get(id, nil)
+		if err != nil {
+			return err
+		}
+		d := session.Draft
+		if d == nil || d.Prompt != "Edit this" || len(d.Attachments) != 1 || d.Attachments[0].Text != "keep the file" || session.DraftGeneration < saved || len(session.QueuedMessages) != 0 {
+			t.Fatalf("saved draft after queue start: %+v (generation %d)", d, session.DraftGeneration)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+}

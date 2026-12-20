@@ -2,6 +2,7 @@ node_modules/
 *.log
 macos/.build/
 macos/build/
+/linux/build/
 
 .DS_Store
 **/xcuserdata/

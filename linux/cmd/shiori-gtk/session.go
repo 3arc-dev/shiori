@@ -1,0 +1,277 @@
+package main
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/3arc-dev/shiori/internal/domain"
+	"github.com/3arc-dev/shiori/internal/socketclient"
+)
+
+// List and detail share the same wire fields. Only a detail has turns and an
+// editable draft. Keep the server's optional capabilities distinct from false.
+type session struct {
+	domain.Thread
+	Project                                      *domain.ProjectRef
+	Generation                                   uint64 `json:"draftGeneration"`
+	FinishedTurnCount, QueuedCount               int
+	HasDraft                                     bool
+	CurrentTurnID                                string
+	CanStop, CanAnswerPermission, CanSteerQueued *bool
+	ExecutionOwner                               string
+	RunningTools                                 []domain.Event
+}
+
+func (s session) archived() bool { return domain.StringValue(s.ArchivedAt) != nil }
+func (s session) writable() bool { return !s.ReadOnly && !s.archived() }
+func (s session) name() string {
+	if strings.TrimSpace(s.Title) == "" {
+		return "Untitled session"
+	}
+	return strings.Join(strings.Fields(s.Title), " ")
+}
+func (s session) ref() string {
+	if s.ShortID != "" {
+		return "#:" + s.ShortID
+	}
+	return "#:" + s.ID
+}
+func (s session) last() domain.Turn {
+	if len(s.Turns) == 0 {
+		return domain.Turn{}
+	}
+	return s.Turns[len(s.Turns)-1]
+}
+func (s session) forkDraft() bool {
+	return s.RewindTurnID == "" && s.ForkFrom != "" && s.ForkTurnID != "" &&
+		(s.last().ID == s.ForkTurnID || len(s.Turns) == 0 && s.Status == "draft")
+}
+
+func (s session) canRewind() bool {
+	return s.writable() && !s.Running() && !s.forkDraft() && s.RewindTurnID == "" &&
+		len(s.QueuedMessages) == 0 && s.QueuedCount == 0 && len(s.Turns) > 0
+}
+
+func (s session) canHandoff() bool {
+	return s.writable() && !s.Running() && !s.forkDraft() && s.RewindTurnID == "" &&
+		(len(s.Turns) > 0 || s.FinishedTurnCount > 0)
+}
+
+func (s session) projectName() string {
+	if s.Project != nil {
+		return s.Project.Name
+	}
+	if s.ReadOnly {
+		return "Other machines"
+	}
+	if s.Cwd == "" {
+		return "Unassigned"
+	}
+	return filepath.Base(s.Cwd)
+}
+func (s session) matches(query string) bool {
+	haystack := strings.ToLower(strings.Join([]string{s.name(), s.projectName(), s.Provider, providerName(s.Provider), s.Cwd, s.OwnerMachineID}, " "))
+	for _, word := range strings.Fields(strings.ToLower(query)) {
+		if strings.HasPrefix(word, "#") {
+			id := strings.TrimPrefix(word[1:], ":")
+			if id == "" || !strings.HasPrefix(strings.ToLower(s.ID), id) && !strings.HasPrefix(strings.ToLower(s.ShortID), id) {
+				return false
+			}
+		} else if !strings.Contains(haystack, word) {
+			return false
+		}
+	}
+	return true
+}
+
+func linkRef(raw string) (string, error) {
+	if id, ok := socketclient.ParseThreadURL(raw); ok {
+		return id, nil
+	}
+	return "", errors.New("Invalid Shiori session link")
+}
+
+func resolve(sessions []session, ref string) (string, error) {
+	ref = strings.ToLower(domain.NormalizeThreadRef(ref))
+	if !domain.ValidID(ref) {
+		return "", errors.New("Invalid session reference")
+	}
+	var found string
+	ambiguous := false
+	for _, s := range sessions {
+		id := strings.ToLower(s.ID)
+		if id == ref {
+			return s.ID, nil
+		}
+		if strings.HasPrefix(id, ref) {
+			ambiguous = found != ""
+			found = s.ID
+		}
+	}
+	if ambiguous {
+		return "", fmt.Errorf("More than one session matches #:%s", ref)
+	}
+	if found == "" {
+		return "", fmt.Errorf("No session matches #:%s", ref)
+	}
+	return found, nil
+}
+
+type visits struct {
+	ids   []string
+	index int
+}
+
+func (h *visits) record(id string) {
+	if id == "" {
+		return
+	}
+	if len(h.ids) > 0 {
+		if h.ids[h.index] == id {
+			return
+		}
+		h.ids = h.ids[:h.index+1]
+	}
+	h.ids = append(h.ids, id)
+	h.index = len(h.ids) - 1
+}
+
+func (h *visits) target(delta int, list []session) int {
+	for i := h.index + delta; i >= 0 && i < len(h.ids); i += delta {
+		if slices.ContainsFunc(list, func(s session) bool { return s.ID == h.ids[i] }) {
+			return i
+		}
+	}
+	return -1
+}
+
+var providers = []string{"codex", "claude", "pi", "agy", "cursor"}
+
+func providerName(id string) string {
+	switch id {
+	case "codex":
+		return "Codex"
+	case "claude":
+		return "Claude Code"
+	case "pi":
+		return "Pi"
+	case "agy":
+		return "Antigravity"
+	case "cursor":
+		return "Grok Build"
+	}
+	return id
+}
+
+func permissionModes(provider string, defaults bool) []string {
+	var modes []string
+	for _, m := range []string{"inherit", "sandbox_read_only", "sandbox_workspace_write", "sandbox_danger_full_access", "tools_read_only", "claude_plan", "claude_accept_edits", "claude_auto", "claude_dont_ask", "claude_bypass", "agy_plan", "agy_accept_edits", "agy_auto", "allow_all", "agy_turbo", "cursor_ask", "cursor_plan", "cursor_sandbox", "cursor_force"} {
+		if domain.EffectivePermissionMode(provider, m) == m && (!defaults || domain.ValidDefaultPermissionMode(provider, m)) {
+			modes = append(modes, m)
+		}
+	}
+	return modes
+}
+
+func modeName(m string) string {
+	switch m {
+	case "inherit":
+		return "Inherit"
+	case "sandbox_read_only", "tools_read_only":
+		return "Read only"
+	case "sandbox_workspace_write":
+		return "Workspace write"
+	case "allow_all":
+		return "Sandbox"
+	case "sandbox_danger_full_access":
+		return "Full access"
+	case "claude_accept_edits", "agy_accept_edits":
+		return "Accept edits"
+	case "claude_dont_ask":
+		return "Don't ask"
+	default:
+		_, title, found := strings.Cut(m, "_")
+		if !found || title == "" {
+			return m
+		}
+		return strings.ToUpper(title[:1]) + title[1:]
+	}
+}
+
+type modelOption struct {
+	ID, Label, DefaultEffort string
+	Efforts                  []string
+}
+type catalog struct {
+	Codex, Claude, Pi, Agy, Cursor []modelOption
+	Errors                         map[string]string
+}
+
+func (m *catalog) options(p string) []modelOption {
+	switch p {
+	case "codex":
+		return m.Codex
+	case "claude":
+		return m.Claude
+	case "pi":
+		return m.Pi
+	case "agy":
+		return m.Agy
+	case "cursor":
+		return m.Cursor
+	}
+	return nil
+}
+
+func textValue(v *string) string {
+	if v != nil {
+		return *v
+	}
+	return ""
+}
+
+func prettyTime(raw string) string {
+	t, err := time.Parse(time.RFC3339Nano, raw)
+	if err != nil {
+		return ""
+	}
+	if t.Local().Format(time.DateOnly) == time.Now().Format(time.DateOnly) {
+		return t.Local().Format("15:04")
+	}
+	return t.Local().Format("Jan 2")
+}
+
+type mutation struct {
+	ID, TurnID, MessageID, StartError string
+	DraftGeneration                   uint64
+	MemoFailed                        bool
+	Message                           domain.QueuedMessage
+}
+
+type params = map[string]any
+
+func sameDraft(a, b domain.Draft) bool {
+	return a.Prompt == b.Prompt && a.Provider == b.Provider && textValue(a.Model) == textValue(b.Model) &&
+		textValue(domain.StringValue(a.Effort)) == textValue(domain.StringValue(b.Effort)) && a.Fast == b.Fast &&
+		slices.EqualFunc(a.Attachments, b.Attachments, attachmentEqual)
+}
+
+func (s session) draft() domain.Draft {
+	if s.Draft != nil {
+		return *s.Draft
+	}
+	return domain.Draft{Provider: s.Provider, Model: s.Model, Effort: s.Effort, Fast: s.Fast != nil && *s.Fast}
+}
+
+// The wire contract represents a cleared effort as JSON null.
+func effortValue(value string) json.RawMessage {
+	if value == "" {
+		return nil
+	}
+	return domain.StringJSON(value)
+}

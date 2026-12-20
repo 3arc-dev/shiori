@@ -1,0 +1,128 @@
+#!/usr/bin/env bash
+# Drive the actual GTK executable on a private display with a fresh D-Bus
+# session, a temporary state root and the same fake provider as the CLI tests.
+set -euo pipefail
+
+if [[ $# == 1 ]]; then
+    temp=$(mktemp -d)
+    trap 'rm -rf "$temp"' EXIT
+    (cd .. && go test -c -o "$temp/provider" ./cmd/shiori)
+    env -i HOME="$temp" PATH="$1:/usr/local/bin:/usr/bin:/bin" LANG=C.UTF-8 \
+        SHIORI_STATE_DIR="$temp/state" GDK_BACKEND=x11 GSK_RENDERER=cairo GTK_A11Y=none \
+        dbus-run-session -- xvfb-run -a -s '-screen 0 1280x900x24' bash "$0" --isolated "$temp"
+    exit
+fi
+[[ $# == 2 && "$1" == --isolated && "$HOME" == "$2" && -x "$HOME/provider" ]]
+cd "$HOME"
+mkdir work
+cd work
+cat > "$HOME/agent" <<'EOF'
+#!/bin/sh
+SHIORI_TEST_PROVIDER=1 exec "$HOME/provider" "$@"
+EOF
+chmod 700 "$HOME/agent"
+for kind in CODEX CLAUDE PI AGY GROK QUOTA; do
+    export "SHIORI_${kind}_BIN=$HOME/agent"
+done
+export SHIORI_TEST_TRACE="$HOME/trace"
+trap 'if [[ -n "${app:-}" ]]; then kill "$app" 2>/dev/null || :; fi; cat "$HOME/gtk.log" >&2' EXIT
+
+wait_for() {
+    for ((i=0; i<80; i++)); do
+        if "$@"; then return 0; fi
+        sleep .1
+    done
+    echo "Timed out waiting for $*" >&2
+    return 1
+}
+window_ready() {
+    wid=$(xdotool search --onlyvisible --name '^Shiori$') && [[ "$wid" =~ ^[0-9]+$ ]]
+}
+key() {
+    xdotool key --clearmodifiers "$@"
+}
+has_input() {
+    key ctrl+a ctrl+c
+    [[ "$(timeout 1 xclip -selection clipboard -o 2>/dev/null)" == "$1" ]]
+}
+check_state() {
+    shiori show "$1" --json | python3 -c '
+import json, sys
+s = json.load(sys.stdin)
+draft = (s.get("draft") or {}).get("prompt", "")
+sys.exit(not (s["status"] == sys.argv[1] and len(s["turns"]) == int(sys.argv[2]) and draft == sys.argv[3]))
+' "$2" "$3" "$4"
+}
+launch() {
+    shiori-gtk "$1" >>"$HOME/gtk.log" 2>&1 &
+    app=$!
+    wait_for window_ready
+    xdotool windowfocus --sync "$wid"
+}
+quit() {
+    key ctrl+q
+    timeout 10 tail --pid="$app" -f /dev/null
+    wait "$app"
+    app=
+}
+
+link=$(shiori draft --provider agy --cwd "$PWD" 'first prompt')
+id=${link##*/}
+launch "$link"
+wait_for has_input 'first prompt'
+check_state "$id" draft 0 'first prompt'
+key Return
+wait_for check_state "$id" idle 1 ''
+key ctrl+r
+xdotool type 'second prompt'
+wait_for check_state "$id" idle 1 'second prompt'
+key Return
+wait_for check_state "$id" idle 2 ''
+[[ $(awk '$1=="session/prompt" {n++} END {print n+0}' "$SHIORI_TEST_TRACE") == 2 ]]
+
+# Recalling a prompt must not turn a read into a persisted draft.
+key ctrl+r
+sleep .3
+key Up
+wait_for has_input 'second prompt'
+sleep .6
+check_state "$id" idle 2 ''
+key End Down
+other=$(shiori draft --provider agy --cwd "$PWD" 'other session')
+timeout 5 shiori-gtk "shiori://session/${other##*/}"
+wait_for window_ready
+wait_for has_input 'other session'
+xdotool type 'saved on close'
+quit
+check_state "${other##*/}" draft 0 'saved on close'
+launch "$other"
+wait_for has_input 'saved on close'
+
+# Exercise GdkPixbuf on a real display. The core only accepts JPEGs up to
+# 2048 pixels per side and 160 KiB. Paste an oversized PNG into the draft.
+python3 - <<'PY' | xclip -selection clipboard -t image/png -i
+import struct, sys, zlib
+def chunk(name, data):
+    return struct.pack(">I", len(data)) + name + data + struct.pack(">I", zlib.crc32(name + data))
+head = struct.pack(">IIBBBBB", 3000, 600, 8, 2, 0, 0, 0)
+rows = (b"\0" + b"\x20\x60\xa0" * 3000) * 600
+sys.stdout.buffer.write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", head) +
+                        chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))
+PY
+key End ctrl+v
+image_saved() {
+    shiori show "${other##*/}" --json | python3 -c '
+import base64, json, sys
+files = json.load(sys.stdin)["draft"].get("attachments", [])
+if len(files) != 1:
+    sys.exit(1)
+data = base64.b64decode(files[0]["image"])
+sys.exit(not (data.startswith(b"\xff\xd8") and len(data) <= 160 * 1024))
+'
+}
+wait_for image_saved
+# Release the temporary X clipboard owner before shutting down the display.
+key ctrl+a ctrl+c
+quit
+check_state "$id" idle 2 ''
+echo 'GTK smoke test passed.'
