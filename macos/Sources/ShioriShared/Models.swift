@@ -36,19 +36,42 @@ public enum ThreadStatus: String, Codable, Sendable {
     case needsPermission = "needs_permission"
 
     public var label: String {
-        switch self {
-        case .draft: UIString.statusDraft.text(UILanguage.stored())
-        case .running: UIString.statusRunning.text(UILanguage.stored())
-        case .idle: UIString.statusIdle.text(UILanguage.stored())
-        case .error: UIString.errorTitle.text(UILanguage.stored())
-        case .stopped: UIString.statusStopped.text(UILanguage.stored())
-        case .waitingPermission: UIString.sharedAwaitingApproval.text(UILanguage.stored())
-        case .needsPermission: UIString.statusNeedsPermission.text(UILanguage.stored())
-        }
+        localizedContentLabel(.stored())
     }
 
     public var isActive: Bool {
         self == .running || self == .waitingPermission
+    }
+}
+
+/// Presentation only. Recovery takes precedence over the underlying run status.
+public enum SessionStatus: Equatable, Sendable {
+    case outcomeUnknown, manualRecovery, completed
+    case run(ThreadStatus)
+
+    public var symbol: String {
+        switch self {
+        case .outcomeUnknown: "exclamationmark.triangle.fill"
+        case .manualRecovery: "arrow.clockwise.circle.fill"
+        case .completed: "checkmark"
+        case .run(.draft): "pencil"
+        case .run(.running): "arrow.triangle.2.circlepath"
+        case .run(.idle): "circle"
+        case .run(.error): "exclamationmark.circle.fill"
+        case .run(.stopped): "stop.circle"
+        case .run(.waitingPermission): "hand.raised.fill"
+        case .run(.needsPermission): "hand.raised.slash.fill"
+        }
+    }
+
+    public func label(_ language: UILanguage, error: ErrorKind? = nil) -> String {
+        switch self {
+        case .outcomeUnknown: UIString.statusOutcomeUnknown.text(language)
+        case .manualRecovery: UIString.waitingManualResume.text(language)
+        case .completed: UIString.statusCompleted.text(language)
+        case .run(.error): error?.localizedContentLabel(language) ?? UIString.errorTitle.text(language)
+        case .run(let status): status.localizedContentLabel(language)
+        }
     }
 }
 
@@ -69,16 +92,7 @@ public enum ErrorKind: String, Codable, CaseIterable, Sendable {
     }
 
     public var label: String {
-        switch self {
-        case .usageLimit: UIString.errorUsage.text(UILanguage.stored())
-        case .auth: UIString.errorAuth.text(UILanguage.stored())
-        case .providerError: UIString.errorProvider.text(UILanguage.stored())
-        case .network: UIString.errorNetwork.text(UILanguage.stored())
-        case .sandbox: UIString.errorSandbox.text(UILanguage.stored())
-        case .canceled: UIString.errorCanceled.text(UILanguage.stored())
-        case .internal: UIString.errorInternal.text(UILanguage.stored())
-        case .unknown: UIString.errorUnknown.text(UILanguage.stored())
-        }
+        localizedContentLabel(.stored())
     }
 }
 
@@ -1202,6 +1216,13 @@ public struct ThreadItem: Codable, Equatable, Sendable, Identifiable {
 
     public var effectiveQueuedCount: Int {
         queuedMessages?.count ?? queuedCount ?? 0
+    }
+
+    public var displayStatus: SessionStatus {
+        if crashRecovery?.isApprovalOutcomeUnknown == true { return .outcomeUnknown }
+        if crashRecovery?.isManualRequired == true { return .manualRecovery }
+        if status == .idle, (turns.last?.status ?? lastTurnStatus) == "completed" { return .completed }
+        return .run(status)
     }
 
     public var needsManualCrashResume: Bool {
@@ -2689,6 +2710,16 @@ extension AgentEventItem {
     }
 }
 
+public extension AgentEventItem {
+    var unansweredPermissionID: String? {
+        guard type == "permission", let requestId, !requestId.isEmpty, decision == nil,
+              autoApproved != true,
+              autoApprovedReason?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() != "model"
+        else { return nil }
+        return requestId
+    }
+}
+
 /// Extracts unanswered permission requests from threads awaiting approval.
 public func extractPendingPermissionRequests(from thread: ThreadItem) -> [PendingPermissionRequest] {
     guard thread.status == .waitingPermission,
@@ -2698,11 +2729,7 @@ public func extractPendingPermissionRequests(from thread: ThreadItem) -> [Pendin
         return []
     }
     return turn.events.compactMap { event in
-        guard event.type == "permission",
-              let requestId = event.requestId, !requestId.isEmpty,
-              event.autoApproved != true,
-              event.autoApprovedReason != "model",
-              event.decision == nil else {
+        guard let requestId = event.unansweredPermissionID else {
             return nil
         }
         return PendingPermissionRequest(
@@ -2772,4 +2799,35 @@ public func visiblePermissionPopups(
     dismissedKeys: Set<String>
 ) -> [PendingPermissionRequest] {
     all.filter { !dismissedKeys.contains($0.id) }
+}
+
+public extension ThreadStatus {
+    func localizedContentLabel(_ language: UILanguage) -> String {
+        let key: UIString = switch self {
+        case .draft: .statusDraft
+        case .running: .statusRunning
+        case .idle: .statusIdle
+        case .error: .errorTitle
+        case .stopped: .statusStopped
+        case .waitingPermission: .statusAwaiting
+        case .needsPermission: .statusNeedsPermission
+        }
+        return key.text(language)
+    }
+}
+
+public extension ErrorKind {
+    func localizedContentLabel(_ language: UILanguage) -> String {
+        let key: UIString = switch self {
+        case .usageLimit: .errorUsage
+        case .auth: .errorAuth
+        case .providerError: .errorProvider
+        case .network: .errorNetwork
+        case .sandbox: .errorSandbox
+        case .canceled: .errorCanceled
+        case .internal: .errorInternal
+        case .unknown: .errorUnknown
+        }
+        return key.text(language)
+    }
 }

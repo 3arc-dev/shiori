@@ -81,10 +81,16 @@ struct ThreadStatusBannerView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            if let recovery = thread.crashRecovery {
+            if thread.displayStatus == .outcomeUnknown {
+                bannerCard(
+                    icon: thread.displayStatus.symbol, tint: .orange,
+                    title: thread.displayStatus.label(.stored()),
+                    subtitle: UIString.approvalOutcomeUnknown.text(.stored()), detail: thread.crashRecovery?.error
+                )
+            } else if let recovery = thread.crashRecovery {
                 let summary = MobileStatusFormatter.crashRecoverySummary(recovery)
                 bannerCard(
-                    icon: "arrow.trianglehead.2.counterclockwise.rotate.90",
+                    icon: SessionStatus.manualRecovery.symbol,
                     tint: .orange,
                     title: summary.title,
                     subtitle: summary.detail,
@@ -92,15 +98,13 @@ struct ThreadStatusBannerView: View {
                 )
             }
 
-            if thread.status == .needsPermission {
+            if thread.displayStatus == .run(.needsPermission) {
                 bannerCard(
-                    icon: "hand.raised.fill",
+                    icon: thread.displayStatus.symbol,
                     tint: .orange,
                     title: ThreadStatus.needsPermission.label,
-                    subtitle: UILanguage.stored().resolved() == .japanese
-                        ? "承認される前に実行が終了しました。Mac で権限設定を確認してください。"
-                        : "The run ended before permissions were approved. Check permission settings on your Mac.",
-                    detail: nil
+                    subtitle: UIString.permissionEnded.text(.stored()),
+                    detail: thread.readOnly || thread.isArchived ? nil : UIString.permissionContinue.text(.stored())
                 )
             }
 
@@ -110,7 +114,7 @@ struct ThreadStatusBannerView: View {
                 let guidance = MobileStatusFormatter.errorGuidance(for: kind)
                 let rawError = nonEmpty(thread.error) ?? nonEmpty(latestTurn?.error)
                 bannerCard(
-                    icon: "exclamationmark.octagon.fill",
+                    icon: SessionStatus.run(.error).symbol,
                     tint: .red,
                     title: kind.label,
                     subtitle: resetAt ?? guidance,

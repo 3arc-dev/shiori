@@ -697,9 +697,18 @@ struct ContentView: View {
 
     private func sidebarProjectSection(_ group: AppStore.ProjectGroup, selectedGroupId: String?) -> some View {
         let isCollapsed = !isSidebarProjectExpanded(group, selectedGroupId: selectedGroupId)
-        let attentionCount = sidebarWaitingPermissionCount(in: group.threads)
-        let runningCount = sidebarRunningCount(in: group.threads)
-        let hasCollapsedRunning = isCollapsed && runningCount > 0
+        let list = isCollapsed ? nil : sidebarThreadList(for: group)
+        let hidden: [ThreadItem]
+        if isCollapsed {
+            hidden = group.threads
+        } else if showsAllSidebarThreads(in: group) {
+            hidden = []
+        } else {
+            // Visible parents own the counts for their collapsed descendants.
+            let visible = Set(list?.rows.map(\.id) ?? [])
+            hidden = group.families.filter { !visible.contains($0.id) }.flatMap(\.allThreads)
+        }
+        let hasCollapsedRunning = isCollapsed && sidebarRunningCount(in: hidden) > 0
         let hasCollapsedSelection = isCollapsed && selectedGroupId == group.id
         let isPinned = group.isPinned
         let isHovered = hoveredProjectGroupId == group.id
@@ -725,14 +734,8 @@ struct ContentView: View {
                             .foregroundStyle(.primary)
                             .lineLimit(1)
                             .truncationMode(.middle)
-                        if hasCollapsedRunning {
-                            LocalizedProjectRunningBadge(count: runningCount)
-                        }
-                        if isCollapsed && attentionCount > 0 {
-                            LocalizedProjectAttentionBadge(count: attentionCount)
-                        }
-                        if isCollapsed && group.threads.contains(where: store.isThreadUnread) {
-                            sidebarUnreadIndicator(UIString.hasUnreadThreads.text(language))
+                        if !hidden.isEmpty {
+                            HiddenSessionBadges(threads: hidden, isUnread: store.isThreadUnread, language: language)
                         }
                         Spacer(minLength: 4)
                     }
@@ -877,15 +880,15 @@ struct ContentView: View {
                 }
             }
 
-            if !isCollapsed {
-                if group.threads.isEmpty {
+            if let list {
+                if group.families.isEmpty {
                     Text(UIString.noThreads.text(language))
                         .shioriFont(.caption)
                         .foregroundStyle(.tertiary)
                         .padding(.leading, sidebarSessionRowLeadingPadding)
                         .padding(.vertical, 3)
                 } else {
-                    let (rows, hiddenCount) = sidebarThreadList(for: group)
+                    let (rows, hiddenCount) = list
                     ForEach(rows) { family in
                         sidebarThreadFamily(family, groupId: group.id)
                             .padding(.leading, sidebarSessionRowLeadingPadding)
@@ -1117,104 +1120,19 @@ struct ContentView: View {
     ) -> some View {
         let isPinned = store.pinnedThreadIds.contains(thread.id)
         let isSelected = (store.selectedThreadId == thread.id)
-        let isRunning = (thread.status == .running)
         let isUnread = store.isThreadUnread(thread)
-        let hasHiddenUnreadChild = childrenCollapsed && children.contains(where: store.isThreadUnread)
+        let help = sidebarThreadHelpText(thread)
         let sessionNumber = "#:\(thread.displayShortId)"
+        let hidden = childrenCollapsed ? children : []
         return Button {
             isSidebarSessionListFocused = true
             store.selectThread(thread.id, focusPrompt: false)
         } label: {
-            VStack(alignment: .leading, spacing: 4) {
-                HStack(spacing: 6) {
-                    if isUnread {
-                        sidebarUnreadIndicator(UIString.unread.text(language))
-                    }
-                    Group {
-                        if isRunning {
-                            RunningSpinner(size: 12, lineWidth: 1.5, color: .secondary)
-                                .accessibilityHidden(true)
-                        } else if thread.needsManualCrashResume {
-                            Image(systemName: "arrow.clockwise.circle.fill")
-                                .shioriFont(.caption)
-                                .foregroundStyle(.orange)
-                                .accessibilityLabel(UIString.waitingManualResume.text(language))
-                                .help(thread.crashRecovery?.error ?? UIString.interruptedShutdown.text(language))
-                        } else if thread.status == .error {
-                            Image(systemName: "exclamationmark.circle.fill")
-                                .shioriFont(.caption)
-                                .foregroundStyle(.red)
-                                .accessibilityLabel(thread.resolvedErrorKind?.localizedContentLabel(language) ?? UIString.errorTitle.text(language))
-                        }
-                    }
-                    .frame(width: 12)
-                    Text(thread.title)
-                        .shioriFont(.callout, weight: (isSelected || isUnread) ? .semibold : .regular)
-                        .lineLimit(1)
-                    if thread.forkFrom != nil {
-                        Label(UIString.forkLabel.text(language), systemImage: "arrow.triangle.branch")
-                            .shioriFont(.caption2)
-                            .foregroundStyle(.secondary)
-                            .fixedSize()
-                    }
-                    if !children.isEmpty {
-                        let hasForks = children.contains { $0.forkFrom != nil }
-                        let countFormat: UIString = hasForks ? .childThreadCount : .subsessionCount
-                        Text("\(children.count)")
-                            .shioriFont(.caption2)
-                            .foregroundStyle(.secondary)
-                            .help(!hasForks && children.count == 1
-                                ? UIString.oneSubsession.text(language)
-                                : String(format: countFormat.text(language), Int64(children.count)))
-                        if hasHiddenUnreadChild {
-                            sidebarUnreadIndicator((hasForks ? UIString.unreadChildThreads : .hasUnreadSubsessions).text(language))
-                        }
-                        if sidebarRunningCount(in: children) > 0 {
-                            LocalizedProjectRunningBadge(count: sidebarRunningCount(in: children))
-                        }
-                        if sidebarWaitingPermissionCount(in: children) > 0 {
-                            LocalizedProjectAttentionBadge(count: sidebarWaitingPermissionCount(in: children))
-                        }
-                    }
-                    if isChild {
-                        Text(thread.provider.displayName)
-                            .shioriFont(.caption2)
-                            .foregroundStyle(.secondary)
-                    }
-                    if let children = thread.handoffTo, !children.isEmpty {
-                        Image(systemName: "arrow.turn.up.right")
-                            .shioriFont(.caption2, weight: .semibold)
-                            .foregroundStyle(.secondary)
-                            .help(UIString.handedOffTo.text(language))
-                    }
-                    if let parent = thread.handoffFrom, !parent.isEmpty {
-                        Image(systemName: "arrow.turn.down.left")
-                            .shioriFont(.caption2, weight: .semibold)
-                            .foregroundStyle(.secondary)
-                            .help(UIString.handedOffFrom.text(language))
-                    }
-                    Spacer(minLength: 0)
-                    Text(sessionNumber)
-                        .shioriFont(.caption2, weight: .medium, design: .monospaced)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                        .fixedSize()
-                    if thread.status == .waitingPermission || thread.status == .needsPermission {
-                        LocalizedWaitingPermissionBadge(needsPermission: thread.status == .needsPermission)
-                            .fixedSize()
-                    } else if isChild && !isRunning {
-                        LocalizedStatusBadge(status: thread.status)
-                            .fixedSize()
-                    } else if !isRunning {
-                        Text(relativeTimeString(thread.updatedAt))
-                            .shioriFont(.caption2)
-                            .foregroundStyle(.secondary)
-                            .monospacedDigit()
-                            .lineLimit(1)
-                            .fixedSize()
-                    }
-                }
-            }
+            SidebarSessionLabel(
+                thread: thread, selected: isSelected, unread: isUnread, isChild: isChild,
+                childCount: children.count, hidden: hidden, isUnread: store.isThreadUnread,
+                time: relativeTimeString(thread.updatedAt), language: language
+            )
             .padding(.horizontal, 10)
             .padding(.vertical, 7)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -1227,7 +1145,8 @@ struct ContentView: View {
         .buttonStyle(.plain)
         .id(thread.id)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
-        .help(sidebarThreadHelpText(thread))
+        .help(help)
+        .accessibilityHint(help)
         .contextMenu {
             if canPin || isPinned {
                 Button {
@@ -1281,14 +1200,24 @@ struct ContentView: View {
     }
 
     private func sidebarThreadHelpText(_ thread: ThreadItem) -> String {
-        let base = "#:\(thread.displayShortId) \(thread.title)"
-        guard thread.status == .error, let kind = thread.resolvedErrorKind else {
-            return base
+        let status = thread.displayStatus
+        var lines = ["#:\(thread.displayShortId) \(thread.title)", status.label(language, error: thread.resolvedErrorKind)]
+        if thread.readOnly { lines.append(UIString.readOnly.text(language)) }
+        if thread.forkFrom != nil { lines.append(UIString.forkLabel.text(language)) }
+        if thread.handoffFrom?.isEmpty == false { lines.append(UIString.handedOffFrom.text(language)) }
+        if thread.handoffTo?.isEmpty == false { lines.append(UIString.handedOffTo.text(language)) }
+        switch status {
+        case .outcomeUnknown: lines.append(UIString.approvalOutcomeUnknown.text(language))
+        case .manualRecovery: lines.append(thread.crashRecovery?.error ?? UIString.interruptedShutdown.text(language))
+        case .run(.waitingPermission) where !thread.readOnly && !thread.isArchived:
+            lines.append((thread.canAnswerPermission == false ? UIString.cannotAnswer : .awaitingApprovalHelp).text(language))
+        case .run(.needsPermission) where !thread.readOnly && !thread.isArchived:
+            lines.append(UIString.permissionContinue.text(language))
+        case .run(.error):
+            if let message = thread.resolvedErrorMessage { lines.append(message) }
+        default: break
         }
-        if let message = thread.resolvedErrorMessage {
-            return "\(base)\n[\(kind.localizedContentLabel(language))] \(message)"
-        }
-        return "\(base)\n[\(kind.localizedContentLabel(language))]"
+        return lines.joined(separator: "\n")
     }
 
     // MARK: - Detail
@@ -1460,24 +1389,31 @@ struct ContentView: View {
                 if let thread = store.selectedThread, thread.id == id {
                     VStack(spacing: 0) {
                         threadHeader(thread)
-                        if thread.crashRecovery?.isApprovalOutcomeUnknown == true && !thread.readOnly && !thread.isArchived {
+                        if thread.displayStatus == .outcomeUnknown {
                             Divider()
                             HStack {
-                                Text(UIString.approvalOutcomeUnknown.text(language))
+                                Label(UIString.approvalOutcomeUnknown.text(language), systemImage: thread.displayStatus.symbol)
                                 Spacer()
-                                Button(UIString.approvalReview.text(language)) { store.reviewApprovalRecovery(threadId: thread.id) }
-                                    .disabled(store.isSending)
+                                if !thread.readOnly && !thread.isArchived {
+                                    Button(UIString.approvalReview.text(language)) { store.reviewApprovalRecovery(threadId: thread.id) }
+                                        .disabled(store.isSending)
+                                }
                             }
                             .padding(12)
                             .background(.orange.opacity(0.10))
-                        } else if thread.needsManualCrashResume, let recovery = thread.crashRecovery {
+                        } else if thread.displayStatus == .manualRecovery, let recovery = thread.crashRecovery {
                             Divider()
-                            crashRecoveryBanner(thread, recovery: recovery)
+                            if thread.needsManualCrashResume {
+                                crashRecoveryBanner(thread, recovery: recovery)
+                            } else {
+                                Label(recovery.error ?? UIString.interruptedShutdown.text(language), systemImage: thread.displayStatus.symbol)
+                                    .padding(12)
+                            }
                         }
                         if thread.status == .error {
                             Divider()
                             threadErrorBanner(thread)
-                        } else if thread.status == .needsPermission {
+                        } else if thread.displayStatus == .run(.needsPermission) {
                             Divider()
                             permissionEndedBanner(thread)
                         }
@@ -1950,18 +1886,8 @@ struct ContentView: View {
                             .accessibilityLabel(UIString.readOnly.text(language))
                     }
                     if !thread.isArchived {
-                        LocalizedStatusBadge(status: thread.status)
+                        LocalizedStatusBadge(status: thread.displayStatus, error: thread.resolvedErrorKind)
                             .fixedSize()
-                        if thread.status == .error, let kind = thread.resolvedErrorKind {
-                            Text(kind.localizedContentLabel(language))
-                                .shioriFont(.caption2, weight: .semibold)
-                                .foregroundStyle(.red)
-                                .padding(.horizontal, 7)
-                                .padding(.vertical, 2)
-                                .background(.red.opacity(0.12), in: Capsule())
-                                .fixedSize()
-                                .help(kind.rawValue)
-                        }
                     }
                 }
 
@@ -2195,10 +2121,12 @@ struct ContentView: View {
 
     private func permissionEndedBanner(_ thread: ThreadItem) -> some View {
         HStack(alignment: .top, spacing: 10) {
-            Image(systemName: "hand.raised.fill")
+            Image(systemName: SessionStatus.run(.needsPermission).symbol)
                 .foregroundStyle(.orange)
                 .padding(.top, 2)
             VStack(alignment: .leading, spacing: 4) {
+                Text(UIString.statusNeedsPermission.text(language))
+                    .shioriFont(.callout, weight: .semibold)
                 Text(thread.resolvedErrorMessage ?? UIString.permissionEnded.text(language))
                     .shioriFont(.callout)
                     .textSelection(.enabled)
@@ -2220,7 +2148,7 @@ struct ContentView: View {
         let message = thread.resolvedErrorMessage
         let resetAt = thread.resolvedErrorResetAt
         return HStack(alignment: .top, spacing: 10) {
-            Image(systemName: "exclamationmark.triangle.fill")
+            Image(systemName: SessionStatus.run(.error).symbol)
                 .foregroundStyle(.red)
                 .padding(.top, 2)
             VStack(alignment: .leading, spacing: 4) {
@@ -3125,9 +3053,7 @@ private struct PermissionRequestsView: View {
 
     var body: some View {
         if thread.status == .waitingPermission, !thread.readOnly, let turn = thread.turns.last {
-            ForEach(turn.events.filter {
-                $0.type == "permission" && $0.requestId != nil && $0.autoApproved != true && $0.autoApprovedReason != "model" && $0.decision == nil
-            }, id: \.requestId) { event in
+            ForEach(turn.events.filter { $0.unansweredPermissionID != nil }, id: \.requestId) { event in
                 EventRowView(event: event, answeringRequestIds: store.answeringRequestIds) { requestId, optionId in
                     store.answerPermission(turnId: turn.id, requestId: requestId, optionId: optionId)
                 }
@@ -3386,9 +3312,9 @@ struct SubagentThreadRow: View {
                             .foregroundStyle(.secondary)
                     }
                     if link.launchStatus == "failed" {
-                        LocalizedStatusBadge(status: .error)
+                        LocalizedStatusBadge(status: .run(.error))
                     } else if let thread {
-                        LocalizedStatusBadge(status: thread.status)
+                        LocalizedStatusBadge(status: thread.displayStatus, error: thread.resolvedErrorKind)
                     } else {
                         Text(UIString.missingFromList.text(language))
                             .foregroundStyle(.secondary)
@@ -3425,22 +3351,6 @@ private func localizedRunningTitle(_ activity: RunningActivity?, thinkingStart: 
     return String(format: UIString.runningTool.text(language), activity.toolName)
 }
 
-private extension ErrorKind {
-    func localizedContentLabel(_ language: UILanguage) -> String {
-        let key: UIString = switch self {
-        case .usageLimit: .errorUsage
-        case .auth: .errorAuth
-        case .providerError: .errorProvider
-        case .network: .errorNetwork
-        case .sandbox: .errorSandbox
-        case .canceled: .errorCanceled
-        case .internal: .errorInternal
-        case .unknown: .errorUnknown
-        }
-        return key.text(language)
-    }
-}
-
 private extension EffortLevel {
     func localizedContentLabel(_ language: UILanguage) -> String {
         let key: UIString
@@ -3451,21 +3361,6 @@ private extension EffortLevel {
         case .xhigh: key = .effortXHigh
         case .max: key = .effortMax
         case .off, .minimal, .ultra, .persistent: return label
-        }
-        return key.text(language)
-    }
-}
-
-private extension ThreadStatus {
-    func localizedContentLabel(_ language: UILanguage) -> String {
-        let key: UIString = switch self {
-        case .draft: .statusDraft
-        case .running: .statusRunning
-        case .idle: .statusIdle
-        case .error: .errorTitle
-        case .stopped: .statusStopped
-        case .waitingPermission: .statusAwaiting
-        case .needsPermission: .statusNeedsPermission
         }
         return key.text(language)
     }
@@ -3500,32 +3395,6 @@ private extension PermissionMode {
         case .cursorForce: key = .modeForce
         }
         return key.text(language)
-    }
-}
-
-private struct LocalizedProjectRunningBadge: View {
-    @Environment(\.editorPalette) private var palette
-    @AppStorage(UILanguage.defaultsKey) private var languageRaw = UILanguage.system.rawValue
-    private var language: UILanguage { UILanguage(rawValue: languageRaw) ?? .system }
-    let count: Int
-
-    init(count: Int) { self.count = count }
-
-    var body: some View {
-        HStack(spacing: 4) {
-            RunningSpinner(size: 9, lineWidth: 1.8, color: Color(nsColor: palette?[0] ?? .white))
-            Text("\(count)")
-                .monospacedDigit()
-        }
-        .font(.caption2.weight(.bold))
-        .padding(.horizontal, 6)
-        .padding(.vertical, 2)
-        .background(Color.accentColor, in: Capsule())
-        .foregroundStyle(Color(nsColor: palette?[0] ?? .white))
-        .accessibilityLabel(String(format: UIString.countRunning.text(language), Int64(count)))
-        .help(count == 1
-            ? UIString.oneThreadRunning.text(language)
-            : String(format: UIString.threadsRunning.text(language), Int64(count)))
     }
 }
 
@@ -3567,91 +3436,183 @@ private struct LocalizedRunningThreadBadge: View {
     }
 }
 
-private struct LocalizedProjectAttentionBadge: View {
-    @AppStorage(UILanguage.defaultsKey) private var languageRaw = UILanguage.system.rawValue
-    private var language: UILanguage { UILanguage(rawValue: languageRaw) ?? .system }
-    let count: Int
-
-    init(count: Int) { self.count = count }
-
-    var body: some View {
-        HStack(spacing: 2) {
-            Image(systemName: "hand.raised.fill")
-                .foregroundStyle(.orange)
-            Text("\(count)")
+private extension SessionStatus {
+    func color(in scheme: ColorScheme) -> Color {
+        switch self {
+        case .manualRecovery, .outcomeUnknown, .run(.waitingPermission), .run(.needsPermission):
+            scheme == .dark ? .orange : Color(nsColor: .systemBrown)
+        case .run(.error): .red
+        default: .secondary
         }
-        .font(.caption2.weight(.semibold))
-        .padding(.horizontal, 6)
-        .padding(.vertical, 1.5)
-        .background(Color.orange.opacity(0.18), in: Capsule())
-        .foregroundStyle(.primary)
-        .help(count == 1
-            ? UIString.oneAwaitingApproval.text(language)
-            : String(format: UIString.manyAwaitingApproval.text(language), Int64(count)))
     }
 }
 
-// Keep the approval badge visible on the thread’s title row in the sidebar.
-private struct LocalizedWaitingPermissionBadge: View {
-    @AppStorage(UILanguage.defaultsKey) private var languageRaw = UILanguage.system.rawValue
-    private var language: UILanguage { UILanguage(rawValue: languageRaw) ?? .system }
-    var needsPermission = false
+struct HiddenSessionBadges: View {
+    @Environment(\.colorScheme) private var scheme
+    let running: Int
+    let waiting: Int
+    let ended: Int
+    let unread: Int
+    let language: UILanguage
 
-    init(needsPermission: Bool = false) { self.needsPermission = needsPermission }
+    init(threads: [ThreadItem], isUnread: (ThreadItem) -> Bool, language: UILanguage) {
+        running = sidebarRunningCount(in: threads)
+        waiting = sidebarWaitingPermissionCount(in: threads)
+        ended = threads.filter { $0.status == .needsPermission }.count
+        unread = threads.filter(isUnread).count
+        self.language = language
+    }
 
     var body: some View {
-        HStack(spacing: 3) {
-            Image(systemName: "hand.raised.fill")
-                .foregroundStyle(.orange)
-            Text(needsPermission ? UIString.statusNeedsPermission.text(language) : UIString.statusAwaiting.text(language))
+        ViewThatFits(in: .horizontal) {
+            counts(includeRunning: true)
+            counts(includeRunning: false)
         }
-        .font(.caption2.weight(.semibold))
-        .padding(.horizontal, 6)
-        .padding(.vertical, 1.5)
-        .background(Color.orange.opacity(0.18), in: Capsule())
-        .foregroundStyle(.primary)
-        .help(needsPermission ? UIString.approvalDeniedHelp.text(language) : UIString.awaitingApprovalHelp.text(language))
+    }
+
+    private func counts(includeRunning: Bool) -> some View {
+        HStack(spacing: 4) {
+            if includeRunning && running > 0 { badge(.running, running) }
+            if waiting > 0 { badge(.waitingPermission, waiting) }
+            if ended > 0 { badge(.needsPermission, ended) }
+            if unread > 0 {
+                HStack(spacing: 2) {
+                    Circle().fill(Color.accentColor).overlay(Circle().strokeBorder(.primary, lineWidth: 1)).frame(width: 7, height: 7)
+                    Text("\(unread)")
+                }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("\(UIString.unread.text(language)) \(unread)")
+                .help(UIString.hasUnreadThreads.text(language))
+            }
+        }
+        .font(.caption.weight(.medium))
+        .monospacedDigit()
+        .fixedSize()
+    }
+
+    private func badge(_ status: ThreadStatus, _ count: Int) -> some View {
+        let mark = SessionStatus.run(status)
+        let text = "\(mark.label(language)) \(count)"
+        return HStack(spacing: 2) {
+            Image(systemName: mark.symbol).foregroundStyle(mark.color(in: scheme))
+            Text("\(count)")
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(text)
+        .help(text)
+    }
+}
+
+struct SidebarSessionLabel: View {
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @AppStorage("fontSize") private var fontSize: Double = 13
+    let thread: ThreadItem
+    let selected: Bool
+    let unread: Bool
+    let isChild: Bool
+    let childCount: Int
+    let hidden: [ThreadItem]
+    let isUnread: (ThreadItem) -> Bool
+    let time: String
+    let language: UILanguage
+
+    var body: some View {
+        let status = thread.displayStatus
+        let titleSize = shioriFontPointSize(.callout, fontSize: fontSize)
+        let state = status.label(language, error: thread.resolvedErrorKind)
+        HStack(spacing: 5) {
+            Circle().fill(Color.accentColor).overlay(Circle().strokeBorder(.primary, lineWidth: 1)).frame(width: 7, height: 7)
+                .opacity(unread ? 1 : 0)
+                .accessibilityLabel(UIString.unread.text(language))
+                .accessibilityHidden(!unread)
+            ZStack {
+                if status == .run(.running) && !reduceMotion {
+                    RunningSpinner(size: titleSize, lineWidth: 1.5, color: .secondary)
+                } else if status != .run(.idle) {
+                    Image(systemName: status.symbol)
+                        .font(.system(size: titleSize, weight: .medium))
+                        .foregroundStyle(status.color(in: scheme))
+                }
+            }
+            .frame(width: ceil(titleSize * 1.5))
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(state)
+            Text(thread.title)
+                .shioriFont(.callout, weight: selected || unread ? .semibold : .regular)
+                .frame(minWidth: titleSize * 2, maxWidth: .infinity, alignment: .leading)
+            if thread.readOnly {
+                Image(systemName: "lock").accessibilityLabel(UIString.readOnly.text(language))
+            }
+            if childCount > 0 {
+                Text("\(childCount)")
+                    .help(String(format: UIString.childThreadCount.text(language), Int64(childCount)))
+                if !hidden.isEmpty {
+                    HiddenSessionBadges(threads: hidden, isUnread: isUnread, language: language)
+                }
+            }
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 5) {
+                    if thread.forkFrom != nil {
+                        Label(UIString.forkLabel.text(language), systemImage: "arrow.triangle.branch")
+                    }
+                    if isChild { Text(thread.provider.displayName) }
+                    if thread.handoffTo?.isEmpty == false {
+                        Image(systemName: "arrow.turn.up.right").help(UIString.handedOffTo.text(language))
+                    }
+                    if thread.handoffFrom?.isEmpty == false {
+                        Image(systemName: "arrow.turn.down.left").help(UIString.handedOffFrom.text(language))
+                    }
+                    sessionID
+                    trailing(status, state)
+                }
+                HStack(spacing: 5) {
+                    sessionID
+                    trailing(status, state)
+                }
+                sessionID
+                Color.clear.frame(width: 0, height: 0)
+            }
+            .foregroundStyle(.secondary)
+        }
+        .shioriFont(.caption2)
+        .lineLimit(1)
+        .frame(height: ceil(titleSize * 1.5))
+    }
+
+    private var sessionID: some View {
+        Text("#:\(thread.displayShortId)").monospaced()
+    }
+
+    @ViewBuilder private func trailing(_ status: SessionStatus, _ state: String) -> some View {
+        switch status {
+        case .run(.waitingPermission), .run(.needsPermission):
+            Text(state).foregroundStyle(.primary)
+        case .run(.running): EmptyView()
+        default: Text(time).monospacedDigit()
+        }
     }
 }
 
 private struct LocalizedStatusBadge: View {
-    @Environment(\.editorPalette) private var palette
     @AppStorage(UILanguage.defaultsKey) private var languageRaw = UILanguage.system.rawValue
-    private var language: UILanguage { UILanguage(rawValue: languageRaw) ?? .system }
-    let status: ThreadStatus
-
-    init(status: ThreadStatus) { self.status = status }
+    let status: SessionStatus
+    var error: ErrorKind?
 
     var body: some View {
-        if status == .running {
-            HStack(spacing: 5) {
-                RunningSpinner(size: 10, lineWidth: 1.8, color: Color(nsColor: palette?[0] ?? .white))
-                Text(status.localizedContentLabel(language))
-            }
-            .shioriFont(.caption2, weight: .bold)
-            .padding(.horizontal, 8)
+        let language = UILanguage(rawValue: languageRaw) ?? .system
+        let tint: Color = switch status {
+        case .run(.waitingPermission), .run(.needsPermission), .manualRecovery, .outcomeUnknown: .orange
+        case .run(.running): .accentColor
+        case .run(.error): .red
+        default: .secondary
+        }
+        Label(status.label(language, error: error), systemImage: status.symbol)
+            .shioriFont(.caption2, weight: .medium)
+            .padding(.horizontal, 7)
             .padding(.vertical, 3)
-            .background(Color.accentColor, in: Capsule())
-            .foregroundStyle(Color(nsColor: palette?[0] ?? .white))
-        } else {
-            Text(status == .waitingPermission ? UIString.statusAwaiting.text(language) : status.localizedContentLabel(language))
-                .shioriFont(.caption2, weight: .medium)
-                .padding(.horizontal, 7)
-                .padding(.vertical, 3)
-                .background(color.opacity(0.14), in: Capsule())
-                .foregroundStyle(.primary)
-        }
-    }
-
-    private var color: Color {
-        switch status {
-        case .draft: .secondary
-        case .running: .accentColor
-        case .idle: Color(nsColor: palette?[11] ?? .systemGreen)
-        case .error: Color(nsColor: palette?[8] ?? .systemRed)
-        case .stopped: .gray
-        case .waitingPermission, .needsPermission: .orange
-        }
+            .background(tint.opacity(0.14), in: Capsule())
+            .foregroundStyle(.primary)
     }
 }
 

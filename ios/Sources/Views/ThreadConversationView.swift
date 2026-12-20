@@ -195,7 +195,11 @@ struct ThreadConversationView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(detail.thread.status.label).font(.caption).foregroundStyle(.secondary)
+                        if !detail.thread.isArchived {
+                            let status = detail.thread.displayStatus
+                            Label(status.label(store.language, error: detail.thread.resolvedErrorKind), systemImage: status.symbol)
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
                         if detail.thread.executionOwner == "cli" && detail.thread.status.isActive {
                             Text("Stop this run on the computer running the CLI.").font(.footnote)
                         }

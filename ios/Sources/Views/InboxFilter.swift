@@ -115,7 +115,7 @@ struct RelatedThreadLink: Identifiable, Equatable {
                 title = threadID
             }
             let shortID = target?.displayShortId ?? String(threadID.prefix(2)).lowercased()
-            let statusLabel = target?.status.label ?? fallbackStatus
+            let statusLabel = target?.displayStatus.label(.stored(), error: target?.resolvedErrorKind) ?? fallbackStatus
             result.append(RelatedThreadLink(
                 id: "\(kind.rawValue):\(threadID)",
                 threadID: threadID,
