@@ -199,7 +199,7 @@ public enum UIString: String, CaseIterable, Sendable {
     case themeRemoveFavorite, themeAddFavorite
     case settings, close, display, keyboard, notifications, iphoneConnection
     case sessionProviders, visibleQuotas
-    case permissionsApprovals, aiQuotas, providerCLIs, settingsCategories, textSize
+    case permissionsApprovals, aiQuotas, providerCLIs, settingsCategories, fontFamily, textSize
     case shortcutPrefix, prefixKey, notifyApproval, notifyCompletion, notifyDraft
     case newDraft, thread, searchThreads, rename, stopRun, archive
     case runningThreads, quitConfirmation, quit, cancel
@@ -1539,6 +1539,7 @@ public enum UIString: String, CaseIterable, Sendable {
             case .sessionProviders: "セッションで使うプロバイダー"
             case .visibleQuotas: "表示する利用枠"
             case .settingsCategories: "設定カテゴリ"
+            case .fontFamily: "フォント"
             case .textSize: "文字サイズ"
             case .shortcutPrefix: "ショートカットのプレフィックス"
             case .prefixKey: "プレフィックスキー"
@@ -2337,6 +2338,7 @@ public enum UIString: String, CaseIterable, Sendable {
             case .sessionProviders: "Session providers"
             case .visibleQuotas: "Visible quotas"
             case .settingsCategories: "Settings Categories"
+            case .fontFamily: "Font"
             case .textSize: "Text Size"
             case .shortcutPrefix: "Shortcut Prefix"
             case .prefixKey: "Prefix Key"

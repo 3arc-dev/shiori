@@ -51,6 +51,7 @@ struct MarkdownLinkText: View {
     private let source: Source
     let cwd: String
     var isSecondary: Bool = false
+    @AppStorage("fontFamily") private var fontFamily = ""
     @AppStorage("fontSize") private var fontSize: Double = 13
 
     init(content: String, cwd: String, isSecondary: Bool = false) {
@@ -69,9 +70,9 @@ struct MarkdownLinkText: View {
         let attributed: NSAttributedString
         switch source {
         case .raw(let content):
-            attributed = markdownAttributedText(content, cwd: cwd, fontSize: fontSize, isSecondary: isSecondary, palette: palette)
+            attributed = markdownAttributedText(content, cwd: cwd, fontSize: fontSize, fontFamily: fontFamily, isSecondary: isSecondary, palette: palette)
         case .paragraphs(let paragraphs):
-            attributed = markdownAttributedText(paragraphs: paragraphs, cwd: cwd, fontSize: fontSize, isSecondary: isSecondary, palette: palette)
+            attributed = markdownAttributedText(paragraphs: paragraphs, cwd: cwd, fontSize: fontSize, fontFamily: fontFamily, isSecondary: isSecondary, palette: palette)
         }
         return LinkTextRepresentable(text: attributed)
     }
@@ -92,21 +93,21 @@ private func isMarkdownListStyle(_ style: MarkdownParagraph.Style) -> Bool {
 }
 
 @MainActor
-func markdownAttributedText(_ content: String, cwd: String, fontSize: Double, isSecondary: Bool = false, palette: EditorPalette? = nil) -> NSAttributedString {
+func markdownAttributedText(_ content: String, cwd: String, fontSize: Double, fontFamily: String = "", isSecondary: Bool = false, palette: EditorPalette? = nil) -> NSAttributedString {
     let paragraphs = markdownParagraphs(content) ?? [MarkdownParagraph(
         text: (try? AttributedString(markdown: content, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)))
             ?? AttributedString(content),
         style: .body
     )]
-    return markdownAttributedText(paragraphs: paragraphs, cwd: cwd, fontSize: fontSize, isSecondary: isSecondary, palette: palette)
+    return markdownAttributedText(paragraphs: paragraphs, cwd: cwd, fontSize: fontSize, fontFamily: fontFamily, isSecondary: isSecondary, palette: palette)
 }
 
 @MainActor
 func markdownAttributedText(
-    paragraphs: [MarkdownParagraph], cwd: String, fontSize: Double, isSecondary: Bool = false, palette: EditorPalette? = nil
+    paragraphs: [MarkdownParagraph], cwd: String, fontSize: Double, fontFamily: String = "", isSecondary: Bool = false, palette: EditorPalette? = nil
 ) -> NSAttributedString {
     let result = NSMutableAttributedString()
-    let bodyFont = NSFont.systemFont(ofSize: shioriFontPointSize(isSecondary ? .callout : .body, fontSize: fontSize))
+    let bodyFont = shioriTextFont(fontFamily, ofSize: shioriFontPointSize(isSecondary ? .callout : .body, fontSize: fontSize))
     let baseTextColor: NSColor = palette.map { $0.text(on: $0[0], secondary: isSecondary) } ?? (isSecondary ? .secondaryLabelColor : .labelColor)
     let mutedColor: NSColor = isSecondary ? .tertiaryLabelColor : .secondaryLabelColor
     for (index, paragraph) in paragraphs.enumerated() {
@@ -122,17 +123,20 @@ func markdownAttributedText(
         case .heading(let level):
             switch level {
             case ...1:
-                font = .systemFont(
+                font = shioriTextFont(
+                    fontFamily,
                     ofSize: shioriFontPointSize(isSecondary ? .headline : .title2, fontSize: fontSize),
                     weight: .bold
                 )
             case 2:
-                font = .systemFont(
+                font = shioriTextFont(
+                    fontFamily,
                     ofSize: shioriFontPointSize(isSecondary ? .callout : .title3, fontSize: fontSize),
                     weight: .semibold
                 )
             default:
-                font = .systemFont(
+                font = shioriTextFont(
+                    fontFamily,
                     ofSize: shioriFontPointSize(isSecondary ? .callout : .headline, fontSize: fontSize),
                     weight: .semibold
                 )
@@ -287,12 +291,13 @@ func markdownTableCellAttributedText(
     _ text: AttributedString,
     cwd: String,
     fontSize: Double,
+    fontFamily: String = "",
     isHeader: Bool,
     isSecondary: Bool = false,
     alignment: MarkdownTable.Alignment = .left
 ) -> NSAttributedString {
     let pointSize = shioriFontPointSize(isSecondary ? .callout : .body, fontSize: fontSize)
-    let font = NSFont.systemFont(ofSize: pointSize, weight: isHeader ? .semibold : .regular)
+    let font = shioriTextFont(fontFamily, ofSize: pointSize, weight: isHeader ? .semibold : .regular)
     let color: NSColor = isSecondary ? .secondaryLabelColor : .labelColor
     let style = NSMutableParagraphStyle()
     style.lineSpacing = shioriLineSpacing(base: isSecondary ? 1.5 : 2.5, fontSize: fontSize)
@@ -327,6 +332,7 @@ private struct MarkdownTableView: View {
     let table: MarkdownTable
     let cwd: String
     var isSecondary: Bool = false
+    @AppStorage("fontFamily") private var fontFamily = ""
     @AppStorage("fontSize") private var fontSize: Double = 13
     @State private var containerWidth: CGFloat = 0
 
@@ -401,6 +407,7 @@ private struct MarkdownTableView: View {
                                             content,
                                             cwd: cwd,
                                             fontSize: fontSize,
+                                            fontFamily: fontFamily,
                                             isHeader: row == 0,
                                             isSecondary: isSecondary,
                                             alignment: align

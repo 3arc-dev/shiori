@@ -12,6 +12,10 @@ Collapsed projects and sessions show counts for hidden sessions. Two pending req
 
 In Settings, **Unsaved** applies to the section next to the Save button. **Saving…** indicates a write in progress. **Saved** stays visible until you edit that section. If a write fails, retry in the same section. Closing Settings discards other unsaved edits. Quota visibility and credentials have separate controls.
 
+## Font and text size
+
+In **Settings → Display**, choose an installed **Font** and a **Text Size** from 11 to 20 pt, then click **Save**. The sidebar, conversation and composer use your selection. Code stays monospaced. Choose **System** to restore the default font.
+
 ## Color themes
 
 Open **Settings → Display → Color themes**. Shiori follows macOS by default, using Dayfox in light mode and Nightfox in dark mode. Choose the Light or Dark slot to change its theme, or choose Fixed to use one theme all day. The main window uses your colors across the sidebar, toolbar, status indicators, conversation, composer and code previews. Settings and dialogs keep the system appearance.

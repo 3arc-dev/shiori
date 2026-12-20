@@ -85,6 +85,8 @@ struct SettingsView: View {
     @AppStorage(UILanguage.defaultsKey) private var languageRaw = UILanguage.system.rawValue
     @State private var languageRawDraft = UILanguage.system.rawValue
     private var language: UILanguage { UILanguage(rawValue: languageRaw) ?? .system }
+    @AppStorage("fontFamily") private var fontFamily = ""
+    @State private var fontFamilyDraft = ""
     @AppStorage("fontSize") private var fontSize: Double = 13
     @State private var fontSizeDraft: Double = 13
     @AppStorage(SessionShortcut.prefixSetting) private var shortcutPrefix = SessionShortcut.defaultPrefix
@@ -162,16 +164,25 @@ struct SettingsView: View {
                                     Text(UIString.english.text(language)).tag(UILanguage.english.rawValue)
                                     Text(UIString.japanese.text(language)).tag(UILanguage.japanese.rawValue)
                                 }
+                                Picker(UIString.fontFamily.text(language), selection: $fontFamilyDraft) {
+                                    Text(UIString.system.text(language)).tag("")
+                                    Divider()
+                                    ForEach(NSFontManager.shared.availableFontFamilies, id: \.self) { family in
+                                        Text(verbatim: family).tag(family)
+                                    }
+                                }
                                 LabeledContent(UIString.textSize.text(language)) {
                                     Stepper("\(Int(fontSizeDraft)) pt", value: $fontSizeDraft, in: 11...20, step: 1)
                                 }
                                 SettingsSaveRow(language: language, state: $displaySave,
-                                                changed: languageRaw != languageRawDraft || fontSize != fontSizeDraft) {
+                                                changed: languageRaw != languageRawDraft || fontFamily != fontFamilyDraft
+                                                    || fontSize != fontSizeDraft) {
                                     do {
                                         if languageRaw != languageRawDraft {
                                             try store.syncApprovalLanguage(UILanguage(rawValue: languageRawDraft) ?? .system)
                                         }
                                         languageRaw = languageRawDraft
+                                        fontFamily = fontFamilyDraft
                                         fontSize = fontSizeDraft
                                         displaySave = .saved
                                     } catch {
@@ -235,6 +246,7 @@ struct SettingsView: View {
         .background(Color(nsColor: .windowBackgroundColor))
         .onAppear {
             languageRawDraft = languageRaw
+            fontFamilyDraft = NSFontManager.shared.availableFontFamilies.contains(fontFamily) ? fontFamily : ""
             fontSizeDraft = fontSize
             shortcutPrefixDraft = shortcutPrefix
             notifyPermissionDraft = notifyPermission

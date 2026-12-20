@@ -292,6 +292,9 @@ final class ShioriTests: XCTestCase {
         func font(at text: String) throws -> NSFont {
             try XCTUnwrap(storage.attribute(.font, at: raw.range(of: text).location, effectiveRange: nil) as? NSFont)
         }
+        editor.markdownFontFamily = "Georgia"
+        editor.refreshMarkdownStyle()
+        XCTAssertEqual(try font(at: "Heading").familyName, "Georgia")
         XCTAssertGreaterThan(try font(at: "Heading").pointSize, editor.markdownFontSize)
         XCTAssertTrue(NSFontManager.shared.traits(of: try font(at: "Bold🌱")).contains(.boldFontMask))
         XCTAssertTrue(try font(at: "Code").isFixedPitch)
@@ -3633,13 +3636,15 @@ final class ShioriTests: XCTestCase {
             .quote,
         ])
 
-        let attr = markdownAttributedText(md, cwd: "/project", fontSize: 13)
+        let attr = markdownAttributedText(md, cwd: "/project", fontSize: 13, fontFamily: "Georgia")
+        XCTAssertEqual((attr.attribute(.font, at: 0, effectiveRange: nil) as? NSFont)?.familyName, "Georgia")
         let plain = attr.string
 
         // Use inline code attributes and a monospace font at 92% size.
         let codeRange = try XCTUnwrap(plain.range(of: "inline_code"))
         let codeLoc = NSRange(codeRange, in: plain).location
         XCTAssertEqual(attr.attribute(.shioriInlineCode, at: codeLoc, effectiveRange: nil) as? Bool, true)
+        XCTAssertEqual((attr.attribute(.font, at: codeLoc, effectiveRange: nil) as? NSFont)?.isFixedPitch, true)
 
         // Add space before noninitial headings and keep tighter spacing immediately after them.
         let headingRange = try XCTUnwrap(plain.range(of: "Section heading"))

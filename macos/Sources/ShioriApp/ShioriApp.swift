@@ -175,7 +175,19 @@ struct ShioriApp: App {
     }
 }
 
+@MainActor
+func shioriTextFont(_ family: String, ofSize size: CGFloat, weight: NSFont.Weight = .regular) -> NSFont {
+    if !family.isEmpty, let font = NSFontManager.shared.font(
+        withFamily: family, traits: weight >= .semibold ? .boldFontMask : [],
+        weight: weight >= .semibold ? 9 : 5, size: size
+    ) {
+        return font
+    }
+    return .systemFont(ofSize: size, weight: weight)
+}
+
 private struct ShioriFontModifier: ViewModifier {
+    @AppStorage("fontFamily") private var fontFamily = ""
     @AppStorage("fontSize") private var fontSize: Double = 13
     let style: Font.TextStyle
     let weight: Font.Weight?
@@ -184,7 +196,12 @@ private struct ShioriFontModifier: ViewModifier {
 
     @ViewBuilder
     func body(content: Content) -> some View {
-        let base = content.font(.system(size: shioriFontPointSize(style, fontSize: fontSize), weight: weight ?? (style == .headline ? .semibold : .regular), design: design))
+        let size = shioriFontPointSize(style, fontSize: fontSize)
+        let weight = weight ?? (style == .headline ? .semibold : .regular)
+        let font: Font = design == .default && !fontFamily.isEmpty
+            ? Font(shioriTextFont(fontFamily, ofSize: size)).weight(weight)
+            : .system(size: size, weight: weight, design: design)
+        let base = content.font(font)
         if let lineSpacing {
             base.lineSpacing(shioriLineSpacing(base: lineSpacing, fontSize: fontSize))
         } else {
