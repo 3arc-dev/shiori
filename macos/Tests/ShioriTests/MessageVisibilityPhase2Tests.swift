@@ -52,6 +52,28 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
         return thread
     }
 
+    func testApprovalPopupKeepsComposerFocusAndHasNoDefaultButton() throws {
+        var thread = queuedThread()
+        thread.queuedMessages = nil
+        thread.status = .waitingPermission
+        thread.turns[0].events = [AgentEventItem(type: "permission", requestId: "first", title: "Check repository status",
+            options: [PermissionOption(optionId: "yes", name: "Allow", kind: "allow_once"),
+                      PermissionOption(optionId: "no", name: "Reject", kind: "reject_once")])]
+        let store = makeTestStore(thread: thread)
+        var other = thread
+        other.id = "other"
+        other.title = "Review documentation"
+        store.threads.append(other)
+        let (window, hosting) = makeHostedWindow(rootView: ContentView(store: store))
+        defer { window.close() }
+        let editor = try XCTUnwrap(allDescendants(of: PasteTextView.self, in: hosting).first)
+        XCTAssertTrue(window.makeFirstResponder(editor))
+        store.pendingPermissionPopups = extractPendingPermissionRequests(from: other)
+        pumpRunLoop(seconds: 0.35)
+        XCTAssertTrue(window.firstResponder === editor)
+        XCTAssertNil(window.defaultButtonCell)
+    }
+
     func testSmallWindowKeepsConversationAndComposerVisible() throws {
         for waiting in [true, false] {
             var thread = queuedThread()

@@ -142,6 +142,7 @@ struct ThreadDetailView: View {
                         _ = await store.refresh()
                     }
                 )
+                .disabled(detail.thread.canAnswerPermission == true && !store.hasCurrentPermissionDetail)
             } else if detail.thread.readOnly || detail.thread.isArchived {
                 Text(language == .japanese ? "読み取り専用" : "Read Only").font(.footnote).foregroundStyle(.secondary)
             } else if !detail.thread.status.isActive {

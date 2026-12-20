@@ -3166,6 +3166,12 @@ final class ShioriTests: XCTestCase {
         mixed.turns[0].events.removeLast()
         XCTAssertTrue(mixed.turns[0].events.compactMap(\.unansweredPermissionID).isEmpty)
         XCTAssertTrue(extractPendingPermissionRequests(from: mixed).isEmpty)
+        mixed.status = .running
+        var tracker = ThreadCompletionTracker()
+        XCTAssertTrue(tracker.ingestList([mixed]).isEmpty)
+        XCTAssertNil(tracker.ingestThread(mixed))
+        XCTAssertEqual(mixed.displayStatus, .run(.running))
+        XCTAssertEqual(sidebarWaitingPermissionCount(in: [mixed]), 0)
 
         let secondPopup = PendingPermissionRequest(
             threadId: "th-b", threadTitle: "Thread B", projectName: "shiori",
@@ -3176,6 +3182,9 @@ final class ShioriTests: XCTestCase {
         var persistent = extracted[0]
         persistent.options.removeAll { $0.kind == "allow_once" }
         XCTAssertNil(persistent.quickApproval)
+        persistent.options.append(PermissionOption(optionId: "guess", name: "Allow"))
+        XCTAssertEqual(persistent.quickOptions.map(\.optionId), ["reject_once"])
+        XCTAssertEqual(extracted[0].quickOptions.map { $0.approvalLabel(.english) }, ["Allow once", "Deny once"])
         XCTAssertEqual(persistent.options.first?.approvalLabel(.english), "Always allow")
         XCTAssertEqual(codexOptions[0].approvalLabel(.english), "Allow for this turn")
         let both = extracted + [secondPopup]
@@ -3188,12 +3197,27 @@ final class ShioriTests: XCTestCase {
         // Keep the popup until the selected session can show the request inline.
         let store = AppStore()
         store.selectedThreadId = "th-a"
+        store.threads = [threadA]
         store.pendingPermissionPopups = both
         XCTAssertEqual(store.visiblePermissionPopups.map(\.requestId), ["req-open", "req-open-2"])
         store.selectedThread = threadA
         XCTAssertEqual(store.visiblePermissionPopups.map(\.requestId), ["req-open-2"])
+        XCTAssertTrue(store.canAnswer(extracted[0]))
+        store.threads[0].canAnswerPermission = false
+        XCTAssertFalse(store.canAnswer(extracted[0]))
+        store.threads[0] = threadA
+        store.threads[0].currentTurnId = "next"
+        XCTAssertTrue(store.inlinePermissionRequests.isEmpty)
+        XCTAssertFalse(store.canAnswer(extracted[0]))
+        store.threads[0] = threadA
         store.selectedThreadId = nil
         store.dismissPermissionPopup(id: extracted[0].id)
+        XCTAssertFalse(store.canAnswer(extracted[0]))
+        store.selectedThreadId = threadA.id
+        XCTAssertTrue(store.canAnswer(extracted[0]))
+        var reused = extracted[0]
+        reused.turnId = "next"
+        XCTAssertNotEqual(reused.id, extracted[0].id)
         XCTAssertEqual(store.visiblePermissionPopups.map(\.requestId), ["req-open-2"])
     }
 

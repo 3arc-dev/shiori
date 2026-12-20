@@ -144,6 +144,8 @@ To start a separate run with Grok Build in ask mode, use the following command. 
 
 In Mac settings, click **Save** in each edited section to apply changes. Closing settings discards unsaved edits. Pairing and revoking devices are separate actions.
 
+On Mac, answer requests in the selected session. Popups for other sessions offer one-time choices when available. Choose **Open** to review all options. Closing a popup leaves the request pending. Denying it sends a response.
+
 Use **Settings → Auto-approval** on the Mac to edit command rules, choose a reviewer from the session model picker, and test a command without running it. Session review is off by default. Enabling it sends eligible commands and policy notes to the selected provider and can authorize execution outside the original sandbox. Read the [scope and limitations](docs/configuration.md#model-assisted-approval-settings) before granting consent.
 
 ## Documentation
