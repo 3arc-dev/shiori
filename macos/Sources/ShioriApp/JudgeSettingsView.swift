@@ -325,15 +325,17 @@ struct JudgeSettingsView: View {
             overrideRow("exclusions") {
                 patternEditor(.judgeExclusions, text: exclusions, height: 64)
             }
-            Text(UIString.approvalRulesInfo.text(language))
-                .font(.caption).foregroundStyle(.secondary)
-            Text(verbatim: """
-                shell git status
-                shell cat 'meeting notes[.]txt'
-                mcp shiori read_session [{]"session":"#:[0-9]+"[}]
-                tool Read [{]"file_path":"/docs/[a-zA-Z0-9_-]+[.]md"[}]
-                """)
-                .font(.system(.caption, design: .monospaced)).textSelection(.enabled)
+            DisclosureGroup(UIString.approvalRuleHelp.text(language)) {
+                Text(UIString.approvalRulesInfo.text(language))
+                    .font(.callout).foregroundStyle(.secondary)
+                Text(verbatim: """
+                    shell git status
+                    shell cat 'meeting notes[.]txt'
+                    mcp shiori read_session [{]"session":"#:[0-9]+"[}]
+                    tool Read [{]"file_path":"/docs/[a-zA-Z0-9_-]+[.]md"[}]
+                    """)
+                    .font(.system(.callout, design: .monospaced)).textSelection(.enabled)
+            }
             DisclosureGroup(UIString.approvalHistory.text(language)) {
                 if let threadId = store.selectedThreadId {
                     ApprovalHistoryView(store: store, language: language, form: form, threadId: threadId)
@@ -476,7 +478,7 @@ struct JudgeSettingsView: View {
             ? decomposeModelVariant(modelId: draft.string("model"), options: store.modelCatalog.options(for: provider))
             : (baseId: draft.string("model"), effort: EffortLevel(rawValue: draft.string("effort")))
         let caps = providerUICapabilities(for: provider, selectedModelOrBase: selection.baseId, catalog: store.modelCatalog)
-        return HStack {
+        return Group {
             if availableJudgeProviders.isEmpty {
                 Text(UIString.contentNoModels.text(language))
                     .foregroundStyle(.secondary)
@@ -490,17 +492,18 @@ struct JudgeSettingsView: View {
                         Text(item.displayName).tag(item)
                     }
                 }
-                .labelsHidden().frame(width: 120)
-                ModelPickerButton(
-                    selection: .constant(selection.baseId),
-                    options: caps.modelOptions,
-                    recentIds: store.recentModels(for: provider),
-                    isLoading: store.isLoadingModels,
-                    disabled: false
-                ) { model in
-                    var next = draft
-                    selectModel(&next, provider: provider, model: model)
-                    request(next)
+                LabeledContent(UIString.judgeModel.text(language)) {
+                    ModelPickerButton(
+                        selection: .constant(selection.baseId),
+                        options: caps.modelOptions,
+                        recentIds: store.recentModels(for: provider),
+                        isLoading: store.isLoadingModels,
+                        disabled: false
+                    ) { model in
+                        var next = draft
+                        selectModel(&next, provider: provider, model: model)
+                        request(next)
+                    }
                 }
                 if !caps.availableEfforts.isEmpty {
                     Picker(UIString.reasoningEffort.text(language), selection: Binding(
@@ -518,13 +521,12 @@ struct JudgeSettingsView: View {
                             Text(level.label).tag(Optional(level))
                         }
                     }
-                    .labelsHidden().frame(width: 110)
                 }
             }
             Button(UIString.reloadModels.text(language), systemImage: "arrow.clockwise") {
                 Task { await store.loadModels(refresh: true) }
             }
-            .labelStyle(.iconOnly).buttonStyle(.borderless).disabled(store.isLoadingModels)
+            .disabled(store.isLoadingModels)
         }
     }
 
