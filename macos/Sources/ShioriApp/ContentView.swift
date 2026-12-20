@@ -1132,9 +1132,7 @@ struct ContentView: View {
                     }
                     Group {
                         if isRunning {
-                            Image(systemName: "arrow.triangle.2.circlepath")
-                                .shioriFont(.caption)
-                                .foregroundStyle(.secondary)
+                            RunningSpinner(size: 12, lineWidth: 1.5, color: .secondary)
                                 .accessibilityHidden(true)
                         } else if thread.needsManualCrashResume {
                             Image(systemName: "arrow.clockwise.circle.fill")
