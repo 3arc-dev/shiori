@@ -399,12 +399,11 @@ func (w *window) loaded(list []session, projects []domain.Project, detail *sessi
 	}
 	if w.sel != "" && detail == nil {
 		e := w.edits[w.sel]
-		if e != nil && (e.busy || e.dirty() || e.problem != "") {
-			w.notice("This session is no longer available. Copy your unsaved text before closing.")
+		if e == nil || !e.busy && !e.dirty() && e.problem == "" && e.sending == nil {
+			w.open("")
 			return
 		}
-		w.open("")
-		return
+		w.stopTimer(e)
 	}
 	same := reflect.DeepEqual(w.detail, detail)
 	w.detail = detail
@@ -419,7 +418,7 @@ func (w *window) loaded(list []session, projects []domain.Project, detail *sessi
 		if e.dirty() && !e.running && e.problem == "" && !e.busy {
 			w.scheduleSave(e)
 		}
-	} else if w.edits[""] == nil {
+	} else if w.sel == "" && w.edits[""] == nil {
 		w.edits[""] = w.blank("")
 	}
 	if changed || first {

@@ -9,6 +9,7 @@ import (
 
 	"github.com/3arc-dev/shiori/internal/domain"
 	"github.com/3arc-dev/shiori/internal/state"
+	"github.com/diamondburned/gotk4/pkg/glib/v2"
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
 )
 
@@ -85,7 +86,7 @@ func (a *approvalEditor) draw() {
 	}
 	b.Append(namedField("Edit rules for", dropdown(ids, a.project, func(id string) string { return names[id] }, func(id string) {
 		a.project = id
-		a.draw()
+		glib.IdleAdd(a.draw)
 	})))
 	scope := a.project
 	over := a.judge.Projects[scope]
@@ -143,7 +144,7 @@ func (a *approvalEditor) globalJudge() {
 		j.BaseURL = map[string]string{"opencodeGo": state.JudgeOpenCodeGoURL, "openRouter": state.JudgeOpenRouterURL}[p]
 		j.Model = ""
 		j.Effort = ""
-		a.draw()
+		glib.IdleAdd(a.draw)
 	})
 	b.Append(namedField("Reviewer", picker))
 	if j.Preset == "session" {
@@ -161,7 +162,7 @@ func (a *approvalEditor) globalJudge() {
 				j.Provider = p
 				j.Model = ""
 				j.Effort = ""
-				a.draw()
+				glib.IdleAdd(a.draw)
 			})))
 			options := []string{""}
 			for _, m := range a.w.models.options(j.Provider) {
@@ -179,7 +180,7 @@ func (a *approvalEditor) globalJudge() {
 				}, func(m string) {
 					j.Model = m
 					j.Effort = ""
-					a.draw()
+					glib.IdleAdd(a.draw)
 				})))
 			}
 		}
@@ -453,7 +454,8 @@ func (a *approvalEditor) history(s session, rules *gtk.TextView) {
 			RuleLines                                                     []int
 		}
 	}
-	var matches struct{ MatchedIDs, DeniedIDs []string }
+	type matchResult struct{ MatchedIDs, DeniedIDs []string }
+	var matches matchResult
 	patterns := slices.Clone(a.patterns)
 	if s.Project != nil {
 		patterns = append(patterns, a.judge.Projects[s.Project.ID].Patterns...)
@@ -470,17 +472,39 @@ func (a *approvalEditor) history(s session, rules *gtk.TextView) {
 		view.SetMonospace(true)
 		editor.SetHasFrame(true)
 		area.Append(editor)
-		area.Append(row(6, space(), button("Cancel", target.Close), button("Add to draft", func() {
-			next := ruleLines(body(rules))
-			for _, r := range ruleLines(body(view)) {
-				if !slices.Contains(next, r) {
-					next = append(next, r)
-				}
+		feedback := paragraph("", "warning")
+		area.Append(feedback)
+		area.Append(row(6, space(), button("Cancel", target.Close), button("Check matches…", func() {
+			additions := ruleLines(body(view))
+			if len(additions) == 0 {
+				feedback.SetText("Enter at least one rule.")
+				return
 			}
-			rules.Buffer().SetText(strings.Join(next, "\n"))
-			target.Close()
-			win.Close()
-			a.status.SetText("Review your rules and save to apply them.")
+			area.SetSensitive(false)
+			feedback.SetText("Checking approval history…")
+			var preview matchResult
+			a.w.rpc("autoApproval.matches", params{"threadId": s.ID, "patterns": mergeRules(patterns, additions)}, &preview, func(err error) {
+				if !target.Visible() {
+					return
+				}
+				area.SetSensitive(true)
+				if err != nil {
+					feedback.SetText(err.Error())
+					return
+				}
+				feedback.SetText("")
+				message := fmt.Sprintf("With these rules, %d requests in this session match.", len(preview.MatchedIDs))
+				if n := len(preview.DeniedIDs); n > 0 {
+					message += fmt.Sprintf("\n\nWarning: %d previously denied requests also match. Narrow the rules to avoid allowing them.", n)
+				}
+				confirm(target, "Add rules to draft?", message, "Add to draft", func() {
+					next := mergeRules(ruleLines(body(rules)), additions)
+					rules.Buffer().SetText(strings.Join(next, "\n"))
+					target.Close()
+					win.Close()
+					a.status.SetText("Review your rules and save to apply them.")
+				})
+			})
 		}, "suggested-action")))
 		target.Present()
 	}
@@ -534,14 +558,23 @@ func (a *approvalEditor) history(s session, rules *gtk.TextView) {
 			return
 		}
 		a.w.rpc("autoApproval.matches", params{"threadId": s.ID, "patterns": append([]string{}, patterns...)}, &matches, func(err error) {
-			if err != nil {
-				status.SetText(err.Error())
-				return
-			}
 			render()
+			if err != nil {
+				status.SetText("Could not check the current rules. " + err.Error())
+			}
 		})
 	})
 	win.Present()
+}
+
+func mergeRules(current, additions []string) []string {
+	next := slices.Clone(current)
+	for _, rule := range additions {
+		if !slices.Contains(next, rule) {
+			next = append(next, rule)
+		}
+	}
+	return next
 }
 
 func (w *window) exactRules(commands []string) {

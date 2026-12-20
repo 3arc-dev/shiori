@@ -140,7 +140,7 @@ func dropdown(options []string, current string, render func(string) string, chan
 	d.SetVAlign(gtk.AlignCenter)
 	if change != nil {
 		d.NotifyProperty("selected", func() {
-			if i := int(d.Selected()); i < len(options) {
+			if i := d.Selected(); i < uint(len(options)) {
 				change(options[i])
 			}
 		})
@@ -188,6 +188,7 @@ func actionMenu(actions []action) *gtk.Popover {
 
 func dialog(parent *gtk.Window, title string, width, height int) (*gtk.Window, *gtk.Box) {
 	w := gtk.NewWindow()
+	w.AddCSSClass("shiori")
 	w.SetTitle(title)
 	w.SetTransientFor(parent)
 	w.SetModal(true)

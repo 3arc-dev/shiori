@@ -42,6 +42,9 @@ func (w *window) renderHeader() {
 		title := "New session"
 		if w.sel != "" {
 			title = "Loading session…"
+			if e := w.edits[w.sel]; e != nil && e.unavailable {
+				title = "Session unavailable"
+			}
 		}
 		w.header.Append(line(title, "title"))
 		if e := w.edits[""]; e != nil && w.sel == "" {
@@ -109,11 +112,26 @@ func (w *window) sessionActions(s session) []action {
 	} else {
 		actions = append(actions, action{"Rename…", func() { w.rename(s) }})
 		if !s.Running() {
-			if len(s.Turns) > 0 && !s.forkDraft() && s.RewindTurnID == "" {
+			if s.canHandoff() {
 				actions = append(actions, action{"Hand off to another provider…", func() {
-					if w.saved(id) {
-						w.handoff(s)
+					if !w.saved(id) {
+						return
 					}
+					if len(s.Turns) > 0 {
+						w.handoff(s)
+						return
+					}
+					// Sidebar summaries omit the turns and model needed by the dialog.
+					var detail session
+					w.rpc("threads.get", args, &detail, func(err error) {
+						if err != nil {
+							w.notice(err.Error())
+						} else if detail.ID != id || !detail.canHandoff() {
+							w.notice("This session is no longer available for handoff.")
+						} else if w.saved(id) {
+							w.handoff(detail)
+						}
+					})
 				}})
 				actions = append(actions, action{"Cancel pending handoff…", func() {
 					confirm(w.win, "Cancel pending handoff?", "Discard the pending handoff for this session.", "Cancel handoff", func() {
@@ -189,8 +207,9 @@ func (w *window) rewind(turnID string) {
 		w.notice("Finish the current run, queue or rewind first.")
 		return
 	}
+	generation := w.edits[s.ID].generation
 	confirm(w.win, "Rewind session?", "Restore this prompt as a draft. Sending it replaces subsequent turns. Files in the working directory will remain unchanged.", "Rewind", func() {
-		w.mutate("threads.rewind", params{"id": s.ID, "turnId": turnID, "lastTurnId": s.last().ID, "expectedDraftGeneration": s.Generation}, nil)
+		w.mutate("threads.rewind", params{"id": s.ID, "turnId": turnID, "lastTurnId": s.last().ID, "expectedDraftGeneration": generation}, nil)
 	})
 }
 
@@ -199,8 +218,9 @@ func (w *window) undoRewind() {
 	if s == nil || !w.saved(s.ID) {
 		return
 	}
+	generation := w.edits[s.ID].generation
 	confirm(w.win, "Undo rewind?", "Discard edits to the rewound prompt and restore the previous conversation and draft.", "Undo rewind", func() {
-		w.mutate("threads.undoRewind", params{"id": s.ID, "expectedDraftGeneration": s.Generation}, nil)
+		w.mutate("threads.undoRewind", params{"id": s.ID, "expectedDraftGeneration": generation}, nil)
 	})
 }
 

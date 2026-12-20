@@ -226,7 +226,7 @@ func (w *window) providerSettings(_ *gtk.Window, b *gtk.Box) {
 	info := map[string]*gtk.Label{}
 	for _, p := range providers {
 		disabled := domain.ProviderDisabled(p)
-		c := check(providerName(p), !w.prefs.HiddenProviders[p] && !disabled)
+		c := check(providerName(p), !w.prefs.HiddenProviders[p])
 		c.SetSensitive(!disabled)
 		checks[p] = c
 		status := line("Checking…", "dim-label")
@@ -259,12 +259,15 @@ func (w *window) providerSettings(_ *gtk.Window, b *gtk.Box) {
 	refresh()
 	save := func() {
 		hidden := map[string]bool{}
+		available := false
 		for id, c := range checks {
 			if !c.Active() {
 				hidden[id] = true
+			} else if !domain.ProviderDisabled(id) {
+				available = true
 			}
 		}
-		if len(hidden) == len(checks) {
+		if !available {
 			result.SetText("Select at least one provider.")
 			return
 		}

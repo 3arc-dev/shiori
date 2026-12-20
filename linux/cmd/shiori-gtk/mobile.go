@@ -21,8 +21,13 @@ func (w *window) mobileSettings(win *gtk.Window, b *gtk.Box) {
 	status := paragraph("")
 	var reload func()
 	pair := func(method string) {
+		if !devices.Sensitive() {
+			return
+		}
+		devices.SetSensitive(false)
 		var result struct{ URI string }
 		w.rpc(method, nil, &result, func(err error) {
+			devices.SetSensitive(true)
 			if err != nil {
 				status.SetText(err.Error())
 				return
@@ -50,14 +55,20 @@ func (w *window) mobileSettings(win *gtk.Window, b *gtk.Box) {
 			code.SetSizeRequest(320, 320)
 			body.Append(code)
 			body.Append(button("Done", sheet.Close))
-			sheet.ConnectHide(func() {
-				if win.Visible() {
-					reload()
-				}
-			})
-			glib.TimeoutAdd(180000, func() {
+			var timer glib.SourceHandle
+			timer = glib.TimeoutAdd(180000, func() {
+				timer = 0
 				if sheet.Visible() {
 					sheet.Close()
+				}
+			})
+			sheet.ConnectHide(func() {
+				if timer != 0 {
+					glib.SourceRemove(timer)
+					timer = 0
+				}
+				if win.Visible() {
+					reload()
 				}
 			})
 			sheet.Present()

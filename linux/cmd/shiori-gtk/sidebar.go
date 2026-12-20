@@ -85,7 +85,7 @@ func (w *window) trackChanges(list []session) {
 				e.running = s.Running()
 				if !e.dirty() && e.problem == "" {
 					delete(w.edits, s.ID)
-				} else if !e.running && s.writable() {
+				} else if e.problem == "" && !e.running && s.writable() {
 					if s.Generation != e.generation {
 						e.problem = "The draft changed elsewhere. Review it before saving."
 					} else {
@@ -132,6 +132,10 @@ func (w *window) trackChanges(list []session) {
 		if s, found := seen[id]; !found || s.archived() {
 			delete(w.unread, id)
 		}
+	}
+	for id, e := range w.edits {
+		_, found := seen[id]
+		e.unavailable = id != "" && !found
 	}
 	w.seen = seen
 }
@@ -190,6 +194,13 @@ func (w *window) renderSidebar() {
 	w.sidebarOrder = nil
 	w.back.SetSensitive(w.visits.target(-1, w.sessions) >= 0)
 	w.forward.SetSensitive(w.visits.target(1, w.sessions) >= 0)
+	for id, e := range w.edits {
+		if e.unavailable && (e.dirty() || e.problem != "") {
+			recoverDraft := button("", func() { w.open(id) }, "flat")
+			recoverDraft.SetChild(line("Recover draft  ·  #:"+id, "warning"))
+			w.sessionRows.Append(recoverDraft)
+		}
+	}
 	q := strings.TrimSpace(w.search.Text())
 	groups := map[string][]session{}
 	var others []string

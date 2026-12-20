@@ -70,12 +70,16 @@ func (w *window) commands() []domain.AvailableCommand {
 func (w *window) skillToken() string {
 	buf := w.prompt.Buffer()
 	before := buf.Text(buf.StartIter(), buf.IterAtMark(buf.GetInsert()), true)
+	return skillToken(before, w.active.value.Provider)
+}
+
+func skillToken(before, provider string) string {
 	token := before
 	if i := strings.LastIndexFunc(before, unicode.IsSpace); i >= 0 {
 		_, size := utf8.DecodeRuneInString(before[i:])
 		token = before[i+size:]
 	}
-	if strings.HasPrefix(token, "/") || strings.HasPrefix(token, "$") && w.active.value.Provider == "codex" {
+	if (strings.HasPrefix(token, "/") || strings.HasPrefix(token, "$") && provider == "codex") && !strings.Contains(token[1:], "/") {
 		return token
 	}
 	return ""
@@ -147,6 +151,10 @@ func (w *window) pickSkill() {
 	b.Append(search)
 	b.Append(scroller(list))
 	render := func() {
+		if e != w.active {
+			win.Close()
+			return
+		}
 		clear(list)
 		q := strings.ToLower(search.Text())
 		for _, c := range w.commands() {

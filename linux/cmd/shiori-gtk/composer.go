@@ -222,7 +222,10 @@ func (w *window) chooseDirectory() {
 
 func (w *window) showEditor() {
 	e := w.edits[w.sel]
-	if e == nil {
+	if e == nil || e.unavailable {
+		w.active = nil
+		w.hideSkills()
+		w.composePane.SetVisible(false)
 		return
 	}
 	changed := e != w.active
@@ -377,7 +380,7 @@ func (w *window) scheduleSave(e *editor) {
 
 func (w *window) flush(e *editor, keep bool) {
 	w.stopTimer(e)
-	if w.core == nil || w.edits[e.id] != e || e.id != "" && !w.seen[e.id].writable() {
+	if w.core == nil || w.edits[e.id] != e || e.unavailable || e.id != "" && !w.seen[e.id].writable() {
 		if e.sending != nil && !e.busy {
 			e.failed(fmt.Errorf("The session is no longer available for sending"))
 		}
@@ -423,6 +426,24 @@ func (w *window) flush(e *editor, keep bool) {
 	})
 }
 
+func (w *window) draftPreview(title string, d domain.Draft) *gtk.Box {
+	text := domain.PromptText(d.Prompt, d.Attachments)
+	head := row(4, line(title, "heading"))
+	if text != "" {
+		head.Append(icon("edit-copy", "Copy draft text", func() { copyText(text) }))
+	}
+	b := column(4, head)
+	if text != "" {
+		b.Append(paragraph(text))
+	}
+	for _, file := range d.Attachments {
+		if len(file.Image) != 0 {
+			b.Append(w.attachmentButton(file))
+		}
+	}
+	return b
+}
+
 func (w *window) reviewDraft() {
 	e := w.active
 	if e == nil || e.busy {
@@ -440,11 +461,9 @@ func (w *window) reviewDraft() {
 		win, b := dialog(w.win, "Review draft", 550, 420)
 		b.Append(paragraph(e.problem + "\nCheck the conversation and queue before sending again."))
 		if e.id != "" {
-			b.Append(label("Saved draft", "heading"))
-			b.Append(scroller(paragraph(domain.PromptText(fresh.draft().Prompt, fresh.draft().Attachments))))
+			b.Append(scroller(w.draftPreview("Saved draft", fresh.draft())))
 		}
-		b.Append(label("Your edits", "heading"))
-		b.Append(scroller(paragraph(domain.PromptText(e.value.Prompt, e.value.Attachments))))
+		b.Append(scroller(w.draftPreview("Your edits", e.value)))
 		apply := func(local bool) {
 			e.review(fresh, local)
 			if local {

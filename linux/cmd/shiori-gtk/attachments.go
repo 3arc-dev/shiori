@@ -277,6 +277,7 @@ func (w *window) attachmentButton(a domain.Attachment) *gtk.Button {
 		pic.SetContentFit(gtk.ContentFitContain)
 		pic.SetVExpand(true)
 		b.Append(pic)
+		b.Append(button("Copy image", func() { gdk.DisplayGetDefault().Clipboard().SetTexture(tex) }))
 		win.Present()
 	}, "flat")
 	btn.SetChild(thumb)

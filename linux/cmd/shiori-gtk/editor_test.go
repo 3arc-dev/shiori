@@ -87,9 +87,35 @@ func TestExternalGenerationConflict(t *testing.T) {
 	}
 }
 
+func TestUnavailableAndUnconfirmedDrafts(t *testing.T) {
+	e := &editor{id: "one", value: domain.Draft{Prompt: "unsaved"}, generation: 5, problem: "Check the queue before sending again."}
+	w := window{sel: "two", edits: map[string]*editor{"one": e, "": {}}}
+	w.trackChanges([]session{{Thread: domain.Thread{ID: "one"}, Generation: 6}})
+	if e.problem != "Check the queue before sending again." || e.unavailable {
+		t.Fatal("lost the unconfirmed operation warning")
+	}
+	w.sel = "one"
+	w.trackChanges(nil)
+	if !e.unavailable || w.edits[""].unavailable || w.edits["one"].value.Prompt != "unsaved" {
+		t.Fatal("lost the deleted session's draft or blocked a new session")
+	}
+}
+
+func TestFailedImageOnlySend(t *testing.T) {
+	e := &editor{id: "one", value: domain.Draft{Attachments: []domain.Attachment{{Image: []byte{1}}}}}
+	if !e.submit() {
+		t.Fatal("submission refused")
+	}
+	e.value.Prompt = "next prompt"
+	e.failed(errors.New("disconnected"))
+	if e.value.Prompt != "next prompt" || len(e.value.Attachments) != 1 {
+		t.Fatal(e.value)
+	}
+}
+
 func TestSessionLinksAndSearch(t *testing.T) {
 	list := []session{{Thread: domain.Thread{ID: "aabb", Title: "Release notes", Provider: "cursor"}}, {Thread: domain.Thread{ID: "aacd"}}}
-	for _, link := range []string{"shiori://session/aaB", "shiori://thread/aabb"} {
+	for _, link := range []string{"shiori://session/aaB", "shiori://thread/aabb", "SHIORI://session/aabb"} {
 		ref, err := linkRef(link)
 		id, err2 := resolve(list, ref)
 		if err != nil || err2 != nil || id != "aabb" {

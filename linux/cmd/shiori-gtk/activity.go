@@ -18,11 +18,15 @@ func pretty(v any) string {
 }
 
 func approvalText(event domain.Event) string {
-	if event["masked"] == true || event["approvalSource"] == "secret" {
+	masked := event["masked"] == true
+	if event["approvalSource"] == "secret" || masked && event["approvalSource"] != "model" {
 		return "Sensitive operation\nPotential secret detected. Arguments are hidden. Review this operation manually."
 	}
 	var lines []string
 	for _, key := range []string{"title", "command", "approvalOperations", "serverName", "appName", "approvalSummary", "approvalReason", "decision"} {
+		if masked && key != "approvalSummary" && key != "approvalReason" && key != "decision" {
+			continue
+		}
 		v := event[key]
 		if v == nil {
 			continue

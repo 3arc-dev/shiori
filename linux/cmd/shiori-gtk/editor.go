@@ -16,6 +16,7 @@ type editor struct {
 	value, saved                    domain.Draft
 	generation                      uint64
 	busy, running, awaiting, taking bool
+	unavailable                     bool
 	sending                         *submission
 	problem                         string
 }
@@ -114,7 +115,10 @@ func (e *editor) failed(err error) {
 	if e.sending != nil {
 		d := e.sending.draft
 		if e.value.Prompt != "" {
-			d.Prompt = strings.TrimRight(d.Prompt, "\n") + "\n\n" + e.value.Prompt
+			if d.Prompt != "" {
+				d.Prompt = strings.TrimRight(d.Prompt, "\n") + "\n\n"
+			}
+			d.Prompt += e.value.Prompt
 		}
 		d.Attachments = append(slices.Clone(d.Attachments), e.value.Attachments...)
 		e.update(d)

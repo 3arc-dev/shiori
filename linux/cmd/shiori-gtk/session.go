@@ -57,6 +57,11 @@ func (s session) canRewind() bool {
 		len(s.QueuedMessages) == 0 && s.QueuedCount == 0 && len(s.Turns) > 0
 }
 
+func (s session) canHandoff() bool {
+	return s.writable() && !s.Running() && !s.forkDraft() && s.RewindTurnID == "" &&
+		(len(s.Turns) > 0 || s.FinishedTurnCount > 0)
+}
+
 func (s session) projectName() string {
 	if s.Project != nil {
 		return s.Project.Name
@@ -165,8 +170,8 @@ func providerName(id string) string {
 
 func permissionModes(provider string, defaults bool) []string {
 	var modes []string
-	for _, m := range []string{"inherit", "sandbox_read_only", "sandbox_workspace_write", "sandbox_danger_full_access", "tools_read_only", "claude_plan", "claude_accept_edits", "claude_auto", "claude_dont_ask", "claude_bypass", "agy_plan", "agy_accept_edits", "agy_auto", "agy_turbo", "cursor_ask", "cursor_plan", "cursor_sandbox", "cursor_force"} {
-		if domain.ValidModeForProvider(provider, m) && (!defaults || domain.ValidDefaultPermissionMode(provider, m)) {
+	for _, m := range []string{"inherit", "sandbox_read_only", "sandbox_workspace_write", "sandbox_danger_full_access", "tools_read_only", "claude_plan", "claude_accept_edits", "claude_auto", "claude_dont_ask", "claude_bypass", "agy_plan", "agy_accept_edits", "agy_auto", "allow_all", "agy_turbo", "cursor_ask", "cursor_plan", "cursor_sandbox", "cursor_force"} {
+		if domain.EffectivePermissionMode(provider, m) == m && (!defaults || domain.ValidDefaultPermissionMode(provider, m)) {
 			modes = append(modes, m)
 		}
 	}
@@ -181,6 +186,8 @@ func modeName(m string) string {
 		return "Read only"
 	case "sandbox_workspace_write":
 		return "Workspace write"
+	case "allow_all":
+		return "Sandbox"
 	case "sandbox_danger_full_access":
 		return "Full access"
 	case "claude_accept_edits", "agy_accept_edits":

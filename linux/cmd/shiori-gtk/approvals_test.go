@@ -7,6 +7,14 @@ import (
 	"github.com/3arc-dev/shiori/internal/state"
 )
 
+func TestPreviewIncludesEffectiveRules(t *testing.T) {
+	base := []string{"shell global", "shell project"}
+	got := mergeRules(base, []string{"shell project", "shell .*", "shell .*"})
+	if !slices.Equal(got, []string{"shell global", "shell project", "shell .*"}) {
+		t.Fatal(got)
+	}
+}
+
 func TestReviewerConsent(t *testing.T) {
 	disabled := state.DefaultJudgeSettings()
 	disabled.Preset = "session"

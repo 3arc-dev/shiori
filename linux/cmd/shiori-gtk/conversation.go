@@ -143,7 +143,14 @@ func (w *window) renderConversation() {
 		w.turns.Append(v)
 		w.visible = append(w.visible, turnView{turns[j], v, s.writable(), canAnswer(*s, j), s.canRewind()})
 	}
-	if len(turns) == 0 && (e == nil || e.sending == nil) {
+	if e != nil && e.unavailable {
+		w.feed.SetVAlign(gtk.AlignStart)
+		w.tail.Append(paragraph("This session is no longer available. Copy your unsaved draft before closing.", "warning"))
+		if e.problem != "" {
+			w.tail.Append(paragraph(e.problem))
+		}
+		w.tail.Append(w.draftPreview("Unsaved draft", e.value))
+	} else if len(turns) == 0 && (e == nil || e.sending == nil) {
 		w.feed.SetVAlign(gtk.AlignCenter)
 		w.welcome(s)
 	} else {
@@ -258,7 +265,7 @@ func (w *window) message(text string) *gtk.Label {
 		if !messageLinkAllowed(uri) {
 			return true
 		}
-		if strings.HasPrefix(uri, "shiori:") {
+		if scheme, _, _ := strings.Cut(uri, ":"); strings.EqualFold(scheme, "shiori") {
 			if id, err := linkRef(uri); err == nil {
 				w.follow(id)
 			} else {

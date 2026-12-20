@@ -123,6 +123,12 @@ func TestAttachmentLimits(t *testing.T) {
 }
 
 func TestMaskedApprovalAndQuota(t *testing.T) {
+	audit := domain.Event{"masked": true, "approvalSource": "model", "command": "private-value",
+		"approvalOperations": []string{"private-value"}, "approvalSummary": "shell go test …",
+		"approvalReason": "Local tests", "decision": "allow_once"}
+	if got := approvalText(audit); got != "shell go test …\nLocal tests\nDecision  ·  allow_once" {
+		t.Fatal(got)
+	}
 	for _, key := range []domain.Event{
 		{"masked": true, "command": "private-value"},
 		{"approvalSource": "secret", "title": "private-value", "approvalOperations": []string{"private-value"}},
@@ -151,6 +157,45 @@ func TestMaskedApprovalAndQuota(t *testing.T) {
 	model := "opencode-go/example"
 	if got, ok := w.lowQuota(domain.Draft{Provider: "pi", Model: &model}); !ok || got != 0 {
 		t.Fatal(got, ok)
+	}
+}
+
+func TestSandboxPermissionIsCanonicalOnlyForAgy(t *testing.T) {
+	for _, p := range providers {
+		for _, defaults := range []bool{true, false} {
+			if slices.Contains(permissionModes(p, defaults), "allow_all") != (p == "agy") {
+				t.Fatalf("%s defaults=%v", p, defaults)
+			}
+		}
+	}
+	if modeName("allow_all") != "Sandbox" {
+		t.Fatal("missing sandbox label")
+	}
+}
+
+func TestSidebarHandoffRequiresFinishedTurns(t *testing.T) {
+	s := session{Thread: domain.Thread{ID: "abc", Status: "idle"}, FinishedTurnCount: 1}
+	w := &window{}
+	hasHandoff := func() bool {
+		return slices.ContainsFunc(w.sessionActions(s), func(a action) bool { return strings.HasPrefix(a.label, "Hand off") })
+	}
+	if !hasHandoff() {
+		t.Fatal("missing sidebar action for a summary without turns")
+	}
+	s.RewindTurnID = "turn"
+	if hasHandoff() {
+		t.Fatal("handoff during rewind")
+	}
+	s.RewindTurnID, s.FinishedTurnCount = "", 0
+	if hasHandoff() {
+		t.Fatal("handoff without history")
+	}
+}
+
+func TestSkillTokenLeavesPathsIntact(t *testing.T) {
+	if skillToken("read /etc/hosts", "codex") != "" || skillToken("$HOME/file", "codex") != "" ||
+		skillToken("use　/review", "pi") != "/review" || skillToken("$review", "codex") != "$review" {
+		t.Fatal("unexpected skill replacement range")
 	}
 }
 
