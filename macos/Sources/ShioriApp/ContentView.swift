@@ -3080,24 +3080,50 @@ private struct QueuedMessagesView: View {
 
 private struct ApprovalExplanation: View {
     let language: UILanguage
+    var title: String? = nil
+    let context: ApprovalContext?
     let summary: String?
     let reason: String?
 
     var body: some View {
-        if let reason {
-            VStack(alignment: .leading, spacing: 3) {
+        let details = context.map(language.approvalDetails) ?? []
+        if title != nil || !details.isEmpty || summary != nil || reason != nil {
+            let content = VStack(alignment: .leading, spacing: 8) {
+                if let title {
+                    Text(verbatim: language.approvalTitle(title))
+                        .shioriFont(.body, weight: .medium)
+                }
+                ForEach(details.indices, id: \.self) { index in
+                    HStack(alignment: .firstTextBaseline, spacing: 10) {
+                        Text(verbatim: details[index].label)
+                            .shioriFont(.callout, weight: .semibold)
+                            .foregroundStyle(.secondary)
+                            .frame(width: 112, alignment: .leading)
+                        Text(verbatim: details[index].value).shioriFont(.body)
+                    }
+                }
                 if let summary {
-                    Text(verbatim: language.approvalMessage(summary)).shioriFont(.callout)
+                    Text(verbatim: language.approvalMessage(summary)).shioriFont(.body)
                 }
-                Label {
-                    Text(verbatim: language.approvalMessage(reason))
-                } icon: {
-                    Image(systemName: "info.circle")
+                if let reason {
+                    Label {
+                        Text(verbatim: language.approvalMessage(reason))
+                    } icon: {
+                        Image(systemName: "info.circle")
+                    }
+                    .shioriFont(.callout)
+                    .foregroundStyle(.secondary)
                 }
-                .shioriFont(.caption)
-                .foregroundStyle(.secondary)
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .fixedSize(horizontal: false, vertical: true)
             .textSelection(.enabled)
+
+            ViewThatFits(in: .vertical) {
+                content
+                ScrollView { content }
+            }
+            .frame(maxHeight: 280, alignment: .topLeading)
         }
     }
 }
@@ -3117,10 +3143,10 @@ private struct PermissionRequestsView: View {
                         .foregroundStyle(.orange)
                         .accessibilityAddTraits(.isHeader)
                 }
-                Text(verbatim: language.approvalTitle(request.title))
-                    .shioriFont(.callout, weight: .medium)
-                    .textSelection(.enabled)
-                ApprovalExplanation(language: language, summary: request.approvalSummary, reason: request.approvalReason)
+                ApprovalExplanation(
+                    language: language, title: request.title,
+                    context: request.approvalContext, summary: request.approvalSummary, reason: request.approvalReason
+                )
                 PermissionActions(request: request, options: request.options, store: store)
             }
             .padding(12)
@@ -4333,10 +4359,10 @@ private struct EventRowView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             } else {
                 VStack(alignment: .leading, spacing: 10) {
-                    Text(verbatim: uiLanguage.approvalTitle(event.permissionMessage ?? UIString.contentPermissionRequest.text(uiLanguage)))
-                        .shioriFont(.callout, weight: .medium)
-                        .textSelection(.enabled)
-                    ApprovalExplanation(language: uiLanguage, summary: event.approvalSummary, reason: event.approvalReason)
+                    ApprovalExplanation(
+                        language: uiLanguage, title: event.permissionMessage ?? UIString.contentPermissionRequest.text(uiLanguage),
+                        context: event.approvalContext, summary: event.approvalSummary, reason: event.approvalReason
+                    )
                     if event.decision == "timed_out" {
                         Text(UIString.contentApprovalTimedOut.text(uiLanguage))
                             .shioriFont(.caption)
@@ -5119,11 +5145,12 @@ private struct PermissionPopupOverlay: View {
                 }
             }
             Group {
-                if popups.count > 2 {
+                if popups.count > 1 {
                     ScrollView {
                         cards
                     }
-                    .frame(maxHeight: 460)
+                    .frame(width: 440)
+                    .frame(maxHeight: 560)
                 } else {
                     cards
                 }
@@ -5202,11 +5229,13 @@ private struct PermissionPopupCard: View {
 
             PermissionMessageView(
                 text: uiLanguage.approvalTitle(popup.title),
-                pointSize: shioriFontPointSize(.callout, fontSize: fontSize)
+                pointSize: shioriFontPointSize(.body, fontSize: fontSize)
             )
             .frame(height: 64 * fontSize / 13)
-            ApprovalExplanation(language: uiLanguage, summary: popup.approvalSummary, reason: popup.approvalReason)
-                .lineLimit(3)
+            ApprovalExplanation(
+                language: uiLanguage, context: popup.approvalContext,
+                summary: popup.approvalSummary, reason: popup.approvalReason
+            )
 
             PermissionActions(request: popup, options: popup.quickOptions, store: store)
                 .controlSize(.small)
@@ -5228,7 +5257,7 @@ private struct PermissionPopupCard: View {
             }
         }
         .padding(12)
-        .frame(width: 340, alignment: .leading)
+        .frame(width: 440, alignment: .leading)
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
         .overlay {
             RoundedRectangle(cornerRadius: 12)

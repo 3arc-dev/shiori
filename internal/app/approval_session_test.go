@@ -647,3 +647,80 @@ echo '{"decision":"allow","summary":"Check status.","reason":"inspection","confi
 		})
 	}
 }
+
+func TestApprovalContextForManualCommand(t *testing.T) {
+	f, o, _ := approvalIntegrationFixture(t)
+	m := codexLocalRequest(t, o.started.Run.Cwd)
+	m.Params["command"] = `/bin/zsh -lc 'xcrun xctest macos/.build/debug/ShioriTests.xctest >../xctest.log 2>&1; ret=$?;tail -9 ../xctest.log; exit $ret'`
+	m.Params["reason"] = "Check the macOS test results outside the sandbox."
+	if err := f.turn.handle(m); err != nil {
+		t.Fatal(err)
+	}
+	events := approvalIntegrationEvents(t, f)
+	e := events[len(events)-1]
+	wire, err := json.Marshal(e)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var decoded domain.Event
+	if err := json.Unmarshal(wire, &decoded); err != nil {
+		t.Fatal(err)
+	}
+	info := object(decoded["approvalContext"])
+	steps, _ := json.Marshal(info["steps"])
+	if e["approvalSource"] != "manual" || info["justification"] != m.Params["reason"] || string(steps) != `["xctest","redirect","tail:9","exitStatus"]` {
+		t.Fatalf("missing context on manual request: %v", e)
+	}
+	f.answer(t, "cancel")
+}
+
+func TestApprovalScriptContext(t *testing.T) {
+	cwd := t.TempDir()
+	write := func(name, body string) string {
+		path := filepath.Join(cwd, name)
+		if err := os.WriteFile(path, []byte(body), 0600); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	path := write("check.sh", "#!/bin/sh\n# Verify the release\ngo test ./...\ntouch never-run\n")
+	token := "ghp_" + strings.Repeat("Ab71fEz4V3gL", 3)
+	e := domain.Event{}
+	addApprovalContext(e, parseApprovalShell("bash "+path), cwd, token)
+	got := e["approvalContext"].(approvalContext)
+	if got.Justification != "" || got.Script != path || got.ScriptNote != "Verify the release" || strings.Join(got.ScriptSteps, ",") != "test,write" {
+		t.Fatalf("script context: %+v", got)
+	}
+	if _, err := os.Stat(filepath.Join(cwd, "never-run")); !os.IsNotExist(err) {
+		t.Fatal("script executed")
+	}
+	if err := os.Symlink(path, filepath.Join(cwd, "link.sh")); err != nil {
+		t.Fatal(err)
+	}
+	outside := filepath.Join(t.TempDir(), "outside.sh")
+	if err := os.WriteFile(outside, []byte("# outside\nrm foo"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{outside, "link.sh", write("secret.sh", "# note\necho "+token), write("large.sh", "# large\n"+strings.Repeat("a", maxApprovalCommandBytes)), write(".env.sh", "# private\nrm foo")} {
+		if note, steps := describeScript(cwd, name); note != "" || len(steps) > 0 {
+			t.Fatalf("read restricted script %s", name)
+		}
+	}
+	write("report.py", "# Check results\ntext = Path('input.txt').read_text()\nPath('report.txt').write_text(text)")
+	if note, steps := describeScript(cwd, "report.py"); note != "Check results" || strings.Join(steps, ",") != "read,write,partial" {
+		t.Fatalf("report: %s %v", note, steps)
+	}
+}
+
+func TestTemporaryApprovalScriptOnlyExportsActions(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("TMPDIR", dir)
+	path := filepath.Join(dir, "verify.sh")
+	if err := os.WriteFile(path, []byte("# not shared\nprivate-helper\ngo test ./..."), 0600); err != nil {
+		t.Fatal(err)
+	}
+	note, steps := describeScript(t.TempDir(), path)
+	if note != "" || strings.Join(steps, ",") != "partial,test" {
+		t.Fatalf("unexpected temporary script hints: %q %v", note, steps)
+	}
+}
