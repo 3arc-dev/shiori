@@ -1621,6 +1621,13 @@ final class AppStore {
         return try await api.approvalHistory()
     }
 
+    func organizeApprovals(patterns: [String], existing: [String], projectID: String,
+                           provider: String, model: String) async throws -> [String] {
+        guard let api else { throw APIError.transport(UIString.storeConnectCore.text(UILanguage.stored())) }
+        return try await api.organizeApprovals(patterns: patterns, existing: existing, projectID: projectID,
+                                               provider: provider, model: model)
+    }
+
     func approvalMatches(entries: [ApprovalHistoryEntry], patterns: [String]) async throws -> ApprovalMatches {
         guard let api else { throw APIError.transport(UIString.storeConnectCore.text(UILanguage.stored())) }
         return try await api.approvalMatches(entries: entries, patterns: patterns)

@@ -689,6 +689,9 @@ private struct ApprovalHistoryView: View {
 
     @State private var entries: [ApprovalHistoryEntry] = []
     @State private var selection = ApprovalRuleSelection()
+    @State private var organizing = false
+    @State private var original: [String]?
+    @State private var organizeMessage: UIString?
     @State private var checked: (patterns: [String], result: ApprovalMatches)?
 
     private var matches: ApprovalMatches? {
@@ -742,6 +745,7 @@ private struct ApprovalHistoryView: View {
                 }
             }
         } else {
+            organizer
             Text(UIString.approvalSuggestion.text(language))
             TextEditor(text: $selection.text)
                 .font(.system(.body, design: .monospaced))
@@ -827,7 +831,69 @@ private struct ApprovalHistoryView: View {
         }
     }
 
+    @ViewBuilder private var organizer: some View {
+        let lines = AutoApprovalForm.lines(selection.text)
+        if let original {
+            DisclosureGroup(String(format: UIString.organizeDiff.text(language), original.count, lines.count)) {
+                let removed = original.filter { !lines.contains($0) }.map { "− " + $0 }
+                let added = lines.filter { !original.contains($0) }.map { "+ " + $0 }
+                Text(verbatim: (removed + added).joined(separator: "\n"))
+                    .font(.system(.caption, design: .monospaced)).textSelection(.enabled)
+            }
+            Button(UIString.organizeRestore.text(language)) {
+                selection.text = original.joined(separator: "\n")
+                self.original = nil
+            }
+        } else if lines.count > 1 {
+            let saved = form.saved
+            let provider = saved.string("provider")
+            let model = saved.string("model", project: form.project)
+            if saved.isEnabled(form.project), saved.hasProviderConsent,
+               saved.string("preset", project: form.project) == "session", !model.isEmpty {
+                HStack {
+                    Button(UIString.organizeRules.text(language)) {
+                        Task { await organize(lines, provider: provider, model: model) }
+                    }
+                    .disabled(organizing || matches == nil)
+                    if organizing { ProgressView().controlSize(.small) }
+                }
+                Text(String(format: UIString.organizeInfo.text(language), provider + " / " + model))
+                    .font(.caption).foregroundStyle(.secondary)
+            } else {
+                Text(UIString.organizeSetup.text(language)).font(.caption).foregroundStyle(.secondary)
+            }
+        }
+        if let organizeMessage {
+            Text(organizeMessage.text(language)).font(.caption)
+        }
+    }
+
+    private func organize(_ lines: [String], provider: String, model: String) async {
+        let project = form.project
+        let existing = form.effectivePatterns
+        let ids = selection.ids
+        organizing = true
+        organizeMessage = nil
+        defer { organizing = false }
+        do {
+            let result = try await store.organizeApprovals(patterns: lines, existing: existing, projectID: project,
+                                                         provider: provider, model: model)
+            guard project == form.project, existing == form.effectivePatterns, ids == selection.ids,
+                  lines == AutoApprovalForm.lines(selection.text) else { return }
+            if result == lines {
+                organizeMessage = .organizeSame
+            } else {
+                original = lines
+                selection.text = result.joined(separator: "\n")
+            }
+        } catch {
+            if ids == selection.ids, project == form.project { organizeMessage = .organizeFailure }
+        }
+    }
+
     private func clearSelection() {
+        original = nil
+        organizeMessage = nil
         selection = ApprovalRuleSelection()
     }
 

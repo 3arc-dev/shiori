@@ -330,7 +330,7 @@ func TestUnifiedRulesMigrationAndConflict(t *testing.T) {
 	if got := read().Patterns; !slices.Equal(got, append(next, "shell git log")) {
 		t.Fatalf("expected one normalized rule and no partial save: %v", got)
 	}
-	for _, name := range []string{"autoApproval.history", "autoApproval.matches"} {
+	for _, name := range []string{"autoApproval.history", "autoApproval.matches", "autoApproval.organize"} {
 		if methods[name] == nil || (&commandLine{store: store}).remoteMutationMethods(nil, methods)[name] != nil {
 			t.Fatal(name)
 		}
