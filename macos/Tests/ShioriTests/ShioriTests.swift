@@ -343,6 +343,30 @@ final class ShioriTests: XCTestCase {
     }
 
     @MainActor
+    func testPromptTabPrioritizesCompositionAndCompletion() throws {
+        _ = NSApplication.shared
+        let editor = PasteTextView()
+        let tab = try XCTUnwrap(NSEvent.keyEvent(
+            with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0,
+            context: nil, characters: "\t", charactersIgnoringModifiers: "\t", isARepeat: false, keyCode: 48
+        ))
+        var actions: [String] = []
+        editor.onTab = { _ in actions.append("move") }
+        editor.onCompletionKey = { key in
+            guard case .confirm = key else { return false }
+            actions.append("confirm")
+            return true
+        }
+        editor.keyDown(with: tab)
+        XCTAssertEqual(actions, ["confirm"])
+        editor.setMarkedText("かな", selectedRange: NSRange(location: 2, length: 0),
+                             replacementRange: NSRange(location: 0, length: 0))
+        XCTAssertTrue(editor.hasMarkedText())
+        editor.keyDown(with: tab)
+        XCTAssertEqual(actions, ["confirm"])
+    }
+
+    @MainActor
     func testPromptEditorReturnSendsAndShiftReturnInsertsNewline() throws {
         _ = NSApplication.shared
         let editor = PasteTextView()

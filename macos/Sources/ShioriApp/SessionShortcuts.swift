@@ -8,6 +8,7 @@ enum SessionShortcut: String, CaseIterable, Identifiable {
     case newProject = "N"
     case back = "b"
     case forward = "f"
+    case messages = "m"
     case nextUnread = "u"
 
     static let prefixSetting = "sessionShortcutPrefix"
@@ -22,6 +23,7 @@ enum SessionShortcut: String, CaseIterable, Identifiable {
         case .newProject: "Create Project"
         case .back: "Go to Previous Session"
         case .forward: "Go to Next Session"
+        case .messages: "Focus Messages"
         case .nextUnread: "Go to Next Unread Session"
         }
     }
@@ -33,6 +35,7 @@ enum SessionShortcut: String, CaseIterable, Identifiable {
         case .newProject: UIString.createProject.text(language)
         case .back: UIString.previousSession.text(language)
         case .forward: UIString.nextSession.text(language)
+        case .messages: UIString.focusMessages.text(language)
         case .nextUnread: UIString.nextUnread.text(language)
         }
     }

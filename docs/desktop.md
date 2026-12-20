@@ -38,11 +38,19 @@ The session prefix is **Ctrl+B** by default. Release it before pressing the next
 | Ctrl+B, b | Go back to the previous session |
 | Ctrl+B, f | Go forward to the next session |
 | Ctrl+B, u | Jump to the next unread session in sidebar order, wrapping to the top. Archived sessions and sessions outside the current search are skipped. |
+| Ctrl+B, m | Focus the conversation |
+| Tab / Shift+Tab | Move forward / backward through the prompt, provider, model, reasoning effort and conversation. Unavailable controls are skipped. Tab accepts a highlighted completion first. |
+| j / k | Scroll down / up one line while the conversation has focus |
+| Ctrl+D / Ctrl+U | Scroll down / up half a screen while the conversation has focus |
+| g then g / Shift+G | Jump to the start / end of the focused conversation |
+| i | Return from the conversation to the prompt |
 | Command+F | Search |
 | Enter | Send the prompt |
 | ↑ / ↓ | Browse previous prompts from an empty composer. Typing or editing pauses history until you clear the text. |
 | Shift+Enter | Insert a newline |
 | Command+, | Open Settings |
+
+From the [prompt](keyboard/prompt.png), press Tab twice to reach the [model](keyboard/model.png) when all options are available. Space or Enter opens the model list. Use ↑ / ↓ to change the provider or reasoning effort when its control has focus. Shift+Tab from the prompt goes straight to the [conversation](keyboard/messages.png).
 
 Type `/` or use the skill button to complete skills from the project and provider directories. Suggestions and completed skills use `/name` (`/skill:name` for pi). In Codex, typing `$` also opens suggestions.
 

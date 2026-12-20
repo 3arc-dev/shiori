@@ -17,6 +17,8 @@ final class SessionShortcutTests: XCTestCase {
                 context: nil, characters: value, charactersIgnoringModifiers: value, isARepeat: repeats, keyCode: code
             ))
         }
+        XCTAssertEqual(keys.handle(try key("b", 11, 0, modifiers: .control), prefix: "B", enabled: true), .consume)
+        XCTAssertEqual(keys.handle(try key("m", 46, 0.1), prefix: "B", enabled: true), .run(.messages))
         XCTAssertEqual(keys.handle(try key("b", 11, 1, modifiers: .control), prefix: "G", enabled: true), .pass)
         XCTAssertEqual(keys.handle(try key("g", 5, 2, modifiers: .control), prefix: "G", enabled: true), .consume)
         XCTAssertEqual(keys.handle(try key("g", 5, 2.1, type: .keyUp), prefix: "G", enabled: true), .consume)

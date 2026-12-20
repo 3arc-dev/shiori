@@ -20,6 +20,7 @@ struct PromptEditor: NSViewRepresentable {
     var focusTrigger: Int
     var isEditable: Bool
     var onFocusChange: (Bool) -> Void = { _ in }
+    var onTab: ((Bool) -> Void)? = nil
     var pendingCursorUTF16: Int? = nil
     var onConsumePendingCursor: () -> Void = {}
     var onCursorChange: (Int) -> Void = { _ in }
@@ -84,6 +85,7 @@ struct PromptEditor: NSViewRepresentable {
             editor.markdownFontSize = fontSize
             editor.refreshMarkdownStyle()
         }
+        editor.onTab = onTab
         editor.acceptsInput = isEditable
         coordinator.desiredIsEditable = isEditable
         if editor.isEditable != isEditable {
@@ -227,6 +229,7 @@ final class PasteTextView: NSTextView {
     var markdownFontSize: CGFloat = 13
     var acceptsInput = true
     var onPaste: ((NSPasteboard) -> Bool)?
+    var onTab: ((Bool) -> Void)?
     var onCompletionKey: ((PromptCompletionKey) -> Bool)?
     private var lastEscape: TimeInterval?
     var onRewindKey: ((UInt16, Bool) -> Bool)?
@@ -381,6 +384,14 @@ final class PasteTextView: NSTextView {
             return
         }
         let modifiers = event.modifierFlags.intersection([.shift, .control, .option, .command])
+        if event.keyCode == 48, modifiers.isEmpty || modifiers == .shift {
+            guard !event.isARepeat else { return }
+            if modifiers.isEmpty, onCompletionKey?(.confirm) == true { return }
+            if let onTab {
+                onTab(modifiers == .shift)
+                return
+            }
+        }
         if modifiers.isEmpty {
             if event.keyCode == 53 {
                 guard !event.isARepeat else { return }
@@ -400,8 +411,6 @@ final class PasteTextView: NSTextView {
                 let selection = selectedRange()
                 if selection.length == 0, !hasAdjacentDisplayLine(from: selection.location, older: older),
                    onHistoryKey?(older, selection.location) == true { return }
-            case 48: // Tab
-                if !event.isARepeat, onCompletionKey?(.confirm) == true { return }
             case 36, 76: // Return / Keypad Enter
                 if !event.isARepeat {
                     if onCompletionKey?(.confirm) == true { return }
