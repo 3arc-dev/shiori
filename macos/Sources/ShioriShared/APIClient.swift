@@ -748,6 +748,55 @@ public actor APIClient {
         try await callDecode(method: "targets.check", params: ["name": target.name, "deviceId": target.deviceId])
     }
 
+    public func handoffWrites(enable: Bool? = nil) async throws -> Bool {
+        struct Response: Decodable { let enabled: Bool }
+        var args: [String: Any] = ["action": "status"]
+        if let enable {
+            args["action"] = enable ? "enable" : "disable"
+            if enable { args["allReadersUpdated"] = true }
+        }
+        let result: Response = try await callDecode(method: "remote.handoffWrites", params: args)
+        return result.enabled
+    }
+
+    public func savedHandoffs(_ target: PeerTarget) async throws -> [SavedHandoff] {
+        let result: PeerList<SavedHandoff> = try await callDecode(method: "targets.listHandoffs", params: [
+            "name": target.name, "deviceId": target.deviceId,
+        ])
+        return result.items
+    }
+
+    public func prepareHandoff(_ target: PeerTarget, source: ThreadRef, snapshot: Bool, turns: Int, projectID: String,
+                               provider: ProviderKind, permissionMode: PermissionMode, instruction: String) async throws -> PeerHandoff {
+        try await callDecode(method: "targets.prepareHandoff", params: [
+            "name": target.name, "deviceId": target.deviceId, "sourceMachineId": source.machineId,
+            "sourceId": source.threadId, "snapshot": snapshot, "turns": turns, "projectId": projectID,
+            "provider": provider.rawValue, "permissionMode": permissionMode.rawValue, "nextInstruction": instruction,
+        ])
+    }
+
+    public func targetHandoff(_ target: PeerTarget, id: String, action: PeerHandoffAction,
+                              reviewed: PeerHandoff? = nil) async throws -> PeerHandoff {
+        var params: [String: Any] = [
+            "name": target.name, "deviceId": target.deviceId, "handoffId": id, "action": action.rawValue,
+        ]
+        if action != .check {
+            guard let reviewed, reviewed.handoffId == id, reviewed.nextAction == action else {
+                throw APIError.invalidResponse(UIString.peerMismatch.text(.stored()))
+            }
+            params["digest"] = reviewed.digest
+            if action == .send, let child = reviewed.id, let generation = reviewed.draftGeneration {
+                params["id"] = child
+                params["draftGeneration"] = generation
+            }
+        }
+        let result: PeerHandoff = try await callDecode(method: "targets.handoff", params: params)
+        guard result.handoffId == id, reviewed == nil || reviewed?.digest == result.digest else {
+            throw APIError.invalidResponse(UIString.peerMismatch.text(.stored()))
+        }
+        return result
+    }
+
     public func runTarget(_ target: PeerTarget, projectID: String, provider: ProviderKind,
                           prompt: String, permissionMode: PermissionMode) async throws -> PeerRun {
         try await callDecode(method: "targets.run", params: [

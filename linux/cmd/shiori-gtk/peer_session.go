@@ -46,7 +46,9 @@ func (p peerPage) checkTarget(target peerTarget) {
 			for _, project := range result.Projects {
 				run := button("Run…", func() { sheet.runTarget(target, project, result.Scope) })
 				run.SetSensitive(canRun)
-				details.Append(row(8, paragraph(project.Name+"\n"+project.Cwd), run))
+				handoff := button("Hand off…", func() { sheet.prepareHandoff(target, project, result.Scope) })
+				handoff.SetSensitive(canRun)
+				details.Append(row(8, paragraph(project.Name+"\n"+project.Cwd), run, handoff))
 			}
 			details.Append(label("Sessions on this computer", "heading"))
 			if len(result.Sessions) == 0 {
@@ -76,12 +78,7 @@ var peerModes = map[string][]string{
 	"cursor": {"cursor_ask", "cursor_plan", "cursor_sandbox", "inherit"},
 }
 
-func (p peerPage) runTarget(target peerTarget, project peerProject, scope string) {
-	sheet, b := p.sheet("Run a remote session")
-	starting := false
-	sheet.win.ConnectCloseRequest(func() bool { return starting })
-	destination := "Computer: " + target.identity() + "\nProject: " + project.Name + "\n" + project.Cwd + "\nProject ID: " + project.ID
-	b.Append(paragraph(destination))
+func peerAgentFields() (*gtk.Box, func() (string, string)) {
 	modeBox := column(4)
 	provider, mode := "codex", ""
 	choose := func(next string) {
@@ -93,8 +90,18 @@ func (p peerPage) runTarget(target peerTarget, project peerProject, scope string
 	}
 	choose(provider)
 	providers := dropdown([]string{"codex", "pi", "agy", "claude", "cursor"}, provider, func(id string) string { return providerName(id) + " (" + id + ")" }, choose)
+	return column(8, namedField("Provider", providers), modeBox, paragraph("The project must allow remote execution. Inherit requires separate permission on the other computer.", "dim-label")), func() (string, string) { return provider, mode }
+}
+
+func (p peerPage) runTarget(target peerTarget, project peerProject, scope string) {
+	sheet, b := p.sheet("Run a remote session")
+	starting := false
+	sheet.win.ConnectCloseRequest(func() bool { return starting })
+	destination := "Computer: " + target.identity() + "\nProject: " + project.Name + "\n" + project.Cwd + "\nProject ID: " + project.ID
+	b.Append(paragraph(destination))
+	agent, selection := peerAgentFields()
 	prompt, area := textArea("", 120)
-	form := column(8, namedField("Provider", providers), modeBox, paragraph("The project must allow remote execution. Inherit requires separate permission on the other computer.", "dim-label"), label("Prompt"), area)
+	form := column(8, agent, label("Prompt"), area)
 	b.Append(form)
 	status := paragraph("")
 	b.Append(status)
@@ -104,6 +111,7 @@ func (p peerPage) runTarget(target peerTarget, project peerProject, scope string
 			status.SetText("Enter a prompt.")
 			return
 		}
+		provider, mode := selection()
 		args := target.args()
 		args["projectId"], args["provider"], args["permissionMode"], args["prompt"] = project.ID, provider, mode, text
 		sheet.confirm("Start a remote session?", destination+"\nProvider: "+provider+"\nPermissions: "+mode+"\nPrompt:\n"+text, "Run", func() {

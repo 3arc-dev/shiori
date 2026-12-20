@@ -159,6 +159,15 @@ const (
 	// LocalManagementServiceHandoffWritesProcedure is the procedure name of the
 	// LocalManagementService's HandoffWrites RPC.
 	LocalManagementServiceHandoffWritesProcedure = "/shiori.local.v1.LocalManagementService/HandoffWrites"
+	// LocalManagementServicePrepareHandoffProcedure is the procedure name of the
+	// LocalManagementService's PrepareHandoff RPC.
+	LocalManagementServicePrepareHandoffProcedure = "/shiori.local.v1.LocalManagementService/PrepareHandoff"
+	// LocalManagementServiceListHandoffsProcedure is the procedure name of the LocalManagementService's
+	// ListHandoffs RPC.
+	LocalManagementServiceListHandoffsProcedure = "/shiori.local.v1.LocalManagementService/ListHandoffs"
+	// LocalManagementServiceTargetHandoffProcedure is the procedure name of the
+	// LocalManagementService's TargetHandoff RPC.
+	LocalManagementServiceTargetHandoffProcedure = "/shiori.local.v1.LocalManagementService/TargetHandoff"
 )
 
 var (
@@ -477,6 +486,27 @@ var (
 			Procedure:  LocalManagementServiceHandoffWritesProcedure,
 		}
 	})
+	localManagementServicePrepareHandoffSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_shiori_local_v1_local_proto.Services().ByName("LocalManagementService").Methods().ByName("PrepareHandoff"),
+			Procedure:  LocalManagementServicePrepareHandoffProcedure,
+		}
+	})
+	localManagementServiceListHandoffsSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_shiori_local_v1_local_proto.Services().ByName("LocalManagementService").Methods().ByName("ListHandoffs"),
+			Procedure:  LocalManagementServiceListHandoffsProcedure,
+		}
+	})
+	localManagementServiceTargetHandoffSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_shiori_local_v1_local_proto.Services().ByName("LocalManagementService").Methods().ByName("TargetHandoff"),
+			Procedure:  LocalManagementServiceTargetHandoffProcedure,
+		}
+	})
 )
 
 // LocalManagementServiceClient is a client for the shiori.local.v1.LocalManagementService service.
@@ -564,6 +594,9 @@ type LocalManagementServiceClient interface {
 	// targets.answer
 	AnswerTargetPermission(context.Context, *v1.AnswerTargetPermissionRequest) (*v1.AnswerTargetPermissionResponse, error)
 	HandoffWrites(context.Context, *v1.HandoffWritesRequest) (*v1.HandoffWritesResponse, error)
+	PrepareHandoff(context.Context, *v1.PrepareHandoffRequest) (*v1.PrepareHandoffResponse, error)
+	ListHandoffs(context.Context, *v1.ListHandoffsRequest) (*v1.ListHandoffsResponse, error)
+	TargetHandoff(context.Context, *v1.TargetHandoffRequest) (*v1.TargetHandoffResponse, error)
 }
 
 // NewLocalManagementServiceClient constructs a client for the
@@ -659,6 +692,9 @@ type LocalManagementServiceHandler interface {
 	// targets.answer
 	AnswerTargetPermission(context.Context, *v1.AnswerTargetPermissionRequest) (*v1.AnswerTargetPermissionResponse, error)
 	HandoffWrites(context.Context, *v1.HandoffWritesRequest) (*v1.HandoffWritesResponse, error)
+	PrepareHandoff(context.Context, *v1.PrepareHandoffRequest) (*v1.PrepareHandoffResponse, error)
+	ListHandoffs(context.Context, *v1.ListHandoffsRequest) (*v1.ListHandoffsResponse, error)
+	TargetHandoff(context.Context, *v1.TargetHandoffRequest) (*v1.TargetHandoffResponse, error)
 }
 
 // RegisterLocalManagementServiceHandler registers svc as the shiori.local.v1.LocalManagementService
@@ -711,6 +747,9 @@ func RegisterLocalManagementServiceHandler(server *connect.Server, svc LocalMana
 		connect.Method{Spec: localManagementServiceGetTargetSessionSpec(), Handler: adapter.getTargetSession},
 		connect.Method{Spec: localManagementServiceAnswerTargetPermissionSpec(), Handler: adapter.answerTargetPermission},
 		connect.Method{Spec: localManagementServiceHandoffWritesSpec(), Handler: adapter.handoffWrites},
+		connect.Method{Spec: localManagementServicePrepareHandoffSpec(), Handler: adapter.prepareHandoff},
+		connect.Method{Spec: localManagementServiceListHandoffsSpec(), Handler: adapter.listHandoffs},
+		connect.Method{Spec: localManagementServiceTargetHandoffSpec(), Handler: adapter.targetHandoff},
 	)
 }
 
@@ -895,6 +934,18 @@ func (UnimplementedLocalManagementServiceHandler) AnswerTargetPermission(context
 
 func (UnimplementedLocalManagementServiceHandler) HandoffWrites(context.Context, *v1.HandoffWritesRequest) (*v1.HandoffWritesResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, "shiori.local.v1.LocalManagementService.HandoffWrites is not implemented")
+}
+
+func (UnimplementedLocalManagementServiceHandler) PrepareHandoff(context.Context, *v1.PrepareHandoffRequest) (*v1.PrepareHandoffResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "shiori.local.v1.LocalManagementService.PrepareHandoff is not implemented")
+}
+
+func (UnimplementedLocalManagementServiceHandler) ListHandoffs(context.Context, *v1.ListHandoffsRequest) (*v1.ListHandoffsResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "shiori.local.v1.LocalManagementService.ListHandoffs is not implemented")
+}
+
+func (UnimplementedLocalManagementServiceHandler) TargetHandoff(context.Context, *v1.TargetHandoffRequest) (*v1.TargetHandoffResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "shiori.local.v1.LocalManagementService.TargetHandoff is not implemented")
 }
 
 type localManagementServiceClient struct {
@@ -1256,6 +1307,30 @@ func (c *localManagementServiceClient) AnswerTargetPermission(ctx context.Contex
 func (c *localManagementServiceClient) HandoffWrites(ctx context.Context, req *v1.HandoffWritesRequest) (*v1.HandoffWritesResponse, error) {
 	var res v1.HandoffWritesResponse
 	if err := c.client.CallUnary(ctx, localManagementServiceHandoffWritesSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *localManagementServiceClient) PrepareHandoff(ctx context.Context, req *v1.PrepareHandoffRequest) (*v1.PrepareHandoffResponse, error) {
+	var res v1.PrepareHandoffResponse
+	if err := c.client.CallUnary(ctx, localManagementServicePrepareHandoffSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *localManagementServiceClient) ListHandoffs(ctx context.Context, req *v1.ListHandoffsRequest) (*v1.ListHandoffsResponse, error) {
+	var res v1.ListHandoffsResponse
+	if err := c.client.CallUnary(ctx, localManagementServiceListHandoffsSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *localManagementServiceClient) TargetHandoff(ctx context.Context, req *v1.TargetHandoffRequest) (*v1.TargetHandoffResponse, error) {
+	var res v1.TargetHandoffResponse
+	if err := c.client.CallUnary(ctx, localManagementServiceTargetHandoffSpec(), req, &res); err != nil {
 		return nil, err
 	}
 	return &res, nil
@@ -1797,6 +1872,42 @@ func (h localManagementServiceHandler) handoffWrites(ctx context.Context, _ conn
 		return err
 	}
 	res, err := h.svc.HandoffWrites(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h localManagementServiceHandler) prepareHandoff(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.PrepareHandoffRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.PrepareHandoff(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h localManagementServiceHandler) listHandoffs(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.ListHandoffsRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.ListHandoffs(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h localManagementServiceHandler) targetHandoff(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.TargetHandoffRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.TargetHandoff(ctx, &req)
 	if err != nil {
 		return err
 	}

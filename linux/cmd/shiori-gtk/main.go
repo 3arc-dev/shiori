@@ -66,6 +66,7 @@ type window struct {
 	core                                                           *socketclient.Client
 	connecting, loading, refreshAgain, ready, closing, runStarting bool
 	pairingComputer                                                bool
+	changingHandoffWrites                                          bool
 	epoch                                                          uint64
 	pendingRef                                                     string
 	prefs                                                          preferences
@@ -255,7 +256,7 @@ func (w *window) rpc(method string, args, result any, done func(error)) {
 			timeout = 0
 		case "targets.pair":
 			timeout = 6 * time.Minute
-		case "targets.check":
+		case "app.status", "targets.check", "targets.prepareHandoff", "targets.listHandoffs", "targets.handoff", "remote.handoffWrites":
 			timeout = 130 * time.Second
 		case "sync.pull":
 			timeout = 31 * time.Minute

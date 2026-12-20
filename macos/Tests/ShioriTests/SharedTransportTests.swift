@@ -801,6 +801,67 @@ final class SharedTransportTests: XCTestCase {
         XCTAssertEqual(methods, ["remote.pair", "remote.enableAndPair"])
     }
 
+    func testHandoffReviewOnlyOffersTheNextExplicitStep() async throws {
+        let decoder = JSONDecoder()
+        func preview(_ state: String, more: [String: Any] = [:]) throws -> PeerHandoff {
+            let base: [String: Any] = [
+                "handoffId": "request", "digest": "digest", "sourceId": "source", "sourceMachineId": "machine",
+                "sourceSequence": 2, "lastTurnId": "first", "snapshot": false, "projectId": "p", "cwd": "/work",
+                "worktree": "clean", "provider": "codex", "permissionMode": "sandbox_read_only",
+                "prompt": "Reviewed text", "size": 350, "omitted": false, "state": state,
+            ]
+            let record = base.merging(more) { _, new in new }
+            return try decoder.decode(PeerHandoff.self, from: JSONSerialization.data(withJSONObject: record))
+        }
+
+        for state in ["preview", "missing", "pending"] {
+            XCTAssertEqual(try preview(state).nextAction, .accept)
+        }
+        for state in ["unknown", "changed", "deleted", "sent", "accepted"] {
+            XCTAssertNil(try preview(state).nextAction)
+        }
+        let receipt = try preview("accepted", more: ["id": "child", "draftGeneration": 1])
+        let target = try decoder.decode(PeerTarget.self, from: Data(
+            #"{"name":"target","machineId":"other","deviceId":"device","scope":"execute"}"#.utf8
+        ))
+        let other = try decoder.decode(PeerTarget.self, from: Data(
+            #"{"name":"target","machineId":"other","deviceId":"replacement","scope":"execute"}"#.utf8
+        ))
+        var selection = TargetSelection()
+        selection.select(target)
+        selection.unknown = true
+        selection.recordHandoff(try preview("unknown", more: ["problem": "Check first"]))
+        XCTAssertEqual(selection.checkRequired, "request")
+        XCTAssertEqual(selection.review?.problem, "Check first")
+        selection.openChild("child")
+        XCTAssertTrue(selection.unknown)
+        XCTAssertEqual(selection.checkRequired, "request")
+        selection.recordHandoff(receipt)
+        XCTAssertNil(selection.checkRequired)
+        XCTAssertTrue(selection.unknown)
+        selection.recordHandoff(try preview("unknown"))
+        selection.select(other)
+        XCTAssertNil(selection.checkRequired)
+        XCTAssertNil(selection.review)
+        selection.select(nil)
+        selection.select(target)
+        XCTAssertEqual(selection.checkRequired, "request")
+        selection.recordHandoff(receipt)
+        selection.select(other)
+        selection.select(target)
+        XCTAssertNil(selection.checkRequired)
+        XCTAssertEqual(receipt.nextAction, .send)
+        XCTAssertNil(try preview("accepted", more: ["id": "child", "draftGeneration": 1, "problem": "Check first"]).nextAction)
+        let transport = StubTransport()
+        let client = APIClient(transport: transport)
+        do {
+            _ = try await client.targetHandoff(target, id: "other request", action: .send, reviewed: receipt)
+            XCTFail("Sent a different package")
+        } catch {}
+        let methods = await transport.methods()
+        XCTAssertTrue(methods.isEmpty)
+    }
+
     func testPeerProjectRevocationPrecedesGrant() async throws {
         let transport = StubTransport()
         // The previous grant may have succeeded even when its reply was lost.

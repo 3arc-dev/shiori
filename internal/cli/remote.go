@@ -309,12 +309,14 @@ func startRemote(ctx context.Context, root string, config remoteConfig, methods 
 func (c *commandLine) remoteCommand(args []string) error {
 	if len(args) > 0 {
 		switch args[0] {
+		case "handoff":
+			return c.remoteHandoffCommand(args[1:])
 		case "targets", "projects", "run", "show", "answer":
 			return c.remoteClientCommand(args[0], args[1:])
 		}
 	}
 	if len(args) == 0 || (len(args) == 1 && (args[0] == "--help" || args[0] == "-h")) {
-		const usage = "Usage: shiori remote pair | enable-and-pair | pending | approve ID SCOPE | deny ID | devices | scope ID SCOPE | revoke ID | allowed-projects | allow-project PROJECT_ID on|off | handoff-writes status|disable|enable --all-readers-updated | targets | sync [NAME [status|on|off|now]] | projects | run | show | answer\nSCOPE: read-only, execute or full\n"
+		const usage = "Usage: shiori remote pair | enable-and-pair | pending | approve ID SCOPE | deny ID | devices | scope ID SCOPE | revoke ID | allowed-projects | allow-project PROJECT_ID on|off | handoff-writes status|disable|enable --all-readers-updated | targets | sync [NAME [status|on|off|now]] | projects | run | show | answer\nSCOPE: read-only, execute or full\n" + remoteHandoffUsage
 		if len(args) == 1 {
 			_, err := io.WriteString(c.out, usage)
 			return err

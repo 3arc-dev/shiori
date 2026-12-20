@@ -134,13 +134,6 @@ func (tx *Tx) startRunWithTurnID(id string, generation uint64, owner runner.Iden
 	if generation <= h.generation || generation != local.Generation || local.Draft == nil {
 		return Started{}, domain.ErrConflict
 	}
-	if h.handoff != nil && generation == 1 && reservedTurnID == "" {
-		r, err := tx.incoming(h.handoff.HandoffID)
-		if err != nil {
-			return Started{}, err
-		}
-		reservedTurnID = r.TurnID
-	}
 	return tx.startDraftRun(id, h, local, generation, *local.Draft, owner, now, reservedTurnID, notification...)
 }
 
@@ -180,6 +173,22 @@ func (tx *Tx) RetryComputerUse(id, turnID string, owner runner.Identity, now tim
 }
 
 func (tx *Tx) startDraftRun(id string, h historyThread, local *localThread, generation uint64, draft domain.Draft, owner runner.Identity, now time.Time, turnID string, notification ...WebhookNotification) (Started, error) {
+	// Queued turns can precede the reviewed draft without consuming it.
+	// Check the binding before preparing any run until that draft is used,
+	// even after an edit has advanced its generation.
+	awaitingHandoff := h.handoff != nil && (len(h.thread.Turns) == 0 || h.thread.Turns[len(h.thread.Turns)-1].PreservesHandoffDraft())
+	if awaitingHandoff {
+		r, err := tx.incoming(h.handoff.HandoffID)
+		if err != nil {
+			return Started{}, err
+		}
+		if err := tx.verifyHandoffLocation(r, local); err != nil {
+			return Started{}, err
+		}
+		if generation == 1 && turnID == "" {
+			turnID = r.TurnID
+		}
+	}
 	if err := tx.checkApprovalOutcomeRecovery(id); err != nil {
 		return Started{}, err
 	}
@@ -291,6 +300,9 @@ func (tx *Tx) startDraftRun(id string, h historyThread, local *localThread, gene
 		changes = append(changes, change{Kind: "create", Thread: &local.Metadata})
 	}
 	events := []Event{{"running", domain.Event{"type": "status", "status": "running"}}}
+	if awaitingHandoff && local.Draft != nil && local.Generation > generation {
+		events[0].Value["preservesHandoffDraft"] = true
+	}
 	if local.Rewind != nil {
 		events[0].Value["rewindTurnId"] = local.Rewind.TurnID
 	}

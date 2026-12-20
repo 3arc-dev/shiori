@@ -32,6 +32,11 @@ func TestSharedHandoffAndForkReplayAfterRewind(t *testing.T) {
 	update(t, from, func(tx *Tx) error {
 		var err error
 		fork, _, err = tx.Fork(parent, run.TurnID, time.Now())
+		if err == nil {
+			if _, _, e := tx.HandoffSource(domain.ThreadRef{MachineID: from.machine, ThreadID: fork.ID}, to.machine, false); e == nil {
+				t.Fatal("handed off an unpublished fork")
+			}
+		}
 		return err
 	})
 	update(t, from, func(tx *Tx) error {

@@ -253,6 +253,7 @@ func showTargetSession(ctx context.Context, t remote.Target, id string) (any, er
 }
 
 func registerTargetMethods(s *state.Store, syncer *remote.SyncManager, methods socketapi.Methods) {
+	registerHandoffMethods(s, methods)
 	methods["targets.list"] = handle(func(_ context.Context, _ struct{}) (any, error) {
 		targets, err := remote.ListTargets(s.Root())
 		if err != nil {

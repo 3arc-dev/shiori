@@ -33,6 +33,7 @@ service SessionService {
   rpc Delete(DeleteRequest) returns (DeleteResponse);
   rpc AcceptHandoff(AcceptHandoffRequest) returns (AcceptHandoffResponse);
   rpc GetHandoffAcceptance(GetHandoffAcceptanceRequest) returns (GetHandoffAcceptanceResponse);
+  rpc InspectHandoffProject(InspectHandoffProjectRequest) returns (InspectHandoffProjectResponse);
 }
 
 message ListThreadsRequest {}
@@ -754,6 +755,7 @@ message AcceptHandoffRequest {
   optional string last_turn_id = 8;
   optional string context = 9;
   optional string next_instruction = 10;
+  optional string project_digest = 11;
 }
 
 message AcceptHandoffResponse {
@@ -774,4 +776,18 @@ message GetHandoffAcceptanceResponse {
   optional string digest = 3;
   optional string id = 4;
   optional uint64 draft_generation = 5;
+}
+
+message InspectHandoffProjectRequest {
+  optional string project_id = 1;
+  optional string provider = 2;
+  optional string permission_mode = 3;
+}
+
+message InspectHandoffProjectResponse {
+  optional string cwd = 1;
+  repeated string additional_dirs = 2;
+  optional string project_digest = 3;
+  optional string revision = 4;
+  optional string worktree = 5;
 }

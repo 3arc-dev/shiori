@@ -55,6 +55,20 @@ func (c *commandLine) remoteMutationMethods(ui *app.UI, methods socketapi.Method
 		}
 	}
 	return socketapi.Methods{
+		"threads.inspectHandoffProject": handle(func(ctx context.Context, p struct{ ProjectID, Provider, PermissionMode string }) (any, error) {
+			var out handoffEnvironment
+			err := c.store.Read(func(tx *state.Tx) error {
+				var err error
+				out.HandoffLocation, err = tx.InspectHandoffProject(p.ProjectID, p.Provider, p.PermissionMode, remote.CallerID(ctx))
+				return err
+			})
+			if err != nil {
+				return nil, err
+			}
+			out.ProjectDigest = out.HandoffLocation.LocationDigest()
+			out.Revision, out.Worktree = app.HandoffWorktree(ctx, out.Cwd)
+			return out, nil
+		}),
 		"threads.acceptHandoff": handle(func(ctx context.Context, p state.HandoffPackage) (any, error) {
 			var result state.HandoffAcceptance
 			err := c.store.Update(func(tx *state.Tx) error {

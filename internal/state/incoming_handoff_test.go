@@ -28,7 +28,11 @@ func incomingFixture(t *testing.T) (*Store, domain.Project, HandoffPackage) {
 	if err = s.SaveRemoteDevices([]RemoteDevice{{ID: "sender", Scope: domain.RemoteExecute, TokenHash: "fixture"}}); err != nil {
 		t.Fatal(err)
 	}
-	return s, project, HandoffPackage{
+	loc, err := projectLocation(project)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s, project, HandoffPackage{ProjectDigest: loc.LocationDigest(),
 		HandoffID:       "7f4bf5e7-8075-40fc-b2d2-cde62fe718b0",
 		TargetMachineID: s.machine, ProjectID: project.ID, Provider: "codex", PermissionMode: "sandbox_read_only",
 		Parent:         domain.ThreadRef{MachineID: "1d5acf21-34c2-43d5-be91-c563bfce301a", ThreadID: "source"},
@@ -202,7 +206,7 @@ func TestHandoffQueuedTurnDoesNotAcknowledgeDraft(t *testing.T) {
 		t.Fatal(got)
 	}
 	assertThread(t, s, accepted.ID, func(th domain.Thread) {
-		if th.Draft == nil || th.Draft.Prompt != p.Prompt() {
+		if th.Draft == nil || th.Draft.Prompt != p.Prompt() || len(th.Turns) != 1 || !th.Turns[0].PreservesHandoffDraft() {
 			t.Fatal("lost the actual draft")
 		}
 	})
@@ -210,7 +214,7 @@ func TestHandoffQueuedTurnDoesNotAcknowledgeDraft(t *testing.T) {
 
 func TestHandoffProjectMovedAfterAcceptance(t *testing.T) {
 	s, project, p := incomingFixture(t)
-	acceptIncoming(t, s, p)
+	accepted := acceptIncoming(t, s, p)
 	if _, err := s.SaveProject(project.ID, domain.Project{Cwd: t.TempDir()}); err != nil {
 		t.Fatal(err)
 	}
@@ -220,6 +224,77 @@ func TestHandoffProjectMovedAfterAcceptance(t *testing.T) {
 		}
 		if _, err := tx.AcceptHandoff(p, "sender", time.Now()); !errors.Is(err, ErrRemoteForbidden) {
 			t.Fatalf("accepted an old directory: %v", err)
+		}
+		if _, err := tx.StartUI(accepted.ID, accepted.DraftGeneration, testOwner, time.Now()); !errors.Is(err, ErrRemoteForbidden) {
+			t.Fatal("started in unreviewed location", err)
+		}
+		return nil
+	})
+}
+
+func TestHandoffPendingAndIncompleteBinding(t *testing.T) {
+	s, project, p := incomingFixture(t)
+	update(t, s, func(tx *Tx) error {
+		r, err := tx.prepareHandoff(p, project, time.Now())
+		if err != nil {
+			return err
+		}
+		return tx.reserveHandoff(r, true)
+	})
+	if _, err := s.SaveProject(project.ID, domain.Project{Cwd: t.TempDir()}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Read(func(tx *Tx) error {
+		_, err := tx.GetHandoffAcceptance(p.HandoffID, "sender")
+		return err
+	}); !errors.Is(err, ErrRemoteForbidden) {
+		t.Fatal("offered to transfer after project moved", err)
+	}
+
+	s, _, p = incomingFixture(t)
+	a := acceptIncoming(t, s, p)
+	update(t, s, func(tx *Tx) error {
+		r, err := tx.incoming(p.HandoffID)
+		if err != nil {
+			return err
+		}
+		r.ProjectDigest = ""
+		if err := writeJSON(tx.incomingPath(p.HandoffID), r, false); err != nil {
+			return err
+		}
+		if th, err := tx.Get(a.ID, nil); err != nil || th.Draft == nil {
+			t.Fatal("lost readable draft", err)
+		}
+		if _, err := tx.GetHandoffAcceptance(p.HandoffID, "sender"); !errors.Is(err, ErrRemoteForbidden) {
+			t.Fatal("accepted an unbound draft", err)
+		}
+		if err := tx.SetPermissionMode(a.ID, "sandbox_workspace_write"); err != nil {
+			return err
+		}
+		if _, err := tx.StartUI(a.ID, 2, testOwner, time.Now()); !errors.Is(err, ErrRemoteForbidden) {
+			t.Fatal("started edited draft without project binding", err)
+		}
+		return nil
+	})
+}
+
+func TestHandoffSourceIdentifiesPreviouslyTransferredContext(t *testing.T) {
+	s, _, p := incomingFixture(t)
+	a := acceptIncoming(t, s, p)
+	var gen uint64
+	update(t, s, func(tx *Tx) error {
+		var err error
+		_, gen, err = tx.SaveUIDraft(DraftInput{ID: a.ID, Draft: domain.Draft{Provider: p.Provider, Prompt: "Edited: " + p.Prompt()}}, time.Now())
+		return err
+	})
+	run := startFixture(t, s, a.ID, gen, testOwner).Run
+	update(t, s, func(tx *Tx) error {
+		if err := tx.SaveOutput(a.ID, run.ID, nil, nil, &End{TurnID: run.TurnID, Status: "completed"}, time.Now()); err != nil {
+			return err
+		}
+		th, _, err := tx.HandoffSource(domain.ThreadRef{MachineID: s.machine, ThreadID: a.ID}, p.Parent.MachineID, false)
+		if err != nil || th.ParentHandoff == nil || th.ParentHandoff.HandoffID != p.HandoffID {
+			t.Fatal("missing original handoff", err)
 		}
 		return nil
 	})

@@ -164,7 +164,8 @@ struct SettingsView: View {
                         .padding(.horizontal, 24)
                         .padding(.top, 12)
                         PeerSettings(tab: peerTab, language: language, daemonConnected: store.daemonConnected,
-                                     phone: $phone, connections: store.peerConnections)
+                                     phone: $phone, connections: store.peerConnections,
+                                     sources: store.threads, selectedSource: store.selectedThread?.ref)
                             .formStyle(.grouped)
                     } else {
                         Form {

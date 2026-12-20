@@ -42,6 +42,7 @@ printf '%s\n' 'Summarize the build instructions.' | shiori run --project demo --
 | `remote devices`, `remote scope ID SCOPE`, `remote revoke ID` | List devices and change or revoke access on the receiver. |
 | `remote allowed-projects`, `remote allow-project PROJECT_ID on\|off` | List or change the target's project allowlist. |
 | `remote targets [--json]`, `remote targets pair NAME`, `remote targets remove NAME` | Manage locally paired gateway targets. |
+| `remote handoff NAME preview …`, `list`, `check`, `accept`, `send` | [Review and hand off a session](#continue-on-another-computer) using the local daemon. |
 | `remote handoff-writes status`, `remote handoff-writes disable` | Inspect or turn off new incoming cross-computer handoffs on this daemon. |
 | `remote handoff-writes enable --all-readers-updated` | Enable after updating **every** reader and verifying backups. A written link makes older readers incompatible. [Rollout](multi-machine.md#3-handoff-and-resume). |
 | `remote sync [NAME [status\|on\|off\|now]]` | Inspect local sync status, opt in or out of automatic pulls, or pull once. |
@@ -89,6 +90,29 @@ shiori remote sync lab off
 Automatic pulls are off for each new pairing. Enable them separately on both sides for two-way replication. An always-on hub can pull from each computer and serve the copies while the originals are offline. A manual pull does not change the setting. Check the last success time, last error and number of new batches with `shiori remote sync lab status`. Automatic pulls run on enable, daemon startup, changes, reconnect and every five minutes. A credential change requires pairing again and enabling sync on the new registration.
 
 A sequence gap waits for the original. If a namespace stops, use `shiori doctor` and the [recovery instructions](multi-machine.md#synchronization-stop-conditions) on the affected computers. Never repair a conflict by renumbering, splitting, or overwriting batches. Retry with `shiori remote sync lab now` after verifying the originals. Sync never transfers draft files, settings, device tokens or permission grants, and never starts a session.
+
+### Continue on another computer
+
+Update **every history reader**, including daemons and CLIs, and update the desktop and iPhone apps. Verify your backups. After the first shared handoff event, older readers cannot replay the history. On the receiving computer, enable handoff writes under **Settings → Computers** or run `shiori remote handoff-writes enable --all-readers-updated`. Disabling writes later preserves previous links. See the [rollout requirements](multi-machine.md#3-handoff-and-resume).
+
+On the sending computer, open **Settings → Computers**, check the connection to the target, and choose a project and handoff. You can also use the following commands. Replace the uppercase values with the full machine and session IDs from the source, the project ID on the target, then the fields returned by the previous step. Both computers need a running daemon. The target needs Execute or Full access for the sending device, with the chosen project allowed.
+
+```sh
+printf '%s\n' 'Review the remaining tests.' | shiori remote handoff lab preview OWNER_ID SESSION_ID PROJECT_ID codex sandbox_read_only 3
+shiori remote handoff lab accept HANDOFF_ID DIGEST
+shiori remote handoff lab send HANDOFF_ID DIGEST CHILD_ID GENERATION
+```
+
+Preview selects one to three recent turns. Finish or explicitly stop the source turn and clear any queue or rewind first. For a session replicated from a third computer, append `--snapshot` to use the last complete local copy. This can be stale. Preview stores an immutable copy on the sending computer and requests information about the target project. Check the complete prompt for sensitive material, omissions, and the intended instruction. Verify the target directories, permission mode, revision and working tree when available. Shiori never copies a checkout. Concurrent edits can conflict.
+
+**Accept** transfers the reviewed package and creates a draft. Only **Send** starts the session. The JSON fields are `handoffId`, `digest`, `id` (child) and `draftGeneration`. The handoff ID stays the same across retries. After a lost reply or restart, open the saved handoffs or use these commands.
+
+```sh
+shiori remote handoff lab list
+shiori remote handoff lab check HANDOFF_ID
+```
+
+Check reloads the saved prompt and asks the target for the receipt. With `missing` or `pending`, review the saved prompt before retrying **Accept** for the same ID. Only `accepted` with an unchanged draft offers **Send**. Check the child directly on the receiver for `changed`, `sent` or `deleted`. If the result is unknown, reconnect and check again. Do not start another handoff to recover a lost reply.
 
 ## Provider diagnostics
 

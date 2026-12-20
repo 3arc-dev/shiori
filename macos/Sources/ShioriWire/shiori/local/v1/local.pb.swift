@@ -3667,6 +3667,687 @@ public nonisolated struct Shiori_Local_V1_HandoffWritesResponse: Sendable {
   fileprivate var _enabled: Bool? = nil
 }
 
+public nonisolated struct Shiori_Local_V1_PrepareHandoffRequest: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var name: String {
+    get {_name ?? String()}
+    set {_name = newValue}
+  }
+  /// Returns true if `name` has been explicitly set.
+  public var hasName: Bool {self._name != nil}
+  /// Clears the value of `name`. Subsequent reads from it will return its default value.
+  public mutating func clearName() {self._name = nil}
+
+  public var deviceID: String {
+    get {_deviceID ?? String()}
+    set {_deviceID = newValue}
+  }
+  /// Returns true if `deviceID` has been explicitly set.
+  public var hasDeviceID: Bool {self._deviceID != nil}
+  /// Clears the value of `deviceID`. Subsequent reads from it will return its default value.
+  public mutating func clearDeviceID() {self._deviceID = nil}
+
+  public var sourceID: String {
+    get {_sourceID ?? String()}
+    set {_sourceID = newValue}
+  }
+  /// Returns true if `sourceID` has been explicitly set.
+  public var hasSourceID: Bool {self._sourceID != nil}
+  /// Clears the value of `sourceID`. Subsequent reads from it will return its default value.
+  public mutating func clearSourceID() {self._sourceID = nil}
+
+  public var sourceMachineID: String {
+    get {_sourceMachineID ?? String()}
+    set {_sourceMachineID = newValue}
+  }
+  /// Returns true if `sourceMachineID` has been explicitly set.
+  public var hasSourceMachineID: Bool {self._sourceMachineID != nil}
+  /// Clears the value of `sourceMachineID`. Subsequent reads from it will return its default value.
+  public mutating func clearSourceMachineID() {self._sourceMachineID = nil}
+
+  public var projectID: String {
+    get {_projectID ?? String()}
+    set {_projectID = newValue}
+  }
+  /// Returns true if `projectID` has been explicitly set.
+  public var hasProjectID: Bool {self._projectID != nil}
+  /// Clears the value of `projectID`. Subsequent reads from it will return its default value.
+  public mutating func clearProjectID() {self._projectID = nil}
+
+  public var provider: String {
+    get {_provider ?? String()}
+    set {_provider = newValue}
+  }
+  /// Returns true if `provider` has been explicitly set.
+  public var hasProvider: Bool {self._provider != nil}
+  /// Clears the value of `provider`. Subsequent reads from it will return its default value.
+  public mutating func clearProvider() {self._provider = nil}
+
+  public var permissionMode: String {
+    get {_permissionMode ?? String()}
+    set {_permissionMode = newValue}
+  }
+  /// Returns true if `permissionMode` has been explicitly set.
+  public var hasPermissionMode: Bool {self._permissionMode != nil}
+  /// Clears the value of `permissionMode`. Subsequent reads from it will return its default value.
+  public mutating func clearPermissionMode() {self._permissionMode = nil}
+
+  public var nextInstruction: String {
+    get {_nextInstruction ?? String()}
+    set {_nextInstruction = newValue}
+  }
+  /// Returns true if `nextInstruction` has been explicitly set.
+  public var hasNextInstruction: Bool {self._nextInstruction != nil}
+  /// Clears the value of `nextInstruction`. Subsequent reads from it will return its default value.
+  public mutating func clearNextInstruction() {self._nextInstruction = nil}
+
+  public var turns: UInt32 {
+    get {_turns ?? 0}
+    set {_turns = newValue}
+  }
+  /// Returns true if `turns` has been explicitly set.
+  public var hasTurns: Bool {self._turns != nil}
+  /// Clears the value of `turns`. Subsequent reads from it will return its default value.
+  public mutating func clearTurns() {self._turns = nil}
+
+  public var snapshot: Bool {
+    get {_snapshot ?? false}
+    set {_snapshot = newValue}
+  }
+  /// Returns true if `snapshot` has been explicitly set.
+  public var hasSnapshot: Bool {self._snapshot != nil}
+  /// Clears the value of `snapshot`. Subsequent reads from it will return its default value.
+  public mutating func clearSnapshot() {self._snapshot = nil}
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+
+  fileprivate var _name: String? = nil
+  fileprivate var _deviceID: String? = nil
+  fileprivate var _sourceID: String? = nil
+  fileprivate var _sourceMachineID: String? = nil
+  fileprivate var _projectID: String? = nil
+  fileprivate var _provider: String? = nil
+  fileprivate var _permissionMode: String? = nil
+  fileprivate var _nextInstruction: String? = nil
+  fileprivate var _turns: UInt32? = nil
+  fileprivate var _snapshot: Bool? = nil
+}
+
+public nonisolated struct Shiori_Local_V1_PrepareHandoffResponse: @unchecked Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var handoffID: String {
+    get {_storage._handoffID ?? String()}
+    set {_uniqueStorage()._handoffID = newValue}
+  }
+  /// Returns true if `handoffID` has been explicitly set.
+  public var hasHandoffID: Bool {_storage._handoffID != nil}
+  /// Clears the value of `handoffID`. Subsequent reads from it will return its default value.
+  public mutating func clearHandoffID() {_uniqueStorage()._handoffID = nil}
+
+  public var digest: String {
+    get {_storage._digest ?? String()}
+    set {_uniqueStorage()._digest = newValue}
+  }
+  /// Returns true if `digest` has been explicitly set.
+  public var hasDigest: Bool {_storage._digest != nil}
+  /// Clears the value of `digest`. Subsequent reads from it will return its default value.
+  public mutating func clearDigest() {_uniqueStorage()._digest = nil}
+
+  public var sourceID: String {
+    get {_storage._sourceID ?? String()}
+    set {_uniqueStorage()._sourceID = newValue}
+  }
+  /// Returns true if `sourceID` has been explicitly set.
+  public var hasSourceID: Bool {_storage._sourceID != nil}
+  /// Clears the value of `sourceID`. Subsequent reads from it will return its default value.
+  public mutating func clearSourceID() {_uniqueStorage()._sourceID = nil}
+
+  public var sourceMachineID: String {
+    get {_storage._sourceMachineID ?? String()}
+    set {_uniqueStorage()._sourceMachineID = newValue}
+  }
+  /// Returns true if `sourceMachineID` has been explicitly set.
+  public var hasSourceMachineID: Bool {_storage._sourceMachineID != nil}
+  /// Clears the value of `sourceMachineID`. Subsequent reads from it will return its default value.
+  public mutating func clearSourceMachineID() {_uniqueStorage()._sourceMachineID = nil}
+
+  public var sourceSequence: UInt64 {
+    get {_storage._sourceSequence ?? 0}
+    set {_uniqueStorage()._sourceSequence = newValue}
+  }
+  /// Returns true if `sourceSequence` has been explicitly set.
+  public var hasSourceSequence: Bool {_storage._sourceSequence != nil}
+  /// Clears the value of `sourceSequence`. Subsequent reads from it will return its default value.
+  public mutating func clearSourceSequence() {_uniqueStorage()._sourceSequence = nil}
+
+  public var lastTurnID: String {
+    get {_storage._lastTurnID ?? String()}
+    set {_uniqueStorage()._lastTurnID = newValue}
+  }
+  /// Returns true if `lastTurnID` has been explicitly set.
+  public var hasLastTurnID: Bool {_storage._lastTurnID != nil}
+  /// Clears the value of `lastTurnID`. Subsequent reads from it will return its default value.
+  public mutating func clearLastTurnID() {_uniqueStorage()._lastTurnID = nil}
+
+  public var snapshot: Bool {
+    get {_storage._snapshot ?? false}
+    set {_uniqueStorage()._snapshot = newValue}
+  }
+  /// Returns true if `snapshot` has been explicitly set.
+  public var hasSnapshot: Bool {_storage._snapshot != nil}
+  /// Clears the value of `snapshot`. Subsequent reads from it will return its default value.
+  public mutating func clearSnapshot() {_uniqueStorage()._snapshot = nil}
+
+  public var projectID: String {
+    get {_storage._projectID ?? String()}
+    set {_uniqueStorage()._projectID = newValue}
+  }
+  /// Returns true if `projectID` has been explicitly set.
+  public var hasProjectID: Bool {_storage._projectID != nil}
+  /// Clears the value of `projectID`. Subsequent reads from it will return its default value.
+  public mutating func clearProjectID() {_uniqueStorage()._projectID = nil}
+
+  public var cwd: String {
+    get {_storage._cwd ?? String()}
+    set {_uniqueStorage()._cwd = newValue}
+  }
+  /// Returns true if `cwd` has been explicitly set.
+  public var hasCwd: Bool {_storage._cwd != nil}
+  /// Clears the value of `cwd`. Subsequent reads from it will return its default value.
+  public mutating func clearCwd() {_uniqueStorage()._cwd = nil}
+
+  public var additionalDirs: [String] {
+    get {_storage._additionalDirs}
+    set {_uniqueStorage()._additionalDirs = newValue}
+  }
+
+  public var revision: String {
+    get {_storage._revision ?? String()}
+    set {_uniqueStorage()._revision = newValue}
+  }
+  /// Returns true if `revision` has been explicitly set.
+  public var hasRevision: Bool {_storage._revision != nil}
+  /// Clears the value of `revision`. Subsequent reads from it will return its default value.
+  public mutating func clearRevision() {_uniqueStorage()._revision = nil}
+
+  public var worktree: String {
+    get {_storage._worktree ?? String()}
+    set {_uniqueStorage()._worktree = newValue}
+  }
+  /// Returns true if `worktree` has been explicitly set.
+  public var hasWorktree: Bool {_storage._worktree != nil}
+  /// Clears the value of `worktree`. Subsequent reads from it will return its default value.
+  public mutating func clearWorktree() {_uniqueStorage()._worktree = nil}
+
+  public var provider: String {
+    get {_storage._provider ?? String()}
+    set {_uniqueStorage()._provider = newValue}
+  }
+  /// Returns true if `provider` has been explicitly set.
+  public var hasProvider: Bool {_storage._provider != nil}
+  /// Clears the value of `provider`. Subsequent reads from it will return its default value.
+  public mutating func clearProvider() {_uniqueStorage()._provider = nil}
+
+  public var permissionMode: String {
+    get {_storage._permissionMode ?? String()}
+    set {_uniqueStorage()._permissionMode = newValue}
+  }
+  /// Returns true if `permissionMode` has been explicitly set.
+  public var hasPermissionMode: Bool {_storage._permissionMode != nil}
+  /// Clears the value of `permissionMode`. Subsequent reads from it will return its default value.
+  public mutating func clearPermissionMode() {_uniqueStorage()._permissionMode = nil}
+
+  public var prompt: String {
+    get {_storage._prompt ?? String()}
+    set {_uniqueStorage()._prompt = newValue}
+  }
+  /// Returns true if `prompt` has been explicitly set.
+  public var hasPrompt: Bool {_storage._prompt != nil}
+  /// Clears the value of `prompt`. Subsequent reads from it will return its default value.
+  public mutating func clearPrompt() {_uniqueStorage()._prompt = nil}
+
+  public var size: UInt64 {
+    get {_storage._size ?? 0}
+    set {_uniqueStorage()._size = newValue}
+  }
+  /// Returns true if `size` has been explicitly set.
+  public var hasSize: Bool {_storage._size != nil}
+  /// Clears the value of `size`. Subsequent reads from it will return its default value.
+  public mutating func clearSize() {_uniqueStorage()._size = nil}
+
+  public var omitted: Bool {
+    get {_storage._omitted ?? false}
+    set {_uniqueStorage()._omitted = newValue}
+  }
+  /// Returns true if `omitted` has been explicitly set.
+  public var hasOmitted: Bool {_storage._omitted != nil}
+  /// Clears the value of `omitted`. Subsequent reads from it will return its default value.
+  public mutating func clearOmitted() {_uniqueStorage()._omitted = nil}
+
+  public var state: String {
+    get {_storage._state ?? String()}
+    set {_uniqueStorage()._state = newValue}
+  }
+  /// Returns true if `state` has been explicitly set.
+  public var hasState: Bool {_storage._state != nil}
+  /// Clears the value of `state`. Subsequent reads from it will return its default value.
+  public mutating func clearState() {_uniqueStorage()._state = nil}
+
+  public var id: String {
+    get {_storage._id ?? String()}
+    set {_uniqueStorage()._id = newValue}
+  }
+  /// Returns true if `id` has been explicitly set.
+  public var hasID: Bool {_storage._id != nil}
+  /// Clears the value of `id`. Subsequent reads from it will return its default value.
+  public mutating func clearID() {_uniqueStorage()._id = nil}
+
+  public var draftGeneration: UInt64 {
+    get {_storage._draftGeneration ?? 0}
+    set {_uniqueStorage()._draftGeneration = newValue}
+  }
+  /// Returns true if `draftGeneration` has been explicitly set.
+  public var hasDraftGeneration: Bool {_storage._draftGeneration != nil}
+  /// Clears the value of `draftGeneration`. Subsequent reads from it will return its default value.
+  public mutating func clearDraftGeneration() {_uniqueStorage()._draftGeneration = nil}
+
+  public var problem: String {
+    get {_storage._problem ?? String()}
+    set {_uniqueStorage()._problem = newValue}
+  }
+  /// Returns true if `problem` has been explicitly set.
+  public var hasProblem: Bool {_storage._problem != nil}
+  /// Clears the value of `problem`. Subsequent reads from it will return its default value.
+  public mutating func clearProblem() {_uniqueStorage()._problem = nil}
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+
+  fileprivate var _storage = _StorageClass.defaultInstance
+}
+
+public nonisolated struct Shiori_Local_V1_ListHandoffsRequest: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var name: String {
+    get {_name ?? String()}
+    set {_name = newValue}
+  }
+  /// Returns true if `name` has been explicitly set.
+  public var hasName: Bool {self._name != nil}
+  /// Clears the value of `name`. Subsequent reads from it will return its default value.
+  public mutating func clearName() {self._name = nil}
+
+  public var deviceID: String {
+    get {_deviceID ?? String()}
+    set {_deviceID = newValue}
+  }
+  /// Returns true if `deviceID` has been explicitly set.
+  public var hasDeviceID: Bool {self._deviceID != nil}
+  /// Clears the value of `deviceID`. Subsequent reads from it will return its default value.
+  public mutating func clearDeviceID() {self._deviceID = nil}
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+
+  fileprivate var _name: String? = nil
+  fileprivate var _deviceID: String? = nil
+}
+
+public nonisolated struct Shiori_Local_V1_SavedHandoff: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var handoffID: String {
+    get {_handoffID ?? String()}
+    set {_handoffID = newValue}
+  }
+  /// Returns true if `handoffID` has been explicitly set.
+  public var hasHandoffID: Bool {self._handoffID != nil}
+  /// Clears the value of `handoffID`. Subsequent reads from it will return its default value.
+  public mutating func clearHandoffID() {self._handoffID = nil}
+
+  public var sourceID: String {
+    get {_sourceID ?? String()}
+    set {_sourceID = newValue}
+  }
+  /// Returns true if `sourceID` has been explicitly set.
+  public var hasSourceID: Bool {self._sourceID != nil}
+  /// Clears the value of `sourceID`. Subsequent reads from it will return its default value.
+  public mutating func clearSourceID() {self._sourceID = nil}
+
+  public var createdAt: String {
+    get {_createdAt ?? String()}
+    set {_createdAt = newValue}
+  }
+  /// Returns true if `createdAt` has been explicitly set.
+  public var hasCreatedAt: Bool {self._createdAt != nil}
+  /// Clears the value of `createdAt`. Subsequent reads from it will return its default value.
+  public mutating func clearCreatedAt() {self._createdAt = nil}
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+
+  fileprivate var _handoffID: String? = nil
+  fileprivate var _sourceID: String? = nil
+  fileprivate var _createdAt: String? = nil
+}
+
+public nonisolated struct Shiori_Local_V1_ListHandoffsResponse: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var items: [Shiori_Local_V1_SavedHandoff] = []
+
+  public var deviceID: String {
+    get {_deviceID ?? String()}
+    set {_deviceID = newValue}
+  }
+  /// Returns true if `deviceID` has been explicitly set.
+  public var hasDeviceID: Bool {self._deviceID != nil}
+  /// Clears the value of `deviceID`. Subsequent reads from it will return its default value.
+  public mutating func clearDeviceID() {self._deviceID = nil}
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+
+  fileprivate var _deviceID: String? = nil
+}
+
+public nonisolated struct Shiori_Local_V1_TargetHandoffRequest: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var name: String {
+    get {_name ?? String()}
+    set {_name = newValue}
+  }
+  /// Returns true if `name` has been explicitly set.
+  public var hasName: Bool {self._name != nil}
+  /// Clears the value of `name`. Subsequent reads from it will return its default value.
+  public mutating func clearName() {self._name = nil}
+
+  public var deviceID: String {
+    get {_deviceID ?? String()}
+    set {_deviceID = newValue}
+  }
+  /// Returns true if `deviceID` has been explicitly set.
+  public var hasDeviceID: Bool {self._deviceID != nil}
+  /// Clears the value of `deviceID`. Subsequent reads from it will return its default value.
+  public mutating func clearDeviceID() {self._deviceID = nil}
+
+  public var handoffID: String {
+    get {_handoffID ?? String()}
+    set {_handoffID = newValue}
+  }
+  /// Returns true if `handoffID` has been explicitly set.
+  public var hasHandoffID: Bool {self._handoffID != nil}
+  /// Clears the value of `handoffID`. Subsequent reads from it will return its default value.
+  public mutating func clearHandoffID() {self._handoffID = nil}
+
+  public var action: String {
+    get {_action ?? String()}
+    set {_action = newValue}
+  }
+  /// Returns true if `action` has been explicitly set.
+  public var hasAction: Bool {self._action != nil}
+  /// Clears the value of `action`. Subsequent reads from it will return its default value.
+  public mutating func clearAction() {self._action = nil}
+
+  public var digest: String {
+    get {_digest ?? String()}
+    set {_digest = newValue}
+  }
+  /// Returns true if `digest` has been explicitly set.
+  public var hasDigest: Bool {self._digest != nil}
+  /// Clears the value of `digest`. Subsequent reads from it will return its default value.
+  public mutating func clearDigest() {self._digest = nil}
+
+  public var id: String {
+    get {_id ?? String()}
+    set {_id = newValue}
+  }
+  /// Returns true if `id` has been explicitly set.
+  public var hasID: Bool {self._id != nil}
+  /// Clears the value of `id`. Subsequent reads from it will return its default value.
+  public mutating func clearID() {self._id = nil}
+
+  public var draftGeneration: UInt64 {
+    get {_draftGeneration ?? 0}
+    set {_draftGeneration = newValue}
+  }
+  /// Returns true if `draftGeneration` has been explicitly set.
+  public var hasDraftGeneration: Bool {self._draftGeneration != nil}
+  /// Clears the value of `draftGeneration`. Subsequent reads from it will return its default value.
+  public mutating func clearDraftGeneration() {self._draftGeneration = nil}
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+
+  fileprivate var _name: String? = nil
+  fileprivate var _deviceID: String? = nil
+  fileprivate var _handoffID: String? = nil
+  fileprivate var _action: String? = nil
+  fileprivate var _digest: String? = nil
+  fileprivate var _id: String? = nil
+  fileprivate var _draftGeneration: UInt64? = nil
+}
+
+public nonisolated struct Shiori_Local_V1_TargetHandoffResponse: @unchecked Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var handoffID: String {
+    get {_storage._handoffID ?? String()}
+    set {_uniqueStorage()._handoffID = newValue}
+  }
+  /// Returns true if `handoffID` has been explicitly set.
+  public var hasHandoffID: Bool {_storage._handoffID != nil}
+  /// Clears the value of `handoffID`. Subsequent reads from it will return its default value.
+  public mutating func clearHandoffID() {_uniqueStorage()._handoffID = nil}
+
+  public var digest: String {
+    get {_storage._digest ?? String()}
+    set {_uniqueStorage()._digest = newValue}
+  }
+  /// Returns true if `digest` has been explicitly set.
+  public var hasDigest: Bool {_storage._digest != nil}
+  /// Clears the value of `digest`. Subsequent reads from it will return its default value.
+  public mutating func clearDigest() {_uniqueStorage()._digest = nil}
+
+  public var sourceID: String {
+    get {_storage._sourceID ?? String()}
+    set {_uniqueStorage()._sourceID = newValue}
+  }
+  /// Returns true if `sourceID` has been explicitly set.
+  public var hasSourceID: Bool {_storage._sourceID != nil}
+  /// Clears the value of `sourceID`. Subsequent reads from it will return its default value.
+  public mutating func clearSourceID() {_uniqueStorage()._sourceID = nil}
+
+  public var sourceMachineID: String {
+    get {_storage._sourceMachineID ?? String()}
+    set {_uniqueStorage()._sourceMachineID = newValue}
+  }
+  /// Returns true if `sourceMachineID` has been explicitly set.
+  public var hasSourceMachineID: Bool {_storage._sourceMachineID != nil}
+  /// Clears the value of `sourceMachineID`. Subsequent reads from it will return its default value.
+  public mutating func clearSourceMachineID() {_uniqueStorage()._sourceMachineID = nil}
+
+  public var sourceSequence: UInt64 {
+    get {_storage._sourceSequence ?? 0}
+    set {_uniqueStorage()._sourceSequence = newValue}
+  }
+  /// Returns true if `sourceSequence` has been explicitly set.
+  public var hasSourceSequence: Bool {_storage._sourceSequence != nil}
+  /// Clears the value of `sourceSequence`. Subsequent reads from it will return its default value.
+  public mutating func clearSourceSequence() {_uniqueStorage()._sourceSequence = nil}
+
+  public var lastTurnID: String {
+    get {_storage._lastTurnID ?? String()}
+    set {_uniqueStorage()._lastTurnID = newValue}
+  }
+  /// Returns true if `lastTurnID` has been explicitly set.
+  public var hasLastTurnID: Bool {_storage._lastTurnID != nil}
+  /// Clears the value of `lastTurnID`. Subsequent reads from it will return its default value.
+  public mutating func clearLastTurnID() {_uniqueStorage()._lastTurnID = nil}
+
+  public var snapshot: Bool {
+    get {_storage._snapshot ?? false}
+    set {_uniqueStorage()._snapshot = newValue}
+  }
+  /// Returns true if `snapshot` has been explicitly set.
+  public var hasSnapshot: Bool {_storage._snapshot != nil}
+  /// Clears the value of `snapshot`. Subsequent reads from it will return its default value.
+  public mutating func clearSnapshot() {_uniqueStorage()._snapshot = nil}
+
+  public var projectID: String {
+    get {_storage._projectID ?? String()}
+    set {_uniqueStorage()._projectID = newValue}
+  }
+  /// Returns true if `projectID` has been explicitly set.
+  public var hasProjectID: Bool {_storage._projectID != nil}
+  /// Clears the value of `projectID`. Subsequent reads from it will return its default value.
+  public mutating func clearProjectID() {_uniqueStorage()._projectID = nil}
+
+  public var cwd: String {
+    get {_storage._cwd ?? String()}
+    set {_uniqueStorage()._cwd = newValue}
+  }
+  /// Returns true if `cwd` has been explicitly set.
+  public var hasCwd: Bool {_storage._cwd != nil}
+  /// Clears the value of `cwd`. Subsequent reads from it will return its default value.
+  public mutating func clearCwd() {_uniqueStorage()._cwd = nil}
+
+  public var additionalDirs: [String] {
+    get {_storage._additionalDirs}
+    set {_uniqueStorage()._additionalDirs = newValue}
+  }
+
+  public var revision: String {
+    get {_storage._revision ?? String()}
+    set {_uniqueStorage()._revision = newValue}
+  }
+  /// Returns true if `revision` has been explicitly set.
+  public var hasRevision: Bool {_storage._revision != nil}
+  /// Clears the value of `revision`. Subsequent reads from it will return its default value.
+  public mutating func clearRevision() {_uniqueStorage()._revision = nil}
+
+  public var worktree: String {
+    get {_storage._worktree ?? String()}
+    set {_uniqueStorage()._worktree = newValue}
+  }
+  /// Returns true if `worktree` has been explicitly set.
+  public var hasWorktree: Bool {_storage._worktree != nil}
+  /// Clears the value of `worktree`. Subsequent reads from it will return its default value.
+  public mutating func clearWorktree() {_uniqueStorage()._worktree = nil}
+
+  public var provider: String {
+    get {_storage._provider ?? String()}
+    set {_uniqueStorage()._provider = newValue}
+  }
+  /// Returns true if `provider` has been explicitly set.
+  public var hasProvider: Bool {_storage._provider != nil}
+  /// Clears the value of `provider`. Subsequent reads from it will return its default value.
+  public mutating func clearProvider() {_uniqueStorage()._provider = nil}
+
+  public var permissionMode: String {
+    get {_storage._permissionMode ?? String()}
+    set {_uniqueStorage()._permissionMode = newValue}
+  }
+  /// Returns true if `permissionMode` has been explicitly set.
+  public var hasPermissionMode: Bool {_storage._permissionMode != nil}
+  /// Clears the value of `permissionMode`. Subsequent reads from it will return its default value.
+  public mutating func clearPermissionMode() {_uniqueStorage()._permissionMode = nil}
+
+  public var prompt: String {
+    get {_storage._prompt ?? String()}
+    set {_uniqueStorage()._prompt = newValue}
+  }
+  /// Returns true if `prompt` has been explicitly set.
+  public var hasPrompt: Bool {_storage._prompt != nil}
+  /// Clears the value of `prompt`. Subsequent reads from it will return its default value.
+  public mutating func clearPrompt() {_uniqueStorage()._prompt = nil}
+
+  public var size: UInt64 {
+    get {_storage._size ?? 0}
+    set {_uniqueStorage()._size = newValue}
+  }
+  /// Returns true if `size` has been explicitly set.
+  public var hasSize: Bool {_storage._size != nil}
+  /// Clears the value of `size`. Subsequent reads from it will return its default value.
+  public mutating func clearSize() {_uniqueStorage()._size = nil}
+
+  public var omitted: Bool {
+    get {_storage._omitted ?? false}
+    set {_uniqueStorage()._omitted = newValue}
+  }
+  /// Returns true if `omitted` has been explicitly set.
+  public var hasOmitted: Bool {_storage._omitted != nil}
+  /// Clears the value of `omitted`. Subsequent reads from it will return its default value.
+  public mutating func clearOmitted() {_uniqueStorage()._omitted = nil}
+
+  public var state: String {
+    get {_storage._state ?? String()}
+    set {_uniqueStorage()._state = newValue}
+  }
+  /// Returns true if `state` has been explicitly set.
+  public var hasState: Bool {_storage._state != nil}
+  /// Clears the value of `state`. Subsequent reads from it will return its default value.
+  public mutating func clearState() {_uniqueStorage()._state = nil}
+
+  public var id: String {
+    get {_storage._id ?? String()}
+    set {_uniqueStorage()._id = newValue}
+  }
+  /// Returns true if `id` has been explicitly set.
+  public var hasID: Bool {_storage._id != nil}
+  /// Clears the value of `id`. Subsequent reads from it will return its default value.
+  public mutating func clearID() {_uniqueStorage()._id = nil}
+
+  public var draftGeneration: UInt64 {
+    get {_storage._draftGeneration ?? 0}
+    set {_uniqueStorage()._draftGeneration = newValue}
+  }
+  /// Returns true if `draftGeneration` has been explicitly set.
+  public var hasDraftGeneration: Bool {_storage._draftGeneration != nil}
+  /// Clears the value of `draftGeneration`. Subsequent reads from it will return its default value.
+  public mutating func clearDraftGeneration() {_uniqueStorage()._draftGeneration = nil}
+
+  public var problem: String {
+    get {_storage._problem ?? String()}
+    set {_uniqueStorage()._problem = newValue}
+  }
+  /// Returns true if `problem` has been explicitly set.
+  public var hasProblem: Bool {_storage._problem != nil}
+  /// Clears the value of `problem`. Subsequent reads from it will return its default value.
+  public mutating func clearProblem() {_uniqueStorage()._problem = nil}
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+
+  fileprivate var _storage = _StorageClass.defaultInstance
+}
+
 // MARK: - Code below here is support for the SwiftProtobuf runtime.
 
 fileprivate nonisolated let _protobuf_package = "shiori.local.v1"
@@ -8090,6 +8771,691 @@ nonisolated extension Shiori_Local_V1_HandoffWritesResponse: SwiftProtobuf.Messa
 
   public static func ==(lhs: Shiori_Local_V1_HandoffWritesResponse, rhs: Shiori_Local_V1_HandoffWritesResponse) -> Bool {
     if lhs._enabled != rhs._enabled {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Shiori_Local_V1_PrepareHandoffRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".PrepareHandoffRequest"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}name\0\u{3}device_id\0\u{3}source_id\0\u{3}source_machine_id\0\u{3}project_id\0\u{1}provider\0\u{3}permission_mode\0\u{3}next_instruction\0\u{1}turns\0\u{1}snapshot\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self._name) }()
+      case 2: try { try decoder.decodeSingularStringField(value: &self._deviceID) }()
+      case 3: try { try decoder.decodeSingularStringField(value: &self._sourceID) }()
+      case 4: try { try decoder.decodeSingularStringField(value: &self._sourceMachineID) }()
+      case 5: try { try decoder.decodeSingularStringField(value: &self._projectID) }()
+      case 6: try { try decoder.decodeSingularStringField(value: &self._provider) }()
+      case 7: try { try decoder.decodeSingularStringField(value: &self._permissionMode) }()
+      case 8: try { try decoder.decodeSingularStringField(value: &self._nextInstruction) }()
+      case 9: try { try decoder.decodeSingularUInt32Field(value: &self._turns) }()
+      case 10: try { try decoder.decodeSingularBoolField(value: &self._snapshot) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    // The use of inline closures is to circumvent an issue where the compiler
+    // allocates stack space for every if/case branch local when no optimizations
+    // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+    // https://github.com/apple/swift-protobuf/issues/1182
+    try { if let v = self._name {
+      try visitor.visitSingularStringField(value: v, fieldNumber: 1)
+    } }()
+    try { if let v = self._deviceID {
+      try visitor.visitSingularStringField(value: v, fieldNumber: 2)
+    } }()
+    try { if let v = self._sourceID {
+      try visitor.visitSingularStringField(value: v, fieldNumber: 3)
+    } }()
+    try { if let v = self._sourceMachineID {
+      try visitor.visitSingularStringField(value: v, fieldNumber: 4)
+    } }()
+    try { if let v = self._projectID {
+      try visitor.visitSingularStringField(value: v, fieldNumber: 5)
+    } }()
+    try { if let v = self._provider {
+      try visitor.visitSingularStringField(value: v, fieldNumber: 6)
+    } }()
+    try { if let v = self._permissionMode {
+      try visitor.visitSingularStringField(value: v, fieldNumber: 7)
+    } }()
+    try { if let v = self._nextInstruction {
+      try visitor.visitSingularStringField(value: v, fieldNumber: 8)
+    } }()
+    try { if let v = self._turns {
+      try visitor.visitSingularUInt32Field(value: v, fieldNumber: 9)
+    } }()
+    try { if let v = self._snapshot {
+      try visitor.visitSingularBoolField(value: v, fieldNumber: 10)
+    } }()
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Shiori_Local_V1_PrepareHandoffRequest, rhs: Shiori_Local_V1_PrepareHandoffRequest) -> Bool {
+    if lhs._name != rhs._name {return false}
+    if lhs._deviceID != rhs._deviceID {return false}
+    if lhs._sourceID != rhs._sourceID {return false}
+    if lhs._sourceMachineID != rhs._sourceMachineID {return false}
+    if lhs._projectID != rhs._projectID {return false}
+    if lhs._provider != rhs._provider {return false}
+    if lhs._permissionMode != rhs._permissionMode {return false}
+    if lhs._nextInstruction != rhs._nextInstruction {return false}
+    if lhs._turns != rhs._turns {return false}
+    if lhs._snapshot != rhs._snapshot {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Shiori_Local_V1_PrepareHandoffResponse: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".PrepareHandoffResponse"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}handoff_id\0\u{1}digest\0\u{3}source_id\0\u{3}source_machine_id\0\u{3}source_sequence\0\u{3}last_turn_id\0\u{1}snapshot\0\u{3}project_id\0\u{1}cwd\0\u{3}additional_dirs\0\u{1}revision\0\u{1}worktree\0\u{1}provider\0\u{3}permission_mode\0\u{1}prompt\0\u{1}size\0\u{1}omitted\0\u{1}state\0\u{1}id\0\u{3}draft_generation\0\u{1}problem\0")
+
+  fileprivate class _StorageClass {
+    var _handoffID: String? = nil
+    var _digest: String? = nil
+    var _sourceID: String? = nil
+    var _sourceMachineID: String? = nil
+    var _sourceSequence: UInt64? = nil
+    var _lastTurnID: String? = nil
+    var _snapshot: Bool? = nil
+    var _projectID: String? = nil
+    var _cwd: String? = nil
+    var _additionalDirs: [String] = []
+    var _revision: String? = nil
+    var _worktree: String? = nil
+    var _provider: String? = nil
+    var _permissionMode: String? = nil
+    var _prompt: String? = nil
+    var _size: UInt64? = nil
+    var _omitted: Bool? = nil
+    var _state: String? = nil
+    var _id: String? = nil
+    var _draftGeneration: UInt64? = nil
+    var _problem: String? = nil
+
+      // This property is used as the initial default value for new instances of the type.
+      // The type itself is protecting the reference to its storage via CoW semantics.
+      // This will force a copy to be made of this reference when the first mutation occurs;
+      // hence, it is safe to mark this as `nonisolated(unsafe)`.
+      static nonisolated(unsafe) let defaultInstance = _StorageClass()
+
+    private init() {}
+
+    init(copying source: _StorageClass) {
+      _handoffID = source._handoffID
+      _digest = source._digest
+      _sourceID = source._sourceID
+      _sourceMachineID = source._sourceMachineID
+      _sourceSequence = source._sourceSequence
+      _lastTurnID = source._lastTurnID
+      _snapshot = source._snapshot
+      _projectID = source._projectID
+      _cwd = source._cwd
+      _additionalDirs = source._additionalDirs
+      _revision = source._revision
+      _worktree = source._worktree
+      _provider = source._provider
+      _permissionMode = source._permissionMode
+      _prompt = source._prompt
+      _size = source._size
+      _omitted = source._omitted
+      _state = source._state
+      _id = source._id
+      _draftGeneration = source._draftGeneration
+      _problem = source._problem
+    }
+  }
+
+  fileprivate mutating func _uniqueStorage() -> _StorageClass {
+    if !isKnownUniquelyReferenced(&_storage) {
+      _storage = _StorageClass(copying: _storage)
+    }
+    return _storage
+  }
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    _ = _uniqueStorage()
+    try withExtendedLifetime(_storage) { (_storage: _StorageClass) in
+      while let fieldNumber = try decoder.nextFieldNumber() {
+        // The use of inline closures is to circumvent an issue where the compiler
+        // allocates stack space for every case branch when no optimizations are
+        // enabled. https://github.com/apple/swift-protobuf/issues/1034
+        switch fieldNumber {
+        case 1: try { try decoder.decodeSingularStringField(value: &_storage._handoffID) }()
+        case 2: try { try decoder.decodeSingularStringField(value: &_storage._digest) }()
+        case 3: try { try decoder.decodeSingularStringField(value: &_storage._sourceID) }()
+        case 4: try { try decoder.decodeSingularStringField(value: &_storage._sourceMachineID) }()
+        case 5: try { try decoder.decodeSingularUInt64Field(value: &_storage._sourceSequence) }()
+        case 6: try { try decoder.decodeSingularStringField(value: &_storage._lastTurnID) }()
+        case 7: try { try decoder.decodeSingularBoolField(value: &_storage._snapshot) }()
+        case 8: try { try decoder.decodeSingularStringField(value: &_storage._projectID) }()
+        case 9: try { try decoder.decodeSingularStringField(value: &_storage._cwd) }()
+        case 10: try { try decoder.decodeRepeatedStringField(value: &_storage._additionalDirs) }()
+        case 11: try { try decoder.decodeSingularStringField(value: &_storage._revision) }()
+        case 12: try { try decoder.decodeSingularStringField(value: &_storage._worktree) }()
+        case 13: try { try decoder.decodeSingularStringField(value: &_storage._provider) }()
+        case 14: try { try decoder.decodeSingularStringField(value: &_storage._permissionMode) }()
+        case 15: try { try decoder.decodeSingularStringField(value: &_storage._prompt) }()
+        case 16: try { try decoder.decodeSingularUInt64Field(value: &_storage._size) }()
+        case 17: try { try decoder.decodeSingularBoolField(value: &_storage._omitted) }()
+        case 18: try { try decoder.decodeSingularStringField(value: &_storage._state) }()
+        case 19: try { try decoder.decodeSingularStringField(value: &_storage._id) }()
+        case 20: try { try decoder.decodeSingularUInt64Field(value: &_storage._draftGeneration) }()
+        case 21: try { try decoder.decodeSingularStringField(value: &_storage._problem) }()
+        default: break
+        }
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    try withExtendedLifetime(_storage) { (_storage: _StorageClass) in
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every if/case branch local when no optimizations
+      // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+      // https://github.com/apple/swift-protobuf/issues/1182
+      try { if let v = _storage._handoffID {
+        try visitor.visitSingularStringField(value: v, fieldNumber: 1)
+      } }()
+      try { if let v = _storage._digest {
+        try visitor.visitSingularStringField(value: v, fieldNumber: 2)
+      } }()
+      try { if let v = _storage._sourceID {
+        try visitor.visitSingularStringField(value: v, fieldNumber: 3)
+      } }()
+      try { if let v = _storage._sourceMachineID {
+        try visitor.visitSingularStringField(value: v, fieldNumber: 4)
+      } }()
+      try { if let v = _storage._sourceSequence {
+        try visitor.visitSingularUInt64Field(value: v, fieldNumber: 5)
+      } }()
+      try { if let v = _storage._lastTurnID {
+        try visitor.visitSingularStringField(value: v, fieldNumber: 6)
+      } }()
+      try { if let v = _storage._snapshot {
+        try visitor.visitSingularBoolField(value: v, fieldNumber: 7)
+      } }()
+      try { if let v = _storage._projectID {
+        try visitor.visitSingularStringField(value: v, fieldNumber: 8)
+      } }()
+      try { if let v = _storage._cwd {
+        try visitor.visitSingularStringField(value: v, fieldNumber: 9)
+      } }()
+      if !_storage._additionalDirs.isEmpty {
+        try visitor.visitRepeatedStringField(value: _storage._additionalDirs, fieldNumber: 10)
+      }
+      try { if let v = _storage._revision {
+        try visitor.visitSingularStringField(value: v, fieldNumber: 11)
+      } }()
+      try { if let v = _storage._worktree {
+        try visitor.visitSingularStringField(value: v, fieldNumber: 12)
+      } }()
+      try { if let v = _storage._provider {
+        try visitor.visitSingularStringField(value: v, fieldNumber: 13)
+      } }()
+      try { if let v = _storage._permissionMode {
+        try visitor.visitSingularStringField(value: v, fieldNumber: 14)
+      } }()
+      try { if let v = _storage._prompt {
+        try visitor.visitSingularStringField(value: v, fieldNumber: 15)
+      } }()
+      try { if let v = _storage._size {
+        try visitor.visitSingularUInt64Field(value: v, fieldNumber: 16)
+      } }()
+      try { if let v = _storage._omitted {
+        try visitor.visitSingularBoolField(value: v, fieldNumber: 17)
+      } }()
+      try { if let v = _storage._state {
+        try visitor.visitSingularStringField(value: v, fieldNumber: 18)
+      } }()
+      try { if let v = _storage._id {
+        try visitor.visitSingularStringField(value: v, fieldNumber: 19)
+      } }()
+      try { if let v = _storage._draftGeneration {
+        try visitor.visitSingularUInt64Field(value: v, fieldNumber: 20)
+      } }()
+      try { if let v = _storage._problem {
+        try visitor.visitSingularStringField(value: v, fieldNumber: 21)
+      } }()
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Shiori_Local_V1_PrepareHandoffResponse, rhs: Shiori_Local_V1_PrepareHandoffResponse) -> Bool {
+    if lhs._storage !== rhs._storage {
+      let storagesAreEqual: Bool = withExtendedLifetime((lhs._storage, rhs._storage)) { (_args: (_StorageClass, _StorageClass)) in
+        let _storage = _args.0
+        let rhs_storage = _args.1
+        if _storage._handoffID != rhs_storage._handoffID {return false}
+        if _storage._digest != rhs_storage._digest {return false}
+        if _storage._sourceID != rhs_storage._sourceID {return false}
+        if _storage._sourceMachineID != rhs_storage._sourceMachineID {return false}
+        if _storage._sourceSequence != rhs_storage._sourceSequence {return false}
+        if _storage._lastTurnID != rhs_storage._lastTurnID {return false}
+        if _storage._snapshot != rhs_storage._snapshot {return false}
+        if _storage._projectID != rhs_storage._projectID {return false}
+        if _storage._cwd != rhs_storage._cwd {return false}
+        if _storage._additionalDirs != rhs_storage._additionalDirs {return false}
+        if _storage._revision != rhs_storage._revision {return false}
+        if _storage._worktree != rhs_storage._worktree {return false}
+        if _storage._provider != rhs_storage._provider {return false}
+        if _storage._permissionMode != rhs_storage._permissionMode {return false}
+        if _storage._prompt != rhs_storage._prompt {return false}
+        if _storage._size != rhs_storage._size {return false}
+        if _storage._omitted != rhs_storage._omitted {return false}
+        if _storage._state != rhs_storage._state {return false}
+        if _storage._id != rhs_storage._id {return false}
+        if _storage._draftGeneration != rhs_storage._draftGeneration {return false}
+        if _storage._problem != rhs_storage._problem {return false}
+        return true
+      }
+      if !storagesAreEqual {return false}
+    }
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Shiori_Local_V1_ListHandoffsRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".ListHandoffsRequest"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}name\0\u{3}device_id\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self._name) }()
+      case 2: try { try decoder.decodeSingularStringField(value: &self._deviceID) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    // The use of inline closures is to circumvent an issue where the compiler
+    // allocates stack space for every if/case branch local when no optimizations
+    // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+    // https://github.com/apple/swift-protobuf/issues/1182
+    try { if let v = self._name {
+      try visitor.visitSingularStringField(value: v, fieldNumber: 1)
+    } }()
+    try { if let v = self._deviceID {
+      try visitor.visitSingularStringField(value: v, fieldNumber: 2)
+    } }()
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Shiori_Local_V1_ListHandoffsRequest, rhs: Shiori_Local_V1_ListHandoffsRequest) -> Bool {
+    if lhs._name != rhs._name {return false}
+    if lhs._deviceID != rhs._deviceID {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Shiori_Local_V1_SavedHandoff: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".SavedHandoff"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}handoff_id\0\u{3}source_id\0\u{3}created_at\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self._handoffID) }()
+      case 2: try { try decoder.decodeSingularStringField(value: &self._sourceID) }()
+      case 3: try { try decoder.decodeSingularStringField(value: &self._createdAt) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    // The use of inline closures is to circumvent an issue where the compiler
+    // allocates stack space for every if/case branch local when no optimizations
+    // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+    // https://github.com/apple/swift-protobuf/issues/1182
+    try { if let v = self._handoffID {
+      try visitor.visitSingularStringField(value: v, fieldNumber: 1)
+    } }()
+    try { if let v = self._sourceID {
+      try visitor.visitSingularStringField(value: v, fieldNumber: 2)
+    } }()
+    try { if let v = self._createdAt {
+      try visitor.visitSingularStringField(value: v, fieldNumber: 3)
+    } }()
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Shiori_Local_V1_SavedHandoff, rhs: Shiori_Local_V1_SavedHandoff) -> Bool {
+    if lhs._handoffID != rhs._handoffID {return false}
+    if lhs._sourceID != rhs._sourceID {return false}
+    if lhs._createdAt != rhs._createdAt {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Shiori_Local_V1_ListHandoffsResponse: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".ListHandoffsResponse"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}items\0\u{3}device_id\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeRepeatedMessageField(value: &self.items) }()
+      case 2: try { try decoder.decodeSingularStringField(value: &self._deviceID) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    // The use of inline closures is to circumvent an issue where the compiler
+    // allocates stack space for every if/case branch local when no optimizations
+    // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+    // https://github.com/apple/swift-protobuf/issues/1182
+    if !self.items.isEmpty {
+      try visitor.visitRepeatedMessageField(value: self.items, fieldNumber: 1)
+    }
+    try { if let v = self._deviceID {
+      try visitor.visitSingularStringField(value: v, fieldNumber: 2)
+    } }()
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Shiori_Local_V1_ListHandoffsResponse, rhs: Shiori_Local_V1_ListHandoffsResponse) -> Bool {
+    if lhs.items != rhs.items {return false}
+    if lhs._deviceID != rhs._deviceID {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Shiori_Local_V1_TargetHandoffRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".TargetHandoffRequest"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}name\0\u{3}device_id\0\u{3}handoff_id\0\u{1}action\0\u{1}digest\0\u{1}id\0\u{3}draft_generation\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self._name) }()
+      case 2: try { try decoder.decodeSingularStringField(value: &self._deviceID) }()
+      case 3: try { try decoder.decodeSingularStringField(value: &self._handoffID) }()
+      case 4: try { try decoder.decodeSingularStringField(value: &self._action) }()
+      case 5: try { try decoder.decodeSingularStringField(value: &self._digest) }()
+      case 6: try { try decoder.decodeSingularStringField(value: &self._id) }()
+      case 7: try { try decoder.decodeSingularUInt64Field(value: &self._draftGeneration) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    // The use of inline closures is to circumvent an issue where the compiler
+    // allocates stack space for every if/case branch local when no optimizations
+    // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+    // https://github.com/apple/swift-protobuf/issues/1182
+    try { if let v = self._name {
+      try visitor.visitSingularStringField(value: v, fieldNumber: 1)
+    } }()
+    try { if let v = self._deviceID {
+      try visitor.visitSingularStringField(value: v, fieldNumber: 2)
+    } }()
+    try { if let v = self._handoffID {
+      try visitor.visitSingularStringField(value: v, fieldNumber: 3)
+    } }()
+    try { if let v = self._action {
+      try visitor.visitSingularStringField(value: v, fieldNumber: 4)
+    } }()
+    try { if let v = self._digest {
+      try visitor.visitSingularStringField(value: v, fieldNumber: 5)
+    } }()
+    try { if let v = self._id {
+      try visitor.visitSingularStringField(value: v, fieldNumber: 6)
+    } }()
+    try { if let v = self._draftGeneration {
+      try visitor.visitSingularUInt64Field(value: v, fieldNumber: 7)
+    } }()
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Shiori_Local_V1_TargetHandoffRequest, rhs: Shiori_Local_V1_TargetHandoffRequest) -> Bool {
+    if lhs._name != rhs._name {return false}
+    if lhs._deviceID != rhs._deviceID {return false}
+    if lhs._handoffID != rhs._handoffID {return false}
+    if lhs._action != rhs._action {return false}
+    if lhs._digest != rhs._digest {return false}
+    if lhs._id != rhs._id {return false}
+    if lhs._draftGeneration != rhs._draftGeneration {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Shiori_Local_V1_TargetHandoffResponse: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".TargetHandoffResponse"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}handoff_id\0\u{1}digest\0\u{3}source_id\0\u{3}source_machine_id\0\u{3}source_sequence\0\u{3}last_turn_id\0\u{1}snapshot\0\u{3}project_id\0\u{1}cwd\0\u{3}additional_dirs\0\u{1}revision\0\u{1}worktree\0\u{1}provider\0\u{3}permission_mode\0\u{1}prompt\0\u{1}size\0\u{1}omitted\0\u{1}state\0\u{1}id\0\u{3}draft_generation\0\u{1}problem\0")
+
+  fileprivate class _StorageClass {
+    var _handoffID: String? = nil
+    var _digest: String? = nil
+    var _sourceID: String? = nil
+    var _sourceMachineID: String? = nil
+    var _sourceSequence: UInt64? = nil
+    var _lastTurnID: String? = nil
+    var _snapshot: Bool? = nil
+    var _projectID: String? = nil
+    var _cwd: String? = nil
+    var _additionalDirs: [String] = []
+    var _revision: String? = nil
+    var _worktree: String? = nil
+    var _provider: String? = nil
+    var _permissionMode: String? = nil
+    var _prompt: String? = nil
+    var _size: UInt64? = nil
+    var _omitted: Bool? = nil
+    var _state: String? = nil
+    var _id: String? = nil
+    var _draftGeneration: UInt64? = nil
+    var _problem: String? = nil
+
+      // This property is used as the initial default value for new instances of the type.
+      // The type itself is protecting the reference to its storage via CoW semantics.
+      // This will force a copy to be made of this reference when the first mutation occurs;
+      // hence, it is safe to mark this as `nonisolated(unsafe)`.
+      static nonisolated(unsafe) let defaultInstance = _StorageClass()
+
+    private init() {}
+
+    init(copying source: _StorageClass) {
+      _handoffID = source._handoffID
+      _digest = source._digest
+      _sourceID = source._sourceID
+      _sourceMachineID = source._sourceMachineID
+      _sourceSequence = source._sourceSequence
+      _lastTurnID = source._lastTurnID
+      _snapshot = source._snapshot
+      _projectID = source._projectID
+      _cwd = source._cwd
+      _additionalDirs = source._additionalDirs
+      _revision = source._revision
+      _worktree = source._worktree
+      _provider = source._provider
+      _permissionMode = source._permissionMode
+      _prompt = source._prompt
+      _size = source._size
+      _omitted = source._omitted
+      _state = source._state
+      _id = source._id
+      _draftGeneration = source._draftGeneration
+      _problem = source._problem
+    }
+  }
+
+  fileprivate mutating func _uniqueStorage() -> _StorageClass {
+    if !isKnownUniquelyReferenced(&_storage) {
+      _storage = _StorageClass(copying: _storage)
+    }
+    return _storage
+  }
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    _ = _uniqueStorage()
+    try withExtendedLifetime(_storage) { (_storage: _StorageClass) in
+      while let fieldNumber = try decoder.nextFieldNumber() {
+        // The use of inline closures is to circumvent an issue where the compiler
+        // allocates stack space for every case branch when no optimizations are
+        // enabled. https://github.com/apple/swift-protobuf/issues/1034
+        switch fieldNumber {
+        case 1: try { try decoder.decodeSingularStringField(value: &_storage._handoffID) }()
+        case 2: try { try decoder.decodeSingularStringField(value: &_storage._digest) }()
+        case 3: try { try decoder.decodeSingularStringField(value: &_storage._sourceID) }()
+        case 4: try { try decoder.decodeSingularStringField(value: &_storage._sourceMachineID) }()
+        case 5: try { try decoder.decodeSingularUInt64Field(value: &_storage._sourceSequence) }()
+        case 6: try { try decoder.decodeSingularStringField(value: &_storage._lastTurnID) }()
+        case 7: try { try decoder.decodeSingularBoolField(value: &_storage._snapshot) }()
+        case 8: try { try decoder.decodeSingularStringField(value: &_storage._projectID) }()
+        case 9: try { try decoder.decodeSingularStringField(value: &_storage._cwd) }()
+        case 10: try { try decoder.decodeRepeatedStringField(value: &_storage._additionalDirs) }()
+        case 11: try { try decoder.decodeSingularStringField(value: &_storage._revision) }()
+        case 12: try { try decoder.decodeSingularStringField(value: &_storage._worktree) }()
+        case 13: try { try decoder.decodeSingularStringField(value: &_storage._provider) }()
+        case 14: try { try decoder.decodeSingularStringField(value: &_storage._permissionMode) }()
+        case 15: try { try decoder.decodeSingularStringField(value: &_storage._prompt) }()
+        case 16: try { try decoder.decodeSingularUInt64Field(value: &_storage._size) }()
+        case 17: try { try decoder.decodeSingularBoolField(value: &_storage._omitted) }()
+        case 18: try { try decoder.decodeSingularStringField(value: &_storage._state) }()
+        case 19: try { try decoder.decodeSingularStringField(value: &_storage._id) }()
+        case 20: try { try decoder.decodeSingularUInt64Field(value: &_storage._draftGeneration) }()
+        case 21: try { try decoder.decodeSingularStringField(value: &_storage._problem) }()
+        default: break
+        }
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    try withExtendedLifetime(_storage) { (_storage: _StorageClass) in
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every if/case branch local when no optimizations
+      // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+      // https://github.com/apple/swift-protobuf/issues/1182
+      try { if let v = _storage._handoffID {
+        try visitor.visitSingularStringField(value: v, fieldNumber: 1)
+      } }()
+      try { if let v = _storage._digest {
+        try visitor.visitSingularStringField(value: v, fieldNumber: 2)
+      } }()
+      try { if let v = _storage._sourceID {
+        try visitor.visitSingularStringField(value: v, fieldNumber: 3)
+      } }()
+      try { if let v = _storage._sourceMachineID {
+        try visitor.visitSingularStringField(value: v, fieldNumber: 4)
+      } }()
+      try { if let v = _storage._sourceSequence {
+        try visitor.visitSingularUInt64Field(value: v, fieldNumber: 5)
+      } }()
+      try { if let v = _storage._lastTurnID {
+        try visitor.visitSingularStringField(value: v, fieldNumber: 6)
+      } }()
+      try { if let v = _storage._snapshot {
+        try visitor.visitSingularBoolField(value: v, fieldNumber: 7)
+      } }()
+      try { if let v = _storage._projectID {
+        try visitor.visitSingularStringField(value: v, fieldNumber: 8)
+      } }()
+      try { if let v = _storage._cwd {
+        try visitor.visitSingularStringField(value: v, fieldNumber: 9)
+      } }()
+      if !_storage._additionalDirs.isEmpty {
+        try visitor.visitRepeatedStringField(value: _storage._additionalDirs, fieldNumber: 10)
+      }
+      try { if let v = _storage._revision {
+        try visitor.visitSingularStringField(value: v, fieldNumber: 11)
+      } }()
+      try { if let v = _storage._worktree {
+        try visitor.visitSingularStringField(value: v, fieldNumber: 12)
+      } }()
+      try { if let v = _storage._provider {
+        try visitor.visitSingularStringField(value: v, fieldNumber: 13)
+      } }()
+      try { if let v = _storage._permissionMode {
+        try visitor.visitSingularStringField(value: v, fieldNumber: 14)
+      } }()
+      try { if let v = _storage._prompt {
+        try visitor.visitSingularStringField(value: v, fieldNumber: 15)
+      } }()
+      try { if let v = _storage._size {
+        try visitor.visitSingularUInt64Field(value: v, fieldNumber: 16)
+      } }()
+      try { if let v = _storage._omitted {
+        try visitor.visitSingularBoolField(value: v, fieldNumber: 17)
+      } }()
+      try { if let v = _storage._state {
+        try visitor.visitSingularStringField(value: v, fieldNumber: 18)
+      } }()
+      try { if let v = _storage._id {
+        try visitor.visitSingularStringField(value: v, fieldNumber: 19)
+      } }()
+      try { if let v = _storage._draftGeneration {
+        try visitor.visitSingularUInt64Field(value: v, fieldNumber: 20)
+      } }()
+      try { if let v = _storage._problem {
+        try visitor.visitSingularStringField(value: v, fieldNumber: 21)
+      } }()
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Shiori_Local_V1_TargetHandoffResponse, rhs: Shiori_Local_V1_TargetHandoffResponse) -> Bool {
+    if lhs._storage !== rhs._storage {
+      let storagesAreEqual: Bool = withExtendedLifetime((lhs._storage, rhs._storage)) { (_args: (_StorageClass, _StorageClass)) in
+        let _storage = _args.0
+        let rhs_storage = _args.1
+        if _storage._handoffID != rhs_storage._handoffID {return false}
+        if _storage._digest != rhs_storage._digest {return false}
+        if _storage._sourceID != rhs_storage._sourceID {return false}
+        if _storage._sourceMachineID != rhs_storage._sourceMachineID {return false}
+        if _storage._sourceSequence != rhs_storage._sourceSequence {return false}
+        if _storage._lastTurnID != rhs_storage._lastTurnID {return false}
+        if _storage._snapshot != rhs_storage._snapshot {return false}
+        if _storage._projectID != rhs_storage._projectID {return false}
+        if _storage._cwd != rhs_storage._cwd {return false}
+        if _storage._additionalDirs != rhs_storage._additionalDirs {return false}
+        if _storage._revision != rhs_storage._revision {return false}
+        if _storage._worktree != rhs_storage._worktree {return false}
+        if _storage._provider != rhs_storage._provider {return false}
+        if _storage._permissionMode != rhs_storage._permissionMode {return false}
+        if _storage._prompt != rhs_storage._prompt {return false}
+        if _storage._size != rhs_storage._size {return false}
+        if _storage._omitted != rhs_storage._omitted {return false}
+        if _storage._state != rhs_storage._state {return false}
+        if _storage._id != rhs_storage._id {return false}
+        if _storage._draftGeneration != rhs_storage._draftGeneration {return false}
+        if _storage._problem != rhs_storage._problem {return false}
+        return true
+      }
+      if !storagesAreEqual {return false}
+    }
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

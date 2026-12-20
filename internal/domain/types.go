@@ -115,6 +115,12 @@ type Turn struct {
 	ApprovalTimes map[int]string `json:"-"`
 }
 
+// PreservesHandoffDraft identifies a turn that ran ahead of the original
+// handoff prompt. This survives replay on a different computer.
+func (t Turn) PreservesHandoffDraft() bool {
+	return len(t.Events) > 0 && t.Events[0]["preservesHandoffDraft"] == true
+}
+
 func IsRunningTool(event Event) bool {
 	return event["type"] == "tool" && (event["status"] == "running" || event["status"] == "in_progress")
 }

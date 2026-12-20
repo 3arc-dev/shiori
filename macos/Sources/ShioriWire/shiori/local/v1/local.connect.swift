@@ -184,6 +184,15 @@ public protocol Shiori_Local_V1_LocalManagementServiceClientInterface: Sendable 
 
     @available(iOS 13, *)
     func `handoffWrites`(request: Shiori_Local_V1_HandoffWritesRequest, headers: Connect.Headers) async -> ResponseMessage<Shiori_Local_V1_HandoffWritesResponse>
+
+    @available(iOS 13, *)
+    func `prepareHandoff`(request: Shiori_Local_V1_PrepareHandoffRequest, headers: Connect.Headers) async -> ResponseMessage<Shiori_Local_V1_PrepareHandoffResponse>
+
+    @available(iOS 13, *)
+    func `listHandoffs`(request: Shiori_Local_V1_ListHandoffsRequest, headers: Connect.Headers) async -> ResponseMessage<Shiori_Local_V1_ListHandoffsResponse>
+
+    @available(iOS 13, *)
+    func `targetHandoff`(request: Shiori_Local_V1_TargetHandoffRequest, headers: Connect.Headers) async -> ResponseMessage<Shiori_Local_V1_TargetHandoffResponse>
 }
 
 /// Concrete implementation of `Shiori_Local_V1_LocalManagementServiceClientInterface`.
@@ -417,5 +426,20 @@ public final class Shiori_Local_V1_LocalManagementServiceClient: Shiori_Local_V1
     @available(iOS 13, *)
     public func `handoffWrites`(request: Shiori_Local_V1_HandoffWritesRequest, headers: Connect.Headers = [:]) async -> ResponseMessage<Shiori_Local_V1_HandoffWritesResponse> {
         return await self.client.unary(path: "/shiori.local.v1.LocalManagementService/HandoffWrites", idempotencyLevel: .unknown, request: request, headers: headers)
+    }
+
+    @available(iOS 13, *)
+    public func `prepareHandoff`(request: Shiori_Local_V1_PrepareHandoffRequest, headers: Connect.Headers = [:]) async -> ResponseMessage<Shiori_Local_V1_PrepareHandoffResponse> {
+        return await self.client.unary(path: "/shiori.local.v1.LocalManagementService/PrepareHandoff", idempotencyLevel: .unknown, request: request, headers: headers)
+    }
+
+    @available(iOS 13, *)
+    public func `listHandoffs`(request: Shiori_Local_V1_ListHandoffsRequest, headers: Connect.Headers = [:]) async -> ResponseMessage<Shiori_Local_V1_ListHandoffsResponse> {
+        return await self.client.unary(path: "/shiori.local.v1.LocalManagementService/ListHandoffs", idempotencyLevel: .unknown, request: request, headers: headers)
+    }
+
+    @available(iOS 13, *)
+    public func `targetHandoff`(request: Shiori_Local_V1_TargetHandoffRequest, headers: Connect.Headers = [:]) async -> ResponseMessage<Shiori_Local_V1_TargetHandoffResponse> {
+        return await self.client.unary(path: "/shiori.local.v1.LocalManagementService/TargetHandoff", idempotencyLevel: .unknown, request: request, headers: headers)
     }
 }

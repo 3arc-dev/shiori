@@ -14,7 +14,7 @@ public struct PendingPairing: Decodable, Identifiable, Sendable {
     public let expiresAt: String
 }
 
-public struct PeerTarget: Decodable, Identifiable, Equatable, Sendable {
+public struct PeerTarget: Decodable, Identifiable, Hashable, Sendable {
     public let name: String
     public let machineId: String
     public let deviceId: String
@@ -49,6 +49,50 @@ public struct PeerCheck: Decodable, Sendable {
         scope = try values.decode(PeerScope.self, forKey: .scope)
         projects = try values.decodeIfPresent([PeerProject].self, forKey: .projects) ?? []
         sessions = try values.decodeIfPresent([PeerSessionSummary].self, forKey: .sessions) ?? []
+    }
+}
+
+public struct SavedHandoff: Decodable, Identifiable, Sendable {
+    public let handoffId: String
+    public let sourceId: String
+    public let createdAt: String
+    public var id: String { handoffId }
+}
+
+public enum PeerHandoffAction: String, Sendable {
+    case check, accept, send
+}
+
+public struct PeerHandoff: Decodable, Sendable {
+    public let handoffId: String
+    public let digest: String
+    public let sourceId: String
+    public let sourceMachineId: String
+    public let sourceSequence: UInt64
+    public let lastTurnId: String
+    public let snapshot: Bool
+    public let projectId: String
+    public let cwd: String
+    public let additionalDirs: [String]?
+    public let revision: String?
+    public let worktree: String
+    public let provider: String
+    public let permissionMode: String
+    public let prompt: String
+    public let size: UInt64
+    public let omitted: Bool
+    public let state: String
+    public let id: String?
+    public let draftGeneration: UInt64?
+    public let problem: String?
+
+    public var nextAction: PeerHandoffAction? {
+        guard problem?.isEmpty != false, !handoffId.isEmpty, !digest.isEmpty, !prompt.isEmpty else { return nil }
+        switch state {
+        case "preview", "missing", "pending": return .accept
+        case "accepted" where id?.isEmpty == false && (draftGeneration ?? 0) > 0: return .send
+        default: return nil
+        }
     }
 }
 

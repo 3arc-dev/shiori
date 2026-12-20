@@ -82,6 +82,7 @@ func (p peerPage) targets(b *gtk.Box) {
 							})
 						})
 					})))
+					item.Append(button("Saved handoffs…", func() { p.savedHandoffs(target) }))
 					item.Append(problem)
 					for _, state := range states {
 						if state.Name == target.Name && state.DeviceID == target.DeviceID && state.MachineID == target.MachineID {

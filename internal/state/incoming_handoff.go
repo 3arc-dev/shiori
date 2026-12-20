@@ -20,6 +20,7 @@ type HandoffPackage struct {
 	HandoffID       string           `json:"handoffId"`
 	TargetMachineID string           `json:"targetMachineId"`
 	ProjectID       string           `json:"projectId"`
+	ProjectDigest   string           `json:"projectDigest"`
 	Provider        string           `json:"provider"`
 	PermissionMode  string           `json:"permissionMode"`
 	Parent          domain.ThreadRef `json:"parent"`
@@ -58,13 +59,14 @@ type HandoffAcceptance struct {
 type incomingHandoff struct {
 	// A queued message can start before the accepted draft. Reserve a
 	// distinct turn ID so that unrelated work can never acknowledge it.
-	TurnID      string             `json:"turnId"`
-	Version     int                `json:"version"`
-	Link        domain.HandoffLink `json:"link"`
-	ProjectID   string             `json:"projectId"`
-	Digest      string             `json:"digest"`
-	DraftDigest string             `json:"draftDigest"`
-	Prepared    *localThread       `json:"prepared,omitempty"`
+	TurnID        string             `json:"turnId"`
+	Version       int                `json:"version"`
+	Link          domain.HandoffLink `json:"link"`
+	ProjectID     string             `json:"projectId"`
+	Digest        string             `json:"digest"`
+	DraftDigest   string             `json:"draftDigest"`
+	ProjectDigest string             `json:"projectDigest"`
+	Prepared      *localThread       `json:"prepared,omitempty"`
 }
 
 func (s *Store) handoffWritePath() string {
@@ -121,6 +123,94 @@ func (tx *Tx) incoming(id string) (incomingHandoff, error) {
 	return r, nil
 }
 
+// HandoffLocation describes exactly the directories selected on the target.
+// A project ID alone can be retained when the user moves a checkout.
+type HandoffLocation struct {
+	Cwd            string   `json:"cwd"`
+	AdditionalDirs []string `json:"additionalDirs,omitempty"`
+}
+
+func (l HandoffLocation) LocationDigest() string {
+	data, _ := json.Marshal(l)
+	return handoffDigest(data)
+}
+
+func resolveHandoffLocation(cwd string, dirs []string) (HandoffLocation, error) {
+	var loc HandoffLocation
+	real, err := filepath.EvalSymlinks(cwd)
+	if err != nil {
+		return loc, ErrRemoteForbidden
+	}
+	if loc.Cwd, err = domain.WorkDir(real); err != nil || loc.Cwd != real {
+		return loc, ErrRemoteForbidden
+	}
+	var paths []string
+	for _, dir := range dirs {
+		resolved, err := filepath.EvalSymlinks(dir)
+		if err != nil {
+			return loc, ErrRemoteForbidden
+		}
+		paths = append(paths, resolved)
+	}
+	loc.AdditionalDirs, err = domain.WorkDirs(paths, real)
+	if err != nil {
+		return loc, ErrRemoteForbidden
+	}
+	return loc, nil
+}
+
+func projectLocation(project domain.Project) (HandoffLocation, error) {
+	var dirs []string
+	if project.AdditionalDirs != nil {
+		dirs = *project.AdditionalDirs
+	}
+	return resolveHandoffLocation(project.Cwd, dirs)
+}
+
+func (tx *Tx) InspectHandoffProject(id, provider, mode, deviceID string) (HandoffLocation, error) {
+	var none HandoffLocation
+	if !domain.ValidProvider(provider) || !(mode == "inherit" || ExplicitRemoteMode(provider, mode)) {
+		return none, domain.Invalid("Invalid provider or permission mode")
+	}
+	project, err := tx.handoffProject(id, deviceID)
+	if err != nil {
+		return none, err
+	}
+	loc, err := projectLocation(project)
+	if err != nil {
+		return none, err
+	}
+	view := domain.Thread{Cwd: loc.Cwd, AdditionalDirs: loc.AdditionalDirs, Provider: provider, PermissionMode: mode}
+	return loc, tx.ValidateRemoteExecution(view, deviceID)
+}
+
+// Check both directories again in the transaction that starts the reviewed
+// draft. A symlink can change without changing the draft generation.
+func (tx *Tx) verifyHandoffLocation(r incomingHandoff, local *localThread) error {
+	// A receipt without a binding still permits reading the private draft,
+	// but cannot confirm a destination or authorize the reviewed send.
+	if r.ProjectDigest == "" {
+		return ErrRemoteForbidden
+	}
+	projects, err := tx.Projects()
+	if err != nil {
+		return err
+	}
+	project, err := ResolveProject(projects, r.ProjectID)
+	if err != nil || project.ID != r.ProjectID {
+		return ErrRemoteForbidden
+	}
+	registered, err := projectLocation(project)
+	if err != nil || registered.LocationDigest() != r.ProjectDigest {
+		return ErrRemoteForbidden
+	}
+	actual, err := resolveHandoffLocation(local.Cwd, local.AdditionalDirs)
+	if err != nil || actual.LocationDigest() != r.ProjectDigest {
+		return ErrRemoteForbidden
+	}
+	return nil
+}
+
 func (tx *Tx) handoffProject(id, deviceID string) (domain.Project, error) {
 	projects, err := tx.Projects()
 	if err != nil {
@@ -160,6 +250,9 @@ func (tx *Tx) acceptance(r incomingHandoff, deviceID string) (HandoffAcceptance,
 		return HandoffAcceptance{}, domain.ErrConflict
 	}
 	if r.Prepared != nil {
+		if err := tx.authorizeHandoffDraft(r, r.Prepared, deviceID); err != nil {
+			return HandoffAcceptance{}, err
+		}
 		return result, nil
 	}
 	if h.handoff == nil {
@@ -191,7 +284,7 @@ func (tx *Tx) acceptance(r incomingHandoff, deviceID string) (HandoffAcceptance,
 			if err != nil || local == nil {
 				return HandoffAcceptance{}, domain.ErrConflict
 			}
-			if err := tx.authorizeHandoffDraft(r.ProjectID, local, deviceID); err != nil {
+			if err := tx.authorizeHandoffDraft(r, local, deviceID); err != nil {
 				return HandoffAcceptance{}, err
 			}
 			result.State = "accepted"
@@ -201,9 +294,12 @@ func (tx *Tx) acceptance(r incomingHandoff, deviceID string) (HandoffAcceptance,
 	return result, nil
 }
 
-func (tx *Tx) authorizeHandoffDraft(projectID string, local *localThread, deviceID string) error {
+func (tx *Tx) authorizeHandoffDraft(r incomingHandoff, local *localThread, deviceID string) error {
+	if err := tx.verifyHandoffLocation(r, local); err != nil {
+		return err
+	}
 	view := domain.Thread{Cwd: local.Cwd, AdditionalDirs: local.AdditionalDirs, Provider: local.Metadata.Provider, PermissionMode: local.PermissionMode}
-	if matched, err := tx.remoteProject(view, deviceID, domain.RemoteExecute); err != nil || matched != projectID {
+	if matched, err := tx.remoteProject(view, deviceID, domain.RemoteExecute); err != nil || matched != r.ProjectID {
 		return ErrRemoteForbidden
 	}
 	return tx.ValidateRemoteExecution(view, deviceID)
@@ -218,7 +314,7 @@ func (tx *Tx) AcceptHandoff(p HandoffPackage, deviceID string, now time.Time) (H
 	}
 	if !CanonicalOwner(p.HandoffID) || p.TargetMachineID != tx.store.machine || !validHandoffParent(p.Parent, tx.store.machine) ||
 		!domain.ValidID(p.LastTurnID) || p.SourceSequence == 0 || !domain.ValidProvider(p.Provider) ||
-		!domain.ValidModeForProvider(p.Provider, p.PermissionMode) || strings.TrimSpace(p.Context) == "" || strings.TrimSpace(p.NextInstruction) == "" {
+		!(p.PermissionMode == "inherit" || ExplicitRemoteMode(p.Provider, p.PermissionMode)) || strings.TrimSpace(p.Context) == "" || strings.TrimSpace(p.NextInstruction) == "" {
 		return none, domain.Invalid("Invalid handoff package")
 	}
 	project, err := tx.handoffProject(p.ProjectID, deviceID)
@@ -249,7 +345,7 @@ func (tx *Tx) AcceptHandoff(p HandoffPackage, deviceID string, now time.Time) (H
 			return none, err
 		}
 	}
-	if err := tx.authorizeHandoffDraft(p.ProjectID, r.Prepared, deviceID); err != nil {
+	if err := tx.authorizeHandoffDraft(r, r.Prepared, deviceID); err != nil {
 		return none, err
 	}
 	if err := tx.reserveHandoff(r, fresh); err != nil {
@@ -271,26 +367,19 @@ func (tx *Tx) prepareHandoff(p HandoffPackage, project domain.Project, now time.
 	if err != nil {
 		return r, err
 	}
-	cwd, err := domain.WorkDir(project.Cwd)
-	if err != nil {
-		return r, err
-	}
-	var dirs []string
-	if project.AdditionalDirs != nil {
-		dirs, err = domain.WorkDirs(*project.AdditionalDirs, cwd)
-		if err != nil {
-			return r, err
-		}
+	loc, err := projectLocation(project)
+	if err != nil || loc.LocationDigest() != p.ProjectDigest {
+		return r, fmt.Errorf("%w: Project directories changed. Preview a new handoff", ErrRemoteForbidden)
 	}
 	at := domain.Timestamp(now)
 	local := &localThread{Metadata: metadata{Title: "Handoff", Provider: p.Provider, CreatedAt: at, RepoKey: project.RepoKey},
-		Cwd: cwd, AdditionalDirs: dirs, PermissionMode: p.PermissionMode, UpdatedAt: at, Generation: 1,
+		Cwd: loc.Cwd, AdditionalDirs: loc.AdditionalDirs, PermissionMode: p.PermissionMode, UpdatedAt: at, Generation: 1,
 		Draft: &domain.Draft{Provider: p.Provider, Prompt: p.Prompt()}}
 	data, err := marshalLine(local)
 	if err != nil {
 		return r, err
 	}
-	return incomingHandoff{TurnID: turnID, Version: handoffVersion, ProjectID: p.ProjectID, Digest: p.Digest(), DraftDigest: handoffDigest(data), Prepared: local,
+	return incomingHandoff{TurnID: turnID, Version: handoffVersion, ProjectID: p.ProjectID, ProjectDigest: p.ProjectDigest, Digest: p.Digest(), DraftDigest: handoffDigest(data), Prepared: local,
 		Link: domain.HandoffLink{HandoffID: p.HandoffID, Parent: p.Parent, Child: domain.ThreadRef{MachineID: tx.store.machine, ThreadID: id}}}, nil
 }
 

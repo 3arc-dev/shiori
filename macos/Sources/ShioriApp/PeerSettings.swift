@@ -49,6 +49,8 @@ struct PeerSettings: View {
     let daemonConnected: Bool
     @Binding var phone: PhoneSettingsDraft
     @Bindable var connections: PeerConnections
+    let sources: [ThreadItem]
+    let selectedSource: ThreadRef?
 
     var body: some View {
         if !daemonConnected {
@@ -61,10 +63,11 @@ struct PeerSettings: View {
         }
         switch tab {
         case .receive:
-            ReceiveSettings(language: language)
+            ReceiveSettings(language: language, connections: connections)
         case .targets:
             TargetSettings(language: language, work: connections.work, targets: $connections.targets,
-                           current: $connections.current, pairing: $connections.pairing)
+                           current: $connections.current, pairing: $connections.pairing,
+                           sources: sources, selectedSource: selectedSource)
         case .access, .phone:
             PeerPreferences(language: language, notifications: tab == .phone, phone: $phone,
                             work: tab == .phone ? connections.notifications : connections.projects)
@@ -405,6 +408,7 @@ private struct PeerPreferences: View {
 
 private struct ReceiveSettings: View {
     let language: UILanguage
+    let connections: PeerConnections
     @Environment(\.scenePhase) private var phase
     @State private var work = PeerWork()
     @State private var devices: [RemoteDevice] = []
@@ -436,6 +440,27 @@ private struct ReceiveSettings: View {
             }
             .disabled(work.busy)
             pairingSection
+            Section {
+                if let enabled = connections.writes {
+                    LabeledContent(UIString.peerWrites.text(language),
+                                   value: (enabled ? UIString.peerReady : .peerOff).text(language))
+                    let title = (enabled ? UIString.peerDisableWrites : .peerEnableWrites).text(language)
+                    Button(title) {
+                        work.confirm(title, UIString.peerWriterNote.text(language)) {
+                            connections.refreshWrites(enable: !enabled)
+                        }
+                    }
+                } else if let error = connections.writerError {
+                    Text(verbatim: error).foregroundStyle(.red)
+                    Button(UIString.reload.text(language)) { connections.refreshWrites() }
+                } else {
+                    ProgressView().controlSize(.small)
+                }
+            } footer: {
+                Text(UIString.peerWriterNote.text(language))
+            }
+            .disabled(work.busy || connections.writing)
+            .onAppear { connections.refreshWrites() }
             Section {
                 if devices.isEmpty { Text(UIString.noPairedDevices.text(language)).foregroundStyle(.secondary) }
                 ForEach(devices) { device in
@@ -658,10 +683,10 @@ private extension ProviderKind {
     }
 }
 
-private enum TargetPage { case run, sessions, sync }
+enum TargetPage { case run, sessions, handoff, sync }
 
 // Replace the entire selection, including drafts and outstanding approvals, on a device change.
-private struct TargetSelection {
+struct TargetSelection {
     var target: PeerTarget?
     var page = TargetPage.run
     var check: PeerCheck?
@@ -674,6 +699,37 @@ private struct TargetSelection {
     var session: PeerSession?
     var problem: String?
     var unknown = false
+    var source: ThreadRef?
+    var snapshot = false
+    var turns = 3
+    var instruction = ""
+    var saved: [SavedHandoff]?
+    var review: PeerHandoff?
+    // Keep only the receipt ID across target switches, never the draft text.
+    private var unresolved: [PeerTarget: String] = [:]
+    var checkRequired: String? {
+        get { target.flatMap { unresolved[$0] } }
+        set { if let target { unresolved[target] = newValue } }
+    }
+
+    mutating func select(_ next: PeerTarget?) {
+        let pending = unresolved
+        self = TargetSelection()
+        target = next
+        unresolved = pending
+    }
+
+    mutating func recordHandoff(_ receipt: PeerHandoff) {
+        review = receipt
+        checkRequired = receipt.state == "unknown" ? receipt.handoffId : nil
+    }
+
+    mutating func openChild(_ child: String) {
+        if sessionID != child { problem = nil }
+        sessionID = child
+        session = nil
+        page = .sessions
+    }
 }
 
 // The app owns the selection and acknowledgement, even when Settings closes.
@@ -686,6 +742,25 @@ final class PeerConnections {
     fileprivate var targets: [PeerTarget] = []
     fileprivate var current = TargetSelection()
     fileprivate var pairing = false
+    fileprivate var writes: Bool?
+    fileprivate var writerError: String?
+    fileprivate var writing = false
+
+    // A second visit must not read stale status while a change is pending.
+    fileprivate func refreshWrites(enable: Bool? = nil) {
+        guard !writing else { return }
+        writes = nil
+        writerError = nil
+        writing = true
+        Task {
+            defer { writing = false }
+            do {
+                writes = try await withPeerClient { try await $0.handoffWrites(enable: enable) }
+            } catch {
+                writerError = error.localizedDescription
+            }
+        }
+    }
 }
 
 private struct TargetSettings: View {
@@ -694,6 +769,8 @@ private struct TargetSettings: View {
     @Binding var targets: [PeerTarget]
     @Binding var current: TargetSelection
     @Binding var pairing: Bool
+    let sources: [ThreadItem]
+    let selectedSource: ThreadRef?
     @State private var alias = ""
     @State private var uri = ""
     @State private var deviceName = ProcessInfo.processInfo.hostName
@@ -731,6 +808,7 @@ private struct TargetSettings: View {
                 Picker(UIString.computers.text(language), selection: $current.page) {
                     Text(UIString.peerRuns.text(language)).tag(TargetPage.run)
                     Text(UIString.peerSessionList.text(language)).tag(TargetPage.sessions)
+                    Text(UIString.peerHandoff.text(language)).tag(TargetPage.handoff)
                     Text(UIString.peerSyncTab.text(language)).tag(TargetPage.sync)
                 }
                 .pickerStyle(.segmented)
@@ -744,6 +822,8 @@ private struct TargetSettings: View {
                     runSection(target)
                 case .sessions:
                     sessionSection(target)
+                case .handoff:
+                    handoffSection(target)
                 case .sync:
                     syncSection(target)
                 }
@@ -812,7 +892,7 @@ private struct TargetSettings: View {
             work.awaitingReceipt = false
             pairing = false
             alias = ""
-            current = TargetSelection(target: target)
+            current.select(target)
             try await refresh()
         }
     }
@@ -833,7 +913,7 @@ private struct TargetSettings: View {
                                  destructive: true) {
                         work.start {
                             try await withPeerClient { try await $0.removeTarget(target) }
-                            current = TargetSelection()
+                            current.select(nil)
                             targets.removeAll { $0 == target }
                             try await refresh()
                         }
@@ -852,7 +932,7 @@ private struct TargetSettings: View {
         guard !work.busy, current.target != target else { return }
         uri = ""
         alias = ""
-        current = TargetSelection(target: target)
+        current.select(target)
         reload()
     }
 
@@ -874,7 +954,7 @@ private struct TargetSettings: View {
         }
         guard let target = current.target else { return }
         guard targets.contains(target) else {
-            current = TargetSelection()
+            current.select(nil)
             throw APIError.invalidResponse(UIString.peerMismatch.text(language))
         }
         do {
@@ -905,6 +985,35 @@ private struct TargetSettings: View {
     }
 
     @ViewBuilder
+    private func projectControls(_ check: PeerCheck) -> some View {
+        Picker(UIString.peerProject.text(language), selection: $current.projectID) {
+            Text(UIString.peerSelect.text(language)).tag("")
+            ForEach(check.projects) { project in
+                Text(verbatim: "\(project.name) · \(project.cwd)").tag(project.id)
+            }
+        }
+        Picker(UIString.provider.text(language), selection: Binding(
+            get: { current.provider },
+            set: { provider in
+                current.provider = provider
+                current.mode = provider.peerModes[0]
+            }
+        )) {
+            ForEach(ProviderKind.allCases) { provider in
+                Text(verbatim: provider.displayName).tag(provider)
+            }
+        }
+        Picker(UIString.permissionMode.text(language), selection: $current.mode) {
+            ForEach(current.provider.peerModes) { mode in
+                Text(mode.localizedSettingsLabel(for: current.provider, language: language)).tag(mode)
+            }
+        }
+        if current.mode == .inherit {
+            Text(UIString.peerRunInherit.text(language)).foregroundStyle(.secondary)
+        }
+    }
+
+    @ViewBuilder
     private func runSection(_ target: PeerTarget) -> some View {
         if let check = current.check {
             if !check.scope.canRun {
@@ -913,31 +1022,7 @@ private struct TargetSettings: View {
                 Text(UIString.peerNoProjects.text(language))
             } else {
                 Section {
-                    Picker(UIString.peerProject.text(language), selection: $current.projectID) {
-                        Text(UIString.peerSelect.text(language)).tag("")
-                        ForEach(check.projects) { project in
-                            Text(verbatim: "\(project.name) · \(project.cwd)").tag(project.id)
-                        }
-                    }
-                    Picker(UIString.provider.text(language), selection: Binding(
-                        get: { current.provider },
-                        set: { provider in
-                            current.provider = provider
-                            current.mode = provider.peerModes[0]
-                        }
-                    )) {
-                        ForEach(ProviderKind.allCases) { provider in
-                            Text(verbatim: provider.displayName).tag(provider)
-                        }
-                    }
-                    Picker(UIString.permissionMode.text(language), selection: $current.mode) {
-                        ForEach(current.provider.peerModes) { mode in
-                            Text(mode.localizedSettingsLabel(for: current.provider, language: language)).tag(mode)
-                        }
-                    }
-                    if current.mode == .inherit {
-                        Text(UIString.peerRunInherit.text(language)).foregroundStyle(.secondary)
-                    }
+                    projectControls(check)
                     TextField(UIString.message.text(language), text: $current.prompt, axis: .vertical)
                         .lineLimit(3...10)
                         .textFieldStyle(.roundedBorder)
@@ -1193,5 +1278,201 @@ private struct TargetSettings: View {
                 throw error
             }
         }
+    }
+}
+
+private extension TargetSettings {
+    @ViewBuilder
+    func handoffSection(_ target: PeerTarget) -> some View {
+        if let value = current.review {
+            reviewHandoff(target, value)
+        } else if let id = current.checkRequired {
+            Section {
+                Text(verbatim: id).textSelection(.enabled)
+                Text(UIString.peerHandoffRecovery.text(language)).foregroundStyle(.orange)
+                Button(UIString.peerCheckHandoff.text(language)) { checkHandoff(target, id: id) }
+            }
+            .disabled(work.busy)
+        } else {
+            if let check = current.check {
+                if !check.scope.canRun {
+                    Text(UIString.peerReadOnlyInfo.text(language))
+                } else if check.projects.isEmpty {
+                    Text(UIString.peerNoProjects.text(language))
+                } else {
+                    handoffForm(target, check: check)
+                }
+            }
+            Section {
+                Button(UIString.peerLoadHandoffs.text(language)) {
+                    work.start {
+                        current.saved = try await withPeerClient(timeout: .seconds(120)) {
+                            try await $0.savedHandoffs(target)
+                        }
+                    }
+                }
+                if let saved = current.saved {
+                    if saved.isEmpty { Text(UIString.peerEmptyHandoffs.text(language)) }
+                    ForEach(saved) { item in
+                        HStack {
+                            VStack(alignment: .leading) {
+                                Text(timestamp(item.createdAt, language))
+                                Text(verbatim: item.sourceId + "\n" + item.handoffId)
+                                    .font(.caption).textSelection(.enabled)
+                            }
+                            Spacer()
+                            Button(UIString.peerCheckHandoff.text(language)) { checkHandoff(target, id: item.handoffId) }
+                        }
+                    }
+                }
+            } header: {
+                Text(UIString.peerSavedHandoffs.text(language))
+            }
+            .disabled(work.busy)
+        }
+    }
+
+    func handoffForm(_ target: PeerTarget, check: PeerCheck) -> some View {
+        let eligible = sources.filter {
+            $0.ref != nil && $0.ref?.machineId != target.machineId &&
+            $0.rewindTurnId == nil && $0.effectiveQueuedCount == 0 &&
+            ($0.status == .idle || $0.status == .stopped) && ($0.finishedTurnCount ?? 0) > 0
+        }
+        let source = eligible.first { $0.ref == current.source }
+        return Section {
+            Picker(UIString.peerSource.text(language), selection: Binding(
+                get: { source?.ref },
+                set: { current.source = $0; current.snapshot = false }
+            )) {
+                Text(UIString.peerSelect.text(language)).tag(ThreadRef?.none)
+                ForEach(eligible, id: \.ref) { item in
+                    Text(verbatim: "\(item.title) · #:\(item.shortId ?? item.id)").tag(item.ref)
+                }
+            }
+            if let source, let ref = source.ref {
+                Text(verbatim: "\(ref.machineId)\n\(ref.threadId)").font(.caption).textSelection(.enabled)
+                if source.readOnly {
+                    Toggle(UIString.peerSnapshot.text(language), isOn: $current.snapshot)
+                }
+            }
+            Stepper("\(UIString.peerRecent.text(language)) · \(current.turns)", value: $current.turns, in: 1...3)
+            projectControls(check)
+            TextField(UIString.peerNext.text(language), text: $current.instruction, axis: .vertical)
+                .lineLimit(3...10).textFieldStyle(.roundedBorder)
+            Button(UIString.peerReviewHandoff.text(language)) {
+                guard let source, let ref = source.ref, !source.readOnly || current.snapshot else { return }
+                let draft = current
+                work.start(awaitReceipt: true) {
+                    let result = try await withPeerClient(timeout: .seconds(120)) {
+                        try await $0.prepareHandoff(target, source: ref, snapshot: source.readOnly, turns: draft.turns,
+                                                    projectID: draft.projectID, provider: draft.provider,
+                                                    permissionMode: draft.mode, instruction: draft.instruction)
+                    }
+                    guard result.sourceId == ref.threadId, result.sourceMachineId == ref.machineId,
+                          result.projectId == draft.projectID, result.provider == draft.provider.rawValue,
+                          result.permissionMode == draft.mode.rawValue, result.state == "preview" else {
+                        throw APIError.invalidResponse(UIString.peerMismatch.text(language))
+                    }
+                    current.recordHandoff(result)
+                    current.saved = nil
+                }
+            }
+            .buttonStyle(.borderedProminent)
+            .disabled(source == nil || (source?.readOnly == true && !current.snapshot) || current.projectID.isEmpty ||
+                      current.instruction.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        } header: {
+            Text(UIString.peerHandoff.text(language))
+        } footer: {
+            Text(UIString.peerHandoffHint.text(language))
+        }
+        .disabled(work.busy)
+        .onAppear {
+            if current.source == nil, eligible.contains(where: { $0.ref == selectedSource }) {
+                current.source = selectedSource
+            }
+        }
+    }
+
+    func checkHandoff(_ target: PeerTarget, id: String) {
+        work.start(awaitReceipt: true) {
+            current.review = nil
+            current.checkRequired = id
+            let result = try await withPeerClient(timeout: .seconds(120)) {
+                try await $0.targetHandoff(target, id: id, action: .check)
+            }
+            current.recordHandoff(result)
+        }
+    }
+
+    func reviewHandoff(_ target: PeerTarget, _ v: PeerHandoff) -> some View {
+        let destination = """
+        \(target.name) · \(target.machineId)
+        \(v.projectId) · \(v.provider) · \(v.permissionMode)
+        \(([v.cwd] + (v.additionalDirs ?? [])).joined(separator: "\n"))
+        Git · \(v.revision ?? "—") · \(v.worktree)
+        """
+        let state: UIString = switch v.state {
+        case "preview": .peerPreviewStatus
+        case "missing": .peerMissingStatus
+        case "pending": .peerPendingStatus
+        case "accepted": .peerAcceptedStatus
+        case "changed": .peerChangedStatus
+        case "sent": .peerSentStatus
+        case "deleted": .peerDeletedStatus
+        default: .peerHandoffRecovery
+        }
+        return Section {
+            Text(state.text(language)).font(.headline)
+            if let problem = v.problem {
+                Text(verbatim: problem).foregroundStyle(.red).textSelection(.enabled)
+            }
+            Text(verbatim: "\(UIString.peerSource.text(language)) · \(v.sourceMachineId)\n\(v.sourceId) · #\(v.sourceSequence)\n\(v.lastTurnId)")
+                .textSelection(.enabled).font(.caption)
+            if v.snapshot { Text(UIString.peerSnapshot.text(language)).foregroundStyle(.orange) }
+            Text(verbatim: destination).textSelection(.enabled)
+            Text(verbatim: "\(v.handoffId) · \(v.size) B\nSHA-256 · \(v.digest)")
+                .textSelection(.enabled).font(.caption)
+            if v.omitted { Text(UIString.peerOmitted.text(language)).foregroundStyle(.secondary) }
+            ScrollView {
+                Text(verbatim: v.prompt).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .frame(height: 220)
+            .privacySensitive()
+            Text(UIString.peerHandoffWarning.text(language)).foregroundStyle(.secondary)
+            if let child = v.id {
+                Text(verbatim: "\(UIString.peerChild.text(language)) · \(child)").textSelection(.enabled)
+                if v.state != "deleted" {
+                    Button(UIString.contentOpenSession.text(language)) {
+                        current.openChild(child)
+                        work.start { try await fetchSession(target, id: child) }
+                    }
+                }
+            }
+            if let action = v.nextAction {
+                let title = (action == .send ? UIString.peerSendHandoff : .peerAcceptHandoff).text(language)
+                Button(title) {
+                    let detail = "\(destination)\n\(v.id ?? v.handoffId)\n\n\(UIString.peerHandoffWarning.text(language))\n\n\(v.prompt)"
+                    work.confirm(title, detail) {
+                        guard current.target == target, current.review?.handoffId == v.handoffId else { return }
+                        work.start(awaitReceipt: true) {
+                            current.review = nil
+                            current.checkRequired = v.handoffId
+                            let result = try await withPeerClient(timeout: .seconds(120)) {
+                                try await $0.targetHandoff(target, id: v.handoffId, action: action, reviewed: v)
+                            }
+                            current.recordHandoff(result)
+                        }
+                    }
+                }
+                .buttonStyle(.borderedProminent)
+            }
+            Button(UIString.peerCheckHandoff.text(language)) { checkHandoff(target, id: v.handoffId) }
+            if current.checkRequired == nil {
+                Button(UIString.peerNewPreview.text(language)) { current.review = nil }
+            }
+        } header: {
+            Text(UIString.peerReviewHandoff.text(language))
+        }
+        .disabled(work.busy)
     }
 }

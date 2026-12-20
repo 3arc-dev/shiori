@@ -30,6 +30,7 @@ func (w *window) peerSettings(win *gtk.Window, b *gtk.Box, phone bool) func() {
 	}
 	if !phone {
 		p.targets(b)
+		p.handoffWrites(b)
 		b.Append(gtk.NewSeparator(gtk.OrientationHorizontal))
 	}
 	p.receive(b, phone)

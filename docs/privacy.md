@@ -23,6 +23,7 @@ Approval requests and tool events can contain sensitive text supplied by the pro
 | Feature | Destination and data |
 | --- | --- |
 | Agent execution | The selected CLI may send prompts, attachments, or files it accesses to its provider. Shiori does not operate a relay for this traffic. |
+| Computer handoff | Preview stores the reviewed text and project details under `local/handoffs/outgoing/`. Acceptance copies the text into a private draft on the target. The parent and child IDs become part of shared history at acceptance. On send, the target provider receives the prompt and the prompt enters normal session history. Review the text before transferring it. |
 | Provider handoff | The receiving agent gets recent conversation context and any handoff summary in its initial prompt. The full transcript file is stored locally and is available to the agent according to its permissions. |
 | Quota and model updates | Shiori queries supported CLIs and local data sources. OpenCode Go quota checks contact OpenCode using the selected API key. [Provider configuration](configuration.md#quota-display) |
 | Completion webhooks | An opted-in CLI run sends status, IDs, model and provider, and may include project, host, working directory, reply text (up to 4,096 UTF-8 bytes), GitHub pull request URLs from the full reply, error details, or approval request titles, commands and options, to the configured receiver. The token is sent in the authorization header. [Webhook setup](configuration.md#completion-webhooks) |

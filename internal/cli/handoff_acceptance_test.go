@@ -64,7 +64,9 @@ func TestHandoffAcceptanceHTTPS(t *testing.T) {
 	const writes = "remote.handoffWrites"
 	handoffID, err := domain.NewID()
 	must(err)
-	p := state.HandoffPackage{
+	var inspected struct{ ProjectDigest string }
+	must(client.RPC(ctx, "threads.inspectHandoffProject", map[string]string{"projectId": project.ID, "provider": "codex", "permissionMode": "inherit"}, &inspected))
+	p := state.HandoffPackage{ProjectDigest: inspected.ProjectDigest,
 		HandoffID: handoffID, TargetMachineID: to.MachineID(), ProjectID: project.ID,
 		Provider: "codex", PermissionMode: "inherit",
 		Parent:         domain.ThreadRef{MachineID: from.MachineID(), ThreadID: parentID},

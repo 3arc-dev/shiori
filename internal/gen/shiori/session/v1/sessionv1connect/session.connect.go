@@ -90,6 +90,9 @@ const (
 	// SessionServiceGetHandoffAcceptanceProcedure is the procedure name of the SessionService's
 	// GetHandoffAcceptance RPC.
 	SessionServiceGetHandoffAcceptanceProcedure = "/shiori.session.v1.SessionService/GetHandoffAcceptance"
+	// SessionServiceInspectHandoffProjectProcedure is the procedure name of the SessionService's
+	// InspectHandoffProject RPC.
+	SessionServiceInspectHandoffProjectProcedure = "/shiori.session.v1.SessionService/InspectHandoffProject"
 )
 
 var (
@@ -289,6 +292,13 @@ var (
 			Procedure:  SessionServiceGetHandoffAcceptanceProcedure,
 		}
 	})
+	sessionServiceInspectHandoffProjectSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_shiori_session_v1_session_proto.Services().ByName("SessionService").Methods().ByName("InspectHandoffProject"),
+			Procedure:  SessionServiceInspectHandoffProjectProcedure,
+		}
+	})
 )
 
 // SessionServiceClient is a client for the shiori.session.v1.SessionService service.
@@ -321,6 +331,7 @@ type SessionServiceClient interface {
 	Delete(context.Context, *v1.DeleteRequest) (*v1.DeleteResponse, error)
 	AcceptHandoff(context.Context, *v1.AcceptHandoffRequest) (*v1.AcceptHandoffResponse, error)
 	GetHandoffAcceptance(context.Context, *v1.GetHandoffAcceptanceRequest) (*v1.GetHandoffAcceptanceResponse, error)
+	InspectHandoffProject(context.Context, *v1.InspectHandoffProjectRequest) (*v1.InspectHandoffProjectResponse, error)
 }
 
 // NewSessionServiceClient constructs a client for the shiori.session.v1.SessionService service.
@@ -359,6 +370,7 @@ type SessionServiceHandler interface {
 	Delete(context.Context, *v1.DeleteRequest) (*v1.DeleteResponse, error)
 	AcceptHandoff(context.Context, *v1.AcceptHandoffRequest) (*v1.AcceptHandoffResponse, error)
 	GetHandoffAcceptance(context.Context, *v1.GetHandoffAcceptanceRequest) (*v1.GetHandoffAcceptanceResponse, error)
+	InspectHandoffProject(context.Context, *v1.InspectHandoffProjectRequest) (*v1.InspectHandoffProjectResponse, error)
 }
 
 // RegisterSessionServiceHandler registers svc as the shiori.session.v1.SessionService
@@ -394,6 +406,7 @@ func RegisterSessionServiceHandler(server *connect.Server, svc SessionServiceHan
 		connect.Method{Spec: sessionServiceDeleteSpec(), Handler: adapter.delete},
 		connect.Method{Spec: sessionServiceAcceptHandoffSpec(), Handler: adapter.acceptHandoff},
 		connect.Method{Spec: sessionServiceGetHandoffAcceptanceSpec(), Handler: adapter.getHandoffAcceptance},
+		connect.Method{Spec: sessionServiceInspectHandoffProjectSpec(), Handler: adapter.inspectHandoffProject},
 	)
 }
 
@@ -510,6 +523,10 @@ func (UnimplementedSessionServiceHandler) AcceptHandoff(context.Context, *v1.Acc
 
 func (UnimplementedSessionServiceHandler) GetHandoffAcceptance(context.Context, *v1.GetHandoffAcceptanceRequest) (*v1.GetHandoffAcceptanceResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, "shiori.session.v1.SessionService.GetHandoffAcceptance is not implemented")
+}
+
+func (UnimplementedSessionServiceHandler) InspectHandoffProject(context.Context, *v1.InspectHandoffProjectRequest) (*v1.InspectHandoffProjectResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "shiori.session.v1.SessionService.InspectHandoffProject is not implemented")
 }
 
 type sessionServiceClient struct {
@@ -735,6 +752,14 @@ func (c *sessionServiceClient) AcceptHandoff(ctx context.Context, req *v1.Accept
 func (c *sessionServiceClient) GetHandoffAcceptance(ctx context.Context, req *v1.GetHandoffAcceptanceRequest) (*v1.GetHandoffAcceptanceResponse, error) {
 	var res v1.GetHandoffAcceptanceResponse
 	if err := c.client.CallUnary(ctx, sessionServiceGetHandoffAcceptanceSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *sessionServiceClient) InspectHandoffProject(ctx context.Context, req *v1.InspectHandoffProjectRequest) (*v1.InspectHandoffProjectResponse, error) {
+	var res v1.InspectHandoffProjectResponse
+	if err := c.client.CallUnary(ctx, sessionServiceInspectHandoffProjectSpec(), req, &res); err != nil {
 		return nil, err
 	}
 	return &res, nil
@@ -1072,6 +1097,18 @@ func (h sessionServiceHandler) getHandoffAcceptance(ctx context.Context, _ conne
 		return err
 	}
 	res, err := h.svc.GetHandoffAcceptance(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h sessionServiceHandler) inspectHandoffProject(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.InspectHandoffProjectRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.InspectHandoffProject(ctx, &req)
 	if err != nil {
 		return err
 	}

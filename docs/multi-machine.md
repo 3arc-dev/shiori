@@ -20,13 +20,13 @@ Each machine owns its sessions and append-only history. The existing code and wi
 
 ## Current behavior
 
-The Go store already has a foundation for shared history. Each installation generates a random machine ID in `local/machine.json`. It publishes immutable, numbered JSON batches under `history/<machine-id>/`, serialized by a local lock and committed atomically. The reader replays each machine's sequence and validates the schema and state transitions. A session belongs to its creating machine; other machines can read it but cannot mutate it. Gaps, conflicting files, invalid batches, and unsupported versions stop replay of the affected sequence; damaged local history also prevents local writes. Timestamps affect display order, not replay order. `shiori doctor` reports replay positions, history findings and missing or ambiguous local project mappings without changing history. A conflict in the local namespace or a batch claiming the local ID in another namespace warns of a possible duplicate identity; indistinguishable valid batches from two writers sharing an ID cannot be detected by this format. Drafts, project registrations, paths, provider session IDs, run records, and handoff records are local. See [storage and sync design](go-rewrite-design.md#3-state-and-sync) and [privacy](privacy.md#local-state).
+The Go store already has a foundation for shared history. Each installation generates a random machine ID in `local/machine.json`. It publishes immutable, numbered JSON batches under `history/<machine-id>/`, serialized by a local lock and committed atomically. The reader replays each machine's sequence and validates the schema and state transitions. A session belongs to its creating machine; other machines can read it but cannot mutate it. Gaps, conflicting files, invalid batches, and unsupported versions stop replay of the affected sequence; damaged local history also prevents local writes. Timestamps affect display order, not replay order. `shiori doctor` reports replay positions, history findings and missing or ambiguous local project mappings without changing history. A conflict in the local namespace or a batch claiming the local ID in another namespace warns of a possible duplicate identity; indistinguishable valid batches from two writers sharing an ID cannot be detected by this format. Drafts, project registrations, paths, provider session IDs, run records, and private handoff records are local. Shared parent–child links travel in child-owned history. See [storage and sync design](go-rewrite-design.md#3-state-and-sync) and [privacy](privacy.md#local-state).
 
 The resident daemon owns its UI runs, approvals, and provider processes. Local clients use separate same-UID Unix sockets for reads (plus two notifications) and UI methods, or an inherited UI socketpair. The opt-in HTTPS gateway uses ConnectRPC and binary Protobuf with TLS 1.3, a pinned Shiori CA, paired device bearer tokens, a remote method allowlist, and a Tailscale-bound address. Pairing starts only from a local management action, shows a short-lived single-use code together with the CA's SPKI SHA-256 fingerprint as a QR code or URI, limits failed attempts, stores only token hashes, and supports listing and revoking devices with an audit log. A five-minute code starts a pending request. The receiver explicitly approves a scope before issuing a device token. The target validates a registered project's real paths and permission mode at send time. The iPhone client, CLI and desktop apps use this gateway. [Computers](cli.md#connect-two-computers) and the CLI share registrations. Desktop apps send device IDs with selected targets to avoid applying stale actions to a new pairing under the same name. See [CLI remote targets](cli.md#remote-targets), [remote access](ios-remote-design.md), and [iPhone setup](iphone.md). Devices paired before receiver-side approval must pair again. Cross-OS deployment and physical verification remain for Phase 2.
 
 The Mac and Linux desktop apps can fork from a completed reply and rewind to a prompt. A fork inherits replies from the same owner. A rewind is reversible locally until send. The first running event of the new turn records the fork point or rewind target. Replay can need earlier turns even when the current conversation hides them. Replicate the original batches, including model approval decisions and superseded turns. The filtered output of `shiori show` and mobile projections cannot reconstruct them.
 
-Current `shiori handoff` creates a new session on the initiating machine, optionally asks the source provider for a memo, and supplies recent context and a local transcript reference to the new session. Its records and transcripts are local, and it starts the receiving session immediately. It is not a cross-machine handoff ([CLI reference](cli.md#handoff)).
+Current `shiori handoff` creates a new session on the initiating machine, optionally asks the source provider for a memo, and supplies recent context and a local transcript reference to the new session. Its records and transcripts are local, and it starts the receiving session immediately. For a [cross-machine handoff](cli.md#continue-on-another-computer), the desktop apps and CLI offer separate preview, acceptance and send actions.
 
 ## Transport: ConnectRPC
 
@@ -92,7 +92,8 @@ The table covers the UI, named socket and HTTPS registries in `internal/cli/serv
 | `targets.run`, `targets.session`, `targets.answer` | LocalManagementService/RunOnTarget, GetTargetSession, AnswerTargetPermission | D; L. The receiver enforces the remote scope independently. |
 | `sync.status`, `sync.set`, `sync.pull` | LocalManagementService/ListSyncStatus, SetHistorySync, PullHistory | D; L |
 | `remote.handoffWrites` | LocalManagementService/HandoffWrites | D; L, disabled by default |
-| `threads.acceptHandoff`, `threads.getHandoffAcceptance` | SessionService/AcceptHandoff, GetHandoffAcceptance | H; Execute, registered and allowed project |
+| `targets.prepareHandoff`, `targets.listHandoffs`, `targets.handoff` | LocalManagementService/PrepareHandoff, ListHandoffs, TargetHandoff | D; L |
+| `threads.inspectHandoffProject`, `threads.acceptHandoff`, `threads.getHandoffAcceptance` | SessionService/InspectHandoffProject, AcceptHandoff, GetHandoffAcceptance | H; Execute, registered and allowed project |
 | Manifest and immutable batch download | HistorySyncService/ListManifest, GetBatch | H; Read-only |
 | `threads.getMobile`, `threads.getMobileTurns` | SessionService/GetMobileThread, GetMobileTurns | H; Read-only |
 | `threads.previewFile` | FileService/PreviewFile | U, H; Execute |
@@ -208,10 +209,10 @@ The interceptor enforces the following mapping for every remote RPC; unlisted me
 | --- | --- |
 | HistorySyncService manifest and batch stream; `/health`; status, judge status, provider, model, project and mobile session reads and session lists; ObservationService change stream | Read-only |
 | FileService preview; session draft, send, enqueue, stop and archive | Execute, only for allowlisted projects |
-| SessionService AcceptHandoff and GetHandoffAcceptance | Execute, only for the allowlisted target project |
+| SessionService InspectHandoffProject, AcceptHandoff and GetHandoffAcceptance | Execute, only for the allowlisted target project |
 | SessionService AnswerPermission | Full, only for allowlisted projects |
 | Unregister the calling device | Any paired device, only itself |
-| Initiate handoff on the source; session deletion | Local-only SessionService methods; unavailable over HTTPS |
+| Initiate handoff on the source; session deletion | Local-only SessionService and LocalManagementService methods |
 | Pairing approval, scope and device administration, project registration, allowlist and permission changes | Local-only management service; unavailable over HTTPS |
 
 The project allowlist gates remote session mutations, handoff queries and file preview. Read-only history and session projections cover all owners, including sessions outside that list. The existing `remoteAllowInherit` flag only permits inherited provider permissions. The independent `remoteAllowExecution` opt-in starts empty. Neither project registration nor the inherit flag grants that opt-in.
@@ -247,6 +248,12 @@ Match a link using both the owner and session ID. Show an unresolved reference u
 A handoff batch contains exactly two changes in order, `create` and `handoff`. The latter contains only `kind` and `handoff`, with the fields `handoffId`, `parent`, and `child` in that order. Both references contain `machineId` and `threadId`. Use lowercase UUIDs except for legacy non-UUID source session IDs. Each new handoff batch must match the compact Go writer encoding (apart from surrounding whitespace). This rejects duplicate, misspelled and extra null fields without changing replay of older batches.
 
 The receiver uses a separate package and acceptance record. Same-computer handoff keeps its existing local records and immediate-start semantics. The initial feature should support a new provider session with context, not transfer of the source session's ownership. If target acceptance succeeds but its history has not synced, the source may temporarily show no child. Cancellation before send leaves a draft; cancellation after send is a target-side stop, not rollback of tool effects.
+
+### Cross-machine preview and recovery
+
+The sending daemon saves the exact package in `local/handoffs/outgoing/` before showing the preview. Each record binds a target name, machine, device registration, source reference, history position, final turn ID and package digest. A check reloads the saved text locally and requests only the receipt over HTTPS. Accept always checks first. Only a missing or pending receipt can trigger a transfer after a new user action. A missing receipt also requires that the source still ends at the reviewed turn. A pending receipt resumes the previously reserved package. The send action checks the receipt again and submits the confirmed child ID and generation once.
+
+The first version selects text from one to three recent turns. It excludes separate attachments, tool events and recognized generated handoff prompts and checks for potential secrets. The user must review the exact text because prompts and answers can contain sensitive information. No automatic memo or transcript transfer is included. InspectHandoffProject takes only the project, provider and mode. The receiver returns the approved real directories and a best-effort Git revision and dirty status. Bind the directories to the reviewed package and compare them at acceptance, recovery and first send. Git information is advisory and may change independently.
 
 ### Remote handoff acceptance contract
 
@@ -287,7 +294,7 @@ Native cross-machine resume is a future opt-in capability only after each provid
 | ConnectRPC migration | Implemented on Unix, inherited descriptors, worker sockets and HTTPS. Deploy all clients together after the pairing changes and device checks. |
 | Phase 2b: receiver approval, device scopes and project access | Implemented in the daemon, CLI, desktop apps and iPhone client. |
 | Phase 2c: history sync | Both desktop apps and the [CLI](cli.md#pull-history-from-another-computer) support opt-in scheduled and manual pulls. |
-| Phase 3 | Link readers and receiver available. Each receiving writer requires explicit activation. Provider-specific resume remains a separate investigation. |
+| Phase 3 | Mac, Linux and CLI can preview, accept, recover and send. All three apps display shared links. Each receiving writer requires explicit activation. Provider-specific resume remains a separate investigation. |
 
 ### Landing order and verification
 

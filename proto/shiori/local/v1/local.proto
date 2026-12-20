@@ -90,6 +90,9 @@ service LocalManagementService {
   // targets.answer
   rpc AnswerTargetPermission(AnswerTargetPermissionRequest) returns (AnswerTargetPermissionResponse);
   rpc HandoffWrites(HandoffWritesRequest) returns (HandoffWritesResponse);
+  rpc PrepareHandoff(PrepareHandoffRequest) returns (PrepareHandoffResponse);
+  rpc ListHandoffs(ListHandoffsRequest) returns (ListHandoffsResponse);
+  rpc TargetHandoff(TargetHandoffRequest) returns (TargetHandoffResponse);
 }
 
 // Flatten collection wrappers to arrays or maps in legacy JSON. A present
@@ -688,4 +691,91 @@ message HandoffWritesRequest {
 
 message HandoffWritesResponse {
   optional bool enabled = 1;
+}
+
+message PrepareHandoffRequest {
+  optional string name = 1;
+  optional string device_id = 2;
+  optional string source_id = 3;
+  optional string source_machine_id = 4;
+  optional string project_id = 5;
+  optional string provider = 6;
+  optional string permission_mode = 7;
+  optional string next_instruction = 8;
+  optional uint32 turns = 9;
+  optional bool snapshot = 10;
+}
+
+message PrepareHandoffResponse {
+  optional string handoff_id = 1;
+  optional string digest = 2;
+  optional string source_id = 3;
+  optional string source_machine_id = 4;
+  optional uint64 source_sequence = 5;
+  optional string last_turn_id = 6;
+  optional bool snapshot = 7;
+  optional string project_id = 8;
+  optional string cwd = 9;
+  repeated string additional_dirs = 10;
+  optional string revision = 11;
+  optional string worktree = 12;
+  optional string provider = 13;
+  optional string permission_mode = 14;
+  optional string prompt = 15;
+  optional uint64 size = 16;
+  optional bool omitted = 17;
+  optional string state = 18;
+  optional string id = 19;
+  optional uint64 draft_generation = 20;
+  optional string problem = 21;
+}
+
+message ListHandoffsRequest {
+  optional string name = 1;
+  optional string device_id = 2;
+}
+
+message SavedHandoff {
+  optional string handoff_id = 1;
+  optional string source_id = 2;
+  optional string created_at = 3;
+}
+
+message ListHandoffsResponse {
+  repeated SavedHandoff items = 1;
+  optional string device_id = 2;
+}
+
+message TargetHandoffRequest {
+  optional string name = 1;
+  optional string device_id = 2;
+  optional string handoff_id = 3;
+  optional string action = 4;
+  optional string digest = 5;
+  optional string id = 6;
+  optional uint64 draft_generation = 7;
+}
+
+message TargetHandoffResponse {
+  optional string handoff_id = 1;
+  optional string digest = 2;
+  optional string source_id = 3;
+  optional string source_machine_id = 4;
+  optional uint64 source_sequence = 5;
+  optional string last_turn_id = 6;
+  optional bool snapshot = 7;
+  optional string project_id = 8;
+  optional string cwd = 9;
+  repeated string additional_dirs = 10;
+  optional string revision = 11;
+  optional string worktree = 12;
+  optional string provider = 13;
+  optional string permission_mode = 14;
+  optional string prompt = 15;
+  optional uint64 size = 16;
+  optional bool omitted = 17;
+  optional string state = 18;
+  optional string id = 19;
+  optional uint64 draft_generation = 20;
+  optional string problem = 21;
 }

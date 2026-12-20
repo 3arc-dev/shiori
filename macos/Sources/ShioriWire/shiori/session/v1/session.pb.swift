@@ -4941,6 +4941,15 @@ public nonisolated struct Shiori_Session_V1_AcceptHandoffRequest: Sendable {
   /// Clears the value of `nextInstruction`. Subsequent reads from it will return its default value.
   public mutating func clearNextInstruction() {self._nextInstruction = nil}
 
+  public var projectDigest: String {
+    get {_projectDigest ?? String()}
+    set {_projectDigest = newValue}
+  }
+  /// Returns true if `projectDigest` has been explicitly set.
+  public var hasProjectDigest: Bool {self._projectDigest != nil}
+  /// Clears the value of `projectDigest`. Subsequent reads from it will return its default value.
+  public mutating func clearProjectDigest() {self._projectDigest = nil}
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -4955,6 +4964,7 @@ public nonisolated struct Shiori_Session_V1_AcceptHandoffRequest: Sendable {
   fileprivate var _lastTurnID: String? = nil
   fileprivate var _context: String? = nil
   fileprivate var _nextInstruction: String? = nil
+  fileprivate var _projectDigest: String? = nil
 }
 
 public nonisolated struct Shiori_Session_V1_AcceptHandoffResponse: Sendable {
@@ -5098,6 +5108,100 @@ public nonisolated struct Shiori_Session_V1_GetHandoffAcceptanceResponse: Sendab
   fileprivate var _digest: String? = nil
   fileprivate var _id: String? = nil
   fileprivate var _draftGeneration: UInt64? = nil
+}
+
+public nonisolated struct Shiori_Session_V1_InspectHandoffProjectRequest: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var projectID: String {
+    get {_projectID ?? String()}
+    set {_projectID = newValue}
+  }
+  /// Returns true if `projectID` has been explicitly set.
+  public var hasProjectID: Bool {self._projectID != nil}
+  /// Clears the value of `projectID`. Subsequent reads from it will return its default value.
+  public mutating func clearProjectID() {self._projectID = nil}
+
+  public var provider: String {
+    get {_provider ?? String()}
+    set {_provider = newValue}
+  }
+  /// Returns true if `provider` has been explicitly set.
+  public var hasProvider: Bool {self._provider != nil}
+  /// Clears the value of `provider`. Subsequent reads from it will return its default value.
+  public mutating func clearProvider() {self._provider = nil}
+
+  public var permissionMode: String {
+    get {_permissionMode ?? String()}
+    set {_permissionMode = newValue}
+  }
+  /// Returns true if `permissionMode` has been explicitly set.
+  public var hasPermissionMode: Bool {self._permissionMode != nil}
+  /// Clears the value of `permissionMode`. Subsequent reads from it will return its default value.
+  public mutating func clearPermissionMode() {self._permissionMode = nil}
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+
+  fileprivate var _projectID: String? = nil
+  fileprivate var _provider: String? = nil
+  fileprivate var _permissionMode: String? = nil
+}
+
+public nonisolated struct Shiori_Session_V1_InspectHandoffProjectResponse: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var cwd: String {
+    get {_cwd ?? String()}
+    set {_cwd = newValue}
+  }
+  /// Returns true if `cwd` has been explicitly set.
+  public var hasCwd: Bool {self._cwd != nil}
+  /// Clears the value of `cwd`. Subsequent reads from it will return its default value.
+  public mutating func clearCwd() {self._cwd = nil}
+
+  public var additionalDirs: [String] = []
+
+  public var projectDigest: String {
+    get {_projectDigest ?? String()}
+    set {_projectDigest = newValue}
+  }
+  /// Returns true if `projectDigest` has been explicitly set.
+  public var hasProjectDigest: Bool {self._projectDigest != nil}
+  /// Clears the value of `projectDigest`. Subsequent reads from it will return its default value.
+  public mutating func clearProjectDigest() {self._projectDigest = nil}
+
+  public var revision: String {
+    get {_revision ?? String()}
+    set {_revision = newValue}
+  }
+  /// Returns true if `revision` has been explicitly set.
+  public var hasRevision: Bool {self._revision != nil}
+  /// Clears the value of `revision`. Subsequent reads from it will return its default value.
+  public mutating func clearRevision() {self._revision = nil}
+
+  public var worktree: String {
+    get {_worktree ?? String()}
+    set {_worktree = newValue}
+  }
+  /// Returns true if `worktree` has been explicitly set.
+  public var hasWorktree: Bool {self._worktree != nil}
+  /// Clears the value of `worktree`. Subsequent reads from it will return its default value.
+  public mutating func clearWorktree() {self._worktree = nil}
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+
+  fileprivate var _cwd: String? = nil
+  fileprivate var _projectDigest: String? = nil
+  fileprivate var _revision: String? = nil
+  fileprivate var _worktree: String? = nil
 }
 
 // MARK: - Code below here is support for the SwiftProtobuf runtime.
@@ -10312,7 +10416,7 @@ nonisolated extension Shiori_Session_V1_HandoffLink: SwiftProtobuf.Message, Swif
 
 nonisolated extension Shiori_Session_V1_AcceptHandoffRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".AcceptHandoffRequest"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}handoff_id\0\u{3}target_machine_id\0\u{3}project_id\0\u{1}provider\0\u{3}permission_mode\0\u{1}parent\0\u{3}source_sequence\0\u{3}last_turn_id\0\u{1}context\0\u{3}next_instruction\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}handoff_id\0\u{3}target_machine_id\0\u{3}project_id\0\u{1}provider\0\u{3}permission_mode\0\u{1}parent\0\u{3}source_sequence\0\u{3}last_turn_id\0\u{1}context\0\u{3}next_instruction\0\u{3}project_digest\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -10330,6 +10434,7 @@ nonisolated extension Shiori_Session_V1_AcceptHandoffRequest: SwiftProtobuf.Mess
       case 8: try { try decoder.decodeSingularStringField(value: &self._lastTurnID) }()
       case 9: try { try decoder.decodeSingularStringField(value: &self._context) }()
       case 10: try { try decoder.decodeSingularStringField(value: &self._nextInstruction) }()
+      case 11: try { try decoder.decodeSingularStringField(value: &self._projectDigest) }()
       default: break
       }
     }
@@ -10370,6 +10475,9 @@ nonisolated extension Shiori_Session_V1_AcceptHandoffRequest: SwiftProtobuf.Mess
     try { if let v = self._nextInstruction {
       try visitor.visitSingularStringField(value: v, fieldNumber: 10)
     } }()
+    try { if let v = self._projectDigest {
+      try visitor.visitSingularStringField(value: v, fieldNumber: 11)
+    } }()
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -10384,6 +10492,7 @@ nonisolated extension Shiori_Session_V1_AcceptHandoffRequest: SwiftProtobuf.Mess
     if lhs._lastTurnID != rhs._lastTurnID {return false}
     if lhs._context != rhs._context {return false}
     if lhs._nextInstruction != rhs._nextInstruction {return false}
+    if lhs._projectDigest != rhs._projectDigest {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -10526,6 +10635,104 @@ nonisolated extension Shiori_Session_V1_GetHandoffAcceptanceResponse: SwiftProto
     if lhs._digest != rhs._digest {return false}
     if lhs._id != rhs._id {return false}
     if lhs._draftGeneration != rhs._draftGeneration {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Shiori_Session_V1_InspectHandoffProjectRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".InspectHandoffProjectRequest"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}project_id\0\u{1}provider\0\u{3}permission_mode\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self._projectID) }()
+      case 2: try { try decoder.decodeSingularStringField(value: &self._provider) }()
+      case 3: try { try decoder.decodeSingularStringField(value: &self._permissionMode) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    // The use of inline closures is to circumvent an issue where the compiler
+    // allocates stack space for every if/case branch local when no optimizations
+    // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+    // https://github.com/apple/swift-protobuf/issues/1182
+    try { if let v = self._projectID {
+      try visitor.visitSingularStringField(value: v, fieldNumber: 1)
+    } }()
+    try { if let v = self._provider {
+      try visitor.visitSingularStringField(value: v, fieldNumber: 2)
+    } }()
+    try { if let v = self._permissionMode {
+      try visitor.visitSingularStringField(value: v, fieldNumber: 3)
+    } }()
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Shiori_Session_V1_InspectHandoffProjectRequest, rhs: Shiori_Session_V1_InspectHandoffProjectRequest) -> Bool {
+    if lhs._projectID != rhs._projectID {return false}
+    if lhs._provider != rhs._provider {return false}
+    if lhs._permissionMode != rhs._permissionMode {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Shiori_Session_V1_InspectHandoffProjectResponse: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".InspectHandoffProjectResponse"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}cwd\0\u{3}additional_dirs\0\u{3}project_digest\0\u{1}revision\0\u{1}worktree\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self._cwd) }()
+      case 2: try { try decoder.decodeRepeatedStringField(value: &self.additionalDirs) }()
+      case 3: try { try decoder.decodeSingularStringField(value: &self._projectDigest) }()
+      case 4: try { try decoder.decodeSingularStringField(value: &self._revision) }()
+      case 5: try { try decoder.decodeSingularStringField(value: &self._worktree) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    // The use of inline closures is to circumvent an issue where the compiler
+    // allocates stack space for every if/case branch local when no optimizations
+    // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+    // https://github.com/apple/swift-protobuf/issues/1182
+    try { if let v = self._cwd {
+      try visitor.visitSingularStringField(value: v, fieldNumber: 1)
+    } }()
+    if !self.additionalDirs.isEmpty {
+      try visitor.visitRepeatedStringField(value: self.additionalDirs, fieldNumber: 2)
+    }
+    try { if let v = self._projectDigest {
+      try visitor.visitSingularStringField(value: v, fieldNumber: 3)
+    } }()
+    try { if let v = self._revision {
+      try visitor.visitSingularStringField(value: v, fieldNumber: 4)
+    } }()
+    try { if let v = self._worktree {
+      try visitor.visitSingularStringField(value: v, fieldNumber: 5)
+    } }()
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Shiori_Session_V1_InspectHandoffProjectResponse, rhs: Shiori_Session_V1_InspectHandoffProjectResponse) -> Bool {
+    if lhs._cwd != rhs._cwd {return false}
+    if lhs.additionalDirs != rhs.additionalDirs {return false}
+    if lhs._projectDigest != rhs._projectDigest {return false}
+    if lhs._revision != rhs._revision {return false}
+    if lhs._worktree != rhs._worktree {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
