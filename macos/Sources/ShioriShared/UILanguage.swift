@@ -366,8 +366,6 @@ public enum UIString: String, CaseIterable, Sendable {
     case queueSteerHelp
     case queueHelp
     case sendHelp
-    case history
-    case historyHelp
     case messageTooLarge
     case now
     case sendingPaused
@@ -1261,8 +1259,6 @@ public enum UIString: String, CaseIterable, Sendable {
             case .queueSteerHelp: "Enter でキューに入れると、実行終了時に自動送信されます。早く送信するにはキューの「%@」を選択してください。改行は Shift+Enter を押してください。"
             case .queueHelp: "Enter でキューに入れると、実行終了時に自動送信されます。改行は Shift+Enter を押してください。"
             case .sendHelp: "Enter で送信、Shift+Enter で改行します。"
-            case .history: "↑↓ 履歴"
-            case .historyHelp: "入力欄が空のときに ↑ で履歴を表示します。↓ で新しい発言に戻ります。編集後は入力欄を空にすると再び履歴を使えます。"
             case .messageTooLarge: "メッセージと添付ファイルが 1 MiB の上限を超えています。"
             case .now: "今"
             case .sendingPaused: "自動送信を一時停止中"
@@ -2059,8 +2055,6 @@ public enum UIString: String, CaseIterable, Sendable {
             case .queueSteerHelp: "Press Enter to queue for automatic delivery when the run finishes. Choose “%@” in the queue to send sooner. Press Shift+Enter for a new line."
             case .queueHelp: "Press Enter to queue for automatic delivery when the run finishes. Press Shift+Enter for a new line."
             case .sendHelp: "Press Enter to send or Shift+Enter for a new line."
-            case .history: "↑↓ History"
-            case .historyHelp: "Press ↑ in an empty editor to recall a prompt. Press ↓ for newer prompts. After editing, clear the text to browse again."
             case .messageTooLarge: "Your message and attachments exceed the 1 MiB limit."
             case .now: "Now"
             case .sendingPaused: "Automatic sending paused"
