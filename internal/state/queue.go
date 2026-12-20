@@ -47,11 +47,11 @@ func (tx *Tx) loadQueue(id string) ([]domain.QueuedMessage, error) {
 	// A result may be delivered as a new turn or as an event in a live turn.
 	// If the core stopped before removing it, replay skips the delivered item.
 	return slices.DeleteFunc(file.Messages, func(msg domain.QueuedMessage) bool {
-		return (msg.Remote || isSubagentResult(msg)) && tx.hasDeliveredSubagentResult(id, msg.ID)
+		return tx.hasDeliveredQueueItem(id, msg.ID)
 	}), nil
 }
 
-func (tx *Tx) hasDeliveredSubagentResult(id, messageID string) bool {
+func (tx *Tx) hasDeliveredQueueItem(id, messageID string) bool {
 	for _, turn := range tx.history[id].thread.Turns {
 		if turn.ID == messageID {
 			return true
@@ -256,45 +256,31 @@ func (tx *Tx) StartQueuedMessage(id, messageID string, owner runner.Identity, no
 		Effort:      local.Effort,
 		Fast:        local.Fast != nil && *local.Fast,
 	}
-	var started Started
-	preserveDraft := msg.Remote || isSubagentResult(msg)
-	if preserveDraft {
-		// Remote reservations and subsession results keep the separate user draft.
-		generation := h.generation + 1
-		if generation == 0 {
-			return Started{}, false, domain.ErrConflict
+	// All queue items have their own identity and payload. Starting a queued
+	// turn must not replace a separate, possibly just edited, user draft.
+	if !msg.Remote && !isSubagentResult(msg) {
+		if err := tx.checkManualDraft(id, h); err != nil {
+			return Started{}, false, err
 		}
-		if local.Draft != nil && local.Generation == generation {
-			local.Generation++
-			if local.Generation == 0 {
-				return Started{}, false, domain.ErrConflict
-			}
-		}
-		local.Generation = max(local.Generation, generation)
-		started, err = tx.startDraftRun(id, h, local, generation, draft, owner, now, msg.ID)
-	} else {
-		local.Draft = &draft
-		local.UpdatedAt = domain.Timestamp(now)
+	}
+	generation := h.generation + 1
+	if generation == 0 {
+		return Started{}, false, domain.ErrConflict
+	}
+	if local.Draft != nil && local.Generation == generation {
 		local.Generation++
 		if local.Generation == 0 {
 			return Started{}, false, domain.ErrConflict
 		}
-		if err := writeJSON(tx.localFile(id), local, false); err != nil {
-			return Started{}, false, err
-		}
-		started, err = tx.startRun(id, local.Generation, owner, now)
 	}
+	local.Generation = max(local.Generation, generation)
+	started, err := tx.startDraftRun(id, h, local, generation, draft, owner, now, msg.ID)
 	if err != nil {
 		return Started{}, false, err
 	}
 	remaining := append(messages[:index:index], messages[index+1:]...)
-	if err := tx.writeQueue(id, remaining); err != nil {
-		if !preserveDraft {
-			return Started{}, false, err
-		}
-		// The run is committed. It can execute even if deleting its queue item
-		// fails, since loadQueue will hide the item by its committed turn ID.
-	}
+	// The turn is committed even if cleanup fails. loadQueue hides its ID.
+	_ = tx.writeQueue(id, remaining)
 	// Reload thread so QueuedMessages reflects the popped queue.
 	started.Thread, err = tx.Get(id, nil)
 	return started, true, err
