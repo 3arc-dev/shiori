@@ -2668,7 +2668,11 @@ public struct PendingPermissionRequest: Equatable, Sendable, Identifiable {
     public var approvalReason: String?
     public var commandCandidates: [String]
 
-    public var id: String { "\(threadId)::\(requestId)" }
+    public var canAnswer = true
+    public var id: String { "\(threadId)::\(turnId)::\(requestId)" }
+    public var quickOptions: [PermissionOption] {
+        [quickApproval, options.first { $0.kind == "reject_once" }].compactMap { $0 }
+    }
     public var quickApproval: PermissionOption? { options.first { $0.kind == "allow_once" } }
 
     public init(
@@ -2725,14 +2729,14 @@ public func extractPendingPermissionRequests(from thread: ThreadItem) -> [Pendin
     guard thread.status == .waitingPermission,
           !thread.readOnly,
           !thread.isArchived,
-          let turn = thread.turns.last else {
+          let turn = thread.turns.last, thread.currentTurnId == nil || thread.currentTurnId == turn.id else {
         return []
     }
     return turn.events.compactMap { event in
         guard let requestId = event.unansweredPermissionID else {
             return nil
         }
-        return PendingPermissionRequest(
+        var request = PendingPermissionRequest(
             threadId: thread.id,
             threadTitle: thread.title,
             projectName: thread.project?.name,
@@ -2745,6 +2749,9 @@ public func extractPendingPermissionRequests(from thread: ThreadItem) -> [Pendin
             approvalReason: event.approvalReason,
             commandCandidates: event.commandCandidates ?? []
         )
+        // Local CLI mode omits the capability. The daemon explicitly denies it when unavailable.
+        request.canAnswer = thread.canAnswerPermission != false
+        return request
     }
 }
 

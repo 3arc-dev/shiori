@@ -270,7 +270,7 @@ final class AppStore {
     private var completionTracker = ThreadCompletionTracker()
     private var readTurnCounts: [String: Int]?
     private var cachedPermissionRequestsByThreadId: [String: (updatedAt: String, requests: [PendingPermissionRequest])] = [:]
-    private var fetchingPermissionThreadIds: Set<String> = []
+    private(set) var permissionFetches: [String: Task<Void, Never>] = [:]
     private let defaults: UserDefaults
 
     private let serverProcess = ServerProcess()
@@ -314,11 +314,17 @@ final class AppStore {
     private static let pinnedThreadIdsDefaultsKey = "shiori.pinnedThreadIds.v1"
     private static let readTurnCountsDefaultsKey = "shiori.readTurnCounts.v1"
 
+    var inlinePermissionRequests: [PendingPermissionRequest] {
+        guard let current = selectedThread, current.id == selectedThreadId, detailError == nil,
+              let listed = threads.first(where: { $0.id == current.id }),
+              listed.status == .waitingPermission, !listed.readOnly, !listed.isArchived,
+              listed.updatedAt == current.updatedAt,
+              listed.currentTurnId == nil || listed.currentTurnId == current.turns.last?.id else { return [] }
+        return extractPendingPermissionRequests(from: current)
+    }
+
     var visiblePermissionPopups: [PendingPermissionRequest] {
-        let inline = selectedThread.flatMap { thread in
-            thread.id == selectedThreadId && detailError == nil ? thread : nil
-        }
-        let displayed = inline.map { extractPendingPermissionRequests(from: $0).map(\.id) } ?? []
+        let displayed = inlinePermissionRequests.map(\.id)
         return ShioriCore.visiblePermissionPopups(
             from: pendingPermissionPopups,
             dismissedKeys: dismissedPermissionPopupIds.union(displayed)
@@ -837,7 +843,7 @@ final class AppStore {
                 guard let current = selectedThread,
                       current.id == selectedThreadId,
                       let listed = latest.first(where: { $0.id == current.id }) else { return false }
-                return listed.status != current.status
+                return listed.status != current.status || (listed.status == .waitingPermission && listed.updatedAt != current.updatedAt)
             }()
             // The core also removes pins when another client archives a session.
             if !pinnedThreadIds.isEmpty {
@@ -845,6 +851,7 @@ final class AppStore {
                 pinnedThreadIds.removeAll { archived.contains($0) }
             }
             self.threads = latest
+            syncPendingPermissionPopups(from: latest)
 
             if selectedChangedStatus || selectedDraftChanged, let id = selectedThreadId {
                 await refreshSelectedDetail(id: id)
@@ -859,8 +866,6 @@ final class AppStore {
                     await flushPendingSave()
                 }
             }
-
-            syncPendingPermissionPopups(from: latest)
 
             let finishedThreads = completionTracker.ingestList(latest)
             for finished in finishedThreads {
@@ -2521,41 +2526,44 @@ final class AppStore {
         }
     }
 
-    func answerPermission(turnId: String, requestId: String, optionId: String) {
-        guard let thread = selectedThread, thread.id == selectedThreadId, !thread.readOnly else { return }
-        answerPermission(threadId: thread.id, turnId: turnId, requestId: requestId, optionId: optionId)
+    func canAnswer(_ request: PendingPermissionRequest) -> Bool {
+        guard request.canAnswer, !answeringRequestIds.contains(request.id),
+              let listed = threads.first(where: { $0.id == request.threadId }),
+              listed.status == .waitingPermission, !listed.readOnly, !listed.isArchived,
+              listed.canAnswerPermission != false,
+              listed.currentTurnId == nil || listed.currentTurnId == request.turnId else { return false }
+        if selectedThreadId == request.threadId, selectedThread?.id == request.threadId,
+           detailError == nil, selectedThread?.updatedAt == listed.updatedAt {
+            return inlinePermissionRequests.contains(request)
+        }
+        return visiblePermissionPopups.contains(request)
     }
 
-    func answerPermission(threadId: String, turnId: String, requestId: String, optionId: String) {
-        guard let api, !answeringRequestIds.contains(requestId) else { return }
-        if let listed = threads.first(where: { $0.id == threadId }), listed.readOnly || listed.canAnswerPermission == false {
-            return
-        }
-        answeringRequestIds.insert(requestId)
+    func answerPermission(_ request: PendingPermissionRequest, optionId: String) {
+        guard let api, canAnswer(request), request.options.contains(where: { $0.optionId == optionId }) else { return }
+        answeringRequestIds.insert(request.id)
         Task {
-            defer { self.answeringRequestIds.remove(requestId) }
+            defer { self.answeringRequestIds.remove(request.id) }
             do {
                 _ = try await api.answerPermission(
-                    id: threadId,
-                    turnId: turnId,
-                    requestId: requestId,
-                    optionId: optionId
+                    id: request.threadId, turnId: request.turnId, requestId: request.requestId, optionId: optionId
                 )
-                if let updated = try? await api.getThread(id: threadId) {
-                    if self.selectedThread?.id == threadId { self.selectedThread = updated }
-                    self.updateCachedPermissions(for: updated)
-                }
-                await self.refreshList()
             } catch {
                 self.alertMessage = error.localizedDescription
-                if let latest = try? await api.getThread(id: threadId) {
-                    if self.selectedThreadId == threadId {
-                        self.selectedThread = latest
-                    }
-                    self.updateCachedPermissions(for: latest)
-                }
-                await self.refreshList()
             }
+            let id = request.threadId
+            let revision = self.threads.first(where: { $0.id == id })?.updatedAt
+            if let updated = try? await api.getThread(id: id),
+               self.threads.first(where: { $0.id == id })?.updatedAt == revision {
+                if self.selectedThreadId == id {
+                    self.selectedThread = updated
+                }
+                if let index = self.threads.firstIndex(where: { $0.id == id }) {
+                    self.threads[index] = updated
+                }
+                self.updateCachedPermissions(for: updated)
+            }
+            await self.refreshList()
         }
     }
 
@@ -2564,6 +2572,7 @@ final class AppStore {
     }
 
     private func updateCachedPermissions(for detail: ThreadItem) {
+        permissionFetches.removeValue(forKey: detail.id)?.cancel()
         let requests = extractPendingPermissionRequests(from: detail)
         if requests.isEmpty {
             cachedPermissionRequestsByThreadId.removeValue(forKey: detail.id)
@@ -2576,34 +2585,35 @@ final class AppStore {
     private func syncPendingPermissionPopups(from list: [ThreadItem]) {
         let waitingThreads = list.filter { $0.status == .waitingPermission && !$0.readOnly && !$0.isArchived }
         let waitingIds = Set(waitingThreads.map(\.id))
-
+        for id in permissionFetches.keys where !waitingIds.contains(id) {
+            permissionFetches.removeValue(forKey: id)?.cancel()
+        }
         cachedPermissionRequestsByThreadId = cachedPermissionRequestsByThreadId.filter { waitingIds.contains($0.key) }
 
         for item in waitingThreads {
-            if let current = selectedThread, current.id == item.id, current.updatedAt == item.updatedAt {
-                let requests = extractPendingPermissionRequests(from: current)
-                if !requests.isEmpty {
-                    cachedPermissionRequestsByThreadId[item.id] = (updatedAt: current.updatedAt, requests: requests)
-                    continue
-                }
+            if let current = selectedThread, current.id == item.id, current.updatedAt == item.updatedAt,
+               current.status == .waitingPermission, detailError == nil {
+                permissionFetches.removeValue(forKey: item.id)?.cancel()
+                cachedPermissionRequestsByThreadId[item.id] = (current.updatedAt, extractPendingPermissionRequests(from: current))
+            } else if cachedPermissionRequestsByThreadId[item.id]?.updatedAt != item.updatedAt {
+                cachedPermissionRequestsByThreadId[item.id] = nil
+                fetchPendingPermissionsIfNeeded(for: item.id)
             }
-            if let cached = cachedPermissionRequestsByThreadId[item.id],
-               cached.updatedAt == item.updatedAt,
-               !cached.requests.isEmpty {
-                continue
-            }
-            fetchPendingPermissionsIfNeeded(for: item.id)
         }
-
         rebuildPendingPermissionPopups()
     }
 
     private func fetchPendingPermissionsIfNeeded(for threadId: String) {
-        guard let api, !fetchingPermissionThreadIds.contains(threadId) else { return }
-        fetchingPermissionThreadIds.insert(threadId)
-        Task { [weak self] in
-            defer { self?.fetchingPermissionThreadIds.remove(threadId) }
-            guard let detail = try? await api.getThread(id: threadId), let self else { return }
+        guard let api, permissionFetches[threadId] == nil else { return }
+        permissionFetches[threadId] = Task { [weak self] in
+            let detail = try? await api.getThread(id: threadId)
+            // A newer detail or a transition out of waiting invalidates this fetch, even across turns.
+            guard let self, !Task.isCancelled else { return }
+            self.permissionFetches[threadId] = nil
+            guard let detail, detail.id == threadId,
+                  let listed = self.threads.first(where: { $0.id == threadId }),
+                  listed.updatedAt == detail.updatedAt, listed.status == .waitingPermission,
+                  !listed.readOnly, !listed.isArchived else { return }
             self.updateCachedPermissions(for: detail)
         }
     }
@@ -2611,13 +2621,15 @@ final class AppStore {
     private func rebuildPendingPermissionPopups() {
         var collected: [PendingPermissionRequest] = []
         for thread in threads where thread.status == .waitingPermission && !thread.readOnly && !thread.isArchived {
-            if let cached = cachedPermissionRequestsByThreadId[thread.id] {
+            if let cached = cachedPermissionRequestsByThreadId[thread.id], cached.updatedAt == thread.updatedAt {
                 collected.append(contentsOf: cached.requests)
             }
         }
         pendingPermissionPopups = collected
         let activeKeys = Set(collected.map(\.id))
-        dismissedPermissionPopupIds = dismissedPermissionPopupIds.intersection(activeKeys)
+        dismissedPermissionPopupIds = dismissedPermissionPopupIds.filter { key in
+            activeKeys.contains(key) || permissionFetches.keys.contains { key.hasPrefix($0 + "::") }
+        }
     }
 
     func canArchive(_ target: ThreadItem) -> Bool {
@@ -2926,11 +2938,14 @@ final class AppStore {
     private func refreshSelectedDetail(id: String) async {
         guard let api, selectedThreadId == id, outgoingDraft?.id != id, !isRefreshingDetail else { return }
         let generation = selectionGeneration
+        let revision = threads.first(where: { $0.id == id })?.updatedAt
         isRefreshingDetail = true
         defer { isRefreshingDetail = false }
         do {
             let updated = try await api.getThread(id: id)
             guard !Task.isCancelled, selectedThreadId == id, selectionGeneration == generation else { return }
+            if updated.status == .waitingPermission,
+               threads.first(where: { $0.id == id })?.updatedAt != revision { return }
             detailError = nil
             selectedThread = updated
             pollFailures.recordSuccess()

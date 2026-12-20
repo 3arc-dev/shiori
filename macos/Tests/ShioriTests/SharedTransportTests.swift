@@ -224,7 +224,128 @@ private actor ExternalDraftTransport: RPCTransport {
     }
 }
 
+private actor PermissionTransport: RPCTransport {
+    private var thread: ThreadItem
+    private(set) var answers: [String] = []
+    private var delayed: CheckedContinuation<Void, Never>?
+    var isDelayed: Bool { delayed != nil }
+    func resume() { delayed?.resume(); delayed = nil }
+    private var delayFirstGet: Bool
+
+    init(_ thread: ThreadItem, delayFirstGet: Bool = false) {
+        self.thread = thread
+        self.delayFirstGet = delayFirstGet
+    }
+
+    func send(requestBody: Data) async throws -> Data {
+        let request = try JSONSerialization.jsonObject(with: requestBody) as! [String: Any]
+        let result: Any
+        switch request["method"] as? String {
+        case "threads.answerPermission":
+            let params = request["params"] as! [String: String]
+            let option = params["optionId"]!
+            answers.append(option)
+            let index = thread.turns[0].events.firstIndex { $0.requestId == params["requestId"] }!
+            thread.turns[0].events[index].decision = option
+            thread.updatedAt = "revision-\(answers.count)"
+            if extractPendingPermissionRequests(from: thread).isEmpty { thread.status = .running }
+            result = ["id": thread.id]
+        case "threads.get":
+            let data = try JSONEncoder().encode(thread)
+            if delayFirstGet {
+                delayFirstGet = false
+                await withCheckedContinuation { delayed = $0 }
+            }
+            result = try JSONSerialization.jsonObject(with: data)
+        case "threads.list":
+            result = try JSONSerialization.jsonObject(with: JSONEncoder().encode([thread]))
+        default: throw APIError.invalidResponse("Unexpected method")
+        }
+        return try JSONSerialization.data(withJSONObject: ["v": 1, "id": request["id"]!, "result": result])
+    }
+    func close() {}
+}
+
 final class SharedTransportTests: XCTestCase {
+    private func permissionThread() -> ThreadItem {
+        let options = [PermissionOption(optionId: "yes", name: "Allow", kind: "allow_once"),
+                       PermissionOption(optionId: "no", name: "Reject", kind: "reject_once")]
+        let events = ["first", "second"].map { AgentEventItem(type: "permission", requestId: $0, options: options) }
+        let turn = TurnItem(id: "turn", prompt: "Review", sentAt: "now", events: events, status: "running")
+        return ThreadItem(id: "t", title: "Review", provider: .codex, cwd: "/tmp", createdAt: "now",
+                          updatedAt: "initial", status: .waitingPermission, turns: [turn])
+    }
+
+    @MainActor
+    func testLatePopupCannotRestoreAnsweredRequestWhileAnotherWaits() async throws {
+        var thread = permissionThread()
+        let transport = PermissionTransport(thread, delayFirstGet: true)
+        let store = AppStore(defaults: UserDefaults(suiteName: UUID().uuidString)!, api: APIClient(transport: transport))
+        defer { store.shutdown() }
+        await store.refreshList(preloaded: [thread])
+        let fetch = try XCTUnwrap(store.permissionFetches[thread.id])
+        for _ in 0..<100 {
+            if await transport.isDelayed { break }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        let delayed = await transport.isDelayed
+        XCTAssertTrue(delayed)
+        // Resolution and selection may arrive before the original popup detail, even at the same timestamp.
+        thread.turns[0].events[0].decision = "yes"
+        store.selectedThreadId = thread.id
+        store.selectedThread = thread
+        await store.refreshList(preloaded: [thread])
+        await transport.resume()
+        await fetch.value
+        XCTAssertEqual(store.inlinePermissionRequests.map(\.requestId), ["second"])
+        XCTAssertTrue(store.visiblePermissionPopups.isEmpty)
+        store.selectedThreadId = nil
+        XCTAssertEqual(store.visiblePermissionPopups.map(\.requestId), ["second"])
+    }
+
+    @MainActor
+    func testPermissionSubmissionChecksLiveRequestAndFollowsCoreStatus() async throws {
+        let thread = permissionThread()
+        let transport = PermissionTransport(thread)
+        let store = AppStore(defaults: UserDefaults(suiteName: UUID().uuidString)!, api: APIClient(transport: transport))
+        defer { store.shutdown() }
+        await store.refreshList(preloaded: [thread])
+        await store.permissionFetches[thread.id]?.value
+        let first = try XCTUnwrap(store.visiblePermissionPopups.first)
+        var readOnly = thread, archived = thread, unavailable = thread
+        readOnly.readOnly = true
+        archived.archivedAt = "now"
+        unavailable.canAnswerPermission = false
+        for blocked in [readOnly, archived, unavailable] {
+            store.threads = [blocked]
+            store.answerPermission(first, optionId: "yes")
+            XCTAssertTrue(store.answeringRequestIds.isEmpty)
+        }
+        store.threads = [thread]
+        store.answerPermission(first, optionId: "unknown")
+        XCTAssertTrue(store.answeringRequestIds.isEmpty)
+        store.answerPermission(first, optionId: "yes")
+        store.answerPermission(first, optionId: "no")
+        XCTAssertTrue(store.answeringRequestIds.contains(first.id))
+        XCTAssertFalse(store.canAnswer(first))
+        for _ in 0..<100 where !store.answeringRequestIds.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(store.threads.first?.status, .waitingPermission)
+        XCTAssertEqual(store.visiblePermissionPopups.map(\.requestId), ["second"])
+        store.answerPermission(first, optionId: "no")
+        store.selectedThreadId = thread.id
+        store.selectedThread = store.threads.first
+        let second = try XCTUnwrap(store.inlinePermissionRequests.first)
+        store.answerPermission(second, optionId: "no")
+        XCTAssertEqual(store.selectedThread?.status, .waitingPermission)
+        for _ in 0..<100 where !store.answeringRequestIds.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(store.selectedThread?.status, .running)
+        XCTAssertTrue(store.inlinePermissionRequests.isEmpty)
+        XCTAssertTrue(store.visiblePermissionPopups.isEmpty)
+        let answers = await transport.answers
+        XCTAssertEqual(answers, ["yes", "no"])
+    }
+
+
     @MainActor
     func testForkLatestReplyFromUnselectedSidebarThread() async {
         let transport = StubTransport()

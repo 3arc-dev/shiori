@@ -2,12 +2,6 @@ import SwiftUI
 import ShioriShared
 
 struct PermissionApprovalItem: Identifiable, Equatable, Sendable {
-    enum OptionTone: Equatable, Sendable {
-        case approve
-        case reject
-        case neutral
-    }
-
     let turnID: String
     let requestID: String
     let title: String
@@ -37,23 +31,6 @@ struct PermissionApprovalItem: Identifiable, Equatable, Sendable {
         }
         return badges
     }
-
-    func tone(for option: PermissionOption) -> OptionTone {
-        if resolveApprovalOption(in: options)?.optionId == option.optionId {
-            return .approve
-        }
-        if resolveRejectionOption(in: options)?.optionId == option.optionId {
-            return .reject
-        }
-        let kind = (option.kind ?? "").lowercased()
-        if kind.hasPrefix("allow") {
-            return .approve
-        }
-        if kind.hasPrefix("reject") {
-            return .reject
-        }
-        return .neutral
-    }
 }
 
 enum PermissionApprovalState: Equatable, Sendable {
@@ -77,7 +54,8 @@ enum PermissionApprovalState: Equatable, Sendable {
             }
             return .unavailable(japanese ? "パソコンで回答してください。" : "Answer this request on your computer.")
         }
-        guard let turn = detail.turns.last else {
+        guard detail.thread.status == .waitingPermission, let turn = detail.turns.last,
+              detail.thread.currentTurnId == nil || detail.thread.currentTurnId == turn.id else {
             return .unavailable(loadFailure)
         }
         let items = turn.events.compactMap { event -> PermissionApprovalItem? in
@@ -285,10 +263,7 @@ struct PermissionApprovalCard: View {
         disabled: Bool
     ) -> some View {
         let key = "\(item.id):\(option.optionId)"
-        let tone = item.tone(for: option)
-        let role: ButtonRole? = tone == .reject ? .destructive : nil
-
-        let button = Button(role: role) {
+        Button {
             guard answeringKey == nil else { return }
             answeringKey = key
             Task {
@@ -302,17 +277,11 @@ struct PermissionApprovalCard: View {
                         .controlSize(.small)
                 }
                 Text(option.approvalLabel(language))
-                    .fontWeight(tone == .approve ? .semibold : .regular)
                     .multilineTextAlignment(.center)
             }
             .frame(maxWidth: .infinity, minHeight: 44)
         }
+        .buttonStyle(.bordered)
         .disabled(disabled)
-
-        if tone == .approve {
-            button.buttonStyle(.borderedProminent)
-        } else {
-            button.buttonStyle(.bordered)
-        }
     }
 }

@@ -26,6 +26,9 @@ private actor FakeTransport: RPCTransport {
         let method = request["method"] as! String
         requests.append(method)
         let id = request["id"] as! Int
+        if method == "threads.answerPermission" {
+            return try JSONSerialization.data(withJSONObject: ["v": 1, "id": id, "result": ["id": "t"]])
+        }
         if method == "threads.createDraft" {
             if loseCreate { throw URLError(.networkConnectionLost) }
             return try JSONSerialization.data(withJSONObject: ["v": 1, "id": id, "result": ["id": "t", "draftGeneration": 8]])
@@ -214,6 +217,53 @@ private actor JudgeStatusTransport: RPCTransport {
 }
 
 @MainActor final class AppStoreTests: XCTestCase {
+    func testOnlyCurrentManualOptionsReachPermissionRPC() async throws {
+        let transport = FakeTransport()
+        let store = AppStore(client: APIClient(transport: transport))
+        let json = """
+        {"id":"t","title":"Review","provider":"codex","updatedAt":"now","status":"waiting_permission",
+         "canAnswerPermission":true,"turns":[{"id":"turn","prompt":"Review","sentAt":"now","status":"running",
+         "events":[{"type":"permission","requestId":"auto","autoApproved":true,"autoApprovedReason":"allowed_list",
+                    "options":[{"optionId":"allow","name":"Allow","kind":"allow_once"}]},
+                   {"type":"permission","requestId":"manual","options":[
+                    {"optionId":"allow","name":"Allow","kind":"allow_once"},
+                    {"optionId":"deny","name":"Deny","kind":"reject_once"}]}]}]}
+        """
+        let detail = try JSONDecoder().decode(MobileThreadDetails.self, from: Data(json.utf8))
+        store.selectedID = "t"
+        store.details = detail
+        store.threads = [detail.thread]
+        func answer(_ option: String = "allow", request: String = "manual", turn: String = "turn") async {
+            await store.answer(id: "t", turnID: turn, requestID: request, optionID: option)
+        }
+        await answer(request: "auto")
+        await answer(turn: "old")
+        await answer("unknown")
+        store.connection = .offline
+        await answer()
+        store.connection = .online
+        store.busy = true
+        await answer()
+        store.busy = false
+        store.threads[0].readOnly = true
+        await answer()
+        store.threads[0] = detail.thread
+        store.threads[0].archivedAt = "now"
+        await answer()
+        store.threads[0] = detail.thread
+        store.threads[0].canAnswerPermission = false
+        await answer()
+        store.threads[0] = detail.thread
+        store.threads[0].status = .running
+        await answer()
+        let blocked = await transport.methods()
+        XCTAssertTrue(blocked.isEmpty)
+        store.threads[0] = detail.thread
+        await answer("deny")
+        let sent = await transport.methods()
+        XCTAssertEqual(sent.filter { $0 == "threads.answerPermission" }.count, 1)
+    }
+
     func testJudgeStatusFetchesSanitizedReadOnlyValue() async throws {
         let store = AppStore(client: APIClient(transport: JudgeStatusTransport(enabled: true, available: false)), defaults: UserDefaults.standard)
         await store.loadJudgeStatus()

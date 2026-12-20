@@ -2239,7 +2239,7 @@ struct ContentView: View {
         )
 
         let controls = VStack(alignment: .leading, spacing: 10) {
-            PermissionRequestsView(thread: thread, store: store)
+            PermissionRequestsView(store: store)
             permissionWarning(permissionMode)
             if let queued = thread.queuedMessages, !queued.isEmpty {
                 QueuedMessagesView(thread: thread, messages: queued, store: store, compact: compact)
@@ -3043,26 +3043,62 @@ private struct ApprovalExplanation: View {
 private struct PermissionRequestsView: View {
     @AppStorage(UILanguage.defaultsKey) private var languageRaw = UILanguage.system.rawValue
     private var language: UILanguage { UILanguage(rawValue: languageRaw) ?? .system }
-    let thread: ThreadItem
     let store: AppStore
 
-    init(thread: ThreadItem, store: AppStore) {
-        self.thread = thread
-        self.store = store
+    var body: some View {
+        ForEach(store.inlinePermissionRequests) { request in
+            VStack(alignment: .leading, spacing: 10) {
+                Label(UIString.contentApprovalRequired.text(language), systemImage: "hand.raised.fill")
+                    .shioriFont(.caption, weight: .semibold)
+                    .foregroundStyle(.orange)
+                    .accessibilityAddTraits(.isHeader)
+                Text(verbatim: language.approvalTitle(request.title))
+                    .shioriFont(.callout, weight: .medium)
+                    .textSelection(.enabled)
+                ApprovalExplanation(language: language, summary: request.approvalSummary, reason: request.approvalReason)
+                PermissionActions(request: request, options: request.options, store: store)
+            }
+            .padding(12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: 9))
+            if !request.commandCandidates.isEmpty {
+                AllowlistButton(candidates: request.commandCandidates, store: store)
+            }
+        }
     }
+}
+
+private struct PermissionActions: View {
+    @AppStorage(UILanguage.defaultsKey) private var language = UILanguage.system
+    let request: PendingPermissionRequest
+    let options: [PermissionOption]
+    let store: AppStore
 
     var body: some View {
-        if thread.status == .waitingPermission, !thread.readOnly, let turn = thread.turns.last {
-            ForEach(turn.events.filter { $0.unansweredPermissionID != nil }, id: \.requestId) { event in
-                EventRowView(event: event, answeringRequestIds: store.answeringRequestIds) { requestId, optionId in
-                    store.answerPermission(turnId: turn.id, requestId: requestId, optionId: optionId)
-                }
-                .disabled(thread.canAnswerPermission == false)
-                .help(thread.canAnswerPermission == false ? UIString.cannotAnswer.text(language) : "")
-                if let candidates = event.commandCandidates, !candidates.isEmpty {
-                    AllowlistButton(candidates: candidates, store: store)
-                }
+        VStack(alignment: .leading, spacing: 6) {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) { buttons }
+                VStack(alignment: .leading, spacing: 6) { buttons }
             }
+            .disabled(!store.canAnswer(request))
+            if store.answeringRequestIds.contains(request.id) {
+                ProgressView(UIString.contentSendingResponse.text(language))
+                    .controlSize(.small)
+            } else if !store.canAnswer(request) {
+                Text(UIString.cannotAnswer.text(language))
+                    .shioriFont(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private var buttons: some View {
+        ForEach(options) { option in
+            Button(option.approvalLabel(language)) {
+                store.answerPermission(request, optionId: option.optionId)
+            }
+            .buttonStyle(.bordered)
+            .help(option.name)
         }
     }
 }
@@ -4131,8 +4167,6 @@ private struct EventRowView: View {
     var disclosureKey: String? = nil
     var fallbackErrorKind: ErrorKind? = nil
     var fallbackResetAt: String? = nil
-    var answeringRequestIds: Set<String> = []
-    var onAnswerPermission: ((String, String) -> Void)? = nil
 
     var body: some View {
         switch event.type {
@@ -4207,11 +4241,6 @@ private struct EventRowView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             } else {
                 VStack(alignment: .leading, spacing: 10) {
-                    if onAnswerPermission != nil {
-                        Label(UIString.contentApprovalRequired.text(uiLanguage), systemImage: "hand.raised.fill")
-                            .shioriFont(.caption, weight: .semibold)
-                            .accessibilityAddTraits(.isHeader)
-                    }
                     Text(verbatim: uiLanguage.approvalTitle(event.permissionMessage ?? UIString.contentPermissionRequest.text(uiLanguage)))
                         .shioriFont(.callout, weight: .medium)
                         .textSelection(.enabled)
@@ -4224,21 +4253,6 @@ private struct EventRowView: View {
                         Text(decision == "cancelled" ? UIString.contentApprovalClosed.text(uiLanguage) : String(format: UIString.contentAnswered.text(uiLanguage), event.options?.first { $0.optionId == decision }?.name ?? decision))
                             .shioriFont(.caption)
                             .foregroundStyle(.secondary)
-                    } else if let requestId = event.requestId, let options = event.options, let onAnswerPermission {
-                        let isAnswering = answeringRequestIds.contains(requestId)
-                        ViewThatFits(in: .horizontal) {
-                            HStack(spacing: 8) {
-                                permissionButtons(options, requestId: requestId, action: onAnswerPermission)
-                            }
-                            VStack(alignment: .leading, spacing: 6) {
-                                permissionButtons(options, requestId: requestId, action: onAnswerPermission)
-                            }
-                        }
-                        .disabled(isAnswering)
-                        if isAnswering {
-                            ProgressView(UIString.contentSendingResponse.text(uiLanguage))
-                                .controlSize(.small)
-                        }
                     } else {
                         Text(UIString.contentUnanswered.text(uiLanguage)).shioriFont(.caption).foregroundStyle(.secondary)
                     }
@@ -4253,14 +4267,6 @@ private struct EventRowView: View {
                 .shioriFont(.caption)
                 .foregroundStyle(.secondary)
                 .frame(maxWidth: .infinity, alignment: .leading)
-        }
-    }
-
-    private func permissionButtons(_ options: [PermissionOption], requestId: String, action: @escaping (String, String) -> Void) -> some View {
-        ForEach(options) { option in
-            Button(option.approvalLabel(uiLanguage)) { action(requestId, option.optionId) }
-                .buttonStyle(.bordered)
-                .help(option.name)
         }
     }
 }
@@ -5021,9 +5027,6 @@ private struct PermissionPopupCard: View {
 
     var body: some View {
         // Broader or untyped choices require opening the session to review the full list.
-        let approveOption = popup.quickApproval
-        let rejectOption = popup.options.first { $0.kind == "reject_once" }
-        let isAnswering = store.answeringRequestIds.contains(popup.requestId)
         let contextLabel: String = {
             if let project = popup.projectName, !project.isEmpty {
                 return "\(project) · \(popup.threadTitle)"
@@ -5037,6 +5040,7 @@ private struct PermissionPopupCard: View {
                     .foregroundStyle(.orange)
                     .shioriFont(.callout)
                 Text(UIString.contentApprovalRequest.text(uiLanguage))
+                    .foregroundStyle(.orange)
                     .shioriFont(.callout, weight: .bold)
                 Text(popup.provider.displayName)
                     .shioriFont(.caption2, weight: .semibold)
@@ -5085,60 +5089,23 @@ private struct PermissionPopupCard: View {
             ApprovalExplanation(language: uiLanguage, summary: popup.approvalSummary, reason: popup.approvalReason)
                 .lineLimit(3)
 
-            if isAnswering {
-                HStack(spacing: 6) {
-                    ProgressView()
-                        .controlSize(.small)
-                    Text(UIString.contentSendingResponse.text(uiLanguage))
-                        .shioriFont(.caption)
-                        .foregroundStyle(.secondary)
+            PermissionActions(request: popup, options: popup.quickOptions, store: store)
+                .controlSize(.small)
+            HStack(spacing: 8) {
+                Button(UIString.openAction.text(uiLanguage)) {
+                    store.selectThread(popup.threadId, focusPrompt: false)
                 }
-            } else {
-                HStack(spacing: 8) {
-                    if let approveOption {
-                        Button(approveOption.approvalLabel(uiLanguage)) {
-                            store.answerPermission(
-                                threadId: popup.threadId,
-                                turnId: popup.turnId,
-                                requestId: popup.requestId,
-                                optionId: approveOption.optionId
-                            )
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .tint(.orange)
-                        .controlSize(.small)
-                        .help(approveOption.name)
-                    }
-                    if let rejectOption {
-                        Button(UIString.contentDeny.text(uiLanguage)) {
-                            store.answerPermission(
-                                threadId: popup.threadId,
-                                turnId: popup.turnId,
-                                requestId: popup.requestId,
-                                optionId: rejectOption.optionId
-                            )
-                        }
-                        .buttonStyle(.bordered)
-                        .controlSize(.small)
-                        .help(rejectOption.name)
-                    }
-                    if approveOption == nil {
-                        Button(UIString.openAction.text(uiLanguage)) {
-                            store.selectThread(popup.threadId, focusPrompt: false)
-                        }
-                        .controlSize(.small)
-                    }
-                    if !popup.commandCandidates.isEmpty {
-                        AllowlistButton(candidates: popup.commandCandidates, store: store)
-                    }
-                    Spacer(minLength: 4)
-                    Button(UIString.contentClose.text(uiLanguage)) {
-                        store.dismissPermissionPopup(id: popup.id)
-                    }
-                    .buttonStyle(.borderless)
-                    .controlSize(.small)
-                    .foregroundStyle(.secondary)
+                .controlSize(.small)
+                if !popup.commandCandidates.isEmpty {
+                    AllowlistButton(candidates: popup.commandCandidates, store: store)
                 }
+                Spacer(minLength: 4)
+                Button(UIString.contentClose.text(uiLanguage)) {
+                    store.dismissPermissionPopup(id: popup.id)
+                }
+                .buttonStyle(.borderless)
+                .controlSize(.small)
+                .foregroundStyle(.secondary)
             }
         }
         .padding(12)
@@ -6361,7 +6328,7 @@ private struct HandoffSheet: View {
                         .font(.callout)
                 }
                 if let thread = store.selectedThread, thread.id == parent.id {
-                    PermissionRequestsView(thread: thread, store: store)
+                    PermissionRequestsView(store: store)
                 }
                 if !liveMemoText.isEmpty {
                     ScrollView {

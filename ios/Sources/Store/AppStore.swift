@@ -684,8 +684,19 @@ final class AppStore: ObservableObject {
         }
     }
 
+    var hasCurrentPermissionDetail: Bool {
+        guard let id = selectedID, let details, details.thread.id == id,
+              let listed = threads.first(where: { $0.id == id }),
+              listed.status == .waitingPermission, !listed.readOnly, !listed.isArchived,
+              listed.canAnswerPermission == true, listed.updatedAt == details.thread.updatedAt else { return false }
+        return listed.currentTurnId == nil || listed.currentTurnId == details.turns.last?.id
+    }
+
     func answer(id: String, turnID: String, requestID: String, optionID: String) async {
-        guard let client, !busy, connection == .online else { return }
+        guard let client, !busy, selectedID == id, hasCurrentPermissionDetail, let details,
+              case .pending(let items, nil) = PermissionApprovalState.resolve(detail: details, connection: connection),
+              items.contains(where: { $0.turnID == turnID && $0.requestID == requestID &&
+                  $0.options.contains(where: { $0.optionId == optionID }) }) else { return }
         busy = true; defer { busy = false }
         do { _ = try await client.answerPermission(id: id, turnId: turnID, requestId: requestID, optionId: optionID); await afterMutation(japanese ? "回答を受け付けました。" : "Response accepted.") }
         catch { await mutationFailure(error, action: japanese ? "リクエストに回答" : "answer the request") }
