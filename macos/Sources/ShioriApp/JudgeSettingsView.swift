@@ -337,12 +337,7 @@ struct JudgeSettingsView: View {
                     .font(.system(.callout, design: .monospaced)).textSelection(.enabled)
             }
             DisclosureGroup(UIString.approvalHistory.text(language)) {
-                if let threadId = store.selectedThreadId {
-                    ApprovalHistoryView(store: store, language: language, form: form, threadId: threadId)
-                        .id(threadId)
-                } else {
-                    Text(UIString.approvalSelectThread.text(language))
-                }
+                ApprovalHistoryView(store: store, language: language, form: form)
             }
         }
     }
@@ -691,7 +686,6 @@ private struct ApprovalHistoryView: View {
     let store: AppStore
     let language: UILanguage
     let form: AutoApprovalForm
-    let threadId: String
 
     @State private var entries: [ApprovalHistoryEntry] = []
     @State private var selection = ApprovalRuleSelection()
@@ -711,7 +705,6 @@ private struct ApprovalHistoryView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text(store.selectedThread?.title ?? threadId).lineLimit(1)
                 Spacer()
                 Button(UIString.reload.text(language)) { Task { await load() } }
                     .disabled(loading)
@@ -845,7 +838,7 @@ private struct ApprovalHistoryView: View {
         clearSelection()
         defer { loading = false }
         do {
-            entries = try await store.approvalHistory(threadId: threadId).reversed()
+            entries = try await store.approvalHistory()
         } catch { loadError = language.approvalMessage(error.localizedDescription) }
     }
 
@@ -854,7 +847,7 @@ private struct ApprovalHistoryView: View {
         matchError = nil
         do {
             try await Task.sleep(for: .milliseconds(300))
-            let result = try await store.approvalMatches(threadId: threadId, patterns: patterns)
+            let result = try await store.approvalMatches(entries: entries, patterns: patterns)
             if !Task.isCancelled { checked = (patterns, result) }
         } catch {
             if !Task.isCancelled { matchError = language.approvalMessage(error.localizedDescription) }

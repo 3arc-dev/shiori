@@ -111,7 +111,8 @@ type Turn struct {
 	Error        string       `json:"error,omitempty"`
 	ErrorResetAt string       `json:"errorResetAt,omitempty"`
 	// Derived from the timestamps of the existing history batches.
-	ThinkingSince string `json:"-"`
+	ThinkingSince string         `json:"-"`
+	ApprovalTimes map[int]string `json:"-"`
 }
 
 func IsRunningTool(event Event) bool {

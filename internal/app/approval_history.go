@@ -109,12 +109,16 @@ func (e *ApprovalHistoryEntry) normalizeAndCheckSecret() bool {
 }
 
 func ApprovalMatches(thread domain.Thread, patterns []string) (matchedIDs, deniedIDs []string, err error) {
+	return MatchApprovalEntries(ApprovalHistory(thread), patterns)
+}
+
+func MatchApprovalEntries(entries []ApprovalHistoryEntry, patterns []string) (matchedIDs, deniedIDs []string, err error) {
 	rules, err := (ApprovalSettings{Patterns: patterns}).compile()
 	if err != nil {
 		return nil, nil, err
 	}
 	matchedIDs, deniedIDs = []string{}, []string{}
-	for _, entry := range ApprovalHistory(thread) {
+	for _, entry := range entries {
 		if _, ok := rules.match(entry.Operations); !ok {
 			continue
 		}

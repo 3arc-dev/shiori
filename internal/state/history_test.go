@@ -322,3 +322,32 @@ func TestCLIStartAllowsAgy(t *testing.T) {
 		}
 	})
 }
+
+func TestRecentApprovalEvents(t *testing.T) {
+	store := newTestStore(t)
+	a, ga := makeDraft(t, store, "codex")
+	b, gb := makeDraft(t, store, "codex")
+	first := startFixture(t, store, a, ga, testOwner)
+	second := startFixture(t, store, b, gb, testOwner)
+	now := time.Now()
+	save := func(id string, run Started, key, title string) {
+		now = now.Add(time.Second)
+		event := Event{key, domain.Event{"type": "permission", "requestId": key, "title": title, "options": []any{}, "approvalSource": "manual", "decision": "allow"}}
+		update(t, store, func(tx *Tx) error {
+			return tx.SaveOutput(id, run.Run.ID, []Event{event}, nil, nil, now)
+		})
+	}
+	save(a, first, "old", "old")
+	save(a, first, "same", "pending")
+	save(b, second, "same", "second")
+	save(a, first, "same", "updated")
+	if err := store.Read(func(tx *Tx) error {
+		got := tx.RecentApprovalEvents(2)
+		if len(got) != 2 || got[0]["title"] != "updated" || got[1]["title"] != "second" || got[0]["requestId"] == got[1]["requestId"] || len(tx.RecentApprovalEvents(100)) != 3 {
+			t.Fatalf("unexpected recent approvals: %v", got)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
