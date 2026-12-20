@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -65,35 +64,12 @@ func TestRemoteApprovalOpaqueOptions(t *testing.T) {
 		t.Fatal(err)
 	}
 	gateway := &remote.Gateway{Devices: devices, Methods: methods, Audit: &remote.Audit{Path: filepath.Join(root, "events/remote-audit.jsonl")}}
-	call := func(method string, params any) (int, map[string]json.RawMessage) {
-		t.Helper()
-		body, _ := json.Marshal(map[string]any{"v": 1, "id": 1, "method": method, "params": params})
-		req := httptest.NewRequest("POST", "/rpc", strings.NewReader(string(body)))
-		req.Header.Set("Content-Type", "application/json")
-		req.Header.Set("Authorization", "Bearer "+token)
-		w := httptest.NewRecorder()
-		gateway.ServeHTTP(w, req)
-		var result map[string]json.RawMessage
-		if w.Code == 200 {
-			if err := json.Unmarshal(w.Body.Bytes(), &result); err != nil {
-				t.Fatal(err)
-			}
-		}
-		return w.Code, result
-	}
+	call := gatewayCall(t, gateway)
 	rpcCode := func(method string, params any) string {
 		t.Helper()
-		status, r := call(method, params)
-		if status != 200 {
-			t.Fatalf("%s status %d", method, status)
-		}
-		var e struct {
-			Code string `json:"code"`
-		}
-		_ = json.Unmarshal(r["error"], &e)
-		return e.Code
+		_, reason := call(token, method, params)
+		return reason
 	}
-
 	// The synthetic ACP agent emits a masked permission (options only, no
 	// recognized toolCall) and writes an execution marker only if a private
 	// allow choice ever reached it. No real provider binary is used.

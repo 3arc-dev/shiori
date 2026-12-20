@@ -557,6 +557,14 @@ message PermissionOption {
   optional string kind = 3;
 }
 
+// Only the local event can preserve extra provider-defined fields.
+message EventPermissionOption {
+  optional string option_id = 1;
+  optional string name = 2;
+  optional string kind = 3;
+  optional bytes extra_json = 4;
+}
+
 // The running tool summary contains only display fields from the input.
 message RunningTool {
   optional string type = 1;
@@ -583,7 +591,7 @@ message Event {
   optional string app_name = 13;
   optional string bundle_id = 14;
   optional string server_name = 15;
-  repeated PermissionOption options = 16;
+  repeated EventPermissionOption options = 16;
   optional string decision = 17;
   optional bool auto_approved = 18;
   optional string auto_approved_reason = 19;
@@ -615,6 +623,9 @@ message Event {
   optional string approval_source = 44;
   repeated int64 approval_rule_lines = 45;
   optional string approval_outcome = 46;
+  // Unknown provider event fields are preserved for local, full-fidelity reads.
+  // MobileEvent deliberately has no extension payload.
+  optional bytes extra_json = 47;
 }
 
 // Display fields only. Do not forward raw events or unprojected provider payloads.

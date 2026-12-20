@@ -2,7 +2,6 @@ package socketapi
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
@@ -12,6 +11,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/3arc-dev/shiori/internal/wire"
 	"golang.org/x/sys/unix"
 )
 
@@ -115,7 +115,8 @@ func listen(root, name string) (*net.UnixListener, func(), error) {
 	return listener, cleanup, nil
 }
 
-func ServeNamed(ctx context.Context, listener *net.UnixListener, methods Methods) error {
+func ServeNamed(ctx context.Context, listener *net.UnixListener, methods Methods, access wire.Listener) error {
+	mux := NewMux(access, methods, ResponseLimit)
 	ctx, cancel := context.WithCancel(ctx)
 	var clients sync.WaitGroup
 	defer func() {
@@ -139,7 +140,7 @@ func ServeNamed(ctx context.Context, listener *net.UnixListener, methods Methods
 		clients.Add(1)
 		go func() {
 			defer clients.Done()
-			serveConnection(ctx, conn, methods, nil)
+			serveConnection(ctx, conn, mux, nil)
 		}()
 	}
 }
@@ -165,7 +166,7 @@ func Inherited(file *os.File) (*net.UnixConn, error) {
 }
 
 func ServeUI(ctx context.Context, conn *net.UnixConn, methods Methods, disconnect context.CancelFunc) {
-	serveConnection(ctx, conn, methods, disconnect)
+	serveConnection(ctx, conn, NewMux(wire.UI, methods, ResponseLimit), disconnect)
 }
 
 func VerifyPeerUID(fd int, expectedUID int) error {
@@ -216,29 +217,24 @@ func Notify(root string) {
 // NotifySubagentQueue asks the UI to handle a queued result when it owns the
 // execution environment. False lets a CLI caller use its background worker.
 func NotifySubagentQueue(root, parentID string) bool {
-	params, _ := json.Marshal(parentID)
 	// Resuming the queue may wait for the store lock and persist a new turn.
 	// Keep the ordinary refresh notification short, but allow this request to
 	// finish before deciding that a separate worker must take over.
-	return notify(root, "ui.notifySubagentQueue", params, 30*time.Second)
+	return notify(root, "ui.notifySubagentQueue", parentID, 30*time.Second)
 }
 
-func notify(root, method string, params json.RawMessage, timeout time.Duration) bool {
+func notify(root, method string, params any, timeout time.Duration) bool {
 	conn, err := net.DialTimeout("unix", filepath.Join(root, "local", "run", "shiori.sock"), 100*time.Millisecond)
 	if err != nil {
 		return false
 	}
-	defer conn.Close()
 	if err := verifyPeer(conn.(*net.UnixConn), os.Getuid(), false); err != nil {
+		_ = conn.Close()
 		return false
 	}
-	_ = conn.SetDeadline(time.Now().Add(timeout))
-	body, err := json.Marshal(request{Version: Version, ID: json.RawMessage("1"), Method: method, Params: params})
-	if err != nil || writeFrame(conn, body) != nil {
-		return false
-	}
-	data, err := readFrame(conn, RequestLimit)
-	var reply response
-	return err == nil && json.Unmarshal(data, &reply) == nil &&
-		reply.Version == Version && string(reply.ID) == "1" && reply.Error == nil
+	client := NewClient(conn)
+	defer client.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	return client.Call(ctx, method, params, nil) == nil
 }

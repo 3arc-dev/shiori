@@ -21,7 +21,7 @@ var ErrPairing = errors.New("pairing code is invalid or expired")
 type Device struct {
 	ID         string     `json:"id"`
 	Name       string     `json:"name"`
-	TokenHash  string     `json:"tokenHash"`
+	TokenHash  string     `json:"tokenHash,omitempty"`
 	CreatedAt  time.Time  `json:"createdAt"`
 	LastSeenAt *time.Time `json:"lastSeenAt,omitempty"`
 }

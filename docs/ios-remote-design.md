@@ -2,6 +2,8 @@
 
 The native iPhone app connects to the Shiori daemon on the Mac to view threads, answer approval requests, and send instructions. For installation and pairing, see [iPhone setup](iphone.md).
 
+> The following is the original iPhone rollout design. For the current ConnectRPC transport, listener registrations, device scopes and cutover requirements, see [multi-machine sessions](multi-machine.md#transport-connectrpc). The old JSON-RPC endpoints have been removed.
+
 ## 1. Background, goals, and assumptions
 
 ### Goals

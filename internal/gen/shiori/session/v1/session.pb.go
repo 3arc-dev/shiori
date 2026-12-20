@@ -4926,6 +4926,75 @@ func (x *PermissionOption) GetKind() string {
 	return ""
 }
 
+// Only the local event can preserve extra provider-defined fields.
+type EventPermissionOption struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	OptionId      *string                `protobuf:"bytes,1,opt,name=option_id,json=optionId,proto3,oneof" json:"option_id,omitempty"`
+	Name          *string                `protobuf:"bytes,2,opt,name=name,proto3,oneof" json:"name,omitempty"`
+	Kind          *string                `protobuf:"bytes,3,opt,name=kind,proto3,oneof" json:"kind,omitempty"`
+	ExtraJson     []byte                 `protobuf:"bytes,4,opt,name=extra_json,json=extraJson,proto3,oneof" json:"extra_json,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *EventPermissionOption) Reset() {
+	*x = EventPermissionOption{}
+	mi := &file_shiori_session_v1_session_proto_msgTypes[68]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *EventPermissionOption) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*EventPermissionOption) ProtoMessage() {}
+
+func (x *EventPermissionOption) ProtoReflect() protoreflect.Message {
+	mi := &file_shiori_session_v1_session_proto_msgTypes[68]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use EventPermissionOption.ProtoReflect.Descriptor instead.
+func (*EventPermissionOption) Descriptor() ([]byte, []int) {
+	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{68}
+}
+
+func (x *EventPermissionOption) GetOptionId() string {
+	if x != nil && x.OptionId != nil {
+		return *x.OptionId
+	}
+	return ""
+}
+
+func (x *EventPermissionOption) GetName() string {
+	if x != nil && x.Name != nil {
+		return *x.Name
+	}
+	return ""
+}
+
+func (x *EventPermissionOption) GetKind() string {
+	if x != nil && x.Kind != nil {
+		return *x.Kind
+	}
+	return ""
+}
+
+func (x *EventPermissionOption) GetExtraJson() []byte {
+	if x != nil {
+		return x.ExtraJson
+	}
+	return nil
+}
+
 // The running tool summary contains only display fields from the input.
 type RunningTool struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -4940,7 +5009,7 @@ type RunningTool struct {
 
 func (x *RunningTool) Reset() {
 	*x = RunningTool{}
-	mi := &file_shiori_session_v1_session_proto_msgTypes[68]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[69]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4952,7 +5021,7 @@ func (x *RunningTool) String() string {
 func (*RunningTool) ProtoMessage() {}
 
 func (x *RunningTool) ProtoReflect() protoreflect.Message {
-	mi := &file_shiori_session_v1_session_proto_msgTypes[68]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[69]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4965,7 +5034,7 @@ func (x *RunningTool) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RunningTool.ProtoReflect.Descriptor instead.
 func (*RunningTool) Descriptor() ([]byte, []int) {
-	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{68}
+	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{69}
 }
 
 func (x *RunningTool) GetType() string {
@@ -5005,40 +5074,40 @@ func (x *RunningTool) GetInput() *ProjectedInput {
 
 // Only provider tool input and output are arbitrary JSON. Store their original JSON bytes, including null.
 type Event struct {
-	state              protoimpl.MessageState `protogen:"open.v1"`
-	Type               *string                `protobuf:"bytes,1,opt,name=type,proto3,oneof" json:"type,omitempty"`
-	Text               *string                `protobuf:"bytes,2,opt,name=text,proto3,oneof" json:"text,omitempty"`
-	Name               *string                `protobuf:"bytes,3,opt,name=name,proto3,oneof" json:"name,omitempty"`
-	Status             *string                `protobuf:"bytes,4,opt,name=status,proto3,oneof" json:"status,omitempty"`
-	StartedAt          *string                `protobuf:"bytes,5,opt,name=started_at,json=startedAt,proto3,oneof" json:"started_at,omitempty"`
-	Message            *string                `protobuf:"bytes,6,opt,name=message,proto3,oneof" json:"message,omitempty"`
-	Kind               *string                `protobuf:"bytes,7,opt,name=kind,proto3,oneof" json:"kind,omitempty"`
-	ResetAt            *string                `protobuf:"bytes,8,opt,name=reset_at,json=resetAt,proto3,oneof" json:"reset_at,omitempty"`
-	Used               *int64                 `protobuf:"varint,9,opt,name=used,proto3,oneof" json:"used,omitempty"`
-	Size               *int64                 `protobuf:"varint,10,opt,name=size,proto3,oneof" json:"size,omitempty"`
-	RequestId          *string                `protobuf:"bytes,11,opt,name=request_id,json=requestId,proto3,oneof" json:"request_id,omitempty"`
-	Title              *string                `protobuf:"bytes,12,opt,name=title,proto3,oneof" json:"title,omitempty"`
-	AppName            *string                `protobuf:"bytes,13,opt,name=app_name,json=appName,proto3,oneof" json:"app_name,omitempty"`
-	BundleId           *string                `protobuf:"bytes,14,opt,name=bundle_id,json=bundleId,proto3,oneof" json:"bundle_id,omitempty"`
-	ServerName         *string                `protobuf:"bytes,15,opt,name=server_name,json=serverName,proto3,oneof" json:"server_name,omitempty"`
-	Options            []*PermissionOption    `protobuf:"bytes,16,rep,name=options,proto3" json:"options,omitempty"`
-	Decision           *string                `protobuf:"bytes,17,opt,name=decision,proto3,oneof" json:"decision,omitempty"`
-	AutoApproved       *bool                  `protobuf:"varint,18,opt,name=auto_approved,json=autoApproved,proto3,oneof" json:"auto_approved,omitempty"`
-	AutoApprovedReason *string                `protobuf:"bytes,19,opt,name=auto_approved_reason,json=autoApprovedReason,proto3,oneof" json:"auto_approved_reason,omitempty"`
-	ReasonCode         *string                `protobuf:"bytes,20,opt,name=reason_code,json=reasonCode,proto3,oneof" json:"reason_code,omitempty"`
-	Model              *string                `protobuf:"bytes,21,opt,name=model,proto3,oneof" json:"model,omitempty"`
-	Command            *string                `protobuf:"bytes,22,opt,name=command,proto3,oneof" json:"command,omitempty"`
-	LatencyMs          *int64                 `protobuf:"varint,23,opt,name=latency_ms,json=latencyMs,proto3,oneof" json:"latency_ms,omitempty"`
-	Timestamp          *string                `protobuf:"bytes,24,opt,name=timestamp,proto3,oneof" json:"timestamp,omitempty"`
-	Outcome            *string                `protobuf:"bytes,25,opt,name=outcome,proto3,oneof" json:"outcome,omitempty"`
-	ApprovalSummary    *string                `protobuf:"bytes,26,opt,name=approval_summary,json=approvalSummary,proto3,oneof" json:"approval_summary,omitempty"`
-	ApprovalReason     *string                `protobuf:"bytes,27,opt,name=approval_reason,json=approvalReason,proto3,oneof" json:"approval_reason,omitempty"`
-	InputJson          []byte                 `protobuf:"bytes,28,opt,name=input_json,json=input,proto3,oneof" json:"input_json,omitempty"`
-	OutputJson         []byte                 `protobuf:"bytes,29,opt,name=output_json,json=output,proto3,oneof" json:"output_json,omitempty"`
-	Line               *string                `protobuf:"bytes,30,opt,name=line,proto3,oneof" json:"line,omitempty"`
-	Subtype            *string                `protobuf:"bytes,31,opt,name=subtype,proto3,oneof" json:"subtype,omitempty"`
-	Prompt             *string                `protobuf:"bytes,32,opt,name=prompt,proto3,oneof" json:"prompt,omitempty"`
-	SentAt             *string                `protobuf:"bytes,33,opt,name=sent_at,json=sentAt,proto3,oneof" json:"sent_at,omitempty"`
+	state              protoimpl.MessageState   `protogen:"open.v1"`
+	Type               *string                  `protobuf:"bytes,1,opt,name=type,proto3,oneof" json:"type,omitempty"`
+	Text               *string                  `protobuf:"bytes,2,opt,name=text,proto3,oneof" json:"text,omitempty"`
+	Name               *string                  `protobuf:"bytes,3,opt,name=name,proto3,oneof" json:"name,omitempty"`
+	Status             *string                  `protobuf:"bytes,4,opt,name=status,proto3,oneof" json:"status,omitempty"`
+	StartedAt          *string                  `protobuf:"bytes,5,opt,name=started_at,json=startedAt,proto3,oneof" json:"started_at,omitempty"`
+	Message            *string                  `protobuf:"bytes,6,opt,name=message,proto3,oneof" json:"message,omitempty"`
+	Kind               *string                  `protobuf:"bytes,7,opt,name=kind,proto3,oneof" json:"kind,omitempty"`
+	ResetAt            *string                  `protobuf:"bytes,8,opt,name=reset_at,json=resetAt,proto3,oneof" json:"reset_at,omitempty"`
+	Used               *int64                   `protobuf:"varint,9,opt,name=used,proto3,oneof" json:"used,omitempty"`
+	Size               *int64                   `protobuf:"varint,10,opt,name=size,proto3,oneof" json:"size,omitempty"`
+	RequestId          *string                  `protobuf:"bytes,11,opt,name=request_id,json=requestId,proto3,oneof" json:"request_id,omitempty"`
+	Title              *string                  `protobuf:"bytes,12,opt,name=title,proto3,oneof" json:"title,omitempty"`
+	AppName            *string                  `protobuf:"bytes,13,opt,name=app_name,json=appName,proto3,oneof" json:"app_name,omitempty"`
+	BundleId           *string                  `protobuf:"bytes,14,opt,name=bundle_id,json=bundleId,proto3,oneof" json:"bundle_id,omitempty"`
+	ServerName         *string                  `protobuf:"bytes,15,opt,name=server_name,json=serverName,proto3,oneof" json:"server_name,omitempty"`
+	Options            []*EventPermissionOption `protobuf:"bytes,16,rep,name=options,proto3" json:"options,omitempty"`
+	Decision           *string                  `protobuf:"bytes,17,opt,name=decision,proto3,oneof" json:"decision,omitempty"`
+	AutoApproved       *bool                    `protobuf:"varint,18,opt,name=auto_approved,json=autoApproved,proto3,oneof" json:"auto_approved,omitempty"`
+	AutoApprovedReason *string                  `protobuf:"bytes,19,opt,name=auto_approved_reason,json=autoApprovedReason,proto3,oneof" json:"auto_approved_reason,omitempty"`
+	ReasonCode         *string                  `protobuf:"bytes,20,opt,name=reason_code,json=reasonCode,proto3,oneof" json:"reason_code,omitempty"`
+	Model              *string                  `protobuf:"bytes,21,opt,name=model,proto3,oneof" json:"model,omitempty"`
+	Command            *string                  `protobuf:"bytes,22,opt,name=command,proto3,oneof" json:"command,omitempty"`
+	LatencyMs          *int64                   `protobuf:"varint,23,opt,name=latency_ms,json=latencyMs,proto3,oneof" json:"latency_ms,omitempty"`
+	Timestamp          *string                  `protobuf:"bytes,24,opt,name=timestamp,proto3,oneof" json:"timestamp,omitempty"`
+	Outcome            *string                  `protobuf:"bytes,25,opt,name=outcome,proto3,oneof" json:"outcome,omitempty"`
+	ApprovalSummary    *string                  `protobuf:"bytes,26,opt,name=approval_summary,json=approvalSummary,proto3,oneof" json:"approval_summary,omitempty"`
+	ApprovalReason     *string                  `protobuf:"bytes,27,opt,name=approval_reason,json=approvalReason,proto3,oneof" json:"approval_reason,omitempty"`
+	InputJson          []byte                   `protobuf:"bytes,28,opt,name=input_json,json=input,proto3,oneof" json:"input_json,omitempty"`
+	OutputJson         []byte                   `protobuf:"bytes,29,opt,name=output_json,json=output,proto3,oneof" json:"output_json,omitempty"`
+	Line               *string                  `protobuf:"bytes,30,opt,name=line,proto3,oneof" json:"line,omitempty"`
+	Subtype            *string                  `protobuf:"bytes,31,opt,name=subtype,proto3,oneof" json:"subtype,omitempty"`
+	Prompt             *string                  `protobuf:"bytes,32,opt,name=prompt,proto3,oneof" json:"prompt,omitempty"`
+	SentAt             *string                  `protobuf:"bytes,33,opt,name=sent_at,json=sentAt,proto3,oneof" json:"sent_at,omitempty"`
 	// Steer events carry a JSON-encoded attachment array inside a string.
 	Attachments        *string  `protobuf:"bytes,34,opt,name=attachments,proto3,oneof" json:"attachments,omitempty"`
 	QueueMessageId     *string  `protobuf:"bytes,35,opt,name=queue_message_id,json=queueMessageId,proto3,oneof" json:"queue_message_id,omitempty"`
@@ -5053,13 +5122,16 @@ type Event struct {
 	ApprovalSource     *string  `protobuf:"bytes,44,opt,name=approval_source,json=approvalSource,proto3,oneof" json:"approval_source,omitempty"`
 	ApprovalRuleLines  []int64  `protobuf:"varint,45,rep,packed,name=approval_rule_lines,json=approvalRuleLines,proto3" json:"approval_rule_lines,omitempty"`
 	ApprovalOutcome    *string  `protobuf:"bytes,46,opt,name=approval_outcome,json=approvalOutcome,proto3,oneof" json:"approval_outcome,omitempty"`
-	unknownFields      protoimpl.UnknownFields
-	sizeCache          protoimpl.SizeCache
+	// Unknown provider event fields are preserved for local, full-fidelity reads.
+	// MobileEvent deliberately has no extension payload.
+	ExtraJson     []byte `protobuf:"bytes,47,opt,name=extra_json,json=extraJson,proto3,oneof" json:"extra_json,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Event) Reset() {
 	*x = Event{}
-	mi := &file_shiori_session_v1_session_proto_msgTypes[69]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[70]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5071,7 +5143,7 @@ func (x *Event) String() string {
 func (*Event) ProtoMessage() {}
 
 func (x *Event) ProtoReflect() protoreflect.Message {
-	mi := &file_shiori_session_v1_session_proto_msgTypes[69]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[70]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5084,7 +5156,7 @@ func (x *Event) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Event.ProtoReflect.Descriptor instead.
 func (*Event) Descriptor() ([]byte, []int) {
-	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{69}
+	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{70}
 }
 
 func (x *Event) GetType() string {
@@ -5192,7 +5264,7 @@ func (x *Event) GetServerName() string {
 	return ""
 }
 
-func (x *Event) GetOptions() []*PermissionOption {
+func (x *Event) GetOptions() []*EventPermissionOption {
 	if x != nil {
 		return x.Options
 	}
@@ -5409,6 +5481,13 @@ func (x *Event) GetApprovalOutcome() string {
 	return ""
 }
 
+func (x *Event) GetExtraJson() []byte {
+	if x != nil {
+		return x.ExtraJson
+	}
+	return nil
+}
+
 // Display fields only. Do not forward raw events or unprojected provider payloads.
 type MobileEvent struct {
 	state              protoimpl.MessageState `protogen:"open.v1"`
@@ -5447,7 +5526,7 @@ type MobileEvent struct {
 
 func (x *MobileEvent) Reset() {
 	*x = MobileEvent{}
-	mi := &file_shiori_session_v1_session_proto_msgTypes[70]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[71]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5459,7 +5538,7 @@ func (x *MobileEvent) String() string {
 func (*MobileEvent) ProtoMessage() {}
 
 func (x *MobileEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_shiori_session_v1_session_proto_msgTypes[70]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[71]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5472,7 +5551,7 @@ func (x *MobileEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MobileEvent.ProtoReflect.Descriptor instead.
 func (*MobileEvent) Descriptor() ([]byte, []int) {
-	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{70}
+	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{71}
 }
 
 func (x *MobileEvent) GetType() string {
@@ -5697,7 +5776,7 @@ type ProjectedInput struct {
 
 func (x *ProjectedInput) Reset() {
 	*x = ProjectedInput{}
-	mi := &file_shiori_session_v1_session_proto_msgTypes[71]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[72]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5709,7 +5788,7 @@ func (x *ProjectedInput) String() string {
 func (*ProjectedInput) ProtoMessage() {}
 
 func (x *ProjectedInput) ProtoReflect() protoreflect.Message {
-	mi := &file_shiori_session_v1_session_proto_msgTypes[71]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[72]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5722,7 +5801,7 @@ func (x *ProjectedInput) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ProjectedInput.ProtoReflect.Descriptor instead.
 func (*ProjectedInput) Descriptor() ([]byte, []int) {
-	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{71}
+	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{72}
 }
 
 func (x *ProjectedInput) GetValue() isProjectedInput_Value {
@@ -5826,7 +5905,7 @@ type ProjectedScalar struct {
 
 func (x *ProjectedScalar) Reset() {
 	*x = ProjectedScalar{}
-	mi := &file_shiori_session_v1_session_proto_msgTypes[72]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[73]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5838,7 +5917,7 @@ func (x *ProjectedScalar) String() string {
 func (*ProjectedScalar) ProtoMessage() {}
 
 func (x *ProjectedScalar) ProtoReflect() protoreflect.Message {
-	mi := &file_shiori_session_v1_session_proto_msgTypes[72]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[73]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5851,7 +5930,7 @@ func (x *ProjectedScalar) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ProjectedScalar.ProtoReflect.Descriptor instead.
 func (*ProjectedScalar) Descriptor() ([]byte, []int) {
-	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{72}
+	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{73}
 }
 
 func (x *ProjectedScalar) GetValue() isProjectedScalar_Value {
@@ -5932,7 +6011,7 @@ type ProjectedFields struct {
 
 func (x *ProjectedFields) Reset() {
 	*x = ProjectedFields{}
-	mi := &file_shiori_session_v1_session_proto_msgTypes[73]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[74]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5944,7 +6023,7 @@ func (x *ProjectedFields) String() string {
 func (*ProjectedFields) ProtoMessage() {}
 
 func (x *ProjectedFields) ProtoReflect() protoreflect.Message {
-	mi := &file_shiori_session_v1_session_proto_msgTypes[73]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[74]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5957,7 +6036,7 @@ func (x *ProjectedFields) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ProjectedFields.ProtoReflect.Descriptor instead.
 func (*ProjectedFields) Descriptor() ([]byte, []int) {
-	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{73}
+	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{74}
 }
 
 func (x *ProjectedFields) GetCommand() string {
@@ -6067,7 +6146,7 @@ type FileChanges struct {
 
 func (x *FileChanges) Reset() {
 	*x = FileChanges{}
-	mi := &file_shiori_session_v1_session_proto_msgTypes[74]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[75]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6079,7 +6158,7 @@ func (x *FileChanges) String() string {
 func (*FileChanges) ProtoMessage() {}
 
 func (x *FileChanges) ProtoReflect() protoreflect.Message {
-	mi := &file_shiori_session_v1_session_proto_msgTypes[74]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[75]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6092,7 +6171,7 @@ func (x *FileChanges) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FileChanges.ProtoReflect.Descriptor instead.
 func (*FileChanges) Descriptor() ([]byte, []int) {
-	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{74}
+	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{75}
 }
 
 func (x *FileChanges) GetItems() []*FileChange {
@@ -6112,7 +6191,7 @@ type FileChange struct {
 
 func (x *FileChange) Reset() {
 	*x = FileChange{}
-	mi := &file_shiori_session_v1_session_proto_msgTypes[75]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[76]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6124,7 +6203,7 @@ func (x *FileChange) String() string {
 func (*FileChange) ProtoMessage() {}
 
 func (x *FileChange) ProtoReflect() protoreflect.Message {
-	mi := &file_shiori_session_v1_session_proto_msgTypes[75]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[76]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6137,7 +6216,7 @@ func (x *FileChange) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FileChange.ProtoReflect.Descriptor instead.
 func (*FileChange) Descriptor() ([]byte, []int) {
-	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{75}
+	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{76}
 }
 
 func (x *FileChange) GetPath() string {
@@ -6168,7 +6247,7 @@ type FileChangeKind struct {
 
 func (x *FileChangeKind) Reset() {
 	*x = FileChangeKind{}
-	mi := &file_shiori_session_v1_session_proto_msgTypes[76]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[77]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6180,7 +6259,7 @@ func (x *FileChangeKind) String() string {
 func (*FileChangeKind) ProtoMessage() {}
 
 func (x *FileChangeKind) ProtoReflect() protoreflect.Message {
-	mi := &file_shiori_session_v1_session_proto_msgTypes[76]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[77]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6193,7 +6272,7 @@ func (x *FileChangeKind) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FileChangeKind.ProtoReflect.Descriptor instead.
 func (*FileChangeKind) Descriptor() ([]byte, []int) {
-	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{76}
+	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{77}
 }
 
 func (x *FileChangeKind) GetValue() isFileChangeKind_Value {
@@ -6246,7 +6325,7 @@ type FileChangeKindObject struct {
 
 func (x *FileChangeKindObject) Reset() {
 	*x = FileChangeKindObject{}
-	mi := &file_shiori_session_v1_session_proto_msgTypes[77]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[78]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6258,7 +6337,7 @@ func (x *FileChangeKindObject) String() string {
 func (*FileChangeKindObject) ProtoMessage() {}
 
 func (x *FileChangeKindObject) ProtoReflect() protoreflect.Message {
-	mi := &file_shiori_session_v1_session_proto_msgTypes[77]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[78]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6271,7 +6350,7 @@ func (x *FileChangeKindObject) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FileChangeKindObject.ProtoReflect.Descriptor instead.
 func (*FileChangeKindObject) Descriptor() ([]byte, []int) {
-	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{77}
+	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{78}
 }
 
 func (x *FileChangeKindObject) GetType() string {
@@ -7006,7 +7085,18 @@ const file_shiori_session_v1_session_proto_rawDesc = "" +
 	"\n" +
 	"_option_idB\a\n" +
 	"\x05_nameB\a\n" +
-	"\x05_kind\"\xe5\x01\n" +
+	"\x05_kind\"\xbe\x01\n" +
+	"\x15EventPermissionOption\x12 \n" +
+	"\toption_id\x18\x01 \x01(\tH\x00R\boptionId\x88\x01\x01\x12\x17\n" +
+	"\x04name\x18\x02 \x01(\tH\x01R\x04name\x88\x01\x01\x12\x17\n" +
+	"\x04kind\x18\x03 \x01(\tH\x02R\x04kind\x88\x01\x01\x12\"\n" +
+	"\n" +
+	"extra_json\x18\x04 \x01(\fH\x03R\textraJson\x88\x01\x01B\f\n" +
+	"\n" +
+	"_option_idB\a\n" +
+	"\x05_nameB\a\n" +
+	"\x05_kindB\r\n" +
+	"\v_extra_json\"\xe5\x01\n" +
 	"\vRunningTool\x12\x17\n" +
 	"\x04type\x18\x01 \x01(\tH\x00R\x04type\x88\x01\x01\x12\x17\n" +
 	"\x04name\x18\x02 \x01(\tH\x01R\x04name\x88\x01\x01\x12\x1b\n" +
@@ -7017,7 +7107,7 @@ const file_shiori_session_v1_session_proto_rawDesc = "" +
 	"\x05_typeB\a\n" +
 	"\x05_nameB\t\n" +
 	"\a_statusB\r\n" +
-	"\v_started_at\"\xcd\x11\n" +
+	"\v_started_at\"\x85\x12\n" +
 	"\x05Event\x12\x17\n" +
 	"\x04type\x18\x01 \x01(\tH\x00R\x04type\x88\x01\x01\x12\x17\n" +
 	"\x04text\x18\x02 \x01(\tH\x01R\x04text\x88\x01\x01\x12\x17\n" +
@@ -7038,8 +7128,8 @@ const file_shiori_session_v1_session_proto_rawDesc = "" +
 	"\bapp_name\x18\r \x01(\tH\fR\aappName\x88\x01\x01\x12 \n" +
 	"\tbundle_id\x18\x0e \x01(\tH\rR\bbundleId\x88\x01\x01\x12$\n" +
 	"\vserver_name\x18\x0f \x01(\tH\x0eR\n" +
-	"serverName\x88\x01\x01\x12=\n" +
-	"\aoptions\x18\x10 \x03(\v2#.shiori.session.v1.PermissionOptionR\aoptions\x12\x1f\n" +
+	"serverName\x88\x01\x01\x12B\n" +
+	"\aoptions\x18\x10 \x03(\v2(.shiori.session.v1.EventPermissionOptionR\aoptions\x12\x1f\n" +
 	"\bdecision\x18\x11 \x01(\tH\x0fR\bdecision\x88\x01\x01\x12(\n" +
 	"\rauto_approved\x18\x12 \x01(\bH\x10R\fautoApproved\x88\x01\x01\x125\n" +
 	"\x14auto_approved_reason\x18\x13 \x01(\tH\x11R\x12autoApprovedReason\x88\x01\x01\x12$\n" +
@@ -7074,7 +7164,9 @@ const file_shiori_session_v1_session_proto_rawDesc = "" +
 	"\x13approval_operations\x18+ \x03(\tR\x12approvalOperations\x12,\n" +
 	"\x0fapproval_source\x18, \x01(\tH(R\x0eapprovalSource\x88\x01\x01\x12.\n" +
 	"\x13approval_rule_lines\x18- \x03(\x03R\x11approvalRuleLines\x12.\n" +
-	"\x10approval_outcome\x18. \x01(\tH)R\x0fapprovalOutcome\x88\x01\x01B\a\n" +
+	"\x10approval_outcome\x18. \x01(\tH)R\x0fapprovalOutcome\x88\x01\x01\x12\"\n" +
+	"\n" +
+	"extra_json\x18/ \x01(\fH*R\textraJson\x88\x01\x01B\a\n" +
 	"\x05_typeB\a\n" +
 	"\x05_textB\a\n" +
 	"\x05_nameB\t\n" +
@@ -7125,7 +7217,8 @@ const file_shiori_session_v1_session_proto_rawDesc = "" +
 	"_sensitiveB\x0e\n" +
 	"\f_command_cwdB\x12\n" +
 	"\x10_approval_sourceB\x13\n" +
-	"\x11_approval_outcome\"\x81\v\n" +
+	"\x11_approval_outcomeB\r\n" +
+	"\v_extra_json\"\x81\v\n" +
 	"\vMobileEvent\x12\x17\n" +
 	"\x04type\x18\x01 \x01(\tH\x00R\x04type\x88\x01\x01\x12\x17\n" +
 	"\x04text\x18\x02 \x01(\tH\x01R\x04text\x88\x01\x01\x12\x17\n" +
@@ -7297,7 +7390,7 @@ func file_shiori_session_v1_session_proto_rawDescGZIP() []byte {
 	return file_shiori_session_v1_session_proto_rawDescData
 }
 
-var file_shiori_session_v1_session_proto_msgTypes = make([]protoimpl.MessageInfo, 78)
+var file_shiori_session_v1_session_proto_msgTypes = make([]protoimpl.MessageInfo, 79)
 var file_shiori_session_v1_session_proto_goTypes = []any{
 	(*ListThreadsRequest)(nil),           // 0: shiori.session.v1.ListThreadsRequest
 	(*ListThreadsResponse)(nil),          // 1: shiori.session.v1.ListThreadsResponse
@@ -7367,16 +7460,17 @@ var file_shiori_session_v1_session_proto_goTypes = []any{
 	(*Turn)(nil),                         // 65: shiori.session.v1.Turn
 	(*MobileTurn)(nil),                   // 66: shiori.session.v1.MobileTurn
 	(*PermissionOption)(nil),             // 67: shiori.session.v1.PermissionOption
-	(*RunningTool)(nil),                  // 68: shiori.session.v1.RunningTool
-	(*Event)(nil),                        // 69: shiori.session.v1.Event
-	(*MobileEvent)(nil),                  // 70: shiori.session.v1.MobileEvent
-	(*ProjectedInput)(nil),               // 71: shiori.session.v1.ProjectedInput
-	(*ProjectedScalar)(nil),              // 72: shiori.session.v1.ProjectedScalar
-	(*ProjectedFields)(nil),              // 73: shiori.session.v1.ProjectedFields
-	(*FileChanges)(nil),                  // 74: shiori.session.v1.FileChanges
-	(*FileChange)(nil),                   // 75: shiori.session.v1.FileChange
-	(*FileChangeKind)(nil),               // 76: shiori.session.v1.FileChangeKind
-	(*FileChangeKindObject)(nil),         // 77: shiori.session.v1.FileChangeKindObject
+	(*EventPermissionOption)(nil),        // 68: shiori.session.v1.EventPermissionOption
+	(*RunningTool)(nil),                  // 69: shiori.session.v1.RunningTool
+	(*Event)(nil),                        // 70: shiori.session.v1.Event
+	(*MobileEvent)(nil),                  // 71: shiori.session.v1.MobileEvent
+	(*ProjectedInput)(nil),               // 72: shiori.session.v1.ProjectedInput
+	(*ProjectedScalar)(nil),              // 73: shiori.session.v1.ProjectedScalar
+	(*ProjectedFields)(nil),              // 74: shiori.session.v1.ProjectedFields
+	(*FileChanges)(nil),                  // 75: shiori.session.v1.FileChanges
+	(*FileChange)(nil),                   // 76: shiori.session.v1.FileChange
+	(*FileChangeKind)(nil),               // 77: shiori.session.v1.FileChangeKind
+	(*FileChangeKindObject)(nil),         // 78: shiori.session.v1.FileChangeKindObject
 }
 var file_shiori_session_v1_session_proto_depIdxs = []int32{
 	53, // 0: shiori.session.v1.ListThreadsResponse.items:type_name -> shiori.session.v1.ThreadSummary
@@ -7395,7 +7489,7 @@ var file_shiori_session_v1_session_proto_depIdxs = []int32{
 	66, // 13: shiori.session.v1.GetMobileThreadResponse.turns:type_name -> shiori.session.v1.MobileTurn
 	62, // 14: shiori.session.v1.GetMobileThreadResponse.draft:type_name -> shiori.session.v1.MobileDraft
 	64, // 15: shiori.session.v1.GetMobileThreadResponse.queued_messages:type_name -> shiori.session.v1.MobileQueuedMessage
-	68, // 16: shiori.session.v1.GetMobileThreadResponse.running_tools:type_name -> shiori.session.v1.RunningTool
+	69, // 16: shiori.session.v1.GetMobileThreadResponse.running_tools:type_name -> shiori.session.v1.RunningTool
 	66, // 17: shiori.session.v1.GetMobileTurnsResponse.turns:type_name -> shiori.session.v1.MobileTurn
 	61, // 18: shiori.session.v1.CreateDraftRequest.draft:type_name -> shiori.session.v1.Draft
 	61, // 19: shiori.session.v1.SaveDraftRequest.draft:type_name -> shiori.session.v1.Draft
@@ -7405,25 +7499,25 @@ var file_shiori_session_v1_session_proto_depIdxs = []int32{
 	57, // 23: shiori.session.v1.ThreadSummary.subagent_to:type_name -> shiori.session.v1.SubagentLink
 	58, // 24: shiori.session.v1.ThreadSummary.crash_recovery:type_name -> shiori.session.v1.CrashRecovery
 	55, // 25: shiori.session.v1.ThreadSummary.project:type_name -> shiori.session.v1.ProjectRef
-	68, // 26: shiori.session.v1.ThreadSummary.running_tools:type_name -> shiori.session.v1.RunningTool
+	69, // 26: shiori.session.v1.ThreadSummary.running_tools:type_name -> shiori.session.v1.RunningTool
 	59, // 27: shiori.session.v1.Draft.attachments:type_name -> shiori.session.v1.Attachment
 	60, // 28: shiori.session.v1.MobileDraft.attachments:type_name -> shiori.session.v1.MobileAttachment
 	59, // 29: shiori.session.v1.QueuedMessage.attachments:type_name -> shiori.session.v1.Attachment
 	59, // 30: shiori.session.v1.Turn.attachments:type_name -> shiori.session.v1.Attachment
-	69, // 31: shiori.session.v1.Turn.events:type_name -> shiori.session.v1.Event
+	70, // 31: shiori.session.v1.Turn.events:type_name -> shiori.session.v1.Event
 	60, // 32: shiori.session.v1.MobileTurn.attachments:type_name -> shiori.session.v1.MobileAttachment
-	70, // 33: shiori.session.v1.MobileTurn.events:type_name -> shiori.session.v1.MobileEvent
-	71, // 34: shiori.session.v1.RunningTool.input:type_name -> shiori.session.v1.ProjectedInput
-	67, // 35: shiori.session.v1.Event.options:type_name -> shiori.session.v1.PermissionOption
+	71, // 33: shiori.session.v1.MobileTurn.events:type_name -> shiori.session.v1.MobileEvent
+	72, // 34: shiori.session.v1.RunningTool.input:type_name -> shiori.session.v1.ProjectedInput
+	68, // 35: shiori.session.v1.Event.options:type_name -> shiori.session.v1.EventPermissionOption
 	67, // 36: shiori.session.v1.MobileEvent.options:type_name -> shiori.session.v1.PermissionOption
-	71, // 37: shiori.session.v1.MobileEvent.input:type_name -> shiori.session.v1.ProjectedInput
-	72, // 38: shiori.session.v1.MobileEvent.output:type_name -> shiori.session.v1.ProjectedScalar
-	73, // 39: shiori.session.v1.ProjectedInput.fields:type_name -> shiori.session.v1.ProjectedFields
-	74, // 40: shiori.session.v1.ProjectedInput.changes:type_name -> shiori.session.v1.FileChanges
-	75, // 41: shiori.session.v1.ProjectedFields.changes:type_name -> shiori.session.v1.FileChange
-	75, // 42: shiori.session.v1.FileChanges.items:type_name -> shiori.session.v1.FileChange
-	76, // 43: shiori.session.v1.FileChange.kind:type_name -> shiori.session.v1.FileChangeKind
-	77, // 44: shiori.session.v1.FileChangeKind.object:type_name -> shiori.session.v1.FileChangeKindObject
+	72, // 37: shiori.session.v1.MobileEvent.input:type_name -> shiori.session.v1.ProjectedInput
+	73, // 38: shiori.session.v1.MobileEvent.output:type_name -> shiori.session.v1.ProjectedScalar
+	74, // 39: shiori.session.v1.ProjectedInput.fields:type_name -> shiori.session.v1.ProjectedFields
+	75, // 40: shiori.session.v1.ProjectedInput.changes:type_name -> shiori.session.v1.FileChanges
+	76, // 41: shiori.session.v1.ProjectedFields.changes:type_name -> shiori.session.v1.FileChange
+	76, // 42: shiori.session.v1.FileChanges.items:type_name -> shiori.session.v1.FileChange
+	77, // 43: shiori.session.v1.FileChange.kind:type_name -> shiori.session.v1.FileChangeKind
+	78, // 44: shiori.session.v1.FileChangeKind.object:type_name -> shiori.session.v1.FileChangeKindObject
 	0,  // 45: shiori.session.v1.SessionService.ListThreads:input_type -> shiori.session.v1.ListThreadsRequest
 	2,  // 46: shiori.session.v1.SessionService.GetThread:input_type -> shiori.session.v1.GetThreadRequest
 	4,  // 47: shiori.session.v1.SessionService.ListProjects:input_type -> shiori.session.v1.ListProjectsRequest
@@ -7554,32 +7648,33 @@ func file_shiori_session_v1_session_proto_init() {
 	file_shiori_session_v1_session_proto_msgTypes[68].OneofWrappers = []any{}
 	file_shiori_session_v1_session_proto_msgTypes[69].OneofWrappers = []any{}
 	file_shiori_session_v1_session_proto_msgTypes[70].OneofWrappers = []any{}
-	file_shiori_session_v1_session_proto_msgTypes[71].OneofWrappers = []any{
+	file_shiori_session_v1_session_proto_msgTypes[71].OneofWrappers = []any{}
+	file_shiori_session_v1_session_proto_msgTypes[72].OneofWrappers = []any{
 		(*ProjectedInput_Text)(nil),
 		(*ProjectedInput_Fields)(nil),
 		(*ProjectedInput_Changes)(nil),
 		(*ProjectedInput_Number)(nil),
 		(*ProjectedInput_Flag)(nil),
 	}
-	file_shiori_session_v1_session_proto_msgTypes[72].OneofWrappers = []any{
+	file_shiori_session_v1_session_proto_msgTypes[73].OneofWrappers = []any{
 		(*ProjectedScalar_Text)(nil),
 		(*ProjectedScalar_Number)(nil),
 		(*ProjectedScalar_Flag)(nil),
 	}
-	file_shiori_session_v1_session_proto_msgTypes[73].OneofWrappers = []any{}
-	file_shiori_session_v1_session_proto_msgTypes[75].OneofWrappers = []any{}
-	file_shiori_session_v1_session_proto_msgTypes[76].OneofWrappers = []any{
+	file_shiori_session_v1_session_proto_msgTypes[74].OneofWrappers = []any{}
+	file_shiori_session_v1_session_proto_msgTypes[76].OneofWrappers = []any{}
+	file_shiori_session_v1_session_proto_msgTypes[77].OneofWrappers = []any{
 		(*FileChangeKind_Text)(nil),
 		(*FileChangeKind_Object)(nil),
 	}
-	file_shiori_session_v1_session_proto_msgTypes[77].OneofWrappers = []any{}
+	file_shiori_session_v1_session_proto_msgTypes[78].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_shiori_session_v1_session_proto_rawDesc), len(file_shiori_session_v1_session_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   78,
+			NumMessages:   79,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

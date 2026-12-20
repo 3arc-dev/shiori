@@ -2,17 +2,15 @@ package socketapi
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"net"
+	"net/http"
 	"os"
 	"path/filepath"
-	"strconv"
 	"sync"
-	"sync/atomic"
-	"time"
-	"unicode/utf8"
 
+	"connectrpc.com/connect/v2"
+	"connectrpc.com/connect/v2/connecthttp"
 	"golang.org/x/sys/unix"
 )
 
@@ -48,145 +46,87 @@ func DialUI(ctx context.Context, root string) (*Client, error) {
 	return NewClient(conn), nil
 }
 
-// Client multiplexes calls on one connection. A failed call is never replayed.
+// Client multiplexes RPCs on a single verified stream.
 type Client struct {
-	conn    net.Conn
-	next    atomic.Uint64
-	writing chan struct{}
-
-	mu      sync.Mutex
-	pending map[uint64]chan response
-	err     error
+	conn      net.Conn
+	ready     chan struct{}
+	httpConn  *http.ClientConn
+	rpc       *connect.Client
+	err       error
+	closeOnce sync.Once
 }
 
-// NewClient takes ownership of an already verified stream.
+// NewClient takes ownership of conn. Writing the HTTP/2 preface can block,
+// so callers must be able to cancel a call or close the stream during setup.
 func NewClient(conn net.Conn) *Client {
-	c := &Client{conn: conn, writing: make(chan struct{}, 1), pending: make(map[uint64]chan response)}
-	go c.readLoop()
+	c := &Client{conn: conn, ready: make(chan struct{})}
+	go func() {
+		defer close(c.ready)
+		transport := &http.Transport{
+			Protocols: unixProtocols(),
+			HTTP2:     unixHTTP2Config(),
+			DialContext: func(context.Context, string, string) (net.Conn, error) {
+				return conn, nil
+			},
+		}
+		// ClientConn bypasses the connection pool and its request retries.
+		c.httpConn, c.err = transport.NewClientConn(context.Background(), "http", "localhost:80")
+		if c.err != nil {
+			_ = conn.Close()
+			return
+		}
+		client := &http.Client{
+			Transport:     c.httpConn,
+			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+		}
+		c.rpc = connect.NewClient(connecthttp.NewTransport(client, "http://localhost",
+			connecthttp.WithSendMaxBytes(RequestLimit), connecthttp.WithReadMaxBytes(ResponseLimit)))
+	}()
 	return c
 }
 
-func (c *Client) Close() error { return c.shutdown(net.ErrClosed) }
-
-func (c *Client) shutdown(err error) error {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if c.err != nil {
-		return nil
-	}
-	c.err = err
-	for _, ch := range c.pending {
-		close(ch)
-	}
-	c.pending = nil
-	return c.conn.Close()
+func (c *Client) Close() error {
+	var err error
+	c.closeOnce.Do(func() {
+		select {
+		case <-c.ready:
+		default:
+			err = c.conn.Close()
+			<-c.ready
+		}
+		if c.httpConn != nil {
+			err = c.httpConn.Close()
+		}
+	})
+	return err
 }
 
-func (c *Client) readLoop() {
-	for {
-		body, err := readFrame(c.conn, ResponseLimit)
-		if err != nil {
-			c.shutdown(err)
-			return
-		}
-		var r response
-		var id uint64
-		if !utf8.Valid(body) || json.Unmarshal(body, &r) != nil || r.Version != Version ||
-			json.Unmarshal(r.ID, &id) != nil || id == 0 || id > c.next.Load() ||
-			(r.Error == nil) != (r.Result != nil) {
-			c.shutdown(errors.New("Invalid UI response"))
-			return
-		}
-		c.mu.Lock()
-		if ch := c.pending[id]; ch != nil {
-			delete(c.pending, id)
-			ch <- r
-		}
-		c.mu.Unlock()
-	}
-}
-
-// Call cancels only the local wait once a request is sent. The server can still
-// complete the operation, so discard late responses without reusing their IDs.
-func (c *Client) Call(ctx context.Context, method string, params, result any) error {
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	if params == nil {
-		params = struct{}{}
-	}
-	raw, err := json.Marshal(params)
-	if err != nil {
-		return err
-	}
-	id := c.next.Add(1)
-	body, err := json.Marshal(request{Version: Version, ID: strconv.AppendUint(nil, id, 10), Method: method, Params: raw})
-	if err != nil {
-		return err
-	}
-	if len(body) > RequestLimit {
-		return errors.New("UI request exceeds 1 MiB")
-	}
-	ch := make(chan response, 1)
+func (c *Client) waitReady(ctx context.Context) error {
 	select {
 	case <-ctx.Done():
 		return ctx.Err()
-	case c.writing <- struct{}{}:
-	}
-	err = c.send(ctx, id, ch, body)
-	<-c.writing
-	if err != nil {
-		return err
-	}
-	select {
-	case <-ctx.Done():
-		c.mu.Lock()
-		delete(c.pending, id)
-		c.mu.Unlock()
-		return ctx.Err()
-	case reply, ok := <-ch:
-		if !ok {
-			return c.err
+	case <-c.ready:
+		if err := ctx.Err(); err != nil {
+			return err
 		}
-		if reply.Error != nil {
-			return reply.Error
-		}
-		if result == nil {
-			return nil
-		}
-		return json.Unmarshal(reply.Result, result)
-	}
-}
-
-func (c *Client) send(ctx context.Context, id uint64, ch chan response, body []byte) error {
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	c.mu.Lock()
-	if c.err != nil {
-		defer c.mu.Unlock()
 		return c.err
 	}
-	c.pending[id] = ch
-	c.mu.Unlock()
+}
 
-	// Interrupt a stalled write, but never let its cancellation affect the next writer.
-	_ = c.conn.SetWriteDeadline(time.Now().Add(writeTimeout))
-	interrupted := make(chan struct{})
-	stop := context.AfterFunc(ctx, func() {
-		_ = c.conn.SetWriteDeadline(time.Now())
-		close(interrupted)
-	})
-	err := writeFrame(c.conn, body)
-	if !stop() {
-		<-interrupted
+func (c *Client) Call(ctx context.Context, method string, params, result any) error {
+	if err := c.waitReady(ctx); err != nil {
+		return err
 	}
-	if err != nil {
-		// A partial frame leaves the stream unusable.
-		c.shutdown(err)
-		if ctx.Err() != nil {
-			return ctx.Err()
-		}
+	err := Call(ctx, c.rpc, method, params, result)
+	if err != nil && ctx.Err() != nil {
+		return ctx.Err()
 	}
 	return err
+}
+
+func (c *Client) Watch(ctx context.Context, notify func(string, uint64)) error {
+	if err := c.waitReady(ctx); err != nil {
+		return err
+	}
+	return Watch(ctx, c.rpc, notify)
 }

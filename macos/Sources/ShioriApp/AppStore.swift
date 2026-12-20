@@ -2927,22 +2927,22 @@ final class AppStore {
     private func startChangeListener(_ client: APIClient) {
         changeTask?.cancel()
         changeTask = Task {
-            var generation: UInt64 = 0
-            while !Task.isCancelled {
-                do {
-                    generation = try await client.waitForChanges(generation: generation)
-                    if Task.isCancelled { break }
+            do {
+                for try await _ in try await client.changes() {
+                    guard !Task.isCancelled, self.api === client else { return }
+                    // The first notice and periodic heartbeats are full invalidations.
                     await refreshList()
-                } catch {
-                    if !Task.isCancelled && self.daemonConnected {
-                        // A lost response is never replayed; reconnect starts with a fresh snapshot.
-                        self.pendingSave = nil
-                        await client.close()
-                        self.api = nil
-                        self.fatalError = UIString.storeDaemonLost.text(UILanguage.stored())
-                    }
-                    break // Polling remains available for the inherited UI core.
                 }
+            } catch {
+                // A terminal error and a clean EOF both end this subscription.
+            }
+            if !Task.isCancelled && self.daemonConnected && self.api === client {
+                // A lost response is never replayed. Reconnect starts with a fresh snapshot.
+                self.pendingSave = nil
+                await client.close()
+                guard self.api === client else { return }
+                self.api = nil
+                self.fatalError = UIString.storeDaemonLost.text(UILanguage.stored())
             }
         }
     }

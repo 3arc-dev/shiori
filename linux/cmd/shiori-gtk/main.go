@@ -215,7 +215,7 @@ func (w *window) connect() {
 				w.connection.SetText("Local daemon")
 			}
 			w.refresh()
-			w.watch(core, 0)
+			w.watch(core)
 			w.loadModels(false)
 			w.loadQuota(false)
 		})
@@ -258,8 +258,7 @@ func (w *window) rpc(method string, args, result any, done func(error)) {
 	}()
 }
 
-// Inherited UI connections only signal external notifications. Poll for
-// provider progress as well as changes made in another CLI process.
+// Keep quota and activity indicators fresh between notifications.
 func (w *window) poll() {
 	delay := uint(5000)
 	if slices.ContainsFunc(w.sessions, func(s session) bool { return s.Running() && !s.ReadOnly }) {
@@ -276,22 +275,18 @@ func (w *window) poll() {
 	})
 }
 
-func (w *window) watch(c *socketclient.Client, generation uint64) {
+func (w *window) watch(c *socketclient.Client) {
 	go func() {
-		var change struct{ Generation uint64 }
-		err := c.Call(w.ctx, "ui.waitChanges", params{"generation": generation}, &change)
+		err := c.Watch(w.ctx, func(_ string, _ uint64) {
+			glib.IdleAdd(func() {
+				if w.core == c {
+					w.requestRefresh()
+				}
+			})
+		})
 		glib.IdleAdd(func() {
-			if w.core != c {
-				return
-			}
-			if err != nil {
+			if w.ctx.Err() == nil && w.core == c && err != nil {
 				w.disconnected(err)
-				return
-			}
-			w.watch(c, change.Generation)
-			if change.Generation != generation {
-				// Coalesce event bursts without delaying control responses.
-				w.requestRefresh()
 			}
 		})
 	}()

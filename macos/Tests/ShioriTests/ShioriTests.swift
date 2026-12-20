@@ -624,6 +624,14 @@ final class ShioriTests: XCTestCase {
         let status = try await client.fetchStatus()
         XCTAssertEqual(status.stateRoot, root.path)
         XCTAssertNotNil(status.daemonInstanceId)
+        var watch = try await client.changes().makeAsyncIterator()
+        let first = try await watch.next()
+        XCTAssertEqual(first?.daemonInstanceId, status.daemonInstanceId)
+        let draft = try await client.createDraft(provider: .pi, cwd: root.path, prompt: "stream test")
+        let update = try await watch.next()
+        XCTAssertGreaterThan(try XCTUnwrap(update?.generation), try XCTUnwrap(first?.generation))
+        let detail = try await client.getThread(id: draft.id)
+        XCTAssertEqual(detail.draft?.prompt, "stream test")
         await client.close()
         server.stop()
 
@@ -691,6 +699,9 @@ final class ShioriTests: XCTestCase {
             server.stop()
         }
 
+        var changes = try await client.changes().makeAsyncIterator()
+        let initial = try await changes.next()
+        XCTAssertFalse(try XCTUnwrap(initial?.daemonInstanceId).isEmpty)
         try await client.verifyConnection()
         let status = try await client.fetchStatus()
         XCTAssertEqual(status.stateRoot, stateDir.path)
@@ -1859,10 +1870,6 @@ final class ShioriTests: XCTestCase {
             newChild: false, prompt: "Prompt"
         )
         XCTAssertEqual(cursor["effort"] as? String, "high")
-
-        // A typical request fits within the existing 1 MiB limit.
-        let body = try JSONSerialization.data(withJSONObject: params, options: [.withoutEscapingSlashes])
-        XCTAssertLessThan(body.count, 1 << 20)
 
         // Decode the threads.handoff response.
         let reply = """

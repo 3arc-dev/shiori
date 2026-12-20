@@ -2,8 +2,6 @@ package cli
 
 import (
 	"context"
-	"crypto/tls"
-	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -208,7 +206,7 @@ func startRemote(ctx context.Context, root, instance string, config remoteConfig
 		return struct{}{}, devices.Revoke(p.ID)
 	})
 	remoteCtx, stop := context.WithCancel(ctx)
-	server := &http.Server{Handler: gateway, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 35 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 8192, TLSConfig: bundle.TLSConfig(),
+	server := &http.Server{Handler: gateway, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, HTTP2: &http.HTTP2Config{WriteByteTimeout: 10 * time.Second, SendPingTimeout: 20 * time.Second, PingTimeout: 10 * time.Second}, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 8192, TLSConfig: bundle.TLSConfig(),
 		BaseContext: func(net.Listener) context.Context { return remoteCtx },
 	}
 	renewed := make(chan struct{})
@@ -219,7 +217,7 @@ func startRemote(ctx context.Context, root, instance string, config remoteConfig
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		if err := server.Serve(tls.NewListener(listener, server.TLSConfig)); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		if err := server.ServeTLS(listener, "", ""); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			warn(err)
 		}
 	}()
@@ -269,67 +267,26 @@ func (c *commandLine) remoteCommand(args []string) error {
 	if err != nil {
 		return err
 	}
-	conn, err := net.DialTimeout("unix", filepath.Join(root, "local", "run", "ui.sock"), 3*time.Second)
+	ctx, cancel := context.WithTimeout(c.ctx, 5*time.Second)
+	defer cancel()
+	client, err := socketapi.DialUI(ctx, root)
 	if err != nil {
 		return err
 	}
-	defer conn.Close()
-	unixConn, ok := conn.(*net.UnixConn)
-	if !ok {
-		return errors.New("A Unix socket is required")
-	}
-	raw, err := unixConn.SyscallConn()
-	if err != nil {
+	defer client.Close()
+	var result json.RawMessage
+	if err = client.Call(ctx, "remote."+method, params, &result); err != nil {
 		return err
-	}
-	var peerErr error
-	if err := raw.Control(func(fd uintptr) { peerErr = socketapi.VerifyPeerUID(int(fd), os.Getuid()) }); err != nil {
-		return err
-	}
-	if peerErr != nil {
-		return peerErr
-	}
-	_ = conn.SetDeadline(time.Now().Add(5 * time.Second))
-	b, err := json.Marshal(map[string]any{"v": 1, "id": 1, "method": "remote." + method, "params": params})
-	if err != nil {
-		return err
-	}
-	if err = binary.Write(conn, binary.BigEndian, uint32(len(b))); err != nil {
-		return err
-	}
-	if _, err = conn.Write(b); err != nil {
-		return err
-	}
-	var n uint32
-	if err = binary.Read(conn, binary.BigEndian, &n); err != nil {
-		return err
-	}
-	if n > 1<<20 {
-		return errors.New("Response is too large")
-	}
-	b = make([]byte, n)
-	if _, err = io.ReadFull(conn, b); err != nil {
-		return err
-	}
-	var reply struct {
-		Result json.RawMessage  `json:"result"`
-		Error  *socketapi.Error `json:"error"`
-	}
-	if err = json.Unmarshal(b, &reply); err != nil {
-		return err
-	}
-	if reply.Error != nil {
-		return errors.New(reply.Error.Message)
 	}
 	if method == "pair" {
 		var p struct {
 			URI string `json:"uri"`
 		}
-		if err = json.Unmarshal(reply.Result, &p); err != nil {
+		if err = json.Unmarshal(result, &p); err != nil {
 			return err
 		}
 		return writePairingOutput(c.out, p.URI)
 	}
-	_, err = fmt.Fprintln(c.out, string(reply.Result))
+	_, err = fmt.Fprintln(c.out, string(result))
 	return err
 }

@@ -1,3 +1,4 @@
+import Connect
 import CryptoKit
 import Foundation
 import Security
@@ -55,6 +56,11 @@ final class PinnedSessionDelegate: NSObject, URLSessionDataDelegate, @unchecked 
 
     func urlSession(_ session: URLSession, task: URLSessionTask, didReceive challenge: URLAuthenticationChallenge,
                     completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
+        // URLSession may turn a 401 into a challenge before delivering response headers.
+        if (challenge.failureResponse as? HTTPURLResponse)?.statusCode == 401,
+           challenge.protectionSpace.authenticationMethod != NSURLAuthenticationMethodServerTrust {
+            (task.delegate as? RPCDelegate)?.fail(ConnectError(code: .unauthenticated, message: "Unauthorized"))
+        }
         urlSession(session, didReceive: challenge, completionHandler: completionHandler)
     }
 
@@ -64,16 +70,21 @@ final class PinnedSessionDelegate: NSObject, URLSessionDataDelegate, @unchecked 
     }
 }
 
-public final class HTTPTransport: RPCTransport, @unchecked Sendable {
+public final class HTTPTransport: RPCTransport {
     private let device: PairedDevice
     private let session: URLSession
-    private static let responseLimit = 4 << 20
+    private let api: ConnectAPI
 
     public init(device: PairedDevice) throws {
         try device.validate()
         self.device = device
-        self.session = Self.makeSession(origin: device.origin, pin: device.pin)
+        let session = Self.makeSession(origin: device.origin, pin: device.pin)
+        self.session = session
+        api = ConnectAPI(http: PinnedHTTPClient(session: session, origin: device.origin),
+                         origin: device.origin.absoluteString, token: device.token)
     }
+
+    deinit { session.invalidateAndCancel() }
 
     private static func makeSession(origin: URL, pin: String) -> URLSession {
         let configuration = URLSessionConfiguration.ephemeral
@@ -82,19 +93,55 @@ public final class HTTPTransport: RPCTransport, @unchecked Sendable {
         configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
         configuration.httpCookieStorage = nil
         configuration.urlCredentialStorage = nil
+        // The request timeout resets on each heartbeat. Keep the default long resource timeout.
         configuration.timeoutIntervalForRequest = 40
-        configuration.timeoutIntervalForResource = 45
         return URLSession(configuration: configuration, delegate: PinnedSessionDelegate(origin: origin, pin: pin), delegateQueue: nil)
     }
 
-    static func request(session: URLSession, origin: URL, path: String, body: Data?, token: String?, timeout: TimeInterval = 40) async throws -> Data {
+    public static func pair(_ offer: PairingOffer, name: String) async throws -> PairedDevice {
+        let session = makeSession(origin: offer.origin, pin: offer.pin)
+        defer { session.invalidateAndCancel() }
+        let api = ConnectAPI(http: PinnedHTTPClient(session: session, origin: offer.origin),
+                             origin: offer.origin.absoluteString)
+        let token = try await translatingAuthorization { try await api.pair(code: offer.code, name: name) }
+        let device = PairedDevice(origin: offer.origin, pin: offer.pin, token: token)
+        try device.validate()
+        return device
+    }
+
+    private static func translatingAuthorization<T>(_ operation: () async throws -> T) async throws -> T {
+        do { return try await operation() }
+        catch APIError.rpc("unauthorized", _) { throw HTTPTransportError.unauthorized }
+    }
+
+    public func call(method: String, params: Data) async throws -> Data {
+        try await Self.translatingAuthorization { try await api.call(method: method, params: params) }
+    }
+
+    public func changes() async throws -> AsyncThrowingStream<ChangeNotice, Error> {
+        let notices = try await Self.translatingAuthorization { try await api.changes() }
+        // Pull from the same stream storage without adding a producer task or another queue.
+        return AsyncThrowingStream(unfolding: {
+            try await Self.translatingAuthorization {
+                var iterator = notices.makeAsyncIterator()
+                return try await iterator.next()
+            }
+        })
+    }
+
+    public func unregister() async throws {
+        _ = try await call(method: "devices.unregister", params: Data("{}".utf8))
+    }
+
+    public func health() async throws {
+        _ = try await Self.request(session: session, origin: device.origin, path: "health", body: nil, token: device.token)
+    }
+
+    static func request(session: URLSession, origin: URL, path: String, body: Data?, token: String?) async throws -> Data {
+        guard body == nil else { throw HTTPTransportError.invalidResponse }
         var request = URLRequest(url: origin.appendingPathComponent(path))
-        request.timeoutInterval = timeout
-        request.httpMethod = body == nil ? "GET" : "POST"
-        request.httpBody = body
-        if body != nil { request.setValue("application/json", forHTTPHeaderField: "Content-Type") }
+        request.httpMethod = "GET"
         if let token { request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
-        // URLSession negotiates and transparently decompresses gzip.
         let (bytes, response) = try await session.bytes(for: request)
         defer { bytes.task.cancel() }
         guard let http = response as? HTTPURLResponse else { throw HTTPTransportError.invalidResponse }
@@ -103,50 +150,11 @@ public final class HTTPTransport: RPCTransport, @unchecked Sendable {
         var data = Data()
         for try await byte in bytes {
             try Task.checkCancellation()
-            guard data.count < responseLimit else { throw HTTPTransportError.responseTooLarge }
+            guard data.count < PinnedHTTPClient.responseLimit else { throw HTTPTransportError.responseTooLarge }
             data.append(byte)
         }
         return data
     }
 
-    public static func pair(_ offer: PairingOffer, name: String) async throws -> PairedDevice {
-        let session = makeSession(origin: offer.origin, pin: offer.pin)
-        defer { session.invalidateAndCancel() }
-        let body = try JSONEncoder().encode(PairRequest(code: offer.code, name: name))
-        let data = try await request(session: session, origin: offer.origin, path: "pair", body: body, token: nil)
-        let response = try JSONDecoder().decode(PairResponse.self, from: data)
-        let device = PairedDevice(origin: offer.origin, pin: offer.pin, token: response.token)
-        try device.validate()
-        return device
-    }
-
-    public func send(requestBody: Data) async throws -> Data {
-        try await Self.request(session: session, origin: device.origin, path: "rpc", body: requestBody, token: device.token)
-    }
-
-    public func health() async throws {
-        _ = try await Self.request(session: session, origin: device.origin, path: "health", body: nil, token: device.token)
-    }
-
-    public func unregister() async throws {
-        let request = Data(#"{"v":1,"id":1,"method":"devices.unregister","params":{}}"#.utf8)
-        let data = try await Self.request(session: session, origin: device.origin, path: "rpc", body: request, token: device.token, timeout: 5)
-        let response = try JSONDecoder().decode(UnregisterResponse.self, from: data)
-        guard response.v == 1, response.id == 1 else { throw HTTPTransportError.invalidResponse }
-        if let error = response.error { throw APIError.rpc(code: error.code, message: error.message) }
-        guard response.result != nil else { throw HTTPTransportError.invalidResponse }
-    }
-
     public func close() async { session.invalidateAndCancel() }
-}
-
-private struct PairRequest: Encodable { let code: String; let name: String }
-private struct PairResponse: Decodable { let token: String }
-private struct UnregisterResponse: Decodable {
-    struct RPCError: Decodable { let code: String; let message: String }
-    struct Result: Decodable {}
-    let v: Int
-    let id: Int
-    let result: Result?
-    let error: RPCError?
 }

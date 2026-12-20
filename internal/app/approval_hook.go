@@ -38,10 +38,13 @@ func ServeApprovalHook(ctx context.Context, args []string, in io.Reader, out io.
 	if (grok || len(args) == 3) && domain.ValidID(args[1]) && domain.ValidID(args[2]) {
 		path, err := permissionSocketPath(args[0], args[2])
 		data, e := io.ReadAll(io.LimitReader(in, 1<<20))
-		if err == nil && e == nil && len(data) < 1<<20 && json.Valid(data) {
+		// Providers include session metadata outside the hook contract. Forward
+		// only the tool, its arguments and the fields the run owner checks.
+		var request hookInput
+		if err == nil && e == nil && len(data) < 1<<20 && json.Unmarshal(data, &request) == nil && request.Input != nil {
 			ctx, cancel := context.WithTimeout(ctx, 590*time.Second)
 			defer cancel()
-			if callRunSocket(ctx, path, "hook.approve", map[string]any{"threadId": args[1], "runId": args[2], "request": json.RawMessage(data)}) == nil {
+			if callRunSocket(ctx, path, "hook.approve", map[string]any{"threadId": args[1], "runId": args[2], "request": request}) == nil {
 				decision = map[string]string{"behavior": "allow"}
 			}
 		}

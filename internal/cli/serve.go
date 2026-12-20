@@ -20,6 +20,7 @@ import (
 	"github.com/3arc-dev/shiori/internal/provider"
 	"github.com/3arc-dev/shiori/internal/socketapi"
 	"github.com/3arc-dev/shiori/internal/state"
+	"github.com/3arc-dev/shiori/internal/wire"
 )
 
 func (c *commandLine) serve(args []string, inherited, daemon bool) (serveErr error) {
@@ -157,7 +158,7 @@ func (c *commandLine) serve(args []string, inherited, daemon bool) (serveErr err
 			if closed {
 				return
 			}
-			if delay := time.Second - time.Since(last); daemon && delay > 0 {
+			if delay := time.Second - time.Since(last); delay > 0 {
 				if timer == nil {
 					timer = time.AfterFunc(delay, func() {
 						mu.Lock()
@@ -172,27 +173,23 @@ func (c *commandLine) serve(args []string, inherited, daemon bool) (serveErr err
 			}
 			bump()
 		}
-		if daemon {
-			c.store.SetUpdateObserver(notify)
-			defer c.store.SetUpdateObserver(nil)
-			defer func() {
-				mu.Lock()
-				closed = true
-				if timer != nil {
-					timer.Stop()
-				}
-				mu.Unlock()
-			}()
-		}
+		c.store.SetUpdateObserver(notify)
+		defer c.store.SetUpdateObserver(nil)
+		defer func() {
+			mu.Lock()
+			closed = true
+			if timer != nil {
+				timer.Stop()
+			}
+			mu.Unlock()
+		}()
 		methods := c.uiMethods(ui, warn)
-		var instance string
+		instance, err := domain.NewID()
+		if err != nil {
+			return err
+		}
 		if daemon {
 			c.addRemoteProjectMethods(methods)
-			var err error
-			instance, err = domain.NewID()
-			if err != nil {
-				return err
-			}
 			methods["app.status"] = handle(func(_ context.Context, _ struct{}) (any, error) {
 				report, err := c.collectStatus()
 				report.DaemonInstanceID = instance
@@ -200,7 +197,7 @@ func (c *commandLine) serve(args []string, inherited, daemon bool) (serveErr err
 				return report, err
 			})
 		}
-		addChangeMethod(methods, func() (uint64, <-chan struct{}) {
+		addChangeMethod(methods, instance, func() (uint64, <-chan struct{}) {
 			mu.Lock()
 			defer mu.Unlock()
 			return generation, changed
@@ -226,7 +223,7 @@ func (c *commandLine) serve(args []string, inherited, daemon bool) (serveErr err
 				}
 				named := c.readMethods(namedUI, warn)
 				addNotificationMethods(ctx, named, ui, notify)
-				if err := socketapi.ServeNamed(ctx, listener, named); err != nil {
+				if err := socketapi.ServeNamed(ctx, listener, named, wire.ReadSocket|wire.Notifications); err != nil {
 					warn(err)
 				}
 			}()
@@ -271,7 +268,7 @@ func (c *commandLine) serve(args []string, inherited, daemon bool) (serveErr err
 				}
 			}
 		}
-		return socketapi.ServeNamed(ctx, uiListener, methods)
+		return socketapi.ServeNamed(ctx, uiListener, methods, wire.UI|wire.Daemon)
 	}
 	var ready []string
 	if err := c.store.Read(func(tx *state.Tx) error {
@@ -292,7 +289,7 @@ func (c *commandLine) serve(args []string, inherited, daemon bool) (serveErr err
 	if _, err := fmt.Fprintf(c.out, "socket: %s\n", listener.Addr()); err != nil {
 		return err
 	}
-	return socketapi.ServeNamed(ctx, listener, c.readMethods(nil, warn))
+	return socketapi.ServeNamed(ctx, listener, c.readMethods(nil, warn), wire.ReadSocket)
 }
 
 func (c *commandLine) httpsMethods(ui *app.UI, methods socketapi.Methods) socketapi.Methods {
@@ -356,22 +353,21 @@ func (c *commandLine) httpsMethods(ui *app.UI, methods socketapi.Methods) socket
 	return remoteMethods
 }
 
-func addChangeMethod(methods socketapi.Methods, snapshot func() (uint64, <-chan struct{})) {
+func addChangeMethod(methods socketapi.Methods, instance string, snapshot func() (uint64, <-chan struct{})) {
 	methods["ui.waitChanges"] = handle(func(ctx context.Context, p struct {
-		Generation uint64 `json:"generation"`
+		Generation *uint64 `json:"generation"`
 	}) (any, error) {
 		current, signal := snapshot()
-		if current == p.Generation {
+		if p.Generation != nil && current == *p.Generation {
 			select {
 			case <-signal:
+			case <-time.After(25 * time.Second):
 			case <-ctx.Done():
-				if !errors.Is(ctx.Err(), context.DeadlineExceeded) {
-					return nil, ctx.Err()
-				}
+				return nil, ctx.Err()
 			}
 			current, _ = snapshot()
 		}
-		return map[string]uint64{"generation": current}, nil
+		return map[string]any{"generation": current, "daemonInstanceId": instance}, nil
 	})
 }
 
@@ -497,6 +493,10 @@ var errQuotaUnavailable = errors.New("could not get usage from ai-quota")
 func rpcError(err error) *socketapi.Error {
 	if err == nil {
 		return nil
+	}
+	var workerError *socketapi.Error
+	if errors.As(err, &workerError) {
+		return workerError
 	}
 	code := "internal"
 	switch {

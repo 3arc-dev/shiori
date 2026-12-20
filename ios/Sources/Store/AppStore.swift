@@ -126,8 +126,6 @@ final class AppStore: ObservableObject {
     private var olderTurnsSequence = 0
     private var olderTurnsCursor: String?
     private var olderTurnsThreadID: String?
-    private var generation: UInt64 = 0
-    private var instanceID: String?
 
     var displayedTurns: [MobileTurn] {
         let latest = details?.turns ?? []
@@ -185,17 +183,7 @@ final class AppStore: ObservableObject {
         busy = true; defer { busy = false }
         do { try DeviceKeychain.clear() }
         catch { return japanese ? "ペアリングを解除できませんでした。\(error.localizedDescription)" : "Could not unpair: \(error.localizedDescription)" }
-        observerEpoch += 1
-        observer?.cancel(); observer = nil
-        client = nil; self.transport = nil; device = nil
-        threads = []; projects = []; details = nil; selectedID = nil; status = nil
-        detailError = nil; generation = 0; instanceID = nil
-        autosaveError = nil; autosaveGenerations = [:]; localDrafts = [:]; queueDrafts = [:]
-        unconfirmedCreation = nil
-        history = []
-        models = .empty; modelLoadError = nil
-        resetJudgeStatus()
-        resetOlderTurns()
+        clearPairing()
         connection = .unpaired
         let warning: String?
         do {
@@ -212,50 +200,59 @@ final class AppStore: ObservableObject {
         return warning
     }
 
+    private func clearPairing() {
+        observerEpoch += 1
+        observer?.cancel(); observer = nil
+        client = nil; self.transport = nil; device = nil
+        threads = []; projects = []; details = nil; selectedID = nil; status = nil
+        detailError = nil
+        autosaveError = nil; autosaveGenerations = [:]; localDrafts = [:]; queueDrafts = [:]
+        unconfirmedCreation = nil
+        history = []
+        models = .empty; modelLoadError = nil
+        resetJudgeStatus()
+        resetOlderTurns()
+    }
+
     func setActive(_ value: Bool) {
         active = value
         if value { start() } else { observerEpoch += 1; observer?.cancel(); observer = nil }
     }
 
     private func start() {
-        guard active, client != nil, observer == nil else { return }
+        guard active, client != nil, connection != .unauthorized, observer == nil else { return }
         observerEpoch += 1
         let epoch = observerEpoch
         observer = Task { [weak self] in await self?.observe(epoch: epoch) }
     }
 
     private func observe(epoch: Int) async {
+        defer { if epoch == observerEpoch { observer = nil } }
         var delay: UInt64 = 1
-        while !Task.isCancelled && active {
+        while !Task.isCancelled, active, epoch == observerEpoch, let client {
             do {
-                if try await snapshot() {
-                    delay = 1
-                } else if connection != .online {
-                    try await Task.sleep(for: .seconds(delay))
+                for try await _ in try await client.changes() {
+                    guard !Task.isCancelled, active, self.client === client, epoch == observerEpoch else { return }
+                    // Subscribe before reading. The first notice, changes and
+                    // heartbeats all invalidate the visible snapshot.
+                    if try await snapshot() { delay = 1 }
+                }
+                guard !Task.isCancelled, self.client === client, epoch == observerEpoch else { return }
+                connection = .offline
+                resetJudgeStatus()
+            } catch {
+                guard !Task.isCancelled, self.client === client, epoch == observerEpoch else { return }
+                if case APIError.rpc("capacity", _) = error {
+                    // A previous watch may still be closing on the server.
+                    try? await Task.sleep(for: .seconds(1))
                     continue
                 }
-                while !Task.isCancelled && active {
-                    guard let client else { return }
-                    let next: UInt64
-                    do { next = try await client.waitForChanges(generation: generation) }
-                    catch APIError.rpc("capacity", _) {
-                        try await Task.sleep(for: .seconds(1))
-                        break
-                    }
-                    if Task.isCancelled { return }
-                    // Also refresh on timeout to catch changes outside the daemon.
-                    generation = next
-                    let applied = try await snapshot()
-                    if !applied, connection != .online { break }
-                }
-            } catch {
-                if Task.isCancelled { return }
                 handleConnectionError(error)
-                if connection == .unauthorized { if observerEpoch == epoch { observer = nil }; return }
-                let jitter = UInt64.random(in: 0...500_000_000)
-                try? await Task.sleep(nanoseconds: delay * 1_000_000_000 + jitter)
-                delay = min(delay * 2, 30)
+                if connection == .unauthorized { return }
             }
+            let jitter = UInt64.random(in: 0...500_000_000)
+            try? await Task.sleep(nanoseconds: delay * 1_000_000_000 + jitter)
+            delay = min(delay * 2, 30)
         }
     }
 
@@ -270,8 +267,6 @@ final class AppStore: ObservableObject {
             let newProjects = try await client.listProjects()
             try Task.checkCancellation()
             guard self.client === client, snapshotSequence == sequence else { return false }
-            if instanceID != newStatus.daemonInstanceId { generation = 0 }
-            instanceID = newStatus.daemonInstanceId
             status = newStatus; threads = newThreads; projects = newProjects; connection = .online
         } catch {
             guard !Task.isCancelled, self.client === client, snapshotSequence == sequence else { return false }
@@ -442,9 +437,21 @@ final class AppStore: ObservableObject {
     }
 
     private func handleConnectionError(_ error: Error) {
-        if let error = error as? HTTPTransportError, case .unauthorized = error { connection = .unauthorized }
-        else { connection = .offline }
-        resetJudgeStatus()
+        guard connection != .unauthorized else { return }
+        switch error {
+        case HTTPTransportError.unauthorized, APIError.rpc("unauthorized", _):
+            let old = transport
+            if device != nil {
+                do { try DeviceKeychain.clear() }
+                catch { message = error.localizedDescription }
+            }
+            clearPairing()
+            connection = .unauthorized
+            Task { await old?.close() }
+        default:
+            connection = .offline
+            resetJudgeStatus()
+        }
     }
 
     /// Cached judge status belongs to one owner; clear it on disconnect or
@@ -471,10 +478,12 @@ final class AppStore: ObservableObject {
     }
 
     // Mutation responses are authoritative; a later refresh failure does not undo them.
-    private func afterMutation(_ text: String) async {
+    private func afterMutation(_ client: APIClient, _ text: String) async {
+        guard self.client === client else { return }
         message = text
         do { try await snapshot() } catch {
             handleConnectionError(error)
+            guard self.client === client else { return }
             message = japanese ? "\(text)最新の状態を読み込めませんでした。更新して再試行してください。"
                 : "\(text) Could not load the latest state. Refresh to try again."
         }
@@ -492,7 +501,8 @@ final class AppStore: ObservableObject {
         }
     }
 
-    private func mutationFailure(_ error: Error, action: String, prefix: String = "") async {
+    private func mutationFailure(_ client: APIClient, _ error: Error, action: String, prefix: String = "") async {
+        guard self.client === client else { return }
         if let reason = rejectionReason(error) {
             let conflict = (error as? APIError)?.isConflict == true
             let warning = conflict ? (japanese ? "変更が競合しています。" : "The changes conflict. ") : ""
@@ -547,28 +557,30 @@ final class AppStore: ObservableObject {
         let saved: MutationResult
         do { saved = try await client.saveMobileDraft(id: id, draft: draft, expectedDraftGeneration: generation, preserveAttachments: preserveAttachments) }
         catch {
-            await mutationFailure(error, action: japanese ? "下書きを保存" : "save the draft")
+            await mutationFailure(client, error, action: japanese ? "下書きを保存" : "save the draft")
             if (error as? APIError)?.isConflict == true || rejectionReason(error) == nil { return .refreshRequired }
             return .rejected
         }
+        guard self.client === client else { return .rejected }
         guard send else {
-            await afterMutation(japanese ? "下書きを保存しました。" : "Draft saved.")
+            await afterMutation(client, japanese ? "下書きを保存しました。" : "Draft saved.")
             return .saved(saved.draftGeneration)
         }
         guard let savedGeneration = saved.draftGeneration else {
-            await afterMutation(japanese ? "下書きを保存しましたが、バージョンを取得できませんでした。送信前に更新してください。" : "Draft saved, but the saved version is missing. Refresh before sending.")
+            await afterMutation(client, japanese ? "下書きを保存しましたが、バージョンを取得できませんでした。送信前に更新してください。" : "Draft saved, but the saved version is missing. Refresh before sending.")
             return .saved(nil)
         }
         do { _ = try await client.sendThread(id: id, draftGeneration: savedGeneration) }
         catch {
-            await mutationFailure(error, action: japanese ? "メッセージを送信" : "send the message", prefix: japanese ? "下書きを保存しました。" : "Draft saved. ")
+            await mutationFailure(client, error, action: japanese ? "メッセージを送信" : "send the message", prefix: japanese ? "下書きを保存しました。" : "Draft saved. ")
             return rejectionReason(error) == nil ? .refreshRequired : .saved(savedGeneration)
         }
+        guard self.client === client else { return .rejected }
         if localDrafts[id] == submitted {
             localDrafts[id] = nil
             autosaveGenerations[id] = nil
         }
-        await afterMutation(japanese ? "メッセージを受け付けました。" : "Message accepted.")
+        await afterMutation(client, japanese ? "メッセージを受け付けました。" : "Message accepted.")
         return .sent
     }
 
@@ -578,8 +590,9 @@ final class AppStore: ObservableObject {
         let created: MutationResult
         do { created = try await client.createMobileDraft(projectId: projectID, draft: draft) }
         catch {
-            await mutationFailure(error, action: japanese ? "下書きを作成" : "create the draft")
-            guard rejectionReason(error) == nil else { return false }
+            guard self.client === client else { return false }
+            await mutationFailure(client, error, action: japanese ? "下書きを作成" : "create the draft")
+            guard self.client === client, rejectionReason(error) == nil else { return false }
             // The Mac may have committed the draft. Keep a local copy without retrying.
             unconfirmedCreation = .init(projectID: projectID, draft: draft)
             message = japanese
@@ -587,23 +600,24 @@ final class AppStore: ObservableObject {
                 : "Could not confirm creation. Refresh the Inbox and restore your input only if the session is missing."
             return true
         }
+        guard self.client === client else { return false }
         unconfirmedCreation = nil
         setSelection(created.id)
-        guard send else { await afterMutation(japanese ? "下書きを作成しました。" : "Draft created."); return true }
+        guard send else { await afterMutation(client, japanese ? "下書きを作成しました。" : "Draft created."); return true }
         guard let generation = created.draftGeneration else {
-            await afterMutation(japanese ? "下書きを作成しましたが、バージョンを取得できませんでした。送信前に更新してください。" : "Draft created, but the saved version is missing. Refresh before sending.")
+            await afterMutation(client, japanese ? "下書きを作成しましたが、バージョンを取得できませんでした。送信前に更新してください。" : "Draft created, but the saved version is missing. Refresh before sending.")
             return true
         }
         do { _ = try await client.sendThread(id: created.id, draftGeneration: generation) }
-        catch { await mutationFailure(error, action: japanese ? "メッセージを送信" : "send the message", prefix: japanese ? "下書きを作成しました。" : "Draft created. "); return true }
-        await afterMutation(japanese ? "メッセージを受け付けました。" : "Message accepted."); return true
+        catch { await mutationFailure(client, error, action: japanese ? "メッセージを送信" : "send the message", prefix: japanese ? "下書きを作成しました。" : "Draft created. "); return true }
+        await afterMutation(client, japanese ? "メッセージを受け付けました。" : "Message accepted."); return true
     }
 
     func stop(id: String, turnID: String) async {
         guard let client, !busy, connection == .online else { return }
         busy = true; defer { busy = false }
-        do { _ = try await client.stopThread(id: id, turnId: turnID); await afterMutation(japanese ? "停止要求を受け付けました。" : "Stop request accepted.") }
-        catch { await mutationFailure(error, action: japanese ? "実行を停止" : "stop the run") }
+        do { _ = try await client.stopThread(id: id, turnId: turnID); await afterMutation(client, japanese ? "停止要求を受け付けました。" : "Stop request accepted.") }
+        catch { await mutationFailure(client, error, action: japanese ? "実行を停止" : "stop the run") }
     }
 
     func archive(id: String) async {
@@ -614,10 +628,11 @@ final class AppStore: ObservableObject {
         busy = true; defer { busy = false }
         do {
             try await client.requestThreadArchive(id: id)
+            guard self.client === client else { return }
             if selectedID == id { await select(nil) }
-            await afterMutation(japanese ? "セッションをアーカイブしました。" : "Session archived.")
+            await afterMutation(client, japanese ? "セッションをアーカイブしました。" : "Session archived.")
         } catch {
-            await mutationFailure(error, action: japanese ? "セッションをアーカイブ" : "archive the session")
+            await mutationFailure(client, error, action: japanese ? "セッションをアーカイブ" : "archive the session")
         }
     }
 
@@ -675,11 +690,12 @@ final class AppStore: ObservableObject {
         busy = true; defer { busy = false }
         do {
             try await client.enqueueMobileMessage(id: id, turnId: turnID, prompt: prompt)
+            guard self.client === client else { return false }
             if queueDrafts[id] == prompt { queueDrafts[id] = nil }
-            await afterMutation(japanese ? "次のメッセージをキューに追加しました。" : "Next message queued.")
+            await afterMutation(client, japanese ? "次のメッセージをキューに追加しました。" : "Next message queued.")
             return true
         } catch {
-            await mutationFailure(error, action: japanese ? "メッセージをキューに追加" : "queue the message")
+            await mutationFailure(client, error, action: japanese ? "メッセージをキューに追加" : "queue the message")
             return false
         }
     }
@@ -698,8 +714,8 @@ final class AppStore: ObservableObject {
               items.contains(where: { $0.turnID == turnID && $0.requestID == requestID &&
                   $0.options.contains(where: { $0.optionId == optionID }) }) else { return }
         busy = true; defer { busy = false }
-        do { _ = try await client.answerPermission(id: id, turnId: turnID, requestId: requestID, optionId: optionID); await afterMutation(japanese ? "回答を受け付けました。" : "Response accepted.") }
-        catch { await mutationFailure(error, action: japanese ? "リクエストに回答" : "answer the request") }
+        do { _ = try await client.answerPermission(id: id, turnId: turnID, requestId: requestID, optionId: optionID); await afterMutation(client, japanese ? "回答を受け付けました。" : "Response accepted.") }
+        catch { await mutationFailure(client, error, action: japanese ? "リクエストに回答" : "answer the request") }
     }
 
     /// Fetches the sanitized read-only judge status. Failures clear the value

@@ -43,7 +43,7 @@ func TestRPCInventoryByListener(t *testing.T) {
 	addNotificationMethods(t.Context(), read, nil, func() {})
 	check("read alongside UI", wire.ReadSocket|wire.Notifications, read)
 	ui := c.uiMethods(nil, warn)
-	addChangeMethod(ui, nil)
+	addChangeMethod(ui, "test", nil)
 	check("inherited pair", wire.UI, ui)
 	c.addRemoteProjectMethods(ui)
 	https := c.httpsMethods(nil, ui)

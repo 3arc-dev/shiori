@@ -186,29 +186,26 @@ public struct HandoffMutation: Codable, Equatable, Sendable {
     }
 }
 
-private struct RPCEnvelopeError: Decodable {
-    let code: String
-    let message: String
+public struct ChangeNotice: Sendable {
+    public let daemonInstanceId: String
+    public let generation: UInt64
+
+    public init(daemonInstanceId: String, generation: UInt64) {
+        self.daemonInstanceId = daemonInstanceId
+        self.generation = generation
+    }
 }
 
-private struct RPCResponseEnvelope: Decodable {
-    let v: Int
-    let id: Int64?
-    let error: RPCEnvelopeError?
-}
-
-private struct RPCResultEnvelope<T: Decodable>: Decodable {
-    let result: T
-}
-
+/// Parameters and results are local view-model data. The transport maps
+/// each operation to a generated Connect method and Protobuf message.
 public protocol RPCTransport: Sendable {
-    func send(requestBody: Data) async throws -> Data
+    func call(method: String, params: Data) async throws -> Data
+    func changes() async throws -> AsyncThrowingStream<ChangeNotice, Error>
     func close() async
 }
 
 public actor APIClient {
     private let transport: any RPCTransport
-    private var nextID: Int64 = 0
     private let decoder = JSONDecoder()
 
     public init(transport: any RPCTransport) {
@@ -240,10 +237,8 @@ public actor APIClient {
         try await callDecode(method: "threads.list", params: nil)
     }
 
-    public func waitForChanges(generation: UInt64) async throws -> UInt64 {
-        struct Change: Decodable { let generation: UInt64 }
-        let result: Change = try await callDecode(method: "ui.waitChanges", params: ["generation": generation])
-        return result.generation
+    public func changes() async throws -> AsyncThrowingStream<ChangeNotice, Error> {
+        try await transport.changes()
     }
 
     public func rewindThread(id: String, turnId: String, expectedDraftGeneration: UInt64 = 0, lastTurnId: String) async throws -> MutationResult {
@@ -790,23 +785,12 @@ public actor APIClient {
     }
 
     private func call(method: String, params: [String: Any]?) async throws -> Data {
-        nextID += 1
-        let id = nextID
-        let payload: [String: Any] = ["v": 1, "id": id, "method": method, "params": params ?? [:]]
-        let body = try JSONSerialization.data(withJSONObject: payload, options: .withoutEscapingSlashes)
-        guard body.count <= 1 << 20 else { throw APIError.transport(UIString.sharedRequestTooLarge.text(UILanguage.stored())) }
-        let frame = try await transport.send(requestBody: body)
-        guard frame.count <= 64 << 20,
-              let envelope = try? decoder.decode(RPCResponseEnvelope.self, from: frame),
-              envelope.v == 1, envelope.id == id else {
-            throw APIError.invalidResponse(UIString.sharedInvalidRPC.text(UILanguage.stored()))
-        }
-        if let error = envelope.error { throw APIError.rpc(code: error.code, message: error.message) }
-        return frame
+        let data = try JSONSerialization.data(withJSONObject: params ?? [:], options: .withoutEscapingSlashes)
+        return try await transport.call(method: method, params: data)
     }
 
     private func callDecode<T: Decodable>(method: String, params: [String: Any]?) async throws -> T {
-        let frame = try await call(method: method, params: params)
-        return try decoder.decode(RPCResultEnvelope<T>.self, from: frame).result
+        let data = try await call(method: method, params: params)
+        return try decoder.decode(T.self, from: data)
     }
 }

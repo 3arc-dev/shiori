@@ -1,5 +1,6 @@
 import Foundation
 import Security
+import ShioriShared
 import XCTest
 @testable import ShioriIOS
 
@@ -63,6 +64,14 @@ private final class StubProtocol: URLProtocol, @unchecked Sendable {
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
     override func startLoading() {
         guard request.url?.path != "/wait" else { return }
+        if request.url?.lastPathComponent == "CreateDraft" {
+            let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil,
+                                           headerFields: ["Content-Type": "application/proto"])!
+            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocol(self, didLoad: Data(count: PinnedHTTPClient.responseLimit + 1))
+            client?.urlProtocolDidFinishLoading(self)
+            return
+        }
         let response = HTTPURLResponse(url: request.url!, statusCode: 401, httpVersion: nil, headerFields: nil)!
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
         client?.urlProtocolDidFinishLoading(self)
@@ -71,6 +80,23 @@ private final class StubProtocol: URLProtocol, @unchecked Sendable {
 }
 
 extension TransportTests {
+    func testOversizeReplyIsNotAConfirmedRejection() async throws {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [StubProtocol.self]
+        let session = URLSession(configuration: configuration)
+        defer { session.invalidateAndCancel() }
+        let origin = try XCTUnwrap(URL(string: "https://example.invalid:4318"))
+        let api = ConnectAPI(http: PinnedHTTPClient(session: session, origin: origin),
+                             origin: origin.absoluteString, token: token)
+        do {
+            _ = try await api.call(method: "threads.createDraft", params: Data("{}".utf8))
+            XCTFail("expected oversized reply")
+        } catch APIError.rpc("response_too_large", _) {
+        } catch {
+            XCTFail("unexpected error: \(error)")
+        }
+    }
+
     func testUnauthorizedAndCancellation() async throws {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [StubProtocol.self]

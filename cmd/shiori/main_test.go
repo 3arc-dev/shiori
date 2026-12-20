@@ -7,8 +7,8 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/base64"
-	"encoding/binary"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"image"
 	"image/jpeg"
@@ -21,13 +21,14 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"testing"
 	"time"
 
+	"connectrpc.com/connect/v2"
 	"github.com/3arc-dev/shiori/internal/app"
 	"github.com/3arc-dev/shiori/internal/domain"
 	"github.com/3arc-dev/shiori/internal/runner"
+	"github.com/3arc-dev/shiori/internal/socketapi"
 	"github.com/3arc-dev/shiori/internal/state"
 	"golang.org/x/sys/unix"
 )
@@ -239,7 +240,7 @@ func fakeProvider() int {
 		fmt.Fprintln(os.Stdout, "fake-model\tTest model")
 		return 0
 	case "--json":
-		fmt.Fprintln(os.Stdout, `[{"provider":"fake"}]`)
+		fmt.Fprintln(os.Stdout, `[{"tool":"codex","window":"weekly","remaining":95,"note":"fixture"}]`)
 		return 0
 	case "acp":
 	default:
@@ -582,62 +583,34 @@ func TestCLICursorPermissionModeAndRejectedTools(t *testing.T) {
 
 type testConn struct {
 	t    *testing.T
-	conn net.Conn
-	next atomic.Int64
+	conn *socketapi.Client
 }
 
-type replyEnvelope struct {
-	V      int             `json:"v"`
-	ID     int64           `json:"id"`
-	Result json.RawMessage `json:"result"`
-	Error  *struct{ Code, Message string }
+type testReply struct {
+	Result json.RawMessage
+	Error  *socketapi.Error
 }
 
-func (s *testConn) send(method string, params any, version int) int64 {
-	s.t.Helper()
-	id := s.next.Add(1)
-	body, err := json.Marshal(map[string]any{"method": method, "params": params, "v": version, "id": id})
-	if err != nil {
-		s.t.Fatal(err)
+func (s *testConn) request(method string, params any) testReply {
+	ctx, cancel := context.WithTimeout(s.t.Context(), 10*time.Second)
+	defer cancel()
+	var result testReply
+	err := s.conn.Call(ctx, method, params, &result.Result)
+	if err != nil && !errors.As(err, &result.Error) {
+		result.Error = &socketapi.Error{Code: connect.CodeOf(err).String(), Message: err.Error()}
 	}
-	var h [4]byte
-	binary.BigEndian.PutUint32(h[:], uint32(len(body)))
-	_ = s.conn.SetWriteDeadline(time.Now().Add(6 * time.Second))
-	if _, err := s.conn.Write(append(h[:], body...)); err != nil {
-		s.t.Fatal(err)
-	}
-	return id
+	return result
 }
 
-func (s *testConn) receive() replyEnvelope {
-	s.t.Helper()
-	_ = s.conn.SetReadDeadline(time.Now().Add(8 * time.Second))
-	var h [4]byte
-	if _, err := io.ReadFull(s.conn, h[:]); err != nil {
-		s.t.Fatal(err)
-	}
-	length := binary.BigEndian.Uint32(h[:])
-	if length > 64<<20 {
-		s.t.Fatalf("response larger than 64 MiB: %d", length)
-	}
-	body := make([]byte, length)
-	if _, err := io.ReadFull(s.conn, body); err != nil {
-		s.t.Fatal(err)
-	}
-	var response replyEnvelope
-	if err := json.Unmarshal(body, &response); err != nil || response.V != 1 {
-		s.t.Fatalf("bad response envelope: %v", err)
-	}
-	return response
+func (s *testConn) send(method string, params any) <-chan testReply {
+	done := make(chan testReply, 1)
+	go func() { done <- s.request(method, params) }()
+	return done
 }
 
 func (s *testConn) call(method string, params any, wantError string, dst any) {
 	s.t.Helper()
-	id := s.send(method, params, 1)
-	reply := s.receive()
-	if reply.ID != id {
-		s.t.Fatalf("%s: incorrect response ID %d, expect %d", method, reply.ID, id)
-	}
+	reply := s.request(method, params)
 	if wantError != "" {
 		if reply.Error == nil || reply.Error.Code != wantError {
 			s.t.Fatalf("%s: expected %s, got %+v", method, wantError, reply.Error)
@@ -705,7 +678,7 @@ func (f fixture) ui() (*testConn, *exec.Cmd, *safeBuffer) {
 			_ = cmd.Wait()
 		}
 	})
-	return &testConn{t: f.t, conn: conn}, cmd, &stderr
+	return &testConn{t: f.t, conn: socketapi.NewClient(conn)}, cmd, &stderr
 }
 
 func waitForExit(t *testing.T, cmd *exec.Cmd) error {
@@ -736,7 +709,11 @@ func (s *testConn) draft(id, provider, prompt string) testMutation {
 		method = "threads.saveDraft"
 	}
 	var out testMutation
-	s.call(method, map[string]any{"id": id, "draft": map[string]string{"provider": provider, "prompt": prompt}}, "", &out)
+	params := map[string]any{"draft": map[string]string{"provider": provider, "prompt": prompt}}
+	if id != "" {
+		params["id"] = id
+	}
+	s.call(method, params, "", &out)
 	if out.ID == "" || out.DraftGeneration == 0 {
 		s.t.Fatalf("draft missing ID or generation: %+v", out)
 	}
@@ -796,16 +773,12 @@ func TestNamedServeIsReadOnlyAndSharesLock(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer conn.Close()
-	socket := &testConn{t: t, conn: conn}
+	socket := &testConn{t: t, conn: socketapi.NewClient(conn)}
 	socket.call("threads.list", nil, "", nil)
 	socket.call("projects.list", nil, "", nil)
 	socket.thread(id, "draft")
 	for _, method := range []string{"threads.send", "threads.stop", "threads.answerPermission", "threads.handoff", "threads.createDraft", "threads.saveDraft", "threads.delete", "threads.archive", "threads.unarchive", "projects.add", "projects.update", "projects.remove", "models.list", "quota.get"} {
-		socket.call(method, map[string]any{"id": id, "draftGeneration": 1, "ui": true}, "forbidden", nil)
-	}
-	bad := socket.send("threads.list", nil, 2)
-	if r := socket.receive(); r.ID != bad || r.Error == nil || r.Error.Code != "unsupported_version" {
-		t.Fatalf("unexpected version reply: %+v", r)
+		socket.call(method, nil, "unimplemented", nil)
 	}
 	_, lockedUI, stderr := f.ui()
 	if err := waitForExit(t, lockedUI); err == nil || !strings.Contains(stderr.String(), "serve.lock") {
@@ -816,15 +789,8 @@ func TestNamedServeIsReadOnlyAndSharesLock(t *testing.T) {
 			t.Fatalf("entry %s was accepted", args[0])
 		}
 	}
-	var oversize [4]byte
-	binary.BigEndian.PutUint32(oversize[:], (1<<20)+1)
-	if _, err := conn.Write(oversize[:]); err != nil {
-		t.Fatal(err)
-	}
-	_ = conn.SetReadDeadline(time.Now().Add(time.Second))
-	if n, err := conn.Read(oversize[:]); n != 0 || err != io.EOF {
-		t.Fatalf("oversized request did not close its connection: %d %v", n, err)
-	}
+	socket.call("threads.get", map[string]string{"id": strings.Repeat("x", socketapi.RequestLimit)}, "request_too_large", nil)
+	socket.call("threads.list", nil, "", nil)
 	if trace := f.readTrace(); trace != "" {
 		t.Fatalf("read-only or CLI draft operation launched a fake provider: %q", trace)
 	}
@@ -1021,16 +987,16 @@ func TestUIDedicatedSendPermissionAndDisconnect(t *testing.T) {
 	if strings.Contains(f.readTrace(), "acp") {
 		t.Fatal("a draft operation started ACP")
 	}
-	models := socket.send("models.list", nil, 1)
-	send := socket.send("threads.send", d, 1)
+	models := socket.send("models.list", nil)
+	send := socket.send("threads.send", d)
 	var initial testMutation
-	if r := socket.receive(); r.ID != send || r.Error != nil || json.Unmarshal(r.Result, &initial) != nil || initial.TurnID == "" {
+	if r := <-send; r.Error != nil || json.Unmarshal(r.Result, &initial) != nil || initial.TurnID == "" {
 		t.Fatalf("explicit send was blocked behind model lookup: %+v", r)
 	}
 	if err := os.WriteFile(f.trace+".release", nil, 0600); err != nil {
 		t.Fatal(err)
 	}
-	if r := socket.receive(); r.ID != models || r.Error != nil || !bytes.Contains(r.Result, []byte("fake-model")) {
+	if r := <-models; r.Error != nil || !bytes.Contains(r.Result, []byte("fake-model")) {
 		t.Fatalf("bad models response: %+v", r)
 	}
 	socket.call("quota.get", nil, "", nil)
@@ -1632,18 +1598,13 @@ func TestACPConcurrentCapacityAndIdleEviction(t *testing.T) {
 	socket.call("threads.send", next, "capacity", nil)
 	first := drafts[0]
 	socket.call("threads.stop", map[string]string{"id": first.ID}, "", nil)
-	replyID := socket.send("threads.stop", map[string]string{"id": first.ID}, 1)
-	if r := socket.receive(); r.ID != replyID || r.Error != nil && r.Error.Code != "conflict" {
+	if r := socket.request("threads.stop", map[string]string{"id": first.ID}); r.Error != nil && r.Error.Code != "conflict" {
 		t.Fatalf("unexpected second stop reply: %+v", r)
 	}
 	socket.thread(first.ID, "stopped")
 	deadline := time.Now().Add(2 * time.Second)
 	for {
-		id := socket.send("threads.send", next, 1)
-		r := socket.receive()
-		if r.ID != id {
-			t.Fatal("unexpected response")
-		}
+		r := socket.request("threads.send", next)
 		if r.Error == nil {
 			break
 		}
@@ -1683,29 +1644,42 @@ func TestCLIChangesNotifyUI(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	namedSocket := &testConn{t: t, conn: named}
-	namedSocket.call("threads.createDraft", nil, "forbidden", nil)
-	namedSocket.call("threads.send", nil, "forbidden", nil)
+	namedSocket := &testConn{t: t, conn: socketapi.NewClient(named)}
+	namedSocket.call("threads.createDraft", nil, "unimplemented", nil)
+	namedSocket.call("threads.send", nil, "unimplemented", nil)
 	_ = named.Close()
-	var generation uint64
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	changes := make(chan uint64, 1)
+	done := make(chan error, 1)
+	go func() {
+		done <- socket.conn.Watch(ctx, func(_ string, gen uint64) {
+			select {
+			case changes <- gen:
+			case <-ctx.Done():
+			}
+		})
+	}()
+	next := func() uint64 {
+		t.Helper()
+		select {
+		case gen := <-changes:
+			return gen
+		case err := <-done:
+			t.Fatalf("watch stopped: %v", err)
+		case <-time.After(3 * time.Second):
+			t.Fatal("missing change notification")
+		}
+		return 0
+	}
+	generation := next()
 	for _, args := range [][]string{{"draft", "--provider", "agy", "new draft"}, {"run", "--provider", "codex", "new run"}} {
-		id := socket.send("ui.waitChanges", map[string]any{"generation": generation}, 1)
-		start := time.Now()
 		f.call(args...)
-		reply := socket.receive()
-		if reply.ID != id || reply.Error != nil {
-			t.Fatalf("wait: %+v", reply)
+		if update := next(); update <= generation {
+			t.Fatalf("generation did not advance: %d -> %d", generation, update)
+		} else {
+			generation = update
 		}
-		if time.Since(start) >= 2*time.Second {
-			t.Fatalf("notification took %s", time.Since(start))
-		}
-		var result struct {
-			Generation uint64 `json:"generation"`
-		}
-		if err := json.Unmarshal(reply.Result, &result); err != nil || result.Generation <= generation {
-			t.Fatalf("generation: %+v %v", result, err)
-		}
-		generation = result.Generation
 		var items []struct {
 			ID    string `json:"id"`
 			Title string `json:"title"`

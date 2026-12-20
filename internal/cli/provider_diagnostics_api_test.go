@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -62,20 +61,13 @@ func TestProviderDiagnosticsRPCAndHTTP(t *testing.T) {
 		t.Fatal(err)
 	}
 	gateway := remote.Gateway{Devices: devices, Methods: socketapi.Methods{"providers.diagnostics": handler}}
-	request := func(auth string) *httptest.ResponseRecorder {
-		req := httptest.NewRequest("POST", "/rpc", strings.NewReader(`{"v":1,"id":1,"method":"providers.diagnostics","params":{}}`))
-		req.Header.Set("Content-Type", "application/json")
-		req.Header.Set("Authorization", auth)
-		w := httptest.NewRecorder()
-		gateway.ServeHTTP(w, req)
-		return w
+	call := gatewayCall(t, &gateway)
+	if _, code := call("", "providers.diagnostics", nil); code != "unauthorized" {
+		t.Fatalf("unauthenticated: %s", code)
 	}
-	if got := request(""); got.Code != 401 {
-		t.Fatalf("unauthenticated HTTP status: %d", got.Code)
-	}
-	got := request("Bearer " + token)
-	if got.Code != 200 || !strings.Contains(got.Body.String(), "codex test-version") || !strings.Contains(got.Body.String(), `"source":"daemon"`) {
-		t.Fatalf("HTTP status=%d body=%s", got.Code, got.Body.String())
+	got, codeValue := call(token, "providers.diagnostics", nil)
+	if codeValue != "" || !strings.Contains(string(got), "codex test-version") || !strings.Contains(string(got), `"source":"daemon"`) {
+		t.Fatalf("diagnostics: %s, %s", got, codeValue)
 	}
 }
 

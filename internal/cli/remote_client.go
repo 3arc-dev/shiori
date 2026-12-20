@@ -43,6 +43,7 @@ func (c *commandLine) remoteClientCommand(command string, args []string) error {
 		return err
 	}
 	client := remote.NewClient(target)
+	defer client.Close()
 	switch command {
 	case "projects":
 		if len(opts.args) != 0 {

@@ -3,6 +3,9 @@ options:
   deploymentTarget:
     iOS: "17.0"
 packages:
+  ConnectSwift:
+    url: https://github.com/connectrpc/connect-swift.git
+    exactVersion: 1.2.3
   Shiori:
     path: ../macos
 settings:
@@ -16,6 +19,8 @@ targets:
       - Sources
       - Resources
     dependencies:
+      - package: ConnectSwift
+        product: Connect
       - package: Shiori
         product: ShioriShared
     info:

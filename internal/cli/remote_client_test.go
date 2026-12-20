@@ -169,17 +169,7 @@ func TestRemoteClientOutputAndApprovalFailures(t *testing.T) {
 		t.Fatal(err)
 	}
 	server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		body, readErr := io.ReadAll(r.Body)
-		if readErr != nil {
-			http.Error(w, "read error", 500)
-			return
-		}
-		r.Body = io.NopCloser(bytes.NewReader(body))
-		var req struct {
-			Method string `json:"method"`
-		}
-		_ = json.Unmarshal(body, &req)
-		if req.Method == "threads.answerPermission" {
+		if strings.HasSuffix(r.URL.Path, "/AnswerPermission") {
 			gateway.ServeHTTP(httptest.NewRecorder(), r)
 			conn, _, hijackErr := w.(http.Hijacker).Hijack()
 			if hijackErr == nil {

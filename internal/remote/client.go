@@ -1,7 +1,6 @@
 package remote
 
 import (
-	"bytes"
 	"context"
 	"crypto/sha256"
 	"crypto/tls"
@@ -10,7 +9,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
 	"os"
@@ -18,6 +16,11 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"connectrpc.com/connect/v2"
+	"connectrpc.com/connect/v2/connecthttp"
+	"github.com/3arc-dev/shiori/internal/socketapi"
+	"github.com/3arc-dev/shiori/internal/wire"
 )
 
 type Target struct {
@@ -155,91 +158,71 @@ func NewClient(t Target) *Client {
 		_, err := cs.PeerCertificates[0].Verify(x509.VerifyOptions{DNSName: u.Hostname(), Roots: roots, Intermediates: intermediates})
 		return err
 	}}
-	return &Client{target: t, http: &http.Client{Timeout: 40 * time.Second, Transport: &http.Transport{TLSClientConfig: cfg, DisableKeepAlives: true}, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
+	httpClient := &http.Client{Transport: &http.Transport{TLSClientConfig: cfg, ForceAttemptHTTP2: true, IdleConnTimeout: 90 * time.Second, TLSHandshakeTimeout: 10 * time.Second}, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	return &Client{target: t, http: httpClient, client: connect.NewClient(connecthttp.NewTransport(httpClient, t.URL, connecthttp.WithReadMaxBytes(rpcResponseLimit), connecthttp.WithSendMaxBytes(socketapi.RequestLimit)))}
 }
 
 type Client struct {
 	target Target
 	http   *http.Client
+	client *connect.Client
 }
 
-func (c *Client) request(ctx context.Context, path string, body any, token string, out any) error {
-	b, e := json.Marshal(body)
-	if e != nil {
-		return e
-	}
-	req, e := http.NewRequestWithContext(ctx, "POST", c.target.URL+path, bytes.NewReader(b))
-	if e != nil {
-		return errors.New("invalid gateway URL")
-	}
-	req.Header.Set("Content-Type", "application/json")
-	if token != "" {
-		req.Header.Set("Authorization", "Bearer "+token)
-	}
-	res, e := c.http.Do(req)
-	if e != nil {
-		return fmt.Errorf("gateway unreachable or TLS verification failed: %w", e)
-	}
-	defer res.Body.Close()
-	if res.StatusCode == 401 {
-		return errors.New("gateway unauthorized: pairing expired or device revoked")
-	}
-	if res.StatusCode != 200 {
-		return fmt.Errorf("gateway returned HTTP %d", res.StatusCode)
-	}
-	data, e := io.ReadAll(io.LimitReader(res.Body, (4<<20)+1))
-	if e != nil {
-		return e
-	}
-	if len(data) > 4<<20 {
-		return errors.New("gateway response too large")
-	}
-	if e = json.Unmarshal(data, out); e != nil {
-		return errors.New("invalid gateway response")
-	}
-	return nil
-}
+func (c *Client) Close() { c.http.CloseIdleConnections() }
+
 func (c *Client) Pair(ctx context.Context, code, name string) (Target, error) {
-	var response struct {
-		Device struct {
-			ID string `json:"id"`
-		} `json:"device"`
-		Token string `json:"token"`
+	ctx, cancel := context.WithTimeout(ctx, 11*time.Minute)
+	defer cancel()
+	var reply struct {
+		DeviceID string `json:"deviceId"`
+		Token    string `json:"token"`
 	}
-	e := c.request(ctx, "/pair", map[string]string{"code": code, "name": name}, "", &response)
-	if e != nil {
-		return Target{}, e
+	if err := socketapi.Call(ctx, c.client, "devices.pair", map[string]string{"code": code, "name": name}, &reply); err != nil {
+		return Target{}, err
 	}
-	if !validToken(response.Token) || response.Device.ID == "" {
+	if !validToken(reply.Token) || !validToken(reply.DeviceID) {
 		return Target{}, errors.New("invalid pairing response")
 	}
 	t := c.target
 	t.Name = name
-	t.Token = response.Token
-	t.DeviceID = response.Device.ID
+	t.DeviceID = reply.DeviceID
+	t.Token = reply.Token
 	return t, nil
 }
+
+func (c *Client) authorized(ctx context.Context) context.Context {
+	ctx, info := connect.NewClientContext(ctx)
+	info.RequestHeader().Set("Authorization", "Bearer "+c.target.Token)
+	return ctx
+}
+
 func (c *Client) RPC(ctx context.Context, method string, params, out any) error {
-	var response struct {
-		Version int             `json:"v"`
-		ID      int             `json:"id"`
-		Result  json.RawMessage `json:"result"`
-		Error   *struct {
-			Code    string `json:"code"`
-			Message string `json:"message"`
-		} `json:"error"`
+	route := wire.ByName(method)
+	if route == nil || route.Listeners&wire.HTTPS == 0 || route.Minimum == wire.PairCode {
+		return errors.New("gateway method forbidden")
 	}
-	if e := c.request(ctx, "/rpc", map[string]any{"v": 1, "id": 1, "method": method, "params": params}, c.target.Token, &response); e != nil {
-		return e
+	if method == "threads.enqueue" {
+		// ProtoJSON maps null to absence. The remote queue rejects the key
+		// altogether, including a null or an empty list.
+		data, err := json.Marshal(params)
+		var input struct {
+			Attachments json.RawMessage `json:"attachments"`
+		}
+		if err != nil || json.Unmarshal(data, &input) != nil || input.Attachments != nil {
+			return &socketapi.Error{Code: "invalid_params", Message: "Remote queue messages cannot carry attachments"}
+		}
+		params = json.RawMessage(data)
 	}
-	if response.Version != 1 || response.ID != 1 {
-		return errors.New("invalid RPC response")
+	ctx, cancel := context.WithTimeout(ctx, 40*time.Second)
+	defer cancel()
+	err := socketapi.Call(c.authorized(ctx), c.client, method, params, out)
+	var failure *socketapi.Error
+	if errors.As(err, &failure) {
+		return fmt.Errorf("gateway %s: %w", failure.Code, err)
 	}
-	if response.Error != nil {
-		return fmt.Errorf("gateway %s: %s", response.Error.Code, response.Error.Message)
-	}
-	if len(response.Result) == 0 || json.Unmarshal(response.Result, out) != nil {
-		return errors.New("invalid RPC result")
-	}
-	return nil
+	return err
+}
+
+func (c *Client) Watch(ctx context.Context, notify func(string, uint64)) error {
+	return socketapi.Watch(c.authorized(ctx), c.client, notify)
 }

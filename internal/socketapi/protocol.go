@@ -1,33 +1,28 @@
-// Package socketapi implements the local, length-prefixed shiori protocol.
+// Package socketapi connects Shiori clients to listener-specific Connect services.
 package socketapi
 
 import (
-	"bytes"
 	"context"
-	"encoding/binary"
 	"encoding/json"
 	"errors"
-	"io"
-	"net"
-	"sync"
+	"fmt"
+	"net/http"
 	"time"
-	"unicode/utf8"
+
+	"connectrpc.com/connect/v2"
+	"connectrpc.com/connect/v2/connecthttp"
+	"connectrpc.com/connect/v2/connectproto"
+	observation "github.com/3arc-dev/shiori/internal/gen/shiori/observation/v1"
+	watchrpc "github.com/3arc-dev/shiori/internal/gen/shiori/observation/v1/observationv1connect"
+	"github.com/3arc-dev/shiori/internal/wire"
+	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/reflect/protoreflect"
 )
 
 const (
-	Version       = 1
 	RequestLimit  = 1 << 20
 	ResponseLimit = 64 << 20
-	readTimeout   = 2 * time.Minute
-	writeTimeout  = 10 * time.Second
 )
-
-type request struct {
-	Version int             `json:"v"`
-	ID      json.RawMessage `json:"id"`
-	Method  string          `json:"method"`
-	Params  json.RawMessage `json:"params"`
-}
 
 type Error struct {
 	Code    string `json:"code"`
@@ -36,143 +31,199 @@ type Error struct {
 
 func (e *Error) Error() string { return e.Message }
 
+// Handler operates on the same application models as the CLI. The JSON here
+// is process-local, never an RPC envelope.
 type Handler func(context.Context, json.RawMessage) (any, *Error)
 type Methods map[string]Handler
 
-type response struct {
-	Version int             `json:"v"`
-	ID      json.RawMessage `json:"id"`
-	Result  json.RawMessage `json:"result,omitempty"`
-	Error   *Error          `json:"error,omitempty"`
+type connectionKey struct{}
+type connectionState struct {
+	lifetime               context.Context
+	controls, reads, waits chan struct{}
 }
 
-func readFrame(r io.Reader, limit uint32) ([]byte, error) {
-	var header [4]byte
-	if _, err := io.ReadFull(r, header[:]); err != nil {
-		return nil, err
-	}
-	n := binary.BigEndian.Uint32(header[:])
-	if n == 0 || n > limit {
-		return nil, errors.New("Invalid frame length")
-	}
-	body := make([]byte, n)
-	_, err := io.ReadFull(r, body)
-	return body, err
+func WithConnection(ctx, lifetime context.Context) context.Context {
+	return context.WithValue(ctx, connectionKey{}, &connectionState{lifetime: lifetime, controls: make(chan struct{}, 32), reads: make(chan struct{}, 32), waits: make(chan struct{}, 32)})
 }
 
-func writeFrame(w io.Writer, body []byte) error {
-	var header [4]byte
-	binary.BigEndian.PutUint32(header[:], uint32(len(body)))
-	buffers := net.Buffers{header[:], body}
-	_, err := buffers.WriteTo(w)
+// AfterPeerClose is used only for the one-shot run.stop connection. A request
+// context can end before HTTP/2 has flushed the acknowledgement. Its caller
+// closes the descriptor after reading the reply.
+func AfterPeerClose(ctx context.Context, f func()) {
+	c := ctx.Value(connectionKey{}).(*connectionState)
+	lifetime, stop := context.WithTimeout(c.lifetime, 10*time.Second)
+	context.AfterFunc(lifetime, func() { stop(); f() })
+}
+
+func localCapacity(next connect.ServerFunc) connect.ServerFunc {
+	return func(ctx context.Context, spec connect.Spec, stream connect.ServerStream) error {
+		if slots, ok := ctx.Value(connectionKey{}).(*connectionState); ok {
+			pool := slots.reads
+			switch wire.ByPath(spec.Procedure).Name {
+			case "ui.waitChanges":
+				pool = slots.waits
+			case "threads.stop", "threads.answerPermission", "run.stop", "permission.answer":
+				pool = slots.controls
+			}
+			select {
+			case pool <- struct{}{}:
+				defer func() { <-pool }()
+			default:
+				return wire.Failure("capacity", "This connection has reached its concurrent request limit")
+			}
+		}
+		return next(ctx, spec, stream)
+	}
+}
+
+func NewMux(listener wire.Listener, methods Methods, limit int, interceptors ...connect.ServerInterceptor) *http.ServeMux {
+	server := connect.NewServer(append(interceptors, localCapacity)...)
+	for name, handle := range methods {
+		m := wire.ByName(name)
+		if m == nil || m.Listeners&listener == 0 || handle == nil {
+			continue
+		}
+		server.Register(connect.Method{Spec: m.Spec, Handler: func(ctx context.Context, spec connect.Spec, stream connect.ServerStream) error {
+			req := m.Input.New().Interface()
+			if err := stream.Receive(req); err != nil {
+				return err
+			}
+			if hasUnknown(req.ProtoReflect()) {
+				return wire.Failure("invalid_params", "Unrecognized request field")
+			}
+			if name == "ui.waitChanges" {
+				return watchChanges(ctx, handle, stream)
+			}
+			raw, err := wire.ModelJSON(req)
+			if err != nil {
+				return wire.Failure("invalid_params", "Invalid request")
+			}
+			result, rpcErr := handle(ctx, raw)
+			if rpcErr != nil {
+				return wire.Failure(rpcErr.Code, rpcErr.Message)
+			}
+			reply := m.Output.New().Interface()
+			if err := wire.Encode(result, reply); err != nil {
+				return wire.Failure("internal", "Invalid response from "+name).WithCause(err)
+			}
+			if proto.Size(reply) > limit {
+				return wire.Failure("response_too_large", fmt.Sprintf("The response exceeds %d MiB", limit>>20))
+			}
+			return stream.Send(reply)
+		}})
+	}
+	mux := http.NewServeMux()
+	connecthttp.Mount(mux, server, connecthttp.WithCodecs(connectproto.NewBinaryCodec()), connecthttp.WithReadMaxBytes(RequestLimit), connecthttp.WithSendMaxBytes(limit), connecthttp.WithConditionalOptions(func(spec connect.Spec) []connecthttp.Option {
+		if route := wire.ByPath(spec.Procedure); route != nil && route.Minimum == wire.PairCode {
+			return []connecthttp.Option{connecthttp.WithReadMaxBytes(4096)}
+		}
+		return nil
+	}))
+	return mux
+}
+
+func hasUnknown(m protoreflect.Message) bool {
+	if len(m.GetUnknown()) != 0 {
+		return true
+	}
+	unknown := false
+	m.Range(func(f protoreflect.FieldDescriptor, v protoreflect.Value) bool {
+		switch {
+		case f.IsMap():
+			if f.MapValue().Message() != nil {
+				v.Map().Range(func(_ protoreflect.MapKey, entry protoreflect.Value) bool {
+					unknown = hasUnknown(entry.Message())
+					return !unknown
+				})
+			}
+		case f.Message() == nil:
+		case f.IsList():
+			l := v.List()
+			for i := 0; i < l.Len() && !unknown; i++ {
+				unknown = hasUnknown(l.Get(i).Message())
+			}
+		default:
+			unknown = hasUnknown(v.Message())
+		}
+		return !unknown
+	})
+	return unknown
+}
+
+func watchChanges(ctx context.Context, handle Handler, stream connect.ServerStream) error {
+	var raw = json.RawMessage(`{}`)
+	for ctx.Err() == nil {
+		result, rpcErr := handle(ctx, raw)
+		if rpcErr != nil {
+			return wire.Failure(rpcErr.Code, rpcErr.Message)
+		}
+		var notice observation.WatchChangesResponse
+		if err := wire.Encode(result, &notice); err != nil || notice.Generation == nil || notice.GetDaemonInstanceId() == "" {
+			return wire.Failure("internal", "Invalid change notification")
+		}
+		if err := stream.Send(&notice); err != nil {
+			return err
+		}
+		raw, _ = json.Marshal(map[string]uint64{"generation": notice.GetGeneration()})
+	}
+	return ctx.Err()
+}
+
+func Call(ctx context.Context, client *connect.Client, name string, params, result any) error {
+	m := wire.ByName(name)
+	if m == nil || m.Spec.StreamType != connect.StreamTypeUnary {
+		return &Error{"method_not_found", "Unknown unary procedure"}
+	}
+	req := m.Input.New().Interface()
+	if err := wire.Encode(params, req); err != nil {
+		return &Error{"invalid_params", fmt.Sprintf("Invalid request for %s: %v", name, err)}
+	}
+	if proto.Size(req) > RequestLimit {
+		return &Error{"request_too_large", "Request exceeds 1 MiB"}
+	}
+	reply := m.Output.New().Interface()
+	if err := client.CallUnary(ctx, m.Spec, req, reply); err != nil {
+		return applicationError(ctx, err)
+	}
+	if result == nil {
+		return nil
+	}
+	data, err := wire.ModelJSON(reply)
+	if err != nil {
+		return err
+	}
+	return json.Unmarshal(data, result)
+}
+
+func applicationError(ctx context.Context, err error) error {
+	var e *connect.Error
+	if errors.As(err, &e) {
+		if reason := wire.Reason(e); reason != "" {
+			return &Error{reason, e.Message()}
+		}
+	}
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
 	return err
 }
 
-func encodeResponse(id json.RawMessage, result any, rpcErr *Error) []byte {
-	r := response{Version: Version, ID: id, Error: rpcErr}
-	if rpcErr == nil {
-		var err error
-		r.Result, err = json.Marshal(result)
-		if err != nil {
-			r.Error = &Error{"internal", "Could not generate a response"}
-		}
+// Watch delivers the subscription snapshot first. Each subsequent value
+// invalidates it, including periodic heartbeats for missed local notifications.
+func Watch(ctx context.Context, client *connect.Client, notify func(string, uint64)) error {
+	sub, err := watchrpc.NewObservationServiceClient(client).WatchChanges(ctx, &observation.WatchChangesRequest{})
+	if err != nil {
+		return applicationError(ctx, err)
 	}
-	// Avoid copying a result that already exceeds the frame budget.
-	var body []byte
-	if len(r.Result) <= ResponseLimit {
-		body, _ = json.Marshal(r)
-		if len(body) <= ResponseLimit {
-			return body
-		}
-	}
-	r.Result = nil
-	r.Error = &Error{"response_too_large", "The response exceeds 64 MiB. Run shiori show <ID> --json for details"}
-	body, _ = json.Marshal(r)
-	return body
-}
-
-func serveConnection(parent context.Context, conn *net.UnixConn, methods Methods, disconnect context.CancelFunc) {
-	ctx, cancel := context.WithCancel(parent)
-	var jobs sync.WaitGroup
-	defer func() {
-		cancel()
-		_ = conn.Close()
-		if disconnect != nil {
-			disconnect()
-		}
-		jobs.Wait()
-	}()
-	closeOnCancel := context.AfterFunc(ctx, func() { _ = conn.Close() })
-	defer closeOnCancel()
-	var write sync.Mutex
-	send := func(r request, result any, rpcErr *Error) {
-		body := encodeResponse(r.ID, result, rpcErr)
-		write.Lock()
-		defer write.Unlock()
-		_ = conn.SetWriteDeadline(time.Now().Add(writeTimeout))
-		if err := writeFrame(conn, body); err != nil {
-			cancel()
-		}
-	}
-	// Long polls and large reads must not consume the slots for control RPCs.
-	control := make(chan struct{}, 32)
-	reads := make(chan struct{}, 32)
-	waits := make(chan struct{}, 32)
+	defer sub.Close()
 	for {
-		_ = conn.SetReadDeadline(time.Now().Add(readTimeout))
-		body, err := readFrame(conn, RequestLimit)
+		update, err := sub.Receive()
 		if err != nil {
-			return
+			return applicationError(ctx, err)
 		}
-		var r request
-		if !utf8.Valid(body) || json.Unmarshal(body, &r) != nil || !validRequestID(r.ID) || r.Method == "" {
-			send(request{}, nil, &Error{"invalid_request", "Invalid request"})
-			continue
+		if update.GetDaemonInstanceId() == "" || update.Generation == nil {
+			return errors.New("Invalid change notification")
 		}
-		if r.Version != Version {
-			send(r, nil, &Error{"unsupported_version", "Unsupported protocol version"})
-			continue
-		}
-		handler, ok := methods[r.Method]
-		if !ok {
-			send(r, nil, &Error{"forbidden", "This method is unavailable on this connection"})
-			continue
-		}
-		active := control
-		switch r.Method {
-		case "ui.waitChanges":
-			active = waits
-		case "threads.list", "threads.get", "projects.list", "skills.list", "models.list", "quota.get":
-			active = reads
-		}
-		select {
-		case active <- struct{}{}:
-			jobs.Add(1)
-			go func(r request, handler Handler, active chan struct{}) {
-				defer jobs.Done()
-				defer func() { <-active }()
-				result, rpcErr := handler(ctx, r.Params)
-				send(r, result, rpcErr)
-			}(r, handler, active)
-		default:
-			send(r, nil, &Error{"capacity", "This connection has reached its concurrent request limit"})
-		}
+		notify(update.GetDaemonInstanceId(), update.GetGeneration())
 	}
-}
-
-func validRequestID(id json.RawMessage) bool {
-	if len(id) == 0 || len(id) > 256 || bytes.Equal(id, []byte("null")) {
-		return false
-	}
-	var value any
-	decoder := json.NewDecoder(bytes.NewReader(id))
-	decoder.UseNumber()
-	if decoder.Decode(&value) != nil {
-		return false
-	}
-	switch value.(type) {
-	case string, json.Number:
-		return true
-	}
-	return false
 }

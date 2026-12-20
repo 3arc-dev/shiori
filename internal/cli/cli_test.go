@@ -17,6 +17,7 @@ import (
 	"github.com/3arc-dev/shiori/internal/app"
 	"github.com/3arc-dev/shiori/internal/domain"
 	"github.com/3arc-dev/shiori/internal/runner"
+	"github.com/3arc-dev/shiori/internal/socketapi"
 	"github.com/3arc-dev/shiori/internal/state"
 )
 
@@ -419,6 +420,7 @@ func TestRPCErrorClassification(t *testing.T) {
 		{"unavailable", app.ErrUnavailable, "unavailable"},
 		{"storage", domain.ErrStorage, "internal"},
 		{"io_error", os.ErrPermission, "internal"},
+		{"worker_conflict", &socketapi.Error{Code: "conflict", Message: "permission already answered"}, "conflict"},
 		{"damaged_history", errors.New("stopped writing local history: sequence number gap"), "internal"},
 		{"canceled", context.Canceled, "internal"},
 	}

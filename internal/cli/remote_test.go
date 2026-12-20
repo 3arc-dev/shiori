@@ -12,6 +12,7 @@ import (
 
 	"github.com/3arc-dev/shiori/internal/socketapi"
 	"github.com/3arc-dev/shiori/internal/state"
+	"github.com/3arc-dev/shiori/internal/wire"
 )
 
 func TestRemoteDisabledAndInvalidBind(t *testing.T) {
@@ -118,7 +119,7 @@ func TestRemoteCLIUsesUISocket(t *testing.T) {
 	methods := socketapi.Methods{"remote.pair": handle(func(_ context.Context, _ struct{}) (any, error) {
 		return map[string]string{"uri": "shiori-pair://v1?code=dummy"}, nil
 	})}
-	go func() { done <- socketapi.ServeNamed(ctx, listener, methods) }()
+	go func() { done <- socketapi.ServeNamed(ctx, listener, methods, wire.UI|wire.Daemon) }()
 	defer func() { cancel(); <-done }()
 	var out bytes.Buffer
 	if err := Run(ctx, []string{"remote", "pair"}, nil, &out, io.Discard); err != nil {

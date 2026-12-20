@@ -1,12 +1,10 @@
 package cli
 
 import (
-	"encoding/binary"
-	"encoding/json"
+	"context"
 	"errors"
 	"fmt"
 	"io"
-	"net"
 	"os"
 	"path/filepath"
 	"syscall"
@@ -92,56 +90,17 @@ func (c *commandLine) doctor(args []string) error {
 
 func daemonDiagnostics(root string) (provider.DiagnosticReport, error) {
 	var report provider.DiagnosticReport
-	socketPath := filepath.Join(root, "local", "run", "ui.sock")
-	if _, err := os.Lstat(socketPath); err != nil {
+	if _, err := os.Lstat(filepath.Join(root, "local/run/ui.sock")); err != nil {
 		return report, err
 	}
-	conn, err := net.DialTimeout("unix", socketPath, 3*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 35*time.Second)
+	defer cancel()
+	client, err := socketapi.DialUI(ctx, root)
 	if err != nil {
 		return report, err
 	}
-	defer conn.Close()
-	raw, err := conn.(*net.UnixConn).SyscallConn()
-	if err != nil {
-		return report, err
-	}
-	var peerErr error
-	if err := raw.Control(func(fd uintptr) { peerErr = socketapi.VerifyPeerUID(int(fd), os.Getuid()) }); err != nil {
-		return report, err
-	}
-	if peerErr != nil {
-		return report, peerErr
-	}
-	_ = conn.SetDeadline(time.Now().Add(35 * time.Second))
-	request, _ := json.Marshal(map[string]any{"v": socketapi.Version, "id": 1, "method": "providers.diagnostics"})
-	if err := binary.Write(conn, binary.BigEndian, uint32(len(request))); err != nil {
-		return report, err
-	}
-	if _, err := conn.Write(request); err != nil {
-		return report, err
-	}
-	var length uint32
-	if err := binary.Read(conn, binary.BigEndian, &length); err != nil {
-		return report, err
-	}
-	if length == 0 || length > socketapi.ResponseLimit {
-		return report, errors.New("Invalid daemon response length")
-	}
-	data := make([]byte, length)
-	if _, err := io.ReadFull(conn, data); err != nil {
-		return report, err
-	}
-	var reply struct {
-		Result json.RawMessage  `json:"result"`
-		Error  *socketapi.Error `json:"error"`
-	}
-	if err := json.Unmarshal(data, &reply); err != nil {
-		return report, err
-	}
-	if reply.Error != nil {
-		return report, reply.Error
-	}
-	if err := json.Unmarshal(reply.Result, &report); err != nil {
+	defer client.Close()
+	if err = client.Call(ctx, "providers.diagnostics", nil, &report); err != nil {
 		return report, err
 	}
 	if report.Source != "daemon" {

@@ -3,8 +3,6 @@ package cli
 import (
 	"bytes"
 	"encoding/json"
-	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"testing"
@@ -76,8 +74,7 @@ func TestMobileFilePreviewHTTP(t *testing.T) {
 		t.Fatal("project files must be accessible on UI transports but not shiori.sock")
 	}
 	g := &remote.Gateway{Devices: devices, Methods: socketapi.Methods{"threads.previewFile": preview}}
-	server := httptest.NewTLSServer(g)
-	defer server.Close()
+	call := gatewayCall(t, g)
 	for _, tc := range []struct{ name, id, path, want, content string }{
 		{"relative", id, "ok.md", "", "hello"}, {"absolute", id, filepath.Join(cwd, "ok.md"), "", "hello"}, {"additional", id, filepath.Join(extra, "extra.txt"), "", "extra"},
 		{"missing thread", "00000000-0000-0000-0000-000000000000", "ok.md", "not_found", ""},
@@ -87,30 +84,16 @@ func TestMobileFilePreviewHTTP(t *testing.T) {
 		{"oversize", id, "large.txt", "invalid_params", ""}, {"secret name", id, ".env.txt", "forbidden", ""}, {"url", id, "https://example.org/ok.md", "invalid_params", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			body, _ := json.Marshal(map[string]any{"v": 1, "id": 1, "method": "threads.previewFile", "params": map[string]string{"id": tc.id, "path": tc.path}})
-			req, _ := http.NewRequest("POST", server.URL+"/rpc", bytes.NewReader(body))
-			req.Header.Set("Content-Type", "application/json")
-			req.Header.Set("Authorization", "Bearer "+token)
-			resp, err := server.Client().Do(req)
-			if err != nil {
-				t.Fatal(err)
+			raw, reason := call(token, "threads.previewFile", map[string]string{"id": tc.id, "path": tc.path})
+			if reason != tc.want {
+				t.Fatalf("error = %s, want %s", reason, tc.want)
 			}
-			defer resp.Body.Close()
-			var result struct {
-				Result mobileFilePreview `json:"result"`
-				Error  *socketapi.Error  `json:"error"`
-			}
-			if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
-				t.Fatal(err)
-			}
-			if tc.want != "" {
-				if result.Error == nil || result.Error.Code != tc.want {
-					t.Fatalf("error = %+v, want %s", result.Error, tc.want)
-				}
+			if reason != "" {
 				return
 			}
-			if result.Error != nil || string(result.Result.Data) != tc.content {
-				t.Fatalf("result=%+v error=%+v", result.Result, result.Error)
+			var result mobileFilePreview
+			if err := json.Unmarshal(raw, &result); err != nil || string(result.Data) != tc.content {
+				t.Fatalf("result=%+v error=%v", result, err)
 			}
 		})
 	}

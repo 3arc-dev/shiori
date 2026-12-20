@@ -12,6 +12,7 @@ import (
 	"github.com/3arc-dev/shiori/internal/provider"
 	"github.com/3arc-dev/shiori/internal/socketapi"
 	"github.com/3arc-dev/shiori/internal/state"
+	"github.com/3arc-dev/shiori/internal/wire"
 )
 
 func TestDoctorJSONLocal(t *testing.T) {
@@ -64,7 +65,7 @@ func TestDoctorJSONUsesDaemon(t *testing.T) {
 		return provider.DiagnosticReport{Source: "daemon", Providers: []provider.Diagnostic{{Provider: "codex", Path: "/daemon/codex", Version: "daemon-version", Available: true}}}, nil
 	})}
 	done := make(chan struct{})
-	go func() { defer close(done); _ = socketapi.ServeNamed(ctx, listener, methods) }()
+	go func() { defer close(done); _ = socketapi.ServeNamed(ctx, listener, methods, wire.UI|wire.Daemon) }()
 	var output bytes.Buffer
 	if err := Run(ctx, []string{"doctor", "--json"}, nil, &output, &bytes.Buffer{}); err != nil {
 		t.Fatal(err)

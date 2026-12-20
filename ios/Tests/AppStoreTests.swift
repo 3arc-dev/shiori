@@ -1,8 +1,18 @@
 import XCTest
-import ShioriShared
+@testable import ShioriShared
 @testable import ShioriIOS
 
-private actor FakeTransport: RPCTransport {
+private protocol TestRPCTransport: RPCTransport {}
+
+private extension TestRPCTransport {
+    func changes() async throws -> AsyncThrowingStream<ChangeNotice, Error> {
+        AsyncThrowingStream { continuation in
+            continuation.yield(ChangeNotice(daemonInstanceId: "test", generation: 1))
+        }
+    }
+}
+
+private actor FakeTransport: TestRPCTransport {
     private var requests: [String] = []
     private var generationSent: Int?
     private var beforeSendResponse: (@MainActor @Sendable () async -> Void)?
@@ -21,29 +31,27 @@ private actor FakeTransport: RPCTransport {
         self.loseSend = loseSend
     }
     func close() async {}
-    func send(requestBody: Data) async throws -> Data {
-        let request = try JSONSerialization.jsonObject(with: requestBody) as! [String: Any]
-        let method = request["method"] as! String
+    func call(method: String, params: Data) async throws -> Data {
         requests.append(method)
-        let id = request["id"] as! Int
         if method == "threads.answerPermission" {
-            return try JSONSerialization.data(withJSONObject: ["v": 1, "id": id, "result": ["id": "t"]])
+            return try JSONSerialization.data(withJSONObject: ["id": "t"])
         }
         if method == "threads.createDraft" {
             if loseCreate { throw URLError(.networkConnectionLost) }
-            return try JSONSerialization.data(withJSONObject: ["v": 1, "id": id, "result": ["id": "t", "draftGeneration": 8]])
+            return try JSONSerialization.data(withJSONObject: ["id": "t", "draftGeneration": 8])
         }
         if method == "threads.saveDraft" {
-            if conflict { return try JSONSerialization.data(withJSONObject: ["v": 1, "id": id, "error": ["code": "conflict", "message": "conflict"]]) }
-            return try JSONSerialization.data(withJSONObject: ["v": 1, "id": id, "result": ["id": "t", "draftGeneration": 8]])
+            if conflict { throw APIError.rpc(code: "conflict", message: "conflict") }
+            return try JSONSerialization.data(withJSONObject: ["id": "t", "draftGeneration": 8])
         }
         if method == "threads.send" {
-            generationSent = (request["params"] as? [String: Any])?["draftGeneration"] as? Int
+            let params = try JSONSerialization.jsonObject(with: params) as! [String: Any]
+            generationSent = params["draftGeneration"] as? Int
             await beforeSendResponse?()
             beforeSendResponse = nil
             if loseSend { throw URLError(.networkConnectionLost) }
-            if rejectSend { return try JSONSerialization.data(withJSONObject: ["v": 1, "id": id, "error": ["code": "forbidden", "message": "send denied"]]) }
-            return try JSONSerialization.data(withJSONObject: ["v": 1, "id": id, "result": ["id": "t", "turnId": "turn"]])
+            if rejectSend { throw APIError.rpc(code: "forbidden", message: "send denied") }
+            return try JSONSerialization.data(withJSONObject: ["id": "t", "turnId": "turn"])
         }
         throw URLError(.notConnectedToInternet)
     }
@@ -51,35 +59,32 @@ private actor FakeTransport: RPCTransport {
     func sentGeneration() -> Int? { generationSent }
 }
 
-private actor NotFoundTransport: RPCTransport {
+private actor NotFoundTransport: TestRPCTransport {
     private var requests: [String] = []
     private var detailRequests = 0
-    private var waitRequests = 0
-    private let waitRetried: XCTestExpectation?
+    private var watchAttempts = 0
+    private let watchRetried: XCTestExpectation?
     private let statusStarted: [XCTestExpectation]
     private var pendingStatus: [CheckedContinuation<Void, Error>] = []
 
-    init(waitRetried: XCTestExpectation? = nil, statusStarted: [XCTestExpectation] = []) {
-        self.waitRetried = waitRetried
+    init(watchRetried: XCTestExpectation? = nil, statusStarted: [XCTestExpectation] = []) {
+        self.watchRetried = watchRetried
         self.statusStarted = statusStarted
     }
 
     func close() async {}
-    func send(requestBody: Data) async throws -> Data {
-        let request = try JSONSerialization.jsonObject(with: requestBody) as! [String: Any]
-        let method = request["method"] as! String
-        let id = request["id"] as! Int
+    func call(method: String, params: Data) async throws -> Data {
         requests.append(method)
-        var response: [String: Any] = ["v": 1, "id": id]
+        let result: Any
         switch method {
         case "threads.createDraft":
-            response["error"] = ["code": "not_found", "message": "project missing"]
+            throw APIError.rpc(code: "not_found", message: "project missing")
         case "threads.getMobile":
             detailRequests += 1
             if detailRequests == 1 {
-                response["result"] = ["id": "t", "title": "Thread", "provider": "codex", "updatedAt": "", "status": "idle", "turns": []]
+                result = ["id": "t", "title": "Thread", "provider": "codex", "updatedAt": "", "status": "idle", "turns": []]
             } else {
-                response["error"] = ["code": "not_found", "message": "thread missing"]
+                throw APIError.rpc(code: "not_found", message: "thread missing")
             }
         case "app.status":
             if !statusStarted.isEmpty {
@@ -88,61 +93,61 @@ private actor NotFoundTransport: RPCTransport {
                     statusStarted[pendingStatus.count - 1].fulfill()
                 }
             }
-            response["result"] = ["stateRoot": "", "machineId": "", "version": "", "sessions": 0, "ownSessions": 0, "otherSessions": 0, "archivedSessions": 0, "activeSessions": 0, "runningRecords": 0, "completionLogRows": 0, "webhookConfigured": false, "serveLockHeld": false]
+            result = ["stateRoot": "", "machineId": "", "version": "", "sessions": 0, "ownSessions": 0, "otherSessions": 0, "archivedSessions": 0, "activeSessions": 0, "runningRecords": 0, "completionLogRows": 0, "webhookConfigured": false, "serveLockHeld": false]
         case "threads.list", "projects.list":
-            response["result"] = []
-        case "ui.waitChanges":
-            waitRequests += 1
-            if waitRequests == 1 {
-                response["error"] = ["code": "capacity", "message": "wait already active"]
-            } else {
-                waitRetried?.fulfill()
-                try await Task.sleep(for: .seconds(60))
-                response["result"] = ["generation": 0]
-            }
+            result = []
         default:
             throw URLError(.unsupportedURL)
         }
-        return try JSONSerialization.data(withJSONObject: response)
+        return try JSONSerialization.data(withJSONObject: result)
     }
     func methods() -> [String] { requests }
+
+    func changes() async throws -> AsyncThrowingStream<ChangeNotice, Error> {
+        watchAttempts += 1
+        return AsyncThrowingStream { continuation in
+            continuation.yield(ChangeNotice(daemonInstanceId: "test", generation: 1))
+            if watchAttempts == 1 {
+                continuation.finish(throwing: APIError.rpc(code: "capacity", message: "watch already active"))
+            } else {
+                watchRetried?.fulfill()
+            }
+        }
+    }
 
     func finishStatus(_ index: Int, with result: Result<Void, Error>) {
         pendingStatus[index].resume(with: result)
     }
 }
 
-private actor DelayedDetailTransport: RPCTransport {
+private actor DelayedDetailTransport: TestRPCTransport {
     private var firstResponse: CheckedContinuation<Data, Error>?
     private var firstRequest: CheckedContinuation<Void, Never>?
-    private var firstID: Int?
+    private var receivedFirstRequest = false
 
     func close() async {}
-    func send(requestBody: Data) async throws -> Data {
-        let request = try JSONSerialization.jsonObject(with: requestBody) as! [String: Any]
-        let id = request["id"] as! Int
-        if firstID == nil {
-            firstID = id
+    func call(method: String, params: Data) async throws -> Data {
+        if !receivedFirstRequest {
+            receivedFirstRequest = true
             return try await withCheckedThrowingContinuation { continuation in
                 firstResponse = continuation
                 firstRequest?.resume()
                 firstRequest = nil
             }
         }
-        return try JSONSerialization.data(withJSONObject: ["v": 1, "id": id, "result": ["id": "t", "title": "New", "provider": "codex", "updatedAt": "", "status": "idle", "turns": []]])
+        return try JSONSerialization.data(withJSONObject: ["id": "t", "title": "New", "provider": "codex", "updatedAt": "", "status": "idle", "turns": []])
     }
     func waitForFirstRequest() async {
         if firstResponse != nil { return }
         await withCheckedContinuation { firstRequest = $0 }
     }
-    func failFirstRequest() throws {
-        let response = try JSONSerialization.data(withJSONObject: ["v": 1, "id": firstID!, "error": ["code": "not_found", "message": "old error"]])
-        firstResponse?.resume(returning: response)
+    func failFirstRequest() {
+        firstResponse?.resume(throwing: APIError.rpc(code: "not_found", message: "old error"))
         firstResponse = nil
     }
 }
 
-private actor InboxTransport: RPCTransport {
+private actor InboxTransport: TestRPCTransport {
     let finishedTurnCount: Int?
     private var archivedAt: String?
 
@@ -151,8 +156,7 @@ private actor InboxTransport: RPCTransport {
     }
 
     func close() async {}
-    func send(requestBody: Data) async throws -> Data {
-        let request = try JSONSerialization.jsonObject(with: requestBody) as! [String: Any]
+    func call(method: String, params: Data) async throws -> Data {
         var detail: [String: Any] = [
             "id": "t", "title": "Thread", "provider": "codex", "updatedAt": "previous",
             "status": "error", "turns": [], "hasMoreTurns": true,
@@ -160,11 +164,11 @@ private actor InboxTransport: RPCTransport {
         if let finishedTurnCount { detail["finishedTurnCount"] = finishedTurnCount }
         if let archivedAt { detail["archivedAt"] = archivedAt }
         let result: Any
-        switch request["method"] as? String {
+        switch method {
         case "threads.getMobile":
             result = detail
         case "threads.archive":
-            guard (request["params"] as? [String: String]) == ["id": "t"] else { throw URLError(.badURL) }
+            guard try JSONDecoder().decode([String: String].self, from: params) == ["id": "t"] else { throw URLError(.badURL) }
             archivedAt = "2026-12-10T00:00:00Z"
             result = ["id": "t"]
         case "threads.list":
@@ -176,11 +180,11 @@ private actor InboxTransport: RPCTransport {
         default:
             throw URLError(.unsupportedURL)
         }
-        return try JSONSerialization.data(withJSONObject: ["v": 1, "id": request["id"]!, "result": result])
+        return try JSONSerialization.data(withJSONObject: result)
     }
 }
 
-private actor JudgeStatusTransport: RPCTransport {
+private actor JudgeStatusTransport: TestRPCTransport {
     private let enabled: Bool
     private let available: Bool
     private let failure: String?
@@ -198,22 +202,52 @@ private actor JudgeStatusTransport: RPCTransport {
     }
 
     func close() async {}
-    func send(requestBody: Data) async throws -> Data {
-        let request = try JSONSerialization.jsonObject(with: requestBody) as! [String: Any]
-        let id = request["id"] as! Int
-        let method = request["method"] as! String
+    func call(method: String, params: Data) async throws -> Data {
         if method == "judgeStatus.get" {
             calls += 1
             if let failure {
-                return try JSONSerialization.data(withJSONObject: ["v": 1, "id": id, "error": ["code": "internal", "message": failure]])
+                throw APIError.rpc(code: "internal", message: failure)
             }
             if failAfterFirst && calls > 1 {
-                return try JSONSerialization.data(withJSONObject: ["v": 1, "id": id, "error": ["code": "capacity", "message": "reconnecting"]])
+                throw APIError.rpc(code: "capacity", message: "reconnecting")
             }
-            return try JSONSerialization.data(withJSONObject: ["v": 1, "id": id, "result": ["enabled": enabled, "available": available]])
+            return try JSONSerialization.data(withJSONObject: ["enabled": enabled, "available": available])
         }
-        return try JSONSerialization.data(withJSONObject: ["v": 1, "id": id, "result": [:]])
+        return try JSONSerialization.data(withJSONObject: [:])
     }
+}
+
+private actor RevokedTransport: RPCTransport {
+    private var pending: CheckedContinuation<Data, Error>?
+    private let started: XCTestExpectation
+    private var attempts = 0
+
+    private let duringSend: Bool
+    init(_ started: XCTestExpectation, duringSend: Bool = false) {
+        self.started = started
+        self.duringSend = duringSend
+    }
+    func close() async {}
+    func call(method: String, params: Data) async throws -> Data {
+        if duringSend && method == "threads.createDraft" {
+            return Data(#"{"id":"t","draftGeneration":8}"#.utf8)
+        }
+        guard method == (duringSend ? "threads.send" : "threads.createDraft") else { throw URLError(.notConnectedToInternet) }
+        return try await withCheckedThrowingContinuation { continuation in
+            pending = continuation
+            started.fulfill()
+        }
+    }
+    func changes() async throws -> AsyncThrowingStream<ChangeNotice, Error> {
+        attempts += 1
+        throw HTTPTransportError.unauthorized
+    }
+    func finish(success: Bool = false) {
+        if success { pending?.resume(returning: Data(#"{"id":"t","turnId":"turn"}"#.utf8)) }
+        else { pending?.resume(throwing: URLError(.cancelled)) }
+        pending = nil
+    }
+    func subscriptions() -> Int { attempts }
 }
 
 @MainActor final class AppStoreTests: XCTestCase {
@@ -591,7 +625,7 @@ private actor JudgeStatusTransport: RPCTransport {
         XCTAssertTrue(store.message?.contains("Draft created") == true)
     }
 
-    func testOldDetailErrorDoesNotOverwriteReselectedThread() async throws {
+    func testOldDetailErrorDoesNotOverwriteReselectedThread() async {
         let transport = DelayedDetailTransport()
         let store = AppStore(client: APIClient(transport: transport))
         let first = Task { await store.select("t") }
@@ -599,16 +633,63 @@ private actor JudgeStatusTransport: RPCTransport {
         await store.select("t")
         XCTAssertNotNil(store.details)
 
-        try await transport.failFirstRequest()
+        await transport.failFirstRequest()
         await first.value
         XCTAssertNotNil(store.details)
         XCTAssertNil(store.detailError)
         XCTAssertEqual(store.selectedID, "t")
     }
 
-    func testWaitCapacityRetriesWithoutMarkingConnectionOffline() async {
-        let retried = expectation(description: "wait retried")
-        let transport = NotFoundTransport(waitRetried: retried)
+    func testRevokedWatchNeitherReconnectsNorRestoresOldInput() async {
+        let started = expectation(description: "creation started")
+        let revoked = expectation(description: "device revoked")
+        let transport = RevokedTransport(started)
+        let store = AppStore(client: APIClient(transport: transport))
+        let sub = store.$connection.sink { if $0 == .unauthorized { revoked.fulfill() } }
+        defer { sub.cancel(); store.setActive(false) }
+        let creating = Task {
+            await store.create(projectID: "p", draft: DraftPayload(prompt: "old", provider: .codex, model: nil), send: true)
+        }
+        await fulfillment(of: [started], timeout: 3)
+        store.setActive(true)
+        await fulfillment(of: [revoked], timeout: 3)
+        await transport.finish()
+        let created = await creating.value
+        XCTAssertFalse(created)
+        XCTAssertNil(store.unconfirmedCreation)
+        store.setActive(false)
+        store.setActive(true)
+        await Task.yield()
+        let count = await transport.subscriptions()
+        XCTAssertEqual(count, 1)
+        XCTAssertEqual(store.connection, .unauthorized)
+    }
+
+    func testSendReplyAfterRevocationCannotOverwritePairingMessage() async {
+        for success in [true, false] {
+            let started = expectation(description: "send started")
+            let revoked = expectation(description: "device revoked")
+            let transport = RevokedTransport(started, duringSend: true)
+            let store = AppStore(client: APIClient(transport: transport))
+            let sub = store.$connection.sink { if $0 == .unauthorized { revoked.fulfill() } }
+            defer { sub.cancel(); store.setActive(false) }
+            let creating = Task {
+                await store.create(projectID: "p", draft: DraftPayload(prompt: "old", provider: .codex, model: nil), send: true)
+            }
+            await fulfillment(of: [started], timeout: 3)
+            store.setActive(true)
+            await fulfillment(of: [revoked], timeout: 3)
+            store.message = "Pair again"
+            await transport.finish(success: success)
+            _ = await creating.value
+            XCTAssertNil(store.selectedID)
+            XCTAssertEqual(store.message, "Pair again")
+        }
+    }
+
+    func testWatchCapacityRetriesWithoutMarkingConnectionOffline() async {
+        let retried = expectation(description: "watch retried")
+        let transport = NotFoundTransport(watchRetried: retried)
         let store = AppStore(client: APIClient(transport: transport))
         var connections: [AppStore.Connection] = []
         let subscription = store.$connection.sink { connections.append($0) }
@@ -767,7 +848,7 @@ private actor JudgeStatusTransport: RPCTransport {
     }
 }
 
-private actor HistoryTransport: RPCTransport {
+private actor HistoryTransport: TestRPCTransport {
     let mismatchThreadID: Bool
     let pageRequested: XCTestExpectation?
     private var pendingPage: CheckedContinuation<Void, Never>?
@@ -785,22 +866,19 @@ private actor HistoryTransport: RPCTransport {
         pendingPage = nil
     }
 
-    func send(requestBody: Data) async throws -> Data {
-        let request = try JSONSerialization.jsonObject(with: requestBody) as! [String: Any]
-        let method = request["method"] as! String
-        let id = request["id"] as! Int
-        let params = request["params"] as? [String: Any] ?? [:]
+    func call(method: String, params: Data) async throws -> Data {
+        let params = try JSONSerialization.jsonObject(with: params) as! [String: Any]
 
         func turn(_ turnID: String) -> [String: Any] {
             ["id": turnID, "prompt": "p-\(turnID)", "sentAt": "", "events": [], "status": "completed"]
         }
 
-        var response: [String: Any] = ["v": 1, "id": id]
+        let result: Any
         switch method {
         case "threads.getMobile":
             let threadID = params["id"] as? String ?? "t1"
             if threadID == "t2" {
-                response["result"] = [
+                result = [
                     "id": "t2",
                     "title": "Other",
                     "provider": "codex",
@@ -810,7 +888,7 @@ private actor HistoryTransport: RPCTransport {
                     "hasMoreTurns": false,
                 ]
             } else {
-                response["result"] = [
+                result = [
                     "id": "t1",
                     "title": "Thread",
                     "provider": "codex",
@@ -833,46 +911,41 @@ private actor HistoryTransport: RPCTransport {
                         pageRequested.fulfill()
                     }
                 }
-                response["result"] = [
+                result = [
                     "threadId": responseThreadID,
                     "turns": (pageRequested == nil ? ["turn3", "turn4", "turn5"] : ["turn3", "turn4"]).map(turn),
                     "hasMoreTurns": true,
                     "nextCursor": "turn3",
                 ]
             } else if before == "turn3" {
-                response["result"] = [
+                result = [
                     "threadId": responseThreadID,
                     "turns": [turn("turn1"), turn("turn2")],
                     "hasMoreTurns": false,
                 ]
             } else {
-                response["error"] = ["code": "invalid_params", "message": "unknown cursor"]
+                throw APIError.rpc(code: "invalid_params", message: "unknown cursor")
             }
         case "app.status":
-            response["result"] = ["stateRoot": "", "machineId": "", "version": "", "sessions": 0, "ownSessions": 0, "otherSessions": 0, "archivedSessions": 0, "activeSessions": 0, "runningRecords": 0, "completionLogRows": 0, "webhookConfigured": false, "serveLockHeld": false]
+            result = ["stateRoot": "", "machineId": "", "version": "", "sessions": 0, "ownSessions": 0, "otherSessions": 0, "archivedSessions": 0, "activeSessions": 0, "runningRecords": 0, "completionLogRows": 0, "webhookConfigured": false, "serveLockHeld": false]
         case "threads.list", "projects.list":
-            response["result"] = []
+            result = []
         default:
             throw URLError(.unsupportedURL)
         }
-        return try JSONSerialization.data(withJSONObject: response)
+        return try JSONSerialization.data(withJSONObject: result)
     }
 }
-import XCTest
-import ShioriShared
-@testable import ShioriIOS
 
-private actor LinkTransport: RPCTransport {
+private actor LinkTransport: TestRPCTransport {
     let error: String?
     init(error: String? = nil) { self.error = error }
     func close() async {}
-    func send(requestBody: Data) async throws -> Data {
-        let request = try JSONSerialization.jsonObject(with: requestBody) as! [String: Any]
-        let id = request["id"] as! Int
+    func call(method: String, params: Data) async throws -> Data {
         if let error {
-            return try JSONSerialization.data(withJSONObject: ["v": 1, "id": id, "error": ["code": "invalid", "message": error]])
+            throw APIError.rpc(code: "invalid", message: error)
         }
-        return try JSONSerialization.data(withJSONObject: ["v": 1, "id": id, "result": ["id": "abc123", "title": "Session", "provider": "codex", "updatedAt": "", "status": "idle", "turns": []]])
+        return try JSONSerialization.data(withJSONObject: ["id": "abc123", "title": "Session", "provider": "codex", "updatedAt": "", "status": "idle", "turns": []])
     }
 }
 
