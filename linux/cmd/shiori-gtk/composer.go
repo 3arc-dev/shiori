@@ -1,0 +1,503 @@
+package main
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	"github.com/3arc-dev/shiori/internal/domain"
+	"github.com/diamondburned/gotk4/pkg/gdk/v4"
+	"github.com/diamondburned/gotk4/pkg/glib/v2"
+	"github.com/diamondburned/gotk4/pkg/gtk/v4"
+)
+
+type composer struct {
+	composePane, attachments, suggestions       *gtk.Box
+	attachScroll                                *gtk.ScrolledWindow
+	prompt                                      *gtk.TextView
+	send, stop, review, keep, agent, permission *gtk.Button
+	status, agentLabel, hint                    *gtk.Label
+	active                                      *editor
+	filling, preedit                            bool
+	historyIndex                                int
+	attached                                    []domain.Attachment
+	timers                                      map[*editor]glib.SourceHandle
+	skills                                      []domain.AvailableCommand
+	skillKey                                    string
+	candidates                                  []string
+	highlight                                   int
+}
+
+func (w *window) buildComposer() {
+	w.timers = make(map[*editor]glib.SourceHandle)
+	var scroll *gtk.ScrolledWindow
+	w.prompt, scroll = textArea("", 68)
+	scroll.SetMaxContentHeight(212)
+	scroll.SetPropagateNaturalHeight(true)
+	w.prompt.SetPixelsInsideWrap(3)
+	w.prompt.SetPixelsBelowLines(3)
+	w.prompt.SetTooltipText("Enter to send  ·  Shift+Enter for a new line  ·  / for skills")
+	w.prompt.Buffer().ConnectChanged(func() {
+		if w.filling || w.active == nil {
+			return
+		}
+		e := w.active
+		d := e.value
+		d.Prompt = body(w.prompt)
+		e.update(d)
+		w.historyIndex = 0
+		w.scheduleSave(e)
+		w.showStatus()
+		w.suggestSkills()
+	})
+	// Let the input method consume candidate selection and confirmation.
+	w.prompt.ConnectPreeditChanged(func(text string) { w.preedit = text != "" })
+	keys := gtk.NewEventControllerKey()
+	keys.SetPropagationPhase(gtk.PhaseCapture)
+	keys.ConnectKeyPressed(func(k, _ uint, mod gdk.ModifierType) bool {
+		if w.preedit || w.active == nil || mod&(gdk.AltMask|gdk.ShiftMask) != 0 {
+			return false
+		}
+		if len(w.candidates) > 0 {
+			switch k {
+			case gdk.KEY_Tab, gdk.KEY_Return, gdk.KEY_KP_Enter:
+				w.completeSkill(w.candidates[w.highlight])
+				return true
+			case gdk.KEY_Up, gdk.KEY_Down:
+				delta := 1
+				if k == gdk.KEY_Up {
+					delta = -1
+				}
+				w.highlight = (w.highlight + delta + len(w.candidates)) % len(w.candidates)
+				w.drawSuggestions()
+				return true
+			case gdk.KEY_Escape:
+				w.hideSkills()
+				return true
+			}
+		}
+		switch k {
+		case gdk.KEY_Return, gdk.KEY_KP_Enter:
+			w.submit()
+			return true
+		case gdk.KEY_Up, gdk.KEY_Down:
+			if mod&gdk.ControlMask == 0 {
+				return w.history(k == gdk.KEY_Up)
+			}
+		}
+		return false
+	})
+	w.prompt.AddController(keys)
+	w.prompt.ConnectPasteClipboard(func() {
+		w.prompt.StopEmission("paste-clipboard")
+		w.paste()
+	})
+
+	w.suggestions = column(0)
+	w.attachments = row(6)
+	w.attachScroll = gtk.NewScrolledWindow()
+	w.attachScroll.SetPolicy(gtk.PolicyAutomatic, gtk.PolicyNever)
+	w.attachScroll.SetChild(w.attachments)
+	w.attachScroll.SetVisible(false)
+	w.agentLabel = line("")
+	w.agent = button("", w.configureAgent, "flat", "strong")
+	w.agent.SetChild(row(5, w.agentLabel, gtk.NewImageFromIconName("pan-down-symbolic")))
+	w.agent.SetHExpand(true)
+	w.permission = button("", w.choosePermission, "flat")
+	w.send = button("Send", w.submit, "suggested-action")
+	w.stop = icon("media-playback-stop", "Stop current run", func() {
+		if s := w.detail; s != nil && s.writable() && s.Running() {
+			w.mutate("threads.stop", params{"id": s.ID, "turnId": s.last().ID}, nil)
+		}
+	})
+	actions := row(4, icon("mail-attachment", "Attach images or text files", w.attachFile), icon("system-run", "Browse skills", w.pickSkill), w.agent, w.permission, w.stop, w.send)
+	dock := column(3, w.suggestions, w.attachScroll, scroll, actions)
+	dock.AddCSSClass("composer")
+
+	w.review = button("Review", w.reviewDraft, "flat")
+	w.keep = button("Keep draft", func() {
+		if w.active != nil {
+			w.flush(w.active, true)
+		}
+	}, "flat")
+	w.status = line("", "small", "muted")
+	w.hint = label("Shift+Enter for a new line", "small", "muted")
+	footer := row(8, w.status, w.review, w.keep, w.hint)
+	footer.SetSizeRequest(-1, 33)
+	footer.SetMarginStart(6)
+	footer.SetMarginEnd(6)
+	w.composePane = column(1, dock, footer)
+	w.acceptFiles()
+	margin(&w.composePane.Widget, 8, 22)
+}
+
+func (w *window) blank(project string) *editor {
+	cwd, _ := os.UserHomeDir()
+	if project == "" {
+		if s := w.detail; s != nil && !s.ReadOnly {
+			cwd = s.Cwd
+			if s.Project != nil {
+				project = s.Project.ID
+			}
+		} else if len(w.projects) > 0 {
+			project = w.projects[0].ID
+		}
+	}
+	for _, p := range w.projects {
+		if p.ID == project {
+			cwd = p.Cwd
+		}
+	}
+	id := w.prefs.Provider
+	if list := w.enabledProviders(""); !slices.Contains(list, id) && len(list) > 0 {
+		id = list[0]
+	}
+	d := domain.Draft{Provider: id}
+	return &editor{project: project, cwd: cwd, value: d, saved: d}
+}
+
+func (w *window) newDraft(project string) {
+	if !w.ready {
+		return
+	}
+	if prev := w.edits[""]; prev != nil && (prev.busy || prev.problem != "" || domain.HasPrompt(prev.value.Prompt, prev.value.Attachments)) {
+		w.open("")
+		w.notice("Finish saving the current draft before creating another session.")
+		return
+	}
+	e := w.blank(project)
+	// Reuse a reserved empty draft only within the same working directory.
+	for _, s := range w.sessions {
+		if s.Cwd == e.cwd && s.Status == "draft" && !s.HasDraft && s.writable() && s.ForkFrom == "" && s.HandoffFrom == "" {
+			if existing := w.edits[s.ID]; existing == nil || !existing.dirty() && !existing.busy && existing.problem == "" {
+				w.open(s.ID)
+				return
+			}
+		}
+	}
+	w.edits[""] = e
+	w.open("")
+}
+
+func (w *window) chooseDirectory() {
+	e := w.active
+	if e == nil || e.id != "" || e.busy {
+		return
+	}
+	win, b := dialog(w.win, "Working directory", 480, -1)
+	cwd := field(e.cwd, "Absolute path")
+	b.Append(row(6, cwd, icon("folder-open", "Browse", func() { chooseFile(win, true, cwd.SetText) })))
+	set := func(project, path string) {
+		if e != w.active || e.id != "" || e.busy {
+			win.Close()
+			w.notice("This draft already has a working directory.")
+			return
+		}
+		if !filepath.IsAbs(path) {
+			w.notice("Select an absolute path.")
+			return
+		}
+		e.cwd, e.project = path, project
+		win.Close()
+		w.renderHeader()
+		w.showEditor()
+	}
+	if len(w.projects) > 0 {
+		projects := column(4)
+		for _, p := range w.projects {
+			btn := button("", func() { set(p.ID, p.Cwd) }, "flat")
+			btn.SetChild(column(1, line(p.Name, "heading"), line(p.Cwd, "dim-label")))
+			projects.Append(btn)
+		}
+		s := scroller(projects)
+		s.SetMaxContentHeight(300)
+		s.SetPropagateNaturalHeight(true)
+		b.Append(s)
+	}
+	b.Append(row(6, space(), button("Cancel", win.Close), button("Use folder", func() { set("", cwd.Text()) }, "suggested-action")))
+	win.Present()
+}
+
+func (w *window) showEditor() {
+	e := w.edits[w.sel]
+	if e == nil {
+		return
+	}
+	changed := e != w.active
+	if changed {
+		w.hideSkills()
+		w.historyIndex = 0
+	}
+	w.active = e
+	w.composePane.SetVisible(w.detail == nil || w.detail.writable())
+	if e.value.Prompt != "" {
+		w.historyIndex = 0
+	}
+	if changed || (w.historyIndex == 0 && body(w.prompt) != e.value.Prompt) {
+		w.fillPrompt(e.value.Prompt)
+	}
+	if changed || !slices.EqualFunc(w.attached, e.value.Attachments, attachmentEqual) {
+		w.showAttachments(e)
+	}
+	d := e.value
+	name := providerName(d.Provider)
+	if d.Model != nil {
+		name += "  ·  " + *d.Model
+	}
+	if effort := domain.StringValue(d.Effort); effort != nil {
+		name += "  ·  " + *effort
+	}
+	if d.Fast {
+		name += "  ·  Fast"
+	}
+	w.agentLabel.SetText(name)
+	w.agent.SetTooltipText("Provider, model and effort\n" + name)
+	mode := e.mode
+	if w.detail != nil {
+		mode = w.detail.PermissionMode
+	}
+	if mode == "" {
+		mode = "Default permissions"
+	}
+	w.permission.SetLabel(modeName(mode))
+	w.permission.SetTooltipText("Session permissions")
+	w.agent.SetSensitive(!e.busy && !e.running && e.sending == nil && !e.awaiting)
+	w.permission.SetSensitive(!e.running && !e.busy && e.sending == nil && !e.awaiting && (w.detail == nil || w.detail.Provider == d.Provider))
+	w.showStatus()
+	if changed && w.composePane.Visible() {
+		w.prompt.GrabFocus()
+	}
+	w.refreshSkills()
+}
+
+func (w *window) fillPrompt(text string) {
+	b := w.prompt.Buffer()
+	w.filling = true
+	b.SetText(text)
+	b.PlaceCursor(b.EndIter())
+	w.filling = false
+}
+
+func (w *window) showStatus() {
+	e := w.active
+	if e == nil {
+		return
+	}
+	send := "Send"
+	status := ""
+	if e.running {
+		send = "Queue"
+		status = "Running  ·  Next prompt will be queued"
+	}
+	if e.id == "" {
+		status = "Type / for skills"
+	} else if !e.running && e.generation != 0 {
+		status = "Draft saved"
+	}
+	if e.dirty() {
+		if e.running {
+			status = "Draft held until the run ends"
+		} else {
+			status = "Unsaved changes"
+		}
+	}
+	if e.busy {
+		status = "Saving…"
+	}
+	if e.sending != nil || e.awaiting {
+		status = "Sending…"
+	}
+	if w.historyIndex > 0 {
+		status = "Prompt history  ·  Edit or send to use this prompt"
+	}
+	blocked := false
+	if remaining, ok := w.lowQuota(e.value); ok {
+		status = fmt.Sprintf("%.1f%% quota remaining", remaining)
+		blocked = remaining == 0
+	}
+	if e.problem != "" {
+		status = e.problem
+	}
+	w.status.SetText(status)
+	w.status.SetTooltipText(status)
+	w.status.RemoveCSSClass("warning")
+	if e.problem != "" || blocked {
+		w.status.AddCSSClass("warning")
+	}
+	w.hint.SetVisible(e.problem == "" && !e.running)
+	w.review.SetVisible(e.problem != "")
+	w.keep.SetVisible(e.id == "" && e.problem == "")
+	w.keep.SetSensitive(!e.busy && e.sending == nil)
+	w.stop.SetVisible(e.running && w.detail != nil && (w.detail.CanStop == nil || *w.detail.CanStop))
+	w.send.SetLabel(send)
+	w.send.SetSensitive(!blocked && !e.taking && e.sending == nil && !e.awaiting && e.problem == "" && (w.historyIndex > 0 || domain.HasPrompt(e.value.Prompt, e.value.Attachments)))
+}
+
+func (w *window) submit() {
+	e := w.active
+	if e == nil || !w.ready || w.sel != e.id || !w.composePane.Visible() || !w.send.Sensitive() {
+		return
+	}
+	if w.historyIndex > 0 {
+		d := e.value
+		d.Prompt = body(w.prompt)
+		e.update(d)
+	}
+	if !e.submit() {
+		return
+	}
+	w.historyIndex = 0
+	w.hideSkills()
+	w.showEditor()
+	w.prompt.GrabFocus()
+	w.renderConversation()
+	w.flush(e, false)
+}
+
+func (w *window) stopTimer(e *editor) {
+	if id, ok := w.timers[e]; ok {
+		glib.SourceRemove(id)
+		delete(w.timers, e)
+	}
+}
+func (w *window) scheduleSave(e *editor) {
+	w.stopTimer(e)
+	if e.busy || e.running || e.problem != "" || e.awaiting || !e.dirty() {
+		return
+	}
+	w.timers[e] = glib.TimeoutAdd(400, func() {
+		delete(w.timers, e)
+		if w.edits[e.id] == e {
+			w.flush(e, false)
+		}
+	})
+}
+
+func (w *window) flush(e *editor, keep bool) {
+	w.stopTimer(e)
+	if w.core == nil || w.edits[e.id] != e || e.id != "" && !w.seen[e.id].writable() {
+		if e.sending != nil && !e.busy {
+			e.failed(fmt.Errorf("The session is no longer available for sending"))
+		}
+		return
+	}
+	r := e.next(keep)
+	if r == nil {
+		return
+	}
+	if w.active == e {
+		w.showStatus()
+	}
+	var result mutation
+	w.rpc(r.method, r.args, &result, func(err error) {
+		wasNew := e.id == ""
+		e.complete(r, result, err)
+		w.epoch++
+		if wasNew && e.id != "" {
+			delete(w.edits, "")
+			w.edits[e.id] = e
+			if w.sel == "" {
+				w.sel = e.id
+				w.visits.record(e.id)
+			}
+		}
+		if result.StartError != "" {
+			w.notice("Message queued. Could not start the run. " + result.StartError)
+		}
+		if e.sending != nil || w.closing {
+			w.flush(e, false)
+		} else if e.dirty() {
+			w.scheduleSave(e)
+		}
+		if e.id == w.sel {
+			w.showEditor()
+			if e.problem != "" || e.awaiting {
+				w.renderConversation()
+			}
+		} else if e.problem != "" {
+			w.notice("A draft needs review. " + e.problem)
+		}
+		w.requestRefresh()
+	})
+}
+
+func (w *window) reviewDraft() {
+	e := w.active
+	if e == nil || e.busy {
+		return
+	}
+	var fresh session
+	show := func(err error) {
+		if err != nil {
+			w.notice(err.Error())
+			return
+		}
+		if w.active != e {
+			return
+		}
+		win, b := dialog(w.win, "Review draft", 550, 420)
+		b.Append(paragraph(e.problem + "\nCheck the conversation and queue before sending again."))
+		if e.id != "" {
+			b.Append(label("Saved draft", "heading"))
+			b.Append(scroller(paragraph(domain.PromptText(fresh.draft().Prompt, fresh.draft().Attachments))))
+		}
+		b.Append(label("Your edits", "heading"))
+		b.Append(scroller(paragraph(domain.PromptText(e.value.Prompt, e.value.Attachments))))
+		apply := func(local bool) {
+			e.review(fresh, local)
+			if local {
+				w.flush(e, false)
+			}
+			win.Close()
+			w.showEditor()
+			w.refresh()
+		}
+		b.Append(row(8, button("Cancel", win.Close), space(), button("Discard edits", func() { apply(false) }), button("Keep my edits", func() { apply(true) }, "suggested-action")))
+		win.Present()
+	}
+	if e.id == "" {
+		show(nil)
+	} else {
+		w.rpc("threads.get", params{"id": e.id}, &fresh, show)
+	}
+}
+
+func (w *window) history(up bool) bool {
+	e := w.active
+	if w.detail == nil || e == nil || (e.value.Prompt != "" && w.historyIndex == 0) {
+		return false
+	}
+	b := w.prompt.Buffer()
+	if b.HasSelection() {
+		return false
+	}
+	cursor := w.prompt.IterLocation(b.IterAtMark(b.GetInsert()))
+	if up && cursor.Y() > w.prompt.IterLocation(b.StartIter()).Y() || !up && cursor.Y() < w.prompt.IterLocation(b.EndIter()).Y() {
+		return false
+	}
+	history := []string{""}
+	for _, turn := range slices.Backward(w.detail.Turns) {
+		if strings.TrimSpace(turn.Prompt) != "" && !subsessionResult(turn.Prompt) {
+			history = append(history, turn.Prompt)
+		}
+	}
+	if len(history) < 2 {
+		return false
+	}
+	i := w.historyIndex
+	if up {
+		i++
+	} else {
+		i--
+	}
+	if i < 0 || i >= len(history) {
+		return false
+	}
+	w.historyIndex = i
+	// Browsing history is a preview. Only an edit or explicit submit adopts it.
+	w.fillPrompt(history[i])
+	w.showStatus()
+	return true
+}

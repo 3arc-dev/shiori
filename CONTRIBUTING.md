@@ -30,6 +30,8 @@ swift test --disable-sandbox --package-path macos
 mise exec -- ruby macos/build_app.rb
 ```
 
+The [Linux GTK4 app](linux/README.md#test) lives in a separate module. Root Go tests do not cover it. On Linux with the native dependencies installed, run `make -C linux test smoke` to vet and test the client, validate the desktop entry and drive the built app on a private X display. The core and CLI can still be built without GTK.
+
 The tests use fake provider executables and in-process fixtures. For changes to the older TypeScript implementation, install the Node dependencies with `mise exec -- npm ci` and run `mise exec -- npm test` and `mise exec -- npm run typecheck`.
 
 Set `SHIORI_STATE_DIR` to an empty directory when testing manually with throwaway state. Build and test from a separate clone before opening a change that affects setup. The [documentation index](docs/README.md) links to architecture and platform guides.

@@ -1,0 +1,530 @@
+// Command shiori-gtk is the Linux desktop client for the local Shiori core.
+package main
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"reflect"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/3arc-dev/shiori/internal/domain"
+	"github.com/3arc-dev/shiori/internal/socketclient"
+	"github.com/diamondburned/gotk4/pkg/gio/v2"
+	"github.com/diamondburned/gotk4/pkg/glib/v2"
+	"github.com/diamondburned/gotk4/pkg/gtk/v4"
+)
+
+const desktopID = "dev.3arc.shiori"
+
+func main() {
+	glib.SetApplicationName("Shiori")
+	// D-Bus forbids a component starting with a digit.
+	app := gtk.NewApplication("dev._3arc.shiori", gio.ApplicationHandlesCommandLine)
+	var ui *window
+	app.ConnectCommandLine(func(command *gio.ApplicationCommandLine) (code int) {
+		// A second launcher must not wait for Go to collect its command object.
+		defer func() { command.SetExitStatus(code); command.Done() }()
+		args := command.Arguments()
+		if ui == nil {
+			ui = newWindow(app)
+		}
+		ui.win.Present()
+		if len(args) > 1 {
+			ref, err := linkRef(args[1])
+			if err != nil || len(args) != 2 {
+				ui.notice("Expected one shiori://session/<id> link.")
+				return 1
+			}
+			ui.pendingRef = ref
+			ui.refresh()
+		}
+		return 0
+	})
+	status := app.Run(os.Args)
+	if ui != nil {
+		ui.cancel()
+		if ui.core != nil {
+			if err := ui.core.Close(); err != nil {
+				fmt.Fprintln(os.Stderr, err)
+			}
+		}
+	}
+	os.Exit(status)
+}
+
+// All window and editor state lives on GTK's thread. No RPC blocks that thread.
+type window struct {
+	app                                                            *gtk.Application
+	win                                                            *gtk.Window
+	ctx                                                            context.Context
+	cancel                                                         context.CancelFunc
+	core                                                           *socketclient.Client
+	connecting, loading, refreshAgain, ready, closing, runStarting bool
+	epoch                                                          uint64
+	pendingRef                                                     string
+	prefs                                                          preferences
+	css                                                            *gtk.CSSProvider
+	themes                                                         []theme
+
+	sessions                         []session
+	projects                         []domain.Project
+	models                           catalog
+	quota                            []quotaRow
+	quotaAt                          time.Time
+	quotaLoading                     bool
+	quotaError                       string
+	quotaPanel                       *gtk.Box
+	issues                           string
+	sel                              string
+	detail                           *session
+	edits                            map[string]*editor
+	visits                           visits
+	unread, pending                  map[string]bool
+	seen                             map[string]session
+	sidebar                          *gtk.Box
+	search                           *gtk.SearchEntry
+	sessionRows                      *gtk.Box
+	sideScroll                       *gtk.ScrolledWindow
+	back, forward, selectedRow       *gtk.Button
+	header, alert, mainPane, preview *gtk.Box
+	previewEpoch                     uint64
+	draftBanner                      *gtk.Box
+	bannerID                         string
+	alertText, connection            *gtk.Label
+	retry                            *gtk.Button
+	sidebarOrder                     []string
+	prefixUntil, escapeUntil         time.Time
+	results                          []*gtk.Button
+	searchIndex                      int
+
+	conversation
+	composer
+}
+
+func newWindow(app *gtk.Application) *window {
+	ctx, cancel := context.WithCancel(context.Background())
+	w := &window{app: app, ctx: ctx, cancel: cancel, prefs: loadPrefs(), edits: map[string]*editor{}, unread: map[string]bool{}, pending: map[string]bool{}}
+	w.win = gtk.NewWindow()
+	w.win.SetApplication(app)
+	w.win.SetTitle("Shiori")
+	w.win.SetIconName(desktopID)
+	w.win.SetDefaultSize(1150, 790)
+	w.win.AddCSSClass("shiori")
+	w.applyStyle()
+	w.buildSidebar()
+	w.buildConversation()
+	w.buildComposer()
+
+	w.header = row(6)
+	w.header.AddCSSClass("session-header")
+	w.alertText = paragraph("")
+	w.retry = button("Reconnect", w.connect)
+	w.alert = row(8, w.alertText, w.retry, icon("window-close", "Dismiss", func() { w.alert.SetVisible(false) }))
+	w.alert.AddCSSClass("notice")
+	w.alert.SetVisible(false)
+	w.draftBanner = row(8)
+	w.draftBanner.AddCSSClass("notice")
+	w.draftBanner.SetVisible(false)
+	w.mainPane = column(0, w.header, w.alert, w.draftBanner, w.chatPane, w.composePane)
+	w.mainPane.SetHExpand(true)
+	pane := gtk.NewPaned(gtk.OrientationHorizontal)
+	pane.SetStartChild(w.sidebar)
+	w.preview = column(8)
+	w.preview.AddCSSClass("preview")
+	w.preview.SetSizeRequest(240, -1)
+	w.preview.SetVisible(false)
+	split := gtk.NewPaned(gtk.OrientationHorizontal)
+	split.SetStartChild(w.mainPane)
+	split.SetEndChild(w.preview)
+	split.SetShrinkStartChild(false)
+	split.SetShrinkEndChild(false)
+	split.SetResizeEndChild(false)
+	pane.SetEndChild(split)
+	pane.SetShrinkStartChild(false)
+	pane.SetShrinkEndChild(false)
+	pane.SetResizeStartChild(false)
+	pane.SetPosition(280)
+	w.win.SetChild(pane)
+	w.shortcuts()
+	openSession := gio.NewSimpleAction("open-session", glib.NewVariantType("s"))
+	openSession.ConnectActivate(func(id *glib.Variant) {
+		w.win.Present()
+		w.pendingRef = id.String()
+		w.refresh()
+	})
+	w.app.AddAction(openSession)
+	w.win.NotifyProperty("is-active", func() {
+		if !w.win.IsActive() {
+			w.prefixUntil, w.escapeUntil = time.Time{}, time.Time{}
+		}
+		if w.win.IsActive() && w.unread[w.sel] {
+			delete(w.unread, w.sel)
+			w.renderSidebar()
+		}
+	})
+	w.poll()
+	w.win.ConnectCloseRequest(w.beforeClose)
+	w.connect()
+	return w
+}
+
+func binaryPath() (string, error) {
+	if exe, err := os.Executable(); err == nil {
+		path := filepath.Join(filepath.Dir(exe), "shiori")
+		if _, err := os.Stat(path); err == nil {
+			return path, nil
+		}
+	}
+	path, err := exec.LookPath("shiori")
+	if err != nil {
+		return "", fmt.Errorf("Install shiori beside shiori-gtk or on PATH: %w", err)
+	}
+	return filepath.Abs(path)
+}
+
+func (w *window) connect() {
+	if w.connecting || w.core != nil {
+		return
+	}
+	w.connecting = true
+	w.connection.SetText("Connecting…")
+	w.composePane.SetSensitive(false)
+	w.alert.SetVisible(false)
+	go func() {
+		ctx, cancel := context.WithTimeout(w.ctx, 25*time.Second)
+		defer cancel()
+		path, err := binaryPath()
+		var core *socketclient.Client
+		if err == nil {
+			core, err = socketclient.Open(ctx, path)
+		}
+		glib.IdleAdd(func() {
+			w.connecting = false
+			if err != nil {
+				w.disconnected(err)
+				return
+			}
+			w.core = core
+			w.connection.SetText("Local core")
+			if core.Daemon() {
+				w.connection.SetText("Local daemon")
+			}
+			w.refresh()
+			w.watch(core, 0)
+			w.loadModels(false)
+			w.loadQuota(false)
+		})
+	}()
+}
+
+func (w *window) disconnected(err error) {
+	old := w.core
+	w.core = nil
+	w.ready = false
+	if old != nil {
+		go old.Close()
+	}
+	w.connection.SetText("Disconnected")
+	w.composePane.SetSensitive(false)
+	w.notice("Could not reach the Shiori core. " + err.Error())
+}
+
+func (w *window) notice(message string) {
+	w.alertText.SetText(message)
+	w.retry.SetVisible(w.core == nil && !w.connecting)
+	w.alert.SetVisible(message != "")
+}
+
+func (w *window) rpc(method string, args, result any, done func(error)) {
+	c := w.core
+	if c == nil {
+		done(fmt.Errorf("Shiori is disconnected"))
+		return
+	}
+	go func() {
+		ctx := w.ctx
+		if method != "threads.handoff" {
+			var stop context.CancelFunc
+			ctx, stop = context.WithTimeout(w.ctx, 90*time.Second)
+			defer stop()
+		}
+		err := c.Call(ctx, method, args, result)
+		glib.IdleAdd(func() { done(err) })
+	}()
+}
+
+// Inherited UI connections only signal external notifications. Poll for
+// provider progress as well as changes made in another CLI process.
+func (w *window) poll() {
+	delay := uint(5000)
+	if slices.ContainsFunc(w.sessions, func(s session) bool { return s.Running() && !s.ReadOnly }) {
+		delay = 1000
+	}
+	glib.TimeoutAdd(delay, func() {
+		if w.core != nil && !w.loading {
+			w.refresh()
+		}
+		if w.core != nil && time.Since(w.quotaAt) > 5*time.Minute {
+			w.loadQuota(false)
+		}
+		w.poll()
+	})
+}
+
+func (w *window) watch(c *socketclient.Client, generation uint64) {
+	go func() {
+		var change struct{ Generation uint64 }
+		err := c.Call(w.ctx, "ui.waitChanges", params{"generation": generation}, &change)
+		glib.IdleAdd(func() {
+			if w.core != c {
+				return
+			}
+			if err != nil {
+				w.disconnected(err)
+				return
+			}
+			w.watch(c, change.Generation)
+			if change.Generation != generation {
+				// Coalesce event bursts without delaying control responses.
+				w.requestRefresh()
+			}
+		})
+	}()
+}
+
+func (w *window) requestRefresh() {
+	if w.refreshAgain {
+		return
+	}
+	w.refreshAgain = true
+	glib.TimeoutAdd(100, func() {
+		if w.refreshAgain {
+			w.refresh()
+		}
+	})
+}
+
+func (w *window) manualRefresh() {
+	if w.core == nil {
+		w.connect()
+		return
+	}
+	w.refresh()
+}
+
+// Coalesce refreshes. A selection change or a committed edit invalidates
+// snapshots already in flight, including an A -> B -> A navigation.
+func (w *window) refresh() {
+	if w.core == nil {
+		return
+	}
+	if w.loading {
+		w.refreshAgain = true
+		return
+	}
+	w.loading = true
+	w.refreshAgain = false
+	c, id, epoch := w.core, w.sel, w.epoch
+	go func() {
+		var list []session
+		var projects []domain.Project
+		var detail *session
+		ctx, cancel := context.WithTimeout(w.ctx, 60*time.Second)
+		defer cancel()
+		err := c.Call(ctx, "threads.list", nil, &list)
+		_, pins, pinErr := sessionPins()
+		if err == nil {
+			err = c.Call(ctx, "projects.list", nil, &projects)
+		}
+		if err == nil && id != "" && slices.ContainsFunc(list, func(s session) bool { return s.ID == id }) {
+			detail = &session{}
+			err = c.Call(ctx, "threads.get", params{"id": id}, detail)
+		}
+		glib.IdleAdd(func() {
+			w.loading = false
+			if w.core != c || epoch != w.epoch {
+				w.refresh()
+				return
+			}
+			if err != nil {
+				w.notice(err.Error())
+			} else {
+				if pinErr != nil {
+					w.notice("Could not read pinned sessions. " + pinErr.Error())
+				} else if !slices.Equal(w.prefs.Pinned, pins) {
+					w.prefs.Pinned = pins
+					w.renderSidebar()
+					w.renderHeader()
+				}
+				w.loaded(list, projects, detail)
+			}
+			if w.refreshAgain && !w.loading {
+				w.refresh()
+			}
+		})
+	}()
+}
+
+func (w *window) loaded(list []session, projects []domain.Project, detail *session) {
+	changed := !reflect.DeepEqual(w.sessions, list) || !reflect.DeepEqual(w.projects, projects)
+	w.sessions = list
+	w.projects = projects
+	w.runStarting = false
+	w.trackChanges(list)
+	first := !w.ready
+	w.ready = true
+	w.composePane.SetSensitive(true)
+	if w.pendingRef != "" {
+		id, err := resolve(list, w.pendingRef)
+		w.pendingRef = ""
+		if err != nil {
+			w.notice(err.Error())
+		} else if id != w.sel {
+			w.open(id)
+			return
+		}
+	}
+	if first && w.sel == "" && w.edits[""] == nil {
+		for _, s := range list {
+			if !s.archived() {
+				w.open(s.ID)
+				return
+			}
+		}
+	}
+	if w.sel != "" && detail == nil {
+		e := w.edits[w.sel]
+		if e != nil && (e.busy || e.dirty() || e.problem != "") {
+			w.notice("This session is no longer available. Copy your unsaved text before closing.")
+			return
+		}
+		w.open("")
+		return
+	}
+	same := reflect.DeepEqual(w.detail, detail)
+	w.detail = detail
+	if detail != nil {
+		e := w.edits[w.sel]
+		if e == nil {
+			e = editSession(*detail)
+			w.edits[w.sel] = e
+		} else {
+			e.observe(*detail)
+		}
+		if e.dirty() && !e.running && e.problem == "" && !e.busy {
+			w.scheduleSave(e)
+		}
+	} else if w.edits[""] == nil {
+		w.edits[""] = w.blank("")
+	}
+	if changed || first {
+		w.renderSidebar()
+	}
+	if changed || first || !same || w.active != w.edits[w.sel] {
+		w.renderHeader()
+	}
+	if !same || first || w.first < 0 {
+		w.renderConversation()
+	}
+	w.showEditor()
+}
+
+func (w *window) open(id string) {
+	if id != "" {
+		w.visits.record(id)
+	}
+	w.choose(id)
+}
+
+func (w *window) choose(id string) {
+	if !w.ready && w.core == nil {
+		return
+	}
+	if e := w.edits[w.sel]; e != nil && w.sel != id {
+		w.flush(e, false)
+	}
+	w.epoch++
+	w.hidePreview()
+	w.escapeUntil = time.Time{}
+	w.sel = id
+	w.detail = nil
+	if id == w.bannerID {
+		w.showDraftBanner(session{})
+	}
+	if w.unread[id] && w.app.DBusConnection() != nil {
+		w.app.WithdrawNotification(id)
+	}
+	delete(w.unread, id)
+	w.search.SetText("")
+	w.showSelection()
+	w.resetChat()
+	w.renderHeader()
+	w.composePane.SetSensitive(false)
+	w.refresh()
+}
+
+func (w *window) hasLocalRun() bool {
+	if w.runStarting || len(w.handingOff) > 0 {
+		return true
+	}
+	for _, e := range w.edits {
+		if e.awaiting || e.sending != nil {
+			return true
+		}
+	}
+	for key := range w.pending {
+		switch method, _, _ := strings.Cut(key, "/"); method {
+		case "threads.send", "threads.sendQueued", "threads.steerQueued", "threads.resumeInterrupted", "threads.retryComputerUse":
+			return true
+		}
+	}
+	return slices.ContainsFunc(w.sessions, func(s session) bool { return s.Running() && !s.ReadOnly })
+}
+
+func (w *window) beforeClose() bool {
+	if w.closing {
+		return true
+	}
+	w.closing = true
+	w.win.SetSensitive(false)
+	for _, e := range w.edits {
+		if w.core != nil {
+			w.flush(e, false)
+		}
+	}
+	glib.TimeoutAdd(60, func() bool {
+		for _, e := range w.edits {
+			if e.busy || e.sending != nil {
+				return true
+			}
+		}
+		w.win.SetSensitive(true)
+		if w.composePane.Visible() {
+			w.prompt.GrabFocus()
+		}
+		w.closing = false
+		stopsRuns := w.core != nil && !w.core.Daemon() && w.hasLocalRun()
+		for _, e := range w.edits {
+			if e.problem != "" || e.dirty() && (e.id != "" || domain.HasPrompt(e.value.Prompt, e.value.Attachments)) {
+				message := "Some drafts could not be saved. Closing will discard your unsaved edits."
+				if stopsRuns {
+					message += " This will also stop runs started by the standalone core."
+				}
+				confirm(w.win, "Discard unsaved changes?", message, "Discard and close", w.win.Destroy)
+				return false
+			}
+		}
+		if stopsRuns {
+			confirm(w.win, "Quit Shiori?", "Closing a standalone window stops runs started by its core.", "Quit", w.win.Destroy)
+			return false
+		}
+		w.win.Destroy()
+		return false
+	})
+	return true
+}

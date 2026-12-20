@@ -1,0 +1,192 @@
+package main
+
+import (
+	"bytes"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/3arc-dev/shiori/internal/domain"
+	"github.com/3arc-dev/shiori/internal/state"
+)
+
+func TestPinsProtectSessionsFromStartupArchiving(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("SHIORI_STATE_DIR", root)
+	store, err := state.Open(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	var ids []string
+	if err := store.Update(func(tx *state.Tx) error {
+		for i := range state.AutoArchiveKeep + 2 {
+			s, _, err := tx.SaveUIDraft(state.DraftInput{Cwd: root, Draft: domain.Draft{Provider: "codex", Prompt: fmt.Sprintf("test %d", i)}}, now.Add(-time.Duration(30+i)*time.Hour))
+			if err != nil {
+				return err
+			}
+			ids = append(ids, s.ID)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	oldest := ids[len(ids)-1]
+	if _, err := setPinned(oldest, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Update(func(tx *state.Tx) error { return tx.AutoArchive(now) }); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Read(func(tx *state.Tx) error {
+		for _, id := range ids[len(ids)-2:] {
+			got, err := tx.Get(id, nil)
+			if err != nil {
+				return err
+			}
+			if (domain.StringValue(got.ArchivedAt) != nil) != (id != oldest) {
+				t.Errorf("archive state for %s: %s", id, got.ArchivedAt)
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Update(func(tx *state.Tx) error { return tx.SetArchive(oldest, true, now) }); err != nil {
+		t.Fatal(err)
+	}
+	path, pins, err := sessionPins()
+	if err != nil || len(pins) != 0 {
+		t.Fatalf("manual archive: %v, %v", pins, err)
+	}
+	if err := os.WriteFile(path, []byte("{"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = setPinned(ids[0], true); err == nil {
+		t.Fatal("overwrote unreadable pins")
+	}
+}
+
+func TestThemeAndPreferences(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	var yaml strings.Builder
+	for i := range 16 {
+		fmt.Fprintf(&yaml, "  base0%X: \"#%06x\"\n", i, i)
+	}
+	custom, err := parseTheme("Local", []byte(yaml.String()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := parseTheme("Bad", []byte(strings.ReplaceAll(yaml.String(), "#000001", "bad css"))); err == nil {
+		t.Fatal("accepted invalid palette")
+	}
+	p := loadPrefs()
+	p.Fixed = custom.ID
+	p.Custom = []theme{custom}
+	p.Pinned = []string{"session"}
+	if err = p.write(); err != nil {
+		t.Fatal(err)
+	}
+	got := loadPrefs()
+	if got.Fixed != p.Fixed || !slices.Equal(p.Custom, got.Custom) || len(got.Pinned) != 0 {
+		t.Fatal(got)
+	}
+	path, _ := preferencesPath()
+	info, err := os.Stat(path)
+	if err != nil || info.Mode().Perm() != 0600 || filepath.Base(path) != "desktop.json" {
+		t.Fatal(info, err)
+	}
+}
+
+func TestAttachmentLimits(t *testing.T) {
+	d := domain.Draft{Prompt: "context", Attachments: []domain.Attachment{{Text: "existing"}}}
+	if _, err := withAttachments(d, []domain.Attachment{{Text: strings.Repeat("&", 200000)}}); err == nil {
+		t.Fatal("accepted a draft larger than the encoded request limit")
+	}
+	next, err := withAttachments(d, []domain.Attachment{{Text: "first"}, {Text: "second"}})
+	if err != nil || len(next.Attachments) != 3 || len(d.Attachments) != 1 {
+		t.Fatalf("unexpected draft: %+v %v", next, err)
+	}
+	// Native image conversion is exercised with an actual clipboard in the GTK smoke test.
+	for _, data := range [][]byte{nil, {0, 1, 2}, {0xff}, bytes.Repeat([]byte("x"), 1<<20)} {
+		if _, err := prepareAttachment(data); err == nil {
+			t.Fatal("accepted binary, empty or oversized text")
+		}
+	}
+	if got, err := prepareAttachment([]byte("notes")); err != nil || got.Text != "notes" {
+		t.Fatal(got, err)
+	}
+}
+
+func TestMaskedApprovalAndQuota(t *testing.T) {
+	for _, key := range []domain.Event{
+		{"masked": true, "command": "private-value"},
+		{"approvalSource": "secret", "title": "private-value", "approvalOperations": []string{"private-value"}},
+	} {
+		key["commandCandidates"] = []any{"private-value"}
+		if strings.Contains(approvalText(key), "private-value") || len(exactCandidates(key)) != 0 {
+			t.Fatal("sensitive arguments visible")
+		}
+	}
+	candidates := exactCandidates(domain.Event{"title": "another command", "commandCandidates": []any{"go test ./...", 5, nil}})
+	if !slices.Equal(candidates, []string{"go test ./..."}) {
+		t.Fatal(candidates)
+	}
+	zero, low := 0.0, 8.0
+	w := window{quota: []quotaRow{
+		{Tool: "codex", Remaining: &zero, Note: "stale, cached"},
+		{Tool: "codex", Remaining: &zero, Reset: time.Now().Add(-time.Hour).Format(time.RFC3339)},
+		{Tool: "codex", Remaining: &low}, {Tool: "opencode", Remaining: &zero},
+	}}
+	if got, ok := w.lowQuota(domain.Draft{Provider: "codex"}); !ok || got != low {
+		t.Fatal(got, ok)
+	}
+	if _, ok := w.lowQuota(domain.Draft{Provider: "pi"}); ok {
+		t.Fatal("blocked an unrelated model")
+	}
+	model := "opencode-go/example"
+	if got, ok := w.lowQuota(domain.Draft{Provider: "pi", Model: &model}); !ok || got != 0 {
+		t.Fatal(got, ok)
+	}
+}
+
+func TestSessionTreeAndForkDraft(t *testing.T) {
+	list := []session{
+		{Thread: domain.Thread{ID: "b", SubagentFrom: "p"}},
+		{Thread: domain.Thread{ID: "a", SubagentFrom: "p"}},
+		{Thread: domain.Thread{ID: "f", ForkFrom: "a", ForkTurnID: "t", Turns: []domain.Turn{{ID: "t"}}}},
+		{Thread: domain.Thread{ID: "p", SubagentTo: []domain.SubagentLink{{ThreadID: "a"}, {ThreadID: "b"}}}},
+		{Thread: domain.Thread{ID: "only", ForkFrom: "other-project"}},
+		{Thread: domain.Thread{ID: "cycle", SubagentFrom: "cycle"}},
+	}
+	var got []string
+	for _, r := range sessionTree(list) {
+		got = append(got, strings.Repeat(">", r.depth)+r.ID)
+	}
+	if !slices.Equal(got, []string{"p", ">a", ">>f", ">b", "only", "cycle"}) {
+		t.Fatal(got)
+	}
+	f := list[2]
+	if f.canRewind() || !f.matches("#f") || !f.matches("#:f") || f.matches("#") {
+		t.Fatal("incorrect fork draft actions or search")
+	}
+	f.Turns = append(f.Turns, domain.Turn{ID: "own"})
+	if !f.canRewind() {
+		t.Fatal("cannot rewind after first prompt")
+	}
+}
+
+func TestHandoffInstruction(t *testing.T) {
+	s := session{Thread: domain.Thread{Status: "idle"}}
+	if handoffInstruction(s, "  ", true) != "" || handoffInstruction(s, "  ", false) != "Continue the work from the most recent turns." {
+		t.Fatal("only quick handoffs may supply a default instruction")
+	}
+	s.Turns = []domain.Turn{{Status: "stopped"}}
+	if !strings.Contains(handoffInstruction(s, "", false), "interrupted") || handoffInstruction(s, "review", false) != "review" {
+		t.Fatal("lost interrupted or explicit instruction")
+	}
+}

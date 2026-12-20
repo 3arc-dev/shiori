@@ -29,6 +29,27 @@ jobs:
       - run: test -z "$(gofmt -l .)"
       - run: go build ./...
 
+  linux-desktop:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: |
+            go.sum
+            linux/go.sum
+      - name: Install GTK and virtual display tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential pkg-config libgtk-4-dev libgirepository1.0-dev librsvg2-common adwaita-icon-theme \
+            desktop-file-utils dbus-x11 xvfb xauth xdotool xclip python3 fonts-dejavu-core
+      - run: make -C linux test smoke
+
   macos:
     runs-on: macos-latest
     steps:

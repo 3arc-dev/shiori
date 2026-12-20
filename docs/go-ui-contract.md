@@ -17,4 +17,4 @@ Phase 1 uses existing tests to capture the behavior of the legacy HTTP API. The 
 
 The [webhook tests](../test/webhook.test.ts) establish the completion payload, secret isolation, and run outcome when delivery fails. Verify the constraints introduced by Go, including sync, ownership, and explicit user sends for agy, in phase 2 and later of the [migration design](go-rewrite-design.md#implementation-order-and-acceptance-criteria).
 
-If the Linux GTK UI later adds Continue with Another Provider, it will follow the same `threads.handoff` contract and use `threads.send` to start the child.
+The [Linux GTK app](../linux/README.md) uses `threads.handoff` to prepare a child draft and `threads.send` with the returned draft generation to start the child after the user chooses **Hand off and send**.

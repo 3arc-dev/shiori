@@ -1,12 +1,12 @@
 # Shiori · 栞
 
-Shiori brings sessions from multiple coding agents together by project on your Mac. Ask Codex to implement a change, hand it off to Grok Build for code review, and jump back to the original conversation. You can also follow progress from a paired iPhone.
+Shiori brings sessions from multiple coding agents together by project on macOS and Linux. Ask Codex to implement a change, hand it off to Grok Build for code review, and jump back to the original conversation. You can also follow progress from a paired iPhone.
 
 **[Download the Quick Handoff demo (MP4, 40 seconds)](docs/videos/quick-handoff.mp4?raw=true)** · Illustrated walkthrough with a sample project · [English subtitles](docs/videos/quick-handoff.en.srt)
 
 The name 栞 means *bookmark*. Built by a programmer who has spent 20 years writing code and still loves Vim, Shiori lets you find and reopen sessions from the keyboard. Shiori works with **Codex, Claude Code, Grok Build, Pi, and Antigravity** through the agent tools you already use.
 
-**Alpha** · [Install v0.1.0-alpha.1](#install-the-alpha-cli) · [Try the CLI](#quickstart) · [Try Quick Handoff](#hand-off-a-change) · [Build the Mac app](#build-the-macos-app) · [Pair an iPhone](docs/iphone.md) · [Changelog](CHANGELOG.md)
+**Alpha** · [Install v0.1.0-alpha.1](#install-the-alpha-cli) · [Try the CLI](#quickstart) · [Try Quick Handoff](#hand-off-a-change) · [Build the Mac app](#build-the-macos-app) · [Build the Linux app](linux/README.md) · [Pair an iPhone](docs/iphone.md) · [Changelog](CHANGELOG.md)
 
 Commands and stored data formats may change between alpha versions. Back up your [state directory](docs/privacy.md#local-state) before upgrading.
 
@@ -27,7 +27,7 @@ Expect `v0.1.0-alpha.1`. If the shell cannot find `shiori`, add the directory fr
 
 ## Quickstart
 
-If you installed the CLI above, run just the last two commands in a sample project, using `shiori` in place of `./shiori`. For the desktop app, follow the [Mac build instructions](#build-the-macos-app).
+If you installed the CLI above, run just the last two commands in a sample project, using `shiori` in place of `./shiori`. For the desktop app, follow the [Mac](#build-the-macos-app) or [Linux](linux/README.md) build instructions.
 
 On macOS or Linux, use Go 1.27.5 (the version used by this project) to build the CLI. You can create and inspect a draft without signing in to an agent. This example saves a draft locally and makes no model request.
 
@@ -40,7 +40,7 @@ go build -o ./shiori ./cmd/shiori
 ./shiori list --json
 ```
 
-The draft command prints a `shiori://thread/…` link. Look for the same session ID in the list. Open the draft in the [Mac app](#build-the-macos-app) if it uses the same state directory, or [run a prompt from the terminal](#build-the-cli). Ruby is needed for the bundled quota reader.
+The draft command prints a `shiori://thread/…` link. Look for the same session ID in the list. Open the draft in the [Mac app](#build-the-macos-app) or [Linux app](linux/README.md) if it uses the same state directory, or [run a prompt from the terminal](#build-the-cli). Ruby is needed for the bundled quota reader.
 
 ## Hand off a change
 
@@ -55,17 +55,17 @@ Quick Handoff starts a new session in the same working directory. The receiving 
 
 Shiori keeps history on your machine and has no Shiori cloud service or telemetry. Agents communicate with their providers, and optional notifications send data to the destinations you configure. [Privacy and network access](docs/privacy.md)
 
-## Fork a conversation on macOS
+## Fork a conversation on macOS and Linux
 
-Choose **Fork from here** under a completed reply to try another direction. The sidebar opens a child draft with the conversation through that reply above a divider. Choose a provider and model, then send a new instruction. Both conversations use the same working files. Fork does not undo edits or commands.
+Choose **Fork from here** on Mac or **Fork from this reply** in a completed reply’s menu on Linux to try another direction. The sidebar opens a child draft with the conversation through that reply above a divider. Choose a provider and model, then send a new instruction. Both conversations use the same working files. Fork does not undo edits or commands.
 
 For Codex replies with a recorded checkpoint, Shiori requests an independent Codex thread and checks its last turn before sending. Otherwise the new session receives the prompts and answers through the selected reply. For older replies without recorded settings, the draft defaults to the source session’s current settings.
 
 If the text request exceeds 128 KiB, Shiori includes recent context and a path to the complete conversation text under `local/forks/`. This byte budget is independent of the model’s token limit. Earlier messages are available only if the agent can read the file. Check the destination before sending.
 
-## Rewind a conversation on macOS
+## Rewind a conversation on macOS and Linux
 
-Choose **Rewind to here** on a previous prompt, or press Escape twice in the idle composer. Use ↑ and ↓ to select a prompt, Return to rewind, or Escape to cancel. Shiori puts that prompt and its attachments back in the editor and hides everything from that prompt onward in the same session. You can change the current provider and model before sending.
+Choose **Rewind to here** on a previous prompt on Mac or **Rewind to this prompt** from a reply’s menu on Linux. You can also press Escape twice in the idle composer. Use ↑ and ↓ to select a prompt, Return to select, or Escape to cancel. Shiori puts that prompt and its attachments back in the editor and hides everything from that prompt onward in the same session. You can change the current provider and model before sending.
 
 Choose **Undo rewind** above the editor to restore the conversation and your previous draft. Sending commits the replacement and ends undo. The original events remain in the history log. Existing forks and working files stay unchanged.
 
@@ -76,13 +76,13 @@ Shiori uses a matching Codex checkpoint when available. Otherwise it starts a fr
 | Platform | Status | Notes |
 | --- | --- | --- |
 | macOS app | Available | SwiftUI app. This is the primary desktop UI. Build it from source; there is no notarized download. |
-| CLI | Available | Go binary under `cmd/shiori`. Shares the Mac app's state directory. Also builds on Linux. |
+| CLI | Available | Go binary under `cmd/shiori`. Shares the desktop app's state directory on macOS and Linux. |
 | iPhone app | Source build | SwiftUI app under `ios/`. Connects to a Mac running the Shiori daemon on the same Tailnet. |
-| Linux desktop app | Planned | Not in this repository. There is no GTK target. See [linux/README.md](linux/README.md). |
+| Linux desktop app | Source build | [GTK4 app](linux/README.md) with the same local Go core and optional user daemon. |
 
 The Mac and iPhone apps preview fenced `mermaid` diagrams locally. On Mac, click a diagram to open a movable, resizable window alongside the conversation. On iPhone, tap to zoom and scroll. Expand **Mermaid source** to read or copy the code. If rendering fails, the code stays visible.
 
-The Go core is the current implementation. `src/`, `bin/`, and `npm start` are the older TypeScript browser app, kept so its tests and migration path still run. New use should follow the Mac app and the Go CLI below. [Legacy specification](SPEC.md)
+The Go core is the current implementation. `src/`, `bin/`, and `npm start` are the older TypeScript browser app, kept so its tests and migration path still run. For new installations, build the native desktop app or the Go CLI. [Legacy specification](SPEC.md)
 
 ## Requirements
 
@@ -91,6 +91,8 @@ To build the Mac app on macOS 14 or later:
 - Swift 6 (the Mac app is a Swift package)
 - Ruby (the build script)
 - Go 1.27.5, the version pinned in `mise.toml` and `go.mod` ([mise](https://mise.jdx.dev/) selects it)
+
+On Linux, the [GTK4 desktop app](linux/README.md) also requires GTK 4.14 or later, a C compiler, Make and pkg-config. Build both binaries with `make -C linux` and open `./linux/build/bin/shiori-gtk`.
 
 To run a prompt, install and sign in to at least one [supported agent](docs/configuration.md#providers).
 
@@ -149,6 +151,7 @@ Use **Settings → Auto-approval** on the Mac to edit command rules, choose a re
 ## Documentation
 
 - [Mac app and keyboard shortcuts](docs/desktop.md)
+- [Linux app and keyboard shortcuts](linux/README.md)
 - [CLI, bot automation, and local MCP](docs/cli.md)
 - [Build and pair the iPhone app](docs/iphone.md)
 - [Providers, permissions, and notifications](docs/configuration.md)

@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Shiori
+Comment=Work with coding agents by project
+Exec=shiori-gtk %u
+Icon=dev.3arc.shiori
+Terminal=false
+Categories=Development;
+MimeType=x-scheme-handler/shiori;
+Keywords=AI;Coding;Session;

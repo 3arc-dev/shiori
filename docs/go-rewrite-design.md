@@ -2,7 +2,6 @@
 
 > **Design record, not the user guide.** Current behavior is the [README](../README.md), the [CLI reference](cli.md), and the code. This document is behind the tree in at least these ways:
 >
-> - There is no Linux GTK app and no `cmd/shiori-gtk` target. See [linux/README.md](../linux/README.md).
 > - `shiori run` can launch Antigravity over ACP from the terminal (`ExecuteACPCLI`). It does not only save a draft.
 > - Providers include Claude Code and Grok Build, not only Codex, Pi, and Antigravity. See [configuration](configuration.md#providers).
 > - A new draft defaults to permission mode `inherit`, not `read_only`.
@@ -184,10 +183,8 @@ The cutover is ready when all of the following checks pass.
 
 ### Linux
 
-The target is rolling Arch Linux with Omarchy. The minimum GTK4 version is 4.14 because gotk4's branch 4 supports it and Arch's GTK4 package was 4.24.2 when this design was written. [Arch GTK4 package](https://archlinux.org/packages/extra/x86_64/gtk4/) · [gotk4 version support](https://github.com/diamondburned/gotk4#versions)
+The [Linux desktop app](../linux/README.md) uses GTK 4.14 or later. Its [Go module](../linux/go.mod) pins gotk4 and keeps GTK and cgo out of the headless core build. Run `make -C linux` from the repository root to build both binaries.
 
-Build `shiori-gtk` as a separate Go binary and limit GTK4 and cgo to the UI build. The `shiori` core runs on machines without GTK4. Use `gotk4` for its GTK4 Go bindings and examples covering lists, text editing, and dialogs without custom cgo wrappers. Although `puregotk` avoids cgo, its maintainers describe it as experimental. `gotk3` targets GTK3. Verify lists, text buffers, permission dialogs, and shutdown against the target distribution's GTK4 before pinning the dependency. [gotk4](https://github.com/diamondburned/gotk4) · [GTK4 examples](https://github.com/diamondburned/gotk4-examples) · [puregotk](https://github.com/jwijenbergh/puregotk) · [gotk3](https://github.com/gotk3/gotk3)
-
-`shiori-gtk` starts the core and communicates through the Go socket client. Handle socket I/O outside the GTK main loop and dispatch UI updates back to it. A `.desktop` URL handler accepts `shiori://thread/<id>` and selects the target in the existing window or after the app launches.
+`shiori-gtk` opens the daemon's UI socket when enabled or starts a private core over a socketpair. The [Go client](../internal/socketclient/desktop.go) handles socket I/O outside GTK's main loop. A desktop URL handler accepts `shiori://session/<id>` and `shiori://thread/<id>` and selects the target in the existing window or at launch.
 
 Both UIs provide draft and thread lists, history, send and stop, permission answers, project settings, model selection, and quotas. For threads owned by another machine, show the owner and disable mutations.

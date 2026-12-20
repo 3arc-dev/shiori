@@ -1,10 +1,11 @@
 # Shiori documentation
 
-Start with the [macOS build instructions](../README.md#build-the-macos-app) to build the app and create your first draft.
+Start with the [macOS](../README.md#build-the-macos-app) or [Linux](../linux/README.md) instructions to build the app and create your first draft.
 
 ## Use Shiori
 
-- [Desktop app and keyboard shortcuts](desktop.md)
+- [Mac app and keyboard shortcuts](desktop.md)
+- [Linux desktop app and keyboard shortcuts](../linux/README.md)
 - [CLI and automation reference](cli.md)
 - [Build and pair an iPhone](iphone.md)
 
@@ -22,7 +23,7 @@ Start with the [macOS build instructions](../README.md#build-the-macos-app) to b
 
 ## Design notes
 
-These files record plans and migration notes. They are not the user guide. Where they disagree with the README, the CLI reference, or the code, follow the code. In particular, [Go migration design](go-rewrite-design.md) still describes a Linux GTK app and an older Antigravity launch rule that the tree does not implement.
+These files record plans and migration notes. They are not the user guide. Where they disagree with the README, the CLI reference, or the code, follow the code. In particular, [Go migration design](go-rewrite-design.md) still describes an older Antigravity launch rule that the tree does not implement.
 
 - [Native core and storage design](go-rewrite-design.md)
 - [Go core and native UI protocol](go-ui-contract.md)
