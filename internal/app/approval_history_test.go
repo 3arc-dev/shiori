@@ -52,6 +52,18 @@ func TestApprovalHistory(t *testing.T) {
 
 func TestApprovalHistoryGeneralizesArguments(t *testing.T) {
 	for _, tc := range []struct{ original, similar, outside string }{
+		{`shell git commit -m 'Fix it' -m 'It'\''s fixed'`, `shell git commit -m Update`, `shell git commit -m Update --amend -m 'New body'`},
+		{"shell git add internal/a.go internal/b.go", "shell git add internal/c.go", "shell git add internal/c.go other/d.go"},
+		{"shell git add a/a.go a/b.go b/a.go", "shell git add a/c.go b/d.go b/e.go", "shell git add a/a.go b/b.sh"},
+		{"shell git switch -c docs/old origin/main", "shell git switch -c docs/new-1 origin/main", "shell git switch -c fix/new origin/main"},
+		{"shell cp -n /private/tmp/shiori-desktop.6DfVac/a.md docs/b.md", "shell cp -n /private/tmp/shiori-desktop.a12345/c.md docs/d.md", "shell cp -n /private/tmp/other.a12345/c.md docs/d.md"},
+		{"shell head -28", "shell head -50", "shell head -c50"},
+		{"shell tail -22", "shell tail -10", "shell tail -f"},
+		{"shell git log --oneline -10", "shell git log --oneline -5", "shell git log --oneline --all"},
+		{"shell sed -n 64,99p docs/a.md", "shell sed -n 3,5p docs/b.md", "shell sed -n 3,5d docs/b.md"},
+		{"shell sed -n '1,2p;3,4p' a.go", "shell sed -n '8p;12,13p;19p' b.go", "shell sed -n '8p;1w out' b.go"},
+		{"shell rg -n 'func .*|Stop' src/a.go -A26", "shell rg -n Start src/b.go -A3", "shell rg -n --pre src/b.go -A3"},
+		{"shell rg -n 'one|two' src -g '!**/*test.go'", "shell rg -n 'a b' src -g '!**/*test.go'", "shell rg -n 'a' --pre 'x y' src -g '!**/*test.go'"},
 		{"shell curl https://example.org/a.txt -o a.txt", "shell curl https://example.org/a.txt -o b.txt", "shell curl https://example.org/b.txt -o b.txt"},
 		{"shell cat src/a.go", "shell cat src/b_2.go", "shell cat src/../b.go"},
 		{"shell cat 'a.txt'", "shell cat 'b.txt'", "shell cat '-x.txt'"},
@@ -81,6 +93,22 @@ func TestApprovalHistoryGeneralizesArguments(t *testing.T) {
 				t.Fatalf("patterns %q matched %v, denied %v, err %v", patterns, matched, denied, err)
 			}
 		})
+	}
+}
+
+func TestApprovalSuggestionDeduplication(t *testing.T) {
+	for _, commands := range [][]string{
+		{"git commit -m Update", `git commit -m 'Fix it' -m 'It'\''s fixed'`},
+		{"git add src/a.go", "git add src/a.go src/b.go"},
+		{"head -28", "head -50"},
+		{"rg -n 'a|b' src", "rg -n word src"},
+	} {
+		event := historyPermission("manual", "manual", "allowed", "shell "+strings.Join(commands, " && "))
+		thread := domain.Thread{Turns: []domain.Turn{{Events: []domain.Event{event}}}}
+		entry := ApprovalHistory(thread)[0]
+		if len(entry.Operations) != 2 || len(entry.Suggestions) != 1 {
+			t.Fatalf("expected one suggestion for %v, got %+v", commands, entry)
+		}
 	}
 }
 
