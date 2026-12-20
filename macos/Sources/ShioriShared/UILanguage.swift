@@ -288,6 +288,7 @@ public enum UIString: String, CaseIterable, Sendable {
     case waitingManualResume
     case interruptedShutdown
     case hasUnreadSubsessions
+    case unresolvedHandoff
     case handedOffTo
     case handedOffFrom
     case renameEllipsis
@@ -1188,6 +1189,7 @@ public enum UIString: String, CaseIterable, Sendable {
             case .waitingManualResume: "手動での再開を待機中"
             case .interruptedShutdown: "予期しない終了により中断されました"
             case .hasUnreadSubsessions: "未読のサブセッションがあります"
+            case .unresolvedHandoff: "未解決"
             case .handedOffTo: "別のプロバイダーに引き継ぎました"
             case .handedOffFrom: "別のプロバイダーから引き継いだセッション"
             case .renameEllipsis: "名前を変更…"
@@ -2070,6 +2072,7 @@ public enum UIString: String, CaseIterable, Sendable {
             case .waitingManualResume: "Waiting for manual resumption"
             case .interruptedShutdown: "Interrupted by an unexpected shutdown"
             case .hasUnreadSubsessions: "Has unread subsessions"
+            case .unresolvedHandoff: "Unresolved"
             case .handedOffTo: "Handed off to another provider"
             case .handedOffFrom: "Session handed off from another provider"
             case .renameEllipsis: "Rename…"

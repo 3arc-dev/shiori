@@ -211,6 +211,48 @@ func (w *window) welcome(s *session) {
 	w.tail.Append(card)
 }
 
+// The detail RPC takes only an ID, so ambiguous IDs cannot be opened safely.
+func (w *window) canOpenHandoff(ref domain.ThreadRef) bool {
+	if ref.MachineID == "" || ref.ThreadID == "" {
+		return false
+	}
+	found := false
+	for _, target := range w.sessions {
+		if target.ID != ref.ThreadID {
+			continue
+		}
+		if found || target.Ref == nil || *target.Ref != ref {
+			return false
+		}
+		found = true
+	}
+	return found
+}
+
+func (w *window) sharedHandoffs(s session) []action {
+	var links []action
+	add := func(kind string, ref domain.ThreadRef) {
+		item := action{label: kind + "  " + ref.MachineID + " / " + ref.ThreadID}
+		if w.canOpenHandoff(ref) {
+			item.run = func() {
+				if w.canOpenHandoff(ref) {
+					w.open(ref.ThreadID)
+				}
+			}
+		} else {
+			item.label += "  (unresolved)"
+		}
+		links = append(links, item)
+	}
+	if s.ParentHandoff != nil {
+		add("Handed off from", s.ParentHandoff.Parent)
+	}
+	for _, link := range s.ChildHandoffs {
+		add("Handed off to", link.Child)
+	}
+	return links
+}
+
 func (w *window) relationships(s session) {
 	var links []action
 	add := func(kind, id string) {
@@ -233,6 +275,7 @@ func (w *window) relationships(s session) {
 	for _, id := range s.HandoffTo {
 		add("Handed off to", id)
 	}
+	links = append(links, w.sharedHandoffs(s)...)
 	for _, child := range s.SubagentTo {
 		add("Subsession", child.ThreadID)
 	}

@@ -69,6 +69,9 @@ private actor StubTransport: TestRPCTransport {
 private actor ThreadSummaryTransport: TestRPCTransport {
     private var finishedTurnCount = 1
     private var status = "idle"
+    private var owner: String?
+
+    func setOwner(_ owner: String) { self.owner = owner }
 
     func update(finishedTurnCount: Int, status: String = "idle") {
         self.finishedTurnCount = finishedTurnCount
@@ -76,10 +79,15 @@ private actor ThreadSummaryTransport: TestRPCTransport {
     }
 
     func call(method: String, params: Data) async throws -> Data {
-        let thread: [String: Any] = [
+        var thread: [String: Any] = [
             "id": "t", "title": "T", "provider": "codex", "status": status,
             "updatedAt": "now", "finishedTurnCount": finishedTurnCount,
         ]
+        if let owner {
+            thread["ref"] = ["machineId": owner, "threadId": "t"]
+            thread["ownerMachineId"] = owner
+        }
+        if method == "threads.get" { return try JSONSerialization.data(withJSONObject: thread) }
         return try JSONSerialization.data(withJSONObject: [thread])
     }
 
@@ -272,6 +280,26 @@ private actor PermissionTransport: TestRPCTransport {
 }
 
 final class SharedTransportTests: XCTestCase {
+    @MainActor
+    func testRetryAfterOwnerMismatchNeverOpensTheReplacementSession() async throws {
+        let transport = ThreadSummaryTransport()
+        let store = AppStore(defaults: UserDefaults(suiteName: UUID().uuidString)!, api: APIClient(transport: transport))
+        defer { store.shutdown() }
+        let ref = ThreadRef(machineId: "source", threadId: "t")
+        await transport.setOwner(ref.machineId)
+        await store.refreshList()
+        store.openHandoff(ref)
+        for _ in 0..<100 where store.isSelectingThread { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(store.selectedThread?.ref, ref)
+        await transport.setOwner("other")
+        await store.refreshList()
+        XCTAssertNotNil(store.detailError)
+        store.selectThread(store.selectedThreadId, focusPrompt: false)
+        for _ in 0..<100 where store.isSelectingThread { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertNotNil(store.detailError)
+        XCTAssertEqual(store.selectedThread?.ref, ref)
+    }
+
     private func permissionThread() -> ThreadItem {
         let options = [PermissionOption(optionId: "yes", name: "Allow", kind: "allow_once"),
                        PermissionOption(optionId: "no", name: "Reject", kind: "reject_once")]

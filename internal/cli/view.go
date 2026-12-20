@@ -14,6 +14,9 @@ import (
 )
 
 type listItem struct {
+	Ref            *domain.ThreadRef     `json:"ref,omitempty"`
+	ParentHandoff  *domain.HandoffLink   `json:"parentHandoff,omitempty"`
+	ChildHandoffs  []domain.HandoffLink  `json:"childHandoffs,omitempty"`
 	SubagentFrom   string                `json:"subagentFrom,omitempty"`
 	SubagentTo     []domain.SubagentLink `json:"subagentTo,omitempty"`
 	ID             string                `json:"id"`
@@ -136,6 +139,16 @@ func (c *commandLine) view(command string, args []string) error {
 		}
 	}
 	if opts.mode != "json" {
+		if link := thread.ParentHandoff; link != nil {
+			if _, err := fmt.Fprintf(c.stderr, "handoffFrom: %s/%s\n", link.Parent.MachineID, link.Parent.ThreadID); err != nil {
+				return err
+			}
+		}
+		for _, link := range thread.ChildHandoffs {
+			if _, err := fmt.Fprintf(c.stderr, "handoffTo: %s/%s\n", link.Child.MachineID, link.Child.ThreadID); err != nil {
+				return err
+			}
+		}
 		for _, child := range thread.HandoffTo {
 			if _, err := fmt.Fprintf(c.stderr, "handoffTo: %s\n", child); err != nil {
 				return err
@@ -285,6 +298,7 @@ func (c *commandLine) list(opts options, since time.Time) error {
 			item := listItem{ID: t.ID, ShortID: t.ShortID, Status: t.Status, Provider: t.Provider, Title: t.Title, Cwd: t.Cwd, UpdatedAt: t.UpdatedAt,
 				ErrorKind: t.ErrorKind, Error: t.Error, ErrorResetAt: t.ErrorResetAt,
 				OwnerMachineID: t.OwnerMachineID, ReadOnly: t.ReadOnly, ArchiveExpired: t.ArchiveExpired,
+				Ref: t.Ref, ParentHandoff: t.ParentHandoff, ChildHandoffs: t.ChildHandoffs,
 				RewindTurnID: t.RewindTurnID, ForkFrom: t.ForkFrom, ForkTurnID: t.ForkTurnID, HandoffFrom: t.HandoffFrom, HandoffTo: t.HandoffTo, SubagentFrom: t.SubagentFrom, SubagentTo: t.SubagentTo, CrashRecovery: t.CrashRecovery}
 			item.Project = matcher.Find(t.Cwd)
 			if len(t.Turns) > 0 {

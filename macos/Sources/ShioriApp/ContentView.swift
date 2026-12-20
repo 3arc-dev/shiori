@@ -1557,15 +1557,44 @@ struct ContentView: View {
         return visibleEnd == ThreadReadPosition(thread) ? visibleEnd : nil
     }
 
+    private func sharedHandoffRow(_ target: ThreadRef, toChild: Bool) -> some View {
+        let resolved = target.canOpen(in: store.threads)
+        let reference = "\(target.machineId) / \(target.threadId)"
+        let label = toChild
+            ? String(format: UIString.continuedIn.text(language), reference, "")
+            : String(format: UIString.continuedFrom.text(language), reference)
+        return Button {
+            store.openHandoff(target)
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: toChild ? "arrow.turn.up.right" : "arrow.turn.down.left")
+                Text(verbatim: label)
+                    .fixedSize(horizontal: false, vertical: true)
+                if !resolved {
+                    Text(UIString.unresolvedHandoff.text(language))
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .shioriFont(.callout)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color.accentColor.opacity(0.08), in: RoundedRectangle(cornerRadius: 7))
+        }
+        .buttonStyle(.plain)
+        .disabled(!resolved)
+    }
+
     @ViewBuilder
     private func conversationView(_ thread: ThreadItem) -> some View {
+        let hasSharedLinks = thread.parentHandoff != nil || thread.childHandoffs?.isEmpty == false
         let linkRows = handoffLinkRows(for: thread) { store.threadTitle(for: $0) }
         let outgoing = store.outgoingDraft.flatMap { $0.id == thread.id ? $0.draft : nil }
         let bottomID = "conversation-bottom"
         let contentSpace = "conversation-content"
         let latestTurnID = thread.turns.last?.id
         let position = ThreadReadPosition(thread)
-        if outgoing == nil && thread.turns.isEmpty && linkRows.isEmpty && !thread.readOnly && !thread.isArchived {
+        if outgoing == nil && thread.turns.isEmpty && linkRows.isEmpty && !hasSharedLinks && !thread.readOnly && !thread.isArchived {
             ContentUnavailableView(
                 UIString.startConversation.text(language),
                 systemImage: "bubble.left",
@@ -1577,8 +1606,14 @@ struct ContentView: View {
                 GeometryReader { viewport in
                     ScrollView {
                         LazyVStack(alignment: .leading, spacing: 22) {
-                            if !linkRows.isEmpty {
+                            if hasSharedLinks || !linkRows.isEmpty {
                                 VStack(alignment: .leading, spacing: 6) {
+                                    if let link = thread.parentHandoff {
+                                        sharedHandoffRow(link.parent, toChild: false)
+                                    }
+                                    ForEach(thread.childHandoffs ?? [], id: \.self) { link in
+                                        sharedHandoffRow(link.child, toChild: true)
+                                    }
                                     ForEach(linkRows) { row in
                                         Button {
                                             store.selectThread(row.id, focusPrompt: false)

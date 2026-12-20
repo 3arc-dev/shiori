@@ -148,6 +148,10 @@ private actor DelayedDetailTransport: TestRPCTransport {
 }
 
 private actor InboxTransport: TestRPCTransport {
+    private var hasChild = false
+
+    func addChild() { hasChild = true }
+
     let finishedTurnCount: Int?
     private var archivedAt: String?
 
@@ -161,6 +165,12 @@ private actor InboxTransport: TestRPCTransport {
             "id": "t", "title": "Thread", "provider": "codex", "updatedAt": "previous",
             "status": "error", "turns": [], "hasMoreTurns": true,
         ]
+        if hasChild {
+            let parent = ["machineId": "mac", "threadId": "t"]
+            detail["ref"] = parent
+            detail["childHandoffs"] = [["handoffId": "h", "parent": parent,
+                                         "child": ["machineId": "peer", "threadId": "c"]]] as [[String: Any]]
+        }
         if let finishedTurnCount { detail["finishedTurnCount"] = finishedTurnCount }
         if let archivedAt { detail["archivedAt"] = archivedAt }
         let result: Any
@@ -685,6 +695,37 @@ private actor RevokedTransport: RPCTransport {
             XCTAssertNil(store.selectedID)
             XCTAssertEqual(store.message, "Pair again")
         }
+    }
+
+    func testWatchReloadsSharedChildrenWithoutTimestampChange() async {
+        let transport = InboxTransport(finishedTurnCount: nil)
+        let store = AppStore(client: APIClient(transport: transport))
+        await store.select("t")
+        let timestamp = store.details?.thread.updatedAt
+        XCTAssertNil(store.details?.thread.childHandoffs)
+        await transport.addChild()
+        let arrived = expectation(description: "updated session detail")
+        let subscription = store.$details.sink { detail in
+            if detail?.thread.childHandoffs?.first?.child.threadId == "c" { arrived.fulfill() }
+        }
+        defer { subscription.cancel(); store.setActive(false) }
+        store.setActive(true)
+        await fulfillment(of: [arrived], timeout: 3)
+        XCTAssertEqual(store.details?.thread.updatedAt, timestamp)
+    }
+
+    func testSharedSelectionRejectsChangedOwner() async {
+        let transport = InboxTransport(finishedTurnCount: nil)
+        let store = AppStore(client: APIClient(transport: transport))
+        let expected = ThreadRef(machineId: "peer", threadId: "t")
+        await store.select("t", expectedRef: expected)
+        XCTAssertNil(store.selectedID)
+        await transport.addChild()
+        store.threads = [ThreadItem(id: "t", title: "Target", provider: .codex, cwd: "",
+                                    createdAt: "", updatedAt: "", status: .idle, ref: expected)]
+        await store.select("t", expectedRef: expected)
+        XCTAssertNil(store.details)
+        XCTAssertTrue(store.detailError?.contains("peer / t") == true)
     }
 
     func testWatchCapacityRetriesWithoutMarkingConnectionOffline() async {

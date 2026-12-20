@@ -87,6 +87,9 @@ message GetThreadResponse {
   repeated Turn turns = 40;
   Draft draft = 41;
   repeated QueuedMessage queued_messages = 42;
+  ThreadRef ref = 43;
+  HandoffLink parent_handoff = 44;
+  repeated HandoffLink child_handoffs = 45;
 }
 
 message ListProjectsRequest {}
@@ -149,6 +152,9 @@ message GetMobileThreadResponse {
   repeated RunningTool running_tools = 46;
   optional string crit_connection = 47;
   optional bool truncated = 48;
+  ThreadRef ref = 49;
+  HandoffLink parent_handoff = 50;
+  repeated HandoffLink child_handoffs = 51;
 }
 
 message GetMobileTurnsRequest {
@@ -440,6 +446,9 @@ message ThreadSummary {
   optional string crit_connection = 34;
   optional bool has_draft = 35;
   optional int64 finished_turn_count = 36;
+  ThreadRef ref = 37;
+  HandoffLink parent_handoff = 38;
+  repeated HandoffLink child_handoffs = 39;
 }
 
 message Project {
@@ -719,4 +728,15 @@ message FileChangeKind {
 
 message FileChangeKindObject {
   optional string type = 1;
+}
+
+message ThreadRef {
+  optional string machine_id = 1;
+  optional string thread_id = 2;
+}
+
+message HandoffLink {
+  optional string handoff_id = 1;
+  ThreadRef parent = 2;
+  ThreadRef child = 3;
 }

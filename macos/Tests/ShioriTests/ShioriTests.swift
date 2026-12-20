@@ -1750,6 +1750,32 @@ final class ShioriTests: XCTestCase {
         XCTAssertNil(legacyItem.handoffTo)
     }
 
+    func testSharedHandoffRequiresUniqueMatchingOwnerAndPreservesEmptyChild() throws {
+        let json = """
+        {
+          "id": "child", "title": "Untitled draft", "provider": "pi", "status": "draft",
+          "updatedAt": "2026-01-01T00:00:00.000Z", "cwd": "/tmp/proj",
+          "ref": {"machineId":"B","threadId":"child"},
+          "parentHandoff": {"handoffId":"one","parent":{"machineId":"A","threadId":"parent"},
+                            "child":{"machineId":"B","threadId":"child"}},
+          "childHandoffs": [{"handoffId":"two","parent":{"machineId":"B","threadId":"child"},
+                             "child":{"machineId":"C","threadId":"next"}}]
+        }
+        """
+        var item = try JSONDecoder().decode(ThreadItem.self, from: Data(json.utf8))
+        let link = try XCTUnwrap(item.parentHandoff)
+        XCTAssertEqual(link.parent, ThreadRef(machineId: "A", threadId: "parent"))
+        XCTAssertEqual(item.childHandoffs?.first?.parent, link.child)
+        XCTAssertTrue(link.child.canOpen(in: [item]))
+        var other = item
+        other.ref = ThreadRef(machineId: "C", threadId: item.id)
+        XCTAssertFalse(link.child.canOpen(in: [other]))
+        XCTAssertFalse(link.child.canOpen(in: [other, item]))
+        XCTAssertNil(findReusableEmptyDraft(in: [item], cwd: "/tmp/proj"))
+        item.parentHandoff = nil
+        XCTAssertTrue(item.isEmptyDraft)
+    }
+
     func testHandoffSheetConfigPerParentProvider() {
         let codex = handoffSheetConfig(parentProvider: .codex)
         XCTAssertTrue(codex.memoEnabled)

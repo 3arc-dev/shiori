@@ -70,14 +70,14 @@ enum InboxFilter {
         var parts: [String] = []
         if let parent = thread.subagentFrom, !parent.isEmpty {
             parts.append("Subsession")
-        } else if let parent = thread.handoffFrom, !parent.isEmpty {
+        } else if thread.parentHandoff != nil || thread.handoffFrom?.isEmpty == false {
             parts.append("From a handoff")
         }
         let subCount = thread.subagentTo?.count ?? 0
         if subCount > 0 {
             parts.append("Children: \(subCount)")
         }
-        let handoffCount = thread.handoffTo?.count ?? 0
+        let handoffCount = (thread.handoffTo?.count ?? 0) + (thread.childHandoffs?.count ?? 0)
         if handoffCount > 0 {
             parts.append("Handoffs: \(handoffCount)")
         }
@@ -101,29 +101,47 @@ struct RelatedThreadLink: Identifiable, Equatable {
     let statusLabel: String?
     let isArchived: Bool
 
+    let ref: ThreadRef?
+    let canOpen: Bool
+
+    // The mobile detail endpoint accepts only a session ID, so ambiguous IDs cannot be opened.
+    static func resolve(_ ref: ThreadRef, in threads: [ThreadItem]) -> ThreadItem? {
+        guard !ref.machineId.isEmpty, !ref.threadId.isEmpty else { return nil }
+        let matches = threads.filter { $0.id == ref.threadId }
+        guard matches.count == 1, matches.first?.ref == ref else { return nil }
+        return matches.first
+    }
+
     static func links(for thread: ThreadItem, in allThreads: [ThreadItem]) -> [RelatedThreadLink] {
-        let byID = Dictionary(uniqueKeysWithValues: allThreads.map { ($0.id, $0) })
         var result: [RelatedThreadLink] = []
 
-        func appendLink(kind: Kind, threadID: String, fallbackStatus: String? = nil) {
+        func appendLink(kind: Kind, threadID: String, fallbackStatus: String? = nil,
+                        ref: ThreadRef? = nil, handoffID: String? = nil) {
             guard !threadID.isEmpty else { return }
-            let target = byID[threadID]
+            let target: ThreadItem?
+            if let ref {
+                target = resolve(ref, in: allThreads)
+            } else {
+                target = allThreads.first { $0.id == threadID }
+            }
             let title: String
             if let target {
                 title = target.title.isEmpty ? "Untitled" : target.title
             } else {
-                title = threadID
+                title = ref == nil ? threadID : "Unresolved"
             }
             let shortID = target?.displayShortId ?? String(threadID.prefix(2)).lowercased()
             let statusLabel = target?.displayStatus.label(.stored(), error: target?.resolvedErrorKind) ?? fallbackStatus
             result.append(RelatedThreadLink(
-                id: "\(kind.rawValue):\(threadID)",
+                id: "\(kind.rawValue):\(threadID)" + (handoffID.map { ":shared:\($0)" } ?? ""),
                 threadID: threadID,
                 kind: kind,
                 shortID: shortID,
                 title: title,
                 statusLabel: statusLabel,
-                isArchived: target?.isArchived ?? false
+                isArchived: target?.isArchived ?? false,
+                ref: ref,
+                canOpen: ref == nil || target != nil
             ))
         }
 
@@ -133,11 +151,17 @@ struct RelatedThreadLink: Identifiable, Equatable {
         if let handoffFrom = thread.handoffFrom, !handoffFrom.isEmpty {
             appendLink(kind: .handoffParent, threadID: handoffFrom)
         }
+        if let link = thread.parentHandoff {
+            appendLink(kind: .handoffParent, threadID: link.parent.threadId, ref: link.parent, handoffID: link.handoffId)
+        }
         for sub in thread.subagentTo ?? [] {
             appendLink(kind: .subagentChild, threadID: sub.threadId, fallbackStatus: sub.launchStatus)
         }
         for targetID in thread.handoffTo ?? [] {
             appendLink(kind: .handoffChild, threadID: targetID)
+        }
+        for link in thread.childHandoffs ?? [] {
+            appendLink(kind: .handoffChild, threadID: link.child.threadId, ref: link.child, handoffID: link.handoffId)
         }
         return result
     }

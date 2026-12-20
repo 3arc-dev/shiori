@@ -235,3 +235,47 @@ func TestHandoffInstruction(t *testing.T) {
 		t.Fatal("lost interrupted or explicit instruction")
 	}
 }
+
+func TestSharedHandoffRelationships(t *testing.T) {
+	parent := domain.ThreadRef{MachineID: "source", ThreadID: "abc"}
+	child := domain.ThreadRef{MachineID: "destination", ThreadID: "def"}
+	other := domain.ThreadRef{MachineID: "other", ThreadID: "abc"}
+	link := domain.HandoffLink{HandoffID: "first", Parent: parent, Child: child}
+	s := session{Thread: domain.Thread{ID: child.ThreadID, Ref: &child, Status: "draft", ParentHandoff: &link}}
+	if s.reusableDraft("") {
+		t.Fatal("reused a shared child before its first turn")
+	}
+	w := &window{}
+	checkParent := func(openable bool) {
+		t.Helper()
+		items := w.sharedHandoffs(s)
+		if len(items) != 1 || !strings.Contains(items[0].label, "source / abc") ||
+			(items[0].run != nil) != openable || strings.Contains(items[0].label, "unresolved") == openable {
+			t.Fatalf("parent openable = %v, got %+v", openable, items)
+		}
+	}
+	checkParent(false)
+	p := session{Thread: domain.Thread{ID: parent.ThreadID, Ref: &parent}}
+	if !matchesSession(p, "abc", &parent) || matchesSession(p, "ab", &parent) || matchesSession(p, "abc", &other) {
+		t.Fatal("detail must match the original session ID and owner")
+	}
+	w.sessions = []session{p}
+	checkParent(true)
+	w.sessions[0].Ref = &other
+	checkParent(false)
+	w.sessions = append(w.sessions, p)
+	checkParent(false)
+	w.sessions = []session{s}
+	checkParent(false)
+
+	p.ChildHandoffs = []domain.HandoffLink{link, {HandoffID: "second", Parent: parent, Child: other}}
+	items := w.sharedHandoffs(p)
+	if len(items) != 2 || items[0].run == nil || items[1].run != nil ||
+		!strings.Contains(items[1].label, "other / abc  (unresolved)") {
+		t.Fatalf("expected both children with only the first available: %+v", items)
+	}
+	s.ParentHandoff = nil
+	if !s.reusableDraft("") {
+		t.Fatal("ordinary empty draft should still be reusable")
+	}
+}

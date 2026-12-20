@@ -158,6 +158,11 @@ func (w *window) blank(project string) *editor {
 	return &editor{project: project, cwd: cwd, value: d, saved: d}
 }
 
+func (s session) reusableDraft(cwd string) bool {
+	return s.Cwd == cwd && s.Status == "draft" && !s.HasDraft && s.writable() &&
+		s.ForkFrom == "" && s.HandoffFrom == "" && s.ParentHandoff == nil
+}
+
 func (w *window) newDraft(project string) {
 	if !w.ready {
 		return
@@ -170,7 +175,7 @@ func (w *window) newDraft(project string) {
 	e := w.blank(project)
 	// Reuse a reserved empty draft only within the same working directory.
 	for _, s := range w.sessions {
-		if s.Cwd == e.cwd && s.Status == "draft" && !s.HasDraft && s.writable() && s.ForkFrom == "" && s.HandoffFrom == "" {
+		if s.reusableDraft(e.cwd) {
 			if existing := w.edits[s.ID]; existing == nil || !existing.dirty() && !existing.busy && existing.problem == "" {
 				w.open(s.ID)
 				return

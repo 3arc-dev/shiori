@@ -769,6 +769,7 @@ func (tx *Tx) owned(id string) (historyThread, *localThread, error) {
 func (tx *Tx) Get(id string, projects []domain.Project) (domain.Thread, error) {
 	t, err := tx.get(id, projects)
 	if err == nil {
+		tx.applySharedHandoffs([]*domain.Thread{&t})
 		tx.applySubagentLinks([]*domain.Thread{&t})
 	}
 	if err != nil {
@@ -915,6 +916,7 @@ func (tx *Tx) List(projects []domain.Project) ([]domain.Thread, error) {
 	for i := range threads {
 		linked[i] = &threads[i]
 	}
+	tx.applySharedHandoffs(linked)
 	tx.applySubagentLinks(linked)
 	shorts := domain.ShortIDs(ids)
 	for i := range threads {

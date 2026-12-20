@@ -56,6 +56,7 @@ final class AppStore: ObservableObject {
     @Published var loadingOlderTurns = false
     @Published var olderTurnsError: String?
     @Published var selectedID: String?
+    private var selectedRef: ThreadRef?
 
     struct SessionRoute: Hashable {
         let id: String
@@ -63,6 +64,7 @@ final class AppStore: ObservableObject {
     }
     struct PreviousSession {
         let detail: MobileThreadDetails
+        let expectedRef: ThreadRef?
         let olderTurns: [MobileTurn]
         let hasMore: Bool
         let cursor: String?
@@ -225,7 +227,7 @@ final class AppStore: ObservableObject {
         observerEpoch += 1
         observer?.cancel(); observer = nil
         client = nil; self.transport = nil; device = nil
-        threads = []; projects = []; details = nil; selectedID = nil; status = nil
+        threads = []; projects = []; details = nil; selectedID = nil; selectedRef = nil; status = nil
         detailError = nil
         autosaveError = nil; autosaveGenerations = [:]; localDrafts = [:]; queueDrafts = [:]
         unconfirmedCreation = nil
@@ -307,14 +309,18 @@ final class AppStore: ObservableObject {
         catch { handleConnectionError(error); message = japanese ? "更新できませんでした。\(error.localizedDescription)" : "Could not refresh: \(error.localizedDescription)"; return false }
     }
 
-    func select(_ id: String?) async {
+    func select(_ id: String?, expectedRef: ThreadRef? = nil) async {
+        if let expectedRef {
+            guard id == expectedRef.threadId, RelatedThreadLink.resolve(expectedRef, in: threads) != nil else { return }
+        }
         if id == nil {
             history = []
         } else if let details, details.thread.id != id {
-            history.append(PreviousSession(detail: details, olderTurns: olderTurns,
+            history.append(PreviousSession(detail: details, expectedRef: selectedRef, olderTurns: olderTurns,
                                            hasMore: hasMoreOlderTurns, cursor: olderTurnsCursor))
         }
         setSelection(id)
+        selectedRef = expectedRef
         if let id { await refreshSelection(id) }
     }
 
@@ -350,6 +356,7 @@ final class AppStore: ObservableObject {
     private func setSelection(_ id: String?, restoring previous: PreviousSession? = nil) {
         detailSequence += 1
         if id != selectedID { message = nil; autosaveError = nil }
+        selectedRef = previous?.expectedRef
         selectedID = id; details = previous?.detail; detailError = nil
         resetOlderTurns()
         if let previous {
@@ -428,6 +435,12 @@ final class AppStore: ObservableObject {
             let value = try await client.getMobileThread(id: id)
             try Task.checkCancellation()
             guard selectedID == id, self.client === client, detailSequence == sequence else { return false }
+            if let selectedRef, value.thread.id != id || value.thread.ref != selectedRef {
+                details = nil
+                resetOlderTurns()
+                detailError = "Unresolved session: \(selectedRef.machineId) / \(selectedRef.threadId)"
+                return false
+            }
             let previous = details?.turns ?? []
             let latestIDs = Set(value.turns.map(\.id))
             details = value

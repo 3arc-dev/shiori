@@ -337,6 +337,10 @@ func (w *window) refresh() {
 	w.loading = true
 	w.refreshAgain = false
 	c, id, epoch := w.core, w.sel, w.epoch
+	var expected *domain.ThreadRef
+	if i := slices.IndexFunc(w.sessions, func(s session) bool { return s.ID == id }); i >= 0 {
+		expected = w.sessions[i].Ref
+	}
 	go func() {
 		var list []session
 		var projects []domain.Project
@@ -348,9 +352,13 @@ func (w *window) refresh() {
 		if err == nil {
 			err = c.Call(ctx, "projects.list", nil, &projects)
 		}
-		if err == nil && id != "" && slices.ContainsFunc(list, func(s session) bool { return s.ID == id }) {
+		if err == nil && id != "" && slices.ContainsFunc(list, func(s session) bool { return matchesSession(s, id, expected) }) {
 			detail = &session{}
 			err = c.Call(ctx, "threads.get", params{"id": id}, detail)
+			if err == nil && !matchesSession(*detail, id, expected) {
+				// A deleted legacy ID may now resolve as a prefix of an unrelated ID.
+				detail = nil
+			}
 		}
 		glib.IdleAdd(func() {
 			w.loading = false
@@ -375,6 +383,10 @@ func (w *window) refresh() {
 			}
 		})
 	}()
+}
+
+func matchesSession(s session, id string, expected *domain.ThreadRef) bool {
+	return s.ID == id && (expected == nil || s.Ref != nil && *s.Ref == *expected && expected.ThreadID == id)
 }
 
 func (w *window) loaded(list []session, projects []domain.Project, detail *session) {
@@ -434,7 +446,9 @@ func (w *window) loaded(list []session, projects []domain.Project, detail *sessi
 	if changed || first || !same || w.active != w.edits[w.sel] {
 		w.renderHeader()
 	}
-	if !same || first || w.first < 0 {
+	// A related session can arrive or disappear without changing the selected detail.
+	shared := detail != nil && (detail.ParentHandoff != nil || len(detail.ChildHandoffs) > 0)
+	if !same || first || w.first < 0 || changed && shared {
 		w.renderConversation()
 	}
 	w.showEditor()

@@ -183,6 +183,18 @@ type CrashRecovery struct {
 	UpdatedAt         string `json:"updatedAt"`
 }
 
+// A handoff can refer to a session whose owner's history has not arrived yet.
+type ThreadRef struct {
+	MachineID string `json:"machineId"`
+	ThreadID  string `json:"threadId"`
+}
+
+type HandoffLink struct {
+	HandoffID string    `json:"handoffId"`
+	Parent    ThreadRef `json:"parent"`
+	Child     ThreadRef `json:"child"`
+}
+
 type Thread struct {
 	ID string `json:"id"`
 	// Short session number: the shortest unique UUID prefix, at least two characters.
@@ -208,6 +220,9 @@ type Thread struct {
 	Draft             *Draft             `json:"draft"`
 	DraftGeneration   uint64             `json:"-"` // Local snapshot metadata, exposed only by the UI RPCs.
 	OwnerMachineID    string             `json:"ownerMachineId,omitempty"`
+	Ref               *ThreadRef         `json:"ref,omitempty"`
+	ParentHandoff     *HandoffLink       `json:"parentHandoff,omitempty"`
+	ChildHandoffs     []HandoffLink      `json:"childHandoffs,omitempty"`
 	ReadOnly          bool               `json:"readOnly"`
 	ArchiveExpired    bool               `json:"archiveExpired,omitempty"`
 	ErrorKind         ErrorKind          `json:"errorKind,omitempty"`

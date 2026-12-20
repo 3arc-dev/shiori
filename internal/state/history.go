@@ -1,6 +1,7 @@
 package state
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -53,8 +54,19 @@ type End struct {
 	ReapUnconfirmed bool   `json:"-"`
 }
 
+// A pointer field would silently accept "handoff":null in pre-handoff changes.
+type handoffChange domain.HandoffLink
+
+func (h *handoffChange) UnmarshalJSON(data []byte) error {
+	if err := json.Unmarshal(data, (*domain.HandoffLink)(h)); err != nil || h.HandoffID == "" {
+		return errInvalidHistory
+	}
+	return nil
+}
+
 type change struct {
 	Kind     string                     `json:"kind"`
+	Handoff  handoffChange              `json:"handoff,omitzero"`
 	Thread   *metadata                  `json:"thread,omitempty"`
 	Start    *start                     `json:"start,omitempty"`
 	Events   []Event                    `json:"events,omitempty"`
@@ -76,6 +88,7 @@ type historyThread struct {
 	// An unsent fork can still point into a replaced conversation.
 	replaced   [][]domain.Turn
 	thread     domain.Thread
+	handoff    *domain.HandoffLink
 	repoKey    string
 	generation uint64
 	deleted    bool
@@ -220,6 +233,17 @@ func (tx *Tx) applyBatch(data []byte, machineID string, seq uint64, own bool) (b
 	if item.Version != version {
 		return false, "Unsupported history version"
 	}
+	// Only new cross-machine handoff batches use the exact writer encoding.
+	// DisallowUnknownFields alone accepts duplicate, case-folded and null fields.
+	for _, c := range item.Changes {
+		if c.Kind == "handoff" {
+			canonical, err := json.Marshal(item)
+			if err != nil || !bytes.Equal(bytes.TrimSpace(data), canonical) {
+				return false, "Invalid handoff batch encoding"
+			}
+			break
+		}
+	}
 	if !own && domain.ValidID(item.ThreadID) && tx.history[item.ThreadID].thread.ID == "" {
 		if _, err := os.Lstat(tx.localFile(item.ThreadID)); !errors.Is(err, os.ErrNotExist) {
 			return false, "Session ID conflicts with a local draft"
@@ -248,6 +272,13 @@ func (tx *Tx) apply(item batch) error {
 		next.thread.Turns = append([]domain.Turn{}, previous.thread.Turns...)
 	}
 	for _, update := range item.Changes {
+		if update.Handoff.HandoffID != "" {
+			for _, h := range tx.history {
+				if h.handoff != nil && h.thread.OwnerMachineID == item.MachineID && h.handoff.HandoffID == update.Handoff.HandoffID {
+					return errInvalidHistory
+				}
+			}
+		}
 		// The first running event carries the immutable link. Older history
 		// readers already accept additional fields on status events.
 		for _, event := range update.Events {
@@ -285,12 +316,45 @@ func (tx *Tx) apply(item batch) error {
 	return nil
 }
 
+func validHandoffParent(parent domain.ThreadRef, owner string) bool {
+	// Sessions imported from the original store may predate UUID session IDs.
+	return CanonicalOwner(parent.MachineID) && parent.MachineID != owner && domain.ValidID(parent.ThreadID) &&
+		(!domain.ValidMachineID(parent.ThreadID) || CanonicalOwner(parent.ThreadID))
+}
+
+// Build the inverse relation from live children. Links belong to the child,
+// even while the parent is missing, and do not change the parent's timestamps.
+func (tx *Tx) applySharedHandoffs(threads []*domain.Thread) {
+	byRef := make(map[domain.ThreadRef]*domain.Thread, len(threads))
+	for _, t := range threads {
+		t.Ref = &domain.ThreadRef{MachineID: t.OwnerMachineID, ThreadID: t.ID}
+		byRef[*t.Ref] = t
+	}
+	for _, h := range tx.history {
+		if h.handoff == nil || h.deleted {
+			continue
+		}
+		link := *h.handoff
+		if child := byRef[link.Child]; child != nil {
+			child.ParentHandoff = &link
+		}
+		if parent := byRef[link.Parent]; parent != nil {
+			parent.ChildHandoffs = append(parent.ChildHandoffs, link)
+		}
+	}
+	for _, t := range threads {
+		sort.Slice(t.ChildHandoffs, func(i, j int) bool {
+			return t.ChildHandoffs[i].Child.ThreadID < t.ChildHandoffs[j].Child.ThreadID
+		})
+	}
+}
+
 func (h *historyThread) applyChange(item batch, c change) error {
 	if h.deleted || h.thread.ID == "" && c.Kind != "create" {
 		return errInvalidHistory
 	}
 	fields := 0
-	for _, present := range []bool{c.Thread != nil, c.Start != nil, c.Finish != nil, c.Commands != nil, c.Value != nil, c.Events != nil} {
+	for _, present := range []bool{c.Thread != nil, c.Start != nil, c.Finish != nil, c.Commands != nil, c.Value != nil, c.Events != nil, c.Handoff.HandoffID != ""} {
 		if present {
 			fields++
 		}
@@ -311,6 +375,15 @@ func (h *historyThread) applyChange(item batch, c change) error {
 			Status: "draft", PermissionMode: domain.DefaultPermissionMode(c.Thread.Provider), Turns: []domain.Turn{},
 		}
 		h.repoKey = c.Thread.RepoKey
+	case "handoff":
+		link := domain.HandoffLink(c.Handoff)
+		if link.HandoffID == "" || len(item.Changes) != 2 || item.Changes[0].Kind != "create" ||
+			!CanonicalOwner(link.HandoffID) || !CanonicalOwner(link.Child.MachineID) || !CanonicalOwner(link.Child.ThreadID) ||
+			link.Child.MachineID != item.MachineID || link.Child.ThreadID != item.ThreadID ||
+			!validHandoffParent(link.Parent, item.MachineID) || strings.EqualFold(link.Parent.ThreadID, item.ThreadID) {
+			return errInvalidHistory
+		}
+		h.handoff = &link
 	case "start":
 		if c.Start == nil || h.thread.Running() || domain.StringValue(h.thread.ArchivedAt) != nil ||
 			!domain.ValidID(c.Start.TurnID) || !domain.ValidTime(c.Start.SentAt) || c.Start.Generation <= h.generation {

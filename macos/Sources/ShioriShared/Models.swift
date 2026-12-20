@@ -1175,6 +1175,39 @@ public struct CrashRecoveryInfo: Codable, Equatable, Sendable {
     }
 }
 
+public struct ThreadRef: Codable, Equatable, Hashable, Sendable {
+    public let machineId: String
+    public let threadId: String
+
+    public init(machineId: String, threadId: String) {
+        self.machineId = machineId
+        self.threadId = threadId
+    }
+
+    public func matches(_ thread: ThreadItem) -> Bool {
+        !machineId.isEmpty && !threadId.isEmpty && thread.id == threadId && thread.ref == self
+            && (thread.ownerMachineId == nil || thread.ownerMachineId == machineId)
+    }
+
+    public func canOpen(in threads: [ThreadItem]) -> Bool {
+        // The detail API addresses sessions by ID alone.
+        let candidates = threads.filter { $0.id == threadId }
+        return candidates.count == 1 && matches(candidates[0])
+    }
+}
+
+public struct HandoffLink: Codable, Equatable, Hashable, Sendable {
+    public let handoffId: String
+    public let parent: ThreadRef
+    public let child: ThreadRef
+
+    public init(handoffId: String, parent: ThreadRef, child: ThreadRef) {
+        self.handoffId = handoffId
+        self.parent = parent
+        self.child = child
+    }
+}
+
 public struct ThreadItem: Codable, Equatable, Sendable, Identifiable {
     public var id: String
     public var shortId: String?
@@ -1216,6 +1249,9 @@ public struct ThreadItem: Codable, Equatable, Sendable, Identifiable {
     public var error: String?
     public var errorResetAt: String?
     public var project: ProjectRef?
+    public var ref: ThreadRef?
+    public var parentHandoff: HandoffLink?
+    public var childHandoffs: [HandoffLink]?
     public var handoffFrom: String?
     public var handoffTo: [String]?
     public var forkFrom: String?
@@ -1289,6 +1325,7 @@ public struct ThreadItem: Codable, Equatable, Sendable, Identifiable {
         case executionOwner, canStop, canAnswerPermission, canSteerQueued, currentTurnId
         case ownerMachineId, readOnly, archiveExpired, lastTurnStatus, finishedTurnCount
         case errorKind, error, errorResetAt, project
+        case ref, parentHandoff, childHandoffs
         case handoffFrom, handoffTo, queuedMessages, queuedCount
         case forkFrom, forkTurnId, rewindTurnId
         case subagentFrom, subagentTo
@@ -1332,7 +1369,10 @@ public struct ThreadItem: Codable, Equatable, Sendable, Identifiable {
         subagentTo: [SubagentLink]? = nil,
         queuedMessages: [QueuedMessage]? = nil,
         queuedCount: Int? = nil,
-        crashRecovery: CrashRecoveryInfo? = nil
+        crashRecovery: CrashRecoveryInfo? = nil,
+        ref: ThreadRef? = nil,
+        parentHandoff: HandoffLink? = nil,
+        childHandoffs: [HandoffLink]? = nil
     ) {
         self.id = id
         self.shortId = shortId
@@ -1367,6 +1407,9 @@ public struct ThreadItem: Codable, Equatable, Sendable, Identifiable {
         self.error = error
         self.errorResetAt = errorResetAt
         self.project = project
+        self.ref = ref
+        self.parentHandoff = parentHandoff
+        self.childHandoffs = childHandoffs
         self.handoffFrom = handoffFrom
         self.handoffTo = handoffTo
         self.forkFrom = forkFrom
@@ -1417,6 +1460,9 @@ public struct ThreadItem: Codable, Equatable, Sendable, Identifiable {
         self.error = try c.decodeIfPresent(String.self, forKey: .error)
         self.errorResetAt = try c.decodeIfPresent(String.self, forKey: .errorResetAt)
         self.project = try c.decodeIfPresent(ProjectRef.self, forKey: .project)
+        self.ref = try c.decodeIfPresent(ThreadRef.self, forKey: .ref)
+        self.parentHandoff = try c.decodeIfPresent(HandoffLink.self, forKey: .parentHandoff)
+        self.childHandoffs = try c.decodeIfPresent([HandoffLink].self, forKey: .childHandoffs)
         self.handoffFrom = try c.decodeIfPresent(String.self, forKey: .handoffFrom)
         self.handoffTo = try c.decodeIfPresent([String].self, forKey: .handoffTo)
         self.forkFrom = try c.decodeIfPresent(String.self, forKey: .forkFrom)
@@ -1484,7 +1530,7 @@ public struct ThreadItem: Codable, Equatable, Sendable, Identifiable {
     }
 
     public var isEmptyDraft: Bool {
-        guard rewindTurnId == nil, forkFrom == nil, !isArchived, !readOnly, status == .draft, turns.isEmpty, lastTurnStatus == nil else {
+        guard parentHandoff == nil, rewindTurnId == nil, forkFrom == nil, !isArchived, !readOnly, status == .draft, turns.isEmpty, lastTurnStatus == nil else {
             return false
         }
         if let draft {
