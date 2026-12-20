@@ -30,6 +30,21 @@ final class UILanguageTests: XCTestCase {
         XCTAssertEqual(UILanguage.japanese.resolved(preferredLanguages: ["en-US"]), .japanese)
     }
 
+    func testCrashRecoveryMessagesFollowDisplayLanguage() {
+        let message = "The approval outcome was reviewed. Resume only after checking the task state."
+        var recovery = CrashRecoveryInfo(
+            originTurnId: "1", interruptedTurnId: "1", status: "manual_required",
+            attempts: 0, maxAttempts: 3, reason: "approval_resolved", error: message, updatedAt: ""
+        )
+        XCTAssertEqual(recovery.localizedError(.japanese), "承認した操作の結果は確認済みです。作業の状況を確認してから再開してください。")
+        XCTAssertEqual(recovery.localizedError(.english), message)
+        recovery.reason = "resume_failed"
+        recovery.error = "Provider disconnected"
+        XCTAssertEqual(recovery.localizedError(.japanese), recovery.error)
+        recovery.error = nil
+        XCTAssertNil(recovery.localizedError(.japanese))
+    }
+
     func testApprovalMessagesFollowDisplayLanguage() {
         let reason = "This request cannot be safely associated with a single shell approval."
         XCTAssertEqual(UILanguage.japanese.approvalMessage(reason), "承認対象のシェルコマンドを1件に特定できないため、手動で確認してください。")

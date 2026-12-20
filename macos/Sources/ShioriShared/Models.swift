@@ -1151,6 +1151,25 @@ public struct CrashRecoveryInfo: Codable, Equatable, Sendable {
         status == "manual_required"
     }
 
+    public func localizedError(_ language: UILanguage) -> String? {
+        guard let error, !error.isEmpty else { return nil }
+        guard language.resolved() == .japanese else { return error }
+        switch reason {
+        case "approval_resolved":
+            return "承認した操作の結果は確認済みです。作業の状況を確認してから再開してください。"
+        case "approval_outcome_unknown":
+            return UIString.approvalOutcomeUnknown.text(language)
+        case "waiting_permission":
+            return "承認待ちの間に Shiori が終了したため、自動再開を一時停止しました。"
+        case "retry_limit":
+            return "自動再開の上限（\(maxAttempts)回）に達したため、再試行を停止しました。"
+        case "resume_failed" where error == "The automatically resumed turn ended with an error.":
+            return "自動再開したターンでエラーが発生しました。"
+        default:
+            return error
+        }
+    }
+
     public var isApprovalOutcomeUnknown: Bool {
         reason == "approval_outcome_unknown"
     }
