@@ -2437,10 +2437,6 @@ struct ContentView: View {
                     .help(error)
             }
 
-            if let lowQuota, lowQuota > 0, store.editorQuotaTool != nil {
-                QuotaWarningLabel(remaining: lowQuota)
-            }
-
             if thread.rewindTurnId != nil {
                 Button {
                     Task { await store.changeRewind(in: thread, to: nil) }
@@ -5462,9 +5458,43 @@ private struct CoreStatusPopoverView: View {
     }
 }
 
-private func quotaRemainingPercentText(_ remaining: Double) -> String {
-    if remaining > 0 && remaining < 0.1 { return UIString.contentLessThan.text(UILanguage.stored()) }
-    return (remaining / 100).formatted(.percent.precision(.fractionLength(0...1)))
+func quotaRemainingPercentText(_ remaining: Double) -> String {
+    if remaining > 0 && remaining < 1 { return "<1%" }
+    return (remaining / 100).formatted(.percent.precision(.fractionLength(0...2)))
+}
+
+private extension QuotaReading {
+    var tint: Color {
+        switch self {
+        case .low: .orange
+        case .exhausted: .red
+        default: .secondary
+        }
+    }
+
+    @ViewBuilder
+    func label(_ language: UILanguage) -> some View {
+        switch self {
+        case .normal(let amount):
+            Text(String(format: UIString.contentQuotaLeft.text(language), quotaRemainingPercentText(amount)))
+                .foregroundStyle(.primary)
+        case .low(let amount):
+            Label {
+                Text(UIString.quotaLow.text(language) + " · " + quotaRemainingPercentText(amount))
+            } icon: {
+                Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(tint)
+            }
+        case .exhausted:
+            Label {
+                Text(UIString.quotaExhausted.text(language) + " · 0%")
+            } icon: {
+                Image(systemName: "exclamationmark.octagon.fill").foregroundStyle(tint)
+            }
+        case .stale: Text(UIString.quotaStale.text(language))
+        case .disabled: Text(UIString.contentIneligible.text(language))
+        case .unknown: Text(UIString.quotaUnknown.text(language))
+        }
+    }
 }
 
 private struct QuotaWarningLabel: View {
@@ -5475,14 +5505,22 @@ private struct QuotaWarningLabel: View {
     var modelLabel: String? = nil
 
     var body: some View {
-        let amount = quotaRemainingPercentText(remaining)
-        let modelLabel = modelLabel ?? UIString.contentSelectedModel.text(uiLanguage)
-        Label(
-            remaining == 0 ? String(format: UIString.contentQuotaExhausted.text(uiLanguage), modelLabel) : String(format: UIString.contentQuotaRemains.text(uiLanguage), amount, modelLabel),
-            systemImage: remaining == 0 ? "exclamationmark.octagon.fill" : "exclamationmark.triangle.fill"
-        )
+        let message: String
+        if remaining > 0 {
+            message = String(format: UIString.contentQuotaRemains.text(uiLanguage),
+                             quotaRemainingPercentText(remaining), modelLabel ?? UIString.contentSelectedModel.text(uiLanguage))
+        } else if let modelLabel {
+            message = String(format: UIString.contentQuotaExhausted.text(uiLanguage), modelLabel)
+        } else {
+            message = UIString.quotaPaused.text(uiLanguage)
+        }
+        return Label {
+            Text(message)
+        } icon: {
+            Image(systemName: remaining == 0 ? "exclamationmark.octagon.fill" : "exclamationmark.triangle.fill")
+                .foregroundStyle(remaining == 0 ? Color.red : Color.orange)
+        }
         .shioriFont(.caption)
-        .foregroundStyle(remaining == 0 ? Color.red : Color.orange)
     }
 }
 
@@ -5495,31 +5533,31 @@ private struct QuotaSummaryButton: View {
     @State private var showsDetails = false
 
     var body: some View {
-        let remaining = store.editorRemainingQuota
-        let amount = remaining.map(quotaRemainingPercentText) ?? "—"
-
         Button {
             showsDetails.toggle()
         } label: {
-            Text(String(format: UIString.contentQuotaLeft.text(uiLanguage), amount))
-                .shioriFont(.caption)
-                .monospacedDigit()
-                .fixedSize()
+            HStack(spacing: 4) {
+                store.editorQuotaReading.label(uiLanguage)
+                if store.isLoadingQuota() || store.isLoadingQuota(tool: tool) {
+                    Text(UIString.contentRefreshing.text(uiLanguage))
+                } else if store.quotaProviderErrors[tool] != nil || store.quotaError != nil {
+                    Image(systemName: "exclamationmark.circle")
+                        .accessibilityLabel(UIString.contentQuotaLoadError.text(uiLanguage))
+                }
+            }
+            .shioriFont(.caption)
+            .monospacedDigit()
         }
         .buttonStyle(.borderless)
         .help(UIString.contentQuotaHelp.text(uiLanguage))
         .popover(isPresented: $showsDetails, arrowEdge: .bottom) {
-            VStack(alignment: .leading, spacing: 0) {
-                if store.isLoadingQuota(tool: tool) {
-                    ProgressView(UIString.contentRefreshing.text(uiLanguage))
-                        .controlSize(.small)
-                        .shioriFont(.caption)
-                        .padding([.top, .horizontal], 16)
+            QuotaCardView(store: store, tool: tool, inPopover: true)
+                .frame(width: 390)
+                .task {
+                    if store.quotaProviderErrors[tool] == nil && store.quotaError == nil {
+                        await store.loadQuota(tool: tool)
+                    }
                 }
-                QuotaCardView(store: store, tool: tool)
-            }
-            .frame(width: 390)
-            .task { await store.loadQuota(tool: tool) }
         }
     }
 }
@@ -5554,16 +5592,17 @@ private struct QuotaOverviewView: View {
                 } label: {
                     Label(UIString.contentRefresh.text(uiLanguage), systemImage: "arrow.clockwise")
                 }
+                .keyboardShortcut("r", modifiers: .command)
                 .disabled(store.isLoadingQuota())
                 Button(UIString.contentClose.text(uiLanguage), action: close)
                     .keyboardShortcut(.cancelAction)
             }
 
             if let error = store.quotaError {
-                Label(store.quotaSnapshots.isEmpty ? error : UIString.contentRefreshFailed.text(uiLanguage), systemImage: "exclamationmark.circle")
+                Label(UIString.contentQuotaLoadError.text(uiLanguage) + " · " + error, systemImage: "exclamationmark.circle")
                     .shioriFont(.caption)
                     .foregroundStyle(.orange)
-                    .help(error)
+                    .textSelection(.enabled)
             }
 
             if tools.isEmpty {
@@ -5600,6 +5639,7 @@ private struct QuotaCardView: View {
 
     let store: AppStore
     let tool: String
+    var inPopover = false
 
     var body: some View {
         let snapshot = store.quotaSnapshots[tool]
@@ -5614,11 +5654,21 @@ private struct QuotaCardView: View {
                         .foregroundStyle(.secondary)
                 }
             }
-            if let error = store.quotaProviderErrors[tool] {
+            if store.isLoadingQuota(tool: tool) || (inPopover && store.isLoadingQuota()) {
+                ProgressView(UIString.contentRefreshing.text(uiLanguage))
+                    .controlSize(.small)
+                    .shioriFont(.caption)
+            } else if let error = store.quotaProviderErrors[tool] ?? (inPopover ? store.quotaError : nil) {
                 Label(snapshot == nil ? UIString.contentQuotaLoadError.text(uiLanguage) : UIString.contentRefreshFailed.text(uiLanguage), systemImage: "exclamationmark.circle")
                     .shioriFont(.caption)
                     .foregroundStyle(.orange)
-                    .help(error)
+                Text(error).shioriFont(.caption).textSelection(.enabled)
+                Button(UIString.retry.text(uiLanguage)) {
+                    Task { await store.loadQuota(tool: store.quotaProviderErrors[tool] == nil ? nil : tool) }
+                }
+                .keyboardShortcut(inPopover ? KeyboardShortcut("r", modifiers: .command) : nil)
+            } else if snapshot == nil {
+                Text(UIString.quotaUnknown.text(uiLanguage)).shioriFont(.caption)
             }
             if let snapshot {
                 ForEach(snapshot.rows) { row in quotaRow(row) }
@@ -5630,29 +5680,24 @@ private struct QuotaCardView: View {
     }
 
     private func quotaRow(_ row: QuotaRow) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
+        let now = Date()
+        let reading = QuotaReading(row: row, now: now)
+        return VStack(alignment: .leading, spacing: 4) {
             HStack {
                 if row.window != "-" {
                     Text(windowName(row.window))
                         .shioriFont(.subheadline, weight: .medium)
                 }
-                if let remaining = row.remaining {
-                    Spacer()
-                    Text(String(format: UIString.contentQuotaRowLeft.text(uiLanguage), quotaRemainingPercentText(remaining)))
-                        .shioriFont(.subheadline, weight: .semibold)
-                        .monospacedDigit()
-                } else {
-                    Text(row.note == "disabled" ? UIString.contentIneligible.text(uiLanguage) : UIString.contentNoQuota.text(uiLanguage))
-                        .shioriFont(.caption)
-                        .foregroundStyle(.secondary)
-                }
+                Spacer()
+                reading.label(uiLanguage)
+                    .shioriFont(.subheadline, weight: .semibold)
+                    .monospacedDigit()
             }
-            if let remaining = row.remaining {
-                ProgressView(value: min(max(remaining, 0), 100), total: 100)
-                    .tint(quotaColor(remaining))
+            if let remaining = reading.remaining {
+                ProgressView(value: remaining, total: 100)
+                    .tint(reading.tint)
                     .accessibilityLabel(UIString.contentRemainingQuota.text(uiLanguage))
             }
-            let now = Date()
             let resetDate = row.reset.flatMap(parseISO8601Date)
             let timeLeft = quotaTimeLeftPercent(for: row, now: now)
             if row.reset != nil || timeLeft != nil {
@@ -5709,12 +5754,6 @@ private struct QuotaCardView: View {
         if note.hasPrefix("bot read ") { return String(format: UIString.tailBotChecked.text(uiLanguage), String(note.dropFirst("bot read ".count))) }
         if note.hasPrefix("stale, bot read ") { return String(format: UIString.tailStaleBotChecked.text(uiLanguage), String(note.dropFirst("stale, bot read ".count))) }
         return note
-    }
-
-    private func quotaColor(_ remaining: Double) -> Color {
-        if remaining <= 15 { return .red }
-        if remaining <= 35 { return .orange }
-        return .accentColor
     }
 
     private func formatDate(_ date: Date) -> String {

@@ -649,7 +649,7 @@ public enum UIString: String, CaseIterable, Sendable {
     case contentNotHeld
     case contentCoreStatusHelp
     case contentCoreStatusError
-    case contentLessThan
+    case quotaLow, quotaExhausted, quotaStale, quotaUnknown, quotaPaused
     case contentSelectedModel
     case contentQuotaHelp
     case contentRefreshing
@@ -936,7 +936,11 @@ public enum UIString: String, CaseIterable, Sendable {
             case .contentNotHeld: "未保持"
             case .contentCoreStatusHelp: "GUIとCLIで表示されるセッションが異なる場合は、shiori statusを実行し、その状態ディレクトリを上記と比較する。"
             case .contentCoreStatusError: "Coreの状態を取得できない"
-            case .contentLessThan: "0.1%未満"
+            case .quotaLow: "残りわずか"
+            case .quotaExhausted: "残量なし"
+            case .quotaStale: "情報が古い"
+            case .quotaUnknown: "残量不明"
+            case .quotaPaused: "選択中のモデルの利用枠を使い切ったため、送信とキュー処理を一時停止中。"
             case .contentSelectedModel: "選択中のモデル"
             case .contentQuotaHelp: "詳細を表示してクォータを更新"
             case .contentRefreshing: "更新中…"
@@ -1017,7 +1021,7 @@ public enum UIString: String, CaseIterable, Sendable {
             case .contentCoreThreads: "このマシン %lld / 他のマシン %lld / アーカイブ済み %lld"
             case .contentCoreLog: "Coreログ（直近%lld行）"
             case .contentQuotaExhausted: "%@のクォータを使い切ったため実行できない。"
-            case .contentQuotaRemains: "残り%@（%@のクォータ）。"
+            case .contentQuotaRemains: "残りわずか · 残り%@（%@のクォータ）。"
             case .contentQuotaLeft: "残り%@"
             case .contentQuotaUpdated: "更新日時: %@"
             case .contentQuotaRowLeft: "残り%@"
@@ -1726,7 +1730,11 @@ public enum UIString: String, CaseIterable, Sendable {
             case .contentNotHeld: "Not held"
             case .contentCoreStatusHelp: "If the GUI and CLI show different sessions, run shiori status and compare its state directory with the one above."
             case .contentCoreStatusError: "Unable to get core status"
-            case .contentLessThan: "less than 0.1%"
+            case .quotaLow: "Low"
+            case .quotaExhausted: "Exhausted"
+            case .quotaStale: "Stale"
+            case .quotaUnknown: "Quota unknown"
+            case .quotaPaused: "Quota exhausted for the selected model. Sending and queue processing are paused."
             case .contentSelectedModel: "the selected model"
             case .contentQuotaHelp: "Show details and refresh the quota"
             case .contentRefreshing: "Refreshing…"
@@ -1807,7 +1815,7 @@ public enum UIString: String, CaseIterable, Sendable {
             case .contentCoreThreads: "This machine %lld / Other machines %lld / Archived %lld"
             case .contentCoreLog: "Core log (last %lld lines)"
             case .contentQuotaExhausted: "The quota for %@ is exhausted. You can’t run it."
-            case .contentQuotaRemains: "%@ of the quota for %@ remains."
+            case .contentQuotaRemains: "Low · %@ of the quota for %@ remains."
             case .contentQuotaLeft: "%@ left"
             case .contentQuotaUpdated: "Updated %@"
             case .contentQuotaRowLeft: "%@ left"

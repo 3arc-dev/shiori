@@ -3354,6 +3354,17 @@ final class ShioriTests: XCTestCase {
         XCTAssertEqual(sidebarProjectPinButtonIcon(isPinned: true, isHovered: true), "pin.slash")
     }
 
+    func testQuotaUrgencyAndFractionalPercent() {
+        for amount in [35.0, 15, 10.01] {
+            XCTAssertEqual(QuotaReading(amount), .normal(amount))
+        }
+        XCTAssertEqual(QuotaReading(10), .low(10))
+        XCTAssertEqual(QuotaReading(0.01), .low(0.01))
+        XCTAssertEqual(QuotaReading(0), .exhausted)
+        XCTAssertEqual(quotaRemainingPercentText(0.01), "<1%")
+        XCTAssertEqual(quotaRemainingPercentText(0.99), "<1%")
+    }
+
     @MainActor
     func testLowQuotaUsesSelectedModelsActiveWindows() throws {
         let suite = "shiori.tests.lowQuota.\(UUID().uuidString)"
@@ -3371,6 +3382,15 @@ final class ShioriTests: XCTestCase {
          {"tool":"opencode","window":"weekly","remaining":0.01}]
         """.utf8))
         store.recordQuota(rows, fetchedAt: now)
+
+        XCTAssertEqual(QuotaReading(row: rows[1], now: now), .stale)
+        XCTAssertEqual(QuotaReading(row: rows[5], now: now), .stale)
+        store.draftProvider = .agy
+        store.draftModel = "claude-sonnet"
+        store.hiddenQuotaTools = ["agy"]
+        XCTAssertNil(store.editorQuotaTool)
+        XCTAssertEqual(store.editorQuotaReading, .exhausted)
+        XCTAssertEqual(store.editorLowQuota, 0)
 
         XCTAssertEqual(store.remainingQuota(for: .agy, model: "gemini-4-neon", now: now), 10)
         XCTAssertEqual(store.remainingQuota(for: .codex, model: nil, now: now), 10.01)

@@ -575,6 +575,30 @@ final class SharedTransportTests: XCTestCase {
     }
 
     @MainActor
+    func testHiddenExhaustedQuotaKeepsDraftAndQueue() throws {
+        let store = AppStore(defaults: UserDefaults(suiteName: UUID().uuidString)!,
+                             api: APIClient(transport: ExternalDraftTransport()))
+        defer { store.shutdown() }
+        var thread = ThreadItem(id: "t", title: "Example", provider: .codex, cwd: "/tmp",
+                                createdAt: "", updatedAt: "", status: .idle)
+        thread.queuedMessages = [QueuedMessage(id: "q", prompt: "Next")]
+        store.selectedThread = thread
+        store.selectedThreadId = thread.id
+        store.draftPrompt = "Draft"
+        store.hiddenQuotaTools = ["codex"]
+        let rows = try JSONDecoder().decode([QuotaRow].self, from: Data(
+            #"[{"tool":"codex","window":"5h","remaining":0}]"#.utf8))
+        store.recordQuota(rows)
+        XCTAssertNil(store.editorQuotaTool)
+        XCTAssertEqual(store.editorLowQuota, 0)
+        XCTAssertFalse(store.sendCurrentDraft())
+        store.sendNextQueued()
+        XCTAssertFalse(store.isSending)
+        XCTAssertEqual(store.draftPrompt, "Draft")
+        XCTAssertEqual(store.selectedThread?.queuedMessages, thread.queuedMessages)
+    }
+
+    @MainActor
     func testQueuedEditSurvivesReselectionWhileRunning() async throws {
         let transport = ExternalDraftTransport()
         await transport.sendExternally()

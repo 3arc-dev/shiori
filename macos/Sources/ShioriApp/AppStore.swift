@@ -158,6 +158,33 @@ func threadCompletionNotificationContent(for thread: ThreadItem) -> ThreadNotifi
     )
 }
 
+enum QuotaReading: Equatable {
+    case normal(Double), low(Double), exhausted, stale, disabled, unknown
+
+    init(_ amount: Double) {
+        guard (0...100).contains(amount) else { self = .unknown; return }
+        self = amount == 0 ? .exhausted : amount <= 10 ? .low(amount) : .normal(amount)
+    }
+
+    init(row: QuotaRow, now: Date) {
+        if row.note == "disabled" { self = .disabled; return }
+        if row.note?.hasPrefix("stale,") == true { self = .stale; return }
+        if let reset = row.reset {
+            guard let date = parseISO8601Date(reset) else { self = .unknown; return }
+            guard date > now else { self = .stale; return }
+        }
+        self = row.remaining.map(QuotaReading.init) ?? .unknown
+    }
+
+    var remaining: Double? {
+        switch self {
+        case .normal(let amount), .low(let amount): amount
+        case .exhausted: 0
+        default: nil
+        }
+    }
+}
+
 struct QuotaSnapshot: Codable {
     let rows: [QuotaRow]
     let fetchedAt: Date
@@ -1761,16 +1788,24 @@ final class AppStore {
     }
 
     func lowQuota(for provider: ProviderKind, model: String?, now: Date = .now) -> Double? {
-        guard let remaining = remainingQuota(for: provider, model: model, now: now), remaining <= 10 else { return nil }
-        return remaining
+        switch quotaReading(for: provider, model: model, now: now) {
+        case .low(let amount): amount
+        case .exhausted: 0
+        default: nil
+        }
     }
 
-    var editorRemainingQuota: Double? {
-        remainingQuota(for: activeEditorProvider, model: editorQuotaModel)
+    var editorQuotaReading: QuotaReading {
+        quotaReading(for: activeEditorProvider, model: editorQuotaModel, now: .now)
     }
 
     func remainingQuota(for provider: ProviderKind, model: String?, now: Date = .now) -> Double? {
-        guard let tool = quotaTool(for: provider, model: model) else { return nil }
+        quotaReading(for: provider, model: model, now: now).remaining
+    }
+
+    private func quotaReading(for provider: ProviderKind, model: String?, now: Date) -> QuotaReading {
+        guard let tool = quotaTool(for: provider, model: model),
+              let snapshot = quotaSnapshots[tool] else { return .unknown }
         let modelID = model?.lowercased() ?? ""
         var windowPrefix = ""
         if provider == .agy {
@@ -1779,18 +1814,14 @@ final class AppStore {
             } else if modelID.hasPrefix("claude-") || modelID.hasPrefix("gpt-") {
                 windowPrefix = "3p-"
             } else {
-                return nil
+                return .unknown
             }
         }
-        return quotaSnapshots[tool]?.rows.compactMap { row -> Double? in
-            guard (windowPrefix.isEmpty || row.window.hasPrefix(windowPrefix)),
-                  row.note != "disabled", row.note?.hasPrefix("stale,") != true,
-                  let remaining = row.remaining, (0...100).contains(remaining) else { return nil }
-            if let reset = row.reset {
-                guard let date = parseISO8601Date(reset), date > now else { return nil }
-            }
-            return remaining
-        }.min()
+        let readings = snapshot.rows.filter { windowPrefix.isEmpty || $0.window.hasPrefix(windowPrefix) }
+            .map { QuotaReading(row: $0, now: now) }
+        if let minimum = readings.compactMap(\.remaining).min() { return QuotaReading(minimum) }
+        if readings.contains(.stale) { return .stale }
+        return readings.first ?? .unknown
     }
 
     static func orderedQuotaRows(tool: String, rows: [QuotaRow]) -> [QuotaRow] {
