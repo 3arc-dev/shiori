@@ -7,6 +7,39 @@ import XCTest
 
 final class ShioriTests: XCTestCase {
     @MainActor
+    func testSidebarStatusAndUnreadKeepTitleInPlace() throws {
+        let suite = "SidebarRow.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        var item = ThreadItem(id: "s", title: "Example session", provider: .codex, cwd: "/tmp",
+                              createdAt: "", updatedAt: "", status: .idle, lastTurnStatus: "completed")
+        for size in [13, 20] {
+            defaults.set(Double(size), forKey: "fontSize")
+            var reference: Int?
+            for status in [ThreadStatus.idle, .running, .waitingPermission, .needsPermission, .draft, .stopped, .error] {
+                item.status = status
+                for unread in [true, false] {
+                    let row = SidebarSessionLabel(
+                        thread: item, selected: false, unread: unread, isChild: true, childCount: 0,
+                        hidden: [], isUnread: { _ in false }, time: "4m", language: .english
+                    )
+                    .frame(width: 138)
+                    .environment(\.colorScheme, .light)
+                    .defaultAppStorage(defaults)
+                    let bitmap = NSBitmapImageRep(cgImage: try XCTUnwrap(ImageRenderer(content: row).cgImage))
+                    XCTAssertEqual(bitmap.pixelsHigh, size == 13 ? 18 : 28)
+                    // Skip the unread and symbol slots and locate the first ink of the title.
+                    let start = try XCTUnwrap(((size == 13 ? 34 : 44)..<60).first { x in
+                        (0..<bitmap.pixelsHigh).contains { (bitmap.colorAt(x: x, y: $0)?.alphaComponent ?? 0) > 0.5 }
+                    })
+                    if let reference { XCTAssertEqual(start, reference, accuracy: 1) }
+                    reference = start
+                }
+            }
+        }
+    }
+
+    @MainActor
     func testProviderAndQuotaSelectionsPersistIndependently() throws {
         let suite = "ProviderPreferences.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
@@ -2066,6 +2099,7 @@ final class ShioriTests: XCTestCase {
         XCTAssertEqual(sidebarSessionRowLeadingPadding, 16)
     }
 
+    @MainActor
     func testSidebarWaitingPermissionCountAndGroupLookup() {
         let waiting = ThreadItem(
             id: "w1",
@@ -2100,6 +2134,18 @@ final class ShioriTests: XCTestCase {
         var ended = idle
         ended.status = .needsPermission
         XCTAssertEqual(sidebarWaitingPermissionCount(in: [waiting, ended]), 1)
+
+        var remote = waiting
+        remote.readOnly = true
+        var runs = [idle, waiting2]
+        for index in runs.indices {
+            runs[index].id = "run-\(index)"
+            runs[index].status = .running
+        }
+        let badges = HiddenSessionBadges(threads: runs + [remote, ended], isUnread: { $0.id == remote.id }, language: .english)
+        XCTAssertEqual([badges.running, badges.waiting, badges.ended, badges.unread], [2, 1, 1, 1])
+        let expanded = HiddenSessionBadges(threads: [], isUnread: { _ in true }, language: .english)
+        XCTAssertEqual([expanded.running, expanded.waiting, expanded.ended, expanded.unread], [0, 0, 0, 0])
 
         var newer = idle
         newer.id = "newer"
@@ -2195,6 +2241,9 @@ final class ShioriTests: XCTestCase {
         XCTAssertTrue(tracker.ingestList([thread(.waitingPermission)]).isEmpty)
         XCTAssertNil(tracker.ingestThread(thread(.running)))
         XCTAssertEqual(tracker.ingestList([thread(.waitingPermission)]).count, 1)
+        XCTAssertNil(tracker.ingestThread(thread(.running)))
+        XCTAssertEqual(tracker.ingestThread(thread(.needsPermission))?.status, .needsPermission)
+        XCTAssertTrue(tracker.ingestList([thread(.needsPermission)]).isEmpty)
     }
 
     func testThreadCompletionNotificationContentFormatsIdleAndError() {
@@ -2404,6 +2453,38 @@ final class ShioriTests: XCTestCase {
         XCTAssertEqual(status, .needsPermission)
         XCTAssertEqual(status.label, UIString.statusNeedsPermission.text(UILanguage.stored()))
         XCTAssertFalse(status.isActive)
+        XCTAssertEqual(SessionStatus.run(status).symbol, "hand.raised.slash.fill")
+    }
+
+    func testSessionStatusPrecedenceAndCompletion() {
+        var session = ThreadItem(id: "s", title: "Example", provider: .codex, cwd: "/tmp",
+                                 createdAt: "", updatedAt: "", status: .idle)
+        let cases: [(ThreadStatus, String)] = [
+            (.draft, "pencil"), (.running, "arrow.triangle.2.circlepath"), (.idle, "circle"),
+            (.waitingPermission, "hand.raised.fill"), (.needsPermission, "hand.raised.slash.fill"),
+            (.error, "exclamationmark.circle.fill"), (.stopped, "stop.circle"),
+        ]
+        for (status, symbol) in cases {
+            session.status = status
+            XCTAssertEqual(session.displayStatus.symbol, symbol)
+            XCTAssertNotNil(NSImage(systemSymbolName: symbol, accessibilityDescription: nil))
+        }
+        session.status = .idle
+        session.lastTurnStatus = "completed"
+        XCTAssertEqual(session.displayStatus.symbol, "checkmark")
+        XCTAssertEqual(session.displayStatus.label(.japanese), "完了")
+        session.turns = [TurnItem(id: "1", prompt: "", sentAt: "", events: [], status: "stopped")]
+        XCTAssertEqual(session.displayStatus, .run(.idle))
+        session.turns[0].status = "completed"
+        XCTAssertEqual(session.displayStatus, .completed)
+        session.status = .stopped
+        XCTAssertEqual(session.displayStatus, .run(.stopped))
+        session.crashRecovery = CrashRecoveryInfo(originTurnId: "1", interruptedTurnId: "1",
+            status: "manual_required", attempts: 1, maxAttempts: 1, updatedAt: "")
+        XCTAssertEqual(session.displayStatus, .manualRecovery)
+        session.crashRecovery?.reason = "approval_outcome_unknown"
+        XCTAssertEqual(session.displayStatus, .outcomeUnknown)
+        XCTAssertFalse(session.needsManualCrashResume)
     }
 
     func testThreadItemDecodesQueuedMessagesAndCount() throws {
@@ -3065,6 +3146,26 @@ final class ShioriTests: XCTestCase {
         XCTAssertEqual(extracted[0].requestId, "req-open")
         XCTAssertEqual(extracted[0].projectName, "shiori")
         XCTAssertEqual(extracted[0].commandCandidates, ["pwd", "git status"])
+
+        var mixed = threadA
+        mixed.turns[0].events += [
+            AgentEventItem(type: "permission", requestId: "model", autoApprovedReason: " MODEL "),
+            AgentEventItem(type: "permission", requestId: "rule", autoApproved: true, autoApprovedReason: "allowed_list"),
+            AgentEventItem(type: "permission", requestId: "second", options: options),
+        ]
+        XCTAssertEqual(sidebarWaitingPermissionCount(in: [mixed]), 1)
+        XCTAssertEqual(extractPendingPermissionRequests(from: mixed).map(\.requestId), ["req-open", "second"])
+        mixed.turns[0].events[2].decision = "allow_once"
+        XCTAssertEqual(extractPendingPermissionRequests(from: mixed).map(\.requestId), ["second"])
+        mixed.readOnly = true
+        XCTAssertTrue(extractPendingPermissionRequests(from: mixed).isEmpty)
+        mixed.readOnly = false
+        mixed.archivedAt = "2026-12-02T01:00:00Z"
+        XCTAssertTrue(extractPendingPermissionRequests(from: mixed).isEmpty)
+        mixed.archivedAt = nil
+        mixed.turns[0].events.removeLast()
+        XCTAssertTrue(mixed.turns[0].events.compactMap(\.unansweredPermissionID).isEmpty)
+        XCTAssertTrue(extractPendingPermissionRequests(from: mixed).isEmpty)
 
         let secondPopup = PendingPermissionRequest(
             threadId: "th-b", threadTitle: "Thread B", projectName: "shiori",

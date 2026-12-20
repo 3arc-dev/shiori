@@ -81,13 +81,7 @@ enum PermissionApprovalState: Equatable, Sendable {
             return .unavailable(loadFailure)
         }
         let items = turn.events.compactMap { event -> PermissionApprovalItem? in
-            guard event.type == "permission",
-                  event.decision == nil,
-                  event.autoApproved != true,
-                  // A model-reason request is a decided audit, never a pending
-                  // answer. Exclude it even when the flag itself is malformed.
-                  (event.autoApprovedReason ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased() != "model",
-                  let requestID = event.requestId, !requestID.isEmpty else {
+            guard let requestID = event.unansweredPermissionID else {
                 return nil
             }
             let title = event.permissionMessage ?? UIString.sharedPermissionRequest.text(language)

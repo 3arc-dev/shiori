@@ -445,7 +445,7 @@ public enum UIString: String, CaseIterable, Sendable {
     case effortMax
     case statusDraft
     case statusRunning
-    case statusIdle
+    case statusIdle, statusCompleted, statusOutcomeUnknown
     case statusStopped
     case statusAwaiting
     case statusNeedsPermission
@@ -1333,6 +1333,8 @@ public enum UIString: String, CaseIterable, Sendable {
             case .statusDraft: "下書き"
             case .statusRunning: "実行中"
             case .statusIdle: "待機中"
+            case .statusCompleted: "完了"
+            case .statusOutcomeUnknown: "承認結果の確認が必要"
             case .statusStopped: "停止"
             case .statusAwaiting: "承認待ち"
             case .statusNeedsPermission: "承認されずに停止"
@@ -2119,6 +2121,8 @@ public enum UIString: String, CaseIterable, Sendable {
             case .statusDraft: "Draft"
             case .statusRunning: "Running"
             case .statusIdle: "Idle"
+            case .statusCompleted: "Completed"
+            case .statusOutcomeUnknown: "Review approval outcome"
             case .statusStopped: "Stopped"
             case .statusAwaiting: "Awaiting Approval"
             case .statusNeedsPermission: "Stopped without approval"

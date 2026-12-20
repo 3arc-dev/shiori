@@ -111,9 +111,9 @@ struct InboxView: View {
                             }
                             HStack(spacing: 6) {
                                 Label {
-                                    Text(thread.status.label)
+                                    Text(thread.displayStatus.label(store.language, error: thread.resolvedErrorKind))
                                 } icon: {
-                                    statusIcon(for: thread.status)
+                                    statusIcon(for: thread.displayStatus)
                                         .accessibilityHidden(true)
                                 }
                                 .fontWeight(.medium)
@@ -131,29 +131,17 @@ struct InboxView: View {
         }
     }
 
-    @ViewBuilder private func statusIcon(for status: ThreadStatus) -> some View {
-        switch status {
-        case .running:
-            if store.connection == .online && !reduceMotion {
-                ProgressView()
-                    .progressViewStyle(.circular)
-                    .controlSize(.mini)
-                    .tint(.blue)
-            } else {
-                Image(systemName: "arrow.triangle.2.circlepath").foregroundStyle(.blue)
+    @ViewBuilder private func statusIcon(for status: SessionStatus) -> some View {
+        if status == .run(.running), store.connection == .online, !reduceMotion {
+            ProgressView().progressViewStyle(.circular).controlSize(.mini).tint(.blue)
+        } else {
+            let color: Color = switch status {
+            case .run(.running): .blue
+            case .run(.error): .red
+            case .run(.waitingPermission), .run(.needsPermission), .manualRecovery, .outcomeUnknown: .orange
+            default: .secondary
             }
-        case .waitingPermission:
-            Image(systemName: "hand.raised.fill").foregroundStyle(.orange)
-        case .needsPermission:
-            Image(systemName: "hand.raised.slash.fill").foregroundStyle(.orange)
-        case .error:
-            Image(systemName: "exclamationmark.circle.fill").foregroundStyle(.red)
-        case .draft:
-            Image(systemName: "pencil").foregroundStyle(.secondary)
-        case .idle:
-            Image(systemName: "circle").foregroundStyle(.secondary)
-        case .stopped:
-            Image(systemName: "stop.circle").foregroundStyle(.secondary)
+            Image(systemName: status.symbol).foregroundStyle(color)
         }
     }
 

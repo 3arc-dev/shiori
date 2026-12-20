@@ -6,6 +6,10 @@ Use the **Back** and **Forward** arrows in the toolbar to move through sessions 
 
 When you switch sessions, the sidebar opens the destination project or archive and scrolls the selected row into view. If the sidebar search hides that session, Shiori clears the search.
 
+A raised hand means a session is waiting for approval. A crossed-out hand means the run ended without approval. Send another instruction to continue where you have write access. A checkmark means the last turn completed. The unread dot is independent and can stay visible during the next run.
+
+Collapsed projects and sessions show counts for hidden sessions. Two pending requests in one session count as one hand. A lock marks a read-only session. If an approval outcome is unknown after a crash, check what happened before resuming.
+
 ## Color themes
 
 Open **Settings → Display → Color themes**. Shiori follows macOS by default, using Dayfox in light mode and Nightfox in dark mode. Choose the Light or Dark slot to change its theme, or choose Fixed to use one theme all day. The main window uses your colors across the sidebar, toolbar, status indicators, conversation, composer and code previews. Settings and dialogs keep the system appearance.

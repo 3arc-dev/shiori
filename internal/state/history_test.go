@@ -120,6 +120,24 @@ func requireMissing(t *testing.T, s *Store, id string) {
 	}
 }
 
+func TestArchiveExpiredAtRetentionBoundary(t *testing.T) {
+	archived := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	thread := domain.Thread{ArchivedAt: domain.StringJSON(archived.Format(time.RFC3339))}
+	deadline := archived.Add(30 * 24 * time.Hour)
+	for _, tc := range []struct {
+		offset  time.Duration
+		expired bool
+	}{
+		{-time.Millisecond, false},
+		{0, true},
+		{time.Millisecond, true},
+	} {
+		if got := archiveExpired(thread, deadline.Add(tc.offset), 30); got != tc.expired {
+			t.Errorf("archiveExpired at offset %v = %t, want %t", tc.offset, got, tc.expired)
+		}
+	}
+}
+
 func TestRemoteHistoryReadonlyAndDeletion(t *testing.T) {
 	t.Setenv("SHIORI_ARCHIVE_RETENTION_DAYS", "30")
 	a, b := newTestStore(t), newTestStore(t)
