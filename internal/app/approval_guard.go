@@ -37,6 +37,7 @@ type GuardObservation struct {
 // snapshots. Only a single operation with an unambiguous allow-once
 // option can be reviewed. HTTP evidence is specific to shell commands.
 type GuardRequest struct {
+	worktree                                     string // Alternate command directory from Codex, checked at every decision.
 	Kind, Command, Cwd, ProjectID, ThreadCreated string
 	AdditionalDirs                               []string
 	UniqueAllowOnce                              bool
@@ -97,7 +98,7 @@ func assessApprovalGuard(r GuardRequest) (GuardDecision, *approvalPush) {
 }
 
 func assessHTTPGuard(r GuardRequest) GuardDecision {
-	if r.Kind != "shell" {
+	if r.Kind != "shell" || r.worktree != "" {
 		return GuardManual
 	}
 	operation, ok := PublicGuardCommand(r.Command)

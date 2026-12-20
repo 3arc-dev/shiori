@@ -107,6 +107,7 @@ func (o *approvalOwner) begin(ctx context.Context, id, reference string, event d
 	o.pending[id] = p
 	var reserveErr error
 	r := o.request(str(event["command"]), unique)
+	r.worktree = str(event["commandCwd"])
 	if op := reviewToolOperation(event); op != "" {
 		r.Kind, _, _ = strings.Cut(op, " ")
 		r.Command = op

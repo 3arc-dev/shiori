@@ -186,13 +186,17 @@ func (s approvalShell) excluded(patterns []string, cwd string, dirs []string) bo
 }
 
 func (o *approvalOwner) staticLines(shell approvalShell, rules approvalRules) ([]int, bool) {
+	return o.staticLinesAt(shell, rules, "")
+}
+
+func (o *approvalOwner) staticLinesAt(shell approvalShell, rules approvalRules, worktree string) ([]int, bool) {
 	if o == nil {
 		if _, stop := shell.checks(GuardRequest{Command: shell.raw}, state.JudgeSettings{Exclusions: rules.exclusions}); stop.Reason != "" {
 			return nil, false
 		}
 		return rules.match(shell.operations())
 	}
-	lines, push, ok := o.staticCandidate(shell)
+	lines, push, ok := o.staticCandidate(shell, worktree)
 	if !ok || push == nil || !push.needsPR {
 		return lines, ok
 	}
@@ -200,11 +204,11 @@ func (o *approvalOwner) staticLines(shell approvalShell, rules approvalRules) ([
 		return nil, false
 	}
 	// Rules, project or HEAD may have changed during the GitHub read.
-	lines, current, ok := o.staticCandidate(shell)
+	lines, current, ok := o.staticCandidate(shell, worktree)
 	return lines, ok && current != nil && *current == *push
 }
 
-func (o *approvalOwner) staticCandidate(shell approvalShell) ([]int, *approvalPush, bool) {
+func (o *approvalOwner) staticCandidate(shell approvalShell, worktree string) ([]int, *approvalPush, bool) {
 	r, _, err := o.engine.current(o.request(shell.raw, true))
 	if err != nil {
 		return nil, nil, false
@@ -218,6 +222,7 @@ func (o *approvalOwner) staticCandidate(shell approvalShell) ([]int, *approvalPu
 	if err != nil {
 		return nil, nil, false
 	}
+	r.worktree = worktree
 	push, stop := shell.checks(r, settings)
 	if stop.Reason != "" {
 		return nil, nil, false

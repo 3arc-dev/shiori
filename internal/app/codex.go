@@ -779,6 +779,73 @@ func codexApprovalOptions(allowName string) []any {
 	return []any{map[string]any{"optionId": "accept", "name": allowName, "kind": "allow_once"}, map[string]any{"optionId": "decline", "name": "Deny", "kind": "reject_once"}}
 }
 
+// Codex can offer a persistent policy amendment alongside accept-once.
+// Recognize its wire shape, but never select or apply it.
+func codexApprovalDecisionName(value any) string {
+	if name, ok := value.(string); ok {
+		return name
+	}
+	option := object(value)
+	amendment := object(option["acceptWithExecpolicyAmendment"])
+	words, ok := amendment["execpolicy_amendment"].([]any)
+	if len(option) != 1 || len(amendment) != 1 || !ok || len(words) == 0 {
+		return ""
+	}
+	for _, word := range words {
+		if _, ok := word.(string); !ok {
+			return ""
+		}
+	}
+	return "acceptWithExecpolicyAmendment"
+}
+
+const (
+	codexMetadataReason    = "The Codex approval request contains unsupported metadata."
+	codexEnvironmentReason = "The command targets an unverified Codex environment."
+	codexDirectoryReason   = "The command directory is outside the session's approved worktrees."
+	codexReplacementReason = "Codex replaced a command while its approval was under review."
+)
+
+func codexApprovalScope(params map[string]any, runCwd string) (worktree, reason string) {
+	if env := params["environmentId"]; env != nil && env != "local" {
+		return "", codexEnvironmentReason
+	}
+	for key, value := range params {
+		switch key {
+		case "threadId", "turnId", "itemId", "command", "cwd", "kind", "availableDecisions", "reason", "commandActions", "approvalId", "proposedExecpolicyAmendment", "environmentId":
+		case "startedAtMs":
+			// JSON-RPC numbers arrive through json.Unmarshal as float64.
+			if ms, ok := value.(float64); !ok || ms < 0 || ms != float64(int64(ms)) {
+				return "", codexMetadataReason
+			}
+		default:
+			if value != nil {
+				return "", codexMetadataReason
+			}
+		}
+	}
+	raw, supplied := params["cwd"]
+	if !supplied {
+		return "", ""
+	}
+	cwd, ok := raw.(string)
+	if !ok || !filepath.IsAbs(cwd) || !filepath.IsAbs(runCwd) {
+		return "", codexDirectoryReason
+	}
+	actual, e1 := filepath.EvalSymlinks(cwd)
+	expected, e2 := filepath.EvalSymlinks(runCwd)
+	if e1 != nil || e2 != nil {
+		return "", codexDirectoryReason
+	}
+	if actual == expected {
+		return "", ""
+	}
+	if !state.IsLinkedWorktree(expected, actual) {
+		return "", codexDirectoryReason
+	}
+	return cwd, ""
+}
+
 func (t *codexTurn) commandPermission(m acpMessage) error {
 	params := m.Params
 	kind := params["kind"]
@@ -792,8 +859,8 @@ func (t *codexTurn) commandPermission(m acpMessage) error {
 		}
 		counts := map[string]int{}
 		for _, value := range decisions {
-			name, valid := value.(string)
-			if !valid || (name != "accept" && name != "decline" && name != "cancel" && name != "acceptForSession" && name != "acceptWithExecpolicyAmendment") {
+			name := codexApprovalDecisionName(value)
+			if name != "accept" && name != "decline" && name != "cancel" && name != "acceptForSession" && name != "acceptWithExecpolicyAmendment" {
 				return t.write(map[string]any{"id": m.ID, "error": map[string]any{"code": -32601, "message": "Request is not supported by shiori"}})
 			}
 			counts[name]++
@@ -812,28 +879,9 @@ func (t *codexTurn) commandPermission(m acpMessage) error {
 		params["additionalPermissions"] != nil || command == "" || itemID == "" {
 		return t.respondPermission(m.ID, m.Method, deny)
 	}
-	unsupported := false
-	for key, value := range params {
-		switch key {
-		case "threadId", "turnId", "itemId", "command", "cwd", "kind", "availableDecisions", "reason", "commandActions", "approvalId", "proposedExecpolicyAmendment":
-		default:
-			if value != nil {
-				unsupported = true
-			}
-		}
-	}
-	if raw, supplied := params["cwd"]; supplied {
-		cwd, ok := raw.(string)
-		runCwd := t.started.Run.Cwd
-		if !ok || !filepath.IsAbs(cwd) || !filepath.IsAbs(runCwd) {
-			unsupported = true
-		} else {
-			actual, e1 := filepath.EvalSymlinks(cwd)
-			expected, e2 := filepath.EvalSymlinks(runCwd)
-			if e1 != nil || e2 != nil || actual != expected {
-				unsupported = true
-			}
-		}
+	worktree, manualReason := codexApprovalScope(params, t.started.Run.Cwd)
+	if worktree != "" && t.owner == nil {
+		manualReason = codexDirectoryReason
 	}
 	supersededJudging := false
 	for id, pending := range t.pending {
@@ -857,8 +905,8 @@ func (t *codexTurn) commandPermission(m acpMessage) error {
 		markSecret(event)
 		return t.queuePermissionWithOptions(m, "", event, deny, false, false)
 	}
-	if !unsupported && !supersededJudging {
-		if lines, ok := t.owner.staticLines(shell, t.approvals); ok {
+	if manualReason == "" && !supersededJudging {
+		if lines, ok := t.owner.staticLinesAt(shell, t.approvals, worktree); ok {
 			title := display
 			if title == "" {
 				title = "Shell command"
@@ -879,7 +927,15 @@ func (t *codexTurn) commandPermission(m acpMessage) error {
 	if candidates := shell.candidates(); len(candidates) > 0 {
 		event["commandCandidates"] = candidates
 	}
-	return t.queuePermissionWithOptions(m, "", event, deny, !supersededJudging, !unsupported)
+	if worktree != "" {
+		event["commandCwd"] = worktree
+	}
+	if manualReason != "" {
+		event["approvalReason"] = manualReason
+	} else if supersededJudging {
+		event["approvalReason"] = codexReplacementReason
+	}
+	return t.queuePermissionWithOptions(m, "", event, deny, !supersededJudging, manualReason == "")
 }
 
 func (t *codexTurn) permission(m acpMessage) error {
