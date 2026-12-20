@@ -244,3 +244,39 @@ struct PaletteSettings: View {
         listFocused = true
     }
 }
+
+struct KeyboardFocusRing: View {
+    @Environment(\.controlActiveState) private var activeState
+    @Environment(\.isEnabled) private var enabled
+    @Environment(\.editorPalette) private var palette
+    let focused: Bool
+    let surface: NSColor
+
+    var body: some View {
+        if focused && enabled && activeState == .key {
+            RoundedRectangle(cornerRadius: 8)
+                .strokeBorder(Color(nsColor: Self.stroke(palette, against: surface)), lineWidth: 2)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
+    }
+
+    static func stroke(_ palette: EditorPalette?, against surface: NSColor) -> NSColor {
+        func luminance(_ color: NSColor) -> CGFloat {
+            let rgb = color.usingColorSpace(.sRGB) ?? .black
+            func linear(_ c: CGFloat) -> CGFloat {
+                c <= 0.04045 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4)
+            }
+            return 0.2126 * linear(rgb.redComponent) + 0.7152 * linear(rgb.greenComponent)
+                + 0.0722 * linear(rgb.blueComponent)
+        }
+        let background = luminance(surface)
+        for color in [palette?[13] ?? .controlAccentColor, palette?[5] ?? .labelColor] {
+            let value = luminance(color)
+            if (max(value, background) + 0.05) / (min(value, background) + 0.05) >= 3 {
+                return color
+            }
+        }
+        return background > 0.18 ? .black : .white
+    }
+}

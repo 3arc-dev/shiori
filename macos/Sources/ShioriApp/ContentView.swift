@@ -408,7 +408,11 @@ struct ContentView: View {
     }
 
     private func showKeyboardPanel(_ panel: KeyboardPanel) {
-        if keyboardPanel == nil { keyboardPanelFocus = NSApp.keyWindow?.firstResponder }
+        if keyboardPanel == nil {
+            keyboardPanelFocus = (NSApp.keyWindow?.firstResponder as? NSTextView).flatMap {
+                $0.isFieldEditor ? $0.delegate as? NSView : nil
+            } ?? NSApp.keyWindow?.firstResponder
+        }
         keyboardPanel = panel
     }
 
@@ -567,6 +571,9 @@ struct ContentView: View {
             .padding(.horizontal, 10)
             .padding(.vertical, 8)
             .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 8))
+            .overlay {
+                KeyboardFocusRing(focused: isSearchFocused, surface: palette?[1] ?? .windowBackgroundColor)
+            }
             .padding(.horizontal, 12)
             .padding(.top, 6)
             .padding(.bottom, 8)
@@ -608,6 +615,9 @@ struct ContentView: View {
                 .focusable()
                 .focusEffectDisabled()
                 .focused($isSidebarSessionListFocused)
+                .overlay {
+                    KeyboardFocusRing(focused: isSidebarSessionListFocused, surface: palette?[1] ?? .windowBackgroundColor)
+                }
                 // Wait for the destination section to render its rows before scrolling.
                 .onChange(of: sidebarScrollTarget) { _, id in
                     if let id { proxy.scrollTo(id) }
@@ -2472,6 +2482,7 @@ private struct PromptComposer: View {
     let lowQuota: Double?
     let permissionMode: PermissionMode
 
+    @State private var promptFocused = false
     @State private var promptCursorUTF16: Int = 0
     @State private var pendingPromptCursorUTF16: Int? = nil
     @State private var promptHistory: (threadID: String, index: Int, text: String, draftCursor: Int)?
@@ -2534,6 +2545,7 @@ private struct PromptComposer: View {
                         ),
                         focusTrigger: store.focusPromptTrigger,
                         isEditable: canType,
+                        onFocusChange: { promptFocused = $0 },
                         pendingCursorUTF16: pendingPromptCursorUTF16,
                         onConsumePendingCursor: { pendingPromptCursorUTF16 = nil },
                         onCursorChange: { promptCursorUTF16 = $0 },
@@ -2567,6 +2579,9 @@ private struct PromptComposer: View {
                         onSubmit: { sendPrompt(in: thread) }
                     )
                     .frame(minHeight: 64, idealHeight: 76, maxHeight: 88)
+                    .overlay {
+                        KeyboardFocusRing(focused: promptFocused, surface: palette?[0] ?? .textBackgroundColor)
+                    }
                 }
 
                 HStack(spacing: 8) {

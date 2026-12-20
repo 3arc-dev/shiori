@@ -7,6 +7,57 @@ import XCTest
 
 final class ShioriTests: XCTestCase {
     @MainActor
+    func testFocusRingTracksKeyWindowWithoutMovingSelection() throws {
+        let palette = try XCTUnwrap(EditorPalette(Array(repeating: "ffffff", count: 16).joined(separator: " ")))
+        XCTAssertEqual(KeyboardFocusRing.stroke(palette, against: .white), .black)
+        for target in [-1, 0, 1, 2, 3] {
+            for active in [true, false] {
+                let content = VStack(spacing: 0) {
+                    ForEach(0..<4) { index in
+                        Color.white.frame(width: 120, height: 40)
+                            .overlay {
+                                if index == 1 {
+                                    Color.gray.frame(width: 100, height: 18)
+                                }
+                            }
+                            .overlay { KeyboardFocusRing(focused: index == target, surface: .white) }
+                    }
+                }
+                .environment(\.editorPalette, palette)
+                .environment(\.controlActiveState, active ? .key : .inactive)
+                let image = NSBitmapImageRep(cgImage: try XCTUnwrap(ImageRenderer(content: content).cgImage))
+                XCTAssertEqual(image.pixelsHigh, 160)
+                XCTAssertEqual(image.pixelsWide, 120)
+                for index in 0..<4 {
+                    let y = index * 40 + 20
+                    for x in 0...2 {
+                        let pixel = try XCTUnwrap(image.colorAt(x: x, y: y)?.usingColorSpace(.sRGB))
+                        XCTAssertEqual(pixel.redComponent, active && index == target && x < 2 ? 0 : 1, accuracy: 0.01)
+                    }
+                }
+                let selected = (0..<160).filter { y in
+                    let value = image.colorAt(x: 60, y: y)?.usingColorSpace(.sRGB)?.redComponent ?? 1
+                    return (0.1...0.9).contains(value)
+                }
+                XCTAssertEqual(selected, Array(51..<69))
+            }
+        }
+    }
+
+    @MainActor
+    func testEmptyPromptReportsResponderChanges() {
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 300, height: 120),
+                              styleMask: [.titled], backing: .buffered, defer: false)
+        let editor = PasteTextView(frame: window.contentView!.bounds)
+        window.contentView?.addSubview(editor)
+        var changes: [Bool] = []
+        editor.onFocusChange = { changes.append($0) }
+        XCTAssertTrue(window.makeFirstResponder(editor))
+        XCTAssertTrue(window.makeFirstResponder(nil))
+        XCTAssertEqual(changes, [true, false])
+    }
+
+    @MainActor
     func testSidebarStatusAndUnreadKeepTitleInPlace() throws {
         let suite = "SidebarRow.\(UUID())"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
@@ -1055,6 +1106,8 @@ final class ShioriTests: XCTestCase {
         defer { window.orderOut(nil) }
 
         var query = ""
+        var focused = false
+        var cancelled = false
         var movedDown = 0
         var submitted = 0
         let binding = Binding<String>(get: { query }, set: { query = $0 })
@@ -1063,10 +1116,11 @@ final class ShioriTests: XCTestCase {
                 text: binding,
                 placeholder: "Filter models…",
                 focusTrigger: 1,
+                onFocusChange: { focused = $0 },
                 onMoveDown: { movedDown += 1 },
                 onMoveUp: {},
                 onSubmit: { submitted += 1 },
-                onCancel: {}
+                onCancel: { cancelled = true }
             )
             .frame(width: 240, height: 24)
         )
@@ -1084,12 +1138,17 @@ final class ShioriTests: XCTestCase {
             XCTFail("popover search field did not become firstResponder")
             return
         }
+        XCTAssertTrue(focused)
         editor.insertText("gpt", replacementRange: NSRange(location: 0, length: 0))
         XCTAssertEqual(query, "gpt")
         editor.doCommand(by: #selector(NSResponder.moveDown(_:)))
         editor.doCommand(by: #selector(NSResponder.insertNewline(_:)))
         XCTAssertEqual(movedDown, 1)
         XCTAssertEqual(submitted, 1)
+        editor.doCommand(by: #selector(NSResponder.cancelOperation(_:)))
+        XCTAssertTrue(cancelled)
+        XCTAssertTrue(popWin.makeFirstResponder(nil))
+        XCTAssertFalse(focused)
     }
 
     @MainActor

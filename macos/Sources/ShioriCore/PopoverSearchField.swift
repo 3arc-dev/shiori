@@ -2,6 +2,19 @@ import AppKit
 import SwiftUI
 
 public final class FocusableSearchTextField: NSTextField {
+    var onFocusChange: (Bool) -> Void = { _ in }
+
+    public override func becomeFirstResponder() -> Bool {
+        guard super.becomeFirstResponder() else { return false }
+        onFocusChange(true)
+        return true
+    }
+
+    public override func textDidEndEditing(_ notification: Notification) {
+        super.textDidEndEditing(notification)
+        onFocusChange(false)
+    }
+
     public var shouldAutoFocus = true
 
     public override func viewDidMoveToWindow() {
@@ -30,6 +43,7 @@ public struct PopoverSearchField: NSViewRepresentable {
     @Binding public var text: String
     public let placeholder: String
     public let focusTrigger: Int
+    private let onFocusChange: (Bool) -> Void
     private let tabMovesSelection: Bool
     public let onMoveDown: () -> Void
     public let onMoveUp: () -> Void
@@ -41,6 +55,7 @@ public struct PopoverSearchField: NSViewRepresentable {
         placeholder: String,
         focusTrigger: Int,
         tabMovesSelection: Bool = false,
+        onFocusChange: @escaping (Bool) -> Void = { _ in },
         onMoveDown: @escaping () -> Void,
         onMoveUp: @escaping () -> Void,
         onSubmit: @escaping () -> Void,
@@ -49,6 +64,7 @@ public struct PopoverSearchField: NSViewRepresentable {
         self._text = text
         self.placeholder = placeholder
         self.focusTrigger = focusTrigger
+        self.onFocusChange = onFocusChange
         self.tabMovesSelection = tabMovesSelection
         self.onMoveDown = onMoveDown
         self.onMoveUp = onMoveUp
@@ -62,6 +78,7 @@ public struct PopoverSearchField: NSViewRepresentable {
 
     public func makeNSView(context: Context) -> FocusableSearchTextField {
         let field = FocusableSearchTextField()
+        field.onFocusChange = onFocusChange
         field.placeholderString = placeholder
         field.isEditable = true
         field.isSelectable = true

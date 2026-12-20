@@ -18,6 +18,7 @@ struct PromptEditor: NSViewRepresentable {
     @Binding var text: String
     var focusTrigger: Int
     var isEditable: Bool
+    var onFocusChange: (Bool) -> Void = { _ in }
     var pendingCursorUTF16: Int? = nil
     var onConsumePendingCursor: () -> Void = {}
     var onCursorChange: (Int) -> Void = { _ in }
@@ -47,6 +48,7 @@ struct PromptEditor: NSViewRepresentable {
         editor.markdownFontSize = fontSize
         editor.refreshMarkdownStyle()
         context.coordinator.lastKnownText = text
+        editor.onFocusChange = onFocusChange
         editor.onPaste = { [weak coordinator = context.coordinator] pasteboard in
             coordinator?.paste(pasteboard) ?? false
         }
@@ -202,6 +204,20 @@ struct PromptEditor: NSViewRepresentable {
 }
 
 final class PasteTextView: NSTextView {
+    var onFocusChange: (Bool) -> Void = { _ in }
+
+    override func becomeFirstResponder() -> Bool {
+        guard super.becomeFirstResponder() else { return false }
+        onFocusChange(true)
+        return true
+    }
+
+    override func resignFirstResponder() -> Bool {
+        guard super.resignFirstResponder() else { return false }
+        onFocusChange(false)
+        return true
+    }
+
     private var lastStyledText = ""
     var palette: EditorPalette?
     var markdownFontSize: CGFloat = 13
