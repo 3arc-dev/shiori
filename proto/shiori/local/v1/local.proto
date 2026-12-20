@@ -1,0 +1,512 @@
+syntax = "proto3";
+
+package shiori.local.v1;
+
+option go_package = "github.com/3arc-dev/shiori/internal/gen/shiori/local/v1;localv1";
+
+// Local UI only. Never register these methods on HTTPS.
+service LocalManagementService {
+  // threads.approvalRecovery
+  rpc GetApprovalRecovery(GetApprovalRecoveryRequest) returns (GetApprovalRecoveryResponse);
+  // threads.resolveApprovalOutcome
+  rpc ResolveApprovalOutcome(ResolveApprovalOutcomeRequest) returns (ResolveApprovalOutcomeResponse);
+  // projects.add
+  rpc AddProject(AddProjectRequest) returns (AddProjectResponse);
+  // projects.update
+  rpc UpdateProject(UpdateProjectRequest) returns (UpdateProjectResponse);
+  // projects.remove
+  rpc RemoveProject(RemoveProjectRequest) returns (RemoveProjectResponse);
+  // opencodeGo.key.get
+  rpc GetOpenCodeGoKey(GetOpenCodeGoKeyRequest) returns (GetOpenCodeGoKeyResponse);
+  // opencodeGo.key.set
+  rpc SetOpenCodeGoKey(SetOpenCodeGoKeyRequest) returns (SetOpenCodeGoKeyResponse);
+  // approvalSettings.get
+  rpc GetApprovalSettings(GetApprovalSettingsRequest) returns (GetApprovalSettingsResponse);
+  // approvalSettings.set
+  rpc SetApprovalSettings(SetApprovalSettingsRequest) returns (SetApprovalSettingsResponse);
+  // approvalSettings.addExactCommands
+  rpc AddExactCommands(AddExactCommandsRequest) returns (AddExactCommandsResponse);
+  // autoApproval.history
+  rpc GetApprovalHistory(GetApprovalHistoryRequest) returns (GetApprovalHistoryResponse);
+  // autoApproval.matches
+  rpc MatchApprovalRules(MatchApprovalRulesRequest) returns (MatchApprovalRulesResponse);
+  // autoApproval.test
+  rpc TestAutoApproval(TestAutoApprovalRequest) returns (TestAutoApprovalResponse);
+  // autoApproval.set
+  rpc SetAutoApproval(SetAutoApprovalRequest) returns (SetAutoApprovalResponse);
+  // autoApproval.organize
+  rpc OrganizeApprovalRules(OrganizeApprovalRulesRequest) returns (OrganizeApprovalRulesResponse);
+  // judgeSettings.get
+  rpc GetJudgeSettings(GetJudgeSettingsRequest) returns (GetJudgeSettingsResponse);
+  // judgeSettings.set
+  rpc SetJudgeSettings(SetJudgeSettingsRequest) returns (SetJudgeSettingsResponse);
+  // judgeKey.set
+  rpc SetJudgeKey(SetJudgeKeyRequest) returns (SetJudgeKeyResponse);
+  // judgeKey.clear
+  rpc ClearJudgeKey(ClearJudgeKeyRequest) returns (ClearJudgeKeyResponse);
+  // defaultPermissionModes.get
+  rpc GetDefaultPermissionModes(GetDefaultPermissionModesRequest) returns (GetDefaultPermissionModesResponse);
+  // defaultPermissionModes.set
+  rpc SetDefaultPermissionModes(SetDefaultPermissionModesRequest) returns (SetDefaultPermissionModesResponse);
+
+  // The following methods require the daemon UI socket.
+  // remoteProjects.get
+  rpc GetRemoteProjects(GetRemoteProjectsRequest) returns (GetRemoteProjectsResponse);
+  // remoteProjects.set
+  rpc SetRemoteProjects(SetRemoteProjectsRequest) returns (SetRemoteProjectsResponse);
+  // mobileNotifications.get
+  rpc GetMobileNotifications(GetMobileNotificationsRequest) returns (GetMobileNotificationsResponse);
+  // mobileNotifications.set
+  rpc SetMobileNotifications(SetMobileNotificationsRequest) returns (SetMobileNotificationsResponse);
+  // remote.pair
+  rpc Pair(PairRequest) returns (PairResponse);
+  // remote.enableAndPair
+  rpc EnableAndPair(EnableAndPairRequest) returns (EnableAndPairResponse);
+  // remote.devices
+  rpc ListDevices(ListDevicesRequest) returns (ListDevicesResponse);
+  // remote.revoke
+  rpc RevokeDevice(RevokeDeviceRequest) returns (RevokeDeviceResponse);
+  // Daemon UI only. An inherit flag alone never grants execution.
+  rpc GetExecutionProjects(GetExecutionProjectsRequest) returns (GetExecutionProjectsResponse);
+  rpc SetExecutionProjects(SetExecutionProjectsRequest) returns (SetExecutionProjectsResponse);
+  rpc ListPendingPairings(ListPendingPairingsRequest) returns (ListPendingPairingsResponse);
+  rpc DecidePairing(DecidePairingRequest) returns (DecidePairingResponse);
+  rpc SetDeviceScope(SetDeviceScopeRequest) returns (SetDeviceScopeResponse);
+}
+
+// Flatten collection wrappers to arrays or maps in legacy JSON. A present
+// wrapper with no items represents an explicit empty collection.
+message StringList {
+  repeated string items = 1;
+}
+
+message ApprovalRecoveryRequest {
+  optional string request_id = 1;
+  optional uint64 generation = 2;
+  optional string state = 3;
+}
+
+message GetApprovalRecoveryRequest {
+  optional string id = 1;
+}
+
+message GetApprovalRecoveryResponse {
+  optional string run_id = 1;
+  repeated ApprovalRecoveryRequest requests = 2;
+}
+
+message ResolveApprovalOutcomeRequest {
+  optional string id = 1;
+  optional string run_id = 2;
+  optional string request_id = 3;
+  optional uint64 generation = 4;
+}
+
+message ResolveApprovalOutcomeResponse {
+  optional bool ok = 1;
+}
+
+message AddProjectRequest {
+  optional string id = 1;
+  optional string name = 2;
+  optional string cwd = 3;
+  // Omitted or null preserves existing directories. An empty array clears them.
+  StringList additional_dirs = 4;
+  optional string repo_key = 5;
+  optional string created_at = 6;
+}
+
+message AddProjectResponse {
+  optional string id = 1;
+  optional uint64 draft_generation = 2;
+  optional string turn_id = 3;
+}
+
+message UpdateProjectRequest {
+  optional string id = 1;
+  optional string name = 2;
+  optional string cwd = 3;
+  // Omitted or null preserves existing directories. An empty array clears them.
+  StringList additional_dirs = 4;
+  optional string repo_key = 5;
+  optional string created_at = 6;
+}
+
+message UpdateProjectResponse {
+  optional string id = 1;
+  optional uint64 draft_generation = 2;
+  optional string turn_id = 3;
+}
+
+message RemoveProjectRequest {
+  optional string id = 1;
+  // The legacy handler accepts thread parameters but uses only the ID.
+  optional uint64 draft_generation = 2;
+  optional string turn_id = 3;
+  optional string permission_mode = 4;
+  optional string request_id = 5;
+  optional string option_id = 6;
+  optional string title = 7;
+}
+
+message RemoveProjectResponse {
+  optional string id = 1;
+  optional uint64 draft_generation = 2;
+  optional string turn_id = 3;
+}
+
+message GetOpenCodeGoKeyRequest {}
+
+message GetOpenCodeGoKeyResponse {
+  optional bool configured = 1;
+}
+
+message SetOpenCodeGoKeyRequest {
+  optional string api_key = 1;
+}
+
+message SetOpenCodeGoKeyResponse {
+  optional bool configured = 1;
+}
+
+message McpApprovalRule {
+  optional string server = 1;
+  optional string tool = 2;
+}
+
+message McpApprovalRuleList {
+  repeated McpApprovalRule items = 1;
+}
+
+// On writes, null lists behave like omitted lists. Unified rules require
+// previousPatterns, and both mcp and commands must be supplied even if empty.
+message ApprovalSettings {
+  StringList patterns = 1;
+  StringList previous_patterns = 2;
+  McpApprovalRuleList mcp = 3;
+  StringList commands = 4;
+  // Omission preserves saved commands. An empty list clears them.
+  StringList exact_commands = 5;
+}
+
+message GetApprovalSettingsRequest {}
+
+message GetApprovalSettingsResponse {
+  repeated string patterns = 1;
+  repeated string previous_patterns = 2;
+  repeated McpApprovalRule mcp = 3;
+  repeated string commands = 4;
+  repeated string exact_commands = 5;
+}
+
+message SetApprovalSettingsRequest {
+  ApprovalSettings settings = 1;
+  StringList previous_exact_commands = 2;
+}
+
+message SetApprovalSettingsResponse {}
+
+message AddExactCommandsRequest {
+  repeated string commands = 1;
+}
+
+message AddExactCommandsResponse {}
+
+message ApprovalHistoryEntry {
+  optional string id = 1;
+  optional string title = 2;
+  repeated string operations = 3;
+  optional string source = 4;
+  optional string outcome = 5;
+  repeated int64 rule_lines = 6;
+  optional string reason = 7;
+  optional string summary = 8;
+  optional string model = 9;
+  optional int64 latency_ms = 10;
+  optional string execution = 11;
+  repeated string suggestions = 12;
+}
+
+message GetApprovalHistoryRequest {
+  optional string thread_id = 1;
+}
+
+message GetApprovalHistoryResponse {
+  repeated ApprovalHistoryEntry entries = 1;
+}
+
+message OrganizeApprovalRulesRequest {
+  optional string provider = 1;
+  optional string model = 2;
+  optional string project_id = 3 [json_name = "projectID"];
+  repeated string patterns = 4;
+  repeated string existing = 5;
+}
+
+message OrganizeApprovalRulesResponse {
+  repeated string patterns = 1;
+}
+
+message ApprovalHistoryEntryList {
+  repeated ApprovalHistoryEntry items = 1;
+}
+
+message MatchApprovalRulesRequest {
+  optional string thread_id = 1;
+  repeated string patterns = 2;
+  // Omitted or null loads history. An empty array matches no entries.
+  ApprovalHistoryEntryList entries = 3;
+}
+
+message MatchApprovalRulesResponse {
+  repeated string matched_ids = 1;
+  repeated string denied_ids = 2;
+}
+
+message TestAutoApprovalRequest {
+  ApprovalSettings settings = 1;
+  JudgeSettings judge = 2;
+  optional string project_id = 3 [json_name = "projectID"];
+  optional string command = 4;
+}
+
+message TestAutoApprovalResponse {
+  optional bool allow = 1;
+  optional string summary = 2;
+  optional string reason = 3;
+  optional int64 duration_ms = 4;
+}
+
+message SetAutoApprovalRequest {
+  ApprovalSettings settings = 1;
+  // Required even when the previous list was empty.
+  StringList previous_exact_commands = 2;
+  JudgeSettings judge = 3;
+}
+
+message JudgeCandidate {
+  optional int64 version = 1;
+  optional string id = 2;
+  optional string project_id = 3 [json_name = "projectID"];
+  optional string cwd = 4;
+  optional string operation = 5;
+  optional string command = 6;
+  optional string evidence_id = 7 [json_name = "evidenceID"];
+  repeated string verified_conditions = 8;
+}
+
+message JudgeEvidence {
+  optional int64 version = 1;
+  optional string id = 2;
+  optional bool enabled = 3;
+  optional string provider = 4;
+  optional string provider_version = 5;
+  optional string executable_path = 6;
+  optional string executable_sha256 = 7 [json_name = "executableSHA256"];
+  optional string sandbox = 8;
+  optional string request_kind = 9;
+  optional string operation = 10;
+  optional string config_fingerprint = 11;
+  optional string test_results = 12;
+}
+
+message JudgeProjectOverride {
+  StringList patterns = 1;
+  optional bool enabled = 2;
+  optional string preset = 3;
+  optional string base_url = 4 [json_name = "baseURL"];
+  optional string model = 5;
+  optional string prompt = 6;
+  optional int64 timeout_seconds = 7;
+  optional double min_confidence = 8;
+  // Omission inherits global exclusions. An empty array overrides them.
+  StringList exclusions = 9;
+}
+
+message JudgeProjectOverrides {
+  map<string, JudgeProjectOverride> items = 1;
+}
+
+message JudgeCandidateList {
+  repeated JudgeCandidate items = 1;
+}
+
+message JudgeEvidenceList {
+  repeated JudgeEvidence items = 1;
+}
+
+// Settings writes patch only supplied fields. Reject explicit JSON null
+// for judge objects and their fields (including overrides, candidates and
+// evidence) before decoding, since ProtoJSON treats null as absence.
+message JudgeSettings {
+  optional bool enabled = 1;
+  optional string preset = 2;
+  optional string base_url = 3 [json_name = "baseURL"];
+  optional string model = 4;
+  optional string provider = 5;
+  optional string effort = 6;
+  optional string prompt = 7;
+  optional string consent_provider = 8;
+  optional int64 timeout_seconds = 9;
+  optional double min_confidence = 10;
+  StringList exclusions = 11;
+  // Supplied projects replace the entire set of project overrides.
+  JudgeProjectOverrides projects = 12;
+  JudgeCandidateList candidates = 13;
+  JudgeEvidenceList evidence = 14;
+}
+
+message GetJudgeSettingsRequest {}
+
+message SetJudgeSettingsRequest {
+  JudgeSettings settings = 1;
+}
+
+message SetJudgeKeyRequest {
+  optional string key = 1;
+  optional string base_url = 2 [json_name = "baseURL"];
+  optional string preset = 3;
+}
+
+message ClearJudgeKeyRequest {}
+
+message SetAutoApprovalResponse {
+  JudgeSettings settings = 1;
+  optional bool key_configured = 2;
+}
+
+message GetJudgeSettingsResponse {
+  JudgeSettings settings = 1;
+  optional bool key_configured = 2;
+}
+
+message SetJudgeSettingsResponse {
+  JudgeSettings settings = 1;
+  optional bool key_configured = 2;
+}
+
+message SetJudgeKeyResponse {
+  JudgeSettings settings = 1;
+  optional bool key_configured = 2;
+}
+
+message ClearJudgeKeyResponse {
+  JudgeSettings settings = 1;
+  optional bool key_configured = 2;
+}
+
+message GetDefaultPermissionModesRequest {}
+
+message GetDefaultPermissionModesResponse {
+  map<string, string> modes = 1;
+}
+
+message PermissionModes {
+  map<string, string> items = 1;
+}
+
+message SetDefaultPermissionModesRequest {
+  // Missing and null are invalid. An empty map is valid.
+  PermissionModes modes = 1;
+}
+
+message SetDefaultPermissionModesResponse {
+  map<string, string> modes = 1;
+}
+
+message GetRemoteProjectsRequest {}
+
+message GetRemoteProjectsResponse {
+  // The entire legacy result is a map keyed by project ID.
+  map<string, bool> items = 1;
+}
+
+message SetRemoteProjectsRequest {
+  optional string project_id = 1;
+  optional bool allow = 2;
+}
+
+message SetRemoteProjectsResponse {}
+
+message GetMobileNotificationsRequest {}
+
+message GetMobileNotificationsResponse {
+  optional bool enabled = 1;
+  optional string endpoint = 2;
+  optional bool include_project = 3;
+}
+
+message SetMobileNotificationsRequest {
+  optional bool enabled = 1;
+  optional string endpoint = 2;
+  optional bool include_project = 3;
+}
+
+message SetMobileNotificationsResponse {
+  optional bool enabled = 1;
+  optional string endpoint = 2;
+  optional bool include_project = 3;
+}
+
+message PairRequest {}
+
+message PairResponse {
+  optional string uri = 1;
+}
+
+message EnableAndPairRequest {}
+
+message EnableAndPairResponse {
+  optional string uri = 1;
+}
+
+message RemoteDevice {
+  optional string id = 1;
+  optional string name = 2;
+  optional string scope = 3;
+  optional string created_at = 4;
+  optional string last_seen_at = 5;
+}
+
+message ListDevicesRequest {}
+
+message ListDevicesResponse {
+  repeated RemoteDevice items = 1;
+}
+
+message RevokeDeviceRequest {
+  optional string id = 1;
+}
+
+message RevokeDeviceResponse {}
+
+message GetExecutionProjectsRequest {}
+message GetExecutionProjectsResponse {
+  map<string, bool> items = 1;
+}
+message SetExecutionProjectsRequest {
+  optional string project_id = 1;
+  optional bool allow = 2;
+}
+message SetExecutionProjectsResponse {}
+
+message PendingPairing {
+  optional string id = 1;
+  optional string name = 2;
+  optional string expires_at = 3;
+}
+message ListPendingPairingsRequest {}
+message ListPendingPairingsResponse {
+  repeated PendingPairing items = 1;
+}
+message DecidePairingRequest {
+  optional string id = 1;
+  optional bool approve = 2;
+  optional string scope = 3;
+}
+message DecidePairingResponse {}
+message SetDeviceScopeRequest {
+  optional string id = 1;
+  optional string scope = 2;
+}
+message SetDeviceScopeResponse {}

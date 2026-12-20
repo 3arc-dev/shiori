@@ -1,0 +1,17 @@
+version: v2
+clean: true
+plugins:
+  - local: protoc-gen-go
+    out: internal/gen
+    opt: paths=source_relative
+  - local: protoc-gen-connect-go
+    out: internal/gen
+    opt: paths=source_relative
+  - local: protoc-gen-swift
+    out: macos/Sources/ShioriWire
+    opt: Visibility=Public
+  - local: protoc-gen-connect-swift
+    out: macos/Sources/ShioriWire
+    opt:
+      - Visibility=Public
+      - GenerateServiceMetadata=false

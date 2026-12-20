@@ -1,0 +1,26 @@
+syntax = "proto3";
+
+package shiori.pairing.v1;
+
+option go_package = "github.com/3arc-dev/shiori/internal/gen/shiori/pairing/v1;pairingv1";
+
+service PairingService {
+  // Wait for the receiver's local decision. A disconnect never reuses a code.
+  rpc RequestPairing(RequestPairingRequest) returns (RequestPairingResponse);
+  rpc UnregisterSelf(UnregisterSelfRequest) returns (UnregisterSelfResponse);
+}
+
+message RequestPairingRequest {
+  string code = 1;
+  string name = 2;
+}
+
+message RequestPairingResponse {
+  string device_id = 1;
+  string token = 2;
+  string scope = 3;
+  string machine_id = 4;
+}
+
+message UnregisterSelfRequest {}
+message UnregisterSelfResponse {}

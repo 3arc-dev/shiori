@@ -1,0 +1,148 @@
+syntax = "proto3";
+
+package shiori.observation.v1;
+
+option go_package = "github.com/3arc-dev/shiori/internal/gen/shiori/observation/v1;observationv1";
+
+// HTTPS requires Read-only access and excludes local-only methods.
+service ObservationService {
+  rpc GetStatus(GetStatusRequest) returns (GetStatusResponse);
+  rpc GetProviderDiagnostics(GetProviderDiagnosticsRequest) returns (GetProviderDiagnosticsResponse);
+  // Local read and UI sockets only.
+  rpc ListSkills(ListSkillsRequest) returns (ListSkillsResponse);
+  rpc ListModels(ListModelsRequest) returns (ListModelsResponse);
+  // Local UI only.
+  rpc GetQuota(GetQuotaRequest) returns (GetQuotaResponse);
+  // Send the current snapshot on subscription, then invalidate on changes.
+  rpc WatchChanges(WatchChangesRequest) returns (stream WatchChangesResponse);
+  // Same-UID notification on shiori.sock only.
+  rpc Notify(NotifyRequest) returns (NotifyResponse);
+  // Same-UID queue resumption on shiori.sock only.
+  rpc NotifySubsessionQueue(NotifySubsessionQueueRequest) returns (NotifySubsessionQueueResponse);
+  rpc GetJudgeStatus(GetJudgeStatusRequest) returns (GetJudgeStatusResponse);
+}
+
+message GetStatusRequest {}
+
+message GetStatusResponse {
+  optional string daemon_instance_id = 1;
+  repeated string capabilities = 2;
+  optional string state_root = 3;
+  optional string machine_id = 4;
+  optional string version = 5;
+  optional int64 sessions = 6;
+  optional int64 own_sessions = 7;
+  optional int64 other_sessions = 8;
+  optional int64 archived_sessions = 9;
+  optional int64 active_sessions = 10;
+  optional int64 running_records = 11;
+  optional int64 completion_log_rows = 12;
+  optional bool webhook_configured = 13;
+  optional bool serve_lock_held = 14;
+}
+
+message GetProviderDiagnosticsRequest {}
+
+message GetProviderDiagnosticsResponse {
+  optional string source = 1;
+  repeated ProviderDiagnostic providers = 2;
+}
+
+message ProviderDiagnostic {
+  optional string provider = 1;
+  optional string path = 2;
+  optional string resolved_path = 3;
+  optional string version = 4;
+  optional bool available = 5;
+  optional string error = 6;
+}
+
+message ListSkillsRequest {
+  optional string provider = 1;
+  optional string cwd = 2;
+  repeated string additional_dirs = 3;
+}
+
+message ListSkillsResponse {
+  repeated SkillOption items = 1;
+}
+
+message SkillOption {
+  optional string name = 1;
+  optional string description = 2;
+  optional string source = 3;
+  optional string path = 4;
+}
+
+message ListModelsRequest {
+  // HTTPS always uses the cached lookup policy.
+  optional bool refresh = 1;
+}
+
+message ListModelsResponse {
+  repeated ModelOption codex = 1;
+  repeated ModelOption pi = 2;
+  repeated ModelOption agy = 3;
+  repeated ModelOption claude = 4;
+  repeated ModelOption cursor = 5;
+  map<string, string> errors = 6;
+}
+
+message ModelOption {
+  optional string id = 1;
+  optional string label = 2;
+  // Missing or null means unknown. An empty array explicitly disables effort selection.
+  EffortLevels efforts = 3;
+  optional string default_effort = 4;
+}
+
+message EffortLevels {
+  repeated string items = 1;
+}
+
+message GetQuotaRequest {
+  optional string tool = 1;
+}
+
+message GetQuotaResponse {
+  repeated QuotaRow rows = 1;
+}
+
+message QuotaRow {
+  optional string tool = 1;
+  optional string window = 2;
+  optional double remaining = 3;
+  optional string reset = 4;
+  optional string note = 5;
+  // Percentage of the quota window left.
+  optional double time_left = 6 [json_name = "time_left"];
+}
+
+// Last observed position, if any. Generations are scoped to a daemon instance.
+message WatchChangesRequest {
+  optional string daemon_instance_id = 1;
+  optional uint64 generation = 2;
+}
+
+message WatchChangesResponse {
+  optional string daemon_instance_id = 1;
+  optional uint64 generation = 2;
+}
+
+message NotifyRequest {}
+
+message NotifyResponse {}
+
+message NotifySubsessionQueueRequest {
+  // The legacy ui.notifySubagentQueue parameter is a bare parent session ID.
+  optional string value = 1;
+}
+
+message NotifySubsessionQueueResponse {}
+
+message GetJudgeStatusRequest {}
+
+message GetJudgeStatusResponse {
+  optional bool enabled = 1;
+  optional bool available = 2;
+}

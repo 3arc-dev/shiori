@@ -1,0 +1,711 @@
+syntax = "proto3";
+
+package shiori.session.v1;
+
+option go_package = "github.com/3arc-dev/shiori/internal/gen/shiori/session/v1;sessionv1";
+
+service SessionService {
+  rpc ListThreads(ListThreadsRequest) returns (ListThreadsResponse);
+  rpc GetThread(GetThreadRequest) returns (GetThreadResponse);
+  rpc ListProjects(ListProjectsRequest) returns (ListProjectsResponse);
+  rpc GetMobileThread(GetMobileThreadRequest) returns (GetMobileThreadResponse);
+  rpc GetMobileTurns(GetMobileTurnsRequest) returns (GetMobileTurnsResponse);
+  rpc CreateDraft(CreateDraftRequest) returns (CreateDraftResponse);
+  rpc SaveDraft(SaveDraftRequest) returns (SaveDraftResponse);
+  rpc Send(SendRequest) returns (SendResponse);
+  rpc Enqueue(EnqueueRequest) returns (EnqueueResponse);
+  rpc Stop(StopRequest) returns (StopResponse);
+  rpc Archive(ArchiveRequest) returns (ArchiveResponse);
+  rpc AnswerPermission(AnswerPermissionRequest) returns (AnswerPermissionResponse);
+  rpc Fork(ForkRequest) returns (ForkResponse);
+  rpc Rewind(RewindRequest) returns (RewindResponse);
+  rpc UndoRewind(UndoRewindRequest) returns (UndoRewindResponse);
+  rpc RetryComputerUse(RetryComputerUseRequest) returns (RetryComputerUseResponse);
+  rpc ResumeInterrupted(ResumeInterruptedRequest) returns (ResumeInterruptedResponse);
+  rpc DismissCrashRecovery(DismissCrashRecoveryRequest) returns (DismissCrashRecoveryResponse);
+  rpc Dequeue(DequeueRequest) returns (DequeueResponse);
+  rpc SendQueued(SendQueuedRequest) returns (SendQueuedResponse);
+  rpc SteerQueued(SteerQueuedRequest) returns (SteerQueuedResponse);
+  rpc Handoff(HandoffRequest) returns (HandoffResponse);
+  rpc SetPermissionMode(SetPermissionModeRequest) returns (SetPermissionModeResponse);
+  rpc SetTitle(SetTitleRequest) returns (SetTitleResponse);
+  rpc Unarchive(UnarchiveRequest) returns (UnarchiveResponse);
+  rpc Delete(DeleteRequest) returns (DeleteResponse);
+}
+
+message ListThreadsRequest {}
+
+message ListThreadsResponse {
+  repeated ThreadSummary items = 1;
+}
+
+message GetThreadRequest {
+  optional string id = 1;
+}
+
+// Local detail includes the full event history and attachment contents.
+message GetThreadResponse {
+  optional string id = 1;
+  optional string short_id = 2;
+  optional string title = 3;
+  optional string provider = 4;
+  optional string cwd = 5;
+  optional string updated_at = 6;
+  optional string status = 7;
+  optional string owner_machine_id = 8;
+  optional bool read_only = 9;
+  optional bool archive_expired = 10;
+  optional string archived_at = 11;
+  optional string error_kind = 12;
+  optional string error = 13;
+  optional string error_reset_at = 14;
+  optional string rewind_turn_id = 15;
+  optional string fork_from = 16;
+  optional string fork_turn_id = 17;
+  optional string handoff_from = 18;
+  repeated string handoff_to = 19;
+  optional string subagent_from = 20;
+  repeated SubagentLink subagent_to = 21;
+  CrashRecovery crash_recovery = 22;
+  optional string execution_owner = 23;
+  optional bool can_stop = 24;
+  optional bool can_answer_permission = 25;
+  optional bool can_steer_queued = 26;
+  optional uint64 draft_generation = 27;
+  ProjectRef project = 28;
+  optional string thinking_since = 29;
+  optional string model = 30;
+  optional string effort = 31;
+  optional bool fast = 32;
+  repeated string additional_dirs = 33;
+  optional string created_at = 34;
+  optional string permission_mode = 35;
+  optional int64 runner_pid = 36;
+  optional string runner_started_at = 37;
+  optional string provider_session_id = 38;
+  repeated AvailableCommand available_commands = 39;
+  repeated Turn turns = 40;
+  Draft draft = 41;
+  repeated QueuedMessage queued_messages = 42;
+}
+
+message ListProjectsRequest {}
+
+message ListProjectsResponse {
+  repeated Project items = 1;
+}
+
+message GetMobileThreadRequest {
+  optional string id = 1;
+}
+
+// HTTPS projection with the latest turns. Older turns are fetched using nextCursor.
+message GetMobileThreadResponse {
+  optional string id = 1;
+  optional string short_id = 2;
+  optional string title = 3;
+  optional string provider = 4;
+  optional string cwd = 5;
+  optional string updated_at = 6;
+  optional string status = 7;
+  optional string owner_machine_id = 8;
+  optional bool read_only = 9;
+  optional bool archive_expired = 10;
+  optional string archived_at = 11;
+  optional string error_kind = 12;
+  optional string error = 13;
+  optional string error_reset_at = 14;
+  optional string rewind_turn_id = 15;
+  optional string fork_from = 16;
+  optional string fork_turn_id = 17;
+  optional string handoff_from = 18;
+  repeated string handoff_to = 19;
+  optional string subagent_from = 20;
+  repeated SubagentLink subagent_to = 21;
+  CrashRecovery crash_recovery = 22;
+  optional string execution_owner = 23;
+  optional bool can_stop = 24;
+  optional bool can_answer_permission = 25;
+  optional bool can_steer_queued = 26;
+  optional uint64 draft_generation = 27;
+  ProjectRef project = 28;
+  optional string thinking_since = 29;
+  optional string model = 30;
+  optional string effort = 31;
+  optional bool fast = 32;
+  repeated string additional_dirs = 33;
+  optional string created_at = 34;
+  optional string permission_mode = 35;
+  optional int64 runner_pid = 36;
+  optional string runner_started_at = 37;
+  optional string provider_session_id = 38;
+  repeated AvailableCommand available_commands = 39;
+  repeated MobileTurn turns = 40;
+  MobileDraft draft = 41;
+  repeated MobileQueuedMessage queued_messages = 42;
+  optional bool has_more_turns = 43;
+  optional string next_cursor = 44;
+  optional int64 finished_turn_count = 45;
+  repeated RunningTool running_tools = 46;
+  optional string crit_connection = 47;
+  optional bool truncated = 48;
+}
+
+message GetMobileTurnsRequest {
+  optional string id = 1;
+  optional string before_turn_id = 2;
+  optional int64 limit = 3;
+}
+
+// Turns are in chronological order, excluding beforeTurnId.
+message GetMobileTurnsResponse {
+  optional string thread_id = 1;
+  repeated MobileTurn turns = 2;
+  optional bool has_more_turns = 3;
+  optional string next_cursor = 4;
+}
+
+// HTTPS requires projectId and rejects cwd.
+message CreateDraftRequest {
+  optional string project_id = 1;
+  optional string cwd = 2;
+  optional string permission_mode = 3;
+  Draft draft = 4;
+}
+
+message CreateDraftResponse {
+  optional string id = 1;
+  optional uint64 draft_generation = 2;
+}
+
+// HTTPS rejects cwd. Both HTTPS and the daemon require expectedDraftGeneration, including zero.
+message SaveDraftRequest {
+  optional string id = 1;
+  optional string cwd = 2;
+  Draft draft = 3;
+  optional uint64 expected_draft_generation = 4;
+  optional bool preserve_attachments = 5;
+}
+
+message SaveDraftResponse {
+  optional string id = 1;
+  optional uint64 draft_generation = 2;
+}
+
+// HTTPS requires a nonzero draftGeneration.
+message SendRequest {
+  optional string id = 1;
+  optional uint64 draft_generation = 2;
+}
+
+message SendResponse {
+  optional string id = 1;
+  optional string turn_id = 2;
+}
+
+// HTTPS requires the active turnId. Local enqueue rejects turnId.
+message EnqueueRequest {
+  optional string id = 1;
+  optional string prompt = 2;
+  // HTTPS rejects the key even for [] or null. Check null before decoding.
+  // Locally, null and omission both mean no attachments.
+  AttachmentList attachments = 3;
+  optional string turn_id = 4;
+}
+
+message AttachmentList {
+  repeated Attachment items = 1;
+}
+
+// A committed messageId with startError is a successful enqueue. Do not retry it.
+message EnqueueResponse {
+  optional string id = 1;
+  optional string message_id = 2;
+  optional string turn_id = 3;
+  optional string start_error = 4;
+}
+
+// The daemon and HTTPS require turnId. The inherited UI socket can stop by session ID alone.
+message StopRequest {
+  optional string id = 1;
+  optional string turn_id = 2;
+}
+
+message StopResponse {
+  optional string id = 1;
+  optional string turn_id = 2;
+}
+
+message ArchiveRequest {
+  optional string id = 1;
+}
+
+message ArchiveResponse {
+  optional string id = 1;
+}
+
+message AnswerPermissionRequest {
+  optional string id = 1;
+  optional string turn_id = 2;
+  optional string request_id = 3;
+  optional string option_id = 4;
+}
+
+// Only HTTPS echoes turnId.
+message AnswerPermissionResponse {
+  optional string id = 1;
+  optional string turn_id = 2;
+}
+
+message ForkRequest {
+  optional string id = 1;
+  optional string turn_id = 2;
+}
+
+message ForkResponse {
+  optional string id = 1;
+  optional uint64 draft_generation = 2;
+}
+
+// The generation must be present and may be zero. lastTurnId guards against intervening turns.
+message RewindRequest {
+  optional string id = 1;
+  optional string turn_id = 2;
+  optional string last_turn_id = 3;
+  optional uint64 expected_draft_generation = 4;
+}
+
+message RewindResponse {
+  optional string id = 1;
+  optional uint64 draft_generation = 2;
+}
+
+// The generation must be nonzero.
+message UndoRewindRequest {
+  optional string id = 1;
+  optional uint64 expected_draft_generation = 2;
+}
+
+message UndoRewindResponse {
+  optional string id = 1;
+  optional uint64 draft_generation = 2;
+}
+
+message RetryComputerUseRequest {
+  optional string id = 1;
+  optional string turn_id = 2;
+}
+
+message RetryComputerUseResponse {
+  optional string id = 1;
+  optional string turn_id = 2;
+}
+
+message ResumeInterruptedRequest {
+  optional string id = 1;
+  optional string turn_id = 2;
+}
+
+message ResumeInterruptedResponse {
+  optional string id = 1;
+  optional string turn_id = 2;
+}
+
+message DismissCrashRecoveryRequest {
+  optional string id = 1;
+}
+
+message DismissCrashRecoveryResponse {
+  optional string id = 1;
+}
+
+message DequeueRequest {
+  optional string id = 1;
+  optional string message_id = 2;
+}
+
+message DequeueResponse {
+  optional string id = 1;
+  QueuedMessage message = 2;
+}
+
+message SendQueuedRequest {
+  optional string id = 1;
+}
+
+message SendQueuedResponse {
+  optional string id = 1;
+  optional string turn_id = 2;
+}
+
+message SteerQueuedRequest {
+  optional string id = 1;
+  optional string message_id = 2;
+}
+
+message SteerQueuedResponse {
+  optional string id = 1;
+  optional string mode = 2;
+  optional string turn_id = 3;
+}
+
+message HandoffRequest {
+  optional string id = 1;
+  optional string provider = 2;
+  optional string model = 3;
+  optional string effort = 4;
+  optional bool fast = 5;
+  optional bool no_memo = 6;
+  optional int64 turns = 7;
+  optional bool new_child = 8;
+  optional bool cancel = 9;
+  optional string prompt = 10;
+}
+
+message HandoffResponse {
+  optional string id = 1;
+  optional string memo_turn_id = 2;
+  optional bool memo_failed = 3;
+  optional uint64 draft_generation = 4;
+}
+
+message SetPermissionModeRequest {
+  optional string id = 1;
+  optional string permission_mode = 2;
+}
+
+message SetPermissionModeResponse {
+  optional string id = 1;
+}
+
+message SetTitleRequest {
+  optional string id = 1;
+  optional string title = 2;
+}
+
+message SetTitleResponse {
+  optional string id = 1;
+}
+
+message UnarchiveRequest {
+  optional string id = 1;
+}
+
+message UnarchiveResponse {
+  optional string id = 1;
+}
+
+message DeleteRequest {
+  optional string id = 1;
+}
+
+message DeleteResponse {
+  optional string id = 1;
+}
+
+message ThreadSummary {
+  optional string id = 1;
+  optional string short_id = 2;
+  optional string title = 3;
+  optional string provider = 4;
+  optional string cwd = 5;
+  optional string updated_at = 6;
+  optional string status = 7;
+  optional string owner_machine_id = 8;
+  optional bool read_only = 9;
+  optional bool archive_expired = 10;
+  optional string archived_at = 11;
+  optional string error_kind = 12;
+  optional string error = 13;
+  optional string error_reset_at = 14;
+  optional string rewind_turn_id = 15;
+  optional string fork_from = 16;
+  optional string fork_turn_id = 17;
+  optional string handoff_from = 18;
+  repeated string handoff_to = 19;
+  optional string subagent_from = 20;
+  repeated SubagentLink subagent_to = 21;
+  CrashRecovery crash_recovery = 22;
+  optional string execution_owner = 23;
+  optional bool can_stop = 24;
+  optional bool can_answer_permission = 25;
+  optional bool can_steer_queued = 26;
+  optional uint64 draft_generation = 27;
+  ProjectRef project = 28;
+  optional string thinking_since = 29;
+  optional string last_turn_status = 30;
+  optional int64 queued_count = 31;
+  optional string current_turn_id = 32;
+  repeated RunningTool running_tools = 33;
+  optional string crit_connection = 34;
+  optional bool has_draft = 35;
+  optional int64 finished_turn_count = 36;
+}
+
+message Project {
+  optional string id = 1;
+  optional string name = 2;
+  optional string cwd = 3;
+  repeated string additional_dirs = 4;
+  optional string repo_key = 5;
+  optional string created_at = 6;
+}
+
+message ProjectRef {
+  optional string id = 1;
+  optional string name = 2;
+}
+
+message AvailableCommand {
+  optional string name = 1;
+  optional string description = 2;
+}
+
+message SubagentLink {
+  optional string session_id = 1;
+  optional string parent_turn_id = 2;
+  optional string request_id = 3;
+  optional string launch_status = 4;
+  optional string error = 5;
+}
+
+message CrashRecovery {
+  optional string origin_turn_id = 1;
+  optional string interrupted_turn_id = 2;
+  optional string resume_turn_id = 3;
+  optional string status = 4;
+  optional int64 attempts = 5;
+  optional int64 max_attempts = 6;
+  optional string reason = 7;
+  optional string error = 8;
+  optional string updated_at = 9;
+}
+
+message Attachment {
+  optional string text = 1;
+  optional bytes image = 2;
+}
+
+message MobileAttachment {
+  optional string type = 1;
+  optional int64 size = 2;
+}
+
+// Absent or null model and effort clear the UI selection. Missing fast on save means false.
+message Draft {
+  optional string prompt = 1;
+  optional string provider = 2;
+  optional string model = 3;
+  optional string effort = 4;
+  optional bool fast = 5;
+  // Missing, null and empty arrays add no attachments. Only preserveAttachments keeps existing ones.
+  repeated Attachment attachments = 6;
+}
+
+message MobileDraft {
+  optional string prompt = 1;
+  optional string provider = 2;
+  optional string model = 3;
+  optional string effort = 4;
+  optional bool fast = 5;
+  repeated MobileAttachment attachments = 6;
+}
+
+message QueuedMessage {
+  optional string id = 1;
+  optional string prompt = 2;
+  optional string created_at = 3;
+  optional bool remote = 4;
+  repeated Attachment attachments = 5;
+}
+
+// Mobile queues omit attachment contents and the remote flag.
+message MobileQueuedMessage {
+  optional string id = 1;
+  optional string prompt = 2;
+  optional string created_at = 3;
+}
+
+message Turn {
+  optional string id = 1;
+  optional string prompt = 2;
+  optional string sent_at = 3;
+  optional string status = 4;
+  optional string error_kind = 5;
+  optional string error = 6;
+  optional string error_reset_at = 7;
+  repeated Attachment attachments = 8;
+  repeated Event events = 9;
+}
+
+message MobileTurn {
+  optional string id = 1;
+  optional string prompt = 2;
+  optional string sent_at = 3;
+  optional string status = 4;
+  optional string error_kind = 5;
+  optional string error = 6;
+  optional string error_reset_at = 7;
+  repeated MobileAttachment attachments = 8;
+  repeated MobileEvent events = 9;
+  optional bool truncated = 10;
+}
+
+message PermissionOption {
+  optional string option_id = 1;
+  optional string name = 2;
+  optional string kind = 3;
+}
+
+// The running tool summary contains only display fields from the input.
+message RunningTool {
+  optional string type = 1;
+  optional string name = 2;
+  optional string status = 3;
+  optional string started_at = 4;
+  ProjectedInput input = 5;
+}
+
+// Only provider tool input and output are arbitrary JSON. Store their original JSON bytes, including null.
+message Event {
+  optional string type = 1;
+  optional string text = 2;
+  optional string name = 3;
+  optional string status = 4;
+  optional string started_at = 5;
+  optional string message = 6;
+  optional string kind = 7;
+  optional string reset_at = 8;
+  optional int64 used = 9;
+  optional int64 size = 10;
+  optional string request_id = 11;
+  optional string title = 12;
+  optional string app_name = 13;
+  optional string bundle_id = 14;
+  optional string server_name = 15;
+  repeated PermissionOption options = 16;
+  optional string decision = 17;
+  optional bool auto_approved = 18;
+  optional string auto_approved_reason = 19;
+  optional string reason_code = 20;
+  optional string model = 21;
+  optional string command = 22;
+  optional int64 latency_ms = 23;
+  optional string timestamp = 24;
+  optional string outcome = 25;
+  optional string approval_summary = 26;
+  optional string approval_reason = 27;
+  optional bytes input_json = 28 [json_name = "input"];
+  optional bytes output_json = 29 [json_name = "output"];
+  optional string line = 30;
+  optional string subtype = 31;
+  optional string prompt = 32;
+  optional string sent_at = 33;
+  // Steer events carry a JSON-encoded attachment array inside a string.
+  optional string attachments = 34;
+  optional string queue_message_id = 35;
+  optional string rewind_turn_id = 36;
+  optional string fork_from = 37;
+  optional string fork_turn_id = 38;
+  optional bool masked = 39;
+  optional bool sensitive = 40;
+  optional string command_cwd = 41;
+  repeated string command_candidates = 42;
+  repeated string approval_operations = 43;
+  optional string approval_source = 44;
+  repeated int64 approval_rule_lines = 45;
+  optional string approval_outcome = 46;
+}
+
+// Display fields only. Do not forward raw events or unprojected provider payloads.
+message MobileEvent {
+  optional string type = 1;
+  optional string text = 2;
+  optional string name = 3;
+  optional string status = 4;
+  optional string started_at = 5;
+  optional string message = 6;
+  optional string kind = 7;
+  optional string reset_at = 8;
+  optional int64 used = 9;
+  optional int64 size = 10;
+  optional string request_id = 11;
+  optional string title = 12;
+  optional string app_name = 13;
+  optional string bundle_id = 14;
+  optional string server_name = 15;
+  repeated PermissionOption options = 16;
+  optional string decision = 17;
+  optional bool auto_approved = 18;
+  optional string auto_approved_reason = 19;
+  optional string reason_code = 20;
+  optional string model = 21;
+  optional string command = 22;
+  optional int64 latency_ms = 23;
+  optional string timestamp = 24;
+  optional string outcome = 25;
+  optional string approval_summary = 26;
+  optional string approval_reason = 27;
+  ProjectedInput input = 28;
+  ProjectedScalar output = 29;
+}
+
+// The legacy input is the selected value itself, with no oneof key.
+// Running summaries only use text or fields. Mobile file changes may also
+// arrive as a bare array or as the changes member of an object.
+message ProjectedInput {
+  oneof value {
+    string text = 1;
+    ProjectedFields fields = 2;
+    FileChanges changes = 3;
+    double number = 4;
+    bool flag = 5;
+  }
+}
+
+// Mobile output retains only a JSON scalar.
+message ProjectedScalar {
+  oneof value {
+    string text = 1;
+    double number = 2;
+    bool flag = 3;
+  }
+}
+
+message ProjectedFields {
+  optional string command = 1;
+  optional string cmd = 2;
+  optional string command_line = 3 [json_name = "CommandLine"];
+  optional string path = 4;
+  optional string capitalized_path = 5 [json_name = "Path"];
+  optional string file_path = 6 [json_name = "file_path"];
+  optional string image_path = 7 [json_name = "image_path"];
+  optional string display_name = 8;
+  optional string pattern = 9;
+  optional string capitalized_pattern = 10 [json_name = "Pattern"];
+  optional string query = 11;
+  optional string capitalized_query = 12 [json_name = "Query"];
+  optional string url = 13;
+  repeated FileChange changes = 14;
+}
+
+message FileChanges {
+  repeated FileChange items = 1;
+}
+
+message FileChange {
+  optional string path = 1;
+  FileChangeKind kind = 2;
+}
+
+// Preserve both a bare string and an object with a type field.
+message FileChangeKind {
+  oneof value {
+    string text = 1;
+    FileChangeKindObject object = 2;
+  }
+}
+
+message FileChangeKindObject {
+  optional string type = 1;
+}

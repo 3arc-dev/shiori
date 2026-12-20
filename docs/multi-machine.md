@@ -66,7 +66,7 @@ The table covers the UI, named socket and HTTPS registries in `internal/cli/serv
 | `models.list` | ObservationService/ListModels | U, H; Read-only |
 | `quota.get` | ObservationService/GetQuota | U; L |
 | `ui.waitChanges` | ObservationService/WatchChanges | U, H; Read-only |
-| `ui.notify`, `ui.notifySubagentQueue` | ObservationService/Notify, NotifySubsessionQueue | R; L, same UID; explicit notification exceptions, not general UI access |
+| `ui.notify`, `ui.notifySubagentQueue` | ObservationService/Notify, NotifySubsessionQueue | R with a UI owner only; L, same UID. The standalone read server omits both. |
 | `threads.createDraft`, `threads.saveDraft`, `threads.send`, `threads.enqueue`, `threads.stop`, `threads.archive` | SessionService/CreateDraft, SaveDraft, Send, Enqueue, Stop, Archive | U, H; Execute |
 | `threads.answerPermission` | SessionService/AnswerPermission | U, H; Full |
 | `threads.fork`, `threads.rewind`, `threads.undoRewind` | SessionService/Fork, Rewind, UndoRewind | U; L |
@@ -78,17 +78,25 @@ The table covers the UI, named socket and HTTPS registries in `internal/cli/serv
 | `opencodeGo.key.get`, `opencodeGo.key.set` | LocalManagementService/GetOpenCodeGoKey, SetOpenCodeGoKey | U; L |
 | `approvalSettings.get`, `approvalSettings.set`, `approvalSettings.addExactCommands` | LocalManagementService/GetApprovalSettings, SetApprovalSettings, AddExactCommands | U; L |
 | `autoApproval.history`, `autoApproval.matches`, `autoApproval.test`, `autoApproval.set` | LocalManagementService/GetApprovalHistory, MatchApprovalRules, TestAutoApproval, SetAutoApproval | U; L |
+| `autoApproval.organize` | LocalManagementService/OrganizeApprovalRules | U; L |
 | `judgeSettings.get`, `judgeSettings.set`, `judgeKey.set`, `judgeKey.clear` | LocalManagementService/GetJudgeSettings, SetJudgeSettings, SetJudgeKey, ClearJudgeKey | U; L |
 | `judgeStatus.get` | ObservationService/GetJudgeStatus | U, H; Read-only, `enabled` and `available` only |
 | `defaultPermissionModes.get`, `defaultPermissionModes.set` | LocalManagementService/GetDefaultPermissionModes, SetDefaultPermissionModes | U; L |
 | `remoteProjects.get`, `remoteProjects.set` | LocalManagementService/GetRemoteProjects, SetRemoteProjects | D; L |
+| Remote execution opt-in | LocalManagementService/GetExecutionProjects, SetExecutionProjects | D; L, independent of permission inheritance |
 | `mobileNotifications.get`, `mobileNotifications.set` | LocalManagementService/GetMobileNotifications, SetMobileNotifications | D; L |
 | `remote.pair`, `remote.enableAndPair`, `remote.devices`, `remote.revoke` | LocalManagementService/Pair, EnableAndPair, ListDevices, RevokeDevice | D; L |
+| Review and decide incoming requests, change scope | LocalManagementService/ListPendingPairings, DecidePairing, SetDeviceScope | D; L |
+| One-time exchange | PairingService/RequestPairing | H; pairing code and receiver approval |
+| Manifest and immutable batch download | HistorySyncService/ListManifest, GetBatch | H; Read-only |
 | `threads.getMobile`, `threads.getMobileTurns` | SessionService/GetMobileThread, GetMobileTurns | H; Read-only |
 | `threads.previewFile` | FileService/PreviewFile | U, H; Execute |
 | `devices.unregister` | PairingService/UnregisterSelf | H; any paired device, self only |
 
 ### Contracts to preserve during migration
+
+- **Failure reporting.** Preserve the application reason in a typed `ErrorDetail` alongside the Connect code and message. A `capacity` refusal and `response_too_large` can both be `ResourceExhausted`, but an oversized response can follow a committed mutation. Never infer non-acceptance from a missing response.
+- **Inventory checks.** Check the read listener both with and without a UI owner, inherited UI, daemon UI, HTTPS and the private run socket separately. Validate that only `WatchChanges` and `GetBatch` use server streaming.
 
 - **Approvals.** [Session model review](configuration.md#model-assisted-approval-settings) already writes audit records on the execution owner. Keep decided events read-only in replay and mobile views. Secret detections require manual review and exclude sensitive arguments from history, rule suggestions and model input. The execution owner must restrict masked requests to denial or cancellation, including on the new remote answer path. Never expose a reveal RPC. Unknown outcomes require individual local resolution. Even a read or test under `autoApproval.*` stays local because it can inspect operational history or invoke a reviewer.
 - **Drafts and queues.** Preserve field presence for expected generations (zero can be meaningful), turn IDs, attachment preservation and rewind guards. Keep the narrower HTTPS inputs in `internal/cli/remote_mutation.go`. Remote enqueue requires the active turn ID. Local enqueue can persist a message and then fail to start it. Return the committed message ID and separate start error as success so the Mac reconciles its pending row without resubmitting or replacing newer composer edits.

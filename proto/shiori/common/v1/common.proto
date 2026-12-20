@@ -1,0 +1,11 @@
+syntax = "proto3";
+
+package shiori.common.v1;
+
+option go_package = "github.com/3arc-dev/shiori/internal/gen/shiori/common/v1;commonv1";
+
+// Connect codes alone cannot distinguish a rejected request from an
+// accepted mutation whose response did not fit on the wire.
+message ErrorDetail {
+  string reason = 1;
+}

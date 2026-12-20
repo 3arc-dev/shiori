@@ -1,0 +1,61 @@
+syntax = "proto3";
+
+package shiori.worker.v1;
+
+option go_package = "github.com/3arc-dev/shiori/internal/gen/shiori/worker/v1;workerv1";
+
+// Serve only on private, same-UID sockets for the lifetime of the owning run.
+service WorkerService {
+  // Acknowledge the exact active run and turn before cancelling the worker.
+  rpc RunStop(RunStopRequest) returns (RunStopResponse);
+  // The owner loads the prompt and attachments from the queued message.
+  rpc RunSteer(RunSteerRequest) returns (RunSteerResponse);
+  // The request and option must still be pending on this turn.
+  rpc AnswerPermission(AnswerPermissionRequest) returns (AnswerPermissionResponse);
+  // Only a successful response grants permission. Errors deny the hook.
+  rpc ApproveHook(ApproveHookRequest) returns (ApproveHookResponse);
+}
+
+message RunStopRequest {
+  optional string thread_id = 1;
+  optional string run_id = 2;
+  optional string turn_id = 3;
+}
+
+message RunStopResponse {}
+
+message RunSteerRequest {
+  optional string thread_id = 1;
+  optional string run_id = 2;
+  optional string turn_id = 3;
+  optional string message_id = 4;
+}
+
+message RunSteerResponse {}
+
+message AnswerPermissionRequest {
+  optional string thread_id = 1;
+  optional string turn_id = 2;
+  optional string request_id = 3;
+  optional string option_id = 4;
+}
+
+message AnswerPermissionResponse {}
+
+message ApproveHookRequest {
+  optional string thread_id = 1;
+  optional string run_id = 2;
+  HookInput request = 3;
+}
+
+message HookInput {
+  optional bool tool_input_truncated = 1;
+  optional string hook_event_name = 2 [json_name = "hook_event_name"];
+  optional string tool_name = 3 [json_name = "tool_name"];
+  // Raw JSON object with tool-specific arguments. An empty object is valid,
+  // but a missing or null input must be denied.
+  optional bytes tool_input_json = 4 [json_name = "tool_input"];
+  optional string cwd = 5;
+}
+
+message ApproveHookResponse {}

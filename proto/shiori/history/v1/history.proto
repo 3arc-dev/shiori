@@ -1,0 +1,45 @@
+syntax = "proto3";
+
+package shiori.history.v1;
+
+option go_package = "github.com/3arc-dev/shiori/internal/gen/shiori/history/v1;historyv1";
+
+// Peers can only pull. The receiver never grants a peer access to a writer.
+service HistorySyncService {
+  rpc ListManifest(ListManifestRequest) returns (ListManifestResponse);
+  rpc GetBatch(GetBatchRequest) returns (stream GetBatchResponse);
+}
+
+// An empty owner starts a pass. When continuing within an owner, carry
+// forward the first page's high water mark. New appends wait for a new pass.
+message ListManifestRequest {
+  string owner = 1;
+  uint64 after = 2;
+  uint64 high_water = 3;
+}
+
+message ListManifestResponse {
+  string owner = 1;
+  uint64 high_water = 2;
+  repeated BatchInfo batches = 3;
+  uint64 blocked_sequence = 4;
+  string blocked_reason = 5;
+  string next_owner = 6;
+}
+
+message BatchInfo {
+  uint64 sequence = 1;
+  uint64 length = 2;
+  bytes sha256 = 3;
+}
+
+message GetBatchRequest {
+  string owner = 1;
+  uint64 sequence = 2;
+}
+
+// Offsets start at zero. The expected length and digest come from BatchInfo.
+message GetBatchResponse {
+  uint64 offset = 1;
+  bytes data = 2;
+}

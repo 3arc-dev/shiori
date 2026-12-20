@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+# Generate the public wire types locally. No schema upload or remote plugin.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+tools="$(mktemp -d)"
+trap 'rm -rf "$tools"' EXIT
+export GOBIN="$tools/bin"
+export PATH="$GOBIN:$tools/node_modules/.bin:$PATH"
+npm install --prefix "$tools" --no-fund --no-audit --ignore-scripts @bufbuild/buf@1.76.0
+go install google.golang.org/protobuf/cmd/protoc-gen-go@v1.36.11
+go install connectrpc.com/connect/v2/cmd/protoc-gen-connect-go@v2.2.0
+swift package --package-path macos --force-resolved-versions resolve
+for package in swift-protobuf connect-swift; do
+    product=protoc-gen-swift
+    if [[ "$package" == connect-swift ]]; then product=protoc-gen-connect-swift; fi
+    swift build --package-path "macos/.build/checkouts/$package" \
+        --scratch-path "$tools/$package" --product "$product"
+    ln -s "$tools/$package/debug/$product" "$GOBIN/$product"
+done
+buf format --diff --exit-code
+buf lint
+if [[ -n "${1:-}" && ! "$1" =~ ^0+$ ]]; then
+    git cat-file -e "$1^{commit}"
+fi
+if [[ -n "${1:-}" ]] && git cat-file -e "$1:proto" 2>/dev/null; then
+    mkdir "$tools/base"
+    git archive "$1" proto buf.yaml | tar -x -C "$tools/base"
+    buf breaking --against "$tools/base"
+fi
+buf generate

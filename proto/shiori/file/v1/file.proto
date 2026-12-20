@@ -1,0 +1,22 @@
+syntax = "proto3";
+
+package shiori.file.v1;
+
+option go_package = "github.com/3arc-dev/shiori/internal/gen/shiori/file/v1;filev1";
+
+service FileService {
+  // Available on local UI transports and over HTTPS with Execute access.
+  rpc PreviewFile(PreviewFileRequest) returns (PreviewFileResponse);
+}
+
+message PreviewFileRequest {
+  optional string id = 1;
+  optional string path = 2;
+}
+
+message PreviewFileResponse {
+  optional string path = 1;
+  optional string kind = 2;
+  // Raw file contents, limited to 1 MiB before JSON base64 encoding.
+  optional bytes data = 3;
+}

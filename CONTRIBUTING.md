@@ -22,6 +22,18 @@ The hook checks each outgoing revision with `gofmt -l`. If it blocks a push, run
 
 ## Build and test
 
+### Connect RPC contracts
+
+Edit `proto/shiori/` and the method permissions in `internal/wire/routes.go` together.
+Run `mise exec -- scripts/generate-rpc origin/main` on a Mac with Swift 6.2 or later,
+then commit the generated Go and Swift sources. The script uses the tool versions
+in the script and the Mac package lock, checks compatibility when the base has
+a schema, and replaces only `internal/gen/` and `macos/Sources/ShioriWire/`.
+CI checks the generated files for drift. Run the Go and Swift tests below to
+check the application adapters and listener boundaries.
+
+### Clients and core
+
 The Go core and CLI live under `cmd/shiori` and `internal/`. The Mac SwiftUI app lives under `macos/` and is built with Swift Package Manager by `ruby macos/build_app.rb`. Xcode is not required for that app. The iPhone app under `ios/` is generated with XcodeGen and signed in Xcode. Swift models and transport interfaces in `macos/Sources/ShioriShared` are shared with iOS. `npm start` runs the legacy TypeScript server, not the current app.
 
 ```sh

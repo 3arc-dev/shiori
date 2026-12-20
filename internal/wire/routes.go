@@ -1,0 +1,138 @@
+package wire
+
+import (
+	file "github.com/3arc-dev/shiori/internal/gen/shiori/file/v1/filev1connect"
+	history "github.com/3arc-dev/shiori/internal/gen/shiori/history/v1/historyv1connect"
+	local "github.com/3arc-dev/shiori/internal/gen/shiori/local/v1/localv1connect"
+	observation "github.com/3arc-dev/shiori/internal/gen/shiori/observation/v1/observationv1connect"
+	pairing "github.com/3arc-dev/shiori/internal/gen/shiori/pairing/v1/pairingv1connect"
+	session "github.com/3arc-dev/shiori/internal/gen/shiori/session/v1/sessionv1connect"
+	worker "github.com/3arc-dev/shiori/internal/gen/shiori/worker/v1/workerv1connect"
+)
+
+// Listeners are inclusive masks. The daemon UI adds Daemon to UI.
+// A read server adds Notifications only when a UI owner is available.
+type Listener uint8
+
+const (
+	ReadSocket Listener = 1 << iota
+	Notifications
+	UI
+	Daemon
+	HTTPS
+	Worker
+)
+
+type Scope string
+
+const (
+	LocalOnly Scope = ""
+	PairCode  Scope = "pair"
+	ReadOnly  Scope = "read-only"
+	Execute   Scope = "execute"
+	Full      Scope = "full"
+)
+
+// Covers compares device scopes only. Neither an unrecognized scope nor a
+// one-time pairing code grants any of these privileges.
+func (s Scope) Covers(required Scope) bool {
+	switch required {
+	case ReadOnly:
+		return s == ReadOnly || s == Execute || s == Full
+	case Execute:
+		return s == Execute || s == Full
+	case Full:
+		return s == Full
+	default:
+		return false
+	}
+}
+
+type Route struct {
+	Procedure string
+	Listeners Listener
+	Minimum   Scope
+}
+
+// Routes maps application operations to generated procedure names. A listener
+// must also have an implementation registered to make an operation available.
+var Routes = map[string]Route{
+	"app.status":                        {observation.ObservationServiceGetStatusProcedure, ReadSocket | UI | HTTPS, ReadOnly},
+	"providers.diagnostics":             {observation.ObservationServiceGetProviderDiagnosticsProcedure, ReadSocket | UI | HTTPS, ReadOnly},
+	"threads.list":                      {session.SessionServiceListThreadsProcedure, ReadSocket | UI | HTTPS, ReadOnly},
+	"threads.get":                       {session.SessionServiceGetThreadProcedure, ReadSocket | UI, LocalOnly},
+	"projects.list":                     {session.SessionServiceListProjectsProcedure, ReadSocket | UI | HTTPS, ReadOnly},
+	"skills.list":                       {observation.ObservationServiceListSkillsProcedure, ReadSocket | UI, LocalOnly},
+	"models.list":                       {observation.ObservationServiceListModelsProcedure, UI | HTTPS, ReadOnly},
+	"quota.get":                         {observation.ObservationServiceGetQuotaProcedure, UI, LocalOnly},
+	"ui.waitChanges":                    {observation.ObservationServiceWatchChangesProcedure, UI | HTTPS, ReadOnly},
+	"ui.notify":                         {observation.ObservationServiceNotifyProcedure, Notifications, LocalOnly},
+	"ui.notifySubagentQueue":            {observation.ObservationServiceNotifySubsessionQueueProcedure, Notifications, LocalOnly},
+	"threads.createDraft":               {session.SessionServiceCreateDraftProcedure, UI | HTTPS, Execute},
+	"threads.saveDraft":                 {session.SessionServiceSaveDraftProcedure, UI | HTTPS, Execute},
+	"threads.send":                      {session.SessionServiceSendProcedure, UI | HTTPS, Execute},
+	"threads.enqueue":                   {session.SessionServiceEnqueueProcedure, UI | HTTPS, Execute},
+	"threads.stop":                      {session.SessionServiceStopProcedure, UI | HTTPS, Execute},
+	"threads.archive":                   {session.SessionServiceArchiveProcedure, UI | HTTPS, Execute},
+	"threads.answerPermission":          {session.SessionServiceAnswerPermissionProcedure, UI | HTTPS, Full},
+	"threads.fork":                      {session.SessionServiceForkProcedure, UI, LocalOnly},
+	"threads.rewind":                    {session.SessionServiceRewindProcedure, UI, LocalOnly},
+	"threads.undoRewind":                {session.SessionServiceUndoRewindProcedure, UI, LocalOnly},
+	"threads.retryComputerUse":          {session.SessionServiceRetryComputerUseProcedure, UI, LocalOnly},
+	"threads.resumeInterrupted":         {session.SessionServiceResumeInterruptedProcedure, UI, LocalOnly},
+	"threads.dismissCrashRecovery":      {session.SessionServiceDismissCrashRecoveryProcedure, UI, LocalOnly},
+	"threads.approvalRecovery":          {local.LocalManagementServiceGetApprovalRecoveryProcedure, UI, LocalOnly},
+	"threads.resolveApprovalOutcome":    {local.LocalManagementServiceResolveApprovalOutcomeProcedure, UI, LocalOnly},
+	"threads.dequeue":                   {session.SessionServiceDequeueProcedure, UI, LocalOnly},
+	"threads.sendQueued":                {session.SessionServiceSendQueuedProcedure, UI, LocalOnly},
+	"threads.steerQueued":               {session.SessionServiceSteerQueuedProcedure, UI, LocalOnly},
+	"threads.handoff":                   {session.SessionServiceHandoffProcedure, UI, LocalOnly},
+	"threads.setPermissionMode":         {session.SessionServiceSetPermissionModeProcedure, UI, LocalOnly},
+	"threads.setTitle":                  {session.SessionServiceSetTitleProcedure, UI, LocalOnly},
+	"threads.unarchive":                 {session.SessionServiceUnarchiveProcedure, UI, LocalOnly},
+	"threads.delete":                    {session.SessionServiceDeleteProcedure, UI, LocalOnly},
+	"projects.add":                      {local.LocalManagementServiceAddProjectProcedure, UI, LocalOnly},
+	"projects.update":                   {local.LocalManagementServiceUpdateProjectProcedure, UI, LocalOnly},
+	"projects.remove":                   {local.LocalManagementServiceRemoveProjectProcedure, UI, LocalOnly},
+	"opencodeGo.key.get":                {local.LocalManagementServiceGetOpenCodeGoKeyProcedure, UI, LocalOnly},
+	"opencodeGo.key.set":                {local.LocalManagementServiceSetOpenCodeGoKeyProcedure, UI, LocalOnly},
+	"approvalSettings.get":              {local.LocalManagementServiceGetApprovalSettingsProcedure, UI, LocalOnly},
+	"approvalSettings.set":              {local.LocalManagementServiceSetApprovalSettingsProcedure, UI, LocalOnly},
+	"approvalSettings.addExactCommands": {local.LocalManagementServiceAddExactCommandsProcedure, UI, LocalOnly},
+	"autoApproval.history":              {local.LocalManagementServiceGetApprovalHistoryProcedure, UI, LocalOnly},
+	"autoApproval.matches":              {local.LocalManagementServiceMatchApprovalRulesProcedure, UI, LocalOnly},
+	"autoApproval.test":                 {local.LocalManagementServiceTestAutoApprovalProcedure, UI, LocalOnly},
+	"autoApproval.set":                  {local.LocalManagementServiceSetAutoApprovalProcedure, UI, LocalOnly},
+	"autoApproval.organize":             {local.LocalManagementServiceOrganizeApprovalRulesProcedure, UI, LocalOnly},
+	"judgeSettings.get":                 {local.LocalManagementServiceGetJudgeSettingsProcedure, UI, LocalOnly},
+	"judgeSettings.set":                 {local.LocalManagementServiceSetJudgeSettingsProcedure, UI, LocalOnly},
+	"judgeKey.set":                      {local.LocalManagementServiceSetJudgeKeyProcedure, UI, LocalOnly},
+	"judgeKey.clear":                    {local.LocalManagementServiceClearJudgeKeyProcedure, UI, LocalOnly},
+	"judgeStatus.get":                   {observation.ObservationServiceGetJudgeStatusProcedure, UI | HTTPS, ReadOnly},
+	"defaultPermissionModes.get":        {local.LocalManagementServiceGetDefaultPermissionModesProcedure, UI, LocalOnly},
+	"defaultPermissionModes.set":        {local.LocalManagementServiceSetDefaultPermissionModesProcedure, UI, LocalOnly},
+	"remoteProjects.get":                {local.LocalManagementServiceGetRemoteProjectsProcedure, Daemon, LocalOnly},
+	"remoteProjects.set":                {local.LocalManagementServiceSetRemoteProjectsProcedure, Daemon, LocalOnly},
+	"mobileNotifications.get":           {local.LocalManagementServiceGetMobileNotificationsProcedure, Daemon, LocalOnly},
+	"mobileNotifications.set":           {local.LocalManagementServiceSetMobileNotificationsProcedure, Daemon, LocalOnly},
+	"remote.pair":                       {local.LocalManagementServicePairProcedure, Daemon, LocalOnly},
+	"remote.enableAndPair":              {local.LocalManagementServiceEnableAndPairProcedure, Daemon, LocalOnly},
+	"remote.devices":                    {local.LocalManagementServiceListDevicesProcedure, Daemon, LocalOnly},
+	"remote.revoke":                     {local.LocalManagementServiceRevokeDeviceProcedure, Daemon, LocalOnly},
+	"threads.getMobile":                 {session.SessionServiceGetMobileThreadProcedure, HTTPS, ReadOnly},
+	"threads.getMobileTurns":            {session.SessionServiceGetMobileTurnsProcedure, HTTPS, ReadOnly},
+	"threads.previewFile":               {file.FileServicePreviewFileProcedure, UI | HTTPS, Execute},
+	"devices.unregister":                {pairing.PairingServiceUnregisterSelfProcedure, HTTPS, ReadOnly},
+	"run.stop":                          {worker.WorkerServiceRunStopProcedure, Worker, LocalOnly},
+	"run.steer":                         {worker.WorkerServiceRunSteerProcedure, Worker, LocalOnly},
+	"permission.answer":                 {worker.WorkerServiceAnswerPermissionProcedure, Worker, LocalOnly},
+	"hook.approve":                      {worker.WorkerServiceApproveHookProcedure, Worker, LocalOnly},
+	"devices.pair":                      {pairing.PairingServiceRequestPairingProcedure, HTTPS, PairCode},
+	"history.manifest":                  {history.HistorySyncServiceListManifestProcedure, HTTPS, ReadOnly},
+	"history.batch":                     {history.HistorySyncServiceGetBatchProcedure, HTTPS, ReadOnly},
+	"executionProjects.get":             {local.LocalManagementServiceGetExecutionProjectsProcedure, Daemon, LocalOnly},
+	"executionProjects.set":             {local.LocalManagementServiceSetExecutionProjectsProcedure, Daemon, LocalOnly},
+	"remote.pending":                    {local.LocalManagementServiceListPendingPairingsProcedure, Daemon, LocalOnly},
+	"remote.decide":                     {local.LocalManagementServiceDecidePairingProcedure, Daemon, LocalOnly},
+	"remote.scope":                      {local.LocalManagementServiceSetDeviceScopeProcedure, Daemon, LocalOnly},
+}

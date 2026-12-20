@@ -200,84 +200,13 @@ func (c *commandLine) serve(args []string, inherited, daemon bool) (serveErr err
 				return report, err
 			})
 		}
-		methods["ui.waitChanges"] = handle(func(ctx context.Context, p struct {
-			Generation uint64 `json:"generation"`
-		}) (any, error) {
+		addChangeMethod(methods, func() (uint64, <-chan struct{}) {
 			mu.Lock()
-			current, signal := generation, changed
-			mu.Unlock()
-			if current == p.Generation {
-				select {
-				case <-signal:
-				case <-ctx.Done():
-					if !errors.Is(ctx.Err(), context.DeadlineExceeded) {
-						return nil, ctx.Err()
-					}
-				}
-				mu.Lock()
-				current = generation
-				mu.Unlock()
-			}
-			return map[string]uint64{"generation": current}, nil
+			defer mu.Unlock()
+			return generation, changed
 		})
 		if daemon {
-			remoteMethods := socketapi.Methods{}
-			for _, name := range []string{"app.status", "judgeStatus.get", "providers.diagnostics", "threads.list", "projects.list", "ui.waitChanges", "threads.previewFile"} {
-				remoteMethods[name] = methods[name]
-			}
-			remoteMethods["models.list"] = handle(func(ctx context.Context, _ struct{ Refresh bool }) (any, error) {
-				return ui.Lookup.Models(ctx, false)
-			})
-			remoteMethods["threads.getMobile"] = func(ctx context.Context, raw json.RawMessage) (any, *socketapi.Error) {
-				result, rpcErr := methods["threads.get"](ctx, raw)
-				if rpcErr != nil {
-					return nil, rpcErr
-				}
-				detail, ok := result.(threadDetails)
-				if !ok {
-					return nil, &socketapi.Error{Code: "internal", Message: "invalid detail"}
-				}
-				mobile, err := makeMobileDetails(detail)
-				return mobile, rpcError(err)
-			}
-			remoteMethods["threads.getMobileTurns"] = func(ctx context.Context, raw json.RawMessage) (any, *socketapi.Error) {
-				var p struct {
-					ID           string `json:"id"`
-					BeforeTurnID string `json:"beforeTurnId"`
-					Limit        int    `json:"limit,omitempty"`
-				}
-				if len(raw) == 0 || string(raw) == "null" {
-					return nil, &socketapi.Error{Code: "invalid_params", Message: "params is required"}
-				}
-				dec := json.NewDecoder(strings.NewReader(string(raw)))
-				dec.DisallowUnknownFields()
-				if err := dec.Decode(&p); err != nil {
-					return nil, &socketapi.Error{Code: "invalid_params", Message: err.Error()}
-				}
-				if !domain.ValidID(p.ID) {
-					return nil, &socketapi.Error{Code: "invalid_params", Message: "Invalid session ID"}
-				}
-				if strings.TrimSpace(p.BeforeTurnID) == "" {
-					return nil, &socketapi.Error{Code: "invalid_params", Message: "beforeTurnId is required"}
-				}
-				rawID, err := json.Marshal(threadParams{ID: p.ID})
-				if err != nil {
-					return nil, rpcError(err)
-				}
-				result, rpcErr := methods["threads.get"](ctx, rawID)
-				if rpcErr != nil {
-					return nil, rpcErr
-				}
-				detail, ok := result.(threadDetails)
-				if !ok {
-					return nil, &socketapi.Error{Code: "internal", Message: "invalid detail"}
-				}
-				page, err := makeMobileTurnPage(detail, p.BeforeTurnID, p.Limit)
-				return page, rpcError(err)
-			}
-			for name, method := range c.remoteMutationMethods(ui, methods) {
-				remoteMethods[name] = method
-			}
+			remoteMethods := c.httpsMethods(ui, methods)
 			stopRemote := setupRemote(ctx, c.store, instance, methods, remoteMethods, warn)
 			defer stopRemote()
 		}
@@ -296,21 +225,7 @@ func (c *commandLine) serve(args []string, inherited, daemon bool) (serveErr err
 					namedUI = ui
 				}
 				named := c.readMethods(namedUI, warn)
-				named["ui.notify"] = handle(func(_ context.Context, _ struct{}) (any, error) {
-					notify()
-					return struct{}{}, nil
-				})
-				named["ui.notifySubagentQueue"] = handle(func(_ context.Context, id string) (any, error) {
-					if !domain.ValidID(id) {
-						return nil, domain.Invalid("Invalid parent session ID")
-					}
-					if ctx.Err() != nil {
-						return nil, domain.ErrConflict
-					}
-					err := ui.ResumeSubagentQueue(id)
-					notify()
-					return struct{}{}, err
-				})
+				addNotificationMethods(ctx, named, ui, notify)
 				if err := socketapi.ServeNamed(ctx, listener, named); err != nil {
 					warn(err)
 				}
@@ -378,6 +293,104 @@ func (c *commandLine) serve(args []string, inherited, daemon bool) (serveErr err
 		return err
 	}
 	return socketapi.ServeNamed(ctx, listener, c.readMethods(nil, warn))
+}
+
+func (c *commandLine) httpsMethods(ui *app.UI, methods socketapi.Methods) socketapi.Methods {
+	remoteMethods := socketapi.Methods{}
+	for _, name := range []string{"app.status", "judgeStatus.get", "providers.diagnostics", "threads.list", "projects.list", "ui.waitChanges", "threads.previewFile"} {
+		remoteMethods[name] = methods[name]
+	}
+	remoteMethods["models.list"] = handle(func(ctx context.Context, _ struct{ Refresh bool }) (any, error) {
+		return ui.Lookup.Models(ctx, false)
+	})
+	remoteMethods["threads.getMobile"] = func(ctx context.Context, raw json.RawMessage) (any, *socketapi.Error) {
+		result, rpcErr := methods["threads.get"](ctx, raw)
+		if rpcErr != nil {
+			return nil, rpcErr
+		}
+		detail, ok := result.(threadDetails)
+		if !ok {
+			return nil, &socketapi.Error{Code: "internal", Message: "invalid detail"}
+		}
+		mobile, err := makeMobileDetails(detail)
+		return mobile, rpcError(err)
+	}
+	remoteMethods["threads.getMobileTurns"] = func(ctx context.Context, raw json.RawMessage) (any, *socketapi.Error) {
+		var p struct {
+			ID           string `json:"id"`
+			BeforeTurnID string `json:"beforeTurnId"`
+			Limit        int    `json:"limit,omitempty"`
+		}
+		if len(raw) == 0 || string(raw) == "null" {
+			return nil, &socketapi.Error{Code: "invalid_params", Message: "params is required"}
+		}
+		dec := json.NewDecoder(strings.NewReader(string(raw)))
+		dec.DisallowUnknownFields()
+		if err := dec.Decode(&p); err != nil {
+			return nil, &socketapi.Error{Code: "invalid_params", Message: err.Error()}
+		}
+		if !domain.ValidID(p.ID) {
+			return nil, &socketapi.Error{Code: "invalid_params", Message: "Invalid session ID"}
+		}
+		if strings.TrimSpace(p.BeforeTurnID) == "" {
+			return nil, &socketapi.Error{Code: "invalid_params", Message: "beforeTurnId is required"}
+		}
+		rawID, err := json.Marshal(threadParams{ID: p.ID})
+		if err != nil {
+			return nil, rpcError(err)
+		}
+		result, rpcErr := methods["threads.get"](ctx, rawID)
+		if rpcErr != nil {
+			return nil, rpcErr
+		}
+		detail, ok := result.(threadDetails)
+		if !ok {
+			return nil, &socketapi.Error{Code: "internal", Message: "invalid detail"}
+		}
+		page, err := makeMobileTurnPage(detail, p.BeforeTurnID, p.Limit)
+		return page, rpcError(err)
+	}
+	for name, method := range c.remoteMutationMethods(ui, methods) {
+		remoteMethods[name] = method
+	}
+	return remoteMethods
+}
+
+func addChangeMethod(methods socketapi.Methods, snapshot func() (uint64, <-chan struct{})) {
+	methods["ui.waitChanges"] = handle(func(ctx context.Context, p struct {
+		Generation uint64 `json:"generation"`
+	}) (any, error) {
+		current, signal := snapshot()
+		if current == p.Generation {
+			select {
+			case <-signal:
+			case <-ctx.Done():
+				if !errors.Is(ctx.Err(), context.DeadlineExceeded) {
+					return nil, ctx.Err()
+				}
+			}
+			current, _ = snapshot()
+		}
+		return map[string]uint64{"generation": current}, nil
+	})
+}
+
+func addNotificationMethods(ctx context.Context, named socketapi.Methods, ui *app.UI, notify func()) {
+	named["ui.notify"] = handle(func(_ context.Context, _ struct{}) (any, error) {
+		notify()
+		return struct{}{}, nil
+	})
+	named["ui.notifySubagentQueue"] = handle(func(_ context.Context, id string) (any, error) {
+		if !domain.ValidID(id) {
+			return nil, domain.Invalid("Invalid parent session ID")
+		}
+		if ctx.Err() != nil {
+			return nil, domain.ErrConflict
+		}
+		err := ui.ResumeSubagentQueue(id)
+		notify()
+		return struct{}{}, err
+	})
 }
 
 type executionInfo struct {
