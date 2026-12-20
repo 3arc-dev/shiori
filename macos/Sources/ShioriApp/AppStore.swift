@@ -695,13 +695,9 @@ final class AppStore {
         }
     }
 
-    func syncApprovalLanguage(_ language: UILanguage) {
+    func syncApprovalLanguage(_ language: UILanguage) throws {
         guard api != nil else { return }
-        do {
-            try language.writeApprovalLanguage(root: URL(fileURLWithPath: ServerProcess.stateRoot()))
-        } catch {
-            alertMessage = error.localizedDescription
-        }
+        try language.writeApprovalLanguage(root: URL(fileURLWithPath: ServerProcess.stateRoot()))
     }
 
     func boot() {
@@ -742,7 +738,11 @@ final class AppStore {
                 let initialThreads = try await client.listThreads()
                 self.daemonConnected = info.daemonStateRoot != nil
                 self.api = client
-                self.syncApprovalLanguage(.stored(in: self.defaults))
+                do {
+                    try self.syncApprovalLanguage(.stored(in: self.defaults))
+                } catch {
+                    self.alertMessage = error.localizedDescription
+                }
                 self.isBooting = false
                 await self.refreshList(preloaded: initialThreads)
                 await self.loadProjects()
@@ -1696,15 +1696,11 @@ final class AppStore {
     }
 
     /// Save the OpenCodeGo quota API key. An empty value clears the setting and restores the default OpenCode credentials.
-    func saveOpencodeGoKey(_ rawKey: String) async {
-        guard let api else { return }
+    func saveOpencodeGoKey(_ rawKey: String) async throws {
+        guard let api else { throw APIError.transport(UIString.storeConnectCore.text(UILanguage.stored())) }
         let key = rawKey.trimmingCharacters(in: .whitespacesAndNewlines)
-        do {
-            opencodeGoKeyConfigured = try await api.setOpencodeGoKey(key)
-            await loadQuota()
-        } catch {
-            alertMessage = error.localizedDescription
-        }
+        opencodeGoKeyConfigured = try await api.setOpencodeGoKey(key)
+        Task { await loadQuota() }
     }
 
     func isLoadingQuota(tool: String? = nil) -> Bool {

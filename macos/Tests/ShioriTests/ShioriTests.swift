@@ -6,6 +6,25 @@ import SwiftUI
 import XCTest
 
 final class ShioriTests: XCTestCase {
+    func testSettingsSaveFeedbackIsLocalAndClearsAfterEditing() {
+        var visibility = SettingsSaveState.idle
+        var credential = SettingsSaveState.idle
+        XCTAssertNil(visibility.label(changed: false))
+        XCTAssertEqual(visibility.label(changed: true), .unsaved)
+        visibility = .saved
+        XCTAssertEqual(credential.label(changed: true), .unsaved)
+        credential = .saving
+        XCTAssertEqual(credential.label(changed: true), .saving)
+        credential = .failed
+        XCTAssertEqual(credential.label(changed: true), .settingsSaveFailed)
+        XCTAssertEqual(visibility.label(changed: false), .saved)
+        credential.draftChanged(false)
+        XCTAssertNil(credential.label(changed: false))
+        visibility.draftChanged(true)
+        XCTAssertEqual(visibility.label(changed: true), .unsaved)
+        XCTAssertNil(visibility.label(changed: false))
+    }
+
     @MainActor
     func testFocusRingTracksKeyWindowWithoutMovingSelection() throws {
         let palette = try XCTUnwrap(EditorPalette(Array(repeating: "ffffff", count: 16).joined(separator: " ")))

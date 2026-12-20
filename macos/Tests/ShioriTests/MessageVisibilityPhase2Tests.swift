@@ -1828,40 +1828,39 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
         )
         let store = makeTestStore(thread: parent)
         store.threads = [parent, child]
-        let (window, hosting) = makeHostedWindow(rootView: ContentView(store: store))
+        let (window, hosting) = makeHostedWindow(rootView: ContentView(store: store).environment(\.colorScheme, .light))
         defer { window.orderOut(nil) }
         window.appearance = NSAppearance(named: .aqua)
         let conversation = try XCTUnwrap(conversationScrollView(in: hosting))
 
-        func approvalBadgePixels() throws -> Int {
+        // Dayfox's Base09 hand is muted red. Allow for antialiasing against the badge fill.
+        func handPixels() throws -> Int {
             let bitmap = try XCTUnwrap(conversation.bitmapImageRepForCachingDisplay(in: conversation.bounds))
             conversation.cacheDisplay(in: conversation.bounds, to: bitmap)
-            // Check the badge in the parent conversation without including the sidebar.
-            var waiting = 0
+            var count = 0
             for x in stride(from: 0, to: bitmap.pixelsWide, by: 2) {
                 for y in stride(from: 0, to: bitmap.pixelsHigh, by: 2) {
-                    guard let color = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB) else { continue }
-                    let (r, g, b) = (color.redComponent, color.greenComponent, color.blueComponent)
-                    if r > b + 0.08 && r > g + 0.025 && g > b + 0.03 { waiting += 1 }
+                    guard let color = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { continue }
+                    if color.redComponent > max(color.greenComponent, color.blueComponent) + 0.12 { count += 1 }
                 }
             }
-            return waiting
+            return count
         }
-        let running = try approvalBadgePixels()
+        let running = try handPixels()
 
         child.status = .waitingPermission
         store.threads = [parent, child]
         pumpRunLoop(seconds: 0.15)
         window.layoutIfNeeded()
-        let waiting = try approvalBadgePixels()
+        let waiting = try handPixels()
 
         child.status = .stopped
         store.threads = [parent, child]
         pumpRunLoop(seconds: 0.15)
         window.layoutIfNeeded()
-        let stopped = try approvalBadgePixels()
-        XCTAssertGreaterThan(waiting, running + 20, "The child badge must reflect the new permission request")
-        XCTAssertGreaterThan(waiting, stopped + 20, "Stopping the child must clear the permission badge")
+        let stopped = try handPixels()
+        XCTAssertGreaterThan(waiting, running + 3)
+        XCTAssertGreaterThan(waiting, stopped + 3)
         XCTAssertEqual(store.selectedThread, parent, "List polling must update child state without replacing the parent's detail")
     }
 

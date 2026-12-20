@@ -210,7 +210,7 @@ public enum UIString: String, CaseIterable, Sendable {
     case resolvedDaemon, resolvedCore, resolvedPath, checkingCLIs, reload, providerExecutables, providerPathsInfo
     case serverName, toolName, command
     case regularExpression
-    case save, saved, approvalsInfo, loadingRules, loadingModes
+    case save, saved, unsaved, saving, settingsSaveFailed, approvalsInfo, loadingRules, loadingModes
     case defaultModes, defaultModesInfo, newAPIKey, delete, openCodeKey, quotaConfigured, quotaCredentials
     case pairInstructions, showPairQR, showNewQR, creatingQR, pairQRLabel, scanInstructions, pairing
     case pairingEnableInfo, loadingDevices, enablePhone, noPairedDevices, unnamedDevice, revoke, reloadDevices
@@ -1379,6 +1379,9 @@ public enum UIString: String, CaseIterable, Sendable {
             case .regularExpression: "正規表現"
             case .save: "保存"
             case .saved: "保存済み"
+            case .unsaved: "未保存"
+            case .saving: "保存中…"
+            case .settingsSaveFailed: "変更を保存できませんでした。"
             case .approvalsInfo: "次のターンから、この Mac のすべてのプロジェクトで一致するリクエストが自動的に承認されます。"
             case .loadingRules: "承認ルールを読み込み中…"
             case .loadingModes: "デフォルトの権限モードを読み込み中…"
@@ -2173,6 +2176,9 @@ public enum UIString: String, CaseIterable, Sendable {
             case .regularExpression: "Regular Expression"
             case .save: "Save"
             case .saved: "Saved"
+            case .unsaved: "Unsaved"
+            case .saving: "Saving…"
+            case .settingsSaveFailed: "Could not save changes."
             case .approvalsInfo: "Starting with the next turn, matching requests will be approved automatically in every project on this Mac."
             case .loadingRules: "Loading approval rules…"
             case .loadingModes: "Loading default permission modes…"
