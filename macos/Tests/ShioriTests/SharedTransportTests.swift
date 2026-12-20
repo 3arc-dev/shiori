@@ -158,6 +158,8 @@ private actor ExternalDraftTransport: RPCTransport {
     private var dequeueReply: CheckedContinuation<Void, Never>?
     private var pauseDequeue = false
     private var detailFailures = 0
+    private var unknownOutcome = false
+    func requireApprovalReview() { unknownOutcome = true }
     private var failSave = false
     func failNextSave() { failSave = true }
     private var startError: String?
@@ -207,6 +209,10 @@ private actor ExternalDraftTransport: RPCTransport {
             return try JSONSerialization.data(withJSONObject: ["v": 1, "id": request["id"]!, "result": ["id": "other", "title": "Other", "provider": "codex", "updatedAt": "now", "status": "idle", "turns": []]])
         }
         var thread: [String: Any] = ["id": "t", "title": "T", "provider": "codex", "cwd": "/tmp", "updatedAt": "now", "status": "idle", "draftGeneration": generation, "hasDraft": true]
+        if unknownOutcome {
+            thread["crashRecovery"] = ["originTurnId": "turn", "interruptedTurnId": "turn", "status": "manual_required",
+                                       "attempts": 0, "maxAttempts": 2, "reason": "approval_outcome_unknown", "updatedAt": "now"] as [String: Any]
+        }
         if generation == 0 {
             thread["status"] = status
             thread["hasDraft"] = false
@@ -767,6 +773,24 @@ final class SharedTransportTests: XCTestCase {
         XCTAssertEqual(saved.draftGeneration, 7)
         let expected = await transport.savedGeneration()
         XCTAssertEqual(expected, 6)
+    }
+
+    @MainActor
+    func testSendConflictExplainsApprovalRecoveryAndKeepsDraft() async throws {
+        let transport = ExternalDraftTransport()
+        let store = AppStore(defaults: UserDefaults(suiteName: UUID().uuidString)!, api: APIClient(transport: transport))
+        defer { store.shutdown() }
+        store.daemonConnected = true
+        try await select("t", in: store)
+        await transport.requireApprovalReview()
+        store.draftPrompt = "retry"
+        XCTAssertTrue(store.sendCurrentDraft())
+        for _ in 0..<100 where store.isSending { try await Task.sleep(for: .milliseconds(10)) }
+        let language = UILanguage.stored()
+        let message = try XCTUnwrap(store.alertMessage)
+        XCTAssertTrue(message.contains(UIString.approvalReview.text(language)))
+        XCTAssertTrue(message.contains(UIString.approvalConfirmAction.text(language)))
+        XCTAssertEqual(store.draftPrompt, "retry")
     }
 
     @MainActor
