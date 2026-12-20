@@ -46,6 +46,7 @@ type Tx struct {
 	store        *Store
 	history      map[string]historyThread
 	applied      map[string]uint64
+	replayed     map[string][]batchStamp
 	seq          uint64
 	damaged      error
 	writable     bool
@@ -259,7 +260,7 @@ func (s *Store) locked(mode int, operation func() error) error {
 
 // Read uses a shared filesystem lock; Update serializes writers.
 func (s *Store) Read(operation func(*Tx) error) error {
-	return s.transaction(false, operation)
+	return s.transaction(readState, operation)
 }
 
 // SetUpdateObserver installs an in-process notification for committed writes.
@@ -270,7 +271,7 @@ func (s *Store) SetUpdateObserver(observer func()) {
 }
 
 func (s *Store) Update(operation func(*Tx) error) error {
-	err := s.transaction(true, operation)
+	err := s.transaction(writeState, operation)
 	if err == nil {
 		s.notifyUpdate()
 	}
@@ -286,7 +287,16 @@ func (s *Store) notifyUpdate() {
 	}
 }
 
-func (s *Store) transaction(write bool, operation func(*Tx) error) error {
+type transactionMode int
+
+const (
+	readState transactionMode = iota
+	writeState
+	receiveHistory
+)
+
+func (s *Store) transaction(access transactionMode, operation func(*Tx) error) error {
+	write := access != readState
 	mode := syscall.LOCK_SH
 	if write {
 		mode = syscall.LOCK_EX
@@ -299,17 +309,20 @@ func (s *Store) transaction(write bool, operation func(*Tx) error) error {
 		}
 		snapshot := *s.cached
 		snapshot.Diagnostics = append([]Diagnostic(nil), s.cached.Diagnostics...)
-		snapshot.writable = write
+		snapshot.writable = access == writeState
 		tx := &snapshot
 		if write {
 			// Keep the cached read snapshot immutable when the writer
 			// applies an update to its history map.
 			tx.history = maps.Clone(snapshot.history)
 			tx.applied = maps.Clone(snapshot.applied)
+			tx.replayed = maps.Clone(snapshot.replayed)
 		}
 		s.mu.Unlock()
-		if write && tx.damaged != nil {
-			return fmt.Errorf("Stopped writing history for this machine: %w", tx.damaged)
+		if access == writeState {
+			if err := tx.checkWriter(); err != nil {
+				return err
+			}
 		}
 		err := operation(tx)
 		if write {
@@ -502,6 +515,7 @@ func (s *Store) tryIncremental(nowNano int64) (bool, error) {
 			copied := *s.cached
 			copied.history = maps.Clone(s.cached.history)
 			copied.applied = maps.Clone(s.cached.applied)
+			copied.replayed = maps.Clone(s.cached.replayed)
 			copied.Diagnostics = append([]Diagnostic(nil), s.cached.Diagnostics...)
 			next = &copied
 		}

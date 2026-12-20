@@ -126,6 +126,15 @@ const (
 	// LocalManagementServiceSetDeviceScopeProcedure is the procedure name of the
 	// LocalManagementService's SetDeviceScope RPC.
 	LocalManagementServiceSetDeviceScopeProcedure = "/shiori.local.v1.LocalManagementService/SetDeviceScope"
+	// LocalManagementServiceListSyncStatusProcedure is the procedure name of the
+	// LocalManagementService's ListSyncStatus RPC.
+	LocalManagementServiceListSyncStatusProcedure = "/shiori.local.v1.LocalManagementService/ListSyncStatus"
+	// LocalManagementServiceSetHistorySyncProcedure is the procedure name of the
+	// LocalManagementService's SetHistorySync RPC.
+	LocalManagementServiceSetHistorySyncProcedure = "/shiori.local.v1.LocalManagementService/SetHistorySync"
+	// LocalManagementServicePullHistoryProcedure is the procedure name of the LocalManagementService's
+	// PullHistory RPC.
+	LocalManagementServicePullHistoryProcedure = "/shiori.local.v1.LocalManagementService/PullHistory"
 )
 
 var (
@@ -367,6 +376,27 @@ var (
 			Procedure:  LocalManagementServiceSetDeviceScopeProcedure,
 		}
 	})
+	localManagementServiceListSyncStatusSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_shiori_local_v1_local_proto.Services().ByName("LocalManagementService").Methods().ByName("ListSyncStatus"),
+			Procedure:  LocalManagementServiceListSyncStatusProcedure,
+		}
+	})
+	localManagementServiceSetHistorySyncSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_shiori_local_v1_local_proto.Services().ByName("LocalManagementService").Methods().ByName("SetHistorySync"),
+			Procedure:  LocalManagementServiceSetHistorySyncProcedure,
+		}
+	})
+	localManagementServicePullHistorySpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_shiori_local_v1_local_proto.Services().ByName("LocalManagementService").Methods().ByName("PullHistory"),
+			Procedure:  LocalManagementServicePullHistoryProcedure,
+		}
+	})
 )
 
 // LocalManagementServiceClient is a client for the shiori.local.v1.LocalManagementService service.
@@ -436,6 +466,9 @@ type LocalManagementServiceClient interface {
 	ListPendingPairings(context.Context, *v1.ListPendingPairingsRequest) (*v1.ListPendingPairingsResponse, error)
 	DecidePairing(context.Context, *v1.DecidePairingRequest) (*v1.DecidePairingResponse, error)
 	SetDeviceScope(context.Context, *v1.SetDeviceScopeRequest) (*v1.SetDeviceScopeResponse, error)
+	ListSyncStatus(context.Context, *v1.ListSyncStatusRequest) (*v1.ListSyncStatusResponse, error)
+	SetHistorySync(context.Context, *v1.SetHistorySyncRequest) (*v1.SetHistorySyncResponse, error)
+	PullHistory(context.Context, *v1.PullHistoryRequest) (*v1.PullHistoryResponse, error)
 }
 
 // NewLocalManagementServiceClient constructs a client for the
@@ -513,6 +546,9 @@ type LocalManagementServiceHandler interface {
 	ListPendingPairings(context.Context, *v1.ListPendingPairingsRequest) (*v1.ListPendingPairingsResponse, error)
 	DecidePairing(context.Context, *v1.DecidePairingRequest) (*v1.DecidePairingResponse, error)
 	SetDeviceScope(context.Context, *v1.SetDeviceScopeRequest) (*v1.SetDeviceScopeResponse, error)
+	ListSyncStatus(context.Context, *v1.ListSyncStatusRequest) (*v1.ListSyncStatusResponse, error)
+	SetHistorySync(context.Context, *v1.SetHistorySyncRequest) (*v1.SetHistorySyncResponse, error)
+	PullHistory(context.Context, *v1.PullHistoryRequest) (*v1.PullHistoryResponse, error)
 }
 
 // RegisterLocalManagementServiceHandler registers svc as the shiori.local.v1.LocalManagementService
@@ -554,6 +590,9 @@ func RegisterLocalManagementServiceHandler(server *connect.Server, svc LocalMana
 		connect.Method{Spec: localManagementServiceListPendingPairingsSpec(), Handler: adapter.listPendingPairings},
 		connect.Method{Spec: localManagementServiceDecidePairingSpec(), Handler: adapter.decidePairing},
 		connect.Method{Spec: localManagementServiceSetDeviceScopeSpec(), Handler: adapter.setDeviceScope},
+		connect.Method{Spec: localManagementServiceListSyncStatusSpec(), Handler: adapter.listSyncStatus},
+		connect.Method{Spec: localManagementServiceSetHistorySyncSpec(), Handler: adapter.setHistorySync},
+		connect.Method{Spec: localManagementServicePullHistorySpec(), Handler: adapter.pullHistory},
 	)
 }
 
@@ -694,6 +733,18 @@ func (UnimplementedLocalManagementServiceHandler) DecidePairing(context.Context,
 
 func (UnimplementedLocalManagementServiceHandler) SetDeviceScope(context.Context, *v1.SetDeviceScopeRequest) (*v1.SetDeviceScopeResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, "shiori.local.v1.LocalManagementService.SetDeviceScope is not implemented")
+}
+
+func (UnimplementedLocalManagementServiceHandler) ListSyncStatus(context.Context, *v1.ListSyncStatusRequest) (*v1.ListSyncStatusResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "shiori.local.v1.LocalManagementService.ListSyncStatus is not implemented")
+}
+
+func (UnimplementedLocalManagementServiceHandler) SetHistorySync(context.Context, *v1.SetHistorySyncRequest) (*v1.SetHistorySyncResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "shiori.local.v1.LocalManagementService.SetHistorySync is not implemented")
+}
+
+func (UnimplementedLocalManagementServiceHandler) PullHistory(context.Context, *v1.PullHistoryRequest) (*v1.PullHistoryResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "shiori.local.v1.LocalManagementService.PullHistory is not implemented")
 }
 
 type localManagementServiceClient struct {
@@ -967,6 +1018,30 @@ func (c *localManagementServiceClient) DecidePairing(ctx context.Context, req *v
 func (c *localManagementServiceClient) SetDeviceScope(ctx context.Context, req *v1.SetDeviceScopeRequest) (*v1.SetDeviceScopeResponse, error) {
 	var res v1.SetDeviceScopeResponse
 	if err := c.client.CallUnary(ctx, localManagementServiceSetDeviceScopeSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *localManagementServiceClient) ListSyncStatus(ctx context.Context, req *v1.ListSyncStatusRequest) (*v1.ListSyncStatusResponse, error) {
+	var res v1.ListSyncStatusResponse
+	if err := c.client.CallUnary(ctx, localManagementServiceListSyncStatusSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *localManagementServiceClient) SetHistorySync(ctx context.Context, req *v1.SetHistorySyncRequest) (*v1.SetHistorySyncResponse, error) {
+	var res v1.SetHistorySyncResponse
+	if err := c.client.CallUnary(ctx, localManagementServiceSetHistorySyncSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *localManagementServiceClient) PullHistory(ctx context.Context, req *v1.PullHistoryRequest) (*v1.PullHistoryResponse, error) {
+	var res v1.PullHistoryResponse
+	if err := c.client.CallUnary(ctx, localManagementServicePullHistorySpec(), req, &res); err != nil {
 		return nil, err
 	}
 	return &res, nil
@@ -1376,6 +1451,42 @@ func (h localManagementServiceHandler) setDeviceScope(ctx context.Context, _ con
 		return err
 	}
 	res, err := h.svc.SetDeviceScope(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h localManagementServiceHandler) listSyncStatus(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.ListSyncStatusRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.ListSyncStatus(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h localManagementServiceHandler) setHistorySync(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.SetHistorySyncRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.SetHistorySync(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h localManagementServiceHandler) pullHistory(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.PullHistoryRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.PullHistory(ctx, &req)
 	if err != nil {
 		return err
 	}

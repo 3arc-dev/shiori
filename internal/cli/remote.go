@@ -51,6 +51,24 @@ func readRemoteConfig(root string) (remoteConfig, error) {
 
 func setupRemote(ctx context.Context, store *state.Store, instance string, uiMethods, remoteMethods socketapi.Methods, warn func(error)) func() {
 	root := store.Root()
+	syncer := remote.StartSync(ctx, store, warn)
+	uiMethods["sync.status"] = handle(func(_ context.Context, p struct{ Name string }) (any, error) {
+		return syncer.Status(p.Name)
+	})
+	uiMethods["sync.set"] = handle(func(_ context.Context, p struct {
+		Name    string
+		Enabled *bool
+	}) (any, error) {
+		if p.Enabled == nil {
+			return nil, domain.Invalid("Specify whether to sync history")
+		}
+		status, err := syncer.Set(p.Name, *p.Enabled)
+		return map[string]any{"status": status}, err
+	})
+	uiMethods["sync.pull"] = handle(func(ctx context.Context, p struct{ Name string }) (any, error) {
+		status, err := syncer.Pull(ctx, p.Name)
+		return map[string]any{"status": status}, err
+	})
 	var mu sync.RWMutex
 	handlers := socketapi.Methods{}
 	devices, openErr := remote.OpenDevices(store)
@@ -119,6 +137,7 @@ func setupRemote(ctx context.Context, store *state.Store, instance string, uiMet
 		return result, nil
 	})
 	return func() {
+		syncer.Close()
 		mu.Lock()
 		defer mu.Unlock()
 		if stop != nil {
@@ -275,7 +294,7 @@ func (c *commandLine) remoteCommand(args []string) error {
 		}
 	}
 	if len(args) == 0 || (len(args) == 1 && (args[0] == "--help" || args[0] == "-h")) {
-		const usage = "Usage: shiori remote pair | enable-and-pair | pending | approve ID SCOPE | deny ID | devices | scope ID SCOPE | revoke ID | allowed-projects | allow-project PROJECT_ID on|off | targets | projects | run | show | answer\nSCOPE: read-only, execute or full\n"
+		const usage = "Usage: shiori remote pair | enable-and-pair | pending | approve ID SCOPE | deny ID | devices | scope ID SCOPE | revoke ID | allowed-projects | allow-project PROJECT_ID on|off | targets | sync [NAME [status|on|off|now]] | projects | run | show | answer\nSCOPE: read-only, execute or full\n"
 		if len(args) == 1 {
 			_, err := io.WriteString(c.out, usage)
 			return err
@@ -290,7 +309,11 @@ func (c *commandLine) remoteCommand(args []string) error {
 	if err != nil {
 		return err
 	}
-	ctx, cancel := context.WithTimeout(c.ctx, 5*time.Second)
+	timeout := 5 * time.Second
+	if method == "sync.pull" {
+		timeout = 30 * time.Minute
+	}
+	ctx, cancel := context.WithTimeout(c.ctx, timeout)
 	defer cancel()
 	client, err := socketapi.DialUI(ctx, root)
 	if err != nil {
@@ -349,6 +372,27 @@ func remoteCommandRequest(args []string) (string, map[string]any, error) {
 			return "remote.decide", params, nil
 		}
 		return "remote.scope", params, nil
+	case "sync":
+		if len(args) == 1 {
+			return "sync.status", map[string]any{}, nil
+		}
+		const usage = "Usage: shiori remote sync [NAME [status|on|off|now]]"
+		if len(args) > 3 || strings.TrimSpace(args[1]) == "" {
+			return "", nil, errors.New(usage)
+		}
+		params := map[string]any{"name": args[1]}
+		if len(args) == 2 || args[2] == "status" {
+			return "sync.status", params, nil
+		}
+		switch args[2] {
+		case "on", "off":
+			params["enabled"] = args[2] == "on"
+			return "sync.set", params, nil
+		case "now":
+			return "sync.pull", params, nil
+		default:
+			return "", nil, errors.New(usage)
+		}
 	case "allow-project":
 		if len(args) != 3 || strings.TrimSpace(args[1]) == "" || (args[2] != "on" && args[2] != "off") {
 			return "", nil, errors.New("Usage: shiori remote allow-project <projectId> <on|off>")

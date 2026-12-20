@@ -4642,6 +4642,370 @@ func (*SetDeviceScopeResponse) Descriptor() ([]byte, []int) {
 	return file_shiori_local_v1_local_proto_rawDescGZIP(), []int{84}
 }
 
+type SyncStatus struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Name          *string                `protobuf:"bytes,1,opt,name=name,proto3,oneof" json:"name,omitempty"`
+	MachineId     *string                `protobuf:"bytes,2,opt,name=machine_id,json=machineId,proto3,oneof" json:"machine_id,omitempty"`
+	Enabled       *bool                  `protobuf:"varint,3,opt,name=enabled,proto3,oneof" json:"enabled,omitempty"`
+	Running       *bool                  `protobuf:"varint,4,opt,name=running,proto3,oneof" json:"running,omitempty"`
+	LastSuccess   *string                `protobuf:"bytes,5,opt,name=last_success,json=lastSuccess,proto3,oneof" json:"last_success,omitempty"`
+	LastError     *string                `protobuf:"bytes,6,opt,name=last_error,json=lastError,proto3,oneof" json:"last_error,omitempty"`
+	Imported      *uint64                `protobuf:"varint,7,opt,name=imported,proto3,oneof" json:"imported,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SyncStatus) Reset() {
+	*x = SyncStatus{}
+	mi := &file_shiori_local_v1_local_proto_msgTypes[85]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SyncStatus) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SyncStatus) ProtoMessage() {}
+
+func (x *SyncStatus) ProtoReflect() protoreflect.Message {
+	mi := &file_shiori_local_v1_local_proto_msgTypes[85]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SyncStatus.ProtoReflect.Descriptor instead.
+func (*SyncStatus) Descriptor() ([]byte, []int) {
+	return file_shiori_local_v1_local_proto_rawDescGZIP(), []int{85}
+}
+
+func (x *SyncStatus) GetName() string {
+	if x != nil && x.Name != nil {
+		return *x.Name
+	}
+	return ""
+}
+
+func (x *SyncStatus) GetMachineId() string {
+	if x != nil && x.MachineId != nil {
+		return *x.MachineId
+	}
+	return ""
+}
+
+func (x *SyncStatus) GetEnabled() bool {
+	if x != nil && x.Enabled != nil {
+		return *x.Enabled
+	}
+	return false
+}
+
+func (x *SyncStatus) GetRunning() bool {
+	if x != nil && x.Running != nil {
+		return *x.Running
+	}
+	return false
+}
+
+func (x *SyncStatus) GetLastSuccess() string {
+	if x != nil && x.LastSuccess != nil {
+		return *x.LastSuccess
+	}
+	return ""
+}
+
+func (x *SyncStatus) GetLastError() string {
+	if x != nil && x.LastError != nil {
+		return *x.LastError
+	}
+	return ""
+}
+
+func (x *SyncStatus) GetImported() uint64 {
+	if x != nil && x.Imported != nil {
+		return *x.Imported
+	}
+	return 0
+}
+
+type ListSyncStatusRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Name          *string                `protobuf:"bytes,1,opt,name=name,proto3,oneof" json:"name,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListSyncStatusRequest) Reset() {
+	*x = ListSyncStatusRequest{}
+	mi := &file_shiori_local_v1_local_proto_msgTypes[86]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListSyncStatusRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListSyncStatusRequest) ProtoMessage() {}
+
+func (x *ListSyncStatusRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_shiori_local_v1_local_proto_msgTypes[86]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListSyncStatusRequest.ProtoReflect.Descriptor instead.
+func (*ListSyncStatusRequest) Descriptor() ([]byte, []int) {
+	return file_shiori_local_v1_local_proto_rawDescGZIP(), []int{86}
+}
+
+func (x *ListSyncStatusRequest) GetName() string {
+	if x != nil && x.Name != nil {
+		return *x.Name
+	}
+	return ""
+}
+
+type ListSyncStatusResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Items         []*SyncStatus          `protobuf:"bytes,1,rep,name=items,proto3" json:"items,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListSyncStatusResponse) Reset() {
+	*x = ListSyncStatusResponse{}
+	mi := &file_shiori_local_v1_local_proto_msgTypes[87]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListSyncStatusResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListSyncStatusResponse) ProtoMessage() {}
+
+func (x *ListSyncStatusResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_shiori_local_v1_local_proto_msgTypes[87]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListSyncStatusResponse.ProtoReflect.Descriptor instead.
+func (*ListSyncStatusResponse) Descriptor() ([]byte, []int) {
+	return file_shiori_local_v1_local_proto_rawDescGZIP(), []int{87}
+}
+
+func (x *ListSyncStatusResponse) GetItems() []*SyncStatus {
+	if x != nil {
+		return x.Items
+	}
+	return nil
+}
+
+type SetHistorySyncRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Name          *string                `protobuf:"bytes,1,opt,name=name,proto3,oneof" json:"name,omitempty"`
+	Enabled       *bool                  `protobuf:"varint,2,opt,name=enabled,proto3,oneof" json:"enabled,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SetHistorySyncRequest) Reset() {
+	*x = SetHistorySyncRequest{}
+	mi := &file_shiori_local_v1_local_proto_msgTypes[88]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SetHistorySyncRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SetHistorySyncRequest) ProtoMessage() {}
+
+func (x *SetHistorySyncRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_shiori_local_v1_local_proto_msgTypes[88]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SetHistorySyncRequest.ProtoReflect.Descriptor instead.
+func (*SetHistorySyncRequest) Descriptor() ([]byte, []int) {
+	return file_shiori_local_v1_local_proto_rawDescGZIP(), []int{88}
+}
+
+func (x *SetHistorySyncRequest) GetName() string {
+	if x != nil && x.Name != nil {
+		return *x.Name
+	}
+	return ""
+}
+
+func (x *SetHistorySyncRequest) GetEnabled() bool {
+	if x != nil && x.Enabled != nil {
+		return *x.Enabled
+	}
+	return false
+}
+
+type SetHistorySyncResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Status        *SyncStatus            `protobuf:"bytes,1,opt,name=status,proto3" json:"status,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SetHistorySyncResponse) Reset() {
+	*x = SetHistorySyncResponse{}
+	mi := &file_shiori_local_v1_local_proto_msgTypes[89]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SetHistorySyncResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SetHistorySyncResponse) ProtoMessage() {}
+
+func (x *SetHistorySyncResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_shiori_local_v1_local_proto_msgTypes[89]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SetHistorySyncResponse.ProtoReflect.Descriptor instead.
+func (*SetHistorySyncResponse) Descriptor() ([]byte, []int) {
+	return file_shiori_local_v1_local_proto_rawDescGZIP(), []int{89}
+}
+
+func (x *SetHistorySyncResponse) GetStatus() *SyncStatus {
+	if x != nil {
+		return x.Status
+	}
+	return nil
+}
+
+type PullHistoryRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Name          *string                `protobuf:"bytes,1,opt,name=name,proto3,oneof" json:"name,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PullHistoryRequest) Reset() {
+	*x = PullHistoryRequest{}
+	mi := &file_shiori_local_v1_local_proto_msgTypes[90]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PullHistoryRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PullHistoryRequest) ProtoMessage() {}
+
+func (x *PullHistoryRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_shiori_local_v1_local_proto_msgTypes[90]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PullHistoryRequest.ProtoReflect.Descriptor instead.
+func (*PullHistoryRequest) Descriptor() ([]byte, []int) {
+	return file_shiori_local_v1_local_proto_rawDescGZIP(), []int{90}
+}
+
+func (x *PullHistoryRequest) GetName() string {
+	if x != nil && x.Name != nil {
+		return *x.Name
+	}
+	return ""
+}
+
+type PullHistoryResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Status        *SyncStatus            `protobuf:"bytes,1,opt,name=status,proto3" json:"status,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PullHistoryResponse) Reset() {
+	*x = PullHistoryResponse{}
+	mi := &file_shiori_local_v1_local_proto_msgTypes[91]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PullHistoryResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PullHistoryResponse) ProtoMessage() {}
+
+func (x *PullHistoryResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_shiori_local_v1_local_proto_msgTypes[91]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PullHistoryResponse.ProtoReflect.Descriptor instead.
+func (*PullHistoryResponse) Descriptor() ([]byte, []int) {
+	return file_shiori_local_v1_local_proto_rawDescGZIP(), []int{91}
+}
+
+func (x *PullHistoryResponse) GetStatus() *SyncStatus {
+	if x != nil {
+		return x.Status
+	}
+	return nil
+}
+
 var File_shiori_local_v1_local_proto protoreflect.FileDescriptor
 
 const file_shiori_local_v1_local_proto_rawDesc = "" +
@@ -5148,7 +5512,45 @@ const file_shiori_local_v1_local_proto_rawDesc = "" +
 	"\x05scope\x18\x02 \x01(\tH\x01R\x05scope\x88\x01\x01B\x05\n" +
 	"\x03_idB\b\n" +
 	"\x06_scope\"\x18\n" +
-	"\x16SetDeviceScopeResponse2\xbf\x1c\n" +
+	"\x16SetDeviceScopeResponse\"\xd1\x02\n" +
+	"\n" +
+	"SyncStatus\x12\x17\n" +
+	"\x04name\x18\x01 \x01(\tH\x00R\x04name\x88\x01\x01\x12\"\n" +
+	"\n" +
+	"machine_id\x18\x02 \x01(\tH\x01R\tmachineId\x88\x01\x01\x12\x1d\n" +
+	"\aenabled\x18\x03 \x01(\bH\x02R\aenabled\x88\x01\x01\x12\x1d\n" +
+	"\arunning\x18\x04 \x01(\bH\x03R\arunning\x88\x01\x01\x12&\n" +
+	"\flast_success\x18\x05 \x01(\tH\x04R\vlastSuccess\x88\x01\x01\x12\"\n" +
+	"\n" +
+	"last_error\x18\x06 \x01(\tH\x05R\tlastError\x88\x01\x01\x12\x1f\n" +
+	"\bimported\x18\a \x01(\x04H\x06R\bimported\x88\x01\x01B\a\n" +
+	"\x05_nameB\r\n" +
+	"\v_machine_idB\n" +
+	"\n" +
+	"\b_enabledB\n" +
+	"\n" +
+	"\b_runningB\x0f\n" +
+	"\r_last_successB\r\n" +
+	"\v_last_errorB\v\n" +
+	"\t_imported\"9\n" +
+	"\x15ListSyncStatusRequest\x12\x17\n" +
+	"\x04name\x18\x01 \x01(\tH\x00R\x04name\x88\x01\x01B\a\n" +
+	"\x05_name\"K\n" +
+	"\x16ListSyncStatusResponse\x121\n" +
+	"\x05items\x18\x01 \x03(\v2\x1b.shiori.local.v1.SyncStatusR\x05items\"d\n" +
+	"\x15SetHistorySyncRequest\x12\x17\n" +
+	"\x04name\x18\x01 \x01(\tH\x00R\x04name\x88\x01\x01\x12\x1d\n" +
+	"\aenabled\x18\x02 \x01(\bH\x01R\aenabled\x88\x01\x01B\a\n" +
+	"\x05_nameB\n" +
+	"\n" +
+	"\b_enabled\"M\n" +
+	"\x16SetHistorySyncResponse\x123\n" +
+	"\x06status\x18\x01 \x01(\v2\x1b.shiori.local.v1.SyncStatusR\x06status\"6\n" +
+	"\x12PullHistoryRequest\x12\x17\n" +
+	"\x04name\x18\x01 \x01(\tH\x00R\x04name\x88\x01\x01B\a\n" +
+	"\x05_name\"J\n" +
+	"\x13PullHistoryResponse\x123\n" +
+	"\x06status\x18\x01 \x01(\v2\x1b.shiori.local.v1.SyncStatusR\x06status2\xdf\x1e\n" +
 	"\x16LocalManagementService\x12p\n" +
 	"\x13GetApprovalRecovery\x12+.shiori.local.v1.GetApprovalRecoveryRequest\x1a,.shiori.local.v1.GetApprovalRecoveryResponse\x12y\n" +
 	"\x16ResolveApprovalOutcome\x12..shiori.local.v1.ResolveApprovalOutcomeRequest\x1a/.shiori.local.v1.ResolveApprovalOutcomeResponse\x12U\n" +
@@ -5184,7 +5586,10 @@ const file_shiori_local_v1_local_proto_rawDesc = "" +
 	"\x14SetExecutionProjects\x12,.shiori.local.v1.SetExecutionProjectsRequest\x1a-.shiori.local.v1.SetExecutionProjectsResponse\x12p\n" +
 	"\x13ListPendingPairings\x12+.shiori.local.v1.ListPendingPairingsRequest\x1a,.shiori.local.v1.ListPendingPairingsResponse\x12^\n" +
 	"\rDecidePairing\x12%.shiori.local.v1.DecidePairingRequest\x1a&.shiori.local.v1.DecidePairingResponse\x12a\n" +
-	"\x0eSetDeviceScope\x12&.shiori.local.v1.SetDeviceScopeRequest\x1a'.shiori.local.v1.SetDeviceScopeResponseBAZ?github.com/3arc-dev/shiori/internal/gen/shiori/local/v1;localv1b\x06proto3"
+	"\x0eSetDeviceScope\x12&.shiori.local.v1.SetDeviceScopeRequest\x1a'.shiori.local.v1.SetDeviceScopeResponse\x12a\n" +
+	"\x0eListSyncStatus\x12&.shiori.local.v1.ListSyncStatusRequest\x1a'.shiori.local.v1.ListSyncStatusResponse\x12a\n" +
+	"\x0eSetHistorySync\x12&.shiori.local.v1.SetHistorySyncRequest\x1a'.shiori.local.v1.SetHistorySyncResponse\x12X\n" +
+	"\vPullHistory\x12#.shiori.local.v1.PullHistoryRequest\x1a$.shiori.local.v1.PullHistoryResponseBAZ?github.com/3arc-dev/shiori/internal/gen/shiori/local/v1;localv1b\x06proto3"
 
 var (
 	file_shiori_local_v1_local_proto_rawDescOnce sync.Once
@@ -5198,7 +5603,7 @@ func file_shiori_local_v1_local_proto_rawDescGZIP() []byte {
 	return file_shiori_local_v1_local_proto_rawDescData
 }
 
-var file_shiori_local_v1_local_proto_msgTypes = make([]protoimpl.MessageInfo, 91)
+var file_shiori_local_v1_local_proto_msgTypes = make([]protoimpl.MessageInfo, 98)
 var file_shiori_local_v1_local_proto_goTypes = []any{
 	(*StringList)(nil),                        // 0: shiori.local.v1.StringList
 	(*ApprovalRecoveryRequest)(nil),           // 1: shiori.local.v1.ApprovalRecoveryRequest
@@ -5285,12 +5690,19 @@ var file_shiori_local_v1_local_proto_goTypes = []any{
 	(*DecidePairingResponse)(nil),             // 82: shiori.local.v1.DecidePairingResponse
 	(*SetDeviceScopeRequest)(nil),             // 83: shiori.local.v1.SetDeviceScopeRequest
 	(*SetDeviceScopeResponse)(nil),            // 84: shiori.local.v1.SetDeviceScopeResponse
-	nil,                                       // 85: shiori.local.v1.JudgeProjectOverrides.ItemsEntry
-	nil,                                       // 86: shiori.local.v1.GetDefaultPermissionModesResponse.ModesEntry
-	nil,                                       // 87: shiori.local.v1.PermissionModes.ItemsEntry
-	nil,                                       // 88: shiori.local.v1.SetDefaultPermissionModesResponse.ModesEntry
-	nil,                                       // 89: shiori.local.v1.GetRemoteProjectsResponse.ItemsEntry
-	nil,                                       // 90: shiori.local.v1.GetExecutionProjectsResponse.ItemsEntry
+	(*SyncStatus)(nil),                        // 85: shiori.local.v1.SyncStatus
+	(*ListSyncStatusRequest)(nil),             // 86: shiori.local.v1.ListSyncStatusRequest
+	(*ListSyncStatusResponse)(nil),            // 87: shiori.local.v1.ListSyncStatusResponse
+	(*SetHistorySyncRequest)(nil),             // 88: shiori.local.v1.SetHistorySyncRequest
+	(*SetHistorySyncResponse)(nil),            // 89: shiori.local.v1.SetHistorySyncResponse
+	(*PullHistoryRequest)(nil),                // 90: shiori.local.v1.PullHistoryRequest
+	(*PullHistoryResponse)(nil),               // 91: shiori.local.v1.PullHistoryResponse
+	nil,                                       // 92: shiori.local.v1.JudgeProjectOverrides.ItemsEntry
+	nil,                                       // 93: shiori.local.v1.GetDefaultPermissionModesResponse.ModesEntry
+	nil,                                       // 94: shiori.local.v1.PermissionModes.ItemsEntry
+	nil,                                       // 95: shiori.local.v1.SetDefaultPermissionModesResponse.ModesEntry
+	nil,                                       // 96: shiori.local.v1.GetRemoteProjectsResponse.ItemsEntry
+	nil,                                       // 97: shiori.local.v1.GetExecutionProjectsResponse.ItemsEntry
 }
 var file_shiori_local_v1_local_proto_depIdxs = []int32{
 	1,  // 0: shiori.local.v1.GetApprovalRecoveryResponse.requests:type_name -> shiori.local.v1.ApprovalRecoveryRequest
@@ -5315,7 +5727,7 @@ var file_shiori_local_v1_local_proto_depIdxs = []int32{
 	42, // 19: shiori.local.v1.SetAutoApprovalRequest.judge:type_name -> shiori.local.v1.JudgeSettings
 	0,  // 20: shiori.local.v1.JudgeProjectOverride.patterns:type_name -> shiori.local.v1.StringList
 	0,  // 21: shiori.local.v1.JudgeProjectOverride.exclusions:type_name -> shiori.local.v1.StringList
-	85, // 22: shiori.local.v1.JudgeProjectOverrides.items:type_name -> shiori.local.v1.JudgeProjectOverrides.ItemsEntry
+	92, // 22: shiori.local.v1.JudgeProjectOverrides.items:type_name -> shiori.local.v1.JudgeProjectOverrides.ItemsEntry
 	36, // 23: shiori.local.v1.JudgeCandidateList.items:type_name -> shiori.local.v1.JudgeCandidate
 	37, // 24: shiori.local.v1.JudgeEvidenceList.items:type_name -> shiori.local.v1.JudgeEvidence
 	0,  // 25: shiori.local.v1.JudgeSettings.exclusions:type_name -> shiori.local.v1.StringList
@@ -5328,88 +5740,97 @@ var file_shiori_local_v1_local_proto_depIdxs = []int32{
 	42, // 32: shiori.local.v1.SetJudgeSettingsResponse.settings:type_name -> shiori.local.v1.JudgeSettings
 	42, // 33: shiori.local.v1.SetJudgeKeyResponse.settings:type_name -> shiori.local.v1.JudgeSettings
 	42, // 34: shiori.local.v1.ClearJudgeKeyResponse.settings:type_name -> shiori.local.v1.JudgeSettings
-	86, // 35: shiori.local.v1.GetDefaultPermissionModesResponse.modes:type_name -> shiori.local.v1.GetDefaultPermissionModesResponse.ModesEntry
-	87, // 36: shiori.local.v1.PermissionModes.items:type_name -> shiori.local.v1.PermissionModes.ItemsEntry
+	93, // 35: shiori.local.v1.GetDefaultPermissionModesResponse.modes:type_name -> shiori.local.v1.GetDefaultPermissionModesResponse.ModesEntry
+	94, // 36: shiori.local.v1.PermissionModes.items:type_name -> shiori.local.v1.PermissionModes.ItemsEntry
 	54, // 37: shiori.local.v1.SetDefaultPermissionModesRequest.modes:type_name -> shiori.local.v1.PermissionModes
-	88, // 38: shiori.local.v1.SetDefaultPermissionModesResponse.modes:type_name -> shiori.local.v1.SetDefaultPermissionModesResponse.ModesEntry
-	89, // 39: shiori.local.v1.GetRemoteProjectsResponse.items:type_name -> shiori.local.v1.GetRemoteProjectsResponse.ItemsEntry
+	95, // 38: shiori.local.v1.SetDefaultPermissionModesResponse.modes:type_name -> shiori.local.v1.SetDefaultPermissionModesResponse.ModesEntry
+	96, // 39: shiori.local.v1.GetRemoteProjectsResponse.items:type_name -> shiori.local.v1.GetRemoteProjectsResponse.ItemsEntry
 	69, // 40: shiori.local.v1.ListDevicesResponse.items:type_name -> shiori.local.v1.RemoteDevice
-	90, // 41: shiori.local.v1.GetExecutionProjectsResponse.items:type_name -> shiori.local.v1.GetExecutionProjectsResponse.ItemsEntry
+	97, // 41: shiori.local.v1.GetExecutionProjectsResponse.items:type_name -> shiori.local.v1.GetExecutionProjectsResponse.ItemsEntry
 	78, // 42: shiori.local.v1.ListPendingPairingsResponse.items:type_name -> shiori.local.v1.PendingPairing
-	38, // 43: shiori.local.v1.JudgeProjectOverrides.ItemsEntry.value:type_name -> shiori.local.v1.JudgeProjectOverride
-	2,  // 44: shiori.local.v1.LocalManagementService.GetApprovalRecovery:input_type -> shiori.local.v1.GetApprovalRecoveryRequest
-	4,  // 45: shiori.local.v1.LocalManagementService.ResolveApprovalOutcome:input_type -> shiori.local.v1.ResolveApprovalOutcomeRequest
-	6,  // 46: shiori.local.v1.LocalManagementService.AddProject:input_type -> shiori.local.v1.AddProjectRequest
-	8,  // 47: shiori.local.v1.LocalManagementService.UpdateProject:input_type -> shiori.local.v1.UpdateProjectRequest
-	10, // 48: shiori.local.v1.LocalManagementService.RemoveProject:input_type -> shiori.local.v1.RemoveProjectRequest
-	12, // 49: shiori.local.v1.LocalManagementService.GetOpenCodeGoKey:input_type -> shiori.local.v1.GetOpenCodeGoKeyRequest
-	14, // 50: shiori.local.v1.LocalManagementService.SetOpenCodeGoKey:input_type -> shiori.local.v1.SetOpenCodeGoKeyRequest
-	19, // 51: shiori.local.v1.LocalManagementService.GetApprovalSettings:input_type -> shiori.local.v1.GetApprovalSettingsRequest
-	21, // 52: shiori.local.v1.LocalManagementService.SetApprovalSettings:input_type -> shiori.local.v1.SetApprovalSettingsRequest
-	23, // 53: shiori.local.v1.LocalManagementService.AddExactCommands:input_type -> shiori.local.v1.AddExactCommandsRequest
-	26, // 54: shiori.local.v1.LocalManagementService.GetApprovalHistory:input_type -> shiori.local.v1.GetApprovalHistoryRequest
-	31, // 55: shiori.local.v1.LocalManagementService.MatchApprovalRules:input_type -> shiori.local.v1.MatchApprovalRulesRequest
-	33, // 56: shiori.local.v1.LocalManagementService.TestAutoApproval:input_type -> shiori.local.v1.TestAutoApprovalRequest
-	35, // 57: shiori.local.v1.LocalManagementService.SetAutoApproval:input_type -> shiori.local.v1.SetAutoApprovalRequest
-	28, // 58: shiori.local.v1.LocalManagementService.OrganizeApprovalRules:input_type -> shiori.local.v1.OrganizeApprovalRulesRequest
-	43, // 59: shiori.local.v1.LocalManagementService.GetJudgeSettings:input_type -> shiori.local.v1.GetJudgeSettingsRequest
-	44, // 60: shiori.local.v1.LocalManagementService.SetJudgeSettings:input_type -> shiori.local.v1.SetJudgeSettingsRequest
-	45, // 61: shiori.local.v1.LocalManagementService.SetJudgeKey:input_type -> shiori.local.v1.SetJudgeKeyRequest
-	46, // 62: shiori.local.v1.LocalManagementService.ClearJudgeKey:input_type -> shiori.local.v1.ClearJudgeKeyRequest
-	52, // 63: shiori.local.v1.LocalManagementService.GetDefaultPermissionModes:input_type -> shiori.local.v1.GetDefaultPermissionModesRequest
-	55, // 64: shiori.local.v1.LocalManagementService.SetDefaultPermissionModes:input_type -> shiori.local.v1.SetDefaultPermissionModesRequest
-	57, // 65: shiori.local.v1.LocalManagementService.GetRemoteProjects:input_type -> shiori.local.v1.GetRemoteProjectsRequest
-	59, // 66: shiori.local.v1.LocalManagementService.SetRemoteProjects:input_type -> shiori.local.v1.SetRemoteProjectsRequest
-	61, // 67: shiori.local.v1.LocalManagementService.GetMobileNotifications:input_type -> shiori.local.v1.GetMobileNotificationsRequest
-	63, // 68: shiori.local.v1.LocalManagementService.SetMobileNotifications:input_type -> shiori.local.v1.SetMobileNotificationsRequest
-	65, // 69: shiori.local.v1.LocalManagementService.Pair:input_type -> shiori.local.v1.PairRequest
-	67, // 70: shiori.local.v1.LocalManagementService.EnableAndPair:input_type -> shiori.local.v1.EnableAndPairRequest
-	70, // 71: shiori.local.v1.LocalManagementService.ListDevices:input_type -> shiori.local.v1.ListDevicesRequest
-	72, // 72: shiori.local.v1.LocalManagementService.RevokeDevice:input_type -> shiori.local.v1.RevokeDeviceRequest
-	74, // 73: shiori.local.v1.LocalManagementService.GetExecutionProjects:input_type -> shiori.local.v1.GetExecutionProjectsRequest
-	76, // 74: shiori.local.v1.LocalManagementService.SetExecutionProjects:input_type -> shiori.local.v1.SetExecutionProjectsRequest
-	79, // 75: shiori.local.v1.LocalManagementService.ListPendingPairings:input_type -> shiori.local.v1.ListPendingPairingsRequest
-	81, // 76: shiori.local.v1.LocalManagementService.DecidePairing:input_type -> shiori.local.v1.DecidePairingRequest
-	83, // 77: shiori.local.v1.LocalManagementService.SetDeviceScope:input_type -> shiori.local.v1.SetDeviceScopeRequest
-	3,  // 78: shiori.local.v1.LocalManagementService.GetApprovalRecovery:output_type -> shiori.local.v1.GetApprovalRecoveryResponse
-	5,  // 79: shiori.local.v1.LocalManagementService.ResolveApprovalOutcome:output_type -> shiori.local.v1.ResolveApprovalOutcomeResponse
-	7,  // 80: shiori.local.v1.LocalManagementService.AddProject:output_type -> shiori.local.v1.AddProjectResponse
-	9,  // 81: shiori.local.v1.LocalManagementService.UpdateProject:output_type -> shiori.local.v1.UpdateProjectResponse
-	11, // 82: shiori.local.v1.LocalManagementService.RemoveProject:output_type -> shiori.local.v1.RemoveProjectResponse
-	13, // 83: shiori.local.v1.LocalManagementService.GetOpenCodeGoKey:output_type -> shiori.local.v1.GetOpenCodeGoKeyResponse
-	15, // 84: shiori.local.v1.LocalManagementService.SetOpenCodeGoKey:output_type -> shiori.local.v1.SetOpenCodeGoKeyResponse
-	20, // 85: shiori.local.v1.LocalManagementService.GetApprovalSettings:output_type -> shiori.local.v1.GetApprovalSettingsResponse
-	22, // 86: shiori.local.v1.LocalManagementService.SetApprovalSettings:output_type -> shiori.local.v1.SetApprovalSettingsResponse
-	24, // 87: shiori.local.v1.LocalManagementService.AddExactCommands:output_type -> shiori.local.v1.AddExactCommandsResponse
-	27, // 88: shiori.local.v1.LocalManagementService.GetApprovalHistory:output_type -> shiori.local.v1.GetApprovalHistoryResponse
-	32, // 89: shiori.local.v1.LocalManagementService.MatchApprovalRules:output_type -> shiori.local.v1.MatchApprovalRulesResponse
-	34, // 90: shiori.local.v1.LocalManagementService.TestAutoApproval:output_type -> shiori.local.v1.TestAutoApprovalResponse
-	47, // 91: shiori.local.v1.LocalManagementService.SetAutoApproval:output_type -> shiori.local.v1.SetAutoApprovalResponse
-	29, // 92: shiori.local.v1.LocalManagementService.OrganizeApprovalRules:output_type -> shiori.local.v1.OrganizeApprovalRulesResponse
-	48, // 93: shiori.local.v1.LocalManagementService.GetJudgeSettings:output_type -> shiori.local.v1.GetJudgeSettingsResponse
-	49, // 94: shiori.local.v1.LocalManagementService.SetJudgeSettings:output_type -> shiori.local.v1.SetJudgeSettingsResponse
-	50, // 95: shiori.local.v1.LocalManagementService.SetJudgeKey:output_type -> shiori.local.v1.SetJudgeKeyResponse
-	51, // 96: shiori.local.v1.LocalManagementService.ClearJudgeKey:output_type -> shiori.local.v1.ClearJudgeKeyResponse
-	53, // 97: shiori.local.v1.LocalManagementService.GetDefaultPermissionModes:output_type -> shiori.local.v1.GetDefaultPermissionModesResponse
-	56, // 98: shiori.local.v1.LocalManagementService.SetDefaultPermissionModes:output_type -> shiori.local.v1.SetDefaultPermissionModesResponse
-	58, // 99: shiori.local.v1.LocalManagementService.GetRemoteProjects:output_type -> shiori.local.v1.GetRemoteProjectsResponse
-	60, // 100: shiori.local.v1.LocalManagementService.SetRemoteProjects:output_type -> shiori.local.v1.SetRemoteProjectsResponse
-	62, // 101: shiori.local.v1.LocalManagementService.GetMobileNotifications:output_type -> shiori.local.v1.GetMobileNotificationsResponse
-	64, // 102: shiori.local.v1.LocalManagementService.SetMobileNotifications:output_type -> shiori.local.v1.SetMobileNotificationsResponse
-	66, // 103: shiori.local.v1.LocalManagementService.Pair:output_type -> shiori.local.v1.PairResponse
-	68, // 104: shiori.local.v1.LocalManagementService.EnableAndPair:output_type -> shiori.local.v1.EnableAndPairResponse
-	71, // 105: shiori.local.v1.LocalManagementService.ListDevices:output_type -> shiori.local.v1.ListDevicesResponse
-	73, // 106: shiori.local.v1.LocalManagementService.RevokeDevice:output_type -> shiori.local.v1.RevokeDeviceResponse
-	75, // 107: shiori.local.v1.LocalManagementService.GetExecutionProjects:output_type -> shiori.local.v1.GetExecutionProjectsResponse
-	77, // 108: shiori.local.v1.LocalManagementService.SetExecutionProjects:output_type -> shiori.local.v1.SetExecutionProjectsResponse
-	80, // 109: shiori.local.v1.LocalManagementService.ListPendingPairings:output_type -> shiori.local.v1.ListPendingPairingsResponse
-	82, // 110: shiori.local.v1.LocalManagementService.DecidePairing:output_type -> shiori.local.v1.DecidePairingResponse
-	84, // 111: shiori.local.v1.LocalManagementService.SetDeviceScope:output_type -> shiori.local.v1.SetDeviceScopeResponse
-	78, // [78:112] is the sub-list for method output_type
-	44, // [44:78] is the sub-list for method input_type
-	44, // [44:44] is the sub-list for extension type_name
-	44, // [44:44] is the sub-list for extension extendee
-	0,  // [0:44] is the sub-list for field type_name
+	85, // 43: shiori.local.v1.ListSyncStatusResponse.items:type_name -> shiori.local.v1.SyncStatus
+	85, // 44: shiori.local.v1.SetHistorySyncResponse.status:type_name -> shiori.local.v1.SyncStatus
+	85, // 45: shiori.local.v1.PullHistoryResponse.status:type_name -> shiori.local.v1.SyncStatus
+	38, // 46: shiori.local.v1.JudgeProjectOverrides.ItemsEntry.value:type_name -> shiori.local.v1.JudgeProjectOverride
+	2,  // 47: shiori.local.v1.LocalManagementService.GetApprovalRecovery:input_type -> shiori.local.v1.GetApprovalRecoveryRequest
+	4,  // 48: shiori.local.v1.LocalManagementService.ResolveApprovalOutcome:input_type -> shiori.local.v1.ResolveApprovalOutcomeRequest
+	6,  // 49: shiori.local.v1.LocalManagementService.AddProject:input_type -> shiori.local.v1.AddProjectRequest
+	8,  // 50: shiori.local.v1.LocalManagementService.UpdateProject:input_type -> shiori.local.v1.UpdateProjectRequest
+	10, // 51: shiori.local.v1.LocalManagementService.RemoveProject:input_type -> shiori.local.v1.RemoveProjectRequest
+	12, // 52: shiori.local.v1.LocalManagementService.GetOpenCodeGoKey:input_type -> shiori.local.v1.GetOpenCodeGoKeyRequest
+	14, // 53: shiori.local.v1.LocalManagementService.SetOpenCodeGoKey:input_type -> shiori.local.v1.SetOpenCodeGoKeyRequest
+	19, // 54: shiori.local.v1.LocalManagementService.GetApprovalSettings:input_type -> shiori.local.v1.GetApprovalSettingsRequest
+	21, // 55: shiori.local.v1.LocalManagementService.SetApprovalSettings:input_type -> shiori.local.v1.SetApprovalSettingsRequest
+	23, // 56: shiori.local.v1.LocalManagementService.AddExactCommands:input_type -> shiori.local.v1.AddExactCommandsRequest
+	26, // 57: shiori.local.v1.LocalManagementService.GetApprovalHistory:input_type -> shiori.local.v1.GetApprovalHistoryRequest
+	31, // 58: shiori.local.v1.LocalManagementService.MatchApprovalRules:input_type -> shiori.local.v1.MatchApprovalRulesRequest
+	33, // 59: shiori.local.v1.LocalManagementService.TestAutoApproval:input_type -> shiori.local.v1.TestAutoApprovalRequest
+	35, // 60: shiori.local.v1.LocalManagementService.SetAutoApproval:input_type -> shiori.local.v1.SetAutoApprovalRequest
+	28, // 61: shiori.local.v1.LocalManagementService.OrganizeApprovalRules:input_type -> shiori.local.v1.OrganizeApprovalRulesRequest
+	43, // 62: shiori.local.v1.LocalManagementService.GetJudgeSettings:input_type -> shiori.local.v1.GetJudgeSettingsRequest
+	44, // 63: shiori.local.v1.LocalManagementService.SetJudgeSettings:input_type -> shiori.local.v1.SetJudgeSettingsRequest
+	45, // 64: shiori.local.v1.LocalManagementService.SetJudgeKey:input_type -> shiori.local.v1.SetJudgeKeyRequest
+	46, // 65: shiori.local.v1.LocalManagementService.ClearJudgeKey:input_type -> shiori.local.v1.ClearJudgeKeyRequest
+	52, // 66: shiori.local.v1.LocalManagementService.GetDefaultPermissionModes:input_type -> shiori.local.v1.GetDefaultPermissionModesRequest
+	55, // 67: shiori.local.v1.LocalManagementService.SetDefaultPermissionModes:input_type -> shiori.local.v1.SetDefaultPermissionModesRequest
+	57, // 68: shiori.local.v1.LocalManagementService.GetRemoteProjects:input_type -> shiori.local.v1.GetRemoteProjectsRequest
+	59, // 69: shiori.local.v1.LocalManagementService.SetRemoteProjects:input_type -> shiori.local.v1.SetRemoteProjectsRequest
+	61, // 70: shiori.local.v1.LocalManagementService.GetMobileNotifications:input_type -> shiori.local.v1.GetMobileNotificationsRequest
+	63, // 71: shiori.local.v1.LocalManagementService.SetMobileNotifications:input_type -> shiori.local.v1.SetMobileNotificationsRequest
+	65, // 72: shiori.local.v1.LocalManagementService.Pair:input_type -> shiori.local.v1.PairRequest
+	67, // 73: shiori.local.v1.LocalManagementService.EnableAndPair:input_type -> shiori.local.v1.EnableAndPairRequest
+	70, // 74: shiori.local.v1.LocalManagementService.ListDevices:input_type -> shiori.local.v1.ListDevicesRequest
+	72, // 75: shiori.local.v1.LocalManagementService.RevokeDevice:input_type -> shiori.local.v1.RevokeDeviceRequest
+	74, // 76: shiori.local.v1.LocalManagementService.GetExecutionProjects:input_type -> shiori.local.v1.GetExecutionProjectsRequest
+	76, // 77: shiori.local.v1.LocalManagementService.SetExecutionProjects:input_type -> shiori.local.v1.SetExecutionProjectsRequest
+	79, // 78: shiori.local.v1.LocalManagementService.ListPendingPairings:input_type -> shiori.local.v1.ListPendingPairingsRequest
+	81, // 79: shiori.local.v1.LocalManagementService.DecidePairing:input_type -> shiori.local.v1.DecidePairingRequest
+	83, // 80: shiori.local.v1.LocalManagementService.SetDeviceScope:input_type -> shiori.local.v1.SetDeviceScopeRequest
+	86, // 81: shiori.local.v1.LocalManagementService.ListSyncStatus:input_type -> shiori.local.v1.ListSyncStatusRequest
+	88, // 82: shiori.local.v1.LocalManagementService.SetHistorySync:input_type -> shiori.local.v1.SetHistorySyncRequest
+	90, // 83: shiori.local.v1.LocalManagementService.PullHistory:input_type -> shiori.local.v1.PullHistoryRequest
+	3,  // 84: shiori.local.v1.LocalManagementService.GetApprovalRecovery:output_type -> shiori.local.v1.GetApprovalRecoveryResponse
+	5,  // 85: shiori.local.v1.LocalManagementService.ResolveApprovalOutcome:output_type -> shiori.local.v1.ResolveApprovalOutcomeResponse
+	7,  // 86: shiori.local.v1.LocalManagementService.AddProject:output_type -> shiori.local.v1.AddProjectResponse
+	9,  // 87: shiori.local.v1.LocalManagementService.UpdateProject:output_type -> shiori.local.v1.UpdateProjectResponse
+	11, // 88: shiori.local.v1.LocalManagementService.RemoveProject:output_type -> shiori.local.v1.RemoveProjectResponse
+	13, // 89: shiori.local.v1.LocalManagementService.GetOpenCodeGoKey:output_type -> shiori.local.v1.GetOpenCodeGoKeyResponse
+	15, // 90: shiori.local.v1.LocalManagementService.SetOpenCodeGoKey:output_type -> shiori.local.v1.SetOpenCodeGoKeyResponse
+	20, // 91: shiori.local.v1.LocalManagementService.GetApprovalSettings:output_type -> shiori.local.v1.GetApprovalSettingsResponse
+	22, // 92: shiori.local.v1.LocalManagementService.SetApprovalSettings:output_type -> shiori.local.v1.SetApprovalSettingsResponse
+	24, // 93: shiori.local.v1.LocalManagementService.AddExactCommands:output_type -> shiori.local.v1.AddExactCommandsResponse
+	27, // 94: shiori.local.v1.LocalManagementService.GetApprovalHistory:output_type -> shiori.local.v1.GetApprovalHistoryResponse
+	32, // 95: shiori.local.v1.LocalManagementService.MatchApprovalRules:output_type -> shiori.local.v1.MatchApprovalRulesResponse
+	34, // 96: shiori.local.v1.LocalManagementService.TestAutoApproval:output_type -> shiori.local.v1.TestAutoApprovalResponse
+	47, // 97: shiori.local.v1.LocalManagementService.SetAutoApproval:output_type -> shiori.local.v1.SetAutoApprovalResponse
+	29, // 98: shiori.local.v1.LocalManagementService.OrganizeApprovalRules:output_type -> shiori.local.v1.OrganizeApprovalRulesResponse
+	48, // 99: shiori.local.v1.LocalManagementService.GetJudgeSettings:output_type -> shiori.local.v1.GetJudgeSettingsResponse
+	49, // 100: shiori.local.v1.LocalManagementService.SetJudgeSettings:output_type -> shiori.local.v1.SetJudgeSettingsResponse
+	50, // 101: shiori.local.v1.LocalManagementService.SetJudgeKey:output_type -> shiori.local.v1.SetJudgeKeyResponse
+	51, // 102: shiori.local.v1.LocalManagementService.ClearJudgeKey:output_type -> shiori.local.v1.ClearJudgeKeyResponse
+	53, // 103: shiori.local.v1.LocalManagementService.GetDefaultPermissionModes:output_type -> shiori.local.v1.GetDefaultPermissionModesResponse
+	56, // 104: shiori.local.v1.LocalManagementService.SetDefaultPermissionModes:output_type -> shiori.local.v1.SetDefaultPermissionModesResponse
+	58, // 105: shiori.local.v1.LocalManagementService.GetRemoteProjects:output_type -> shiori.local.v1.GetRemoteProjectsResponse
+	60, // 106: shiori.local.v1.LocalManagementService.SetRemoteProjects:output_type -> shiori.local.v1.SetRemoteProjectsResponse
+	62, // 107: shiori.local.v1.LocalManagementService.GetMobileNotifications:output_type -> shiori.local.v1.GetMobileNotificationsResponse
+	64, // 108: shiori.local.v1.LocalManagementService.SetMobileNotifications:output_type -> shiori.local.v1.SetMobileNotificationsResponse
+	66, // 109: shiori.local.v1.LocalManagementService.Pair:output_type -> shiori.local.v1.PairResponse
+	68, // 110: shiori.local.v1.LocalManagementService.EnableAndPair:output_type -> shiori.local.v1.EnableAndPairResponse
+	71, // 111: shiori.local.v1.LocalManagementService.ListDevices:output_type -> shiori.local.v1.ListDevicesResponse
+	73, // 112: shiori.local.v1.LocalManagementService.RevokeDevice:output_type -> shiori.local.v1.RevokeDeviceResponse
+	75, // 113: shiori.local.v1.LocalManagementService.GetExecutionProjects:output_type -> shiori.local.v1.GetExecutionProjectsResponse
+	77, // 114: shiori.local.v1.LocalManagementService.SetExecutionProjects:output_type -> shiori.local.v1.SetExecutionProjectsResponse
+	80, // 115: shiori.local.v1.LocalManagementService.ListPendingPairings:output_type -> shiori.local.v1.ListPendingPairingsResponse
+	82, // 116: shiori.local.v1.LocalManagementService.DecidePairing:output_type -> shiori.local.v1.DecidePairingResponse
+	84, // 117: shiori.local.v1.LocalManagementService.SetDeviceScope:output_type -> shiori.local.v1.SetDeviceScopeResponse
+	87, // 118: shiori.local.v1.LocalManagementService.ListSyncStatus:output_type -> shiori.local.v1.ListSyncStatusResponse
+	89, // 119: shiori.local.v1.LocalManagementService.SetHistorySync:output_type -> shiori.local.v1.SetHistorySyncResponse
+	91, // 120: shiori.local.v1.LocalManagementService.PullHistory:output_type -> shiori.local.v1.PullHistoryResponse
+	84, // [84:121] is the sub-list for method output_type
+	47, // [47:84] is the sub-list for method input_type
+	47, // [47:47] is the sub-list for extension type_name
+	47, // [47:47] is the sub-list for extension extendee
+	0,  // [0:47] is the sub-list for field type_name
 }
 
 func init() { file_shiori_local_v1_local_proto_init() }
@@ -5460,13 +5881,17 @@ func file_shiori_local_v1_local_proto_init() {
 	file_shiori_local_v1_local_proto_msgTypes[78].OneofWrappers = []any{}
 	file_shiori_local_v1_local_proto_msgTypes[81].OneofWrappers = []any{}
 	file_shiori_local_v1_local_proto_msgTypes[83].OneofWrappers = []any{}
+	file_shiori_local_v1_local_proto_msgTypes[85].OneofWrappers = []any{}
+	file_shiori_local_v1_local_proto_msgTypes[86].OneofWrappers = []any{}
+	file_shiori_local_v1_local_proto_msgTypes[88].OneofWrappers = []any{}
+	file_shiori_local_v1_local_proto_msgTypes[90].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_shiori_local_v1_local_proto_rawDesc), len(file_shiori_local_v1_local_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   91,
+			NumMessages:   98,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

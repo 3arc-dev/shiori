@@ -295,6 +295,27 @@ func (c *commandLine) serve(args []string, inherited, daemon bool) (serveErr err
 
 func (c *commandLine) httpsMethods(ui *app.UI, methods socketapi.Methods) socketapi.Methods {
 	remoteMethods := socketapi.Methods{}
+	remoteMethods["history.manifest"] = handle(func(ctx context.Context, p struct {
+		Owner                         string
+		After, HighWater, MaxSequence uint64
+	}) (any, error) {
+		result, err := c.store.HistoryManifest(ctx, p.Owner, p.After, p.HighWater, p.MaxSequence)
+		if err != nil {
+			return nil, domain.Invalid("Cannot read this history page")
+		}
+		return result, nil
+	})
+	remoteMethods["history.batch"] = handle(func(ctx context.Context, p struct {
+		Owner    string
+		Sequence uint64
+	}) (any, error) {
+		return socketapi.BatchStream(func(send func(uint64, []byte) error) error {
+			if err := c.store.StreamBatch(ctx, p.Owner, p.Sequence, send); err != nil {
+				return wire.Failure("invalid_params", "Cannot read this history batch")
+			}
+			return nil
+		}), nil
+	})
 	for _, name := range []string{"app.status", "judgeStatus.get", "providers.diagnostics", "threads.list", "projects.list", "ui.waitChanges", "threads.previewFile"} {
 		remoteMethods[name] = methods[name]
 	}

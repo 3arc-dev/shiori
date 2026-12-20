@@ -88,6 +88,7 @@ The table covers the UI, named socket and HTTPS registries in `internal/cli/serv
 | `remote.pair`, `remote.enableAndPair`, `remote.devices`, `remote.revoke` | LocalManagementService/Pair, EnableAndPair, ListDevices, RevokeDevice | D; L |
 | Review and decide incoming requests, change scope | LocalManagementService/ListPendingPairings, DecidePairing, SetDeviceScope | D; L |
 | One-time exchange | PairingService/RequestPairing | H; pairing code and receiver approval |
+| `sync.status`, `sync.set`, `sync.pull` | LocalManagementService/ListSyncStatus, SetHistorySync, PullHistory | D; L |
 | Manifest and immutable batch download | HistorySyncService/ListManifest, GetBatch | H; Read-only |
 | `threads.getMobile`, `threads.getMobileTurns` | SessionService/GetMobileThread, GetMobileTurns | H; Read-only |
 | `threads.previewFile` | FileService/PreviewFile | U, H; Execute |
@@ -124,6 +125,8 @@ The table covers the UI, named socket and HTTPS registries in `internal/cli/serv
 | Peer has a sequence missing from the puller's own namespace | Stop that namespace; diagnose missing local data or duplicate identity, never import it automatically. |
 | Damaged local history | Block local writes until repaired. |
 
+A conflict in the local namespace, a missing local sequence identified by a peer, or a direct pairing with a duplicate machine identity creates a persistent stop in `local/history-write-stop.json`. Local updates stop before reserving a run. Reads, device management and pulls of other owners remain available. Stop all writers and sync first. Resolve the duplicate identity or restore original batches from a verified backup, compare the sequence hashes across peers, and inspect `shiori doctor`. Only after confirming recovery, remove that stop file with all writers stopped, restart, and perform a manual pull. A stray file such as `.DS_Store` is reported separately and does not stop a writer.
+
 See [receiving batches](#receiving-batches) and [manifest comparison](#manifest-comparison) for validation and recovery.
 
 ### Gateway-based replication
@@ -132,12 +135,14 @@ The initial version is **pull-only**. HistorySyncService exposes paginated manif
 
 Page by (owner, sequence), including within a single owner's history. Fix a contiguous high-water mark per owner for the pass and defer newer appends to the next pass. Advertise only the successfully replayed prefix and report any blocked sequence separately. Each entry carries its owner, sequence, byte length and SHA-256 of the exact committed file. Bound pages and individual stream messages to 4 MiB including Protobuf overhead. Compare hashes across the entire common sequence range, not just the highest sequence, and report differing bytes as a conflict without overwriting. A hub normally contains the puller's own namespace: matching entries are not conflicts, and the puller never imports batches into its own namespace. Sync serves only committed `history/<machine-id>/<20-digit-number>.json` batches.
 
+Each page covers at most 128 entries. Continue after the last sequence with both the original high-water mark and the maximum sequence present, including files beyond gaps. `comparison_only` carries lengths and hashes of sparse suffix files, never permission to download them. A nonempty `blocked_reason` signals a stop even if the sequence is unknown (zero). A gap allows comparison and transfer of the valid prefix. A conflict, invalid file or oversize report aborts the affected owner, including when first detected on a later page. Each transfer shares one slot per device with manifest reads, separate from its change subscription. Revocation or downgrade cancels both.
+
 #### Receiving batches
 
 A received batch is never written straight into `history/`. The receiver processes it in this order:
 
-1. **Receive** a server stream of bytes chunks into a temporary file on the same filesystem, outside `history/`. Enforce a maximum batch size of 256 MiB, contiguous offsets, the declared total length and the full content hash. Hold no local state lock during network transfer. On interruption discard the temporary file and start that batch again from offset zero. A committed batch exceeding 256 MiB on either peer is an error: report owner, sequence, actual size and limit, stop synchronization of that namespace, and do not silently skip or partially accept it. Stop writers and restore a valid compatible copy within the limit, or perform a coordinated offline history rebuild on all peers as described in [physical deletion](go-rewrite-design.md#3-state-and-sync); verify and replace all copies before resuming. Do not split an immutable batch in place.
-2. **Validate and publish** under the local state lock: reread the latest replay state, check the namespace and next contiguous sequence, manifest hash, supported schema and version, state transitions and session ownership. Serialize these checks through the existing `os.Link` publish, which never replaces a final name. A gap waits for a later sync; an existing different file is a conflict, never an overwrite. If another pull already published identical bytes, treat it as success. Apply the same session ID collision checks against local drafts and other owners as `internal/state/history.go`.
+1. **Receive** a server stream of bytes chunks into a temporary file on the same filesystem, outside `history/`. Enforce a maximum batch size of 256 MiB, contiguous offsets, the declared total length and the full content hash. Hold no local state lock during network transfer. Wait for a clean stream termination even after receiving every byte. On interruption discard the temporary file and start that batch again from offset zero. A committed batch exceeding 256 MiB on either peer is an error: report owner, sequence, actual size and limit, stop synchronization of that namespace, and do not silently skip or partially accept it. Stop writers and restore a valid compatible copy within the limit, or perform a coordinated offline history rebuild on all peers as described in [physical deletion](go-rewrite-design.md#3-state-and-sync); verify and replace all copies before resuming. Do not split an immutable batch in place.
+2. **Validate and publish** under the local state lock: reread the latest replay state, check the namespace and next contiguous sequence, manifest hash, supported schema and version, state transitions and session ownership. Serialize these checks through the existing `os.Link` publish, which never replaces a final name. A gap waits for a later sync; an existing different file is a conflict, never an overwrite. If another pull already published identical bytes, treat it as success. Recheck digests and replay every existing batch made contiguous by filling a gap before publishing. Apply the same session ID collision checks against local drafts and other owners as `internal/state/history.go`.
 3. **Clean up and replay**: remove the temporary file, replay the namespace through normal validation and notify watchers once the new state is readable. Discard or quarantine invalid files outside `history/` and report peer, owner and sequence.
 
 #### Manifest comparison
@@ -273,7 +278,7 @@ Native cross-machine resume is a future opt-in capability only after each provid
 | ConnectRPC transport prototype | [Standalone probe](../scripts/connectprobe/README.md) verified on Go, macOS and iOS Simulator. Physical iPhone verification remains. |
 | ConnectRPC migration | Implemented on Unix, inherited descriptors, worker sockets and HTTPS. Deploy all clients together after the pairing changes and device checks. |
 | Phase 2b: receiver approval, device scopes and project access | Implemented in the daemon, CLI and iPhone client. |
-| Phase 2c: history sync | Pending. |
+| Phase 2c: history sync | The daemon and [CLI](cli.md#pull-history-from-another-computer) support opt-in scheduled and manual pulls. |
 | Phase 3 handoff and provider-specific resume research | Not implemented; follow transport migration. |
 
 ### Landing order and verification

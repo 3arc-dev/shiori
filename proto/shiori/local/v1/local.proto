@@ -72,6 +72,9 @@ service LocalManagementService {
   rpc ListPendingPairings(ListPendingPairingsRequest) returns (ListPendingPairingsResponse);
   rpc DecidePairing(DecidePairingRequest) returns (DecidePairingResponse);
   rpc SetDeviceScope(SetDeviceScopeRequest) returns (SetDeviceScopeResponse);
+  rpc ListSyncStatus(ListSyncStatusRequest) returns (ListSyncStatusResponse);
+  rpc SetHistorySync(SetHistorySyncRequest) returns (SetHistorySyncResponse);
+  rpc PullHistory(PullHistoryRequest) returns (PullHistoryResponse);
 }
 
 // Flatten collection wrappers to arrays or maps in legacy JSON. A present
@@ -510,3 +513,38 @@ message SetDeviceScopeRequest {
   optional string scope = 2;
 }
 message SetDeviceScopeResponse {}
+
+message SyncStatus {
+  optional string name = 1;
+  optional string machine_id = 2;
+  optional bool enabled = 3;
+  optional bool running = 4;
+  optional string last_success = 5;
+  optional string last_error = 6;
+  optional uint64 imported = 7;
+}
+
+message ListSyncStatusRequest {
+  optional string name = 1;
+}
+
+message ListSyncStatusResponse {
+  repeated SyncStatus items = 1;
+}
+
+message SetHistorySyncRequest {
+  optional string name = 1;
+  optional bool enabled = 2;
+}
+
+message SetHistorySyncResponse {
+  SyncStatus status = 1;
+}
+
+message PullHistoryRequest {
+  optional string name = 1;
+}
+
+message PullHistoryResponse {
+  SyncStatus status = 1;
+}

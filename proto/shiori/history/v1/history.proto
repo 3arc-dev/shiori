@@ -16,6 +16,7 @@ message ListManifestRequest {
   string owner = 1;
   uint64 after = 2;
   uint64 high_water = 3;
+  uint64 max_sequence = 4;
 }
 
 message ListManifestResponse {
@@ -25,6 +26,12 @@ message ListManifestResponse {
   uint64 blocked_sequence = 4;
   string blocked_reason = 5;
   string next_owner = 6;
+  uint64 blocked_length = 7;
+  // Max includes names beyond the replayable prefix. Only batches may be
+  // downloaded. Hash the rest too, even when a gap prevents replay.
+  uint64 max_sequence = 8;
+  repeated BatchInfo comparison_only = 9;
+  bool more = 10;
 }
 
 message BatchInfo {

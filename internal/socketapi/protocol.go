@@ -12,6 +12,7 @@ import (
 	"connectrpc.com/connect/v2"
 	"connectrpc.com/connect/v2/connecthttp"
 	"connectrpc.com/connect/v2/connectproto"
+	history "github.com/3arc-dev/shiori/internal/gen/shiori/history/v1"
 	observation "github.com/3arc-dev/shiori/internal/gen/shiori/observation/v1"
 	watchrpc "github.com/3arc-dev/shiori/internal/gen/shiori/observation/v1/observationv1connect"
 	"github.com/3arc-dev/shiori/internal/wire"
@@ -35,6 +36,9 @@ func (e *Error) Error() string { return e.Message }
 // is process-local, never an RPC envelope.
 type Handler func(context.Context, json.RawMessage) (any, *Error)
 type Methods map[string]Handler
+
+// BatchStream keeps file bytes out of the in-process JSON adapter.
+type BatchStream func(func(uint64, []byte) error) error
 
 type connectionKey struct{}
 type connectionState struct {
@@ -101,6 +105,11 @@ func NewMux(listener wire.Listener, methods Methods, limit int, interceptors ...
 			result, rpcErr := handle(ctx, raw)
 			if rpcErr != nil {
 				return wire.Failure(rpcErr.Code, rpcErr.Message)
+			}
+			if name == "history.batch" {
+				return result.(BatchStream)(func(offset uint64, data []byte) error {
+					return stream.Send(&history.GetBatchResponse{Offset: offset, Data: data})
+				})
 			}
 			reply := m.Output.New().Interface()
 			if err := wire.Encode(result, reply); err != nil {

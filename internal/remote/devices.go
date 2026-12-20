@@ -59,7 +59,10 @@ type Devices struct {
 	Warn     func(error)
 }
 
-type waiter struct{ cancel context.CancelFunc }
+type waiter struct {
+	cancel   context.CancelFunc
+	transfer bool
+}
 
 func OpenDevices(store *state.Store) (*Devices, error) {
 	if _, err := store.OpenRemoteDevices(); err != nil {
@@ -267,15 +270,28 @@ func (d *Devices) AuthenticateDeviceAndTouch(token string, now time.Time) (Devic
 }
 
 func (d *Devices) WaitContext(parent context.Context, token string) (context.Context, context.CancelFunc, bool) {
+	return d.waitContext(parent, token, false)
+}
+
+// A peer may watch while pulling, but cannot reserve a second slot of either kind.
+func (d *Devices) waitContext(parent context.Context, token string, transfer bool) (context.Context, context.CancelFunc, bool) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	device, ok, _ := d.authenticate(token, time.Time{})
-	if !ok || len(d.waiters[device.ID]) != 0 {
+	if !ok {
 		return nil, nil, false
 	}
+	for w := range d.waiters[device.ID] {
+		if w.transfer == transfer {
+			return nil, nil, false
+		}
+	}
 	ctx, cancel := context.WithCancel(parent)
-	w := &waiter{cancel: cancel}
-	d.waiters[device.ID] = map[*waiter]struct{}{w: {}}
+	w := &waiter{cancel: cancel, transfer: transfer}
+	if d.waiters[device.ID] == nil {
+		d.waiters[device.ID] = map[*waiter]struct{}{}
+	}
+	d.waiters[device.ID][w] = struct{}{}
 	return ctx, func() {
 		cancel()
 		d.mu.Lock()

@@ -121,4 +121,7 @@ var Routes = map[string]Route{
 	"remote.pending":                    {local.LocalManagementServiceListPendingPairingsProcedure, Daemon, LocalOnly},
 	"remote.decide":                     {local.LocalManagementServiceDecidePairingProcedure, Daemon, LocalOnly},
 	"remote.scope":                      {local.LocalManagementServiceSetDeviceScopeProcedure, Daemon, LocalOnly},
+	"sync.status":                       {local.LocalManagementServiceListSyncStatusProcedure, Daemon, LocalOnly},
+	"sync.set":                          {local.LocalManagementServiceSetHistorySyncProcedure, Daemon, LocalOnly},
+	"sync.pull":                         {local.LocalManagementServicePullHistoryProcedure, Daemon, LocalOnly},
 }

@@ -11,11 +11,13 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/3arc-dev/shiori/internal/domain"
 )
 
 const version = 1
+const strayHistoryFile = "Found a file outside the history sequence"
 
 type metadata struct {
 	Title     string `json:"title"`
@@ -174,7 +176,7 @@ func (tx *Tx) loadMachine(root, machineID string, own bool) {
 				diagnose(0, "Conflicting file with an unknown sequence number", true)
 			}
 		default:
-			diagnose(0, "Found a file outside the history sequence", false)
+			diagnose(0, strayHistoryFile, false)
 		}
 	}
 	sort.Slice(seqs, func(i, j int) bool { return seqs[i] < seqs[j] })
@@ -203,8 +205,16 @@ func (tx *Tx) loadMachine(root, machineID string, own bool) {
 }
 
 func (tx *Tx) applySeqFile(dir, machineID string, seq uint64, name string, own bool) (bool, string) {
+	data, err := readFile(filepath.Join(dir, name))
+	if err != nil {
+		return false, "Invalid history JSON"
+	}
+	return tx.applyBatch(data, machineID, seq, own)
+}
+
+func (tx *Tx) applyBatch(data []byte, machineID string, seq uint64, own bool) (bool, string) {
 	var item batch
-	if err := readJSON(filepath.Join(dir, name), &item, true); err != nil {
+	if !utf8.Valid(data) || decodeJSON(data, &item, true) != nil {
 		return false, "Invalid history JSON"
 	}
 	if item.Version != version {
@@ -221,6 +231,7 @@ func (tx *Tx) applySeqFile(dir, machineID string, seq uint64, name string, own b
 	if item.Seq != seq || item.MachineID != machineID || tx.apply(item) != nil {
 		return false, "Invalid history identifier, schema, or state transition"
 	}
+	tx.recordBatch(machineID, data)
 	return true, ""
 }
 
@@ -622,13 +633,20 @@ func validEvent(e domain.Event) bool {
 }
 
 func (tx *Tx) append(id string, at string, changes ...change) error {
+	if err := tx.checkWriter(); err != nil {
+		return err
+	}
 	item := batch{version, tx.store.machine, tx.seq + 1, id, at, changes}
 	previous, exists := tx.history[id]
 	if err := tx.apply(item); err != nil {
 		return err
 	}
 	file := filepath.Join(tx.store.root, "history", item.MachineID, fileName(item.Seq))
-	if err := writeJSON(file, item, true); err != nil {
+	data, err := marshalLine(item)
+	if err == nil {
+		err = writeFile(file, data, true)
+	}
+	if err != nil {
 		if exists {
 			tx.history[id] = previous
 		} else {
@@ -637,6 +655,7 @@ func (tx *Tx) append(id string, at string, changes ...change) error {
 		return err
 	}
 	tx.seq = item.Seq
+	tx.recordBatch(item.MachineID, data)
 	if tx.applied == nil {
 		tx.applied = map[string]uint64{}
 	}

@@ -144,6 +144,15 @@ public protocol Shiori_Local_V1_LocalManagementServiceClientInterface: Sendable 
 
     @available(iOS 13, *)
     func `setDeviceScope`(request: Shiori_Local_V1_SetDeviceScopeRequest, headers: Connect.Headers) async -> ResponseMessage<Shiori_Local_V1_SetDeviceScopeResponse>
+
+    @available(iOS 13, *)
+    func `listSyncStatus`(request: Shiori_Local_V1_ListSyncStatusRequest, headers: Connect.Headers) async -> ResponseMessage<Shiori_Local_V1_ListSyncStatusResponse>
+
+    @available(iOS 13, *)
+    func `setHistorySync`(request: Shiori_Local_V1_SetHistorySyncRequest, headers: Connect.Headers) async -> ResponseMessage<Shiori_Local_V1_SetHistorySyncResponse>
+
+    @available(iOS 13, *)
+    func `pullHistory`(request: Shiori_Local_V1_PullHistoryRequest, headers: Connect.Headers) async -> ResponseMessage<Shiori_Local_V1_PullHistoryResponse>
 }
 
 /// Concrete implementation of `Shiori_Local_V1_LocalManagementServiceClientInterface`.
@@ -322,5 +331,20 @@ public final class Shiori_Local_V1_LocalManagementServiceClient: Shiori_Local_V1
     @available(iOS 13, *)
     public func `setDeviceScope`(request: Shiori_Local_V1_SetDeviceScopeRequest, headers: Connect.Headers = [:]) async -> ResponseMessage<Shiori_Local_V1_SetDeviceScopeResponse> {
         return await self.client.unary(path: "/shiori.local.v1.LocalManagementService/SetDeviceScope", idempotencyLevel: .unknown, request: request, headers: headers)
+    }
+
+    @available(iOS 13, *)
+    public func `listSyncStatus`(request: Shiori_Local_V1_ListSyncStatusRequest, headers: Connect.Headers = [:]) async -> ResponseMessage<Shiori_Local_V1_ListSyncStatusResponse> {
+        return await self.client.unary(path: "/shiori.local.v1.LocalManagementService/ListSyncStatus", idempotencyLevel: .unknown, request: request, headers: headers)
+    }
+
+    @available(iOS 13, *)
+    public func `setHistorySync`(request: Shiori_Local_V1_SetHistorySyncRequest, headers: Connect.Headers = [:]) async -> ResponseMessage<Shiori_Local_V1_SetHistorySyncResponse> {
+        return await self.client.unary(path: "/shiori.local.v1.LocalManagementService/SetHistorySync", idempotencyLevel: .unknown, request: request, headers: headers)
+    }
+
+    @available(iOS 13, *)
+    public func `pullHistory`(request: Shiori_Local_V1_PullHistoryRequest, headers: Connect.Headers = [:]) async -> ResponseMessage<Shiori_Local_V1_PullHistoryResponse> {
+        return await self.client.unary(path: "/shiori.local.v1.LocalManagementService/PullHistory", idempotencyLevel: .unknown, request: request, headers: headers)
     }
 }

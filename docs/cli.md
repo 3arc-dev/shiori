@@ -42,6 +42,7 @@ printf '%s\n' 'Summarize the build instructions.' | shiori run --project demo --
 | `remote devices`, `remote scope ID SCOPE`, `remote revoke ID` | List devices and change or revoke access on the receiver. |
 | `remote allowed-projects`, `remote allow-project PROJECT_ID on\|off` | List or change the target's project allowlist. |
 | `remote targets [--json]`, `remote targets pair NAME`, `remote targets remove NAME` | Manage locally paired gateway targets. |
+| `remote sync [NAME [status\|on\|off\|now]]` | Inspect local sync status, opt in or out of automatic pulls, or pull once. |
 | `remote projects --target NAME [--json]` | List projects registered on a target. |
 | `remote run --target NAME --project NAME_OR_ID [options] "prompt"` | Start a target-owned session. |
 | `remote show --target NAME SESSION_ID`, `remote answer --target NAME SESSION_ID REQUEST_ID OPTION_ID` | Inspect a target session or answer an approval. |
@@ -61,6 +62,21 @@ Upgrade the daemon, CLI and apps together. Previous pairings are discarded. Keep
 Local targets and tokens live under `local/`. The client records the scope at pairing. The receiver enforces its current grant on each operation. Removing a target only forgets the local credential. Run `shiori remote revoke DEVICE_ID` on the receiver to revoke it.
 
 Choose a target and one of its registered projects with `shiori remote projects --target NAME`. Use `shiori remote run --target NAME --project PROJECT --provider codex "prompt"` to create and send a draft on that target. `--model`, `--effort`, and `--permission-mode` are optional; target-side project and permission checks still apply. The command prints the target and project before sending, and returns machine and session IDs. `remote show` returns the mobile session detail as JSON, including status, recent messages and approval information. For a lost send or approval reply, inspect the session before deciding what to do; the client does not retry either operation.
+
+### Pull history from another computer
+
+Both computers need a running daemon. The puller only needs an outgoing pairing at Read-only or higher. It need not open its own HTTPS listener. The grant includes **all shared history the receiver holds**, including copies from other computers. Pair only computers you trust to store and relay those records. Removal and revocation cannot recall copies.
+
+```sh
+shiori remote sync lab now
+shiori remote sync lab on
+shiori remote sync
+shiori remote sync lab off
+```
+
+Automatic pulls are off for each new pairing. Enable them separately on both sides for two-way replication. An always-on hub can pull from each computer and serve the copies while the originals are offline. A manual pull does not change the setting. Check the last success time, last error and number of new batches with `shiori remote sync lab status`. Automatic pulls run on enable, daemon startup, changes, reconnect and every five minutes. A credential change requires pairing again and enabling sync on the new registration.
+
+A sequence gap waits for the original. If a namespace stops, use `shiori doctor` and the [recovery instructions](multi-machine.md#synchronization-stop-conditions) on the affected computers. Never repair a conflict by renumbering, splitting, or overwriting batches. Retry with `shiori remote sync lab now` after verifying the originals. Sync never transfers draft files, settings, device tokens or permission grants, and never starts a session.
 
 ## Provider diagnostics
 

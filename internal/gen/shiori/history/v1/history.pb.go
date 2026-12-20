@@ -28,6 +28,7 @@ type ListManifestRequest struct {
 	Owner         string                 `protobuf:"bytes,1,opt,name=owner,proto3" json:"owner,omitempty"`
 	After         uint64                 `protobuf:"varint,2,opt,name=after,proto3" json:"after,omitempty"`
 	HighWater     uint64                 `protobuf:"varint,3,opt,name=high_water,json=highWater,proto3" json:"high_water,omitempty"`
+	MaxSequence   uint64                 `protobuf:"varint,4,opt,name=max_sequence,json=maxSequence,proto3" json:"max_sequence,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -83,6 +84,13 @@ func (x *ListManifestRequest) GetHighWater() uint64 {
 	return 0
 }
 
+func (x *ListManifestRequest) GetMaxSequence() uint64 {
+	if x != nil {
+		return x.MaxSequence
+	}
+	return 0
+}
+
 type ListManifestResponse struct {
 	state           protoimpl.MessageState `protogen:"open.v1"`
 	Owner           string                 `protobuf:"bytes,1,opt,name=owner,proto3" json:"owner,omitempty"`
@@ -91,8 +99,14 @@ type ListManifestResponse struct {
 	BlockedSequence uint64                 `protobuf:"varint,4,opt,name=blocked_sequence,json=blockedSequence,proto3" json:"blocked_sequence,omitempty"`
 	BlockedReason   string                 `protobuf:"bytes,5,opt,name=blocked_reason,json=blockedReason,proto3" json:"blocked_reason,omitempty"`
 	NextOwner       string                 `protobuf:"bytes,6,opt,name=next_owner,json=nextOwner,proto3" json:"next_owner,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	BlockedLength   uint64                 `protobuf:"varint,7,opt,name=blocked_length,json=blockedLength,proto3" json:"blocked_length,omitempty"`
+	// Max includes names beyond the replayable prefix. Only batches may be
+	// downloaded. Hash the rest too, even when a gap prevents replay.
+	MaxSequence    uint64       `protobuf:"varint,8,opt,name=max_sequence,json=maxSequence,proto3" json:"max_sequence,omitempty"`
+	ComparisonOnly []*BatchInfo `protobuf:"bytes,9,rep,name=comparison_only,json=comparisonOnly,proto3" json:"comparison_only,omitempty"`
+	More           bool         `protobuf:"varint,10,opt,name=more,proto3" json:"more,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *ListManifestResponse) Reset() {
@@ -165,6 +179,34 @@ func (x *ListManifestResponse) GetNextOwner() string {
 		return x.NextOwner
 	}
 	return ""
+}
+
+func (x *ListManifestResponse) GetBlockedLength() uint64 {
+	if x != nil {
+		return x.BlockedLength
+	}
+	return 0
+}
+
+func (x *ListManifestResponse) GetMaxSequence() uint64 {
+	if x != nil {
+		return x.MaxSequence
+	}
+	return 0
+}
+
+func (x *ListManifestResponse) GetComparisonOnly() []*BatchInfo {
+	if x != nil {
+		return x.ComparisonOnly
+	}
+	return nil
+}
+
+func (x *ListManifestResponse) GetMore() bool {
+	if x != nil {
+		return x.More
+	}
+	return false
 }
 
 type BatchInfo struct {
@@ -336,12 +378,13 @@ var File_shiori_history_v1_history_proto protoreflect.FileDescriptor
 
 const file_shiori_history_v1_history_proto_rawDesc = "" +
 	"\n" +
-	"\x1fshiori/history/v1/history.proto\x12\x11shiori.history.v1\"`\n" +
+	"\x1fshiori/history/v1/history.proto\x12\x11shiori.history.v1\"\x83\x01\n" +
 	"\x13ListManifestRequest\x12\x14\n" +
 	"\x05owner\x18\x01 \x01(\tR\x05owner\x12\x14\n" +
 	"\x05after\x18\x02 \x01(\x04R\x05after\x12\x1d\n" +
 	"\n" +
-	"high_water\x18\x03 \x01(\x04R\thighWater\"\xf4\x01\n" +
+	"high_water\x18\x03 \x01(\x04R\thighWater\x12!\n" +
+	"\fmax_sequence\x18\x04 \x01(\x04R\vmaxSequence\"\x99\x03\n" +
 	"\x14ListManifestResponse\x12\x14\n" +
 	"\x05owner\x18\x01 \x01(\tR\x05owner\x12\x1d\n" +
 	"\n" +
@@ -350,7 +393,12 @@ const file_shiori_history_v1_history_proto_rawDesc = "" +
 	"\x10blocked_sequence\x18\x04 \x01(\x04R\x0fblockedSequence\x12%\n" +
 	"\x0eblocked_reason\x18\x05 \x01(\tR\rblockedReason\x12\x1d\n" +
 	"\n" +
-	"next_owner\x18\x06 \x01(\tR\tnextOwner\"W\n" +
+	"next_owner\x18\x06 \x01(\tR\tnextOwner\x12%\n" +
+	"\x0eblocked_length\x18\a \x01(\x04R\rblockedLength\x12!\n" +
+	"\fmax_sequence\x18\b \x01(\x04R\vmaxSequence\x12E\n" +
+	"\x0fcomparison_only\x18\t \x03(\v2\x1c.shiori.history.v1.BatchInfoR\x0ecomparisonOnly\x12\x12\n" +
+	"\x04more\x18\n" +
+	" \x01(\bR\x04more\"W\n" +
 	"\tBatchInfo\x12\x1a\n" +
 	"\bsequence\x18\x01 \x01(\x04R\bsequence\x12\x16\n" +
 	"\x06length\x18\x02 \x01(\x04R\x06length\x12\x16\n" +
@@ -387,15 +435,16 @@ var file_shiori_history_v1_history_proto_goTypes = []any{
 }
 var file_shiori_history_v1_history_proto_depIdxs = []int32{
 	2, // 0: shiori.history.v1.ListManifestResponse.batches:type_name -> shiori.history.v1.BatchInfo
-	0, // 1: shiori.history.v1.HistorySyncService.ListManifest:input_type -> shiori.history.v1.ListManifestRequest
-	3, // 2: shiori.history.v1.HistorySyncService.GetBatch:input_type -> shiori.history.v1.GetBatchRequest
-	1, // 3: shiori.history.v1.HistorySyncService.ListManifest:output_type -> shiori.history.v1.ListManifestResponse
-	4, // 4: shiori.history.v1.HistorySyncService.GetBatch:output_type -> shiori.history.v1.GetBatchResponse
-	3, // [3:5] is the sub-list for method output_type
-	1, // [1:3] is the sub-list for method input_type
-	1, // [1:1] is the sub-list for extension type_name
-	1, // [1:1] is the sub-list for extension extendee
-	0, // [0:1] is the sub-list for field type_name
+	2, // 1: shiori.history.v1.ListManifestResponse.comparison_only:type_name -> shiori.history.v1.BatchInfo
+	0, // 2: shiori.history.v1.HistorySyncService.ListManifest:input_type -> shiori.history.v1.ListManifestRequest
+	3, // 3: shiori.history.v1.HistorySyncService.GetBatch:input_type -> shiori.history.v1.GetBatchRequest
+	1, // 4: shiori.history.v1.HistorySyncService.ListManifest:output_type -> shiori.history.v1.ListManifestResponse
+	4, // 5: shiori.history.v1.HistorySyncService.GetBatch:output_type -> shiori.history.v1.GetBatchResponse
+	4, // [4:6] is the sub-list for method output_type
+	2, // [2:4] is the sub-list for method input_type
+	2, // [2:2] is the sub-list for extension type_name
+	2, // [2:2] is the sub-list for extension extendee
+	0, // [0:2] is the sub-list for field type_name
 }
 
 func init() { file_shiori_history_v1_history_proto_init() }

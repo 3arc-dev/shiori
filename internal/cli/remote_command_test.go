@@ -26,6 +26,12 @@ func TestRemoteCommandRequest(t *testing.T) {
 		{"allow-project a off", "executionProjects.set", map[string]any{"projectId": "a", "allow": false}},
 		{"allowed-projects", "executionProjects.get", nil},
 		{"enable-and-pair", "remote.enableAndPair", nil},
+		{"sync", "sync.status", nil},
+		{"sync laptop", "sync.status", map[string]any{"name": "laptop"}},
+		{"sync laptop status", "sync.status", map[string]any{"name": "laptop"}},
+		{"sync laptop on", "sync.set", map[string]any{"name": "laptop", "enabled": true}},
+		{"sync laptop off", "sync.set", map[string]any{"name": "laptop", "enabled": false}},
+		{"sync laptop now", "sync.pull", map[string]any{"name": "laptop"}},
 	} {
 		t.Run(tt.command, func(t *testing.T) {
 			method, params, err := remoteCommandRequest(strings.Fields(tt.command))
@@ -50,6 +56,8 @@ func TestRemoteCommandInvalidArgs(t *testing.T) {
 		{"scope", "d", "unknown"}, {"scope", "d", "full", "extra"},
 		{"allow-project", "a"}, {"allow-project", "a", "true"}, {"allow-project", " ", "on"},
 		{"allowed-projects", "extra"}, {"enable-and-pair", "extra"},
+		{"sync", ""}, {"sync", " ", "on"}, {"sync", "laptop", "unknown"},
+		{"sync", "laptop", "status", "extra"}, {"sync", "laptop", "now", "extra"},
 	} {
 		if _, _, err := remoteCommandRequest(args); err == nil {
 			t.Errorf("accepted invalid arguments %q", args)

@@ -57,6 +57,7 @@ shiori remote pair | enable-and-pair | pending | approve ID SCOPE | deny ID
 shiori remote devices | scope ID SCOPE | revoke ID
 shiori remote allowed-projects | allow-project PROJECT_ID on|off
 shiori remote targets [--json] | targets pair NAME | targets remove NAME
+shiori remote sync [NAME [status|on|off|now]]
 shiori remote projects --target NAME [--json]
 shiori remote run --target NAME --project NAME|ID [--provider PROVIDER] [--model MODEL] [--effort EFFORT] [--permission-mode MODE] "prompt"
 shiori remote show --target NAME SESSION_ID

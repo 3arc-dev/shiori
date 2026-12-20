@@ -38,6 +38,8 @@ public nonisolated struct Shiori_History_V1_ListManifestRequest: Sendable {
 
   public var highWater: UInt64 = 0
 
+  public var maxSequence: UInt64 = 0
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -59,6 +61,16 @@ public nonisolated struct Shiori_History_V1_ListManifestResponse: Sendable {
   public var blockedReason: String = String()
 
   public var nextOwner: String = String()
+
+  public var blockedLength: UInt64 = 0
+
+  /// Max includes names beyond the replayable prefix. Only batches may be
+  /// downloaded. Hash the rest too, even when a gap prevents replay.
+  public var maxSequence: UInt64 = 0
+
+  public var comparisonOnly: [Shiori_History_V1_BatchInfo] = []
+
+  public var more: Bool = false
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
@@ -116,7 +128,7 @@ fileprivate nonisolated let _protobuf_package = "shiori.history.v1"
 
 nonisolated extension Shiori_History_V1_ListManifestRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".ListManifestRequest"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}owner\0\u{1}after\0\u{3}high_water\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}owner\0\u{1}after\0\u{3}high_water\0\u{3}max_sequence\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -127,6 +139,7 @@ nonisolated extension Shiori_History_V1_ListManifestRequest: SwiftProtobuf.Messa
       case 1: try { try decoder.decodeSingularStringField(value: &self.owner) }()
       case 2: try { try decoder.decodeSingularUInt64Field(value: &self.after) }()
       case 3: try { try decoder.decodeSingularUInt64Field(value: &self.highWater) }()
+      case 4: try { try decoder.decodeSingularUInt64Field(value: &self.maxSequence) }()
       default: break
       }
     }
@@ -142,6 +155,9 @@ nonisolated extension Shiori_History_V1_ListManifestRequest: SwiftProtobuf.Messa
     if self.highWater != 0 {
       try visitor.visitSingularUInt64Field(value: self.highWater, fieldNumber: 3)
     }
+    if self.maxSequence != 0 {
+      try visitor.visitSingularUInt64Field(value: self.maxSequence, fieldNumber: 4)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -149,6 +165,7 @@ nonisolated extension Shiori_History_V1_ListManifestRequest: SwiftProtobuf.Messa
     if lhs.owner != rhs.owner {return false}
     if lhs.after != rhs.after {return false}
     if lhs.highWater != rhs.highWater {return false}
+    if lhs.maxSequence != rhs.maxSequence {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -156,7 +173,7 @@ nonisolated extension Shiori_History_V1_ListManifestRequest: SwiftProtobuf.Messa
 
 nonisolated extension Shiori_History_V1_ListManifestResponse: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".ListManifestResponse"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}owner\0\u{3}high_water\0\u{1}batches\0\u{3}blocked_sequence\0\u{3}blocked_reason\0\u{3}next_owner\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}owner\0\u{3}high_water\0\u{1}batches\0\u{3}blocked_sequence\0\u{3}blocked_reason\0\u{3}next_owner\0\u{3}blocked_length\0\u{3}max_sequence\0\u{3}comparison_only\0\u{1}more\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -170,6 +187,10 @@ nonisolated extension Shiori_History_V1_ListManifestResponse: SwiftProtobuf.Mess
       case 4: try { try decoder.decodeSingularUInt64Field(value: &self.blockedSequence) }()
       case 5: try { try decoder.decodeSingularStringField(value: &self.blockedReason) }()
       case 6: try { try decoder.decodeSingularStringField(value: &self.nextOwner) }()
+      case 7: try { try decoder.decodeSingularUInt64Field(value: &self.blockedLength) }()
+      case 8: try { try decoder.decodeSingularUInt64Field(value: &self.maxSequence) }()
+      case 9: try { try decoder.decodeRepeatedMessageField(value: &self.comparisonOnly) }()
+      case 10: try { try decoder.decodeSingularBoolField(value: &self.more) }()
       default: break
       }
     }
@@ -194,6 +215,18 @@ nonisolated extension Shiori_History_V1_ListManifestResponse: SwiftProtobuf.Mess
     if !self.nextOwner.isEmpty {
       try visitor.visitSingularStringField(value: self.nextOwner, fieldNumber: 6)
     }
+    if self.blockedLength != 0 {
+      try visitor.visitSingularUInt64Field(value: self.blockedLength, fieldNumber: 7)
+    }
+    if self.maxSequence != 0 {
+      try visitor.visitSingularUInt64Field(value: self.maxSequence, fieldNumber: 8)
+    }
+    if !self.comparisonOnly.isEmpty {
+      try visitor.visitRepeatedMessageField(value: self.comparisonOnly, fieldNumber: 9)
+    }
+    if self.more != false {
+      try visitor.visitSingularBoolField(value: self.more, fieldNumber: 10)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -204,6 +237,10 @@ nonisolated extension Shiori_History_V1_ListManifestResponse: SwiftProtobuf.Mess
     if lhs.blockedSequence != rhs.blockedSequence {return false}
     if lhs.blockedReason != rhs.blockedReason {return false}
     if lhs.nextOwner != rhs.nextOwner {return false}
+    if lhs.blockedLength != rhs.blockedLength {return false}
+    if lhs.maxSequence != rhs.maxSequence {return false}
+    if lhs.comparisonOnly != rhs.comparisonOnly {return false}
+    if lhs.more != rhs.more {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

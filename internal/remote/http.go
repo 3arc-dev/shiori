@@ -123,9 +123,13 @@ type outgoing struct {
 	connect.ServerStream
 	controller *http.ResponseController
 	audit      *auditRecord
+	lifetime   context.Context
 }
 
 func (s *outgoing) Send(msg any) error {
+	if s.lifetime != nil && s.lifetime.Err() != nil {
+		return s.lifetime.Err()
+	}
 	if s.controller != nil {
 		_ = s.controller.SetWriteDeadline(time.Now().Add(40 * time.Second))
 	}
@@ -184,14 +188,19 @@ func (g *Gateway) authenticate(next connect.ServerFunc) connect.ServerFunc {
 		if !device.Scope.Covers(route.Minimum) {
 			return wire.Failure("forbidden", "This device's scope does not allow that operation")
 		}
-		if spec.StreamType == connect.StreamTypeServer {
+		transfer := route.Name == "history.manifest" || route.Name == "history.batch"
+		if spec.StreamType == connect.StreamTypeServer || transfer {
 			out.controller, _ = ctx.Value(writeDeadlineKey{}).(*http.ResponseController)
-			streamCtx, cancel, ok := g.Devices.WaitContext(ctx, token)
+			streamCtx, cancel, ok := g.Devices.waitContext(ctx, token, transfer)
 			if !ok {
+				if transfer {
+					return wire.Failure("capacity", "History transfer already active or device revoked")
+				}
 				return wire.Failure("capacity", "Watch already active or device revoked")
 			}
 			defer cancel()
 			ctx = streamCtx
+			out.lifetime = ctx
 		}
 		return next(ctx, spec, out)
 	}
