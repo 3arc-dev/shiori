@@ -112,13 +112,16 @@ func (o *approvalOwner) begin(ctx context.Context, id, reference string, event d
 		r.Kind, _, _ = strings.Cut(op, " ")
 		r.Command = op
 	}
-	decision, job := o.engine.prepare(ctx, r, id, gen, func() error { reserveErr = o.lifecycle.reserve(id, reference, gen, nil); return reserveErr })
+	decision, job, reason := o.engine.prepare(ctx, r, id, gen, func() error { reserveErr = o.lifecycle.reserve(id, reference, gen, nil); return reserveErr })
 	if reserveErr != nil {
 		delete(o.pending, id)
 		return false, reserveErr
 	}
 	if decision == GuardManual {
 		p.manual = true
+		if reason != "" {
+			event["approvalReason"] = reason
+		}
 		return false, nil
 	}
 	if decision == GuardStatic {
