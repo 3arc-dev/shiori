@@ -1226,7 +1226,7 @@ struct ContentView: View {
         if thread.handoffTo?.isEmpty == false { lines.append(UIString.handedOffTo.text(language)) }
         switch status {
         case .outcomeUnknown: lines.append(UIString.approvalOutcomeUnknown.text(language))
-        case .manualRecovery: lines.append(thread.crashRecovery?.error ?? UIString.interruptedShutdown.text(language))
+        case .manualRecovery: lines.append(thread.crashRecovery?.localizedError(language) ?? UIString.interruptedShutdown.text(language))
         case .run(.waitingPermission) where !thread.readOnly && !thread.isArchived:
             lines.append((thread.canAnswerPermission == false ? UIString.cannotAnswer : .awaitingApprovalHelp).text(language))
         case .run(.needsPermission) where !thread.readOnly && !thread.isArchived:
@@ -1424,7 +1424,7 @@ struct ContentView: View {
                             if thread.needsManualCrashResume {
                                 crashRecoveryBanner(thread, recovery: recovery)
                             } else {
-                                Label(recovery.error ?? UIString.interruptedShutdown.text(language), systemImage: thread.displayStatus.symbol)
+                                Label(recovery.localizedError(language) ?? UIString.interruptedShutdown.text(language), systemImage: thread.displayStatus.symbol)
                                     .padding(12)
                             }
                         }
@@ -2042,7 +2042,7 @@ struct ContentView: View {
                                             Text(item.title)
                                                 .shioriFont(.callout, weight: .medium)
                                                 .lineLimit(1)
-                                            if let detail = item.crashRecovery?.error, !detail.isEmpty {
+                                            if let detail = item.crashRecovery?.localizedError(language) {
                                                 Text(detail)
                                                     .shioriFont(.caption)
                                                     .foregroundStyle(.secondary)
@@ -2111,7 +2111,7 @@ struct ContentView: View {
                             .foregroundStyle(.secondary)
                     }
                 }
-                Text(recovery.error?.isEmpty == false ? recovery.error! : UIString.resumeFailed.text(language))
+                Text(recovery.localizedError(language) ?? UIString.resumeFailed.text(language))
                     .shioriFont(.callout)
                     .foregroundStyle(.primary)
                     .lineLimit(3)

@@ -748,6 +748,7 @@ private actor JudgeStatusTransport: RPCTransport {
             status: "manual_required",
             attempts: 2,
             maxAttempts: 2,
+            reason: "retry_limit",
             error: "process crashed",
             updatedAt: "2026-12-09T03:00:00Z"
         )
@@ -757,6 +758,12 @@ private actor JudgeStatusTransport: RPCTransport {
         let summary = MobileStatusFormatter.crashRecoverySummary(manual, language: .english)
         XCTAssertTrue(summary.title.contains("Interrupted"))
         XCTAssertTrue(summary.detail.contains("2/2"))
+
+        var reviewed = manual
+        reviewed.reason = "approval_resolved"
+        reviewed.attempts = 0
+        let guidance = MobileStatusFormatter.crashRecoverySummary(reviewed, language: .japanese)
+        XCTAssertFalse(guidance.detail.contains("上限"))
     }
 }
 

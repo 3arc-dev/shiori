@@ -46,6 +46,11 @@ enum MobileStatusFormatter {
     }
 
     static func crashRecoverySummary(_ recovery: CrashRecoveryInfo, language: UILanguage = .stored()) -> (title: String, detail: String) {
+        if recovery.isManualRequired, recovery.reason != "retry_limit" {
+            return language.resolved() == .japanese
+                ? ("クラッシュにより中断しました", "このセッションは Mac で再開できます。")
+                : ("Interrupted by a crash", "You can resume this session on your Mac.")
+        }
         if language.resolved() == .japanese {
             let progress = "\(recovery.attempts)/\(recovery.maxAttempts)"
             if recovery.isManualRequired {
@@ -85,7 +90,7 @@ struct ThreadStatusBannerView: View {
                 bannerCard(
                     icon: thread.displayStatus.symbol, tint: .orange,
                     title: thread.displayStatus.label(.stored()),
-                    subtitle: UIString.approvalOutcomeUnknown.text(.stored()), detail: thread.crashRecovery?.error
+                    subtitle: UIString.approvalOutcomeUnknown.text(.stored()), detail: nil
                 )
             } else if let recovery = thread.crashRecovery {
                 let summary = MobileStatusFormatter.crashRecoverySummary(recovery)
@@ -94,7 +99,7 @@ struct ThreadStatusBannerView: View {
                     tint: .orange,
                     title: summary.title,
                     subtitle: summary.detail,
-                    detail: recovery.error
+                    detail: recovery.localizedError(.stored())
                 )
             }
 
