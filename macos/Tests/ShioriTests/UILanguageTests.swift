@@ -45,6 +45,37 @@ final class UILanguageTests: XCTestCase {
         XCTAssertNil(recovery.localizedError(.japanese))
     }
 
+    func testApprovalContextReachesPendingRequest() throws {
+        let json = #"""
+        {"type":"permission","requestId":"r","command":"swift test","approvalContext":{
+          "justification":"Verify the change.","steps":["xctest","redirect","tail:19","exitStatus"],
+          "script":"check.sh","scriptNote":"Local checks","scriptSteps":["run:swift","partial"]}}
+        """#
+        let event = try JSONDecoder().decode(AgentEventItem.self, from: Data(json.utf8))
+        let turn = TurnItem(id: "t", prompt: "", sentAt: "", events: [event], status: "running")
+        let thread = ThreadItem(id: "a", title: "", provider: .agy, cwd: "/repo", createdAt: "", updatedAt: "",
+                                status: .waitingPermission, turns: [turn])
+        let request = try XCTUnwrap(extractPendingPermissionRequests(from: thread).first)
+        XCTAssertEqual(request.title, "swift test")
+        let context = try XCTUnwrap(request.approvalContext)
+        let ja = UILanguage.japanese.approvalDetails(context)
+        XCTAssertEqual(ja.map(\.value), ["テスト結果の確認", "Verify the change.",
+            "XCTest を実行 → 出力をファイルに保存 → 末尾 19 行を表示 → 保存した終了コードを返す",
+            "check.sh", "Local checks", "swift を実行 → 一部のみ解析"])
+        XCTAssertEqual(ja[4].label, "作者のコメント")
+        let en = UILanguage.english.approvalDetails(context)
+        XCTAssertEqual(en.first?.value, "Check test results")
+        XCTAssertEqual(en.last?.value, "Run swift → Only partially analyzed")
+        XCTAssertEqual(en[4].label, "Author’s comment")
+    }
+
+    func testUnknownScriptDoesNotInventPurposeOrJustification() throws {
+        let json = #"{"script":"local.sh","steps":["script"]}"#
+        let context = try JSONDecoder().decode(ApprovalContext.self, from: Data(json.utf8))
+        XCTAssertEqual(UILanguage.japanese.approvalDetails(context).map(\.value), ["スクリプトを実行", "local.sh", "内容未確認"])
+        XCTAssertEqual(UILanguage.english.approvalDetails(context).last?.value, "Contents unverified")
+    }
+
     func testApprovalMessagesFollowDisplayLanguage() {
         let reason = "This request cannot be safely associated with a single shell approval."
         XCTAssertEqual(UILanguage.japanese.approvalMessage(reason), "承認対象のシェルコマンドを1件に特定できないため、手動で確認してください。")

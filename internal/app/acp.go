@@ -1151,6 +1151,11 @@ func (t *acpTurn) permission(m acpMessage, inCurrentPrompt bool) error {
 		event["approvalOutcome"] = "pending"
 	}
 	if inCurrentPrompt && isShellApproval {
+		cwd := ""
+		if t.job != nil && t.approvalCwdMatches(tool) {
+			cwd = t.job.started.Run.Cwd
+		}
+		addApprovalContext(event, shell, cwd, str(object(input)["description"]), str(object(input)["explanation"]))
 		event["command"] = command
 		if candidates := shell.candidates(); len(candidates) > 0 {
 			event["commandCandidates"] = candidates

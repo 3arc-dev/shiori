@@ -924,6 +924,13 @@ func (t *codexTurn) commandPermission(m acpMessage) error {
 	}
 	event := domain.Event{"title": display, "command": command, "options": codexApprovalOptions("Allow")}
 	manualOperations(event, shell.operations())
+	cwd := t.started.Run.Cwd
+	if manualReason != "" {
+		cwd = ""
+	} else if worktree != "" {
+		cwd = worktree
+	}
+	addApprovalContext(event, shell, cwd, str(params["reason"]))
 	if candidates := shell.candidates(); len(candidates) > 0 {
 		event["commandCandidates"] = candidates
 	}

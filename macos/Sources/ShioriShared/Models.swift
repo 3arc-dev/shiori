@@ -782,6 +782,14 @@ public func validatedApprovalTimestamp(_ value: String?) -> String? {
     return formatter.date(from: value) != nil ? value : nil
 }
 
+public struct ApprovalContext: Codable, Equatable, Sendable {
+    public var justification: String?
+    public var steps: [String]?
+    public var script: String?
+    public var scriptSteps: [String]?
+    public var scriptNote: String?
+}
+
 public struct AgentEventItem: Codable, Equatable, Sendable, Identifiable {
     public var id: String
     public var type: String
@@ -807,6 +815,7 @@ public struct AgentEventItem: Codable, Equatable, Sendable, Identifiable {
     public var outcome: String?
     public var approvalSummary: String?
     public var approvalReason: String?
+    public var approvalContext: ApprovalContext?
     public var approvalOperations: [String]?
     public var approvalSource: String?
     public var approvalRuleLines: [Int]?
@@ -849,6 +858,7 @@ public struct AgentEventItem: Codable, Equatable, Sendable, Identifiable {
             && lhs.outcome == rhs.outcome
             && lhs.approvalSummary == rhs.approvalSummary
             && lhs.approvalReason == rhs.approvalReason
+            && lhs.approvalContext == rhs.approvalContext
             && lhs.approvalOperations == rhs.approvalOperations
             && lhs.approvalSource == rhs.approvalSource
             && lhs.approvalRuleLines == rhs.approvalRuleLines
@@ -871,7 +881,7 @@ public struct AgentEventItem: Codable, Equatable, Sendable, Identifiable {
     enum CodingKeys: String, CodingKey {
         case type, text, name, input, output, status
         case requestId, title, appName, bundleId, serverName, options, decision, autoApproved, autoApprovedReason, commandCandidates
-        case reasonCode, model, command, latencyMs, timestamp, outcome, approvalSummary, approvalReason
+        case reasonCode, model, command, latencyMs, timestamp, outcome, approvalSummary, approvalReason, approvalContext
         case approvalOperations, approvalSource, approvalRuleLines, approvalOutcome
         case message, kind, resetAt, line, used, size, startedAt
         case subtype, prompt, sentAt, attachments, queueMessageId
@@ -980,6 +990,7 @@ public struct AgentEventItem: Codable, Equatable, Sendable, Identifiable {
         self.outcome = outcomeValue.flatMap { ["decision_recorded", "response_sent", "completed", "outcome_unknown", "manual"].contains($0) ? $0 : nil }
         self.approvalSummary = try c.decodeIfPresent(String.self, forKey: .approvalSummary)
         self.approvalReason = try c.decodeIfPresent(String.self, forKey: .approvalReason)
+        self.approvalContext = try c.decodeIfPresent(ApprovalContext.self, forKey: .approvalContext)
         self.approvalOperations = try c.decodeIfPresent([String].self, forKey: .approvalOperations)
         self.approvalSource = try c.decodeIfPresent(String.self, forKey: .approvalSource)
         self.approvalRuleLines = try c.decodeIfPresent([Int].self, forKey: .approvalRuleLines)
@@ -2685,6 +2696,7 @@ public struct PendingPermissionRequest: Equatable, Sendable, Identifiable {
     public var options: [PermissionOption]
     public var approvalSummary: String?
     public var approvalReason: String?
+    public var approvalContext: ApprovalContext?
     public var commandCandidates: [String]
 
     public var canAnswer = true
@@ -2705,6 +2717,7 @@ public struct PendingPermissionRequest: Equatable, Sendable, Identifiable {
         options: [PermissionOption],
         approvalSummary: String? = nil,
         approvalReason: String? = nil,
+        approvalContext: ApprovalContext? = nil,
         commandCandidates: [String] = []
     ) {
         self.threadId = threadId
@@ -2717,6 +2730,7 @@ public struct PendingPermissionRequest: Equatable, Sendable, Identifiable {
         self.options = options
         self.approvalSummary = approvalSummary
         self.approvalReason = approvalReason
+        self.approvalContext = approvalContext
         self.commandCandidates = commandCandidates
     }
 }
@@ -2766,6 +2780,7 @@ public func extractPendingPermissionRequests(from thread: ThreadItem) -> [Pendin
             options: event.options ?? [],
             approvalSummary: event.approvalSummary,
             approvalReason: event.approvalReason,
+            approvalContext: event.approvalContext,
             commandCandidates: event.commandCandidates ?? []
         )
         // Local CLI mode omits the capability. The daemon explicitly denies it when unavailable.
