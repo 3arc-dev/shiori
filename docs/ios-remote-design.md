@@ -372,7 +372,7 @@ Not a shrunken copy of the macOS screens: focused on one-handed review, approval
 
 ## 9. Phase 0 verification
 
-Run the Mac-side verification with `mise exec -- ruby scripts/phase0/launchd_probe.rb tls-e2e`. Confirm the connection uses TLS 1.3, and that redirects and a server with a different CA are rejected.
+On a Mac connected to Tailscale, run `scripts/phase0/tls-e2e.sh` (default port 14318, override with `--port PORT`). The Swift client checks TLS 1.3 and rejects redirects and a server with a different CA. The script also checks that the impostor receives no HTTP requests.
 
 On the Mac, run `go run ./scripts/phase0/tlsprobe --mode serve --port 14318` and note the `url` and `caSpkiPin` from the startup JSON. Copy `scripts/phase0` to a temporary folder and run `SHIORI_PHASE0_ATS_HOST=<Mac's Tailscale IP> xcodegen generate` there. Sign the generated verification app for development and install it on an iPhone joined to the same Tailnet.
 
