@@ -343,6 +343,64 @@ final class ShioriTests: XCTestCase {
     }
 
     @MainActor
+    func testPromptTabPrioritizesCompositionAndCompletion() throws {
+        _ = NSApplication.shared
+        let editor = PasteTextView()
+        let tab = try XCTUnwrap(NSEvent.keyEvent(
+            with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0,
+            context: nil, characters: "\t", charactersIgnoringModifiers: "\t", isARepeat: false, keyCode: 48
+        ))
+        var actions: [String] = []
+        editor.onTab = { _ in actions.append("move") }
+        editor.onCompletionKey = { key in
+            guard case .confirm = key else { return false }
+            actions.append("confirm")
+            return true
+        }
+        editor.keyDown(with: tab)
+        XCTAssertEqual(actions, ["confirm"])
+        editor.setMarkedText("かな", selectedRange: NSRange(location: 2, length: 0),
+                             replacementRange: NSRange(location: 0, length: 0))
+        XCTAssertTrue(editor.hasMarkedText())
+        editor.keyDown(with: tab)
+        XCTAssertEqual(actions, ["confirm"])
+    }
+
+    @MainActor
+    func testTabDismissesRewindBeforeMovingFocus() throws {
+        _ = NSApplication.shared
+        for backwards in [false, true] {
+            let editor = PasteTextView()
+            var selecting = true
+            var actions: [String] = []
+            editor.onRewindKey = { key in
+                guard selecting else { return false }
+                if key == 36 {
+                    actions.append("rewind")
+                    return true
+                }
+                selecting = false
+                return false
+            }
+            editor.onTab = { reverse in
+                XCTAssertFalse(selecting)
+                XCTAssertEqual(reverse, backwards)
+                actions.append("move")
+            }
+            editor.onSubmit = { actions.append("submit") }
+            for key: UInt16 in [48, 36] {
+                let event = try XCTUnwrap(NSEvent.keyEvent(
+                    with: .keyDown, location: .zero, modifierFlags: key == 48 && backwards ? .shift : [],
+                    timestamp: 0, windowNumber: 0, context: nil, characters: "", charactersIgnoringModifiers: "",
+                    isARepeat: false, keyCode: key
+                ))
+                editor.keyDown(with: event)
+            }
+            XCTAssertEqual(actions, ["move", "submit"])
+        }
+    }
+
+    @MainActor
     func testPromptEditorReturnSendsAndShiftReturnInsertsNewline() throws {
         _ = NSApplication.shared
         let editor = PasteTextView()
@@ -430,17 +488,15 @@ final class ShioriTests: XCTestCase {
     }
 
     @MainActor
-    func testRewindDoubleEscapeRespectsCompletionAndConsumesReturn() throws {
+    func testRewindKeysRespectCompletionAndConsumeReturn() throws {
         _ = NSApplication.shared
         let editor = PasteTextView()
         editor.isEditable = true
         editor.string = "Unsent"
         editor.onSubmit = { XCTFail("Rewind must not submit") }
         var keys: [UInt16] = []
-        var doubleEscapes: [Bool] = []
-        editor.onRewindKey = { key, twice in
+        editor.onRewindKey = { key in
             keys.append(key)
-            if key == 53 { doubleEscapes.append(twice) }
             return true
         }
         func press(_ key: UInt16, at time: TimeInterval) throws {
@@ -454,13 +510,10 @@ final class ShioriTests: XCTestCase {
         try press(53, at: 1)
         editor.onCompletionKey = nil
         try press(53, at: 1.01)
-        try press(53, at: 2)
-        try press(53, at: 2.01)
         try press(126, at: 5)
         try press(125, at: 6)
         try press(36, at: 7)
-        XCTAssertEqual(doubleEscapes, [false, false, true])
-        XCTAssertEqual(keys, [53, 53, 53, 126, 125, 36])
+        XCTAssertEqual(keys, [53, 126, 125, 36])
         XCTAssertEqual(editor.string, "Unsent")
     }
 

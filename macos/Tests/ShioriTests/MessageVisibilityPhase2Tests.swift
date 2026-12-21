@@ -66,6 +66,76 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
         return thread
     }
 
+    func testKeyboardConversation() throws {
+        var thread = queuedThread()
+        thread.status = .idle
+        thread.queuedMessages = nil
+        thread.turns[0].status = "completed"
+        thread.turns[0].events = [AgentEventItem(type: "text", text: (1...80).map { "Step \($0). Check the sample output." }.joined(separator: "\n\n"))]
+        let store = makeTestStore(thread: thread)
+        store.modelCatalog.codex = [ModelOption(id: "gpt-5", label: "GPT-5", efforts: [.low, .high])]
+        store.draftModel = "gpt-5"
+        store.draftEffort = .high
+        let (window, hosting) = makeHostedWindow(rootView: ContentView(store: store))
+        defer { window.close() }
+        window.makeKeyAndOrderFront(nil)
+        pumpRunLoop(seconds: 0.3)
+        let editor = try XCTUnwrap(allDescendants(of: PasteTextView.self, in: hosting).first)
+        let scroll = try XCTUnwrap(conversationScrollView(in: hosting))
+        XCTAssertTrue(window.makeFirstResponder(editor))
+        func key(_ text: String, _ code: UInt16, _ flags: NSEvent.ModifierFlags = []) {
+            for type in [NSEvent.EventType.keyDown, .keyUp] {
+                let event = NSEvent.keyEvent(with: type, location: .zero, modifierFlags: flags,
+                    timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+                    characters: flags == .control ? (code == 32 ? "\u{15}" : "\u{04}") : text,
+                    charactersIgnoringModifiers: text, isARepeat: false, keyCode: code)!
+                NSApp.sendEvent(event)
+            }
+            pumpRunLoop(seconds: 0.15)
+        }
+        key("\u{1b}", 53)
+        XCTAssertFalse(window.firstResponder === editor)
+        key("\u{1b}", 53)
+        XCTAssertTrue(window.firstResponder === editor)
+        key("\u{1b}", 53) // Dismiss the rewind picker.
+        XCTAssertTrue(window.firstResponder === editor)
+        key("\u{1b}", 53)
+        key("k", 40)
+        key("i", 34)
+        XCTAssertTrue(window.firstResponder === editor)
+        for _ in 0..<4 { key("\t", 48) }
+        let bottom = scroll.contentView.bounds.minY
+        XCTAssertGreaterThan(bottom, 0)
+        key("k", 40)
+        XCTAssertLessThan(scroll.contentView.bounds.minY, bottom)
+        key("j", 38)
+        XCTAssertEqual(scroll.contentView.bounds.minY, bottom, accuracy: 1)
+        key("u", 32, .control)
+        XCTAssertEqual(scroll.contentView.bounds.minY, bottom - scroll.contentView.bounds.height / 2, accuracy: 1)
+        key("d", 2, .control)
+        XCTAssertEqual(scroll.contentView.bounds.minY, bottom, accuracy: 1)
+        key("g", 5)
+        key("g", 5)
+        XCTAssertEqual(scroll.contentView.bounds.minY, 0, accuracy: 1)
+        key("G", 5, .shift)
+        let end = scroll.contentView.documentRect.maxY - scroll.contentView.bounds.height
+        XCTAssertEqual(scroll.contentView.bounds.minY, end, accuracy: 1)
+        key("i", 34)
+        XCTAssertTrue(window.firstResponder === editor)
+        key("\u{19}", 48, .shift)
+        key("k", 40)
+        XCTAssertLessThan(scroll.contentView.bounds.minY, end)
+        key("\t", 48)
+        XCTAssertTrue(window.firstResponder === editor)
+        for _ in 0..<5 { key("\u{19}", 48, .shift) }
+        XCTAssertTrue(window.firstResponder === editor)
+        key("\t", 48)
+        key("\t", 48)
+        key("\t", 48)
+        key("\u{f700}", 126, .function)
+        XCTAssertEqual(store.draftEffort, .low)
+    }
+
     func testApprovalPopupKeepsComposerFocusAndHasNoDefaultButton() throws {
         var thread = queuedThread()
         thread.queuedMessages = nil
