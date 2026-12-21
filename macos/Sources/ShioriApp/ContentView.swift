@@ -1051,10 +1051,11 @@ struct ContentView: View {
                     } label: {
                         Image(systemName: isExpanded ? "chevron.down" : "chevron.right")
                             .shioriFont(.caption2, weight: .semibold)
-                            .frame(width: 18, height: 28)
+                            .frame(width: sidebarSessionRowLeadingPadding, height: 28)
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .padding(.leading, -sidebarSessionRowLeadingPadding)
                     .disabled(isSidebarSearching)
                     .accessibilityLabel(String(format: (family.children.contains { $0.forkFrom != nil } ? UIString.childThreadsFor : .subsessionsFor).text(language), isExpanded ? UIString.collapse.text(language) : UIString.expand.text(language), family.thread.title))
                 }

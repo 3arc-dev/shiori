@@ -6,6 +6,8 @@ Use the **Back** and **Forward** arrows in the toolbar to move through sessions 
 
 When you switch sessions, the sidebar opens the destination project or archive and scrolls the selected row into view. If the sidebar search hides that session, Shiori clears the search.
 
+Click the chevron beside a parent session to expand or collapse its children. Sessions at the same level line up whether the parent is open or closed. Indentation shows how deeply each child is nested.
+
 Long sessions open with the six most recent turns. Choose **Load earlier turns** at the top of the conversation to see the earlier history. The previous-prompt arrow also loads history when you reach the first visible prompt.
 
 A raised hand means a session is waiting for approval. A crossed-out hand means the run ended without approval. Send another instruction to continue where you have write access. A checkmark means the last turn completed. The unread dot is independent and can stay visible during the next run.
