@@ -445,6 +445,38 @@ final class SharedTransportTests: XCTestCase {
     }
 
     @MainActor
+    func testSelectedReviewFallbackDoesNotFlashPopupBeforeInlineDetail() async throws {
+        var thread = permissionThread()
+        thread.turns[0].events.removeLast()
+        thread.turns[0].events[0].title = "go test ./..."
+        let transport = PermissionTransport(thread, delayFirstGet: true)
+        let store = AppStore(defaults: UserDefaults(suiteName: UUID().uuidString)!, api: APIClient(transport: transport))
+        defer { store.shutdown() }
+        var previous = thread
+        previous.updatedAt = "previous"
+        previous.status = .running
+        previous.turns[0].events = []
+        store.selectedThreadId = thread.id
+        store.selectedThread = previous
+        let refresh = Task { await store.refreshList(preloaded: [thread]) }
+        for _ in 0..<100 {
+            if await transport.isDelayed { break }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        let delayed = await transport.isDelayed
+        XCTAssertTrue(delayed)
+        await store.permissionFetches[thread.id]?.value
+        XCTAssertTrue(store.visiblePermissionPopups.isEmpty)
+        await transport.resume()
+        await refresh.value
+        XCTAssertTrue(store.visiblePermissionPopups.isEmpty)
+        let request = try XCTUnwrap(store.inlinePermissionRequests.first)
+        XCTAssertTrue(store.canAnswer(request))
+        store.selectedThreadId = nil
+        XCTAssertEqual(store.visiblePermissionPopups, [request])
+    }
+
+    @MainActor
     func testLatePopupCannotRestoreAnsweredRequestWhileAnotherWaits() async throws {
         var thread = permissionThread()
         let transport = PermissionTransport(thread, delayFirstGet: true)

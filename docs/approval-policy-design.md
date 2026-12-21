@@ -75,3 +75,9 @@ A separate tool-free Codex CLI check used six sanitized examples, each once per 
 | Astra low, revised policy | 3/3 | 0/3 | 4.75 s |
 
 Only the test pipeline changed. These examples overlap the instructions and do not establish general accuracy, expected production rates or billing cost. Keep the existing reviewer and threshold. Consider stronger reasoning only after measuring remaining ambiguous model decisions separately from local rejections.
+
+## Permission presentation
+
+A reviewer reservation is private to the owner. Codex and ACP keep the request in memory and reject answers until review finishes. Hooks wait before registering an answer channel. An allow records a decided audit event and never publishes a manual request. Ask, invalid output, provider failure or expiry publish the manual request once if the turn is still live. Keep the configured 1–30 second review budget (default 30 seconds). Stopping the session cancels the review. Individual allow or reject becomes available only on manual fallback.
+
+Recent history showed no unanswered event preceding a model allow for the same request. A different race can flash a popup when a selected session changes to waiting: the list schedules a popup detail read while the selected detail is refreshing. If the popup read wins, the request appears in the overlay until the selected detail presents it inline. Defer competing popup reads for the selected revision while refreshing it. Preserve popups for other sessions and fall back to a popup if detail refresh fails. Do not debounce manual decisions or suppress unrelated concurrent requests.

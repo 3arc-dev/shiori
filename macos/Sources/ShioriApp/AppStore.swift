@@ -906,7 +906,9 @@ final class AppStore {
                 let archived = Set(latest.lazy.filter(\.isArchived).map(\.id))
                 pinnedThreadIds.removeAll { archived.contains($0) }
             }
-            syncPendingPermissionPopups(from: latest)
+            // The selected detail will present manual requests inline. A second read
+            // can finish first and briefly show the same request in the overlay.
+            syncPendingPermissionPopups(from: latest, deferring: selectedDetailChanged ? selectedThreadId : nil)
 
             if selectedDetailChanged || selectedDraftChanged, let id = selectedThreadId {
                 await refreshSelectedDetail(id: id)
@@ -2688,7 +2690,7 @@ final class AppStore {
         rebuildPendingPermissionPopups()
     }
 
-    private func syncPendingPermissionPopups(from list: [ThreadItem]) {
+    private func syncPendingPermissionPopups(from list: [ThreadItem], deferring selectedId: String?) {
         let waitingThreads = list.filter { $0.status == .waitingPermission && !$0.readOnly && !$0.isArchived }
         let waitingIds = Set(waitingThreads.map(\.id))
         for id in permissionFetches.keys where !waitingIds.contains(id) {
@@ -2703,10 +2705,22 @@ final class AppStore {
                 cachedPermissionRequestsByThreadId[item.id] = (current.updatedAt, extractPendingPermissionRequests(from: current))
             } else if cachedPermissionRequestsByThreadId[item.id]?.updatedAt != item.updatedAt {
                 cachedPermissionRequestsByThreadId[item.id] = nil
-                fetchPendingPermissionsIfNeeded(for: item.id)
+                if item.id == selectedId {
+                    permissionFetches.removeValue(forKey: item.id)?.cancel()
+                } else {
+                    fetchPendingPermissionsIfNeeded(for: item.id)
+                }
             }
         }
         rebuildPendingPermissionPopups()
+    }
+
+    // Detail loading may fail, be skipped, or lose its selection while suspended.
+    private func fetchMissingPermissionPopup(for id: String) {
+        guard let listed = threads.first(where: { $0.id == id }),
+              listed.status == .waitingPermission, !listed.readOnly, !listed.isArchived,
+              cachedPermissionRequestsByThreadId[id]?.updatedAt != listed.updatedAt else { return }
+        fetchPendingPermissionsIfNeeded(for: id)
     }
 
     private func fetchPendingPermissionsIfNeeded(for threadId: String) {
@@ -3082,7 +3096,9 @@ final class AppStore {
     }
 
     private func refreshSelectedDetail(id: String) async {
-        guard let api, selectedThreadId == id, outgoingDraft?.id != id, !isRefreshingDetail,
+        guard !isRefreshingDetail else { return }
+        defer { if !Task.isCancelled { fetchMissingPermissionPopup(for: id) } }
+        guard let api, selectedThreadId == id, outgoingDraft?.id != id,
               sharedSelectionMatches(id) else { return }
         let generation = selectionGeneration
         let revision = threads.first(where: { $0.id == id })?.updatedAt
