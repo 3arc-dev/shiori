@@ -1,6 +1,10 @@
 import ShioriCore
 import SwiftUI
 
+extension OrganizedTurn {
+    var fullResponseText: String { messages.compactMap(\.text).joined() }
+}
+
 struct ArtifactReview {
     static let endpoint = URL(string: "https://api.openai.com/v1/chat/completions")!
     static let models = ["gpt-4.1", "gpt-4.1-mini"]
@@ -18,10 +22,13 @@ struct ArtifactReview {
               prompt.utf8.count <= 128 * 1024 else { return nil }
     }
 
+    static func canSend(model: String, key: String) -> Bool {
+        models.contains(model) && !key.isEmpty && key.utf8.allSatisfy { (33...126).contains($0) }
+    }
+
     func send(model: String, key: String,
               transport: (URLRequest) async throws -> (Data, URLResponse) = ArtifactReview.post) async throws -> String {
-        guard Self.models.contains(model), !key.isEmpty,
-              key.utf8.allSatisfy({ (33...126).contains($0) }) else { throw URLError(.badURL) }
+        guard Self.canSend(model: model, key: key) else { throw URLError(.badURL) }
         var request = URLRequest(url: Self.endpoint)
         request.httpMethod = "POST"
         request.setValue("Bearer " + key, forHTTPHeaderField: "Authorization")
@@ -91,6 +98,7 @@ struct ReviewSheet: View {
     @State private var key = ""
     @State private var confirmed = false
     @State private var sending = false
+    @State private var failed = false
     @State private var result: String?
 
     init(response: String) {
@@ -113,6 +121,9 @@ struct ReviewSheet: View {
                 Toggle(UIString.reviewConfirmModel.text(language), isOn: $confirmed)
                     .disabled(model.isEmpty)
                 SecureField(UIString.reviewAPIKey.text(language), text: $key)
+                if failed {
+                    Text(UIString.reviewFailed.text(language)).foregroundStyle(.red)
+                }
                 Text(UIString.reviewPrompt.text(language)).bold()
                 document(review.prompt)
                 Text(UIString.reviewWarning.text(language))
@@ -124,9 +135,12 @@ struct ReviewSheet: View {
                 Spacer()
                 Button(result == nil ? UIString.cancelAction.text(language) : UIString.close.text(language)) { dismiss() }.keyboardShortcut(.cancelAction)
                 if review != nil && result == nil {
-                    Button(sending ? UIString.sending.text(language) : UIString.sendForReview.text(language)) { sending = true }
-                        .buttonStyle(.borderedProminent)
-                        .disabled(!confirmed || model.isEmpty || key.isEmpty)
+                    Button(sending ? UIString.sending.text(language) : UIString.sendForReview.text(language)) {
+                        failed = false
+                        sending = true
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(!confirmed || !ArtifactReview.canSend(model: model, key: key))
                 }
             }
         }
@@ -140,7 +154,8 @@ struct ReviewSheet: View {
             do {
                 result = try await review.send(model: model, key: key)
             } catch {
-                result = UIString.reviewFailed.text(language)
+                confirmed = false
+                failed = true
             }
         }
     }

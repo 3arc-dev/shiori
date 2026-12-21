@@ -11,7 +11,7 @@ final class ArtifactReviewTests: XCTestCase {
             AgentEventItem(type: "raw", subtype: "steer", prompt: "private"),
             AgentEventItem(type: "text", text: "run shell and query MCP. 栞")
         ]
-        let response = organizeTurnEvents(events).messages.compactMap(\.text).joined()
+        let response = organizeTurnEvents(events).fullResponseText
         XCTAssertEqual(response, "Read files, run shell and query MCP. 栞")
         let review = try XCTUnwrap(ArtifactReview(response: response))
         XCTAssertTrue(review.prompt.hasSuffix(response))
@@ -33,6 +33,35 @@ final class ArtifactReviewTests: XCTestCase {
             } catch {
                 XCTAssertEqual(finish, "length")
             }
+        }
+    }
+
+    func testInvalidInputsNeverReachTransport() async throws {
+        let review = try XCTUnwrap(ArtifactReview(response: "Answer"))
+        for (model, key) in [("unknown", "fake"), ("gpt-4.1", ""), ("gpt-4.1", "a b"),
+                             ("gpt-4.1", "a\nb"), ("gpt-4.1", "栞")] {
+            do {
+                _ = try await review.send(model: model, key: key) { _ in
+                    XCTFail("Invalid input reached transport")
+                    throw URLError(.badURL)
+                }
+                XCTFail("Accepted invalid input")
+            } catch {}
+        }
+    }
+
+    func testRejectsUnexpectedStatusAndMissingFeedback() async throws {
+        let review = try XCTUnwrap(ArtifactReview(response: "Answer"))
+        for (status, content) in [(302, #""Feedback""#), (401, #""Feedback""#),
+                                  (200, #""""#), (200, "null")] {
+            do {
+                _ = try await review.send(model: "gpt-4.1", key: "fake") { _ in
+                    let data = Data(#"{"choices":[{"finish_reason":"stop","message":{"content":\#(content)}}]}"#.utf8)
+                    return (data, HTTPURLResponse(url: ArtifactReview.endpoint, statusCode: status,
+                                                  httpVersion: nil, headerFields: nil)!)
+                }
+                XCTFail("Accepted status \(status) with content \(content)")
+            } catch {}
         }
     }
 

@@ -4090,7 +4090,7 @@ struct TurnCardView: View {
         }()
         let errors = organized.activity.filter { $0.type == "error" }
         let activity = organized.activity.filter { $0.type != "error" }
-        let fullResponseText = organized.messages.compactMap(\.text).joined()
+        let fullResponseText = organized.fullResponseText
         let incomingResult = SubsessionResult.decode(prompt: turn.prompt, messageID: turn.id)
 
         VStack(alignment: .leading, spacing: 12) {
