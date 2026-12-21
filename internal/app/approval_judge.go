@@ -94,7 +94,7 @@ func (e *approvalJudge) current(r GuardRequest) (GuardRequest, approvalJudgeConf
 			return r, cfg, errors.New("invalid approval configuration")
 		}
 	}
-	err = e.store.Read(func(tx *state.Tx) error { var err error; r.Projects, err = tx.Projects(); return err })
+	r.Projects, err = e.store.Projects()
 	if err != nil {
 		return r, cfg, err
 	}
@@ -138,7 +138,7 @@ func (e *approvalJudge) prepare(ctx context.Context, request GuardRequest, publi
 	if next == GuardManual {
 		return GuardManual, nil, ""
 	}
-	if next != decision || !reflect.DeepEqual(target, push) || e.store.JudgeTransition(snap, func() error { return nil }) != nil {
+	if next != decision || !reflect.DeepEqual(target, push) || e.store.VerifyJudgeSnapshot(snap) != nil {
 		return GuardManual, nil, "The approval settings changed."
 	}
 	job := &approvalJudgeJob{engine: e, request: request, snapshot: snap, route: decision, push: push, publicID: publicID, generation: generation}
@@ -185,14 +185,14 @@ func (j *approvalJudgeJob) valid(ctx context.Context, want GuardDecision) bool {
 			return false
 		}
 		if j.settings.Preset == "session" {
-			return j.engine.store.JudgeTransition(j.snapshot, func() error { return nil }) == nil
+			return j.engine.store.VerifyJudgeSnapshot(j.snapshot) == nil
 		}
 		c, err := j.engine.credentials.resolve(ctx, j.credential)
 		if err != nil || !c.Refreshable || c.Identity != j.identity {
 			return false
 		}
 	}
-	return j.engine.store.JudgeTransition(j.snapshot, func() error { return nil }) == nil
+	return j.engine.store.VerifyJudgeSnapshot(j.snapshot) == nil
 }
 
 var approvalJudgeAdmission = make(chan struct{}, 6)

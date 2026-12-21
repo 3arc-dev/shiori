@@ -43,17 +43,11 @@ func newApprovalOwner(store *state.Store, started state.Started) *approvalOwner 
 
 func (o *approvalOwner) request(command string, unique bool) GuardRequest {
 	r := GuardRequest{Kind: "shell", ThreadCreated: o.started.Thread.CreatedAt, Command: command, Cwd: o.started.Run.Cwd, AdditionalDirs: o.started.Thread.AdditionalDirs, UniqueAllowOnce: unique}
-	_ = o.engine.store.Read(func(tx *state.Tx) error {
-		projects, err := tx.Projects()
-		if err != nil {
-			return err
-		}
-		project, err := state.ResolveJudgeProject(projects, r.Cwd, r.AdditionalDirs)
-		if err == nil {
+	if projects, err := o.engine.store.Projects(); err == nil {
+		if project, err := state.ResolveJudgeProject(projects, r.Cwd, r.AdditionalDirs); err == nil {
 			r.ProjectID = project.ID
 		}
-		return err
-	})
+	}
 	return r
 }
 func (o *approvalOwner) enabled() bool {

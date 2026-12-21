@@ -5,6 +5,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -378,5 +380,40 @@ func TestReadSessionMCPCallerValidationAndACPReuse(t *testing.T) {
 	}
 	if !strings.Contains(resp.String(), "is no longer active") || strings.Contains(resp.String(), "Session not found") {
 		t.Fatalf("deleted caller should report inactive caller, not missing target: %s", &resp)
+	}
+}
+
+func TestDraftMCPToolsListDoesNotLoadHistory(t *testing.T) {
+	root := t.TempDir()
+	store, err := state.Open(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var caller domain.Thread
+	if err := store.Update(func(tx *state.Tx) error {
+		var err error
+		caller, _, err = tx.SaveUIDraft(state.DraftInput{
+			Draft:          domain.Draft{Provider: "codex", Prompt: "Check tools list"},
+			Cwd:            t.TempDir(),
+			PermissionMode: "sandbox_workspace_write",
+		}, time.Now())
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	// Make the history root unreadable by removing it; tools/list must still
+	// succeed using only machine-local thread and subagent files.
+	if err := os.RemoveAll(filepath.Join(root, "history")); err != nil {
+		t.Fatal(err)
+	}
+	requests := `{"jsonrpc":"2.0","id":1,"method":"tools/list"}` + "\n"
+	var responses bytes.Buffer
+	launch := func(string, state.SubagentRecord, uint64) (bool, error) { return false, nil }
+	if err := ServeDraftMCPWithSubagents(context.Background(), []string{root, caller.ID, caller.ID}, strings.NewReader(requests), &responses, launch); err != nil {
+		t.Fatal(err)
+	}
+	out := responses.String()
+	if !strings.Contains(out, `"name":"create_draft"`) || !strings.Contains(out, `"name":"spawn_subsession"`) || !strings.Contains(out, `"name":"read_session"`) {
+		t.Fatalf("unexpected tools/list response without history: %s", out)
 	}
 }

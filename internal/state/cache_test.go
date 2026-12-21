@@ -1,12 +1,18 @@
 package state
 
 import (
+	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
-	"github.com/3arc-dev/shiori/internal/domain"
 	"os"
 	"path/filepath"
+	"syscall"
 	"testing"
 	"time"
+
+	"github.com/3arc-dev/shiori/internal/domain"
+	"github.com/3arc-dev/shiori/internal/runner"
 )
 
 func BenchmarkHistoryRead(b *testing.B) {
@@ -129,5 +135,380 @@ func TestCachedHistoryRejectsNonCanonicalSequence(t *testing.T) {
 		return nil
 	}); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestCachedHistoryIgnoresLocalDraftChangesAndTempFiles(t *testing.T) {
+	s := newTestStore(t)
+	remote := newTestStore(t)
+	remoteID := finishedFixture(t, remote)
+	copyCanonicalHistory(t, remote, s)
+	finishedFixture(t, s)
+
+	// Warm the cache with both local and remote history present.
+	assertThread(t, s, remoteID, func(thread domain.Thread) {})
+	reloadsBefore := s.fullReloads
+
+	// Adding a new draft from another process (simulating subsession creation),
+	// leaving a temporary file, and deleting an unrelated local draft must not
+	// force a full history reload.
+	other, err := Open(s.root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	draftID, _ := makeDraft(t, other, "codex")
+	tmpPath := filepath.Join(s.root, "local", "threads", ".shiori-tmp-12345")
+	if err := os.WriteFile(tmpPath, []byte("partial"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	assertThread(t, s, draftID, func(thread domain.Thread) {
+		if thread.Status != "draft" {
+			t.Fatalf("unexpected draft status: %s", thread.Status)
+		}
+	})
+	if s.fullReloads != reloadsBefore {
+		t.Fatalf("new local draft + temp file triggered full reload: before=%d after=%d", reloadsBefore, s.fullReloads)
+	}
+	if err := os.Remove(tmpPath); err != nil {
+		t.Fatal(err)
+	}
+	update(t, other, func(tx *Tx) error { return tx.Delete(draftID, time.Now()) })
+	if err := s.Read(func(tx *Tx) error {
+		_, err := tx.Get(remoteID, nil)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if s.fullReloads != reloadsBefore {
+		t.Fatalf("deleting local draft triggered full reload: before=%d after=%d", reloadsBefore, s.fullReloads)
+	}
+}
+
+func TestCachedHistoryDetectsRemoteLocalDraftConflict(t *testing.T) {
+	s := newTestStore(t)
+	remote := newTestStore(t)
+	remoteID := finishedFixture(t, remote)
+	copyCanonicalHistory(t, remote, s)
+
+	assertThread(t, s, remoteID, func(thread domain.Thread) {})
+	// Place a conflicting local draft with the exact remote thread ID.
+	if err := os.MkdirAll(filepath.Join(s.root, "local", "threads"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(s.root, "local", "threads", remoteID+".json"), []byte("{}"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Read(func(tx *Tx) error {
+		if len(tx.Diagnostics) == 0 {
+			t.Fatal("expected diagnostic for local draft conflicting with remote history thread")
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestUpdateErrorBeforeHistoryAppendPreservesCache(t *testing.T) {
+	s := newTestStore(t)
+	id := finishedFixture(t, s)
+	assertThread(t, s, id, func(thread domain.Thread) {})
+	reloadsBefore := s.fullReloads
+
+	if err := s.Update(func(tx *Tx) error {
+		return domain.ErrConflict
+	}); !errors.Is(err, domain.ErrConflict) {
+		t.Fatalf("expected ErrConflict, got %v", err)
+	}
+	assertThread(t, s, id, func(thread domain.Thread) {})
+	if s.fullReloads != reloadsBefore {
+		t.Fatalf("non-mutating update error invalidated cache: before=%d after=%d", reloadsBefore, s.fullReloads)
+	}
+}
+
+func TestColdPreloadRunsOutsideStateLockAndCatchesUp(t *testing.T) {
+	s := newTestStore(t)
+	id := finishedFixture(t, s)
+
+	// Hold an exclusive lock on state.lock externally via another file descriptor.
+	lockPath := filepath.Join(s.root, "local", "locks", "state.lock")
+	lockFile, err := os.OpenFile(lockPath, os.O_CREATE|os.O_RDWR, 0600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lockFile.Close()
+	if err := syscall.Flock(int(lockFile.Fd()), syscall.LOCK_EX); err != nil {
+		t.Fatal(err)
+	}
+
+	// Open a cold store struct (bypassing Open's lock) and start a Read while
+	// state.lock is held. Preloading should complete without waiting for the lock.
+	cold := &Store{root: s.root, machine: s.machine}
+	done := make(chan error, 1)
+	go func() {
+		done <- cold.Read(func(tx *Tx) error {
+			thread, err := tx.Get(id, nil)
+			if err != nil {
+				return err
+			}
+			if thread.Title != "Concurrent update" {
+				return fmt.Errorf("missed concurrent append: got title %q", thread.Title)
+			}
+			return nil
+		})
+	}()
+
+	// Wait until cold has finished its lock-free preload while state.lock is still held.
+	deadline := time.Now().Add(3 * time.Second)
+	for {
+		cold.mu.Lock()
+		preloaded := cold.cached != nil && cold.snap != nil && !cold.snap.verified
+		cold.mu.Unlock()
+		if preloaded {
+			break
+		}
+		if time.Now().After(deadline) {
+			_ = syscall.Flock(int(lockFile.Fd()), syscall.LOCK_UN)
+			t.Fatal("cold preload blocked on state.lock")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+
+	// Append a new history batch directly while holding state.lock, then release.
+	nextSeq := s.cached.seq + 1
+	title := "Concurrent update"
+	data, err := marshalLine(batch{version, s.machine, nextSeq, id, domain.Timestamp(time.Now()), []change{{Kind: "title", Value: &title}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(historyPath(s), fileName(nextSeq)), data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := syscall.Flock(int(lockFile.Fd()), syscall.LOCK_UN); err != nil {
+		t.Fatal(err)
+	}
+
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("cold read did not finish after state.lock release")
+	}
+	if cold.fullReloads != 1 {
+		t.Fatalf("expected exactly 1 full reload (outside lock) + incremental catch-up, got %d", cold.fullReloads)
+	}
+}
+
+func TestProjectsAndJudgeOperationsDoNotWaitOnStateLockOrLoadHistory(t *testing.T) {
+	s := newTestStore(t)
+	finishedFixture(t, s)
+
+	cold, err := Open(s.root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	notifications := 0
+	cold.SetUpdateObserver(func() { notifications++ })
+
+	// Hold state.lock exclusively from an external descriptor.
+	lockPath := filepath.Join(s.root, "local", "locks", "state.lock")
+	lockFile, err := os.OpenFile(lockPath, os.O_CREATE|os.O_RDWR, 0600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lockFile.Close()
+	if err := syscall.Flock(int(lockFile.Fd()), syscall.LOCK_EX); err != nil {
+		t.Fatal(err)
+	}
+	defer syscall.Flock(int(lockFile.Fd()), syscall.LOCK_UN)
+
+	done := make(chan error, 1)
+	go func() {
+		project, err := cold.SaveProject("", domain.Project{Cwd: t.TempDir()})
+		if err != nil {
+			done <- err
+			return
+		}
+		projects, err := cold.Projects()
+		if err != nil || len(projects) != 1 || projects[0].ID != project.ID {
+			done <- fmt.Errorf("Projects: %v (%+v)", err, projects)
+			return
+		}
+		snap, err := cold.ReserveJudgeSnapshot(nil)
+		if err != nil {
+			done <- err
+			return
+		}
+		if err := cold.VerifyJudgeSnapshot(snap); err != nil {
+			done <- err
+			return
+		}
+		if err := cold.JudgeTransition(snap, func() error { return nil }); err != nil {
+			done <- err
+			return
+		}
+		ctx, cancel := cold.WatchJudgeSnapshot(context.Background(), snap, 10*time.Millisecond)
+		defer cancel()
+		if err := cold.UpdateLocalConfig(func(m map[string]json.RawMessage) error {
+			m["probe"] = json.RawMessage(`true`)
+			return nil
+		}); err != nil {
+			done <- err
+			return
+		}
+		select {
+		case <-ctx.Done():
+		case <-time.After(2 * time.Second):
+			done <- errors.New("WatchJudgeSnapshot did not observe config update while state.lock was held")
+			return
+		}
+		if _, err := cold.RemoveProject(project.ID); err != nil {
+			done <- err
+			return
+		}
+		done <- nil
+	}()
+
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("projects or judge operations blocked on state.lock")
+	}
+	if cold.fullReloads != 0 {
+		t.Fatalf("projects/judge operations triggered %d history reloads", cold.fullReloads)
+	}
+	if notifications != 2 {
+		t.Fatalf("expected 2 update notifications (save + remove project), got %d", notifications)
+	}
+}
+
+func TestLocalMetadataHelpersSkipHistoryLoad(t *testing.T) {
+	s := newTestStore(t)
+	id, _ := makeDraft(t, s, "codex")
+	cold, err := Open(s.root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	canDraft, err := cold.LocalThreadCanCreateDraft(id)
+	if err != nil || !canDraft {
+		t.Fatalf("LocalThreadCanCreateDraft: %v, %v", canDraft, err)
+	}
+	canSpawn, err := cold.CanSpawnSubagent(id)
+	if err != nil || !canSpawn {
+		t.Fatalf("CanSpawnSubagent: %v, %v", canSpawn, err)
+	}
+	instance, _ := domain.NewID()
+	owner := runner.Identity{PID: 2, PGID: 2, UID: 0, StartedAt: "fixture"}
+	if err := cold.TrackACP(instance, owner, owner); err != nil {
+		t.Fatal(err)
+	}
+	if err := cold.ForgetACP(instance); err != nil {
+		t.Fatal(err)
+	}
+	if cold.fullReloads != 0 {
+		t.Fatalf("local metadata helpers triggered %d history reloads", cold.fullReloads)
+	}
+}
+
+func TestExclusiveEventReplayRejectsInvalidBatchWithoutPartialMutation(t *testing.T) {
+	s := newTestStore(t)
+	id, gen := makeDraft(t, s, "codex")
+	started := startFixture(t, s, id, gen, testOwner)
+	update(t, s, func(tx *Tx) error {
+		return tx.SaveOutput(id, started.Run.ID, []Event{
+			{ID: "e1", Value: domain.Event{"type": "text", "text": "hello"}},
+		}, nil, nil, time.Now())
+	})
+	// Append a batch whose first event is valid and second event mutates e1's type illegally.
+	badSeq := s.cached.seq + 1
+	badBatch := batch{
+		Version:   version,
+		MachineID: s.machine,
+		Seq:       badSeq,
+		ThreadID:  id,
+		At:        domain.Timestamp(time.Now()),
+		Changes: []change{{Kind: "events", Events: []Event{
+			{ID: "e2", Value: domain.Event{"type": "text", "text": "should-not-stick"}},
+			{ID: "e1", Value: domain.Event{"type": "thought", "text": "type-mismatch"}},
+		}}},
+	}
+	data, err := marshalLine(badBatch)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(historyPath(s), fileName(badSeq)), data, 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	cold, err := Open(s.root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cold.Read(func(tx *Tx) error {
+		if len(tx.Diagnostics) == 0 {
+			t.Fatal("expected diagnostic for invalid events batch")
+		}
+		thread, err := tx.Get(id, nil)
+		if err != nil {
+			return err
+		}
+		if len(thread.Turns) != 1 {
+			t.Fatalf("unexpected turns: %d", len(thread.Turns))
+		}
+		for _, ev := range thread.Turns[0].Events {
+			if ev["text"] == "should-not-stick" {
+				t.Fatal("invalid batch partially mutated replayed events")
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func BenchmarkHistoryReplayEvents(b *testing.B) {
+	s, err := Open(b.TempDir())
+	if err != nil {
+		b.Fatal(err)
+	}
+	remote := "22222222-2222-4222-8222-222222222222"
+	dir := filepath.Join(s.root, "history", remote)
+	if err := os.Mkdir(dir, 0700); err != nil {
+		b.Fatal(err)
+	}
+	id := "11111111-1111-4111-8111-111111111111"
+	turnID := "33333333-3333-4333-8333-333333333333"
+	at := "2025-01-01T00:00:00.000Z"
+	writeBatch := func(seq uint64, changes []change) {
+		data, err := marshalLine(batch{version, remote, seq, id, at, changes})
+		if err != nil {
+			b.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, fileName(seq)), data, 0600); err != nil {
+			b.Fatal(err)
+		}
+	}
+	writeBatch(1, []change{
+		{Kind: "create", Thread: &metadata{Title: "long turn", Provider: "codex", CreatedAt: at}},
+		{Kind: "start", Start: &start{TurnID: turnID, Prompt: "work", SentAt: at, Generation: 1}},
+	})
+	const batches = 500
+	for i := 2; i <= batches+1; i++ {
+		writeBatch(uint64(i), []change{{Kind: "events", Events: []Event{
+			{ID: fmt.Sprintf("e%d", i), Value: domain.Event{"type": "text", "text": "chunk"}},
+		}}})
+	}
+	writeBatch(batches+2, []change{{Kind: "finish", Finish: &End{TurnID: turnID, Status: "completed"}}})
+
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		tx := &Tx{store: s, history: map[string]historyThread{}, applied: map[string]uint64{}, exclusive: true}
+		if err := tx.loadHistory(); err != nil {
+			b.Fatal(err)
+		}
 	}
 }

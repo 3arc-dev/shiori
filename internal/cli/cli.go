@@ -324,7 +324,7 @@ func (c *commandLine) handoff(args []string) error {
 	return c.runResult(thread, opts.flag("json"))
 }
 
-func (c *commandLine) open() error {
+func (c *commandLine) openStore() error {
 	root, err := state.DefaultRoot()
 	if err != nil {
 		return err
@@ -335,6 +335,13 @@ func (c *commandLine) open() error {
 	}
 	if c.store.FreshlyCreated() {
 		fmt.Fprintf(c.stderr, "[shiori] Created a new state directory: %s\n", c.store.Root())
+	}
+	return nil
+}
+
+func (c *commandLine) open() error {
+	if err := c.openStore(); err != nil {
+		return err
 	}
 	return c.reconcile()
 }

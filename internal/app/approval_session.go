@@ -348,7 +348,7 @@ func PreviewApproval(ctx context.Context, store *state.Store, r GuardRequest) (j
 		if err != nil {
 			return judge.Result{}, err
 		}
-		err = store.Read(func(tx *state.Tx) error { var e error; r.Projects, e = tx.Projects(); return e })
+		r.Projects, err = store.Projects()
 		if err != nil {
 			return judge.Result{}, err
 		}
