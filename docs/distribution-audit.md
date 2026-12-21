@@ -9,7 +9,7 @@ Static review of main at `6afe711`, 2026-12-22. No signing account, release arch
 | Direct Mac | M1, L1 | Signed and notarized download on a clean Mac |
 | Mac TestFlight | A1, M1 (shared checks), M2, E1, L1 | Validate the actual sandboxed app and helper with App Store Connect. Use a notarized direct beta if preserving local execution. |
 | Mac App Store | Mac beta gates plus M3, P2, R1–R2 | Sandbox workflow tests and review access |
-| iPhone TestFlight | A1, P1, E1, I1 (including ATS), L1 | Physical device tests and R1 for external beta review |
+| iPhone TestFlight | A1, P1, E1, I1, I2 (Fix for multi-host distribution), L1 | Physical device tests and R1 for external beta review |
 | iPhone App Store | iPhone beta gates plus P2 and R2 | Complete disclosures and review the production experience |
 
 **Blocked** means the current artifact lacks a required property. **Fix** means a release task or design change is needed. **Verify** marks a conditional risk or a fact outside the repository. Beta review and final approval are separate decisions. See [TestFlight](https://developer.apple.com/testflight/) and the [App Review Guidelines](https://developer.apple.com/app-store/review/guidelines/) (section numbers below).
@@ -73,9 +73,11 @@ Explain that the iPhone renders native Session data and sends RPCs. Agent comman
 
 `ios/Sources/ShioriIOSApp.swift` and AppStore.swift cancel observation when inactive and restart on activation. On a signed build, lock and unlock the device, then verify that the client reconnects and catches up on missed changes. No continuous background entitlement is needed for this design (§2.5.4). Camera and local network descriptions exist in ios/project.yml. Test manual pairing after camera denial and actual routing after network denial. [TN3179](https://developer.apple.com/documentation/technotes/tn3179-understanding-local-network-privacy) distinguishes VPN from directly attached networks. No Bonjour discovery requirement was identified.
 
-At `6afe711`, XcodeGen sets a single ATS exception in `ios/project.yml` from `SHIORI_IOS_ATS_HOST` at build time. Pairing cannot change that host. Pending [#113](https://github.com/3arc-dev/shiori/pull/113) proposes exceptions for Tailscale and private LAN address ranges, with LAN access opt-in. Inspect the archived Info.plist and verify pairing and reconnect on a signed build against different supported hosts without rebuilding.
-
 HTTPTransport.swift checks host, port, CA pin and trust. Test certificate renewal, rejection of changed roots and re-pairing. `ios/Sources/Auth/DeviceKeychain.swift` uses a device-only item without an explicit access group. Verify upgrades under the distribution team and recovery after signing-prefix changes or device replacement. No shared Keychain or App Group dependency was identified.
+
+### I2 — Fix · ATS for multi-host distribution
+
+At `6afe711`, XcodeGen sets a single ATS exception in `ios/project.yml` from `SHIORI_IOS_ATS_HOST` at build time. Pairing cannot change that host. Remove this single-host restriction before distributing one build for multiple hosts. Pending [#113](https://github.com/3arc-dev/shiori/pull/113) proposes exceptions for Tailscale and private LAN address ranges, with LAN access opt-in. Inspect the archived Info.plist and verify pairing and reconnect on a signed build against different supported hosts without rebuilding.
 
 ## L1 — Fix · Binary redistribution on all channels
 
