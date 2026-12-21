@@ -17,12 +17,31 @@ import (
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
 )
 
+const (
+	minFontSize     = 11
+	defaultFontSize = 13
+	maxFontSize     = 20
+)
+
+type fontSize int
+
+// A bad font size must not discard the other desktop settings.
+func (s *fontSize) UnmarshalJSON(data []byte) error {
+	var n int
+	if err := json.Unmarshal(data, &n); err != nil || n < minFontSize || n > maxFontSize {
+		n = defaultFontSize
+	}
+	*s = fontSize(n)
+	return nil
+}
+
 type preferences struct {
 	Pinned                        []string `json:"-"`
 	ProjectPins, Collapsed        map[string]bool
 	ExpandArchive, Notify         bool
 	Prefix, Light, Dark, Fixed    string
 	Provider, Language            string
+	FontSize                      fontSize
 	HiddenProviders, HiddenQuotas map[string]bool
 	Custom                        []theme
 }
@@ -36,7 +55,7 @@ func preferencesPath() (string, error) {
 }
 
 func loadPrefs() preferences {
-	p := preferences{Prefix: "b", Notify: true, Light: "dayfox", Dark: "nightfox", Provider: "codex"}
+	p := preferences{Prefix: "b", Notify: true, Light: "dayfox", Dark: "nightfox", Provider: "codex", FontSize: defaultFontSize}
 	if path, err := preferencesPath(); err == nil {
 		if data, err := os.ReadFile(path); err == nil {
 			var saved = p
@@ -178,6 +197,13 @@ func (w *window) applyStyle() {
 	for i, v := range strings.Fields(t.Value) {
 		fmt.Fprintf(&defs, "@define-color sh%x #%s;\n", i, v)
 	}
+	// Keep the toolbar controls at their native size, including in narrow panes.
+	fmt.Fprintf(&defs, `
+.shiori .message, .shiori textview, .shiori textview text { font-size: %dpt; }
+.shiori .session-title, .shiori .session-header .title { font-size: %.2fpt; }
+.shiori .monospace, .shiori .preview textview, .shiori .preview textview text,
+.shiori .session .small, .shiori .question .small { font-size: %.2fpt; }
+`, w.prefs.FontSize, float64(w.prefs.FontSize)*12/defaultFontSize, float64(w.prefs.FontSize)*11/defaultFontSize)
 	w.css.LoadFromString(defs.String() + stylesheet)
 }
 

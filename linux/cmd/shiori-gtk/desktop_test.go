@@ -102,6 +102,33 @@ func TestThemeAndPreferences(t *testing.T) {
 	}
 }
 
+func TestDesktopFontSize(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	p := loadPrefs()
+	if p.FontSize != 13 {
+		t.Fatal(p.FontSize)
+	}
+	p.Fixed, p.Language = "nightfox", "ja"
+	for _, size := range []fontSize{11, 20} {
+		p.FontSize = size
+		if err := p.write(); err != nil {
+			t.Fatal(err)
+		}
+		if got := loadPrefs(); got.FontSize != size || got.Language != p.Language || got.Fixed != p.Fixed {
+			t.Fatal(got)
+		}
+	}
+	path, _ := preferencesPath()
+	for _, field := range []string{"", `,"FontSize":10`, `,"FontSize":21`, `,"FontSize":13.5`, `,"FontSize":"bad"`, `,"FontSize":null`} {
+		if err := os.WriteFile(path, []byte(`{"Fixed":"nightfox","Language":"ja"`+field+`}`), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if got := loadPrefs(); got.FontSize != 13 || got.Language != p.Language || got.Fixed != p.Fixed {
+			t.Errorf("%s: %+v", field, got)
+		}
+	}
+}
+
 func TestAttachmentLimits(t *testing.T) {
 	d := domain.Draft{Prompt: "context", Attachments: []domain.Attachment{{Text: "existing"}}}
 	if _, err := withAttachments(d, []domain.Attachment{{Text: strings.Repeat("&", 200000)}}); err == nil {
