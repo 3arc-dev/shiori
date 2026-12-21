@@ -310,7 +310,10 @@ struct SettingsView: View {
     @ViewBuilder
     private var archiveSettings: some View {
         if let archiveSaved {
-            let draft = AutoArchiveSettings(keep: Int(archiveKeep) ?? 0, hours: Int(archiveHours) ?? 0)
+            let draft = AutoArchiveSettings(
+                keep: Int(archiveKeep.trimmingCharacters(in: .whitespacesAndNewlines)) ?? 0,
+                hours: Int(archiveHours.trimmingCharacters(in: .whitespacesAndNewlines)) ?? 0
+            )
             Section {
                 TextField(UIString.archiveKeep.text(language) + " (1–1000)", text: $archiveKeep)
                 TextField(UIString.archiveHours.text(language) + " (1–8760)", text: $archiveHours)
@@ -569,7 +572,7 @@ extension PermissionMode {
     }
 }
 
-struct AutoArchiveSettings: Codable, Equatable {
+struct AutoArchiveSettings: Encodable, Equatable {
     var keep = 5
     var hours = 24
 
@@ -581,7 +584,11 @@ struct AutoArchiveSettings: Codable, Equatable {
 
     static func load(from url: URL) throws -> Self {
         do {
-            let settings = try JSONDecoder().decode(Self.self, from: Data(contentsOf: url))
+            let values = try JSONDecoder().decode([String: Int].self, from: Data(contentsOf: url))
+            guard values.count == 2, let keep = values["keep"], let hours = values["hours"] else {
+                throw CocoaError(.fileReadCorruptFile)
+            }
+            let settings = Self(keep: keep, hours: hours)
             guard settings.isValid else { throw CocoaError(.fileReadCorruptFile) }
             return settings
         } catch CocoaError.fileReadNoSuchFile {

@@ -161,7 +161,14 @@ func TestAutoArchiveLocalSettings(t *testing.T) {
 		}
 		return s.Update(func(tx *Tx) error { return tx.AutoArchive(now) })
 	}
-	for _, bad := range []string{`{`, `{"keep":0,"hours":1}`, `{"keep":1,"hours":0}`, `{"keep":1,"hours":8761}`} {
+	for _, bad := range []string{
+		`{`,
+		`{"keep":0,"hours":1}`,
+		`{"keep":1001,"hours":1}`,
+		`{"keep":1,"hours":0}`,
+		`{"keep":1,"hours":8761}`,
+		`{"keep":1,"hours":1,"extra":true}`,
+	} {
 		if err := run(bad); err != nil {
 			t.Fatal(err)
 		}

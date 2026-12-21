@@ -1243,8 +1243,8 @@ func (tx *Tx) threadPins() ([]string, error) {
 	return ids, nil
 }
 
-// For each project (grouped by cwd), keep pinned sessions, the five newest
-// unpinned sessions, and anything updated within 24 hours. Archive the remaining threads.
+// When auto-archive.json is absent, keep the five newest unpinned sessions
+// per project (cwd) and sessions updated within 24 hours. Pins are always kept.
 const (
 	AutoArchiveKeep  = 5
 	AutoArchiveHours = 24 * time.Hour

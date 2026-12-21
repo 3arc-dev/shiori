@@ -16,8 +16,10 @@ final class ShioriTests: XCTestCase {
         try settings.save(to: url)
         XCTAssertThrowsError(try AutoArchiveSettings(keep: 0, hours: 1).save(to: url))
         XCTAssertEqual(try AutoArchiveSettings.load(from: url), settings)
-        try Data(#"{"keep":1,"hours":0}"#.utf8).write(to: url)
-        XCTAssertThrowsError(try AutoArchiveSettings.load(from: url))
+        for invalid in [#"{"keep":1,"hours":0}"#, #"{"keep":1,"hours":1,"extra":2}"#] {
+            try Data(invalid.utf8).write(to: url)
+            XCTAssertThrowsError(try AutoArchiveSettings.load(from: url))
+        }
     }
 
     func testSettingsSaveFeedbackIsLocalAndClearsAfterEditing() {
