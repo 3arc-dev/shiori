@@ -179,7 +179,7 @@ func (c *commandLine) worker(args []string) error {
 		}
 		c.store, err = state.Open(job.Root)
 	} else {
-		err = c.open()
+		err = c.openStore()
 	}
 	if err != nil {
 		return fail(err)

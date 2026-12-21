@@ -30,6 +30,79 @@ public enum UILanguage: String, CaseIterable, Sendable {
         return value.formatted(Date.FormatStyle(date: date, time: time).locale(Locale(identifier: "ja_JP")))
     }
 
+    public func approvalStep(_ code: String) -> String {
+        let ja = resolved() == .japanese
+        switch code {
+        case "xctest": return ja ? "XCTest を実行" : "Run XCTest"
+        case "test": return ja ? "テストを実行" : "Run tests"
+        case "build": return ja ? "ビルド" : "Build"
+        case "install": return ja ? "インストール" : "Install"
+        case "gitStatus": return ja ? "Git の状態を確認" : "Check Git status"
+        case "gitDiff": return ja ? "Git の差分を表示" : "Show Git diff"
+        case "gitCommit": return ja ? "変更をコミット" : "Commit changes"
+        case "gitPush": return ja ? "リモートに push" : "Push to the remote"
+        case "pullRequest": return ja ? "PR を作成" : "Create a pull request"
+        case "read": return ja ? "ファイルを読み込み" : "Read files"
+        case "search": return ja ? "検索" : "Search"
+        case "write": return ja ? "ファイルに書き込み" : "Write to a file"
+        case "append": return ja ? "ファイルに追記" : "Append to a file"
+        case "remove": return ja ? "削除" : "Delete"
+        case "copy": return ja ? "コピー" : "Copy"
+        case "move": return ja ? "移動" : "Move"
+        case "network": return ja ? "ネットワーク通信" : "Access the network"
+        case "subprocess": return ja ? "別のプロセスを起動" : "Start a subprocess"
+        case "script": return ja ? "スクリプトを実行" : "Run a script"
+        case "exitStatus": return ja ? "保存した終了コードを返す" : "Return the saved exit code"
+        case "redirect": return ja ? "出力をファイルに保存" : "Save output to a file"
+        case "partial": return ja ? "一部のみ解析" : "Only partially analyzed"
+        default:
+            if code.hasPrefix("tail:") {
+                let count = code.dropFirst(5)
+                return ja ? "末尾 \(count) 行を表示" : "Show the last \(count) lines"
+            }
+            if code.hasPrefix("run:") {
+                let name = code.dropFirst(4)
+                return ja ? "\(name) を実行" : "Run \(name)"
+            }
+            return code
+        }
+    }
+
+    public func approvalDetails(_ context: ApprovalContext) -> [(label: String, value: String)] {
+        let ja = resolved() == .japanese
+        let steps = context.steps ?? []
+        var details: [(String, String)] = []
+        let primary = steps.first == "script" ? context.scriptSteps?.first : steps.first
+        let purpose: String? = switch primary {
+        case "xctest", "test": ja ? "テスト結果の確認" : "Check test results"
+        case "build": ja ? "ビルドの確認" : "Verify the build"
+        case "gitStatus", "gitDiff": ja ? "変更内容の確認" : "Review changes"
+        case "pullRequest": ja ? "変更をレビューに提出" : "Submit changes for review"
+        case "install": ja ? "依存関係の準備" : "Prepare dependencies"
+        case "gitCommit": ja ? "変更の記録" : "Record changes"
+        case "gitPush": ja ? "リモートへの変更の反映" : "Update the remote"
+        default: nil
+        }
+        if let purpose { details.append((ja ? "目的" : "Purpose", purpose)) }
+        if let why = context.justification, !why.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            details.append((ja ? "必要性（依頼元）" : "Why needed (provider)", why))
+        }
+        if !steps.isEmpty {
+            details.append((ja ? "実行内容" : "Actions", steps.map(approvalStep).joined(separator: " → ")))
+        }
+        if let script = context.script, !script.isEmpty {
+            details.append((ja ? "ローカルスクリプト" : "Local script", script))
+            if let note = context.scriptNote, !note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                details.append((ja ? "作者のコメント" : "Author’s comment", note))
+            }
+            let actions = context.scriptSteps ?? []
+            let description = actions.isEmpty ? (ja ? "内容未確認" : "Contents unverified")
+                : actions.map(approvalStep).joined(separator: " → ")
+            details.append((ja ? "処理（静的解析）" : "Actions (static analysis)", description))
+        }
+        return details
+    }
+
     public func approvalTitle(_ title: String) -> String {
         switch title {
         case "Sensitive operation", "Model decision": approvalMessage(title)
@@ -163,6 +236,10 @@ public enum UILanguage: String, CaseIterable, Sendable {
             return "操作内容または判定設定が変更されました。"
         case "The review was cancelled or timed out.":
             return "判定がキャンセルされたか、時間切れになりました。"
+        case "The approval review timed out before starting.":
+            return "自動判定を開始する前に時間切れになりました。"
+        case "The review could not start because approval settings could not be verified.":
+            return "承認設定を確認できなかったため、自動判定を開始できませんでした。"
         case "The model review timed out.":
             return "モデルの判定が時間切れになりました。"
         case "The review was cancelled or the settings changed.":
@@ -304,6 +381,7 @@ public enum UIString: String, CaseIterable, Sendable {
     case sendFirstMessage
     case openDestination
     case openSource
+    case loadEarlierTurns
     case previousPrompt
     case nextPrompt
     case retentionExpired
@@ -1204,6 +1282,7 @@ public enum UIString: String, CaseIterable, Sendable {
             case .sendFirstMessage: "下の入力欄から最初のメッセージを送信してください。"
             case .openDestination: "引き継ぎ先のセッションを開く"
             case .openSource: "引き継ぎ元のセッションを開く"
+            case .loadEarlierTurns: "以前の会話を読み込む"
             case .previousPrompt: "前の自分の発言へ移動"
             case .nextPrompt: "次の自分の発言へ移動"
             case .retentionExpired: " · 保持期間が終了"
@@ -2008,6 +2087,7 @@ public enum UIString: String, CaseIterable, Sendable {
             case .sendFirstMessage: "Send your first message using the field below."
             case .openDestination: "Open the destination session"
             case .openSource: "Open the source session"
+            case .loadEarlierTurns: "Load earlier turns"
             case .previousPrompt: "Previous prompt"
             case .nextPrompt: "Next prompt"
             case .retentionExpired: " · Retention period expired"

@@ -1610,9 +1610,24 @@ struct ContentView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
             ScrollViewReader { proxy in
+                let earlier: () -> Void = {
+                    Task {
+                        await store.loadEarlierTurns()
+                        guard let full = store.selectedThread, full.id == thread.id,
+                              let first = thread.turns.first,
+                              let index = full.turns.firstIndex(where: { $0.id == first.id }),
+                              let previous = promptTarget(in: full.turns, origins: [index: 0], forward: false) else { return }
+                        proxy.scrollTo(full.turns[previous].id, anchor: .top)
+                    }
+                }
                 GeometryReader { viewport in
                     ScrollView {
                         LazyVStack(alignment: .leading, spacing: 22) {
+                            if thread.hasEarlierTurns {
+                                Button(UIString.loadEarlierTurns.text(language), action: earlier)
+                                    .disabled(store.loadingHistory)
+                                    .frame(maxWidth: .infinity)
+                            }
                             if !linkRows.isEmpty {
                                 VStack(alignment: .leading, spacing: 6) {
                                     ForEach(linkRows) { row in
@@ -1769,7 +1784,10 @@ struct ContentView: View {
                                 let target = promptTarget(in: thread.turns, origins: origins, forward: forward)
                                 let title = (forward ? UIString.nextPrompt : .previousPrompt).text(language)
                                 let jump: () -> Void = {
-                                    guard let target else { return }
+                                    guard let target else {
+                                        if !forward && thread.hasEarlierTurns { earlier() }
+                                        return
+                                    }
                                     let id = target == thread.turns.count - 1 ? bottomID : thread.turns[target].id
                                     proxy.scrollTo(id, anchor: .top)
                                 }
@@ -1780,7 +1798,7 @@ struct ContentView: View {
                                 .onChange(of: target, initial: true) { _, _ in
                                     navigationDriver?.register(key: forward ? "next-prompt" : "previous-prompt", toggle: jump, isExpanded: { target != nil })
                                 }
-                                .disabled(target == nil || (forward && origins[thread.turns.count - 1] != nil && visibleEnd == position))
+                                .disabled((target == nil && (forward || !thread.hasEarlierTurns || store.loadingHistory)) || (forward && origins[thread.turns.count - 1] != nil && visibleEnd == position))
                                 .help(title)
                             }
                         }
@@ -2675,7 +2693,7 @@ private struct PromptComposer: View {
     @State private var promptFocused = false
     @State private var promptCursorUTF16: Int = 0
     @State private var pendingPromptCursorUTF16: Int? = nil
-    @State private var promptHistory: (threadID: String, index: Int, text: String, draftCursor: Int)?
+    @State private var promptHistory: (threadID: String, offsetFromEnd: Int, text: String, draftCursor: Int)?
     @State private var rewindSelection: String?
     @State private var skillCompletionIndex: Int = 0
     @State private var dismissedSkillRange: NSRange? = nil
@@ -2790,7 +2808,10 @@ private struct PromptComposer: View {
                         onSubmit: { sendPrompt(in: thread) }
                     )
                     .frame(minHeight: 48, idealHeight: compact ? 56 : 76, maxHeight: 88)
-                    .onChange(of: rewindTrigger) { rewindSelection = userPrompts.last?.id }
+                    .onChange(of: rewindTrigger) {
+                        rewindSelection = userPrompts.last?.id
+                        if thread.hasEarlierTurns { Task { await store.loadEarlierTurns() } }
+                    }
                     .overlay {
                         KeyboardFocusRing(focused: promptFocused, surface: palette?[0] ?? .textBackgroundColor)
                     }
@@ -2985,12 +3006,13 @@ private struct PromptComposer: View {
             !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         }
         guard !prompts.isEmpty else { return false }
-        let next = (history?.index ?? prompts.count) + (older ? -1 : 1)
+        if older && thread.hasEarlierTurns && !store.loadingHistory { Task { await store.loadEarlierTurns() } }
+        let next = prompts.count - (history?.offsetFromEnd ?? 0) + (older ? -1 : 1)
         if next < 0 { return true }
         let draftCursor = history?.draftCursor ?? cursor
         if next < prompts.count {
             let text = prompts[next]
-            promptHistory = (thread.id, next, text, draftCursor)
+            promptHistory = (thread.id, prompts.count - next, text, draftCursor)
             pendingPromptCursorUTF16 = older ? 0 : text.utf16.count
         } else {
             promptHistory = nil
@@ -3243,24 +3265,50 @@ private struct QueuedMessagesView: View {
 
 private struct ApprovalExplanation: View {
     let language: UILanguage
+    var title: String? = nil
+    let context: ApprovalContext?
     let summary: String?
     let reason: String?
 
     var body: some View {
-        if let reason {
-            VStack(alignment: .leading, spacing: 3) {
+        let details = context.map(language.approvalDetails) ?? []
+        if title != nil || !details.isEmpty || summary != nil || reason != nil {
+            let content = VStack(alignment: .leading, spacing: 8) {
+                if let title {
+                    Text(verbatim: language.approvalTitle(title))
+                        .shioriFont(.body, weight: .medium)
+                }
+                ForEach(details.indices, id: \.self) { index in
+                    HStack(alignment: .firstTextBaseline, spacing: 10) {
+                        Text(verbatim: details[index].label)
+                            .shioriFont(.callout, weight: .semibold)
+                            .foregroundStyle(.secondary)
+                            .frame(width: 112, alignment: .leading)
+                        Text(verbatim: details[index].value).shioriFont(.body)
+                    }
+                }
                 if let summary {
-                    Text(verbatim: language.approvalMessage(summary)).shioriFont(.callout)
+                    Text(verbatim: language.approvalMessage(summary)).shioriFont(.body)
                 }
-                Label {
-                    Text(verbatim: language.approvalMessage(reason))
-                } icon: {
-                    Image(systemName: "info.circle")
+                if let reason {
+                    Label {
+                        Text(verbatim: language.approvalMessage(reason))
+                    } icon: {
+                        Image(systemName: "info.circle")
+                    }
+                    .shioriFont(.callout)
+                    .foregroundStyle(.secondary)
                 }
-                .shioriFont(.caption)
-                .foregroundStyle(.secondary)
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .fixedSize(horizontal: false, vertical: true)
             .textSelection(.enabled)
+
+            ViewThatFits(in: .vertical) {
+                content
+                ScrollView { content }
+            }
+            .frame(maxHeight: 280, alignment: .topLeading)
         }
     }
 }
@@ -3280,10 +3328,10 @@ private struct PermissionRequestsView: View {
                         .foregroundStyle(.orange)
                         .accessibilityAddTraits(.isHeader)
                 }
-                Text(verbatim: language.approvalTitle(request.title))
-                    .shioriFont(.callout, weight: .medium)
-                    .textSelection(.enabled)
-                ApprovalExplanation(language: language, summary: request.approvalSummary, reason: request.approvalReason)
+                ApprovalExplanation(
+                    language: language, title: request.title,
+                    context: request.approvalContext, summary: request.approvalSummary, reason: request.approvalReason
+                )
                 PermissionActions(request: request, options: request.options, store: store)
             }
             .padding(12)
@@ -4496,10 +4544,10 @@ private struct EventRowView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             } else {
                 VStack(alignment: .leading, spacing: 10) {
-                    Text(verbatim: uiLanguage.approvalTitle(event.permissionMessage ?? UIString.contentPermissionRequest.text(uiLanguage)))
-                        .shioriFont(.callout, weight: .medium)
-                        .textSelection(.enabled)
-                    ApprovalExplanation(language: uiLanguage, summary: event.approvalSummary, reason: event.approvalReason)
+                    ApprovalExplanation(
+                        language: uiLanguage, title: event.permissionMessage ?? UIString.contentPermissionRequest.text(uiLanguage),
+                        context: event.approvalContext, summary: event.approvalSummary, reason: event.approvalReason
+                    )
                     if event.decision == "timed_out" {
                         Text(UIString.contentApprovalTimedOut.text(uiLanguage))
                             .shioriFont(.caption)
@@ -5282,11 +5330,12 @@ private struct PermissionPopupOverlay: View {
                 }
             }
             Group {
-                if popups.count > 2 {
+                if popups.count > 1 {
                     ScrollView {
                         cards
                     }
-                    .frame(maxHeight: 460)
+                    .frame(width: 440)
+                    .frame(maxHeight: 560)
                 } else {
                     cards
                 }
@@ -5365,11 +5414,13 @@ private struct PermissionPopupCard: View {
 
             PermissionMessageView(
                 text: uiLanguage.approvalTitle(popup.title),
-                pointSize: shioriFontPointSize(.callout, fontSize: fontSize)
+                pointSize: shioriFontPointSize(.body, fontSize: fontSize)
             )
             .frame(height: 64 * fontSize / 13)
-            ApprovalExplanation(language: uiLanguage, summary: popup.approvalSummary, reason: popup.approvalReason)
-                .lineLimit(3)
+            ApprovalExplanation(
+                language: uiLanguage, context: popup.approvalContext,
+                summary: popup.approvalSummary, reason: popup.approvalReason
+            )
 
             PermissionActions(request: popup, options: popup.quickOptions, store: store)
                 .controlSize(.small)
@@ -5391,7 +5442,7 @@ private struct PermissionPopupCard: View {
             }
         }
         .padding(12)
-        .frame(width: 340, alignment: .leading)
+        .frame(width: 440, alignment: .leading)
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
         .overlay {
             RoundedRectangle(cornerRadius: 12)

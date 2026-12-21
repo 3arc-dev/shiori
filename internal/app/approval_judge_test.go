@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -80,9 +81,9 @@ func TestApprovalJudgeTLSAndRevalidation(t *testing.T) {
 	defer func() { http.DefaultTransport = original; transport.CloseIdleConnections() }()
 	engine, request := approvalJudgeFixture(t)
 	reserved := false
-	decision, job := engine.prepare(context.Background(), request, "11111111-1111-4111-8111-111111111111", 7, func() error { reserved = true; return nil })
-	if decision != GuardJudge || job == nil || !reserved {
-		t.Fatalf("prepare: %s", decision)
+	decision, job, reason := engine.prepare(context.Background(), request, "11111111-1111-4111-8111-111111111111", 7, func() error { reserved = true; return nil })
+	if decision != GuardJudge || job == nil || !reserved || reason != "" {
+		t.Fatalf("prepare: %s %q", decision, reason)
 	}
 	resultCh, cancel := job.launch(context.Background())
 	defer cancel()
@@ -108,9 +109,9 @@ func TestApprovalJudgeTLSAndRevalidation(t *testing.T) {
 func TestApprovalJudgeProductionClosed(t *testing.T) {
 	engine, request := approvalJudgeFixture(t)
 	engine.observe = func(GuardRequest) GuardObservation { return GuardObservation{} }
-	decision, job := engine.prepare(context.Background(), request, "11111111-1111-4111-8111-111111111111", 1, func() error { t.Error("reserved"); return nil })
-	if decision != GuardManual || job != nil || engine.enabledForThread(request) {
-		t.Fatal("unverified production request enabled")
+	decision, job, reason := engine.prepare(context.Background(), request, "11111111-1111-4111-8111-111111111111", 1, func() error { t.Error("reserved"); return nil })
+	if decision != GuardManual || job != nil || reason != "" || engine.enabledForThread(request) {
+		t.Fatalf("unverified production request enabled: %s %q", decision, reason)
 	}
 }
 
@@ -155,9 +156,9 @@ func TestApprovalJudgeCredentialRotationAndPendingResponse(t *testing.T) {
 		}
 		return "second", nil
 	}
-	decision, job := engine.prepare(context.Background(), request, "11111111-1111-4111-8111-111111111111", 3, func() error { return nil })
-	if decision != GuardJudge {
-		t.Fatalf("prepare: %s", decision)
+	decision, job, reason := engine.prepare(context.Background(), request, "11111111-1111-4111-8111-111111111111", 3, func() error { return nil })
+	if decision != GuardJudge || reason != "" {
+		t.Fatalf("prepare: %s %q", decision, reason)
 	}
 	if err := job.transitionResponse(context.Background(), GuardJudge, func() error { t.Error("accepted pending decision"); return nil }); err == nil {
 		t.Fatal("pending decision accepted")
@@ -188,9 +189,9 @@ func TestApprovalJudgeStaticAndProjectRemoval(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	decision, job := engine.prepare(context.Background(), request, "11111111-1111-4111-8111-111111111111", 1, nil)
-	if decision != GuardStatic {
-		t.Fatalf("static: %s", decision)
+	decision, job, reason := engine.prepare(context.Background(), request, "11111111-1111-4111-8111-111111111111", 1, nil)
+	if decision != GuardStatic || reason != "" {
+		t.Fatalf("static: %s %q", decision, reason)
 	}
 	if err := engine.store.Update(func(tx *state.Tx) error { _, err := tx.RemoveProject(request.ProjectID); return err }); err != nil {
 		t.Fatal(err)
@@ -203,9 +204,9 @@ func TestApprovalJudgeStaticAndProjectRemoval(t *testing.T) {
 func approvalJudgeResponseFixture(t *testing.T) *approvalJudgeJob {
 	t.Helper()
 	engine, request := approvalJudgeFixture(t)
-	decision, job := engine.prepare(context.Background(), request, "11111111-1111-4111-8111-111111111111", 1, func() error { return nil })
-	if decision != GuardJudge {
-		t.Fatalf("prepare: %s", decision)
+	decision, job, reason := engine.prepare(context.Background(), request, "11111111-1111-4111-8111-111111111111", 1, func() error { return nil })
+	if decision != GuardJudge || reason != "" {
+		t.Fatalf("prepare: %s %q", decision, reason)
 	}
 	credential, err := engine.credentials.resolve(context.Background(), job.credential)
 	if err != nil {
@@ -298,4 +299,107 @@ func TestApprovalJudgeResponseSlowCredentialDoesNotBlock(t *testing.T) {
 	}
 	close(release)
 	<-done
+}
+
+func TestApprovalJudgePrepareFailureReasons(t *testing.T) {
+	t.Run("timeout before start", func(t *testing.T) {
+		engine, request := approvalJudgeFixture(t)
+		base := time.Date(2026, 12, 20, 16, 41, 38, 0, time.UTC)
+		calls := 0
+		engine.now = func() time.Time {
+			calls++
+			if calls == 1 {
+				return base
+			}
+			return base.Add(31 * time.Second)
+		}
+		decision, job, reason := engine.prepare(context.Background(), request, "11111111-1111-4111-8111-111111111111", 1, func() error { t.Error("reserved after timeout"); return nil })
+		if decision != GuardManual || job != nil || reason != prepareTimeoutReason {
+			t.Fatalf("prepare: decision=%s job=%v reason=%q", decision, job, reason)
+		}
+	})
+
+	t.Run("cancelled context", func(t *testing.T) {
+		engine, request := approvalJudgeFixture(t)
+		ctx, cancel := context.WithCancel(context.Background())
+		cancel()
+		decision, job, reason := engine.prepare(ctx, request, "11111111-1111-4111-8111-111111111111", 1, func() error { t.Error("reserved on cancelled ctx"); return nil })
+		if decision != GuardManual || job != nil || reason != "The review was cancelled or timed out." {
+			t.Fatalf("prepare: decision=%s job=%v reason=%q", decision, job, reason)
+		}
+	})
+
+	t.Run("snapshot verification error", func(t *testing.T) {
+		engine, request := approvalJudgeFixture(t)
+		if err := os.WriteFile(filepath.Join(engine.store.Root(), "local", "judge-generation.json"), []byte("{"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		decision, job, reason := engine.prepare(context.Background(), request, "11111111-1111-4111-8111-111111111111", 1, func() error { t.Error("reserved on bad snapshot"); return nil })
+		if decision != GuardManual || job != nil || reason != prepareVerifyReason {
+			t.Fatalf("prepare: decision=%s job=%v reason=%q", decision, job, reason)
+		}
+	})
+
+	t.Run("settings changed during prepare", func(t *testing.T) {
+		engine, request := approvalJudgeFixture(t)
+		origObserve := engine.observe
+		var calls atomic.Int32
+		engine.observe = func(r GuardRequest) GuardObservation {
+			if calls.Add(1) == 2 {
+				if err := engine.store.UpdateLocalConfig(func(m map[string]json.RawMessage) error {
+					m["fixture"] = json.RawMessage(`true`)
+					return nil
+				}); err != nil {
+					t.Errorf("update config: %v", err)
+				}
+			}
+			return origObserve(r)
+		}
+		decision, job, reason := engine.prepare(context.Background(), request, "11111111-1111-4111-8111-111111111111", 1, func() error { t.Error("reserved after settings change"); return nil })
+		if decision != GuardManual || job != nil || reason != "The approval settings changed." {
+			t.Fatalf("prepare: decision=%s job=%v reason=%q", decision, job, reason)
+		}
+	})
+}
+
+func TestApprovalJudgePrepareAndWatchDoNotBlockOnStateLock(t *testing.T) {
+	engine, request := approvalJudgeFixture(t)
+	// Hold state.lock exclusively to simulate another process performing a slow
+	// history transaction. Approval preparation must still complete immediately
+	// without waiting on state.lock.
+	lockPath := filepath.Join(engine.store.Root(), "local", "locks", "state.lock")
+	lockFile, err := os.OpenFile(lockPath, os.O_CREATE|os.O_RDWR, 0600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lockFile.Close()
+	if err := syscall.Flock(int(lockFile.Fd()), syscall.LOCK_EX); err != nil {
+		t.Fatal(err)
+	}
+	defer syscall.Flock(int(lockFile.Fd()), syscall.LOCK_UN)
+
+	type outcome struct {
+		decision GuardDecision
+		job      *approvalJudgeJob
+		reason   string
+	}
+	ch := make(chan outcome, 1)
+	go func() {
+		decision, job, reason := engine.prepare(context.Background(), request, "11111111-1111-4111-8111-111111111111", 1, func() error { return nil })
+		ch <- outcome{decision, job, reason}
+	}()
+	select {
+	case got := <-ch:
+		if got.decision != GuardJudge || got.job == nil || got.reason != "" {
+			t.Fatalf("unexpected prepare outcome while state.lock held: %s, job=%v, reason=%q", got.decision, got.job, got.reason)
+		}
+		if !got.job.valid(context.Background(), GuardJudge) {
+			// Credentials are resolved asynchronously; VerifyJudgeSnapshot alone must pass.
+			if err := engine.store.VerifyJudgeSnapshot(got.job.snapshot); err != nil {
+				t.Fatalf("VerifyJudgeSnapshot failed while state.lock held: %v", err)
+			}
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("approvalJudge.prepare blocked on state.lock")
+	}
 }

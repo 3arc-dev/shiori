@@ -55,19 +55,14 @@ func (n *mobileNotifications) enqueueSaved(store *state.Store, started state.Sta
 	}
 	project := ""
 	if n.includeProject {
-		_ = store.Read(func(tx *state.Tx) error {
-			projects, err := tx.Projects()
-			if err != nil {
-				return err
-			}
+		if projects, err := store.Projects(); err == nil {
 			for _, p := range projects {
 				if p.Cwd == started.Thread.Cwd {
 					project = p.Name
 					break
 				}
 			}
-			return nil
-		})
+		}
 	}
 	for _, event := range outgoing {
 		event.Project = project

@@ -260,9 +260,14 @@ public actor APIClient {
         try await callDecode(method: "threads.fork", params: ["id": id, "turnId": turnId])
     }
 
-    public func getThread(id: String) async throws -> ThreadItem {
+    public func getThread(id: String, turnLimit: Int? = nil) async throws -> ThreadItem {
+        var params: [String: Any] = ["id": id]
+        params["turnLimit"] = turnLimit
         do {
-            return try await callDecode(method: "threads.get", params: ["id": id])
+            return try await callDecode(method: "threads.get", params: params)
+        } catch APIError.rpc(code: "invalid_params", message: _) where turnLimit != nil {
+            // A running daemon may predate the app update.
+            return try await getThread(id: id)
         } catch let APIError.rpc(code, message) where code == "response_too_large" {
             throw APIError.responseTooLarge(threadId: id, message: message)
         }

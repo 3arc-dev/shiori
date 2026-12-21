@@ -321,9 +321,9 @@ struct JudgeSettingsView: View {
                 Text(UIString.judgeGlobalSettings.text(language)).tag("")
                 ForEach(store.projects) { item in Text("\(item.name) — \(item.cwd)").tag(item.id) }
             }
-            patternEditor(project.isEmpty ? .approvalRules : .approvalProjectRules, text: $form.patternText, height: 110)
+            multilineEditor(project.isEmpty ? .approvalRules : .approvalProjectRules, text: $form.patternText, height: 110)
             overrideRow("exclusions") {
-                patternEditor(.judgeExclusions, text: exclusions, height: 64)
+                multilineEditor(.judgeExclusions, text: exclusions, height: 64)
             }
             DisclosureGroup(UIString.approvalRuleHelp.text(language)) {
                 Text(UIString.approvalRulesInfo.text(language))
@@ -342,7 +342,7 @@ struct JudgeSettingsView: View {
         }
     }
 
-    private func patternEditor(_ label: UIString, text: Binding<String>, height: CGFloat) -> some View {
+    private func multilineEditor(_ label: UIString, text: Binding<String>, height: CGFloat) -> some View {
         VStack(alignment: .leading) {
             Text(label.text(language))
             TextEditor(text: text)
@@ -383,9 +383,7 @@ struct JudgeSettingsView: View {
                 Label(UIString.judgeConsented.text(language), systemImage: "checkmark.shield")
                     .font(.caption).foregroundStyle(.secondary)
             }
-            TextField((project.isEmpty ? UIString.judgePrompt : .judgeAppend).text(language),
-                      text: prompt, axis: .vertical)
-                .lineLimit(2...6).textFieldStyle(.roundedBorder)
+            multilineEditor(project.isEmpty ? .judgePrompt : .judgeAppend, text: prompt, height: 110)
         } header: { Text(UIString.judgeTitle.text(language)) }
     }
 

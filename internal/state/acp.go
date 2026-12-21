@@ -10,8 +10,12 @@ import (
 	"github.com/3arc-dev/shiori/internal/runner"
 )
 
+func (s *Store) acpPath(id string) string {
+	return filepath.Join(s.root, "local", "children", "acp-"+id+".json")
+}
+
 func (tx *Tx) acpPath(id string) string {
-	return filepath.Join(tx.store.root, "local", "children", "acp-"+id+".json")
+	return tx.store.acpPath(id)
 }
 
 func (tx *Tx) LinkACP(threadID, runID, instance string) error {
@@ -24,6 +28,26 @@ func (tx *Tx) LinkACP(threadID, runID, instance string) error {
 	}
 	r.ChildID = instance
 	return writeJSON(tx.runPath(threadID), r, false)
+}
+
+// TrackACP records an active ACP child process without touching the history cache.
+func (s *Store) TrackACP(instance string, owner, identity runner.Identity) error {
+	if !domain.ValidID(instance) || !validIdentity(identity) || identity.PID != identity.PGID || identity.UID != owner.UID {
+		return domain.ErrConflict
+	}
+	return s.withLock(func() error {
+		return writeJSON(s.acpPath(instance), child{owner, identity}, true)
+	})
+}
+
+// ForgetACP removes a tracked ACP child record without touching the history cache.
+func (s *Store) ForgetACP(instance string) error {
+	if !domain.ValidID(instance) {
+		return domain.ErrConflict
+	}
+	return s.withLock(func() error {
+		return removeFile(s.acpPath(instance))
+	})
 }
 
 func (tx *Tx) TrackACP(instance string, owner, identity runner.Identity) error {

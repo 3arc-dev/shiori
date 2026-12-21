@@ -169,12 +169,12 @@ func openACPProcess(ctx context.Context, host *acpHost, owner runner.Identity, j
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		return host.store.Update(func(tx *state.Tx) error { return tx.TrackACP(instance, owner, i) })
+		return host.store.TrackACP(instance, owner, i)
 	})
 	if err != nil {
 		cancel()
 		if !errors.Is(err, runner.ErrReapUnconfirmed) {
-			_ = host.store.Update(func(tx *state.Tx) error { return tx.ForgetACP(instance) })
+			_ = host.store.ForgetACP(instance)
 		}
 		return nil, err
 	}
@@ -192,7 +192,7 @@ func openACPProcess(ctx context.Context, host *acpHost, owner runner.Identity, j
 			exited(a)
 		}
 		if !errors.Is(process.Err, runner.ErrReapUnconfirmed) {
-			if err := host.store.Update(func(tx *state.Tx) error { return tx.ForgetACP(instance) }); err != nil {
+			if err := host.store.ForgetACP(instance); err != nil {
 				host.warn(err)
 			}
 		}
@@ -1151,6 +1151,11 @@ func (t *acpTurn) permission(m acpMessage, inCurrentPrompt bool) error {
 		event["approvalOutcome"] = "pending"
 	}
 	if inCurrentPrompt && isShellApproval {
+		cwd := ""
+		if t.job != nil && t.approvalCwdMatches(tool) {
+			cwd = t.job.started.Run.Cwd
+		}
+		addApprovalContext(event, shell, cwd, str(object(input)["description"]), str(object(input)["explanation"]))
 		event["command"] = command
 		if candidates := shell.candidates(); len(candidates) > 0 {
 			event["commandCandidates"] = candidates

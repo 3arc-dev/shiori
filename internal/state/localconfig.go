@@ -12,7 +12,7 @@ import (
 
 // UpdateLocalConfig rewrites machine-local settings without changing history.
 func (s *Store) UpdateLocalConfig(update func(map[string]json.RawMessage) error) error {
-	return s.withLock(func() error {
+	return s.withConfigLock(func() error {
 		path := filepath.Join(s.root, "local", "config.json")
 		config := map[string]json.RawMessage{}
 		if err := readJSON(path, &config, false); err != nil && !errors.Is(err, os.ErrNotExist) {
@@ -136,7 +136,7 @@ func RemoteProjectInherit(root string) (map[string]bool, error) {
 
 func (s *Store) SetRemoteProjectInherit(id string, allow bool) error {
 	return s.UpdateLocalConfig(func(config map[string]json.RawMessage) error {
-		projects, err := (&Tx{store: s}).Projects()
+		projects, err := s.readProjectsUnlocked()
 		if err != nil {
 			return err
 		}
