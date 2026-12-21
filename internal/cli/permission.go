@@ -1,11 +1,15 @@
 package cli
 
 import (
+	"context"
 	"errors"
 	"fmt"
+	"os"
+	"time"
 
 	"github.com/3arc-dev/shiori/internal/app"
 	"github.com/3arc-dev/shiori/internal/domain"
+	"github.com/3arc-dev/shiori/internal/socketapi"
 	"github.com/3arc-dev/shiori/internal/state"
 )
 
@@ -47,9 +51,26 @@ func (c *commandLine) answerPermission(args []string) error {
 	if !found {
 		return domain.ErrConflict
 	}
-	if err := app.AnswerPermissionSocket(c.ctx, c.store.Root(), thread.ID, turn.ID, args[1], args[2]); err != nil {
+	err := app.AnswerPermissionSocket(c.ctx, c.store.Root(), thread.ID, turn.ID, args[1], args[2])
+	// Only a missing worker socket is known to precede submission. Never
+	// retry a rejected answer or a request whose reply may have been lost.
+	if errors.Is(err, os.ErrNotExist) {
+		ctx, cancel := context.WithTimeout(c.ctx, 10*time.Second)
+		defer cancel()
+		client, dialErr := socketapi.DialUI(ctx, c.store.Root())
+		if dialErr != nil {
+			return fmt.Errorf("no active worker socket and could not connect to the local daemon: %w", dialErr)
+		}
+		defer client.Close()
+		err = client.Call(ctx, "threads.answerPermission", map[string]string{
+			"id": thread.ID, "turnId": turn.ID, "requestId": args[1], "optionId": args[2],
+		}, nil)
+		if err != nil {
+			return fmt.Errorf("approval response failed or reply lost: %w; check the session before retrying", err)
+		}
+	} else if err != nil {
 		return fmt.Errorf("could not submit the approval response: %w", err)
 	}
-	_, err := fmt.Fprintln(c.out, "Response sent")
+	_, err = fmt.Fprintln(c.out, "Response sent")
 	return err
 }
