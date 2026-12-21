@@ -183,8 +183,15 @@ func (w *window) displaySettings(win *gtk.Window, b *gtk.Box) {
 		w.savePrefs()
 	})
 	b.Append(namedField(tr("Font size"), row(6, size, label("pt"), label(tr("Sample text"), "message"))))
-	notifications := check(tr("Notify me about approvals, replies, errors and drafts"), w.prefs.Notify)
-	notifications.ConnectToggled(func() { w.prefs.Notify = notifications.Active(); w.savePrefs() })
+	notifications := column(5, label(tr("Desktop notifications"), "heading"))
+	addNotification := func(title string, enabled *bool) {
+		c := check(title, *enabled)
+		c.ConnectToggled(func() { *enabled = c.Active(); w.savePrefs() })
+		notifications.Append(c)
+	}
+	addNotification(tr("Notify when approval is required"), &w.prefs.NotifyPermission)
+	addNotification(tr("Notify when tasks complete or fail"), &w.prefs.NotifyCompletion)
+	addNotification(tr("Notify about new drafts"), &w.prefs.NotifyDraft)
 	b.Append(notifications)
 	b.Append(namedField(tr("Session prefix"), dropdown(strings.Split("abcdefghijklmnopqrstuvwxyz", ""), w.prefs.Prefix, func(x string) string { return "Ctrl+" + strings.ToUpper(x) }, func(x string) { w.prefs.Prefix = x; w.savePrefs(); w.renderHeader() })))
 	b.Append(paragraph(tr("After the prefix, press Space to search, N for a new session, Shift+N for a project, B or F for navigation, or U for the next unread session."), "dim-label"))

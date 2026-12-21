@@ -36,14 +36,15 @@ func (s *fontSize) UnmarshalJSON(data []byte) error {
 }
 
 type preferences struct {
-	Pinned                        []string `json:"-"`
-	ProjectPins, Collapsed        map[string]bool
-	ExpandArchive, Notify         bool
-	Prefix, Light, Dark, Fixed    string
-	Provider, Language            string
-	FontSize                      fontSize
-	HiddenProviders, HiddenQuotas map[string]bool
-	Custom                        []theme
+	Pinned                                          []string `json:"-"`
+	ProjectPins, Collapsed                          map[string]bool
+	ExpandArchive                                   bool
+	NotifyPermission, NotifyCompletion, NotifyDraft bool
+	Prefix, Light, Dark, Fixed                      string
+	Provider, Language                              string
+	FontSize                                        fontSize
+	HiddenProviders, HiddenQuotas                   map[string]bool
+	Custom                                          []theme
 }
 
 func preferencesPath() (string, error) {
@@ -55,12 +56,22 @@ func preferencesPath() (string, error) {
 }
 
 func loadPrefs() preferences {
-	p := preferences{Prefix: "b", Notify: true, Light: "dayfox", Dark: "nightfox", Provider: "codex", FontSize: defaultFontSize}
+	p := preferences{
+		Prefix: "b", Light: "dayfox", Dark: "nightfox", Provider: "codex", FontSize: defaultFontSize,
+		NotifyPermission: true, NotifyCompletion: true, NotifyDraft: true,
+	}
 	if path, err := preferencesPath(); err == nil {
 		if data, err := os.ReadFile(path); err == nil {
-			var saved = p
+			// Read the old all-or-nothing setting, but never write it back.
+			saved := struct {
+				preferences
+				Notify *bool
+			}{preferences: p}
 			if json.Unmarshal(data, &saved) == nil {
-				p = saved
+				p = saved.preferences
+				if saved.Notify != nil {
+					p.NotifyPermission, p.NotifyCompletion, p.NotifyDraft = *saved.Notify, *saved.Notify, *saved.Notify
+				}
 			}
 		}
 	}

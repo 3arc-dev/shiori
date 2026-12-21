@@ -75,6 +75,28 @@ func (w *window) showDraftBanner(s session) {
 	w.draftBanner.Append(icon("window-close", tr("Dismiss new draft"), func() { w.showDraftBanner(session{}) }))
 }
 
+// The label also drives unread markers, even when desktop delivery is muted.
+func (w *window) notification(s session) (string, bool) {
+	prev, known := w.seen[s.ID]
+	finished := known && s.FinishedTurnCount > prev.FinishedTurnCount
+	switch {
+	case s.Status == "waiting_permission" && prev.Status != s.Status:
+		return tr("Approval required"), w.prefs.NotifyPermission
+	case finished && !s.Running():
+		// Route a finished turn that needs permission to the approval preference.
+		if s.Status == "needs_permission" {
+			return tr("Approval required"), w.prefs.NotifyPermission
+		}
+		if s.Status == "error" {
+			return tr("Run failed"), w.prefs.NotifyCompletion
+		}
+		return tr("Reply ready"), w.prefs.NotifyCompletion
+	case !known && s.Status == "draft" && s.ID != w.sel:
+		return tr("New draft"), w.prefs.NotifyDraft
+	}
+	return "", false
+}
+
 func (w *window) trackChanges(list []session) {
 	seen := make(map[string]session, len(list))
 	for _, s := range list {
@@ -97,25 +119,13 @@ func (w *window) trackChanges(list []session) {
 		if w.seen == nil || s.ReadOnly || s.archived() {
 			continue
 		}
-		prev, ok := w.seen[s.ID]
-		var event string
-		switch {
-		case s.Status == "waiting_permission" && prev.Status != s.Status:
-			event = tr("Approval required")
-		case ok && s.FinishedTurnCount > prev.FinishedTurnCount && !s.Running():
-			event = tr("Reply ready")
-			if s.Status == "error" {
-				event = tr("Run failed")
-			}
-		case !ok && s.Status == "draft" && s.ID != w.sel:
-			event = tr("New draft")
-			if w.bannerID == "" && s.ID != w.pendingRef {
-				w.showDraftBanner(s)
-			}
+		event, notify := w.notification(s)
+		if event != "" && s.Status == "draft" && w.bannerID == "" && s.ID != w.pendingRef {
+			w.showDraftBanner(s)
 		}
 		if event != "" && (s.ID != w.sel || !w.win.IsActive()) {
 			w.unread[s.ID] = true
-			if w.prefs.Notify && !w.win.IsActive() && w.app.DBusConnection() != nil {
+			if notify && !w.win.IsActive() && w.app.DBusConnection() != nil {
 				n := gio.NewNotification(event)
 				n.SetBody("Shiori  ·  " + s.ref())
 				n.SetDefaultAction("app.open-session::" + s.ID)

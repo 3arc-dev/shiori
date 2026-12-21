@@ -129,6 +129,83 @@ func TestDesktopFontSize(t *testing.T) {
 	}
 }
 
+func TestSplitNotificationPreferences(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	p := loadPrefs()
+	if !p.NotifyPermission || !p.NotifyCompletion || !p.NotifyDraft {
+		t.Fatal("new profiles should notify by default")
+	}
+	path, _ := preferencesPath()
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		t.Fatal(err)
+	}
+	for _, enabled := range []bool{false, true} {
+		if err := os.WriteFile(path, []byte(fmt.Sprintf(`{"Notify":%t,"Prefix":"q"}`, enabled)), 0600); err != nil {
+			t.Fatal(err)
+		}
+		p = loadPrefs()
+		if p.NotifyPermission != enabled || p.NotifyCompletion != enabled || p.NotifyDraft != enabled || p.Prefix != "q" {
+			t.Fatal(p)
+		}
+		p.NotifyCompletion = !enabled
+		if err := p.write(); err != nil {
+			t.Fatal(err)
+		}
+		if got := loadPrefs(); got.NotifyPermission != enabled || got.NotifyCompletion == enabled || got.NotifyDraft != enabled {
+			t.Fatal(got)
+		}
+	}
+}
+
+func TestDesktopNotificationKinds(t *testing.T) {
+	for _, tc := range []struct {
+		before, after string
+		finished      int
+		label         string
+	}{
+		{"running", "waiting_permission", 0, "Approval required"},
+		{"waiting_permission", "needs_permission", 1, "Approval required"},
+		{"running", "needs_permission", 0, ""},
+		{"", "needs_permission", 1, ""},
+		{"needs_permission", "needs_permission", 2, "Approval required"},
+		{"needs_permission", "needs_permission", 1, ""},
+		{"running", "idle", 1, "Reply ready"},
+		{"running", "error", 1, "Run failed"},
+		{"", "draft", 0, "New draft"},
+		{"draft", "draft", 0, ""},
+	} {
+		w := window{seen: map[string]session{}}
+		if tc.before != "" {
+			prev := session{Thread: domain.Thread{ID: "a", Status: tc.before}}
+			if prev.Status == "needs_permission" {
+				prev.FinishedTurnCount = 1
+			}
+			w.seen["a"] = prev
+		}
+		s := session{Thread: domain.Thread{ID: "a", Status: tc.after}, FinishedTurnCount: tc.finished}
+		for _, p := range []preferences{{NotifyPermission: true}, {NotifyCompletion: true}, {NotifyDraft: true}} {
+			w.prefs = p
+			want := map[string]bool{"Approval required": p.NotifyPermission, "Reply ready": p.NotifyCompletion, "Run failed": p.NotifyCompletion, "New draft": p.NotifyDraft}
+			if title, enabled := w.notification(s); title != tc.label || enabled != want[tc.label] {
+				t.Fatalf("%+v: got %q, %v with %+v", tc, title, enabled, p)
+			}
+		}
+	}
+	w := window{unread: map[string]bool{}}
+	s := session{Thread: domain.Thread{ID: "a", Status: "running"}}
+	w.trackChanges([]session{s})
+	s.Status = "needs_permission"
+	w.trackChanges([]session{s})
+	if w.unread["a"] {
+		t.Fatal("changed permission status without a new finished turn marked the session unread")
+	}
+	s.Status = "waiting_permission"
+	w.trackChanges([]session{s})
+	if !w.unread["a"] {
+		t.Fatal("muting notifications hid an unread approval")
+	}
+}
+
 func TestAttachmentLimits(t *testing.T) {
 	d := domain.Draft{Prompt: "context", Attachments: []domain.Attachment{{Text: "existing"}}}
 	if _, err := withAttachments(d, []domain.Attachment{{Text: strings.Repeat("&", 200000)}}); err == nil {

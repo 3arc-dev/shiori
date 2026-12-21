@@ -47,6 +47,7 @@ The default prefix is `~/.local`. Installation writes **both** executables, the 
 - Follow `#:id` references and project file links in replies. File previews use the core's registered-directory checks. Fenced diagrams display as source.
 - Choose **System**, **Japanese** or **English** under **Settings → Display → Language**. Reopen the app to apply a change. System uses the first Japanese or English locale in the desktop language list and defaults to English. Install a Japanese font such as `fonts-noto-cjk` if characters appear as boxes. Provider messages, commands and session names retain their original text.
 - **Settings → Display → Font size** changes the conversation and editor text immediately (11–20 pt, default 13 pt). Session titles, timestamps and code previews scale with it. Toolbar controls keep their size.
+- **Settings → Display → Desktop notifications** lets you choose approvals, task completion or failure, and new drafts separately. Each starts with your previous notification preference. Muting desktop notifications leaves unread markers, draft banners and iPhone delivery unchanged.
 - Drafts autosave per session. Unsent input during a run stays in memory until the run ends. If the saved version changes or acknowledgement is lost, **Review** the saved draft and your edits before continuing. Check the queue and conversation before sending again. The client never retries a send automatically. If another client deletes the session, use **Recover draft** in the sidebar to copy unsaved text and images before closing.
 
 ### Keyboard

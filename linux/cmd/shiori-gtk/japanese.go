@@ -284,14 +284,15 @@ var japaneseUI = map[string]string{
 
 	"Default permission modes for new sessions. Existing sessions keep their current permissions.": "新規セッションのデフォルト権限です。既存のセッションの権限は変わりません。",
 
-	"Default permissions": "デフォルトの権限",
-	"Defaults saved.":     "デフォルトを保存しました。",
-	"Delete":              "削除",
-	"Delete session?":     "セッションを削除しますか？",
-	"Delete…":             "削除…",
-	"Denied":              "拒否",
-	"Deny":                "拒否",
-	"Destination: ":       "引き継ぎ先: ",
+	"Default permissions":   "デフォルトの権限",
+	"Defaults saved.":       "デフォルトを保存しました。",
+	"Delete":                "削除",
+	"Delete session?":       "セッションを削除しますか？",
+	"Delete…":               "削除…",
+	"Denied":                "拒否",
+	"Deny":                  "拒否",
+	"Desktop notifications": "デスクトップ通知",
+	"Destination: ":         "引き継ぎ先: ",
 	"Digest: %s\nFull prompt  ·  %d protobuf bytes": "ダイジェスト: %s\nプロンプト全文  ·  protobuf で %d バイト",
 	"Directory":                             "ディレクトリ",
 	"Disable":                               "無効にする",
@@ -483,12 +484,12 @@ var japaneseUI = map[string]string{
 	"No unread sessions in this view.":     "この表示に未読セッションはありません。",
 	"No visible quotas":                    "表示する利用枠はありません",
 	"Not found":                            "見つかりません",
-
-	"Notify me about approvals, replies, errors and drafts": "承認待ち、返信、エラー、新規下書きを通知",
-
-	"Off":          "オフ",
-	"Off · Allow…": "オフ · 許可…",
-	"On":           "オン",
+	"Notify about new drafts":              "新しい下書きを通知",
+	"Notify when approval is required":     "承認が必要なときに通知",
+	"Notify when tasks complete or fail":   "タスクの完了または失敗を通知",
+	"Off":                                  "オフ",
+	"Off · Allow…":                         "オフ · 許可…",
+	"On":                                   "オン",
 
 	"One rule per line. Start with shell, mcp or tool and a space. A regex must match the entire operation. Project rules extend the global list.": "1行に1つ、shell・mcp・tool のいずれかと半角スペースで始めてください。正規表現は操作全体に一致させます。プロジェクトのルールは共通ルールに追加されます。",
 
