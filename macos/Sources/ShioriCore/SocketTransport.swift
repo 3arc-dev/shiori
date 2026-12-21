@@ -74,9 +74,10 @@ public actor SocketTransport: RPCTransport {
         pending.removeValue(forKey: id)?.resume(throwing: CancellationError())
     }
 
+    private struct FrameHeader: Decodable { let id: Int64 }
+
     private func handleFrame(_ frame: Data) {
-        guard let object = try? JSONSerialization.jsonObject(with: frame) as? [String: Any],
-              let id = object["id"] as? Int64 else {
+        guard let id = try? JSONDecoder().decode(FrameHeader.self, from: frame).id else {
             finish(APIError.invalidResponse(UIString.invalidResponse.text(UILanguage.stored()))); return
         }
         pending.removeValue(forKey: id)?.resume(returning: frame)

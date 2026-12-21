@@ -975,6 +975,33 @@ final class SharedTransportTests: XCTestCase {
         XCTAssertEqual(detail.truncated, true)
     }
 
+    func testSocketRoutesByTopLevelIDAndPreservesFrame() async throws {
+        for json in [
+            #"{"result":{"events":[{"id":7}]},"id":42}"#,
+            #"{"id":42,"error":{"message":"failed"}}"#,
+            #"{"result":{"id":42}}"#
+        ] {
+            var sockets: [Int32] = [-1, -1]
+            guard socketpair(AF_UNIX, SOCK_STREAM, 0, &sockets) == 0 else { return XCTFail("socketpair failed") }
+            let transport = SocketTransport(socketFD: sockets[0])
+            let peer = sockets[1]
+            defer { Darwin.close(peer) }
+            let body = Data(json.utf8)
+            var length = UInt32(body.count).bigEndian
+            let frame = withUnsafeBytes(of: &length) { Data($0) } + body
+            XCTAssertEqual(frame.withUnsafeBytes { Darwin.write(peer, $0.baseAddress, $0.count) }, frame.count)
+            Darwin.shutdown(peer, SHUT_WR)
+            do {
+                let response = try await transport.send(requestBody: Data(#"{"id":42}"#.utf8))
+                XCTAssertEqual(response, body)
+                XCTAssertFalse(json == #"{"result":{"id":42}}"#)
+            } catch APIError.invalidResponse {
+                XCTAssertEqual(json, #"{"result":{"id":42}}"#)
+            }
+            await transport.close()
+        }
+    }
+
     func testEOFCompletesPendingRequest() async throws {
         var sockets: [Int32] = [0, 0]
         XCTAssertEqual(socketpair(AF_UNIX, SOCK_STREAM, 0, &sockets), 0)
