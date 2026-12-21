@@ -19,6 +19,7 @@ type turnView struct {
 }
 
 type conversation struct {
+	diagrams                                       diagramRenderer
 	chatPane, feed, past, turns, tail, jumpButtons *gtk.Box
 	chatScroll                                     *gtk.ScrolledWindow
 	visible                                        []turnView
@@ -36,6 +37,8 @@ func (w *window) buildConversation() {
 	w.feed = column(16, w.past, w.turns, w.tail)
 	margin(&w.feed.Widget, 14, 26)
 	w.chatScroll = scroller(w.feed)
+	w.chatScroll.VAdjustment().ConnectChanged(w.scheduleDiagram)
+	w.chatScroll.VAdjustment().ConnectValueChanged(w.scheduleDiagram)
 	overlay := gtk.NewOverlay()
 	overlay.SetChild(w.chatScroll)
 	w.jumpButtons = row(3, icon("go-up", tr("Previous prompt  ·  Alt+Up"), func() { w.jump(-1) }), icon("go-down", tr("Next prompt  ·  Alt+Down"), func() { w.jump(1) }))
@@ -157,7 +160,7 @@ func (w *window) renderConversation() {
 		w.feed.SetVAlign(gtk.AlignStart)
 	}
 	if e != nil && e.sending != nil {
-		w.tail.Append(w.question(tr("Sending…"), e.sending.draft.Prompt, e.sending.draft.Attachments, ""))
+		w.tail.Append(w.question(tr("Sending…"), e.sending.draft.Prompt, e.sending.draft.Attachments, "", nil))
 		bottom = true
 	}
 	if s != nil {
@@ -297,9 +300,25 @@ func (w *window) follow(id string) {
 	}
 }
 
-func (w *window) message(text string) *gtk.Label {
+func (w *window) message(text string, remaining *int) gtk.Widgetter {
+	parts := messageParts(text, remaining)
+	if len(parts) == 1 && parts[0].diagram == "" {
+		return w.messageLabel(parts[0].markup)
+	}
+	b := column(8)
+	for _, part := range parts {
+		if part.diagram != "" {
+			b.Append(w.diagram(part.diagram))
+		} else {
+			b.Append(w.messageLabel(part.markup))
+		}
+	}
+	return b
+}
+
+func (w *window) messageLabel(markup string) *gtk.Label {
 	l := paragraph("", "message")
-	l.SetMarkup(messageMarkup(text))
+	l.SetMarkup(markup)
 	l.ConnectActivateLink(func(uri string) bool {
 		if target, ok := strings.CutPrefix(uri, "shiori-preview:"); ok {
 			w.showPreview(target)
@@ -325,7 +344,7 @@ func subsessionResult(text string) bool {
 	return strings.HasPrefix(text, "Shiori subsession result.") || strings.HasPrefix(text, "Shiori subagent result.")
 }
 
-func (w *window) question(author, text string, files []domain.Attachment, when string) *gtk.Box {
+func (w *window) question(author, text string, files []domain.Attachment, when string, remaining *int) *gtk.Box {
 	if subsessionResult(text) {
 		author = tr("Subsession result")
 	}
@@ -335,10 +354,10 @@ func (w *window) question(author, text string, files []domain.Attachment, when s
 	if text != "" {
 		if subsessionResult(text) {
 			exp := gtk.NewExpander(tr("View result"))
-			exp.SetChild(w.message(text))
+			exp.SetChild(w.message(text, remaining))
 			b.Append(exp)
 		} else {
-			b.Append(w.message(text))
+			b.Append(w.message(text, remaining))
 		}
 	}
 	if len(files) > 0 {
@@ -361,7 +380,12 @@ func canAnswer(s session, i int) bool {
 
 func (w *window) renderTurn(s session, i int) *gtk.Box {
 	t := s.Turns[i]
-	b := column(10, w.question(tr("You"), t.Prompt, t.Attachments, t.SentAt))
+	// Streaming replaces the entire turn on every change.
+	remaining := 4
+	if t.Status == "running" {
+		remaining = 0
+	}
+	b := column(10, w.question(tr("You"), t.Prompt, t.Attachments, t.SentAt, &remaining))
 	response := domain.TurnText(t)
 	id := t.ID
 	header := row(6, label(providerName(s.Provider), "strong", "accent"), line(usageText(t), "muted", "small"))
@@ -383,7 +407,7 @@ func (w *window) renderTurn(s session, i int) *gtk.Box {
 	var chunk strings.Builder
 	flush := func() {
 		if strings.TrimSpace(chunk.String()) != "" {
-			b.Append(w.message(chunk.String()))
+			b.Append(w.message(chunk.String(), &remaining))
 		}
 		chunk.Reset()
 	}
@@ -398,7 +422,7 @@ func (w *window) renderTurn(s session, i int) *gtk.Box {
 				if json.Unmarshal([]byte(str(event, "attachments")), &files) != nil || !domain.ValidAttachments(files) {
 					files = nil
 				}
-				b.Append(w.question(tr("Added to run"), str(event, "prompt", "line"), files, str(event, "sentAt")))
+				b.Append(w.question(tr("Added to run"), str(event, "prompt", "line"), files, str(event, "sentAt"), &remaining))
 			}
 		}
 	}

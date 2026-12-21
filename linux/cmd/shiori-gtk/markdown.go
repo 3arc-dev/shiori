@@ -18,7 +18,15 @@ var messageSessionPath = regexp.MustCompile(`^/[A-Za-z0-9][\w-]{0,127}$`)
 var messageLegacyRef = regexp.MustCompile(`^#[0-9]*[a-fA-F][0-9a-fA-F]*$`)
 var messageRefPrefix = regexp.MustCompile(`[\w#/\\]`)
 
-func messageMarkup(text string) string {
+const maxDiagramBytes = 32 << 10
+
+type messagePart struct {
+	markup, diagram string
+}
+
+// Keep the ordinary escaped code block until a matching closing fence is seen.
+// One turn shares its diagram budget across the prompt, steering and replies.
+func messageParts(text string, remaining *int) []messagePart {
 	text = strings.Map(func(r rune) rune {
 		if r == '\uFFFE' || r == '\uFFFF' || (unicode.IsControl(r) && r != '\n' && r != '\t' && r != '\r') {
 			return unicode.ReplacementChar
@@ -26,13 +34,30 @@ func messageMarkup(text string) string {
 		return r
 	}, strings.ReplaceAll(text, "\r\n", "\n"))
 
+	var parts []messagePart
 	var out strings.Builder
 	var fence string
+	var offset, diagramStart, markupStart int
 	first := true
 	for line := range strings.SplitSeq(text, "\n") {
+		lineStart := offset
+		offset += len(line) + 1
 		body := strings.TrimLeft(line, " \t")
 		if fence != "" {
 			if strings.HasPrefix(body, fence) && strings.TrimLeft(strings.TrimRight(body, " \t"), fence[:1]) == "" {
+				if diagramStart != 0 {
+					source := strings.TrimSuffix(text[diagramStart:lineStart], "\n")
+					if len(source) <= maxDiagramBytes && strings.TrimSpace(source) != "" {
+						if markupStart > 0 {
+							parts = append(parts, messagePart{markup: out.String()[:markupStart]})
+						}
+						parts = append(parts, messagePart{diagram: strings.Clone(source)})
+						*remaining--
+						out.Reset()
+						first = true
+					}
+					diagramStart = 0
+				}
 				fence = ""
 				continue
 			}
@@ -40,6 +65,9 @@ func messageMarkup(text string) string {
 			suffix := strings.TrimLeft(body, body[:1])
 			if body[0] == '~' || !strings.Contains(suffix, "`") {
 				fence = body[:len(body)-len(suffix)]
+				if remaining != nil && *remaining > 0 && strings.EqualFold(strings.TrimSpace(suffix), "mermaid") {
+					diagramStart, markupStart = offset, out.Len()
+				}
 				continue
 			}
 		}
@@ -66,7 +94,10 @@ func messageMarkup(text string) string {
 		}
 		out.WriteString(messageInline(body))
 	}
-	return out.String()
+	if out.Len() != 0 || len(parts) == 0 {
+		parts = append(parts, messagePart{markup: out.String()})
+	}
+	return parts
 }
 
 func messageInline(line string) string {

@@ -315,7 +315,7 @@ func (w *window) queue(s session) {
 		if title == "" {
 			title = tr("Attachment")
 		}
-		info := w.question(tr("Queued"), m.Prompt, m.Attachments, m.CreatedAt)
+		info := w.question(tr("Queued"), m.Prompt, m.Attachments, m.CreatedAt, nil)
 		item := w.expander("queue/"+m.ID, title, info)
 		item.SetHExpand(true)
 		section.Append(item)

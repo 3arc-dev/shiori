@@ -17,7 +17,13 @@ make -C linux
 ./linux/build/bin/shiori-gtk
 ```
 
-The first build compiles the GTK bindings and can take several minutes. The app looks for `shiori` beside `shiori-gtk` first, then on `PATH`. Keep both binaries together with `share/shiori/Base16`. Install Ruby for the bundled quota reader. Install and sign in to the [agent CLIs](../docs/configuration.md#providers) you want to use. Check **Settings → Provider CLIs** if an agent is missing from your desktop session's environment.
+The first build compiles the GTK bindings and can take several minutes. The app looks for `shiori` beside `shiori-gtk` first, then on `PATH`. Keep both binaries together with `share/shiori`. Install Ruby for the bundled quota reader. Install and sign in to the [agent CLIs](../docs/configuration.md#providers) you want to use. Check **Settings → Provider CLIs** if an agent is missing from your desktop session's environment.
+
+To render Mermaid diagrams, optionally install Python GObject bindings and WebKitGTK 6. The app ships the same Mermaid library as the Mac app and renders locally in a separate process. If the dependencies or the WebKit sandbox are unavailable, you can still read and copy the source.
+
+```sh
+sudo apt-get install python3-gi gir1.2-webkit-6.0
+```
 
 To try opening a CLI draft without running an agent, quit the first window or use the same desktop session and state directory:
 
@@ -35,7 +41,7 @@ make -C linux install
 xdg-mime default dev._3arc.shiori.desktop x-scheme-handler/shiori
 ```
 
-The default prefix is `~/.local`. Installation writes **both** executables, the theme catalog and its license, the existing Shiori icon and a desktop entry. Choose another prefix with `PREFIX=/path/to/prefix` or stage a package using `DESTDIR=/tmp/package PREFIX=/usr`. The optional `xdg-mime` command selects Shiori for `shiori://session/<id>` and `shiori://thread/<id>` links. The desktop file uses the D-Bus spelling `dev._3arc.shiori` because a component cannot start with a digit.
+The default prefix is `~/.local`. Installation writes **both** executables, the theme catalog, the Mermaid library and rendering helper, their licenses, the Shiori icon and a desktop entry. Choose another prefix with `PREFIX=/path/to/prefix` or stage a package using `DESTDIR=/tmp/package PREFIX=/usr`. The optional `xdg-mime` command selects Shiori for `shiori://session/<id>` and `shiori://thread/<id>` links. The desktop file uses the D-Bus spelling `dev._3arc.shiori` because a component cannot start with a digit.
 
 ## Work in a session
 
@@ -44,7 +50,8 @@ The default prefix is `~/.local`. Installation writes **both** executables, the 
 - Edit while the agent works. **Queue** adds a follow-up. Queued messages support editing, removal and, when the provider permits it, steering. **Stop** targets the current run. Review pending approvals and expand the activity row for tool output. If a request offers **Review exact commands**, adding selected commands to the global allowlist affects future requests. Answer the current request separately.
 - Use a reply's menu to fork a completed answer or rewind to a prompt. A rewind stays reversible until you send a replacement. Use the session menu for handoff, rename, pin, archive, restore or delete. For a handoff, select the receiving model and between 1 and 50 recent turns. Leave the memo option unchecked for a quick handoff. Check the instruction before selecting **Hand off and send**. Forked sessions and subsessions appear under their parent when both are in the same section.
 - For a [handoff to a different computer](../docs/cli.md#continue-on-another-computer), use **Settings → Computers**. Preview the text and target, create a draft, then decide whether to send. Use **Saved handoffs** to check an interrupted request.
-- Follow `#:id` references and project file links in replies. File previews use the core's registered-directory checks. Fenced diagrams display as source.
+- Follow `#:id` references and project file links in replies. File previews use the core's registered-directory checks.
+- When a turn finishes, up to four fenced `mermaid` blocks of at most 32 KiB each render as they come into view. Click a diagram to zoom or copy the image, or select **Mermaid source** to see the text. Other blocks and diagrams that fail to render stay readable as code.
 - Choose **System**, **Japanese** or **English** under **Settings → Display → Language**. Reopen the app to apply a change. System uses the first Japanese or English locale in the desktop language list and defaults to English. Install a Japanese font such as `fonts-noto-cjk` if characters appear as boxes. Provider messages, commands and session names retain their original text.
 - **Settings → Display → Font size** changes the conversation and editor text immediately (11–20 pt, default 13 pt). Session titles, timestamps and code previews scale with it. Toolbar controls keep their size.
 - **Settings → Display → Desktop notifications** lets you choose approvals, task completion or failure, and new drafts separately. Each starts with your previous notification preference. Muting desktop notifications leaves unread markers, draft banners and iPhone delivery unchanged.
