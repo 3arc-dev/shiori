@@ -20,6 +20,13 @@ Build the iPhone app, desktop app and daemon from the same revision. The Connect
 
 One build supports both networks. The pairing code supplies the receiver’s IP address and CA public-key pin. Keep existing pairings when updating from a compatible version with the same Keychain access. If the address or CA changes, pair again and revoke the old entry. No rebuild is needed. See [iOS distribution and ATS](ios-distribution.md) for the security model and App Review notes.
 
+If your custom build used an ATS exception for a MagicDNS hostname with a
+private CA, the distributed build's IP exceptions do not cover that hostname.
+If you paired by name, issue a new offer with the receiver's literal IP
+address, pair again and revoke the obsolete device grant. `remote.dnsName`
+adds a certificate subject alternative name (SAN) only. The bind address
+determines the pairing origin.
+
 ## LAN setup
 
 Automatic setup uses Tailscale. To use Wi-Fi or Ethernet instead, find the
@@ -51,10 +58,14 @@ firewall and Wi-Fi client isolation. The app only contacts the address in
 the code. It does not try another interface. After a DHCP address change,
 update the bind, restart and pair again.
 
-This replaces the Tailscale listener, including for desktop peers. To switch
-back, remove `allowLAN`, restore the previous Tailscale bind and restart.
-If there was no previous bind, remove `bind`, set `enabled` to false,
-restart and use `shiori remote enable-and-pair` with Tailscale connected.
+Switching to LAN disconnects desktop peers using the Tailscale listener.
+Desktop clients may not support the LAN address.
+
+To return to Tailscale, remove `remote.allowLAN` in both cases below.
+
+- If you had a Tailscale bind, restore it and restart the daemon.
+- Otherwise, remove `remote.bind`, set `remote.enabled` to false, restart the
+  daemon and run `shiori remote enable-and-pair` with Tailscale connected.
 
 ## Pair and try a session
 

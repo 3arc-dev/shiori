@@ -28,8 +28,13 @@ and a working review setup at submission. Approval is not guaranteed.
 No storage or protocol change. Keep existing credentials with the same
 signing team and Keychain access group, endpoint and CA. For a changed address or
 CA, issue a new offer, pair again and revoke the obsolete device.
-Use IP offers. DNS would require matching SANs and public trust or its own
-exception. Bonjour alone supplies neither trust nor VPN discovery.
+
+If your custom build used an ATS exception for a MagicDNS hostname with a
+private CA, the distributed build's IP exceptions do not cover that hostname.
+If you paired by name, issue a new offer with the receiver's literal IP
+address, pair again and revoke the obsolete device grant. `remote.dnsName`
+adds a certificate subject alternative name (SAN) only. The bind address
+determines the pairing origin.
 
 ## LAN opt-in
 
@@ -38,7 +43,8 @@ and an explicit `remote.bind` on an active local interface in
 `10.0.0.0/8`, `172.16.0.0/12` or `192.168.0.0/16`. This prevents an old
 invalid bind from silently starting a listener after an upgrade. Do not
 extend IPv6 beyond Tailscale or support link-local addresses. Reject
-wildcards and unassigned IPs. Leave webhook and desktop client policies alone.
+wildcards and unassigned IPs. Webhook and desktop client policies are unchanged.
+The iPhone LAN option does not guarantee LAN support in desktop clients.
 
 One listener, one IP SAN and one QR/URI origin. No probing, secondary
 candidate or automatic fallback. Switching addresses replaces the listener
