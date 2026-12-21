@@ -1,6 +1,6 @@
 # iPhone setup
 
-The iPhone app connects to the Shiori daemon on a Mac or Linux computer on the same Tailnet. On the receiving computer, [connect the desktop app to the daemon](configuration.md#desktop-connection). See also the [Linux user service instructions](../linux/README.md#core-and-local-data).
+The iPhone app connects to the Shiori daemon on a Mac or Linux computer over Tailscale (default) or an explicitly configured private IPv4 network. On the receiving computer, [connect the desktop app to the daemon](configuration.md#desktop-connection). See also the [Linux user service instructions](../linux/README.md#core-and-local-data).
 
 To build and sign the iPhone app, you need a Mac with Xcode, XcodeGen and an Apple development signing identity, plus an iPhone running iOS 17 or later. You can use a different computer to run the daemon.
 
@@ -8,7 +8,7 @@ Build the iPhone app, desktop app and daemon from the same revision. The Connect
 
 ## Build and install
 
-1. Join the receiving computer and iPhone to the same Tailnet.
+1. Join both devices to the same Tailnet or follow [LAN setup](#lan-setup) below.
 2. On the build Mac, generate the Xcode project in the repository root.
 
    ```sh
@@ -18,7 +18,43 @@ Build the iPhone app, desktop app and daemon from the same revision. The Connect
 
 3. Select the `ShioriIOS` target, set your development team under Signing & Capabilities, then build and run on the connected iPhone.
 
-One build works across Tailnets. The pairing code supplies the receiver’s Tailscale IP address and CA public-key pin. Keep existing pairings when updating from a compatible version with the same Keychain access. If the address or CA changes, pair again and revoke the old entry. No rebuild is needed. Direct LAN connections remain unsupported. See [iOS distribution and ATS](ios-distribution.md) for the security model and App Review notes.
+One build supports both networks. The pairing code supplies the receiver’s IP address and CA public-key pin. Keep existing pairings when updating from a compatible version with the same Keychain access. If the address or CA changes, pair again and revoke the old entry. No rebuild is needed. See [iOS distribution and ATS](ios-distribution.md) for the security model and App Review notes.
+
+## LAN setup
+
+Automatic setup uses Tailscale. To use Wi-Fi or Ethernet instead, find the
+receiver's active private IPv4 address in Network settings. Finish active
+runs, then merge these fields into `local/config.json` under the
+[receiver’s state directory](privacy.md#local-state). Replace the placeholder
+with that address. Keep unrelated settings.
+
+```json
+{
+  "remote": {
+    "enabled": true,
+    "allowLAN": true,
+    "bind": "<RECEIVER_LAN_IPV4>:4318"
+  }
+}
+```
+
+Run `shiori daemon restart` for the installed service. Allow inbound TCP on
+the chosen port only from the intended network. Never forward it from the
+internet. Review `shiori remote devices` before switching networks because
+existing grants still apply. Only RFC 1918 IPv4 addresses assigned to the
+receiver are eligible for LAN use.
+
+Connect the iPhone to the same network and pair below. Allow **Local Network**
+access when prompted. If denied, enable Shiori in **Settings → Privacy &
+Security → Local Network**, then retry. If pairing fails, check the IP,
+firewall and Wi-Fi client isolation. The app only contacts the address in
+the code. It does not try another interface. After a DHCP address change,
+update the bind, restart and pair again.
+
+This replaces the Tailscale listener, including for desktop peers. To switch
+back, remove `allowLAN`, restore the previous Tailscale bind and restart.
+If there was no previous bind, remove `bind`, set `enabled` to false,
+restart and use `shiori remote enable-and-pair` with Tailscale connected.
 
 ## Pair and try a session
 
@@ -34,7 +70,7 @@ shiori remote devices
 shiori remote revoke "$DEVICE_ID"
 ```
 
-Remote runs use registered projects and the permission policies configured on the receiving computer. The [execution allowlist](cli.md#remote-targets) and permission inheritance are independent. To send with the provider's inherited permissions, enable both for the project. Keep the daemon and remote access on a trusted Tailnet.
+Remote runs use registered projects and the permission policies configured on the receiving computer. The [execution allowlist](cli.md#remote-targets) and permission inheritance are independent. To send with the provider's inherited permissions, enable both for the project. Only approve devices you recognize, even on your own network.
 
 ## Read earlier replies
 

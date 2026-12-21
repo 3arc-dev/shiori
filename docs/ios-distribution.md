@@ -1,9 +1,9 @@
-# Distributing one iPhone build across Tailnets
+# Distributing one iPhone build for Tailscale and LAN
 
 ## Decision
 
-Use iOS 17+ ATS exception keys for the gateway's two literal address ranges,
-`100.64.0.0/10` and `fd7a:115c:a1e0::/48`, with
+Use iOS 17+ ATS exception keys for the gateway's literal address ranges,
+`100.64.0.0/10`, `fd7a:115c:a1e0::/48` and the three RFC 1918 ranges below, with
 `NSExceptionAllowsInsecureHTTPLoads`. Keep the destination in the pairing
 offer. Never enable arbitrary loads or a shared ts.net exception.
 
@@ -16,7 +16,7 @@ as allowing relaxed HTTPS trust evaluation and HTTP.
 
 ## App Review rationale and boundaries
 
-Users operate their own TLS 1.3 gateways on dynamic VPN addresses with
+Users operate their own TLS 1.3 gateways on dynamic VPN or private LAN addresses with
 private CAs. The exception permits manual trust. It affects all URL loading
 in those ranges, including unrelated CGNAT hosts, so audit new networking
 code for plaintext. The app requires HTTPS, checks the exact host and port,
@@ -31,14 +31,28 @@ CA, issue a new offer, pair again and revoke the obsolete device.
 Use IP offers. DNS would require matching SANs and public trust or its own
 exception. Bonjour alone supplies neither trust nor VPN discovery.
 
-## LAN
+## LAN opt-in
 
-Keep the receiver bound to a specific local Tailscale address. LAN would
-require explicit opt-in to a specific interface/address, matching SANs,
-client origin and ATS changes, local network permission on device and
-Bonjour service declarations if browsing. Retain pinning, short-lived
-pairing, manual approval, least privilege and project restrictions.
-Never bind a wildcard. Keep the existing local network purpose string.
+Keep automatic setup Tailscale-only. For LAN require both `remote.allowLAN`
+and an explicit `remote.bind` on an active local interface in
+`10.0.0.0/8`, `172.16.0.0/12` or `192.168.0.0/16`. This prevents an old
+invalid bind from silently starting a listener after an upgrade. Do not
+extend IPv6 beyond Tailscale or support link-local addresses. Reject
+wildcards and unassigned IPs. Leave webhook and desktop client policies alone.
+
+One listener, one IP SAN and one QR/URI origin. No probing, secondary
+candidate or automatic fallback. Switching addresses replaces the listener
+on restart. Existing clients cannot reach the old endpoint until restored.
+The device registry and scopes survive, so review and revoke old grants.
+A reused LAN IP cannot authenticate without the pinned CA.
+
+Treat LAN peers as untrusted. Private addresses may also be routed over
+VPNs. Restrict ingress with a firewall and avoid port forwarding. The
+exception also covers unrelated private hosts. For App Review, explain
+that the user explicitly chooses their own private HTTPS receiver and
+the app never scans the subnet. Direct outbound TCP requires
+[local network access](https://developer.apple.com/documentation/technotes/tn3179-understanding-local-network-privacy).
+Provide a purpose string. No Bonjour browsing or multicast is involved.
 
 ## Verification plan
 
@@ -54,8 +68,14 @@ host's Tailscale IPv4 address. Both runs used the same endpoint and CA.
 
 | ATS configuration | Result |
 | --- | --- |
-| Both CIDRs above | Pairing, read-only approval, authenticated `threads.list` and unregister succeeded. A separate health request with a wrong pin was cancelled. |
+| Tailscale CIDRs only | Pairing, read-only approval, authenticated `threads.list` and unregister succeeded. A separate health request with a wrong pin was cancelled. |
 | Only `NSAllowsLocalNetworking = YES` | Pairing failed during TLS with `ATS failed system trust`. |
+
+With the expanded five-CIDR configuration, the same simulator test passed
+against both an assigned RFC 1918 LAN address and a Tailscale IPv4
+address on the simulator host. Each used a fresh runtime offer, read-only
+approval, authenticated `threads.list`, a rejected wrong pin and unregister.
+The LAN run set `allowLAN` to true. The Tailscale run set it to false.
 
 The app bundle test checks the exact exception set. The live comparison
 tested the transport directly, without camera or UI interaction. It does

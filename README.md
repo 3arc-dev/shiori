@@ -77,7 +77,7 @@ Shiori uses a matching Codex checkpoint when available. Otherwise it starts a fr
 | --- | --- | --- |
 | macOS app | Available | SwiftUI app. This is the primary desktop UI. Build it from source; there is no notarized download. |
 | CLI | Available | Go binary under `cmd/shiori`. Shares the desktop app's state directory on macOS and Linux. |
-| iPhone app | Source build | SwiftUI app under `ios/`. Connects to a Mac or Linux computer running the Shiori daemon on the same Tailnet. |
+| iPhone app | Source build | SwiftUI app under `ios/`. Connects to a Mac or Linux computer running the Shiori daemon over Tailscale or an [opt-in LAN connection](docs/iphone.md#lan-setup). |
 | Linux desktop app | Source build | [GTK4 app](linux/README.md) with the same local Go core and optional user daemon. |
 
 The Mac and iPhone apps preview fenced `mermaid` diagrams locally. The [Linux app](linux/README.md#build-and-run) can also render them with WebKitGTK 6 and Python GObject bindings. On either desktop, click a diagram to enlarge it. On iPhone, tap to zoom and scroll. Expand **Mermaid source** to read or copy the code. If rendering fails, the code stays visible.
