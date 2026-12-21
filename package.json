@@ -13,7 +13,7 @@
   },
   "scripts": {
     "start": "node bin/shiori serve",
-    "build:macos": "ruby macos/build_app.rb",
+    "build:macos": "macos/build_app.sh",
     "test:macos": "swift test --disable-sandbox --package-path macos",
     "test": "NODE_OPTIONS=\"--require=\\\"$(pwd)/test/process-start-stub.cjs\\\"\" node --test test/*.test.ts",
     "typecheck": "tsc --noEmit"

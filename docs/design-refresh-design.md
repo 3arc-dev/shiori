@@ -159,7 +159,7 @@ Use the same synthetic project for before/after screenshots. Start with a pinned
 | 7. Align quota feedback | 4, 5 | Use one urgency scale and expose refresh and failure details. | Exercise 35, 15, 10.01, 10, 0.01 and 0%, stale zero, hidden display and failed refresh. Check overview and composer against the same model and verify queue retention. |
 | 8. Show what was saved | Independent, scheduled last | Standardize local feedback for independent settings sections. | Edit two sections, save only one, close and reopen. Simulate a failed save, cancel a palette preview and check that consent still appears when required. |
 
-Run `swift test --disable-sandbox --package-path macos` and `mise exec -- ruby macos/build_app.rb` for each Mac implementation PR. Extend [existing tests](../macos/Tests/ShioriTests/ShioriTests.swift) where behavior changes. The current blue and orange pixel tests instantiate separate badge types. Verify the localized components used by the sidebar before relying on those tests. If shared presentation changes, also run `ShioriIOSTests` and compare the same two permission states in the simulator.
+Run `swift test --disable-sandbox --package-path macos` and `mise exec -- macos/build_app.sh` for each Mac implementation PR. Extend [existing tests](../macos/Tests/ShioriTests/ShioriTests.swift) where behavior changes. The current blue and orange pixel tests instantiate separate badge types. Verify the localized components used by the sidebar before relying on those tests. If shared presentation changes, also run `ShioriIOSTests` and compare the same two permission states in the simulator.
 
 ## Out of scope and open decisions
 

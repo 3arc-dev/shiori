@@ -275,7 +275,7 @@ Never rely only on method names or the input checks done at creation; always rev
 
 ### 6.1 The SwiftPM sharing boundary and Swift 6 concurrency
 
-Extend the current [macos/Package.swift](../macos/Package.swift) to multiple platforms, keeping `ruby macos/build_app.rb` and `npm run test:macos` working.
+Extend the current [macos/Package.swift](../macos/Package.swift) to multiple platforms, keeping `macos/build_app.sh` and `npm run test:macos` working.
 
 ```text
 macos/Package.swift (platforms: [.macOS(.v14), .iOS(.v17)])
@@ -345,7 +345,7 @@ Not a shrunken copy of the macOS screens: focused on one-handed review, approval
 | **Phase 0: on-device pre-verification** | Launch from a real `gui/<uid>` LaunchAgent, Keychain/TCC while the screen is locked, provider execution, and direct TLS 1.3 over the Tailscale IP with iOS `URLSession` pinning | The "Mac startup and reaping" basics in §8 are confirmed, along with the TLS pin path |
 | **Phase 1: resident Go core daemon** | `shiori daemon` (`install/uninstall/restart/status`), `local/run/ui.sock`, `executionOwner` / `canStop` / `canAnswerPermission`, `generation` fired from committed changes, separated concurrency slots, `saveDraft` with `expectedDraftGeneration`, `stop` matching the `turnId`, explicit daemon connection in the macOS app plus compatibility diagnostics | `go test ./...` passes. Daemon-owned turns keep running after the macOS app quits, and reaping and lock release after clean and forced exits behave per spec |
 | **Phase 2: remote HTTPS gateway + auth + light details** | Local CA/leaf TLS 1.3 direct termination (Tailscale-IP-restricted), `/pair` · `/rpc` · `/health`, atomic pairing, token-hash storage, instant revocation, audit log, remote allowlist, real-path and permission-mode revalidation at execution commit, the light mobile detail format, `internal/notify` (pre-contract external push, idempotency key) | Unit and integration tests cover authentication rejection, forbidden-method rejection, unregistered-path rejection, `inherit` and dangerous-mode rejection, concurrent edit / stop races, instant cut-off on revocation, and truncation of huge threads |
-| **Phase 3: Swift sharing layer split** | Publish the `ShioriShared` library product, extract `RPCTransport`, split out `SocketTransport`, fixed generations in `saveDraft`, keep the existing macOS build and tests compatible | `npm run test:macos`, `ruby macos/build_app.rb`, and an iOS-simulator build of `ShioriShared` all pass |
+| **Phase 3: Swift sharing layer split** | Publish the `ShioriShared` library product, extract `RPCTransport`, split out `SocketTransport`, fixed generations in `saveDraft`, keep the existing macOS build and tests compatible | `npm run test:macos`, `macos/build_app.sh`, and an iOS-simulator build of `ShioriShared` all pass |
 | **Phase 4: iOS app MVP (pre-contract, Personal Team)** | The `ios/` project, `HTTPTransport` (CA pinning, redirect rejection), QR pairing, Inbox / detail / approve / reply / new / stop, external push + `shiori://thread/<id>` navigation | On a real iPhone over Tailscale: viewing, approving, replying, starting a new run, stopping, and conflict recovery all work |
 | **Phase 5: direct APNs and distribution (post-contract, Apple Developer)** | Go core `internal/apns` (HTTP/2 + RFC 7518 ES256 JWT + registration-generation-aware `410` handling), `devices.registerPushToken`, development signing and TestFlight distribution | Approval-waiting and completion notifications reach a locked iPhone with no relay server, and tapping opens the thread |
 

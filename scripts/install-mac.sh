@@ -28,7 +28,7 @@ while IFS= read -r pid; do
   done
 done <<< "$pids"
 
-mise exec -- ruby macos/build_app.rb
+mise exec -- macos/build_app.sh
 
 # Stage the new copy before stopping the daemon. Restore the prior copy if the move fails.
 stage=$(mktemp -d "$install_dir/.shiori-install.XXXXXX")
