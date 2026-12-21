@@ -7,10 +7,11 @@ import XCTest
 
 final class ShioriTests: XCTestCase {
     func testAutoArchiveSettingsRequireExplicitValidSave() throws {
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        defer { try? FileManager.default.removeItem(at: url) }
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let url = root.appendingPathComponent("local/auto-archive.json")
         XCTAssertEqual(try AutoArchiveSettings.load(from: url), AutoArchiveSettings(keep: 5, hours: 24))
-        XCTAssertFalse(FileManager.default.fileExists(atPath: url.path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: root.path))
         let settings = AutoArchiveSettings(keep: 2, hours: 48)
         try settings.save(to: url)
         XCTAssertThrowsError(try AutoArchiveSettings(keep: 0, hours: 1).save(to: url))

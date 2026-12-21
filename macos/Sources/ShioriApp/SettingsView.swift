@@ -591,6 +591,7 @@ struct AutoArchiveSettings: Codable, Equatable {
 
     func save(to url: URL) throws {
         guard isValid else { throw EncodingError.invalidValue(self, .init(codingPath: [], debugDescription: "Invalid auto-archive settings")) }
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         try JSONEncoder().encode(self).write(to: url, options: .atomic)
     }
 }
