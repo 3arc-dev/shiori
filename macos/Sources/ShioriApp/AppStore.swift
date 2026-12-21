@@ -200,6 +200,12 @@ struct ThreadReadPosition: Equatable {
     }
 }
 
+extension ThreadItem {
+    var hasEarlierTurns: Bool {
+        ThreadReadPosition(self).turnCount > turns.count - (turns.last?.status == "running" ? 1 : 0)
+    }
+}
+
 @MainActor
 @Observable
 final class AppStore {
@@ -213,6 +219,9 @@ final class AppStore {
         }
     }
     private(set) var isSelectingThread = false
+    private static let recentTurnLimit = 6
+    private var expandedHistory: Set<String> = []
+    private(set) var loadingHistory = false
     private var selectionGeneration = 0
     private var selectionSave: Task<Bool, Never>?
     private var sessionVisits = SessionVisitHistory()
@@ -866,11 +875,14 @@ final class AppStore {
             knownDraftUpdatedAt = nextKnown
             knownDraftGenerations = nextGenerations
             hasCompletedInitialRefresh = true
-            let selectedChangedStatus: Bool = {
+            let selectedChanged: Bool = {
                 guard let current = selectedThread,
                       current.id == selectedThreadId,
                       let listed = latest.first(where: { $0.id == current.id }) else { return false }
-                return listed.status != current.status || (listed.status == .waitingPermission && listed.updatedAt != current.updatedAt)
+                return listed.status != current.status || listed.updatedAt != current.updatedAt
+                    || listed.archivedAt != current.archivedAt || listed.title != current.title
+                    || listed.handoffTo != current.handoffTo || listed.subagentTo != current.subagentTo
+                    || (listed.finishedTurnCount != nil && ThreadReadPosition(listed) != ThreadReadPosition(current))
             }()
             // The core also removes pins when another client archives a session.
             if !pinnedThreadIds.isEmpty {
@@ -880,7 +892,7 @@ final class AppStore {
             self.threads = latest
             syncPendingPermissionPopups(from: latest)
 
-            if selectedChangedStatus || selectedDraftChanged, let id = selectedThreadId {
+            if selectedChanged || selectedDraftChanged, let id = selectedThreadId {
                 await refreshSelectedDetail(id: id)
             }
 
@@ -1174,7 +1186,9 @@ final class AppStore {
                 if let preloaded {
                     thread = preloaded
                 } else {
-                    thread = try await api.getThread(id: id)
+                    let count = self.threads.first { $0.id == id }?.finishedTurnCount ?? 0
+                    let recent = count > Self.recentTurnLimit && !self.expandedHistory.contains(id)
+                    thread = try await api.getThread(id: id, turnLimit: recent ? Self.recentTurnLimit : nil)
                 }
                 guard self.selectionGeneration == generation else { return }
                 self.selectedThreadId = thread.id
@@ -2959,6 +2973,29 @@ final class AppStore {
         }
     }
 
+    func loadEarlierTurns() async {
+        guard let api, let current = selectedThread, current.hasEarlierTurns,
+              current.id == selectedThreadId, !loadingHistory else { return }
+        let generation = selectionGeneration
+        loadingHistory = true
+        defer { loadingHistory = false }
+        do {
+            let full = try await api.getThread(id: current.id)
+            guard generation == selectionGeneration, selectedThreadId == current.id,
+                  var latest = selectedThread, latest.id == current.id, latest.hasEarlierTurns,
+                  let first = latest.turns.first,
+                  let boundary = full.turns.firstIndex(where: { $0.id == first.id }) else { return }
+            // Keep live output and draft changes received during the read.
+            latest.turns.insert(contentsOf: full.turns[..<boundary], at: 0)
+            latest.finishedTurnCount = nil
+            expandedHistory.insert(current.id)
+            loadedEditorTurnCount = latest.turns.count
+            selectedThread = latest
+        } catch {
+            if generation == selectionGeneration { alertMessage = error.localizedDescription }
+        }
+    }
+
     private func startDetailPolling(for id: String) {
         detailPollingTask?.cancel()
         guard api != nil else { return }
@@ -2968,6 +3005,7 @@ final class AppStore {
                 let isActive = self.selectedThread?.status.isActive == true
                 try? await Task.sleep(for: .seconds(isActive ? 1 : 2))
                 if Task.isCancelled || self.selectedThreadId != id { break }
+                guard self.selectedThread?.status.isActive == true || self.connectionNotice != nil else { continue }
                 await self.refreshSelectedDetail(id: id)
             }
         }
@@ -2980,8 +3018,10 @@ final class AppStore {
         isRefreshingDetail = true
         defer { isRefreshingDetail = false }
         do {
-            let updated = try await api.getThread(id: id)
+            let recent = selectedThread?.hasEarlierTurns == true
+            let updated = try await api.getThread(id: id, turnLimit: recent ? Self.recentTurnLimit : nil)
             guard !Task.isCancelled, selectedThreadId == id, selectionGeneration == generation else { return }
+            if recent && selectedThread?.hasEarlierTurns != true { return }
             if updated.status == .waitingPermission,
                threads.first(where: { $0.id == id })?.updatedAt != revision { return }
             detailError = nil
