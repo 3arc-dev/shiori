@@ -57,10 +57,11 @@ func DiagnoseHistory(root string) (HistoryReport, error) {
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return report, fmt.Errorf("Cannot read history writer stop: %w", err)
 	}
-	tx := &Tx{store: store, history: map[string]historyThread{}}
+	tx := &Tx{store: store, history: map[string]historyThread{}, exclusive: true}
 	if err := tx.loadHistory(); err != nil {
 		return report, err
 	}
+	tx.exclusive = false
 	historyRoot := filepath.Join(root, "history")
 	entries, err := os.ReadDir(historyRoot)
 	if err != nil {
@@ -89,7 +90,7 @@ func DiagnoseHistory(root string) (HistoryReport, error) {
 					reason += "; possible duplicate machine identity"
 				}
 				report.Findings = append(report.Findings, HistoryFinding{id, seq, name, reason, historyRecovery})
-			} else if strings.HasPrefix(name, ".shiori-tmp-") || !seqPattern.MatchString(name) {
+			} else if _, ok := parseCanonicalSeq(name); strings.HasPrefix(name, ".shiori-tmp-") || !ok {
 				report.Findings = append(report.Findings, HistoryFinding{id, 0, name, "Temporary or stray file", historyRecovery})
 			}
 		}
@@ -104,7 +105,7 @@ func DiagnoseHistory(root string) (HistoryReport, error) {
 		}
 		report.Findings = append(report.Findings, HistoryFinding{d.MachineID, d.Seq, "", reason, historyRecovery})
 	}
-	projects, err := tx.Projects()
+	projects, err := store.readProjectsUnlocked()
 	if err != nil {
 		return report, err
 	}

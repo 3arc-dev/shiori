@@ -141,6 +141,8 @@ func (s *Store) HistoryManifest(ctx context.Context, owner string, after, highWa
 	if (owner != "" && !CanonicalOwner(owner)) || (after == 0 && (highWater != 0 || maxSequence != 0)) || (after != 0 && (owner == "" || after >= maxSequence || highWater > maxSequence)) {
 		return page, errInvalidHistory
 	}
+	var snapshot *Tx
+	var suffix []uint64
 	err := s.Read(func(tx *Tx) error {
 		if !CanonicalOwner(s.machine) {
 			return errInvalidHistory
@@ -169,14 +171,13 @@ func (s *Store) HistoryManifest(ctx context.Context, owner string, after, highWa
 		}
 		page.HighWater = tx.applied[owner]
 		page.MaxSequence = page.HighWater
-		var suffix []uint64
 		for _, d := range tx.Diagnostics {
 			if d.MachineID != owner || d.Reason == strayHistoryFile {
 				continue
 			}
 			page.BlockedReason = "invalid"
 			page.BlockedSequence = d.Seq
-			if d.Reason == "Missing history sequence number" {
+			if d.Reason == missingHistorySequence {
 				page.BlockedReason = "gap"
 			}
 			if d.Reason == "Conflicting history sequence numbers" {
@@ -194,42 +195,48 @@ func (s *Store) HistoryManifest(ctx context.Context, owner string, after, highWa
 			page.HighWater = highWater
 			page.MaxSequence = maxSequence
 		}
-		add := func(seq uint64) bool {
-			if len(page.Batches)+len(page.ComparisonOnly) >= ManifestPageSize {
-				page.More = true
-				return false
-			}
-			info, err := tx.inspectBatch(ctx, owner, seq)
-			if err != nil {
-				page.HighWater = min(page.HighWater, seq-1)
-				page.BlockedSequence = seq
-				page.BlockedReason = "invalid"
-				if info.Length > MaxBatchSize {
-					page.BlockedReason = "oversized"
-					page.BlockedLength = info.Length
-				}
-				return false
-			}
-			if seq <= page.HighWater {
-				page.Batches = append(page.Batches, info)
-			} else {
-				page.ComparisonOnly = append(page.ComparisonOnly, info)
-			}
-			return true
-		}
-		for seq := after + 1; seq <= page.HighWater; seq++ {
-			if !add(seq) {
-				return ctx.Err()
-			}
-		}
-		for _, seq := range suffix {
-			if seq > after && seq <= page.MaxSequence && !add(seq) {
-				break
-			}
-		}
-		return ctx.Err()
+		snapshot = tx
+		return nil
 	})
-	return page, err
+	if err != nil {
+		return page, err
+	}
+	// Writers clone the replay maps. Check file bytes against this immutable
+	// prefix without delaying writers or device revocation while reading a page.
+	add := func(seq uint64) bool {
+		if len(page.Batches)+len(page.ComparisonOnly) >= ManifestPageSize {
+			page.More = true
+			return false
+		}
+		info, err := snapshot.inspectBatch(ctx, owner, seq)
+		if err != nil {
+			page.HighWater = min(page.HighWater, seq-1)
+			page.BlockedSequence = seq
+			page.BlockedReason = "invalid"
+			if info.Length > MaxBatchSize {
+				page.BlockedReason = "oversized"
+				page.BlockedLength = info.Length
+			}
+			return false
+		}
+		if seq <= page.HighWater {
+			page.Batches = append(page.Batches, info)
+		} else {
+			page.ComparisonOnly = append(page.ComparisonOnly, info)
+		}
+		return true
+	}
+	for seq := after + 1; seq <= page.HighWater; seq++ {
+		if !add(seq) {
+			return page, ctx.Err()
+		}
+	}
+	for _, seq := range suffix {
+		if seq > after && seq <= page.MaxSequence && !add(seq) {
+			break
+		}
+	}
+	return page, ctx.Err()
 }
 
 // ReadDir returns the fixed-width sequence names in order. Include conflict

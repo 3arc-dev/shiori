@@ -12,74 +12,106 @@ import (
 // ErrRemoteForbidden means the current thread is not eligible for remote execution.
 var ErrRemoteForbidden = errors.New("Sending prompts remotely is not allowed")
 
-// The device ID is supplied by the gateway or a persisted local queue entry.
-// All checks run under the same lock as the operation they authorize.
-func (tx *Tx) remoteProject(thread domain.Thread, deviceID string, required domain.RemoteScope) (string, error) {
-	if thread.ReadOnly || (thread.OwnerMachineID != "" && thread.OwnerMachineID != tx.store.machine) {
-		return "", domain.ErrReadOnly
-	}
-	if err := tx.checkDevice(deviceID, required); err != nil {
-		return "", err
-	}
-	projects, err := tx.Projects()
+// Bind aliases to the physical directories used by the authorization check.
+// Preview must never re-resolve a user-controlled symlink after this point.
+func (tx *Tx) matchProjects(thread domain.Thread, localPreview bool) ([]string, map[string]string, error) {
+	projects, err := tx.RemoteProjects()
 	if err != nil {
-		return "", err
+		return nil, nil, err
 	}
-	var matching []string
 	cwd, err := filepath.EvalSymlinks(thread.Cwd)
 	if err != nil {
-		return "", fmt.Errorf("%w: Could not verify the working directory", ErrRemoteForbidden)
+		return nil, nil, fmt.Errorf("%w: Could not verify the working directory", ErrRemoteForbidden)
 	}
-	additional := make([]string, 0, len(thread.AdditionalDirs))
+	additional := make(map[string]string)
 	for _, dir := range thread.AdditionalDirs {
 		resolved, err := filepath.EvalSymlinks(dir)
 		if err != nil {
-			return "", fmt.Errorf("%w: Could not verify an additional directory", ErrRemoteForbidden)
+			if localPreview {
+				continue
+			}
+			return nil, nil, fmt.Errorf("%w: Could not verify an additional directory", ErrRemoteForbidden)
 		}
-		additional = append(additional, resolved)
+		additional[dir] = resolved
 	}
+	var matching []string
+	roots := make(map[string]string)
 	for _, project := range projects {
 		path, err := filepath.EvalSymlinks(project.Cwd)
 		if err != nil || path != cwd {
 			continue
 		}
-		allowed := make(map[string]bool)
+		allowed := make(map[string][]string)
 		if project.AdditionalDirs != nil {
 			for _, dir := range *project.AdditionalDirs {
-				path, err := filepath.EvalSymlinks(dir)
-				if err == nil {
-					allowed[path] = true
+				if real, err := filepath.EvalSymlinks(dir); err == nil {
+					allowed[real] = append(allowed[real], dir)
 				}
 			}
 		}
 		matches := true
-		for _, dir := range additional {
-			if !allowed[dir] {
+		for _, real := range additional {
+			if len(allowed[real]) == 0 {
 				matches = false
 				break
 			}
 		}
-		if matches {
-			matching = append(matching, project.ID)
+		if !matches && !localPreview {
+			continue
+		}
+		matching = append(matching, project.ID)
+		roots[project.Cwd], roots[thread.Cwd], roots[cwd] = cwd, cwd, cwd
+		for active, real := range additional {
+			for _, alias := range allowed[real] {
+				roots[alias], roots[active], roots[real] = real, real, real
+			}
 		}
 	}
+	return matching, roots, nil
+}
+
+// The device ID is supplied by the gateway or a persisted local queue entry.
+// All checks run under the same lock as the operation they authorize.
+func (tx *Tx) remoteAccess(thread domain.Thread, deviceID string, required domain.RemoteScope) (string, map[string]string, error) {
+	if thread.ReadOnly || (thread.OwnerMachineID != "" && thread.OwnerMachineID != tx.store.machine) {
+		return "", nil, domain.ErrReadOnly
+	}
+	if err := tx.checkDevice(deviceID, required); err != nil {
+		return "", nil, err
+	}
+	matching, roots, err := tx.matchProjects(thread, false)
+	if err != nil {
+		return "", nil, err
+	}
 	if len(matching) != 1 {
-		return "", fmt.Errorf("%w: A unique registered project must match the working and additional directories", ErrRemoteForbidden)
+		return "", nil, fmt.Errorf("%w: A unique registered project must match the working and additional directories", ErrRemoteForbidden)
 	}
 	grants, err := remoteProjectFlags(tx.store.root, "remoteAllowExecution")
 	if err != nil || !grants[matching[0]] {
-		return "", fmt.Errorf("%w: Allow remote operations for this project first", ErrRemoteForbidden)
+		return "", nil, fmt.Errorf("%w: Allow remote operations for this project first", ErrRemoteForbidden)
 	}
-	return matching[0], nil
+	return matching[0], roots, nil
+}
+
+func (tx *Tx) PreviewRoots(thread domain.Thread, deviceID string) (map[string]string, error) {
+	if thread.ReadOnly {
+		return nil, domain.ErrReadOnly
+	}
+	if deviceID == "" {
+		_, roots, err := tx.matchProjects(thread, true)
+		return roots, err
+	}
+	_, roots, err := tx.remoteAccess(thread, deviceID, domain.RemoteExecute)
+	return roots, err
 }
 
 func (tx *Tx) ValidateRemoteAccess(thread domain.Thread, deviceID string, required domain.RemoteScope) error {
-	_, err := tx.remoteProject(thread, deviceID, required)
+	_, _, err := tx.remoteAccess(thread, deviceID, required)
 	return err
 }
 
 func (tx *Tx) ValidateRemoteExecution(thread domain.Thread, deviceID string) error {
-	id, err := tx.remoteProject(thread, deviceID, domain.RemoteExecute)
+	id, _, err := tx.remoteAccess(thread, deviceID, domain.RemoteExecute)
 	if err != nil {
 		return err
 	}

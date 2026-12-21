@@ -155,12 +155,12 @@ func startApprovalHooks(ctx context.Context, store *state.Store, started state.S
 		return nil, err
 	}
 	var pending sync.Map
-	cleanup, err := StartPermissionSocket(ctx, store.Root(), started.Thread.ID, started.Run.TurnID, func(c context.Context, id, option string) error {
+	cleanup, err := StartPermissionSocket(ctx, store.Root(), started.Thread.ID, started.Run.TurnID, func(c context.Context, id, option, deviceID string) error {
 		v, ok := pending.Load(id)
 		if !ok {
 			return domain.ErrConflict
 		}
-		a := permissionAnswer{id: id, option: option, ctx: c, result: make(chan error, 1)}
+		a := permissionAnswer{deviceID: deviceID, id: id, option: option, ctx: c, result: make(chan error, 1)}
 		select {
 		case v.(chan permissionAnswer) <- a:
 		case <-c.Done():
@@ -257,6 +257,10 @@ func startApprovalHooks(ctx context.Context, store *state.Store, started state.S
 			case a := <-answers:
 				if a.ctx.Err() != nil || a.option != allow && a.option != deny {
 					a.result <- domain.ErrConflict
+					continue
+				}
+				if err := a.authorize(store, started); err != nil {
+					a.result <- err
 					continue
 				}
 				event = maps.Clone(event)

@@ -115,6 +115,11 @@ func TestReceiveBatchConcurrentPublication(t *testing.T) {
 				t.Errorf("receive: %v", err)
 			}
 			if ok {
+				dst.mu.Lock()
+				if dst.cached == nil || dst.cached.applied[owner] != 1 || len(dst.cached.replayed[owner]) != 1 {
+					t.Error("published batch missing from the committed cache")
+				}
+				dst.mu.Unlock()
 				published.Add(1)
 			}
 		})

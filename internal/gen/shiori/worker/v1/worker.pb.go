@@ -222,11 +222,13 @@ func (*RunSteerResponse) Descriptor() ([]byte, []int) {
 }
 
 type AnswerPermissionRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	ThreadId      *string                `protobuf:"bytes,1,opt,name=thread_id,json=threadId,proto3,oneof" json:"thread_id,omitempty"`
-	TurnId        *string                `protobuf:"bytes,2,opt,name=turn_id,json=turnId,proto3,oneof" json:"turn_id,omitempty"`
-	RequestId     *string                `protobuf:"bytes,3,opt,name=request_id,json=requestId,proto3,oneof" json:"request_id,omitempty"`
-	OptionId      *string                `protobuf:"bytes,4,opt,name=option_id,json=optionId,proto3,oneof" json:"option_id,omitempty"`
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	ThreadId  *string                `protobuf:"bytes,1,opt,name=thread_id,json=threadId,proto3,oneof" json:"thread_id,omitempty"`
+	TurnId    *string                `protobuf:"bytes,2,opt,name=turn_id,json=turnId,proto3,oneof" json:"turn_id,omitempty"`
+	RequestId *string                `protobuf:"bytes,3,opt,name=request_id,json=requestId,proto3,oneof" json:"request_id,omitempty"`
+	OptionId  *string                `protobuf:"bytes,4,opt,name=option_id,json=optionId,proto3,oneof" json:"option_id,omitempty"`
+	// Only the local gateway forwards a paired device's identity.
+	DeviceId      *string `protobuf:"bytes,5,opt,name=device_id,json=deviceId,proto3,oneof" json:"device_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -285,6 +287,13 @@ func (x *AnswerPermissionRequest) GetRequestId() string {
 func (x *AnswerPermissionRequest) GetOptionId() string {
 	if x != nil && x.OptionId != nil {
 		return *x.OptionId
+	}
+	return ""
+}
+
+func (x *AnswerPermissionRequest) GetDeviceId() string {
+	if x != nil && x.DeviceId != nil {
+		return *x.DeviceId
 	}
 	return ""
 }
@@ -526,20 +535,23 @@ const file_shiori_worker_v1_worker_proto_rawDesc = "" +
 	"\n" +
 	"\b_turn_idB\r\n" +
 	"\v_message_id\"\x12\n" +
-	"\x10RunSteerResponse\"\xd6\x01\n" +
+	"\x10RunSteerResponse\"\x86\x02\n" +
 	"\x17AnswerPermissionRequest\x12 \n" +
 	"\tthread_id\x18\x01 \x01(\tH\x00R\bthreadId\x88\x01\x01\x12\x1c\n" +
 	"\aturn_id\x18\x02 \x01(\tH\x01R\x06turnId\x88\x01\x01\x12\"\n" +
 	"\n" +
 	"request_id\x18\x03 \x01(\tH\x02R\trequestId\x88\x01\x01\x12 \n" +
-	"\toption_id\x18\x04 \x01(\tH\x03R\boptionId\x88\x01\x01B\f\n" +
+	"\toption_id\x18\x04 \x01(\tH\x03R\boptionId\x88\x01\x01\x12 \n" +
+	"\tdevice_id\x18\x05 \x01(\tH\x04R\bdeviceId\x88\x01\x01B\f\n" +
 	"\n" +
 	"_thread_idB\n" +
 	"\n" +
 	"\b_turn_idB\r\n" +
 	"\v_request_idB\f\n" +
 	"\n" +
-	"_option_id\"\x1a\n" +
+	"_option_idB\f\n" +
+	"\n" +
+	"_device_id\"\x1a\n" +
 	"\x18AnswerPermissionResponse\"\xa2\x01\n" +
 	"\x12ApproveHookRequest\x12 \n" +
 	"\tthread_id\x18\x01 \x01(\tH\x00R\bthreadId\x88\x01\x01\x12\x1a\n" +

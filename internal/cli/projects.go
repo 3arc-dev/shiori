@@ -6,7 +6,6 @@ import (
 	"strings"
 
 	"github.com/3arc-dev/shiori/internal/domain"
-	"github.com/3arc-dev/shiori/internal/state"
 )
 
 func (c *commandLine) projects(args []string) error {
@@ -38,16 +37,12 @@ func (c *commandLine) projects(args []string) error {
 	} else if len(opts.args) != 0 {
 		return errors.New("Unexpected arguments")
 	}
-	if err := c.open(); err != nil {
+	if err := c.openStore(); err != nil {
 		return err
 	}
 	if subcommand == "" {
-		var projects []domain.Project
-		if err := c.read(func(tx *state.Tx) error {
-			var err error
-			projects, err = tx.Projects()
-			return err
-		}); err != nil {
+		projects, err := c.store.Projects()
+		if err != nil {
 			return err
 		}
 		if opts.flag("json") {
@@ -69,11 +64,7 @@ func (c *commandLine) projects(args []string) error {
 		Name: opts.get("name"), Cwd: opts.get("cwd"), RepoKey: opts.get("repo-key"),
 	}
 	if subcommand == "remove" {
-		err = c.store.Update(func(tx *state.Tx) error {
-			var err error
-			project, err = tx.RemoveProject(target)
-			return err
-		})
+		project, err = c.store.RemoveProject(target)
 	} else {
 		if opts.has("additional-dir") || opts.flag("clear-add-dirs") {
 			dirs := opts.values["additional-dir"]

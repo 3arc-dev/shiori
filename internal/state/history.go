@@ -18,6 +18,7 @@ import (
 )
 
 const version = 1
+const missingHistorySequence = "Missing history sequence number"
 const strayHistoryFile = "Found a file outside the history sequence"
 
 type metadata struct {
@@ -116,6 +117,33 @@ var errInvalidHistory = errors.New("Invalid history or state transition")
 
 func fileName(seq uint64) string { return fmt.Sprintf("%020d.json", seq) }
 
+func parseCanonicalSeq(name string) (uint64, bool) {
+	if len(name) != len("00000000000000000000.json") || !strings.HasSuffix(name, ".json") || name[:20] > "18446744073709551615" {
+		return 0, false
+	}
+	var seq uint64
+	for i := 0; i < 20; i++ {
+		c := name[i]
+		if c < '0' || c > '9' {
+			return 0, false
+		}
+		seq = seq*10 + uint64(c-'0')
+	}
+	if seq == 0 {
+		return 0, false
+	}
+	return seq, true
+}
+
+func (tx *Tx) hasRemoteThreads() bool {
+	for _, h := range tx.history {
+		if h.thread.ID != "" && h.thread.OwnerMachineID != tx.store.machine {
+			return true
+		}
+	}
+	return false
+}
+
 func (tx *Tx) loadHistory() error {
 	root := filepath.Join(tx.store.root, "history")
 	machines, err := os.ReadDir(root)
@@ -172,14 +200,28 @@ func (tx *Tx) loadMachine(root, machineID string, own bool) {
 		switch {
 		case strings.HasPrefix(name, ".shiori-tmp-"):
 			// A writer may have crashed before publishing this file.
-		case seqPattern.MatchString(name):
-			seq, err := strconv.ParseUint(name[:20], 10, 64)
-			if err != nil || seq == 0 {
-				diagnose(0, "Invalid sequence file", true)
-				continue
+		case func() bool {
+			seq, ok := parseCanonicalSeq(name)
+			if !ok {
+				return false
 			}
 			addSeq(seq)
 			files[seq] = name
+			return true
+		}():
+		case len(name) == len("00000000000000000000.json") && strings.HasSuffix(name, ".json"):
+			allDigits := true
+			for i := 0; i < 20; i++ {
+				if name[i] < '0' || name[i] > '9' {
+					allDigits = false
+					break
+				}
+			}
+			if allDigits {
+				diagnose(0, "Invalid sequence file", true)
+			} else {
+				diagnose(0, strayHistoryFile, false)
+			}
 		case conflictPattern.MatchString(name):
 			seq, err := strconv.ParseUint(name[:20], 10, 64)
 			if err == nil && seq > 0 {
@@ -196,7 +238,7 @@ func (tx *Tx) loadMachine(root, machineID string, own bool) {
 	for index, seq := range seqs {
 		expected := uint64(index) + 1
 		if seq != expected {
-			diagnose(expected, "Missing history sequence number", true)
+			diagnose(expected, missingHistorySequence, true)
 			return
 		}
 		if conflicts[seq] {
@@ -266,6 +308,16 @@ func (tx *Tx) apply(item batch) error {
 	previous := tx.history[item.ThreadID]
 	if previous.deleted || previous.thread.ID != "" && previous.thread.OwnerMachineID != item.MachineID {
 		return errInvalidHistory
+	}
+	if tx.exclusive && len(item.Changes) == 1 && item.Changes[0].Kind == "events" {
+		if ok, err := tx.applyEventsExclusive(&previous, item, item.Changes[0]); ok {
+			if err != nil {
+				return err
+			}
+			previous.thread.UpdatedAt = item.At
+			tx.history[item.ThreadID] = previous
+			return nil
+		}
 	}
 	next := previous
 	if len(previous.thread.Turns) > 0 {
@@ -347,6 +399,105 @@ func (tx *Tx) applySharedHandoffs(threads []*domain.Thread) {
 			return t.ChildHandoffs[i].Child.ThreadID < t.ChildHandoffs[j].Child.ThreadID
 		})
 	}
+}
+
+// applyEventsExclusive validates and applies a single-change events batch in
+// place during an unpublished history replay, avoiding O(E^2) slice and map
+// cloning across thousands of sequential batches. If any check fails, nothing
+// is mutated before returning errInvalidHistory.
+func (tx *Tx) applyEventsExclusive(h *historyThread, item batch, c change) (bool, error) {
+	for _, event := range c.Events {
+		if event.ID == "running" && (event.Value["rewindTurnId"] != nil || event.Value["forkFrom"] != nil) {
+			return false, nil
+		}
+	}
+	if h.deleted || h.thread.ID == "" || !h.thread.Running() || len(c.Events) == 0 {
+		return true, errInvalidHistory
+	}
+	if c.Thread != nil || c.Start != nil || c.Finish != nil || c.Commands != nil || c.Value != nil || c.Handoff.HandoffID != "" {
+		return true, errInvalidHistory
+	}
+	last := &h.thread.Turns[len(h.thread.Turns)-1]
+	hasAttachments := last.Attachments != nil
+	var decodedAttachments []domain.Attachment
+	type batchEventMeta struct {
+		typ       any
+		requestID any
+	}
+	var batchSeen map[string]batchEventMeta
+	if len(c.Events) > 1 {
+		batchSeen = make(map[string]batchEventMeta, len(c.Events))
+	}
+	// Validate every entry before mutating h so a bad batch never leaves partial state.
+	for _, entry := range c.Events {
+		if !domain.ValidID(entry.ID) || !validEvent(entry.Value) {
+			return true, errInvalidHistory
+		}
+		if entry.ID == promptAttachmentEventID && entry.Value["type"] == "raw" {
+			data, ok := entry.Value["attachments"].(string)
+			var parsed []domain.Attachment
+			if !ok || hasAttachments || decodeJSON([]byte(data), &parsed, true) != nil ||
+				len(parsed) == 0 || !domain.ValidAttachments(parsed) {
+				return true, errInvalidHistory
+			}
+			hasAttachments = true
+			decodedAttachments = parsed
+			continue
+		}
+		if prev, ok := batchSeen[entry.ID]; ok {
+			if prev.typ != entry.Value["type"] ||
+				(entry.Value["type"] == "permission" && prev.requestID != entry.Value["requestId"]) {
+				return true, errInvalidHistory
+			}
+		} else if i, exists := h.eventIndex[entry.ID]; exists {
+			existing := last.Events[i]
+			if existing["type"] != entry.Value["type"] ||
+				(entry.Value["type"] == "permission" && existing["requestId"] != entry.Value["requestId"]) {
+				return true, errInvalidHistory
+			}
+		}
+		if batchSeen != nil {
+			batchSeen[entry.ID] = batchEventMeta{typ: entry.Value["type"], requestID: entry.Value["requestId"]}
+		}
+	}
+	if h.eventIndex == nil {
+		h.eventIndex = make(map[string]int, len(c.Events))
+	}
+	for _, entry := range c.Events {
+		if entry.ID == promptAttachmentEventID && entry.Value["type"] == "raw" {
+			last.Attachments = decodedAttachments
+			continue
+		}
+		finished := toolFinished(entry.Value)
+		if i, exists := h.eventIndex[entry.ID]; exists {
+			finished = finished && !toolFinished(last.Events[i])
+			last.Events[i] = entry.Value
+		} else {
+			h.eventIndex[entry.ID] = len(last.Events)
+			last.Events = append(last.Events, entry.Value)
+		}
+		if entry.Value["type"] == "permission" {
+			if last.ApprovalTimes == nil {
+				last.ApprovalTimes = make(map[int]string, 1)
+			}
+			last.ApprovalTimes[h.eventIndex[entry.ID]] = item.At
+		}
+		if finished {
+			last.ThinkingSince = item.At
+		}
+	}
+	wasWaitingPermission := h.thread.Status == "waiting_permission"
+	h.thread.Status = "running"
+	for _, event := range last.Events {
+		if event["type"] == "permission" && event["decision"] == nil {
+			h.thread.Status = "waiting_permission"
+			break
+		}
+	}
+	if wasWaitingPermission && h.thread.Status == "running" {
+		last.ThinkingSince = item.At
+	}
+	return true, nil
 }
 
 func (h *historyThread) applyChange(item batch, c change) error {
@@ -548,6 +699,7 @@ func (h *historyThread) applyChange(item batch, c change) error {
 			ThreadStatus: h.thread.Status, ExitCode: c.Finish.ExitCode, Error: c.Finish.Error,
 			ErrorKind: kind, ErrorResetAt: resetAt,
 		}
+		h.eventIndex = nil
 	case "commands":
 		if c.Commands == nil {
 			return errInvalidHistory
@@ -714,6 +866,7 @@ func (tx *Tx) append(id string, at string, changes ...change) error {
 	if err := tx.apply(item); err != nil {
 		return err
 	}
+	tx.historyDirty = true
 	file := filepath.Join(tx.store.root, "history", item.MachineID, fileName(item.Seq))
 	data, err := marshalLine(item)
 	if err == nil {

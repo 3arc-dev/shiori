@@ -41,20 +41,19 @@ func (s *Store) CompareHistory(ctx context.Context, peer string, m Manifest) ([]
 	if !CanonicalOwner(peer) || !CanonicalOwner(m.Owner) || !CanonicalOwner(s.machine) {
 		return nil, errInvalidHistory
 	}
-	var missing []BatchInfo
-	err := s.transaction(receiveHistory, func(tx *Tx) error {
+	self := m.Owner == s.machine
+	mode := readState
+	if self || peer == s.machine {
+		mode = receiveHistory
+	}
+	var snapshot *Tx
+	lists := [][]BatchInfo{m.Batches, m.ComparisonOnly}
+	err := s.transaction(mode, func(tx *Tx) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		self := m.Owner == s.machine
 		if peer == s.machine {
 			return tx.stopWriter(0, "Paired machine has the same machine ID")
-		}
-		fail := func(seq uint64, reason string) error {
-			if self {
-				return tx.stopWriter(seq, reason)
-			}
-			return fmt.Errorf("History %s #%d: %s", m.Owner, seq, reason)
 		}
 		if m.BlockedReason != "" && m.BlockedReason != "gap" {
 			if self {
@@ -63,43 +62,86 @@ func (s *Store) CompareHistory(ctx context.Context, peer string, m Manifest) ([]
 			return m.Problem()
 		}
 		if self && m.MaxSequence > tx.applied[s.machine] {
-			return fail(m.MaxSequence, "Missing local history or duplicate machine identity")
+			return tx.stopWriter(m.MaxSequence, "Missing local history or duplicate machine identity")
 		}
 		if err := tx.checkNamespace(m.Owner); err != nil {
-			return fail(tx.applied[m.Owner]+1, err.Error())
+			if self {
+				return tx.stopWriter(tx.applied[m.Owner]+1, err.Error())
+			}
+			return fmt.Errorf("History %s #%d: %s", m.Owner, tx.applied[m.Owner]+1, err)
 		}
-		for _, list := range [][]BatchInfo{m.Batches, m.ComparisonOnly} {
-			for _, expected := range list {
-				if err := ctx.Err(); err != nil {
-					return err
-				}
-				seq := expected.Sequence
-				actual, err := tx.inspectBatch(ctx, m.Owner, seq)
-				if errors.Is(err, os.ErrNotExist) && seq > tx.applied[m.Owner] && !self {
-					if seq <= m.HighWater {
-						missing = append(missing, expected)
+		// Suspend a divergent writer before allowing the next append. This
+		// comparison only touches stamps computed during replay.
+		if self {
+			stamps := tx.replayed[m.Owner]
+			for _, list := range lists {
+				for _, expected := range list {
+					seq := expected.Sequence
+					if seq == 0 || seq > uint64(len(stamps)) {
+						return errInvalidHistory
 					}
-					continue
-				}
-				if ctx.Err() != nil {
-					return ctx.Err()
-				}
-				if actual.Length > MaxBatchSize {
-					return fail(seq, fmt.Sprintf("Batch size %d exceeds %d bytes", actual.Length, MaxBatchSize))
-				}
-				if err != nil || actual.Length != expected.Length || !bytes.Equal(actual.SHA256, expected.SHA256) {
-					return fail(seq, "Missing, changed or conflicting history")
+					if stamps[seq-1].length != expected.Length || !bytes.Equal(stamps[seq-1].digest[:], expected.SHA256) {
+						return tx.stopWriter(seq, "Missing, changed or conflicting history")
+					}
 				}
 			}
 		}
-		if len(m.Batches) > 0 && tx.applied[m.Owner] > 0 {
-			// A prior process may have stopped after link but before syncing the directories.
-			return s.syncHistoryDir(m.Owner)
-		}
+		snapshot = tx
 		return nil
 	})
 	if err != nil {
 		return nil, err
+	}
+	// Reading a complete owner may take minutes. ReceiveBatch checks the
+	// publication point again under the write lock before filling any gap.
+	var missing []BatchInfo
+	for _, list := range lists {
+		for _, expected := range list {
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
+			seq := expected.Sequence
+			if seq == 0 {
+				return nil, errInvalidHistory
+			}
+			actual, err := snapshot.inspectBatch(ctx, m.Owner, seq)
+			if errors.Is(err, os.ErrNotExist) && seq > snapshot.applied[m.Owner] && !self {
+				if seq <= m.HighWater {
+					missing = append(missing, expected)
+				}
+				continue
+			}
+			if err == nil && actual.Length == expected.Length && bytes.Equal(actual.SHA256, expected.SHA256) {
+				continue
+			}
+			if ctx.Err() != nil {
+				return nil, ctx.Err()
+			}
+			reason := "Missing, changed or conflicting history"
+			if actual.Length > MaxBatchSize {
+				reason = fmt.Sprintf("Batch size %d exceeds %d bytes", actual.Length, MaxBatchSize)
+			}
+			if self {
+				return nil, s.transaction(receiveHistory, func(tx *Tx) error {
+					// Only a confirmed failure on the current file can stop the writer.
+					current, err := tx.inspectBatch(ctx, m.Owner, seq)
+					if ctx.Err() != nil {
+						return ctx.Err()
+					}
+					if err == nil && current.Length == expected.Length && bytes.Equal(current.SHA256, expected.SHA256) {
+						return errInvalidHistory
+					}
+					return tx.stopWriter(seq, reason)
+				})
+			}
+			return nil, fmt.Errorf("History %s #%d: %s", m.Owner, seq, reason)
+		}
+	}
+	if len(m.Batches) > 0 && snapshot.applied[m.Owner] > 0 {
+		// A prior process may have stopped after link but before syncing the directories.
+		if err := s.syncHistoryDir(m.Owner); err != nil {
+			return nil, err
+		}
 	}
 	return missing, nil
 }
@@ -109,7 +151,7 @@ func (tx *Tx) checkNamespace(owner string) error {
 		if d.MachineID != owner || d.Reason == strayHistoryFile {
 			continue
 		}
-		if d.Reason != "Missing history sequence number" {
+		if d.Reason != missingHistorySequence {
 			return d
 		}
 		tail := Manifest{Owner: owner, HighWater: tx.applied[owner], BlockedReason: "gap"}
@@ -252,6 +294,7 @@ func (s *Store) ReceiveBatch(ctx context.Context, manifest Manifest, info BatchI
 			return err
 		}
 		published = true
+		tx.historyDirty = true
 		return s.syncHistoryDir(owner)
 	})
 	if published {

@@ -192,7 +192,7 @@ func (tx *Tx) verifyHandoffLocation(r incomingHandoff, local *localThread) error
 	if r.ProjectDigest == "" {
 		return ErrRemoteForbidden
 	}
-	projects, err := tx.Projects()
+	projects, err := tx.RemoteProjects()
 	if err != nil {
 		return err
 	}
@@ -212,7 +212,7 @@ func (tx *Tx) verifyHandoffLocation(r incomingHandoff, local *localThread) error
 }
 
 func (tx *Tx) handoffProject(id, deviceID string) (domain.Project, error) {
-	projects, err := tx.Projects()
+	projects, err := tx.RemoteProjects()
 	if err != nil {
 		return domain.Project{}, err
 	}
@@ -224,7 +224,7 @@ func (tx *Tx) handoffProject(id, deviceID string) (domain.Project, error) {
 	if project.AdditionalDirs != nil {
 		view.AdditionalDirs = *project.AdditionalDirs
 	}
-	matched, err := tx.remoteProject(view, deviceID, domain.RemoteExecute)
+	matched, _, err := tx.remoteAccess(view, deviceID, domain.RemoteExecute)
 	if err != nil || matched != id {
 		return domain.Project{}, ErrRemoteForbidden
 	}
@@ -299,7 +299,7 @@ func (tx *Tx) authorizeHandoffDraft(r incomingHandoff, local *localThread, devic
 		return err
 	}
 	view := domain.Thread{Cwd: local.Cwd, AdditionalDirs: local.AdditionalDirs, Provider: local.Metadata.Provider, PermissionMode: local.PermissionMode}
-	if matched, err := tx.remoteProject(view, deviceID, domain.RemoteExecute); err != nil || matched != r.ProjectID {
+	if matched, _, err := tx.remoteAccess(view, deviceID, domain.RemoteExecute); err != nil || matched != r.ProjectID {
 		return ErrRemoteForbidden
 	}
 	return tx.ValidateRemoteExecution(view, deviceID)

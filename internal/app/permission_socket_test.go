@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/3arc-dev/shiori/internal/domain"
+	"github.com/3arc-dev/shiori/internal/socketapi"
 	"github.com/3arc-dev/shiori/internal/state"
 )
 
@@ -24,7 +25,7 @@ func TestPermissionSocketRequiresMatchingLiveRequest(t *testing.T) {
 		t.Fatal(err)
 	}
 	var calls atomic.Int32
-	cleanup, err := StartPermissionSocket(context.Background(), root, "thread-1", "turn-1", func(_ context.Context, request, option string) error {
+	cleanup, err := StartPermissionSocket(context.Background(), root, "thread-1", "turn-1", func(_ context.Context, request, option, _ string) error {
 		if request != "request-1" || option != "accept" {
 			return domain.ErrConflict
 		}
@@ -63,7 +64,7 @@ func TestPermissionSocketFlushesFinalAnswerDuringWorkerShutdown(t *testing.T) {
 	}
 	worker, finish := context.WithCancel(t.Context())
 	defer finish()
-	cleanup, err := StartPermissionSocket(worker, root, "thread", "turn", func(ctx context.Context, _, _ string) error {
+	cleanup, err := StartPermissionSocket(worker, root, "thread", "turn", func(ctx context.Context, _, _, _ string) error {
 		// The provider can finish as soon as it consumes the last answer,
 		// before the socket handler has returned its acknowledgement.
 		finish()
@@ -109,9 +110,27 @@ func TestUIAnswersCodexRunStartedByCLI(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
+	project, err := store.SaveProject("", domain.Project{Cwd: root})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SetRemoteProjectExecution(project.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SaveRemoteDevices([]state.RemoteDevice{{ID: "phone", TokenHash: "fixture", Scope: domain.RemoteFull}}); err != nil {
+		t.Fatal(err)
+	}
 	var calls atomic.Int32
 	release := make(chan struct{})
-	cleanup, err := StartPermissionSocket(context.Background(), root, thread.ID, started.Run.TurnID, func(_ context.Context, request, option string) error {
+	cleanup, err := StartPermissionSocket(context.Background(), root, thread.ID, started.Run.TurnID, func(ctx context.Context, request, option, deviceID string) error {
+		if request == "revoked" {
+			// The UI already authorized this request. Revoke the project
+			// while the answer is in transit to the owning worker.
+			if err := store.SetRemoteProjectExecution(project.ID, false); err != nil {
+				return err
+			}
+			return (permissionAnswer{ctx: ctx, deviceID: deviceID}).authorize(store, started)
+		}
 		if request == "slow" {
 			<-release
 			return nil
@@ -131,6 +150,10 @@ func TestUIAnswersCodexRunStartedByCLI(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer ui.Close()
+	var rpc *socketapi.Error
+	if err := ui.AnswerFrom(t.Context(), thread.ID, started.Run.TurnID, "revoked", "accept", "phone"); !errors.As(err, &rpc) || rpc.Code != "forbidden" {
+		t.Fatalf("approval after project revocation: %v", err)
+	}
 	if err := ui.Answer(context.Background(), thread.ID, "wrong-turn", "current", "accept"); !errors.Is(err, domain.ErrConflict) {
 		t.Fatalf("wrong turn: %v", err)
 	}
@@ -210,7 +233,7 @@ func TestUIAnswersAgyRunStartedByCLI(t *testing.T) {
 		t.Fatal(err)
 	}
 	var calls atomic.Int32
-	cleanup, err := StartPermissionSocket(context.Background(), root, thread.ID, started.Run.TurnID, func(_ context.Context, request, option string) error {
+	cleanup, err := StartPermissionSocket(context.Background(), root, thread.ID, started.Run.TurnID, func(_ context.Context, request, option, _ string) error {
 		if request != requestID || option != optionID {
 			return domain.ErrConflict
 		}

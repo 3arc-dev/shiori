@@ -14,6 +14,7 @@ import (
 
 	"github.com/3arc-dev/shiori/internal/domain"
 	"github.com/3arc-dev/shiori/internal/socketapi"
+	"github.com/3arc-dev/shiori/internal/state"
 	"github.com/3arc-dev/shiori/internal/wire"
 	"golang.org/x/sys/unix"
 )
@@ -23,6 +24,7 @@ type permissionSocketParams struct {
 	TurnID    string `json:"turnId"`
 	RequestID string `json:"requestId"`
 	OptionID  string `json:"optionId"`
+	DeviceID  string `json:"deviceId,omitempty"`
 }
 
 func permissionSocketPath(root, threadID string) (string, error) {
@@ -53,7 +55,7 @@ func validOwned(info os.FileInfo, mode os.FileMode) bool {
 
 // StartPermissionSocket receives answers only for this live thread and turn.
 // answer must validate that the request and option are still pending.
-func StartPermissionSocket(ctx context.Context, root, threadID, turnID string, answer func(context.Context, string, string) error) (func(), error) {
+func StartPermissionSocket(ctx context.Context, root, threadID, turnID string, answer func(ctx context.Context, requestID, optionID, deviceID string) error) (func(), error) {
 	path, err := permissionSocketPath(root, threadID)
 	if err != nil {
 		return nil, err
@@ -66,10 +68,12 @@ func StartPermissionSocket(ctx context.Context, root, threadID, turnID string, a
 		if err := json.Unmarshal(raw, &p); err != nil || p.ThreadID != threadID || p.TurnID != turnID || p.RequestID == "" || len(p.RequestID) > 256 || p.OptionID == "" || len(p.OptionID) > 256 {
 			return nil, &socketapi.Error{Code: "invalid_params", Message: "Invalid permission option"}
 		}
-		if err := answer(ctx, p.RequestID, p.OptionID); err != nil {
+		if err := answer(ctx, p.RequestID, p.OptionID, p.DeviceID); err != nil {
 			code := "internal"
 			if errors.Is(err, domain.ErrConflict) {
 				code = "conflict"
+			} else if errors.Is(err, state.ErrRemoteForbidden) {
+				code = "forbidden"
 			}
 			return nil, &socketapi.Error{Code: code, Message: err.Error()}
 		}
@@ -139,6 +143,10 @@ func startRunSocket(ctx context.Context, path string, methods socketapi.Methods)
 
 // AnswerPermissionSocket submits a response to a live run owned by this user.
 func AnswerPermissionSocket(ctx context.Context, root, threadID, turnID, requestID, optionID string) error {
+	return answerPermissionSocket(ctx, root, threadID, turnID, requestID, optionID, "")
+}
+
+func answerPermissionSocket(ctx context.Context, root, threadID, turnID, requestID, optionID, deviceID string) error {
 	path, err := permissionSocketPath(root, threadID)
 	if err != nil {
 		return err
@@ -146,7 +154,7 @@ func AnswerPermissionSocket(ctx context.Context, root, threadID, turnID, request
 	if !domain.ValidID(turnID) || requestID == "" || len(requestID) > 256 || optionID == "" || len(optionID) > 256 {
 		return domain.ErrInvalid
 	}
-	return callRunSocket(ctx, path, "permission.answer", permissionSocketParams{threadID, turnID, requestID, optionID})
+	return callRunSocket(ctx, path, "permission.answer", permissionSocketParams{threadID, turnID, requestID, optionID, deviceID})
 }
 
 func callRunSocket(ctx context.Context, path, method string, params any) error {

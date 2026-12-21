@@ -1,7 +1,7 @@
 package state
 
 import (
-	"crypto/sha256"
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -27,6 +27,7 @@ type Store struct {
 	machine     string
 	fresh       bool
 	mu          sync.Mutex
+	loadMu      sync.Mutex // serializes lock-free history reloads within this process
 	cached      *Tx
 	snap        *historySnapshot
 	fullReloads int
@@ -42,6 +43,7 @@ type subagentMemo struct {
 }
 
 type Tx struct {
+	remoteConfig *os.File
 	subagentMemo *subagentMemo
 	store        *Store
 	history      map[string]historyThread
@@ -50,6 +52,8 @@ type Tx struct {
 	seq          uint64
 	damaged      error
 	writable     bool
+	exclusive    bool
+	historyDirty bool
 	Diagnostics  []Diagnostic
 }
 
@@ -63,7 +67,8 @@ type historySnapshot struct {
 	rootStamp   dirStamp
 	draftsStamp dirStamp
 	machines    map[string]dirStamp
-	draftNames  [32]byte
+	verified    bool
+	hasRemote   bool
 }
 
 type localThread struct {
@@ -123,6 +128,38 @@ func Open(root string) (*Store, error) {
 		}
 	}
 	store := &Store{root: root}
+	// Fast path for already-initialized state directories: verify layout and
+	// machine identity under a shared lock so concurrent readers or short-lived
+	// helper processes do not block on or contend for an exclusive lock.
+	initialized := false
+	err = store.locked(syscall.LOCK_SH, func() error {
+		var layout struct {
+			Version int `json:"version"`
+		}
+		layoutErr := readJSON(filepath.Join(root, "layout.json"), &layout, true)
+		if errors.Is(layoutErr, os.ErrNotExist) {
+			return nil
+		}
+		if layoutErr != nil || layout.Version != version {
+			return errors.New("layout.json is invalid or uses an unsupported version")
+		}
+		var machine struct {
+			ID string `json:"id"`
+		}
+		machineErr := readJSON(filepath.Join(root, "local", "machine.json"), &machine, true)
+		if machineErr != nil || !domain.ValidMachineID(machine.ID) {
+			return errors.New("machine.json is invalid or missing")
+		}
+		store.machine = machine.ID
+		initialized = true
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	if initialized {
+		return store, nil
+	}
 	err = store.withLock(func() error {
 		var layout struct {
 			Version int `json:"version"`
@@ -237,15 +274,40 @@ func (s *Store) withLock(operation func() error) error {
 }
 
 func (s *Store) locked(mode int, operation func() error) error {
-	dir := filepath.Join(s.root, "local", "locks")
-	if err := os.MkdirAll(dir, 0700); err != nil {
-		return err
-	}
-	file, err := openNoFollow(filepath.Join(dir, "state.lock"), syscall.O_CREAT|syscall.O_RDWR|syscall.O_NONBLOCK)
+	return s.lockedFile("state.lock", mode, operation)
+}
+
+// withConfigLock and lockedConfig coordinate local/config.json,
+// local/projects.json, and local/judge-generation.json independently of
+// state.lock so history I/O cannot stall judge checks or project metadata.
+// Lock ordering invariant: whenever both locks are held, state.lock must be
+// acquired before config.lock.
+func (s *Store) withConfigLock(operation func() error) error {
+	return s.lockedConfig(syscall.LOCK_EX, operation)
+}
+
+func (s *Store) lockedConfig(mode int, operation func() error) error {
+	return s.lockedFile("config.lock", mode, operation)
+}
+
+func (s *Store) lockedFile(name string, mode int, operation func() error) error {
+	file, err := s.lockFile(name, mode)
 	if err != nil {
 		return err
 	}
 	defer file.Close()
+	return operation()
+}
+
+func (s *Store) lockFile(name string, mode int) (*os.File, error) {
+	dir := filepath.Join(s.root, "local", "locks")
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		return nil, err
+	}
+	file, err := openNoFollow(filepath.Join(dir, name), syscall.O_CREAT|syscall.O_RDWR|syscall.O_NONBLOCK)
+	if err != nil {
+		return nil, err
+	}
 	for {
 		err = syscall.Flock(int(file.Fd()), mode)
 		if err != syscall.EINTR {
@@ -253,9 +315,10 @@ func (s *Store) locked(mode int, operation func() error) error {
 		}
 	}
 	if err != nil {
-		return err
+		file.Close()
+		return nil, err
 	}
-	return operation()
+	return file, nil
 }
 
 // Read uses a shared filesystem lock; Update serializes writers.
@@ -295,53 +358,109 @@ const (
 	receiveHistory
 )
 
+func (tx *Tx) runOperation(operation func(*Tx) error) error {
+	defer func() {
+		if tx.remoteConfig != nil {
+			tx.remoteConfig.Close()
+			tx.remoteConfig = nil
+		}
+	}()
+	return operation(tx)
+}
+
 func (s *Store) transaction(access transactionMode, operation func(*Tx) error) error {
 	write := access != readState
+	// Warm the history cache outside state.lock so cold starts never hold the
+	// cross-process lock while replaying thousands of history files.
+	s.mu.Lock()
+	needPreload := !s.cacheReady()
+	s.mu.Unlock()
+	if needPreload {
+		if err := s.preloadCache(false); err != nil {
+			return err
+		}
+	}
+
 	mode := syscall.LOCK_SH
 	if write {
 		mode = syscall.LOCK_EX
 	}
-	return s.locked(mode, func() error {
-		s.mu.Lock()
-		if err := s.ensureCache(); err != nil {
-			s.mu.Unlock()
-			return err
-		}
-		snapshot := *s.cached
-		snapshot.Diagnostics = append([]Diagnostic(nil), s.cached.Diagnostics...)
-		snapshot.writable = access == writeState
-		tx := &snapshot
-		if write {
-			// Keep the cached read snapshot immutable when the writer
-			// applies an update to its history map.
-			tx.history = maps.Clone(snapshot.history)
-			tx.applied = maps.Clone(snapshot.applied)
-			tx.replayed = maps.Clone(snapshot.replayed)
-		}
-		s.mu.Unlock()
-		if access == writeState {
-			if err := tx.checkWriter(); err != nil {
-				return err
-			}
-		}
-		err := operation(tx)
-		if write {
+
+	const maxPreloadRetries = 1
+	for attempt := 0; ; attempt++ {
+		var needUnlockedReload bool
+		err := s.locked(mode, func() error {
 			s.mu.Lock()
-			if err == nil && tx.damaged == nil && len(tx.Diagnostics) == 0 {
-				tx.writable = false
-				tx.subagentMemo = nil
-				if snap, snapErr := s.captureSnapshot(); snapErr == nil {
-					s.cached, s.snap = tx, snap
-				} else {
-					s.cached, s.snap = nil, nil
+			if attempt < maxPreloadRetries {
+				ok, err := s.ensureCacheIncremental()
+				if err != nil {
+					s.mu.Unlock()
+					return err
+				}
+				if !ok {
+					s.mu.Unlock()
+					needUnlockedReload = true
+					return nil
 				}
 			} else {
-				s.cached, s.snap = nil, nil
+				if err := s.ensureCache(); err != nil {
+					s.mu.Unlock()
+					return err
+				}
+			}
+			baseHadDiagnostics := len(s.cached.Diagnostics) > 0
+			snapshot := *s.cached
+			snapshot.Diagnostics = append([]Diagnostic(nil), s.cached.Diagnostics...)
+			snapshot.writable = access == writeState
+			snapshot.exclusive = false
+			snapshot.historyDirty = false
+			tx := &snapshot
+			if write {
+				// Keep the cached read snapshot immutable when the writer
+				// applies an update to its history map.
+				tx.history = maps.Clone(snapshot.history)
+				tx.applied = maps.Clone(snapshot.applied)
+				tx.replayed = maps.Clone(snapshot.replayed)
 			}
 			s.mu.Unlock()
+			if access == writeState {
+				if err := tx.checkWriter(); err != nil {
+					return err
+				}
+			}
+			err := tx.runOperation(operation)
+			if write {
+				s.mu.Lock()
+				if err == nil && tx.damaged == nil && !baseHadDiagnostics {
+					if tx.historyDirty {
+						tx.writable = false
+						tx.subagentMemo = nil
+						// History itself is healthy; do not leak transient operation
+						// diagnostics (such as run or subagent warnings) into future reads.
+						tx.Diagnostics = nil
+						if snap, snapErr := s.captureSnapshot(true, tx.hasRemoteThreads()); snapErr == nil {
+							s.cached, s.snap = tx, snap
+						} else {
+							s.cached, s.snap = nil, nil
+						}
+					}
+					// When !tx.historyDirty, s.cached is unchanged and remains valid.
+				} else if tx.historyDirty {
+					s.cached, s.snap = nil, nil
+				}
+				// When err != nil and !tx.historyDirty (e.g. ErrConflict or ErrInvalid
+				// before appending history), s.cached was never mutated and stays valid.
+				s.mu.Unlock()
+			}
+			return err
+		})
+		if err != nil || !needUnlockedReload {
+			return err
 		}
-		return err
-	})
+		if err := s.preloadCache(true); err != nil {
+			return err
+		}
+	}
 }
 
 const dirStatFreshWindow = 2 * time.Second
@@ -367,33 +486,47 @@ func (d dirStamp) unchangedAndSettled(prev dirStamp, nowNano int64) bool {
 	return nowNano-d.modNano > int64(dirStatFreshWindow)
 }
 
-func (s *Store) draftNamesHash() ([32]byte, error) {
-	h := sha256.New()
+// localDraftConflictsWithRemote reports whether any local thread file collides
+// with a thread already replayed from a remote machine namespace.
+func (s *Store) localDraftConflictsWithRemote(cached *Tx) (bool, error) {
+	if cached == nil {
+		return false, nil
+	}
 	drafts, err := os.ReadDir(filepath.Join(s.root, "local", "threads"))
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return [32]byte{}, err
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
 	}
 	for _, draft := range drafts {
-		fmt.Fprintf(h, "draft %q\n", draft.Name())
+		name := draft.Name()
+		if strings.HasPrefix(name, ".shiori-tmp-") {
+			continue
+		}
+		id, ok := strings.CutSuffix(name, ".json")
+		if !ok || !domain.ValidID(id) {
+			continue
+		}
+		if h := cached.history[id]; h.thread.ID != "" && h.thread.OwnerMachineID != s.machine {
+			return true, nil
+		}
 	}
-	var out [32]byte
-	copy(out[:], h.Sum(nil))
-	return out, nil
+	return false, nil
 }
 
-func (s *Store) captureSnapshot() (*historySnapshot, error) {
+func (s *Store) captureSnapshot(verified, hasRemote bool) (*historySnapshot, error) {
 	root := filepath.Join(s.root, "history")
 	rootStamp, err := readDirStamp(root)
 	if err != nil {
 		return nil, err
 	}
-	draftsStamp, err := readDirStamp(filepath.Join(s.root, "local", "threads"))
-	if err != nil {
-		return nil, err
-	}
-	draftNames, err := s.draftNamesHash()
-	if err != nil {
-		return nil, err
+	var draftsStamp dirStamp
+	if hasRemote {
+		draftsStamp, err = readDirStamp(filepath.Join(s.root, "local", "threads"))
+		if err != nil {
+			return nil, err
+		}
 	}
 	dirs, err := os.ReadDir(root)
 	if err != nil {
@@ -414,29 +547,104 @@ func (s *Store) captureSnapshot() (*historySnapshot, error) {
 		rootStamp:   rootStamp,
 		draftsStamp: draftsStamp,
 		machines:    machines,
-		draftNames:  draftNames,
+		verified:    verified,
+		hasRemote:   hasRemote,
 	}, nil
 }
 
-// ensureCache verifies or incrementally updates the in-memory history snapshot
-// while holding s.mu and at least a shared flock on state.lock.
-func (s *Store) ensureCache() error {
-	nowNano := time.Now().UnixNano()
-	if s.cached != nil && s.snap != nil && s.cached.damaged == nil && len(s.cached.Diagnostics) == 0 {
-		if s.fastUnchanged(nowNano) {
-			return nil
+// Gaps and stray entries can only be repaired by changing a directory.
+// Re-read other failures on the next transaction to detect repairs in place.
+func (s *Store) cacheReady() bool {
+	if s.cached == nil || s.snap == nil {
+		return false
+	}
+	for _, d := range s.cached.Diagnostics {
+		if d.Reason != missingHistorySequence && d.Reason != strayHistoryFile {
+			return false
 		}
-		if ok, err := s.tryIncremental(nowNano); err != nil {
-			return err
-		} else if ok {
+	}
+	return true
+}
+
+// preloadCache replays history without holding state.lock or s.mu. The result
+// is marked unverified so the subsequent locked transaction always validates
+// and incrementally catches up before exposing it to callers.
+func (s *Store) preloadCache(force bool) error {
+	s.loadMu.Lock()
+	defer s.loadMu.Unlock()
+
+	if !force {
+		s.mu.Lock()
+		ready := s.cacheReady()
+		s.mu.Unlock()
+		if ready {
 			return nil
 		}
 	}
-	tx := &Tx{store: s, history: map[string]historyThread{}, applied: map[string]uint64{}}
+
+	// For a non-contiguous namespace, validate the directories against their
+	// state *before* replay. A fill during replay must invalidate the result.
+	snap, err := s.captureSnapshot(false, true)
+	if err != nil {
+		return err
+	}
+	tx := &Tx{store: s, history: map[string]historyThread{}, applied: map[string]uint64{}, exclusive: true}
 	if err := tx.loadHistory(); err != nil {
 		return err
 	}
-	snap, err := s.captureSnapshot()
+	tx.exclusive = false
+	if len(tx.Diagnostics) == 0 {
+		snap, err = s.captureSnapshot(false, tx.hasRemoteThreads())
+		if err != nil {
+			return err
+		}
+	}
+	s.mu.Lock()
+	if force || !s.cacheReady() {
+		s.cached, s.snap = tx, snap
+		s.fullReloads++
+	}
+	s.mu.Unlock()
+	return nil
+}
+
+// ensureCacheIncremental verifies or incrementally updates the in-memory
+// history snapshot while holding s.mu and at least a shared flock on state.lock.
+// It returns ok=false when a full replay is needed.
+func (s *Store) ensureCacheIncremental() (bool, error) {
+	nowNano := time.Now().UnixNano()
+	if s.cached != nil && s.snap != nil {
+		if len(s.cached.Diagnostics) != 0 {
+			current, err := s.captureSnapshot(false, true)
+			if err != nil {
+				return false, err
+			}
+			return current.rootStamp == s.snap.rootStamp && current.draftsStamp == s.snap.draftsStamp &&
+				maps.Equal(current.machines, s.snap.machines), nil
+		}
+		if s.fastUnchanged(nowNano) {
+			return true, nil
+		}
+		return s.tryIncremental(nowNano)
+	}
+	return false, nil
+}
+
+// ensureCache verifies or incrementally updates the in-memory history snapshot
+// while holding s.mu and at least a shared flock on state.lock, falling back to
+// a full replay under the lock if incremental catch-up cannot proceed.
+func (s *Store) ensureCache() error {
+	if ok, err := s.ensureCacheIncremental(); err != nil {
+		return err
+	} else if ok {
+		return nil
+	}
+	tx := &Tx{store: s, history: map[string]historyThread{}, applied: map[string]uint64{}, exclusive: true}
+	if err := tx.loadHistory(); err != nil {
+		return err
+	}
+	tx.exclusive = false
+	snap, err := s.captureSnapshot(true, tx.hasRemoteThreads() || len(tx.Diagnostics) > 0)
 	if err != nil {
 		return err
 	}
@@ -446,14 +654,19 @@ func (s *Store) ensureCache() error {
 }
 
 func (s *Store) fastUnchanged(nowNano int64) bool {
+	if !s.snap.verified {
+		return false
+	}
 	root := filepath.Join(s.root, "history")
 	rootStamp, err := readDirStamp(root)
 	if err != nil || !rootStamp.unchangedAndSettled(s.snap.rootStamp, nowNano) {
 		return false
 	}
-	draftsStamp, err := readDirStamp(filepath.Join(s.root, "local", "threads"))
-	if err != nil || !draftsStamp.unchangedAndSettled(s.snap.draftsStamp, nowNano) {
-		return false
+	if s.snap.hasRemote {
+		draftsStamp, err := readDirStamp(filepath.Join(s.root, "local", "threads"))
+		if err != nil || !draftsStamp.unchangedAndSettled(s.snap.draftsStamp, nowNano) {
+			return false
+		}
 	}
 	for machineID, prev := range s.snap.machines {
 		st, err := readDirStamp(filepath.Join(root, machineID))
@@ -470,18 +683,21 @@ func (s *Store) tryIncremental(nowNano int64) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	draftsStamp, err := readDirStamp(filepath.Join(s.root, "local", "threads"))
-	if err != nil {
-		return false, err
-	}
-	draftNames := s.snap.draftNames
-	if !draftsStamp.unchangedAndSettled(s.snap.draftsStamp, nowNano) {
-		draftNames, err = s.draftNamesHash()
+	hasRemote := s.snap.hasRemote
+	var draftsStamp dirStamp
+	if hasRemote {
+		draftsStamp, err = readDirStamp(filepath.Join(s.root, "local", "threads"))
 		if err != nil {
 			return false, err
 		}
-		if draftNames != s.snap.draftNames {
-			return false, nil
+		if !s.snap.verified || !draftsStamp.unchangedAndSettled(s.snap.draftsStamp, nowNano) {
+			conflict, err := s.localDraftConflictsWithRemote(s.cached)
+			if err != nil {
+				return false, err
+			}
+			if conflict {
+				return false, nil
+			}
 		}
 	}
 	dirs, err := os.ReadDir(root)
@@ -497,17 +713,17 @@ func (s *Store) tryIncremental(nowNano int64) (bool, error) {
 		if !dir.IsDir() || !domain.ValidMachineID(name) {
 			return false, nil
 		}
-		if _, existed := s.snap.machines[name]; !existed {
-			return false, nil
-		}
 		st, err := readDirStamp(filepath.Join(root, name))
 		if err != nil {
 			return false, err
 		}
 		seenMachines[name] = st
 	}
-	if len(seenMachines) != len(s.snap.machines) {
-		return false, nil
+	// If any previously seen machine directory vanished, fall back to full replay.
+	for machineID := range s.snap.machines {
+		if _, ok := seenMachines[machineID]; !ok {
+			return false, nil
+		}
 	}
 	var next *Tx
 	cloneTx := func() *Tx {
@@ -521,9 +737,21 @@ func (s *Store) tryIncremental(nowNano int64) (bool, error) {
 		}
 		return next
 	}
-	for machineID, st := range seenMachines {
-		prevStamp := s.snap.machines[machineID]
-		if st.unchangedAndSettled(prevStamp, nowNano) {
+	// Process own machine first so local namespace always takes precedence,
+	// matching loadHistory().
+	machineOrder := make([]string, 0, len(seenMachines))
+	if _, ok := seenMachines[s.machine]; ok {
+		machineOrder = append(machineOrder, s.machine)
+	}
+	for machineID := range seenMachines {
+		if machineID != s.machine {
+			machineOrder = append(machineOrder, machineID)
+		}
+	}
+	for _, machineID := range machineOrder {
+		st := seenMachines[machineID]
+		prevStamp, existed := s.snap.machines[machineID]
+		if s.snap.verified && existed && st.unchangedAndSettled(prevStamp, nowNano) {
 			continue
 		}
 		dir := filepath.Join(root, machineID)
@@ -543,11 +771,8 @@ func (s *Store) tryIncremental(nowNano int64) (bool, error) {
 			if strings.HasPrefix(name, ".shiori-tmp-") {
 				continue
 			}
-			if len(name) != len("00000000000000000000.json") || !strings.HasSuffix(name, ".json") {
-				return false, nil
-			}
-			seq, err := strconv.ParseUint(name[:20], 10, 64)
-			if err != nil || seq == 0 {
+			seq, ok := parseCanonicalSeq(name)
+			if !ok {
 				return false, nil
 			}
 			count++
@@ -574,6 +799,15 @@ func (s *Store) tryIncremental(nowNano int64) (bool, error) {
 				target.seq = seq
 			}
 		}
+		if !own {
+			hasRemote = true
+		}
+	}
+	if hasRemote && !s.snap.hasRemote {
+		draftsStamp, err = readDirStamp(filepath.Join(s.root, "local", "threads"))
+		if err != nil {
+			return false, err
+		}
 	}
 	if next != nil {
 		s.cached = next
@@ -582,7 +816,8 @@ func (s *Store) tryIncremental(nowNano int64) (bool, error) {
 		rootStamp:   rootStamp,
 		draftsStamp: draftsStamp,
 		machines:    seenMachines,
-		draftNames:  draftNames,
+		verified:    true,
+		hasRemote:   hasRemote,
 	}
 	return true, nil
 }
@@ -622,7 +857,7 @@ func readJSON(path string, result any, strict bool) error {
 }
 
 func decodeJSON(data []byte, result any, strict bool) error {
-	decoder := json.NewDecoder(strings.NewReader(string(data)))
+	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.UseNumber()
 	if strict {
 		decoder.DisallowUnknownFields()
@@ -697,27 +932,17 @@ func removeFile(path string) error {
 	return syncDir(filepath.Dir(path))
 }
 
-func (tx *Tx) localFile(id string) string {
-	return filepath.Join(tx.store.root, "local", "threads", id+".json")
+func (s *Store) localFile(id string) string {
+	return filepath.Join(s.root, "local", "threads", id+".json")
 }
 
-func (tx *Tx) readLocal(id string) (*localThread, error) {
-	// After the history link but before the receipt, a crash may leave a
-	// fully written draft. Hide it from readers and all tx.owned mutations.
-	if h := tx.history[id]; h.handoff != nil && h.thread.OwnerMachineID == tx.store.machine && h.generation == 0 {
-		r, err := tx.incoming(h.handoff.HandoffID)
-		if err != nil {
-			return nil, err
-		}
-		if r.Link != *h.handoff {
-			return nil, domain.ErrConflict
-		}
-		if r.Prepared != nil {
-			return nil, nil
-		}
-	}
+func (tx *Tx) localFile(id string) string {
+	return tx.store.localFile(id)
+}
+
+func (s *Store) readLocalRaw(id string) (*localThread, error) {
 	var local localThread
-	err := readJSON(tx.localFile(id), &local, true)
+	err := readJSON(s.localFile(id), &local, true)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
 	}
@@ -736,11 +961,52 @@ func (tx *Tx) readLocal(id string) (*localThread, error) {
 			return nil, fmt.Errorf("Invalid additional directory for local session %s", id)
 		}
 	}
+	return &local, nil
+}
+
+// LocalThreadCanCreateDraft reports whether a local thread's permission mode
+// allows creating new drafts from an MCP tool call by inspecting only the
+// machine-local thread settings under a shared lock, without loading history.
+func (s *Store) LocalThreadCanCreateDraft(id string) (bool, error) {
+	if !domain.ValidID(id) {
+		return false, domain.Invalid("Invalid session ID")
+	}
+	var allowed bool
+	err := s.locked(syscall.LOCK_SH, func() error {
+		local, err := s.readLocalRaw(id)
+		if err != nil || local == nil {
+			return err
+		}
+		allowed = domain.CanCreateRunDraft(local.PermissionMode)
+		return nil
+	})
+	return allowed, err
+}
+
+func (tx *Tx) readLocal(id string) (*localThread, error) {
+	// After the history link but before the receipt, a crash may leave a
+	// fully written draft. Hide it from readers and all tx.owned mutations.
+	if h := tx.history[id]; h.handoff != nil && h.thread.OwnerMachineID == tx.store.machine && h.generation == 0 {
+		r, err := tx.incoming(h.handoff.HandoffID)
+		if err != nil {
+			return nil, err
+		}
+		if r.Link != *h.handoff {
+			return nil, domain.ErrConflict
+		}
+		if r.Prepared != nil {
+			return nil, nil
+		}
+	}
+	local, err := tx.store.readLocalRaw(id)
+	if err != nil || local == nil {
+		return local, err
+	}
 	// The replacement start and its cutoff commit in the same history batch.
 	if local.Rewind != nil && local.Rewind.BaseGeneration != tx.history[id].generation {
 		local.Rewind = nil
 	}
-	return &local, nil
+	return local, nil
 }
 
 func (tx *Tx) requireWrite() error {

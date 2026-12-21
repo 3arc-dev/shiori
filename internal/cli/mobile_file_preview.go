@@ -36,53 +36,21 @@ func (c *commandLine) mobileFilePreviewMethod() socketapi.Handler {
 			return nil, domain.Invalid("Invalid session ID or path")
 		}
 		var thread domain.Thread
-		var projects []domain.Project
+		var roots map[string]string
 		err := c.store.Read(func(tx *state.Tx) error {
 			id, err := tx.ResolveThreadID(p.ID)
 			if err != nil {
 				return err
 			}
-			projects, err = tx.Projects()
+			thread, err = tx.Get(id, nil)
 			if err != nil {
 				return err
 			}
-			thread, err = tx.Get(id, projects)
-			if deviceID := remote.CallerID(ctx); deviceID != "" && err == nil {
-				return tx.ValidateRemoteAccess(thread, deviceID, domain.RemoteExecute)
-			}
+			roots, err = tx.PreviewRoots(thread, remote.CallerID(ctx))
 			return err
 		})
 		if err != nil {
 			return nil, err
-		}
-		if thread.ReadOnly {
-			return nil, domain.ErrReadOnly
-		}
-		// Compare the physical directories, but accept paths written through
-		// either registered alias. Never resolve a symlink below a permitted root.
-		type previewRoot struct{ alias, real string }
-		var roots []previewRoot
-		match := func(registered, active string) bool {
-			real, err := filepath.EvalSymlinks(registered)
-			if err != nil {
-				return false
-			}
-			other, err := filepath.EvalSymlinks(active)
-			if err != nil || real != other {
-				return false
-			}
-			roots = append(roots, previewRoot{registered, real}, previewRoot{active, real}, previewRoot{real, real})
-			return true
-		}
-		for _, project := range projects {
-			if !match(project.Cwd, thread.Cwd) || project.AdditionalDirs == nil {
-				continue
-			}
-			for _, dir := range *project.AdditionalDirs {
-				for _, active := range thread.AdditionalDirs {
-					match(dir, active)
-				}
-			}
 		}
 		path := p.Path
 		if !filepath.IsAbs(path) {
@@ -95,19 +63,18 @@ func (c *commandLine) mobileFilePreviewMethod() socketapi.Handler {
 		}
 		// An explicitly registered nested root takes precedence over its
 		// parent, including when the nested root is itself a symlink.
-		var best previewRoot
-		var relative string
-		for _, root := range roots {
-			rel, err := filepath.Rel(root.alias, path)
+		var best, relative string
+		for alias := range roots {
+			rel, err := filepath.Rel(alias, path)
 			if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || filepath.IsAbs(rel) {
 				continue
 			}
-			if len(root.alias) > len(best.alias) {
-				best, relative = root, rel
+			if len(alias) > len(best) {
+				best, relative = alias, rel
 			}
 		}
 		if relative != "" {
-			data, err := readPreview(best.real, relative)
+			data, err := readPreview(roots[best], relative)
 			if err != nil {
 				return nil, err
 			}

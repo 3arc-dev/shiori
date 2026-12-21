@@ -551,7 +551,7 @@ func TestAnswerPermissionThroughLiveSocket(t *testing.T) {
 		t.Fatal(err)
 	}
 	var received atomic.Bool
-	cleanup, err := app.StartPermissionSocket(context.Background(), root, thread.ID, started.Run.TurnID, func(_ context.Context, request, option string) error {
+	cleanup, err := app.StartPermissionSocket(context.Background(), root, thread.ID, started.Run.TurnID, func(_ context.Context, request, option, _ string) error {
 		received.Store(request == "request-1" && option == "accept")
 		return nil
 	})

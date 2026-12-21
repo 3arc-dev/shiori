@@ -38,6 +38,8 @@ message AnswerPermissionRequest {
   optional string turn_id = 2;
   optional string request_id = 3;
   optional string option_id = 4;
+  // Only the local gateway forwards a paired device's identity.
+  optional string device_id = 5;
 }
 
 message AnswerPermissionResponse {}

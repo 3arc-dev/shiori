@@ -940,17 +940,21 @@ func (u *UI) finishJob(job *uiRun, acp *acpSession, thread domain.Thread, err er
 func (u *UI) ownedRun(id, deviceID string) (*uiRun, error) {
 	u.mu.Lock()
 	defer u.mu.Unlock()
-	return u.ownedRunLocked(id, deviceID, domain.RemoteFull)
+	return u.ownedRunLocked(id, deviceID, "")
 }
 
-func (u *UI) ownedRunLocked(id, deviceID string, required domain.RemoteScope) (*uiRun, error) {
-	var turnID string
+func (u *UI) ownedRunLocked(id, deviceID, stopTurnID string) (*uiRun, error) {
+	job := u.active[id]
 	if err := u.store.Read(func(tx *state.Tx) error {
 		t, err := tx.Get(id, nil)
 		if err != nil {
 			return err
 		}
 		if deviceID != "" {
+			required := domain.RemoteFull
+			if stopTurnID != "" {
+				required = domain.RemoteExecute
+			}
 			if err := tx.ValidateRemoteAccess(t, deviceID, required); err != nil {
 				return err
 			}
@@ -958,17 +962,20 @@ func (u *UI) ownedRunLocked(id, deviceID string, required domain.RemoteScope) (*
 		if t.ReadOnly {
 			return domain.ErrReadOnly
 		}
-		if t.Running() {
-			turnID = t.Turns[len(t.Turns)-1].ID
+		if job == nil || !t.Running() || len(t.Turns) == 0 || job.started.Run.TurnID != t.Turns[len(t.Turns)-1].ID {
+			return domain.ErrConflict
+		}
+		if stopTurnID != "" {
+			if job.started.Run.TurnID != stopTurnID {
+				return domain.ErrConflict
+			}
+			job.cancel()
 		}
 		return nil
 	}); err != nil {
 		return nil, err
 	}
-	if job := u.active[id]; job != nil && job.started.Run.TurnID == turnID {
-		return job, nil
-	}
-	return nil, domain.ErrConflict
+	return job, nil
 }
 
 // ActiveTurns returns a snapshot without holding the UI lock while reading the store.
@@ -997,15 +1004,12 @@ func (u *UI) stopTurn(id, turnID, deviceID string) error {
 	}
 	u.mu.Lock()
 	defer u.mu.Unlock()
-	job, err := u.ownedRunLocked(id, deviceID, domain.RemoteExecute)
+	job, err := u.ownedRunLocked(id, deviceID, turnID)
 	if err != nil {
 		return err
 	}
-	if job.started.Run.TurnID != turnID {
-		return domain.ErrConflict
-	}
+	// Notification checks can acquire state.lock under their own mutex.
 	job.stopNotifications()
-	job.cancel()
 	return nil
 }
 
@@ -1030,7 +1034,7 @@ func (u *UI) Answer(ctx context.Context, id, turnID, requestID, optionID string)
 func (u *UI) AnswerFrom(ctx context.Context, id, turnID, requestID, optionID, deviceID string) error {
 	job, err := u.ownedRun(id, deviceID)
 	if err == nil && usesApprovalHook(job.started.Thread.Provider) && job.started.Run.TurnID == turnID {
-		return AnswerPermissionSocket(ctx, u.store.Root(), id, turnID, requestID, optionID)
+		return answerPermissionSocket(ctx, u.store.Root(), id, turnID, requestID, optionID, deviceID)
 	}
 	if err != nil {
 		if !errors.Is(err, domain.ErrConflict) {
@@ -1056,7 +1060,7 @@ func (u *UI) AnswerFrom(ctx context.Context, id, turnID, requestID, optionID, de
 		if !domain.ValidProvider(thread.Provider) || thread.Status != "waiting_permission" || len(thread.Turns) == 0 || thread.Turns[len(thread.Turns)-1].ID != turnID {
 			return domain.ErrConflict
 		}
-		if err := AnswerPermissionSocket(ctx, u.store.Root(), id, turnID, requestID, optionID); err != nil {
+		if err := answerPermissionSocket(ctx, u.store.Root(), id, turnID, requestID, optionID, deviceID); err != nil {
 			var rpc *socketapi.Error
 			if errors.Is(err, os.ErrNotExist) || errors.Is(err, syscall.ECONNREFUSED) || errors.As(err, &rpc) && rpc.Code == "conflict" {
 				return domain.ErrConflict
@@ -1068,7 +1072,7 @@ func (u *UI) AnswerFrom(ctx context.Context, id, turnID, requestID, optionID, de
 	if (job.started.Thread.Provider != "agy" && job.started.Thread.Provider != "codex") || job.started.Run.TurnID != turnID {
 		return domain.ErrConflict
 	}
-	answer := permissionAnswer{id: requestID, option: optionID, result: make(chan error, 1), ctx: ctx}
+	answer := permissionAnswer{id: requestID, option: optionID, deviceID: deviceID, result: make(chan error, 1), ctx: ctx}
 	select {
 	case job.permissions <- answer:
 	case <-job.done:

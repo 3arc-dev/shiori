@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/3arc-dev/shiori/internal/domain"
@@ -100,6 +101,18 @@ type SubagentRequest struct {
 func (tx *Tx) CanSpawnSubagent(id string) (bool, error) {
 	link, err := tx.subagent(id)
 	return link == nil && err == nil, err
+}
+
+// CanSpawnSubagent checks the machine-local subsession record under a shared
+// state lock without loading the history cache.
+func (s *Store) CanSpawnSubagent(id string) (bool, error) {
+	var allowed bool
+	err := s.locked(syscall.LOCK_SH, func() error {
+		link, err := (&Tx{store: s}).subagent(id)
+		allowed = link == nil && err == nil
+		return err
+	})
+	return allowed, err
 }
 
 // Subagent returns the machine-local delegation record for a child thread.

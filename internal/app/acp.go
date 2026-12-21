@@ -64,9 +64,30 @@ type permissionRequest struct {
 }
 
 type permissionAnswer struct {
-	id, option string
-	result     chan error
-	ctx        context.Context
+	id, option, deviceID string
+	result               chan error
+	ctx                  context.Context
+}
+
+// The owning event loop accepts a remote decision only after matching the
+// pending request and checking the current grants. No lock crosses provider I/O.
+func (a permissionAnswer) authorize(store *state.Store, started state.Started) error {
+	if a.deviceID == "" {
+		return nil
+	}
+	return store.Read(func(tx *state.Tx) error {
+		thread, err := tx.Get(started.Thread.ID, nil)
+		if err != nil || !thread.Running() || len(thread.Turns) == 0 || thread.Turns[len(thread.Turns)-1].ID != started.Run.TurnID {
+			return domain.ErrConflict
+		}
+		if err := tx.ValidateRemoteAccess(thread, a.deviceID, domain.RemoteFull); err != nil {
+			return state.ErrRemoteForbidden
+		}
+		if a.ctx == nil || a.ctx.Err() != nil {
+			return domain.ErrConflict
+		}
+		return nil
+	})
 }
 
 // acpHost holds the state store and warning handler shared by UI and CLI ACP runs.
@@ -169,12 +190,12 @@ func openACPProcess(ctx context.Context, host *acpHost, owner runner.Identity, j
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		return host.store.Update(func(tx *state.Tx) error { return tx.TrackACP(instance, owner, i) })
+		return host.store.TrackACP(instance, owner, i)
 	})
 	if err != nil {
 		cancel()
 		if !errors.Is(err, runner.ErrReapUnconfirmed) {
-			_ = host.store.Update(func(tx *state.Tx) error { return tx.ForgetACP(instance) })
+			_ = host.store.ForgetACP(instance)
 		}
 		return nil, err
 	}
@@ -192,7 +213,7 @@ func openACPProcess(ctx context.Context, host *acpHost, owner runner.Identity, j
 			exited(a)
 		}
 		if !errors.Is(process.Err, runner.ErrReapUnconfirmed) {
-			if err := host.store.Update(func(tx *state.Tx) error { return tx.ForgetACP(instance) }); err != nil {
+			if err := host.store.ForgetACP(instance); err != nil {
 				host.warn(err)
 			}
 		}
@@ -290,8 +311,8 @@ func ExecuteACPCLI(ctx context.Context, store *state.Store, started state.Starte
 	job := &uiRun{started: started, cancel: cancel, done: make(chan struct{}), permissions: make(chan permissionAnswer)}
 	defer close(job.done)
 	done := make(chan struct{})
-	cleanup, sockErr := StartPermissionSocket(ctx, store.Root(), started.Thread.ID, started.Run.TurnID, func(c context.Context, requestID, optionID string) error {
-		answer := permissionAnswer{id: requestID, option: optionID, result: make(chan error, 1), ctx: c}
+	cleanup, sockErr := StartPermissionSocket(ctx, store.Root(), started.Thread.ID, started.Run.TurnID, func(c context.Context, requestID, optionID, deviceID string) error {
+		answer := permissionAnswer{deviceID: deviceID, id: requestID, option: optionID, result: make(chan error, 1), ctx: c}
 		select {
 		case job.permissions <- answer:
 		case <-done:
@@ -497,7 +518,7 @@ func (t *acpTurn) request(method string, params any) (map[string]any, error) {
 		case answer := <-t.job.permissions:
 			err := t.answer(answer)
 			answer.result <- err
-			if err != nil && !errors.Is(err, domain.ErrConflict) {
+			if err != nil && !errors.Is(err, domain.ErrConflict) && !errors.Is(err, state.ErrRemoteForbidden) {
 				return nil, err
 			}
 		case line, ok := <-a.lines:
@@ -1446,6 +1467,11 @@ func (t *acpTurn) answer(answer permissionAnswer) error {
 			privateID, exists := pending.optionIDs[answer.option]
 			if !exists {
 				return domain.ErrConflict
+			}
+			if answer.deviceID != "" {
+				if err := answer.authorize(t.host.store, t.job.started); err != nil {
+					return err
+				}
 			}
 			send := func() error { return t.respond(pending.id, privateID) }
 			if pending.tracked {

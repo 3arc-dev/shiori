@@ -498,6 +498,24 @@ func TestCodexApprovalIsScopedToTurnServerAndBundle(t *testing.T) {
 	f.response(t, 3, "decline")
 }
 
+func TestCodexRejectsRevokedAnswerWithoutConsumingPermission(t *testing.T) {
+	f := newCodexPermissionFixture(t)
+	f.request(t, "1", "cua_repl", "dev.example.app", false)
+	var a permissionAnswer
+	for id, p := range f.turn.pending {
+		for option, decision := range p.optionIDs {
+			if decision == "accept" {
+				a = permissionAnswer{id: id, option: option, deviceID: "revoked", ctx: t.Context()}
+			}
+		}
+	}
+	if err := f.turn.answer(a); !errors.Is(err, state.ErrRemoteForbidden) {
+		t.Fatalf("revoked decision: %v", err)
+	}
+	f.answer(t, "decline")
+	f.response(t, 1, "decline")
+}
+
 func TestCodexRejectsCancelledAnswerOrRun(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()

@@ -178,6 +178,16 @@ public nonisolated struct Shiori_Worker_V1_AnswerPermissionRequest: Sendable {
   /// Clears the value of `optionID`. Subsequent reads from it will return its default value.
   public mutating func clearOptionID() {self._optionID = nil}
 
+  /// Only the local gateway forwards a paired device's identity.
+  public var deviceID: String {
+    get {_deviceID ?? String()}
+    set {_deviceID = newValue}
+  }
+  /// Returns true if `deviceID` has been explicitly set.
+  public var hasDeviceID: Bool {self._deviceID != nil}
+  /// Clears the value of `deviceID`. Subsequent reads from it will return its default value.
+  public mutating func clearDeviceID() {self._deviceID = nil}
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -186,6 +196,7 @@ public nonisolated struct Shiori_Worker_V1_AnswerPermissionRequest: Sendable {
   fileprivate var _turnID: String? = nil
   fileprivate var _requestID: String? = nil
   fileprivate var _optionID: String? = nil
+  fileprivate var _deviceID: String? = nil
 }
 
 public nonisolated struct Shiori_Worker_V1_AnswerPermissionResponse: Sendable {
@@ -449,7 +460,7 @@ nonisolated extension Shiori_Worker_V1_RunSteerResponse: SwiftProtobuf.Message, 
 
 nonisolated extension Shiori_Worker_V1_AnswerPermissionRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".AnswerPermissionRequest"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}thread_id\0\u{3}turn_id\0\u{3}request_id\0\u{3}option_id\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}thread_id\0\u{3}turn_id\0\u{3}request_id\0\u{3}option_id\0\u{3}device_id\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -461,6 +472,7 @@ nonisolated extension Shiori_Worker_V1_AnswerPermissionRequest: SwiftProtobuf.Me
       case 2: try { try decoder.decodeSingularStringField(value: &self._turnID) }()
       case 3: try { try decoder.decodeSingularStringField(value: &self._requestID) }()
       case 4: try { try decoder.decodeSingularStringField(value: &self._optionID) }()
+      case 5: try { try decoder.decodeSingularStringField(value: &self._deviceID) }()
       default: break
       }
     }
@@ -483,6 +495,9 @@ nonisolated extension Shiori_Worker_V1_AnswerPermissionRequest: SwiftProtobuf.Me
     try { if let v = self._optionID {
       try visitor.visitSingularStringField(value: v, fieldNumber: 4)
     } }()
+    try { if let v = self._deviceID {
+      try visitor.visitSingularStringField(value: v, fieldNumber: 5)
+    } }()
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -491,6 +506,7 @@ nonisolated extension Shiori_Worker_V1_AnswerPermissionRequest: SwiftProtobuf.Me
     if lhs._turnID != rhs._turnID {return false}
     if lhs._requestID != rhs._requestID {return false}
     if lhs._optionID != rhs._optionID {return false}
+    if lhs._deviceID != rhs._deviceID {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
