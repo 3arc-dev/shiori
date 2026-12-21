@@ -196,7 +196,8 @@ public final class ConnectAPI: Sendable {
         if let local = rpc?.exception as? APIError { return local }
         let code = rpc?.code ?? status
         let message = rpc?.message ?? error?.localizedDescription ?? code.name
-        if let detail: Shiori_Common_V1_ErrorDetail = rpc?.unpackedDetails().first, !detail.reason.isEmpty {
+        let details: [Shiori_Common_V1_ErrorDetail]? = rpc?.unpackedDetails()
+        if let detail = details?.first, !detail.reason.isEmpty {
             return .rpc(code: detail.reason, message: message)
         }
         if status == .unauthenticated || code == .unauthenticated {
