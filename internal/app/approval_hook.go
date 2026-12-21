@@ -132,6 +132,9 @@ func hookEvent(owner *approvalOwner, h hookInput) domain.Event {
 			event["command"] = command
 			event["commandCandidates"] = shell.candidates()
 			lines, allowed = owner.staticLines(shell, approvalRules{})
+			if !allowed {
+				addApprovalContext(event, shell, h.Cwd, str(h.Input["description"]), str(h.Input["explanation"]))
+			}
 		}
 	} else if rules, ok := owner.currentRules(approvalRules{}); ok && sameDir {
 		lines, allowed = rules.toolMatch(op)

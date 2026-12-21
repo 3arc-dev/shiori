@@ -74,6 +74,14 @@ Use **Settings → Auto-approval** to edit global allow rules and additional pro
 - In a session, request `read_session` with `approvals: true` to review that session’s history and propose rules. The MCP tool cannot save settings.
 - Provider-side decisions that never reach Shiori have no Shiori approval entry. Only new requests with structured approval records appear. Some model approvals omit command details for privacy.
 
+### Reading a shell approval on Mac
+
+The approval card separates the provider’s explanation of why it needs permission from the actions Shiori recognizes and the reason automatic approval stopped. Shiori shows a purpose when it recognizes one. Missing explanations are not guessed. The original command remains available for review.
+
+For the first literal script path, Shiori can inspect a regular file up to 16 KiB in the working directory or its subdirectories. A short opening comment is labeled as the author’s description. Shell scripts use the shell parser. Python, Ruby, JavaScript and Perl use hints from common library calls. For user-owned scripts directly in the system temporary directory, only fixed action labels are shown. Unreadable, oversized or potentially sensitive scripts have no preview.
+
+These hints can miss actions or describe code that never runs. They are a snapshot, not an execution guarantee. Shiori does not run a script to describe it or send its contents to the approval model. The displayed context is part of the session history and does not grant permissions.
+
 ### Model-assisted approval settings
 
 Open **Settings → Auto-approval** on the Mac. Use **Save** to store the rules and model settings together. The default permission mode stays under Permissions & Approvals.

@@ -50,6 +50,22 @@ func TestViewModelRoundTrip(t *testing.T) {
 	}
 }
 
+func TestApprovalContextIsTypedAndLocal(t *testing.T) {
+	var event session.Event
+	if err := Encode(json.RawMessage(`{"type":"permission","approvalContext":{"justification":"check changes","steps":["script"],"script":"check","scriptSteps":["test"],"scriptNote":"Run tests","future":true}}`), &event); err != nil {
+		t.Fatal(err)
+	}
+	c := event.GetApprovalContext()
+	if c.GetJustification() != "check changes" || c.GetScript() != "check" || c.GetScriptNote() != "Run tests" ||
+		!reflect.DeepEqual(c.GetSteps(), []string{"script"}) || !reflect.DeepEqual(c.GetScriptSteps(), []string{"test"}) ||
+		string(c.GetExtraJson()) != `{"future":true}` || len(event.GetExtraJson()) != 0 {
+		t.Fatalf("missing approval context: %v", &event)
+	}
+	if (&session.MobileEvent{}).ProtoReflect().Descriptor().Fields().ByJSONName("approvalContext") != nil {
+		t.Fatal("local script details are not part of mobile events")
+	}
+}
+
 func TestModelInputValidation(t *testing.T) {
 	for name, raw := range map[string]string{"judgeSettings.set": `{"settings":{"exclusions":null}}`, "threads.stop": `{"unexpected":true}`} {
 		if err := Encode(json.RawMessage(raw), ByName(name).Input.New().Interface()); err == nil {

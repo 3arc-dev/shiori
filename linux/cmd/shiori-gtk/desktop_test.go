@@ -122,6 +122,26 @@ func TestAttachmentLimits(t *testing.T) {
 	}
 }
 
+func TestApprovalContextIsExplanatoryOnly(t *testing.T) {
+	ctx := map[string]any{
+		"justification": "Verify the change.", "steps": []any{"script", "tail:19"},
+		"script": "check.sh", "scriptNote": "Local checks", "scriptSteps": []any{"test", "partial"},
+	}
+	e := domain.Event{"command": "sh check.sh", "approvalContext": ctx}
+	text := approvalText(e)
+	for _, want := range []string{"sh check.sh", "Check test results", "Verify the change.", "Run a script → Show the last 19 lines", "Local checks", "Run tests → Only partially analyzed"} {
+		if !strings.Contains(text, want) || len(exactCandidates(e)) != 0 {
+			t.Fatalf("missing %q or unsafe rule candidate: %s", want, text)
+		}
+	}
+	for _, hidden := range []domain.Event{{"masked": true, "approvalSource": "model"}, {"approvalSource": "secret"}} {
+		hidden["approvalContext"] = ctx
+		if strings.Contains(approvalText(hidden), "Local checks") {
+			t.Fatal("masked script context visible")
+		}
+	}
+}
+
 func TestMaskedApprovalAndQuota(t *testing.T) {
 	audit := domain.Event{"masked": true, "approvalSource": "model", "command": "private-value",
 		"approvalOperations": []string{"private-value"}, "approvalSummary": "shell go test …",

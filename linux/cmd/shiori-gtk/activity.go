@@ -39,7 +39,113 @@ func approvalText(event domain.Event) string {
 			lines = append(lines, text)
 		}
 	}
+	if c, ok := event["approvalContext"].(map[string]any); ok && !masked {
+		lines = append(lines, approvalDetails(c)...)
+	}
 	return strings.Join(lines, "\n")
+}
+
+// The daemon supplies display hints. Keep the original command visible and
+// never use these descriptions as permission options or rule candidates.
+func approvalDetails(c domain.Event) []string {
+	actions := func(key string) (string, string) {
+		steps, _ := c[key].([]any)
+		var labels []string
+		first := ""
+		for _, raw := range steps {
+			if code, ok := raw.(string); ok && code != "" {
+				if first == "" {
+					first = code
+				}
+				labels = append(labels, approvalStep(code))
+			}
+		}
+		return first, strings.Join(labels, " → ")
+	}
+	first, steps := actions("steps")
+	scriptFirst, scriptSteps := actions("scriptSteps")
+	if first == "script" {
+		first = scriptFirst
+	}
+	purpose := map[string]string{
+		"xctest": "Check test results", "test": "Check test results", "build": "Verify the build",
+		"gitStatus": "Review changes", "gitDiff": "Review changes", "pullRequest": "Submit changes for review",
+		"install": "Prepare dependencies", "gitCommit": "Record changes", "gitPush": "Update the remote",
+	}
+	var lines []string
+	add := func(label, value string) {
+		if strings.TrimSpace(value) != "" {
+			lines = append(lines, label+"  ·  "+value)
+		}
+	}
+	add("Purpose", purpose[first])
+	add("Why needed (provider)", str(c, "justification"))
+	add("Actions", steps)
+	if script := str(c, "script"); script != "" {
+		add("Local script", script)
+		add("Author’s comment", str(c, "scriptNote"))
+		if scriptSteps == "" {
+			scriptSteps = "Contents unverified"
+		}
+		add("Actions (static analysis)", scriptSteps)
+	}
+	return lines
+}
+
+func approvalStep(code string) string {
+	switch code {
+	case "xctest":
+		return "Run XCTest"
+	case "test":
+		return "Run tests"
+	case "build":
+		return "Build"
+	case "install":
+		return "Install"
+	case "gitStatus":
+		return "Check Git status"
+	case "gitDiff":
+		return "Show Git diff"
+	case "gitCommit":
+		return "Commit changes"
+	case "gitPush":
+		return "Push to the remote"
+	case "pullRequest":
+		return "Create a pull request"
+	case "read":
+		return "Read files"
+	case "search":
+		return "Search"
+	case "write":
+		return "Write to a file"
+	case "append":
+		return "Append to a file"
+	case "remove":
+		return "Delete"
+	case "copy":
+		return "Copy"
+	case "move":
+		return "Move"
+	case "network":
+		return "Access the network"
+	case "subprocess":
+		return "Start a subprocess"
+	case "script":
+		return "Run a script"
+	case "exitStatus":
+		return "Return the saved exit code"
+	case "redirect":
+		return "Save output to a file"
+	case "partial":
+		return "Only partially analyzed"
+	}
+	if n, ok := strings.CutPrefix(code, "tail:"); ok {
+		return "Show the last " + n + " lines"
+	}
+	if name, ok := strings.CutPrefix(code, "run:"); ok {
+		return "Run " + name
+	}
+	return code
 }
 
 // Render provider text as selectable plain text inside the progress area.

@@ -4147,11 +4147,76 @@ public nonisolated struct Shiori_Session_V1_Event: @unchecked Sendable {
   /// Clears the value of `extraJson`. Subsequent reads from it will return its default value.
   public mutating func clearExtraJson() {_uniqueStorage()._extraJson = nil}
 
+  public var approvalContext: Shiori_Session_V1_ApprovalContext {
+    get {_storage._approvalContext ?? Shiori_Session_V1_ApprovalContext()}
+    set {_uniqueStorage()._approvalContext = newValue}
+  }
+  /// Returns true if `approvalContext` has been explicitly set.
+  public var hasApprovalContext: Bool {_storage._approvalContext != nil}
+  /// Clears the value of `approvalContext`. Subsequent reads from it will return its default value.
+  public mutating func clearApprovalContext() {_uniqueStorage()._approvalContext = nil}
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
 
   fileprivate var _storage = _StorageClass.defaultInstance
+}
+
+/// Local display hints only. Never use these in matching or execution.
+public nonisolated struct Shiori_Session_V1_ApprovalContext: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var justification: String {
+    get {_justification ?? String()}
+    set {_justification = newValue}
+  }
+  /// Returns true if `justification` has been explicitly set.
+  public var hasJustification: Bool {self._justification != nil}
+  /// Clears the value of `justification`. Subsequent reads from it will return its default value.
+  public mutating func clearJustification() {self._justification = nil}
+
+  public var steps: [String] = []
+
+  public var script: String {
+    get {_script ?? String()}
+    set {_script = newValue}
+  }
+  /// Returns true if `script` has been explicitly set.
+  public var hasScript: Bool {self._script != nil}
+  /// Clears the value of `script`. Subsequent reads from it will return its default value.
+  public mutating func clearScript() {self._script = nil}
+
+  public var scriptSteps: [String] = []
+
+  public var scriptNote: String {
+    get {_scriptNote ?? String()}
+    set {_scriptNote = newValue}
+  }
+  /// Returns true if `scriptNote` has been explicitly set.
+  public var hasScriptNote: Bool {self._scriptNote != nil}
+  /// Clears the value of `scriptNote`. Subsequent reads from it will return its default value.
+  public mutating func clearScriptNote() {self._scriptNote = nil}
+
+  public var extraJson: Data {
+    get {_extraJson ?? Data()}
+    set {_extraJson = newValue}
+  }
+  /// Returns true if `extraJson` has been explicitly set.
+  public var hasExtraJson: Bool {self._extraJson != nil}
+  /// Clears the value of `extraJson`. Subsequent reads from it will return its default value.
+  public mutating func clearExtraJson() {self._extraJson = nil}
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+
+  fileprivate var _justification: String? = nil
+  fileprivate var _script: String? = nil
+  fileprivate var _scriptNote: String? = nil
+  fileprivate var _extraJson: Data? = nil
 }
 
 /// Display fields only. Do not forward raw events or unprojected provider payloads.
@@ -9239,7 +9304,7 @@ nonisolated extension Shiori_Session_V1_RunningTool: SwiftProtobuf.Message, Swif
 
 nonisolated extension Shiori_Session_V1_Event: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".Event"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}type\0\u{1}text\0\u{1}name\0\u{1}status\0\u{3}started_at\0\u{1}message\0\u{1}kind\0\u{3}reset_at\0\u{1}used\0\u{1}size\0\u{3}request_id\0\u{1}title\0\u{3}app_name\0\u{3}bundle_id\0\u{3}server_name\0\u{1}options\0\u{1}decision\0\u{3}auto_approved\0\u{3}auto_approved_reason\0\u{3}reason_code\0\u{1}model\0\u{1}command\0\u{3}latency_ms\0\u{1}timestamp\0\u{1}outcome\0\u{3}approval_summary\0\u{3}approval_reason\0\u{5}input_json\0input\0\u{5}output_json\0output\0\u{1}line\0\u{1}subtype\0\u{1}prompt\0\u{3}sent_at\0\u{1}attachments\0\u{3}queue_message_id\0\u{3}rewind_turn_id\0\u{3}fork_from\0\u{3}fork_turn_id\0\u{1}masked\0\u{1}sensitive\0\u{3}command_cwd\0\u{3}command_candidates\0\u{3}approval_operations\0\u{3}approval_source\0\u{3}approval_rule_lines\0\u{3}approval_outcome\0\u{3}extra_json\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}type\0\u{1}text\0\u{1}name\0\u{1}status\0\u{3}started_at\0\u{1}message\0\u{1}kind\0\u{3}reset_at\0\u{1}used\0\u{1}size\0\u{3}request_id\0\u{1}title\0\u{3}app_name\0\u{3}bundle_id\0\u{3}server_name\0\u{1}options\0\u{1}decision\0\u{3}auto_approved\0\u{3}auto_approved_reason\0\u{3}reason_code\0\u{1}model\0\u{1}command\0\u{3}latency_ms\0\u{1}timestamp\0\u{1}outcome\0\u{3}approval_summary\0\u{3}approval_reason\0\u{5}input_json\0input\0\u{5}output_json\0output\0\u{1}line\0\u{1}subtype\0\u{1}prompt\0\u{3}sent_at\0\u{1}attachments\0\u{3}queue_message_id\0\u{3}rewind_turn_id\0\u{3}fork_from\0\u{3}fork_turn_id\0\u{1}masked\0\u{1}sensitive\0\u{3}command_cwd\0\u{3}command_candidates\0\u{3}approval_operations\0\u{3}approval_source\0\u{3}approval_rule_lines\0\u{3}approval_outcome\0\u{3}extra_json\0\u{3}approval_context\0")
 
   fileprivate class _StorageClass {
     var _type: String? = nil
@@ -9289,6 +9354,7 @@ nonisolated extension Shiori_Session_V1_Event: SwiftProtobuf.Message, SwiftProto
     var _approvalRuleLines: [Int64] = []
     var _approvalOutcome: String? = nil
     var _extraJson: Data? = nil
+    var _approvalContext: Shiori_Session_V1_ApprovalContext? = nil
 
       // This property is used as the initial default value for new instances of the type.
       // The type itself is protecting the reference to its storage via CoW semantics.
@@ -9346,6 +9412,7 @@ nonisolated extension Shiori_Session_V1_Event: SwiftProtobuf.Message, SwiftProto
       _approvalRuleLines = source._approvalRuleLines
       _approvalOutcome = source._approvalOutcome
       _extraJson = source._extraJson
+      _approvalContext = source._approvalContext
     }
   }
 
@@ -9411,6 +9478,7 @@ nonisolated extension Shiori_Session_V1_Event: SwiftProtobuf.Message, SwiftProto
         case 45: try { try decoder.decodeRepeatedInt64Field(value: &_storage._approvalRuleLines) }()
         case 46: try { try decoder.decodeSingularStringField(value: &_storage._approvalOutcome) }()
         case 47: try { try decoder.decodeSingularBytesField(value: &_storage._extraJson) }()
+        case 48: try { try decoder.decodeSingularMessageField(value: &_storage._approvalContext) }()
         default: break
         }
       }
@@ -9564,6 +9632,9 @@ nonisolated extension Shiori_Session_V1_Event: SwiftProtobuf.Message, SwiftProto
       try { if let v = _storage._extraJson {
         try visitor.visitSingularBytesField(value: v, fieldNumber: 47)
       } }()
+      try { if let v = _storage._approvalContext {
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 48)
+      } }()
     }
     try unknownFields.traverse(visitor: &visitor)
   }
@@ -9620,10 +9691,70 @@ nonisolated extension Shiori_Session_V1_Event: SwiftProtobuf.Message, SwiftProto
         if _storage._approvalRuleLines != rhs_storage._approvalRuleLines {return false}
         if _storage._approvalOutcome != rhs_storage._approvalOutcome {return false}
         if _storage._extraJson != rhs_storage._extraJson {return false}
+        if _storage._approvalContext != rhs_storage._approvalContext {return false}
         return true
       }
       if !storagesAreEqual {return false}
     }
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Shiori_Session_V1_ApprovalContext: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".ApprovalContext"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}justification\0\u{1}steps\0\u{1}script\0\u{3}script_steps\0\u{3}script_note\0\u{3}extra_json\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self._justification) }()
+      case 2: try { try decoder.decodeRepeatedStringField(value: &self.steps) }()
+      case 3: try { try decoder.decodeSingularStringField(value: &self._script) }()
+      case 4: try { try decoder.decodeRepeatedStringField(value: &self.scriptSteps) }()
+      case 5: try { try decoder.decodeSingularStringField(value: &self._scriptNote) }()
+      case 6: try { try decoder.decodeSingularBytesField(value: &self._extraJson) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    // The use of inline closures is to circumvent an issue where the compiler
+    // allocates stack space for every if/case branch local when no optimizations
+    // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+    // https://github.com/apple/swift-protobuf/issues/1182
+    try { if let v = self._justification {
+      try visitor.visitSingularStringField(value: v, fieldNumber: 1)
+    } }()
+    if !self.steps.isEmpty {
+      try visitor.visitRepeatedStringField(value: self.steps, fieldNumber: 2)
+    }
+    try { if let v = self._script {
+      try visitor.visitSingularStringField(value: v, fieldNumber: 3)
+    } }()
+    if !self.scriptSteps.isEmpty {
+      try visitor.visitRepeatedStringField(value: self.scriptSteps, fieldNumber: 4)
+    }
+    try { if let v = self._scriptNote {
+      try visitor.visitSingularStringField(value: v, fieldNumber: 5)
+    } }()
+    try { if let v = self._extraJson {
+      try visitor.visitSingularBytesField(value: v, fieldNumber: 6)
+    } }()
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Shiori_Session_V1_ApprovalContext, rhs: Shiori_Session_V1_ApprovalContext) -> Bool {
+    if lhs._justification != rhs._justification {return false}
+    if lhs.steps != rhs.steps {return false}
+    if lhs._script != rhs._script {return false}
+    if lhs.scriptSteps != rhs.scriptSteps {return false}
+    if lhs._scriptNote != rhs._scriptNote {return false}
+    if lhs._extraJson != rhs._extraJson {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

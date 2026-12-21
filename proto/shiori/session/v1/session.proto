@@ -638,6 +638,17 @@ message Event {
   // Unknown provider event fields are preserved for local, full-fidelity reads.
   // MobileEvent deliberately has no extension payload.
   optional bytes extra_json = 47;
+  ApprovalContext approval_context = 48;
+}
+
+// Local display hints only. Never use these in matching or execution.
+message ApprovalContext {
+  optional string justification = 1;
+  repeated string steps = 2;
+  optional string script = 3;
+  repeated string script_steps = 4;
+  optional string script_note = 5;
+  optional bytes extra_json = 6;
 }
 
 // Display fields only. Do not forward raw events or unprojected provider payloads.

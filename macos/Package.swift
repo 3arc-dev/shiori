@@ -46,7 +46,7 @@ let package = Package(
         ),
         .testTarget(
             name: "ShioriTests",
-            dependencies: ["ShioriCore", "ShioriApp"],
+            dependencies: ["ShioriCore", "ShioriApp", "ShioriWire"],
             path: "Tests/ShioriTests"
         ),
     ]
