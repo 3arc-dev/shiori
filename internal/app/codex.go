@@ -94,12 +94,7 @@ func executeCodexAppServer(ctx context.Context, store *state.Store, started stat
 		case <-c.Done():
 			return c.Err()
 		}
-		select {
-		case err := <-a.result:
-			return err
-		case <-done:
-			return domain.ErrConflict
-		}
+		return <-a.result
 	})
 	steerPath, pathErr := steerSocketPath(store.Root(), started.Thread.ID)
 	var steerCleanup func()
@@ -134,14 +129,7 @@ func executeCodexAppServer(ctx context.Context, store *state.Store, started stat
 			case <-c.Done():
 				return nil, &socketapi.Error{Code: "conflict", Message: c.Err().Error()}
 			}
-			select {
-			case e = <-req.result:
-			case <-done:
-				e = domain.ErrConflict
-			case <-c.Done():
-				e = c.Err()
-			}
-			if e != nil {
+			if e := <-req.result; e != nil {
 				return nil, steerSocketRPCError(e)
 			}
 			return struct{}{}, nil

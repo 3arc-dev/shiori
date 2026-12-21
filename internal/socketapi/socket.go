@@ -140,7 +140,7 @@ func ServeNamed(ctx context.Context, listener *net.UnixListener, methods Methods
 		clients.Add(1)
 		go func() {
 			defer clients.Done()
-			serveConnection(ctx, conn, mux, nil)
+			serveConnection(ctx, conn, mux, nil, access == wire.Worker)
 		}()
 	}
 }
@@ -166,7 +166,7 @@ func Inherited(file *os.File) (*net.UnixConn, error) {
 }
 
 func ServeUI(ctx context.Context, conn *net.UnixConn, methods Methods, disconnect context.CancelFunc) {
-	serveConnection(ctx, conn, NewMux(wire.UI, methods, ResponseLimit), disconnect)
+	serveConnection(ctx, conn, NewMux(wire.UI, methods, ResponseLimit), disconnect, false)
 }
 
 func VerifyPeerUID(fd int, expectedUID int) error {

@@ -299,12 +299,9 @@ func ExecuteACPCLI(ctx context.Context, store *state.Store, started state.Starte
 		case <-c.Done():
 			return c.Err()
 		}
-		select {
-		case err := <-answer.result:
-			return err
-		case <-done:
-			return domain.ErrConflict
-		}
+		// The unbuffered handoff guarantees a result, even if the turn
+		// finishes before this handler resumes.
+		return <-answer.result
 	})
 	closePermissionSocket := sync.OnceFunc(func() {
 		close(done)

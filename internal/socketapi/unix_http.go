@@ -59,7 +59,7 @@ func (w streamWriter) Flush() {
 	_ = ctl.Flush()
 }
 
-func serveConnection(parent context.Context, conn net.Conn, mux http.Handler, disconnect context.CancelFunc) {
+func serveConnection(parent context.Context, conn net.Conn, mux http.Handler, disconnect context.CancelFunc, worker bool) {
 	lifetime, cancel := context.WithCancel(parent)
 	listener := &singleListener{conn: conn, lifetime: lifetime, cancel: cancel}
 	var handlers sync.RWMutex
@@ -79,13 +79,22 @@ func serveConnection(parent context.Context, conn net.Conn, mux http.Handler, di
 		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			handlers.RLock()
 			defer handlers.RUnlock()
-			if lifetime.Err() == nil {
-				mux.ServeHTTP(streamWriter{w}, r)
+			if lifetime.Err() != nil {
+				http.Error(w, "Socket closed", http.StatusServiceUnavailable)
+				return
 			}
+			mux.ServeHTTP(streamWriter{w}, r)
 		}),
 	}
 	_ = server.Serve(listener)
 	cancel()
+	if worker && parent.Err() != nil {
+		// A final answer can finish the run before HTTP/2 sends its reply.
+		// Drain in-flight replies without letting a stalled peer keep the worker alive.
+		ctx, stop := context.WithTimeout(context.Background(), time.Second)
+		_ = server.Shutdown(ctx)
+		stop()
+	}
 	_ = server.Close()
 	if disconnect != nil {
 		disconnect()

@@ -52,6 +52,33 @@ func TestPermissionSocketRequiresMatchingLiveRequest(t *testing.T) {
 	}
 }
 
+func TestPermissionSocketFlushesFinalAnswerDuringWorkerShutdown(t *testing.T) {
+	root, err := os.MkdirTemp("/tmp", "shiori-ack-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(root)
+	if err := os.Mkdir(filepath.Join(root, "local"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	worker, finish := context.WithCancel(t.Context())
+	defer finish()
+	cleanup, err := StartPermissionSocket(worker, root, "thread", "turn", func(ctx context.Context, _, _ string) error {
+		// The provider can finish as soon as it consumes the last answer,
+		// before the socket handler has returned its acknowledgement.
+		finish()
+		<-ctx.Done()
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cleanup()
+	if err := AnswerPermissionSocket(t.Context(), root, "thread", "turn", "request", "allow"); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestUIAnswersCodexRunStartedByCLI(t *testing.T) {
 	root, err := os.MkdirTemp("/tmp", "shiori-ui-perm-")
 	if err != nil {
