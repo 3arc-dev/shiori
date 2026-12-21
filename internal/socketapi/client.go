@@ -18,24 +18,33 @@ import (
 
 // DialUI connects only to the private UI endpoint of a same-UID daemon.
 func DialUI(ctx context.Context, root string) (*Client, error) {
+	return dial(ctx, root, "ui.sock")
+}
+
+// DialNamed connects to the same-UID read-only endpoint.
+func DialNamed(ctx context.Context, root string) (*Client, error) {
+	return dial(ctx, root, "shiori.sock")
+}
+
+func dial(ctx context.Context, root, name string) (*Client, error) {
 	dir := filepath.Join(root, "local", "run")
-	path := filepath.Join(dir, "ui.sock")
+	path := filepath.Join(dir, name)
 	if len(path) >= len(unix.RawSockaddrUnix{}.Path) {
-		return nil, errors.New("UI socket path too long. Set SHIORI_STATE_DIR to a shorter path")
+		return nil, errors.New("Unix socket path too long. Set SHIORI_STATE_DIR to a shorter path")
 	}
 	info, err := os.Lstat(dir)
 	if err != nil {
 		return nil, err
 	}
 	if !info.IsDir() || !owned(info, 0700) {
-		return nil, errors.New("UI socket directory must be owned by the current user and have mode 0700")
+		return nil, errors.New("Unix socket directory must be owned by the current user and have mode 0700")
 	}
 	info, err = os.Lstat(path)
 	if err != nil {
 		return nil, err
 	}
 	if info.Mode()&os.ModeSocket == 0 || !owned(info, 0600) {
-		return nil, errors.New("UI socket must be owned by the current user and have mode 0600")
+		return nil, errors.New("Unix socket must be owned by the current user and have mode 0600")
 	}
 	conn, err := (&net.Dialer{}).DialContext(ctx, "unix", path)
 	if err != nil {

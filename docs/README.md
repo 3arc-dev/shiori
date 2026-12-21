@@ -7,6 +7,7 @@ Start with the [macOS](../README.md#build-the-macos-app) or [Linux](../linux/REA
 - [Mac app and keyboard shortcuts](desktop.md)
 - [Linux desktop app and keyboard shortcuts](../linux/README.md)
 - [CLI and automation reference](cli.md)
+- [Watch local session events](cli.md#watch-local-session-events)
 - [Build and pair an iPhone](iphone.md)
 
 ## Configure Shiori

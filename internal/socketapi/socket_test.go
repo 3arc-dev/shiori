@@ -285,3 +285,47 @@ func TestWaitRequestsDoNotBlockControl(t *testing.T) {
 	}
 	close(release)
 }
+
+func TestWatchDisconnectCancelsRPC(t *testing.T) {
+	root, err := os.MkdirTemp("/tmp", "watch-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(root)
+	if err := os.Mkdir(filepath.Join(root, "local"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	listener, cleanup, err := Listen(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cleanup()
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	started, stopped := make(chan struct{}), make(chan struct{})
+	go ServeNamed(ctx, listener, Methods{"events.watch": func(ctx context.Context, _ json.RawMessage) (any, *Error) {
+		close(started)
+		<-ctx.Done()
+		close(stopped)
+		return nil, nil
+	}})
+	client, err := DialNamed(ctx, root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	go client.Call(ctx, "events.watch", nil, nil)
+	select {
+	case <-started:
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	client.Close()
+	select {
+	case <-stopped:
+		if ctx.Err() != nil {
+			t.Fatal(ctx.Err())
+		}
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+}
