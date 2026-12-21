@@ -611,9 +611,10 @@ function titleFor(prompt: string): string {
 
 async function fetchAiQuota(): Promise<unknown[]> {
   const override = process.env.SHIORI_QUOTA_BIN;
-  const args = override ? ["--json"] : [fileURLToPath(new URL("../internal/app/ai-quota.rb", import.meta.url)), "--json"];
+  const args = override ? ["--json"] : ["run", "./cmd/ai-quota", "--json"];
   try {
-    const { stdout } = await execFileAsync(override || "ruby", args, {
+    const { stdout } = await execFileAsync(override || "go", args, {
+      cwd: override ? undefined : fileURLToPath(new URL("../", import.meta.url)),
       timeout: 20_000,
       maxBuffer: 1_048_576,
       env: environmentWithoutWebhookSecret(),

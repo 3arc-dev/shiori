@@ -36,7 +36,7 @@ Validate model and session IDs again before constructing argv and reject values 
 | codex | `SHIORI_CODEX_BIN` | `codex` on PATH |
 | pi | `SHIORI_PI_BIN` | `pi` on PATH |
 | agy | `SHIORI_AGY_BIN` | Executable `/opt/homebrew/bin/agy`, then `agy` on PATH |
-| Quota | `SHIORI_QUOTA_BIN` | Run the Go core's bundled `ai-quota.rb` with `ruby` |
+| Quota | `SHIORI_QUOTA_BIN` | Use the built-in Go quota reader |
 
 ## 3. State and Sync
 

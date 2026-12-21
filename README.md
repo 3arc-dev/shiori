@@ -40,7 +40,7 @@ go build -o ./shiori ./cmd/shiori
 ./shiori list --json
 ```
 
-The draft command prints a `shiori://thread/…` link. Look for the same session ID in the list. Open the draft in the [Mac app](#build-the-macos-app) or [Linux app](linux/README.md) if it uses the same state directory, or [run a prompt from the terminal](#build-the-cli). Ruby is needed for the bundled quota reader.
+The draft command prints a `shiori://thread/…` link. Look for the same session ID in the list. Open the draft in the [Mac app](#build-the-macos-app) or [Linux app](linux/README.md) if it uses the same state directory, or [run a prompt from the terminal](#build-the-cli).
 
 ## Hand off a change
 
@@ -89,7 +89,6 @@ The Go core is the current implementation. `src/`, `bin/`, and `npm start` are t
 To build the Mac app on macOS 14 or later:
 
 - Swift 6 (the Mac app is a Swift package)
-- Ruby (the build script)
 - Go 1.27.5, the version pinned in `mise.toml` and `go.mod` ([mise](https://mise.jdx.dev/) selects it)
 
 On Linux, the [GTK4 desktop app](linux/README.md) also requires GTK 4.14 or later, a C compiler, Make and pkg-config. Build both binaries with `make -C linux` and open `./linux/build/bin/shiori-gtk`.
@@ -102,18 +101,18 @@ The iPhone app additionally needs Xcode, XcodeGen, and an Apple development sign
 
 If you already cloned Shiori in the quickstart, skip the clone and start in the existing `shiori` directory.
 
-`macos/build_app.rb` is the supported way to produce the app. It compiles the SwiftUI executable with `swift build -c release`, builds the Go core, and places that binary at `shiori.app/Contents/Resources/bin/shiori`. The script writes `macos/build/shiori.app` and ad-hoc signs it (`codesign --sign -`). It does not set a development team and does not notarize. macOS may ask you to approve the app before it opens.
+`macos/build_app.sh` is the supported way to produce the app. It compiles the SwiftUI executable with `swift build -c release`, builds the Go core, and places that binary at `shiori.app/Contents/Resources/bin/shiori`. The script writes `macos/build/shiori.app` and ad-hoc signs it (`codesign --sign -`). It does not set a development team and does not notarize. macOS may ask you to approve the app before it opens.
 
 ```sh
 git clone https://github.com/3arc-dev/shiori.git
 cd shiori
 mise trust
 mise install
-mise exec -- ruby macos/build_app.rb
+mise exec -- macos/build_app.sh
 open macos/build/shiori.app
 ```
 
-Without mise, put Go 1.27.5, Swift 6, and Ruby on `PATH` and run `ruby macos/build_app.rb`.
+Without mise, put Go 1.27.5 and Swift 6 on `PATH` and run `macos/build_app.sh`.
 
 To replace `/Applications/shiori.app` (this rebuilds, stops a running copy, and restarts the daemon if it was loaded):
 
