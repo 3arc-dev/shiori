@@ -63,20 +63,26 @@ func (c *commandLine) daemonRead(method string, params, result any) bool {
 	return client.Call(ctx, method, params, result) == nil
 }
 
-func (c *commandLine) daemonThread(ref string) (domain.Thread, bool) {
+func (c *commandLine) daemonThread(ref string, waiting bool) (domain.Thread, bool) {
 	var raw json.RawMessage
 	if !c.daemonRead("threads.get", map[string]string{"id": ref}, &raw) {
 		return domain.Thread{}, false
 	}
 	var detail struct {
 		domain.Thread
-		FinishedTurnCount *int `json:"finishedTurnCount"`
+		ExecutionOwner    string `json:"executionOwner"`
+		FinishedTurnCount *int   `json:"finishedTurnCount"`
 	}
 	decoder := json.NewDecoder(bytes.NewReader(raw))
 	decoder.UseNumber()
-	if decoder.Decode(&detail) != nil || detail.FinishedTurnCount != nil || detail.Running() ||
+	if decoder.Decode(&detail) != nil || detail.FinishedTurnCount != nil ||
 		!domain.ValidID(detail.ID) || !strings.HasPrefix(strings.ToLower(detail.ID), strings.ToLower(domain.NormalizeThreadRef(ref))) ||
 		detail.Turns == nil {
+		return domain.Thread{}, false
+	}
+	// Only the daemon owning the current turn can include its buffered events.
+	// Keep local recovery for other active runs and ordinary show output.
+	if detail.Running() && !(waiting && detail.ExecutionOwner == "daemon") {
 		return domain.Thread{}, false
 	}
 	return detail.Thread, true
@@ -129,7 +135,7 @@ func (c *commandLine) view(command string, args []string) error {
 	}
 	ref := opts.args[0]
 	if command == "show" {
-		thread, ok := c.daemonThread(ref)
+		thread, ok := c.daemonThread(ref, opts.flag("waiting"))
 		if err := c.ctx.Err(); err != nil {
 			return err
 		}
