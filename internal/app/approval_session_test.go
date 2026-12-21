@@ -14,7 +14,7 @@ import (
 )
 
 func TestSessionApproval(t *testing.T) {
-	for _, decision := range []string{"allow", "ask", "disable", "secret"} {
+	for _, decision := range []string{"allow", "ask", "disable", "secret", "invalid", "timeout"} {
 		t.Run(decision, func(t *testing.T) {
 			f, owner, _ := approvalIntegrationFixture(t)
 			owner.lifecycle.audit = owner.lifecycle.saveAudit
@@ -27,6 +27,9 @@ func TestSessionApproval(t *testing.T) {
 			s.Provider = "codex"
 			s.ConsentProvider = "codex"
 			s.Model = "gpt-6-luna"
+			if decision == "timeout" {
+				s.TimeoutSeconds = 1
+			}
 			s.Prompt = "global instructions"
 			s.Projects = map[string]state.JudgeProjectOverride{project: {Prompt: &notes}}
 			data, _ := json.Marshal(map[string]any{"autoApprove": map[string]any{"judge": s}})
@@ -51,6 +54,7 @@ case "$(cat)" in
  *"global instructions"*"project instructions"*"reason for ask in Japanese"*"mise exec -- go test ./..."*"registered checkout"*) ;;
  *) exit 4 ;;
 esac
+if [ "`+decision+`" = timeout ]; then exec sleep 10; fi
 echo '{"decision":"`+answer+`","summary":"Runs project tests.","reason":"`+reason+`","confidence":0.99}'
 `), 0700); err != nil {
 				t.Fatal(err)
@@ -63,6 +67,11 @@ echo '{"decision":"`+answer+`","summary":"Runs project tests.","reason":"`+reaso
 			}
 			if len(f.turn.judging) != 1 {
 				t.Fatal("no review started")
+			}
+			for _, event := range approvalIntegrationEvents(t, f) {
+				if event["type"] == "permission" {
+					t.Fatal("published a permission before the review finished")
+				}
 			}
 			select {
 			case result := <-owner.results:
@@ -94,7 +103,16 @@ echo '{"decision":"`+answer+`","summary":"Runs project tests.","reason":"`+reaso
 					t.Fatalf("audit %+v", event)
 				}
 			} else {
-				if len(f.turn.pending) != 1 || event["approvalReason"] == nil {
+				if decision == "timeout" && entry.Reason != "The model review timed out." {
+					t.Fatal(entry.Reason)
+				}
+				unanswered := 0
+				for _, e := range events {
+					if e["type"] == "permission" && e["decision"] == nil {
+						unanswered++
+					}
+				}
+				if unanswered != 1 || event["decision"] != nil || len(f.turn.pending) != 1 || event["approvalReason"] == nil {
 					t.Fatalf("manual request missing: %+v", event)
 				}
 				if decision == "secret" {
