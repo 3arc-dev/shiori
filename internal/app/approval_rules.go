@@ -1,7 +1,6 @@
 package app
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -191,27 +190,14 @@ func (o *approvalOwner) staticLines(shell approvalShell, rules approvalRules) ([
 
 func (o *approvalOwner) staticLinesAt(shell approvalShell, rules approvalRules, worktree string) ([]int, bool) {
 	if o == nil {
-		if _, stop := shell.checks(GuardRequest{Command: shell.raw}, state.JudgeSettings{Exclusions: rules.exclusions}); stop.Reason != "" {
+		if stop := shell.checks(GuardRequest{Command: shell.raw}, state.JudgeSettings{Exclusions: rules.exclusions}); stop.Reason != "" {
 			return nil, false
 		}
 		return rules.match(shell.operations())
 	}
-	lines, push, ok := o.staticCandidate(shell, worktree)
-	if !ok || push == nil || !push.needsPR {
-		return lines, ok
-	}
-	if !push.confirmed(context.Background()) {
-		return nil, false
-	}
-	// Rules, project or HEAD may have changed during the GitHub read.
-	lines, current, ok := o.staticCandidate(shell, worktree)
-	return lines, ok && current != nil && *current == *push
-}
-
-func (o *approvalOwner) staticCandidate(shell approvalShell, worktree string) ([]int, *approvalPush, bool) {
 	r, _, err := o.engine.current(o.request(shell.raw, true))
 	if err != nil {
-		return nil, nil, false
+		return nil, false
 	}
 	settings := r.Settings
 	if r.ProjectID != "" {
@@ -220,17 +206,16 @@ func (o *approvalOwner) staticCandidate(shell approvalShell, worktree string) ([
 		err = settings.Validate()
 	}
 	if err != nil {
-		return nil, nil, false
+		return nil, false
 	}
 	r.worktree = worktree
-	push, stop := shell.checks(r, settings)
+	stop := shell.checks(r, settings)
 	if stop.Reason != "" {
-		return nil, nil, false
+		return nil, false
 	}
 	fresh, err := r.Static.withProject(r.Settings, r.ProjectID).compile()
 	if err != nil {
-		return nil, nil, false
+		return nil, false
 	}
-	lines, ok := fresh.match(shell.operations())
-	return lines, push, ok
+	return fresh.match(shell.operations())
 }

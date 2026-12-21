@@ -151,3 +151,20 @@ func TestUnwrapApprovalShell(t *testing.T) {
 		}
 	}
 }
+
+func TestStderrDuplicationOnlyReachesJudge(t *testing.T) {
+	for _, cmd := range []string{"git status 2>&1", "/bin/zsh -lc 'go test ./... 2>&1 | tail -20'", "git diff 2>&1 && pwd"} {
+		s := parseApprovalShell(cmd)
+		if !s.valid || !s.stderrMerged || len(s.operations()) != 0 {
+			t.Fatal(cmd)
+		}
+		if command, _ := sessionAuditCommand(cmd); command != "" {
+			t.Fatal("redirect lost in audit")
+		}
+	}
+	for _, cmd := range []string{"git status 2>&1 >out", "cat 2>&2", "pwd 2>&1 | cat <file", "pwd 2>&1 &", "pwd 2>&1 && echo $HOME"} {
+		if parseApprovalShell(cmd).valid {
+			t.Fatal(cmd)
+		}
+	}
+}
