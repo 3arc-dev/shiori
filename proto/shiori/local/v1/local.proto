@@ -83,6 +83,8 @@ service LocalManagementService {
   rpc RemoveTarget(RemoveTargetRequest) returns (RemoveTargetResponse);
   // targets.check
   rpc CheckTarget(CheckTargetRequest) returns (CheckTargetResponse);
+  // cli.run
+  rpc RunCLI(RunCLIRequest) returns (RunCLIResponse);
   // targets.run
   rpc RunOnTarget(RunOnTargetRequest) returns (RunOnTargetResponse);
   // targets.session
@@ -628,6 +630,17 @@ message CheckTargetResponse {
   repeated TargetSession sessions = 4;
 }
 
+message RunCLIRequest {
+  optional string id = 1;
+  optional uint64 draft_generation = 2;
+  optional string hook = 3;
+  optional bool notify = 4;
+  optional string webhook = 5;
+}
+message RunCLIResponse {
+  optional string id = 1;
+  optional string turn_id = 2;
+}
 message RunOnTargetRequest {
   optional string name = 1;
   optional string device_id = 2;

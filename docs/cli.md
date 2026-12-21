@@ -161,6 +161,19 @@ The report covers Codex, Grok Build, Pi, Antigravity, and Claude. It shows each 
 
 Omit the prompt or use `-` to read it from stdin. Codex, Pi, Claude, and Grok Build runs use their provider CLI. Antigravity uses ACP, including when launched from the terminal.
 
+Local `run` uses the signed-in user's daemon when available, including over SSH.
+Providers and `--on-done` hooks then use the daemon environment. Update the daemon
+and CLI together. If the socket is missing or refuses a connection, the CLI
+prints a diagnostic to stderr and runs directly. Other errors stop the command.
+After a lost reply, check `shiori show ID` before retrying to avoid duplicate work.
+
+The daemon owns approvals and completion notifications. Interrupting a foreground
+wait requests a stop for that specific turn. A lost connection can leave the
+turn running. After a crash the normal session recovery policy applies. A foreground
+result covers the submitted turn, even if a queued turn starts immediately.
+Completion hooks and notifications can finish after the CLI returns.
+Run commands on the machine that owns the session. Synced copies stay read-only.
+
 `run` also accepts:
 
 - `--background` or `-b` starts a detached run and immediately returns its session ID. Use `wait` for the result.

@@ -49,7 +49,7 @@ func TestRPCInventoryByListener(t *testing.T) {
 	https := c.httpsMethods(nil, ui)
 	stop := setupRemote(t.Context(), store, "test", ui, https, warn)
 	defer stop()
-	check("daemon UI", wire.UI|wire.Daemon, ui)
+	check("daemon UI", wire.UI|wire.Daemon, ui, "cli.run")
 	check("HTTPS", wire.HTTPS, https, "devices.unregister", "devices.pair")
 	check("private sockets", wire.Worker, nil, "permission.answer", "hook.approve", "run.stop", "run.steer")
 }
