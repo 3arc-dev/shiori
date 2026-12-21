@@ -43,6 +43,7 @@ struct SettingsSaveRow: View {
 struct SettingsView: View {
     private enum Category: String, CaseIterable {
         case display = "Display"
+        case archive = "Auto-archive"
         case keyboard = "Keyboard"
         case notifications = "Notifications"
         case computers = "Computers"
@@ -54,6 +55,7 @@ struct SettingsView: View {
         var title: UIString {
             switch self {
             case .display: .display
+            case .archive: .autoArchive
             case .keyboard: .keyboard
             case .notifications: .notifications
             case .computers: .computers
@@ -67,6 +69,7 @@ struct SettingsView: View {
         var icon: String {
             switch self {
             case .display: "textformat.size"
+            case .archive: "archivebox"
             case .keyboard: "keyboard"
             case .notifications: "bell"
             case .computers: "desktopcomputer"
@@ -103,6 +106,10 @@ struct SettingsView: View {
     @State private var defaultModesLoaded = false
     @State private var defaultModesError: String?
     @State private var displaySave = SettingsSaveState.idle
+    @State private var archiveSaved: AutoArchiveSettings?
+    @State private var archiveKeep = ""
+    @State private var archiveHours = ""
+    @State private var archiveSave = SettingsSaveState.idle
     @State private var keyboardSave = SettingsSaveState.idle
     @State private var notificationsSave = SettingsSaveState.idle
     @State private var providersSave = SettingsSaveState.idle
@@ -206,6 +213,8 @@ struct SettingsView: View {
                                         }
                                     }
                                 }
+                            case .archive:
+                                archiveSettings
                             case .keyboard:
                                 Section {
                                     LabeledContent(UIString.shortcutPrefix.text(language)) {
@@ -262,6 +271,11 @@ struct SettingsView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color(nsColor: .windowBackgroundColor))
         .onAppear {
+            archiveSaved = try? AutoArchiveSettings.load(from: AutoArchiveSettings.fileURL())
+            if let archiveSaved {
+                archiveKeep = String(archiveSaved.keep)
+                archiveHours = String(archiveSaved.hours)
+            }
             languageRawDraft = languageRaw
             fontFamilyDraft = NSFontManager.shared.availableFontFamilies.contains(fontFamily) ? fontFamily : ""
             fontSizeDraft = fontSize
@@ -290,6 +304,33 @@ struct SettingsView: View {
             if category == .providers && !store.isBooting && providerDiagnostics == nil {
                 await loadProviderDiagnostics()
             }
+        }
+    }
+
+    @ViewBuilder
+    private var archiveSettings: some View {
+        if let archiveSaved {
+            let draft = AutoArchiveSettings(keep: Int(archiveKeep) ?? 0, hours: Int(archiveHours) ?? 0)
+            Section {
+                TextField(UIString.archiveKeep.text(language) + " (1–1000)", text: $archiveKeep)
+                TextField(UIString.archiveHours.text(language) + " (1–8760)", text: $archiveHours)
+                Text(UIString.archiveInfo.text(language))
+                    .fixedSize(horizontal: false, vertical: true)
+                Text(String(format: UIString.archiveRetention.text(language), ThreadItem.archiveRetentionDays().formatted()))
+                    .foregroundStyle(.secondary)
+                SettingsSaveRow(language: language, state: $archiveSave, changed: draft != archiveSaved) {
+                    do {
+                        try draft.save(to: AutoArchiveSettings.fileURL())
+                        self.archiveSaved = draft
+                        archiveSave = .saved
+                    } catch {
+                        archiveSave = .failed
+                    }
+                }
+                .disabled(!draft.isValid)
+            }
+        } else {
+            Text(UIString.archiveLoadError.text(language)).foregroundStyle(.red)
         }
     }
 
@@ -525,5 +566,31 @@ extension PermissionMode {
         case .cursorForce: key = .modeForce
         }
         return key.text(language)
+    }
+}
+
+struct AutoArchiveSettings: Codable, Equatable {
+    var keep = 5
+    var hours = 24
+
+    var isValid: Bool { (1...1000).contains(keep) && (1...8760).contains(hours) }
+
+    static func fileURL() throws -> URL {
+        URL(fileURLWithPath: try ServerProcess.stateRoot()).appendingPathComponent("local/auto-archive.json")
+    }
+
+    static func load(from url: URL) throws -> Self {
+        do {
+            let settings = try JSONDecoder().decode(Self.self, from: Data(contentsOf: url))
+            guard settings.isValid else { throw CocoaError(.fileReadCorruptFile) }
+            return settings
+        } catch CocoaError.fileReadNoSuchFile {
+            return Self()
+        }
+    }
+
+    func save(to url: URL) throws {
+        guard isValid else { throw EncodingError.invalidValue(self, .init(codingPath: [], debugDescription: "Invalid auto-archive settings")) }
+        try JSONEncoder().encode(self).write(to: url, options: .atomic)
     }
 }

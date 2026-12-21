@@ -512,6 +512,7 @@ public enum UIString: String, CaseIterable, Sendable {
     case newDraftIn
     case showMore
     case archiveCount
+    case autoArchive, archiveKeep, archiveHours, archiveInfo, archiveLoadError
     case archiveRetention
     case subsessionsFor
     case oneSubsession
@@ -1622,6 +1623,11 @@ public enum UIString: String, CaseIterable, Sendable {
             case .settings: "設定"
             case .close: "閉じる"
             case .display: "表示"
+            case .autoArchive: "自動アーカイブ"
+            case .archiveKeep: "作業ディレクトリごとに残す最新件数"
+            case .archiveHours: "最終更新からの経過時間（時間）"
+            case .archiveInfo: "残す件数を超え、指定時間以上更新されていないセッションを次回の判定でアーカイブします。ピン留め中、実行中、送信待ち、読み取り専用のセッションは対象外です。"
+            case .archiveLoadError: "自動アーカイブ設定を読み込めませんでした。"
             case .editorColors: "配色"
             case .themeMovePanel: "パネルを移動"
             case .themeAutomatic: "macOSに合わせる"
@@ -2538,6 +2544,11 @@ public enum UIString: String, CaseIterable, Sendable {
             case .settings: "Settings"
             case .close: "Close"
             case .display: "Display"
+            case .autoArchive: "Auto-archive"
+            case .archiveKeep: "Newest sessions to keep per directory"
+            case .archiveHours: "Hours since last update"
+            case .archiveInfo: "At the next check, Shiori archives sessions outside the newest group if they have been inactive for at least this long. Pinned, running, queued and read-only sessions are excluded."
+            case .archiveLoadError: "Could not load auto-archive settings."
             case .editorColors: "Color themes"
             case .themeMovePanel: "Move panel"
             case .themeAutomatic: "Follow macOS"
