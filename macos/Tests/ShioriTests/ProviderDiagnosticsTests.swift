@@ -24,11 +24,20 @@ final class ProviderDiagnosticsTests: XCTestCase {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
         XCTAssertEqual(try ProviderPaths.load(root: root.path), [:])
-        let paths = ["codex": "/opt/example/custom codex"]
+        let paths = ["codex": "/bin/sh"]
         try ProviderPaths.save(paths, root: root.path)
         XCTAssertEqual(try ProviderPaths.load(root: root.path), paths)
+        let file = root.appendingPathComponent("local/provider-paths.json")
+        for invalid in [file.path, root.path, "sh"] {
+            XCTAssertThrowsError(try ProviderPaths.save(["codex": invalid], root: root.path))
+            XCTAssertEqual(try ProviderPaths.load(root: root.path), paths)
+        }
         try ProviderPaths.save([:], root: root.path)
         XCTAssertEqual(try ProviderPaths.load(root: root.path), [:])
+        let malformed = Data("{".utf8)
+        try malformed.write(to: file)
+        XCTAssertThrowsError(try ProviderPaths.save(paths, root: root.path))
+        XCTAssertEqual(try Data(contentsOf: file), malformed)
     }
 
     func testDiagnosticsRPCDecodingAndDisplay() async throws {
