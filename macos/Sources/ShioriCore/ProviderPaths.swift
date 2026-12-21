@@ -14,6 +14,8 @@ public enum ProviderPaths {
     }
 
     public static func save(_ paths: [String: String], root: String) throws {
-        try JSONEncoder().encode(paths).write(to: file(root), options: .atomic)
+        let url = file(root)
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try JSONEncoder().encode(paths).write(to: url, options: .atomic)
     }
 }
