@@ -45,3 +45,37 @@ func TestDiagnosticsUsesLaunchResolution(t *testing.T) {
 		t.Fatalf("agy: %+v", report.Providers[3])
 	}
 }
+
+func TestProviderPathChanges(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("SHIORI_STATE_DIR", root)
+	t.Setenv("PATH", root)
+	t.Setenv("SHIORI_AGY_BIN", filepath.Join(root, "missing"))
+	t.Setenv("SHIORI_CODEX_BIN", "from-env")
+	dir := filepath.Join(root, "local")
+	if err := os.Mkdir(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	bin := filepath.Join(root, "custom codex")
+	if err := os.WriteFile(bin, []byte("#!/bin/sh\necho custom\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(dir, "provider-paths.json")
+	if err := os.WriteFile(file, []byte(`{"codex":"`+bin+`"}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	got, _, err := Command("codex", root, nil, nil, nil, nil, false, "inherit", nil)
+	if err != nil || got != bin || Diagnostics(context.Background()).Providers[0].Version != "custom" {
+		t.Fatalf("launch %q: %v", got, err)
+	}
+	if err := os.WriteFile(file, []byte("{}"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if Bin("codex") != "from-env" {
+		t.Fatal("environment override lost")
+	}
+	t.Setenv("SHIORI_CODEX_BIN", "")
+	if Bin("codex") != "codex" {
+		t.Fatal("default lost")
+	}
+}

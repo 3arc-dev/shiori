@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/3arc-dev/shiori/internal/domain"
+	"github.com/3arc-dev/shiori/internal/statepath"
 	"golang.org/x/sys/unix"
 )
 
@@ -38,8 +39,30 @@ func isExecutable(path string) bool {
 	return err == nil && info.Mode().IsRegular() && unix.Access(path, unix.X_OK) == nil
 }
 
+// ConfiguredPaths reads the Mac settings on demand so a running daemon sees edits.
+func ConfiguredPaths() map[string]string {
+	root, err := statepath.DefaultRoot()
+	if err != nil {
+		return nil
+	}
+	data, err := os.ReadFile(filepath.Join(root, "local", "provider-paths.json"))
+	var paths map[string]string
+	if err != nil || json.Unmarshal(data, &paths) != nil {
+		return nil
+	}
+	for name, path := range paths {
+		if !filepath.IsAbs(path) {
+			delete(paths, name)
+		}
+	}
+	return paths
+}
+
 // Bin selects the executable using the same rules as provider launches.
 func Bin(name string) string {
+	if path := ConfiguredPaths()[name]; path != "" {
+		return path
+	}
 	switch name {
 	case "cursor":
 		return GrokBin()

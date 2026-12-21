@@ -20,6 +20,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/3arc-dev/shiori/internal/domain"
+	"github.com/3arc-dev/shiori/internal/statepath"
 )
 
 type Store struct {
@@ -90,30 +91,7 @@ type localThread struct {
 	Generation        uint64                    `json:"generation"`
 }
 
-func DefaultRoot() (string, error) {
-	if root := os.Getenv("SHIORI_STATE_DIR"); root != "" {
-		return filepath.Abs(root)
-	}
-	base := os.Getenv("XDG_STATE_HOME")
-	if !filepath.IsAbs(base) {
-		home, err := os.UserHomeDir()
-		if err != nil {
-			return "", err
-		}
-		base = filepath.Join(home, ".local", "state")
-	}
-	root := filepath.Join(base, "shiori")
-	_, err := os.Lstat(root)
-	if errors.Is(err, os.ErrNotExist) {
-		legacy := filepath.Join(base, "agent-desk")
-		if _, err := os.Lstat(legacy); err == nil {
-			return "", errors.New("Legacy agent-desk state found. Use shiori migrate --from <backup> --to <new-root>")
-		} else if !errors.Is(err, os.ErrNotExist) {
-			return "", err
-		}
-	}
-	return root, nil
-}
+func DefaultRoot() (string, error) { return statepath.DefaultRoot() }
 
 func Open(root string) (*Store, error) {
 	root, err := filepath.Abs(root)

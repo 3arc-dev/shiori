@@ -19,7 +19,6 @@ import (
 	"github.com/3arc-dev/shiori/internal/domain"
 	"github.com/3arc-dev/shiori/internal/provider"
 	"github.com/3arc-dev/shiori/internal/runner"
-	"golang.org/x/sys/unix"
 )
 
 // quotaScript is bundled into the Go core so the desktop app does not depend
@@ -78,10 +77,10 @@ func (l *Lookup) Models(ctx context.Context, refresh bool) (ModelsResult, error)
 	go func() { defer wg.Done(); codex, codexErr = lookupCodex(ctx) }()
 	go func() { defer wg.Done(); pi, piErr = lookupPi(ctx) }()
 	go func() { defer wg.Done(); claude, claudeErr = lookupClaude(ctx) }()
-	go func() { defer wg.Done(); cursor, cursorErr = lookupCommand(ctx, provider.GrokBin(), "models") }()
+	go func() { defer wg.Done(); cursor, cursorErr = lookupCommand(ctx, provider.Bin("cursor"), "models") }()
 	if !agyDisabled {
 		wg.Add(1)
-		go func() { defer wg.Done(); agy, agyErr = lookupCommand(ctx, agyBin(), "models") }()
+		go func() { defer wg.Done(); agy, agyErr = lookupCommand(ctx, provider.Bin("agy"), "models") }()
 	}
 	wg.Wait()
 	if ctx.Err() != nil {
@@ -151,6 +150,12 @@ func (l *Lookup) Quota(ctx context.Context, tool string) ([]json.RawMessage, err
 		}
 	}
 	if bin == "" {
+		paths := provider.ConfiguredPaths()
+		for name, key := range map[string]string{"codex": "SHIORI_CODEX_BIN", "cursor": "SHIORI_GROK_BIN", "agy": "SHIORI_AGY_BIN"} {
+			if path := paths[name]; path != "" {
+				quotaEnv = append(withoutEnvKey(quotaEnv, key), key+"="+path)
+			}
+		}
 		bin = "ruby"
 		args = append([]string{"-e", quotaScript, "--"}, args...)
 	}
@@ -794,19 +799,4 @@ func envOr(key, fallback string) string {
 		return value
 	}
 	return fallback
-}
-
-func agyBin() string {
-	if v := os.Getenv("SHIORI_AGY_BIN"); v != "" {
-		return v
-	}
-	if executable("/opt/homebrew/bin/agy") {
-		return "/opt/homebrew/bin/agy"
-	}
-	return "agy"
-}
-
-func executable(path string) bool {
-	info, err := os.Stat(path)
-	return err == nil && info.Mode().IsRegular() && unix.Access(path, unix.X_OK) == nil
 }

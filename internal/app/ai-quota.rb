@@ -96,7 +96,7 @@ module AIQuota
   def self.codex_live
     reader, writer = IO.pipe
     input_reader, input_writer = IO.pipe
-    pid = Process.spawn("codex", "app-server", in: input_reader, out: writer, err: File::NULL, pgroup: true)
+    pid = Process.spawn(ENV["SHIORI_CODEX_BIN"].to_s.empty? ? "codex" : ENV["SHIORI_CODEX_BIN"], "app-server", in: input_reader, out: writer, err: File::NULL, pgroup: true)
     input_reader.close
     writer.close
     request = ->(message) { input_writer.puts(JSON.generate(message)); input_writer.flush }
@@ -184,6 +184,7 @@ module AIQuota
   end
 
   def self.find_agy
+    return ENV["SHIORI_AGY_BIN"] unless ENV["SHIORI_AGY_BIN"].to_s.empty?
     paths = ENV.fetch("PATH", "").split(File::PATH_SEPARATOR).map { |dir| File.join(dir, "agy") }
     paths.concat(Dir.glob("/Applications/Antigravity.app/**/agy"))
     paths.find { |path| File.file?(path) && File.executable?(path) }
