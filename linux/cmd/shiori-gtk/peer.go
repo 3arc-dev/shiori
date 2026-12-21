@@ -26,7 +26,7 @@ func (w *window) peerSettings(win *gtk.Window, b *gtk.Box, phone bool) func() {
 	p := peerPage{w, win, func() bool { return active }}
 	leave := func() { active = false; clear(b) }
 	if w.core == nil || !w.core.Daemon() {
-		b.Append(paragraph(tr("Remote connections and mobile notifications require the local daemon. Install the systemd user service with shiori daemon install and reopen Shiori."), "dim-label"))
+		b.Append(paragraph(tr("Remote connections and mobile notifications require the daemon. Finish active runs and quit Shiori. If the user service is not installed, run shiori daemon install. Set daemon.enabled to true in local/config.json under the same state directory, keeping your other settings. Reopen Shiori."), "dim-label"))
 		return leave
 	}
 	if !phone {

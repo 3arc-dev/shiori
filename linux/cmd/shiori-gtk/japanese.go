@@ -605,7 +605,7 @@ var japaneseUI = map[string]string{
 	"Registered ":                     "登録済み: ",
 	"Related sessions":                "関連セッション",
 
-	"Remote connections and mobile notifications require the local daemon. Install the systemd user service with shiori daemon install and reopen Shiori.": "リモート接続とモバイル通知にはローカルの daemon が必要です。shiori daemon install で systemd ユーザーサービスをインストールし、Shiori を開き直してください。",
+	"Remote connections and mobile notifications require the daemon. Finish active runs and quit Shiori. If the user service is not installed, run shiori daemon install. Set daemon.enabled to true in local/config.json under the same state directory, keeping your other settings. Reopen Shiori.": "リモート接続とモバイル通知には daemon が必要です。実行中の処理を終えて Shiori を終了してください。ユーザーサービスが未導入なら shiori daemon install を実行します。同じ状態ディレクトリの local/config.json で他の設定を残したまま daemon.enabled を true にし、Shiori を開き直してください。",
 
 	"Remote execution":       "リモート実行",
 	"Remote session":         "リモートセッション",

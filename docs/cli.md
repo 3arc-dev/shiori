@@ -55,7 +55,7 @@ For session arguments, use the full ID or a unique UUID prefix of at least two c
 
 ## Connect two computers
 
-Update both daemons and apps together and reopen the apps in daemon mode. Pairings from before receiver approval must be replaced. Use a private Tailnet. Open **Settings → Computers** on both desktops. The desktop and CLI share the same local registrations.
+Update both daemons and apps together and reopen the apps in [daemon mode](configuration.md#desktop-connection). Pairings from before receiver approval must be replaced. Use a private Tailnet. Open **Settings → Computers** on both desktops. The desktop and CLI share the same local registrations.
 
 1. On the computer whose sessions you want to read, issue a pairing code. On Mac use **Receive**, on Linux choose **Create pairing URI**. If prompted, confirm enabling the HTTPS gateway on the Tailscale address.
 2. On the other computer, add a connection (under **Connections** on Mac). Give it a short local name, paste the single-use URI privately within five minutes and check the requesting device name. Keep the URI out of shell history and logs.

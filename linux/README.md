@@ -74,7 +74,14 @@ The keyboard menu lists the current prefix shortcuts. Press **Ctrl+B** followed 
 
 ## Core and local data
 
-By default the app starts a private core over a socketpair. Closing the window stops runs owned by that core, with a confirmation if work is active. To keep runs alive with the window closed, install the [daemon](../docs/cli.md) using `shiori daemon install` in a working systemd user session and reopen the app. Use `shiori daemon status`, `start`, `stop`, `restart` or `uninstall` to manage it.
+By default the app starts a private core over a socketpair. Closing the window stops runs owned by that core, with a confirmation if work is active. To use **Computers** or **iPhone** settings and keep runs alive with the window closed, connect the app to the systemd user service.
+
+1. Finish active runs and quit Shiori. The private core and the daemon need the same lock.
+2. If the user service is not installed, run `shiori daemon install` in a systemd user session. Check it with `shiori daemon status`.
+3. In the same [state directory](../docs/privacy.md#local-state), set `daemon.enabled` to `true` in `local/config.json`. Preserve existing settings, including any other keys inside `daemon`. See the [example](../docs/configuration.md#desktop-connection).
+4. Reopen Shiori. The sidebar should indicate a daemon connection.
+
+`shiori daemon stop` temporarily stops the service. It stays enabled for the next login. To go back to the private core, finish all runs, quit the app, set `daemon.enabled` to `false`, run `shiori daemon uninstall` and reopen the app.
 
 With the daemon enabled, Shiori connects to the same user's `ui.sock`, checks the state root and required capabilities, and asks the service manager to start a stopped daemon. Connection errors are shown in the window. Open **Settings → Computers** in daemon mode to [pair computers](../docs/cli.md#connect-two-computers), manage access, pull history or run a session on another machine. Use **Settings → iPhone** for a QR code and mobile notifications. Both panels support approving and revoking devices and managing project permissions. Enabling the HTTPS gateway is a separate, explicit action.
 
