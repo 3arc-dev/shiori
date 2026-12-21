@@ -86,9 +86,9 @@ func (c *commandLine) view(command string, args []string) error {
 	var values, flags string
 	switch command {
 	case "list":
-		values, flags = "project cwd since limit", "json archived"
+		values, flags = "project cwd since limit", "json archived waiting"
 	case "show":
-		values, flags = "since", "last all json with-tool-logs"
+		values, flags = "since", "last all json with-tool-logs waiting"
 	case "wait":
 		values, flags = "timeout", "json"
 	}
@@ -108,6 +108,9 @@ func (c *commandLine) view(command string, args []string) error {
 	}
 	if opts.flag("with-tool-logs") && opts.mode != "json" {
 		return errors.New("--with-tool-logs requires --json")
+	}
+	if command == "show" && opts.flag("waiting") && (opts.mode != "json" || opts.has("since") || opts.flag("with-tool-logs")) {
+		return errors.New("show --waiting requires --json and excludes --since and --with-tool-logs")
 	}
 	var since time.Time
 	if opts.has("since") {
@@ -172,6 +175,24 @@ func (c *commandLine) view(command string, args []string) error {
 }
 
 func (c *commandLine) show(thread domain.Thread, opts options, since time.Time) error {
+	if opts.flag("waiting") {
+		requests := []domain.Event{}
+		if !thread.ReadOnly && thread.Status == "waiting_permission" && len(thread.Turns) > 0 {
+			for _, e := range thread.Turns[len(thread.Turns)-1].Events {
+				if e["type"] != "permission" || e["decision"] != nil || e["autoApproved"] == true || e["autoApprovedReason"] == "model" {
+					continue
+				}
+				request := domain.Event{}
+				for _, key := range []string{"requestId", "masked", "title", "command", "appName", "bundleId", "serverName", "approvalSummary", "approvalReason", "options"} {
+					if value, ok := e[key]; ok {
+						request[key] = value
+					}
+				}
+				requests = append(requests, request)
+			}
+		}
+		return c.json(requests)
+	}
 	if opts.has("since") {
 		thread.Turns = slices.DeleteFunc(thread.Turns, func(t domain.Turn) bool { return before(t.SentAt, since) })
 		thread.QueuedMessages = slices.DeleteFunc(thread.QueuedMessages, func(m domain.QueuedMessage) bool { return before(m.CreatedAt, since) })
@@ -320,7 +341,7 @@ func (c *commandLine) list(opts options, since time.Time) error {
 	}
 	rows = slices.DeleteFunc(rows, func(r listRow) bool {
 		archived := r.ArchivedAt != nil && string(r.ArchivedAt) != "null"
-		return archived != opts.flag("archived")
+		return archived != opts.flag("archived") || (opts.flag("waiting") && (r.ReadOnly || r.Status != "waiting_permission"))
 	})
 	if opts.has("project") {
 		project, err := state.ResolveProject(projects, opts.get("project"))
