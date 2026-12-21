@@ -66,9 +66,9 @@ func lifecycleFixture(t *testing.T) (*approvalLifecycle, *approvalJudgeJob, stri
 	if err != nil {
 		t.Fatal(err)
 	}
-	decision, job := engine.prepare(context.Background(), request, id, 1, func() error { return l.reserve(id, "private-provider-reference", 1, nil) })
-	if decision != GuardJudge || job == nil {
-		t.Fatalf("prepare: %s", decision)
+	decision, job, reason := engine.prepare(context.Background(), request, id, 1, func() error { return l.reserve(id, "private-provider-reference", 1, nil) })
+	if decision != GuardJudge || job == nil || reason != "" {
+		t.Fatalf("prepare: %s %q", decision, reason)
 	}
 	// Mirror the launch flow: the credential identity is bound before any
 	// revalidation can compare against it.

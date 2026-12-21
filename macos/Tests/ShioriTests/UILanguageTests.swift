@@ -91,7 +91,9 @@ final class UILanguageTests: XCTestCase {
             "The Codex approval request contains unsupported metadata.",
             "The command targets an unverified Codex environment.",
             "The command directory is outside the session's approved worktrees.",
-            "Codex replaced a command while its approval was under review."
+            "Codex replaced a command while its approval was under review.",
+            "The approval review timed out before starting.",
+            "The review could not start because approval settings could not be verified."
         ] {
             XCTAssertNotEqual(UILanguage.japanese.approvalMessage(message), message)
             XCTAssertEqual(UILanguage.english.approvalMessage(message), message)
