@@ -2,7 +2,11 @@ package app
 
 import (
 	"context"
+	"encoding/binary"
+	"encoding/json"
 	"errors"
+	"io"
+	"net"
 	"os"
 	"path/filepath"
 	"strings"
@@ -270,5 +274,146 @@ func TestPermissionSocketRejectsUnsafePath(t *testing.T) {
 	}
 	if _, err := permissionSocketPath("/tmp/"+strings.Repeat("x", 120), "thread-1"); err == nil {
 		t.Fatal("long path accepted")
+	}
+}
+
+func TestPermissionSocketLegacyWorker(t *testing.T) {
+	for _, scenario := range []string{"success", "lost reply", "wrong probe ID", "remote", "wrong answer ID"} {
+		t.Run(scenario, func(t *testing.T) {
+			root, err := os.MkdirTemp("/tmp", "shiori-old-")
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer os.RemoveAll(root)
+			path, err := permissionSocketPath(root, "thread")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+				t.Fatal(err)
+			}
+			listener, err := net.ListenUnix("unix", &net.UnixAddr{Name: path, Net: "unix"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer listener.Close()
+			if err := os.Chmod(path, 0600); err != nil {
+				t.Fatal(err)
+			}
+			ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+			defer cancel()
+			listener.SetDeadline(time.Now().Add(2 * time.Second))
+			done := make(chan error, 1)
+			device := ""
+			if scenario == "remote" {
+				device = "device"
+			}
+			go func() { done <- answerPermissionSocket(ctx, root, "thread", "turn", "request", "allow", device) }()
+			accept := func() *net.UnixConn {
+				c, err := listener.AcceptUnix()
+				if err != nil {
+					t.Fatal(err)
+				}
+				c.SetDeadline(time.Now().Add(2 * time.Second))
+				t.Cleanup(func() { c.Close() })
+				return c
+			}
+			first := accept()
+			var header [4]byte
+			if _, err := io.ReadFull(first, header[:]); err != nil || string(header[:]) != "PRI " {
+				t.Fatalf("preface %q: %v", header, err)
+			}
+			first.Close()
+			want := "Approval not sent"
+			if device == "" {
+				c := accept()
+				read := func() string {
+					if _, err := io.ReadFull(c, header[:]); err != nil {
+						t.Fatal(err)
+					}
+					n := binary.BigEndian.Uint32(header[:])
+					if n > socketapi.RequestLimit {
+						t.Fatal(n)
+					}
+					b := make([]byte, n)
+					if _, err := io.ReadFull(c, b); err != nil {
+						t.Fatal(err)
+					}
+					return string(b)
+				}
+				write := func(body string) {
+					binary.BigEndian.PutUint32(header[:], uint32(len(body)))
+					if _, err := c.Write(append(header[:], body...)); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if got := read(); got != `{"id":1,"method":"permission.probe","params":null,"v":1}` {
+					t.Fatal(got)
+				}
+				probe := `{"v":1,"id":1,"error":{"code":"forbidden","message":"This method is unavailable on this connection"}}`
+				if scenario == "wrong probe ID" {
+					write(strings.Replace(probe, `"id":1`, `"id":9`, 1))
+					if b, err := io.ReadAll(c); len(b) != 0 || err != nil {
+						t.Fatalf("unexpected delivery %q: %v", b, err)
+					}
+				} else {
+					write(probe)
+					var req struct {
+						V, ID  int
+						Method string
+						Params permissionSocketParams
+					}
+					if json.Unmarshal([]byte(read()), &req) != nil || req.V != 1 || req.ID != 2 || req.Method != "permission.answer" || req.Params != (permissionSocketParams{"thread", "turn", "request", "allow", ""}) {
+						t.Fatalf("answer %+v", req)
+					}
+					want = "Could not confirm"
+					switch scenario {
+					case "success":
+						write(`{"v":1,"id":2,"result":{}}`)
+						want = ""
+					case "wrong answer ID":
+						write(`{"v":1,"id":1,"result":{}}`)
+					case "lost reply":
+						c.Close()
+					}
+				}
+			}
+			err = <-done
+			if want == "" && err != nil || want != "" && (err == nil || !strings.Contains(err.Error(), want)) {
+				t.Fatalf("want %q, got %v", want, err)
+			}
+			if ctx.Err() != nil {
+				t.Fatal("unexpected retry or timeout")
+			}
+		})
+	}
+}
+
+func TestPermissionSocketLostConnectReply(t *testing.T) {
+	root, err := os.MkdirTemp("/tmp", "shiori-lost-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(root)
+	if err := os.Mkdir(filepath.Join(root, "local"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	var calls atomic.Int32
+	cleanup, err := StartPermissionSocket(t.Context(), root, "thread", "turn", func(worker context.Context, _, _, _ string) error {
+		calls.Add(1)
+		// Disconnect the caller after applying the answer but before replying.
+		cancel()
+		<-worker.Done()
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cleanup()
+	err = AnswerPermissionSocket(ctx, root, "thread", "turn", "request", "allow")
+	if err == nil || !strings.Contains(err.Error(), "Could not confirm") || calls.Load() != 1 {
+		t.Fatalf("calls=%d err=%v", calls.Load(), err)
 	}
 }

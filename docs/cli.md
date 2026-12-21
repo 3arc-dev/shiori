@@ -187,6 +187,10 @@ For local sessions, `answer` uses the worker socket when present. If that socket
 
 An opted-in run sends at most one waiting webhook attempt per pending request and rechecks that it is unresolved before sending. For Codex runs, stopping cancels queued waiting notifications; a request already sent cannot be recalled. Delivery is not guaranteed, including after a failed attempt or a crash. Automatically approved requests do not send waiting notifications. Completion notifications are separate. A masked permission webhook includes `permission.masked: true` and only denial options.
 
+A worker can outlive a daemon upgrade. For local approvals, Shiori checks the worker connection before sending your choice. If the ConnectRPC check fails, Shiori can still answer a pre-Connect worker that confirms its protocol on a verified private socket. Remote approvals require a current worker because older workers cannot check device access.
+
+**Approval not sent** means the choice did not reach the worker. Check the running versions and inspect `shiori show ID --json`. If Shiori **could not confirm the result**, the worker may already have applied the choice. Check the session and tool effects before retrying. Shiori never automatically resends an answer.
+
 ## Handoff
 
 Handoff creates a new session with another provider while preserving the original session. Specify the receiving provider and model. A step that asks the source agent for a handoff summary is enabled by default when supported. Use `--no-memo` to skip it. The receiving prompt includes recent turns, any summary, a reference to a local transcript, repository status where available, and the next instruction.

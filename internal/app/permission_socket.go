@@ -3,9 +3,11 @@ package app
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"os"
 	"path/filepath"
@@ -158,33 +160,11 @@ func answerPermissionSocket(ctx context.Context, root, threadID, turnID, request
 }
 
 func callRunSocket(ctx context.Context, path, method string, params any) error {
-	info, err := os.Lstat(path)
+	conn, err := socketapi.DialPrivate(ctx, path)
 	if err != nil {
 		return fmt.Errorf("No active run can receive a response: %w", err)
 	}
-	if info.Mode()&os.ModeSocket == 0 || !validOwned(info, 0600) {
-		return errors.New("Invalid approval socket")
-	}
-	conn, err := (&net.Dialer{}).DialContext(ctx, "unix", path)
-	if err != nil {
-		return err
-	}
 	defer conn.Close()
-	unixConn, ok := conn.(*net.UnixConn)
-	if !ok {
-		return errors.New("Invalid approval socket connection")
-	}
-	raw, err := unixConn.SyscallConn()
-	if err != nil {
-		return err
-	}
-	var peerErr error
-	if err := raw.Control(func(fd uintptr) { peerErr = socketapi.VerifyPeerUID(int(fd), os.Getuid()) }); err != nil {
-		return err
-	}
-	if peerErr != nil {
-		return peerErr
-	}
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
@@ -210,7 +190,24 @@ func callRunSocket(ctx context.Context, path, method string, params any) error {
 		}
 		return fmt.Errorf("Could not confirm the result of the %s request. Check the session status before retrying: %w", label, err)
 	}
-	err = client.Call(ctx, method, params, nil)
+	if method == "permission.answer" {
+		err = client.CheckConnection(ctx)
+	}
+	if err == nil {
+		err = client.Call(ctx, method, params, nil)
+	} else {
+		// Pre-Connect workers cannot enforce device access.
+		p := params.(permissionSocketParams)
+		if p.DeviceID != "" || ctx.Err() != nil {
+			return fmt.Errorf("Approval not sent: %w", err)
+		}
+		client.Close()
+		var attempted bool
+		attempted, err = answerLegacyWorker(ctx, path, p)
+		if !attempted {
+			return fmt.Errorf("Approval not sent. Could not verify worker protocol: %w", err)
+		}
+	}
 	if err == nil {
 		return nil
 	}
@@ -219,4 +216,67 @@ func callRunSocket(ctx context.Context, path, method string, params any) error {
 		return failure
 	}
 	return unknown(err)
+}
+
+// answerLegacyWorker returns true once the answer write has been attempted.
+// A failed HTTP/2 handshake alone says nothing about the worker protocol.
+func answerLegacyWorker(ctx context.Context, path string, p permissionSocketParams) (bool, error) {
+	conn, err := socketapi.DialPrivate(ctx, path)
+	if err != nil {
+		return false, err
+	}
+	defer conn.Close()
+	stop := context.AfterFunc(ctx, func() { conn.Close() })
+	defer stop()
+	var attempted bool
+	call := func(id int, method string, params any) error {
+		body, err := json.Marshal(map[string]any{"v": 1, "id": id, "method": method, "params": params})
+		if err != nil {
+			return err
+		}
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		attempted = method == "permission.answer"
+		var header [4]byte
+		binary.BigEndian.PutUint32(header[:], uint32(len(body)))
+		frames := net.Buffers{header[:], body}
+		if _, err := frames.WriteTo(conn); err != nil {
+			return err
+		}
+		if _, err := io.ReadFull(conn, header[:]); err != nil {
+			return err
+		}
+		n := binary.BigEndian.Uint32(header[:])
+		if n == 0 || n > socketapi.RequestLimit {
+			return errors.New("Invalid worker response length")
+		}
+		body = make([]byte, n)
+		if _, err := io.ReadFull(conn, body); err != nil {
+			return err
+		}
+		var reply struct {
+			V, ID  int
+			Error  *socketapi.Error
+			Result json.RawMessage
+		}
+		if json.Unmarshal(body, &reply) != nil || reply.V != 1 || reply.ID != id {
+			return errors.New("Invalid worker response")
+		}
+		if reply.Error != nil && reply.Error.Code != "" && reply.Result == nil {
+			return reply.Error
+		}
+		if reply.Error != nil || string(reply.Result) != "{}" {
+			return errors.New("Invalid worker acknowledgement")
+		}
+		return nil
+	}
+	// The v1 method table rejects unknown methods without closing the stream.
+	err = call(1, "permission.probe", nil)
+	var failure *socketapi.Error
+	if !errors.As(err, &failure) || failure.Code != "forbidden" || failure.Message != "This method is unavailable on this connection" {
+		return false, errors.New("Unrecognized worker")
+	}
+	err = call(2, "permission.answer", p)
+	return attempted, err
 }
