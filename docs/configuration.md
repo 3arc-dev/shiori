@@ -14,6 +14,8 @@ For communication protocols, permission mappings, and session behavior, see [Pro
 | Pi | `pi` | `SHIORI_PI_BIN` |
 | Antigravity | `agy` with ACP support | `SHIORI_AGY_BIN` |
 
+On macOS, a saved path in **Settings → Provider CLIs → Provider Executables** takes precedence over the environment variable above. Clear the field and save to use the variable again. When both are unset, Shiori uses its usual executable search. Overrides live in `local/provider-paths.json` under the state directory and apply to new launches on that machine, including the daemon and CLI.
+
 Shiori also looks for Antigravity in Homebrew's standard executable directory and Grok Build in `~/.grok/bin` and `~/.local/bin`. Set `SHIORI_DISABLED_PROVIDERS` to a comma-separated list of provider IDs to disable them. Existing sessions remain available to read.
 
 ## Desktop connection
