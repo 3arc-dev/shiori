@@ -119,6 +119,7 @@ struct SettingsView: View {
     @State private var pathSave = SettingsSaveState.idle
     @State private var providerDiagnostics: ProviderDiagnostics?
     @State private var providerPathsError: String?
+    @State private var providerPathSaveError: String?
     @State private var providerDiagnosticsError: String?
     @State private var loadingProviderDiagnostics = false
 
@@ -340,7 +341,11 @@ struct SettingsView: View {
                     }
                     TextField(name, text: Binding(
                         get: { paths[diagnostic.provider] ?? "" },
-                        set: { paths[diagnostic.provider] = $0.isEmpty ? nil : $0 }
+                        set: {
+                            paths[diagnostic.provider] = $0.isEmpty ? nil : $0
+                            providerPathSaveError = nil
+                            pathSave = .idle
+                        }
                     ), prompt: Text(diagnostic.path ?? UIString.defaultValue.text(language)))
                     .labelsHidden()
                     .textFieldStyle(.roundedBorder)
@@ -357,7 +362,10 @@ struct SettingsView: View {
             if loadingProviderDiagnostics {
                 ProgressView(UIString.checkingCLIs.text(language))
             }
-            if let providerPathsError {
+            if let providerPathSaveError {
+                Text(providerPathSaveError).foregroundStyle(.red)
+            }
+            if let providerPathsError = providerPathsError ?? providerDiagnostics?.pathsError {
                 Text(providerPathsError).foregroundStyle(.red)
             }
             if let providerDiagnosticsError {
@@ -378,11 +386,12 @@ struct SettingsView: View {
         do {
             try ProviderPaths.save(paths, root: ServerProcess.stateRoot())
             savedPaths = paths
+            providerPathSaveError = nil
             pathSave = .saved
             Task { await loadProviderDiagnostics() }
         } catch {
             pathSave = .failed
-            providerDiagnosticsError = error.localizedDescription
+            providerPathSaveError = error.localizedDescription
         }
     }
 
@@ -390,14 +399,13 @@ struct SettingsView: View {
         guard !loadingProviderDiagnostics else { return }
         loadingProviderDiagnostics = true
         defer { loadingProviderDiagnostics = false }
-        if providerDiagnostics == nil || providerPathsError != nil {
-            do {
-                savedPaths = try ProviderPaths.load(root: ServerProcess.stateRoot())
-                paths = savedPaths
-                providerPathsError = nil
-            } catch {
-                providerPathsError = "provider-paths.json: \(error.localizedDescription)"
-            }
+        do {
+            let refreshed = try ProviderPaths.reload(root: ServerProcess.stateRoot(), saved: savedPaths, draft: paths)
+            savedPaths = refreshed.saved
+            paths = refreshed.draft
+            providerPathsError = nil
+        } catch {
+            providerPathsError = "provider-paths.json: \(error.localizedDescription)"
         }
         do {
             let diagnostics = try await store.loadProviderDiagnostics()

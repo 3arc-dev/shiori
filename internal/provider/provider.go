@@ -41,26 +41,50 @@ func IsExecutable(path string) bool {
 
 // ConfiguredPaths reads the Mac settings on demand so a running daemon sees edits.
 func ConfiguredPaths() map[string]string {
+	paths, _ := readConfiguredPaths()
+	return paths
+}
+
+func readConfiguredPaths() (map[string]string, error) {
 	root, err := statepath.DefaultRoot()
 	if err != nil {
-		return nil
+		return nil, err
 	}
 	data, err := os.ReadFile(filepath.Join(root, "local", "provider-paths.json"))
-	var paths map[string]string
-	if err != nil || json.Unmarshal(data, &paths) != nil {
-		return nil
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
 	}
+	if err != nil {
+		return nil, err
+	}
+	var paths map[string]string
+	if err := json.Unmarshal(data, &paths); err != nil {
+		return nil, err
+	}
+	if paths == nil {
+		return nil, errors.New("expected an object mapping providers to executable paths")
+	}
+	var invalid []string
 	for name, path := range paths {
 		if !filepath.IsAbs(path) {
 			delete(paths, name)
+			invalid = append(invalid, name)
 		}
 	}
-	return paths
+	if len(invalid) > 0 {
+		slices.Sort(invalid)
+		return paths, fmt.Errorf("expected absolute executable paths for %s", strings.Join(invalid, ", "))
+	}
+	return paths, nil
 }
 
 // Bin selects the executable using the same rules as provider launches.
 func Bin(name string) string {
-	if path := ConfiguredPaths()[name]; path != "" {
+	return resolveBin(name, ConfiguredPaths())
+}
+
+func resolveBin(name string, paths map[string]string) string {
+	if path := paths[name]; path != "" {
 		return path
 	}
 	switch name {
@@ -70,7 +94,7 @@ func Bin(name string) string {
 		if value := os.Getenv("SHIORI_AGY_BIN"); value != "" {
 			return value
 		}
-		if unix.Access("/opt/homebrew/bin/agy", unix.X_OK) == nil {
+		if IsExecutable("/opt/homebrew/bin/agy") {
 			return "/opt/homebrew/bin/agy"
 		}
 		return "agy"

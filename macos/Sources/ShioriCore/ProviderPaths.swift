@@ -13,6 +13,16 @@ public enum ProviderPaths {
         }
     }
 
+    public static func reload(root: String, saved: [String: String], draft: [String: String]) throws
+        -> (saved: [String: String], draft: [String: String]) {
+        let latest = try load(root: root)
+        var merged = latest
+        for key in Set(saved.keys).union(draft.keys) where saved[key] != draft[key] {
+            merged[key] = draft[key]
+        }
+        return (latest, merged)
+    }
+
     public static func save(_ paths: [String: String], root: String) throws {
         let saved = try load(root: root)
         for (name, path) in paths where saved[name] != path {

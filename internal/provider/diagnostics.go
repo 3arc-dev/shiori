@@ -20,16 +20,21 @@ type Diagnostic struct {
 }
 
 type DiagnosticReport struct {
-	Source    string       `json:"source"`
-	Providers []Diagnostic `json:"providers"`
+	PathsError string       `json:"pathsError,omitempty"`
+	Source     string       `json:"source"`
+	Providers  []Diagnostic `json:"providers"`
 }
 
 // Diagnostics resolves and probes the executables used by provider launches.
 func Diagnostics(ctx context.Context) DiagnosticReport {
 	report := DiagnosticReport{Source: "local", Providers: make([]Diagnostic, 0, 5)}
+	paths, err := readConfiguredPaths()
+	if err != nil {
+		report.PathsError = "provider-paths.json: " + err.Error()
+	}
 	for _, name := range []string{"codex", "cursor", "pi", "agy", "claude"} {
 		entry := Diagnostic{Provider: name}
-		bin := Bin(name)
+		bin := resolveBin(name, paths)
 		if strings.ContainsRune(bin, '/') && !filepath.IsAbs(bin) {
 			entry.Error = "relative executable path depends on the session working directory"
 			report.Providers = append(report.Providers, entry)

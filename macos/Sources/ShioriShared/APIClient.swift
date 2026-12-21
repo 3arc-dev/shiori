@@ -3,6 +3,7 @@ import Foundation
 public struct ProviderDiagnostics: Decodable, Equatable, Sendable {
     public let source: String
     public let providers: [ProviderDiagnostic]
+    public let pathsError: String?
 }
 
 public struct ProviderDiagnostic: Decodable, Equatable, Identifiable, Sendable {

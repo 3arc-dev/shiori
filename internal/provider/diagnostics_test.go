@@ -68,6 +68,17 @@ func TestProviderPathChanges(t *testing.T) {
 	if err != nil || got != bin || Diagnostics(context.Background()).Providers[0].Version != "custom" {
 		t.Fatalf("launch %q: %v", got, err)
 	}
+	t.Setenv("SHIORI_CODEX_BIN", bin)
+	for _, config := range []string{"{", "null", `{"pi":42}`, `{"pi":"relative"}`} {
+		if err := os.WriteFile(file, []byte(config), 0600); err != nil {
+			t.Fatal(err)
+		}
+		report := Diagnostics(context.Background())
+		if !strings.Contains(report.PathsError, "provider-paths.json") || len(report.Providers) != 5 || report.Providers[0].Version != "custom" {
+			t.Fatalf("config %s: %+v", config, report)
+		}
+	}
+	t.Setenv("SHIORI_CODEX_BIN", "from-env")
 	if err := os.WriteFile(file, []byte("{}"), 0600); err != nil {
 		t.Fatal(err)
 	}

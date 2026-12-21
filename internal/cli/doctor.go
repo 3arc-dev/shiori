@@ -50,6 +50,9 @@ func (c *commandLine) doctor(args []string) error {
 	if _, err = fmt.Fprintf(c.out, "Provider environment: %s\n", report.Source); err != nil {
 		return err
 	}
+	if report.PathsError != "" {
+		fmt.Fprintln(c.out, report.PathsError)
+	}
 	for _, p := range report.Providers {
 		name := p.Provider
 		if name == "cursor" {
