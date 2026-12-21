@@ -1206,6 +1206,23 @@ func TestCodexTurnPreservesEffort(t *testing.T) {
 	}
 }
 
+func TestReadThreadShortRefIncludesPendingEvents(t *testing.T) {
+	f := newCodexPermissionFixture(t)
+	job := &uiRun{started: f.turn.started, pending: []state.Event{
+		{ID: "e1", Value: domain.Event{"type": "text", "text": "partial"}},
+	}}
+	ui := &UI{store: f.store, active: map[string]*uiRun{f.thread: job}}
+	thread, _, _, err := ui.ReadThread("#:" + strings.ToUpper(f.thread[:3]))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if thread.ID != f.thread || !slices.ContainsFunc(thread.Turns[0].Events, func(event domain.Event) bool {
+		return event["text"] == "partial"
+	}) {
+		t.Fatal("short reference did not return the active session with its pending text")
+	}
+}
+
 func TestDiskFullFinalization(t *testing.T) {
 	f := newCodexPermissionFixture(t)
 	ui, err := NewUI(t.Context(), f.store, func(err error) { t.Log(err) })

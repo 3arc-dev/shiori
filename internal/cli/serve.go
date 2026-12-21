@@ -616,20 +616,14 @@ func (c *commandLine) readMethods(ui *app.UI, warn func(error)) socketapi.Method
 			var detail threadDetails
 			var projects []domain.Project
 			var err error
-			resolvedID := p.ID
 			if ui != nil {
-				if err = read(func(tx *state.Tx) error {
-					var resolveErr error
-					resolvedID, resolveErr = tx.ResolveThreadID(p.ID)
-					return resolveErr
-				}); err != nil {
+				detail.Thread, detail.DraftGeneration, projects, err = ui.ReadThread(p.ID)
+				if err != nil {
 					return nil, err
 				}
-				detail.Thread, detail.DraftGeneration, projects, err = ui.ReadThread(resolvedID)
 			} else {
 				err = read(func(tx *state.Tx) error {
-					var resolveErr error
-					resolvedID, resolveErr = tx.ResolveThreadID(p.ID)
+					resolvedID, resolveErr := tx.ResolveThreadID(p.ID)
 					if resolveErr != nil {
 						return resolveErr
 					}
