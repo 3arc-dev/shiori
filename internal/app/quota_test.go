@@ -111,3 +111,37 @@ func TestQuotaWithoutHomeIgnoresLocalGrok(t *testing.T) {
 		t.Fatal("executed local grok without HOME")
 	}
 }
+
+func TestNativeQuotaProviderOverrides(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("SHIORI_STATE_DIR", root)
+	t.Setenv("HOME", root)
+	t.Setenv("PATH", root)
+	t.Setenv("XDG_STATE_HOME", root)
+	local := filepath.Join(root, "local")
+	if err := os.Mkdir(local, 0700); err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{"SHIORI_CODEX_BIN", "SHIORI_AGY_BIN", "SHIORI_GROK_BIN"} {
+		t.Setenv(key, filepath.Join(root, "environment"))
+	}
+	for _, name := range []string{"configured", "environment"} {
+		if err := os.WriteFile(filepath.Join(root, name), []byte("#!/bin/sh\necho \"$1\" >> \"$0.log\"\nexit 1\n"), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	config := strings.ReplaceAll(`{"codex":"BIN","agy":"BIN","cursor":"BIN"}`, "BIN", filepath.Join(root, "configured"))
+	for _, name := range []string{"configured", "environment"} {
+		if err := os.WriteFile(filepath.Join(local, "provider-paths.json"), []byte(config), 0600); err != nil {
+			t.Fatal(err)
+		}
+		CollectQuota(t.Context(), []string{"codex", "agy", "grokbot"}, "")
+		data, err := os.ReadFile(filepath.Join(root, name+".log"))
+		for _, arg := range []string{"app-server", "--version", "usage"} {
+			if err != nil || !strings.Contains(string(data), arg+"\n") {
+				t.Fatalf("%s missing %s: %q %v", name, arg, data, err)
+			}
+		}
+		config = "{}"
+	}
+}

@@ -90,6 +90,8 @@ Switch providers with a [handoff](cli.md#handoff), or delegate a task to a [subs
 
 In **Settings → Provider CLIs**, select at least one provider for new sessions and handoffs, then save. Existing sessions keep their current provider. In **Settings → AI Quotas**, save a separate selection of quota displays. Hiding a quota leaves refresh and exhaustion checks active.
 
+Under **Provider Executables**, enter the absolute path of a trusted executable without quotes or arguments. Click **Save** in that section to run `--version` and refresh the results. Expand a provider to check its path and symlink target. Clear the field and save to restore [environment or default lookup](configuration.md#providers). Running processes keep their current executable.
+
 The quota panel keeps the last reading and update time during refresh and after a failed request. Use **Retry** after a failure or press Command+R in the overview to refresh. Stale and missing readings do not count as zero. A positive amount under 1% appears as `<1%`. A low-quota warning appears at 10% or less for the selected model when quota data is available. At 0%, Shiori pauses sending and the queue while retaining drafts and queued messages.
 
 The new draft banner appears only for other sessions. Opening the session clears its banner.

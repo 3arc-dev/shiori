@@ -19,6 +19,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/3arc-dev/shiori/internal/provider"
 )
 
 type QuotaRow struct {
@@ -318,7 +320,7 @@ func openCodeQuota(ctx context.Context, home, key string) ([]QuotaRow, error) {
 
 // Resolve against the same PATH passed to the CLI, skipping working-directory entries.
 func quotaBin(env []string, name string) string {
-	if filepath.IsAbs(name) && executable(name) {
+	if filepath.IsAbs(name) && provider.IsExecutable(name) {
 		return name
 	}
 	if name == "" || filepath.Base(name) != name {
@@ -327,7 +329,7 @@ func quotaBin(env []string, name string) string {
 	for _, entry := range env {
 		if path, ok := strings.CutPrefix(entry, "PATH="); ok {
 			for _, dir := range filepath.SplitList(path) {
-				if filepath.IsAbs(dir) && executable(filepath.Join(dir, name)) {
+				if filepath.IsAbs(dir) && provider.IsExecutable(filepath.Join(dir, name)) {
 					return filepath.Join(dir, name)
 				}
 			}
@@ -338,10 +340,11 @@ func quotaBin(env []string, name string) string {
 
 func agyQuota(ctx context.Context) ([]QuotaRow, error) {
 	env := providerEnv()
-	bin := quotaBin(env, "agy")
-	if bin == "" {
+	override := cmp.Or(provider.ConfiguredPaths()["agy"], os.Getenv("SHIORI_AGY_BIN"))
+	bin := quotaBin(env, cmp.Or(override, "agy"))
+	if bin == "" && override == "" {
 		filepath.WalkDir("/Applications/Antigravity.app", func(path string, d fs.DirEntry, err error) error {
-			if err == nil && d.Name() == "agy" && executable(path) {
+			if err == nil && d.Name() == "agy" && provider.IsExecutable(path) {
 				bin = path
 				return fs.SkipAll
 			}
@@ -418,9 +421,12 @@ func agyQuota(ctx context.Context) ([]QuotaRow, error) {
 func grokQuota(ctx context.Context, home string) ([]QuotaRow, error) {
 	now := time.Now()
 	env := providerEnv()
-	candidates := []string{os.Getenv("SHIORI_GROK_BIN"), "grok"}
+	candidates := []string{"grok"}
 	if filepath.IsAbs(home) {
 		candidates = append(candidates, filepath.Join(home, ".grok/bin/grok"), filepath.Join(home, ".local/bin/grok"))
+	}
+	if override := cmp.Or(provider.ConfiguredPaths()["cursor"], os.Getenv("SHIORI_GROK_BIN")); override != "" {
+		candidates = []string{override}
 	}
 	for _, candidate := range candidates {
 		bin := quotaBin(env, candidate)
