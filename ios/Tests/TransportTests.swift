@@ -7,6 +7,15 @@ import XCTest
 final class TransportTests: XCTestCase {
     private let token = String(repeating: "A", count: 43)
 
+    func testAppLimitsATSExceptionsToGatewayRanges() throws {
+        let ats = try XCTUnwrap(Bundle.main.object(forInfoDictionaryKey: "NSAppTransportSecurity") as? NSDictionary)
+        let exception = ["NSExceptionAllowsInsecureHTTPLoads": true]
+        XCTAssertEqual(ats, ["NSExceptionDomains": [
+            "100.64.0.0/10": exception,
+            "fd7a:115c:a1e0::/48": exception,
+        ]] as NSDictionary)
+    }
+
     func testPairingDeviceNames() {
         XCTAssertTrue(validDeviceName("Phone 👨‍💻"))
         for name in ["", " trailing ", "bad\nname", "hidden\u{202E}", String(repeating: "あ", count: 43)] {

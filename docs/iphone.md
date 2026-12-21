@@ -8,17 +8,17 @@ Build the iPhone app, desktop app and daemon from the same revision. The Connect
 
 ## Build and install
 
-1. Join the receiving computer and iPhone to the same Tailnet. On the computer, find its Tailscale IP with `tailscale ip -4`.
-2. On the build Mac, generate the Xcode project in the repository root. Replace the placeholder with the receiving computer's Tailscale address, without its port.
+1. Join the receiving computer and iPhone to the same Tailnet.
+2. On the build Mac, generate the Xcode project in the repository root.
 
    ```sh
-   SHIORI_IOS_ATS_HOST='<RECEIVER_TAILSCALE_IP>' xcodegen generate --spec ios/project.yml
+   xcodegen generate --spec ios/project.yml
    open ios/ShioriIOS.xcodeproj
    ```
 
 3. Select the `ShioriIOS` target, set your development team under Signing & Capabilities, then build and run on the connected iPhone.
 
-Use the same host for the Xcode build setting and the HTTPS pairing address. The phone validates the receiver's TLS certificate against a pin received during pairing.
+One build works across Tailnets. The pairing code supplies the receiver’s Tailscale IP address and CA public-key pin. Keep existing pairings when updating from a compatible version with the same Keychain access. If the address or CA changes, pair again and revoke the old entry. No rebuild is needed. Direct LAN connections remain unsupported. See [iOS distribution and ATS](ios-distribution.md) for the security model and App Review notes.
 
 ## Pair and try a session
 
