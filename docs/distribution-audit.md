@@ -1,26 +1,28 @@
 # Apple distribution audit
 
-Static review of main at `6afe711`, 2026-12-22. No signing account, release archive, Apple upload or review result was inspected. The build-time iPhone ATS host is tracked separately. Push notifications are out of scope.
+Static review of main at `6afe711`, 2026-12-22. No signing account, release archive, Apple upload or review result was inspected. Push notifications are out of scope.
 
 **Recommended first release:** distribute the full Mac app directly with Developer ID and test the iPhone client through TestFlight. The Mac App Store requires a decision about where agents run. A remote-only Mac client would avoid most local execution constraints, at the cost of requiring a separate host.
 
 | Channel | First gates | Evidence still needed |
 | --- | --- | --- |
 | Direct Mac | M1, L1 | Signed and notarized download on a clean Mac |
-| Mac TestFlight | A1, M2, E1, L1 | Validate the actual sandboxed app and helper with App Store Connect. Use a notarized direct beta if preserving local execution. |
+| Mac TestFlight | A1, M1 (shared checks), M2, E1, L1 | Validate the actual sandboxed app and helper with App Store Connect. Use a notarized direct beta if preserving local execution. |
 | Mac App Store | Mac beta gates plus M3, P2, R1–R2 | Sandbox workflow tests and review access |
-| iPhone TestFlight | A1, P1, E1, L1 and the separate ATS work | Physical device tests and R1 for external beta review |
+| iPhone TestFlight | A1, P1, E1, I1 (including ATS), L1 | Physical device tests and R1 for external beta review |
 | iPhone App Store | iPhone beta gates plus P2 and R2 | Complete disclosures and review the production experience |
 
 **Blocked** means the current artifact lacks a required property. **Fix** means a release task or design change is needed. **Verify** marks a conditional risk or a fact outside the repository. Beta review and final approval are separate decisions. See [TestFlight](https://developer.apple.com/testflight/) and the [App Review Guidelines](https://developer.apple.com/app-store/review/guidelines/) (section numbers below).
 
 ## Mac execution and packaging
 
-### M1 — Blocked · Developer ID
+### M1 — Blocked · Mac packaging and Developer ID
 
-`macos/build_app.rb` signs the entire bundle ad hoc with `--deep --sign -`. It copies the Swift executable to Contents/MacOS and builds a CGO-disabled Go executable into Contents/Resources/bin/shiori. There is no Developer ID identity, hardened runtime, secure timestamp or notary submission in that path.
+`macos/build_app.rb` signs the entire bundle ad hoc with `--deep --sign -`. It copies the Swift executable to Contents/MacOS and builds a CGO-disabled Go executable into Contents/Resources/bin/shiori. There is no Developer ID identity, hardened runtime, secure timestamp or notary submission in that path. Pending [#110](https://github.com/3arc-dev/shiori/pull/110) replaces `macos/build_app.rb` with `macos/build_app.sh`. Recheck the script after it lands.
 
-Place the helper in a standard code location such as Contents/Helpers and adjust discovery in `macos/Sources/ShioriCore/ServerProcess.swift`. Resources is a double-sealing risk, not an independently proven rejection. Sign nested code first and the app last with Developer ID Application, runtime protection and timestamps. Inspect all Mach-O dependencies and entitlements. No evidence calls for disabling library validation or permitting JIT. Provider CLIs run as separate processes. Submit the release container with notarytool, inspect the log, staple and validate the ticket, then test a quarantined download with Gatekeeper, pairing, CLI launch and upgrades. Manual signed replacement is sufficient. Sparkle is optional for direct distribution and prohibited for store updates (§2.4.5).
+**All Mac channels, including TestFlight and the Mac App Store.** Place the helper in a standard code location such as Contents/Helpers and adjust discovery in `macos/Sources/ShioriCore/ServerProcess.swift`. Resources is a double-sealing risk, not an independently proven rejection. Sign nested code first and the app last using the channel's signing identity. Verify nested signatures, Mach-O dependencies and entitlements. On each signed build, launch the helper and provider CLIs, reconnect to the daemon and verify that JIT is unnecessary and library validation remains enabled. Provider CLIs run as separate processes.
+
+**Direct distribution only.** Use Developer ID Application, hardened runtime and secure timestamps. Submit the release container with notarytool, inspect the log, staple and validate the ticket, then test a quarantined download with Gatekeeper, pairing, CLI launch and upgrades. Manual signed replacement is sufficient. Sparkle is optional for direct distribution and prohibited for store updates (§2.4.5).
 
 Sources: [Notarization requirements](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution), [nested code and signing order](https://developer.apple.com/library/archive/technotes/tn2206/_index.html).
 
@@ -69,7 +71,9 @@ Explain that the iPhone renders native Session data and sends RPCs. Agent comman
 
 ### I1 — Verify · Signed iPhone behavior
 
-`ios/Sources/ShioriIOSApp.swift` and AppStore.swift cancel observation when inactive and restart on activation. Test lock, reconnect and missed changes. No continuous background entitlement is needed for this design (§2.5.4). Camera and local network descriptions exist in ios/project.yml. Test manual pairing after camera denial and actual routing after network denial. [TN3179](https://developer.apple.com/documentation/technotes/tn3179-understanding-local-network-privacy) distinguishes VPN from directly attached networks. No Bonjour discovery requirement was identified.
+`ios/Sources/ShioriIOSApp.swift` and AppStore.swift cancel observation when inactive and restart on activation. On a signed build, lock and unlock the device, then verify that the client reconnects and catches up on missed changes. No continuous background entitlement is needed for this design (§2.5.4). Camera and local network descriptions exist in ios/project.yml. Test manual pairing after camera denial and actual routing after network denial. [TN3179](https://developer.apple.com/documentation/technotes/tn3179-understanding-local-network-privacy) distinguishes VPN from directly attached networks. No Bonjour discovery requirement was identified.
+
+At `6afe711`, XcodeGen sets a single ATS exception in `ios/project.yml` from `SHIORI_IOS_ATS_HOST` at build time. Pairing cannot change that host. Pending [#113](https://github.com/3arc-dev/shiori/pull/113) proposes exceptions for Tailscale and private LAN address ranges, with LAN access opt-in. Inspect the archived Info.plist and verify pairing and reconnect on a signed build against different supported hosts without rebuilding.
 
 HTTPTransport.swift checks host, port, CA pin and trust. Test certificate renewal, rejection of changed roots and re-pairing. `ios/Sources/Auth/DeviceKeychain.swift` uses a device-only item without an explicit access group. Verify upgrades under the distribution team and recovery after signing-prefix changes or device replacement. No shared Keychain or App Group dependency was identified.
 
