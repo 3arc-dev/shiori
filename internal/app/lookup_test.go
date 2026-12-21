@@ -7,7 +7,9 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -403,5 +405,49 @@ func TestClaudeModelEfforts(t *testing.T) {
 	models, err = lookupClaude(context.Background())
 	if err == nil || len(models) != 3 || models[0].DefaultEffort != "" {
 		t.Fatalf("incomplete settings: %+v %v", models, err)
+	}
+}
+
+func TestModelProcessStopsWrapperChild(t *testing.T) {
+	for _, timeout := range []bool{false, true} {
+		t.Run(map[bool]string{false: "close", true: "timeout"}[timeout], func(t *testing.T) {
+			bin := filepath.Join(t.TempDir(), "codex")
+			if err := os.WriteFile(bin, []byte("#!/bin/sh\nsleep 5 &\necho $!\n"), 0700); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("SHIORI_CODEX_BIN", bin)
+			ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
+			defer cancel()
+			_, scanner, stop, err := modelProcess(ctx, "codex")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !scanner.Scan() {
+				stop()
+				t.Fatalf("missing child PID: %v", scanner.Err())
+			}
+			pid, err := strconv.Atoi(scanner.Text())
+			if err != nil {
+				stop()
+				t.Fatal(err)
+			}
+			start := time.Now()
+			if timeout {
+				scanner.Scan()
+			}
+			stop()
+			if time.Since(start) > 2*time.Second {
+				t.Fatal("scanner blocked past deadline")
+			}
+			if !timeout && ctx.Err() != nil {
+				t.Fatal("close waited for deadline")
+			}
+			for deadline := time.Now().Add(time.Second); syscall.Kill(pid, 0) != syscall.ESRCH; {
+				if time.Now().After(deadline) {
+					t.Fatal("wrapper child survived cleanup")
+				}
+				time.Sleep(10 * time.Millisecond)
+			}
+		})
 	}
 }

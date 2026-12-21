@@ -422,7 +422,12 @@ func appendModel(out []ModelOption, seen map[string]bool, m ModelOption) []Model
 
 func modelProcess(ctx context.Context, name string, args ...string) (*json.Encoder, *bufio.Scanner, func(), error) {
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
-	cmd := exec.CommandContext(ctx, provider.Bin(name), args...)
+	if err := ctx.Err(); err != nil {
+		cancel()
+		return nil, nil, nil, err
+	}
+	cmd := exec.Command(provider.Bin(name), args...)
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Env = providerEnv()
 	in, err := cmd.StdinPipe()
 	if err != nil {
@@ -438,7 +443,21 @@ func modelProcess(ctx context.Context, name string, args ...string) (*json.Encod
 		cancel()
 		return nil, nil, nil, err
 	}
-	closeProcess := func() { cancel(); _ = cmd.Wait() }
+	// Keep the leader unreaped until the group is signaled, so its PID
+	// cannot be reused even if a wrapper exits while a child holds stdout.
+	stopped := make(chan struct{})
+	context.AfterFunc(ctx, func() {
+		_ = out.Close()
+		if err := syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL); err != nil {
+			_ = cmd.Process.Kill()
+		}
+		close(stopped)
+	})
+	closeProcess := func() {
+		cancel()
+		<-stopped
+		_ = cmd.Wait()
+	}
 	enc := json.NewEncoder(in)
 	scanner := bufio.NewScanner(out)
 	scanner.Buffer(make([]byte, 4096), lookupOutputLimit)
