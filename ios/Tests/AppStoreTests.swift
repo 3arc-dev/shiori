@@ -55,11 +55,13 @@ private actor NotFoundTransport: RPCTransport {
     private var requests: [String] = []
     private var detailRequests = 0
     private var waitRequests = 0
+    private let observedChange: XCTestExpectation?
     private let waitRetried: XCTestExpectation?
     private let statusStarted: [XCTestExpectation]
     private var pendingStatus: [CheckedContinuation<Void, Error>] = []
 
-    init(waitRetried: XCTestExpectation? = nil, statusStarted: [XCTestExpectation] = []) {
+    init(waitRetried: XCTestExpectation? = nil, observedChange: XCTestExpectation? = nil, statusStarted: [XCTestExpectation] = []) {
+        self.observedChange = observedChange
         self.waitRetried = waitRetried
         self.statusStarted = statusStarted
     }
@@ -89,13 +91,18 @@ private actor NotFoundTransport: RPCTransport {
                 }
             }
             response["result"] = ["stateRoot": "", "machineId": "", "version": "", "sessions": 0, "ownSessions": 0, "otherSessions": 0, "archivedSessions": 0, "activeSessions": 0, "runningRecords": 0, "completionLogRows": 0, "webhookConfigured": false, "serveLockHeld": false]
+        case "threads.list" where observedChange != nil:
+            response["result"] = [["id": "t", "title": "Thread", "provider": "codex", "updatedAt": "", "status": "idle"]]
         case "threads.list", "projects.list":
             response["result"] = []
         case "ui.waitChanges":
             waitRequests += 1
-            if waitRequests == 1 {
+            if waitRequests == 1, observedChange != nil {
+                response["result"] = ["generation": 1]
+            } else if waitRequests == 1 {
                 response["error"] = ["code": "capacity", "message": "wait already active"]
             } else {
+                observedChange?.fulfill()
                 waitRetried?.fulfill()
                 try await Task.sleep(for: .seconds(60))
                 response["result"] = ["generation": 0]
@@ -606,6 +613,21 @@ private actor JudgeStatusTransport: RPCTransport {
         XCTAssertEqual(store.selectedID, "t")
     }
 
+    func testUnchangedIdleDetailIsReusedOnlyForObserverUpdates() async {
+        let observed = expectation(description: "processed change")
+        let transport = NotFoundTransport(observedChange: observed)
+        let store = AppStore(client: APIClient(transport: transport))
+        store.selectedID = "t"
+        defer { store.setActive(false) }
+        store.setActive(true)
+        await fulfillment(of: [observed], timeout: 5)
+        let methods = await transport.methods()
+        XCTAssertEqual(methods.filter { $0 == "threads.getMobile" }.count, 1)
+        XCTAssertEqual(store.details?.thread.id, "t")
+        _ = await store.refresh()
+        XCTAssertEqual(store.detailError, "thread missing")
+    }
+
     func testWaitCapacityRetriesWithoutMarkingConnectionOffline() async {
         let retried = expectation(description: "wait retried")
         let transport = NotFoundTransport(waitRetried: retried)
@@ -863,10 +885,12 @@ import ShioriShared
 @testable import ShioriIOS
 
 private actor LinkTransport: RPCTransport {
+    private(set) var reads = 0
     let error: String?
     init(error: String? = nil) { self.error = error }
     func close() async {}
     func send(requestBody: Data) async throws -> Data {
+        reads += 1
         let request = try JSONSerialization.jsonObject(with: requestBody) as! [String: Any]
         let id = request["id"] as! Int
         if let error {
@@ -886,9 +910,13 @@ private actor LinkTransport: RPCTransport {
     }
 
     func testResolutionAndErrors() async {
-        let store = AppStore(client: APIClient(transport: LinkTransport()))
+        let transport = LinkTransport()
+        let store = AppStore(client: APIClient(transport: transport))
         await store.openSessionLink("abc")
         XCTAssertEqual(store.selectedID, "abc123")
+        XCTAssertEqual(store.details?.thread.id, "abc123")
+        let reads = await transport.reads
+        XCTAssertEqual(reads, 1)
         for reason in ["session not found", "Multiple sessions match"] {
             let failed = AppStore(client: APIClient(transport: LinkTransport(error: reason)))
             await failed.openSessionLink("abc")

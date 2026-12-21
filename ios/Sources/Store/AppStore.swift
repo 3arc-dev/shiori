@@ -245,7 +245,7 @@ final class AppStore: ObservableObject {
                     if Task.isCancelled { return }
                     // Also refresh on timeout to catch changes outside the daemon.
                     generation = next
-                    let applied = try await snapshot()
+                    let applied = try await snapshot(reuseIdleDetail: true)
                     if !applied, connection != .online { break }
                 }
             } catch {
@@ -260,10 +260,12 @@ final class AppStore: ObservableObject {
     }
 
     // A superseded request cannot confirm that the caller has fresh state.
-    @discardableResult private func snapshot() async throws -> Bool {
+    @discardableResult private func snapshot(reuseIdleDetail: Bool = false) async throws -> Bool {
         guard let client else { return false }
         snapshotSequence += 1
         let sequence = snapshotSequence
+        let previousInstance = instanceID
+        let previousSummary = reuseIdleDetail ? threads.first { $0.id == selectedID } : nil
         do {
             let newStatus = try await client.fetchStatus()
             let newThreads = try await client.listThreads()
@@ -278,6 +280,14 @@ final class AppStore: ObservableObject {
             throw error
         }
         if let id = selectedID {
+            if let summary = previousSummary, summary.id == id, previousInstance == instanceID,
+               !summary.status.isActive, summary == threads.first(where: { $0.id == id }),
+               let current = details?.thread, current.id == id, detailError == nil,
+               current.status == summary.status, current.updatedAt == summary.updatedAt,
+               current.draftGeneration == summary.draftGeneration,
+               current.finishedTurnCount == summary.finishedTurnCount {
+                return true
+            }
             let applied = try await loadDetail(id: id)
             return applied && snapshotSequence == sequence
         }
@@ -290,6 +300,11 @@ final class AppStore: ObservableObject {
     }
 
     func select(_ id: String?) async {
+        beginSelection(id)
+        if let id { await refreshSelection(id) }
+    }
+
+    private func beginSelection(_ id: String?) {
         if id == nil {
             history = []
         } else if let details, details.thread.id != id {
@@ -297,7 +312,6 @@ final class AppStore: ObservableObject {
                                            hasMore: hasMoreOlderTurns, cursor: olderTurnsCursor))
         }
         setSelection(id)
-        if let id { await refreshSelection(id) }
     }
 
     func openSessionLink(_ id: String) async {
@@ -308,7 +322,9 @@ final class AppStore: ObservableObject {
         do {
             let detail = try await client.getMobileThread(id: id)
             guard self.client === client else { return }
-            await select(detail.thread.id)
+            guard !Task.isCancelled else { return }
+            beginSelection(detail.thread.id)
+            applyDetail(detail)
         } catch {
             guard self.client === client else { return }
             if case APIError.rpc(let code, let reason) = error {
@@ -410,23 +426,7 @@ final class AppStore: ObservableObject {
             let value = try await client.getMobileThread(id: id)
             try Task.checkCancellation()
             guard selectedID == id, self.client === client, detailSequence == sequence else { return false }
-            let previous = details?.turns ?? []
-            let latestIDs = Set(value.turns.map(\.id))
-            details = value
-            confirmError(value.thread)
-            detailError = nil
-            if olderTurnsThreadID == id && (loadingOlderTurns || !olderTurns.isEmpty),
-               previous.contains(where: { latestIDs.contains($0.id) }) {
-                var seen = latestIDs
-                olderTurns = (olderTurns + previous).filter { seen.insert($0.id).inserted }
-            } else {
-                if loadingOlderTurns { resetOlderTurns() }
-                olderTurns = []
-                olderTurnsThreadID = id
-                hasMoreOlderTurns = value.hasMoreTurns ?? false
-                olderTurnsCursor = value.nextCursor ?? value.turns.first?.id
-                olderTurnsError = nil
-            }
+            applyDetail(value)
             return true
         } catch {
             guard !Task.isCancelled, selectedID == id, self.client === client, detailSequence == sequence else { return false }
@@ -438,6 +438,26 @@ final class AppStore: ObservableObject {
             }
             detailError = japanese ? "セッションの詳細を読み込めませんでした。" : "Could not load session details."
             throw error
+        }
+    }
+
+    private func applyDetail(_ value: MobileThreadDetails) {
+        let previous = details?.turns ?? []
+        let latestIDs = Set(value.turns.map(\.id))
+        details = value
+        confirmError(value.thread)
+        detailError = nil
+        if olderTurnsThreadID == value.thread.id && (loadingOlderTurns || !olderTurns.isEmpty),
+           previous.contains(where: { latestIDs.contains($0.id) }) {
+            var seen = latestIDs
+            olderTurns = (olderTurns + previous).filter { seen.insert($0.id).inserted }
+        } else {
+            if loadingOlderTurns { resetOlderTurns() }
+            olderTurns = []
+            olderTurnsThreadID = value.thread.id
+            hasMoreOlderTurns = value.hasMoreTurns ?? false
+            olderTurnsCursor = value.nextCursor ?? value.turns.first?.id
+            olderTurnsError = nil
         }
     }
 
