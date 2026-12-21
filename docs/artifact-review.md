@@ -1,76 +1,38 @@
 # Artifact review with another model
 
-Proposal for macOS. A user can ask a second model to check a draft, code snippet,
-or patch in a completed assistant reply before deciding what to change.
+On macOS, choose **Review** beside **Copy Response** on a completed turn.
+Review uses the entire copied response, including assistant text across steering
+segments. It excludes steering prompts, attachments, tool events and other turns.
+Paths and URLs stay literal. The instructions and response together must fit
+128 KiB in UTF-8. Nothing is truncated.
 
-## Request a review
+Choose an explicit OpenAI model and confirm that it differs from the model
+that wrote the reply. A turn has no saved model ID and current session settings
+can change. Shiori relies on your confirmation and cannot detect aliases.
+Check the full prompt and destination for secrets before **Send for review**.
+Enter an OpenAI API key for this request. API billing and provider retention
+policies apply. Cancel before sending to keep the reply on this Mac.
 
-1. In a local top-level session, select text in one completed assistant reply
-   and choose **Review with another model**. With no selection, use the whole
-   reply. Capture the text once. File paths and URLs remain literal text.
-   Exclude attachments, tool logs, and other turns. Reject empty input and
-   prompts over the [subsession limit](subsession-design.md) of 128 KiB
-   including instructions. Suggest a smaller selection instead of truncating.
-2. Use the session model picker with enabled, eligible providers. Require an
-   explicit model different from the one recorded for the source turn, even
-   if the session settings have since changed. Allow another model from the
-   same provider. Compare model IDs, exclude automatic defaults, and disable
-   review if the source model is unknown or no alternative qualifies.
-   Different IDs cannot guarantee different underlying weights.
-3. Show the destination provider, endpoint, model, and full outgoing prompt.
-   Warn that the text may contain secrets, leaves the machine, and will also
-   appear in normal [session history](privacy.md). Require **Send for review**
-   for each request, including same-provider reviews. Cancel sends nothing
-   and creates no child. Recheck eligibility and destination at launch.
-   Any change to the prompt or destination requires a fresh preview and consent.
-   Never substitute a fallback model.
+## Isolation and lifecycle
 
-## Run one review turn
+Use a single ephemeral HTTPS request to https://api.openai.com/v1/chat/completions
+with one user message, storage disabled and no tools. Reject redirects. As with
+the HTTP approval judge, send only explicit fields and fail on invalid output.
+A CLI could change the endpoint through local configuration.
 
-Use the existing [subsession worker and links](subsession-implementation-review.md).
-The Mac sends a user request tied to the saved source turn and a new request ID.
-Validate the source locally and reuse reservation, duplicate detection, the
-four-child limit, stop, and recovery. A completed turn has no live MCP caller.
-Keep the running-parent check on agent requests intact. Do not wake the parent
-model to launch a review.
+Ordinary subsessions require a running parent, inherit workspace permissions,
+directories and MCP, can include conversation history and queue results back
+to the parent even during recovery. Bypass that path entirely. No subprocess,
+reservation, session link, recovery record or parent notification is needed.
+Leave delegation checks unchanged.
 
-Start a fresh, tool-free session. Override inherited permissions and omit project
-context, additional directories, workspace instructions, and Shiori MCP.
-Ordinary read-only mode can still read history. Only offer adapters that can
-enforce these restrictions and prevent workspace access. Fail closed if the
-adapter cannot do so. Treat the artifact as untrusted data in the prompt.
-Ask for findings ordered by severity, each with a quote, impact, and suggested
-fix, or an explicit statement that no issues were found. Ask the reviewer to
-identify anything it could not verify from the excerpt.
+Display the result as selectable plain text in the sheet. Closing discards it.
+Never apply findings automatically. Report incomplete, empty and failed replies
+without displaying partial output or provider error bodies. A timeout does not
+guarantee the provider stopped. Retry only with fresh consent.
 
-## Read the result
+## Verification
 
-Show reviewer, status, and **Open** beside the source reply using the child
-link. Keep the full answer in the child. Suppress automatic delivery to the
-parent send queue for review children, including after recovery. The user
-chooses whether to copy feedback. Never apply edits or treat findings as
-approval to run commands.
-
-Show launch rejection or provider failure with its reason. A wait timeout
-leaves the review running. **Stop** targets only the matching child run.
-Mark stopped, permission-blocked, or empty responses as incomplete. Preserve
-partial text for inspection. On a lost launch response, resolve the same
-request ID before offering a retry. A deliberate retry starts a new request
-with fresh consent.
-
-## Acceptance tests
-
-Use fake providers and an isolated state directory.
-
-- Compare captured input with the preview for a selection and a whole reply.
-  Check multibyte text at and above the byte limit. Cancel and invalid input
-  must produce no reservation or provider call.
-- Change the parent model after the reply. Verify source-model exclusion,
-  same-provider alternatives, unavailable models, and endpoint changes before send.
-- Use an artifact that requests a file read, shell command, and history lookup.
-  Verify no tools or project context reach the reviewer even under a permissive
-  parent. Reject an adapter that cannot isolate the review.
-- Replay a request after losing the launch response and verify one child.
-  Check capacity rejection, timeout, stop, provider error, empty output, and
-  explicit retry. After restart, open the correct result from the source turn
-  and verify the parent queue is unchanged. Ordinary children still deliver results.
+Use synthetic events and a fake transport to compare the preview and outbound
+message byte for byte, including hostile tool instructions. Check the endpoint,
+authorization and exact body fields, the multibyte limit and incomplete output.
