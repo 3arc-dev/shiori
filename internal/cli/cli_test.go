@@ -19,6 +19,7 @@ import (
 	"github.com/3arc-dev/shiori/internal/runner"
 	"github.com/3arc-dev/shiori/internal/socketapi"
 	"github.com/3arc-dev/shiori/internal/state"
+	"github.com/3arc-dev/shiori/internal/wire"
 )
 
 func TestEnqueueAcknowledgesMessageWhenAutoStartFails(t *testing.T) {
@@ -189,6 +190,75 @@ func TestThreadActivityUsesToolStartAndCompletionTimes(t *testing.T) {
 	read("threads.list", nil, &active)
 	if len(active) != 1 || active[0].FinishedTurnCount == nil || *active[0].FinishedTurnCount != 1 {
 		t.Fatalf("completed turn missing from summary: %+v", active)
+	}
+}
+
+func TestThreadGetRecentTurns(t *testing.T) {
+	root, err := os.MkdirTemp("/tmp", "shiori-recent-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(root)
+	store, err := state.Open(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	owner, err := runner.Identify(os.Getpid())
+	if err != nil {
+		t.Fatal(err)
+	}
+	cwd := t.TempDir()
+	var id, last string
+	for i := 0; i < 3; i++ {
+		now := time.Now().Add(time.Duration(i) * time.Minute)
+		err = store.Update(func(tx *state.Tx) error {
+			draft, generation, err := tx.SaveDraft(state.DraftInput{ID: id, Cwd: cwd, Draft: domain.Draft{Provider: "pi", Prompt: "next"}}, now)
+			if err != nil {
+				return err
+			}
+			id = draft.ID
+			started, err := tx.StartCLI(id, generation, owner, now)
+			if err != nil {
+				return err
+			}
+			last = started.Run.TurnID
+			if i == 2 {
+				return nil
+			}
+			return tx.SaveOutput(id, started.Run.ID, nil, nil, &state.End{TurnID: last, Status: "completed"}, now.Add(time.Second))
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Exercise both optional fields through the same Connect route as the desktop app.
+	listener, cleanup, err := socketapi.ListenUI(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cleanup()
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	methods := (&commandLine{store: store}).readMethods(nil, func(err error) { t.Error(err) })
+	go func() { done <- socketapi.ServeNamed(ctx, listener, methods, wire.UI) }()
+	defer func() { cancel(); <-done }()
+	client, err := socketapi.DialUI(ctx, root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.Close()
+	var recent, full threadDetails
+	if err := client.Call(ctx, "threads.get", map[string]any{"id": id, "turnLimit": 1}, &recent); err != nil {
+		t.Fatal(err)
+	}
+	if len(recent.Turns) != 1 || recent.Turns[0].ID != last || recent.FinishedTurnCount == nil || *recent.FinishedTurnCount != 2 {
+		t.Fatalf("expected only the running turn and a total of two finished turns, got %+v", recent)
+	}
+	if err := client.Call(ctx, "threads.get", map[string]string{"id": id}, &full); err != nil {
+		t.Fatal(err)
+	}
+	if len(full.Turns) != 3 || full.FinishedTurnCount != nil {
+		t.Fatalf("expected full history without a separate count, got %+v", full)
 	}
 }
 

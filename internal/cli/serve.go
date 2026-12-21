@@ -450,6 +450,7 @@ func executionFor(t domain.Thread, active map[string]string, hasUI, daemon bool)
 }
 
 type threadDetails struct {
+	FinishedTurnCount *int `json:"finishedTurnCount,omitempty"`
 	domain.Thread
 	executionInfo
 	DraftGeneration uint64             `json:"draftGeneration,omitempty"`
@@ -664,7 +665,10 @@ func (c *commandLine) readMethods(ui *app.UI, warn func(error)) socketapi.Method
 			})
 			return items, err
 		}),
-		"threads.get": handle(func(_ context.Context, p threadParams) (any, error) {
+		"threads.get": handle(func(_ context.Context, p struct {
+			ID        string `json:"id"`
+			TurnLimit uint   `json:"turnLimit,omitempty"`
+		}) (any, error) {
 			if !domain.ValidThreadRef(p.ID) {
 				return nil, domain.Invalid("Invalid session ID")
 			}
@@ -705,6 +709,14 @@ func (c *commandLine) readMethods(ui *app.UI, warn func(error)) socketapi.Method
 			detail.Project = state.NewProjectMatcher(projects).Find(detail.Cwd)
 			if turn := runningTurn(detail.Thread); turn != nil {
 				detail.ThinkingSince = turn.ThinkingSince
+			}
+			if p.TurnLimit > 0 && p.TurnLimit < uint(len(detail.Turns)) {
+				finished := len(detail.Turns)
+				if detail.Turns[finished-1].Status == "running" {
+					finished--
+				}
+				detail.FinishedTurnCount = &finished
+				detail.Turns = detail.Turns[len(detail.Turns)-int(p.TurnLimit):]
 			}
 			return detail, err
 		}),

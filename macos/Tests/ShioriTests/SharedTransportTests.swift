@@ -17,6 +17,16 @@ extension TestRPCTransport {
     }
 }
 
+private func handoffFixture(_ state: String, more: [String: Any] = [:]) throws -> Data {
+    let base: [String: Any] = [
+        "handoffId": "request", "digest": "digest", "sourceId": "source", "sourceMachineId": "machine",
+        "sourceSequence": 2, "lastTurnId": "first", "snapshot": false, "projectId": "p", "cwd": "/work",
+        "worktree": "clean", "provider": "codex", "permissionMode": "sandbox_read_only",
+        "prompt": "Reviewed text", "size": 350, "omitted": false, "state": state,
+    ]
+    return try JSONSerialization.data(withJSONObject: base.merging(more) { _, new in new })
+}
+
 private actor StubTransport: TestRPCTransport {
     private var requests: [(method: String, params: [String: Any])] = []
     private(set) var forkParams: [String: String]?
@@ -27,7 +37,15 @@ private actor StubTransport: TestRPCTransport {
         let params = try JSONSerialization.jsonObject(with: params) as! [String: Any]
         requests.append((method, params))
         let result: Any
-        if method == "threads.fork" {
+        if method == "targets.listHandoffs" {
+            result = [String: Any]()
+        } else if method == "remote.handoffWrites" {
+            result = ["enabled": params["action"] as? String == "enable"]
+        } else if method == "targets.prepareHandoff" {
+            return try handoffFixture("preview")
+        } else if method == "targets.handoff" {
+            return try handoffFixture("accepted", more: ["id": "child", "draftGeneration": 7])
+        } else if method == "threads.fork" {
             forkParams = params as? [String: String]
             result = ["id": "child"]
         } else if method == "threads.get", params["id"] as? String == "parent" {
@@ -61,17 +79,36 @@ private actor StubTransport: TestRPCTransport {
         return try JSONSerialization.data(withJSONObject: result)
     }
     func close() {}
+    func arguments() throws -> Data { try JSONSerialization.data(withJSONObject: requests.map(\.params)) }
     func savedGeneration() -> UInt64? { requests.first?.params["expectedDraftGeneration"] as? UInt64 }
     func sentEmptyParams() -> Bool { requests.first?.params.isEmpty == true }
     func methods() -> [String] { requests.map(\.method) }
 }
 
 private actor ThreadSummaryTransport: TestRPCTransport {
+    private(set) var detailReads = 0
+    private var failDetail = false
+    private var delayDetail = false
+    private var pending: CheckedContinuation<Void, Never>?
+
+    func rejectNextDetail() { failDetail = true }
+    func suspendNextDetail() { delayDetail = true }
+    var isSuspended: Bool { pending != nil }
+    func resume() {
+        delayDetail = false
+        pending?.resume()
+        pending = nil
+    }
+
     private var finishedTurnCount = 1
     private var status = "idle"
     private var owner: String?
+    private var queued = false
+    private var incoming: String?
 
     func setOwner(_ owner: String) { self.owner = owner }
+    func setQueued(_ queued: Bool) { self.queued = queued }
+    func setIncoming(_ text: String) { incoming = text }
 
     func update(finishedTurnCount: Int, status: String = "idle") {
         self.finishedTurnCount = finishedTurnCount
@@ -87,7 +124,27 @@ private actor ThreadSummaryTransport: TestRPCTransport {
             thread["ref"] = ["machineId": owner, "threadId": "t"]
             thread["ownerMachineId"] = owner
         }
-        if method == "threads.get" { return try JSONSerialization.data(withJSONObject: thread) }
+        if method == "threads.get" {
+            detailReads += 1
+            if queued { thread["queuedMessages"] = [["id": "m", "prompt": "queued", "createdAt": "now"]] }
+            if let incoming { thread["draft"] = ["provider": "codex", "prompt": incoming] }
+            if failDetail {
+                failDetail = false
+                throw APIError.rpc(code: "response_too_large", message: "Too large")
+            }
+            if delayDetail {
+                delayDetail = false
+                await withCheckedContinuation { pending = $0 }
+            }
+            let request = try JSONSerialization.jsonObject(with: params) as? [String: Any]
+            let limit = request?["turnLimit"] as? Int ?? finishedTurnCount
+            thread["turns"] = (0..<finishedTurnCount).suffix(limit).map { index -> [String: Any] in
+                ["id": String(index), "prompt": "prompt", "sentAt": "now", "events": [], "status": "completed"]
+            }
+            if limit >= finishedTurnCount { thread["finishedTurnCount"] = nil }
+            return try JSONSerialization.data(withJSONObject: thread)
+        }
+        if queued { thread["queuedCount"] = 1 }
         return try JSONSerialization.data(withJSONObject: [thread])
     }
 
@@ -300,6 +357,84 @@ final class SharedTransportTests: XCTestCase {
         XCTAssertEqual(store.selectedThread?.ref, ref)
     }
 
+    @MainActor
+    func testSharedSelectionRecoversOnlyWhenTheOriginalOwnerIsUnique() async throws {
+        let transport = ThreadSummaryTransport()
+        let store = AppStore(defaults: UserDefaults(suiteName: UUID().uuidString)!, api: APIClient(transport: transport))
+        defer { store.shutdown() }
+        let ref = ThreadRef(machineId: "source", threadId: "t")
+        await transport.setOwner(ref.machineId)
+        await transport.update(finishedTurnCount: 9)
+        await store.refreshList()
+        let original = try XCTUnwrap(store.threads.first)
+        store.openHandoff(ref)
+        for _ in 0..<100 where store.isSelectingThread { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(store.selectedThread?.turns.count, 6)
+        await transport.setOwner("other")
+        await store.loadEarlierTurns()
+        XCTAssertNotNil(store.detailError)
+        XCTAssertEqual(store.selectedThread?.turns.count, 6)
+        await store.refreshList()
+        let other = try XCTUnwrap(store.threads.first)
+        await transport.setOwner(ref.machineId)
+        await store.refreshList()
+        XCTAssertNil(store.detailError)
+        for unavailable in [[original, other], []] {
+            let before = await transport.detailReads
+            await store.refreshList(preloaded: unavailable)
+            XCTAssertNotNil(store.detailError)
+            XCTAssertEqual(store.selectedThreadId, ref.threadId)
+            XCTAssertEqual(store.selectedThread?.ref, ref)
+            await store.loadEarlierTurns()
+            let blocked = await transport.detailReads
+            XCTAssertEqual(blocked, before)
+            await store.refreshList(preloaded: [original])
+            let after = await transport.detailReads
+            XCTAssertEqual(after, before + 1)
+            XCTAssertNil(store.detailError)
+        }
+
+        await transport.rejectNextDetail()
+        await transport.update(finishedTurnCount: 10)
+        await store.refreshList()
+        XCTAssertNil(store.selectedThread)
+        XCTAssertNotNil(store.detailError)
+        let before = await transport.detailReads
+        await store.refreshList()
+        let after = await transport.detailReads
+        XCTAssertEqual(after, before)
+    }
+
+    @MainActor
+    func testLateDetailCannotResolveAnAmbiguousSharedSelection() async throws {
+        let transport = ThreadSummaryTransport()
+        let store = AppStore(defaults: UserDefaults(suiteName: UUID().uuidString)!, api: APIClient(transport: transport))
+        defer { store.shutdown() }
+        let ref = ThreadRef(machineId: "source", threadId: "t")
+        await transport.setOwner(ref.machineId)
+        await store.refreshList()
+        store.openHandoff(ref)
+        for _ in 0..<100 where store.isSelectingThread { try await Task.sleep(for: .milliseconds(10)) }
+        let original = try XCTUnwrap(store.threads.first)
+        await transport.update(finishedTurnCount: 2)
+        await transport.suspendNextDetail()
+        let inFlight = Task { await store.refreshList() }
+        for _ in 0..<100 {
+            if await transport.isSuspended { break }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        let suspended = await transport.isSuspended
+        XCTAssertTrue(suspended)
+        store.threads.append(original)
+        await transport.resume()
+        await inFlight.value
+        XCTAssertNotNil(store.detailError)
+        XCTAssertEqual(store.selectedThread?.turns.count, 1)
+        await store.refreshList()
+        XCTAssertNil(store.detailError)
+        XCTAssertEqual(store.selectedThread?.turns.count, 2)
+    }
+
     private func permissionThread() -> ThreadItem {
         let options = [PermissionOption(optionId: "yes", name: "Allow", kind: "allow_once"),
                        PermissionOption(optionId: "no", name: "Reject", kind: "reject_once")]
@@ -424,6 +559,50 @@ final class SharedTransportTests: XCTestCase {
         store.requestProviderChange(to: .codex)
         XCTAssertEqual(store.activeEditorProvider, .codex)
         XCTAssertNil(store.pendingConfirmation)
+    }
+
+    @MainActor
+    func testStoppedQueueRemovalAndIncomingDraftKeepRecentTurns() async throws {
+        let transport = ThreadSummaryTransport()
+        let store = AppStore(defaults: UserDefaults(suiteName: UUID().uuidString)!, api: APIClient(transport: transport))
+        defer { store.shutdown() }
+        await transport.update(finishedTurnCount: 9, status: "stopped")
+        await transport.setQueued(true)
+        await store.refreshList()
+        try await select("t", in: store)
+        XCTAssertEqual(store.selectedThread?.effectiveQueuedCount, 1)
+        await transport.setQueued(false)
+        await store.refreshList()
+        XCTAssertEqual(store.selectedThread?.effectiveQueuedCount, 0)
+        await transport.setIncoming("new draft")
+        store.openIncomingDraft(threadId: "t")
+        for _ in 0..<100 where store.draftPrompt.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(store.draftPrompt, "new draft")
+        XCTAssertEqual(store.selectedThread?.turns.count, 6)
+        XCTAssertEqual(store.selectedThread?.hasEarlierTurns, true)
+    }
+
+    @MainActor
+    func testRecentTurnsExpandAndIdleDetailsRefreshOnlyOnChange() async throws {
+        let transport = ThreadSummaryTransport()
+        let store = AppStore(defaults: UserDefaults(suiteName: UUID().uuidString)!, api: APIClient(transport: transport))
+        defer { store.shutdown() }
+        await transport.update(finishedTurnCount: 9)
+        await store.refreshList()
+        try await select("t", in: store)
+        let recent = try XCTUnwrap(store.selectedThread)
+        XCTAssertEqual(recent.turns.map(\.id), (3..<9).map(String.init))
+        XCTAssertEqual(ThreadReadPosition(recent).turnCount, 9)
+        await store.refreshList()
+        try await Task.sleep(for: .milliseconds(2200))
+        let reads = await transport.detailReads
+        XCTAssertEqual(reads, 1)
+        await transport.update(finishedTurnCount: 10)
+        await store.refreshList()
+        XCTAssertEqual(store.selectedThread?.turns.last?.id, "9")
+        await store.loadEarlierTurns()
+        XCTAssertEqual(store.selectedThread?.turns.map(\.id), (0..<10).map(String.init))
+        XCTAssertEqual(store.selectedThread?.hasEarlierTurns, false)
     }
 
     @MainActor
@@ -801,17 +980,50 @@ final class SharedTransportTests: XCTestCase {
         XCTAssertEqual(methods, ["remote.pair", "remote.enableAndPair"])
     }
 
+    func testHandoffRequestsBindTheTargetAndOnlySendReviewedFields() async throws {
+        let transport = StubTransport()
+        let client = APIClient(transport: transport)
+        let target = PeerTarget(name: "desk", machineId: "remote", deviceId: "device", scope: .execute)
+        let records = try await client.savedHandoffs(target)
+        XCTAssertTrue(records.isEmpty)
+        let preview = try await client.prepareHandoff(
+            target, source: ThreadRef(machineId: "machine", threadId: "source"), snapshot: false, turns: 3,
+            projectID: "p", provider: .codex, permissionMode: .sandboxReadOnly, instruction: "continue"
+        )
+        _ = try await client.targetHandoff(target, id: "request", action: .check)
+        let receipt = try await client.targetHandoff(target, id: "request", action: .accept, reviewed: preview)
+        _ = try await client.targetHandoff(target, id: "request", action: .send, reviewed: receipt)
+        _ = try await client.handoffWrites()
+        _ = try await client.handoffWrites(enable: true)
+        _ = try await client.handoffWrites(enable: false)
+
+        let arguments = try await transport.arguments()
+        let params = try XCTUnwrap(JSONSerialization.jsonObject(with: arguments) as? [NSDictionary])
+        guard params.count == 8 else { return XCTFail("Unexpected number of handoff calls") }
+        let destination = ["name": "desk", "deviceId": "device"]
+        XCTAssertEqual(params[0], destination as NSDictionary)
+        XCTAssertEqual(params[1], ["name": "desk", "deviceId": "device", "sourceId": "source",
+                                   "sourceMachineId": "machine", "projectId": "p", "provider": "codex",
+                                   "permissionMode": "sandbox_read_only", "nextInstruction": "continue",
+                                   "turns": 3, "snapshot": false] as NSDictionary)
+        var expected: [String: Any] = ["name": "desk", "deviceId": "device", "handoffId": "request", "action": "check"]
+        XCTAssertEqual(params[2], expected as NSDictionary)
+        expected["action"] = "accept"
+        expected["digest"] = "digest"
+        XCTAssertEqual(params[3], expected as NSDictionary)
+        expected["action"] = "send"
+        expected["id"] = "child"
+        expected["draftGeneration"] = 7
+        XCTAssertEqual(params[4], expected as NSDictionary)
+        XCTAssertEqual(params[5], ["action": "status"] as NSDictionary)
+        XCTAssertEqual(params[6], ["action": "enable", "allReadersUpdated": true] as NSDictionary)
+        XCTAssertEqual(params[7], ["action": "disable"] as NSDictionary)
+    }
+
     func testHandoffReviewOnlyOffersTheNextExplicitStep() async throws {
         let decoder = JSONDecoder()
         func preview(_ state: String, more: [String: Any] = [:]) throws -> PeerHandoff {
-            let base: [String: Any] = [
-                "handoffId": "request", "digest": "digest", "sourceId": "source", "sourceMachineId": "machine",
-                "sourceSequence": 2, "lastTurnId": "first", "snapshot": false, "projectId": "p", "cwd": "/work",
-                "worktree": "clean", "provider": "codex", "permissionMode": "sandbox_read_only",
-                "prompt": "Reviewed text", "size": 350, "omitted": false, "state": state,
-            ]
-            let record = base.merging(more) { _, new in new }
-            return try decoder.decode(PeerHandoff.self, from: JSONSerialization.data(withJSONObject: record))
+            try decoder.decode(PeerHandoff.self, from: handoffFixture(state, more: more))
         }
 
         for state in ["preview", "missing", "pending"] {
@@ -820,6 +1032,7 @@ final class SharedTransportTests: XCTestCase {
         for state in ["unknown", "changed", "deleted", "sent", "accepted"] {
             XCTAssertNil(try preview(state).nextAction)
         }
+        XCTAssertNil(try preview("accepted", more: ["id": "child", "draftGeneration": 0]).nextAction)
         let receipt = try preview("accepted", more: ["id": "child", "draftGeneration": 1])
         let target = try decoder.decode(PeerTarget.self, from: Data(
             #"{"name":"target","machineId":"other","deviceId":"device","scope":"execute"}"#.utf8

@@ -44,9 +44,11 @@ message ListThreadsResponse {
 
 message GetThreadRequest {
   optional string id = 1;
+  // Omit or set to zero to fetch all turns.
+  optional uint64 turn_limit = 2;
 }
 
-// Local detail includes the full event history and attachment contents.
+// Local detail includes events and attachment contents for the requested turns.
 message GetThreadResponse {
   optional string id = 1;
   optional string short_id = 2;
@@ -93,6 +95,8 @@ message GetThreadResponse {
   ThreadRef ref = 43;
   HandoffLink parent_handoff = 44;
   repeated HandoffLink child_handoffs = 45;
+  // Present when the response omits earlier turns. Excludes a running turn.
+  optional int64 finished_turn_count = 46;
 }
 
 message ListProjectsRequest {}

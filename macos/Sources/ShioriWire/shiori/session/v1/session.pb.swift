@@ -61,14 +61,25 @@ public nonisolated struct Shiori_Session_V1_GetThreadRequest: Sendable {
   /// Clears the value of `id`. Subsequent reads from it will return its default value.
   public mutating func clearID() {self._id = nil}
 
+  /// Omit or set to zero to fetch all turns.
+  public var turnLimit: UInt64 {
+    get {_turnLimit ?? 0}
+    set {_turnLimit = newValue}
+  }
+  /// Returns true if `turnLimit` has been explicitly set.
+  public var hasTurnLimit: Bool {self._turnLimit != nil}
+  /// Clears the value of `turnLimit`. Subsequent reads from it will return its default value.
+  public mutating func clearTurnLimit() {self._turnLimit = nil}
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
 
   fileprivate var _id: String? = nil
+  fileprivate var _turnLimit: UInt64? = nil
 }
 
-/// Local detail includes the full event history and attachment contents.
+/// Local detail includes events and attachment contents for the requested turns.
 public nonisolated struct Shiori_Session_V1_GetThreadResponse: @unchecked Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
@@ -450,6 +461,16 @@ public nonisolated struct Shiori_Session_V1_GetThreadResponse: @unchecked Sendab
     get {_storage._childHandoffs}
     set {_uniqueStorage()._childHandoffs = newValue}
   }
+
+  /// Present when the response omits earlier turns. Excludes a running turn.
+  public var finishedTurnCount: Int64 {
+    get {_storage._finishedTurnCount ?? 0}
+    set {_uniqueStorage()._finishedTurnCount = newValue}
+  }
+  /// Returns true if `finishedTurnCount` has been explicitly set.
+  public var hasFinishedTurnCount: Bool {_storage._finishedTurnCount != nil}
+  /// Clears the value of `finishedTurnCount`. Subsequent reads from it will return its default value.
+  public mutating func clearFinishedTurnCount() {_uniqueStorage()._finishedTurnCount = nil}
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
@@ -5324,7 +5345,7 @@ nonisolated extension Shiori_Session_V1_ListThreadsResponse: SwiftProtobuf.Messa
 
 nonisolated extension Shiori_Session_V1_GetThreadRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".GetThreadRequest"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{3}turn_limit\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -5333,6 +5354,7 @@ nonisolated extension Shiori_Session_V1_GetThreadRequest: SwiftProtobuf.Message,
       // enabled. https://github.com/apple/swift-protobuf/issues/1034
       switch fieldNumber {
       case 1: try { try decoder.decodeSingularStringField(value: &self._id) }()
+      case 2: try { try decoder.decodeSingularUInt64Field(value: &self._turnLimit) }()
       default: break
       }
     }
@@ -5346,11 +5368,15 @@ nonisolated extension Shiori_Session_V1_GetThreadRequest: SwiftProtobuf.Message,
     try { if let v = self._id {
       try visitor.visitSingularStringField(value: v, fieldNumber: 1)
     } }()
+    try { if let v = self._turnLimit {
+      try visitor.visitSingularUInt64Field(value: v, fieldNumber: 2)
+    } }()
     try unknownFields.traverse(visitor: &visitor)
   }
 
   public static func ==(lhs: Shiori_Session_V1_GetThreadRequest, rhs: Shiori_Session_V1_GetThreadRequest) -> Bool {
     if lhs._id != rhs._id {return false}
+    if lhs._turnLimit != rhs._turnLimit {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -5358,7 +5384,7 @@ nonisolated extension Shiori_Session_V1_GetThreadRequest: SwiftProtobuf.Message,
 
 nonisolated extension Shiori_Session_V1_GetThreadResponse: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".GetThreadResponse"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{3}short_id\0\u{1}title\0\u{1}provider\0\u{1}cwd\0\u{3}updated_at\0\u{1}status\0\u{3}owner_machine_id\0\u{3}read_only\0\u{3}archive_expired\0\u{3}archived_at\0\u{3}error_kind\0\u{1}error\0\u{3}error_reset_at\0\u{3}rewind_turn_id\0\u{3}fork_from\0\u{3}fork_turn_id\0\u{3}handoff_from\0\u{3}handoff_to\0\u{3}subagent_from\0\u{3}subagent_to\0\u{3}crash_recovery\0\u{3}execution_owner\0\u{3}can_stop\0\u{3}can_answer_permission\0\u{3}can_steer_queued\0\u{3}draft_generation\0\u{1}project\0\u{3}thinking_since\0\u{1}model\0\u{1}effort\0\u{1}fast\0\u{3}additional_dirs\0\u{3}created_at\0\u{3}permission_mode\0\u{3}runner_pid\0\u{3}runner_started_at\0\u{3}provider_session_id\0\u{3}available_commands\0\u{1}turns\0\u{1}draft\0\u{3}queued_messages\0\u{1}ref\0\u{3}parent_handoff\0\u{3}child_handoffs\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{3}short_id\0\u{1}title\0\u{1}provider\0\u{1}cwd\0\u{3}updated_at\0\u{1}status\0\u{3}owner_machine_id\0\u{3}read_only\0\u{3}archive_expired\0\u{3}archived_at\0\u{3}error_kind\0\u{1}error\0\u{3}error_reset_at\0\u{3}rewind_turn_id\0\u{3}fork_from\0\u{3}fork_turn_id\0\u{3}handoff_from\0\u{3}handoff_to\0\u{3}subagent_from\0\u{3}subagent_to\0\u{3}crash_recovery\0\u{3}execution_owner\0\u{3}can_stop\0\u{3}can_answer_permission\0\u{3}can_steer_queued\0\u{3}draft_generation\0\u{1}project\0\u{3}thinking_since\0\u{1}model\0\u{1}effort\0\u{1}fast\0\u{3}additional_dirs\0\u{3}created_at\0\u{3}permission_mode\0\u{3}runner_pid\0\u{3}runner_started_at\0\u{3}provider_session_id\0\u{3}available_commands\0\u{1}turns\0\u{1}draft\0\u{3}queued_messages\0\u{1}ref\0\u{3}parent_handoff\0\u{3}child_handoffs\0\u{3}finished_turn_count\0")
 
   fileprivate class _StorageClass {
     var _id: String? = nil
@@ -5406,6 +5432,7 @@ nonisolated extension Shiori_Session_V1_GetThreadResponse: SwiftProtobuf.Message
     var _ref: Shiori_Session_V1_ThreadRef? = nil
     var _parentHandoff: Shiori_Session_V1_HandoffLink? = nil
     var _childHandoffs: [Shiori_Session_V1_HandoffLink] = []
+    var _finishedTurnCount: Int64? = nil
 
       // This property is used as the initial default value for new instances of the type.
       // The type itself is protecting the reference to its storage via CoW semantics.
@@ -5461,6 +5488,7 @@ nonisolated extension Shiori_Session_V1_GetThreadResponse: SwiftProtobuf.Message
       _ref = source._ref
       _parentHandoff = source._parentHandoff
       _childHandoffs = source._childHandoffs
+      _finishedTurnCount = source._finishedTurnCount
     }
   }
 
@@ -5524,6 +5552,7 @@ nonisolated extension Shiori_Session_V1_GetThreadResponse: SwiftProtobuf.Message
         case 43: try { try decoder.decodeSingularMessageField(value: &_storage._ref) }()
         case 44: try { try decoder.decodeSingularMessageField(value: &_storage._parentHandoff) }()
         case 45: try { try decoder.decodeRepeatedMessageField(value: &_storage._childHandoffs) }()
+        case 46: try { try decoder.decodeSingularInt64Field(value: &_storage._finishedTurnCount) }()
         default: break
         }
       }
@@ -5671,6 +5700,9 @@ nonisolated extension Shiori_Session_V1_GetThreadResponse: SwiftProtobuf.Message
       if !_storage._childHandoffs.isEmpty {
         try visitor.visitRepeatedMessageField(value: _storage._childHandoffs, fieldNumber: 45)
       }
+      try { if let v = _storage._finishedTurnCount {
+        try visitor.visitSingularInt64Field(value: v, fieldNumber: 46)
+      } }()
     }
     try unknownFields.traverse(visitor: &visitor)
   }
@@ -5725,6 +5757,7 @@ nonisolated extension Shiori_Session_V1_GetThreadResponse: SwiftProtobuf.Message
         if _storage._ref != rhs_storage._ref {return false}
         if _storage._parentHandoff != rhs_storage._parentHandoff {return false}
         if _storage._childHandoffs != rhs_storage._childHandoffs {return false}
+        if _storage._finishedTurnCount != rhs_storage._finishedTurnCount {return false}
         return true
       }
       if !storagesAreEqual {return false}

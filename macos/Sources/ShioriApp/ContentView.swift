@@ -1603,9 +1603,24 @@ struct ContentView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
             ScrollViewReader { proxy in
+                let earlier: () -> Void = {
+                    Task {
+                        await store.loadEarlierTurns()
+                        guard let full = store.selectedThread, full.id == thread.id,
+                              let first = thread.turns.first,
+                              let index = full.turns.firstIndex(where: { $0.id == first.id }),
+                              let previous = promptTarget(in: full.turns, origins: [index: 0], forward: false) else { return }
+                        proxy.scrollTo(full.turns[previous].id, anchor: .top)
+                    }
+                }
                 GeometryReader { viewport in
                     ScrollView {
                         LazyVStack(alignment: .leading, spacing: 22) {
+                            if thread.hasEarlierTurns {
+                                Button(UIString.loadEarlierTurns.text(language), action: earlier)
+                                    .disabled(store.loadingHistory)
+                                    .frame(maxWidth: .infinity)
+                            }
                             if hasSharedLinks || !linkRows.isEmpty {
                                 VStack(alignment: .leading, spacing: 6) {
                                     if let link = thread.parentHandoff {
@@ -1767,7 +1782,10 @@ struct ContentView: View {
                                 let target = promptTarget(in: thread.turns, origins: origins, forward: forward)
                                 let title = (forward ? UIString.nextPrompt : .previousPrompt).text(language)
                                 let jump: () -> Void = {
-                                    guard let target else { return }
+                                    guard let target else {
+                                        if !forward && thread.hasEarlierTurns { earlier() }
+                                        return
+                                    }
                                     let id = target == thread.turns.count - 1 ? bottomID : thread.turns[target].id
                                     proxy.scrollTo(id, anchor: .top)
                                 }
@@ -1778,7 +1796,7 @@ struct ContentView: View {
                                 .onChange(of: target, initial: true) { _, _ in
                                     navigationDriver?.register(key: forward ? "next-prompt" : "previous-prompt", toggle: jump, isExpanded: { target != nil })
                                 }
-                                .disabled(target == nil || (forward && origins[thread.turns.count - 1] != nil && visibleEnd == position))
+                                .disabled((target == nil && (forward || !thread.hasEarlierTurns || store.loadingHistory)) || (forward && origins[thread.turns.count - 1] != nil && visibleEnd == position))
                                 .help(title)
                             }
                         }
@@ -2549,7 +2567,7 @@ private struct PromptComposer: View {
     @State private var promptFocused = false
     @State private var promptCursorUTF16: Int = 0
     @State private var pendingPromptCursorUTF16: Int? = nil
-    @State private var promptHistory: (threadID: String, index: Int, text: String, draftCursor: Int)?
+    @State private var promptHistory: (threadID: String, offsetFromEnd: Int, text: String, draftCursor: Int)?
     @State private var rewindSelection: String?
     @State private var skillCompletionIndex: Int = 0
     @State private var dismissedSkillRange: NSRange? = nil
@@ -2798,7 +2816,10 @@ private struct PromptComposer: View {
             return false
         }
         if key == 53 {
-            if doubleEscape { rewindSelection = userPrompts.last?.id }
+            if doubleEscape {
+                rewindSelection = userPrompts.last?.id
+                if thread.hasEarlierTurns { Task { await store.loadEarlierTurns() } }
+            }
             return true
         }
         guard let selected = rewindSelection else { return false }
@@ -2857,12 +2878,13 @@ private struct PromptComposer: View {
             !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         }
         guard !prompts.isEmpty else { return false }
-        let next = (history?.index ?? prompts.count) + (older ? -1 : 1)
+        if older && thread.hasEarlierTurns && !store.loadingHistory { Task { await store.loadEarlierTurns() } }
+        let next = prompts.count - (history?.offsetFromEnd ?? 0) + (older ? -1 : 1)
         if next < 0 { return true }
         let draftCursor = history?.draftCursor ?? cursor
         if next < prompts.count {
             let text = prompts[next]
-            promptHistory = (thread.id, next, text, draftCursor)
+            promptHistory = (thread.id, prompts.count - next, text, draftCursor)
             pendingPromptCursorUTF16 = older ? 0 : text.utf16.count
         } else {
             promptHistory = nil

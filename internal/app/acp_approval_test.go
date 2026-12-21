@@ -430,6 +430,7 @@ func TestACPApprovalMCPAutoApprovesMatchingRuleAndExplainsManualFallback(t *test
 		ctx:         context.Background(),
 		permissions: map[string]permissionRequest{},
 	}
+	defer turn.job.stopNotifications()
 	options := []any{
 		map[string]any{"optionId": "private-allow", "name": "Allow", "kind": "allow_once"},
 		map[string]any{"optionId": "private-deny", "name": "Deny", "kind": "reject_once"},

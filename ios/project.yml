@@ -32,8 +32,8 @@ targets:
         CFBundleURLTypes:
           - CFBundleURLName: dev.3arc.shiori.ios.thread
             CFBundleURLSchemes: [shiori]
-        NSCameraUsageDescription: Scan the pairing QR code shown by Shiori on your Mac.
-        NSLocalNetworkUsageDescription: Connect to Shiori on your Mac over Tailscale.
+        NSCameraUsageDescription: Scan the pairing QR code shown by Shiori on your computer.
+        NSLocalNetworkUsageDescription: Connect to Shiori on your computer over Tailscale.
         NSAppTransportSecurity:
           NSExceptionDomains:
             "${SHIORI_IOS_ATS_HOST}":

@@ -854,7 +854,7 @@ private actor RevokedTransport: RPCTransport {
     func testJapaneseConnectionAndRecoveryGuidance() {
         XCTAssertEqual(AppStore.Connection.offline.label(.english), "Offline")
         XCTAssertEqual(AppStore.Connection.offline.label(.japanese), "オフライン")
-        XCTAssertEqual(AppStore.Connection.online.guidance(.japanese), "Mac に接続しました。")
+        XCTAssertEqual(AppStore.Connection.online.guidance(.japanese), "コンピュータに接続しました。")
         XCTAssertEqual(MobileStatusFormatter.errorGuidance(for: .network, language: .japanese), "ネットワークエラーが発生しました。接続を確認して再試行してください。")
         XCTAssertEqual(MobileStatusFormatter.formatResetAt("tomorrow", language: .japanese), "リセット時刻: tomorrow")
     }

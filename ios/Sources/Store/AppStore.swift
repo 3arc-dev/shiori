@@ -22,20 +22,20 @@ final class AppStore: ObservableObject {
             let japanese = language.resolved() == .japanese
             return switch self {
             case .unpaired:
-                japanese ? "Mac の Shiori の設定で QR コードを表示し、この端末をペアリングしてください。"
-                    : "Show the QR code in Shiori settings on your Mac to pair this device."
+                japanese ? "Mac または Linux の Shiori で QR コードを表示し、この端末をペアリングしてください。"
+                    : "Show the QR code in Shiori settings on your Mac or Linux computer to pair this device."
             case .connecting:
-                japanese ? "Mac の Shiori に接続しています。"
-                    : "Connecting to Shiori on your Mac."
+                japanese ? "Shiori に接続しています。"
+                    : "Connecting to Shiori on your computer."
             case .online:
-                japanese ? "Mac に接続しました。"
-                    : "Connected to your Mac."
+                japanese ? "コンピュータに接続しました。"
+                    : "Connected to your computer."
             case .offline:
-                japanese ? "Mac に接続できません。Tailscale の接続と Mac で Shiori デーモンが起動していることを確認し、更新してください。"
-                    : "Cannot reach your Mac. Check Tailscale, make sure the Shiori daemon is running, and refresh."
+                japanese ? "コンピュータに接続できません。Tailscale の接続と、接続先で Shiori デーモンが起動していることを確認し、更新してください。"
+                    : "Cannot reach your computer. Check Tailscale, make sure the Shiori daemon is running, and refresh."
             case .unauthorized:
-                japanese ? "この端末の認証期限が切れました。ペアリングを解除し、Mac の Shiori の設定から新しい QR コードを読み取ってください。"
-                    : "This device's authorization has expired. Unpair it, then scan a new QR code from Shiori settings on your Mac."
+                japanese ? "この端末の認証期限が切れました。ペアリングを解除し、接続先の Shiori の設定から新しい QR コードを読み取ってください。"
+                    : "This device's authorization has expired. Unpair it, then scan a new QR code from Shiori settings on your computer."
             }
         }
     }
@@ -216,8 +216,8 @@ final class AppStore: ObservableObject {
             warning = nil
         } catch {
             warning = japanese
-                ? "この iPhone のペアリングを解除しました。アクセス権の取り消しを確認できなかったため、Mac の Shiori でこの端末を削除してください。"
-                : "This iPhone is unpaired. Shiori could not confirm revocation, so remove the device in Shiori on your Mac."
+                ? "この iPhone のペアリングを解除しました。アクセス権の取り消しを確認できなかったため、接続先の Shiori でこの端末を削除してください。"
+                : "This iPhone is unpaired. Shiori could not confirm revocation, so remove the device in Shiori on your computer."
         }
         await transport.close()
         return warning
@@ -326,7 +326,7 @@ final class AppStore: ObservableObject {
 
     func openSessionLink(_ id: String) async {
         guard let client else {
-            message = japanese ? "設定で Mac とペアリングしてください。" : "Pair with your Mac in Settings to open this session."
+            message = japanese ? "設定でコンピュータとペアリングしてください。" : "Pair with your computer in Settings to open this session."
             return
         }
         do {
@@ -426,7 +426,7 @@ final class AppStore: ObservableObject {
 
     @discardableResult private func loadDetail(id: String) async throws -> Bool {
         guard let client else {
-            detailError = japanese ? "設定で Mac とペアリングしてください。" : "Pair with your Mac in Settings."
+            detailError = japanese ? "設定でコンピュータとペアリングしてください。" : "Pair with your computer in Settings."
             return false
         }
         detailSequence += 1
@@ -629,7 +629,7 @@ final class AppStore: ObservableObject {
             guard self.client === client else { return false }
             await mutationFailure(client, error, action: japanese ? "下書きを作成" : "create the draft")
             guard self.client === client, rejectionReason(error) == nil else { return false }
-            // The Mac may have committed the draft. Keep a local copy without retrying.
+            // The computer may have committed the draft. Keep a local copy without retrying.
             unconfirmedCreation = .init(projectID: projectID, draft: draft)
             message = japanese
                 ? "作成結果を確認できません。Inbox を更新し、セッションがなければ入力を復元してください。"

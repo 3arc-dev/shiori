@@ -60,7 +60,7 @@ struct SettingsView: View {
                             Task {
                                 connectionMessage = nil
                                 let ok = await store.refresh()
-                                if ok { connectionMessage = japanese ? "Mac に再接続しました。" : "Reconnected to your Mac." }
+                                if ok { connectionMessage = japanese ? "コンピュータに再接続しました。" : "Reconnected to your computer." }
                             }
                         }
                         .disabled(store.busy)
@@ -125,12 +125,12 @@ struct SettingsView: View {
                         pendingPairing = PendingPairing(uri: trimmed, host: offer.origin.absoluteString)
                         connectionMessage = nil
                     } catch {
-                        connectionMessage = japanese ? "Mac の Shiori の設定でペアリング用 QR コードを表示して読み取ってください。" : "Scan the Shiori pairing QR code from Settings on your Mac."
+                        connectionMessage = japanese ? "接続先の Shiori の設定でペアリング用 QR コードを表示して読み取ってください。" : "Scan the Shiori pairing QR code from Settings on your computer."
                     }
                 }
             }
             .confirmationDialog(
-                japanese ? "この Mac とペアリングしますか？" : "Pair with this Mac?",
+                japanese ? "このコンピュータとペアリングしますか？" : "Pair with this computer?",
                 isPresented: Binding(get: { pendingPairing != nil }, set: { if !$0 { pendingPairing = nil } }),
                 presenting: pendingPairing
             ) { pending in

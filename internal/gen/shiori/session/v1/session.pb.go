@@ -102,8 +102,10 @@ func (x *ListThreadsResponse) GetItems() []*ThreadSummary {
 }
 
 type GetThreadRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Id            *string                `protobuf:"bytes,1,opt,name=id,proto3,oneof" json:"id,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Id    *string                `protobuf:"bytes,1,opt,name=id,proto3,oneof" json:"id,omitempty"`
+	// Omit or set to zero to fetch all turns.
+	TurnLimit     *uint64 `protobuf:"varint,2,opt,name=turn_limit,json=turnLimit,proto3,oneof" json:"turn_limit,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -145,7 +147,14 @@ func (x *GetThreadRequest) GetId() string {
 	return ""
 }
 
-// Local detail includes the full event history and attachment contents.
+func (x *GetThreadRequest) GetTurnLimit() uint64 {
+	if x != nil && x.TurnLimit != nil {
+		return *x.TurnLimit
+	}
+	return 0
+}
+
+// Local detail includes events and attachment contents for the requested turns.
 type GetThreadResponse struct {
 	state               protoimpl.MessageState `protogen:"open.v1"`
 	Id                  *string                `protobuf:"bytes,1,opt,name=id,proto3,oneof" json:"id,omitempty"`
@@ -193,8 +202,10 @@ type GetThreadResponse struct {
 	Ref                 *ThreadRef             `protobuf:"bytes,43,opt,name=ref,proto3" json:"ref,omitempty"`
 	ParentHandoff       *HandoffLink           `protobuf:"bytes,44,opt,name=parent_handoff,json=parentHandoff,proto3" json:"parent_handoff,omitempty"`
 	ChildHandoffs       []*HandoffLink         `protobuf:"bytes,45,rep,name=child_handoffs,json=childHandoffs,proto3" json:"child_handoffs,omitempty"`
-	unknownFields       protoimpl.UnknownFields
-	sizeCache           protoimpl.SizeCache
+	// Present when the response omits earlier turns. Excludes a running turn.
+	FinishedTurnCount *int64 `protobuf:"varint,46,opt,name=finished_turn_count,json=finishedTurnCount,proto3,oneof" json:"finished_turn_count,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
 }
 
 func (x *GetThreadResponse) Reset() {
@@ -540,6 +551,13 @@ func (x *GetThreadResponse) GetChildHandoffs() []*HandoffLink {
 		return x.ChildHandoffs
 	}
 	return nil
+}
+
+func (x *GetThreadResponse) GetFinishedTurnCount() int64 {
+	if x != nil && x.FinishedTurnCount != nil {
+		return *x.FinishedTurnCount
+	}
+	return 0
 }
 
 type ListProjectsRequest struct {
@@ -7100,10 +7118,13 @@ const file_shiori_session_v1_session_proto_rawDesc = "" +
 	"\x1fshiori/session/v1/session.proto\x12\x11shiori.session.v1\"\x14\n" +
 	"\x12ListThreadsRequest\"M\n" +
 	"\x13ListThreadsResponse\x126\n" +
-	"\x05items\x18\x01 \x03(\v2 .shiori.session.v1.ThreadSummaryR\x05items\".\n" +
+	"\x05items\x18\x01 \x03(\v2 .shiori.session.v1.ThreadSummaryR\x05items\"a\n" +
 	"\x10GetThreadRequest\x12\x13\n" +
-	"\x02id\x18\x01 \x01(\tH\x00R\x02id\x88\x01\x01B\x05\n" +
-	"\x03_id\"\xc3\x13\n" +
+	"\x02id\x18\x01 \x01(\tH\x00R\x02id\x88\x01\x01\x12\"\n" +
+	"\n" +
+	"turn_limit\x18\x02 \x01(\x04H\x01R\tturnLimit\x88\x01\x01B\x05\n" +
+	"\x03_idB\r\n" +
+	"\v_turn_limit\"\x90\x14\n" +
 	"\x11GetThreadResponse\x12\x13\n" +
 	"\x02id\x18\x01 \x01(\tH\x00R\x02id\x88\x01\x01\x12\x1e\n" +
 	"\bshort_id\x18\x02 \x01(\tH\x01R\ashortId\x88\x01\x01\x12\x19\n" +
@@ -7159,7 +7180,8 @@ const file_shiori_session_v1_session_proto_rawDesc = "" +
 	"\x0fqueued_messages\x18* \x03(\v2 .shiori.session.v1.QueuedMessageR\x0equeuedMessages\x12.\n" +
 	"\x03ref\x18+ \x01(\v2\x1c.shiori.session.v1.ThreadRefR\x03ref\x12E\n" +
 	"\x0eparent_handoff\x18, \x01(\v2\x1e.shiori.session.v1.HandoffLinkR\rparentHandoff\x12E\n" +
-	"\x0echild_handoffs\x18- \x03(\v2\x1e.shiori.session.v1.HandoffLinkR\rchildHandoffsB\x05\n" +
+	"\x0echild_handoffs\x18- \x03(\v2\x1e.shiori.session.v1.HandoffLinkR\rchildHandoffs\x123\n" +
+	"\x13finished_turn_count\x18. \x01(\x03H!R\x11finishedTurnCount\x88\x01\x01B\x05\n" +
 	"\x03_idB\v\n" +
 	"\t_short_idB\b\n" +
 	"\x06_titleB\v\n" +
@@ -7194,7 +7216,8 @@ const file_shiori_session_v1_session_proto_rawDesc = "" +
 	"\x10_permission_modeB\r\n" +
 	"\v_runner_pidB\x14\n" +
 	"\x12_runner_started_atB\x16\n" +
-	"\x14_provider_session_id\"\x15\n" +
+	"\x14_provider_session_idB\x16\n" +
+	"\x14_finished_turn_count\"\x15\n" +
 	"\x13ListProjectsRequest\"H\n" +
 	"\x14ListProjectsResponse\x120\n" +
 	"\x05items\x18\x01 \x03(\v2\x1a.shiori.session.v1.ProjectR\x05items\"4\n" +

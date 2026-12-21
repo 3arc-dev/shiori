@@ -46,7 +46,7 @@ struct ThreadDetailView: View {
                         }
                     }
                 } message: {
-                    Text(language == .japanese ? "アーカイブしたセッションは Mac で設定した保存期間が過ぎると削除されます。" : "Archived sessions are deleted after the retention period set on your Mac.")
+                    Text(language == .japanese ? "アーカイブしたセッションは接続先で設定した保存期間が過ぎると削除されます。" : "Archived sessions are deleted after the retention period set on your computer.")
                 }
                 .onAppear { if !edited || editorThreadID != detail.thread.id { restore(detail) } }
                 .onChange(of: detail.thread.id) { restore(detail) }
