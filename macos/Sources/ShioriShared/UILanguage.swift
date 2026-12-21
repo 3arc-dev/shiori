@@ -377,6 +377,7 @@ public enum UIString: String, CaseIterable, Sendable {
     case sendFirstMessage
     case openDestination
     case openSource
+    case loadEarlierTurns
     case previousPrompt
     case nextPrompt
     case retentionExpired
@@ -1277,6 +1278,7 @@ public enum UIString: String, CaseIterable, Sendable {
             case .sendFirstMessage: "下の入力欄から最初のメッセージを送信してください。"
             case .openDestination: "引き継ぎ先のセッションを開く"
             case .openSource: "引き継ぎ元のセッションを開く"
+            case .loadEarlierTurns: "以前の会話を読み込む"
             case .previousPrompt: "前の自分の発言へ移動"
             case .nextPrompt: "次の自分の発言へ移動"
             case .retentionExpired: " · 保持期間が終了"
@@ -2081,6 +2083,7 @@ public enum UIString: String, CaseIterable, Sendable {
             case .sendFirstMessage: "Send your first message using the field below."
             case .openDestination: "Open the destination session"
             case .openSource: "Open the source session"
+            case .loadEarlierTurns: "Load earlier turns"
             case .previousPrompt: "Previous prompt"
             case .nextPrompt: "Next prompt"
             case .retentionExpired: " · Retention period expired"

@@ -61,6 +61,7 @@ private actor StubTransport: RPCTransport {
 }
 
 private actor ThreadSummaryTransport: RPCTransport {
+    private(set) var detailReads = 0
     private var finishedTurnCount = 1
     private var status = "idle"
 
@@ -71,10 +72,19 @@ private actor ThreadSummaryTransport: RPCTransport {
 
     func send(requestBody: Data) async throws -> Data {
         let request = try JSONSerialization.jsonObject(with: requestBody) as! [String: Any]
-        let thread: [String: Any] = [
+        var thread: [String: Any] = [
             "id": "t", "title": "T", "provider": "codex", "status": status,
             "updatedAt": "now", "finishedTurnCount": finishedTurnCount,
         ]
+        if request["method"] as? String == "threads.get" {
+            detailReads += 1
+            let limit = (request["params"] as? [String: Any])?["turnLimit"] as? Int ?? finishedTurnCount
+            thread["turns"] = (0..<finishedTurnCount).suffix(limit).map { index -> [String: Any] in
+                ["id": String(index), "prompt": "prompt", "sentAt": "now", "events": [], "status": "completed"]
+            }
+            if limit >= finishedTurnCount { thread["finishedTurnCount"] = nil }
+            return try JSONSerialization.data(withJSONObject: ["v": 1, "id": request["id"]!, "result": thread])
+        }
         return try JSONSerialization.data(withJSONObject: ["v": 1, "id": request["id"]!, "result": [thread]])
     }
 
@@ -397,6 +407,29 @@ final class SharedTransportTests: XCTestCase {
         store.requestProviderChange(to: .codex)
         XCTAssertEqual(store.activeEditorProvider, .codex)
         XCTAssertNil(store.pendingConfirmation)
+    }
+
+    @MainActor
+    func testRecentTurnsExpandAndIdleDetailsRefreshOnlyOnChange() async throws {
+        let transport = ThreadSummaryTransport()
+        let store = AppStore(defaults: UserDefaults(suiteName: UUID().uuidString)!, api: APIClient(transport: transport))
+        defer { store.shutdown() }
+        await transport.update(finishedTurnCount: 9)
+        await store.refreshList()
+        try await select("t", in: store)
+        let recent = try XCTUnwrap(store.selectedThread)
+        XCTAssertEqual(recent.turns.map(\.id), (3..<9).map(String.init))
+        XCTAssertEqual(ThreadReadPosition(recent).turnCount, 9)
+        await store.refreshList()
+        try await Task.sleep(for: .milliseconds(2200))
+        let reads = await transport.detailReads
+        XCTAssertEqual(reads, 1)
+        await transport.update(finishedTurnCount: 10)
+        await store.refreshList()
+        XCTAssertEqual(store.selectedThread?.turns.last?.id, "9")
+        await store.loadEarlierTurns()
+        XCTAssertEqual(store.selectedThread?.turns.map(\.id), (0..<10).map(String.init))
+        XCTAssertEqual(store.selectedThread?.hasEarlierTurns, false)
     }
 
     @MainActor

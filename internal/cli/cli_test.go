@@ -191,6 +191,61 @@ func TestThreadActivityUsesToolStartAndCompletionTimes(t *testing.T) {
 	}
 }
 
+func TestThreadGetRecentTurns(t *testing.T) {
+	store, err := state.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	owner, err := runner.Identify(os.Getpid())
+	if err != nil {
+		t.Fatal(err)
+	}
+	cwd := t.TempDir()
+	var id, last string
+	for i := 0; i < 3; i++ {
+		now := time.Now().Add(time.Duration(i) * time.Minute)
+		err = store.Update(func(tx *state.Tx) error {
+			draft, generation, err := tx.SaveDraft(state.DraftInput{ID: id, Cwd: cwd, Draft: domain.Draft{Provider: "pi", Prompt: "next"}}, now)
+			if err != nil {
+				return err
+			}
+			id = draft.ID
+			started, err := tx.StartCLI(id, generation, owner, now)
+			if err != nil {
+				return err
+			}
+			last = started.Run.TurnID
+			if i == 2 {
+				return nil
+			}
+			return tx.SaveOutput(id, started.Run.ID, nil, nil, &state.End{TurnID: last, Status: "completed"}, now.Add(time.Second))
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	get := (&commandLine{store: store}).readMethods(nil, func(err error) { t.Error(err) })["threads.get"]
+	result, e := get(context.Background(), json.RawMessage(`{"id":"`+id+`","turnLimit":1}`))
+	if e != nil {
+		t.Fatal(e)
+	}
+	recent := result.(threadDetails)
+	data, _ := json.Marshal(recent)
+	var counts struct {
+		Finished int `json:"finishedTurnCount"`
+	}
+	if err := json.Unmarshal(data, &counts); err != nil {
+		t.Fatal(err)
+	}
+	if len(recent.Turns) != 1 || recent.Turns[0].ID != last || counts.Finished != 2 {
+		t.Fatalf("turns=%d finished=%d", len(recent.Turns), counts.Finished)
+	}
+	full, e := get(context.Background(), json.RawMessage(`{"id":"`+id+`"}`))
+	if e != nil || len(full.(threadDetails).Turns) != 3 {
+		t.Fatal("full history unavailable", e)
+	}
+}
+
 func TestFreshRootWarningIsPrintedOnceAndSuppressedAfterMigrate(t *testing.T) {
 	base := t.TempDir()
 	stateDir := filepath.Join(base, "state")
