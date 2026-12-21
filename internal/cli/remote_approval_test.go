@@ -146,10 +146,16 @@ end
 	}
 	runCmd := exec.Command(bin, "run", "-b", "--json", "--provider", "agy", "--cwd", root, "masked fixture")
 	runCmd.Env = childEnv
-	if out, err := runCmd.CombinedOutput(); err != nil {
-		t.Fatalf("background run: %v %s", err, out)
+	var diag strings.Builder
+	runCmd.Stderr = &diag
+	if out, err := runCmd.Output(); err != nil {
+		t.Fatalf("background run: %v %s", err, diag.String())
 	} else if err := json.Unmarshal(out, &started); err != nil || started.ThreadID == "" {
 		t.Fatalf("run output: %s (%v)", out, err)
+	}
+
+	if !strings.Contains(diag.String(), "running directly") {
+		t.Fatalf("missing fallback diagnostic: %s", diag.String())
 	}
 
 	// Wait for the live masked permission on the stored thread.

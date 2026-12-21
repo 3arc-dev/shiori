@@ -30,7 +30,8 @@ for inspection. A stale generation cannot consume a newer draft.
 On foreground cancellation request threads.stop for the acknowledged turn
 with a bounded independent context. Disconnect alone does not transfer ownership.
 Daemon shutdown cancels jobs and existing recovery handles interrupted turns
-after crashes. Never replay them. A foreground waiter must detect daemon loss
+after crashes, including eligible automatic continuations as separate turns.
+The CLI never resubmits a draft. A foreground waiter must detect daemon loss
 and report an unresolved run rather than wait indefinitely.
 
 ## Scope and checks
