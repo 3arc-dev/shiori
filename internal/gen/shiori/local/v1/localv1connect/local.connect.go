@@ -147,6 +147,9 @@ const (
 	// LocalManagementServiceCheckTargetProcedure is the procedure name of the LocalManagementService's
 	// CheckTarget RPC.
 	LocalManagementServiceCheckTargetProcedure = "/shiori.local.v1.LocalManagementService/CheckTarget"
+	// LocalManagementServiceRunCLIProcedure is the procedure name of the LocalManagementService's
+	// RunCLI RPC.
+	LocalManagementServiceRunCLIProcedure = "/shiori.local.v1.LocalManagementService/RunCLI"
 	// LocalManagementServiceRunOnTargetProcedure is the procedure name of the LocalManagementService's
 	// RunOnTarget RPC.
 	LocalManagementServiceRunOnTargetProcedure = "/shiori.local.v1.LocalManagementService/RunOnTarget"
@@ -458,6 +461,13 @@ var (
 			Procedure:  LocalManagementServiceCheckTargetProcedure,
 		}
 	})
+	localManagementServiceRunCLISpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_shiori_local_v1_local_proto.Services().ByName("LocalManagementService").Methods().ByName("RunCLI"),
+			Procedure:  LocalManagementServiceRunCLIProcedure,
+		}
+	})
 	localManagementServiceRunOnTargetSpec = sync.OnceValue(func() connect.Spec {
 		return connect.Spec{
 			StreamType: connect.StreamTypeUnary,
@@ -587,6 +597,8 @@ type LocalManagementServiceClient interface {
 	RemoveTarget(context.Context, *v1.RemoveTargetRequest) (*v1.RemoveTargetResponse, error)
 	// targets.check
 	CheckTarget(context.Context, *v1.CheckTargetRequest) (*v1.CheckTargetResponse, error)
+	// cli.run
+	RunCLI(context.Context, *v1.RunCLIRequest) (*v1.RunCLIResponse, error)
 	// targets.run
 	RunOnTarget(context.Context, *v1.RunOnTargetRequest) (*v1.RunOnTargetResponse, error)
 	// targets.session
@@ -685,6 +697,8 @@ type LocalManagementServiceHandler interface {
 	RemoveTarget(context.Context, *v1.RemoveTargetRequest) (*v1.RemoveTargetResponse, error)
 	// targets.check
 	CheckTarget(context.Context, *v1.CheckTargetRequest) (*v1.CheckTargetResponse, error)
+	// cli.run
+	RunCLI(context.Context, *v1.RunCLIRequest) (*v1.RunCLIResponse, error)
 	// targets.run
 	RunOnTarget(context.Context, *v1.RunOnTargetRequest) (*v1.RunOnTargetResponse, error)
 	// targets.session
@@ -743,6 +757,7 @@ func RegisterLocalManagementServiceHandler(server *connect.Server, svc LocalMana
 		connect.Method{Spec: localManagementServicePairTargetSpec(), Handler: adapter.pairTarget},
 		connect.Method{Spec: localManagementServiceRemoveTargetSpec(), Handler: adapter.removeTarget},
 		connect.Method{Spec: localManagementServiceCheckTargetSpec(), Handler: adapter.checkTarget},
+		connect.Method{Spec: localManagementServiceRunCLISpec(), Handler: adapter.runCLI},
 		connect.Method{Spec: localManagementServiceRunOnTargetSpec(), Handler: adapter.runOnTarget},
 		connect.Method{Spec: localManagementServiceGetTargetSessionSpec(), Handler: adapter.getTargetSession},
 		connect.Method{Spec: localManagementServiceAnswerTargetPermissionSpec(), Handler: adapter.answerTargetPermission},
@@ -918,6 +933,10 @@ func (UnimplementedLocalManagementServiceHandler) RemoveTarget(context.Context, 
 
 func (UnimplementedLocalManagementServiceHandler) CheckTarget(context.Context, *v1.CheckTargetRequest) (*v1.CheckTargetResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, "shiori.local.v1.LocalManagementService.CheckTarget is not implemented")
+}
+
+func (UnimplementedLocalManagementServiceHandler) RunCLI(context.Context, *v1.RunCLIRequest) (*v1.RunCLIResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "shiori.local.v1.LocalManagementService.RunCLI is not implemented")
 }
 
 func (UnimplementedLocalManagementServiceHandler) RunOnTarget(context.Context, *v1.RunOnTargetRequest) (*v1.RunOnTargetResponse, error) {
@@ -1275,6 +1294,14 @@ func (c *localManagementServiceClient) RemoveTarget(ctx context.Context, req *v1
 func (c *localManagementServiceClient) CheckTarget(ctx context.Context, req *v1.CheckTargetRequest) (*v1.CheckTargetResponse, error) {
 	var res v1.CheckTargetResponse
 	if err := c.client.CallUnary(ctx, localManagementServiceCheckTargetSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *localManagementServiceClient) RunCLI(ctx context.Context, req *v1.RunCLIRequest) (*v1.RunCLIResponse, error) {
+	var res v1.RunCLIResponse
+	if err := c.client.CallUnary(ctx, localManagementServiceRunCLISpec(), req, &res); err != nil {
 		return nil, err
 	}
 	return &res, nil
@@ -1824,6 +1851,18 @@ func (h localManagementServiceHandler) checkTarget(ctx context.Context, _ connec
 		return err
 	}
 	res, err := h.svc.CheckTarget(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h localManagementServiceHandler) runCLI(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.RunCLIRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.RunCLI(ctx, &req)
 	if err != nil {
 		return err
 	}
