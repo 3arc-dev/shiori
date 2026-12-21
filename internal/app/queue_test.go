@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"flag"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -310,58 +311,90 @@ func TestUIQueuePausesOnStopAndResumesWithSendQueued(t *testing.T) {
 
 func setupFakeCodexAppServer(t *testing.T, steerLogPath, releasePath string) {
 	t.Helper()
-	binDir := t.TempDir()
-	script := `#!/usr/bin/env ruby
-require "json"
-$stdout.sync = true
-steer_log = ARGV[0] == "app-server" ? ` + fmt.Sprintf("%q", steerLogPath) + ` : ""
-release_path = ` + fmt.Sprintf("%q", releasePath) + `
+	setupCodexFixture(t, "TestQueueCodexProcess", steerLogPath, releasePath)
+}
 
-def emit(obj)
-  $stdout.puts(JSON.generate(obj))
-  $stdout.flush
-end
-
-turn_counter = 0
-$stdin.each_line do |line|
-  line = line.strip
-  next if line.empty?
-  msg = JSON.parse(line)
-  id = msg["id"]
-  method = msg["method"]
-  params = msg["params"] || {}
-  case method
-  when "initialize"
-    emit({ "id" => id, "result" => {} })
-  when "thread/start", "thread/resume"
-    tid = params["threadId"] || "codex-session-1"
-    emit({ "id" => id, "result" => { "thread" => { "id" => tid } } })
-  when "turn/start"
-    turn_counter += 1
-    tid = "codex-turn-#{turn_counter}"
-    emit({ "id" => id, "result" => { "turn" => { "id" => tid } } })
-    emit({ "method" => "turn/started", "params" => { "threadId" => params["threadId"], "turn" => { "id" => tid } } })
-    emit({ "method" => "item/agentMessage/delta", "params" => { "threadId" => params["threadId"], "itemId" => "msg-before-#{turn_counter}", "delta" => "before-steer" } })
-    if turn_counter == 1 && !File.exist?(release_path)
-      Thread.new(params["threadId"], tid) do |thread_id, turn_id|
-        sleep 0.02 until File.exist?(release_path)
-        emit({ "method" => "item/agentMessage/delta", "params" => { "threadId" => thread_id, "itemId" => "msg-after-1", "delta" => "after-steer" } })
-        emit({ "method" => "turn/completed", "params" => { "threadId" => thread_id, "turn" => { "id" => turn_id, "status" => "completed" } } })
-      end
-    else
-      emit({ "method" => "turn/completed", "params" => { "threadId" => params["threadId"], "turn" => { "id" => tid, "status" => "completed" } } })
-    end
-  when "turn/steer"
-    File.open(steer_log, "a") { |f| f.puts(JSON.generate(params)) } unless steer_log.empty?
-    emit({ "id" => id, "result" => { "turnId" => params["expectedTurnId"] } })
-  end
-end
-`
-	codexPath := filepath.Join(binDir, "codex")
-	if err := os.WriteFile(codexPath, []byte(script), 0755); err != nil {
+func setupCodexFixture(t *testing.T, testName, first, second string) {
+	t.Helper()
+	exe, err := os.Executable()
+	if err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("SHIORI_CODEX_BIN", codexPath)
+	bin := filepath.Join(t.TempDir(), "codex")
+	script := fmt.Sprintf("#!/bin/sh\nexec %q -test.run='^%s$' -- %q %q\n", exe, testName, first, second)
+	if err := os.WriteFile(bin, []byte(script), 0755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("SHIORI_CODEX_BIN", bin)
+}
+
+func TestQueueCodexProcess(t *testing.T) {
+	args := flag.Args()
+	if len(args) != 2 {
+		t.Skip("fixture process")
+	}
+	steerLog, release := args[0], args[1]
+	in := json.NewDecoder(os.Stdin)
+	emit := func(format string, args ...any) { fmt.Fprintf(os.Stdout, format+"\n", args...) }
+	counter := 0
+	for {
+		var req struct {
+			ID     json.RawMessage
+			Method string
+			Params json.RawMessage
+		}
+		if in.Decode(&req) != nil {
+			os.Exit(0)
+		}
+		var params struct{ ThreadID, ExpectedTurnID string }
+		if req.Params != nil {
+			if err := json.Unmarshal(req.Params, &params); err != nil {
+				panic(err)
+			}
+		}
+		switch req.Method {
+		case "initialize":
+			emit(`{"id":%s,"result":{}}`, req.ID)
+		case "thread/start", "thread/resume":
+			if params.ThreadID == "" {
+				params.ThreadID = "codex-session-1"
+			}
+			emit(`{"id":%s,"result":{"thread":{"id":%q}}}`, req.ID, params.ThreadID)
+		case "turn/start":
+			counter++
+			turn := fmt.Sprintf("codex-turn-%d", counter)
+			emit(`{"id":%s,"result":{"turn":{"id":%q}}}`, req.ID, turn)
+			emit(`{"method":"turn/started","params":{"threadId":%q,"turn":{"id":%q}}}`, params.ThreadID, turn)
+			emit(`{"method":"item/agentMessage/delta","params":{"threadId":%q,"itemId":"msg-before-%d","delta":"before-steer"}}`, params.ThreadID, counter)
+			complete := func() {
+				emit(`{"method":"turn/completed","params":{"threadId":%q,"turn":{"id":%q,"status":"completed"}}}`, params.ThreadID, turn)
+			}
+			if _, err := os.Stat(release); counter == 1 && os.IsNotExist(err) {
+				go func() {
+					for {
+						if _, err := os.Stat(release); !os.IsNotExist(err) {
+							break
+						}
+						time.Sleep(20 * time.Millisecond)
+					}
+					emit(`{"method":"item/agentMessage/delta","params":{"threadId":%q,"itemId":"msg-after-1","delta":"after-steer"}}`, params.ThreadID)
+					complete()
+				}()
+			} else {
+				complete()
+			}
+		case "turn/steer":
+			f, err := os.OpenFile(steerLog, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600)
+			if err != nil {
+				panic(err)
+			}
+			if err := json.NewEncoder(f).Encode(req.Params); err != nil {
+				panic(err)
+			}
+			f.Close()
+			emit(`{"id":%s,"result":{"turnId":%q}}`, req.ID, params.ExpectedTurnID)
+		}
+	}
 }
 
 func TestUIQueueSteerCodexInActiveTurn(t *testing.T) {

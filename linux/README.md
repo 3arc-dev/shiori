@@ -17,7 +17,7 @@ make -C linux
 ./linux/build/bin/shiori-gtk
 ```
 
-The first build compiles the GTK bindings and can take several minutes. The app looks for `shiori` beside `shiori-gtk` first, then on `PATH`. Keep both binaries together with `share/shiori`. Install Ruby for the bundled quota reader. Install and sign in to the [agent CLIs](../docs/configuration.md#providers) you want to use. Check **Settings → Provider CLIs** if an agent is missing from your desktop session's environment.
+The first build compiles the GTK bindings and can take several minutes. The app looks for `shiori` beside `shiori-gtk` first, then on `PATH`. Keep both binaries together with `share/shiori`. The Go core includes the quota reader. Install and sign in to the [agent CLIs](../docs/configuration.md#providers) you want to use. Check **Settings → Provider CLIs** if an agent is missing from your desktop session's environment.
 
 To render Mermaid diagrams, optionally install Python GObject bindings and WebKitGTK 6. The app ships the same Mermaid library as the Mac app and renders locally in a separate process. If the dependencies or the WebKit sandbox are unavailable, you can still read and copy the source.
 

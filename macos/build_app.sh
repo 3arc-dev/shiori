@@ -1,0 +1,81 @@
+#!/bin/bash
+set -euo pipefail
+
+cd -- "$(dirname -- "$0")/.."
+release=macos/.build/release
+app="$PWD/macos/build/shiori.app"
+contents="$app/Contents"
+resources="$contents/Resources"
+
+swift build -c release --package-path macos
+if [[ ! -f "$release/shiori" ]]; then
+  echo "Built binary not found: $release/shiori" >&2
+  exit 1
+fi
+
+rm -rf "$app"
+mkdir -p "$contents/MacOS" "$resources/bin"
+cp -R "$release/Shiori_ShioriShared.bundle" "$release/Shiori_ShioriApp.bundle" "$resources/"
+install -m 755 "$release/shiori" "$contents/MacOS/shiori"
+
+version=dev
+if commit=$(git rev-parse --short=12 HEAD); then
+  version="dev-$commit"
+fi
+go_cmd=(go)
+if command -v mise >/dev/null 2>&1; then
+  go_cmd=(mise exec -- go)
+fi
+GOTOOLCHAIN=local CGO_ENABLED=0 "${go_cmd[@]}" build \
+  -ldflags "-X github.com/3arc-dev/shiori/internal/cli.buildVersion=$version" \
+  -o "$resources/bin/shiori" ./cmd/shiori
+chmod 755 "$resources/bin/shiori"
+
+if [[ -f macos/Resources/AppIcon.icns ]]; then
+  cp macos/Resources/AppIcon.icns "$resources/"
+fi
+
+cat > "$contents/Info.plist" <<'PLIST'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleDevelopmentRegion</key>
+  <string>en</string>
+  <key>CFBundleExecutable</key>
+  <string>shiori</string>
+  <key>CFBundleIconFile</key>
+  <string>AppIcon</string>
+  <key>CFBundleIdentifier</key>
+  <string>dev.3arc.shiori</string>
+  <key>CFBundleInfoDictionaryVersion</key>
+  <string>6.0</string>
+  <key>CFBundleName</key>
+  <string>shiori</string>
+  <key>CFBundlePackageType</key>
+  <string>APPL</string>
+  <key>CFBundleShortVersionString</key>
+  <string>0.1.0</string>
+  <key>CFBundleVersion</key>
+  <string>1</string>
+  <key>CFBundleURLTypes</key>
+  <array>
+    <dict>
+      <key>CFBundleURLName</key>
+      <string>dev.3arc.shiori.url</string>
+      <key>CFBundleURLSchemes</key>
+      <array>
+        <string>shiori</string>
+      </array>
+    </dict>
+  </array>
+  <key>LSMinimumSystemVersion</key>
+  <string>14.0</string>
+  <key>NSHighResolutionCapable</key>
+  <true/>
+</dict>
+</plist>
+PLIST
+
+codesign --force --deep --sign - "$app"
+echo "Built macOS native app: $app"

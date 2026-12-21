@@ -2,7 +2,8 @@ import { execFile } from "node:child_process";
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { Socket } from "node:net";
-import { homedir } from "node:os";
+import { mkdtempDisposable } from "node:fs/promises";
+import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 import { fileURLToPath } from "node:url";
@@ -611,12 +612,23 @@ function titleFor(prompt: string): string {
 
 async function fetchAiQuota(): Promise<unknown[]> {
   const override = process.env.SHIORI_QUOTA_BIN;
-  const args = override ? ["--json"] : [fileURLToPath(new URL("../internal/app/ai-quota.rb", import.meta.url)), "--json"];
+  const env = environmentWithoutWebhookSecret();
+  const cwd = override ? undefined : fileURLToPath(new URL("../", import.meta.url));
   try {
-    const { stdout } = await execFileAsync(override || "ruby", args, {
+    await using build = override ? undefined : await mkdtempDisposable(path.join(tmpdir(), "shiori-quota-"));
+    const bin = override || path.join(build!.path, "ai-quota");
+    if (build) {
+      await execFileAsync("go", ["build", "-o", bin, "./cmd/ai-quota"], {
+        cwd,
+        timeout: 60_000,
+        env,
+      });
+    }
+    const { stdout } = await execFileAsync(bin, ["--json"], {
+      cwd,
       timeout: 20_000,
       maxBuffer: 1_048_576,
-      env: environmentWithoutWebhookSecret(),
+      env,
     });
     const parsed: unknown = JSON.parse(stdout);
     if (!Array.isArray(parsed)) throw new Error("Expected an array from ai-quota");

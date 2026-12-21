@@ -173,7 +173,7 @@ HTTPS is the standard transport. The Go CLI also accepts HTTP when the destinati
 
 ## Quota display
 
-The Mac app's quota panel uses the bundled Ruby reader. Codex, Antigravity, and Grok Build (`grok usage --json`) use their own tooling or locally available quota data. If live Grok Build usage is unavailable, Shiori falls back to the optional Grok Bot cache at `$XDG_STATE_HOME/ai-quota/grokbot.json` (default `~/.local/state/ai-quota/grokbot.json`).
+The Mac app's quota panel uses the Go core's built-in quota reader. Codex, Antigravity, and Grok Build (`grok usage --json`) use their own tooling or locally available quota data. If live Grok Build usage is unavailable, Shiori falls back to the optional Grok Bot cache at `$XDG_STATE_HOME/ai-quota/grokbot.json` (default `~/.local/state/ai-quota/grokbot.json`).
 
 OpenCode Go quota requests use the key in `local/config.json`, then `OPENCODE_API_KEY`, then the OpenCode CLI's credential file when neither explicit setting exists. Add or remove a key in the Mac quota panel or configure it as follows:
 

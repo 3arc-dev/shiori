@@ -2159,81 +2159,82 @@ final class ShioriTests: XCTestCase {
     }
 
     private func writeFakeAgyScript(at url: URL, traceFile: URL) throws {
-        let script = """
-        #!/usr/bin/env ruby
-        require "json"
-        $stdout.sync = true
-        trace_path = "\(traceFile.path)"
-        File.open(trace_path, "a") { |f| f.puts(ARGV[0] || "") }
-        exit 0 unless ARGV[0] == "acp"
-        prompt_id = nil
-        $stdin.each_line do |line|
-          msg = JSON.parse(line) rescue next
-          method = msg["method"]
-          File.open(trace_path, "a") { |f| f.puts(method) } if method
-          case method
-          when "initialize"
-            puts JSON.generate({ jsonrpc: "2.0", id: msg["id"], result: { agentCapabilities: { promptCapabilities: { image: true } } } })
-          when "session/set_model"
-            puts JSON.generate({ jsonrpc: "2.0", id: msg["id"], result: {} })
-          when "session/new", "session/load"
-            puts JSON.generate({ jsonrpc: "2.0", id: msg["id"], result: { sessionId: "swift-acp-session" } })
-          when "session/prompt"
-            prompt_id = msg["id"]
-            text = msg.dig("params", "prompt", 0, "text") || ""
-            if text == "first prompt"
-              puts JSON.generate({
-                jsonrpc: "2.0",
-                method: "session/update",
-                params: { update: { sessionUpdate: "tool_call", toolCallId: "tc-pwd", kind: "execute", title: "pwd", rawInput: { command: "pwd" }, status: "running" } }
-              })
-              puts JSON.generate({
-                jsonrpc: "2.0",
-                id: "p1",
-                method: "session/request_permission",
-                params: {
-                  requestId: "p1",
-                  sessionId: "swift-acp-session",
-                  title: "Fake permission",
-                  toolCall: { toolCallId: "tc-pwd", kind: "execute", rawInput: { command: "pwd" } },
-                  options: [
-                    { optionId: "allow", name: "Allow", kind: "allow_once" },
-                    { optionId: "deny", name: "Deny", kind: "reject_once" }
-                  ]
+        let script = #"""
+        #!/usr/bin/swift
+        import Foundation
+
+        typealias Object = [String: Any]
+        func emit(_ message: Object) {
+            var data = try! JSONSerialization.data(withJSONObject: message)
+            data.append(10)
+            FileHandle.standardOutput.write(data)
+        }
+
+        let trace = fopen(\#(String(reflecting: traceFile.path)), "a")!
+        func log(_ text: String) {
+            fputs(text + "\n", trace)
+            fflush(trace)
+        }
+
+        let command = CommandLine.arguments.dropFirst().first ?? ""
+        log(command)
+        guard command == "acp" else { exit(0) }
+        var promptID: Any?
+        while let line = readLine() {
+            let message = try JSONSerialization.jsonObject(with: Data(line.utf8)) as! Object
+            let method = message["method"] as? String
+            if let method { log(method) }
+            func reply(_ result: Object, id: Any? = nil) {
+                emit(["jsonrpc": "2.0", "id": id ?? message["id"]!, "result": result])
+            }
+            func update(_ value: Object) {
+                emit(["jsonrpc": "2.0", "method": "session/update", "params": ["update": value]])
+            }
+            func answer(_ text: String) {
+                update(["sessionUpdate": "agent_message_chunk", "content": ["type": "text", "text": text]])
+                reply(["stopReason": "end_turn"], id: promptID)
+            }
+            switch method {
+            case "initialize":
+                reply(["agentCapabilities": ["promptCapabilities": ["image": true]]])
+            case "session/set_model":
+                reply([:])
+            case "session/new", "session/load":
+                reply(["sessionId": "swift-acp-session"])
+            case "session/prompt":
+                promptID = message["id"]
+                let params = message["params"] as! Object
+                let prompt = params["prompt"] as! [Object]
+                let text = prompt.first?["text"] as? String ?? ""
+                if text == "first prompt" {
+                    let tool: Object = ["toolCallId": "tc-pwd", "kind": "execute", "rawInput": ["command": "pwd"]]
+                    update(tool.merging(["sessionUpdate": "tool_call", "title": "pwd", "status": "running"]) { _, new in new })
+                    let params: Object = [
+                        "requestId": "p1", "sessionId": "swift-acp-session", "title": "Fake permission",
+                        "toolCall": tool, "options": [
+                            ["optionId": "allow", "name": "Allow", "kind": "allow_once"],
+                            ["optionId": "deny", "name": "Deny", "kind": "reject_once"]
+                        ]
+                    ]
+                    emit(["jsonrpc": "2.0", "id": "p1", "method": "session/request_permission", "params": params])
+                } else {
+                    log(text)
+                    if prompt.count > 1, prompt[1]["type"] as? String == "image" {
+                        log((prompt[1]["mimeType"] as! String) + " " + (prompt[1]["data"] as! String))
+                    }
+                    answer("second answer")
                 }
-              })
-            else
-              image = msg.dig("params", "prompt", 1)
-              File.open(trace_path, "a") do |f|
-                f.puts(text)
-                f.puts([image["mimeType"], image["data"]].join(" ")) if image && image["type"] == "image"
-              end
-              puts JSON.generate({
-                jsonrpc: "2.0",
-                method: "session/update",
-                params: { update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "second answer" } } }
-              })
-              puts JSON.generate({ jsonrpc: "2.0", id: prompt_id, result: { stopReason: "end_turn" } })
-            end
-          when "session/cancel"
-            puts JSON.generate({ jsonrpc: "2.0", id: prompt_id, result: { stopReason: "cancelled" } }) if prompt_id
-          when nil
-            if msg["id"] == "p1"
-              puts JSON.generate({
-                jsonrpc: "2.0",
-                method: "session/update",
-                params: { update: { sessionUpdate: "tool_call_update", toolCallId: "tc-pwd", kind: "execute", title: "pwd", rawInput: { command: "pwd" }, status: "completed" } }
-              })
-              puts JSON.generate({
-                jsonrpc: "2.0",
-                method: "session/update",
-                params: { update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "first answer" } } }
-              })
-              puts JSON.generate({ jsonrpc: "2.0", id: prompt_id, result: { stopReason: "end_turn" } }) if prompt_id
-            end
-          end
-        end
-        """
+            case "session/cancel":
+                if let promptID { reply(["stopReason": "cancelled"], id: promptID) }
+            case nil where message["id"] as? String == "p1":
+                update(["sessionUpdate": "tool_call_update", "toolCallId": "tc-pwd", "kind": "execute",
+                        "title": "pwd", "rawInput": ["command": "pwd"], "status": "completed"])
+                answer("first answer")
+            default:
+                continue
+            }
+        }
+        """#
         try script.write(to: url, atomically: true, encoding: .utf8)
         try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: url.path)
     }
