@@ -3,7 +3,6 @@ package app
 import (
 	"bufio"
 	"context"
-	_ "embed"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -20,12 +19,6 @@ import (
 	"github.com/3arc-dev/shiori/internal/provider"
 	"github.com/3arc-dev/shiori/internal/runner"
 )
-
-// quotaScript is bundled into the Go core so the desktop app does not depend
-// on the user's dotfiles checkout.
-//
-//go:embed ai-quota.rb
-var quotaScript string
 
 const lookupOutputLimit = 1 << 20
 
@@ -143,21 +136,33 @@ func (l *Lookup) Quota(ctx context.Context, tool string) ([]json.RawMessage, err
 	bin := envOr("SHIORI_QUOTA_BIN", "")
 	// OpenCodeGo quota lookup defaults to the opencode CLI's auth.json.
 	// The opencodeGo.apiKey setting in local/config.json takes precedence.
-	quotaEnv := providerEnv()
+	key := ""
 	if tool == "" || tool == "opencode" {
-		if key := l.openCodeGoAPIKey(); key != "" {
-			quotaEnv = append(withoutEnvKey(quotaEnv, "OPENCODE_API_KEY"), "OPENCODE_API_KEY="+key)
-		}
+		key = l.openCodeGoAPIKey()
 	}
 	if bin == "" {
-		paths := provider.ConfiguredPaths()
-		for name, key := range map[string]string{"codex": "SHIORI_CODEX_BIN", "cursor": "SHIORI_GROK_BIN", "agy": "SHIORI_AGY_BIN"} {
-			if path := paths[name]; path != "" {
-				quotaEnv = append(withoutEnvKey(quotaEnv, key), key+"="+path)
-			}
+		tools := QuotaTools()
+		if tool != "" {
+			tools = []string{tool}
 		}
-		bin = "ruby"
-		args = append([]string{"-e", quotaScript, "--"}, args...)
+		rows := CollectQuota(ctx, tools, key)
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		values := make([]json.RawMessage, len(rows))
+		for i, row := range rows {
+			data, err := json.Marshal(row)
+			if err != nil {
+				return nil, err
+			}
+			values[i] = data
+		}
+		l.recordQuota(values)
+		return values, nil
+	}
+	quotaEnv := providerEnv()
+	if key != "" {
+		quotaEnv = append(withoutEnvKey(quotaEnv, "OPENCODE_API_KEY"), "OPENCODE_API_KEY="+key)
 	}
 	out, err := lookupCommandEnv(ctx, quotaEnv, bin, 20*time.Second, args...)
 	if err != nil {
@@ -416,7 +421,12 @@ func appendModel(out []ModelOption, seen map[string]bool, m ModelOption) []Model
 
 func modelProcess(ctx context.Context, name string, args ...string) (*json.Encoder, *bufio.Scanner, func(), error) {
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
-	cmd := exec.CommandContext(ctx, provider.Bin(name), args...)
+	if err := ctx.Err(); err != nil {
+		cancel()
+		return nil, nil, nil, err
+	}
+	cmd := exec.Command(provider.Bin(name), args...)
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Env = providerEnv()
 	in, err := cmd.StdinPipe()
 	if err != nil {
@@ -432,21 +442,39 @@ func modelProcess(ctx context.Context, name string, args ...string) (*json.Encod
 		cancel()
 		return nil, nil, nil, err
 	}
-	closeProcess := func() { cancel(); _ = cmd.Wait() }
+	// Keep the leader unreaped until the group is signaled, so its PID
+	// cannot be reused even if a wrapper exits while a child holds stdout.
+	stopped := make(chan struct{})
+	context.AfterFunc(ctx, func() {
+		_ = out.Close()
+		if err := syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL); err != nil {
+			_ = cmd.Process.Kill()
+		}
+		close(stopped)
+	})
+	closeProcess := func() {
+		cancel()
+		<-stopped
+		_ = cmd.Wait()
+	}
 	enc := json.NewEncoder(in)
 	scanner := bufio.NewScanner(out)
 	scanner.Buffer(make([]byte, 4096), lookupOutputLimit)
 	return enc, scanner, closeProcess, nil
 }
 
-func codexServerModels(ctx context.Context) ([]ModelOption, error) {
+func codexServer(ctx context.Context) (func(int, string, any) (json.RawMessage, error), func(), error) {
 	enc, scanner, closeProcess, err := modelProcess(ctx, "codex", "app-server")
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	defer closeProcess()
+
 	request := func(id int, method string, params any) (json.RawMessage, error) {
-		if err := enc.Encode(map[string]any{"id": id, "method": method, "params": params}); err != nil {
+		message := map[string]any{"id": id, "method": method}
+		if params != nil {
+			message["params"] = params
+		}
+		if err := enc.Encode(message); err != nil {
 			return nil, err
 		}
 		for scanner.Scan() {
@@ -468,11 +496,22 @@ func codexServerModels(ctx context.Context) ([]ModelOption, error) {
 		return nil, errors.New("Codex app-server closed")
 	}
 	if _, err = request(1, "initialize", map[string]any{"clientInfo": map[string]string{"name": "shiori", "version": "dev"}}); err != nil {
-		return nil, err
+		closeProcess()
+		return nil, nil, err
 	}
 	if err = enc.Encode(map[string]any{"method": "initialized"}); err != nil {
+		closeProcess()
+		return nil, nil, err
+	}
+	return request, closeProcess, nil
+}
+
+func codexServerModels(ctx context.Context) ([]ModelOption, error) {
+	request, closeProcess, err := codexServer(ctx)
+	if err != nil {
 		return nil, err
 	}
+	defer closeProcess()
 	var models []ModelOption
 	seen := map[string]bool{}
 	cursor := ""

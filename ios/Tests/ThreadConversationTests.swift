@@ -147,6 +147,22 @@ final class ThreadConversationTests: XCTestCase {
         XCTAssertFalse(bannerState.isExpanded(turnID: "turn-2"))
     }
 
+    func testSmallScrollAwayFromBottomPreservesReadingPositionDuringStreaming() {
+        var tracker = ConversationScrollTracker()
+        func metrics(_ gap: Int, _ height: Int) -> ConversationScrollMetrics {
+            ConversationScrollMetrics(
+                distanceFromBottom: gap, scrollOffset: 300 + height - gap,
+                tailHeight: height, latestTurnID: "turn-1"
+            )
+        }
+
+        XCTAssertFalse(tracker.update(metrics(0, 200)))
+        XCTAssertFalse(tracker.update(metrics(30, 200)))
+        XCTAssertTrue(tracker.showsJumpToLatest)
+        XCTAssertFalse(tracker.update(metrics(110, 280)))
+        XCTAssertTrue(tracker.showsJumpToLatest)
+    }
+
     func testScrollTrackerAutoFollowsOnlyNearBottomAndShowsJumpToLatestWhenScrolledUp() {
         var tracker = ConversationScrollTracker()
 

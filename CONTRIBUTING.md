@@ -34,12 +34,12 @@ check the application adapters and listener boundaries.
 
 ### Clients and core
 
-The Go core and CLI live under `cmd/shiori` and `internal/`. The Mac SwiftUI app lives under `macos/` and is built with Swift Package Manager by `ruby macos/build_app.rb`. Xcode is not required for that app. The iPhone app under `ios/` is generated with XcodeGen and signed in Xcode. Swift models and transport interfaces in `macos/Sources/ShioriShared` are shared with iOS. `npm start` runs the legacy TypeScript server, not the current app.
+The Go core and CLI live under `cmd/shiori` and `internal/`. The Mac SwiftUI app lives under `macos/` and is built with Swift Package Manager by `macos/build_app.sh`. Xcode is not required for that app. The iPhone app under `ios/` is generated with XcodeGen and signed in Xcode. Swift models and transport interfaces in `macos/Sources/ShioriShared` are shared with iOS. `npm start` runs the legacy TypeScript server, not the current app.
 
 ```sh
 mise exec -- go test ./...
 swift test --disable-sandbox --package-path macos
-mise exec -- ruby macos/build_app.rb
+mise exec -- macos/build_app.sh
 ```
 
 The [Linux GTK4 app](linux/README.md#test) lives in a separate module. Root Go tests do not cover it. On Linux with the native dependencies installed, run `make -C linux test smoke` to vet and test the client, validate the desktop entry and drive the built app on a private X display. The core and CLI can still be built without GTK.

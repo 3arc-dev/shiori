@@ -213,7 +213,7 @@ Phases 1 and 2 derive views from existing data. Before persisting new fields suc
   - For `CodeBlockCard`, check `diff` and `patch` line classification, including actual changed lines that start with `+++` or `---` inside hunks.
   - For `summarizeToolEvent`, cover tool classification, both App Server and legacy JSONL Codex `file_change` events, and detection of unified diffs versus full file content on addition or removal. Verify that ACP `Path` by itself is treated as a read and that edit evidence such as `Target`, `Replacement`, or `Content` yields an edit request summary. Check that the turn summary excludes failed and running tools from its file list, deduplicates by path, displays every entry as plain text, and summarizes failures separately.
 - **Visual verification**
-  - Build with `mise exec -- ruby macos/build_app.rb`. Check quote rules, code backgrounds, spacing, and the file list in light and dark mode at 11 pt, 13 pt, and 18 pt.
+  - Build with `mise exec -- macos/build_app.sh`. Check quote rules, code backgrounds, spacing, and the file list in light and dark mode at 11 pt, 13 pt, and 18 pt.
 
 ### Phase 2 verification
 

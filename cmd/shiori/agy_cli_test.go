@@ -3,13 +3,16 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"net/http"
+	"os"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/3arc-dev/shiori/internal/domain"
+	"github.com/3arc-dev/shiori/internal/socketapi"
 )
 
 // runAgyOutput returns stdout and stderr from an agy CLI run.
@@ -134,7 +137,45 @@ func TestAgyBackgroundRunAnswersPermissions(t *testing.T) {
 	if started.Provider != "agy" || started.Status != "running" {
 		t.Fatalf("background start: %+v", started)
 	}
-	waiting := waitForBothPermissions(t, func() domain.Thread { return waitForThreadStatus(t, f, started.ThreadID, "waiting_permission") })
+	checkAgyAnswers(t, f, started.ThreadID)
+}
+
+func TestAgyDaemonRunAnswersPermissions(t *testing.T) {
+	f := newFixture(t)
+	cmd := f.command("daemon")
+	var log safeBuffer
+	cmd.Stderr = &log
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = cmd.Process.Kill(); _ = cmd.Wait() }()
+	root := os.Getenv("SHIORI_STATE_DIR")
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		client, err := socketapi.DialUI(t.Context(), root)
+		if errors.Is(err, os.ErrNotExist) && time.Now().Before(deadline) {
+			time.Sleep(25 * time.Millisecond)
+			continue
+		}
+		if err != nil {
+			t.Fatalf("dial daemon: %v %s", err, log.String())
+		}
+		defer client.Close()
+		var draft testMutation
+		if err := client.Call(t.Context(), "threads.createDraft", map[string]any{"cwd": f.root, "draft": map[string]string{"provider": "agy", "prompt": "permissions"}}, &draft); err != nil {
+			t.Fatal(err)
+		}
+		if err := client.Call(t.Context(), "threads.send", draft, nil); err != nil {
+			t.Fatal(err)
+		}
+		checkAgyAnswers(t, f, draft.ID)
+		return
+	}
+}
+
+func checkAgyAnswers(t *testing.T, f fixture, id string) {
+	t.Helper()
+	waiting := waitForBothPermissions(t, func() domain.Thread { return waitForThreadStatus(t, f, id, "waiting_permission") })
 	turn := waiting.Turns[len(waiting.Turns)-1]
 	// Provider request and option IDs are private; the card exposes fresh
 	// opaque public IDs for both allow and deny options.
@@ -172,9 +213,12 @@ func TestAgyBackgroundRunAnswersPermissions(t *testing.T) {
 		t.Fatalf("permission requests missing: %v", seen)
 	}
 	for requestID, optionID := range allowOptions {
-		f.call("answer", started.ThreadID, requestID, optionID)
+		f.call("answer", id, requestID, optionID)
+		if _, _, err := runAgyOutput(f, "answer", id, requestID, optionID); err == nil {
+			t.Fatal("duplicate answer accepted")
+		}
 	}
-	final := waitForThreadStatus(t, f, started.ThreadID, "idle")
+	final := waitForThreadStatus(t, f, id, "idle")
 	last := final.Turns[len(final.Turns)-1]
 	if last.Status != "completed" {
 		t.Fatalf("turn did not complete: %+v", last)
@@ -195,7 +239,7 @@ func TestAgyBackgroundRunAnswersPermissions(t *testing.T) {
 		t.Fatalf("permission decisions incomplete: %v", decided)
 	}
 	trace := f.readTrace()
-	if !strings.Contains(trace, "permission p1 selected allow") || !strings.Contains(trace, "permission p2 selected allow") {
+	if strings.Count(trace, "permission p1 selected allow") != 1 || strings.Count(trace, "permission p2 selected allow") != 1 {
 		t.Fatalf("answers did not reach the ACP process: %s", trace)
 	}
 	if strings.Count(trace, "acp\n") != 1 {

@@ -544,11 +544,30 @@ func TestAnswerPermissionThroughLiveSocket(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := store.Update(func(tx *state.Tx) error {
-		return tx.SaveOutput(thread.ID, started.Run.ID, []state.Event{{ID: "permission-1", Value: domain.Event{
-			"type": "permission", "requestId": "request-1", "title": "Test App (dev.example.test)", "options": []any{map[string]any{"optionId": "accept", "name": "Allow"}},
-		}}}, nil, nil, time.Now())
+		return tx.SaveOutput(thread.ID, started.Run.ID, []state.Event{
+			{ID: "answered", Value: domain.Event{"type": "permission", "requestId": "earlier", "decision": "accept", "title": "Earlier", "options": []any{map[string]any{"optionId": "accept", "name": "Allow"}}}},
+			{ID: "permission-1", Value: domain.Event{
+				"type": "permission", "requestId": "request-1", "title": "Test App (dev.example.test)", "options": []any{map[string]any{"optionId": "accept", "name": "Allow"}},
+			}}}, nil, nil, time.Now())
 	}); err != nil {
 		t.Fatal(err)
+	}
+	for _, args := range [][]string{{"list", "--waiting", "--json"}, {"show", thread.ID, "--waiting", "--json"}} {
+		var buf bytes.Buffer
+		if err := Run(context.Background(), args, strings.NewReader(""), &buf, io.Discard); err != nil {
+			t.Fatal(err)
+		}
+		var rows []domain.Event
+		if err := json.Unmarshal(buf.Bytes(), &rows); err != nil || len(rows) != 1 {
+			t.Fatalf("%v: %s", args, buf.String())
+		}
+		if args[0] == "list" {
+			if rows[0]["id"] != thread.ID {
+				t.Fatal(rows)
+			}
+		} else if rows[0]["requestId"] != "request-1" || rows[0]["options"] == nil || rows[0]["turns"] != nil {
+			t.Fatal(rows)
+		}
 	}
 	var received atomic.Bool
 	cleanup, err := app.StartPermissionSocket(context.Background(), root, thread.ID, started.Run.TurnID, func(_ context.Context, request, option, _ string) error {
@@ -632,6 +651,11 @@ func TestViewFilters(t *testing.T) {
 		}
 		return out.String()
 	}
+	for _, args := range [][]string{{"list", "--waiting", "--json"}, {"show", id, "--waiting", "--json"}} {
+		if got := strings.TrimSpace(call(args...)); got != "[]" {
+			t.Fatalf("%v: %s", args, got)
+		}
+	}
 	cutoff := now.In(time.FixedZone("JST", 9*3600)).Format(time.RFC3339)
 	for _, args := range [][]string{{"--since", cutoff}, {"--since", "30m"}, {"--limit", "1"}} {
 		var items []listItem
@@ -659,7 +683,7 @@ func TestViewFilters(t *testing.T) {
 	if got := call("show", id, "--since", now.Add(time.Hour).Format(time.RFC3339)); got != "" {
 		t.Fatalf("future: %s", got)
 	}
-	for _, args := range [][]string{{"list", "--limit", "0"}, {"list", "--limit", "x"}, {"list", "--since", "-2h"}, {"show", id, "--since", "bad"}, {"show", id, "--with-tool-logs"}, {"show", id, "--json", "--no-tools"}} {
+	for _, args := range [][]string{{"list", "--limit", "0"}, {"list", "--limit", "x"}, {"list", "--since", "-2h"}, {"show", id, "--since", "bad"}, {"show", id, "--waiting"}, {"show", id, "--waiting", "--json", "--since", "1h"}, {"show", id, "--waiting", "--json", "--with-tool-logs"}, {"show", id, "--with-tool-logs"}, {"show", id, "--json", "--no-tools"}} {
 		if err := Run(context.Background(), args, strings.NewReader(""), io.Discard, io.Discard); err == nil || !strings.Contains(err.Error(), "--") {
 			t.Errorf("%v: %v", args, err)
 		}

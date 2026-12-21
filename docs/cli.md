@@ -27,9 +27,10 @@ printf '%s\n' 'Summarize the build instructions.' | shiori run --project demo --
 | `run [options] "prompt"` | Start or resume a turn. |
 | `wait ID [--timeout SECONDS] [--json]` | Wait for an active turn and return the result. |
 | [`watch`](#watch-local-session-events) | Wait for local approvals or turn outcomes and print one JSON object. |
-| `list [--project NAME_OR_ID] [--cwd DIR] [--archived] [--since TIME] [--limit N] [--json]` | List sessions. Archived sessions require `--archived`. |
-| `show ID [--since TIME] [--last\|--all\|--json [--with-tool-logs]]` | Show the last reply, all replies, or the session JSON. Passing a turn ID identifies its owning session. |
+| `list [--project NAME_OR_ID] [--cwd DIR] [--archived] [--waiting] [--since TIME] [--limit N] [--json]` | List sessions. Use `--waiting` for local sessions awaiting approval. Archived sessions require `--archived`. |
+| `show ID [--since TIME] [--last\|--all\|--json [--with-tool-logs]]` | Show the last reply, all replies, or the session JSON. Use `show ID --waiting --json` for pending approvals only. Passing a turn ID identifies its owning session. |
 | `rename ID [--json] "title"` | Rename a session. The title can be up to 80 characters. |
+| [`stop-stale ID TURN_ID [--confirm-worker-gone]`](#stuck-approvals) | End a local approval wait after its worker exits. |
 | `answer ID REQUEST_ID OPTION_ID` | Answer a pending Shiori approval. |
 | `handoff ID [options] "prompt"` | Continue in a new session with another provider. |
 | `subsession spawn --parent ID [options] "prompt"` | Run a child under an active local parent. |
@@ -60,6 +61,7 @@ Run `shiori watch` as the same user on the host running the app, daemon, or `shi
 
 ```sh
 cursor=$(shiori watch --timeout 0 | jq -r .cursor)
+shiori list --waiting --json
 shiori watch --since "$cursor" --timeout 50s --types permission,turn_failed
 ```
 
@@ -67,9 +69,9 @@ Omit `--since` to start at the current end of history. Pass the returned opaque 
 
 Combine `--project NAME_OR_ID` and `--session FULL_UUID` to narrow the results. The comma-separated `--types` option matches any listed type and defaults to all three. A new pending approval emits `permission`. Turn outcomes emit `turn_completed` or `turn_failed`. Cancellations emit nothing.
 
-Events arrive in ascending `seq` order with `type`, `sessionId`, `project` (current name or null), and `timestamp`. Permission events also include `requestId` and `masked`. Use `shiori show ID --json` for details. Watch omits prompts, commands, paths, results, and raw events.
+Events arrive in ascending `seq` order with `type`, `sessionId`, `project` (current name or null), and `timestamp`. Permission events also include `requestId` and `masked`. Use `shiori show ID --waiting --json` for an array of pending requests in the current local turn. Match `requestId` before choosing an option. An empty array means nothing is pending. The output can contain commands and option details. Omit `--since` and `--with-tool-logs` in this mode. Watch omits prompts, commands, paths, results, and raw events.
 
-The host retains the latest 1,024 events across all filters. An expired cursor prints `{"error":"cursor_expired"}` on stdout and exits nonzero. First save a fresh cursor with `shiori watch --timeout 0`, then reconcile current sessions with `shiori list --json`. Resume from the saved cursor and tolerate overlap with the list.
+The host retains the latest 1,024 events across all filters. An expired cursor prints `{"error":"cursor_expired"}` on stdout and exits nonzero. First save a fresh cursor with `shiori watch --timeout 0`, then reconcile approvals with `shiori list --waiting --json` (use `shiori list --json` for turn outcomes). Resume from the saved cursor and tolerate overlap with the list.
 
 ## Connect two computers
 
@@ -166,6 +168,18 @@ Omit the prompt or use `-` to read it from stdin. Codex, Pi, Claude, and Grok Bu
 - `--notify` or `--notify-webhook URL` opts into [approval and completion webhooks](configuration.md#completion-webhooks).
 - `--on-done COMMAND` runs a local shell hook on completion, failure, or cancellation. The hook receives `SHIORI_SESSION_ID`, `SHIORI_TURN_ID`, `SHIORI_STATUS`, `SHIORI_SESSION_STATUS`, `SHIORI_EXIT_CODE`, `SHIORI_PROVIDER`, `SHIORI_EVENT_FILE`, and `SHIORI_ERROR_KIND`.
 
+## Stuck approvals
+
+After a daemon update, run `shiori status` on the owning computer. It inspects local `waiting_permission` turns before recovery. JSON output includes `permissionWaits` with `sessionId`, `turnId`, `worker`, and `socket` for each wait. A live worker can have an unreachable approval socket (`worker=alive socket=unreachable`).
+
+If the socket is **reachable**, `stop-stale` refuses to stop the turn even when the run record is missing and you pass `--confirm-worker-gone`. If the socket is **unreachable** or **unknown**, use the worker status to decide what to do. Socket failure alone never ends a turn.
+
+- **gone** — Run `shiori stop-stale ID TURN_ID` with the IDs shown by status.
+- **unknown** — Check that the worker and provider child have both exited. Only then run `shiori stop-stale ID TURN_ID --confirm-worker-gone`.
+- **alive** or **conflict** — The command refuses to stop a live worker or override conflicting records. Check the current session and local process records.
+
+The command rechecks the waiting turn under the write lock, cancels pending permission events and records a stopped turn. It sends no approval or termination signal. You can then archive the session normally if its approval outcome is known. Missing run records or unresolved approvals retain the manual recovery block. Stopping the turn does not establish whether a tool ran.
+
 ## Output and approvals
 
 Use `--json` where available in scripts. Read `sessionId` from background runs, remote runs, subsession results, and entries in `subagentTo`. The status report uses `sessions`, `ownSessions`, `otherSessions`, `archivedSessions`, and `activeSessions` for counts.
@@ -183,7 +197,13 @@ A Grok Build run is recorded as a sandbox error when it reports a rejected tool,
 
 For a pending Shiori approval, use `shiori show ID --json` or the current webhook to find the pending request and its option IDs. Pass the chosen option to `shiori answer ID REQUEST_ID OPTION_ID`. Request and option IDs are fresh for each request; automation must not use fixed values such as `accept` or `decline`. Unrecognized commands, including pipelines, conditional chains and wrappers, are masked: they cannot be approved, only denied, and they are cancelled when no denial option exists. See [permissions](configuration.md#permissions) for the optional Codex Computer Use environment setting.
 
+For local sessions, `answer` uses the worker socket when present. If that socket is missing, it sends the answer through the running local daemon using the same approval endpoint as the GUI. It does not start a daemon or resend a submitted answer. After a lost reply or a [watch notification](#watch-local-session-events), check `shiori show ID --json` for the same pending request before acting. Another client may already have answered it.
+
 An opted-in run sends at most one waiting webhook attempt per pending request and rechecks that it is unresolved before sending. For Codex runs, stopping cancels queued waiting notifications; a request already sent cannot be recalled. Delivery is not guaranteed, including after a failed attempt or a crash. Automatically approved requests do not send waiting notifications. Completion notifications are separate. A masked permission webhook includes `permission.masked: true` and only denial options.
+
+A worker can outlive a daemon upgrade. For local approvals, Shiori checks the worker connection before sending your choice. If the ConnectRPC check fails, Shiori can still answer a pre-Connect worker that confirms its protocol on a verified private socket. Remote approvals require a current worker because older workers cannot check device access.
+
+**Approval not sent** means the choice did not reach the worker. Check the running versions and inspect `shiori show ID --json`. If Shiori **could not confirm the result**, the worker may already have applied the choice. Check the session and tool effects before retrying. Shiori never automatically resends an answer.
 
 ## Handoff
 

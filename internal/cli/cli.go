@@ -45,11 +45,13 @@ shiori subsession spawn --parent <ID> [--provider codex|pi|agy|claude|grok|curso
 shiori subsession wait <ID>... [--timeout SECONDS] [--json]
 shiori watch [--since CURSOR] [--timeout 50s] [--types TYPES] [--project NAME_OR_ID] [--session ID]
 shiori wait <ID> [--timeout SECONDS] [--json]
-shiori list [--project NAME|ID] [--cwd DIR] [--archived] [--since TIME] [--limit N] [--json]
+shiori list [--project NAME|ID] [--cwd DIR] [--archived] [--waiting] [--since TIME] [--limit N] [--json]
+shiori show <ID> --waiting --json
 shiori show <ID> [--since TIME] [--last | --all | --json [--with-tool-logs]]
 shiori rename <ID> [--json] "new title"
 shiori answer <ID> <request-id> <option-id>
 shiori status [--json]
+shiori stop-stale ID TURN_ID [--confirm-worker-gone]
 shiori doctor [--json]
 shiori migrate --from <backup> --to <new-root> [--json]
 shiori serve [--exit-on-stdin-close]
@@ -123,6 +125,8 @@ func Run(ctx context.Context, args []string, in io.Reader, out, stderr io.Writer
 	case "agent-desk":
 		fmt.Fprintln(stderr, "agent-desk is deprecated. Use shiori")
 		return Run(ctx, args[1:], in, out, stderr)
+	case "stop-stale":
+		return c.stopStale(args[1:])
 	case "draft", "run", "projects", "show", "list", "watch", "wait", "handoff", "answer", "rename", "subsession":
 	default:
 		return fmt.Errorf("unknown subcommand: %s", args[0])

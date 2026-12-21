@@ -36,6 +36,10 @@ shiori remote revoke "$DEVICE_ID"
 
 Remote runs use registered projects and the permission policies configured on the receiving computer. The [execution allowlist](cli.md#remote-targets) and permission inheritance are independent. To send with the provider's inherited permissions, enable both for the project. Keep the daemon and remote access on a trusted Tailnet.
 
+## Read earlier replies
+
+Scroll up in a session to pause automatic scrolling while new text arrives. Tap **Jump to Latest** to return to the end of the conversation and follow new output again.
+
 ## Resume an interrupted draft
 
 If Shiori cannot confirm that the receiving computer created a session, refresh the Inbox first. Check for the session before using **Restore Input**. This restores the prompt, images, and project without resending them. **Discard Local Copy** clears the copy on the phone. The copy is held in memory until the app quits or you unpair the device.

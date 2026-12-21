@@ -26,7 +26,7 @@ func GrokBin() string {
 	if home, err := os.UserHomeDir(); err == nil {
 		for _, rel := range []string{".grok/bin/grok", ".local/bin/grok"} {
 			candidate := filepath.Join(home, rel)
-			if isExecutable(candidate) {
+			if IsExecutable(candidate) {
 				return candidate
 			}
 		}
@@ -34,7 +34,7 @@ func GrokBin() string {
 	return "grok"
 }
 
-func isExecutable(path string) bool {
+func IsExecutable(path string) bool {
 	info, err := os.Stat(path)
 	return err == nil && info.Mode().IsRegular() && unix.Access(path, unix.X_OK) == nil
 }
