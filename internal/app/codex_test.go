@@ -364,7 +364,8 @@ func newCodexPermissionFixture(t *testing.T) *codexPermissionFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	turn := &codexTurn{ctx: context.Background(), store: store, started: started, process: &runner.CodexAppServer{In: w}, parser: provider.NewCodexAppServerParser(), buffer: newEventBuffer(), pending: map[string]permissionRequest{}, shellApprovals: true}
+	// Keep asynchronous webhook writes out of the temporary permission store.
+	turn := &codexTurn{notificationJob: &uiRun{notificationStopped: true}, ctx: context.Background(), store: store, started: started, process: &runner.CodexAppServer{In: w}, parser: provider.NewCodexAppServerParser(), buffer: newEventBuffer(), pending: map[string]permissionRequest{}, shellApprovals: true}
 	t.Cleanup(func() {
 		r.Close()
 		w.Close()
