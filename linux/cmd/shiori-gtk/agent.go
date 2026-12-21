@@ -19,16 +19,16 @@ func (w *window) loadModels(refresh bool) {
 	var models catalog
 	w.rpc("models.list", params{"refresh": refresh}, &models, func(err error) {
 		if err != nil {
-			w.issues = err.Error()
+			w.issues = errorText(err)
 			if refresh {
-				w.notice(err.Error())
+				w.notice(errorText(err))
 			}
 			return
 		}
 		w.models = models
 		w.issues = ""
 		if refresh {
-			w.notice("Provider model lists refreshed.")
+			w.notice(tr("Provider model lists refreshed."))
 		}
 	})
 }
@@ -42,9 +42,9 @@ func (w *window) loadQuota(manual bool) {
 	w.rpc("quota.get", nil, &result, func(err error) {
 		w.quotaLoading = false
 		if err != nil {
-			w.quotaError = err.Error()
+			w.quotaError = errorText(err)
 			if manual {
-				w.notice(err.Error())
+				w.notice(errorText(err))
 			}
 		} else {
 			w.quota = result.Rows
@@ -98,7 +98,7 @@ func (w *window) lowQuota(d domain.Draft) (float64, bool) {
 }
 
 func namedField(name string, widget gtk.Widgetter) *gtk.Box {
-	l := label(name)
+	l := label(approvalMessage(name))
 	l.SetWidthChars(15)
 	return row(8, l, widget)
 }
@@ -115,9 +115,9 @@ func (w *window) agentForm(d *domain.Draft, available []string, requireModel boo
 	draw := func() {
 		clear(options)
 		models := w.models.options(d.Provider)
-		defaultModel, placeholder := "Provider default", "Optional model ID"
+		defaultModel, placeholder := tr("Provider default"), tr("Optional model ID")
 		if requireModel {
-			defaultModel, placeholder = "Choose a model", "Required model ID"
+			defaultModel, placeholder = tr("Choose a model"), tr("Required model ID")
 		}
 		names := map[string]string{"": defaultModel}
 		ids := []string{""}
@@ -156,9 +156,9 @@ func (w *window) agentForm(d *domain.Draft, available []string, requireModel boo
 				values = append(values, key)
 			}
 			efforts.SetVisible(len(values) > 1)
-			efforts.Append(namedField("Effort", dropdown(values, key, func(v string) string {
+			efforts.Append(namedField(tr("Effort"), dropdown(values, key, func(v string) string {
 				if v == "" {
-					return "Default"
+					return tr("Default")
 				}
 				return v
 			}, func(v string) { d.Effort = effortValue(v) })))
@@ -187,20 +187,20 @@ func (w *window) agentForm(d *domain.Draft, available []string, requireModel boo
 			}
 			return string(name)
 		}, custom.SetText)
-		options.Append(namedField("Model", modelList))
-		options.Append(namedField("Model ID", custom))
+		options.Append(namedField(tr("Model"), modelList))
+		options.Append(namedField(tr("Model ID"), custom))
 		options.Append(efforts)
 		drawEffort()
 		if d.Provider == "codex" {
-			fast := check("Fast mode", d.Fast)
+			fast := check(tr("Fast mode"), d.Fast)
 			fast.ConnectToggled(func() { d.Fast = fast.Active() })
 			options.Append(fast)
 		}
 		if issue := w.models.Errors[d.Provider]; issue != "" || len(models) == 0 {
-			options.Append(paragraph("No model list available. You can enter a model ID manually.", "dim-label"))
+			options.Append(paragraph(tr("No model list available. You can enter a model ID manually."), "dim-label"))
 		}
 	}
-	form.Append(namedField("Provider", dropdown(available, d.Provider, providerName, func(p string) {
+	form.Append(namedField(tr("Provider"), dropdown(available, d.Provider, providerName, func(p string) {
 		if d.Provider != p {
 			d.Provider = p
 			d.Model = nil
@@ -220,7 +220,7 @@ func (w *window) configureAgent() {
 		return
 	}
 	d := e.value
-	win, b := dialog(w.win, "Session model", 510, -1)
+	win, b := dialog(w.win, tr("Session model"), 510, -1)
 	b.Append(w.agentForm(&d, w.enabledProviders(d.Provider), false))
 	info := paragraph("", "error")
 	b.Append(info)
@@ -230,7 +230,7 @@ func (w *window) configureAgent() {
 			return
 		}
 		if !domain.ValidModel(d.Model) {
-			info.SetText("Invalid model ID.")
+			info.SetText(tr("Invalid model ID."))
 			return
 		}
 		if e.value.Provider != d.Provider {
@@ -246,12 +246,12 @@ func (w *window) configureAgent() {
 	}
 	save := func() {
 		if e.value.Provider != d.Provider && w.detail != nil && len(w.detail.Turns) > 0 {
-			confirm(win, "Switch provider?", "The new provider will receive recent conversation context and start a new provider session. This resets provider permissions.", "Switch provider", apply)
+			confirm(win, tr("Switch provider?"), tr("The new provider will receive recent conversation context and start a new provider session. This resets provider permissions."), tr("Switch provider"), apply)
 		} else {
 			apply()
 		}
 	}
-	b.Append(row(6, button("Refresh models", func() { win.Close(); w.loadModels(true) }), space(), button("Cancel", win.Close), button("Apply", save, "suggested-action")))
+	b.Append(row(6, button(tr("Refresh models"), func() { win.Close(); w.loadModels(true) }), space(), button(tr("Cancel"), win.Close), button(tr("Apply"), save, "suggested-action")))
 	win.Present()
 }
 
@@ -260,7 +260,7 @@ func (w *window) choosePermission() {
 	if e == nil || e.running || e.busy {
 		return
 	}
-	win, b := dialog(w.win, "Session permissions", 460, -1)
+	win, b := dialog(w.win, tr("Session permissions"), 460, -1)
 	modes := permissionModes(e.value.Provider, false)
 	mode := e.mode
 	if w.detail != nil {
@@ -273,11 +273,11 @@ func (w *window) choosePermission() {
 	}
 	b.Append(namedField(providerName(e.value.Provider), dropdown(modes, mode, func(k string) string {
 		if k == "" {
-			return "Provider default"
+			return tr("Provider default")
 		}
 		return modeName(k)
 	}, func(k string) { mode = k })))
-	b.Append(paragraph("These permissions apply to subsequent runs in this session.", "dim-label"))
+	b.Append(paragraph(tr("These permissions apply to subsequent runs in this session."), "dim-label"))
 	apply := func() {
 		win.Close()
 		if e != w.active || e.running {
@@ -292,9 +292,9 @@ func (w *window) choosePermission() {
 			w.mutate("threads.setPermissionMode", params{"id": e.id, "permissionMode": mode}, nil)
 		}
 	}
-	b.Append(row(6, space(), button("Cancel", win.Close), button("Apply", func() {
+	b.Append(row(6, space(), button(tr("Cancel"), win.Close), button(tr("Apply"), func() {
 		if domain.DangerousPermissionMode(mode) {
-			confirm(win, "Allow unrestricted execution?", fmt.Sprintf("%s can bypass approvals or sandbox restrictions. Only continue in a trusted workspace.", providerName(e.value.Provider)), "Allow", apply)
+			confirm(win, tr("Allow unrestricted execution?"), fmt.Sprintf(tr("%s can bypass approvals or sandbox restrictions. Only continue in a trusted workspace."), providerName(e.value.Provider)), tr("Allow"), apply)
 		} else {
 			apply()
 		}

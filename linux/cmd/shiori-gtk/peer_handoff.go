@@ -61,7 +61,7 @@ type handoffSheet struct {
 func (p peerPage) newHandoff(target peerTarget, scope, title string) *handoffSheet {
 	page, b := p.sheet(title)
 	h := &handoffSheet{peerPage: page, core: p.w.core, target: target, scope: scope, content: column(8), status: paragraph("")}
-	b.Append(paragraph("Destination: " + target.identity()))
+	b.Append(paragraph(tr("Destination: ") + target.identity()))
 	b.Append(h.content)
 	b.Append(h.status)
 	page.win.ConnectCloseRequest(func() bool { return h.busy })
@@ -78,7 +78,7 @@ func (h *handoffSheet) request(method string, args params, result any, done func
 			return true
 		}
 		h.content.SetSensitive(false)
-		h.status.SetText("The daemon connection changed. Reopen Computers and use Check in Saved handoffs.")
+		h.status.SetText(tr("The daemon connection changed. Reopen Computers and use Check in Saved handoffs."))
 		return false
 	}
 	if !connected() {
@@ -86,7 +86,7 @@ func (h *handoffSheet) request(method string, args params, result any, done func
 	}
 	h.busy = true
 	h.content.SetSensitive(false)
-	h.status.SetText("Working…")
+	h.status.SetText(tr("Working…"))
 	h.call(method, args, result, func(err error) {
 		h.busy = false
 		h.content.SetSensitive(true)
@@ -95,7 +95,7 @@ func (h *handoffSheet) request(method string, args params, result any, done func
 			return
 		}
 		if err != nil {
-			h.status.SetText(err.Error() + "\nUse Check in Saved handoffs to verify the result. Nothing is sent or retried automatically.")
+			h.status.SetText(errorText(err) + tr("\nUse Check in Saved handoffs to verify the result. Nothing is sent or retried automatically."))
 			return
 		}
 		done()
@@ -120,30 +120,30 @@ func handoffSources(sessions []session, targetID, selected string) ([]session, i
 }
 
 func (p peerPage) prepareHandoff(target peerTarget, project peerProject, scope string) {
-	h := p.newHandoff(target, scope, "Hand off a session")
+	h := p.newHandoff(target, scope, tr("Hand off a session"))
 	var local struct{ MachineID string }
 	h.request("app.status", nil, &local, func() {
 		if local.MachineID == "" {
-			h.status.SetText("Cannot identify this computer.")
+			h.status.SetText(tr("Cannot identify this computer."))
 			return
 		}
 		sources, index := handoffSources(p.w.sessions, target.MachineID, p.w.sel)
 		if len(sources) == 0 {
-			h.status.SetText("No completed or stopped sessions are available. Sessions owned by the destination cannot be handed off to it.")
+			h.status.SetText(tr("No completed or stopped sessions are available. Sessions owned by the destination cannot be handed off to it."))
 			return
 		}
 		b := h.content
-		b.Append(paragraph("Project: " + project.Name + "\n" + project.Cwd + "\nProject ID: " + project.ID))
+		b.Append(paragraph(tr("Project: ") + project.Name + "\n" + project.Cwd + tr("\nProject ID: ") + project.ID))
 		ids := make([]string, len(sources))
 		for i := range sources {
 			ids[i] = strconv.Itoa(i)
 		}
 		identity := paragraph("")
-		snapshot := check("Use history as of the last sync", false)
+		snapshot := check(tr("Use history as of the last sync"), false)
 		selectSource := func(key string) {
 			index, _ = strconv.Atoi(key)
 			s := sources[index]
-			identity.SetText(s.name() + "\nSession ID: " + s.ID + "\nOwner: " + s.OwnerMachineID)
+			identity.SetText(s.name() + tr("\nSession ID: ") + s.ID + tr("\nOwner: ") + s.OwnerMachineID)
 			snapshot.SetActive(false)
 			snapshot.SetVisible(s.OwnerMachineID != local.MachineID)
 		}
@@ -153,28 +153,28 @@ func (p peerPage) prepareHandoff(target peerTarget, project peerProject, scope s
 			s := sources[i]
 			return fmt.Sprintf("%d. %.34s  ·  %.12s", i+1, s.name(), s.ref())
 		}, selectSource)
-		b.Append(label("Source session"))
+		b.Append(label(tr("Source session")))
 		b.Append(picker)
 		b.Append(identity)
 		b.Append(snapshot)
 		agent, selection := peerAgentFields()
 		b.Append(agent)
 		turns := 3
-		b.Append(namedField("Recent turns", dropdown([]string{"1", "2", "3"}, "3", nil, func(n string) { turns, _ = strconv.Atoi(n) })))
+		b.Append(namedField(tr("Recent turns"), dropdown([]string{"1", "2", "3"}, "3", nil, func(n string) { turns, _ = strconv.Atoi(n) })))
 		instruction, area := textArea("", 100)
-		b.Append(label("Next instruction"))
+		b.Append(label(tr("Next instruction")))
 		b.Append(area)
-		b.Append(paragraph("Preparing saves the full prompt on this computer for review. Nothing is transferred yet.", "dim-label"))
-		b.Append(button("Prepare preview", func() {
+		b.Append(paragraph(tr("Preparing saves the full prompt on this computer for review. Nothing is transferred yet."), "dim-label"))
+		b.Append(button(tr("Prepare preview"), func() {
 			source := sources[index]
 			remote := source.OwnerMachineID != local.MachineID
 			if remote && !snapshot.Active() {
-				h.status.SetText("Confirm that the last synced history may be out of date.")
+				h.status.SetText(tr("Confirm that the last synced history may be out of date."))
 				return
 			}
 			text := body(instruction)
 			if strings.TrimSpace(text) == "" {
-				h.status.SetText("Enter the next instruction.")
+				h.status.SetText(tr("Enter the next instruction."))
 				return
 			}
 			args := target.args()
@@ -186,7 +186,7 @@ func (p peerPage) prepareHandoff(target peerTarget, project peerProject, scope s
 			h.request("targets.prepareHandoff", args, &v, func() {
 				if v.SourceID != source.ID || v.SourceMachineID != source.OwnerMachineID || v.Snapshot != remote ||
 					v.ProjectID != project.ID || v.Provider != args["provider"] || v.PermissionMode != args["permissionMode"] {
-					h.status.SetText("Unexpected handoff details. Check Saved handoffs.\n" + v.Problem)
+					h.status.SetText(tr("Unexpected handoff details. Check Saved handoffs.\n") + problemText(v.Problem))
 					return
 				}
 				h.show(&v)
@@ -196,18 +196,18 @@ func (p peerPage) prepareHandoff(target peerTarget, project peerProject, scope s
 }
 
 func (p peerPage) savedHandoffs(target peerTarget) {
-	h := p.newHandoff(target, target.Scope, "Saved handoffs")
+	h := p.newHandoff(target, target.Scope, tr("Saved handoffs"))
 	var saved struct {
 		Items []struct{ HandoffID, SourceID, CreatedAt string }
 	}
 	h.request("targets.listHandoffs", target.args(), &saved, func() {
 		if len(saved.Items) == 0 {
-			h.status.SetText("No saved handoffs for this computer.")
+			h.status.SetText(tr("No saved handoffs for this computer."))
 		}
 		for _, item := range saved.Items {
 			v := &handoffPreview{HandoffID: item.HandoffID, SourceID: item.SourceID}
-			h.content.Append(row(6, paragraph(item.CreatedAt+"\nSource: "+item.SourceID+"\nHandoff: "+item.HandoffID),
-				button("Check", func() { h.perform(v, "check") })))
+			h.content.Append(row(6, paragraph(localTimestamp(item.CreatedAt)+tr("\nSource: ")+item.SourceID+tr("\nHandoff: ")+item.HandoffID),
+				button(tr("Check"), func() { h.perform(v, "check") })))
 		}
 	})
 }
@@ -218,12 +218,12 @@ func (h *handoffSheet) perform(v *handoffPreview, action string) {
 	}
 	h.current = nil
 	clear(h.content)
-	h.content.Append(paragraph("Handoff: " + v.HandoffID))
-	h.content.Append(button("Check", func() { h.perform(v, "check") }))
+	h.content.Append(paragraph(tr("Handoff: ") + v.HandoffID))
+	h.content.Append(button(tr("Check"), func() { h.perform(v, "check") }))
 	var next handoffPreview
 	h.request("targets.handoff", v.args(h.target, action), &next, func() {
 		if next.HandoffID != v.HandoffID || next.SourceID != v.SourceID || (v.Digest != "" && next.Digest != v.Digest) {
-			h.status.SetText("Unexpected handoff result. Reopen Saved handoffs and check again.\n" + next.Problem)
+			h.status.SetText(tr("Unexpected handoff result. Reopen Saved handoffs and check again.\n") + problemText(next.Problem))
 			return
 		}
 		h.show(&next)
@@ -234,40 +234,40 @@ func (h *handoffSheet) show(v *handoffPreview) {
 	b := h.content
 	clear(b)
 	h.current = v
-	b.Append(paragraph("State: " + v.State + "\nHandoff: " + v.HandoffID))
+	b.Append(paragraph(tr("State: ") + statusText(v.State) + tr("\nHandoff: ") + v.HandoffID))
 	if v.Problem != "" {
-		b.Append(paragraph(v.Problem+"\nUse Check to verify the result before continuing.", "error"))
+		b.Append(paragraph(problemText(v.Problem)+tr("\nUse Check to verify the result before continuing."), "error"))
 	}
 	if v.State == "changed" {
-		b.Append(paragraph("The draft changed. Review it on the destination computer.", "error"))
+		b.Append(paragraph(tr("The draft changed. Review it on the destination computer."), "error"))
 	}
 	if v.State == "unknown" {
-		b.Append(paragraph("The result is unknown. Use Check before taking further action.", "error"))
+		b.Append(paragraph(tr("The result is unknown. Use Check before taking further action."), "error"))
 	}
-	b.Append(button("Check", func() { h.perform(v, "check") }))
+	b.Append(button(tr("Check"), func() { h.perform(v, "check") }))
 	if v.ID != "" {
-		b.Append(row(6, paragraph("Child session: "+v.ID), button("View session…", func() {
-			h.targetSession(h.target, h.scope, v.ID, v.Problem)
+		b.Append(row(6, paragraph(tr("Child session: ")+v.ID), button(tr("View session…"), func() {
+			h.targetSession(h.target, h.scope, v.ID, problemText(v.Problem))
 		})))
 	}
-	b.Append(paragraph(fmt.Sprintf("Source: %s\nOwner: %s\nSequence: %d  ·  Last turn: %s", v.SourceID, v.SourceMachineID, v.SourceSequence, v.LastTurnID)))
+	b.Append(paragraph(fmt.Sprintf(tr("Source: %s\nOwner: %s\nSequence: %d  ·  Last turn: %s"), v.SourceID, v.SourceMachineID, v.SourceSequence, v.LastTurnID)))
 	if v.Snapshot {
-		b.Append(paragraph("Snapshot from the last sync. Newer changes on the source computer are not included.", "warning"))
+		b.Append(paragraph(tr("Snapshot from the last sync. Newer changes on the source computer are not included."), "warning"))
 	}
-	settings := "Project ID: " + v.ProjectID + "\nWorking directory: " + v.Cwd
+	settings := tr("Project ID: ") + v.ProjectID + tr("\nWorking directory: ") + v.Cwd
 	if len(v.AdditionalDirs) > 0 {
-		settings += "\nAdditional directories:\n" + strings.Join(v.AdditionalDirs, "\n")
+		settings += tr("\nAdditional directories:\n") + strings.Join(v.AdditionalDirs, "\n")
 	}
 	if v.Revision != "" {
-		settings += "\nRevision: " + v.Revision
+		settings += tr("\nRevision: ") + v.Revision
 	}
-	settings += "\nWorktree: " + v.Worktree + "\nProvider: " + v.Provider + "\nPermissions: " + v.PermissionMode
+	settings += tr("\nWorktree: ") + statusText(v.Worktree) + tr("\nProvider: ") + providerName(v.Provider) + tr("\nPermissions: ") + modeName(v.PermissionMode)
 	b.Append(paragraph(settings))
-	b.Append(paragraph("Checkouts are not synchronized. The two computers may edit files concurrently on different branches. Review the full prompt for secrets. A copy is saved locally.", "warning"))
+	b.Append(paragraph(tr("Checkouts are not synchronized. The two computers may edit files concurrently on different branches. Review the full prompt for secrets. A copy is saved locally."), "warning"))
 	if v.Omitted {
-		b.Append(paragraph("Some earlier turns, attachments or generated prompts were omitted.", "warning"))
+		b.Append(paragraph(tr("Some earlier turns, attachments or generated prompts were omitted."), "warning"))
 	}
-	b.Append(paragraph(fmt.Sprintf("Digest: %s\nFull prompt  ·  %d protobuf bytes", v.Digest, v.Size)))
+	b.Append(paragraph(fmt.Sprintf(tr("Digest: %s\nFull prompt  ·  %d protobuf bytes"), v.Digest, v.Size)))
 	view, area := textArea(v.Prompt, 260)
 	view.SetEditable(false)
 	b.Append(area)
@@ -275,28 +275,28 @@ func (h *handoffSheet) show(v *handoffPreview) {
 	if action == "" {
 		return
 	}
-	title, accept := "Create a draft on the destination computer?", "Create draft"
-	effect := "Transfer the reviewed prompt and permissions as a draft only. A separate Send action is required to start the session."
+	title, accept := tr("Create a draft on the destination computer?"), tr("Create draft")
+	effect := tr("Transfer the reviewed prompt and permissions as a draft only. A separate Send action is required to start the session.")
 	if action == "send" {
-		title, accept = "Send the unchanged draft and start the session?", "Send"
-		effect = fmt.Sprintf("Child session: %s\nDraft generation: %d\nThis starts execution on the destination computer.", v.ID, *v.DraftGeneration)
+		title, accept = tr("Send the unchanged draft and start the session?"), tr("Send")
+		effect = fmt.Sprintf(tr("Child session: %s\nDraft generation: %d\nThis starts execution on the destination computer."), v.ID, *v.DraftGeneration)
 	}
 	b.Append(button(accept+"…", func() {
-		message := h.target.identity() + "\n" + settings + "\nHandoff: " + v.HandoffID + "\nDigest: " + v.Digest + "\n" + effect
+		message := h.target.identity() + "\n" + settings + tr("\nHandoff: ") + v.HandoffID + tr("\nDigest: ") + v.Digest + "\n" + effect
 		h.confirm(title, message, accept, func() { h.perform(v, action) })
 	}))
 }
 
 func (p peerPage) handoffWrites(b *gtk.Box) {
-	b.Append(label("Receive handoffs on this computer", "heading"))
-	const warning = "Update every history reader on all devices, including the CLI, daemon, desktop and iPhone apps, before enabling writes. Downgrades are unsupported after the first write. Disabling writes preserves existing events."
+	b.Append(label(tr("Receive handoffs on this computer"), "heading"))
+	warning := tr("Update every history reader on all devices, including the CLI, daemon, desktop and iPhone apps, before enabling writes. Downgrades are unsupported after the first write. Disabling writes preserves existing events.")
 	b.Append(paragraph(warning, "dim-label"))
 	controls := column(6)
 	b.Append(controls)
 	var change func(string)
 	change = func(action string) {
 		clear(controls)
-		controls.Append(paragraph("Checking handoff writes…"))
+		controls.Append(paragraph(tr("Checking handoff writes…")))
 		if p.w.changingHandoffWrites {
 			// A previous visit is still committing the writer setting.
 			glib.TimeoutAdd(200, func() bool {
@@ -320,7 +320,7 @@ func (p peerPage) handoffWrites(b *gtk.Box) {
 			p.w.rpc("remote.handoffWrites", args, nil, func(err error) {
 				p.w.changingHandoffWrites = false
 				if err != nil {
-					p.w.notice(err.Error())
+					p.w.notice(errorText(err))
 				}
 				if p.live() {
 					change("status")
@@ -332,16 +332,16 @@ func (p peerPage) handoffWrites(b *gtk.Box) {
 		p.call("remote.handoffWrites", args, &result, func(err error) {
 			clear(controls)
 			if err != nil {
-				controls.Append(paragraph(err.Error(), "error"))
-				controls.Append(button("Check status", func() { change("status") }))
+				controls.Append(paragraph(errorText(err), "error"))
+				controls.Append(button(tr("Check status"), func() { change("status") }))
 				return
 			}
 			if result.Enabled {
-				controls.Append(row(8, label("Writes enabled"), button("Disable", func() { change("disable") })))
+				controls.Append(row(8, label(tr("Writes enabled")), button(tr("Disable"), func() { change("disable") })))
 				return
 			}
-			controls.Append(row(8, label("Writes disabled"), button("Enable…", func() {
-				p.confirm("Have you updated all readers?", warning, "I updated all readers — enable", func() { change("enable") })
+			controls.Append(row(8, label(tr("Writes disabled")), button(tr("Enable…"), func() {
+				p.confirm(tr("Have you updated all readers?"), warning, tr("I updated all readers — enable"), func() { change("enable") })
 			})))
 		})
 	}

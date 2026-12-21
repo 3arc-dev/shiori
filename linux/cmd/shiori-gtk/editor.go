@@ -50,7 +50,7 @@ func (e *editor) observe(s session) {
 	e.running = s.Running()
 	if e.dirty() || e.problem != "" {
 		if e.generation != s.Generation && e.problem == "" {
-			e.problem = "The draft changed elsewhere. Review it before replacing either version."
+			e.problem = tr("The draft changed elsewhere. Review it before replacing either version.")
 		}
 		return
 	}
@@ -124,7 +124,7 @@ func (e *editor) failed(err error) {
 		e.update(d)
 		e.sending = nil
 	}
-	e.problem = err.Error()
+	e.problem = errorText(err)
 }
 
 func (e *editor) complete(r *editRequest, result mutation, err error) {
@@ -133,7 +133,7 @@ func (e *editor) complete(r *editRequest, result mutation, err error) {
 		switch r.method {
 		case "threads.createDraft", "threads.saveDraft":
 			if !domain.ValidID(result.ID) || e.id != "" && result.ID != e.id || result.DraftGeneration == 0 {
-				err = errors.New("Invalid draft acknowledgement")
+				err = errors.New(tr("Invalid draft acknowledgement"))
 				break
 			}
 			e.id = result.ID
@@ -142,7 +142,7 @@ func (e *editor) complete(r *editRequest, result mutation, err error) {
 			return
 		case "threads.enqueue", "threads.send":
 			if result.ID != e.id || r.method == "threads.enqueue" && result.MessageID == "" || r.method == "threads.send" && result.TurnID == "" {
-				err = fmt.Errorf("Missing %s acknowledgement", r.method)
+				err = fmt.Errorf(tr("Missing %s acknowledgement"), r.method)
 				break
 			}
 			// A queued message with a start error was still persisted.
@@ -183,7 +183,7 @@ func (e *editor) takeMessage(m domain.QueuedMessage, fresh *session, err error) 
 				}
 			}
 		}
-		e.problem = "Queue edit could not be confirmed. Check the queue before sending again. " + err.Error()
+		e.problem = tr("Queue edit could not be confirmed. Check the queue before sending again. ") + errorText(err)
 	}
 	d := e.value
 	if d.Prompt != "" && m.Prompt != "" {

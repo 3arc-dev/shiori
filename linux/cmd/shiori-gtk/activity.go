@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -20,7 +21,7 @@ func pretty(v any) string {
 func approvalText(event domain.Event) string {
 	masked := event["masked"] == true
 	if event["approvalSource"] == "secret" || masked && event["approvalSource"] != "model" {
-		return "Sensitive operation\nPotential secret detected. Arguments are hidden. Review this operation manually."
+		return tr("Sensitive operation\nPotential secret detected. Arguments are hidden. Review this operation manually.")
 	}
 	var lines []string
 	for _, key := range []string{"title", "command", "approvalOperations", "serverName", "appName", "approvalSummary", "approvalReason", "decision"} {
@@ -32,8 +33,13 @@ func approvalText(event domain.Event) string {
 			continue
 		}
 		text := pretty(v)
-		if key == "decision" {
-			text = "Decision  ·  " + text
+		switch key {
+		case "title":
+			text = approvalTitle(text)
+		case "approvalSummary", "approvalReason":
+			text = approvalMessage(text)
+		case "decision":
+			text = tr("Decision  ·  ") + approvalLabel(text)
 		}
 		if text != "" && (len(lines) == 0 || text != lines[0]) {
 			lines = append(lines, text)
@@ -68,9 +74,9 @@ func approvalDetails(c domain.Event) []string {
 		first = scriptFirst
 	}
 	purpose := map[string]string{
-		"xctest": "Check test results", "test": "Check test results", "build": "Verify the build",
-		"gitStatus": "Review changes", "gitDiff": "Review changes", "pullRequest": "Submit changes for review",
-		"install": "Prepare dependencies", "gitCommit": "Record changes", "gitPush": "Update the remote",
+		"xctest": tr("Check test results"), "test": tr("Check test results"), "build": tr("Verify the build"),
+		"gitStatus": tr("Review changes"), "gitDiff": tr("Review changes"), "pullRequest": tr("Submit changes for review"),
+		"install": tr("Prepare dependencies"), "gitCommit": tr("Record changes"), "gitPush": tr("Update the remote"),
 	}
 	var lines []string
 	add := func(label, value string) {
@@ -78,16 +84,16 @@ func approvalDetails(c domain.Event) []string {
 			lines = append(lines, label+"  ·  "+value)
 		}
 	}
-	add("Purpose", purpose[first])
-	add("Why needed (provider)", str(c, "justification"))
-	add("Actions", steps)
+	add(tr("Purpose"), purpose[first])
+	add(tr("Why needed (provider)"), str(c, "justification"))
+	add(tr("Actions"), steps)
 	if script := str(c, "script"); script != "" {
-		add("Local script", script)
-		add("Author’s comment", str(c, "scriptNote"))
+		add(tr("Local script"), script)
+		add(tr("Author’s comment"), str(c, "scriptNote"))
 		if scriptSteps == "" {
-			scriptSteps = "Contents unverified"
+			scriptSteps = tr("Contents unverified")
 		}
-		add("Actions (static analysis)", scriptSteps)
+		add(tr("Actions (static analysis)"), scriptSteps)
 	}
 	return lines
 }
@@ -95,55 +101,55 @@ func approvalDetails(c domain.Event) []string {
 func approvalStep(code string) string {
 	switch code {
 	case "xctest":
-		return "Run XCTest"
+		return tr("Run XCTest")
 	case "test":
-		return "Run tests"
+		return tr("Run tests")
 	case "build":
-		return "Build"
+		return tr("Build")
 	case "install":
-		return "Install"
+		return tr("Install")
 	case "gitStatus":
-		return "Check Git status"
+		return tr("Check Git status")
 	case "gitDiff":
-		return "Show Git diff"
+		return tr("Show Git diff")
 	case "gitCommit":
-		return "Commit changes"
+		return tr("Commit changes")
 	case "gitPush":
-		return "Push to the remote"
+		return tr("Push to the remote")
 	case "pullRequest":
-		return "Create a pull request"
+		return tr("Create a pull request")
 	case "read":
-		return "Read files"
+		return tr("Read files")
 	case "search":
-		return "Search"
+		return tr("Search")
 	case "write":
-		return "Write to a file"
+		return tr("Write to a file")
 	case "append":
-		return "Append to a file"
+		return tr("Append to a file")
 	case "remove":
-		return "Delete"
+		return tr("Delete")
 	case "copy":
-		return "Copy"
+		return tr("Copy")
 	case "move":
-		return "Move"
+		return tr("Move")
 	case "network":
-		return "Access the network"
+		return tr("Access the network")
 	case "subprocess":
-		return "Start a subprocess"
+		return tr("Start a subprocess")
 	case "script":
-		return "Run a script"
+		return tr("Run a script")
 	case "exitStatus":
-		return "Return the saved exit code"
+		return tr("Return the saved exit code")
 	case "redirect":
-		return "Save output to a file"
+		return tr("Save output to a file")
 	case "partial":
-		return "Only partially analyzed"
+		return tr("Only partially analyzed")
 	}
 	if n, ok := strings.CutPrefix(code, "tail:"); ok {
-		return "Show the last " + n + " lines"
+		return fmt.Sprintf(tr("Show the last %s lines"), n)
 	}
 	if name, ok := strings.CutPrefix(code, "run:"); ok {
-		return "Run " + name
+		return fmt.Sprintf(tr("Run %s"), name)
 	}
 	return code
 }
@@ -169,7 +175,7 @@ func activityText(t domain.Turn) (string, string) {
 			calls++
 			last = str(e, "name", "title")
 			if status := str(e, "status"); status != "" {
-				last += "  ·  " + status
+				last += "  ·  " + statusText(status)
 			}
 			log.WriteString(last + "\n")
 			if e["masked"] != true {
@@ -182,7 +188,7 @@ func activityText(t domain.Turn) (string, string) {
 			log.WriteByte('\n')
 		case "permission":
 			flushThought()
-			log.WriteString("Approval  ·  " + approvalText(e) + "\n\n")
+			log.WriteString(tr("Approval  ·  ") + approvalText(e) + "\n\n")
 		case "status":
 			if text := str(e, "message", "text"); text != "" {
 				last = text
@@ -190,17 +196,17 @@ func activityText(t domain.Turn) (string, string) {
 		}
 	}
 	flushThought()
-	title := "Activity"
+	title := tr("Activity")
 	switch {
 	case t.Status == "running":
-		title = "Working…"
+		title = tr("Working…")
 		if last != "" {
 			title += "  " + last
 		}
 	case calls == 1:
-		title = "1 tool event"
+		title = tr("1 tool event")
 	case calls > 1:
-		title = fmt.Sprintf("%d tool events", calls)
+		title = fmt.Sprintf(tr("%d tool events"), calls)
 	}
 	return title, strings.TrimSpace(log.String())
 }
@@ -264,7 +270,7 @@ func exactCandidates(event domain.Event) []string {
 }
 
 func (w *window) approval(sessionID, turnID string, event domain.Event) *gtk.Box {
-	b := column(10, label("Approval required", "strong"), paragraph(approvalText(event), "monospace"))
+	b := column(10, label(tr("Approval required"), "strong"), paragraph(approvalText(event), "monospace"))
 	b.AddCSSClass("permission")
 	request := str(event, "requestId")
 	options, _ := event["options"].([]any)
@@ -279,19 +285,19 @@ func (w *window) approval(sessionID, turnID string, event domain.Event) *gtk.Box
 			b.SetSensitive(false)
 			w.rpc("threads.answerPermission", args, nil, func(err error) {
 				if err != nil {
-					w.notice(err.Error())
+					w.notice(errorText(err))
 					b.SetSensitive(true)
 				}
 				w.refresh()
 			})
 		})
-		l := label(name)
+		l := label(approvalMessage(name))
 		l.SetWrap(true)
 		choice.SetChild(l)
 		b.Append(choice)
 	}
 	if commands := exactCandidates(event); len(commands) > 0 {
-		b.Append(button("Review exact commands…", func() { w.exactRules(commands) }, "flat"))
+		b.Append(button(tr("Review exact commands…"), func() { w.exactRules(commands) }, "flat"))
 	}
 	return b
 }
@@ -299,35 +305,35 @@ func (w *window) approval(sessionID, turnID string, event domain.Event) *gtk.Box
 func (w *window) queue(s session) {
 	section := column(8)
 	section.AddCSSClass("queue")
-	head := row(8, line(fmt.Sprintf("Queued  ·  %d", len(s.QueuedMessages)), "strong"))
+	head := row(8, line(fmt.Sprintf(tr("Queued  ·  %d"), len(s.QueuedMessages)), "strong"))
 	if s.writable() && !s.Running() {
-		head.Append(button("Send next", func() { w.mutate("threads.sendQueued", params{"id": s.ID}, nil) }))
+		head.Append(button(tr("Send next"), func() { w.mutate("threads.sendQueued", params{"id": s.ID}, nil) }))
 	}
 	section.Append(head)
 	for _, m := range s.QueuedMessages {
 		title := strings.Join(strings.Fields(m.Prompt), " ")
 		if title == "" {
-			title = "Attachment"
+			title = tr("Attachment")
 		}
-		info := w.question("Queued", m.Prompt, m.Attachments, m.CreatedAt)
+		info := w.question(tr("Queued"), m.Prompt, m.Attachments, m.CreatedAt)
 		item := w.expander("queue/"+m.ID, title, info)
 		item.SetHExpand(true)
 		section.Append(item)
 		if !s.writable() {
 			continue
 		}
-		actions := row(6, space(), button("Remove…", func() {
-			confirm(w.win, "Remove queued message?", "Discard this queued prompt and its attachments. To keep editing it, choose Edit instead.", "Remove", func() {
+		actions := row(6, space(), button(tr("Remove…"), func() {
+			confirm(w.win, tr("Remove queued message?"), tr("Discard this queued prompt and its attachments. To keep editing it, choose Edit instead."), tr("Remove"), func() {
 				w.mutate("threads.dequeue", params{"id": s.ID, "messageId": m.ID}, nil)
 			})
-		}, "flat"), button("Edit", func() { w.dequeue(s.ID, m) }))
+		}, "flat"), button(tr("Edit"), func() { w.dequeue(s.ID, m) }))
 		if s.Running() && s.CanSteerQueued != nil && *s.CanSteerQueued {
 			steer := func() { w.mutate("threads.steerQueued", params{"id": s.ID, "messageId": m.ID}, nil) }
 			if s.Provider == "codex" {
-				actions.Append(button("Add to current run", steer))
+				actions.Append(button(tr("Add to current run"), steer))
 			} else {
-				actions.Append(button("Interrupt and send…", func() {
-					confirm(w.win, "Interrupt this run?", "Stop the current run and start the selected queued message.", "Interrupt and send", steer)
+				actions.Append(button(tr("Interrupt and send…"), func() {
+					confirm(w.win, tr("Interrupt this run?"), tr("Stop the current run and start the selected queued message."), tr("Interrupt and send"), steer)
 				}))
 			}
 		}
@@ -339,7 +345,7 @@ func (w *window) queue(s session) {
 func (w *window) dequeue(id string, m domain.QueuedMessage) {
 	e := w.edits[id]
 	if e == nil || e.busy || e.sending != nil || e.problem != "" || e.awaiting {
-		w.notice("Finish saving or reviewing this draft first.")
+		w.notice(tr("Finish saving or reviewing this draft first."))
 		return
 	}
 	w.stopTimer(e)
@@ -351,7 +357,7 @@ func (w *window) dequeue(id string, m domain.QueuedMessage) {
 			e.takeMessage(m, fresh, err)
 			w.epoch++
 			if err != nil {
-				w.notice(err.Error())
+				w.notice(errorText(err))
 			}
 			w.scheduleSave(e)
 			if w.sel == id {
@@ -361,7 +367,7 @@ func (w *window) dequeue(id string, m domain.QueuedMessage) {
 			w.refresh()
 		}
 		if err == nil && result.Message.ID != m.ID {
-			err = fmt.Errorf("Invalid queue acknowledgement")
+			err = errors.New(tr("Invalid queue acknowledgement"))
 		}
 		if err == nil {
 			finish(nil)
@@ -380,16 +386,16 @@ func (w *window) dequeue(id string, m domain.QueuedMessage) {
 
 func (w *window) recovery(s session) {
 	c := s.CrashRecovery
-	b := column(6, label("Interrupted run", "strong"))
+	b := column(6, label(tr("Interrupted run"), "strong"))
 	b.AddCSSClass("notice")
 	if c.Error != "" {
-		b.Append(paragraph(c.Error))
+		b.Append(paragraph(problemText(c.Error)))
 	}
 	if s.writable() && !s.Running() {
 		if c.Reason == "approval_outcome_unknown" {
-			b.Append(button("Review unresolved approvals", func() { w.resolveOutcomes(s.ID) }))
+			b.Append(button(tr("Review unresolved approvals"), func() { w.resolveOutcomes(s.ID) }))
 		} else {
-			b.Append(row(6, button("Dismiss", func() { w.mutate("threads.dismissCrashRecovery", params{"id": s.ID}, nil) }), button("Resume", func() {
+			b.Append(row(6, button(tr("Dismiss"), func() { w.mutate("threads.dismissCrashRecovery", params{"id": s.ID}, nil) }), button(tr("Resume"), func() {
 				w.mutate("threads.resumeInterrupted", params{"id": s.ID, "turnId": c.InterruptedTurnID}, nil)
 			})))
 		}
@@ -407,13 +413,13 @@ func (w *window) resolveOutcomes(id string) {
 	}
 	w.rpc("threads.approvalRecovery", params{"id": id}, &rec, func(err error) {
 		if err != nil {
-			w.notice(err.Error())
+			w.notice(errorText(err))
 			return
 		}
-		win, b := dialog(w.win, "Unresolved approvals", 500, -1)
-		b.Append(paragraph("Check the workspace and provider for side effects before marking a request reviewed. This will not restart the run."))
+		win, b := dialog(w.win, tr("Unresolved approvals"), 500, -1)
+		b.Append(paragraph(tr("Check the workspace and provider for side effects before marking a request reviewed. This will not restart the run.")))
 		for _, r := range rec.Requests {
-			b.Append(row(6, paragraph(r.RequestID+"  ·  "+r.State), button("Mark reviewed", func() {
+			b.Append(row(6, paragraph(r.RequestID+"  ·  "+approvalLabel(r.State)), button(tr("Mark reviewed"), func() {
 				win.Close()
 				w.mutate("threads.resolveApprovalOutcome", params{"id": id, "requestId": r.RequestID, "runId": rec.RunID, "generation": r.Generation}, nil)
 			})))

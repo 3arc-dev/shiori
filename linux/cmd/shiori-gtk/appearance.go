@@ -22,7 +22,7 @@ type preferences struct {
 	ProjectPins, Collapsed        map[string]bool
 	ExpandArchive, Notify         bool
 	Prefix, Light, Dark, Fixed    string
-	Provider                      string
+	Provider, Language            string
 	HiddenProviders, HiddenQuotas map[string]bool
 	Custom                        []theme
 }
@@ -45,6 +45,9 @@ func loadPrefs() preferences {
 			}
 		}
 	}
+	if p.Language != "en" && p.Language != "ja" {
+		p.Language = "system"
+	}
 	if p.ProjectPins == nil {
 		p.ProjectPins = map[string]bool{}
 	}
@@ -62,7 +65,7 @@ func loadPrefs() preferences {
 
 func (w *window) savePrefs() {
 	if err := w.prefs.write(); err != nil {
-		w.notice("Could not save desktop settings. " + err.Error())
+		w.notice(tr("Could not save desktop settings. ") + errorText(err))
 	}
 }
 
@@ -135,7 +138,7 @@ func parseTheme(name string, data []byte) (theme, error) {
 	}
 	t := theme{ID: "custom/" + name, Name: name, Value: strings.Join(colors[:], " ")}
 	if !palettePattern.MatchString(t.Value) {
-		return theme{}, errors.New("Expected six-digit RGB values for base00 through base0F")
+		return theme{}, errors.New(tr("Expected six-digit RGB values for base00 through base0F"))
 	}
 	return t, nil
 }
@@ -217,7 +220,7 @@ func setPinned(id string, pin bool) ([]string, error) {
 func (w *window) pin(id string, pin bool) {
 	ids, err := setPinned(id, pin)
 	if err != nil {
-		w.notice("Could not update pinned sessions. " + err.Error())
+		w.notice(tr("Could not update pinned sessions. ") + errorText(err))
 		return
 	}
 	w.prefs.Pinned = ids

@@ -146,7 +146,7 @@ func TestMaskedApprovalAndQuota(t *testing.T) {
 	audit := domain.Event{"masked": true, "approvalSource": "model", "command": "private-value",
 		"approvalOperations": []string{"private-value"}, "approvalSummary": "shell go test …",
 		"approvalReason": "Local tests", "decision": "allow_once"}
-	if got := approvalText(audit); got != "shell go test …\nLocal tests\nDecision  ·  allow_once" {
+	if got := approvalText(audit); got != "shell go test …\nLocal tests\nDecision  ·  Allow once" {
 		t.Fatal(got)
 	}
 	for _, key := range []domain.Event{

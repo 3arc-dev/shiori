@@ -18,28 +18,28 @@ func (w *window) projectDialog(p domain.Project) {
 	if !w.ready {
 		return
 	}
-	title, method := "New project", "projects.add"
+	title, method := tr("New project"), "projects.add"
 	if p.ID != "" {
-		title, method = "Edit project", "projects.update"
+		title, method = tr("Edit project"), "projects.update"
 	}
 	win, b := dialog(w.win, title, 540, -1)
-	name := field(p.Name, "Project name")
-	path := field(p.Cwd, "Absolute working directory")
-	b.Append(namedField("Name", name))
+	name := field(p.Name, tr("Project name"))
+	path := field(p.Cwd, tr("Absolute working directory"))
+	b.Append(namedField(tr("Name"), name))
 	setPath := func(dir string) {
 		path.SetText(dir)
 		if name.Text() == "" {
 			name.SetText(filepath.Base(dir))
 		}
 	}
-	b.Append(namedField("Directory", row(6, path, icon("folder-open", "Choose a directory", func() { chooseFile(win, true, setPath) }))))
+	b.Append(namedField(tr("Directory"), row(6, path, icon("folder-open", tr("Choose a directory"), func() { chooseFile(win, true, setPath) }))))
 	dirs := ""
 	if p.AdditionalDirs != nil {
 		dirs = strings.Join(*p.AdditionalDirs, "\n")
 	}
 	text, area := textArea(dirs, 95)
 	area.SetHasFrame(true)
-	b.Append(row(6, line("Additional directories  ·  one per line", "dim-label"), icon("list-add", "Add directory", func() {
+	b.Append(row(6, line(tr("Additional directories  ·  one per line"), "dim-label"), icon("list-add", tr("Add directory"), func() {
 		chooseFile(win, true, func(dir string) {
 			content := body(text)
 			if content != "" {
@@ -52,11 +52,11 @@ func (w *window) projectDialog(p domain.Project) {
 	errText := paragraph("", "error")
 	b.Append(errText)
 	var save *gtk.Button
-	save = button("Save", func() {
+	save = button(tr("Save"), func() {
 		p.Name = strings.TrimSpace(name.Text())
 		p.Cwd = path.Text()
 		if !filepath.IsAbs(p.Cwd) {
-			errText.SetText("Choose an absolute directory.")
+			errText.SetText(tr("Choose an absolute directory."))
 			return
 		}
 		dirs := []string{}
@@ -71,7 +71,7 @@ func (w *window) projectDialog(p domain.Project) {
 		w.rpc(method, p, &result, func(err error) {
 			save.SetSensitive(true)
 			if err != nil {
-				errText.SetText(err.Error())
+				errText.SetText(errorText(err))
 				return
 			}
 			win.Close()
@@ -83,15 +83,15 @@ func (w *window) projectDialog(p domain.Project) {
 	}, "suggested-action")
 	footer := row(6)
 	if p.ID != "" {
-		footer.Append(button("Remove…", func() {
-			confirm(win, "Remove project?", "Keep the directory and all sessions. Remove the project from Shiori.", "Remove", func() {
+		footer.Append(button(tr("Remove…"), func() {
+			confirm(win, tr("Remove project?"), tr("Keep the directory and all sessions. Remove the project from Shiori."), tr("Remove"), func() {
 				win.Close()
 				w.mutate("projects.remove", params{"id": p.ID}, nil)
 			})
 		}))
 	}
 	footer.Append(space())
-	footer.Append(button("Cancel", win.Close))
+	footer.Append(button(tr("Cancel"), win.Close))
 	footer.Append(save)
 	b.Append(footer)
 	win.SetDefaultWidget(save)
@@ -101,7 +101,7 @@ func (w *window) projectDialog(p domain.Project) {
 func (w *window) settings() { w.openSettings("Display") }
 
 func (w *window) openSettings(sectionName string) {
-	win, b := dialog(w.win, "Shiori Settings", 800, 560)
+	win, b := dialog(w.win, tr("Shiori Settings"), 800, 560)
 	margin(&b.Widget, 0, 0)
 	stack := gtk.NewStack()
 	side := gtk.NewStackSidebar()
@@ -133,7 +133,7 @@ func (w *window) openSettings(sectionName string) {
 	for _, s := range sections {
 		panel := column(14)
 		margin(&panel.Widget, 24, 24)
-		stack.AddTitled(scroller(panel), s.name, s.name)
+		stack.AddTitled(scroller(panel), s.name, tr(s.name))
 		panels[s.name] = panel
 	}
 	show := func() {
@@ -143,7 +143,7 @@ func (w *window) openSettings(sectionName string) {
 		if panel == nil || panel.FirstChild() != nil {
 			return
 		}
-		panel.Append(label(name, "title-2"))
+		panel.Append(label(tr(name), "title-2"))
 		for _, s := range sections {
 			if name == s.name {
 				s.build(win, panel)
@@ -161,19 +161,34 @@ func (w *window) openSettings(sectionName string) {
 }
 
 func (w *window) displaySettings(win *gtk.Window, b *gtk.Box) {
-	notifications := check("Notify me about approvals, replies, errors and drafts", w.prefs.Notify)
+	b.Append(namedField(tr("Language"), dropdown([]string{"system", "ja", "en"}, w.prefs.Language, func(v string) string {
+		switch v {
+		case "ja":
+			return "日本語"
+		case "en":
+			return "English"
+		default:
+			return tr("System")
+		}
+	}, func(v string) {
+		w.prefs.Language = v
+		w.savePrefs()
+	})))
+	b.Append(paragraph(tr("The language change takes effect the next time Shiori starts."), "dim-label"))
+	notifications := check(tr("Notify me about approvals, replies, errors and drafts"), w.prefs.Notify)
 	notifications.ConnectToggled(func() { w.prefs.Notify = notifications.Active(); w.savePrefs() })
 	b.Append(notifications)
-	b.Append(namedField("Session prefix", dropdown(strings.Split("abcdefghijklmnopqrstuvwxyz", ""), w.prefs.Prefix, func(x string) string { return "Ctrl+" + strings.ToUpper(x) }, func(x string) { w.prefs.Prefix = x; w.savePrefs(); w.renderHeader() })))
-	b.Append(paragraph("After the prefix, press Space to search, N for a new session, Shift+N for a project, B or F for navigation, or U for the next unread session.", "dim-label"))
+	b.Append(namedField(tr("Session prefix"), dropdown(strings.Split("abcdefghijklmnopqrstuvwxyz", ""), w.prefs.Prefix, func(x string) string { return "Ctrl+" + strings.ToUpper(x) }, func(x string) { w.prefs.Prefix = x; w.savePrefs(); w.renderHeader() })))
+	b.Append(paragraph(tr("After the prefix, press Space to search, N for a new session, Shift+N for a project, B or F for navigation, or U for the next unread session."), "dim-label"))
+	b.Append(paragraph(tr("Ctrl+Q quits Shiori unless you choose it as the session prefix."), "dim-label"))
 	b.Append(gtk.NewSeparator(gtk.OrientationHorizontal))
-	b.Append(label("Color themes", "heading"))
+	b.Append(label(tr("Color themes"), "heading"))
 	themes := column(6)
 	b.Append(themes)
 	draw := func() {
 		clear(themes)
 		add := func(title string, dest *string, variant string) {
-			names := map[string]string{"": "Follow desktop"}
+			names := map[string]string{"": tr("Follow desktop")}
 			var ids []string
 			if variant == "" {
 				ids = append(ids, "")
@@ -194,23 +209,23 @@ func (w *window) displaySettings(win *gtk.Window, b *gtk.Box) {
 				w.savePrefs()
 			})))
 		}
-		add("Fixed theme", &w.prefs.Fixed, "")
-		add("Light", &w.prefs.Light, "light")
-		add("Dark", &w.prefs.Dark, "dark")
+		add(tr("Fixed theme"), &w.prefs.Fixed, "")
+		add(tr("Light"), &w.prefs.Light, "light")
+		add(tr("Dark"), &w.prefs.Dark, "dark")
 	}
 	draw()
 	status := paragraph("", "error")
-	b.Append(row(8, button("Load Base16 YAML…", func() {
+	b.Append(row(8, button(tr("Load Base16 YAML…"), func() {
 		chooseFile(win, false, func(path string) {
 			name := strings.TrimSuffix(filepath.Base(path), filepath.Ext(path))
 			data, err := os.ReadFile(path)
 			if err != nil {
-				status.SetText(err.Error())
+				status.SetText(errorText(err))
 				return
 			}
 			t, err := parseTheme(name, data)
 			if err != nil {
-				status.SetText(err.Error())
+				status.SetText(errorText(err))
 				return
 			}
 			w.prefs.Custom = slices.DeleteFunc(w.prefs.Custom, func(v theme) bool { return v.ID == t.ID })
@@ -221,7 +236,7 @@ func (w *window) displaySettings(win *gtk.Window, b *gtk.Box) {
 			draw()
 			status.SetText("")
 		})
-	}), button("Reset themes", func() {
+	}), button(tr("Reset themes"), func() {
 		w.prefs.Fixed = ""
 		w.prefs.Light = "dayfox"
 		w.prefs.Dark = "nightfox"
@@ -233,7 +248,7 @@ func (w *window) displaySettings(win *gtk.Window, b *gtk.Box) {
 }
 
 func (w *window) providerSettings(_ *gtk.Window, b *gtk.Box) {
-	b.Append(paragraph("Choose the providers available for new sessions and handoffs. Existing sessions keep their provider.", "dim-label"))
+	b.Append(paragraph(tr("Choose the providers available for new sessions and handoffs. Existing sessions keep their provider."), "dim-label"))
 	checks := map[string]*gtk.CheckButton{}
 	info := map[string]*gtk.Label{}
 	for _, p := range providers {
@@ -241,7 +256,7 @@ func (w *window) providerSettings(_ *gtk.Window, b *gtk.Box) {
 		c := check(providerName(p), !w.prefs.HiddenProviders[p])
 		c.SetSensitive(!disabled)
 		checks[p] = c
-		status := line("Checking…", "dim-label")
+		status := line(tr("Checking…"), "dim-label")
 		info[p] = status
 		b.Append(column(3, c, status))
 	}
@@ -250,16 +265,16 @@ func (w *window) providerSettings(_ *gtk.Window, b *gtk.Box) {
 		var report provider.DiagnosticReport
 		w.rpc("providers.diagnostics", nil, &report, func(err error) {
 			if err != nil {
-				result.SetText(err.Error())
+				result.SetText(errorText(err))
 				return
 			}
 			for _, d := range report.Providers {
-				status := d.Error
+				status := problemText(d.Error)
 				if d.Available {
 					status = d.Version + "  ·  " + d.Path
 				}
 				if domain.ProviderDisabled(d.Provider) {
-					status = "Disabled by SHIORI_DISABLED_PROVIDERS"
+					status = tr("Disabled by SHIORI_DISABLED_PROVIDERS")
 				}
 				if l := info[d.Provider]; l != nil {
 					l.SetText(status)
@@ -280,14 +295,14 @@ func (w *window) providerSettings(_ *gtk.Window, b *gtk.Box) {
 			}
 		}
 		if !available {
-			result.SetText("Select at least one provider.")
+			result.SetText(tr("Select at least one provider."))
 			return
 		}
 		w.prefs.HiddenProviders = hidden
 		w.savePrefs()
-		result.SetText("Provider selection saved.")
+		result.SetText(tr("Provider selection saved."))
 	}
-	b.Append(row(6, button("Check again", refresh), button("Refresh models", func() { w.loadModels(true) }), space(), button("Save", save, "suggested-action")))
+	b.Append(row(6, button(tr("Check again"), refresh), button(tr("Refresh models"), func() { w.loadModels(true) }), space(), button(tr("Save"), save, "suggested-action")))
 	b.Append(result)
 	if w.issues != "" {
 		b.Append(paragraph(w.issues, "dim-label"))
@@ -295,11 +310,11 @@ func (w *window) providerSettings(_ *gtk.Window, b *gtk.Box) {
 }
 
 func (w *window) permissionSettings(win *gtk.Window, b *gtk.Box) {
-	b.Append(paragraph("Default permission modes for new sessions. Existing sessions keep their current permissions.", "dim-label"))
+	b.Append(paragraph(tr("Default permission modes for new sessions. Existing sessions keep their current permissions."), "dim-label"))
 	var current struct{ Modes map[string]string }
 	w.rpc("defaultPermissionModes.get", nil, &current, func(err error) {
 		if err != nil {
-			b.Append(paragraph(err.Error(), "error"))
+			b.Append(paragraph(errorText(err), "error"))
 			return
 		}
 		modes := maps.Clone(current.Modes)
@@ -314,20 +329,20 @@ func (w *window) permissionSettings(win *gtk.Window, b *gtk.Box) {
 			b.Append(namedField(providerName(p), dropdown(permissionModes(p, true), value, modeName, func(m string) { modes[p] = m })))
 		}
 		status := paragraph("")
-		b.Append(row(6, status, button("Save defaults", func() {
+		b.Append(row(6, status, button(tr("Save defaults"), func() {
 			apply := func() {
 				w.rpc("defaultPermissionModes.set", params{"modes": maps.Clone(modes)}, nil, func(err error) {
 					if err != nil {
-						status.SetText(err.Error())
+						status.SetText(errorText(err))
 					} else {
-						status.SetText("Defaults saved.")
+						status.SetText(tr("Defaults saved."))
 						current.Modes = maps.Clone(modes)
 					}
 				})
 			}
 			for provider, mode := range modes {
 				if mode != current.Modes[provider] && domain.DangerousPermissionMode(mode) {
-					confirm(win, "Allow unrestricted defaults?", "These defaults can bypass sandbox restrictions or approvals for new sessions. Use them only in trusted workspaces.", "Save defaults", apply)
+					confirm(win, tr("Allow unrestricted defaults?"), tr("These defaults can bypass sandbox restrictions or approvals for new sessions. Use them only in trusted workspaces."), tr("Save defaults"), apply)
 					return
 				}
 			}
@@ -337,7 +352,7 @@ func (w *window) permissionSettings(win *gtk.Window, b *gtk.Box) {
 }
 
 func (w *window) quotaSettings(_ *gtk.Window, b *gtk.Box) {
-	b.Append(paragraph("Hidden quotas are still refreshed and checked before sending. The last available values stay visible during a refresh.", "dim-label"))
+	b.Append(paragraph(tr("Hidden quotas are still refreshed and checked before sending. The last available values stay visible during a refresh."), "dim-label"))
 	choices := row(8)
 	for _, tool := range []string{"codex", "agy", "opencode", "grokbot"} {
 		name := map[string]string{"codex": "Codex", "agy": "Antigravity", "opencode": "OpenCode Go", "grokbot": "Grok Build"}[tool]
@@ -349,28 +364,28 @@ func (w *window) quotaSettings(_ *gtk.Window, b *gtk.Box) {
 	w.quotaPanel = column(10)
 	b.Append(w.quotaPanel)
 	w.renderQuota()
-	b.Append(button("Refresh quotas", func() { w.loadQuota(true); w.renderQuota() }))
+	b.Append(button(tr("Refresh quotas"), func() { w.loadQuota(true); w.renderQuota() }))
 	b.Append(gtk.NewSeparator(gtk.OrientationHorizontal))
-	b.Append(label("OpenCode Go quota key", "heading"))
+	b.Append(label(tr("OpenCode Go quota key"), "heading"))
 	key := gtk.NewPasswordEntry()
 	key.SetHExpand(true)
-	result := paragraph("Use the OpenCode CLI login or store an API key in local config.", "dim-label")
+	result := paragraph(tr("Use the OpenCode CLI login or store an API key in local config."), "dim-label")
 	update := func(value string) {
 		w.rpc("opencodeGo.key.set", params{"apiKey": value}, nil, func(err error) {
 			if err != nil {
-				result.SetText(err.Error())
+				result.SetText(errorText(err))
 				return
 			}
 			key.SetText("")
-			result.SetText("Quota key updated.")
+			result.SetText(tr("Quota key updated."))
 		})
 	}
 	b.Append(result)
-	b.Append(row(6, key, button("Save", func() {
+	b.Append(row(6, key, button(tr("Save"), func() {
 		if key.Text() != "" {
 			update(key.Text())
 		}
-	}), button("Clear", func() { update("") })))
+	}), button(tr("Clear"), func() { update("") })))
 }
 
 func (w *window) renderQuota() {
@@ -380,7 +395,7 @@ func (w *window) renderQuota() {
 	}
 	clear(panel)
 	if w.quotaLoading {
-		panel.Append(label("Refreshing…", "dim-label"))
+		panel.Append(label(tr("Refreshing…"), "dim-label"))
 	} else if w.quotaError != "" {
 		panel.Append(paragraph(w.quotaError, "error"))
 	}
@@ -388,9 +403,9 @@ func (w *window) renderQuota() {
 		if w.prefs.HiddenQuotas[q.Tool] {
 			continue
 		}
-		value := q.Note
+		value := problemText(q.Note)
 		if q.Remaining != nil {
-			value = fmt.Sprintf("%.1f%% left", *q.Remaining)
+			value = fmt.Sprintf(tr("%.1f%% left"), *q.Remaining)
 		}
 		panel.Append(row(12, line(q.Tool+"  ·  "+q.Window), label(value, "heading")))
 		if q.Remaining != nil {
@@ -399,11 +414,11 @@ func (w *window) renderQuota() {
 			panel.Append(p)
 		}
 		if reset, err := time.Parse(time.RFC3339, q.Reset); err == nil {
-			panel.Append(label("Resets "+reset.Local().Format("Jan 2, 15:04"), "dim-label"))
+			panel.Append(label(tr("Resets ")+reset.Local().Format(tr("Jan 2, 15:04")), "dim-label"))
 		}
 	}
 	if panel.FirstChild() == nil {
-		panel.Append(label("No visible quotas", "dim-label"))
+		panel.Append(label(tr("No visible quotas"), "dim-label"))
 	}
 }
 
@@ -415,9 +430,9 @@ func (w *window) about(_ *gtk.Window, b *gtk.Box) {
 	}
 	w.rpc("app.status", nil, &report, func(err error) {
 		if err != nil {
-			b.Append(paragraph(err.Error()))
+			b.Append(paragraph(errorText(err)))
 			return
 		}
-		b.Append(paragraph(fmt.Sprintf("Core %s\n%d sessions, %d on other machines\n\nState directory\n%s\n\nMachine ID\n%s", report.Version, report.Sessions, report.OtherSessions, report.StateRoot, report.MachineID)))
+		b.Append(paragraph(fmt.Sprintf(tr("Core %s\n%d sessions, %d on other machines\n\nState directory\n%s\n\nMachine ID\n%s"), report.Version, report.Sessions, report.OtherSessions, report.StateRoot, report.MachineID)))
 	})
 }

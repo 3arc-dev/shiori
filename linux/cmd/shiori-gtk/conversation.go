@@ -38,7 +38,7 @@ func (w *window) buildConversation() {
 	w.chatScroll = scroller(w.feed)
 	overlay := gtk.NewOverlay()
 	overlay.SetChild(w.chatScroll)
-	w.jumpButtons = row(3, icon("go-up", "Previous prompt  ·  Alt+Up", func() { w.jump(-1) }), icon("go-down", "Next prompt  ·  Alt+Down", func() { w.jump(1) }))
+	w.jumpButtons = row(3, icon("go-up", tr("Previous prompt  ·  Alt+Up"), func() { w.jump(-1) }), icon("go-down", tr("Next prompt  ·  Alt+Down"), func() { w.jump(1) }))
 	w.jumpButtons.AddCSSClass("jump-buttons")
 	w.jumpButtons.SetVAlign(gtk.AlignEnd)
 	w.jumpButtons.SetHAlign(gtk.AlignEnd)
@@ -119,7 +119,7 @@ func (w *window) renderConversation() {
 		w.first = max(0, len(turns)-16)
 	}
 	if w.first > 0 {
-		w.past.Append(button(fmt.Sprintf("Show earlier turns  ·  %d", w.first), w.earlier, "flat"))
+		w.past.Append(button(fmt.Sprintf(tr("Show earlier turns  ·  %d"), w.first), w.earlier, "flat"))
 	}
 	if s != nil {
 		w.relationships(*s)
@@ -145,11 +145,11 @@ func (w *window) renderConversation() {
 	}
 	if e != nil && e.unavailable {
 		w.feed.SetVAlign(gtk.AlignStart)
-		w.tail.Append(paragraph("This session is no longer available. Copy your unsaved draft before closing.", "warning"))
+		w.tail.Append(paragraph(tr("This session is no longer available. Copy your unsaved draft before closing."), "warning"))
 		if e.problem != "" {
-			w.tail.Append(paragraph(e.problem))
+			w.tail.Append(paragraph(problemText(e.problem)))
 		}
-		w.tail.Append(w.draftPreview("Unsaved draft", e.value))
+		w.tail.Append(w.draftPreview(tr("Unsaved draft"), e.value))
 	} else if len(turns) == 0 && (e == nil || e.sending == nil) {
 		w.feed.SetVAlign(gtk.AlignCenter)
 		w.welcome(s)
@@ -157,12 +157,12 @@ func (w *window) renderConversation() {
 		w.feed.SetVAlign(gtk.AlignStart)
 	}
 	if e != nil && e.sending != nil {
-		w.tail.Append(w.question("Sending…", e.sending.draft.Prompt, e.sending.draft.Attachments, ""))
+		w.tail.Append(w.question(tr("Sending…"), e.sending.draft.Prompt, e.sending.draft.Attachments, ""))
 		bottom = true
 	}
 	if s != nil {
 		if s.RewindTurnID != "" && s.writable() {
-			w.tail.Append(row(8, line("Rewound to an earlier prompt.", "accent"), button("Undo rewind", w.undoRewind)))
+			w.tail.Append(row(8, line(tr("Rewound to an earlier prompt."), "accent"), button(tr("Undo rewind"), w.undoRewind)))
 		}
 		if s.CrashRecovery != nil {
 			w.recovery(*s)
@@ -171,9 +171,9 @@ func (w *window) renderConversation() {
 			w.queue(*s)
 		}
 		if s.ReadOnly || s.archived() {
-			msg := "Archived session"
+			msg := tr("Archived session")
 			if s.ReadOnly {
-				msg = "Read only  ·  " + s.OwnerMachineID
+				msg = tr("Read only  ·  ") + s.OwnerMachineID
 			}
 			w.tail.Append(paragraph(msg, "muted"))
 		}
@@ -189,23 +189,23 @@ func (w *window) renderConversation() {
 }
 
 func (w *window) welcome(s *session) {
-	title := "What would you like to work on?"
+	title := tr("What would you like to work on?")
 	if s != nil && s.Status == "draft" {
-		title = "Continue your draft"
+		title = tr("Continue your draft")
 	}
 	card := column(12, label("栞", "brand-mark", "accent"), paragraph(title, "hero"))
 	card.SetHAlign(gtk.AlignCenter)
 	if s == nil || s.writable() {
-		card.Append(paragraph("Write a prompt below or choose a starting point.", "muted"))
+		card.Append(paragraph(tr("Write a prompt below or choose a starting point."), "muted"))
 		shortcuts := column(8)
 		add := func(key, title string, run func()) {
 			b := button("", run, "flat")
 			b.SetChild(row(12, label(key, "shortcut", "muted", "small"), label(title)))
 			shortcuts.Append(b)
 		}
-		add("/", "Browse skills", w.pickSkill)
-		add("Ctrl + Shift + N", "Add a project", func() { w.projectDialog(domain.Project{}) })
-		add("Ctrl + ,", "Configure providers and appearance", w.settings)
+		add("/", tr("Browse skills"), w.pickSkill)
+		add("Ctrl + Shift + N", tr("Add a project"), func() { w.projectDialog(domain.Project{}) })
+		add("Ctrl + ,", tr("Configure providers and appearance"), w.settings)
 		card.Append(shortcuts)
 	}
 	w.tail.Append(card)
@@ -240,15 +240,15 @@ func (w *window) sharedHandoffs(s session) []action {
 				}
 			}
 		} else {
-			item.label += "  (unresolved)"
+			item.label += tr("  (unresolved)")
 		}
 		links = append(links, item)
 	}
 	if s.ParentHandoff != nil {
-		add("Handed off from", s.ParentHandoff.Parent)
+		add(tr("Handed off from"), s.ParentHandoff.Parent)
 	}
 	for _, link := range s.ChildHandoffs {
-		add("Handed off to", link.Child)
+		add(tr("Handed off to"), link.Child)
 	}
 	return links
 }
@@ -269,29 +269,29 @@ func (w *window) relationships(s session) {
 		}
 		links = append(links, action{kind + "  " + name, func() { w.follow(id) }})
 	}
-	add("Forked from", s.ForkFrom)
-	add("Parent", s.SubagentFrom)
-	add("Handed off from", s.HandoffFrom)
+	add(tr("Forked from"), s.ForkFrom)
+	add(tr("Parent"), s.SubagentFrom)
+	add(tr("Handed off from"), s.HandoffFrom)
 	for _, id := range s.HandoffTo {
-		add("Handed off to", id)
+		add(tr("Handed off to"), id)
 	}
 	links = append(links, w.sharedHandoffs(s)...)
 	for _, child := range s.SubagentTo {
-		add("Subsession", child.ThreadID)
+		add(tr("Subsession"), child.ThreadID)
 	}
 	for _, item := range w.sessions {
 		if item.ForkFrom == s.ID {
-			add("Fork", item.ID)
+			add(tr("Fork"), item.ID)
 		}
 	}
 	if len(links) > 0 {
-		w.past.Append(row(5, menu(fmt.Sprintf("%d related sessions", len(links)), "Related sessions", links...), space()))
+		w.past.Append(row(5, menu(fmt.Sprintf(tr("%d related sessions"), len(links)), tr("Related sessions"), links...), space()))
 	}
 }
 
 func (w *window) follow(id string) {
 	if target, err := resolve(w.sessions, id); err != nil {
-		w.notice(err.Error())
+		w.notice(errorText(err))
 	} else {
 		w.open(target)
 	}
@@ -312,7 +312,7 @@ func (w *window) message(text string) *gtk.Label {
 			if id, err := linkRef(uri); err == nil {
 				w.follow(id)
 			} else {
-				w.notice(err.Error())
+				w.notice(errorText(err))
 			}
 			return true
 		}
@@ -327,14 +327,14 @@ func subsessionResult(text string) bool {
 
 func (w *window) question(author, text string, files []domain.Attachment, when string) *gtk.Box {
 	if subsessionResult(text) {
-		author = "Subsession result"
+		author = tr("Subsession result")
 	}
-	head := row(6, label(author, "strong"), line(prettyTime(when), "muted", "small"), icon("edit-copy", "Copy prompt", func() { copyText(domain.PromptText(text, files)) }))
+	head := row(6, label(author, "strong"), line(prettyTime(when), "muted", "small"), icon("edit-copy", tr("Copy prompt"), func() { copyText(domain.PromptText(text, files)) }))
 	b := column(4, head)
 	b.AddCSSClass("question")
 	if text != "" {
 		if subsessionResult(text) {
-			exp := gtk.NewExpander("View result")
+			exp := gtk.NewExpander(tr("View result"))
 			exp.SetChild(w.message(text))
 			b.Append(exp)
 		} else {
@@ -361,22 +361,22 @@ func canAnswer(s session, i int) bool {
 
 func (w *window) renderTurn(s session, i int) *gtk.Box {
 	t := s.Turns[i]
-	b := column(10, w.question("You", t.Prompt, t.Attachments, t.SentAt))
+	b := column(10, w.question(tr("You"), t.Prompt, t.Attachments, t.SentAt))
 	response := domain.TurnText(t)
 	id := t.ID
 	header := row(6, label(providerName(s.Provider), "strong", "accent"), line(usageText(t), "muted", "small"))
 	if response != "" {
-		header.Append(icon("edit-copy", "Copy reply", func() { copyText(response) }))
+		header.Append(icon("edit-copy", tr("Copy reply"), func() { copyText(response) }))
 	}
 	var controls []action
 	if s.writable() && t.Status == "completed" && strings.TrimSpace(response) != "" {
-		controls = append(controls, action{"Fork from this reply", func() { w.fork(id) }})
+		controls = append(controls, action{tr("Fork from this reply"), func() { w.fork(id) }})
 	}
 	if s.canRewind() {
-		controls = append(controls, action{"Rewind to this prompt…", func() { w.rewind(id) }})
+		controls = append(controls, action{tr("Rewind to this prompt…"), func() { w.rewind(id) }})
 	}
 	if len(controls) > 0 {
-		header.Append(menu("view-more-symbolic", "Turn actions", controls...))
+		header.Append(menu("view-more-symbolic", tr("Turn actions"), controls...))
 	}
 	b.Append(header)
 	w.activity(b, t)
@@ -398,7 +398,7 @@ func (w *window) renderTurn(s session, i int) *gtk.Box {
 				if json.Unmarshal([]byte(str(event, "attachments")), &files) != nil || !domain.ValidAttachments(files) {
 					files = nil
 				}
-				b.Append(w.question("Added to run", str(event, "prompt", "line"), files, str(event, "sentAt")))
+				b.Append(w.question(tr("Added to run"), str(event, "prompt", "line"), files, str(event, "sentAt")))
 			}
 		}
 	}
@@ -415,21 +415,22 @@ func (w *window) renderTurn(s session, i int) *gtk.Box {
 		if message == "" {
 			message = string(kind)
 		}
+		message = problemText(message)
 		if reset != "" {
-			message += "\nResets " + reset
+			message += tr("\nResets ") + localTimestamp(reset)
 		}
 		b.Append(paragraph(message, "warning"))
 		if s.writable() && i == len(s.Turns)-1 && slices.ContainsFunc(t.Events, func(e domain.Event) bool {
 			return e["type"] == "error" && e["subtype"] == domain.ComputerUseApprovalTimeout
 		}) {
-			b.Append(button("Retry computer use", func() { w.mutate("threads.retryComputerUse", params{"id": w.sel, "turnId": id}, nil) }))
+			b.Append(button(tr("Retry computer use"), func() { w.mutate("threads.retryComputerUse", params{"id": w.sel, "turnId": id}, nil) }))
 		}
 	} else if t.Status == "stopped" {
-		b.Append(label("Stopped", "muted"))
+		b.Append(label(tr("Stopped"), "muted"))
 	}
 	if s.ForkTurnID == t.ID && s.ForkFrom != "" {
 		b.Append(gtk.NewSeparator(gtk.OrientationHorizontal))
-		b.Append(label("Forked conversation  ·  New messages start here", "small", "accent"))
+		b.Append(label(tr("Forked conversation  ·  New messages start here"), "small", "accent"))
 	}
 	return b
 }
@@ -447,9 +448,9 @@ func usageText(t domain.Turn) string {
 	for _, e := range slices.Backward(t.Events) {
 		if e["type"] == "usage" && e["used"] != nil {
 			if e["size"] != nil {
-				return fmt.Sprintf("%v / %v tokens", e["used"], e["size"])
+				return fmt.Sprintf(tr("%v / %v tokens"), e["used"], e["size"])
 			}
-			return fmt.Sprintf("%v tokens", e["used"])
+			return fmt.Sprintf(tr("%v tokens"), e["used"])
 		}
 	}
 	return ""

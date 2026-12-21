@@ -3,6 +3,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -37,7 +38,7 @@ func main() {
 		if len(args) > 1 {
 			ref, err := linkRef(args[1])
 			if err != nil || len(args) != 2 {
-				ui.notice("Expected one shiori://session/<id> link.")
+				ui.notice(tr("Expected one shiori://session/<id> link."))
 				return 1
 			}
 			ui.pendingRef = ref
@@ -111,6 +112,7 @@ type window struct {
 func newWindow(app *gtk.Application) *window {
 	ctx, cancel := context.WithCancel(context.Background())
 	w := &window{app: app, ctx: ctx, cancel: cancel, prefs: loadPrefs(), edits: map[string]*editor{}, unread: map[string]bool{}, pending: map[string]bool{}}
+	japanese = useJapanese(w.prefs.Language, glib.GetLanguageNames())
 	w.win = gtk.NewWindow()
 	w.win.SetApplication(app)
 	w.win.SetTitle("Shiori")
@@ -125,8 +127,8 @@ func newWindow(app *gtk.Application) *window {
 	w.header = row(6)
 	w.header.AddCSSClass("session-header")
 	w.alertText = paragraph("")
-	w.retry = button("Reconnect", w.connect)
-	w.alert = row(8, w.alertText, w.retry, icon("window-close", "Dismiss", func() { w.alert.SetVisible(false) }))
+	w.retry = button(tr("Reconnect"), w.connect)
+	w.alert = row(8, w.alertText, w.retry, icon("window-close", tr("Dismiss"), func() { w.alert.SetVisible(false) }))
 	w.alert.AddCSSClass("notice")
 	w.alert.SetVisible(false)
 	w.draftBanner = row(8)
@@ -184,7 +186,7 @@ func binaryPath() (string, error) {
 	}
 	path, err := exec.LookPath("shiori")
 	if err != nil {
-		return "", fmt.Errorf("Install shiori beside shiori-gtk or on PATH: %w", err)
+		return "", fmt.Errorf(tr("Install shiori beside shiori-gtk or on PATH: %w"), err)
 	}
 	return filepath.Abs(path)
 }
@@ -194,7 +196,7 @@ func (w *window) connect() {
 		return
 	}
 	w.connecting = true
-	w.connection.SetText("Connecting…")
+	w.connection.SetText(tr("Connecting…"))
 	w.composePane.SetSensitive(false)
 	w.alert.SetVisible(false)
 	go func() {
@@ -212,9 +214,9 @@ func (w *window) connect() {
 				return
 			}
 			w.core = core
-			w.connection.SetText("Local core")
+			w.connection.SetText(tr("Local core"))
 			if core.Daemon() {
-				w.connection.SetText("Local daemon")
+				w.connection.SetText(tr("Local daemon"))
 			}
 			w.refresh()
 			w.watch(core)
@@ -231,9 +233,9 @@ func (w *window) disconnected(err error) {
 	if old != nil {
 		go old.Close()
 	}
-	w.connection.SetText("Disconnected")
+	w.connection.SetText(tr("Disconnected"))
 	w.composePane.SetSensitive(false)
-	w.notice("Could not reach the Shiori core. " + err.Error())
+	w.notice(tr("Could not reach the Shiori core. ") + errorText(err))
 }
 
 func (w *window) notice(message string) {
@@ -245,7 +247,7 @@ func (w *window) notice(message string) {
 func (w *window) rpc(method string, args, result any, done func(error)) {
 	c := w.core
 	if c == nil {
-		done(fmt.Errorf("Shiori is disconnected"))
+		done(errors.New(tr("Shiori is disconnected")))
 		return
 	}
 	go func() {
@@ -368,10 +370,10 @@ func (w *window) refresh() {
 				return
 			}
 			if err != nil {
-				w.notice(err.Error())
+				w.notice(errorText(err))
 			} else {
 				if pinErr != nil {
-					w.notice("Could not read pinned sessions. " + pinErr.Error())
+					w.notice(tr("Could not read pinned sessions. ") + errorText(pinErr))
 				} else if !slices.Equal(w.prefs.Pinned, pins) {
 					w.prefs.Pinned = pins
 					w.renderSidebar()
@@ -403,7 +405,7 @@ func (w *window) loaded(list []session, projects []domain.Project, detail *sessi
 		id, err := resolve(list, w.pendingRef)
 		w.pendingRef = ""
 		if err != nil {
-			w.notice(err.Error())
+			w.notice(errorText(err))
 		} else if id != w.sel {
 			w.open(id)
 			return
@@ -532,16 +534,16 @@ func (w *window) beforeClose() bool {
 		stopsRuns := w.core != nil && !w.core.Daemon() && w.hasLocalRun()
 		for _, e := range w.edits {
 			if e.problem != "" || e.dirty() && (e.id != "" || domain.HasPrompt(e.value.Prompt, e.value.Attachments)) {
-				message := "Some drafts could not be saved. Closing will discard your unsaved edits."
+				message := tr("Some drafts could not be saved. Closing will discard your unsaved edits.")
 				if stopsRuns {
-					message += " This will also stop runs started by the standalone core."
+					message += tr(" This will also stop runs started by the standalone core.")
 				}
-				confirm(w.win, "Discard unsaved changes?", message, "Discard and close", w.win.Destroy)
+				confirm(w.win, tr("Discard unsaved changes?"), message, tr("Discard and close"), w.win.Destroy)
 				return false
 			}
 		}
 		if stopsRuns {
-			confirm(w.win, "Quit Shiori?", "Closing a standalone window stops runs started by its core.", "Quit", w.win.Destroy)
+			confirm(w.win, tr("Quit Shiori?"), tr("Closing a standalone window stops runs started by its core."), tr("Quit"), w.win.Destroy)
 			return false
 		}
 		w.win.Destroy()
