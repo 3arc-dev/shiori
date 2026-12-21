@@ -11,6 +11,9 @@ final class TransportTests: XCTestCase {
         let ats = try XCTUnwrap(Bundle.main.object(forInfoDictionaryKey: "NSAppTransportSecurity") as? NSDictionary)
         let exception = ["NSExceptionAllowsInsecureHTTPLoads": true]
         XCTAssertEqual(ats, ["NSExceptionDomains": [
+            "10.0.0.0/8": exception,
+            "172.16.0.0/12": exception,
+            "192.168.0.0/16": exception,
             "100.64.0.0/10": exception,
             "fd7a:115c:a1e0::/48": exception,
         ]] as NSDictionary)
@@ -27,6 +30,16 @@ final class TransportTests: XCTestCase {
         var query = URLComponents()
         query.queryItems = [URLQueryItem(name: "url", value: origin), URLQueryItem(name: "pin", value: token), URLQueryItem(name: "code", value: token)]
         return "shiori-pair://v1?" + query.percentEncodedQuery!
+    }
+
+    func testLANPairingOrigins() throws {
+        for host in ["10.0.0.0", "172.16.0.0", "172.31.255.255", "192.168.0.0"] {
+            _ = try PairingOffer(uri: uri("https://\(host):4318"))
+        }
+        for host in ["172.15.255.255", "172.32.0.0", "192.169.0.0", "169.254.0.0", "[fc00::]", "[fe80::]"] {
+            XCTAssertThrowsError(try PairingOffer(uri: uri("https://\(host):4318")))
+        }
+        XCTAssertThrowsError(try PairingOffer(uri: uri("http://10.0.0.0:4318")))
     }
 
     func testPairingOriginAndStrictURI() throws {
