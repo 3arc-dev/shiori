@@ -43,6 +43,7 @@ shiori subsession spawn --parent <ID> [--provider codex|pi|agy|claude|grok|curso
                         [--model MODEL] [--effort off|minimal|low|medium|high|xhigh|max|ultra|persistent]
                         [--title TITLE] [--request-id ID] [--json] "prompt"
 shiori subsession wait <ID>... [--timeout SECONDS] [--json]
+shiori watch [--since CURSOR] [--timeout 50s] [--types TYPES] [--project NAME_OR_ID] [--session ID]
 shiori wait <ID> [--timeout SECONDS] [--json]
 shiori list [--project NAME|ID] [--cwd DIR] [--archived] [--since TIME] [--limit N] [--json]
 shiori show <ID> [--since TIME] [--last | --all | --json [--with-tool-logs]]
@@ -117,7 +118,7 @@ func Run(ctx context.Context, args []string, in io.Reader, out, stderr io.Writer
 	case "agent-desk":
 		fmt.Fprintln(stderr, "agent-desk is deprecated. Use shiori")
 		return Run(ctx, args[1:], in, out, stderr)
-	case "draft", "run", "projects", "show", "list", "wait", "handoff", "answer", "rename", "subsession":
+	case "draft", "run", "projects", "show", "list", "watch", "wait", "handoff", "answer", "rename", "subsession":
 	default:
 		return fmt.Errorf("unknown subcommand: %s", args[0])
 	}
@@ -128,6 +129,8 @@ func Run(ctx context.Context, args []string, in io.Reader, out, stderr io.Writer
 	switch args[0] {
 	case "draft", "run":
 		return c.draft(args[1:], args[0] == "run")
+	case "watch":
+		return c.watch(args[1:])
 	case "handoff":
 		return c.handoff(args[1:])
 	case "subsession":
@@ -642,4 +645,54 @@ func (c *commandLine) writeBody(body string) error {
 	}
 	_, err := io.WriteString(c.out, body)
 	return err
+}
+
+func (c *commandLine) watch(args []string) error {
+	opts, err := parse(args, "since timeout types project session", "")
+	if err != nil {
+		return err
+	}
+	if opts.help {
+		_, err = io.WriteString(c.out, help)
+		return err
+	}
+	if len(opts.args) != 0 {
+		return errors.New("watch accepts only options")
+	}
+	for key := range opts.values {
+		if opts.get(key) == "" {
+			return fmt.Errorf("specify a value for --%s", key)
+		}
+	}
+	q := state.WatchQuery{Since: opts.get("since"), Timeout: 50 * time.Second, Project: opts.get("project"), Session: opts.get("session")}
+	if opts.has("timeout") {
+		q.Timeout, err = time.ParseDuration(opts.get("timeout"))
+		if err != nil {
+			return err
+		}
+	}
+	if opts.has("types") {
+		q.Types = strings.Split(opts.get("types"), ",")
+	}
+	root, err := state.DefaultRoot()
+	if err != nil {
+		return err
+	}
+	client, err := socketapi.DialNamed(c.ctx, root)
+	if err != nil {
+		return err
+	}
+	defer client.Close()
+	var result state.WatchResult
+	err = client.Call(c.ctx, "events.watch", q, &result)
+	var rpcErr *socketapi.Error
+	if errors.As(err, &rpcErr) && rpcErr.Code == "cursor_expired" {
+		if _, writeErr := fmt.Fprintln(c.out, `{"error":"cursor_expired"}`); writeErr != nil {
+			return writeErr
+		}
+	}
+	if err != nil {
+		return err
+	}
+	return json.NewEncoder(c.out).Encode(result)
 }

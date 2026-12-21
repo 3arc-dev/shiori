@@ -295,7 +295,7 @@ func (c *commandLine) serve(args []string, inherited, daemon bool) (serveErr err
 				if daemon {
 					namedUI = ui
 				}
-				named := c.readMethods(namedUI, warn)
+				named := c.namedMethods(namedUI, warn)
 				named["ui.notify"] = handle(func(_ context.Context, _ struct{}) (any, error) {
 					notify()
 					return struct{}{}, nil
@@ -377,7 +377,7 @@ func (c *commandLine) serve(args []string, inherited, daemon bool) (serveErr err
 	if _, err := fmt.Fprintf(c.out, "socket: %s\n", listener.Addr()); err != nil {
 		return err
 	}
-	return socketapi.ServeNamed(ctx, listener, c.readMethods(nil, warn))
+	return socketapi.ServeNamed(ctx, listener, c.namedMethods(nil, warn))
 }
 
 type executionInfo struct {
@@ -488,6 +488,8 @@ func rpcError(err error) *socketapi.Error {
 	}
 	code := "internal"
 	switch {
+	case errors.Is(err, state.ErrCursorExpired):
+		code = "cursor_expired"
 	case errors.Is(err, state.ErrRemoteForbidden):
 		code = "forbidden"
 	case errors.Is(err, domain.ErrInvalid):
@@ -523,6 +525,15 @@ func handle[T any](op func(context.Context, T) (any, error)) socketapi.Handler {
 		result, err := op(ctx, params)
 		return result, rpcError(err)
 	}
+}
+
+func (c *commandLine) namedMethods(ui *app.UI, warn func(error)) socketapi.Methods {
+	methods := c.readMethods(ui, warn)
+	watcher := state.NewWatcher(c.store)
+	methods["events.watch"] = handle(func(ctx context.Context, q state.WatchQuery) (any, error) {
+		return watcher.Watch(ctx, q)
+	})
+	return methods
 }
 
 func (c *commandLine) readMethods(ui *app.UI, warn func(error)) socketapi.Methods {

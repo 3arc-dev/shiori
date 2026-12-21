@@ -140,7 +140,7 @@ func serveConnection(parent context.Context, conn *net.UnixConn, methods Methods
 		}
 		active := control
 		switch r.Method {
-		case "ui.waitChanges":
+		case "ui.waitChanges", "events.watch":
 			active = waits
 		case "threads.list", "threads.get", "projects.list", "skills.list", "models.list", "quota.get":
 			active = reads
