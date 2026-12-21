@@ -240,6 +240,13 @@ func (c *commandLine) serve(args []string, inherited, daemon bool) (serveErr err
 			return err
 		}
 		defer uiCleanup()
+		methods["cli.run"] = handle(func(ctx context.Context, p cliRunParams) (any, error) {
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
+			turn, err := ui.SendCLI(p.ID, p.DraftGeneration, p.Hook, webhookNotification(p.Notify, p.Webhook)...)
+			return mutationResult{ID: p.ID, TurnID: turn}, err
+		})
 		// Daemon clients must identify the state they intend to mutate.
 		for _, name := range []string{"threads.saveDraft", "threads.stop"} {
 			next := methods[name]

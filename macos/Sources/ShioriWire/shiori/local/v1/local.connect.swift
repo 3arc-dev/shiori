@@ -170,6 +170,10 @@ public protocol Shiori_Local_V1_LocalManagementServiceClientInterface: Sendable 
     @available(iOS 13, *)
     func `checkTarget`(request: Shiori_Local_V1_CheckTargetRequest, headers: Connect.Headers) async -> ResponseMessage<Shiori_Local_V1_CheckTargetResponse>
 
+    /// cli.run
+    @available(iOS 13, *)
+    func `runCli`(request: Shiori_Local_V1_RunCLIRequest, headers: Connect.Headers) async -> ResponseMessage<Shiori_Local_V1_RunCLIResponse>
+
     /// targets.run
     @available(iOS 13, *)
     func `runOnTarget`(request: Shiori_Local_V1_RunOnTargetRequest, headers: Connect.Headers) async -> ResponseMessage<Shiori_Local_V1_RunOnTargetResponse>
@@ -406,6 +410,11 @@ public final class Shiori_Local_V1_LocalManagementServiceClient: Shiori_Local_V1
     @available(iOS 13, *)
     public func `checkTarget`(request: Shiori_Local_V1_CheckTargetRequest, headers: Connect.Headers = [:]) async -> ResponseMessage<Shiori_Local_V1_CheckTargetResponse> {
         return await self.client.unary(path: "/shiori.local.v1.LocalManagementService/CheckTarget", idempotencyLevel: .unknown, request: request, headers: headers)
+    }
+
+    @available(iOS 13, *)
+    public func `runCli`(request: Shiori_Local_V1_RunCLIRequest, headers: Connect.Headers = [:]) async -> ResponseMessage<Shiori_Local_V1_RunCLIResponse> {
+        return await self.client.unary(path: "/shiori.local.v1.LocalManagementService/RunCLI", idempotencyLevel: .unknown, request: request, headers: headers)
     }
 
     @available(iOS 13, *)

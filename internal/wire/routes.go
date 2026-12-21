@@ -133,6 +133,7 @@ var Routes = map[string]Route{
 	"targets.pair":                      {local.LocalManagementServicePairTargetProcedure, Daemon, LocalOnly},
 	"targets.remove":                    {local.LocalManagementServiceRemoveTargetProcedure, Daemon, LocalOnly},
 	"targets.check":                     {local.LocalManagementServiceCheckTargetProcedure, Daemon, LocalOnly},
+	"cli.run":                           {local.LocalManagementServiceRunCLIProcedure, Daemon, LocalOnly},
 	"targets.run":                       {local.LocalManagementServiceRunOnTargetProcedure, Daemon, LocalOnly},
 	"targets.session":                   {local.LocalManagementServiceGetTargetSessionProcedure, Daemon, LocalOnly},
 	"targets.answer":                    {local.LocalManagementServiceAnswerTargetPermissionProcedure, Daemon, LocalOnly},
