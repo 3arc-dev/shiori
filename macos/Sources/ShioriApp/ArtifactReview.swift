@@ -1,3 +1,4 @@
+import ShioriCore
 import SwiftUI
 
 struct ArtifactReview {
@@ -67,21 +68,23 @@ struct ArtifactReview {
 }
 
 struct ReviewButton: View {
+    @AppStorage(UILanguage.defaultsKey) private var language = UILanguage.system
     let response: String
     @State private var showingReview = false
 
     var body: some View {
         Button { showingReview = true } label: {
-            Label("Review", systemImage: "text.magnifyingglass").font(.caption)
+            Label(UIString.reviewResponse.text(language), systemImage: "text.magnifyingglass").font(.caption)
         }
         .buttonStyle(.borderless)
         .foregroundStyle(.secondary)
-        .help("Review the full response with another model")
+        .help(UIString.reviewResponseHelp.text(language))
         .sheet(isPresented: $showingReview) { ReviewSheet(response: response) }
     }
 }
 
 struct ReviewSheet: View {
+    @AppStorage(UILanguage.defaultsKey) private var language = UILanguage.system
     @Environment(\.dismiss) private var dismiss
     @State private var review: ArtifactReview?
     @State private var model = ""
@@ -96,32 +99,32 @@ struct ReviewSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("Review with another model").font(.title2.bold())
+            Text(UIString.reviewTitle.text(language)).font(.title2.bold())
             Text(verbatim: "OpenAI · " + ArtifactReview.endpoint.absoluteString).foregroundStyle(.secondary)
             if let result {
                 Text(verbatim: model).bold()
                 document(result)
             } else if let review {
-                Picker("Reviewer", selection: $model) {
-                    Text("Choose a model…").tag("")
+                Picker(UIString.reviewModel.text(language), selection: $model) {
+                    Text(UIString.reviewChooseModel.text(language)).tag("")
                     ForEach(ArtifactReview.models, id: \.self) { Text(verbatim: $0).tag($0) }
                 }
                 .onChange(of: model) { confirmed = false }
-                Toggle("I confirm this model differs from the one that wrote the response.", isOn: $confirmed)
+                Toggle(UIString.reviewConfirmModel.text(language), isOn: $confirmed)
                     .disabled(model.isEmpty)
-                SecureField("OpenAI API key for this request", text: $key)
-                Text("Full outgoing prompt").bold()
+                SecureField(UIString.reviewAPIKey.text(language), text: $key)
+                Text(UIString.reviewPrompt.text(language)).bold()
                 document(review.prompt)
-                Text("Check for secrets. OpenAI receives this text and may retain it. API charges may apply.")
+                Text(UIString.reviewWarning.text(language))
                     .foregroundStyle(.secondary)
             } else {
-                Text("Review requires a nonempty response fitting 128 KiB including instructions.")
+                Text(UIString.reviewSizeLimit.text(language))
             }
             HStack {
                 Spacer()
-                Button(result == nil ? "Cancel" : "Close") { dismiss() }.keyboardShortcut(.cancelAction)
+                Button(result == nil ? UIString.cancelAction.text(language) : UIString.close.text(language)) { dismiss() }.keyboardShortcut(.cancelAction)
                 if review != nil && result == nil {
-                    Button(sending ? "Sending…" : "Send for review") { sending = true }
+                    Button(sending ? UIString.sending.text(language) : UIString.sendForReview.text(language)) { sending = true }
                         .buttonStyle(.borderedProminent)
                         .disabled(!confirmed || model.isEmpty || key.isEmpty)
                 }
@@ -137,7 +140,7 @@ struct ReviewSheet: View {
             do {
                 result = try await review.send(model: model, key: key)
             } catch {
-                result = "Review failed or was incomplete. Check the key, model access and connection before retrying."
+                result = UIString.reviewFailed.text(language)
             }
         }
     }

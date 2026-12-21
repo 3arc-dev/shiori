@@ -491,6 +491,18 @@ public enum UIString: String, CaseIterable, Sendable {
     case collapsed
     case hideRunMessages
     case showRunMessages
+    case reviewResponse
+    case reviewResponseHelp
+    case reviewTitle
+    case reviewModel
+    case reviewChooseModel
+    case reviewConfirmModel
+    case reviewAPIKey
+    case reviewPrompt
+    case reviewWarning
+    case reviewSizeLimit
+    case sendForReview
+    case reviewFailed
     case reviewInstructions
     case openReview
     case reviewInstructionsNoURL
@@ -1237,6 +1249,18 @@ public enum UIString: String, CaseIterable, Sendable {
             case .startingShiori: "Shiori を起動中…"
             case .errorTitle: "エラー"
             case .ok: "OK"
+            case .reviewResponse: "レビュー"
+            case .reviewResponseHelp: "別のモデルで回答全文をレビュー"
+            case .reviewTitle: "別のモデルでレビュー"
+            case .reviewModel: "レビューモデル"
+            case .reviewChooseModel: "モデルを選択…"
+            case .reviewConfirmModel: "回答を作成したモデルとは異なることを確認しました。"
+            case .reviewAPIKey: "今回のリクエストに使う OpenAI API キー"
+            case .reviewPrompt: "送信するプロンプト全文"
+            case .reviewWarning: "秘密情報がないか確認してください。OpenAI はこのテキストを受け取り、保存する場合があります。API 料金が発生する場合があります。"
+            case .reviewSizeLimit: "空でない回答が必要です。指示を含めて 128 KiB 以内にしてください。"
+            case .sendForReview: "レビューを依頼"
+            case .reviewFailed: "レビューに失敗したか、完了しませんでした。キー、モデルのアクセス権、接続を確認して再試行してください。"
             case .cancelAction: "キャンセル"
             case .deleteThread: "セッションを削除"
             case .unregister: "登録解除"
@@ -2153,6 +2177,18 @@ public enum UIString: String, CaseIterable, Sendable {
             case .startingShiori: "Starting Shiori…"
             case .errorTitle: "Error"
             case .ok: "OK"
+            case .reviewResponse: "Review"
+            case .reviewResponseHelp: "Review the full response with another model"
+            case .reviewTitle: "Review with another model"
+            case .reviewModel: "Reviewer"
+            case .reviewChooseModel: "Choose a model…"
+            case .reviewConfirmModel: "I confirm this model differs from the one that wrote the response."
+            case .reviewAPIKey: "OpenAI API key for this request"
+            case .reviewPrompt: "Full outgoing prompt"
+            case .reviewWarning: "Check for secrets. OpenAI receives this text and may retain it. API charges may apply."
+            case .reviewSizeLimit: "Review requires a nonempty response fitting 128 KiB including instructions."
+            case .sendForReview: "Send for review"
+            case .reviewFailed: "Review failed or was incomplete. Check the key, model access and connection before retrying."
             case .cancelAction: "Cancel"
             case .deleteThread: "Delete Session"
             case .unregister: "Unregister"
