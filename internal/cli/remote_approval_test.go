@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"encoding/json"
+	"flag"
 	"fmt"
 	"os"
 	"os/exec"
@@ -73,59 +74,16 @@ func TestRemoteApprovalOpaqueOptions(t *testing.T) {
 	tracePath := filepath.Join(root, "agent-trace")
 	executed := filepath.Join(root, "executed")
 	fakeAgy := filepath.Join(root, "fake-agy")
-	// Resolve the fixture's Ruby interpreter up front; the fixture shebang
-	// points directly at it so the child needs no interpreter on PATH.
-	rubyPath, err := exec.LookPath("ruby")
-	if err != nil || rubyPath == "" {
-		t.Fatalf("fixture ruby interpreter: %v", err)
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
 	}
-	script := fmt.Sprintf("#!"+rubyPath+"\n"+`require "json"
-$stdout.sync = true
-trace = File.open(%q, "a")
-trace.sync = true
-trace.puts("acp")
-prompt_id = nil
-$stdin.each_line do |line|
-  msg = JSON.parse(line) rescue next
-  case msg["method"]
-  when "initialize", "session/set_model"
-    puts JSON.generate({ jsonrpc: "2.0", id: msg["id"], result: {} })
-  when "session/new", "session/load"
-    puts JSON.generate({ jsonrpc: "2.0", id: msg["id"], result: { sessionId: "remote-masked-session" } })
-  when "session/prompt"
-    prompt_id = msg["id"]
-    trace.puts("prompt")
-    puts JSON.generate({
-      jsonrpc: "2.0",
-      id: "req-1",
-      method: "session/request_permission",
-      params: {
-        requestId: "req-1",
-        sessionId: "remote-masked-session",
-        title: "Masked fixture request",
-        options: [
-          { optionId: "allow", name: "Allow", kind: "allow_once" },
-          { optionId: "reject", name: "Deny", kind: "reject_once" }
-        ]
-      }
-    })
-  when nil
-    option = msg.dig("result", "outcome", "optionId")
-    trace.puts("answered #{option}")
-    if option == "allow"
-      File.write(%q, "model executed")
-    end
-    puts JSON.generate({ jsonrpc: "2.0", id: prompt_id, result: { stopReason: "end_turn" } })
-  end
-end
-`, tracePath, executed)
+	script := fmt.Sprintf(`#!/bin/sh
+exec %q -test.run='^TestMaskedAgyProcess$' -- %q %q`, exe, tracePath, executed)
 	if err := os.WriteFile(fakeAgy, []byte(script), 0700); err != nil {
 		t.Fatal(err)
 	}
-	// The worker child runs under a sanitized minimal environment: temporary
-	// HOME and XDG state/config/data directories, the synthetic ACP fixture
-	// as agy, every other provider disabled, and a tool PATH that only
-	// reaches the fixture's Ruby interpreter. No inherited credentials.
+	// Use an isolated home and system tools only. No inherited credentials.
 	childHome := filepath.Join(root, "home")
 	childEnv := []string{
 		"HOME=" + childHome,
@@ -137,7 +95,7 @@ end
 		"SHIORI_DISABLED_PROVIDERS=",
 		"SHIORI_CODEX_BIN=/bin/false", "SHIORI_PI_BIN=/bin/false",
 		"SHIORI_CLAUDE_BIN=/bin/false", "SHIORI_GROK_BIN=/bin/false", "SHIORI_QUOTA_BIN=/bin/false",
-		"PATH=" + strings.Join([]string{filepath.Dir(rubyPath), "/bin", "/usr/bin"}, string(os.PathListSeparator)),
+		"PATH=/bin:/usr/bin",
 	}
 
 	// Start the run in a real binary worker process, as the CLI does.
@@ -271,5 +229,49 @@ end
 	}
 	if _, err := os.Stat(executed); !os.IsNotExist(err) {
 		t.Fatalf("model executed on the remote deny path: %v", err)
+	}
+}
+
+func TestMaskedAgyProcess(t *testing.T) {
+	args := flag.Args()
+	if len(args) != 2 {
+		t.Skip("fixture process")
+	}
+	trace, err := os.OpenFile(args[0], os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0600)
+	if err != nil {
+		panic(err)
+	}
+	fmt.Fprintln(trace, "acp")
+	in := json.NewDecoder(os.Stdin)
+	var promptID json.RawMessage
+	for {
+		var msg struct {
+			ID     json.RawMessage
+			Method string
+			Result struct{ Outcome struct{ OptionID string } }
+		}
+		if in.Decode(&msg) != nil {
+			os.Exit(0)
+		}
+
+		switch msg.Method {
+		case "initialize", "session/set_model":
+			fmt.Printf(`{"jsonrpc":"2.0","id":%s,"result":{}}`+"\n", msg.ID)
+		case "session/new", "session/load":
+			fmt.Printf(`{"jsonrpc":"2.0","id":%s,"result":{"sessionId":"remote-masked-session"}}`+"\n", msg.ID)
+		case "session/prompt":
+			promptID = msg.ID
+			fmt.Fprintln(trace, "prompt")
+			fmt.Println(`{"jsonrpc":"2.0","id":"req-1","method":"session/request_permission","params":{"requestId":"req-1","sessionId":"remote-masked-session","title":"Masked fixture request","options":[{"optionId":"allow","name":"Allow","kind":"allow_once"},{"optionId":"reject","name":"Deny","kind":"reject_once"}]}}`)
+		case "":
+			option := msg.Result.Outcome.OptionID
+			fmt.Fprintln(trace, "answered", option)
+			if option == "allow" {
+				if err := os.WriteFile(args[1], []byte("model executed"), 0600); err != nil {
+					panic(err)
+				}
+			}
+			fmt.Printf(`{"jsonrpc":"2.0","id":%s,"result":{"stopReason":"end_turn"}}`+"\n", promptID)
+		}
 	}
 }

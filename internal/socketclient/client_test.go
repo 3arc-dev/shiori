@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"flag"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -58,59 +60,12 @@ func TestLaunchCoreAndEndToEndFlow(t *testing.T) {
 	}
 	trace := filepath.Join(root, "agy.trace")
 	fakeAgy := filepath.Join(root, "fake-agy")
-	script := `#!/usr/bin/env ruby
-require "json"
-$stdout.sync = true
-trace = ENV.fetch("SHIORI_TEST_TRACE")
-File.open(trace, "a") { |f| f.puts(ARGV[0] || "") }
-exit 0 unless ARGV[0] == "acp"
-prompt_id = nil
-$stdin.each_line do |line|
-  msg = JSON.parse(line) rescue next
-  method = msg["method"]
-  File.open(trace, "a") { |f| f.puts(method) } if method
-  case method
-  when "initialize", "session/set_model"
-    puts JSON.generate({ jsonrpc: "2.0", id: msg["id"], result: {} })
-  when "session/new", "session/load"
-    puts JSON.generate({ jsonrpc: "2.0", id: msg["id"], result: { sessionId: "go-client-acp" } })
-  when "session/prompt"
-    prompt_id = msg["id"]
-    text = msg.dig("params", "prompt", 0, "text") || ""
-    if text == "need-permission"
-      puts JSON.generate({
-        jsonrpc: "2.0", method: "session/update",
-        params: { update: { sessionUpdate: "tool_call", toolCallId: "tc-pwd", kind: "execute", title: "pwd", rawInput: { command: "pwd" }, status: "running" } }
-      })
-      puts JSON.generate({
-        jsonrpc: "2.0", id: "p1", method: "session/request_permission",
-        params: {
-          requestId: "p1", sessionId: "go-client-acp", title: "Confirm",
-          toolCall: { toolCallId: "tc-pwd", kind: "execute", rawInput: { command: "pwd" } },
-          options: [
-            { optionId: "allow", name: "Allow", kind: "allow_once" },
-            { optionId: "deny", name: "Deny", kind: "reject_once" }
-          ]
-        }
-      })
-    else
-      puts JSON.generate({ jsonrpc: "2.0", method: "session/update", params: { update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "ok" } } } })
-      puts JSON.generate({ jsonrpc: "2.0", id: prompt_id, result: { stopReason: "end_turn" } })
-    end
-  when "session/cancel"
-    puts JSON.generate({ jsonrpc: "2.0", id: prompt_id, result: { stopReason: "cancelled" } }) if prompt_id
-  when nil
-    if msg["id"] == "p1"
-      puts JSON.generate({
-        jsonrpc: "2.0", method: "session/update",
-        params: { update: { sessionUpdate: "tool_call_update", toolCallId: "tc-pwd", kind: "execute", title: "pwd", rawInput: { command: "pwd" }, status: "completed" } }
-      })
-      puts JSON.generate({ jsonrpc: "2.0", method: "session/update", params: { update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "ok" } } } })
-      puts JSON.generate({ jsonrpc: "2.0", id: prompt_id, result: { stopReason: "end_turn" } }) if prompt_id
-    end
-  end
-end
-`
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	script := fmt.Sprintf(`#!/bin/sh
+exec %q -test.run='^TestSocketAgyProcess$' -- "$1"`, exe)
 	if err := os.WriteFile(fakeAgy, []byte(script), 0700); err != nil {
 		t.Fatal(err)
 	}
@@ -248,5 +203,64 @@ end
 	}
 	if err := client.Close(); err != nil {
 		t.Fatalf("close core: %v", err)
+	}
+}
+
+func TestSocketAgyProcess(t *testing.T) {
+	args := flag.Args()
+	if len(args) != 1 {
+		t.Skip("fixture process")
+	}
+	trace, err := os.OpenFile(os.Getenv("SHIORI_TEST_TRACE"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0600)
+	if err != nil {
+		panic(err)
+	}
+	fmt.Fprintln(trace, args[0])
+	if args[0] != "acp" {
+		os.Exit(0)
+	}
+	in := json.NewDecoder(os.Stdin)
+	var promptID json.RawMessage
+	for {
+		var msg struct {
+			ID     json.RawMessage
+			Method string
+			Params struct{ Prompt []struct{ Text string } }
+		}
+		if in.Decode(&msg) != nil {
+			os.Exit(0)
+		}
+		if msg.Method != "" {
+			fmt.Fprintln(trace, msg.Method)
+		}
+		switch msg.Method {
+		case "initialize", "session/set_model":
+			fmt.Printf(`{"jsonrpc":"2.0","id":%s,"result":{}}`+"\n", msg.ID)
+		case "session/new", "session/load":
+			fmt.Printf(`{"jsonrpc":"2.0","id":%s,"result":{"sessionId":"go-client-acp"}}`+"\n", msg.ID)
+		case "session/prompt":
+			promptID = msg.ID
+			if len(msg.Params.Prompt) > 0 && msg.Params.Prompt[0].Text == "need-permission" {
+				fmt.Println(`{"jsonrpc":"2.0","method":"session/update","params":{"update":{"sessionUpdate":"tool_call","toolCallId":"tc-pwd","kind":"execute","title":"pwd","rawInput":{"command":"pwd"},"status":"running"}}}`)
+				fmt.Println(`{"jsonrpc":"2.0","id":"p1","method":"session/request_permission","params":{"requestId":"p1","sessionId":"go-client-acp","title":"Confirm","toolCall":{"toolCallId":"tc-pwd","kind":"execute","rawInput":{"command":"pwd"}},"options":[{"optionId":"allow","name":"Allow","kind":"allow_once"},{"optionId":"deny","name":"Deny","kind":"reject_once"}]}}`)
+				continue
+			}
+		case "session/cancel":
+			if promptID != nil {
+				fmt.Printf(`{"jsonrpc":"2.0","id":%s,"result":{"stopReason":"cancelled"}}`+"\n", promptID)
+			}
+			continue
+		case "":
+			if string(msg.ID) != `"p1"` {
+				continue
+			}
+			fmt.Println(`{"jsonrpc":"2.0","method":"session/update","params":{"update":{"sessionUpdate":"tool_call_update","toolCallId":"tc-pwd","kind":"execute","title":"pwd","rawInput":{"command":"pwd"},"status":"completed"}}}`)
+		default:
+			continue
+		}
+		if msg.Method == "session/prompt" || msg.Method == "" {
+			fmt.Println(`{"jsonrpc":"2.0","method":"session/update","params":{"update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"ok"}}}}`)
+			fmt.Printf(`{"jsonrpc":"2.0","id":%s,"result":{"stopReason":"end_turn"}}`+"\n", promptID)
+		}
 	}
 }

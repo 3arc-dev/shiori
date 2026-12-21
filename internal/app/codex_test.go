@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"flag"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -1315,37 +1317,7 @@ func TestCodexForkVerifiesBoundaryBeforeSending(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			bin := filepath.Join(root, "codex")
-			script := `#!/usr/bin/env ruby
-require "json"
-$stdout.sync=true
-$stdin.each_line do |line|
- req=JSON.parse(line)
- p=req["params"]
- result=case req["method"]
- when "initialize" then {}
- when "initialized" then next
- when "thread/fork"
-   abort unless p["threadId"]=="parent" && p["lastTurnId"]=="selected"
-   {"thread"=>{"id"=>"forked","turns"=>[{"id"=>"` + last + `"}]}}
- when "thread/start"
-   abort if p.key?("threadId") || p.key?("lastTurnId")
-   {"thread"=>{"id"=>"fresh"}}
- when "turn/start"
-   File.write(File.join(__dir__,"sent"),JSON.generate(p))
-   {"turn"=>{"id"=>"new-turn"}}
- else abort
- end
- puts JSON.generate({"id"=>req["id"],"result"=>result})
- if req["method"]=="turn/start"
-   puts JSON.generate({"method"=>"turn/completed","params"=>{"threadId"=>p["threadId"],"turn"=>{"id"=>"new-turn","status"=>"completed"}}})
- end
-end
-`
-			if err := os.WriteFile(bin, []byte(script), 0755); err != nil {
-				t.Fatal(err)
-			}
-			t.Setenv("SHIORI_CODEX_BIN", bin)
+			setupCodexFixture(t, "TestForkCodexProcess", last, filepath.Join(root, "sent"))
 			var thread domain.Thread
 			var gen uint64
 			if err := store.Update(func(tx *state.Tx) error {
@@ -1378,5 +1350,59 @@ end
 				t.Fatalf("wrong fork: %s", sent)
 			}
 		})
+	}
+}
+
+func TestForkCodexProcess(t *testing.T) {
+	args := flag.Args()
+	if len(args) != 2 {
+		t.Skip("fixture process")
+	}
+	last, sent := args[0], args[1]
+	in := json.NewDecoder(os.Stdin)
+	for {
+		var req struct {
+			ID     json.RawMessage
+			Method string
+			Params map[string]any
+		}
+		if in.Decode(&req) != nil {
+			os.Exit(0)
+		}
+		p := req.Params
+		var result string
+		switch req.Method {
+		case "initialize":
+			result = "{}"
+		case "initialized":
+			continue
+		case "thread/fork":
+			if p["threadId"] != "parent" || p["lastTurnId"] != "selected" {
+				panic("unexpected fork boundary")
+			}
+			result = fmt.Sprintf(`{"thread":{"id":"forked","turns":[{"id":%q}]}}`, last)
+		case "thread/start":
+			for _, key := range []string{"threadId", "lastTurnId"} {
+				if _, ok := p[key]; ok {
+					panic("unexpected " + key)
+				}
+			}
+			result = `{"thread":{"id":"fresh"}}`
+		case "turn/start":
+			data, err := json.Marshal(p)
+			if err != nil {
+				panic(err)
+			}
+			if err := os.WriteFile(sent, data, 0600); err != nil {
+				panic(err)
+			}
+			result = `{"turn":{"id":"new-turn"}}`
+		default:
+			panic(req.Method)
+		}
+		fmt.Printf("{\"id\":%s,\"result\":%s}\n", req.ID, result)
+		if req.Method == "turn/start" {
+			fmt.Printf(`{"method":"turn/completed","params":{"threadId":%q,"turn":{"id":"new-turn","status":"completed"}}}`+"\n", p["threadId"])
+		}
 	}
 }
