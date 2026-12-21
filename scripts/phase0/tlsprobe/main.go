@@ -67,7 +67,7 @@ func main() {
 		bindAddr = net.JoinHostPort(ips[0].String(), fmt.Sprintf("%d", *port))
 	}
 
-	ap, err := remotetls.ValidateTailscaleBindAddr(bindAddr)
+	ap, err := remotetls.ValidateGatewayBindAddr(bindAddr, false)
 	if err != nil {
 		fatalf("invalid bind address: %v", err)
 	}

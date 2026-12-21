@@ -1,5 +1,5 @@
 // Package remotetls manages the local CA, leaf server certificate, and
-// Tailscale-only bind validation for shiori's direct TLS 1.3 remote gateway.
+// gateway bind validation for shiori's direct TLS 1.3 remote gateway.
 package remotetls
 
 import (
@@ -145,6 +145,14 @@ func IsTailscaleIP(ip netip.Addr) bool {
 
 // DetectTailscaleIPs returns all Tailscale IPs currently assigned to UP non-loopback interfaces.
 func DetectTailscaleIPs() ([]netip.Addr, error) {
+	return detectGatewayIPs(false)
+}
+
+func gatewayIP(ip netip.Addr, allowLAN bool) bool {
+	return IsTailscaleIP(ip) || (allowLAN && ip.Is4() && ip.IsPrivate())
+}
+
+func detectGatewayIPs(allowLAN bool) ([]netip.Addr, error) {
 	ifaces, err := net.Interfaces()
 	if err != nil {
 		return nil, fmt.Errorf("Could not list network interfaces: %w", err)
@@ -171,7 +179,7 @@ func DetectTailscaleIPs() ([]netip.Addr, error) {
 				continue
 			}
 			addr = addr.Unmap()
-			if IsTailscaleIP(addr) && !slices.Contains(ips, addr) {
+			if gatewayIP(addr, allowLAN) && !slices.Contains(ips, addr) {
 				ips = append(ips, addr)
 			}
 		}
@@ -188,29 +196,29 @@ func DetectTailscaleIPs() ([]netip.Addr, error) {
 	return ips, nil
 }
 
-// ValidateTailscaleBindAddr ensures addr is a concrete Tailscale IP:port assigned to this host.
-func ValidateTailscaleBindAddr(addr string) (netip.AddrPort, error) {
-	localIPs, err := DetectTailscaleIPs()
+// ValidateGatewayBindAddr ensures addr is a permitted IP:port assigned to this host.
+func ValidateGatewayBindAddr(addr string, allowLAN bool) (netip.AddrPort, error) {
+	localIPs, err := detectGatewayIPs(allowLAN)
 	if err != nil {
 		return netip.AddrPort{}, err
 	}
-	return validateTailscaleBindAddrWith(addr, localIPs)
+	return validateGatewayBindAddrWith(addr, localIPs, allowLAN)
 }
 
-func validateTailscaleBindAddrWith(addr string, localIPs []netip.Addr) (netip.AddrPort, error) {
+func validateGatewayBindAddrWith(addr string, localIPs []netip.Addr, allowLAN bool) (netip.AddrPort, error) {
 	ap, err := netip.ParseAddrPort(addr)
 	if err != nil {
-		return netip.AddrPort{}, fmt.Errorf("Specify the listen address as <Tailscale-IP>:<port>: %w", err)
+		return netip.AddrPort{}, fmt.Errorf("Specify the listen address as <IP>:<port>: %w", err)
 	}
 	ip := ap.Addr().Unmap()
 	if ap.Port() == 0 {
 		return netip.AddrPort{}, errors.New("Port 0 is not allowed")
 	}
-	if !IsTailscaleIP(ip) {
-		return netip.AddrPort{}, fmt.Errorf("Cannot bind to a non-Tailscale address: %s", ip)
+	if !gatewayIP(ip, allowLAN) {
+		return netip.AddrPort{}, fmt.Errorf("Cannot bind to %s: use Tailscale or explicitly enable LAN for private IPv4", ip)
 	}
 	if !slices.Contains(localIPs, ip) {
-		return netip.AddrPort{}, fmt.Errorf("No active interface on this device has the specified Tailscale IP: %s", ip)
+		return netip.AddrPort{}, fmt.Errorf("No active interface on this device has the specified IP: %s", ip)
 	}
 	return netip.AddrPortFrom(ip, ap.Port()), nil
 }

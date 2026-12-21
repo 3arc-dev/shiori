@@ -27,7 +27,7 @@ func TestValidateTailscaleBindAddr(t *testing.T) {
 		"[fd7a:115c:a1e0::]:4318",
 	}
 	for _, addr := range valid {
-		got, err := validateTailscaleBindAddrWith(addr, local)
+		got, err := validateGatewayBindAddrWith(addr, local, false)
 		if err != nil {
 			t.Fatalf("expected %s to succeed, got %v", addr, err)
 		}
@@ -48,8 +48,26 @@ func TestValidateTailscaleBindAddr(t *testing.T) {
 		"not-an-address",       // invalid
 	}
 	for _, addr := range invalid {
-		if _, err := validateTailscaleBindAddrWith(addr, local); err == nil {
+		if _, err := validateGatewayBindAddrWith(addr, local, false); err == nil {
 			t.Fatalf("expected %s to be rejected", addr)
+		}
+	}
+}
+
+func TestGatewayLANRequiresOptInAndAssignedPrivateIPv4(t *testing.T) {
+	for _, host := range []string{"10.0.0.0", "172.16.0.0", "192.168.0.0", "172.15.255.255", "172.32.0.0", "192.0.2.1", "169.254.0.0", "fc00::", "fe80::", "0.0.0.0", "127.0.0.1"} {
+		ip := netip.MustParseAddr(host)
+		addr := netip.AddrPortFrom(ip, 4318).String()
+		local := []netip.Addr{ip}
+		if _, err := validateGatewayBindAddrWith(addr, local, false); err == nil {
+			t.Errorf("accepted %s without opt-in", host)
+		}
+		if _, err := validateGatewayBindAddrWith(addr, nil, true); err == nil {
+			t.Errorf("accepted unassigned %s", host)
+		}
+		want := host == "10.0.0.0" || host == "172.16.0.0" || host == "192.168.0.0"
+		if _, err := validateGatewayBindAddrWith(addr, local, true); (err == nil) != want {
+			t.Errorf("LAN bind %s: %v", host, err)
 		}
 	}
 }
