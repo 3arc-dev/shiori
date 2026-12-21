@@ -377,7 +377,10 @@ func handleReadSessionMCP(arguments map[string]json.RawMessage, store *state.Sto
 	}
 	if approvals {
 		target.Turns = target.Turns[max(0, len(target.Turns)-turns):]
-		entries := ApprovalHistory(target)
+		entries, err := ReadApprovalHistory(store.Root(), target)
+		if err != nil {
+			return draftMCPContent("Could not load approval rules.", true), nil
+		}
 		var result strings.Builder
 		result.WriteString("Approval history (newest first):\n")
 		for i := len(entries) - 1; i >= 0; i-- {

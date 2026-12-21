@@ -52,34 +52,15 @@ func TestApprovalHistory(t *testing.T) {
 
 func TestApprovalHistoryGeneralizesArguments(t *testing.T) {
 	for _, tc := range []struct{ original, similar, outside string }{
-		{`shell git commit -m 'Fix it' -m 'It'\''s fixed'`, `shell git commit -m Update`, `shell git commit -m Update --amend -m 'New body'`},
-		{"shell git add internal/a.go internal/b.go", "shell git add internal/c.go", "shell git add internal/c.go other/d.go"},
-		{"shell git add a/a.go a/b.go b/a.go", "shell git add a/c.go b/d.go b/e.go", "shell git add a/a.go b/b.sh"},
-		{"shell git switch -c docs/old origin/main", "shell git switch -c docs/new-1 origin/main", "shell git switch -c fix/new origin/main"},
-		{"shell cp -n /private/tmp/shiori-desktop.6DfVac/a.md docs/b.md", "shell cp -n /private/tmp/shiori-desktop.a12345/c.md docs/d.md", "shell cp -n /private/tmp/other.a12345/c.md docs/d.md"},
+		{"shell rg -n 'func .*|Stop' src/a.go", "shell rg -n Start src/b.go", "shell rg -n --pre src/b.go"},
+		{"shell tail -c 12", "shell tail -c 90", "shell tail -f"},
 		{"shell head -28", "shell head -50", "shell head -c50"},
 		{"shell tail -22", "shell tail -10", "shell tail -f"},
 		{"shell git log --oneline -10", "shell git log --oneline -5", "shell git log --oneline --all"},
 		{"shell sed -n 64,99p docs/a.md", "shell sed -n 3,5p docs/b.md", "shell sed -n 3,5d docs/b.md"},
 		{"shell sed -n '1,2p;3,4p' a.go", "shell sed -n '8p;12,13p;19p' b.go", "shell sed -n '8p;1w out' b.go"},
-		{"shell rg -n 'func .*|Stop' src/a.go -A26", "shell rg -n Start src/b.go -A3", "shell rg -n --pre src/b.go -A3"},
-		{"shell rg -n 'one|two' src -g '!**/*test.go'", "shell rg -n 'a b' src -g '!**/*test.go'", "shell rg -n 'a' --pre 'x y' src -g '!**/*test.go'"},
-		{"shell curl https://example.org/a.txt -o a.txt", "shell curl https://example.org/a.txt -o b.txt", "shell curl https://example.org/b.txt -o b.txt"},
 		{"shell cat src/a.go", "shell cat src/b_2.go", "shell cat src/../b.go"},
-		{"shell cat 'a.txt'", "shell cat 'b.txt'", "shell cat '-x.txt'"},
-		{"shell cat '資料/会議 1.md'", "shell cat '資料/議事録 2.md'", "shell cat '資料/会議' '2.md'"},
-		{"shell cat 'report 1.tar.gz'", "shell cat 'report 2.tar.gz'", "shell cat 'report 2.gz'"},
-		{"shell cat '資料/集計.csv'", "shell cat '資料/レポート.csv'", "shell cat '資料/../秘密.csv'"},
 		{"shell cat src/a.txt", "shell cat src/b.txt", "shell cat src/a b.txt"},
-		{`tool Read {"file_path":"/資料/概要 1.md"}`, `tool Read {"file_path":"/資料/概要 2.md"}`, `tool Read {"file_path":"/資料/.hidden.md"}`},
-		{`mcp files read {"path":"my folder/my report.md"}`, `mcp files read {"path":"my folder/報告.md"}`, `mcp files read {"path":"other folder/報告.md"}`},
-		{"shell gh pr view 145", "shell gh pr view 987", "shell gh pr view 4; pwd"},
-		{"shell ./test.sh foo.txt", "shell ./test.sh baz.txt", "shell ./other.sh baz.txt"},
-		{`mcp shiori read_session {"session":"#152"}`, `mcp shiori read_session {"session":"#93"}`, `mcp shiori read_session {"session":"#93","approvals":true}`},
-		{`mcp shiori read_session {"session":"#:7a"}`, `mcp shiori read_session {"session":"#:ab"}`, `mcp shiori read_session {"session":"#:ab","approvals":true}`},
-		{`tool Read {"file_path":"/tmp/a.go"}`, `tool Read {"file_path":"/tmp/b.go"}`, `tool Read {"file_path":"/tmp/b.sh"}`},
-		{`tool Read {"file_path":"/path"}`, `tool Read {"file_path":"/other"}`, `tool Read {"file_path":"/etc/other"}`},
-		{`tool Fetch {"id":123,"limit":10}`, `tool Fetch {"id":2,"limit":10}`, `tool Fetch {"id":2,"limit":12}`},
 	} {
 		t.Run(tc.original, func(t *testing.T) {
 			thread := domain.Thread{Turns: []domain.Turn{{Events: []domain.Event{
@@ -98,8 +79,6 @@ func TestApprovalHistoryGeneralizesArguments(t *testing.T) {
 
 func TestApprovalSuggestionDeduplication(t *testing.T) {
 	for _, commands := range [][]string{
-		{"git commit -m Update", `git commit -m 'Fix it' -m 'It'\''s fixed'`},
-		{"git add src/a.go", "git add src/a.go src/b.go"},
 		{"head -28", "head -50"},
 		{"rg -n 'a|b' src", "rg -n word src"},
 	} {
@@ -157,5 +136,20 @@ func TestApprovalHistoryReviewDetails(t *testing.T) {
 	}
 	if h[1].Source != "secret" || h[1].Summary != "" || h[1].Model != "" || h[1].LatencyMS != nil || len(h[1].RuleLines) > 0 || len(h[1].Operations) > 0 || len(h[1].Suggestions) > 0 {
 		t.Fatal("secret metadata exposed")
+	}
+}
+
+func TestHistorySuggestsOnlyUncoveredReads(t *testing.T) {
+	for _, cmd := range []string{"rm -rf .render", "kill -TERM 42", "ifconfig", "ps -axo pid,command", "cat ../secret.go", "cat /tmp/tmp.go", "cat config.toml", "cat .env", "git merge main", "git diff --output=file", "git add a.go", "git commit -m msg", "git switch main", "git fetch origin main", "git worktree remove /tmp/example", "open shiori://session/id", "rg --pre cmd", "rg query ../dir", "rg query", "rg query src --pre cmd", "sed -n 1w a.go", "cat tmp/12345678-1234-1234-1234-123456789012/a.go", "./test.sh", "git status 2>&1"} {
+		if got := approvalSuggestion("shell " + cmd); got != "" {
+			t.Errorf("%s: %s", cmd, got)
+		}
+	}
+	thread := domain.Thread{Turns: []domain.Turn{{Events: []domain.Event{historyPermission("a", "manual", "allowed", "shell git status -sb | head -10")}}}}
+	root := t.TempDir()
+	writeApprovalRules(t, root, `{"autoApprove":{"patterns":["shell git status.*"]}}`)
+	entries, err := ReadApprovalHistory(root, thread)
+	if err != nil || len(entries) != 1 || !slices.Equal(entries[0].Suggestions, []string{"shell head -[0-9]+"}) || len(entries[0].Operations) != 2 {
+		t.Fatalf("%+v %v", entries, err)
 	}
 }

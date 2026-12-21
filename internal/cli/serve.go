@@ -1243,7 +1243,8 @@ func (c *commandLine) uiMethods(ui *app.UI, warn func(error)) socketapi.Methods 
 		if err != nil {
 			return nil, err
 		}
-		return map[string]any{"entries": app.ApprovalHistory(thread)}, nil
+		entries, err := app.ReadApprovalHistory(c.store.Root(), thread)
+		return map[string]any{"entries": entries}, err
 	})
 	methods["autoApproval.organize"] = handle(func(ctx context.Context, p struct {
 		Provider  string   `json:"provider"`

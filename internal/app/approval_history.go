@@ -3,14 +3,12 @@ package app
 import (
 	"encoding/json"
 	"fmt"
-	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/3arc-dev/shiori/internal/domain"
-	"mvdan.cc/sh/v3/syntax"
 )
 
 type ApprovalHistoryEntry struct {
@@ -41,6 +39,18 @@ func approvalHistoryList[T string | int](value any) []T {
 }
 
 func ApprovalHistory(thread domain.Thread) []ApprovalHistoryEntry {
+	return approvalHistory(thread, approvalRules{})
+}
+
+func ReadApprovalHistory(root string, thread domain.Thread) ([]ApprovalHistoryEntry, error) {
+	rules, err := loadApprovalRules(root)
+	if err != nil {
+		return nil, err
+	}
+	return approvalHistory(thread, rules), nil
+}
+
+func approvalHistory(thread domain.Thread, rules approvalRules) []ApprovalHistoryEntry {
 	entries := []ApprovalHistoryEntry{}
 	for _, turn := range thread.Turns {
 		for _, event := range turn.Events {
@@ -73,7 +83,13 @@ func ApprovalHistory(thread domain.Thread) []ApprovalHistoryEntry {
 			}
 			if entry.Source == "manual" && entry.Outcome == "allowed" {
 				for _, operation := range entry.Operations {
+					if _, covered := rules.match([]string{operation}); covered {
+						continue
+					}
 					pattern := approvalSuggestion(operation)
+					if pattern == "" {
+						continue
+					}
 					if !slices.Contains(entry.Suggestions, pattern) {
 						entry.Suggestions = append(entry.Suggestions, pattern)
 					}
@@ -99,7 +115,7 @@ func (e *ApprovalHistoryEntry) normalizeAndCheckSecret() bool {
 		}
 		parsed := parseApprovalShell(command)
 		values = parsed.scanValues(values)
-		valid = valid && parsed.valid
+		valid = valid && parsed.valid && !parsed.stderrMerged
 		ops = append(ops, parsed.operations()...)
 	}
 	if !valid {
@@ -131,161 +147,65 @@ func MatchApprovalEntries(entries []ApprovalHistoryEntry, patterns []string) (ma
 	return matchedIDs, deniedIDs, nil
 }
 
-const quotedFilenameStem = `[\p{L}\p{N}_][\p{L}\p{M}\p{N}_ -]*`
-
-var (
-	approvalShellPath = regexp.MustCompile(`^[\p{L}\p{N}_./][\p{L}\p{M}\p{N}_./ -]*$`)
-	approvalFilename  = regexp.MustCompile(`^(` + quotedFilenameStem + `)(\.[\p{L}\p{M}\p{N}_]+)*$`)
-	approvalNumber    = regexp.MustCompile(`^[0-9]+$`)
-	approvalUUID      = regexp.MustCompile(`(?i)^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$`)
-	approvalSessionID = regexp.MustCompile(`(?i)^[a-f0-9]+$`)
-	approvalJSONField = regexp.MustCompile(`"([a-zA-Z_]+)":("[^"\\]*"|[0-9]+\b)`)
-)
-
-// Preserve directories, suffixes, and argument boundaries. Never widen the
-// command, server, tool, options, or arbitrary free-form JSON strings.
-func approvalArgumentPattern(arg, key string, quoted bool) string {
-	switch key {
-	case "", "session", "id", "threadid", "thread_id", "requestid", "request_id":
-		prefix := ""
-		if key == "session" && strings.HasPrefix(arg, "#:") {
-			prefix = "#:"
-		} else if strings.HasPrefix(arg, "#") {
-			prefix = "#"
-		}
-		value := strings.TrimPrefix(arg, prefix)
-		switch {
-		case approvalNumber.MatchString(value):
-			return prefix + `[0-9]+`
-		case approvalUUID.MatchString(arg):
-			return `[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12}`
-		case key == "session" && approvalSessionID.MatchString(value):
-			return prefix + `[a-fA-F0-9]+`
-		case key != "":
-			return regexp.QuoteMeta(arg)
-		}
-	case "file", "filename", "path", "filepath", "file_path":
-	default:
-		return regexp.QuoteMeta(arg)
-	}
-	if key == "" && !approvalShellPath.MatchString(arg) {
-		return regexp.QuoteMeta(arg)
-	}
-	start := strings.LastIndexByte(arg, '/') + 1
-	name := arg[start:]
-	isFile := key != "" || strings.Contains(name, ".") || strings.HasPrefix(arg, "/") || strings.HasPrefix(arg, "./")
-	if match := approvalFilename.FindStringSubmatch(name); isFile && match != nil {
-		// Only quoted arguments can contain spaces without matching extra words.
-		stem := `[a-zA-Z0-9_][a-zA-Z0-9_-]*`
-		if quoted {
-			stem = quotedFilenameStem
-		}
-		return regexp.QuoteMeta(arg[:start]) + stem + regexp.QuoteMeta(name[len(match[1]):])
-	}
-	return regexp.QuoteMeta(arg)
-}
-
-// Match escaped apostrophes without crossing normalized argument boundaries.
-// Exclude leading dashes in search terms so they cannot become rg options.
+// Only recommend complete, known read forms. The input is normalized by
+// normalizeAndCheckSecret. Never fall back to quoting an unknown command.
 const (
 	approvalSearchTerm = `(?:[a-zA-Z0-9@_+.,:/%][a-zA-Z0-9@_+.,:/%=-]*|'(?:[^'-]|'\\'')(?:[^']|'\\'')*')`
-	approvalCommit     = `git commit(?: -m (?:[a-zA-Z0-9@_+.,:/%-][a-zA-Z0-9@_+.,:/%=-]*|'(?:[^']|'\\'')*'))+`
+	approvalStem       = `[a-zA-Z0-9_][a-zA-Z0-9_-]*`
+	approvalDirectory  = `(?:` + approvalStem + `/)*`
+	approvalSourceFile = approvalDirectory + approvalStem + `\.(?:go|swift|md|txt|ts|js|rb|py|rs|java|c|h|cpp|css|html)`
+	approvalRange      = `[0-9]+(?:,[0-9]+)?p`
 )
 
 var (
-	approvalMessageCommit = regexp.MustCompile(`^` + approvalCommit + `$`)
-	approvalCount         = regexp.MustCompile(`^(-[ABC]?)[0-9]+$`)
-	approvalPrint         = regexp.MustCompile(`^[0-9]+(,[0-9]+)?p(;[0-9]+(,[0-9]+)?p)*$`)
-	approvalBranch        = regexp.MustCompile(`^([a-zA-Z0-9_-]+/)+[a-zA-Z0-9_][a-zA-Z0-9_-]*$`)
-	approvalTempDir       = regexp.MustCompile(`^(/(?:private/)?tmp/shiori-desktop\.)[a-zA-Z0-9]{6}/$`)
+	approvalRead      = regexp.MustCompile(`^(?:(?:rtk )?git (?:status(?: -sb| --short| --porcelain)?|diff(?: --stat| --check)?|log(?: --oneline)?(?: -[0-9]+)?(?: --oneline)?)|pwd|(?:head|tail)(?: -[0-9]+| -c [0-9]+)?)$`)
+	approvalFileRead  = regexp.MustCompile(`^(cat|(?:head|tail)(?: -[0-9]+)?|sed -n (?:` + approvalRange + `|'` + approvalRange + `(?:;` + approvalRange + `)+')) (` + approvalSourceFile + `)$`)
+	approvalSearch    = regexp.MustCompile(`^(rg(?: -n)?) ` + approvalSearchTerm + `((?: (?:` + approvalDirectory + approvalStem + `|` + approvalSourceFile + `))+)$`)
+	approvalReadCount = regexp.MustCompile(` -([0-9]+)| -c ([0-9]+)`)
+	approvalStableID  = regexp.MustCompile(`(?i)[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}`)
 )
 
-// The history has already been normalized. Keep the executable spelling and
-// use word offsets so quoted whitespace never separates arguments.
-func approvalShellSuggestion(command string, call *syntax.CallExpr) string {
-	if approvalMessageCommit.MatchString(command) {
-		return "shell " + approvalCommit
-	}
-	args := make([]string, len(call.Args))
-	for i, word := range call.Args {
-		args[i] = command[word.Pos().Offset():word.End().Offset()]
-	}
-	// Interpreter arguments may name a script or contain executable code.
-	executable := args[0]
-	if len(args) > 3 && slices.Equal(args[:3], []string{"mise", "exec", "--"}) {
-		executable = args[3]
-	}
-	switch filepath.Base(executable) {
-	case "sh", "bash", "zsh", "ruby", "python", "python3", "node", "perl":
-		return "shell " + regexp.QuoteMeta(command)
-	}
-	var result strings.Builder
-	result.WriteString("shell " + regexp.QuoteMeta(args[0]))
-	for i := 1; i < len(args); i++ {
-		arg := args[i]
-		quoted := strings.HasPrefix(arg, "'") && strings.HasSuffix(arg, "'")
-		value := arg
-		if quoted {
-			value = arg[1 : len(arg)-1]
+func approvalReadPrefix(cmd string) string {
+	return approvalReadCount.ReplaceAllStringFunc(cmd, func(count string) string {
+		if strings.HasPrefix(count, " -c ") {
+			return " -c [0-9]+"
 		}
-		pattern := approvalArgumentPattern(value, "", quoted)
-		if quoted {
-			pattern = "'" + pattern + "'"
-		}
-		count := approvalCount.FindStringSubmatch(arg)
-		switch {
-		case args[0] == "rg" && (i == 1 || i == 2 && args[1] == "-n") && value != "" && !strings.HasPrefix(value, "-"):
-			pattern = approvalSearchTerm
-		case count != nil && (args[0] == "rg" && len(count[1]) == 2 ||
-			count[1] == "-" && (args[0] == "head" || args[0] == "tail" || args[0] == "git" && args[1] == "log")):
-			pattern = count[1] + `[0-9]+`
-		case args[0] == "sed" && i == 2 && args[1] == "-n" && approvalPrint.MatchString(value):
-			pattern = `[0-9]+(?:,[0-9]+)?p`
-			if quoted {
-				pattern = "'" + pattern + `(?:;` + pattern + `)+'`
-			}
-		case args[0] == "git" && i == 3 && args[1] == "switch" && args[2] == "-c" && approvalBranch.MatchString(arg):
-			pattern = regexp.QuoteMeta(arg[:strings.LastIndexByte(arg, '/')+1]) + `[a-zA-Z0-9_][a-zA-Z0-9_-]*`
-		case args[0] == "cp" && i == 2 && args[1] == "-n" && !quoted:
-			if dir := approvalTempDir.FindStringSubmatch(arg[:strings.LastIndexByte(arg, '/')+1]); dir != nil {
-				pattern = regexp.QuoteMeta(dir[1]) + `[a-zA-Z0-9]{6}/` + approvalArgumentPattern(arg[len(dir[0]):], "", false)
-			}
-		case args[0] == "git" && args[1] == "add" && i >= 2 && !quoted && strings.Contains(arg, ".") && pattern != regexp.QuoteMeta(arg):
-			for i+1 < len(args) && approvalArgumentPattern(args[i+1], "", false) == pattern {
-				i++
-			}
-			result.WriteString("(?: " + pattern + ")+")
-			continue
-		}
-		result.WriteString(" " + pattern)
+		return " -[0-9]+"
+	})
+}
+
+func approvalReadPath(path string) string {
+	stem, ext, file := strings.Cut(path, ".")
+	if !file {
+		return regexp.QuoteMeta(path)
 	}
-	return result.String()
+	return regexp.QuoteMeta(stem[:strings.LastIndexByte(stem, '/')+1]) + approvalStem + `\.` + ext
 }
 
 func approvalSuggestion(operation string) string {
-	if command, ok := strings.CutPrefix(operation, "shell "); ok {
-		if file := parseApprovalCommand(command); file != nil && len(file.Stmts) == 1 {
-			if call, ok := file.Stmts[0].Cmd.(*syntax.CallExpr); ok && len(call.Args) > 1 {
-				return approvalShellSuggestion(command, call)
+	cmd, ok := strings.CutPrefix(operation, "shell ")
+	if !ok || approvalStableID.MatchString(cmd) || sensitiveApproval.MatchString(cmd) {
+		return ""
+	}
+	if approvalRead.MatchString(cmd) {
+		return "shell " + approvalReadPrefix(cmd)
+	}
+	if m := approvalFileRead.FindStringSubmatch(cmd); m != nil {
+		prefix := approvalReadPrefix(m[1])
+		if strings.HasPrefix(prefix, "sed -n ") {
+			prefix = "sed -n " + approvalRange
+			if strings.Contains(m[1], ";") {
+				prefix = "sed -n '" + approvalRange + "(;" + approvalRange + ")+'"
 			}
 		}
+		return "shell " + prefix + " " + approvalReadPath(m[2])
 	}
-	var result strings.Builder
-	last := 0
-	if strings.HasPrefix(operation, "mcp ") || strings.HasPrefix(operation, "tool ") {
-		for _, loc := range approvalJSONField.FindAllStringSubmatchIndex(operation, -1) {
-			start, end := loc[4], loc[5]
-			quoted := operation[start] == '"'
-			if quoted {
-				start++
-				end--
-			}
-			key := strings.ToLower(operation[loc[2]:loc[3]])
-			result.WriteString(regexp.QuoteMeta(operation[last:start]))
-			result.WriteString(approvalArgumentPattern(operation[start:end], key, quoted))
-			last = end
+	if m := approvalSearch.FindStringSubmatch(cmd); m != nil {
+		pattern := "shell " + m[1] + " " + approvalSearchTerm
+		for _, path := range strings.Fields(m[2]) {
+			pattern += " " + approvalReadPath(path)
 		}
+		return pattern
 	}
-	result.WriteString(regexp.QuoteMeta(operation[last:]))
-	return strings.NewReplacer("\n", `\n`, "\r", `\r`).Replace(result.String())
+	return ""
 }

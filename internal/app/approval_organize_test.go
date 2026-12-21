@@ -22,13 +22,13 @@ func TestOrganizeApprovals(t *testing.T) {
 	t.Setenv("TEST_RESPONSE", "[[2,1],[3,4]]")
 	settings := state.JudgeSettings{Enabled: true, Preset: "session", Provider: "codex", ConsentProvider: "codex", Model: "test", TimeoutSeconds: 5, MinConfidence: 0.95, Exclusions: []string{"private"}}
 	thread := domain.Thread{Turns: []domain.Turn{{Events: []domain.Event{
-		historyPermission("1", "manual", "allowed", "shell git add src/a.go"),
-		historyPermission("2", "manual", "allowed", "shell git add docs/a.md"),
+		historyPermission("1", "manual", "allowed", "shell head -20 src/a.go"),
+		historyPermission("2", "manual", "allowed", "shell head -30 docs/a.md"),
 		historyPermission("3", "manual", "allowed", "shell git diff --stat"),
 		historyPermission("4", "manual", "allowed", "shell git diff --check"),
-		historyPermission("5", "manual", "allowed", "shell git add private/b.go"),
-		historyPermission("6", "manual", "denied", "shell git add denied/b.go"),
-		historyPermission("7", "manual", "allowed", "shell git add sensitive/ghp_"+strings.Repeat("Ab71fEz4V3gL", 3)+".go"),
+		historyPermission("5", "manual", "allowed", "shell head -10 private/b.go"),
+		historyPermission("6", "manual", "denied", "shell head -10 denied/b.go"),
+		historyPermission("7", "manual", "allowed", "shell head -10 sensitive/ghp_"+strings.Repeat("Ab71fEz4V3gL", 3)+".go"),
 	}}}}
 	entries := ApprovalHistory(thread)
 	var patterns []string
@@ -64,7 +64,7 @@ func TestOrganizeApprovals(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for op, want := range map[string]bool{"git add docs/b.md src/c.go docs/d.md": true, "git add docs/a.go": false, "git add src/../a.go": false, "git add -A": false, "git diff --stat": true, "git diff --check --stat": false} {
+	for op, want := range map[string]bool{"head -10 docs/b.md": true, "head -20 docs/a.go": false, "head -20 src/../a.go": false, "git add -A": false, "git diff --stat": true, "git diff --check --stat": false} {
 		if _, ok := rules.match([]string{"shell " + op}); ok != want {
 			t.Fatal(op)
 		}
@@ -75,17 +75,7 @@ func TestOrganizeApprovals(t *testing.T) {
 			t.Fatal(response)
 		}
 	}
-	t.Setenv("TEST_RESPONSE", "[[1,2]]")
-	entries[5].Operations = []string{"shell git add docs/a.md src/a.go", "shell pwd"}
-	if _, err := OrganizeApprovals(t.Context(), settings, entries, patterns, []string{"shell pwd"}); err == nil {
-		t.Fatal("newly matched a denied chain")
-	}
-}
-
-func TestInterpreterSuggestionsKeepScriptPaths(t *testing.T) {
-	for _, op := range []string{"shell zsh /tmp/a.sh", "shell mise exec -- ruby macos/build.rb"} {
-		if got := approvalSuggestion(op); got != strings.ReplaceAll(op, ".", `\.`) {
-			t.Fatal(got)
-		}
+	if got := organizeCandidates([]ApprovalHistoryEntry{{Source: "manual", Outcome: "allowed", Operations: []string{"shell git add src/a.go"}}}, []string{"shell git add src/a.go"}, nil); len(got) > 0 {
+		t.Fatal(got)
 	}
 }
