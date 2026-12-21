@@ -37,6 +37,16 @@ Use synthetic events and a fake transport to compare the preview and outbound
 message byte for byte, including hostile tool instructions. Check the endpoint,
 authorization and exact body fields, the multibyte limit and incomplete output.
 
+## Completed response before and after adding Review
+
+These synthetic renderings use the same fictional response and static SwiftUI
+labels adapted from the app’s response actions. The layout on `main` has two
+actions. This change adds **Review** to the left of **Fork from here**.
+
+| Before (main) | After |
+| --- | --- |
+| ![Response with Fork from here and Copy Response](artifact-review/response-before.png) | ![Same response with Review added](artifact-review/response-after.png) |
+
 ## Japanese UI before and after localization
 
 These images show the SwiftUI views rendered in isolation with NSHostingView
