@@ -91,8 +91,21 @@ struct ConversationScrollMetrics: Equatable {
     }
 }
 
+private extension KeyPress {
+    var isEditorTab: Bool {
+        (key == .tab || key == "\u{19}") && (modifiers.isEmpty || modifiers == .shift)
+    }
+}
+
+private struct ConversationScrollProbe: NSViewRepresentable {
+    let owner: ScrollToBottomCoalescer
+    func makeNSView(context: Context) -> NSView { NSView() }
+    func updateNSView(_ view: NSView, context: Context) { owner.probe = view }
+}
+
 @MainActor
 private final class ScrollToBottomCoalescer {
+    weak var probe: NSView?
     private var pendingScroll: DispatchWorkItem?
     private(set) var restoring = false
     private(set) var lastMetrics: ConversationScrollMetrics?
@@ -216,6 +229,14 @@ struct ContentView: View {
     @State private var isRenameButtonHovered = false
     @State private var copiedHeaderShortId: String?
     @State private var sidebarVisibility: NavigationSplitViewVisibility = .automatic
+    private enum EditorFocus { case settings, messages }
+    private enum Setting { case provider, model, effort }
+    @FocusState private var editorFocus: EditorFocus?
+    @State private var selectedSetting: Setting = .provider
+    @State private var openModelTrigger = 0
+    @State private var rewindDeadline: ContinuousClock.Instant?
+    @State private var rewindTrigger = 0
+    @State private var waitingForG = false
     @FocusState private var isSearchFocused: Bool
     @FocusState private var isSidebarSessionListFocused: Bool
     @State private var lastSearchFocusTrigger = 0
@@ -1437,6 +1458,21 @@ struct ContentView: View {
                         }
                         Divider()
                         conversationView(thread)
+                            .focusable()
+                            .focusEffectDisabled()
+                            .focused($editorFocus, equals: .messages)
+                            .overlay {
+                                KeyboardFocusRing(focused: editorFocus == .messages, surface: palette?[0] ?? .textBackgroundColor)
+                            }
+                            .onChange(of: editorFocus) {
+                                waitingForG = false
+                                if editorFocus != .messages { rewindDeadline = nil }
+                            }
+                            .onChange(of: thread.id) { rewindDeadline = nil }
+                            .onKeyPress { press in
+                                guard editorFocus == .messages else { return .ignored }
+                                return handleMessageKey(press, thread: thread, compact: compactEditor)
+                            }
                             .frame(minHeight: 120)
                             .onChange(of: thread.rewindTurnId) {
                                 scrollCoalescer.saved[thread.id] = nil
@@ -1718,6 +1754,7 @@ struct ContentView: View {
                                   scrollCoalescer.lastMetrics?.position.id != thread.id else { return }
                             scrollCoalescer.schedule(proxy: proxy, targetID: bottomID)
                         }
+                        .background(ConversationScrollProbe(owner: scrollCoalescer))
                         .id(contentSpace)
                         .coordinateSpace(name: contentSpace)
                         .environment(\.messageThreadLinks, MessageThreadLinks(store.threads) { id in
@@ -2263,6 +2300,85 @@ struct ContentView: View {
         }
     }
 
+    private func availableSettings(_ thread: ThreadItem) -> [Setting] {
+        guard !thread.status.isActive, !store.isSending else { return [] }
+        let caps = providerUICapabilities(for: store.activeEditorProvider, selectedModelOrBase: store.draftModel,
+                                          catalog: store.modelCatalog)
+        var settings: [Setting] = [.provider]
+        if !caps.modelOptions.isEmpty { settings.append(.model) }
+        if !caps.availableEfforts.isEmpty { settings.append(.effort) }
+        return settings
+    }
+
+    private func focusSettings(backwards: Bool, thread: ThreadItem, compact: Bool) {
+        let settings = availableSettings(thread)
+        let index = settings.firstIndex(of: selectedSetting)
+        let next = editorFocus == .settings ? (index ?? 0) + (backwards ? -1 : 1)
+            : (backwards ? settings.count - 1 : 0)
+        if next < 0 {
+            store.focusPromptTrigger += 1
+        } else if next >= settings.count {
+            editorFocus = .messages
+        } else {
+            selectedSetting = settings[next]
+            if compact && (selectedSetting == .effort || !thread.turns.isEmpty || thread.rewindTurnId != nil) {
+                showsModelOptions = true
+            }
+            editorFocus = .settings
+        }
+    }
+
+    private func settingRing(_ setting: Setting) -> some View {
+        KeyboardFocusRing(focused: editorFocus == .settings && selectedSetting == setting, surface: .controlBackgroundColor)
+    }
+
+    private func handleMessageKey(_ press: KeyPress, thread: ThreadItem, compact: Bool) -> KeyPress.Result {
+        let deadline = rewindDeadline
+        rewindDeadline = nil
+        if press.key == .escape, press.modifiers.isEmpty, press.phase == .down,
+           let deadline, ContinuousClock.now <= deadline, thread.canRewind {
+            rewindTrigger += 1
+            store.focusPromptTrigger += 1
+            return .handled
+        }
+        let pending = waitingForG
+        waitingForG = false
+        if !thread.readOnly && !thread.isArchived {
+            if press.isEditorTab {
+                if press.modifiers == .shift {
+                    focusSettings(backwards: true, thread: thread, compact: compact)
+                } else {
+                    store.focusPromptTrigger += 1
+                }
+                return .handled
+            }
+            if press.key == "i" && press.modifiers.isEmpty {
+                store.focusPromptTrigger += 1
+                return .handled
+            }
+        }
+        guard let scroll = scrollCoalescer.probe?.enclosingScrollView else { return .ignored }
+        let clip = scroll.contentView
+        var point = clip.bounds.origin
+        switch (press.key.character.lowercased(), press.modifiers) {
+        case ("j", []): point.y += scroll.verticalLineScroll
+        case ("k", []): point.y -= scroll.verticalLineScroll
+        case ("d", .control): point.y += clip.bounds.height / 2
+        case ("u", .control): point.y -= clip.bounds.height / 2
+        case ("g", .shift): point.y = clip.documentRect.maxY - clip.bounds.height
+        case ("g", []):
+            guard pending else {
+                waitingForG = press.phase == .down
+                return .handled
+            }
+            point.y = 0
+        default: return .ignored
+        }
+        clip.scroll(to: clip.constrainBoundsRect(CGRect(origin: point, size: clip.bounds.size)).origin)
+        scroll.reflectScrolledClipView(clip)
+        return .handled
+    }
+
     private func editorView(_ thread: ThreadItem, compact: Bool) -> some View {
         let isInitialDraft = thread.turns.isEmpty && thread.rewindTurnId == nil
         let canEditCwd = isInitialDraft && thread.forkFrom == nil && !thread.status.isActive && !store.isSending
@@ -2317,6 +2433,7 @@ struct ContentView: View {
                     }
                 }
                 .id(store.providerPickerRevision)
+                .overlay { settingRing(.provider) }
                 .labelsHidden()
                 .frame(width: 124)
                 .disabled(!canEditOptions)
@@ -2332,6 +2449,7 @@ struct ContentView: View {
                     recentIds: store.recentModels(for: activeProvider),
                     isLoading: store.isLoadingModels,
                     disabled: !canEditOptions,
+                    openTrigger: openModelTrigger,
                     onClose: { didSelect in
                         if didSelect {
                             DispatchQueue.main.async {
@@ -2352,6 +2470,7 @@ struct ContentView: View {
                     store.scheduleDraftSave()
                 }
                 .frame(minWidth: 132, idealWidth: 220, maxWidth: 270)
+                .overlay { settingRing(.model) }
 
                 Button {
                     Task { await store.loadModels(refresh: true) }
@@ -2377,6 +2496,7 @@ struct ContentView: View {
                     .labelsHidden()
                     .help(UIString.reasoningEffortHelp.text(language))
                     .frame(maxWidth: 135)
+                    .overlay { settingRing(.effort) }
                     .disabled(!canEditOptions)
                     .onChange(of: store.draftEffort) { _, _ in
                         guard !store.isSyncingEditor, canEditOptions else { return }
@@ -2482,12 +2602,50 @@ struct ContentView: View {
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { editorControlsHeight = $0 }
             }
             .frame(maxHeight: editorControlsHeight)
+            .focusable()
+            .focusEffectDisabled()
+            .focused($editorFocus, equals: .settings)
+            .onKeyPress { press in
+                guard editorFocus == .settings else { return .ignored }
+                if press.isEditorTab {
+                    focusSettings(backwards: press.modifiers == .shift, thread: thread, compact: compact)
+                    return .handled
+                }
+                guard canEditOptions, press.modifiers.intersection([.command, .option, .control, .shift]).isEmpty else { return .ignored }
+                if selectedSetting == .model && [.return, .space, .downArrow].contains(press.key) {
+                    openModelTrigger += 1
+                    return .handled
+                }
+                guard press.key == .upArrow || press.key == .downArrow else { return .ignored }
+                let delta = press.key == .upArrow ? -1 : 1
+                if selectedSetting == .provider {
+                    let providers = ProviderKind.allCases.filter { !$0.isDisabled && store.sessionProviders.contains($0) }
+                    if let index = providers.firstIndex(of: store.draftProvider), providers.indices.contains(index + delta) {
+                        store.requestProviderChange(to: providers[index + delta])
+                    }
+                } else if selectedSetting == .effort {
+                    let levels = (caps.allowsUnspecifiedEffort ? [nil] : []) + caps.availableEfforts.map(Optional.some)
+                    if let index = levels.firstIndex(of: store.draftEffort), levels.indices.contains(index + delta) {
+                        store.draftEffort = levels[index + delta]
+                    }
+                } else { return .ignored }
+                return .handled
+            }
             .onChange(of: thread.id) { showsModelOptions = false }
             .id(thread.id)
 
             PromptComposer(
                 store: store, thread: thread, language: language, compact: compact,
-                activeProvider: activeProvider, lowQuota: lowQuota, permissionMode: permissionMode
+                activeProvider: activeProvider, lowQuota: lowQuota, permissionMode: permissionMode,
+                rewindTrigger: rewindTrigger,
+                onEscape: {
+                    rewindDeadline = thread.canRewind ? .now + .milliseconds(500) : nil
+                    editorFocus = .messages
+                },
+                onTab: { backwards in
+                    if backwards { editorFocus = .messages }
+                    else { focusSettings(backwards: false, thread: thread, compact: compact) }
+                }
             )
             .fixedSize(horizontal: false, vertical: true)
             .id(thread.rewindTurnId)
@@ -2527,6 +2685,9 @@ private struct PromptComposer: View {
     let activeProvider: ProviderKind
     let lowQuota: Double?
     let permissionMode: PermissionMode
+    let rewindTrigger: Int
+    let onEscape: () -> Void
+    let onTab: (Bool) -> Void
 
     @State private var showsAttachments = false
     @State private var promptFocused = false
@@ -2613,6 +2774,7 @@ private struct PromptComposer: View {
                         focusTrigger: store.focusPromptTrigger,
                         isEditable: canType,
                         onFocusChange: { promptFocused = $0 },
+                        onTab: onTab,
                         pendingCursorUTF16: pendingPromptCursorUTF16,
                         onConsumePendingCursor: { pendingPromptCursorUTF16 = nil },
                         onCursorChange: { promptCursorUTF16 = $0 },
@@ -2646,6 +2808,10 @@ private struct PromptComposer: View {
                         onSubmit: { sendPrompt(in: thread) }
                     )
                     .frame(minHeight: 48, idealHeight: compact ? 56 : 76, maxHeight: 88)
+                    .onChange(of: rewindTrigger) {
+                        rewindSelection = userPrompts.last?.id
+                        if thread.hasEarlierTurns { Task { await store.loadEarlierTurns() } }
+                    }
                     .overlay {
                         KeyboardFocusRing(focused: promptFocused, surface: palette?[0] ?? .textBackgroundColor)
                     }
@@ -2775,17 +2941,14 @@ private struct PromptComposer: View {
         thread.turns.filter { SubsessionResult.decode(prompt: $0.prompt, messageID: $0.id) == nil }
     }
 
-    private func handleRewindKey(_ key: UInt16, doubleEscape: Bool) -> Bool {
+    private func handleRewindKey(_ key: UInt16) -> Bool {
+        if key == 53 {
+            onEscape()
+            return true
+        }
         guard thread.canRewind else {
             rewindSelection = nil
             return false
-        }
-        if key == 53 {
-            if doubleEscape {
-                rewindSelection = userPrompts.last?.id
-                if thread.hasEarlierTurns { Task { await store.loadEarlierTurns() } }
-            }
-            return true
         }
         guard let selected = rewindSelection else { return false }
         switch key {
@@ -6139,6 +6302,7 @@ struct ModelPickerButton: View {
     let recentIds: [String]
     let isLoading: Bool
     let disabled: Bool
+    var openTrigger = 0
     var onClose: ((Bool) -> Void)? = nil
     let onSelect: (String) -> Void
 
@@ -6160,19 +6324,21 @@ struct ModelPickerButton: View {
         return isLoading ? UIString.contentLoadingModels.text(uiLanguage) : UIString.contentNoModels.text(uiLanguage)
     }
 
+    private func togglePicker() {
+        if !isPresented {
+            previousWindow = NSApp.keyWindow
+            previousResponder = NSApp.keyWindow?.firstResponder
+            didSelectInSession = false
+            searchQuery = ""
+            let ordered = orderModelOptions(options, recentIds: recentIds, query: "")
+            let flat = ordered.recent + ordered.others
+            highlightedId = flat.contains(where: { $0.id == selection }) ? selection : flat.first?.id
+        }
+        isPresented.toggle()
+    }
+
     var body: some View {
-        Button {
-            if !isPresented {
-                previousWindow = NSApp.keyWindow
-                previousResponder = NSApp.keyWindow?.firstResponder
-                didSelectInSession = false
-                searchQuery = ""
-                let ordered = orderModelOptions(options, recentIds: recentIds, query: "")
-                let flat = ordered.recent + ordered.others
-                highlightedId = flat.contains(where: { $0.id == selection }) ? selection : flat.first?.id
-            }
-            isPresented.toggle()
-        } label: {
+        Button(action: togglePicker) {
             HStack(spacing: 6) {
                 Text(selectedLabel)
                     .lineLimit(1)
@@ -6194,6 +6360,9 @@ struct ModelPickerButton: View {
         }
         .buttonStyle(.plain)
         .disabled(disabled || options.isEmpty)
+        .onChange(of: openTrigger) {
+            if !disabled && !options.isEmpty && !isPresented { togglePicker() }
+        }
         .accessibilityLabel(UIString.contentModel.text(uiLanguage))
         .accessibilityValue(selectedLabel)
         .help(selection.isEmpty ? UIString.contentChooseModel.text(uiLanguage) : String(format: UIString.contentModelLabel.text(uiLanguage), selectedLabel))
