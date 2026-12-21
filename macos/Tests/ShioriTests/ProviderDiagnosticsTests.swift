@@ -20,6 +20,18 @@ private actor DiagnosticsTransport: TestRPCTransport {
 }
 
 final class ProviderDiagnosticsTests: XCTestCase {
+    func testProviderPathSaveAndClear() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root.appendingPathComponent("local"), withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        XCTAssertEqual(try ProviderPaths.load(root: root.path), [:])
+        let paths = ["codex": "/opt/example/custom codex"]
+        try ProviderPaths.save(paths, root: root.path)
+        XCTAssertEqual(try ProviderPaths.load(root: root.path), paths)
+        try ProviderPaths.save([:], root: root.path)
+        XCTAssertEqual(try ProviderPaths.load(root: root.path), [:])
+    }
+
     func testDiagnosticsRPCDecodingAndDisplay() async throws {
         let transport = DiagnosticsTransport()
         let client = APIClient(transport: transport)

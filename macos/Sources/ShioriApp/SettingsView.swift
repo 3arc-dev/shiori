@@ -114,6 +114,9 @@ struct SettingsView: View {
     @State private var autoApproval = AutoApprovalForm()
     @State private var hiddenQuotaTools = Set<String>()
     @State private var hiddenProviders = Set<String>()
+    @State private var paths: [String: String] = [:]
+    @State private var savedPaths: [String: String] = [:]
+    @State private var pathSave = SettingsSaveState.idle
     @State private var providerDiagnostics: ProviderDiagnostics?
     @State private var providerDiagnosticsError: String?
     @State private var loadingProviderDiagnostics = false
@@ -334,10 +337,20 @@ struct SettingsView: View {
                     } else {
                         LabeledContent(name, value: diagnostic.version ?? "").textSelection(.enabled)
                     }
+                    TextField(name, text: Binding(
+                        get: { paths[diagnostic.provider] ?? "" },
+                        set: { paths[diagnostic.provider] = $0.isEmpty ? nil : $0 }
+                    ), prompt: Text(diagnostic.path ?? UIString.defaultValue.text(language)))
+                    .labelsHidden()
+                    .textFieldStyle(.roundedBorder)
                     if let error = diagnostic.displayError {
                         Text(error).foregroundStyle(.red)
                     }
                 }
+                SettingsSaveRow(language: language, state: $pathSave, changed: paths != savedPaths) {
+                    saveProviderPaths()
+                }
+                .disabled(loadingProviderDiagnostics || paths.values.contains { !$0.hasPrefix("/") })
             }
             if loadingProviderDiagnostics {
                 ProgressView(UIString.checkingCLIs.text(language))
@@ -356,11 +369,27 @@ struct SettingsView: View {
         }
     }
 
+    private func saveProviderPaths() {
+        do {
+            try ProviderPaths.save(paths, root: ServerProcess.stateRoot())
+            savedPaths = paths
+            pathSave = .saved
+            Task { await loadProviderDiagnostics() }
+        } catch {
+            pathSave = .failed
+            providerDiagnosticsError = error.localizedDescription
+        }
+    }
+
     private func loadProviderDiagnostics() async {
         guard !loadingProviderDiagnostics else { return }
         loadingProviderDiagnostics = true
         defer { loadingProviderDiagnostics = false }
         do {
+            if providerDiagnostics == nil {
+                savedPaths = try ProviderPaths.load(root: ServerProcess.stateRoot())
+                paths = savedPaths
+            }
             let diagnostics = try await store.loadProviderDiagnostics()
             guard !Task.isCancelled else { return }
             providerDiagnostics = diagnostics
