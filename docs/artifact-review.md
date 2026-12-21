@@ -36,3 +36,14 @@ guarantee the provider stopped. Retry only with fresh consent.
 Use synthetic events and a fake transport to compare the preview and outbound
 message byte for byte, including hostile tool instructions. Check the endpoint,
 authorization and exact body fields, the multibyte limit and incomplete output.
+
+## Japanese UI before and after localization
+
+These images show the SwiftUI views rendered in isolation with NSHostingView
+and a synthetic response. The UI language was set to Japanese in both versions.
+The outgoing prompt stays in English. No API key was entered or request sent.
+
+| View | Before | After |
+| --- | --- | --- |
+| Review button | ![Review in English](artifact-review/button-before.png) | ![Review in Japanese](artifact-review/button-after.png) |
+| Review sheet | ![English review form](artifact-review/sheet-before.png) | ![Japanese review form](artifact-review/sheet-after.png) |
