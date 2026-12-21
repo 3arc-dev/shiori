@@ -254,11 +254,12 @@ final class AppStore: ObservableObject {
         var delay: UInt64 = 1
         while !Task.isCancelled, active, epoch == observerEpoch, let client {
             do {
+                var hasSnapshot = false
                 for try await _ in try await client.changes() {
                     guard !Task.isCancelled, active, self.client === client, epoch == observerEpoch else { return }
-                    // Subscribe before reading. The first notice, changes and
-                    // heartbeats all invalidate the visible snapshot.
-                    if try await snapshot() { delay = 1 }
+                    // A new subscription must read the detail at least once, including after reconnect.
+                    hasSnapshot = try await snapshot(reuseIdleDetail: hasSnapshot)
+                    if hasSnapshot { delay = 1 }
                 }
                 guard !Task.isCancelled, self.client === client, epoch == observerEpoch else { return }
                 connection = .offline
@@ -280,10 +281,12 @@ final class AppStore: ObservableObject {
     }
 
     // A superseded request cannot confirm that the caller has fresh state.
-    @discardableResult private func snapshot() async throws -> Bool {
+    @discardableResult private func snapshot(reuseIdleDetail: Bool = false) async throws -> Bool {
         guard let client else { return false }
         snapshotSequence += 1
         let sequence = snapshotSequence
+        let previousInstance = status?.daemonInstanceId
+        let previousSummary = reuseIdleDetail ? threads.first { $0.id == selectedID } : nil
         do {
             let newStatus = try await client.fetchStatus()
             guard self.client === client else { return false }
@@ -298,6 +301,19 @@ final class AppStore: ObservableObject {
             throw error
         }
         if let id = selectedID {
+            guard matchesSharedSelection() else { return false }
+            if let previousInstance, !previousInstance.isEmpty, previousInstance == status?.daemonInstanceId,
+               let summary = previousSummary, summary.id == id, !summary.status.isActive,
+               summary == threads.first(where: { $0.id == id }),
+               let current = details?.thread, current.id == id, detailError == nil,
+               current.ref == summary.ref, current.parentHandoff == summary.parentHandoff,
+               (current.childHandoffs ?? []) == (summary.childHandoffs ?? []),
+               current.status == summary.status, current.updatedAt == summary.updatedAt,
+               current.draftGeneration == summary.draftGeneration,
+               current.effectiveQueuedCount == summary.effectiveQueuedCount,
+               current.finishedTurnCount == summary.finishedTurnCount {
+                return true
+            }
             let applied = try await loadDetail(id: id)
             return applied && snapshotSequence == sequence
         }
@@ -313,6 +329,12 @@ final class AppStore: ObservableObject {
         if let expectedRef {
             guard id == expectedRef.threadId, RelatedThreadLink.resolve(expectedRef, in: threads) != nil else { return }
         }
+        beginSelection(id)
+        selectedRef = expectedRef
+        if let id { await refreshSelection(id) }
+    }
+
+    private func beginSelection(_ id: String?) {
         if id == nil {
             history = []
         } else if let details, details.thread.id != id {
@@ -320,8 +342,6 @@ final class AppStore: ObservableObject {
                                            hasMore: hasMoreOlderTurns, cursor: olderTurnsCursor))
         }
         setSelection(id)
-        selectedRef = expectedRef
-        if let id { await refreshSelection(id) }
     }
 
     func openSessionLink(_ id: String) async {
@@ -331,8 +351,9 @@ final class AppStore: ObservableObject {
         }
         do {
             let detail = try await client.getMobileThread(id: id)
-            guard self.client === client else { return }
-            await select(detail.thread.id)
+            guard self.client === client, !Task.isCancelled else { return }
+            beginSelection(detail.thread.id)
+            applyDetail(detail)
         } catch {
             guard self.client === client else { return }
             if case APIError.rpc(let code, let reason) = error {
@@ -359,7 +380,7 @@ final class AppStore: ObservableObject {
         selectedRef = previous?.expectedRef
         selectedID = id; details = previous?.detail; detailError = nil
         resetOlderTurns()
-        if let previous {
+        if let previous, matchesSharedSelection(previous.detail.thread) {
             olderTurns = previous.olderTurns
             hasMoreOlderTurns = previous.hasMore
             olderTurnsCursor = previous.cursor
@@ -390,7 +411,7 @@ final class AppStore: ObservableObject {
         guard let client,
               let id = selectedID,
               let detail = details,
-              detail.thread.id == id,
+              detail.thread.id == id, matchesSharedSelection(detail.thread),
               !loadingOlderTurns,
               hasMoreOlderTurns,
               let cursor = olderTurnsCursor ?? olderTurns.first?.id ?? detail.turns.first?.id,
@@ -405,7 +426,8 @@ final class AppStore: ObservableObject {
         do {
             let page = try await client.getMobileThreadTurns(id: id, beforeTurnID: cursor, limit: limit)
             try Task.checkCancellation()
-            guard selectedID == id, self.client === client, olderTurnsSequence == sequence, page.threadId == id else { return }
+            guard selectedID == id, self.client === client, olderTurnsSequence == sequence, page.threadId == id,
+                  matchesSharedSelection(detail.thread) else { return }
             let existingIDs = Set(olderTurns.map(\.id)).union((details?.turns ?? []).map(\.id))
             var seen = Set<String>()
             let fresh = page.turns.filter { !existingIDs.contains($0.id) && seen.insert($0.id).inserted }
@@ -424,7 +446,20 @@ final class AppStore: ObservableObject {
         }
     }
 
+    // A shared link identifies both the owner and the session, but detail requests use only the ID.
+    private func matchesSharedSelection(_ thread: ThreadItem? = nil) -> Bool {
+        guard let selectedRef else { return true }
+        guard selectedRef.canOpen(in: threads), thread.map(selectedRef.matches) != false else {
+            details = nil
+            resetOlderTurns()
+            detailError = "\(UIString.unresolvedHandoff.text(language)): \(selectedRef.machineId) / \(selectedRef.threadId)"
+            return false
+        }
+        return true
+    }
+
     @discardableResult private func loadDetail(id: String) async throws -> Bool {
+        guard matchesSharedSelection() else { return false }
         guard let client else {
             detailError = japanese ? "設定でコンピュータとペアリングしてください。" : "Pair with your computer in Settings."
             return false
@@ -435,32 +470,12 @@ final class AppStore: ObservableObject {
             let value = try await client.getMobileThread(id: id)
             try Task.checkCancellation()
             guard selectedID == id, self.client === client, detailSequence == sequence else { return false }
-            if let selectedRef, value.thread.id != id || value.thread.ref != selectedRef {
-                details = nil
-                resetOlderTurns()
-                detailError = "Unresolved session: \(selectedRef.machineId) / \(selectedRef.threadId)"
-                return false
-            }
-            let previous = details?.turns ?? []
-            let latestIDs = Set(value.turns.map(\.id))
-            details = value
-            confirmError(value.thread)
-            detailError = nil
-            if olderTurnsThreadID == id && (loadingOlderTurns || !olderTurns.isEmpty),
-               previous.contains(where: { latestIDs.contains($0.id) }) {
-                var seen = latestIDs
-                olderTurns = (olderTurns + previous).filter { seen.insert($0.id).inserted }
-            } else {
-                if loadingOlderTurns { resetOlderTurns() }
-                olderTurns = []
-                olderTurnsThreadID = id
-                hasMoreOlderTurns = value.hasMoreTurns ?? false
-                olderTurnsCursor = value.nextCursor ?? value.turns.first?.id
-                olderTurnsError = nil
-            }
+            guard matchesSharedSelection(value.thread) else { return false }
+            applyDetail(value)
             return true
         } catch {
-            guard !Task.isCancelled, selectedID == id, self.client === client, detailSequence == sequence else { return false }
+            guard !Task.isCancelled, selectedID == id, self.client === client, detailSequence == sequence,
+                  matchesSharedSelection() else { return false }
             details = nil
             resetOlderTurns()
             if case APIError.rpc(let code, let message) = error {
@@ -469,6 +484,26 @@ final class AppStore: ObservableObject {
             }
             detailError = japanese ? "セッションの詳細を読み込めませんでした。" : "Could not load session details."
             throw error
+        }
+    }
+
+    private func applyDetail(_ value: MobileThreadDetails) {
+        let previous = details?.turns ?? []
+        let latestIDs = Set(value.turns.map(\.id))
+        details = value
+        confirmError(value.thread)
+        detailError = nil
+        if olderTurnsThreadID == value.thread.id && (loadingOlderTurns || !olderTurns.isEmpty),
+           previous.contains(where: { latestIDs.contains($0.id) }) {
+            var seen = latestIDs
+            olderTurns = (olderTurns + previous).filter { seen.insert($0.id).inserted }
+        } else {
+            if loadingOlderTurns { resetOlderTurns() }
+            olderTurns = []
+            olderTurnsThreadID = value.thread.id
+            hasMoreOlderTurns = value.hasMoreTurns ?? false
+            olderTurnsCursor = value.nextCursor ?? value.turns.first?.id
+            olderTurnsError = nil
         }
     }
 

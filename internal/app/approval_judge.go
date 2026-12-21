@@ -21,6 +21,19 @@ type approvalJudge struct {
 	store       *state.Store
 	credentials *judgeCredentialResolver
 	observe     func(GuardRequest) GuardObservation
+	now         func() time.Time
+}
+
+const (
+	prepareTimeoutReason = "The approval review timed out before starting."
+	prepareVerifyReason  = "The review could not start because approval settings could not be verified."
+)
+
+func (e *approvalJudge) nowTime() time.Time {
+	if e != nil && e.now != nil {
+		return e.now()
+	}
+	return time.Now()
 }
 
 type approvalJudgeConfig struct {
@@ -92,52 +105,74 @@ func (e *approvalJudge) current(r GuardRequest) (GuardRequest, approvalJudgeConf
 
 // prepare makes the initial routing decision synchronously. reserve is the
 // owner's durable and in-memory reservation; it must finish before launch.
-func (e *approvalJudge) prepare(ctx context.Context, request GuardRequest, publicID string, generation uint64, reserve func() error) (GuardDecision, *approvalJudgeJob) {
-	began := time.Now()
+// When routing falls back to GuardManual because preparation itself failed,
+// reason carries a fixed public explanation instead of letting later fallback
+// inspection guess the cause.
+func (e *approvalJudge) prepare(ctx context.Context, request GuardRequest, publicID string, generation uint64, reserve func() error) (GuardDecision, *approvalJudgeJob, string) {
+	began := e.nowTime()
 	request.AdditionalDirs = slices.Clone(request.AdditionalDirs)
-	if ctx == nil || ctx.Err() != nil || !domain.ValidID(publicID) || generation == 0 {
-		return GuardManual, nil
+	if ctx == nil || ctx.Err() != nil {
+		return GuardManual, nil, "The review was cancelled or timed out."
+	}
+	if !domain.ValidID(publicID) || generation == 0 {
+		return GuardManual, nil, ""
 	}
 	r, cfg, err := e.current(request)
 	if err != nil {
-		return GuardManual, nil
+		return GuardManual, nil, "Automatic approval settings could not be loaded or are invalid."
 	}
 	decision, push := assessApprovalGuard(r)
 	if decision == GuardManual {
-		return decision, nil
+		return decision, nil, ""
 	}
 	snap, err := e.store.ReserveJudgeSnapshot(nil)
 	if err != nil {
-		return GuardManual, nil
+		return GuardManual, nil, prepareVerifyReason
 	}
 	// Reread after the snapshot so it cannot bless stale registration or config.
 	r, cfg, err = e.current(request)
 	if err != nil {
-		return GuardManual, nil
+		return GuardManual, nil, "Automatic approval settings could not be loaded or are invalid."
 	}
-	if next, target := assessApprovalGuard(r); next != decision || !reflect.DeepEqual(target, push) || e.store.JudgeTransition(snap, func() error { return nil }) != nil {
-		return GuardManual, nil
+	next, target := assessApprovalGuard(r)
+	if next == GuardManual {
+		return GuardManual, nil, ""
+	}
+	if next != decision || !reflect.DeepEqual(target, push) {
+		return GuardManual, nil, "The approval settings changed."
+	}
+	if err := e.store.JudgeTransition(snap, func() error { return nil }); err != nil {
+		if errors.Is(err, state.ErrJudgeStateChanged) {
+			return GuardManual, nil, "The approval settings changed."
+		}
+		return GuardManual, nil, prepareVerifyReason
 	}
 	job := &approvalJudgeJob{engine: e, request: request, snapshot: snap, route: decision, push: push, publicID: publicID, generation: generation}
 	if decision == GuardStatic {
-		return decision, job
+		return decision, job, ""
 	}
 	effective, err := cfg.AutoApprove.Judge.Effective(r.ProjectID)
 	if err != nil {
-		return GuardManual, nil
+		return GuardManual, nil, ""
 	}
 	home, err := os.UserHomeDir()
 	if err != nil {
-		return GuardManual, nil
+		return GuardManual, nil, "The reviewer was unavailable."
 	}
 	in := judgeCredentialInput{Settings: cfg.AutoApprove.Judge, ProjectID: r.ProjectID, Binding: cfg.AutoApprove.Credential, BindingVerified: true, StateRoot: e.store.Root(), OpenCodeKey: cfg.OpenCode.APIKey, Home: home}
 	deadline := began.Add(time.Duration(effective.TimeoutSeconds) * time.Second)
 	job.credential, job.settings, job.config = in, effective, cfg
 	job.deadline = deadline
-	if !time.Now().Before(deadline) || reserve == nil || reserve() != nil {
-		return GuardManual, nil
+	if !e.nowTime().Before(deadline) {
+		return GuardManual, nil, prepareTimeoutReason
 	}
-	return GuardJudge, job
+	if reserve == nil {
+		return GuardManual, nil, "The reviewer was unavailable."
+	}
+	if reserve() != nil {
+		return GuardManual, nil, ""
+	}
+	return GuardJudge, job, ""
 }
 
 func (j *approvalJudgeJob) valid(ctx context.Context, want GuardDecision) bool {

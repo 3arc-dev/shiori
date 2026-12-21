@@ -1120,7 +1120,8 @@ var japaneseApprovals = map[string]string{
 
 	"The Codex approval request contains unsupported metadata.": "Codex の承認リクエストに未対応の項目または不正な値が含まれています。",
 
-	"The approval settings changed.": "承認設定が変更されました。",
+	"The approval review timed out before starting.": "自動判定を開始する前に時間切れになりました。",
+	"The approval settings changed.":                 "承認設定が変更されました。",
 
 	"The command directory is outside the session's approved worktrees.": "コマンドの作業ディレクトリが、このセッションで許可された worktree と一致しません。",
 
@@ -1139,6 +1140,8 @@ var japaneseApprovals = map[string]string{
 	"The operation changed or the approval expired before it could be sent.": "承認を送信する前に操作内容が変わったか、承認の期限が切れました。",
 
 	"The operation or review settings changed.": "操作内容または判定設定が変更されました。",
+
+	"The review could not start because approval settings could not be verified.": "承認設定を確認できなかったため、自動判定を開始できませんでした。",
 
 	"The review provider failed. Check sign-in, quota and model availability.": "判定に失敗しました。ログイン状態、利用枠、モデルの利用可否を確認してください。",
 

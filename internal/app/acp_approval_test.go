@@ -536,3 +536,95 @@ func TestACPApprovalMCPAutoApprovesMatchingRuleAndExplainsManualFallback(t *test
 		t.Fatal("file edit kind matched MCP rule")
 	}
 }
+
+func TestACPAndHookApprovalPrepareTimeoutReason(t *testing.T) {
+	owner := approvalOwnerFixture(t)
+	settings := state.JudgeSettings{
+		Enabled:         true,
+		Preset:          "session",
+		Provider:        "codex",
+		ConsentProvider: "codex",
+		Model:           "gpt-6-luna",
+		TimeoutSeconds:  30,
+		MinConfidence:   0.95,
+	}
+	auto, err := json.Marshal(map[string]any{"judge": settings})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := owner.engine.store.UpdateLocalConfig(func(m map[string]json.RawMessage) error {
+		m["autoApprove"] = auto
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	base := time.Date(2026, 12, 20, 16, 41, 38, 0, time.UTC)
+	var nowCalls int
+	owner.engine.now = func() time.Time {
+		nowCalls++
+		if nowCalls%2 == 1 {
+			return base
+		}
+		return base.Add(48 * time.Second)
+	}
+
+	reader, writer, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reader.Close()
+	defer writer.Close()
+	turn := &acpTurn{
+		host:        &acpHost{store: owner.engine.store, warn: func(error) {}},
+		job:         &uiRun{started: owner.started, done: make(chan struct{})},
+		acp:         &acpSession{process: &runner.ACPProcess{In: writer}},
+		owner:       owner,
+		buffer:      newEventBuffer(),
+		loopGuard:   newCommandLoopGuard(0),
+		ctx:         context.Background(),
+		permissions: map[string]permissionRequest{},
+	}
+	defer turn.job.stopNotifications()
+
+	m := acpMessage{
+		ID: json.RawMessage(`21`),
+		Params: map[string]any{
+			"toolCall": map[string]any{
+				"toolCallId": "rg-files-timeout",
+				"kind":       "execute",
+				"title":      "rg --files app/scripts app/docs app -d 2",
+				"rawInput":   map[string]any{"CommandLine": "rg --files app/scripts app/docs app -d 2"},
+			},
+			"options": []any{
+				map[string]any{"optionId": "allow", "kind": "allow_once", "name": "Allow"},
+				map[string]any{"optionId": "deny", "kind": "reject_once", "name": "Deny"},
+			},
+		},
+	}
+	if err := turn.permission(m, true); err != nil {
+		t.Fatal(err)
+	}
+	if len(turn.permissions) != 1 || len(turn.judging) != 0 {
+		t.Fatalf("expected manual fallback without judging: permissions=%d judging=%d", len(turn.permissions), len(turn.judging))
+	}
+	for _, pending := range turn.permissions {
+		if got := pending.event["approvalReason"]; got != prepareTimeoutReason {
+			t.Fatalf("acp approvalReason = %q, want %q", got, prepareTimeoutReason)
+		}
+	}
+
+	// Hook events run explainManual before owner.begin; prepare failure must still overwrite the generic fallback reason.
+	hookEv := hookEvent(owner, hookInput{
+		Event: "PermissionRequest",
+		Name:  "Bash",
+		Input: map[string]any{"command": "rg --files app/scripts app/docs app -d 2"},
+		Cwd:   owner.started.Run.Cwd,
+	})
+	waiting, err := owner.begin(context.Background(), "22222222-2222-4222-8222-222222222222", "hook-timeout", hookEv, true)
+	if err != nil || waiting {
+		t.Fatalf("hook begin: waiting=%t err=%v", waiting, err)
+	}
+	if got := hookEv["approvalReason"]; got != prepareTimeoutReason {
+		t.Fatalf("hook approvalReason = %q, want %q", got, prepareTimeoutReason)
+	}
+}

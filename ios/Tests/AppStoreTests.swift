@@ -150,12 +150,27 @@ private actor DelayedDetailTransport: TestRPCTransport {
 private actor InboxTransport: TestRPCTransport {
     private var hasChild = false
 
-    func addChild() { hasChild = true }
+    private var watcher: AsyncThrowingStream<ChangeNotice, Error>.Continuation?
+    private(set) var detailReads = 0
+    private var copies = 1
+
+    func changes() async throws -> AsyncThrowingStream<ChangeNotice, Error> {
+        let (stream, continuation) = AsyncThrowingStream<ChangeNotice, Error>.makeStream()
+        watcher = continuation
+        continuation.yield(ChangeNotice(daemonInstanceId: "daemon", generation: 1))
+        return stream
+    }
+
+    func notify() { watcher?.yield(ChangeNotice(daemonInstanceId: "daemon", generation: 2)) }
+    func addChild() { hasChild = true; notify() }
+    func setCopies(_ value: Int) { copies = value }
 
     let finishedTurnCount: Int?
+    let status: String
     private var archivedAt: String?
 
-    init(finishedTurnCount: Int?) {
+    init(finishedTurnCount: Int?, status: String = "error") {
+        self.status = status
         self.finishedTurnCount = finishedTurnCount
     }
 
@@ -163,7 +178,7 @@ private actor InboxTransport: TestRPCTransport {
     func call(method: String, params: Data) async throws -> Data {
         var detail: [String: Any] = [
             "id": "t", "title": "Thread", "provider": "codex", "updatedAt": "previous",
-            "status": "error", "turns": [], "hasMoreTurns": true,
+            "status": status, "turns": [], "hasMoreTurns": true,
         ]
         if hasChild {
             let parent = ["machineId": "mac", "threadId": "t"]
@@ -176,17 +191,18 @@ private actor InboxTransport: TestRPCTransport {
         let result: Any
         switch method {
         case "threads.getMobile":
+            detailReads += 1
             result = detail
         case "threads.archive":
             guard try JSONDecoder().decode([String: String].self, from: params) == ["id": "t"] else { throw URLError(.badURL) }
             archivedAt = "2026-12-10T00:00:00Z"
             result = ["id": "t"]
         case "threads.list":
-            result = [detail]
+            result = Array(repeating: detail, count: copies)
         case "projects.list":
             result = []
         case "app.status":
-            result = ["stateRoot": "", "machineId": "", "version": "", "sessions": 1, "ownSessions": 1, "otherSessions": 0, "archivedSessions": 1, "activeSessions": 0, "runningRecords": 0, "completionLogRows": 0, "webhookConfigured": false, "serveLockHeld": false]
+            result = ["daemonInstanceId": "daemon", "stateRoot": "", "machineId": "", "version": "", "sessions": 1, "ownSessions": 1, "otherSessions": 0, "archivedSessions": 1, "activeSessions": 0, "runningRecords": 0, "completionLogRows": 0, "webhookConfigured": false, "serveLockHeld": false]
         default:
             throw URLError(.unsupportedURL)
         }
@@ -697,21 +713,68 @@ private actor RevokedTransport: RPCTransport {
         }
     }
 
+    func testUnchangedIdleDetailIsReusedOnlyForObserverUpdates() async {
+        let transport = InboxTransport(finishedTurnCount: nil, status: "idle")
+        let store = AppStore(client: APIClient(transport: transport))
+        store.selectedID = "t"
+        let loaded = expectation(description: "first detail")
+        let first = store.$details.sink { if $0 != nil { loaded.fulfill() } }
+        defer { store.setActive(false) }
+        store.setActive(true)
+        await fulfillment(of: [loaded], timeout: 3)
+        first.cancel()
+
+        let observed = expectation(description: "next snapshot")
+        let update = store.$threads.dropFirst().sink { _ in observed.fulfill() }
+        await transport.notify()
+        await fulfillment(of: [observed], timeout: 3)
+        update.cancel()
+        let reads = await transport.detailReads
+        XCTAssertEqual(reads, 1)
+        XCTAssertEqual(store.details?.thread.id, "t")
+        _ = await store.refresh()
+        let afterRefresh = await transport.detailReads
+        XCTAssertEqual(afterRefresh, 2)
+    }
+
     func testWatchReloadsSharedChildrenWithoutTimestampChange() async {
         let transport = InboxTransport(finishedTurnCount: nil)
         let store = AppStore(client: APIClient(transport: transport))
-        await store.select("t")
-        let timestamp = store.details?.thread.updatedAt
-        XCTAssertNil(store.details?.thread.childHandoffs)
-        await transport.addChild()
+        store.selectedID = "t"
+        let loaded = expectation(description: "first detail")
         let arrived = expectation(description: "updated session detail")
         let subscription = store.$details.sink { detail in
-            if detail?.thread.childHandoffs?.first?.child.threadId == "c" { arrived.fulfill() }
+            guard let detail else { return }
+            if detail.thread.childHandoffs?.first?.child.threadId == "c" { arrived.fulfill() }
+            else { loaded.fulfill() }
         }
         defer { subscription.cancel(); store.setActive(false) }
         store.setActive(true)
+        await fulfillment(of: [loaded], timeout: 3)
+        let timestamp = store.details?.thread.updatedAt
+        await transport.addChild()
         await fulfillment(of: [arrived], timeout: 3)
         XCTAssertEqual(store.details?.thread.updatedAt, timestamp)
+    }
+
+    func testSharedSelectionRecoversWhenOwnerIsUniqueAgain() async {
+        let transport = InboxTransport(finishedTurnCount: nil)
+        let store = AppStore(client: APIClient(transport: transport))
+        await transport.addChild()
+        _ = await store.refresh()
+        let expected = ThreadRef(machineId: "mac", threadId: "t")
+        await store.select("t", expectedRef: expected)
+        XCTAssertEqual(store.details?.thread.ref, expected)
+        for copies in [0, 2] {
+            await transport.setCopies(copies)
+            _ = await store.refresh()
+            XCTAssertNil(store.details)
+            XCTAssertTrue(store.detailError?.contains("mac / t") == true)
+            await transport.setCopies(1)
+            _ = await store.refresh()
+            XCTAssertEqual(store.details?.thread.ref, expected)
+            XCTAssertNil(store.detailError)
+        }
     }
 
     func testSharedSelectionRejectsChangedOwner() async {
@@ -979,10 +1042,12 @@ private actor HistoryTransport: TestRPCTransport {
 }
 
 private actor LinkTransport: TestRPCTransport {
+    private(set) var reads = 0
     let error: String?
     init(error: String? = nil) { self.error = error }
     func close() async {}
     func call(method: String, params: Data) async throws -> Data {
+        reads += 1
         if let error {
             throw APIError.rpc(code: "invalid", message: error)
         }
@@ -1000,9 +1065,13 @@ private actor LinkTransport: TestRPCTransport {
     }
 
     func testResolutionAndErrors() async {
-        let store = AppStore(client: APIClient(transport: LinkTransport()))
+        let transport = LinkTransport()
+        let store = AppStore(client: APIClient(transport: transport))
         await store.openSessionLink("abc")
         XCTAssertEqual(store.selectedID, "abc123")
+        XCTAssertEqual(store.details?.thread.id, "abc123")
+        let reads = await transport.reads
+        XCTAssertEqual(reads, 1)
         for reason in ["session not found", "Multiple sessions match"] {
             let failed = AppStore(client: APIClient(transport: LinkTransport(error: reason)))
             await failed.openSessionLink("abc")

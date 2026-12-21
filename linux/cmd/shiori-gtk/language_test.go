@@ -99,6 +99,10 @@ func TestJapaneseApprovalsAndDiagnostics(t *testing.T) {
 	if approvalMessage("Allow for this turn") != "このターンのみ許可" || statusText("needs_permission") != "承認が必要" {
 		t.Fatal("missing permission messages")
 	}
+	if approvalMessage("The approval review timed out before starting.") != "自動判定を開始する前に時間切れになりました。" ||
+		approvalMessage("The review could not start because approval settings could not be verified.") != "承認設定を確認できなかったため、自動判定を開始できませんでした。" {
+		t.Fatal("missing approval preparation failures")
+	}
 	for raw, want := range map[string]string{
 		"History writes stopped for abc #2: History abc #2: conflict": "履歴 abc #2 の書き込みを停止しました。履歴 abc #2　履歴が競合しています。",
 		"Stopped writing history for this machine: abc #2":            "このマシンの履歴の書き込みを停止しました。 abc #2",

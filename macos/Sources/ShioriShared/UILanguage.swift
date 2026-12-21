@@ -236,6 +236,10 @@ public enum UILanguage: String, CaseIterable, Sendable {
             return "操作内容または判定設定が変更されました。"
         case "The review was cancelled or timed out.":
             return "判定がキャンセルされたか、時間切れになりました。"
+        case "The approval review timed out before starting.":
+            return "自動判定を開始する前に時間切れになりました。"
+        case "The review could not start because approval settings could not be verified.":
+            return "承認設定を確認できなかったため、自動判定を開始できませんでした。"
         case "The model review timed out.":
             return "モデルの判定が時間切れになりました。"
         case "The review was cancelled or the settings changed.":
