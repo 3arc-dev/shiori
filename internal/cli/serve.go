@@ -192,7 +192,7 @@ func (c *commandLine) serve(args []string, inherited, daemon bool) (serveErr err
 		if daemon {
 			c.addRemoteProjectMethods(methods)
 			methods["app.status"] = handle(func(ctx context.Context, _ struct{}) (any, error) {
-				report, err := c.collectStatus()
+				report, err := c.collectStatus(false)
 				report.DeviceScope = string(remote.CallerScope(ctx))
 				report.DaemonInstanceID = instance
 				report.Capabilities = []string{"daemon", "draft-generation", "stop-turn"}
@@ -610,7 +610,7 @@ func (c *commandLine) readMethods(ui *app.UI, warn func(error)) socketapi.Method
 			return report, nil
 		}),
 		"app.status": handle(func(ctx context.Context, _ struct{}) (any, error) {
-			report, err := c.collectStatus()
+			report, err := c.collectStatus(false)
 			report.DeviceScope = string(remote.CallerScope(ctx))
 			return report, err
 		}),

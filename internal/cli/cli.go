@@ -51,6 +51,7 @@ shiori show <ID> [--since TIME] [--last | --all | --json [--with-tool-logs]]
 shiori rename <ID> [--json] "new title"
 shiori answer <ID> <request-id> <option-id>
 shiori status [--json]
+shiori stop-stale ID TURN_ID [--confirm-worker-gone]
 shiori doctor [--json]
 shiori migrate --from <backup> --to <new-root> [--json]
 shiori serve [--exit-on-stdin-close]
@@ -124,6 +125,8 @@ func Run(ctx context.Context, args []string, in io.Reader, out, stderr io.Writer
 	case "agent-desk":
 		fmt.Fprintln(stderr, "agent-desk is deprecated. Use shiori")
 		return Run(ctx, args[1:], in, out, stderr)
+	case "stop-stale":
+		return c.stopStale(args[1:])
 	case "draft", "run", "projects", "show", "list", "watch", "wait", "handoff", "answer", "rename", "subsession":
 	default:
 		return fmt.Errorf("unknown subcommand: %s", args[0])

@@ -30,6 +30,7 @@ printf '%s\n' 'Summarize the build instructions.' | shiori run --project demo --
 | `list [--project NAME_OR_ID] [--cwd DIR] [--archived] [--waiting] [--since TIME] [--limit N] [--json]` | List sessions. Use `--waiting` for local sessions awaiting approval. Archived sessions require `--archived`. |
 | `show ID [--since TIME] [--last\|--all\|--json [--with-tool-logs]]` | Show the last reply, all replies, or the session JSON. Use `show ID --waiting --json` for pending approvals only. Passing a turn ID identifies its owning session. |
 | `rename ID [--json] "title"` | Rename a session. The title can be up to 80 characters. |
+| [`stop-stale ID TURN_ID [--confirm-worker-gone]`](#stuck-approvals) | End a local approval wait after its worker exits. |
 | `answer ID REQUEST_ID OPTION_ID` | Answer a pending Shiori approval. |
 | `handoff ID [options] "prompt"` | Continue in a new session with another provider. |
 | `subsession spawn --parent ID [options] "prompt"` | Run a child under an active local parent. |
@@ -166,6 +167,18 @@ Omit the prompt or use `-` to read it from stdin. Codex, Pi, Claude, and Grok Bu
 - `--json` returns structured output. For a background run, read the session ID from the initial JSON and pass it to `wait`.
 - `--notify` or `--notify-webhook URL` opts into [approval and completion webhooks](configuration.md#completion-webhooks).
 - `--on-done COMMAND` runs a local shell hook on completion, failure, or cancellation. The hook receives `SHIORI_SESSION_ID`, `SHIORI_TURN_ID`, `SHIORI_STATUS`, `SHIORI_SESSION_STATUS`, `SHIORI_EXIT_CODE`, `SHIORI_PROVIDER`, `SHIORI_EVENT_FILE`, and `SHIORI_ERROR_KIND`.
+
+## Stuck approvals
+
+After a daemon update, run `shiori status` on the owning computer. It inspects local `waiting_permission` turns before recovery. JSON output includes `permissionWaits` with `sessionId`, `turnId`, `worker`, and `socket` for each wait. A live worker can have an unreachable approval socket (`worker=alive socket=unreachable`).
+
+If the socket is **reachable**, `stop-stale` refuses to stop the turn even when the run record is missing and you pass `--confirm-worker-gone`. If the socket is **unreachable** or **unknown**, use the worker status to decide what to do. Socket failure alone never ends a turn.
+
+- **gone** — Run `shiori stop-stale ID TURN_ID` with the IDs shown by status.
+- **unknown** — Check that the worker and provider child have both exited. Only then run `shiori stop-stale ID TURN_ID --confirm-worker-gone`.
+- **alive** or **conflict** — The command refuses to stop a live worker or override conflicting records. Check the current session and local process records.
+
+The command rechecks the waiting turn under the write lock, cancels pending permission events and records a stopped turn. It sends no approval or termination signal. You can then archive the session normally if its approval outcome is known. Missing run records or unresolved approvals retain the manual recovery block. Stopping the turn does not establish whether a tool ran.
 
 ## Output and approvals
 

@@ -2005,3 +2005,128 @@ func TestLegacyProjectDefaultsIgnoredOnLoadAndDraft(t *testing.T) {
 		}
 	}
 }
+
+func TestStopStalePermission(t *testing.T) {
+	for _, kind := range []string{"alive", "gone", "unknown", "missing-run-live-owner", "stale-child"} {
+		t.Run(kind, func(t *testing.T) {
+			f := newFixture(t)
+			store, err := state.Open(filepath.Join(f.root, "state"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			owner, err := runner.Identify(os.Getpid())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if kind == "gone" || kind == "stale-child" {
+				owner.StartedAt += "-old"
+			}
+			var id, turnID string
+			if err := store.Update(func(tx *state.Tx) error {
+				thread, gen, err := tx.SaveDraft(state.DraftInput{Cwd: f.root, Draft: domain.Draft{Provider: "codex", Prompt: "test"}}, time.Now())
+				if err != nil {
+					return err
+				}
+				id = thread.ID
+				started, err := tx.StartCLI(id, gen, owner, time.Now())
+				if err != nil {
+					return err
+				}
+				turnID = started.Run.TurnID
+				if kind == "missing-run-live-owner" || kind == "stale-child" {
+					child := owner
+					child.PGID = child.PID
+					child.StartedAt += "-child"
+					if err := tx.Attach(id, started.Run.ID, child); err != nil {
+						return err
+					}
+				}
+				permission := state.Event{ID: "perm", Value: domain.Event{
+					"type": "permission", "requestId": "req", "title": "Approval",
+					"options": []any{map[string]any{"optionId": "accept", "name": "Allow"}},
+				}}
+				return tx.SaveOutput(id, started.Run.ID, []state.Event{permission}, nil, nil, time.Now())
+			}); err != nil {
+				t.Fatal(err)
+			}
+			if kind == "unknown" || kind == "missing-run-live-owner" {
+				if err := os.Remove(filepath.Join(store.Root(), "local", "runs", id+".json")); err != nil {
+					t.Fatal(err)
+				}
+			}
+			want := kind
+			if kind == "missing-run-live-owner" {
+				want = "alive"
+			}
+			if kind == "stale-child" {
+				want = "unknown"
+			}
+			var report struct {
+				PermissionWaits []struct{ SessionID, TurnID, Worker, Socket string }
+			}
+			if err := json.Unmarshal(f.call("status", "--json"), &report); err != nil || len(report.PermissionWaits) != 1 {
+				t.Fatalf("status: %+v %v", report, err)
+			}
+			wait := report.PermissionWaits[0]
+			if wait.SessionID != id || wait.TurnID != turnID || wait.Worker != want || wait.Socket != "unreachable" {
+				t.Fatal(wait)
+			}
+			if out := string(f.call("status")); !strings.Contains(out, "worker="+want+" socket=unreachable") {
+				t.Fatal(out)
+			}
+			if kind == "unknown" {
+				stop, err := app.StartPermissionSocket(t.Context(), store.Root(), id, turnID, func(context.Context, string, string, string) error {
+					t.Error("probe submitted an answer")
+					return nil
+				})
+				if err != nil {
+					t.Fatal(err)
+				}
+				func() {
+					defer stop()
+					if out := string(f.call("status")); !strings.Contains(out, "worker=unknown socket=reachable") || strings.Contains(out, "stop-stale") {
+						t.Fatal(out)
+					}
+					if out, err := f.command("stop-stale", id, turnID, "--confirm-worker-gone").CombinedOutput(); err == nil || !bytes.Contains(out, []byte("socket is still reachable")) {
+						t.Fatalf("reachable socket: %s (%v)", out, err)
+					}
+				}()
+			}
+			if err := f.command("stop-stale", id, "old-turn", "--confirm-worker-gone").Run(); err == nil {
+				t.Fatal("accepted stale turn")
+			}
+			args := []string{"stop-stale", id, turnID}
+			if want != "gone" {
+				if err := f.command(args...).Run(); err == nil {
+					t.Fatal("stopped without proof")
+				}
+				args = append(args, "--confirm-worker-gone")
+			}
+			if want == "alive" {
+				if err := f.command(args...).Run(); err == nil {
+					t.Fatal("stopped live worker")
+				}
+				return
+			}
+			f.call(args...)
+			if err := store.Update(func(tx *state.Tx) error {
+				thread, err := tx.Get(id, nil)
+				if err != nil {
+					return err
+				}
+				if thread.Status != "stopped" || thread.Turns[0].Events[1]["decision"] != "cancelled" {
+					t.Fatalf("unexpected result: %+v", thread)
+				}
+				if kind != "unknown" {
+					return tx.SetArchive(id, true, time.Now())
+				}
+				if thread.CrashRecovery == nil || thread.CrashRecovery.Reason != state.CrashRecoveryApprovalOutcomeUnknown {
+					t.Fatal("lost unknown outcome")
+				}
+				return nil
+			}); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
