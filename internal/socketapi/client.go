@@ -139,3 +139,22 @@ func (c *Client) Watch(ctx context.Context, notify func(string, uint64)) error {
 	}
 	return Watch(ctx, c.rpc, notify)
 }
+
+// CheckConnection waits for a round trip on the verified stream before a
+// mutation. A worker left running across a protocol upgrade may accept the
+// Unix connection but close it as soon as it reads the HTTP/2 preface.
+func (c *Client) CheckConnection(ctx context.Context) error {
+	if err := c.waitReady(ctx); err != nil {
+		return err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodHead, "http://localhost/", nil)
+	if err != nil {
+		return err
+	}
+	// The root has no handler. Even a 404 confirms the HTTP/2 handshake.
+	resp, err := c.httpConn.RoundTrip(req)
+	if err != nil {
+		return err
+	}
+	return resp.Body.Close()
+}

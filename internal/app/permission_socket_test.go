@@ -2,7 +2,10 @@ package app
 
 import (
 	"context"
+	"encoding/binary"
 	"errors"
+	"io"
+	"net"
 	"os"
 	"path/filepath"
 	"strings"
@@ -270,5 +273,57 @@ func TestPermissionSocketRejectsUnsafePath(t *testing.T) {
 	}
 	if _, err := permissionSocketPath("/tmp/"+strings.Repeat("x", 120), "thread-1"); err == nil {
 		t.Fatal("long path accepted")
+	}
+}
+
+func TestPermissionSocketIncompatibleWorker(t *testing.T) {
+	root, err := os.MkdirTemp("/tmp", "shiori-old-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(root)
+	path, err := permissionSocketPath(root, "thread")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		t.Fatal(err)
+	}
+	listener, err := net.ListenUnix("unix", &net.UnixAddr{Name: path, Net: "unix"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	if err := os.Chmod(path, 0600); err != nil {
+		t.Fatal(err)
+	}
+	received := make(chan []byte, 1)
+	go func() {
+		conn, err := listener.AcceptUnix()
+		if err != nil {
+			received <- nil
+			return
+		}
+		defer conn.Close()
+		// A pre-Connect worker rejects the HTTP/2 preface as an oversized frame.
+		var header [4]byte
+		_, err = io.ReadFull(conn, header[:])
+		if err != nil || binary.BigEndian.Uint32(header[:]) <= socketapi.RequestLimit {
+			received <- nil
+			return
+		}
+		conn.CloseWrite()
+		data, _ := io.ReadAll(conn)
+		received <- append(header[:], data...)
+	}()
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+	defer cancel()
+	err = AnswerPermissionSocket(ctx, root, "thread", "turn", "request", "allow")
+	listener.Close() // Unblock AcceptUnix even if dialing failed.
+	if err == nil || !strings.Contains(err.Error(), "Approval not sent") {
+		t.Errorf("incompatible worker: %v", err)
+	}
+	if data := string(<-received); !strings.HasPrefix(data, "PRI ") || strings.Contains(data, "request") {
+		t.Fatalf("unexpected worker input: %q", data)
 	}
 }

@@ -210,6 +210,11 @@ func callRunSocket(ctx context.Context, path, method string, params any) error {
 		}
 		return fmt.Errorf("Could not confirm the result of the %s request. Check the session status before retrying: %w", label, err)
 	}
+	if method == "permission.answer" {
+		if err := client.CheckConnection(ctx); err != nil {
+			return fmt.Errorf("Approval not sent. Check that the running worker and daemon use compatible versions: %w", err)
+		}
+	}
 	err = client.Call(ctx, method, params, nil)
 	if err == nil {
 		return nil
