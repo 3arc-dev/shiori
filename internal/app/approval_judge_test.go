@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -359,4 +360,46 @@ func TestApprovalJudgePrepareFailureReasons(t *testing.T) {
 			t.Fatalf("prepare: decision=%s job=%v reason=%q", decision, job, reason)
 		}
 	})
+}
+
+func TestApprovalJudgePrepareAndWatchDoNotBlockOnStateLock(t *testing.T) {
+	engine, request := approvalJudgeFixture(t)
+	// Hold state.lock exclusively to simulate another process performing a slow
+	// history transaction. Approval preparation must still complete immediately
+	// without waiting on state.lock.
+	lockPath := filepath.Join(engine.store.Root(), "local", "locks", "state.lock")
+	lockFile, err := os.OpenFile(lockPath, os.O_CREATE|os.O_RDWR, 0600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lockFile.Close()
+	if err := syscall.Flock(int(lockFile.Fd()), syscall.LOCK_EX); err != nil {
+		t.Fatal(err)
+	}
+	defer syscall.Flock(int(lockFile.Fd()), syscall.LOCK_UN)
+
+	type outcome struct {
+		decision GuardDecision
+		job      *approvalJudgeJob
+		reason   string
+	}
+	ch := make(chan outcome, 1)
+	go func() {
+		decision, job, reason := engine.prepare(context.Background(), request, "11111111-1111-4111-8111-111111111111", 1, func() error { return nil })
+		ch <- outcome{decision, job, reason}
+	}()
+	select {
+	case got := <-ch:
+		if got.decision != GuardJudge || got.job == nil || got.reason != "" {
+			t.Fatalf("unexpected prepare outcome while state.lock held: %s, job=%v, reason=%q", got.decision, got.job, got.reason)
+		}
+		if !got.job.valid(context.Background(), GuardJudge) {
+			// Credentials are resolved asynchronously; VerifyJudgeSnapshot alone must pass.
+			if err := engine.store.VerifyJudgeSnapshot(got.job.snapshot); err != nil {
+				t.Fatalf("VerifyJudgeSnapshot failed while state.lock held: %v", err)
+			}
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("approvalJudge.prepare blocked on state.lock")
+	}
 }

@@ -117,16 +117,12 @@ func draftMCPResult(ctx context.Context, request draftMCPRequest, store *state.S
 	case "tools/list":
 		canCreateDraft := false
 		canSpawn := false
-		_ = store.Read(func(tx *state.Tx) error {
-			allowed, err := tx.ThreadCanCreateDraft(threadID)
-			if err == nil {
-				canCreateDraft = allowed
-			}
-			if launch != nil {
-				canSpawn, _ = tx.CanSpawnSubagent(threadID)
-			}
-			return nil
-		})
+		if allowed, err := store.LocalThreadCanCreateDraft(threadID); err == nil {
+			canCreateDraft = allowed
+		}
+		if launch != nil {
+			canSpawn, _ = store.CanSpawnSubagent(threadID)
+		}
 		tools := make([]any, 0, 3)
 		if canCreateDraft {
 			tools = append(tools, map[string]any{

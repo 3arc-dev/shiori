@@ -662,13 +662,7 @@ func (c *commandLine) readMethods(ui *app.UI, warn func(error)) socketapi.Method
 			return detail, err
 		}),
 		"projects.list": handle(func(_ context.Context, _ struct{}) (any, error) {
-			var projects []domain.Project
-			err := read(func(tx *state.Tx) error {
-				var err error
-				projects, err = tx.Projects()
-				return err
-			})
-			return projects, err
+			return c.store.Projects()
 		}),
 		"skills.list": handle(func(_ context.Context, p struct {
 			Provider       string   `json:"provider"`
@@ -1080,7 +1074,8 @@ func (c *commandLine) uiMethods(ui *app.UI, warn func(error)) socketapi.Methods 
 		if !domain.ValidID(p.ID) {
 			return nil, domain.Invalid("Invalid project ID")
 		}
-		return mutationResult{ID: p.ID}, c.store.Update(func(tx *state.Tx) error { _, err := tx.RemoveProject(p.ID); return err })
+		_, err := c.store.RemoveProject(p.ID)
+		return mutationResult{ID: p.ID}, err
 	})
 	methods["models.list"] = handle(func(ctx context.Context, p struct{ Refresh bool }) (any, error) {
 		return ui.Lookup.Models(ctx, p.Refresh)

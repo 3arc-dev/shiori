@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/3arc-dev/shiori/internal/domain"
@@ -17,15 +18,15 @@ type projectsFile struct {
 	Projects []domain.Project `json:"projects"`
 }
 
-func (tx *Tx) projectsPath() string {
-	return filepath.Join(tx.store.root, "local", "projects.json")
+func (s *Store) projectsPath() string {
+	return filepath.Join(s.root, "local", "projects.json")
 }
 
-func (tx *Tx) Projects() ([]domain.Project, error) {
+func (s *Store) readProjectsUnlocked() ([]domain.Project, error) {
 	var value projectsFile
 	// Allow unknown fields so existing projects.json files with legacy fields
 	// such as defaultProvider and defaultModel can still be read.
-	err := readJSON(tx.projectsPath(), &value, false)
+	err := readJSON(s.projectsPath(), &value, false)
 	if errors.Is(err, os.ErrNotExist) {
 		return []domain.Project{}, nil
 	}
@@ -40,6 +41,22 @@ func (tx *Tx) Projects() ([]domain.Project, error) {
 		seen[project.ID] = true
 	}
 	return value.Projects, nil
+}
+
+// Projects reads registered local projects under the shared config lock without
+// loading or touching the history cache.
+func (s *Store) Projects() ([]domain.Project, error) {
+	var projects []domain.Project
+	err := s.lockedConfig(syscall.LOCK_SH, func() error {
+		var err error
+		projects, err = s.readProjectsUnlocked()
+		return err
+	})
+	return projects, err
+}
+
+func (tx *Tx) Projects() ([]domain.Project, error) {
+	return tx.store.Projects()
 }
 
 func ResolveProject(projects []domain.Project, query string) (domain.Project, error) {
@@ -135,19 +152,19 @@ func (s *Store) SaveProject(query string, input domain.Project) (domain.Project,
 		}
 	}
 	var project domain.Project
-	err := s.Update(func(tx *Tx) error {
+	err := s.withConfigLock(func() error {
 		var err error
-		project, err = tx.saveProject(query, input, autoKey)
+		project, err = s.saveProjectUnlocked(query, input, autoKey)
 		return err
 	})
+	if err == nil {
+		s.notifyUpdate()
+	}
 	return project, err
 }
 
-func (tx *Tx) saveProject(query string, input domain.Project, autoKey string) (domain.Project, error) {
-	if err := tx.requireWrite(); err != nil {
-		return domain.Project{}, err
-	}
-	projects, err := tx.Projects()
+func (s *Store) saveProjectUnlocked(query string, input domain.Project, autoKey string) (domain.Project, error) {
+	projects, err := s.readProjectsUnlocked()
 	if err != nil {
 		return domain.Project{}, err
 	}
@@ -211,17 +228,29 @@ func (tx *Tx) saveProject(query string, input domain.Project, autoKey string) (d
 	} else {
 		projects[index] = project
 	}
-	if err := tx.store.advanceJudgeGeneration(); err != nil {
+	if err := s.advanceJudgeGeneration(); err != nil {
 		return domain.Project{}, err
 	}
-	return project, writeJSON(tx.projectsPath(), projectsFile{projects}, false)
+	return project, writeJSON(s.projectsPath(), projectsFile{projects}, false)
 }
 
-func (tx *Tx) RemoveProject(query string) (domain.Project, error) {
-	if err := tx.requireWrite(); err != nil {
-		return domain.Project{}, err
+// RemoveProject deletes a registered project under the config lock without
+// loading or mutating the history cache.
+func (s *Store) RemoveProject(query string) (domain.Project, error) {
+	var match domain.Project
+	err := s.withConfigLock(func() error {
+		var err error
+		match, err = s.removeProjectUnlocked(query)
+		return err
+	})
+	if err == nil {
+		s.notifyUpdate()
 	}
-	projects, err := tx.Projects()
+	return match, err
+}
+
+func (s *Store) removeProjectUnlocked(query string) (domain.Project, error) {
+	projects, err := s.readProjectsUnlocked()
 	if err != nil {
 		return domain.Project{}, err
 	}
@@ -235,10 +264,23 @@ func (tx *Tx) RemoveProject(query string) (domain.Project, error) {
 			filtered = append(filtered, project)
 		}
 	}
-	if err := tx.store.advanceJudgeGeneration(); err != nil {
+	if err := s.advanceJudgeGeneration(); err != nil {
 		return domain.Project{}, err
 	}
-	return match, writeJSON(tx.projectsPath(), projectsFile{filtered}, false)
+	return match, writeJSON(s.projectsPath(), projectsFile{filtered}, false)
+}
+
+func (tx *Tx) RemoveProject(query string) (domain.Project, error) {
+	if err := tx.requireWrite(); err != nil {
+		return domain.Project{}, err
+	}
+	var match domain.Project
+	err := tx.store.withConfigLock(func() error {
+		var err error
+		match, err = tx.store.removeProjectUnlocked(query)
+		return err
+	})
+	return match, err
 }
 
 // RepoKey reads one local Git origin. Only the normalized repository key is
