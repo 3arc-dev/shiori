@@ -4284,6 +4284,7 @@ struct TurnCardView: View {
                             .foregroundStyle(.tertiary)
                     }
                     Spacer(minLength: 0)
+                    if turn.status == "completed" { ReviewButton(response: fullResponseText) }
                     if turn.status == "completed", let onFork {
                         Button(action: onFork) {
                             Label(UIString.forkFromHere.text(uiLanguage), systemImage: "arrow.triangle.branch")

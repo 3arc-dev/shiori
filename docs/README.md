@@ -5,6 +5,7 @@ Start with the [macOS](../README.md#build-the-macos-app) or [Linux](../linux/REA
 ## Use Shiori
 
 - [Mac app and keyboard shortcuts](desktop.md)
+- [Artifact review with another model](artifact-review.md)
 - [Linux desktop app and keyboard shortcuts](../linux/README.md)
 - [CLI and automation reference](cli.md)
 - [Watch local session events](cli.md#watch-local-session-events)
@@ -32,7 +33,6 @@ These files record plans and migration notes. They are not the user guide. Where
 - [Multi-machine sessions design](multi-machine.md)
 - [Model-assisted approval design](auto-approval.md)
 - [Subsession design](subsession-design.md) and [verification](subsession-implementation-review.md)
-- [Artifact review with another model](artifact-review.md)
 - [Session list and conversation design refresh](design-refresh-design.md)
 - [Keyboard navigation](keyboard-navigation-design.md), [message visibility](message-visibility-design.md), and [file previews](file-preview-design.md)
 - [App benchmarks](app-benchmarks.md)

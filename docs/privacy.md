@@ -20,6 +20,8 @@ Approval requests and tool events can contain sensitive text supplied by the pro
 
 ## Network access
 
+On macOS, **Send for review** sends the [review prompt](artifact-review.md) and your API key directly to OpenAI. The app does not save the key or review result to session history.
+
 | Feature | Destination and data |
 | --- | --- |
 | Agent execution | The selected CLI may send prompts, attachments, or files it accesses to its provider. Shiori does not operate a relay for this traffic. |
