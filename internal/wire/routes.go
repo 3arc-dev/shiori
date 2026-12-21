@@ -43,6 +43,7 @@ type Route struct {
 // Routes maps application operations to generated procedure names. A listener
 // must also have an implementation registered to make an operation available.
 var Routes = map[string]Route{
+	"events.watch":                      {observation.ObservationServiceWatchEventsProcedure, ReadSocket, LocalOnly},
 	"app.status":                        {observation.ObservationServiceGetStatusProcedure, ReadSocket | UI | HTTPS, ReadOnly},
 	"providers.diagnostics":             {observation.ObservationServiceGetProviderDiagnosticsProcedure, ReadSocket | UI | HTTPS, ReadOnly},
 	"threads.list":                      {session.SessionServiceListThreadsProcedure, ReadSocket | UI | HTTPS, ReadOnly},

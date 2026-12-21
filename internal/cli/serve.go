@@ -223,7 +223,7 @@ func (c *commandLine) serve(args []string, inherited, daemon bool) (serveErr err
 				if daemon {
 					namedUI = ui
 				}
-				named := c.readMethods(namedUI, warn)
+				named := c.namedMethods(namedUI, warn)
 				addNotificationMethods(ctx, named, ui, notify)
 				if err := socketapi.ServeNamed(ctx, listener, named, wire.ReadSocket|wire.Notifications); err != nil {
 					warn(err)
@@ -291,7 +291,7 @@ func (c *commandLine) serve(args []string, inherited, daemon bool) (serveErr err
 	if _, err := fmt.Fprintf(c.out, "socket: %s\n", listener.Addr()); err != nil {
 		return err
 	}
-	return socketapi.ServeNamed(ctx, listener, c.readMethods(nil, warn), wire.ReadSocket)
+	return socketapi.ServeNamed(ctx, listener, c.namedMethods(nil, warn), wire.ReadSocket)
 }
 
 func (c *commandLine) httpsMethods(ui *app.UI, methods socketapi.Methods) socketapi.Methods {
@@ -541,6 +541,8 @@ func rpcError(err error) *socketapi.Error {
 	}
 	code := "internal"
 	switch {
+	case errors.Is(err, state.ErrCursorExpired):
+		code = "cursor_expired"
 	case errors.Is(err, state.ErrRemoteForbidden):
 		code = "forbidden"
 	case errors.Is(err, domain.ErrInvalid):
@@ -576,6 +578,15 @@ func handle[T any](op func(context.Context, T) (any, error)) socketapi.Handler {
 		result, err := op(ctx, params)
 		return result, rpcError(err)
 	}
+}
+
+func (c *commandLine) namedMethods(ui *app.UI, warn func(error)) socketapi.Methods {
+	methods := c.readMethods(ui, warn)
+	watcher := state.NewWatcher(c.store)
+	methods["events.watch"] = handle(func(ctx context.Context, q state.WatchQuery) (any, error) {
+		return watcher.Watch(ctx, q)
+	})
+	return methods
 }
 
 func (c *commandLine) readMethods(ui *app.UI, warn func(error)) socketapi.Methods {
@@ -675,20 +686,14 @@ func (c *commandLine) readMethods(ui *app.UI, warn func(error)) socketapi.Method
 			var detail threadDetails
 			var projects []domain.Project
 			var err error
-			resolvedID := p.ID
 			if ui != nil {
-				if err = read(func(tx *state.Tx) error {
-					var resolveErr error
-					resolvedID, resolveErr = tx.ResolveThreadID(p.ID)
-					return resolveErr
-				}); err != nil {
+				detail.Thread, detail.DraftGeneration, projects, err = ui.ReadThread(p.ID)
+				if err != nil {
 					return nil, err
 				}
-				detail.Thread, detail.DraftGeneration, projects, err = ui.ReadThread(resolvedID)
 			} else {
 				err = read(func(tx *state.Tx) error {
-					var resolveErr error
-					resolvedID, resolveErr = tx.ResolveThreadID(p.ID)
+					resolvedID, resolveErr := tx.ResolveThreadID(p.ID)
 					if resolveErr != nil {
 						return resolveErr
 					}

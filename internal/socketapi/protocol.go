@@ -64,7 +64,7 @@ func localCapacity(next connect.ServerFunc) connect.ServerFunc {
 		if slots, ok := ctx.Value(connectionKey{}).(*connectionState); ok {
 			pool := slots.reads
 			switch wire.ByPath(spec.Procedure).Name {
-			case "ui.waitChanges":
+			case "ui.waitChanges", "events.watch":
 				pool = slots.waits
 			case "threads.stop", "threads.answerPermission", "run.stop", "permission.answer":
 				pool = slots.controls

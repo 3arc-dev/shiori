@@ -97,6 +97,7 @@ message GetThreadResponse {
   repeated HandoffLink child_handoffs = 45;
   // Present when the response omits earlier turns. Excludes a running turn.
   optional int64 finished_turn_count = 46;
+  LocalPresence local_presence = 47;
 }
 
 message ListProjectsRequest {}
@@ -579,6 +580,7 @@ message EventPermissionOption {
   optional string name = 2;
   optional string kind = 3;
   optional bytes extra_json = 4;
+  LocalPresence local_presence = 5;
 }
 
 // The running tool summary contains only display fields from the input.
@@ -643,6 +645,7 @@ message Event {
   // MobileEvent deliberately has no extension payload.
   optional bytes extra_json = 47;
   ApprovalContext approval_context = 48;
+  LocalPresence local_presence = 49;
 }
 
 // Local display hints only. Never use these in matching or execution.
@@ -653,6 +656,7 @@ message ApprovalContext {
   repeated string script_steps = 4;
   optional string script_note = 5;
   optional bytes extra_json = 6;
+  LocalPresence local_presence = 7;
 }
 
 // Display fields only. Do not forward raw events or unprojected provider payloads.
@@ -805,4 +809,12 @@ message InspectHandoffProjectResponse {
   optional string project_digest = 3;
   optional string revision = 4;
   optional string worktree = 5;
+}
+
+// The local CLI preserves explicit nulls and empty lists in show --json.
+// These hints are only carried in local read responses, never in mutations.
+message LocalPresence {
+  repeated string null_fields = 1;
+  repeated string empty_lists = 2;
+  optional bool draft_effort_null = 3;
 }

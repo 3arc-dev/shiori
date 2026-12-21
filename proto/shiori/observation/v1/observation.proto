@@ -6,6 +6,8 @@ option go_package = "github.com/3arc-dev/shiori/internal/gen/shiori/observation/
 
 // HTTPS requires Read-only access and excludes local-only methods.
 service ObservationService {
+  // One bounded long poll on the named read socket only.
+  rpc WatchEvents(WatchEventsRequest) returns (WatchEventsResponse);
   rpc GetStatus(GetStatusRequest) returns (GetStatusResponse);
   rpc GetProviderDiagnostics(GetProviderDiagnosticsRequest) returns (GetProviderDiagnosticsResponse);
   // Local read and UI sockets only.
@@ -146,4 +148,28 @@ message GetJudgeStatusRequest {}
 message GetJudgeStatusResponse {
   optional bool enabled = 1;
   optional bool available = 2;
+}
+
+message WatchEventsRequest {
+  optional string since = 1;
+  // Duration in nanoseconds, including zero for a snapshot.
+  optional int64 timeout = 2;
+  repeated string types = 3;
+  optional string project = 4;
+  optional string session = 5;
+}
+
+message WatchEventsResponse {
+  optional string cursor = 1;
+  repeated WatchEvent events = 2;
+}
+
+message WatchEvent {
+  optional int64 seq = 1;
+  optional string type = 2;
+  optional string session_id = 3;
+  optional string project = 4;
+  optional string timestamp = 5;
+  optional string request_id = 6;
+  optional bool masked = 7;
 }

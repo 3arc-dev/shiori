@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"slices"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -1093,9 +1094,23 @@ func (u *UI) AnswerFrom(ctx context.Context, id, turnID, requestID, optionID, de
 	}
 }
 
-func (u *UI) ReadThread(id string) (domain.Thread, uint64, []domain.Project, error) {
+func (u *UI) ReadThread(ref string) (domain.Thread, uint64, []domain.Project, error) {
+	// Lock the candidate before entering the store, in the same order as saveOutput.
+	// Only ResolveThreadID can decide whether the reference is unique across all sessions.
+	candidate := domain.NormalizeThreadRef(ref)
 	u.mu.Lock()
-	job := u.active[id]
+	job := u.active[candidate]
+	if job == nil {
+		prefix := strings.ToLower(candidate)
+		for id, active := range u.active {
+			if strings.HasPrefix(strings.ToLower(id), prefix) {
+				candidate, job = id, active
+				if strings.EqualFold(id, prefix) {
+					break
+				}
+			}
+		}
+	}
 	u.mu.Unlock()
 	if job != nil {
 		job.mu.Lock()
@@ -1104,7 +1119,13 @@ func (u *UI) ReadThread(id string) (domain.Thread, uint64, []domain.Project, err
 	var t domain.Thread
 	var projects []domain.Project
 	err := u.store.Read(func(tx *state.Tx) error {
-		var err error
+		id, err := tx.ResolveThreadID(ref)
+		for _, diagnostic := range tx.Diagnostics {
+			u.warn(diagnostic)
+		}
+		if err != nil {
+			return err
+		}
 		projects, err = tx.Projects()
 		if err != nil {
 			return err
@@ -1113,7 +1134,7 @@ func (u *UI) ReadThread(id string) (domain.Thread, uint64, []domain.Project, err
 		if err != nil {
 			return err
 		}
-		if job != nil && t.Draft == nil {
+		if job != nil && id == candidate && t.Draft == nil {
 			t, err = tx.WithPending(t, job.started.Run.TurnID, job.pending)
 		}
 		return err

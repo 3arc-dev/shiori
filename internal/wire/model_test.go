@@ -20,6 +20,7 @@ func TestViewModelRoundTrip(t *testing.T) {
 		{"precise generation", `{"expectedDraftGeneration":18446744073709551615}`, &session.SaveDraftRequest{}},
 		{"explicitly empty attachments", `{"attachments":[]}`, &session.EnqueueRequest{}},
 		{"omitted attachments", `{}`, &session.EnqueueRequest{}},
+		{"local CLI detail", `{"effort":null,"archivedAt":null,"draft":{"effort":null,"attachments":[]},"turns":[{"events":[{"type":"text","text":"hello"},{"type":"permission","options":[],"decision":null,"approvalContext":{"steps":[]}},{"type":"tool","localPresence":1}],"attachments":[]}]}`, &session.GetThreadResponse{}},
 		{"raw provider data", `{"type":"tool","input":{"arbitrary":[false,null,9007199254740993]},"output":null,"options":[{"optionId":"allow","name":"Allow","extra":1}],"approvalOperations":[],"commandCandidates":[],"approvalRuleLines":[],"extra":1}`, &session.Event{}},
 		{"mobile file changes", `[{"path":"doc","kind":"add"},{"path":"src","kind":{"type":"delete"}}]`, &session.ProjectedInput{}},
 		{"empty effort list", `{"codex":[{"id":"a"},{"id":"b","efforts":[]}],"agy":[],"pi":[],"cursor":[],"claude":[],"errors":{}}`, ByName("models.list").Output.New().Interface()},

@@ -12,6 +12,10 @@ import SwiftProtobuf
 /// HTTPS requires Read-only access and excludes local-only methods.
 public protocol Shiori_Observation_V1_ObservationServiceClientInterface: Sendable {
 
+    /// One bounded long poll on the named read socket only.
+    @available(iOS 13, *)
+    func `watchEvents`(request: Shiori_Observation_V1_WatchEventsRequest, headers: Connect.Headers) async -> ResponseMessage<Shiori_Observation_V1_WatchEventsResponse>
+
     @available(iOS 13, *)
     func `getStatus`(request: Shiori_Observation_V1_GetStatusRequest, headers: Connect.Headers) async -> ResponseMessage<Shiori_Observation_V1_GetStatusResponse>
 
@@ -51,6 +55,11 @@ public final class Shiori_Observation_V1_ObservationServiceClient: Shiori_Observ
 
     public init(client: Connect.ProtocolClientInterface) {
         self.client = client
+    }
+
+    @available(iOS 13, *)
+    public func `watchEvents`(request: Shiori_Observation_V1_WatchEventsRequest, headers: Connect.Headers = [:]) async -> ResponseMessage<Shiori_Observation_V1_WatchEventsResponse> {
+        return await self.client.unary(path: "/shiori.observation.v1.ObservationService/WatchEvents", idempotencyLevel: .unknown, request: request, headers: headers)
     }
 
     @available(iOS 13, *)

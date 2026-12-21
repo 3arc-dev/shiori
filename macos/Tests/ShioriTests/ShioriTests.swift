@@ -690,8 +690,16 @@ final class ShioriTests: XCTestCase {
         let draft = try await client.createDraft(provider: .pi, cwd: root.path, prompt: "stream test")
         let update = try await watch.next()
         XCTAssertGreaterThan(try XCTUnwrap(update?.generation), try XCTUnwrap(first?.generation))
-        let detail = try await client.getThread(id: draft.id)
+        // The same HTTP/2 connection carries the watch and both detail replies.
+        // Session IDs in the payload must never be used for response routing.
+        let other = try await client.createDraft(provider: .pi, cwd: root.path, prompt: "second session")
+        async let left = client.getThread(id: draft.id)
+        async let right = client.getThread(id: other.id)
+        let (detail, second) = try await (left, right)
+        XCTAssertEqual(detail.id, draft.id)
         XCTAssertEqual(detail.draft?.prompt, "stream test")
+        XCTAssertEqual(second.id, other.id)
+        XCTAssertEqual(second.draft?.prompt, "second session")
         await client.close()
         server.stop()
 

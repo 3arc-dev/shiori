@@ -58,6 +58,7 @@ The table covers the UI, named socket and HTTPS registries in `internal/cli/serv
 
 | Application operation | ConnectRPC service / RPC | Listener; scope |
 | --- | --- | --- |
+| `events.watch` | ObservationService/WatchEvents | R only; L, unary long poll in the wait pool |
 | `app.status` | ObservationService/GetStatus | R, U, H; Read-only |
 | `providers.diagnostics` | ObservationService/GetProviderDiagnostics | R, U, H; Read-only |
 | `threads.list`, `threads.get` | SessionService/ListThreads, GetThread | R, U; L (ListThreads also H, Read-only) |

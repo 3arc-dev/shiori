@@ -38,7 +38,7 @@ func TestRPCInventoryByListener(t *testing.T) {
 			}
 		}
 	}
-	read := c.readMethods(nil, warn)
+	read := c.namedMethods(nil, warn)
 	check("read", wire.ReadSocket, read)
 	addNotificationMethods(t.Context(), read, nil, func() {})
 	check("read alongside UI", wire.ReadSocket|wire.Notifications, read)

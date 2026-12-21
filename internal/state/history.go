@@ -267,13 +267,13 @@ func (tx *Tx) applySeqFile(dir, machineID string, seq uint64, name string, own b
 	return tx.applyBatch(data, machineID, seq, own)
 }
 
-func (tx *Tx) applyBatch(data []byte, machineID string, seq uint64, own bool) (bool, string) {
+func decodeHistoryBatch(data []byte) (batch, string) {
 	var item batch
 	if !utf8.Valid(data) || decodeJSON(data, &item, true) != nil {
-		return false, "Invalid history JSON"
+		return item, "Invalid history JSON"
 	}
 	if item.Version != version {
-		return false, "Unsupported history version"
+		return item, "Unsupported history version"
 	}
 	// Only new cross-machine handoff batches use the exact writer encoding.
 	// DisallowUnknownFields alone accepts duplicate, case-folded and null fields.
@@ -281,10 +281,18 @@ func (tx *Tx) applyBatch(data []byte, machineID string, seq uint64, own bool) (b
 		if c.Kind == "handoff" {
 			canonical, err := json.Marshal(item)
 			if err != nil || !bytes.Equal(bytes.TrimSpace(data), canonical) {
-				return false, "Invalid handoff batch encoding"
+				return item, "Invalid handoff batch encoding"
 			}
 			break
 		}
+	}
+	return item, ""
+}
+
+func (tx *Tx) applyBatch(data []byte, machineID string, seq uint64, own bool) (bool, string) {
+	item, problem := decodeHistoryBatch(data)
+	if problem != "" {
+		return false, problem
 	}
 	if !own && domain.ValidID(item.ThreadID) && tx.history[item.ThreadID].thread.ID == "" {
 		if _, err := os.Lstat(tx.localFile(item.ThreadID)); !errors.Is(err, os.ErrNotExist) {
@@ -366,6 +374,13 @@ func (tx *Tx) apply(item batch) error {
 	next.thread.UpdatedAt = item.At
 	tx.history[item.ThreadID] = next
 	return nil
+}
+
+func validHandoffLink(item batch, link domain.HandoffLink) bool {
+	return len(item.Changes) == 2 && item.Changes[0].Kind == "create" &&
+		CanonicalOwner(link.HandoffID) && CanonicalOwner(link.Child.MachineID) && CanonicalOwner(link.Child.ThreadID) &&
+		link.Child.MachineID == item.MachineID && link.Child.ThreadID == item.ThreadID &&
+		validHandoffParent(link.Parent, item.MachineID) && !strings.EqualFold(link.Parent.ThreadID, item.ThreadID)
 }
 
 func validHandoffParent(parent domain.ThreadRef, owner string) bool {
@@ -528,10 +543,7 @@ func (h *historyThread) applyChange(item batch, c change) error {
 		h.repoKey = c.Thread.RepoKey
 	case "handoff":
 		link := domain.HandoffLink(c.Handoff)
-		if link.HandoffID == "" || len(item.Changes) != 2 || item.Changes[0].Kind != "create" ||
-			!CanonicalOwner(link.HandoffID) || !CanonicalOwner(link.Child.MachineID) || !CanonicalOwner(link.Child.ThreadID) ||
-			link.Child.MachineID != item.MachineID || link.Child.ThreadID != item.ThreadID ||
-			!validHandoffParent(link.Parent, item.MachineID) || strings.EqualFold(link.Parent.ThreadID, item.ThreadID) {
+		if !validHandoffLink(item, link) {
 			return errInvalidHistory
 		}
 		h.handoff = &link

@@ -472,6 +472,15 @@ public nonisolated struct Shiori_Session_V1_GetThreadResponse: @unchecked Sendab
   /// Clears the value of `finishedTurnCount`. Subsequent reads from it will return its default value.
   public mutating func clearFinishedTurnCount() {_uniqueStorage()._finishedTurnCount = nil}
 
+  public var localPresence: Shiori_Session_V1_LocalPresence {
+    get {_storage._localPresence ?? Shiori_Session_V1_LocalPresence()}
+    set {_uniqueStorage()._localPresence = newValue}
+  }
+  /// Returns true if `localPresence` has been explicitly set.
+  public var hasLocalPresence: Bool {_storage._localPresence != nil}
+  /// Clears the value of `localPresence`. Subsequent reads from it will return its default value.
+  public mutating func clearLocalPresence() {_uniqueStorage()._localPresence = nil}
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -3684,6 +3693,15 @@ public nonisolated struct Shiori_Session_V1_EventPermissionOption: Sendable {
   /// Clears the value of `extraJson`. Subsequent reads from it will return its default value.
   public mutating func clearExtraJson() {self._extraJson = nil}
 
+  public var localPresence: Shiori_Session_V1_LocalPresence {
+    get {_localPresence ?? Shiori_Session_V1_LocalPresence()}
+    set {_localPresence = newValue}
+  }
+  /// Returns true if `localPresence` has been explicitly set.
+  public var hasLocalPresence: Bool {self._localPresence != nil}
+  /// Clears the value of `localPresence`. Subsequent reads from it will return its default value.
+  public mutating func clearLocalPresence() {self._localPresence = nil}
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -3692,6 +3710,7 @@ public nonisolated struct Shiori_Session_V1_EventPermissionOption: Sendable {
   fileprivate var _name: String? = nil
   fileprivate var _kind: String? = nil
   fileprivate var _extraJson: Data? = nil
+  fileprivate var _localPresence: Shiori_Session_V1_LocalPresence? = nil
 }
 
 /// The running tool summary contains only display fields from the input.
@@ -4177,6 +4196,15 @@ public nonisolated struct Shiori_Session_V1_Event: @unchecked Sendable {
   /// Clears the value of `approvalContext`. Subsequent reads from it will return its default value.
   public mutating func clearApprovalContext() {_uniqueStorage()._approvalContext = nil}
 
+  public var localPresence: Shiori_Session_V1_LocalPresence {
+    get {_storage._localPresence ?? Shiori_Session_V1_LocalPresence()}
+    set {_uniqueStorage()._localPresence = newValue}
+  }
+  /// Returns true if `localPresence` has been explicitly set.
+  public var hasLocalPresence: Bool {_storage._localPresence != nil}
+  /// Clears the value of `localPresence`. Subsequent reads from it will return its default value.
+  public mutating func clearLocalPresence() {_uniqueStorage()._localPresence = nil}
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -4230,6 +4258,15 @@ public nonisolated struct Shiori_Session_V1_ApprovalContext: Sendable {
   /// Clears the value of `extraJson`. Subsequent reads from it will return its default value.
   public mutating func clearExtraJson() {self._extraJson = nil}
 
+  public var localPresence: Shiori_Session_V1_LocalPresence {
+    get {_localPresence ?? Shiori_Session_V1_LocalPresence()}
+    set {_localPresence = newValue}
+  }
+  /// Returns true if `localPresence` has been explicitly set.
+  public var hasLocalPresence: Bool {self._localPresence != nil}
+  /// Clears the value of `localPresence`. Subsequent reads from it will return its default value.
+  public mutating func clearLocalPresence() {self._localPresence = nil}
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -4238,6 +4275,7 @@ public nonisolated struct Shiori_Session_V1_ApprovalContext: Sendable {
   fileprivate var _script: String? = nil
   fileprivate var _scriptNote: String? = nil
   fileprivate var _extraJson: Data? = nil
+  fileprivate var _localPresence: Shiori_Session_V1_LocalPresence? = nil
 }
 
 /// Display fields only. Do not forward raw events or unprojected provider payloads.
@@ -5290,6 +5328,33 @@ public nonisolated struct Shiori_Session_V1_InspectHandoffProjectResponse: Senda
   fileprivate var _worktree: String? = nil
 }
 
+/// The local CLI preserves explicit nulls and empty lists in show --json.
+/// These hints are only carried in local read responses, never in mutations.
+public nonisolated struct Shiori_Session_V1_LocalPresence: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var nullFields: [String] = []
+
+  public var emptyLists: [String] = []
+
+  public var draftEffortNull: Bool {
+    get {_draftEffortNull ?? false}
+    set {_draftEffortNull = newValue}
+  }
+  /// Returns true if `draftEffortNull` has been explicitly set.
+  public var hasDraftEffortNull: Bool {self._draftEffortNull != nil}
+  /// Clears the value of `draftEffortNull`. Subsequent reads from it will return its default value.
+  public mutating func clearDraftEffortNull() {self._draftEffortNull = nil}
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+
+  fileprivate var _draftEffortNull: Bool? = nil
+}
+
 // MARK: - Code below here is support for the SwiftProtobuf runtime.
 
 fileprivate nonisolated let _protobuf_package = "shiori.session.v1"
@@ -5384,7 +5449,7 @@ nonisolated extension Shiori_Session_V1_GetThreadRequest: SwiftProtobuf.Message,
 
 nonisolated extension Shiori_Session_V1_GetThreadResponse: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".GetThreadResponse"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{3}short_id\0\u{1}title\0\u{1}provider\0\u{1}cwd\0\u{3}updated_at\0\u{1}status\0\u{3}owner_machine_id\0\u{3}read_only\0\u{3}archive_expired\0\u{3}archived_at\0\u{3}error_kind\0\u{1}error\0\u{3}error_reset_at\0\u{3}rewind_turn_id\0\u{3}fork_from\0\u{3}fork_turn_id\0\u{3}handoff_from\0\u{3}handoff_to\0\u{3}subagent_from\0\u{3}subagent_to\0\u{3}crash_recovery\0\u{3}execution_owner\0\u{3}can_stop\0\u{3}can_answer_permission\0\u{3}can_steer_queued\0\u{3}draft_generation\0\u{1}project\0\u{3}thinking_since\0\u{1}model\0\u{1}effort\0\u{1}fast\0\u{3}additional_dirs\0\u{3}created_at\0\u{3}permission_mode\0\u{3}runner_pid\0\u{3}runner_started_at\0\u{3}provider_session_id\0\u{3}available_commands\0\u{1}turns\0\u{1}draft\0\u{3}queued_messages\0\u{1}ref\0\u{3}parent_handoff\0\u{3}child_handoffs\0\u{3}finished_turn_count\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{3}short_id\0\u{1}title\0\u{1}provider\0\u{1}cwd\0\u{3}updated_at\0\u{1}status\0\u{3}owner_machine_id\0\u{3}read_only\0\u{3}archive_expired\0\u{3}archived_at\0\u{3}error_kind\0\u{1}error\0\u{3}error_reset_at\0\u{3}rewind_turn_id\0\u{3}fork_from\0\u{3}fork_turn_id\0\u{3}handoff_from\0\u{3}handoff_to\0\u{3}subagent_from\0\u{3}subagent_to\0\u{3}crash_recovery\0\u{3}execution_owner\0\u{3}can_stop\0\u{3}can_answer_permission\0\u{3}can_steer_queued\0\u{3}draft_generation\0\u{1}project\0\u{3}thinking_since\0\u{1}model\0\u{1}effort\0\u{1}fast\0\u{3}additional_dirs\0\u{3}created_at\0\u{3}permission_mode\0\u{3}runner_pid\0\u{3}runner_started_at\0\u{3}provider_session_id\0\u{3}available_commands\0\u{1}turns\0\u{1}draft\0\u{3}queued_messages\0\u{1}ref\0\u{3}parent_handoff\0\u{3}child_handoffs\0\u{3}finished_turn_count\0\u{3}local_presence\0")
 
   fileprivate class _StorageClass {
     var _id: String? = nil
@@ -5433,6 +5498,7 @@ nonisolated extension Shiori_Session_V1_GetThreadResponse: SwiftProtobuf.Message
     var _parentHandoff: Shiori_Session_V1_HandoffLink? = nil
     var _childHandoffs: [Shiori_Session_V1_HandoffLink] = []
     var _finishedTurnCount: Int64? = nil
+    var _localPresence: Shiori_Session_V1_LocalPresence? = nil
 
       // This property is used as the initial default value for new instances of the type.
       // The type itself is protecting the reference to its storage via CoW semantics.
@@ -5489,6 +5555,7 @@ nonisolated extension Shiori_Session_V1_GetThreadResponse: SwiftProtobuf.Message
       _parentHandoff = source._parentHandoff
       _childHandoffs = source._childHandoffs
       _finishedTurnCount = source._finishedTurnCount
+      _localPresence = source._localPresence
     }
   }
 
@@ -5553,6 +5620,7 @@ nonisolated extension Shiori_Session_V1_GetThreadResponse: SwiftProtobuf.Message
         case 44: try { try decoder.decodeSingularMessageField(value: &_storage._parentHandoff) }()
         case 45: try { try decoder.decodeRepeatedMessageField(value: &_storage._childHandoffs) }()
         case 46: try { try decoder.decodeSingularInt64Field(value: &_storage._finishedTurnCount) }()
+        case 47: try { try decoder.decodeSingularMessageField(value: &_storage._localPresence) }()
         default: break
         }
       }
@@ -5703,6 +5771,9 @@ nonisolated extension Shiori_Session_V1_GetThreadResponse: SwiftProtobuf.Message
       try { if let v = _storage._finishedTurnCount {
         try visitor.visitSingularInt64Field(value: v, fieldNumber: 46)
       } }()
+      try { if let v = _storage._localPresence {
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 47)
+      } }()
     }
     try unknownFields.traverse(visitor: &visitor)
   }
@@ -5758,6 +5829,7 @@ nonisolated extension Shiori_Session_V1_GetThreadResponse: SwiftProtobuf.Message
         if _storage._parentHandoff != rhs_storage._parentHandoff {return false}
         if _storage._childHandoffs != rhs_storage._childHandoffs {return false}
         if _storage._finishedTurnCount != rhs_storage._finishedTurnCount {return false}
+        if _storage._localPresence != rhs_storage._localPresence {return false}
         return true
       }
       if !storagesAreEqual {return false}
@@ -9190,7 +9262,7 @@ nonisolated extension Shiori_Session_V1_PermissionOption: SwiftProtobuf.Message,
 
 nonisolated extension Shiori_Session_V1_EventPermissionOption: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".EventPermissionOption"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}option_id\0\u{1}name\0\u{1}kind\0\u{3}extra_json\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}option_id\0\u{1}name\0\u{1}kind\0\u{3}extra_json\0\u{3}local_presence\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -9202,6 +9274,7 @@ nonisolated extension Shiori_Session_V1_EventPermissionOption: SwiftProtobuf.Mes
       case 2: try { try decoder.decodeSingularStringField(value: &self._name) }()
       case 3: try { try decoder.decodeSingularStringField(value: &self._kind) }()
       case 4: try { try decoder.decodeSingularBytesField(value: &self._extraJson) }()
+      case 5: try { try decoder.decodeSingularMessageField(value: &self._localPresence) }()
       default: break
       }
     }
@@ -9224,6 +9297,9 @@ nonisolated extension Shiori_Session_V1_EventPermissionOption: SwiftProtobuf.Mes
     try { if let v = self._extraJson {
       try visitor.visitSingularBytesField(value: v, fieldNumber: 4)
     } }()
+    try { if let v = self._localPresence {
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 5)
+    } }()
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -9232,6 +9308,7 @@ nonisolated extension Shiori_Session_V1_EventPermissionOption: SwiftProtobuf.Mes
     if lhs._name != rhs._name {return false}
     if lhs._kind != rhs._kind {return false}
     if lhs._extraJson != rhs._extraJson {return false}
+    if lhs._localPresence != rhs._localPresence {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -9337,7 +9414,7 @@ nonisolated extension Shiori_Session_V1_RunningTool: SwiftProtobuf.Message, Swif
 
 nonisolated extension Shiori_Session_V1_Event: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".Event"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}type\0\u{1}text\0\u{1}name\0\u{1}status\0\u{3}started_at\0\u{1}message\0\u{1}kind\0\u{3}reset_at\0\u{1}used\0\u{1}size\0\u{3}request_id\0\u{1}title\0\u{3}app_name\0\u{3}bundle_id\0\u{3}server_name\0\u{1}options\0\u{1}decision\0\u{3}auto_approved\0\u{3}auto_approved_reason\0\u{3}reason_code\0\u{1}model\0\u{1}command\0\u{3}latency_ms\0\u{1}timestamp\0\u{1}outcome\0\u{3}approval_summary\0\u{3}approval_reason\0\u{5}input_json\0input\0\u{5}output_json\0output\0\u{1}line\0\u{1}subtype\0\u{1}prompt\0\u{3}sent_at\0\u{1}attachments\0\u{3}queue_message_id\0\u{3}rewind_turn_id\0\u{3}fork_from\0\u{3}fork_turn_id\0\u{1}masked\0\u{1}sensitive\0\u{3}command_cwd\0\u{3}command_candidates\0\u{3}approval_operations\0\u{3}approval_source\0\u{3}approval_rule_lines\0\u{3}approval_outcome\0\u{3}extra_json\0\u{3}approval_context\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}type\0\u{1}text\0\u{1}name\0\u{1}status\0\u{3}started_at\0\u{1}message\0\u{1}kind\0\u{3}reset_at\0\u{1}used\0\u{1}size\0\u{3}request_id\0\u{1}title\0\u{3}app_name\0\u{3}bundle_id\0\u{3}server_name\0\u{1}options\0\u{1}decision\0\u{3}auto_approved\0\u{3}auto_approved_reason\0\u{3}reason_code\0\u{1}model\0\u{1}command\0\u{3}latency_ms\0\u{1}timestamp\0\u{1}outcome\0\u{3}approval_summary\0\u{3}approval_reason\0\u{5}input_json\0input\0\u{5}output_json\0output\0\u{1}line\0\u{1}subtype\0\u{1}prompt\0\u{3}sent_at\0\u{1}attachments\0\u{3}queue_message_id\0\u{3}rewind_turn_id\0\u{3}fork_from\0\u{3}fork_turn_id\0\u{1}masked\0\u{1}sensitive\0\u{3}command_cwd\0\u{3}command_candidates\0\u{3}approval_operations\0\u{3}approval_source\0\u{3}approval_rule_lines\0\u{3}approval_outcome\0\u{3}extra_json\0\u{3}approval_context\0\u{3}local_presence\0")
 
   fileprivate class _StorageClass {
     var _type: String? = nil
@@ -9388,6 +9465,7 @@ nonisolated extension Shiori_Session_V1_Event: SwiftProtobuf.Message, SwiftProto
     var _approvalOutcome: String? = nil
     var _extraJson: Data? = nil
     var _approvalContext: Shiori_Session_V1_ApprovalContext? = nil
+    var _localPresence: Shiori_Session_V1_LocalPresence? = nil
 
       // This property is used as the initial default value for new instances of the type.
       // The type itself is protecting the reference to its storage via CoW semantics.
@@ -9446,6 +9524,7 @@ nonisolated extension Shiori_Session_V1_Event: SwiftProtobuf.Message, SwiftProto
       _approvalOutcome = source._approvalOutcome
       _extraJson = source._extraJson
       _approvalContext = source._approvalContext
+      _localPresence = source._localPresence
     }
   }
 
@@ -9512,6 +9591,7 @@ nonisolated extension Shiori_Session_V1_Event: SwiftProtobuf.Message, SwiftProto
         case 46: try { try decoder.decodeSingularStringField(value: &_storage._approvalOutcome) }()
         case 47: try { try decoder.decodeSingularBytesField(value: &_storage._extraJson) }()
         case 48: try { try decoder.decodeSingularMessageField(value: &_storage._approvalContext) }()
+        case 49: try { try decoder.decodeSingularMessageField(value: &_storage._localPresence) }()
         default: break
         }
       }
@@ -9668,6 +9748,9 @@ nonisolated extension Shiori_Session_V1_Event: SwiftProtobuf.Message, SwiftProto
       try { if let v = _storage._approvalContext {
         try visitor.visitSingularMessageField(value: v, fieldNumber: 48)
       } }()
+      try { if let v = _storage._localPresence {
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 49)
+      } }()
     }
     try unknownFields.traverse(visitor: &visitor)
   }
@@ -9725,6 +9808,7 @@ nonisolated extension Shiori_Session_V1_Event: SwiftProtobuf.Message, SwiftProto
         if _storage._approvalOutcome != rhs_storage._approvalOutcome {return false}
         if _storage._extraJson != rhs_storage._extraJson {return false}
         if _storage._approvalContext != rhs_storage._approvalContext {return false}
+        if _storage._localPresence != rhs_storage._localPresence {return false}
         return true
       }
       if !storagesAreEqual {return false}
@@ -9736,7 +9820,7 @@ nonisolated extension Shiori_Session_V1_Event: SwiftProtobuf.Message, SwiftProto
 
 nonisolated extension Shiori_Session_V1_ApprovalContext: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".ApprovalContext"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}justification\0\u{1}steps\0\u{1}script\0\u{3}script_steps\0\u{3}script_note\0\u{3}extra_json\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}justification\0\u{1}steps\0\u{1}script\0\u{3}script_steps\0\u{3}script_note\0\u{3}extra_json\0\u{3}local_presence\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -9750,6 +9834,7 @@ nonisolated extension Shiori_Session_V1_ApprovalContext: SwiftProtobuf.Message, 
       case 4: try { try decoder.decodeRepeatedStringField(value: &self.scriptSteps) }()
       case 5: try { try decoder.decodeSingularStringField(value: &self._scriptNote) }()
       case 6: try { try decoder.decodeSingularBytesField(value: &self._extraJson) }()
+      case 7: try { try decoder.decodeSingularMessageField(value: &self._localPresence) }()
       default: break
       }
     }
@@ -9778,6 +9863,9 @@ nonisolated extension Shiori_Session_V1_ApprovalContext: SwiftProtobuf.Message, 
     try { if let v = self._extraJson {
       try visitor.visitSingularBytesField(value: v, fieldNumber: 6)
     } }()
+    try { if let v = self._localPresence {
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 7)
+    } }()
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -9788,6 +9876,7 @@ nonisolated extension Shiori_Session_V1_ApprovalContext: SwiftProtobuf.Message, 
     if lhs.scriptSteps != rhs.scriptSteps {return false}
     if lhs._scriptNote != rhs._scriptNote {return false}
     if lhs._extraJson != rhs._extraJson {return false}
+    if lhs._localPresence != rhs._localPresence {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -10897,6 +10986,50 @@ nonisolated extension Shiori_Session_V1_InspectHandoffProjectResponse: SwiftProt
     if lhs._projectDigest != rhs._projectDigest {return false}
     if lhs._revision != rhs._revision {return false}
     if lhs._worktree != rhs._worktree {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Shiori_Session_V1_LocalPresence: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".LocalPresence"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}null_fields\0\u{3}empty_lists\0\u{3}draft_effort_null\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeRepeatedStringField(value: &self.nullFields) }()
+      case 2: try { try decoder.decodeRepeatedStringField(value: &self.emptyLists) }()
+      case 3: try { try decoder.decodeSingularBoolField(value: &self._draftEffortNull) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    // The use of inline closures is to circumvent an issue where the compiler
+    // allocates stack space for every if/case branch local when no optimizations
+    // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+    // https://github.com/apple/swift-protobuf/issues/1182
+    if !self.nullFields.isEmpty {
+      try visitor.visitRepeatedStringField(value: self.nullFields, fieldNumber: 1)
+    }
+    if !self.emptyLists.isEmpty {
+      try visitor.visitRepeatedStringField(value: self.emptyLists, fieldNumber: 2)
+    }
+    try { if let v = self._draftEffortNull {
+      try visitor.visitSingularBoolField(value: v, fieldNumber: 3)
+    } }()
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Shiori_Session_V1_LocalPresence, rhs: Shiori_Session_V1_LocalPresence) -> Bool {
+    if lhs.nullFields != rhs.nullFields {return false}
+    if lhs.emptyLists != rhs.emptyLists {return false}
+    if lhs._draftEffortNull != rhs._draftEffortNull {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

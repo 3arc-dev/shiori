@@ -119,6 +119,12 @@ func (m *ProjectMatcher) Find(cwd string) *domain.ProjectRef {
 		}
 	}
 	if match == nil && cwd != "" {
+		// Archived sessions can outlive their worktrees. Both git -C probes
+		// would fail if the directory no longer exists.
+		if _, err := os.Stat(cwd); errors.Is(err, os.ErrNotExist) {
+			m.cache[cwd] = nil
+			return nil
+		}
 		common := gitCommonDir(cwd)
 		key := RepoKey(cwd)
 		for _, project := range m.projects {

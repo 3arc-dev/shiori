@@ -18,6 +18,8 @@ func Failure(reason, message string) *connect.Error {
 		code = connect.CodeInvalidArgument
 	case "not_found":
 		code = connect.CodeNotFound
+	case "cursor_expired":
+		code = connect.CodeOutOfRange
 	case "conflict":
 		code = connect.CodeAborted
 	case "capacity", "quota_exhausted", "request_too_large", "response_too_large":

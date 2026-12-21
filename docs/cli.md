@@ -26,6 +26,7 @@ printf '%s\n' 'Summarize the build instructions.' | shiori run --project demo --
 | `draft [options] "prompt"` | Save an unsent draft without calling a provider. |
 | `run [options] "prompt"` | Start or resume a turn. |
 | `wait ID [--timeout SECONDS] [--json]` | Wait for an active turn and return the result. |
+| [`watch`](#watch-local-session-events) | Wait for local approvals or turn outcomes and print one JSON object. |
 | `list [--project NAME_OR_ID] [--cwd DIR] [--archived] [--since TIME] [--limit N] [--json]` | List sessions. Archived sessions require `--archived`. |
 | `show ID [--since TIME] [--last\|--all\|--json [--with-tool-logs]]` | Show the last reply, all replies, or the session JSON. Passing a turn ID identifies its owning session. |
 | `rename ID [--json] "title"` | Rename a session. The title can be up to 80 characters. |
@@ -51,7 +52,24 @@ printf '%s\n' 'Summarize the build instructions.' | shiori run --project demo --
 | `remote show --target NAME SESSION_ID`, `remote answer --target NAME SESSION_ID REQUEST_ID OPTION_ID` | Inspect a target session or answer an approval. |
 | `migrate --from OLD_ROOT --to NEW_ROOT [--json]` | Migrate legacy TypeScript state from a backup. |
 
-For session arguments, use the full ID or a unique UUID prefix of at least two characters, optionally prefixed with `#:`. Quote copied references in the shell, for example `shiori show '#:7a'`. `list --json` includes `shortId`, project information, timestamps, last turn status, and subsession links.
+The `watch --session` option requires a full UUID. For other session arguments, use the full ID or a unique UUID prefix of at least two characters, optionally prefixed with `#:`. Quote copied references in the shell, for example `shiori show '#:7a'`. `list --json` includes `shortId`, project information, timestamps, last turn status, and subsession links.
+
+## Watch local session events
+
+Run `shiori watch` as the same user on the host running the app, daemon, or `shiori serve`. From another machine, use SSH to run the command there. Each call polls the local socket once and excludes imported history.
+
+```sh
+cursor=$(shiori watch --timeout 0 | jq -r .cursor)
+shiori watch --since "$cursor" --timeout 50s --types permission,turn_failed
+```
+
+Omit `--since` to start at the current end of history. Pass the returned opaque `cursor` to the next call, even when `events` is empty. The cursor advances past filtered events. The timeout defaults to 50 seconds and accepts durations from `0` (snapshot) through `90s`. A timeout returns an empty array and exits successfully.
+
+Combine `--project NAME_OR_ID` and `--session FULL_UUID` to narrow the results. The comma-separated `--types` option matches any listed type and defaults to all three. A new pending approval emits `permission`. Turn outcomes emit `turn_completed` or `turn_failed`. Cancellations emit nothing.
+
+Events arrive in ascending `seq` order with `type`, `sessionId`, `project` (current name or null), and `timestamp`. Permission events also include `requestId` and `masked`. Use `shiori show ID --json` for details. Watch omits prompts, commands, paths, results, and raw events.
+
+The host retains the latest 1,024 events across all filters. An expired cursor prints `{"error":"cursor_expired"}` on stdout and exits nonzero. First save a fresh cursor with `shiori watch --timeout 0`, then reconcile current sessions with `shiori list --json`. Resume from the saved cursor and tolerate overlap with the list.
 
 ## Connect two computers
 

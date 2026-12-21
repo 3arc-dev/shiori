@@ -1,15 +1,20 @@
 package cli
 
 import (
+	"bytes"
+	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
 	"path/filepath"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/3arc-dev/shiori/internal/domain"
+	"github.com/3arc-dev/shiori/internal/socketapi"
 	"github.com/3arc-dev/shiori/internal/state"
 )
 
@@ -41,6 +46,40 @@ type listItem struct {
 	HandoffTo      []string              `json:"handoffTo,omitempty"`
 	QueuedCount    int                   `json:"queuedCount,omitempty"`
 	CrashRecovery  *domain.CrashRecovery `json:"crashRecovery,omitempty"`
+}
+
+func (c *commandLine) daemonRead(method string, params, result any) bool {
+	root, err := state.DefaultRoot()
+	if err != nil {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(c.ctx, time.Second)
+	defer cancel()
+	client, err := socketapi.DialUI(ctx, root)
+	if err != nil {
+		return false
+	}
+	defer client.Close()
+	return client.Call(ctx, method, params, result) == nil
+}
+
+func (c *commandLine) daemonThread(ref string) (domain.Thread, bool) {
+	var raw json.RawMessage
+	if !c.daemonRead("threads.get", map[string]string{"id": ref}, &raw) {
+		return domain.Thread{}, false
+	}
+	var detail struct {
+		domain.Thread
+		FinishedTurnCount *int `json:"finishedTurnCount"`
+	}
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.UseNumber()
+	if decoder.Decode(&detail) != nil || detail.FinishedTurnCount != nil || detail.Running() ||
+		!domain.ValidID(detail.ID) || !strings.HasPrefix(strings.ToLower(detail.ID), strings.ToLower(domain.NormalizeThreadRef(ref))) ||
+		detail.Turns == nil {
+		return domain.Thread{}, false
+	}
+	return detail.Thread, true
 }
 
 func (c *commandLine) view(command string, args []string) error {
@@ -82,13 +121,22 @@ func (c *commandLine) view(command string, args []string) error {
 			since = time.Now().Add(-d)
 		}
 	}
-	if err := c.open(); err != nil {
-		return err
-	}
 	if command == "list" {
 		return c.list(opts, since)
 	}
 	ref := opts.args[0]
+	if command == "show" {
+		thread, ok := c.daemonThread(ref)
+		if err := c.ctx.Err(); err != nil {
+			return err
+		}
+		if ok {
+			return c.show(thread, opts, since)
+		}
+	}
+	if err := c.open(); err != nil {
+		return err
+	}
 	var id string
 	var thread domain.Thread
 	get := func() error {
@@ -120,6 +168,10 @@ func (c *commandLine) view(command string, args []string) error {
 	if command == "wait" {
 		return c.wait(id, opts, get, &thread)
 	}
+	return c.show(thread, opts, since)
+}
+
+func (c *commandLine) show(thread domain.Thread, opts options, since time.Time) error {
 	if opts.has("since") {
 		thread.Turns = slices.DeleteFunc(thread.Turns, func(t domain.Turn) bool { return before(t.SentAt, since) })
 		thread.QueuedMessages = slices.DeleteFunc(thread.QueuedMessages, func(m domain.QueuedMessage) bool { return before(m.CreatedAt, since) })
@@ -249,6 +301,82 @@ func (c *commandLine) list(opts options, since time.Time) error {
 		}
 		limit = n
 	}
+	var rows []listRow
+	var matcher *state.ProjectMatcher
+	var projects []domain.Project
+	ok := !opts.has("project") && c.daemonRead("threads.list", struct{}{}, &rows) && rows != nil
+	if err := c.ctx.Err(); err != nil {
+		return err
+	}
+	if !ok || slices.ContainsFunc(rows, func(r listRow) bool {
+		return !domain.ValidID(r.ID)
+	}) {
+		var err error
+		rows, projects, err = c.localList()
+		if err != nil {
+			return err
+		}
+		matcher = state.NewProjectMatcher(projects)
+	}
+	rows = slices.DeleteFunc(rows, func(r listRow) bool {
+		archived := r.ArchivedAt != nil && string(r.ArchivedAt) != "null"
+		return archived != opts.flag("archived")
+	})
+	if opts.has("project") {
+		project, err := state.ResolveProject(projects, opts.get("project"))
+		if err != nil {
+			return err
+		}
+		rows = slices.DeleteFunc(rows, func(r listRow) bool {
+			ref := matcher.Find(r.Cwd)
+			return ref == nil || ref.ID != project.ID
+		})
+	}
+	if opts.has("cwd") {
+		dir, err := filepath.Abs(opts.get("cwd"))
+		if err != nil {
+			return err
+		}
+		rows = slices.DeleteFunc(rows, func(t listRow) bool { return t.Cwd != dir })
+	}
+	if opts.has("since") {
+		rows = slices.DeleteFunc(rows, func(t listRow) bool { return before(t.UpdatedAt, since) })
+	}
+	if limit > 0 && limit < len(rows) {
+		rows = rows[:limit]
+	}
+	if opts.mode == "json" {
+		items := make([]listItem, 0, len(rows))
+		for _, r := range rows {
+			if matcher != nil {
+				r.Project = matcher.Find(r.Cwd)
+			}
+			r.QueuedCount = 0
+			items = append(items, r.listItem)
+		}
+		return c.json(items)
+	}
+	if len(rows) == 0 {
+		_, err := fmt.Fprintln(c.out, "No sessions")
+		return err
+	}
+	for _, t := range rows {
+		if _, err := fmt.Fprintf(c.out, "%s\t%s\t%s\t%s\t%s\n", t.Status, t.Provider, t.Title, t.Cwd, t.ID); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+type listRow struct {
+	listItem
+	ArchivedAt json.RawMessage `json:"archivedAt,omitempty"`
+}
+
+func (c *commandLine) localList() ([]listRow, []domain.Project, error) {
+	if err := c.open(); err != nil {
+		return nil, nil, err
+	}
 	var threads []domain.Thread
 	var projects []domain.Project
 	err := c.read(func(tx *state.Tx) error {
@@ -261,61 +389,21 @@ func (c *commandLine) list(opts options, since time.Time) error {
 		return err
 	})
 	if err != nil {
-		return err
+		return nil, nil, err
 	}
-	// Like the GUI, the list hides archived threads unless --archived is set.
-	archived := func(t domain.Thread) bool { return t.ArchivedAt != nil && string(t.ArchivedAt) != "null" }
-	if opts.flag("archived") {
-		threads = slices.DeleteFunc(threads, func(t domain.Thread) bool { return !archived(t) })
-	} else {
-		threads = slices.DeleteFunc(threads, archived)
-	}
-	matcher := state.NewProjectMatcher(projects)
-	if opts.has("project") {
-		project, err := state.ResolveProject(projects, opts.get("project"))
-		if err != nil {
-			return err
-		}
-		threads = slices.DeleteFunc(threads, func(t domain.Thread) bool { ref := matcher.Find(t.Cwd); return ref == nil || ref.ID != project.ID })
-	}
-	if opts.has("cwd") {
-		dir, err := filepath.Abs(opts.get("cwd"))
-		if err != nil {
-			return err
-		}
-		threads = slices.DeleteFunc(threads, func(t domain.Thread) bool { return t.Cwd != dir })
-	}
-	if opts.has("since") {
-		threads = slices.DeleteFunc(threads, func(t domain.Thread) bool { return before(t.UpdatedAt, since) })
-	}
-	if limit > 0 && limit < len(threads) {
-		threads = threads[:limit]
-	}
-	asJSON := opts.flag("json")
-	if asJSON {
-		items := make([]listItem, 0, len(threads))
-		for _, t := range threads {
-			item := listItem{ID: t.ID, ShortID: t.ShortID, Status: t.Status, Provider: t.Provider, Title: t.Title, Cwd: t.Cwd, UpdatedAt: t.UpdatedAt,
-				ErrorKind: t.ErrorKind, Error: t.Error, ErrorResetAt: t.ErrorResetAt,
-				OwnerMachineID: t.OwnerMachineID, ReadOnly: t.ReadOnly, ArchiveExpired: t.ArchiveExpired,
-				Ref: t.Ref, ParentHandoff: t.ParentHandoff, ChildHandoffs: t.ChildHandoffs,
-				RewindTurnID: t.RewindTurnID, ForkFrom: t.ForkFrom, ForkTurnID: t.ForkTurnID, HandoffFrom: t.HandoffFrom, HandoffTo: t.HandoffTo, SubagentFrom: t.SubagentFrom, SubagentTo: t.SubagentTo, CrashRecovery: t.CrashRecovery}
-			item.Project = matcher.Find(t.Cwd)
-			if len(t.Turns) > 0 {
-				item.LastTurnStatus = &t.Turns[len(t.Turns)-1].Status
-			}
-			items = append(items, item)
-		}
-		return c.json(items)
-	}
-	if len(threads) == 0 {
-		_, err := fmt.Fprintln(c.out, "No sessions")
-		return err
-	}
+
+	rows := make([]listRow, 0, len(threads))
 	for _, t := range threads {
-		if _, err := fmt.Fprintf(c.out, "%s\t%s\t%s\t%s\t%s\n", t.Status, t.Provider, t.Title, t.Cwd, t.ID); err != nil {
-			return err
+		item := listItem{ID: t.ID, ShortID: t.ShortID, Status: t.Status, Provider: t.Provider, Title: t.Title, Cwd: t.Cwd, UpdatedAt: t.UpdatedAt,
+			ErrorKind: t.ErrorKind, Error: t.Error, ErrorResetAt: t.ErrorResetAt,
+			OwnerMachineID: t.OwnerMachineID, ReadOnly: t.ReadOnly, ArchiveExpired: t.ArchiveExpired,
+			Ref: t.Ref, ParentHandoff: t.ParentHandoff, ChildHandoffs: t.ChildHandoffs,
+			RewindTurnID: t.RewindTurnID, ForkFrom: t.ForkFrom, ForkTurnID: t.ForkTurnID, HandoffFrom: t.HandoffFrom, HandoffTo: t.HandoffTo, SubagentFrom: t.SubagentFrom, SubagentTo: t.SubagentTo, CrashRecovery: t.CrashRecovery}
+		if len(t.Turns) > 0 {
+			item.LastTurnStatus = &t.Turns[len(t.Turns)-1].Status
 		}
+
+		rows = append(rows, listRow{listItem: item, ArchivedAt: t.ArchivedAt})
 	}
-	return nil
+	return rows, projects, nil
 }
