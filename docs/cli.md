@@ -183,6 +183,8 @@ A Grok Build run is recorded as a sandbox error when it reports a rejected tool,
 
 For a pending Shiori approval, use `shiori show ID --json` or the current webhook to find the pending request and its option IDs. Pass the chosen option to `shiori answer ID REQUEST_ID OPTION_ID`. Request and option IDs are fresh for each request; automation must not use fixed values such as `accept` or `decline`. Unrecognized commands, including pipelines, conditional chains and wrappers, are masked: they cannot be approved, only denied, and they are cancelled when no denial option exists. See [permissions](configuration.md#permissions) for the optional Codex Computer Use environment setting.
 
+For local sessions, `answer` uses the worker socket when present. If that socket is missing, it sends the answer through the running local daemon using the same approval endpoint as the GUI. It does not start a daemon or resend a submitted answer. After a lost reply or a [watch notification](#watch-local-session-events), check `shiori show ID --json` for the same pending request before acting. Another client may already have answered it.
+
 An opted-in run sends at most one waiting webhook attempt per pending request and rechecks that it is unresolved before sending. For Codex runs, stopping cancels queued waiting notifications; a request already sent cannot be recalled. Delivery is not guaranteed, including after a failed attempt or a crash. Automatically approved requests do not send waiting notifications. Completion notifications are separate. A masked permission webhook includes `permission.masked: true` and only denial options.
 
 ## Handoff
