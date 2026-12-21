@@ -620,6 +620,7 @@ async function fetchAiQuota(): Promise<unknown[]> {
     if (build) {
       await execFileAsync("go", ["build", "-o", bin, "./cmd/ai-quota"], {
         cwd,
+        timeout: 60_000,
         env,
       });
     }
