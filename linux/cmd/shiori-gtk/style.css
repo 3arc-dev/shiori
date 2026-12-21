@@ -46,7 +46,7 @@
 .shiori .strong { font-weight: 650; }
 .shiori .session-header { padding: 10px 15px; border-bottom: 1px solid @edge; }
 .shiori .notice { background: alpha(@sh9,0.12); padding: 8px 14px; }
-.shiori .message { font-size: 15px; line-height: 1.24; }
+.shiori .message { line-height: 1.24; }
 .shiori .question { background: @wash; border-radius: 12px; padding: 12px 16px; }
 .shiori .activity, .shiori .queue {
     background: alpha(@sh5,0.035);
@@ -63,7 +63,6 @@
 .shiori .composer { border: 1px solid alpha(@sh5,0.27); border-radius: 14px; padding: 6px; }
 .shiori .composer:focus-within { border-color: @shd; }
 .shiori textview, .shiori textview text {
-    font-size: 15px;
     background: @sh0;
     color: @sh5;
     caret-color: @sh5;
@@ -74,7 +73,7 @@
 .shiori .composer button.flat { padding: 4px 6px; }
 .shiori popover contents { color: @sh5; background: @sh0; border: 1px solid @edge; }
 .shiori popover arrow { background: @sh0; color: @edge; }
-.shiori .monospace { font-family: monospace; font-size: 13px; }
+.shiori .monospace { font-family: monospace; }
 .shiori .attachment { border: 1px solid @edge; border-radius: 8px; padding: 3px; }
 .shiori .tag { border-radius: 5px; background: @wash; color: @shd; padding: 3px 7px; }
 .shiori .shortcut { background: @side; border: 1px solid @edge; border-radius: 5px; padding: 2px 6px; }
@@ -83,5 +82,5 @@
 .shiori .jump-buttons { background: @sh0; border: 1px solid @edge; border-radius: 9px; }
 
 .shiori .preview { border-left: 1px solid @edge; padding: 9px 14px; min-width: 300px; }
-.shiori .preview textview, .shiori .preview textview text { font-family: monospace; font-size: 13px; }
+.shiori .preview textview, .shiori .preview textview text { font-family: monospace; }
 .shiori .session.match { outline: 2px solid @shd; outline-offset: -2px; }

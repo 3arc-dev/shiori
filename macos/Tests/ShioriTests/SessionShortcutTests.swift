@@ -52,6 +52,20 @@ final class SessionShortcutTests: XCTestCase {
         XCTAssertNil(store.nextUnreadId)
     }
 
+    func testSharedHandoffVisitRetainsOwnerAcrossRefreshAndHistoryNavigation() {
+        var history = SessionVisitHistory()
+        let ref = ThreadRef(machineId: "owner", threadId: "legacy")
+        history.record("parent")
+        history.record("legacy", ref: ref)
+        XCTAssertEqual(history.expectedRef(for: "legacy"), ref)
+        history.record("other")
+        XCTAssertNil(history.expectedRef(for: "legacy"))
+        XCTAssertEqual(history.target(older: true)?.ref, ref)
+        history.visit(1)
+        history.record("legacy")
+        XCTAssertEqual(history.expectedRef(for: "legacy"), ref)
+    }
+
     func testHistoryBranchesAfterBackAndSkipsRemovedEntry() {
         var history = SessionVisitHistory()
         for id in ["A", "B", "C"] { history.record(id) }

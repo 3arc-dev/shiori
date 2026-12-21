@@ -6,7 +6,7 @@ Shiori brings sessions from multiple coding agents together by project on macOS 
 
 The name 栞 means *bookmark*. Built by a programmer who has spent 20 years writing code and still loves Vim, Shiori lets you find and reopen sessions from the keyboard. Shiori works with **Codex, Claude Code, Grok Build, Pi, and Antigravity** through the agent tools you already use.
 
-**Alpha** · [Install v0.1.0-alpha.1](#install-the-alpha-cli) · [Try the CLI](#quickstart) · [Try Quick Handoff](#hand-off-a-change) · [Build the Mac app](#build-the-macos-app) · [Build the Linux app](linux/README.md) · [Pair an iPhone](docs/iphone.md) · [Changelog](CHANGELOG.md)
+**Alpha** · [Install v0.1.0-alpha.1](#install-the-alpha-cli) · [Try the CLI](#quickstart) · [Try Quick Handoff](#hand-off-a-change) · [Build the Mac app](#build-the-macos-app) · [Build the Linux app](linux/README.md) · [Connect two computers](docs/cli.md#connect-two-computers) · [Pair an iPhone](docs/iphone.md) · [Changelog](CHANGELOG.md)
 
 Commands and stored data formats may change between alpha versions. Back up your [state directory](docs/privacy.md#local-state) before upgrading.
 
@@ -77,10 +77,10 @@ Shiori uses a matching Codex checkpoint when available. Otherwise it starts a fr
 | --- | --- | --- |
 | macOS app | Available | SwiftUI app. This is the primary desktop UI. Build it from source; there is no notarized download. |
 | CLI | Available | Go binary under `cmd/shiori`. Shares the desktop app's state directory on macOS and Linux. |
-| iPhone app | Source build | SwiftUI app under `ios/`. Connects to a Mac running the Shiori daemon on the same Tailnet. |
+| iPhone app | Source build | SwiftUI app under `ios/`. Connects to a Mac or Linux computer running the Shiori daemon on the same Tailnet. |
 | Linux desktop app | Source build | [GTK4 app](linux/README.md) with the same local Go core and optional user daemon. |
 
-The Mac and iPhone apps preview fenced `mermaid` diagrams locally. On Mac, click a diagram to open a movable, resizable window alongside the conversation. On iPhone, tap to zoom and scroll. Expand **Mermaid source** to read or copy the code. If rendering fails, the code stays visible.
+The Mac and iPhone apps preview fenced `mermaid` diagrams locally. The [Linux app](linux/README.md#build-and-run) can also render them with WebKitGTK 6 and Python GObject bindings. On either desktop, click a diagram to enlarge it. On iPhone, tap to zoom and scroll. Expand **Mermaid source** to read or copy the code. If rendering fails, the code stays visible.
 
 The Go core is the current implementation. `src/`, `bin/`, and `npm start` are the older TypeScript browser app, kept so its tests and migration path still run. For new installations, build the native desktop app or the Go CLI. [Legacy specification](SPEC.md)
 
@@ -155,6 +155,7 @@ Use **Settings → Auto-approval** on the Mac to edit command rules, choose a re
 - [Mac app and keyboard shortcuts](docs/desktop.md)
 - [Linux app and keyboard shortcuts](linux/README.md)
 - [CLI, bot automation, and local MCP](docs/cli.md)
+- [Pair computers, sync history and run sessions remotely](docs/cli.md#connect-two-computers)
 - [Build and pair the iPhone app](docs/iphone.md)
 - [Providers, permissions, and notifications](docs/configuration.md)
 - [Data storage and network access](docs/privacy.md)

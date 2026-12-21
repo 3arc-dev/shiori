@@ -13,6 +13,7 @@ import (
 	"github.com/3arc-dev/shiori/internal/cli"
 	"github.com/3arc-dev/shiori/internal/socketapi"
 	"github.com/3arc-dev/shiori/internal/socketclient"
+	"github.com/3arc-dev/shiori/internal/wire"
 )
 
 // Exercise the real CLI entry point on a connected stdin without installing it.
@@ -115,7 +116,7 @@ func serveStatus(t *testing.T, root string, status map[string]any) string {
 			"app.status": func(context.Context, json.RawMessage) (any, *socketapi.Error) {
 				return status, nil
 			},
-		})
+		}, wire.UI|wire.Daemon)
 	}()
 	t.Cleanup(func() {
 		cancel()

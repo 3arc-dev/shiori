@@ -17,7 +17,9 @@ import (
 	"github.com/3arc-dev/shiori/internal/app"
 	"github.com/3arc-dev/shiori/internal/domain"
 	"github.com/3arc-dev/shiori/internal/runner"
+	"github.com/3arc-dev/shiori/internal/socketapi"
 	"github.com/3arc-dev/shiori/internal/state"
+	"github.com/3arc-dev/shiori/internal/wire"
 )
 
 func TestEnqueueAcknowledgesMessageWhenAutoStartFails(t *testing.T) {
@@ -192,7 +194,12 @@ func TestThreadActivityUsesToolStartAndCompletionTimes(t *testing.T) {
 }
 
 func TestThreadGetRecentTurns(t *testing.T) {
-	store, err := state.Open(t.TempDir())
+	root, err := os.MkdirTemp("/tmp", "shiori-recent-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(root)
+	store, err := state.Open(root)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -224,25 +231,34 @@ func TestThreadGetRecentTurns(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	get := (&commandLine{store: store}).readMethods(nil, func(err error) { t.Error(err) })["threads.get"]
-	result, e := get(context.Background(), json.RawMessage(`{"id":"`+id+`","turnLimit":1}`))
-	if e != nil {
-		t.Fatal(e)
-	}
-	recent := result.(threadDetails)
-	data, _ := json.Marshal(recent)
-	var counts struct {
-		Finished int `json:"finishedTurnCount"`
-	}
-	if err := json.Unmarshal(data, &counts); err != nil {
+	// Exercise both optional fields through the same Connect route as the desktop app.
+	listener, cleanup, err := socketapi.ListenUI(root)
+	if err != nil {
 		t.Fatal(err)
 	}
-	if len(recent.Turns) != 1 || recent.Turns[0].ID != last || counts.Finished != 2 {
-		t.Fatalf("turns=%d finished=%d", len(recent.Turns), counts.Finished)
+	defer cleanup()
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	methods := (&commandLine{store: store}).readMethods(nil, func(err error) { t.Error(err) })
+	go func() { done <- socketapi.ServeNamed(ctx, listener, methods, wire.UI) }()
+	defer func() { cancel(); <-done }()
+	client, err := socketapi.DialUI(ctx, root)
+	if err != nil {
+		t.Fatal(err)
 	}
-	full, e := get(context.Background(), json.RawMessage(`{"id":"`+id+`"}`))
-	if e != nil || len(full.(threadDetails).Turns) != 3 {
-		t.Fatal("full history unavailable", e)
+	defer client.Close()
+	var recent, full threadDetails
+	if err := client.Call(ctx, "threads.get", map[string]any{"id": id, "turnLimit": 1}, &recent); err != nil {
+		t.Fatal(err)
+	}
+	if len(recent.Turns) != 1 || recent.Turns[0].ID != last || recent.FinishedTurnCount == nil || *recent.FinishedTurnCount != 2 {
+		t.Fatalf("expected only the running turn and a total of two finished turns, got %+v", recent)
+	}
+	if err := client.Call(ctx, "threads.get", map[string]string{"id": id}, &full); err != nil {
+		t.Fatal(err)
+	}
+	if len(full.Turns) != 3 || full.FinishedTurnCount != nil {
+		t.Fatalf("expected full history without a separate count, got %+v", full)
 	}
 }
 
@@ -474,6 +490,7 @@ func TestRPCErrorClassification(t *testing.T) {
 		{"unavailable", app.ErrUnavailable, "unavailable"},
 		{"storage", domain.ErrStorage, "internal"},
 		{"io_error", os.ErrPermission, "internal"},
+		{"worker_conflict", &socketapi.Error{Code: "conflict", Message: "permission already answered"}, "conflict"},
 		{"damaged_history", errors.New("stopped writing local history: sequence number gap"), "internal"},
 		{"canceled", context.Canceled, "internal"},
 	}
@@ -534,7 +551,7 @@ func TestAnswerPermissionThroughLiveSocket(t *testing.T) {
 		t.Fatal(err)
 	}
 	var received atomic.Bool
-	cleanup, err := app.StartPermissionSocket(context.Background(), root, thread.ID, started.Run.TurnID, func(_ context.Context, request, option string) error {
+	cleanup, err := app.StartPermissionSocket(context.Background(), root, thread.ID, started.Run.TurnID, func(_ context.Context, request, option, _ string) error {
 		received.Store(request == "request-1" && option == "accept")
 		return nil
 	})

@@ -59,7 +59,9 @@ func approvalIntegrationFixture(t *testing.T) (*codexPermissionFixture, *approva
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { r.Close(); w.Close() })
-	turn := &codexTurn{ctx: context.Background(), store: owner.engine.store, started: owner.started, process: &runner.CodexAppServer{In: w}, parser: provider.NewCodexAppServerParser(), buffer: newEventBuffer(), pending: map[string]permissionRequest{}, owner: owner, shellApprovals: true, threadID: "session", activeTurnID: "turn"}
+	// Permission webhooks are outside this fixture. Do not let a background
+	// claim race cleanup of the temporary store.
+	turn := &codexTurn{notificationJob: &uiRun{notificationStopped: true}, ctx: context.Background(), store: owner.engine.store, started: owner.started, process: &runner.CodexAppServer{In: w}, parser: provider.NewCodexAppServerParser(), buffer: newEventBuffer(), pending: map[string]permissionRequest{}, owner: owner, shellApprovals: true, threadID: "session", activeTurnID: "turn"}
 	return &codexPermissionFixture{turn: turn, store: owner.engine.store, thread: owner.started.Thread.ID, decoder: json.NewDecoder(r)}, owner, r
 }
 

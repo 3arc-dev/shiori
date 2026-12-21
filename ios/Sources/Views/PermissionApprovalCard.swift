@@ -83,7 +83,7 @@ enum PermissionApprovalState: Equatable, Sendable {
         case .offline: japanese ? "オフラインです。接続を確認してから回答してください。" : "You're offline. Check your connection before answering."
         case .connecting: japanese ? "接続が完了してから回答してください。" : "Wait for the connection before answering."
         case .unauthorized: japanese ? "この端末を再度ペアリングしてから回答してください。" : "Pair this device again before answering."
-        case .unpaired: japanese ? "Mac に接続してから回答してください。" : "Connect to your Mac before answering."
+        case .unpaired: japanese ? "コンピュータに接続してから回答してください。" : "Connect to your computer before answering."
         }
         return .pending(items, blockedReason: blockedReason)
     }

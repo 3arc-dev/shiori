@@ -3,10 +3,13 @@ package cli
 import (
 	"context"
 	"encoding/json"
+	"time"
 
 	"github.com/3arc-dev/shiori/internal/app"
 	"github.com/3arc-dev/shiori/internal/domain"
+	"github.com/3arc-dev/shiori/internal/remote"
 	"github.com/3arc-dev/shiori/internal/socketapi"
+	"github.com/3arc-dev/shiori/internal/state"
 )
 
 // remoteMutationMethods restricts inputs before invoking the same transactions as the desktop.
@@ -52,7 +55,39 @@ func (c *commandLine) remoteMutationMethods(ui *app.UI, methods socketapi.Method
 		}
 	}
 	return socketapi.Methods{
-		"threads.enqueue": handle(func(_ context.Context, p struct {
+		"threads.inspectHandoffProject": handle(func(ctx context.Context, p struct{ ProjectID, Provider, PermissionMode string }) (any, error) {
+			var out handoffEnvironment
+			err := c.store.Read(func(tx *state.Tx) error {
+				var err error
+				out.HandoffLocation, err = tx.InspectHandoffProject(p.ProjectID, p.Provider, p.PermissionMode, remote.CallerID(ctx))
+				return err
+			})
+			if err != nil {
+				return nil, err
+			}
+			out.ProjectDigest = out.HandoffLocation.LocationDigest()
+			out.Revision, out.Worktree = app.HandoffWorktree(ctx, out.Cwd)
+			return out, nil
+		}),
+		"threads.acceptHandoff": handle(func(ctx context.Context, p state.HandoffPackage) (any, error) {
+			var result state.HandoffAcceptance
+			err := c.store.Update(func(tx *state.Tx) error {
+				var err error
+				result, err = tx.AcceptHandoff(p, remote.CallerID(ctx), time.Now())
+				return err
+			})
+			return result, err
+		}),
+		"threads.getHandoffAcceptance": handle(func(ctx context.Context, p struct{ HandoffID string }) (any, error) {
+			var result state.HandoffAcceptance
+			err := c.store.Read(func(tx *state.Tx) error {
+				var err error
+				result, err = tx.GetHandoffAcceptance(p.HandoffID, remote.CallerID(ctx))
+				return err
+			})
+			return result, err
+		}),
+		"threads.enqueue": handle(func(ctx context.Context, p struct {
 			ID     string `json:"id"`
 			TurnID string `json:"turnId"`
 			Prompt string `json:"prompt"`
@@ -60,7 +95,7 @@ func (c *commandLine) remoteMutationMethods(ui *app.UI, methods socketapi.Method
 			if !domain.ValidID(p.ID) || !domain.ValidID(p.TurnID) {
 				return nil, domain.Invalid("Turn ID is required")
 			}
-			msg, err := ui.EnqueueRemote(p.ID, p.TurnID, p.Prompt)
+			msg, err := ui.EnqueueRemote(p.ID, p.TurnID, p.Prompt, remote.CallerID(ctx))
 			return struct {
 				ID        string `json:"id"`
 				MessageID string `json:"messageId,omitempty"`
@@ -69,24 +104,24 @@ func (c *commandLine) remoteMutationMethods(ui *app.UI, methods socketapi.Method
 		"threads.createDraft": draft(false),
 		"threads.saveDraft":   draft(true),
 		"threads.archive":     methods["threads.archive"],
-		"threads.send": handle(func(_ context.Context, p struct {
+		"threads.send": handle(func(ctx context.Context, p struct {
 			ID              string  `json:"id"`
 			DraftGeneration *uint64 `json:"draftGeneration"`
 		}) (any, error) {
 			if !domain.ValidID(p.ID) || p.DraftGeneration == nil || *p.DraftGeneration == 0 {
 				return nil, domain.Invalid("Draft generation is required")
 			}
-			turn, err := ui.SendRemote(p.ID, *p.DraftGeneration)
+			turn, err := ui.SendRemote(p.ID, *p.DraftGeneration, remote.CallerID(ctx))
 			return mutationResult{ID: p.ID, TurnID: turn}, err
 		}),
-		"threads.stop": handle(func(_ context.Context, p struct {
+		"threads.stop": handle(func(ctx context.Context, p struct {
 			ID     string `json:"id"`
 			TurnID string `json:"turnId"`
 		}) (any, error) {
 			if !domain.ValidID(p.ID) || !domain.ValidID(p.TurnID) {
 				return nil, domain.Invalid("Turn ID is required")
 			}
-			return mutationResult{ID: p.ID, TurnID: p.TurnID}, ui.StopTurn(p.ID, p.TurnID)
+			return mutationResult{ID: p.ID, TurnID: p.TurnID}, ui.StopRemoteTurn(p.ID, p.TurnID, remote.CallerID(ctx))
 		}),
 		"threads.answerPermission": func(ctx context.Context, raw json.RawMessage) (any, *socketapi.Error) {
 			result, err := methods["threads.answerPermission"](ctx, raw)

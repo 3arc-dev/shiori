@@ -414,6 +414,38 @@ func TestLocalMetadataHelpersSkipHistoryLoad(t *testing.T) {
 	}
 }
 
+func TestCanonicalSequenceDoesNotWrap(t *testing.T) {
+	if n, ok := parseCanonicalSeq("18446744073709551615.json"); !ok || n != ^uint64(0) {
+		t.Fatalf("max sequence = %d, %v", n, ok)
+	}
+	if n, ok := parseCanonicalSeq("18446744073709551617.json"); ok {
+		t.Fatalf("overflowing sequence accepted as %d", n)
+	}
+}
+
+func TestEventReplayRejectsMixedHandoff(t *testing.T) {
+	s := newTestStore(t)
+	id, gen := makeDraft(t, s, "codex")
+	startFixture(t, s, id, gen, testOwner)
+	item := batch{
+		Version: version, MachineID: s.machine, Seq: s.cached.seq + 1,
+		ThreadID: id, At: domain.Timestamp(time.Now()),
+		Changes: []change{{
+			Kind: "events", Handoff: handoffChange{HandoffID: "unexpected"},
+			Events: []Event{{ID: "e1", Value: domain.Event{"type": "text", "text": "hello"}}},
+		}},
+	}
+	for _, exclusive := range []bool{false, true} {
+		tx := &Tx{store: s, history: map[string]historyThread{}, exclusive: exclusive}
+		if err := tx.loadHistory(); err != nil {
+			t.Fatal(err)
+		}
+		if err := tx.apply(item); !errors.Is(err, errInvalidHistory) {
+			t.Fatalf("exclusive=%t: mixed handoff: %v", exclusive, err)
+		}
+	}
+}
+
 func TestExclusiveEventReplayRejectsInvalidBatchWithoutPartialMutation(t *testing.T) {
 	s := newTestStore(t)
 	id, gen := makeDraft(t, s, "codex")
@@ -510,5 +542,31 @@ func BenchmarkHistoryReplayEvents(b *testing.B) {
 		if err := tx.loadHistory(); err != nil {
 			b.Fatal(err)
 		}
+	}
+}
+
+func TestHistoryGapPreloadsAndDetectsRepair(t *testing.T) {
+	src, mirror := newTestStore(t), newTestStore(t)
+	historyGapFixture(t, src, mirror)
+	cold := &Store{root: mirror.root, machine: mirror.machine}
+	if err := cold.preloadCache(false); err != nil {
+		t.Fatal(err)
+	}
+	if cold.cached == nil || len(cold.cached.Diagnostics) != 1 {
+		t.Fatal("gap discarded during unlocked replay")
+	}
+	for range 2 {
+		m, err := cold.HistoryManifest(t.Context(), src.machine, 0, 0, 0)
+		if err != nil || m.HighWater != 1 || m.BlockedReason != "gap" || cold.fullReloads != 1 {
+			t.Fatalf("manifest %+v, reloads %d, err %v", m, cold.fullReloads, err)
+		}
+	}
+	// A different process fills the missing file after the snapshot.
+	if ok, err := receiveGapFixtureBatch(t, src, mirror, 2); err != nil || !ok {
+		t.Fatalf("repair %v, %v", ok, err)
+	}
+	m, err := cold.HistoryManifest(t.Context(), src.machine, 0, 0, 0)
+	if err != nil || m.HighWater != 3 || m.BlockedReason != "" {
+		t.Fatalf("stale gap after repair: %+v, %v", m, err)
 	}
 }

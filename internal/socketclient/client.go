@@ -208,6 +208,10 @@ func (c *Client) Call(ctx context.Context, method string, params any, dst any) e
 	return err
 }
 
+func (c *Client) Watch(ctx context.Context, notify func(string, uint64)) error {
+	return c.rpc.Watch(ctx, notify)
+}
+
 func (c *Client) ListThreads(ctx context.Context) ([]ThreadSummary, error) {
 	var out []ThreadSummary
 	return out, c.Call(ctx, "threads.list", nil, &out)

@@ -24,7 +24,56 @@ import (
 	"github.com/3arc-dev/shiori/internal/remotetls"
 	"github.com/3arc-dev/shiori/internal/socketapi"
 	"github.com/3arc-dev/shiori/internal/state"
+	"github.com/3arc-dev/shiori/internal/wire"
 )
+
+func approveTestPairing(t *testing.T, devices *remote.Devices, request func(context.Context) error) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- request(ctx) }()
+	ticker := time.NewTicker(5 * time.Millisecond)
+	defer ticker.Stop()
+	approved := false
+	for {
+		select {
+		case err := <-done:
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !approved {
+				t.Fatal("pairing completed without approval")
+			}
+			return
+		case <-ctx.Done():
+			t.Fatal("timed out pairing test device")
+		case <-ticker.C:
+			if pending := devices.Pending(); len(pending) > 0 {
+				if err := devices.Decide(pending[0].ID, true, wire.Full); err != nil {
+					t.Fatal(err)
+				}
+				approved = true
+				ticker.Stop()
+			}
+		}
+	}
+}
+
+func pairTestDevice(t *testing.T, devices *remote.Devices) (remote.Device, string) {
+	t.Helper()
+	code, err := devices.PairCode(time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var device remote.Device
+	var token string
+	approveTestPairing(t, devices, func(ctx context.Context) error {
+		device, token, err = devices.Request(ctx, code, "test-host", time.Now())
+		return err
+	})
+	return device, token
+}
 
 func TestRemoteClientRunGateway(t *testing.T) {
 	targetRoot := t.TempDir()
@@ -41,6 +90,9 @@ func TestRemoteClientRunGateway(t *testing.T) {
 	}
 	project, err := store.SaveProject("", domain.Project{Name: "demo", Cwd: t.TempDir()})
 	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SetRemoteProjectExecution(project.ID, true); err != nil {
 		t.Fatal(err)
 	}
 	ui, err := app.NewUI(context.Background(), store, func(error) {})
@@ -61,12 +113,12 @@ func TestRemoteClientRunGateway(t *testing.T) {
 		m, err := makeMobileDetails(r.(threadDetails))
 		return m, rpcError(err)
 	}
-	devices, err := remote.OpenDevices(filepath.Join(targetRoot, "local/devices.json"))
+	devices, err := remote.OpenDevices(store)
 	if err != nil {
 		t.Fatal(err)
 	}
-	gateway := &remote.Gateway{Devices: devices, Methods: methods}
-	code, err := gateway.NewCode(time.Now())
+	gateway := newRemoteGateway(store, devices, "test", methods, func(err error) { t.Error(err) })
+	code, err := devices.PairCode(time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -80,20 +132,23 @@ func TestRemoteClientRunGateway(t *testing.T) {
 	defer server.Close()
 	offer := "shiori-pair://v1?" + (url.Values{"url": {server.URL}, "pin": {bundle.CASPKIPin}, "code": {code}}).Encode()
 	var out, stderr bytes.Buffer
-	run := func(in string, args ...string) error {
-		return Run(context.Background(), args, strings.NewReader(in), &out, &stderr)
+	run := func(ctx context.Context, in string, args ...string) error {
+		return Run(ctx, args, strings.NewReader(in), &out, &stderr)
 	}
-	if err = run(offer, "remote", "targets", "pair", "target"); err != nil {
-		t.Fatal(err)
-	}
+	approveTestPairing(t, devices, func(ctx context.Context) error {
+		return run(ctx, offer, "remote", "targets", "pair", "target")
+	})
 	target, err := remote.LoadTarget(clientRoot, "target")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = run("", "remote", "projects", "--target", "target"); err != nil {
+	if target.MachineID != store.MachineID() || target.Scope != wire.Full || target.Version != 2 {
+		t.Fatal("unexpected paired target identity, scope or version")
+	}
+	if err = run(context.Background(), "", "remote", "projects", "--target", "target"); err != nil {
 		t.Fatal(err)
 	}
-	if err = run("", "remote", "run", "--target", "target", "--project", project.Name, "--permission-mode", "sandbox_workspace_write", "hello"); err != nil {
+	if err = run(context.Background(), "", "remote", "run", "--target", "target", "--project", project.Name, "--permission-mode", "sandbox_workspace_write", "hello"); err != nil {
 		t.Fatalf("run: %v; output %s", err, stderr.String())
 	}
 	if !strings.Contains(out.String(), store.MachineID()) || !strings.Contains(stderr.String(), "project: demo") {
@@ -117,19 +172,23 @@ func (w *failRemoteWriter) Write(p []byte) (int, error) {
 func TestRemoteClientOutputAndApprovalFailures(t *testing.T) {
 	root := t.TempDir()
 	t.Setenv("SHIORI_STATE_DIR", root)
-	devices, err := remote.OpenDevices(filepath.Join(t.TempDir(), "devices.json"))
+	store, err := state.Open(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
-	code, err := devices.PairCode(time.Now())
+	project, err := store.SaveProject("", domain.Project{Name: "demo", Cwd: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)
 	}
-	device, token, err := devices.Exchange(code, "test", time.Now())
+	if err := store.SetRemoteProjectExecution(project.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	devices, err := remote.OpenDevices(store)
 	if err != nil {
 		t.Fatal(err)
 	}
-	const machineID = "machine-123"
+	device, token := pairTestDevice(t, devices)
+	machineID := store.MachineID()
 	const threadID = "thread-123"
 	var sends, answers atomic.Int32
 	methods := socketapi.Methods{
@@ -137,7 +196,7 @@ func TestRemoteClientOutputAndApprovalFailures(t *testing.T) {
 			return map[string]string{"machineId": machineID}, nil
 		},
 		"projects.list": func(context.Context, json.RawMessage) (any, *socketapi.Error) {
-			return []domain.Project{{ID: "project-123", Name: "demo"}}, nil
+			return []domain.Project{project}, nil
 		},
 		"threads.createDraft": func(context.Context, json.RawMessage) (any, *socketapi.Error) {
 			return mutationResult{ID: threadID, DraftGeneration: 1}, nil
@@ -163,23 +222,13 @@ func TestRemoteClientOutputAndApprovalFailures(t *testing.T) {
 			return mutationResult{ID: threadID}, nil
 		},
 	}
-	gateway := &remote.Gateway{Devices: devices, Methods: methods}
+	gateway := newRemoteGateway(store, devices, "test", methods, func(err error) { t.Error(err) })
 	bundle, err := remotetls.EnsureBundle(remotetls.Options{Dir: filepath.Join(t.TempDir(), "tls"), IPs: []netip.Addr{netip.MustParseAddr("127.0.0.1")}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		body, readErr := io.ReadAll(r.Body)
-		if readErr != nil {
-			http.Error(w, "read error", 500)
-			return
-		}
-		r.Body = io.NopCloser(bytes.NewReader(body))
-		var req struct {
-			Method string `json:"method"`
-		}
-		_ = json.Unmarshal(body, &req)
-		if req.Method == "threads.answerPermission" {
+		if strings.HasSuffix(r.URL.Path, "/AnswerPermission") {
 			gateway.ServeHTTP(httptest.NewRecorder(), r)
 			conn, _, hijackErr := w.(http.Hijacker).Hijack()
 			if hijackErr == nil {
@@ -192,7 +241,10 @@ func TestRemoteClientOutputAndApprovalFailures(t *testing.T) {
 	server.TLS = &tls.Config{MinVersion: tls.VersionTLS13, Certificates: []tls.Certificate{bundle.TLSCert}}
 	server.StartTLS()
 	defer server.Close()
-	if err = remote.SaveTarget(root, remote.Target{Name: "target", URL: server.URL, Pin: bundle.CASPKIPin, DeviceID: device.ID, Token: token}); err != nil {
+	if err = remote.SaveTarget(root, remote.Target{
+		Version: 2, MachineID: machineID, Scope: wire.Full,
+		Name: "target", URL: server.URL, Pin: bundle.CASPKIPin, DeviceID: device.ID, Token: token,
+	}); err != nil {
 		t.Fatal(err)
 	}
 	args := []string{"remote", "run", "--target", "target", "--project", "demo", "hello"}

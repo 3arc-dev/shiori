@@ -3,8 +3,6 @@ package cli
 import (
 	"bytes"
 	"encoding/json"
-	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"testing"
@@ -23,13 +21,22 @@ func TestMobileFilePreviewHTTP(t *testing.T) {
 		t.Fatal(err)
 	}
 	cwd, extra, outside := t.TempDir(), t.TempDir(), t.TempDir()
-	dirs := []string{extra}
-	if _, err := store.SaveProject("", domain.Project{Cwd: cwd, AdditionalDirs: &dirs}); err != nil {
+	alias := filepath.Join(t.TempDir(), "project")
+	extraAlias := filepath.Join(cwd, "shared")
+	if err := os.Symlink(cwd, alias); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(extra, extraAlias); err != nil {
+		t.Fatal(err)
+	}
+	dirs := []string{extraAlias}
+	project, err := store.SaveProject("", domain.Project{Cwd: alias, AdditionalDirs: &dirs})
+	if err != nil {
 		t.Fatal(err)
 	}
 	var id, unregisteredID string
 	err = store.Update(func(tx *state.Tx) error {
-		draft, _, err := tx.SaveDraft(state.DraftInput{Cwd: cwd, AdditionalDirs: dirs, Draft: domain.Draft{Provider: "pi", Prompt: "test"}}, time.Now())
+		draft, _, err := tx.SaveDraft(state.DraftInput{Cwd: cwd, AdditionalDirs: []string{extra}, Draft: domain.Draft{Provider: "pi", Prompt: "test"}}, time.Now())
 		id = draft.ID
 		if err != nil {
 			return err
@@ -58,28 +65,27 @@ func TestMobileFilePreviewHTTP(t *testing.T) {
 	if err := unix.Mkfifo(filepath.Join(cwd, "fifo.txt"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	devices, err := remote.OpenDevices(filepath.Join(t.TempDir(), "devices.json"))
+	devices, err := remote.OpenDevices(store)
 	if err != nil {
 		t.Fatal(err)
 	}
-	code, err := devices.PairCode(time.Now())
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, token, err := devices.Exchange(code, "test", time.Now())
-	if err != nil {
-		t.Fatal(err)
-	}
+	_, token := pairTestDevice(t, devices)
 	c := &commandLine{store: store}
 	preview := c.uiMethods(nil, func(error) {})["threads.previewFile"]
 	if preview == nil || c.readMethods(nil, func(error) {})["threads.previewFile"] != nil {
 		t.Fatal("project files must be accessible on UI transports but not shiori.sock")
 	}
-	g := &remote.Gateway{Devices: devices, Methods: socketapi.Methods{"threads.previewFile": preview}}
-	server := httptest.NewTLSServer(g)
-	defer server.Close()
+	g := &remote.Gateway{MachineID: store.MachineID(), Devices: devices, Methods: socketapi.Methods{"threads.previewFile": preview}}
+	call := gatewayCall(t, g)
+	if _, code := call(token, "threads.previewFile", map[string]string{"id": id, "path": "ok.md"}); code != "forbidden" {
+		t.Fatal("preview before opt-in", code)
+	}
+	if err := store.SetRemoteProjectExecution(project.ID, true); err != nil {
+		t.Fatal(err)
+	}
+
 	for _, tc := range []struct{ name, id, path, want, content string }{
-		{"relative", id, "ok.md", "", "hello"}, {"absolute", id, filepath.Join(cwd, "ok.md"), "", "hello"}, {"additional", id, filepath.Join(extra, "extra.txt"), "", "extra"},
+		{"nested symlink", id, "shared/extra.txt", "", "extra"}, {"registered alias", id, filepath.Join(alias, "ok.md"), "", "hello"}, {"relative", id, "ok.md", "", "hello"}, {"absolute", id, filepath.Join(cwd, "ok.md"), "", "hello"}, {"additional", id, filepath.Join(extra, "extra.txt"), "", "extra"},
 		{"missing thread", "00000000-0000-0000-0000-000000000000", "ok.md", "not_found", ""},
 		{"unregistered work directory", unregisteredID, "secret.txt", "forbidden", ""},
 		{"outside", id, filepath.Join(outside, "secret.txt"), "forbidden", ""}, {"traversal", id, "../outside.txt", "forbidden", ""},
@@ -87,30 +93,16 @@ func TestMobileFilePreviewHTTP(t *testing.T) {
 		{"oversize", id, "large.txt", "invalid_params", ""}, {"secret name", id, ".env.txt", "forbidden", ""}, {"url", id, "https://example.org/ok.md", "invalid_params", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			body, _ := json.Marshal(map[string]any{"v": 1, "id": 1, "method": "threads.previewFile", "params": map[string]string{"id": tc.id, "path": tc.path}})
-			req, _ := http.NewRequest("POST", server.URL+"/rpc", bytes.NewReader(body))
-			req.Header.Set("Content-Type", "application/json")
-			req.Header.Set("Authorization", "Bearer "+token)
-			resp, err := server.Client().Do(req)
-			if err != nil {
-				t.Fatal(err)
+			raw, reason := call(token, "threads.previewFile", map[string]string{"id": tc.id, "path": tc.path})
+			if reason != tc.want {
+				t.Fatalf("error = %s, want %s", reason, tc.want)
 			}
-			defer resp.Body.Close()
-			var result struct {
-				Result mobileFilePreview `json:"result"`
-				Error  *socketapi.Error  `json:"error"`
-			}
-			if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
-				t.Fatal(err)
-			}
-			if tc.want != "" {
-				if result.Error == nil || result.Error.Code != tc.want {
-					t.Fatalf("error = %+v, want %s", result.Error, tc.want)
-				}
+			if reason != "" {
 				return
 			}
-			if result.Error != nil || string(result.Result.Data) != tc.content {
-				t.Fatalf("result=%+v error=%+v", result.Result, result.Error)
+			var result mobileFilePreview
+			if err := json.Unmarshal(raw, &result); err != nil || string(result.Data) != tc.content {
+				t.Fatalf("result=%+v error=%v", result, err)
 			}
 		})
 	}
@@ -118,6 +110,10 @@ func TestMobileFilePreviewHTTP(t *testing.T) {
 
 func TestPreviewOpenDuringSymlinkReplacement(t *testing.T) {
 	root, outside := t.TempDir(), t.TempDir()
+	root, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		t.Fatal(err)
+	}
 	target := filepath.Join(root, "file.txt")
 	if err := os.WriteFile(target, []byte("inside"), 0600); err != nil {
 		t.Fatal(err)

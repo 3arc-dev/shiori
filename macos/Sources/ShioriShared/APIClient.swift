@@ -24,10 +24,12 @@ public struct ProviderDiagnostic: Decodable, Equatable, Identifiable, Sendable {
 public struct RemoteDevice: Decodable, Identifiable, Equatable, Sendable {
     public let id: String
     public let name: String
+    public let scope: PeerScope
     public let createdAt: String
     public let lastSeenAt: String?
 
-    public init(id: String, name: String, createdAt: String, lastSeenAt: String? = nil) {
+    public init(id: String, name: String, createdAt: String, lastSeenAt: String? = nil, scope: PeerScope = .readOnly) {
+        self.scope = scope
         self.id = id
         self.name = name
         self.createdAt = createdAt
@@ -186,29 +188,26 @@ public struct HandoffMutation: Codable, Equatable, Sendable {
     }
 }
 
-private struct RPCEnvelopeError: Decodable {
-    let code: String
-    let message: String
+public struct ChangeNotice: Sendable {
+    public let daemonInstanceId: String
+    public let generation: UInt64
+
+    public init(daemonInstanceId: String, generation: UInt64) {
+        self.daemonInstanceId = daemonInstanceId
+        self.generation = generation
+    }
 }
 
-private struct RPCResponseEnvelope: Decodable {
-    let v: Int
-    let id: Int64?
-    let error: RPCEnvelopeError?
-}
-
-private struct RPCResultEnvelope<T: Decodable>: Decodable {
-    let result: T
-}
-
+/// Parameters and results are local view-model data. The transport maps
+/// each operation to a generated Connect method and Protobuf message.
 public protocol RPCTransport: Sendable {
-    func send(requestBody: Data) async throws -> Data
+    func call(method: String, params: Data) async throws -> Data
+    func changes() async throws -> AsyncThrowingStream<ChangeNotice, Error>
     func close() async
 }
 
 public actor APIClient {
     private let transport: any RPCTransport
-    private var nextID: Int64 = 0
     private let decoder = JSONDecoder()
 
     public init(transport: any RPCTransport) {
@@ -227,23 +226,22 @@ public actor APIClient {
 
     public func createRemotePairingURI() async throws -> String {
         struct Pairing: Decodable { let uri: String }
-        do {
-            let pairing: Pairing = try await callDecode(method: "remote.pair", params: nil)
-            return pairing.uri
-        } catch APIError.rpc("remote_disabled", _) {
-            let pairing: Pairing = try await callDecode(method: "remote.enableAndPair", params: nil)
-            return pairing.uri
-        }
+        let pairing: Pairing = try await callDecode(method: "remote.pair", params: nil)
+        return pairing.uri
+    }
+
+    public func enableRemoteAndPair() async throws -> String {
+        struct Pairing: Decodable { let uri: String }
+        let pairing: Pairing = try await callDecode(method: "remote.enableAndPair", params: nil)
+        return pairing.uri
     }
 
     public func listThreads() async throws -> [ThreadItem] {
         try await callDecode(method: "threads.list", params: nil)
     }
 
-    public func waitForChanges(generation: UInt64) async throws -> UInt64 {
-        struct Change: Decodable { let generation: UInt64 }
-        let result: Change = try await callDecode(method: "ui.waitChanges", params: ["generation": generation])
-        return result.generation
+    public func changes() async throws -> AsyncThrowingStream<ChangeNotice, Error> {
+        try await transport.changes()
     }
 
     public func rewindThread(id: String, turnId: String, expectedDraftGeneration: UInt64 = 0, lastTurnId: String) async throws -> MutationResult {
@@ -710,8 +708,141 @@ public actor APIClient {
         _ = try await call(method: "remoteProjects.set", params: ["projectId": projectID, "allow": allow])
     }
 
+    public func executionProjects() async throws -> [String: Bool] {
+        try await callDecode(method: "executionProjects.get", params: nil)
+    }
+
+    public func setExecutionProject(projectID: String, allow: Bool) async throws {
+        _ = try await call(method: "executionProjects.set", params: ["projectId": projectID, "allow": allow])
+    }
+
+    public func listPendingPairings() async throws -> [PendingPairing] {
+        let result: PeerList<PendingPairing> = try await callDecode(method: "remote.pending", params: nil)
+        return result.items
+    }
+
+    public func decidePairing(id: String, approve: Bool, scope: PeerScope? = nil) async throws {
+        var params: [String: Any] = ["id": id, "approve": approve]
+        if approve { params["scope"] = (scope ?? .readOnly).rawValue }
+        _ = try await call(method: "remote.decide", params: params)
+    }
+
     public func listRemoteDevices() async throws -> [RemoteDevice] {
-        try await callDecode(method: "remote.devices", params: nil)
+        let result: PeerList<RemoteDevice> = try await callDecode(method: "remote.devices", params: nil)
+        return result.items
+    }
+
+    public func setRemoteDeviceScope(id: String, scope: PeerScope) async throws {
+        _ = try await call(method: "remote.scope", params: ["id": id, "scope": scope.rawValue])
+    }
+
+    public func listTargets() async throws -> [PeerTarget] {
+        let result: PeerList<PeerTarget> = try await callDecode(method: "targets.list", params: nil)
+        return result.items
+    }
+
+    public func pairTarget(name: String, uri: String, deviceName: String) async throws -> PeerTarget {
+        try await callDecode(method: "targets.pair", params: ["name": name, "uri": uri, "deviceName": deviceName])
+    }
+
+    public func removeTarget(_ target: PeerTarget) async throws {
+        _ = try await call(method: "targets.remove", params: ["name": target.name, "deviceId": target.deviceId])
+    }
+
+    public func checkTarget(_ target: PeerTarget) async throws -> PeerCheck {
+        try await callDecode(method: "targets.check", params: ["name": target.name, "deviceId": target.deviceId])
+    }
+
+    public func handoffWrites(enable: Bool? = nil) async throws -> Bool {
+        struct Response: Decodable { let enabled: Bool }
+        var args: [String: Any] = ["action": "status"]
+        if let enable {
+            args["action"] = enable ? "enable" : "disable"
+            if enable { args["allReadersUpdated"] = true }
+        }
+        let result: Response = try await callDecode(method: "remote.handoffWrites", params: args)
+        return result.enabled
+    }
+
+    public func savedHandoffs(_ target: PeerTarget) async throws -> [SavedHandoff] {
+        let result: PeerList<SavedHandoff> = try await callDecode(method: "targets.listHandoffs", params: [
+            "name": target.name, "deviceId": target.deviceId,
+        ])
+        return result.items
+    }
+
+    public func prepareHandoff(_ target: PeerTarget, source: ThreadRef, snapshot: Bool, turns: Int, projectID: String,
+                               provider: ProviderKind, permissionMode: PermissionMode, instruction: String) async throws -> PeerHandoff {
+        try await callDecode(method: "targets.prepareHandoff", params: [
+            "name": target.name, "deviceId": target.deviceId, "sourceMachineId": source.machineId,
+            "sourceId": source.threadId, "snapshot": snapshot, "turns": turns, "projectId": projectID,
+            "provider": provider.rawValue, "permissionMode": permissionMode.rawValue, "nextInstruction": instruction,
+        ])
+    }
+
+    public func targetHandoff(_ target: PeerTarget, id: String, action: PeerHandoffAction,
+                              reviewed: PeerHandoff? = nil) async throws -> PeerHandoff {
+        var params: [String: Any] = [
+            "name": target.name, "deviceId": target.deviceId, "handoffId": id, "action": action.rawValue,
+        ]
+        if action != .check {
+            guard let reviewed, reviewed.handoffId == id, reviewed.nextAction == action else {
+                throw APIError.invalidResponse(UIString.peerMismatch.text(.stored()))
+            }
+            params["digest"] = reviewed.digest
+            if action == .send, let child = reviewed.id, let generation = reviewed.draftGeneration {
+                params["id"] = child
+                params["draftGeneration"] = generation
+            }
+        }
+        let result: PeerHandoff = try await callDecode(method: "targets.handoff", params: params)
+        guard result.handoffId == id, reviewed == nil || reviewed?.digest == result.digest else {
+            throw APIError.invalidResponse(UIString.peerMismatch.text(.stored()))
+        }
+        return result
+    }
+
+    public func runTarget(_ target: PeerTarget, projectID: String, provider: ProviderKind,
+                          prompt: String, permissionMode: PermissionMode) async throws -> PeerRun {
+        try await callDecode(method: "targets.run", params: [
+            "name": target.name, "deviceId": target.deviceId, "projectId": projectID,
+            "provider": provider.rawValue, "prompt": prompt, "permissionMode": permissionMode.rawValue,
+        ])
+    }
+
+    public func targetSession(_ target: PeerTarget, id: String) async throws -> PeerSession {
+        try await callDecode(method: "targets.session", params: [
+            "name": target.name, "deviceId": target.deviceId, "id": id,
+        ])
+    }
+
+    public func answerTarget(_ target: PeerTarget, id: String, turnID: String,
+                             requestID: String, optionID: String) async throws {
+        _ = try await call(method: "targets.answer", params: [
+            "name": target.name, "deviceId": target.deviceId, "id": id,
+            "turnId": turnID, "requestId": requestID, "optionId": optionID,
+        ])
+    }
+
+    public func syncStatus() async throws -> [PeerSyncStatus] {
+        let result: PeerList<PeerSyncStatus> = try await callDecode(method: "sync.status", params: nil)
+        return result.items
+    }
+
+    public func setHistorySync(_ target: PeerTarget, enabled: Bool) async throws -> PeerSyncStatus {
+        struct Response: Decodable { let status: PeerSyncStatus }
+        let result: Response = try await callDecode(method: "sync.set", params: [
+            "name": target.name, "deviceId": target.deviceId, "enabled": enabled,
+        ])
+        return result.status
+    }
+
+    public func pullHistory(_ target: PeerTarget) async throws -> PeerSyncStatus {
+        struct Response: Decodable { let status: PeerSyncStatus }
+        let result: Response = try await callDecode(method: "sync.pull", params: [
+            "name": target.name, "deviceId": target.deviceId,
+        ])
+        return result.status
     }
 
     public func revokeRemoteDevice(id: String) async throws {
@@ -734,7 +865,8 @@ public actor APIClient {
     }
 
     public func listProjects() async throws -> [ProjectItem] {
-        try await callDecode(method: "projects.list", params: nil)
+        let result: PeerList<ProjectItem> = try await callDecode(method: "projects.list", params: nil)
+        return result.items
     }
 
     public func addProject(
@@ -795,23 +927,12 @@ public actor APIClient {
     }
 
     private func call(method: String, params: [String: Any]?) async throws -> Data {
-        nextID += 1
-        let id = nextID
-        let payload: [String: Any] = ["v": 1, "id": id, "method": method, "params": params ?? [:]]
-        let body = try JSONSerialization.data(withJSONObject: payload, options: .withoutEscapingSlashes)
-        guard body.count <= 1 << 20 else { throw APIError.transport(UIString.sharedRequestTooLarge.text(UILanguage.stored())) }
-        let frame = try await transport.send(requestBody: body)
-        guard frame.count <= 64 << 20,
-              let envelope = try? decoder.decode(RPCResponseEnvelope.self, from: frame),
-              envelope.v == 1, envelope.id == id else {
-            throw APIError.invalidResponse(UIString.sharedInvalidRPC.text(UILanguage.stored()))
-        }
-        if let error = envelope.error { throw APIError.rpc(code: error.code, message: error.message) }
-        return frame
+        let data = try JSONSerialization.data(withJSONObject: params ?? [:], options: .withoutEscapingSlashes)
+        return try await transport.call(method: method, params: data)
     }
 
     private func callDecode<T: Decodable>(method: String, params: [String: Any]?) async throws -> T {
-        let frame = try await call(method: method, params: params)
-        return try decoder.decode(RPCResultEnvelope<T>.self, from: frame).result
+        let data = try await call(method: method, params: params)
+        return try decoder.decode(T.self, from: data)
     }
 }

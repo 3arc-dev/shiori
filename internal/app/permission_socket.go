@@ -3,11 +3,9 @@ package app
 import (
 	"context"
 	"crypto/sha256"
-	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net"
 	"os"
 	"path/filepath"
@@ -16,6 +14,8 @@ import (
 
 	"github.com/3arc-dev/shiori/internal/domain"
 	"github.com/3arc-dev/shiori/internal/socketapi"
+	"github.com/3arc-dev/shiori/internal/state"
+	"github.com/3arc-dev/shiori/internal/wire"
 	"golang.org/x/sys/unix"
 )
 
@@ -24,6 +24,7 @@ type permissionSocketParams struct {
 	TurnID    string `json:"turnId"`
 	RequestID string `json:"requestId"`
 	OptionID  string `json:"optionId"`
+	DeviceID  string `json:"deviceId,omitempty"`
 }
 
 func permissionSocketPath(root, threadID string) (string, error) {
@@ -54,7 +55,7 @@ func validOwned(info os.FileInfo, mode os.FileMode) bool {
 
 // StartPermissionSocket receives answers only for this live thread and turn.
 // answer must validate that the request and option are still pending.
-func StartPermissionSocket(ctx context.Context, root, threadID, turnID string, answer func(context.Context, string, string) error) (func(), error) {
+func StartPermissionSocket(ctx context.Context, root, threadID, turnID string, answer func(ctx context.Context, requestID, optionID, deviceID string) error) (func(), error) {
 	path, err := permissionSocketPath(root, threadID)
 	if err != nil {
 		return nil, err
@@ -67,10 +68,12 @@ func StartPermissionSocket(ctx context.Context, root, threadID, turnID string, a
 		if err := json.Unmarshal(raw, &p); err != nil || p.ThreadID != threadID || p.TurnID != turnID || p.RequestID == "" || len(p.RequestID) > 256 || p.OptionID == "" || len(p.OptionID) > 256 {
 			return nil, &socketapi.Error{Code: "invalid_params", Message: "Invalid permission option"}
 		}
-		if err := answer(ctx, p.RequestID, p.OptionID); err != nil {
+		if err := answer(ctx, p.RequestID, p.OptionID, p.DeviceID); err != nil {
 			code := "internal"
 			if errors.Is(err, domain.ErrConflict) {
 				code = "conflict"
+			} else if errors.Is(err, state.ErrRemoteForbidden) {
+				code = "forbidden"
 			}
 			return nil, &socketapi.Error{Code: code, Message: err.Error()}
 		}
@@ -134,12 +137,16 @@ func startRunSocket(ctx context.Context, path string, methods socketapi.Methods)
 	}
 	serverCtx, cancel := context.WithCancel(ctx)
 	done := make(chan struct{})
-	go func() { defer close(done); _ = socketapi.ServeNamed(serverCtx, listener, methods) }()
+	go func() { defer close(done); _ = socketapi.ServeNamed(serverCtx, listener, methods, wire.Worker) }()
 	return func() { cancel(); cleanup(); <-done }, nil
 }
 
 // AnswerPermissionSocket submits a response to a live run owned by this user.
 func AnswerPermissionSocket(ctx context.Context, root, threadID, turnID, requestID, optionID string) error {
+	return answerPermissionSocket(ctx, root, threadID, turnID, requestID, optionID, "")
+}
+
+func answerPermissionSocket(ctx context.Context, root, threadID, turnID, requestID, optionID, deviceID string) error {
 	path, err := permissionSocketPath(root, threadID)
 	if err != nil {
 		return err
@@ -147,7 +154,7 @@ func AnswerPermissionSocket(ctx context.Context, root, threadID, turnID, request
 	if !domain.ValidID(turnID) || requestID == "" || len(requestID) > 256 || optionID == "" || len(optionID) > 256 {
 		return domain.ErrInvalid
 	}
-	return callRunSocket(ctx, path, "permission.answer", permissionSocketParams{threadID, turnID, requestID, optionID})
+	return callRunSocket(ctx, path, "permission.answer", permissionSocketParams{threadID, turnID, requestID, optionID, deviceID})
 }
 
 func callRunSocket(ctx context.Context, path, method string, params any) error {
@@ -178,23 +185,16 @@ func callRunSocket(ctx context.Context, path, method string, params any) error {
 	if peerErr != nil {
 		return peerErr
 	}
-	stop := context.AfterFunc(ctx, func() { conn.Close() })
-	defer stop()
-	if err := ctx.Err(); err != nil {
-		return err
+	if ctx.Err() != nil {
+		return ctx.Err()
 	}
-	if deadline, ok := ctx.Deadline(); ok {
-		conn.SetDeadline(deadline)
-	} else {
-		conn.SetDeadline(time.Now().Add(10 * time.Second))
+	if _, ok := ctx.Deadline(); !ok {
+		var stop context.CancelFunc
+		ctx, stop = context.WithTimeout(ctx, 10*time.Second)
+		defer stop()
 	}
-	body, err := json.Marshal(map[string]any{"v": 1, "id": 1, "method": method, "params": params})
-	if err != nil {
-		return err
-	}
-	var header [4]byte
-	binary.BigEndian.PutUint32(header[:], uint32(len(body)))
-	buffers := net.Buffers{header[:], body}
+	client := socketapi.NewClient(conn)
+	defer client.Close()
 	unknown := func(err error) error {
 		if ctx.Err() != nil {
 			err = ctx.Err()
@@ -210,37 +210,13 @@ func callRunSocket(ctx context.Context, path, method string, params any) error {
 		}
 		return fmt.Errorf("Could not confirm the result of the %s request. Check the session status before retrying: %w", label, err)
 	}
-	written, err := buffers.WriteTo(conn)
-	if err != nil {
-		if written > 0 {
-			return unknown(err)
-		}
-		if ctx.Err() != nil {
-			return ctx.Err()
-		}
-		return err
+	err = client.Call(ctx, method, params, nil)
+	if err == nil {
+		return nil
 	}
-	if _, err := io.ReadFull(conn, header[:]); err != nil {
-		return unknown(err)
+	var failure *socketapi.Error
+	if errors.As(err, &failure) && failure.Code != "response_too_large" {
+		return failure
 	}
-	n := binary.BigEndian.Uint32(header[:])
-	if n == 0 || n > socketapi.ResponseLimit {
-		return unknown(errors.New("Invalid response from the approval socket"))
-	}
-	data := make([]byte, n)
-	if _, err := io.ReadFull(conn, data); err != nil {
-		return unknown(err)
-	}
-	var response struct {
-		Version int              `json:"v"`
-		ID      int              `json:"id"`
-		Error   *socketapi.Error `json:"error"`
-	}
-	if json.Unmarshal(data, &response) != nil || response.Version != 1 || response.ID != 1 {
-		return unknown(errors.New("Invalid response from the approval socket"))
-	}
-	if response.Error != nil {
-		return response.Error
-	}
-	return nil
+	return unknown(err)
 }

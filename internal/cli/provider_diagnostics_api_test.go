@@ -4,15 +4,14 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/3arc-dev/shiori/internal/remote"
 	"github.com/3arc-dev/shiori/internal/socketapi"
+	"github.com/3arc-dev/shiori/internal/state"
 )
 
 func TestProviderDiagnosticsRPCAndHTTP(t *testing.T) {
@@ -49,33 +48,23 @@ func TestProviderDiagnosticsRPCAndHTTP(t *testing.T) {
 		t.Fatalf("invalid params: %+v", rpcErr)
 	}
 
-	devices, err := remote.OpenDevices(filepath.Join(t.TempDir(), "devices.json"))
+	store, err := state.Open(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
-	code, err := devices.PairCode(time.Now())
+	devices, err := remote.OpenDevices(store)
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, token, err := devices.Exchange(code, "test", time.Now())
-	if err != nil {
-		t.Fatal(err)
+	_, token := pairTestDevice(t, devices)
+	gateway := remote.Gateway{MachineID: store.MachineID(), Devices: devices, Methods: socketapi.Methods{"providers.diagnostics": handler}}
+	call := gatewayCall(t, &gateway)
+	if _, code := call("", "providers.diagnostics", nil); code != "unauthorized" {
+		t.Fatalf("unauthenticated: %s", code)
 	}
-	gateway := remote.Gateway{Devices: devices, Methods: socketapi.Methods{"providers.diagnostics": handler}}
-	request := func(auth string) *httptest.ResponseRecorder {
-		req := httptest.NewRequest("POST", "/rpc", strings.NewReader(`{"v":1,"id":1,"method":"providers.diagnostics","params":{}}`))
-		req.Header.Set("Content-Type", "application/json")
-		req.Header.Set("Authorization", auth)
-		w := httptest.NewRecorder()
-		gateway.ServeHTTP(w, req)
-		return w
-	}
-	if got := request(""); got.Code != 401 {
-		t.Fatalf("unauthenticated HTTP status: %d", got.Code)
-	}
-	got := request("Bearer " + token)
-	if got.Code != 200 || !strings.Contains(got.Body.String(), "codex test-version") || !strings.Contains(got.Body.String(), `"source":"daemon"`) {
-		t.Fatalf("HTTP status=%d body=%s", got.Code, got.Body.String())
+	got, codeValue := call(token, "providers.diagnostics", nil)
+	if codeValue != "" || !strings.Contains(string(got), "codex test-version") || !strings.Contains(string(got), `"source":"daemon"`) {
+		t.Fatalf("diagnostics: %s, %s", got, codeValue)
 	}
 }
 

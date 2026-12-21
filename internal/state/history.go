@@ -1,6 +1,7 @@
 package state
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -11,11 +12,14 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/3arc-dev/shiori/internal/domain"
 )
 
 const version = 1
+const missingHistorySequence = "Missing history sequence number"
+const strayHistoryFile = "Found a file outside the history sequence"
 
 type metadata struct {
 	Title     string `json:"title"`
@@ -51,8 +55,19 @@ type End struct {
 	ReapUnconfirmed bool   `json:"-"`
 }
 
+// A pointer field would silently accept "handoff":null in pre-handoff changes.
+type handoffChange domain.HandoffLink
+
+func (h *handoffChange) UnmarshalJSON(data []byte) error {
+	if err := json.Unmarshal(data, (*domain.HandoffLink)(h)); err != nil || h.HandoffID == "" {
+		return errInvalidHistory
+	}
+	return nil
+}
+
 type change struct {
 	Kind     string                     `json:"kind"`
+	Handoff  handoffChange              `json:"handoff,omitzero"`
 	Thread   *metadata                  `json:"thread,omitempty"`
 	Start    *start                     `json:"start,omitempty"`
 	Events   []Event                    `json:"events,omitempty"`
@@ -74,6 +89,7 @@ type historyThread struct {
 	// An unsent fork can still point into a replaced conversation.
 	replaced   [][]domain.Turn
 	thread     domain.Thread
+	handoff    *domain.HandoffLink
 	repoKey    string
 	generation uint64
 	deleted    bool
@@ -102,7 +118,7 @@ var errInvalidHistory = errors.New("Invalid history or state transition")
 func fileName(seq uint64) string { return fmt.Sprintf("%020d.json", seq) }
 
 func parseCanonicalSeq(name string) (uint64, bool) {
-	if len(name) != len("00000000000000000000.json") || !strings.HasSuffix(name, ".json") {
+	if len(name) != len("00000000000000000000.json") || !strings.HasSuffix(name, ".json") || name[:20] > "18446744073709551615" {
 		return 0, false
 	}
 	var seq uint64
@@ -204,7 +220,7 @@ func (tx *Tx) loadMachine(root, machineID string, own bool) {
 			if allDigits {
 				diagnose(0, "Invalid sequence file", true)
 			} else {
-				diagnose(0, "Found a file outside the history sequence", false)
+				diagnose(0, strayHistoryFile, false)
 			}
 		case conflictPattern.MatchString(name):
 			seq, err := strconv.ParseUint(name[:20], 10, 64)
@@ -215,14 +231,14 @@ func (tx *Tx) loadMachine(root, machineID string, own bool) {
 				diagnose(0, "Conflicting file with an unknown sequence number", true)
 			}
 		default:
-			diagnose(0, "Found a file outside the history sequence", false)
+			diagnose(0, strayHistoryFile, false)
 		}
 	}
 	sort.Slice(seqs, func(i, j int) bool { return seqs[i] < seqs[j] })
 	for index, seq := range seqs {
 		expected := uint64(index) + 1
 		if seq != expected {
-			diagnose(expected, "Missing history sequence number", true)
+			diagnose(expected, missingHistorySequence, true)
 			return
 		}
 		if conflicts[seq] {
@@ -244,12 +260,39 @@ func (tx *Tx) loadMachine(root, machineID string, own bool) {
 }
 
 func (tx *Tx) applySeqFile(dir, machineID string, seq uint64, name string, own bool) (bool, string) {
-	var item batch
-	if err := readJSON(filepath.Join(dir, name), &item, true); err != nil {
+	data, err := readFile(filepath.Join(dir, name))
+	if err != nil {
 		return false, "Invalid history JSON"
 	}
+	return tx.applyBatch(data, machineID, seq, own)
+}
+
+func decodeHistoryBatch(data []byte) (batch, string) {
+	var item batch
+	if !utf8.Valid(data) || decodeJSON(data, &item, true) != nil {
+		return item, "Invalid history JSON"
+	}
 	if item.Version != version {
-		return false, "Unsupported history version"
+		return item, "Unsupported history version"
+	}
+	// Only new cross-machine handoff batches use the exact writer encoding.
+	// DisallowUnknownFields alone accepts duplicate, case-folded and null fields.
+	for _, c := range item.Changes {
+		if c.Kind == "handoff" {
+			canonical, err := json.Marshal(item)
+			if err != nil || !bytes.Equal(bytes.TrimSpace(data), canonical) {
+				return item, "Invalid handoff batch encoding"
+			}
+			break
+		}
+	}
+	return item, ""
+}
+
+func (tx *Tx) applyBatch(data []byte, machineID string, seq uint64, own bool) (bool, string) {
+	item, problem := decodeHistoryBatch(data)
+	if problem != "" {
+		return false, problem
 	}
 	if !own && domain.ValidID(item.ThreadID) && tx.history[item.ThreadID].thread.ID == "" {
 		if _, err := os.Lstat(tx.localFile(item.ThreadID)); !errors.Is(err, os.ErrNotExist) {
@@ -262,6 +305,7 @@ func (tx *Tx) applySeqFile(dir, machineID string, seq uint64, name string, own b
 	if item.Seq != seq || item.MachineID != machineID || tx.apply(item) != nil {
 		return false, "Invalid history identifier, schema, or state transition"
 	}
+	tx.recordBatch(machineID, data)
 	return true, ""
 }
 
@@ -288,6 +332,13 @@ func (tx *Tx) apply(item batch) error {
 		next.thread.Turns = append([]domain.Turn{}, previous.thread.Turns...)
 	}
 	for _, update := range item.Changes {
+		if update.Handoff.HandoffID != "" {
+			for _, h := range tx.history {
+				if h.handoff != nil && h.thread.OwnerMachineID == item.MachineID && h.handoff.HandoffID == update.Handoff.HandoffID {
+					return errInvalidHistory
+				}
+			}
+		}
 		// The first running event carries the immutable link. Older history
 		// readers already accept additional fields on status events.
 		for _, event := range update.Events {
@@ -325,6 +376,46 @@ func (tx *Tx) apply(item batch) error {
 	return nil
 }
 
+func validHandoffLink(item batch, link domain.HandoffLink) bool {
+	return len(item.Changes) == 2 && item.Changes[0].Kind == "create" &&
+		CanonicalOwner(link.HandoffID) && CanonicalOwner(link.Child.MachineID) && CanonicalOwner(link.Child.ThreadID) &&
+		link.Child.MachineID == item.MachineID && link.Child.ThreadID == item.ThreadID &&
+		validHandoffParent(link.Parent, item.MachineID) && !strings.EqualFold(link.Parent.ThreadID, item.ThreadID)
+}
+
+func validHandoffParent(parent domain.ThreadRef, owner string) bool {
+	// Sessions imported from the original store may predate UUID session IDs.
+	return CanonicalOwner(parent.MachineID) && parent.MachineID != owner && domain.ValidID(parent.ThreadID) &&
+		(!domain.ValidMachineID(parent.ThreadID) || CanonicalOwner(parent.ThreadID))
+}
+
+// Build the inverse relation from live children. Links belong to the child,
+// even while the parent is missing, and do not change the parent's timestamps.
+func (tx *Tx) applySharedHandoffs(threads []*domain.Thread) {
+	byRef := make(map[domain.ThreadRef]*domain.Thread, len(threads))
+	for _, t := range threads {
+		t.Ref = &domain.ThreadRef{MachineID: t.OwnerMachineID, ThreadID: t.ID}
+		byRef[*t.Ref] = t
+	}
+	for _, h := range tx.history {
+		if h.handoff == nil || h.deleted {
+			continue
+		}
+		link := *h.handoff
+		if child := byRef[link.Child]; child != nil {
+			child.ParentHandoff = &link
+		}
+		if parent := byRef[link.Parent]; parent != nil {
+			parent.ChildHandoffs = append(parent.ChildHandoffs, link)
+		}
+	}
+	for _, t := range threads {
+		sort.Slice(t.ChildHandoffs, func(i, j int) bool {
+			return t.ChildHandoffs[i].Child.ThreadID < t.ChildHandoffs[j].Child.ThreadID
+		})
+	}
+}
+
 // applyEventsExclusive validates and applies a single-change events batch in
 // place during an unpublished history replay, avoiding O(E^2) slice and map
 // cloning across thousands of sequential batches. If any check fails, nothing
@@ -338,7 +429,7 @@ func (tx *Tx) applyEventsExclusive(h *historyThread, item batch, c change) (bool
 	if h.deleted || h.thread.ID == "" || !h.thread.Running() || len(c.Events) == 0 {
 		return true, errInvalidHistory
 	}
-	if c.Thread != nil || c.Start != nil || c.Finish != nil || c.Commands != nil || c.Value != nil {
+	if c.Thread != nil || c.Start != nil || c.Finish != nil || c.Commands != nil || c.Value != nil || c.Handoff.HandoffID != "" {
 		return true, errInvalidHistory
 	}
 	last := &h.thread.Turns[len(h.thread.Turns)-1]
@@ -429,7 +520,7 @@ func (h *historyThread) applyChange(item batch, c change) error {
 		return errInvalidHistory
 	}
 	fields := 0
-	for _, present := range []bool{c.Thread != nil, c.Start != nil, c.Finish != nil, c.Commands != nil, c.Value != nil, c.Events != nil} {
+	for _, present := range []bool{c.Thread != nil, c.Start != nil, c.Finish != nil, c.Commands != nil, c.Value != nil, c.Events != nil, c.Handoff.HandoffID != ""} {
 		if present {
 			fields++
 		}
@@ -450,6 +541,12 @@ func (h *historyThread) applyChange(item batch, c change) error {
 			Status: "draft", PermissionMode: domain.DefaultPermissionMode(c.Thread.Provider), Turns: []domain.Turn{},
 		}
 		h.repoKey = c.Thread.RepoKey
+	case "handoff":
+		link := domain.HandoffLink(c.Handoff)
+		if !validHandoffLink(item, link) {
+			return errInvalidHistory
+		}
+		h.handoff = &link
 	case "start":
 		if c.Start == nil || h.thread.Running() || domain.StringValue(h.thread.ArchivedAt) != nil ||
 			!domain.ValidID(c.Start.TurnID) || !domain.ValidTime(c.Start.SentAt) || c.Start.Generation <= h.generation {
@@ -773,6 +870,9 @@ func validEvent(e domain.Event) bool {
 }
 
 func (tx *Tx) append(id string, at string, changes ...change) error {
+	if err := tx.checkWriter(); err != nil {
+		return err
+	}
 	item := batch{version, tx.store.machine, tx.seq + 1, id, at, changes}
 	previous, exists := tx.history[id]
 	if err := tx.apply(item); err != nil {
@@ -780,7 +880,11 @@ func (tx *Tx) append(id string, at string, changes ...change) error {
 	}
 	tx.historyDirty = true
 	file := filepath.Join(tx.store.root, "history", item.MachineID, fileName(item.Seq))
-	if err := writeJSON(file, item, true); err != nil {
+	data, err := marshalLine(item)
+	if err == nil {
+		err = writeFile(file, data, true)
+	}
+	if err != nil {
 		if exists {
 			tx.history[id] = previous
 		} else {
@@ -789,6 +893,7 @@ func (tx *Tx) append(id string, at string, changes ...change) error {
 		return err
 	}
 	tx.seq = item.Seq
+	tx.recordBatch(item.MachineID, data)
 	if tx.applied == nil {
 		tx.applied = map[string]uint64{}
 	}

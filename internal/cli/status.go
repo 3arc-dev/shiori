@@ -14,6 +14,7 @@ import (
 
 type statusReport struct {
 	DaemonInstanceID  string   `json:"daemonInstanceId,omitempty"`
+	DeviceScope       string   `json:"deviceScope,omitempty"`
 	Capabilities      []string `json:"capabilities,omitempty"`
 	StateRoot         string   `json:"stateRoot"`
 	MachineID         string   `json:"machineId"`

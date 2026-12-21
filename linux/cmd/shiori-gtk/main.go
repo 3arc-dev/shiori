@@ -3,6 +3,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -37,7 +38,7 @@ func main() {
 		if len(args) > 1 {
 			ref, err := linkRef(args[1])
 			if err != nil || len(args) != 2 {
-				ui.notice("Expected one shiori://session/<id> link.")
+				ui.notice(tr("Expected one shiori://session/<id> link."))
 				return 1
 			}
 			ui.pendingRef = ref
@@ -65,6 +66,8 @@ type window struct {
 	cancel                                                         context.CancelFunc
 	core                                                           *socketclient.Client
 	connecting, loading, refreshAgain, ready, closing, runStarting bool
+	pairingComputer                                                bool
+	changingHandoffWrites                                          bool
 	epoch                                                          uint64
 	pendingRef                                                     string
 	prefs                                                          preferences
@@ -109,6 +112,7 @@ type window struct {
 func newWindow(app *gtk.Application) *window {
 	ctx, cancel := context.WithCancel(context.Background())
 	w := &window{app: app, ctx: ctx, cancel: cancel, prefs: loadPrefs(), edits: map[string]*editor{}, unread: map[string]bool{}, pending: map[string]bool{}}
+	japanese = useJapanese(w.prefs.Language, glib.GetLanguageNames())
 	w.win = gtk.NewWindow()
 	w.win.SetApplication(app)
 	w.win.SetTitle("Shiori")
@@ -123,8 +127,8 @@ func newWindow(app *gtk.Application) *window {
 	w.header = row(6)
 	w.header.AddCSSClass("session-header")
 	w.alertText = paragraph("")
-	w.retry = button("Reconnect", w.connect)
-	w.alert = row(8, w.alertText, w.retry, icon("window-close", "Dismiss", func() { w.alert.SetVisible(false) }))
+	w.retry = button(tr("Reconnect"), w.connect)
+	w.alert = row(8, w.alertText, w.retry, icon("window-close", tr("Dismiss"), func() { w.alert.SetVisible(false) }))
 	w.alert.AddCSSClass("notice")
 	w.alert.SetVisible(false)
 	w.draftBanner = row(8)
@@ -182,7 +186,7 @@ func binaryPath() (string, error) {
 	}
 	path, err := exec.LookPath("shiori")
 	if err != nil {
-		return "", fmt.Errorf("Install shiori beside shiori-gtk or on PATH: %w", err)
+		return "", fmt.Errorf(tr("Install shiori beside shiori-gtk or on PATH: %w"), err)
 	}
 	return filepath.Abs(path)
 }
@@ -192,7 +196,7 @@ func (w *window) connect() {
 		return
 	}
 	w.connecting = true
-	w.connection.SetText("Connecting…")
+	w.connection.SetText(tr("Connecting…"))
 	w.composePane.SetSensitive(false)
 	w.alert.SetVisible(false)
 	go func() {
@@ -210,12 +214,12 @@ func (w *window) connect() {
 				return
 			}
 			w.core = core
-			w.connection.SetText("Local core")
+			w.connection.SetText(tr("Local core"))
 			if core.Daemon() {
-				w.connection.SetText("Local daemon")
+				w.connection.SetText(tr("Local daemon"))
 			}
 			w.refresh()
-			w.watch(core, 0)
+			w.watch(core)
 			w.loadModels(false)
 			w.loadQuota(false)
 		})
@@ -229,9 +233,9 @@ func (w *window) disconnected(err error) {
 	if old != nil {
 		go old.Close()
 	}
-	w.connection.SetText("Disconnected")
+	w.connection.SetText(tr("Disconnected"))
 	w.composePane.SetSensitive(false)
-	w.notice("Could not reach the Shiori core. " + err.Error())
+	w.notice(tr("Could not reach the Shiori core. ") + errorText(err))
 }
 
 func (w *window) notice(message string) {
@@ -243,14 +247,25 @@ func (w *window) notice(message string) {
 func (w *window) rpc(method string, args, result any, done func(error)) {
 	c := w.core
 	if c == nil {
-		done(fmt.Errorf("Shiori is disconnected"))
+		done(errors.New(tr("Shiori is disconnected")))
 		return
 	}
 	go func() {
 		ctx := w.ctx
-		if method != "threads.handoff" {
+		timeout := 90 * time.Second
+		switch method {
+		case "threads.handoff":
+			timeout = 0
+		case "targets.pair":
+			timeout = 6 * time.Minute
+		case "app.status", "targets.check", "targets.prepareHandoff", "targets.listHandoffs", "targets.handoff", "remote.handoffWrites":
+			timeout = 130 * time.Second
+		case "sync.pull":
+			timeout = 31 * time.Minute
+		}
+		if timeout > 0 {
 			var stop context.CancelFunc
-			ctx, stop = context.WithTimeout(w.ctx, 90*time.Second)
+			ctx, stop = context.WithTimeout(w.ctx, timeout)
 			defer stop()
 		}
 		err := c.Call(ctx, method, args, result)
@@ -258,8 +273,7 @@ func (w *window) rpc(method string, args, result any, done func(error)) {
 	}()
 }
 
-// Inherited UI connections only signal external notifications. Poll for
-// provider progress as well as changes made in another CLI process.
+// Keep quota and activity indicators fresh between notifications.
 func (w *window) poll() {
 	delay := uint(5000)
 	if slices.ContainsFunc(w.sessions, func(s session) bool { return s.Running() && !s.ReadOnly }) {
@@ -276,22 +290,18 @@ func (w *window) poll() {
 	})
 }
 
-func (w *window) watch(c *socketclient.Client, generation uint64) {
+func (w *window) watch(c *socketclient.Client) {
 	go func() {
-		var change struct{ Generation uint64 }
-		err := c.Call(w.ctx, "ui.waitChanges", params{"generation": generation}, &change)
+		err := c.Watch(w.ctx, func(_ string, _ uint64) {
+			glib.IdleAdd(func() {
+				if w.core == c {
+					w.requestRefresh()
+				}
+			})
+		})
 		glib.IdleAdd(func() {
-			if w.core != c {
-				return
-			}
-			if err != nil {
+			if w.ctx.Err() == nil && w.core == c && err != nil {
 				w.disconnected(err)
-				return
-			}
-			w.watch(c, change.Generation)
-			if change.Generation != generation {
-				// Coalesce event bursts without delaying control responses.
-				w.requestRefresh()
 			}
 		})
 	}()
@@ -330,6 +340,10 @@ func (w *window) refresh() {
 	w.loading = true
 	w.refreshAgain = false
 	c, id, epoch := w.core, w.sel, w.epoch
+	var expected *domain.ThreadRef
+	if i := slices.IndexFunc(w.sessions, func(s session) bool { return s.ID == id }); i >= 0 {
+		expected = w.sessions[i].Ref
+	}
 	go func() {
 		var list []session
 		var projects []domain.Project
@@ -341,9 +355,13 @@ func (w *window) refresh() {
 		if err == nil {
 			err = c.Call(ctx, "projects.list", nil, &projects)
 		}
-		if err == nil && id != "" && slices.ContainsFunc(list, func(s session) bool { return s.ID == id }) {
+		if err == nil && id != "" && slices.ContainsFunc(list, func(s session) bool { return matchesSession(s, id, expected) }) {
 			detail = &session{}
 			err = c.Call(ctx, "threads.get", params{"id": id}, detail)
+			if err == nil && !matchesSession(*detail, id, expected) {
+				// A deleted legacy ID may now resolve as a prefix of an unrelated ID.
+				detail = nil
+			}
 		}
 		glib.IdleAdd(func() {
 			w.loading = false
@@ -352,10 +370,10 @@ func (w *window) refresh() {
 				return
 			}
 			if err != nil {
-				w.notice(err.Error())
+				w.notice(errorText(err))
 			} else {
 				if pinErr != nil {
-					w.notice("Could not read pinned sessions. " + pinErr.Error())
+					w.notice(tr("Could not read pinned sessions. ") + errorText(pinErr))
 				} else if !slices.Equal(w.prefs.Pinned, pins) {
 					w.prefs.Pinned = pins
 					w.renderSidebar()
@@ -368,6 +386,10 @@ func (w *window) refresh() {
 			}
 		})
 	}()
+}
+
+func matchesSession(s session, id string, expected *domain.ThreadRef) bool {
+	return s.ID == id && (expected == nil || s.Ref != nil && *s.Ref == *expected && expected.ThreadID == id)
 }
 
 func (w *window) loaded(list []session, projects []domain.Project, detail *session) {
@@ -383,7 +405,7 @@ func (w *window) loaded(list []session, projects []domain.Project, detail *sessi
 		id, err := resolve(list, w.pendingRef)
 		w.pendingRef = ""
 		if err != nil {
-			w.notice(err.Error())
+			w.notice(errorText(err))
 		} else if id != w.sel {
 			w.open(id)
 			return
@@ -427,7 +449,9 @@ func (w *window) loaded(list []session, projects []domain.Project, detail *sessi
 	if changed || first || !same || w.active != w.edits[w.sel] {
 		w.renderHeader()
 	}
-	if !same || first || w.first < 0 {
+	// A related session can arrive or disappear without changing the selected detail.
+	shared := detail != nil && (detail.ParentHandoff != nil || len(detail.ChildHandoffs) > 0)
+	if !same || first || w.first < 0 || changed && shared {
 		w.renderConversation()
 	}
 	w.showEditor()
@@ -510,16 +534,16 @@ func (w *window) beforeClose() bool {
 		stopsRuns := w.core != nil && !w.core.Daemon() && w.hasLocalRun()
 		for _, e := range w.edits {
 			if e.problem != "" || e.dirty() && (e.id != "" || domain.HasPrompt(e.value.Prompt, e.value.Attachments)) {
-				message := "Some drafts could not be saved. Closing will discard your unsaved edits."
+				message := tr("Some drafts could not be saved. Closing will discard your unsaved edits.")
 				if stopsRuns {
-					message += " This will also stop runs started by the standalone core."
+					message += tr(" This will also stop runs started by the standalone core.")
 				}
-				confirm(w.win, "Discard unsaved changes?", message, "Discard and close", w.win.Destroy)
+				confirm(w.win, tr("Discard unsaved changes?"), message, tr("Discard and close"), w.win.Destroy)
 				return false
 			}
 		}
 		if stopsRuns {
-			confirm(w.win, "Quit Shiori?", "Closing a standalone window stops runs started by its core.", "Quit", w.win.Destroy)
+			confirm(w.win, tr("Quit Shiori?"), tr("Closing a standalone window stops runs started by its core."), tr("Quit"), w.win.Destroy)
 			return false
 		}
 		w.win.Destroy()

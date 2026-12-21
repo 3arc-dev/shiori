@@ -36,7 +36,7 @@ func (w *window) approvalSettings(win *gtk.Window, b *gtk.Box) {
 	var rules struct{ Patterns, ExactCommands []string }
 	w.rpc("approvalSettings.get", nil, &rules, func(err error) {
 		if err != nil {
-			editor.status.SetText(err.Error())
+			editor.status.SetText(errorText(err))
 			return
 		}
 		editor.previous = append([]string{}, rules.Patterns...)
@@ -45,7 +45,7 @@ func (w *window) approvalSettings(win *gtk.Window, b *gtk.Box) {
 		var judge judgeResult
 		w.rpc("judgeSettings.get", nil, &judge, func(err error) {
 			if err != nil {
-				editor.status.SetText(err.Error())
+				editor.status.SetText(errorText(err))
 				return
 			}
 			editor.load(judge)
@@ -79,12 +79,12 @@ func (a *approvalEditor) draw() {
 	b := a.panel
 	clear(b)
 	ids := []string{""}
-	names := map[string]string{"": "All projects"}
+	names := map[string]string{"": tr("All projects")}
 	for _, p := range a.w.projects {
 		ids = append(ids, p.ID)
 		names[p.ID] = p.Name
 	}
-	b.Append(namedField("Edit rules for", dropdown(ids, a.project, func(id string) string { return names[id] }, func(id string) {
+	b.Append(namedField(tr("Edit rules for"), dropdown(ids, a.project, func(id string) string { return names[id] }, func(id string) {
 		a.project = id
 		glib.IdleAdd(a.draw)
 	})))
@@ -94,7 +94,7 @@ func (a *approvalEditor) draw() {
 	if scope != "" {
 		patterns = over.Patterns
 	}
-	b.Append(paragraph("One rule per line. Start with shell, mcp or tool and a space. A regex must match the entire operation. Project rules extend the global list.", "dim-label"))
+	b.Append(paragraph(tr("One rule per line. Start with shell, mcp or tool and a space. A regex must match the entire operation. Project rules extend the global list."), "dim-label"))
 	rules, area := textArea(strings.Join(patterns, "\n"), 124)
 	rules.SetMonospace(true)
 	area.SetHasFrame(true)
@@ -110,7 +110,7 @@ func (a *approvalEditor) draw() {
 		}
 	})
 	if s := a.w.detail; s != nil && !s.ReadOnly {
-		b.Append(button("Review "+s.ref()+" approval history and suggested rules…", func() { a.history(*s, rules) }))
+		b.Append(button(fmt.Sprintf(tr("Review %s approval history and suggested rules…"), s.ref()), func() { a.history(*s, rules) }))
 	}
 	b.Append(gtk.NewSeparator(gtk.OrientationHorizontal))
 	if scope == "" {
@@ -119,23 +119,23 @@ func (a *approvalEditor) draw() {
 		a.projectJudge()
 	}
 	b.Append(gtk.NewSeparator(gtk.OrientationHorizontal))
-	b.Append(paragraph("Test uses the current rules and may contact the configured reviewer. The command is never executed.", "dim-label"))
-	command := field("", "Example command or tool operation")
-	test := button("Test", func() {
+	b.Append(paragraph(tr("Test uses the current rules and may contact the configured reviewer. The command is never executed."), "dim-label"))
+	command := field("", tr("Example command or tool operation"))
+	test := button(tr("Test"), func() {
 		if strings.TrimSpace(command.Text()) != "" {
 			a.apply(command.Text())
 		}
 	})
 	b.Append(row(6, command, test))
-	b.Append(button("Save rules and reviewer", func() { a.apply("") }, "suggested-action"))
+	b.Append(button(tr("Save rules and reviewer"), func() { a.apply("") }, "suggested-action"))
 }
 
 func (a *approvalEditor) globalJudge() {
 	j, b := &a.judge, a.panel
-	on := check("Enable model review for unmatched operations", j.Enabled)
+	on := check(tr("Enable model review for unmatched operations"), j.Enabled)
 	on.ConnectToggled(func() { j.Enabled = on.Active() })
 	b.Append(on)
-	presets := map[string]string{"session": "Session provider", "opencodeGo": "OpenCode Go", "openRouter": "OpenRouter", "custom": "Custom HTTPS"}
+	presets := map[string]string{"session": tr("Session provider"), "opencodeGo": "OpenCode Go", "openRouter": "OpenRouter", "custom": tr("Custom HTTPS")}
 	picker := dropdown([]string{"session", "opencodeGo", "openRouter", "custom"}, j.Preset, func(id string) string { return presets[id] }, func(p string) {
 		if j.Preset == p {
 			return
@@ -146,7 +146,7 @@ func (a *approvalEditor) globalJudge() {
 		j.Effort = ""
 		glib.IdleAdd(a.draw)
 	})
-	b.Append(namedField("Reviewer", picker))
+	b.Append(namedField(tr("Reviewer"), picker))
 	if j.Preset == "session" {
 		available := []string{}
 		for _, p := range providers {
@@ -158,7 +158,7 @@ func (a *approvalEditor) globalJudge() {
 			if j.Provider == "" {
 				j.Provider = available[0]
 			}
-			b.Append(namedField("Provider", dropdown(available, j.Provider, providerName, func(p string) {
+			b.Append(namedField(tr("Provider"), dropdown(available, j.Provider, providerName, func(p string) {
 				j.Provider = p
 				j.Model = ""
 				j.Effort = ""
@@ -172,9 +172,9 @@ func (a *approvalEditor) globalJudge() {
 				options = append(options, j.Model)
 			}
 			if len(options) > 1 {
-				b.Append(namedField("Models", dropdown(options, j.Model, func(id string) string {
+				b.Append(namedField(tr("Models"), dropdown(options, j.Model, func(id string) string {
 					if id == "" {
-						return "Choose model"
+						return tr("Choose model")
 					}
 					return id
 				}, func(m string) {
@@ -188,16 +188,16 @@ func (a *approvalEditor) globalJudge() {
 		url := field(j.BaseURL, "https://example.org/v1")
 		url.SetEditable(j.Preset == "custom")
 		url.ConnectChanged(func() { j.BaseURL = strings.TrimSpace(url.Text()) })
-		b.Append(namedField("API base URL", url))
+		b.Append(namedField(tr("API base URL"), url))
 		if j.Preset == a.saved.Preset && j.BaseURL == a.saved.BaseURL {
 			a.keyControls()
 		} else {
-			b.Append(paragraph("Save the destination before storing a credential.", "dim-label"))
+			b.Append(paragraph(tr("Save the destination before storing a credential."), "dim-label"))
 		}
 	}
-	model := field(j.Model, "Model ID")
+	model := field(j.Model, tr("Model ID"))
 	model.ConnectChanged(func() { j.Model = strings.TrimSpace(model.Text()) })
-	b.Append(namedField("Model ID", model))
+	b.Append(namedField(tr("Model ID"), model))
 	if j.Preset == "session" {
 		efforts := []string{"", "off", "minimal", "low", "medium", "high", "xhigh", "max", "ultra", "persistent"}
 		for _, option := range a.w.models.options(j.Provider) {
@@ -208,30 +208,30 @@ func (a *approvalEditor) globalJudge() {
 		if !slices.Contains(efforts, j.Effort) {
 			efforts = append(efforts, j.Effort)
 		}
-		b.Append(namedField("Effort", dropdown(efforts, j.Effort, func(k string) string {
+		b.Append(namedField(tr("Effort"), dropdown(efforts, j.Effort, func(k string) string {
 			if k == "" {
-				return "Default"
+				return tr("Default")
 			}
 			return k
 		}, func(v string) { j.Effort = v })))
 	}
-	timeout := field(strconv.Itoa(j.TimeoutSeconds), "1 to 30")
-	conf := field(strconv.FormatFloat(j.MinConfidence, 'f', -1, 64), "0.90 to 1")
+	timeout := field(strconv.Itoa(j.TimeoutSeconds), tr("1 to 30"))
+	conf := field(strconv.FormatFloat(j.MinConfidence, 'f', -1, 64), tr("0.90 to 1"))
 	timeout.ConnectChanged(func() { j.TimeoutSeconds, _ = strconv.Atoi(timeout.Text()) })
 	conf.ConnectChanged(func() { j.MinConfidence, _ = strconv.ParseFloat(conf.Text(), 64) })
-	b.Append(namedField("Timeout (s)", timeout))
-	b.Append(namedField("Min confidence", conf))
+	b.Append(namedField(tr("Timeout (s)"), timeout))
+	b.Append(namedField(tr("Min confidence"), conf))
 	a.notes(j.Prompt, j.Exclusions, func(text string) { j.Prompt = text }, func(lines []string) { j.Exclusions = lines })
 }
 
 func (a *approvalEditor) notes(prompt string, exclusions []string, setPrompt func(string), setExclusions func([]string)) {
 	b := a.panel
-	b.Append(label("Policy notes", "heading"))
+	b.Append(label(tr("Policy notes"), "heading"))
 	v, area := textArea(prompt, 74)
 	area.SetHasFrame(true)
 	v.Buffer().ConnectChanged(func() { setPrompt(body(v)) })
 	b.Append(area)
-	b.Append(label("Exclusions  ·  one regular expression per line", "heading"))
+	b.Append(label(tr("Exclusions  ·  one regular expression per line"), "heading"))
 	ex, area := textArea(strings.Join(exclusions, "\n"), 74)
 	area.SetHasFrame(true)
 	ex.Buffer().ConnectChanged(func() { setExclusions(ruleLines(body(ex))) })
@@ -248,7 +248,7 @@ func (a *approvalEditor) projectJudge() {
 			mode = "Enabled"
 		}
 	}
-	b.Append(namedField("Model review", dropdown([]string{"Use global", "Enabled", "Disabled"}, mode, nil, func(k string) {
+	b.Append(namedField(tr("Model review"), dropdown([]string{"Use global", "Enabled", "Disabled"}, mode, tr, func(k string) {
 		o := a.judge.Projects[id]
 		o.Enabled = nil
 		if k != "Use global" {
@@ -257,7 +257,7 @@ func (a *approvalEditor) projectJudge() {
 		}
 		a.judge.Projects[id] = o
 	})))
-	b.Append(paragraph("Project notes follow global notes. Editing exclusions here replaces the global exclusions for this project.", "dim-label"))
+	b.Append(paragraph(tr("Project notes follow global notes. Editing exclusions here replaces the global exclusions for this project."), "dim-label"))
 	exclusions := a.judge.Exclusions
 	if v.Exclusions != nil {
 		exclusions = *v.Exclusions
@@ -271,7 +271,7 @@ func (a *approvalEditor) projectJudge() {
 		o.Exclusions = &lines
 		a.judge.Projects[id] = o
 	})
-	b.Append(button("Use global exclusions", func() { o := a.judge.Projects[id]; o.Exclusions = nil; a.judge.Projects[id] = o; a.draw() }))
+	b.Append(button(tr("Use global exclusions"), func() { o := a.judge.Projects[id]; o.Exclusions = nil; a.judge.Projects[id] = o; a.draw() }))
 }
 
 // Check every inherited destination, including existing overrides for projects
@@ -351,7 +351,7 @@ func (a *approvalEditor) apply(command string) {
 	j := candidateJudge(a.judge)
 	dests, err := needsConsent(a.confirmed, j)
 	if err != nil {
-		a.status.SetText(err.Error())
+		a.status.SetText(errorText(err))
 		return
 	}
 	// The RPC merges fields, so send explicit empty values to clear old settings.
@@ -362,7 +362,7 @@ func (a *approvalEditor) apply(command string) {
 	run := func() {
 		a.confirmed = j
 		a.panel.SetSensitive(false)
-		a.status.SetText("Working…")
+		a.status.SetText(tr("Working…"))
 		if command != "" {
 			args["command"] = command
 			args["projectID"] = a.project
@@ -374,14 +374,14 @@ func (a *approvalEditor) apply(command string) {
 			a.w.rpc("autoApproval.test", args, &outcome, func(err error) {
 				a.panel.SetSensitive(true)
 				if err != nil {
-					a.status.SetText(err.Error())
+					a.status.SetText(errorText(err))
 					return
 				}
-				decision := "Manual review"
+				decision := tr("Manual review")
 				if outcome.Allow {
-					decision = "Allow"
+					decision = tr("Allow")
 				}
-				a.status.SetText(strings.TrimSpace(decision + "\n" + outcome.Summary + "\n" + outcome.Reason))
+				a.status.SetText(strings.TrimSpace(decision + "\n" + approvalMessage(outcome.Summary) + "\n" + approvalMessage(outcome.Reason)))
 			})
 			return
 		}
@@ -390,18 +390,18 @@ func (a *approvalEditor) apply(command string) {
 		a.w.rpc("autoApproval.set", args, &result, func(err error) {
 			a.panel.SetSensitive(true)
 			if err != nil {
-				a.status.SetText(err.Error())
+				a.status.SetText(errorText(err))
 				return
 			}
 			a.previous = a.patterns
 			a.exact = []string{}
 			a.load(result)
 			a.draw()
-			a.status.SetText("Rules and review settings saved.")
+			a.status.SetText(tr("Rules and review settings saved."))
 		})
 	}
 	if len(dests) > 0 {
-		confirm(a.win, "Allow external model review?", "Eligible commands, tool names, arguments and policy notes may be sent to "+strings.Join(dests, ", ")+". Model approval can lift sandbox restrictions. Use only for trusted projects.", "Allow review", run)
+		confirm(a.win, tr("Allow external model review?"), fmt.Sprintf(tr("Eligible commands, tool names, arguments and policy notes may be sent to %s. Model approval can lift sandbox restrictions. Use only for trusted projects."), strings.Join(dests, ", ")), tr("Allow review"), run)
 	} else {
 		run()
 	}
@@ -410,9 +410,9 @@ func (a *approvalEditor) apply(command string) {
 func (a *approvalEditor) keyControls() {
 	key := gtk.NewPasswordEntry()
 	key.SetHExpand(true)
-	msg := "No credential configured"
+	msg := tr("No credential configured")
 	if a.configured {
-		msg = "Credential configured for this endpoint"
+		msg = tr("Credential configured for this endpoint")
 	}
 	a.panel.Append(label(msg, "dim-label"))
 	change := func(clear bool) {
@@ -420,7 +420,7 @@ func (a *approvalEditor) keyControls() {
 		method := "judgeKey.clear"
 		if !clear {
 			if key.Text() == "" || a.saved.BaseURL == "" || a.judge.BaseURL != a.saved.BaseURL {
-				a.status.SetText("Save the destination before adding a key.")
+				a.status.SetText(tr("Save the destination before adding a key."))
 				return
 			}
 			method = "judgeKey.set"
@@ -430,20 +430,20 @@ func (a *approvalEditor) keyControls() {
 		var result judgeResult
 		a.w.rpc(method, args, &result, func(err error) {
 			if err != nil {
-				a.status.SetText(err.Error())
+				a.status.SetText(errorText(err))
 				return
 			}
 			a.configured = result.KeyConfigured
 			a.draw()
-			a.status.SetText("Credential updated.")
+			a.status.SetText(tr("Credential updated."))
 		})
 	}
-	a.panel.Append(row(6, key, button("Set key", func() { change(false) }), button("Clear", func() { change(true) })))
+	a.panel.Append(row(6, key, button(tr("Set key"), func() { change(false) }), button(tr("Clear"), func() { change(true) })))
 }
 
 func (a *approvalEditor) history(s session, rules *gtk.TextView) {
-	win, b := dialog(a.win, "Approval history  ·  "+s.ref(), 680, 540)
-	status := paragraph("Loading…", "dim-label")
+	win, b := dialog(a.win, tr("Approval history  ·  ")+s.ref(), 680, 540)
+	status := paragraph(tr("Loading…"), "dim-label")
 	b.Append(status)
 	list := column(10)
 	b.Append(scroller(list))
@@ -462,26 +462,26 @@ func (a *approvalEditor) history(s session, rules *gtk.TextView) {
 	}
 	canAdd := a.project == "" || s.Project != nil && s.Project.ID == a.project
 	appendRules := func(suggestions []string) {
-		target, area := dialog(win, "Review suggested rules", 600, 330)
-		targetName := "all projects"
+		target, area := dialog(win, tr("Review suggested rules"), 600, 330)
+		targetName := tr("all projects")
 		if a.project != "" {
 			targetName = s.projectName()
 		}
-		area.Append(paragraph("These regular expressions apply to " + targetName + ". Review the variable arguments before adding them to your unsaved rules."))
+		area.Append(paragraph(fmt.Sprintf(tr("These regular expressions apply to %s. Review the variable arguments before adding them to your unsaved rules."), targetName)))
 		view, editor := textArea(strings.Join(suggestions, "\n"), 145)
 		view.SetMonospace(true)
 		editor.SetHasFrame(true)
 		area.Append(editor)
 		feedback := paragraph("", "warning")
 		area.Append(feedback)
-		area.Append(row(6, space(), button("Cancel", target.Close), button("Check matches…", func() {
+		area.Append(row(6, space(), button(tr("Cancel"), target.Close), button(tr("Check matches…"), func() {
 			additions := ruleLines(body(view))
 			if len(additions) == 0 {
-				feedback.SetText("Enter at least one rule.")
+				feedback.SetText(tr("Enter at least one rule."))
 				return
 			}
 			area.SetSensitive(false)
-			feedback.SetText("Checking approval history…")
+			feedback.SetText(tr("Checking approval history…"))
 			var preview matchResult
 			a.w.rpc("autoApproval.matches", params{"threadId": s.ID, "patterns": mergeRules(patterns, additions)}, &preview, func(err error) {
 				if !target.Visible() {
@@ -489,55 +489,55 @@ func (a *approvalEditor) history(s session, rules *gtk.TextView) {
 				}
 				area.SetSensitive(true)
 				if err != nil {
-					feedback.SetText(err.Error())
+					feedback.SetText(errorText(err))
 					return
 				}
 				feedback.SetText("")
-				message := fmt.Sprintf("With these rules, %d requests in this session match.", len(preview.MatchedIDs))
+				message := fmt.Sprintf(tr("With these rules, %d requests in this session match."), len(preview.MatchedIDs))
 				if n := len(preview.DeniedIDs); n > 0 {
-					message += fmt.Sprintf("\n\nWarning: %d previously denied requests also match. Narrow the rules to avoid allowing them.", n)
+					message += fmt.Sprintf(tr("\n\nWarning: %d previously denied requests also match. Narrow the rules to avoid allowing them."), n)
 				}
-				confirm(target, "Add rules to draft?", message, "Add to draft", func() {
+				confirm(target, tr("Add rules to draft?"), message, tr("Add to draft"), func() {
 					next := mergeRules(ruleLines(body(rules)), additions)
 					rules.Buffer().SetText(strings.Join(next, "\n"))
 					target.Close()
 					win.Close()
-					a.status.SetText("Review your rules and save to apply them.")
+					a.status.SetText(tr("Review your rules and save to apply them."))
 				})
 			})
 		}, "suggested-action")))
 		target.Present()
 	}
 	render := func() {
-		status.SetText(fmt.Sprintf("%d approvals  ·  %d matches  ·  %d previously denied matches", len(history.Entries), len(matches.MatchedIDs), len(matches.DeniedIDs)))
+		status.SetText(fmt.Sprintf(tr("%d approvals  ·  %d matches  ·  %d previously denied matches"), len(history.Entries), len(matches.MatchedIDs), len(matches.DeniedIDs)))
 		var all []string
 		for _, item := range slices.Backward(history.Entries) {
-			state := item.Source + "  ·  " + item.Outcome
+			state := approvalLabel(item.Source) + "  ·  " + approvalLabel(item.Outcome)
 			matched := slices.Contains(matches.MatchedIDs, item.ID)
 			if matched {
-				state += "  ·  Matches current rules"
+				state += tr("  ·  Matches current rules")
 			}
 			card := column(4, label(state, "heading"))
 			if item.Source == "secret" {
-				card.Append(label("Sensitive operation  ·  arguments hidden"))
+				card.Append(label(tr("Sensitive operation  ·  arguments hidden")))
 			} else {
 				if item.Title != "" {
-					card.Append(paragraph(item.Title))
+					card.Append(paragraph(approvalTitle(item.Title)))
 				}
 				if len(item.Operations) > 0 {
 					card.Append(paragraph(strings.Join(item.Operations, "\n"), "monospace"))
 				}
 				if item.Summary != "" {
-					card.Append(paragraph(item.Summary))
+					card.Append(paragraph(approvalMessage(item.Summary)))
 				}
 				if item.Reason != "" {
-					card.Append(paragraph(item.Reason, "dim-label"))
+					card.Append(paragraph(approvalMessage(item.Reason), "dim-label"))
 				}
 				if len(item.RuleLines) > 0 {
-					card.Append(label(fmt.Sprintf("Rule lines %v", item.RuleLines), "dim-label"))
+					card.Append(label(fmt.Sprintf(tr("Rule lines %v"), item.RuleLines), "dim-label"))
 				}
 				if canAdd && !matched && item.Outcome == "allowed" && item.Source == "manual" && len(item.Suggestions) > 0 {
-					card.Append(button("Review suggestion…", func() { appendRules(item.Suggestions) }))
+					card.Append(button(tr("Review suggestion…"), func() { appendRules(item.Suggestions) }))
 					for _, r := range item.Suggestions {
 						if !slices.Contains(all, r) {
 							all = append(all, r)
@@ -549,18 +549,18 @@ func (a *approvalEditor) history(s session, rules *gtk.TextView) {
 			list.Append(gtk.NewSeparator(gtk.OrientationHorizontal))
 		}
 		if len(all) > 0 {
-			b.Append(button("Review all unmatched suggestions…", func() { appendRules(all) }))
+			b.Append(button(tr("Review all unmatched suggestions…"), func() { appendRules(all) }))
 		}
 	}
 	a.w.rpc("autoApproval.history", params{"threadId": s.ID}, &history, func(err error) {
 		if err != nil {
-			status.SetText(err.Error())
+			status.SetText(errorText(err))
 			return
 		}
 		a.w.rpc("autoApproval.matches", params{"threadId": s.ID, "patterns": append([]string{}, patterns...)}, &matches, func(err error) {
 			render()
 			if err != nil {
-				status.SetText("Could not check the current rules. " + err.Error())
+				status.SetText(tr("Could not check the current rules. ") + errorText(err))
 			}
 		})
 	})
@@ -578,14 +578,14 @@ func mergeRules(current, additions []string) []string {
 }
 
 func (w *window) exactRules(commands []string) {
-	win, b := dialog(w.win, "Allow exact commands", 540, 340)
-	b.Append(paragraph("Allow selected commands in all projects for future requests. This will not answer the current request."))
+	win, b := dialog(w.win, tr("Allow exact commands"), 540, 340)
+	b.Append(paragraph(tr("Allow selected commands in all projects for future requests. This will not answer the current request.")))
 	list := column(8)
 	b.Append(scroller(list))
 	status := paragraph("", "error")
 	b.Append(status)
 	var choices []*gtk.CheckButton
-	add := button("Add to allowlist", func() {
+	add := button(tr("Add to allowlist"), func() {
 		var selected []string
 		for i, c := range choices {
 			if c.Active() {
@@ -599,11 +599,11 @@ func (w *window) exactRules(commands []string) {
 		w.rpc("approvalSettings.addExactCommands", params{"commands": selected}, nil, func(err error) {
 			if err != nil {
 				b.SetSensitive(true)
-				status.SetText(err.Error())
+				status.SetText(errorText(err))
 				return
 			}
 			win.Close()
-			w.notice("Exact commands added. Review the current approval separately.")
+			w.notice(tr("Exact commands added. Review the current approval separately."))
 		})
 	}, "suggested-action")
 	add.SetSensitive(false)
@@ -616,6 +616,6 @@ func (w *window) exactRules(commands []string) {
 		})
 		list.Append(c)
 	}
-	b.Append(row(8, space(), button("Cancel", win.Close), add))
+	b.Append(row(8, space(), button(tr("Cancel"), win.Close), add))
 	win.Present()
 }

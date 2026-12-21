@@ -2,9 +2,9 @@ package cli
 
 import (
 	"context"
-	"encoding/binary"
 	"encoding/json"
 	"encoding/xml"
+	"errors"
 	"io"
 	"net"
 	"os"
@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/3arc-dev/shiori/internal/socketapi"
 	"github.com/3arc-dev/shiori/internal/state"
 )
 
@@ -53,79 +54,80 @@ func TestDaemonSocketBoundariesAndCommittedNotifications(t *testing.T) {
 	if err != nil || !strings.Contains(string(diagnostics), "Created a new state directory") {
 		t.Fatalf("daemon diagnostic was not persisted with stderr discarded: %q, %v", diagnostics, err)
 	}
-	call := func(c net.Conn, method string, params any) map[string]json.RawMessage {
-		t.Helper()
-		b, _ := json.Marshal(map[string]any{"v": 1, "id": 1, "method": method, "params": params})
-		_ = c.SetDeadline(time.Now().Add(4 * time.Second))
-		if err := binary.Write(c, binary.BigEndian, uint32(len(b))); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := c.Write(b); err != nil {
-			t.Fatal(err)
-		}
-		var n uint32
-		if err := binary.Read(c, binary.BigEndian, &n); err != nil {
-			t.Fatal(err)
-		}
-		body := make([]byte, n)
-		if _, err := io.ReadFull(c, body); err != nil {
-			t.Fatal(err)
-		}
-		var result map[string]json.RawMessage
-		if err := json.Unmarshal(body, &result); err != nil {
-			t.Fatal(err)
-		}
-		return result
-	}
 	read, err := net.Dial("unix", filepath.Join(root, "local/run/shiori.sock"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer read.Close()
-	denied := call(read, "threads.createDraft", map[string]any{})
-	if !json.Valid(denied["error"]) || string(denied["error"]) == "null" {
-		t.Fatalf("read socket accepted mutation: %s", denied)
-	}
-	for _, method := range []string{"remoteProjects.get", "remoteProjects.set"} {
-		if reply := call(read, method, map[string]any{}); !json.Valid(reply["error"]) || string(reply["error"]) == "null" {
-			t.Fatalf("read socket accepted %s: %s", method, reply)
+	reader := socketapi.NewClient(read)
+	defer reader.Close()
+	client := socketapi.NewClient(ui)
+	defer client.Close()
+	requestCtx, stop := context.WithTimeout(ctx, 8*time.Second)
+	defer stop()
+	for _, method := range []string{"threads.createDraft", "remoteProjects.get", "remoteProjects.set", "remote.devices"} {
+		if err := reader.Call(requestCtx, method, nil, nil); err == nil {
+			t.Fatalf("read socket accepted %s", method)
 		}
 	}
-	if reply := call(ui, "remoteProjects.get", map[string]any{}); reply["error"] != nil {
-		t.Fatalf("UI socket get: %s", reply)
+	if err := client.Call(requestCtx, "remoteProjects.get", nil, nil); err != nil {
+		t.Fatal(err)
 	}
-	result := call(ui, "threads.createDraft", map[string]any{"cwd": root, "draft": map[string]any{"provider": "pi", "prompt": "first"}})
+	notices := make(chan uint64, 3)
+	stopped := make(chan error, 1)
+	go func() {
+		stopped <- client.Watch(requestCtx, func(instance string, gen uint64) {
+			if instance == "" {
+				t.Error("missing instance")
+			}
+			select {
+			case notices <- gen:
+			case <-requestCtx.Done():
+			}
+		})
+	}()
+	next := func() uint64 {
+		t.Helper()
+		select {
+		case gen := <-notices:
+			return gen
+		case err := <-stopped:
+			t.Fatal(err)
+		case <-requestCtx.Done():
+			t.Fatal(requestCtx.Err())
+		}
+		return 0
+	}
+	first := next()
 	var draft mutationResult
-	if err := json.Unmarshal(result["result"], &draft); err != nil || draft.ID == "" {
-		t.Fatalf("create: %s %v", result, err)
+	if err := client.Call(requestCtx, "threads.createDraft", map[string]any{"cwd": root, "draft": map[string]any{"provider": "pi", "prompt": "first"}}, &draft); err != nil || draft.ID == "" {
+		t.Fatalf("create: %+v, %v", draft, err)
 	}
-	wait := call(ui, "ui.waitChanges", map[string]any{"generation": 0})
-	var change struct {
-		Generation uint64 `json:"generation"`
-	}
-	if err := json.Unmarshal(wait["result"], &change); err != nil || change.Generation == 0 {
-		t.Fatalf("committed write not signalled: %s %v", wait, err)
+	if next() <= first {
+		t.Fatal("committed write not signalled")
 	}
 	params := map[string]any{"id": draft.ID, "expectedDraftGeneration": draft.DraftGeneration, "draft": map[string]any{"provider": "pi", "prompt": "second"}}
-	if reply := call(ui, "threads.saveDraft", params); reply["error"] != nil {
-		t.Fatalf("save: %s", reply)
+	if err := client.Call(requestCtx, "threads.saveDraft", params, nil); err != nil {
+		t.Fatal(err)
 	}
-	listed := call(ui, "threads.list", nil)
 	var summaries []struct {
-		ID              string          `json:"id"`
-		DraftGeneration uint64          `json:"draftGeneration"`
-		HasDraft        bool            `json:"hasDraft"`
-		Draft           json.RawMessage `json:"draft"`
+		ID              string
+		DraftGeneration uint64
+		HasDraft        bool
+		Draft           json.RawMessage
 	}
-	if err := json.Unmarshal(listed["result"], &summaries); err != nil || len(summaries) != 1 || summaries[0].DraftGeneration <= draft.DraftGeneration || !summaries[0].HasDraft || len(summaries[0].Draft) != 0 {
-		t.Fatalf("list draft metadata: %s, %v", listed["result"], err)
+	if err := client.Call(requestCtx, "threads.list", nil, &summaries); err != nil || len(summaries) != 1 || summaries[0].DraftGeneration <= draft.DraftGeneration || !summaries[0].HasDraft || len(summaries[0].Draft) != 0 {
+		t.Fatalf("invalid summaries: %+v %v", summaries, err)
 	}
-	if reply := call(ui, "threads.saveDraft", params); !json.Valid(reply["error"]) {
-		t.Fatalf("stale save accepted: %s", reply)
+	var failure *socketapi.Error
+	if err := client.Call(requestCtx, "threads.saveDraft", params, nil); !errors.As(err, &failure) || failure.Code != "conflict" {
+		t.Fatalf("stale save: %v", err)
 	}
-	if reply := call(ui, "threads.stop", map[string]any{"id": draft.ID}); !json.Valid(reply["error"]) {
-		t.Fatalf("stop without turn accepted: %s", reply)
+	if err := client.Call(requestCtx, "threads.stop", map[string]any{"id": draft.ID}, nil); !errors.As(err, &failure) || failure.Code != "invalid_params" {
+		t.Fatalf("unguarded stop: %v", err)
 	}
+	stop()
+	<-stopped
+
 }
 
 func TestDaemonStderrRotatesPrivateLog(t *testing.T) {

@@ -144,9 +144,9 @@ func (w *window) pickSkill() {
 	}
 	w.skillKey = ""
 	w.refreshSkills()
-	win, b := dialog(w.win, "Skills and commands", 500, 460)
+	win, b := dialog(w.win, tr("Skills and commands"), 500, 460)
 	search := gtk.NewSearchEntry()
-	search.SetPlaceholderText("Search skills and commands")
+	search.SetPlaceholderText(tr("Search skills and commands"))
 	list := column(4)
 	b.Append(search)
 	b.Append(scroller(list))
@@ -172,7 +172,7 @@ func (w *window) pickSkill() {
 			list.Append(btn)
 		}
 		if list.FirstChild() == nil {
-			list.Append(paragraph("No matching skills or commands in this workspace.", "dim-label"))
+			list.Append(paragraph(tr("No matching skills or commands in this workspace."), "dim-label"))
 		}
 	}
 	search.ConnectSearchChanged(render)

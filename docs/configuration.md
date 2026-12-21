@@ -16,6 +16,22 @@ For communication protocols, permission mappings, and session behavior, see [Pro
 
 Shiori also looks for Antigravity in Homebrew's standard executable directory and Grok Build in `~/.grok/bin` and `~/.local/bin`. Set `SHIORI_DISABLED_PROVIDERS` to a comma-separated list of provider IDs to disable them. Existing sessions remain available to read.
 
+## Desktop connection
+
+On macOS and Linux, the desktop app reads `daemon.enabled` at launch. The CLI works independently of this setting. Finish active runs and quit the app. If the service is not installed, run `shiori daemon install` to install and start it. To connect the desktop app, edit `local/config.json` under the same [state directory](privacy.md#local-state) and reopen the app.
+
+For a new file, use the following example. If the file exists, add or change only the nested `enabled` key and preserve other settings.
+
+```json
+{
+  "daemon": {
+    "enabled": true
+  }
+}
+```
+
+Keep the setting disabled or absent when running the app with its private core. Only one core can use a state directory at a time. See [Linux service setup and removal](../linux/README.md#core-and-local-data).
+
 ## Daemon environment
 
 `shiori daemon` runs under launchd on macOS and systemd --user on Linux. The service does not inherit variables from your interactive shell. `shiori daemon install` writes `HOME`, `PATH`, the state directory, and a fixed list of non-secret settings (`SHIORI_*_BIN`, `CODEX_HOME`, `GROK_HOME`, `XDG_STATE_HOME`, and the disabled-provider and archive settings) into the plist or systemd unit. On Linux, install enables and starts the user service; uninstall disables and removes it. It does not copy provider credentials such as `XAI_API_KEY` or `CURSOR_API_KEY`.

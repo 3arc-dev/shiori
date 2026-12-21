@@ -2,8 +2,6 @@ package cli
 
 import (
 	"context"
-	"crypto/tls"
-	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -25,6 +23,7 @@ import (
 	"github.com/3arc-dev/shiori/internal/remotetls"
 	"github.com/3arc-dev/shiori/internal/socketapi"
 	"github.com/3arc-dev/shiori/internal/state"
+	"github.com/3arc-dev/shiori/internal/wire"
 )
 
 type remoteConfig struct {
@@ -52,16 +51,64 @@ func readRemoteConfig(root string) (remoteConfig, error) {
 
 func setupRemote(ctx context.Context, store *state.Store, instance string, uiMethods, remoteMethods socketapi.Methods, warn func(error)) func() {
 	root := store.Root()
+	syncer := remote.StartSync(ctx, store, warn)
+	registerTargetMethods(store, syncer, uiMethods)
+	uiMethods["remote.handoffWrites"] = handle(func(_ context.Context, p struct {
+		Action            string
+		AllReadersUpdated bool
+	}) (any, error) {
+		switch p.Action {
+		case "status":
+		case "enable", "disable":
+			if p.Action == "enable" && !p.AllReadersUpdated {
+				return nil, domain.Invalid("Update all readers first. Downgrades are unsupported after writing a handoff")
+			}
+			if err := store.SetHandoffWrites(p.Action == "enable"); err != nil {
+				return nil, err
+			}
+		default:
+			return nil, domain.Invalid("Choose handoff write status, enable or disable")
+		}
+		enabled, err := store.HandoffWrites()
+		return map[string]bool{"enabled": enabled}, err
+	})
+	uiMethods["sync.status"] = handle(func(_ context.Context, p struct{ Name string }) (any, error) {
+		return syncer.Status(p.Name)
+	})
+	uiMethods["sync.set"] = handle(func(_ context.Context, p struct {
+		Name, DeviceID string
+		Enabled        *bool
+	}) (any, error) {
+		if p.Enabled == nil {
+			return nil, domain.Invalid("Specify whether to sync history")
+		}
+		status, err := syncer.Set(p.Name, p.DeviceID, *p.Enabled)
+		return map[string]any{"status": status}, err
+	})
+	uiMethods["sync.pull"] = handle(func(ctx context.Context, p struct{ Name, DeviceID string }) (any, error) {
+		status, err := syncer.Pull(ctx, p.Name, p.DeviceID)
+		return map[string]any{"status": status}, err
+	})
 	var mu sync.RWMutex
-	var handlers socketapi.Methods
+	handlers := socketapi.Methods{}
+	devices, openErr := remote.OpenDevices(store)
+	var gateway *remote.Gateway
+	if openErr == nil {
+		registerDeviceManagement(handlers, devices)
+		gateway = newRemoteGateway(store, devices, instance, remoteMethods, warn)
+	} else {
+		warn(fmt.Errorf("Could not read the local device registry: %w", openErr))
+	}
 	var stop func()
 	start := func(config remoteConfig, persist func() error) error {
-		registered := socketapi.Methods{}
-		shutdown, err := startRemote(ctx, root, instance, config, registered, remoteMethods, warn, persist)
+		if openErr != nil {
+			return openErr
+		}
+		shutdown, err := startRemote(ctx, root, config, handlers, gateway, warn, persist)
 		if err != nil {
 			return err
 		}
-		handlers, stop = registered, shutdown
+		stop = shutdown
 		return nil
 	}
 	config, err := readRemoteConfig(root)
@@ -69,14 +116,17 @@ func setupRemote(ctx context.Context, store *state.Store, instance string, uiMet
 		err = start(config, nil)
 	}
 	if err != nil {
-		warn(fmt.Errorf("could not start the iPhone connection: %w", err))
+		warn(fmt.Errorf("could not start remote connections: %w", err))
 	}
-	for _, method := range []string{"remote.pair", "remote.devices", "remote.revoke"} {
+	for _, method := range []string{"remote.pair", "remote.devices", "remote.revoke", "remote.pending", "remote.decide", "remote.scope"} {
 		uiMethods[method] = func(ctx context.Context, raw json.RawMessage) (any, *socketapi.Error) {
 			mu.RLock()
 			defer mu.RUnlock()
-			if handlers == nil {
-				return nil, &socketapi.Error{Code: "remote_disabled", Message: "iPhone connections are disabled"}
+			if openErr != nil {
+				return nil, &socketapi.Error{Code: "internal", Message: "Could not read local device registry"}
+			}
+			if handlers[method] == nil {
+				return nil, &socketapi.Error{Code: "remote_disabled", Message: "Remote connections are disabled"}
 			}
 			return handlers[method](ctx, raw)
 		}
@@ -87,7 +137,7 @@ func setupRemote(ctx context.Context, store *state.Store, instance string, uiMet
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		if handlers == nil {
+		if stop == nil {
 			config, err := readRemoteConfig(root)
 			if err != nil {
 				return nil, err
@@ -107,6 +157,7 @@ func setupRemote(ctx context.Context, store *state.Store, instance string, uiMet
 		return result, nil
 	})
 	return func() {
+		syncer.Close()
 		mu.Lock()
 		defer mu.Unlock()
 		if stop != nil {
@@ -165,16 +216,46 @@ func saveRemoteConfig(store *state.Store, previous, next remoteConfig) error {
 	})
 }
 
-func startRemote(ctx context.Context, root, instance string, config remoteConfig, methods, remoteMethods socketapi.Methods, warn func(error), persist func() error) (func(), error) {
+func registerDeviceManagement(methods socketapi.Methods, devices *remote.Devices) {
+	methods["remote.devices"] = handle(func(_ context.Context, _ struct{}) (any, error) { return devices.List() })
+	methods["remote.pending"] = handle(func(_ context.Context, _ struct{}) (any, error) { return devices.Pending(), nil })
+	methods["remote.decide"] = handle(func(_ context.Context, p struct {
+		ID      string
+		Approve *bool
+		Scope   wire.Scope
+	}) (any, error) {
+		if p.Approve == nil || p.ID == "" {
+			return nil, domain.Invalid("Select a pending device and a decision")
+		}
+		return struct{}{}, devices.Decide(p.ID, *p.Approve, p.Scope)
+	})
+	methods["remote.scope"] = handle(func(_ context.Context, p struct {
+		ID    string
+		Scope wire.Scope
+	}) (any, error) {
+		return struct{}{}, devices.SetScope(p.ID, p.Scope)
+	})
+	methods["remote.revoke"] = handle(func(_ context.Context, p struct {
+		ID string `json:"id"`
+	}) (any, error) {
+		if p.ID == "" || len(p.ID) > 128 {
+			return nil, domain.Invalid("Invalid device ID")
+		}
+		return struct{}{}, devices.Revoke(p.ID)
+	})
+}
+
+func newRemoteGateway(store *state.Store, devices *remote.Devices, instance string, methods socketapi.Methods, warn func(error)) *remote.Gateway {
+	devices.Warn = warn
+	return &remote.Gateway{Devices: devices, Instance: instance, MachineID: store.MachineID(), Methods: methods, Audit: store.RemoteAudit(), Warn: warn}
+}
+
+func startRemote(ctx context.Context, root string, config remoteConfig, methods socketapi.Methods, gateway *remote.Gateway, warn func(error), persist func() error) (func(), error) {
 	addr, err := remotetls.ValidateTailscaleBindAddr(config.Bind)
 	if err != nil {
 		return nil, err
 	}
 	bundle, err := remotetls.NewLiveBundle(remotetls.Options{Dir: filepath.Join(root, "local", "remote"), IPs: []netip.Addr{addr.Addr()}, DNSNames: []string{config.DNSName}})
-	if err != nil {
-		return nil, err
-	}
-	devices, err := remote.OpenDevices(filepath.Join(root, "local", "devices.json"))
 	if err != nil {
 		return nil, err
 	}
@@ -188,7 +269,6 @@ func startRemote(ctx context.Context, root, instance string, config remoteConfig
 			return nil, err
 		}
 	}
-	gateway := &remote.Gateway{Devices: devices, Instance: instance, Methods: remoteMethods, Audit: &remote.Audit{Path: filepath.Join(root, "events", "remote-audit.jsonl")}, Warn: warn}
 	origin := "https://" + addr.String()
 	methods["remote.pair"] = handle(func(_ context.Context, _ struct{}) (any, error) {
 		code, err := gateway.NewCode(time.Now())
@@ -198,17 +278,8 @@ func startRemote(ctx context.Context, root, instance string, config remoteConfig
 		q := url.Values{"url": {origin}, "pin": {bundle.CASPKIPin()}, "code": {code}}
 		return map[string]string{"uri": "shiori-pair://v1?" + q.Encode()}, nil
 	})
-	methods["remote.devices"] = handle(func(_ context.Context, _ struct{}) (any, error) { return devices.List(), nil })
-	methods["remote.revoke"] = handle(func(_ context.Context, p struct {
-		ID string `json:"id"`
-	}) (any, error) {
-		if p.ID == "" || len(p.ID) > 128 {
-			return nil, domain.Invalid("Invalid device ID")
-		}
-		return struct{}{}, devices.Revoke(p.ID)
-	})
 	remoteCtx, stop := context.WithCancel(ctx)
-	server := &http.Server{Handler: gateway, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 35 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 8192, TLSConfig: bundle.TLSConfig(),
+	server := &http.Server{Handler: gateway, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, HTTP2: &http.HTTP2Config{WriteByteTimeout: 10 * time.Second, SendPingTimeout: 20 * time.Second, PingTimeout: 10 * time.Second}, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 8192, TLSConfig: bundle.TLSConfig(),
 		BaseContext: func(net.Listener) context.Context { return remoteCtx },
 	}
 	renewed := make(chan struct{})
@@ -219,7 +290,7 @@ func startRemote(ctx context.Context, root, instance string, config remoteConfig
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		if err := server.Serve(tls.NewListener(listener, server.TLSConfig)); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		if err := server.ServeTLS(listener, "", ""); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			warn(err)
 		}
 	}()
@@ -238,98 +309,126 @@ func startRemote(ctx context.Context, root, instance string, config remoteConfig
 func (c *commandLine) remoteCommand(args []string) error {
 	if len(args) > 0 {
 		switch args[0] {
+		case "handoff":
+			return c.remoteHandoffCommand(args[1:])
 		case "targets", "projects", "run", "show", "answer":
 			return c.remoteClientCommand(args[0], args[1:])
 		}
 	}
 	if len(args) == 0 || (len(args) == 1 && (args[0] == "--help" || args[0] == "-h")) {
-		const usage = "Usage: shiori remote pair | devices | revoke <deviceId> | targets | projects | run | show | answer\n"
+		const usage = "Usage: shiori remote pair | enable-and-pair | pending | approve ID SCOPE | deny ID | devices | scope ID SCOPE | revoke ID | allowed-projects | allow-project PROJECT_ID on|off | handoff-writes status|disable|enable --all-readers-updated | targets | sync [NAME [status|on|off|now]] | projects | run | show | answer\nSCOPE: read-only, execute or full\n" + remoteHandoffUsage
 		if len(args) == 1 {
 			_, err := io.WriteString(c.out, usage)
 			return err
 		}
 		return errors.New(strings.TrimRight(usage, "\n"))
 	}
-	method := args[0]
-	var params any = struct{}{}
-	switch method {
-	case "pair", "devices":
-		if len(args) != 1 {
-			return errors.New("Unexpected arguments")
-		}
-	case "revoke":
-		if len(args) != 2 {
-			return errors.New("Device ID is required")
-		}
-		params = map[string]string{"id": args[1]}
-	default:
-		return errors.New("Unknown remote operation")
+	method, params, err := remoteCommandRequest(args)
+	if err != nil {
+		return err
 	}
 	root, err := state.DefaultRoot()
 	if err != nil {
 		return err
 	}
-	conn, err := net.DialTimeout("unix", filepath.Join(root, "local", "run", "ui.sock"), 3*time.Second)
+	timeout := 5 * time.Second
+	if method == "sync.pull" {
+		timeout = 30 * time.Minute
+	}
+	ctx, cancel := context.WithTimeout(c.ctx, timeout)
+	defer cancel()
+	client, err := socketapi.DialUI(ctx, root)
 	if err != nil {
 		return err
 	}
-	defer conn.Close()
-	unixConn, ok := conn.(*net.UnixConn)
-	if !ok {
-		return errors.New("A Unix socket is required")
-	}
-	raw, err := unixConn.SyscallConn()
-	if err != nil {
+	defer client.Close()
+	var result json.RawMessage
+	if err = client.Call(ctx, method, params, &result); err != nil {
 		return err
 	}
-	var peerErr error
-	if err := raw.Control(func(fd uintptr) { peerErr = socketapi.VerifyPeerUID(int(fd), os.Getuid()) }); err != nil {
-		return err
-	}
-	if peerErr != nil {
-		return peerErr
-	}
-	_ = conn.SetDeadline(time.Now().Add(5 * time.Second))
-	b, err := json.Marshal(map[string]any{"v": 1, "id": 1, "method": "remote." + method, "params": params})
-	if err != nil {
-		return err
-	}
-	if err = binary.Write(conn, binary.BigEndian, uint32(len(b))); err != nil {
-		return err
-	}
-	if _, err = conn.Write(b); err != nil {
-		return err
-	}
-	var n uint32
-	if err = binary.Read(conn, binary.BigEndian, &n); err != nil {
-		return err
-	}
-	if n > 1<<20 {
-		return errors.New("Response is too large")
-	}
-	b = make([]byte, n)
-	if _, err = io.ReadFull(conn, b); err != nil {
-		return err
-	}
-	var reply struct {
-		Result json.RawMessage  `json:"result"`
-		Error  *socketapi.Error `json:"error"`
-	}
-	if err = json.Unmarshal(b, &reply); err != nil {
-		return err
-	}
-	if reply.Error != nil {
-		return errors.New(reply.Error.Message)
-	}
-	if method == "pair" {
+	if method == "remote.pair" || method == "remote.enableAndPair" {
 		var p struct {
 			URI string `json:"uri"`
 		}
-		if err = json.Unmarshal(reply.Result, &p); err != nil {
+		if err = json.Unmarshal(result, &p); err != nil {
 			return err
 		}
 		return writePairingOutput(c.out, p.URI)
 	}
-	_, err = fmt.Fprintln(c.out, string(reply.Result))
+	_, err = fmt.Fprintln(c.out, string(result))
 	return err
+}
+
+func remoteCommandRequest(args []string) (string, map[string]any, error) {
+	if len(args) == 0 {
+		return "", nil, errors.New("Remote operation is required")
+	}
+	switch args[0] {
+	case "handoff-writes":
+		if len(args) == 2 && (args[1] == "status" || args[1] == "disable") {
+			return "remote.handoffWrites", map[string]any{"action": args[1]}, nil
+		}
+		if len(args) == 3 && args[1] == "enable" && args[2] == "--all-readers-updated" {
+			return "remote.handoffWrites", map[string]any{"action": "enable", "allReadersUpdated": true}, nil
+		}
+		return "", nil, errors.New("Usage: shiori remote handoff-writes status | disable | enable --all-readers-updated (no downgrades after first use)")
+	case "pair", "devices", "pending", "enable-and-pair", "allowed-projects":
+		if len(args) != 1 {
+			return "", nil, errors.New("Unexpected arguments")
+		}
+		method := "remote." + args[0]
+		switch args[0] {
+		case "enable-and-pair":
+			method = "remote.enableAndPair"
+		case "allowed-projects":
+			method = "executionProjects.get"
+		}
+		return method, map[string]any{}, nil
+	case "revoke", "deny":
+		if len(args) != 2 || strings.TrimSpace(args[1]) == "" {
+			return "", nil, fmt.Errorf("Usage: shiori remote %s <id>", args[0])
+		}
+		if args[0] == "deny" {
+			return "remote.decide", map[string]any{"id": args[1], "approve": false}, nil
+		}
+		return "remote.revoke", map[string]any{"id": args[1]}, nil
+	case "approve", "scope":
+		if len(args) != 3 || strings.TrimSpace(args[1]) == "" || (args[2] != "read-only" && args[2] != "execute" && args[2] != "full") {
+			return "", nil, fmt.Errorf("Usage: shiori remote %s <id> <read-only|execute|full>", args[0])
+		}
+		params := map[string]any{"id": args[1], "scope": args[2]}
+		if args[0] == "approve" {
+			params["approve"] = true
+			return "remote.decide", params, nil
+		}
+		return "remote.scope", params, nil
+	case "sync":
+		if len(args) == 1 {
+			return "sync.status", map[string]any{}, nil
+		}
+		const usage = "Usage: shiori remote sync [NAME [status|on|off|now]]"
+		if len(args) > 3 || strings.TrimSpace(args[1]) == "" {
+			return "", nil, errors.New(usage)
+		}
+		params := map[string]any{"name": args[1]}
+		if len(args) == 2 || args[2] == "status" {
+			return "sync.status", params, nil
+		}
+		switch args[2] {
+		case "on", "off":
+			params["enabled"] = args[2] == "on"
+			return "sync.set", params, nil
+		case "now":
+			return "sync.pull", params, nil
+		default:
+			return "", nil, errors.New(usage)
+		}
+	case "allow-project":
+		if len(args) != 3 || strings.TrimSpace(args[1]) == "" || (args[2] != "on" && args[2] != "off") {
+			return "", nil, errors.New("Usage: shiori remote allow-project <projectId> <on|off>")
+		}
+		return "executionProjects.set", map[string]any{"projectId": args[1], "allow": args[2] == "on"}, nil
+	default:
+		return "", nil, errors.New("Unknown remote operation")
+	}
 }

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -38,7 +39,7 @@ func (w *window) buildComposer() {
 	scroll.SetPropagateNaturalHeight(true)
 	w.prompt.SetPixelsInsideWrap(3)
 	w.prompt.SetPixelsBelowLines(3)
-	w.prompt.SetTooltipText("Enter to send  ·  Shift+Enter for a new line  ·  / for skills")
+	w.prompt.SetTooltipText(tr("Enter to send  ·  Shift+Enter for a new line  ·  / for skills"))
 	w.prompt.Buffer().ConnectChanged(func() {
 		if w.filling || w.active == nil {
 			return
@@ -106,24 +107,24 @@ func (w *window) buildComposer() {
 	w.agent.SetChild(row(5, w.agentLabel, gtk.NewImageFromIconName("pan-down-symbolic")))
 	w.agent.SetHExpand(true)
 	w.permission = button("", w.choosePermission, "flat")
-	w.send = button("Send", w.submit, "suggested-action")
-	w.stop = icon("media-playback-stop", "Stop current run", func() {
+	w.send = button(tr("Send"), w.submit, "suggested-action")
+	w.stop = icon("media-playback-stop", tr("Stop current run"), func() {
 		if s := w.detail; s != nil && s.writable() && s.Running() {
 			w.mutate("threads.stop", params{"id": s.ID, "turnId": s.last().ID}, nil)
 		}
 	})
-	actions := row(4, icon("mail-attachment", "Attach images or text files", w.attachFile), icon("system-run", "Browse skills", w.pickSkill), w.agent, w.permission, w.stop, w.send)
+	actions := row(4, icon("mail-attachment", tr("Attach images or text files"), w.attachFile), icon("system-run", tr("Browse skills"), w.pickSkill), w.agent, w.permission, w.stop, w.send)
 	dock := column(3, w.suggestions, w.attachScroll, scroll, actions)
 	dock.AddCSSClass("composer")
 
-	w.review = button("Review", w.reviewDraft, "flat")
-	w.keep = button("Keep draft", func() {
+	w.review = button(tr("Review"), w.reviewDraft, "flat")
+	w.keep = button(tr("Keep draft"), func() {
 		if w.active != nil {
 			w.flush(w.active, true)
 		}
 	}, "flat")
 	w.status = line("", "small", "muted")
-	w.hint = label("Shift+Enter for a new line", "small", "muted")
+	w.hint = label(tr("Shift+Enter for a new line"), "small", "muted")
 	footer := row(8, w.status, w.review, w.keep, w.hint)
 	footer.SetSizeRequest(-1, 33)
 	footer.SetMarginStart(6)
@@ -158,19 +159,24 @@ func (w *window) blank(project string) *editor {
 	return &editor{project: project, cwd: cwd, value: d, saved: d}
 }
 
+func (s session) reusableDraft(cwd string) bool {
+	return s.Cwd == cwd && s.Status == "draft" && !s.HasDraft && s.writable() &&
+		s.ForkFrom == "" && s.HandoffFrom == "" && s.ParentHandoff == nil
+}
+
 func (w *window) newDraft(project string) {
 	if !w.ready {
 		return
 	}
 	if prev := w.edits[""]; prev != nil && (prev.busy || prev.problem != "" || domain.HasPrompt(prev.value.Prompt, prev.value.Attachments)) {
 		w.open("")
-		w.notice("Finish saving the current draft before creating another session.")
+		w.notice(tr("Finish saving the current draft before creating another session."))
 		return
 	}
 	e := w.blank(project)
 	// Reuse a reserved empty draft only within the same working directory.
 	for _, s := range w.sessions {
-		if s.Cwd == e.cwd && s.Status == "draft" && !s.HasDraft && s.writable() && s.ForkFrom == "" && s.HandoffFrom == "" {
+		if s.reusableDraft(e.cwd) {
 			if existing := w.edits[s.ID]; existing == nil || !existing.dirty() && !existing.busy && existing.problem == "" {
 				w.open(s.ID)
 				return
@@ -186,17 +192,17 @@ func (w *window) chooseDirectory() {
 	if e == nil || e.id != "" || e.busy {
 		return
 	}
-	win, b := dialog(w.win, "Working directory", 480, -1)
-	cwd := field(e.cwd, "Absolute path")
-	b.Append(row(6, cwd, icon("folder-open", "Browse", func() { chooseFile(win, true, cwd.SetText) })))
+	win, b := dialog(w.win, tr("Working directory"), 480, -1)
+	cwd := field(e.cwd, tr("Absolute path"))
+	b.Append(row(6, cwd, icon("folder-open", tr("Browse"), func() { chooseFile(win, true, cwd.SetText) })))
 	set := func(project, path string) {
 		if e != w.active || e.id != "" || e.busy {
 			win.Close()
-			w.notice("This draft already has a working directory.")
+			w.notice(tr("This draft already has a working directory."))
 			return
 		}
 		if !filepath.IsAbs(path) {
-			w.notice("Select an absolute path.")
+			w.notice(tr("Select an absolute path."))
 			return
 		}
 		e.cwd, e.project = path, project
@@ -216,7 +222,7 @@ func (w *window) chooseDirectory() {
 		s.SetPropagateNaturalHeight(true)
 		b.Append(s)
 	}
-	b.Append(row(6, space(), button("Cancel", win.Close), button("Use folder", func() { set("", cwd.Text()) }, "suggested-action")))
+	b.Append(row(6, space(), button(tr("Cancel"), win.Close), button(tr("Use folder"), func() { set("", cwd.Text()) }, "suggested-action")))
 	win.Present()
 }
 
@@ -253,19 +259,20 @@ func (w *window) showEditor() {
 		name += "  ·  " + *effort
 	}
 	if d.Fast {
-		name += "  ·  Fast"
+		name += "  ·  " + tr("Fast")
 	}
 	w.agentLabel.SetText(name)
-	w.agent.SetTooltipText("Provider, model and effort\n" + name)
+	w.agent.SetTooltipText(tr("Provider, model and effort\n") + name)
 	mode := e.mode
 	if w.detail != nil {
 		mode = w.detail.PermissionMode
 	}
 	if mode == "" {
-		mode = "Default permissions"
+		w.permission.SetLabel(tr("Default permissions"))
+	} else {
+		w.permission.SetLabel(modeName(mode))
 	}
-	w.permission.SetLabel(modeName(mode))
-	w.permission.SetTooltipText("Session permissions")
+	w.permission.SetTooltipText(tr("Session permissions"))
 	w.agent.SetSensitive(!e.busy && !e.running && e.sending == nil && !e.awaiting)
 	w.permission.SetSensitive(!e.running && !e.busy && e.sending == nil && !e.awaiting && (w.detail == nil || w.detail.Provider == d.Provider))
 	w.showStatus()
@@ -288,40 +295,40 @@ func (w *window) showStatus() {
 	if e == nil {
 		return
 	}
-	send := "Send"
+	send := tr("Send")
 	status := ""
 	if e.running {
-		send = "Queue"
-		status = "Running  ·  Next prompt will be queued"
+		send = tr("Queue")
+		status = tr("Running  ·  Next prompt will be queued")
 	}
 	if e.id == "" {
-		status = "Type / for skills"
+		status = tr("Type / for skills")
 	} else if !e.running && e.generation != 0 {
-		status = "Draft saved"
+		status = tr("Draft saved")
 	}
 	if e.dirty() {
 		if e.running {
-			status = "Draft held until the run ends"
+			status = tr("Draft held until the run ends")
 		} else {
-			status = "Unsaved changes"
+			status = tr("Unsaved changes")
 		}
 	}
 	if e.busy {
-		status = "Saving…"
+		status = tr("Saving…")
 	}
 	if e.sending != nil || e.awaiting {
-		status = "Sending…"
+		status = tr("Sending…")
 	}
 	if w.historyIndex > 0 {
-		status = "Prompt history  ·  Edit or send to use this prompt"
+		status = tr("Prompt history  ·  Edit or send to use this prompt")
 	}
 	blocked := false
 	if remaining, ok := w.lowQuota(e.value); ok {
-		status = fmt.Sprintf("%.1f%% quota remaining", remaining)
+		status = fmt.Sprintf(tr("%.1f%% quota remaining"), remaining)
 		blocked = remaining == 0
 	}
 	if e.problem != "" {
-		status = e.problem
+		status = problemText(e.problem)
 	}
 	w.status.SetText(status)
 	w.status.SetTooltipText(status)
@@ -382,7 +389,7 @@ func (w *window) flush(e *editor, keep bool) {
 	w.stopTimer(e)
 	if w.core == nil || w.edits[e.id] != e || e.unavailable || e.id != "" && !w.seen[e.id].writable() {
 		if e.sending != nil && !e.busy {
-			e.failed(fmt.Errorf("The session is no longer available for sending"))
+			e.failed(errors.New(tr("The session is no longer available for sending")))
 		}
 		return
 	}
@@ -407,7 +414,7 @@ func (w *window) flush(e *editor, keep bool) {
 			}
 		}
 		if result.StartError != "" {
-			w.notice("Message queued. Could not start the run. " + result.StartError)
+			w.notice(tr("Message queued. Could not start the run. ") + problemText(result.StartError))
 		}
 		if e.sending != nil || w.closing {
 			w.flush(e, false)
@@ -420,7 +427,7 @@ func (w *window) flush(e *editor, keep bool) {
 				w.renderConversation()
 			}
 		} else if e.problem != "" {
-			w.notice("A draft needs review. " + e.problem)
+			w.notice(tr("A draft needs review. ") + problemText(e.problem))
 		}
 		w.requestRefresh()
 	})
@@ -430,7 +437,7 @@ func (w *window) draftPreview(title string, d domain.Draft) *gtk.Box {
 	text := domain.PromptText(d.Prompt, d.Attachments)
 	head := row(4, line(title, "heading"))
 	if text != "" {
-		head.Append(icon("edit-copy", "Copy draft text", func() { copyText(text) }))
+		head.Append(icon("edit-copy", tr("Copy draft text"), func() { copyText(text) }))
 	}
 	b := column(4, head)
 	if text != "" {
@@ -452,18 +459,18 @@ func (w *window) reviewDraft() {
 	var fresh session
 	show := func(err error) {
 		if err != nil {
-			w.notice(err.Error())
+			w.notice(errorText(err))
 			return
 		}
 		if w.active != e {
 			return
 		}
-		win, b := dialog(w.win, "Review draft", 550, 420)
-		b.Append(paragraph(e.problem + "\nCheck the conversation and queue before sending again."))
+		win, b := dialog(w.win, tr("Review draft"), 550, 420)
+		b.Append(paragraph(problemText(e.problem) + tr("\nCheck the conversation and queue before sending again.")))
 		if e.id != "" {
-			b.Append(scroller(w.draftPreview("Saved draft", fresh.draft())))
+			b.Append(scroller(w.draftPreview(tr("Saved draft"), fresh.draft())))
 		}
-		b.Append(scroller(w.draftPreview("Your edits", e.value)))
+		b.Append(scroller(w.draftPreview(tr("Your edits"), e.value)))
 		apply := func(local bool) {
 			e.review(fresh, local)
 			if local {
@@ -473,7 +480,7 @@ func (w *window) reviewDraft() {
 			w.showEditor()
 			w.refresh()
 		}
-		b.Append(row(8, button("Cancel", win.Close), space(), button("Discard edits", func() { apply(false) }), button("Keep my edits", func() { apply(true) }, "suggested-action")))
+		b.Append(row(8, button(tr("Cancel"), win.Close), space(), button(tr("Discard edits"), func() { apply(false) }), button(tr("Keep my edits"), func() { apply(true) }, "suggested-action")))
 		win.Present()
 	}
 	if e.id == "" {

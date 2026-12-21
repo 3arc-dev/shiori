@@ -2,13 +2,72 @@ package main
 
 import (
 	"encoding/xml"
+	"image"
+	"image/png"
+	"io"
+	"slices"
 	"strings"
 	"testing"
 )
 
+func TestMermaidFences(t *testing.T) {
+	const diagram = "graph LR; A[<tag> & #:ab] --> B"
+	remaining := 2
+	got := messageParts("#:ab\r\n  ~~~Mermaid \r\n"+diagram+"\r\n~~~~\r\n**end**", &remaining)
+	want := []messagePart{
+		{markup: `<a href="shiori://session/ab">#:ab</a>`},
+		{diagram: diagram},
+		{markup: "<b>end</b>"},
+	}
+	if !slices.Equal(got, want) || remaining != 1 {
+		t.Fatalf("parts = %#v, remaining = %d", got, remaining)
+	}
+	// Steering splits an answer into multiple calls, sharing one limit.
+	block := "```mermaid\nA --> B\n```"
+	got = messageParts(block+"\n"+block, &remaining)
+	if !slices.Equal(got, []messagePart{{diagram: "A --> B"}, {markup: "<tt>A --&gt; B</tt>"}}) || remaining != 0 {
+		t.Fatalf("parts = %#v, remaining = %d", got, remaining)
+	}
+	for _, source := range []string{
+		"````md\n" + block + "\n````", "~~~mermaid\nA\n```", "```mermaid\nA\n```more",
+		"~~~mermaid\n \t\n~~~", "~~~mermaid\n" + strings.Repeat("x", maxDiagramBytes+1) + "\n~~~",
+	} {
+		remaining = 1
+		if !slices.Equal(messageParts(source, &remaining), messageParts(source, nil)) || remaining != 1 {
+			t.Fatalf("unexpected diagram from %.50q", source)
+		}
+	}
+}
+
+func TestDiagramReuse(t *testing.T) {
+	d := diagramRenderer{recent: []diagramResult{{source: "A"}, {source: "B"}, {source: "C"}, {source: "D"}}}
+	if _, ok := d.lookup("A"); !ok || d.recent[0].source != "B" || d.recent[3].source != "A" {
+		t.Fatal("last accessed diagram must be retained on eviction, even if rendering failed")
+	}
+}
+
+func TestDiagramPNG(t *testing.T) {
+	for _, size := range []image.Point{{X: 1600, Y: 2}, {X: 2, Y: 2400}, {X: 1601, Y: 1}, {X: 1, Y: 2401}} {
+		var data diagramPNG
+		if err := png.Encode(&data, image.NewGray(image.Rectangle{Max: size})); err != nil {
+			t.Fatal(err)
+		}
+		if data.validSize() != (size.X <= 1600 && size.Y <= 2400) {
+			t.Fatalf("unexpected size check for %v", size)
+		}
+	}
+	data := diagramPNG("not a PNG")
+	if data.validSize() {
+		t.Fatal("accepted non-PNG")
+	}
+	if n, err := data.Write(make([]byte, 16<<20)); n != 0 || err != io.ErrShortBuffer {
+		t.Fatalf("oversize write = %d, %v", n, err)
+	}
+}
+
 func checkedMessageMarkup(t *testing.T, source string) string {
 	t.Helper()
-	got := messageMarkup(source)
+	got := messageParts(source, nil)[0].markup
 	var root struct{}
 	if err := xml.Unmarshal([]byte("<root>"+got+"</root>"), &root); err != nil {
 		t.Fatalf("malformed markup %q: %v", got, err)

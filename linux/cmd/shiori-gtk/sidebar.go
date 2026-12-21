@@ -16,12 +16,12 @@ import (
 )
 
 func (w *window) buildSidebar() {
-	w.back = icon("go-previous", "Previous session  ·  Alt+Left", func() { w.move(-1) })
-	w.forward = icon("go-next", "Next session  ·  Alt+Right", func() { w.move(1) })
-	top := row(0, label("Shiori", "brand"), space(), w.back, w.forward, icon("mail-unread", "Next unread session", w.nextUnread))
+	w.back = icon("go-previous", tr("Previous session  ·  Alt+Left"), func() { w.move(-1) })
+	w.forward = icon("go-next", tr("Next session  ·  Alt+Right"), func() { w.move(1) })
+	top := row(0, label("Shiori", "brand"), space(), w.back, w.forward, icon("mail-unread", tr("Next unread session"), w.nextUnread))
 	margin(&top.Widget, 8, 12)
 	w.search = gtk.NewSearchEntry()
-	w.search.SetPlaceholderText("Search sessions")
+	w.search.SetPlaceholderText(tr("Search sessions"))
 	w.search.ConnectChanged(func() { w.searchIndex = 0; w.renderSidebar() })
 	w.search.ConnectActivate(func() {
 		if w.searchIndex < len(w.sidebarOrder) {
@@ -46,16 +46,16 @@ func (w *window) buildSidebar() {
 		return true
 	})
 	w.search.AddController(keys)
-	newSession := button("New session", func() { w.newDraft("") }, "new-session")
+	newSession := button(tr("New session"), func() { w.newDraft("") }, "new-session")
 	newSession.SetHExpand(true)
-	add := icon("folder-new", "Create project  ·  Ctrl+Shift+N", func() { w.projectDialog(domain.Project{}) })
+	add := icon("folder-new", tr("Create project  ·  Ctrl+Shift+N"), func() { w.projectDialog(domain.Project{}) })
 	filter := column(10, w.search, row(6, newSession, add))
 	margin(&filter.Widget, 4, 12)
 	w.sessionRows = column(2)
 	margin(&w.sessionRows.Widget, 10, 8)
 	w.sideScroll = scroller(w.sessionRows)
-	w.connection = line("Starting…", "muted", "small")
-	bottom := row(4, icon("emblem-system", "Settings  ·  Ctrl+,", w.settings), w.connection, icon("view-refresh", "Refresh  ·  Ctrl+R", w.manualRefresh))
+	w.connection = line(tr("Starting…"), "muted", "small")
+	bottom := row(4, icon("emblem-system", tr("Settings  ·  Ctrl+,"), w.settings), w.connection, icon("view-refresh", tr("Refresh  ·  Ctrl+R"), w.manualRefresh))
 	bottom.AddCSSClass("sidebar-foot")
 	w.sidebar = column(0, top, filter, w.sideScroll, bottom)
 	w.sidebar.AddCSSClass("sidebar")
@@ -70,9 +70,31 @@ func (w *window) showDraftBanner(s session) {
 	if s.ID == "" {
 		return
 	}
-	w.draftBanner.Append(line("New draft  ·  " + s.name()))
-	w.draftBanner.Append(button("Open", func() { w.open(s.ID) }, "flat"))
-	w.draftBanner.Append(icon("window-close", "Dismiss new draft", func() { w.showDraftBanner(session{}) }))
+	w.draftBanner.Append(line(tr("New draft  ·  ") + s.name()))
+	w.draftBanner.Append(button(tr("Open"), func() { w.open(s.ID) }, "flat"))
+	w.draftBanner.Append(icon("window-close", tr("Dismiss new draft"), func() { w.showDraftBanner(session{}) }))
+}
+
+// The label also drives unread markers, even when desktop delivery is muted.
+func (w *window) notification(s session) (string, bool) {
+	prev, known := w.seen[s.ID]
+	finished := known && s.FinishedTurnCount > prev.FinishedTurnCount
+	switch {
+	case s.Status == "waiting_permission" && prev.Status != s.Status:
+		return tr("Approval required"), w.prefs.NotifyPermission
+	case finished && !s.Running():
+		// Route a finished turn that needs permission to the approval preference.
+		if s.Status == "needs_permission" {
+			return tr("Approval required"), w.prefs.NotifyPermission
+		}
+		if s.Status == "error" {
+			return tr("Run failed"), w.prefs.NotifyCompletion
+		}
+		return tr("Reply ready"), w.prefs.NotifyCompletion
+	case !known && s.Status == "draft" && s.ID != w.sel:
+		return tr("New draft"), w.prefs.NotifyDraft
+	}
+	return "", false
 }
 
 func (w *window) trackChanges(list []session) {
@@ -87,7 +109,7 @@ func (w *window) trackChanges(list []session) {
 					delete(w.edits, s.ID)
 				} else if e.problem == "" && !e.running && s.writable() {
 					if s.Generation != e.generation {
-						e.problem = "The draft changed elsewhere. Review it before saving."
+						e.problem = tr("The draft changed elsewhere. Review it before saving.")
 					} else {
 						w.flush(e, false)
 					}
@@ -97,25 +119,13 @@ func (w *window) trackChanges(list []session) {
 		if w.seen == nil || s.ReadOnly || s.archived() {
 			continue
 		}
-		prev, ok := w.seen[s.ID]
-		var event string
-		switch {
-		case s.Status == "waiting_permission" && prev.Status != s.Status:
-			event = "Approval required"
-		case ok && s.FinishedTurnCount > prev.FinishedTurnCount && !s.Running():
-			event = "Reply ready"
-			if s.Status == "error" {
-				event = "Run failed"
-			}
-		case !ok && s.Status == "draft" && s.ID != w.sel:
-			event = "New draft"
-			if w.bannerID == "" && s.ID != w.pendingRef {
-				w.showDraftBanner(s)
-			}
+		event, notify := w.notification(s)
+		if event != "" && s.Status == "draft" && w.bannerID == "" && s.ID != w.pendingRef {
+			w.showDraftBanner(s)
 		}
 		if event != "" && (s.ID != w.sel || !w.win.IsActive()) {
 			w.unread[s.ID] = true
-			if w.prefs.Notify && !w.win.IsActive() && w.app.DBusConnection() != nil {
+			if notify && !w.win.IsActive() && w.app.DBusConnection() != nil {
 				n := gio.NewNotification(event)
 				n.SetBody("Shiori  ·  " + s.ref())
 				n.SetDefaultAction("app.open-session::" + s.ID)
@@ -197,7 +207,7 @@ func (w *window) renderSidebar() {
 	for id, e := range w.edits {
 		if e.unavailable && (e.dirty() || e.problem != "") {
 			recoverDraft := button("", func() { w.open(id) }, "flat")
-			recoverDraft.SetChild(line("Recover draft  ·  #:"+id, "warning"))
+			recoverDraft.SetChild(line(tr("Recover draft  ·  #:")+id, "warning"))
 			w.sessionRows.Append(recoverDraft)
 		}
 	}
@@ -267,10 +277,10 @@ func (w *window) renderSidebar() {
 				w.savePrefs()
 				w.renderSidebar()
 			}, "flat")
-			btn.SetTooltipText("Pin or unpin project")
+			btn.SetTooltipText(tr("Pin or unpin project"))
 			head.Append(btn)
-			head.Append(icon("document-edit", "Edit project", func() { w.projectDialog(*p) }))
-			head.Append(icon("list-add", "New session in "+p.Name, func() { w.newDraft(p.ID) }))
+			head.Append(icon("document-edit", tr("Edit project"), func() { w.projectDialog(*p) }))
+			head.Append(icon("list-add", fmt.Sprintf(tr("New session in %s"), p.Name), func() { w.newDraft(p.ID) }))
 		}
 		w.sessionRows.Append(head)
 		for _, item := range sessionTree(ss) {
@@ -289,25 +299,25 @@ func (w *window) renderSidebar() {
 			}
 			status := providerName(s.Provider)
 			if s.ForkFrom != "" {
-				status += "  ·  Fork"
+				status += tr("  ·  Fork")
 			} else if s.SubagentFrom != "" {
-				status += "  ·  Subsession"
+				status += tr("  ·  Subsession")
 			}
 			switch {
 			case s.ReadOnly:
-				status += "  ·  Read only"
+				status += tr("  ·  Read only")
 			case s.CrashRecovery != nil:
-				status += "  ·  Recovery"
+				status += tr("  ·  Recovery")
 			case s.Status == "waiting_permission":
-				status += "  ·  Approval"
+				status += tr("  ·  Approval")
 			case s.Running():
-				status += "  ·  Running"
+				status += tr("  ·  Running")
 			case s.Status == "error":
-				status += "  ·  Failed"
+				status += tr("  ·  Failed")
 			case s.Status == "draft" || s.HasDraft:
-				status += "  ·  Draft"
+				status += tr("  ·  Draft")
 			case s.Status == "stopped":
-				status += "  ·  Stopped"
+				status += tr("  ·  Stopped")
 			}
 			if s.QueuedCount > 0 {
 				status += fmt.Sprintf(" +%d", s.QueuedCount)
@@ -329,7 +339,7 @@ func (w *window) renderSidebar() {
 			w.sessionRows.Append(b)
 		}
 	}
-	group("pinned", "Pinned", nil)
+	group("pinned", tr("Pinned"), nil)
 	for _, pinned := range []bool{true, false} {
 		for _, p := range w.projects {
 			if w.prefs.ProjectPins[p.ID] == pinned {
@@ -340,9 +350,9 @@ func (w *window) renderSidebar() {
 	for _, key := range others {
 		group(key, filepath.Base(groups[key][0].Cwd), nil)
 	}
-	group("other", "Other", nil)
-	group("remote", "Other machines", nil)
-	group("archive", "Archive", nil)
+	group("other", tr("Other"), nil)
+	group("remote", tr("Other machines"), nil)
+	group("archive", tr("Archive"), nil)
 	if w.searchIndex >= len(w.results) {
 		w.searchIndex = 0
 	}
@@ -350,9 +360,9 @@ func (w *window) renderSidebar() {
 		w.results[w.searchIndex].AddCSSClass("match")
 	}
 	if len(w.sidebarOrder) == 0 {
-		text := "No matching sessions"
+		text := tr("No matching sessions")
 		if q == "" {
-			text = "No active sessions"
+			text = tr("No active sessions")
 		}
 		msg := label(text, "muted")
 		margin(&msg.Widget, 12, 10)
@@ -423,7 +433,7 @@ func (w *window) nextUnread() {
 			return
 		}
 	}
-	w.notice("No unread sessions in this view.")
+	w.notice(tr("No unread sessions in this view."))
 }
 
 func (w *window) shortcuts() {
@@ -517,17 +527,17 @@ func (w *window) shortcutMenu() *gtk.MenuButton {
 		}
 		return action{title + "    " + key, run}
 	}
-	return menu("input-keyboard-symbolic", "Keyboard shortcuts",
-		entry("Search", prefix+"Space", true, func() { w.sidebar.SetVisible(true); w.search.GrabFocus() }),
-		entry("New session", prefix+"N", w.ready, func() { w.newDraft("") }),
-		entry("New project", prefix+"Shift+N", w.ready, func() { w.projectDialog(domain.Project{}) }),
-		entry("Back", prefix+"B", w.visits.target(-1, w.sessions) >= 0, func() { w.move(-1) }),
-		entry("Forward", prefix+"F", w.visits.target(1, w.sessions) >= 0, func() { w.move(1) }),
-		entry("Next unread", prefix+"U", len(w.unread) > 0, w.nextUnread),
+	return menu("input-keyboard-symbolic", tr("Keyboard shortcuts"),
+		entry(tr("Search"), prefix+"Space", true, func() { w.sidebar.SetVisible(true); w.search.GrabFocus() }),
+		entry(tr("New session"), prefix+"N", w.ready, func() { w.newDraft("") }),
+		entry(tr("New project"), prefix+"Shift+N", w.ready, func() { w.projectDialog(domain.Project{}) }),
+		entry(tr("Back"), prefix+"B", w.visits.target(-1, w.sessions) >= 0, func() { w.move(-1) }),
+		entry(tr("Forward"), prefix+"F", w.visits.target(1, w.sessions) >= 0, func() { w.move(1) }),
+		entry(tr("Next unread"), prefix+"U", len(w.unread) > 0, w.nextUnread),
 		action{},
-		entry("Previous prompt", "Alt+↑", w.detail != nil && len(w.detail.Turns) > 0, func() { w.jump(-1) }),
-		entry("Next prompt", "Alt+↓", w.detail != nil && len(w.detail.Turns) > 0, func() { w.jump(1) }),
-		entry("Rewind…", "Esc Esc", w.canRewind(), w.pickRewind),
+		entry(tr("Previous prompt"), "Alt+↑", w.detail != nil && len(w.detail.Turns) > 0, func() { w.jump(-1) }),
+		entry(tr("Next prompt"), "Alt+↓", w.detail != nil && len(w.detail.Turns) > 0, func() { w.jump(1) }),
+		entry(tr("Rewind…"), "Esc Esc", w.canRewind(), w.pickRewind),
 		action{},
-		entry("Settings", "Ctrl+,", true, w.settings))
+		entry(tr("Settings"), "Ctrl+,", true, w.settings))
 }

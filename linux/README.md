@@ -17,7 +17,13 @@ make -C linux
 ./linux/build/bin/shiori-gtk
 ```
 
-The first build compiles the GTK bindings and can take several minutes. The app looks for `shiori` beside `shiori-gtk` first, then on `PATH`. Keep both binaries together with `share/shiori/Base16`. Install Ruby for the bundled quota reader. Install and sign in to the [agent CLIs](../docs/configuration.md#providers) you want to use. Check **Settings → Provider CLIs** if an agent is missing from your desktop session's environment.
+The first build compiles the GTK bindings and can take several minutes. The app looks for `shiori` beside `shiori-gtk` first, then on `PATH`. Keep both binaries together with `share/shiori`. Install Ruby for the bundled quota reader. Install and sign in to the [agent CLIs](../docs/configuration.md#providers) you want to use. Check **Settings → Provider CLIs** if an agent is missing from your desktop session's environment.
+
+To render Mermaid diagrams, optionally install Python GObject bindings and WebKitGTK 6. The app ships the same Mermaid library as the Mac app and renders locally in a separate process. If the dependencies or the WebKit sandbox are unavailable, you can still read and copy the source.
+
+```sh
+sudo apt-get install python3-gi gir1.2-webkit-6.0
+```
 
 To try opening a CLI draft without running an agent, quit the first window or use the same desktop session and state directory:
 
@@ -35,7 +41,7 @@ make -C linux install
 xdg-mime default dev._3arc.shiori.desktop x-scheme-handler/shiori
 ```
 
-The default prefix is `~/.local`. Installation writes **both** executables, the theme catalog and its license, the existing Shiori icon and a desktop entry. Choose another prefix with `PREFIX=/path/to/prefix` or stage a package using `DESTDIR=/tmp/package PREFIX=/usr`. The optional `xdg-mime` command selects Shiori for `shiori://session/<id>` and `shiori://thread/<id>` links. The desktop file uses the D-Bus spelling `dev._3arc.shiori` because a component cannot start with a digit.
+The default prefix is `~/.local`. Installation writes **both** executables, the theme catalog, the Mermaid library and rendering helper, their licenses, the Shiori icon and a desktop entry. Choose another prefix with `PREFIX=/path/to/prefix` or stage a package using `DESTDIR=/tmp/package PREFIX=/usr`. The optional `xdg-mime` command selects Shiori for `shiori://session/<id>` and `shiori://thread/<id>` links. The desktop file uses the D-Bus spelling `dev._3arc.shiori` because a component cannot start with a digit.
 
 ## Work in a session
 
@@ -43,7 +49,12 @@ The default prefix is `~/.local`. Installation writes **both** executables, the 
 - Choose a provider, model, effort and permission mode below the prompt. Type `/` for skills. Use the paperclip or drop up to four files at a time into the composer. You can attach text, paste a screenshot or choose JPEG, PNG and GIF images. Shiori scales images to at most 2048 pixels per side and sends JPEG attachments up to 160 KiB each. The full local request must fit in 1 MiB.
 - Edit while the agent works. **Queue** adds a follow-up. Queued messages support editing, removal and, when the provider permits it, steering. **Stop** targets the current run. Review pending approvals and expand the activity row for tool output. If a request offers **Review exact commands**, adding selected commands to the global allowlist affects future requests. Answer the current request separately.
 - Use a reply's menu to fork a completed answer or rewind to a prompt. A rewind stays reversible until you send a replacement. Use the session menu for handoff, rename, pin, archive, restore or delete. For a handoff, select the receiving model and between 1 and 50 recent turns. Leave the memo option unchecked for a quick handoff. Check the instruction before selecting **Hand off and send**. Forked sessions and subsessions appear under their parent when both are in the same section.
-- Follow `#:id` references and project file links in replies. File previews use the core's registered-directory checks. Fenced diagrams display as source. The Linux app currently uses English labels.
+- For a [handoff to a different computer](../docs/cli.md#continue-on-another-computer), use **Settings → Computers**. Preview the text and target, create a draft, then decide whether to send. Use **Saved handoffs** to check an interrupted request.
+- Follow `#:id` references and project file links in replies. File previews use the core's registered-directory checks.
+- When a turn finishes, up to four fenced `mermaid` blocks of at most 32 KiB each render as they come into view. Click a diagram to zoom or copy the image, or select **Mermaid source** to see the text. Other blocks and diagrams that fail to render stay readable as code.
+- Choose **System**, **Japanese** or **English** under **Settings → Display → Language**. Reopen the app to apply a change. System uses the first Japanese or English locale in the desktop language list and defaults to English. Install a Japanese font such as `fonts-noto-cjk` if characters appear as boxes. Provider messages, commands and session names retain their original text.
+- **Settings → Display → Font size** changes the conversation and editor text immediately (11–20 pt, default 13 pt). Session titles, timestamps and code previews scale with it. Toolbar controls keep their size.
+- **Settings → Display → Desktop notifications** lets you choose approvals, task completion or failure, and new drafts separately. Each starts with your previous notification preference. Muting desktop notifications leaves unread markers, draft banners and iPhone delivery unchanged.
 - Drafts autosave per session. Unsent input during a run stays in memory until the run ends. If the saved version changes or acknowledgement is lost, **Review** the saved draft and your edits before continuing. Check the queue and conversation before sending again. The client never retries a send automatically. If another client deletes the session, use **Recover draft** in the sidebar to copy unsaved text and images before closing.
 
 ### Keyboard
@@ -63,9 +74,16 @@ The keyboard menu lists the current prefix shortcuts. Press **Ctrl+B** followed 
 
 ## Core and local data
 
-By default the app starts a private core over a socketpair. Closing the window stops runs owned by that core, with a confirmation if work is active. To keep runs alive with the window closed, install the [daemon](../docs/cli.md) using `shiori daemon install` in a working systemd user session and reopen the app. Use `shiori daemon status`, `start`, `stop`, `restart` or `uninstall` to manage it.
+By default the app starts a private core over a socketpair. Closing the window stops runs owned by that core, with a confirmation if work is active. To use **Computers** or **iPhone** settings and keep runs alive with the window closed, connect the app to the systemd user service.
 
-With the daemon enabled, Shiori connects to the same user's `ui.sock`, checks the state root and required capabilities, and asks the service manager to start a stopped daemon. Connection errors are shown in the window. The **iPhone** panel requires this mode for pairing, revocation, project permissions and mobile notification settings. Enabling the HTTPS gateway is a separate, explicit action.
+1. Finish active runs and quit Shiori. The private core and the daemon need the same lock.
+2. If the user service is not installed, run `shiori daemon install` in a systemd user session. Check it with `shiori daemon status`.
+3. In the same [state directory](../docs/privacy.md#local-state), set `daemon.enabled` to `true` in `local/config.json`. Preserve existing settings, including any other keys inside `daemon`. See the [example](../docs/configuration.md#desktop-connection).
+4. Reopen Shiori. The sidebar should indicate a daemon connection.
+
+`shiori daemon stop` temporarily stops the service. It stays enabled for the next login. To go back to the private core, finish all runs, quit the app, set `daemon.enabled` to `false`, run `shiori daemon uninstall` and reopen the app.
+
+With the daemon enabled, Shiori connects to the same user's `ui.sock`, checks the state root and required capabilities, and asks the service manager to start a stopped daemon. Connection errors are shown in the window. Open **Settings → Computers** in daemon mode to [pair computers](../docs/cli.md#connect-two-computers), manage access, pull history or run a session on another machine. Use **Settings → iPhone** for a QR code and mobile notifications. Both panels support approving and revoking devices and managing project permissions. Enabling the HTTPS gateway is a separate, explicit action.
 
 The [state directory](../docs/privacy.md#local-state) follows `SHIORI_STATE_DIR`. Session pins in `local/pinned-threads.json` protect sessions from automatic archiving. Desktop preferences, including themes, project pins and the shortcut prefix, live in `$XDG_CONFIG_HOME/shiori/desktop.json` (normally `~/.config/shiori/desktop.json`). Webhook secrets can use `secret-tool` and an unlocked Secret Service keyring. See [configuration](../docs/configuration.md#completion-webhooks).
 

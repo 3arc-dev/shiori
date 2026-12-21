@@ -463,9 +463,8 @@ func TestHandoffSocketSyncCancelStopAndConcurrency(t *testing.T) {
 	socket, uiCmd, _ := f.ui()
 
 	// The synchronous handler returns after the memo and leaves the child as a draft, including for codex and pi.
-	id := socket.send("threads.handoff", handoffSocketParams(parentID), 1)
-	reply := socket.receive()
-	if reply.ID != id || reply.Error != nil {
+	reply := socket.request("threads.handoff", handoffSocketParams(parentID))
+	if reply.Error != nil {
 		t.Fatalf("threads.handoff failed: %+v", reply.Error)
 	}
 	var result handoffReply
@@ -525,7 +524,7 @@ func TestHandoffSocketSyncCancelStopAndConcurrency(t *testing.T) {
 	os.Setenv("SHIORI_TEST_BLOCK_PROVIDER", "1")
 	defer os.Unsetenv("SHIORI_TEST_BLOCK_PROVIDER")
 	socket, uiCmd, _ = f.ui()
-	blocked := socket.send("threads.handoff", handoffSocketParams(otherParent), 1)
+	blocked := socket.send("threads.handoff", handoffSocketParams(otherParent))
 	socket.thread(otherParent, "running")
 
 	// A concurrent CLI handoff is rejected with a diagnostic.
@@ -537,8 +536,8 @@ func TestHandoffSocketSyncCancelStopAndConcurrency(t *testing.T) {
 
 	// Stopping the memo with threads.stop returns a conflict from the handoff.
 	socket.call("threads.stop", map[string]string{"id": otherParent}, "", nil)
-	reply = socket.receive()
-	if reply.ID != blocked || reply.Error == nil || reply.Error.Code != "conflict" ||
+	reply = <-blocked
+	if reply.Error == nil || reply.Error.Code != "conflict" ||
 		!strings.Contains(reply.Error.Message, "The handoff memo was interrupted") {
 		t.Fatalf("unexpected stop reply: %+v", reply.Error)
 	}

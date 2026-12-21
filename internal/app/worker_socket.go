@@ -42,7 +42,7 @@ func StartWorkerControlSocket(ctx context.Context, store *state.Store, started s
 		}
 		// The client closes after reading the acknowledgement. Cancel then so
 		// worker cleanup cannot close this connection before its reply is sent.
-		context.AfterFunc(requestCtx, cancel)
+		socketapi.AfterPeerClose(requestCtx, cancel)
 		return struct{}{}, nil
 	}})
 }

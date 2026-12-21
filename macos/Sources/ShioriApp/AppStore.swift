@@ -209,6 +209,7 @@ extension ThreadItem {
 @MainActor
 @Observable
 final class AppStore {
+    let peerConnections = PeerConnections()
     var threads: [ThreadItem] = []
     var selectedThreadId: String?
     var selectedThread: ThreadItem? {
@@ -268,7 +269,18 @@ final class AppStore {
     var isBooting: Bool = true
     var fatalError: String?
     var showsSettings = false
-    var detailError: String?
+    private enum DetailFailure {
+        case unresolvedHandoff
+        case message(String)
+    }
+    private var detailFailure: DetailFailure?
+    var detailError: String? {
+        switch detailFailure {
+        case .unresolvedHandoff: UIString.unresolvedHandoff.text(UILanguage.stored())
+        case .message(let text): text
+        case nil: nil
+        }
+    }
     var alertMessage: String?
     var pendingConfirmation: PendingConfirmation?
     var answeringRequestIds: Set<String> = []
@@ -875,11 +887,16 @@ final class AppStore {
             knownDraftUpdatedAt = nextKnown
             knownDraftGenerations = nextGenerations
             hasCompletedInitialRefresh = true
-            let selectedChanged: Bool = {
-                guard let current = selectedThread,
-                      current.id == selectedThreadId,
+            self.threads = latest
+            let selectedDetailChanged: Bool = {
+                guard let current = selectedThread, current.id == selectedThreadId,
+                      sharedSelectionMatches(current.id),
                       let listed = latest.first(where: { $0.id == current.id }) else { return false }
-                return listed.status != current.status || listed.updatedAt != current.updatedAt
+                if case .unresolvedHandoff = detailFailure { return true }
+                return listed.ref != current.ref || listed.parentHandoff != current.parentHandoff
+                    || (listed.childHandoffs ?? []) != (current.childHandoffs ?? [])
+                    || listed.status != current.status || listed.updatedAt != current.updatedAt
+                    || listed.effectiveQueuedCount != current.effectiveQueuedCount
                     || listed.archivedAt != current.archivedAt || listed.title != current.title
                     || listed.handoffTo != current.handoffTo || listed.subagentTo != current.subagentTo
                     || (listed.finishedTurnCount != nil && ThreadReadPosition(listed) != ThreadReadPosition(current))
@@ -889,10 +906,9 @@ final class AppStore {
                 let archived = Set(latest.lazy.filter(\.isArchived).map(\.id))
                 pinnedThreadIds.removeAll { archived.contains($0) }
             }
-            self.threads = latest
             syncPendingPermissionPopups(from: latest)
 
-            if selectedChanged || selectedDraftChanged, let id = selectedThreadId {
+            if selectedDetailChanged || selectedDraftChanged, let id = selectedThreadId {
                 await refreshSelectedDetail(id: id)
             }
 
@@ -911,10 +927,12 @@ final class AppStore {
                 notifyThreadStatus(finished)
             }
 
-            if let currentId = selectedThreadId, !latest.contains(where: { $0.id == currentId }) {
+            // A shared session can return after a later pull. Keep its owner and the last verified detail.
+            if let currentId = selectedThreadId, sessionVisits.expectedRef(for: currentId) == nil,
+               !threads.contains(where: { $0.id == currentId }) {
                 selectedThreadId = nil
                 selectedThread = nil
-                detailError = nil
+                detailFailure = nil
                 loadedEditorThreadId = nil
                 loadedEditorTurnCount = -1
                 detailPollingTask?.cancel()
@@ -937,7 +955,7 @@ final class AppStore {
 
     func openIncomingDraft(threadId: String) {
         if selectedThreadId == threadId {
-            guard !isSending, inFlightSave == nil else { return }
+            guard !isSending, inFlightSave == nil, sharedSelectionMatches(threadId) else { return }
             if let pending = pendingSave, pending.id == threadId {
                 saveTask?.cancel()
                 saveTask = nil
@@ -948,9 +966,22 @@ final class AppStore {
         NSApp?.activate(ignoringOtherApps: true)
         if selectedThreadId == threadId {
             let revision = saveGeneration
+            let selection = selectionGeneration
             Task {
-                guard let api, let latest = try? await api.getThread(id: threadId),
-                      self.selectedThreadId == threadId, !self.isSelectingThread,
+                guard let api, self.selectionGeneration == selection, self.selectedThreadId == threadId,
+                      self.sharedSelectionMatches(threadId) else { return }
+                let recent = self.selectedThread?.hasEarlierTurns == true
+                let latest: ThreadItem
+                do {
+                    latest = try await api.getThread(id: threadId, turnLimit: recent ? Self.recentTurnLimit : nil)
+                } catch {
+                    if self.selectionGeneration == selection, self.selectedThreadId == threadId,
+                       self.sharedSelectionMatches(threadId) { self.alertMessage = error.localizedDescription }
+                    return
+                }
+                guard self.selectionGeneration == selection, self.selectedThreadId == threadId, !self.isSelectingThread,
+                      self.sharedSelectionMatches(threadId, detail: latest),
+                      !recent || self.selectedThread?.hasEarlierTurns == true,
                       self.saveGeneration == revision, self.inFlightSave == nil, !self.isSending else { return }
                 self.incomingDraftBanner = nil
                 self.conflictedDraftEdits[threadId] = nil
@@ -1057,6 +1088,7 @@ final class AppStore {
         if daemonConnected, selectedThreadId == thread.id, inFlightSave != nil {
             return
         }
+        if selectedThreadId == thread.id, !sharedSelectionMatches(thread.id, detail: thread) { return }
         notifyIncomingDraft(thread)
         guard selectedThreadId == thread.id else {
             incomingDraftBanner = thread
@@ -1122,28 +1154,35 @@ final class AppStore {
 
     func visitSession(older: Bool) {
         guard canVisitSession(older: older), let target = sessionVisits.target(older: older) else { return }
-        selectThread(target.id, historyTarget: (target.index, older))
+        selectThread(target.id, historyTarget: (target.index, older), expectedRef: target.ref)
+    }
+
+    func openHandoff(_ ref: ThreadRef) {
+        guard api != nil, ref.canOpen(in: threads) else { return }
+        selectThread(ref.threadId, focusPrompt: false, historyTarget: nil, expectedRef: ref)
     }
 
     func selectThread(_ id: String?, focusPrompt: Bool = true) {
-        selectThread(id, focusPrompt: focusPrompt, historyTarget: nil)
+        // Retry from the detail error view must retain a shared link's owner.
+        let expected = id.flatMap { sessionVisits.expectedRef(for: $0) }
+        selectThread(id, focusPrompt: focusPrompt, historyTarget: nil, expectedRef: expected)
     }
 
     @discardableResult
     private func selectThread(
         _ id: String?, focusPrompt: Bool = true, historyTarget: (index: Int, older: Bool)?, preloaded: ThreadItem? = nil,
-        adoptingIncomingDraft: Bool = false
+        adoptingIncomingDraft: Bool = false, expectedRef: ThreadRef? = nil
     ) -> Task<Void, Never>? {
         guard let api else {
             selectedThreadId = id
             revealSubagent(id: id)
             selectedThread = nil
-            detailError = nil
+            detailFailure = nil
             loadedEditorThreadId = nil
             loadedEditorTurnCount = -1
             return nil
         }
-        if historyTarget == nil, preloaded == nil, !isSelectingThread, detailError == nil,
+        if expectedRef == nil, historyTarget == nil, preloaded == nil, !isSelectingThread, detailError == nil,
            let current = selectedThread, current.id == id, current.id == selectedThreadId {
             revealSubagent(id: id)
             if focusPrompt && !current.readOnly && !current.isArchived { focusPromptTrigger += 1 }
@@ -1169,16 +1208,21 @@ final class AppStore {
                 self.alertMessage = UIString.storeSaveDraftSessionOpen.text(UILanguage.stored())
                 return
             }
-            if historyTarget == nil {
+            if historyTarget == nil, expectedRef == nil {
                 self.selectedThreadId = id
                 self.revealSubagent(id: id)
-                self.detailError = nil
+                self.detailFailure = nil
                 self.detailPollingTask?.cancel()
             }
             guard let id else {
                 self.selectedThread = nil
                 self.loadedEditorThreadId = nil
                 self.loadedEditorTurnCount = -1
+                return
+            }
+            if let expectedRef, !expectedRef.canOpen(in: self.threads) {
+                if historyTarget != nil { self.sessionVisits.remove(id) }
+                self.alertMessage = UIString.unresolvedHandoff.text(UILanguage.stored())
                 return
             }
             do {
@@ -1191,13 +1235,21 @@ final class AppStore {
                     thread = try await api.getThread(id: id, turnLimit: recent ? Self.recentTurnLimit : nil)
                 }
                 guard self.selectionGeneration == generation else { return }
+                if let expectedRef {
+                    guard expectedRef.matches(thread), expectedRef.canOpen(in: self.threads) else {
+                        if historyTarget != nil { self.sessionVisits.remove(id) }
+                        self.alertMessage = UIString.unresolvedHandoff.text(UILanguage.stored())
+                        return
+                    }
+                    self.detailPollingTask?.cancel()
+                }
                 self.selectedThreadId = thread.id
-                self.detailError = nil
+                self.detailFailure = nil
                 self.selectedThread = thread
                 if let historyTarget {
                     self.sessionVisits.visit(historyTarget.index)
                 } else {
-                    self.sessionVisits.record(thread.id)
+                    self.sessionVisits.record(thread.id, ref: expectedRef)
                 }
                 self.revealSubagent(id: thread.id)
                 self.updateCachedPermissions(for: thread)
@@ -1225,11 +1277,13 @@ final class AppStore {
                     } else {
                         self.alertMessage = error.localizedDescription
                     }
+                } else if expectedRef != nil {
+                    self.alertMessage = error.localizedDescription
                 } else if case APIError.responseTooLarge(let threadId, let message) = error {
                     self.selectedThread = nil
-                    self.detailError = String(format: UIString.storeInspectThread.text(UILanguage.stored()), message, threadId ?? id)
+                    self.detailFailure = .message(String(format: UIString.storeInspectThread.text(UILanguage.stored()), message, threadId ?? id))
                 } else {
-                    self.detailError = error.localizedDescription
+                    self.detailFailure = .message(error.localizedDescription)
                 }
             }
         }
@@ -2716,6 +2770,7 @@ final class AppStore {
                     self.detailPollingTask?.cancel()
                     self.selectedThreadId = nil
                     self.selectedThread = nil
+                    self.detailFailure = nil
                     self.loadedEditorThreadId = nil
                     self.loadedEditorTurnCount = -1
                 }
@@ -2782,6 +2837,7 @@ final class AppStore {
                     self.detailPollingTask?.cancel()
                     self.selectedThreadId = nil
                     self.selectedThread = nil
+                    self.detailFailure = nil
                     self.loadedEditorThreadId = nil
                     self.loadedEditorTurnCount = -1
                 }
@@ -2941,22 +2997,22 @@ final class AppStore {
     private func startChangeListener(_ client: APIClient) {
         changeTask?.cancel()
         changeTask = Task {
-            var generation: UInt64 = 0
-            while !Task.isCancelled {
-                do {
-                    generation = try await client.waitForChanges(generation: generation)
-                    if Task.isCancelled { break }
+            do {
+                for try await _ in try await client.changes() {
+                    guard !Task.isCancelled, self.api === client else { return }
+                    // The first notice and periodic heartbeats are full invalidations.
                     await refreshList()
-                } catch {
-                    if !Task.isCancelled && self.daemonConnected {
-                        // A lost response is never replayed; reconnect starts with a fresh snapshot.
-                        self.pendingSave = nil
-                        await client.close()
-                        self.api = nil
-                        self.fatalError = UIString.storeDaemonLost.text(UILanguage.stored())
-                    }
-                    break // Polling remains available for the inherited UI core.
                 }
+            } catch {
+                // A terminal error and a clean EOF both end this subscription.
+            }
+            if !Task.isCancelled && self.daemonConnected && self.api === client {
+                // A lost response is never replayed. Reconnect starts with a fresh snapshot.
+                self.pendingSave = nil
+                await client.close()
+                guard self.api === client else { return }
+                self.api = nil
+                self.fatalError = UIString.storeDaemonLost.text(UILanguage.stored())
             }
         }
     }
@@ -2973,9 +3029,19 @@ final class AppStore {
         }
     }
 
+    // A detail read is addressed by ID only. The list may change while that read is in flight.
+    private func sharedSelectionMatches(_ id: String, detail: ThreadItem? = nil) -> Bool {
+        guard let ref = sessionVisits.expectedRef(for: id) else { return true }
+        guard ref.canOpen(in: threads), detail.map(ref.matches) != false else {
+            detailFailure = .unresolvedHandoff
+            return false
+        }
+        return true
+    }
+
     func loadEarlierTurns() async {
         guard let api, let current = selectedThread, current.hasEarlierTurns,
-              current.id == selectedThreadId, !loadingHistory else { return }
+              current.id == selectedThreadId, !loadingHistory, sharedSelectionMatches(current.id, detail: current) else { return }
         let generation = selectionGeneration
         loadingHistory = true
         defer { loadingHistory = false }
@@ -2983,6 +3049,8 @@ final class AppStore {
             let full = try await api.getThread(id: current.id)
             guard generation == selectionGeneration, selectedThreadId == current.id,
                   var latest = selectedThread, latest.id == current.id, latest.hasEarlierTurns,
+                  sharedSelectionMatches(current.id, detail: full),
+                  latest.ref == current.ref, full.ref == current.ref, full.id == current.id,
                   let first = latest.turns.first,
                   let boundary = full.turns.firstIndex(where: { $0.id == first.id }) else { return }
             // Keep live output and draft changes received during the read.
@@ -2992,7 +3060,9 @@ final class AppStore {
             loadedEditorTurnCount = latest.turns.count
             selectedThread = latest
         } catch {
-            if generation == selectionGeneration { alertMessage = error.localizedDescription }
+            if generation == selectionGeneration, selectedThreadId == current.id, sharedSelectionMatches(current.id) {
+                alertMessage = error.localizedDescription
+            }
         }
     }
 
@@ -3012,7 +3082,8 @@ final class AppStore {
     }
 
     private func refreshSelectedDetail(id: String) async {
-        guard let api, selectedThreadId == id, outgoingDraft?.id != id, !isRefreshingDetail else { return }
+        guard let api, selectedThreadId == id, outgoingDraft?.id != id, !isRefreshingDetail,
+              sharedSelectionMatches(id) else { return }
         let generation = selectionGeneration
         let revision = threads.first(where: { $0.id == id })?.updatedAt
         isRefreshingDetail = true
@@ -3021,10 +3092,11 @@ final class AppStore {
             let recent = selectedThread?.hasEarlierTurns == true
             let updated = try await api.getThread(id: id, turnLimit: recent ? Self.recentTurnLimit : nil)
             guard !Task.isCancelled, selectedThreadId == id, selectionGeneration == generation else { return }
+            guard sharedSelectionMatches(id, detail: updated) else { return }
             if recent && selectedThread?.hasEarlierTurns != true { return }
             if updated.status == .waitingPermission,
                threads.first(where: { $0.id == id })?.updatedAt != revision { return }
-            detailError = nil
+            detailFailure = nil
             selectedThread = updated
             pollFailures.recordSuccess()
             connectionNotice = nil
@@ -3052,11 +3124,14 @@ final class AppStore {
                 }
             }
         } catch let APIError.responseTooLarge(threadId, message) {
-            guard !Task.isCancelled, selectedThreadId == id, selectionGeneration == generation else { return }
+            guard !Task.isCancelled, selectedThreadId == id, selectionGeneration == generation,
+                  sharedSelectionMatches(id) else { return }
             selectedThread = nil
-            detailError = String(format: UIString.storeInspectThread.text(UILanguage.stored()), message, threadId ?? id)
+            detailFailure = .message(String(format: UIString.storeInspectThread.text(UILanguage.stored()), message, threadId ?? id))
             detailPollingTask?.cancel()
         } catch {
+            guard !Task.isCancelled, selectedThreadId == id, selectionGeneration == generation,
+                  sharedSelectionMatches(id) else { return }
             pollFailures.recordFailure()
             connectionNotice = pollFailures.noticeText
         }

@@ -38,8 +38,15 @@ printf '%s\n' 'Summarize the build instructions.' | shiori run --project demo --
 | `doctor [--json]` | Inspect provider availability and history replication diagnostics. |
 | `serve [--exit-on-stdin-close]` | Start a read-only local Unix-socket service. |
 | `daemon [install\|uninstall\|start\|stop\|restart\|status]` | Manage the optional daemon using launchd on macOS or systemd --user on Linux. |
-| `remote pair`, `remote devices`, `remote revoke DEVICE_ID` | Pair, list, or revoke [remote devices](iphone.md). |
+| `remote enable-and-pair`, `remote pair` | Enable the gateway on a Tailscale address, or issue a new pairing code on an enabled daemon. |
+| `remote pending`, `remote approve ID SCOPE`, `remote deny ID` | Review the incoming request and decide locally. |
+| `remote devices`, `remote scope ID SCOPE`, `remote revoke ID` | List devices and change or revoke access on the receiver. |
+| `remote allowed-projects`, `remote allow-project PROJECT_ID on\|off` | List or change the target's project allowlist. |
 | `remote targets [--json]`, `remote targets pair NAME`, `remote targets remove NAME` | Manage locally paired gateway targets. |
+| `remote handoff NAME preview …`, `list`, `check`, `accept`, `send` | [Review and hand off a session](#continue-on-another-computer) using the local daemon. |
+| `remote handoff-writes status`, `remote handoff-writes disable` | Inspect or turn off new incoming cross-computer handoffs on this daemon. |
+| `remote handoff-writes enable --all-readers-updated` | Enable after updating **every** reader and verifying backups. A written link makes older readers incompatible. [Rollout](multi-machine.md#3-handoff-and-resume). |
+| `remote sync [NAME [status\|on\|off\|now]]` | Inspect local sync status, opt in or out of automatic pulls, or pull once. |
 | `remote projects --target NAME [--json]` | List projects registered on a target. |
 | `remote run --target NAME --project NAME_OR_ID [options] "prompt"` | Start a target-owned session. |
 | `remote show --target NAME SESSION_ID`, `remote answer --target NAME SESSION_ID REQUEST_ID OPTION_ID` | Inspect a target session or answer an approval. |
@@ -64,11 +71,66 @@ Events arrive in ascending `seq` order with `type`, `sessionId`, `project` (curr
 
 The host retains the latest 1,024 events across all filters. An expired cursor prints `{"error":"cursor_expired"}` on stdout and exits nonzero. First save a fresh cursor with `shiori watch --timeout 0`, then reconcile current sessions with `shiori list --json`. Resume from the saved cursor and tolerate overlap with the list.
 
+## Connect two computers
+
+Update both daemons and apps together and reopen the apps in [daemon mode](configuration.md#desktop-connection). Pairings from before receiver approval must be replaced. Use a private Tailnet. Open **Settings → Computers** on both desktops. The desktop and CLI share the same local registrations.
+
+1. On the computer whose sessions you want to read, issue a pairing code. On Mac use **Receive**, on Linux choose **Create pairing URI**. If prompted, confirm enabling the HTTPS gateway on the Tailscale address.
+2. On the other computer, add a connection (under **Connections** on Mac). Give it a short local name, paste the single-use URI privately within five minutes and check the requesting device name. Keep the URI out of shell history and logs.
+3. Back on the receiver, verify the pending request and choose the least access needed. **Read-only** permits reading and copying all shared history, including copies from peers. **Execute** also permits session changes in allowed projects. **Full** adds approval answers. Decline requests you do not recognize.
+4. Check the connection and pull once or enable automatic pulls. For two-way sync, repeat the steps in the other direction. See [pull and recovery](#pull-history-from-another-computer). Removing a connection only forgets the local credential. Revoke the device on the receiver to end its access. Existing copies remain.
+5. To run a session, grant remote execution to the project on the receiver. Select a connected computer and project, then review the provider, permission mode and prompt before sending. Inheritance needs its own grant. Check the remote session for pending approvals or the latest reply. After an interrupted send, inspect the session ID before doing anything else. A draft can exist even if sending failed.
+
 ## Remote targets
 
-On the target, enable remote access and obtain a short-lived pairing URI with `shiori remote pair | cat`. Transfer the URI securely and supply it on standard input to `shiori remote targets pair NAME`; avoid placing it in shell history. The client pins the URI's CA before sending the code. Target records and device tokens remain under `local/`, outside history sync. Removing a local target does not revoke the device on the target: use `shiori remote revoke DEVICE_ID` there.
+Upgrade the daemon, CLI and apps together. Previous pairings are discarded. Keep the daemon on a trusted Tailnet. The following steps give one computer access to another.
+
+1. On the receiver, start the daemon. Run `shiori remote enable-and-pair | cat` to opt in, or `shiori remote pair | cat` to renew the code. Transfer the single-line URI privately. It contains a one-use secret and a CA pin, and expires after five minutes.
+2. On the client, run `shiori remote targets pair NAME`, paste the URI into standard input and signal EOF. Choose a local alias such as `lab`. The client sends its own computer name and waits for approval.
+3. On the receiver, check `shiori remote pending`. Confirm that the request matches the computer you intended to pair. The display name is self-reported. Run `shiori remote approve ID read-only` or `shiori remote deny ID`. Use `execute` for session changes or `full` to also answer approvals. Only the receiver can change scope. After a lost response, check `shiori remote devices`, revoke the same ID if issued, and request a new code.
+4. To enable changes on a project, run `shiori remote allow-project PROJECT_ID on` on the receiver. This is separate from allowing the provider to inherit permissions. Read access covers history outside the allowlist too. Turn a grant off with `shiori remote allow-project PROJECT_ID off`.
+
+Local targets and tokens live under `local/`. The client records the scope at pairing. The receiver enforces its current grant on each operation. Removing a target only forgets the local credential. Run `shiori remote revoke DEVICE_ID` on the receiver to revoke it.
 
 Choose a target and one of its registered projects with `shiori remote projects --target NAME`. Use `shiori remote run --target NAME --project PROJECT --provider codex "prompt"` to create and send a draft on that target. `--model`, `--effort`, and `--permission-mode` are optional; target-side project and permission checks still apply. The command prints the target and project before sending, and returns machine and session IDs. `remote show` returns the mobile session detail as JSON, including status, recent messages and approval information. For a lost send or approval reply, inspect the session before deciding what to do; the client does not retry either operation.
+
+### Pull history from another computer
+
+Both computers need a running daemon. The puller only needs an outgoing pairing at Read-only or higher. It need not open its own HTTPS listener. The grant includes **all shared history the receiver holds**, including copies from other computers. Pair only computers you trust to store and relay those records. Removal and revocation cannot recall copies.
+
+```sh
+shiori remote sync lab now
+shiori remote sync lab on
+shiori remote sync
+shiori remote sync lab off
+```
+
+Automatic pulls are off for each new pairing. Enable them separately on both sides for two-way replication. An always-on hub can pull from each computer and serve the copies while the originals are offline. A manual pull does not change the setting. Check the last success time, last error and number of new batches with `shiori remote sync lab status`. Automatic pulls run on enable, daemon startup, changes, reconnect and every five minutes. A credential change requires pairing again and enabling sync on the new registration.
+
+A sequence gap waits for the original. If a namespace stops, use `shiori doctor` and the [recovery instructions](multi-machine.md#synchronization-stop-conditions) on the affected computers. Never repair a conflict by renumbering, splitting, or overwriting batches. Retry with `shiori remote sync lab now` after verifying the originals. Sync never transfers draft files, settings, device tokens or permission grants, and never starts a session.
+
+### Continue on another computer
+
+Update **every history reader**, including daemons and CLIs, and update the desktop and iPhone apps. Verify your backups. After the first shared handoff event, older readers cannot replay the history. On the receiving computer, enable handoff writes under **Settings → Computers** or run `shiori remote handoff-writes enable --all-readers-updated`. Disabling writes later preserves previous links. See the [rollout requirements](multi-machine.md#3-handoff-and-resume).
+
+On the sending computer, open **Settings → Computers**, check the connection to the target, and choose a project and handoff. You can also use the following commands. Replace the uppercase values with the full machine and session IDs from the source, the project ID on the target, then the fields returned by the previous step. Both computers need a running daemon. The target needs Execute or Full access for the sending device, with the chosen project allowed.
+
+```sh
+printf '%s\n' 'Review the remaining tests.' | shiori remote handoff lab preview OWNER_ID SESSION_ID PROJECT_ID codex sandbox_read_only 3
+shiori remote handoff lab accept HANDOFF_ID DIGEST
+shiori remote handoff lab send HANDOFF_ID DIGEST CHILD_ID GENERATION
+```
+
+Preview selects one to three recent turns. Finish or explicitly stop the source turn and clear any queue or rewind first. For a session replicated from a third computer, append `--snapshot` to use the last complete local copy. This can be stale. Preview stores an immutable copy on the sending computer and requests information about the target project. Check the complete prompt for sensitive material, omissions, and the intended instruction. Verify the target directories, permission mode, revision and working tree when available. Shiori never copies a checkout. Concurrent edits can conflict.
+
+**Accept** transfers the reviewed package and creates a draft. Only **Send** starts the session. The JSON fields are `handoffId`, `digest`, `id` (child) and `draftGeneration`. The handoff ID stays the same across retries. After a lost reply or restart, open the saved handoffs or use these commands.
+
+```sh
+shiori remote handoff lab list
+shiori remote handoff lab check HANDOFF_ID
+```
+
+Check reloads the saved prompt and asks the target for the receipt. With `missing` or `pending`, review the saved prompt before retrying **Accept** for the same ID. Only `accepted` with an unchanged draft offers **Send**. Check the child directly on the receiver for `changed`, `sent` or `deleted`. If the result is unknown, reconnect and check again. Do not start another handoff to recover a lost reply.
 
 ## Provider diagnostics
 

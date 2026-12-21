@@ -316,3 +316,38 @@ func TestWatchUnreadableBatchRetry(t *testing.T) {
 		t.Fatalf("recovered: %+v", got)
 	}
 }
+
+func TestWatchSkipsSharedHandoffWithoutAdvancingCursor(t *testing.T) {
+	source, dest := newTestStore(t), newTestStore(t)
+	b, _ := sharedFixture(t, source, dest)
+	watcher := NewWatcher(dest)
+	before := watchRead(t, watcher, WatchQuery{})
+	update(t, dest, func(tx *Tx) error { return tx.append(b.ThreadID, b.At, b.Changes...) })
+	after := watchRead(t, watcher, WatchQuery{Since: before.Cursor})
+	if after.Cursor != before.Cursor || len(after.Events) != 0 {
+		t.Fatalf("handoff emitted events: %+v", after)
+	}
+	id := finishedFixture(t, dest)
+	next := watchRead(t, NewWatcher(dest), WatchQuery{Since: before.Cursor})
+	if len(next.Events) != 1 || next.Events[0].SessionID != id || next.Events[0].Seq != 1 {
+		t.Fatalf("replay after handoff: %+v", next)
+	}
+}
+
+func TestWatchRejectsReusedHandoffID(t *testing.T) {
+	source, dest := newTestStore(t), newTestStore(t)
+	w := NewWatcher(dest)
+	for seq := uint64(1); seq <= 2; seq++ {
+		b, _ := sharedFixture(t, source, dest)
+		b.Seq = seq
+		if err := writeJSON(filepath.Join(dest.root, "history", dest.machine, fileName(seq)), b, true); err != nil {
+			t.Fatal(err)
+		}
+		if seq == 1 {
+			watchRead(t, w, WatchQuery{})
+		}
+	}
+	if _, err := w.Watch(t.Context(), WatchQuery{}); !errors.Is(err, errInvalidHistory) || w.seq != 1 {
+		t.Fatalf("duplicate handoff: seq=%d, err=%v", w.seq, err)
+	}
+}

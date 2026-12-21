@@ -25,7 +25,7 @@ func (w *window) mutate(method string, args params, done func(mutation)) {
 		}
 		w.epoch++
 		if err != nil {
-			w.notice(err.Error())
+			w.notice(errorText(err))
 		} else if done != nil {
 			done(result)
 		}
@@ -35,15 +35,15 @@ func (w *window) mutate(method string, args params, done func(mutation)) {
 
 func (w *window) renderHeader() {
 	clear(w.header)
-	w.header.Append(icon("sidebar-show", "Toggle sidebar", func() { w.sidebar.SetVisible(!w.sidebar.Visible()) }))
+	w.header.Append(icon("sidebar-show", tr("Toggle sidebar"), func() { w.sidebar.SetVisible(!w.sidebar.Visible()) }))
 	defer w.header.Append(w.shortcutMenu())
 	s := w.detail
 	if s == nil {
-		title := "New session"
+		title := tr("New session")
 		if w.sel != "" {
-			title = "Loading session…"
+			title = tr("Loading session…")
 			if e := w.edits[w.sel]; e != nil && e.unavailable {
-				title = "Session unavailable"
+				title = tr("Session unavailable")
 			}
 		}
 		w.header.Append(line(title, "title"))
@@ -59,27 +59,27 @@ func (w *window) renderHeader() {
 	}
 	directory := s.Cwd
 	if s.ReadOnly {
-		directory = "Read only  ·  " + s.OwnerMachineID
+		directory = tr("Read only  ·  ") + s.OwnerMachineID
 	}
 	title := column(2, line(s.name(), "title"), line(directory, "muted", "small"))
 	title.SetTooltipText(s.name() + "\n" + directory)
 	w.header.Append(title)
 	ref := button(s.ref(), func() { copyText(s.ref()) }, "flat", "accent")
-	ref.SetTooltipText("Copy session reference")
+	ref.SetTooltipText(tr("Copy session reference"))
 	w.header.Append(ref)
 	if s.Running() {
-		state := "Running"
+		state := tr("Running")
 		if s.Status == "waiting_permission" {
-			state = "Approval required"
+			state = tr("Approval required")
 		}
 		w.header.Append(label(state, "tag", "small"))
 	}
-	w.header.Append(menu("view-more-symbolic", "Session actions", w.sessionActions(*s)...))
+	w.header.Append(menu("view-more-symbolic", tr("Session actions"), w.sessionActions(*s)...))
 }
 
 func (w *window) saved(id string) bool {
 	if e := w.edits[id]; e != nil && (e.dirty() || e.busy || e.problem != "" || e.sending != nil || e.awaiting) {
-		w.notice("Wait for the draft to finish saving or review any unsaved changes.")
+		w.notice(tr("Wait for the draft to finish saving or review any unsaved changes."))
 		return false
 	}
 	return true
@@ -88,14 +88,14 @@ func (w *window) saved(id string) bool {
 func (w *window) sessionActions(s session) []action {
 	id := s.ID
 	args := params{"id": id}
-	pin := "Pin session"
+	pin := tr("Pin session")
 	pinned := slices.Contains(w.prefs.Pinned, id)
 	if pinned {
-		pin = "Unpin session"
+		pin = tr("Unpin session")
 	}
 	actions := []action{
-		{"Copy session reference", func() { copyText(s.ref()) }},
-		{"Copy session link", func() { copyText("shiori://session/" + id) }},
+		{tr("Copy session reference"), func() { copyText(s.ref()) }},
+		{tr("Copy session link"), func() { copyText("shiori://session/" + id) }},
 	}
 	if !s.archived() {
 		actions = append(actions, action{pin, func() { w.pin(id, !pinned) }})
@@ -103,17 +103,17 @@ func (w *window) sessionActions(s session) []action {
 	if s.ReadOnly {
 		return actions
 	}
-	actions = append(actions, action{}, action{"Copy working directory", func() { copyText(s.Cwd) }})
+	actions = append(actions, action{}, action{tr("Copy working directory"), func() { copyText(s.Cwd) }})
 	if s.ID == w.sel {
-		actions = append(actions, action{"Approval history and rules…", func() { w.openSettings("Auto-approval") }})
+		actions = append(actions, action{tr("Approval history and rules…"), func() { w.openSettings("Auto-approval") }})
 	}
 	if s.archived() {
-		actions = append(actions, action{"Restore session", func() { w.mutate("threads.unarchive", args, nil) }})
+		actions = append(actions, action{tr("Restore session"), func() { w.mutate("threads.unarchive", args, nil) }})
 	} else {
-		actions = append(actions, action{"Rename…", func() { w.rename(s) }})
+		actions = append(actions, action{tr("Rename…"), func() { w.rename(s) }})
 		if !s.Running() {
 			if s.canHandoff() {
-				actions = append(actions, action{"Hand off to another provider…", func() {
+				actions = append(actions, action{tr("Hand off to another provider…"), func() {
 					if !w.saved(id) {
 						return
 					}
@@ -125,25 +125,25 @@ func (w *window) sessionActions(s session) []action {
 					var detail session
 					w.rpc("threads.get", args, &detail, func(err error) {
 						if err != nil {
-							w.notice(err.Error())
+							w.notice(errorText(err))
 						} else if detail.ID != id || !detail.canHandoff() {
-							w.notice("This session is no longer available for handoff.")
+							w.notice(tr("This session is no longer available for handoff."))
 						} else if w.saved(id) {
 							w.handoff(detail)
 						}
 					})
 				}})
-				actions = append(actions, action{"Cancel pending handoff…", func() {
-					confirm(w.win, "Cancel pending handoff?", "Discard the pending handoff for this session.", "Cancel handoff", func() {
+				actions = append(actions, action{tr("Cancel pending handoff…"), func() {
+					confirm(w.win, tr("Cancel pending handoff?"), tr("Discard the pending handoff for this session."), tr("Cancel handoff"), func() {
 						w.mutate("threads.handoff", params{"id": id, "cancel": true}, nil)
 					})
 				}})
 			}
-			actions = append(actions, action{"Archive", func() {
+			actions = append(actions, action{tr("Archive"), func() {
 				if w.saved(id) {
 					archive := func() { w.mutate("threads.archive", args, nil) }
 					if pinned {
-						confirm(w.win, "Archive pinned session?", "Archiving this session also removes its pin.", "Archive", archive)
+						confirm(w.win, tr("Archive pinned session?"), tr("Archiving this session also removes its pin."), tr("Archive"), archive)
 					} else {
 						archive()
 					}
@@ -152,11 +152,11 @@ func (w *window) sessionActions(s session) []action {
 		}
 	}
 	if !s.Running() {
-		actions = append(actions, action{"Delete…", func() {
+		actions = append(actions, action{tr("Delete…"), func() {
 			if !w.saved(id) {
 				return
 			}
-			confirm(w.win, "Delete session?", "Permanently delete "+s.ref()+" “"+s.name()+"” and its pending messages?", "Delete", func() {
+			confirm(w.win, tr("Delete session?"), fmt.Sprintf(tr("Permanently delete %s “%s” and its pending messages?"), s.ref(), s.name()), tr("Delete"), func() {
 				w.mutate("threads.delete", args, func(_ mutation) {
 					delete(w.edits, id)
 					if pinned {
@@ -173,8 +173,8 @@ func (w *window) sessionActions(s session) []action {
 }
 
 func (w *window) rename(s session) {
-	win, b := dialog(w.win, "Rename session", 440, -1)
-	name := field(s.name(), "Title")
+	win, b := dialog(w.win, tr("Rename session"), 440, -1)
+	name := field(s.Title, tr("Untitled session"))
 	apply := func() {
 		if strings.TrimSpace(name.Text()) == "" {
 			return
@@ -184,7 +184,7 @@ func (w *window) rename(s session) {
 	}
 	name.ConnectActivate(apply)
 	b.Append(name)
-	b.Append(row(6, space(), button("Cancel", win.Close), button("Rename", apply, "suggested-action")))
+	b.Append(row(6, space(), button(tr("Cancel"), win.Close), button(tr("Rename"), apply, "suggested-action")))
 	win.Present()
 	name.SelectRegion(0, -1)
 }
@@ -204,11 +204,11 @@ func (w *window) rewind(turnID string) {
 		return
 	}
 	if !s.canRewind() {
-		w.notice("Finish the current run, queue or rewind first.")
+		w.notice(tr("Finish the current run, queue or rewind first."))
 		return
 	}
 	generation := w.edits[s.ID].generation
-	confirm(w.win, "Rewind session?", "Restore this prompt as a draft. Sending it replaces subsequent turns. Files in the working directory will remain unchanged.", "Rewind", func() {
+	confirm(w.win, tr("Rewind session?"), tr("Restore this prompt as a draft. Sending it replaces subsequent turns. Files in the working directory will remain unchanged."), tr("Rewind"), func() {
 		w.mutate("threads.rewind", params{"id": s.ID, "turnId": turnID, "lastTurnId": s.last().ID, "expectedDraftGeneration": generation}, nil)
 	})
 }
@@ -219,7 +219,7 @@ func (w *window) undoRewind() {
 		return
 	}
 	generation := w.edits[s.ID].generation
-	confirm(w.win, "Undo rewind?", "Discard edits to the rewound prompt and restore the previous conversation and draft.", "Undo rewind", func() {
+	confirm(w.win, tr("Undo rewind?"), tr("Discard edits to the rewound prompt and restore the previous conversation and draft."), tr("Undo rewind"), func() {
 		w.mutate("threads.undoRewind", params{"id": s.ID, "expectedDraftGeneration": generation}, nil)
 	})
 }
@@ -240,34 +240,34 @@ func handoffInstruction(s session, text string, memo bool) string {
 func (w *window) handoff(s session) {
 	available := slices.DeleteFunc(w.enabledProviders(""), func(p string) bool { return p == s.Provider })
 	if len(available) == 0 {
-		w.notice("Enable another provider in Settings first.")
+		w.notice(tr("Enable another provider in Settings first."))
 		return
 	}
 	if w.handingOff[s.ID] {
-		w.notice("A handoff is already in progress.")
+		w.notice(tr("A handoff is already in progress."))
 		return
 	}
-	win, b := dialog(w.win, "Hand off session", 560, -1)
-	b.Append(paragraph("Continue " + s.ref() + " in a child session. The next provider receives recent turns and your instruction, and runs in the same workspace."))
+	win, b := dialog(w.win, tr("Hand off session"), 560, -1)
+	b.Append(paragraph(fmt.Sprintf(tr("Continue %s in a child session. The next provider receives recent turns and your instruction, and runs in the same workspace."), s.ref())))
 	d := domain.Draft{Provider: available[0]}
 	b.Append(w.agentForm(&d, available, true))
 	canMemo := s.Provider != "agy"
 	kind, _, _ := domain.ResolveTurnError(s.last())
-	memo := check("Run the current provider to prepare a handoff note", canMemo && kind != domain.ErrorKindUsageLimit)
+	memo := check(tr("Run the current provider to prepare a handoff note"), canMemo && kind != domain.ErrorKindUsageLimit)
 	memo.SetVisible(canMemo)
 	b.Append(memo)
-	count := field("5", "Turns")
-	b.Append(namedField("Recent turns", count))
-	newChild := check("Start another child even if already handed off", false)
+	count := field("5", tr("Turns"))
+	b.Append(namedField(tr("Recent turns"), count))
+	newChild := check(tr("Start another child even if already handed off"), false)
 	newChild.SetVisible(len(s.HandoffTo) > 0)
 	b.Append(newChild)
 	prompt, area := textArea("", 90)
 	instruction := paragraph("")
 	updateInstruction := func() {
 		if memo.Active() {
-			instruction.SetText("Next instruction (required)")
+			instruction.SetText(tr("Next instruction (required)"))
 		} else {
-			instruction.SetText("Next instruction. If blank: " + handoffInstruction(s, "", false))
+			instruction.SetText(tr("Next instruction. If blank: ") + handoffInstruction(s, "", false))
 		}
 	}
 	memo.ConnectToggled(updateInstruction)
@@ -279,20 +279,20 @@ func (w *window) handoff(s session) {
 	start := func() {
 		n, err := strconv.Atoi(count.Text())
 		if err != nil || n < 1 || n > 50 || d.Model == nil || !domain.ValidModel(d.Model) {
-			errorLabel.SetText("Choose a model or enter a valid model ID and select 1 to 50 turns.")
+			errorLabel.SetText(tr("Choose a model or enter a valid model ID and select 1 to 50 turns."))
 			return
 		}
 		text := handoffInstruction(s, body(prompt), memo.Active())
 		if text == "" {
-			errorLabel.SetText("Enter the instruction for the receiving provider.")
+			errorLabel.SetText(tr("Enter the instruction for the receiving provider."))
 			return
 		}
 		if remaining, ok := w.lowQuota(d); ok && remaining == 0 {
-			errorLabel.SetText("The destination model has no remaining quota.")
+			errorLabel.SetText(tr("The destination model has no remaining quota."))
 			return
 		}
 		if remaining, ok := w.lowQuota(s.draft()); memo.Active() && ok && remaining == 0 {
-			errorLabel.SetText("The current provider has no quota for a handoff note. Uncheck that option for a quick handoff.")
+			errorLabel.SetText(tr("The current provider has no quota for a handoff note. Uncheck that option for a quick handoff."))
 			return
 		}
 		if w.handingOff[s.ID] {
@@ -302,30 +302,30 @@ func (w *window) handoff(s session) {
 			"noMemo": !memo.Active(), "turns": n, "newChild": newChild.Active(), "prompt": text}
 		w.handingOff[s.ID] = true
 		win.SetVisible(false)
-		w.notice("Preparing a handoff for " + s.ref() + "…")
+		w.notice(fmt.Sprintf(tr("Preparing a handoff for %s…"), s.ref()))
 		var result mutation
 		w.rpc("threads.handoff", args, &result, func(err error) {
 			delete(w.handingOff, s.ID)
 			w.notice("")
 			if err != nil {
 				if w.sel == s.ID && !w.closing {
-					errorLabel.SetText(err.Error() + " Check the destination before trying again.")
+					errorLabel.SetText(errorText(err) + tr(" Check the destination before trying again."))
 					win.Present()
 				} else {
 					win.Close()
-					w.notice(err.Error())
+					w.notice(errorText(err))
 				}
 				w.refresh()
 				return
 			}
 			win.Close()
 			if !domain.ValidID(result.ID) || result.DraftGeneration == 0 {
-				w.notice("Check the child session before sending. No draft was acknowledged.")
+				w.notice(tr("Check the child session before sending. No draft was acknowledged."))
 				w.refresh()
 				return
 			}
 			if result.MemoFailed {
-				w.notice("The memo failed. Continuing with recent turns.")
+				w.notice(tr("The memo failed. Continuing with recent turns."))
 			}
 			w.mutate("threads.send", params{"id": result.ID, "draftGeneration": result.DraftGeneration}, nil)
 			if w.sel == s.ID {
@@ -334,7 +334,7 @@ func (w *window) handoff(s session) {
 		})
 		w.requestRefresh()
 	}
-	b.Append(row(6, space(), button("Cancel", win.Close), button("Hand off and send", start, "suggested-action")))
+	b.Append(row(6, space(), button(tr("Cancel"), win.Close), button(tr("Hand off and send"), start, "suggested-action")))
 	win.Present()
 }
 
@@ -348,8 +348,8 @@ func (w *window) pickRewind() {
 		return
 	}
 	s := w.detail
-	win, b := dialog(w.win, "Rewind to a prompt", 590, 420)
-	b.Append(paragraph("Choose a prompt with ↑ or ↓. Press Enter to review the rewind or Escape to cancel.", "dim-label"))
+	win, b := dialog(w.win, tr("Rewind to a prompt"), 590, 420)
+	b.Append(paragraph(tr("Choose a prompt with ↑ or ↓. Press Enter to review the rewind or Escape to cancel."), "dim-label"))
 	list := gtk.NewListBox()
 	list.SetSelectionMode(gtk.SelectionSingle)
 	list.SetActivateOnSingleClick(false)
@@ -361,7 +361,7 @@ func (w *window) pickRewind() {
 		}
 		title := strings.Join(strings.Fields(t.Prompt), " ")
 		if title == "" {
-			title = "Attachment"
+			title = tr("Attachment")
 		}
 		item := row(12, label(prettyTime(t.SentAt), "dim-label"), line(title))
 		margin(&item.Widget, 10, 10)
@@ -379,9 +379,9 @@ func (w *window) pickRewind() {
 		}
 	}
 	list.ConnectRowActivated(choose)
-	b.Append(row(8, space(), button("Cancel", win.Close), button("Rewind…", func() { choose(list.SelectedRow()) }, "suggested-action")))
+	b.Append(row(8, space(), button(tr("Cancel"), win.Close), button(tr("Rewind…"), func() { choose(list.SelectedRow()) }, "suggested-action")))
 	if len(ids) == 0 {
-		w.notice("There are no user prompts to rewind to.")
+		w.notice(tr("There are no user prompts to rewind to."))
 		win.Destroy()
 		return
 	}

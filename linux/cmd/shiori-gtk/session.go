@@ -31,7 +31,7 @@ func (s session) archived() bool { return domain.StringValue(s.ArchivedAt) != ni
 func (s session) writable() bool { return !s.ReadOnly && !s.archived() }
 func (s session) name() string {
 	if strings.TrimSpace(s.Title) == "" {
-		return "Untitled session"
+		return tr("Untitled session")
 	}
 	return strings.Join(strings.Fields(s.Title), " ")
 }
@@ -67,10 +67,10 @@ func (s session) projectName() string {
 		return s.Project.Name
 	}
 	if s.ReadOnly {
-		return "Other machines"
+		return tr("Other machines")
 	}
 	if s.Cwd == "" {
-		return "Unassigned"
+		return tr("Unassigned")
 	}
 	return filepath.Base(s.Cwd)
 }
@@ -93,13 +93,13 @@ func linkRef(raw string) (string, error) {
 	if id, ok := socketclient.ParseThreadURL(raw); ok {
 		return id, nil
 	}
-	return "", errors.New("Invalid Shiori session link")
+	return "", errors.New(tr("Invalid Shiori session link"))
 }
 
 func resolve(sessions []session, ref string) (string, error) {
 	ref = strings.ToLower(domain.NormalizeThreadRef(ref))
 	if !domain.ValidID(ref) {
-		return "", errors.New("Invalid session reference")
+		return "", errors.New(tr("Invalid session reference"))
 	}
 	var found string
 	ambiguous := false
@@ -114,10 +114,10 @@ func resolve(sessions []session, ref string) (string, error) {
 		}
 	}
 	if ambiguous {
-		return "", fmt.Errorf("More than one session matches #:%s", ref)
+		return "", fmt.Errorf(tr("More than one session matches #:%s"), ref)
 	}
 	if found == "" {
-		return "", fmt.Errorf("No session matches #:%s", ref)
+		return "", fmt.Errorf(tr("No session matches #:%s"), ref)
 	}
 	return found, nil
 }
@@ -181,25 +181,39 @@ func permissionModes(provider string, defaults bool) []string {
 func modeName(m string) string {
 	switch m {
 	case "inherit":
-		return "Inherit"
-	case "sandbox_read_only", "tools_read_only":
-		return "Read only"
+		return tr("Inherit")
+	case "sandbox_read_only", "tools_read_only", "read_only":
+		return tr("Read only")
 	case "sandbox_workspace_write":
-		return "Workspace write"
+		return tr("Workspace write")
 	case "allow_all":
-		return "Sandbox"
+		return tr("Sandbox")
 	case "sandbox_danger_full_access":
-		return "Full access"
+		return tr("Full access without sandbox (dangerous)")
 	case "claude_accept_edits", "agy_accept_edits":
-		return "Accept edits"
+		return tr("Auto-approve edits")
 	case "claude_dont_ask":
-		return "Don't ask"
+		return tr("Previously approved actions only (no prompts)")
+	case "claude_plan":
+		return tr("Read only (plan)")
+	case "agy_plan", "cursor_plan":
+		return tr("Plan only (plan)")
+	case "claude_auto", "agy_auto":
+		return tr("Automatic (auto)")
+	case "claude_bypass":
+		return tr("Skip all approval prompts (dangerous)")
+	case "agy_turbo":
+		return tr("Turbo (no sandbox, dangerous)")
+	case "ask":
+		return tr("Ask every time")
+	case "cursor_ask":
+		return tr("Read only (ask)")
+	case "cursor_sandbox":
+		return tr("Sandbox")
+	case "cursor_force":
+		return tr("Auto-approve everything (dangerous)")
 	default:
-		_, title, found := strings.Cut(m, "_")
-		if !found || title == "" {
-			return m
-		}
-		return strings.ToUpper(title[:1]) + title[1:]
+		return m
 	}
 }
 
@@ -243,7 +257,7 @@ func prettyTime(raw string) string {
 	if t.Local().Format(time.DateOnly) == time.Now().Format(time.DateOnly) {
 		return t.Local().Format("15:04")
 	}
-	return t.Local().Format("Jan 2")
+	return t.Local().Format(tr("Jan 2"))
 }
 
 type mutation struct {

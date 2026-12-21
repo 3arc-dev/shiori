@@ -385,6 +385,7 @@ final class PasteTextView: NSTextView {
             guard !event.isARepeat else { return }
             if modifiers.isEmpty, onCompletionKey?(.confirm) == true { return }
             if let onTab {
+                if onRewindKey?(event.keyCode) == true { return }
                 onTab(modifiers == .shift)
                 return
             }

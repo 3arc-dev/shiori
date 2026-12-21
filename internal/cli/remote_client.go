@@ -43,6 +43,7 @@ func (c *commandLine) remoteClientCommand(command string, args []string) error {
 		return err
 	}
 	client := remote.NewClient(target)
+	defer client.Close()
 	switch command {
 	case "projects":
 		if len(opts.args) != 0 {
@@ -109,8 +110,8 @@ func (c *commandLine) remoteClientCommand(command string, args []string) error {
 		if err = client.RPC(c.ctx, "app.status", struct{}{}, &status); err != nil {
 			return err
 		}
-		if status.MachineID == "" {
-			return errors.New("target did not return a machine ID")
+		if status.MachineID != target.MachineID {
+			return errors.New("target machine ID changed; pair again")
 		}
 		if _, err = fmt.Fprintf(c.stderr, "Target: %s (%s); project: %s (%s)\n", target.Name, status.MachineID, p.Name, p.ID); err != nil {
 			return fmt.Errorf("display target and project: %w", err)
@@ -187,27 +188,24 @@ func (c *commandLine) remoteTargets(root string, args []string) error {
 		if len(args) != 2 {
 			return errors.New("usage: remote targets pair NAME (read pairing URI from stdin)")
 		}
-		if _, err := remote.LoadTarget(root, args[1]); err == nil {
-			return errors.New("target already exists; remove it first")
-		} else if !strings.HasPrefix(err.Error(), "unknown target ") {
-			return err
-		}
 		b, err := io.ReadAll(io.LimitReader(c.in, 2049))
 		if err != nil {
 			return err
 		}
-		offer, code, err := remote.ParseOffer(string(b))
+		name, err := os.Hostname()
+		if err != nil || name == "" {
+			return errors.New("Could not determine the requesting computer name")
+		}
+		store, err := state.Open(root)
 		if err != nil {
 			return err
 		}
-		target, err := remote.NewClient(offer).Pair(c.ctx, code, args[1])
+		fmt.Fprintln(c.stderr, "Waiting for approval on the receiving machine for", name)
+		target, err := pairTarget(c.ctx, store, pairTargetRequest{Name: args[1], URI: string(b), DeviceName: name})
 		if err != nil {
 			return err
 		}
-		if err = remote.SaveTarget(root, target); err != nil {
-			return fmt.Errorf("could not save target; revoke device %s on target: %w", target.DeviceID, err)
-		}
-		_, err = fmt.Fprintf(c.out, "Paired target %s (device %s)\n", target.Name, target.DeviceID)
+		_, err = fmt.Fprintf(c.out, "Paired target %s (device %s, scope %s)\n", target.Name, target.DeviceID, target.Scope)
 		return err
 	}
 	if len(args) > 0 && args[0] == "remove" {

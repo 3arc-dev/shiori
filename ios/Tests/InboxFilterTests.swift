@@ -94,4 +94,48 @@ final class InboxFilterTests: XCTestCase {
         XCTAssertEqual(links[0].title, "Parent task")
         XCTAssertTrue(links[2].isArchived)
     }
+
+    func testSharedParentRequiresBothIDsAndCanDisappear() throws {
+        let parentRef = ThreadRef(machineId: "mac", threadId: "parent")
+        let childRef = ThreadRef(machineId: "peer", threadId: "child")
+        var child = makeThread(id: childRef.threadId)
+        child.ref = childRef
+        child.parentHandoff = HandoffLink(handoffId: "h", parent: parentRef, child: childRef)
+        XCTAssertEqual(InboxFilter.relationSummary(for: child), "From a handoff")
+        func source(_ threads: [ThreadItem]) throws -> RelatedThreadLink {
+            try XCTUnwrap(RelatedThreadLink.links(for: child, in: threads).first)
+        }
+
+        let pending = try source([child])
+        XCTAssertEqual(pending.ref, parentRef)
+        XCTAssertEqual(pending.title, "Unresolved")
+        XCTAssertFalse(pending.canOpen)
+        var parent = makeThread(id: parentRef.threadId, title: "Source")
+        XCTAssertEqual(try source([parent]), pending)
+        parent.ref = ThreadRef(machineId: "other", threadId: parent.id)
+        XCTAssertEqual(try source([parent]), pending)
+        let collision = parent
+        parent.ref = ThreadRef(machineId: "mac", threadId: "different")
+        XCTAssertEqual(try source([parent]), pending)
+        parent.ref = parentRef
+        XCTAssertFalse(try source([collision, parent]).canOpen)
+        XCTAssertTrue(try source([parent]).canOpen)
+        XCTAssertEqual(try source([parent]).title, "Source")
+        XCTAssertEqual(try source([child]), pending)
+    }
+
+    func testSharedChildrenCoexistWithLocalHandoffs() {
+        var parent = makeThread(id: "p", handoffTo: ["local"])
+        let ref = ThreadRef(machineId: "mac", threadId: parent.id)
+        parent.ref = ref
+        let children = ["one", "two"].map { ThreadRef(machineId: "peer", threadId: $0) }
+        parent.childHandoffs = children.map { HandoffLink(handoffId: $0.threadId, parent: ref, child: $0) }
+        var arrived = makeThread(id: "two")
+        arrived.ref = children[1]
+        let links = RelatedThreadLink.links(for: parent, in: [parent, arrived])
+        XCTAssertEqual(links.map(\.threadID), ["local", "one", "two"])
+        XCTAssertEqual(links.compactMap(\.ref), children)
+        XCTAssertEqual(links.map(\.canOpen), [true, false, true])
+        XCTAssertEqual(InboxFilter.relationSummary(for: parent), "Handoffs: 3")
+    }
 }

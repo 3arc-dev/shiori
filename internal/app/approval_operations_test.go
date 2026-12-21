@@ -127,6 +127,9 @@ func testApprovalHookRoundTrip(t *testing.T, provider, event, shell, mcp string)
 			input = map[string]any{"command": "git status"}
 		}
 		req, _ := json.Marshal(hookInput{Event: event, Name: name, Input: input, Cwd: started.Run.Cwd})
+		if provider == "claude" {
+			req = append([]byte(`{"session_id":"fixture","permission_mode":"default","transcript_path":"unused",`), req[1:]...)
+		}
 		var out bytes.Buffer
 		args := []string{root, started.Thread.ID, started.Run.ID}
 		if provider == "cursor" {

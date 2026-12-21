@@ -40,14 +40,15 @@ type WatchEvent struct {
 }
 
 type Watcher struct {
-	mu      sync.Mutex
-	store   *Store
-	seq     uint64
-	active  map[string]watchTurn
-	high    int64
-	ring    [1024]WatchEvent
-	waiters int
-	tick    *watchTick
+	mu       sync.Mutex
+	store    *Store
+	seq      uint64
+	active   map[string]watchTurn
+	handoffs map[string]bool
+	high     int64
+	ring     [1024]WatchEvent
+	waiters  int
+	tick     *watchTick
 }
 
 type watchTurn struct {
@@ -62,7 +63,7 @@ type watchTick struct {
 }
 
 func NewWatcher(s *Store) *Watcher {
-	return &Watcher{store: s, active: make(map[string]watchTurn)}
+	return &Watcher{store: s, active: make(map[string]watchTurn), handoffs: make(map[string]bool)}
 }
 
 func watchCursor(seq int64) string {
@@ -137,11 +138,12 @@ func (w *Watcher) scan(ctx context.Context) error {
 			return err
 		}
 		seq := w.seq + 1
-		var b batch
-		if err := readJSON(filepath.Join(dir, fileName(seq)), &b, true); err != nil {
+		data, err := readFile(filepath.Join(dir, fileName(seq)))
+		if err != nil {
 			return err
 		}
-		if b.Version != version || b.MachineID != s.machine || b.Seq != seq || !w.validBatch(b) {
+		b, problem := decodeHistoryBatch(data)
+		if problem != "" || b.MachineID != s.machine || b.Seq != seq || !w.validBatch(b) {
 			return errInvalidHistory
 		}
 		w.project(b)
@@ -159,7 +161,7 @@ func (w *Watcher) validBatch(b batch) bool {
 	turn := w.active[b.ThreadID].id
 	for _, c := range b.Changes {
 		fields := 0
-		for _, present := range []bool{c.Thread != nil, c.Start != nil, c.Finish != nil, c.Commands != nil, c.Value != nil, c.Events != nil} {
+		for _, present := range []bool{c.Thread != nil, c.Start != nil, c.Finish != nil, c.Commands != nil, c.Value != nil, c.Events != nil, c.Handoff.HandoffID != ""} {
 			if present {
 				fields++
 			}
@@ -176,6 +178,10 @@ func (w *Watcher) validBatch(b batch) bool {
 		switch c.Kind {
 		case "create":
 			if turn != "" || c.Thread == nil || !domain.ValidProvider(c.Thread.Provider) || !domain.ValidTime(c.Thread.CreatedAt) || !domain.ValidRepoKey(c.Thread.RepoKey) {
+				return false
+			}
+		case "handoff":
+			if w.handoffs[c.Handoff.HandoffID] || !validHandoffLink(b, domain.HandoffLink(c.Handoff)) {
 				return false
 			}
 		case "start":
@@ -241,6 +247,8 @@ func (w *Watcher) project(b batch) {
 	}
 	for _, c := range b.Changes {
 		switch c.Kind {
+		case "handoff":
+			w.handoffs[c.Handoff.HandoffID] = true
 		case "start":
 			w.active[id] = watchTurn{id: c.Start.TurnID, permissions: make(map[string]bool)}
 		case "events":

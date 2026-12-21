@@ -152,30 +152,38 @@ struct SessionShortcutMonitor: NSViewRepresentable {
 }
 
 struct SessionVisitHistory {
-    private var ids: [String] = []
+    private var visits: [(id: String, ref: ThreadRef?)] = []
     private var current: Int?
 
-    mutating func record(_ id: String) {
+    mutating func record(_ id: String, ref: ThreadRef? = nil) {
         if let current {
-            guard ids[current] != id else { return }
-            ids.removeSubrange(ids.index(after: current)..<ids.endIndex)
+            if visits[current].id == id {
+                if let ref { visits[current].ref = ref }
+                return
+            }
+            visits.removeSubrange(visits.index(after: current)..<visits.endIndex)
         }
-        ids.append(id)
-        current = ids.indices.last
+        visits.append((id, ref))
+        current = visits.indices.last
     }
 
-    func target(older: Bool) -> (index: Int, id: String)? {
+    func expectedRef(for id: String) -> ThreadRef? {
+        guard let current, visits[current].id == id else { return nil }
+        return visits[current].ref
+    }
+
+    func target(older: Bool) -> (index: Int, id: String, ref: ThreadRef?)? {
         guard let current else { return nil }
         let index = current + (older ? -1 : 1)
-        guard ids.indices.contains(index) else { return nil }
-        return (index, ids[index])
+        guard visits.indices.contains(index) else { return nil }
+        return (index, visits[index].id, visits[index].ref)
     }
 
     mutating func visit(_ index: Int) { current = index }
 
     mutating func remove(_ id: String) {
-        guard let current, ids[current] != id else { return }
-        self.current = current - ids.prefix(current).filter { $0 == id }.count
-        ids.removeAll { $0 == id }
+        guard let current, visits[current].id != id else { return }
+        self.current = current - visits.prefix(current).filter { $0.id == id }.count
+        visits.removeAll { $0.id == id }
     }
 }

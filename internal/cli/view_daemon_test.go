@@ -13,6 +13,7 @@ import (
 	"github.com/3arc-dev/shiori/internal/domain"
 	"github.com/3arc-dev/shiori/internal/socketapi"
 	"github.com/3arc-dev/shiori/internal/state"
+	"github.com/3arc-dev/shiori/internal/wire"
 )
 
 func TestViewDaemon(t *testing.T) {
@@ -70,7 +71,7 @@ func TestViewDaemon(t *testing.T) {
 					}}}}, nil
 				}),
 			}
-			go func() { done <- socketapi.ServeNamed(ctx, listener, methods) }()
+			go func() { done <- socketapi.ServeNamed(ctx, listener, methods, wire.UI) }()
 			defer func() { cancel(); <-done }()
 			t.Run("list", func(t *testing.T) {
 				var items []listItem

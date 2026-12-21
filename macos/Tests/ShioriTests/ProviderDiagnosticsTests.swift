@@ -2,18 +2,15 @@ import Foundation
 import XCTest
 import ShioriCore
 
-private actor DiagnosticsTransport: RPCTransport {
+private actor DiagnosticsTransport: TestRPCTransport {
     private(set) var method: String?
 
-    func send(requestBody: Data) async throws -> Data {
-        let request = try JSONSerialization.jsonObject(with: requestBody) as! [String: Any]
-        method = request["method"] as? String
+    func call(method: String, params: Data) async throws -> Data {
+        self.method = method
         let response: [String: Any] = [
-            "v": 1, "id": request["id"]!, "result": [
-                "source": "daemon", "providers": [
-                    ["provider": "codex", "path": "/tmp/bin/codex", "resolvedPath": "/tmp/lib/codex", "version": "codex 1.2.3", "available": true],
-                    ["provider": "claude", "available": false, "error": "executable not found"],
-                ],
+            "source": "daemon", "providers": [
+                ["provider": "codex", "path": "/tmp/bin/codex", "resolvedPath": "/tmp/lib/codex", "version": "codex 1.2.3", "available": true],
+                ["provider": "claude", "available": false, "error": "executable not found"],
             ],
         ]
         return try JSONSerialization.data(withJSONObject: response)

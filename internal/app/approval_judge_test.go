@@ -340,6 +340,24 @@ func TestApprovalJudgePrepareFailureReasons(t *testing.T) {
 		}
 	})
 
+	t.Run("snapshot unreadable during recheck", func(t *testing.T) {
+		engine, request := approvalJudgeFixture(t)
+		observe := engine.observe
+		var calls atomic.Int32
+		engine.observe = func(r GuardRequest) GuardObservation {
+			if calls.Add(1) == 2 {
+				if err := os.WriteFile(filepath.Join(engine.store.Root(), "local", "judge-generation.json"), []byte("{"), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			return observe(r)
+		}
+		decision, job, reason := engine.prepare(context.Background(), request, "11111111-1111-4111-8111-111111111111", 1, func() error { t.Error("reserved on verification failure"); return nil })
+		if decision != GuardManual || job != nil || reason != prepareVerifyReason {
+			t.Fatalf("prepare: decision=%s job=%v reason=%q", decision, job, reason)
+		}
+	})
+
 	t.Run("settings changed during prepare", func(t *testing.T) {
 		engine, request := approvalJudgeFixture(t)
 		origObserve := engine.observe

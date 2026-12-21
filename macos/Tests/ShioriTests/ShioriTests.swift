@@ -367,6 +367,40 @@ final class ShioriTests: XCTestCase {
     }
 
     @MainActor
+    func testTabDismissesRewindBeforeMovingFocus() throws {
+        _ = NSApplication.shared
+        for backwards in [false, true] {
+            let editor = PasteTextView()
+            var selecting = true
+            var actions: [String] = []
+            editor.onRewindKey = { key in
+                guard selecting else { return false }
+                if key == 36 {
+                    actions.append("rewind")
+                    return true
+                }
+                selecting = false
+                return false
+            }
+            editor.onTab = { reverse in
+                XCTAssertFalse(selecting)
+                XCTAssertEqual(reverse, backwards)
+                actions.append("move")
+            }
+            editor.onSubmit = { actions.append("submit") }
+            for key: UInt16 in [48, 36] {
+                let event = try XCTUnwrap(NSEvent.keyEvent(
+                    with: .keyDown, location: .zero, modifierFlags: key == 48 && backwards ? .shift : [],
+                    timestamp: 0, windowNumber: 0, context: nil, characters: "", charactersIgnoringModifiers: "",
+                    isARepeat: false, keyCode: key
+                ))
+                editor.keyDown(with: event)
+            }
+            XCTAssertEqual(actions, ["move", "submit"])
+        }
+    }
+
+    @MainActor
     func testPromptEditorReturnSendsAndShiftReturnInsertsNewline() throws {
         _ = NSApplication.shared
         let editor = PasteTextView()
@@ -643,6 +677,29 @@ final class ShioriTests: XCTestCase {
         let status = try await client.fetchStatus()
         XCTAssertEqual(status.stateRoot, root.path)
         XCTAssertNotNil(status.daemonInstanceId)
+        // A pull-only desktop has no HTTPS listener or stored registrations.
+        let targets = try await client.listTargets()
+        let sync = try await client.syncStatus()
+        let devices = try await client.listRemoteDevices()
+        let incoming = try await client.listPendingPairings()
+        let execution = try await client.executionProjects()
+        XCTAssertTrue(targets.isEmpty && sync.isEmpty && devices.isEmpty && incoming.isEmpty && execution.isEmpty)
+        var watch = try await client.changes().makeAsyncIterator()
+        let first = try await watch.next()
+        XCTAssertEqual(first?.daemonInstanceId, status.daemonInstanceId)
+        let draft = try await client.createDraft(provider: .pi, cwd: root.path, prompt: "stream test")
+        let update = try await watch.next()
+        XCTAssertGreaterThan(try XCTUnwrap(update?.generation), try XCTUnwrap(first?.generation))
+        // The same HTTP/2 connection carries the watch and both detail replies.
+        // Session IDs in the payload must never be used for response routing.
+        let other = try await client.createDraft(provider: .pi, cwd: root.path, prompt: "second session")
+        async let left = client.getThread(id: draft.id)
+        async let right = client.getThread(id: other.id)
+        let (detail, second) = try await (left, right)
+        XCTAssertEqual(detail.id, draft.id)
+        XCTAssertEqual(detail.draft?.prompt, "stream test")
+        XCTAssertEqual(second.id, other.id)
+        XCTAssertEqual(second.draft?.prompt, "second session")
         await client.close()
         server.stop()
 
@@ -710,6 +767,9 @@ final class ShioriTests: XCTestCase {
             server.stop()
         }
 
+        var changes = try await client.changes().makeAsyncIterator()
+        let initial = try await changes.next()
+        XCTAssertFalse(try XCTUnwrap(initial?.daemonInstanceId).isEmpty)
         try await client.verifyConnection()
         let status = try await client.fetchStatus()
         XCTAssertEqual(status.stateRoot, stateDir.path)
@@ -1751,6 +1811,32 @@ final class ShioriTests: XCTestCase {
         XCTAssertNil(legacyItem.handoffTo)
     }
 
+    func testSharedHandoffRequiresUniqueMatchingOwnerAndPreservesEmptyChild() throws {
+        let json = """
+        {
+          "id": "child", "title": "Untitled draft", "provider": "pi", "status": "draft",
+          "updatedAt": "2026-01-01T00:00:00.000Z", "cwd": "/tmp/proj",
+          "ref": {"machineId":"B","threadId":"child"},
+          "parentHandoff": {"handoffId":"one","parent":{"machineId":"A","threadId":"parent"},
+                            "child":{"machineId":"B","threadId":"child"}},
+          "childHandoffs": [{"handoffId":"two","parent":{"machineId":"B","threadId":"child"},
+                             "child":{"machineId":"C","threadId":"next"}}]
+        }
+        """
+        var item = try JSONDecoder().decode(ThreadItem.self, from: Data(json.utf8))
+        let link = try XCTUnwrap(item.parentHandoff)
+        XCTAssertEqual(link.parent, ThreadRef(machineId: "A", threadId: "parent"))
+        XCTAssertEqual(item.childHandoffs?.first?.parent, link.child)
+        XCTAssertTrue(link.child.canOpen(in: [item]))
+        var other = item
+        other.ref = ThreadRef(machineId: "C", threadId: item.id)
+        XCTAssertFalse(link.child.canOpen(in: [other]))
+        XCTAssertFalse(link.child.canOpen(in: [other, item]))
+        XCTAssertNil(findReusableEmptyDraft(in: [item], cwd: "/tmp/proj"))
+        item.parentHandoff = nil
+        XCTAssertTrue(item.isEmptyDraft)
+    }
+
     func testHandoffSheetConfigPerParentProvider() {
         let codex = handoffSheetConfig(parentProvider: .codex)
         XCTAssertTrue(codex.memoEnabled)
@@ -1878,10 +1964,6 @@ final class ShioriTests: XCTestCase {
             newChild: false, prompt: "Prompt"
         )
         XCTAssertEqual(cursor["effort"] as? String, "high")
-
-        // A typical request fits within the existing 1 MiB limit.
-        let body = try JSONSerialization.data(withJSONObject: params, options: [.withoutEscapingSlashes])
-        XCTAssertLessThan(body.count, 1 << 20)
 
         // Decode the threads.handoff response.
         let reply = """

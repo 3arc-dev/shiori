@@ -1,11 +1,11 @@
 package socketapi
 
 import (
-	"bytes"
 	"context"
-	"encoding/binary"
 	"encoding/json"
 	"net"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/3arc-dev/shiori/internal/wire"
 	"golang.org/x/sys/unix"
 )
 
@@ -29,6 +30,9 @@ func TestSocketpairCredentialsAndInheritedStream(t *testing.T) {
 		uid, err := peerUID(fd)
 		if err != nil || uid != os.Getuid() {
 			t.Fatalf("fd %d: peer UID %d, want %d: %v", fd, uid, os.Getuid(), err)
+		}
+		if VerifyPeerUID(fd, os.Getuid()+1) == nil {
+			t.Fatal("accepted a different peer UID")
 		}
 		t.Logf("%s fd %d: kernel peer UID %d matches local UID", runtime.GOOS, fd, uid)
 	}
@@ -65,13 +69,23 @@ func TestSubagentQueueNotificationAllowsSlowResume(t *testing.T) {
 	go func() {
 		defer close(done)
 		_ = ServeNamed(ctx, listener, Methods{
-			"ui.notifySubagentQueue": func(_ context.Context, _ json.RawMessage) (any, *Error) {
+			"threads.stop": func(context.Context, json.RawMessage) (any, *Error) {
+				t.Error("notification socket exposed a UI mutation")
+				return struct{}{}, nil
+			},
+			"ui.notifySubagentQueue": func(_ context.Context, raw json.RawMessage) (any, *Error) {
+				if string(raw) != `"parent"` {
+					t.Errorf("unexpected parent ID: %s", raw)
+				}
 				time.Sleep(250 * time.Millisecond)
 				return struct{}{}, nil
 			},
-		})
+		}, wire.ReadSocket|wire.Notifications)
 	}()
 	defer func() { cancel(); listener.Close(); <-done }()
+	if notify(root, "threads.stop", map[string]string{"id": "session"}, 5*time.Second) {
+		t.Fatal("notification socket accepted a UI mutation")
+	}
 	if !NotifySubagentQueue(root, "parent") {
 		t.Fatal("slow resume was mistaken for an absent UI")
 	}
@@ -163,38 +177,6 @@ func TestNamedSocketSecurity(t *testing.T) {
 	}
 }
 
-func TestFrameLimits(t *testing.T) {
-	var buf bytes.Buffer
-	if err := writeFrame(&buf, bytes.Repeat([]byte(" "), RequestLimit)); err != nil {
-		t.Fatal(err)
-	}
-	if b, err := readFrame(&buf, RequestLimit); err != nil || len(b) != RequestLimit {
-		t.Fatalf("rejected exact request limit: %d %v", len(b), err)
-	}
-	for _, size := range []uint32{0, RequestLimit + 1, 8} {
-		var header [4]byte
-		binary.BigEndian.PutUint32(header[:], size)
-		if _, err := readFrame(bytes.NewReader(header[:]), RequestLimit); err == nil {
-			t.Errorf("accepted invalid/truncated frame of length %d", size)
-		}
-	}
-}
-
-func TestOversizeResponseReturnsSmallCorrelatedError(t *testing.T) {
-	id := json.RawMessage(`"detail-42"`)
-	overhead := len(encodeResponse(id, "", nil))
-	body := encodeResponse(id, strings.Repeat("a", ResponseLimit-overhead), nil)
-	if len(body) != ResponseLimit {
-		t.Fatalf("exact response limit length = %d", len(body))
-	}
-	body = encodeResponse(id, strings.Repeat("a", ResponseLimit-overhead+1), nil)
-	var reply response
-	if err := json.Unmarshal(body, &reply); err != nil || len(body) > 1024 || string(reply.ID) != string(id) ||
-		reply.Error == nil || reply.Error.Code != "response_too_large" || reply.Result != nil {
-		t.Fatalf("invalid oversized response of length %d: %+v (%v)", len(body), reply.Error, err)
-	}
-}
-
 func TestUIListenerUsesPrivateIndependentSocket(t *testing.T) {
 	root, err := os.MkdirTemp("/tmp", "shiori-ui-socket-")
 	if err != nil {
@@ -217,73 +199,166 @@ func TestUIListenerUsesPrivateIndependentSocket(t *testing.T) {
 	if read.Addr().String() == ui.Addr().String() {
 		t.Fatal("socket paths are identical")
 	}
-	info, err := os.Lstat(filepath.Join(root, "local", "run", "ui.sock"))
+	path := filepath.Join(root, "local", "run", "ui.sock")
+	info, err := os.Lstat(path)
 	if err != nil || !owned(info, 0600) || info.Mode()&os.ModeSocket == 0 {
 		t.Fatalf("bad UI socket: %v %v", info, err)
 	}
+	if err := os.Chmod(path, 0660); err != nil {
+		t.Fatal(err)
+	}
+	if client, err := DialUI(t.Context(), root); err == nil {
+		client.Close()
+		t.Fatal("dialed a group-accessible UI socket")
+	}
 }
 
-func TestWaitRequestsDoNotBlockControl(t *testing.T) {
-	fds, err := unix.Socketpair(unix.AF_UNIX, unix.SOCK_STREAM, 0)
-	if err != nil {
-		t.Fatal(err)
+func TestRequestsDoNotBlockControl(t *testing.T) {
+	for _, name := range []string{"ui.waitChanges", "providers.diagnostics"} {
+		t.Run(name, func(t *testing.T) { testControlCapacity(t, name) })
 	}
-	clientFile := os.NewFile(uintptr(fds[0]), "client")
-	serverFile := os.NewFile(uintptr(fds[1]), "server")
-	defer clientFile.Close()
-	server, err := Inherited(serverFile)
-	if err != nil {
-		t.Fatal(err)
-	}
-	entered := make(chan struct{}, 32)
-	release := make(chan struct{})
-	methods := Methods{
-		"ui.waitChanges": func(ctx context.Context, _ json.RawMessage) (any, *Error) {
-			entered <- struct{}{}
-			select {
-			case <-release:
-			case <-ctx.Done():
-			}
-			return nil, nil
-		},
-		"threads.stop": func(context.Context, json.RawMessage) (any, *Error) { return "stopped", nil },
-	}
-	ctx, cancel := context.WithCancel(context.Background())
+}
+
+func testControlCapacity(t *testing.T, name string) {
+	client, server := uiSocketPair(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
-	go ServeUI(ctx, server, methods, nil)
-	for i := 0; i < 32; i++ {
-		if err := writeFrame(clientFile, []byte(`{"v":1,"id":1,"method":"ui.waitChanges"}`)); err != nil {
-			t.Fatal(err)
-		}
+	entered := make(chan struct{}, 32)
+	methods := Methods{
+		name: func(ctx context.Context, _ json.RawMessage) (any, *Error) {
+			entered <- struct{}{}
+			<-ctx.Done()
+			return map[string]any{"daemonInstanceId": "test", "generation": uint64(1)}, nil
+		},
+		"threads.stop": func(context.Context, json.RawMessage) (any, *Error) {
+			return map[string]string{"id": "session"}, nil
+		},
 	}
-	for i := 0; i < 32; i++ {
+	go ServeUI(ctx, server, methods, nil)
+	done := make(chan error, 32)
+	run := func() error {
+		if name == "ui.waitChanges" {
+			return client.Watch(ctx, func(string, uint64) {})
+		}
+		return client.Call(ctx, name, nil, nil)
+	}
+	for range 32 {
+		go func() { done <- run() }()
+	}
+	for range 32 {
 		select {
 		case <-entered:
-		case <-time.After(5 * time.Second):
-			t.Fatal("wait handler did not start")
+		case err := <-done:
+			t.Fatalf("watch returned early: %v", err)
+		case <-ctx.Done():
+			t.Fatal("watch handler did not start")
 		}
 	}
-	if err := writeFrame(clientFile, []byte(`{"v":1,"id":2,"method":"threads.stop"}`)); err != nil {
-		t.Fatal(err)
+	if err, ok := run().(*Error); !ok || err.Code != "capacity" {
+		t.Fatalf("request over capacity: %v", err)
 	}
-	if err := unix.SetNonblock(int(clientFile.Fd()), false); err != nil {
-		t.Fatal(err)
+	var reply struct{ ID string }
+	if err := client.Call(ctx, "threads.stop", map[string]string{"id": "session"}, &reply); err != nil || reply.ID != "session" {
+		t.Fatalf("stop: %+v, %v", reply, err)
 	}
-	conn, err := net.FileConn(clientFile)
-	if err != nil {
-		t.Fatal(err)
+	cancel()
+	for range 32 {
+		select {
+		case <-done:
+		case <-time.After(5 * time.Second):
+			t.Fatal("watch did not stop")
+		}
 	}
-	defer conn.Close()
-	_ = conn.SetReadDeadline(time.Now().Add(5 * time.Second))
-	body, err := readFrame(conn, ResponseLimit)
-	if err != nil {
-		t.Fatal(err)
+}
+
+func TestUIDisconnectCancelsAndJoinsHandlers(t *testing.T) {
+	client, server := uiSocketPair(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	disconnected := make(chan struct{})
+	canceled := make(chan struct{})
+	hold, release := context.WithCancel(ctx)
+	defer release()
+	done := make(chan struct{})
+	waiting := make(chan struct{})
+	first := true
+	methods := Methods{
+		"ui.waitChanges": func(ctx context.Context, _ json.RawMessage) (any, *Error) {
+			if first {
+				first = false
+			} else {
+				close(waiting)
+				<-ctx.Done()
+				close(canceled)
+				<-hold.Done()
+			}
+			return map[string]any{"daemonInstanceId": "test", "generation": uint64(1)}, nil
+		},
 	}
-	var reply response
-	if err := json.Unmarshal(body, &reply); err != nil || string(reply.ID) != "2" || reply.Error != nil {
-		t.Fatalf("control response: %s %v", body, err)
+	go func() {
+		ServeUI(ctx, server, methods, func() { close(disconnected) })
+		close(done)
+	}()
+	observed := make(chan bool, 1)
+	go func() {
+		_ = client.Watch(ctx, func(instance string, generation uint64) {
+			observed <- instance == "test" && generation == 1
+		})
+	}()
+	select {
+	case ok := <-observed:
+		if !ok {
+			t.Error("unexpected initial change")
+		}
+	case <-ctx.Done():
+		t.Fatal("missing initial change")
 	}
-	close(release)
+	select {
+	case <-waiting:
+	case <-ctx.Done():
+		t.Fatal("watch did not wait for the next change")
+	}
+	client.Close()
+	for _, signal := range []chan struct{}{disconnected, canceled} {
+		select {
+		case <-signal:
+		case <-ctx.Done():
+			t.Fatal("disconnect did not cancel the UI and watch")
+		}
+	}
+	select {
+	case <-done:
+		t.Fatal("ServeUI returned before its handler exited")
+	default:
+	}
+	release()
+	select {
+	case <-done:
+	case <-ctx.Done():
+		t.Fatal("ServeUI did not return after disconnect")
+	}
+}
+
+func TestRejectJSONAndUnknownRequests(t *testing.T) {
+	route := wire.ByName("threads.stop")
+	mux := NewMux(wire.UI, Methods{route.Name: func(context.Context, json.RawMessage) (any, *Error) { t.Fatal("unexpected dispatch"); return nil, nil }}, ResponseLimit)
+	for _, tc := range []struct {
+		path, codec, body string
+		status            int
+	}{
+		{route.Procedure, "application/json", `{"unknown":true}`, http.StatusUnsupportedMediaType},
+		{route.Procedure, "application/proto", "\xf8\x07\x01", http.StatusBadRequest},
+		{strings.TrimSuffix(route.Procedure, "Stop") + "Unknown", "application/proto", "", http.StatusNotImplemented},
+	} {
+		r := httptest.NewRequest(http.MethodPost, tc.path, strings.NewReader(tc.body))
+		r.Header.Set("Content-Type", tc.codec)
+		r.Header.Set("Connect-Protocol-Version", "1")
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, r)
+		if w.Code != tc.status {
+			t.Fatalf("%s %s status=%d, %s", tc.path, tc.codec, w.Code, w.Body.String())
+		}
+	}
 }
 
 func TestWatchDisconnectCancelsRPC(t *testing.T) {
@@ -308,7 +383,7 @@ func TestWatchDisconnectCancelsRPC(t *testing.T) {
 		<-ctx.Done()
 		close(stopped)
 		return nil, nil
-	}})
+	}}, wire.ReadSocket)
 	client, err := DialNamed(ctx, root)
 	if err != nil {
 		t.Fatal(err)

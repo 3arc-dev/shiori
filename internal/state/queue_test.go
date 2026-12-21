@@ -1,6 +1,7 @@
 package state
 
 import (
+	"bytes"
 	"errors"
 	"os"
 	"path/filepath"
@@ -78,7 +79,7 @@ func TestDeniedRemoteQueueDoesNotBlockLocalMessage(t *testing.T) {
 	s := newTestStore(t)
 	id := finishedFixture(t, s)
 	update(t, s, func(tx *Tx) error {
-		remote, err := tx.EnqueueRemote(id, "remote", time.Now())
+		remote, err := tx.EnqueueRemote(id, "remote", "gone", time.Now())
 		if err != nil {
 			return err
 		}
@@ -228,5 +229,75 @@ func TestSendNextQueuedPreservesEditedDraft(t *testing.T) {
 		return nil
 	}); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestRevokedRemoteQueueSkipsToAuthorizedDevice(t *testing.T) {
+	s := newTestStore(t)
+	id := finishedFixture(t, s)
+	project, err := s.SaveProject("", domain.Project{Cwd: s.root})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetRemoteProjectExecution(project.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetRemoteProjectInherit(project.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	devices := []RemoteDevice{{ID: "first", Scope: domain.RemoteExecute, TokenHash: "fixture1"}, {ID: "second", Scope: domain.RemoteExecute, TokenHash: "fixture2"}}
+	if err := s.SaveRemoteDevices(devices); err != nil {
+		t.Fatal(err)
+	}
+	var first domain.QueuedMessage
+	update(t, s, func(tx *Tx) error {
+		var err error
+		first, err = tx.EnqueueRemote(id, "sensitive", "first", time.Now())
+		if err != nil {
+			return err
+		}
+		_, err = tx.EnqueueRemote(id, "next", "second", time.Now())
+		return err
+	})
+	devices[0].Scope = domain.RemoteReadOnly
+	if err := s.SaveRemoteDevices(devices); err != nil {
+		t.Fatal(err)
+	}
+	update(t, s, func(tx *Tx) error {
+		if _, _, err := tx.StartQueuedMessage(id, first.ID, testOwner, time.Now()); !errors.Is(err, ErrRemoteForbidden) {
+			t.Fatal("explicit start bypassed revocation", err)
+		}
+		started, ok, err := tx.StartNextQueued(id, testOwner, time.Now())
+		if err != nil {
+			return err
+		}
+		if !ok || started.Prompt != "next" || len(started.Thread.QueuedMessages) != 1 || started.Thread.QueuedMessages[0].ID != first.ID {
+			t.Fatal("wrong item started or denied input lost")
+		}
+		return nil
+	})
+	data, err := os.ReadFile(s.RemoteAudit().Path)
+	if err != nil || !bytes.Contains(data, []byte(`"deviceId":"first"`)) || bytes.Contains(data, []byte("sensitive")) {
+		t.Fatal("missing or unsafe audit")
+	}
+}
+
+func TestDisabledProviderStillAuditsRemoteQueueDenial(t *testing.T) {
+	s := newTestStore(t)
+	id := finishedFixture(t, s)
+	update(t, s, func(tx *Tx) error {
+		_, err := tx.EnqueueRemote(id, "never run", "revoked", time.Now())
+		return err
+	})
+	previous := domain.DisabledProviders
+	domain.DisabledProviders = []string{"codex"}
+	t.Cleanup(func() { domain.DisabledProviders = previous })
+	err := s.Update(func(tx *Tx) error { _, _, err := tx.StartNextQueued(id, testOwner, time.Now()); return err })
+	if !errors.Is(err, ErrRemoteForbidden) {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(s.RemoteAudit().Path)
+	if err != nil || !bytes.Contains(data, []byte("queue.start")) {
+		t.Fatalf("missing denial: %v", err)
 	}
 }

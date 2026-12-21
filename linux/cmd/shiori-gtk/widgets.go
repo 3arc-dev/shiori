@@ -212,7 +212,7 @@ func dialog(parent *gtk.Window, title string, width, height int) (*gtk.Window, *
 func confirm(parent *gtk.Window, title, message, accept string, run func()) {
 	w, b := dialog(parent, title, 440, -1)
 	b.Append(paragraph(message))
-	cancel := button("Cancel", w.Close)
+	cancel := button(tr("Cancel"), w.Close)
 	yes := button(accept, func() { w.Close(); run() }, "destructive-action")
 	b.Append(row(8, space(), cancel, yes))
 	w.SetDefaultWidget(cancel)

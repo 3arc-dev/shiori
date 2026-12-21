@@ -51,6 +51,12 @@ func DiagnoseHistory(root string) (HistoryReport, error) {
 	}
 	report.LocalMachineID = machine.ID
 	store := &Store{root: root, machine: machine.ID}
+	var stop HistoryFinding
+	if err := readJSON(store.stopPath(), &stop, true); err == nil {
+		report.Findings = append(report.Findings, stop)
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return report, fmt.Errorf("Cannot read history writer stop: %w", err)
+	}
 	tx := &Tx{store: store, history: map[string]historyThread{}, exclusive: true}
 	if err := tx.loadHistory(); err != nil {
 		return report, err
@@ -90,7 +96,7 @@ func DiagnoseHistory(root string) (HistoryReport, error) {
 		}
 	}
 	for _, d := range tx.Diagnostics {
-		if d.Reason == "Conflicting history sequence numbers" || d.Reason == "Found a file outside the history sequence" || d.Reason == "Unexpected entry in the history root" {
+		if d.Reason == "Conflicting history sequence numbers" || d.Reason == strayHistoryFile || d.Reason == "Unexpected entry in the history root" {
 			continue
 		}
 		reason := d.Reason

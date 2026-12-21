@@ -77,15 +77,15 @@ func (w *window) showPreview(escaped string) {
 	raw, err := url.PathUnescape(escaped)
 	link, ok := parseFileLink(raw)
 	if err != nil || !ok || w.detail == nil || w.detail.ReadOnly || w.detail.ID != w.sel {
-		w.notice("File previews require a local session in a registered project.")
+		w.notice(tr("File previews require a local session in a registered project."))
 		return
 	}
 	w.hidePreview()
 	epoch := w.previewEpoch
 	head := line(filepath.Base(link.path), "strong")
 	head.SetTooltipText(link.path)
-	w.preview.Append(row(6, head, icon("edit-copy", "Copy file path", func() { copyText(link.path) }), icon("window-close", "Close preview", w.hidePreview)))
-	status := line("Loading…", "muted", "small")
+	w.preview.Append(row(6, head, icon("edit-copy", tr("Copy file path"), func() { copyText(link.path) }), icon("window-close", tr("Close preview"), w.hidePreview)))
+	status := line(tr("Loading…"), "muted", "small")
 	w.preview.Append(status)
 	w.preview.SetVisible(true)
 	var result struct {
@@ -97,8 +97,8 @@ func (w *window) showPreview(escaped string) {
 			return
 		}
 		if err != nil {
-			status.SetText("Preview unavailable")
-			w.preview.Append(paragraph(err.Error()))
+			status.SetText(tr("Preview unavailable"))
+			w.preview.Append(paragraph(errorText(err)))
 			return
 		}
 		status.SetText(result.Path)
@@ -106,12 +106,12 @@ func (w *window) showPreview(escaped string) {
 		if result.Kind == "image" {
 			cfg, _, err := image.DecodeConfig(bytes.NewReader(result.Data))
 			if err != nil || cfg.Height <= 0 || cfg.Width <= 0 || cfg.Width > 64_000_000/cfg.Height {
-				w.preview.Append(paragraph("Preview requires a JPEG, GIF or PNG up to 64 megapixels."))
+				w.preview.Append(paragraph(tr("Preview requires a JPEG, GIF or PNG up to 64 megapixels.")))
 				return
 			}
 			texture, err := gdk.NewTextureFromBytes(glib.NewBytes(result.Data))
 			if err != nil {
-				w.preview.Append(paragraph("Could not display the image."))
+				w.preview.Append(paragraph(tr("Could not display the image.")))
 				return
 			}
 			pic := gtk.NewPictureForPaintable(texture)
@@ -131,7 +131,7 @@ func (w *window) showPreview(escaped string) {
 			return
 		}
 		if link.first > buf.LineCount() {
-			status.SetText(fmt.Sprintf("Line %d not found  ·  %d lines", link.first, buf.LineCount()))
+			status.SetText(fmt.Sprintf(tr("Line %d not found  ·  %d lines"), link.first, buf.LineCount()))
 			return
 		}
 		start, _ := buf.IterAtLine(link.first - 1)

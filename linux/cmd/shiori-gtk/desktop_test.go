@@ -102,6 +102,110 @@ func TestThemeAndPreferences(t *testing.T) {
 	}
 }
 
+func TestDesktopFontSize(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	p := loadPrefs()
+	if p.FontSize != 13 {
+		t.Fatal(p.FontSize)
+	}
+	p.Fixed, p.Language = "nightfox", "ja"
+	for _, size := range []fontSize{11, 20} {
+		p.FontSize = size
+		if err := p.write(); err != nil {
+			t.Fatal(err)
+		}
+		if got := loadPrefs(); got.FontSize != size || got.Language != p.Language || got.Fixed != p.Fixed {
+			t.Fatal(got)
+		}
+	}
+	path, _ := preferencesPath()
+	for _, field := range []string{"", `,"FontSize":10`, `,"FontSize":21`, `,"FontSize":13.5`, `,"FontSize":"bad"`, `,"FontSize":null`} {
+		if err := os.WriteFile(path, []byte(`{"Fixed":"nightfox","Language":"ja"`+field+`}`), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if got := loadPrefs(); got.FontSize != 13 || got.Language != p.Language || got.Fixed != p.Fixed {
+			t.Errorf("%s: %+v", field, got)
+		}
+	}
+}
+
+func TestSplitNotificationPreferences(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	p := loadPrefs()
+	if !p.NotifyPermission || !p.NotifyCompletion || !p.NotifyDraft {
+		t.Fatal("new profiles should notify by default")
+	}
+	path, _ := preferencesPath()
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		t.Fatal(err)
+	}
+	for _, enabled := range []bool{false, true} {
+		if err := os.WriteFile(path, []byte(fmt.Sprintf(`{"Notify":%t,"Prefix":"q"}`, enabled)), 0600); err != nil {
+			t.Fatal(err)
+		}
+		p = loadPrefs()
+		if p.NotifyPermission != enabled || p.NotifyCompletion != enabled || p.NotifyDraft != enabled || p.Prefix != "q" {
+			t.Fatal(p)
+		}
+		p.NotifyCompletion = !enabled
+		if err := p.write(); err != nil {
+			t.Fatal(err)
+		}
+		if got := loadPrefs(); got.NotifyPermission != enabled || got.NotifyCompletion == enabled || got.NotifyDraft != enabled {
+			t.Fatal(got)
+		}
+	}
+}
+
+func TestDesktopNotificationKinds(t *testing.T) {
+	for _, tc := range []struct {
+		before, after string
+		finished      int
+		label         string
+	}{
+		{"running", "waiting_permission", 0, "Approval required"},
+		{"waiting_permission", "needs_permission", 1, "Approval required"},
+		{"running", "needs_permission", 0, ""},
+		{"", "needs_permission", 1, ""},
+		{"needs_permission", "needs_permission", 2, "Approval required"},
+		{"needs_permission", "needs_permission", 1, ""},
+		{"running", "idle", 1, "Reply ready"},
+		{"running", "error", 1, "Run failed"},
+		{"", "draft", 0, "New draft"},
+		{"draft", "draft", 0, ""},
+	} {
+		w := window{seen: map[string]session{}}
+		if tc.before != "" {
+			prev := session{Thread: domain.Thread{ID: "a", Status: tc.before}}
+			if prev.Status == "needs_permission" {
+				prev.FinishedTurnCount = 1
+			}
+			w.seen["a"] = prev
+		}
+		s := session{Thread: domain.Thread{ID: "a", Status: tc.after}, FinishedTurnCount: tc.finished}
+		for _, p := range []preferences{{NotifyPermission: true}, {NotifyCompletion: true}, {NotifyDraft: true}} {
+			w.prefs = p
+			want := map[string]bool{"Approval required": p.NotifyPermission, "Reply ready": p.NotifyCompletion, "Run failed": p.NotifyCompletion, "New draft": p.NotifyDraft}
+			if title, enabled := w.notification(s); title != tc.label || enabled != want[tc.label] {
+				t.Fatalf("%+v: got %q, %v with %+v", tc, title, enabled, p)
+			}
+		}
+	}
+	w := window{unread: map[string]bool{}}
+	s := session{Thread: domain.Thread{ID: "a", Status: "running"}}
+	w.trackChanges([]session{s})
+	s.Status = "needs_permission"
+	w.trackChanges([]session{s})
+	if w.unread["a"] {
+		t.Fatal("changed permission status without a new finished turn marked the session unread")
+	}
+	s.Status = "waiting_permission"
+	w.trackChanges([]session{s})
+	if !w.unread["a"] {
+		t.Fatal("muting notifications hid an unread approval")
+	}
+}
+
 func TestAttachmentLimits(t *testing.T) {
 	d := domain.Draft{Prompt: "context", Attachments: []domain.Attachment{{Text: "existing"}}}
 	if _, err := withAttachments(d, []domain.Attachment{{Text: strings.Repeat("&", 200000)}}); err == nil {
@@ -122,11 +226,31 @@ func TestAttachmentLimits(t *testing.T) {
 	}
 }
 
+func TestApprovalContextIsExplanatoryOnly(t *testing.T) {
+	ctx := map[string]any{
+		"justification": "Verify the change.", "steps": []any{"script", "tail:19"},
+		"script": "check.sh", "scriptNote": "Local checks", "scriptSteps": []any{"test", "partial"},
+	}
+	e := domain.Event{"command": "sh check.sh", "approvalContext": ctx}
+	text := approvalText(e)
+	for _, want := range []string{"sh check.sh", "Check test results", "Verify the change.", "Run a script → Show the last 19 lines", "Local checks", "Run tests → Only partially analyzed"} {
+		if !strings.Contains(text, want) || len(exactCandidates(e)) != 0 {
+			t.Fatalf("missing %q or unsafe rule candidate: %s", want, text)
+		}
+	}
+	for _, hidden := range []domain.Event{{"masked": true, "approvalSource": "model"}, {"approvalSource": "secret"}} {
+		hidden["approvalContext"] = ctx
+		if strings.Contains(approvalText(hidden), "Local checks") {
+			t.Fatal("masked script context visible")
+		}
+	}
+}
+
 func TestMaskedApprovalAndQuota(t *testing.T) {
 	audit := domain.Event{"masked": true, "approvalSource": "model", "command": "private-value",
 		"approvalOperations": []string{"private-value"}, "approvalSummary": "shell go test …",
 		"approvalReason": "Local tests", "decision": "allow_once"}
-	if got := approvalText(audit); got != "shell go test …\nLocal tests\nDecision  ·  allow_once" {
+	if got := approvalText(audit); got != "shell go test …\nLocal tests\nDecision  ·  Allow once" {
 		t.Fatal(got)
 	}
 	for _, key := range []domain.Event{
@@ -233,5 +357,49 @@ func TestHandoffInstruction(t *testing.T) {
 	s.Turns = []domain.Turn{{Status: "stopped"}}
 	if !strings.Contains(handoffInstruction(s, "", false), "interrupted") || handoffInstruction(s, "review", false) != "review" {
 		t.Fatal("lost interrupted or explicit instruction")
+	}
+}
+
+func TestSharedHandoffRelationships(t *testing.T) {
+	parent := domain.ThreadRef{MachineID: "source", ThreadID: "abc"}
+	child := domain.ThreadRef{MachineID: "destination", ThreadID: "def"}
+	other := domain.ThreadRef{MachineID: "other", ThreadID: "abc"}
+	link := domain.HandoffLink{HandoffID: "first", Parent: parent, Child: child}
+	s := session{Thread: domain.Thread{ID: child.ThreadID, Ref: &child, Status: "draft", ParentHandoff: &link}}
+	if s.reusableDraft("") {
+		t.Fatal("reused a shared child before its first turn")
+	}
+	w := &window{}
+	checkParent := func(openable bool) {
+		t.Helper()
+		items := w.sharedHandoffs(s)
+		if len(items) != 1 || !strings.Contains(items[0].label, "source / abc") ||
+			(items[0].run != nil) != openable || strings.Contains(items[0].label, "unresolved") == openable {
+			t.Fatalf("parent openable = %v, got %+v", openable, items)
+		}
+	}
+	checkParent(false)
+	p := session{Thread: domain.Thread{ID: parent.ThreadID, Ref: &parent}}
+	if !matchesSession(p, "abc", &parent) || matchesSession(p, "ab", &parent) || matchesSession(p, "abc", &other) {
+		t.Fatal("detail must match the original session ID and owner")
+	}
+	w.sessions = []session{p}
+	checkParent(true)
+	w.sessions[0].Ref = &other
+	checkParent(false)
+	w.sessions = append(w.sessions, p)
+	checkParent(false)
+	w.sessions = []session{s}
+	checkParent(false)
+
+	p.ChildHandoffs = []domain.HandoffLink{link, {HandoffID: "second", Parent: parent, Child: other}}
+	items := w.sharedHandoffs(p)
+	if len(items) != 2 || items[0].run == nil || items[1].run != nil ||
+		!strings.Contains(items[1].label, "other / abc  (unresolved)") {
+		t.Fatalf("expected both children with only the first available: %+v", items)
+	}
+	s.ParentHandoff = nil
+	if !s.reusableDraft("") {
+		t.Fatal("ordinary empty draft should still be reusable")
 	}
 }

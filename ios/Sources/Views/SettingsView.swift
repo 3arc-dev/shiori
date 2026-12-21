@@ -50,14 +50,17 @@ struct SettingsView: View {
             Form {
                 Section {
                     LabeledContent(UIString.status.text(language), value: store.connection.label(language))
-                    if let device = store.device { LabeledContent(japanese ? "ホスト" : "Host", value: device.origin.absoluteString) }
+                    if let device = store.device {
+                        LabeledContent(japanese ? "ホスト" : "Host", value: device.origin.absoluteString)
+                        LabeledContent(japanese ? "承認時の権限" : "Scope at approval", value: device.scope)
+                    }
                     if let version = store.status?.version { LabeledContent(japanese ? "ホストのバージョン" : "Host Version", value: version) }
                     if store.device != nil && (store.connection == .offline || store.connection == .connecting) {
                         Button(japanese ? "再接続" : "Reconnect") {
                             Task {
                                 connectionMessage = nil
                                 let ok = await store.refresh()
-                                if ok { connectionMessage = japanese ? "Mac に再接続しました。" : "Reconnected to your Mac." }
+                                if ok { connectionMessage = japanese ? "コンピュータに再接続しました。" : "Reconnected to your computer." }
                             }
                         }
                         .disabled(store.busy)
@@ -68,8 +71,12 @@ struct SettingsView: View {
                 } header: {
                     Text(japanese ? "接続" : "Connection")
                 } footer: {
-                    Text(store.connection.guidance(language))
-                    if let connectionMessage { Text(connectionMessage) }
+                    if store.waitingForApproval {
+                        ProgressView(japanese ? "接続先で承認してください（最大5分）。" : "Waiting for approval on the receiving computer (up to 5 minutes).")
+                    } else {
+                        Text(store.connection.guidance(language))
+                        if let connectionMessage { Text(connectionMessage) }
+                    }
                 }
                 if store.device == nil {
                     Section {
@@ -86,6 +93,7 @@ struct SettingsView: View {
                     Section(japanese ? "手動ペアリング" : "Manual Pairing") {
                         TextField(japanese ? "ペアリング用 URI を入力" : "Enter Pairing URI", text: $uri, axis: .vertical)
                             .textInputAutocapitalization(.never).autocorrectionDisabled()
+                            .disabled(store.busy)
                         Button(japanese ? "URI でペアリング" : "Pair Using URI") {
                             Task {
                                 connectionMessage = nil
@@ -117,12 +125,12 @@ struct SettingsView: View {
                         pendingPairing = PendingPairing(uri: trimmed, host: offer.origin.absoluteString)
                         connectionMessage = nil
                     } catch {
-                        connectionMessage = japanese ? "Mac の Shiori の設定でペアリング用 QR コードを表示して読み取ってください。" : "Scan the Shiori pairing QR code from Settings on your Mac."
+                        connectionMessage = japanese ? "接続先の Shiori の設定でペアリング用 QR コードを表示して読み取ってください。" : "Scan the Shiori pairing QR code from Settings on your computer."
                     }
                 }
             }
             .confirmationDialog(
-                japanese ? "この Mac とペアリングしますか？" : "Pair with this Mac?",
+                japanese ? "このコンピュータとペアリングしますか？" : "Pair with this computer?",
                 isPresented: Binding(get: { pendingPairing != nil }, set: { if !$0 { pendingPairing = nil } }),
                 presenting: pendingPairing
             ) { pending in
@@ -134,6 +142,7 @@ struct SettingsView: View {
                         if store.device != nil { uri = "" }
                     }
                 }
+                .disabled(store.busy)
                 Button(UIString.cancel.text(language), role: .cancel) {
                     pendingPairing = nil
                 }

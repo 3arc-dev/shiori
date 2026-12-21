@@ -17,14 +17,34 @@ import (
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
 )
 
+const (
+	minFontSize     = 11
+	defaultFontSize = 13
+	maxFontSize     = 20
+)
+
+type fontSize int
+
+// A bad font size must not discard the other desktop settings.
+func (s *fontSize) UnmarshalJSON(data []byte) error {
+	var n int
+	if err := json.Unmarshal(data, &n); err != nil || n < minFontSize || n > maxFontSize {
+		n = defaultFontSize
+	}
+	*s = fontSize(n)
+	return nil
+}
+
 type preferences struct {
-	Pinned                        []string `json:"-"`
-	ProjectPins, Collapsed        map[string]bool
-	ExpandArchive, Notify         bool
-	Prefix, Light, Dark, Fixed    string
-	Provider                      string
-	HiddenProviders, HiddenQuotas map[string]bool
-	Custom                        []theme
+	Pinned                                          []string `json:"-"`
+	ProjectPins, Collapsed                          map[string]bool
+	ExpandArchive                                   bool
+	NotifyPermission, NotifyCompletion, NotifyDraft bool
+	Prefix, Light, Dark, Fixed                      string
+	Provider, Language                              string
+	FontSize                                        fontSize
+	HiddenProviders, HiddenQuotas                   map[string]bool
+	Custom                                          []theme
 }
 
 func preferencesPath() (string, error) {
@@ -36,14 +56,27 @@ func preferencesPath() (string, error) {
 }
 
 func loadPrefs() preferences {
-	p := preferences{Prefix: "b", Notify: true, Light: "dayfox", Dark: "nightfox", Provider: "codex"}
+	p := preferences{
+		Prefix: "b", Light: "dayfox", Dark: "nightfox", Provider: "codex", FontSize: defaultFontSize,
+		NotifyPermission: true, NotifyCompletion: true, NotifyDraft: true,
+	}
 	if path, err := preferencesPath(); err == nil {
 		if data, err := os.ReadFile(path); err == nil {
-			var saved = p
+			// Read the old all-or-nothing setting, but never write it back.
+			saved := struct {
+				preferences
+				Notify *bool
+			}{preferences: p}
 			if json.Unmarshal(data, &saved) == nil {
-				p = saved
+				p = saved.preferences
+				if saved.Notify != nil {
+					p.NotifyPermission, p.NotifyCompletion, p.NotifyDraft = *saved.Notify, *saved.Notify, *saved.Notify
+				}
 			}
 		}
+	}
+	if p.Language != "en" && p.Language != "ja" {
+		p.Language = "system"
 	}
 	if p.ProjectPins == nil {
 		p.ProjectPins = map[string]bool{}
@@ -62,7 +95,7 @@ func loadPrefs() preferences {
 
 func (w *window) savePrefs() {
 	if err := w.prefs.write(); err != nil {
-		w.notice("Could not save desktop settings. " + err.Error())
+		w.notice(tr("Could not save desktop settings. ") + errorText(err))
 	}
 }
 
@@ -135,7 +168,7 @@ func parseTheme(name string, data []byte) (theme, error) {
 	}
 	t := theme{ID: "custom/" + name, Name: name, Value: strings.Join(colors[:], " ")}
 	if !palettePattern.MatchString(t.Value) {
-		return theme{}, errors.New("Expected six-digit RGB values for base00 through base0F")
+		return theme{}, errors.New(tr("Expected six-digit RGB values for base00 through base0F"))
 	}
 	return t, nil
 }
@@ -175,6 +208,13 @@ func (w *window) applyStyle() {
 	for i, v := range strings.Fields(t.Value) {
 		fmt.Fprintf(&defs, "@define-color sh%x #%s;\n", i, v)
 	}
+	// Keep the toolbar controls at their native size, including in narrow panes.
+	fmt.Fprintf(&defs, `
+.shiori .message, .shiori textview, .shiori textview text { font-size: %dpt; }
+.shiori .session-title, .shiori .session-header .title { font-size: %.2fpt; }
+.shiori .monospace, .shiori .preview textview, .shiori .preview textview text,
+.shiori .session .small, .shiori .question .small { font-size: %.2fpt; }
+`, w.prefs.FontSize, float64(w.prefs.FontSize)*12/defaultFontSize, float64(w.prefs.FontSize)*11/defaultFontSize)
 	w.css.LoadFromString(defs.String() + stylesheet)
 }
 
@@ -217,7 +257,7 @@ func setPinned(id string, pin bool) ([]string, error) {
 func (w *window) pin(id string, pin bool) {
 	ids, err := setPinned(id, pin)
 	if err != nil {
-		w.notice("Could not update pinned sessions. " + err.Error())
+		w.notice(tr("Could not update pinned sessions. ") + errorText(err))
 		return
 	}
 	w.prefs.Pinned = ids

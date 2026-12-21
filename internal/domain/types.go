@@ -115,16 +115,47 @@ type Turn struct {
 	ApprovalTimes map[int]string `json:"-"`
 }
 
+// PreservesHandoffDraft identifies a turn that ran ahead of the original
+// handoff prompt. This survives replay on a different computer.
+func (t Turn) PreservesHandoffDraft() bool {
+	return len(t.Events) > 0 && t.Events[0]["preservesHandoffDraft"] == true
+}
+
 func IsRunningTool(event Event) bool {
 	return event["type"] == "tool" && (event["status"] == "running" || event["status"] == "in_progress")
 }
 
+type RemoteScope string
+
+const (
+	RemoteReadOnly RemoteScope = "read-only"
+	RemoteExecute  RemoteScope = "execute"
+	RemoteFull     RemoteScope = "full"
+)
+
+// Covers compares device scopes only. Neither an unrecognized scope nor a
+// one-time pairing code grants any of these privileges.
+func (s RemoteScope) Covers(required RemoteScope) bool {
+	switch required {
+	case RemoteReadOnly:
+		return s == RemoteReadOnly || s == RemoteExecute || s == RemoteFull
+	case RemoteExecute:
+		return s == RemoteExecute || s == RemoteFull
+	case RemoteFull:
+		return s == RemoteFull
+	default:
+		return false
+	}
+}
+
 type QueuedMessage struct {
-	ID          string       `json:"id"`
-	Remote      bool         `json:"remote,omitempty"`
-	Prompt      string       `json:"prompt"`
-	Attachments []Attachment `json:"attachments,omitempty"`
-	CreatedAt   string       `json:"createdAt"`
+	// The origin is stored in local/queues only and never sent in a session projection.
+	RemoteDeviceID string       `json:"-"`
+	ID             string       `json:"id"`
+	Remote         bool         `json:"remote,omitempty"`
+	Prompt         string       `json:"prompt"`
+	Attachments    []Attachment `json:"attachments,omitempty"`
+	CreatedAt      string       `json:"createdAt"`
 }
 
 type AvailableCommand struct {
@@ -158,6 +189,18 @@ type CrashRecovery struct {
 	UpdatedAt         string `json:"updatedAt"`
 }
 
+// A handoff can refer to a session whose owner's history has not arrived yet.
+type ThreadRef struct {
+	MachineID string `json:"machineId"`
+	ThreadID  string `json:"threadId"`
+}
+
+type HandoffLink struct {
+	HandoffID string    `json:"handoffId"`
+	Parent    ThreadRef `json:"parent"`
+	Child     ThreadRef `json:"child"`
+}
+
 type Thread struct {
 	ID string `json:"id"`
 	// Short session number: the shortest unique UUID prefix, at least two characters.
@@ -183,6 +226,9 @@ type Thread struct {
 	Draft             *Draft             `json:"draft"`
 	DraftGeneration   uint64             `json:"-"` // Local snapshot metadata, exposed only by the UI RPCs.
 	OwnerMachineID    string             `json:"ownerMachineId,omitempty"`
+	Ref               *ThreadRef         `json:"ref,omitempty"`
+	ParentHandoff     *HandoffLink       `json:"parentHandoff,omitempty"`
+	ChildHandoffs     []HandoffLink      `json:"childHandoffs,omitempty"`
 	ReadOnly          bool               `json:"readOnly"`
 	ArchiveExpired    bool               `json:"archiveExpired,omitempty"`
 	ErrorKind         ErrorKind          `json:"errorKind,omitempty"`

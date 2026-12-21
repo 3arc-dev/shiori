@@ -2,233 +2,203 @@ package remote
 
 import (
 	"bytes"
-	"compress/gzip"
 	"context"
-
 	"crypto/tls"
 	"encoding/json"
-	"fmt"
-	"github.com/3arc-dev/shiori/internal/socketapi"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"path/filepath"
 	"strings"
-	"sync"
 	"testing"
 	"time"
+
+	"connectrpc.com/connect/v2"
+	"connectrpc.com/connect/v2/connecthttp"
+	"github.com/3arc-dev/shiori/internal/socketapi"
+	"github.com/3arc-dev/shiori/internal/wire"
 )
 
-func TestHTTPSPairHealthAndLimits(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "devices.json")
-	d, err := OpenDevices(path)
+func testGateway(t *testing.T, methods socketapi.Methods) (*Gateway, *httptest.Server, *Client) {
+	t.Helper()
+	devices := testDevices(t, t.TempDir())
+	g := &Gateway{Devices: devices, Instance: "test", MachineID: devices.store.MachineID(), Methods: methods, Audit: devices.store.RemoteAudit()}
+	server := httptest.NewUnstartedServer(g)
+	server.TLS = &tls.Config{MinVersion: tls.VersionTLS13}
+	server.EnableHTTP2 = true
+	server.StartTLS()
+	t.Cleanup(server.Close)
+	c := &Client{http: server.Client(), client: connect.NewClient(connecthttp.NewTransport(server.Client(), server.URL))}
+	t.Cleanup(c.Close)
+	return g, server, c
+}
+
+func testPair(t *testing.T, g *Gateway, c *Client) {
+	t.Helper()
+	code, err := g.NewCode(time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
-	g := &Gateway{Devices: d, Instance: "dummy"}
-	server := httptest.NewUnstartedServer(g)
-	server.TLS = &tls.Config{MinVersion: tls.VersionTLS13}
-	server.StartTLS()
-	defer server.Close()
-	client := server.Client()
-	request := func(method, path, body, auth, content string) (int, []byte) {
+	c.target, err = approvePair(t, g.Devices, c, code)
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func wantFailure(t *testing.T, err error, reason string) {
+	t.Helper()
+	var e *socketapi.Error
+	if !errors.As(err, &e) || e.Code != reason {
+		t.Fatalf("wanted %s, got %v", reason, err)
+	}
+}
+
+func TestHTTPSPairHealthAndLimits(t *testing.T) {
+	g, server, c := testGateway(t, nil)
+	request := func(method, path, token, origin string, status int) {
 		t.Helper()
-		req, _ := http.NewRequest(method, server.URL+path, strings.NewReader(body))
-		if auth != "" {
-			req.Header.Set("Authorization", auth)
-		}
-		if content != "" {
-			req.Header.Set("Content-Type", content)
-		}
-		resp, err := client.Do(req)
+		req, err := http.NewRequestWithContext(t.Context(), method, server.URL+path, nil)
 		if err != nil {
-			t.Error(err)
-			return 0, nil
+			t.Fatal(err)
 		}
-		defer resp.Body.Close()
-		b, _ := io.ReadAll(resp.Body)
-		if resp.Header.Get("Cache-Control") != "no-store" || resp.Header.Get("Access-Control-Allow-Origin") != "" {
-			t.Errorf("headers: %v", resp.Header)
+		if token != "" {
+			req.Header.Set("Authorization", "Bearer "+token)
 		}
-		if resp.TLS.Version != tls.VersionTLS13 {
-			t.Error("TLS version")
+		if origin != "" {
+			req.Header.Set("Origin", origin)
 		}
-		return resp.StatusCode, b
+		response, err := server.Client().Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer response.Body.Close()
+		body, _ := io.ReadAll(response.Body)
+		if response.StatusCode != status || response.Header.Get("Cache-Control") != "no-store" || response.Header.Get("Access-Control-Allow-Origin") != "" || response.TLS.Version != tls.VersionTLS13 || response.ProtoMajor != 2 {
+			t.Fatalf("unexpected %s %s status %d: %q", method, path, response.StatusCode, body)
+		}
+		if (status == 200) != bytes.Contains(body, []byte("daemonInstanceId")) {
+			t.Fatalf("unexpected health details: %s", body)
+		}
 	}
-	if status, _ := request("GET", "/health", "", "", ""); status != 401 {
-		t.Fatal(status)
+	request("GET", "/health", "", "", 401)
+	for _, path := range []string{"/rpc", "/pair", "/shiori.session.v1.SessionService/Unknown"} {
+		request("POST", path, "", "", 404)
 	}
-	if status, _ := request("POST", "/rpc", "{}", "", "application/json"); status != 401 {
-		t.Fatal(status)
-	}
-	if status, _ := request("POST", "/pair", "{}", "", "text/plain"); status != 415 {
-		t.Fatal(status)
-	}
-	if status, _ := request("POST", "/pair", strings.Repeat("x", 5000), "", "application/json"); status != 400 {
-		t.Fatal(status)
+	request("GET", wire.ByName("app.status").Procedure, "", "", 405)
+	request("POST", wire.ByName("app.status").Procedure, "", "https://example.org", 403)
+	if _, err := c.Pair(t.Context(), strings.Repeat("x", 5000), "Test"); connect.CodeOf(err) != connect.CodeResourceExhausted {
+		t.Fatalf("pair limit: %v", err)
 	}
 	code, err := g.NewCode(time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
-	body := fmt.Sprintf(`{"code":%q,"name":"test"}`, code)
-	var wg sync.WaitGroup
-	var mu sync.Mutex
-	var token, id string
-	success := 0
-	for i := 0; i < 12; i++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			status, b := request("POST", "/pair", body, "", "application/json")
-			if status == 200 {
-				var v struct {
-					Token  string `json:"token"`
-					Device Device `json:"device"`
-				}
-				if err := json.Unmarshal(b, &v); err != nil {
-					t.Error(err)
-				}
-				mu.Lock()
-				success++
-				token = v.Token
-				id = v.Device.ID
-				mu.Unlock()
-			}
-		}()
+	results := make(chan Target, 12)
+	for range cap(results) {
+		go func() { paired, _ := c.Pair(t.Context(), code, "test"); results <- paired }()
 	}
-	wg.Wait()
-	if success != 1 {
-		t.Fatalf("success=%d", success)
+	approveNext(t, g.Devices, wire.Full)
+	successes := 0
+	var chosen Target
+	for range cap(results) {
+		if paired := <-results; paired.Token != "" {
+			successes++
+			chosen = paired
+		}
 	}
-	if status, _ := request("GET", "/health", "", "Bearer "+token, ""); status != 200 {
-		t.Fatal(status)
+	c.target = chosen
+	if successes != 1 {
+		t.Fatalf("accepted %d uses of a single code", successes)
 	}
-	saved, err := os.ReadFile(path)
+	request("GET", "/health", c.target.Token, "", 200)
+	saved, err := os.ReadFile(g.Devices.store.RemoteDevicesPath())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if bytes.Contains(saved, []byte(token)) || bytes.Contains(saved, []byte(code)) {
+	if bytes.Contains(saved, []byte(c.target.Token)) || bytes.Contains(saved, []byte(code)) {
 		t.Fatal("plaintext saved")
 	}
-	if d.List()[0].LastSeenAt == nil {
+	list := wire.ByName("remote.devices").Output.New().Interface()
+	registered, err := g.Devices.List()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := wire.Encode(registered, list); err != nil {
+		t.Fatalf("device list: %v", err)
+	}
+	for _, attachments := range []any{nil, []any{}} {
+		wantFailure(t, c.RPC(t.Context(), "threads.enqueue", map[string]any{"attachments": attachments}, nil), "invalid_params")
+	}
+	if registered[0].LastSeenAt == nil {
 		t.Fatal("missing last seen")
 	}
-	if err := d.Revoke(id); err != nil {
+	if err := g.Devices.Revoke(c.target.DeviceID); err != nil {
 		t.Fatal(err)
 	}
-	if status, _ := request("GET", "/health", "", "Bearer "+token, ""); status != 401 {
-		t.Fatal(status)
-	}
-	code, err = g.NewCode(time.Now())
-	if err != nil {
-		t.Fatal(err)
-	}
-	wrong := fmt.Sprintf(`{"code":%q,"name":"test"}`, strings.Repeat("x", 43))
-	if status, _ := request("POST", "/pair", wrong, "", "application/json"); status != 401 {
-		t.Fatal(status)
-	}
-	if status, _ := request("POST", "/pair", fmt.Sprintf(`{"code":%q,"name":"test"}`, code), "", "application/json"); status != 429 {
-		t.Fatal(status)
-	}
-	g.mu.Lock()
-	g.next = time.Time{}
-	g.mu.Unlock()
-	if status, _ := request("POST", "/pair", fmt.Sprintf(`{"code":%q,"name":"test"}`, code), "", "application/json"); status != 200 {
-		t.Fatal(status)
-	}
-	code, err = g.NewCode(time.Now().Add(-4 * time.Minute))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if status, _ := request("POST", "/pair", fmt.Sprintf(`{"code":%q,"name":"test"}`, code), "", "application/json"); status != 401 {
-		t.Fatal(status)
-	}
-	if status, _ := request("POST", "/pair", fmt.Sprintf(`{"code":%q,"name":"test"}`, code), "", "application/json"); status != 429 {
-		t.Fatal(status)
-	}
-	code, err = g.NewCode(time.Now())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if status, _ := request("POST", "/pair", fmt.Sprintf(`{"code":%q,"name":"test"}`, code), "", "application/json"); status != 200 {
-		t.Fatal(status)
-	}
+	request("GET", "/health", c.target.Token, "", 401)
+	code, _ = g.NewCode(time.Now().Add(-6 * time.Minute))
+	_, err = c.Pair(t.Context(), code, "expired")
+	wantFailure(t, err, "unauthorized")
+	_, err = c.Pair(t.Context(), code, "throttled")
+	wantFailure(t, err, "capacity")
+	testPair(t, g, c)
 }
 
 func TestRPCReadBoundary(t *testing.T) {
-	d, err := OpenDevices(filepath.Join(t.TempDir(), "devices.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	code, _ := d.PairCode(time.Now())
-	device, token, err := d.Exchange(code, "test", time.Now())
-	if err != nil {
-		t.Fatal(err)
-	}
-	started := make(chan struct{}, 2)
-	g := &Gateway{Devices: d, Methods: socketapi.Methods{
+	methods := socketapi.Methods{
 		"judgeStatus.get": func(context.Context, json.RawMessage) (any, *socketapi.Error) {
 			return map[string]bool{"enabled": true, "available": false}, nil
 		},
-		"app.status": func(context.Context, json.RawMessage) (any, *socketapi.Error) {
-			return map[string]bool{"ok": true}, nil
-		},
-		"ui.waitChanges": func(ctx context.Context, _ json.RawMessage) (any, *socketapi.Error) {
-			started <- struct{}{}
+		"ui.waitChanges": func(ctx context.Context, p json.RawMessage) (any, *socketapi.Error) {
+			if string(p) == "{}" {
+				return map[string]any{"daemonInstanceId": "test", "generation": uint64(0)}, nil
+			}
 			<-ctx.Done()
 			return nil, &socketapi.Error{Code: "cancelled", Message: "cancelled"}
 		},
-	}}
-	for _, name := range []string{"autoApproval.set", "autoApproval.test", "judgeSettings.get", "judgeKey.set", "threads.approvalRecovery", "threads.resolveApprovalOutcome"} {
-		g.Methods[name] = func(context.Context, json.RawMessage) (any, *socketapi.Error) { return "should not run", nil }
 	}
-	request := func(body, auth, origin string) *httptest.ResponseRecorder {
-		r := httptest.NewRequest("POST", "/rpc", strings.NewReader(body))
-		r.Header.Set("Content-Type", "application/json")
-		r.Header.Set("Authorization", auth)
-		if origin != "" {
-			r.Header.Set("Origin", origin)
-		}
-		w := httptest.NewRecorder()
-		g.ServeHTTP(w, r)
-		return w
-	}
-	good := "Bearer " + token
-	for _, tc := range []struct {
-		body, auth, origin string
-		status             int
-		contains           string
-	}{
-		{`{"v":1,"id":1,"method":"judgeStatus.get","params":{}}`, good, "", 200, `"available":false`},
-		{`{"v":1,"id":1,"method":"judgeStatus.get","params":{}}`, "", "", 401, ""},
-		{`{"v":1,"id":1,"method":"autoApproval.test","params":{}}`, good, "", 200, `"forbidden"`},
-		{`{"v":1,"id":1,"method":"autoApproval.set","params":{}}`, good, "", 200, `"forbidden"`},
-		{`{"v":1,"id":1,"method":"judgeSettings.get","params":{}}`, good, "", 200, `"forbidden"`},
-		{`{"v":1,"id":1,"method":"judgeKey.set","params":{}}`, good, "", 200, `"forbidden"`},
-		{`{"v":1,"id":1,"method":"threads.approvalRecovery","params":{}}`, good, "", 200, `"forbidden"`},
-		{`{"v":1,"id":1,"method":"threads.resolveApprovalOutcome","params":{}}`, good, "", 200, `"forbidden"`},
-		{`{"v":1,"id":1,"method":"threads.get","params":{}}`, good, "", 200, `"forbidden"`},
-		{`{"v":1,"id":1,"method":"app.status","params":{}}`, "", "", 401, ""},
-		{`{"v":1,"id":null,"method":"app.status","params":{}}`, good, "", 400, ""},
-		{`{"v":1,"id":1,"method":"app.status","params":[]}`, good, "", 400, ""},
-		{`{"v":1,"id":1,"method":"app.status","params":{}}`, good, "https://example.org", 403, ""},
-		{`{"v":2,"id":1,"method":"app.status","params":{}}`, good, "", 200, `"unsupported_version"`},
-	} {
-		w := request(tc.body, tc.auth, tc.origin)
-		if w.Code != tc.status || !strings.Contains(w.Body.String(), tc.contains) || w.Header().Get("Cache-Control") != "no-store" {
-			t.Fatalf("status=%d body=%s", w.Code, w.Body.String())
+	local := []string{"threads.handoff", "threads.delete", "threads.get", "autoApproval.set", "autoApproval.test", "judgeSettings.get", "judgeKey.set", "threads.approvalRecovery", "threads.resolveApprovalOutcome"}
+	for _, name := range local {
+		methods[name] = func(context.Context, json.RawMessage) (any, *socketapi.Error) {
+			t.Error("local method was invoked over HTTPS")
+			return nil, nil
 		}
 	}
-	done := make(chan struct{})
-	go func() { defer close(done); request(`{"v":1,"id":1,"method":"ui.waitChanges","params":{}}`, good, "") }()
-	<-started
-	w := request(`{"v":1,"id":2,"method":"ui.waitChanges","params":{}}`, good, "")
-	if !strings.Contains(w.Body.String(), `"capacity"`) {
-		t.Fatal(w.Body.String())
+	g, _, c := testGateway(t, methods)
+	wantFailure(t, c.RPC(t.Context(), "judgeStatus.get", nil, nil), "unauthorized")
+	testPair(t, g, c)
+	var result map[string]bool
+	if err := c.RPC(t.Context(), "judgeStatus.get", nil, &result); err != nil || !result["enabled"] || len(result) != 2 {
+		t.Fatalf("status: %v, %v", result, err)
 	}
-	if err := d.Revoke(device.ID); err != nil {
+	for _, name := range local {
+		err := socketapi.Call(c.authorized(t.Context()), c.client, name, nil, nil)
+		if connect.CodeOf(err) != connect.CodeUnimplemented {
+			t.Fatalf("%s: %v", name, err)
+		}
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	started := make(chan struct{}, 1)
+	done := make(chan error, 1)
+	go func() {
+		done <- c.Watch(ctx, func(id string, gen uint64) {
+			if id != "test" || gen != 0 {
+				t.Errorf("initial change: %q/%d", id, gen)
+			}
+			started <- struct{}{}
+		})
+	}()
+	select {
+	case <-started:
+	case err := <-done:
+		t.Fatalf("failed watch: %v", err)
+	case <-ctx.Done():
+		t.Fatal("missing initial notice")
+	}
+	wantFailure(t, c.Watch(ctx, func(string, uint64) {}), "capacity")
+	if err := g.Devices.Revoke(c.target.DeviceID); err != nil {
 		t.Fatal(err)
 	}
 	select {
@@ -236,84 +206,140 @@ func TestRPCReadBoundary(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("wait not cancelled")
 	}
-	if w := request(`{"v":1,"id":1,"method":"app.status","params":{}}`, good, ""); w.Code != 401 {
-		t.Fatal(w.Code)
-	}
+	wantFailure(t, c.RPC(ctx, "judgeStatus.get", nil, nil), "unauthorized")
 }
 
-func TestRPCGzipAndResponseLimit(t *testing.T) {
-	d, _ := OpenDevices(filepath.Join(t.TempDir(), "devices.json"))
-	code, _ := d.PairCode(time.Now())
-	_, token, err := d.Exchange(code, "test", time.Now())
-	if err != nil {
-		t.Fatal(err)
-	}
-	g := &Gateway{Devices: d, Methods: socketapi.Methods{"large": func(context.Context, json.RawMessage) (any, *socketapi.Error) {
-		return strings.Repeat("a", rpcResponseLimit), nil
-	}}}
-	req := httptest.NewRequest("POST", "/rpc", strings.NewReader(`{"v":1,"id":"x","method":"large","params":{}}`))
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Authorization", "Bearer "+token)
-	req.Header.Set("Accept-Encoding", "gzip")
-	w := httptest.NewRecorder()
-	g.ServeHTTP(w, req)
-	if w.Header().Get("Content-Encoding") != "gzip" {
-		t.Fatal(w.Header())
-	}
-	z, err := gzip.NewReader(w.Body)
-	if err != nil {
-		t.Fatal(err)
-	}
-	data, err := io.ReadAll(z)
-	if err != nil || !bytes.Contains(data, []byte(`"response_too_large"`)) {
-		t.Fatalf("%s %v", data, err)
-	}
-	if acceptsGzip("br, gzip; q=0.000") || !acceptsGzip("GZIP;q=0.5") {
-		t.Fatal("invalid gzip negotiation")
-	}
+func TestRPCResponseLimitBeforeCompression(t *testing.T) {
+	g, _, c := testGateway(t, socketapi.Methods{"app.status": func(context.Context, json.RawMessage) (any, *socketapi.Error) {
+		return map[string]string{"version": strings.Repeat("a", rpcResponseLimit)}, nil
+	}})
+	testPair(t, g, c)
+	wantFailure(t, c.RPC(t.Context(), "app.status", nil, nil), "response_too_large")
 }
 
 func TestRevocationDoesNotCancelAcceptedMutation(t *testing.T) {
-	root := t.TempDir()
-	devices, err := OpenDevices(filepath.Join(root, "devices.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	code, err := devices.PairCode(time.Now())
-	if err != nil {
-		t.Fatal(err)
-	}
-	device, token, err := devices.Exchange(code, "dummy", time.Now())
-	if err != nil {
-		t.Fatal(err)
-	}
-	started, finish, done := make(chan struct{}), make(chan struct{}), make(chan int, 1)
-	gateway := &Gateway{Devices: devices, Methods: socketapi.Methods{"threads.send": func(ctx context.Context, _ json.RawMessage) (any, *socketapi.Error) {
+	started, finish, done := make(chan struct{}), make(chan struct{}), make(chan error, 1)
+	g, _, c := testGateway(t, socketapi.Methods{"threads.send": func(ctx context.Context, _ json.RawMessage) (any, *socketapi.Error) {
 		close(started)
 		<-finish
 		if ctx.Err() != nil {
 			t.Error("accepted mutation canceled")
 		}
 		return map[string]string{"id": "thread", "turnId": "turn"}, nil
-	}}}
-	request := func() int {
-		req := httptest.NewRequest("POST", "/rpc", strings.NewReader(`{"v":1,"id":1,"method":"threads.send","params":{}}`))
-		req.Header.Set("Content-Type", "application/json")
-		req.Header.Set("Authorization", "Bearer "+token)
-		w := httptest.NewRecorder()
-		gateway.ServeHTTP(w, req)
-		return w.Code
+	}})
+	testPair(t, g, c)
+	go func() { done <- c.RPC(t.Context(), "threads.send", nil, nil) }()
+	select {
+	case <-started:
+	case err := <-done:
+		t.Fatal(err)
+	case <-time.After(3 * time.Second):
+		t.Fatal("start timed out")
 	}
-	go func() { done <- request() }()
-	<-started
-	if err := devices.Revoke(device.ID); err != nil {
+	err := g.Devices.Revoke(c.target.DeviceID)
+	if err != nil {
+		close(finish)
 		t.Fatal(err)
 	}
-	if status := request(); status != 401 {
-		t.Fatalf("revoked: %d", status)
-	}
+	rejected := c.RPC(t.Context(), "threads.send", nil, nil)
 	close(finish)
-	if status := <-done; status != 200 {
-		t.Fatalf("accepted: %d", status)
+	wantFailure(t, rejected, "unauthorized")
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestScopesOnHTTPSAndDowngrade(t *testing.T) {
+	invoked := 0
+	op := func(ctx context.Context, _ json.RawMessage) (any, *socketapi.Error) {
+		if CallerID(ctx) == "" {
+			t.Error("missing caller")
+		}
+		invoked++
+		return struct{}{}, nil
+	}
+	g, _, c := testGateway(t, socketapi.Methods{"threads.stop": op, "threads.answerPermission": op, "threads.previewFile": op})
+	testPair(t, g, c)
+	machine := c.target.MachineID
+	c.target.MachineID = "different"
+	wantFailure(t, c.RPC(t.Context(), "threads.answerPermission", nil, nil), "unauthorized")
+	c.target.MachineID = machine
+	ctx, cancel, ok := g.Devices.WaitContext(t.Context(), c.target.Token)
+	if !ok {
+		t.Fatal("stream registration")
+	}
+	defer cancel()
+	if err := g.Devices.SetScope(c.target.DeviceID, wire.Execute); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-ctx.Done():
+	default:
+		t.Fatal("scope reduction did not cancel the stream")
+	}
+	wantFailure(t, c.RPC(t.Context(), "threads.answerPermission", nil, nil), "forbidden")
+	if err := c.RPC(t.Context(), "threads.stop", nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := g.Devices.SetScope(c.target.DeviceID, wire.ReadOnly); err != nil {
+		t.Fatal(err)
+	}
+	for _, method := range []string{"threads.stop", "threads.answerPermission", "threads.previewFile"} {
+		wantFailure(t, c.RPC(t.Context(), method, nil, nil), "forbidden")
+	}
+	if invoked != 1 {
+		t.Fatalf("called %d times", invoked)
+	}
+	data, err := os.ReadFile(g.Audit.Path)
+	if err != nil || !bytes.Contains(data, []byte(`"resultCode":"forbidden"`)) || bytes.Contains(data, []byte(c.target.Token)) {
+		t.Fatal("missing or unsafe denial audit")
+	}
+	if err := c.RPC(t.Context(), "devices.unregister", nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := g.Devices.Authenticate(c.target.Token); ok {
+		t.Fatal("self revoke failed")
+	}
+}
+
+func TestLegacyDeviceAndTargetAreDiscarded(t *testing.T) {
+	g, _, c := testGateway(t, nil)
+	testPair(t, g, c)
+	raw, err := g.Devices.store.ReadRemoteDevices()
+	if err != nil {
+		t.Fatal(err)
+	}
+	legacy, _ := json.Marshal([]map[string]string{{"id": raw[0].ID, "tokenHash": raw[0].TokenHash, "name": "old"}})
+	if err := os.WriteFile(g.Devices.store.RemoteDevicesPath(), legacy, 0600); err != nil {
+		t.Fatal(err)
+	}
+	d, err := OpenDevices(g.Devices.store)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := d.Authenticate(c.target.Token); ok {
+		t.Fatal("legacy token accepted")
+	}
+	root := d.store.Root()
+	target := c.target
+	target.URL = "https://example.org:4242"
+	target.Pin = target.DeviceID
+	if err := SaveTarget(root, target); err != nil {
+		t.Fatal(err)
+	}
+	path, _ := targetPath(root, target.Name)
+	data, _ := json.Marshal(map[string]string{"name": target.Name, "url": target.URL, "pin": target.Pin, "token": target.Token, "deviceId": target.DeviceID})
+	if err := os.WriteFile(path, data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	targets, err := ListTargets(root)
+	if err != nil || len(targets) != 0 {
+		t.Fatal("legacy outbound pairing retained", err)
+	}
+	if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("old credential still on disk")
+	}
+	if err := SaveTarget(root, target); err != nil {
+		t.Fatal(err)
 	}
 }

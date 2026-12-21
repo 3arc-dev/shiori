@@ -3,6 +3,8 @@ import Foundation
 
 public enum PairingError: Error {
     case invalidOffer
+    case invalidResponse
+    case invalidName
 }
 
 // Only QR scanning should construct an offer; external URL handling must not invoke pairing.
@@ -26,6 +28,18 @@ public struct PairingOffer: Sendable {
         self.origin = origin
         self.pin = pin
         self.code = code
+    }
+}
+
+func validDeviceName(_ name: String) -> Bool {
+    guard !name.isEmpty, name.utf8.count <= 128,
+          name == name.trimmingCharacters(in: .whitespacesAndNewlines) else { return false }
+    return name.unicodeScalars.allSatisfy { scalar in
+        switch scalar.properties.generalCategory {
+        case .format: return scalar.value == 0x200C || scalar.value == 0x200D
+        case .control, .lineSeparator, .paragraphSeparator, .privateUse, .unassigned, .surrogate: return false
+        default: return true
+        }
     }
 }
 

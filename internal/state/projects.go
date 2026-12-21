@@ -56,7 +56,23 @@ func (s *Store) Projects() ([]domain.Project, error) {
 }
 
 func (tx *Tx) Projects() ([]domain.Project, error) {
+	if tx.remoteConfig != nil {
+		return tx.store.readProjectsUnlocked()
+	}
 	return tx.store.Projects()
+}
+
+// RemoteProjects pins both project registration and grants from the first
+// lookup through the authorized change. The transaction already owns state.lock.
+func (tx *Tx) RemoteProjects() ([]domain.Project, error) {
+	if tx.remoteConfig == nil {
+		file, err := tx.store.lockFile("config.lock", syscall.LOCK_SH)
+		if err != nil {
+			return nil, err
+		}
+		tx.remoteConfig = file
+	}
+	return tx.Projects()
 }
 
 func ResolveProject(projects []domain.Project, query string) (domain.Project, error) {
@@ -279,6 +295,9 @@ func (s *Store) removeProjectUnlocked(query string) (domain.Project, error) {
 func (tx *Tx) RemoveProject(query string) (domain.Project, error) {
 	if err := tx.requireWrite(); err != nil {
 		return domain.Project{}, err
+	}
+	if tx.remoteConfig != nil {
+		return domain.Project{}, domain.ErrConflict
 	}
 	var match domain.Project
 	err := tx.store.withConfigLock(func() error {

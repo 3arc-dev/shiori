@@ -2,14 +2,12 @@ import Foundation
 import XCTest
 import ShioriShared
 
-private actor RecoveryTransport: RPCTransport {
+private actor RecoveryTransport: TestRPCTransport {
     private var calls: [String] = []
     private var statusParams: JudgeJSON?
-    func send(requestBody: Data) async throws -> Data {
-        let request = try JSONDecoder().decode([String: JudgeJSON].self, from: requestBody)
-        guard case let .string(method) = request["method"] else { throw APIError.invalidResponse("Missing method") }
+    func call(method: String, params: Data) async throws -> Data {
         calls.append(method)
-        if method == "judgeStatus.get" { statusParams = request["params"] }
+        if method == "judgeStatus.get" { statusParams = try JSONDecoder().decode(JudgeJSON.self, from: params) }
         let result: JudgeJSON
         switch method {
         case "judgeStatus.get": result = .object(["enabled": .bool(true), "available": .bool(false)])
@@ -17,7 +15,7 @@ private actor RecoveryTransport: RPCTransport {
         case "threads.resolveApprovalOutcome": result = .object(["ok": .bool(true)])
         default: throw APIError.invalidResponse("Unexpected method")
         }
-        return try JSONEncoder().encode(JudgeJSON.object(["v": .number(1), "id": request["id"] ?? .number(0), "result": result]))
+        return try JSONEncoder().encode(result)
     }
     func close() {}
     func methods() -> [String] { calls }

@@ -64,9 +64,30 @@ type permissionRequest struct {
 }
 
 type permissionAnswer struct {
-	id, option string
-	result     chan error
-	ctx        context.Context
+	id, option, deviceID string
+	result               chan error
+	ctx                  context.Context
+}
+
+// The owning event loop accepts a remote decision only after matching the
+// pending request and checking the current grants. No lock crosses provider I/O.
+func (a permissionAnswer) authorize(store *state.Store, started state.Started) error {
+	if a.deviceID == "" {
+		return nil
+	}
+	return store.Read(func(tx *state.Tx) error {
+		thread, err := tx.Get(started.Thread.ID, nil)
+		if err != nil || !thread.Running() || len(thread.Turns) == 0 || thread.Turns[len(thread.Turns)-1].ID != started.Run.TurnID {
+			return domain.ErrConflict
+		}
+		if err := tx.ValidateRemoteAccess(thread, a.deviceID, domain.RemoteFull); err != nil {
+			return state.ErrRemoteForbidden
+		}
+		if a.ctx == nil || a.ctx.Err() != nil {
+			return domain.ErrConflict
+		}
+		return nil
+	})
 }
 
 // acpHost holds the state store and warning handler shared by UI and CLI ACP runs.
@@ -290,8 +311,8 @@ func ExecuteACPCLI(ctx context.Context, store *state.Store, started state.Starte
 	job := &uiRun{started: started, cancel: cancel, done: make(chan struct{}), permissions: make(chan permissionAnswer)}
 	defer close(job.done)
 	done := make(chan struct{})
-	cleanup, sockErr := StartPermissionSocket(ctx, store.Root(), started.Thread.ID, started.Run.TurnID, func(c context.Context, requestID, optionID string) error {
-		answer := permissionAnswer{id: requestID, option: optionID, result: make(chan error, 1), ctx: c}
+	cleanup, sockErr := StartPermissionSocket(ctx, store.Root(), started.Thread.ID, started.Run.TurnID, func(c context.Context, requestID, optionID, deviceID string) error {
+		answer := permissionAnswer{deviceID: deviceID, id: requestID, option: optionID, result: make(chan error, 1), ctx: c}
 		select {
 		case job.permissions <- answer:
 		case <-done:
@@ -299,12 +320,9 @@ func ExecuteACPCLI(ctx context.Context, store *state.Store, started state.Starte
 		case <-c.Done():
 			return c.Err()
 		}
-		select {
-		case err := <-answer.result:
-			return err
-		case <-done:
-			return domain.ErrConflict
-		}
+		// The unbuffered handoff guarantees a result, even if the turn
+		// finishes before this handler resumes.
+		return <-answer.result
 	})
 	closePermissionSocket := sync.OnceFunc(func() {
 		close(done)
@@ -500,7 +518,7 @@ func (t *acpTurn) request(method string, params any) (map[string]any, error) {
 		case answer := <-t.job.permissions:
 			err := t.answer(answer)
 			answer.result <- err
-			if err != nil && !errors.Is(err, domain.ErrConflict) {
+			if err != nil && !errors.Is(err, domain.ErrConflict) && !errors.Is(err, state.ErrRemoteForbidden) {
 				return nil, err
 			}
 		case line, ok := <-a.lines:
@@ -1449,6 +1467,11 @@ func (t *acpTurn) answer(answer permissionAnswer) error {
 			privateID, exists := pending.optionIDs[answer.option]
 			if !exists {
 				return domain.ErrConflict
+			}
+			if answer.deviceID != "" {
+				if err := answer.authorize(t.host.store, t.job.started); err != nil {
+					return err
+				}
 			}
 			send := func() error { return t.respond(pending.id, privateID) }
 			if pending.tracked {

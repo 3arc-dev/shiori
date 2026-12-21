@@ -138,8 +138,14 @@ func (e *approvalJudge) prepare(ctx context.Context, request GuardRequest, publi
 	if next == GuardManual {
 		return GuardManual, nil, ""
 	}
-	if next != decision || !reflect.DeepEqual(target, push) || e.store.VerifyJudgeSnapshot(snap) != nil {
+	if next != decision || !reflect.DeepEqual(target, push) {
 		return GuardManual, nil, "The approval settings changed."
+	}
+	if err := e.store.VerifyJudgeSnapshot(snap); err != nil {
+		if errors.Is(err, state.ErrJudgeStateChanged) {
+			return GuardManual, nil, "The approval settings changed."
+		}
+		return GuardManual, nil, prepareVerifyReason
 	}
 	job := &approvalJudgeJob{engine: e, request: request, snapshot: snap, route: decision, push: push, publicID: publicID, generation: generation}
 	if decision == GuardStatic {

@@ -135,15 +135,18 @@ func (u *UI) Close() {
 // Send starts a turn for a local UI client. The request's context never
 // controls a turn already committed to the store.
 func (u *UI) Send(id string, generation uint64) (string, error) {
-	return u.send(id, generation, false)
+	return u.send(id, generation, "")
 }
 
 // SendRemote applies the remote execution policy inside the start transaction.
-func (u *UI) SendRemote(id string, generation uint64) (string, error) {
-	return u.send(id, generation, true)
+func (u *UI) SendRemote(id string, generation uint64, deviceID string) (string, error) {
+	if deviceID == "" {
+		return "", state.ErrRemoteForbidden
+	}
+	return u.send(id, generation, deviceID)
 }
 
-func (u *UI) send(id string, generation uint64, remote bool) (string, error) {
+func (u *UI) send(id string, generation uint64, deviceID string) (string, error) {
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	if u.ctx.Err() != nil || u.active[id] != nil || generation == 0 {
@@ -159,8 +162,8 @@ func (u *UI) send(id string, generation uint64, remote bool) (string, error) {
 		if t.ReadOnly {
 			return domain.ErrReadOnly
 		}
-		if remote {
-			if err := tx.ValidateRemoteExecution(t); err != nil {
+		if deviceID != "" {
+			if err := tx.ValidateRemoteExecution(t, deviceID); err != nil {
 				return err
 			}
 		}
@@ -446,26 +449,25 @@ func (u *UI) Enqueue(id, prompt string, attachments []domain.Attachment) (domain
 }
 
 // EnqueueRemote accepts only the exact turn currently owned by this daemon.
-func (u *UI) EnqueueRemote(id, turnID, prompt string) (domain.QueuedMessage, error) {
+func (u *UI) EnqueueRemote(id, turnID, prompt, deviceID string) (domain.QueuedMessage, error) {
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	job := u.active[id]
-	if u.ctx.Err() != nil || job == nil || job.started.Run.TurnID != turnID {
-		return domain.QueuedMessage{}, domain.ErrConflict
-	}
+
 	var msg domain.QueuedMessage
 	err := u.store.Update(func(tx *state.Tx) error {
 		t, err := tx.Get(id, nil)
 		if err != nil {
 			return err
 		}
-		if !t.Running() || len(t.Turns) == 0 || t.Turns[len(t.Turns)-1].ID != turnID {
-			return domain.ErrConflict
-		}
-		if err := tx.ValidateRemoteExecution(t); err != nil {
+
+		if err := tx.ValidateRemoteExecution(t, deviceID); err != nil {
 			return err
 		}
-		msg, err = tx.EnqueueRemote(id, prompt, time.Now())
+		if u.ctx.Err() != nil || job == nil || job.started.Run.TurnID != turnID || !t.Running() || len(t.Turns) == 0 || t.Turns[len(t.Turns)-1].ID != turnID {
+			return domain.ErrConflict
+		}
+		msg, err = tx.EnqueueRemote(id, prompt, deviceID, time.Now())
 		return err
 	})
 	return msg, err
@@ -494,6 +496,33 @@ func (u *UI) SendQueued(id string) (string, error) {
 	return turnID, nil
 }
 
+func queuedSteerTarget(tx *state.Tx, t domain.Thread, messageID string) (domain.QueuedMessage, error) {
+	if t.ReadOnly {
+		return domain.QueuedMessage{}, domain.ErrReadOnly
+	}
+	for _, item := range t.QueuedMessages {
+		if messageID != "" && item.ID != messageID {
+			continue
+		}
+		if item.Remote {
+			if err := tx.ValidateQueuedRemote(t, item, "queue.steer"); err != nil {
+				return domain.QueuedMessage{}, err
+			}
+		}
+		if domain.ProviderDisabled(t.Provider) {
+			return domain.QueuedMessage{}, domain.ProviderDisabledError(t.Provider)
+		}
+		if domain.StringValue(t.ArchivedAt) != nil {
+			return domain.QueuedMessage{}, domain.ErrConflict
+		}
+		return item, nil
+	}
+	if messageID != "" {
+		return domain.QueuedMessage{}, domain.ErrNotFound
+	}
+	return domain.QueuedMessage{}, domain.ErrConflict
+}
+
 // SteerQueued applies a queued message immediately even while a turn is active.
 // For Codex, it sends an in-turn turn/steer request without cancelling the turn.
 // For other providers, it interrupts the active turn and immediately starts the
@@ -511,7 +540,7 @@ func (u *UI) SteerQueued(ctx context.Context, id, messageID string) (SteerResult
 	job := u.active[id]
 	if job == nil {
 		var thread domain.Thread
-		var runID, turnID string
+		var runID, turnID, target string
 		err := u.store.Read(func(tx *state.Tx) error {
 			var e error
 			thread, e = tx.Get(id, nil)
@@ -522,6 +551,11 @@ func (u *UI) SteerQueued(ctx context.Context, id, messageID string) (SteerResult
 				return domain.ErrReadOnly
 			}
 			if thread.Running() {
+				item, err := queuedSteerTarget(tx, thread, messageID)
+				if err != nil {
+					return err
+				}
+				target = item.ID
 				runID, turnID, e = tx.ActiveRunTarget(id)
 			}
 			return e
@@ -531,26 +565,8 @@ func (u *UI) SteerQueued(ctx context.Context, id, messageID string) (SteerResult
 			return SteerResult{}, err
 		}
 		if thread.Running() {
-			if domain.ProviderDisabled(thread.Provider) {
+			if thread.Provider != "codex" {
 				u.mu.Unlock()
-				return SteerResult{}, domain.ProviderDisabledError(thread.Provider)
-			}
-			if thread.Provider != "codex" || domain.StringValue(thread.ArchivedAt) != nil {
-				u.mu.Unlock()
-				return SteerResult{}, domain.ErrConflict
-			}
-			var target string
-			for _, m := range thread.QueuedMessages {
-				if messageID == "" || m.ID == messageID {
-					target = m.ID
-					break
-				}
-			}
-			if target == "" {
-				u.mu.Unlock()
-				if messageID != "" {
-					return SteerResult{}, domain.ErrNotFound
-				}
 				return SteerResult{}, domain.ErrConflict
 			}
 			if err := u.Lookup.checkQuota(thread.Provider, thread.Model, time.Now()); err != nil {
@@ -621,58 +637,17 @@ func (u *UI) SteerQueued(ctx context.Context, id, messageID string) (SteerResult
 		return SteerResult{Mode: "started", TurnID: turnID}, nil
 	}
 	var target domain.QueuedMessage
-	var found bool
-	var readErr error
-	readErr = u.store.Read(func(tx *state.Tx) error {
+	readErr := u.store.Read(func(tx *state.Tx) error {
 		t, err := tx.Get(id, nil)
 		if err != nil {
 			return err
 		}
-		if t.ReadOnly {
-			return domain.ErrReadOnly
-		}
-		if domain.ProviderDisabled(t.Provider) {
-			return domain.ProviderDisabledError(t.Provider)
-		}
-		if domain.StringValue(t.ArchivedAt) != nil {
-			return domain.ErrConflict
-		}
-		if len(t.QueuedMessages) == 0 {
-			if messageID != "" {
-				return domain.ErrNotFound
-			}
-			return domain.ErrConflict
-		}
-		if messageID == "" {
-			target = t.QueuedMessages[0]
-			if target.Remote {
-				if err := tx.ValidateRemoteExecution(t); err != nil {
-					return err
-				}
-			}
-			found = true
-			return nil
-		}
-		for _, item := range t.QueuedMessages {
-			if item.ID == messageID {
-				target = item
-				if target.Remote {
-					if err := tx.ValidateRemoteExecution(t); err != nil {
-						return err
-					}
-				}
-				found = true
-				return nil
-			}
-		}
-		return domain.ErrNotFound
+		target, err = queuedSteerTarget(tx, t, messageID)
+		return err
 	})
-	if readErr != nil || !found {
+	if readErr != nil {
 		u.mu.Unlock()
-		if readErr != nil {
-			return SteerResult{}, readErr
-		}
-		return SteerResult{}, domain.ErrNotFound
+		return SteerResult{}, readErr
 	}
 	if err := u.Lookup.checkQuota(job.started.Thread.Provider, job.started.Thread.Model, time.Now()); err != nil {
 		u.mu.Unlock()
@@ -963,30 +938,45 @@ func (u *UI) finishJob(job *uiRun, acp *acpSession, thread domain.Thread, err er
 	}
 }
 
-func (u *UI) ownedRun(id string) (*uiRun, error) {
+func (u *UI) ownedRun(id, deviceID string) (*uiRun, error) {
 	u.mu.Lock()
 	defer u.mu.Unlock()
-	return u.ownedRunLocked(id)
+	return u.ownedRunLocked(id, deviceID, "")
 }
 
-func (u *UI) ownedRunLocked(id string) (*uiRun, error) {
-	var turnID string
+func (u *UI) ownedRunLocked(id, deviceID, stopTurnID string) (*uiRun, error) {
+	job := u.active[id]
 	if err := u.store.Read(func(tx *state.Tx) error {
 		t, err := tx.Get(id, nil)
+		if err != nil {
+			return err
+		}
+		if deviceID != "" {
+			required := domain.RemoteFull
+			if stopTurnID != "" {
+				required = domain.RemoteExecute
+			}
+			if err := tx.ValidateRemoteAccess(t, deviceID, required); err != nil {
+				return err
+			}
+		}
 		if t.ReadOnly {
 			return domain.ErrReadOnly
 		}
-		if t.Running() {
-			turnID = t.Turns[len(t.Turns)-1].ID
+		if job == nil || !t.Running() || len(t.Turns) == 0 || job.started.Run.TurnID != t.Turns[len(t.Turns)-1].ID {
+			return domain.ErrConflict
 		}
-		return err
+		if stopTurnID != "" {
+			if job.started.Run.TurnID != stopTurnID {
+				return domain.ErrConflict
+			}
+			job.cancel()
+		}
+		return nil
 	}); err != nil {
 		return nil, err
 	}
-	if job := u.active[id]; job != nil && job.started.Run.TurnID == turnID {
-		return job, nil
-	}
-	return nil, domain.ErrConflict
+	return job, nil
 }
 
 // ActiveTurns returns a snapshot without holding the UI lock while reading the store.
@@ -1002,26 +992,30 @@ func (u *UI) ActiveTurns() map[string]string {
 
 // StopTurn stops only the matching turn owned by this UI. Selection and
 // cancellation share the same lock as starting and retiring UI runs.
-func (u *UI) StopTurn(id, turnID string) error {
+func (u *UI) StopTurn(id, turnID string) error { return u.stopTurn(id, turnID, "") }
+func (u *UI) StopRemoteTurn(id, turnID, deviceID string) error {
+	if deviceID == "" {
+		return state.ErrRemoteForbidden
+	}
+	return u.stopTurn(id, turnID, deviceID)
+}
+func (u *UI) stopTurn(id, turnID, deviceID string) error {
 	if !domain.ValidID(id) || !domain.ValidID(turnID) {
 		return domain.Invalid("Invalid session ID or turn ID")
 	}
 	u.mu.Lock()
 	defer u.mu.Unlock()
-	job, err := u.ownedRunLocked(id)
+	job, err := u.ownedRunLocked(id, deviceID, turnID)
 	if err != nil {
 		return err
 	}
-	if job.started.Run.TurnID != turnID {
-		return domain.ErrConflict
-	}
+	// Notification checks can acquire state.lock under their own mutex.
 	job.stopNotifications()
-	job.cancel()
 	return nil
 }
 
 func (u *UI) Stop(id string) error {
-	job, err := u.ownedRun(id)
+	job, err := u.ownedRun(id, "")
 	if err == nil {
 		job.stopNotifications()
 		job.cancel()
@@ -1036,9 +1030,12 @@ func (u *UI) Stop(id string) error {
 }
 
 func (u *UI) Answer(ctx context.Context, id, turnID, requestID, optionID string) error {
-	job, err := u.ownedRun(id)
+	return u.AnswerFrom(ctx, id, turnID, requestID, optionID, "")
+}
+func (u *UI) AnswerFrom(ctx context.Context, id, turnID, requestID, optionID, deviceID string) error {
+	job, err := u.ownedRun(id, deviceID)
 	if err == nil && usesApprovalHook(job.started.Thread.Provider) && job.started.Run.TurnID == turnID {
-		return AnswerPermissionSocket(ctx, u.store.Root(), id, turnID, requestID, optionID)
+		return answerPermissionSocket(ctx, u.store.Root(), id, turnID, requestID, optionID, deviceID)
 	}
 	if err != nil {
 		if !errors.Is(err, domain.ErrConflict) {
@@ -1051,6 +1048,9 @@ func (u *UI) Answer(ctx context.Context, id, turnID, requestID, optionID string)
 		if err := u.store.Read(func(tx *state.Tx) error {
 			var readErr error
 			thread, readErr = tx.Get(id, nil)
+			if readErr == nil && deviceID != "" {
+				return tx.ValidateRemoteAccess(thread, deviceID, domain.RemoteFull)
+			}
 			return readErr
 		}); err != nil {
 			return err
@@ -1061,7 +1061,7 @@ func (u *UI) Answer(ctx context.Context, id, turnID, requestID, optionID string)
 		if !domain.ValidProvider(thread.Provider) || thread.Status != "waiting_permission" || len(thread.Turns) == 0 || thread.Turns[len(thread.Turns)-1].ID != turnID {
 			return domain.ErrConflict
 		}
-		if err := AnswerPermissionSocket(ctx, u.store.Root(), id, turnID, requestID, optionID); err != nil {
+		if err := answerPermissionSocket(ctx, u.store.Root(), id, turnID, requestID, optionID, deviceID); err != nil {
 			var rpc *socketapi.Error
 			if errors.Is(err, os.ErrNotExist) || errors.Is(err, syscall.ECONNREFUSED) || errors.As(err, &rpc) && rpc.Code == "conflict" {
 				return domain.ErrConflict
@@ -1073,7 +1073,7 @@ func (u *UI) Answer(ctx context.Context, id, turnID, requestID, optionID string)
 	if (job.started.Thread.Provider != "agy" && job.started.Thread.Provider != "codex") || job.started.Run.TurnID != turnID {
 		return domain.ErrConflict
 	}
-	answer := permissionAnswer{id: requestID, option: optionID, result: make(chan error, 1), ctx: ctx}
+	answer := permissionAnswer{id: requestID, option: optionID, deviceID: deviceID, result: make(chan error, 1), ctx: ctx}
 	select {
 	case job.permissions <- answer:
 	case <-job.done:

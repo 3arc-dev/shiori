@@ -42,7 +42,7 @@ func readAttachment(path string) (domain.Attachment, error) {
 		return domain.Attachment{}, err
 	}
 	if !info.Mode().IsRegular() || info.Size() > 32<<20 {
-		return domain.Attachment{}, errors.New("Choose an image or text file up to 32 MiB")
+		return domain.Attachment{}, errors.New(tr("Choose an image or text file up to 32 MiB"))
 	}
 	data, err := io.ReadAll(io.LimitReader(f, 32<<20+1))
 	if err != nil {
@@ -57,10 +57,10 @@ func prepareAttachment(data []byte) (domain.Attachment, error) {
 		if len(data) > 0 && len(data) < 1<<20 && utf8.Valid(data) && !bytes.ContainsRune(data, 0) && strings.TrimSpace(string(data)) != "" {
 			return domain.Attachment{Text: string(data)}, nil
 		}
-		return domain.Attachment{}, errors.New("Select a JPEG, PNG, GIF or UTF-8 text file that fits in the 1 MiB request limit")
+		return domain.Attachment{}, errors.New(tr("Select a JPEG, PNG, GIF or UTF-8 text file that fits in the 1 MiB request limit"))
 	}
 	if len(data) > 32<<20 || cfg.Width <= 0 || cfg.Height <= 0 || cfg.Width > 64_000_000/cfg.Height {
-		return domain.Attachment{}, errors.New("Image exceeds 32 MiB or 64 megapixels")
+		return domain.Attachment{}, errors.New(tr("Image exceeds 32 MiB or 64 megapixels"))
 	}
 	size := min(max(cfg.Width, cfg.Height), 2048)
 	stream := gio.NewMemoryInputStreamFromBytes(glib.NewBytes(data))
@@ -80,7 +80,7 @@ func prepareAttachment(data []byte) (domain.Attachment, error) {
 			}
 		}
 		if size < 128 {
-			return domain.Attachment{}, errors.New("Could not compress the image to 160 KiB")
+			return domain.Attachment{}, errors.New(tr("Could not compress the image to 160 KiB"))
 		}
 		size = size * 3 / 4
 		pix = pix.ScaleSimple(max(1, pix.Width()*3/4), max(1, pix.Height()*3/4), gdkpixbuf.InterpBilinear)
@@ -90,28 +90,28 @@ func prepareAttachment(data []byte) (domain.Attachment, error) {
 func withAttachments(d domain.Draft, files []domain.Attachment) (domain.Draft, error) {
 	d.Attachments = append(slices.Clip(d.Attachments), files...)
 	if !domain.ValidAttachments(d.Attachments) {
-		return domain.Draft{}, errors.New("Use up to four images per prompt")
+		return domain.Draft{}, errors.New(tr("Use up to four images per prompt"))
 	}
 	// Reserve the same space as the Mac app for the envelope and settings.
 	data, err := json.Marshal(d)
 	if err != nil || len(data) >= socketapi.RequestLimit-8192 {
-		return domain.Draft{}, errors.New("The prompt and attachments exceed the local request budget. Shorten the text or attach fewer files")
+		return domain.Draft{}, errors.New(tr("The prompt and attachments exceed the local request budget. Shorten the text or attach fewer files"))
 	}
 	return d, nil
 }
 
 func (w *window) addAttachments(e *editor, files []domain.Attachment, err error) {
 	if err != nil {
-		w.notice(err.Error())
+		w.notice(errorText(err))
 		return
 	}
 	if e == nil || e != w.active || e.id != w.sel || !w.composePane.Visible() {
-		w.notice("Session changed. Attach the file again in the intended session.")
+		w.notice(tr("Session changed. Attach the file again in the intended session."))
 		return
 	}
 	d, err := withAttachments(e.value, files)
 	if err != nil {
-		w.notice(err.Error())
+		w.notice(errorText(err))
 		return
 	}
 	e.update(d)
@@ -123,7 +123,7 @@ func (w *window) addAttachments(e *editor, files []domain.Attachment, err error)
 func (w *window) attachFile() {
 	e := w.active
 	picker := gtk.NewFileDialog()
-	picker.SetTitle("Attach images or text files")
+	picker.SetTitle(tr("Attach images or text files"))
 	picker.OpenMultiple(w.ctx, w.win, func(r gio.AsyncResulter) {
 		items, err := picker.OpenMultipleFinish(r)
 		if err != nil || items == nil {
@@ -133,7 +133,7 @@ func (w *window) attachFile() {
 		for i := range items.NItems() {
 			file, ok := items.Item(i).CastType(gio.GTypeFile).(*gio.File)
 			if !ok {
-				w.notice("Choose local files to attach.")
+				w.notice(tr("Choose local files to attach."))
 				return
 			}
 			files = append(files, file)
@@ -158,7 +158,7 @@ func (w *window) acceptFiles() {
 
 func (w *window) attachFiles(e *editor, files []*gio.File) {
 	if len(files) == 0 || len(files) > 4 {
-		w.notice("Choose up to four files at a time.")
+		w.notice(tr("Choose up to four files at a time."))
 		return
 	}
 	var paths []string
@@ -166,7 +166,7 @@ func (w *window) attachFiles(e *editor, files []*gio.File) {
 		if path := f.Path(); path != "" {
 			paths = append(paths, path)
 		} else {
-			w.notice("Choose local files to attach.")
+			w.notice(tr("Choose local files to attach."))
 			return
 		}
 	}
@@ -175,7 +175,7 @@ func (w *window) attachFiles(e *editor, files []*gio.File) {
 		for _, path := range paths {
 			a, err := readAttachment(path)
 			if err != nil {
-				glib.IdleAdd(func() { w.notice(err.Error()) })
+				glib.IdleAdd(func() { w.notice(errorText(err)) })
 				return
 			}
 			additions = append(additions, a)
@@ -195,7 +195,7 @@ func (w *window) paste() {
 		clip.ReadTextureAsync(w.ctx, func(r gio.AsyncResulter) {
 			tex, err := clip.ReadTextureFinish(r)
 			if err != nil {
-				w.notice(err.Error())
+				w.notice(errorText(err))
 				return
 			}
 			buf := gdk.BaseTexture(tex).SaveToPNGBytes().Data()
@@ -209,7 +209,7 @@ func (w *window) paste() {
 	clip.ReadTextAsync(w.ctx, func(r gio.AsyncResulter) {
 		text, err := clip.ReadTextFinish(r)
 		if err != nil {
-			w.notice(err.Error())
+			w.notice(errorText(err))
 			return
 		}
 		if w.active != e || w.sel != e.id || text == "" {
@@ -232,7 +232,7 @@ func (w *window) showAttachments(e *editor) {
 	w.attached = e.value.Attachments
 	w.attachScroll.SetVisible(len(w.attached) > 0)
 	for i, a := range w.attached {
-		remove := icon("window-close", "Remove attachment", func() {
+		remove := icon("window-close", tr("Remove attachment"), func() {
 			if e != w.active || i >= len(e.value.Attachments) {
 				return
 			}
@@ -250,20 +250,20 @@ func (w *window) showAttachments(e *editor) {
 
 func (w *window) attachmentButton(a domain.Attachment) *gtk.Button {
 	if a.Text != "" {
-		name := fmt.Sprintf("Text  ·  %d characters", utf8.RuneCountInString(a.Text))
+		name := fmt.Sprintf(tr("Text  ·  %d characters"), utf8.RuneCountInString(a.Text))
 		if lines := strings.Count(a.Text, "\n") + 1; lines > 1 {
-			name = fmt.Sprintf("Text  ·  %d lines", lines)
+			name = fmt.Sprintf(tr("Text  ·  %d lines"), lines)
 		}
 		return button(name, func() {
-			win, b := dialog(w.win, "Text attachment", 680, 500)
+			win, b := dialog(w.win, tr("Text attachment"), 680, 500)
 			b.Append(scroller(paragraph(a.Text, "monospace")))
-			b.Append(row(4, space(), button("Copy", func() { copyText(a.Text) }), button("Close", win.Close)))
+			b.Append(row(4, space(), button(tr("Copy"), func() { copyText(a.Text) }), button(tr("Close"), win.Close)))
 			win.Present()
 		}, "flat")
 	}
 	tex, err := gdk.NewTextureFromBytes(glib.NewBytes(a.Image))
 	if err != nil {
-		b := button("Image unavailable", func() {})
+		b := button(tr("Image unavailable"), func() {})
 		b.SetSensitive(false)
 		return b
 	}
@@ -272,15 +272,15 @@ func (w *window) attachmentButton(a domain.Attachment) *gtk.Button {
 	thumb.SetContentFit(gtk.ContentFitContain)
 	thumb.SetHExpand(false)
 	btn := button("", func() {
-		win, b := dialog(w.win, "Image attachment", 780, 560)
+		win, b := dialog(w.win, tr("Image attachment"), 780, 560)
 		pic := gtk.NewPictureForPaintable(tex)
 		pic.SetContentFit(gtk.ContentFitContain)
 		pic.SetVExpand(true)
 		b.Append(pic)
-		b.Append(button("Copy image", func() { gdk.DisplayGetDefault().Clipboard().SetTexture(tex) }))
+		b.Append(button(tr("Copy image"), func() { gdk.DisplayGetDefault().Clipboard().SetTexture(tex) }))
 		win.Present()
 	}, "flat")
 	btn.SetChild(thumb)
-	btn.SetTooltipText("Preview image")
+	btn.SetTooltipText(tr("Preview image"))
 	return btn
 }

@@ -274,6 +274,13 @@ func (tx *Tx) SetPermissionMode(id, mode string) error {
 	if !domain.ValidModeForProvider(local.Metadata.Provider, mode) {
 		return domain.Invalid("Invalid permission mode")
 	}
+	if h.handoff != nil && h.generation == 0 && local.Draft != nil && local.PermissionMode != mode {
+		// Invalidate a remote send confirmed against the previous policy.
+		local.Generation++
+		if local.Generation == 0 {
+			return domain.ErrConflict
+		}
+	}
 	local.PermissionMode = mode
 	return writeJSON(tx.localFile(id), local, false)
 }

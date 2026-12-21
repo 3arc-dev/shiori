@@ -12,6 +12,7 @@ import (
 
 	"github.com/3arc-dev/shiori/internal/socketapi"
 	"github.com/3arc-dev/shiori/internal/state"
+	"github.com/3arc-dev/shiori/internal/wire"
 )
 
 func TestRemoteDisabledAndInvalidBind(t *testing.T) {
@@ -118,7 +119,7 @@ func TestRemoteCLIUsesUISocket(t *testing.T) {
 	methods := socketapi.Methods{"remote.pair": handle(func(_ context.Context, _ struct{}) (any, error) {
 		return map[string]string{"uri": "shiori-pair://v1?code=dummy"}, nil
 	})}
-	go func() { done <- socketapi.ServeNamed(ctx, listener, methods) }()
+	go func() { done <- socketapi.ServeNamed(ctx, listener, methods, wire.UI|wire.Daemon) }()
 	defer func() { cancel(); <-done }()
 	var out bytes.Buffer
 	if err := Run(ctx, []string{"remote", "pair"}, nil, &out, io.Discard); err != nil {
@@ -126,5 +127,36 @@ func TestRemoteCLIUsesUISocket(t *testing.T) {
 	}
 	if strings.TrimSpace(out.String()) != "shiori-pair://v1?code=dummy" {
 		t.Fatal(out.String())
+	}
+}
+
+func TestManageDevicesWhileGatewayOffline(t *testing.T) {
+	store, err := state.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SaveRemoteDevices([]state.RemoteDevice{{ID: "phone", Scope: wire.Full, TokenHash: "fixture"}}); err != nil {
+		t.Fatal(err)
+	}
+	methods := socketapi.Methods{}
+	stop := setupRemote(t.Context(), store, "test", methods, nil, func(err error) { t.Error(err) })
+	defer stop()
+	for _, step := range []struct {
+		method, params string
+		count          int
+	}{
+		{"remote.scope", `{"id":"phone","scope":"read-only"}`, 1}, {"remote.revoke", `{"id":"phone"}`, 0},
+	} {
+		if _, e := methods[step.method](t.Context(), []byte(step.params)); e != nil {
+			t.Fatal(e)
+		}
+		list, e := methods["remote.devices"](t.Context(), nil)
+		if e != nil {
+			t.Fatal(e)
+		}
+		devices := list.([]state.RemoteDevice)
+		if len(devices) != step.count || len(devices) > 0 && (devices[0].Scope != wire.ReadOnly || devices[0].TokenHash != "") {
+			t.Fatal("wrong device list")
+		}
 	}
 }

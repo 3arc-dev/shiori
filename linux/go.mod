@@ -10,9 +10,12 @@ require (
 )
 
 require (
+	connectrpc.com/connect/v2 v2.2.0 // indirect
 	github.com/KarpelesLab/weak v0.1.1 // indirect
+	github.com/coder/websocket v1.8.15 // indirect
 	go4.org/unsafe/assume-no-moving-gc v0.0.0-20231121144256-b99613f794b6 // indirect
 	golang.org/x/sync v0.25.0 // indirect
+	google.golang.org/protobuf v1.36.11 // indirect
 )
 
 replace github.com/3arc-dev/shiori => ..

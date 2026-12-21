@@ -8,49 +8,67 @@ import (
 	"crypto/subtle"
 	"encoding/base64"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
-	"os"
-	"path/filepath"
+	"strings"
 	"sync"
 	"time"
+	"unicode"
+	"unicode/utf8"
+
+	"github.com/3arc-dev/shiori/internal/domain"
+	"github.com/3arc-dev/shiori/internal/state"
+	"github.com/3arc-dev/shiori/internal/wire"
 )
 
-var ErrPairing = errors.New("pairing code is invalid or expired")
+var (
+	ErrPairing    = errors.New("pairing code is invalid or expired")
+	errDeviceName = errors.New("Use a device name of at most 128 bytes without leading or trailing whitespace or control characters")
+	errDenied     = errors.New("the receiving machine declined pairing")
+	errRate       = errors.New("retry later or request a new code")
+)
 
-type Device struct {
-	ID         string     `json:"id"`
-	Name       string     `json:"name"`
-	TokenHash  string     `json:"tokenHash"`
-	CreatedAt  time.Time  `json:"createdAt"`
-	LastSeenAt *time.Time `json:"lastSeenAt,omitempty"`
+type Device = state.RemoteDevice
+type Audit = state.RemoteAudit
+type auditRecord = state.RemoteAuditRecord
+
+type Pending struct {
+	ID        string    `json:"id"`
+	Name      string    `json:"name"`
+	ExpiresAt time.Time `json:"expiresAt"`
+}
+type request struct {
+	Pending
+	ctx  context.Context
+	done chan decision
+}
+type decision struct {
+	device Device
+	token  string
+	err    error
 }
 
-// Devices serializes exchange, persistence, authentication and revocation.
 type Devices struct {
-	mu      sync.Mutex
-	path    string
-	devices []Device
-	code    [32]byte
-	expires time.Time
-	waiters map[string]map[*waiter]struct{}
+	mu       sync.Mutex
+	store    *state.Store
+	code     [32]byte
+	expires  time.Time
+	failures int
+	next     time.Time
+	pending  *request
+	waiters  map[string]map[*waiter]struct{}
+	Warn     func(error)
 }
 
-type waiter struct{ cancel context.CancelFunc }
+type waiter struct {
+	cancel   context.CancelFunc
+	transfer bool
+}
 
-func OpenDevices(path string) (*Devices, error) {
-	d := &Devices{path: path, waiters: make(map[string]map[*waiter]struct{})}
-	b, err := os.ReadFile(path)
-	if errors.Is(err, os.ErrNotExist) {
-		return d, nil
-	}
-	if err != nil {
+func OpenDevices(store *state.Store) (*Devices, error) {
+	if _, err := store.OpenRemoteDevices(); err != nil {
 		return nil, err
 	}
-	if err = json.Unmarshal(b, &d.devices); err != nil {
-		return nil, err
-	}
-	return d, nil
+	return &Devices{store: store, waiters: make(map[string]map[*waiter]struct{})}, nil
 }
 
 func randomToken() (string, error) {
@@ -61,6 +79,13 @@ func randomToken() (string, error) {
 	return base64.RawURLEncoding.EncodeToString(b[:]), nil
 }
 
+func (d *Devices) audit(id, method, result string, scope wire.Scope) {
+	err := d.store.RemoteAudit().Append(auditRecord{At: time.Now().UTC(), DeviceID: id, Method: method, ResultCode: result, Scope: scope})
+	if err != nil && d.Warn != nil {
+		d.Warn(err)
+	}
+}
+
 func (d *Devices) PairCode(now time.Time) (string, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -68,100 +93,223 @@ func (d *Devices) PairCode(now time.Time) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	if d.pending != nil {
+		d.finish(decision{err: ErrPairing})
+	}
 	d.code = sha256.Sum256([]byte(code))
-	d.expires = now.Add(3 * time.Minute)
+	d.expires = now.Add(5 * time.Minute).UTC()
+	d.failures = 0
+	d.next = time.Time{}
 	return code, nil
 }
 
-func (d *Devices) Exchange(code, name string, now time.Time) (Device, string, error) {
+// Never hold a device or state lock while waiting for an operator.
+func (d *Devices) Request(ctx context.Context, code, name string, now time.Time) (Device, string, error) {
+	req, err := d.begin(ctx, code, name, now)
+	if err != nil {
+		return Device{}, "", err
+	}
+	timer := time.NewTimer(time.Until(req.ExpiresAt))
+	defer timer.Stop()
+	select {
+	case result := <-req.done:
+		return result.device, result.token, result.err
+	case <-ctx.Done():
+		err = ctx.Err()
+	case <-timer.C:
+		err = ErrPairing
+	}
+	// A decision already committing under the lock wins over the timer.
+	// Every exit consumes exactly one definitive result from finish.
+	d.mu.Lock()
+	if d.pending == req {
+		d.finish(decision{err: err})
+	}
+	d.mu.Unlock()
+	result := <-req.done
+	return result.device, result.token, result.err
+}
+
+func ValidDeviceName(name string) bool {
+	return name != "" && len(name) <= 128 && utf8.ValidString(name) && strings.TrimSpace(name) == name &&
+		strings.IndexFunc(name, func(r rune) bool { return !unicode.IsGraphic(r) && r != 0x200c && r != 0x200d }) < 0
+}
+
+func (d *Devices) begin(ctx context.Context, code, name string, now time.Time) (*request, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	hash := sha256.Sum256([]byte(code))
-	if d.expires.IsZero() || !now.Before(d.expires) || subtle.ConstantTimeCompare(hash[:], d.code[:]) != 1 {
-		return Device{}, "", ErrPairing
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
 	}
-	// Consume even when writing fails; never issue two tokens for one code.
+	if now.Before(d.next) || d.failures >= 10 {
+		return nil, errRate
+	}
+	hash := sha256.Sum256([]byte(code))
+	if !now.Before(d.expires) || subtle.ConstantTimeCompare(hash[:], d.code[:]) != 1 {
+		d.failures++
+		d.next = now.Add(time.Second << min(d.failures-1, 5))
+		d.audit("", "devices.pair", "unauthorized", "")
+		return nil, ErrPairing
+	}
+	if !ValidDeviceName(name) {
+		d.audit("", "devices.pair", "invalid_name", "")
+		return nil, errDeviceName
+	}
+	expires := d.expires
 	d.expires = time.Time{}
 	d.code = [32]byte{}
-	token, err := randomToken()
-	if err != nil {
-		return Device{}, "", err
-	}
 	id, err := randomToken()
 	if err != nil {
-		return Device{}, "", err
+		return nil, err
 	}
-	tokenHash := sha256.Sum256([]byte(token))
-	device := Device{ID: id, Name: name, TokenHash: hex.EncodeToString(tokenHash[:]), CreatedAt: now.UTC()}
-	next := append(append([]Device(nil), d.devices...), device)
-	if err := d.save(next); err != nil {
-		return Device{}, "", err
+	d.pending = &request{Pending: Pending{ID: id, Name: name, ExpiresAt: expires}, ctx: ctx, done: make(chan decision, 1)}
+	d.audit(id, "devices.pair", "pending", "")
+	return d.pending, nil
+}
+
+func (d *Devices) Pending() []Pending {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.pending == nil || d.pending.ctx.Err() != nil || !time.Now().Before(d.pending.ExpiresAt) {
+		return []Pending{}
 	}
-	d.devices = next
-	return device, token, nil
+	return []Pending{d.pending.Pending}
+}
+
+func (d *Devices) finish(result decision) {
+	status := "approved"
+	if result.err != nil {
+		status = "rejected"
+	}
+	d.audit(d.pending.ID, "remote.decide", status, result.device.Scope)
+	d.pending.done <- result
+	d.pending = nil
+}
+
+func (d *Devices) Decide(id string, approve bool, scope wire.Scope) error {
+	if approve && !scope.Covers(wire.ReadOnly) || !approve && scope != "" {
+		return domain.Invalid("Select an explicit device scope when approving")
+	}
+	return d.store.WithDeviceLock(func() error {
+		d.mu.Lock()
+		defer d.mu.Unlock()
+		p := d.pending
+		if p == nil || p.ID != id {
+			return domain.NotFound("No pending pairing with that ID")
+		}
+		if p.ctx.Err() != nil || !time.Now().Before(p.ExpiresAt) {
+			d.finish(decision{err: ErrPairing})
+			return domain.ErrConflict
+		}
+		if !approve {
+			d.finish(decision{err: errDenied})
+			return nil
+		}
+		token, err := randomToken()
+		if err != nil {
+			return err
+		}
+		hash := sha256.Sum256([]byte(token))
+		device := Device{ID: id, Name: p.Name, CreatedAt: time.Now().UTC(), Scope: scope, TokenHash: hex.EncodeToString(hash[:])}
+		devices, err := d.store.ReadRemoteDevices()
+		if err == nil {
+			err = d.store.SaveRemoteDevices(append(devices, device))
+		}
+		if err != nil {
+			d.finish(decision{err: err})
+			return err
+		}
+		device.TokenHash = ""
+		d.finish(decision{device: device, token: token})
+		return nil
+	})
 }
 
 func (d *Devices) Authenticate(token string) (Device, bool) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	return d.authenticate(token)
+	device, ok, _ := d.authenticate(token, time.Time{})
+	return device, ok
 }
 
-func (d *Devices) authenticate(token string) (Device, bool) {
-	hash := sha256.Sum256([]byte(token))
-	for _, device := range d.devices {
-		stored, err := hex.DecodeString(device.TokenHash)
-		if err == nil && subtle.ConstantTimeCompare(hash[:], stored) == 1 {
-			device.TokenHash = ""
-			return device, true
+// IssuedHere checks the freshly approved grant against this installation's
+// registry, without modifying or claiming the device's last-seen timestamp.
+func IssuedHere(store *state.Store, t Target) (bool, error) {
+	devices, err := store.ReadRemoteDevices()
+	if err != nil {
+		return false, err
+	}
+	for _, device := range devices {
+		if device.ID == t.DeviceID {
+			hash := sha256.Sum256([]byte(t.Token))
+			stored, err := hex.DecodeString(device.TokenHash)
+			if err != nil || subtle.ConstantTimeCompare(hash[:], stored) != 1 {
+				return false, errors.New("The new device ID matches a local registration but the token does not")
+			}
+			return true, nil
 		}
 	}
-	return Device{}, false
+	return false, nil
 }
 
-// AuthenticateAndTouch records the latest authenticated connection.
+func (d *Devices) authenticate(token string, now time.Time) (Device, bool, error) {
+	if !validToken(token) {
+		return Device{}, false, nil
+	}
+	devices, err := d.store.ReadRemoteDevices()
+	if err != nil {
+		return Device{}, false, err
+	}
+	hash := sha256.Sum256([]byte(token))
+	for i, device := range devices {
+		stored, err := hex.DecodeString(device.TokenHash)
+		if err != nil || subtle.ConstantTimeCompare(hash[:], stored) != 1 {
+			continue
+		}
+		if !now.IsZero() {
+			seen := now.UTC()
+			devices[i].LastSeenAt = &seen
+			if err := d.store.SaveRemoteDevices(devices); err != nil {
+				return Device{}, false, err
+			}
+		}
+		device.TokenHash = ""
+		return device, true, nil
+	}
+	return Device{}, false, nil
+}
+
 func (d *Devices) AuthenticateAndTouch(token string, now time.Time) (bool, error) {
 	_, ok, err := d.AuthenticateDeviceAndTouch(token, now)
 	return ok, err
 }
-
 func (d *Devices) AuthenticateDeviceAndTouch(token string, now time.Time) (Device, bool, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	device, ok := d.authenticate(token)
-	if !ok {
-		return Device{}, false, nil
-	}
-	next := append([]Device(nil), d.devices...)
-	for i := range next {
-		if next[i].ID == device.ID {
-			seen := now.UTC()
-			next[i].LastSeenAt = &seen
-			break
-		}
-	}
-	if err := d.save(next); err != nil {
-		return Device{}, false, err
-	}
-	d.devices = next
-	return device, true, nil
+	return d.authenticate(token, now)
 }
 
-// WaitContext atomically authenticates and registers a cancellable long poll.
 func (d *Devices) WaitContext(parent context.Context, token string) (context.Context, context.CancelFunc, bool) {
+	return d.waitContext(parent, token, false)
+}
+
+// A peer may watch while pulling, but cannot reserve a second slot of either kind.
+func (d *Devices) waitContext(parent context.Context, token string, transfer bool) (context.Context, context.CancelFunc, bool) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	device, ok := d.authenticate(token)
+	device, ok, _ := d.authenticate(token, time.Time{})
 	if !ok {
 		return nil, nil, false
 	}
-	if len(d.waiters[device.ID]) != 0 {
-		return nil, nil, false
+	for w := range d.waiters[device.ID] {
+		if w.transfer == transfer {
+			return nil, nil, false
+		}
 	}
 	ctx, cancel := context.WithCancel(parent)
-	w := &waiter{cancel: cancel}
+	w := &waiter{cancel: cancel, transfer: transfer}
 	if d.waiters[device.ID] == nil {
-		d.waiters[device.ID] = make(map[*waiter]struct{})
+		d.waiters[device.ID] = map[*waiter]struct{}{}
 	}
 	d.waiters[device.ID][w] = struct{}{}
 	return ctx, func() {
@@ -172,63 +320,50 @@ func (d *Devices) WaitContext(parent context.Context, token string) (context.Con
 	}, true
 }
 
-func (d *Devices) List() []Device {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	result := append([]Device{}, d.devices...)
-	for i := range result {
-		result[i].TokenHash = ""
+func (d *Devices) List() ([]Device, error) {
+	devices, err := d.store.ReadRemoteDevices()
+	for i := range devices {
+		devices[i].TokenHash = ""
 	}
-	return result
+	return devices, err
 }
 
-func (d *Devices) Revoke(id string) error {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	next := make([]Device, 0, len(d.devices))
-	for _, device := range d.devices {
-		if device.ID != id {
-			next = append(next, device)
+func (d *Devices) Revoke(id string) error { return d.change(id, "", "remote.revoke") }
+func (d *Devices) SetScope(id string, scope wire.Scope) error {
+	if !scope.Covers(wire.ReadOnly) {
+		return domain.Invalid("Unknown device scope")
+	}
+	return d.change(id, scope, "remote.scope")
+}
+func (d *Devices) change(id string, scope wire.Scope, method string) error {
+	return d.store.WithDeviceLock(func() error {
+		d.mu.Lock()
+		defer d.mu.Unlock()
+		devices, err := d.store.ReadRemoteDevices()
+		if err != nil {
+			return err
 		}
-	}
-	if len(next) == len(d.devices) {
-		return os.ErrNotExist
-	}
-	if err := d.save(next); err != nil {
-		return err
-	}
-	d.devices = next
-	for w := range d.waiters[id] {
-		w.cancel()
-	}
-	delete(d.waiters, id)
-	return nil
-}
-
-func (d *Devices) save(devices []Device) error {
-	data, err := json.Marshal(devices)
-	if err != nil {
-		return err
-	}
-	if err = os.MkdirAll(filepath.Dir(d.path), 0700); err != nil {
-		return err
-	}
-	f, err := os.CreateTemp(filepath.Dir(d.path), ".devices-*")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(f.Name())
-	if err = f.Chmod(0600); err == nil {
-		_, err = f.Write(data)
-	}
-	if err == nil {
-		err = f.Sync()
-	}
-	if closeErr := f.Close(); err == nil {
-		err = closeErr
-	}
-	if err != nil {
-		return err
-	}
-	return os.Rename(f.Name(), d.path)
+		for i, device := range devices {
+			if id != device.ID {
+				continue
+			}
+			if scope == "" {
+				devices = append(devices[:i], devices[i+1:]...)
+			} else {
+				devices[i].Scope = scope
+			}
+			if err := d.store.SaveRemoteDevices(devices); err != nil {
+				return err
+			}
+			if !scope.Covers(device.Scope) {
+				for w := range d.waiters[id] {
+					w.cancel()
+				}
+				delete(d.waiters, id)
+			}
+			d.audit(id, method, "ok", scope)
+			return nil
+		}
+		return domain.NotFound("Device not found")
+	})
 }

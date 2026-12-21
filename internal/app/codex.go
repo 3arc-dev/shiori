@@ -85,8 +85,8 @@ func executeCodexAppServer(ctx context.Context, store *state.Store, started stat
 	defer autoTicker.Stop()
 	t.autoTick = autoTicker.C
 	done := make(chan struct{})
-	cleanup, err := StartPermissionSocket(ctx, store.Root(), started.Thread.ID, started.Run.TurnID, func(c context.Context, requestID, optionID string) error {
-		a := permissionAnswer{id: requestID, option: optionID, result: make(chan error, 1), ctx: c}
+	cleanup, err := StartPermissionSocket(ctx, store.Root(), started.Thread.ID, started.Run.TurnID, func(c context.Context, requestID, optionID, deviceID string) error {
+		a := permissionAnswer{deviceID: deviceID, id: requestID, option: optionID, result: make(chan error, 1), ctx: c}
 		select {
 		case t.answers <- a:
 		case <-done:
@@ -94,12 +94,7 @@ func executeCodexAppServer(ctx context.Context, store *state.Store, started stat
 		case <-c.Done():
 			return c.Err()
 		}
-		select {
-		case err := <-a.result:
-			return err
-		case <-done:
-			return domain.ErrConflict
-		}
+		return <-a.result
 	})
 	steerPath, pathErr := steerSocketPath(store.Root(), started.Thread.ID)
 	var steerCleanup func()
@@ -134,14 +129,7 @@ func executeCodexAppServer(ctx context.Context, store *state.Store, started stat
 			case <-c.Done():
 				return nil, &socketapi.Error{Code: "conflict", Message: c.Err().Error()}
 			}
-			select {
-			case e = <-req.result:
-			case <-done:
-				e = domain.ErrConflict
-			case <-c.Done():
-				e = c.Err()
-			}
-			if e != nil {
+			if e := <-req.result; e != nil {
 				return nil, steerSocketRPCError(e)
 			}
 			return struct{}{}, nil
@@ -377,7 +365,7 @@ func (t *codexTurn) nextWithSteer(deadline <-chan time.Time, acceptSteer bool) (
 			a.result <- err
 			if err == nil {
 				t.steerBlocked = false
-			} else if !errors.Is(err, domain.ErrConflict) {
+			} else if !errors.Is(err, domain.ErrConflict) && !errors.Is(err, state.ErrRemoteForbidden) {
 				return acpMessage{}, err
 			}
 		case a := <-gui:
@@ -385,7 +373,7 @@ func (t *codexTurn) nextWithSteer(deadline <-chan time.Time, acceptSteer bool) (
 			a.result <- err
 			if err == nil {
 				t.steerBlocked = false
-			} else if !errors.Is(err, domain.ErrConflict) {
+			} else if !errors.Is(err, domain.ErrConflict) && !errors.Is(err, state.ErrRemoteForbidden) {
 				return acpMessage{}, err
 			}
 		case req := <-remoteSteers:
@@ -1134,6 +1122,9 @@ func (t *codexTurn) answer(answer permissionAnswer) error {
 	if !ok || t.judging[answer.id] != 0 || !found || t.ctx.Err() != nil || answer.ctx != nil && answer.ctx.Err() != nil {
 		return domain.ErrConflict
 	}
+	if err := answer.authorize(t.store, t.started); err != nil {
+		return err
+	}
 	if decision == "accept" {
 		if pending.tracked {
 			ctx, cancel := context.WithCancel(t.ctx)
@@ -1289,22 +1280,6 @@ func (t *codexTurn) steer(req steerRequest) (error, bool) {
 	if t.ctx.Err() != nil || (req.ctx != nil && req.ctx.Err() != nil) || t.turnStatus != "" || t.threadID == "" || t.activeTurnID == "" {
 		return domain.ErrConflict, false
 	}
-	if req.messageID != "" {
-		err := t.store.Read(func(tx *state.Tx) error {
-			msg, err := tx.QueuedMessage(t.started.Thread.ID, req.messageID)
-			if err != nil || !msg.Remote {
-				return err
-			}
-			thread, err := tx.Get(t.started.Thread.ID, nil)
-			if err != nil {
-				return err
-			}
-			return tx.ValidateRemoteExecution(thread)
-		})
-		if err != nil {
-			return err, false
-		}
-	}
 	imagePaths, err := t.writeSteerImages(req.attachments)
 	if err != nil {
 		return err, false
@@ -1327,6 +1302,26 @@ func (t *codexTurn) steer(req steerRequest) (error, bool) {
 		"threadId":       t.threadID,
 		"expectedTurnId": t.activeTurnID,
 		"input":          input,
+	}
+	// Commit the queued instruction for dispatch after preparing its input.
+	if req.messageID != "" {
+		err := t.store.Read(func(tx *state.Tx) error {
+			if t.ctx.Err() != nil || req.ctx != nil && req.ctx.Err() != nil {
+				return domain.ErrConflict
+			}
+			msg, err := tx.QueuedMessage(t.started.Thread.ID, req.messageID)
+			if err != nil || !msg.Remote {
+				return err
+			}
+			thread, err := tx.Get(t.started.Thread.ID, nil)
+			if err != nil {
+				return err
+			}
+			return tx.ValidateQueuedRemote(thread, msg, "queue.steer")
+		})
+		if err != nil {
+			return err, false
+		}
 	}
 	if _, err := t.request("turn/steer", params); err != nil {
 		if t.turnStatus != "" {

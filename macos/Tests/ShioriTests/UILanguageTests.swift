@@ -1,5 +1,6 @@
 import Foundation
-import ShioriShared
+@testable import ShioriShared
+import ShioriWire
 import XCTest
 
 final class UILanguageTests: XCTestCase {
@@ -51,8 +52,12 @@ final class UILanguageTests: XCTestCase {
           "justification":"Verify the change.","steps":["xctest","redirect","tail:19","exitStatus"],
           "script":"check.sh","scriptNote":"Local checks","scriptSteps":["run:swift","partial"]}}
         """#
-        let event = try JSONDecoder().decode(AgentEventItem.self, from: Data(json.utf8))
-        let turn = TurnItem(id: "t", prompt: "", sentAt: "", events: [event], status: "running")
+        let response = try Shiori_Session_V1_GetThreadResponse(
+            jsonUTF8Data: Data(#"{"turns":[{"id":"t","prompt":"","sentAt":"","events":[\#(json)],"status":"running"}]}"#.utf8)
+        )
+        let data = try WireModel.result(method: "threads.get", response: response)
+        struct Detail: Decodable { var turns: [TurnItem] }
+        let turn = try XCTUnwrap(JSONDecoder().decode(Detail.self, from: data).turns.first)
         let thread = ThreadItem(id: "a", title: "", provider: .agy, cwd: "/repo", createdAt: "", updatedAt: "",
                                 status: .waitingPermission, turns: [turn])
         let request = try XCTUnwrap(extractPendingPermissionRequests(from: thread).first)

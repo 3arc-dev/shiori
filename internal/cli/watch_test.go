@@ -12,6 +12,7 @@ import (
 
 	"github.com/3arc-dev/shiori/internal/socketapi"
 	"github.com/3arc-dev/shiori/internal/state"
+	"github.com/3arc-dev/shiori/internal/wire"
 )
 
 func watchServer(t *testing.T, override socketapi.Handler) {
@@ -41,7 +42,7 @@ func watchServer(t *testing.T, override socketapi.Handler) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
-	go func() { done <- socketapi.ServeNamed(ctx, listener, methods) }()
+	go func() { done <- socketapi.ServeNamed(ctx, listener, methods, wire.ReadSocket) }()
 	t.Cleanup(func() {
 		cancel()
 		if err := <-done; err != nil {

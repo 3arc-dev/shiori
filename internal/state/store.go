@@ -43,10 +43,12 @@ type subagentMemo struct {
 }
 
 type Tx struct {
+	remoteConfig *os.File
 	subagentMemo *subagentMemo
 	store        *Store
 	history      map[string]historyThread
 	applied      map[string]uint64
+	replayed     map[string][]batchStamp
 	seq          uint64
 	damaged      error
 	writable     bool
@@ -289,15 +291,23 @@ func (s *Store) lockedConfig(mode int, operation func() error) error {
 }
 
 func (s *Store) lockedFile(name string, mode int, operation func() error) error {
-	dir := filepath.Join(s.root, "local", "locks")
-	if err := os.MkdirAll(dir, 0700); err != nil {
-		return err
-	}
-	file, err := openNoFollow(filepath.Join(dir, name), syscall.O_CREAT|syscall.O_RDWR|syscall.O_NONBLOCK)
+	file, err := s.lockFile(name, mode)
 	if err != nil {
 		return err
 	}
 	defer file.Close()
+	return operation()
+}
+
+func (s *Store) lockFile(name string, mode int) (*os.File, error) {
+	dir := filepath.Join(s.root, "local", "locks")
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		return nil, err
+	}
+	file, err := openNoFollow(filepath.Join(dir, name), syscall.O_CREAT|syscall.O_RDWR|syscall.O_NONBLOCK)
+	if err != nil {
+		return nil, err
+	}
 	for {
 		err = syscall.Flock(int(file.Fd()), mode)
 		if err != syscall.EINTR {
@@ -305,14 +315,15 @@ func (s *Store) lockedFile(name string, mode int, operation func() error) error 
 		}
 	}
 	if err != nil {
-		return err
+		file.Close()
+		return nil, err
 	}
-	return operation()
+	return file, nil
 }
 
 // Read uses a shared filesystem lock; Update serializes writers.
 func (s *Store) Read(operation func(*Tx) error) error {
-	return s.transaction(false, operation)
+	return s.transaction(readState, operation)
 }
 
 // SetUpdateObserver installs an in-process notification for committed writes.
@@ -323,7 +334,7 @@ func (s *Store) SetUpdateObserver(observer func()) {
 }
 
 func (s *Store) Update(operation func(*Tx) error) error {
-	err := s.transaction(true, operation)
+	err := s.transaction(writeState, operation)
 	if err == nil {
 		s.notifyUpdate()
 	}
@@ -339,11 +350,30 @@ func (s *Store) notifyUpdate() {
 	}
 }
 
-func (s *Store) transaction(write bool, operation func(*Tx) error) error {
+type transactionMode int
+
+const (
+	readState transactionMode = iota
+	writeState
+	receiveHistory
+)
+
+func (tx *Tx) runOperation(operation func(*Tx) error) error {
+	defer func() {
+		if tx.remoteConfig != nil {
+			tx.remoteConfig.Close()
+			tx.remoteConfig = nil
+		}
+	}()
+	return operation(tx)
+}
+
+func (s *Store) transaction(access transactionMode, operation func(*Tx) error) error {
+	write := access != readState
 	// Warm the history cache outside state.lock so cold starts never hold the
 	// cross-process lock while replaying thousands of history files.
 	s.mu.Lock()
-	needPreload := s.cached == nil || s.snap == nil || s.cached.damaged != nil || len(s.cached.Diagnostics) > 0
+	needPreload := !s.cacheReady()
 	s.mu.Unlock()
 	if needPreload {
 		if err := s.preloadCache(false); err != nil {
@@ -381,7 +411,7 @@ func (s *Store) transaction(write bool, operation func(*Tx) error) error {
 			baseHadDiagnostics := len(s.cached.Diagnostics) > 0
 			snapshot := *s.cached
 			snapshot.Diagnostics = append([]Diagnostic(nil), s.cached.Diagnostics...)
-			snapshot.writable = write
+			snapshot.writable = access == writeState
 			snapshot.exclusive = false
 			snapshot.historyDirty = false
 			tx := &snapshot
@@ -390,12 +420,15 @@ func (s *Store) transaction(write bool, operation func(*Tx) error) error {
 				// applies an update to its history map.
 				tx.history = maps.Clone(snapshot.history)
 				tx.applied = maps.Clone(snapshot.applied)
+				tx.replayed = maps.Clone(snapshot.replayed)
 			}
 			s.mu.Unlock()
-			if write && tx.damaged != nil {
-				return fmt.Errorf("Stopped writing history for this machine: %w", tx.damaged)
+			if access == writeState {
+				if err := tx.checkWriter(); err != nil {
+					return err
+				}
 			}
-			err := operation(tx)
+			err := tx.runOperation(operation)
 			if write {
 				s.mu.Lock()
 				if err == nil && tx.damaged == nil && !baseHadDiagnostics {
@@ -412,7 +445,7 @@ func (s *Store) transaction(write bool, operation func(*Tx) error) error {
 						}
 					}
 					// When !tx.historyDirty, s.cached is unchanged and remains valid.
-				} else if tx.historyDirty || tx.damaged != nil || baseHadDiagnostics {
+				} else if tx.historyDirty {
 					s.cached, s.snap = nil, nil
 				}
 				// When err != nil and !tx.historyDirty (e.g. ErrConflict or ErrInvalid
@@ -519,6 +552,20 @@ func (s *Store) captureSnapshot(verified, hasRemote bool) (*historySnapshot, err
 	}, nil
 }
 
+// Gaps and stray entries can only be repaired by changing a directory.
+// Re-read other failures on the next transaction to detect repairs in place.
+func (s *Store) cacheReady() bool {
+	if s.cached == nil || s.snap == nil {
+		return false
+	}
+	for _, d := range s.cached.Diagnostics {
+		if d.Reason != missingHistorySequence && d.Reason != strayHistoryFile {
+			return false
+		}
+	}
+	return true
+}
+
 // preloadCache replays history without holding state.lock or s.mu. The result
 // is marked unverified so the subsequent locked transaction always validates
 // and incrementally catches up before exposing it to callers.
@@ -528,29 +575,32 @@ func (s *Store) preloadCache(force bool) error {
 
 	if !force {
 		s.mu.Lock()
-		ready := s.cached != nil && s.snap != nil && s.cached.damaged == nil && len(s.cached.Diagnostics) == 0
+		ready := s.cacheReady()
 		s.mu.Unlock()
 		if ready {
 			return nil
 		}
 	}
 
+	// For a non-contiguous namespace, validate the directories against their
+	// state *before* replay. A fill during replay must invalidate the result.
+	snap, err := s.captureSnapshot(false, true)
+	if err != nil {
+		return err
+	}
 	tx := &Tx{store: s, history: map[string]historyThread{}, applied: map[string]uint64{}, exclusive: true}
 	if err := tx.loadHistory(); err != nil {
 		return err
 	}
 	tx.exclusive = false
-	// Leave damaged or diagnostic replays to the authoritative locked path so
-	// transient concurrent filesystem states are never cached as errors.
-	if tx.damaged != nil || len(tx.Diagnostics) > 0 {
-		return nil
-	}
-	snap, err := s.captureSnapshot(false, tx.hasRemoteThreads())
-	if err != nil {
-		return err
+	if len(tx.Diagnostics) == 0 {
+		snap, err = s.captureSnapshot(false, tx.hasRemoteThreads())
+		if err != nil {
+			return err
+		}
 	}
 	s.mu.Lock()
-	if force || s.cached == nil || s.snap == nil || s.cached.damaged != nil || len(s.cached.Diagnostics) > 0 {
+	if force || !s.cacheReady() {
 		s.cached, s.snap = tx, snap
 		s.fullReloads++
 	}
@@ -563,7 +613,15 @@ func (s *Store) preloadCache(force bool) error {
 // It returns ok=false when a full replay is needed.
 func (s *Store) ensureCacheIncremental() (bool, error) {
 	nowNano := time.Now().UnixNano()
-	if s.cached != nil && s.snap != nil && s.cached.damaged == nil && len(s.cached.Diagnostics) == 0 {
+	if s.cached != nil && s.snap != nil {
+		if len(s.cached.Diagnostics) != 0 {
+			current, err := s.captureSnapshot(false, true)
+			if err != nil {
+				return false, err
+			}
+			return current.rootStamp == s.snap.rootStamp && current.draftsStamp == s.snap.draftsStamp &&
+				maps.Equal(current.machines, s.snap.machines), nil
+		}
 		if s.fastUnchanged(nowNano) {
 			return true, nil
 		}
@@ -586,7 +644,7 @@ func (s *Store) ensureCache() error {
 		return err
 	}
 	tx.exclusive = false
-	snap, err := s.captureSnapshot(true, tx.hasRemoteThreads())
+	snap, err := s.captureSnapshot(true, tx.hasRemoteThreads() || len(tx.Diagnostics) > 0)
 	if err != nil {
 		return err
 	}
@@ -673,6 +731,7 @@ func (s *Store) tryIncremental(nowNano int64) (bool, error) {
 			copied := *s.cached
 			copied.history = maps.Clone(s.cached.history)
 			copied.applied = maps.Clone(s.cached.applied)
+			copied.replayed = maps.Clone(s.cached.replayed)
 			copied.Diagnostics = append([]Diagnostic(nil), s.cached.Diagnostics...)
 			next = &copied
 		}
@@ -925,6 +984,20 @@ func (s *Store) LocalThreadCanCreateDraft(id string) (bool, error) {
 }
 
 func (tx *Tx) readLocal(id string) (*localThread, error) {
+	// After the history link but before the receipt, a crash may leave a
+	// fully written draft. Hide it from readers and all tx.owned mutations.
+	if h := tx.history[id]; h.handoff != nil && h.thread.OwnerMachineID == tx.store.machine && h.generation == 0 {
+		r, err := tx.incoming(h.handoff.HandoffID)
+		if err != nil {
+			return nil, err
+		}
+		if r.Link != *h.handoff {
+			return nil, domain.ErrConflict
+		}
+		if r.Prepared != nil {
+			return nil, nil
+		}
+	}
 	local, err := tx.store.readLocalRaw(id)
 	if err != nil || local == nil {
 		return local, err
@@ -976,6 +1049,7 @@ func (tx *Tx) owned(id string) (historyThread, *localThread, error) {
 func (tx *Tx) Get(id string, projects []domain.Project) (domain.Thread, error) {
 	t, err := tx.get(id, projects)
 	if err == nil {
+		tx.applySharedHandoffs([]*domain.Thread{&t})
 		tx.applySubagentLinks([]*domain.Thread{&t})
 	}
 	if err != nil {
@@ -1016,6 +1090,9 @@ func (tx *Tx) get(id string, projects []domain.Project) (domain.Thread, error) {
 	}
 	if local == nil && t.ID == "" {
 		return t, domain.ErrNotFound
+	}
+	if local == nil && h.handoff != nil {
+		t.ReadOnly = true
 	}
 	if local != nil {
 		if t.ID == "" {
@@ -1122,6 +1199,7 @@ func (tx *Tx) List(projects []domain.Project) ([]domain.Thread, error) {
 	for i := range threads {
 		linked[i] = &threads[i]
 	}
+	tx.applySharedHandoffs(linked)
 	tx.applySubagentLinks(linked)
 	shorts := domain.ShortIDs(ids)
 	for i := range threads {

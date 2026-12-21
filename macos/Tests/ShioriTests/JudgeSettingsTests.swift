@@ -3,37 +3,32 @@ import XCTest
 import ShioriShared
 @testable import ShioriApp
 
-private actor JudgeTransport: RPCTransport {
-    private var requests: [[String: JudgeJSON]] = []
-    func send(requestBody: Data) async throws -> Data {
-        let request = try JSONDecoder().decode([String: JudgeJSON].self, from: requestBody)
-        requests.append(request)
-        let id = request["id"] ?? .number(0)
+private actor JudgeTransport: TestRPCTransport {
+    private var requests: [(method: String, params: JudgeJSON)] = []
+    func call(method: String, params: Data) async throws -> Data {
+        requests.append((method, try JSONDecoder().decode(JudgeJSON.self, from: params)))
         let result: JudgeJSON
-        switch request["method"] {
-        case .string("autoApproval.test"):
+        switch method {
+        case "autoApproval.test":
             result = .object(["allow": .bool(false), "summary": .string("Review"), "reason": .string("excluded"), "durationMs": .number(8)])
-        case .string("autoApproval.history"):
+        case "autoApproval.history":
             result = .object(["entries": .array([.object([
                 "id": .string("e1"), "title": .string("git status"), "source": .string("manual"),
                 "operations": .array([.string("shell git status")]), "outcome": .string("denied"),
                 "ruleLines": .array([.number(2)]), "reason": .string("excluded"),
                 "suggestions": .array([.string("shell git status")]),
             ])])])
-        case .string("autoApproval.organize"):
+        case "autoApproval.organize":
             result = .object(["patterns": .array([.string("shell git diff --(stat|check)")])])
-        case .string("autoApproval.matches"):
+        case "autoApproval.matches":
             result = .object(["matchedIds": .array([.string("e1")]), "deniedIds": .array([.string("e1")])])
         default:
             result = .object(["settings": .object([:]), "keyConfigured": .bool(true)])
         }
-        return try JSONEncoder().encode(JudgeJSON.object([
-            "v": .number(1), "id": id,
-            "result": result
-        ]))
+        return try JSONEncoder().encode(result)
     }
     func close() {}
-    func captured() -> [[String: JudgeJSON]] { requests }
+    func captured() -> [(method: String, params: JudgeJSON)] { requests }
 }
 
 final class JudgeSettingsTests: XCTestCase {
@@ -134,22 +129,22 @@ final class JudgeSettingsTests: XCTestCase {
         XCTAssertTrue(response.settings.isEmpty)
         _ = try await client.clearJudgeKey()
         let requests = await transport.captured()
-        XCTAssertEqual(requests[0]["method"], .string("judgeKey.set"))
-        XCTAssertEqual(requests[0]["params"], .object(["key": .string("synthetic-key"), "baseURL": .string("https://example.com/v1"), "preset": .string("custom")]))
-        XCTAssertEqual(requests[1]["method"], .string("judgeKey.clear"))
-        XCTAssertEqual(requests[1]["params"], .object([:]))
+        XCTAssertEqual(requests[0].method, "judgeKey.set")
+        XCTAssertEqual(requests[0].params, .object(["key": .string("synthetic-key"), "baseURL": .string("https://example.com/v1"), "preset": .string("custom")]))
+        XCTAssertEqual(requests[1].method, "judgeKey.clear")
+        XCTAssertEqual(requests[1].params, .object([:]))
     }
 
-    func testSettingsRPCUsesAgreedEnvelope() async throws {
+    func testSettingsRPCUsesExpectedMethodsAndParams() async throws {
         let transport = JudgeTransport()
         let client = APIClient(transport: transport)
         _ = try await client.fetchJudgeSettings()
         _ = try await client.saveJudgeSettings(["enabled": .bool(false), "projects": .object([:])])
         let requests = await transport.captured()
-        XCTAssertEqual(requests[0]["method"], .string("judgeSettings.get"))
-        XCTAssertEqual(requests[0]["params"], .object([:]))
-        XCTAssertEqual(requests[1]["method"], .string("judgeSettings.set"))
-        XCTAssertEqual(requests[1]["params"], .object(["settings": .object(["enabled": .bool(false), "projects": .object([:])])]))
+        XCTAssertEqual(requests[0].method, "judgeSettings.get")
+        XCTAssertEqual(requests[0].params, .object([:]))
+        XCTAssertEqual(requests[1].method, "judgeSettings.set")
+        XCTAssertEqual(requests[1].params, .object(["settings": .object(["enabled": .bool(false), "projects": .object([:])])]))
     }
 
     func testSessionConsentTracksDestinationAndNewlyEnabledProjects() throws {
@@ -254,8 +249,8 @@ final class JudgeSettingsTests: XCTestCase {
         XCTAssertEqual(result, ["shell git diff --(stat|check)"])
         let requests = await transport.captured()
         XCTAssertEqual(requests.count, 1)
-        XCTAssertEqual(requests[0]["method"], .string("autoApproval.organize"))
-        XCTAssertEqual(requests[0]["params"], .object([
+        XCTAssertEqual(requests[0].method, "autoApproval.organize")
+        XCTAssertEqual(requests[0].params, .object([
             "patterns": .array([.string("shell git diff --stat"), .string("shell git diff --check")]),
             "existing": .array([.string("shell pwd")]), "projectID": .string("p"),
             "provider": .string("codex"), "model": .string("m")
@@ -276,8 +271,8 @@ final class JudgeSettingsTests: XCTestCase {
         XCTAssertEqual(matches.matchedIds, [entry.id])
         XCTAssertEqual(matches.deniedIds, [entry.id])
         let requests = await transport.captured()
-        XCTAssertEqual(requests[0]["params"], .object([:]))
-        XCTAssertEqual(requests[1]["params"], .object([
+        XCTAssertEqual(requests[0].params, .object([:]))
+        XCTAssertEqual(requests[1].params, .object([
             "entries": .array([.object([
                 "id": .string("e1"), "operations": .array([.string("shell git status")]), "outcome": .string("denied")
             ])]),
@@ -329,12 +324,12 @@ final class JudgeSettingsTests: XCTestCase {
             "patterns": .array([.string("shell ls")]), "previousPatterns": .array([.string("shell date")]),
         ])
         XCTAssertEqual(requests.count, 2)
-        XCTAssertEqual(requests[0]["method"], .string("autoApproval.test"))
-        XCTAssertEqual(requests[0]["params"], .object([
+        XCTAssertEqual(requests[0].method, "autoApproval.test")
+        XCTAssertEqual(requests[0].params, .object([
             "settings": settings, "judge": .object(judge), "projectID": .string("p"), "command": .string("ls | cat"),
         ]))
-        XCTAssertEqual(requests[1]["method"], .string("autoApproval.set"))
-        XCTAssertEqual(requests[1]["params"], .object([
+        XCTAssertEqual(requests[1].method, "autoApproval.set")
+        XCTAssertEqual(requests[1].params, .object([
             "settings": settings, "judge": .object(judge), "previousExactCommands": .array([.string("date")]),
         ]))
     }
