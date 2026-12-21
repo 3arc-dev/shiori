@@ -6,6 +6,22 @@ import SwiftUI
 import XCTest
 
 final class ShioriTests: XCTestCase {
+    func testAutoArchiveSettingsRequireExplicitValidSave() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let url = root.appendingPathComponent("local/auto-archive.json")
+        XCTAssertEqual(try AutoArchiveSettings.load(from: url), AutoArchiveSettings(keep: 5, hours: 24))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: root.path))
+        let settings = AutoArchiveSettings(keep: 2, hours: 48)
+        try settings.save(to: url)
+        XCTAssertThrowsError(try AutoArchiveSettings(keep: 0, hours: 1).save(to: url))
+        XCTAssertEqual(try AutoArchiveSettings.load(from: url), settings)
+        for invalid in [#"{"keep":1,"hours":0}"#, #"{"keep":1,"hours":1,"extra":2}"#] {
+            try Data(invalid.utf8).write(to: url)
+            XCTAssertThrowsError(try AutoArchiveSettings.load(from: url))
+        }
+    }
+
     func testSettingsSaveFeedbackIsLocalAndClearsAfterEditing() {
         var visibility = SettingsSaveState.idle
         var credential = SettingsSaveState.idle
