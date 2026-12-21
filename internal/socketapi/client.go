@@ -25,8 +25,16 @@ func DialNamed(ctx context.Context, root string) (*Client, error) {
 }
 
 func dial(ctx context.Context, root, name string) (*Client, error) {
-	dir := filepath.Join(root, "local", "run")
-	path := filepath.Join(dir, name)
+	conn, err := DialPrivate(ctx, filepath.Join(root, "local", "run", name))
+	if err != nil {
+		return nil, err
+	}
+	return NewClient(conn), nil
+}
+
+// DialPrivate verifies the socket directory, socket owner and peer UID.
+func DialPrivate(ctx context.Context, path string) (net.Conn, error) {
+	dir := filepath.Dir(path)
 	if len(path) >= len(unix.RawSockaddrUnix{}.Path) {
 		return nil, errors.New("Unix socket path too long. Set SHIORI_STATE_DIR to a shorter path")
 	}
@@ -52,7 +60,7 @@ func dial(ctx context.Context, root, name string) (*Client, error) {
 		conn.Close()
 		return nil, err
 	}
-	return NewClient(conn), nil
+	return conn, nil
 }
 
 // Client multiplexes RPCs on a single verified stream.
