@@ -45,7 +45,8 @@ shiori subsession spawn --parent <ID> [--provider codex|pi|agy|claude|grok|curso
 shiori subsession wait <ID>... [--timeout SECONDS] [--json]
 shiori watch [--since CURSOR] [--timeout 50s] [--types TYPES] [--project NAME_OR_ID] [--session ID]
 shiori wait <ID> [--timeout SECONDS] [--json]
-shiori list [--project NAME|ID] [--cwd DIR] [--archived] [--since TIME] [--limit N] [--json]
+shiori list [--project NAME|ID] [--cwd DIR] [--archived] [--waiting] [--since TIME] [--limit N] [--json]
+shiori show <ID> --waiting --json
 shiori show <ID> [--since TIME] [--last | --all | --json [--with-tool-logs]]
 shiori rename <ID> [--json] "new title"
 shiori answer <ID> <request-id> <option-id>
