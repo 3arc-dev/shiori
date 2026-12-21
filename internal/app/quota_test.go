@@ -80,3 +80,34 @@ func TestOpenCodeQuota(t *testing.T) {
 		t.Fatal(*rows[2].TimeLeft)
 	}
 }
+
+func TestQuotaBinUsesProviderPath(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("PATH", "")
+	for _, name := range []string{"agy", "grok"} {
+		bin := filepath.Join(dir, name)
+		if err := os.WriteFile(bin, []byte("#!/bin/sh\n"), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if got := quotaBin([]string{"PATH=" + dir}, name); got != bin {
+			t.Fatalf("got %q, want %q", got, bin)
+		}
+	}
+}
+
+func TestQuotaWithoutHomeIgnoresLocalGrok(t *testing.T) {
+	t.Chdir(t.TempDir())
+	for _, key := range []string{"HOME", "PATH", "SHIORI_GROK_BIN", "XDG_STATE_HOME"} {
+		t.Setenv(key, "")
+	}
+	if err := os.MkdirAll(".grok/bin", 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(".grok/bin/grok", []byte("#!/bin/sh\necho ran > marker\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	CollectQuota(t.Context(), []string{"grokbot"}, "")
+	if _, err := os.Stat("marker"); !os.IsNotExist(err) {
+		t.Fatal("executed local grok without HOME")
+	}
+}

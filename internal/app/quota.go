@@ -12,7 +12,6 @@ import (
 	"math"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -214,6 +213,9 @@ func codexQuota(ctx context.Context, home string) ([]QuotaRow, error) {
 	if rows, err := codexLiveQuota(ctx); err == nil {
 		return rows, nil
 	}
+	if !filepath.IsAbs(home) {
+		return nil, errors.New("live unavailable; no saved quota")
+	}
 	var newest time.Time
 	var rows []QuotaRow
 	filepath.WalkDir(filepath.Join(home, ".codex", "sessions"), func(path string, d fs.DirEntry, err error) error {
@@ -261,7 +263,7 @@ func openCodeQuota(ctx context.Context, home, key string) ([]QuotaRow, error) {
 	if key == "" {
 		key = os.Getenv("OPENCODE_API_KEY")
 	}
-	if key == "" {
+	if key == "" && filepath.IsAbs(home) {
 		var auth struct {
 			Go struct{ Key string } `json:"opencode-go"`
 		}
@@ -314,9 +316,30 @@ func openCodeQuota(ctx context.Context, home, key string) ([]QuotaRow, error) {
 	return rows, nil
 }
 
+// Resolve against the same PATH passed to the CLI, skipping working-directory entries.
+func quotaBin(env []string, name string) string {
+	if filepath.IsAbs(name) && executable(name) {
+		return name
+	}
+	if name == "" || filepath.Base(name) != name {
+		return ""
+	}
+	for _, entry := range env {
+		if path, ok := strings.CutPrefix(entry, "PATH="); ok {
+			for _, dir := range filepath.SplitList(path) {
+				if filepath.IsAbs(dir) && executable(filepath.Join(dir, name)) {
+					return filepath.Join(dir, name)
+				}
+			}
+		}
+	}
+	return ""
+}
+
 func agyQuota(ctx context.Context) ([]QuotaRow, error) {
-	bin, err := exec.LookPath("agy")
-	if err != nil {
+	env := providerEnv()
+	bin := quotaBin(env, "agy")
+	if bin == "" {
 		filepath.WalkDir("/Applications/Antigravity.app", func(path string, d fs.DirEntry, err error) error {
 			if err == nil && d.Name() == "agy" && executable(path) {
 				bin = path
@@ -328,7 +351,7 @@ func agyQuota(ctx context.Context) ([]QuotaRow, error) {
 	if bin == "" {
 		return nil, errors.New("agy not found")
 	}
-	version, err := lookupCommand(ctx, bin, "--version")
+	version, err := lookupCommandEnv(ctx, env, bin, 15*time.Second, "--version")
 	if err != nil {
 		return nil, errors.New("command failed")
 	}
@@ -344,7 +367,7 @@ func agyQuota(ctx context.Context) ([]QuotaRow, error) {
 	if slices.Compare(v, []int{1, 1, 11}) < 0 {
 		return nil, errors.New("agy version older than 1.1.11")
 	}
-	raw, err := lookupCommand(ctx, bin, "-p", "/usage", "--output-format", "json")
+	raw, err := lookupCommandEnv(ctx, env, bin, 15*time.Second, "-p", "/usage", "--output-format", "json")
 	if err != nil {
 		return nil, errors.New("command failed")
 	}
@@ -394,12 +417,17 @@ func agyQuota(ctx context.Context) ([]QuotaRow, error) {
 
 func grokQuota(ctx context.Context, home string) ([]QuotaRow, error) {
 	now := time.Now()
-	for _, candidate := range []string{os.Getenv("SHIORI_GROK_BIN"), "grok", filepath.Join(home, ".grok/bin/grok"), filepath.Join(home, ".local/bin/grok")} {
-		bin, err := exec.LookPath(candidate)
-		if err != nil {
+	env := providerEnv()
+	candidates := []string{os.Getenv("SHIORI_GROK_BIN"), "grok"}
+	if filepath.IsAbs(home) {
+		candidates = append(candidates, filepath.Join(home, ".grok/bin/grok"), filepath.Join(home, ".local/bin/grok"))
+	}
+	for _, candidate := range candidates {
+		bin := quotaBin(env, candidate)
+		if bin == "" {
 			continue
 		}
-		raw, err := lookupCommandTimeout(ctx, bin, 8*time.Second, "usage", "--json")
+		raw, err := lookupCommandEnv(ctx, env, bin, 8*time.Second, "usage", "--json")
 		var data struct {
 			Status, Period string
 			UsedPercent    *float64
@@ -415,7 +443,14 @@ func grokQuota(ctx context.Context, home string) ([]QuotaRow, error) {
 		}
 		break
 	}
-	path := filepath.Join(envOr("XDG_STATE_HOME", filepath.Join(home, ".local/state")), "ai-quota", "grokbot.json")
+	state := os.Getenv("XDG_STATE_HOME")
+	if !filepath.IsAbs(state) {
+		if !filepath.IsAbs(home) {
+			return nil, errors.New("no saved quota")
+		}
+		state = filepath.Join(home, ".local/state")
+	}
+	path := filepath.Join(state, "ai-quota", "grokbot.json")
 	raw, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, errors.New("no saved quota")
