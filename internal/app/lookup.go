@@ -596,7 +596,7 @@ export default function (pi) {
     const models = ctx.modelRegistry.getAvailable().map(model => {
       const id = model.provider + "/" + model.id
       if (!model.reasoning) return { id, efforts: [] }
-      const level = settings.getModelThinkingLevel(model.provider, model.id) ?? settings.getDefaultThinkingLevel() ?? "medium"
+      const level = settings.getModelThinkingLevel?.(model.provider, model.id) ?? settings.getDefaultThinkingLevel() ?? "medium"
       return { id, efforts: getSupportedThinkingLevels(model), defaultEffort: clampThinkingLevel(model, level) }
     })
     // RPC mode redirects console and process.stdout to stderr.
