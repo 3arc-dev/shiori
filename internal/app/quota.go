@@ -338,19 +338,24 @@ func quotaBin(env []string, name string) string {
 	return ""
 }
 
-func agyQuotaBin(env []string, bundle string) (string, error) {
+func agyQuotaBin(ctx context.Context, env []string, fallback, bundle string) (string, error) {
 	override := cmp.Or(provider.ConfiguredPaths()["agy"], os.Getenv("SHIORI_AGY_BIN"))
 	var bin string
 	if override != "" {
 		bin = quotaBin(env, override)
 	} else {
+		var path string
 		for _, entry := range env {
-			if path, ok := strings.CutPrefix(entry, "PATH="); ok {
-				bin = provider.AgyCandidate(path)
+			if value, ok := strings.CutPrefix(entry, "PATH="); ok {
+				path = value
 			}
 		}
+		bin = provider.AgyCandidate(path + ":" + fallback)
 		if bin == "" || provider.IsAgyEditor(bin) {
-			filepath.WalkDir(bundle, func(path string, d fs.DirEntry, err error) error {
+			err := filepath.WalkDir(bundle, func(path string, d fs.DirEntry, err error) error {
+				if ctx.Err() != nil {
+					return ctx.Err()
+				}
 				if err != nil || d.Name() != "agy" || !provider.IsExecutable(path) {
 					return nil
 				}
@@ -360,6 +365,9 @@ func agyQuotaBin(env []string, bundle string) (string, error) {
 				}
 				return fs.SkipAll
 			})
+			if err != nil {
+				return "", err
+			}
 		}
 	}
 	if bin == "" {
@@ -373,7 +381,7 @@ func agyQuotaBin(env []string, bundle string) (string, error) {
 
 func agyQuota(ctx context.Context) ([]QuotaRow, error) {
 	env := providerEnv()
-	bin, err := agyQuotaBin(env, "/Applications/Antigravity.app")
+	bin, err := agyQuotaBin(ctx, env, "/opt/homebrew/bin", "/Applications/Antigravity.app")
 	if err != nil {
 		return nil, err
 	}

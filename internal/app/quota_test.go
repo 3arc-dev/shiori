@@ -16,6 +16,8 @@ import (
 func TestNativeQuota(t *testing.T) {
 	root := t.TempDir()
 	t.Setenv("HOME", root)
+	t.Setenv("SHIORI_STATE_DIR", root)
+	t.Setenv("SHIORI_AGY_BIN", "")
 	t.Setenv("PATH", root)
 	t.Setenv("SHIORI_CODEX_BIN", "codex")
 	t.Setenv("SHIORI_QUOTA_BIN", "")
@@ -173,6 +175,7 @@ func fakeAgyEditor(t *testing.T, root string) string {
 
 func TestAgyQuotaRejectsEditor(t *testing.T) {
 	root := t.TempDir()
+	t.Setenv("SHIORI_STATE_DIR", root)
 	fakeAgyEditor(t, root)
 	dir := t.TempDir()
 	cli := filepath.Join(dir, "agy")
@@ -185,11 +188,23 @@ func TestAgyQuotaRejectsEditor(t *testing.T) {
 		t.Fatalf("explicit editor: %v", err)
 	}
 	t.Setenv("SHIORI_AGY_BIN", "")
-	if got, err := agyQuotaBin(providerEnv(), root); err != nil || got != cli {
+	fallback := t.TempDir()
+	if err := os.Symlink(cli, filepath.Join(fallback, "agy")); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := agyQuotaBin(t.Context(), providerEnv(), fallback, root); err != nil || got != cli {
 		t.Fatalf("later CLI: %q %v", got, err)
 	}
+	if got, err := agyQuotaBin(t.Context(), []string{"PATH=" + root}, dir, root); err != nil || got != cli {
+		t.Fatalf("fallback CLI: %q %v", got, err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, err := agyQuotaBin(ctx, nil, "", root); err != context.Canceled {
+		t.Fatalf("canceled bundle search: %v", err)
+	}
 	for _, path := range []string{"", root} {
-		if _, err := agyQuotaBin([]string{"PATH=" + path}, root); err != provider.ErrAgyEditor {
+		if _, err := agyQuotaBin(t.Context(), []string{"PATH=" + path}, "", root); err != provider.ErrAgyEditor {
 			t.Fatalf("editor via PATH %q or bundle: %v", path, err)
 		}
 	}

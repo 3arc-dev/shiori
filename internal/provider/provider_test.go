@@ -693,6 +693,10 @@ func TestCommandRejectsAGYOnJSONLPath(t *testing.T) {
 
 func TestAgyEditorSymlink(t *testing.T) {
 	root := t.TempDir()
+	t.Setenv("HOME", root)
+	for _, key := range []string{"SHIORI_CODEX_BIN", "SHIORI_GROK_BIN", "SHIORI_PI_BIN", "SHIORI_CLAUDE_BIN"} {
+		t.Setenv(key, "")
+	}
 	t.Setenv("SHIORI_STATE_DIR", root)
 	editor := filepath.Join(root, "Antigravity.app/Contents/Resources/app/bin/Antigravity")
 	if err := os.MkdirAll(filepath.Dir(editor), 0700); err != nil {
@@ -710,6 +714,23 @@ func TestAgyEditorSymlink(t *testing.T) {
 		t.Fatalf("selected editor as CLI: %q", got)
 	}
 	link := filepath.Join(root, "agy")
+	dir := t.TempDir()
+	cliPath := filepath.Join(dir, "agy")
+	if err := os.Symlink(editor, cliPath); err != nil {
+		t.Fatal(err)
+	}
+	if got := AgyCandidate(root + ":" + dir); got != link {
+		t.Fatalf("first rejected path: %q", got)
+	}
+	if err := os.Remove(cliPath); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(cliPath, []byte("#!/bin/sh\nexit 0\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if got := AgyCandidate(root + ":" + dir); got != cliPath {
+		t.Fatalf("later CLI: %q", got)
+	}
 	if err := os.Mkdir(filepath.Join(root, "local"), 0700); err != nil {
 		t.Fatal(err)
 	}
