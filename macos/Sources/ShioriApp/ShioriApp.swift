@@ -145,7 +145,11 @@ struct ShioriApp: App {
                 }
                 .keyboardShortcut("r", modifiers: [.command, .shift])
                 .disabled(
-                    store.showsSettings
+                    store.renameBlocked
+                        || store.pendingConfirmation != nil
+                        || store.isBooting
+                        || store.fatalError != nil
+                        || store.showsSettings
                         || store.selectedThread == nil
                         || store.selectedThread?.id != store.selectedThreadId
                         || (store.selectedThread?.readOnly ?? false)

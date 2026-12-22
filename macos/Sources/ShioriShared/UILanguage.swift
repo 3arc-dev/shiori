@@ -485,6 +485,7 @@ public enum UIString: String, CaseIterable, Sendable {
     case removeQueue
     case removeQueueHelp
     case cannotAnswer
+    case permissionAnswerConflict
     case working
     case thinking
     case expanded
@@ -1388,6 +1389,7 @@ public enum UIString: String, CaseIterable, Sendable {
             case .returnComposerHelp: "編集するために入力欄に戻す"
             case .removeQueue: "キューから削除"
             case .removeQueueHelp: "キューから削除"
+            case .permissionAnswerConflict: "承認リクエストの状態が変わり、回答を確認できませんでした。セッションで最新の状態を確認してください。"
             case .cannotAnswer: "このアプリからはこのリクエストに回答できません"
             case .working: "作業中"
             case .thinking: "思考中"
@@ -2309,6 +2311,7 @@ public enum UIString: String, CaseIterable, Sendable {
             case .returnComposerHelp: "Return to the composer to edit"
             case .removeQueue: "Remove from Queue"
             case .removeQueueHelp: "Remove from the queue"
+            case .permissionAnswerConflict: "The approval request changed. Check the session to see whether your answer was recorded."
             case .cannotAnswer: "You can’t answer this request from this app"
             case .working: "Working"
             case .thinking: "Thinking"

@@ -223,7 +223,15 @@ final class AppStore {
     private static let recentTurnLimit = 6
     private var expandedHistory: Set<String> = []
     private(set) var loadingHistory = false
-    private var selectionGeneration = 0
+    private var selectionGeneration = 0 {
+        didSet {
+            // A replacement load can take over the same ID before the old one finishes.
+            for waiters in detailLoadWaiters.values {
+                for waiter in waiters { waiter.resume() }
+            }
+            detailLoadWaiters.removeAll()
+        }
+    }
     private var selectionSave: Task<Bool, Never>?
     private var sessionVisits = SessionVisitHistory()
     var searchQuery: String = ""
@@ -284,6 +292,7 @@ final class AppStore {
     var alertMessage: String?
     var pendingConfirmation: PendingConfirmation?
     var answeringRequestIds: Set<String> = []
+    var renameBlocked: Bool { !answeringRequestIds.isEmpty || alertMessage != nil }
     var steeringMessageIds: Set<String> = []
     var projects: [ProjectItem] = []
     var sidebarPinning: SidebarProjectPinning = SidebarProjectPinning()
@@ -326,11 +335,13 @@ final class AppStore {
     private var hasStartedBoot = false
     private var hasCompletedInitialRefresh = false
     private var isRefreshingList = false
-    private var listRefreshPending = false
+    private(set) var listRefreshPending = false
+    private var listRefreshWaiters: [CheckedContinuation<Void, Never>] = []
     private var changeTask: Task<Void, Never>?
     private var quotaLoadTasks: [String?: Task<Void, Never>] = [:]
     private var didLoadQuota = false
     private var detailLoads: [String: Int] = [:]
+    private var detailLoadWaiters: [String: [CheckedContinuation<Void, Never>]] = [:]
     private var pendingOpenThreadId: String?
     private var knownDraftUpdatedAt: [String: String] = [:]
     private var knownDraftGenerations: [String: UInt64] = [:]
@@ -831,20 +842,27 @@ final class AppStore {
         serverProcess.stop()
     }
 
-    func refreshList(preloaded: [ThreadItem]? = nil) async {
-        guard let api else { return }
+    func refreshList(preloaded: [ThreadItem]? = nil, waitForFollowUp: Bool = false) async {
         if isRefreshingList {
             listRefreshPending = true
+            if waitForFollowUp {
+                await withCheckedContinuation { listRefreshWaiters.append($0) }
+            }
             return
         }
         isRefreshingList = true
+        // Only release callers queued before this refresh began.
+        let waiters = listRefreshWaiters
+        listRefreshWaiters.removeAll()
         defer {
+            for waiter in waiters { waiter.resume() }
             isRefreshingList = false
             if listRefreshPending {
                 listRefreshPending = false
                 Task { await refreshList() }
             }
         }
+        guard let api else { return }
         do {
             let latest: [ThreadItem]
             if let preloaded { latest = preloaded }
@@ -2654,17 +2672,21 @@ final class AppStore {
         answeringRequestIds.insert(request.id)
         Task {
             defer { self.answeringRequestIds.remove(request.id) }
+            var unresolvedConflict = false
             do {
                 _ = try await api.answerPermission(
                     id: request.threadId, turnId: request.turnId, requestId: request.requestId, optionId: optionId
                 )
+            } catch let error as APIError where error.isConflict {
+                // Another client may have answered. Never replay an approval.
+                unresolvedConflict = true
             } catch {
                 self.alertMessage = error.localizedDescription
             }
             let id = request.threadId
             let revision = self.threads.first(where: { $0.id == id })?.updatedAt
-            if let updated = try? await api.getThread(id: id),
-               self.threads.first(where: { $0.id == id })?.updatedAt == revision {
+            let detail = try? await api.getThread(id: id)
+            if let updated = detail, self.threads.first(where: { $0.id == id })?.updatedAt == revision {
                 if self.selectedThreadId == id {
                     self.selectedThread = updated
                 }
@@ -2673,7 +2695,38 @@ final class AppStore {
                 }
                 self.updateCachedPermissions(for: updated)
             }
-            await self.refreshList()
+            // A resolved detail is evidence even if polling prevented installing it.
+            if unresolvedConflict, let detail {
+                unresolvedConflict = extractPendingPermissionRequests(from: detail).contains { $0.id == request.id }
+            }
+            await self.refreshList(waitForFollowUp: unresolvedConflict)
+            guard unresolvedConflict else { return }
+            // Polling can transfer the refresh between detail and popup loads in either direction.
+            var attemptedPopupFallback = false
+            while self.alertMessage == nil {
+                if let listed = self.threads.first(where: { $0.id == id }) {
+                    guard listed.status == .waitingPermission,
+                          listed.currentTurnId == nil || listed.currentTurnId == request.turnId else { return }
+                    if let cached = self.cachedPermissionRequestsByThreadId[id],
+                       cached.updatedAt == listed.updatedAt,
+                       !cached.requests.contains(where: { $0.id == request.id }) { return }
+                }
+                let generation = self.selectionGeneration
+                if let stale = self.detailLoads[id], stale != generation,
+                   self.permissionFetches[id] == nil, !attemptedPopupFallback {
+                    attemptedPopupFallback = true
+                    self.fetchMissingPermissionPopup(for: id)
+                }
+                if self.detailLoads[id] == generation {
+                    await withCheckedContinuation { self.detailLoadWaiters[id, default: []].append($0) }
+                } else if let fetch = self.permissionFetches[id] {
+                    await fetch.value
+                } else {
+                    break
+                }
+            }
+            guard self.alertMessage == nil else { return }
+            self.alertMessage = UIString.permissionAnswerConflict.text(.stored())
         }
     }
 
@@ -3101,6 +3154,7 @@ final class AppStore {
         guard detailLoads[id] == generation else { return }
         detailLoads[id] = nil
         fetchMissingPermissionPopup(for: id)
+        for waiter in detailLoadWaiters.removeValue(forKey: id) ?? [] { waiter.resume() }
     }
 
     private func loadSelectedDetail(_ api: APIClient, id: String, recent: Bool, generation: Int) async throws -> ThreadItem {

@@ -407,10 +407,17 @@ struct ContentView: View {
             if let current = store.selectedThread,
                current.id == store.selectedThreadId,
                !current.readOnly {
-                renameSheet = RenameThreadSheetTarget(thread: current)
+                presentRename(current)
             }
         }
     }
+
+    private func presentRename(_ thread: ThreadItem) {
+        guard canPresentRename else { return }
+        renameSheet = RenameThreadSheetTarget(thread: thread)
+    }
+
+    private var canPresentRename: Bool { keyboardPanel == nil && canRunSessionShortcuts && !store.renameBlocked }
 
     private var canRunSessionShortcuts: Bool {
         !store.isBooting && store.fatalError == nil && !store.showsSettings && !showQuota && !showCoreStatus
@@ -1200,8 +1207,9 @@ struct ContentView: View {
             if !thread.readOnly {
                 forkMenuButton(thread)
                 Button(UIString.renameEllipsis.text(language)) {
-                    renameSheet = RenameThreadSheetTarget(thread: thread)
+                    presentRename(thread)
                 }
+                .disabled(!canPresentRename)
                 Divider()
             }
             Button(String(format: UIString.copySessionMenu.text(language), sessionNumber)) {
@@ -1942,7 +1950,7 @@ struct ContentView: View {
                         .help(thread.title)
                     if !thread.readOnly {
                         Button {
-                            renameSheet = RenameThreadSheetTarget(thread: thread)
+                            presentRename(thread)
                         } label: {
                             Image(systemName: "pencil")
                                 .shioriFont(.body, weight: .medium)
@@ -1959,6 +1967,7 @@ struct ContentView: View {
                         .onHover { hovering in
                             isRenameButtonHovered = hovering
                         }
+                        .disabled(!canPresentRename)
                         .help(UIString.renameSessionHelp.text(language))
                         .accessibilityLabel(UIString.renameSession.text(language))
                     }
@@ -2041,8 +2050,9 @@ struct ContentView: View {
                 Menu {
                     forkMenuButton(thread)
                     Button(UIString.renameEllipsis.text(language)) {
-                        renameSheet = RenameThreadSheetTarget(thread: thread)
+                        presentRename(thread)
                     }
+                    .disabled(!canPresentRename)
                     Divider()
                     if thread.isArchived {
                         Button(UIString.deleteThreadEllipsis.text(language), role: .destructive) {
