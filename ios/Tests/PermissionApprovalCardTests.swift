@@ -248,8 +248,9 @@ final class PermissionApprovalCardTests: XCTestCase {
           "turns": []
         }
         """)
-        if case .unavailable(let reason) = PermissionApprovalState.resolve(detail: cliDetail, connection: .online) {
-            XCTAssertTrue(reason.contains("CLI"))
+        if case .unavailable(let reason) = PermissionApprovalState.resolve(detail: cliDetail, connection: .online, language: .english) {
+            XCTAssertTrue(reason.contains("Full"))
+            XCTAssertTrue(reason.contains("Allow Remote Runs"))
         } else {
             XCTFail("expected unavailable for cli owner")
         }

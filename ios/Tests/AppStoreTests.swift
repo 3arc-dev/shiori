@@ -148,7 +148,20 @@ private actor DelayedDetailTransport: TestRPCTransport {
 }
 
 private actor InboxTransport: TestRPCTransport {
+    private(set) var answers = 0
     private var hasChild = false
+    private var pauseAnswer = false
+    private var pendingAnswer: CheckedContinuation<Void, Never>?
+    func holdAnswer() { pauseAnswer = true }
+    func resumeAnswer() { pendingAnswer?.resume() }
+
+    var pauseSnapshots = false
+    private var snapshots: [CheckedContinuation<Void, Never>] = []
+    func pauseRefreshes() { pauseSnapshots = true }
+    func waitForSnapshots(_ count: Int) async {
+        while snapshots.count < count { await Task.yield() }
+    }
+    func resumeSnapshot(_ index: Int) { snapshots[index].resume() }
 
     private var watcher: AsyncThrowingStream<ChangeNotice, Error>.Continuation?
     private(set) var detailReads = 0
@@ -190,8 +203,16 @@ private actor InboxTransport: TestRPCTransport {
         if let archivedAt { detail["archivedAt"] = archivedAt }
         let result: Any
         switch method {
+        case "threads.answerPermission":
+            answers += 1
+            if pauseAnswer { await withCheckedContinuation { pendingAnswer = $0 } }
+            throw APIError.rpc(code: "conflict", message: "stale")
         case "threads.getMobile":
             detailReads += 1
+            if status == "waiting_permission" {
+                detail["turns"] = [["id": "turn", "prompt": "Review", "sentAt": "now", "status": "running",
+                                    "events": [["type": "permission", "requestId": "manual"]]]] as [[String: Any]]
+            }
             result = detail
         case "threads.archive":
             guard try JSONDecoder().decode([String: String].self, from: params) == ["id": "t"] else { throw URLError(.badURL) }
@@ -202,6 +223,7 @@ private actor InboxTransport: TestRPCTransport {
         case "projects.list":
             result = []
         case "app.status":
+            if pauseSnapshots { await withCheckedContinuation { snapshots.append($0) } }
             result = ["daemonInstanceId": "daemon", "stateRoot": "", "machineId": "", "version": "", "sessions": 1, "ownSessions": 1, "otherSessions": 0, "archivedSessions": 1, "activeSessions": 0, "runningRecords": 0, "completionLogRows": 0, "webhookConfigured": false, "serveLockHeld": false]
         default:
             throw URLError(.unsupportedURL)
@@ -277,9 +299,7 @@ private actor RevokedTransport: RPCTransport {
 }
 
 @MainActor final class AppStoreTests: XCTestCase {
-    func testOnlyCurrentManualOptionsReachPermissionRPC() async throws {
-        let transport = FakeTransport()
-        let store = AppStore(client: APIClient(transport: transport))
+    private func pendingDetail() throws -> MobileThreadDetails {
         let json = """
         {"id":"t","title":"Review","provider":"codex","updatedAt":"now","status":"waiting_permission",
          "canAnswerPermission":true,"turns":[{"id":"turn","prompt":"Review","sentAt":"now","status":"running",
@@ -289,7 +309,101 @@ private actor RevokedTransport: RPCTransport {
                     {"optionId":"allow","name":"Allow","kind":"allow_once"},
                     {"optionId":"deny","name":"Deny","kind":"reject_once"}]}]}]}
         """
-        let detail = try JSONDecoder().decode(MobileThreadDetails.self, from: Data(json.utf8))
+        return try JSONDecoder().decode(MobileThreadDetails.self, from: Data(json.utf8))
+    }
+
+    func testConflictingAnswerRefreshesOnceWithoutReplay() async throws {
+        for status in ["idle", "waiting_permission"] {
+            let transport = InboxTransport(finishedTurnCount: 1, status: status)
+            let store = AppStore(client: APIClient(transport: transport))
+            let detail = try pendingDetail()
+            store.selectedID = "t"
+            store.details = detail
+            store.threads = [detail.thread]
+            store.connection = .online
+            await store.answer(id: "t", turnID: "turn", requestID: "manual", optionID: "allow")
+            let answers = await transport.answers
+            let reads = await transport.detailReads
+            XCTAssertEqual(answers, 1)
+            XCTAssertEqual(reads, 1)
+            XCTAssertEqual(store.message == nil, status == "idle")
+        }
+    }
+
+    func testWatchReusingIdleDetailClearsSupersededPermissionConflict() async throws {
+        let transport = InboxTransport(finishedTurnCount: 1, status: "idle")
+        let store = AppStore(client: APIClient(transport: transport))
+        let detail = try pendingDetail()
+        store.selectedID = "t"
+        store.details = detail
+        store.threads = [detail.thread]
+        store.connection = .online
+        await transport.holdAnswer()
+        let answer = Task { await store.answer(id: "t", turnID: "turn", requestID: "manual", optionID: "allow") }
+        while await transport.answers == 0 { await Task.yield() }
+
+        let loaded = expectation(description: "watch sees resolution before conflict")
+        let first = store.$details.sink { if $0?.thread.status == .idle { loaded.fulfill() } }
+        defer { store.setActive(false) }
+        store.setActive(true)
+        await fulfillment(of: [loaded], timeout: 3)
+        first.cancel()
+
+        await transport.pauseRefreshes()
+        await transport.resumeAnswer()
+        await transport.waitForSnapshots(1)
+        await transport.notify()
+        await transport.waitForSnapshots(2)
+        await transport.resumeSnapshot(0)
+        await answer.value
+        XCTAssertNotNil(store.message)
+
+        let observed = expectation(description: "second watch snapshot")
+        let update = store.$threads.dropFirst().sink { _ in observed.fulfill() }
+        await transport.resumeSnapshot(1)
+        await fulfillment(of: [observed], timeout: 3)
+        update.cancel()
+        XCTAssertNil(store.message)
+        let reads = await transport.detailReads
+        XCTAssertEqual(reads, 1)
+    }
+
+    func testNewerSnapshotResolvesPermissionConflictInEitherOrder() async throws {
+        for newerFirst in [true, false] {
+            let transport = InboxTransport(finishedTurnCount: 1, status: "idle")
+            await transport.pauseRefreshes()
+            let store = AppStore(client: APIClient(transport: transport))
+            let detail = try pendingDetail()
+            store.selectedID = "t"
+            store.details = detail
+            store.threads = [detail.thread]
+            store.connection = .online
+            let answer = Task { await store.answer(id: "t", turnID: "turn", requestID: "manual", optionID: "allow") }
+            await transport.waitForSnapshots(1)
+            let newer = Task { await store.refresh() }
+            await transport.waitForSnapshots(2)
+            if newerFirst {
+                await transport.resumeSnapshot(1)
+                _ = await newer.value
+            }
+            await transport.resumeSnapshot(0)
+            await answer.value
+            if !newerFirst {
+                XCTAssertNotNil(store.message)
+                await transport.resumeSnapshot(1)
+                _ = await newer.value
+            }
+            XCTAssertEqual(store.details?.thread.status, .idle)
+            XCTAssertNil(store.message)
+            let answers = await transport.answers
+            XCTAssertEqual(answers, 1)
+        }
+    }
+
+    func testOnlyCurrentManualOptionsReachPermissionRPC() async throws {
+        let transport = FakeTransport()
+        let store = AppStore(client: APIClient(transport: transport))
+        let detail = try pendingDetail()
         store.selectedID = "t"
         store.details = detail
         store.threads = [detail.thread]

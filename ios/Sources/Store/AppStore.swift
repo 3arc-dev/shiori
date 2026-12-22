@@ -77,7 +77,10 @@ final class AppStore: ObservableObject {
     }
 
     @Published var status: CoreStatus?
-    @Published var message: String?
+    @Published var message: String? {
+        didSet { permissionConflict = nil }
+    }
+    private var permissionConflict: (id: String, turnID: String, requestID: String)?
     @Published var busy = false
     @Published private(set) var waitingForApproval = false
     @Published var models = ModelCatalog.empty
@@ -312,6 +315,7 @@ final class AppStore: ObservableObject {
                current.draftGeneration == summary.draftGeneration,
                current.effectiveQueuedCount == summary.effectiveQueuedCount,
                current.finishedTurnCount == summary.finishedTurnCount {
+                if permissionConflict?.id == id { message = nil }
                 return true
             }
             let applied = try await loadDetail(id: id)
@@ -491,6 +495,12 @@ final class AppStore: ObservableObject {
         let previous = details?.turns ?? []
         let latestIDs = Set(value.turns.map(\.id))
         details = value
+        if let conflict = permissionConflict, value.thread.id == conflict.id,
+           value.thread.status != .waitingPermission || value.turns.last.map({ turn in
+               turn.id != conflict.turnID || !turn.events.contains { $0.unansweredPermissionID == conflict.requestID }
+           }) == true {
+            message = nil
+        }
         confirmError(value.thread)
         detailError = nil
         if olderTurnsThreadID == value.thread.id && (loadingOlderTurns || !olderTurns.isEmpty),
@@ -786,7 +796,18 @@ final class AppStore: ObservableObject {
                   $0.options.contains(where: { $0.optionId == optionID }) }) else { return }
         busy = true; defer { busy = false }
         do { _ = try await client.answerPermission(id: id, turnId: turnID, requestId: requestID, optionId: optionID); await afterMutation(client, japanese ? "回答を受け付けました。" : "Response accepted.") }
-        catch { await mutationFailure(client, error, action: japanese ? "リクエストに回答" : "answer the request") }
+        catch let error as APIError where error.isConflict {
+            guard self.client === client, selectedID == id else { return }
+            // Either this refresh or a newer watch snapshot can confirm resolution.
+            permissionConflict = (id, turnID, requestID)
+            await refresh()
+            guard self.client === client, selectedID == id, let conflict = permissionConflict else { return }
+            message = japanese ? "回答が競合しました。セッションの最新の状態を確認してください。"
+                : "The response conflicted with another change. Check the latest session state."
+            permissionConflict = conflict
+        } catch {
+            await mutationFailure(client, error, action: japanese ? "リクエストに回答" : "answer the request")
+        }
     }
 
     /// Fetches the sanitized read-only judge status. Failures clear the value

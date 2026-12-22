@@ -124,6 +124,18 @@ func TestUIAnswersCodexRunStartedByCLI(t *testing.T) {
 	if err := store.SaveRemoteDevices([]state.RemoteDevice{{ID: "phone", TokenHash: "fixture", Scope: domain.RemoteFull}}); err != nil {
 		t.Fatal(err)
 	}
+	masked := domain.Event{"masked": true, "options": []any{
+		map[string]any{"optionId": "yes", "kind": "allow_once"},
+		map[string]any{"optionId": "no", "kind": "reject_once"},
+	}}
+	answer := permissionAnswer{deviceID: "phone", ctx: context.Background(), option: "yes"}
+	if err := answer.authorize(store, started, masked); err != state.ErrRemoteForbidden {
+		t.Fatalf("masked allow: %v", err)
+	}
+	answer.option = "no"
+	if err := answer.authorize(store, started, masked); err != nil {
+		t.Fatalf("masked deny: %v", err)
+	}
 	var calls atomic.Int32
 	release := make(chan struct{})
 	cleanup, err := StartPermissionSocket(context.Background(), root, thread.ID, started.Run.TurnID, func(ctx context.Context, request, option, deviceID string) error {
@@ -133,7 +145,7 @@ func TestUIAnswersCodexRunStartedByCLI(t *testing.T) {
 			if err := store.SetRemoteProjectExecution(project.ID, false); err != nil {
 				return err
 			}
-			return (permissionAnswer{ctx: ctx, deviceID: deviceID}).authorize(store, started)
+			return (permissionAnswer{ctx: ctx, deviceID: deviceID}).authorize(store, started, nil)
 		}
 		if request == "slow" {
 			<-release

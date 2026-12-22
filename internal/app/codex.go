@@ -1122,7 +1122,7 @@ func (t *codexTurn) answer(answer permissionAnswer) error {
 	if !ok || t.judging[answer.id] != 0 || !found || t.ctx.Err() != nil || answer.ctx != nil && answer.ctx.Err() != nil {
 		return domain.ErrConflict
 	}
-	if err := answer.authorize(t.store, t.started); err != nil {
+	if err := answer.authorize(t.store, t.started, pending.event); err != nil {
 		return err
 	}
 	if decision == "accept" {
