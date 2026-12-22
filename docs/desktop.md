@@ -44,6 +44,8 @@ The session prefix is **Ctrl+B** by default. Release it before pressing the next
 
 | Keys | Action |
 | --- | --- |
+| Ctrl+B, s | Focus the session list. Move the outline with ↑ / ↓ or k / j, then press Enter to open the session. The filled row shows the open session. Press i to focus an editable prompt. |
+| Ctrl+B, m | Focus messages |
 | Ctrl+B, Space | Search sessions |
 | Ctrl+B, n | Create a session |
 | Ctrl+B, Shift+n | Create a project |
