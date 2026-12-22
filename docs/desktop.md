@@ -55,6 +55,7 @@ The session prefix is **Ctrl+B** by default. Release it before pressing the next
 | Esc | Focus the conversation from the prompt. Esc dismisses suggestions first. Press Esc twice quickly to open the rewind picker when available. |
 | Tab / Shift+Tab | Move forward / backward through the prompt, provider, model, reasoning effort and conversation. Unavailable controls are skipped. Tab accepts a highlighted completion first. |
 | j / k | Scroll down / up one line while the conversation has focus |
+| Shift+K / Shift+J | Jump to your previous / next prompt while the conversation has focus, just like the ↑ / ↓ buttons in the lower-right corner. |
 | Ctrl+D / Ctrl+U | Scroll down / up half a screen while the conversation has focus |
 | g then g / Shift+G | Jump to the start / end of the focused conversation |
 | i | Return from the conversation to the prompt |

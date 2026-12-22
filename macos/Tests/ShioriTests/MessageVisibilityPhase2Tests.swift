@@ -702,6 +702,14 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
 
     // MARK: - 2A Condition 3: Following new text and preserving the position while reading earlier turns
 
+    func testPromptNavigationKeys() {
+        XCTAssertEqual(promptJumpStep(key: "K", modifiers: .shift, composing: false), -1)
+        XCTAssertEqual(promptJumpStep(key: "j", modifiers: .shift, composing: false), 1)
+        XCTAssertEqual(promptJumpStep(key: "j", modifiers: [], composing: false), 0)
+        XCTAssertEqual(promptJumpStep(key: "G", modifiers: .shift, composing: false), 0)
+        XCTAssertEqual(promptJumpStep(key: "K", modifiers: .shift, composing: true), 0)
+    }
+
     func testPromptNavigationSkipsResultsAndFindsOffscreenTurns() {
         let turns = ["first", "subagent-result-1", "last"].map { id in
             TurnItem(id: id, prompt: "Result\n<subsession_result>\n{\"status\":\"completed\"}\n</subsession_result>",

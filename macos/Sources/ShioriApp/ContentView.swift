@@ -59,6 +59,15 @@ private struct TurnOrigins: PreferenceKey {
     }
 }
 
+func promptJumpStep(key: KeyEquivalent, modifiers: EventModifiers, composing: Bool) -> Int {
+    guard !composing, modifiers == .shift else { return 0 }
+    switch key.character.lowercased() {
+    case "k": return -1
+    case "j": return 1
+    default: return 0
+    }
+}
+
 func promptTarget(in turns: [TurnItem], origins: [Int: CGFloat], forward: Bool) -> Int? {
     // Lazy stacks report only the rows near the viewport. Search beyond those rows by index.
     guard !turns.isEmpty, let first = origins.keys.min(), let last = origins.keys.max() else { return nil }
@@ -237,6 +246,7 @@ struct ContentView: View {
     @State private var rewindDeadline: ContinuousClock.Instant?
     @State private var rewindTrigger = 0
     @State private var waitingForG = false
+    @State private var promptJump = 0
     @FocusState private var isSearchFocused: Bool
     @FocusState private var isSidebarSessionListFocused: Bool
     @State private var pendingShortcutFocus: SessionShortcut?
@@ -1886,6 +1896,7 @@ struct ContentView: View {
                                     let id = target == thread.turns.count - 1 ? bottomID : thread.turns[target].id
                                     proxy.scrollTo(id, anchor: .top)
                                 }
+                                let disabled = (target == nil && (forward || !thread.hasEarlierTurns || store.loadingHistory)) || (forward && origins[thread.turns.count - 1] != nil && visibleEnd == position)
                                 Button(action: jump) {
                                     Label(title, systemImage: forward ? "arrow.down" : "arrow.up")
                                         .labelStyle(.iconOnly)
@@ -1893,7 +1904,10 @@ struct ContentView: View {
                                 .onChange(of: target, initial: true) { _, _ in
                                     navigationDriver?.register(key: forward ? "next-prompt" : "previous-prompt", toggle: jump, isExpanded: { target != nil })
                                 }
-                                .disabled((target == nil && (forward || !thread.hasEarlierTurns || store.loadingHistory)) || (forward && origins[thread.turns.count - 1] != nil && visibleEnd == position))
+                                .disabled(disabled)
+                                .onChange(of: promptJump) { old, new in
+                                    if !disabled && forward == (new > old) { jump() }
+                                }
                                 .help(title)
                             }
                         }
@@ -2455,6 +2469,12 @@ struct ContentView: View {
             }
         }
         guard let scroll = scrollCoalescer.probe?.enclosingScrollView else { return .ignored }
+        let step = promptJumpStep(key: press.key, modifiers: press.modifiers,
+                                  composing: (scroll.window?.firstResponder as? NSTextInputClient)?.hasMarkedText() == true)
+        if step != 0 {
+            promptJump += step
+            return .handled
+        }
         let clip = scroll.contentView
         var point = clip.bounds.origin
         switch (press.key.character.lowercased(), press.modifiers) {
