@@ -208,6 +208,19 @@ func TestApprovalArgumentRoles(t *testing.T) {
 		cmd   string
 		allow bool
 	}{
+		{"bundle e git push", false}, {"bundler _2.5.14_ exec git push", false},
+		{"bundle ex cat file", false}, {"mise x -- git status", true},
+		{"gh pr --body view merge 1", false}, {"gh pr -b view comment 1", false},
+		{"gh pr --unknown list", false}, {"gh pr -R example/demo view 1", true},
+		{"gh --repo=example/demo pr checks", true}, {"gh -Rexample/demo pr list", true},
+		{"git commit --amen", false}, {"git switch --discard main", false},
+		{"git switch --force-c topic", false}, {"git branch --for topic", false},
+		{"git rm --pathspec-from-file -- -f", false}, {"git rm -- -f", true},
+		{"git diff --outp=../file", false}, {"git branch --format=x", true},
+		{"source script", false}, {". script", false}, {"chdir /tmp", false},
+		{"builtin source script", false}, {"builtin . script", false}, {"builtin chdir /tmp", false},
+		{"mv file dir/link/..", false}, {"find . -fprint out", false},
+		{"find . -fprint0 out", false}, {"find . -fprintf out %p", false}, {"find . -fls out", false},
 		{"git push -u origin refs/heads/topic:refs/heads/topic", false},
 		{"git --no-pager worktree add dir", false}, {"git -Cdir status", false},
 		{"git --git-dir=.git status", false}, {"git --git-dir dir status", false},

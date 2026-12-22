@@ -110,11 +110,9 @@ func (shell approvalShell) checks(r GuardRequest, s state.JudgeSettings) judge.R
 			args = args[1:]
 			switch name {
 			case "mise", "bundle", "bundler":
-				if len(args) > 0 && strings.HasPrefix(args[0], "-") {
-					return judge.Result{Reason: "Privilege changes and nested execution need manual review."}
-				}
+				// Aliases and version selectors can hide the executable.
 				if len(args) == 0 || (args[0] != "exec" && !(name == "mise" && args[0] == "x")) {
-					break
+					return judge.Result{Reason: "Privilege changes and nested execution need manual review."}
 				}
 				args = args[1:]
 				if name == "mise" {
@@ -156,7 +154,7 @@ func (shell approvalShell) checks(r GuardRequest, s state.JudgeSettings) judge.R
 							}
 						}
 					}
-					if !filepath.IsLocal(path) || filepath.Clean(path) == "." || strings.Contains(path, "../") || strings.HasPrefix(path, "~") {
+					if !filepath.IsLocal(path) || filepath.Clean(path) == "." || strings.Contains(path, "../") || strings.HasSuffix(path, "/..") || strings.HasPrefix(path, "~") {
 						return judge.Result{Reason: "Changes outside the working directory require manual approval."}
 					}
 				}
@@ -172,18 +170,21 @@ func (shell approvalShell) checks(r GuardRequest, s state.JudgeSettings) judge.R
 				return judge.Result{Reason: "This Git operation requires manual approval."}
 			case "push", "git-push", "publish", "upload", "scp", "rsync", "curl", "wget":
 				return judge.Result{Reason: "External transfer requires manual approval."}
-			case "cd", "pushd", "popd":
+			case "cd", "chdir", "pushd", "popd":
 				return judge.Result{Reason: "Changing the working directory requires manual approval."}
 			case "find":
 				for _, opt := range args {
 					if opt == "-delete" {
 						return judge.Result{Reason: "Recursive deletion requires manual approval."}
 					}
+					if slices.Contains([]string{"-fprint", "-fprint0", "-fprintf", "-fls"}, opt) {
+						return judge.Result{Reason: "Changes outside the working directory require manual approval."}
+					}
 					if slices.Contains([]string{"-exec", "-execdir", "-ok", "-okdir"}, opt) {
 						return judge.Result{Reason: "Privilege changes and nested execution need manual review."}
 					}
 				}
-			case "sudo", "doas", "eval", "exec", "xargs", "timeout", "nice":
+			case "sudo", "doas", "source", ".", "eval", "exec", "xargs", "timeout", "nice":
 				return judge.Result{Reason: "Privilege changes and nested execution need manual review."}
 			}
 			if isApprovalShell(name) {
@@ -193,6 +194,18 @@ func (shell approvalShell) checks(r GuardRequest, s state.JudgeSettings) judge.R
 		}
 	}
 	return judge.Result{}
+}
+
+// Git accepts unambiguous prefixes of long options.
+func gitOptionMatches(key string, options ...string) bool {
+	if len(key) > 2 && strings.HasPrefix(key, "--") {
+		for _, option := range options {
+			if strings.HasPrefix(option, key) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func manualGitReason(args []string) string {
@@ -221,22 +234,20 @@ func manualGitReason(args []string) string {
 	}
 	for i, opt := range args[1:] {
 		if opt == "--" {
-			// A commit option such as -m can consume "--" as its value.
-			if command == "commit" && strings.HasPrefix(args[i], "-") {
+			// An option such as -m or --pathspec-from-file can consume "--" as its value.
+			if strings.HasPrefix(args[i], "-") {
 				continue
 			}
 			break
 		}
 		key, _, _ := strings.Cut(opt, "=")
-		switch key {
-		case "--output", "--work-tree", "--git-dir":
+		if gitOptionMatches(key, "--output", "--work-tree", "--git-dir") {
 			return "A custom Git output path or worktree requires manual approval."
 		}
 		if slices.Contains([]string{"log", "diff", "show", "status"}, command) {
 			continue
 		}
-		switch key {
-		case "--amend", "--discard-changes", "--force", "--delete", "--force-create", "--force-move", "--force-copy":
+		if gitOptionMatches(key, "--amend", "--discard-changes", "--force", "--delete", "--force-create", "--force-move", "--force-copy") {
 			return manual
 		}
 		if strings.HasPrefix(opt, "-") && !strings.HasPrefix(opt, "--") {
@@ -263,8 +274,11 @@ func ghPRAction(args []string) string {
 				return ""
 			}
 			args = args[1:]
-		case strings.HasPrefix(word, "-"):
+		case strings.HasPrefix(word, "--repo=") || strings.HasPrefix(word, "-R"):
 			continue
+		case strings.HasPrefix(word, "-"):
+			// An unknown flag may consume the apparent action as its value.
+			return ""
 		case pr:
 			return word
 		case word == "pr":
