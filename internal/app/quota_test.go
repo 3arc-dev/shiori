@@ -9,11 +9,15 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/3arc-dev/shiori/internal/provider"
 )
 
 func TestNativeQuota(t *testing.T) {
 	root := t.TempDir()
 	t.Setenv("HOME", root)
+	t.Setenv("SHIORI_STATE_DIR", root)
+	t.Setenv("SHIORI_AGY_BIN", "")
 	t.Setenv("PATH", root)
 	t.Setenv("SHIORI_CODEX_BIN", "codex")
 	t.Setenv("SHIORI_QUOTA_BIN", "")
@@ -143,5 +147,65 @@ func TestNativeQuotaProviderOverrides(t *testing.T) {
 			}
 		}
 		config = "{}"
+	}
+}
+
+func fakeAgyEditor(t *testing.T, root string) string {
+	t.Helper()
+	t.Setenv("SHIORI_STATE_DIR", root)
+	editor := filepath.Join(root, "Contents/Resources/app/bin/antigravity")
+	if err := os.MkdirAll(filepath.Dir(editor), 0700); err != nil {
+		t.Fatal(err)
+	}
+	marker := filepath.Join(root, "editor-ran")
+	if err := os.WriteFile(editor, []byte("#!/bin/sh\necho ran > \""+marker+"\"\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if _, err := os.Stat(marker); !os.IsNotExist(err) {
+			t.Error("editor was executed")
+		}
+	})
+	link := filepath.Join(root, "agy")
+	if err := os.Symlink(editor, link); err != nil {
+		t.Fatal(err)
+	}
+	return link
+}
+
+func TestAgyQuotaRejectsEditor(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("SHIORI_STATE_DIR", root)
+	fakeAgyEditor(t, root)
+	dir := t.TempDir()
+	cli := filepath.Join(dir, "agy")
+	if err := os.WriteFile(cli, []byte("#!/bin/sh\nexit 1\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", root+":"+dir)
+	t.Setenv("SHIORI_AGY_BIN", "agy")
+	if _, err := agyQuota(t.Context()); err != provider.ErrAgyEditor {
+		t.Fatalf("explicit editor: %v", err)
+	}
+	t.Setenv("SHIORI_AGY_BIN", "")
+	fallback := t.TempDir()
+	if err := os.Symlink(cli, filepath.Join(fallback, "agy")); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := agyQuotaBin(t.Context(), providerEnv(), fallback, root); err != nil || got != cli {
+		t.Fatalf("later CLI: %q %v", got, err)
+	}
+	if got, err := agyQuotaBin(t.Context(), []string{"PATH=" + root}, dir, root); err != nil || got != cli {
+		t.Fatalf("fallback CLI: %q %v", got, err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, err := agyQuotaBin(ctx, nil, "", root); err != context.Canceled {
+		t.Fatalf("canceled bundle search: %v", err)
+	}
+	for _, path := range []string{"", root} {
+		if _, err := agyQuotaBin(t.Context(), []string{"PATH=" + path}, "", root); err != provider.ErrAgyEditor {
+			t.Fatalf("editor via PATH %q or bundle: %v", path, err)
+		}
 	}
 }

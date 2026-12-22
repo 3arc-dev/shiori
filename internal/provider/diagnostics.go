@@ -34,7 +34,7 @@ func Diagnostics(ctx context.Context) DiagnosticReport {
 	}
 	for _, name := range []string{"codex", "cursor", "pi", "agy", "claude"} {
 		entry := Diagnostic{Provider: name}
-		bin := resolveBin(name, paths)
+		bin := candidateBin(name, paths)
 		if strings.ContainsRune(bin, '/') && !filepath.IsAbs(bin) {
 			entry.Error = "relative executable path depends on the session working directory"
 			report.Providers = append(report.Providers, entry)
@@ -55,6 +55,11 @@ func Diagnostics(ctx context.Context) DiagnosticReport {
 		entry.Path = path
 		if resolved, err := filepath.EvalSymlinks(path); err == nil {
 			entry.ResolvedPath = resolved
+		}
+		if name == "agy" && IsAgyEditor(path) {
+			entry.Error = ErrAgyEditor.Error()
+			report.Providers = append(report.Providers, entry)
+			continue
 		}
 		probeCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 		cmd := exec.CommandContext(probeCtx, path, "--version")

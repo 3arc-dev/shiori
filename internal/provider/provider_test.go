@@ -690,3 +690,64 @@ func TestCommandRejectsAGYOnJSONLPath(t *testing.T) {
 		t.Fatalf("unknown provider error = %v", err)
 	}
 }
+
+func TestAgyEditorSymlink(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("HOME", root)
+	for _, key := range []string{"SHIORI_CODEX_BIN", "SHIORI_GROK_BIN", "SHIORI_PI_BIN", "SHIORI_CLAUDE_BIN"} {
+		t.Setenv(key, "")
+	}
+	t.Setenv("SHIORI_STATE_DIR", root)
+	editor := filepath.Join(root, "Antigravity.app/Contents/Resources/app/bin/Antigravity")
+	if err := os.MkdirAll(filepath.Dir(editor), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(editor, []byte("#!/bin/sh\nexit 0\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(editor, filepath.Join(root, "agy")); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", root)
+	t.Setenv("SHIORI_AGY_BIN", "agy")
+	if got := Bin("agy"); got != "" {
+		t.Fatalf("selected editor as CLI: %q", got)
+	}
+	link := filepath.Join(root, "agy")
+	dir := t.TempDir()
+	cliPath := filepath.Join(dir, "agy")
+	if err := os.Symlink(editor, cliPath); err != nil {
+		t.Fatal(err)
+	}
+	if got := AgyCandidate(root + ":" + dir); got != link {
+		t.Fatalf("first rejected path: %q", got)
+	}
+	if err := os.Remove(cliPath); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(cliPath, []byte("#!/bin/sh\nexit 0\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if got := AgyCandidate(root + ":" + dir); got != cliPath {
+		t.Fatalf("later CLI: %q", got)
+	}
+	if err := os.Mkdir(filepath.Join(root, "local"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("SHIORI_AGY_BIN", "custom-agy")
+	if err := os.WriteFile(filepath.Join(root, "local/provider-paths.json"), []byte(`{"agy":"`+link+`"}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if got := Bin("agy"); got != "" {
+		t.Fatalf("selected configured editor as CLI: %q", got)
+	}
+	resolved, err := filepath.EvalSymlinks(editor)
+	entry := Diagnostics(t.Context()).Providers[3]
+	if err != nil || entry.Path != link || entry.ResolvedPath != resolved || entry.Error != ErrAgyEditor.Error() || entry.Available {
+		t.Fatalf("editor diagnostic: %+v, %v", entry, err)
+	}
+	cli := filepath.Join(root, "custom-agy")
+	if got := resolveBin("agy", map[string]string{"agy": cli}); got != cli {
+		t.Fatalf("configured CLI lost precedence: %q", got)
+	}
+}

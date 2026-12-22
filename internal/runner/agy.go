@@ -26,6 +26,9 @@ func StartACP(ctx context.Context, command Command, attach func(Identity) error)
 	if command.Provider != "agy" || !domain.ValidModeForProvider("agy", command.PermissionMode) {
 		return nil, errors.New("Invalid ACP execution settings")
 	}
+	if provider.Bin("agy") == "" {
+		return nil, provider.ErrAgyEditor
+	}
 	in, input, err := os.Pipe()
 	if err != nil {
 		return nil, err
@@ -69,6 +72,9 @@ func ACPChild(args []string) error {
 		return errors.New("Invalid ACP permission mode")
 	}
 	bin := provider.Bin("agy")
+	if bin == "" {
+		return provider.ErrAgyEditor
+	}
 	argv := []string{"acp", "--disable-telemetry"}
 	switch domain.EffectivePermissionMode("agy", command.PermissionMode) {
 	case "allow_all":

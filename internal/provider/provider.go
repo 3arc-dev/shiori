@@ -78,14 +78,52 @@ func readConfiguredPaths() (map[string]string, error) {
 	return paths, nil
 }
 
+var ErrAgyEditor = errors.New("agy points to the Antigravity editor; select the Antigravity CLI in settings or set SHIORI_AGY_BIN")
+
 // Bin selects the executable using the same rules as provider launches.
 func Bin(name string) string {
 	return resolveBin(name, ConfiguredPaths())
 }
 
 func resolveBin(name string, paths map[string]string) string {
-	if path := paths[name]; path != "" {
-		return path
+	bin := candidateBin(name, paths)
+	if name == "agy" && IsAgyEditor(bin) {
+		return ""
+	}
+	return bin
+}
+
+// The editor opens CLI arguments as files, even for --version.
+func IsAgyEditor(bin string) bool {
+	path, err := exec.LookPath(bin)
+	if err != nil {
+		return false
+	}
+	target, err := filepath.EvalSymlinks(path)
+	return err == nil && strings.HasSuffix(strings.ToLower(target), "/contents/resources/app/bin/antigravity")
+}
+
+// AgyCandidate searches absolute PATH entries, retaining the first rejected path for diagnostics.
+func AgyCandidate(path string) string {
+	var editor string
+	for _, dir := range filepath.SplitList(path) {
+		bin := filepath.Join(dir, "agy")
+		if !filepath.IsAbs(dir) || !IsExecutable(bin) {
+			continue
+		}
+		if !IsAgyEditor(bin) {
+			return bin
+		}
+		if editor == "" {
+			editor = bin
+		}
+	}
+	return editor
+}
+
+func candidateBin(name string, paths map[string]string) string {
+	if bin := paths[name]; bin != "" {
+		return bin
 	}
 	switch name {
 	case "cursor":
@@ -94,8 +132,8 @@ func resolveBin(name string, paths map[string]string) string {
 		if value := os.Getenv("SHIORI_AGY_BIN"); value != "" {
 			return value
 		}
-		if IsExecutable("/opt/homebrew/bin/agy") {
-			return "/opt/homebrew/bin/agy"
+		if bin := AgyCandidate("/opt/homebrew/bin:" + os.Getenv("PATH")); bin != "" {
+			return bin
 		}
 		return "agy"
 	case "codex":

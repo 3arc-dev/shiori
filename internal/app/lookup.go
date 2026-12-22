@@ -72,8 +72,12 @@ func (l *Lookup) Models(ctx context.Context, refresh bool) (ModelsResult, error)
 	go func() { defer wg.Done(); claude, claudeErr = lookupClaude(ctx) }()
 	go func() { defer wg.Done(); cursor, cursorErr = lookupCommand(ctx, provider.Bin("cursor"), "models") }()
 	if !agyDisabled {
-		wg.Add(1)
-		go func() { defer wg.Done(); agy, agyErr = lookupCommand(ctx, provider.Bin("agy"), "models") }()
+		if agyBin := provider.Bin("agy"); agyBin == "" {
+			agyErr = provider.ErrAgyEditor
+		} else {
+			wg.Add(1)
+			go func() { defer wg.Done(); agy, agyErr = lookupCommand(ctx, agyBin, "models") }()
+		}
 	}
 	wg.Wait()
 	if ctx.Err() != nil {
@@ -595,7 +599,7 @@ export default function (pi) {
     const models = ctx.modelRegistry.getAvailable().map(model => {
       const id = model.provider + "/" + model.id
       if (!model.reasoning) return { id, efforts: [] }
-      const level = settings.getModelThinkingLevel(model.provider, model.id) ?? settings.getDefaultThinkingLevel() ?? "medium"
+      const level = settings.getModelThinkingLevel?.(model.provider, model.id) ?? settings.getDefaultThinkingLevel() ?? "medium"
       return { id, efforts: getSupportedThinkingLevels(model), defaultEffort: clampThinkingLevel(model, level) }
     })
     // RPC mode redirects console and process.stdout to stderr.
