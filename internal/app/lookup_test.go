@@ -382,9 +382,9 @@ func TestClaudeModelEfforts(t *testing.T) {
 	bin := filepath.Join(t.TempDir(), "claude")
 	script := `#!/bin/sh
  read -r line
- printf '%s\n' '{"response":{"request_id":"1","subtype":"success","response":{"models":[{"value":"opus-test","resolvedModel":"opus-test"},{"value":"default","resolvedModel":"opus-test"},{"value":"opus","resolvedModel":"opus-test","supportsEffort":true,"supportedEffortLevels":["low","max"]},{"value":"other","supportsEffort":false}]}}}'
+ printf '%s\n' '{"response":{"request_id":"1","subtype":"success","response":{"models":[{"value":"opus-test","resolvedModel":"opus-test","supportedEffortLevels":["high"]},{"value":"default","resolvedModel":"opus-test"},{"value":"opus","resolvedModel":"opus-test","supportsEffort":true,"supportedEffortLevels":["low","max"]},{"value":"opus","resolvedModel":"opus-old","supportedEffortLevels":["high"]},{"value":"plan","resolvedModel":"opus"},{"value":"other","supportsEffort":false}]}}}'
  read -r line
- case "$line" in *opus*set_model*) ;; *) exit 1 ;; esac
+ case "$line" in *'"opus"'*set_model*) ;; *) exit 1 ;; esac
  printf '%s\n' '{"response":{"request_id":"2","subtype":"success"}}'
  read -r line
  printf '%s\n' '{"response":{"request_id":"3","subtype":"success","response":{"applied":{"effort":"low"}}}}'
@@ -402,10 +402,10 @@ func TestClaudeModelEfforts(t *testing.T) {
 	for _, option := range options {
 		ids = append(ids, option.ID)
 	}
-	if !reflect.DeepEqual(ids, []string{"default", "opus", "other", "sonnet", "haiku", "fable", "opusplan", "opus-old"}) {
+	if !reflect.DeepEqual(ids, []string{"default", "opus", "plan", "other", "sonnet", "haiku", "fable", "opusplan", "opus-old"}) {
 		t.Fatalf("unexpected Claude options: %v", ids)
 	}
-	if options[1].DefaultEffort != "low" || !reflect.DeepEqual(options[1].Efforts, []string{"low", "max"}) || options[2].Efforts == nil || len(options[2].Efforts) != 0 {
+	if options[1].ResolvedModel != "opus-test" || options[1].DefaultEffort != "low" || !reflect.DeepEqual(options[1].Efforts, []string{"low", "max"}) || options[3].Efforts == nil || len(options[3].Efforts) != 0 {
 		t.Fatalf("%+v", options)
 	}
 	// A closed control channel must not cache the incomplete defaults.
@@ -414,7 +414,7 @@ func TestClaudeModelEfforts(t *testing.T) {
 		t.Fatal(err)
 	}
 	models, err = lookupClaude(context.Background())
-	if err == nil || len(models) != 4 || models[2].DefaultEffort != "" {
+	if err == nil || len(models) != 4 || models[1].DefaultEffort != "" {
 		t.Fatalf("incomplete settings: %+v %v", models, err)
 	}
 }

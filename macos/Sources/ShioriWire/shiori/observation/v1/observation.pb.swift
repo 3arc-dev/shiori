@@ -469,6 +469,15 @@ public nonisolated struct Shiori_Observation_V1_ModelOption: Sendable {
   /// Clears the value of `defaultEffort`. Subsequent reads from it will return its default value.
   public mutating func clearDefaultEffort() {self._defaultEffort = nil}
 
+  public var resolvedModel: String {
+    get {_resolvedModel ?? String()}
+    set {_resolvedModel = newValue}
+  }
+  /// Returns true if `resolvedModel` has been explicitly set.
+  public var hasResolvedModel: Bool {self._resolvedModel != nil}
+  /// Clears the value of `resolvedModel`. Subsequent reads from it will return its default value.
+  public mutating func clearResolvedModel() {self._resolvedModel = nil}
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -477,6 +486,7 @@ public nonisolated struct Shiori_Observation_V1_ModelOption: Sendable {
   fileprivate var _label: String? = nil
   fileprivate var _efforts: Shiori_Observation_V1_EffortLevels? = nil
   fileprivate var _defaultEffort: String? = nil
+  fileprivate var _resolvedModel: String? = nil
 }
 
 public nonisolated struct Shiori_Observation_V1_EffortLevels: Sendable {
@@ -1430,7 +1440,7 @@ nonisolated extension Shiori_Observation_V1_ListModelsResponse: SwiftProtobuf.Me
 
 nonisolated extension Shiori_Observation_V1_ModelOption: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".ModelOption"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{1}label\0\u{1}efforts\0\u{3}default_effort\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{1}label\0\u{1}efforts\0\u{3}default_effort\0\u{3}resolved_model\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -1442,6 +1452,7 @@ nonisolated extension Shiori_Observation_V1_ModelOption: SwiftProtobuf.Message, 
       case 2: try { try decoder.decodeSingularStringField(value: &self._label) }()
       case 3: try { try decoder.decodeSingularMessageField(value: &self._efforts) }()
       case 4: try { try decoder.decodeSingularStringField(value: &self._defaultEffort) }()
+      case 5: try { try decoder.decodeSingularStringField(value: &self._resolvedModel) }()
       default: break
       }
     }
@@ -1464,6 +1475,9 @@ nonisolated extension Shiori_Observation_V1_ModelOption: SwiftProtobuf.Message, 
     try { if let v = self._defaultEffort {
       try visitor.visitSingularStringField(value: v, fieldNumber: 4)
     } }()
+    try { if let v = self._resolvedModel {
+      try visitor.visitSingularStringField(value: v, fieldNumber: 5)
+    } }()
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -1472,6 +1486,7 @@ nonisolated extension Shiori_Observation_V1_ModelOption: SwiftProtobuf.Message, 
     if lhs._label != rhs._label {return false}
     if lhs._efforts != rhs._efforts {return false}
     if lhs._defaultEffort != rhs._defaultEffort {return false}
+    if lhs._resolvedModel != rhs._resolvedModel {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

@@ -25,6 +25,7 @@ const lookupOutputLimit = 1 << 20
 var ErrUnavailable = errors.New("Failed to list models")
 
 type ModelOption struct {
+	ResolvedModel string   `json:"resolvedModel,omitempty"`
 	ID            string   `json:"id"`
 	Label         string   `json:"label"`
 	Efforts       []string `json:"efforts"`
@@ -61,7 +62,7 @@ func (l *Lookup) Models(ctx context.Context, refresh bool) (ModelsResult, error)
 	var wg sync.WaitGroup
 	var agy, cursor []byte
 	var pi []ModelOption
-	var claude []claudeOption
+	var claude []ModelOption
 	var agyErr, piErr, cursorErr error
 	var codex []ModelOption
 	var codexErr, claudeErr error
@@ -639,12 +640,7 @@ func lookupPi(ctx context.Context) ([]ModelOption, error) {
 	return nil, errors.New("Pi did not return its model registry")
 }
 
-type claudeOption struct {
-	ModelOption
-	resolved string
-}
-
-func lookupClaude(ctx context.Context) ([]claudeOption, error) {
+func lookupClaude(ctx context.Context) ([]ModelOption, error) {
 	enc, scanner, closeProcess, err := modelProcess(ctx, "claude", "--safe-mode", "-p", "--no-session-persistence", "--verbose", "--input-format", "stream-json", "--output-format", "stream-json")
 	if err != nil {
 		return nil, err
@@ -695,46 +691,57 @@ func lookupClaude(ctx context.Context) ([]claudeOption, error) {
 	if err := request("initialize", "", &init); err != nil {
 		return nil, err
 	}
-	var models []claudeOption
+	var models []ModelOption
+	seen := map[string]bool{}
+	targets := map[string]bool{}
 	for _, m := range init.Models {
-		if !domain.ValidModel(&m.ID) {
+		if seen[m.ID] || !domain.ValidModel(&m.ID) {
 			continue
 		}
 		option := ModelOption{ID: m.ID, Label: m.Label}
+		if m.ID != "default" && m.Resolved != m.ID && domain.ValidModel(&m.Resolved) {
+			option.ResolvedModel = m.Resolved
+			targets[m.Resolved] = true
+		}
 		if m.Supports != nil && !*m.Supports {
 			option.Efforts = []string{}
 		} else if len(m.Efforts) > 0 {
 			option.Efforts = m.Efforts
-			var settings struct {
-				Applied struct {
-					Effort string `json:"effort"`
-				} `json:"applied"`
-			}
-			if err == nil {
-				err = request("set_model", m.ID, nil)
-				if err == nil {
-					err = request("get_settings", "", &settings)
-				}
-				option.DefaultEffort = settings.Applied.Effort
-			}
 		}
-		models = append(models, claudeOption{option, m.Resolved})
+		models = appendModel(models, seen, option)
+	}
+	// Keep live aliases even when another alias resolves to them.
+	models = slices.DeleteFunc(models, func(m ModelOption) bool { return targets[m.ID] && m.ResolvedModel == "" && m.ID != "default" })
+	for i, m := range models {
+		if len(m.Efforts) == 0 {
+			continue
+		}
+		var settings struct {
+			Applied struct {
+				Effort string `json:"effort"`
+			} `json:"applied"`
+		}
+		if err = request("set_model", m.ID, nil); err != nil {
+			break
+		}
+		if err = request("get_settings", "", &settings); err != nil {
+			break
+		}
+		models[i].DefaultEffort = settings.Applied.Effort
 	}
 	return models, err
 }
 
-func claudeModels(claude []claudeOption, pi []ModelOption) []ModelOption {
-	// Reserve alias targets before merging fixed IDs from either source.
-	// The default follows Claude Code's recommendation independently.
+func claudeModels(claude []ModelOption, pi []ModelOption) []ModelOption {
 	seen := map[string]bool{}
-	for _, m := range claude {
-		if m.ID != "default" && m.resolved != "" && m.resolved != m.ID {
-			seen[m.resolved] = true
-		}
-	}
 	var models []ModelOption
 	for _, m := range claude {
-		models = appendModel(models, seen, m.ModelOption)
+		models = appendModel(models, seen, m)
+	}
+	for _, m := range claude {
+		if m.ResolvedModel != "" {
+			seen[m.ResolvedModel] = true
+		}
 	}
 	for _, m := range []ModelOption{
 		{ID: "opus", Label: "Opus"}, {ID: "sonnet", Label: "Sonnet"}, {ID: "haiku", Label: "Haiku"},

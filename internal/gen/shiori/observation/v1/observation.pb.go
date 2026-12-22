@@ -693,6 +693,7 @@ type ModelOption struct {
 	// Missing or null means unknown. An empty array explicitly disables effort selection.
 	Efforts       *EffortLevels `protobuf:"bytes,3,opt,name=efforts,proto3" json:"efforts,omitempty"`
 	DefaultEffort *string       `protobuf:"bytes,4,opt,name=default_effort,json=defaultEffort,proto3,oneof" json:"default_effort,omitempty"`
+	ResolvedModel *string       `protobuf:"bytes,5,opt,name=resolved_model,json=resolvedModel,proto3,oneof" json:"resolved_model,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -751,6 +752,13 @@ func (x *ModelOption) GetEfforts() *EffortLevels {
 func (x *ModelOption) GetDefaultEffort() string {
 	if x != nil && x.DefaultEffort != nil {
 		return *x.DefaultEffort
+	}
+	return ""
+}
+
+func (x *ModelOption) GetResolvedModel() string {
+	if x != nil && x.ResolvedModel != nil {
+		return *x.ResolvedModel
 	}
 	return ""
 }
@@ -1714,15 +1722,17 @@ const file_shiori_observation_v1_observation_proto_rawDesc = "" +
 	"\x06errors\x18\x06 \x03(\v25.shiori.observation.v1.ListModelsResponse.ErrorsEntryR\x06errors\x1a9\n" +
 	"\vErrorsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xcc\x01\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\x8b\x02\n" +
 	"\vModelOption\x12\x13\n" +
 	"\x02id\x18\x01 \x01(\tH\x00R\x02id\x88\x01\x01\x12\x19\n" +
 	"\x05label\x18\x02 \x01(\tH\x01R\x05label\x88\x01\x01\x12=\n" +
 	"\aefforts\x18\x03 \x01(\v2#.shiori.observation.v1.EffortLevelsR\aefforts\x12*\n" +
-	"\x0edefault_effort\x18\x04 \x01(\tH\x02R\rdefaultEffort\x88\x01\x01B\x05\n" +
+	"\x0edefault_effort\x18\x04 \x01(\tH\x02R\rdefaultEffort\x88\x01\x01\x12*\n" +
+	"\x0eresolved_model\x18\x05 \x01(\tH\x03R\rresolvedModel\x88\x01\x01B\x05\n" +
 	"\x03_idB\b\n" +
 	"\x06_labelB\x11\n" +
-	"\x0f_default_effort\"$\n" +
+	"\x0f_default_effortB\x11\n" +
+	"\x0f_resolved_model\"$\n" +
 	"\fEffortLevels\x12\x14\n" +
 	"\x05items\x18\x01 \x03(\tR\x05items\"3\n" +
 	"\x0fGetQuotaRequest\x12\x17\n" +
