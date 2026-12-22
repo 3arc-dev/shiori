@@ -7,6 +7,8 @@ public struct SidebarProjectExpansion: Equatable, Sendable {
 
     /// Groups the user has explicitly expanded. Persisted across launches.
     public var expandedIds: Set<String>
+    /// Showing all sessions is independent of whether the project is open.
+    private var fullListIds: Set<String> = []
     /// Groups the user collapsed while the selected thread was inside them.
     /// Cleared when the selection moves back into the group, so the thread becomes reachable again.
     public var suppressedAutoExpandIds: Set<String>
@@ -22,6 +24,20 @@ public struct SidebarProjectExpansion: Equatable, Sendable {
 
     public func save(to defaults: UserDefaults = .standard) {
         defaults.set(Array(expandedIds).sorted(), forKey: Self.defaultsKey)
+    }
+
+    public mutating func toggleFullList(_ groupId: String) {
+        fullListIds.formSymmetricDifference([groupId])
+    }
+
+    public func showsAll(_ groupId: String, isSearching: Bool) -> Bool {
+        isSearching || fullListIds.contains(groupId)
+    }
+
+    public func rows(
+        for groupId: String, families: [SidebarThreadFamily], preview: [SidebarThreadFamily], isSearching: Bool
+    ) -> [SidebarThreadFamily] {
+        showsAll(groupId, isSearching: isSearching) ? families : preview
     }
 
     public func isExpanded(groupId: String, selectedGroupId: String?, isSearching: Bool) -> Bool {

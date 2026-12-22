@@ -178,6 +178,11 @@ private struct RenameThreadSheetTarget: Identifiable {
     let thread: ThreadItem
 }
 
+private extension AppStore.ProjectGroup {
+    var headerRowId: String { "project:" + id }
+    var moreRowId: String { "more:" + id }
+}
+
 private struct SidebarDragPreview {
     let title: String
     let icon: String
@@ -255,7 +260,6 @@ struct ContentView: View {
     @State private var sidebarFocusTrigger = 0
     @State private var lastSidebarFocusTrigger = 0
     @State private var lastSearchFocusTrigger = 0
-    @State private var expandedThreadGroupIds: Set<String> = []
     @State private var handoffSheet: HandoffSheetTarget?
     @State private var renameSheet: RenameThreadSheetTarget?
     @State private var showArchivedSection = false
@@ -403,7 +407,7 @@ struct ContentView: View {
             previewedFile = nil
             sidebarScrollTarget = newId
             guard let newId else { return }
-            if isSidebarSearching && !visibleSidebarThreads.contains(where: { $0.id == newId }) {
+            if isSidebarSearching && !sidebarRowIds.contains(newId) {
                 store.searchQuery = ""
             }
             if let groupId = selectedSidebarGroupId(in: store.groupedThreads) {
@@ -684,9 +688,12 @@ struct ContentView: View {
                 .onChange(of: sidebarScrollTarget) { _, id in
                     if let id { proxy.scrollTo(id) }
                 }
-                .onChange(of: isSidebarSessionListFocused ? visibleSidebarThreads.map(\.id) : nil) { previous, ids in
+                .onChange(of: isSidebarSessionListFocused ? sidebarRowIds : nil) { previous, ids in
                     guard let ids else { sidebarCursor.id = nil; return }
-                    if previous != nil, let id = sidebarCursor.id, ids.contains(id) { return }
+                    if previous != nil, let id = sidebarCursor.id, ids.contains(id) {
+                        if id.hasPrefix("more:") { proxy.scrollTo(id) }
+                        return
+                    }
                     sidebarCursor.move(in: ids, selected: store.selectedThreadId)
                     if let id = sidebarCursor.id { proxy.scrollTo(id) }
                 }
@@ -699,13 +706,19 @@ struct ContentView: View {
                         guard store.canTypePrompt else { return .ignored }
                         store.focusPromptTrigger += 1
                     } else if press.key == .return {
-                        if press.phase == .down, let id = sidebarCursor.id,
-                           visibleSidebarThreads.contains(where: { $0.id == id }) {
-                            store.selectThread(id, focusPrompt: false)
+                        if press.phase == .down, let id = sidebarCursor.id, sidebarRowIds.contains(id) {
+                            let groups = store.groupedThreads
+                            if let group = groups.first(where: { $0.headerRowId == id }) {
+                                store.sidebarExpansion.toggle(groupId: group.id, selectedGroupId: selectedSidebarGroupId(in: groups))
+                            } else if let group = groups.first(where: { $0.moreRowId == id }) {
+                                store.sidebarExpansion.toggleFullList(group.id)
+                            } else {
+                                store.selectThread(id, focusPrompt: false)
+                            }
                         }
                     } else {
                         let offset = press.key == .upArrow || press.key == "k" ? -1 : 1
-                        sidebarCursor.move(in: visibleSidebarThreads.map(\.id), selected: store.selectedThreadId, by: offset)
+                        sidebarCursor.move(in: sidebarRowIds, selected: store.selectedThreadId, by: offset)
                         if let id = sidebarCursor.id { proxy.scrollTo(id) }
                     }
                     return .handled
@@ -748,7 +761,7 @@ struct ContentView: View {
     }
 
     private func showsAllSidebarThreads(in group: AppStore.ProjectGroup) -> Bool {
-        expandedThreadGroupIds.contains(group.id) || isSidebarSearching
+        store.sidebarExpansion.showsAll(group.id, isSearching: isSidebarSearching)
     }
 
     private func sidebarThreadList(for group: AppStore.ProjectGroup) -> (rows: [SidebarThreadFamily], hiddenCount: Int) {
@@ -757,7 +770,7 @@ struct ContentView: View {
         let preview = sidebarPreviewFamilies(
             families, selectedId: store.selectedThreadId, pinnedIds: Set(store.pinnedThreadIds), unreadIds: unreadIds
         )
-        let rows = showsAllSidebarThreads(in: group) ? families : preview
+        let rows = store.sidebarExpansion.rows(for: group.id, families: families, preview: preview, isSearching: isSidebarSearching)
         return (rows, families.count - preview.count)
     }
 
@@ -769,13 +782,26 @@ struct ContentView: View {
         families.flatMap { isSubagentExpanded($0) ? $0.allThreads : [$0.thread] }
     }
 
-    private var visibleSidebarThreads: [ThreadItem] {
+    private var sidebarRowIds: [String] {
         let groups = store.groupedThreads
         let selectedGroupId = selectedSidebarGroupId(in: groups)
-        let threads = groups.filter {
-            isSidebarProjectExpanded($0, selectedGroupId: selectedGroupId)
-        }.flatMap { visibleThreads(in: sidebarThreadList(for: $0).rows) }
-        return isSidebarArchiveExpanded ? threads + visibleThreads(in: sidebarThreadFamilies(store.archivedThreads)) : threads
+        var ids: [String] = []
+        for group in groups {
+            if !isSidebarSearching { ids.append(group.headerRowId) }
+            guard isSidebarProjectExpanded(group, selectedGroupId: selectedGroupId) else { continue }
+            let list = sidebarThreadList(for: group)
+            ids += visibleThreads(in: list.rows).map(\.id)
+            if !isSidebarSearching && list.hiddenCount > 0 { ids.append(group.moreRowId) }
+        }
+        if isSidebarArchiveExpanded {
+            ids += visibleThreads(in: sidebarThreadFamilies(store.archivedThreads)).map(\.id)
+        }
+        return ids
+    }
+
+    private func sidebarControlRing(_ id: String) -> some View {
+        KeyboardFocusRing(focused: isSidebarSessionListFocused && sidebarCursor.id == id,
+                          surface: palette?[1] ?? .windowBackgroundColor)
     }
 
     private func sidebarProjectSection(_ group: AppStore.ProjectGroup, selectedGroupId: String?) -> some View {
@@ -800,9 +826,6 @@ struct ContentView: View {
             HStack(spacing: 4) {
                 Button {
                     store.sidebarExpansion.toggle(groupId: group.id, selectedGroupId: selectedGroupId)
-                    if !isCollapsed {
-                        expandedThreadGroupIds.remove(group.id)
-                    }
                 } label: {
                     HStack(spacing: 5) {
                         Image(systemName: isCollapsed ? "chevron.right" : "chevron.down")
@@ -828,6 +851,8 @@ struct ContentView: View {
                 }
                 .buttonStyle(.plain)
                 .disabled(isSidebarSearching)
+                .id(group.headerRowId)
+                .overlay { sidebarControlRing(group.headerRowId) }
                 .help((isCollapsed ? UIString.expand.text(language) : UIString.collapse.text(language)) + " · " + group.cwd)
 
                 if isPinned && !isSidebarSearching {
@@ -979,12 +1004,10 @@ struct ContentView: View {
                     if hiddenCount > 0 && !isSidebarSearching {
                         let showAll = showsAllSidebarThreads(in: group)
                         Button(showAll ? UIString.showFewer.text(language) : String(format: UIString.showMore.text(language), Int64(hiddenCount))) {
-                            if showAll {
-                                expandedThreadGroupIds.remove(group.id)
-                            } else {
-                                expandedThreadGroupIds.insert(group.id)
-                            }
+                            store.sidebarExpansion.toggleFullList(group.id)
                         }
+                        .id(group.moreRowId)
+                        .overlay { sidebarControlRing(group.moreRowId) }
                         .buttonStyle(.plain)
                         .shioriFont(.caption)
                         .foregroundStyle(.secondary)
