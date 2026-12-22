@@ -97,6 +97,7 @@ message ModelOption {
   // Missing or null means unknown. An empty array explicitly disables effort selection.
   EffortLevels efforts = 3;
   optional string default_effort = 4;
+  optional string resolved_model = 5;
 }
 
 message EffortLevels {

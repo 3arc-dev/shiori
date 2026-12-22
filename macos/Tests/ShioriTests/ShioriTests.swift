@@ -920,6 +920,20 @@ final class ShioriTests: XCTestCase {
         XCTAssertEqual(traceAfterRestart, trace)
     }
 
+    func testSavedClaudeFixedModelKeepsItsIDAndAliasEfforts() throws {
+        let data = Data(#"{"claude":[{"id":"opus","label":"Opus","resolvedModel":"opus-test","efforts":["low","max"],"defaultEffort":"low"}]}"#.utf8)
+        let catalog = try JSONDecoder().decode(ModelCatalog.self, from: data)
+        XCTAssertEqual(catalog.options(for: .claude, including: "opus"), catalog.claude)
+        let fixed = "opus-test"
+        let picker = catalog.options(for: .claude, including: fixed)
+        XCTAssertEqual(picker.map(\.id), [fixed, "opus"])
+        let caps = providerUICapabilities(for: .claude, selectedModelOrBase: fixed, catalog: catalog)
+        XCTAssertEqual(caps.modelOptions, picker)
+        XCTAssertEqual(caps.availableEfforts, [.low, .max])
+        XCTAssertEqual(caps.defaultEffort, .low)
+        XCTAssertEqual(catalog.wireSettings(for: .claude, model: fixed, effort: .max).model, fixed)
+    }
+
     func testProviderUICapabilitiesAndAgyModelGrouping() {
         let catalog = ModelCatalog(
             codex: [ModelOption(id: "gpt-6.1-sol", label: "gpt-6.1-sol", efforts: [.low, .medium, .high, .xhigh], defaultEffort: .low)],

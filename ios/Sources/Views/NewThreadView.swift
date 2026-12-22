@@ -26,7 +26,7 @@ struct NewThreadView: View {
         }
     }
 
-    private var modelOptions: [ModelOption] { store.models.options(for: provider) }
+    private var modelOptions: [ModelOption] { store.models.options(for: provider, including: model) }
     private var selectedModel: String? {
         modelOptions.first { $0.id == model }?.id
     }

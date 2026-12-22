@@ -283,6 +283,7 @@ public struct ModelOption: Codable, Equatable, Sendable, Identifiable {
     public var id: String
     public var label: String
 
+    public var resolvedModel: String?
     public var efforts: [EffortLevel]?
     public var defaultEffort: EffortLevel?
 
@@ -340,6 +341,16 @@ public struct ModelCatalog: Codable, Equatable, Sendable {
             return (resolveModelVariant(baseId: model, effort: effort, options: options(for: provider)), nil)
         }
         return (model.isEmpty ? nil : model, effort)
+    }
+
+    public func options(for provider: ProviderKind, including selection: String) -> [ModelOption] {
+        let options = options(for: provider)
+        guard provider == .claude, !selection.isEmpty, !options.contains(where: { $0.id == selection }) else {
+            return options
+        }
+        let alias = options.first { $0.resolvedModel == selection }
+        let fixed = ModelOption(id: selection, label: selection, efforts: alias?.efforts, defaultEffort: alias?.defaultEffort)
+        return [fixed] + options
     }
 
     public func options(for provider: ProviderKind) -> [ModelOption] {
@@ -487,7 +498,7 @@ public func providerUICapabilities(
     selectedModelOrBase: String,
     catalog: ModelCatalog
 ) -> ProviderUICapabilities {
-    var options = catalog.options(for: provider)
+    var options = catalog.options(for: provider, including: selectedModelOrBase)
     var allowsUnspecified = true
     if provider.embedsEffortInModel {
         let families = groupModelVariants(options)

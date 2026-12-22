@@ -25,6 +25,7 @@ const lookupOutputLimit = 1 << 20
 var ErrUnavailable = errors.New("Failed to list models")
 
 type ModelOption struct {
+	ResolvedModel string   `json:"resolvedModel,omitempty"`
 	ID            string   `json:"id"`
 	Label         string   `json:"label"`
 	Efforts       []string `json:"efforts"`
@@ -60,7 +61,8 @@ func (l *Lookup) Models(ctx context.Context, refresh bool) (ModelsResult, error)
 	var result ModelsResult
 	var wg sync.WaitGroup
 	var agy, cursor []byte
-	var pi, claude []ModelOption
+	var pi []ModelOption
+	var claude []ModelOption
 	var agyErr, piErr, cursorErr error
 	var codex []ModelOption
 	var codexErr, claudeErr error
@@ -695,47 +697,66 @@ func lookupClaude(ctx context.Context) ([]ModelOption, error) {
 	}
 	var models []ModelOption
 	seen := map[string]bool{}
+	targets := map[string]bool{}
 	for _, m := range init.Models {
-		if !domain.ValidModel(&m.ID) {
+		if seen[m.ID] || !domain.ValidModel(&m.ID) {
 			continue
 		}
 		option := ModelOption{ID: m.ID, Label: m.Label}
+		if m.ID != "default" && m.Resolved != m.ID && domain.ValidModel(&m.Resolved) {
+			option.ResolvedModel = m.Resolved
+			targets[m.Resolved] = true
+		}
 		if m.Supports != nil && !*m.Supports {
 			option.Efforts = []string{}
 		} else if len(m.Efforts) > 0 {
 			option.Efforts = m.Efforts
-			var settings struct {
-				Applied struct {
-					Effort string `json:"effort"`
-				} `json:"applied"`
-			}
-			if err == nil {
-				err = request("set_model", m.ID, nil)
-				if err == nil {
-					err = request("get_settings", "", &settings)
-				}
-				option.DefaultEffort = settings.Applied.Effort
-			}
 		}
 		models = appendModel(models, seen, option)
-		if m.Resolved != "" {
-			option.ID, option.Label = m.Resolved, m.Resolved
-			models = appendModel(models, seen, option)
+	}
+	// Keep built-in and live aliases even when another alias resolves to them.
+	for _, alias := range claudeBuiltIns {
+		delete(targets, alias.ID)
+	}
+	models = slices.DeleteFunc(models, func(m ModelOption) bool { return targets[m.ID] && m.ResolvedModel == "" && m.ID != "default" })
+	for i, m := range models {
+		if len(m.Efforts) == 0 {
+			continue
 		}
+		var settings struct {
+			Applied struct {
+				Effort string `json:"effort"`
+			} `json:"applied"`
+		}
+		if err = request("set_model", m.ID, nil); err != nil {
+			break
+		}
+		if err = request("get_settings", "", &settings); err != nil {
+			break
+		}
+		models[i].DefaultEffort = settings.Applied.Effort
 	}
 	return models, err
 }
 
-func claudeModels(models, pi []ModelOption) []ModelOption {
+var claudeBuiltIns = []ModelOption{
+	{ID: "opus", Label: "Opus"}, {ID: "sonnet", Label: "Sonnet"}, {ID: "haiku", Label: "Haiku"},
+	{ID: "fable", Label: "Fable"}, {ID: "opusplan", Label: "Opus Plan"},
+}
+
+func claudeModels(claude []ModelOption, pi []ModelOption) []ModelOption {
 	seen := map[string]bool{}
-	for _, m := range models {
-		seen[m.ID] = true
-	}
-	for _, m := range []ModelOption{
-		{ID: "opus", Label: "Opus"}, {ID: "sonnet", Label: "Sonnet"}, {ID: "haiku", Label: "Haiku"},
-		{ID: "fable", Label: "Fable"}, {ID: "opusplan", Label: "Opus Plan"},
-	} {
+	var models []ModelOption
+	for _, m := range claude {
 		models = appendModel(models, seen, m)
+	}
+	for _, m := range claudeBuiltIns {
+		models = appendModel(models, seen, m)
+	}
+	for _, m := range claude {
+		if m.ResolvedModel != "" {
+			seen[m.ResolvedModel] = true
+		}
 	}
 	for _, m := range pi {
 		if id, ok := strings.CutPrefix(m.ID, "anthropic/"); ok {
