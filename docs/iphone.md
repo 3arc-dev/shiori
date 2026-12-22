@@ -18,6 +18,53 @@ Build the iPhone app, desktop app and daemon from the same revision. The Connect
 
 3. Select the `ShioriIOS` target, set your development team under Signing & Capabilities, then build and run on the connected iPhone.
 
+### Repeat installs from Terminal
+
+Select full Xcode in Xcode Settings → Locations → Command Line Tools.
+Sign in under Apple Accounts, enable automatic signing and complete the
+first run above. Pair by USB, unlock the phone, trust the Mac and enable
+Developer Mode in Settings → Privacy & Security. If prompted, trust the
+developer under General → VPN & Device Management.
+
+Copy the Development Team ID (10 uppercase letters or digits) from the target's Build
+Settings. Export it once per shell or put the export in your shell profile.
+The script uses Bash, Python 3, XcodeGen and Xcode with devicectl.
+
+```sh
+export DEVELOPMENT_TEAM=YOURTEAMID
+scripts/install_ios.sh
+```
+
+The script regenerates the project, replacing manual edits. The generated
+`ShioriIOS` app target keeps the supplied team, automatic signing and bundle
+ID when opened in Xcode. Running XcodeGen directly resets these settings.
+The script
+builds Debug, installs and relaunches Shiori on the sole available iPhone
+running iOS 17 or later. With multiple candidates it prints names and UDIDs
+and stops. Run `scripts/install_ios.sh UDID` or export `SHIORI_IOS_DEVICE`.
+The argument wins. An unavailable selection stops the run.
+
+If your team cannot register `dev.3arc.shiori.ios`, export
+`SHIORI_IOS_BUNDLE_ID` with a unique reverse-DNS ID such as
+`com.example.shiori` (letters, digits and hyphens in each dot-separated
+component). Use the same ID
+in Xcode for the first run. Changing IDs installs a separate app.
+Automatic signing may register the device and App ID and create or update
+certificates and profiles in your developer account.
+
+A free Personal Team can test locally. Its provisioning profiles expire
+after seven days. Run the script again to sign and reinstall. Paid Apple
+Developer Program membership adds distribution options such as TestFlight.
+This script still uses development signing. See [Apple account limits](https://developer.apple.com/help/account/basics/about-your-developer-account).
+
+After [pairing in Xcode](https://developer.apple.com/documentation/xcode/managing-your-simulated-and-physical-devices-in-device-hub/),
+Wi-Fi works when the Mac and phone share an IPv6-enabled network and Xcode
+shows the phone as available. For missing tools, discovery errors or invalid
+JSON, check the selected Xcode installation first. If no eligible phone
+appears, reconnect by USB and check pairing and trust in Xcode.
+
+### Network compatibility
+
 One build supports both networks. The pairing code supplies the receiver’s IP address and CA public-key pin. Keep existing pairings when updating from a compatible version with the same Keychain access. If the address or CA changes, pair again and revoke the old entry. No rebuild is needed. See [iOS distribution and ATS](ios-distribution.md) for the security model and App Review notes.
 
 If your custom build used an ATS exception for a MagicDNS hostname with a
