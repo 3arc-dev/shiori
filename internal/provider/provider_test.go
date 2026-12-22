@@ -694,7 +694,7 @@ func TestCommandRejectsAGYOnJSONLPath(t *testing.T) {
 func TestAgyEditorSymlink(t *testing.T) {
 	root := t.TempDir()
 	t.Setenv("SHIORI_STATE_DIR", root)
-	editor := filepath.Join(root, "Antigravity.app/Contents/Resources/app/bin/antigravity")
+	editor := filepath.Join(root, "Antigravity.app/Contents/Resources/app/bin/Antigravity")
 	if err := os.MkdirAll(filepath.Dir(editor), 0700); err != nil {
 		t.Fatal(err)
 	}
@@ -709,8 +709,21 @@ func TestAgyEditorSymlink(t *testing.T) {
 	if got := Bin("agy"); got != "" {
 		t.Fatalf("selected editor as CLI: %q", got)
 	}
-	if got := resolveBin("agy", map[string]string{"agy": editor}); got != "" {
+	link := filepath.Join(root, "agy")
+	if err := os.Mkdir(filepath.Join(root, "local"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("SHIORI_AGY_BIN", "custom-agy")
+	if err := os.WriteFile(filepath.Join(root, "local/provider-paths.json"), []byte(`{"agy":"`+link+`"}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if got := Bin("agy"); got != "" {
 		t.Fatalf("selected configured editor as CLI: %q", got)
+	}
+	resolved, err := filepath.EvalSymlinks(editor)
+	entry := Diagnostics(t.Context()).Providers[3]
+	if err != nil || entry.Path != link || entry.ResolvedPath != resolved || entry.Error != ErrAgyEditor.Error() || entry.Available {
+		t.Fatalf("editor diagnostic: %+v, %v", entry, err)
 	}
 	cli := filepath.Join(root, "custom-agy")
 	if got := resolveBin("agy", map[string]string{"agy": cli}); got != cli {

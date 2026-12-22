@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/3arc-dev/shiori/internal/domain"
+	"github.com/3arc-dev/shiori/internal/provider"
 	"github.com/3arc-dev/shiori/internal/runner"
 	"github.com/3arc-dev/shiori/internal/state"
 )
@@ -693,5 +694,17 @@ func TestACPRequestDropsSessionLoadReplayAndKeepsPromptOutput(t *testing.T) {
 	}
 	if len(turn.buffer.pending) != 1 || turn.buffer.pending[0].Value["text"] != "turn 2 answer" {
 		t.Fatalf("expected only turn 2 answer, got %#v", turn.buffer.pending)
+	}
+}
+
+func TestStartACPRejectsEditorBeforeAttach(t *testing.T) {
+	t.Setenv("SHIORI_AGY_BIN", fakeAgyEditor(t, t.TempDir()))
+	command := runner.Command{Provider: "agy", PermissionMode: "inherit"}
+	process, err := runner.StartACP(t.Context(), command, func(runner.Identity) error {
+		t.Error("attached a child for the editor")
+		return provider.ErrAgyEditor
+	})
+	if process != nil || err != provider.ErrAgyEditor {
+		t.Fatalf("StartACP returned %v, %v", process, err)
 	}
 }

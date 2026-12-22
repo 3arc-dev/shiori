@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/3arc-dev/shiori/internal/provider"
 )
 
 func TestNativeQuota(t *testing.T) {
@@ -143,5 +145,52 @@ func TestNativeQuotaProviderOverrides(t *testing.T) {
 			}
 		}
 		config = "{}"
+	}
+}
+
+func fakeAgyEditor(t *testing.T, root string) string {
+	t.Helper()
+	t.Setenv("SHIORI_STATE_DIR", root)
+	editor := filepath.Join(root, "Contents/Resources/app/bin/antigravity")
+	if err := os.MkdirAll(filepath.Dir(editor), 0700); err != nil {
+		t.Fatal(err)
+	}
+	marker := filepath.Join(root, "editor-ran")
+	if err := os.WriteFile(editor, []byte("#!/bin/sh\necho ran > \""+marker+"\"\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if _, err := os.Stat(marker); !os.IsNotExist(err) {
+			t.Error("editor was executed")
+		}
+	})
+	link := filepath.Join(root, "agy")
+	if err := os.Symlink(editor, link); err != nil {
+		t.Fatal(err)
+	}
+	return link
+}
+
+func TestAgyQuotaRejectsEditor(t *testing.T) {
+	root := t.TempDir()
+	fakeAgyEditor(t, root)
+	dir := t.TempDir()
+	cli := filepath.Join(dir, "agy")
+	if err := os.WriteFile(cli, []byte("#!/bin/sh\nexit 1\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", root+":"+dir)
+	t.Setenv("SHIORI_AGY_BIN", "agy")
+	if _, err := agyQuota(t.Context()); err != provider.ErrAgyEditor {
+		t.Fatalf("explicit editor: %v", err)
+	}
+	t.Setenv("SHIORI_AGY_BIN", "")
+	if got, err := agyQuotaBin(providerEnv(), root); err != nil || got != cli {
+		t.Fatalf("later CLI: %q %v", got, err)
+	}
+	for _, path := range []string{"", root} {
+		if _, err := agyQuotaBin([]string{"PATH=" + path}, root); err != provider.ErrAgyEditor {
+			t.Fatalf("editor via PATH %q or bundle: %v", path, err)
+		}
 	}
 }

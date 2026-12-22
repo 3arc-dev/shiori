@@ -86,22 +86,45 @@ func Bin(name string) string {
 }
 
 func resolveBin(name string, paths map[string]string) string {
-	bin := paths[name]
-	if bin == "" {
-		bin = defaultBin(name)
-	}
-	// The macOS editor also installs an agy symlink and opens arguments as files.
-	if name == "agy" {
-		if path, err := exec.LookPath(bin); err == nil {
-			if target, err := filepath.EvalSymlinks(path); err == nil && strings.HasSuffix(target, "/Contents/Resources/app/bin/antigravity") {
-				return ""
-			}
-		}
+	bin := candidateBin(name, paths)
+	if name == "agy" && IsAgyEditor(bin) {
+		return ""
 	}
 	return bin
 }
 
-func defaultBin(name string) string {
+// The editor opens CLI arguments as files, even for --version.
+func IsAgyEditor(bin string) bool {
+	path, err := exec.LookPath(bin)
+	if err != nil {
+		return false
+	}
+	target, err := filepath.EvalSymlinks(path)
+	return err == nil && strings.HasSuffix(strings.ToLower(target), "/contents/resources/app/bin/antigravity")
+}
+
+// AgyCandidate searches absolute PATH entries, retaining the first rejected path for diagnostics.
+func AgyCandidate(path string) string {
+	var editor string
+	for _, dir := range filepath.SplitList(path) {
+		bin := filepath.Join(dir, "agy")
+		if !filepath.IsAbs(dir) || !IsExecutable(bin) {
+			continue
+		}
+		if !IsAgyEditor(bin) {
+			return bin
+		}
+		if editor == "" {
+			editor = bin
+		}
+	}
+	return editor
+}
+
+func candidateBin(name string, paths map[string]string) string {
+	if bin := paths[name]; bin != "" {
+		return bin
+	}
 	switch name {
 	case "cursor":
 		return GrokBin()
@@ -109,8 +132,8 @@ func defaultBin(name string) string {
 		if value := os.Getenv("SHIORI_AGY_BIN"); value != "" {
 			return value
 		}
-		if IsExecutable("/opt/homebrew/bin/agy") {
-			return "/opt/homebrew/bin/agy"
+		if bin := AgyCandidate("/opt/homebrew/bin:" + os.Getenv("PATH")); bin != "" {
+			return bin
 		}
 		return "agy"
 	case "codex":

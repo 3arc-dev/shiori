@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/3arc-dev/shiori/internal/domain"
+	"github.com/3arc-dev/shiori/internal/provider"
 )
 
 // enableAllProvidersForTest temporarily clears the default disable list so the
@@ -156,6 +157,19 @@ esac
 	if _, err := lookup.Models(context.Background(), false); !errors.Is(err, ErrUnavailable) {
 		t.Fatalf("expected ErrUnavailable when all fail, got %v", err)
 	}
+	editor := fakeAgyEditor(t, root)
+	t.Setenv("SHIORI_AGY_BIN", editor)
+	if _, err := lookup.Models(t.Context(), false); !errors.Is(err, ErrUnavailable) {
+		t.Fatalf("all failed with editor: %v", err)
+	}
+	t.Setenv("SHIORI_PI_BIN", okBin)
+	t.Setenv("SHIORI_GROK_BIN", okBin)
+	result, err := lookup.Models(t.Context(), false)
+	if err != nil || result.Errors["agy"] != provider.ErrAgyEditor.Error() || lookup.cached {
+		t.Fatalf("editor failure: %+v %v", result, err)
+	}
+	t.Setenv("SHIORI_AGY_BIN", failBin)
+	t.Setenv("SHIORI_GROK_BIN", failBin)
 	t.Setenv("SHIORI_CODEX_BIN", fakeCodex(t, "codex-ok"))
 	// Partial failure returns available models without caching incomplete data.
 	t.Setenv("SHIORI_PI_BIN", okBin)

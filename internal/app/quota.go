@@ -338,21 +338,44 @@ func quotaBin(env []string, name string) string {
 	return ""
 }
 
-func agyQuota(ctx context.Context) ([]QuotaRow, error) {
-	env := providerEnv()
+func agyQuotaBin(env []string, bundle string) (string, error) {
 	override := cmp.Or(provider.ConfiguredPaths()["agy"], os.Getenv("SHIORI_AGY_BIN"))
-	bin := quotaBin(env, cmp.Or(override, "agy"))
-	if bin == "" && override == "" {
-		filepath.WalkDir("/Applications/Antigravity.app", func(path string, d fs.DirEntry, err error) error {
-			if err == nil && d.Name() == "agy" && provider.IsExecutable(path) {
-				bin = path
-				return fs.SkipAll
+	var bin string
+	if override != "" {
+		bin = quotaBin(env, override)
+	} else {
+		for _, entry := range env {
+			if path, ok := strings.CutPrefix(entry, "PATH="); ok {
+				bin = provider.AgyCandidate(path)
 			}
-			return nil
-		})
+		}
+		if bin == "" || provider.IsAgyEditor(bin) {
+			filepath.WalkDir(bundle, func(path string, d fs.DirEntry, err error) error {
+				if err != nil || d.Name() != "agy" || !provider.IsExecutable(path) {
+					return nil
+				}
+				bin = path
+				if provider.IsAgyEditor(bin) {
+					return nil
+				}
+				return fs.SkipAll
+			})
+		}
 	}
 	if bin == "" {
-		return nil, errors.New("agy not found")
+		return "", errors.New("agy not found")
+	}
+	if provider.IsAgyEditor(bin) {
+		return "", provider.ErrAgyEditor
+	}
+	return bin, nil
+}
+
+func agyQuota(ctx context.Context) ([]QuotaRow, error) {
+	env := providerEnv()
+	bin, err := agyQuotaBin(env, "/Applications/Antigravity.app")
+	if err != nil {
+		return nil, err
 	}
 	version, err := lookupCommandEnv(ctx, env, bin, 15*time.Second, "--version")
 	if err != nil {

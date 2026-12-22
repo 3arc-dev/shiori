@@ -66,13 +66,15 @@ func (l *Lookup) Models(ctx context.Context, refresh bool) (ModelsResult, error)
 	var codexErr, claudeErr error
 	// Skip running binaries or making requests for temporarily disabled providers.
 	agyBin := provider.Bin("agy")
-	agyDisabled := domain.ProviderDisabled("agy") || agyBin == ""
+	agyDisabled := domain.ProviderDisabled("agy")
 	wg.Add(4)
 	go func() { defer wg.Done(); codex, codexErr = lookupCodex(ctx) }()
 	go func() { defer wg.Done(); pi, piErr = lookupPi(ctx) }()
 	go func() { defer wg.Done(); claude, claudeErr = lookupClaude(ctx) }()
 	go func() { defer wg.Done(); cursor, cursorErr = lookupCommand(ctx, provider.Bin("cursor"), "models") }()
-	if !agyDisabled {
+	if agyBin == "" {
+		agyErr = provider.ErrAgyEditor
+	} else if !agyDisabled {
 		wg.Add(1)
 		go func() { defer wg.Done(); agy, agyErr = lookupCommand(ctx, agyBin, "models") }()
 	}
