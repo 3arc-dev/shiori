@@ -2668,8 +2668,8 @@ final class AppStore {
             }
             let id = request.threadId
             let revision = self.threads.first(where: { $0.id == id })?.updatedAt
-            if let updated = try? await api.getThread(id: id),
-               self.threads.first(where: { $0.id == id })?.updatedAt == revision {
+            let detail = try? await api.getThread(id: id)
+            if let updated = detail, self.threads.first(where: { $0.id == id })?.updatedAt == revision {
                 if self.selectedThreadId == id {
                     self.selectedThread = updated
                 }
@@ -2677,14 +2677,23 @@ final class AppStore {
                     self.threads[index] = updated
                 }
                 self.updateCachedPermissions(for: updated)
-                if unresolvedConflict {
-                    unresolvedConflict = extractPendingPermissionRequests(from: updated).contains { $0.id == request.id }
-                }
-            }
-            if unresolvedConflict && self.alertMessage == nil {
-                self.alertMessage = UIString.permissionAnswerConflict.text(.stored())
             }
             await self.refreshList()
+            guard unresolvedConflict, self.alertMessage == nil else { return }
+
+            // Polling can advance the list while the detail read is suspended.
+            // A resolved request is evidence even when that snapshot cannot be installed.
+            if let detail, !extractPendingPermissionRequests(from: detail).contains(where: { $0.id == request.id }) {
+                return
+            }
+            if let listed = self.threads.first(where: { $0.id == id }) {
+                guard listed.status == .waitingPermission,
+                      listed.currentTurnId == nil || listed.currentTurnId == request.turnId else { return }
+                if let cached = self.cachedPermissionRequestsByThreadId[id],
+                   cached.updatedAt == listed.updatedAt, cached.updatedAt != revision,
+                   !cached.requests.contains(where: { $0.id == request.id }) { return }
+            }
+            self.alertMessage = UIString.permissionAnswerConflict.text(.stored())
         }
     }
 

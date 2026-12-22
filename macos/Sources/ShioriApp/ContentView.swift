@@ -413,9 +413,11 @@ struct ContentView: View {
     }
 
     private func presentRename(_ thread: ThreadItem) {
-        guard !store.renameBlocked else { return }
+        guard canPresentRename else { return }
         renameSheet = RenameThreadSheetTarget(thread: thread)
     }
+
+    private var canPresentRename: Bool { canRunSessionShortcuts && !store.renameBlocked }
 
     private var canRunSessionShortcuts: Bool {
         !store.isBooting && store.fatalError == nil && !store.showsSettings && !showQuota && !showCoreStatus
@@ -1207,6 +1209,7 @@ struct ContentView: View {
                 Button(UIString.renameEllipsis.text(language)) {
                     presentRename(thread)
                 }
+                .disabled(!canPresentRename)
                 Divider()
             }
             Button(String(format: UIString.copySessionMenu.text(language), sessionNumber)) {
@@ -1964,6 +1967,7 @@ struct ContentView: View {
                         .onHover { hovering in
                             isRenameButtonHovered = hovering
                         }
+                        .disabled(!canPresentRename)
                         .help(UIString.renameSessionHelp.text(language))
                         .accessibilityLabel(UIString.renameSession.text(language))
                     }
@@ -2048,6 +2052,7 @@ struct ContentView: View {
                     Button(UIString.renameEllipsis.text(language)) {
                         presentRename(thread)
                     }
+                    .disabled(!canPresentRename)
                     Divider()
                     if thread.isArchived {
                         Button(UIString.deleteThreadEllipsis.text(language), role: .destructive) {
