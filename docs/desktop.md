@@ -74,7 +74,7 @@ Create a project to keep its working directory and additional directories togeth
 
 **New Draft** (Command+N, Ctrl+B then n, or the project’s + button) opens a blank editor. An empty draft in the same directory can be reused. **Keep Draft** reserves a draft in the sidebar even if you clear its contents later.
 
-Search for sessions by title, project, provider, or path. Combine words to narrow the results, or type `#:` followed by the start of a session ID.
+Search for sessions by title, project, provider, or path. Combine words to narrow the results, or type `#:` followed by the start of a session ID. On macOS, press Ctrl+B then Space, paste a full session UUID without `#:`, and press Return to jump to that session.
 
 Click the session number beside the title to copy a reference such as `#:7a`. On Mac and iPhone, a reference in a prompt or reply opens the session when it matches exactly one displayed ID. In `Fix #123 in #:123`, only `#:123` opens a session. Older references containing letters, such as `#7a`, still work.
 

@@ -119,6 +119,16 @@ final class SessionShortcutTests: XCTestCase {
         }
     }
 
+    func testSearchPrefersBareFullUUIDOverTitleMatch() {
+        let id = "01234567-89ab-4cde-8012-3456789abcde"
+        let threads = [
+            makeThread(id: "other", title: id, cwd: "/tmp/repo"),
+            makeThread(id: id, title: "Target", cwd: "/tmp/repo"),
+        ]
+        XCTAssertEqual(SessionSearchResult.matching(" \(id.uppercased()) ", threads: threads, projects: []).map(\.id), [id])
+        XCTAssertEqual(SessionSearchResult.matching("01234567", threads: threads, projects: []).map(\.id), ["other"])
+    }
+
     func testSearchMatchesProjectAndTitleAndUsesFullIDs() {
         let project = ProjectItem(id: "p1", name: "\u{7BA1}\u{7406}\u{30C4}\u{30FC}\u{30EB}", cwd: "/tmp/tool")
         let threads = [

@@ -11,11 +11,16 @@ struct SessionSearchResult: Identifiable, Equatable {
 
     static func matching(_ query: String, threads: [ThreadItem], projects: [ProjectItem]) -> [Self] {
         let search = SessionQuery(query, projects: projects)
-        return threads.compactMap { thread in
-            guard search.matches(thread) else { return nil }
-            return Self(id: thread.id, shortID: thread.displayShortId, title: thread.title,
-                        project: search.projectName(for: thread), archived: thread.isArchived, readOnly: thread.readOnly)
+        func result(for thread: ThreadItem) -> Self {
+            Self(id: thread.id, shortID: thread.displayShortId, title: thread.title,
+                 project: search.projectName(for: thread), archived: thread.isArchived, readOnly: thread.readOnly)
         }
+        let text = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        if UUID(uuidString: text) != nil,
+           let session = threads.first(where: { $0.id.caseInsensitiveCompare(text) == .orderedSame }) {
+            return [result(for: session)]
+        }
+        return threads.compactMap { search.matches($0) ? result(for: $0) : nil }
     }
 }
 
