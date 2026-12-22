@@ -775,3 +775,112 @@ func writeCompletion(file *os.File, event domain.Completion) error {
 	}
 	return file.Sync()
 }
+
+// PermissionWorkerStatus checks process identity independently of daemon connectivity.
+func (tx *Tx) PermissionWorkerStatus(id, turnID string) string {
+	status, _ := tx.permissionWorker(id, turnID)
+	return status
+}
+
+func (tx *Tx) permissionWorker(id, turnID string) (string, *Run) {
+	r, err := tx.run(id)
+	if err != nil || r != nil && r.TurnID != turnID {
+		return "conflict", nil
+	}
+	active, err := tx.ownership(id)
+	if err != nil || active != nil && (active.TurnID != turnID || r != nil && active.RunID != r.ID) {
+		return "conflict", nil
+	}
+	if r != nil {
+		if status := permissionProcess(r.Owner); status != "gone" {
+			return status, r
+		}
+		if r.Reaped {
+			return "gone", r
+		}
+	} else if active == nil {
+		return "unknown", nil
+	}
+	// A surviving child record may identify the worker even without a run.
+	var path string
+	if r == nil {
+		path = tx.childPath(Run{ID: active.RunID})
+	} else if r.ChildID != "" {
+		path = tx.acpPath(r.ChildID)
+	} else {
+		path = tx.childPath(*r)
+	}
+	var c child
+	if err := readJSON(path, &c, true); err == nil {
+		if !validIdentity(c.Owner) || !validIdentity(c.Process) {
+			return "conflict", nil
+		}
+		if status := permissionProcess(c.Owner); status != "gone" {
+			return status, r
+		}
+		if permissionProcess(c.Process) != "gone" {
+			return "conflict", nil
+		}
+		return "unknown", r
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return "conflict", nil
+	}
+	if r == nil {
+		return "unknown", nil
+	}
+	return "gone", r
+}
+
+func permissionProcess(identity runner.Identity) string {
+	current, err := runner.Identify(identity.PID)
+	if err == nil && current.StartedAt == identity.StartedAt {
+		return "alive"
+	}
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		if !errors.Is(syscall.Kill(identity.PID, 0), syscall.ESRCH) {
+			return "conflict"
+		}
+		return "unknown"
+	}
+	return "gone"
+}
+
+// StopStalePermission never signals a process or answers an approval. Bind the
+// operator's decision to the waiting turn and recheck it under the writer lock.
+func (tx *Tx) StopStalePermission(id, turnID string, confirmed bool, now time.Time) error {
+	h, _, err := tx.owned(id)
+	if err != nil {
+		return err
+	}
+	if h.thread.Status != "waiting_permission" || len(h.thread.Turns) == 0 {
+		return domain.ErrConflict
+	}
+	turn := h.thread.Turns[len(h.thread.Turns)-1]
+	if turn.ID != turnID {
+		return domain.ErrConflict
+	}
+	status, r := tx.permissionWorker(id, turnID)
+	switch status {
+	case "alive":
+		return errors.New("The worker is still running")
+	case "gone":
+		return tx.recoverRun(id, now)
+	case "unknown":
+		if !confirmed {
+			return errors.New("Cannot verify worker or child exit. Verify both have exited before retrying with --confirm-worker-gone")
+		}
+	default:
+		return domain.ErrConflict
+	}
+	events := cancelPermissions(turn.Events, h.eventIndex)
+	end := &End{TurnID: turnID, Status: "stopped", ExitCode: 1, ErrorKind: domain.ErrorKindCanceled, ReapUnconfirmed: true}
+	if r != nil {
+		return tx.SaveOutput(id, r.ID, events, nil, end, now)
+	}
+	// Without a run record there is no completion to project. Preserve the
+	// unknown approval outcome so this turn cannot silently resume.
+	if err := tx.markUnknownApproval(id, turnID, now); err != nil {
+		return err
+	}
+	return tx.append(id, domain.Timestamp(now), change{Kind: "events", Events: events}, change{Kind: "finish", Finish: end})
+}

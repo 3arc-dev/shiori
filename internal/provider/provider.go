@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/3arc-dev/shiori/internal/domain"
+	"github.com/3arc-dev/shiori/internal/statepath"
 	"golang.org/x/sys/unix"
 )
 
@@ -25,7 +26,7 @@ func GrokBin() string {
 	if home, err := os.UserHomeDir(); err == nil {
 		for _, rel := range []string{".grok/bin/grok", ".local/bin/grok"} {
 			candidate := filepath.Join(home, rel)
-			if isExecutable(candidate) {
+			if IsExecutable(candidate) {
 				return candidate
 			}
 		}
@@ -33,33 +34,85 @@ func GrokBin() string {
 	return "grok"
 }
 
-func isExecutable(path string) bool {
+func IsExecutable(path string) bool {
 	info, err := os.Stat(path)
 	return err == nil && info.Mode().IsRegular() && unix.Access(path, unix.X_OK) == nil
 }
 
-var ErrAgyEditor = errors.New("agy points to the Antigravity editor; set SHIORI_AGY_BIN to the Antigravity CLI")
+// ConfiguredPaths reads the Mac settings on demand so a running daemon sees edits.
+func ConfiguredPaths() map[string]string {
+	paths, _ := readConfiguredPaths()
+	return paths
+}
+
+func readConfiguredPaths() (map[string]string, error) {
+	root, err := statepath.DefaultRoot()
+	if err != nil {
+		return nil, err
+	}
+	data, err := os.ReadFile(filepath.Join(root, "local", "provider-paths.json"))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var paths map[string]string
+	if err := json.Unmarshal(data, &paths); err != nil {
+		return nil, err
+	}
+	if paths == nil {
+		return nil, errors.New("expected an object mapping providers to executable paths")
+	}
+	var invalid []string
+	for name, path := range paths {
+		if !filepath.IsAbs(path) {
+			delete(paths, name)
+			invalid = append(invalid, name)
+		}
+	}
+	if len(invalid) > 0 {
+		slices.Sort(invalid)
+		return paths, fmt.Errorf("expected absolute executable paths for %s", strings.Join(invalid, ", "))
+	}
+	return paths, nil
+}
+
+var ErrAgyEditor = errors.New("agy points to the Antigravity editor; select the Antigravity CLI in settings or set SHIORI_AGY_BIN")
 
 // Bin selects the executable using the same rules as provider launches.
 func Bin(name string) string {
-	switch name {
-	case "cursor":
-		return GrokBin()
-	case "agy":
-		bin := os.Getenv("SHIORI_AGY_BIN")
-		if bin == "" {
-			bin = "agy"
-			if isExecutable("/opt/homebrew/bin/agy") {
-				bin = "/opt/homebrew/bin/agy"
-			}
-		}
-		// The macOS editor also installs an agy symlink and opens arguments as files.
+	return resolveBin(name, ConfiguredPaths())
+}
+
+func resolveBin(name string, paths map[string]string) string {
+	bin := paths[name]
+	if bin == "" {
+		bin = defaultBin(name)
+	}
+	// The macOS editor also installs an agy symlink and opens arguments as files.
+	if name == "agy" {
 		if path, err := exec.LookPath(bin); err == nil {
 			if target, err := filepath.EvalSymlinks(path); err == nil && strings.HasSuffix(target, "/Contents/Resources/app/bin/antigravity") {
 				return ""
 			}
 		}
-		return bin
+	}
+	return bin
+}
+
+func defaultBin(name string) string {
+	switch name {
+	case "cursor":
+		return GrokBin()
+	case "agy":
+		if value := os.Getenv("SHIORI_AGY_BIN"); value != "" {
+			return value
+		}
+		if IsExecutable("/opt/homebrew/bin/agy") {
+			return "/opt/homebrew/bin/agy"
+		}
+		return "agy"
 	case "codex":
 		return envBin("SHIORI_CODEX_BIN", "codex")
 	case "pi":

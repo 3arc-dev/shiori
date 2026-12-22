@@ -379,10 +379,7 @@ func (l *approvalLifecycle) stop() error {
 
 // Only fixed descriptions reach the audit. Never copy a model's free-form
 // answer, the project policy, or a private command argument into it.
-func sessionAuditReason(category string, verifiedPush bool) string {
-	if verifiedPush {
-		return "The reviewer approved a verified push to the current PR branch."
-	}
+func sessionAuditReason(category string) string {
 	switch category {
 	case "inspection":
 		return "The reviewer classified this as a read-only inspection."
@@ -392,8 +389,6 @@ func sessionAuditReason(category string, verifiedPush bool) string {
 		return "The reviewer classified this as a routine build."
 	case "local_commit":
 		return "The reviewer classified this as a local commit."
-	case "pull_request":
-		return "The reviewer classified this as opening a pull request."
 	default:
 		return "The reviewer approved this operation at or above the confidence threshold."
 	}
@@ -410,7 +405,7 @@ func sessionAuditCommand(raw string) (command, summary string) {
 	for _, call := range shell.calls {
 		cmd := call.normalized
 		if _, ok := PublicGuardCommand(cmd); ok || cmd == "git status" || cmd == "git status -sb" {
-			if len(shell.calls) == 1 {
+			if len(shell.calls) == 1 && !shell.stderrMerged {
 				return cmd, ""
 			}
 			descriptions = append(descriptions, "shell "+cmd)

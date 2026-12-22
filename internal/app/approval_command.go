@@ -17,6 +17,7 @@ type approvalShell struct {
 	calls        []approvalShellCall
 	scanOnly     []string
 	valid        bool
+	stderrMerged bool
 }
 
 type approvalShellCall struct {
@@ -49,7 +50,16 @@ func (s *approvalShell) walk(source string, depth int) bool {
 
 func (s *approvalShell) collect(source string, stmt *syntax.Stmt, depth int, outer bool) bool {
 	// An unsupported statement can still contain a credential in a literal argument.
-	plain := plainApprovalStatement(stmt)
+	plain := len(stmt.Comments) == 0 && !stmt.Background && !stmt.Coprocess && !stmt.Negated
+	// Keep the raw redirect for the judge. Never collapse it into a static rule.
+	if len(stmt.Redirs) > 0 {
+		redir := stmt.Redirs[0]
+		if len(stmt.Redirs) != 1 || source[redir.Pos().Offset():redir.End().Offset()] != "2>&1" {
+			plain = false
+		} else {
+			s.stderrMerged = true
+		}
+	}
 	switch cmd := stmt.Cmd.(type) {
 	case *syntax.BinaryCmd:
 		switch cmd.Op {
@@ -123,7 +133,7 @@ func normalizeApprovalCall(name string, args []string) string {
 }
 
 func (s approvalShell) candidates() []string {
-	if !s.valid {
+	if !s.valid || s.stderrMerged {
 		return nil
 	}
 	var parts []string
@@ -155,10 +165,6 @@ func parseApprovalCommand(command string) *syntax.File {
 		return nil
 	}
 	return file
-}
-
-func plainApprovalStatement(stmt *syntax.Stmt) bool {
-	return len(stmt.Redirs) == 0 && len(stmt.Comments) == 0 && !stmt.Background && !stmt.Coprocess && !stmt.Negated
 }
 
 func staticApprovalCall(call *syntax.CallExpr) bool {

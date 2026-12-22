@@ -65,6 +65,20 @@ func TestViewDaemon(t *testing.T) {
 				"threads.get": handle(func(_ context.Context, p struct {
 					ID string `json:"id"`
 				}) (any, error) {
+					if p.ID == draft.ID[:8] {
+						thread := domain.Thread{
+							ID: draft.ID, Status: "waiting_permission",
+							Turns: []domain.Turn{{
+								ID: "current", Status: "running",
+								Events: []domain.Event{{"type": "permission", "requestId": "pending"}},
+							}},
+						}
+						var active map[string]string
+						if title == "first" {
+							active = map[string]string{draft.ID: "current"}
+						}
+						return threadDetails{Thread: thread, executionInfo: executionFor(thread, active, true, true)}, nil
+					}
 					return domain.Thread{ID: p.ID, Title: title, Turns: []domain.Turn{{Status: "completed", Events: []domain.Event{
 						{"type": "usage", "used": int64(9007199254740993)},
 						{"type": "tool", "output": "bulk"},
@@ -82,6 +96,16 @@ func TestViewDaemon(t *testing.T) {
 				got = call(t, "list", "--archived", "--json")
 				if json.Unmarshal([]byte(got), &items) != nil || len(items) != 1 || items[0].ID != "archived" || strings.Contains(got, `"archivedAt"`) {
 					t.Errorf("archived: %s", got)
+				}
+			})
+			t.Run("waiting", func(t *testing.T) {
+				ref := draft.ID[:8]
+				got := call(t, "show", ref, "--waiting", "--json")
+				if strings.Contains(got, "pending") != (title == "first") {
+					t.Errorf("waiting: %s", got)
+				}
+				if got := call(t, "show", ref, "--json"); got != show {
+					t.Errorf("ordinary show: %s", got)
 				}
 			})
 			t.Run("show", func(t *testing.T) {

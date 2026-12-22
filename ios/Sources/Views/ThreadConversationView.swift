@@ -98,7 +98,7 @@ struct MobileModelDecisionAudit: Equatable, Sendable {
 }
 
 struct ConversationScrollMetrics: Equatable, Sendable {
-    static let nearBottomThreshold = 48
+    static let nearBottomThreshold = 8
     let distanceFromBottom: Int
     let scrollOffset: Int
     let tailHeight: Int
@@ -242,7 +242,7 @@ struct ThreadConversationView: View {
                                 )
                             )
                         }
-                        Color.clear.frame(height: 1).id(bottomID)
+                        Color.clear.frame(height: 1).padding(.bottom).id(bottomID)
                     }
                     .onGeometryChange(for: ConversationScrollMetrics?.self) { geometry in
                         guard let bounds = geometry.bounds(of: .scrollView) else { return nil }
@@ -259,7 +259,7 @@ struct ThreadConversationView: View {
                         scheduleScrollToBottom(proxy: proxy, onlyIfFollowing: true)
                     }
                 }
-                .padding()
+                .padding([.horizontal, .top])
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .coordinateSpace(name: contentSpace)
                 .environment(\.messageThreadLinks, MessageThreadLinks(store.threads) { id in

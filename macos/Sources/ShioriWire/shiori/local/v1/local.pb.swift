@@ -3214,6 +3214,98 @@ public nonisolated struct Shiori_Local_V1_CheckTargetResponse: Sendable {
   fileprivate var _scope: String? = nil
 }
 
+public nonisolated struct Shiori_Local_V1_RunCLIRequest: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var id: String {
+    get {_id ?? String()}
+    set {_id = newValue}
+  }
+  /// Returns true if `id` has been explicitly set.
+  public var hasID: Bool {self._id != nil}
+  /// Clears the value of `id`. Subsequent reads from it will return its default value.
+  public mutating func clearID() {self._id = nil}
+
+  public var draftGeneration: UInt64 {
+    get {_draftGeneration ?? 0}
+    set {_draftGeneration = newValue}
+  }
+  /// Returns true if `draftGeneration` has been explicitly set.
+  public var hasDraftGeneration: Bool {self._draftGeneration != nil}
+  /// Clears the value of `draftGeneration`. Subsequent reads from it will return its default value.
+  public mutating func clearDraftGeneration() {self._draftGeneration = nil}
+
+  public var hook: String {
+    get {_hook ?? String()}
+    set {_hook = newValue}
+  }
+  /// Returns true if `hook` has been explicitly set.
+  public var hasHook: Bool {self._hook != nil}
+  /// Clears the value of `hook`. Subsequent reads from it will return its default value.
+  public mutating func clearHook() {self._hook = nil}
+
+  public var notify: Bool {
+    get {_notify ?? false}
+    set {_notify = newValue}
+  }
+  /// Returns true if `notify` has been explicitly set.
+  public var hasNotify: Bool {self._notify != nil}
+  /// Clears the value of `notify`. Subsequent reads from it will return its default value.
+  public mutating func clearNotify() {self._notify = nil}
+
+  public var webhook: String {
+    get {_webhook ?? String()}
+    set {_webhook = newValue}
+  }
+  /// Returns true if `webhook` has been explicitly set.
+  public var hasWebhook: Bool {self._webhook != nil}
+  /// Clears the value of `webhook`. Subsequent reads from it will return its default value.
+  public mutating func clearWebhook() {self._webhook = nil}
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+
+  fileprivate var _id: String? = nil
+  fileprivate var _draftGeneration: UInt64? = nil
+  fileprivate var _hook: String? = nil
+  fileprivate var _notify: Bool? = nil
+  fileprivate var _webhook: String? = nil
+}
+
+public nonisolated struct Shiori_Local_V1_RunCLIResponse: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var id: String {
+    get {_id ?? String()}
+    set {_id = newValue}
+  }
+  /// Returns true if `id` has been explicitly set.
+  public var hasID: Bool {self._id != nil}
+  /// Clears the value of `id`. Subsequent reads from it will return its default value.
+  public mutating func clearID() {self._id = nil}
+
+  public var turnID: String {
+    get {_turnID ?? String()}
+    set {_turnID = newValue}
+  }
+  /// Returns true if `turnID` has been explicitly set.
+  public var hasTurnID: Bool {self._turnID != nil}
+  /// Clears the value of `turnID`. Subsequent reads from it will return its default value.
+  public mutating func clearTurnID() {self._turnID = nil}
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+
+  fileprivate var _id: String? = nil
+  fileprivate var _turnID: String? = nil
+}
+
 public nonisolated struct Shiori_Local_V1_RunOnTargetRequest: Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
@@ -8311,6 +8403,99 @@ nonisolated extension Shiori_Local_V1_CheckTargetResponse: SwiftProtobuf.Message
     if lhs._scope != rhs._scope {return false}
     if lhs.projects != rhs.projects {return false}
     if lhs.sessions != rhs.sessions {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Shiori_Local_V1_RunCLIRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".RunCLIRequest"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{3}draft_generation\0\u{1}hook\0\u{1}notify\0\u{1}webhook\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self._id) }()
+      case 2: try { try decoder.decodeSingularUInt64Field(value: &self._draftGeneration) }()
+      case 3: try { try decoder.decodeSingularStringField(value: &self._hook) }()
+      case 4: try { try decoder.decodeSingularBoolField(value: &self._notify) }()
+      case 5: try { try decoder.decodeSingularStringField(value: &self._webhook) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    // The use of inline closures is to circumvent an issue where the compiler
+    // allocates stack space for every if/case branch local when no optimizations
+    // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+    // https://github.com/apple/swift-protobuf/issues/1182
+    try { if let v = self._id {
+      try visitor.visitSingularStringField(value: v, fieldNumber: 1)
+    } }()
+    try { if let v = self._draftGeneration {
+      try visitor.visitSingularUInt64Field(value: v, fieldNumber: 2)
+    } }()
+    try { if let v = self._hook {
+      try visitor.visitSingularStringField(value: v, fieldNumber: 3)
+    } }()
+    try { if let v = self._notify {
+      try visitor.visitSingularBoolField(value: v, fieldNumber: 4)
+    } }()
+    try { if let v = self._webhook {
+      try visitor.visitSingularStringField(value: v, fieldNumber: 5)
+    } }()
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Shiori_Local_V1_RunCLIRequest, rhs: Shiori_Local_V1_RunCLIRequest) -> Bool {
+    if lhs._id != rhs._id {return false}
+    if lhs._draftGeneration != rhs._draftGeneration {return false}
+    if lhs._hook != rhs._hook {return false}
+    if lhs._notify != rhs._notify {return false}
+    if lhs._webhook != rhs._webhook {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Shiori_Local_V1_RunCLIResponse: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".RunCLIResponse"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{3}turn_id\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self._id) }()
+      case 2: try { try decoder.decodeSingularStringField(value: &self._turnID) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    // The use of inline closures is to circumvent an issue where the compiler
+    // allocates stack space for every if/case branch local when no optimizations
+    // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+    // https://github.com/apple/swift-protobuf/issues/1182
+    try { if let v = self._id {
+      try visitor.visitSingularStringField(value: v, fieldNumber: 1)
+    } }()
+    try { if let v = self._turnID {
+      try visitor.visitSingularStringField(value: v, fieldNumber: 2)
+    } }()
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Shiori_Local_V1_RunCLIResponse, rhs: Shiori_Local_V1_RunCLIResponse) -> Bool {
+    if lhs._id != rhs._id {return false}
+    if lhs._turnID != rhs._turnID {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

@@ -66,5 +66,5 @@ jobs:
         run: |
           scripts/generate-rpc "$BASE_SHA"
           test -z "$(git status --porcelain -- internal/gen macos/Sources/ShioriWire macos/Package.resolved)"
-      - run: ruby macos/build_app.rb
+      - run: macos/build_app.sh
       - run: swift test --disable-sandbox --package-path macos

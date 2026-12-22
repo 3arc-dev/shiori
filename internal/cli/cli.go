@@ -10,6 +10,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/3arc-dev/shiori/internal/app"
@@ -45,11 +46,13 @@ shiori subsession spawn --parent <ID> [--provider codex|pi|agy|claude|grok|curso
 shiori subsession wait <ID>... [--timeout SECONDS] [--json]
 shiori watch [--since CURSOR] [--timeout 50s] [--types TYPES] [--project NAME_OR_ID] [--session ID]
 shiori wait <ID> [--timeout SECONDS] [--json]
-shiori list [--project NAME|ID] [--cwd DIR] [--archived] [--since TIME] [--limit N] [--json]
+shiori list [--project NAME|ID] [--cwd DIR] [--archived] [--waiting] [--since TIME] [--limit N] [--json]
+shiori show <ID> --waiting --json
 shiori show <ID> [--since TIME] [--last | --all | --json [--with-tool-logs]]
 shiori rename <ID> [--json] "new title"
 shiori answer <ID> <request-id> <option-id>
 shiori status [--json]
+shiori stop-stale ID TURN_ID [--confirm-worker-gone]
 shiori doctor [--json]
 shiori migrate --from <backup> --to <new-root> [--json]
 shiori serve [--exit-on-stdin-close]
@@ -123,6 +126,8 @@ func Run(ctx context.Context, args []string, in io.Reader, out, stderr io.Writer
 	case "agent-desk":
 		fmt.Fprintln(stderr, "agent-desk is deprecated. Use shiori")
 		return Run(ctx, args[1:], in, out, stderr)
+	case "stop-stale":
+		return c.stopStale(args[1:])
 	case "draft", "run", "projects", "show", "list", "watch", "wait", "handoff", "answer", "rename", "subsession":
 	default:
 		return fmt.Errorf("unknown subcommand: %s", args[0])
@@ -528,17 +533,101 @@ func (c *commandLine) draft(args []string, run bool) error {
 		_, err := fmt.Fprintf(c.out, "shiori://thread/%s\n", thread.ID)
 		return err
 	}
-	if opts.flag("background") {
-		job := workerJob{ID: thread.ID, Generation: generation, Hook: opts.get("on-done"), Webhook: opts.get("notify-webhook"), Notify: opts.flag("notify")}
+	params := cliRunParams{ID: thread.ID, DraftGeneration: generation, Hook: opts.get("on-done"), Webhook: opts.get("notify-webhook"), Notify: opts.flag("notify")}
+	client, err := socketapi.DialUI(c.ctx, c.store.Root())
+	if err == nil {
+		defer client.Close()
+		var result mutationResult
+		if err := client.Call(c.ctx, "cli.run", params, &result); err != nil {
+			return fmt.Errorf("daemon run for session %s failed, check shiori show before retrying: %w", thread.ID, err)
+		}
+		if result.ID != thread.ID || !domain.ValidID(result.TurnID) {
+			return fmt.Errorf("invalid daemon reply for session %s", thread.ID)
+		}
+		if !opts.flag("background") {
+			return c.waitDaemonTurn(client, result, opts.flag("json"))
+		}
+	} else {
+		if !errors.Is(err, os.ErrNotExist) && !errors.Is(err, syscall.ECONNREFUSED) {
+			return err
+		}
+		if c.ctx.Err() != nil {
+			return c.ctx.Err()
+		}
+		fmt.Fprintln(c.stderr, "[shiori] daemon unavailable, running directly")
+		if !opts.flag("background") {
+			return c.runDirect(thread, generation, opts)
+		}
+		job := workerJob{ID: thread.ID, Generation: generation, Hook: params.Hook, Webhook: params.Webhook, Notify: params.Notify}
 		if err := spawnWorker(job); err != nil {
 			return err
 		}
-		if opts.flag("json") {
-			return c.json(map[string]string{"sessionId": thread.ID, "status": "running", "provider": thread.Provider})
-		}
-		_, err = fmt.Fprintf(c.out, "session: %s\n", thread.ID)
-		return err
 	}
+	if opts.flag("json") {
+		return c.json(map[string]string{"sessionId": thread.ID, "status": "running", "provider": thread.Provider})
+	}
+	_, err = fmt.Fprintf(c.out, "session: %s\n", thread.ID)
+	return err
+}
+
+type cliRunParams struct {
+	ID              string `json:"id"`
+	DraftGeneration uint64 `json:"draftGeneration"`
+	Hook            string `json:"hook,omitempty"`
+	Webhook         string `json:"webhook,omitempty"`
+	Notify          bool   `json:"notify,omitempty"`
+}
+
+func (c *commandLine) waitDaemonTurn(client *socketapi.Client, target mutationResult, asJSON bool) error {
+	stop := c.heartbeat(target.ID)
+	defer stop()
+	ticker := time.NewTicker(time.Second)
+	defer ticker.Stop()
+	var connectionErr error
+	for {
+		var thread domain.Thread
+		err := c.store.Read(func(tx *state.Tx) error {
+			var err error
+			thread, err = tx.Get(target.ID, nil)
+			return err
+		})
+		if err != nil {
+			return err
+		}
+		i := len(thread.Turns) - 1
+		for i >= 0 && thread.Turns[i].ID != target.TurnID {
+			i--
+		}
+		if i < 0 {
+			return fmt.Errorf("missing turn %s in session %s", target.TurnID, target.ID)
+		}
+		turn := thread.Turns[i]
+		if turn.Status != "running" && turn.Status != "waiting_permission" {
+			thread.Turns = thread.Turns[:i+1]
+			return c.runResult(thread, asJSON)
+		}
+		if c.ctx.Err() != nil {
+			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+			defer cancel()
+			if err := client.Call(ctx, "threads.stop", target, nil); err != nil {
+				return fmt.Errorf("could not confirm stop for session %s: %w", target.ID, err)
+			}
+			return c.ctx.Err()
+		}
+		if connectionErr != nil {
+			return fmt.Errorf("daemon disconnected, outcome unknown for session %s turn %s: %w", target.ID, target.TurnID, connectionErr)
+		}
+		select {
+		case <-c.ctx.Done():
+		case <-ticker.C:
+			ctx, cancel := context.WithTimeout(c.ctx, 3*time.Second)
+			connectionErr = client.CheckConnection(ctx)
+			cancel()
+		}
+	}
+}
+
+func (c *commandLine) runDirect(thread domain.Thread, generation uint64, opts options) error {
 	stop := c.heartbeat(thread.ID)
 	defer stop()
 	notification := webhookNotification(opts.flag("notify"), opts.get("notify-webhook"))

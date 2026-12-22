@@ -211,7 +211,7 @@ func TestApprovalMigrationPreservesBoundaries(t *testing.T) {
 	if !ok || server != "my_server" || name != "read_file" {
 		t.Error("lost server/tool boundary")
 	}
-	if _, stop := sessionChecks(GuardRequest{Command: "/usr/bin/bash -c 'pwd' extra"}, state.JudgeSettings{}); stop.Reason == "" {
+	if stop := sessionChecks(GuardRequest{Command: "/usr/bin/bash -c 'pwd' extra"}, state.JudgeSettings{}); stop.Reason == "" {
 		t.Error("unparsed shell wrapper passed")
 	}
 }
@@ -246,7 +246,7 @@ func TestNormalizedShellRules(t *testing.T) {
 	for _, pattern := range []string{`^git "status"$`, `^shell git "status"$`, `^git status$`, `^shell git status$`} {
 		s := state.DefaultJudgeSettings()
 		s.Exclusions = []string{pattern}
-		_, stop := sessionChecks(GuardRequest{Command: `pwd && git "status"`}, s)
+		stop := sessionChecks(GuardRequest{Command: `pwd && git "status"`}, s)
 		if stop.Reason != "An exclusion requires manual approval." {
 			t.Errorf("missed exclusion %q", pattern)
 		}
@@ -327,5 +327,11 @@ func TestGrokApprovalBoundaries(t *testing.T) {
 	h.Input = map[string]any{"command": "git push origin main"}
 	if e := hookEvent(o, h); e["autoApproved"] == true || reviewToolOperation(e) != "" {
 		t.Fatal(e)
+	}
+}
+
+func TestNormalizeRejectsInterleavedRedirect(t *testing.T) {
+	if rule, ok := NormalizeApprovalCommand("git 2>&1 status"); ok {
+		t.Fatalf("redirect became rule %q", rule)
 	}
 }

@@ -20,6 +20,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/3arc-dev/shiori/internal/domain"
+	"github.com/3arc-dev/shiori/internal/statepath"
 )
 
 type Store struct {
@@ -90,30 +91,7 @@ type localThread struct {
 	Generation        uint64                    `json:"generation"`
 }
 
-func DefaultRoot() (string, error) {
-	if root := os.Getenv("SHIORI_STATE_DIR"); root != "" {
-		return filepath.Abs(root)
-	}
-	base := os.Getenv("XDG_STATE_HOME")
-	if !filepath.IsAbs(base) {
-		home, err := os.UserHomeDir()
-		if err != nil {
-			return "", err
-		}
-		base = filepath.Join(home, ".local", "state")
-	}
-	root := filepath.Join(base, "shiori")
-	_, err := os.Lstat(root)
-	if errors.Is(err, os.ErrNotExist) {
-		legacy := filepath.Join(base, "agent-desk")
-		if _, err := os.Lstat(legacy); err == nil {
-			return "", errors.New("Legacy agent-desk state found. Use shiori migrate --from <backup> --to <new-root>")
-		} else if !errors.Is(err, os.ErrNotExist) {
-			return "", err
-		}
-	}
-	return root, nil
-}
+func DefaultRoot() (string, error) { return statepath.DefaultRoot() }
 
 func Open(root string) (*Store, error) {
 	root, err := filepath.Abs(root)
@@ -1243,14 +1221,30 @@ func (tx *Tx) threadPins() ([]string, error) {
 	return ids, nil
 }
 
-// For each project (grouped by cwd), keep pinned sessions, the five newest
-// unpinned sessions, and anything updated within 24 hours. Archive the remaining threads.
+// When auto-archive.json is absent, keep the five newest unpinned sessions
+// per project (cwd) and sessions updated within 24 hours. Pins are always kept.
 const (
 	AutoArchiveKeep  = 5
 	AutoArchiveHours = 24 * time.Hour
 )
 
+type autoArchiveSettings struct {
+	Keep  int `json:"keep"`
+	Hours int `json:"hours"`
+}
+
 func (tx *Tx) AutoArchive(now time.Time) error {
+	var settings autoArchiveSettings
+	path := filepath.Join(tx.store.root, "local", "auto-archive.json")
+	if err := readJSON(path, &settings, true); errors.Is(err, os.ErrNotExist) {
+		settings = autoArchiveSettings{Keep: AutoArchiveKeep, Hours: int(AutoArchiveHours / time.Hour)}
+	} else if err != nil {
+		// Skip this check without blocking startup or applying more aggressive defaults.
+		return nil
+	}
+	if settings.Keep < 1 || settings.Keep > 1000 || settings.Hours < 1 || settings.Hours > 8760 {
+		return nil
+	}
 	threads, err := tx.List(nil)
 	if err != nil {
 		return err
@@ -1270,12 +1264,12 @@ func (tx *Tx) AutoArchive(now time.Time) error {
 		if pins[t.ID] || t.Running() || t.ReadOnly || domain.StringValue(t.ArchivedAt) != nil || len(t.QueuedMessages) > 0 {
 			continue
 		}
-		if seen[t.Cwd] < AutoArchiveKeep {
+		if seen[t.Cwd] < settings.Keep {
 			seen[t.Cwd]++
 			continue
 		}
 		updated, err := time.Parse(time.RFC3339Nano, t.UpdatedAt)
-		if err != nil || now.Sub(updated) < AutoArchiveHours {
+		if err != nil || now.Sub(updated) < time.Duration(settings.Hours)*time.Hour {
 			continue
 		}
 		if err := tx.setArchive(t.ID, true, now); err != nil {

@@ -192,7 +192,7 @@ func (c *commandLine) serve(args []string, inherited, daemon bool) (serveErr err
 		if daemon {
 			c.addRemoteProjectMethods(methods)
 			methods["app.status"] = handle(func(ctx context.Context, _ struct{}) (any, error) {
-				report, err := c.collectStatus()
+				report, err := c.collectStatus(false)
 				report.DeviceScope = string(remote.CallerScope(ctx))
 				report.DaemonInstanceID = instance
 				report.Capabilities = []string{"daemon", "draft-generation", "stop-turn"}
@@ -240,6 +240,13 @@ func (c *commandLine) serve(args []string, inherited, daemon bool) (serveErr err
 			return err
 		}
 		defer uiCleanup()
+		methods["cli.run"] = handle(func(ctx context.Context, p cliRunParams) (any, error) {
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
+			turn, err := ui.SendCLI(p.ID, p.DraftGeneration, p.Hook, webhookNotification(p.Notify, p.Webhook)...)
+			return mutationResult{ID: p.ID, TurnID: turn}, err
+		})
 		// Daemon clients must identify the state they intend to mutate.
 		for _, name := range []string{"threads.saveDraft", "threads.stop"} {
 			next := methods[name]
@@ -610,7 +617,7 @@ func (c *commandLine) readMethods(ui *app.UI, warn func(error)) socketapi.Method
 			return report, nil
 		}),
 		"app.status": handle(func(ctx context.Context, _ struct{}) (any, error) {
-			report, err := c.collectStatus()
+			report, err := c.collectStatus(false)
 			report.DeviceScope = string(remote.CallerScope(ctx))
 			return report, err
 		}),
@@ -1236,7 +1243,8 @@ func (c *commandLine) uiMethods(ui *app.UI, warn func(error)) socketapi.Methods 
 		if err != nil {
 			return nil, err
 		}
-		return map[string]any{"entries": app.ApprovalHistory(thread)}, nil
+		entries, err := app.ReadApprovalHistory(c.store.Root(), thread)
+		return map[string]any{"entries": entries}, err
 	})
 	methods["autoApproval.organize"] = handle(func(ctx context.Context, p struct {
 		Provider  string   `json:"provider"`

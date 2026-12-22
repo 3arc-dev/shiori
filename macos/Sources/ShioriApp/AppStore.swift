@@ -330,7 +330,7 @@ final class AppStore {
     private var changeTask: Task<Void, Never>?
     private var quotaLoadTasks: [String?: Task<Void, Never>] = [:]
     private var didLoadQuota = false
-    private var isRefreshingDetail = false
+    private var detailLoads: [String: Int] = [:]
     private var pendingOpenThreadId: String?
     private var knownDraftUpdatedAt: [String: String] = [:]
     private var knownDraftGenerations: [String: UInt64] = [:]
@@ -906,7 +906,9 @@ final class AppStore {
                 let archived = Set(latest.lazy.filter(\.isArchived).map(\.id))
                 pinnedThreadIds.removeAll { archived.contains($0) }
             }
-            syncPendingPermissionPopups(from: latest)
+            // The selected detail will present manual requests inline. A second read
+            // can finish first and briefly show the same request in the overlay.
+            syncPendingPermissionPopups(from: latest, deferring: selectedDetailChanged ? selectedThreadId : nil)
 
             if selectedDetailChanged || selectedDraftChanged, let id = selectedThreadId {
                 await refreshSelectedDetail(id: id)
@@ -1225,6 +1227,8 @@ final class AppStore {
                 self.alertMessage = UIString.unresolvedHandoff.text(UILanguage.stored())
                 return
             }
+            self.detailLoads[id] = generation
+            defer { self.finishDetailLoad(id: id, generation: generation) }
             do {
                 let thread: ThreadItem
                 if let preloaded {
@@ -1232,7 +1236,7 @@ final class AppStore {
                 } else {
                     let count = self.threads.first { $0.id == id }?.finishedTurnCount ?? 0
                     let recent = count > Self.recentTurnLimit && !self.expandedHistory.contains(id)
-                    thread = try await api.getThread(id: id, turnLimit: recent ? Self.recentTurnLimit : nil)
+                    thread = try await self.loadSelectedDetail(api, id: id, recent: recent, generation: generation)
                 }
                 guard self.selectionGeneration == generation else { return }
                 if let expectedRef {
@@ -2688,7 +2692,7 @@ final class AppStore {
         rebuildPendingPermissionPopups()
     }
 
-    private func syncPendingPermissionPopups(from list: [ThreadItem]) {
+    private func syncPendingPermissionPopups(from list: [ThreadItem], deferring selectedId: String?) {
         let waitingThreads = list.filter { $0.status == .waitingPermission && !$0.readOnly && !$0.isArchived }
         let waitingIds = Set(waitingThreads.map(\.id))
         for id in permissionFetches.keys where !waitingIds.contains(id) {
@@ -2703,10 +2707,22 @@ final class AppStore {
                 cachedPermissionRequestsByThreadId[item.id] = (current.updatedAt, extractPendingPermissionRequests(from: current))
             } else if cachedPermissionRequestsByThreadId[item.id]?.updatedAt != item.updatedAt {
                 cachedPermissionRequestsByThreadId[item.id] = nil
-                fetchPendingPermissionsIfNeeded(for: item.id)
+                if item.id == selectedId || detailLoads[item.id] == selectionGeneration {
+                    permissionFetches.removeValue(forKey: item.id)?.cancel()
+                } else {
+                    fetchPendingPermissionsIfNeeded(for: item.id)
+                }
             }
         }
         rebuildPendingPermissionPopups()
+    }
+
+    // Detail loading may fail, be skipped, or lose its selection while suspended.
+    private func fetchMissingPermissionPopup(for id: String) {
+        guard let listed = threads.first(where: { $0.id == id }),
+              listed.status == .waitingPermission, !listed.readOnly, !listed.isArchived,
+              cachedPermissionRequestsByThreadId[id]?.updatedAt != listed.updatedAt else { return }
+        fetchPendingPermissionsIfNeeded(for: id)
     }
 
     private func fetchPendingPermissionsIfNeeded(for threadId: String) {
@@ -3081,21 +3097,38 @@ final class AppStore {
         }
     }
 
-    private func refreshSelectedDetail(id: String) async {
-        guard let api, selectedThreadId == id, outgoingDraft?.id != id, !isRefreshingDetail,
-              sharedSelectionMatches(id) else { return }
+    private func finishDetailLoad(id: String, generation: Int) {
+        guard detailLoads[id] == generation else { return }
+        detailLoads[id] = nil
+        fetchMissingPermissionPopup(for: id)
+    }
+
+    private func loadSelectedDetail(_ api: APIClient, id: String, recent: Bool, generation: Int) async throws -> ThreadItem {
+        // A list refresh can overtake this read. Accept a matching response,
+        // otherwise read again against the new revision before presenting it.
+        while true {
+            let before = threads.first { $0.id == id }
+            let detail = try await api.getThread(id: id, turnLimit: recent ? Self.recentTurnLimit : nil)
+            guard !Task.isCancelled, generation == selectionGeneration,
+                  let listed = threads.first(where: { $0.id == id }),
+                  listed.updatedAt != before?.updatedAt || listed.status != before?.status,
+                  listed.updatedAt != detail.updatedAt || listed.status != detail.status else { return detail }
+        }
+    }
+
+    func refreshSelectedDetail(id: String) async {
         let generation = selectionGeneration
-        let revision = threads.first(where: { $0.id == id })?.updatedAt
-        isRefreshingDetail = true
-        defer { isRefreshingDetail = false }
+        guard detailLoads[id] != generation else { return }
+        detailLoads[id] = generation
+        defer { finishDetailLoad(id: id, generation: generation) }
+        guard let api, selectedThreadId == id, outgoingDraft?.id != id,
+              sharedSelectionMatches(id) else { return }
         do {
             let recent = selectedThread?.hasEarlierTurns == true
-            let updated = try await api.getThread(id: id, turnLimit: recent ? Self.recentTurnLimit : nil)
+            let updated = try await loadSelectedDetail(api, id: id, recent: recent, generation: generation)
             guard !Task.isCancelled, selectedThreadId == id, selectionGeneration == generation else { return }
             guard sharedSelectionMatches(id, detail: updated) else { return }
             if recent && selectedThread?.hasEarlierTurns != true { return }
-            if updated.status == .waitingPermission,
-               threads.first(where: { $0.id == id })?.updatedAt != revision { return }
             detailFailure = nil
             selectedThread = updated
             pollFailures.recordSuccess()

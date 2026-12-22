@@ -145,3 +145,44 @@ func assertArchived(t *testing.T, s *Store, id string, want bool) {
 		t.Fatal(err)
 	}
 }
+
+func TestAutoArchiveLocalSettings(t *testing.T) {
+	s := newTestStore(t)
+	now := time.Now().UTC().Truncate(time.Second)
+	var ids []string
+	for _, age := range []int{25, 47, 48, 49, 50, 51} {
+		id, _ := makeDraftAt(t, s, s.root, now.Add(-time.Duration(age)*time.Hour))
+		ids = append(ids, id)
+	}
+	path := filepath.Join(s.root, "local", "auto-archive.json")
+	run := func(data string) error {
+		if err := os.WriteFile(path, []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+		return s.Update(func(tx *Tx) error { return tx.AutoArchive(now) })
+	}
+	for _, bad := range []string{
+		`{`,
+		`{"keep":0,"hours":1}`,
+		`{"keep":1001,"hours":1}`,
+		`{"keep":1,"hours":0}`,
+		`{"keep":1,"hours":8761}`,
+		`{"keep":1,"hours":1,"extra":true}`,
+	} {
+		if err := run(bad); err != nil {
+			t.Fatal(err)
+		}
+		assertArchived(t, s, ids[5], false)
+	}
+	if err := run(`{"keep":1,"hours":48}`); err != nil {
+		t.Fatal(err)
+	}
+	for i, id := range ids {
+		assertArchived(t, s, id, i >= 2)
+	}
+	if err := run(`{"keep":1,"hours":24}`); err != nil {
+		t.Fatal(err)
+	}
+	assertArchived(t, s, ids[0], false)
+	assertArchived(t, s, ids[1], true)
+}

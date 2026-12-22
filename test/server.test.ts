@@ -1279,3 +1279,24 @@ test("CLI projects, draft --project, and show preserve the default permission mo
   assert.equal(showJson.code, 0, showJson.stderr);
   assert.equal((JSON.parse(showJson.stdout) as Thread).turns.length, 2);
 });
+
+test("Quota builds the Go helper separately and removes it after execution", async (t) => {
+  const directory = await temporaryDirectory(t);
+  const marker = path.join(directory, "output");
+  await writeExecutable(path.join(directory, "go"), `#!/bin/sh
+[ "$1" = build ] && [ "$2" = -o ] && [ "$4" = ./cmd/ai-quota ] || exit 1
+printf %s "$3" > "$BUILD_MARKER"
+cat > "$3" <<'SCRIPT'
+#!/bin/sh
+[ "$1" = --json ] && echo '[]'
+SCRIPT
+chmod +x "$3"
+`);
+  const server = await testServer(t, {
+    stateDir: path.join(directory, "state"),
+    env: { SHIORI_QUOTA_BIN: undefined, PATH: `${directory}:${process.env.PATH}`, BUILD_MARKER: marker },
+  });
+  const response = await sessionFetch(server, "/api/quota");
+  assert.equal(response.status, 200);
+  assert.equal(await exists(await readFile(marker, "utf8")), false);
+});

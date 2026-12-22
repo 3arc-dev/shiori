@@ -4,12 +4,14 @@ import (
 	"bytes"
 	"encoding/json"
 	"net/http"
+	"os"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/3arc-dev/shiori/internal/domain"
+	"github.com/3arc-dev/shiori/internal/socketapi"
 )
 
 // runAgyOutput returns stdout and stderr from an agy CLI run.
@@ -134,7 +136,50 @@ func TestAgyBackgroundRunAnswersPermissions(t *testing.T) {
 	if started.Provider != "agy" || started.Status != "running" {
 		t.Fatalf("background start: %+v", started)
 	}
-	waiting := waitForBothPermissions(t, func() domain.Thread { return waitForThreadStatus(t, f, started.ThreadID, "waiting_permission") })
+	checkAgyAnswers(t, f, started.ThreadID)
+}
+
+func startTestDaemon(t *testing.T, f fixture) (*socketapi.Client, *os.Process) {
+	t.Helper()
+	cmd := f.command("daemon")
+	var log safeBuffer
+	cmd.Stderr = &log
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = cmd.Process.Kill(); _ = cmd.Wait() })
+	root := os.Getenv("SHIORI_STATE_DIR")
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		client, err := socketapi.DialUI(t.Context(), root)
+		if err != nil && time.Now().Before(deadline) {
+			time.Sleep(25 * time.Millisecond)
+			continue
+		}
+		if err != nil {
+			t.Fatalf("dial daemon: %v %s", err, log.String())
+		}
+		t.Cleanup(func() { client.Close() })
+		return client, cmd.Process
+	}
+}
+
+func TestAgyDaemonRunAnswersPermissions(t *testing.T) {
+	f := newFixture(t)
+	client, _ := startTestDaemon(t, f)
+	var draft testMutation
+	if err := client.Call(t.Context(), "threads.createDraft", map[string]any{"cwd": f.root, "draft": map[string]string{"provider": "agy", "prompt": "permissions"}}, &draft); err != nil {
+		t.Fatal(err)
+	}
+	if err := client.Call(t.Context(), "threads.send", draft, nil); err != nil {
+		t.Fatal(err)
+	}
+	checkAgyAnswers(t, f, draft.ID)
+}
+
+func checkAgyAnswers(t *testing.T, f fixture, id string) {
+	t.Helper()
+	waiting := waitForBothPermissions(t, func() domain.Thread { return waitForThreadStatus(t, f, id, "waiting_permission") })
 	turn := waiting.Turns[len(waiting.Turns)-1]
 	// Provider request and option IDs are private; the card exposes fresh
 	// opaque public IDs for both allow and deny options.
@@ -172,9 +217,12 @@ func TestAgyBackgroundRunAnswersPermissions(t *testing.T) {
 		t.Fatalf("permission requests missing: %v", seen)
 	}
 	for requestID, optionID := range allowOptions {
-		f.call("answer", started.ThreadID, requestID, optionID)
+		f.call("answer", id, requestID, optionID)
+		if _, _, err := runAgyOutput(f, "answer", id, requestID, optionID); err == nil {
+			t.Fatal("duplicate answer accepted")
+		}
 	}
-	final := waitForThreadStatus(t, f, started.ThreadID, "idle")
+	final := waitForThreadStatus(t, f, id, "idle")
 	last := final.Turns[len(final.Turns)-1]
 	if last.Status != "completed" {
 		t.Fatalf("turn did not complete: %+v", last)
@@ -195,7 +243,7 @@ func TestAgyBackgroundRunAnswersPermissions(t *testing.T) {
 		t.Fatalf("permission decisions incomplete: %v", decided)
 	}
 	trace := f.readTrace()
-	if !strings.Contains(trace, "permission p1 selected allow") || !strings.Contains(trace, "permission p2 selected allow") {
+	if strings.Count(trace, "permission p1 selected allow") != 1 || strings.Count(trace, "permission p2 selected allow") != 1 {
 		t.Fatalf("answers did not reach the ACP process: %s", trace)
 	}
 	if strings.Count(trace, "acp\n") != 1 {
@@ -242,5 +290,92 @@ func waitForBothPermissions(t *testing.T, read func() domain.Thread) domain.Thre
 			t.Fatalf("only %d pending permission requests", count)
 		}
 		time.Sleep(15 * time.Millisecond)
+	}
+}
+
+func TestCLIRunUsesDaemon(t *testing.T) {
+	f := newFixture(t)
+	hits := make(chan struct{}, 8)
+	server := webhookTestServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { hits <- struct{}{}; w.WriteHeader(http.StatusNoContent) }))
+	startTestDaemon(t, f)
+	t.Setenv("SHIORI_AGY_BIN", f.root+"/missing")
+	var start struct{ SessionID string }
+	if err := json.Unmarshal(f.call("run", "-b", "--json", "--provider", "agy", "--notify-webhook", server.URL, "--on-done", "echo done > hook.txt", "permissions"), &start); err != nil {
+		t.Fatal(err)
+	}
+	checkAgyAnswers(t, f, start.SessionID)
+	select {
+	case <-hits:
+	case <-time.After(5 * time.Second):
+		t.Fatal("missing webhook")
+	}
+	out, diag, err := runAgyOutput(f, "run", "--session", start.SessionID, "continue")
+	if err != nil || strings.TrimSpace(out) != "ACP answer" || strings.Contains(diag, "running directly") {
+		t.Fatalf("continuation: %q %s %v", out, diag, err)
+	}
+	if data, err := os.ReadFile(f.root + "/hook.txt"); err != nil || string(data) != "done\n" {
+		t.Fatalf("hook: %s %v", data, err)
+	}
+}
+
+func TestRunDoesNotRetryAfterConnectionLoss(t *testing.T) {
+	f := newFixture(t)
+	f.call("status", "--json")
+	listener, cleanup, err := socketapi.ListenUI(os.Getenv("SHIORI_STATE_DIR"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cleanup()
+	go func() {
+		conn, err := listener.Accept()
+		if err == nil {
+			defer conn.Close()
+			var b [128]byte
+			_, _ = conn.Read(b[:])
+		}
+	}()
+	_, diag, err := runAgyOutput(f, "run", "--provider", "agy", "once")
+	if err == nil || !strings.Contains(diag, "check shiori show") || f.readTrace() != "" {
+		t.Fatalf("unexpected retry: %s %v %s", diag, err, f.readTrace())
+	}
+}
+
+func TestDaemonForegroundInterruption(t *testing.T) {
+	for _, cause := range []string{"interrupt", "disconnect"} {
+		t.Run(cause, func(t *testing.T) {
+			f := newFixture(t)
+			_, daemon := startTestDaemon(t, f)
+			id := strings.TrimPrefix(strings.TrimSpace(string(f.call("draft", "--provider", "agy", "seed"))), "shiori://thread/")
+			cmd := f.command("run", "--session", id, "permissions")
+			var log safeBuffer
+			cmd.Stderr = &log
+			if err := cmd.Start(); err != nil {
+				t.Fatal(err)
+			}
+			defer cmd.Process.Kill()
+			waitForThreadStatus(t, f, id, "waiting_permission")
+			if cause == "interrupt" {
+				if err := cmd.Process.Signal(os.Interrupt); err != nil {
+					t.Fatal(err)
+				}
+			} else if err := daemon.Kill(); err != nil {
+				t.Fatal(err)
+			}
+			done := make(chan error, 1)
+			go func() { done <- cmd.Wait() }()
+			select {
+			case err := <-done:
+				if err == nil {
+					t.Fatal("interrupted run succeeded")
+				}
+			case <-time.After(10 * time.Second):
+				t.Fatalf("CLI still waiting: %s", log.String())
+			}
+			if cause == "interrupt" {
+				waitForThreadStatus(t, f, id, "stopped")
+			} else if !strings.Contains(log.String(), "outcome unknown") {
+				t.Fatalf("unexpected diagnostic: %s", log.String())
+			}
+		})
 	}
 }

@@ -55,5 +55,5 @@ mise exec -- go test ./... -count=1 -timeout=180s
 mise exec -- go test -race ./internal/app ./internal/state ./internal/cli ./internal/provider ./internal/runner ./cmd/shiori -run 'Codex|Subagent|DraftMCP|Worker|PermissionSocket|UIAnswers' -count=1 -timeout=90s
 mise exec -- go vet ./...
 swift test --disable-sandbox --package-path macos
-mise exec -- ruby macos/build_app.rb
+mise exec -- macos/build_app.sh
 ```

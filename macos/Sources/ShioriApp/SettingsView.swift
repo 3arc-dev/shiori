@@ -43,6 +43,7 @@ struct SettingsSaveRow: View {
 struct SettingsView: View {
     private enum Category: String, CaseIterable {
         case display = "Display"
+        case archive = "Auto-archive"
         case keyboard = "Keyboard"
         case notifications = "Notifications"
         case computers = "Computers"
@@ -54,6 +55,7 @@ struct SettingsView: View {
         var title: UIString {
             switch self {
             case .display: .display
+            case .archive: .autoArchive
             case .keyboard: .keyboard
             case .notifications: .notifications
             case .computers: .computers
@@ -67,6 +69,7 @@ struct SettingsView: View {
         var icon: String {
             switch self {
             case .display: "textformat.size"
+            case .archive: "archivebox"
             case .keyboard: "keyboard"
             case .notifications: "bell"
             case .computers: "desktopcomputer"
@@ -103,6 +106,10 @@ struct SettingsView: View {
     @State private var defaultModesLoaded = false
     @State private var defaultModesError: String?
     @State private var displaySave = SettingsSaveState.idle
+    @State private var archiveSaved: AutoArchiveSettings?
+    @State private var archiveKeep = ""
+    @State private var archiveHours = ""
+    @State private var archiveSave = SettingsSaveState.idle
     @State private var keyboardSave = SettingsSaveState.idle
     @State private var notificationsSave = SettingsSaveState.idle
     @State private var providersSave = SettingsSaveState.idle
@@ -114,7 +121,12 @@ struct SettingsView: View {
     @State private var autoApproval = AutoApprovalForm()
     @State private var hiddenQuotaTools = Set<String>()
     @State private var hiddenProviders = Set<String>()
+    @State private var paths: [String: String] = [:]
+    @State private var savedPaths: [String: String] = [:]
+    @State private var pathSave = SettingsSaveState.idle
     @State private var providerDiagnostics: ProviderDiagnostics?
+    @State private var providerPathsError: String?
+    @State private var providerPathSaveError: String?
     @State private var providerDiagnosticsError: String?
     @State private var loadingProviderDiagnostics = false
 
@@ -206,6 +218,8 @@ struct SettingsView: View {
                                         }
                                     }
                                 }
+                            case .archive:
+                                archiveSettings
                             case .keyboard:
                                 Section {
                                     LabeledContent(UIString.shortcutPrefix.text(language)) {
@@ -262,6 +276,11 @@ struct SettingsView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color(nsColor: .windowBackgroundColor))
         .onAppear {
+            archiveSaved = try? AutoArchiveSettings.load(from: AutoArchiveSettings.fileURL())
+            if let archiveSaved {
+                archiveKeep = String(archiveSaved.keep)
+                archiveHours = String(archiveSaved.hours)
+            }
             languageRawDraft = languageRaw
             fontFamilyDraft = NSFontManager.shared.availableFontFamilies.contains(fontFamily) ? fontFamily : ""
             fontSizeDraft = fontSize
@@ -290,6 +309,36 @@ struct SettingsView: View {
             if category == .providers && !store.isBooting && providerDiagnostics == nil {
                 await loadProviderDiagnostics()
             }
+        }
+    }
+
+    @ViewBuilder
+    private var archiveSettings: some View {
+        if let archiveSaved {
+            let draft = AutoArchiveSettings(
+                keep: Int(archiveKeep.trimmingCharacters(in: .whitespacesAndNewlines)) ?? 0,
+                hours: Int(archiveHours.trimmingCharacters(in: .whitespacesAndNewlines)) ?? 0
+            )
+            Section {
+                TextField(UIString.archiveKeep.text(language) + " (1–1000)", text: $archiveKeep)
+                TextField(UIString.archiveHours.text(language) + " (1–8760)", text: $archiveHours)
+                Text(UIString.archiveInfo.text(language))
+                    .fixedSize(horizontal: false, vertical: true)
+                Text(String(format: UIString.archiveRetention.text(language), ThreadItem.archiveRetentionDays().formatted()))
+                    .foregroundStyle(.secondary)
+                SettingsSaveRow(language: language, state: $archiveSave, changed: draft != archiveSaved) {
+                    do {
+                        try draft.save(to: AutoArchiveSettings.fileURL())
+                        self.archiveSaved = draft
+                        archiveSave = .saved
+                    } catch {
+                        archiveSave = .failed
+                    }
+                }
+                .disabled(!draft.isValid)
+            }
+        } else {
+            Text(UIString.archiveLoadError.text(language)).foregroundStyle(.red)
         }
     }
 
@@ -334,13 +383,34 @@ struct SettingsView: View {
                     } else {
                         LabeledContent(name, value: diagnostic.version ?? "").textSelection(.enabled)
                     }
+                    TextField(name, text: Binding(
+                        get: { paths[diagnostic.provider] ?? "" },
+                        set: {
+                            paths[diagnostic.provider] = $0.isEmpty ? nil : $0
+                            providerPathSaveError = nil
+                            pathSave = .idle
+                        }
+                    ), prompt: Text(diagnostic.path ?? UIString.defaultValue.text(language)))
+                    .labelsHidden()
+                    .textFieldStyle(.roundedBorder)
+                    .disabled(providerPathsError != nil)
                     if let error = diagnostic.displayError {
                         Text(error).foregroundStyle(.red)
                     }
                 }
+                SettingsSaveRow(language: language, state: $pathSave, changed: paths != savedPaths) {
+                    saveProviderPaths()
+                }
+                .disabled(loadingProviderDiagnostics || providerPathsError != nil)
             }
             if loadingProviderDiagnostics {
                 ProgressView(UIString.checkingCLIs.text(language))
+            }
+            if let providerPathSaveError {
+                Text(providerPathSaveError).foregroundStyle(.red)
+            }
+            if let providerPathsError = providerPathsError ?? providerDiagnostics?.pathsError {
+                Text(providerPathsError).foregroundStyle(.red)
             }
             if let providerDiagnosticsError {
                 Text(providerDiagnosticsError).foregroundStyle(.red)
@@ -356,10 +426,31 @@ struct SettingsView: View {
         }
     }
 
+    private func saveProviderPaths() {
+        do {
+            try ProviderPaths.save(paths, root: ServerProcess.stateRoot())
+            savedPaths = paths
+            providerPathSaveError = nil
+            pathSave = .saved
+            Task { await loadProviderDiagnostics() }
+        } catch {
+            pathSave = .failed
+            providerPathSaveError = error.localizedDescription
+        }
+    }
+
     private func loadProviderDiagnostics() async {
         guard !loadingProviderDiagnostics else { return }
         loadingProviderDiagnostics = true
         defer { loadingProviderDiagnostics = false }
+        do {
+            let refreshed = try ProviderPaths.reload(root: ServerProcess.stateRoot(), saved: savedPaths, draft: paths)
+            savedPaths = refreshed.saved
+            paths = refreshed.draft
+            providerPathsError = nil
+        } catch {
+            providerPathsError = "provider-paths.json: \(error.localizedDescription)"
+        }
         do {
             let diagnostics = try await store.loadProviderDiagnostics()
             guard !Task.isCancelled else { return }
@@ -525,5 +616,36 @@ extension PermissionMode {
         case .cursorForce: key = .modeForce
         }
         return key.text(language)
+    }
+}
+
+struct AutoArchiveSettings: Encodable, Equatable {
+    var keep = 5
+    var hours = 24
+
+    var isValid: Bool { (1...1000).contains(keep) && (1...8760).contains(hours) }
+
+    static func fileURL() throws -> URL {
+        URL(fileURLWithPath: try ServerProcess.stateRoot()).appendingPathComponent("local/auto-archive.json")
+    }
+
+    static func load(from url: URL) throws -> Self {
+        do {
+            let values = try JSONDecoder().decode([String: Int].self, from: Data(contentsOf: url))
+            guard values.count == 2, let keep = values["keep"], let hours = values["hours"] else {
+                throw CocoaError(.fileReadCorruptFile)
+            }
+            let settings = Self(keep: keep, hours: hours)
+            guard settings.isValid else { throw CocoaError(.fileReadCorruptFile) }
+            return settings
+        } catch CocoaError.fileReadNoSuchFile {
+            return Self()
+        }
+    }
+
+    func save(to url: URL) throws {
+        guard isValid else { throw EncodingError.invalidValue(self, .init(codingPath: [], debugDescription: "Invalid auto-archive settings")) }
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try JSONEncoder().encode(self).write(to: url, options: .atomic)
     }
 }

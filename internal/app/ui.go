@@ -39,6 +39,7 @@ type UI struct {
 }
 
 type uiRun struct {
+	completionHook       string
 	notificationMu       sync.Mutex
 	notificationStopped  bool
 	notificationContext  context.Context
@@ -135,7 +136,7 @@ func (u *UI) Close() {
 // Send starts a turn for a local UI client. The request's context never
 // controls a turn already committed to the store.
 func (u *UI) Send(id string, generation uint64) (string, error) {
-	return u.send(id, generation, "")
+	return u.send(id, generation, "", "")
 }
 
 // SendRemote applies the remote execution policy inside the start transaction.
@@ -143,10 +144,15 @@ func (u *UI) SendRemote(id string, generation uint64, deviceID string) (string, 
 	if deviceID == "" {
 		return "", state.ErrRemoteForbidden
 	}
-	return u.send(id, generation, deviceID)
+	return u.send(id, generation, deviceID, "")
 }
 
-func (u *UI) send(id string, generation uint64, deviceID string) (string, error) {
+// SendCLI accepts completion commands only from the private daemon endpoint.
+func (u *UI) SendCLI(id string, generation uint64, hook string, notification ...state.WebhookNotification) (string, error) {
+	return u.send(id, generation, "", hook, notification...)
+}
+
+func (u *UI) send(id string, generation uint64, deviceID, hook string, notification ...state.WebhookNotification) (string, error) {
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	if u.ctx.Err() != nil || u.active[id] != nil || generation == 0 {
@@ -183,13 +189,17 @@ func (u *UI) send(id string, generation uint64, deviceID string) (string, error)
 				}
 			}
 		}
-		started, err = tx.StartUI(id, generation, u.owner, time.Now())
+		if len(notification) > 0 {
+			started, err = tx.StartCLIWithWebhook(id, generation, u.owner, time.Now(), notification[0])
+		} else {
+			started, err = tx.StartUI(id, generation, u.owner, time.Now())
+		}
 		return err
 	})
 	if err != nil {
 		return "", err
 	}
-	u.startJobLocked(started, use, retire)
+	u.startJobLocked(started, use, retire).completionHook = hook
 	return started.Run.TurnID, nil
 }
 
@@ -916,7 +926,7 @@ func (u *UI) finishJob(job *uiRun, acp *acpSession, thread domain.Thread, err er
 				u.warn(err)
 			}
 		}
-		Complete(u.store, thread, "", u.warn)
+		Complete(u.store, thread, job.completionHook, u.warn)
 		if interruptSteerID != "" {
 			if thread.Status == "stopped" || thread.Status == "idle" {
 				u.mu.Lock()

@@ -42,7 +42,7 @@ func newApprovalOwner(store *state.Store, started state.Started) *approvalOwner 
 }
 
 func (o *approvalOwner) request(command string, unique bool) GuardRequest {
-	r := GuardRequest{Kind: "shell", ThreadCreated: o.started.Thread.CreatedAt, Command: command, Cwd: o.started.Run.Cwd, AdditionalDirs: o.started.Thread.AdditionalDirs, UniqueAllowOnce: unique}
+	r := GuardRequest{Kind: "shell", Command: command, Cwd: o.started.Run.Cwd, AdditionalDirs: o.started.Thread.AdditionalDirs, UniqueAllowOnce: unique}
 	if projects, err := o.engine.store.Projects(); err == nil {
 		if project, err := state.ResolveJudgeProject(projects, r.Cwd, r.AdditionalDirs); err == nil {
 			r.ProjectID = project.ID

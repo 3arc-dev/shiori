@@ -24,6 +24,8 @@ Start with the [macOS](../README.md#build-the-macos-app) or [Linux](../linux/REA
 
 ## Design notes
 
+- [Daemon-first CLI runs](cli-daemon-run.md)
+
 These files record plans and migration notes. They are not the user guide. Where they disagree with the README, the CLI reference, or the code, follow the code. In particular, [Go migration design](go-rewrite-design.md) still describes an older Antigravity launch rule that the tree does not implement.
 
 - [Native core and storage design](go-rewrite-design.md)
@@ -31,6 +33,7 @@ These files record plans and migration notes. They are not the user guide. Where
 - [iPhone remote access design](ios-remote-design.md)
 - [Multi-machine sessions design](multi-machine.md)
 - [Model-assisted approval design](auto-approval.md)
+- [Approval coverage and suggestion safety](approval-policy-design.md)
 - [Subsession design](subsession-design.md) and [verification](subsession-implementation-review.md)
 - [Session list and conversation design refresh](design-refresh-design.md)
 - [Keyboard navigation](keyboard-navigation-design.md), [message visibility](message-visibility-design.md), and [file previews](file-preview-design.md)

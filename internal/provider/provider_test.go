@@ -693,6 +693,7 @@ func TestCommandRejectsAGYOnJSONLPath(t *testing.T) {
 
 func TestAgyEditorSymlink(t *testing.T) {
 	root := t.TempDir()
+	t.Setenv("SHIORI_STATE_DIR", root)
 	editor := filepath.Join(root, "Antigravity.app/Contents/Resources/app/bin/antigravity")
 	if err := os.MkdirAll(filepath.Dir(editor), 0700); err != nil {
 		t.Fatal(err)
@@ -707,5 +708,12 @@ func TestAgyEditorSymlink(t *testing.T) {
 	t.Setenv("SHIORI_AGY_BIN", "agy")
 	if got := Bin("agy"); got != "" {
 		t.Fatalf("selected editor as CLI: %q", got)
+	}
+	if got := resolveBin("agy", map[string]string{"agy": editor}); got != "" {
+		t.Fatalf("selected configured editor as CLI: %q", got)
+	}
+	cli := filepath.Join(root, "custom-agy")
+	if got := resolveBin("agy", map[string]string{"agy": cli}); got != cli {
+		t.Fatalf("configured CLI lost precedence: %q", got)
 	}
 }

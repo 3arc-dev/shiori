@@ -16,6 +16,14 @@ Collapsed projects and sessions show counts for hidden sessions. Two pending req
 
 In Settings, **Unsaved** applies to the section next to the Save button. **Saving…** indicates a write in progress. **Saved** stays visible until you edit that section. If a write fails, retry in the same section. Closing Settings discards other unsaved edits. Quota visibility and credentials have separate controls.
 
+## Session auto-archive
+
+In **Settings → Auto-archive**, choose how many of the newest eligible sessions to keep per working directory (1–1,000) and the minimum hours since the last update (1–8,760). The defaults are **5 sessions** and **24 hours**. Pinned, running, read-only and already archived sessions, and sessions with queued messages, are excluded from both the count and archiving.
+
+Click **Save** to apply both thresholds at the next check. The core checks at startup and hourly while running. For example, with defaults, a sixth session last updated 23 hours ago stays visible until a check at or after 24 hours. Lower thresholds can archive existing sessions sooner. Saving does not immediately archive, restore or delete sessions. Archived sessions still expire after 30 days by default, subject to `SHIORI_ARCHIVE_RETENTION_DAYS`.
+
+The settings are local to this Mac in `local/auto-archive.json` under the state directory. A missing file uses the defaults. If the file is unreadable or invalid, the core skips auto-archiving. Correct the file (for example, `{"keep":5,"hours":24}`) and reopen Settings.
+
 ## Font and text size
 
 In **Settings → Display**, choose an installed **Font** and a **Text Size** from 11 to 20 pt, then click **Save**. The sidebar, conversation and composer use your selection. Code stays monospaced. Choose **System** to restore the default font.
@@ -81,6 +89,8 @@ Click the running status at the end of the conversation or focus it and press Sp
 Switch providers with a [handoff](cli.md#handoff), or delegate a task to a [subsession](cli.md#subsessions) under the active session.
 
 In **Settings → Provider CLIs**, select at least one provider for new sessions and handoffs, then save. Existing sessions keep their current provider. In **Settings → AI Quotas**, save a separate selection of quota displays. Hiding a quota leaves refresh and exhaustion checks active.
+
+Under **Provider Executables**, enter the absolute path of a trusted executable without quotes or arguments. Click **Save** in that section to run `--version` and refresh the results. Expand a provider to check its path and symlink target. Clear the field and save to restore [environment or default lookup](configuration.md#providers). Running processes keep their current executable.
 
 The quota panel keeps the last reading and update time during refresh and after a failed request. Use **Retry** after a failure or press Command+R in the overview to refresh. Stale and missing readings do not count as zero. A positive amount under 1% appears as `<1%`. A low-quota warning appears at 10% or less for the selected model when quota data is available. At 0%, Shiori pauses sending and the queue while retaining drafts and queued messages.
 
