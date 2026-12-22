@@ -31,6 +31,7 @@ These files record plans and migration notes. They are not the user guide. Where
 - [Native core and storage design](go-rewrite-design.md)
 - [Go core and native UI protocol](go-ui-contract.md)
 - [iPhone remote access design](ios-remote-design.md)
+- [iPhone installer design](ios-install-design.md)
 - [Multi-machine sessions design](multi-machine.md)
 - [Model-assisted approval design](auto-approval.md)
 - [Approval coverage and suggestion safety](approval-policy-design.md)
