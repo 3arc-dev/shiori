@@ -2702,6 +2702,7 @@ final class AppStore {
             await self.refreshList(waitForFollowUp: unresolvedConflict)
             guard unresolvedConflict else { return }
             // Polling can transfer the refresh between detail and popup loads in either direction.
+            var attemptedPopupFallback = false
             while self.alertMessage == nil {
                 if let listed = self.threads.first(where: { $0.id == id }) {
                     guard listed.status == .waitingPermission,
@@ -2711,9 +2712,13 @@ final class AppStore {
                        !cached.requests.contains(where: { $0.id == request.id }) { return }
                 }
                 let generation = self.selectionGeneration
+                if let stale = self.detailLoads[id], stale != generation,
+                   self.permissionFetches[id] == nil, !attemptedPopupFallback {
+                    attemptedPopupFallback = true
+                    self.fetchMissingPermissionPopup(for: id)
+                }
                 if self.detailLoads[id] == generation {
                     await withCheckedContinuation { self.detailLoadWaiters[id, default: []].append($0) }
-                    if self.selectionGeneration != generation { self.fetchMissingPermissionPopup(for: id) }
                 } else if let fetch = self.permissionFetches[id] {
                     await fetch.value
                 } else {
