@@ -150,6 +150,13 @@ private actor DelayedDetailTransport: TestRPCTransport {
 private actor InboxTransport: TestRPCTransport {
     private(set) var answers = 0
     private var hasChild = false
+    var pauseSnapshots = false
+    private var snapshots: [CheckedContinuation<Void, Never>] = []
+    func pauseRefreshes() { pauseSnapshots = true }
+    func waitForSnapshots(_ count: Int) async {
+        while snapshots.count < count { await Task.yield() }
+    }
+    func resumeSnapshot(_ index: Int) { snapshots[index].resume() }
 
     private var watcher: AsyncThrowingStream<ChangeNotice, Error>.Continuation?
     private(set) var detailReads = 0
@@ -210,6 +217,7 @@ private actor InboxTransport: TestRPCTransport {
         case "projects.list":
             result = []
         case "app.status":
+            if pauseSnapshots { await withCheckedContinuation { snapshots.append($0) } }
             result = ["daemonInstanceId": "daemon", "stateRoot": "", "machineId": "", "version": "", "sessions": 1, "ownSessions": 1, "otherSessions": 0, "archivedSessions": 1, "activeSessions": 0, "runningRecords": 0, "completionLogRows": 0, "webhookConfigured": false, "serveLockHeld": false]
         default:
             throw URLError(.unsupportedURL)
@@ -313,6 +321,38 @@ private actor RevokedTransport: RPCTransport {
             XCTAssertEqual(answers, 1)
             XCTAssertEqual(reads, 1)
             XCTAssertEqual(store.message == nil, status == "idle")
+        }
+    }
+
+    func testNewerSnapshotResolvesPermissionConflictInEitherOrder() async throws {
+        for newerFirst in [true, false] {
+            let transport = InboxTransport(finishedTurnCount: 1, status: "idle")
+            await transport.pauseRefreshes()
+            let store = AppStore(client: APIClient(transport: transport))
+            let detail = try pendingDetail()
+            store.selectedID = "t"
+            store.details = detail
+            store.threads = [detail.thread]
+            store.connection = .online
+            let answer = Task { await store.answer(id: "t", turnID: "turn", requestID: "manual", optionID: "allow") }
+            await transport.waitForSnapshots(1)
+            let newer = Task { await store.refresh() }
+            await transport.waitForSnapshots(2)
+            if newerFirst {
+                await transport.resumeSnapshot(1)
+                _ = await newer.value
+            }
+            await transport.resumeSnapshot(0)
+            await answer.value
+            if !newerFirst {
+                XCTAssertNotNil(store.message)
+                await transport.resumeSnapshot(1)
+                _ = await newer.value
+            }
+            XCTAssertEqual(store.details?.thread.status, .idle)
+            XCTAssertNil(store.message)
+            let answers = await transport.answers
+            XCTAssertEqual(answers, 1)
         }
     }
 
