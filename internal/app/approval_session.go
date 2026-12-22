@@ -109,26 +109,35 @@ func (shell approvalShell) checks(r GuardRequest, s state.JudgeSettings) judge.R
 			name := filepath.Base(args[0])
 			args = args[1:]
 			switch name {
-			case "mise", "bundle":
+			case "mise", "bundle", "bundler":
+				if len(args) > 0 && strings.HasPrefix(args[0], "-") {
+					return judge.Result{Reason: "Privilege changes and nested execution need manual review."}
+				}
 				if len(args) == 0 || (args[0] != "exec" && !(name == "mise" && args[0] == "x")) {
 					break
 				}
 				args = args[1:]
 				if name == "mise" {
 					if separator := slices.Index(args, "--"); separator >= 0 {
+						for _, tool := range args[:separator] {
+							if strings.HasPrefix(tool, "-") {
+								return judge.Result{Reason: "Privilege changes and nested execution need manual review."}
+							}
+						}
 						args = args[separator+1:]
 					} else {
 						return judge.Result{Reason: "Privilege changes and nested execution need manual review."}
 					}
 				}
 				fallthrough
-			case "rtk", "command", "env", "nohup", "time":
+			case "rtk", "builtin", "command", "env", "nohup", "time":
 				if name == "rtk" && len(args) > 0 && args[0] == "proxy" {
 					args = args[1:]
 				}
 				if len(args) > 0 && args[0] == "--" {
 					args = args[1:]
-				} else if len(args) > 0 && (strings.HasPrefix(args[0], "-") || name == "env" && strings.Contains(args[0], "=")) {
+				}
+				if len(args) > 0 && (strings.HasPrefix(args[0], "-") || name == "env" && strings.Contains(args[0], "=")) {
 					return judge.Result{Reason: "Privilege changes and nested execution need manual review."}
 				}
 				continue
@@ -137,12 +146,17 @@ func (shell approvalShell) checks(r GuardRequest, s state.JudgeSettings) judge.R
 					if name == "rm" && strings.HasPrefix(path, "-") && strings.ContainsAny(path, "rR") {
 						return judge.Result{Reason: "Recursive deletion requires manual approval."}
 					}
-					if (name == "cp" || name == "mv") && strings.HasPrefix(path, "-") && !strings.HasPrefix(path, "--") {
-						if _, target, ok := strings.Cut(path, "t"); ok && target != "" {
-							path = target
+					if name == "cp" || name == "mv" {
+						if flag, _, ok := strings.Cut(path, "="); ok && strings.HasPrefix(flag, "--") && len(flag) > 2 && strings.HasPrefix("--target-directory", flag) {
+							return judge.Result{Reason: "Changes outside the working directory require manual approval."}
+						}
+						if strings.HasPrefix(path, "-") && !strings.HasPrefix(path, "--") {
+							if _, target, ok := strings.Cut(path, "t"); ok && target != "" {
+								path = target
+							}
 						}
 					}
-					if !filepath.IsLocal(path) || filepath.Clean(path) == "." || strings.Contains(path, "../") || strings.HasPrefix(path, "~") || strings.HasPrefix(path, "--target-directory=") {
+					if !filepath.IsLocal(path) || filepath.Clean(path) == "." || strings.Contains(path, "../") || strings.HasPrefix(path, "~") {
 						return judge.Result{Reason: "Changes outside the working directory require manual approval."}
 					}
 				}
@@ -162,6 +176,9 @@ func (shell approvalShell) checks(r GuardRequest, s state.JudgeSettings) judge.R
 				return judge.Result{Reason: "Changing the working directory requires manual approval."}
 			case "find":
 				for _, opt := range args {
+					if opt == "-delete" {
+						return judge.Result{Reason: "Recursive deletion requires manual approval."}
+					}
 					if slices.Contains([]string{"-exec", "-execdir", "-ok", "-okdir"}, opt) {
 						return judge.Result{Reason: "Privilege changes and nested execution need manual review."}
 					}
@@ -202,8 +219,12 @@ func manualGitReason(args []string) string {
 		"filter-branch", "update-ref", "reflog", "stash", "pull", "cherry-pick", "revert":
 		return manual
 	}
-	for _, opt := range args[1:] {
+	for i, opt := range args[1:] {
 		if opt == "--" {
+			// A commit option such as -m can consume "--" as its value.
+			if command == "commit" && strings.HasPrefix(args[i], "-") {
+				continue
+			}
 			break
 		}
 		key, _, _ := strings.Cut(opt, "=")
@@ -220,6 +241,7 @@ func manualGitReason(args []string) string {
 		}
 		if strings.HasPrefix(opt, "-") && !strings.HasPrefix(opt, "--") {
 			if opt == "-f" || opt == "-D" || opt == "-C" ||
+				(command == "rm" || command == "mv") && strings.Contains(opt, "f") ||
 				command == "branch" && strings.ContainsAny(opt, "fDMC") ||
 				command == "switch" && strings.ContainsAny(opt, "fC") {
 				return manual
