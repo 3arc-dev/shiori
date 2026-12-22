@@ -3,6 +3,8 @@ import ShioriCore
 import SwiftUI
 
 enum SessionShortcut: String, CaseIterable, Identifiable {
+    case sidebar = "s"
+    case messages = "m"
     case search = " "
     case newSession = "n"
     case newProject = "N"
@@ -17,6 +19,8 @@ enum SessionShortcut: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
+        case .sidebar: "Focus Session List"
+        case .messages: "Focus Messages"
         case .search: "Search Sessions"
         case .newSession: "New Session"
         case .newProject: "Create Project"
@@ -28,6 +32,8 @@ enum SessionShortcut: String, CaseIterable, Identifiable {
 
     func localizedTitle(_ language: UILanguage) -> String {
         switch self {
+        case .sidebar: UIString.focusSessionList.text(language)
+        case .messages: UIString.focusMessages.text(language)
         case .search: UIString.searchSessions.text(language)
         case .newSession: UIString.newSession.text(language)
         case .newProject: UIString.createProject.text(language)
@@ -43,6 +49,17 @@ enum SessionShortcut: String, CaseIterable, Identifiable {
         case .newProject: "Shift+n"
         default: rawValue
         }
+    }
+}
+
+struct SidebarCursor {
+    var id: String?
+
+    mutating func move(in ids: [String], selected: String?, by offset: Int = 0) {
+        guard !ids.isEmpty else { id = nil; return }
+        let index = id.flatMap { ids.firstIndex(of: $0) }
+            ?? selected.flatMap { ids.firstIndex(of: $0) } ?? 0
+        id = ids[min(max(index + offset, 0), ids.count - 1)]
     }
 }
 

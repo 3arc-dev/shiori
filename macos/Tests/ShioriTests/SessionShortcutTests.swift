@@ -17,6 +17,16 @@ final class SessionShortcutTests: XCTestCase {
                 context: nil, characters: value, charactersIgnoringModifiers: value, isARepeat: repeats, keyCode: code
             ))
         }
+        for shortcut in [SessionShortcut.sidebar, .messages] {
+            let command = try key(shortcut.rawValue, shortcut == .sidebar ? 1 : 46, 0.2)
+            let prefix = try key("b", 11, 0.1, modifiers: .control)
+            XCTAssertEqual(keys.handle(command, prefix: "B", enabled: true), .pass)
+            XCTAssertEqual(keys.handle(prefix, prefix: "B", enabled: true), .consume)
+            XCTAssertEqual(keys.handle(command, prefix: "B", enabled: false), .pass)
+            XCTAssertEqual(keys.handle(command, prefix: "B", enabled: true), .pass)
+            XCTAssertEqual(keys.handle(prefix, prefix: "B", enabled: true), .consume)
+            XCTAssertEqual(keys.handle(command, prefix: "B", enabled: true), .run(shortcut))
+        }
         XCTAssertEqual(keys.handle(try key("b", 11, 1, modifiers: .control), prefix: "G", enabled: true), .pass)
         XCTAssertEqual(keys.handle(try key("g", 5, 2, modifiers: .control), prefix: "G", enabled: true), .consume)
         XCTAssertEqual(keys.handle(try key("g", 5, 2.1, type: .keyUp), prefix: "G", enabled: true), .consume)
@@ -30,6 +40,23 @@ final class SessionShortcutTests: XCTestCase {
         XCTAssertEqual(keys.handle(try key("N", 45, 3.2, modifiers: .shift), prefix: "G", enabled: true), .run(.newProject))
         XCTAssertEqual(keys.handle(try key("g", 5, 4, modifiers: .control), prefix: "G", enabled: true), .consume)
         XCTAssertEqual(keys.handle(try key("f", 3, 5.6), prefix: "G", enabled: true), .pass)
+    }
+
+    func testSidebarCursorTracksVisibleRowsWithoutWrapping() {
+        var cursor = SidebarCursor()
+        let ids = ["a", "b", "c"]
+        cursor.move(in: ids, selected: "b")
+        XCTAssertEqual(cursor.id, "b")
+        cursor.move(in: ids, selected: "b", by: 1)
+        XCTAssertEqual(cursor.id, "c")
+        cursor.move(in: ids, selected: "b", by: 1)
+        XCTAssertEqual(cursor.id, "c")
+        cursor.move(in: ["c", "a"], selected: "b", by: -1)
+        XCTAssertEqual(cursor.id, "c")
+        cursor.move(in: ["a"], selected: "b")
+        XCTAssertEqual(cursor.id, "a")
+        cursor.move(in: [], selected: "b")
+        XCTAssertNil(cursor.id)
     }
 
     @MainActor

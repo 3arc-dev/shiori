@@ -1249,6 +1249,8 @@ final class AppStore {
                 }
                 self.selectedThreadId = thread.id
                 self.detailFailure = nil
+                // A newly mounted editor would otherwise replay the previous session's focus request.
+                if !focusPrompt && self.selectedThread?.id != thread.id { self.focusPromptTrigger = 0 }
                 self.selectedThread = thread
                 if let historyTarget {
                     self.sessionVisits.visit(historyTarget.index)

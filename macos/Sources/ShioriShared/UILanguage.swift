@@ -307,6 +307,7 @@ public enum UIString: String, CaseIterable, Sendable {
     case runningThreads, quitConfirmation, quit, cancel
     case searchPlaceholder, enterSessionID, noMatchingSessions, untitled, searchSessions
     case message, removeAttachment, enlargeImage, pastedLines, pastedCharacter, pastedCharacters
+    case focusSessionList, focusMessages
     case newSession, createProject, previousSession, nextSession, nextUnread
 
     case resolvedDaemon, resolvedCore, resolvedPath, checkingCLIs, reload, providerExecutables, providerPathsInfo
@@ -1615,6 +1616,8 @@ public enum UIString: String, CaseIterable, Sendable {
             case .createProject: "プロジェクトを作成"
             case .previousSession: "前のセッションへ"
             case .nextSession: "次のセッションへ"
+            case .focusSessionList: "セッション一覧に移動"
+            case .focusMessages: "メッセージに移動"
             case .nextUnread: "次の未読セッションへ"
             case .language: "言語"
             case .system: "システム設定に従う"
@@ -2536,6 +2539,8 @@ public enum UIString: String, CaseIterable, Sendable {
             case .createProject: "Create Project"
             case .previousSession: "Go to Previous Session"
             case .nextSession: "Go to Next Session"
+            case .focusSessionList: "Focus Session List"
+            case .focusMessages: "Focus Messages"
             case .nextUnread: "Go to Next Unread Session"
             case .language: "Language"
             case .system: "System"

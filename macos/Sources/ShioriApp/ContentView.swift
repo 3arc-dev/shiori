@@ -244,6 +244,7 @@ struct ContentView: View {
     @State private var handoffSheet: HandoffSheetTarget?
     @State private var renameSheet: RenameThreadSheetTarget?
     @State private var showArchivedSection = false
+    @State private var sidebarCursor = SidebarCursor()
     @State private var sidebarScrollTarget: String?
     @State private var previewedFile: FilePreviewTarget?
     @State private var previewPaneWidth: CGFloat?
@@ -421,6 +422,8 @@ struct ContentView: View {
     private func canRun(_ shortcut: SessionShortcut) -> Bool {
         guard canRunSessionShortcuts else { return false }
         switch shortcut {
+        case .sidebar: return previewedFile == nil || !isCompactForFilePreview
+        case .messages: return store.selectedThread != nil && !store.isSelectingThread && store.detailError == nil
         case .search, .newProject: return true
         case .newSession: return !store.isSelectingThread && !store.isSending && store.currentSessionDirectory != nil
         case .back: return store.canVisitSession(older: true)
@@ -484,6 +487,11 @@ struct ContentView: View {
         guard canRun(shortcut) else { return }
         if shortcut != .search { dismissKeyboardPanel(restoreFocus: false) }
         switch shortcut {
+        case .sidebar:
+            sidebarVisibility = .all
+            DispatchQueue.main.async { isSidebarSessionListFocused = true }
+        case .messages:
+            editorFocus = .messages
         case .search: showKeyboardPanel(.search)
         case .newSession:
             if let cwd = store.currentSessionDirectory {
@@ -644,19 +652,28 @@ struct ContentView: View {
                 .onChange(of: sidebarScrollTarget) { _, id in
                     if let id { proxy.scrollTo(id) }
                 }
-                .onKeyPress(keys: [.upArrow, .downArrow]) { press in
+                .onChange(of: isSidebarSessionListFocused ? visibleSidebarThreads.map(\.id) : nil) { _, ids in
+                    guard let ids else { sidebarCursor.id = nil; return }
+                    sidebarCursor.move(in: ids, selected: store.selectedThreadId)
+                    if let id = sidebarCursor.id { proxy.scrollTo(id) }
+                }
+                .onKeyPress(keys: [.upArrow, .downArrow, "j", "k", "i", .return]) { press in
                     guard isSidebarSessionListFocused,
                           press.modifiers.isDisjoint(with: [.command, .control, .option, .shift]) else {
                         return .ignored
                     }
-                    let threads = visibleSidebarThreads
-                    guard let index = threads.firstIndex(where: { $0.id == store.selectedThreadId }) else {
-                        return .ignored
-                    }
-                    let targetIndex = index + (press.key == .upArrow ? -1 : 1)
-                    if threads.indices.contains(targetIndex) {
-                        let id = threads[targetIndex].id
-                        store.selectThread(id, focusPrompt: false)
+                    if press.key == "i" {
+                        guard let thread = store.selectedThread, !thread.readOnly, !thread.isArchived else { return .ignored }
+                        store.focusPromptTrigger += 1
+                    } else if press.key == .return {
+                        if press.phase == .down, let id = sidebarCursor.id,
+                           visibleSidebarThreads.contains(where: { $0.id == id }) {
+                            store.selectThread(id, focusPrompt: false)
+                        }
+                    } else {
+                        let offset = press.key == .upArrow || press.key == "k" ? -1 : 1
+                        sidebarCursor.move(in: visibleSidebarThreads.map(\.id), selected: store.selectedThreadId, by: offset)
+                        if let id = sidebarCursor.id { proxy.scrollTo(id) }
                     }
                     return .handled
                 }
@@ -1159,6 +1176,7 @@ struct ContentView: View {
         let sessionNumber = "#:\(thread.displayShortId)"
         let hidden = childrenCollapsed ? children : []
         return Button {
+            sidebarCursor.id = thread.id
             isSidebarSessionListFocused = true
             store.selectThread(thread.id, focusPrompt: false)
         } label: {
@@ -1174,6 +1192,10 @@ struct ContentView: View {
                 isSelected ? (palette.map { Color(nsColor: $0.selection) } ?? Color.accentColor.opacity(0.18)) : Color.clear,
                 in: RoundedRectangle(cornerRadius: 7)
             )
+            .overlay {
+                KeyboardFocusRing(focused: isSidebarSessionListFocused && sidebarCursor.id == thread.id,
+                                  surface: palette?[1] ?? .windowBackgroundColor)
+            }
             .overlay(alignment: .leading) {
                 if isSelected, let palette, EditorPalette.contrast(palette.selection, palette[1]) < 3 {
                     Capsule().fill(palette.mark(13, on: palette.selection))
