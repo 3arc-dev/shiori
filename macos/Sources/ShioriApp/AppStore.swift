@@ -284,6 +284,7 @@ final class AppStore {
     var alertMessage: String?
     var pendingConfirmation: PendingConfirmation?
     var answeringRequestIds: Set<String> = []
+    var renameBlocked: Bool { !answeringRequestIds.isEmpty || alertMessage != nil }
     var steeringMessageIds: Set<String> = []
     var projects: [ProjectItem] = []
     var sidebarPinning: SidebarProjectPinning = SidebarProjectPinning()
@@ -2654,10 +2655,14 @@ final class AppStore {
         answeringRequestIds.insert(request.id)
         Task {
             defer { self.answeringRequestIds.remove(request.id) }
+            var unresolvedConflict = false
             do {
                 _ = try await api.answerPermission(
                     id: request.threadId, turnId: request.turnId, requestId: request.requestId, optionId: optionId
                 )
+            } catch let error as APIError where error.isConflict {
+                // Another client may have answered. Never replay an approval.
+                unresolvedConflict = true
             } catch {
                 self.alertMessage = error.localizedDescription
             }
@@ -2672,6 +2677,12 @@ final class AppStore {
                     self.threads[index] = updated
                 }
                 self.updateCachedPermissions(for: updated)
+                if unresolvedConflict {
+                    unresolvedConflict = extractPendingPermissionRequests(from: updated).contains { $0.id == request.id }
+                }
+            }
+            if unresolvedConflict && self.alertMessage == nil {
+                self.alertMessage = UIString.permissionAnswerConflict.text(.stored())
             }
             await self.refreshList()
         }

@@ -407,9 +407,14 @@ struct ContentView: View {
             if let current = store.selectedThread,
                current.id == store.selectedThreadId,
                !current.readOnly {
-                renameSheet = RenameThreadSheetTarget(thread: current)
+                presentRename(current)
             }
         }
+    }
+
+    private func presentRename(_ thread: ThreadItem) {
+        guard !store.renameBlocked else { return }
+        renameSheet = RenameThreadSheetTarget(thread: thread)
     }
 
     private var canRunSessionShortcuts: Bool {
@@ -1200,7 +1205,7 @@ struct ContentView: View {
             if !thread.readOnly {
                 forkMenuButton(thread)
                 Button(UIString.renameEllipsis.text(language)) {
-                    renameSheet = RenameThreadSheetTarget(thread: thread)
+                    presentRename(thread)
                 }
                 Divider()
             }
@@ -1942,7 +1947,7 @@ struct ContentView: View {
                         .help(thread.title)
                     if !thread.readOnly {
                         Button {
-                            renameSheet = RenameThreadSheetTarget(thread: thread)
+                            presentRename(thread)
                         } label: {
                             Image(systemName: "pencil")
                                 .shioriFont(.body, weight: .medium)
@@ -2041,7 +2046,7 @@ struct ContentView: View {
                 Menu {
                     forkMenuButton(thread)
                     Button(UIString.renameEllipsis.text(language)) {
-                        renameSheet = RenameThreadSheetTarget(thread: thread)
+                        presentRename(thread)
                     }
                     Divider()
                     if thread.isArchived {

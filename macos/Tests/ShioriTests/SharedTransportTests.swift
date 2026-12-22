@@ -307,8 +307,10 @@ private actor PermissionTransport: TestRPCTransport {
     func rejectDelayedRead() { failDelayedRead = true }
     func replace(_ value: ThreadItem) { thread = value }
     private var delayFirstGet: Bool
+    let answerError: APIError?
 
-    init(_ thread: ThreadItem, delayFirstGet: Bool = false) {
+    init(_ thread: ThreadItem, delayFirstGet: Bool = false, answerError: APIError? = nil) {
+        self.answerError = answerError
         self.thread = thread
         self.delayFirstGet = delayFirstGet
     }
@@ -319,6 +321,7 @@ private actor PermissionTransport: TestRPCTransport {
             let params = try JSONDecoder().decode([String: String].self, from: params)
             let option = params["optionId"]!
             answers.append(option)
+            if let answerError { throw answerError }
             let index = thread.turns[0].events.firstIndex { $0.requestId == params["requestId"] }!
             thread.turns[0].events[index].decision = option
             thread.updatedAt = "revision-\(answers.count)"
@@ -564,6 +567,34 @@ final class SharedTransportTests: XCTestCase {
         XCTAssertTrue(store.visiblePermissionPopups.isEmpty)
         store.selectedThreadId = nil
         XCTAssertEqual(store.visiblePermissionPopups.map(\.requestId), ["second"])
+    }
+
+    @MainActor
+    func testStalePermissionAnswerResyncsWithoutRetry() async throws {
+        for resolved in [true, false] {
+            var thread = permissionThread()
+            let transport = PermissionTransport(thread, answerError: .rpc(code: "conflict", message: "Raw conflict"))
+            let store = AppStore(defaults: UserDefaults(suiteName: UUID().uuidString)!, api: APIClient(transport: transport))
+            defer { store.shutdown() }
+            await store.refreshList(preloaded: [thread])
+            await store.permissionFetches[thread.id]?.value
+            let first = try XCTUnwrap(store.visiblePermissionPopups.first)
+            if resolved {
+                thread.turns[0].events[0].decision = "yes"
+                await transport.replace(thread)
+            }
+            store.answerPermission(first, optionId: "yes")
+            store.answerPermission(first, optionId: "no")
+            XCTAssertTrue(store.renameBlocked)
+            for _ in 0..<100 where !store.answeringRequestIds.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+            let answers = await transport.answers
+            XCTAssertEqual(answers, ["yes"])
+            XCTAssertEqual(store.visiblePermissionPopups.count, resolved ? 1 : 2)
+            XCTAssertEqual(store.alertMessage, resolved ? nil : UIString.permissionAnswerConflict.text(.stored()))
+            XCTAssertEqual(store.renameBlocked, !resolved)
+            store.alertMessage = nil
+            XCTAssertFalse(store.renameBlocked)
+        }
     }
 
     @MainActor
