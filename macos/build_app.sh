@@ -15,7 +15,7 @@ fi
 
 rm -rf "$app"
 mkdir -p "$contents/MacOS" "$resources/bin"
-cp -R "$release/Shiori_ShioriShared.bundle" "$release/Shiori_ShioriApp.bundle" "$resources/"
+cp -R "$release/Shiori_ApprovalPrompts.bundle" "$release/Shiori_ShioriShared.bundle" "$release/Shiori_ShioriApp.bundle" "$resources/"
 install -m 755 "$release/shiori" "$contents/MacOS/shiori"
 
 version=dev

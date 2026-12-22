@@ -4,6 +4,20 @@ import ShioriWire
 import XCTest
 
 final class UILanguageTests: XCTestCase {
+    func testApprovalInsight() {
+        let en = UILanguage.english
+        let ja = UILanguage.japanese
+        XCTAssertEqual(en.approvalInsight(confidence: 0.99, risk: "high"), "Decision confidence: 99% · Risk: High")
+        XCTAssertEqual(ja.approvalInsight(confidence: 0, risk: nil), "判定の確信度 0%")
+        XCTAssertEqual(ja.approvalInsight(confidence: nil, risk: "medium"), "リスク 中")
+        XCTAssertEqual(en.approvalInsight(confidence: nil, risk: "low"), "Risk: Low")
+        XCTAssertNil(en.approvalInsight(confidence: nil, risk: nil))
+        XCTAssertNil(en.approvalInsight(confidence: 2, risk: "unknown"))
+        let ask = "The reviewer requested manual approval."
+        XCTAssertEqual(en.approvalMessage(ask), ask)
+        XCTAssertEqual(ja.approvalMessage(ask), "モデルが手動承認を求めました。")
+    }
+
     func testTimestampFollowsDisplayLanguage() {
         let date = Date(timeIntervalSince1970: 1_800_000_000)
         let japanese = UILanguage.japanese.timestamp(date, date: .abbreviated, time: .shortened)

@@ -1,3 +1,4 @@
+import ApprovalPrompts
 import Foundation
 import XCTest
 import ShioriShared
@@ -57,13 +58,15 @@ final class JudgeApprovalRecoveryTests: XCTestCase {
     }
 
     func testManualReviewExplanationReachesPopup() throws {
-        let json = #"{"type":"permission","requestId":"manual","title":"git status","approvalSummary":"Lists changes.","approvalReason":"Excluded by project policy."}"#
+        let json = #"{"type":"permission","requestId":"manual","title":"git status","approvalSummary":"Lists changes.","approvalReason":"Excluded by project policy.","approvalConfidence":0,"approvalRisk":"high"}"#
         let event = try JSONDecoder().decode(AgentEventItem.self, from: Data(json.utf8))
         let turn = TurnItem(id: "turn", prompt: "", sentAt: "", events: [event], status: "running")
         let thread = ThreadItem(id: "thread", title: "Thread", provider: .codex, cwd: "/tmp", createdAt: "", updatedAt: "", status: .waitingPermission, turns: [turn])
         let popup = try XCTUnwrap(extractPendingPermissionRequests(from: thread).first)
         XCTAssertEqual(popup.approvalSummary, "Lists changes.")
         XCTAssertEqual(popup.approvalReason, "Excluded by project policy.")
+        XCTAssertEqual(popup.approvalConfidence, 0)
+        XCTAssertEqual(popup.approvalRisk, "high")
     }
 
     func testModelAuditIsExcludedFromPendingRequests() {
@@ -86,5 +89,22 @@ final class JudgeApprovalRecoveryTests: XCTestCase {
         let thread = ThreadItem(id: "thread", title: "Thread", provider: .agy, cwd: "/tmp", createdAt: "", updatedAt: "", status: .stopped, crashRecovery: recovery)
         XCTAssertFalse(thread.needsManualCrashResume)
         XCTAssertNotEqual(UIString.approvalConfirmAction.text(.english), UIString.approvalConfirmAction.text(.japanese))
+    }
+}
+
+final class ApprovalTemplateTests: XCTestCase {
+    func testBundledReviewTemplates() throws {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Prompts/Templates")
+        for session in [true, false] {
+            for japanese in [true, false] {
+                let file = (session ? "session" : "http") + (japanese ? "-japanese.txt" : "-english.txt")
+                let source = try String(contentsOf: root.appendingPathComponent(file), encoding: .utf8)
+                let preview = ApprovalPrompts.template(session: session, japanese: japanese)
+                XCTAssertEqual(preview, source.trimmingCharacters(in: .whitespacesAndNewlines))
+                XCTAssertEqual(preview.contains("{{notes}}"), session)
+                XCTAssertEqual(preview.contains("{{operation}}"), session)
+            }
+        }
     }
 }

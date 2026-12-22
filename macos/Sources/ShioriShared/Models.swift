@@ -815,6 +815,8 @@ public struct AgentEventItem: Codable, Equatable, Sendable, Identifiable {
     public var outcome: String?
     public var approvalSummary: String?
     public var approvalReason: String?
+    public var approvalConfidence: Double?
+    public var approvalRisk: String?
     public var approvalContext: ApprovalContext?
     public var approvalOperations: [String]?
     public var approvalSource: String?
@@ -858,6 +860,8 @@ public struct AgentEventItem: Codable, Equatable, Sendable, Identifiable {
             && lhs.outcome == rhs.outcome
             && lhs.approvalSummary == rhs.approvalSummary
             && lhs.approvalReason == rhs.approvalReason
+            && lhs.approvalConfidence == rhs.approvalConfidence
+            && lhs.approvalRisk == rhs.approvalRisk
             && lhs.approvalContext == rhs.approvalContext
             && lhs.approvalOperations == rhs.approvalOperations
             && lhs.approvalSource == rhs.approvalSource
@@ -882,6 +886,7 @@ public struct AgentEventItem: Codable, Equatable, Sendable, Identifiable {
         case type, text, name, input, output, status
         case requestId, title, appName, bundleId, serverName, options, decision, autoApproved, autoApprovedReason, commandCandidates
         case reasonCode, model, command, latencyMs, timestamp, outcome, approvalSummary, approvalReason, approvalContext
+        case approvalConfidence, approvalRisk
         case approvalOperations, approvalSource, approvalRuleLines, approvalOutcome
         case message, kind, resetAt, line, used, size, startedAt
         case subtype, prompt, sentAt, attachments, queueMessageId
@@ -990,6 +995,8 @@ public struct AgentEventItem: Codable, Equatable, Sendable, Identifiable {
         self.outcome = outcomeValue.flatMap { ["decision_recorded", "response_sent", "completed", "outcome_unknown", "manual"].contains($0) ? $0 : nil }
         self.approvalSummary = try c.decodeIfPresent(String.self, forKey: .approvalSummary)
         self.approvalReason = try c.decodeIfPresent(String.self, forKey: .approvalReason)
+        self.approvalConfidence = try c.decodeIfPresent(Double.self, forKey: .approvalConfidence)
+        self.approvalRisk = try c.decodeIfPresent(String.self, forKey: .approvalRisk)
         self.approvalContext = try c.decodeIfPresent(ApprovalContext.self, forKey: .approvalContext)
         self.approvalOperations = try c.decodeIfPresent([String].self, forKey: .approvalOperations)
         self.approvalSource = try c.decodeIfPresent(String.self, forKey: .approvalSource)
@@ -2742,6 +2749,8 @@ public struct PendingPermissionRequest: Equatable, Sendable, Identifiable {
     public var options: [PermissionOption]
     public var approvalSummary: String?
     public var approvalReason: String?
+    public var approvalConfidence: Double?
+    public var approvalRisk: String?
     public var approvalContext: ApprovalContext?
     public var commandCandidates: [String]
 
@@ -2763,6 +2772,8 @@ public struct PendingPermissionRequest: Equatable, Sendable, Identifiable {
         options: [PermissionOption],
         approvalSummary: String? = nil,
         approvalReason: String? = nil,
+        approvalConfidence: Double? = nil,
+        approvalRisk: String? = nil,
         approvalContext: ApprovalContext? = nil,
         commandCandidates: [String] = []
     ) {
@@ -2776,6 +2787,8 @@ public struct PendingPermissionRequest: Equatable, Sendable, Identifiable {
         self.options = options
         self.approvalSummary = approvalSummary
         self.approvalReason = approvalReason
+        self.approvalConfidence = approvalConfidence
+        self.approvalRisk = approvalRisk
         self.approvalContext = approvalContext
         self.commandCandidates = commandCandidates
     }
@@ -2826,6 +2839,8 @@ public func extractPendingPermissionRequests(from thread: ThreadItem) -> [Pendin
             options: event.options ?? [],
             approvalSummary: event.approvalSummary,
             approvalReason: event.approvalReason,
+            approvalConfidence: event.approvalConfidence,
+            approvalRisk: event.approvalRisk,
             approvalContext: event.approvalContext,
             commandCandidates: event.commandCandidates ?? []
         )

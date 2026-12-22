@@ -3305,10 +3305,13 @@ private struct ApprovalExplanation: View {
     let context: ApprovalContext?
     let summary: String?
     let reason: String?
+    let confidence: Double?
+    let risk: String?
 
     var body: some View {
+        let insight = language.approvalInsight(confidence: confidence, risk: risk)
         let details = context.map(language.approvalDetails) ?? []
-        if title != nil || !details.isEmpty || summary != nil || reason != nil {
+        if title != nil || !details.isEmpty || summary != nil || reason != nil || insight != nil {
             let content = VStack(alignment: .leading, spacing: 8) {
                 if let title {
                     Text(verbatim: language.approvalTitle(title))
@@ -3325,6 +3328,9 @@ private struct ApprovalExplanation: View {
                 }
                 if let summary {
                     Text(verbatim: language.approvalMessage(summary)).shioriFont(.body)
+                }
+                if let insight {
+                    Text(verbatim: insight).shioriFont(.callout, weight: .semibold)
                 }
                 if let reason {
                     Label {
@@ -3366,7 +3372,8 @@ private struct PermissionRequestsView: View {
                 }
                 ApprovalExplanation(
                     language: language, title: request.title,
-                    context: request.approvalContext, summary: request.approvalSummary, reason: request.approvalReason
+                    context: request.approvalContext, summary: request.approvalSummary, reason: request.approvalReason,
+                    confidence: request.approvalConfidence, risk: request.approvalRisk
                 )
                 PermissionActions(request: request, options: request.options, store: store)
             }
@@ -4582,7 +4589,8 @@ private struct EventRowView: View {
                 VStack(alignment: .leading, spacing: 10) {
                     ApprovalExplanation(
                         language: uiLanguage, title: event.permissionMessage ?? UIString.contentPermissionRequest.text(uiLanguage),
-                        context: event.approvalContext, summary: event.approvalSummary, reason: event.approvalReason
+                        context: event.approvalContext, summary: event.approvalSummary, reason: event.approvalReason,
+                        confidence: event.approvalConfidence, risk: event.approvalRisk
                     )
                     if event.decision == "timed_out" {
                         Text(UIString.contentApprovalTimedOut.text(uiLanguage))
@@ -5455,7 +5463,8 @@ private struct PermissionPopupCard: View {
             .frame(height: 64 * fontSize / 13)
             ApprovalExplanation(
                 language: uiLanguage, context: popup.approvalContext,
-                summary: popup.approvalSummary, reason: popup.approvalReason
+                summary: popup.approvalSummary, reason: popup.approvalReason,
+                confidence: popup.approvalConfidence, risk: popup.approvalRisk
             )
 
             PermissionActions(request: popup, options: popup.quickOptions, store: store)

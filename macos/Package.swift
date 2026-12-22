@@ -39,14 +39,15 @@ let package = Package(
             ],
             path: "Sources/ShioriCore"
         ),
+        .target(name: "ApprovalPrompts", path: "Prompts", exclude: ["templates.go"], resources: [.copy("Templates")]),
         .executableTarget(
             name: "ShioriApp",
-            dependencies: ["ShioriCore"],
+            dependencies: ["ShioriCore", "ApprovalPrompts"],
             path: "Sources/ShioriApp", resources: [.copy("Base16")]
         ),
         .testTarget(
             name: "ShioriTests",
-            dependencies: ["ShioriCore", "ShioriApp", "ShioriWire"],
+            dependencies: ["ShioriCore", "ShioriApp", "ShioriWire", "ApprovalPrompts"],
             path: "Tests/ShioriTests"
         ),
     ]
