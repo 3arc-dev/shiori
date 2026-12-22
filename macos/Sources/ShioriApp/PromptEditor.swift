@@ -101,8 +101,9 @@ struct PromptEditor: NSViewRepresentable {
             }
         }
         coordinator.syncText(text, to: editor, pendingCursorUTF16: pendingCursorUTF16)
-        if focusTrigger > 0, coordinator.lastFocusTrigger != focusTrigger {
-            coordinator.lastFocusTrigger = focusTrigger
+        let previousTrigger = coordinator.lastFocusTrigger
+        coordinator.lastFocusTrigger = focusTrigger
+        if focusTrigger > 0, previousTrigger != focusTrigger {
             DispatchQueue.main.async { [weak editor] in
                 guard let editor, editor.isEditable else { return }
                 editor.window?.makeFirstResponder(editor)

@@ -259,6 +259,13 @@ final class AppStore {
     }
     var isSyncingEditor: Bool = false
     var focusPromptTrigger: Int = 0
+    var canFocusMessages: Bool {
+        selectedThreadId != nil && selectedThread?.id == selectedThreadId && !isSelectingThread && detailError == nil
+    }
+    var canTypePrompt: Bool {
+        guard canFocusMessages, let thread = selectedThread, !thread.readOnly, !thread.isArchived else { return false }
+        return !isSending || outgoingDraft?.id == thread.id
+    }
     var providerPickerRevision: Int = 0
 
     var hasDraftContent: Bool {
@@ -1211,6 +1218,8 @@ final class AppStore {
                 return
             }
             if historyTarget == nil, expectedRef == nil {
+                // The old detail can survive a failed or superseded load, but its editor unmounts.
+                if self.selectedThreadId != id { self.focusPromptTrigger = 0 }
                 self.selectedThreadId = id
                 self.revealSubagent(id: id)
                 self.detailFailure = nil

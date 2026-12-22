@@ -1,10 +1,14 @@
 # macOS session list navigation
 
+## Before sidebar keyboard navigation
+
 The prompt handles Tab itself. Forward traversal visits available provider, model
 and effort controls, then messages and back to the prompt. Shift+Tab reverses
 that order. The sidebar has a separate focus binding set by row clicks, and
 its arrows immediately open sessions. Esc already reaches messages from the
 prompt. The current prefix table has no m binding.
+
+## Proposed behavior
 
 Keep that short editing cycle and completion priority. Use the configurable
 session prefix (default Ctrl+B) followed by s for the session list or m for

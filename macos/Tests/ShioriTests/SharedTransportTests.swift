@@ -816,6 +816,31 @@ final class SharedTransportTests: XCTestCase {
     }
 
     @MainActor
+    func testReturningDuringLoadDoesNotReplayPromptFocus() async throws {
+        let transport = ThreadSummaryTransport()
+        let store = AppStore(defaults: UserDefaults(suiteName: UUID().uuidString)!, api: APIClient(transport: transport))
+        defer { store.shutdown() }
+        store.selectThread("t")
+        for _ in 0..<100 where store.isSelectingThread { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertGreaterThan(store.focusPromptTrigger, 0)
+        await transport.suspendNextDetail()
+        store.selectThread("other")
+        for _ in 0..<100 where !(await transport.isSuspended) { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(store.selectedThreadId, "other")
+        XCTAssertFalse(store.canTypePrompt)
+        store.selectThread("t", focusPrompt: false)
+        await transport.resume()
+        for _ in 0..<100 where store.isSelectingThread { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(store.focusPromptTrigger, 0)
+        XCTAssertTrue(store.canTypePrompt)
+        store.selectThread("t")
+        XCTAssertGreaterThan(store.focusPromptTrigger, 0)
+        store.isSending = true
+        XCTAssertFalse(store.canTypePrompt)
+        store.isSending = false
+    }
+
+    @MainActor
     func testExternalUpdateDoesNotStealSelectionAndSendingKeepsInput() async throws {
         let transport = ExternalDraftTransport()
         let store = AppStore(defaults: UserDefaults(suiteName: UUID().uuidString)!, api: APIClient(transport: transport))

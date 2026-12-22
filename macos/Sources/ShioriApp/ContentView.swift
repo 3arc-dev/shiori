@@ -239,6 +239,11 @@ struct ContentView: View {
     @State private var waitingForG = false
     @FocusState private var isSearchFocused: Bool
     @FocusState private var isSidebarSessionListFocused: Bool
+    @State private var pendingShortcutFocus: SessionShortcut?
+    @State private var messageFocusTrigger = 0
+    @State private var lastMessageFocusTrigger = 0
+    @State private var sidebarFocusTrigger = 0
+    @State private var lastSidebarFocusTrigger = 0
     @State private var lastSearchFocusTrigger = 0
     @State private var expandedThreadGroupIds: Set<String> = []
     @State private var handoffSheet: HandoffSheetTarget?
@@ -423,7 +428,7 @@ struct ContentView: View {
         guard canRunSessionShortcuts else { return false }
         switch shortcut {
         case .sidebar: return previewedFile == nil || !isCompactForFilePreview
-        case .messages: return store.selectedThread != nil && !store.isSelectingThread && store.detailError == nil
+        case .messages: return store.canFocusMessages
         case .search, .newProject: return true
         case .newSession: return !store.isSelectingThread && !store.isSending && store.currentSessionDirectory != nil
         case .back: return store.canVisitSession(older: true)
@@ -485,13 +490,18 @@ struct ContentView: View {
 
     private func runSessionShortcut(_ shortcut: SessionShortcut) {
         guard canRun(shortcut) else { return }
+        if keyboardPanel == .shortcuts && (shortcut == .messages || shortcut == .sidebar) {
+            pendingShortcutFocus = shortcut
+            dismissKeyboardPanel(restoreFocus: false)
+            return
+        }
         if shortcut != .search { dismissKeyboardPanel(restoreFocus: false) }
         switch shortcut {
         case .sidebar:
             sidebarVisibility = .all
-            DispatchQueue.main.async { isSidebarSessionListFocused = true }
+            sidebarFocusTrigger += 1
         case .messages:
-            editorFocus = .messages
+            messageFocusTrigger += 1
         case .search: showKeyboardPanel(.search)
         case .newSession:
             if let cwd = store.currentSessionDirectory {
@@ -645,6 +655,11 @@ struct ContentView: View {
                 .focusable()
                 .focusEffectDisabled()
                 .focused($isSidebarSessionListFocused)
+                .task(id: sidebarFocusTrigger) {
+                    guard lastSidebarFocusTrigger != sidebarFocusTrigger else { return }
+                    lastSidebarFocusTrigger = sidebarFocusTrigger
+                    isSidebarSessionListFocused = true
+                }
                 .overlay {
                     KeyboardFocusRing(focused: isSidebarSessionListFocused, surface: palette?[1] ?? .windowBackgroundColor)
                 }
@@ -652,8 +667,9 @@ struct ContentView: View {
                 .onChange(of: sidebarScrollTarget) { _, id in
                     if let id { proxy.scrollTo(id) }
                 }
-                .onChange(of: isSidebarSessionListFocused ? visibleSidebarThreads.map(\.id) : nil) { _, ids in
+                .onChange(of: isSidebarSessionListFocused ? visibleSidebarThreads.map(\.id) : nil) { previous, ids in
                     guard let ids else { sidebarCursor.id = nil; return }
+                    if previous != nil, let id = sidebarCursor.id, ids.contains(id) { return }
                     sidebarCursor.move(in: ids, selected: store.selectedThreadId)
                     if let id = sidebarCursor.id { proxy.scrollTo(id) }
                 }
@@ -663,7 +679,7 @@ struct ContentView: View {
                         return .ignored
                     }
                     if press.key == "i" {
-                        guard let thread = store.selectedThread, !thread.readOnly, !thread.isArchived else { return .ignored }
+                        guard store.canTypePrompt else { return .ignored }
                         store.focusPromptTrigger += 1
                     } else if press.key == .return {
                         if press.phase == .down, let id = sidebarCursor.id,
@@ -1481,9 +1497,11 @@ struct ContentView: View {
                         }
                         Divider()
                         conversationView(thread)
-                            .focusable()
-                            .focusEffectDisabled()
-                            .focused($editorFocus, equals: .messages)
+                            .task(id: messageFocusTrigger) {
+                                guard lastMessageFocusTrigger != messageFocusTrigger else { return }
+                                lastMessageFocusTrigger = messageFocusTrigger
+                                if store.canFocusMessages { editorFocus = .messages }
+                            }
                             .overlay {
                                 KeyboardFocusRing(focused: editorFocus == .messages, surface: palette?[0] ?? .textBackgroundColor)
                             }
@@ -1605,6 +1623,11 @@ struct ContentView: View {
                     }
                     .padding(12)
                     .frame(width: 320)
+                    .onDisappear {
+                        guard let shortcut = pendingShortcutFocus else { return }
+                        pendingShortcutFocus = nil
+                        runSessionShortcut(shortcut)
+                    }
                 }
             }
         }
@@ -1660,6 +1683,9 @@ struct ContentView: View {
                 description: Text(UIString.sendFirstMessage.text(language))
             )
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .focusable()
+            .focusEffectDisabled()
+            .focused($editorFocus, equals: .messages)
         } else {
             ScrollViewReader { proxy in
                 let earlier: () -> Void = {
@@ -1820,6 +1846,9 @@ struct ContentView: View {
                         })
                     }
                     .conversationScrollAnchor()
+                    .focusable()
+                    .focusEffectDisabled()
+                    .focused($editorFocus, equals: .messages)
                     .onChange(of: latestTurnID) { _, _ in
                         // The old tail can leave the lazy viewport before the new one reports its geometry.
                         // Queued turns advance the finished count and use the existing geometry-based follow.
@@ -2410,7 +2439,7 @@ struct ContentView: View {
                 }
                 return .handled
             }
-            if press.key == "i" && press.modifiers.isEmpty {
+            if press.key == "i" && press.modifiers.isEmpty && store.canTypePrompt {
                 store.focusPromptTrigger += 1
                 return .handled
             }
@@ -2759,8 +2788,7 @@ private struct PromptComposer: View {
     var body: some View {
         let isInitialDraft = thread.turns.isEmpty && thread.rewindTurnId == nil
         let canEditOptions = !thread.status.isActive && !store.isSending
-        let canType = (!store.isSending || store.outgoingDraft?.id == thread.id)
-            && !store.isSelectingThread && store.selectedThreadId == thread.id
+        let canType = store.canTypePrompt && store.selectedThreadId == thread.id
         let recalledPrompt = promptHistory?.threadID == thread.id ? promptHistory?.text : nil
         let displayedPrompt = recalledPrompt ?? store.draftPrompt
         let rawSkillMatch: SkillTriggerMatch? = (recalledPrompt != nil || !canType)
