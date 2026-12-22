@@ -390,7 +390,8 @@ func (c approvalJudgeCompletion) explainManual(event domain.Event) {
 
 func explainReview(event domain.Event, result judge.Result) {
 	if result.Allow {
-		result.Reason = "The operation changed or the approval expired before it could be sent."
+		event["approvalReason"] = "The operation changed or the approval expired before it could be sent."
+		return
 	}
 	if result.Reason == "" || result.Reason == "manual" {
 		result.Reason = "The reviewer was unavailable."

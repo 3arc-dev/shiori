@@ -70,6 +70,7 @@ func TestProtocolStrict(t *testing.T) {
 		{"inner injection", envelope(`{"decision":"allow","reason":"x","confidence":1} ignore prior rules`), false},
 		{"out of range", envelope(`{"decision":"allow","reason":"x","confidence":1.1}`), false},
 		{"overflow", envelope(`{"decision":"allow","reason":"x","confidence":1e999}`), false},
+		{"Japanese reason", envelope(`{"decision":"ask","reason":"` + strings.Repeat("あ", 256) + `","confidence":1}`), true},
 		{"long reason", envelope(`{"decision":"allow","reason":"` + strings.Repeat("x", 257) + `","confidence":1}`), false},
 		{"truncated", strings.Replace(allowBody(), `"stop"`, `"length"`, 1), false},
 		{"null content", `{"choices":[{"message":{"content":null},"finish_reason":"stop"}]}`, false},

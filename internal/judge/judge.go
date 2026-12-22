@@ -274,7 +274,7 @@ func parseResponse(data []byte, minimum float64) Result {
 		return invalid
 	}
 	reason, ok := fields["reason"].(string)
-	if !ok || !utf8.ValidString(reason) || len(reason) > 256 {
+	if !ok || !utf8.ValidString(reason) || utf8.RuneCountInString(reason) > 256 {
 		return invalid
 	}
 	number, ok := fields["confidence"].(json.Number)

@@ -425,7 +425,7 @@ func TestCodexLocalApproval(t *testing.T) {
 			bin := filepath.Join(t.TempDir(), "codex")
 			if err := os.WriteFile(bin, []byte(`#!/bin/sh
 cat >/dev/null
-echo '{"decision":"allow","summary":"Check status.","reason":"inspection","confidence":1}'
+echo '{"decision":"allow","summary":"Check status.","reason":"inspection","confidence":1,"risk":"low"}'
 `), 0700); err != nil {
 				t.Fatal(err)
 			}
@@ -504,6 +504,9 @@ echo '{"decision":"allow","summary":"Check status.","reason":"inspection","confi
 			}
 			last := events[len(events)-1]
 			if reason != "" {
+				if mode == "moved" && (last["approvalSummary"] != nil || last["approvalConfidence"] != nil || last["approvalRisk"] != nil) {
+					t.Fatalf("invalidated review retained metadata: %v", last)
+				}
 				if last["approvalSource"] != "manual" || last["approvalReason"] != reason {
 					t.Fatalf("unexpected manual fallback %v", last)
 				}
