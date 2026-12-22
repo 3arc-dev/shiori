@@ -49,10 +49,9 @@ enum PermissionApprovalState: Equatable, Sendable {
             return .unavailable(japanese ? "このセッションは読み取り専用です。" : "This session is read-only.")
         }
         if detail.thread.canAnswerPermission != true {
-            if detail.thread.executionOwner == "cli" {
-                return .unavailable(japanese ? "CLI を実行中のパソコンで回答してください。" : "Answer this request on the computer running the CLI.")
-            }
-            return .unavailable(japanese ? "パソコンで回答してください。" : "Answer this request on your computer.")
+            return .unavailable(japanese
+                ? "このiPhoneから回答する権限がありません。接続先の Shiori の「設定」→「コンピュータ」で、この端末を「フル」にし、対象プロジェクトの「リモート実行を許可」をオンにしてから更新してください。"
+                : "This iPhone lacks permission to answer. On the receiving computer, open Shiori → Settings → Computers. Set this device to Full and enable Allow Remote Runs for the project, then refresh.")
         }
         guard detail.thread.status == .waitingPermission, let turn = detail.turns.last,
               detail.thread.currentTurnId == nil || detail.thread.currentTurnId == turn.id else {
@@ -126,7 +125,7 @@ struct PermissionApprovalCard: View {
                     .font(.footnote)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
-                if detail.thread.canAnswerPermission == true, !detail.thread.readOnly, !detail.thread.isArchived {
+                if !detail.thread.readOnly, !detail.thread.isArchived {
                     Button(UIString.contentRefresh.text(language)) {
                         Task { await onRefresh() }
                     }
