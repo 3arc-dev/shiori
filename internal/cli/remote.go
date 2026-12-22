@@ -27,9 +27,10 @@ import (
 )
 
 type remoteConfig struct {
-	Enabled bool   `json:"enabled"`
-	Bind    string `json:"bind"`
-	DNSName string `json:"dnsName"`
+	AllowLAN bool   `json:"allowLAN"`
+	Enabled  bool   `json:"enabled"`
+	Bind     string `json:"bind"`
+	DNSName  string `json:"dnsName"`
 }
 
 func readRemoteConfig(root string) (remoteConfig, error) {
@@ -251,7 +252,7 @@ func newRemoteGateway(store *state.Store, devices *remote.Devices, instance stri
 }
 
 func startRemote(ctx context.Context, root string, config remoteConfig, methods socketapi.Methods, gateway *remote.Gateway, warn func(error), persist func() error) (func(), error) {
-	addr, err := remotetls.ValidateTailscaleBindAddr(config.Bind)
+	addr, err := remotetls.ValidateGatewayBindAddr(config.Bind, config.AllowLAN)
 	if err != nil {
 		return nil, err
 	}

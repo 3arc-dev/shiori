@@ -33,10 +33,18 @@ targets:
           - CFBundleURLName: dev.3arc.shiori.ios.thread
             CFBundleURLSchemes: [shiori]
         NSCameraUsageDescription: Scan the pairing QR code shown by Shiori on your computer.
-        NSLocalNetworkUsageDescription: Connect to Shiori on your computer over Tailscale.
+        NSLocalNetworkUsageDescription: Connect to Shiori on your computer over your local network or Tailscale to pair and access sessions.
         NSAppTransportSecurity:
           NSExceptionDomains:
-            "${SHIORI_IOS_ATS_HOST}":
+            "10.0.0.0/8":
+              NSExceptionAllowsInsecureHTTPLoads: true
+            "172.16.0.0/12":
+              NSExceptionAllowsInsecureHTTPLoads: true
+            "192.168.0.0/16":
+              NSExceptionAllowsInsecureHTTPLoads: true
+            "100.64.0.0/10":
+              NSExceptionAllowsInsecureHTTPLoads: true
+            "fd7a:115c:a1e0::/48":
               NSExceptionAllowsInsecureHTTPLoads: true
         UILaunchScreen: {}
     settings:

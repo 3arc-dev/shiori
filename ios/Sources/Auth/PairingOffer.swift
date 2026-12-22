@@ -64,7 +64,10 @@ func validOrigin(_ string: String) -> URL? {
     var ipv6 = in6_addr()
     if host.withCString({ inet_pton(AF_INET, $0, &ipv4) }) == 1 {
         let bytes = withUnsafeBytes(of: &ipv4) { Array($0) }
-        guard bytes[0] == 100, (64...127).contains(bytes[1]) else { return nil }
+        let tailscale = bytes[0] == 100 && (64...127).contains(bytes[1])
+        let lan = bytes[0] == 10 || (bytes[0] == 172 && (16...31).contains(bytes[1])) ||
+            (bytes[0] == 192 && bytes[1] == 168)
+        guard tailscale || lan else { return nil }
     } else if host.withCString({ inet_pton(AF_INET6, $0, &ipv6) }) == 1 {
         let bytes = withUnsafeBytes(of: &ipv6) { Array($0) }
         guard Array(bytes.prefix(6)) == [0xfd, 0x7a, 0x11, 0x5c, 0xa1, 0xe0] else { return nil }
