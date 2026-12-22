@@ -29,7 +29,9 @@ exit "${build_status:-0}"
 MOCK
 printf '#!/bin/bash\necho built.shiori\n' > "$tmp/plutil"
 chmod +x "$tmp"/*
-for tool in dirname python3 cat mktemp rm; do
+python=$(python3 -c 'import sys; print(sys.executable)')
+ln -s "$python" "$tmp/python3"
+for tool in dirname cat mktemp rm; do
   ln -s "$(command -v "$tool")" "$tmp/$tool"
 done
 export PATH="$tmp"
