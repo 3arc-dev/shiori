@@ -419,6 +419,40 @@ func TestClaudeModelEfforts(t *testing.T) {
 	}
 }
 
+func TestClaudeBuiltInAliasTarget(t *testing.T) {
+	for _, reported := range []bool{false, true} {
+		bin := filepath.Join(t.TempDir(), "claude")
+		models := `{"value":"plan","resolvedModel":"sonnet"}`
+		want := ModelOption{ID: "sonnet", Label: "Sonnet"}
+		if reported {
+			models += `,{"value":"sonnet","displayName":"Live Sonnet","supportsEffort":false}`
+			want.Label = "Live Sonnet"
+			want.Efforts = []string{}
+		}
+		script := `#!/bin/sh
+read -r line
+echo '{"response":{"request_id":"1","subtype":"success","response":{"models":[` + models + `]}}}'
+`
+		if err := os.WriteFile(bin, []byte(script), 0700); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("SHIORI_CLAUDE_BIN", bin)
+		live, err := lookupClaude(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []ModelOption
+		for _, m := range claudeModels(live, []ModelOption{{ID: "anthropic/sonnet"}}) {
+			if m.ID == "sonnet" {
+				got = append(got, m)
+			}
+		}
+		if !reflect.DeepEqual(got, []ModelOption{want}) {
+			t.Errorf("reported=%t: got %#v, want %#v", reported, got, want)
+		}
+	}
+}
+
 func TestModelProcessStopsWrapperChild(t *testing.T) {
 	for _, timeout := range []bool{false, true} {
 		t.Run(map[bool]string{false: "close", true: "timeout"}[timeout], func(t *testing.T) {

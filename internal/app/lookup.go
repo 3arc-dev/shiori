@@ -710,7 +710,10 @@ func lookupClaude(ctx context.Context) ([]ModelOption, error) {
 		}
 		models = appendModel(models, seen, option)
 	}
-	// Keep live aliases even when another alias resolves to them.
+	// Keep built-in and live aliases even when another alias resolves to them.
+	for _, alias := range claudeBuiltIns {
+		delete(targets, alias.ID)
+	}
 	models = slices.DeleteFunc(models, func(m ModelOption) bool { return targets[m.ID] && m.ResolvedModel == "" && m.ID != "default" })
 	for i, m := range models {
 		if len(m.Efforts) == 0 {
@@ -732,22 +735,24 @@ func lookupClaude(ctx context.Context) ([]ModelOption, error) {
 	return models, err
 }
 
+var claudeBuiltIns = []ModelOption{
+	{ID: "opus", Label: "Opus"}, {ID: "sonnet", Label: "Sonnet"}, {ID: "haiku", Label: "Haiku"},
+	{ID: "fable", Label: "Fable"}, {ID: "opusplan", Label: "Opus Plan"},
+}
+
 func claudeModels(claude []ModelOption, pi []ModelOption) []ModelOption {
 	seen := map[string]bool{}
 	var models []ModelOption
 	for _, m := range claude {
 		models = appendModel(models, seen, m)
 	}
+	for _, m := range claudeBuiltIns {
+		models = appendModel(models, seen, m)
+	}
 	for _, m := range claude {
 		if m.ResolvedModel != "" {
 			seen[m.ResolvedModel] = true
 		}
-	}
-	for _, m := range []ModelOption{
-		{ID: "opus", Label: "Opus"}, {ID: "sonnet", Label: "Sonnet"}, {ID: "haiku", Label: "Haiku"},
-		{ID: "fable", Label: "Fable"}, {ID: "opusplan", Label: "Opus Plan"},
-	} {
-		models = appendModel(models, seen, m)
 	}
 	for _, m := range pi {
 		if id, ok := strings.CutPrefix(m.ID, "anthropic/"); ok {
