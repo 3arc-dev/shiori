@@ -60,7 +60,7 @@ private struct TurnOrigins: PreferenceKey {
 }
 
 func promptJumpStep(key: KeyEquivalent, modifiers: EventModifiers, composing: Bool) -> Int {
-    guard !composing, modifiers == .shift else { return 0 }
+    guard !composing, modifiers.subtracting(.capsLock) == .shift else { return 0 }
     switch key.character.lowercased() {
     case "k": return -1
     case "j": return 1
@@ -688,12 +688,16 @@ struct ContentView: View {
                 .onChange(of: sidebarScrollTarget) { _, id in
                     if let id { proxy.scrollTo(id) }
                 }
+                .onChange(of: store.sidebarExpansion) { old, new in
+                    guard isSidebarSessionListFocused, let id = sidebarCursor.id,
+                          let group = store.groupedThreads.first(where: { $0.moreRowId == id }),
+                          old.showsAll(group.id, isSearching: isSidebarSearching) != new.showsAll(group.id, isSearching: isSidebarSearching)
+                    else { return }
+                    proxy.scrollTo(id)
+                }
                 .onChange(of: isSidebarSessionListFocused ? sidebarRowIds : nil) { previous, ids in
                     guard let ids else { sidebarCursor.id = nil; return }
-                    if previous != nil, let id = sidebarCursor.id, ids.contains(id) {
-                        if id.hasPrefix("more:") { proxy.scrollTo(id) }
-                        return
-                    }
+                    if previous != nil, let id = sidebarCursor.id, ids.contains(id) { return }
                     sidebarCursor.move(in: ids, selected: store.selectedThreadId)
                     if let id = sidebarCursor.id { proxy.scrollTo(id) }
                 }
@@ -825,6 +829,7 @@ struct ContentView: View {
         return VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 4) {
                 Button {
+                    if isSidebarSessionListFocused { sidebarCursor.id = group.headerRowId }
                     store.sidebarExpansion.toggle(groupId: group.id, selectedGroupId: selectedGroupId)
                 } label: {
                     HStack(spacing: 5) {
@@ -1003,16 +1008,21 @@ struct ContentView: View {
                     }
                     if hiddenCount > 0 && !isSidebarSearching {
                         let showAll = showsAllSidebarThreads(in: group)
-                        Button(showAll ? UIString.showFewer.text(language) : String(format: UIString.showMore.text(language), Int64(hiddenCount))) {
+                        Button {
+                            if isSidebarSessionListFocused { sidebarCursor.id = group.moreRowId }
                             store.sidebarExpansion.toggleFullList(group.id)
+                        } label: {
+                            Text(showAll ? UIString.showFewer.text(language) : String(format: UIString.showMore.text(language), Int64(hiddenCount)))
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 4)
+                                .contentShape(Rectangle())
                         }
                         .id(group.moreRowId)
                         .overlay { sidebarControlRing(group.moreRowId) }
                         .buttonStyle(.plain)
                         .shioriFont(.caption)
                         .foregroundStyle(.secondary)
-                        .padding(.leading, 24)
-                        .padding(.vertical, 3)
+                        .padding(.leading, sidebarSessionRowLeadingPadding)
                     }
                 }
             }

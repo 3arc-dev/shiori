@@ -4,7 +4,7 @@ Follow the [quickstart](../README.md#quickstart) to build and open Shiori. The a
 
 Use the **Back** and **Forward** arrows in the toolbar to move through sessions in the order you opened them. After following a session link, click **Back** to return to the conversation you came from.
 
-**Show N More** reveals all remaining sessions in the project at once. Collapsing and reopening the project keeps the full list until you choose **Show Fewer** during that app run.
+**Show N More** reveals all remaining sessions in the project at once. Collapsing and reopening the project keeps the full list until you choose **Show Fewer** during that app run. While the session list has keyboard focus, clicking a project heading, **Show N More**, or **Show Fewer** moves the outline to that control.
 
 When you switch sessions, the sidebar opens the destination project or archive and scrolls the selected row into view. If the sidebar search hides that session, Shiori clears the search.
 
@@ -77,7 +77,7 @@ Create a project to keep its working directory and additional directories togeth
 
 **New Draft** (Command+N, Ctrl+B then n, or the project’s + button) opens a blank editor. An empty draft in the same directory can be reused. **Keep Draft** reserves a draft in the sidebar even if you clear its contents later.
 
-Search for sessions by title, project, provider, or path. Combine words to narrow the results, or type `#:` followed by the start of a session ID. On macOS, press Ctrl+B then Space, paste a full session UUID without `#:`, and press Return to jump to that session.
+Search for sessions by title, project, provider, or path. Combine words to narrow the results, or type `#:` followed by the start of a session ID. On macOS, press Ctrl+B then Space, paste a full session UUID without `#:`, and press Return to jump to that session. If no session ID matches, Shiori still searches titles for the UUID.
 
 Click the session number beside the title to copy a reference such as `#:7a`. On Mac and iPhone, a reference in a prompt or reply opens the session when it matches exactly one displayed ID. In `Fix #123 in #:123`, only `#:123` opens a session. Older references containing letters, such as `#7a`, still work.
 

@@ -134,6 +134,18 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
         key("\t", 48)
         key("\u{f700}", 126, .function)
         XCTAssertEqual(store.draftEffort, .low)
+
+        let group = try XCTUnwrap(store.groupedThreads.first)
+        store.sidebarExpansion.expandedIds.insert(group.id)
+        let monitor = try XCTUnwrap(allDescendants(of: SessionShortcutMonitor.MonitorView.self, in: hosting).first)
+        monitor.run?(.sidebar)
+        pumpRunLoop()
+        key("k", 40)
+        key("\r", 36)
+        XCTAssertFalse(store.sidebarExpansion.expandedIds.contains(group.id))
+        XCTAssertEqual(store.selectedThreadId, thread.id)
+        key("\r", 36)
+        XCTAssertTrue(store.sidebarExpansion.expandedIds.contains(group.id))
     }
 
     func testApprovalPopupKeepsComposerFocusAndHasNoDefaultButton() throws {
@@ -705,6 +717,8 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
     func testPromptNavigationKeys() {
         XCTAssertEqual(promptJumpStep(key: "K", modifiers: .shift, composing: false), -1)
         XCTAssertEqual(promptJumpStep(key: "j", modifiers: .shift, composing: false), 1)
+        XCTAssertEqual(promptJumpStep(key: "J", modifiers: [.shift, .capsLock], composing: false), 1)
+        XCTAssertEqual(promptJumpStep(key: "k", modifiers: .capsLock, composing: false), 0)
         XCTAssertEqual(promptJumpStep(key: "j", modifiers: [], composing: false), 0)
         XCTAssertEqual(promptJumpStep(key: "G", modifiers: .shift, composing: false), 0)
         XCTAssertEqual(promptJumpStep(key: "K", modifiers: .shift, composing: true), 0)

@@ -126,6 +126,7 @@ final class SessionShortcutTests: XCTestCase {
             makeThread(id: id, title: "Target", cwd: "/tmp/repo"),
         ]
         XCTAssertEqual(SessionSearchResult.matching(" \(id.uppercased()) ", threads: threads, projects: []).map(\.id), [id])
+        XCTAssertEqual(SessionSearchResult.matching(id, threads: [threads[0]], projects: []).map(\.id), ["other"])
         XCTAssertEqual(SessionSearchResult.matching("01234567", threads: threads, projects: []).map(\.id), ["other"])
     }
 
