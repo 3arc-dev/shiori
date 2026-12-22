@@ -150,6 +150,11 @@ private actor DelayedDetailTransport: TestRPCTransport {
 private actor InboxTransport: TestRPCTransport {
     private(set) var answers = 0
     private var hasChild = false
+    private var pauseAnswer = false
+    private var pendingAnswer: CheckedContinuation<Void, Never>?
+    func holdAnswer() { pauseAnswer = true }
+    func resumeAnswer() { pendingAnswer?.resume() }
+
     var pauseSnapshots = false
     private var snapshots: [CheckedContinuation<Void, Never>] = []
     func pauseRefreshes() { pauseSnapshots = true }
@@ -200,6 +205,7 @@ private actor InboxTransport: TestRPCTransport {
         switch method {
         case "threads.answerPermission":
             answers += 1
+            if pauseAnswer { await withCheckedContinuation { pendingAnswer = $0 } }
             throw APIError.rpc(code: "conflict", message: "stale")
         case "threads.getMobile":
             detailReads += 1
@@ -322,6 +328,44 @@ private actor RevokedTransport: RPCTransport {
             XCTAssertEqual(reads, 1)
             XCTAssertEqual(store.message == nil, status == "idle")
         }
+    }
+
+    func testWatchReusingIdleDetailClearsSupersededPermissionConflict() async throws {
+        let transport = InboxTransport(finishedTurnCount: 1, status: "idle")
+        let store = AppStore(client: APIClient(transport: transport))
+        let detail = try pendingDetail()
+        store.selectedID = "t"
+        store.details = detail
+        store.threads = [detail.thread]
+        store.connection = .online
+        await transport.holdAnswer()
+        let answer = Task { await store.answer(id: "t", turnID: "turn", requestID: "manual", optionID: "allow") }
+        while await transport.answers == 0 { await Task.yield() }
+
+        let loaded = expectation(description: "watch sees resolution before conflict")
+        let first = store.$details.sink { if $0?.thread.status == .idle { loaded.fulfill() } }
+        defer { store.setActive(false) }
+        store.setActive(true)
+        await fulfillment(of: [loaded], timeout: 3)
+        first.cancel()
+
+        await transport.pauseRefreshes()
+        await transport.resumeAnswer()
+        await transport.waitForSnapshots(1)
+        await transport.notify()
+        await transport.waitForSnapshots(2)
+        await transport.resumeSnapshot(0)
+        await answer.value
+        XCTAssertNotNil(store.message)
+
+        let observed = expectation(description: "second watch snapshot")
+        let update = store.$threads.dropFirst().sink { _ in observed.fulfill() }
+        await transport.resumeSnapshot(1)
+        await fulfillment(of: [observed], timeout: 3)
+        update.cancel()
+        XCTAssertNil(store.message)
+        let reads = await transport.detailReads
+        XCTAssertEqual(reads, 1)
     }
 
     func testNewerSnapshotResolvesPermissionConflictInEitherOrder() async throws {

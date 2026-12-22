@@ -315,6 +315,7 @@ final class AppStore: ObservableObject {
                current.draftGeneration == summary.draftGeneration,
                current.effectiveQueuedCount == summary.effectiveQueuedCount,
                current.finishedTurnCount == summary.finishedTurnCount {
+                if permissionConflict?.id == id { message = nil }
                 return true
             }
             let applied = try await loadDetail(id: id)
