@@ -116,7 +116,7 @@ Exit 0 on completion, 1 on failure or timeout, 2 on an early approval return.`,
 Omit --permission-mode to preserve the provider or session default.
 --background returns after launch. Use --json for structured output.
 --notify requests a notification, --notify-webhook sets a URL and --on-done runs a command.
-Example: shiori run --background --json "Review the diff"`,
+Example: shiori run --provider codex --background --json "Review the diff"`,
 		"draft": `Save a prompt without starting a turn. Use --session to edit a draft.
 Read stdin with - and repeat --additional-dir for extra directories.
 Example: shiori draft --provider codex "Review the diff"`,
@@ -228,7 +228,7 @@ func (c *commandLine) rename(args []string) error {
 		return err
 	}
 	if opts.help {
-		_, err := io.WriteString(c.out, "Usage: shiori rename <ID> [--json] \"new title\"\n")
+		_, err := io.WriteString(c.out, commandHelp("rename"))
 		return err
 	}
 	if len(opts.args) != 2 {
@@ -271,7 +271,7 @@ func (c *commandLine) handoff(args []string) error {
 		return err
 	}
 	if opts.help {
-		_, err := io.WriteString(c.out, "Usage: shiori handoff <parent-id> --provider codex|pi|agy|claude|grok|cursor --model <M> [--effort off|minimal|low|medium|high|xhigh|max|ultra|persistent] [--fast|--no-fast] [--no-memo] [--turns N] [--new] [--cancel] [--json] \"next instruction\"\n")
+		_, err := io.WriteString(c.out, commandHelp("handoff"))
 		return err
 	}
 	if len(opts.args) > 2 {

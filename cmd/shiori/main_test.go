@@ -873,6 +873,25 @@ func TestUIAgyPermissionModesAndNoLocalAutoApprove(t *testing.T) {
 	var turn1 testMutation
 	socket.call("threads.send", draft, "", &turn1)
 	waiting := socket.thread(draft.ID, "waiting_permission")
+	for _, asJSON := range []bool{false, true} {
+		args := []string{"wait", draft.ID, "--return-on-permission", "--timeout", "3"}
+		if asJSON {
+			args = append(args, "--json")
+		}
+		wait := f.command(args...)
+		out, err := wait.Output()
+		if err == nil || wait.ProcessState.ExitCode() != 2 {
+			t.Fatalf("wait %v: %v %s", args, err, out)
+		}
+		if asJSON {
+			var got domain.Thread
+			if json.Unmarshal(out, &got) != nil || got.ID != draft.ID || got.Status != "waiting_permission" {
+				t.Fatalf("wait JSON: %s", out)
+			}
+		} else if len(out) != 0 {
+			t.Fatalf("unexpected wait stdout: %s", out)
+		}
+	}
 	event := permission(waiting.Turns[0])
 	if options, _ := json.Marshal(event["options"]); bytes.Contains(options, []byte("shiori:remember-read-only")) {
 		t.Fatalf("unexpected remember option in event: %+v", event)

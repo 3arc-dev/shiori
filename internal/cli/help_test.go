@@ -119,3 +119,21 @@ func runHelp(t *testing.T, args []string) string {
 	}
 	return out.String()
 }
+
+func TestCommandHelp(t *testing.T) {
+	for _, path := range []string{"run", "draft", "show", "list", "answer", "watch", "wait", "rename", "handoff", "projects", "subsession", "rename x", "handoff x", "projects add", "projects update", "projects remove", "subsession spawn", "subsession wait"} {
+		args := strings.Fields(path)
+		var out bytes.Buffer
+		if err := Run(t.Context(), append(args, "--help"), nil, &out, &out); err != nil {
+			t.Fatalf("%s: %v", path, err)
+		}
+		for _, want := range []string{"Usage: shiori " + args[0] + " ", "Example: shiori " + args[0] + " ", "Exit 0"} {
+			if !strings.Contains(out.String(), want) {
+				t.Errorf("%s missing %q: %s", path, want, out.String())
+			}
+		}
+		if path == "run" && !strings.Contains(out.String(), "Example: shiori run --provider codex ") {
+			t.Error(out.String())
+		}
+	}
+}

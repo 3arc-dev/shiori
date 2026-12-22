@@ -136,7 +136,7 @@ func ReplySummary(text string) (finalText string, truncated bool, urls []string)
 	const maxBytes = 4096
 	if len(text) > maxBytes {
 		n := maxBytes
-		for !utf8.RuneStart(text[n]) {
+		for n > 0 && !utf8.RuneStart(text[n]) {
 			n--
 		}
 		text = text[:n]

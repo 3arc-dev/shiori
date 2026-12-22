@@ -17,7 +17,7 @@ import (
 	"github.com/3arc-dev/shiori/internal/wire"
 )
 
-func watchServer(t *testing.T, override socketapi.Handler) {
+func watchServer(t *testing.T, override socketapi.Handler) *state.Store {
 	t.Helper()
 	root, err := os.MkdirTemp("/tmp", "watch-")
 	if err != nil {
@@ -52,6 +52,7 @@ func watchServer(t *testing.T, override socketapi.Handler) {
 		}
 		cleanup()
 	})
+	return store
 }
 
 func TestWatchSnapshot(t *testing.T) {
@@ -102,6 +103,42 @@ func TestWaitPermission(t *testing.T) {
 		} else if err == nil || !strings.Contains(err.Error(), "timed out") {
 			t.Fatal(err)
 		}
+	}
+}
+
+func TestWaitRunningToPermission(t *testing.T) {
+	c := commandLine{ctx: t.Context(), out: io.Discard, stderr: io.Discard}
+	thread := domain.Thread{ID: "test", Status: "running"}
+	opts := options{flags: map[string]bool{"return-on-permission": true}, values: map[string][]string{"timeout": {"5"}}}
+	err := c.wait(thread.ID, opts, func() error { thread.Status = "waiting_permission"; return nil }, &thread)
+	if !errors.Is(err, ErrWaitingPermission) {
+		t.Fatal(err)
+	}
+}
+
+func TestWatchReplyWire(t *testing.T) {
+	store := watchServer(t, nil)
+	var out bytes.Buffer
+	if err := Run(t.Context(), []string{"watch", "--timeout=0"}, nil, &out, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	var result state.WatchResult
+	if err := json.Unmarshal(out.Bytes(), &result); err != nil {
+		t.Fatal(err)
+	}
+	const link = "https://github.com/example/repo/pull/7"
+	prefix := strings.Repeat("栞", 1365)
+	id := syncSession(t, store, prefix+"栞 "+link)
+	out.Reset()
+	if err := Run(t.Context(), []string{"watch", "--timeout=0", "--since", result.Cursor, "--session", "#:" + id[:8], "--include-result"}, nil, &out, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	if json.Unmarshal(out.Bytes(), &result) != nil || len(result.Events) != 1 {
+		t.Fatal(out.String())
+	}
+	reply := result.Events[0].WatchReply
+	if reply == nil || reply.ShortID == "" || reply.FinalText != prefix || !reply.Truncated || len(reply.PRURLs) != 1 || reply.PRURLs[0] != link {
+		t.Fatal(out.String())
 	}
 }
 
