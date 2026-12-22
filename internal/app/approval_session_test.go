@@ -51,11 +51,11 @@ func TestSessionApproval(t *testing.T) {
 			}
 			if err := os.WriteFile(bin, []byte(`#!/bin/sh
 case "$(cat)" in
- *"global instructions"*"project instructions"*"reason for ask in Japanese"*"mise exec -- go test ./..."*"registered checkout"*) ;;
+ *"global instructions"*"project instructions"*"ask の理由は日本語"*"mise exec -- go test ./..."*"registered checkout"*) ;;
  *) exit 4 ;;
 esac
 if [ "`+decision+`" = timeout ]; then exec sleep 10; fi
-echo '{"decision":"`+answer+`","summary":"Runs project tests.","reason":"`+reason+`","confidence":0.99}'
+echo '{"decision":"`+answer+`","summary":"Runs project tests.","reason":"`+reason+`","confidence":0.99,"risk":"high"}'
 `), 0700); err != nil {
 				t.Fatal(err)
 			}
@@ -117,11 +117,11 @@ echo '{"decision":"`+answer+`","summary":"Runs project tests.","reason":"`+reaso
 				}
 				if decision == "secret" {
 					raw, _ := json.Marshal(events)
-					if entry.Reason != secretReason || strings.Contains(string(raw), reason) {
+					if event["approvalConfidence"] != nil || event["approvalRisk"] != nil || entry.Reason != secretReason || strings.Contains(string(raw), reason) {
 						t.Fatal("sensitive model output reached the approval log")
 					}
 				}
-				if decision == "ask" && (event["approvalSummary"] != "Runs project tests." || event["approvalReason"] != "Checks the local project.") {
+				if decision == "ask" && (event["approvalConfidence"] != 0.99 || event["approvalRisk"] != "high" || event["approvalSummary"] != "Runs project tests." || event["approvalReason"] != "Checks the local project.") {
 					t.Fatalf("explanation: %+v", event)
 				}
 				f.answer(t, "cancel")
@@ -372,8 +372,7 @@ func TestPreviewReviewLanguage(t *testing.T) {
 case "$(cat)" in
  *UNTRUSTED_VALUE*) exit 2 ;;
  *"reason for ask in English"*) lang=English ;;
- *"reason for ask in Japanese"*) lang=Japanese ;;
- *"Use the language of the policy notes"*) lang=notes ;;
+ *"ask の理由は日本語"*) lang=Japanese ;;
  *) exit 3 ;;
 esac
 echo '{"decision":"ask","summary":"Review.","reason":"'$lang'","confidence":1}'
@@ -381,7 +380,7 @@ echo '{"decision":"ask","summary":"Review.","reason":"'$lang'","confidence":1}'
 		t.Fatal(err)
 	}
 	t.Setenv("SHIORI_CODEX_BIN", bin)
-	for _, tc := range []struct{ pref, want string }{{"", "notes"}, {"english", "English"}, {"japanese", "Japanese"}, {"UNTRUSTED_VALUE", "notes"}} {
+	for _, tc := range []struct{ pref, want string }{{"", "English"}, {"english", "English"}, {"japanese", "Japanese"}, {"UNTRUSTED_VALUE", "English"}} {
 		if tc.pref != "" {
 			if err := os.WriteFile(filepath.Join(store.Root(), "local", "approval-language"), []byte(tc.pref), 0600); err != nil {
 				t.Fatal(err)

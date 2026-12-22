@@ -351,13 +351,17 @@ func PreviewApproval(ctx context.Context, store *state.Store, r GuardRequest) (j
 	return reviewSession(ctx, store, s, r), nil
 }
 
-// Apply the same disclosure policy to the test preview and live decisions.
-func reviewSession(ctx context.Context, store *state.Store, s state.JudgeSettings, r GuardRequest) judge.Result {
+func approvalLanguage(store *state.Store) string {
 	// Read on each review so running sessions pick up Mac display changes.
 	var language []byte
 	if store != nil {
 		language, _ = os.ReadFile(filepath.Join(store.Root(), "local", "approval-language"))
 	}
+	return string(language)
+}
+
+// Apply the same disclosure policy to the test preview and live decisions.
+func reviewSession(ctx context.Context, store *state.Store, s state.JudgeSettings, r GuardRequest) judge.Result {
 	scope := "unknown"
 	if r.ProjectID != "" && r.Cwd != "" {
 		scope = "registered checkout"
@@ -365,7 +369,7 @@ func reviewSession(ctx context.Context, store *state.Store, s state.JudgeSetting
 			scope = "linked worktree"
 		}
 	}
-	result := judge.EvaluateSession(ctx, s, r.Kind, r.Command, string(language), scope)
+	result := judge.EvaluateSession(ctx, s, r.Kind, r.Command, approvalLanguage(store), scope)
 	if approvalSecret(result.Summary, result.Reason) {
 		return judge.Result{Reason: secretReason, LatencyMS: result.LatencyMS}
 	}
@@ -393,6 +397,12 @@ func explainReview(event domain.Event, result judge.Result) {
 	}
 	if result.Summary != "" {
 		event["approvalSummary"] = result.Summary
+	}
+	if result.Confidence != nil {
+		event["approvalConfidence"] = *result.Confidence
+		if result.Risk != "" {
+			event["approvalRisk"] = result.Risk
+		}
 	}
 	event["approvalReason"] = result.Reason
 }
