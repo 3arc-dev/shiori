@@ -223,7 +223,15 @@ final class AppStore {
     private static let recentTurnLimit = 6
     private var expandedHistory: Set<String> = []
     private(set) var loadingHistory = false
-    private var selectionGeneration = 0
+    private var selectionGeneration = 0 {
+        didSet {
+            // A replacement load can take over the same ID before the old one finishes.
+            for waiters in detailLoadWaiters.values {
+                for waiter in waiters { waiter.resume() }
+            }
+            detailLoadWaiters.removeAll()
+        }
+    }
     private var selectionSave: Task<Bool, Never>?
     private var sessionVisits = SessionVisitHistory()
     var searchQuery: String = ""
@@ -327,12 +335,13 @@ final class AppStore {
     private var hasStartedBoot = false
     private var hasCompletedInitialRefresh = false
     private var isRefreshingList = false
-    private var listRefreshPending = false
+    private(set) var listRefreshPending = false
     private var listRefreshWaiters: [CheckedContinuation<Void, Never>] = []
     private var changeTask: Task<Void, Never>?
     private var quotaLoadTasks: [String?: Task<Void, Never>] = [:]
     private var didLoadQuota = false
     private var detailLoads: [String: Int] = [:]
+    private var detailLoadWaiters: [String: [CheckedContinuation<Void, Never>]] = [:]
     private var pendingOpenThreadId: String?
     private var knownDraftUpdatedAt: [String: String] = [:]
     private var knownDraftGenerations: [String: UInt64] = [:]
@@ -2692,6 +2701,11 @@ final class AppStore {
             }
             await self.refreshList(waitForFollowUp: unresolvedConflict)
             guard unresolvedConflict, self.alertMessage == nil else { return }
+            let generation = self.selectionGeneration
+            if self.detailLoads[id] == generation {
+                await withCheckedContinuation { self.detailLoadWaiters[id, default: []].append($0) }
+                if self.selectionGeneration != generation { self.fetchMissingPermissionPopup(for: id) }
+            }
             await self.permissionFetches[id]?.value
             guard self.alertMessage == nil else { return }
             if let listed = self.threads.first(where: { $0.id == id }) {
@@ -3129,6 +3143,7 @@ final class AppStore {
         guard detailLoads[id] == generation else { return }
         detailLoads[id] = nil
         fetchMissingPermissionPopup(for: id)
+        for waiter in detailLoadWaiters.removeValue(forKey: id) ?? [] { waiter.resume() }
     }
 
     private func loadSelectedDetail(_ api: APIClient, id: String, recent: Bool, generation: Int) async throws -> ThreadItem {

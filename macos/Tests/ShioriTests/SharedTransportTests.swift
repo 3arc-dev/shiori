@@ -303,6 +303,8 @@ private actor PermissionTransport: TestRPCTransport {
     private var delayed: CheckedContinuation<Void, Never>?
     var isDelayed: Bool { delayed != nil }
     func resume() { delayed?.resume(); delayed = nil }
+    private var failNextGet = false
+    func rejectNextGet() { failNextGet = true }
     private var failDelayedRead = false
     func rejectDelayedRead() { failDelayedRead = true }
     func replace(_ value: ThreadItem) { thread = value }
@@ -331,6 +333,10 @@ private actor PermissionTransport: TestRPCTransport {
             if extractPendingPermissionRequests(from: thread).isEmpty { thread.status = .running }
             return try JSONEncoder().encode(["id": thread.id])
         case "threads.get":
+            if failNextGet {
+                failNextGet = false
+                throw APIError.invalidResponse("Detail unavailable")
+            }
             let data = try JSONEncoder().encode(thread)
             if delayFirstGet {
                 delayFirstGet = false
@@ -604,7 +610,7 @@ final class SharedTransportTests: XCTestCase {
 
     @MainActor
     func testPermissionConflictDuringPolling() async throws {
-        for inline in [true, false] {
+        for (inline, sameRevision) in [(true, false), (false, false), (true, true)] {
             var thread = permissionThread()
             let transport = PermissionTransport(thread, answerError: .rpc(code: "conflict", message: "Conflict"))
             let store = AppStore(defaults: UserDefaults(suiteName: UUID().uuidString)!, api: APIClient(transport: transport))
@@ -617,6 +623,7 @@ final class SharedTransportTests: XCTestCase {
             await store.permissionFetches[thread.id]?.value
             let first = try XCTUnwrap((inline ? store.inlinePermissionRequests : store.visiblePermissionPopups).first)
             await transport.delayNextGet()
+            if sameRevision { await transport.rejectDelayedRead() }
             store.answerPermission(first, optionId: "yes")
             for _ in 0..<100 {
                 if await transport.isDelayed { break }
@@ -624,10 +631,14 @@ final class SharedTransportTests: XCTestCase {
             }
             let delayed = await transport.isDelayed
             XCTAssertTrue(delayed)
-            thread.updatedAt = "polled"
+            if !sameRevision { thread.updatedAt = "polled" }
             thread.turns[0].events[0].decision = "yes"
             await transport.replace(thread)
-            await store.refreshList()
+            if sameRevision {
+                await store.refreshSelectedDetail(id: thread.id)
+            } else {
+                await store.refreshList()
+            }
             await store.permissionFetches[thread.id]?.value
             await transport.resume()
             for _ in 0..<100 where !store.answeringRequestIds.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
@@ -635,6 +646,58 @@ final class SharedTransportTests: XCTestCase {
             XCTAssertNil(store.alertMessage)
             XCTAssertEqual(store.visiblePermissionPopups.map(\.requestId), inline ? [] : ["second"])
             XCTAssertEqual(store.inlinePermissionRequests.map(\.requestId), inline ? ["second"] : [])
+            let answers = await transport.answers
+            XCTAssertEqual(answers, ["yes"])
+        }
+    }
+
+    @MainActor
+    func testPermissionConflictJoinsSelectedDetailPoll() async throws {
+        for (failPoll, coalesced) in [(false, false), (true, false), (false, true)] {
+            var thread = permissionThread()
+            let transport = PermissionTransport(thread, delayFirstGet: true, answerError: .rpc(code: "conflict", message: "Conflict"))
+            let store = AppStore(defaults: UserDefaults(suiteName: UUID().uuidString)!, api: APIClient(transport: transport))
+            defer { store.shutdown() }
+            store.selectedThreadId = thread.id
+            store.selectedThread = thread
+            await store.refreshList(preloaded: [thread])
+            let first = try XCTUnwrap(store.inlinePermissionRequests.first)
+            let id = thread.id
+            var summary = thread
+            summary.title = "Refreshing"
+            let poll = Task {
+                if coalesced { await store.refreshList(preloaded: [summary]) }
+                else { await store.refreshSelectedDetail(id: id) }
+            }
+            for _ in 0..<100 {
+                if await transport.isDelayed { break }
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            let delayed = await transport.isDelayed
+            XCTAssertTrue(delayed)
+            thread.updatedAt = "resolved"
+            thread.turns[0].events[0].decision = "yes"
+            await transport.replace(thread)
+            if failPoll { await transport.rejectDelayedRead() }
+            await transport.rejectNextGet()
+            store.answerPermission(first, optionId: "yes")
+            if coalesced {
+                for _ in 0..<100 where !store.listRefreshPending { try await Task.sleep(for: .milliseconds(10)) }
+                XCTAssertTrue(store.listRefreshPending)
+            } else {
+                for _ in 0..<100 where store.threads.first?.updatedAt != thread.updatedAt {
+                    try await Task.sleep(for: .milliseconds(10))
+                }
+                XCTAssertEqual(store.threads.first?.updatedAt, thread.updatedAt)
+            }
+            XCTAssertTrue(store.answeringRequestIds.contains(first.id))
+            XCTAssertNil(store.alertMessage)
+            await transport.resume()
+            await poll.value
+            for _ in 0..<100 where !store.answeringRequestIds.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+            XCTAssertTrue(store.answeringRequestIds.isEmpty)
+            XCTAssertNil(store.alertMessage)
+            XCTAssertEqual(store.pendingPermissionPopups.map(\.requestId), ["second"])
             let answers = await transport.answers
             XCTAssertEqual(answers, ["yes"])
         }
