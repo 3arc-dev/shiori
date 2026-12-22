@@ -382,7 +382,7 @@ func TestClaudeModelEfforts(t *testing.T) {
 	bin := filepath.Join(t.TempDir(), "claude")
 	script := `#!/bin/sh
  read -r line
- printf '%s\n' '{"response":{"request_id":"1","subtype":"success","response":{"models":[{"value":"opus","resolvedModel":"opus-test","supportsEffort":true,"supportedEffortLevels":["low","max"]},{"value":"other","supportsEffort":false}]}}}'
+ printf '%s\n' '{"response":{"request_id":"1","subtype":"success","response":{"models":[{"value":"opus-test","resolvedModel":"opus-test"},{"value":"default","resolvedModel":"opus-test"},{"value":"opus","resolvedModel":"opus-test","supportsEffort":true,"supportedEffortLevels":["low","max"]},{"value":"other","supportsEffort":false}]}}}'
  read -r line
  case "$line" in *opus*set_model*) ;; *) exit 1 ;; esac
  printf '%s\n' '{"response":{"request_id":"2","subtype":"success"}}'
@@ -394,8 +394,19 @@ func TestClaudeModelEfforts(t *testing.T) {
 	}
 	t.Setenv("SHIORI_CLAUDE_BIN", bin)
 	models, err := lookupClaude(context.Background())
-	if err != nil || len(models) != 3 || models[0].DefaultEffort != "low" || !reflect.DeepEqual(models[1].Efforts, []string{"low", "max"}) || models[2].Efforts == nil || len(models[2].Efforts) != 0 {
-		t.Fatalf("%+v %v", models, err)
+	if err != nil {
+		t.Fatal(err)
+	}
+	options := claudeModels(models, []ModelOption{{ID: "anthropic/opus-test"}, {ID: "anthropic/opus-old"}})
+	var ids []string
+	for _, option := range options {
+		ids = append(ids, option.ID)
+	}
+	if !reflect.DeepEqual(ids, []string{"default", "opus", "other", "sonnet", "haiku", "fable", "opusplan", "opus-old"}) {
+		t.Fatalf("unexpected Claude options: %v", ids)
+	}
+	if options[1].DefaultEffort != "low" || !reflect.DeepEqual(options[1].Efforts, []string{"low", "max"}) || options[2].Efforts == nil || len(options[2].Efforts) != 0 {
+		t.Fatalf("%+v", options)
 	}
 	// A closed control channel must not cache the incomplete defaults.
 	truncated, _, _ := strings.Cut(script, " case ")
@@ -403,7 +414,7 @@ func TestClaudeModelEfforts(t *testing.T) {
 		t.Fatal(err)
 	}
 	models, err = lookupClaude(context.Background())
-	if err == nil || len(models) != 3 || models[0].DefaultEffort != "" {
+	if err == nil || len(models) != 4 || models[2].DefaultEffort != "" {
 		t.Fatalf("incomplete settings: %+v %v", models, err)
 	}
 }

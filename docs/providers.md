@@ -32,7 +32,7 @@ The Mac editor and handoff sheet show the levels available for the selected mode
 
 - Codex reports levels and defaults through `model/list` or its local model cache.
 - Pi lists available models through a temporary RPC extension. It uses Pi's thinking helpers to apply per-model and global settings to the supported levels.
-- Claude Code reports levels for aliases and their resolved models during initialization. Shiori reads the applied effort after selecting each model in a temporary session. Additional IDs without capability information remain selectable.
+- When a Claude Code alias such as `opus` points to a versioned model, the picker shows the alias once and omits the matching fixed ID, including copies from Pi. Default remains a separate choice. Older versions remain selectable when listed separately. Shiori reads the applied effort after selecting each model in a temporary session. Additional IDs without capability information remain selectable.
 - Grok Build lists models with `grok models`. Shiori reads the available levels and standard defaults for those IDs from `$GROK_HOME/agent-host/models_cache.json` (by default under `~/.grok`). Without matching metadata the model remains selectable and the picker stays hidden. The chosen effort is passed separately from the model ID.
 - Antigravity encodes effort in model IDs. Shiori groups the listed variants, keeps Fast variants separate, and sends the exact selected ID. If there is no default or unsuffixed ID, Shiori prefers High, then Medium, then the first available level.
 

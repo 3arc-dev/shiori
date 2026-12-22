@@ -60,7 +60,8 @@ func (l *Lookup) Models(ctx context.Context, refresh bool) (ModelsResult, error)
 	var result ModelsResult
 	var wg sync.WaitGroup
 	var agy, cursor []byte
-	var pi, claude []ModelOption
+	var pi []ModelOption
+	var claude []claudeOption
 	var agyErr, piErr, cursorErr error
 	var codex []ModelOption
 	var codexErr, claudeErr error
@@ -638,7 +639,12 @@ func lookupPi(ctx context.Context) ([]ModelOption, error) {
 	return nil, errors.New("Pi did not return its model registry")
 }
 
-func lookupClaude(ctx context.Context) ([]ModelOption, error) {
+type claudeOption struct {
+	ModelOption
+	resolved string
+}
+
+func lookupClaude(ctx context.Context) ([]claudeOption, error) {
 	enc, scanner, closeProcess, err := modelProcess(ctx, "claude", "--safe-mode", "-p", "--no-session-persistence", "--verbose", "--input-format", "stream-json", "--output-format", "stream-json")
 	if err != nil {
 		return nil, err
@@ -689,8 +695,7 @@ func lookupClaude(ctx context.Context) ([]ModelOption, error) {
 	if err := request("initialize", "", &init); err != nil {
 		return nil, err
 	}
-	var models []ModelOption
-	seen := map[string]bool{}
+	var models []claudeOption
 	for _, m := range init.Models {
 		if !domain.ValidModel(&m.ID) {
 			continue
@@ -713,19 +718,23 @@ func lookupClaude(ctx context.Context) ([]ModelOption, error) {
 				option.DefaultEffort = settings.Applied.Effort
 			}
 		}
-		models = appendModel(models, seen, option)
-		if m.Resolved != "" {
-			option.ID, option.Label = m.Resolved, m.Resolved
-			models = appendModel(models, seen, option)
-		}
+		models = append(models, claudeOption{option, m.Resolved})
 	}
 	return models, err
 }
 
-func claudeModels(models, pi []ModelOption) []ModelOption {
+func claudeModels(claude []claudeOption, pi []ModelOption) []ModelOption {
+	// Reserve alias targets before merging fixed IDs from either source.
+	// The default follows Claude Code's recommendation independently.
 	seen := map[string]bool{}
-	for _, m := range models {
-		seen[m.ID] = true
+	for _, m := range claude {
+		if m.ID != "default" && m.resolved != "" && m.resolved != m.ID {
+			seen[m.resolved] = true
+		}
+	}
+	var models []ModelOption
+	for _, m := range claude {
+		models = appendModel(models, seen, m.ModelOption)
 	}
 	for _, m := range []ModelOption{
 		{ID: "opus", Label: "Opus"}, {ID: "sonnet", Label: "Sonnet"}, {ID: "haiku", Label: "Haiku"},
