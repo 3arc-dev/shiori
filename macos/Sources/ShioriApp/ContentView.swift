@@ -6345,6 +6345,7 @@ struct ModelPickerButton: View {
     @State private var isPresented = false
     @State private var searchQuery = ""
     @State private var highlightedId: String?
+    @State private var scrollTarget: String?
     @State private var didSelectInSession = false
     @State private var previousWindow: NSWindow?
     @State private var previousResponder: NSResponder?
@@ -6366,6 +6367,7 @@ struct ModelPickerButton: View {
             previousResponder = NSApp.keyWindow?.firstResponder
             didSelectInSession = false
             searchQuery = ""
+            scrollTarget = nil
             let ordered = orderModelOptions(options, recentIds: recentIds, query: "")
             let flat = ordered.recent + ordered.others
             highlightedId = flat.contains(where: { $0.id == selection }) ? selection : flat.first?.id
@@ -6444,6 +6446,7 @@ struct ModelPickerButton: View {
         } else {
             highlightedId = delta >= 0 ? flat.first?.id : flat.last?.id
         }
+        scrollTarget = highlightedId
     }
 
     private func commitHighlighted(in flat: [ModelOption]) {
@@ -6529,11 +6532,9 @@ struct ModelPickerButton: View {
                         }
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .onChange(of: highlightedId) { _, target in
+                    .onChange(of: scrollTarget) { _, target in
                         if let target {
-                            withAnimation(.easeOut(duration: 0.08)) {
-                                proxy.scrollTo(target, anchor: .center)
-                            }
+                            proxy.scrollTo(target)
                         }
                     }
                 }
@@ -6564,6 +6565,7 @@ struct ModelPickerButton: View {
                 return
             }
             highlightedId = nextFlat.first?.id
+            scrollTarget = highlightedId
         }
         .onAppear {
             if highlightedId == nil || !flat.contains(where: { $0.id == highlightedId }) {
@@ -6617,6 +6619,7 @@ struct ModelPickerButton: View {
         .onHover { hovering in
             if hovering {
                 highlightedId = option.id
+                scrollTarget = nil
             }
         }
     }
