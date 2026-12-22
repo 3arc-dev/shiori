@@ -1,3 +1,4 @@
+import ApprovalPrompts
 import Foundation
 import ShioriShared
 import SwiftUI
@@ -381,6 +382,23 @@ struct JudgeSettingsView: View {
             }
             if draft.isEnabled(project), !form.needsConsent(draft) {
                 Label(UIString.judgeConsented.text(language), systemImage: "checkmark.shield")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            let session = draft.string("preset", project: project) == "session"
+            let ja = language.resolved() == .japanese
+            DisclosureGroup(ja ? "デフォルトプロンプト" : "Default prompt") {
+                Text(verbatim: ApprovalPrompts.template(session: session, japanese: ja))
+                    .font(.callout).textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            if session {
+                Text(ja ? "{{notes}} に全体、プロジェクトの順で追加指示を挿入し、{{operation}} に審査対象の JSON を挿入します。"
+                        : "Global instructions come first, followed by project instructions at {{notes}}. {{operation}} contains the request JSON.")
+                    .font(.caption).foregroundStyle(.secondary)
+            } else {
+                Text(ja ? "HTTP 判定では操作 JSON を別のメッセージで送り、追加指示は送りません。"
+                        : "HTTP reviewers receive operation JSON separately. Additional instructions are not sent.")
                     .font(.caption).foregroundStyle(.secondary)
             }
             multilineEditor(project.isEmpty ? .judgePrompt : .judgeAppend, text: prompt, height: 110)

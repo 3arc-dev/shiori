@@ -109,3 +109,17 @@ func TestSessionDecisionRejectsAmbiguousResponses(t *testing.T) {
 		}
 	}
 }
+
+func TestSessionDecisionInsight(t *testing.T) {
+	const low = `{"decision":"allow","confidence":0,"summary":"Lists files.","reason":"inspection"}`
+	got := sessionDecision(low, .95)
+	if got.Allow || got.Confidence == nil || *got.Confidence != 0 || got.Risk != "" || got.Reason != "Model confidence was below the configured threshold." {
+		t.Fatal(got)
+	}
+	for _, risk := range []string{"null", "1", `"unknown"`} {
+		invalid := strings.Replace(low, `"confidence":0`, `"confidence":1,"risk":`+risk, 1)
+		if got := sessionDecision(invalid, .95); got.Allow || got.Confidence != nil {
+			t.Fatal(got)
+		}
+	}
+}

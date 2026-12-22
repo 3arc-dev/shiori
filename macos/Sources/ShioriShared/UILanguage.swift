@@ -127,6 +127,22 @@ public enum UILanguage: String, CaseIterable, Sendable {
         }
     }
 
+    public func approvalInsight(confidence: Double?, risk: String?) -> String? {
+        let ja = resolved() == .japanese
+        var parts: [String] = []
+        if let confidence, (0...1).contains(confidence) {
+            let percent = confidence.formatted(.percent.precision(.fractionLength(0...2)).locale(Locale(identifier: ja ? "ja_JP" : "en_US")))
+            parts.append(ja ? "判定の確信度 \(percent)" : "Decision confidence: \(percent)")
+        }
+        switch risk {
+        case "low": parts.append(ja ? "リスク 低" : "Risk: Low")
+        case "medium": parts.append(ja ? "リスク 中" : "Risk: Medium")
+        case "high": parts.append(ja ? "リスク 高" : "Risk: High")
+        default: break
+        }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+
     // Stored events and previews contain English core messages alongside free-form model text.
     public func approvalMessage(_ message: String) -> String {
         guard resolved() == .japanese else { return message }
@@ -240,6 +256,8 @@ public enum UILanguage: String, CaseIterable, Sendable {
             return "自動判定を開始する前に時間切れになりました。"
         case "The review could not start because approval settings could not be verified.":
             return "承認設定を確認できなかったため、自動判定を開始できませんでした。"
+        case "The reviewer requested manual approval.":
+            return "モデルが手動承認を求めました。"
         case "The model review timed out.":
             return "モデルの判定が時間切れになりました。"
         case "The review was cancelled or the settings changed.":

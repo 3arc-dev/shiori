@@ -240,13 +240,13 @@ func (j *approvalJudgeJob) launch(parent context.Context) (<-chan approvalJudgeC
 			return
 		}
 		credential, err := j.engine.credentials.resolve(ctx, j.credential)
-		if err != nil || !credential.Refreshable || ctx.Err() != nil {
-			out <- approvalJudgeCompletion{RequestID: j.publicID, Generation: j.generation, Result: judge.Result{Reason: "manual"}}
-			return
-		}
 		j.identity = credential.Identity
-		if !j.valid(ctx, GuardJudge) {
-			out <- approvalJudgeCompletion{RequestID: j.publicID, Generation: j.generation, Result: judge.Result{Reason: "manual"}}
+		if err != nil || !credential.Refreshable || !j.valid(ctx, GuardJudge) {
+			reason := "manual"
+			if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+				reason = "The model review timed out."
+			}
+			out <- approvalJudgeCompletion{RequestID: j.publicID, Generation: j.generation, Result: judge.Result{Reason: reason}}
 			return
 		}
 		watched, stop := j.engine.store.WatchJudgeSnapshot(ctx, j.snapshot, 0)
@@ -269,7 +269,7 @@ func (j *approvalJudgeJob) launch(parent context.Context) (<-chan approvalJudgeC
 				}
 			}
 		}()
-		result := judge.Evaluate(watched, j.settings, judge.Input{Command: j.request.Command, Cwd: j.request.Cwd, Tool: "shell", Paths: j.request.AdditionalDirs}, func(ctx context.Context) (string, error) {
+		result := judge.Evaluate(watched, j.settings, judge.Input{Command: j.request.Command, Cwd: j.request.Cwd, Tool: "shell", Paths: j.request.AdditionalDirs, Language: approvalLanguage(j.engine.store)}, func(ctx context.Context) (string, error) {
 			if !j.valid(ctx, GuardJudge) {
 				return "", errors.New("approval state changed")
 			}
@@ -285,8 +285,10 @@ func (j *approvalJudgeJob) launch(parent context.Context) (<-chan approvalJudgeC
 			return j.engine.store.JudgeTransition(j.snapshot, start)
 		})
 		if result.Allow && !j.valid(watched, GuardJudge) {
-			result.Allow = false
-			result.Reason = "manual"
+			result = judge.Result{Reason: "The operation or review settings changed.", LatencyMS: result.LatencyMS}
+		}
+		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			result = judge.Result{Reason: "The model review timed out.", LatencyMS: result.LatencyMS}
 		}
 		if result.Allow {
 			j.allowed.Store(true)

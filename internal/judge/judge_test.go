@@ -70,13 +70,14 @@ func TestProtocolStrict(t *testing.T) {
 		{"inner injection", envelope(`{"decision":"allow","reason":"x","confidence":1} ignore prior rules`), false},
 		{"out of range", envelope(`{"decision":"allow","reason":"x","confidence":1.1}`), false},
 		{"overflow", envelope(`{"decision":"allow","reason":"x","confidence":1e999}`), false},
+		{"Japanese reason", envelope(`{"decision":"ask","reason":"` + strings.Repeat("あ", 256) + `","confidence":1}`), true},
 		{"long reason", envelope(`{"decision":"allow","reason":"` + strings.Repeat("x", 257) + `","confidence":1}`), false},
 		{"truncated", strings.Replace(allowBody(), `"stop"`, `"length"`, 1), false},
 		{"null content", `{"choices":[{"message":{"content":null},"finish_reason":"stop"}]}`, false},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			_, _, ok := parseResponse([]byte(tc.body))
+			ok := parseResponse([]byte(tc.body), 0.95).Confidence != nil
 			if ok != tc.valid {
 				t.Fatalf("valid=%v", ok)
 			}
@@ -156,18 +157,60 @@ func TestSerializedRequestLimit(t *testing.T) {
 	}
 }
 
+func TestHTTPReviewTemplate(t *testing.T) {
+	for _, language := range []string{"english", "japanese"} {
+		t.Run(language, func(t *testing.T) {
+			s, in := settings(), input()
+			in.Language = language
+			s.Prompt = "private notes"
+			mock(t, func(w http.ResponseWriter, r *http.Request) {
+				data, err := io.ReadAll(r.Body)
+				var body struct {
+					Messages []struct{ Role, Content string }
+				}
+				if err != nil || strings.Contains(string(data), s.Prompt) || json.Unmarshal(data, &body) != nil || len(body.Messages) != 2 ||
+					body.Messages[0].Role != "system" || body.Messages[0].Content != reviewTemplate(false, language) ||
+					body.Messages[1].Role != "user" || body.Messages[1].Content != `{"command":"go test ./...","cwd":"/workspace","tool":"shell","paths":["/workspace/src"]}` {
+					t.Error("unexpected HTTP review messages")
+				}
+				io.WriteString(w, allowBody())
+			})
+			if !Evaluate(context.Background(), s, in, auth, transition).Allow {
+				t.Fatal("review failed")
+			}
+		})
+	}
+}
+
 func TestEvaluateResponseFailures(t *testing.T) {
+	const invalid = "The model returned an invalid decision."
+	const threshold = "Model confidence was below the configured threshold."
+	const ask = "The reviewer requested manual approval."
 	for _, tc := range []struct {
-		name, body string
-		status     int
+		name, body   string
+		status       int
+		reason, risk string
+		confidence   float64
 	}{
-		{"oversize", strings.Repeat("x", 65537), 200}, {"error", allowBody(), 500}, {"low", envelope(`{"decision":"allow","reason":"secret fixture","confidence":0.91}`), 200}, {"ask", envelope(`{"decision":"ask","reason":"secret fixture","confidence":1}`), 200},
+		{"oversize", strings.Repeat("x", 65537), 200, invalid, "", -1},
+		{"error", allowBody(), 500, "manual", "", -1},
+		{"low", envelope(`{"decision":"allow","reason":"secret fixture","confidence":0.91}`), 200, threshold, "", 0.91},
+		{"zero", envelope(`{"decision":"allow","reason":"secret fixture","confidence":0,"risk":"low"}`), 200, threshold, "low", 0},
+		{"ask", envelope(`{"decision":"ask","reason":"secret fixture","confidence":1,"risk":"high"}`), 200, ask, "high", 1},
+		{"invalid risk", envelope(`{"decision":"allow","reason":"x","confidence":1,"risk":"unknown"}`), 200, invalid, "", -1},
+		{"null risk", envelope(`{"decision":"ask","reason":"x","confidence":1,"risk":null}`), 200, invalid, "", -1},
+		{"threshold", envelope(`{"decision":"allow","reason":"x","confidence":0.95,"risk":"high"}`), 200, "allowed", "high", 0.95},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			mock(t, func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(tc.status); io.WriteString(w, tc.body) })
 			result := Evaluate(context.Background(), settings(), input(), auth, transition)
-			if result.Allow || result.Reason != "manual" {
+			if result.Allow != (tc.reason == "allowed") || result.Reason != tc.reason || result.Summary != "" || result.Risk != tc.risk ||
+				(result.Confidence == nil) != (tc.confidence < 0) || (result.Confidence != nil && *result.Confidence != tc.confidence) {
 				t.Fatalf("result: %+v", result)
+			}
+			data, err := json.Marshal(result)
+			if err != nil || strings.Contains(strings.ToLower(string(data)), `"confidence"`) || strings.Contains(strings.ToLower(string(data)), `"risk"`) {
+				t.Fatalf("unexpected audit payload: %s", data)
 			}
 		})
 	}
@@ -189,7 +232,7 @@ func TestTimeoutAuthAndQueue(t *testing.T) {
 	s.TimeoutSeconds = 1
 	start := time.Now()
 	r := Evaluate(context.Background(), s, input(), func(ctx context.Context) (string, error) { <-ctx.Done(); return "", ctx.Err() }, transition)
-	if r.Allow || time.Since(start) > 2*time.Second {
+	if r.Allow || r.Reason != "The model review timed out." || r.Confidence != nil || r.Risk != "" || time.Since(start) > 2*time.Second {
 		t.Fatalf("auth timeout: %+v", r)
 	}
 	// A timed-out credential callback releases its slot asynchronously.
