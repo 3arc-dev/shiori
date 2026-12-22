@@ -37,14 +37,14 @@ type GuardObservation struct {
 // snapshots. Only a single operation with an unambiguous allow-once
 // option can be reviewed. HTTP evidence is specific to shell commands.
 type GuardRequest struct {
-	worktree                                     string // Alternate command directory from Codex, checked at every decision.
-	Kind, Command, Cwd, ProjectID, ThreadCreated string
-	AdditionalDirs                               []string
-	UniqueAllowOnce                              bool
-	Projects                                     []domain.Project
-	Settings                                     state.JudgeSettings
-	Static                                       ApprovalSettings
-	Observation                                  GuardObservation
+	worktree                      string // Alternate command directory from Codex, checked at every decision.
+	Kind, Command, Cwd, ProjectID string
+	AdditionalDirs                []string
+	UniqueAllowOnce               bool
+	Projects                      []domain.Project
+	Settings                      state.JudgeSettings
+	Static                        ApprovalSettings
+	Observation                   GuardObservation
 }
 
 // PublicGuardCommand recognizes only literal invocations whose text can be
@@ -69,32 +69,25 @@ func PublicGuardCommand(command string) (operation string, ok bool) {
 // The legacy HTTP route still requires independent isolation evidence.
 // Recheck the route at reservation, model start, and response.
 func AssessApprovalGuard(r GuardRequest) GuardDecision {
-	decision, _ := assessApprovalGuard(r)
-	return decision
-}
-
-// Only inspect local state during routing. The asynchronous reviewer checks
-// any pending PR evidence before the command can reach the model.
-func assessApprovalGuard(r GuardRequest) (GuardDecision, *approvalPush) {
 	if !r.UniqueAllowOnce || (r.Kind != "shell" && r.Kind != "mcp" && r.Kind != "tool") {
-		return GuardManual, nil
+		return GuardManual
 	}
 	if r.Settings.Preset == "session" {
 		s, err := r.Settings.Effective(r.ProjectID)
 		if err != nil || !s.Enabled || s.Preset != "session" || domain.ProviderDisabled(s.Provider) {
-			return GuardManual, nil
+			return GuardManual
 		}
 		project, err := state.ResolveJudgeProject(r.Projects, r.Cwd, r.AdditionalDirs)
 		if err != nil || project.ID != r.ProjectID {
-			return GuardManual, nil
+			return GuardManual
 		}
-		push, stop := sessionChecks(r, s)
+		stop := sessionChecks(r, s)
 		if stop.Reason != "" {
-			return GuardManual, nil
+			return GuardManual
 		}
-		return GuardJudge, push
+		return GuardJudge
 	}
-	return assessHTTPGuard(r), nil
+	return assessHTTPGuard(r)
 }
 
 func assessHTTPGuard(r GuardRequest) GuardDecision {

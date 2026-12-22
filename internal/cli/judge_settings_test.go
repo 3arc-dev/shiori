@@ -393,7 +393,8 @@ func TestAutoApprovalPreviewDoesNotRunOrSave(t *testing.T) {
 		t.Fatalf("fresh settings: %+v %v", initial, problem)
 	}
 	target := filepath.Join(root, "not-executed")
-	cmd := "touch " + target
+	t.Chdir(root)
+	cmd := "touch not-executed"
 	params, _ := json.Marshal(map[string]any{"settings": map[string]any{"mcp": []any{}, "commands": []any{}, "exactCommands": []string{cmd}}, "judge": map[string]any{"preset": "session"}, "projectID": "", "command": cmd})
 	result, problem := methods["autoApproval.test"](t.Context(), params)
 	encoded, _ := json.Marshal(result)
