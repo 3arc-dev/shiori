@@ -47,10 +47,6 @@ func TestHelpListsAcceptedOptions(t *testing.T) {
 		{"--help"},
 		{"-h"},
 		{"help"},
-		{"run", "--help"},
-		{"draft", "--help"},
-		{"projects", "add", "--help"},
-		{"projects", "update", "--help"},
 	} {
 		out := runHelp(t, args)
 		for _, needle := range required {
@@ -60,6 +56,14 @@ func TestHelpListsAcceptedOptions(t *testing.T) {
 		}
 	}
 
+	for command, option := range map[string]string{"run": "--background", "draft": "--provider", "projects": "--clear-add-dirs", "watch": "--include-result", "wait": "--return-on-permission", "show": "--with-tool-logs", "list": "--waiting", "answer": "<option-id>", "subsession": "--parent"} {
+		out := runHelp(t, []string{command, "--help"})
+		for _, want := range []string{"Usage: shiori " + command + " ", option, "Example:", "Exit 0"} {
+			if !strings.Contains(out, want) || strings.Contains(out, "shiori daemon") {
+				t.Errorf("%s help missing %s or too broad: %s", command, want, out)
+			}
+		}
+	}
 	checks := []struct {
 		args []string
 		want []string

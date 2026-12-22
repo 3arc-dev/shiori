@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -349,5 +350,34 @@ func TestWatchRejectsReusedHandoffID(t *testing.T) {
 	}
 	if _, err := w.Watch(t.Context(), WatchQuery{}); !errors.Is(err, errInvalidHistory) || w.seq != 1 {
 		t.Fatalf("duplicate handoff: seq=%d, err=%v", w.seq, err)
+	}
+}
+
+func TestWatchReplyOptIn(t *testing.T) {
+	s := newTestStore(t)
+	w := NewWatcher(s)
+	cursor := watchRead(t, w, WatchQuery{}).Cursor
+	for _, status := range []string{"completed", "error"} {
+		r := watchStart(t, s)
+		const link = "https://github.com/example/repo/pull/7"
+		watchSave(t, s, r, "", watchPermission("request"))
+		approved := watchPermission("request")
+		approved.Value["decision"] = "allow_once"
+		watchSave(t, s, r, status, approved, Event{ID: "reply", Value: domain.Event{"type": "text", "text": strings.Repeat("a", 4095) + "栞 " + link}})
+		q := WatchQuery{Since: cursor, Session: "#" + r.Thread.ID[:8], IncludeResult: true}
+		got := watchRead(t, w, q)
+		if len(got.Events) != 2 || got.Events[0].WatchReply != nil {
+			t.Fatal(got)
+		}
+		reply := got.Events[1].WatchReply
+		if reply == nil || reply.ShortID == "" || !strings.HasPrefix(r.Thread.ID, reply.ShortID) || !reply.Truncated || reply.FinalText != strings.Repeat("a", 4095) || !reflect.DeepEqual(reply.PRURLs, []string{link}) {
+			t.Fatalf("reply: %+v", reply)
+		}
+		q.IncludeResult = false
+		q.Session = r.Thread.ID[:8]
+		if watchRead(t, w, q).Events[1].WatchReply != nil {
+			t.Fatal("reply leaked into default response")
+		}
+		cursor = got.Cursor
 	}
 }

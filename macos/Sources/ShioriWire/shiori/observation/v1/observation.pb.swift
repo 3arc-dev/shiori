@@ -796,6 +796,15 @@ public nonisolated struct Shiori_Observation_V1_WatchEventsRequest: Sendable {
   /// Clears the value of `session`. Subsequent reads from it will return its default value.
   public mutating func clearSession() {self._session = nil}
 
+  public var includeResult: Bool {
+    get {_includeResult ?? false}
+    set {_includeResult = newValue}
+  }
+  /// Returns true if `includeResult` has been explicitly set.
+  public var hasIncludeResult: Bool {self._includeResult != nil}
+  /// Clears the value of `includeResult`. Subsequent reads from it will return its default value.
+  public mutating func clearIncludeResult() {self._includeResult = nil}
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -804,6 +813,7 @@ public nonisolated struct Shiori_Observation_V1_WatchEventsRequest: Sendable {
   fileprivate var _timeout: Int64? = nil
   fileprivate var _project: String? = nil
   fileprivate var _session: String? = nil
+  fileprivate var _includeResult: Bool? = nil
 }
 
 public nonisolated struct Shiori_Observation_V1_WatchEventsResponse: Sendable {
@@ -897,6 +907,42 @@ public nonisolated struct Shiori_Observation_V1_WatchEvent: Sendable {
   /// Clears the value of `masked`. Subsequent reads from it will return its default value.
   public mutating func clearMasked() {self._masked = nil}
 
+  public var shortID: String {
+    get {_shortID ?? String()}
+    set {_shortID = newValue}
+  }
+  /// Returns true if `shortID` has been explicitly set.
+  public var hasShortID: Bool {self._shortID != nil}
+  /// Clears the value of `shortID`. Subsequent reads from it will return its default value.
+  public mutating func clearShortID() {self._shortID = nil}
+
+  public var finalText: String {
+    get {_finalText ?? String()}
+    set {_finalText = newValue}
+  }
+  /// Returns true if `finalText` has been explicitly set.
+  public var hasFinalText: Bool {self._finalText != nil}
+  /// Clears the value of `finalText`. Subsequent reads from it will return its default value.
+  public mutating func clearFinalText() {self._finalText = nil}
+
+  public var truncated: Bool {
+    get {_truncated ?? false}
+    set {_truncated = newValue}
+  }
+  /// Returns true if `truncated` has been explicitly set.
+  public var hasTruncated: Bool {self._truncated != nil}
+  /// Clears the value of `truncated`. Subsequent reads from it will return its default value.
+  public mutating func clearTruncated() {self._truncated = nil}
+
+  public var prUrls: Shiori_Observation_V1_WatchPullRequestUrls {
+    get {_prUrls ?? Shiori_Observation_V1_WatchPullRequestUrls()}
+    set {_prUrls = newValue}
+  }
+  /// Returns true if `prUrls` has been explicitly set.
+  public var hasPrUrls: Bool {self._prUrls != nil}
+  /// Clears the value of `prUrls`. Subsequent reads from it will return its default value.
+  public mutating func clearPrUrls() {self._prUrls = nil}
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -908,6 +954,22 @@ public nonisolated struct Shiori_Observation_V1_WatchEvent: Sendable {
   fileprivate var _timestamp: String? = nil
   fileprivate var _requestID: String? = nil
   fileprivate var _masked: Bool? = nil
+  fileprivate var _shortID: String? = nil
+  fileprivate var _finalText: String? = nil
+  fileprivate var _truncated: Bool? = nil
+  fileprivate var _prUrls: Shiori_Observation_V1_WatchPullRequestUrls? = nil
+}
+
+public nonisolated struct Shiori_Observation_V1_WatchPullRequestUrls: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var items: [String] = []
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
 }
 
 // MARK: - Code below here is support for the SwiftProtobuf runtime.
@@ -1797,7 +1859,7 @@ nonisolated extension Shiori_Observation_V1_GetJudgeStatusResponse: SwiftProtobu
 
 nonisolated extension Shiori_Observation_V1_WatchEventsRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".WatchEventsRequest"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}since\0\u{1}timeout\0\u{1}types\0\u{1}project\0\u{1}session\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}since\0\u{1}timeout\0\u{1}types\0\u{1}project\0\u{1}session\0\u{3}include_result\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -1810,6 +1872,7 @@ nonisolated extension Shiori_Observation_V1_WatchEventsRequest: SwiftProtobuf.Me
       case 3: try { try decoder.decodeRepeatedStringField(value: &self.types) }()
       case 4: try { try decoder.decodeSingularStringField(value: &self._project) }()
       case 5: try { try decoder.decodeSingularStringField(value: &self._session) }()
+      case 6: try { try decoder.decodeSingularBoolField(value: &self._includeResult) }()
       default: break
       }
     }
@@ -1835,6 +1898,9 @@ nonisolated extension Shiori_Observation_V1_WatchEventsRequest: SwiftProtobuf.Me
     try { if let v = self._session {
       try visitor.visitSingularStringField(value: v, fieldNumber: 5)
     } }()
+    try { if let v = self._includeResult {
+      try visitor.visitSingularBoolField(value: v, fieldNumber: 6)
+    } }()
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -1844,6 +1910,7 @@ nonisolated extension Shiori_Observation_V1_WatchEventsRequest: SwiftProtobuf.Me
     if lhs.types != rhs.types {return false}
     if lhs._project != rhs._project {return false}
     if lhs._session != rhs._session {return false}
+    if lhs._includeResult != rhs._includeResult {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -1890,7 +1957,7 @@ nonisolated extension Shiori_Observation_V1_WatchEventsResponse: SwiftProtobuf.M
 
 nonisolated extension Shiori_Observation_V1_WatchEvent: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".WatchEvent"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}seq\0\u{1}type\0\u{3}session_id\0\u{1}project\0\u{1}timestamp\0\u{3}request_id\0\u{1}masked\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}seq\0\u{1}type\0\u{3}session_id\0\u{1}project\0\u{1}timestamp\0\u{3}request_id\0\u{1}masked\0\u{3}short_id\0\u{3}final_text\0\u{1}truncated\0\u{3}pr_urls\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -1905,6 +1972,10 @@ nonisolated extension Shiori_Observation_V1_WatchEvent: SwiftProtobuf.Message, S
       case 5: try { try decoder.decodeSingularStringField(value: &self._timestamp) }()
       case 6: try { try decoder.decodeSingularStringField(value: &self._requestID) }()
       case 7: try { try decoder.decodeSingularBoolField(value: &self._masked) }()
+      case 8: try { try decoder.decodeSingularStringField(value: &self._shortID) }()
+      case 9: try { try decoder.decodeSingularStringField(value: &self._finalText) }()
+      case 10: try { try decoder.decodeSingularBoolField(value: &self._truncated) }()
+      case 11: try { try decoder.decodeSingularMessageField(value: &self._prUrls) }()
       default: break
       }
     }
@@ -1936,6 +2007,18 @@ nonisolated extension Shiori_Observation_V1_WatchEvent: SwiftProtobuf.Message, S
     try { if let v = self._masked {
       try visitor.visitSingularBoolField(value: v, fieldNumber: 7)
     } }()
+    try { if let v = self._shortID {
+      try visitor.visitSingularStringField(value: v, fieldNumber: 8)
+    } }()
+    try { if let v = self._finalText {
+      try visitor.visitSingularStringField(value: v, fieldNumber: 9)
+    } }()
+    try { if let v = self._truncated {
+      try visitor.visitSingularBoolField(value: v, fieldNumber: 10)
+    } }()
+    try { if let v = self._prUrls {
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 11)
+    } }()
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -1947,6 +2030,40 @@ nonisolated extension Shiori_Observation_V1_WatchEvent: SwiftProtobuf.Message, S
     if lhs._timestamp != rhs._timestamp {return false}
     if lhs._requestID != rhs._requestID {return false}
     if lhs._masked != rhs._masked {return false}
+    if lhs._shortID != rhs._shortID {return false}
+    if lhs._finalText != rhs._finalText {return false}
+    if lhs._truncated != rhs._truncated {return false}
+    if lhs._prUrls != rhs._prUrls {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Shiori_Observation_V1_WatchPullRequestUrls: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".WatchPullRequestUrls"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}items\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeRepeatedStringField(value: &self.items) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if !self.items.isEmpty {
+      try visitor.visitRepeatedStringField(value: self.items, fieldNumber: 1)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Shiori_Observation_V1_WatchPullRequestUrls, rhs: Shiori_Observation_V1_WatchPullRequestUrls) -> Bool {
+    if lhs.items != rhs.items {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

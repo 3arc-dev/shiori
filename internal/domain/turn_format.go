@@ -2,7 +2,9 @@ package domain
 
 import (
 	"fmt"
+	"regexp"
 	"strings"
+	"unicode/utf8"
 )
 
 // TurnText concatenates all text events of a turn.
@@ -115,4 +117,30 @@ func FormatTurnBody(turn Turn) string {
 		}
 	}
 	return b.String()
+}
+
+var replyURL = regexp.MustCompile(`https?://[^\s<>()\[\]"'\x60、。]+`)
+var pullRequestURL = regexp.MustCompile(`^https://github\.com/[A-Za-z0-9-]+/[A-Za-z0-9_.-]+/pull/[0-9]+\b`)
+
+// ReplySummary extracts PR links before limiting the reply to 4096 UTF-8 bytes.
+func ReplySummary(text string) (finalText string, truncated bool, urls []string) {
+	urls = []string{}
+	seen := make(map[string]bool)
+	for _, candidate := range replyURL.FindAllString(text, -1) {
+		link := pullRequestURL.FindString(candidate)
+		if link != "" && !seen[link] {
+			urls = append(urls, link)
+			seen[link] = true
+		}
+	}
+	const maxBytes = 4096
+	if len(text) > maxBytes {
+		n := maxBytes
+		for !utf8.RuneStart(text[n]) {
+			n--
+		}
+		text = text[:n]
+		truncated = true
+	}
+	return text, truncated, urls
 }

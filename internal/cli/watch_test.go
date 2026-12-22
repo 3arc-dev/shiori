@@ -7,9 +7,11 @@ import (
 	"errors"
 	"io"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/3arc-dev/shiori/internal/domain"
 	"github.com/3arc-dev/shiori/internal/socketapi"
 	"github.com/3arc-dev/shiori/internal/state"
 	"github.com/3arc-dev/shiori/internal/wire"
@@ -82,5 +84,48 @@ func TestWatchExpired(t *testing.T) {
 	err := Run(t.Context(), []string{"watch", "--since=old", "--project", "demo", "--session=id", "--types=permission,turn_failed"}, nil, &out, io.Discard)
 	if err == nil || out.String() != "{\"error\":\"cursor_expired\"}\n" {
 		t.Fatalf("%v %q", err, out.String())
+	}
+}
+
+func TestWaitPermission(t *testing.T) {
+	var out bytes.Buffer
+	c := commandLine{ctx: t.Context(), out: &out, stderr: io.Discard}
+	thread := domain.Thread{ID: "test", Status: "waiting_permission"}
+	for _, early := range []bool{false, true} {
+		opts := options{flags: map[string]bool{"json": true, "return-on-permission": early}, values: map[string][]string{"timeout": {"0.01"}}}
+		err := c.wait(thread.ID, opts, nil, &thread)
+		if early {
+			var got domain.Thread
+			if !errors.Is(err, ErrWaitingPermission) || json.Unmarshal(out.Bytes(), &got) != nil || got.Status != thread.Status {
+				t.Fatalf("%v %s", err, out.String())
+			}
+		} else if err == nil || !strings.Contains(err.Error(), "timed out") {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestWatchResultWirePresence(t *testing.T) {
+	watchServer(t, handle(func(_ context.Context, q state.WatchQuery) (any, error) {
+		event := state.WatchEvent{Type: "turn_completed"}
+		if q.IncludeResult {
+			event.WatchReply = &state.WatchReply{ShortID: "ab", PRURLs: []string{}}
+		}
+		return state.WatchResult{Events: []state.WatchEvent{event}}, nil
+	}))
+	for _, include := range []bool{true, false} {
+		var out bytes.Buffer
+		args := []string{"watch", "--timeout=0"}
+		if include {
+			args = append(args, "--include-result")
+		}
+		if err := Run(t.Context(), args, nil, &out, io.Discard); err != nil {
+			t.Fatal(err)
+		}
+		for _, field := range []string{`"shortId":"ab"`, `"truncated":false`, `"finalText":""`, `"prUrls":[]`} {
+			if strings.Contains(out.String(), field) != include {
+				t.Fatal(out.String())
+			}
+		}
 	}
 }

@@ -13,11 +13,10 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
+
 	"slices"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/3arc-dev/shiori/internal/domain"
 	"github.com/3arc-dev/shiori/internal/remotetls"
@@ -176,28 +175,8 @@ func notifyRepo(ctx context.Context, client *http.Client, root, override, repoKe
 	return errors.New("webhook request failed")
 }
 
-var replyURL = regexp.MustCompile(`https?://[^\s<>()\[\]"'\x60、。]+`)
-var pullRequestURL = regexp.MustCompile(`^https://github\.com/[A-Za-z0-9-]+/[A-Za-z0-9_.-]+/pull/[0-9]+\b`)
-
 func (p *payload) setReply(text string) {
-	seen := make(map[string]bool)
-	for _, candidate := range replyURL.FindAllString(text, -1) {
-		link := pullRequestURL.FindString(candidate)
-		if link != "" && !seen[link] {
-			p.PRURLs = append(p.PRURLs, link)
-			seen[link] = true
-		}
-	}
-	const maxBytes = 4096
-	if len(text) > maxBytes {
-		n := maxBytes
-		for !utf8.RuneStart(text[n]) {
-			n--
-		}
-		text = text[:n]
-		p.Truncated = true
-	}
-	p.FinalText = text
+	p.FinalText, p.Truncated, p.PRURLs = domain.ReplySummary(text)
 }
 
 func tailnetSource(ctx context.Context, host string) netip.Addr {
