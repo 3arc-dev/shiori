@@ -328,6 +328,7 @@ final class AppStore {
     private var hasCompletedInitialRefresh = false
     private var isRefreshingList = false
     private var listRefreshPending = false
+    private var listRefreshWaiters: [CheckedContinuation<Void, Never>] = []
     private var changeTask: Task<Void, Never>?
     private var quotaLoadTasks: [String?: Task<Void, Never>] = [:]
     private var didLoadQuota = false
@@ -832,20 +833,27 @@ final class AppStore {
         serverProcess.stop()
     }
 
-    func refreshList(preloaded: [ThreadItem]? = nil) async {
-        guard let api else { return }
+    func refreshList(preloaded: [ThreadItem]? = nil, waitForFollowUp: Bool = false) async {
         if isRefreshingList {
             listRefreshPending = true
+            if waitForFollowUp {
+                await withCheckedContinuation { listRefreshWaiters.append($0) }
+            }
             return
         }
         isRefreshingList = true
+        // Only release callers queued before this refresh began.
+        let waiters = listRefreshWaiters
+        listRefreshWaiters.removeAll()
         defer {
+            for waiter in waiters { waiter.resume() }
             isRefreshingList = false
             if listRefreshPending {
                 listRefreshPending = false
                 Task { await refreshList() }
             }
         }
+        guard let api else { return }
         do {
             let latest: [ThreadItem]
             if let preloaded { latest = preloaded }
@@ -2678,19 +2686,19 @@ final class AppStore {
                 }
                 self.updateCachedPermissions(for: updated)
             }
-            await self.refreshList()
-            guard unresolvedConflict, self.alertMessage == nil else { return }
-
-            // Polling can advance the list while the detail read is suspended.
-            // A resolved request is evidence even when that snapshot cannot be installed.
-            if let detail, !extractPendingPermissionRequests(from: detail).contains(where: { $0.id == request.id }) {
-                return
+            // A resolved detail is evidence even if polling prevented installing it.
+            if unresolvedConflict, let detail {
+                unresolvedConflict = extractPendingPermissionRequests(from: detail).contains { $0.id == request.id }
             }
+            await self.refreshList(waitForFollowUp: unresolvedConflict)
+            guard unresolvedConflict, self.alertMessage == nil else { return }
+            await self.permissionFetches[id]?.value
+            guard self.alertMessage == nil else { return }
             if let listed = self.threads.first(where: { $0.id == id }) {
                 guard listed.status == .waitingPermission,
                       listed.currentTurnId == nil || listed.currentTurnId == request.turnId else { return }
                 if let cached = self.cachedPermissionRequestsByThreadId[id],
-                   cached.updatedAt == listed.updatedAt, cached.updatedAt != revision,
+                   cached.updatedAt == listed.updatedAt,
                    !cached.requests.contains(where: { $0.id == request.id }) { return }
             }
             self.alertMessage = UIString.permissionAnswerConflict.text(.stored())

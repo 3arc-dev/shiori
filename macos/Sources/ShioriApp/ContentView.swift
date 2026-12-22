@@ -417,7 +417,7 @@ struct ContentView: View {
         renameSheet = RenameThreadSheetTarget(thread: thread)
     }
 
-    private var canPresentRename: Bool { canRunSessionShortcuts && !store.renameBlocked }
+    private var canPresentRename: Bool { keyboardPanel == nil && canRunSessionShortcuts && !store.renameBlocked }
 
     private var canRunSessionShortcuts: Bool {
         !store.isBooting && store.fatalError == nil && !store.showsSettings && !showQuota && !showCoreStatus

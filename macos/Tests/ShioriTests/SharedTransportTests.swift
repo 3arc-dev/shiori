@@ -642,7 +642,7 @@ final class SharedTransportTests: XCTestCase {
 
     @MainActor
     func testPermissionConflictWithFailedDetail() async throws {
-        for (resolved, failList) in [(true, false), (false, false), (false, true)] {
+        for (resolved, siblingPending, failList) in [(true, false, false), (true, true, false), (false, false, false), (false, false, true)] {
             var thread = permissionThread()
             let transport = PermissionTransport(thread, answerError: .rpc(code: "conflict", message: "Conflict"))
             let store = AppStore(defaults: UserDefaults(suiteName: UUID().uuidString)!, api: APIClient(transport: transport))
@@ -658,8 +658,11 @@ final class SharedTransportTests: XCTestCase {
                 if await transport.isDelayed { break }
                 try await Task.sleep(for: .milliseconds(10))
             }
+            let delayed = await transport.isDelayed
+            XCTAssertTrue(delayed)
             if resolved {
-                thread.status = .running
+                thread.turns[0].events[0].decision = "yes"
+                if !siblingPending { thread.status = .running }
                 thread.updatedAt = "resolved"
                 await transport.replace(thread)
             }
@@ -667,7 +670,7 @@ final class SharedTransportTests: XCTestCase {
             for _ in 0..<100 where !store.answeringRequestIds.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
             XCTAssertTrue(store.answeringRequestIds.isEmpty)
             XCTAssertEqual(store.alertMessage, resolved ? nil : UIString.permissionAnswerConflict.text(.stored()))
-            XCTAssertEqual(store.visiblePermissionPopups.map(\.requestId), resolved ? [] : ["first", "second"])
+            XCTAssertEqual(store.visiblePermissionPopups.map(\.requestId), siblingPending ? ["second"] : resolved ? [] : ["first", "second"])
             let answers = await transport.answers
             XCTAssertEqual(answers, ["yes"])
         }
