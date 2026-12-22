@@ -71,9 +71,23 @@ type permissionAnswer struct {
 
 // The owning event loop accepts a remote decision only after matching the
 // pending request and checking the current grants. No lock crosses provider I/O.
-func (a permissionAnswer) authorize(store *state.Store, started state.Started) error {
+func (a permissionAnswer) authorize(store *state.Store, started state.Started, event domain.Event) error {
 	if a.deviceID == "" {
 		return nil
+	}
+	if event["masked"] == true {
+		options, _ := event["options"].([]any)
+		allowed := false
+		for _, raw := range options {
+			option := object(raw)
+			if option["optionId"] == a.option && option["kind"] == "reject_once" {
+				allowed = true
+				break
+			}
+		}
+		if !allowed {
+			return state.ErrRemoteForbidden
+		}
 	}
 	return store.Read(func(tx *state.Tx) error {
 		thread, err := tx.Get(started.Thread.ID, nil)
@@ -1469,7 +1483,7 @@ func (t *acpTurn) answer(answer permissionAnswer) error {
 				return domain.ErrConflict
 			}
 			if answer.deviceID != "" {
-				if err := answer.authorize(t.host.store, t.job.started); err != nil {
+				if err := answer.authorize(t.host.store, t.job.started, pending.event); err != nil {
 					return err
 				}
 			}

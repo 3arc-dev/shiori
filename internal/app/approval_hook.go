@@ -259,7 +259,7 @@ func startApprovalHooks(ctx context.Context, store *state.Store, started state.S
 					a.result <- domain.ErrConflict
 					continue
 				}
-				if err := a.authorize(store, started); err != nil {
+				if err := a.authorize(store, started, event); err != nil {
 					a.result <- err
 					continue
 				}

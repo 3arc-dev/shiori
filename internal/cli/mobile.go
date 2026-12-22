@@ -362,6 +362,9 @@ func projectMobileTurn(t domain.Turn, includePendingPermission bool) (mobileTurn
 			cleanOptions := make([]any, 0, len(options))
 			for _, raw := range options {
 				option, _ := raw.(map[string]any)
+				if e["masked"] == true && option["kind"] != "reject_once" {
+					continue
+				}
 				clean := map[string]any{}
 				for _, key := range []string{"optionId", "name", "kind"} {
 					if value, ok := option[key].(string); ok {

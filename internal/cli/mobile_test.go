@@ -387,6 +387,16 @@ func TestMobilePendingPermissionsAndAuditValidation(t *testing.T) {
 		}
 	}
 
+	pending["masked"] = true
+	result, err = makeMobileDetails(detail)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, _ = json.Marshal(result.Turns[0])
+	if bytes.Contains(data, []byte(allowID)) || !bytes.Contains(data, []byte(denyID)) {
+		t.Fatalf("masked choices: %s", data)
+	}
+
 	// Invalid request IDs are omitted, never guessed; valid ones are preserved verbatim.
 	invalid := domain.Event{"type": "permission", "requestId": "bad id!", "title": "T", "options": []any{}}
 	detail.Turns[0].Events = []domain.Event{invalid}
