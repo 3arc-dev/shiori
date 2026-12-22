@@ -6329,6 +6329,48 @@ private struct RenameThreadSheet: View {
     }
 }
 
+struct ModelPickerHighlight {
+    var highlightedId: String?
+    private(set) var scrollTarget: String?
+    private(set) var pointerAtNavigation: CGPoint?
+
+    mutating func move(delta: Int, in flat: [ModelOption], pointer: CGPoint) {
+        pointerAtNavigation = pointer
+        guard !flat.isEmpty else {
+            scrollTarget = nil
+            highlightedId = nil
+            return
+        }
+        if let current = highlightedId, let idx = flat.firstIndex(where: { $0.id == current }) {
+            let nextIdx = min(max(idx + delta, 0), flat.count - 1)
+            highlightedId = flat[nextIdx].id
+        } else {
+            highlightedId = delta >= 0 ? flat.first?.id : flat.last?.id
+        }
+        scrollTarget = highlightedId
+    }
+
+    mutating func filter(_ flat: [ModelOption], pointer: CGPoint) {
+        if !flat.contains(where: { $0.id == highlightedId }) {
+            highlightedId = flat.first?.id
+        }
+        pointerAtNavigation = pointer
+        scrollTarget = highlightedId
+    }
+
+    mutating func hover(_ id: String, pointer: CGPoint) {
+        guard pointer != pointerAtNavigation else { return }
+        pointerAtNavigation = nil
+        highlightedId = id
+        scrollTarget = nil
+    }
+
+    mutating func consumeScrollTarget() -> String? {
+        defer { scrollTarget = nil }
+        return scrollTarget
+    }
+}
+
 struct ModelPickerButton: View {
     @AppStorage(UILanguage.defaultsKey) private var languageRaw = UILanguage.system.rawValue
     private var uiLanguage: UILanguage { UILanguage(rawValue: languageRaw) ?? .system }
@@ -6344,8 +6386,7 @@ struct ModelPickerButton: View {
 
     @State private var isPresented = false
     @State private var searchQuery = ""
-    @State private var highlightedId: String?
-    @State private var scrollTarget: String?
+    @State private var highlight = ModelPickerHighlight()
     @State private var didSelectInSession = false
     @State private var previousWindow: NSWindow?
     @State private var previousResponder: NSResponder?
@@ -6367,10 +6408,10 @@ struct ModelPickerButton: View {
             previousResponder = NSApp.keyWindow?.firstResponder
             didSelectInSession = false
             searchQuery = ""
-            scrollTarget = nil
+            highlight = ModelPickerHighlight()
             let ordered = orderModelOptions(options, recentIds: recentIds, query: "")
             let flat = ordered.recent + ordered.others
-            highlightedId = flat.contains(where: { $0.id == selection }) ? selection : flat.first?.id
+            highlight.highlightedId = flat.contains(where: { $0.id == selection }) ? selection : flat.first?.id
         }
         isPresented.toggle()
     }
@@ -6435,22 +6476,8 @@ struct ModelPickerButton: View {
         isPresented = false
     }
 
-    private func moveHighlight(delta: Int, in flat: [ModelOption]) {
-        guard !flat.isEmpty else {
-            highlightedId = nil
-            return
-        }
-        if let current = highlightedId, let idx = flat.firstIndex(where: { $0.id == current }) {
-            let nextIdx = min(max(idx + delta, 0), flat.count - 1)
-            highlightedId = flat[nextIdx].id
-        } else {
-            highlightedId = delta >= 0 ? flat.first?.id : flat.last?.id
-        }
-        scrollTarget = highlightedId
-    }
-
     private func commitHighlighted(in flat: [ModelOption]) {
-        if let current = highlightedId, flat.contains(where: { $0.id == current }) {
+        if let current = highlight.highlightedId, flat.contains(where: { $0.id == current }) {
             selectOption(current)
         } else if let first = flat.first {
             selectOption(first.id)
@@ -6469,8 +6496,8 @@ struct ModelPickerButton: View {
                     text: $searchQuery,
                     placeholder: UIString.contentFilterModels.text(uiLanguage),
                     focusTrigger: searchFocusTrigger,
-                    onMoveDown: { moveHighlight(delta: 1, in: flat) },
-                    onMoveUp: { moveHighlight(delta: -1, in: flat) },
+                    onMoveDown: { highlight.move(delta: 1, in: flat, pointer: NSEvent.mouseLocation) },
+                    onMoveUp: { highlight.move(delta: -1, in: flat, pointer: NSEvent.mouseLocation) },
                     onSubmit: { commitHighlighted(in: flat) },
                     onCancel: { isPresented = false }
                 )
@@ -6532,8 +6559,8 @@ struct ModelPickerButton: View {
                         }
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .onChange(of: scrollTarget) { _, target in
-                        if let target {
+                    .onChange(of: highlight.scrollTarget, initial: true) {
+                        if let target = highlight.consumeScrollTarget() {
                             proxy.scrollTo(target)
                         }
                     }
@@ -6543,11 +6570,11 @@ struct ModelPickerButton: View {
         .padding(10)
         .frame(width: 340, height: 340, alignment: .topLeading)
         .onKeyPress(.downArrow) {
-            moveHighlight(delta: 1, in: flat)
+            highlight.move(delta: 1, in: flat, pointer: NSEvent.mouseLocation)
             return .handled
         }
         .onKeyPress(.upArrow) {
-            moveHighlight(delta: -1, in: flat)
+            highlight.move(delta: -1, in: flat, pointer: NSEvent.mouseLocation)
             return .handled
         }
         .onKeyPress(.return) {
@@ -6561,15 +6588,11 @@ struct ModelPickerButton: View {
         .onChange(of: searchQuery) { _, newQuery in
             let nextOrdered = orderModelOptions(options, recentIds: recentIds, query: newQuery)
             let nextFlat = nextOrdered.recent + nextOrdered.others
-            if let current = highlightedId, nextFlat.contains(where: { $0.id == current }) {
-                return
-            }
-            highlightedId = nextFlat.first?.id
-            scrollTarget = highlightedId
+            highlight.filter(nextFlat, pointer: NSEvent.mouseLocation)
         }
         .onAppear {
-            if highlightedId == nil || !flat.contains(where: { $0.id == highlightedId }) {
-                highlightedId = flat.contains(where: { $0.id == selection }) ? selection : flat.first?.id
+            if highlight.highlightedId == nil || !flat.contains(where: { $0.id == highlight.highlightedId }) {
+                highlight.highlightedId = flat.contains(where: { $0.id == selection }) ? selection : flat.first?.id
             }
             searchFocusTrigger += 1
         }
@@ -6577,7 +6600,7 @@ struct ModelPickerButton: View {
 
     private func optionRow(_ option: ModelOption) -> some View {
         let isSelected = (option.id == selection)
-        let isHighlighted = (option.id == highlightedId)
+        let isHighlighted = (option.id == highlight.highlightedId)
         return Button {
             selectOption(option.id)
         } label: {
@@ -6616,10 +6639,9 @@ struct ModelPickerButton: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .onHover { hovering in
-            if hovering {
-                highlightedId = option.id
-                scrollTarget = nil
+        .onContinuousHover { phase in
+            if case .active = phase {
+                highlight.hover(option.id, pointer: NSEvent.mouseLocation)
             }
         }
     }

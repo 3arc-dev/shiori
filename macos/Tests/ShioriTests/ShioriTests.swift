@@ -1189,6 +1189,36 @@ final class ShioriTests: XCTestCase {
         XCTAssertEqual(archivedEmpty.archiveDaysRemaining(retentionDays: 30, now: refNow), 25)
     }
 
+    func testModelPickerIgnoresStationaryHoverAfterKeyboardScroll() {
+        let options = ["a", "b"].map { ModelOption(id: $0, label: $0) }
+        var highlight = ModelPickerHighlight(highlightedId: "a")
+        XCTAssertNil(highlight.consumeScrollTarget())
+        highlight.move(delta: 1, in: options, pointer: .zero)
+        XCTAssertEqual(highlight.consumeScrollTarget(), "b")
+        highlight.hover("a", pointer: .zero)
+        XCTAssertEqual(highlight.highlightedId, "b")
+        highlight.move(delta: 1, in: options, pointer: .zero)
+        XCTAssertEqual(highlight.consumeScrollTarget(), "b")
+        highlight.hover("a", pointer: CGPoint(x: 1, y: 0))
+        XCTAssertEqual(highlight.highlightedId, "a")
+        XCTAssertNil(highlight.consumeScrollTarget())
+    }
+
+    func testModelPickerRevealsRetainedHighlightWhenFilterClears() {
+        let options = ["a", "b"].map { ModelOption(id: $0, label: $0) }
+        var highlight = ModelPickerHighlight(highlightedId: "a")
+        highlight.filter([options[1]], pointer: .zero)
+        XCTAssertEqual(highlight.consumeScrollTarget(), "b")
+        XCTAssertNil(highlight.consumeScrollTarget())
+        highlight.filter(options, pointer: .zero)
+        highlight.hover("a", pointer: .zero)
+        XCTAssertEqual(highlight.highlightedId, "b")
+        XCTAssertEqual(highlight.consumeScrollTarget(), "b")
+        highlight.filter([], pointer: .zero)
+        XCTAssertNil(highlight.highlightedId)
+        XCTAssertNil(highlight.consumeScrollTarget())
+    }
+
     func testOrderModelOptionsAndDefaultModelId() {
         let options = [
             ModelOption(id: "gpt-6.1-sol", label: "GPT 6.1 Sol"),
