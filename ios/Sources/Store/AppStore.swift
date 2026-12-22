@@ -786,7 +786,22 @@ final class AppStore: ObservableObject {
                   $0.options.contains(where: { $0.optionId == optionID }) }) else { return }
         busy = true; defer { busy = false }
         do { _ = try await client.answerPermission(id: id, turnId: turnID, requestId: requestID, optionId: optionID); await afterMutation(client, japanese ? "回答を受け付けました。" : "Response accepted.") }
-        catch { await mutationFailure(client, error, action: japanese ? "リクエストに回答" : "answer the request") }
+        catch let error as APIError where error.isConflict {
+            guard self.client === client else { return }
+            let refreshed = await refresh()
+            guard self.client === client, selectedID == id else { return }
+            if refreshed, let current = self.details, current.thread.id == id,
+               current.thread.status != .waitingPermission || current.turns.last.map({ turn in
+                   turn.id != turnID || !turn.events.contains { $0.unansweredPermissionID == requestID }
+               }) == true {
+                message = nil
+                return
+            }
+            message = japanese ? "回答が競合しました。セッションの最新の状態を確認してください。"
+                : "The response conflicted with another change. Check the latest session state."
+        } catch {
+            await mutationFailure(client, error, action: japanese ? "リクエストに回答" : "answer the request")
+        }
     }
 
     /// Fetches the sanitized read-only judge status. Failures clear the value

@@ -148,6 +148,7 @@ private actor DelayedDetailTransport: TestRPCTransport {
 }
 
 private actor InboxTransport: TestRPCTransport {
+    private(set) var answers = 0
     private var hasChild = false
 
     private var watcher: AsyncThrowingStream<ChangeNotice, Error>.Continuation?
@@ -190,8 +191,15 @@ private actor InboxTransport: TestRPCTransport {
         if let archivedAt { detail["archivedAt"] = archivedAt }
         let result: Any
         switch method {
+        case "threads.answerPermission":
+            answers += 1
+            throw APIError.rpc(code: "conflict", message: "stale")
         case "threads.getMobile":
             detailReads += 1
+            if status == "waiting_permission" {
+                detail["turns"] = [["id": "turn", "prompt": "Review", "sentAt": "now", "status": "running",
+                                    "events": [["type": "permission", "requestId": "manual"]]]] as [[String: Any]]
+            }
             result = detail
         case "threads.archive":
             guard try JSONDecoder().decode([String: String].self, from: params) == ["id": "t"] else { throw URLError(.badURL) }
@@ -277,9 +285,7 @@ private actor RevokedTransport: RPCTransport {
 }
 
 @MainActor final class AppStoreTests: XCTestCase {
-    func testOnlyCurrentManualOptionsReachPermissionRPC() async throws {
-        let transport = FakeTransport()
-        let store = AppStore(client: APIClient(transport: transport))
+    private func pendingDetail() throws -> MobileThreadDetails {
         let json = """
         {"id":"t","title":"Review","provider":"codex","updatedAt":"now","status":"waiting_permission",
          "canAnswerPermission":true,"turns":[{"id":"turn","prompt":"Review","sentAt":"now","status":"running",
@@ -289,7 +295,31 @@ private actor RevokedTransport: RPCTransport {
                     {"optionId":"allow","name":"Allow","kind":"allow_once"},
                     {"optionId":"deny","name":"Deny","kind":"reject_once"}]}]}]}
         """
-        let detail = try JSONDecoder().decode(MobileThreadDetails.self, from: Data(json.utf8))
+        return try JSONDecoder().decode(MobileThreadDetails.self, from: Data(json.utf8))
+    }
+
+    func testConflictingAnswerRefreshesOnceWithoutReplay() async throws {
+        for status in ["idle", "waiting_permission"] {
+            let transport = InboxTransport(finishedTurnCount: 1, status: status)
+            let store = AppStore(client: APIClient(transport: transport))
+            let detail = try pendingDetail()
+            store.selectedID = "t"
+            store.details = detail
+            store.threads = [detail.thread]
+            store.connection = .online
+            await store.answer(id: "t", turnID: "turn", requestID: "manual", optionID: "allow")
+            let answers = await transport.answers
+            let reads = await transport.detailReads
+            XCTAssertEqual(answers, 1)
+            XCTAssertEqual(reads, 1)
+            XCTAssertEqual(store.message == nil, status == "idle")
+        }
+    }
+
+    func testOnlyCurrentManualOptionsReachPermissionRPC() async throws {
+        let transport = FakeTransport()
+        let store = AppStore(client: APIClient(transport: transport))
+        let detail = try pendingDetail()
         store.selectedID = "t"
         store.details = detail
         store.threads = [detail.thread]
