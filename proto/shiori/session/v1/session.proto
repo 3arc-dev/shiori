@@ -646,6 +646,8 @@ message Event {
   optional bytes extra_json = 47;
   ApprovalContext approval_context = 48;
   LocalPresence local_presence = 49;
+  optional double approval_confidence = 50;
+  optional string approval_risk = 51;
 }
 
 // Local display hints only. Never use these in matching or execution.

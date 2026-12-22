@@ -4205,6 +4205,24 @@ public nonisolated struct Shiori_Session_V1_Event: @unchecked Sendable {
   /// Clears the value of `localPresence`. Subsequent reads from it will return its default value.
   public mutating func clearLocalPresence() {_uniqueStorage()._localPresence = nil}
 
+  public var approvalConfidence: Double {
+    get {_storage._approvalConfidence ?? 0}
+    set {_uniqueStorage()._approvalConfidence = newValue}
+  }
+  /// Returns true if `approvalConfidence` has been explicitly set.
+  public var hasApprovalConfidence: Bool {_storage._approvalConfidence != nil}
+  /// Clears the value of `approvalConfidence`. Subsequent reads from it will return its default value.
+  public mutating func clearApprovalConfidence() {_uniqueStorage()._approvalConfidence = nil}
+
+  public var approvalRisk: String {
+    get {_storage._approvalRisk ?? String()}
+    set {_uniqueStorage()._approvalRisk = newValue}
+  }
+  /// Returns true if `approvalRisk` has been explicitly set.
+  public var hasApprovalRisk: Bool {_storage._approvalRisk != nil}
+  /// Clears the value of `approvalRisk`. Subsequent reads from it will return its default value.
+  public mutating func clearApprovalRisk() {_uniqueStorage()._approvalRisk = nil}
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -9414,7 +9432,7 @@ nonisolated extension Shiori_Session_V1_RunningTool: SwiftProtobuf.Message, Swif
 
 nonisolated extension Shiori_Session_V1_Event: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".Event"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}type\0\u{1}text\0\u{1}name\0\u{1}status\0\u{3}started_at\0\u{1}message\0\u{1}kind\0\u{3}reset_at\0\u{1}used\0\u{1}size\0\u{3}request_id\0\u{1}title\0\u{3}app_name\0\u{3}bundle_id\0\u{3}server_name\0\u{1}options\0\u{1}decision\0\u{3}auto_approved\0\u{3}auto_approved_reason\0\u{3}reason_code\0\u{1}model\0\u{1}command\0\u{3}latency_ms\0\u{1}timestamp\0\u{1}outcome\0\u{3}approval_summary\0\u{3}approval_reason\0\u{5}input_json\0input\0\u{5}output_json\0output\0\u{1}line\0\u{1}subtype\0\u{1}prompt\0\u{3}sent_at\0\u{1}attachments\0\u{3}queue_message_id\0\u{3}rewind_turn_id\0\u{3}fork_from\0\u{3}fork_turn_id\0\u{1}masked\0\u{1}sensitive\0\u{3}command_cwd\0\u{3}command_candidates\0\u{3}approval_operations\0\u{3}approval_source\0\u{3}approval_rule_lines\0\u{3}approval_outcome\0\u{3}extra_json\0\u{3}approval_context\0\u{3}local_presence\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}type\0\u{1}text\0\u{1}name\0\u{1}status\0\u{3}started_at\0\u{1}message\0\u{1}kind\0\u{3}reset_at\0\u{1}used\0\u{1}size\0\u{3}request_id\0\u{1}title\0\u{3}app_name\0\u{3}bundle_id\0\u{3}server_name\0\u{1}options\0\u{1}decision\0\u{3}auto_approved\0\u{3}auto_approved_reason\0\u{3}reason_code\0\u{1}model\0\u{1}command\0\u{3}latency_ms\0\u{1}timestamp\0\u{1}outcome\0\u{3}approval_summary\0\u{3}approval_reason\0\u{5}input_json\0input\0\u{5}output_json\0output\0\u{1}line\0\u{1}subtype\0\u{1}prompt\0\u{3}sent_at\0\u{1}attachments\0\u{3}queue_message_id\0\u{3}rewind_turn_id\0\u{3}fork_from\0\u{3}fork_turn_id\0\u{1}masked\0\u{1}sensitive\0\u{3}command_cwd\0\u{3}command_candidates\0\u{3}approval_operations\0\u{3}approval_source\0\u{3}approval_rule_lines\0\u{3}approval_outcome\0\u{3}extra_json\0\u{3}approval_context\0\u{3}local_presence\0\u{3}approval_confidence\0\u{3}approval_risk\0")
 
   fileprivate class _StorageClass {
     var _type: String? = nil
@@ -9466,6 +9484,8 @@ nonisolated extension Shiori_Session_V1_Event: SwiftProtobuf.Message, SwiftProto
     var _extraJson: Data? = nil
     var _approvalContext: Shiori_Session_V1_ApprovalContext? = nil
     var _localPresence: Shiori_Session_V1_LocalPresence? = nil
+    var _approvalConfidence: Double? = nil
+    var _approvalRisk: String? = nil
 
       // This property is used as the initial default value for new instances of the type.
       // The type itself is protecting the reference to its storage via CoW semantics.
@@ -9525,6 +9545,8 @@ nonisolated extension Shiori_Session_V1_Event: SwiftProtobuf.Message, SwiftProto
       _extraJson = source._extraJson
       _approvalContext = source._approvalContext
       _localPresence = source._localPresence
+      _approvalConfidence = source._approvalConfidence
+      _approvalRisk = source._approvalRisk
     }
   }
 
@@ -9592,6 +9614,8 @@ nonisolated extension Shiori_Session_V1_Event: SwiftProtobuf.Message, SwiftProto
         case 47: try { try decoder.decodeSingularBytesField(value: &_storage._extraJson) }()
         case 48: try { try decoder.decodeSingularMessageField(value: &_storage._approvalContext) }()
         case 49: try { try decoder.decodeSingularMessageField(value: &_storage._localPresence) }()
+        case 50: try { try decoder.decodeSingularDoubleField(value: &_storage._approvalConfidence) }()
+        case 51: try { try decoder.decodeSingularStringField(value: &_storage._approvalRisk) }()
         default: break
         }
       }
@@ -9751,6 +9775,12 @@ nonisolated extension Shiori_Session_V1_Event: SwiftProtobuf.Message, SwiftProto
       try { if let v = _storage._localPresence {
         try visitor.visitSingularMessageField(value: v, fieldNumber: 49)
       } }()
+      try { if let v = _storage._approvalConfidence {
+        try visitor.visitSingularDoubleField(value: v, fieldNumber: 50)
+      } }()
+      try { if let v = _storage._approvalRisk {
+        try visitor.visitSingularStringField(value: v, fieldNumber: 51)
+      } }()
     }
     try unknownFields.traverse(visitor: &visitor)
   }
@@ -9809,6 +9839,8 @@ nonisolated extension Shiori_Session_V1_Event: SwiftProtobuf.Message, SwiftProto
         if _storage._extraJson != rhs_storage._extraJson {return false}
         if _storage._approvalContext != rhs_storage._approvalContext {return false}
         if _storage._localPresence != rhs_storage._localPresence {return false}
+        if _storage._approvalConfidence != rhs_storage._approvalConfidence {return false}
+        if _storage._approvalRisk != rhs_storage._approvalRisk {return false}
         return true
       }
       if !storagesAreEqual {return false}

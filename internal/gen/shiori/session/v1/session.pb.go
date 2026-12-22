@@ -5230,11 +5230,13 @@ type Event struct {
 	ApprovalOutcome    *string  `protobuf:"bytes,46,opt,name=approval_outcome,json=approvalOutcome,proto3,oneof" json:"approval_outcome,omitempty"`
 	// Unknown provider event fields are preserved for local, full-fidelity reads.
 	// MobileEvent deliberately has no extension payload.
-	ExtraJson       []byte           `protobuf:"bytes,47,opt,name=extra_json,json=extraJson,proto3,oneof" json:"extra_json,omitempty"`
-	ApprovalContext *ApprovalContext `protobuf:"bytes,48,opt,name=approval_context,json=approvalContext,proto3" json:"approval_context,omitempty"`
-	LocalPresence   *LocalPresence   `protobuf:"bytes,49,opt,name=local_presence,json=localPresence,proto3" json:"local_presence,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	ExtraJson          []byte           `protobuf:"bytes,47,opt,name=extra_json,json=extraJson,proto3,oneof" json:"extra_json,omitempty"`
+	ApprovalContext    *ApprovalContext `protobuf:"bytes,48,opt,name=approval_context,json=approvalContext,proto3" json:"approval_context,omitempty"`
+	LocalPresence      *LocalPresence   `protobuf:"bytes,49,opt,name=local_presence,json=localPresence,proto3" json:"local_presence,omitempty"`
+	ApprovalConfidence *float64         `protobuf:"fixed64,50,opt,name=approval_confidence,json=approvalConfidence,proto3,oneof" json:"approval_confidence,omitempty"`
+	ApprovalRisk       *string          `protobuf:"bytes,51,opt,name=approval_risk,json=approvalRisk,proto3,oneof" json:"approval_risk,omitempty"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
 }
 
 func (x *Event) Reset() {
@@ -5608,6 +5610,20 @@ func (x *Event) GetLocalPresence() *LocalPresence {
 		return x.LocalPresence
 	}
 	return nil
+}
+
+func (x *Event) GetApprovalConfidence() float64 {
+	if x != nil && x.ApprovalConfidence != nil {
+		return *x.ApprovalConfidence
+	}
+	return 0
+}
+
+func (x *Event) GetApprovalRisk() string {
+	if x != nil && x.ApprovalRisk != nil {
+		return *x.ApprovalRisk
+	}
+	return ""
 }
 
 // Local display hints only. Never use these in matching or execution.
@@ -7968,7 +7984,7 @@ const file_shiori_session_v1_session_proto_rawDesc = "" +
 	"\x05_typeB\a\n" +
 	"\x05_nameB\t\n" +
 	"\a_statusB\r\n" +
-	"\v_started_at\"\x9d\x13\n" +
+	"\v_started_at\"\xa7\x14\n" +
 	"\x05Event\x12\x17\n" +
 	"\x04type\x18\x01 \x01(\tH\x00R\x04type\x88\x01\x01\x12\x17\n" +
 	"\x04text\x18\x02 \x01(\tH\x01R\x04text\x88\x01\x01\x12\x17\n" +
@@ -8029,7 +8045,9 @@ const file_shiori_session_v1_session_proto_rawDesc = "" +
 	"\n" +
 	"extra_json\x18/ \x01(\fH*R\textraJson\x88\x01\x01\x12M\n" +
 	"\x10approval_context\x180 \x01(\v2\".shiori.session.v1.ApprovalContextR\x0fapprovalContext\x12G\n" +
-	"\x0elocal_presence\x181 \x01(\v2 .shiori.session.v1.LocalPresenceR\rlocalPresenceB\a\n" +
+	"\x0elocal_presence\x181 \x01(\v2 .shiori.session.v1.LocalPresenceR\rlocalPresence\x124\n" +
+	"\x13approval_confidence\x182 \x01(\x01H+R\x12approvalConfidence\x88\x01\x01\x12(\n" +
+	"\rapproval_risk\x183 \x01(\tH,R\fapprovalRisk\x88\x01\x01B\a\n" +
 	"\x05_typeB\a\n" +
 	"\x05_textB\a\n" +
 	"\x05_nameB\t\n" +
@@ -8081,7 +8099,9 @@ const file_shiori_session_v1_session_proto_rawDesc = "" +
 	"\f_command_cwdB\x12\n" +
 	"\x10_approval_sourceB\x13\n" +
 	"\x11_approval_outcomeB\r\n" +
-	"\v_extra_json\"\xe1\x02\n" +
+	"\v_extra_jsonB\x16\n" +
+	"\x14_approval_confidenceB\x10\n" +
+	"\x0e_approval_risk\"\xe1\x02\n" +
 	"\x0fApprovalContext\x12)\n" +
 	"\rjustification\x18\x01 \x01(\tH\x00R\rjustification\x88\x01\x01\x12\x14\n" +
 	"\x05steps\x18\x02 \x03(\tR\x05steps\x12\x1b\n" +
