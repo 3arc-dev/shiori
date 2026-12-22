@@ -2700,21 +2700,27 @@ final class AppStore {
                 unresolvedConflict = extractPendingPermissionRequests(from: detail).contains { $0.id == request.id }
             }
             await self.refreshList(waitForFollowUp: unresolvedConflict)
-            guard unresolvedConflict, self.alertMessage == nil else { return }
-            let generation = self.selectionGeneration
-            if self.detailLoads[id] == generation {
-                await withCheckedContinuation { self.detailLoadWaiters[id, default: []].append($0) }
-                if self.selectionGeneration != generation { self.fetchMissingPermissionPopup(for: id) }
+            guard unresolvedConflict else { return }
+            // Polling can transfer the refresh between detail and popup loads in either direction.
+            while self.alertMessage == nil {
+                if let listed = self.threads.first(where: { $0.id == id }) {
+                    guard listed.status == .waitingPermission,
+                          listed.currentTurnId == nil || listed.currentTurnId == request.turnId else { return }
+                    if let cached = self.cachedPermissionRequestsByThreadId[id],
+                       cached.updatedAt == listed.updatedAt,
+                       !cached.requests.contains(where: { $0.id == request.id }) { return }
+                }
+                let generation = self.selectionGeneration
+                if self.detailLoads[id] == generation {
+                    await withCheckedContinuation { self.detailLoadWaiters[id, default: []].append($0) }
+                    if self.selectionGeneration != generation { self.fetchMissingPermissionPopup(for: id) }
+                } else if let fetch = self.permissionFetches[id] {
+                    await fetch.value
+                } else {
+                    break
+                }
             }
-            await self.permissionFetches[id]?.value
             guard self.alertMessage == nil else { return }
-            if let listed = self.threads.first(where: { $0.id == id }) {
-                guard listed.status == .waitingPermission,
-                      listed.currentTurnId == nil || listed.currentTurnId == request.turnId else { return }
-                if let cached = self.cachedPermissionRequestsByThreadId[id],
-                   cached.updatedAt == listed.updatedAt,
-                   !cached.requests.contains(where: { $0.id == request.id }) { return }
-            }
             self.alertMessage = UIString.permissionAnswerConflict.text(.stored())
         }
     }
