@@ -329,3 +329,9 @@ func TestGrokApprovalBoundaries(t *testing.T) {
 		t.Fatal(e)
 	}
 }
+
+func TestNormalizeRejectsInterleavedRedirect(t *testing.T) {
+	if rule, ok := NormalizeApprovalCommand("git 2>&1 status"); ok {
+		t.Fatalf("redirect became rule %q", rule)
+	}
+}

@@ -209,6 +209,14 @@ func TestApprovalArgumentRoles(t *testing.T) {
 		allow bool
 	}{
 		{"git push -u origin refs/heads/topic:refs/heads/topic", false},
+		{"git --no-pager worktree add dir", false}, {"git -Cdir status", false},
+		{"git --git-dir=.git status", false}, {"git --git-dir dir status", false},
+		{"git -c alias.x=push x", false}, {"git -calias.x=push x", false},
+		{"git branch -Df topic", false}, {"git branch -M topic", false}, {"git switch -Cmain", false},
+		{"cp -t/tmp/out a", false}, {"mv -ft/tmp/out a", false},
+		{"rg -n gh src/a.go", true}, {"head -20 docs/gh", true}, {"rtk rg -n gh src/a.go", true},
+		{"mise exec go -- git push", false}, {"find . -exec git push +", false},
+		{"env rtk proxy git push", false}, {"bundle exec gh pr merge", false},
 		{"git worktree remove /tmp/example", false}, {"git switch -C main", false},
 		{"rm -rf .render", false}, {"rm -rf /private/tmp/example/out", false},
 		{"tee ../out", false},

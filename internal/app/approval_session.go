@@ -104,87 +104,129 @@ func (shell approvalShell) checks(r GuardRequest, s state.JudgeSettings) judge.R
 		if sensitiveApproval.MatchString(strings.Join(args, " ")) {
 			return judge.Result{Summary: "The command may reference confidential data.", Reason: "Not sent to the review provider."}
 		}
-		// These arguments are data, not commands. Sensitive values and
-		// exclusions above still apply to every argument.
-		switch args[0] {
-		case "echo", "/bin/echo", "cat", "/bin/cat":
-			continue
-		}
-		for i := 0; i < len(args); i++ {
-			arg := args[i]
-			if i > 1 && args[0] == "git" {
-				if arg == "--" && (args[1] == "log" || args[1] == "diff" || args[1] == "status" || args[1] == "show") {
-					break // Remaining arguments are pathspecs.
+		// Follow command wrappers, but never interpret ordinary operands as executables.
+		for len(args) > 0 {
+			name := filepath.Base(args[0])
+			args = args[1:]
+			switch name {
+			case "mise", "bundle":
+				if len(args) == 0 || (args[0] != "exec" && !(name == "mise" && args[0] == "x")) {
+					break
 				}
-				if args[1] == "log" {
-					switch arg {
-					case "--grep", "--author", "--committer", "-G", "-S":
-						i++
-						continue
+				args = args[1:]
+				if name == "mise" {
+					if separator := slices.Index(args, "--"); separator >= 0 {
+						args = args[separator+1:]
+					} else {
+						return judge.Result{Reason: "Privilege changes and nested execution need manual review."}
 					}
 				}
-			}
-			name := arg
-			if i == 0 {
-				name = filepath.Base(arg)
-			}
-			switch filepath.Base(arg) {
+				fallthrough
+			case "rtk", "command", "env", "nohup", "time":
+				if name == "rtk" && len(args) > 0 && args[0] == "proxy" {
+					args = args[1:]
+				}
+				if len(args) > 0 && args[0] == "--" {
+					args = args[1:]
+				} else if len(args) > 0 && (strings.HasPrefix(args[0], "-") || name == "env" && strings.Contains(args[0], "=")) {
+					return judge.Result{Reason: "Privilege changes and nested execution need manual review."}
+				}
+				continue
 			case "rm", "rmdir", "mv", "cp", "touch", "mkdir", "tee":
-				for _, path := range args[i+1:] {
-					if filepath.Base(arg) == "rm" && strings.HasPrefix(path, "-") && strings.ContainsAny(path, "rR") {
+				for _, path := range args {
+					if name == "rm" && strings.HasPrefix(path, "-") && strings.ContainsAny(path, "rR") {
 						return judge.Result{Reason: "Recursive deletion requires manual approval."}
+					}
+					if (name == "cp" || name == "mv") && strings.HasPrefix(path, "-") && !strings.HasPrefix(path, "--") {
+						if _, target, ok := strings.Cut(path, "t"); ok && target != "" {
+							path = target
+						}
 					}
 					if !filepath.IsLocal(path) || filepath.Clean(path) == "." || strings.Contains(path, "../") || strings.HasPrefix(path, "~") || strings.HasPrefix(path, "--target-directory=") {
 						return judge.Result{Reason: "Changes outside the working directory require manual approval."}
 					}
 				}
 			case "gh":
-				action := ghPRAction(args[i+1:])
-				if !slices.Contains([]string{"view", "list", "diff", "checks", "status"}, action) {
+				if !slices.Contains([]string{"view", "list", "diff", "checks", "status"}, ghPRAction(args)) {
 					return judge.Result{Reason: "GitHub changes and API requests require manual approval."}
 				}
 			case "git":
-				if i+2 < len(args) && args[i+1] == "worktree" && args[i+2] != "list" {
-					return judge.Result{Reason: "Changing worktrees requires manual approval."}
+				if reason := manualGitReason(args); reason != "" {
+					return judge.Result{Reason: reason}
 				}
-				for _, opt := range args[i+1:] {
-					if opt == "--output" || strings.HasPrefix(opt, "--output=") || opt == "--work-tree" || strings.HasPrefix(opt, "--work-tree=") {
-						return judge.Result{Reason: "A custom Git output path or worktree requires manual approval."}
-					}
-				}
-				if i+1 < len(args) && slices.Contains([]string{"log", "diff", "show", "status"}, args[i+1]) {
-					break
-				}
-				for _, option := range args[i+1:] {
-					switch option {
-					case "merge", "tag", "send-email", "push", "reset", "rebase", "restore", "checkout", "clean",
-						"--amend", "--discard-changes", "--force", "-f", "-D", "--delete", "--force-create", "-C",
-						"filter-branch", "update-ref", "reflog", "stash", "pull", "cherry-pick", "revert":
-						return judge.Result{Reason: "This Git operation requires manual approval."}
-					}
-				}
-			}
-			if isApprovalShell(name) {
-				return judge.Result{Reason: "Privilege changes and nested execution need manual review."}
-			}
-			switch name {
 			case "git-merge", "git-tag", "git-reset", "git-rebase", "git-restore", "git-clean", "git-checkout":
 				return judge.Result{Reason: "This Git operation requires manual approval."}
 			case "push", "git-push", "publish", "upload", "scp", "rsync", "curl", "wget":
 				return judge.Result{Reason: "External transfer requires manual approval."}
 			case "cd", "pushd", "popd":
-				if i == 0 {
-					return judge.Result{Reason: "Changing the working directory requires manual approval."}
+				return judge.Result{Reason: "Changing the working directory requires manual approval."}
+			case "find":
+				for _, opt := range args {
+					if slices.Contains([]string{"-exec", "-execdir", "-ok", "-okdir"}, opt) {
+						return judge.Result{Reason: "Privilege changes and nested execution need manual review."}
+					}
 				}
-			case "sudo", "doas", "eval", "exec":
-				if arg == "exec" && i > 0 && (args[i-1] == "mise" || args[i-1] == "bundle") {
-					continue
-				}
+			case "sudo", "doas", "eval", "exec", "xargs", "timeout", "nice":
 				return judge.Result{Reason: "Privilege changes and nested execution need manual review."}
 			}
+			if isApprovalShell(name) {
+				return judge.Result{Reason: "Privilege changes and nested execution need manual review."}
+			}
+			break
 		}
 	}
 	return judge.Result{}
+}
+
+func manualGitReason(args []string) string {
+	const manual = "This Git operation requires manual approval."
+	for len(args) > 0 && strings.HasPrefix(args[0], "-") {
+		switch args[0] {
+		case "--no-pager", "-P", "--paginate", "-p", "--no-optional-locks", "--literal-pathspecs":
+			args = args[1:]
+		default:
+			// Unknown globals can change the repository or define an executable alias.
+			return manual
+		}
+	}
+	if len(args) == 0 {
+		return ""
+	}
+	command := args[0]
+	switch command {
+	case "worktree":
+		if len(args) > 1 && args[1] != "list" {
+			return "Changing worktrees requires manual approval."
+		}
+	case "merge", "tag", "send-email", "push", "reset", "rebase", "restore", "checkout", "clean",
+		"filter-branch", "update-ref", "reflog", "stash", "pull", "cherry-pick", "revert":
+		return manual
+	}
+	for _, opt := range args[1:] {
+		if opt == "--" {
+			break
+		}
+		key, _, _ := strings.Cut(opt, "=")
+		switch key {
+		case "--output", "--work-tree", "--git-dir":
+			return "A custom Git output path or worktree requires manual approval."
+		}
+		if slices.Contains([]string{"log", "diff", "show", "status"}, command) {
+			continue
+		}
+		switch key {
+		case "--amend", "--discard-changes", "--force", "--delete", "--force-create", "--force-move", "--force-copy":
+			return manual
+		}
+		if strings.HasPrefix(opt, "-") && !strings.HasPrefix(opt, "--") {
+			if opt == "-f" || opt == "-D" || opt == "-C" ||
+				command == "branch" && strings.ContainsAny(opt, "fDMC") ||
+				command == "switch" && strings.ContainsAny(opt, "fC") {
+				return manual
+			}
+		}
+	}
+	return ""
 }
 
 // gh accepts repository flags before or between its subcommands.

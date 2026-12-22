@@ -303,6 +303,9 @@ private actor PermissionTransport: TestRPCTransport {
     private var delayed: CheckedContinuation<Void, Never>?
     var isDelayed: Bool { delayed != nil }
     func resume() { delayed?.resume(); delayed = nil }
+    private var failDelayedRead = false
+    func rejectDelayedRead() { failDelayedRead = true }
+    func replace(_ value: ThreadItem) { thread = value }
     private var delayFirstGet: Bool
 
     init(_ thread: ThreadItem, delayFirstGet: Bool = false) {
@@ -326,6 +329,7 @@ private actor PermissionTransport: TestRPCTransport {
             if delayFirstGet {
                 delayFirstGet = false
                 await withCheckedContinuation { delayed = $0 }
+                if failDelayedRead { throw APIError.invalidResponse("Detail unavailable") }
             }
             return data
         case "threads.list":
@@ -442,6 +446,65 @@ final class SharedTransportTests: XCTestCase {
         let turn = TurnItem(id: "turn", prompt: "Review", sentAt: "now", events: events, status: "running")
         return ThreadItem(id: "t", title: "Review", provider: .codex, cwd: "/tmp", createdAt: "now",
                           updatedAt: "initial", status: .waitingPermission, turns: [turn])
+    }
+
+    @MainActor
+    func testListOvertakingDetailKeepsWaitingRevisionInlineOrFallsBackAfterCancellation() async throws {
+        for cancel in [false, true] {
+            let waiting = permissionThread()
+            var previous = waiting
+            previous.status = .running
+            previous.updatedAt = "previous"
+            previous.turns = []
+            let transport = PermissionTransport(previous, delayFirstGet: true)
+            let store = AppStore(defaults: UserDefaults(suiteName: UUID().uuidString)!, api: APIClient(transport: transport))
+            defer { store.shutdown() }
+            store.threads = [previous]
+            store.selectedThreadId = previous.id
+            store.selectedThread = previous
+            let poll = Task { await store.refreshSelectedDetail(id: previous.id) }
+            for _ in 0..<100 {
+                if await transport.isDelayed { break }
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            await transport.replace(waiting)
+            await store.refreshList(preloaded: [waiting])
+            XCTAssertNil(store.permissionFetches[waiting.id])
+            if cancel {
+                store.selectedThreadId = nil
+                poll.cancel()
+            }
+            await transport.resume()
+            await poll.value
+            await store.permissionFetches[waiting.id]?.value
+            XCTAssertEqual(store.threads.first?.status, .waitingPermission)
+            XCTAssertEqual(store.visiblePermissionPopups.count, cancel ? 2 : 0)
+            if !cancel { XCTAssertEqual(store.inlinePermissionRequests.count, 2) }
+        }
+    }
+
+    @MainActor
+    func testSelectionDefersPopupUntilDetailFinishes() async throws {
+        for fail in [false, true] {
+            let waiting = permissionThread()
+            let transport = PermissionTransport(waiting, delayFirstGet: true)
+            let store = AppStore(defaults: UserDefaults(suiteName: UUID().uuidString)!, api: APIClient(transport: transport))
+            defer { store.shutdown() }
+            store.selectThread(waiting.id)
+            for _ in 0..<100 {
+                if await transport.isDelayed { break }
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            await store.refreshList(preloaded: [waiting])
+            XCTAssertNil(store.permissionFetches[waiting.id])
+            XCTAssertTrue(store.visiblePermissionPopups.isEmpty)
+            if fail { await transport.rejectDelayedRead() }
+            await transport.resume()
+            for _ in 0..<100 where store.isSelectingThread { try await Task.sleep(for: .milliseconds(10)) }
+            await store.permissionFetches[waiting.id]?.value
+            XCTAssertEqual(store.inlinePermissionRequests.count, fail ? 0 : 2)
+            XCTAssertEqual(store.visiblePermissionPopups.count, fail ? 2 : 0)
+        }
     }
 
     @MainActor

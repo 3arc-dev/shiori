@@ -110,7 +110,7 @@ func toolInputSecret(event domain.Event) bool {
 // rule. Never turn a script into a rule for just one of its components.
 func NormalizeApprovalCommand(command string) (string, bool) {
 	s := parseApprovalShell(command)
-	if !s.valid || len(s.calls) != 1 || s.calls[0].raw != strings.TrimSpace(command) || s.secret() {
+	if !s.valid || s.stderrMerged || len(s.calls) != 1 || s.calls[0].raw != strings.TrimSpace(command) || s.secret() {
 		return "", false
 	}
 	return s.calls[0].normalized, true
