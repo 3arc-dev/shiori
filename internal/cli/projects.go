@@ -25,7 +25,7 @@ func (c *commandLine) projects(args []string) error {
 		return err
 	}
 	if opts.help {
-		_, err := fmt.Fprint(c.out, help)
+		_, err := fmt.Fprint(c.out, commandHelp("projects"))
 		return err
 	}
 	target := ""

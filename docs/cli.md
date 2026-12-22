@@ -25,7 +25,7 @@ printf '%s\n' 'Summarize the build instructions.' | shiori run --project demo --
 | `projects add`, `projects update NAME_OR_ID`, `projects remove NAME_OR_ID` | Manage projects. `add` and `update` accept `--name`, `--cwd`, `--repo-key`, and repeatable `--additional-dir` (alias `--add-dir`). `update` also accepts `--clear-add-dirs`. All three accept `--json`. |
 | `draft [options] "prompt"` | Save an unsent draft without calling a provider. |
 | `run [options] "prompt"` | Start or resume a turn. |
-| `wait ID [--timeout SECONDS] [--json]` | Wait for an active turn and return the result. |
+| `wait ID [--timeout SECONDS] [--return-on-permission] [--json]` | Wait for an active turn and return the result. |
 | [`watch`](#watch-local-session-events) | Wait for local approvals or turn outcomes and print one JSON object. |
 | `list [--project NAME_OR_ID] [--cwd DIR] [--archived] [--waiting] [--since TIME] [--limit N] [--json]` | List sessions. Use `--waiting` for local sessions awaiting approval. Archived sessions require `--archived`. |
 | `show ID [--since TIME] [--last\|--all\|--json [--with-tool-logs]]` | Show the last reply, all replies, or the session JSON. Use `show ID --waiting --json` for pending approvals only. Passing a turn ID identifies its owning session. |
@@ -53,7 +53,13 @@ printf '%s\n' 'Summarize the build instructions.' | shiori run --project demo --
 | `remote show --target NAME SESSION_ID`, `remote answer --target NAME SESSION_ID REQUEST_ID OPTION_ID` | Inspect a target session or answer an approval. |
 | `migrate --from OLD_ROOT --to NEW_ROOT [--json]` | Migrate legacy TypeScript state from a backup. |
 
-The `watch --session` option requires a full UUID. For other session arguments, use the full ID or a unique UUID prefix of at least two characters, optionally prefixed with `#:`. Quote copied references in the shell, for example `shiori show '#:7a'`. `list --json` includes `shortId`, project information, timestamps, last turn status, and subsession links.
+For session arguments including `watch --session`, use the full ID or a unique UUID prefix of at least two characters, optionally prefixed with `#:` or `#`. Quote copied references in the shell, for example `shiori show '#:7a'`. `list --json` includes `shortId`, project information, timestamps, last turn status, and subsession links.
+
+## Wait for one session
+
+`shiori wait ID` waits through pending approvals by default. Use `--timeout SECONDS` to bound the wait or `shiori wait '#7a' --return-on-permission --json` to return as soon as the CLI observes a pending approval. Exit 2 and JSON `"status":"waiting_permission"` mean the turn is still active. Inspect it with `shiori show '#7a' --waiting --json`, answer the request, then wait again. Completion exits 0. Failure, cancellation and timeout exit 1.
+
+Use `watch` to follow new events across sessions and `list --waiting --json` to find sessions already blocked. Run `shiori COMMAND --help` for command options, examples and exit codes.
 
 ## Watch local session events
 
@@ -67,9 +73,11 @@ shiori watch --since "$cursor" --timeout 50s --types permission,turn_failed
 
 Omit `--since` to start at the current end of history. Pass the returned opaque `cursor` to the next call, even when `events` is empty. The cursor advances past filtered events. The timeout defaults to 50 seconds and accepts durations from `0` (snapshot) through `90s`. A timeout returns an empty array and exits successfully.
 
-Combine `--project NAME_OR_ID` and `--session FULL_UUID` to narrow the results. The comma-separated `--types` option matches any listed type and defaults to all three. A new pending approval emits `permission`. Turn outcomes emit `turn_completed` or `turn_failed`. Cancellations emit nothing.
+Combine `--project NAME_OR_ID` and `--session ID` to narrow the results. The comma-separated `--types` option matches any listed type and defaults to all three. A new pending approval emits `permission`. Turn outcomes emit `turn_completed` or `turn_failed`. Cancellations emit nothing.
 
-Events arrive in ascending `seq` order with `type`, `sessionId`, `project` (current name or null), and `timestamp`. Permission events also include `requestId` and `masked`. Use `shiori show ID --waiting --json` for an array of pending requests in the current local turn. Match `requestId` before choosing an option. An empty array means nothing is pending. The output can contain commands and option details. Omit `--since` and `--with-tool-logs` in this mode. Watch omits prompts, commands, paths, results, and raw events.
+Events arrive in ascending `seq` order with `type`, `sessionId`, `project` (current name or null), and `timestamp`. Permission events also include `requestId` and `masked`. Use `shiori show ID --waiting --json` for an array of pending requests in the current local turn. Match `requestId` before choosing an option. An empty array means nothing is pending. The output can contain commands and option details. Omit `--since` and `--with-tool-logs` in this mode. By default, watch omits prompts, commands, paths, results, and raw events.
+
+Use `shiori watch --since "$cursor" --session '#7a' --include-result` to add `shortId`, `finalText`, `truncated`, and `prUrls` to `turn_completed` and `turn_failed` events for available turns. As with webhooks, the reply is limited to 4096 UTF-8 bytes and unique GitHub pull request URLs come from the full reply. Treat reply text as sensitive. Permission events stay unchanged. Deleted sessions have no reply details.
 
 The host retains the latest 1,024 events across all filters. An expired cursor prints `{"error":"cursor_expired"}` on stdout and exits nonzero. First save a fresh cursor with `shiori watch --timeout 0`, then reconcile approvals with `shiori list --waiting --json` (use `shiori list --json` for turn outcomes). Resume from the saved cursor and tolerate overlap with the list.
 

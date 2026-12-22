@@ -17,11 +17,12 @@ import (
 var ErrCursorExpired = errors.New("Watch cursor expired")
 
 type WatchQuery struct {
-	Since   string        `json:"since"`
-	Timeout time.Duration `json:"timeout"`
-	Types   []string      `json:"types"`
-	Project string        `json:"project"`
-	Session string        `json:"session"`
+	Since         string        `json:"since"`
+	Timeout       time.Duration `json:"timeout"`
+	Types         []string      `json:"types"`
+	Project       string        `json:"project"`
+	IncludeResult bool          `json:"includeResult,omitempty"`
+	Session       string        `json:"session"`
 }
 
 type WatchResult struct {
@@ -29,7 +30,16 @@ type WatchResult struct {
 	Events []WatchEvent `json:"events"`
 }
 
+type WatchReply struct {
+	ShortID   string   `json:"shortId"`
+	FinalText string   `json:"finalText"`
+	Truncated bool     `json:"truncated"`
+	PRURLs    []string `json:"prUrls"`
+}
+
 type WatchEvent struct {
+	*WatchReply
+	turnID    string
 	Seq       int64   `json:"seq"`
 	Type      string  `json:"type"`
 	SessionID string  `json:"sessionId"`
@@ -73,9 +83,6 @@ func watchCursor(seq int64) string {
 func (q WatchQuery) validate() (int64, error) {
 	if q.Timeout < 0 || q.Timeout > 90*time.Second {
 		return 0, domain.Invalid("Watch timeout must be between 0 and 90s")
-	}
-	if q.Session != "" && !domain.ValidMachineID(q.Session) {
-		return 0, domain.Invalid("Expected a full session UUID")
 	}
 	for _, kind := range q.Types {
 		switch kind {
@@ -243,7 +250,7 @@ func (w *Watcher) project(b batch) {
 	id := b.ThreadID
 	emit := func(kind, request string, masked *bool) {
 		w.high++
-		w.ring[(w.high-1)%int64(len(w.ring))] = WatchEvent{Seq: w.high, Type: kind, SessionID: id, Timestamp: b.At, RequestID: request, Masked: masked}
+		w.ring[(w.high-1)%int64(len(w.ring))] = WatchEvent{turnID: w.active[id].id, Seq: w.high, Type: kind, SessionID: id, Timestamp: b.At, RequestID: request, Masked: masked}
 	}
 	for _, c := range b.Changes {
 		switch c.Kind {
@@ -266,13 +273,14 @@ func (w *Watcher) project(b batch) {
 				emit("permission", request, &masked)
 			}
 		case "finish":
-			delete(w.active, id)
+
 			switch c.Finish.Status {
 			case "completed":
 				emit("turn_completed", "", nil)
 			case "error", "needs_permission":
 				emit("turn_failed", "", nil)
 			}
+			delete(w.active, id)
 		}
 	}
 }
@@ -290,6 +298,19 @@ func (w *Watcher) Watch(ctx context.Context, q WatchQuery) (WatchResult, error) 
 	since, err := q.validate()
 	if err != nil {
 		return WatchResult{}, err
+	}
+	if q.Session != "" && !domain.ValidMachineID(q.Session) {
+		err := w.store.Read(func(tx *Tx) error {
+			id, err := tx.ResolveThreadID(q.Session)
+			if errors.Is(err, domain.ErrNotFound) {
+				return domain.Invalid("Unknown session ID")
+			}
+			q.Session = id
+			return err
+		})
+		if err != nil {
+			return WatchResult{}, err
+		}
 	}
 	deadline := time.NewTimer(q.Timeout)
 	defer deadline.Stop()
@@ -337,6 +358,9 @@ func (w *Watcher) Watch(ctx context.Context, q WatchQuery) (WatchResult, error) 
 		if validateProject || len(result.Events) > 0 {
 			w.mu.Unlock()
 			err := w.store.watchProjects(ctx, &result, q.Project)
+			if err == nil && q.IncludeResult && len(result.Events) > 0 {
+				err = w.store.watchReplies(ctx, result.Events)
+			}
 			w.mu.Lock()
 			if err != nil {
 				return WatchResult{}, err
@@ -412,4 +436,32 @@ func (s *Store) watchProjects(ctx context.Context, result *WatchResult, query st
 	}
 	result.Events = matches
 	return nil
+}
+
+func (s *Store) watchReplies(ctx context.Context, events []WatchEvent) error {
+	return s.Read(func(tx *Tx) error {
+		shorts, err := tx.ShortIDs()
+		if err != nil {
+			return err
+		}
+		for i := range events {
+			e := &events[i]
+			if e.Type == "permission" {
+				continue
+			}
+			h := tx.history[e.SessionID]
+			if h.deleted {
+				continue
+			}
+			for _, turn := range h.thread.Turns {
+				if turn.ID == e.turnID {
+					reply := &WatchReply{ShortID: shorts[e.SessionID]}
+					reply.FinalText, reply.Truncated, reply.PRURLs = domain.ReplySummary(domain.TurnText(turn))
+					e.WatchReply = reply
+					break
+				}
+			}
+		}
+		return ctx.Err()
+	})
 }

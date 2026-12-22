@@ -157,6 +157,7 @@ message WatchEventsRequest {
   repeated string types = 3;
   optional string project = 4;
   optional string session = 5;
+  optional bool include_result = 6;
 }
 
 message WatchEventsResponse {
@@ -172,4 +173,12 @@ message WatchEvent {
   optional string timestamp = 5;
   optional string request_id = 6;
   optional bool masked = 7;
+  optional string short_id = 8;
+  optional string final_text = 9;
+  optional bool truncated = 10;
+  WatchPullRequestUrls pr_urls = 11;
+}
+
+message WatchPullRequestUrls {
+  repeated string items = 1;
 }

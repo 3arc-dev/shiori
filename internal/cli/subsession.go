@@ -15,7 +15,7 @@ import (
 
 func (c *commandLine) subsession(args []string) error {
 	if len(args) == 0 {
-		_, err := io.WriteString(c.out, help)
+		_, err := io.WriteString(c.out, commandHelp("subsession"))
 		return err
 	}
 	switch args[0] {
@@ -34,7 +34,7 @@ func (c *commandLine) spawnSubsession(args []string) error {
 		return err
 	}
 	if opts.help {
-		_, err := io.WriteString(c.out, help)
+		_, err := io.WriteString(c.out, commandHelp("subsession"))
 		return err
 	}
 	parent := opts.get("parent")
@@ -92,7 +92,7 @@ func (c *commandLine) waitSubsessions(args []string) error {
 		return err
 	}
 	if opts.help {
-		_, err := io.WriteString(c.out, help)
+		_, err := io.WriteString(c.out, commandHelp("subsession"))
 		return err
 	}
 	if len(opts.args) < 1 || len(opts.args) > app.MaxSubsessionWaitIDs {

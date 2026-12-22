@@ -44,8 +44,8 @@ shiori subsession spawn --parent <ID> [--provider codex|pi|agy|claude|grok|curso
                         [--model MODEL] [--effort off|minimal|low|medium|high|xhigh|max|ultra|persistent]
                         [--title TITLE] [--request-id ID] [--json] "prompt"
 shiori subsession wait <ID>... [--timeout SECONDS] [--json]
-shiori watch [--since CURSOR] [--timeout 50s] [--types TYPES] [--project NAME_OR_ID] [--session ID]
-shiori wait <ID> [--timeout SECONDS] [--json]
+shiori watch [--since CURSOR] [--timeout 50s] [--types TYPES] [--project NAME_OR_ID] [--session ID] [--include-result]
+shiori wait <ID> [--timeout SECONDS] [--return-on-permission] [--json]
 shiori list [--project NAME|ID] [--cwd DIR] [--archived] [--waiting] [--since TIME] [--limit N] [--json]
 shiori show <ID> --waiting --json
 shiori show <ID> [--since TIME] [--last | --all | --json [--with-tool-logs]]
@@ -80,6 +80,72 @@ Repeat --additional-dir or its alias --add-dir to include more directories.
 --permission-mode selects a provider-specific mode, e.g. inherit, cursor_ask,
 cursor_plan, cursor_sandbox, or cursor_force. Omit it to keep the default or session setting.
 `
+
+// Keep the command synopses in sync with the top-level help.
+func commandHelp(command string) string {
+	var b strings.Builder
+	b.WriteString("Usage: ")
+	selected := false
+	for line := range strings.SplitSeq(help, "\n") {
+		if !strings.HasPrefix(line, " ") {
+			selected = strings.HasPrefix(line, "shiori "+command+" ")
+		}
+		if selected {
+			b.WriteString(line + "\n")
+		}
+	}
+	b.WriteString("\n")
+	b.WriteString(map[string]string{
+		"watch": `Long-poll local events as JSON. Without --since, start at the current cursor.
+Pass the returned cursor to --since, even after an empty response.
+--timeout accepts 0 (snapshot) through 90s, default 50s.
+--types accepts comma-separated permission,turn_completed,turn_failed.
+Combine --project with --session (UUID, unique prefix or quoted '#ab').
+--include-result adds shortId, finalText (4096 bytes), truncated and prUrls
+only to turn outcomes. Default events omit reply text and tool logs.
+Example: shiori watch --session '#ab' --since "$cursor" --include-result
+Exit 0 includes timeouts. On cursor_expired (exit 1), snapshot and reconcile with list --waiting.`,
+		"wait": `Wait for one session to finish, including time spent waiting for approval.
+--timeout limits the wait in seconds. --json prints session state.
+--return-on-permission exits 2 with status waiting_permission while the turn stays active.
+Use watch for new events and list --waiting for currently blocked sessions.
+Example: shiori wait '#ab' --return-on-permission --json
+Exit 0 on completion, 1 on failure or timeout, 2 on an early approval return.`,
+		"run": `Start a turn or continue a session with --session. Read the prompt from stdin with -.
+--project selects a workspace. Repeat --additional-dir to grant extra directories.
+Omit --permission-mode to preserve the provider or session default.
+--background returns after launch. Use --json for structured output.
+--notify requests a notification, --notify-webhook sets a URL and --on-done runs a command.
+Example: shiori run --provider codex --background --json "Review the diff"`,
+		"draft": `Save a prompt without starting a turn. Use --session to edit a draft.
+Read stdin with - and repeat --additional-dir for extra directories.
+Example: shiori draft --provider codex "Review the diff"`,
+		"show": `Read a session by ID or unique prefix. Use --last for the latest reply or --all for history.
+--json excludes tool logs, raw events and thoughts unless --with-tool-logs is set.
+--waiting --json lists pending requests and excludes --since and --with-tool-logs.
+Example: shiori show '#ab' --waiting --json`,
+		"list": `List active sessions. Select archived sessions with --archived or pending approvals with --waiting.
+Filter by project, directory or time and cap the row count with --limit.
+Example: shiori list --waiting --json`,
+		"answer": `Answer one pending approval. Get the current request and option IDs with show ID --waiting --json.
+Recheck the request before retrying a lost response.
+Example: shiori answer '#ab' req-1 allow_once`,
+		"subsession": `Spawn a child under --parent. Reuse --request-id for retries.
+Wait for first-turn results for one or more children. Use --timeout 0 to check immediately.
+Example: shiori subsession spawn --parent '#ab' --json "Run tests"
+Example: shiori subsession wait '#cd' --timeout 20 --json`,
+		"projects": `List or manage projects. Repeat --additional-dir to add directories.
+Example: shiori projects add --name demo --cwd .`,
+		"rename": `Set a session title.
+Example: shiori rename '#ab' "Review"`,
+		"handoff": `Continue work with another provider. Use --turns to control context.
+Example: shiori handoff '#ab' --provider codex --model MODEL "Continue"`,
+	}[command])
+	if command != "wait" && command != "watch" {
+		b.WriteString("\nExit 0 on success, 1 on error.")
+	}
+	return b.String() + "\n"
+}
 
 type commandLine struct {
 	ctx        context.Context
@@ -133,7 +199,7 @@ func Run(ctx context.Context, args []string, in io.Reader, out, stderr io.Writer
 		return fmt.Errorf("unknown subcommand: %s", args[0])
 	}
 	if len(args) > 1 && (args[1] == "--help" || args[1] == "-h") {
-		_, err := io.WriteString(out, help)
+		_, err := io.WriteString(out, commandHelp(args[0]))
 		return err
 	}
 	switch args[0] {
@@ -162,7 +228,7 @@ func (c *commandLine) rename(args []string) error {
 		return err
 	}
 	if opts.help {
-		_, err := io.WriteString(c.out, "Usage: shiori rename <ID> [--json] \"new title\"\n")
+		_, err := io.WriteString(c.out, commandHelp("rename"))
 		return err
 	}
 	if len(opts.args) != 2 {
@@ -205,7 +271,7 @@ func (c *commandLine) handoff(args []string) error {
 		return err
 	}
 	if opts.help {
-		_, err := io.WriteString(c.out, "Usage: shiori handoff <parent-id> --provider codex|pi|agy|claude|grok|cursor --model <M> [--effort off|minimal|low|medium|high|xhigh|max|ultra|persistent] [--fast|--no-fast] [--no-memo] [--turns N] [--new] [--cancel] [--json] \"next instruction\"\n")
+		_, err := io.WriteString(c.out, commandHelp("handoff"))
 		return err
 	}
 	if len(opts.args) > 2 {
@@ -435,7 +501,11 @@ func (c *commandLine) draft(args []string, run bool) error {
 		return err
 	}
 	if opts.help {
-		_, err := io.WriteString(c.out, help)
+		command := "draft"
+		if run {
+			command = "run"
+		}
+		_, err := io.WriteString(c.out, commandHelp(command))
 		return err
 	}
 	if len(opts.args) > 1 {
@@ -742,12 +812,12 @@ func (c *commandLine) writeBody(body string) error {
 }
 
 func (c *commandLine) watch(args []string) error {
-	opts, err := parse(args, "since timeout types project session", "")
+	opts, err := parse(args, "since timeout types project session", "include-result")
 	if err != nil {
 		return err
 	}
 	if opts.help {
-		_, err = io.WriteString(c.out, help)
+		_, err = io.WriteString(c.out, commandHelp("watch"))
 		return err
 	}
 	if len(opts.args) != 0 {
@@ -758,7 +828,7 @@ func (c *commandLine) watch(args []string) error {
 			return fmt.Errorf("specify a value for --%s", key)
 		}
 	}
-	q := state.WatchQuery{Since: opts.get("since"), Timeout: 50 * time.Second, Project: opts.get("project"), Session: opts.get("session")}
+	q := state.WatchQuery{IncludeResult: opts.flag("include-result"), Since: opts.get("since"), Timeout: 50 * time.Second, Project: opts.get("project"), Session: opts.get("session")}
 	if opts.has("timeout") {
 		q.Timeout, err = time.ParseDuration(opts.get("timeout"))
 		if err != nil {

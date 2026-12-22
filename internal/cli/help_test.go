@@ -47,10 +47,6 @@ func TestHelpListsAcceptedOptions(t *testing.T) {
 		{"--help"},
 		{"-h"},
 		{"help"},
-		{"run", "--help"},
-		{"draft", "--help"},
-		{"projects", "add", "--help"},
-		{"projects", "update", "--help"},
 	} {
 		out := runHelp(t, args)
 		for _, needle := range required {
@@ -60,6 +56,14 @@ func TestHelpListsAcceptedOptions(t *testing.T) {
 		}
 	}
 
+	for command, option := range map[string]string{"run": "--background", "draft": "--provider", "projects": "--clear-add-dirs", "watch": "--include-result", "wait": "--return-on-permission", "show": "--with-tool-logs", "list": "--waiting", "answer": "<option-id>", "subsession": "--parent"} {
+		out := runHelp(t, []string{command, "--help"})
+		for _, want := range []string{"Usage: shiori " + command + " ", option, "Example:", "Exit 0"} {
+			if !strings.Contains(out, want) || strings.Contains(out, "shiori daemon") {
+				t.Errorf("%s help missing %s or too broad: %s", command, want, out)
+			}
+		}
+	}
 	checks := []struct {
 		args []string
 		want []string
@@ -114,4 +118,22 @@ func runHelp(t *testing.T, args []string) string {
 		t.Fatalf("%v wrote stderr: %s", args, errOut.String())
 	}
 	return out.String()
+}
+
+func TestCommandHelp(t *testing.T) {
+	for _, path := range []string{"run", "draft", "show", "list", "answer", "watch", "wait", "rename", "handoff", "projects", "subsession", "rename x", "handoff x", "projects add", "projects update", "projects remove", "subsession spawn", "subsession wait"} {
+		args := strings.Fields(path)
+		var out bytes.Buffer
+		if err := Run(t.Context(), append(args, "--help"), nil, &out, &out); err != nil {
+			t.Fatalf("%s: %v", path, err)
+		}
+		for _, want := range []string{"Usage: shiori " + args[0] + " ", "Example: shiori " + args[0] + " ", "Exit 0"} {
+			if !strings.Contains(out.String(), want) {
+				t.Errorf("%s missing %q: %s", path, want, out.String())
+			}
+		}
+		if path == "run" && !strings.Contains(out.String(), "Example: shiori run --provider codex ") {
+			t.Error(out.String())
+		}
+	}
 }

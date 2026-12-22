@@ -46,6 +46,9 @@ func TestResolveThreadIDAndShortIDs(t *testing.T) {
 	seed(idA, "Thread A", false)
 	seed(idB, "Archived B", true)
 	seed(idC, "Thread C", false)
+	if _, err := NewWatcher(store).Watch(t.Context(), WatchQuery{Session: "a3"}); !errors.Is(err, domain.ErrInvalid) || !strings.Contains(err.Error(), "a3f") || !strings.Contains(err.Error(), "a31") {
+		t.Fatalf("ambiguous watch prefix: %v", err)
+	}
 
 	if err := store.Read(func(tx *Tx) error {
 		threads, err := tx.List(nil)

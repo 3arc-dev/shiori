@@ -1326,6 +1326,7 @@ type WatchEventsRequest struct {
 	Types         []string `protobuf:"bytes,3,rep,name=types,proto3" json:"types,omitempty"`
 	Project       *string  `protobuf:"bytes,4,opt,name=project,proto3,oneof" json:"project,omitempty"`
 	Session       *string  `protobuf:"bytes,5,opt,name=session,proto3,oneof" json:"session,omitempty"`
+	IncludeResult *bool    `protobuf:"varint,6,opt,name=include_result,json=includeResult,proto3,oneof" json:"include_result,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1395,6 +1396,13 @@ func (x *WatchEventsRequest) GetSession() string {
 	return ""
 }
 
+func (x *WatchEventsRequest) GetIncludeResult() bool {
+	if x != nil && x.IncludeResult != nil {
+		return *x.IncludeResult
+	}
+	return false
+}
+
 type WatchEventsResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Cursor        *string                `protobuf:"bytes,1,opt,name=cursor,proto3,oneof" json:"cursor,omitempty"`
@@ -1456,6 +1464,10 @@ type WatchEvent struct {
 	Timestamp     *string                `protobuf:"bytes,5,opt,name=timestamp,proto3,oneof" json:"timestamp,omitempty"`
 	RequestId     *string                `protobuf:"bytes,6,opt,name=request_id,json=requestId,proto3,oneof" json:"request_id,omitempty"`
 	Masked        *bool                  `protobuf:"varint,7,opt,name=masked,proto3,oneof" json:"masked,omitempty"`
+	ShortId       *string                `protobuf:"bytes,8,opt,name=short_id,json=shortId,proto3,oneof" json:"short_id,omitempty"`
+	FinalText     *string                `protobuf:"bytes,9,opt,name=final_text,json=finalText,proto3,oneof" json:"final_text,omitempty"`
+	Truncated     *bool                  `protobuf:"varint,10,opt,name=truncated,proto3,oneof" json:"truncated,omitempty"`
+	PrUrls        *WatchPullRequestUrls  `protobuf:"bytes,11,opt,name=pr_urls,json=prUrls,proto3" json:"pr_urls,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1537,6 +1549,78 @@ func (x *WatchEvent) GetMasked() bool {
 		return *x.Masked
 	}
 	return false
+}
+
+func (x *WatchEvent) GetShortId() string {
+	if x != nil && x.ShortId != nil {
+		return *x.ShortId
+	}
+	return ""
+}
+
+func (x *WatchEvent) GetFinalText() string {
+	if x != nil && x.FinalText != nil {
+		return *x.FinalText
+	}
+	return ""
+}
+
+func (x *WatchEvent) GetTruncated() bool {
+	if x != nil && x.Truncated != nil {
+		return *x.Truncated
+	}
+	return false
+}
+
+func (x *WatchEvent) GetPrUrls() *WatchPullRequestUrls {
+	if x != nil {
+		return x.PrUrls
+	}
+	return nil
+}
+
+type WatchPullRequestUrls struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Items         []string               `protobuf:"bytes,1,rep,name=items,proto3" json:"items,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *WatchPullRequestUrls) Reset() {
+	*x = WatchPullRequestUrls{}
+	mi := &file_shiori_observation_v1_observation_proto_msgTypes[26]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *WatchPullRequestUrls) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*WatchPullRequestUrls) ProtoMessage() {}
+
+func (x *WatchPullRequestUrls) ProtoReflect() protoreflect.Message {
+	mi := &file_shiori_observation_v1_observation_proto_msgTypes[26]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use WatchPullRequestUrls.ProtoReflect.Descriptor instead.
+func (*WatchPullRequestUrls) Descriptor() ([]byte, []int) {
+	return file_shiori_observation_v1_observation_proto_rawDescGZIP(), []int{26}
+}
+
+func (x *WatchPullRequestUrls) GetItems() []string {
+	if x != nil {
+		return x.Items
+	}
+	return nil
 }
 
 var File_shiori_observation_v1_observation_proto protoreflect.FileDescriptor
@@ -1688,24 +1772,26 @@ const file_shiori_observation_v1_observation_proto_rawDesc = "" +
 	"\n" +
 	"\b_enabledB\f\n" +
 	"\n" +
-	"_available\"\xd0\x01\n" +
+	"_available\"\x8f\x02\n" +
 	"\x12WatchEventsRequest\x12\x19\n" +
 	"\x05since\x18\x01 \x01(\tH\x00R\x05since\x88\x01\x01\x12\x1d\n" +
 	"\atimeout\x18\x02 \x01(\x03H\x01R\atimeout\x88\x01\x01\x12\x14\n" +
 	"\x05types\x18\x03 \x03(\tR\x05types\x12\x1d\n" +
 	"\aproject\x18\x04 \x01(\tH\x02R\aproject\x88\x01\x01\x12\x1d\n" +
-	"\asession\x18\x05 \x01(\tH\x03R\asession\x88\x01\x01B\b\n" +
+	"\asession\x18\x05 \x01(\tH\x03R\asession\x88\x01\x01\x12*\n" +
+	"\x0einclude_result\x18\x06 \x01(\bH\x04R\rincludeResult\x88\x01\x01B\b\n" +
 	"\x06_sinceB\n" +
 	"\n" +
 	"\b_timeoutB\n" +
 	"\n" +
 	"\b_projectB\n" +
 	"\n" +
-	"\b_session\"x\n" +
+	"\b_sessionB\x11\n" +
+	"\x0f_include_result\"x\n" +
 	"\x13WatchEventsResponse\x12\x1b\n" +
 	"\x06cursor\x18\x01 \x01(\tH\x00R\x06cursor\x88\x01\x01\x129\n" +
 	"\x06events\x18\x02 \x03(\v2!.shiori.observation.v1.WatchEventR\x06eventsB\t\n" +
-	"\a_cursor\"\xb7\x02\n" +
+	"\a_cursor\"\x8e\x04\n" +
 	"\n" +
 	"WatchEvent\x12\x15\n" +
 	"\x03seq\x18\x01 \x01(\x03H\x00R\x03seq\x88\x01\x01\x12\x17\n" +
@@ -1716,7 +1802,13 @@ const file_shiori_observation_v1_observation_proto_rawDesc = "" +
 	"\ttimestamp\x18\x05 \x01(\tH\x04R\ttimestamp\x88\x01\x01\x12\"\n" +
 	"\n" +
 	"request_id\x18\x06 \x01(\tH\x05R\trequestId\x88\x01\x01\x12\x1b\n" +
-	"\x06masked\x18\a \x01(\bH\x06R\x06masked\x88\x01\x01B\x06\n" +
+	"\x06masked\x18\a \x01(\bH\x06R\x06masked\x88\x01\x01\x12\x1e\n" +
+	"\bshort_id\x18\b \x01(\tH\aR\ashortId\x88\x01\x01\x12\"\n" +
+	"\n" +
+	"final_text\x18\t \x01(\tH\bR\tfinalText\x88\x01\x01\x12!\n" +
+	"\ttruncated\x18\n" +
+	" \x01(\bH\tR\ttruncated\x88\x01\x01\x12D\n" +
+	"\apr_urls\x18\v \x01(\v2+.shiori.observation.v1.WatchPullRequestUrlsR\x06prUrlsB\x06\n" +
 	"\x04_seqB\a\n" +
 	"\x05_typeB\r\n" +
 	"\v_session_idB\n" +
@@ -1725,7 +1817,13 @@ const file_shiori_observation_v1_observation_proto_rawDesc = "" +
 	"\n" +
 	"_timestampB\r\n" +
 	"\v_request_idB\t\n" +
-	"\a_masked2\xbb\b\n" +
+	"\a_maskedB\v\n" +
+	"\t_short_idB\r\n" +
+	"\v_final_textB\f\n" +
+	"\n" +
+	"_truncated\",\n" +
+	"\x14WatchPullRequestUrls\x12\x14\n" +
+	"\x05items\x18\x01 \x03(\tR\x05items2\xbb\b\n" +
 	"\x12ObservationService\x12d\n" +
 	"\vWatchEvents\x12).shiori.observation.v1.WatchEventsRequest\x1a*.shiori.observation.v1.WatchEventsResponse\x12^\n" +
 	"\tGetStatus\x12'.shiori.observation.v1.GetStatusRequest\x1a(.shiori.observation.v1.GetStatusResponse\x12\x85\x01\n" +
@@ -1752,7 +1850,7 @@ func file_shiori_observation_v1_observation_proto_rawDescGZIP() []byte {
 	return file_shiori_observation_v1_observation_proto_rawDescData
 }
 
-var file_shiori_observation_v1_observation_proto_msgTypes = make([]protoimpl.MessageInfo, 27)
+var file_shiori_observation_v1_observation_proto_msgTypes = make([]protoimpl.MessageInfo, 28)
 var file_shiori_observation_v1_observation_proto_goTypes = []any{
 	(*GetStatusRequest)(nil),               // 0: shiori.observation.v1.GetStatusRequest
 	(*GetStatusResponse)(nil),              // 1: shiori.observation.v1.GetStatusResponse
@@ -1780,7 +1878,8 @@ var file_shiori_observation_v1_observation_proto_goTypes = []any{
 	(*WatchEventsRequest)(nil),             // 23: shiori.observation.v1.WatchEventsRequest
 	(*WatchEventsResponse)(nil),            // 24: shiori.observation.v1.WatchEventsResponse
 	(*WatchEvent)(nil),                     // 25: shiori.observation.v1.WatchEvent
-	nil,                                    // 26: shiori.observation.v1.ListModelsResponse.ErrorsEntry
+	(*WatchPullRequestUrls)(nil),           // 26: shiori.observation.v1.WatchPullRequestUrls
+	nil,                                    // 27: shiori.observation.v1.ListModelsResponse.ErrorsEntry
 }
 var file_shiori_observation_v1_observation_proto_depIdxs = []int32{
 	4,  // 0: shiori.observation.v1.GetProviderDiagnosticsResponse.providers:type_name -> shiori.observation.v1.ProviderDiagnostic
@@ -1790,35 +1889,36 @@ var file_shiori_observation_v1_observation_proto_depIdxs = []int32{
 	10, // 4: shiori.observation.v1.ListModelsResponse.agy:type_name -> shiori.observation.v1.ModelOption
 	10, // 5: shiori.observation.v1.ListModelsResponse.claude:type_name -> shiori.observation.v1.ModelOption
 	10, // 6: shiori.observation.v1.ListModelsResponse.cursor:type_name -> shiori.observation.v1.ModelOption
-	26, // 7: shiori.observation.v1.ListModelsResponse.errors:type_name -> shiori.observation.v1.ListModelsResponse.ErrorsEntry
+	27, // 7: shiori.observation.v1.ListModelsResponse.errors:type_name -> shiori.observation.v1.ListModelsResponse.ErrorsEntry
 	11, // 8: shiori.observation.v1.ModelOption.efforts:type_name -> shiori.observation.v1.EffortLevels
 	14, // 9: shiori.observation.v1.GetQuotaResponse.rows:type_name -> shiori.observation.v1.QuotaRow
 	25, // 10: shiori.observation.v1.WatchEventsResponse.events:type_name -> shiori.observation.v1.WatchEvent
-	23, // 11: shiori.observation.v1.ObservationService.WatchEvents:input_type -> shiori.observation.v1.WatchEventsRequest
-	0,  // 12: shiori.observation.v1.ObservationService.GetStatus:input_type -> shiori.observation.v1.GetStatusRequest
-	2,  // 13: shiori.observation.v1.ObservationService.GetProviderDiagnostics:input_type -> shiori.observation.v1.GetProviderDiagnosticsRequest
-	5,  // 14: shiori.observation.v1.ObservationService.ListSkills:input_type -> shiori.observation.v1.ListSkillsRequest
-	8,  // 15: shiori.observation.v1.ObservationService.ListModels:input_type -> shiori.observation.v1.ListModelsRequest
-	12, // 16: shiori.observation.v1.ObservationService.GetQuota:input_type -> shiori.observation.v1.GetQuotaRequest
-	15, // 17: shiori.observation.v1.ObservationService.WatchChanges:input_type -> shiori.observation.v1.WatchChangesRequest
-	17, // 18: shiori.observation.v1.ObservationService.Notify:input_type -> shiori.observation.v1.NotifyRequest
-	19, // 19: shiori.observation.v1.ObservationService.NotifySubsessionQueue:input_type -> shiori.observation.v1.NotifySubsessionQueueRequest
-	21, // 20: shiori.observation.v1.ObservationService.GetJudgeStatus:input_type -> shiori.observation.v1.GetJudgeStatusRequest
-	24, // 21: shiori.observation.v1.ObservationService.WatchEvents:output_type -> shiori.observation.v1.WatchEventsResponse
-	1,  // 22: shiori.observation.v1.ObservationService.GetStatus:output_type -> shiori.observation.v1.GetStatusResponse
-	3,  // 23: shiori.observation.v1.ObservationService.GetProviderDiagnostics:output_type -> shiori.observation.v1.GetProviderDiagnosticsResponse
-	6,  // 24: shiori.observation.v1.ObservationService.ListSkills:output_type -> shiori.observation.v1.ListSkillsResponse
-	9,  // 25: shiori.observation.v1.ObservationService.ListModels:output_type -> shiori.observation.v1.ListModelsResponse
-	13, // 26: shiori.observation.v1.ObservationService.GetQuota:output_type -> shiori.observation.v1.GetQuotaResponse
-	16, // 27: shiori.observation.v1.ObservationService.WatchChanges:output_type -> shiori.observation.v1.WatchChangesResponse
-	18, // 28: shiori.observation.v1.ObservationService.Notify:output_type -> shiori.observation.v1.NotifyResponse
-	20, // 29: shiori.observation.v1.ObservationService.NotifySubsessionQueue:output_type -> shiori.observation.v1.NotifySubsessionQueueResponse
-	22, // 30: shiori.observation.v1.ObservationService.GetJudgeStatus:output_type -> shiori.observation.v1.GetJudgeStatusResponse
-	21, // [21:31] is the sub-list for method output_type
-	11, // [11:21] is the sub-list for method input_type
-	11, // [11:11] is the sub-list for extension type_name
-	11, // [11:11] is the sub-list for extension extendee
-	0,  // [0:11] is the sub-list for field type_name
+	26, // 11: shiori.observation.v1.WatchEvent.pr_urls:type_name -> shiori.observation.v1.WatchPullRequestUrls
+	23, // 12: shiori.observation.v1.ObservationService.WatchEvents:input_type -> shiori.observation.v1.WatchEventsRequest
+	0,  // 13: shiori.observation.v1.ObservationService.GetStatus:input_type -> shiori.observation.v1.GetStatusRequest
+	2,  // 14: shiori.observation.v1.ObservationService.GetProviderDiagnostics:input_type -> shiori.observation.v1.GetProviderDiagnosticsRequest
+	5,  // 15: shiori.observation.v1.ObservationService.ListSkills:input_type -> shiori.observation.v1.ListSkillsRequest
+	8,  // 16: shiori.observation.v1.ObservationService.ListModels:input_type -> shiori.observation.v1.ListModelsRequest
+	12, // 17: shiori.observation.v1.ObservationService.GetQuota:input_type -> shiori.observation.v1.GetQuotaRequest
+	15, // 18: shiori.observation.v1.ObservationService.WatchChanges:input_type -> shiori.observation.v1.WatchChangesRequest
+	17, // 19: shiori.observation.v1.ObservationService.Notify:input_type -> shiori.observation.v1.NotifyRequest
+	19, // 20: shiori.observation.v1.ObservationService.NotifySubsessionQueue:input_type -> shiori.observation.v1.NotifySubsessionQueueRequest
+	21, // 21: shiori.observation.v1.ObservationService.GetJudgeStatus:input_type -> shiori.observation.v1.GetJudgeStatusRequest
+	24, // 22: shiori.observation.v1.ObservationService.WatchEvents:output_type -> shiori.observation.v1.WatchEventsResponse
+	1,  // 23: shiori.observation.v1.ObservationService.GetStatus:output_type -> shiori.observation.v1.GetStatusResponse
+	3,  // 24: shiori.observation.v1.ObservationService.GetProviderDiagnostics:output_type -> shiori.observation.v1.GetProviderDiagnosticsResponse
+	6,  // 25: shiori.observation.v1.ObservationService.ListSkills:output_type -> shiori.observation.v1.ListSkillsResponse
+	9,  // 26: shiori.observation.v1.ObservationService.ListModels:output_type -> shiori.observation.v1.ListModelsResponse
+	13, // 27: shiori.observation.v1.ObservationService.GetQuota:output_type -> shiori.observation.v1.GetQuotaResponse
+	16, // 28: shiori.observation.v1.ObservationService.WatchChanges:output_type -> shiori.observation.v1.WatchChangesResponse
+	18, // 29: shiori.observation.v1.ObservationService.Notify:output_type -> shiori.observation.v1.NotifyResponse
+	20, // 30: shiori.observation.v1.ObservationService.NotifySubsessionQueue:output_type -> shiori.observation.v1.NotifySubsessionQueueResponse
+	22, // 31: shiori.observation.v1.ObservationService.GetJudgeStatus:output_type -> shiori.observation.v1.GetJudgeStatusResponse
+	22, // [22:32] is the sub-list for method output_type
+	12, // [12:22] is the sub-list for method input_type
+	12, // [12:12] is the sub-list for extension type_name
+	12, // [12:12] is the sub-list for extension extendee
+	0,  // [0:12] is the sub-list for field type_name
 }
 
 func init() { file_shiori_observation_v1_observation_proto_init() }
@@ -1848,7 +1948,7 @@ func file_shiori_observation_v1_observation_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_shiori_observation_v1_observation_proto_rawDesc), len(file_shiori_observation_v1_observation_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   27,
+			NumMessages:   28,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

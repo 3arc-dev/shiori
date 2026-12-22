@@ -96,14 +96,14 @@ func (c *commandLine) view(command string, args []string) error {
 	case "show":
 		values, flags = "since", "last all json with-tool-logs waiting"
 	case "wait":
-		values, flags = "timeout", "json"
+		values, flags = "timeout", "json return-on-permission"
 	}
 	opts, err := parse(args, values, flags)
 	if err != nil {
 		return err
 	}
 	if opts.help {
-		_, err := fmt.Fprint(c.out, help)
+		_, err := fmt.Fprint(c.out, commandHelp(command))
 		return err
 	}
 	if command == "list" && len(opts.args) != 0 {
@@ -283,6 +283,8 @@ func (c *commandLine) turnOwner(id string) (string, bool) {
 	return owner, err == nil && owner != ""
 }
 
+var ErrWaitingPermission = errors.New("waiting_permission")
+
 func (c *commandLine) wait(id string, opts options, get func() error, thread *domain.Thread) error {
 	var timer *time.Timer
 	var expires <-chan time.Time
@@ -300,6 +302,14 @@ func (c *commandLine) wait(id string, opts options, get func() error, thread *do
 	ticker := time.NewTicker(time.Second)
 	defer ticker.Stop()
 	for thread.Running() {
+		if opts.flag("return-on-permission") && thread.Status == "waiting_permission" {
+			if opts.flag("json") {
+				if err := c.json(thread); err != nil {
+					return err
+				}
+			}
+			return fmt.Errorf("%w: %s", ErrWaitingPermission, id)
+		}
 		select {
 		case <-c.ctx.Done():
 			return c.ctx.Err()
