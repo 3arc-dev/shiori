@@ -690,3 +690,22 @@ func TestCommandRejectsAGYOnJSONLPath(t *testing.T) {
 		t.Fatalf("unknown provider error = %v", err)
 	}
 }
+
+func TestAgyEditorSymlink(t *testing.T) {
+	root := t.TempDir()
+	editor := filepath.Join(root, "Antigravity.app/Contents/Resources/app/bin/antigravity")
+	if err := os.MkdirAll(filepath.Dir(editor), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(editor, []byte("#!/bin/sh\nexit 0\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(editor, filepath.Join(root, "agy")); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", root)
+	t.Setenv("SHIORI_AGY_BIN", "agy")
+	if got := Bin("agy"); got != "" {
+		t.Fatalf("selected editor as CLI: %q", got)
+	}
+}

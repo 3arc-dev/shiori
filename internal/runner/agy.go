@@ -69,6 +69,9 @@ func ACPChild(args []string) error {
 		return errors.New("Invalid ACP permission mode")
 	}
 	bin := provider.Bin("agy")
+	if bin == "" {
+		return provider.ErrAgyEditor
+	}
 	argv := []string{"acp", "--disable-telemetry"}
 	switch domain.EffectivePermissionMode("agy", command.PermissionMode) {
 	case "allow_all":

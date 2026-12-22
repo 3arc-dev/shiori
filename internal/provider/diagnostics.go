@@ -30,6 +30,11 @@ func Diagnostics(ctx context.Context) DiagnosticReport {
 	for _, name := range []string{"codex", "cursor", "pi", "agy", "claude"} {
 		entry := Diagnostic{Provider: name}
 		bin := Bin(name)
+		if bin == "" {
+			entry.Error = ErrAgyEditor.Error()
+			report.Providers = append(report.Providers, entry)
+			continue
+		}
 		if strings.ContainsRune(bin, '/') && !filepath.IsAbs(bin) {
 			entry.Error = "relative executable path depends on the session working directory"
 			report.Providers = append(report.Providers, entry)
