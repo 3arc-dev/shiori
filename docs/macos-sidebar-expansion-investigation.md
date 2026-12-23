@@ -78,7 +78,9 @@ archive filter. In CLI output order, build families across the entire list
 before grouping by the root's raw cwd. Pass saved pins to the preview
 function without reordering the input. The two recent unpinned roots therefore
 follow CLI order. Unlike AppStore, this check neither normalizes project paths
-nor moves pins to the top. The table includes every group with more than four
+nor moves pins to the top. It also omits registration-based grouping, so
+worktrees that AppStore combines under one registered project can appear
+in separate groups here. The table includes every group with more than four
 roots. The other groups account for 20 roots. Start expanded, call
 `rows(for:families:preview:isSearching:)`, call `toggleFullList` once, then
 toggle the group twice, reading rows after expansion and reopening. Assert
