@@ -114,6 +114,9 @@ func (e *ApprovalHistoryEntry) normalizeAndCheckSecret() bool {
 			continue
 		}
 		parsed := parseApprovalShell(command)
+		if parsed.incomplete {
+			return true
+		}
 		values = parsed.scanValues(values)
 		valid = valid && parsed.valid && !parsed.sessionOnly
 		ops = append(ops, parsed.operations()...)

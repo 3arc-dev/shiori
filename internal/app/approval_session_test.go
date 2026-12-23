@@ -14,7 +14,7 @@ import (
 )
 
 func TestSessionApproval(t *testing.T) {
-	for _, decision := range []string{"allow", "ask", "disable", "secret", "invalid", "timeout"} {
+	for _, decision := range []string{"allow", "script", "ask", "disable", "secret", "invalid", "timeout"} {
 		t.Run(decision, func(t *testing.T) {
 			f, owner, _ := approvalIntegrationFixture(t)
 			owner.lifecycle.audit = owner.lifecycle.saveAudit
@@ -44,14 +44,14 @@ func TestSessionApproval(t *testing.T) {
 			answer := decision
 			reason := "Checks the local project."
 			switch decision {
-			case "allow", "disable":
+			case "allow", "script", "disable":
 				answer, reason = "allow", "test"
 			case "secret":
 				answer, reason = "allow", "ghp_"+strings.Repeat("Ab71fEz4V3gL", 3)
 			}
 			if err := os.WriteFile(bin, []byte(`#!/bin/sh
 case "$(cat)" in
- *"global instructions"*"project instructions"*"ask の理由は日本語"*"mise exec -- go test ./..."*"registered checkout"*) ;;
+ *"global instructions"*"project instructions"*"ask の理由は日本語"*"$EXPECTED_OPERATION"*"registered checkout"*) ;;
  *) exit 4 ;;
 esac
 if [ "`+decision+`" = timeout ]; then exec sleep 10; fi
@@ -60,7 +60,13 @@ echo '{"decision":"`+answer+`","summary":"Runs project tests.","reason":"`+reaso
 				t.Fatal(err)
 			}
 			t.Setenv("SHIORI_CODEX_BIN", bin)
-			req := approvalIntegrationRequest("/bin/zsh -lc 'mise exec -- go test ./... 2>&1 | tail -20'")
+			command := "/bin/zsh -lc 'mise exec -- go test ./... 2>&1 | tail -20'"
+			if decision == "script" {
+				command = sessionLogScript
+			}
+			raw, _ := json.Marshal(command)
+			t.Setenv("EXPECTED_OPERATION", `"command":`+string(raw))
+			req := approvalIntegrationRequest(command)
 			req.Params["reason"] = "Run tests"
 			if err := f.turn.handle(req); err != nil {
 				t.Fatal(err)
@@ -75,7 +81,7 @@ echo '{"decision":"`+answer+`","summary":"Runs project tests.","reason":"`+reaso
 			}
 			select {
 			case result := <-owner.results:
-				if result.Result.Allow != (decision == "allow" || decision == "disable") {
+				if result.Result.Allow != (decision == "allow" || decision == "script" || decision == "disable") {
 					t.Fatalf("review: %+v", result)
 				}
 				if decision == "disable" {
@@ -94,9 +100,13 @@ echo '{"decision":"`+answer+`","summary":"Runs project tests.","reason":"`+reaso
 			if entry.Model != "gpt-6-luna" || entry.LatencyMS == nil || *entry.LatencyMS < 0 || entry.Reason == "" {
 				t.Fatalf("missing review metadata: %+v", entry)
 			}
-			if decision == "allow" {
+			if decision == "allow" || decision == "script" {
 				assertCommandDecision(t, f, 9, "accept")
-				if entry.Execution != "response_sent" || entry.Summary != "shell mise exec -- go test …\nshell …" || len(entry.Operations) != 0 || !strings.Contains(entry.Reason, "routine test") {
+				summary := "shell mise exec -- go test …\nshell …"
+				if decision == "script" {
+					summary = ""
+				}
+				if entry.Execution != "response_sent" || entry.Summary != summary || len(entry.Operations) != 0 || !strings.Contains(entry.Reason, "routine test") {
 					t.Fatalf("invalid audit projection: %+v", entry)
 				}
 				if event["autoApprovedReason"] != "model" || event["outcome"] != "response_sent" || event["command"] != nil {
@@ -599,6 +609,8 @@ func TestTemporaryApprovalScriptOnlyExportsActions(t *testing.T) {
 	}
 }
 
+const sessionLogScript = `/bin/zsh -lc 'cd sub && mise exec -- go test ./... >/tmp/test.log 2>&1; status=$?; tail -20 /tmp/test.log; exit "$status"'`
+
 func TestSessionShellOutputReview(t *testing.T) {
 	engine, r := approvalJudgeFixture(t)
 	var err error
@@ -625,6 +637,8 @@ esac
 		"go test ./... 2>&1 | tail -50", "swift build 2>&1 | tail -30",
 		"/bin/zsh -lc 'git status 1> /dev/null 2>&1 && pwd'", "git diff 2>/dev/null | head",
 		"/bin/zsh -lc 'pwd; swift build |& tail -30'",
+		sessionLogScript, "cd dir && pwd >/dev/null", "pwd |& xargs sh",
+		"cd dir", "bash -ec 'pwd' extra", "git -C dir status",
 	} {
 		r.Command = command
 		raw, _ := json.Marshal(command)
@@ -639,8 +653,6 @@ esac
 		{"git push |& tail", "Git"},
 		{"pwd |& sudo cat", "Privilege changes"},
 		{"pwd >/dev/null; rm -rf dir", "Recursive deletion"},
-		{"cd dir && pwd >/dev/null", "Changing the working directory"},
-		{"pwd |& xargs sh", "nested execution"},
 		{"pwd |& cat pri'vate'", "exclusion"},
 		{"cat private 2>/dev/null", "exclusion"},
 		{"cat .e'nv' |& head", "Not sent"},
@@ -651,6 +663,121 @@ esac
 		result, err := PreviewApproval(t.Context(), engine.store, r)
 		if err != nil || result.Allow || !strings.Contains(result.Reason, tc.reason) || AssessApprovalGuard(r) != GuardManual {
 			t.Errorf("%q: %+v, %v", tc.command, result, err)
+		}
+	}
+}
+
+func TestShellSessionOnlyRouting(t *testing.T) {
+	for _, cmd := range []string{
+		sessionLogScript, "cd dir", "builtin cd dir && pwd", "command -v sudo", "pushd src", "source script",
+		"timeout 10 env FOO=bar nice -n 1 git status", "mise -q exec -- go test ./...",
+		"git -C dir status", "git tag --list", "git stash list", "git reflog show", "git add -f out", "bundle ex cat file", "gh issue list", "gh pr --unknown list",
+		"cd /tmp && pwd", "cd dir && rm file", `cd "$dir" && rm "$file"`,
+		"env -C /tmp pwd && rm file", "(cd /tmp && pwd); rm file", "git -C /tmp status",
+		"bash +e -c 'echo sudo'", "env -S 'echo curl'", "mise -E prod exec -- go test ./...",
+		"env -S'echo probe'", "mise exec -c'echo probe'", "git -c'alias.test=!sudo id' status",
+		"cp /tmp/in out", "mv file /tmp/out", "find . -exec cat {} +",
+		"if test -n \"$dir\"; then cd \"$dir\" && pwd; fi", "echo $(git status) |& head | cat",
+		"echo 'sudo rm -rf /' >out", "cat <<'EOF'\nsudo hello\nEOF", "pwd # note",
+		"bash -lec 'echo \"$1\"' arg sudo", "git diff --output=/tmp/diff", "go test ./... >log",
+	} {
+		s := parseApprovalShell(cmd)
+		if stop := s.checks(GuardRequest{Command: cmd}, state.JudgeSettings{}); stop.Reason != "" {
+			t.Errorf("%q stopped: %s", cmd, stop.Reason)
+		}
+		rules, err := (ApprovalSettings{ExactCommands: []string{cmd}, Patterns: []string{"shell .*"}}).compile()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := rules.match(s.operations()); ok || len(s.candidates()) != 0 {
+			t.Errorf("%q became reusable", cmd)
+		}
+		if _, ok := NormalizeApprovalCommand(cmd); ok {
+			t.Errorf("%q normalized", cmd)
+		}
+		if audit, _ := sessionAuditCommand(cmd); audit != "" {
+			t.Errorf("%q audit: %q", cmd, audit)
+		}
+		entry := ApprovalHistoryEntry{Operations: []string{"shell pwd", "shell " + cmd}}
+		if entry.normalizeAndCheckSecret() || len(entry.Operations) != 0 {
+			t.Errorf("%q history: %+v", cmd, entry)
+		}
+	}
+}
+
+func TestShellSessionManualRouting(t *testing.T) {
+	for _, cmd := range []string{
+		"", "# comment", "echo '", "pwd\x00", "pwd\xff", strings.Repeat("a", maxApprovalCommandBytes+1),
+		strings.Repeat("eval ", maxShellDepth+1) + "pwd",
+		strings.Repeat("( ", 80) + "pwd" + strings.Repeat(" )", 80),
+		"bash -c 'echo |' arg", "echo $(sudo \"$cmd\")", "if false; then curl \"$url\"; fi",
+		"cat <(wget \"$url\")", "echo ok; (env FOO=bar doas echo ok)", "exec su user",
+		"bash -lec 'git -C \"$dir\" -c x=y reset --hard' arg", "sh -c 'git commit --amend' arg",
+		"git --git-dir .git --work-tree=. rebase main", "git filter-repo --path file", "git rm -r dir", "git -C . push \"$dest\"",
+		"bash <<'EOF'\nsu'do' id\nEOF", "cat <<EOF\n$(curl $url)\nEOF",
+		"echo ok >$(git push)", "x=$(git reset)", "sh -c 'wget $1' arg url", "eval 'git push'",
+		"nice -n 3 timeout 10 sudo id", "env -i FOO=1 mise exec -- bundle exec git push",
+		"xargs -n 1 curl", "find . -exec sudo echo {} +", "find . -delete",
+		"cd /tmp && rm file", "cd .. && rmdir file", "pushd /tmp && unlink file", "cd /tmp && sh -c 'rm file'",
+		"env -C /tmp rm file", "env --chdir=/tmp unlink file", "mise -C /tmp exec -- rm file",
+		"mise exec -C /tmp -- rm file", "git -C /tmp rm file", "git -C/tmp rm file", "find /tmp -exec rm {} +",
+		"bash +e -c 'sudo id'", "sh +x -c 'curl https://example.com'", "zsh +o monitor -c 'rm -rf /'",
+		"eval -- 'sudo id'", "env -S 'curl https://example.com'", "env --split-string='sudo id'", "env -S git push origin main",
+		"env -S'curl https://example.com'", "mise exec -c'sudo id'",
+		"env -S'FOO=bar curl https://example.com'", "mise exec -c'FOO=bar sudo id'",
+		"mise -E prod exec -- curl https://example.com", "mise exec -c 'sudo id'",
+		"time -o /tmp/t curl https://example.com", "time -f '%e' sudo id | head", "/usr/bin/time -f %e wget url",
+		"xargs -R 1 curl", "xargs -J % wget", "xargs -S 100 git filter-repo",
+		"git --attr-source HEAD push origin main", "git --attr-source HEAD filter-repo --path foo",
+		"rm -fr \"$dir\"", "rm -Rf out", "rm --recursive out", "rm -- ../out", "unlink /tmp/file",
+		"npm publish", "docker image push image", "gh release upload v1 file", "python -m twine upload dist/*",
+		"aws --profile dev s3 cp file s3://bucket/key", "gcloud storage cp file gs://bucket/key",
+		"cat .s'sh'/id", "echo x >.e'nv'", "VAR=.a'ws'/config pwd", "cat \"$dir\"/.e'nv'",
+		"echo $'\\x2eenv'", "$'su\\x64o' id",
+	} {
+		if stop := sessionChecks(GuardRequest{Command: cmd}, state.JudgeSettings{}); stop.Reason == "" {
+			t.Errorf("sent %.100q to reviewer", cmd)
+		}
+	}
+}
+
+func TestShellDecodedReviewValues(t *testing.T) {
+	settings := state.JudgeSettings{Exclusions: []string{"^shell cat private$", "^blocked$", "^shell (cat|rm|sudo)$"}}
+	for _, cmd := range []string{"cat file.txt", "git log --grep rm", "echo rm", "rg sudo", `echo "$arg"rm`} {
+		if stop := sessionChecks(GuardRequest{Command: cmd}, settings); stop.Reason != "" {
+			t.Errorf("operand matched command exclusion: %q (%+v)", cmd, stop)
+		}
+	}
+	for _, cmd := range []string{"cat", "echo $(cat pri'vate')", "bash +e -c 'cat private'", "bash -ec 'cat private' arg", "pwd >blo'cked'", "VAR=blo'cked' pwd", "echo \"$x\"blo'cked'"} {
+		if stop := sessionChecks(GuardRequest{Command: cmd}, settings); !strings.Contains(stop.Reason, "exclusion") {
+			t.Errorf("missed exclusion: %q (%+v)", cmd, stop)
+		}
+	}
+	token := "gh'p'_" + strings.Repeat("Ab71fEz4V3gL", 3)
+	for _, cmd := range []string{"X=" + token + " pwd", "echo \"$arg\"" + token, "echo x >" + token, "if true; then sudo echo $(echo " + token + "); fi", "bash -ec \"echo " + token + "\" arg", "sh <<'EOF'\necho " + token + "\nEOF", "sudo bash -c \"echo " + token + "\""} {
+		if stop := sessionChecks(GuardRequest{Command: cmd}, settings); stop.Reason != secretReason {
+			t.Errorf("decoded secret escaped masking: %q (%+v)", cmd, stop)
+		}
+	}
+}
+
+func TestShellIncompleteOrWrappedSecret(t *testing.T) {
+	token := "gh'p'_" + strings.Repeat("Ab71fEz4V3gL", 3)
+	for _, prefix := range []string{"sudo -p prompt bash -c", "bash +e -c", "zsh +o monitor -c", "eval --", "env -S", "mise exec -c", "time -o /tmp/t bash -c", "xargs -R 1 bash -c"} {
+		cmd := prefix + " \"echo " + token + "\""
+		if !parseApprovalShell(cmd).secret() {
+			t.Errorf("unmasked secret through %s", prefix)
+		}
+	}
+	for _, cmd := range []string{
+		`echo $'ok\x00gh'p'_` + strings.Repeat("Ab71fEz4V3gL", 3) + `'`,
+		`echo $'ok\000'.e'nv'`, `echo $'ok\u0000'`,
+		strings.Repeat("eval ", maxShellDepth+1) + "pwd",
+		strings.Repeat("( ", 80) + "pwd" + strings.Repeat(" )", 80),
+	} {
+		entry := ApprovalHistoryEntry{Operations: []string{"shell " + cmd}}
+		if !parseApprovalShell(cmd).secret() || !entry.normalizeAndCheckSecret() {
+			t.Errorf("incomplete scan was not masked for %q", cmd)
 		}
 	}
 }

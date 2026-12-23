@@ -177,7 +177,11 @@ func (s approvalShell) excluded(patterns []string, cwd string, dirs []string) bo
 	if len(patterns) == 0 {
 		return false
 	}
-	values := append([]string{s.raw, s.display, cwd}, dirs...)
+	values := append([]string{s.display, cwd}, dirs...)
+	values = append(values, s.scanOnly...)
+	for _, command := range s.exclusionCommands {
+		values = append(values, "shell "+command)
+	}
 	for _, call := range s.calls {
 		values = append(values, call.raw, call.normalized, "shell "+call.raw, "shell "+call.normalized)
 	}
