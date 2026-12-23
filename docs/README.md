@@ -36,6 +36,7 @@ These files record plans and migration notes. They are not the user guide. Where
 - [Approval insight design](approval-insight.md)
 - [Model-assisted approval design](auto-approval.md)
 - [Approval coverage and suggestion safety](approval-policy-design.md)
+- [Session review for routine shell output](approval-shell-p1.md)
 - [Subsession design](subsession-design.md) and [verification](subsession-implementation-review.md)
 - [Session list and conversation design refresh](design-refresh-design.md)
 - [Keyboard navigation](keyboard-navigation-design.md), [macOS session list navigation](sidebar-keyboard.md), [message visibility](message-visibility-design.md), and [file previews](file-preview-design.md)

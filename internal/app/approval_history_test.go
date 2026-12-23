@@ -113,10 +113,17 @@ func TestNormalizeHistoricalShellOperations(t *testing.T) {
 		historyPermission("original", "manual", "allowed", old...),
 		historyPermission("denied", "manual", "denied", "shell git status", "shell cat src/b.go"),
 		historyPermission("dynamic", "manual", "allowed", "shell git status", "shell cat $HOME"),
+		historyPermission("discard", "manual", "allowed", "shell pwd", "shell bash -c 'git status >/dev/null'"),
+		historyPermission("pipe", "manual", "allowed", "shell pwd", "shell git status |& head"),
 	}}}}
 	entries := ApprovalHistory(thread)
-	if !slices.Equal(entries[0].Operations, []string{"shell git status", "shell cat src/a.go"}) || old[0] != `shell git "status"` || len(entries[2].Suggestions) != 0 {
+	if !slices.Equal(entries[0].Operations, []string{"shell git status", "shell cat src/a.go"}) || old[0] != `shell git "status"` {
 		t.Fatalf("unexpected history: %+v", entries)
+	}
+	for _, entry := range entries[2:] {
+		if len(entry.Operations) != 0 || len(entry.Suggestions) != 0 {
+			t.Fatalf("partial history: %+v", entry)
+		}
 	}
 	matched, denied, err := ApprovalMatches(thread, entries[0].Suggestions)
 	if err != nil || !slices.Equal(matched, []string{"original", "denied"}) || !slices.Equal(denied, []string{"denied"}) {

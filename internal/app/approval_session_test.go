@@ -598,3 +598,59 @@ func TestTemporaryApprovalScriptOnlyExportsActions(t *testing.T) {
 		t.Fatalf("unexpected temporary script hints: %q %v", note, steps)
 	}
 }
+
+func TestSessionShellOutputReview(t *testing.T) {
+	engine, r := approvalJudgeFixture(t)
+	var err error
+	r.Projects, err = engine.store.Projects()
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.Static.Patterns = []string{"shell .*"}
+	s := state.DefaultJudgeSettings()
+	s.Enabled, s.Preset, s.Provider, s.ConsentProvider, s.Model = true, "session", "codex", "codex", "gpt-6-luna"
+	s.Exclusions = []string{"^shell cat private$"}
+	r.Settings = s
+	bin := filepath.Join(t.TempDir(), "codex")
+	if err := os.WriteFile(bin, []byte(`#!/bin/sh
+case "$(cat)" in
+ *"$EXPECTED_OPERATION"*) echo '{"decision":"allow","summary":"Reviewed raw command.","reason":"test","confidence":1}' ;;
+ *) exit 1 ;;
+esac
+`), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("SHIORI_CODEX_BIN", bin)
+	for _, command := range []string{
+		"go test ./... 2>&1 | tail -50", "swift build 2>&1 | tail -30",
+		"/bin/zsh -lc 'git status 1> /dev/null 2>&1 && pwd'", "git diff 2>/dev/null | head",
+		"/bin/zsh -lc 'pwd; swift build |& tail -30'",
+	} {
+		r.Command = command
+		raw, _ := json.Marshal(command)
+		t.Setenv("EXPECTED_OPERATION", `"command":`+string(raw))
+		result, err := PreviewApproval(t.Context(), engine.store, r)
+		if err != nil || !result.Allow || result.Summary != "Reviewed raw command." || AssessApprovalGuard(r) != GuardJudge {
+			t.Errorf("%q: %+v, %v", command, result, err)
+		}
+	}
+	token := "gh'p'_" + strings.Repeat("Ab71fEz4V3gL", 3)
+	for _, tc := range []struct{ command, reason string }{
+		{"git push |& tail", "Git"},
+		{"pwd |& sudo cat", "Privilege changes"},
+		{"pwd >/dev/null; rm -rf dir", "Recursive deletion"},
+		{"cd dir && pwd >/dev/null", "Changing the working directory"},
+		{"pwd |& xargs sh", "nested execution"},
+		{"pwd |& cat pri'vate'", "exclusion"},
+		{"cat private 2>/dev/null", "exclusion"},
+		{"cat .e'nv' |& head", "Not sent"},
+		{"echo $HOME |& echo " + token, secretReason},
+		{"echo " + token + " >/dev/null", secretReason},
+	} {
+		r.Command = tc.command
+		result, err := PreviewApproval(t.Context(), engine.store, r)
+		if err != nil || result.Allow || !strings.Contains(result.Reason, tc.reason) || AssessApprovalGuard(r) != GuardManual {
+			t.Errorf("%q: %+v, %v", tc.command, result, err)
+		}
+	}
+}

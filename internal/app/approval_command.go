@@ -17,7 +17,7 @@ type approvalShell struct {
 	calls        []approvalShellCall
 	scanOnly     []string
 	valid        bool
-	stderrMerged bool
+	sessionOnly  bool
 }
 
 type approvalShellCall struct {
@@ -48,22 +48,77 @@ func (s *approvalShell) walk(source string, depth int) bool {
 	return ok
 }
 
+func approvalStderrMerge(source string, redir *syntax.Redirect) bool {
+	start, end := redir.Pos().Offset(), redir.End().Offset()
+	return redir.Op == syntax.DplOut && redir.N != nil && redir.N.Value == "2" && redir.Word.Lit() == "1" &&
+		start < end && end <= uint(len(source)) && source[start:end] == "2>&1"
+}
+
+// Check source spelling too: the AST can elide line continuations.
+func approvalRedirects(source string, stmt *syntax.Stmt) bool {
+	redirs := stmt.Redirs
+	first := redirs[0]
+	if len(redirs) == 1 && approvalStderrMerge(source, first) {
+		return true
+	}
+	call, ok := stmt.Cmd.(*syntax.CallExpr)
+	if !ok || len(call.Args) == 0 || len(redirs) > 2 || first.Op != syntax.RdrOut || first.Word.Lit() != "/dev/null" {
+		return false
+	}
+	start, end := first.Pos().Offset(), first.End().Offset()
+	if call.End().Offset() > start || start >= end || end > uint(len(source)) {
+		return false
+	}
+	fd := ""
+	if first.N != nil {
+		fd = first.N.Value
+		if fd != "1" && fd != "2" {
+			return false
+		}
+	}
+	target, ok := strings.CutPrefix(source[start:end], fd+">")
+	if !ok || strings.TrimLeft(target, " \t") != "/dev/null" {
+		return false
+	}
+	if len(redirs) == 1 {
+		return true
+	}
+	second := redirs[1]
+	next := second.Pos().Offset()
+	return fd != "2" && approvalStderrMerge(source, second) && end < next && strings.Trim(source[end:next], " \t") == ""
+}
+
 func (s *approvalShell) collect(source string, stmt *syntax.Stmt, depth int, outer bool) bool {
 	// An unsupported statement can still contain a credential in a literal argument.
 	plain := len(stmt.Comments) == 0 && !stmt.Background && !stmt.Coprocess && !stmt.Negated
-	// Keep the raw redirect for the judge. Never collapse it into a static rule.
 	if len(stmt.Redirs) > 0 {
-		redir := stmt.Redirs[0]
-		if len(stmt.Redirs) != 1 || source[redir.Pos().Offset():redir.End().Offset()] != "2>&1" {
-			plain = false
-		} else {
-			s.stderrMerged = true
-		}
+		s.sessionOnly = true
+		plain = plain && approvalRedirects(source, stmt)
 	}
 	switch cmd := stmt.Cmd.(type) {
 	case *syntax.BinaryCmd:
 		switch cmd.Op {
-		case syntax.Pipe, syntax.AndStmt, syntax.OrStmt:
+		case syntax.Pipe, syntax.PipeAll, syntax.AndStmt, syntax.OrStmt:
+			if cmd.Op == syntax.PipeAll {
+				s.sessionOnly = true
+				_, x := cmd.X.Cmd.(*syntax.CallExpr)
+				_, y := cmd.Y.Cmd.(*syntax.CallExpr)
+				plain = plain && x && y && len(cmd.X.Redirs) == 0 && len(cmd.Y.Redirs) == 0
+			} else if cmd.Op == syntax.Pipe {
+				// Pipelines associate to the left. Keep |& to a single pair.
+				producer := cmd.X
+				if prev, ok := cmd.X.Cmd.(*syntax.BinaryCmd); ok {
+					plain = plain && prev.Op != syntax.PipeAll
+					producer = prev.Y
+				}
+				// With zsh MULTIOS, stdout still reaches the pipe despite >/dev/null.
+				if len(producer.Redirs) > 0 {
+					first := producer.Redirs[0]
+					if first.Op == syntax.RdrOut && (first.N == nil || first.N.Value == "1") {
+						plain = false
+					}
+				}
+			}
 			// Visit both sides for secret detection even if one requires review.
 			left := s.collect(source, cmd.X, depth, false)
 			right := s.collect(source, cmd.Y, depth, false)
@@ -89,6 +144,10 @@ func (s *approvalShell) collect(source string, stmt *syntax.Stmt, depth int, out
 			return false
 		}
 		if len(argv) == 3 && isApprovalShell(argv[0]) && (argv[1] == "-c" || argv[1] == "-lc") {
+			// Unwrapping would hide a discard on the wrapper itself.
+			if len(stmt.Redirs) > 0 && stmt.Redirs[0].Op == syntax.RdrOut {
+				plain = false
+			}
 			if plain && outer {
 				s.display = argv[2]
 			}
@@ -133,7 +192,7 @@ func normalizeApprovalCall(name string, args []string) string {
 }
 
 func (s approvalShell) candidates() []string {
-	if !s.valid || s.stderrMerged {
+	if !s.valid || s.sessionOnly {
 		return nil
 	}
 	var parts []string

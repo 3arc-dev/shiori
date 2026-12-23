@@ -405,7 +405,7 @@ func sessionAuditCommand(raw string) (command, summary string) {
 	for _, call := range shell.calls {
 		cmd := call.normalized
 		if _, ok := PublicGuardCommand(cmd); ok || cmd == "git status" || cmd == "git status -sb" {
-			if len(shell.calls) == 1 && !shell.stderrMerged {
+			if len(shell.calls) == 1 && !shell.sessionOnly {
 				return cmd, ""
 			}
 			descriptions = append(descriptions, "shell "+cmd)
