@@ -8,5 +8,8 @@
 
 # Shell commands
 
-- Run tests and builds directly when possible. Use the tool's output limit to shorten output. Write logs to `/tmp`, save `$?`, or pipe through `2>&1 | tail` only when needed.
-- Prefer the tool's `workdir` option over `cd`. Run independent commands in separate tool calls.
+- Keep the default working directory and prefer running commands directly as shown in [CONTRIBUTING.md](CONTRIBUTING.md), including `mise exec --`, `--package-path macos`, and `-C linux`.
+- Only change directories when necessary. If supported, prefer the tool's `workdir` over `cd`. Directory changes and extra arguments may require manual approval.
+- To shorten output, use the tool's display limit if available. Never add unrecognized arguments. Preserve failure diagnostics and the original exit status.
+- Only when necessary, save `$?`, pipe through `tail`, or write logs to `/tmp`. Keep logs private and exclude secrets.
+- Run independent commands in separate tool calls.
