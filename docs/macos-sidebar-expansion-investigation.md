@@ -53,3 +53,22 @@ button count, root count and descendant count before and after one press with
 search off and a stable list. Scroll to the end and check for Show Fewer.
 If more than five roots were hidden and only five appear, compare the rendered
 root count with the full family count before changing the expansion logic.
+
+## Follow-up with real session metadata
+
+A second snapshot from the installed CLI returned 151 active items with 57
+roots. A temporary Swift harness ran the production family grouping, preview,
+toggle and row selection functions on the Mac. It used session IDs, parent
+links, status, raw working-directory groups and the saved pins. The harness
+used a minimal model adapter, no search, no selection, no child ordering
+override and an empty unread set. These inputs isolate expansion from live
+attention state. They do not reproduce a rendered window.
+
+| Compact roots | After one toggle | After closing and reopening the group |
+| ---: | ---: | ---: |
+| 5 | 27 | 27 |
+| 2 | 5 | 5 |
+| 2 | 5 | 5 |
+
+One toggle exposed all 22 hidden roots in the largest group. A five-row
+preview and a five-row increment are distinct observations.
