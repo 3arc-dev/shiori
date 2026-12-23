@@ -4,11 +4,19 @@ import ShioriShared
 @testable import ShioriApp
 
 private actor JudgeTransport: TestRPCTransport {
+    var conflict = false
+    func conflictOnce() { conflict = true }
     private var requests: [(method: String, params: JudgeJSON)] = []
     func call(method: String, params: Data) async throws -> Data {
         requests.append((method, try JSONDecoder().decode(JudgeJSON.self, from: params)))
         let result: JudgeJSON
         switch method {
+        case "autoApproval.set" where conflict:
+            conflict = false
+            throw APIError.rpc(code: "invalid_params", message: "Approval rules have changed. Reopen settings")
+        case "approvalSettings.get":
+            result = .object(["patterns": .array([.string("removed"), .string("remote")]),
+                              "commands": .array([]), "mcp": .array([]), "exactCommands": .array([])])
         case "autoApproval.test":
             result = .object(["allow": .bool(false), "summary": .string("Review"), "reason": .string("excluded"), "durationMs": .number(8)])
         case "autoApproval.history":
@@ -133,6 +141,59 @@ final class JudgeSettingsTests: XCTestCase {
         XCTAssertEqual(requests[0].params, .object(["key": .string("synthetic-key"), "baseURL": .string("https://example.com/v1"), "preset": .string("custom")]))
         XCTAssertEqual(requests[1].method, "judgeKey.clear")
         XCTAssertEqual(requests[1].params, .object([:]))
+    }
+
+    @MainActor
+    func testSaveRejectsOutOfRangeConfidenceBeforeRPC() async {
+        let transport = JudgeTransport()
+        let store = AppStore(api: APIClient(transport: transport))
+        for (scope, value) in [("", 0.89), ("p", 1.01)] {
+            let form = AutoApprovalForm()
+            form.loadRules(ApprovalSettings(mcp: [], commands: [], patterns: []))
+            form.draft.set("minConfidence", value: .number(value), project: scope)
+            do {
+                try await form.save(using: store)
+                XCTFail("Expected confidence validation to fail")
+            } catch {
+                XCTAssertEqual(UILanguage.japanese.approvalMessage(error.localizedDescription),
+                               "最低信頼度は0.90〜1.00の範囲で入力してください。")
+            }
+        }
+        let requests = await transport.captured()
+        XCTAssertTrue(requests.isEmpty)
+    }
+
+    @MainActor
+    func testConfidenceSaveOnlySendsChangedJudgeField() async throws {
+        let transport = JudgeTransport()
+        let form = AutoApprovalForm()
+        form.loadRules(ApprovalSettings(mcp: [], commands: [], patterns: ["existing"]))
+        form.saved = JudgeDraft(settings: ["enabled": .bool(false), "minConfidence": .number(0.95)])
+        form.draft = form.saved
+        form.draft.settings["minConfidence"] = .number(0.9)
+        try await form.save(using: AppStore(api: APIClient(transport: transport)))
+        let requests = await transport.captured()
+        XCTAssertEqual(requests.map(\.method), ["judgeSettings.set"])
+        XCTAssertEqual(requests.first?.params, .object(["settings": .object(["minConfidence": .number(0.9)])]))
+    }
+
+    @MainActor
+    func testCombinedSaveReappliesRuleEditsAfterConflict() async throws {
+        let transport = JudgeTransport()
+        await transport.conflictOnce()
+        let form = AutoApprovalForm()
+        form.loadRules(ApprovalSettings(mcp: [], commands: [], patterns: ["removed", "deletedRemotely"]))
+        form.patternText = "deletedRemotely\nlocal"
+        form.draft.settings["minConfidence"] = .number(0.9)
+        try await form.save(using: AppStore(api: APIClient(transport: transport)))
+        let requests = await transport.captured()
+        XCTAssertEqual(requests.map(\.method), ["autoApproval.set", "approvalSettings.get", "autoApproval.set"])
+        guard case .object(let params) = requests.last?.params,
+              case .object(let rules) = params["settings"] else { return XCTFail("Missing rules") }
+        XCTAssertEqual(rules["previousPatterns"], .array([.string("removed"), .string("remote")]))
+        XCTAssertEqual(rules["patterns"], .array([.string("remote"), .string("local")]))
+        XCTAssertEqual(params["judge"], .object(["minConfidence": .number(0.9)]))
+        XCTAssertFalse(form.changed)
     }
 
     func testSettingsRPCUsesExpectedMethodsAndParams() async throws {

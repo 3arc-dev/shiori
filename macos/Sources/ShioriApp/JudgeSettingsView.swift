@@ -232,6 +232,89 @@ final class AutoApprovalForm {
         confirmed = saved.hasProviderConsent ? saved.destinations : []
     }
 
+    private static func mergeRules<T: Equatable>(_ old: [T], _ local: [T], into current: [T]) -> [T] {
+        if current == old { return local }
+        return current.filter { !old.contains($0) || local.contains($0) }
+            + local.filter { !old.contains($0) && !current.contains($0) }
+    }
+
+    private func updatedProjects(_ edited: JudgeDraft, latest: JudgeDraft) -> JudgeJSON {
+        // The core replaces the entire projects map, including inherited-field removals.
+        var result = latest
+        func patterns(_ value: JudgeJSON?) -> [JudgeJSON] {
+            if case .array(let items) = value { return items }
+            return []
+        }
+        for id in saved.scopes.union(edited.scopes) where !id.isEmpty {
+            let before = saved.overrides(id)
+            let after = edited.overrides(id)
+            for key in Set(before.keys).union(after.keys) where before[key] != after[key] {
+                var value = after[key]
+                if key == "patterns" {
+                    let merged = Self.mergeRules(patterns(before[key]), patterns(value),
+                                                 into: patterns(latest.overrides(id)[key]))
+                    value = merged.isEmpty ? nil : .array(merged)
+                }
+                result.set(key, value: value, project: id)
+            }
+        }
+        return result.settings["projects"] ?? .object([:])
+    }
+
+    @MainActor
+    func save(using store: AppStore) async throws {
+        guard var baseline = savedRules else { return }
+        let original = saved.cleanedSettings
+        let edited = JudgeDraft(settings: draft.cleanedSettings)
+        for scope in edited.scopes {
+            let before = scope.isEmpty ? original : saved.overrides(scope)
+            let after = scope.isEmpty ? edited.settings : edited.overrides(scope)
+            if after["minConfidence"] != before["minConfidence"],
+               case .number(let confidence) = after["minConfidence"],
+               !(0.90...1.00).contains(confidence) {
+                throw APIError.invalidResponse("Minimum confidence must be between 0.90 and 1.00.")
+            }
+        }
+        var patch = edited.settings.filter { original[$0.key] != $0.value }
+        // The initial session selection can be a UI default until consent is given.
+        if edited.session, patch["consentProvider"] != nil {
+            for key in ["provider", "model", "effort"] { patch[key] = edited.settings[key] }
+        }
+        var next = rules
+        let rulesChanged = next.patterns != baseline.patterns
+        for attempt in 0...1 {
+            if patch["projects"] != nil {
+                let latest = JudgeDraft(settings: try await store.loadJudgeSettings().settings)
+                patch["projects"] = updatedProjects(edited, latest: latest)
+            }
+            do {
+                if !rulesChanged {
+                    if patch.isEmpty { draft = saved }
+                    else { apply(try await store.saveJudgeSettings(patch)) }
+                } else {
+                    let previous = baseline.exactCommands ?? []
+                    if patch.isEmpty {
+                        try await store.saveApprovalSettings(next, previousExactCommands: previous)
+                        draft = saved
+                    } else {
+                        apply(try await store.saveAutoApproval(next, previousExactCommands: previous, judge: patch))
+                    }
+                    loadRules(next)
+                }
+                return
+            } catch let error as APIError where attempt == 0 && (error.isConflict ||
+                error.localizedDescription == "Approval rules have changed. Reopen settings" ||
+                error.localizedDescription == "Exact-match rules have changed. Reopen settings") {
+                let latest = try await store.loadApprovalSettings()
+                guard let current = latest.patterns else { throw error }
+                next.patterns = Self.mergeRules(baseline.patterns ?? [], next.patterns ?? [], into: current)
+                next.previousPatterns = current
+                baseline = latest
+                if !rulesChanged { loadRules(latest) }
+            }
+        }
+    }
+
     func needsConsent(_ next: JudgeDraft) -> Bool {
         let destinations = next.destinations
         guard !destinations.isEmpty else { return false }
@@ -618,24 +701,18 @@ struct JudgeSettingsView: View {
         Task {
             defer { form.busy = false }
             do {
-                let settings = draft.cleanedSettings
                 switch action {
                 case .save:
-                    let rules = form.rules
-                    let response = try await store.saveAutoApproval(
-                        rules, previousExactCommands: form.savedRules?.exactCommands ?? [], judge: settings
-                    )
-                    form.loadRules(rules)
-                    form.apply(response)
+                    try await form.save(using: store)
                     form.saveState = .saved
                 case .test:
                     form.result = try await store.testAutoApproval(
-                        form.rules, judge: settings, projectID: project, command: form.testCommand
+                        form.rules, judge: draft.cleanedSettings, projectID: project, command: form.testCommand
                     )
                 }
             } catch {
                 if action == .save { form.saveState = .failed }
-                else { form.error = error.localizedDescription }
+                form.error = error.localizedDescription
             }
         }
     }
