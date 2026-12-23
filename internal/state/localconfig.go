@@ -2,6 +2,7 @@ package state
 
 import (
 	"encoding/json"
+	"encoding/json/jsontext"
 	"errors"
 	"fmt"
 	"os"
@@ -215,4 +216,30 @@ func (s *Store) SaveAutoArchivePreferences(fields map[string]json.RawMessage) er
 		return err
 	}
 	return s.withConfigLock(func() error { return writeFile(filepath.Join(s.root, "local", "auto-archive.json"), data, false) })
+}
+
+// MirrorAutoArchivePreferences preserves invalid or extended local files.
+// The caller has validated both incoming fields before touching any store.
+func (s *Store) MirrorAutoArchivePreferences(fields map[string]json.RawMessage) error {
+	data, err := json.Marshal(fields)
+	if err != nil {
+		return err
+	}
+	return s.withConfigLock(func() error {
+		path := filepath.Join(s.root, "local", "auto-archive.json")
+		old, err := os.ReadFile(path)
+		if err == nil {
+			var saved map[string]int
+			if !jsontext.Value(old).IsValid() || json.Unmarshal(old, &saved) != nil || len(saved) != 2 || saved["keep"] < 1 || saved["keep"] > 1000 || saved["hours"] < 1 || saved["hours"] > 8760 {
+				return domain.Invalid("Cannot replace local auto-archive settings")
+			}
+			normalized, _ := json.Marshal(saved)
+			if string(normalized) == string(data) {
+				return nil
+			}
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+		return writeFile(path, data, false)
+	})
 }

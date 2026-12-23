@@ -13,6 +13,7 @@ Start with the [macOS](../README.md#build-the-macos-app) or [Linux](../linux/REA
 ## Configure Shiori
 
 - [Providers, permissions, quotas, and notifications](configuration.md)
+- [Mirror desktop settings alongside history](settings-sync.md)
 - [Provider interfaces and protocols](providers.md)
 - [Privacy, data storage, and network access](privacy.md)
 - [Security reporting](../SECURITY.md)

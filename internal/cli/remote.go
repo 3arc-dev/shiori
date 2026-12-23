@@ -52,7 +52,7 @@ func readRemoteConfig(root string) (remoteConfig, error) {
 
 func setupRemote(ctx context.Context, store *state.Store, instance string, uiMethods, remoteMethods socketapi.Methods, warn func(error)) func() {
 	root := store.Root()
-	syncer := remote.StartSync(ctx, store, warn)
+	syncer := remote.StartSync(ctx, store, warn, applyPreferences)
 	registerTargetMethods(store, syncer, uiMethods)
 	uiMethods["remote.handoffWrites"] = handle(func(_ context.Context, p struct {
 		Action            string

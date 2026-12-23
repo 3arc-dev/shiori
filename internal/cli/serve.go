@@ -303,6 +303,9 @@ func (c *commandLine) serve(args []string, inherited, daemon bool) (serveErr err
 
 func (c *commandLine) httpsMethods(ui *app.UI, methods socketapi.Methods) socketapi.Methods {
 	remoteMethods := socketapi.Methods{}
+	remoteMethods["history.preferences"] = remote.PreferenceReader(c.store.Root(), func(ctx context.Context, archive bool) ([]byte, error) {
+		return readPortablePreferences(ctx, c.store.Root(), archive, macDefaultsSuite)
+	})
 	remoteMethods["history.manifest"] = handle(func(ctx context.Context, p struct {
 		Owner                         string
 		After, HighWater, MaxSequence uint64

@@ -4,6 +4,8 @@ Shiori stores session state locally and has no Shiori-operated cloud service or 
 
 ## Local state
 
+[Settings mirroring](settings-sync.md) is off by default. An enrolled desktop can read selected presentation preferences, desktop alert switches and, with additional opt-in, auto-archive thresholds. It cannot set approvals, choose models or change execution permissions.
+
 Both the app and CLI use the state directory selected by `SHIORI_STATE_DIR`, an absolute `XDG_STATE_HOME` followed by `shiori`, or `~/.local/state/shiori`. Compare the state roots with `shiori status --json` when a CLI run does not appear in the app.
 
 The directory contains:

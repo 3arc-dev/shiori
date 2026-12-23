@@ -374,6 +374,87 @@ func (x *GetBatchResponse) GetData() []byte {
 	return nil
 }
 
+type GetPreferencesRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetPreferencesRequest) Reset() {
+	*x = GetPreferencesRequest{}
+	mi := &file_shiori_history_v1_history_proto_msgTypes[5]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetPreferencesRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetPreferencesRequest) ProtoMessage() {}
+
+func (x *GetPreferencesRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_shiori_history_v1_history_proto_msgTypes[5]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetPreferencesRequest.ProtoReflect.Descriptor instead.
+func (*GetPreferencesRequest) Descriptor() ([]byte, []int) {
+	return file_shiori_history_v1_history_proto_rawDescGZIP(), []int{5}
+}
+
+type GetPreferencesResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Strictly validated portable preferences. Never a configuration file.
+	Snapshot      []byte `protobuf:"bytes,1,opt,name=snapshot,proto3" json:"snapshot,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetPreferencesResponse) Reset() {
+	*x = GetPreferencesResponse{}
+	mi := &file_shiori_history_v1_history_proto_msgTypes[6]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetPreferencesResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetPreferencesResponse) ProtoMessage() {}
+
+func (x *GetPreferencesResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_shiori_history_v1_history_proto_msgTypes[6]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetPreferencesResponse.ProtoReflect.Descriptor instead.
+func (*GetPreferencesResponse) Descriptor() ([]byte, []int) {
+	return file_shiori_history_v1_history_proto_rawDescGZIP(), []int{6}
+}
+
+func (x *GetPreferencesResponse) GetSnapshot() []byte {
+	if x != nil {
+		return x.Snapshot
+	}
+	return nil
+}
+
 var File_shiori_history_v1_history_proto protoreflect.FileDescriptor
 
 const file_shiori_history_v1_history_proto_rawDesc = "" +
@@ -408,9 +489,13 @@ const file_shiori_history_v1_history_proto_rawDesc = "" +
 	"\bsequence\x18\x02 \x01(\x04R\bsequence\">\n" +
 	"\x10GetBatchResponse\x12\x16\n" +
 	"\x06offset\x18\x01 \x01(\x04R\x06offset\x12\x12\n" +
-	"\x04data\x18\x02 \x01(\fR\x04data2\xcc\x01\n" +
+	"\x04data\x18\x02 \x01(\fR\x04data\"\x17\n" +
+	"\x15GetPreferencesRequest\"4\n" +
+	"\x16GetPreferencesResponse\x12\x1a\n" +
+	"\bsnapshot\x18\x01 \x01(\fR\bsnapshot2\xb3\x02\n" +
 	"\x12HistorySyncService\x12_\n" +
-	"\fListManifest\x12&.shiori.history.v1.ListManifestRequest\x1a'.shiori.history.v1.ListManifestResponse\x12U\n" +
+	"\fListManifest\x12&.shiori.history.v1.ListManifestRequest\x1a'.shiori.history.v1.ListManifestResponse\x12e\n" +
+	"\x0eGetPreferences\x12(.shiori.history.v1.GetPreferencesRequest\x1a).shiori.history.v1.GetPreferencesResponse\x12U\n" +
 	"\bGetBatch\x12\".shiori.history.v1.GetBatchRequest\x1a#.shiori.history.v1.GetBatchResponse0\x01BEZCgithub.com/3arc-dev/shiori/internal/gen/shiori/history/v1;historyv1b\x06proto3"
 
 var (
@@ -425,23 +510,27 @@ func file_shiori_history_v1_history_proto_rawDescGZIP() []byte {
 	return file_shiori_history_v1_history_proto_rawDescData
 }
 
-var file_shiori_history_v1_history_proto_msgTypes = make([]protoimpl.MessageInfo, 5)
+var file_shiori_history_v1_history_proto_msgTypes = make([]protoimpl.MessageInfo, 7)
 var file_shiori_history_v1_history_proto_goTypes = []any{
-	(*ListManifestRequest)(nil),  // 0: shiori.history.v1.ListManifestRequest
-	(*ListManifestResponse)(nil), // 1: shiori.history.v1.ListManifestResponse
-	(*BatchInfo)(nil),            // 2: shiori.history.v1.BatchInfo
-	(*GetBatchRequest)(nil),      // 3: shiori.history.v1.GetBatchRequest
-	(*GetBatchResponse)(nil),     // 4: shiori.history.v1.GetBatchResponse
+	(*ListManifestRequest)(nil),    // 0: shiori.history.v1.ListManifestRequest
+	(*ListManifestResponse)(nil),   // 1: shiori.history.v1.ListManifestResponse
+	(*BatchInfo)(nil),              // 2: shiori.history.v1.BatchInfo
+	(*GetBatchRequest)(nil),        // 3: shiori.history.v1.GetBatchRequest
+	(*GetBatchResponse)(nil),       // 4: shiori.history.v1.GetBatchResponse
+	(*GetPreferencesRequest)(nil),  // 5: shiori.history.v1.GetPreferencesRequest
+	(*GetPreferencesResponse)(nil), // 6: shiori.history.v1.GetPreferencesResponse
 }
 var file_shiori_history_v1_history_proto_depIdxs = []int32{
 	2, // 0: shiori.history.v1.ListManifestResponse.batches:type_name -> shiori.history.v1.BatchInfo
 	2, // 1: shiori.history.v1.ListManifestResponse.comparison_only:type_name -> shiori.history.v1.BatchInfo
 	0, // 2: shiori.history.v1.HistorySyncService.ListManifest:input_type -> shiori.history.v1.ListManifestRequest
-	3, // 3: shiori.history.v1.HistorySyncService.GetBatch:input_type -> shiori.history.v1.GetBatchRequest
-	1, // 4: shiori.history.v1.HistorySyncService.ListManifest:output_type -> shiori.history.v1.ListManifestResponse
-	4, // 5: shiori.history.v1.HistorySyncService.GetBatch:output_type -> shiori.history.v1.GetBatchResponse
-	4, // [4:6] is the sub-list for method output_type
-	2, // [2:4] is the sub-list for method input_type
+	5, // 3: shiori.history.v1.HistorySyncService.GetPreferences:input_type -> shiori.history.v1.GetPreferencesRequest
+	3, // 4: shiori.history.v1.HistorySyncService.GetBatch:input_type -> shiori.history.v1.GetBatchRequest
+	1, // 5: shiori.history.v1.HistorySyncService.ListManifest:output_type -> shiori.history.v1.ListManifestResponse
+	6, // 6: shiori.history.v1.HistorySyncService.GetPreferences:output_type -> shiori.history.v1.GetPreferencesResponse
+	4, // 7: shiori.history.v1.HistorySyncService.GetBatch:output_type -> shiori.history.v1.GetBatchResponse
+	5, // [5:8] is the sub-list for method output_type
+	2, // [2:5] is the sub-list for method input_type
 	2, // [2:2] is the sub-list for extension type_name
 	2, // [2:2] is the sub-list for extension extendee
 	0, // [0:2] is the sub-list for field type_name
@@ -458,7 +547,7 @@ func file_shiori_history_v1_history_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_shiori_history_v1_history_proto_rawDesc), len(file_shiori_history_v1_history_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   5,
+			NumMessages:   7,
 			NumExtensions: 0,
 			NumServices:   1,
 		},
