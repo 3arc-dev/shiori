@@ -686,14 +686,10 @@ struct ContentView: View {
                 }
                 // Wait for the destination section to render its rows before scrolling.
                 .onChange(of: sidebarScrollTarget) { _, id in
-                    if let id { proxy.scrollTo(id) }
-                }
-                .onChange(of: store.sidebarExpansion) { old, new in
-                    guard isSidebarSessionListFocused, let id = sidebarCursor.id,
-                          let group = store.groupedThreads.first(where: { $0.moreRowId == id }),
-                          old.showsAll(group.id, isSearching: isSidebarSearching) != new.showsAll(group.id, isSearching: isSidebarSearching)
-                    else { return }
-                    proxy.scrollTo(id)
+                    if let id {
+                        proxy.scrollTo(id)
+                        sidebarScrollTarget = nil
+                    }
                 }
                 .onChange(of: isSidebarSessionListFocused ? sidebarRowIds : nil) { previous, ids in
                     guard let ids else { sidebarCursor.id = nil; return }
@@ -716,6 +712,7 @@ struct ContentView: View {
                                 store.sidebarExpansion.toggle(groupId: group.id, selectedGroupId: selectedSidebarGroupId(in: groups))
                             } else if let group = groups.first(where: { $0.moreRowId == id }) {
                                 store.sidebarExpansion.toggleFullList(group.id)
+                                sidebarScrollTarget = id
                             } else {
                                 store.selectThread(id, focusPrompt: false)
                             }
