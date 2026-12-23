@@ -2749,6 +2749,10 @@ public func resolveNewSessionSettings(
 
 // MARK: - Permission Popup
 
+public func isHighRiskApproval(_ risk: String?) -> Bool {
+    risk == "high"
+}
+
 public struct PendingPermissionRequest: Equatable, Sendable, Identifiable {
     public var threadId: String
     public var threadTitle: String
