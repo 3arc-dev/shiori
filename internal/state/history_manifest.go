@@ -45,15 +45,16 @@ type Manifest struct {
 // The directory cache can detect appends but not edits in place. Bind each
 // digest to the bytes that actually passed replay, not a subsequent read.
 type batchStamp struct {
-	length uint64
-	digest [sha256.Size]byte
+	threadID string
+	length   uint64
+	digest   [sha256.Size]byte
 }
 
-func (tx *Tx) recordBatch(owner string, data []byte) {
+func (tx *Tx) recordBatch(owner, threadID string, data []byte) {
 	if tx.replayed == nil {
 		tx.replayed = map[string][]batchStamp{}
 	}
-	tx.replayed[owner] = append(tx.replayed[owner], batchStamp{uint64(len(data)), sha256.Sum256(data)})
+	tx.replayed[owner] = append(tx.replayed[owner], batchStamp{threadID, uint64(len(data)), sha256.Sum256(data)})
 }
 
 func CanonicalOwner(owner string) bool {
@@ -108,21 +109,15 @@ func (tx *Tx) inspectBatch(ctx context.Context, owner string, seq uint64) (Batch
 		return info, err
 	}
 	defer f.Close()
-	stat, err := f.Stat()
+	digest := sha256.New()
+	limit := int64(MaxBatchSize)
+	if seq <= tx.applied[owner] {
+		limit = min(limit, int64(tx.replayed[owner][seq-1].length))
+	}
+	n, err := copyHistoryBatch(ctx, f, digest, limit)
+	info.Length = uint64(n)
 	if err != nil {
 		return info, err
-	}
-	info.Length = uint64(stat.Size())
-	if info.Length == 0 || info.Length > MaxBatchSize {
-		return info, errInvalidHistory
-	}
-	digest := sha256.New()
-	if err := ctx.Err(); err != nil {
-		return info, err
-	}
-	n, err := io.Copy(digest, io.LimitReader(f, stat.Size()+1))
-	if err != nil || n != stat.Size() {
-		return info, errInvalidHistory
 	}
 	info.SHA256 = digest.Sum(nil)
 	if seq <= tx.applied[owner] {
@@ -308,25 +303,36 @@ func (s *Store) StreamBatch(ctx context.Context, owner string, seq uint64, send 
 	// Network writes must not hold a state lock. Check the exact bytes before
 	// sending any of them, including for a direct request without a manifest.
 	digest := sha256.New()
-	n, err := io.Copy(digest, io.LimitReader(f, int64(stamp.length)+1))
-	if err != nil || uint64(n) != stamp.length || !bytes.Equal(digest.Sum(nil), stamp.digest[:]) {
+	n, err := copyHistoryBatch(ctx, f, digest, int64(stamp.length))
+	if err != nil {
+		return err
+	}
+	if uint64(n) != stamp.length || !bytes.Equal(digest.Sum(nil), stamp.digest[:]) {
 		return errInvalidHistory
 	}
 	if _, err := f.Seek(0, io.SeekStart); err != nil {
 		return err
 	}
-	for pos := uint64(0); pos < stamp.length; {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		chunk := make([]byte, min(BatchChunkSize, stamp.length-pos))
-		if _, err := io.ReadFull(f, chunk); err != nil {
-			return err
-		}
-		if err := send(pos, chunk); err != nil {
-			return err
-		}
-		pos += uint64(len(chunk))
+	stream := &batchStream{send: send}
+	n, err = copyHistoryBatch(ctx, f, stream, int64(stamp.length))
+	if err != nil {
+		return err
+	}
+	if uint64(n) != stamp.length {
+		return errInvalidHistory
 	}
 	return ctx.Err()
+}
+
+type batchStream struct {
+	send   func(uint64, []byte) error
+	offset uint64
+}
+
+func (s *batchStream) Write(p []byte) (int, error) {
+	if err := s.send(s.offset, bytes.Clone(p)); err != nil {
+		return 0, err
+	}
+	s.offset += uint64(len(p))
+	return len(p), nil
 }

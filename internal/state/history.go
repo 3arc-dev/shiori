@@ -260,7 +260,7 @@ func (tx *Tx) loadMachine(root, machineID string, own bool) {
 }
 
 func (tx *Tx) applySeqFile(dir, machineID string, seq uint64, name string, own bool) (bool, string) {
-	data, err := readFile(filepath.Join(dir, name))
+	data, err := readHistoryBatch(filepath.Join(dir, name))
 	if err != nil {
 		return false, "Invalid history JSON"
 	}
@@ -305,7 +305,7 @@ func (tx *Tx) applyBatch(data []byte, machineID string, seq uint64, own bool) (b
 	if item.Seq != seq || item.MachineID != machineID || tx.apply(item) != nil {
 		return false, "Invalid history identifier, schema, or state transition"
 	}
-	tx.recordBatch(machineID, data)
+	tx.recordBatch(machineID, item.ThreadID, data)
 	return true, ""
 }
 
@@ -893,7 +893,7 @@ func (tx *Tx) append(id string, at string, changes ...change) error {
 		return err
 	}
 	tx.seq = item.Seq
-	tx.recordBatch(item.MachineID, data)
+	tx.recordBatch(item.MachineID, id, data)
 	if tx.applied == nil {
 		tx.applied = map[string]uint64{}
 	}

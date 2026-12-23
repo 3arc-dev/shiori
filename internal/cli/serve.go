@@ -113,6 +113,9 @@ func (c *commandLine) serve(args []string, inherited, daemon bool) (serveErr err
 	go func() {
 		defer close(swept)
 		for {
+			if err := c.store.CompressArchivedHistory(ctx); err != nil && ctx.Err() == nil {
+				warn(err)
+			}
 			select {
 			case <-ctx.Done():
 				return
