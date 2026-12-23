@@ -4,10 +4,33 @@ import XCTest
 @testable import ShioriApp
 
 final class SessionShortcutTests: XCTestCase {
+    func testKeymapScopesAlternativesAndValidation() throws {
+        let map = try Keymap("""
+        # Navigation
+        sidebar.down j down
+        messages.up j
+        prompt.send ctrl+return
+        app.stop none
+        """)
+        XCTAssertEqual(map.action("sidebar", KeyStroke("j", [])), "down")
+        XCTAssertEqual(map.action("sidebar", KeyStroke(.downArrow, [])), "down")
+        XCTAssertEqual(map.action("messages", KeyStroke("j", [])), "up")
+        XCTAssertEqual(map.action("prompt", KeyStroke(.return, .control)), "send")
+        XCTAssertNil(map.action("prompt", KeyStroke(.return, [])))
+        XCTAssertNil(map.shortcut("app.stop"))
+        for invalid in ["sidebar.up j", "sidebar.down k", "unknown j", "sidebar.up ctrl+oops"] {
+            XCTAssertThrowsError(try Keymap("sidebar.down j\n" + invalid)) {
+                XCTAssertTrue($0.localizedDescription.contains("Line 2"))
+            }
+        }
+    }
+
     @MainActor
     func testPrefixRebindingConsumesOnlyOneCommandAndItsRepeats() throws {
         _ = NSApplication.shared
         var keys = SessionShortcutKeys()
+        let standard = try Keymap(Keymap.defaults)
+        let custom = try Keymap(Keymap.defaults.replacingOccurrences(of: "ctrl+b", with: "ctrl+g"))
 
         func key(_ value: String, _ code: UInt16, _ time: TimeInterval,
                  modifiers: NSEvent.ModifierFlags = [], type: NSEvent.EventType = .keyDown,
@@ -18,28 +41,28 @@ final class SessionShortcutTests: XCTestCase {
             ))
         }
         for shortcut in [SessionShortcut.sidebar, .messages] {
-            let command = try key(shortcut.rawValue, shortcut == .sidebar ? 1 : 46, 0.2)
+            let command = try key(shortcut == .sidebar ? "s" : "m", shortcut == .sidebar ? 1 : 46, 0.2)
             let prefix = try key("b", 11, 0.1, modifiers: .control)
-            XCTAssertEqual(keys.handle(command, prefix: "B", enabled: true), .pass)
-            XCTAssertEqual(keys.handle(prefix, prefix: "B", enabled: true), .consume)
-            XCTAssertEqual(keys.handle(command, prefix: "B", enabled: false), .pass)
-            XCTAssertEqual(keys.handle(command, prefix: "B", enabled: true), .pass)
-            XCTAssertEqual(keys.handle(prefix, prefix: "B", enabled: true), .consume)
-            XCTAssertEqual(keys.handle(command, prefix: "B", enabled: true), .run(shortcut))
+            XCTAssertEqual(keys.handle(command, map: standard, enabled: true), .pass)
+            XCTAssertEqual(keys.handle(prefix, map: standard, enabled: true), .consume)
+            XCTAssertEqual(keys.handle(command, map: standard, enabled: false), .pass)
+            XCTAssertEqual(keys.handle(command, map: standard, enabled: true), .pass)
+            XCTAssertEqual(keys.handle(prefix, map: standard, enabled: true), .consume)
+            XCTAssertEqual(keys.handle(command, map: standard, enabled: true), .run(shortcut))
         }
-        XCTAssertEqual(keys.handle(try key("b", 11, 1, modifiers: .control), prefix: "G", enabled: true), .pass)
-        XCTAssertEqual(keys.handle(try key("g", 5, 2, modifiers: .control), prefix: "G", enabled: true), .consume)
-        XCTAssertEqual(keys.handle(try key("g", 5, 2.1, type: .keyUp), prefix: "G", enabled: true), .consume)
-        XCTAssertEqual(keys.handle(try key(" ", 49, 2.2), prefix: "G", enabled: true), .run(.search))
-        XCTAssertEqual(keys.handle(try key(" ", 49, 2.3, repeats: true), prefix: "G", enabled: false), .consume)
-        XCTAssertEqual(keys.handle(try key(" ", 49, 2.4, type: .keyUp), prefix: "G", enabled: false), .consume)
-        XCTAssertEqual(keys.handle(try key("n", 45, 2.5), prefix: "G", enabled: true), .pass)
+        XCTAssertEqual(keys.handle(try key("b", 11, 1, modifiers: .control), map: custom, enabled: true), .pass)
+        XCTAssertEqual(keys.handle(try key("g", 5, 2, modifiers: .control), map: custom, enabled: true), .consume)
+        XCTAssertEqual(keys.handle(try key("g", 5, 2.1, type: .keyUp), map: custom, enabled: true), .consume)
+        XCTAssertEqual(keys.handle(try key(" ", 49, 2.2), map: custom, enabled: true), .run(.search))
+        XCTAssertEqual(keys.handle(try key(" ", 49, 2.3, repeats: true), map: custom, enabled: false), .consume)
+        XCTAssertEqual(keys.handle(try key(" ", 49, 2.4, type: .keyUp), map: custom, enabled: false), .consume)
+        XCTAssertEqual(keys.handle(try key("n", 45, 2.5), map: custom, enabled: true), .pass)
 
-        XCTAssertEqual(keys.handle(try key("g", 5, 3, modifiers: .control), prefix: "G", enabled: true), .consume)
-        XCTAssertEqual(keys.handle(try key("g", 5, 3.1, type: .keyUp), prefix: "G", enabled: true), .consume)
-        XCTAssertEqual(keys.handle(try key("N", 45, 3.2, modifiers: .shift), prefix: "G", enabled: true), .run(.newProject))
-        XCTAssertEqual(keys.handle(try key("g", 5, 4, modifiers: .control), prefix: "G", enabled: true), .consume)
-        XCTAssertEqual(keys.handle(try key("f", 3, 5.6), prefix: "G", enabled: true), .pass)
+        XCTAssertEqual(keys.handle(try key("g", 5, 3, modifiers: .control), map: custom, enabled: true), .consume)
+        XCTAssertEqual(keys.handle(try key("g", 5, 3.1, type: .keyUp), map: custom, enabled: true), .consume)
+        XCTAssertEqual(keys.handle(try key("N", 45, 3.2, modifiers: .shift), map: custom, enabled: true), .run(.newProject))
+        XCTAssertEqual(keys.handle(try key("g", 5, 4, modifiers: .control), map: custom, enabled: true), .consume)
+        XCTAssertEqual(keys.handle(try key("f", 3, 5.6), map: custom, enabled: true), .pass)
     }
 
     func testSidebarCursorTracksVisibleRowsWithoutWrapping() {

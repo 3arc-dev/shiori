@@ -412,7 +412,7 @@ final class ShioriTests: XCTestCase {
             var actions: [String] = []
             editor.onRewindKey = { key in
                 guard selecting else { return false }
-                if key == 36 {
+                if key == .confirm {
                     actions.append("rewind")
                     return true
                 }
@@ -531,8 +531,9 @@ final class ShioriTests: XCTestCase {
         editor.isEditable = true
         editor.string = "Unsent"
         editor.onSubmit = { XCTFail("Rewind must not submit") }
-        var keys: [UInt16] = []
+        var keys: [RewindKey] = []
         editor.onRewindKey = { key in
+            if key == .cancel { return false }
             keys.append(key)
             return true
         }
@@ -550,7 +551,7 @@ final class ShioriTests: XCTestCase {
         try press(126, at: 5)
         try press(125, at: 6)
         try press(36, at: 7)
-        XCTAssertEqual(keys, [53, 126, 125, 36])
+        XCTAssertEqual(keys, [.messages, .moveUp, .moveDown, .confirm])
         XCTAssertEqual(editor.string, "Unsent")
     }
 

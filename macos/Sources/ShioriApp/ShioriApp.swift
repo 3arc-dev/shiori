@@ -82,6 +82,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
 
 @main
 struct ShioriApp: App {
+    @AppStorage(Keymap.setting) private var bindings = Keymap.initial
+
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @State private var store = AppStore()
     @AppStorage(UILanguage.defaultsKey) private var languageRaw = UILanguage.system.rawValue
@@ -92,6 +94,7 @@ struct ShioriApp: App {
     }
 
     var body: some Scene {
+        let menuKeys = (try? Keymap(bindings)) ?? Keymap.current
         Window("shiori", id: "main") {
             ContentView(store: store)
                 .shioriFont(.body)
@@ -124,26 +127,26 @@ struct ShioriApp: App {
                     store.showsSettings = true
                     delegate.onReopenWindow?()
                 }
-                .keyboardShortcut(",", modifiers: .command)
+                .keyboardShortcut(menuKeys.shortcut("app.settings"))
             }
             CommandGroup(replacing: .newItem) {
                 Button(UIString.newDraft.text(language)) {
                     store.createNewDraft()
                 }
-                .keyboardShortcut("n", modifiers: [.command])
+                .keyboardShortcut(menuKeys.shortcut("app.newSession"))
                 .disabled(store.showsSettings)
             }
             CommandMenu(UIString.thread.text(language)) {
                 Button(UIString.searchThreads.text(language)) {
                     store.searchFocusTrigger += 1
                 }
-                .keyboardShortcut("f", modifiers: .command)
+                .keyboardShortcut(menuKeys.shortcut("app.search"))
                 .disabled(store.showsSettings || store.isBooting || store.fatalError != nil)
 
                 Button(UIString.rename.text(language)) {
                     store.renameThreadTrigger += 1
                 }
-                .keyboardShortcut("r", modifiers: [.command, .shift])
+                .keyboardShortcut(menuKeys.shortcut("app.rename"))
                 .disabled(
                     store.renameBlocked
                         || store.pendingConfirmation != nil
@@ -158,7 +161,7 @@ struct ShioriApp: App {
                 Button(UIString.stopRun.text(language)) {
                     store.stopCurrentThread()
                 }
-                .keyboardShortcut(".", modifiers: .command)
+                .keyboardShortcut(menuKeys.shortcut("app.stop"))
                 .disabled(store.showsSettings || store.selectedThread?.id != store.selectedThreadId
                     || !(store.selectedThread?.status.isActive ?? false) || (store.selectedThread?.readOnly ?? false)
                     || store.selectedThread?.canStop == false)
@@ -168,7 +171,7 @@ struct ShioriApp: App {
                         store.archiveThread(current)
                     }
                 }
-                .keyboardShortcut(.delete, modifiers: [.command])
+                .keyboardShortcut(menuKeys.shortcut("app.archive"))
                 .disabled(
                     store.showsSettings
                         || store.selectedThread?.id != store.selectedThreadId

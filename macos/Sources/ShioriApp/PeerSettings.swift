@@ -232,7 +232,7 @@ private struct PeerLifecycle: ViewModifier {
                     HStack {
                         Spacer()
                         Button(UIString.cancel.text(language)) { work.confirmation = nil }
-                            .keyboardShortcut(.cancelAction)
+                            .keyboardShortcut(Keymap.current.shortcut("dialog.cancel"))
                         Button(item.title, role: item.destructive ? .destructive : nil) {
                             work.confirmation = nil
                             item.action()
