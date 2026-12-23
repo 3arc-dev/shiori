@@ -152,19 +152,51 @@ func TestUnwrapApprovalShell(t *testing.T) {
 	}
 }
 
-func TestStderrDuplicationOnlyReachesJudge(t *testing.T) {
-	for _, cmd := range []string{"git status 2>&1", "/bin/zsh -lc 'go test ./... 2>&1 | tail -20'", "git diff 2>&1 && pwd"} {
-		s := parseApprovalShell(cmd)
-		if !s.valid || !s.stderrMerged || len(s.operations()) != 0 {
-			t.Fatal(cmd)
-		}
-		if command, _ := sessionAuditCommand(cmd); command != "" {
-			t.Fatal("redirect lost in audit")
+func TestApprovalShellOutputWrapperDiscard(t *testing.T) {
+	for _, redirect := range []string{">/dev/null", "1>/dev/null 2>&1", "2>/dev/null"} {
+		cmd := "/bin/zsh -lc 'swift test' " + redirect
+		if s := parseApprovalShell(cmd); s.valid || s.display != cmd {
+			t.Errorf("expected manual review with original display for %q", cmd)
 		}
 	}
-	for _, cmd := range []string{"git status 2>&1 >out", "cat 2>&2", "pwd 2>&1 | cat <file", "pwd 2>&1 &", "pwd 2>&1 && echo $HOME"} {
-		if parseApprovalShell(cmd).valid {
+	cmd := `bash -c "echo gh'p'_` + strings.Repeat("Ab71fEz4V3gL", 3) + `" >/dev/null`
+	if !parseApprovalShell(cmd).secret() {
+		t.Error("missed split credential inside shell wrapper")
+	}
+}
+
+func TestApprovalShellOutputOnlyReachesSessionJudge(t *testing.T) {
+	for _, cmd := range []string{
+		"git status 2>&1", "git 2>&1 status", "/bin/zsh -lc 'go test ./... 2>&1 | tail -20'", "git diff 2>&1 && pwd",
+		"pwd 2>/dev/null | head", "/bin/zsh -lc 'swift test' 2>&1",
+		"pwd >/dev/null", "pwd 1> /dev/null", "pwd 2>\t/dev/null", "pwd >/dev/null 2>&1",
+		"git status 1> /dev/null \t2>&1", "pwd |& tail -10", "pwd && bash -c 'git status |& head' || pwd",
+	} {
+		s := parseApprovalShell(cmd)
+		if !s.valid || !s.sessionOnly || len(s.operations()) != 0 {
 			t.Fatal(cmd)
+		}
+		if _, ok := NormalizeApprovalCommand(cmd); ok {
+			t.Errorf("normalized %q", cmd)
+		}
+		if command, _ := sessionAuditCommand(cmd); command != "" {
+			t.Fatalf("reusable audit command %q for %q", command, cmd)
+		}
+	}
+	for _, cmd := range []string{
+		"git status 2>&1 >out", "cat 2>&2", "pwd 2>&1 | cat <file", "pwd 2>&1 &", "pwd 2>&1 && echo $HOME",
+		"pwd >/dev/null | head", "pwd 1>/dev/null | head", "pwd | cat >/dev/null 2>&1 | head | tail",
+		">/dev/null", ">/dev/null pwd", "git >/dev/null status", "pwd 0>/dev/null", "pwd 02>/dev/null",
+		"pwd 3>/dev/null", "pwd >>/dev/null", "pwd >|/dev/null", "pwd &>/dev/null", "pwd >'/dev/null'",
+		"pwd >/dev/$file", "pwd >$(echo /dev/null)", "pwd >/dev/nullx", "pwd >/tmp/test.log; tail /tmp/test.log",
+		"pwd >/dev/\\\nnull", "pwd >\\\n/dev/null", "pwd >/dev/null \\\n 2>&1", "pwd 2>&1 >/dev/null",
+		"pwd 2>/dev/null 2>&1", "pwd >/dev/null 2>&2", "pwd >/dev/null 3>&1", "pwd >/dev/null 2>& 1", "pwd >/dev/null 2>&1 2>&1", "pwd >/dev/null &",
+		"pwd |& head &", "pwd 2>&1 |& head", "pwd |& head >/dev/null", "pwd |& head | tail",
+		"pwd | head |& tail", "pwd |& head |& tail", "(pwd) |& head", "pwd |& echo $HOME",
+		"pwd >/dev/null; ret=$?; exit $ret",
+	} {
+		if parseApprovalShell(cmd).valid {
+			t.Errorf("accepted %q", cmd)
 		}
 	}
 }
