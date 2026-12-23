@@ -14,6 +14,8 @@ The directory contains:
 
 The app automatically archives inactive sessions according to recency and project. Pinning a session in the Mac sidebar prevents automatic archiving on that Mac. If you manually archive a pinned session, the Mac app asks for confirmation. Archiving removes the pin, and restoring the session leaves it unpinned. Pins are stored in `local/pinned-threads.json` and do not sync to other machines. Expired archives and manually deleted sessions get a deletion marker. They disappear from normal queries, and prior data can remain in the append-only history. Treat the state directory and backups as sensitive.
 
+The core automatically [compresses archived history](history-compression.md) at startup and hourly. Gzip provides no confidentiality. Upgrade all readers sharing a state directory together. Downgrades after compression are unsupported. Set `SHIORI_HISTORY_COMPRESSION=0` before starting the core or installing the daemon to disable new conversions. Existing compressed files remain readable.
+
 The core communicates with the Mac and Linux apps over Unix sockets for the same operating-system user. A standalone `shiori serve` serves read-only methods on a local socket. Local processes running as the same user can have access to Shiori state or approvals. The local MCP session reader can read across projects within that state directory.
 
 Approval requests and tool events can contain sensitive text supplied by the provider, such as command lines, titles, option labels, and tool input or output. Shiori stores these events in local history so you can inspect and answer requests; provider request and option ID mappings remain in execution-owner memory during the turn. Treat the state directory and backups as sensitive.

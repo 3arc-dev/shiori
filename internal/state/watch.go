@@ -145,7 +145,7 @@ func (w *Watcher) scan(ctx context.Context) error {
 			return err
 		}
 		seq := w.seq + 1
-		data, err := readFile(filepath.Join(dir, fileName(seq)))
+		data, err := readHistoryBatch(filepath.Join(dir, fileName(seq)))
 		if err != nil {
 			return err
 		}

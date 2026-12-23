@@ -85,6 +85,7 @@ var daemonInheritedEnvKeys = []string{
 	"GROK_HOME",
 	"SHIORI_DISABLED_PROVIDERS",
 	"SHIORI_ARCHIVE_RETENTION_DAYS",
+	"SHIORI_HISTORY_COMPRESSION",
 }
 
 func daemonProcessEnv(home, root, path string, lookup func(string) (string, bool)) map[string]string {

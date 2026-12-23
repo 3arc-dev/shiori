@@ -29,31 +29,32 @@ func sharedFixture(t *testing.T, from, to *Store) (batch, domain.HandoffLink) {
 	}}, link
 }
 
+func pullHistoryFixture(t *testing.T, source, dest *Store, owner string) {
+	t.Helper()
+	ctx := t.Context()
+	m, err := source.HistoryManifest(ctx, owner, 0, 0, 0)
+	if err != nil || m.HighWater == 0 || m.Problem() != nil {
+		t.Fatal(m, err)
+	}
+	missing, err := dest.CompareHistory(ctx, source.machine, m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, info := range missing {
+		if _, err := dest.ReceiveBatch(ctx, m, info, func(put func(uint64, []byte) error) error {
+			return source.StreamBatch(ctx, owner, info.Sequence, put)
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 func TestSharedHandoffThroughHub(t *testing.T) {
 	from, to, hub, reader := newTestStore(t), newTestStore(t), newTestStore(t), newTestStore(t)
 	b, link := sharedFixture(t, from, to)
 	update(t, to, func(tx *Tx) error { return tx.append(b.ThreadID, b.At, b.Changes...) })
-	pull := func(source, dest *Store, owner string) {
-		t.Helper()
-		ctx := t.Context()
-		m, err := source.HistoryManifest(ctx, owner, 0, 0, 0)
-		if err != nil || m.HighWater == 0 || m.Problem() != nil {
-			t.Fatal(m, err)
-		}
-		missing, err := dest.CompareHistory(ctx, source.machine, m)
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, info := range missing {
-			if _, err := dest.ReceiveBatch(ctx, m, info, func(put func(uint64, []byte) error) error {
-				return source.StreamBatch(ctx, owner, info.Sequence, put)
-			}); err != nil {
-				t.Fatal(err)
-			}
-		}
-	}
-	pull(to, hub, to.machine)
-	pull(hub, reader, to.machine)
+	pullHistoryFixture(t, to, hub, to.machine)
+	pullHistoryFixture(t, hub, reader, to.machine)
 	requireMissing(t, reader, link.Parent.ThreadID)
 	checkChild := func(child domain.Thread) {
 		if child.Ref == nil || *child.Ref != link.Child || !child.ReadOnly || child.ParentHandoff == nil || *child.ParentHandoff != link ||
@@ -64,8 +65,8 @@ func TestSharedHandoffThroughHub(t *testing.T) {
 	}
 	assertThread(t, reader, b.ThreadID, checkChild)
 	assertThread(t, reader, b.ThreadID, checkChild)
-	pull(from, hub, from.machine)
-	pull(hub, reader, from.machine)
+	pullHistoryFixture(t, from, hub, from.machine)
+	pullHistoryFixture(t, hub, reader, from.machine)
 	reader, err := Open(reader.root)
 	if err != nil {
 		t.Fatal(err)
@@ -92,7 +93,7 @@ func TestSharedHandoffThroughHub(t *testing.T) {
 		t.Fatal(err)
 	}
 	update(t, to, func(tx *Tx) error { return tx.append(b.ThreadID, b.At, change{Kind: "delete"}) })
-	pull(to, reader, to.machine)
+	pullHistoryFixture(t, to, reader, to.machine)
 	assertThread(t, reader, link.Parent.ThreadID, func(parent domain.Thread) {
 		if len(parent.ChildHandoffs) > 0 {
 			t.Fatal("deleted child remains visible")
