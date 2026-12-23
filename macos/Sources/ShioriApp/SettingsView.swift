@@ -328,12 +328,16 @@ struct SettingsView: View {
                 Text(String(format: UIString.archiveRetention.text(language), ThreadItem.archiveRetentionDays().formatted()))
                     .foregroundStyle(.secondary)
                 SettingsSaveRow(language: language, state: $archiveSave, changed: draft != archiveSaved) {
-                    do {
-                        try draft.save(to: AutoArchiveSettings.fileURL())
-                        self.archiveSaved = draft
-                        archiveSave = .saved
-                    } catch {
-                        archiveSave = .failed
+                    archiveSave = .saving
+                    Task {
+                        do {
+                            let url = try AutoArchiveSettings.fileURL()
+                            try await Task.detached { try draft.save(to: url) }.value
+                            self.archiveSaved = draft
+                            archiveSave = .saved
+                        } catch {
+                            archiveSave = .failed
+                        }
                     }
                 }
                 .disabled(!draft.isValid)
@@ -649,10 +653,12 @@ struct AutoArchiveSettings: Encodable, Equatable {
         // Coordinate with the core's archive mirror and manual import.
         let locks = url.deletingLastPathComponent().appendingPathComponent("locks")
         try FileManager.default.createDirectory(at: locks, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
-        let fd = Darwin.open(locks.appendingPathComponent("config.lock").path, O_CREAT | O_RDWR | O_NOFOLLOW | O_NONBLOCK, 0o600)
+        let fd = Darwin.open(locks.appendingPathComponent("config.lock").path, O_CREAT | O_RDWR | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC, 0o600)
         guard fd >= 0 else { throw CocoaError(.fileWriteUnknown) }
         defer { Darwin.close(fd) }
-        guard flock(fd, LOCK_EX | LOCK_NB) == 0 else { throw CocoaError(.fileWriteUnknown) }
+        while flock(fd, LOCK_EX) != 0 {
+            guard errno == EINTR else { throw CocoaError(.fileWriteUnknown) }
+        }
         try JSONEncoder().encode(self).write(to: url, options: .atomic)
     }
 }

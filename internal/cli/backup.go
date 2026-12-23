@@ -268,16 +268,21 @@ func (c *commandLine) macPreferences(values preferences, write bool) (preference
 }
 
 func macDefaults(ctx context.Context, suite, mode string, values preferences) (preferences, error) {
+	return runMacDefaults(ctx, suite, mode, values, nil)
+}
+
+func runMacDefaults(ctx context.Context, suite, mode string, values, expected preferences) (preferences, error) {
 	const script = `
 ObjC.import("AppKit")
 function run(argv) {
     const defaults = $.NSUserDefaults.alloc.initWithSuiteName(argv[1])
     const data = $.NSFileHandle.fileHandleWithStandardInput.readDataToEndOfFile
-    const input = JSON.parse(ObjC.unwrap($.NSString.alloc.initWithDataEncoding(data, $.NSUTF8StringEncoding)))
+    const request = JSON.parse(ObjC.unwrap($.NSString.alloc.initWithDataEncoding(data, $.NSUTF8StringEncoding)))
+    const mirror = argv[0] === "mirror"
+    const input = request.values
     const result = {}
     const domain = defaults.persistentDomainForName(argv[1])
     const inspect = argv[0] === "inspect"
-    const mirror = argv[0] === "mirror"
     if (!input && domain.isNil()) return "{}"
     const pref = k => k === "hiddenProviders" || k === "hiddenQuotaTools" ? "shiori." + k : k
     if (!input) {
@@ -289,6 +294,14 @@ function run(argv) {
                 result[k] = ObjC.deepUnwrap(value)
             }
         }
+    }
+    // A local edit may have changed the selection since the inspection process exited.
+    if (mirror && "fontFamily" in input) {
+        const current = domain.isNil() ? null : domain.objectForKey("fontFamily")
+        const unchanged = current && !current.isNil()
+            ? current.isKindOfClass($.NSString) && ObjC.unwrap(current) === request.expected.fontFamily
+            : !("fontFamily" in request.expected)
+        if (!unchanged) delete input.fontFamily
     }
     const font = (input || result).fontFamily
     if (typeof font === "string" && font && !$.NSFontManager.sharedFontManager.availableFontFamilies.containsObject(font)) {
@@ -307,27 +320,33 @@ function run(argv) {
                 if (!raw.isKindOfClass($.NSData)) throw Error()
                 const text = ObjC.unwrap($.NSString.alloc.initWithDataEncoding(raw, $.NSUTF8StringEncoding))
                 if (inspect) {
-                    result.themePreferences = text
+                    result.themePreferences = typeof text === "string" ? text : null
                     return JSON.stringify(result)
                 }
                 theme = JSON.parse(text)
                 if (!theme || typeof theme !== "object" || Array.isArray(theme)) throw Error()
             } catch (e) {
-                if (input) throw e
-                if (inspect) result.themePreferences = null
-                return JSON.stringify(result)
+                if (!mirror) {
+                    if (input) throw e
+                    if (inspect) result.themePreferences = null
+                    return JSON.stringify(result)
+                }
+                theme = null
             }
         }
+        const changed = mirror && (saved
+            ? !theme || keys.some(k => theme[k] !== request.expected[k === "mode" ? "themeMode" : k])
+            : "themeMode" in request.expected)
         for (const k of keys) {
             const key = k === "mode" ? "themeMode" : k
             if (!input) {
                 if (typeof theme[k] === "string") result[key] = theme[k]
             } else if (key in input) {
-                theme[k] = input[key]
+                if (!changed) theme[k] = input[key]
                 delete input[key]
             }
         }
-        if (input) input.themePreferences = $(JSON.stringify(theme)).dataUsingEncoding($.NSUTF8StringEncoding)
+        if (input && !changed) input.themePreferences = $(JSON.stringify(theme)).dataUsingEncoding($.NSUTF8StringEncoding)
     }
     if (input && (argv[0] === "write" || mirror)) {
         for (const k of Object.keys(input)) defaults.setObjectForKey(k === "themePreferences" ? input[k] : $(input[k]), pref(k))
@@ -335,7 +354,7 @@ function run(argv) {
     }
     return JSON.stringify(result)
 }`
-	data, err := json.Marshal(values)
+	data, err := json.Marshal(map[string]preferences{"values": values, "expected": expected})
 	if err != nil {
 		return nil, err
 	}

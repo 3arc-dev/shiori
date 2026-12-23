@@ -16,6 +16,7 @@ import (
 	historyrpc "github.com/3arc-dev/shiori/internal/gen/shiori/history/v1/historyv1connect"
 	"github.com/3arc-dev/shiori/internal/socketapi"
 	"github.com/3arc-dev/shiori/internal/state"
+	"google.golang.org/protobuf/proto"
 )
 
 type mirrorPolicy struct {
@@ -83,8 +84,13 @@ func PreferenceReader(root string, read func(context.Context, bool) ([]byte, err
 		ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 		defer cancel()
 		data, err := read(ctx, policy.archive)
-		if err != nil || len(data) > preferenceLimit || ctx.Err() != nil {
+		if err != nil || proto.Size(&history.GetPreferencesResponse{Snapshot: data}) > preferenceLimit || ctx.Err() != nil {
 			return nil, &socketapi.Error{Code: "internal", Message: "Cannot read preferences"}
+		}
+		// Reading desktop defaults can take seconds. Recheck before releasing the snapshot.
+		current, err := readMirrorPolicy(root)
+		if err != nil || !slices.Contains(current.shareWith, CallerID(ctx)) || policy.archive && !current.archive {
+			return nil, &socketapi.Error{Code: "forbidden", Message: "Settings sharing disabled"}
 		}
 		return map[string][]byte{"snapshot": data}, nil
 	}

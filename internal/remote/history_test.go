@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -145,5 +147,55 @@ func TestHistoryTransferAndWatchCancelOnDowngrade(t *testing.T) {
 	}
 	if live.Load() != 0 {
 		t.Fatal("stale operation")
+	}
+}
+
+func TestPreferenceReaderRechecksGrantAndWireSize(t *testing.T) {
+	store, err := state.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := strings.Repeat("A", 43)
+	ctx := context.WithValue(t.Context(), deviceKey{}, Device{ID: id})
+	path := filepath.Join(store.Root(), "local", "settings-sync.json")
+	policy := `{"shareWith":["` + id + `"],"autoArchive":true}`
+	set := func(data string) {
+		t.Helper()
+		if err := os.WriteFile(path, []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, tc := range []struct {
+		name, policy string
+		size         int
+		want         string
+	}{
+		{"limit", policy, preferenceLimit - 4, ""},
+		{"over", policy, preferenceLimit - 3, "internal"},
+		{"removed", "", 2, "forbidden"},
+		{"archive disabled", `{"shareWith":["` + id + `"]}`, 2, "forbidden"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			set(policy)
+			called := false
+			handler := PreferenceReader(store.Root(), func(_ context.Context, archive bool) ([]byte, error) {
+				called = true
+				if !archive {
+					t.Fatal("archive unexpectedly disabled")
+				}
+				if tc.policy == "" {
+					if err := os.Remove(path); err != nil {
+						t.Fatal(err)
+					}
+				} else {
+					set(tc.policy)
+				}
+				return make([]byte, tc.size), nil
+			})
+			got, issue := handler(ctx, nil)
+			if !called || tc.want == "" && (issue != nil || got == nil) || tc.want != "" && (issue == nil || issue.Code != tc.want || got != nil) {
+				t.Fatalf("read=%v response=%T issue=%v", called, got, issue)
+			}
+		})
 	}
 }

@@ -159,3 +159,54 @@ func TestPreferenceMirrorHTTPS(t *testing.T) {
 		t.Fatal("invalid policy accepted")
 	}
 }
+
+func TestMirrorPreservesLocalMacSelections(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("macOS defaults")
+	}
+	suite := "dev.3arc.shiori.test." + rand.Text()
+	t.Cleanup(func() {
+		if err := exec.Command("/usr/bin/defaults", "delete", suite).Run(); err != nil {
+			t.Error(err)
+		}
+	})
+	ctx := t.Context()
+	write := func(key, kind, value string) {
+		t.Helper()
+		if err := exec.Command("/usr/bin/defaults", "write", suite, key, kind, value).Run(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("themePreferences", "-data", "fffe80")
+	local, err := inspectMac(ctx, suite)
+	if _, present := local["themeMode"]; err != nil || !present || local["themeMode"] != nil {
+		t.Fatalf("invalid theme treated as missing: %v %v", local, err)
+	}
+	data := []byte(`{"macOS":{"fontSize":14,"themeMode":"fixed","dark":"nightfox","light":"dayfox","fixed":"nightfox"}}`)
+	if err := mirrorPreferences(ctx, syncStore(t), data, false, suite); err != nil {
+		t.Fatal(err)
+	}
+	saved, err := macDefaults(ctx, suite, "inspect", nil)
+	if err != nil || string(saved["fontSize"]) != "14" || string(saved["themePreferences"]) != "null" {
+		t.Fatal(saved, err)
+	}
+
+	// Inject local edits between the two defaults processes.
+	if err := exec.Command("/usr/bin/defaults", "delete", suite, "themePreferences").Run(); err != nil {
+		t.Fatal(err)
+	}
+	before, err := inspectMac(ctx, suite)
+	if err != nil {
+		t.Fatal(err)
+	}
+	write("fontFamily", "-string", "local-private")
+	write("themePreferences", "-data", hex.EncodeToString([]byte(`{"mode":"automatic","dark":"import-local","light":"dayfox","fixed":"nightfox","imports":[],"recent":[],"favorites":[]}`)))
+	changes := preferences{"fontFamily": []byte(`""`), "dark": []byte(`"nightfox"`), "fontSize": []byte("15")}
+	if _, err := runMacDefaults(ctx, suite, "mirror", changes, before); err != nil {
+		t.Fatal(err)
+	}
+	saved, err = macDefaults(ctx, suite, "inspect", nil)
+	if err != nil || string(saved["fontSize"]) != "15" || string(saved["fontFamily"]) != "null" || !strings.Contains(string(saved["themePreferences"]), "import-local") {
+		t.Fatal(saved, err)
+	}
+}

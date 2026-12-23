@@ -146,7 +146,7 @@ func mirrorPreferences(ctx context.Context, s *state.Store, data []byte, archive
 			}
 		}
 		if len(mac) > 0 {
-			if _, err := macDefaults(ctx, suite, "mirror", mac); err != nil {
+			if _, err := runMacDefaults(ctx, suite, "mirror", mac, local); err != nil {
 				return err
 			}
 		}
