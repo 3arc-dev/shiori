@@ -72,3 +72,16 @@ attention state. They do not reproduce a rendered window.
 
 One toggle exposed all 22 hidden roots in the largest group. A five-row
 preview and a five-row increment are distinct observations.
+
+To repeat this check, read `shiori list --limit 1000 --json` without an
+archive filter. In CLI output order, build families across the entire list
+before grouping by the root's raw cwd. Pass saved pins to the preview
+function without reordering the input. The two recent unpinned roots therefore
+follow CLI order. Unlike AppStore, this check neither normalizes project paths
+nor moves pins to the top. The table includes every group with more than four
+roots. The other groups account for 20 roots. Start expanded, call
+`rows(for:families:preview:isSearching:)`, call `toggleFullList` once, then
+toggle the group twice, reading rows after expansion and reopening. Assert
+that both counts equal the full family count. The two snapshots were taken
+at different times with different collection methods. The count difference
+was not traced to individual sessions and cannot be attributed to archiving.
