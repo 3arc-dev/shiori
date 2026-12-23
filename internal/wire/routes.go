@@ -115,6 +115,7 @@ var Routes = map[string]Route{
 	"permission.answer":                 {worker.WorkerServiceAnswerPermissionProcedure, Worker, LocalOnly},
 	"hook.approve":                      {worker.WorkerServiceApproveHookProcedure, Worker, LocalOnly},
 	"devices.pair":                      {pairing.PairingServiceRequestPairingProcedure, HTTPS, PairCode},
+	"history.preferences":               {history.HistorySyncServiceGetPreferencesProcedure, HTTPS, ReadOnly},
 	"history.manifest":                  {history.HistorySyncServiceListManifestProcedure, HTTPS, ReadOnly},
 	"history.batch":                     {history.HistorySyncServiceGetBatchProcedure, HTTPS, ReadOnly},
 	"executionProjects.get":             {local.LocalManagementServiceGetExecutionProjectsProcedure, Daemon, LocalOnly},

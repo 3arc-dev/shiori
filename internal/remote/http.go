@@ -193,7 +193,7 @@ func (g *Gateway) authenticate(next connect.ServerFunc) connect.ServerFunc {
 		if !device.Scope.Covers(route.Minimum) {
 			return wire.Failure("forbidden", "This device's scope does not allow that operation")
 		}
-		transfer := route.Name == "history.manifest" || route.Name == "history.batch"
+		transfer := route.Name == "history.manifest" || route.Name == "history.batch" || route.Name == "history.preferences"
 		if spec.StreamType == connect.StreamTypeServer || transfer {
 			out.controller, _ = ctx.Value(writeDeadlineKey{}).(*http.ResponseController)
 			streamCtx, cancel, ok := g.Devices.waitContext(ctx, token, transfer)

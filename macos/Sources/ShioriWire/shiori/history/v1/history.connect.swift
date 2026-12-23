@@ -16,6 +16,9 @@ public protocol Shiori_History_V1_HistorySyncServiceClientInterface: Sendable {
     func `listManifest`(request: Shiori_History_V1_ListManifestRequest, headers: Connect.Headers) async -> ResponseMessage<Shiori_History_V1_ListManifestResponse>
 
     @available(iOS 13, *)
+    func `getPreferences`(request: Shiori_History_V1_GetPreferencesRequest, headers: Connect.Headers) async -> ResponseMessage<Shiori_History_V1_GetPreferencesResponse>
+
+    @available(iOS 13, *)
     func `getBatch`(headers: Connect.Headers) -> any Connect.ServerOnlyAsyncStreamInterface<Shiori_History_V1_GetBatchRequest, Shiori_History_V1_GetBatchResponse>
 }
 
@@ -30,6 +33,11 @@ public final class Shiori_History_V1_HistorySyncServiceClient: Shiori_History_V1
     @available(iOS 13, *)
     public func `listManifest`(request: Shiori_History_V1_ListManifestRequest, headers: Connect.Headers = [:]) async -> ResponseMessage<Shiori_History_V1_ListManifestResponse> {
         return await self.client.unary(path: "/shiori.history.v1.HistorySyncService/ListManifest", idempotencyLevel: .unknown, request: request, headers: headers)
+    }
+
+    @available(iOS 13, *)
+    public func `getPreferences`(request: Shiori_History_V1_GetPreferencesRequest, headers: Connect.Headers = [:]) async -> ResponseMessage<Shiori_History_V1_GetPreferencesResponse> {
+        return await self.client.unary(path: "/shiori.history.v1.HistorySyncService/GetPreferences", idempotencyLevel: .unknown, request: request, headers: headers)
     }
 
     @available(iOS 13, *)

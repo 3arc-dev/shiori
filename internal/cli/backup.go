@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"encoding/json/jsontext"
 	"errors"
@@ -34,7 +35,7 @@ func readPreferences(path string) (preferences, error) {
 		return nil, err
 	}
 	var fields preferences
-	if json.Unmarshal(data, &fields) != nil || fields == nil {
+	if !jsontext.Value(data).IsValid() || json.Unmarshal(data, &fields) != nil || fields == nil {
 		return nil, invalidBackup
 	}
 	return fields, nil
@@ -253,28 +254,61 @@ func (b backup) valid() bool {
 
 // Use the app's defaults suite. Never copy the entire domain into a backup.
 func (c *commandLine) macPreferences(values preferences, write bool) (preferences, error) {
+	mode := "check"
+	if write {
+		mode = "write"
+	}
+	result, err := macDefaults(c.ctx, macDefaultsSuite, mode, values)
+	for k, v := range result {
+		if !(backup{"macOS": {k: v}}).valid() {
+			delete(result, k)
+		}
+	}
+	return result, err
+}
+
+func macDefaults(ctx context.Context, suite, mode string, values preferences) (preferences, error) {
+	return runMacDefaults(ctx, suite, mode, values, nil)
+}
+
+func runMacDefaults(ctx context.Context, suite, mode string, values, expected preferences) (preferences, error) {
 	const script = `
 ObjC.import("AppKit")
 function run(argv) {
     const defaults = $.NSUserDefaults.alloc.initWithSuiteName(argv[1])
     const data = $.NSFileHandle.fileHandleWithStandardInput.readDataToEndOfFile
-    const input = JSON.parse(ObjC.unwrap($.NSString.alloc.initWithDataEncoding(data, $.NSUTF8StringEncoding)))
+    const request = JSON.parse(ObjC.unwrap($.NSString.alloc.initWithDataEncoding(data, $.NSUTF8StringEncoding)))
+    const mirror = argv[0] === "mirror"
+    const input = request.values
     const result = {}
     const domain = defaults.persistentDomainForName(argv[1])
+    const inspect = argv[0] === "inspect"
     if (!input && domain.isNil()) return "{}"
     const pref = k => k === "hiddenProviders" || k === "hiddenQuotaTools" ? "shiori." + k : k
     if (!input) {
         for (const k of ["fontFamily","fontSize","uiLanguage","sessionShortcutPrefix","notifyCompletion","notifyDraft","notifyPermission","hiddenProviders","hiddenQuotaTools"]) {
+            if (inspect && k === "hiddenProviders") continue
             const value = domain.objectForKey(pref(k))
+            if (inspect && !value.isNil()) result[k] = null
             if (!value.isNil() && (value.isKindOfClass($.NSString) || value.isKindOfClass($.NSNumber) || value.isKindOfClass($.NSArray))) {
                 result[k] = ObjC.deepUnwrap(value)
             }
         }
     }
+    // A local edit may have changed the selection since the inspection process exited.
+    if (mirror && "fontFamily" in input) {
+        const current = domain.isNil() ? null : domain.objectForKey("fontFamily")
+        const unchanged = current && !current.isNil()
+            ? current.isKindOfClass($.NSString) && ObjC.unwrap(current) === request.expected.fontFamily
+            : !("fontFamily" in request.expected)
+        if (!unchanged) delete input.fontFamily
+    }
     const font = (input || result).fontFamily
     if (typeof font === "string" && font && !$.NSFontManager.sharedFontManager.availableFontFamilies.containsObject(font)) {
-        if (input) return "unknown-font"
-        delete result.fontFamily
+        if (mirror) delete input.fontFamily
+        else if (input) return "unknown-font"
+        else if (inspect) result.fontFamily = null
+        else delete result.fontFamily
     }
     const keys = ["mode","dark","light","fixed"]
     const raw = domain.isNil() ? null : domain.objectForKey("themePreferences")
@@ -284,39 +318,49 @@ function run(argv) {
         if (saved) {
             try {
                 if (!raw.isKindOfClass($.NSData)) throw Error()
-                theme = JSON.parse(ObjC.unwrap($.NSString.alloc.initWithDataEncoding(raw, $.NSUTF8StringEncoding)))
+                const text = ObjC.unwrap($.NSString.alloc.initWithDataEncoding(raw, $.NSUTF8StringEncoding))
+                if (inspect) {
+                    result.themePreferences = typeof text === "string" ? text : null
+                    return JSON.stringify(result)
+                }
+                theme = JSON.parse(text)
                 if (!theme || typeof theme !== "object" || Array.isArray(theme)) throw Error()
             } catch (e) {
-                if (input) throw e
-                return JSON.stringify(result)
+                if (!mirror) {
+                    if (input) throw e
+                    if (inspect) result.themePreferences = null
+                    return JSON.stringify(result)
+                }
+                theme = null
             }
         }
+        const changed = mirror && (saved
+            ? !("themeMode" in request.expected) || !theme
+                || ["imports","favorites","recent"].some(k => !Array.isArray(theme[k]))
+                || keys.some(k => theme[k] !== request.expected[k === "mode" ? "themeMode" : k])
+            : "themeMode" in request.expected)
         for (const k of keys) {
             const key = k === "mode" ? "themeMode" : k
             if (!input) {
                 if (typeof theme[k] === "string") result[key] = theme[k]
             } else if (key in input) {
-                theme[k] = input[key]
+                if (!changed) theme[k] = input[key]
                 delete input[key]
             }
         }
-        if (input) input.themePreferences = $(JSON.stringify(theme)).dataUsingEncoding($.NSUTF8StringEncoding)
+        if (input && !changed) input.themePreferences = $(JSON.stringify(theme)).dataUsingEncoding($.NSUTF8StringEncoding)
     }
-    if (input && argv[0] === "write") {
+    if (input && (argv[0] === "write" || mirror)) {
         for (const k of Object.keys(input)) defaults.setObjectForKey(k === "themePreferences" ? input[k] : $(input[k]), pref(k))
         if (!defaults.synchronize) throw Error("Cannot save preferences")
     }
     return JSON.stringify(result)
 }`
-	mode := "check"
-	if write {
-		mode = "write"
-	}
-	data, err := json.Marshal(values)
+	data, err := json.Marshal(map[string]preferences{"values": values, "expected": expected})
 	if err != nil {
 		return nil, err
 	}
-	cmd := exec.CommandContext(c.ctx, "/usr/bin/osascript", "-l", "JavaScript", "-e", script, mode, macDefaultsSuite)
+	cmd := exec.CommandContext(ctx, "/usr/bin/osascript", "-l", "JavaScript", "-e", script, mode, suite)
 	cmd.Stdin = bytes.NewReader(data)
 	output, err := cmd.Output()
 	if err != nil {
@@ -327,10 +371,5 @@ function run(argv) {
 	}
 	var result preferences
 	err = json.Unmarshal(output, &result)
-	for k, v := range result {
-		if !(backup{"macOS": {k: v}}).valid() {
-			delete(result, k)
-		}
-	}
 	return result, err
 }

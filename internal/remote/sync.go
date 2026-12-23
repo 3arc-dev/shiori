@@ -24,11 +24,13 @@ type SyncManager struct {
 	mu    sync.Mutex
 	peers map[string]*syncPeer
 	tasks sync.WaitGroup
+	apply ApplyPreferences
+	warn  func(error)
 }
 
-func StartSync(parent context.Context, store *state.Store, warn func(error)) *SyncManager {
+func StartSync(parent context.Context, store *state.Store, warn func(error), apply ApplyPreferences) *SyncManager {
 	ctx, stop := context.WithCancel(parent)
-	m := &SyncManager{store: store, ctx: ctx, stop: stop, peers: map[string]*syncPeer{}}
+	m := &SyncManager{store: store, apply: apply, warn: warn, ctx: ctx, stop: stop, peers: map[string]*syncPeer{}}
 	m.mu.Lock()
 	targets, err := ListTargets(store.Root())
 	if err != nil {
@@ -278,6 +280,11 @@ func (m *SyncManager) pull(request context.Context, name, deviceID string, sched
 	client := NewClient(t)
 	defer client.Close()
 	count, pullErr := client.pullHistory(ctx, m.store)
+	if ctx.Err() == nil && !errors.Is(pullErr, errPairAgain) && !errors.Is(pullErr, ErrUnknownTarget) {
+		if err := client.pullPreferences(ctx, m.store, m.apply); err != nil && ctx.Err() == nil {
+			m.warn(err)
+		}
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	p.pull = nil

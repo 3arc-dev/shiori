@@ -22,6 +22,27 @@ final class ShioriTests: XCTestCase {
         }
     }
 
+    func testArchiveSaveWaitsForCoreConfigLock() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let url = root.appendingPathComponent("local/auto-archive.json")
+        try AutoArchiveSettings().save(to: url)
+        let fd = Darwin.open(root.appendingPathComponent("local/locks/config.lock").path, O_RDWR | O_CLOEXEC)
+        XCTAssertGreaterThanOrEqual(fd, 0)
+        defer { Darwin.close(fd) }
+        XCTAssertEqual(flock(fd, LOCK_EX), 0)
+        let saved = DispatchSemaphore(value: 0)
+        let draft = AutoArchiveSettings(keep: 3, hours: 12)
+        DispatchQueue.global().async {
+            defer { saved.signal() }
+            do { try draft.save(to: url) } catch { XCTFail("Save failed: \(error)") }
+        }
+        XCTAssertEqual(saved.wait(timeout: .now() + 0.1), .timedOut)
+        XCTAssertEqual(flock(fd, LOCK_UN), 0)
+        XCTAssertEqual(saved.wait(timeout: .now() + 3), .success)
+        XCTAssertEqual(try AutoArchiveSettings.load(from: url), draft)
+    }
+
     func testSettingsSaveFeedbackIsLocalAndClearsAfterEditing() {
         var visibility = SettingsSaveState.idle
         var credential = SettingsSaveState.idle

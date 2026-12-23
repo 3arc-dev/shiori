@@ -139,7 +139,7 @@ shiori remote sync lab off
 
 Automatic pulls are off for each new pairing. Enable them separately on both sides for two-way replication. An always-on hub can pull from each computer and serve the copies while the originals are offline. A manual pull does not change the setting. Check the last success time, last error and number of new batches with `shiori remote sync lab status`. Automatic pulls run on enable, daemon startup, changes, reconnect and every five minutes. A credential change requires pairing again and enabling sync on the new registration.
 
-A sequence gap waits for the original. If a namespace stops, use `shiori doctor` and the [recovery instructions](multi-machine.md#synchronization-stop-conditions) on the affected computers. Never repair a conflict by renumbering, splitting, or overwriting batches. Retry with `shiori remote sync lab now` after verifying the originals. Sync never transfers draft files, settings, device tokens or permission grants, and never starts a session.
+A sequence gap waits for the original. If a namespace stops, use `shiori doctor` and the [recovery instructions](multi-machine.md#synchronization-stop-conditions) on the affected computers. Never repair a conflict by renumbering, splitting, or overwriting batches. Retry with `shiori remote sync lab now` after verifying the originals. History never transfers draft files, device tokens or permission grants and never starts a session. An optional [one-way settings mirror](settings-sync.md) can fetch selected preferences alongside each pull. It requires separate enrollment on both computers.
 
 ### Continue on another computer
 

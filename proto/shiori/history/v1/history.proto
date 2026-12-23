@@ -7,6 +7,7 @@ option go_package = "github.com/3arc-dev/shiori/internal/gen/shiori/history/v1;h
 // Peers can only pull. The receiver never grants a peer access to a writer.
 service HistorySyncService {
   rpc ListManifest(ListManifestRequest) returns (ListManifestResponse);
+  rpc GetPreferences(GetPreferencesRequest) returns (GetPreferencesResponse);
   rpc GetBatch(GetBatchRequest) returns (stream GetBatchResponse);
 }
 
@@ -49,4 +50,11 @@ message GetBatchRequest {
 message GetBatchResponse {
   uint64 offset = 1;
   bytes data = 2;
+}
+
+message GetPreferencesRequest {}
+
+message GetPreferencesResponse {
+  // Strictly validated portable preferences. Never a configuration file.
+  bytes snapshot = 1;
 }

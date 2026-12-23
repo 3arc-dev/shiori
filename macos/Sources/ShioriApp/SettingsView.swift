@@ -1,6 +1,7 @@
 import AppKit
 import CoreImage.CIFilterBuiltins
 import ShioriCore
+import Darwin
 import SwiftUI
 
 enum SettingsSaveState: Equatable {
@@ -327,16 +328,26 @@ struct SettingsView: View {
                 Text(String(format: UIString.archiveRetention.text(language), ThreadItem.archiveRetentionDays().formatted()))
                     .foregroundStyle(.secondary)
                 SettingsSaveRow(language: language, state: $archiveSave, changed: draft != archiveSaved) {
-                    do {
-                        try draft.save(to: AutoArchiveSettings.fileURL())
-                        self.archiveSaved = draft
-                        archiveSave = .saved
-                    } catch {
-                        archiveSave = .failed
+                    archiveSave = .saving
+                    Task {
+                        do {
+                            let url = try AutoArchiveSettings.fileURL()
+                            // flock can block while the core writes its configuration.
+                            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+                                DispatchQueue.global(qos: .userInitiated).async {
+                                    continuation.resume(with: Result { try draft.save(to: url) })
+                                }
+                            }
+                            self.archiveSaved = draft
+                            archiveSave = .saved
+                        } catch {
+                            archiveSave = .failed
+                        }
                     }
                 }
                 .disabled(!draft.isValid)
             }
+            .disabled(archiveSave == .saving)
         } else {
             Text(UIString.archiveLoadError.text(language)).foregroundStyle(.red)
         }
@@ -645,7 +656,19 @@ struct AutoArchiveSettings: Encodable, Equatable {
 
     func save(to url: URL) throws {
         guard isValid else { throw EncodingError.invalidValue(self, .init(codingPath: [], debugDescription: "Invalid auto-archive settings")) }
-        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        // Coordinate with the core's archive mirror and manual import.
+        let locks = url.deletingLastPathComponent().appendingPathComponent("locks")
+        try FileManager.default.createDirectory(at: locks, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        let fd = Darwin.open(locks.appendingPathComponent("config.lock").path, O_CREAT | O_RDWR | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC, 0o600)
+        guard fd >= 0 else { throw CocoaError(.fileWriteUnknown) }
+        defer { Darwin.close(fd) }
+        let deadline = ContinuousClock.now + .seconds(2)
+        while flock(fd, LOCK_EX | LOCK_NB) != 0 {
+            guard (errno == EWOULDBLOCK || errno == EINTR), ContinuousClock.now < deadline else {
+                throw CocoaError(.fileWriteUnknown)
+            }
+            Thread.sleep(forTimeInterval: 0.02)
+        }
         try JSONEncoder().encode(self).write(to: url, options: .atomic)
     }
 }

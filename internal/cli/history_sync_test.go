@@ -103,7 +103,7 @@ func TestHistorySyncHTTPSHub(t *testing.T) {
 	pairSyncPeer(t, a, hub, "mirror")
 	pull := func(s *state.Store, name string, want uint64) {
 		t.Helper()
-		manager := remote.StartSync(t.Context(), s, func(err error) { t.Error(err) })
+		manager := remote.StartSync(t.Context(), s, func(err error) { t.Error(err) }, applyPreferences)
 		defer manager.Close()
 		got, err := manager.Pull(t.Context(), name, "")
 		if err != nil || got.Enabled || got.Imported != want || got.LastSuccess == "" || got.LastError != "" {
@@ -136,7 +136,7 @@ func TestHistorySyncLifecycle(t *testing.T) {
 	devices, target := pairSyncPeer(t, dst, src, "desk")
 	syncSession(t, src, "first")
 	start := func() *remote.SyncManager {
-		return remote.StartSync(t.Context(), dst, func(err error) { t.Error(err) })
+		return remote.StartSync(t.Context(), dst, func(err error) { t.Error(err) }, applyPreferences)
 	}
 	m := start()
 	if _, err := m.Set("desk", target.DeviceID, true); err != nil {
@@ -193,7 +193,7 @@ func TestHistorySyncPageBoundary(t *testing.T) {
 		syncSession(t, src, fmt.Sprint(i))
 	}
 	pairSyncPeer(t, dst, src, "pages")
-	m := remote.StartSync(t.Context(), dst, func(err error) { t.Error(err) })
+	m := remote.StartSync(t.Context(), dst, func(err error) { t.Error(err) }, applyPreferences)
 	defer m.Close()
 	status, err := m.Pull(t.Context(), "pages", "")
 	if err != nil || status.Imported != state.ManifestPageSize+2 {

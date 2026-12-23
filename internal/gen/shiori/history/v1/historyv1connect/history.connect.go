@@ -27,6 +27,9 @@ const (
 	// HistorySyncServiceListManifestProcedure is the procedure name of the HistorySyncService's
 	// ListManifest RPC.
 	HistorySyncServiceListManifestProcedure = "/shiori.history.v1.HistorySyncService/ListManifest"
+	// HistorySyncServiceGetPreferencesProcedure is the procedure name of the HistorySyncService's
+	// GetPreferences RPC.
+	HistorySyncServiceGetPreferencesProcedure = "/shiori.history.v1.HistorySyncService/GetPreferences"
 	// HistorySyncServiceGetBatchProcedure is the procedure name of the HistorySyncService's GetBatch
 	// RPC.
 	HistorySyncServiceGetBatchProcedure = "/shiori.history.v1.HistorySyncService/GetBatch"
@@ -38,6 +41,13 @@ var (
 			StreamType: connect.StreamTypeUnary,
 			Schema:     v1.File_shiori_history_v1_history_proto.Services().ByName("HistorySyncService").Methods().ByName("ListManifest"),
 			Procedure:  HistorySyncServiceListManifestProcedure,
+		}
+	})
+	historySyncServiceGetPreferencesSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_shiori_history_v1_history_proto.Services().ByName("HistorySyncService").Methods().ByName("GetPreferences"),
+			Procedure:  HistorySyncServiceGetPreferencesProcedure,
 		}
 	})
 	historySyncServiceGetBatchSpec = sync.OnceValue(func() connect.Spec {
@@ -52,6 +62,7 @@ var (
 // HistorySyncServiceClient is a client for the shiori.history.v1.HistorySyncService service.
 type HistorySyncServiceClient interface {
 	ListManifest(context.Context, *v1.ListManifestRequest) (*v1.ListManifestResponse, error)
+	GetPreferences(context.Context, *v1.GetPreferencesRequest) (*v1.GetPreferencesResponse, error)
 	GetBatch(context.Context, *v1.GetBatchRequest) (HistorySyncServiceGetBatchClientStream, error)
 }
 
@@ -86,6 +97,7 @@ func (s HistorySyncServiceGetBatchClientStream) Close() error {
 // service.
 type HistorySyncServiceHandler interface {
 	ListManifest(context.Context, *v1.ListManifestRequest) (*v1.ListManifestResponse, error)
+	GetPreferences(context.Context, *v1.GetPreferencesRequest) (*v1.GetPreferencesResponse, error)
 	GetBatch(context.Context, *v1.GetBatchRequest, HistorySyncServiceGetBatchServerStream) error
 }
 
@@ -95,6 +107,7 @@ func RegisterHistorySyncServiceHandler(server *connect.Server, svc HistorySyncSe
 	adapter := historySyncServiceHandler{svc: svc}
 	server.Register(
 		connect.Method{Spec: historySyncServiceListManifestSpec(), Handler: adapter.listManifest},
+		connect.Method{Spec: historySyncServiceGetPreferencesSpec(), Handler: adapter.getPreferences},
 		connect.Method{Spec: historySyncServiceGetBatchSpec(), Handler: adapter.getBatch},
 	)
 }
@@ -122,6 +135,10 @@ func (UnimplementedHistorySyncServiceHandler) ListManifest(context.Context, *v1.
 	return nil, connect.NewError(connect.CodeUnimplemented, "shiori.history.v1.HistorySyncService.ListManifest is not implemented")
 }
 
+func (UnimplementedHistorySyncServiceHandler) GetPreferences(context.Context, *v1.GetPreferencesRequest) (*v1.GetPreferencesResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "shiori.history.v1.HistorySyncService.GetPreferences is not implemented")
+}
+
 func (UnimplementedHistorySyncServiceHandler) GetBatch(context.Context, *v1.GetBatchRequest, HistorySyncServiceGetBatchServerStream) error {
 	return connect.NewError(connect.CodeUnimplemented, "shiori.history.v1.HistorySyncService.GetBatch is not implemented")
 }
@@ -133,6 +150,14 @@ type historySyncServiceClient struct {
 func (c *historySyncServiceClient) ListManifest(ctx context.Context, req *v1.ListManifestRequest) (*v1.ListManifestResponse, error) {
 	var res v1.ListManifestResponse
 	if err := c.client.CallUnary(ctx, historySyncServiceListManifestSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *historySyncServiceClient) GetPreferences(ctx context.Context, req *v1.GetPreferencesRequest) (*v1.GetPreferencesResponse, error) {
+	var res v1.GetPreferencesResponse
+	if err := c.client.CallUnary(ctx, historySyncServiceGetPreferencesSpec(), req, &res); err != nil {
 		return nil, err
 	}
 	return &res, nil
@@ -154,6 +179,18 @@ func (h historySyncServiceHandler) listManifest(ctx context.Context, _ connect.S
 		return err
 	}
 	res, err := h.svc.ListManifest(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h historySyncServiceHandler) getPreferences(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.GetPreferencesRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.GetPreferences(ctx, &req)
 	if err != nil {
 		return err
 	}
