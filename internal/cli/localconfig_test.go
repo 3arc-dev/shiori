@@ -394,6 +394,9 @@ func TestConfigBackup(t *testing.T) {
 	if run(change, "import") == nil {
 		t.Fatal("missing confirmation")
 	}
+	if run(change, "import", "--confirm", "--confirm", "--") == nil {
+		t.Fatal("duplicate confirmation")
+	}
 	for _, bad := range []string{
 		"null", change + "{}", strings.Repeat(" ", 64<<10) + change,
 		`{"daemon":{"enabled":true,"enabled":false}}`,
@@ -443,14 +446,26 @@ func TestConfigBackup(t *testing.T) {
 		t.Fatal("enabled without endpoint")
 	}
 	archive := filepath.Join(local, "auto-archive.json")
-	if err := os.WriteFile(archive, []byte("broken"), 0600); err != nil {
+	if err := os.Remove(archive); err != nil {
 		t.Fatal(err)
 	}
-	file := filepath.Join(root, "backup.json")
+	if err := run("", "export"); err != nil || strings.Contains(out.String(), "autoArchive") {
+		t.Fatal(err, out.String())
+	}
+	for _, bad := range []string{`{}`, `{"keep":2,"hours":24,"unknown":true}`, "broken"} {
+		if err := os.WriteFile(archive, []byte(bad), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if run("", "export") == nil {
+			t.Fatal(bad)
+		}
+	}
+	t.Chdir(root)
+	file := "-backup.json"
 	if err := os.WriteFile(file, []byte(`{"autoArchive":{"keep":4,"hours":48}}`), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if err := run("", "import", "--confirm", file); err != nil {
+	if err := run("", "import", "--confirm", "--", file); err != nil {
 		t.Fatal(err)
 	}
 	if err := run("", "export"); err != nil || !strings.Contains(out.String(), "48") {

@@ -28,7 +28,7 @@ var invalidBackup = domain.Invalid("Invalid configuration backup or local prefer
 func readPreferences(path string) (preferences, error) {
 	data, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
-		return preferences{}, nil
+		return nil, nil
 	}
 	if err != nil {
 		return nil, err
@@ -77,8 +77,8 @@ func (c *commandLine) configBackup(args []string) error {
 		if err != nil {
 			return err
 		}
-		if len(archive) > 0 {
-			b["autoArchive"] = selectPreferences(archive, "keep", "hours")
+		if archive != nil {
+			b["autoArchive"] = archive
 		}
 		if runtime.GOOS == "darwin" {
 			mac, err := c.macPreferences(nil, false)
@@ -103,7 +103,11 @@ func (c *commandLine) configBackup(args []string) error {
 		_, err := io.WriteString(c.out, usage+"\n")
 		return err
 	}
-	if err != nil || !opts.flag("confirm") || len(opts.args) > 1 || len(args) > 2+len(opts.args) {
+	expected := 2 + len(opts.args) // import, --confirm, and optional file
+	if slices.Contains(args, "--") {
+		expected++
+	}
+	if err != nil || !opts.flag("confirm") || len(opts.args) > 1 || len(args) != expected {
 		return domain.Invalid(usage)
 	}
 	reader := c.in
