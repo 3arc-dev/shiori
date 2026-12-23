@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"os"
 	"os/exec"
@@ -207,6 +208,29 @@ func TestMirrorPreservesLocalMacSelections(t *testing.T) {
 	}
 	saved, err = macDefaults(ctx, suite, "inspect", nil)
 	if err != nil || string(saved["fontSize"]) != "15" || string(saved["fontFamily"]) != "null" || !strings.Contains(string(saved["themePreferences"]), "import-local") {
+		t.Fatal(saved, err)
+	}
+
+	// A newly created empty object has no selection keys to compare.
+	write("themePreferences", "-data", hex.EncodeToString([]byte(`{}`)))
+	if _, err := runMacDefaults(ctx, suite, "mirror", changes, before); err != nil {
+		t.Fatal(err)
+	}
+	saved, err = macDefaults(ctx, suite, "inspect", nil)
+	if err != nil || string(saved["themePreferences"]) != `"{}"` {
+		t.Fatal(saved, err)
+	}
+
+	// The selected IDs can stay unchanged while a local collection becomes invalid.
+	theme := `{"mode":"automatic","dark":"nightfox","light":"dayfox","fixed":"nightfox","imports":{},"recent":[],"favorites":[]}`
+	write("themePreferences", "-data", hex.EncodeToString([]byte(theme)))
+	expected := preferences{"themeMode": []byte(`"automatic"`), "dark": []byte(`"nightfox"`), "light": []byte(`"dayfox"`), "fixed": []byte(`"nightfox"`)}
+	if _, err := runMacDefaults(ctx, suite, "mirror", preferences{"dark": []byte(`"dayfox"`)}, expected); err != nil {
+		t.Fatal(err)
+	}
+	saved, err = macDefaults(ctx, suite, "inspect", nil)
+	var actual string
+	if err != nil || json.Unmarshal(saved["themePreferences"], &actual) != nil || actual != theme {
 		t.Fatal(saved, err)
 	}
 }

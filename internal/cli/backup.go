@@ -335,7 +335,9 @@ function run(argv) {
             }
         }
         const changed = mirror && (saved
-            ? !theme || keys.some(k => theme[k] !== request.expected[k === "mode" ? "themeMode" : k])
+            ? !("themeMode" in request.expected) || !theme
+                || ["imports","favorites","recent"].some(k => !Array.isArray(theme[k]))
+                || keys.some(k => theme[k] !== request.expected[k === "mode" ? "themeMode" : k])
             : "themeMode" in request.expected)
         for (const k of keys) {
             const key = k === "mode" ? "themeMode" : k

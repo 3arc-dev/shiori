@@ -332,7 +332,12 @@ struct SettingsView: View {
                     Task {
                         do {
                             let url = try AutoArchiveSettings.fileURL()
-                            try await Task.detached { try draft.save(to: url) }.value
+                            // flock can block while the core writes its configuration.
+                            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+                                DispatchQueue.global(qos: .userInitiated).async {
+                                    continuation.resume(with: Result { try draft.save(to: url) })
+                                }
+                            }
                             self.archiveSaved = draft
                             archiveSave = .saved
                         } catch {
@@ -342,6 +347,7 @@ struct SettingsView: View {
                 }
                 .disabled(!draft.isValid)
             }
+            .disabled(archiveSave == .saving)
         } else {
             Text(UIString.archiveLoadError.text(language)).foregroundStyle(.red)
         }
@@ -656,8 +662,12 @@ struct AutoArchiveSettings: Encodable, Equatable {
         let fd = Darwin.open(locks.appendingPathComponent("config.lock").path, O_CREAT | O_RDWR | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC, 0o600)
         guard fd >= 0 else { throw CocoaError(.fileWriteUnknown) }
         defer { Darwin.close(fd) }
-        while flock(fd, LOCK_EX) != 0 {
-            guard errno == EINTR else { throw CocoaError(.fileWriteUnknown) }
+        let deadline = ContinuousClock.now + .seconds(2)
+        while flock(fd, LOCK_EX | LOCK_NB) != 0 {
+            guard (errno == EWOULDBLOCK || errno == EINTR), ContinuousClock.now < deadline else {
+                throw CocoaError(.fileWriteUnknown)
+            }
+            Thread.sleep(forTimeInterval: 0.02)
         }
         try JSONEncoder().encode(self).write(to: url, options: .atomic)
     }
