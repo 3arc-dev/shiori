@@ -1295,7 +1295,8 @@ func (tx *Tx) Sweep(now time.Time, days float64) error {
 	for _, t := range threads {
 		if !t.ReadOnly && archiveExpired(t, now, days) {
 			var marker *purgeMarker
-			if physical {
+			// Draft-only sessions expire locally and never issue history markers.
+			if physical && tx.history[t.ID].thread.ID != "" {
 				if !eligible[t.ID] {
 					continue
 				}

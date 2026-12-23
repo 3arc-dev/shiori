@@ -80,6 +80,9 @@ func (s *Store) CompareHistory(ctx context.Context, peer string, m Manifest) ([]
 					if seq == 0 || seq > uint64(len(stamps)) {
 						return errInvalidHistory
 					}
+					if err := ctx.Err(); err != nil {
+						return err
+					}
 					if !stamps[seq-1].matches(m.Owner, expected) {
 						return tx.stopWriter(seq, "Missing, changed or conflicting history")
 					}
@@ -111,7 +114,7 @@ func (s *Store) CompareHistory(ctx context.Context, peer string, m Manifest) ([]
 				}
 				continue
 			}
-			if err == nil && snapshot.matchesBatch(m.Owner, actual, expected) {
+			if err == nil && snapshot.matchesBatch(ctx, m.Owner, actual, expected) {
 				continue
 			}
 			if ctx.Err() != nil {
@@ -125,10 +128,11 @@ func (s *Store) CompareHistory(ctx context.Context, peer string, m Manifest) ([]
 				return nil, s.transaction(receiveHistory, func(tx *Tx) error {
 					// Only a confirmed failure on the current file can stop the writer.
 					current, err := tx.inspectBatch(ctx, m.Owner, seq)
+					matches := err == nil && tx.matchesBatch(ctx, m.Owner, current, expected)
 					if ctx.Err() != nil {
 						return ctx.Err()
 					}
-					if err == nil && tx.matchesBatch(m.Owner, current, expected) {
+					if matches {
 						return errInvalidHistory
 					}
 					return tx.stopWriter(seq, reason)
@@ -226,7 +230,7 @@ func (s *Store) ReceiveBatch(ctx context.Context, manifest Manifest, info BatchI
 		seq := info.Sequence
 		if seq <= tx.applied[owner] {
 			actual, err := tx.inspectBatch(ctx, owner, seq)
-			if err != nil || !tx.matchesBatch(owner, actual, info) {
+			if err != nil || !tx.matchesBatch(ctx, owner, actual, info) {
 				return errInvalidHistory
 			}
 			return s.syncHistoryDir(owner)
@@ -302,7 +306,7 @@ func (s *Store) ReceiveBatch(ctx context.Context, manifest Manifest, info BatchI
 
 // Sparse suffixes have no replay stamp yet. Only decode on a mismatch, and
 // bind the alternative representation to the file we actually inspected.
-func (tx *Tx) matchesBatch(owner string, actual, expected BatchInfo) bool {
+func (tx *Tx) matchesBatch(ctx context.Context, owner string, actual, expected BatchInfo) bool {
 	if actual.Length == expected.Length && bytes.Equal(actual.SHA256, expected.SHA256) {
 		return true
 	}
@@ -310,12 +314,12 @@ func (tx *Tx) matchesBatch(owner string, actual, expected BatchInfo) bool {
 	if seq <= tx.applied[owner] {
 		return tx.replayed[owner][seq-1].matches(owner, expected)
 	}
-	data, err := readHistoryBatch(filepath.Join(tx.store.historyDir(owner), fileName(seq)))
+	data, err := readHistoryBatchContext(ctx, filepath.Join(tx.store.historyDir(owner), fileName(seq)))
 	if err != nil {
 		return false
 	}
 	sum := sha256.Sum256(data)
-	if !bytes.Equal(sum[:], actual.SHA256) {
+	if ctx.Err() != nil || !bytes.Equal(sum[:], actual.SHA256) {
 		return false
 	}
 	item, problem := decodeHistoryBatch(data)

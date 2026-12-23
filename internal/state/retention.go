@@ -180,7 +180,11 @@ func (tx *Tx) applyRetention(item batch, h historyThread) error {
 	next := historyThread{thread: reserved, deleted: true, partial: true}
 	if c.Purge != nil {
 		at, err := time.Parse(time.RFC3339Nano, item.At)
-		if err != nil || !h.partial && (!archiveExpired(h.thread, at, 30) || h.thread.ForkFrom != c.Purge.ForkFrom) {
+		if err != nil || !h.partial && !archiveExpired(h.thread, at, 30) {
+			return errInvalidHistory
+		}
+		// Only a missing creation batch can leave the fork source unknown.
+		if (!h.partial || h.thread.ForkFrom != "") && h.thread.ForkFrom != c.Purge.ForkFrom {
 			return errInvalidHistory
 		}
 		for _, other := range tx.history {
@@ -210,6 +214,7 @@ func (s *Store) CompactPurgedHistory(ctx context.Context) error {
 	for _, d := range snapshot.Diagnostics {
 		blocked[d.MachineID] = true
 	}
+	var failures []error
 	for owner, stamps := range snapshot.replayed {
 		if blocked[owner] || !CanonicalOwner(owner) || owner == s.machine && snapshot.checkWriter() != nil {
 			continue
@@ -227,7 +232,8 @@ func (s *Store) CompactPurgedHistory(ctx context.Context) error {
 			if !synced {
 				// Also retry a previous publication whose directory sync failed.
 				if err := s.syncHistoryDir(owner); err != nil {
-					return err
+					failures = append(failures, fmt.Errorf("Sync history %s: %w", owner, err))
+					break
 				}
 				synced = true
 			}
@@ -235,11 +241,14 @@ func (s *Store) CompactPurgedHistory(ctx context.Context) error {
 				continue
 			}
 			if err := snapshot.compactBatch(ctx, owner, seq, stamp, marker); err != nil {
-				return fmt.Errorf("Compact history %s #%d: %w", owner, seq, err)
+				if ctx.Err() != nil {
+					return ctx.Err()
+				}
+				failures = append(failures, fmt.Errorf("Compact history %s #%d: %w", owner, seq, err))
 			}
 		}
 	}
-	return nil
+	return errors.Join(failures...)
 }
 
 func (tx *Tx) compactBatch(ctx context.Context, owner string, seq uint64, stamp batchStamp, marker uint64) error {

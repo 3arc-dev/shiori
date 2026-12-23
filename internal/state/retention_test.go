@@ -2,6 +2,7 @@ package state
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -134,6 +135,33 @@ func TestRetentionMixedAndSparse(t *testing.T) {
 	if err := os.Remove(filepath.Join(gap.historyDir(owner), fileName(1))); err != nil {
 		t.Fatal(err)
 	}
+	// Sequence 3 is still an original beyond the gap. A cancelled sparse
+	// comparison must not read and accept it as an equivalent receipt.
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	manifest, err := s.HistoryManifest(t.Context(), owner, 0, 0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := gap.Read(func(tx *Tx) error {
+		actual, err := tx.inspectBatch(t.Context(), owner, 3)
+		if err != nil {
+			return err
+		}
+		if tx.matchesBatch(ctx, owner, actual, manifest.Batches[2]) || !tx.matchesBatch(t.Context(), owner, actual, manifest.Batches[2]) {
+			t.Fatal("sparse comparison ignored cancellation or rejected equivalent bytes")
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	manifest.Batches[0].SHA256[0] ^= 1
+	if _, err := s.CompareHistory(ctx, gap.machine, manifest); !errors.Is(err, context.Canceled) {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(s.stopPath()); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("cancelled comparison stopped the writer", err)
+	}
 	pullHistoryFixture(t, s, gap, owner)
 	pullHistoryFixture(t, gap, mixed, owner)
 	compactFixture(t, mixed)
@@ -192,6 +220,9 @@ func TestRetentionRestoreAndGuards(t *testing.T) {
 	}
 	if err := s.CompactPurgedHistory(t.Context()); err == nil || !bytes.Equal(broken, syncFixtureBytes(t, s, s.machine, 1)) {
 		t.Fatal("overwrote damaged history", err)
+	}
+	if !bytes.Contains(syncFixtureBytes(t, s, s.machine, 2), []byte(`"kind":"receipt"`)) {
+		t.Fatal("damaged batch blocked later sequences")
 	}
 }
 
@@ -280,4 +311,41 @@ func TestRetentionPinsForksAndQueue(t *testing.T) {
 	s = reopenFixture(t, s)
 	requireMissing(t, s, child.ID)
 	check()
+}
+
+func TestRetentionPartialPreservesKnownForkSource(t *testing.T) {
+	s := newTestStore(t)
+	tx := &Tx{store: s, history: map[string]historyThread{
+		"child": {thread: domain.Thread{ID: "child", OwnerMachineID: s.machine, ForkFrom: "parent"}},
+	}}
+	receipt := batchStamp{threadID: "child", length: 128}.receiptBytes(s.machine, 2)
+	if ok, reason := tx.applyBatch(receipt, s.machine, 2, true); !ok {
+		t.Fatal(reason)
+	}
+	for _, from := range []string{"", "other", "parent"} {
+		marker, err := marshalLine(batch{version, s.machine, 3, "child", domain.Timestamp(time.Now()), []change{{Kind: "delete", Purge: &purgeMarker{ForkFrom: from}}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ok, reason := tx.applyBatch(marker, s.machine, 3, true)
+		if ok != (from == "parent") || tx.history["child"].thread.ForkFrom != "parent" {
+			t.Fatalf("fork source %q: accepted=%t, reason=%s", from, ok, reason)
+		}
+	}
+}
+
+func TestRetentionExpiresDraftLocally(t *testing.T) {
+	t.Setenv("SHIORI_HISTORY_PURGE", "1")
+	s := newTestStore(t)
+	id, _ := makeDraft(t, s, "codex")
+	at := time.Now().Truncate(time.Millisecond)
+	deadline := at.Add(30 * 24 * time.Hour)
+	update(t, s, func(tx *Tx) error { return tx.SetArchive(id, true, at) })
+	update(t, s, func(tx *Tx) error { return tx.Sweep(deadline.Add(-time.Millisecond), 30) })
+	assertArchived(t, s, id, true)
+	update(t, s, func(tx *Tx) error { return tx.Sweep(deadline, 30) })
+	requireMissing(t, s, id)
+	if files, err := os.ReadDir(historyPath(s)); err != nil || len(files) != 0 {
+		t.Fatal("draft published history", files, err)
+	}
 }
