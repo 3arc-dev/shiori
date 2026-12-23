@@ -207,3 +207,12 @@ func (s *Store) setRemoteProjectFlag(id, key string, allow bool) error {
 		return err
 	})
 }
+
+// SaveAutoArchivePreferences replaces the local preferences atomically.
+func (s *Store) SaveAutoArchivePreferences(fields map[string]json.RawMessage) error {
+	data, err := json.Marshal(fields)
+	if err != nil {
+		return err
+	}
+	return s.withConfigLock(func() error { return writeFile(filepath.Join(s.root, "local", "auto-archive.json"), data, false) })
+}

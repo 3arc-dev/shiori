@@ -1,0 +1,336 @@
+package cli
+
+import (
+	"bytes"
+	"encoding/json"
+	"encoding/json/jsontext"
+	"errors"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"strings"
+
+	"github.com/3arc-dev/shiori/internal/domain"
+	"github.com/3arc-dev/shiori/internal/state"
+	"github.com/3arc-dev/shiori/macos"
+)
+
+type preferences = map[string]json.RawMessage
+type backup map[string]preferences
+
+var macDefaultsSuite = "dev.3arc.shiori"
+
+var invalidBackup = domain.Invalid("Invalid configuration backup or local preferences")
+
+func readPreferences(path string) (preferences, error) {
+	data, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var fields preferences
+	if json.Unmarshal(data, &fields) != nil || fields == nil {
+		return nil, invalidBackup
+	}
+	return fields, nil
+}
+
+func selectPreferences(src preferences, keys ...string) preferences {
+	dst := preferences{}
+	for _, key := range keys {
+		if value, ok := src[key]; ok {
+			dst[key] = value
+		}
+	}
+	return dst
+}
+
+func (c *commandLine) configBackup(args []string) error {
+	root, err := state.DefaultRoot()
+	if err != nil {
+		return err
+	}
+	local := filepath.Join(root, "local")
+	b := backup{}
+	if len(args) == 1 && args[0] == "export" {
+		config, err := readPreferences(filepath.Join(local, "config.json"))
+		if err != nil {
+			return err
+		}
+		for section, keys := range map[string][]string{"daemon": {"enabled"}, "mobileNotifications": {"enabled", "includeProject"}} {
+			if raw, ok := config[section]; ok {
+				var fields preferences
+				if json.Unmarshal(raw, &fields) != nil || fields == nil {
+					return invalidBackup
+				}
+				if selected := selectPreferences(fields, keys...); len(selected) > 0 {
+					b[section] = selected
+				}
+			}
+		}
+		archive, err := readPreferences(filepath.Join(local, "auto-archive.json"))
+		if err != nil {
+			return err
+		}
+		if archive != nil {
+			b["autoArchive"] = archive
+		}
+		if runtime.GOOS == "darwin" {
+			mac, err := c.macPreferences(nil, false)
+			if err != nil {
+				return err
+			}
+			if len(mac) > 0 {
+				b["macOS"] = mac
+			}
+		}
+		if !b.valid() {
+			return invalidBackup
+		}
+		return c.json(b)
+	}
+	const usage = "Usage: shiori config export | shiori config import [FILE|-] --confirm"
+	if len(args) == 0 || args[0] != "import" {
+		return domain.Invalid(usage)
+	}
+	opts, err := parse(args[1:], "", "confirm")
+	if opts.help {
+		_, err := io.WriteString(c.out, usage+"\n")
+		return err
+	}
+	expected := 2 + len(opts.args) // import, --confirm, and optional file
+	if slices.Contains(args, "--") {
+		expected++
+	}
+	if err != nil || !opts.flag("confirm") || len(opts.args) > 1 || len(args) != expected {
+		return domain.Invalid(usage)
+	}
+	reader := c.in
+	if len(opts.args) == 1 && opts.args[0] != "-" {
+		file, err := os.Open(opts.args[0])
+		if err != nil {
+			return err
+		}
+		defer file.Close()
+		reader = file
+	}
+	if reader == nil {
+		return invalidBackup
+	}
+	const limit = 64 << 10
+	data, err := io.ReadAll(io.LimitReader(reader, limit+1))
+	if err != nil {
+		return err
+	}
+	if len(data) > limit || !jsontext.Value(data).IsValid() || json.Unmarshal(data, &b) != nil || b == nil || !b.valid() {
+		return invalidBackup
+	}
+	mac := b["macOS"]
+	if mac != nil && runtime.GOOS != "darwin" {
+		return domain.Invalid("macOS preferences require macOS")
+	}
+	if mac != nil {
+		if _, err := c.macPreferences(mac, false); err != nil {
+			return err
+		}
+	}
+	archive := b["autoArchive"]
+	delete(b, "autoArchive")
+	delete(b, "macOS")
+	if len(b) > 0 || archive != nil {
+		store, err := state.Open(root)
+		if err != nil {
+			return err
+		}
+		if len(b) > 0 {
+			err = store.UpdateLocalConfig(func(config preferences) error {
+				for section, values := range b {
+					fields := preferences{}
+					if raw, ok := config[section]; ok && (json.Unmarshal(raw, &fields) != nil || fields == nil) {
+						return invalidBackup
+					}
+					if section == "mobileNotifications" && string(values["enabled"]) == "true" {
+						var endpoint string
+						if json.Unmarshal(fields["endpoint"], &endpoint) != nil || strings.TrimSpace(endpoint) == "" {
+							return domain.Invalid("Configure the destination ntfy endpoint before enabling mobile notifications")
+						}
+					}
+					for k, v := range values {
+						fields[k] = v
+					}
+					merged, err := json.Marshal(fields)
+					if err != nil {
+						return err
+					}
+					config[section] = merged
+				}
+				return nil
+			})
+			if err != nil {
+				return err
+			}
+		}
+		if archive != nil {
+			if err := store.SaveAutoArchivePreferences(archive); err != nil {
+				return err
+			}
+		}
+	}
+	if mac != nil {
+		_, err = c.macPreferences(mac, true)
+	}
+	return err
+}
+
+func (b backup) valid() bool {
+	for section, fields := range b {
+		if len(fields) == 0 || (section == "autoArchive" && len(fields) != 2) {
+			return false
+		}
+		for key, raw := range fields {
+			var v any
+			if json.Unmarshal(raw, &v) != nil {
+				return false
+			}
+			switch section + "." + key {
+			case "daemon.enabled", "mobileNotifications.enabled", "mobileNotifications.includeProject", "macOS.notifyCompletion", "macOS.notifyDraft", "macOS.notifyPermission":
+				if _, ok := v.(bool); !ok {
+					return false
+				}
+			case "autoArchive.keep", "autoArchive.hours", "macOS.fontSize":
+				var n int
+				if json.Unmarshal(raw, &n) != nil || n < 1 || n > 8760 || key == "keep" && n > 1000 || key == "fontSize" && (n < 11 || n > 20) {
+					return false
+				}
+			case "macOS.uiLanguage":
+				if v != "system" && v != "english" && v != "japanese" {
+					return false
+				}
+			case "macOS.sessionShortcutPrefix":
+				s, _ := v.(string)
+				if len(s) != 1 || s[0] < 'A' || s[0] > 'Z' {
+					return false
+				}
+			case "macOS.themeMode":
+				if v != "automatic" && v != "fixed" {
+					return false
+				}
+			case "macOS.dark", "macOS.light", "macOS.fixed":
+				id, _ := v.(string)
+				if !macos.BuiltInTheme(id) {
+					return false
+				}
+			case "macOS.fontFamily":
+				if name, ok := v.(string); !ok || len(name) > 256 {
+					return false
+				}
+			case "macOS.hiddenProviders", "macOS.hiddenQuotaTools":
+				allowed := []string{"codex", "opencode", "agy", "grokbot"}
+				if key == "hiddenProviders" {
+					allowed = []string{"codex", "pi", "agy", "claude", "cursor"}
+				}
+				var names []string
+				if json.Unmarshal(raw, &names) != nil || names == nil || key == "hiddenProviders" && len(names) >= len(allowed) {
+					return false
+				}
+				for i, name := range names {
+					if !slices.Contains(allowed, name) || slices.Contains(names[:i], name) {
+						return false
+					}
+				}
+			default:
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// Use the app's defaults suite. Never copy the entire domain into a backup.
+func (c *commandLine) macPreferences(values preferences, write bool) (preferences, error) {
+	const script = `
+ObjC.import("AppKit")
+function run(argv) {
+    const defaults = $.NSUserDefaults.alloc.initWithSuiteName(argv[1])
+    const data = $.NSFileHandle.fileHandleWithStandardInput.readDataToEndOfFile
+    const input = JSON.parse(ObjC.unwrap($.NSString.alloc.initWithDataEncoding(data, $.NSUTF8StringEncoding)))
+    const result = {}
+    const domain = defaults.persistentDomainForName(argv[1])
+    if (!input && domain.isNil()) return "{}"
+    const pref = k => k === "hiddenProviders" || k === "hiddenQuotaTools" ? "shiori." + k : k
+    if (!input) {
+        for (const k of ["fontFamily","fontSize","uiLanguage","sessionShortcutPrefix","notifyCompletion","notifyDraft","notifyPermission","hiddenProviders","hiddenQuotaTools"]) {
+            const value = domain.objectForKey(pref(k))
+            if (!value.isNil() && (value.isKindOfClass($.NSString) || value.isKindOfClass($.NSNumber) || value.isKindOfClass($.NSArray))) {
+                result[k] = ObjC.deepUnwrap(value)
+            }
+        }
+    }
+    const font = (input || result).fontFamily
+    if (typeof font === "string" && font && !$.NSFontManager.sharedFontManager.availableFontFamilies.containsObject(font)) {
+        if (input) return "unknown-font"
+        delete result.fontFamily
+    }
+    const keys = ["mode","dark","light","fixed"]
+    const raw = domain.isNil() ? null : domain.objectForKey("themePreferences")
+    const saved = raw && !raw.isNil()
+    if (input ? keys.some(k => (k === "mode" ? "themeMode" : k) in input) : saved) {
+        let theme = {mode:"automatic",dark:"nightfox",light:"dayfox",fixed:"nightfox",imports:[],favorites:[],recent:[]}
+        if (saved) {
+            try {
+                if (!raw.isKindOfClass($.NSData)) throw Error()
+                theme = JSON.parse(ObjC.unwrap($.NSString.alloc.initWithDataEncoding(raw, $.NSUTF8StringEncoding)))
+                if (!theme || typeof theme !== "object" || Array.isArray(theme)) throw Error()
+            } catch (e) {
+                if (input) throw e
+                return JSON.stringify(result)
+            }
+        }
+        for (const k of keys) {
+            const key = k === "mode" ? "themeMode" : k
+            if (!input) {
+                if (typeof theme[k] === "string") result[key] = theme[k]
+            } else if (key in input) {
+                theme[k] = input[key]
+                delete input[key]
+            }
+        }
+        if (input) input.themePreferences = $(JSON.stringify(theme)).dataUsingEncoding($.NSUTF8StringEncoding)
+    }
+    if (input && argv[0] === "write") {
+        for (const k of Object.keys(input)) defaults.setObjectForKey(k === "themePreferences" ? input[k] : $(input[k]), pref(k))
+        if (!defaults.synchronize) throw Error("Cannot save preferences")
+    }
+    return JSON.stringify(result)
+}`
+	mode := "check"
+	if write {
+		mode = "write"
+	}
+	data, err := json.Marshal(values)
+	if err != nil {
+		return nil, err
+	}
+	cmd := exec.CommandContext(c.ctx, "/usr/bin/osascript", "-l", "JavaScript", "-e", script, mode, macDefaultsSuite)
+	cmd.Stdin = bytes.NewReader(data)
+	output, err := cmd.Output()
+	if err != nil {
+		return nil, domain.Invalid("Cannot access macOS preferences.")
+	}
+	if strings.TrimSpace(string(output)) == "unknown-font" {
+		return nil, domain.Invalid("The selected font is not installed")
+	}
+	var result preferences
+	err = json.Unmarshal(output, &result)
+	for k, v := range result {
+		if !(backup{"macOS": {k: v}}).valid() {
+			delete(result, k)
+		}
+	}
+	return result, err
+}

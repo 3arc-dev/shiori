@@ -36,6 +36,7 @@ printf '%s\n' 'Summarize the build instructions.' | shiori run --project demo --
 | `subsession spawn --parent ID [options] "prompt"` | Run a child under an active local parent. |
 | `subsession wait ID... [--timeout SECONDS] [--json]` | Read child status or wait for the first turn. |
 | `status [--json]`, `--version` | Inspect the state root, instance information, or binary version. |
+| [`config export`, `config import`](#back-up-local-preferences) | Back up and restore selected local preferences. |
 | `doctor [--json]` | Inspect provider availability and history replication diagnostics. |
 | `serve [--exit-on-stdin-close]` | Start a read-only local Unix-socket service. |
 | `daemon [install\|uninstall\|start\|stop\|restart\|status]` | Manage the optional daemon using launchd on macOS or systemd --user on Linux. |
@@ -54,6 +55,26 @@ printf '%s\n' 'Summarize the build instructions.' | shiori run --project demo --
 | `migrate --from OLD_ROOT --to NEW_ROOT [--json]` | Migrate legacy TypeScript state from a backup. |
 
 For session arguments including `watch --session`, use the full ID or a unique UUID prefix of at least two characters, optionally prefixed with `#:` or `#`. Quote copied references in the shell, for example `shiori show '#:7a'`. `list --json` includes `shortId`, project information, timestamps, last turn status, and subsession links.
+
+## Back up local preferences
+
+Quit the desktop app before restoring. Write to a separate file, inspect it, then confirm the merge.
+
+```sh
+shiori config export > preferences.json
+shiori config import preferences.json --confirm
+# Or read from stdin
+shiori config import --confirm < preferences.json
+```
+
+The JSON object contains only explicitly saved preferences, including `false`. An empty export is `{}`. Import accepts up to 64 KiB and requires `--confirm` before or after the file name. Use `-` or omit the file name for stdin. Only supplied keys are replaced. Omitted and excluded settings on the destination are preserved.
+
+- `daemon.enabled`, `mobileNotifications.enabled` and `mobileNotifications.includeProject` are booleans in `local/config.json`. Configure the destination endpoint before importing `mobileNotifications.enabled: true`.
+- `autoArchive` contains both `keep` (1–1000) and `hours` (1–8760) from `local/auto-archive.json`. Import replaces that file with these two keys.
+- On macOS, `macOS` reads the current user's `dev.3arc.shiori` app preferences independently of `SHIORI_STATE_DIR`. It includes `uiLanguage`, `fontFamily` (installed family or empty for system), `fontSize` (11–20), `themeMode`, built-in theme IDs (`dark`, `light`, `fixed`), `sessionShortcutPrefix` (A–Z), and the notification switches `notifyPermission`, `notifyCompletion` and `notifyDraft`. The first switch controls alerts about permission requests. It grants no permissions. Imported themes, favorites and recent themes stay on the destination. Export skips invalid settings, unavailable fonts and unreadable themes. Import accepts installed font family names up to 256 bytes or an empty string.
+- `macOS.hiddenProviders` accepts a list of `codex`, `pi`, `agy`, `claude` and `cursor`. At least one provider must remain visible. `macOS.hiddenQuotaTools` accepts `codex`, `opencode`, `agy` and `grokbot`. Each list must contain unique entries.
+
+Credentials, API keys, webhooks, endpoints, approval rules, execution permissions, pairing information, project paths, session history and unlisted preferences are excluded. This manual backup does not change sync. Remove the `macOS` section before importing on another OS. Import rejects malformed JSON, duplicate keys, unknown or miscapitalized keys and invalid value types. Each store is written separately, so a write failure can leave earlier stores updated. Reopen the app to load the restored preferences. If the daemon is running, run `shiori daemon restart` after changing daemon or mobile notification settings.
 
 ## Wait for one session
 
