@@ -204,7 +204,7 @@ func TestDaemonProcessEnvOmitsProviderSecrets(t *testing.T) {
 		case "XAI_API_KEY", "GROK_BUILD_API_KEY", "CURSOR_API_KEY", "ANTHROPIC_API_KEY", "OPENAI_API_KEY":
 			return secret, true
 		case "SHIORI_HISTORY_COMPRESSION":
-			return "0", true
+			return "1", true
 		case "SHIORI_GROK_BIN":
 			return "/usr/local/bin/grok", true
 		case "GROK_HOME":
@@ -218,7 +218,7 @@ func TestDaemonProcessEnvOmitsProviderSecrets(t *testing.T) {
 			t.Fatalf("LaunchAgent environment copied %s", secretKey)
 		}
 	}
-	if env["SHIORI_HISTORY_COMPRESSION"] != "0" || env["SHIORI_GROK_BIN"] != "/usr/local/bin/grok" || env["GROK_HOME"] != "/tmp/grok-home" || env["PATH"] != "/usr/bin" {
+	if env["SHIORI_HISTORY_COMPRESSION"] != "1" || env["SHIORI_GROK_BIN"] != "/usr/local/bin/grok" || env["GROK_HOME"] != "/tmp/grok-home" || env["PATH"] != "/usr/bin" {
 		t.Fatalf("expected non-secret paths to be copied: %#v", env)
 	}
 	plist := string(daemonPlist("/bin/shiori", "/tmp/home", env))

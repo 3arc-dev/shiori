@@ -1,6 +1,8 @@
 # Automatic compression of archived session history
 
-This document describes the Go store's local compression format.
+Compression is off by default. Set `SHIORI_HISTORY_COMPRESSION=1` only after
+[upgrading every reader](#compatibility-and-rollout). Other values and an
+unset variable leave new writes plain. Reads always support both formats.
 
 Keep one file per sequence at `history/<owner>/<20-digit-sequence>.json`.
 Allow its contents to be either the original JSON or one gzip member containing
@@ -57,8 +59,8 @@ representations and exclude concurrent maintenance.
   filename, path or timestamp metadata.
 - Errors are maintenance warnings with owner, sequence and cause, without
   payloads. They cannot roll back an archive, stop unrelated reads or turn a
-  successful sync into a failed one. Stop the pass on storage failure and
-  retry from current state on the next scheduled pass. No durable work queue
+  successful sync into a failed one. Skip the affected owner after a storage failure,
+  continue with other owners and retry on the next scheduled pass. No durable work queue
   or completion marker is needed.
 
 ## Reading and validating batches
@@ -79,7 +81,9 @@ For a known replay stamp, also bound expansion by its expected length plus
 one. Existing oversized plain files remain locally replayable under the
 current rules and ineligible for compression or sync. Preserve the exact
 oversized length for plain files. Report excessive expansion as invalid
-history without advertising a guessed length.
+history without advertising a guessed length. Before allocating a replay
+buffer for gzip, validate and count the decoded bytes, then rewind the same
+descriptor. Watch and sync suffix reads check cancellation during both passes.
 
 | Consumer | Required behavior |
 | --- | --- |
@@ -137,8 +141,7 @@ of the original logical bytes, then run `shiori doctor`.
 
 ## Compatibility and rollout
 
-Plain state needs no migration. Ship every reader above before enabling
-the writer. Upgrade and restart all processes sharing a state directory
+Plain state needs no migration. Upgrade and restart all processes sharing a state directory
 together. Older local readers would report compressed files as invalid JSON.
 Keep a backup before rollout. **Downgrading a state directory after
 compression is unsupported.**
@@ -148,12 +151,10 @@ over built-in sync as long as they understand the same batch schema.
 External folder replication copies physical files and does not participate
 in `state.lock`. Independent rewrites could create conflict copies. Skip
 automatic conversion when `history/.stfolder` is present, retaining dual
-reads. For other external folder tools, set the process-level opt-out
-(`SHIORI_HISTORY_COMPRESSION=0`) on every core sharing the folder before
-rollout. Daemon installation captures this variable, so reinstall the daemon
-after changing it. Upgrade all folder readers before copying any compressed files.
-Keep the existing temporary and conflict exclusions. Built-in sync needs
-no opt-out.
+reads. For other external folder tools, leave compression disabled on every
+core sharing the folder. Daemon installation captures the variable, so
+reinstall the daemon after changing it. Upgrade all folder readers before
+copying compressed files. Keep the existing temporary and conflict exclusions.
 
 ## Verification plan
 

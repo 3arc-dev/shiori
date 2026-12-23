@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 )
@@ -43,8 +44,17 @@ func TestCompressedHistoryRelayAndRestore(t *testing.T) {
 	}
 	plain := syncFixtureBytes(t, s, owner, 1)
 	active := syncFixtureBytes(t, s, owner, 3)
-	if err := s.CompressArchivedHistory(ctx); err != nil {
-		t.Fatal(err)
+	// Replace the file between chunks while StreamBatch holds its descriptor.
+	var streamed []byte
+	err = s.StreamBatch(ctx, owner, 1, func(offset uint64, chunk []byte) error {
+		streamed = append(streamed, chunk...)
+		if offset == 0 {
+			return s.CompressArchivedHistory(ctx)
+		}
+		return nil
+	})
+	if err != nil || !bytes.Equal(plain, streamed) {
+		t.Fatal("conversion changed in-flight stream", err)
 	}
 	for _, seq := range []uint64{1, 2} {
 		if !bytes.HasPrefix(syncFixtureBytes(t, s, owner, seq), []byte{0x1f, 0x8b}) {
@@ -117,9 +127,14 @@ func TestCompressionGuards(t *testing.T) {
 	s, id := archivedHistoryFixture(t)
 	owner := s.machine
 	before := syncFixtureBytes(t, s, owner, 1)
-	t.Setenv("SHIORI_HISTORY_COMPRESSION", "0")
-	if err := s.CompressArchivedHistory(t.Context()); err != nil {
-		t.Fatal(err)
+	for _, setting := range []string{"", "0", "true"} {
+		t.Setenv("SHIORI_HISTORY_COMPRESSION", setting)
+		if err := s.CompressArchivedHistory(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.Equal(before, syncFixtureBytes(t, s, owner, 1)) {
+			t.Fatalf("compressed with setting %q", setting)
+		}
 	}
 	t.Setenv("SHIORI_HISTORY_COMPRESSION", "1")
 	var snapshot *Tx
@@ -176,6 +191,13 @@ func TestCompressedHistoryCorruption(t *testing.T) {
 	if err := s.CompressArchivedHistory(cancelled); !errors.Is(err, context.Canceled) {
 		t.Fatal(err)
 	}
+	if _, err := readHistoryBatchContext(cancelled, path); !errors.Is(err, context.Canceled) {
+		t.Fatal(err)
+	}
+	valid, err := s.HistoryManifest(ctx, s.machine, 0, 0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
 	badCRC := bytes.Clone(data)
 	badCRC[len(data)-8] ^= 1
 	for name, broken := range map[string][]byte{
@@ -201,6 +223,12 @@ func TestCompressedHistoryCorruption(t *testing.T) {
 		})
 	}
 	dst := newTestStore(t)
+	if _, err := s.CompareHistory(ctx, dst.machine, valid); err == nil {
+		t.Fatal("accepted damaged local batch")
+	}
+	if _, err := os.Stat(s.stopPath()); err != nil {
+		t.Fatal("local writer not stopped", err)
+	}
 	ok, err := dst.ReceiveBatch(ctx, Manifest{Owner: s.machine}, syncFixtureInfo(1, data), func(put func(uint64, []byte) error) error { return put(0, data) })
 	if err == nil || ok {
 		t.Fatal("accepted gzip over the wire")
@@ -227,5 +255,73 @@ func TestCompressionSkipsOnlyAffectedOwner(t *testing.T) {
 		if compressed != (owner == remote.machine) {
 			t.Fatal("unexpected owner selection", owner)
 		}
+	}
+}
+
+func TestCompressionContinuesAfterOwnerFailure(t *testing.T) {
+	s, _ := archivedHistoryFixture(t)
+	other, _ := archivedHistoryFixture(t)
+	healthy, _ := archivedHistoryFixture(t)
+	copyCanonicalHistory(t, other, s)
+	copyCanonicalHistory(t, healthy, s)
+	if err := s.Read(func(*Tx) error { return nil }); err != nil {
+		t.Fatal(err)
+	}
+	// In-place changes invalidate the replay digest without changing directory
+	// stamps. Two broken owners exercise continuation regardless of map order.
+	for _, owner := range []string{s.machine, other.machine} {
+		data := syncFixtureBytes(t, s, owner, 1)
+		data[len(data)-1] = '\n'
+		if err := os.WriteFile(filepath.Join(s.historyDir(owner), fileName(1)), data, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	err := s.CompressArchivedHistory(t.Context())
+	if err == nil || !strings.Contains(err.Error(), s.machine) || !strings.Contains(err.Error(), other.machine) {
+		t.Fatal("missing owner errors", err)
+	}
+	if !bytes.HasPrefix(syncFixtureBytes(t, s, healthy.machine, 1), []byte{31, 139}) {
+		t.Fatal("healthy owner skipped")
+	}
+}
+
+func TestCompressionRejectsSymlink(t *testing.T) {
+	s, _ := archivedHistoryFixture(t)
+	link := filepath.Join(s.root, "link")
+	if err := os.Symlink(historyPath(s), link); err != nil {
+		t.Fatal(err)
+	}
+	if err := syncCompressionDir(link); err == nil {
+		t.Fatal("followed owner symlink")
+	}
+	if err := os.Symlink(historyPath(s), filepath.Join(s.root, "local", "sync-tmp")); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.CompressArchivedHistory(t.Context()); err == nil {
+		t.Fatal("followed staging symlink")
+	}
+}
+
+func TestCompressedHistoryRejectsOversizedExpansion(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "oversized.json")
+	f, err := os.Create(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	z, _ := gzip.NewWriterLevel(f, gzip.BestSpeed)
+	block := make([]byte, 1<<20)
+	for range MaxBatchSize / len(block) {
+		if _, err := z.Write(block); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := z.Write(block[:1]); err != nil {
+		t.Fatal(err)
+	}
+	if err := errors.Join(z.Close(), f.Close()); err != nil {
+		t.Fatal(err)
+	}
+	if data, err := readHistoryBatch(path); !errors.Is(err, errInvalidHistory) || data != nil {
+		t.Fatal("accepted oversized expansion", err)
 	}
 }

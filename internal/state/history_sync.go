@@ -272,7 +272,7 @@ func (s *Store) ReceiveBatch(ctx context.Context, manifest Manifest, info BatchI
 			if st.Size() > MaxBatchSize {
 				return fmt.Errorf("History %s #%d: batch size %d exceeds %d bytes", owner, next, st.Size(), MaxBatchSize)
 			}
-			current, err := readHistoryBatch(filepath.Join(dst, fileName(next)))
+			current, err := readHistoryBatchContext(ctx, filepath.Join(dst, fileName(next)))
 			if err != nil {
 				return err
 			}

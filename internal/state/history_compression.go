@@ -17,13 +17,35 @@ import (
 )
 
 func readHistoryBatch(path string) ([]byte, error) {
+	return readHistoryBatchContext(context.Background(), path)
+}
+
+func readHistoryBatchContext(ctx context.Context, path string) ([]byte, error) {
 	f, err := openNoFollow(path, syscall.O_RDONLY)
 	if err != nil {
 		return nil, err
 	}
 	defer f.Close()
 	var data bytes.Buffer
-	_, err = copyHistoryBatch(context.Background(), f, &data, 0)
+	// Validate the member and count its bytes before allocating the replay
+	// buffer. Neither the file size nor the gzip trailer is a trusted length.
+	var limit int64
+	if compressed, err := gzipBatch(f); err != nil {
+		return nil, err
+	} else if compressed {
+		limit, err = copyHistoryBatch(ctx, f, io.Discard, MaxBatchSize)
+		if err != nil {
+			return nil, err
+		}
+		if _, err = f.Seek(0, io.SeekStart); err != nil {
+			return nil, err
+		}
+		if err = ctx.Err(); err != nil {
+			return nil, err
+		}
+		data.Grow(int(limit))
+	}
+	_, err = copyHistoryBatch(ctx, f, &data, limit)
 	return data.Bytes(), err
 }
 
@@ -110,7 +132,7 @@ func copyHistoryBatch(ctx context.Context, f *os.File, dst io.Writer, limit int6
 
 func (s *Store) compressionEnabled() bool {
 	_, err := os.Lstat(filepath.Join(s.root, "history", ".stfolder"))
-	return os.Getenv("SHIORI_HISTORY_COMPRESSION") != "0" && errors.Is(err, os.ErrNotExist)
+	return os.Getenv("SHIORI_HISTORY_COMPRESSION") == "1" && errors.Is(err, os.ErrNotExist)
 }
 
 // CompressArchivedHistory converts only the representation of replayed batches.
@@ -122,17 +144,22 @@ func (s *Store) CompressArchivedHistory(ctx context.Context) error {
 	if !s.compressionEnabled() {
 		return nil
 	}
+	var failures []error
 	var snapshot *Tx
 	dirs := map[string]dirStamp{}
 	err := s.Read(func(tx *Tx) error {
 		snapshot = tx
 		for owner := range tx.replayed {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
 			if !CanonicalOwner(owner) || owner == s.machine && tx.checkWriter() != nil {
 				continue
 			}
 			st, err := readDirStamp(s.historyDir(owner))
 			if err != nil {
-				return err
+				failures = append(failures, fmt.Errorf("Inspect history %s: %w", owner, err))
+				continue
 			}
 			dirs[owner] = st
 		}
@@ -150,8 +177,9 @@ func (s *Store) CompressArchivedHistory(ctx context.Context) error {
 			return err
 		}
 		// Also retry durability after a prior rename whose directory sync failed.
-		if err := syncDir(s.historyDir(owner)); err != nil {
-			return err
+		if err := syncCompressionDir(s.historyDir(owner)); err != nil {
+			failures = append(failures, fmt.Errorf("Sync history %s: %w", owner, err))
+			continue
 		}
 		for i, stamp := range snapshot.replayed[owner] {
 			if err := ctx.Err(); err != nil {
@@ -170,11 +198,21 @@ func (s *Store) CompressArchivedHistory(ctx context.Context) error {
 				break
 			}
 			if err != nil {
-				return fmt.Errorf("Compress history %s #%d: %w", owner, seq, err)
+				failures = append(failures, fmt.Errorf("Compress history %s #%d: %w", owner, seq, err))
+				break
 			}
 		}
 	}
-	return nil
+	return errors.Join(failures...)
+}
+
+func syncCompressionDir(path string) error {
+	dir, err := os.OpenFile(path, os.O_RDONLY|syscall.O_DIRECTORY|syscall.O_NOFOLLOW, 0)
+	if err != nil {
+		return err
+	}
+	defer dir.Close()
+	return dir.Sync()
 }
 
 var errStaleCompression = errors.New("History changed during compression")
@@ -278,7 +316,7 @@ func (tx *Tx) compressBatch(ctx context.Context, owner string, seq uint64, stamp
 		if err := os.Rename(tmp.Name(), src.Name()); err != nil {
 			return err
 		}
-		if err := syncDir(path); err != nil {
+		if err := syncCompressionDir(path); err != nil {
 			return err
 		}
 		*dir, err = readDirStamp(path)
