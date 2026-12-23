@@ -10,11 +10,31 @@ Older cores may reject replacement records or stop writing. Do not downgrade.
 Run `shiori retention-preview` on the owner before the first sweep. It reports
 local archived sessions with published history as JSON. Check `archivedAt`,
 `expiresAt` and any `blocked` reason. Preview does not run recovery or cleanup.
-Restore sessions you want to keep before expiry.
+It shows eligibility even with purge disabled. Restore sessions you want to
+keep before expiry. Local `shiori list`, `list --project` and `show` can run
+a sweep, as can standalone `shiori serve`. A daemon's opt-out does not cover
+these separate processes. Use only `retention-preview` for preflight.
 
 For a staged upgrade, set both `SHIORI_HISTORY_PURGE=0` and
 `SHIORI_HISTORY_COMPRESSION=0` on every updated PC before launching the app,
-core or standalone CLI. Reinstall the daemon with these values if applicable.
+core or standalone CLI.
+
+- Quit desktop apps and stop and uninstall existing daemons before replacing
+  binaries. A desktop app can restart an old service definition automatically.
+  Export both variables above in every CLI environment. If using a daemon,
+  run `shiori daemon install` with both variables exported before opening
+  the app. Starting an existing service reuses its saved environment.
+- On macOS, avoid `scripts/install-mac.sh` during a staged rollout. It can
+  restart an existing daemon and opens the app automatically. Shell exports
+  alone do not configure Finder, Dock or LaunchServices. With no daemon,
+  launch the built executable directly from the configured shell
+  (`macos/build/shiori.app/Contents/MacOS/shiori`) every time.
+- For external folder replication keep both switches off on all machines.
+  With purge enabled, `history/.stfolder` or any state diagnostic (even a
+  stray history file or a remote gap) blocks expiration of all published
+  local archives, including logical deletion. Check `retention-preview`
+  for blockers and `shiori doctor` for diagnostics. Resolve them before retrying.
+
 Each switch independently enables its feature when unset or set to `1`.
 Any other value, including an empty string, disables it.
 

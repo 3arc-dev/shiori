@@ -25,6 +25,8 @@ shiori --version
 
 Expect `v0.1.0-alpha.1`. If the shell cannot find `shiori`, add the directory from `go env GOBIN` to your `PATH`. If that setting is empty, use `$(go env GOPATH)/bin`.
 
+**Before upgrading**, back up history and [check the rollout steps](docs/history-retention.md#operation). Archived history compression and physical deletion of eligible archives (normally after 30 days) now run by default. The first launch can purge expired archives. Downgrades after conversion or purge are unsupported.
+
 ## Quickstart
 
 If you installed the CLI above, run just the last two commands in a sample project, using `shiori` in place of `./shiori`. For the desktop app, follow the [Mac](#build-the-macos-app) or [Linux](linux/README.md) build instructions.

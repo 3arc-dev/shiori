@@ -154,8 +154,8 @@ over built-in sync as long as they understand the same batch schema.
 External folder replication copies physical files and does not participate
 in `state.lock`. Independent rewrites could create conflict copies. Skip
 automatic conversion when `history/.stfolder` is present, retaining dual
-reads. For other external folder tools, leave compression disabled on every
-core sharing the folder. Daemon installation captures the variable, so
+reads. For all external folder tools, [disable both compression and physical
+purge](history-retention.md#operation) on every computer sharing the folder. Daemon installation captures the variable, so
 reinstall the daemon after changing it. Upgrade all folder readers before
 copying compressed files. Keep the existing temporary and conflict exclusions.
 

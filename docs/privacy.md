@@ -18,7 +18,7 @@ The app automatically archives inactive sessions according to recency and projec
 
 [Archived history compression](history-compression.md) also runs by default at startup and hourly. Gzip provides no confidentiality. Back up history and upgrade all readers and relays before starting updated cores. Downgrades after compression or purge are unsupported. To defer both changes, set `SHIORI_HISTORY_COMPRESSION=0` and `SHIORI_HISTORY_PURGE=0` for every core and CLI and reinstall any daemon with those settings.
 
-The core communicates with the Mac and Linux apps over Unix sockets for the same operating-system user. A standalone `shiori serve` serves read-only methods on a local socket. Local processes running as the same user can have access to Shiori state or approvals. The local MCP session reader can read across projects within that state directory.
+The core communicates with the Mac and Linux apps over Unix sockets for the same operating-system user. Standalone `shiori serve` exposes read-only methods on a local socket but also runs compression and expiration. Local `list` and `show` can trigger expiration too. [Prepare each launch environment before upgrading](history-retention.md#operation). Local processes running as the same user can have access to Shiori state or approvals. The local MCP session reader can read across projects within that state directory.
 
 Approval requests and tool events can contain sensitive text supplied by the provider, such as command lines, titles, option labels, and tool input or output. Shiori stores these events in local history so you can inspect and answer requests; provider request and option ID mappings remain in execution-owner memory during the turn. Treat the state directory and backups as sensitive.
 
