@@ -222,6 +222,9 @@ func TestCompressedHistoryCorruption(t *testing.T) {
 			}
 		})
 	}
+	if err := os.WriteFile(path, badCRC, 0600); err != nil {
+		t.Fatal(err)
+	}
 	dst := newTestStore(t)
 	if _, err := s.CompareHistory(ctx, dst.machine, valid); err == nil {
 		t.Fatal("accepted damaged local batch")
@@ -287,6 +290,7 @@ func TestCompressionContinuesAfterOwnerFailure(t *testing.T) {
 
 func TestCompressionRejectsSymlink(t *testing.T) {
 	s, _ := archivedHistoryFixture(t)
+	before := syncFixtureBytes(t, s, s.machine, 1)
 	link := filepath.Join(s.root, "link")
 	if err := os.Symlink(historyPath(s), link); err != nil {
 		t.Fatal(err)
@@ -299,6 +303,9 @@ func TestCompressionRejectsSymlink(t *testing.T) {
 	}
 	if err := s.CompressArchivedHistory(t.Context()); err == nil {
 		t.Fatal("followed staging symlink")
+	}
+	if !bytes.Equal(before, syncFixtureBytes(t, s, s.machine, 1)) {
+		t.Fatal("changed source through symlink")
 	}
 }
 

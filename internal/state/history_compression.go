@@ -46,7 +46,10 @@ func readHistoryBatchContext(ctx context.Context, path string) ([]byte, error) {
 		data.Grow(int(limit))
 	}
 	_, err = copyHistoryBatch(ctx, f, &data, limit)
-	return data.Bytes(), err
+	if err != nil {
+		return nil, err
+	}
+	return data.Bytes(), nil
 }
 
 func gzipBatch(f *os.File) (bool, error) {
@@ -61,6 +64,9 @@ func gzipBatch(f *os.File) (bool, error) {
 // A zero limit preserves local replay of oversized legacy JSON. Always bound
 // gzip expansion, and read through EOF to validate the trailer before success.
 func copyHistoryBatch(ctx context.Context, f *os.File, dst io.Writer, limit int64) (int64, error) {
+	if err := ctx.Err(); err != nil {
+		return 0, err
+	}
 	st, err := f.Stat()
 	if err != nil {
 		return 0, err
@@ -124,6 +130,9 @@ func copyHistoryBatch(ctx context.Context, f *os.File, dst io.Writer, limit int6
 	}
 	if compressed {
 		if _, err := input.ReadByte(); err != io.EOF {
+			if err != nil {
+				return 0, err
+			}
 			return 0, errInvalidHistory
 		}
 	}
@@ -149,11 +158,15 @@ func (s *Store) CompressArchivedHistory(ctx context.Context) error {
 	dirs := map[string]dirStamp{}
 	err := s.Read(func(tx *Tx) error {
 		snapshot = tx
+		blocked := map[string]bool{}
+		for _, d := range tx.Diagnostics {
+			blocked[d.MachineID] = true
+		}
 		for owner := range tx.replayed {
 			if err := ctx.Err(); err != nil {
 				return err
 			}
-			if !CanonicalOwner(owner) || owner == s.machine && tx.checkWriter() != nil {
+			if blocked[owner] || !CanonicalOwner(owner) || owner == s.machine && tx.checkWriter() != nil {
 				continue
 			}
 			st, err := readDirStamp(s.historyDir(owner))
@@ -162,9 +175,6 @@ func (s *Store) CompressArchivedHistory(ctx context.Context) error {
 				continue
 			}
 			dirs[owner] = st
-		}
-		for _, d := range tx.Diagnostics {
-			delete(dirs, d.MachineID)
 		}
 		return nil
 	})
