@@ -2733,11 +2733,13 @@ struct ContentView: View {
         }
 
         return VStack(alignment: .leading, spacing: compact ? 6 : 10) {
-            let count = store.inlinePermissionRequests.count
+            let requests = store.inlinePermissionRequests
+            let count = requests.count
+            let hasHighRisk = requests.contains { isHighRiskApproval($0.approvalRisk) }
             if count > 0 {
                 Label("\(UIString.contentApprovalRequired.text(language)) (\(count))", systemImage: "hand.raised.fill")
                     .shioriFont(.caption, weight: .semibold)
-                    .foregroundStyle(palette.map { $0.mark(9, on: $0[1]) } ?? .orange)
+                    .foregroundStyle(hasHighRisk ? Color.primary : (palette.map { $0.mark(9, on: $0[1]) } ?? .orange))
                     .accessibilityAddTraits(.isHeader)
             }
             permissionWarning(permissionMode)
@@ -3409,6 +3411,21 @@ private struct QueuedMessagesView: View {
     }
 }
 
+private extension View {
+    func approvalBox(risk: String?, popup: Bool = false) -> some View {
+        let high = isHighRiskApproval(risk)
+        let shape = RoundedRectangle(cornerRadius: popup ? 12 : 9)
+        let fill: Color = high ? .red.opacity(0.12) : (popup ? .clear : .orange.opacity(0.12))
+        return background(fill, in: shape)
+            .overlay {
+                if high || popup {
+                    shape.strokeBorder(high ? Color.red : Color.orange.opacity(0.45), lineWidth: high ? 2 : 1)
+                        .allowsHitTesting(false)
+                }
+            }
+    }
+}
+
 private struct ApprovalExplanation: View {
     let language: UILanguage
     var title: String? = nil
@@ -3417,8 +3434,10 @@ private struct ApprovalExplanation: View {
     let reason: String?
     let confidence: Double?
     let risk: String?
+    var pending = true
 
     var body: some View {
+        let high = pending && isHighRiskApproval(risk)
         let insight = language.approvalInsight(confidence: confidence, risk: risk)
         let details = context.map(language.approvalDetails) ?? []
         if title != nil || !details.isEmpty || summary != nil || reason != nil || insight != nil {
@@ -3426,6 +3445,20 @@ private struct ApprovalExplanation: View {
                 if let title {
                     Text(verbatim: language.approvalTitle(title))
                         .shioriFont(.body, weight: .medium)
+                }
+                if high, let insight {
+                    Label {
+                        Text(verbatim: insight)
+                    } icon: {
+                        Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.red)
+                    }
+                    .shioriFont(.body, weight: .bold)
+                    .accessibilityAddTraits(.isHeader)
+                }
+                if high, let reason {
+                    Text(verbatim: language.approvalMessage(reason))
+                        .shioriFont(.body, weight: .semibold)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 ForEach(details.indices, id: \.self) { index in
                     HStack(alignment: .firstTextBaseline, spacing: 10) {
@@ -3439,10 +3472,10 @@ private struct ApprovalExplanation: View {
                 if let summary {
                     Text(verbatim: language.approvalMessage(summary)).shioriFont(.body)
                 }
-                if let insight {
+                if !high, let insight {
                     Text(verbatim: insight).shioriFont(.callout, weight: .semibold)
                 }
-                if let reason {
+                if !high, let reason {
                     Label {
                         Text(verbatim: language.approvalMessage(reason))
                     } icon: {
@@ -3477,7 +3510,7 @@ private struct PermissionRequestsView: View {
                 if showsHeading {
                     Label(UIString.contentApprovalRequired.text(language), systemImage: "hand.raised.fill")
                         .shioriFont(.caption, weight: .semibold)
-                        .foregroundStyle(.orange)
+                        .foregroundStyle(isHighRiskApproval(request.approvalRisk) ? Color.primary : .orange)
                         .accessibilityAddTraits(.isHeader)
                 }
                 ApprovalExplanation(
@@ -3489,7 +3522,7 @@ private struct PermissionRequestsView: View {
             }
             .padding(12)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: 9))
+            .approvalBox(risk: request.approvalRisk)
             if !request.commandCandidates.isEmpty {
                 AllowlistButton(candidates: request.commandCandidates, store: store)
             }
@@ -4700,7 +4733,7 @@ private struct EventRowView: View {
                     ApprovalExplanation(
                         language: uiLanguage, title: event.permissionMessage ?? UIString.contentPermissionRequest.text(uiLanguage),
                         context: event.approvalContext, summary: event.approvalSummary, reason: event.approvalReason,
-                        confidence: event.approvalConfidence, risk: event.approvalRisk
+                        confidence: event.approvalConfidence, risk: event.approvalRisk, pending: false
                     )
                     if event.decision == "timed_out" {
                         Text(UIString.contentApprovalTimedOut.text(uiLanguage))
@@ -5511,6 +5544,7 @@ private struct PermissionPopupCard: View {
     @AppStorage("fontSize") private var fontSize: Double = 13
 
     var body: some View {
+        let headingColor: Color = isHighRiskApproval(popup.approvalRisk) ? .primary : .orange
         // Broader or untyped choices require opening the session to review the full list.
         let contextLabel: String = {
             if let project = popup.projectName, !project.isEmpty {
@@ -5522,17 +5556,17 @@ private struct PermissionPopupCard: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 6) {
                 Image(systemName: "hand.raised.fill")
-                    .foregroundStyle(.orange)
+                    .foregroundStyle(headingColor)
                     .shioriFont(.callout)
                 Text(UIString.contentApprovalRequest.text(uiLanguage))
-                    .foregroundStyle(.orange)
+                    .foregroundStyle(headingColor)
                     .shioriFont(.callout, weight: .bold)
                 Text(popup.provider.displayName)
                     .shioriFont(.caption2, weight: .semibold)
                     .padding(.horizontal, 6)
                     .padding(.vertical, 1.5)
-                    .background(Color.orange.opacity(0.16), in: Capsule())
-                    .foregroundStyle(.orange)
+                    .background(headingColor.opacity(0.16), in: Capsule())
+                    .foregroundStyle(headingColor)
                 Spacer(minLength: 4)
                 Button {
                     store.dismissPermissionPopup(id: popup.id)
@@ -5598,12 +5632,8 @@ private struct PermissionPopupCard: View {
         }
         .padding(12)
         .frame(width: 440, alignment: .leading)
+        .approvalBox(risk: popup.approvalRisk, popup: true)
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
-        .overlay {
-            RoundedRectangle(cornerRadius: 12)
-                .strokeBorder(Color.orange.opacity(0.45), lineWidth: 1)
-                .allowsHitTesting(false)
-        }
         .shadow(color: .black.opacity(0.18), radius: 12, y: 4)
     }
 }

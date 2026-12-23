@@ -4,6 +4,15 @@ import ShioriWire
 import XCTest
 
 final class UILanguageTests: XCTestCase {
+    func testHighRiskApproval() {
+        XCTAssertTrue(isHighRiskApproval("high"))
+        for risk in [nil, "", " ", " high ", "low", "medium", "unknown", "HIGH"] {
+            XCTAssertFalse(isHighRiskApproval(risk))
+        }
+        XCTAssertEqual(UILanguage.english.approvalInsight(confidence: nil, risk: "high"), "Risk: High")
+        XCTAssertEqual(UILanguage.japanese.approvalInsight(confidence: nil, risk: "high"), "リスク 高")
+    }
+
     func testApprovalInsight() {
         let en = UILanguage.english
         let ja = UILanguage.japanese
