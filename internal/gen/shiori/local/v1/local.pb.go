@@ -2040,6 +2040,7 @@ type SetAutoApprovalRequest struct {
 	// Required even when the previous list was empty.
 	PreviousExactCommands *StringList    `protobuf:"bytes,2,opt,name=previous_exact_commands,json=previousExactCommands,proto3" json:"previous_exact_commands,omitempty"`
 	Judge                 *JudgeSettings `protobuf:"bytes,3,opt,name=judge,proto3" json:"judge,omitempty"`
+	ExpectedRevision      *string        `protobuf:"bytes,4,opt,name=expected_revision,json=expectedRevision,proto3,oneof" json:"expected_revision,omitempty"`
 	unknownFields         protoimpl.UnknownFields
 	sizeCache             protoimpl.SizeCache
 }
@@ -2093,6 +2094,13 @@ func (x *SetAutoApprovalRequest) GetJudge() *JudgeSettings {
 		return x.Judge
 	}
 	return nil
+}
+
+func (x *SetAutoApprovalRequest) GetExpectedRevision() string {
+	if x != nil && x.ExpectedRevision != nil {
+		return *x.ExpectedRevision
+	}
+	return ""
 }
 
 type JudgeCandidate struct {
@@ -2757,10 +2765,11 @@ func (*GetJudgeSettingsRequest) Descriptor() ([]byte, []int) {
 }
 
 type SetJudgeSettingsRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Settings      *JudgeSettings         `protobuf:"bytes,1,opt,name=settings,proto3" json:"settings,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state            protoimpl.MessageState `protogen:"open.v1"`
+	Settings         *JudgeSettings         `protobuf:"bytes,1,opt,name=settings,proto3" json:"settings,omitempty"`
+	ExpectedRevision *string                `protobuf:"bytes,2,opt,name=expected_revision,json=expectedRevision,proto3,oneof" json:"expected_revision,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *SetJudgeSettingsRequest) Reset() {
@@ -2798,6 +2807,13 @@ func (x *SetJudgeSettingsRequest) GetSettings() *JudgeSettings {
 		return x.Settings
 	}
 	return nil
+}
+
+func (x *SetJudgeSettingsRequest) GetExpectedRevision() string {
+	if x != nil && x.ExpectedRevision != nil {
+		return *x.ExpectedRevision
+	}
+	return ""
 }
 
 type SetJudgeKeyRequest struct {
@@ -2900,6 +2916,7 @@ type SetAutoApprovalResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Settings      *JudgeSettings         `protobuf:"bytes,1,opt,name=settings,proto3" json:"settings,omitempty"`
 	KeyConfigured *bool                  `protobuf:"varint,2,opt,name=key_configured,json=keyConfigured,proto3,oneof" json:"key_configured,omitempty"`
+	Revision      *string                `protobuf:"bytes,3,opt,name=revision,proto3,oneof" json:"revision,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2948,10 +2965,18 @@ func (x *SetAutoApprovalResponse) GetKeyConfigured() bool {
 	return false
 }
 
+func (x *SetAutoApprovalResponse) GetRevision() string {
+	if x != nil && x.Revision != nil {
+		return *x.Revision
+	}
+	return ""
+}
+
 type GetJudgeSettingsResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Settings      *JudgeSettings         `protobuf:"bytes,1,opt,name=settings,proto3" json:"settings,omitempty"`
 	KeyConfigured *bool                  `protobuf:"varint,2,opt,name=key_configured,json=keyConfigured,proto3,oneof" json:"key_configured,omitempty"`
+	Revision      *string                `protobuf:"bytes,3,opt,name=revision,proto3,oneof" json:"revision,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -3000,10 +3025,18 @@ func (x *GetJudgeSettingsResponse) GetKeyConfigured() bool {
 	return false
 }
 
+func (x *GetJudgeSettingsResponse) GetRevision() string {
+	if x != nil && x.Revision != nil {
+		return *x.Revision
+	}
+	return ""
+}
+
 type SetJudgeSettingsResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Settings      *JudgeSettings         `protobuf:"bytes,1,opt,name=settings,proto3" json:"settings,omitempty"`
 	KeyConfigured *bool                  `protobuf:"varint,2,opt,name=key_configured,json=keyConfigured,proto3,oneof" json:"key_configured,omitempty"`
+	Revision      *string                `protobuf:"bytes,3,opt,name=revision,proto3,oneof" json:"revision,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -3052,10 +3085,18 @@ func (x *SetJudgeSettingsResponse) GetKeyConfigured() bool {
 	return false
 }
 
+func (x *SetJudgeSettingsResponse) GetRevision() string {
+	if x != nil && x.Revision != nil {
+		return *x.Revision
+	}
+	return ""
+}
+
 type SetJudgeKeyResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Settings      *JudgeSettings         `protobuf:"bytes,1,opt,name=settings,proto3" json:"settings,omitempty"`
 	KeyConfigured *bool                  `protobuf:"varint,2,opt,name=key_configured,json=keyConfigured,proto3,oneof" json:"key_configured,omitempty"`
+	Revision      *string                `protobuf:"bytes,3,opt,name=revision,proto3,oneof" json:"revision,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -3104,10 +3145,18 @@ func (x *SetJudgeKeyResponse) GetKeyConfigured() bool {
 	return false
 }
 
+func (x *SetJudgeKeyResponse) GetRevision() string {
+	if x != nil && x.Revision != nil {
+		return *x.Revision
+	}
+	return ""
+}
+
 type ClearJudgeKeyResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Settings      *JudgeSettings         `protobuf:"bytes,1,opt,name=settings,proto3" json:"settings,omitempty"`
 	KeyConfigured *bool                  `protobuf:"varint,2,opt,name=key_configured,json=keyConfigured,proto3,oneof" json:"key_configured,omitempty"`
+	Revision      *string                `protobuf:"bytes,3,opt,name=revision,proto3,oneof" json:"revision,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -3154,6 +3203,13 @@ func (x *ClearJudgeKeyResponse) GetKeyConfigured() bool {
 		return *x.KeyConfigured
 	}
 	return false
+}
+
+func (x *ClearJudgeKeyResponse) GetRevision() string {
+	if x != nil && x.Revision != nil {
+		return *x.Revision
+	}
+	return ""
 }
 
 type GetDefaultPermissionModesRequest struct {
@@ -7428,11 +7484,13 @@ const file_shiori_local_v1_local_proto_rawDesc = "" +
 	"\n" +
 	"\b_summaryB\t\n" +
 	"\a_reasonB\x0e\n" +
-	"\f_duration_ms\"\xe2\x01\n" +
+	"\f_duration_ms\"\xaa\x02\n" +
 	"\x16SetAutoApprovalRequest\x12=\n" +
 	"\bsettings\x18\x01 \x01(\v2!.shiori.local.v1.ApprovalSettingsR\bsettings\x12S\n" +
 	"\x17previous_exact_commands\x18\x02 \x01(\v2\x1b.shiori.local.v1.StringListR\x15previousExactCommands\x124\n" +
-	"\x05judge\x18\x03 \x01(\v2\x1e.shiori.local.v1.JudgeSettingsR\x05judge\"\xec\x02\n" +
+	"\x05judge\x18\x03 \x01(\v2\x1e.shiori.local.v1.JudgeSettingsR\x05judge\x120\n" +
+	"\x11expected_revision\x18\x04 \x01(\tH\x00R\x10expectedRevision\x88\x01\x01B\x14\n" +
+	"\x12_expected_revision\"\xec\x02\n" +
 	"\x0eJudgeCandidate\x12\x1d\n" +
 	"\aversion\x18\x01 \x01(\x03H\x00R\aversion\x88\x01\x01\x12\x13\n" +
 	"\x02id\x18\x02 \x01(\tH\x01R\x02id\x88\x01\x01\x12\"\n" +
@@ -7546,9 +7604,11 @@ const file_shiori_local_v1_local_proto_rawDesc = "" +
 	"\x11_consent_providerB\x12\n" +
 	"\x10_timeout_secondsB\x11\n" +
 	"\x0f_min_confidence\"\x19\n" +
-	"\x17GetJudgeSettingsRequest\"U\n" +
+	"\x17GetJudgeSettingsRequest\"\x9d\x01\n" +
 	"\x17SetJudgeSettingsRequest\x12:\n" +
-	"\bsettings\x18\x01 \x01(\v2\x1e.shiori.local.v1.JudgeSettingsR\bsettings\"\x88\x01\n" +
+	"\bsettings\x18\x01 \x01(\v2\x1e.shiori.local.v1.JudgeSettingsR\bsettings\x120\n" +
+	"\x11expected_revision\x18\x02 \x01(\tH\x00R\x10expectedRevision\x88\x01\x01B\x14\n" +
+	"\x12_expected_revision\"\x88\x01\n" +
 	"\x12SetJudgeKeyRequest\x12\x15\n" +
 	"\x03key\x18\x01 \x01(\tH\x00R\x03key\x88\x01\x01\x12\x1e\n" +
 	"\bbase_url\x18\x02 \x01(\tH\x01R\abaseURL\x88\x01\x01\x12\x1b\n" +
@@ -7556,27 +7616,37 @@ const file_shiori_local_v1_local_proto_rawDesc = "" +
 	"\x04_keyB\v\n" +
 	"\t_base_urlB\t\n" +
 	"\a_preset\"\x16\n" +
-	"\x14ClearJudgeKeyRequest\"\x94\x01\n" +
+	"\x14ClearJudgeKeyRequest\"\xc2\x01\n" +
 	"\x17SetAutoApprovalResponse\x12:\n" +
 	"\bsettings\x18\x01 \x01(\v2\x1e.shiori.local.v1.JudgeSettingsR\bsettings\x12*\n" +
-	"\x0ekey_configured\x18\x02 \x01(\bH\x00R\rkeyConfigured\x88\x01\x01B\x11\n" +
-	"\x0f_key_configured\"\x95\x01\n" +
+	"\x0ekey_configured\x18\x02 \x01(\bH\x00R\rkeyConfigured\x88\x01\x01\x12\x1f\n" +
+	"\brevision\x18\x03 \x01(\tH\x01R\brevision\x88\x01\x01B\x11\n" +
+	"\x0f_key_configuredB\v\n" +
+	"\t_revision\"\xc3\x01\n" +
 	"\x18GetJudgeSettingsResponse\x12:\n" +
 	"\bsettings\x18\x01 \x01(\v2\x1e.shiori.local.v1.JudgeSettingsR\bsettings\x12*\n" +
-	"\x0ekey_configured\x18\x02 \x01(\bH\x00R\rkeyConfigured\x88\x01\x01B\x11\n" +
-	"\x0f_key_configured\"\x95\x01\n" +
+	"\x0ekey_configured\x18\x02 \x01(\bH\x00R\rkeyConfigured\x88\x01\x01\x12\x1f\n" +
+	"\brevision\x18\x03 \x01(\tH\x01R\brevision\x88\x01\x01B\x11\n" +
+	"\x0f_key_configuredB\v\n" +
+	"\t_revision\"\xc3\x01\n" +
 	"\x18SetJudgeSettingsResponse\x12:\n" +
 	"\bsettings\x18\x01 \x01(\v2\x1e.shiori.local.v1.JudgeSettingsR\bsettings\x12*\n" +
-	"\x0ekey_configured\x18\x02 \x01(\bH\x00R\rkeyConfigured\x88\x01\x01B\x11\n" +
-	"\x0f_key_configured\"\x90\x01\n" +
+	"\x0ekey_configured\x18\x02 \x01(\bH\x00R\rkeyConfigured\x88\x01\x01\x12\x1f\n" +
+	"\brevision\x18\x03 \x01(\tH\x01R\brevision\x88\x01\x01B\x11\n" +
+	"\x0f_key_configuredB\v\n" +
+	"\t_revision\"\xbe\x01\n" +
 	"\x13SetJudgeKeyResponse\x12:\n" +
 	"\bsettings\x18\x01 \x01(\v2\x1e.shiori.local.v1.JudgeSettingsR\bsettings\x12*\n" +
-	"\x0ekey_configured\x18\x02 \x01(\bH\x00R\rkeyConfigured\x88\x01\x01B\x11\n" +
-	"\x0f_key_configured\"\x92\x01\n" +
+	"\x0ekey_configured\x18\x02 \x01(\bH\x00R\rkeyConfigured\x88\x01\x01\x12\x1f\n" +
+	"\brevision\x18\x03 \x01(\tH\x01R\brevision\x88\x01\x01B\x11\n" +
+	"\x0f_key_configuredB\v\n" +
+	"\t_revision\"\xc0\x01\n" +
 	"\x15ClearJudgeKeyResponse\x12:\n" +
 	"\bsettings\x18\x01 \x01(\v2\x1e.shiori.local.v1.JudgeSettingsR\bsettings\x12*\n" +
-	"\x0ekey_configured\x18\x02 \x01(\bH\x00R\rkeyConfigured\x88\x01\x01B\x11\n" +
-	"\x0f_key_configured\"\"\n" +
+	"\x0ekey_configured\x18\x02 \x01(\bH\x00R\rkeyConfigured\x88\x01\x01\x12\x1f\n" +
+	"\brevision\x18\x03 \x01(\tH\x01R\brevision\x88\x01\x01B\x11\n" +
+	"\x0f_key_configuredB\v\n" +
+	"\t_revision\"\"\n" +
 	" GetDefaultPermissionModesRequest\"\xb2\x01\n" +
 	"!GetDefaultPermissionModesResponse\x12S\n" +
 	"\x05modes\x18\x01 \x03(\v2=.shiori.local.v1.GetDefaultPermissionModesResponse.ModesEntryR\x05modes\x1a8\n" +
@@ -8480,10 +8550,12 @@ func file_shiori_local_v1_local_proto_init() {
 	file_shiori_local_v1_local_proto_msgTypes[31].OneofWrappers = []any{}
 	file_shiori_local_v1_local_proto_msgTypes[33].OneofWrappers = []any{}
 	file_shiori_local_v1_local_proto_msgTypes[34].OneofWrappers = []any{}
+	file_shiori_local_v1_local_proto_msgTypes[35].OneofWrappers = []any{}
 	file_shiori_local_v1_local_proto_msgTypes[36].OneofWrappers = []any{}
 	file_shiori_local_v1_local_proto_msgTypes[37].OneofWrappers = []any{}
 	file_shiori_local_v1_local_proto_msgTypes[38].OneofWrappers = []any{}
 	file_shiori_local_v1_local_proto_msgTypes[42].OneofWrappers = []any{}
+	file_shiori_local_v1_local_proto_msgTypes[44].OneofWrappers = []any{}
 	file_shiori_local_v1_local_proto_msgTypes[45].OneofWrappers = []any{}
 	file_shiori_local_v1_local_proto_msgTypes[47].OneofWrappers = []any{}
 	file_shiori_local_v1_local_proto_msgTypes[48].OneofWrappers = []any{}

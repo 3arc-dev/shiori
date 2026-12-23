@@ -1739,15 +1739,15 @@ final class AppStore {
         return try await api.fetchJudgeSettings()
     }
 
-    func saveJudgeSettings(_ settings: [String: JudgeJSON]) async throws -> JudgeSettingsResponse {
+    func saveJudgeSettings(_ settings: [String: JudgeJSON], expectedRevision: String? = nil) async throws -> JudgeSettingsResponse {
         guard let api else { throw APIError.transport(UIString.storeConnectCore.text(UILanguage.stored())) }
-        return try await api.saveJudgeSettings(settings)
+        return try await api.saveJudgeSettings(settings, expectedRevision: expectedRevision)
     }
 
     func saveAutoApproval(_ settings: ApprovalSettings, previousExactCommands: [String],
-                          judge: [String: JudgeJSON]) async throws -> JudgeSettingsResponse {
+                          judge: [String: JudgeJSON], expectedRevision: String? = nil) async throws -> JudgeSettingsResponse {
         guard let api else { throw APIError.transport(UIString.storeConnectCore.text(UILanguage.stored())) }
-        return try await api.saveAutoApproval(settings, previousExactCommands: previousExactCommands, judge: judge)
+        return try await api.saveAutoApproval(settings, previousExactCommands: previousExactCommands, judge: judge, expectedRevision: expectedRevision)
     }
 
     func testAutoApproval(_ settings: ApprovalSettings, judge: [String: JudgeJSON],

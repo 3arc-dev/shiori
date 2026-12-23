@@ -407,3 +407,51 @@ func TestAutoApprovalPreviewDoesNotRunOrSave(t *testing.T) {
 		}
 	}
 }
+
+func setJudgeSettings(store *state.Store, patch json.RawMessage) (judgeSettingsResult, error) {
+	return updateJudgeSettings(store, patch, nil, nil)
+}
+
+func TestJudgeSettingsRevisionAndFirstPatch(t *testing.T) {
+	store, err := state.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	methods := (&commandLine{store: store}).uiMethods(nil, func(error) {})
+	call := func(method, params string) judgeSettingsResult {
+		t.Helper()
+		result, problem := methods[method](t.Context(), json.RawMessage(params))
+		if problem != nil {
+			t.Fatal(problem)
+		}
+		return result.(judgeSettingsResult)
+	}
+	initial := call("judgeSettings.get", "{}")
+	saved := call("judgeSettings.set", `{"expectedRevision":"`+initial.Revision+`","settings":{"provider":"codex","model":"fixture","consentProvider":"codex","enabled":true}}`)
+	if initial.Revision == "" || saved.Settings.Preset != "session" || saved.Revision == initial.Revision || call("judgeSettings.get", "{}").Revision != saved.Revision {
+		t.Fatalf("first save: %+v", saved)
+	}
+	combined := call("autoApproval.set", `{"expectedRevision":"`+saved.Revision+`","previousExactCommands":[],"settings":{"mcp":[],"commands":[]},"judge":{"projects":{"p":{"prompt":"local"}},"exclusions":["pwd"]}}`)
+	if combined.Revision == saved.Revision || combined.Revision != call("judgeSettings.get", "{}").Revision {
+		t.Fatal("combined save revision mismatch")
+	}
+	path := filepath.Join(store.Root(), "local", "config.json")
+	before, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for method, fields := range map[string]string{
+		"judgeSettings.set": `"settings":{"projects":{}}`,
+		"autoApproval.set":  `"previousExactCommands":[],"settings":{"mcp":[],"commands":["date"]},"judge":{"exclusions":[]}`,
+	} {
+		if _, problem := methods[method](t.Context(), json.RawMessage(`{"expectedRevision":"`+saved.Revision+`",`+fields+`}`)); problem == nil || problem.Code != "conflict" {
+			t.Fatalf("%s: %v", method, problem)
+		}
+	}
+	if after, err := os.ReadFile(path); err != nil || string(after) != string(before) {
+		t.Fatal("conflict modified config")
+	}
+	if _, problem := methods["judgeSettings.set"](t.Context(), json.RawMessage(`{"settings":{"exclusions":["[private"]}}`)); problem == nil || !strings.Contains(problem.Message, "invalid judge exclusion") || strings.Contains(problem.Message, "private") {
+		t.Fatalf("validation error: %v", problem)
+	}
+}

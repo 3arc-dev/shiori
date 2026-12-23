@@ -148,6 +148,12 @@ public enum UILanguage: String, CaseIterable, Sendable {
         guard resolved() == .japanese else { return message }
         switch message {
         case "redacted": return "非公開"
+        case "Timeout must be a whole number between 1 and 30 seconds.":
+            return "タイムアウトは1〜30秒の整数で入力してください。"
+        case "The approval destination changed. Reopen settings and confirm the new destination.":
+            return "自動承認の送信先が変更されました。設定を開き直して新しい送信先を確認してください。"
+        case "Minimum confidence must be between 0.90 and 1.00.":
+            return "最低信頼度は0.90〜1.00の範囲で入力してください。"
         case "Matched an allow rule.": return "許可ルールに一致しました。"
         case "No applicable allow rule. Model review is disabled.":
             return "適用できる許可ルールがなく、モデル判定は無効です。"
