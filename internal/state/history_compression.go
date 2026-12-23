@@ -141,7 +141,7 @@ func copyHistoryBatch(ctx context.Context, f *os.File, dst io.Writer, limit int6
 
 func (s *Store) compressionEnabled() bool {
 	_, err := os.Lstat(filepath.Join(s.root, "history", ".stfolder"))
-	return os.Getenv("SHIORI_HISTORY_COMPRESSION") == "1" && errors.Is(err, os.ErrNotExist)
+	return historyMaintenanceEnabled("SHIORI_HISTORY_COMPRESSION") && errors.Is(err, os.ErrNotExist)
 }
 
 // CompressArchivedHistory converts only the representation of replayed batches.

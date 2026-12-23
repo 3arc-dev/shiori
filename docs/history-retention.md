@@ -1,25 +1,27 @@
 # Physical retention of session history
 
-Design for upgraded desktop cores. Install readable gzip support first. Upgrade all
-readers and relays before enabling compaction. Old cores compare immutable bytes,
-so an old owner could stop writing on a mismatch. Do not downgrade.
+**Physical deletion is on by default.** An expired archive can be purged on
+the first sweep after updating. Back up history and upgrade every syncing PC,
+including offline readers and relays, before starting the updated cores.
+Older cores may reject replacement records or stop writing. Do not downgrade.
 
 ## Operation
 
-Run `shiori retention-preview` on the owner before opting in. It reports local
-archived sessions with published history as JSON. Check `archivedAt`,
-`expiresAt` and any `blocked` reason. The preview does not run recovery,
-archive sessions, expire them or enable deletion. It shows eligibility even
-with the switch off. Restore any session you want to keep before expiry.
+Run `shiori retention-preview` on the owner before the first sweep. It reports
+local archived sessions with published history as JSON. Check `archivedAt`,
+`expiresAt` and any `blocked` reason. Preview does not run recovery or cleanup.
+Restore sessions you want to keep before expiry.
 
-Set `SHIORI_HISTORY_PURGE=1` on the owner before starting the core or installing
-the daemon. Set it for standalone CLI processes on that owner too, since a
-command that runs the sweep without it can still issue a logical delete.
-With the switch off (default), or with `SHIORI_ARCHIVE_RETENTION_DAYS` below
-30, expiration keeps its existing logical behavior. With physical retention
-enabled, blocked sessions stay archived for a later check. An already expired
-archive may be purged at the first check. Removing the switch prevents future
-markers and cannot cancel a committed purge.
+For a staged upgrade, set both `SHIORI_HISTORY_PURGE=0` and
+`SHIORI_HISTORY_COMPRESSION=0` on every updated PC before launching the app,
+core or standalone CLI. Reinstall the daemon with these values if applicable.
+Each switch independently enables its feature when unset or set to `1`.
+Any other value, including an empty string, disables it.
+
+With purge disabled or `SHIORI_ARCHIVE_RETENTION_DAYS` below 30, expiration
+still deletes sessions logically. With physical retention enabled, blocked
+sessions stay archived for a later check. Disabling purge prevents new local
+purge markers but cannot cancel a committed purge or stop its replication.
 
 Background maintenance runs at startup and hourly. Offline copies can retain
 content until they sync and run maintenance. Use built-in history sync only.
@@ -33,8 +35,8 @@ remains protected after replay.
 Keep the existing owner sweep. Default expiry is 30 days from the most recent
 archive. Unarchive before expiry to cancel it. Re-archive starts over. Never
 physically purge earlier than 30 days even with a shorter logical retention.
-Provide a read-only CLI preview of session IDs, dates and blockers. Opt in on
-the owner only, with a local environment switch. Leave historical logical
+Provide a read-only CLI preview of session IDs, dates and blockers. The owner alone
+issues purge markers. Leave historical logical
 deletes alone. Pin the source of every replayed fork (including deleted
 children) and local unsent fork. Skip running, queued, unreaped, inconsistent,
 or foreign sessions. Recheck under the writer lock. No recovery after purge.

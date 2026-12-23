@@ -1,8 +1,11 @@
 # Automatic compression of archived session history
 
-Compression is off by default. Set `SHIORI_HISTORY_COMPRESSION=1` only after
-[upgrading every reader](#compatibility-and-rollout). Other values and an
-unset variable leave new writes plain. Reads always support both formats.
+Compression is on by default. Before starting an updated core,
+[upgrade every reader](#compatibility-and-rollout) and check the
+[physical deletion rollout](history-retention.md) for older syncing PCs.
+Set `SHIORI_HISTORY_COMPRESSION=0` to stop new conversions. Unset or `1`
+enables them. All other values, including an empty string, disable them.
+Existing gzip files remain compressed. Reads always support both formats.
 
 Keep one file per sequence at `history/<owner>/<20-digit-sequence>.json`.
 Allow its contents to be either the original JSON or one gzip member containing

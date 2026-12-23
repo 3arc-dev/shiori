@@ -1279,13 +1279,18 @@ func (tx *Tx) AutoArchive(now time.Time) error {
 	return errors.Join(failures...)
 }
 
+func historyMaintenanceEnabled(key string) bool {
+	value, set := os.LookupEnv(key)
+	return !set || value == "1"
+}
+
 func (tx *Tx) Sweep(now time.Time, days float64) error {
 	threads, err := tx.List(nil)
 	if err != nil {
 		return err
 	}
 	var failures []error
-	physical := os.Getenv("SHIORI_HISTORY_PURGE") == "1" && days >= 30
+	physical := historyMaintenanceEnabled("SHIORI_HISTORY_PURGE") && days >= 30
 	eligible := map[string]bool{}
 	if physical {
 		for _, entry := range tx.retentionEntries(threads, days) {
