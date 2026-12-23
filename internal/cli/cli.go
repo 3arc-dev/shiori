@@ -54,6 +54,8 @@ shiori answer <ID> <request-id> <option-id>
 shiori status [--json]
 shiori stop-stale ID TURN_ID [--confirm-worker-gone]
 shiori doctor [--json]
+shiori config export
+shiori config import [FILE] --confirm
 shiori migrate --from <backup> --to <new-root> [--json]
 shiori serve [--exit-on-stdin-close]
 shiori daemon [install [--binary ABSOLUTE_PATH] | uninstall | start | stop | restart | status]
@@ -96,6 +98,9 @@ func commandHelp(command string) string {
 	}
 	b.WriteString("\n")
 	b.WriteString(map[string]string{
+		"config": `Export local preferences as JSON or merge a backup from FILE or stdin.
+Import requires --confirm and preserves omitted settings.
+Example: shiori config export > preferences.json`,
 		"watch": `Long-poll local events as JSON. Without --since, start at the current cursor.
 Pass the returned cursor to --since, even after an empty response.
 --timeout accepts 0 (snapshot) through 90s, default 50s.
@@ -194,15 +199,20 @@ func Run(ctx context.Context, args []string, in io.Reader, out, stderr io.Writer
 		return Run(ctx, args[1:], in, out, stderr)
 	case "stop-stale":
 		return c.stopStale(args[1:])
-	case "draft", "run", "projects", "show", "list", "watch", "wait", "handoff", "answer", "rename", "subsession":
+	case "config", "draft", "run", "projects", "show", "list", "watch", "wait", "handoff", "answer", "rename", "subsession":
 	default:
 		return fmt.Errorf("unknown subcommand: %s", args[0])
+	}
+	if len(args) == 3 && args[0] == "config" && (args[1] == "export" || args[1] == "import") && (args[2] == "--help" || args[2] == "-h") {
+		args = []string{"config", args[2]}
 	}
 	if len(args) > 1 && (args[1] == "--help" || args[1] == "-h") {
 		_, err := io.WriteString(out, commandHelp(args[0]))
 		return err
 	}
 	switch args[0] {
+	case "config":
+		return c.configBackup(args[1:])
 	case "draft", "run":
 		return c.draft(args[1:], args[0] == "run")
 	case "watch":

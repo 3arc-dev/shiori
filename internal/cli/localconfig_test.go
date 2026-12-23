@@ -2,10 +2,13 @@ package cli
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -334,5 +337,153 @@ func TestUnifiedRulesMigrationAndConflict(t *testing.T) {
 		if methods[name] == nil || (&commandLine{store: store}).remoteMutationMethods(nil, methods)[name] != nil {
 			t.Fatal(name)
 		}
+	}
+}
+
+func TestConfigBackup(t *testing.T) {
+	if runtime.GOOS == "darwin" {
+		old := macDefaultsSuite
+		suite := "dev.3arc.shiori.test." + rand.Text()
+		macDefaultsSuite = suite
+		t.Cleanup(func() {
+			macDefaultsSuite = old
+			if err := exec.Command("/usr/bin/defaults", "delete", suite).Run(); err != nil {
+				t.Error(err)
+			}
+		})
+		for k, v := range map[string]string{"fontFamily": "private-uninstalled", "themePreferences": "private-corrupt", "fontSize": "private"} {
+			if err := exec.Command("/usr/bin/defaults", "write", suite, k, "-string", v).Run(); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	root := t.TempDir()
+	t.Setenv("SHIORI_STATE_DIR", root)
+	local := filepath.Join(root, "local")
+	if _, err := state.Open(root); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(local, "config.json")
+	original := `{"daemon":{"enabled":true,"binary":"private"},"mobileNotifications":{"includeProject":false,"endpoint":"private"},"autoApprove":{"enabled":true},"opencodeGo":{"apiKey":"private"},"defaultPermissionModes":{"codex":"plan"}}`
+	if err := os.WriteFile(path, []byte(original), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(local, "auto-archive.json"), []byte(`{"keep":2,"hours":24}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	var out strings.Builder
+	run := func(input string, args ...string) error {
+		out.Reset()
+		return Run(t.Context(), append([]string{"config"}, args...), strings.NewReader(input), &out, &out)
+	}
+	if err := run("", "export"); err != nil {
+		t.Fatal(err)
+	}
+	var got backup
+	if err := json.Unmarshal([]byte(out.String()), &got); err != nil {
+		t.Fatal(err)
+	}
+	if got["macOS"] != nil {
+		t.Fatal("invalid preferences exported")
+	}
+	data, _ := json.Marshal(got)
+	if string(data) != `{"autoArchive":{"hours":24,"keep":2},"daemon":{"enabled":true},"mobileNotifications":{"includeProject":false}}` {
+		t.Fatal(string(data))
+	}
+	change := `{"daemon":{"enabled":false}}`
+	if run(change, "import") == nil {
+		t.Fatal("missing confirmation")
+	}
+	for _, bad := range []string{
+		"null", change + "{}", strings.Repeat(" ", 64<<10) + change,
+		`{"daemon":{"enabled":true,"enabled":false}}`,
+		`{"daemon":{},"daemon":{"enabled":true}}`,
+		`{"macOS":{"dark":"import-foo"}}`,
+		`{"macOS":{"fixed":"private"}}`,
+		`{"macOS":{"hiddenProviders":["pi","codex","claude","agy","cursor"]}}`,
+		`{"macOS":{"hiddenQuotaTools":["private"]}}`,
+		`{"daemon":{"enabled":null}}`,
+		`{"daemon":{"enabled":false},"macOS":{"fontSize":21}}`,
+		`{"daemon":{"enabled":false},"autoApprove":{"enabled":false}}`,
+		`{"autoArchive":{"hours":0,"keep":1}}`,
+		`{"macOS":{"uiLanguage":"invalid"}}`,
+	} {
+		if run(bad, "import", "--confirm") == nil {
+			t.Fatal(bad)
+		}
+	}
+	if data, err := os.ReadFile(path); err != nil || string(data) != original {
+		t.Fatal("invalid import modified config")
+	}
+	if err := run(change, "import", "--confirm"); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fields map[string]any
+	if err := json.Unmarshal(raw, &fields); err != nil {
+		t.Fatal(err)
+	}
+	result, _ := json.Marshal(fields)
+	var expected map[string]any
+	if err := json.Unmarshal([]byte(strings.Replace(original, "true", "false", 1)), &expected); err != nil {
+		t.Fatal(err)
+	}
+	want, _ := json.Marshal(expected)
+	if string(result) != string(want) {
+		t.Fatal(string(result))
+	}
+
+	if err := os.WriteFile(path, []byte("{}"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if run(`{"mobileNotifications":{"enabled":true}}`, "import", "--confirm", "-") == nil {
+		t.Fatal("enabled without endpoint")
+	}
+	archive := filepath.Join(local, "auto-archive.json")
+	if err := os.WriteFile(archive, []byte("broken"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(root, "backup.json")
+	if err := os.WriteFile(file, []byte(`{"autoArchive":{"keep":4,"hours":48}}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := run("", "import", "--confirm", file); err != nil {
+		t.Fatal(err)
+	}
+	if err := run("", "export"); err != nil || !strings.Contains(out.String(), "48") {
+		t.Fatal(err, out.String())
+	}
+	if runtime.GOOS != "darwin" {
+		return
+	}
+	theme := `{"mode":"automatic","dark":"nightfox","light":"dayfox","fixed":"nightfox","imports":[],"favorites":["private"],"recent":[]}`
+	if err := exec.Command("/usr/bin/defaults", "write", macDefaultsSuite, "themePreferences", "-data", hex.EncodeToString([]byte(theme))).Run(); err != nil {
+		t.Fatal(err)
+	}
+	mac := `{"dark":"nightfox","fixed":"dayfox","fontFamily":"","fontSize":14,"hiddenProviders":["pi"],"hiddenQuotaTools":["agy"],"light":"dayfox","notifyDraft":false,"themeMode":"fixed"}`
+	if err := run(`{"macOS":`+mac+"}", "import", "-", "--confirm"); err != nil {
+		t.Fatal(err)
+	}
+	if err := run("", "export"); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal([]byte(out.String()), &got); err != nil {
+		t.Fatal(err)
+	}
+	actual, _ := json.Marshal(got["macOS"])
+	if string(actual) != mac {
+		t.Fatal(string(actual))
+	}
+
+	const readTheme = `function run(argv) {
+    const domain = $.NSUserDefaults.standardUserDefaults.persistentDomainForName(argv[0])
+    return ObjC.unwrap($.NSString.alloc.initWithDataEncoding(domain.objectForKey("themePreferences"), $.NSUTF8StringEncoding))
+}`
+	saved, err := exec.Command("/usr/bin/osascript", "-l", "JavaScript", "-e", readTheme, macDefaultsSuite).Output()
+	if err != nil || !strings.Contains(string(saved), `"favorites":["private"]`) {
+		t.Fatal("lost theme favorites", err)
 	}
 }
