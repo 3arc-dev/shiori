@@ -2,6 +2,8 @@ package cli
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"os"
@@ -21,6 +23,7 @@ type judgeCredential struct {
 	BaseURL string `json:"baseURL"`
 }
 type judgeSettingsResult struct {
+	Revision      string              `json:"revision"`
 	Settings      state.JudgeSettings `json:"settings"`
 	KeyConfigured bool                `json:"keyConfigured"`
 }
@@ -183,7 +186,7 @@ func judgeSections(config map[string]json.RawMessage) (map[string]json.RawMessag
 		}
 	}
 	if err := settings.Validate(); err != nil {
-		return nil, nil, settings, judgeCredential{}, domain.Invalid("Invalid judge settings")
+		return nil, nil, settings, judgeCredential{}, domain.Invalid(err.Error())
 	}
 	var credential judgeCredential
 	if raw := section["judgeCredential"]; len(raw) != 0 {
@@ -191,11 +194,25 @@ func judgeSections(config map[string]json.RawMessage) (map[string]json.RawMessag
 			return nil, nil, settings, credential, errors.New("invalid judge credential binding")
 		}
 	}
+	if len(fields) == 0 && credential.Ref == "" {
+		settings.Preset = "session"
+	}
 	return section, fields, settings, credential, nil
 }
-func judgeResult(settings state.JudgeSettings, c judgeCredential) judgeSettingsResult {
-	return judgeSettingsResult{Settings: settings, KeyConfigured: c.Ref != "" && c.Preset == settings.Preset && c.BaseURL == settings.BaseURL}
+func judgeRevision(settings state.JudgeSettings) string {
+	data, _ := json.Marshal(settings) // Validated settings contain only JSON values.
+	digest := sha256.Sum256(data)
+	return hex.EncodeToString(digest[:])
 }
+
+func judgeResult(settings state.JudgeSettings, c judgeCredential) judgeSettingsResult {
+	return judgeSettingsResult{
+		Revision:      judgeRevision(settings),
+		Settings:      settings,
+		KeyConfigured: c.Ref != "" && c.Preset == settings.Preset && c.BaseURL == settings.BaseURL,
+	}
+}
+
 func readJudgeSettings(store *state.Store) (judgeSettingsResult, error) {
 	config := map[string]json.RawMessage{}
 	data, err := os.ReadFile(filepath.Join(store.Root(), "local", "config.json"))
@@ -207,12 +224,9 @@ func readJudgeSettings(store *state.Store) (judgeSettingsResult, error) {
 			return judgeSettingsResult{}, errors.New("invalid local configuration")
 		}
 	}
-	_, fields, settings, c, err := judgeSections(config)
+	_, _, settings, c, err := judgeSections(config)
 	if err != nil {
 		return judgeSettingsResult{}, err
-	}
-	if len(fields) == 0 && c.Ref == "" {
-		settings.Preset = "session"
 	}
 	return judgeResult(settings, c), nil
 }
@@ -320,11 +334,7 @@ func (p approvalSettingsUpdate) merge(section map[string]json.RawMessage) error 
 	return json.Unmarshal(data, &section)
 }
 
-func setJudgeSettings(store *state.Store, patch json.RawMessage) (judgeSettingsResult, error) {
-	return updateJudgeSettings(store, patch, nil)
-}
-
-func updateJudgeSettings(store *state.Store, patch json.RawMessage, rules *approvalSettingsUpdate) (judgeSettingsResult, error) {
+func updateJudgeSettings(store *state.Store, patch json.RawMessage, rules *approvalSettingsUpdate, expectedRevision *string) (judgeSettingsResult, error) {
 	var input state.JudgeSettings
 	if len(patch) == 0 || json.Unmarshal(patch, &input) != nil {
 		return judgeSettingsResult{}, domain.Invalid("Invalid judge settings")
@@ -339,6 +349,13 @@ func updateJudgeSettings(store *state.Store, patch json.RawMessage, rules *appro
 		section, existing, prev, credential, err := judgeSections(config)
 		if err != nil {
 			return err
+		}
+		if expectedRevision != nil && *expectedRevision != judgeRevision(prev) {
+			return domain.ErrConflict
+		}
+		// A first patch with an explicit endpoint retains the legacy custom HTTP default.
+		if len(existing) == 0 && prev.Preset == "session" && input.BaseURL == "" && fields["preset"] == nil {
+			existing["preset"] = json.RawMessage(`"session"`)
 		}
 		if rules != nil {
 			if err := rules.merge(section); err != nil {
@@ -368,7 +385,7 @@ func updateJudgeSettings(store *state.Store, patch json.RawMessage, rules *appro
 			next.BaseURL = ""
 		}
 		if err = next.Validate(); err != nil {
-			return domain.Invalid("Invalid judge settings")
+			return domain.Invalid(err.Error())
 		}
 		if next.Preset == "session" {
 			if next.Provider != "" && !state.JudgeSessionProviderSupported(next.Provider) {
@@ -490,7 +507,8 @@ func setJudgeKey(store *state.Store, key, baseURL, preset string) (judgeSettings
 			return domain.Invalid("Credential destination does not match settings")
 		}
 		oldRef = old.Ref
-		raw, err := json.Marshal(judgeCredential{Ref: newRef, Preset: preset, BaseURL: baseURL})
+		binding := judgeCredential{Ref: newRef, Preset: preset, BaseURL: baseURL}
+		raw, err := json.Marshal(binding)
 		if err != nil {
 			return err
 		}
@@ -499,7 +517,7 @@ func setJudgeKey(store *state.Store, key, baseURL, preset string) (judgeSettings
 		if err != nil {
 			return err
 		}
-		result = judgeSettingsResult{Settings: settings, KeyConfigured: true}
+		result = judgeResult(settings, binding)
 		accepted = true
 		return nil
 	})
@@ -531,7 +549,7 @@ func clearJudgeKey(store *state.Store) (judgeSettingsResult, error) {
 		if err != nil {
 			return err
 		}
-		result = judgeSettingsResult{Settings: settings}
+		result = judgeResult(settings, judgeCredential{})
 		return nil
 	})
 	if err == nil && oldRef != "" {

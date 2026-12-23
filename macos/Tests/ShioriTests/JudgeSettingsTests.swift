@@ -4,16 +4,29 @@ import ShioriShared
 @testable import ShioriApp
 
 private actor JudgeTransport: TestRPCTransport {
+    var snapshots: [JudgeJSON] = []
+    var failures: [APIError] = []
+    func prepare(_ snapshots: [JudgeJSON] = [], failures: [APIError] = []) {
+        self.snapshots = snapshots
+        self.failures = failures
+    }
     var conflict = false
     func conflictOnce() { conflict = true }
     private var requests: [(method: String, params: JudgeJSON)] = []
     func call(method: String, params: Data) async throws -> Data {
         requests.append((method, try JSONDecoder().decode(JudgeJSON.self, from: params)))
+        if method.hasSuffix(".set"), !failures.isEmpty { throw failures.removeFirst() }
         let result: JudgeJSON
         switch method {
         case "autoApproval.set" where conflict:
             conflict = false
             throw APIError.rpc(code: "invalid_params", message: "Approval rules have changed. Reopen settings")
+        case "judgeSettings.get":
+            result = .object(["settings": snapshots.isEmpty ? .object([:]) : snapshots.removeFirst(),
+                              "revision": .string("r" + String(snapshots.count)), "keyConfigured": .bool(false)])
+        case "judgeSettings.set":
+            guard case .object(let fields) = requests.last?.params else { throw APIError.invalidResponse("Missing settings") }
+            result = .object(["settings": fields["settings"] ?? .object([:]), "keyConfigured": .bool(true)])
         case "approvalSettings.get":
             result = .object(["patterns": .array([.string("removed"), .string("remote")]),
                               "commands": .array([]), "mcp": .array([]), "exactCommands": .array([])])
@@ -175,6 +188,173 @@ final class JudgeSettingsTests: XCTestCase {
         let requests = await transport.captured()
         XCTAssertEqual(requests.map(\.method), ["judgeSettings.set"])
         XCTAssertEqual(requests.first?.params, .object(["settings": .object(["minConfidence": .number(0.9)])]))
+    }
+
+    @MainActor
+    func testChangingModelOrEffortPersistsDefaultProvider() async throws {
+        for (key, value) in [("model", "new"), ("effort", "high")] {
+            let transport = JudgeTransport()
+            let form = AutoApprovalForm()
+            form.loadRules(ApprovalSettings(mcp: [], commands: [], patterns: []))
+            form.saved = JudgeDraft(settings: ["provider": .string("codex"), "model": .string("old"),
+                                               "effort": .string("low")])
+            form.draft = form.saved
+            form.draft.settings[key] = .string(value)
+            let expected = form.draft.settings
+            try await form.save(using: AppStore(api: APIClient(transport: transport)))
+            let calls = await transport.captured()
+            guard case .object(let params) = calls.last?.params else { return XCTFail() }
+            XCTAssertEqual(params["settings"], .object(expected))
+            XCTAssertEqual(form.saved.settings, expected)
+            XCTAssertFalse(form.changed)
+        }
+    }
+
+    @MainActor
+    func testSparseSaveKeepsSessionSelectionForEnable() async throws {
+        let transport = JudgeTransport()
+        let store = AppStore(api: APIClient(transport: transport))
+        let form = AutoApprovalForm()
+        form.loadRules(ApprovalSettings(mcp: [], commands: [], patterns: []))
+        form.saved = JudgeDraft(settings: ["preset": .string("session"), "provider": .string("codex"),
+                                           "model": .string("test"), "effort": .string("low")])
+        form.draft = form.saved
+        form.draft.settings["minConfidence"] = .number(0.91)
+        try await form.save(using: store)
+        XCTAssertFalse(form.changed)
+        let confidenceCalls = await transport.captured()
+        XCTAssertEqual(confidenceCalls.last?.params, .object(["settings": .object(["minConfidence": .number(0.91)])]))
+        form.draft.settings["enabled"] = .bool(true)
+        form.draft.confirm()
+        try await form.save(using: store)
+        let calls = await transport.captured()
+        guard case .object(let params) = calls.last?.params,
+              case .object(let patch) = params["settings"] else { return XCTFail() }
+        XCTAssertEqual(params["expectedRevision"], .string("r0"))
+        XCTAssertEqual(patch["provider"], .string("codex"))
+        XCTAssertEqual(patch["consentProvider"], .string("codex"))
+        XCTAssertEqual(patch["model"], .string("test"))
+        XCTAssertEqual(patch["effort"], .string("low"))
+    }
+
+    @MainActor
+    func testTimeoutAndEditAfterFailure() async {
+        let transport = JudgeTransport()
+        let form = AutoApprovalForm()
+        form.loadRules(ApprovalSettings(mcp: [], commands: [], patterns: []))
+        for value in [0, 15.5, 31] {
+            form.draft.settings["timeoutSeconds"] = .number(value)
+            do {
+                try await form.save(using: AppStore(api: APIClient(transport: transport)))
+                XCTFail()
+            } catch {
+                XCTAssertTrue(error.localizedDescription.contains("whole number"))
+                form.error = error.localizedDescription
+            }
+            form.draft = form.saved
+            XCTAssertNil(form.error)
+        }
+        let calls = await transport.captured()
+        XCTAssertTrue(calls.isEmpty)
+    }
+
+    @MainActor
+    func testProjectEnableRejectsChangedDestinationAfterConflict() async {
+        let transport = JudgeTransport()
+        await transport.prepare([.object(["provider": .string("codex")]), .object(["provider": .string("claude")])],
+                                failures: [.rpc(code: "conflict", message: "Changed")])
+        let form = AutoApprovalForm()
+        form.loadRules(ApprovalSettings(mcp: [], commands: [], patterns: []))
+        form.saved = JudgeDraft(settings: ["provider": .string("codex"), "consentProvider": .string("codex")])
+        form.draft = form.saved
+        form.draft.set("enabled", value: .bool(true), project: "p")
+        do {
+            try await form.save(using: AppStore(api: APIClient(transport: transport)))
+            XCTFail()
+        } catch {
+            XCTAssertTrue(error.localizedDescription.contains("destination changed"))
+        }
+        let calls = await transport.captured()
+        XCTAssertEqual(calls.map(\.method), ["judgeSettings.get", "judgeSettings.set", "judgeSettings.get"])
+    }
+
+    @MainActor
+    func testSessionEditsRejectRemoteSwitchToHTTP() async throws {
+        for key in ["provider", "model", "effort"] {
+            let transport = JudgeTransport()
+            await transport.prepare([.object([
+                "enabled": .bool(true), "preset": .string("custom"),
+                "baseURL": .string("https://example.com"), "model": .string("http-model"),
+            ])], failures: [])
+            let form = AutoApprovalForm()
+            form.loadRules(ApprovalSettings(mcp: [], commands: [], patterns: []))
+            let data = Data("""
+            {"keyConfigured":false,"settings":{"enabled":true,"preset":"session",
+            "provider":"codex","consentProvider":"codex","model":"session-model"}}
+            """.utf8)
+            form.apply(try JSONDecoder().decode(JudgeSettingsResponse.self, from: data))
+            if key == "provider" {
+                form.draft.settings["provider"] = .string("claude")
+                form.draft.settings["consentProvider"] = .string("claude")
+            } else {
+                form.draft.settings[key] = .string(key == "model" ? "new" : "high")
+            }
+            do {
+                try await form.save(using: AppStore(api: APIClient(transport: transport)))
+                XCTFail(key)
+            } catch {
+                XCTAssertTrue(error.localizedDescription.contains("destination changed"), key)
+            }
+            let calls = await transport.captured()
+            XCTAssertEqual(calls.map(\.method), ["judgeSettings.get"], key)
+        }
+    }
+
+    @MainActor
+    func testExclusionsMergeOnRetry() async throws {
+        let transport = JudgeTransport()
+        let remote: JudgeJSON = .array([.string("old"), .string("remote")])
+        await transport.prepare([.object([:]), .object([
+            "enabled": .bool(true), "exclusions": remote, "projects": .object(["p": .object(["exclusions": remote, "prompt": .string("keep")])]),
+        ])], failures: [.rpc(code: "conflict", message: "Changed")])
+        let form = AutoApprovalForm()
+        form.loadRules(ApprovalSettings(mcp: [], commands: [], patterns: []))
+        for scope in ["", "p"] {
+            form.saved.set("exclusions", value: .array([.string("old")]), project: scope)
+            form.draft.set("exclusions", value: .array([.string("local")]), project: scope)
+        }
+        try await form.save(using: AppStore(api: APIClient(transport: transport)))
+        let calls = await transport.captured()
+        guard case .object(let params) = calls.last?.params,
+              case .object(let patch) = params["settings"] else { return XCTFail() }
+        XCTAssertEqual(params["expectedRevision"], .string("r0"))
+        let merged: JudgeJSON = .array([.string("remote"), .string("local")])
+        XCTAssertEqual(patch["exclusions"], merged)
+        XCTAssertEqual(patch["projects"], .object(["p": .object(["exclusions": merged, "prompt": .string("keep")])]))
+    }
+
+    @MainActor
+    func testRulesRetryShowsMergedLinesAndStopsAfterSecondFailure() async {
+        for message in ["Invalid approval expression on line 3", "Approval rules have changed. Reopen settings"] {
+            let transport = JudgeTransport()
+            await transport.prepare(failures: [
+                .rpc(code: "invalid_params", message: "Exact-match rules have changed. Reopen settings"),
+                .rpc(code: "invalid_params", message: message),
+            ])
+            let form = AutoApprovalForm()
+            form.loadRules(ApprovalSettings(mcp: [], commands: [], exactCommands: ["date"], patterns: ["removed"]))
+            form.patternText = "removed\nshell [bad"
+            do {
+                try await form.save(using: AppStore(api: APIClient(transport: transport)))
+                XCTFail()
+            } catch {
+                XCTAssertEqual(error.localizedDescription, message)
+            }
+            XCTAssertEqual(form.patternText, "removed\nremote\nshell [bad")
+            XCTAssertTrue(form.changed)
+            let calls = await transport.captured()
+            XCTAssertEqual(calls.map(\.method), ["approvalSettings.set", "approvalSettings.get", "approvalSettings.set"])
+        }
     }
 
     @MainActor

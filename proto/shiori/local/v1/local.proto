@@ -305,6 +305,7 @@ message SetAutoApprovalRequest {
   // Required even when the previous list was empty.
   StringList previous_exact_commands = 2;
   JudgeSettings judge = 3;
+  optional string expected_revision = 4;
 }
 
 message JudgeCandidate {
@@ -383,6 +384,7 @@ message GetJudgeSettingsRequest {}
 
 message SetJudgeSettingsRequest {
   JudgeSettings settings = 1;
+  optional string expected_revision = 2;
 }
 
 message SetJudgeKeyRequest {
@@ -396,26 +398,31 @@ message ClearJudgeKeyRequest {}
 message SetAutoApprovalResponse {
   JudgeSettings settings = 1;
   optional bool key_configured = 2;
+  optional string revision = 3;
 }
 
 message GetJudgeSettingsResponse {
   JudgeSettings settings = 1;
   optional bool key_configured = 2;
+  optional string revision = 3;
 }
 
 message SetJudgeSettingsResponse {
   JudgeSettings settings = 1;
   optional bool key_configured = 2;
+  optional string revision = 3;
 }
 
 message SetJudgeKeyResponse {
   JudgeSettings settings = 1;
   optional bool key_configured = 2;
+  optional string revision = 3;
 }
 
 message ClearJudgeKeyResponse {
   JudgeSettings settings = 1;
   optional bool key_configured = 2;
+  optional string revision = 3;
 }
 
 message GetDefaultPermissionModesRequest {}

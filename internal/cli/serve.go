@@ -1202,9 +1202,10 @@ func (c *commandLine) uiMethods(ui *app.UI, warn func(error)) socketapi.Methods 
 		return readJudgeSettings(c.store)
 	})
 	methods["judgeSettings.set"] = handle(func(_ context.Context, p struct {
-		Settings json.RawMessage `json:"settings"`
+		ExpectedRevision *string         `json:"expectedRevision"`
+		Settings         json.RawMessage `json:"settings"`
 	}) (any, error) {
-		return setJudgeSettings(c.store, p.Settings)
+		return updateJudgeSettings(c.store, p.Settings, nil, p.ExpectedRevision)
 	})
 	methods["judgeKey.set"] = handle(func(_ context.Context, p struct {
 		Key     string `json:"key"`
@@ -1312,13 +1313,14 @@ func (c *commandLine) uiMethods(ui *app.UI, warn func(error)) socketapi.Methods 
 		return app.PreviewApproval(ctx, c.store, app.GuardRequest{Static: p.Settings, Settings: p.Judge, ProjectID: p.ProjectID, Command: p.Command})
 	})
 	methods["autoApproval.set"] = handle(func(_ context.Context, p struct {
+		ExpectedRevision *string `json:"expectedRevision"`
 		approvalSettingsUpdate
 		Judge json.RawMessage `json:"judge"`
 	}) (any, error) {
 		if p.PreviousExactCommands == nil {
 			return nil, domain.Invalid("Previous exact-match rules are required")
 		}
-		return updateJudgeSettings(c.store, p.Judge, &p.approvalSettingsUpdate)
+		return updateJudgeSettings(c.store, p.Judge, &p.approvalSettingsUpdate, p.ExpectedRevision)
 	})
 	methods["approvalSettings.set"] = handle(func(_ context.Context, p approvalSettingsUpdate) (any, error) {
 		return struct{}{}, updateApprovalSettings(c.store, p.replace)

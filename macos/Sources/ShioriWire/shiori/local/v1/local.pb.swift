@@ -1202,6 +1202,15 @@ public nonisolated struct Shiori_Local_V1_SetAutoApprovalRequest: @unchecked Sen
   /// Clears the value of `judge`. Subsequent reads from it will return its default value.
   public mutating func clearJudge() {_uniqueStorage()._judge = nil}
 
+  public var expectedRevision: String {
+    get {_storage._expectedRevision ?? String()}
+    set {_uniqueStorage()._expectedRevision = newValue}
+  }
+  /// Returns true if `expectedRevision` has been explicitly set.
+  public var hasExpectedRevision: Bool {_storage._expectedRevision != nil}
+  /// Clears the value of `expectedRevision`. Subsequent reads from it will return its default value.
+  public mutating func clearExpectedRevision() {_uniqueStorage()._expectedRevision = nil}
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -1740,11 +1749,21 @@ public nonisolated struct Shiori_Local_V1_SetJudgeSettingsRequest: Sendable {
   /// Clears the value of `settings`. Subsequent reads from it will return its default value.
   public mutating func clearSettings() {self._settings = nil}
 
+  public var expectedRevision: String {
+    get {_expectedRevision ?? String()}
+    set {_expectedRevision = newValue}
+  }
+  /// Returns true if `expectedRevision` has been explicitly set.
+  public var hasExpectedRevision: Bool {self._expectedRevision != nil}
+  /// Clears the value of `expectedRevision`. Subsequent reads from it will return its default value.
+  public mutating func clearExpectedRevision() {self._expectedRevision = nil}
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
 
   fileprivate var _settings: Shiori_Local_V1_JudgeSettings? = nil
+  fileprivate var _expectedRevision: String? = nil
 }
 
 public nonisolated struct Shiori_Local_V1_SetJudgeKeyRequest: Sendable {
@@ -1821,12 +1840,22 @@ public nonisolated struct Shiori_Local_V1_SetAutoApprovalResponse: Sendable {
   /// Clears the value of `keyConfigured`. Subsequent reads from it will return its default value.
   public mutating func clearKeyConfigured() {self._keyConfigured = nil}
 
+  public var revision: String {
+    get {_revision ?? String()}
+    set {_revision = newValue}
+  }
+  /// Returns true if `revision` has been explicitly set.
+  public var hasRevision: Bool {self._revision != nil}
+  /// Clears the value of `revision`. Subsequent reads from it will return its default value.
+  public mutating func clearRevision() {self._revision = nil}
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
 
   fileprivate var _settings: Shiori_Local_V1_JudgeSettings? = nil
   fileprivate var _keyConfigured: Bool? = nil
+  fileprivate var _revision: String? = nil
 }
 
 public nonisolated struct Shiori_Local_V1_GetJudgeSettingsResponse: Sendable {
@@ -1852,12 +1881,22 @@ public nonisolated struct Shiori_Local_V1_GetJudgeSettingsResponse: Sendable {
   /// Clears the value of `keyConfigured`. Subsequent reads from it will return its default value.
   public mutating func clearKeyConfigured() {self._keyConfigured = nil}
 
+  public var revision: String {
+    get {_revision ?? String()}
+    set {_revision = newValue}
+  }
+  /// Returns true if `revision` has been explicitly set.
+  public var hasRevision: Bool {self._revision != nil}
+  /// Clears the value of `revision`. Subsequent reads from it will return its default value.
+  public mutating func clearRevision() {self._revision = nil}
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
 
   fileprivate var _settings: Shiori_Local_V1_JudgeSettings? = nil
   fileprivate var _keyConfigured: Bool? = nil
+  fileprivate var _revision: String? = nil
 }
 
 public nonisolated struct Shiori_Local_V1_SetJudgeSettingsResponse: Sendable {
@@ -1883,12 +1922,22 @@ public nonisolated struct Shiori_Local_V1_SetJudgeSettingsResponse: Sendable {
   /// Clears the value of `keyConfigured`. Subsequent reads from it will return its default value.
   public mutating func clearKeyConfigured() {self._keyConfigured = nil}
 
+  public var revision: String {
+    get {_revision ?? String()}
+    set {_revision = newValue}
+  }
+  /// Returns true if `revision` has been explicitly set.
+  public var hasRevision: Bool {self._revision != nil}
+  /// Clears the value of `revision`. Subsequent reads from it will return its default value.
+  public mutating func clearRevision() {self._revision = nil}
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
 
   fileprivate var _settings: Shiori_Local_V1_JudgeSettings? = nil
   fileprivate var _keyConfigured: Bool? = nil
+  fileprivate var _revision: String? = nil
 }
 
 public nonisolated struct Shiori_Local_V1_SetJudgeKeyResponse: Sendable {
@@ -1914,12 +1963,22 @@ public nonisolated struct Shiori_Local_V1_SetJudgeKeyResponse: Sendable {
   /// Clears the value of `keyConfigured`. Subsequent reads from it will return its default value.
   public mutating func clearKeyConfigured() {self._keyConfigured = nil}
 
+  public var revision: String {
+    get {_revision ?? String()}
+    set {_revision = newValue}
+  }
+  /// Returns true if `revision` has been explicitly set.
+  public var hasRevision: Bool {self._revision != nil}
+  /// Clears the value of `revision`. Subsequent reads from it will return its default value.
+  public mutating func clearRevision() {self._revision = nil}
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
 
   fileprivate var _settings: Shiori_Local_V1_JudgeSettings? = nil
   fileprivate var _keyConfigured: Bool? = nil
+  fileprivate var _revision: String? = nil
 }
 
 public nonisolated struct Shiori_Local_V1_ClearJudgeKeyResponse: Sendable {
@@ -1945,12 +2004,22 @@ public nonisolated struct Shiori_Local_V1_ClearJudgeKeyResponse: Sendable {
   /// Clears the value of `keyConfigured`. Subsequent reads from it will return its default value.
   public mutating func clearKeyConfigured() {self._keyConfigured = nil}
 
+  public var revision: String {
+    get {_revision ?? String()}
+    set {_revision = newValue}
+  }
+  /// Returns true if `revision` has been explicitly set.
+  public var hasRevision: Bool {self._revision != nil}
+  /// Clears the value of `revision`. Subsequent reads from it will return its default value.
+  public mutating func clearRevision() {self._revision = nil}
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
 
   fileprivate var _settings: Shiori_Local_V1_JudgeSettings? = nil
   fileprivate var _keyConfigured: Bool? = nil
+  fileprivate var _revision: String? = nil
 }
 
 public nonisolated struct Shiori_Local_V1_GetDefaultPermissionModesRequest: Sendable {
@@ -5896,12 +5965,13 @@ nonisolated extension Shiori_Local_V1_TestAutoApprovalResponse: SwiftProtobuf.Me
 
 nonisolated extension Shiori_Local_V1_SetAutoApprovalRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".SetAutoApprovalRequest"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}settings\0\u{3}previous_exact_commands\0\u{1}judge\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}settings\0\u{3}previous_exact_commands\0\u{1}judge\0\u{3}expected_revision\0")
 
   fileprivate class _StorageClass {
     var _settings: Shiori_Local_V1_ApprovalSettings? = nil
     var _previousExactCommands: Shiori_Local_V1_StringList? = nil
     var _judge: Shiori_Local_V1_JudgeSettings? = nil
+    var _expectedRevision: String? = nil
 
       // This property is used as the initial default value for new instances of the type.
       // The type itself is protecting the reference to its storage via CoW semantics.
@@ -5915,6 +5985,7 @@ nonisolated extension Shiori_Local_V1_SetAutoApprovalRequest: SwiftProtobuf.Mess
       _settings = source._settings
       _previousExactCommands = source._previousExactCommands
       _judge = source._judge
+      _expectedRevision = source._expectedRevision
     }
   }
 
@@ -5936,6 +6007,7 @@ nonisolated extension Shiori_Local_V1_SetAutoApprovalRequest: SwiftProtobuf.Mess
         case 1: try { try decoder.decodeSingularMessageField(value: &_storage._settings) }()
         case 2: try { try decoder.decodeSingularMessageField(value: &_storage._previousExactCommands) }()
         case 3: try { try decoder.decodeSingularMessageField(value: &_storage._judge) }()
+        case 4: try { try decoder.decodeSingularStringField(value: &_storage._expectedRevision) }()
         default: break
         }
       }
@@ -5957,6 +6029,9 @@ nonisolated extension Shiori_Local_V1_SetAutoApprovalRequest: SwiftProtobuf.Mess
       try { if let v = _storage._judge {
         try visitor.visitSingularMessageField(value: v, fieldNumber: 3)
       } }()
+      try { if let v = _storage._expectedRevision {
+        try visitor.visitSingularStringField(value: v, fieldNumber: 4)
+      } }()
     }
     try unknownFields.traverse(visitor: &visitor)
   }
@@ -5969,6 +6044,7 @@ nonisolated extension Shiori_Local_V1_SetAutoApprovalRequest: SwiftProtobuf.Mess
         if _storage._settings != rhs_storage._settings {return false}
         if _storage._previousExactCommands != rhs_storage._previousExactCommands {return false}
         if _storage._judge != rhs_storage._judge {return false}
+        if _storage._expectedRevision != rhs_storage._expectedRevision {return false}
         return true
       }
       if !storagesAreEqual {return false}
@@ -6420,7 +6496,7 @@ nonisolated extension Shiori_Local_V1_GetJudgeSettingsRequest: SwiftProtobuf.Mes
 
 nonisolated extension Shiori_Local_V1_SetJudgeSettingsRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".SetJudgeSettingsRequest"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}settings\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}settings\0\u{3}expected_revision\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -6429,6 +6505,7 @@ nonisolated extension Shiori_Local_V1_SetJudgeSettingsRequest: SwiftProtobuf.Mes
       // enabled. https://github.com/apple/swift-protobuf/issues/1034
       switch fieldNumber {
       case 1: try { try decoder.decodeSingularMessageField(value: &self._settings) }()
+      case 2: try { try decoder.decodeSingularStringField(value: &self._expectedRevision) }()
       default: break
       }
     }
@@ -6442,11 +6519,15 @@ nonisolated extension Shiori_Local_V1_SetJudgeSettingsRequest: SwiftProtobuf.Mes
     try { if let v = self._settings {
       try visitor.visitSingularMessageField(value: v, fieldNumber: 1)
     } }()
+    try { if let v = self._expectedRevision {
+      try visitor.visitSingularStringField(value: v, fieldNumber: 2)
+    } }()
     try unknownFields.traverse(visitor: &visitor)
   }
 
   public static func ==(lhs: Shiori_Local_V1_SetJudgeSettingsRequest, rhs: Shiori_Local_V1_SetJudgeSettingsRequest) -> Bool {
     if lhs._settings != rhs._settings {return false}
+    if lhs._expectedRevision != rhs._expectedRevision {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -6517,7 +6598,7 @@ nonisolated extension Shiori_Local_V1_ClearJudgeKeyRequest: SwiftProtobuf.Messag
 
 nonisolated extension Shiori_Local_V1_SetAutoApprovalResponse: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".SetAutoApprovalResponse"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}settings\0\u{3}key_configured\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}settings\0\u{3}key_configured\0\u{1}revision\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -6527,6 +6608,7 @@ nonisolated extension Shiori_Local_V1_SetAutoApprovalResponse: SwiftProtobuf.Mes
       switch fieldNumber {
       case 1: try { try decoder.decodeSingularMessageField(value: &self._settings) }()
       case 2: try { try decoder.decodeSingularBoolField(value: &self._keyConfigured) }()
+      case 3: try { try decoder.decodeSingularStringField(value: &self._revision) }()
       default: break
       }
     }
@@ -6542,6 +6624,9 @@ nonisolated extension Shiori_Local_V1_SetAutoApprovalResponse: SwiftProtobuf.Mes
     } }()
     try { if let v = self._keyConfigured {
       try visitor.visitSingularBoolField(value: v, fieldNumber: 2)
+    } }()
+    try { if let v = self._revision {
+      try visitor.visitSingularStringField(value: v, fieldNumber: 3)
     } }()
     try unknownFields.traverse(visitor: &visitor)
   }
@@ -6549,6 +6634,7 @@ nonisolated extension Shiori_Local_V1_SetAutoApprovalResponse: SwiftProtobuf.Mes
   public static func ==(lhs: Shiori_Local_V1_SetAutoApprovalResponse, rhs: Shiori_Local_V1_SetAutoApprovalResponse) -> Bool {
     if lhs._settings != rhs._settings {return false}
     if lhs._keyConfigured != rhs._keyConfigured {return false}
+    if lhs._revision != rhs._revision {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -6556,7 +6642,7 @@ nonisolated extension Shiori_Local_V1_SetAutoApprovalResponse: SwiftProtobuf.Mes
 
 nonisolated extension Shiori_Local_V1_GetJudgeSettingsResponse: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".GetJudgeSettingsResponse"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}settings\0\u{3}key_configured\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}settings\0\u{3}key_configured\0\u{1}revision\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -6566,6 +6652,7 @@ nonisolated extension Shiori_Local_V1_GetJudgeSettingsResponse: SwiftProtobuf.Me
       switch fieldNumber {
       case 1: try { try decoder.decodeSingularMessageField(value: &self._settings) }()
       case 2: try { try decoder.decodeSingularBoolField(value: &self._keyConfigured) }()
+      case 3: try { try decoder.decodeSingularStringField(value: &self._revision) }()
       default: break
       }
     }
@@ -6581,6 +6668,9 @@ nonisolated extension Shiori_Local_V1_GetJudgeSettingsResponse: SwiftProtobuf.Me
     } }()
     try { if let v = self._keyConfigured {
       try visitor.visitSingularBoolField(value: v, fieldNumber: 2)
+    } }()
+    try { if let v = self._revision {
+      try visitor.visitSingularStringField(value: v, fieldNumber: 3)
     } }()
     try unknownFields.traverse(visitor: &visitor)
   }
@@ -6588,6 +6678,7 @@ nonisolated extension Shiori_Local_V1_GetJudgeSettingsResponse: SwiftProtobuf.Me
   public static func ==(lhs: Shiori_Local_V1_GetJudgeSettingsResponse, rhs: Shiori_Local_V1_GetJudgeSettingsResponse) -> Bool {
     if lhs._settings != rhs._settings {return false}
     if lhs._keyConfigured != rhs._keyConfigured {return false}
+    if lhs._revision != rhs._revision {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -6595,7 +6686,7 @@ nonisolated extension Shiori_Local_V1_GetJudgeSettingsResponse: SwiftProtobuf.Me
 
 nonisolated extension Shiori_Local_V1_SetJudgeSettingsResponse: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".SetJudgeSettingsResponse"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}settings\0\u{3}key_configured\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}settings\0\u{3}key_configured\0\u{1}revision\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -6605,6 +6696,7 @@ nonisolated extension Shiori_Local_V1_SetJudgeSettingsResponse: SwiftProtobuf.Me
       switch fieldNumber {
       case 1: try { try decoder.decodeSingularMessageField(value: &self._settings) }()
       case 2: try { try decoder.decodeSingularBoolField(value: &self._keyConfigured) }()
+      case 3: try { try decoder.decodeSingularStringField(value: &self._revision) }()
       default: break
       }
     }
@@ -6620,6 +6712,9 @@ nonisolated extension Shiori_Local_V1_SetJudgeSettingsResponse: SwiftProtobuf.Me
     } }()
     try { if let v = self._keyConfigured {
       try visitor.visitSingularBoolField(value: v, fieldNumber: 2)
+    } }()
+    try { if let v = self._revision {
+      try visitor.visitSingularStringField(value: v, fieldNumber: 3)
     } }()
     try unknownFields.traverse(visitor: &visitor)
   }
@@ -6627,6 +6722,7 @@ nonisolated extension Shiori_Local_V1_SetJudgeSettingsResponse: SwiftProtobuf.Me
   public static func ==(lhs: Shiori_Local_V1_SetJudgeSettingsResponse, rhs: Shiori_Local_V1_SetJudgeSettingsResponse) -> Bool {
     if lhs._settings != rhs._settings {return false}
     if lhs._keyConfigured != rhs._keyConfigured {return false}
+    if lhs._revision != rhs._revision {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -6634,7 +6730,7 @@ nonisolated extension Shiori_Local_V1_SetJudgeSettingsResponse: SwiftProtobuf.Me
 
 nonisolated extension Shiori_Local_V1_SetJudgeKeyResponse: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".SetJudgeKeyResponse"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}settings\0\u{3}key_configured\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}settings\0\u{3}key_configured\0\u{1}revision\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -6644,6 +6740,7 @@ nonisolated extension Shiori_Local_V1_SetJudgeKeyResponse: SwiftProtobuf.Message
       switch fieldNumber {
       case 1: try { try decoder.decodeSingularMessageField(value: &self._settings) }()
       case 2: try { try decoder.decodeSingularBoolField(value: &self._keyConfigured) }()
+      case 3: try { try decoder.decodeSingularStringField(value: &self._revision) }()
       default: break
       }
     }
@@ -6659,6 +6756,9 @@ nonisolated extension Shiori_Local_V1_SetJudgeKeyResponse: SwiftProtobuf.Message
     } }()
     try { if let v = self._keyConfigured {
       try visitor.visitSingularBoolField(value: v, fieldNumber: 2)
+    } }()
+    try { if let v = self._revision {
+      try visitor.visitSingularStringField(value: v, fieldNumber: 3)
     } }()
     try unknownFields.traverse(visitor: &visitor)
   }
@@ -6666,6 +6766,7 @@ nonisolated extension Shiori_Local_V1_SetJudgeKeyResponse: SwiftProtobuf.Message
   public static func ==(lhs: Shiori_Local_V1_SetJudgeKeyResponse, rhs: Shiori_Local_V1_SetJudgeKeyResponse) -> Bool {
     if lhs._settings != rhs._settings {return false}
     if lhs._keyConfigured != rhs._keyConfigured {return false}
+    if lhs._revision != rhs._revision {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -6673,7 +6774,7 @@ nonisolated extension Shiori_Local_V1_SetJudgeKeyResponse: SwiftProtobuf.Message
 
 nonisolated extension Shiori_Local_V1_ClearJudgeKeyResponse: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".ClearJudgeKeyResponse"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}settings\0\u{3}key_configured\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}settings\0\u{3}key_configured\0\u{1}revision\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -6683,6 +6784,7 @@ nonisolated extension Shiori_Local_V1_ClearJudgeKeyResponse: SwiftProtobuf.Messa
       switch fieldNumber {
       case 1: try { try decoder.decodeSingularMessageField(value: &self._settings) }()
       case 2: try { try decoder.decodeSingularBoolField(value: &self._keyConfigured) }()
+      case 3: try { try decoder.decodeSingularStringField(value: &self._revision) }()
       default: break
       }
     }
@@ -6699,12 +6801,16 @@ nonisolated extension Shiori_Local_V1_ClearJudgeKeyResponse: SwiftProtobuf.Messa
     try { if let v = self._keyConfigured {
       try visitor.visitSingularBoolField(value: v, fieldNumber: 2)
     } }()
+    try { if let v = self._revision {
+      try visitor.visitSingularStringField(value: v, fieldNumber: 3)
+    } }()
     try unknownFields.traverse(visitor: &visitor)
   }
 
   public static func ==(lhs: Shiori_Local_V1_ClearJudgeKeyResponse, rhs: Shiori_Local_V1_ClearJudgeKeyResponse) -> Bool {
     if lhs._settings != rhs._settings {return false}
     if lhs._keyConfigured != rhs._keyConfigured {return false}
+    if lhs._revision != rhs._revision {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

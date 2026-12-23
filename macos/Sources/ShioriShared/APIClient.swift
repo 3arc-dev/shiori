@@ -135,6 +135,7 @@ public struct AutoApprovalTestResult: Decodable, Equatable, Sendable {
 public struct JudgeSettingsResponse: Decodable, Equatable, Sendable {
     public let settings: [String: JudgeJSON]
     public let keyConfigured: Bool
+    public let revision: String?
 }
 
 public enum APIError: LocalizedError, Sendable {
@@ -606,10 +607,12 @@ public actor APIClient {
         try await callDecode(method: "judgeSettings.get", params: [:])
     }
 
-    public func saveJudgeSettings(_ settings: [String: JudgeJSON]) async throws -> JudgeSettingsResponse {
+    public func saveJudgeSettings(_ settings: [String: JudgeJSON], expectedRevision: String? = nil) async throws -> JudgeSettingsResponse {
         let data = try JSONEncoder().encode(settings)
         let object = try JSONSerialization.jsonObject(with: data)
-        return try await callDecode(method: "judgeSettings.set", params: ["settings": object])
+        var params = ["settings": object]
+        params["expectedRevision"] = expectedRevision
+        return try await callDecode(method: "judgeSettings.set", params: params)
     }
 
     private func autoApprovalParams(_ settings: ApprovalSettings, judge: [String: JudgeJSON]) throws -> [String: Any] {
@@ -621,9 +624,10 @@ public actor APIClient {
     }
 
     public func saveAutoApproval(_ settings: ApprovalSettings, previousExactCommands: [String],
-                                 judge: [String: JudgeJSON]) async throws -> JudgeSettingsResponse {
+                                 judge: [String: JudgeJSON], expectedRevision: String? = nil) async throws -> JudgeSettingsResponse {
         var params = try autoApprovalParams(settings, judge: judge)
         params["previousExactCommands"] = previousExactCommands
+        params["expectedRevision"] = expectedRevision
         return try await callDecode(method: "autoApproval.set", params: params)
     }
 
