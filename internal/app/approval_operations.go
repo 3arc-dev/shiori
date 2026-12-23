@@ -78,7 +78,6 @@ func toolOperation(kind, server, name string, args any) string {
 // Scan the source and decoded values. Quoting can split a credential
 // across adjacent literal parts even in a single shell argument.
 func (s approvalShell) scanValues(values []any) []any {
-	values = append(values, s.raw)
 	if s.display != s.raw {
 		values = append(values, s.display)
 	}
@@ -92,7 +91,7 @@ func (s approvalShell) scanValues(values []any) []any {
 }
 
 func (s approvalShell) secret(extra ...any) bool {
-	return approvalSecret(s.scanValues(extra)...)
+	return s.incomplete || approvalSecret(s.scanValues(extra)...)
 }
 
 func toolInputSecret(event domain.Event) bool {

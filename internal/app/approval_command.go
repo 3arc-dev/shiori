@@ -13,11 +13,14 @@ import (
 // Preserve the submitted command for the provider, review and audit. Only
 // the allowlist and its suggestions use the normalized spelling.
 type approvalShell struct {
-	raw, display string
-	calls        []approvalShellCall
-	scanOnly     []string
-	valid        bool
-	sessionOnly  bool
+	raw, display      string
+	calls             []approvalShellCall
+	scanOnly          []string
+	exclusionCommands []string
+	incomplete        bool
+	valid             bool
+	sessionOnly       bool
+	manualReason      string
 }
 
 type approvalShellCall struct {
@@ -26,20 +29,22 @@ type approvalShellCall struct {
 }
 
 func parseApprovalShell(command string) approvalShell {
-	s := approvalShell{raw: command, display: command}
-	s.valid = s.walk(command, 0) && len(s.calls) > 0
+	s := approvalShell{raw: command, display: command, scanOnly: []string{command}}
+	file := parseApprovalCommand(command)
+	if file == nil {
+		s.manualReason = invalidShellReason
+		return s
+	}
+	s.inspect(file, command, 0, false)
+	s.valid = s.walk(file, command, 0) && len(s.calls) > 0
+	if s.manualReason != "" {
+		s.sessionOnly = true
+	}
 	return s
 }
 
-func (s *approvalShell) walk(source string, depth int) bool {
-	if depth > 8 {
-		return false
-	}
-	file := parseApprovalCommand(source)
-	if file == nil {
-		return false
-	}
-	ok := true
+func (s *approvalShell) walk(file *syntax.File, source string, depth int) bool {
+	ok := len(file.Last) == 0
 	for _, stmt := range file.Stmts {
 		if !s.collect(source, stmt, depth, depth == 0 && len(file.Stmts) == 1 && !stmt.Semicolon.IsValid()) {
 			ok = false
@@ -126,13 +131,6 @@ func (s *approvalShell) collect(source string, stmt *syntax.Stmt, depth int, out
 		}
 	case *syntax.CallExpr:
 		if !staticApprovalCall(cmd) {
-			// A dynamic argument must not hide a credential in a different word.
-			for _, word := range cmd.Args {
-				if staticApprovalWord(word) {
-					fields, _ := expand.Fields(nil, word)
-					s.scanOnly = append(s.scanOnly, fields...)
-				}
-			}
 			return false
 		}
 		start, firstEnd, end := cmd.Pos().Offset(), cmd.Args[0].End().Offset(), cmd.End().Offset()
@@ -151,7 +149,14 @@ func (s *approvalShell) collect(source string, stmt *syntax.Stmt, depth int, out
 			if plain && outer {
 				s.display = argv[2]
 			}
-			return s.walk(argv[2], depth+1) && plain
+			if depth >= maxShellDepth {
+				return false
+			}
+			inner := parseApprovalCommand(argv[2])
+			return inner != nil && s.walk(inner, argv[2], depth+1) && plain
+		}
+		if !staticApprovalArgs(argv) || sensitiveApproval.MatchString(strings.Join(argv, " ")) {
+			s.sessionOnly = true
 		}
 		normalized := normalizeApprovalCall(source[start:firstEnd], argv[1:])
 		s.calls = append(s.calls, approvalShellCall{raw: source[start:end], normalized: normalized, argv: argv})
@@ -220,7 +225,7 @@ func parseApprovalCommand(command string) *syntax.File {
 	}
 	parser := syntax.NewParser(syntax.KeepComments(true))
 	file, err := parser.Parse(strings.NewReader(command), "")
-	if err != nil || len(file.Stmts) == 0 || len(file.Last) != 0 {
+	if err != nil || len(file.Stmts) == 0 {
 		return nil
 	}
 	return file

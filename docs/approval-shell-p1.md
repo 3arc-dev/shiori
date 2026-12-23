@@ -1,5 +1,7 @@
 # Session review for routine shell output
 
+The [session routing decision](approval-shell-routing.md) supersedes the limits below on log writes, directory changes and dynamic shell syntax.
+
 ## Evidence and scope
 
 Literal stderr merging already works on main, including both

@@ -211,8 +211,8 @@ func TestApprovalMigrationPreservesBoundaries(t *testing.T) {
 	if !ok || server != "my_server" || name != "read_file" {
 		t.Error("lost server/tool boundary")
 	}
-	if stop := sessionChecks(GuardRequest{Command: "/usr/bin/bash -c 'pwd' extra"}, state.JudgeSettings{}); stop.Reason == "" {
-		t.Error("unparsed shell wrapper passed")
+	if ops := parseApprovalShell("/usr/bin/bash -c 'pwd' extra").operations(); len(ops) != 0 {
+		t.Error("shell wrapper with positional arguments produced reusable operations")
 	}
 }
 
