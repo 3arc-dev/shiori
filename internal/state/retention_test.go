@@ -315,20 +315,24 @@ func TestRetentionPinsForksAndQueue(t *testing.T) {
 
 func TestRetentionPartialPreservesKnownForkSource(t *testing.T) {
 	s := newTestStore(t)
-	tx := &Tx{store: s, history: map[string]historyThread{
-		"child": {thread: domain.Thread{ID: "child", OwnerMachineID: s.machine, ForkFrom: "parent"}},
-	}}
-	receipt := batchStamp{threadID: "child", length: 128}.receiptBytes(s.machine, 2)
-	if ok, reason := tx.applyBatch(receipt, s.machine, 2, true); !ok {
-		t.Fatal(reason)
-	}
-	for _, from := range []string{"", "other", "parent"} {
+	for _, tc := range []struct{ known, from string }{
+		{"parent", ""}, {"parent", "other"}, {"parent", "parent"}, {"", "other"}, {"", ""},
+	} {
+		known, from := tc.known, tc.from
+		tx := &Tx{store: s, history: map[string]historyThread{
+			"child": {thread: domain.Thread{ID: "child", OwnerMachineID: s.machine, ForkFrom: known}},
+		}}
+		receipt := batchStamp{threadID: "child", length: 128}.receiptBytes(s.machine, 2)
+		if ok, reason := tx.applyBatch(receipt, s.machine, 2, true); !ok {
+			t.Fatal(reason)
+		}
+
 		marker, err := marshalLine(batch{version, s.machine, 3, "child", domain.Timestamp(time.Now()), []change{{Kind: "delete", Purge: &purgeMarker{ForkFrom: from}}}})
 		if err != nil {
 			t.Fatal(err)
 		}
 		ok, reason := tx.applyBatch(marker, s.machine, 3, true)
-		if ok != (from == "parent") || tx.history["child"].thread.ForkFrom != "parent" {
+		if ok != (from == known) || tx.history["child"].thread.ForkFrom != known {
 			t.Fatalf("fork source %q: accepted=%t, reason=%s", from, ok, reason)
 		}
 	}

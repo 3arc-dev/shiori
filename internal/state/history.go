@@ -89,16 +89,17 @@ type batch struct {
 
 type historyThread struct {
 	// An unsent fork can still point into a replaced conversation.
-	replaced   [][]domain.Turn
-	thread     domain.Thread
-	handoff    *domain.HandoffLink
-	repoKey    string
-	generation uint64
-	deleted    bool
-	partial    bool
-	purgeSeq   uint64
-	eventIndex map[string]int
-	finish     *domain.Completion
+	replaced        [][]domain.Turn
+	thread          domain.Thread
+	handoff         *domain.HandoffLink
+	repoKey         string
+	generation      uint64
+	deleted         bool
+	partial         bool
+	missingCreation bool
+	purgeSeq        uint64
+	eventIndex      map[string]int
+	finish          *domain.Completion
 }
 
 type Diagnostic struct {

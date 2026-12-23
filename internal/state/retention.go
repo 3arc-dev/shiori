@@ -177,14 +177,14 @@ func (tx *Tx) applyRetention(item batch, h historyThread) error {
 		return errInvalidHistory
 	}
 	reserved := domain.Thread{ID: item.ThreadID, OwnerMachineID: item.MachineID, ForkFrom: h.thread.ForkFrom}
-	next := historyThread{thread: reserved, deleted: true, partial: true}
+	next := historyThread{thread: reserved, deleted: true, partial: true, missingCreation: h.missingCreation || h.thread.ID == ""}
 	if c.Purge != nil {
 		at, err := time.Parse(time.RFC3339Nano, item.At)
 		if err != nil || !h.partial && !archiveExpired(h.thread, at, 30) {
 			return errInvalidHistory
 		}
 		// Only a missing creation batch can leave the fork source unknown.
-		if (!h.partial || h.thread.ForkFrom != "") && h.thread.ForkFrom != c.Purge.ForkFrom {
+		if !h.missingCreation && h.thread.ForkFrom != c.Purge.ForkFrom {
 			return errInvalidHistory
 		}
 		for _, other := range tx.history {
