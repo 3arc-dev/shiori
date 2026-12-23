@@ -8,6 +8,7 @@ import (
 	"io"
 	"math"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"syscall"
@@ -46,6 +47,7 @@ shiori subsession spawn --parent <ID> [--provider codex|pi|agy|claude|grok|curso
 shiori subsession wait <ID>... [--timeout SECONDS] [--json]
 shiori watch [--since CURSOR] [--timeout 50s] [--types TYPES] [--project NAME_OR_ID] [--session ID] [--include-result]
 shiori wait <ID> [--timeout SECONDS] [--return-on-permission] [--json]
+shiori retention-preview
 shiori list [--project NAME|ID] [--cwd DIR] [--archived] [--waiting] [--since TIME] [--limit N] [--json]
 shiori show <ID> --waiting --json
 shiori show <ID> [--since TIME] [--last | --all | --json [--with-tool-logs]]
@@ -176,6 +178,29 @@ func Run(ctx context.Context, args []string, in io.Reader, out, stderr io.Writer
 		return c.migrate(args[1:])
 	case "status":
 		return c.status(args[1:])
+	case "retention-preview":
+		if len(args) != 1 {
+			return errors.New("Usage: shiori retention-preview")
+		}
+		root, err := state.DefaultRoot()
+		if err != nil {
+			return err
+		}
+		if _, err := os.Lstat(filepath.Join(root, "layout.json")); err != nil {
+			return err
+		}
+		if err := c.openStore(); err != nil {
+			return err
+		}
+		var entries []state.RetentionEntry
+		if err := c.read(func(tx *state.Tx) error {
+			var err error
+			entries, err = tx.RetentionPreview(state.ArchiveDays())
+			return err
+		}); err != nil {
+			return err
+		}
+		return c.json(entries)
 	case "doctor":
 		return c.doctor(args[1:])
 	case "_provider-child":

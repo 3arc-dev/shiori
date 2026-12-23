@@ -1285,9 +1285,23 @@ func (tx *Tx) Sweep(now time.Time, days float64) error {
 		return err
 	}
 	var failures []error
+	physical := os.Getenv("SHIORI_HISTORY_PURGE") == "1" && days >= 30
+	eligible := map[string]bool{}
+	if physical {
+		for _, entry := range tx.retentionEntries(threads, days) {
+			eligible[entry.ID] = entry.Blocked == "" && !now.Before(entry.Expires)
+		}
+	}
 	for _, t := range threads {
 		if !t.ReadOnly && archiveExpired(t, now, days) {
-			if err := tx.Delete(t.ID, now); err != nil {
+			var marker *purgeMarker
+			if physical {
+				if !eligible[t.ID] {
+					continue
+				}
+				marker = &purgeMarker{ForkFrom: t.ForkFrom}
+			}
+			if err := tx.deleteSession(t.ID, now, marker); err != nil {
 				failures = append(failures, fmt.Errorf("Could not process expiration for session %s: %w", t.ID, err))
 			}
 		}
@@ -1356,6 +1370,10 @@ func (tx *Tx) setArchive(id string, archive bool, now time.Time) error {
 }
 
 func (tx *Tx) Delete(id string, now time.Time) error {
+	return tx.deleteSession(id, now, nil)
+}
+
+func (tx *Tx) deleteSession(id string, now time.Time, marker *purgeMarker) error {
 	h, _, err := tx.owned(id)
 	if err != nil {
 		return err
@@ -1369,7 +1387,7 @@ func (tx *Tx) Delete(id string, now time.Time) error {
 		return domain.ErrConflict
 	}
 	if h.thread.ID != "" {
-		if err := tx.append(id, domain.Timestamp(now), change{Kind: "delete"}); err != nil {
+		if err := tx.append(id, domain.Timestamp(now), change{Kind: "delete", Purge: marker}); err != nil {
 			return err
 		}
 	}
