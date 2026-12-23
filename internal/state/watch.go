@@ -55,6 +55,7 @@ type Watcher struct {
 	seq      uint64
 	active   map[string]watchTurn
 	handoffs map[string]bool
+	hidden   map[string]bool
 	high     int64
 	ring     [1024]WatchEvent
 	waiters  int
@@ -73,7 +74,7 @@ type watchTick struct {
 }
 
 func NewWatcher(s *Store) *Watcher {
-	return &Watcher{store: s, active: make(map[string]watchTurn), handoffs: make(map[string]bool)}
+	return &Watcher{store: s, hidden: make(map[string]bool), active: make(map[string]watchTurn), handoffs: make(map[string]bool)}
 }
 
 func watchCursor(seq int64) string {
@@ -150,7 +151,17 @@ func (w *Watcher) scan(ctx context.Context) error {
 			return err
 		}
 		b, problem := decodeHistoryBatch(data)
-		if problem != "" || b.MachineID != s.machine || b.Seq != seq || !w.validBatch(b) {
+		if problem != "" || b.MachineID != s.machine || b.Seq != seq || !domain.ValidID(b.ThreadID) || len(b.Changes) == 0 {
+			return errInvalidHistory
+		}
+		// A receipt may replace just the start or finish of a turn.
+		if b.Changes[0].Receipt != nil || b.Changes[0].Purge != nil || w.hidden[b.ThreadID] {
+			delete(w.active, b.ThreadID)
+			w.hidden[b.ThreadID] = true
+			w.seq = seq
+			continue
+		}
+		if !w.validBatch(b) {
 			return errInvalidHistory
 		}
 		w.project(b)
@@ -346,7 +357,7 @@ func (w *Watcher) Watch(ctx context.Context, q WatchQuery) (WatchResult, error) 
 		for since < w.high {
 			event := w.ring[since%int64(len(w.ring))]
 			since++
-			if q.Session != "" && q.Session != event.SessionID || len(q.Types) > 0 && !slices.Contains(q.Types, event.Type) {
+			if w.hidden[event.SessionID] || q.Session != "" && q.Session != event.SessionID || len(q.Types) > 0 && !slices.Contains(q.Types, event.Type) {
 				continue
 			}
 			if event.Masked != nil {

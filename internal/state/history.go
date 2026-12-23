@@ -66,6 +66,8 @@ func (h *handoffChange) UnmarshalJSON(data []byte) error {
 }
 
 type change struct {
+	Receipt  *historyReceipt            `json:"receipt,omitempty"`
+	Purge    *purgeMarker               `json:"purge,omitempty"`
 	Kind     string                     `json:"kind"`
 	Handoff  handoffChange              `json:"handoff,omitzero"`
 	Thread   *metadata                  `json:"thread,omitempty"`
@@ -87,14 +89,17 @@ type batch struct {
 
 type historyThread struct {
 	// An unsent fork can still point into a replaced conversation.
-	replaced   [][]domain.Turn
-	thread     domain.Thread
-	handoff    *domain.HandoffLink
-	repoKey    string
-	generation uint64
-	deleted    bool
-	eventIndex map[string]int
-	finish     *domain.Completion
+	replaced        [][]domain.Turn
+	thread          domain.Thread
+	handoff         *domain.HandoffLink
+	repoKey         string
+	generation      uint64
+	deleted         bool
+	partial         bool
+	missingCreation bool
+	purgeSeq        uint64
+	eventIndex      map[string]int
+	finish          *domain.Completion
 }
 
 type Diagnostic struct {
@@ -275,15 +280,20 @@ func decodeHistoryBatch(data []byte) (batch, string) {
 	if item.Version != version {
 		return item, "Unsupported history version"
 	}
-	// Only new cross-machine handoff batches use the exact writer encoding.
+	// Retention and cross-machine handoff batches use exact writer encodings.
 	// DisallowUnknownFields alone accepts duplicate, case-folded and null fields.
 	for _, c := range item.Changes {
+		if c.Kind == "receipt" || c.Receipt != nil || c.Purge != nil {
+			if !validRetentionBatch(item, c, data) {
+				return item, "Invalid retention batch encoding"
+			}
+			break
+		}
 		if c.Kind == "handoff" {
 			canonical, err := json.Marshal(item)
 			if err != nil || !bytes.Equal(bytes.TrimSpace(data), canonical) {
 				return item, "Invalid handoff batch encoding"
 			}
-			break
 		}
 	}
 	return item, ""
@@ -305,7 +315,7 @@ func (tx *Tx) applyBatch(data []byte, machineID string, seq uint64, own bool) (b
 	if item.Seq != seq || item.MachineID != machineID || tx.apply(item) != nil {
 		return false, "Invalid history identifier, schema, or state transition"
 	}
-	tx.recordBatch(machineID, item.ThreadID, data)
+	tx.recordBatch(item, data)
 	return true, ""
 }
 
@@ -314,8 +324,12 @@ func (tx *Tx) apply(item batch) error {
 		return errInvalidHistory
 	}
 	previous := tx.history[item.ThreadID]
-	if previous.deleted || previous.thread.ID != "" && previous.thread.OwnerMachineID != item.MachineID {
+	if previous.deleted && !previous.partial || previous.thread.ID != "" && previous.thread.OwnerMachineID != item.MachineID {
 		return errInvalidHistory
+	}
+	first := item.Changes[0]
+	if first.Receipt != nil || first.Purge != nil || previous.partial {
+		return tx.applyRetention(item, previous)
 	}
 	if tx.exclusive && len(item.Changes) == 1 && item.Changes[0].Kind == "events" {
 		if ok, err := tx.applyEventsExclusive(&previous, item, item.Changes[0]); ok {
@@ -893,7 +907,7 @@ func (tx *Tx) append(id string, at string, changes ...change) error {
 		return err
 	}
 	tx.seq = item.Seq
-	tx.recordBatch(item.MachineID, id, data)
+	tx.recordBatch(item, data)
 	if tx.applied == nil {
 		tx.applied = map[string]uint64{}
 	}

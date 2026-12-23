@@ -27,6 +27,7 @@ printf '%s\n' 'Summarize the build instructions.' | shiori run --project demo --
 | `run [options] "prompt"` | Start or resume a turn. |
 | `wait ID [--timeout SECONDS] [--return-on-permission] [--json]` | Wait for an active turn and return the result. |
 | [`watch`](#watch-local-session-events) | Wait for local approvals or turn outcomes and print one JSON object. |
+| `retention-preview` | Preview [physical history retention](history-retention.md) on this owner, including dates and blockers, without running cleanup. |
 | `list [--project NAME_OR_ID] [--cwd DIR] [--archived] [--waiting] [--since TIME] [--limit N] [--json]` | List sessions. Use `--waiting` for local sessions awaiting approval. Archived sessions require `--archived`. |
 | `show ID [--since TIME] [--last\|--all\|--json [--with-tool-logs]]` | Show the last reply, all replies, or the session JSON. Use `show ID --waiting --json` for pending approvals only. Passing a turn ID identifies its owning session. |
 | `rename ID [--json] "title"` | Rename a session. The title can be up to 80 characters. |

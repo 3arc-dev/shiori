@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -46,15 +47,73 @@ type Manifest struct {
 // digest to the bytes that actually passed replay, not a subsequent read.
 type batchStamp struct {
 	threadID string
+	// Keep the original fingerprint even when replay started from receipts.
 	length   uint64
 	digest   [sha256.Size]byte
+	receipt  bool
+	terminal bool
 }
 
-func (tx *Tx) recordBatch(owner, threadID string, data []byte) {
+func stampBatch(item batch, data []byte) batchStamp {
+	c := item.Changes[0]
+	if r := c.Receipt; r != nil {
+		digest, _ := hex.DecodeString(r.SHA256) // validated by decodeHistoryBatch
+		return batchStamp{threadID: item.ThreadID, length: r.Length, digest: [sha256.Size]byte(digest), receipt: true}
+	}
+	return batchStamp{threadID: item.ThreadID, length: uint64(len(data)), digest: sha256.Sum256(data), terminal: c.Kind == "delete"}
+}
+
+func (tx *Tx) recordBatch(item batch, data []byte) {
 	if tx.replayed == nil {
 		tx.replayed = map[string][]batchStamp{}
 	}
-	tx.replayed[owner] = append(tx.replayed[owner], batchStamp{threadID, uint64(len(data)), sha256.Sum256(data)})
+	tx.replayed[item.MachineID] = append(tx.replayed[item.MachineID], stampBatch(item, data))
+}
+
+func (stamp batchStamp) original(info BatchInfo) bool {
+	return stamp.length == info.Length && bytes.Equal(stamp.digest[:], info.SHA256)
+}
+
+func (stamp batchStamp) matches(owner string, info BatchInfo) bool {
+	if stamp.original(info) {
+		return true
+	}
+	if stamp.terminal || stamp.length > MaxBatchSize {
+		return false
+	}
+	data := stamp.receiptBytes(owner, info.Sequence)
+	digest := sha256.Sum256(data)
+	return uint64(len(data)) == info.Length && bytes.Equal(digest[:], info.SHA256)
+}
+
+func (tx *Tx) serveReceipt(stamp batchStamp, seq uint64) bool {
+	return stamp.receipt || tx.history[stamp.threadID].purgeSeq > seq
+}
+
+// Check actual logical bytes before advertising or sending a virtual receipt.
+// A snapshot taken before the terminal append can encounter a concurrent rename.
+func (tx *Tx) verifiedBatch(ctx context.Context, f *os.File, owner string, seq uint64) (BatchInfo, error) {
+	info := BatchInfo{Sequence: seq}
+	digest := sha256.New()
+	n, err := copyHistoryBatch(ctx, f, digest, MaxBatchSize)
+	info.Length = uint64(n)
+	if err != nil {
+		return info, err
+	}
+	info.SHA256 = digest.Sum(nil)
+	if seq <= tx.applied[owner] {
+		stamp := tx.replayed[owner][seq-1]
+		if !stamp.matches(owner, info) || stamp.receipt && stamp.original(info) {
+			return info, errInvalidHistory
+		}
+		if tx.serveReceipt(stamp, seq) && stamp.original(info) {
+			data := stamp.receiptBytes(owner, seq)
+			sum := sha256.Sum256(data)
+			info.Length = uint64(len(data))
+			info.SHA256 = sum[:]
+		}
+	}
+	return info, nil
 }
 
 func CanonicalOwner(owner string) bool {
@@ -109,24 +168,7 @@ func (tx *Tx) inspectBatch(ctx context.Context, owner string, seq uint64) (Batch
 		return info, err
 	}
 	defer f.Close()
-	digest := sha256.New()
-	limit := int64(MaxBatchSize)
-	if seq <= tx.applied[owner] {
-		limit = min(limit, int64(tx.replayed[owner][seq-1].length))
-	}
-	n, err := copyHistoryBatch(ctx, f, digest, limit)
-	info.Length = uint64(n)
-	if err != nil {
-		return info, err
-	}
-	info.SHA256 = digest.Sum(nil)
-	if seq <= tx.applied[owner] {
-		stamp := tx.replayed[owner][seq-1]
-		if info.Length != stamp.length || !bytes.Equal(info.SHA256, stamp.digest[:]) {
-			return info, errInvalidHistory
-		}
-	}
-	return info, nil
+	return tx.verifiedBatch(ctx, f, owner, seq)
 }
 
 // The caller freezes both bounds on the first page. A sparse tail can only
@@ -280,10 +322,12 @@ func (s *Store) StreamBatch(ctx context.Context, owner string, seq uint64, send 
 		return errInvalidHistory
 	}
 	var stamp batchStamp
+	var snapshot *Tx
 	if err := s.Read(func(tx *Tx) error {
 		if seq > tx.applied[owner] {
 			return errInvalidHistory
 		}
+		snapshot = tx
 		stamp = tx.replayed[owner][seq-1]
 		if stamp.length > MaxBatchSize {
 			return errInvalidHistory
@@ -302,19 +346,27 @@ func (s *Store) StreamBatch(ctx context.Context, owner string, seq uint64, send 
 	defer f.Close()
 	// Network writes must not hold a state lock. Check the exact bytes before
 	// sending any of them, including for a direct request without a manifest.
-	digest := sha256.New()
-	n, err := copyHistoryBatch(ctx, f, digest, int64(stamp.length))
+	info, err := snapshot.verifiedBatch(ctx, f, owner, seq)
 	if err != nil {
 		return err
 	}
-	if uint64(n) != stamp.length || !bytes.Equal(digest.Sum(nil), stamp.digest[:]) {
-		return errInvalidHistory
+	if !stamp.original(info) {
+		return send(0, stamp.receiptBytes(owner, seq))
+	}
+	// A marker may have committed while hashing a large original.
+	if err := s.Read(func(tx *Tx) error {
+		if seq > tx.applied[owner] || !tx.replayed[owner][seq-1].matches(owner, info) || tx.serveReceipt(tx.replayed[owner][seq-1], seq) {
+			return errInvalidHistory
+		}
+		return nil
+	}); err != nil {
+		return err
 	}
 	if _, err := f.Seek(0, io.SeekStart); err != nil {
 		return err
 	}
 	stream := &batchStream{send: send}
-	n, err = copyHistoryBatch(ctx, f, stream, int64(stamp.length))
+	n, err := copyHistoryBatch(ctx, f, stream, int64(stamp.length))
 	if err != nil {
 		return err
 	}
