@@ -72,6 +72,8 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
         thread.queuedMessages = nil
         thread.turns[0].status = "completed"
         thread.turns[0].events = [AgentEventItem(type: "text", text: (1...80).map { "Step \($0). Check the sample output." }.joined(separator: "\n\n"))]
+        thread.turns.append(TurnItem(id: "t2", prompt: "Follow up", sentAt: "",
+                                     events: [AgentEventItem(type: "text", text: "Done.")], status: "completed"))
         let store = makeTestStore(thread: thread)
         store.modelCatalog.codex = [ModelOption(id: "gpt-5", label: "GPT-5", efforts: [.low, .high])]
         store.draftModel = "gpt-5"
@@ -120,6 +122,13 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
         key("G", 5, .shift)
         let end = scroll.contentView.documentRect.maxY - scroll.contentView.bounds.height
         XCTAssertEqual(scroll.contentView.bounds.minY, end, accuracy: 1)
+        key("K", 40, .shift)
+        pumpRunLoop(seconds: 0.35)
+        let previous = scroll.contentView.bounds.minY
+        XCTAssertLessThan(previous, end)
+        key("J", 38, .shift)
+        pumpRunLoop(seconds: 0.35)
+        XCTAssertGreaterThan(scroll.contentView.bounds.minY, previous)
         key("i", 34)
         XCTAssertTrue(window.firstResponder === editor)
         key("\u{19}", 48, .shift)
@@ -134,6 +143,29 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
         key("\t", 48)
         key("\u{f700}", 126, .function)
         XCTAssertEqual(store.draftEffort, .low)
+
+        let group = try XCTUnwrap(store.groupedThreads.first)
+        store.sidebarExpansion.expandedIds.insert(group.id)
+        let monitor = try XCTUnwrap(allDescendants(of: SessionShortcutMonitor.MonitorView.self, in: hosting).first)
+        monitor.run?(.sidebar)
+        pumpRunLoop()
+        key("k", 40)
+        key("\r", 36)
+        XCTAssertFalse(store.sidebarExpansion.expandedIds.contains(group.id))
+        XCTAssertEqual(store.selectedThreadId, thread.id)
+        key("\r", 36)
+        XCTAssertTrue(store.sidebarExpansion.expandedIds.contains(group.id))
+        store.threads += (1...4).map { index in
+            ThreadItem(id: "draft-\(index)", title: "Draft \(index)", provider: .codex, cwd: thread.cwd,
+                       createdAt: "", updatedAt: "", status: .draft)
+        }
+        pumpRunLoop()
+        // From the header, pass the preview rows and stop at Show More.
+        for _ in 0..<4 { key("j", 38) }
+        key("\r", 36)
+        XCTAssertTrue(store.sidebarExpansion.showsAll(group.id, isSearching: false))
+        key("\r", 36)
+        XCTAssertFalse(store.sidebarExpansion.showsAll(group.id, isSearching: false))
     }
 
     func testApprovalPopupKeepsComposerFocusAndHasNoDefaultButton() throws {
@@ -701,6 +733,16 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
     }
 
     // MARK: - 2A Condition 3: Following new text and preserving the position while reading earlier turns
+
+    func testPromptNavigationKeys() {
+        XCTAssertEqual(promptJumpStep(key: "K", modifiers: .shift, composing: false), -1)
+        XCTAssertEqual(promptJumpStep(key: "j", modifiers: .shift, composing: false), 1)
+        XCTAssertEqual(promptJumpStep(key: "J", modifiers: [.shift, .capsLock], composing: false), 1)
+        XCTAssertEqual(promptJumpStep(key: "k", modifiers: .capsLock, composing: false), 0)
+        XCTAssertEqual(promptJumpStep(key: "j", modifiers: [], composing: false), 0)
+        XCTAssertEqual(promptJumpStep(key: "G", modifiers: .shift, composing: false), 0)
+        XCTAssertEqual(promptJumpStep(key: "K", modifiers: .shift, composing: true), 0)
+    }
 
     func testPromptNavigationSkipsResultsAndFindsOffscreenTurns() {
         let turns = ["first", "subagent-result-1", "last"].map { id in

@@ -17,6 +17,24 @@ final class SubagentTests: XCTestCase {
         )
     }
 
+    func testSidebarShowsAllRemainingFamiliesAndKeepsThemOnReopen() {
+        let families = sidebarThreadFamilies((1...12).map { thread("s\($0)") })
+        let preview = sidebarPreviewFamilies(families, selectedId: nil)
+        XCTAssertEqual(families.count - preview.count, 10)
+        var expansion = SidebarProjectExpansion(expandedIds: ["/repo"])
+        func rows() -> [String] {
+            expansion.rows(for: "/repo", families: families, preview: preview, isSearching: false).map(\.id)
+        }
+        XCTAssertEqual(rows(), preview.map(\.id))
+        expansion.toggleFullList("/repo")
+        XCTAssertEqual(rows(), families.map(\.id))
+        expansion.toggle(groupId: "/repo", selectedGroupId: nil)
+        expansion.toggle(groupId: "/repo", selectedGroupId: nil)
+        XCTAssertEqual(rows(), families.map(\.id))
+        expansion.toggleFullList("/repo")
+        XCTAssertEqual(rows(), preview.map(\.id))
+    }
+
     func testOptionalAPILinksDecodeAndRoundTripWithoutChangingLegacyThreads() throws {
         let legacy = Data(#"{"id":"parent","title":"parent","provider":"codex","updatedAt":"2026-12-04T00:00:00Z","status":"idle"}"#.utf8)
         let decoded = try JSONDecoder().decode(ThreadItem.self, from: legacy)

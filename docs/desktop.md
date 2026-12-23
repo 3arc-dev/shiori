@@ -4,6 +4,8 @@ Follow the [quickstart](../README.md#quickstart) to build and open Shiori. The a
 
 Use the **Back** and **Forward** arrows in the toolbar to move through sessions in the order you opened them. After following a session link, click **Back** to return to the conversation you came from.
 
+**Show N More** reveals all remaining sessions in the project at once. Collapsing and reopening the project keeps the full list until you choose **Show Fewer** during that app run. While the session list has keyboard focus, clicking a project heading, **Show N More**, or **Show Fewer** moves the outline to that control.
+
 When you switch sessions, the sidebar opens the destination project or archive and scrolls the selected row into view. If the sidebar search hides that session, Shiori clears the search.
 
 Click the chevron beside a parent session to expand or collapse its children. Sessions at the same level line up whether the parent is open or closed. Indentation shows how deeply each child is nested.
@@ -44,7 +46,7 @@ The session prefix is **Ctrl+B** by default. Release it before pressing the next
 
 | Keys | Action |
 | --- | --- |
-| Ctrl+B, s | Focus the session list. Move the outline with ↑ / ↓ or k / j, then press Enter to open the session. The filled row shows the open session. Press i to focus an editable prompt. |
+| Ctrl+B, s | Focus the session list. Move the outline with ↑ / ↓ or k / j, then press Enter to expand or collapse a project, open a session, or activate **Show N More** / **Show Fewer**. The filled row shows the open session. Press i to focus an editable prompt. |
 | Ctrl+B, m | Focus messages |
 | Ctrl+B, Space | Search sessions |
 | Ctrl+B, n | Create a session |
@@ -55,6 +57,7 @@ The session prefix is **Ctrl+B** by default. Release it before pressing the next
 | Esc | Focus the conversation from the prompt. Esc dismisses suggestions first. Press Esc twice quickly to open the rewind picker when available. |
 | Tab / Shift+Tab | Move forward / backward through the prompt, provider, model, reasoning effort and conversation. Unavailable controls are skipped. Tab accepts a highlighted completion first. |
 | j / k | Scroll down / up one line while the conversation has focus |
+| Shift+K / Shift+J | Jump to your previous / next prompt while the conversation has focus, just like the ↑ / ↓ buttons in the lower-right corner. |
 | Ctrl+D / Ctrl+U | Scroll down / up half a screen while the conversation has focus |
 | g then g / Shift+G | Jump to the start / end of the focused conversation |
 | i | Return from the conversation to the prompt |
@@ -74,7 +77,7 @@ Create a project to keep its working directory and additional directories togeth
 
 **New Draft** (Command+N, Ctrl+B then n, or the project’s + button) opens a blank editor. An empty draft in the same directory can be reused. **Keep Draft** reserves a draft in the sidebar even if you clear its contents later.
 
-Search for sessions by title, project, provider, or path. Combine words to narrow the results, or type `#:` followed by the start of a session ID.
+Search for sessions by title, project, provider, or path. Combine words to narrow the results, or type `#:` followed by the start of a session ID. On macOS, press Ctrl+B then Space, paste a full session UUID without `#:`, and press Return to jump to that session. If no session ID matches, Shiori still searches titles for the UUID.
 
 Click the session number beside the title to copy a reference such as `#:7a`. On Mac and iPhone, a reference in a prompt or reply opens the session when it matches exactly one displayed ID. In `Fix #123 in #:123`, only `#:123` opens a session. Older references containing letters, such as `#7a`, still work.
 
