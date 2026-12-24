@@ -284,6 +284,7 @@ func (p peerPage) receive(b *gtk.Box, phone bool) {
 			} else {
 				code.Append(paragraph(tr("Paste this URI into Add computer on the other computer, then approve the request here.")))
 				code.Append(paragraph(result.URI))
+				code.Append(button(tr("Copy URI"), func() { copyText(result.URI) }))
 			}
 			code.Append(button(tr("Hide code"), hideCode))
 		})

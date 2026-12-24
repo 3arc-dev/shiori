@@ -516,7 +516,10 @@ private struct ReceiveSettings: View {
                     Text(verbatim: uri).textSelection(.enabled).privacySensitive()
                         .font(.system(.callout, design: .monospaced))
                 }
-                Button(UIString.peerHide.text(language)) { hideCode() }
+                HStack {
+                    Button(UIString.peerCopyURI.text(language)) { copyToPasteboard(uri) }
+                    Button(UIString.peerHide.text(language)) { hideCode() }
+                }
                 Text(UIString.peerCodeInfo.text(language))
                 Text(UIString.pairInstructions.text(language))
                 if let qrCode {
