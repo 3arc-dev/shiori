@@ -247,9 +247,10 @@ func (w *window) keyboardSettings(_ *gtk.Window, panel *gtk.Box) {
 	area.SetPolicy(gtk.PolicyAutomatic, gtk.PolicyAutomatic)
 	panel.Append(area)
 	result := paragraph("")
-	editor.Buffer().ConnectChanged(func() { result.SetText(tr("Unsaved changes")) })
+	save, edited := saveControl(tr("Save"), result)
+	editor.Buffer().ConnectChanged(func() { edited(body(editor) != w.prefs.keySource()) })
 	reset := button(tr("Restore defaults"), func() { editor.Buffer().SetText(defaultBindings) })
-	save := button(tr("Save"), func() {
+	save.ConnectClicked(func() {
 		source := body(editor)
 		keys, err := parseKeymap(source)
 		if err != nil {
@@ -258,13 +259,13 @@ func (w *window) keyboardSettings(_ *gtk.Window, panel *gtk.Box) {
 		}
 		next := w.prefs
 		next.Keyboard = &source
-		if w.saveSettings(next, result) {
+		if w.saveSettings(next, result, save) {
 			bindings = keys
 			w.prefixUntil, w.escapeUntil, w.topUntil = time.Time{}, time.Time{}, time.Time{}
 			w.updateShortcutLabels()
 			w.renderHeader()
 		}
-	}, "suggested-action")
+	})
 	panel.Append(row(8, reset, result, save))
 }
 

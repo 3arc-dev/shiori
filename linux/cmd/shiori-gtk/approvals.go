@@ -36,6 +36,7 @@ type approvalEditor struct {
 	configured                bool
 	revision, initialProvider string
 	status                    *gtk.Label
+	setEdited                 func(bool)
 }
 
 func (w *window) approvalSettings(win *gtk.Window, b *gtk.Box) {
@@ -94,9 +95,15 @@ func ruleLines(text string) []string {
 	return lines
 }
 
+func (a *approvalEditor) changed() {
+	a.setEdited(!slices.Equal(a.previous, a.patterns) || len(judgeChanges(a.saved, a.judge, a.initialProvider)) > 0)
+}
+
 func (a *approvalEditor) draw() {
 	b := a.panel
 	clear(b)
+	save, edited := saveControl(tr("Save rules and reviewer"), a.status)
+	a.setEdited = edited
 	ids := []string{""}
 	names := map[string]string{"": tr("All projects")}
 	for _, p := range a.w.projects {
@@ -129,6 +136,7 @@ func (a *approvalEditor) draw() {
 			v.Patterns = lines
 			a.judge.Projects[scope] = v
 		}
+		a.changed()
 	})
 	b.Append(button(tr("Review the latest 100 approvals across sessions…"), func() { a.history(session{}, rules) }))
 	if s := a.w.detail; s != nil && !s.ReadOnly {
@@ -149,13 +157,15 @@ func (a *approvalEditor) draw() {
 		}
 	})
 	b.Append(row(6, command, test))
-	b.Append(button(tr("Save rules and reviewer"), func() { a.apply("") }, "suggested-action"))
+	save.ConnectClicked(func() { a.apply("") })
+	b.Append(save)
+	a.changed()
 }
 
 func (a *approvalEditor) globalJudge() {
 	j, b := &a.judge, a.panel
 	on := check(tr("Enable model review for unmatched operations"), j.Enabled)
-	on.ConnectToggled(func() { j.Enabled = on.Active() })
+	on.ConnectToggled(func() { j.Enabled = on.Active(); a.changed() })
 	b.Append(on)
 	presets := map[string]string{"session": tr("Session provider"), "opencodeGo": "OpenCode Go", "openRouter": "OpenRouter", "custom": tr("Custom HTTPS")}
 	picker := dropdown([]string{"session", "opencodeGo", "openRouter", "custom"}, j.Preset, func(id string) string { return presets[id] }, func(p string) {
@@ -209,7 +219,7 @@ func (a *approvalEditor) globalJudge() {
 	} else {
 		url := field(j.BaseURL, "https://example.org/v1")
 		url.SetEditable(j.Preset == "custom")
-		url.ConnectChanged(func() { j.BaseURL = strings.TrimSpace(url.Text()) })
+		url.ConnectChanged(func() { j.BaseURL = strings.TrimSpace(url.Text()); a.changed() })
 		b.Append(namedField(tr("API base URL"), url))
 		if j.Preset == a.saved.Preset && j.BaseURL == a.saved.BaseURL {
 			a.keyControls()
@@ -218,7 +228,7 @@ func (a *approvalEditor) globalJudge() {
 		}
 	}
 	model := field(j.Model, tr("Model ID"))
-	model.ConnectChanged(func() { j.Model = strings.TrimSpace(model.Text()) })
+	model.ConnectChanged(func() { j.Model = strings.TrimSpace(model.Text()); a.changed() })
 	b.Append(namedField(tr("Model ID"), model))
 	if j.Preset == "session" {
 		efforts := []string{"", "off", "minimal", "low", "medium", "high", "xhigh", "max", "ultra", "persistent"}
@@ -235,12 +245,12 @@ func (a *approvalEditor) globalJudge() {
 				return tr("Default")
 			}
 			return k
-		}, func(v string) { j.Effort = v })))
+		}, func(v string) { j.Effort = v; a.changed() })))
 	}
 	timeout := field(strconv.Itoa(j.TimeoutSeconds), tr("1 to 30"))
 	conf := field(strconv.FormatFloat(j.MinConfidence, 'f', -1, 64), tr("0.90 to 1"))
-	timeout.ConnectChanged(func() { j.TimeoutSeconds, _ = strconv.Atoi(timeout.Text()) })
-	conf.ConnectChanged(func() { j.MinConfidence, _ = strconv.ParseFloat(conf.Text(), 64) })
+	timeout.ConnectChanged(func() { j.TimeoutSeconds, _ = strconv.Atoi(timeout.Text()); a.changed() })
+	conf.ConnectChanged(func() { j.MinConfidence, _ = strconv.ParseFloat(conf.Text(), 64); a.changed() })
 	b.Append(namedField(tr("Timeout (s)"), timeout))
 	b.Append(namedField(tr("Min confidence"), conf))
 	b.Append(paragraph(tr("Timeout must be 1–30 whole seconds. Minimum confidence must be 0.90–1.00. Risk is advisory."), "dim-label"))
@@ -266,12 +276,12 @@ func (a *approvalEditor) notes(prompt string, exclusions []string, setPrompt fun
 	b.Append(label(tr("Policy notes"), "heading"))
 	v, area := textArea(prompt, 74)
 	area.SetHasFrame(true)
-	v.Buffer().ConnectChanged(func() { setPrompt(body(v)) })
+	v.Buffer().ConnectChanged(func() { setPrompt(body(v)); a.changed() })
 	b.Append(area)
 	b.Append(label(tr("Exclusions  ·  one regular expression per line"), "heading"))
 	ex, area := textArea(strings.Join(exclusions, "\n"), 74)
 	area.SetHasFrame(true)
-	ex.Buffer().ConnectChanged(func() { setExclusions(ruleLines(body(ex))) })
+	ex.Buffer().ConnectChanged(func() { setExclusions(ruleLines(body(ex))); a.changed() })
 	b.Append(area)
 }
 
@@ -293,6 +303,7 @@ func (a *approvalEditor) projectJudge() {
 			o.Enabled = &enabled
 		}
 		a.judge.Projects[id] = o
+		a.changed()
 	})))
 	b.Append(paragraph(tr("Project notes follow global notes. Editing exclusions here replaces the global exclusions for this project."), "dim-label"))
 	exclusions := a.judge.Exclusions
@@ -397,9 +408,11 @@ func (a *approvalEditor) apply(command string) {
 	}
 	run := func() {
 		a.confirmed = j
+		a.confirmed.Projects = maps.Clone(j.Projects)
 		a.panel.SetSensitive(false)
-		a.status.SetText(tr("Working…"))
+		a.status.SetText(tr("Saving…"))
 		if command != "" {
+			a.status.SetText(tr("Working…"))
 			args := params{"command": command, "projectID": a.project, "settings": params{"patterns": a.patterns}, "judge": j}
 			var outcome struct {
 				Allow           bool
@@ -448,19 +461,25 @@ func (a *approvalEditor) keyControls() {
 			method = "judgeKey.set"
 			args = params{"key": key.Text(), "baseURL": a.saved.BaseURL, "preset": a.saved.Preset}
 		}
-		key.SetText("")
+		a.panel.SetSensitive(false)
+		a.status.SetText(tr("Saving…"))
 		var result judgeResult
 		a.w.rpc(method, args, &result, func(err error) {
+			a.panel.SetSensitive(true)
 			if err != nil {
 				a.status.SetText(errorText(err))
 				return
 			}
+			key.SetText("")
 			a.configured = result.KeyConfigured
 			a.draw()
 			a.status.SetText(tr("Credential updated."))
 		})
 	}
-	a.panel.Append(row(6, key, button(tr("Set key"), func() { change(false) }), button(tr("Clear"), func() { change(true) })))
+	set := button(tr("Set key"), func() { change(false) })
+	set.SetSensitive(false)
+	key.ConnectChanged(func() { set.SetSensitive(key.Text() != "") })
+	a.panel.Append(row(6, key, set, button(tr("Clear"), func() { change(true) })))
 }
 
 func (a *approvalEditor) history(s session, rules *gtk.TextView) {
@@ -870,6 +889,12 @@ func (a *approvalEditor) saveError(err error) {
 func (a *approvalEditor) save(patch params, revision string, baseline approvalRules, patterns []string, retry bool) {
 	method, args := approvalWrite(patch, revision, baseline, patterns)
 	if method == "" {
+		if !retry {
+			// Another client already applied the edit. Use its unified rules
+			// as the new baseline so a subsequent save cannot undo its changes.
+			a.previous, a.patterns, a.exact = baseline.Patterns, baseline.Patterns, baseline.ExactCommands
+			a.draw()
+		}
 		a.panel.SetSensitive(true)
 		a.status.SetText(tr("Saved."))
 		return

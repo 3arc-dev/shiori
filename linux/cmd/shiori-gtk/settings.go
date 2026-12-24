@@ -194,12 +194,29 @@ func (w *window) openSettings(sectionName string) {
 	win.Present()
 }
 
-func (w *window) saveSettings(next preferences, result *gtk.Label) bool {
+// Each section owns its save state, including edits reverted before saving.
+func saveControl(title string, status *gtk.Label) (*gtk.Button, func(bool)) {
+	save := gtk.NewButtonWithLabel(title)
+	save.AddCSSClass("suggested-action")
+	save.SetVAlign(gtk.AlignCenter)
+	save.SetSensitive(false)
+	return save, func(changed bool) {
+		save.SetSensitive(changed)
+		if changed {
+			status.SetText(tr("Unsaved changes"))
+		} else {
+			status.SetText("")
+		}
+	}
+}
+
+func (w *window) saveSettings(next preferences, result *gtk.Label, save *gtk.Button) bool {
 	if err := next.write(); err != nil {
 		result.SetText(tr("Could not save desktop settings. ") + errorText(err))
 		return false
 	}
 	w.prefs = next
+	save.SetSensitive(false)
 	result.SetText(tr("Saved."))
 	return true
 }
@@ -209,10 +226,11 @@ func (w *window) displaySettings(win *gtk.Window, panel *gtk.Box) {
 	b := column(14)
 	panel.Append(scroller(b))
 	result := paragraph("")
-	save := button(tr("Save"), func() {
+	save, edited := saveControl(tr("Save"), result)
+	save.ConnectClicked(func() {
 		next := w.prefs
 		next.displayPreferences = draft
-		if !w.saveSettings(next, result) {
+		if !w.saveSettings(next, result, save) {
 			return
 		}
 		w.applyStyle()
@@ -220,9 +238,9 @@ func (w *window) displaySettings(win *gtk.Window, panel *gtk.Box) {
 		if useJapanese(draft.Language, glib.GetLanguageNames()) != japanese {
 			result.SetText(tr("Saved. Restart Shiori to apply the new language."))
 		}
-	}, "suggested-action")
+	})
 	panel.Append(row(8, result, save))
-	changed := func() { result.SetText(tr("Unsaved changes")) }
+	changed := func() { edited(draft != w.prefs.displayPreferences) }
 
 	b.Append(namedField(tr("Language"), dropdown([]string{"system", "ja", "en"}, draft.Language, func(v string) string {
 		switch v {
@@ -333,10 +351,11 @@ func (w *window) archiveSettings(_ *gtk.Window, b *gtk.Box) {
 	b.Append(namedField(tr("Inactive hours"), hours))
 	b.Append(paragraph(tr("Applies at the next startup or hourly check. Lower limits can archive existing sessions sooner. By default, eligible archives are permanently deleted after 30 days."), "dim-label"))
 	status := paragraph("")
-	changed := func() { status.SetText(tr("Unsaved changes")) }
+	save, edited := saveControl(tr("Save"), status)
+	changed := func() { edited(keep.ValueAsInt() != count || hours.ValueAsInt() != age) }
 	keep.ConnectValueChanged(changed)
 	hours.ConnectValueChanged(changed)
-	b.Append(row(8, status, button(tr("Save"), func() {
+	save.ConnectClicked(func() {
 		k, h := keep.ValueAsInt(), hours.ValueAsInt()
 		b.SetSensitive(false)
 		status.SetText(tr("Saving…"))
@@ -347,11 +366,14 @@ func (w *window) archiveSettings(_ *gtk.Window, b *gtk.Box) {
 				if err != nil {
 					status.SetText(errorText(err))
 				} else {
+					count, age = k, h
+					save.SetSensitive(false)
 					status.SetText(tr("Saved."))
 				}
 			})
 		}()
-	}, "suggested-action")))
+	})
+	b.Append(row(8, status, save))
 }
 
 // Keep unknown providers and entries edited by another client since the form opened.
@@ -396,10 +418,13 @@ func (w *window) providerSettings(win *gtk.Window, b *gtk.Box) {
 	checks := map[string]*gtk.CheckButton{}
 	info, details := map[string]*gtk.Label{}, map[string]*gtk.Label{}
 	result := paragraph("")
+	save, edited := saveControl(tr("Save"), result)
 	for _, p := range providers {
 		c := check(providerName(p), !w.prefs.HiddenProviders[p])
 		c.SetSensitive(!domain.ProviderDisabled(p))
-		c.ConnectToggled(func() { result.SetText(tr("Unsaved changes")) })
+		c.ConnectToggled(func() {
+			edited(slices.ContainsFunc(providers, func(id string) bool { return checks[id].Active() == w.prefs.HiddenProviders[id] }))
+		})
 		checks[p] = c
 		info[p] = line(tr("Checking…"), "dim-label")
 		details[p] = paragraph("", "monospace")
@@ -407,7 +432,7 @@ func (w *window) providerSettings(win *gtk.Window, b *gtk.Box) {
 		exp.SetChild(details[p])
 		b.Append(column(3, row(10, c, info[p]), exp))
 	}
-	save := func() {
+	save.ConnectClicked(func() {
 		hidden := map[string]bool{}
 		available := false
 		for id, c := range checks {
@@ -423,18 +448,16 @@ func (w *window) providerSettings(win *gtk.Window, b *gtk.Box) {
 		}
 		next := w.prefs
 		next.HiddenProviders = hidden
-		w.saveSettings(next, result)
-	}
+		w.saveSettings(next, result, save)
+	})
 	status := paragraph("")
 	form := column(8)
-	var refresh, savePaths *gtk.Button
+	var refresh *gtk.Button
 	checkPaths := func() {
 		refresh.SetSensitive(false)
-		savePaths.SetSensitive(false)
 		var report provider.DiagnosticReport
 		w.rpc("providers.diagnostics", nil, &report, func(err error) {
 			refresh.SetSensitive(true)
-			savePaths.SetSensitive(true)
 			if err != nil {
 				status.SetText(errorText(err))
 				return
@@ -461,7 +484,7 @@ func (w *window) providerSettings(win *gtk.Window, b *gtk.Box) {
 		})
 	}
 	refresh = button(tr("Check again"), checkPaths)
-	b.Append(row(6, refresh, button(tr("Refresh models"), func() { w.loadModels(true) }), space(), button(tr("Save"), save, "suggested-action")))
+	b.Append(row(6, refresh, button(tr("Refresh models"), func() { w.loadModels(true) }), space(), save))
 	b.Append(result)
 	if w.issues != "" {
 		b.Append(paragraph(w.issues, "dim-label"))
@@ -483,15 +506,18 @@ func (w *window) providerSettings(win *gtk.Window, b *gtk.Box) {
 	}
 	entries := map[string]*gtk.Entry{}
 	message := paragraph("")
+	savePaths, pathsEdited := saveControl(tr("Save"), message)
 	for _, p := range providers {
 		e := field(saved[p], tr("Automatic"))
-		e.ConnectChanged(func() { message.SetText(tr("Unsaved changes")) })
+		e.ConnectChanged(func() {
+			pathsEdited(slices.ContainsFunc(providers, func(id string) bool { return entries[id].Text() != saved[id] }))
+		})
 		entries[p] = e
 		form.Append(namedField(providerName(p), row(5, e, icon("folder-open", tr("Choose executable"), func() {
 			chooseFile(win, false, e.SetText)
 		}))))
 	}
-	savePaths = button(tr("Save"), func() {
+	savePaths.ConnectClicked(func() {
 		edits := map[string]string{}
 		for p, e := range entries {
 			if e.Text() != saved[p] {
@@ -503,10 +529,11 @@ func (w *window) providerSettings(win *gtk.Window, b *gtk.Box) {
 			return
 		}
 		maps.Copy(saved, edits)
+		savePaths.SetSensitive(false)
 		message.SetText(tr("Saved."))
 		checkPaths()
 		w.loadModels(true)
-	}, "suggested-action")
+	})
 	form.Append(row(8, message, savePaths))
 	checkPaths()
 }
@@ -523,20 +550,32 @@ func (w *window) permissionSettings(win *gtk.Window, b *gtk.Box) {
 		if modes == nil {
 			modes = map[string]string{}
 		}
+		status := paragraph("")
+		save, edited := saveControl(tr("Save defaults"), status)
 		for _, p := range providers {
 			value := modes[p]
 			if value == "" {
 				value = domain.DefaultPermissionMode(p)
 			}
-			b.Append(namedField(providerName(p), dropdown(permissionModes(p, true), value, modeName, func(m string) { modes[p] = m })))
+			b.Append(namedField(providerName(p), dropdown(permissionModes(p, true), value, modeName, func(m string) {
+				if current.Modes[p] == "" && m == domain.DefaultPermissionMode(p) {
+					delete(modes, p)
+				} else {
+					modes[p] = m
+				}
+				edited(!maps.Equal(modes, current.Modes))
+			})))
 		}
-		status := paragraph("")
-		b.Append(row(6, status, button(tr("Save defaults"), func() {
+		save.ConnectClicked(func() {
 			apply := func() {
+				b.SetSensitive(false)
+				status.SetText(tr("Saving…"))
 				w.rpc("defaultPermissionModes.set", params{"modes": maps.Clone(modes)}, nil, func(err error) {
+					b.SetSensitive(true)
 					if err != nil {
 						status.SetText(errorText(err))
 					} else {
+						save.SetSensitive(false)
 						status.SetText(tr("Defaults saved."))
 						current.Modes = maps.Clone(modes)
 					}
@@ -549,7 +588,8 @@ func (w *window) permissionSettings(win *gtk.Window, b *gtk.Box) {
 				}
 			}
 			apply()
-		}, "suggested-action")))
+		})
+		b.Append(row(6, status, save))
 	})
 }
 
@@ -558,23 +598,25 @@ func (w *window) quotaSettings(_ *gtk.Window, b *gtk.Box) {
 	choices := row(8)
 	hidden := maps.Clone(w.prefs.HiddenQuotas)
 	status := paragraph("")
+	save, edited := saveControl(tr("Save"), status)
 	for _, tool := range quotaTools {
 		name := quotaNames[tool]
 		c := check(name, !w.prefs.HiddenQuotas[tool])
 		c.ConnectToggled(func() {
 			hidden[tool] = !c.Active()
-			status.SetText(tr("Unsaved changes"))
+			edited(slices.ContainsFunc(quotaTools, func(id string) bool { return hidden[id] != w.prefs.HiddenQuotas[id] }))
 		})
 		choices.Append(c)
 	}
 	b.Append(choices)
-	b.Append(row(8, status, button(tr("Save"), func() {
+	save.ConnectClicked(func() {
 		next := w.prefs
 		next.HiddenQuotas = maps.Clone(hidden)
-		if w.saveSettings(next, status) {
+		if w.saveSettings(next, status, save) {
 			w.renderQuota()
 		}
-	}, "suggested-action")))
+	})
+	b.Append(row(8, status, save))
 	w.quotaPanel = column(10)
 	b.Append(w.quotaPanel)
 	w.renderQuota()
@@ -583,23 +625,29 @@ func (w *window) quotaSettings(_ *gtk.Window, b *gtk.Box) {
 	b.Append(label(tr("OpenCode Go quota key"), "heading"))
 	key := gtk.NewPasswordEntry()
 	key.SetHExpand(true)
+	controls := row(6, key)
 	result := paragraph(tr("Use the OpenCode CLI login or store an API key in local config."), "dim-label")
 	update := func(value string) {
+		controls.SetSensitive(false)
+		result.SetText(tr("Saving…"))
 		w.rpc("opencodeGo.key.set", params{"apiKey": value}, nil, func(err error) {
+			controls.SetSensitive(true)
 			if err != nil {
 				result.SetText(errorText(err))
 				return
 			}
 			key.SetText("")
 			result.SetText(tr("Quota key updated."))
+			w.loadQuota("opencode")
 		})
 	}
 	b.Append(result)
-	b.Append(row(6, key, button(tr("Save key"), func() {
-		if key.Text() != "" {
-			update(key.Text())
-		}
-	}), button(tr("Clear"), func() { update("") })))
+	set := button(tr("Save key"), func() { update(key.Text()) })
+	set.SetSensitive(false)
+	key.ConnectChanged(func() { set.SetSensitive(key.Text() != "") })
+	controls.Append(set)
+	controls.Append(button(tr("Clear"), func() { update("") }))
+	b.Append(controls)
 }
 
 func (w *window) renderQuota() {
@@ -716,6 +764,11 @@ func (w *window) themeSettings(win *gtk.Window, panel *gtk.Box) {
 	}
 	status := paragraph("")
 	sample := line("")
+	save, edited := saveControl(tr("Save"), status)
+	changed := func() {
+		p := w.prefs.themePreferences
+		edited(draft.Fixed != p.Fixed || draft.Light != p.Light || draft.Dark != p.Dark || !slices.Equal(draft.Favorites, p.Favorites) || !slices.Equal(draft.Custom, p.Custom))
+	}
 	warning := paragraph(tr("Low contrast. Body text adjusted for readability."), "dim-label")
 	warning.SetVisible(false)
 	query := field("", tr("Search themes"))
@@ -738,7 +791,7 @@ func (w *window) themeSettings(win *gtk.Window, panel *gtk.Box) {
 		warning.SetVisible(contrast(colors[5], colors[0]) < 4.5)
 		sample.SetText(t.Name)
 		w.applyTheme(t)
-		status.SetText(tr("Unsaved changes"))
+		changed()
 	}
 	selecting := false
 	selectCurrent := func() {
@@ -813,7 +866,7 @@ func (w *window) themeSettings(win *gtk.Window, panel *gtk.Box) {
 				if star.Active() {
 					draft.Favorites = append(draft.Favorites, t.ID)
 				}
-				status.SetText(tr("Unsaved changes"))
+				changed()
 				list.InvalidateFilter()
 			})
 			item := row(8, line(t.Name), colors, star)
@@ -886,21 +939,21 @@ func (w *window) themeSettings(win *gtk.Window, panel *gtk.Box) {
 		}
 		selectCurrent()
 		w.applyStyleFor(draft)
-		status.SetText(tr("Unsaved changes"))
+		changed()
 	})
-	save := button(tr("Save"), func() {
+	save.ConnectClicked(func() {
 		next := w.prefs
 		draft.Recent = draft.recentThemes()
 		next.themePreferences = draft
 		next.Favorites = slices.Clone(draft.Favorites)
 		next.Custom = slices.Clone(draft.Custom)
-		if w.saveSettings(next, status) {
+		if w.saveSettings(next, status, save) {
 			w.applyStyle()
 			if group == "recent" {
 				draw()
 			}
 		}
-	}, "suggested-action")
+	})
 	panel.Append(row(8, load, reset, space(), save))
 	panel.Append(status)
 }

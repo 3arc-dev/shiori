@@ -101,6 +101,7 @@ type window struct {
 	alertText, connection              *gtk.Label
 	retry                              *gtk.Button
 	sidebarOrder                       []string
+	showRefs, showTimes                bool
 	shortcutTips                       map[*gtk.Button][2]string
 	renaming, focusWhenReady           bool
 	searchReturn                       string
@@ -164,6 +165,15 @@ func newWindow(app *gtk.Application) *window {
 	pane.SetShrinkStartChild(false)
 	pane.SetShrinkEndChild(false)
 	pane.SetResizeStartChild(false)
+	pane.NotifyProperty("position", func() {
+		refs, times := pane.Position() >= 245, pane.Position() >= 355
+		if refs != w.showRefs || times != w.showTimes {
+			w.showRefs, w.showTimes = refs, times
+			if w.ready {
+				w.renderSidebar()
+			}
+		}
+	})
 	pane.SetPosition(280)
 	w.win.SetChild(pane)
 	w.shortcuts()
@@ -435,6 +445,7 @@ func matchesSession(s session, id string, expected *domain.ThreadRef) bool {
 }
 
 func (w *window) loaded(list []session, projects []domain.Project, detail *session) {
+	reveal := detail != nil && w.seen[detail.ID].ID == ""
 	changed := !reflect.DeepEqual(w.sessions, list) || !reflect.DeepEqual(w.projects, projects)
 	w.sessions = list
 	w.projects = projects
@@ -486,7 +497,9 @@ func (w *window) loaded(list []session, projects []domain.Project, detail *sessi
 	} else if w.sel == "" && w.edits[""] == nil {
 		w.edits[""] = w.blank("")
 	}
-	if changed || first {
+	if reveal {
+		w.showSelection()
+	} else if changed || first {
 		w.renderSidebar()
 	}
 	if changed || first || !same || w.active != w.edits[w.sel] {

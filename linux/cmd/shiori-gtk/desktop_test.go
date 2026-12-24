@@ -469,7 +469,7 @@ func TestSidebarFamilyPreviewAndStatus(t *testing.T) {
 	for _, r := range preview {
 		ids = append(ids, r.ID)
 	}
-	if strings.Join(ids, "") != "abdefgh" || hiddenCounts(preview, map[string]bool{"h": true}) != "7  !1  ●1" {
+	if strings.Join(ids, "") != "abdefgh" || hiddenCounts(preview, map[string]bool{"h": true}) != "7  !1  ⊘1  ●1" {
 		t.Fatal(ids)
 	}
 	for _, tc := range []struct {

@@ -432,11 +432,15 @@ func (w *window) activity(b *gtk.Box, t domain.Turn) {
 	card.AddCSSClass("activity")
 	r := row(8)
 	card.Append(r)
-	if t.Status == "running" && !a.review {
+	if t.Status == "running" && !a.review && gtk.SettingsGetDefault().ObjectProperty("gtk-enable-animations") == true {
 		spinner := gtk.NewSpinner()
 		spinner.SetVAlign(gtk.AlignStart)
 		spinner.Start()
 		r.Append(spinner)
+	} else if t.Status == "running" {
+		mark := label("↻", "accent")
+		mark.SetVAlign(gtk.AlignStart)
+		r.Append(mark)
 	}
 	if !a.hasDetails {
 		r.Append(line(a.title, "muted"))

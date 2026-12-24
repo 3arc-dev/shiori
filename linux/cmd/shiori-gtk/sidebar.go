@@ -225,11 +225,13 @@ func sidebarPreview(tree []sidebarItem, selected string, unread map[string]bool)
 }
 
 func hiddenCounts(items []sidebarItem, unread map[string]bool) string {
-	var waiting, active, unseen int
+	var waiting, ended, active, unseen int
 	for _, s := range items {
 		switch s.Status {
 		case "waiting_permission":
 			waiting++
+		case "needs_permission":
+			ended++
 		case "running":
 			active++
 		}
@@ -240,6 +242,9 @@ func hiddenCounts(items []sidebarItem, unread map[string]bool) string {
 	text := fmt.Sprint(len(items))
 	if waiting > 0 {
 		text += fmt.Sprintf("  !%d", waiting)
+	}
+	if ended > 0 {
+		text += fmt.Sprintf("  ⊘%d", ended)
 	}
 	if active > 0 {
 		text += fmt.Sprintf("  ↻%d", active)
@@ -496,7 +501,11 @@ func (w *window) renderSidebar() {
 				mark.SetSizeRequest(16, -1)
 				head.Append(mark)
 			}
-			head.Append(line(s.name(), "session-title"))
+			title := line(s.name(), "session-title")
+			if w.unread[s.ID] || w.sel == s.ID {
+				title.AddCSSClass("strong")
+			}
+			head.Append(title)
 			if s.ReadOnly {
 				head.Append(gtk.NewImageFromIconName("changes-prevent-symbolic"))
 			}
@@ -508,8 +517,13 @@ func (w *window) renderSidebar() {
 			}
 			if collapsed && len(children) > 0 {
 				head.Append(label(hiddenCounts(children, w.unread), "small", "muted"))
-			} else {
-				head.Append(label(prettyTime(s.UpdatedAt), "small", "muted"))
+			} else if w.showRefs {
+				if s.ShortID != "" && len(s.ShortID) <= 8 {
+					head.Append(label(s.ref(), "monospace", "small", "muted"))
+				}
+				if !s.Running() && (w.showTimes || s.ShortID == "") {
+					head.Append(label(prettyTime(s.UpdatedAt), "small", "muted"))
+				}
 			}
 			b.SetChild(head)
 			info := providerName(s.Provider) + "  ·  " + state
@@ -521,7 +535,7 @@ func (w *window) renderSidebar() {
 			if s.ReadOnly {
 				info += tr("  ·  Read only")
 			}
-			b.SetTooltipText(s.ref() + "  " + s.name() + "\n" + info + "\n" + s.Cwd)
+			b.SetTooltipText(s.ref() + "  " + s.name() + "\n" + info + "  ·  " + localTimestamp(s.UpdatedAt) + "\n" + s.Cwd)
 			w.sessionMenu(b, s)
 			w.results = append(w.results, b)
 			w.resultIDs = append(w.resultIDs, s.ID)
