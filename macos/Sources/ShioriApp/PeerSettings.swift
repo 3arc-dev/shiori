@@ -153,6 +153,15 @@ private final class PeerWork {
         confirmation = PeerConfirmation(title: title, detail: detail, destructive: destructive, action: action)
     }
 
+    func openPairingForm(from selection: TargetSelection, language: UILanguage, action: @escaping @MainActor () -> Void) {
+        if selection.prompt.isEmpty && selection.instruction.isEmpty {
+            action()
+        } else {
+            confirm(UIString.peerAddFromURI.text(language), UIString.peerDiscardDraft.text(language),
+                    destructive: true, action: action)
+        }
+    }
+
     // Until the daemon returns a receipt, navigating away must not drop a
     // pairing decision, a new session ID or the result of a permission answer.
     var awaitingReceipt = false
@@ -413,7 +422,7 @@ private struct PeerPreferences: View {
 private struct ReceiveSettings: View {
     let language: UILanguage
     let connections: PeerConnections
-    let addFromURI: () -> Void
+    let addFromURI: @MainActor () -> Void
     @Environment(\.scenePhase) private var phase
     @State private var work = PeerWork()
     @State private var devices: [RemoteDevice] = []
@@ -429,8 +438,10 @@ private struct ReceiveSettings: View {
     var body: some View {
         Form {
             PeerControls(work: work, language: language, reload: reload)
-            Button(UIString.peerAddFromURI.text(language), action: addFromURI)
-                .disabled(work.busy || connections.work.busy)
+            Button(UIString.peerAddFromURI.text(language)) {
+                work.openPairingForm(from: connections.current, language: language, action: addFromURI)
+            }
+            .disabled(work.busy || connections.work.busy)
             Section {
                 if let pollError {
                     Text(verbatim: pollError).foregroundStyle(.red)
@@ -705,6 +716,7 @@ struct TargetSelection {
     var sessionID = ""
     var session: PeerSession?
     var problem: String?
+    private var failedRuns: [PeerTarget: (id: String, warning: String)] = [:]
     private var unknownTargets: Set<PeerTarget> = []
     var unknown: Bool {
         get { target.map(unknownTargets.contains) ?? false }
@@ -727,12 +739,22 @@ struct TargetSelection {
     }
 
     mutating func select(_ next: PeerTarget?) {
+        if let target {
+            failedRuns[target] = problem.map { (sessionID, $0) }
+        }
+        let runs = failedRuns
         let pending = unresolved
         let unknown = unknownTargets
         self = TargetSelection()
         target = next
         unresolved = pending
         unknownTargets = unknown
+        failedRuns = runs
+        if let next, let run = runs[next] {
+            sessionID = run.id
+            problem = run.warning
+            page = .sessions
+        }
     }
 
     mutating func recordHandoff(_ receipt: PeerHandoff) {
@@ -807,8 +829,10 @@ private struct TargetSettings: View {
                     Text(UIString.peerCancelInfo.text(language)).foregroundStyle(.secondary)
                 }
             }
-            Button(UIString.peerAddFromURI.text(language)) { select(nil) }
-                .disabled(work.busy || current.target == nil)
+            Button(UIString.peerAddFromURI.text(language)) {
+                work.openPairingForm(from: current, language: language) { select(nil) }
+            }
+            .disabled(work.busy || current.target == nil)
             if !targets.isEmpty {
                 Picker(UIString.peerTarget.text(language), selection: Binding(
                     get: { current.target?.name ?? "" },

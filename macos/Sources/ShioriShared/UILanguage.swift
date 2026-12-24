@@ -304,7 +304,7 @@ public enum UIString: String, CaseIterable, Sendable {
     case peerHide, peerCodeInfo, peerURI, peerPending, peerNoPending
     case peerExpires, peerApprove, peerDeny, peerScope, peerExecute
     case peerFull, peerScopeInfo, peerChangeScope, peerExecution, peerExecutionInfo
-    case peerInherit, peerInheritInfo, peerNoProjects, peerAdd, peerAddFromURI, peerAlias
+    case peerInherit, peerInheritInfo, peerNoProjects, peerAdd, peerAddFromURI, peerDiscardDraft, peerAlias
     case peerDeviceName, peerPairHelp, peerPairFailed, peerWaiting, peerTarget
     case peerSelect, peerAtPair, peerCheck, peerMismatch, peerRemove
     case peerRemoveInfo, peerRun, peerProject, peerReadOnlyInfo, peerRunInherit
@@ -1704,6 +1704,7 @@ public enum UIString: String, CaseIterable, Sendable {
             case .peerInherit: "権限の継承を許可"
             case .peerInheritInfo: "権限を継承すると、この Mac のプロバイダー設定が使われます。この設定だけでは実行は許可されません。"
             case .peerNoProjects: "利用できるプロジェクトがありません。"
+            case .peerDiscardDraft: "未送信のプロンプトとハンドオフの指示を破棄して、ペアリング画面を開きますか？"
             case .peerAddFromURI: "ペアリング URI から追加"
             case .peerAdd: "コンピュータを追加"
             case .peerAlias: "接続先の別名"
@@ -2629,6 +2630,7 @@ public enum UIString: String, CaseIterable, Sendable {
             case .peerInherit: "Allow Inherited Permissions"
             case .peerInheritInfo: "Use this Mac’s provider settings for inherited permissions. This does not grant permission to start runs."
             case .peerNoProjects: "No projects available."
+            case .peerDiscardDraft: "Discard the unsent prompt and handoff instructions to open the pairing form?"
             case .peerAddFromURI: "Add from Pairing URI"
             case .peerAdd: "Pair a Computer"
             case .peerAlias: "Local alias"
