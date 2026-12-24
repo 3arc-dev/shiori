@@ -478,16 +478,22 @@ message SetMobileNotificationsResponse {
   optional bool include_project = 3;
 }
 
-message PairRequest {}
+message PairRequest {
+  optional string replacement_token = 1;
+}
 
 message PairResponse {
   optional string uri = 1;
+  optional string replacement_token = 2;
 }
 
-message EnableAndPairRequest {}
+message EnableAndPairRequest {
+  optional string replacement_token = 1;
+}
 
 message EnableAndPairResponse {
   optional string uri = 1;
+  optional string replacement_token = 2;
 }
 
 message RemoteDevice {

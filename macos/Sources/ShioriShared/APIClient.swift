@@ -226,16 +226,24 @@ public actor APIClient {
         try await callDecode(method: "providers.diagnostics", params: nil)
     }
 
-    public func createRemotePairingURI() async throws -> String {
-        struct Pairing: Decodable { let uri: String }
-        let pairing: Pairing = try await callDecode(method: "remote.pair", params: nil)
-        return pairing.uri
+    public struct PairingReplacement: Error {
+        public let token: String
+    }
+
+    public func createRemotePairingURI(replacementToken: String = "check") async throws -> String {
+        try await issuePairingURI(method: "remote.pair", token: replacementToken)
     }
 
     public func enableRemoteAndPair() async throws -> String {
-        struct Pairing: Decodable { let uri: String }
-        let pairing: Pairing = try await callDecode(method: "remote.enableAndPair", params: nil)
-        return pairing.uri
+        try await issuePairingURI(method: "remote.enableAndPair", token: "check")
+    }
+
+    private func issuePairingURI(method: String, token: String) async throws -> String {
+        struct Pairing: Decodable { let uri: String?; let replacementToken: String? }
+        let pairing: Pairing = try await callDecode(method: method, params: ["replacementToken": token])
+        if let token = pairing.replacementToken { throw PairingReplacement(token: token) }
+        guard let uri = pairing.uri else { throw APIError.transport("Missing pairing URI") }
+        return uri
     }
 
     public func listThreads() async throws -> [ThreadItem] {

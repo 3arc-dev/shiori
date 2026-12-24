@@ -750,7 +750,7 @@ var japaneseUI = map[string]string{
 	"Start a subprocess":                                    "別のプロセスを起動",
 	"Start another child even if already handed off":        "引き継ぎ済みでも別の子セッションを開始",
 
-	"Start the HTTPS gateway on this computer’s Tailscale address and save the configuration. This replaces any previous pairing code.": "このコンピュータの Tailscale アドレスで HTTPS ゲートウェイを起動し、設定を保存します。以前のペアリングコードは無効になります。",
+	"Start the HTTPS gateway on this computer’s Tailscale address and save the configuration.": "このコンピュータの Tailscale アドレスで HTTPS ゲートウェイを起動し、設定を保存します。",
 
 	"Starting session…": "セッションを開始中…",
 	"Starting…":         "起動中…",
