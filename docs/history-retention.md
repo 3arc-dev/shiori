@@ -21,14 +21,18 @@ core or standalone CLI.
 
 - Quit desktop apps and stop and uninstall existing daemons before replacing
   binaries. A desktop app can restart an old service definition automatically.
-  Export both variables above in every CLI environment. If using a daemon,
-  run `shiori daemon install` with both variables exported before opening
-  the app. Starting an existing service reuses its saved environment.
+  Export both variables above in every CLI environment. Replace the binaries.
+  If using a daemon, run `/path/to/updated/shiori daemon install` with both
+  variables exported before opening the app. Use the updated executable
+  explicitly because an older CLI on PATH may omit the switches. Starting an existing service reuses its saved environment.
 - On macOS, avoid `scripts/install-mac.sh` during a staged rollout. It can
   restart an existing daemon and opens the app automatically. Shell exports
   alone do not configure Finder, Dock or LaunchServices. With no daemon,
   launch the built executable directly from the configured shell
   (`macos/build/shiori.app/Contents/MacOS/shiori`) every time.
+- On Linux without a daemon, launch `shiori-gtk` directly from the configured
+  shell every time. Avoid the desktop launcher and `shiori://` handler during
+  rollout because they may start a private core without the shell exports.
 - For external folder replication keep both switches off on all machines.
   With purge enabled, `history/.stfolder` or any state diagnostic (even a
   stray history file or a remote gap) blocks expiration of all published

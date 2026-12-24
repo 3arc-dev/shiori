@@ -36,7 +36,7 @@ Keep the setting disabled or absent when running the app with its private core. 
 
 ## Daemon environment
 
-[Prepare history maintenance settings](history-retention.md#operation) before updating. Reinstall the daemon to capture changed values.
+[Prepare history maintenance settings](history-retention.md#operation) before updating. Uninstall the existing daemon before replacing binaries. Then use the updated binary to install the daemon with the desired variables exported.
 
 `shiori daemon` runs under launchd on macOS and systemd --user on Linux. The service does not inherit variables from your interactive shell. `shiori daemon install` writes `HOME`, `PATH`, the state directory, and a fixed list of non-secret settings (`SHIORI_*_BIN`, `CODEX_HOME`, `GROK_HOME`, `XDG_STATE_HOME`, `SHIORI_HISTORY_COMPRESSION`, `SHIORI_HISTORY_PURGE`, and the disabled-provider and archive settings) into the plist or systemd unit. On Linux, install enables and starts the user service; uninstall disables and removes it. It does not copy provider credentials such as `XAI_API_KEY` or `CURSOR_API_KEY`.
 
