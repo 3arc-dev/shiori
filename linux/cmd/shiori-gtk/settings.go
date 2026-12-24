@@ -165,13 +165,13 @@ func (w *window) openSettings(sectionName string) {
 	win.Present()
 }
 
-func (w *window) saveSettings(next preferences, result *gtk.Label) bool {
+func (w *window) saveSettings(next preferences, setStatus func(string)) bool {
 	if err := next.write(); err != nil {
-		result.SetText(tr("Could not save desktop settings. ") + errorText(err))
+		setStatus(tr("Could not save desktop settings. ") + errorText(err))
 		return false
 	}
 	w.prefs = next
-	result.SetText(tr("Saved."))
+	setStatus(tr("Saved."))
 	return true
 }
 
@@ -183,7 +183,7 @@ func (w *window) displaySettings(win *gtk.Window, panel *gtk.Box) {
 	save := button(tr("Save"), func() {
 		next := w.prefs
 		next.displayPreferences = draft
-		if !w.saveSettings(next, result) {
+		if !w.saveSettings(next, result.SetText) {
 			return
 		}
 		w.applyStyle()
@@ -345,7 +345,7 @@ func (w *window) providerSettings(_ *gtk.Window, b *gtk.Box) {
 		}
 		next := w.prefs
 		next.HiddenProviders = hidden
-		w.saveSettings(next, result)
+		w.saveSettings(next, result.SetText)
 	}
 	b.Append(row(6, button(tr("Check again"), refresh), button(tr("Refresh models"), func() { w.loadModels(true) }), space(), button(tr("Save"), save, "suggested-action")))
 	b.Append(result)
@@ -414,7 +414,7 @@ func (w *window) quotaSettings(_ *gtk.Window, b *gtk.Box) {
 	b.Append(row(8, status, button(tr("Save"), func() {
 		next := w.prefs
 		next.HiddenQuotas = maps.Clone(hidden)
-		if w.saveSettings(next, status) {
+		if w.saveSettings(next, status.SetText) {
 			w.renderQuota()
 		}
 	}, "suggested-action")))
