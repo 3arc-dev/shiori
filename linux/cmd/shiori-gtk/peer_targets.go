@@ -179,7 +179,11 @@ func (p peerPage) syncControls(b *gtk.Box, target peerTarget, state peerSync, re
 	if state.LastSuccess != "" {
 		last = localTimestamp(state.LastSuccess)
 	}
-	summary := fmt.Sprintf(tr("Automatic sync: %s  ·  Imported: %d\nLast success: %s"), auto, state.Imported, last)
+	count := tr("Batches imported last pull: %d")
+	if state.Running {
+		count = tr("Batches imported so far: %d")
+	}
+	summary := fmt.Sprintf(tr("Automatic sync: %s  ·  %s\nLast success: %s"), auto, fmt.Sprintf(count, state.Imported), last)
 	if state.Running {
 		summary += tr("\nSync in progress. Refresh to check progress.")
 	}

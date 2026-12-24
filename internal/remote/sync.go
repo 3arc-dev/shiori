@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/3arc-dev/shiori/internal/domain"
@@ -15,6 +16,7 @@ type syncPeer struct {
 	target      Target
 	watch, pull context.CancelFunc
 	idle        chan struct{}
+	imported    atomic.Uint64
 }
 
 type SyncManager struct {
@@ -125,6 +127,9 @@ func (m *SyncManager) Status(name string) ([]state.SyncStatus, error) {
 		_, status, err := m.lookup(target.Name)
 		if err != nil {
 			return nil, err
+		}
+		if status.Running {
+			status.Imported = m.peers[target.Name].imported.Load()
 		}
 		result = append(result, status)
 	}
@@ -269,6 +274,7 @@ func (m *SyncManager) pull(request context.Context, name, deviceID string, sched
 	}
 	ctx, cancel := context.WithTimeout(m.ctx, 30*time.Minute)
 	stop := context.AfterFunc(request, cancel)
+	p.imported.Store(0)
 	p.pull = cancel
 	p.idle = make(chan struct{})
 	defer close(p.idle)
@@ -279,7 +285,7 @@ func (m *SyncManager) pull(request context.Context, name, deviceID string, sched
 	defer cancel()
 	client := NewClient(t)
 	defer client.Close()
-	count, pullErr := client.pullHistory(ctx, m.store)
+	pullErr := client.pullHistory(ctx, m.store, &p.imported)
 	if ctx.Err() == nil && !errors.Is(pullErr, errPairAgain) && !errors.Is(pullErr, ErrUnknownTarget) {
 		if err := client.pullPreferences(ctx, m.store, m.apply); err != nil && ctx.Err() == nil {
 			m.warn(err)
@@ -301,7 +307,7 @@ func (m *SyncManager) pull(request context.Context, name, deviceID string, sched
 	if current != t {
 		return status, ErrUnknownTarget
 	}
-	status.Imported = count
+	status.Imported = p.imported.Load()
 	status.LastError = ""
 	if pullErr == nil {
 		status.LastSuccess = time.Now().UTC().Format(time.RFC3339)

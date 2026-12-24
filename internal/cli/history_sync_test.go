@@ -187,6 +187,31 @@ func TestHistorySyncLifecycle(t *testing.T) {
 	}
 }
 
+func TestHistorySyncProgress(t *testing.T) {
+	src, dst := syncStore(t), syncStore(t)
+	pairSyncPeer(t, dst, src, "desk")
+	m := remote.StartSync(t.Context(), dst, func(err error) { t.Error(err) }, applyPreferences)
+	defer m.Close()
+
+	for _, output := range []string{"first", "second"} {
+		syncSession(t, src, output)
+		var updates uint64
+		dst.SetUpdateObserver(func() {
+			// Publication notifies the store before ReceiveBatch returns, so
+			// only the preceding batches have been counted by the puller.
+			status, err := m.Status("desk")
+			if err != nil || len(status) != 1 || !status[0].Running || status[0].Imported != updates {
+				t.Errorf("after %d batches: %+v, %v", updates, status, err)
+			}
+			updates++
+		})
+		got, err := m.Pull(t.Context(), "desk", "")
+		if err != nil || updates != 2 || got.Running || got.Imported != 2 {
+			t.Fatalf("completed pull: %d updates, %+v, %v", updates, got, err)
+		}
+	}
+}
+
 func TestHistorySyncPageBoundary(t *testing.T) {
 	src, dst := syncStore(t), syncStore(t)
 	for i := 0; i <= state.ManifestPageSize/2; i++ {
