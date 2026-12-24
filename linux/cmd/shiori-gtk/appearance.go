@@ -115,6 +115,14 @@ func (p preferences) write() error {
 }
 
 func saveJSON(path string, value any) error {
+	data, err := json.Marshal(value)
+	if err != nil {
+		return err
+	}
+	return saveFile(path, append(data, '\n'))
+}
+
+func saveFile(path string, data []byte) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 		return err
 	}
@@ -123,13 +131,28 @@ func saveJSON(path string, value any) error {
 		return err
 	}
 	defer os.Remove(f.Name())
-	err = json.NewEncoder(f).Encode(value)
+	_, err = f.Write(data)
 	if closeErr := f.Close(); err != nil {
 		return err
 	} else if closeErr != nil {
 		return closeErr
 	}
 	return os.Rename(f.Name(), path)
+}
+
+func approvalLanguage() string {
+	if japanese {
+		return "japanese"
+	}
+	return "english"
+}
+
+func writeApprovalLanguage() error {
+	root, err := state.DefaultRoot()
+	if err != nil {
+		return err
+	}
+	return saveFile(filepath.Join(root, "local", "approval-language"), []byte(approvalLanguage()))
 }
 
 func (w *window) enabledProviders(current string) []string {

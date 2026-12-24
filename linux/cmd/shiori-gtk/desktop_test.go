@@ -11,8 +11,64 @@ import (
 	"time"
 
 	"github.com/3arc-dev/shiori/internal/domain"
+	"github.com/3arc-dev/shiori/internal/provider"
 	"github.com/3arc-dev/shiori/internal/state"
 )
+
+func TestArchiveAndProviderSettings(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("SHIORI_STATE_DIR", root)
+	if k, h, err := archivePreferences(root); err != nil || k != 5 || h != 24 {
+		t.Fatalf("defaults: %d %d %v", k, h, err)
+	}
+	if err := saveArchivePreferences(root, 9, 72); err != nil {
+		t.Fatal(err)
+	}
+	if err := saveArchivePreferences(root, 0, 8761); err == nil {
+		t.Fatal("invalid archive limits accepted")
+	}
+	if k, h, err := archivePreferences(root); err != nil || k != 9 || h != 72 {
+		t.Fatalf("saved limits: %d %d %v", k, h, err)
+	}
+	if err := saveFile(filepath.Join(root, "local", "auto-archive.json"), []byte(`{"hours":0}`)); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := archivePreferences(root); err == nil {
+		t.Fatal("invalid archive settings must not default silently")
+	}
+	bin := filepath.Join(root, "fake cli")
+	if err := os.WriteFile(bin, nil, 0700); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{root, "relative", bin + " --arg"} {
+		if err := saveProviderPaths(root, map[string]string{"codex": path}); err == nil {
+			t.Fatalf("unexpectedly saved %q", path)
+		}
+	}
+	if err := saveProviderPaths(root, map[string]string{"codex": bin, "pi": bin}); err != nil || provider.ConfiguredPaths()["codex"] != bin {
+		t.Fatalf("provider lookup failed: %v", err)
+	}
+	if err := saveProviderPaths(root, map[string]string{"codex": ""}); err != nil {
+		t.Fatal(err)
+	}
+	if paths := provider.ConfiguredPaths(); len(paths) != 1 || paths["pi"] != bin {
+		t.Fatal(paths)
+	}
+	if err := saveFile(filepath.Join(root, "local", "provider-paths.json"), []byte("null")); err != nil {
+		t.Fatal(err)
+	}
+	if err := saveProviderPaths(root, map[string]string{"pi": bin}); err == nil {
+		t.Fatal("malformed provider file overwritten")
+	}
+}
+
+func TestQuotaPercent(t *testing.T) {
+	for n, want := range map[float64]string{0: "0.0%", 0.01: "<1%", 0.99: "<1%", 1: "1.0%", 10.5: "10.5%"} {
+		if got := quotaPercent(n); got != want {
+			t.Errorf("%g: %s", n, got)
+		}
+	}
+}
 
 func TestPinsProtectSessionsFromStartupArchiving(t *testing.T) {
 	root := t.TempDir()

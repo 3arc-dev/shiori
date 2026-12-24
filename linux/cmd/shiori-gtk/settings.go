@@ -1,16 +1,21 @@
 package main
 
 import (
+	"encoding/json"
+	"encoding/json/jsontext"
+	"errors"
 	"fmt"
 	"maps"
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/3arc-dev/shiori/internal/domain"
 	"github.com/3arc-dev/shiori/internal/provider"
+	"github.com/3arc-dev/shiori/internal/state"
 	"github.com/diamondburned/gotk4/pkg/glib/v2"
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
 )
@@ -123,6 +128,7 @@ func (w *window) openSettings(sectionName string) {
 	sections := []section{
 		{"Display", w.displaySettings},
 		{"Provider CLIs", w.providerSettings},
+		{"Auto-archive", w.archiveSettings},
 		{"AI quotas", w.quotaSettings},
 		{"Permissions", w.permissionSettings},
 		{"Auto-approval", w.approvalSettings},
@@ -292,43 +298,129 @@ func (w *window) displaySettings(win *gtk.Window, panel *gtk.Box) {
 	b.Append(status)
 }
 
-func (w *window) providerSettings(_ *gtk.Window, b *gtk.Box) {
+func archivePreferences(root string) (keep, hours int, err error) {
+	data, err := os.ReadFile(filepath.Join(root, "local", "auto-archive.json"))
+	if errors.Is(err, os.ErrNotExist) {
+		return state.AutoArchiveKeep, int(state.AutoArchiveHours / time.Hour), nil
+	}
+	if err != nil {
+		return 0, 0, err
+	}
+	var values map[string]int
+	if !jsontext.Value(data).IsValid() || json.Unmarshal(data, &values) != nil || len(values) != 2 ||
+		values["keep"] < 1 || values["keep"] > 1000 || values["hours"] < 1 || values["hours"] > 8760 {
+		return 0, 0, errors.New(tr("Check local/auto-archive.json and reopen Settings."))
+	}
+	return values["keep"], values["hours"], nil
+}
+
+func saveArchivePreferences(root string, keep, hours int) error {
+	if keep < 1 || keep > 1000 || hours < 1 || hours > 8760 {
+		return errors.New(tr("Choose 1–1,000 sessions and 1–8,760 hours."))
+	}
+	store, err := state.Open(root)
+	if err != nil {
+		return err
+	}
+	return store.SaveAutoArchivePreferences(map[string]json.RawMessage{
+		"keep": json.RawMessage(strconv.Itoa(keep)), "hours": json.RawMessage(strconv.Itoa(hours)),
+	})
+}
+
+func (w *window) archiveSettings(_ *gtk.Window, b *gtk.Box) {
+	root, err := state.DefaultRoot()
+	if err != nil {
+		b.Append(paragraph(errorText(err), "error"))
+		return
+	}
+	count, age, err := archivePreferences(root)
+	if err != nil {
+		b.Append(paragraph(errorText(err), "error"))
+		return
+	}
+	b.Append(paragraph(tr("Keep the newest eligible sessions in each working directory. Older sessions must also be inactive for the minimum time. Pinned, running, queued, archived and read-only sessions are excluded.")))
+	keep := gtk.NewSpinButtonWithRange(1, 1000, 1)
+	hours := gtk.NewSpinButtonWithRange(1, 8760, 1)
+	keep.SetValue(float64(count))
+	hours.SetValue(float64(age))
+	b.Append(namedField(tr("Sessions to keep"), keep))
+	b.Append(namedField(tr("Inactive hours"), hours))
+	b.Append(paragraph(tr("Applies at the next startup or hourly check. Lower limits can archive existing sessions sooner. By default, eligible archives are permanently deleted after 30 days."), "dim-label"))
+	status := paragraph("")
+	changed := func() { status.SetText(tr("Unsaved changes")) }
+	keep.ConnectValueChanged(changed)
+	hours.ConnectValueChanged(changed)
+	b.Append(row(8, status, button(tr("Save"), func() {
+		k, h := keep.ValueAsInt(), hours.ValueAsInt()
+		b.SetSensitive(false)
+		status.SetText(tr("Saving…"))
+		go func() {
+			err := saveArchivePreferences(root, k, h)
+			glib.IdleAdd(func() {
+				b.SetSensitive(true)
+				if err != nil {
+					status.SetText(errorText(err))
+				} else {
+					status.SetText(tr("Saved."))
+				}
+			})
+		}()
+	}, "suggested-action")))
+}
+
+// Keep unknown providers and entries edited by another client since the form opened.
+func providerPaths(root string) (map[string]string, error) {
+	data, err := os.ReadFile(filepath.Join(root, "local", "provider-paths.json"))
+	if errors.Is(err, os.ErrNotExist) {
+		return map[string]string{}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var paths map[string]string
+	if !jsontext.Value(data).IsValid() || json.Unmarshal(data, &paths) != nil || paths == nil {
+		return nil, errors.New(tr("Check local/provider-paths.json and reopen Settings."))
+	}
+	return paths, nil
+}
+
+func saveProviderPaths(root string, edits map[string]string) error {
+	paths, err := providerPaths(root)
+	if err != nil {
+		return err
+	}
+	for name, path := range edits {
+		if path == "" {
+			delete(paths, name)
+			continue
+		}
+		if !filepath.IsAbs(path) || !provider.IsExecutable(path) {
+			return fmt.Errorf(tr("%s needs an absolute path to an executable file."), providerName(name))
+		}
+		if name == "agy" && provider.IsAgyEditor(path) {
+			return provider.ErrAgyEditor
+		}
+		paths[name] = path
+	}
+	return saveJSON(filepath.Join(root, "local", "provider-paths.json"), paths)
+}
+
+func (w *window) providerSettings(win *gtk.Window, b *gtk.Box) {
 	b.Append(paragraph(tr("Choose the providers available for new sessions and handoffs. Existing sessions keep their provider."), "dim-label"))
 	checks := map[string]*gtk.CheckButton{}
-	info := map[string]*gtk.Label{}
-	for _, p := range providers {
-		disabled := domain.ProviderDisabled(p)
-		c := check(providerName(p), !w.prefs.HiddenProviders[p])
-		c.SetSensitive(!disabled)
-		checks[p] = c
-		status := line(tr("Checking…"), "dim-label")
-		info[p] = status
-		b.Append(column(3, c, status))
-	}
+	info, details := map[string]*gtk.Label{}, map[string]*gtk.Label{}
 	result := paragraph("")
-	refresh := func() {
-		var report provider.DiagnosticReport
-		w.rpc("providers.diagnostics", nil, &report, func(err error) {
-			if err != nil {
-				result.SetText(errorText(err))
-				return
-			}
-			for _, d := range report.Providers {
-				status := problemText(d.Error)
-				if d.Available {
-					status = d.Version + "  ·  " + d.Path
-				}
-				if domain.ProviderDisabled(d.Provider) {
-					status = tr("Disabled by SHIORI_DISABLED_PROVIDERS")
-				}
-				if l := info[d.Provider]; l != nil {
-					l.SetText(status)
-					l.SetTooltipText(status)
-				}
-			}
-		})
+	for _, p := range providers {
+		c := check(providerName(p), !w.prefs.HiddenProviders[p])
+		c.SetSensitive(!domain.ProviderDisabled(p))
+		c.ConnectToggled(func() { result.SetText(tr("Unsaved changes")) })
+		checks[p] = c
+		info[p] = line(tr("Checking…"), "dim-label")
+		details[p] = paragraph("", "monospace")
+		exp := gtk.NewExpander(tr("Executable path"))
+		exp.SetChild(details[p])
+		b.Append(column(3, row(10, c, info[p]), exp))
 	}
-	refresh()
 	save := func() {
 		hidden := map[string]bool{}
 		available := false
@@ -347,11 +439,90 @@ func (w *window) providerSettings(_ *gtk.Window, b *gtk.Box) {
 		next.HiddenProviders = hidden
 		w.saveSettings(next, result)
 	}
-	b.Append(row(6, button(tr("Check again"), refresh), button(tr("Refresh models"), func() { w.loadModels(true) }), space(), button(tr("Save"), save, "suggested-action")))
+	status := paragraph("")
+	form := column(8)
+	var refresh, savePaths *gtk.Button
+	checkPaths := func() {
+		refresh.SetSensitive(false)
+		savePaths.SetSensitive(false)
+		var report provider.DiagnosticReport
+		w.rpc("providers.diagnostics", nil, &report, func(err error) {
+			refresh.SetSensitive(true)
+			savePaths.SetSensitive(true)
+			if err != nil {
+				status.SetText(errorText(err))
+				return
+			}
+			status.SetText(report.PathsError)
+			for _, d := range report.Providers {
+				text := problemText(d.Error)
+				if d.Available {
+					text = d.Version
+				}
+				if domain.ProviderDisabled(d.Provider) {
+					text = tr("Disabled by SHIORI_DISABLED_PROVIDERS")
+				}
+				if l := info[d.Provider]; l != nil {
+					l.SetText(text)
+					l.SetTooltipText(text)
+					path := d.Path
+					if d.ResolvedPath != "" && d.ResolvedPath != path {
+						path += "\n→ " + d.ResolvedPath
+					}
+					details[d.Provider].SetText(path)
+				}
+			}
+		})
+	}
+	refresh = button(tr("Check again"), checkPaths)
+	b.Append(row(6, refresh, button(tr("Refresh models"), func() { w.loadModels(true) }), space(), button(tr("Save"), save, "suggested-action")))
 	b.Append(result)
 	if w.issues != "" {
 		b.Append(paragraph(w.issues, "dim-label"))
 	}
+	b.Append(status)
+	b.Append(gtk.NewSeparator(gtk.OrientationHorizontal))
+	b.Append(label(tr("Provider executables"), "heading"))
+	b.Append(paragraph(tr("Use a trusted executable's absolute path without quotes or arguments. Saving runs --version. Clear a field to restore automatic lookup. Running processes keep their executable."), "dim-label"))
+	b.Append(form)
+	root, err := state.DefaultRoot()
+	if err != nil {
+		form.Append(paragraph(errorText(err), "error"))
+		return
+	}
+	saved, err := providerPaths(root)
+	if err != nil {
+		form.Append(paragraph(errorText(err), "error"))
+		return
+	}
+	entries := map[string]*gtk.Entry{}
+	message := paragraph("")
+	for _, p := range providers {
+		e := field(saved[p], tr("Automatic"))
+		e.ConnectChanged(func() { message.SetText(tr("Unsaved changes")) })
+		entries[p] = e
+		form.Append(namedField(providerName(p), row(5, e, icon("folder-open", tr("Choose executable"), func() {
+			chooseFile(win, false, e.SetText)
+		}))))
+	}
+	savePaths = button(tr("Save"), func() {
+		edits := map[string]string{}
+		for p, e := range entries {
+			if e.Text() != saved[p] {
+				edits[p] = e.Text()
+			}
+		}
+		if err := saveProviderPaths(root, edits); err != nil {
+			message.SetText(errorText(err))
+			return
+		}
+		maps.Copy(saved, edits)
+		message.SetText(tr("Saved."))
+		checkPaths()
+		w.loadModels(true)
+	}, "suggested-action")
+	form.Append(row(8, message, savePaths))
+	checkPaths()
 }
 
 func (w *window) permissionSettings(win *gtk.Window, b *gtk.Box) {
@@ -421,7 +592,7 @@ func (w *window) quotaSettings(_ *gtk.Window, b *gtk.Box) {
 	w.quotaPanel = column(10)
 	b.Append(w.quotaPanel)
 	w.renderQuota()
-	b.Append(button(tr("Refresh quotas"), func() { w.loadQuota(true); w.renderQuota() }))
+	b.Append(button(tr("Refresh quotas"), func() { w.loadQuota(true) }))
 	b.Append(gtk.NewSeparator(gtk.OrientationHorizontal))
 	b.Append(label(tr("OpenCode Go quota key"), "heading"))
 	key := gtk.NewPasswordEntry()
@@ -451,10 +622,13 @@ func (w *window) renderQuota() {
 		return
 	}
 	clear(panel)
+	if !w.quotaUpdated.IsZero() {
+		panel.Append(label(tr("Updated ")+localTimestamp(w.quotaUpdated.Format(time.RFC3339)), "dim-label"))
+	}
 	if w.quotaLoading {
 		panel.Append(label(tr("Refreshing…"), "dim-label"))
 	} else if w.quotaError != "" {
-		panel.Append(paragraph(w.quotaError, "error"))
+		panel.Append(row(8, paragraph(w.quotaError, "error"), button(tr("Retry"), func() { w.loadQuota(true) })))
 	}
 	for _, q := range w.quota {
 		if w.prefs.HiddenQuotas[q.Tool] {
@@ -462,9 +636,12 @@ func (w *window) renderQuota() {
 		}
 		value := problemText(q.Note)
 		if q.Remaining != nil {
-			value = fmt.Sprintf(tr("%.1f%% left"), *q.Remaining)
+			value = fmt.Sprintf(tr("%s left"), quotaPercent(*q.Remaining))
+			if q.Note != "" {
+				value += "  ·  " + problemText(q.Note)
+			}
 		}
-		panel.Append(row(12, line(q.Tool+"  ·  "+q.Window), label(value, "heading")))
+		panel.Append(row(12, line(q.Tool+"  ·  "+q.Window), paragraph(value, "heading")))
 		if q.Remaining != nil {
 			p := gtk.NewProgressBar()
 			p.SetFraction(min(1, max(0, *q.Remaining/100)))

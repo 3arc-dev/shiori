@@ -324,7 +324,7 @@ func (w *window) showStatus() {
 	}
 	blocked := false
 	if remaining, ok := w.lowQuota(e.value); ok {
-		status = fmt.Sprintf(tr("%.1f%% quota remaining"), remaining)
+		status = fmt.Sprintf(tr("%s quota remaining"), quotaPercent(remaining))
 		blocked = remaining == 0
 	}
 	if e.problem != "" {

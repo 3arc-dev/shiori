@@ -3,6 +3,25 @@ package main
 // English labels double as keys. Keep messages from the core and approvals
 // in separate tables so free-form text is never translated as a control.
 var japaneseUI = map[string]string{
+	"Could not update the approval language. ": "承認の表示言語を更新できませんでした。",
+	"%s quota remaining":                       "利用枠の残り %s",
+	"%s left":                                  "残り %s",
+	"Updated ":                                 "更新日時 ",
+	"Retry":                                    "再試行",
+	"Auto-archive":                             "自動アーカイブ",
+	"Check local/auto-archive.json and reopen Settings.": "local/auto-archive.json を確認し、設定を開き直してください。",
+	"Choose 1–1,000 sessions and 1–8,760 hours.":         "セッション数は 1〜1,000 件、時間は 1〜8,760 時間で指定してください。",
+	"Keep the newest eligible sessions in each working directory. Older sessions must also be inactive for the minimum time. Pinned, running, queued, archived and read-only sessions are excluded.": "作業ディレクトリごとに新しいセッションを指定件数残します。それより古く、最終更新から指定時間を過ぎたものが対象です。ピン留め、実行中、キューあり、アーカイブ済み、読み取り専用のセッションは除きます。",
+	"Sessions to keep": "残すセッション数",
+	"Inactive hours":   "最終更新からの時間",
+	"Applies at the next startup or hourly check. Lower limits can archive existing sessions sooner. By default, eligible archives are permanently deleted after 30 days.": "次回の起動時または毎時のチェックで反映します。値を下げると既存のセッションが早くアーカイブされることがあります。初期設定では、条件を満たすアーカイブは30日後に完全に削除されます。",
+	"Check local/provider-paths.json and reopen Settings.": "local/provider-paths.json を確認し、設定を開き直してください。",
+	"%s needs an absolute path to an executable file.":     "%s の実行ファイルを絶対パスで指定してください。",
+	"Executable path":      "実行ファイルのパス",
+	"Provider executables": "プロバイダの実行ファイル",
+	"Use a trusted executable's absolute path without quotes or arguments. Saving runs --version. Clear a field to restore automatic lookup. Running processes keep their executable.": "信頼できる実行ファイルの絶対パスを、引用符や引数なしで指定してください。保存時に --version を実行します。空欄に戻すと自動検出されます。実行中のプロセスには影響しません。",
+	"Automatic":         "自動検出",
+	"Choose executable": "実行ファイルを選択",
 
 	"\n\nWarning: %d previously denied requests also match. Narrow the rules to avoid allowing them.": "\n\n注意　過去に拒否したリクエストも %d 件一致します。許可しないようにルールを絞り込んでください。",
 

@@ -38,6 +38,7 @@ func (w *window) loadQuota(manual bool) {
 	}
 	w.quotaLoading = true
 	w.quotaAt = time.Now()
+	w.renderQuota()
 	var result struct{ Rows []quotaRow }
 	w.rpc("quota.get", nil, &result, func(err error) {
 		w.quotaLoading = false
@@ -48,6 +49,7 @@ func (w *window) loadQuota(manual bool) {
 			}
 		} else {
 			w.quota = result.Rows
+			w.quotaUpdated = time.Now()
 			w.quotaError = ""
 		}
 		w.showStatus()
@@ -55,6 +57,13 @@ func (w *window) loadQuota(manual bool) {
 			w.renderQuota()
 		}
 	})
+}
+
+func quotaPercent(value float64) string {
+	if value > 0 && value < 1 {
+		return "<1%"
+	}
+	return fmt.Sprintf("%.1f%%", value)
 }
 
 // Match the core's quota groups. The core makes the final decision on send.

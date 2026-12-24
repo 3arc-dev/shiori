@@ -79,6 +79,7 @@ type window struct {
 	models                           catalog
 	quota                            []quotaRow
 	quotaAt                          time.Time
+	quotaUpdated                     time.Time
 	quotaLoading                     bool
 	quotaError                       string
 	quotaPanel                       *gtk.Box
@@ -214,6 +215,9 @@ func (w *window) connect() {
 				return
 			}
 			w.core = core
+			if err := writeApprovalLanguage(); err != nil {
+				w.notice(tr("Could not update the approval language. ") + errorText(err))
+			}
 			w.connection.SetText(tr("Local core"))
 			if core.Daemon() {
 				w.connection.SetText(tr("Local daemon"))
