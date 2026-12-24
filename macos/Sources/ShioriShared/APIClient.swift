@@ -949,3 +949,18 @@ public actor APIClient {
         return try decoder.decode(T.self, from: data)
     }
 }
+
+extension APIClient {
+    public func liveSession(_ ref: ThreadRef) async throws -> LiveSession {
+        let session: LiveSession = try await callDecode(method: "targets.live", params: [
+            "machineId": ref.machineId, "id": ref.threadId
+        ])
+        guard session.ref == ref else { throw APIError.invalidResponse("Live session mismatch") }
+        return session
+    }
+
+    public func controlTargetSession(_ operation: LiveOperation) async throws -> LiveOutcome {
+        let data = try await transport.call(method: "targets.control", params: JSONEncoder().encode(operation))
+        return try decoder.decode(LiveOutcome.self, from: data)
+    }
+}

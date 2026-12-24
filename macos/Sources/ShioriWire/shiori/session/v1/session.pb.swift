@@ -964,6 +964,24 @@ public nonisolated struct Shiori_Session_V1_GetMobileThreadResponse: @unchecked 
     set {_uniqueStorage()._childHandoffs = newValue}
   }
 
+  public var deviceScope: String {
+    get {_storage._deviceScope ?? String()}
+    set {_uniqueStorage()._deviceScope = newValue}
+  }
+  /// Returns true if `deviceScope` has been explicitly set.
+  public var hasDeviceScope: Bool {_storage._deviceScope != nil}
+  /// Clears the value of `deviceScope`. Subsequent reads from it will return its default value.
+  public mutating func clearDeviceScope() {_uniqueStorage()._deviceScope = nil}
+
+  public var executionBlock: String {
+    get {_storage._executionBlock ?? String()}
+    set {_uniqueStorage()._executionBlock = newValue}
+  }
+  /// Returns true if `executionBlock` has been explicitly set.
+  public var hasExecutionBlock: Bool {_storage._executionBlock != nil}
+  /// Clears the value of `executionBlock`. Subsequent reads from it will return its default value.
+  public mutating func clearExecutionBlock() {_uniqueStorage()._executionBlock = nil}
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -1265,6 +1283,109 @@ public nonisolated struct Shiori_Session_V1_SendRequest: Sendable {
 }
 
 public nonisolated struct Shiori_Session_V1_SendResponse: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var id: String {
+    get {_id ?? String()}
+    set {_id = newValue}
+  }
+  /// Returns true if `id` has been explicitly set.
+  public var hasID: Bool {self._id != nil}
+  /// Clears the value of `id`. Subsequent reads from it will return its default value.
+  public mutating func clearID() {self._id = nil}
+
+  public var turnID: String {
+    get {_turnID ?? String()}
+    set {_turnID = newValue}
+  }
+  /// Returns true if `turnID` has been explicitly set.
+  public var hasTurnID: Bool {self._turnID != nil}
+  /// Clears the value of `turnID`. Subsequent reads from it will return its default value.
+  public mutating func clearTurnID() {self._turnID = nil}
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+
+  fileprivate var _id: String? = nil
+  fileprivate var _turnID: String? = nil
+}
+
+/// Start a text turn without consuming the owner's unsent draft.
+public nonisolated struct Shiori_Session_V1_ContinueThreadRequest: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var id: String {
+    get {_id ?? String()}
+    set {_id = newValue}
+  }
+  /// Returns true if `id` has been explicitly set.
+  public var hasID: Bool {self._id != nil}
+  /// Clears the value of `id`. Subsequent reads from it will return its default value.
+  public mutating func clearID() {self._id = nil}
+
+  public var turnID: String {
+    get {_turnID ?? String()}
+    set {_turnID = newValue}
+  }
+  /// Returns true if `turnID` has been explicitly set.
+  public var hasTurnID: Bool {self._turnID != nil}
+  /// Clears the value of `turnID`. Subsequent reads from it will return its default value.
+  public mutating func clearTurnID() {self._turnID = nil}
+
+  public var provider: String {
+    get {_provider ?? String()}
+    set {_provider = newValue}
+  }
+  /// Returns true if `provider` has been explicitly set.
+  public var hasProvider: Bool {self._provider != nil}
+  /// Clears the value of `provider`. Subsequent reads from it will return its default value.
+  public mutating func clearProvider() {self._provider = nil}
+
+  public var permissionMode: String {
+    get {_permissionMode ?? String()}
+    set {_permissionMode = newValue}
+  }
+  /// Returns true if `permissionMode` has been explicitly set.
+  public var hasPermissionMode: Bool {self._permissionMode != nil}
+  /// Clears the value of `permissionMode`. Subsequent reads from it will return its default value.
+  public mutating func clearPermissionMode() {self._permissionMode = nil}
+
+  public var expectedDraftGeneration: UInt64 {
+    get {_expectedDraftGeneration ?? 0}
+    set {_expectedDraftGeneration = newValue}
+  }
+  /// Returns true if `expectedDraftGeneration` has been explicitly set.
+  public var hasExpectedDraftGeneration: Bool {self._expectedDraftGeneration != nil}
+  /// Clears the value of `expectedDraftGeneration`. Subsequent reads from it will return its default value.
+  public mutating func clearExpectedDraftGeneration() {self._expectedDraftGeneration = nil}
+
+  public var prompt: String {
+    get {_prompt ?? String()}
+    set {_prompt = newValue}
+  }
+  /// Returns true if `prompt` has been explicitly set.
+  public var hasPrompt: Bool {self._prompt != nil}
+  /// Clears the value of `prompt`. Subsequent reads from it will return its default value.
+  public mutating func clearPrompt() {self._prompt = nil}
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+
+  fileprivate var _id: String? = nil
+  fileprivate var _turnID: String? = nil
+  fileprivate var _provider: String? = nil
+  fileprivate var _permissionMode: String? = nil
+  fileprivate var _expectedDraftGeneration: UInt64? = nil
+  fileprivate var _prompt: String? = nil
+}
+
+public nonisolated struct Shiori_Session_V1_ContinueThreadResponse: Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
   // methods supported on all messages.
@@ -5942,7 +6063,7 @@ nonisolated extension Shiori_Session_V1_GetMobileThreadRequest: SwiftProtobuf.Me
 
 nonisolated extension Shiori_Session_V1_GetMobileThreadResponse: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".GetMobileThreadResponse"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{3}short_id\0\u{1}title\0\u{1}provider\0\u{1}cwd\0\u{3}updated_at\0\u{1}status\0\u{3}owner_machine_id\0\u{3}read_only\0\u{3}archive_expired\0\u{3}archived_at\0\u{3}error_kind\0\u{1}error\0\u{3}error_reset_at\0\u{3}rewind_turn_id\0\u{3}fork_from\0\u{3}fork_turn_id\0\u{3}handoff_from\0\u{3}handoff_to\0\u{3}subagent_from\0\u{3}subagent_to\0\u{3}crash_recovery\0\u{3}execution_owner\0\u{3}can_stop\0\u{3}can_answer_permission\0\u{3}can_steer_queued\0\u{3}draft_generation\0\u{1}project\0\u{3}thinking_since\0\u{1}model\0\u{1}effort\0\u{1}fast\0\u{3}additional_dirs\0\u{3}created_at\0\u{3}permission_mode\0\u{3}runner_pid\0\u{3}runner_started_at\0\u{3}provider_session_id\0\u{3}available_commands\0\u{1}turns\0\u{1}draft\0\u{3}queued_messages\0\u{3}has_more_turns\0\u{3}next_cursor\0\u{3}finished_turn_count\0\u{3}running_tools\0\u{3}crit_connection\0\u{1}truncated\0\u{1}ref\0\u{3}parent_handoff\0\u{3}child_handoffs\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{3}short_id\0\u{1}title\0\u{1}provider\0\u{1}cwd\0\u{3}updated_at\0\u{1}status\0\u{3}owner_machine_id\0\u{3}read_only\0\u{3}archive_expired\0\u{3}archived_at\0\u{3}error_kind\0\u{1}error\0\u{3}error_reset_at\0\u{3}rewind_turn_id\0\u{3}fork_from\0\u{3}fork_turn_id\0\u{3}handoff_from\0\u{3}handoff_to\0\u{3}subagent_from\0\u{3}subagent_to\0\u{3}crash_recovery\0\u{3}execution_owner\0\u{3}can_stop\0\u{3}can_answer_permission\0\u{3}can_steer_queued\0\u{3}draft_generation\0\u{1}project\0\u{3}thinking_since\0\u{1}model\0\u{1}effort\0\u{1}fast\0\u{3}additional_dirs\0\u{3}created_at\0\u{3}permission_mode\0\u{3}runner_pid\0\u{3}runner_started_at\0\u{3}provider_session_id\0\u{3}available_commands\0\u{1}turns\0\u{1}draft\0\u{3}queued_messages\0\u{3}has_more_turns\0\u{3}next_cursor\0\u{3}finished_turn_count\0\u{3}running_tools\0\u{3}crit_connection\0\u{1}truncated\0\u{1}ref\0\u{3}parent_handoff\0\u{3}child_handoffs\0\u{3}device_scope\0\u{3}execution_block\0")
 
   fileprivate class _StorageClass {
     var _id: String? = nil
@@ -5996,6 +6117,8 @@ nonisolated extension Shiori_Session_V1_GetMobileThreadResponse: SwiftProtobuf.M
     var _ref: Shiori_Session_V1_ThreadRef? = nil
     var _parentHandoff: Shiori_Session_V1_HandoffLink? = nil
     var _childHandoffs: [Shiori_Session_V1_HandoffLink] = []
+    var _deviceScope: String? = nil
+    var _executionBlock: String? = nil
 
       // This property is used as the initial default value for new instances of the type.
       // The type itself is protecting the reference to its storage via CoW semantics.
@@ -6057,6 +6180,8 @@ nonisolated extension Shiori_Session_V1_GetMobileThreadResponse: SwiftProtobuf.M
       _ref = source._ref
       _parentHandoff = source._parentHandoff
       _childHandoffs = source._childHandoffs
+      _deviceScope = source._deviceScope
+      _executionBlock = source._executionBlock
     }
   }
 
@@ -6126,6 +6251,8 @@ nonisolated extension Shiori_Session_V1_GetMobileThreadResponse: SwiftProtobuf.M
         case 49: try { try decoder.decodeSingularMessageField(value: &_storage._ref) }()
         case 50: try { try decoder.decodeSingularMessageField(value: &_storage._parentHandoff) }()
         case 51: try { try decoder.decodeRepeatedMessageField(value: &_storage._childHandoffs) }()
+        case 52: try { try decoder.decodeSingularStringField(value: &_storage._deviceScope) }()
+        case 53: try { try decoder.decodeSingularStringField(value: &_storage._executionBlock) }()
         default: break
         }
       }
@@ -6291,6 +6418,12 @@ nonisolated extension Shiori_Session_V1_GetMobileThreadResponse: SwiftProtobuf.M
       if !_storage._childHandoffs.isEmpty {
         try visitor.visitRepeatedMessageField(value: _storage._childHandoffs, fieldNumber: 51)
       }
+      try { if let v = _storage._deviceScope {
+        try visitor.visitSingularStringField(value: v, fieldNumber: 52)
+      } }()
+      try { if let v = _storage._executionBlock {
+        try visitor.visitSingularStringField(value: v, fieldNumber: 53)
+      } }()
     }
     try unknownFields.traverse(visitor: &visitor)
   }
@@ -6351,6 +6484,8 @@ nonisolated extension Shiori_Session_V1_GetMobileThreadResponse: SwiftProtobuf.M
         if _storage._ref != rhs_storage._ref {return false}
         if _storage._parentHandoff != rhs_storage._parentHandoff {return false}
         if _storage._childHandoffs != rhs_storage._childHandoffs {return false}
+        if _storage._deviceScope != rhs_storage._deviceScope {return false}
+        if _storage._executionBlock != rhs_storage._executionBlock {return false}
         return true
       }
       if !storagesAreEqual {return false}
@@ -6705,6 +6840,104 @@ nonisolated extension Shiori_Session_V1_SendResponse: SwiftProtobuf.Message, Swi
   }
 
   public static func ==(lhs: Shiori_Session_V1_SendResponse, rhs: Shiori_Session_V1_SendResponse) -> Bool {
+    if lhs._id != rhs._id {return false}
+    if lhs._turnID != rhs._turnID {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Shiori_Session_V1_ContinueThreadRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".ContinueThreadRequest"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{3}turn_id\0\u{1}provider\0\u{3}permission_mode\0\u{3}expected_draft_generation\0\u{1}prompt\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self._id) }()
+      case 2: try { try decoder.decodeSingularStringField(value: &self._turnID) }()
+      case 3: try { try decoder.decodeSingularStringField(value: &self._provider) }()
+      case 4: try { try decoder.decodeSingularStringField(value: &self._permissionMode) }()
+      case 5: try { try decoder.decodeSingularUInt64Field(value: &self._expectedDraftGeneration) }()
+      case 6: try { try decoder.decodeSingularStringField(value: &self._prompt) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    // The use of inline closures is to circumvent an issue where the compiler
+    // allocates stack space for every if/case branch local when no optimizations
+    // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+    // https://github.com/apple/swift-protobuf/issues/1182
+    try { if let v = self._id {
+      try visitor.visitSingularStringField(value: v, fieldNumber: 1)
+    } }()
+    try { if let v = self._turnID {
+      try visitor.visitSingularStringField(value: v, fieldNumber: 2)
+    } }()
+    try { if let v = self._provider {
+      try visitor.visitSingularStringField(value: v, fieldNumber: 3)
+    } }()
+    try { if let v = self._permissionMode {
+      try visitor.visitSingularStringField(value: v, fieldNumber: 4)
+    } }()
+    try { if let v = self._expectedDraftGeneration {
+      try visitor.visitSingularUInt64Field(value: v, fieldNumber: 5)
+    } }()
+    try { if let v = self._prompt {
+      try visitor.visitSingularStringField(value: v, fieldNumber: 6)
+    } }()
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Shiori_Session_V1_ContinueThreadRequest, rhs: Shiori_Session_V1_ContinueThreadRequest) -> Bool {
+    if lhs._id != rhs._id {return false}
+    if lhs._turnID != rhs._turnID {return false}
+    if lhs._provider != rhs._provider {return false}
+    if lhs._permissionMode != rhs._permissionMode {return false}
+    if lhs._expectedDraftGeneration != rhs._expectedDraftGeneration {return false}
+    if lhs._prompt != rhs._prompt {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Shiori_Session_V1_ContinueThreadResponse: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".ContinueThreadResponse"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{3}turn_id\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self._id) }()
+      case 2: try { try decoder.decodeSingularStringField(value: &self._turnID) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    // The use of inline closures is to circumvent an issue where the compiler
+    // allocates stack space for every if/case branch local when no optimizations
+    // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+    // https://github.com/apple/swift-protobuf/issues/1182
+    try { if let v = self._id {
+      try visitor.visitSingularStringField(value: v, fieldNumber: 1)
+    } }()
+    try { if let v = self._turnID {
+      try visitor.visitSingularStringField(value: v, fieldNumber: 2)
+    } }()
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Shiori_Session_V1_ContinueThreadResponse, rhs: Shiori_Session_V1_ContinueThreadResponse) -> Bool {
     if lhs._id != rhs._id {return false}
     if lhs._turnID != rhs._turnID {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}

@@ -36,6 +36,9 @@ public protocol Shiori_Session_V1_SessionServiceClientInterface: Sendable {
     func `send`(request: Shiori_Session_V1_SendRequest, headers: Connect.Headers) async -> ResponseMessage<Shiori_Session_V1_SendResponse>
 
     @available(iOS 13, *)
+    func `continueThread`(request: Shiori_Session_V1_ContinueThreadRequest, headers: Connect.Headers) async -> ResponseMessage<Shiori_Session_V1_ContinueThreadResponse>
+
+    @available(iOS 13, *)
     func `enqueue`(request: Shiori_Session_V1_EnqueueRequest, headers: Connect.Headers) async -> ResponseMessage<Shiori_Session_V1_EnqueueResponse>
 
     @available(iOS 13, *)
@@ -145,6 +148,11 @@ public final class Shiori_Session_V1_SessionServiceClient: Shiori_Session_V1_Ses
     @available(iOS 13, *)
     public func `send`(request: Shiori_Session_V1_SendRequest, headers: Connect.Headers = [:]) async -> ResponseMessage<Shiori_Session_V1_SendResponse> {
         return await self.client.unary(path: "/shiori.session.v1.SessionService/Send", idempotencyLevel: .unknown, request: request, headers: headers)
+    }
+
+    @available(iOS 13, *)
+    public func `continueThread`(request: Shiori_Session_V1_ContinueThreadRequest, headers: Connect.Headers = [:]) async -> ResponseMessage<Shiori_Session_V1_ContinueThreadResponse> {
+        return await self.client.unary(path: "/shiori.session.v1.SessionService/ContinueThread", idempotencyLevel: .unknown, request: request, headers: headers)
     }
 
     @available(iOS 13, *)

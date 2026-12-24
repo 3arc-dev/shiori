@@ -339,6 +339,18 @@ final class AppStore {
 
     private let serverProcess = ServerProcess()
     private var api: APIClient?
+    private var localMachineId: String?
+
+    var liveClient: APIClient? { daemonConnected ? api : nil }
+
+    func liveControl(for thread: ThreadItem) -> LiveControl? {
+        guard thread.readOnly, thread.id == selectedThreadId,
+              let owner = thread.ownerMachineId ?? thread.ref?.machineId,
+              !owner.isEmpty, owner != localMachineId else { return nil }
+        let ref = ThreadRef(machineId: owner, threadId: thread.id)
+        guard thread.ref == nil || thread.ref == ref else { return nil }
+        return peerConnections.control(for: ref)
+    }
     private var hasStartedBoot = false
     private var hasCompletedInitialRefresh = false
     private var isRefreshingList = false
@@ -770,6 +782,7 @@ final class AppStore {
                         await client.close()
                         throw APIError.invalidResponse(UIString.storeDaemonMismatch.text(UILanguage.stored()))
                     }
+                    self.localMachineId = status.machineId
                     if let local = info.localVersion, local != status.version {
                         self.coreNotice = String(format: UIString.storeDaemonVersionMismatch.text(UILanguage.stored()), status.version, local)
                     }

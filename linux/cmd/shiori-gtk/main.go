@@ -107,6 +107,7 @@ type window struct {
 
 	conversation
 	composer
+	liveDesktop
 }
 
 func newWindow(app *gtk.Application) *window {
@@ -214,6 +215,8 @@ func (w *window) connect() {
 				return
 			}
 			w.core = core
+			w.dropLive()
+			w.localStatus = liveLocal{}
 			w.connection.SetText(tr("Local core"))
 			if core.Daemon() {
 				w.connection.SetText(tr("Local daemon"))
@@ -229,6 +232,9 @@ func (w *window) connect() {
 func (w *window) disconnected(err error) {
 	old := w.core
 	w.core = nil
+	if w.live != nil {
+		w.live.unavailable()
+	}
 	w.ready = false
 	if old != nil {
 		go old.Close()
@@ -455,6 +461,7 @@ func (w *window) loaded(list []session, projects []domain.Project, detail *sessi
 		w.renderConversation()
 	}
 	w.showEditor()
+	w.showLive()
 }
 
 func (w *window) open(id string) {
@@ -474,6 +481,7 @@ func (w *window) choose(id string) {
 	w.epoch++
 	w.hidePreview()
 	w.escapeUntil = time.Time{}
+	w.dropLive()
 	w.sel = id
 	w.detail = nil
 	if id == w.bannerID {

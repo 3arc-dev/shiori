@@ -176,7 +176,7 @@ func (w *window) renderConversation() {
 		if s.ReadOnly || s.archived() {
 			msg := tr("Archived session")
 			if s.ReadOnly {
-				msg = tr("Read only  ·  ") + s.OwnerMachineID
+				msg = tr("End of local history")
 			}
 			w.tail.Append(paragraph(msg, "muted"))
 		}

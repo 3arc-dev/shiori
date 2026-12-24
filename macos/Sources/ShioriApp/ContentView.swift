@@ -1562,7 +1562,14 @@ struct ContentView: View {
                             }
                         if thread.readOnly || thread.isArchived {
                             Divider()
-                            threadAccessBar(thread)
+                            if let live = store.liveControl(for: thread) {
+                                LiveSessionPanel(store: store, control: live, language: language) {
+                                    editorFocus = .messages
+                                }
+                                    .id(live.journal.ref)
+                            } else {
+                                threadAccessBar(thread)
+                            }
                         } else {
                             editorView(thread, compact: compactEditor)
                             .layoutPriority(1)

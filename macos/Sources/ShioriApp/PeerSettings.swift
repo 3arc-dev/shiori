@@ -65,7 +65,7 @@ struct PeerSettings: View {
         case .receive:
             ReceiveSettings(language: language, connections: connections)
         case .targets:
-            TargetSettings(language: language, work: connections.work, targets: $connections.targets,
+            TargetSettings(language: language, connections: connections, work: connections.work, targets: $connections.targets,
                            current: $connections.current, pairing: $connections.pairing,
                            sources: sources, selectedSource: selectedSource)
         case .access, .phone:
@@ -76,7 +76,7 @@ struct PeerSettings: View {
     }
 }
 
-private extension PeerScope {
+extension PeerScope {
     func label(_ language: UILanguage) -> String {
         switch self {
         case .readOnly: UIString.modeReadOnly.text(language)
@@ -747,6 +747,16 @@ struct TargetSelection {
 // Pairing codes stay in the view and are never stored with the selection.
 @MainActor @Observable
 final class PeerConnections {
+    @ObservationIgnored private var liveControls: [ThreadRef: LiveControl] = [:]
+
+    func control(for ref: ThreadRef) -> LiveControl? {
+        if let control = liveControls[ref] { return control }
+        guard let root = try? ServerProcess.stateRoot() else { return nil }
+        let control = LiveControl(root: URL(fileURLWithPath: root), ref: ref)
+        liveControls[ref] = control
+        return control
+    }
+
     fileprivate let work = PeerWork()
     fileprivate let projects = PeerWork()
     fileprivate let notifications = PeerWork()
@@ -776,6 +786,7 @@ final class PeerConnections {
 
 private struct TargetSettings: View {
     let language: UILanguage
+    let connections: PeerConnections
     let work: PeerWork
     @Binding var targets: [PeerTarget]
     @Binding var current: TargetSelection
@@ -1142,7 +1153,13 @@ private struct TargetSettings: View {
         }
 
         if let session = current.session {
+            let ref = ThreadRef(machineId: target.machineId, threadId: session.id)
+            let control = connections.control(for: ref)
             Section {
+                if let control, let operation = control.pending {
+                    LiveReceipt(control: control, operation: operation, language: language,
+                                checked: ref, deviceId: target.deviceId)
+                }
                 Text(verbatim: "\(session.title) · \(session.provider) · \(statusLabel(session.status))")
                 if session.truncated { Text(UIString.peerShortened.text(language)).foregroundStyle(.secondary) }
                 Text(verbatim: session.output ?? UIString.peerNoResult.text(language))
@@ -1154,7 +1171,9 @@ private struct TargetSettings: View {
 
             ForEach(session.approvals) { approval in
                 Section {
-                    Text(verbatim: approval.title).textSelection(.enabled)
+                    Text(verbatim: language.approvalTitle(approval.title)).textSelection(.enabled)
+                    if let summary = approval.approvalSummary { Text(verbatim: language.approvalMessage(summary)) }
+                    if let reason = approval.approvalReason { Text(verbatim: language.approvalMessage(reason)) }
                     if let command = approval.command {
                         Text(verbatim: command).font(.system(.body, design: .monospaced))
                             .textSelection(.enabled)
@@ -1164,9 +1183,9 @@ private struct TargetSettings: View {
                             Button {
                                 confirmAnswer(target, session: session, turn: turn, approval: approval, option: option)
                             } label: {
-                                Text(verbatim: option.name)
+                                Text(verbatim: option.remoteLabel(language))
                             }
-                            .disabled(work.busy)
+                            .disabled(work.busy || control?.locked != false)
                         }
                     } else {
                         Text(UIString.peerAnswerInfo.text(language)).foregroundStyle(.secondary)
@@ -1193,24 +1212,38 @@ private struct TargetSettings: View {
         let detail = """
         \(target.name) · \(target.machineId)
         \(session.title) · \(session.id)
-        \(approval.title)
+        \(language.approvalTitle(approval.title))
+        \(language.approvalMessage(approval.approvalSummary ?? ""))
+        \(language.approvalMessage(approval.approvalReason ?? ""))
         \(approval.command ?? "")
 
-        \(UIString.peerOption.text(language)) · \(option.name)
+        \(UIString.peerOption.text(language)) · \(option.remoteLabel(language))
         """
         work.confirm(UIString.peerAnswer.text(language), detail) {
-            guard current.check?.scope == .full, session.canAnswer, current.session?.turnId == turn else { return }
+            guard current.target == target, current.check?.scope == .full, session.canAnswer,
+                  current.session?.id == session.id, current.session?.turnId == turn else { return }
+            let op = LiveOperation(answerOn: target, session: session, turn: turn,
+                                   requestId: approval.requestId, optionId: option.optionId)
+            let ref = ThreadRef(machineId: target.machineId, threadId: session.id)
             work.start(awaitReceipt: true) {
+                guard let control = connections.control(for: ref), !control.locked else {
+                    throw APIError.invalidResponse(language.liveProblem("unknown"))
+                }
                 current.session = nil
-                current.unknown = false
                 do {
-                    try await withPeerClient {
-                        try await $0.answerTarget(target, id: session.id, turnID: turn,
-                                                  requestID: approval.requestId, optionID: option.optionId)
+                    try await withPeerClient { client in
+                        guard control.begin(op) else { throw APIError.invalidResponse(language.liveProblem("unknown")) }
+                        do {
+                            try await client.answerTarget(target, id: session.id, turnID: turn,
+                                                          requestID: approval.requestId, optionID: option.optionId)
+                            control.finish(op, response: LiveOutcome(outcome: "accepted"))
+                        } catch {
+                            control.finish(op, response: LiveControl.localRejection(error))
+                            throw error
+                        }
                     }
                 } catch {
                     guard !Task.isCancelled else { return }
-                    current.unknown = true
                     work.awaitingReceipt = false
                     try? await fetchSession(target, id: session.id)
                     throw error

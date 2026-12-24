@@ -1,0 +1,241 @@
+import CryptoKit
+import Darwin
+import Foundation
+import Observation
+import ShioriCore
+
+struct LiveJournal {
+    let ref: ThreadRef
+    let file: URL
+
+    init(root: URL, ref: ThreadRef) {
+        self.ref = ref
+        let key = SHA256.hash(data: Data("\(ref.machineId.utf8.count):\(ref.machineId)\(ref.threadId)".utf8))
+            .map { String(format: "%02x", $0) }.joined()
+        file = root.appendingPathComponent("local/live-control-\(key).json")
+    }
+
+    func load() throws -> LiveOperation? {
+        do {
+            let operation = try JSONDecoder().decode(LiveOperation.self, from: Data(contentsOf: file))
+            guard operation.machineId == ref.machineId, operation.id == ref.threadId else {
+                throw CocoaError(.fileReadCorruptFile)
+            }
+            return operation
+        } catch CocoaError.fileReadNoSuchFile {
+            return nil
+        }
+    }
+
+    func save(_ operation: LiveOperation) throws {
+        let directory = file.deletingLastPathComponent()
+        let manager = FileManager.default
+        try manager.createDirectory(at: directory, withIntermediateDirectories: true,
+                                    attributes: [.posixPermissions: 0o700])
+        let temporary = directory.appendingPathComponent(".live-\(UUID().uuidString)")
+        let fd = open(temporary.path, O_WRONLY | O_CREAT | O_EXCL, 0o600)
+        guard fd >= 0 else { throw CocoaError(.fileWriteUnknown) }
+        defer { try? manager.removeItem(at: temporary) }
+        let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+        try handle.write(contentsOf: JSONEncoder().encode(operation))
+        try handle.synchronize()
+        try handle.close()
+        // Publish the complete file without replacing another pending operation.
+        try manager.linkItem(at: temporary, to: file)
+        try syncDirectory()
+    }
+
+    private func syncDirectory() throws {
+        let fd = open(file.deletingLastPathComponent().path, O_RDONLY | O_DIRECTORY)
+        guard fd >= 0 else { throw CocoaError(.fileWriteUnknown) }
+        defer { close(fd) }
+        guard fsync(fd) == 0 else { throw CocoaError(.fileWriteUnknown) }
+    }
+
+    func clear(_ operation: LiveOperation) throws {
+        guard try load() == operation else { throw CocoaError(.fileReadCorruptFile) }
+        try FileManager.default.removeItem(at: file)
+        try syncDirectory()
+    }
+}
+
+@MainActor
+@Observable
+final class LiveControl {
+    let journal: LiveJournal
+    private(set) var session: LiveSession?
+    private(set) var pending: LiveOperation?
+    private(set) var busy = false
+    private(set) var storageFailed = false
+    private(set) var unavailable = false
+    private(set) var revision = 0
+    private(set) var result: LiveOutcome?
+    private var resultTarget: LiveRegistration?
+    // The first keystroke fixes what the user is responding to. Polling must
+    // not silently retarget a queue item to a different turn or permission mode.
+    private var drafts: [LiveRegistration: String] = [:]
+    private var contexts: [LiveRegistration: LiveOperation] = [:]
+    private var fetching = false
+    private var client: APIClient?
+
+    init(root: URL, ref: ThreadRef) {
+        journal = LiveJournal(root: root, ref: ref)
+        do {
+            pending = try journal.load()
+            if let pending, let prompt = pending.prompt {
+                drafts[pending.registration] = prompt
+                contexts[pending.registration] = pending
+            }
+        } catch {
+            storageFailed = true
+        }
+    }
+
+    subscript(target: LiveRegistration) -> String {
+        get { drafts[target] ?? "" }
+        set {
+            drafts[target] = newValue
+            if newValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                contexts[target] = nil
+            } else if contexts[target] == nil, let session, target == session.registration {
+                useCurrentContext(session)
+            }
+        }
+    }
+
+    func needsReview(_ live: LiveSession) -> Bool {
+        guard let target = live.registration, let initial = contexts[target] else { return false }
+        return LiveOperation(live, action: initial.action, prompt: initial.prompt) != initial
+    }
+
+    func useCurrentContext(_ live: LiveSession) {
+        guard let target = live.registration, let action = live.promptAction,
+              let initial = LiveOperation(live, action: action, prompt: drafts[target]),
+              let session, LiveOperation(session, action: action, prompt: initial.prompt) == initial else { return }
+        contexts[target] = initial
+    }
+
+    var locked: Bool { busy || pending != nil || storageFailed }
+
+    func detach() {
+        client = nil
+        session = nil
+    }
+
+    func observe(_ api: APIClient?) async {
+        guard !Task.isCancelled else { return }
+        session = nil
+        client = api
+        unavailable = api == nil
+        guard let api else { return }
+        while !Task.isCancelled, client === api {
+            if !busy && !fetching {
+                await refresh(api)
+            }
+            try? await Task.sleep(for: .seconds(fetching ? 0.2 : 2))
+        }
+    }
+
+    func refresh(_ api: APIClient) async {
+        guard !fetching, !busy, !Task.isCancelled else { return }
+        client = api
+        fetching = true
+        defer { fetching = false }
+        let version = revision
+        let ref = journal.ref
+        let value = try? await withThrowingTaskGroup(of: LiveSession.self) { group in
+            group.addTask { try await api.liveSession(ref) }
+            group.addTask {
+                try await Task.sleep(for: .seconds(8))
+                throw URLError(.timedOut)
+            }
+            defer { group.cancelAll() }
+            return try await group.next()
+        }
+        guard !Task.isCancelled, !busy, version == revision, client === api else { return }
+        if let registration = value?.registration, registration != resultTarget {
+            result = nil
+        }
+        session = value
+        unavailable = value == nil
+    }
+
+    // Settings can also inspect an unsynced session or a replacement pairing.
+    // Only an explicit acknowledgement for the same machine and session clears it.
+    func confirmAfterReview(_ operation: LiveOperation, checked: ThreadRef) {
+        guard !busy, pending == operation, journal.ref == checked else { return }
+        clear(operation)
+    }
+
+    private func clear(_ operation: LiveOperation) {
+        do {
+            try journal.clear(operation)
+            pending = nil
+            storageFailed = false
+        } catch {
+            storageFailed = true
+        }
+    }
+
+    func perform(_ operation: LiveOperation, via api: APIClient) async {
+        guard !locked, client === api, let session,
+              LiveOperation(session, action: operation.action, prompt: operation.prompt,
+                            requestId: operation.requestId, optionId: operation.optionId) == operation,
+              operation.prompt == nil || (!needsReview(session) && operation.prompt == drafts[operation.registration]) else { return }
+        guard begin(operation) else { return }
+        let response: LiveOutcome?
+        do {
+            response = try await api.controlTargetSession(operation)
+        } catch {
+            response = Self.localRejection(error)
+        }
+        finish(operation, response: response)
+    }
+
+    // Also used by Settings, where targets.answer forwards owner RPC errors.
+    // Only explicit refusals clear the journal. A lost response is ambiguous.
+    static func localRejection(_ error: Error) -> LiveOutcome? {
+        guard let code = (error as? APIError)?.code else { return nil }
+        let reason: String
+        switch code {
+        case "request_too_large", "capacity", "quota_exhausted", "unauthorized": reason = code
+        case "forbidden", "read_only", "conflict", "not_found": reason = "changed"
+        case "invalid_params": reason = "invalid"
+        default: return nil
+        }
+        return LiveOutcome(outcome: "rejected", problem: reason)
+    }
+
+    // The settings and session screens serialize their operations through
+    // this same journal, even if one of them closes while awaiting the reply.
+    func begin(_ operation: LiveOperation) -> Bool {
+        guard !locked, operation.machineId == journal.ref.machineId, operation.id == journal.ref.threadId else { return false }
+        result = nil
+        do {
+            try journal.save(operation)
+        } catch {
+            storageFailed = true
+            return false
+        }
+        pending = operation
+        busy = true
+        return true
+    }
+
+    func finish(_ operation: LiveOperation, response: LiveOutcome?) {
+        guard busy, pending == operation else { return }
+        resultTarget = operation.registration
+        result = response
+        if response?.outcome == "accepted" || response?.outcome == "rejected" {
+            if response?.outcome == "accepted", let prompt = operation.prompt,
+               drafts[operation.registration] == prompt {
+                drafts[operation.registration] = nil
+                contexts[operation.registration] = nil
+            }
+            clear(operation)
+        }
+        self.session = nil
+        busy = false
+        revision += 1
+    }
+}

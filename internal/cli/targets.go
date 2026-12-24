@@ -178,14 +178,17 @@ func sendTargetDraft(ctx context.Context, client *remote.Client, id string, gene
 }
 
 type targetOption struct {
+	Kind     string `json:"kind,omitempty"`
 	OptionID string `json:"optionId"`
 	Name     string `json:"name"`
 }
 type targetApproval struct {
-	RequestID string         `json:"requestId"`
-	Title     string         `json:"title"`
-	Command   string         `json:"command,omitempty"`
-	Options   []targetOption `json:"options"`
+	ApprovalSummary string         `json:"approvalSummary,omitempty"`
+	ApprovalReason  string         `json:"approvalReason,omitempty"`
+	RequestID       string         `json:"requestId"`
+	Title           string         `json:"title"`
+	Command         string         `json:"command,omitempty"`
+	Options         []targetOption `json:"options"`
 }
 type targetDetails struct {
 	targetSession
@@ -196,47 +199,73 @@ type targetDetails struct {
 	Approvals []targetApproval `json:"approvals"`
 }
 
+type ownerTurn struct {
+	ID, Prompt, Status, Error string
+	Truncated                 bool
+	Events                    []struct {
+		targetApproval
+		Type, Text, AppName, BundleID, ServerName string
+		Decision                                  *string
+		AutoApproved                              bool
+	}
+}
+
+func (t ownerTurn) output() string {
+	var output strings.Builder
+	for _, e := range t.Events {
+		if e.Type == "text" {
+			output.WriteString(e.Text)
+		}
+	}
+	return output.String()
+}
+
+type ownerSession struct {
+	targetSession
+	OwnerMachineID, CurrentTurnID, PermissionMode, RewindTurnID, ExecutionBlock string
+	DeviceScope                                                                 wire.Scope
+	ReadOnly, CanAnswerPermission, CanStop                                      bool
+	ArchivedAt                                                                  *string
+	CrashRecovery                                                               *domain.CrashRecovery
+	QueuedMessages                                                              []struct{}
+	DraftGeneration                                                             uint64
+	Turns                                                                       []ownerTurn
+}
+
+func readOwnerSession(ctx context.Context, client *remote.Client, t remote.Target, id string) (ownerSession, error) {
+	var detail ownerSession
+	if err := client.RPC(ctx, "threads.getMobile", map[string]string{"id": id}, &detail); err != nil {
+		return ownerSession{}, err
+	}
+	if detail.ID != id || detail.OwnerMachineID != t.MachineID || detail.ReadOnly {
+		return ownerSession{}, domain.ErrConflict
+	}
+	return detail, nil
+}
+
 func showTargetSession(ctx context.Context, t remote.Target, id string) (any, error) {
 	if !domain.ValidID(id) {
 		return nil, domain.Invalid("Invalid session ID")
 	}
 	client := remote.NewClient(t)
 	defer client.Close()
-	var detail struct {
-		targetSession
-		OwnerMachineID, CurrentTurnID string
-		ReadOnly, CanAnswerPermission bool
-		ArchivedAt                    *string
-		Turns                         []struct {
-			ID        string
-			Truncated bool
-			Events    []struct {
-				targetApproval
-				Type, Text, AppName, BundleID, ServerName string
-				Decision                                  *string
-				AutoApproved                              bool
-			}
-		}
-	}
-	if err := client.RPC(ctx, "threads.getMobile", map[string]string{"id": id}, &detail); err != nil {
+	detail, err := readOwnerSession(ctx, client, t, id)
+	if err != nil {
 		return nil, err
 	}
-	if detail.ID != id || detail.OwnerMachineID != t.MachineID || detail.ReadOnly {
-		return nil, domain.ErrConflict
-	}
+	return detail.latest(), nil
+}
+
+func (detail ownerSession) latest() targetDetails {
 	result := targetDetails{targetSession: detail.targetSession}
 	if len(detail.Turns) == 0 {
-		return result, nil
+		return result
 	}
 	turn := detail.Turns[len(detail.Turns)-1]
 	result.TurnID = turn.ID
 	result.Truncated = turn.Truncated
 	result.CanAnswer = detail.CanAnswerPermission && detail.ArchivedAt == nil && detail.Status == "waiting_permission" && domain.ValidID(turn.ID) && (detail.CurrentTurnID == "" || detail.CurrentTurnID == turn.ID)
-	var output strings.Builder
 	for _, event := range turn.Events {
-		if event.Type == "text" {
-			output.WriteString(event.Text)
-		}
 		if event.Type != "permission" || event.AutoApproved || event.Decision != nil || detail.Status != "waiting_permission" || !domain.ValidID(event.RequestID) {
 			continue
 		}
@@ -248,12 +277,13 @@ func showTargetSession(ctx context.Context, t remote.Target, id string) (any, er
 		}
 		result.Approvals = append(result.Approvals, approval)
 	}
-	result.Output = output.String()
-	return result, nil
+	result.Output = turn.output()
+	return result
 }
 
 func registerTargetMethods(s *state.Store, syncer *remote.SyncManager, methods socketapi.Methods) {
 	registerHandoffMethods(s, methods)
+	registerLiveMethods(s, methods)
 	methods["targets.list"] = handle(func(_ context.Context, _ struct{}) (any, error) {
 		targets, err := remote.ListTargets(s.Root())
 		if err != nil {
@@ -305,7 +335,7 @@ func registerTargetMethods(s *state.Store, syncer *remote.SyncManager, methods s
 		defer cl.Close()
 		err = cl.RPC(ctx, "threads.answerPermission", map[string]string{"id": p.ID, "turnId": p.TurnID, "requestId": p.RequestID, "optionId": p.OptionID}, nil)
 		if err != nil {
-			return nil, fmt.Errorf("Approval response failed or reply lost. Inspect session %s on the target before trying again. %v", p.ID, err)
+			return nil, fmt.Errorf("Approval response failed or reply lost. Inspect session %s on the target before trying again. %w", p.ID, err)
 		}
 		return struct{}{}, nil
 	})
