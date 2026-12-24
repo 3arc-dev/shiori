@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"slices"
 	"strings"
 	"testing"
@@ -9,6 +10,33 @@ import (
 	"github.com/3arc-dev/shiori/internal/socketclient"
 	"github.com/3arc-dev/shiori/internal/state"
 )
+
+func TestLegacyDaemonFallbackOnlyRetriesLimitedReads(t *testing.T) {
+	for _, tc := range []struct {
+		method string
+		args   params
+		code   string
+		want   int
+	}{
+		{"threads.get", params{"id": "s", "turnLimit": 1}, "invalid_params", 2},
+		{"threads.get", params{"id": "s"}, "invalid_params", 1},
+		{"threads.get", params{"id": "s", "turnLimit": 6}, "conflict", 1},
+		{"threads.answerPermission", params{"id": "s"}, "invalid_params", 1},
+	} {
+		calls := 0
+		call := func(_ context.Context, method string, args, _ any) error {
+			calls++
+			p := args.(params)
+			if method != tc.method || p["id"] != "s" || calls > 1 && len(p) != 1 {
+				t.Fatal("unexpected fallback", method, args)
+			}
+			return &socketclient.RPCError{Code: tc.code}
+		}
+		if err := callCore(t.Context(), call, tc.method, tc.args, nil); err == nil || calls != tc.want {
+			t.Fatal(tc, calls, err)
+		}
+	}
+}
 
 func TestApprovalActionsRequireCurrentRequestAndTypedPopupChoice(t *testing.T) {
 	request := domain.Event{"type": "permission", "requestId": "r", "approvalRisk": "high", "approvalConfidence": 0.98,

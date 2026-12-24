@@ -147,7 +147,9 @@ for n in {3..8}; do
 done
 launch "$link"
 recall_first() {
-    key End Up
+    # The window may be mapped before its session is ready. Target the
+    # editor explicitly and clear the selection left by has_input.
+    key ctrl+b m i End Up
     has_input 'first prompt'
 }
 wait_for recall_first

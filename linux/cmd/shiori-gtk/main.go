@@ -270,6 +270,18 @@ func (w *window) notice(message string) {
 	w.alert.SetVisible(message != "")
 }
 
+func callCore(ctx context.Context, call func(context.Context, string, any, any) error, method string, args, result any) error {
+	err := call(ctx, method, args, result)
+	// Older daemons reject turnLimit. Retry only this read, whether the
+	// caller needs the conversation or the latest pending approvals.
+	p, _ := args.(params)
+	var rpcErr *socketclient.RPCError
+	if method == "threads.get" && p["turnLimit"] != nil && errors.As(err, &rpcErr) && rpcErr.Code == "invalid_params" {
+		return call(ctx, method, params{"id": p["id"]}, result)
+	}
+	return err
+}
+
 func (w *window) rpc(method string, args, result any, done func(error)) {
 	c := w.core
 	if c == nil {
@@ -294,7 +306,7 @@ func (w *window) rpc(method string, args, result any, done func(error)) {
 			ctx, stop = context.WithTimeout(w.ctx, timeout)
 			defer stop()
 		}
-		err := c.Call(ctx, method, args, result)
+		err := callCore(ctx, c.Call, method, args, result)
 		glib.IdleAdd(func() { done(err) })
 	}()
 }
@@ -402,12 +414,7 @@ func (w *window) refresh() {
 					break
 				}
 				detail = &session{}
-				args := summary.detailArgs(start)
-				err = c.Call(ctx, "threads.get", args, detail)
-				var rpcErr *socketclient.RPCError
-				if args["turnLimit"] != nil && errors.As(err, &rpcErr) && rpcErr.Code == "invalid_params" {
-					err = c.Call(ctx, "threads.get", params{"id": id}, detail)
-				}
+				err = callCore(ctx, c.Call, "threads.get", summary.detailArgs(start), detail)
 				if err == nil && !matchesSession(*detail, id, expected) {
 					// A deleted legacy ID may now resolve as a prefix of an unrelated ID.
 					detail = nil
