@@ -183,8 +183,8 @@ func TestDesktopNotificationKinds(t *testing.T) {
 			w.seen["a"] = prev
 		}
 		s := session{Thread: domain.Thread{ID: "a", Status: tc.after}, FinishedTurnCount: tc.finished}
-		for _, p := range []preferences{{NotifyPermission: true}, {NotifyCompletion: true}, {NotifyDraft: true}} {
-			w.prefs = p
+		for _, p := range []displayPreferences{{NotifyPermission: true}, {NotifyCompletion: true}, {NotifyDraft: true}} {
+			w.prefs.displayPreferences = p
 			want := map[string]bool{"Approval required": p.NotifyPermission, "Reply ready": p.NotifyCompletion, "Run failed": p.NotifyCompletion, "New draft": p.NotifyDraft}
 			if title, enabled := w.notification(s); title != tc.label || enabled != want[tc.label] {
 				t.Fatalf("%+v: got %q, %v with %+v", tc, title, enabled, p)

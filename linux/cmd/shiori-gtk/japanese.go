@@ -788,7 +788,10 @@ var japaneseUI = map[string]string{
 
 	"The draft changed. Review it on the destination computer.": "下書きが変更されました。引き継ぎ先のコンピュータで確認してください。",
 
-	"The language change takes effect the next time Shiori starts.": "表示言語は次回 Shiori を起動したときに切り替わります。",
+	"Save and restart Shiori to change the display language.": "表示言語の変更は、保存して Shiori を再起動すると反映されます。",
+	"Saved. Restart Shiori to apply the new language.":        "保存しました。表示言語を切り替えるには Shiori を再起動してください。",
+	"Save key": "キーを保存",
+	"Saved.":   "保存しました。",
 
 	"The memo failed. Continuing with recent turns.": "引き継ぎメモを作成できませんでした。直近のターンで引き継ぎを続けます。",
 

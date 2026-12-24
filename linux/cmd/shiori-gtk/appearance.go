@@ -35,16 +35,20 @@ func (s *fontSize) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-type preferences struct {
-	Pinned                                          []string `json:"-"`
-	ProjectPins, Collapsed                          map[string]bool
-	ExpandArchive                                   bool
+type displayPreferences struct {
 	NotifyPermission, NotifyCompletion, NotifyDraft bool
-	Prefix, Light, Dark, Fixed                      string
-	Provider, Language                              string
+	Prefix, Light, Dark, Fixed, Language            string
 	FontSize                                        fontSize
-	HiddenProviders, HiddenQuotas                   map[string]bool
 	Custom                                          []theme
+}
+
+type preferences struct {
+	displayPreferences
+	Pinned                        []string `json:"-"`
+	ProjectPins, Collapsed        map[string]bool
+	ExpandArchive                 bool
+	Provider                      string
+	HiddenProviders, HiddenQuotas map[string]bool
 }
 
 func preferencesPath() (string, error) {
@@ -57,8 +61,11 @@ func preferencesPath() (string, error) {
 
 func loadPrefs() preferences {
 	p := preferences{
-		Prefix: "b", Light: "dayfox", Dark: "nightfox", Provider: "codex", FontSize: defaultFontSize,
-		NotifyPermission: true, NotifyCompletion: true, NotifyDraft: true,
+		Provider: "codex",
+		displayPreferences: displayPreferences{
+			Prefix: "b", Light: "dayfox", Dark: "nightfox", FontSize: defaultFontSize,
+			NotifyPermission: true, NotifyCompletion: true, NotifyDraft: true,
+		},
 	}
 	if path, err := preferencesPath(); err == nil {
 		if data, err := os.ReadFile(path); err == nil {

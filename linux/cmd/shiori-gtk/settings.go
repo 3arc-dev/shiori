@@ -11,6 +11,7 @@ import (
 
 	"github.com/3arc-dev/shiori/internal/domain"
 	"github.com/3arc-dev/shiori/internal/provider"
+	"github.com/diamondburned/gotk4/pkg/glib/v2"
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
 )
 
@@ -133,7 +134,11 @@ func (w *window) openSettings(sectionName string) {
 	for _, s := range sections {
 		panel := column(14)
 		margin(&panel.Widget, 24, 24)
-		stack.AddTitled(scroller(panel), s.name, tr(s.name))
+		var page gtk.Widgetter = panel
+		if s.name != "Display" {
+			page = scroller(panel)
+		}
+		stack.AddTitled(page, s.name, tr(s.name))
 		panels[s.name] = panel
 	}
 	show := func() {
@@ -160,8 +165,37 @@ func (w *window) openSettings(sectionName string) {
 	win.Present()
 }
 
-func (w *window) displaySettings(win *gtk.Window, b *gtk.Box) {
-	b.Append(namedField(tr("Language"), dropdown([]string{"system", "ja", "en"}, w.prefs.Language, func(v string) string {
+func (w *window) saveSettings(next preferences, result *gtk.Label) bool {
+	if err := next.write(); err != nil {
+		result.SetText(tr("Could not save desktop settings. ") + errorText(err))
+		return false
+	}
+	w.prefs = next
+	result.SetText(tr("Saved."))
+	return true
+}
+
+func (w *window) displaySettings(win *gtk.Window, panel *gtk.Box) {
+	draft := w.prefs.displayPreferences
+	b := column(14)
+	panel.Append(scroller(b))
+	result := paragraph("")
+	save := button(tr("Save"), func() {
+		next := w.prefs
+		next.displayPreferences = draft
+		if !w.saveSettings(next, result) {
+			return
+		}
+		w.applyStyle()
+		w.renderHeader()
+		if useJapanese(draft.Language, glib.GetLanguageNames()) != japanese {
+			result.SetText(tr("Saved. Restart Shiori to apply the new language."))
+		}
+	}, "suggested-action")
+	panel.Append(row(8, result, save))
+	changed := func() { result.SetText(tr("Unsaved changes")) }
+
+	b.Append(namedField(tr("Language"), dropdown([]string{"system", "ja", "en"}, draft.Language, func(v string) string {
 		switch v {
 		case "ja":
 			return "日本語"
@@ -171,29 +205,28 @@ func (w *window) displaySettings(win *gtk.Window, b *gtk.Box) {
 			return tr("System")
 		}
 	}, func(v string) {
-		w.prefs.Language = v
-		w.savePrefs()
+		draft.Language = v
+		changed()
 	})))
-	b.Append(paragraph(tr("The language change takes effect the next time Shiori starts."), "dim-label"))
+	b.Append(paragraph(tr("Save and restart Shiori to change the display language.")))
 	size := gtk.NewSpinButtonWithRange(minFontSize, maxFontSize, 1)
-	size.SetValue(float64(w.prefs.FontSize))
+	size.SetValue(float64(draft.FontSize))
 	size.ConnectValueChanged(func() {
-		w.prefs.FontSize = fontSize(size.ValueAsInt())
-		w.applyStyle()
-		w.savePrefs()
+		draft.FontSize = fontSize(size.ValueAsInt())
+		changed()
 	})
 	b.Append(namedField(tr("Font size"), row(6, size, label("pt"), label(tr("Sample text"), "message"))))
 	notifications := column(5, label(tr("Desktop notifications"), "heading"))
 	addNotification := func(title string, enabled *bool) {
 		c := check(title, *enabled)
-		c.ConnectToggled(func() { *enabled = c.Active(); w.savePrefs() })
+		c.ConnectToggled(func() { *enabled = c.Active(); changed() })
 		notifications.Append(c)
 	}
-	addNotification(tr("Notify when approval is required"), &w.prefs.NotifyPermission)
-	addNotification(tr("Notify when tasks complete or fail"), &w.prefs.NotifyCompletion)
-	addNotification(tr("Notify about new drafts"), &w.prefs.NotifyDraft)
+	addNotification(tr("Notify when approval is required"), &draft.NotifyPermission)
+	addNotification(tr("Notify when tasks complete or fail"), &draft.NotifyCompletion)
+	addNotification(tr("Notify about new drafts"), &draft.NotifyDraft)
 	b.Append(notifications)
-	b.Append(namedField(tr("Session prefix"), dropdown(strings.Split("abcdefghijklmnopqrstuvwxyz", ""), w.prefs.Prefix, func(x string) string { return "Ctrl+" + strings.ToUpper(x) }, func(x string) { w.prefs.Prefix = x; w.savePrefs(); w.renderHeader() })))
+	b.Append(namedField(tr("Session prefix"), dropdown(strings.Split("abcdefghijklmnopqrstuvwxyz", ""), draft.Prefix, func(x string) string { return "Ctrl+" + strings.ToUpper(x) }, func(x string) { draft.Prefix = x; changed() })))
 	b.Append(paragraph(tr("After the prefix, press Space to search, N for a new session, Shift+N for a project, B or F for navigation, or U for the next unread session."), "dim-label"))
 	b.Append(paragraph(tr("Ctrl+Q quits Shiori unless you choose it as the session prefix."), "dim-label"))
 	b.Append(gtk.NewSeparator(gtk.OrientationHorizontal))
@@ -208,7 +241,7 @@ func (w *window) displaySettings(win *gtk.Window, b *gtk.Box) {
 			if variant == "" {
 				ids = append(ids, "")
 			}
-			for _, t := range append(slices.Clip(w.themes), w.prefs.Custom...) {
+			for _, t := range append(slices.Clip(w.themes), draft.Custom...) {
 				if variant != "" && t.Variant != "" && t.Variant != variant {
 					continue
 				}
@@ -220,13 +253,12 @@ func (w *window) displaySettings(win *gtk.Window, b *gtk.Box) {
 			}
 			themes.Append(namedField(title, dropdown(ids, *dest, func(id string) string { return names[id] }, func(id string) {
 				*dest = id
-				w.applyStyle()
-				w.savePrefs()
+				changed()
 			})))
 		}
-		add(tr("Fixed theme"), &w.prefs.Fixed, "")
-		add(tr("Light"), &w.prefs.Light, "light")
-		add(tr("Dark"), &w.prefs.Dark, "dark")
+		add(tr("Fixed theme"), &draft.Fixed, "")
+		add(tr("Light"), &draft.Light, "light")
+		add(tr("Dark"), &draft.Dark, "dark")
 	}
 	draw()
 	status := paragraph("", "error")
@@ -243,20 +275,18 @@ func (w *window) displaySettings(win *gtk.Window, b *gtk.Box) {
 				status.SetText(errorText(err))
 				return
 			}
-			w.prefs.Custom = slices.DeleteFunc(w.prefs.Custom, func(v theme) bool { return v.ID == t.ID })
-			w.prefs.Custom = append(w.prefs.Custom, t)
-			w.prefs.Fixed = t.ID
-			w.applyStyle()
-			w.savePrefs()
+			draft.Custom = slices.DeleteFunc(slices.Clone(draft.Custom), func(v theme) bool { return v.ID == t.ID })
+			draft.Custom = append(draft.Custom, t)
+			draft.Fixed = t.ID
+			changed()
 			draw()
 			status.SetText("")
 		})
 	}), button(tr("Reset themes"), func() {
-		w.prefs.Fixed = ""
-		w.prefs.Light = "dayfox"
-		w.prefs.Dark = "nightfox"
-		w.savePrefs()
-		w.applyStyle()
+		draft.Fixed = ""
+		draft.Light = "dayfox"
+		draft.Dark = "nightfox"
+		changed()
 		draw()
 	})))
 	b.Append(status)
@@ -313,9 +343,9 @@ func (w *window) providerSettings(_ *gtk.Window, b *gtk.Box) {
 			result.SetText(tr("Select at least one provider."))
 			return
 		}
-		w.prefs.HiddenProviders = hidden
-		w.savePrefs()
-		result.SetText(tr("Provider selection saved."))
+		next := w.prefs
+		next.HiddenProviders = hidden
+		w.saveSettings(next, result)
 	}
 	b.Append(row(6, button(tr("Check again"), refresh), button(tr("Refresh models"), func() { w.loadModels(true) }), space(), button(tr("Save"), save, "suggested-action")))
 	b.Append(result)
@@ -369,13 +399,25 @@ func (w *window) permissionSettings(win *gtk.Window, b *gtk.Box) {
 func (w *window) quotaSettings(_ *gtk.Window, b *gtk.Box) {
 	b.Append(paragraph(tr("Hidden quotas are still refreshed and checked before sending. The last available values stay visible during a refresh."), "dim-label"))
 	choices := row(8)
+	hidden := maps.Clone(w.prefs.HiddenQuotas)
+	status := paragraph("")
 	for _, tool := range []string{"codex", "agy", "opencode", "grokbot"} {
 		name := map[string]string{"codex": "Codex", "agy": "Antigravity", "opencode": "OpenCode Go", "grokbot": "Grok Build"}[tool]
 		c := check(name, !w.prefs.HiddenQuotas[tool])
-		c.ConnectToggled(func() { w.prefs.HiddenQuotas[tool] = !c.Active(); w.savePrefs(); w.renderQuota() })
+		c.ConnectToggled(func() {
+			hidden[tool] = !c.Active()
+			status.SetText(tr("Unsaved changes"))
+		})
 		choices.Append(c)
 	}
 	b.Append(choices)
+	b.Append(row(8, status, button(tr("Save"), func() {
+		next := w.prefs
+		next.HiddenQuotas = maps.Clone(hidden)
+		if w.saveSettings(next, status) {
+			w.renderQuota()
+		}
+	}, "suggested-action")))
 	w.quotaPanel = column(10)
 	b.Append(w.quotaPanel)
 	w.renderQuota()
@@ -396,7 +438,7 @@ func (w *window) quotaSettings(_ *gtk.Window, b *gtk.Box) {
 		})
 	}
 	b.Append(result)
-	b.Append(row(6, key, button(tr("Save"), func() {
+	b.Append(row(6, key, button(tr("Save key"), func() {
 		if key.Text() != "" {
 			update(key.Text())
 		}
