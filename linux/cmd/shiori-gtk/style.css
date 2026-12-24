@@ -61,6 +61,18 @@
     border-radius: 12px;
     padding: 14px;
 }
+.shiori .approval-popup {
+    background: @sh0;
+    padding: 8px;
+    border: 1px solid @edge;
+    border-radius: 12px;
+    box-shadow: 0 3px 12px alpha(black,0.18);
+}
+.shiori .permission.high-risk {
+    border: 2px solid #e34242;
+    background: alpha(#e34242,0.13);
+}
+.shiori .risk-title { font-weight: 800; }
 .shiori .composer { border: 1px solid alpha(@sh5,0.27); border-radius: 14px; padding: 6px; }
 .shiori .composer:focus-within { border-color: @shd; }
 .shiori textview, .shiori textview text {

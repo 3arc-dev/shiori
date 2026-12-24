@@ -49,6 +49,9 @@ func approvalText(event domain.Event) string {
 	if c, ok := event["approvalContext"].(map[string]any); ok && !masked {
 		lines = append(lines, approvalDetails(c)...)
 	}
+	if review := approvalScore(event); review != "" {
+		lines = append(lines, review)
+	}
 	return strings.Join(lines, "\n")
 }
 
@@ -280,39 +283,6 @@ func exactCandidates(event domain.Event) []string {
 	return commands
 }
 
-func (w *window) approval(sessionID, turnID string, event domain.Event) *gtk.Box {
-	b := column(10, label(tr("Approval required"), "strong"), paragraph(approvalText(event), "monospace"))
-	b.AddCSSClass("permission")
-	request := str(event, "requestId")
-	options, _ := event["options"].([]any)
-	for _, item := range options {
-		option, _ := item.(map[string]any)
-		id, name := str(option, "optionId"), str(option, "name", "optionId")
-		if id == "" || request == "" {
-			continue
-		}
-		choice := button("", func() {
-			args := params{"id": sessionID, "turnId": turnID, "requestId": request, "optionId": id}
-			b.SetSensitive(false)
-			w.rpc("threads.answerPermission", args, nil, func(err error) {
-				if err != nil {
-					w.notice(errorText(err))
-					b.SetSensitive(true)
-				}
-				w.refresh()
-			})
-		})
-		l := label(approvalMessage(name))
-		l.SetWrap(true)
-		choice.SetChild(l)
-		b.Append(choice)
-	}
-	if commands := exactCandidates(event); len(commands) > 0 {
-		b.Append(button(tr("Review exact commands…"), func() { w.exactRules(commands) }, "flat"))
-	}
-	return b
-}
-
 func (w *window) queue(s session) {
 	section := column(8)
 	section.AddCSSClass("queue")
@@ -395,12 +365,33 @@ func (w *window) dequeue(id string, m domain.QueuedMessage) {
 	})
 }
 
+func recoveryText(c *domain.CrashRecovery) string {
+	if !japanese || c.Error == "" {
+		return c.Error
+	}
+	switch c.Reason {
+	case "approval_resolved":
+		return tr("The approval outcome was reviewed. Check the workspace before resuming.")
+	case "approval_outcome_unknown":
+		return tr("The approval outcome is unknown. Check the workspace and provider for side effects.")
+	case "waiting_permission":
+		return tr("Automatic resume was paused because Shiori exited while waiting for approval.")
+	case "retry_limit":
+		return fmt.Sprintf(tr("Automatic resume stopped after reaching the limit of %d attempts."), c.MaxAttempts)
+	case "resume_failed":
+		if c.Error == "The automatically resumed turn ended with an error." {
+			return tr("The automatically resumed turn ended with an error.")
+		}
+	}
+	return problemText(c.Error)
+}
+
 func (w *window) recovery(s session) {
 	c := s.CrashRecovery
 	b := column(6, label(tr("Interrupted run"), "strong"))
 	b.AddCSSClass("notice")
 	if c.Error != "" {
-		b.Append(paragraph(problemText(c.Error)))
+		b.Append(paragraph(recoveryText(c)))
 	}
 	if s.writable() && !s.Running() {
 		if c.Reason == "approval_outcome_unknown" {

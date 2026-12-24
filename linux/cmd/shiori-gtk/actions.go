@@ -174,6 +174,11 @@ func (w *window) rename(s session) {
 	if !s.writable() || w.renaming || w.pending["threads.setTitle/"+s.ID] {
 		return
 	}
+	for _, busy := range w.answering {
+		if busy {
+			return
+		}
+	}
 	w.renaming = true
 	win, b := dialog(w.win, tr("Rename session"), 440, -1)
 	win.ConnectHide(func() { w.renaming = false })

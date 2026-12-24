@@ -13,9 +13,9 @@ import (
 )
 
 type turnView struct {
-	turn                           domain.Turn
-	view                           *gtk.Box
-	editable, canAnswer, canRewind bool
+	turn                domain.Turn
+	view                *gtk.Box
+	editable, canRewind bool
 }
 
 type readingPosition struct {
@@ -62,6 +62,7 @@ func (w *window) buildConversation() {
 	margin(&w.jumpButtons.Widget, 6, 16)
 	w.jumpButtons.SetVisible(false)
 	overlay.AddOverlay(w.jumpButtons)
+	w.buildApprovals(overlay)
 	w.chatPane = column(0, overlay)
 	w.chatPane.SetVExpand(true)
 	w.resetChat()
@@ -233,7 +234,7 @@ func (w *window) renderConversation() {
 	i := 0
 	for j := w.first; j < len(turns) && i < len(w.visible); j++ {
 		v := w.visible[i]
-		if !reflect.DeepEqual(v.turn, turns[j]) || v.editable != s.writable() || v.canAnswer != canAnswer(*s, j) || v.canRewind != s.canRewind() {
+		if !reflect.DeepEqual(v.turn, turns[j]) || v.editable != s.writable() || v.canRewind != s.canRewind() {
 			break
 		}
 		i++
@@ -245,7 +246,7 @@ func (w *window) renderConversation() {
 	for j := w.first + i; j < len(turns); j++ {
 		v := w.renderTurn(*s, j)
 		w.turns.Append(v)
-		w.visible = append(w.visible, turnView{turns[j], v, s.writable(), canAnswer(*s, j), s.canRewind()})
+		w.visible = append(w.visible, turnView{turns[j], v, s.writable(), s.canRewind()})
 	}
 	if e != nil && e.unavailable {
 		w.feed.SetVAlign(gtk.AlignStart)
@@ -489,11 +490,6 @@ func (w *window) question(author, text string, files []domain.Attachment, when s
 	return b
 }
 
-func canAnswer(s session, i int) bool {
-	return s.writable() && s.Status == "waiting_permission" && i == len(s.Turns)-1 &&
-		(s.CanAnswerPermission == nil || *s.CanAnswerPermission)
-}
-
 func (w *window) renderTurn(s session, i int) *gtk.Box {
 	t := s.Turns[i]
 	// Streaming replaces the entire turn on every change.
@@ -543,13 +539,6 @@ func (w *window) renderTurn(s session, i int) *gtk.Box {
 		}
 	}
 	flush()
-	if canAnswer(s, i) {
-		for _, event := range t.Events {
-			if event["type"] == "permission" && str(event, "requestId") != "" && event["decision"] == nil && event["autoApproved"] != true && event["autoApprovedReason"] != "model" {
-				b.Append(w.approval(s.ID, t.ID, event))
-			}
-		}
-	}
 	kind, message, reset := domain.ResolveTurnError(t)
 	if message != "" || t.Status == "error" {
 		if message == "" {

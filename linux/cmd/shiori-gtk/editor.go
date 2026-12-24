@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/3arc-dev/shiori/internal/domain"
+	"github.com/3arc-dev/shiori/internal/socketclient"
 )
 
 // An editor belongs to a session, not to whichever row is currently selected.
@@ -17,6 +18,7 @@ type editor struct {
 	generation                      uint64
 	busy, running, awaiting, taking bool
 	unavailable                     bool
+	sendConflict                    bool
 	sending                         *submission
 	problem                         string
 }
@@ -48,6 +50,9 @@ func (e *editor) observe(s session) {
 	}
 	e.awaiting = false
 	e.running = s.Running()
+	if e.sendConflict && s.CrashRecovery != nil && s.CrashRecovery.Reason == "approval_outcome_unknown" {
+		e.problem = tr("Choose Review unresolved approvals, check for side effects, then Mark reviewed. Check the conversation and queue before sending your draft again.")
+	}
 	if e.dirty() || e.problem != "" {
 		if e.generation != s.Generation && e.problem == "" {
 			e.problem = tr("The draft changed elsewhere. Review it before replacing either version.")
@@ -112,6 +117,8 @@ func (e *editor) next(keep bool) *editRequest {
 // Restore the pending prompt without erasing anything typed after Send.
 // A transport failure can be ambiguous. Pause all writes until reviewed.
 func (e *editor) failed(err error) {
+	var rpc *socketclient.RPCError
+	e.sendConflict = e.sending != nil && errors.As(err, &rpc) && rpc.Code == "conflict"
 	if e.sending != nil {
 		d := e.sending.draft
 		if e.value.Prompt != "" {
@@ -197,6 +204,7 @@ func (e *editor) takeMessage(m domain.QueuedMessage, fresh *session, err error) 
 func (e *editor) review(s session, keep bool) {
 	if e.id == "" {
 		e.problem = ""
+		e.sendConflict = false
 		if !keep {
 			e.update(e.saved)
 		}

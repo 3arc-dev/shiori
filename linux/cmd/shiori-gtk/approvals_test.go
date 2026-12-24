@@ -2,10 +2,97 @@ package main
 
 import (
 	"slices"
+	"strings"
 	"testing"
 
+	"github.com/3arc-dev/shiori/internal/domain"
+	"github.com/3arc-dev/shiori/internal/socketclient"
 	"github.com/3arc-dev/shiori/internal/state"
 )
+
+func TestApprovalActionsRequireCurrentRequestAndTypedPopupChoice(t *testing.T) {
+	request := domain.Event{"type": "permission", "requestId": "r", "approvalRisk": "high", "approvalConfidence": 0.98,
+		"options": []any{params{"optionId": "yes", "kind": "allow_once"}, params{"optionId": "deny", "kind": "reject_once"}, params{"optionId": "always", "kind": "allow_always"}, params{"optionId": "untyped", "name": "Allow once"}}}
+	s := session{Thread: domain.Thread{ID: "a", Status: "waiting_permission", Turns: []domain.Turn{{ID: "t", Events: []domain.Event{
+		request, {"type": "permission", "requestId": "auto", "autoApprovedReason": " Model "}, {"type": "permission", "requestId": "done", "decision": "accept"},
+	}}}}, CurrentTurnID: "t"}
+	if got := approvalScore(request); got != "High risk  ·  Confidence 98%" {
+		t.Fatal(got)
+	}
+	if approvalScore(domain.Event{"approvalSource": "secret", "approvalRisk": "high", "approvalConfidence": 0.9}) != "" {
+		t.Fatal("leaked masked metadata")
+	}
+	if approvalScore(domain.Event{"approvalSource": "rule"}) != "" {
+		t.Fatal("invented score")
+	}
+	w := window{sel: s.ID, detail: &s, sessions: []session{s}}
+	w.answering = map[permissionID]bool{}
+	cards := w.requestCards()
+	if len(cards) != 1 || !w.canSubmitAnswer(cards[0], "always") || w.canSubmitAnswer(cards[0], "missing") {
+		t.Fatal(cards)
+	}
+	card := cards[0]
+	w.sel = "other"
+	w.waiting = map[string]*waitingSession{s.ID: {summary: s, requests: s.pendingRequests()}}
+	popup := w.requestCards()[0]
+	if w.canSubmitAnswer(card, "always") || w.canSubmitAnswer(popup, "always") || w.canSubmitAnswer(popup, "untyped") || !w.canSubmitAnswer(popup, "yes") || !w.canSubmitAnswer(popup, "deny") {
+		t.Fatal("popup choice not scoped")
+	}
+	w.answering[card.id] = true
+	if w.canSubmitAnswer(popup, "deny") {
+		t.Fatal("duplicate response")
+	}
+	w.answering[card.id] = false
+	if len(w.requestCards()) != 0 {
+		t.Fatal("acknowledged response reappeared")
+	}
+	delete(w.answering, card.id)
+	no := false
+	w.sessions[0].CanAnswerPermission = &no
+	if w.canSubmitAnswer(popup, "yes") {
+		t.Fatal("capability ignored")
+	}
+	if approvalGone(s, nil, card.id) {
+		t.Fatal("pending conflict suppressed")
+	}
+	s.Turns[0].Events = []domain.Event{{"type": "permission", "requestId": "second"}}
+	if !approvalGone(s, nil, card.id) {
+		t.Fatal("another request kept stale conflict alive")
+	}
+	s.ID = "ab"
+	if approvalGone(s, nil, card.id) {
+		t.Fatal("unrelated session suppressed an error")
+	}
+	s.CurrentTurnID = "new"
+	if len(s.pendingRequests()) != 0 {
+		t.Fatal("answered an earlier turn")
+	}
+}
+
+func TestUnknownApprovalSendRecoveryPreservesInput(t *testing.T) {
+	s := session{Thread: domain.Thread{ID: "abc", Draft: &domain.Draft{Prompt: "retain this"}}}
+	e := editSession(s)
+	if !e.submit() {
+		t.Fatal("submission blocked")
+	}
+	e.failed(&socketclient.RPCError{Code: "conflict", Message: "conflict"})
+	s.CrashRecovery = &domain.CrashRecovery{Reason: "approval_outcome_unknown"}
+	e.observe(s)
+	if !strings.Contains(e.problem, "Mark reviewed") || e.value.Prompt != "retain this" {
+		t.Fatalf("%+v", e)
+	}
+	old := japanese
+	t.Cleanup(func() { japanese = old })
+	japanese = true
+	c := domain.CrashRecovery{Reason: "retry_limit", MaxAttempts: 3, Error: "limit"}
+	if !strings.Contains(recoveryText(&c), "3回") {
+		t.Fatal(recoveryText(&c))
+	}
+	c.Reason, c.Error = "resume_failed", "Provider diagnostics"
+	if recoveryText(&c) != c.Error {
+		t.Fatal("lost provider diagnostics")
+	}
+}
 
 func TestPreviewIncludesEffectiveRules(t *testing.T) {
 	base := []string{"shell global", "shell project"}

@@ -115,6 +115,7 @@ type window struct {
 
 	conversation
 	composer
+	permissionUI
 }
 
 func newWindow(app *gtk.Application) *window {
@@ -147,7 +148,7 @@ func newWindow(app *gtk.Application) *window {
 	w.draftBanner = row(8)
 	w.draftBanner.AddCSSClass("notice")
 	w.draftBanner.SetVisible(false)
-	w.mainPane = column(0, w.header, w.alert, w.draftBanner, w.chatPane, w.composePane)
+	w.mainPane = column(0, w.header, w.alert, w.draftBanner, w.chatPane, w.approvalDock, w.composePane)
 	w.mainPane.SetHExpand(true)
 	pane := gtk.NewPaned(gtk.OrientationHorizontal)
 	pane.SetStartChild(w.sidebar)
@@ -499,6 +500,7 @@ func (w *window) loaded(list []session, projects []domain.Project, detail *sessi
 		w.renderConversation()
 	}
 	w.showEditor()
+	w.syncApprovals()
 }
 
 func (w *window) open(id string) {
@@ -527,6 +529,7 @@ func (w *window) choose(id string) {
 	w.search.SetText("")
 	w.showSelection()
 	w.resetChat()
+	w.drawApprovals()
 	w.renderHeader()
 	w.composePane.SetSensitive(false)
 	w.refresh()

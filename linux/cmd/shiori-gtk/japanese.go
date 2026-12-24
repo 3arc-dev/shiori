@@ -3,6 +3,22 @@ package main
 // English labels double as keys. Keep messages from the core and approvals
 // in separate tables so free-form text is never translated as a control.
 var japaneseUI = map[string]string{
+	"Low risk":                 "低リスク",
+	"Medium risk":              "中リスク",
+	"High risk":                "高リスク",
+	"Confidence %.0f%%":        "確信度 %.0f%%",
+	"Deny once":                "今回のみ拒否",
+	"Always deny":              "常に拒否",
+	"Pending approvals  ·  %d": "承認待ち  ·  %d 件",
+	"Answer this request on the computer running the session.":                                                                                          "セッションを実行中のコンピュータで回答してください。",
+	"The approval changed. Check the session before answering again.":                                                                                   "承認の状態が変わりました。もう一度回答する前にセッションを確認してください。",
+	"Choose Review unresolved approvals, check for side effects, then Mark reviewed. Check the conversation and queue before sending your draft again.": "「未解決の承認を確認」で操作の影響を確認し、「確認済みにする」を選んでください。下書きの再送前に会話とキューを確認してください。",
+	"The approval outcome was reviewed. Check the workspace before resuming.":                                                                           "承認した操作の結果は確認済みです。作業の状況を確認してから再開してください。",
+	"The approval outcome is unknown. Check the workspace and provider for side effects.":                                                               "承認した操作の結果が不明です。作業環境とプロバイダで実際の処理結果を確認してください。",
+	"Automatic resume was paused because Shiori exited while waiting for approval.":                                                                     "承認待ちの間に Shiori が終了したため、自動再開を一時停止しました。",
+	"Automatic resume stopped after reaching the limit of %d attempts.":                                                                                 "自動再開の上限（%d回）に達したため、再試行を停止しました。",
+	"The automatically resumed turn ended with an error.":                                                                                               "自動再開したターンでエラーが発生しました。",
+
 	"Keyboard":                              "キーボード",
 	"Restore defaults":                      "初期設定に戻す",
 	"Next session":                          "次のセッション",
