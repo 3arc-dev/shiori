@@ -41,6 +41,8 @@ make -C linux install
 xdg-mime default dev._3arc.shiori.desktop x-scheme-handler/shiori
 ```
 
+To build, install, and open the app in one step, run `./scripts/install-linux.sh` from the repository root. The script stops the installed GUI and restarts the user daemon if it was running. Finish active runs before updating. Set `PREFIX` to install somewhere other than `~/.local`.
+
 The default prefix is `~/.local`. Installation writes **both** executables, the theme catalog, the Mermaid library and rendering helper, their licenses, the Shiori icon and a desktop entry. Choose another prefix with `PREFIX=/path/to/prefix` or stage a package using `DESTDIR=/tmp/package PREFIX=/usr`. The optional `xdg-mime` command selects Shiori for `shiori://session/<id>` and `shiori://thread/<id>` links. The desktop file uses the D-Bus spelling `dev._3arc.shiori` because a component cannot start with a digit.
 
 ## Work in a session
