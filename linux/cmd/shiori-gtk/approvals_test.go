@@ -141,3 +141,62 @@ func TestReviewerConsent(t *testing.T) {
 	check(enabled, edit, endpoint)
 	check(edit, edit)
 }
+
+func TestApprovalWriteKeepsConfidenceIndependentOfStaleRules(t *testing.T) {
+	saved := state.DefaultJudgeSettings()
+	saved.Preset = "session"
+	local := saved
+	local.Provider = "codex" // First visible provider, not an explicit selection.
+	local.MinConfidence = .97
+	changes := judgeChanges(saved, candidateJudge(local), "codex")
+	if len(changes) != 1 || changes["minConfidence"] != .97 {
+		t.Fatal(changes)
+	}
+	baseline := approvalRules{[]string{"shell git status"}, []string{"git status"}}
+	method, args := approvalWrite(changes, "rev", baseline, baseline.Patterns)
+	if method != "judgeSettings.set" || args["expectedRevision"] != "rev" || args["previousExactCommands"] != nil || args["settings"].(params)["minConfidence"] != .97 {
+		t.Fatal(method, args)
+	}
+	for _, tc := range []struct {
+		patch  params
+		method string
+	}{{nil, "approvalSettings.set"}, {changes, "autoApproval.set"}} {
+		method, args := approvalWrite(tc.patch, "rev", baseline, []string{})
+		if method != tc.method || !slices.Equal(args["previousExactCommands"].([]string), baseline.ExactCommands) || args["settings"].(params)["patterns"].([]string) == nil {
+			t.Fatal(method, args)
+		}
+	}
+	local.Model = "new"
+	if judgeChanges(saved, local, "codex")["provider"] != "codex" {
+		t.Fatal("first chosen model omitted its provider")
+	}
+}
+
+func TestApprovalConflictMergesEditsWithoutChangingDestinations(t *testing.T) {
+	original := state.DefaultJudgeSettings()
+	original.Preset, original.Provider = "session", "codex"
+	old := []string{"stay", "remove"}
+	original.Exclusions = old
+	original.Projects = map[string]state.JudgeProjectOverride{"p": {Patterns: old, Exclusions: &old}}
+	edited := original
+	empty := []string{}
+	edited.Projects = map[string]state.JudgeProjectOverride{"p": {Patterns: []string{"stay", "local"}, Exclusions: &empty}}
+	edited.Exclusions = []string{"stay", "other"}
+	latest := original
+	latest.Exclusions = []string{"remote", "stay", "remove"}
+	note := "keep latest"
+	latest.Projects = map[string]state.JudgeProjectOverride{"p": {Patterns: latest.Exclusions, Prompt: &note, Exclusions: &old}, "q": {}}
+	patch := judgeChanges(original, edited, "")
+	next, err := rebaseJudgePatch(patch, original, latest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := next["projects"].(map[string]state.JudgeProjectOverride)
+	if !slices.Equal(next["exclusions"].([]string), []string{"remote", "stay", "other"}) || len(p) != 2 || !slices.Equal(p["p"].Patterns, []string{"remote", "stay", "local"}) || p["p"].Exclusions == nil || len(*p["p"].Exclusions) != 0 || textValue(p["p"].Prompt) != note {
+		t.Fatal(next)
+	}
+	latest.Provider = "claude"
+	if _, err := rebaseJudgePatch(patch, original, latest); err == nil {
+		t.Fatal("destination changed without fresh consent")
+	}
+}

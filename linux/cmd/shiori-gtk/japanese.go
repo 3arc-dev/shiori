@@ -3,6 +3,25 @@ package main
 // English labels double as keys. Keep messages from the core and approvals
 // in separate tables so free-form text is never translated as a control.
 var japaneseUI = map[string]string{
+	"Rule syntax and examples":                         "ルールの書式と例",
+	"Review the latest 100 approvals across sessions…": "全セッションの直近100件の承認を確認…",
+	"Timeout must be 1–30 whole seconds. Minimum confidence must be 0.90–1.00. Risk is advisory.":         "タイムアウトは1〜30秒の整数、確信度の下限は0.90〜1.00で指定してください。リスクは参考情報です。",
+	"HTTP reviewers use fixed messages. Policy notes are omitted.":                                        "HTTP の判定では固定メッセージを使います。ポリシーメモは送信しません。",
+	"Global notes come first, followed by project notes. The reviewer receives the operation separately.": "全体のメモ、プロジェクトのメモの順に追加します。判定対象の操作は別の項目に入ります。",
+	"Default prompt": "標準プロンプト",
+	"Review destination changed. Reopen Settings and confirm the destination.":                                                         "判定先が変更されました。設定を開き直し、判定先を確認してください。",
+	"Recent approvals across sessions":                                                                                                 "全セッションの最近の承認",
+	"With these rules, %d displayed requests match.":                                                                                   "表示中のリクエストのうち %d 件がこのルールに一致します。",
+	"Save an enabled session reviewer to organize suggested rules with AI.":                                                            "AI でルール候補を整理するには、セッションプロバイダによる判定を有効にして保存してください。",
+	"Organizing sends eligible generated shell patterns to the saved reviewer %s. Review the changes and matches before adding rules.": "整理すると、条件を満たすシェルルール候補を保存済みの判定先 %s に送信します。変更内容と一致する履歴を確認してから追加してください。",
+	"Restore original":                     "整理前に戻す",
+	"Organize with AI":                     "AI で整理",
+	"Choose at least two suggested rules.": "ルール候補を2件以上選んでください。",
+	"No eligible changes.":                 "整理できる候補はありませんでした。",
+	"Before":                               "変更前",
+	"After":                                "変更後",
+	"Review the changes, then check matches. Nothing has been saved.": "変更内容を確認し、一致する履歴を調べてください。まだ保存されていません。",
+
 	"Low risk":                 "低リスク",
 	"Medium risk":              "中リスク",
 	"High risk":                "高リスク",

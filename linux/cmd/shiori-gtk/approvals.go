@@ -1,19 +1,27 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"maps"
+	"math"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/3arc-dev/shiori/internal/domain"
+	"github.com/3arc-dev/shiori/internal/socketclient"
 	"github.com/3arc-dev/shiori/internal/state"
+	"github.com/3arc-dev/shiori/macos/Prompts"
 	"github.com/diamondburned/gotk4/pkg/glib/v2"
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
 )
 
+type approvalRules struct{ Patterns, ExactCommands []string }
+
 type judgeResult struct {
+	Revision      string
 	Settings      state.JudgeSettings
 	KeyConfigured bool
 }
@@ -26,6 +34,7 @@ type approvalEditor struct {
 	patterns, previous, exact []string
 	saved, judge, confirmed   state.JudgeSettings
 	configured                bool
+	revision, initialProvider string
 	status                    *gtk.Label
 }
 
@@ -33,7 +42,7 @@ func (w *window) approvalSettings(win *gtk.Window, b *gtk.Box) {
 	editor := &approvalEditor{w: w, win: win, panel: column(10), status: paragraph("")}
 	b.Append(editor.panel)
 	b.Append(editor.status)
-	var rules struct{ Patterns, ExactCommands []string }
+	var rules approvalRules
 	w.rpc("approvalSettings.get", nil, &rules, func(err error) {
 		if err != nil {
 			editor.status.SetText(errorText(err))
@@ -55,6 +64,16 @@ func (w *window) approvalSettings(win *gtk.Window, b *gtk.Box) {
 }
 
 func (a *approvalEditor) load(result judgeResult) {
+	a.revision = result.Revision
+	a.initialProvider = ""
+	if result.Settings.Preset == "session" && result.Settings.Provider == "" {
+		for _, p := range providers {
+			if state.JudgeSessionProviderSupported(p) && !domain.ProviderDisabled(p) {
+				a.initialProvider = p
+				break
+			}
+		}
+	}
 	a.saved = result.Settings
 	a.confirmed = a.saved
 	a.judge = result.Settings
@@ -94,7 +113,9 @@ func (a *approvalEditor) draw() {
 	if scope != "" {
 		patterns = over.Patterns
 	}
-	b.Append(paragraph(tr("One rule per line. Start with shell, mcp or tool and a space. A regex must match the entire operation. Project rules extend the global list."), "dim-label"))
+	syntax := gtk.NewExpander(tr("Rule syntax and examples"))
+	syntax.SetChild(column(6, paragraph(tr("One rule per line. Start with shell, mcp or tool and a space. A regex must match the entire operation. Project rules extend the global list."), "dim-label"), paragraph("shell git status\nshell git diff --stat", "monospace")))
+	b.Append(syntax)
 	rules, area := textArea(strings.Join(patterns, "\n"), 124)
 	rules.SetMonospace(true)
 	area.SetHasFrame(true)
@@ -109,6 +130,7 @@ func (a *approvalEditor) draw() {
 			a.judge.Projects[scope] = v
 		}
 	})
+	b.Append(button(tr("Review the latest 100 approvals across sessions…"), func() { a.history(session{}, rules) }))
 	if s := a.w.detail; s != nil && !s.ReadOnly {
 		b.Append(button(fmt.Sprintf(tr("Review %s approval history and suggested rules…"), s.ref()), func() { a.history(*s, rules) }))
 	}
@@ -221,6 +243,21 @@ func (a *approvalEditor) globalJudge() {
 	conf.ConnectChanged(func() { j.MinConfidence, _ = strconv.ParseFloat(conf.Text(), 64) })
 	b.Append(namedField(tr("Timeout (s)"), timeout))
 	b.Append(namedField(tr("Min confidence"), conf))
+	b.Append(paragraph(tr("Timeout must be 1–30 whole seconds. Minimum confidence must be 0.90–1.00. Risk is advisory."), "dim-label"))
+	template := "http"
+	info := tr("HTTP reviewers use fixed messages. Policy notes are omitted.")
+	if j.Preset == "session" {
+		template = "session"
+		info = tr("Global notes come first, followed by project notes. The reviewer receives the operation separately.")
+	}
+	if data, err := prompts.Templates.ReadFile("Templates/" + template + "-" + approvalLanguage() + ".txt"); err == nil {
+		disclosure := gtk.NewExpander(tr("Default prompt"))
+		v, area := textArea(string(data), 160)
+		v.SetEditable(false)
+		v.SetCursorVisible(false)
+		disclosure.SetChild(column(5, paragraph(info, "dim-label"), area))
+		b.Append(disclosure)
+	}
 	a.notes(j.Prompt, j.Exclusions, func(text string) { j.Prompt = text }, func(lines []string) { j.Exclusions = lines })
 }
 
@@ -349,23 +386,21 @@ func candidateJudge(j state.JudgeSettings) state.JudgeSettings {
 
 func (a *approvalEditor) apply(command string) {
 	j := candidateJudge(a.judge)
+	if j.TimeoutSeconds < 1 || j.TimeoutSeconds > 30 || math.IsNaN(j.MinConfidence) || j.MinConfidence < .90 || j.MinConfidence > 1 {
+		a.status.SetText(tr("Timeout must be 1–30 whole seconds. Minimum confidence must be 0.90–1.00. Risk is advisory."))
+		return
+	}
 	dests, err := needsConsent(a.confirmed, j)
 	if err != nil {
 		a.status.SetText(errorText(err))
 		return
 	}
-	// The RPC merges fields, so send explicit empty values to clear old settings.
-	judge := params{"enabled": j.Enabled, "preset": j.Preset, "baseURL": j.BaseURL, "provider": j.Provider, "model": j.Model, "effort": j.Effort, "prompt": j.Prompt,
-		"consentProvider": j.ConsentProvider, "timeoutSeconds": j.TimeoutSeconds, "minConfidence": j.MinConfidence, "projects": j.Projects, "exclusions": j.Exclusions}
-	settings := params{"patterns": a.patterns, "previousPatterns": a.previous, "commands": []string{}, "exactCommands": []string{}, "mcp": []string{}}
-	args := params{"settings": settings, "judge": judge}
 	run := func() {
 		a.confirmed = j
 		a.panel.SetSensitive(false)
 		a.status.SetText(tr("Working…"))
 		if command != "" {
-			args["command"] = command
-			args["projectID"] = a.project
+			args := params{"command": command, "projectID": a.project, "settings": params{"patterns": a.patterns}, "judge": j}
 			var outcome struct {
 				Allow           bool
 				Reason, Summary string
@@ -385,20 +420,7 @@ func (a *approvalEditor) apply(command string) {
 			})
 			return
 		}
-		args["previousExactCommands"] = a.exact
-		var result judgeResult
-		a.w.rpc("autoApproval.set", args, &result, func(err error) {
-			a.panel.SetSensitive(true)
-			if err != nil {
-				a.status.SetText(errorText(err))
-				return
-			}
-			a.previous = a.patterns
-			a.exact = []string{}
-			a.load(result)
-			a.draw()
-			a.status.SetText(tr("Rules and review settings saved."))
-		})
+		a.save(judgeChanges(a.saved, j, a.initialProvider), a.revision, approvalRules{a.previous, a.exact}, a.patterns, true)
 	}
 	if len(dests) > 0 {
 		confirm(a.win, tr("Allow external model review?"), fmt.Sprintf(tr("Eligible commands, tool names, arguments and policy notes may be sent to %s. Model approval can lift sandbox restrictions. Use only for trusted projects."), strings.Join(dests, ", ")), tr("Allow review"), run)
@@ -442,7 +464,12 @@ func (a *approvalEditor) keyControls() {
 }
 
 func (a *approvalEditor) history(s session, rules *gtk.TextView) {
-	win, b := dialog(a.win, tr("Approval history  ·  ")+s.ref(), 680, 540)
+	recent := s.ID == ""
+	title := tr("Approval history  ·  ") + s.ref()
+	if recent {
+		title = tr("Recent approvals across sessions")
+	}
+	win, b := dialog(a.win, title, 680, 540)
 	status := paragraph(tr("Loading…"), "dim-label")
 	b.Append(status)
 	list := column(10)
@@ -456,16 +483,25 @@ func (a *approvalEditor) history(s session, rules *gtk.TextView) {
 	}
 	type matchResult struct{ MatchedIDs, DeniedIDs []string }
 	var matches matchResult
+	// Match the snapshot that the user is reviewing, even when new requests arrive.
+	var entries []params
 	patterns := slices.Clone(a.patterns)
-	if s.Project != nil {
-		patterns = append(patterns, a.judge.Projects[s.Project.ID].Patterns...)
+	project := a.project
+	if !recent && s.Project != nil {
+		project = s.Project.ID
 	}
-	canAdd := a.project == "" || s.Project != nil && s.Project.ID == a.project
+	patterns = append(patterns, a.judge.Projects[project].Patterns...)
+	canAdd := recent || a.project == "" || s.Project != nil && s.Project.ID == a.project
 	appendRules := func(suggestions []string) {
 		target, area := dialog(win, tr("Review suggested rules"), 600, 330)
 		targetName := tr("all projects")
 		if a.project != "" {
-			targetName = s.projectName()
+			targetName = a.project
+			for _, p := range a.w.projects {
+				if p.ID == a.project {
+					targetName = p.Name
+				}
+			}
 		}
 		area.Append(paragraph(fmt.Sprintf(tr("These regular expressions apply to %s. Review the variable arguments before adding them to your unsaved rules."), targetName)))
 		view, editor := textArea(strings.Join(suggestions, "\n"), 145)
@@ -474,6 +510,9 @@ func (a *approvalEditor) history(s session, rules *gtk.TextView) {
 		area.Append(editor)
 		feedback := paragraph("", "warning")
 		area.Append(feedback)
+		if recent {
+			a.organizer(target, area, view, feedback, patterns)
+		}
 		area.Append(row(6, space(), button(tr("Cancel"), target.Close), button(tr("Check matches…"), func() {
 			additions := ruleLines(body(view))
 			if len(additions) == 0 {
@@ -483,7 +522,7 @@ func (a *approvalEditor) history(s session, rules *gtk.TextView) {
 			area.SetSensitive(false)
 			feedback.SetText(tr("Checking approval history…"))
 			var preview matchResult
-			a.w.rpc("autoApproval.matches", params{"threadId": s.ID, "patterns": mergeRules(patterns, additions)}, &preview, func(err error) {
+			a.w.rpc("autoApproval.matches", params{"entries": entries, "patterns": mergeRules(patterns, additions)}, &preview, func(err error) {
 				if !target.Visible() {
 					return
 				}
@@ -494,6 +533,9 @@ func (a *approvalEditor) history(s session, rules *gtk.TextView) {
 				}
 				feedback.SetText("")
 				message := fmt.Sprintf(tr("With these rules, %d requests in this session match."), len(preview.MatchedIDs))
+				if recent {
+					message = fmt.Sprintf(tr("With these rules, %d displayed requests match."), len(preview.MatchedIDs))
+				}
 				if n := len(preview.DeniedIDs); n > 0 {
 					message += fmt.Sprintf(tr("\n\nWarning: %d previously denied requests also match. Narrow the rules to avoid allowing them."), n)
 				}
@@ -511,7 +553,7 @@ func (a *approvalEditor) history(s session, rules *gtk.TextView) {
 	render := func() {
 		status.SetText(fmt.Sprintf(tr("%d approvals  ·  %d matches  ·  %d previously denied matches"), len(history.Entries), len(matches.MatchedIDs), len(matches.DeniedIDs)))
 		var all []string
-		for _, item := range slices.Backward(history.Entries) {
+		for _, item := range history.Entries {
 			state := approvalLabel(item.Source) + "  ·  " + approvalLabel(item.Outcome)
 			matched := slices.Contains(matches.MatchedIDs, item.ID)
 			if matched {
@@ -557,7 +599,14 @@ func (a *approvalEditor) history(s session, rules *gtk.TextView) {
 			status.SetText(errorText(err))
 			return
 		}
-		a.w.rpc("autoApproval.matches", params{"threadId": s.ID, "patterns": append([]string{}, patterns...)}, &matches, func(err error) {
+		if !recent {
+			slices.Reverse(history.Entries)
+		}
+		entries = make([]params, 0, len(history.Entries))
+		for _, item := range history.Entries {
+			entries = append(entries, params{"id": item.ID, "operations": item.Operations, "outcome": item.Outcome})
+		}
+		a.w.rpc("autoApproval.matches", params{"entries": entries, "patterns": append([]string{}, patterns...)}, &matches, func(err error) {
 			render()
 			if err != nil {
 				status.SetText(tr("Could not check the current rules. ") + errorText(err))
@@ -565,6 +614,69 @@ func (a *approvalEditor) history(s session, rules *gtk.TextView) {
 		})
 	})
 	win.Present()
+}
+
+func (a *approvalEditor) organizer(win *gtk.Window, area *gtk.Box, view *gtk.TextView, feedback *gtk.Label, existing []string) {
+	reviewer := a.saved
+	if a.project != "" {
+		var err error
+		reviewer, err = reviewer.Effective(a.project)
+		if err != nil {
+			return
+		}
+	}
+	if !reviewer.Enabled || reviewer.Preset != "session" || reviewer.Provider == "" || reviewer.Provider != reviewer.ConsentProvider || reviewer.Model == "" || domain.ProviderDisabled(reviewer.Provider) {
+		area.Append(paragraph(tr("Save an enabled session reviewer to organize suggested rules with AI."), "dim-label"))
+		return
+	}
+	destination := providerName(reviewer.Provider) + " / " + reviewer.Model
+	area.Append(paragraph(fmt.Sprintf(tr("Organizing sends eligible generated shell patterns to the saved reviewer %s. Review the changes and matches before adding rules."), destination), "dim-label"))
+	diff := gtk.NewExpander(tr("Review changes"))
+	diff.SetVisible(false)
+	area.Append(diff)
+	var original string
+	restore := button(tr("Restore original"), func() {
+		view.Buffer().SetText(original)
+		diff.SetVisible(false)
+		feedback.SetText("")
+	})
+	restore.SetVisible(false)
+	organize := button(tr("Organize with AI"), func() {
+		before := body(view)
+		lines := ruleLines(before)
+		if len(lines) < 2 {
+			feedback.SetText(tr("Choose at least two suggested rules."))
+			return
+		}
+		area.SetSensitive(false)
+		feedback.SetText(tr("Working…"))
+		var result struct{ Patterns []string }
+		args := params{"provider": reviewer.Provider, "model": reviewer.Model, "projectID": a.project, "patterns": lines, "existing": existing}
+		a.w.rpc("autoApproval.organize", args, &result, func(err error) {
+			if !win.Visible() {
+				return
+			}
+			area.SetSensitive(true)
+			if err != nil {
+				feedback.SetText(errorText(err))
+				return
+			}
+			if len(result.Patterns) == 0 || slices.Equal(result.Patterns, lines) {
+				feedback.SetText(tr("No eligible changes."))
+				return
+			}
+			original = before
+			after := strings.Join(result.Patterns, "\n")
+			comparison := column(6, label(tr("Before"), "strong"), paragraph(before, "monospace"), label(tr("After"), "strong"), paragraph(after, "monospace"))
+			diff.SetChild(approvalScroll(comparison, 160))
+			diff.SetVisible(true)
+			diff.SetExpanded(true)
+			restore.SetVisible(true)
+			view.Buffer().SetText(after)
+			feedback.SetText(tr("Review the changes, then check matches. Nothing has been saved."))
+		})
+	})
+	area.Append(row(6, organize, restore))
 }
 
 func mergeRules(current, additions []string) []string {
@@ -618,4 +730,204 @@ func (w *window) exactRules(commands []string) {
 	}
 	b.Append(row(8, space(), button(tr("Cancel"), win.Close), add))
 	win.Present()
+}
+
+func judgeChanges(saved, edited state.JudgeSettings, initialProvider string) params {
+	// Explicit zero values clear old settings. Include only editable changes,
+	// never the reviewer evidence and credentials returned by a different API.
+	patch := params{}
+	add := func(name string, before, after any) {
+		if !reflect.DeepEqual(before, after) {
+			patch[name] = after
+		}
+	}
+	add("enabled", saved.Enabled, edited.Enabled)
+	add("preset", saved.Preset, edited.Preset)
+	add("baseURL", saved.BaseURL, edited.BaseURL)
+	add("model", saved.Model, edited.Model)
+	add("effort", saved.Effort, edited.Effort)
+	add("prompt", saved.Prompt, edited.Prompt)
+	add("consentProvider", saved.ConsentProvider, edited.ConsentProvider)
+	add("timeoutSeconds", saved.TimeoutSeconds, edited.TimeoutSeconds)
+	add("minConfidence", saved.MinConfidence, edited.MinConfidence)
+	if !slices.Equal(saved.Exclusions, edited.Exclusions) {
+		patch["exclusions"] = append([]string{}, edited.Exclusions...)
+	}
+	if len(saved.Projects)+len(edited.Projects) > 0 {
+		add("projects", saved.Projects, edited.Projects)
+	}
+	if initialProvider == "" || edited.Provider != initialProvider || saved.Model != edited.Model || saved.Effort != edited.Effort || saved.ConsentProvider != edited.ConsentProvider {
+		add("provider", saved.Provider, edited.Provider)
+	}
+	return patch
+}
+
+func mergeRuleEdits(old, local, latest []string) []string {
+	if slices.Equal(old, latest) {
+		return local
+	}
+	out := []string{}
+	for _, rule := range latest {
+		if !slices.Contains(old, rule) || slices.Contains(local, rule) {
+			out = append(out, rule)
+		}
+	}
+	for _, rule := range local {
+		if !slices.Contains(old, rule) && !slices.Contains(out, rule) {
+			out = append(out, rule)
+		}
+	}
+	return out
+}
+
+func rebaseJudgePatch(patch params, saved, latest state.JudgeSettings) (params, error) {
+	// A previously confirmed change must not enable or send notes to a new destination.
+	for _, j := range []state.JudgeSettings{saved, latest} {
+		for id := range j.Projects {
+			old, err := saved.Effective(id)
+			current, currentErr := latest.Effective(id)
+			if err != nil || currentErr != nil || old.Enabled != current.Enabled || old.BaseURL != current.BaseURL || old.Preset != current.Preset {
+				return nil, errors.New(tr("Review destination changed. Reopen Settings and confirm the destination."))
+			}
+		}
+	}
+	if saved.Preset != latest.Preset || saved.BaseURL != latest.BaseURL || saved.Provider != latest.Provider || saved.Enabled != latest.Enabled {
+		return nil, errors.New(tr("Review destination changed. Reopen Settings and confirm the destination."))
+	}
+	next := maps.Clone(patch)
+	if lines, ok := patch["exclusions"].([]string); ok {
+		next["exclusions"] = mergeRuleEdits(saved.Exclusions, lines, latest.Exclusions)
+	}
+	if projects, ok := patch["projects"].(map[string]state.JudgeProjectOverride); ok {
+		merged := maps.Clone(latest.Projects)
+		if merged == nil {
+			merged = map[string]state.JudgeProjectOverride{}
+		}
+		for id, edited := range projects {
+			old, current := saved.Projects[id], merged[id]
+			if reflect.DeepEqual(old, edited) {
+				continue
+			}
+			if !slices.Equal(old.Patterns, edited.Patterns) {
+				current.Patterns = mergeRuleEdits(old.Patterns, edited.Patterns, current.Patterns)
+			}
+			if !reflect.DeepEqual(old.Enabled, edited.Enabled) {
+				current.Enabled = edited.Enabled
+			}
+			if !reflect.DeepEqual(old.Prompt, edited.Prompt) {
+				current.Prompt = edited.Prompt
+			}
+			if !reflect.DeepEqual(old.Exclusions, edited.Exclusions) {
+				lines := func(values *[]string) []string {
+					if values != nil {
+						return *values
+					}
+					return nil
+				}
+				result := mergeRuleEdits(lines(old.Exclusions), lines(edited.Exclusions), lines(current.Exclusions))
+				if edited.Exclusions == nil && len(result) == 0 {
+					current.Exclusions = nil
+				} else {
+					current.Exclusions = &result
+				}
+			}
+			merged[id] = current
+		}
+		next["projects"] = merged
+	}
+	return next, nil
+}
+
+func approvalWrite(patch params, revision string, baseline approvalRules, patterns []string) (string, params) {
+	args := params{}
+	rulesChanged := !slices.Equal(baseline.Patterns, patterns)
+	if rulesChanged {
+		args["settings"] = params{"patterns": append([]string{}, patterns...), "previousPatterns": append([]string{}, baseline.Patterns...), "commands": []string{}, "exactCommands": []string{}, "mcp": []string{}}
+		args["previousExactCommands"] = append([]string{}, baseline.ExactCommands...)
+	}
+	if len(patch) == 0 {
+		if rulesChanged {
+			return "approvalSettings.set", args
+		}
+		return "", nil
+	}
+	if revision != "" {
+		args["expectedRevision"] = revision
+	}
+	if !rulesChanged {
+		args["settings"] = patch
+		return "judgeSettings.set", args
+	}
+	args["judge"] = patch
+	return "autoApproval.set", args
+}
+
+func (a *approvalEditor) saveError(err error) {
+	a.panel.SetSensitive(true)
+	a.status.SetText(errorText(err))
+}
+
+func (a *approvalEditor) save(patch params, revision string, baseline approvalRules, patterns []string, retry bool) {
+	method, args := approvalWrite(patch, revision, baseline, patterns)
+	if method == "" {
+		a.panel.SetSensitive(true)
+		a.status.SetText(tr("Saved."))
+		return
+	}
+	var result judgeResult
+	a.w.rpc(method, args, &result, func(err error) {
+		if err != nil {
+			var rpc *socketclient.RPCError
+			if retry && errors.As(err, &rpc) && (rpc.Code == "conflict" || rpc.Message == "Approval rules have changed. Reopen settings" || rpc.Message == "Exact-match rules have changed. Reopen settings") {
+				a.reloadForSave(patch, baseline, patterns)
+				return
+			}
+			a.saveError(err)
+			return
+		}
+		if method != "judgeSettings.set" {
+			a.previous, a.patterns, a.exact = patterns, patterns, []string{}
+		}
+		if method != "approvalSettings.set" {
+			a.load(result)
+		}
+		a.panel.SetSensitive(true)
+		a.draw()
+		a.status.SetText(tr("Rules and review settings saved."))
+	})
+}
+
+func (a *approvalEditor) reloadForSave(patch params, baseline approvalRules, patterns []string) {
+	reapply := func(rules approvalRules) {
+		merged := mergeRuleEdits(baseline.Patterns, patterns, rules.Patterns)
+		if len(patch) == 0 {
+			a.save(nil, "", rules, merged, false)
+			return
+		}
+		var current judgeResult
+		a.w.rpc("judgeSettings.get", nil, &current, func(err error) {
+			if err != nil {
+				a.saveError(err)
+				return
+			}
+			next, err := rebaseJudgePatch(patch, a.saved, current.Settings)
+			if err != nil {
+				a.saveError(err)
+				return
+			}
+			a.save(next, current.Revision, rules, merged, false)
+		})
+	}
+	if slices.Equal(baseline.Patterns, patterns) {
+		reapply(baseline)
+		return
+	}
+	var latest approvalRules
+	a.w.rpc("approvalSettings.get", nil, &latest, func(err error) {
+		if err != nil {
+			a.saveError(err)
+			return
+		}
+		reapply(latest)
+	})
 }
