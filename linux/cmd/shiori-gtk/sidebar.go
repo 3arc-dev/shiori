@@ -552,7 +552,17 @@ func (w *window) renderSidebar() {
 				w.renderSidebar()
 			}
 			more := button(text, toggle, "flat", "small")
-			w.sideButton("more:"+key, more, toggle)
+			// Keep the viewport at the clicked preview. Keyboard activation
+			// instead follows the disclosure to the end of the expanded list.
+			more.SetFocusOnClick(false)
+			w.sideButton("more:"+key, more, func() {
+				toggle()
+				glib.TimeoutAdd(60, func() {
+					if i := w.sideFocus(); i >= 0 && w.sideControls[i].key == "more:"+key {
+						w.scrollToRow(w.sideControls[i].button)
+					}
+				})
+			})
 			w.sessionRows.Append(more)
 		}
 	}
@@ -628,8 +638,15 @@ func (w *window) showSelection() {
 }
 
 func (w *window) scrollToRow(b *gtk.Button) {
+	if b.Height() == 0 {
+		return
+	}
 	if _, y, ok := b.TranslateCoordinates(w.sessionRows, 0, 0); ok {
-		w.sideScroll.VAdjustment().ClampPage(y, y+float64(b.Height())+16)
+		// SetValue also stops a focus animation targeting the old layout.
+		// ClampPage alone can be undone by the next animation frame.
+		adj := w.sideScroll.VAdjustment()
+		bottom := y + float64(b.Height()) + 16
+		adj.SetValue(min(y, max(adj.Value(), bottom-adj.PageSize())))
 	}
 }
 
