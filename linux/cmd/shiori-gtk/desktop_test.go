@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -211,6 +212,42 @@ func TestDesktopFontSize(t *testing.T) {
 		}
 		if got := loadPrefs(); got.FontSize != 13 || got.Language != p.Language || got.Fixed != p.Fixed {
 			t.Errorf("%s: %+v", field, got)
+		}
+	}
+}
+
+func TestWorkspaceContrast(t *testing.T) {
+	data, err := os.ReadFile("../../../macos/Sources/ShioriApp/Base16/catalog.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var themes []theme
+	if err := json.Unmarshal(data, &themes); err != nil || len(themes) == 0 {
+		t.Fatal("invalid theme catalog", err)
+	}
+	themes = append(themes, theme{ID: "flat", Value: strings.Repeat("777777 ", 16)})
+	for _, palette := range themes {
+		c := strings.Fields(palette.Value)
+		colors := workspaceColors(c)
+		check := func(bg string, names ...string) {
+			t.Helper()
+			for _, name := range names {
+				if fg := colors[name]; fg == "" || bg == "" || contrast(fg, bg) < 4.5 {
+					t.Fatalf("%s: unreadable %s on %s", palette.ID, name, bg)
+				}
+			}
+		}
+		check(c[0], "bodyText", "subtle", "accentText", "alertText")
+		check(c[13], "actionText")
+		check(c[8], "deleteText")
+		check(colors["side"], "sideText", "sideMuted", "sideAccent", "sideAlert")
+		check(colors["selected"], "selectedText", "selectedAccent", "selectedAlert")
+		check(colors["wash"], "washText", "washMuted", "washAccent")
+		check(colors["tool"], "toolText", "toolMuted", "toolAlert", "toolAccent")
+		check(colors["request"], "requestText")
+		check(colors["risk"], "riskText")
+		if contrast(colors["riskEdge"], c[0]) < 3 {
+			t.Fatal("low contrast risk indicator", palette.ID)
 		}
 	}
 }

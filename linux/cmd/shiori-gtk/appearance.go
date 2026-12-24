@@ -304,22 +304,46 @@ func (w *window) applyStyleFor(p themePreferences) {
 	w.applyTheme(t)
 }
 
+// Resolve colors against the surface that actually sits under each label.
+// Alpha overlays can invalidate an otherwise readable Base16 color pair.
+func workspaceColors(c []string) map[string]string {
+	side := blend(c[0], c[1], .32)
+	selection := blend(side, c[13], .18)
+	wash := blend(c[0], c[13], .115)
+	tool := blend(c[0], c[5], .035)
+	request := blend(c[0], c[9], .055)
+	risk := blend(c[0], "e34242", .13)
+	edge := "e34242"
+	if contrast(edge, c[0]) < 3 {
+		edge = "720e16"
+		if contrast(edge, c[0]) < 3 {
+			edge = "ffcac9"
+		}
+	}
+	secondary := blend(c[0], c[5], .69)
+	return map[string]string{
+		"bodyText": readable(c[5], c[0]), "subtle": readable(secondary, c[0]),
+		"side": side, "sideText": readable(c[5], side), "sideMuted": readable(secondary, side),
+		"sideAccent": readable(c[13], side), "sideAlert": readable(c[8], side),
+		"selected": selection, "selectedText": readable(c[5], selection),
+		"selectedAccent": readable(c[13], selection), "selectedAlert": readable(c[8], selection),
+		"wash": wash, "washText": readable(c[5], wash), "washMuted": readable(secondary, wash), "washAccent": readable(c[13], wash),
+		"tool": tool, "toolText": readable(c[5], tool), "toolMuted": readable(secondary, tool),
+		"toolAccent": readable(c[13], tool), "toolAlert": readable(c[8], tool),
+		"request": request, "requestText": readable(c[5], request),
+		"risk": risk, "riskText": readable(c[5], risk), "riskEdge": edge,
+		"accentText": readable(c[13], c[0]), "alertText": readable(c[8], c[0]),
+		"actionText": readable(c[0], c[13]), "deleteText": readable(c[0], c[8]),
+	}
+}
+
 func (w *window) applyTheme(t theme) {
 	c := strings.Fields(t.Value)
 	var defs strings.Builder
 	for i, v := range c {
 		fmt.Fprintf(&defs, "@define-color sh%x #%s;\n", i, v)
 	}
-	side := blend(c[0], c[1], .32)
-	selection := blend(side, c[13], .18)
-	secondary := blend(c[0], c[5], .69)
-	for name, color := range map[string]string{
-		"bodyText": readable(c[5], c[0]), "subtle": readable(secondary, c[0]),
-		"side": side, "sideText": readable(c[5], side), "sideMuted": readable(secondary, side),
-		"selected": selection, "selectedText": readable(c[5], selection),
-		"accentText": readable(c[13], c[0]), "alertText": readable(c[8], c[0]),
-		"actionText": readable(c[0], c[13]), "deleteText": readable(c[0], c[8]),
-	} {
+	for name, color := range workspaceColors(c) {
 		fmt.Fprintf(&defs, "@define-color %s #%s;\n", name, color)
 	}
 	if family := w.prefs.FontFamily; family != "" {
