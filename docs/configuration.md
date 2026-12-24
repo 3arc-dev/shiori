@@ -14,7 +14,7 @@ For communication protocols, permission mappings, and session behavior, see [Pro
 | Pi | `pi` | `SHIORI_PI_BIN` |
 | Antigravity | `agy` with ACP support | `SHIORI_AGY_BIN` |
 
-On macOS, a saved path in **Settings → Provider CLIs → Provider Executables** takes precedence over the environment variable above. Clear the field and save to use the variable again. When both are unset, Shiori uses its usual executable search. Overrides live in `local/provider-paths.json` under the state directory and apply to new launches on that machine, including the daemon and CLI.
+On macOS and Linux, a saved path in **Settings → Provider CLIs → Provider Executables** takes precedence over the environment variable above. Clear the field and save to use the variable again. When both are unset, Shiori uses its usual executable search. Overrides live in `local/provider-paths.json` under the state directory and apply to new launches on that machine, including the daemon and CLI.
 
 Shiori also looks for Antigravity in Homebrew's standard executable directory and Grok Build in `~/.grok/bin` and `~/.local/bin`. Set `SHIORI_DISABLED_PROVIDERS` to a comma-separated list of provider IDs to disable them. Existing sessions remain available to read.
 
@@ -60,11 +60,11 @@ The file is read when a provider CLI starts. It accepts `KEY=VALUE` lines, optio
 
 ## Permissions
 
-Choose a permission mode per session in the Mac app. A provider's default mode can be set under Settings or in the `defaultPermissionModes` object in `local/config.json`. The default is to inherit the provider's settings. Read-only and plan modes take precedence when starting a child, and bypass modes cannot be set as provider defaults.
+Choose a permission mode per session in the Mac or Linux app. A provider's default mode can be set under Settings or in the `defaultPermissionModes` object in `local/config.json`. The default is to inherit the provider's settings. Read-only and plan modes take precedence when starting a child, and bypass modes cannot be set as provider defaults.
 
 For Antigravity, the available modes include inherited settings, plan, accept edits, auto, sandboxed approvals, and Turbo. Turbo skips permission prompts and runs without the Antigravity sandbox. Choose modes appropriate to the files and actions you are allowing.
 
-Use **Settings → Auto-approval** to edit global allow rules and additional project rules. Each line starts with a literal operation type (`shell`, `mcp`, or `tool`) and a space. The remaining Go regular expression must match the entire body of that operation. The Mac app and CLI use saved rules on subsequent turns.
+Use **Settings → Auto-approval** to edit global allow rules and additional project rules. Each line starts with a literal operation type (`shell`, `mcp`, or `tool`) and a space. The remaining Go regular expression must match the entire body of that operation. The desktop apps and CLI use saved rules on subsequent turns.
 
 ```json
 {
@@ -87,7 +87,7 @@ Use **Settings → Auto-approval** to edit global allow rules and additional pro
 - MCP operations use `mcp SERVER TOOL JSON`. The example accepts all arguments, including requests for approval history. Other tools use `tool NAME JSON`. Keys are sorted and unavailable arguments appear as `null`. Computer Use and requests for user input have separate approval paths.
 - Existing exact commands, command expressions and MCP entries are converted to typed rules in the editor. Saving replaces the old lists. Global rules apply in every directory. Project additions require a unique project match.
 - Shiori scans incoming approval arguments and decoded shell arguments locally with the built-in Gitleaks rules before automatic approval. A detection requires manual review, hides the arguments from approval history and excludes them from model review and suggestions. Detection is best effort. It does not sanitize the original provider session, user messages or all tool output.
-- On Mac, **Recent approvals across all sessions** shows the latest 100 approval records, newest first. Use this list to edit one suggestion or generate a combined list from displayed manual approvals that do not match the current rules. Duplicate suggestions appear once. The core skips individual operations already matched by saved global rules, including legacy rules. The preview compares whole requests with the current form and project additions. A partly covered request can still need editing when a project or unsaved pattern covers just one stage.
+- Both desktop apps show the 100 most recent approval records across sessions, newest first. Use this list to edit one suggestion, review a selection or generate a combined list from displayed manual approvals that do not match the current rules. Duplicate suggestions appear once. The core skips individual operations already matched by saved global rules, including legacy rules. The preview compares whole requests with the current form and project additions. A partly covered request can still need editing when a project or unsaved pattern covers just one stage.
 - Suggestions cover a small set of shell reads, including status, simple diffs and logs, numeric head and tail counts, print-only sed ranges, and scoped rg searches. File patterns preserve relative directories and selected source or documentation suffixes. Absolute paths, temporary paths outside the checkout, arbitrary tools, writes and process controls are omitted. A relative path can still follow a symlink. Review the preview before saving.
 - **Organize with AI** appears in the suggestion editor for multiple rules with an enabled, saved session review model and provider consent. It runs only on click. The displayed provider receives related, locally generated shell patterns (which can include paths and literal arguments) from the selection across sessions. The core skips secrets and excluded operations, and keeps custom edits, MCP calls, tool calls and denied records local. HTTP review endpoints do not support this action.
 - The model returns groups of candidate IDs. Shiori builds the expressions locally. Groups preserve the original alternatives. A malformed grouping, lost match or newly matched denial in recent history leaves the draft unchanged. Inspect the changes or restore the original suggestions before adding them. Nothing is saved automatically.
@@ -95,7 +95,7 @@ Use **Settings → Auto-approval** to edit global allow rules and additional pro
 - In a session, request `read_session` with `approvals: true` to review that session’s history and propose rules. The MCP tool cannot save settings.
 - Provider-side decisions that never reach Shiori have no Shiori approval entry. Only new requests with structured approval records appear. Some model approvals omit command details for privacy.
 
-### Reading a shell approval on Mac
+### Reading a shell approval on Mac and Linux
 
 The approval card separates the provider’s explanation of why it needs permission from the actions Shiori recognizes and the reason automatic approval stopped. Shiori shows a purpose when it recognizes one. Missing explanations are not guessed. The original command remains available for review.
 
@@ -105,7 +105,7 @@ These hints can miss actions or describe code that never runs. They are a snapsh
 
 ### Model-assisted approval settings
 
-Open **Settings → Auto-approval** on the Mac. Use **Save** to store the rules and model settings together. The default permission mode stays under Permissions & Approvals.
+Open **Settings → Auto-approval** on Mac or Linux. Save the rules and model settings together, or edit the review threshold independently. Default permission modes have a separate settings section.
 
 1. Choose **Session provider** and pick a model and, where supported, reasoning effort. The reviewer uses a separate one-shot Codex, Claude Code or Pi CLI invocation with tools disabled. The CLI must be installed and authenticated on the machine running the command. Grok Build and Antigravity are unavailable as reviewers.
 2. Set any exclusions and policy notes. A project can override the enabled switch and exclusion list. Its policy notes follow the global notes. Use exclusions for mandatory manual review. Notes only influence model decisions.
@@ -122,11 +122,11 @@ For shell commands, exclusions match the script, individual commands and working
 
 The reviewer receives the original operation, directory scope (registered checkout, linked worktree or unknown), language instructions and effective policy notes. Shiori does not append prior messages, previous commands, the project name or the absolute directory. The command itself may include paths. Policy notes can clarify local conventions, for example which generated build artifacts are disposable. They cannot bypass local checks. A verified linked worktree counts as in scope just like the registered checkout. This describes only the starting directory. The default session prompt treats ordinary builds, tests, read-only searches and local commits as routine, including SwiftPM tests with `--disable-sandbox`. An unverified directory change can require manual review. Neither uncertainty nor running outside the sandbox alone implies high risk. Routine worktree tests are low risk, and saving local test logs or staging named test files is medium risk. Process name searches are routine, but full process arguments can expose secrets. The prompt asks about those arguments, other sandbox bypasses, extra write permissions, explicit dependency installs or updates, unknown scripts, custom executors, delegated work and system changes. Publication, transfers, history rewriting, destructive changes and writes outside the checkout require human review. Direct Git pushes require manual approval even for a branch with an open PR.
 
-During model review the session stays active. Shiori does not offer individual approval buttons until a manual decision is needed. You can stop the session while review is in progress. An automatic allow continues without a popup. An ask, invalid response, provider failure or timeout (1–30 seconds, default 30) presents the request inline in the selected Mac session or as a popup for another session.
+During model review the session stays active. Shiori does not offer individual approval buttons until a manual decision is needed. You can stop the session while review is in progress. An automatic allow continues without a popup. An ask, invalid response, provider failure or timeout (1–30 seconds, default 30) presents the request inline in the selected local session or as a popup for another session running on that computer.
 
-The Mac approval card and popup show the review summary, reason, decision confidence and risk when available. For pending high-risk requests, a red border highlights the card or popup. A warning icon and risk heading appear immediately below the request title, followed by the reason when available. Session history keeps its usual layout. Confidence measures how sure the reviewer is about its answer. A reviewer can be 98% confident that a high-risk operation needs human review. Risk (low, medium or high) describes potential impact and does not change the approval threshold. Older replies may omit risk. Static rules and failed reviews have no model scores.
+The Mac and Linux approval cards and popups show the review summary, reason, decision confidence and risk when available. For pending high-risk requests, a red border highlights the card or popup. A warning icon and risk heading appear immediately below the request title, followed by the reason when available. Session history keeps its usual layout. Confidence measures how sure the reviewer is about its answer. A reviewer can be 98% confident that a high-risk operation needs human review. Risk (low, medium or high) describes potential impact and does not change the approval threshold. Older replies may omit risk. Static rules and failed reviews have no model scores.
 
-Expand **Default prompt** in automatic approval settings to see the read-only template used by the selected reviewer. Session reviews insert global instructions followed by project instructions at `{{notes}}` and operation JSON at `{{operation}}`. HTTP reviews send the operation separately and omit additional instructions. Live reviews and previews use the reviewing Mac’s display language (English or Japanese). The app writes the resolved language to `local/approval-language` on startup and when display settings are saved. Without that preference, the reviewer uses English. Existing explanations keep their original language. Local exclusions, missing credentials, invalid output, changed settings and timeouts can also require manual review. The explanation is advisory. Check the original command before approving.
+Expand **Default prompt** in automatic approval settings to see the read-only template used by the selected reviewer. Session reviews insert global instructions followed by project instructions at `{{notes}}` and operation JSON at `{{operation}}`. HTTP reviews send the operation separately and omit additional instructions. Live reviews and previews use the reviewing desktop’s display language (English or Japanese). Both apps write the resolved language to `local/approval-language` on startup. The Mac app also updates it when display settings are saved. Restart the Linux app after changing languages. Without that preference, the reviewer uses English. Existing explanations keep their original language. Local exclusions, missing credentials, invalid output, changed settings and timeouts can also require manual review. The explanation is advisory. Check the original command before approving.
 
 The legacy OpenAI-compatible presets retain their separate evidence requirements and do not initiate model calls in a standard installation. The [original HTTP design](auto-approval.md) describes those requirements.
 
@@ -134,7 +134,7 @@ Judge credentials are managed on the owner machine through the local UI connecti
 
 ### Status and outcome review
 
-The paired iPhone displays read-only global status. Availability indicates an enabled session configuration. Use Test on the Mac to check the actual provider login and response.
+The paired iPhone displays read-only global status. Availability indicates an enabled session configuration. Use Test on the desktop to check the actual provider login and response.
 
 If a sent approval cannot be matched to a confirmed provider result, the session shows an unknown-outcome banner instead of the normal crash-recovery resume actions. Review outcomes walks the unresolved requests one by one, shows the recorded state, and requires you to check the actual operation result before confirming each request; an unconfirmed request stays unresolved. These sessions are excluded from bulk resume, and ordinary resume or dismissing the banner does not clear them. The session never restarts automatically.
 
@@ -178,9 +178,9 @@ HTTPS is the standard transport. The Go CLI also accepts HTTP when the destinati
 
 ## Quota display
 
-The Mac app's quota panel uses the Go core's built-in quota reader. Codex, Antigravity, and Grok Build (`grok usage --json`) use their own tooling or locally available quota data. If live Grok Build usage is unavailable, Shiori falls back to the optional Grok Bot cache at `$XDG_STATE_HOME/ai-quota/grokbot.json` (default `~/.local/state/ai-quota/grokbot.json`).
+The desktop quota panels use the Go core's built-in quota reader. Codex, Antigravity, and Grok Build (`grok usage --json`) use their own tooling or locally available quota data. If live Grok Build usage is unavailable, Shiori falls back to the optional Grok Bot cache at `$XDG_STATE_HOME/ai-quota/grokbot.json` (default `~/.local/state/ai-quota/grokbot.json`).
 
-OpenCode Go quota requests use the key in `local/config.json`, then `OPENCODE_API_KEY`, then the OpenCode CLI's credential file when neither explicit setting exists. Add or remove a key in the Mac quota panel or configure it as follows:
+OpenCode Go quota requests use the key in `local/config.json`, then `OPENCODE_API_KEY`, then the OpenCode CLI's credential file when neither explicit setting exists. Add or remove a key in the desktop quota panel or configure it as follows:
 
 ```json
 {
