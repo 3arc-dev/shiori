@@ -201,7 +201,7 @@ func (tx *Tx) applyRetention(item batch, h historyThread) error {
 }
 
 // CompactPurgedHistory runs on every replica, independently of the owner's
-// opt-in. A receipt alone is never authority to replace another sequence.
+// purge setting. A receipt alone is never authority to replace another sequence.
 func (s *Store) CompactPurgedHistory(ctx context.Context) error {
 	if _, err := os.Lstat(filepath.Join(s.root, "history", ".stfolder")); !errors.Is(err, os.ErrNotExist) {
 		return nil

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+**Before upgrading**, back up history and [check the rollout steps](docs/history-retention.md#operation). Archived history compression and physical deletion of eligible archives (normally after 30 days) now run by default. The first launch can purge expired archives. Downgrades after conversion or purge are unsupported.
+
 ## v0.1.0-alpha.1 — 2026-12-18
 
 This first alpha is intended for developers who want to build Shiori from source and try it with their own coding agents. The [CLI quickstart](README.md#quickstart) works without an agent account.

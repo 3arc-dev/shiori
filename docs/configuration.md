@@ -36,7 +36,9 @@ Keep the setting disabled or absent when running the app with its private core. 
 
 ## Daemon environment
 
-`shiori daemon` runs under launchd on macOS and systemd --user on Linux. The service does not inherit variables from your interactive shell. `shiori daemon install` writes `HOME`, `PATH`, the state directory, and a fixed list of non-secret settings (`SHIORI_*_BIN`, `CODEX_HOME`, `GROK_HOME`, `XDG_STATE_HOME`, and the disabled-provider and archive settings) into the plist or systemd unit. On Linux, install enables and starts the user service; uninstall disables and removes it. It does not copy provider credentials such as `XAI_API_KEY` or `CURSOR_API_KEY`.
+[Prepare history maintenance settings](history-retention.md#operation) before updating. Uninstall the existing daemon before replacing binaries. Then use the updated binary to install the daemon with the desired variables exported.
+
+`shiori daemon` runs under launchd on macOS and systemd --user on Linux. The service does not inherit variables from your interactive shell. `shiori daemon install` writes `HOME`, `PATH`, the state directory, and a fixed list of non-secret settings (`SHIORI_*_BIN`, `CODEX_HOME`, `GROK_HOME`, `XDG_STATE_HOME`, `SHIORI_HISTORY_COMPRESSION`, `SHIORI_HISTORY_PURGE`, and the disabled-provider and archive settings) into the plist or systemd unit. On Linux, install enables and starts the user service; uninstall disables and removes it. It does not copy provider credentials such as `XAI_API_KEY` or `CURSOR_API_KEY`.
 
 If a Grok Build run started by the daemon fails with `Not signed in` / `Authentication required` (`errorKind=auth`), the Grok Build CLI has no credentials in that process. Run `grok login` in a terminal. That stores credentials for your user account in `~/.grok/auth.json`, and the daemon can use them because the service sets `HOME`. Do not put the API key in the LaunchAgent plist or systemd unit.
 

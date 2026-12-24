@@ -16,7 +16,10 @@ import (
 
 func archivedHistoryFixture(t *testing.T) (*Store, string) {
 	t.Helper()
-	t.Setenv("SHIORI_HISTORY_COMPRESSION", "1")
+	t.Setenv("SHIORI_HISTORY_COMPRESSION", "0")
+	if err := os.Unsetenv("SHIORI_HISTORY_COMPRESSION"); err != nil {
+		t.Fatal(err)
+	}
 	s := newTestStore(t)
 	id := finishedFixture(t, s)
 	finishedFixture(t, s)

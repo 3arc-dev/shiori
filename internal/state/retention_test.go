@@ -37,7 +37,10 @@ func reopenFixture(t *testing.T, s *Store) *Store {
 }
 
 func TestRetentionOfflineRelay(t *testing.T) {
-	t.Setenv("SHIORI_HISTORY_PURGE", "1")
+	t.Setenv("SHIORI_HISTORY_PURGE", "0")
+	if err := os.Unsetenv("SHIORI_HISTORY_PURGE"); err != nil {
+		t.Fatal(err)
+	}
 	s, id := archivedHistoryFixture(t)
 	owner, ctx := s.machine, t.Context()
 	hub, offline, fresh := newTestStore(t), newTestStore(t), newTestStore(t)
@@ -227,7 +230,7 @@ func TestRetentionRestoreAndGuards(t *testing.T) {
 }
 
 func TestRetentionLogicalDeletesStayLogical(t *testing.T) {
-	for _, mode := range []string{"disabled", "manual", "short"} {
+	for _, mode := range []string{"0", "", "true", "manual", "short"} {
 		t.Run(mode, func(t *testing.T) {
 			t.Setenv("SHIORI_HISTORY_PURGE", "1")
 			s := newTestStore(t)
@@ -242,7 +245,7 @@ func TestRetentionLogicalDeletesStayLogical(t *testing.T) {
 				case "short":
 					return tx.Sweep(now, 7)
 				default:
-					t.Setenv("SHIORI_HISTORY_PURGE", "")
+					t.Setenv("SHIORI_HISTORY_PURGE", mode)
 					return tx.Sweep(now, 30)
 				}
 			})

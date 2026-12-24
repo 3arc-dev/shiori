@@ -139,6 +139,7 @@ func TestArchiveExpiredAtRetentionBoundary(t *testing.T) {
 }
 
 func TestRemoteHistoryReadonlyAndDeletion(t *testing.T) {
+	t.Setenv("SHIORI_HISTORY_PURGE", "0") // Exercise logical deletion with external folder sync.
 	t.Setenv("SHIORI_ARCHIVE_RETENTION_DAYS", "30")
 	a, b := newTestStore(t), newTestStore(t)
 	localID, remoteID := finishedFixture(t, b), finishedFixture(t, a)
@@ -199,6 +200,7 @@ func TestRemoteHistoryReadonlyAndDeletion(t *testing.T) {
 }
 
 func TestSweepContinuesAfterCorruptThread(t *testing.T) {
+	t.Setenv("SHIORI_HISTORY_PURGE", "0") // Physical retention skips unreadable local state.
 	s := newTestStore(t)
 	bad, good := finishedFixture(t, s), finishedFixture(t, s)
 	stale := time.Now().Add(-60 * 24 * time.Hour)
