@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/3arc-dev/shiori/internal/remote"
 	"github.com/3arc-dev/shiori/internal/socketapi"
 	"github.com/3arc-dev/shiori/internal/state"
 	"github.com/3arc-dev/shiori/internal/wire"
@@ -154,7 +155,7 @@ func TestManageDevicesWhileGatewayOffline(t *testing.T) {
 		if e != nil {
 			t.Fatal(e)
 		}
-		devices := list.([]state.RemoteDevice)
+		devices := list.([]remote.DeviceView)
 		if len(devices) != step.count || len(devices) > 0 && (devices[0].Scope != wire.ReadOnly || devices[0].TokenHash != "") {
 			t.Fatal("wrong device list")
 		}
