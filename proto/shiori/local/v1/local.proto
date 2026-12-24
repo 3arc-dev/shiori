@@ -496,6 +496,17 @@ message RemoteDevice {
   optional string scope = 3;
   optional string created_at = 4;
   optional string last_seen_at = 5;
+  HistoryDelivery delivery = 6;
+}
+
+// Local observations since daemon startup. No receiver acknowledgement.
+message HistoryDelivery {
+  optional string last_access = 1;
+  optional uint32 active = 2;
+  optional uint64 batches = 3;
+  optional uint64 sent_bytes = 4;
+  optional uint64 interrupted = 5;
+  optional uint64 failed = 6;
 }
 
 message ListDevicesRequest {}

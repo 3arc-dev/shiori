@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/3arc-dev/shiori/internal/domain"
+	"github.com/3arc-dev/shiori/internal/remote"
 	"github.com/3arc-dev/shiori/internal/socketclient"
 	"github.com/diamondburned/gotk4/pkg/glib/v2"
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
@@ -88,7 +89,33 @@ func (p peerPage) confirm(title, message, accept string, run func()) {
 }
 
 type peerPending struct{ ID, Name, ExpiresAt string }
-type peerDevice struct{ ID, Name, Scope, CreatedAt, LastSeenAt string }
+type peerDevice struct {
+	ID, Name, Scope, CreatedAt, LastSeenAt string
+	Delivery                               *remote.HistoryDelivery
+}
+
+func deliveryText(d *remote.HistoryDelivery) string {
+	if d == nil {
+		return tr("No history requests observed since startup")
+	}
+	state := tr("No active history request")
+	if d.Active > 0 {
+		state = tr("Serving history")
+	}
+	return fmt.Sprintf(tr("This computer → device · %s\nLast history access %s\nSent %d batches · %d B · Interrupted requests %d · Failed requests %d"), state, localTimestamp(d.LastAccess.Format(time.RFC3339)), d.Batches, d.SentBytes, d.Interrupted, d.Failed)
+}
+
+func sameDeviceControls(a, b peerDevice) bool {
+	return a.ID == b.ID && a.Name == b.Name && a.Scope == b.Scope && a.CreatedAt == b.CreatedAt
+}
+
+func (d peerDevice) detail() string {
+	detail := d.Name + tr("\nDevice ID: ") + d.ID + tr("\nAccess: ") + peerScopeName(d.Scope) + tr("  ·  Paired ") + localTimestamp(d.CreatedAt)
+	if d.LastSeenAt != "" {
+		detail += tr("  ·  Last seen ") + localTimestamp(d.LastSeenAt)
+	}
+	return detail
+}
 
 var peerScopes = []string{"read-only", "execute", "full"}
 
@@ -112,7 +139,11 @@ func (p peerPage) receive(b *gtk.Box, phone bool) {
 	controls := column(6)
 	b.Append(column(4, controls, code, status, pending, pollError))
 	b.Append(label(tr("Paired devices"), "heading"))
+	b.Append(paragraph(tr("History flows one way from this computer to the device that pulls it. For two-way sync, pair and enable sync on both computers. Counts since daemon startup include retries and partial bytes. Total unknown. Import unconfirmed."), "dim-label"))
 	b.Append(devices)
+	var shown []peerDevice
+	var details, deliveryLabels []*gtk.Label
+	var refreshing bool
 
 	var requests []peerPending
 	var revision uint64
@@ -153,30 +184,41 @@ func (p peerPage) receive(b *gtk.Box, phone bool) {
 		})
 	}
 	loadDevices = func() {
-		devices.SetSensitive(false)
+		refreshing = true
 		var list []peerDevice
 		deviceVersion++
 		version := deviceVersion
 		seq := revision
 		p.call("remote.devices", nil, &list, func(err error) {
-			if seq != revision || version != deviceVersion {
+			if version != deviceVersion {
 				return
 			}
-			devices.SetSensitive(true)
+			refreshing = false
+			if seq != revision {
+				return
+			}
+			// Preserve an unapplied scope selection while only timestamps or counters change.
+			if err == nil && shown != nil && slices.EqualFunc(shown, list, sameDeviceControls) {
+				for i, d := range list {
+					details[i].SetText(d.detail())
+					deliveryLabels[i].SetText(deliveryText(d.Delivery))
+				}
+				return
+			}
 			clear(devices)
+			shown = nil
+			details = nil
+			deliveryLabels = nil
 			if err != nil {
 				devices.Append(paragraph(errorText(err), "error"))
 				return
 			}
+			shown = list
 			if len(list) == 0 {
 				devices.Append(label(tr("No paired devices"), "dim-label"))
 			}
 			for _, d := range list {
 				identity := d.Name + tr("\nDevice ID: ") + d.ID
-				detail := identity + tr("\nAccess: ") + peerScopeName(d.Scope) + tr("  ·  Paired ") + localTimestamp(d.CreatedAt)
-				if d.LastSeenAt != "" {
-					detail += tr("  ·  Last seen ") + localTimestamp(d.LastSeenAt)
-				}
 				scope := d.Scope
 				selectScope := dropdown(peerScopes, scope, peerScopeName, func(next string) { scope = next })
 				save := button(tr("Apply…"), func() {
@@ -185,6 +227,9 @@ func (p peerPage) receive(b *gtk.Box, phone bool) {
 						return
 					}
 					p.confirm(tr("Change device access?"), identity+fmt.Sprintf(tr("\nChange access from %s to %s."), peerScopeName(d.Scope), peerScopeName(next)), tr("Apply"), func() {
+						if !slices.ContainsFunc(shown, func(current peerDevice) bool { return sameDeviceControls(current, d) }) {
+							return
+						}
 						update("remote.scope", params{"id": d.ID, "scope": next})
 					})
 				})
@@ -193,7 +238,10 @@ func (p peerPage) receive(b *gtk.Box, phone bool) {
 						update("remote.revoke", params{"id": d.ID})
 					})
 				})
-				devices.Append(column(4, paragraph(detail), row(6, selectScope, save, space(), revoke)))
+				info, delivery := paragraph(d.detail()), paragraph(deliveryText(d.Delivery), "dim-label")
+				details = append(details, info)
+				deliveryLabels = append(deliveryLabels, delivery)
+				devices.Append(column(4, info, delivery, row(6, selectScope, save, space(), revoke)))
 			}
 		})
 	}
@@ -295,7 +343,6 @@ func (p peerPage) receive(b *gtk.Box, phone bool) {
 	controls.Append(button(title, func() {
 		p.confirm(tr("Create a pairing code?"), tr("This replaces the current code and cancels any pending pairing request."), tr("Create code"), func() { issue("remote.pair") })
 	}))
-	loadDevices()
 	var tick func()
 	tick = func() {
 		if !p.live() {
@@ -305,6 +352,9 @@ func (p peerPage) receive(b *gtk.Box, phone bool) {
 			hideCode()
 		}
 		poll()
+		if !changing && !refreshing {
+			loadDevices()
+		}
 		glib.TimeoutAdd(2000, tick)
 	}
 	tick()

@@ -22,12 +22,19 @@ public struct ProviderDiagnostic: Decodable, Equatable, Identifiable, Sendable {
     }
 }
 
+public struct HistoryDelivery: Decodable, Equatable, Sendable {
+    public let lastAccess: String
+    public let active: UInt32
+    public let batches, sentBytes, interrupted, failed: UInt64
+}
+
 public struct RemoteDevice: Decodable, Identifiable, Equatable, Sendable {
     public let id: String
     public let name: String
     public let scope: PeerScope
     public let createdAt: String
     public let lastSeenAt: String?
+    public let delivery: HistoryDelivery?
 
     public init(id: String, name: String, createdAt: String, lastSeenAt: String? = nil, scope: PeerScope = .readOnly) {
         self.scope = scope
@@ -35,6 +42,7 @@ public struct RemoteDevice: Decodable, Identifiable, Equatable, Sendable {
         self.name = name
         self.createdAt = createdAt
         self.lastSeenAt = lastSeenAt
+        self.delivery = nil
     }
 }
 

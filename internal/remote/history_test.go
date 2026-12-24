@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -12,6 +13,8 @@ import (
 	"testing/synctest"
 	"time"
 
+	history "github.com/3arc-dev/shiori/internal/gen/shiori/history/v1"
+	historyrpc "github.com/3arc-dev/shiori/internal/gen/shiori/history/v1/historyv1connect"
 	"github.com/3arc-dev/shiori/internal/socketapi"
 	"github.com/3arc-dev/shiori/internal/state"
 	"github.com/3arc-dev/shiori/internal/wire"
@@ -107,6 +110,53 @@ func TestManifestChecksEveryPage(t *testing.T) {
 	}
 }
 
+func TestHistoryDeliveryCountsPartialPayloadSeparately(t *testing.T) {
+	var attempts atomic.Int32
+	g, _, c := testGateway(t, socketapi.Methods{"history.batch": func(ctx context.Context, _ json.RawMessage) (any, *socketapi.Error) {
+		return socketapi.BatchStream(func(send func(uint64, []byte) error) error {
+			if err := send(0, []byte("abc")); err != nil {
+				return err
+			}
+			if attempts.Add(1) == 1 {
+				return errors.New("interrupted source")
+			}
+			return nil
+		}), nil
+	}})
+	testPair(t, g, c)
+	for i := range 2 {
+		stream, err := historyrpc.NewHistorySyncServiceClient(c.client).GetBatch(c.authorized(t.Context()), &history.GetBatchRequest{Sequence: 1})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err = stream.Receive(); err != nil {
+			t.Fatal(err)
+		}
+		_, err = stream.Receive()
+		stream.Close()
+		if err == nil || (err == io.EOF) != (i == 1) {
+			t.Fatalf("attempt %d: %v", i, err)
+		}
+	}
+	list, err := g.Devices.List()
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := list[0].Delivery
+	if d == nil || d.Batches != 1 || d.SentBytes != 6 || d.Failed != 1 || d.Active != 0 || d.LastAccess.IsZero() {
+		t.Fatalf("delivery: %+v", d)
+	}
+	msg := wire.ByName("remote.devices").Output.New().Interface()
+	if err := wire.Encode(list, msg); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := wire.ModelJSON(msg)
+	var views []DeviceView
+	if err != nil || json.Unmarshal(raw, &views) != nil || len(views) != 1 || views[0].Delivery == nil || views[0].Delivery.SentBytes != 6 {
+		t.Fatalf("device contract: %v %s", err, raw)
+	}
+}
+
 func TestHistoryTransferAndWatchCancelOnDowngrade(t *testing.T) {
 	var live atomic.Int32
 	started := make(chan struct{}, 2)
@@ -131,6 +181,10 @@ func TestHistoryTransferAndWatchCancelOnDowngrade(t *testing.T) {
 			t.Fatal("watch and manifest did not overlap")
 		}
 	}
+	list, err := g.Devices.List()
+	if err != nil || list[0].Delivery.Active != 1 {
+		t.Fatalf("expected one active request: %v", err)
+	}
 	wantFailure(t, c.RPC(ctx, "history.manifest", nil, nil), "capacity")
 	if err := g.Devices.SetScope(c.target.DeviceID, wire.ReadOnly); err != nil {
 		t.Fatal(err)
@@ -144,6 +198,10 @@ func TestHistoryTransferAndWatchCancelOnDowngrade(t *testing.T) {
 		case <-ctx.Done():
 			t.Fatal("not canceled by downgrade")
 		}
+	}
+	after, err := g.Devices.List()
+	if err != nil || after[0].Delivery.Active != 0 || after[0].Delivery.Interrupted != 1 || list[0].Delivery.Active != 1 {
+		t.Fatalf("interruption: %v %+v", err, after)
 	}
 	if live.Load() != 0 {
 		t.Fatal("stale operation")

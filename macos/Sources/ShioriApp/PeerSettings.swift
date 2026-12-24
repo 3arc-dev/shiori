@@ -469,6 +469,7 @@ private struct ReceiveSettings: View {
             } header: {
                 Text(UIString.pairedDevices.text(language))
             } footer: {
+                Text(UIString.deliveryInfo.text(language))
                 Text(UIString.peerCopyLimit.text(language))
             }
             .disabled(work.busy)
@@ -481,8 +482,12 @@ private struct ReceiveSettings: View {
                 guard !work.busy else { continue }
                 let revision = work.revision
                 do {
-                    let requests = try await withPeerClient { try await $0.listPendingPairings() }
+                    let (requests, registered) = try await withPeerClient { client in
+                        let requests = try await client.listPendingPairings()
+                        return (requests, try await client.listRemoteDevices())
+                    }
                     guard revision == work.revision else { continue }
+                    devices = registered
                     updatePending(requests)
                 } catch {
                     if !Task.isCancelled && revision == work.revision { pollError = error.localizedDescription }
@@ -573,6 +578,16 @@ private struct ReceiveSettings: View {
             Text(verbatim: name).font(.headline)
             Text(verbatim: device.id).font(.caption).textSelection(.enabled)
             Text(verbatim: deviceTimestampText(device)).font(.caption).foregroundStyle(.secondary)
+            if pollError == nil {
+                if let stats = device.delivery {
+                    Text(verbatim: String(format: UIString.deliveryStats.text(language),
+                        (stats.active > 0 ? UIString.deliveryActive : .deliveryIdle).text(language),
+                        timestamp(stats.lastAccess, language), stats.batches, stats.sentBytes,
+                        stats.interrupted, stats.failed)).font(.caption)
+                } else {
+                    Text(UIString.deliveryNone.text(language)).font(.caption)
+                }
+            }
             HStack {
                 Menu {
                     ForEach(PeerScope.allCases, id: \.self) { scope in
