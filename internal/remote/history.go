@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -172,17 +173,16 @@ func (c *Client) fetchBatch(ctx context.Context, s *state.Store, manifest state.
 	})
 }
 
-func (c *Client) pullHistory(ctx context.Context, s *state.Store) (uint64, error) {
-	var count uint64
+func (c *Client) pullHistory(ctx context.Context, s *state.Store, imported *atomic.Uint64) error {
 	var problems []error
 	for owner := ""; ; {
 		m, err := c.manifest(ctx, owner)
 		if err != nil {
-			return count, errors.Join(append(problems, err)...)
+			return errors.Join(append(problems, err)...)
 		}
 		lock, err := c.target.lockRegistration(s.Root())
 		if err != nil {
-			return count, err
+			return err
 		}
 		missing, err := s.CompareHistory(ctx, c.target.MachineID, m)
 		lock.Close()
@@ -190,7 +190,7 @@ func (c *Client) pullHistory(ctx context.Context, s *state.Store) (uint64, error
 			for _, info := range missing {
 				published, receiveErr := c.fetchBatch(ctx, s, m, info)
 				if published {
-					count++
+					imported.Add(1)
 				}
 				if receiveErr != nil {
 					err = fmt.Errorf("History %s #%d: %w", m.Owner, info.Sequence, receiveErr)
@@ -212,5 +212,5 @@ func (c *Client) pullHistory(ctx context.Context, s *state.Store) (uint64, error
 		}
 		owner = m.NextOwner
 	}
-	return count, errors.Join(problems...)
+	return errors.Join(problems...)
 }

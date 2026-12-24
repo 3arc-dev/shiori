@@ -3811,9 +3811,10 @@ func (x *SetMobileNotificationsResponse) GetIncludeProject() bool {
 }
 
 type PairRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state            protoimpl.MessageState `protogen:"open.v1"`
+	ReplacementToken *string                `protobuf:"bytes,1,opt,name=replacement_token,json=replacementToken,proto3,oneof" json:"replacement_token,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *PairRequest) Reset() {
@@ -3846,11 +3847,19 @@ func (*PairRequest) Descriptor() ([]byte, []int) {
 	return file_shiori_local_v1_local_proto_rawDescGZIP(), []int{65}
 }
 
+func (x *PairRequest) GetReplacementToken() string {
+	if x != nil && x.ReplacementToken != nil {
+		return *x.ReplacementToken
+	}
+	return ""
+}
+
 type PairResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Uri           *string                `protobuf:"bytes,1,opt,name=uri,proto3,oneof" json:"uri,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state            protoimpl.MessageState `protogen:"open.v1"`
+	Uri              *string                `protobuf:"bytes,1,opt,name=uri,proto3,oneof" json:"uri,omitempty"`
+	ReplacementToken *string                `protobuf:"bytes,2,opt,name=replacement_token,json=replacementToken,proto3,oneof" json:"replacement_token,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *PairResponse) Reset() {
@@ -3890,10 +3899,18 @@ func (x *PairResponse) GetUri() string {
 	return ""
 }
 
+func (x *PairResponse) GetReplacementToken() string {
+	if x != nil && x.ReplacementToken != nil {
+		return *x.ReplacementToken
+	}
+	return ""
+}
+
 type EnableAndPairRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state            protoimpl.MessageState `protogen:"open.v1"`
+	ReplacementToken *string                `protobuf:"bytes,1,opt,name=replacement_token,json=replacementToken,proto3,oneof" json:"replacement_token,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *EnableAndPairRequest) Reset() {
@@ -3926,11 +3943,19 @@ func (*EnableAndPairRequest) Descriptor() ([]byte, []int) {
 	return file_shiori_local_v1_local_proto_rawDescGZIP(), []int{67}
 }
 
+func (x *EnableAndPairRequest) GetReplacementToken() string {
+	if x != nil && x.ReplacementToken != nil {
+		return *x.ReplacementToken
+	}
+	return ""
+}
+
 type EnableAndPairResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Uri           *string                `protobuf:"bytes,1,opt,name=uri,proto3,oneof" json:"uri,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state            protoimpl.MessageState `protogen:"open.v1"`
+	Uri              *string                `protobuf:"bytes,1,opt,name=uri,proto3,oneof" json:"uri,omitempty"`
+	ReplacementToken *string                `protobuf:"bytes,2,opt,name=replacement_token,json=replacementToken,proto3,oneof" json:"replacement_token,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *EnableAndPairResponse) Reset() {
@@ -3966,6 +3991,13 @@ func (*EnableAndPairResponse) Descriptor() ([]byte, []int) {
 func (x *EnableAndPairResponse) GetUri() string {
 	if x != nil && x.Uri != nil {
 		return *x.Uri
+	}
+	return ""
+}
+
+func (x *EnableAndPairResponse) GetReplacementToken() string {
+	if x != nil && x.ReplacementToken != nil {
+		return *x.ReplacementToken
 	}
 	return ""
 }
@@ -7799,15 +7831,23 @@ const file_shiori_local_v1_local_proto_rawDesc = "" +
 	"\n" +
 	"\b_enabledB\v\n" +
 	"\t_endpointB\x12\n" +
-	"\x10_include_project\"\r\n" +
-	"\vPairRequest\"-\n" +
+	"\x10_include_project\"U\n" +
+	"\vPairRequest\x120\n" +
+	"\x11replacement_token\x18\x01 \x01(\tH\x00R\x10replacementToken\x88\x01\x01B\x14\n" +
+	"\x12_replacement_token\"u\n" +
 	"\fPairResponse\x12\x15\n" +
-	"\x03uri\x18\x01 \x01(\tH\x00R\x03uri\x88\x01\x01B\x06\n" +
-	"\x04_uri\"\x16\n" +
-	"\x14EnableAndPairRequest\"6\n" +
+	"\x03uri\x18\x01 \x01(\tH\x00R\x03uri\x88\x01\x01\x120\n" +
+	"\x11replacement_token\x18\x02 \x01(\tH\x01R\x10replacementToken\x88\x01\x01B\x06\n" +
+	"\x04_uriB\x14\n" +
+	"\x12_replacement_token\"^\n" +
+	"\x14EnableAndPairRequest\x120\n" +
+	"\x11replacement_token\x18\x01 \x01(\tH\x00R\x10replacementToken\x88\x01\x01B\x14\n" +
+	"\x12_replacement_token\"~\n" +
 	"\x15EnableAndPairResponse\x12\x15\n" +
-	"\x03uri\x18\x01 \x01(\tH\x00R\x03uri\x88\x01\x01B\x06\n" +
-	"\x04_uri\"\x9a\x02\n" +
+	"\x03uri\x18\x01 \x01(\tH\x00R\x03uri\x88\x01\x01\x120\n" +
+	"\x11replacement_token\x18\x02 \x01(\tH\x01R\x10replacementToken\x88\x01\x01B\x06\n" +
+	"\x04_uriB\x14\n" +
+	"\x12_replacement_token\"\x9a\x02\n" +
 	"\fRemoteDevice\x12\x13\n" +
 	"\x02id\x18\x01 \x01(\tH\x00R\x02id\x88\x01\x01\x12\x17\n" +
 	"\x04name\x18\x02 \x01(\tH\x01R\x04name\x88\x01\x01\x12\x19\n" +
@@ -8678,7 +8718,9 @@ func file_shiori_local_v1_local_proto_init() {
 	file_shiori_local_v1_local_proto_msgTypes[62].OneofWrappers = []any{}
 	file_shiori_local_v1_local_proto_msgTypes[63].OneofWrappers = []any{}
 	file_shiori_local_v1_local_proto_msgTypes[64].OneofWrappers = []any{}
+	file_shiori_local_v1_local_proto_msgTypes[65].OneofWrappers = []any{}
 	file_shiori_local_v1_local_proto_msgTypes[66].OneofWrappers = []any{}
+	file_shiori_local_v1_local_proto_msgTypes[67].OneofWrappers = []any{}
 	file_shiori_local_v1_local_proto_msgTypes[68].OneofWrappers = []any{}
 	file_shiori_local_v1_local_proto_msgTypes[69].OneofWrappers = []any{}
 	file_shiori_local_v1_local_proto_msgTypes[70].OneofWrappers = []any{}

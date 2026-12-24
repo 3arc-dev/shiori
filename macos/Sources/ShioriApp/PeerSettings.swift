@@ -503,10 +503,12 @@ private struct ReceiveSettings: View {
             Text(UIString.peerIssueInfo.text(language))
             if needsEnable { Text(UIString.peerEnableInfo.text(language)) }
             Button((needsEnable ? UIString.peerEnable : .peerIssue).text(language), systemImage: "qrcode") {
-                let enable = needsEnable
-                work.confirm((enable ? UIString.peerEnable : .peerIssue).text(language),
-                             (enable ? UIString.peerEnableInfo : .peerIssueInfo).text(language)) {
-                    issueCode(enable: enable)
+                if needsEnable {
+                    work.confirm(UIString.peerEnable.text(language), UIString.peerEnableInfo.text(language)) {
+                        issueCode(enable: true)
+                    }
+                } else {
+                    issueCode(enable: false)
                 }
             }
             .disabled(work.busy)
@@ -626,21 +628,30 @@ private struct ReceiveSettings: View {
         deadline = nil
     }
 
-    private func issueCode(enable: Bool) {
-        hideCode()
-        expired = false
+    private func issueCode(enable: Bool, token: String = "check") {
         work.start {
             let expiry = ContinuousClock().now.advanced(by: .seconds(300))
             do {
                 let value = try await withPeerClient { client in
                     if enable { return try await client.enableRemoteAndPair() }
-                    return try await client.createRemotePairingURI()
+                    return try await client.createRemotePairingURI(replacementToken: token)
                 }
                 needsEnable = false
+                expired = false
                 uri = value
                 qrCode = makePairingQRCode(value)
                 deadline = expiry
+            } catch let replacement as APIClient.PairingReplacement {
+                guard !Task.isCancelled else { return }
+                needsEnable = false
+                work.confirmation = PeerConfirmation(title: UIString.peerIssue.text(language),
+                                                     detail: UIString.peerReplace.text(language), destructive: true) {
+                    // The daemon can invalidate the code even if its reply is lost.
+                    hideCode()
+                    issueCode(enable: false, token: replacement.token)
+                }
             } catch APIError.rpc("remote_disabled", _) {
+                hideCode()
                 needsEnable = true
             } catch {
                 throw APIError.transport(UIString.qrCreateError.text(language))
