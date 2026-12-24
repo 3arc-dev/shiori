@@ -93,8 +93,8 @@ struct SettingsView: View {
     @State private var fontFamilyDraft = ""
     @AppStorage("fontSize") private var fontSize: Double = 13
     @State private var fontSizeDraft: Double = 13
-    @AppStorage(SessionShortcut.prefixSetting) private var shortcutPrefix = SessionShortcut.defaultPrefix
-    @State private var shortcutPrefixDraft = SessionShortcut.defaultPrefix
+    @AppStorage(Keymap.setting) private var bindings = Keymap.initial
+    @State private var bindingsDraft = ""
     @AppStorage("notifyPermission") private var notifyPermission = true
     @State private var notifyPermissionDraft = true
     @AppStorage("notifyCompletion") private var notifyCompletion = true
@@ -140,7 +140,7 @@ struct SettingsView: View {
                     .accessibilityAddTraits(.isHeader)
                 Spacer()
                 Button(UIString.close.text(language), action: close)
-                    .keyboardShortcut(.cancelAction)
+                    .keyboardShortcut(Keymap.current.shortcut("dialog.cancel"))
             }
             .padding(.horizontal, 24)
             .padding(.vertical, 16)
@@ -223,21 +223,20 @@ struct SettingsView: View {
                                 archiveSettings
                             case .keyboard:
                                 Section {
-                                    LabeledContent(UIString.shortcutPrefix.text(language)) {
-                                        HStack {
-                                            Text("Ctrl +")
-                                            Picker(UIString.prefixKey.text(language), selection: $shortcutPrefixDraft) {
-                                                ForEach(Array("ABCDEFGHIJKLMNOPQRSTUVWXYZ").map(String.init), id: \.self) { key in
-                                                    Text(key).tag(key)
-                                                }
-                                            }
-                                            .labelsHidden()
-                                            .fixedSize()
-                                        }
+                                    Text("Use cmd, ctrl, opt and shift with +. Separate alternatives with spaces. Omitted actions are disabled.")
+                                        .font(.caption)
+                                    TextEditor(text: $bindingsDraft)
+                                        .font(.system(.body, design: .monospaced))
+                                        .autocorrectionDisabled()
+                                        .frame(minHeight: 320)
+                                        .onChange(of: bindingsDraft) { keyboardSave = .idle }
+                                    Button("Restore Defaults") { bindingsDraft = Keymap.defaults }
+                                    if case .failure(let error) = Result(catching: { try Keymap(bindingsDraft) }) {
+                                        Text(error.localizedDescription).foregroundStyle(.red)
                                     }
                                     SettingsSaveRow(language: language, state: $keyboardSave,
-                                                    changed: shortcutPrefix != shortcutPrefixDraft) {
-                                        shortcutPrefix = shortcutPrefixDraft
+                                                    changed: bindings != bindingsDraft && (try? Keymap(bindingsDraft)) != nil) {
+                                        bindings = bindingsDraft
                                         keyboardSave = .saved
                                     }
                                 }
@@ -285,7 +284,7 @@ struct SettingsView: View {
             languageRawDraft = languageRaw
             fontFamilyDraft = NSFontManager.shared.availableFontFamilies.contains(fontFamily) ? fontFamily : ""
             fontSizeDraft = fontSize
-            shortcutPrefixDraft = shortcutPrefix
+            bindingsDraft = bindings
             notifyPermissionDraft = notifyPermission
             notifyCompletionDraft = notifyCompletion
             draftNotificationPreference = notifyDraft

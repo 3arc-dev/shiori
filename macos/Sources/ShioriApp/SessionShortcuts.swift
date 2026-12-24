@@ -3,17 +3,14 @@ import ShioriCore
 import SwiftUI
 
 enum SessionShortcut: String, CaseIterable, Identifiable {
-    case sidebar = "s"
-    case messages = "m"
-    case search = " "
-    case newSession = "n"
-    case newProject = "N"
-    case back = "b"
-    case forward = "f"
-    case nextUnread = "u"
-
-    static let prefixSetting = "sessionShortcutPrefix"
-    static let defaultPrefix = "B"
+    case sidebar
+    case messages
+    case search
+    case newSession
+    case newProject
+    case back
+    case forward
+    case nextUnread
 
     var id: Self { self }
 
@@ -40,14 +37,6 @@ enum SessionShortcut: String, CaseIterable, Identifiable {
         case .back: UIString.previousSession.text(language)
         case .forward: UIString.nextSession.text(language)
         case .nextUnread: UIString.nextUnread.text(language)
-        }
-    }
-
-    var keyLabel: String {
-        switch self {
-        case .search: "Space"
-        case .newProject: "Shift+n"
-        default: rawValue
         }
     }
 }
@@ -80,7 +69,7 @@ struct SessionShortcutKeys {
         deadline = nil
     }
 
-    mutating func handle(_ event: NSEvent, prefix: String, enabled: Bool) -> Result {
+    mutating func handle(_ event: NSEvent, map: Keymap, enabled: Bool) -> Result {
         if event.type == .keyUp {
             return held.remove(event.keyCode) == nil ? .pass : .consume
         }
@@ -91,18 +80,17 @@ struct SessionShortcutKeys {
             return .pass
         }
         let waiting = deadline.map { event.timestamp < $0 } ?? false
-        let modifiers = event.modifierFlags.intersection([.shift, .control, .option, .command])
-        let key = event.charactersIgnoringModifiers ?? ""
+        let stroke = KeyStroke(event)
         if waiting {
             cancelPrefix()
             held.insert(event.keyCode)
-            guard !event.isARepeat, modifiers.isEmpty || modifiers == .shift,
-                  let action = SessionShortcut(rawValue: key),
-                  modifiers == (action == .newProject ? .shift : []) else { return .consume }
+            guard !event.isARepeat, let name = map.action("session", stroke),
+                  let action = SessionShortcut(rawValue: name)
+            else { return .consume }
             return .run(action)
         }
         cancelPrefix()
-        guard !event.isARepeat, modifiers == .control, key.uppercased() == prefix else { return .pass }
+        guard !event.isARepeat, map.action("app", stroke) == "prefix" else { return .pass }
         deadline = event.timestamp + 1.5
         held.insert(event.keyCode)
         return .consume
@@ -110,17 +98,17 @@ struct SessionShortcutKeys {
 }
 
 struct SessionShortcutMonitor: NSViewRepresentable {
-    let prefix: String
+    let source: String
     let enabled: Bool
     let run: (SessionShortcut) -> Void
 
     func makeNSView(context: Context) -> MonitorView { MonitorView() }
 
     func updateNSView(_ view: MonitorView, context: Context) {
-        if view.prefix != prefix || !enabled {
+        if view.source != source || !enabled {
             view.keys.cancelPrefix()
         }
-        view.prefix = prefix
+        view.source = source
         view.enabled = enabled
         view.run = run
     }
@@ -128,7 +116,7 @@ struct SessionShortcutMonitor: NSViewRepresentable {
     static func dismantleNSView(_ view: MonitorView, coordinator: ()) { view.stopMonitoring() }
 
     final class MonitorView: NSView {
-        var prefix = SessionShortcut.defaultPrefix
+        var source = ""
         var enabled = false
         var run: ((SessionShortcut) -> Void)?
         var keys = SessionShortcutKeys()
@@ -145,7 +133,7 @@ struct SessionShortcutMonitor: NSViewRepresentable {
                 guard let self, let window = self.window else { return event }
                 let composing = (window.firstResponder as? NSTextInputClient)?.hasMarkedText() == true
                 let enabled = self.enabled && event.window === window && window.isKeyWindow && !composing
-                switch self.keys.handle(event, prefix: self.prefix, enabled: enabled) {
+                switch self.keys.handle(event, map: Keymap.current, enabled: enabled) {
                 case .pass: return event
                 case .consume: return nil
                 case .run(let action):

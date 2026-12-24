@@ -59,11 +59,12 @@ private struct TurnOrigins: PreferenceKey {
     }
 }
 
+@MainActor
 func promptJumpStep(key: KeyEquivalent, modifiers: EventModifiers, composing: Bool) -> Int {
-    guard !composing, modifiers.subtracting(.capsLock) == .shift else { return 0 }
-    switch key.character.lowercased() {
-    case "k": return -1
-    case "j": return 1
+    guard !composing else { return 0 }
+    switch Keymap.current.action("messages", KeyStroke(key, modifiers)) {
+    case "previousPrompt": return -1
+    case "nextPrompt": return 1
     default: return 0
     }
 }
@@ -97,12 +98,6 @@ struct ConversationScrollMetrics: Equatable {
     func anchor(for offset: Int) -> UnitPoint {
         let range = max(1, scrollOffset + distanceFromBottom)
         return UnitPoint(x: 0.5, y: min(1, max(0, CGFloat(offset) / CGFloat(range))))
-    }
-}
-
-private extension KeyPress {
-    var isEditorTab: Bool {
-        (key == .tab || key == "\u{19}") && (modifiers.isEmpty || modifiers == .shift)
     }
 }
 
@@ -226,7 +221,7 @@ struct ContentView: View {
 
     @Bindable var store: AppStore
     @Environment(\.appearsActive) private var appearsActive
-    @AppStorage(SessionShortcut.prefixSetting) private var shortcutPrefix = SessionShortcut.defaultPrefix
+    @AppStorage(Keymap.setting) private var bindings = Keymap.initial
     @AppStorage(UILanguage.defaultsKey) private var languageRaw = UILanguage.system.rawValue
     @State private var keyboardPanel: KeyboardPanel?
     @State private var keyboardPanelFocus: NSResponder?
@@ -325,7 +320,7 @@ struct ContentView: View {
         .frame(minWidth: 820, minHeight: 560)
         .background {
             SessionShortcutMonitor(
-                prefix: shortcutPrefix,
+                source: bindings,
                 enabled: keyboardPanel == nil && canRunSessionShortcuts,
                 run: runSessionShortcut
             )
@@ -614,8 +609,10 @@ struct ContentView: View {
                         lastSearchFocusTrigger = store.searchFocusTrigger
                         isSearchFocused = true
                     }
-                    .onExitCommand {
+                    .onKeyPress { press in
+                        guard press.binding("search") == "clear" else { return .ignored }
                         store.searchQuery = ""
+                        return .handled
                     }
                 if !store.searchQuery.isEmpty {
                     Button {
@@ -697,15 +694,12 @@ struct ContentView: View {
                     sidebarCursor.move(in: ids, selected: store.selectedThreadId)
                     if let id = sidebarCursor.id { proxy.scrollTo(id) }
                 }
-                .onKeyPress(keys: [.upArrow, .downArrow, "j", "k", "i", .return]) { press in
-                    guard isSidebarSessionListFocused,
-                          press.modifiers.isDisjoint(with: [.command, .control, .option, .shift]) else {
-                        return .ignored
-                    }
-                    if press.key == "i" {
+                .onKeyPress { press in
+                    guard isSidebarSessionListFocused, let action = press.binding("sidebar") else { return .ignored }
+                    if action == "prompt" {
                         guard store.canTypePrompt else { return .ignored }
                         store.focusPromptTrigger += 1
-                    } else if press.key == .return {
+                    } else if action == "open" {
                         if press.phase == .down, let id = sidebarCursor.id, sidebarRowIds.contains(id) {
                             let groups = store.groupedThreads
                             if let group = groups.first(where: { $0.headerRowId == id }) {
@@ -718,7 +712,7 @@ struct ContentView: View {
                             }
                         }
                     } else {
-                        let offset = press.key == .upArrow || press.key == "k" ? -1 : 1
+                        let offset = action == "up" ? -1 : 1
                         sidebarCursor.move(in: sidebarRowIds, selected: store.selectedThreadId, by: offset)
                         if let id = sidebarCursor.id { proxy.scrollTo(id) }
                     }
@@ -744,7 +738,7 @@ struct ContentView: View {
                 } label: {
                     Label(UIString.newDraftTitle.text(language), systemImage: "square.and.pencil")
                 }
-                .help(UIString.newDraftShortcut.text(language))
+                .help(String(format: UIString.newDraftShortcut.text(language), Keymap.current.label("app.newSession")))
             }
         }
     }
@@ -1591,7 +1585,7 @@ struct ContentView: View {
                 } actions: {
                     Button(UIString.newDraftTitle.text(language)) { store.createNewDraft() }
                         .buttonStyle(.borderedProminent)
-                        .help(UIString.newDraftShortcut.text(language))
+                        .help(String(format: UIString.newDraftShortcut.text(language), Keymap.current.label("app.newSession")))
                 }
             }
         }
@@ -1634,7 +1628,7 @@ struct ContentView: View {
                 } label: {
                     Label(UIString.settingsTitle.text(language), systemImage: "gearshape")
                 }
-                .help(UIString.openSettings.text(language))
+                .help(String(format: UIString.openSettings.text(language), Keymap.current.label("app.settings")))
             }
             ToolbarItem(placement: .automatic) {
                 Button {
@@ -1659,7 +1653,7 @@ struct ContentView: View {
                                 HStack {
                                     Text(shortcut.localizedTitle(UILanguage(rawValue: languageRaw) ?? .system))
                                     Spacer(minLength: 20)
-                                    Text("Ctrl+\(shortcutPrefix) → \(shortcut.keyLabel)")
+                                    Text(Keymap.current.label("app.prefix") + " → " + Keymap.current.label("session.\(shortcut.rawValue)"))
                                         .shioriFont(.caption, design: .monospaced)
                                         .foregroundStyle(.secondary)
                                 }
@@ -2063,7 +2057,7 @@ struct ContentView: View {
                             isRenameButtonHovered = hovering
                         }
                         .disabled(!canPresentRename)
-                        .help(UIString.renameSessionHelp.text(language))
+                        .help(String(format: UIString.renameSessionHelp.text(language), Keymap.current.label("app.rename")))
                         .accessibilityLabel(UIString.renameSession.text(language))
                     }
                     Button {
@@ -2476,7 +2470,8 @@ struct ContentView: View {
     private func handleMessageKey(_ press: KeyPress, thread: ThreadItem, compact: Bool) -> KeyPress.Result {
         let deadline = rewindDeadline
         rewindDeadline = nil
-        if press.key == .escape, press.modifiers.isEmpty, press.phase == .down,
+        let action = press.binding("messages")
+        if action == "rewind", press.phase == .down,
            let deadline, ContinuousClock.now <= deadline, thread.canRewind {
             rewindTrigger += 1
             store.focusPromptTrigger += 1
@@ -2485,15 +2480,11 @@ struct ContentView: View {
         let pending = waitingForG
         waitingForG = false
         if !thread.readOnly && !thread.isArchived {
-            if press.isEditorTab {
-                if press.modifiers == .shift {
-                    focusSettings(backwards: true, thread: thread, compact: compact)
-                } else {
-                    store.focusPromptTrigger += 1
-                }
+            if action == "settings" {
+                focusSettings(backwards: true, thread: thread, compact: compact)
                 return .handled
             }
-            if press.key == "i" && press.modifiers.isEmpty && store.canTypePrompt {
+            if action == "prompt" && store.canTypePrompt {
                 store.focusPromptTrigger += 1
                 return .handled
             }
@@ -2507,13 +2498,13 @@ struct ContentView: View {
         }
         let clip = scroll.contentView
         var point = clip.bounds.origin
-        switch (press.key.character.lowercased(), press.modifiers) {
-        case ("j", []): point.y += scroll.verticalLineScroll
-        case ("k", []): point.y -= scroll.verticalLineScroll
-        case ("d", .control): point.y += clip.bounds.height / 2
-        case ("u", .control): point.y -= clip.bounds.height / 2
-        case ("g", .shift): point.y = clip.documentRect.maxY - clip.bounds.height
-        case ("g", []):
+        switch action {
+        case "down": point.y += scroll.verticalLineScroll
+        case "up": point.y -= scroll.verticalLineScroll
+        case "halfDown": point.y += clip.bounds.height / 2
+        case "halfUp": point.y -= clip.bounds.height / 2
+        case "bottom": point.y = clip.documentRect.maxY - clip.bounds.height
+        case "topTwice":
             guard pending else {
                 waitingForG = press.phase == .down
                 return .handled
@@ -2756,17 +2747,18 @@ struct ContentView: View {
             .focused($editorFocus, equals: .settings)
             .onKeyPress { press in
                 guard editorFocus == .settings else { return .ignored }
-                if press.isEditorTab {
-                    focusSettings(backwards: press.modifiers == .shift, thread: thread, compact: compact)
+                let action = press.binding("options")
+                if action == "nextField" || action == "previousField" {
+                    focusSettings(backwards: action == "previousField", thread: thread, compact: compact)
                     return .handled
                 }
-                guard canEditOptions, press.modifiers.intersection([.command, .option, .control, .shift]).isEmpty else { return .ignored }
-                if selectedSetting == .model && [.return, .space, .downArrow].contains(press.key) {
+                guard canEditOptions else { return .ignored }
+                if selectedSetting == .model && (action == "open" || action == "next") {
                     openModelTrigger += 1
                     return .handled
                 }
-                guard press.key == .upArrow || press.key == .downArrow else { return .ignored }
-                let delta = press.key == .upArrow ? -1 : 1
+                guard action == "previous" || action == "next" else { return .ignored }
+                let delta = action == "previous" ? -1 : 1
                 if selectedSetting == .provider {
                     let providers = ProviderKind.allCases.filter { !$0.isDisabled && store.sessionProviders.contains($0) }
                     if let index = providers.firstIndex(of: store.draftProvider), providers.indices.contains(index + delta) {
@@ -2927,10 +2919,6 @@ private struct PromptComposer: View {
                         onConsumePendingCursor: { pendingPromptCursorUTF16 = nil },
                         onCursorChange: { promptCursorUTF16 = $0 },
                         onCompletionKey: { key in
-                            if rewindSelection != nil, key == .cancel {
-                                rewindSelection = nil
-                                return true
-                            }
                             guard let match = activeSkillMatch, !matchedSkills.isEmpty else { return false }
                             switch key {
                             case .moveUp:
@@ -3010,7 +2998,7 @@ private struct PromptComposer: View {
                         }
                         .buttonStyle(.bordered)
                         .disabled(thread.canStop == false)
-                        .help(thread.canStop == false ? UIString.stopFromCLI.text(language) : UIString.stopShortcut.text(language))
+                        .help(thread.canStop == false ? UIString.stopFromCLI.text(language) : String(format: UIString.stopShortcut.text(language), Keymap.current.label("app.stop")))
                     }
                     if thread.status == .draft {
                         let saved = store.isSavedDraft(thread.id)
@@ -3020,7 +3008,7 @@ private struct PromptComposer: View {
                         .buttonStyle(.bordered)
                         .fixedSize()
                         .disabled(!store.canSaveCurrentDraft || recalledPrompt != nil)
-                        .help(UIString.saveDraftHelp.text(language))
+                        .help(String(format: UIString.saveDraftHelp.text(language), Keymap.current.label("app.newSession")))
                     }
                     Button {
                         sendPrompt(in: thread)
@@ -3037,9 +3025,9 @@ private struct PromptComposer: View {
                     .help(
                         thread.status.isActive
                             ? (thread.allowsQueuedSteer
-                                ? String(format: UIString.queueSteerHelp.text(language), thread.queuedActionTitle(language))
-                                : UIString.queueHelp.text(language))
-                            : UIString.sendHelp.text(language)
+                                ? String(format: UIString.queueSteerHelp.text(language), Keymap.current.label("prompt.send"), Keymap.current.label("prompt.newline"), thread.queuedActionTitle(language))
+                                : String(format: UIString.queueHelp.text(language), Keymap.current.label("prompt.send"), Keymap.current.label("prompt.newline")))
+                            : String(format: UIString.sendHelp.text(language), Keymap.current.label("prompt.send"), Keymap.current.label("prompt.newline"))
                     )
                     .disabled(store.isSending || (recalledPrompt == nil && !store.hasDraftContent) || activeProvider.isDisabled || lowQuota == 0)
                 }
@@ -3089,8 +3077,8 @@ private struct PromptComposer: View {
         thread.turns.filter { SubsessionResult.decode(prompt: $0.prompt, messageID: $0.id) == nil }
     }
 
-    private func handleRewindKey(_ key: UInt16) -> Bool {
-        if key == 53 {
+    private func handleRewindKey(_ key: RewindKey) -> Bool {
+        if key == .messages {
             onEscape()
             return true
         }
@@ -3100,17 +3088,17 @@ private struct PromptComposer: View {
         }
         guard let selected = rewindSelection else { return false }
         switch key {
-        case 125, 126:
+        case .moveUp, .moveDown:
             let prompts = userPrompts
             if let index = prompts.firstIndex(where: { $0.id == selected }) {
-                rewindSelection = prompts[min(max(0, index + (key == 126 ? -1 : 1)), prompts.count - 1)].id
+                rewindSelection = prompts[min(max(0, index + (key == .moveUp ? -1 : 1)), prompts.count - 1)].id
             }
-        case 36, 76:
+        case .confirm:
             rewindSelection = nil
             Task { await store.changeRewind(in: thread, to: selected) }
-        default:
+        case .cancel, .dismiss, .messages:
             rewindSelection = nil
-            return false
+            return key == .cancel
         }
         return true
     }
@@ -3587,8 +3575,8 @@ private struct RunningStatusBanner: View {
                 .contentShape(Rectangle())
                 .onTapGesture { toggleActivity() }
                 .focusable()
-                .onKeyPress(keys: [.space, .return]) { press in
-                    guard press.modifiers.isEmpty else { return .ignored }
+                .onKeyPress { press in
+                    guard press.binding("activity") == "toggle" else { return .ignored }
                     toggleActivity()
                     return .handled
                 }
@@ -5742,7 +5730,7 @@ private struct PermissionCommandCandidatesView: View {
                 Spacer()
                 Button(didSave ? UIString.contentClose.text(uiLanguage) : UIString.contentCancel.text(uiLanguage), action: close)
                     .disabled(isSaving)
-                    .keyboardShortcut(.cancelAction)
+                    .keyboardShortcut(Keymap.current.shortcut("dialog.cancel"))
                 if !didSave {
                     Button(isSaving ? UIString.contentAdding.text(uiLanguage) : UIString.contentAdd.text(uiLanguage)) {
                         let commands = selection.sorted().map { candidates[$0] }
@@ -5985,10 +5973,10 @@ private struct QuotaOverviewView: View {
                 } label: {
                     Label(UIString.contentRefresh.text(uiLanguage), systemImage: "arrow.clockwise")
                 }
-                .keyboardShortcut("r", modifiers: .command)
+                .keyboardShortcut(Keymap.current.shortcut("dialog.refresh"))
                 .disabled(store.isLoadingQuota())
                 Button(UIString.contentClose.text(uiLanguage), action: close)
-                    .keyboardShortcut(.cancelAction)
+                    .keyboardShortcut(Keymap.current.shortcut("dialog.cancel"))
             }
 
             if let error = store.quotaError {
@@ -6059,7 +6047,7 @@ private struct QuotaCardView: View {
                 Button(UIString.retry.text(uiLanguage)) {
                     Task { await store.loadQuota(tool: store.quotaProviderErrors[tool] == nil ? nil : tool) }
                 }
-                .keyboardShortcut(inPopover ? KeyboardShortcut("r", modifiers: .command) : nil)
+                .keyboardShortcut(inPopover ? Keymap.current.shortcut("dialog.refresh") : nil)
             } else if snapshot == nil {
                 Text(UIString.quotaUnknown.text(uiLanguage)).shioriFont(.caption)
             }
@@ -6322,7 +6310,7 @@ private struct ProjectEditorSheet: View {
                 }
                 Spacer()
                 Button(UIString.contentCancel.text(uiLanguage)) { dismiss() }
-                    .keyboardShortcut(.cancelAction)
+                    .keyboardShortcut(Keymap.current.shortcut("dialog.cancel"))
                 Button(existing == nil ? UIString.contentAdd.text(uiLanguage) : UIString.contentSave.text(uiLanguage)) {
                     isSaving = true
                     errorMessage = nil
@@ -6342,7 +6330,7 @@ private struct ProjectEditorSheet: View {
                     }
                 }
                 .buttonStyle(.borderedProminent)
-                .keyboardShortcut(.defaultAction)
+                .keyboardShortcut(Keymap.current.shortcut("dialog.confirm"))
                 .disabled(isSaving || cwd.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
         }
@@ -6419,7 +6407,7 @@ private struct RenameThreadSheet: View {
                     .textFieldStyle(.roundedBorder)
                     .focused($isTitleFocused)
                     .onSubmit {
-                        submit()
+                        if Keymap.current.action("dialog", KeyStroke(.return, [])) == "confirm" { submit() }
                     }
                     .accessibilityLabel(UIString.contentSessionName.text(uiLanguage))
 
@@ -6440,13 +6428,13 @@ private struct RenameThreadSheet: View {
             HStack {
                 Spacer()
                 Button(UIString.contentCancel.text(uiLanguage)) { dismiss() }
-                    .keyboardShortcut(.cancelAction)
+                    .keyboardShortcut(Keymap.current.shortcut("dialog.cancel"))
                     .disabled(isSaving)
                 Button(UIString.contentSave.text(uiLanguage)) {
                     submit()
                 }
                 .buttonStyle(.borderedProminent)
-                .keyboardShortcut(.defaultAction)
+                .keyboardShortcut(Keymap.current.shortcut("dialog.confirm"))
                 .disabled(isSaving || normalizedTitle.isEmpty)
             }
         }
@@ -6718,20 +6706,14 @@ struct ModelPickerButton: View {
         }
         .padding(10)
         .frame(width: 340, height: 340, alignment: .topLeading)
-        .onKeyPress(.downArrow) {
-            highlight.move(delta: 1, in: flat, pointer: NSEvent.mouseLocation)
-            return .handled
-        }
-        .onKeyPress(.upArrow) {
-            highlight.move(delta: -1, in: flat, pointer: NSEvent.mouseLocation)
-            return .handled
-        }
-        .onKeyPress(.return) {
-            commitHighlighted(in: flat)
-            return .handled
-        }
-        .onKeyPress(.escape) {
-            isPresented = false
+        .onKeyPress { press in
+            switch press.binding("picker") {
+            case "next": highlight.move(delta: 1, in: flat, pointer: NSEvent.mouseLocation)
+            case "previous": highlight.move(delta: -1, in: flat, pointer: NSEvent.mouseLocation)
+            case "select": commitHighlighted(in: flat)
+            case "cancel": isPresented = false
+            default: return .ignored
+            }
             return .handled
         }
         .onChange(of: searchQuery) { _, newQuery in
@@ -7082,7 +7064,7 @@ private struct HandoffSheet: View {
                 Button(UIString.contentCancel.text(uiLanguage)) {
                     dismiss()
                 }
-                .keyboardShortcut(.cancelAction)
+                .keyboardShortcut(Keymap.current.shortcut("dialog.cancel"))
                 Button(mode == .quick ? UIString.contentStartQuick.text(uiLanguage) : UIString.contentContinue.text(uiLanguage)) {
                     guard let prompt = resolvedPrompt else { return }
                     errorMessage = nil
@@ -7107,7 +7089,7 @@ private struct HandoffSheet: View {
                     }
                 }
                 .buttonStyle(.borderedProminent)
-                .keyboardShortcut(.defaultAction)
+                .keyboardShortcut(Keymap.current.shortcut("dialog.confirm"))
                 .disabled(
                     resolvedPrompt == nil
                         || model.isEmpty

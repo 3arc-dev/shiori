@@ -3,7 +3,11 @@ import ShioriCore
 import SwiftUI
 import UniformTypeIdentifiers
 
-enum PromptCompletionKey {
+enum RewindKey: String {
+    case moveUp, moveDown, confirm, cancel, dismiss, messages
+}
+
+enum PromptCompletionKey: String {
     case moveUp
     case moveDown
     case confirm
@@ -25,7 +29,7 @@ struct PromptEditor: NSViewRepresentable {
     var onConsumePendingCursor: () -> Void = {}
     var onCursorChange: (Int) -> Void = { _ in }
     var onCompletionKey: (PromptCompletionKey) -> Bool = { _ in false }
-    var onRewindKey: (UInt16) -> Bool = { _ in false }
+    var onRewindKey: (RewindKey) -> Bool = { _ in false }
     var onHistoryKey: (_ older: Bool, _ cursor: Int) -> Bool = { _, _ in false }
     var onAttachments: ([PromptAttachment]) -> Void
     var onError: (String) -> Void
@@ -232,7 +236,7 @@ final class PasteTextView: NSTextView {
     var onPaste: ((NSPasteboard) -> Bool)?
     var onTab: ((Bool) -> Void)?
     var onCompletionKey: ((PromptCompletionKey) -> Bool)?
-    var onRewindKey: ((UInt16) -> Bool)?
+    var onRewindKey: ((RewindKey) -> Bool)?
     var onHistoryKey: ((_ older: Bool, _ cursor: Int) -> Bool)?
     var onSubmit: (() -> Void)?
 
@@ -381,43 +385,40 @@ final class PasteTextView: NSTextView {
             super.keyDown(with: event)
             return
         }
-        let modifiers = event.modifierFlags.intersection([.shift, .control, .option, .command])
-        if event.keyCode == 48, modifiers.isEmpty || modifiers == .shift {
-            guard !event.isARepeat else { return }
-            if modifiers.isEmpty, onCompletionKey?(.confirm) == true { return }
-            if let onTab {
-                if onRewindKey?(event.keyCode) == true { return }
-                onTab(modifiers == .shift)
-                return
-            }
+        let map = Keymap.current
+        let stroke = KeyStroke(event)
+        let action = map.action("prompt", stroke)
+        let rewind = map.action("rewind", stroke).flatMap(RewindKey.init(rawValue:))
+        let completion = map.action("completion", stroke).flatMap(PromptCompletionKey.init(rawValue:))
+        if event.isARepeat && (action == "send" || action == "messages" || action == "nextField" || action == "previousField") {
+            return
         }
-        if modifiers.isEmpty {
-            if event.keyCode == 53 {
-                guard !event.isARepeat else { return }
-                if onCompletionKey?(.cancel) == true { return }
-            }
-            if onRewindKey?(event.keyCode) == true {
+        if let rewind, onRewindKey?(rewind) == true { return }
+        if let completion, onCompletionKey?(completion) == true { return }
+        switch action {
+        case "nextField", "previousField":
+            if let onTab {
+                _ = onRewindKey?(.dismiss)
+                onTab(action == "previousField")
                 return
             }
-            switch event.keyCode {
-            case 125, 126: // Down / Up Arrow
-                let older = event.keyCode == 126
-                if onCompletionKey?(older ? .moveUp : .moveDown) == true { return }
-                let selection = selectedRange()
-                if selection.length == 0, !hasAdjacentDisplayLine(from: selection.location, older: older),
-                   onHistoryKey?(older, selection.location) == true { return }
-            case 36, 76: // Return / Keypad Enter
-                if !event.isARepeat {
-                    if onCompletionKey?(.confirm) == true { return }
-                    onSubmit?()
-                }
-                return
-            default:
-                break
-            }
-        } else if (event.keyCode == 36 || event.keyCode == 76), modifiers == .shift {
+        case "messages":
+            if onRewindKey?(.messages) == true { return }
+        case "previous", "next":
+            let older = action == "previous"
+            let selection = selectedRange()
+            if selection.length == 0, !hasAdjacentDisplayLine(from: selection.location, older: older),
+               onHistoryKey?(older, selection.location) == true { return }
+        case "send":
+            onSubmit?()
+            return
+        case "newline":
             insertNewline(self)
             return
+        default:
+            if event.modifierFlags.intersection([.command, .control, .option, .shift]).isEmpty {
+                _ = onRewindKey?(.dismiss)
+            }
         }
         super.keyDown(with: event)
     }

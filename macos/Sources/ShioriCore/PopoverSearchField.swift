@@ -78,6 +78,23 @@ public struct PopoverSearchField: NSViewRepresentable {
 
     public func makeNSView(context: Context) -> FocusableSearchTextField {
         let field = FocusableSearchTextField()
+        context.coordinator.monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) {
+            [weak field, weak coordinator = context.coordinator] event in
+            guard let field, let coordinator, let window = field.window, event.window === window,
+                  let editor = field.currentEditor() as? NSTextView, window.firstResponder === editor,
+                  !editor.hasMarkedText() else { return event }
+            let parent = coordinator.parent
+            switch Keymap.current.action("picker", KeyStroke(event)) {
+            case "next",
+                 "nextSession" where parent.tabMovesSelection: parent.onMoveDown()
+            case "previous",
+                 "previousSession" where parent.tabMovesSelection: parent.onMoveUp()
+            case "select": parent.onSubmit()
+            case "cancel": parent.onCancel()
+            default: return event
+            }
+            return nil
+        }
         field.onFocusChange = onFocusChange
         field.placeholderString = placeholder
         field.isEditable = true
@@ -112,7 +129,12 @@ public struct PopoverSearchField: NSViewRepresentable {
         }
     }
 
+    public static func dismantleNSView(_ view: FocusableSearchTextField, coordinator: Coordinator) {
+        if let monitor = coordinator.monitor { NSEvent.removeMonitor(monitor) }
+    }
+
     public final class Coordinator: NSObject, NSTextFieldDelegate {
+        var monitor: Any?
         var parent: PopoverSearchField
         var lastFocusTrigger = -1
         var lastKnownText: String
@@ -133,7 +155,7 @@ public struct PopoverSearchField: NSViewRepresentable {
         }
 
         public func control(_ control: NSControl, textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {
-            guard !textView.hasMarkedText() else { return false }
+            guard NSApp.currentEvent?.type != .keyDown, !textView.hasMarkedText() else { return false }
             switch commandSelector {
             case #selector(NSResponder.moveDown(_:)),
                  #selector(NSResponder.insertTab(_:)) where parent.tabMovesSelection:

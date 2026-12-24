@@ -190,8 +190,8 @@ struct PaletteSettings: View {
             HStack {
                 Button(UIString.loadPalette.text(language), action: load)
                 Spacer()
-                Button(UIString.cancelAction.text(language)) { finish(false) }.keyboardShortcut(.cancelAction)
-                Button(UIString.save.text(language)) { finish(true) }.keyboardShortcut(.defaultAction)
+                Button(UIString.cancelAction.text(language)) { finish(false) }.keyboardShortcut(Keymap.current.shortcut("dialog.cancel"))
+                Button(UIString.save.text(language)) { finish(true) }.keyboardShortcut(Keymap.current.shortcut("dialog.confirm"))
             }
         }
         .padding(16)
