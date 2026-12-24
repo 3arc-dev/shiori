@@ -181,7 +181,7 @@ func TestThemeAndPreferences(t *testing.T) {
 	if got.Fixed != p.Fixed || !slices.Equal(p.Custom, got.Custom) || len(got.Pinned) != 0 {
 		t.Fatal(got)
 	}
-	path, _ := preferencesPath()
+	path, _ := state.GTKPreferencesPath()
 	info, err := os.Stat(path)
 	if err != nil || info.Mode().Perm() != 0600 || filepath.Base(path) != "desktop.json" {
 		t.Fatal(info, err)
@@ -204,7 +204,7 @@ func TestDesktopFontSize(t *testing.T) {
 			t.Fatal(got)
 		}
 	}
-	path, _ := preferencesPath()
+	path, _ := state.GTKPreferencesPath()
 	for _, field := range []string{"", `,"FontSize":10`, `,"FontSize":21`, `,"FontSize":13.5`, `,"FontSize":"bad"`, `,"FontSize":null`} {
 		if err := os.WriteFile(path, []byte(`{"Fixed":"nightfox","Language":"ja"`+field+`}`), 0600); err != nil {
 			t.Fatal(err)
@@ -241,7 +241,7 @@ func TestSplitNotificationPreferences(t *testing.T) {
 	if !p.NotifyPermission || !p.NotifyCompletion || !p.NotifyDraft {
 		t.Fatal("new profiles should notify by default")
 	}
-	path, _ := preferencesPath()
+	path, _ := state.GTKPreferencesPath()
 	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 		t.Fatal(err)
 	}
@@ -705,7 +705,7 @@ func TestNewSessionModelKeepsOnlyModelChoices(t *testing.T) {
 	for _, id := range []string{"first", "chosen", "first", "chosen"} {
 		w.rememberModel(domain.Draft{Provider: "codex", Model: &id, Effort: effortValue("low"), Fast: true, Prompt: "private prompt"})
 	}
-	path, _ := preferencesPath()
+	path, _ := state.GTKPreferencesPath()
 	if data, err := os.ReadFile(path); err != nil || bytes.Contains(data, []byte("private prompt")) {
 		t.Fatal("desktop settings should only store model choices", err)
 	}

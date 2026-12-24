@@ -64,14 +64,6 @@ type preferences struct {
 	HiddenProviders, HiddenQuotas map[string]bool
 }
 
-func preferencesPath() (string, error) {
-	dir, err := os.UserConfigDir()
-	if err != nil {
-		return "", err
-	}
-	return filepath.Join(dir, "shiori", "desktop.json"), nil
-}
-
 func loadPrefs() preferences {
 	p := preferences{
 		Provider:         "codex",
@@ -81,7 +73,7 @@ func loadPrefs() preferences {
 			NotifyPermission: true, NotifyCompletion: true, NotifyDraft: true,
 		},
 	}
-	if path, err := preferencesPath(); err == nil {
+	if path, err := state.GTKPreferencesPath(); err == nil {
 		if data, err := os.ReadFile(path); err == nil {
 			// Read the old all-or-nothing setting, but never write it back.
 			saved := struct {
@@ -121,11 +113,7 @@ func (w *window) savePrefs() {
 }
 
 func (p preferences) write() error {
-	path, err := preferencesPath()
-	if err != nil {
-		return err
-	}
-	return saveJSON(path, p)
+	return state.SaveGTKPreferences(p)
 }
 
 func saveJSON(path string, value any) error {

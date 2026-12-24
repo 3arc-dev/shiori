@@ -11,6 +11,24 @@ import (
 	"github.com/3arc-dev/shiori/internal/domain"
 )
 
+// GTKPreferencesPath identifies the desktop preferences shared by GTK and manual backups.
+func GTKPreferencesPath() (string, error) {
+	dir, err := os.UserConfigDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, "shiori", "desktop.json"), nil
+}
+
+// SaveGTKPreferences atomically replaces the GTK settings outside session history.
+func SaveGTKPreferences(value any) error {
+	path, err := GTKPreferencesPath()
+	if err != nil {
+		return err
+	}
+	return writeJSON(path, value, false)
+}
+
 // UpdateLocalConfig rewrites machine-local settings without changing history.
 func (s *Store) UpdateLocalConfig(update func(map[string]json.RawMessage) error) error {
 	return s.withConfigLock(func() error {

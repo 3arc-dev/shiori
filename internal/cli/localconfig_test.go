@@ -340,7 +340,79 @@ func TestUnifiedRulesMigrationAndConflict(t *testing.T) {
 	}
 }
 
+func TestGTKConfigBackup(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("GTK preferences require Linux")
+	}
+	root := t.TempDir()
+	t.Setenv("SHIORI_STATE_DIR", root)
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	if _, err := state.Open(root); err != nil {
+		t.Fatal(err)
+	}
+	path, err := state.GTKPreferencesPath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := state.SaveGTKPreferences(map[string]any{
+		"Language": "ja", "FontSize": 14, "Notify": true, "Prefix": "b",
+		"Light": "dayfox", "Dark": "nightfox", "Fixed": "private-import", "FontFamily": "private-missing-font",
+		"HiddenProviders": map[string]bool{"pi": true}, "HiddenQuotas": map[string]bool{"codex": false},
+		"ProjectPins": map[string]bool{"private-project": true}, "keyboard": "# private comment", "lastModel": "private-model",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	var out strings.Builder
+	run := func(input string, args ...string) error {
+		out.Reset()
+		return Run(t.Context(), append([]string{"config"}, args...), strings.NewReader(input), &out, &out)
+	}
+	if err := run("", "export"); err != nil {
+		t.Fatal(err)
+	}
+	var exported backup
+	if err := json.Unmarshal([]byte(out.String()), &exported); err != nil || strings.Contains(out.String(), "private") || portableSnapshot(exported) {
+		t.Fatal("invalid export, leaked data or changed sync scope", err, out.String())
+	}
+	got, _ := json.Marshal(exported["linux"])
+	if string(got) != `{"Dark":"nightfox","FontSize":14,"HiddenProviders":{"pi":true},"HiddenQuotas":{"codex":false},"Language":"ja","Light":"dayfox","NotifyCompletion":true,"NotifyDraft":true,"NotifyPermission":true,"Prefix":"b"}` {
+		t.Fatal(string(got))
+	}
+	original, _ := os.ReadFile(path)
+	for _, fields := range []string{
+		`"FontFamily":"private-missing-font"`, `"Fixed":"private-import"`, `"Light":""`, `"Language":"fr"`, `"FontSize":10`,
+		`"HiddenProviders":{"pi":true,"codex":true,"claude":true,"cursor":true,"agy":true}`,
+		`"HiddenQuotas":{"codex":null}`, `"HiddenProviders":{"other":false}`, `"Prefix":"ctrl+b"`, `"keyboard":"app.quit ctrl+q"`,
+	} {
+		if run(`{"daemon":{"enabled":true},"linux":{`+fields+`}}`, "import", "--confirm") == nil {
+			t.Fatal("accepted", fields)
+		}
+	}
+	if data, err := os.ReadFile(path); err != nil || string(data) != string(original) {
+		t.Fatal("invalid backup touched GTK preferences")
+	}
+	if config, err := readPreferences(filepath.Join(root, "local", "config.json")); err != nil || config["daemon"] != nil {
+		t.Fatal("validation ran after writing other preferences", err)
+	}
+	if err := run(`{"linux":{"FontFamily":"Sans","Fixed":"","Language":"en","NotifyDraft":false,"HiddenQuotas":{"grokbot":true}}}`, "import", "--confirm"); err != nil {
+		t.Fatal(err)
+	}
+	merged, err := readPreferences(path)
+	if err != nil || string(merged["Fixed"]) != `""` || string(merged["Language"]) != `"en"` || string(merged["HiddenQuotas"]) != `{"grokbot":true}` ||
+		string(merged["NotifyDraft"]) != "false" || string(merged["NotifyPermission"]) != "true" || merged["Notify"] != nil ||
+		string(merged["lastModel"]) != `"private-model"` || string(merged["keyboard"]) != `"# private comment"` || string(merged["FontSize"]) != "14" {
+		t.Fatal("GTK preference merge lost local data", err)
+	}
+	if err := os.WriteFile(path, []byte(`{"FontSize":12,"FontSize":13}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if run(`{"linux":{"FontSize":14}}`, "import", "--confirm") == nil {
+		t.Fatal("overwrote malformed local settings")
+	}
+}
+
 func TestConfigBackup(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	if runtime.GOOS == "darwin" {
 		old := macDefaultsSuite
 		suite := "dev.3arc.shiori.test." + rand.Text()
