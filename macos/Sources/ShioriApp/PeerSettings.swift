@@ -633,6 +633,8 @@ private struct ReceiveSettings: View {
                 needsEnable = false
                 work.confirmation = PeerConfirmation(title: UIString.peerIssue.text(language),
                                                      detail: UIString.peerReplace.text(language), destructive: true) {
+                    // The daemon can invalidate the code even if its reply is lost.
+                    hideCode()
                     issueCode(enable: false, token: replacement.token)
                 }
             } catch APIError.rpc("remote_disabled", _) {

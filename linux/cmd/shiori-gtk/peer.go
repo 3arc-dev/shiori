@@ -265,7 +265,11 @@ func (p peerPage) receive(b *gtk.Box, phone bool) {
 			loadDevices()
 			poll()
 			if err == nil && result.ReplacementToken != "" {
-				p.confirm(tr("Create a pairing code?"), tr("This replaces the current code and cancels any pending pairing request."), tr("Create code"), func() { issue("remote.pair", result.ReplacementToken) })
+				p.confirm(tr("Create a pairing code?"), tr("This replaces the current code and cancels any pending pairing request."), tr("Create code"), func() {
+					// The daemon can invalidate the code even if its reply is lost.
+					hideCode()
+					issue("remote.pair", result.ReplacementToken)
+				})
 				return
 			}
 			var rpcErr *socketclient.RPCError
