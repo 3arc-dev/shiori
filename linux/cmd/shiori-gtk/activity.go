@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/3arc-dev/shiori/internal/domain"
+	"github.com/diamondburned/gotk4/pkg/gdk/v4"
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
 )
 
@@ -217,6 +218,16 @@ func (w *window) expander(key, title string, content gtk.Widgetter) *gtk.Expande
 	x.SetChild(content)
 	x.SetExpanded(w.expanded[key])
 	x.NotifyProperty("expanded", func() { w.expanded[key] = x.Expanded() })
+	keys := gtk.NewEventControllerKey()
+	keys.SetPropagationPhase(gtk.PhaseCapture)
+	keys.ConnectKeyPressed(func(k, _ uint, mod gdk.ModifierType) bool {
+		if x.HasFocus() && bindings.action("activity", k, mod) == "toggle" {
+			x.SetExpanded(!x.Expanded())
+			return true
+		}
+		return false
+	})
+	x.AddController(keys)
 	return x
 }
 

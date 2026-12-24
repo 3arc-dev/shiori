@@ -3,6 +3,25 @@ package main
 // English labels double as keys. Keep messages from the core and approvals
 // in separate tables so free-form text is never translated as a control.
 var japaneseUI = map[string]string{
+	"Keyboard":                              "キーボード",
+	"Restore defaults":                      "初期設定に戻す",
+	"Next session":                          "次のセッション",
+	"Previous session":                      "前のセッション",
+	"Create project":                        "プロジェクトを作成",
+	"New line":                              "改行",
+	"Focus messages":                        "会話にフォーカス",
+	"Focus session list":                    "セッション一覧にフォーカス",
+	"Missing key":                           "キーを指定してください",
+	"Repeated action":                       "操作が重複しています",
+	"Unknown action":                        "不明な操作です",
+	"Choose a prompt to review the rewind.": "巻き戻すプロンプトを選んでください。",
+	"Use one key":                           "キーは1つだけ指定してください",
+	"Invalid key %s":                        "キー %s は無効です",
+	"%s is already assigned to %s":          "%s はすでに %s に割り当てられています",
+	"Line %d (%s) — %s":                     "%d 行目（%s）— %s",
+	"Using default shortcuts. ":             "初期設定のショートカットを使用します。",
+	"One action per line. Combine ctrl, alt, super or shift with a key. Separate alternatives with spaces. Use none to disable a binding. Session actions follow the prefix.": "1行に1つの操作を指定します。ctrl、alt、super、shift とキーを組み合わせられます。複数の候補はスペースで区切り、無効にする場合は none を指定します。session の操作はプレフィックスの後に押します。",
+
 	"Draft":                             "下書き",
 	"Idle":                              "待機中",
 	"Approval outcome unknown":          "承認結果が不明",

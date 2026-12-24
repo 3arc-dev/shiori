@@ -75,40 +75,43 @@ type window struct {
 	css                                                            *gtk.CSSProvider
 	themes                                                         []theme
 
-	sessions                         []session
-	projects                         []domain.Project
-	models                           catalog
-	quota                            []quotaRow
-	quotaAt                          time.Time
-	quotaUpdated                     time.Time
-	quotaLoading                     bool
-	quotaError                       string
-	quotaPanel                       *gtk.Box
-	issues                           string
-	sel                              string
-	detail                           *session
-	edits                            map[string]*editor
-	visits                           visits
-	unread, pending                  map[string]bool
-	seen                             map[string]session
-	sidebar                          *gtk.Box
-	search                           *gtk.SearchEntry
-	sessionRows                      *gtk.Box
-	sideScroll                       *gtk.ScrolledWindow
-	back, forward, selectedRow       *gtk.Button
-	header, alert, mainPane, preview *gtk.Box
-	previewEpoch                     uint64
-	draftBanner                      *gtk.Box
-	bannerID                         string
-	alertText, connection            *gtk.Label
-	retry                            *gtk.Button
-	sidebarOrder                     []string
-	sideControls                     []sideControl
-	showAll                          map[string]bool
-	resultIDs                        []string
-	prefixUntil, escapeUntil         time.Time
-	results                          []*gtk.Button
-	searchIndex                      int
+	sessions                           []session
+	projects                           []domain.Project
+	models                             catalog
+	quota                              []quotaRow
+	quotaAt                            time.Time
+	quotaUpdated                       time.Time
+	quotaLoading                       bool
+	quotaError                         string
+	quotaPanel                         *gtk.Box
+	issues                             string
+	sel                                string
+	detail                             *session
+	edits                              map[string]*editor
+	visits                             visits
+	unread, pending                    map[string]bool
+	seen                               map[string]session
+	sidebar                            *gtk.Box
+	search                             *gtk.SearchEntry
+	sessionRows                        *gtk.Box
+	sideScroll                         *gtk.ScrolledWindow
+	back, forward, selectedRow         *gtk.Button
+	header, alert, mainPane, preview   *gtk.Box
+	previewEpoch                       uint64
+	draftBanner                        *gtk.Box
+	bannerID                           string
+	alertText, connection              *gtk.Label
+	retry                              *gtk.Button
+	sidebarOrder                       []string
+	shortcutTips                       map[*gtk.Button][2]string
+	renaming, focusWhenReady           bool
+	searchReturn                       string
+	sideControls                       []sideControl
+	showAll                            map[string]bool
+	resultIDs                          []string
+	prefixUntil, escapeUntil, topUntil time.Time
+	results                            []*gtk.Button
+	searchIndex                        int
 
 	conversation
 	composer
@@ -118,6 +121,11 @@ func newWindow(app *gtk.Application) *window {
 	ctx, cancel := context.WithCancel(context.Background())
 	w := &window{app: app, ctx: ctx, cancel: cancel, prefs: loadPrefs(), edits: map[string]*editor{}, unread: map[string]bool{}, pending: map[string]bool{}}
 	japanese = useJapanese(w.prefs.Language, glib.GetLanguageNames())
+	var keyErr error
+	bindings, keyErr = parseKeymap(w.prefs.keySource())
+	if keyErr != nil {
+		bindings, _ = parseKeymap(defaultBindings)
+	}
 	w.win = gtk.NewWindow()
 	w.win.SetApplication(app)
 	w.win.SetTitle("Shiori")
@@ -160,6 +168,7 @@ func newWindow(app *gtk.Application) *window {
 	pane.SetPosition(280)
 	w.win.SetChild(pane)
 	w.shortcuts()
+	w.updateShortcutLabels()
 	openSession := gio.NewSimpleAction("open-session", glib.NewVariantType("s"))
 	openSession.ConnectActivate(func(id *glib.Variant) {
 		w.win.Present()
@@ -169,13 +178,16 @@ func newWindow(app *gtk.Application) *window {
 	w.app.AddAction(openSession)
 	w.win.NotifyProperty("is-active", func() {
 		if !w.win.IsActive() {
-			w.prefixUntil, w.escapeUntil = time.Time{}, time.Time{}
+			w.prefixUntil, w.escapeUntil, w.topUntil = time.Time{}, time.Time{}, time.Time{}
 		}
 		w.readVisibleReply()
 	})
 	w.poll()
 	w.win.ConnectCloseRequest(w.beforeClose)
 	w.connect()
+	if keyErr != nil {
+		w.notice(tr("Using default shortcuts. ") + errorText(keyErr))
+	}
 	return w
 }
 
@@ -506,7 +518,7 @@ func (w *window) choose(id string) {
 	w.rememberPosition()
 	w.epoch++
 	w.hidePreview()
-	w.escapeUntil = time.Time{}
+	w.escapeUntil, w.topUntil = time.Time{}, time.Time{}
 	w.sel = id
 	w.detail = nil
 	if id == w.bannerID {

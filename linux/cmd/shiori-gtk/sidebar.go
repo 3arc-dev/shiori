@@ -6,7 +6,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/3arc-dev/shiori/internal/domain"
 	"github.com/diamondburned/gotk4/pkg/gdk/v4"
@@ -17,27 +16,38 @@ import (
 
 func (w *window) buildSidebar() {
 	w.showAll = map[string]bool{}
-	w.back = icon("go-previous", tr("Previous session  ·  Alt+Left"), func() { w.move(-1) })
-	w.forward = icon("go-next", tr("Next session  ·  Alt+Right"), func() { w.move(1) })
-	top := row(0, label("Shiori", "brand"), space(), w.back, w.forward, icon("mail-unread", tr("Next unread session"), w.nextUnread))
+	w.shortcutTips = map[*gtk.Button][2]string{}
+	w.back = w.shortcutIcon("go-previous", tr("Previous session"), "app.back", func() { w.move(-1) })
+	w.forward = w.shortcutIcon("go-next", tr("Next session"), "app.forward", func() { w.move(1) })
+	top := row(0, label("Shiori", "brand"), space(), w.back, w.forward, w.shortcutIcon("mail-unread", tr("Next unread session"), "session.nextUnread", w.nextUnread))
 	margin(&top.Widget, 8, 12)
 	w.search = gtk.NewSearchEntry()
 	w.search.SetPlaceholderText(tr("Search sessions"))
 	w.search.ConnectChanged(func() { w.searchIndex = 0; w.renderSidebar() })
-	w.search.ConnectActivate(func() {
-		if w.searchIndex < len(w.resultIDs) {
-			w.open(w.resultIDs[w.searchIndex])
-		}
-	})
 	keys := gtk.NewEventControllerKey()
 	keys.SetPropagationPhase(gtk.PhaseCapture)
 	keys.ConnectKeyPressed(func(k, _ uint, mod gdk.ModifierType) bool {
-		if strings.TrimSpace(w.search.Text()) == "" || len(w.results) == 0 || k != gdk.KEY_Down && k != gdk.KEY_Up {
+		command := bindings.action("search", k, mod)
+		switch command {
+		case "clear":
+			w.cancelSearch()
+			return true
+		case "open":
+			if w.searchIndex < len(w.resultIDs) {
+				w.open(w.resultIDs[w.searchIndex])
+				w.focusPrompt()
+			}
+			return true
+		case "up", "down":
+			if len(w.results) == 0 {
+				return true
+			}
+		default:
 			return false
 		}
 		w.results[w.searchIndex].RemoveCSSClass("match")
 		delta := 1
-		if k == gdk.KEY_Up {
+		if command == "up" {
 			delta = -1
 		}
 		w.searchIndex = (w.searchIndex + delta + len(w.results)) % len(w.results)
@@ -49,14 +59,14 @@ func (w *window) buildSidebar() {
 	w.search.AddController(keys)
 	newSession := button(tr("New session"), func() { w.newDraft("") }, "new-session")
 	newSession.SetHExpand(true)
-	add := icon("folder-new", tr("Create project  ·  Ctrl+Shift+N"), func() { w.projectDialog(domain.Project{}) })
+	add := w.shortcutIcon("folder-new", tr("Create project"), "app.newProject", func() { w.projectDialog(domain.Project{}) })
 	filter := column(10, w.search, row(6, newSession, add))
 	margin(&filter.Widget, 4, 12)
 	w.sessionRows = column(2)
 	margin(&w.sessionRows.Widget, 10, 8)
 	w.sideScroll = scroller(w.sessionRows)
 	w.connection = line(tr("Starting…"), "muted", "small")
-	bottom := row(4, icon("emblem-system", tr("Settings  ·  Ctrl+,"), w.settings), w.connection, icon("view-refresh", tr("Refresh  ·  Ctrl+R"), w.manualRefresh))
+	bottom := row(4, w.shortcutIcon("emblem-system", tr("Settings"), "app.settings", w.settings), w.connection, w.shortcutIcon("view-refresh", tr("Refresh"), "app.refresh", w.manualRefresh))
 	bottom.AddCSSClass("sidebar-foot")
 	w.sidebar = column(0, top, filter, w.sideScroll, bottom)
 	w.sidebar.AddCSSClass("sidebar")
@@ -638,110 +648,4 @@ func (w *window) nextUnread() {
 		}
 	}
 	w.notice(tr("No unread sessions in this view."))
-}
-
-func (w *window) shortcuts() {
-	control := gtk.NewEventControllerKey()
-	control.SetPropagationPhase(gtk.PhaseCapture)
-	search := func() { w.sidebar.SetVisible(true); w.search.GrabFocus() }
-	control.ConnectKeyPressed(func(key, _ uint, state gdk.ModifierType) bool {
-		ctrl, shift, alt := state&gdk.ControlMask != 0, state&gdk.ShiftMask != 0, state&gdk.AltMask != 0
-		if w.preedit {
-			return false
-		}
-		if key != gdk.KEY_Escape {
-			w.escapeUntil = time.Time{}
-		}
-		if time.Now().Before(w.prefixUntil) {
-			switch key {
-			case gdk.KEY_Shift_L, gdk.KEY_Shift_R, gdk.KEY_Control_L, gdk.KEY_Control_R, gdk.KEY_Alt_L, gdk.KEY_Alt_R:
-				return false
-			}
-			w.prefixUntil = time.Time{}
-			switch key {
-			case ' ':
-				search()
-			case 'n':
-				w.newDraft("")
-			case 'N':
-				w.projectDialog(domain.Project{})
-			case 'b':
-				w.move(-1)
-			case 'f':
-				w.move(1)
-			case 'u':
-				w.nextUnread()
-			}
-			return true
-		}
-		switch {
-		case ctrl && !shift && !alt && strings.EqualFold(string(rune(key)), w.prefs.Prefix):
-			w.prefixUntil = time.Now().Add(1500 * time.Millisecond)
-		case ctrl && key == 'f':
-			search()
-		case ctrl && shift && key == 'N':
-			w.projectDialog(domain.Project{})
-		case ctrl && key == 'n':
-			w.newDraft("")
-		case ctrl && key == 'r':
-			w.manualRefresh()
-		case ctrl && key == ',':
-			w.settings()
-		case ctrl && key == 'q':
-			w.win.Close()
-		case alt && key == gdk.KEY_Left:
-			w.move(-1)
-		case alt && key == gdk.KEY_Right:
-			w.move(1)
-		case alt && key == gdk.KEY_Up:
-			w.jump(-1)
-		case alt && key == gdk.KEY_Down:
-			w.jump(1)
-		case key == gdk.KEY_Escape:
-			switch {
-			case len(w.candidates) > 0:
-				w.hideSkills()
-			case w.preview.Visible():
-				w.hidePreview()
-				w.prompt.GrabFocus()
-			case w.prompt.HasFocus() && w.canRewind():
-				if time.Now().Before(w.escapeUntil) {
-					w.escapeUntil = time.Time{}
-					w.pickRewind()
-				} else {
-					w.escapeUntil = time.Now().Add(650 * time.Millisecond)
-				}
-			default:
-				w.search.SetText("")
-				w.prompt.GrabFocus()
-			}
-		default:
-			return false
-		}
-		return true
-	})
-	w.win.AddController(control)
-}
-
-func (w *window) shortcutMenu() *gtk.MenuButton {
-	prefix := "Ctrl+" + strings.ToUpper(w.prefs.Prefix) + ", "
-	entry := func(title, key string, enabled bool, run func()) action {
-		if !enabled {
-			run = nil
-		}
-		return action{title + "    " + key, run}
-	}
-	return menu("input-keyboard-symbolic", tr("Keyboard shortcuts"),
-		entry(tr("Search"), prefix+"Space", true, func() { w.sidebar.SetVisible(true); w.search.GrabFocus() }),
-		entry(tr("New session"), prefix+"N", w.ready, func() { w.newDraft("") }),
-		entry(tr("New project"), prefix+"Shift+N", w.ready, func() { w.projectDialog(domain.Project{}) }),
-		entry(tr("Back"), prefix+"B", w.visits.target(-1, w.sessions) >= 0, func() { w.move(-1) }),
-		entry(tr("Forward"), prefix+"F", w.visits.target(1, w.sessions) >= 0, func() { w.move(1) }),
-		entry(tr("Next unread"), prefix+"U", len(w.unread) > 0, w.nextUnread),
-		action{},
-		entry(tr("Previous prompt"), "Alt+↑", w.detail != nil && len(w.detail.Turns) > 0, func() { w.jump(-1) }),
-		entry(tr("Next prompt"), "Alt+↓", w.detail != nil && len(w.detail.Turns) > 0, func() { w.jump(1) }),
-		entry(tr("Rewind…"), "Esc Esc", w.canRewind(), w.pickRewind),
-		action{},
-		entry(tr("Settings"), "Ctrl+,", true, w.settings))
 }

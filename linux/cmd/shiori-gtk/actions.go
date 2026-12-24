@@ -134,16 +134,7 @@ func (w *window) sessionActions(s session) []action {
 					})
 				}})
 			}
-			actions = append(actions, action{tr("Archive"), func() {
-				if w.saved(id) {
-					archive := func() { w.mutate("threads.archive", args, nil) }
-					if pinned {
-						confirm(w.win, tr("Archive pinned session?"), tr("Archiving this session also removes its pin."), tr("Archive"), archive)
-					} else {
-						archive()
-					}
-				}
-			}})
+			actions = append(actions, action{tr("Archive"), func() { w.archive(s) }})
 		}
 	}
 	if !s.Running() {
@@ -167,8 +158,25 @@ func (w *window) sessionActions(s session) []action {
 	return actions
 }
 
+func (w *window) archive(s session) {
+	if !s.writable() || s.Running() || !w.saved(s.ID) {
+		return
+	}
+	archive := func() { w.mutate("threads.archive", params{"id": s.ID}, nil) }
+	if slices.Contains(w.prefs.Pinned, s.ID) {
+		confirm(w.win, tr("Archive pinned session?"), tr("Archiving this session also removes its pin."), tr("Archive"), archive)
+	} else {
+		archive()
+	}
+}
+
 func (w *window) rename(s session) {
+	if !s.writable() || w.renaming || w.pending["threads.setTitle/"+s.ID] {
+		return
+	}
+	w.renaming = true
 	win, b := dialog(w.win, tr("Rename session"), 440, -1)
+	win.ConnectHide(func() { w.renaming = false })
 	name := field(s.Title, tr("Untitled session"))
 	apply := func() {
 		if strings.TrimSpace(name.Text()) == "" {
@@ -348,11 +356,12 @@ func (w *window) pickRewind() {
 		return
 	}
 	win, b := dialog(w.win, tr("Rewind to a prompt"), 590, 420)
-	b.Append(paragraph(tr("Choose a prompt with ↑ or ↓. Press Enter to review the rewind or Escape to cancel."), "dim-label"))
+	b.Append(paragraph(tr("Choose a prompt to review the rewind."), "dim-label"))
 	list := gtk.NewListBox()
 	list.SetSelectionMode(gtk.SelectionSingle)
 	list.SetActivateOnSingleClick(false)
-	b.Append(scroller(list))
+	scroll := scroller(list)
+	b.Append(scroll)
 	ids := make([]string, 0, len(s.Turns))
 	for _, t := range slices.Backward(s.Turns) {
 		if subsessionResult(t.Prompt) {
@@ -378,6 +387,7 @@ func (w *window) pickRewind() {
 		}
 	}
 	list.ConnectRowActivated(choose)
+	bindPicker(win, "rewind", list, scroll, choose, nil)
 	b.Append(row(8, space(), button(tr("Cancel"), win.Close), button(tr("Rewind…"), func() { choose(list.SelectedRow()) }, "suggested-action")))
 	if len(ids) == 0 {
 		w.notice(tr("There are no user prompts to rewind to."))

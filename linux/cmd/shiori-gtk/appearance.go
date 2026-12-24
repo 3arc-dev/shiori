@@ -44,6 +44,7 @@ type displayPreferences struct {
 
 type preferences struct {
 	displayPreferences
+	Keyboard                      *string  `json:"keyboard,omitempty"`
 	Pinned                        []string `json:"-"`
 	ProjectPins, Collapsed        map[string]bool
 	ExpandArchive                 bool

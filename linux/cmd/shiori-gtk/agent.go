@@ -146,24 +146,8 @@ func (w *window) agentForm(d *domain.Draft, available []string, requireModel boo
 		efforts := row(4)
 		drawEffort := func() {
 			clear(efforts)
-			values := []string{""}
+			values := w.effortChoices(*d)
 			key := textValue(domain.StringValue(d.Effort))
-			for _, m := range models {
-				if m.ID == textValue(d.Model) {
-					for _, effort := range m.Efforts {
-						if domain.ValidEffort(effort) {
-							values = append(values, effort)
-						}
-					}
-					break
-				}
-			}
-			if len(values) == 1 && d.Provider != "agy" {
-				values = append(values, "off", "minimal", "low", "medium", "high", "xhigh", "max", "ultra", "persistent")
-			}
-			if !slices.Contains(values, key) {
-				values = append(values, key)
-			}
 			efforts.SetVisible(len(values) > 1)
 			efforts.Append(namedField(tr("Effort"), dropdown(values, key, func(v string) string {
 				if v == "" {
@@ -181,7 +165,7 @@ func (w *window) agentForm(d *domain.Draft, available []string, requireModel boo
 			if id != "" {
 				d.Model = &id
 			}
-			d.Effort = nil
+			d.Effort = w.modelEffort(*d)
 			drawEffort()
 		})
 		current := textValue(d.Model)
@@ -233,13 +217,23 @@ func (w *window) configureAgent() {
 	b.Append(w.agentForm(&d, w.enabledProviders(d.Provider), false))
 	info := paragraph("", "error")
 	b.Append(info)
-	apply := func() {
-		if w.active != e || e.running || e.sending != nil {
-			win.Close()
-			return
-		}
+	save := func() {
 		if !domain.ValidModel(d.Model) {
 			info.SetText(tr("Invalid model ID."))
+			return
+		}
+		w.changeAgent(win, e, d, func() {
+			w.flush(e, false)
+			win.Close()
+		})
+	}
+	b.Append(row(6, button(tr("Refresh models"), func() { win.Close(); w.loadModels(true) }), space(), button(tr("Cancel"), win.Close), button(tr("Apply"), save, "suggested-action")))
+	win.Present()
+}
+
+func (w *window) changeAgent(parent *gtk.Window, e *editor, d domain.Draft, done func()) {
+	apply := func() {
+		if w.active != e || e.running || e.sending != nil || e.awaiting || w.sel != e.id {
 			return
 		}
 		if e.value.Provider != d.Provider {
@@ -250,18 +244,44 @@ func (w *window) configureAgent() {
 		w.prefs.Provider = d.Provider
 		w.savePrefs()
 		w.showEditor()
-		w.flush(e, false)
-		win.Close()
+		w.scheduleSave(e)
+		done()
 	}
-	save := func() {
-		if e.value.Provider != d.Provider && w.detail != nil && len(w.detail.Turns) > 0 {
-			confirm(win, tr("Switch provider?"), tr("The new provider will receive recent conversation context and start a new provider session. This resets provider permissions."), tr("Switch provider"), apply)
-		} else {
-			apply()
+	if e.value.Provider != d.Provider && w.detail != nil && len(w.detail.Turns) > 0 {
+		confirm(parent, tr("Switch provider?"), tr("The new provider will receive recent conversation context and start a new provider session. This resets provider permissions."), tr("Switch provider"), apply)
+	} else {
+		apply()
+	}
+}
+
+func (w *window) modelEffort(d domain.Draft) []byte {
+	for _, m := range w.models.options(d.Provider) {
+		if m.ID == textValue(d.Model) && domain.ValidEffort(m.DefaultEffort) && slices.Contains(m.Efforts, m.DefaultEffort) {
+			return effortValue(m.DefaultEffort)
 		}
 	}
-	b.Append(row(6, button(tr("Refresh models"), func() { win.Close(); w.loadModels(true) }), space(), button(tr("Cancel"), win.Close), button(tr("Apply"), save, "suggested-action")))
-	win.Present()
+	return nil
+}
+
+func (w *window) effortChoices(d domain.Draft) []string {
+	values := []string{""}
+	for _, m := range w.models.options(d.Provider) {
+		if m.ID == textValue(d.Model) {
+			for _, effort := range m.Efforts {
+				if domain.ValidEffort(effort) {
+					values = append(values, effort)
+				}
+			}
+			break
+		}
+	}
+	if len(values) == 1 && d.Provider != "agy" {
+		values = append(values, "off", "minimal", "low", "medium", "high", "xhigh", "max", "ultra", "persistent")
+	}
+	if key := textValue(domain.StringValue(d.Effort)); !slices.Contains(values, key) {
+		values = append(values, key)
+	}
+	return values
 }
 
 func (w *window) choosePermission() {

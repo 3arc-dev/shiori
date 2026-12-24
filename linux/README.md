@@ -70,6 +70,15 @@ The default prefix is `~/.local`. Installation writes **both** executables, the 
 | --- | --- |
 | Ctrl+N / Ctrl+Shift+N | New session / add project |
 | Ctrl+F, then ↑ or ↓ and Enter | Search and open a session |
+| Ctrl+B, S | Focus the sidebar. Use J/K or ↓/↑ to move the outline and Enter to activate a session, group or Show more/fewer. I returns to the editor. |
+| Ctrl+B, M or Escape from the prompt | Focus the conversation. Escape dismisses completion first. |
+| J / K, Ctrl+D / Ctrl+U | Scroll a line or half a page down / up with conversation focus |
+| G twice / Shift+G | Start / end of the visible conversation |
+| Shift+K / Shift+J | Previous / next prompt with conversation focus |
+| I in the conversation | Return to the editor |
+| Tab / Shift+Tab | Cycle between prompt, available provider/model/effort controls and conversation. Tab accepts a completion first. |
+| ↑ / ↓, Enter or Space in an option | Change the option or open its searchable picker |
+| Ctrl+Shift+R / Ctrl+. / Ctrl+Shift+Delete | Rename / stop / archive the current session |
 | Alt+← / Alt+→ | Back / forward through visited sessions |
 | Alt+↑ / Alt+↓ | Previous / next prompt in the conversation |
 | ↑ / ↓ in an empty editor | Recall sent prompts without saving a preview |
@@ -77,7 +86,11 @@ The default prefix is `~/.local`. Installation writes **both** executables, the 
 | Escape twice in the idle editor | Choose a prompt to rewind |
 | Ctrl+, / Ctrl+R / Ctrl+Q | Settings / refresh / quit |
 
-The keyboard menu lists the current prefix shortcuts. Press **Ctrl+B** followed by **Space**, **N**, **Shift+N**, **B**, **F** or **U** for search, new session, add project, back, forward or next unread. Change the prefix under **Settings → Display**. A custom prefix takes precedence over another shortcut using the same key.
+The keyboard menu lists the current prefix shortcuts. Press **Ctrl+B** followed by **Space**, **N**, **Shift+N**, **B**, **F** or **U** for search, new session, add project, back, forward or next unread. Search accepts a pasted full UUID. Escape cancels search and restores the previous focus.
+
+Edit **Settings → Keyboard**, then **Save**. Existing prefix choices carry over. **Restore defaults** changes only the draft. Use one action per line, for example `app.prefix ctrl+space`, `sidebar.down down j ctrl+j` or `prompt.send ctrl+return`. The first word names a context and action. A missing action or `none` disables its binding. Use one key for app and dialog actions. Separate other alternatives with spaces. Lines starting with `#` are comments.
+
+Combine `ctrl`, `alt`, `super` or `shift` with a letter, digit, punctuation mark or a named key (`return`, `tab`, `esc`, `space`, `delete`, `backspace`, `plus`, arrows, `home`, `end`, `pageup`, `pagedown`). Use explicit `shift` for uppercase letters. Desktop shortcuts and input methods can take precedence. Native GTK text fields, dialogs and lists also keep their built-in editing and navigation keys.
 
 ## Core and local data
 

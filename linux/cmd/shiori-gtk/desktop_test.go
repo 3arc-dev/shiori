@@ -13,6 +13,7 @@ import (
 	"github.com/3arc-dev/shiori/internal/domain"
 	"github.com/3arc-dev/shiori/internal/provider"
 	"github.com/3arc-dev/shiori/internal/state"
+	"github.com/diamondburned/gotk4/pkg/gdk/v4"
 )
 
 func TestArchiveAndProviderSettings(t *testing.T) {
@@ -529,5 +530,50 @@ func TestSharedHandoffRelationships(t *testing.T) {
 	s.ParentHandoff = nil
 	if !s.reusableDraft("") {
 		t.Fatal("ordinary empty draft should still be reusable")
+	}
+}
+
+func TestKeyboardBindings(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	p := loadPrefs()
+	p.Prefix = "q"
+	m, err := parseKeymap(p.keySource())
+	if err != nil || m.action("app", 'q', gdk.ControlMask) != "prefix" || m.label("app.quit") != "" || m.label("session.sidebar") != "ctrl+q, s" {
+		t.Fatalf("legacy prefix: %v %s", err, m.label("session.sidebar"))
+	}
+	if m.action("messages", 'K', gdk.ShiftMask|gdk.LockMask) != "previousPrompt" || m.action("prompt", gdk.KEY_ISO_Left_Tab, 0) != "previousField" ||
+		m.action("completion", gdk.KEY_KP_Enter, 0) != "confirm" || m.action("sidebar", 'j', 0) != "down" || m.action("prompt", 'j', 0) != "" {
+		t.Fatal("context or key normalization failed")
+	}
+	for _, bad := range []string{"app.search", "app.search ctrl+f ctrl+h", "unknown.action b", "prompt.send ctrl+ctrl+j", "prompt.send none\nprompt.send tab", "sidebar.down j\nsidebar.up J", "app.prefix ctrl+j\napp.quit CTRL+J", "prompt.send shfit+return"} {
+		if _, err := parseKeymap(bad); err == nil {
+			t.Errorf("accepted %q", bad)
+		}
+	}
+	custom := "# comment\napp.prefix ctrl+space\nmessages.up k ctrl+k\nprompt.send ctrl+return\nsidebar.up none"
+	p.Keyboard = &custom
+	if err := p.write(); err != nil {
+		t.Fatal(err)
+	}
+	m, err = parseKeymap(loadPrefs().keySource())
+	if err != nil || m.action("prompt", gdk.KEY_Return, gdk.ControlMask) != "send" || m.action("prompt", gdk.KEY_Return, 0) != "" || m.action("messages", 'k', gdk.ControlMask) != "up" || m.label("sidebar.up") != "" {
+		t.Fatal(err)
+	}
+}
+
+func TestModelDefaultEffortAndOptions(t *testing.T) {
+	w := window{models: catalog{Codex: []modelOption{{ID: "chosen", Efforts: []string{"low", "high"}, DefaultEffort: "high"}}}}
+	id := "chosen"
+	d := domain.Draft{Provider: "codex", Model: &id}
+	if textValue(domain.StringValue(w.modelEffort(d))) != "high" || !slices.Equal(w.effortChoices(d), []string{"", "low", "high"}) {
+		t.Fatal("lost model capabilities")
+	}
+	d.Effort = effortValue("medium")
+	if !slices.Contains(w.effortChoices(d), "medium") {
+		t.Fatal("lost a saved effort")
+	}
+	w.models.Codex[0].DefaultEffort = "max"
+	if w.modelEffort(d) != nil {
+		t.Fatal("selected an unavailable default")
 	}
 }

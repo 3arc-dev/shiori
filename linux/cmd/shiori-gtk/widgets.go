@@ -198,8 +198,14 @@ func dialog(parent *gtk.Window, title string, width, height int) (*gtk.Window, *
 	margin(&b.Widget, 20, 22)
 	w.SetChild(b)
 	keys := gtk.NewEventControllerKey()
-	keys.ConnectKeyPressed(func(k, _ uint, _ gdk.ModifierType) bool {
-		if k == gdk.KEY_Escape {
+	keys.ConnectKeyPressed(func(k, _ uint, mod gdk.ModifierType) bool {
+		switch bindings.action("dialog", k, mod) {
+		case "confirm":
+			if w.DefaultWidget() != nil {
+				w.ActivateDefault()
+				return true
+			}
+		case "cancel":
 			w.Close()
 			return true
 		}

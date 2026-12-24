@@ -16,6 +16,7 @@ import (
 	"github.com/3arc-dev/shiori/internal/domain"
 	"github.com/3arc-dev/shiori/internal/provider"
 	"github.com/3arc-dev/shiori/internal/state"
+	"github.com/diamondburned/gotk4/pkg/gdk/v4"
 	"github.com/diamondburned/gotk4/pkg/glib/v2"
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
 )
@@ -127,6 +128,7 @@ func (w *window) openSettings(sectionName string) {
 	}
 	sections := []section{
 		{"Display", w.displaySettings},
+		{"Keyboard", w.keyboardSettings},
 		{"Provider CLIs", w.providerSettings},
 		{"Auto-archive", w.archiveSettings},
 		{"AI quotas", w.quotaSettings},
@@ -141,7 +143,7 @@ func (w *window) openSettings(sectionName string) {
 		panel := column(14)
 		margin(&panel.Widget, 24, 24)
 		var page gtk.Widgetter = panel
-		if s.name != "Display" {
+		if s.name != "Display" && s.name != "Keyboard" {
 			page = scroller(panel)
 		}
 		stack.AddTitled(page, s.name, tr(s.name))
@@ -161,6 +163,15 @@ func (w *window) openSettings(sectionName string) {
 			}
 		}
 	}
+	keys := gtk.NewEventControllerKey()
+	keys.ConnectKeyPressed(func(key, _ uint, mod gdk.ModifierType) bool {
+		if bindings.action("dialog", key, mod) != "refresh" || stack.VisibleChildName() != "AI quotas" {
+			return false
+		}
+		w.loadQuota(true)
+		return true
+	})
+	win.AddController(keys)
 	stack.SetVisibleChildName(sectionName)
 	stack.NotifyProperty("visible-child-name", show)
 	win.ConnectHide(func() {
@@ -232,9 +243,6 @@ func (w *window) displaySettings(win *gtk.Window, panel *gtk.Box) {
 	addNotification(tr("Notify when tasks complete or fail"), &draft.NotifyCompletion)
 	addNotification(tr("Notify about new drafts"), &draft.NotifyDraft)
 	b.Append(notifications)
-	b.Append(namedField(tr("Session prefix"), dropdown(strings.Split("abcdefghijklmnopqrstuvwxyz", ""), draft.Prefix, func(x string) string { return "Ctrl+" + strings.ToUpper(x) }, func(x string) { draft.Prefix = x; changed() })))
-	b.Append(paragraph(tr("After the prefix, press Space to search, N for a new session, Shift+N for a project, B or F for navigation, or U for the next unread session."), "dim-label"))
-	b.Append(paragraph(tr("Ctrl+Q quits Shiori unless you choose it as the session prefix."), "dim-label"))
 	b.Append(gtk.NewSeparator(gtk.OrientationHorizontal))
 	b.Append(label(tr("Color themes"), "heading"))
 	themes := column(6)

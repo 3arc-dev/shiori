@@ -42,6 +42,7 @@ key() {
     xdotool key --clearmodifiers "$@"
 }
 has_input() {
+    printf 'no selection' | xclip -selection clipboard -i
     key ctrl+a ctrl+c
     [[ "$(timeout 1 xclip -selection clipboard -o 2>/dev/null)" == "$1" ]]
 }
@@ -71,6 +72,19 @@ id=${link##*/}
 launch "$link"
 wait_for has_input 'first prompt'
 check_state "$id" draft 0 'first prompt'
+# Focus moves must not edit the prompt or activate a row while browsing.
+key ctrl+b s k j i
+wait_for has_input 'first prompt'
+key ctrl+b m j k g g shift+g i
+wait_for has_input 'first prompt'
+key Tab shift+Tab
+wait_for has_input 'first prompt'
+key Escape i
+wait_for has_input 'first prompt'
+key ctrl+f
+xdotool type "$id"
+key Return
+wait_for has_input 'first prompt'
 key Return
 wait_for check_state "$id" idle 1 ''
 key ctrl+r

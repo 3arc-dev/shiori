@@ -9,26 +9,25 @@ import (
 	"strings"
 
 	"github.com/3arc-dev/shiori/internal/domain"
-	"github.com/diamondburned/gotk4/pkg/gdk/v4"
 	"github.com/diamondburned/gotk4/pkg/glib/v2"
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
 )
 
 type composer struct {
-	composePane, attachments, suggestions       *gtk.Box
-	attachScroll                                *gtk.ScrolledWindow
-	prompt                                      *gtk.TextView
-	send, stop, review, keep, agent, permission *gtk.Button
-	status, agentLabel, hint                    *gtk.Label
-	active                                      *editor
-	filling, preedit                            bool
-	historyIndex                                int
-	attached                                    []domain.Attachment
-	timers                                      map[*editor]glib.SourceHandle
-	skills                                      []domain.AvailableCommand
-	skillKey                                    string
-	candidates                                  []string
-	highlight                                   int
+	composePane, attachments, suggestions, options *gtk.Box
+	attachScroll                                   *gtk.ScrolledWindow
+	prompt                                         *gtk.TextView
+	send, stop, review, keep, agent, permission    *gtk.Button
+	status, agentLabel                             *gtk.Label
+	active                                         *editor
+	filling, preedit                               bool
+	historyIndex                                   int
+	attached                                       []domain.Attachment
+	timers                                         map[*editor]glib.SourceHandle
+	skills                                         []domain.AvailableCommand
+	skillKey                                       string
+	candidates                                     []string
+	highlight                                      int
 }
 
 func (w *window) buildComposer() {
@@ -39,7 +38,6 @@ func (w *window) buildComposer() {
 	scroll.SetPropagateNaturalHeight(true)
 	w.prompt.SetPixelsInsideWrap(3)
 	w.prompt.SetPixelsBelowLines(3)
-	w.prompt.SetTooltipText(tr("Enter to send  ·  Shift+Enter for a new line  ·  / for skills"))
 	w.prompt.Buffer().ConnectChanged(func() {
 		if w.filling || w.active == nil {
 			return
@@ -55,42 +53,6 @@ func (w *window) buildComposer() {
 	})
 	// Let the input method consume candidate selection and confirmation.
 	w.prompt.ConnectPreeditChanged(func(text string) { w.preedit = text != "" })
-	keys := gtk.NewEventControllerKey()
-	keys.SetPropagationPhase(gtk.PhaseCapture)
-	keys.ConnectKeyPressed(func(k, _ uint, mod gdk.ModifierType) bool {
-		if w.preedit || w.active == nil || mod&(gdk.AltMask|gdk.ShiftMask) != 0 {
-			return false
-		}
-		if len(w.candidates) > 0 {
-			switch k {
-			case gdk.KEY_Tab, gdk.KEY_Return, gdk.KEY_KP_Enter:
-				w.completeSkill(w.candidates[w.highlight])
-				return true
-			case gdk.KEY_Up, gdk.KEY_Down:
-				delta := 1
-				if k == gdk.KEY_Up {
-					delta = -1
-				}
-				w.highlight = (w.highlight + delta + len(w.candidates)) % len(w.candidates)
-				w.drawSuggestions()
-				return true
-			case gdk.KEY_Escape:
-				w.hideSkills()
-				return true
-			}
-		}
-		switch k {
-		case gdk.KEY_Return, gdk.KEY_KP_Enter:
-			w.submit()
-			return true
-		case gdk.KEY_Up, gdk.KEY_Down:
-			if mod&gdk.ControlMask == 0 {
-				return w.history(k == gdk.KEY_Up)
-			}
-		}
-		return false
-	})
-	w.prompt.AddController(keys)
 	w.prompt.ConnectPasteClipboard(func() {
 		w.prompt.StopEmission("paste-clipboard")
 		w.paste()
@@ -106,14 +68,22 @@ func (w *window) buildComposer() {
 	w.agent = button("", w.configureAgent, "flat", "strong")
 	w.agent.SetChild(row(5, w.agentLabel, gtk.NewImageFromIconName("pan-down-symbolic")))
 	w.agent.SetHExpand(true)
+	w.options = row(4)
+	w.options.SetHExpand(true)
+	w.options.SetVisible(false)
+	w.prompt.NotifyProperty("has-focus", func() {
+		if w.prompt.HasFocus() {
+			w.hideOptions()
+		}
+	})
 	w.permission = button("", w.choosePermission, "flat")
 	w.send = button(tr("Send"), w.submit, "suggested-action")
-	w.stop = icon("media-playback-stop", tr("Stop current run"), func() {
+	w.stop = w.shortcutIcon("media-playback-stop", tr("Stop current run"), "app.stop", func() {
 		if s := w.detail; s != nil && s.writable() && s.Running() {
 			w.mutate("threads.stop", params{"id": s.ID, "turnId": s.last().ID}, nil)
 		}
 	})
-	actions := row(4, icon("mail-attachment", tr("Attach images or text files"), w.attachFile), icon("system-run", tr("Browse skills"), w.pickSkill), w.agent, w.permission, w.stop, w.send)
+	actions := row(4, icon("mail-attachment", tr("Attach images or text files"), w.attachFile), icon("system-run", tr("Browse skills"), w.pickSkill), w.agent, w.options, w.permission, w.stop, w.send)
 	dock := column(3, w.suggestions, w.attachScroll, scroll, actions)
 	dock.AddCSSClass("composer")
 
@@ -124,8 +94,7 @@ func (w *window) buildComposer() {
 		}
 	}, "flat")
 	w.status = line("", "small", "muted")
-	w.hint = label(tr("Shift+Enter for a new line"), "small", "muted")
-	footer := row(8, w.status, w.review, w.keep, w.hint)
+	footer := row(8, w.status, w.review, w.keep)
 	footer.SetSizeRequest(-1, 33)
 	footer.SetMarginStart(6)
 	footer.SetMarginEnd(6)
@@ -235,6 +204,9 @@ func (w *window) showEditor() {
 		return
 	}
 	changed := e != w.active
+	if changed || e.running || e.sending != nil {
+		w.hideOptions()
+	}
 	if changed {
 		w.hideSkills()
 		w.historyIndex = 0
@@ -276,7 +248,8 @@ func (w *window) showEditor() {
 	w.agent.SetSensitive(!e.busy && !e.running && e.sending == nil && !e.awaiting)
 	w.permission.SetSensitive(!e.running && !e.busy && e.sending == nil && !e.awaiting && (w.detail == nil || w.detail.Provider == d.Provider))
 	w.showStatus()
-	if changed && w.composePane.Visible() {
+	if w.composePane.Visible() && (w.focusWhenReady || changed && w.sideFocus() < 0 && !w.chatScroll.HasFocus() && w.search.FocusChild() == nil) {
+		w.focusWhenReady = false
 		w.prompt.GrabFocus()
 	}
 	w.refreshSkills()
@@ -336,7 +309,6 @@ func (w *window) showStatus() {
 	if e.problem != "" || blocked {
 		w.status.AddCSSClass("warning")
 	}
-	w.hint.SetVisible(e.problem == "" && !e.running)
 	w.review.SetVisible(e.problem != "")
 	w.keep.SetVisible(e.id == "" && e.problem == "")
 	w.keep.SetSensitive(!e.busy && e.sending == nil)
