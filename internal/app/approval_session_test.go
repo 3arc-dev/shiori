@@ -381,8 +381,8 @@ func TestPreviewReviewLanguage(t *testing.T) {
 	if err := os.WriteFile(bin, []byte(`#!/bin/sh
 case "$(cat)" in
  *UNTRUSTED_VALUE*) exit 2 ;;
- *"reason for ask in English"*) lang=English ;;
- *"ask の理由は日本語"*) lang=Japanese ;;
+ *"Always ask for writes to user configuration"*"always ask before overwriting or deleting pre-existing files"*"diff -qr) is allow, medium"*"reason for ask in English"*) lang=English ;;
+ *"自動実行"*"新規でも必ず ask"*"既存ファイルを上書き・削除"*"必ず ask"*"本文を出力せず diff -qr で照合する操作は allow、medium"*"ask の理由は日本語"*) lang=Japanese ;;
  *) exit 3 ;;
 esac
 echo '{"decision":"ask","summary":"Review.","reason":"'$lang'","confidence":1}'
