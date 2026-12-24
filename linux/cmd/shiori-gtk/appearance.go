@@ -5,10 +5,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/3arc-dev/shiori/internal/domain"
@@ -37,13 +39,19 @@ func (s *fontSize) UnmarshalJSON(data []byte) error {
 
 type displayPreferences struct {
 	NotifyPermission, NotifyCompletion, NotifyDraft bool
-	Prefix, Light, Dark, Fixed, Language            string
+	Prefix, Language, FontFamily                    string
 	FontSize                                        fontSize
-	Custom                                          []theme
+}
+
+type themePreferences struct {
+	Light, Dark, Fixed string
+	Custom             []theme
+	Favorites, Recent  []string
 }
 
 type preferences struct {
 	displayPreferences
+	themePreferences
 	Keyboard                      *string  `json:"keyboard,omitempty"`
 	Pinned                        []string `json:"-"`
 	ProjectPins, Collapsed        map[string]bool
@@ -62,9 +70,10 @@ func preferencesPath() (string, error) {
 
 func loadPrefs() preferences {
 	p := preferences{
-		Provider: "codex",
+		Provider:         "codex",
+		themePreferences: themePreferences{Light: "dayfox", Dark: "nightfox"},
 		displayPreferences: displayPreferences{
-			Prefix: "b", Light: "dayfox", Dark: "nightfox", FontSize: defaultFontSize,
+			Prefix: "b", FontSize: defaultFontSize,
 			NotifyPermission: true, NotifyCompletion: true, NotifyDraft: true,
 		},
 	}
@@ -201,11 +210,73 @@ func parseTheme(name string, data []byte) (theme, error) {
 	if !palettePattern.MatchString(t.Value) {
 		return theme{}, errors.New(tr("Expected six-digit RGB values for base00 through base0F"))
 	}
+	t.Variant = "dark"
+	if luminance(colors[0]) > luminance(colors[5]) {
+		t.Variant = "light"
+	}
 	return t, nil
+}
+
+func luminance(hex string) float64 {
+	rgb, _ := strconv.ParseUint(hex, 16, 24)
+	linear := func(shift int) float64 {
+		c := float64(rgb>>shift&255) / 255
+		if c <= 0.04045 {
+			return c / 12.92
+		}
+		return math.Pow((c+0.055)/1.055, 2.4)
+	}
+	return .2126*linear(16) + .7152*linear(8) + .0722*linear(0)
+}
+
+func contrast(a, b string) float64 {
+	x, y := luminance(a), luminance(b)
+	return (max(x, y) + .05) / (min(x, y) + .05)
+}
+
+// Derive workspace colors without changing imported or catalog swatches.
+func readable(foreground, background string) string {
+	if contrast(foreground, background) >= 4.5 {
+		return foreground
+	}
+	if contrast("000000", background) > contrast("ffffff", background) {
+		return "000000"
+	}
+	return "ffffff"
+}
+
+func blend(a, b string, weight float64) string {
+	x, _ := strconv.ParseUint(a, 16, 24)
+	y, _ := strconv.ParseUint(b, 16, 24)
+	var rgb uint64
+	for _, shift := range []int{16, 8, 0} {
+		part := (1-weight)*float64(x>>shift&255) + weight*float64(y>>shift&255)
+		rgb |= uint64(math.Round(part)) << shift
+	}
+	return fmt.Sprintf("%06x", rgb)
+}
+
+func (p themePreferences) recentThemes() []string {
+	ids := []string{p.Fixed}
+	if p.Fixed == "" {
+		ids = slices.Compact([]string{p.Light, p.Dark})
+	}
+	for _, id := range p.Recent {
+		if id != "" && !slices.Contains(ids, id) {
+			ids = append(ids, id)
+		}
+	}
+	return ids[:min(len(ids), 10)]
 }
 
 //go:embed style.css
 var stylesheet string
+
+func desktopDark() bool {
+	s := gtk.SettingsGetDefault()
+	name, _ := s.ObjectProperty("gtk-theme-name").(string)
+	return s.ObjectProperty("gtk-application-prefer-dark-theme") == true || strings.Contains(strings.ToLower(name), "dark")
+}
 
 func (w *window) applyStyle() {
 	s := gtk.SettingsGetDefault()
@@ -216,28 +287,51 @@ func (w *window) applyStyle() {
 		s.NotifyProperty("gtk-application-prefer-dark-theme", w.applyStyle)
 		s.NotifyProperty("gtk-theme-name", w.applyStyle)
 	}
-	id := w.prefs.Fixed
-	name, _ := s.ObjectProperty("gtk-theme-name").(string)
-	dark := s.ObjectProperty("gtk-application-prefer-dark-theme") == true || strings.Contains(strings.ToLower(name), "dark")
+	w.applyStyleFor(w.prefs.themePreferences)
+}
+
+func (w *window) applyStyleFor(p themePreferences) {
+	id := p.Fixed
+	dark := desktopDark()
 	t := defaults[0]
 	if dark {
 		t = defaults[1]
 	}
 	if id == "" {
-		id = w.prefs.Light
+		id = p.Light
 		if dark {
-			id = w.prefs.Dark
+			id = p.Dark
 		}
 	}
-	for _, v := range append(slices.Clip(w.themes), w.prefs.Custom...) {
+	for _, v := range append(slices.Clip(w.themes), p.Custom...) {
 		if v.ID == id && palettePattern.MatchString(v.Value) {
 			t = v
 			break
 		}
 	}
+	w.applyTheme(t)
+}
+
+func (w *window) applyTheme(t theme) {
+	c := strings.Fields(t.Value)
 	var defs strings.Builder
-	for i, v := range strings.Fields(t.Value) {
+	for i, v := range c {
 		fmt.Fprintf(&defs, "@define-color sh%x #%s;\n", i, v)
+	}
+	side := blend(c[0], c[1], .32)
+	selection := blend(side, c[13], .18)
+	secondary := blend(c[0], c[5], .69)
+	for name, color := range map[string]string{
+		"bodyText": readable(c[5], c[0]), "subtle": readable(secondary, c[0]),
+		"side": side, "sideText": readable(c[5], side), "sideMuted": readable(secondary, side),
+		"selected": selection, "selectedText": readable(c[5], selection),
+		"accentText": readable(c[13], c[0]), "alertText": readable(c[8], c[0]),
+		"actionText": readable(c[0], c[13]), "deleteText": readable(c[0], c[8]),
+	} {
+		fmt.Fprintf(&defs, "@define-color %s #%s;\n", name, color)
+	}
+	if family := w.prefs.FontFamily; family != "" {
+		fmt.Fprintf(&defs, ".shiori .message, .shiori .session-title, .shiori .title, .shiori .composer textview, .shiori .composer textview text { font-family: %q; }\n", family)
 	}
 	// Keep the toolbar controls at their native size, including in narrow panes.
 	fmt.Fprintf(&defs, `

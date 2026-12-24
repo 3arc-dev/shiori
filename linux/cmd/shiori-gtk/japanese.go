@@ -3,6 +3,16 @@ package main
 // English labels double as keys. Keep messages from the core and approvals
 // in separate tables so free-form text is never translated as a control.
 var japaneseUI = map[string]string{
+	"Font":            "フォント",
+	"Favorite":        "お気に入り",
+	"All themes":      "すべてのテーマ",
+	"Favorites":       "お気に入り",
+	"Recent":          "最近使用",
+	"Search themes":   "テーマを検索",
+	"All appearances": "全外観",
+	"Low contrast. Body text adjusted for readability.": "コントラストが低いため本文の色を調整しました。",
+	"Select a fixed theme or edit the light and dark themes to follow your desktop. Preview with the arrow keys. Save to keep your choices.": "テーマを固定するか、ライトとダークのテーマを設定してデスクトップに合わせます。矢印キーでプレビューし、保存して反映してください。",
+
 	"Rule syntax and examples":                         "ルールの書式と例",
 	"Review the latest 100 approvals across sessions…": "全セッションの直近100件の承認を確認…",
 	"Timeout must be 1–30 whole seconds. Minimum confidence must be 0.90–1.00. Risk is advisory.":         "タイムアウトは1〜30秒の整数、確信度の下限は0.90〜1.00で指定してください。リスクは参考情報です。",

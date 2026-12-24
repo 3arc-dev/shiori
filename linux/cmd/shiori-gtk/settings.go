@@ -5,6 +5,7 @@ import (
 	"encoding/json/jsontext"
 	"errors"
 	"fmt"
+	"html"
 	"maps"
 	"os"
 	"path/filepath"
@@ -19,6 +20,7 @@ import (
 	"github.com/diamondburned/gotk4/pkg/gdk/v4"
 	"github.com/diamondburned/gotk4/pkg/glib/v2"
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
+	"github.com/diamondburned/gotk4/pkg/pango"
 )
 
 func (w *window) projectDialog(p domain.Project) {
@@ -109,6 +111,7 @@ func (w *window) settings() { w.openSettings("Display") }
 
 func (w *window) openSettings(sectionName string) {
 	win, b := dialog(w.win, tr("Shiori Settings"), 800, 560)
+	win.RemoveCSSClass("shiori")
 	margin(&b.Widget, 0, 0)
 	stack := gtk.NewStack()
 	side := gtk.NewStackSidebar()
@@ -128,6 +131,7 @@ func (w *window) openSettings(sectionName string) {
 	}
 	sections := []section{
 		{"Display", w.displaySettings},
+		{"Color themes", w.themeSettings},
 		{"Keyboard", w.keyboardSettings},
 		{"Provider CLIs", w.providerSettings},
 		{"Auto-archive", w.archiveSettings},
@@ -143,14 +147,19 @@ func (w *window) openSettings(sectionName string) {
 		panel := column(14)
 		margin(&panel.Widget, 24, 24)
 		var page gtk.Widgetter = panel
-		if s.name != "Display" && s.name != "Keyboard" {
+		if s.name != "Display" && s.name != "Keyboard" && s.name != "Color themes" {
 			page = scroller(panel)
 		}
 		stack.AddTitled(page, s.name, tr(s.name))
 		panels[s.name] = panel
 	}
+	previewing := false
 	show := func() {
 		closePeer()
+		if previewing {
+			w.applyStyle()
+		}
+		previewing = stack.VisibleChildName() == "Color themes"
 		name := stack.VisibleChildName()
 		panel := panels[name]
 		if panel == nil || panel.FirstChild() != nil {
@@ -176,6 +185,9 @@ func (w *window) openSettings(sectionName string) {
 	stack.NotifyProperty("visible-child-name", show)
 	win.ConnectHide(func() {
 		closePeer()
+		if previewing {
+			w.applyStyle()
+		}
 		w.quotaPanel = nil
 	})
 	show()
@@ -226,13 +238,40 @@ func (w *window) displaySettings(win *gtk.Window, panel *gtk.Box) {
 		changed()
 	})))
 	b.Append(paragraph(tr("Save and restart Shiori to change the display language.")))
+	fonts := []string{""}
+	for _, family := range win.PangoContext().ListFamilies() {
+		if f, ok := family.(*pango.FontFamily); ok {
+			fonts = append(fonts, f.Name())
+		}
+	}
+	if !slices.Contains(fonts, draft.FontFamily) {
+		fonts = append(fonts, draft.FontFamily)
+	}
+	slices.Sort(fonts)
+	sample := line("")
+	previewFont := func() {
+		family := ""
+		if draft.FontFamily != "" {
+			family = fmt.Sprintf(` font_family="%s"`, html.EscapeString(draft.FontFamily))
+		}
+		sample.SetMarkup(fmt.Sprintf(`<span size="%dpt"%s>%s</span>`, draft.FontSize, family, html.EscapeString(tr("Sample text"))))
+	}
+	previewFont()
+	font := dropdown(fonts, draft.FontFamily, func(name string) string {
+		if name == "" {
+			return tr("System")
+		}
+		return name
+	}, func(name string) { draft.FontFamily = name; previewFont(); changed() })
+	b.Append(namedField(tr("Font"), font))
 	size := gtk.NewSpinButtonWithRange(minFontSize, maxFontSize, 1)
 	size.SetValue(float64(draft.FontSize))
 	size.ConnectValueChanged(func() {
 		draft.FontSize = fontSize(size.ValueAsInt())
+		previewFont()
 		changed()
 	})
-	b.Append(namedField(tr("Font size"), row(6, size, label("pt"), label(tr("Sample text"), "message"))))
+	b.Append(namedField(tr("Font size"), row(6, size, label("pt"), sample)))
 	notifications := column(5, label(tr("Desktop notifications"), "heading"))
 	addNotification := func(title string, enabled *bool) {
 		c := check(title, *enabled)
@@ -243,67 +282,6 @@ func (w *window) displaySettings(win *gtk.Window, panel *gtk.Box) {
 	addNotification(tr("Notify when tasks complete or fail"), &draft.NotifyCompletion)
 	addNotification(tr("Notify about new drafts"), &draft.NotifyDraft)
 	b.Append(notifications)
-	b.Append(gtk.NewSeparator(gtk.OrientationHorizontal))
-	b.Append(label(tr("Color themes"), "heading"))
-	themes := column(6)
-	b.Append(themes)
-	draw := func() {
-		clear(themes)
-		add := func(title string, dest *string, variant string) {
-			names := map[string]string{"": tr("Follow desktop")}
-			var ids []string
-			if variant == "" {
-				ids = append(ids, "")
-			}
-			for _, t := range append(slices.Clip(w.themes), draft.Custom...) {
-				if variant != "" && t.Variant != "" && t.Variant != variant {
-					continue
-				}
-				if _, ok := names[t.ID]; ok {
-					continue
-				}
-				ids = append(ids, t.ID)
-				names[t.ID] = t.Name
-			}
-			themes.Append(namedField(title, dropdown(ids, *dest, func(id string) string { return names[id] }, func(id string) {
-				*dest = id
-				changed()
-			})))
-		}
-		add(tr("Fixed theme"), &draft.Fixed, "")
-		add(tr("Light"), &draft.Light, "light")
-		add(tr("Dark"), &draft.Dark, "dark")
-	}
-	draw()
-	status := paragraph("", "error")
-	b.Append(row(8, button(tr("Load Base16 YAML…"), func() {
-		chooseFile(win, false, func(path string) {
-			name := strings.TrimSuffix(filepath.Base(path), filepath.Ext(path))
-			data, err := os.ReadFile(path)
-			if err != nil {
-				status.SetText(errorText(err))
-				return
-			}
-			t, err := parseTheme(name, data)
-			if err != nil {
-				status.SetText(errorText(err))
-				return
-			}
-			draft.Custom = slices.DeleteFunc(slices.Clone(draft.Custom), func(v theme) bool { return v.ID == t.ID })
-			draft.Custom = append(draft.Custom, t)
-			draft.Fixed = t.ID
-			changed()
-			draw()
-			status.SetText("")
-		})
-	}), button(tr("Reset themes"), func() {
-		draft.Fixed = ""
-		draft.Light = "dayfox"
-		draft.Dark = "nightfox"
-		changed()
-		draw()
-	})))
-	b.Append(status)
 }
 
 func archivePreferences(root string) (keep, hours int, err error) {
@@ -677,4 +655,215 @@ func (w *window) about(_ *gtk.Window, b *gtk.Box) {
 		}
 		b.Append(paragraph(fmt.Sprintf(tr("Core %s\n%d sessions, %d on other machines\n\nState directory\n%s\n\nMachine ID\n%s"), report.Version, report.Sessions, report.OtherSessions, report.StateRoot, report.MachineID)))
 	})
+}
+
+func (w *window) themeSettings(win *gtk.Window, panel *gtk.Box) {
+	draft := w.prefs.themePreferences
+	draft.Favorites = slices.Clone(draft.Favorites)
+	draft.Custom = slices.Clone(draft.Custom)
+	slot := "fixed"
+	if draft.Fixed == "" {
+		slot = "light"
+		if desktopDark() {
+			slot = "dark"
+		}
+	}
+	selected := func() string {
+		switch slot {
+		case "light":
+			return draft.Light
+		case "dark":
+			return draft.Dark
+		}
+		return draft.Fixed
+	}
+	status := paragraph("")
+	sample := line("")
+	warning := paragraph(tr("Low contrast. Body text adjusted for readability."), "dim-label")
+	warning.SetVisible(false)
+	query := field("", tr("Search themes"))
+	variant, group := "", "all"
+	list := gtk.NewListBox()
+	list.SetSelectionMode(gtk.SelectionSingle)
+	scroll := scroller(list)
+	scroll.SetHasFrame(true)
+	var themes []theme
+	pick := func(t theme) {
+		switch slot {
+		case "light":
+			draft.Fixed, draft.Light = "", t.ID
+		case "dark":
+			draft.Fixed, draft.Dark = "", t.ID
+		default:
+			draft.Fixed = t.ID
+		}
+		colors := strings.Fields(t.Value)
+		warning.SetVisible(contrast(colors[5], colors[0]) < 4.5)
+		sample.SetText(t.Name)
+		w.applyTheme(t)
+		status.SetText(tr("Unsaved changes"))
+	}
+	selecting := false
+	selectCurrent := func() {
+		selecting = true
+		defer func() { selecting = false }()
+		i := slices.IndexFunc(themes, func(t theme) bool { return t.ID == selected() })
+		if i >= 0 {
+			list.SelectRow(list.RowAtIndex(i))
+			sample.SetText(themes[i].Name)
+			colors := strings.Fields(themes[i].Value)
+			warning.SetVisible(contrast(colors[5], colors[0]) < 4.5)
+			glib.IdleAdd(func() {
+				if r := list.SelectedRow(); r != nil {
+					if _, y, ok := r.TranslateCoordinates(list, 0, 0); ok {
+						scroll.VAdjustment().ClampPage(y, y+float64(r.Height()))
+					}
+				}
+			})
+		} else {
+			list.UnselectAll()
+		}
+	}
+	list.ConnectRowSelected(func(r *gtk.ListBoxRow) {
+		if !selecting && r != nil && r.Index() >= 0 && r.Index() < len(themes) {
+			pick(themes[r.Index()])
+		}
+	})
+	filter := func(r *gtk.ListBoxRow) bool {
+		if r.Index() < 0 || r.Index() >= len(themes) {
+			return false
+		}
+		t := themes[r.Index()]
+		return (variant == "" || variant == t.Variant) && (group != "favorites" || slices.Contains(draft.Favorites, t.ID)) &&
+			strings.Contains(strings.ToLower(t.Name), strings.ToLower(query.Text()))
+	}
+	draw := func() {
+		selecting = true
+		for child := list.FirstChild(); child != nil; child = list.FirstChild() {
+			list.Remove(child)
+		}
+		themes = nil
+		catalog := slices.Concat(w.themes, draft.Custom)
+		if group == "recent" {
+			catalog = slices.DeleteFunc(catalog, func(t theme) bool { return !slices.Contains(draft.Recent, t.ID) })
+			slices.SortFunc(catalog, func(a, b theme) int { return slices.Index(draft.Recent, a.ID) - slices.Index(draft.Recent, b.ID) })
+		}
+		for _, t := range catalog {
+			if !palettePattern.MatchString(t.Value) {
+				continue
+			}
+			themes = append(themes, t)
+			var swatches strings.Builder
+			for _, c := range strings.Fields(t.Value) {
+				fmt.Fprintf(&swatches, `<span background="#%s">  </span>`, c)
+			}
+			colors := label("")
+			colors.SetMarkup(swatches.String())
+			star := gtk.NewToggleButton()
+			star.SetTooltipText(tr("Favorite"))
+			star.SetActive(slices.Contains(draft.Favorites, t.ID))
+			showStar := func() {
+				if star.Active() {
+					star.SetIconName("starred-symbolic")
+				} else {
+					star.SetIconName("non-starred-symbolic")
+				}
+			}
+			showStar()
+			star.ConnectToggled(func() {
+				showStar()
+				draft.Favorites = slices.DeleteFunc(draft.Favorites, func(id string) bool { return id == t.ID })
+				if star.Active() {
+					draft.Favorites = append(draft.Favorites, t.ID)
+				}
+				status.SetText(tr("Unsaved changes"))
+				list.InvalidateFilter()
+			})
+			item := row(8, line(t.Name), colors, star)
+			margin(&item.Widget, 3, 8)
+			list.Append(item)
+		}
+		list.SetFilterFunc(filter)
+		selectCurrent()
+	}
+	names := map[string]string{"fixed": tr("Fixed theme"), "light": tr("Light"), "dark": tr("Dark"), "": tr("All appearances"), "all": tr("All themes"), "favorites": tr("Favorites"), "recent": tr("Recent")}
+	name := func(id string) string { return names[id] }
+	slots := dropdown([]string{"fixed", "light", "dark"}, slot, name, func(v string) {
+		last := selected()
+		slot = v
+		if slot == "fixed" {
+			draft.Fixed = last
+		} else {
+			draft.Fixed = ""
+		}
+		selectCurrent()
+		if r := list.SelectedRow(); r != nil {
+			pick(themes[r.Index()])
+		}
+	})
+	appearance := dropdown([]string{"", "light", "dark"}, variant, name, func(v string) { variant = v; list.InvalidateFilter() })
+	show := dropdown([]string{"all", "favorites", "recent"}, group, name, func(v string) {
+		redraw := group == "recent" || v == "recent"
+		group = v
+		if redraw {
+			draw()
+		} else {
+			list.InvalidateFilter()
+		}
+	})
+	query.ConnectChanged(list.InvalidateFilter)
+	panel.Append(paragraph(tr("Select a fixed theme or edit the light and dark themes to follow your desktop. Preview with the arrow keys. Save to keep your choices."), "dim-label"))
+	panel.Append(row(8, slots, sample))
+	panel.Append(warning)
+	panel.Append(row(6, query, appearance, show))
+	panel.Append(scroll)
+	draw()
+	load := button(tr("Load Base16 YAML…"), func() {
+		chooseFile(win, false, func(path string) {
+			data, err := os.ReadFile(path)
+			if err != nil {
+				status.SetText(errorText(err))
+				return
+			}
+			t, err := parseTheme(strings.TrimSuffix(filepath.Base(path), filepath.Ext(path)), data)
+			if err != nil {
+				status.SetText(errorText(err))
+				return
+			}
+			draft.Custom = slices.DeleteFunc(draft.Custom, func(v theme) bool { return v.ID == t.ID })
+			draft.Custom = append(draft.Custom, t)
+			query.SetText("")
+			appearance.SetSelected(0)
+			show.SetSelected(0)
+			slots.SetSelected(0)
+			pick(t)
+			draw()
+		})
+	})
+	reset := button(tr("Reset themes"), func() {
+		draft.Fixed, draft.Light, draft.Dark = "", "dayfox", "nightfox"
+		if desktopDark() {
+			slots.SetSelected(2)
+		} else {
+			slots.SetSelected(1)
+		}
+		selectCurrent()
+		w.applyStyleFor(draft)
+		status.SetText(tr("Unsaved changes"))
+	})
+	save := button(tr("Save"), func() {
+		next := w.prefs
+		draft.Recent = draft.recentThemes()
+		next.themePreferences = draft
+		next.Favorites = slices.Clone(draft.Favorites)
+		next.Custom = slices.Clone(draft.Custom)
+		if w.saveSettings(next, status) {
+			w.applyStyle()
+			if group == "recent" {
+				draw()
+			}
+		}
+	}, "suggested-action")
+	panel.Append(row(8, load, reset, space(), save))
+	panel.Append(status)
 }

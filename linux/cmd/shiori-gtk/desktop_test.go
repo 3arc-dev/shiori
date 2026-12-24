@@ -194,13 +194,13 @@ func TestDesktopFontSize(t *testing.T) {
 	if p.FontSize != 13 {
 		t.Fatal(p.FontSize)
 	}
-	p.Fixed, p.Language = "nightfox", "ja"
+	p.Fixed, p.Language, p.FontFamily = "nightfox", "ja", "Noto Sans"
 	for _, size := range []fontSize{11, 20} {
 		p.FontSize = size
 		if err := p.write(); err != nil {
 			t.Fatal(err)
 		}
-		if got := loadPrefs(); got.FontSize != size || got.Language != p.Language || got.Fixed != p.Fixed {
+		if got := loadPrefs(); got.FontSize != size || got.FontFamily != p.FontFamily || got.Language != p.Language || got.Fixed != p.Fixed {
 			t.Fatal(got)
 		}
 	}
@@ -212,6 +212,26 @@ func TestDesktopFontSize(t *testing.T) {
 		if got := loadPrefs(); got.FontSize != 13 || got.Language != p.Language || got.Fixed != p.Fixed {
 			t.Errorf("%s: %+v", field, got)
 		}
+	}
+}
+
+func TestThemeContrastAndRecentChoices(t *testing.T) {
+	if contrast("ffffff", "000000") != 21 || blend("ffffff", "000000", .5) != "808080" {
+		t.Fatal("incorrect sRGB conversion")
+	}
+	for _, bg := range []string{"eeeeee", "171717", "999999", "717171"} {
+		fg := readable(bg, bg)
+		if contrast(fg, bg) < 4.5 || readable(fg, bg) != fg {
+			t.Fatal(bg, fg)
+		}
+	}
+	p := themePreferences{Light: "a", Dark: "b", Recent: []string{"c", "b", "a", "d", "e", "f", "g", "h", "i", "j", "k"}}
+	if got := p.recentThemes(); strings.Join(got, "") != "abcdefghij" || p.Recent[0] != "c" {
+		t.Fatal(got)
+	}
+	p.Dark = p.Light
+	if got := p.recentThemes(); strings.Join(got, "") != "acbdefghij" {
+		t.Fatal(got)
 	}
 }
 
