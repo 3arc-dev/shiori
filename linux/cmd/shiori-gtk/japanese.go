@@ -101,7 +101,7 @@ var japaneseUI = map[string]string{
 	"Activity":                   "アクティビティ",
 	"Add a project":              "プロジェクトを追加",
 	"Add computer":               "コンピュータを追加",
-	"Add computer…":              "コンピュータを追加…",
+	"Add from pairing URI…":      "ペアリング URI から追加…",
 	"Add directory":              "ディレクトリを追加",
 	"Add rules to draft?":        "下書きにルールを追加しますか？",
 	"Add to allowlist":           "許可リストに追加",
@@ -522,7 +522,7 @@ var japaneseUI = map[string]string{
 	"Parent":                            "親セッション",
 	"Paste a valid Shiori pairing URI.": "有効な Shiori のペアリング URI を貼り付けてください。",
 
-	"Paste this URI into Add computer on the other computer, then approve the request here.": "相手のコンピュータの「コンピュータを追加」にこの URI を貼り付け、こちらで申請を承認してください。",
+	"On the other computer, choose Add from pairing URI and paste this URI. Then approve the request here.": "相手のコンピュータの「ペアリング URI から追加」を選んでこの URI を貼り付け、こちらで申請を承認してください。",
 
 	"Pending":           "承認待ち",
 	"Pending approvals": "承認待ちの要求",

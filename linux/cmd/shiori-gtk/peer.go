@@ -30,12 +30,13 @@ func (w *window) peerSettings(win *gtk.Window, b *gtk.Box, phone bool) func() {
 		b.Append(paragraph(tr("Remote connections and mobile notifications require the daemon. Finish active runs and quit Shiori. If the user service is not installed, run shiori daemon install. Set daemon.enabled to true in local/config.json under the same state directory, keeping your other settings. Reopen Shiori."), "dim-label"))
 		return leave
 	}
+	var addFromURI *gtk.Button
 	if !phone {
-		p.targets(b)
+		addFromURI = p.targets(b)
 		p.handoffWrites(b)
 		b.Append(gtk.NewSeparator(gtk.OrientationHorizontal))
 	}
-	p.receive(b, phone)
+	p.receive(b, phone, addFromURI)
 	projects := column(8)
 	b.Append(projects)
 	p.projectAccess(projects)
@@ -131,7 +132,7 @@ func peerScopeName(scope string) string {
 	return scope
 }
 
-func (p peerPage) receive(b *gtk.Box, phone bool) {
+func (p peerPage) receive(b *gtk.Box, phone bool, addFromURI *gtk.Button) {
 	b.Append(label(tr("Access to this computer"), "heading"))
 	b.Append(paragraph(tr("Read-only allows reading and copying history. Execute also allows running, queueing, stopping, archiving and previewing files in permitted projects, including sessions started elsewhere. Full also allows answering approval requests. Only approve devices you recognize."), "dim-label"))
 	code, pending, devices := column(6), column(8), column(8)
@@ -338,7 +339,7 @@ func (p peerPage) receive(b *gtk.Box, phone bool) {
 			if phone {
 				code.Append(phoneCode(result.URI))
 			} else {
-				code.Append(paragraph(tr("Paste this URI into Add computer on the other computer, then approve the request here.")))
+				code.Append(paragraph(tr("On the other computer, choose Add from pairing URI and paste this URI. Then approve the request here.")))
 				code.Append(paragraph(result.URI))
 			}
 			code.Append(button(tr("Hide code"), hideCode))
@@ -351,6 +352,9 @@ func (p peerPage) receive(b *gtk.Box, phone bool) {
 	controls.Append(button(title, func() {
 		issue("remote.pair", "check")
 	}))
+	if addFromURI != nil {
+		controls.Append(addFromURI)
+	}
 	var tick func()
 	tick = func() {
 		if !p.live() {

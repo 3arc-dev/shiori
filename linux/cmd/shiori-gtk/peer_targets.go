@@ -30,13 +30,16 @@ func peerSyncWarning() string {
 	return tr("Pull copies all history from the other computer, including history owned by others. Copies cannot be recalled. For two-way sync, pair and enable sync on both computers.")
 }
 
-func (p peerPage) targets(b *gtk.Box) {
+func (p peerPage) targets(b *gtk.Box) *gtk.Button {
 	b.Append(label(tr("Connect to other computers"), "heading"))
 	b.Append(paragraph(peerSyncWarning(), "dim-label"))
 	list := column(12)
 	status := paragraph("")
 	var load func()
-	controls := row(8, button(tr("Add computer…"), func() { p.pairTarget(load) }), button(tr("Refresh"), func() { load() }))
+	add := func() { p.pairTarget(load) }
+	title := tr("Add from pairing URI…")
+	receiveButton := button(title, add)
+	controls := row(8, button(title, add), button(tr("Refresh"), func() { load() }))
 	b.Append(controls)
 	b.Append(status)
 	b.Append(list)
@@ -47,11 +50,13 @@ func (p peerPage) targets(b *gtk.Box) {
 		current := generation
 		page := peerPage{p.w, p.win, func() bool { return p.live() && generation == current }}
 		controls.SetSensitive(false)
+		receiveButton.SetSensitive(false)
 		clear(list)
 		status.SetText(tr("Loading computers…"))
 		var targets []peerTarget
 		page.call("targets.list", nil, &targets, func(err error) {
 			controls.SetSensitive(true)
+			receiveButton.SetSensitive(true)
 			if err != nil {
 				status.SetText(errorText(err))
 				return
@@ -97,6 +102,7 @@ func (p peerPage) targets(b *gtk.Box) {
 		})
 	}
 	load()
+	return receiveButton
 }
 
 var peerAlias = regexp.MustCompile("^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$")
