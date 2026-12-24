@@ -774,13 +774,22 @@ func TestLateModelListUpdatesOnlyUneditedModelChoices(t *testing.T) {
 	w.prefs.Provider, w.prefs.LastModel, w.prefs.LastEffort = "codex", "chosen", "low"
 	e := w.blank("")
 	e.value.Prompt = "draft"
-	chosen := *e
-	chosen.modelChosen = true
+	w.edits = map[string]*editor{"": e}
+	w.choosingModel = e
 	w.models.Codex = []modelOption{{ID: "chosen", Efforts: []string{"high", "low"}, DefaultEffort: "high"}}
-	if !w.refreshBlankEffort(e) || textValue(domain.StringValue(e.value.Effort)) != "high" || !sameAgent(e.saved, e.value) || e.value.Prompt != "draft" {
-		t.Fatal(e.value)
+	w.applyBlankEffort()
+	if textValue(domain.StringValue(e.value.Effort)) != "low" {
+		t.Fatal("changed the model while the picker was open")
 	}
-	if w.refreshBlankEffort(&chosen) || textValue(domain.StringValue(chosen.value.Effort)) != "low" {
+	chosen := *e
+	w.finishModelChoice()
+	if textValue(domain.StringValue(e.value.Effort)) != "high" || !sameAgent(e.saved, e.value) || e.value.Prompt != "draft" {
+		t.Fatal("did not apply the default after cancellation", e.value)
+	}
+	w.edits[""], w.choosingModel = &chosen, &chosen
+	chosen.modelChosen = true
+	w.finishModelChoice()
+	if textValue(domain.StringValue(chosen.value.Effort)) != "low" {
 		t.Fatal("overrode explicit choice", chosen.value)
 	}
 }

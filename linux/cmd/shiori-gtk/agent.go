@@ -28,10 +28,7 @@ func (w *window) loadModels(refresh bool) {
 		}
 		models.Agy = groupAgyModels(models.Agy)
 		w.models = models
-		if e := w.edits[""]; e != nil && w.refreshBlankEffort(e) && e == w.active {
-			w.hideOptions()
-			w.showEditor()
-		}
+		w.applyBlankEffort()
 		w.issues = ""
 		if refresh {
 			w.notice(tr("Provider model lists refreshed."))
@@ -404,6 +401,8 @@ func (w *window) configureAgent() {
 	original := e.value
 	d := original
 	win, b := dialog(w.win, tr("Session model"), 510, -1)
+	w.choosingModel = e
+	win.ConnectHide(w.finishModelChoice)
 	b.Append(w.agentForm(&d, w.enabledProviders(d.Provider), false))
 	info := paragraph("", "error")
 	b.Append(info)
@@ -476,9 +475,20 @@ func (w *window) rememberModel(d domain.Draft) {
 	w.savePrefs()
 }
 
+func (w *window) finishModelChoice() {
+	w.choosingModel = nil
+	w.applyBlankEffort()
+}
+
+func (w *window) applyBlankEffort() {
+	if e := w.edits[""]; e != nil && w.refreshBlankEffort(e) && e == w.active {
+		w.showEditor()
+	}
+}
+
 // A blank editor may be created before the first model catalog arrives.
 func (w *window) refreshBlankEffort(e *editor) bool {
-	if e.id != "" || e.modelChosen || e.busy || e.sending != nil {
+	if e.id != "" || e.modelChosen || w.choosingModel == e || e.busy || e.sending != nil {
 		return false
 	}
 	d := w.newSessionModel()

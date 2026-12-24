@@ -538,8 +538,11 @@ func (w *window) shortcutMenu() *gtk.MenuButton {
 // Keep the normal composer compact. Expand the three fields in place while
 // tabbing through them. The full editor still accepts custom model IDs.
 func (w *window) hideOptions() {
-	w.options.SetVisible(false)
-	w.agent.SetVisible(true)
+	if w.options.Visible() {
+		w.options.SetVisible(false)
+		w.agent.SetVisible(true)
+		w.finishModelChoice()
+	}
 }
 
 func (w *window) focusOption(index int) {
@@ -573,6 +576,7 @@ func (w *window) focusOption(index int) {
 	clear(w.options)
 	w.agent.SetVisible(false)
 	w.options.SetVisible(true)
+	w.choosingModel = e
 	var buttons []*gtk.Button
 	for field, c := range choices {
 		if len(c.values) < 2 {

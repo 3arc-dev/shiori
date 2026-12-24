@@ -26,7 +26,7 @@ type composer struct {
 	status, agentLabel                             *gtk.Label
 	quotaMenu                                      *gtk.MenuButton
 	quotaDetails                                   *gtk.Box
-	active                                         *editor
+	active, choosingModel                          *editor
 	filling, preedit                               bool
 	historyIndex                                   int
 	attached                                       []domain.Attachment
