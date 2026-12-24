@@ -322,6 +322,7 @@ public enum UIString: String, CaseIterable, Sendable {
     case peerPendingStatus, peerAcceptedStatus, peerSentStatus, peerChangedStatus
     case peerDeletedStatus, peerNewPreview, peerLoadHandoffs, peerEmptyHandoffs
     case peerChild, peerCheckout, peerReady, peerOff
+    case deliveryInfo, deliveryActive, deliveryIdle, deliveryNone, deliveryStats
     case peerSyncWait, peerCopyLimit
     case settings, close, display, keyboard, notifications, iphoneConnection
     case sessionProviders, visibleQuotas
@@ -1788,6 +1789,11 @@ public enum UIString: String, CaseIterable, Sendable {
             case .peerReady: "有効"
             case .peerOff: "無効"
             case .peerSyncWait: "手動同期には最大30分かかります。"
+            case .deliveryInfo: "履歴はこのコンピュータから取得を要求した端末への一方向に流れます。双方向に同期するには双方でペアリングし、同期を有効にしてください。デーモン起動後の累計には再送と途中まで送信した容量を含みます。総数は不明、相手の取り込みは未確認です。"
+            case .deliveryActive: "履歴を配信中"
+            case .deliveryIdle: "履歴の通信なし"
+            case .deliveryNone: "履歴の配信データがありません"
+            case .deliveryStats: "このコンピュータ → 端末 · %@\n最終履歴アクセス %@\n送信済み %llu バッチ · %llu B · 中断 %llu 件 · 失敗 %llu 件"
             case .peerCopyLimit: "取り消すとデバイスは切断されます。複製済みの履歴は端末に残ります。再接続には新しいコードでのペアリングが必要です。"
             case .iphoneConnection: "iPhone 接続"
             case .permissionsApprovals: "権限"
@@ -2714,6 +2720,11 @@ public enum UIString: String, CaseIterable, Sendable {
             case .peerReady: "Enabled"
             case .peerOff: "Disabled"
             case .peerSyncWait: "A manual pull can take up to 30 minutes."
+            case .deliveryInfo: "History flows one way from this computer to the device that pulls it. For two-way sync, pair and enable sync on both computers. Counts since daemon startup include retries and partial bytes. Total unknown. Import unconfirmed."
+            case .deliveryActive: "Serving history"
+            case .deliveryIdle: "No active history request"
+            case .deliveryNone: "No history delivery data available"
+            case .deliveryStats: "This computer → device · %@\nLast history access %@\nSent %llu batches · %llu B · Interrupted requests %llu · Failed requests %llu"
             case .peerCopyLimit: "Revoking disconnects the device. Previously copied history remains on the device. To reconnect, pair again with a new code."
             case .iphoneConnection: "iPhone Connection"
             case .permissionsApprovals: "Permissions"

@@ -604,6 +604,11 @@ var japaneseUI = map[string]string{
 
 	"Pull copies all history from the other computer, including history owned by others. Copies cannot be recalled. For two-way sync, pair and enable sync on both computers.": "他の所有者の履歴を含む全履歴を相手のコンピュータから取り込みます。複製は取り消せません。双方向に同期するには双方でペアリングし、同期を有効にしてください。",
 
+	"History flows one way from this computer to the device that pulls it. For two-way sync, pair and enable sync on both computers. Counts since daemon startup include retries and partial bytes. Total unknown. Import unconfirmed.": "履歴はこのコンピュータから取得を要求した端末への一方向に流れます。双方向に同期するには双方でペアリングし、同期を有効にしてください。デーモン起動後の累計には再送と途中まで送信した容量を含みます。総数は不明、相手の取り込みは未確認です。",
+	"Serving history":                    "履歴を配信中",
+	"No active history request":          "履歴の通信なし",
+	"No history delivery data available": "履歴の配信データがありません",
+	"This computer → device · %s\nLast history access %s\nSent %d batches · %d B · Interrupted requests %d · Failed requests %d": "このコンピュータ → 端末 · %s\n最終履歴アクセス %s\n送信済み %d バッチ · %d B · 中断 %d 件 · 失敗 %d 件",
 	"Pull history?":      "履歴を取得しますか？",
 	"Pull now…":          "今すぐ履歴を取得…",
 	"Pulling history…":   "履歴を取得中…",

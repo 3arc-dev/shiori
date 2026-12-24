@@ -123,6 +123,12 @@ The table covers the UI, named socket and HTTPS registries in `internal/cli/serv
 | Git | Auditable snapshots and familiar transport | Concurrent commits, merges, large histories and frequent batches make continuous replication cumbersome. Useful for explicit backups, not the live protocol. |
 | A shared mutable database or one shared append file | Familiar single-store interface | Cross-host locks and partial writes are unreliable across hosts; conflicting writers can corrupt or overwrite state. Do not use. |
 
+### History served to paired devices
+
+In Computers, check the paired device on the source. When Linux pulls from a Mac, history flows **Mac → Linux**. To sync both ways, pair and enable sync on each computer. A pull never grants reverse access.
+
+The local device list samples active manifest and batch requests. Gaps between requests can appear idle. Last access is the latest accepted request start. Since daemon startup, each successful batch RPC counts once, including retries. Bytes count uncompressed batch payload accepted by successful stream sends, including partial transfers. Canceled and failed requests are counted separately. These are server observations. The receiver may skip batches, disconnect or fail validation after a send. Neither the total needed nor committed imports are known here. Check the pulling computer for its result.
+
 ### Synchronization stop conditions
 
 | Condition | Behavior |
