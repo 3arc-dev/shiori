@@ -3,6 +3,7 @@ package main
 // English labels double as keys. Keep messages from the core and approvals
 // in separate tables so free-form text is never translated as a control.
 var japaneseUI = map[string]string{
+	"Attachments":              "添付ファイル",
 	"  ·  %dh %dm left":        "  ·  あと%d時間%d分",
 	"Stale":                    "期限切れ",
 	"Unknown":                  "不明",

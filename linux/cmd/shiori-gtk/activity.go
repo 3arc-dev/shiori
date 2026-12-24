@@ -509,11 +509,23 @@ func exactCandidates(event domain.Event) []string {
 func (w *window) queue(s session) {
 	section := column(8)
 	section.AddCSSClass("queue")
-	head := row(8, line(fmt.Sprintf(tr("Queued  ·  %d"), len(s.QueuedMessages)), "strong"))
+	title := fmt.Sprintf(tr("Queued  ·  %d"), len(s.QueuedMessages))
+	head := row(8)
+	items := column(8)
+	if w.compact {
+		details := w.expander("queue", title, items)
+		details.SetHExpand(true)
+		head.Append(details)
+	} else {
+		head.Append(line(title, "strong"))
+	}
 	if s.writable() && !s.Running() {
 		head.Append(button(tr("Send next"), func() { w.mutate("threads.sendQueued", params{"id": s.ID}, nil) }))
 	}
 	section.Append(head)
+	if !w.compact {
+		section.Append(items)
+	}
 	for _, m := range s.QueuedMessages {
 		title := strings.Join(strings.Fields(m.Prompt), " ")
 		if title == "" {
@@ -522,7 +534,7 @@ func (w *window) queue(s session) {
 		info := w.question(tr("Queued"), m.Prompt, m.Attachments, m.CreatedAt, nil)
 		item := w.expander("queue/"+m.ID, title, info)
 		item.SetHExpand(true)
-		section.Append(item)
+		items.Append(item)
 		if !s.writable() {
 			continue
 		}
@@ -541,7 +553,7 @@ func (w *window) queue(s session) {
 				}))
 			}
 		}
-		section.Append(actions)
+		items.Append(actions)
 	}
 	w.tail.Append(section)
 }

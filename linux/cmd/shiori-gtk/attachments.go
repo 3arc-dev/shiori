@@ -229,8 +229,17 @@ func (w *window) paste() {
 
 func (w *window) showAttachments(e *editor) {
 	clear(w.attachments)
+	clear(w.compactFiles)
 	w.attached = e.value.Attachments
-	w.attachScroll.SetVisible(len(w.attached) > 0)
+	hasFiles := len(w.attached) > 0
+	w.attachScroll.SetVisible(hasFiles && !w.compact)
+	w.addAttachment.SetVisible(!hasFiles || !w.compact)
+	w.fileMenu.SetVisible(hasFiles && w.compact)
+	w.fileCount.SetText(fmt.Sprint(len(w.attached)))
+	list := w.attachments
+	if w.compact {
+		list = w.compactFiles
+	}
 	for i, a := range w.attached {
 		remove := icon("window-close", tr("Remove attachment"), func() {
 			if e != w.active || i >= len(e.value.Attachments) {
@@ -244,7 +253,7 @@ func (w *window) showAttachments(e *editor) {
 		})
 		item := row(2, w.attachmentButton(a), remove)
 		item.AddCSSClass("attachment")
-		w.attachments.Append(item)
+		list.Append(item)
 	}
 }
 

@@ -114,6 +114,9 @@ func (w *window) drawSuggestions() {
 	clear(w.suggestions)
 	w.suggestions.SetVisible(len(w.candidates) > 0)
 	for i, name := range w.candidates {
+		if w.compact && i/2 != w.highlight/2 {
+			continue
+		}
 		b := button("", func() { w.completeSkill(name) }, "flat")
 		b.SetChild(line(name))
 		b.SetFocusOnClick(false)

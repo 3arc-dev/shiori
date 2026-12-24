@@ -16,6 +16,11 @@ import (
 type composer struct {
 	composePane, attachments, suggestions, options *gtk.Box
 	attachScroll                                   *gtk.ScrolledWindow
+	addAttachment                                  *gtk.Button
+	fileMenu                                       *gtk.MenuButton
+	fileCount                                      *gtk.Label
+	compactFiles                                   *gtk.Box
+	compact                                        bool
 	prompt                                         *gtk.TextView
 	send, stop, review, keep, agent, permission    *gtk.Button
 	status, agentLabel                             *gtk.Label
@@ -66,6 +71,22 @@ func (w *window) buildComposer() {
 	w.attachScroll.SetPolicy(gtk.PolicyAutomatic, gtk.PolicyNever)
 	w.attachScroll.SetChild(w.attachments)
 	w.attachScroll.SetVisible(false)
+	w.addAttachment = icon("mail-attachment", tr("Attach images or text files"), w.attachFile)
+	w.fileMenu = gtk.NewMenuButton()
+	w.fileMenu.SetVisible(false)
+	w.fileMenu.SetDirection(gtk.ArrowUp)
+	w.fileCount = label("")
+	w.fileMenu.SetChild(row(4, gtk.NewImageFromIconName("mail-attachment-symbolic"), w.fileCount))
+	w.fileMenu.SetTooltipText(tr("Attachments"))
+	w.compactFiles = column(4)
+	files := gtk.NewPopover()
+	previews := scroller(w.compactFiles)
+	previews.SetPolicy(gtk.PolicyAutomatic, gtk.PolicyAutomatic)
+	previews.SetMinContentWidth(220)
+	previews.SetMaxContentHeight(210)
+	previews.SetPropagateNaturalHeight(true)
+	files.SetChild(column(4, previews, button(tr("Attach images or text files"), w.attachFile)))
+	w.fileMenu.SetPopover(files)
 	w.agentLabel = line("")
 	w.agent = button("", w.configureAgent, "flat", "strong")
 	w.agent.SetChild(row(5, w.agentLabel, gtk.NewImageFromIconName("pan-down-symbolic")))
@@ -85,7 +106,7 @@ func (w *window) buildComposer() {
 			w.mutate("threads.stop", params{"id": s.ID, "turnId": s.last().ID}, nil)
 		}
 	})
-	actions := row(4, icon("mail-attachment", tr("Attach images or text files"), w.attachFile), icon("system-run", tr("Browse skills"), w.pickSkill), w.agent, w.options, w.permission, w.stop, w.send)
+	actions := row(4, w.addAttachment, w.fileMenu, icon("system-run", tr("Browse skills"), w.pickSkill), w.agent, w.options, w.permission, w.stop, w.send)
 	dock := column(3, w.suggestions, w.attachScroll, scroll, actions)
 	dock.AddCSSClass("composer")
 
@@ -114,6 +135,37 @@ func (w *window) buildComposer() {
 	footer.SetMarginStart(6)
 	footer.SetMarginEnd(6)
 	w.composePane = column(1, dock, footer)
+	// Resize the existing editor in place so the caret, undo stack and IME
+	// preedit survive a move between tall and compact windows.
+	w.win.NotifyProperty("default-height", func() {
+		_, height := w.win.DefaultSize()
+		compact := height > 0 && height < 680
+		if compact == w.compact {
+			return
+		}
+		w.compact = compact
+		if compact {
+			scroll.SetMaxContentHeight(92)
+		} else {
+			scroll.SetMaxContentHeight(212)
+		}
+		if w.approvalList != nil {
+			w.approvalList.SetMaxContentHeight(w.approvalHeight())
+		}
+		if w.active != nil {
+			w.showAttachments(w.active)
+			w.drawSuggestions()
+			if w.prompt.HasFocus() {
+				glib.IdleAdd(func() { w.prompt.ScrollMarkOnscreen(w.prompt.Buffer().GetInsert()) })
+			}
+		}
+		if s := w.detail; s != nil && len(s.QueuedMessages) > 0 {
+			if compact {
+				w.expanded["queue"] = slices.ContainsFunc(s.QueuedMessages, func(m domain.QueuedMessage) bool { return w.expanded["queue/"+m.ID] })
+			}
+			w.renderConversation()
+		}
+	})
 	w.acceptFiles()
 	margin(&w.composePane.Widget, 8, 22)
 }

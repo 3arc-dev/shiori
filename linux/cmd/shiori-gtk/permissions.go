@@ -28,6 +28,7 @@ type waitingSession struct {
 
 type permissionUI struct {
 	approvalDock, approvalPopup *gtk.Box
+	approvalList                *gtk.ScrolledWindow
 	waiting                     map[string]*waitingSession
 	dismissed, answering        map[permissionID]bool
 	shown                       []requestCard
@@ -210,14 +211,23 @@ func (w *window) drawApprovals() {
 	}
 	w.approvalPopup.SetVisible(w.approvalPopup.FirstChild() != nil)
 	w.approvalDock.SetVisible(count > 0)
+	w.approvalList = nil
 	if count > 0 {
 		title := fmt.Sprintf(tr("Pending approvals  ·  %d"), count)
 		if high {
 			title += "  ·  ⚠ " + tr("High risk")
 		}
 		w.approvalDock.Append(label(title, "warning", "strong"))
-		w.approvalDock.Append(approvalScroll(inline, min(260, max(115, w.win.Height()/3))))
+		w.approvalList = approvalScroll(inline, w.approvalHeight())
+		w.approvalDock.Append(w.approvalList)
 	}
+}
+
+func (w *window) approvalHeight() int {
+	if w.compact {
+		return 140
+	}
+	return 260
 }
 
 func approvalScroll(content gtk.Widgetter, height int) *gtk.ScrolledWindow {
