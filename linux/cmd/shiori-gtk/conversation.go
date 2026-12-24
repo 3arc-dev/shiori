@@ -403,7 +403,7 @@ func (w *window) renderTurn(s session, i int) *gtk.Box {
 		header.Append(menu("view-more-symbolic", tr("Turn actions"), controls...))
 	}
 	b.Append(header)
-	w.activity(b, t)
+	w.activity(b, t, s.ReadOnly)
 	var chunk strings.Builder
 	flush := func() {
 		if strings.TrimSpace(chunk.String()) != "" {

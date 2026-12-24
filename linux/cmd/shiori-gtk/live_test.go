@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/3arc-dev/shiori/internal/domain"
 	"github.com/3arc-dev/shiori/internal/socketclient"
 )
 
@@ -18,6 +19,17 @@ func liveFixture() liveSession {
 		Online:     true, Scope: "full", TurnID: "turn", Provider: "codex", PermissionMode: "inherit",
 		CanEnqueue: true, CanStop: true, CanAnswer: true,
 		Approvals: []liveApproval{{RequestID: "request", Options: []liveOption{{OptionID: "allow"}}}},
+	}
+}
+
+func TestSyncedActivityPreservesEventsWithoutRunningIndicator(t *testing.T) {
+	turn := domain.Turn{Status: "running", Events: []domain.Event{{"type": "tool", "name": "example", "status": "in_progress"}}}
+	title, log, running := activityText(turn, true)
+	if running || !strings.Contains(title, tr("1 tool event")) || !strings.Contains(log, "example") {
+		t.Fatalf("synced activity: %q %q %v", title, log, running)
+	}
+	if _, localLog, active := activityText(turn, false); !active || localLog != log {
+		t.Fatal("the local run should still be active with the same tool events")
 	}
 }
 

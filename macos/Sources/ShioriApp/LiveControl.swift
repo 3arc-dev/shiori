@@ -4,6 +4,14 @@ import Foundation
 import Observation
 import ShioriCore
 
+extension ThreadItem {
+    // A copy can still contain an open turn or approval after the owner has
+    // finished it. Only the live panel knows whether it is still active.
+    var desktopStatus: SessionStatus? {
+        readOnly && status.isActive ? nil : displayStatus
+    }
+}
+
 struct LiveJournal {
     let ref: ThreadRef
     let file: URL

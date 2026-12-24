@@ -621,6 +621,7 @@ var japaneseUI = map[string]string{
 	"Read files":                      "ファイルを読み込み",
 	"Read only":                       "読み取り専用",
 	"Local history is read-only  ·  ": "手元の履歴は読み取り専用  ·  ",
+	"At last sync  ·  %s":             "同期時点  ·  %s",
 	"End of local history":            "ここまでが手元の履歴です",
 	"Read only (ask)":                 "読み取り専用（ask）",
 	"Read only (plan)":                "読み取り専用（plan）",

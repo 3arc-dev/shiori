@@ -323,7 +323,7 @@ func (w *window) renderSidebar() {
 				status += fmt.Sprintf(" +%d", s.QueuedCount)
 			}
 			head := row(5)
-			if w.unread[s.ID] || s.Running() || s.Status == "error" {
+			if w.unread[s.ID] || (!s.ReadOnly && s.Running()) || s.Status == "error" {
 				c := "accent"
 				if s.Status == "error" || s.Status == "waiting_permission" {
 					c = "warning"

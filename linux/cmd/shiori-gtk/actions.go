@@ -67,7 +67,7 @@ func (w *window) renderHeader() {
 	ref := button(s.ref(), func() { copyText(s.ref()) }, "flat", "accent")
 	ref.SetTooltipText(tr("Copy session reference"))
 	w.header.Append(ref)
-	if s.Running() {
+	if !s.ReadOnly && s.Running() {
 		state := tr("Running")
 		if s.Status == "waiting_permission" {
 			state = tr("Approval required")

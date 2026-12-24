@@ -582,6 +582,7 @@ public enum UIString: String, CaseIterable, Sendable {
     case effortMax
     case statusDraft
     case statusRunning
+    case statusAtSync
     case statusIdle, statusCompleted, statusOutcomeUnknown
     case statusStopped
     case statusAwaiting
@@ -1485,6 +1486,7 @@ public enum UIString: String, CaseIterable, Sendable {
             case .effortMax: "最大"
             case .statusDraft: "下書き"
             case .statusRunning: "実行中"
+            case .statusAtSync: "同期時点 · %@"
             case .statusIdle: "待機中"
             case .statusCompleted: "完了"
             case .statusOutcomeUnknown: "承認結果の確認が必要"
@@ -2410,6 +2412,7 @@ public enum UIString: String, CaseIterable, Sendable {
             case .effortMax: "Max"
             case .statusDraft: "Draft"
             case .statusRunning: "Running"
+            case .statusAtSync: "At last sync · %@"
             case .statusIdle: "Idle"
             case .statusCompleted: "Completed"
             case .statusOutcomeUnknown: "Review approval outcome"

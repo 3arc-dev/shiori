@@ -2405,6 +2405,12 @@ final class ShioriTests: XCTestCase {
 
         var remote = waiting
         remote.readOnly = true
+        XCTAssertNil(remote.desktopStatus)
+        XCTAssertEqual(waiting.desktopStatus, .run(.waitingPermission))
+        var remoteRunning = remote
+        remoteRunning.status = .running
+        XCTAssertNil(remoteRunning.desktopStatus)
+        XCTAssertEqual(remoteRunning.status, .running)
         var runs = [idle, waiting2]
         for index in runs.indices {
             runs[index].id = "run-\(index)"
