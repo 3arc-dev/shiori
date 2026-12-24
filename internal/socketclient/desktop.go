@@ -45,7 +45,11 @@ func Open(ctx context.Context, binary string) (*Client, error) {
 		if ctx.Err() != nil {
 			_ = c.cmd.Process.Kill()
 		}
-		return nil, errors.Join(err, c.Close())
+		closeErr := c.Close()
+		if strings.HasPrefix(c.Stderr(), "Could not acquire serve.lock.") {
+			return nil, errors.New("Another Shiori core is using this state directory. Close the other core or set daemon.enabled to true in local/config.json to connect to the running daemon.")
+		}
+		return nil, errors.Join(err, closeErr)
 	}
 	return c, nil
 }

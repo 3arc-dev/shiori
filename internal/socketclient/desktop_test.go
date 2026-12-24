@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -62,6 +63,12 @@ func TestOpenInheritedCore(t *testing.T) {
 	}
 	if err := c.Call(ctx, "threads.list", nil, nil); err != nil {
 		t.Fatal(err)
+	}
+	if second, err := socketclient.Open(ctx, binary); err == nil {
+		second.Close()
+		t.Fatal("second core acquired serve.lock")
+	} else if !strings.Contains(err.Error(), "daemon.enabled") {
+		t.Fatalf("missing guidance for a busy state directory: %v", err)
 	}
 	if err := c.Close(); err != nil {
 		t.Fatal(err)
