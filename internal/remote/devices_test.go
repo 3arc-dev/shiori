@@ -255,3 +255,40 @@ func TestDecisionCommittingAtCancellationWins(t *testing.T) {
 		t.Fatal("lost the definitive decision", result.err)
 	}
 }
+
+func TestPairCodeRequiresCurrentConfirmation(t *testing.T) {
+	d := testDevices(t, t.TempDir())
+	now := time.Now()
+	issue := func(token string, wantCode bool) string {
+		t.Helper()
+		code, replacement, err := d.IssuePairCode(now, &token)
+		if err != nil || (code != "") != wantCode || (replacement != "") == wantCode {
+			t.Fatalf("unexpected pairing result (want code %v): %v", wantCode, err)
+		}
+		if wantCode {
+			return code
+		}
+		return replacement
+	}
+	issue("check", true)
+	stale := issue("check", false)
+	code := issue(stale, true)
+	current := issue(stale, false)
+	if current == stale {
+		t.Fatal("replacement did not rotate confirmation")
+	}
+	req, err := d.begin(t.Context(), code, "phone", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pending := issue(current, false)
+	if pending != req.ID || len(d.Pending()) != 1 {
+		t.Fatal("pending request lost")
+	}
+	issue(pending, true)
+	if result := <-req.done; !errors.Is(result.err, ErrPairing) {
+		t.Fatal(result.err)
+	}
+	now = now.Add(5 * time.Minute)
+	issue("check", true)
+}
