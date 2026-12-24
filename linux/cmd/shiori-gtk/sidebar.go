@@ -66,7 +66,9 @@ func (w *window) buildSidebar() {
 	margin(&w.sessionRows.Widget, 10, 8)
 	w.sideScroll = scroller(w.sessionRows)
 	w.connection = line(tr("Starting…"), "muted", "small")
-	bottom := row(4, w.shortcutIcon("emblem-system", tr("Settings"), "app.settings", w.settings), w.connection, w.shortcutIcon("view-refresh", tr("Refresh"), "app.refresh", w.manualRefresh))
+	bottom := row(4, w.shortcutIcon("emblem-system", tr("Settings"), "app.settings", w.settings), w.connection,
+		button(tr("AI quotas"), func() { w.openSettings("AI quotas") }, "flat", "small"),
+		w.shortcutIcon("view-refresh", tr("Refresh"), "app.refresh", w.manualRefresh))
 	bottom.AddCSSClass("sidebar-foot")
 	w.sidebar = column(0, top, filter, w.sideScroll, bottom)
 	w.sidebar.AddCSSClass("sidebar")

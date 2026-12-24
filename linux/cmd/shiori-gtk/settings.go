@@ -177,7 +177,7 @@ func (w *window) openSettings(sectionName string) {
 		if bindings.action("dialog", key, mod) != "refresh" || stack.VisibleChildName() != "AI quotas" {
 			return false
 		}
-		w.loadQuota(true)
+		w.loadQuota("")
 		return true
 	})
 	win.AddController(keys)
@@ -558,8 +558,8 @@ func (w *window) quotaSettings(_ *gtk.Window, b *gtk.Box) {
 	choices := row(8)
 	hidden := maps.Clone(w.prefs.HiddenQuotas)
 	status := paragraph("")
-	for _, tool := range []string{"codex", "agy", "opencode", "grokbot"} {
-		name := map[string]string{"codex": "Codex", "agy": "Antigravity", "opencode": "OpenCode Go", "grokbot": "Grok Build"}[tool]
+	for _, tool := range quotaTools {
+		name := quotaNames[tool]
 		c := check(name, !w.prefs.HiddenQuotas[tool])
 		c.ConnectToggled(func() {
 			hidden[tool] = !c.Active()
@@ -578,7 +578,7 @@ func (w *window) quotaSettings(_ *gtk.Window, b *gtk.Box) {
 	w.quotaPanel = column(10)
 	b.Append(w.quotaPanel)
 	w.renderQuota()
-	b.Append(button(tr("Refresh quotas"), func() { w.loadQuota(true) }))
+	b.Append(button(tr("Refresh quotas"), func() { w.loadQuota("") }))
 	b.Append(gtk.NewSeparator(gtk.OrientationHorizontal))
 	b.Append(label(tr("OpenCode Go quota key"), "heading"))
 	key := gtk.NewPasswordEntry()
@@ -603,43 +603,80 @@ func (w *window) quotaSettings(_ *gtk.Window, b *gtk.Box) {
 }
 
 func (w *window) renderQuota() {
-	panel := w.quotaPanel
-	if panel == nil {
-		return
-	}
-	clear(panel)
-	if !w.quotaUpdated.IsZero() {
-		panel.Append(label(tr("Updated ")+localTimestamp(w.quotaUpdated.Format(time.RFC3339)), "dim-label"))
-	}
-	if w.quotaLoading {
-		panel.Append(label(tr("Refreshing…"), "dim-label"))
-	} else if w.quotaError != "" {
-		panel.Append(row(8, paragraph(w.quotaError, "error"), button(tr("Retry"), func() { w.loadQuota(true) })))
-	}
-	for _, q := range w.quota {
-		if w.prefs.HiddenQuotas[q.Tool] {
-			continue
+	w.showStatus()
+	if panel := w.quotaPanel; panel != nil {
+		clear(panel)
+		if w.quotaLoading {
+			panel.Append(label(tr("Refreshing…"), "dim-label"))
 		}
-		value := problemText(q.Note)
-		if q.Remaining != nil {
-			value = fmt.Sprintf(tr("%s left"), quotaPercent(*q.Remaining))
-			if q.Note != "" {
-				value += "  ·  " + problemText(q.Note)
+		for _, tool := range quotaTools {
+			if !w.prefs.HiddenQuotas[tool] {
+				w.quotaCard(panel, tool)
 			}
 		}
-		panel.Append(row(12, line(q.Tool+"  ·  "+q.Window), paragraph(value, "heading")))
-		if q.Remaining != nil {
+		if panel.FirstChild() == nil {
+			panel.Append(label(tr("No visible quotas"), "dim-label"))
+		}
+	}
+	if w.active != nil && w.quotaMenu != nil && w.quotaMenu.Popover().Visible() {
+		clear(w.quotaDetails)
+		tool, _ := w.currentQuota(w.active.value, time.Now())
+		if tool != "" && !w.prefs.HiddenQuotas[tool] {
+			w.quotaCard(w.quotaDetails, tool)
+		}
+	}
+}
+
+func (w *window) quotaCard(panel *gtk.Box, tool string) {
+	snapshot := w.quota[tool]
+	card := column(5)
+	head := row(6, line(quotaNames[tool], "heading"))
+	if !snapshot.updated.IsZero() {
+		head.Append(label(tr("Updated ")+localTimestamp(snapshot.updated.Format(time.RFC3339)), "dim-label", "small"))
+	}
+	refresh := icon("view-refresh", tr("Refresh quotas"), func() { w.loadQuota(tool) })
+	refresh.SetSensitive(!w.quotaLoading)
+	head.Append(refresh)
+	card.Append(head)
+	if snapshot.issue != "" {
+		retry := button(tr("Retry"), func() { w.loadQuota(tool) })
+		retry.SetSensitive(!w.quotaLoading)
+		card.Append(row(6, paragraph(snapshot.issue, "error"), retry))
+	} else if len(snapshot.rows) == 0 {
+		message := tr("Unknown")
+		if w.quotaLoading {
+			message = tr("Refreshing…")
+		}
+		card.Append(label(message, "dim-label"))
+	}
+	now := time.Now()
+	for _, q := range snapshot.rows {
+		value := label(q.summary(now), "heading")
+		valid := q.unavailable(now) == ""
+		if valid && *q.Remaining == 0 {
+			value.AddCSSClass("error")
+		} else if valid && *q.Remaining <= 10 {
+			value.AddCSSClass("warning")
+		}
+		card.Append(row(8, line(q.Window), value))
+		if valid {
 			p := gtk.NewProgressBar()
-			p.SetFraction(min(1, max(0, *q.Remaining/100)))
-			panel.Append(p)
+			p.SetFraction(*q.Remaining / 100)
+			card.Append(p)
+		}
+		if q.Note != "" && q.Note != "disabled" {
+			card.Append(paragraph(problemText(q.Note), "dim-label"))
 		}
 		if reset, err := time.Parse(time.RFC3339, q.Reset); err == nil {
-			panel.Append(label(tr("Resets ")+reset.Local().Format(tr("Jan 2, 15:04")), "dim-label"))
+			when := tr("Resets ") + reset.Local().Format(tr("Jan 2, 15:04"))
+			if reset.After(now) {
+				minutes := max(1, int(reset.Sub(now).Round(time.Minute)/time.Minute))
+				when += fmt.Sprintf(tr("  ·  %dh %dm left"), minutes/60, minutes%60)
+			}
+			card.Append(label(when, "dim-label"))
 		}
 	}
-	if panel.FirstChild() == nil {
-		panel.Append(label(tr("No visible quotas"), "dim-label"))
-	}
+	panel.Append(card)
 }
 
 func (w *window) about(_ *gtk.Window, b *gtk.Box) {

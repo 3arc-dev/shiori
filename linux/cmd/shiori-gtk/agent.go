@@ -32,30 +32,60 @@ func (w *window) loadModels(refresh bool) {
 		}
 	})
 }
-func (w *window) loadQuota(manual bool) {
+
+var quotaTools = []string{"codex", "agy", "opencode", "grokbot"}
+var quotaNames = map[string]string{"codex": "Codex", "agy": "Antigravity", "opencode": "OpenCode Go", "grokbot": "Grok Build"}
+
+type quotaSnapshot struct {
+	rows    []quotaRow
+	updated time.Time
+	issue   string
+}
+
+// A failed provider should leave the last valid reading for that provider
+// intact. The core retains its corresponding limit until a successful check.
+func (w *window) recordQuota(rows []quotaRow, only string, err error, now time.Time) {
+	if w.quota == nil {
+		w.quota = map[string]quotaSnapshot{}
+	}
+	for _, tool := range quotaTools {
+		if only != "" && tool != only {
+			continue
+		}
+		snapshot := w.quota[tool]
+		var values []quotaRow
+		for _, q := range rows {
+			if q.Tool == tool {
+				values = append(values, q)
+			}
+		}
+		if err != nil {
+			snapshot.issue = errorText(err)
+		} else if slices.ContainsFunc(values, func(q quotaRow) bool { return q.Remaining != nil || q.Note == "disabled" }) {
+			snapshot = quotaSnapshot{rows: values, updated: now}
+		} else if len(values) > 0 && values[0].Note != "" {
+			snapshot.issue = problemText(values[0].Note)
+		} else {
+			snapshot.issue = tr("No quota data available.")
+		}
+		w.quota[tool] = snapshot
+	}
+}
+
+func (w *window) loadQuota(tool string) {
 	if w.quotaLoading {
 		return
 	}
 	w.quotaLoading = true
-	w.quotaAt = time.Now()
+	if tool == "" {
+		w.quotaAt = time.Now()
+	}
 	w.renderQuota()
 	var result struct{ Rows []quotaRow }
-	w.rpc("quota.get", nil, &result, func(err error) {
+	w.rpc("quota.get", params{"tool": tool}, &result, func(err error) {
 		w.quotaLoading = false
-		if err != nil {
-			w.quotaError = errorText(err)
-			if manual {
-				w.notice(errorText(err))
-			}
-		} else {
-			w.quota = result.Rows
-			w.quotaUpdated = time.Now()
-			w.quotaError = ""
-		}
-		w.showStatus()
-		if w.quotaPanel != nil {
-			w.renderQuota()
-		}
+		w.recordQuota(result.Rows, tool, err, time.Now())
+		w.renderQuota()
 	})
 }
 
@@ -66,8 +96,42 @@ func quotaPercent(value float64) string {
 	return fmt.Sprintf("%.1f%%", value)
 }
 
+func (q quotaRow) unavailable(now time.Time) string {
+	switch {
+	case q.Note == "disabled":
+		return tr("Disabled")
+	case strings.HasPrefix(q.Note, "stale,"):
+		return tr("Stale")
+	case q.Remaining == nil || *q.Remaining < 0 || *q.Remaining > 100:
+		return tr("Unknown")
+	}
+	if q.Reset != "" {
+		reset, err := time.Parse(time.RFC3339, q.Reset)
+		if err != nil {
+			return tr("Unknown")
+		}
+		if !reset.After(now) {
+			return tr("Stale")
+		}
+	}
+	return ""
+}
+
+func (q quotaRow) summary(now time.Time) string {
+	if invalid := q.unavailable(now); invalid != "" {
+		return invalid
+	}
+	if *q.Remaining == 0 {
+		return tr("Exhausted")
+	}
+	if *q.Remaining <= 10 {
+		return fmt.Sprintf(tr("Low  ·  %s"), quotaPercent(*q.Remaining))
+	}
+	return fmt.Sprintf(tr("%s left"), quotaPercent(*q.Remaining))
+}
+
 // Match the core's quota groups. The core makes the final decision on send.
-func (w *window) lowQuota(d domain.Draft) (float64, bool) {
+func (w *window) currentQuota(d domain.Draft, now time.Time) (string, quotaRow) {
 	tool, prefix, model := d.Provider, "", strings.ToLower(textValue(d.Model))
 	switch tool {
 	case "codex":
@@ -75,7 +139,7 @@ func (w *window) lowQuota(d domain.Draft) (float64, bool) {
 		tool = "grokbot"
 	case "pi":
 		if !strings.HasPrefix(model, "opencode-go/") {
-			return 0, false
+			return "", quotaRow{}
 		}
 		tool = "opencode"
 	case "agy":
@@ -85,25 +149,39 @@ func (w *window) lowQuota(d domain.Draft) (float64, bool) {
 		case strings.HasPrefix(model, "claude-"), strings.HasPrefix(model, "gpt-"):
 			prefix = "3p-"
 		default:
-			return 0, false
+			return tool, quotaRow{}
 		}
 	default:
-		return 0, false
+		return "", quotaRow{}
 	}
-	lowest := 100.0
-	for _, q := range w.quota {
-		if q.Tool != tool || q.Remaining == nil || !strings.HasPrefix(q.Window, prefix) || q.Note == "disabled" || strings.HasPrefix(q.Note, "stale,") {
+	var chosen, fallback quotaRow
+	for _, q := range w.quota[tool].rows {
+		if !strings.HasPrefix(q.Window, prefix) {
 			continue
 		}
-		if q.Reset != "" {
-			reset, err := time.Parse(time.RFC3339, q.Reset)
-			if err != nil || !time.Now().Before(reset) {
-				continue
+		if reason := q.unavailable(now); reason != "" {
+			if fallback.Tool == "" || reason == tr("Stale") {
+				fallback = q
 			}
+			continue
 		}
-		lowest = min(lowest, *q.Remaining)
+		if chosen.Remaining == nil || *q.Remaining < *chosen.Remaining {
+			chosen = q
+		}
 	}
-	return lowest, lowest <= 10
+	if chosen.Remaining == nil {
+		return tool, fallback
+	}
+	return tool, chosen
+}
+
+func (w *window) lowQuota(d domain.Draft) (float64, bool) {
+	now := time.Now()
+	_, q := w.currentQuota(d, now)
+	if q.unavailable(now) != "" || *q.Remaining > 10 {
+		return 0, false
+	}
+	return *q.Remaining, true
 }
 
 func namedField(name string, widget gtk.Widgetter) *gtk.Box {

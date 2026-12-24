@@ -2,11 +2,11 @@ package main
 
 import (
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/3arc-dev/shiori/internal/domain"
 	"github.com/diamondburned/gotk4/pkg/glib/v2"
@@ -19,6 +19,8 @@ type composer struct {
 	prompt                                         *gtk.TextView
 	send, stop, review, keep, agent, permission    *gtk.Button
 	status, agentLabel                             *gtk.Label
+	quotaMenu                                      *gtk.MenuButton
+	quotaDetails                                   *gtk.Box
 	active                                         *editor
 	filling, preedit                               bool
 	historyIndex                                   int
@@ -94,7 +96,20 @@ func (w *window) buildComposer() {
 		}
 	}, "flat")
 	w.status = line("", "small", "muted")
-	footer := row(8, w.status, w.review, w.keep)
+	w.quotaMenu = gtk.NewMenuButton()
+	w.quotaMenu.SetDirection(gtk.ArrowUp)
+	w.quotaMenu.SetHasFrame(false)
+	w.quotaMenu.SetTooltipText(tr("AI quotas"))
+	pop := gtk.NewPopover()
+	w.quotaDetails = column(6)
+	w.quotaDetails.SetSizeRequest(320, -1)
+	quotaScroll := scroller(w.quotaDetails)
+	quotaScroll.SetMaxContentHeight(350)
+	quotaScroll.SetPropagateNaturalHeight(true)
+	pop.SetChild(quotaScroll)
+	pop.ConnectShow(w.renderQuota)
+	w.quotaMenu.SetPopover(pop)
+	footer := row(8, w.status, w.review, w.keep, w.quotaMenu)
 	footer.SetSizeRequest(-1, 33)
 	footer.SetMarginStart(6)
 	footer.SetMarginEnd(6)
@@ -295,10 +310,21 @@ func (w *window) showStatus() {
 	if w.historyIndex > 0 {
 		status = tr("Prompt history  ·  Edit or send to use this prompt")
 	}
-	blocked := false
-	if remaining, ok := w.lowQuota(e.value); ok {
-		status = fmt.Sprintf(tr("%s quota remaining"), quotaPercent(remaining))
-		blocked = remaining == 0
+	now := time.Now()
+	tool, q := w.currentQuota(e.value, now)
+	w.quotaMenu.SetVisible(tool != "" && !w.prefs.HiddenQuotas[tool])
+	if w.quotaMenu.Visible() {
+		title := q.summary(now)
+		if w.quotaLoading {
+			title += "  ↻"
+		} else if w.quota[tool].issue != "" {
+			title += "  ⚠"
+		}
+		w.quotaMenu.SetLabel(title)
+	}
+	blocked := q.unavailable(now) == "" && *q.Remaining == 0
+	if blocked {
+		status = tr("Quota exhausted. Sending and queue processing are paused.")
 	}
 	if e.problem != "" {
 		status = problemText(e.problem)

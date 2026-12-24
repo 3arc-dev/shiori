@@ -373,11 +373,12 @@ func TestMaskedApprovalAndQuota(t *testing.T) {
 		t.Fatal(candidates)
 	}
 	zero, low := 0.0, 8.0
-	w := window{quota: []quotaRow{
+	w := window{}
+	w.recordQuota([]quotaRow{
 		{Tool: "codex", Remaining: &zero, Note: "stale, cached"},
 		{Tool: "codex", Remaining: &zero, Reset: time.Now().Add(-time.Hour).Format(time.RFC3339)},
 		{Tool: "codex", Remaining: &low}, {Tool: "opencode", Remaining: &zero},
-	}}
+	}, "", nil, time.Now())
 	if got, ok := w.lowQuota(domain.Draft{Provider: "codex"}); !ok || got != low {
 		t.Fatal(got, ok)
 	}
@@ -659,5 +660,39 @@ func TestActivitySummarySurvivesCompletionAndHidesSensitiveTools(t *testing.T) {
 	live["status"], review["status"], tu.Status = "completed", "completed", "completed"
 	if a = summarizeActivity(tu); a.review || !a.started.IsZero() || a.title != "6 tool events" || len(a.failed) != 2 {
 		t.Fatalf("%+v", a)
+	}
+}
+
+func TestQuotaReadingsAndProviderRetry(t *testing.T) {
+	now := time.Date(2026, 12, 25, 1, 0, 0, 0, time.UTC)
+	for _, tc := range []struct {
+		remaining float64
+		expected  string
+	}{
+		{0, "Exhausted"}, {.01, "Low  ·  <1%"}, {10, "Low  ·  10.0%"}, {10.01, "10.0% left"}, {35, "35.0% left"}, {-1, "Unknown"}, {101, "Unknown"},
+	} {
+		if got := (quotaRow{Remaining: &tc.remaining}).summary(now); got != tc.expected {
+			t.Fatalf("%v: %q", tc.remaining, got)
+		}
+	}
+	zero, low, other := 0.0, 8.0, 85.0
+	before := now.Add(-time.Minute)
+	w := window{}
+	w.recordQuota([]quotaRow{
+		{Tool: "agy", Window: "gemini-5h", Remaining: &low},
+		{Tool: "agy", Window: "3p-5h", Remaining: &other},
+		{Tool: "codex", Window: "weekly", Remaining: &zero, Reset: now.Format(time.RFC3339)},
+	}, "", nil, before)
+	w.recordQuota([]quotaRow{{Tool: "agy", Note: "offline"}}, "agy", nil, now)
+	d := domain.Draft{Provider: "agy", Model: new("gemini-pro")}
+	if _, q := w.currentQuota(d, now); q.summary(now) != "Low  ·  8.0%" || w.quota["agy"].issue != "offline" || !w.quota["agy"].updated.Equal(before) {
+		t.Fatal("lost independent last reading", w.quota)
+	}
+	if _, q := w.currentQuota(domain.Draft{Provider: "codex"}, now); q.summary(now) != "Stale" || w.quota["codex"].issue != "" {
+		t.Fatal(q)
+	}
+	w.recordQuota([]quotaRow{{Tool: "agy", Window: "gemini-5h", Remaining: &other}}, "agy", nil, now)
+	if _, q := w.currentQuota(d, now); q.summary(now) != "85.0% left" || w.quota["agy"].issue != "" {
+		t.Fatal(q)
 	}
 }

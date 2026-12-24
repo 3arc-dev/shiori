@@ -78,11 +78,9 @@ type window struct {
 	sessions                           []session
 	projects                           []domain.Project
 	models                             catalog
-	quota                              []quotaRow
+	quota                              map[string]quotaSnapshot
 	quotaAt                            time.Time
-	quotaUpdated                       time.Time
 	quotaLoading                       bool
-	quotaError                         string
 	quotaPanel                         *gtk.Box
 	issues                             string
 	sel                                string
@@ -239,7 +237,7 @@ func (w *window) connect() {
 			w.refresh()
 			w.watch(core)
 			w.loadModels(false)
-			w.loadQuota(false)
+			w.loadQuota("")
 		})
 	}()
 }
@@ -302,7 +300,7 @@ func (w *window) poll() {
 			w.refresh()
 		}
 		if w.core != nil && time.Since(w.quotaAt) > 5*time.Minute {
-			w.loadQuota(false)
+			w.loadQuota("")
 		}
 		w.poll()
 	})

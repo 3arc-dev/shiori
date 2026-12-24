@@ -3,6 +3,13 @@ package main
 // English labels double as keys. Keep messages from the core and approvals
 // in separate tables so free-form text is never translated as a control.
 var japaneseUI = map[string]string{
+	"  ·  %dh %dm left":        "  ·  あと%d時間%d分",
+	"Stale":                    "期限切れ",
+	"Unknown":                  "不明",
+	"No quota data available.": "利用枠の情報を取得できませんでした。",
+	"Low  ·  %s":               "残りわずか  ·  %s",
+	"Exhausted":                "残りなし",
+	"Quota exhausted. Sending and queue processing are paused.": "利用枠がないため送信とキュー処理を停止中です。",
 	"Input":                                    "入力",
 	"Output":                                   "出力",
 	"Waiting for crit review":                  "crit のレビュー待ち",
