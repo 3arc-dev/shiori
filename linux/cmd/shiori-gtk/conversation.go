@@ -186,7 +186,7 @@ func (w *window) loadHistory(then func()) {
 			return
 		}
 		w.epoch++
-		w.detail, w.detailEpoch = &merged, w.epoch
+		w.detail = &merged
 		w.first += n
 		then()
 	})

@@ -492,6 +492,35 @@ func (a *approvalEditor) keyControls() {
 	a.panel.Append(row(6, key, set, button(tr("Clear"), func() { change(true) })))
 }
 
+type matchResult struct{ MatchedIDs, DeniedIDs []string }
+
+// The displayed history can exceed the request limit. Split only when the
+// transport rejects the size, and never return a partial preview.
+func matchHistory(rpc func(string, any, any, func(error)), entries []params, patterns []string, done func(matchResult, error)) {
+	var result matchResult
+	rpc("autoApproval.matches", params{"entries": entries, "patterns": patterns}, &result, func(err error) {
+		var problem *socketclient.RPCError
+		if len(entries) < 2 || !errors.As(err, &problem) || problem.Code != "request_too_large" {
+			done(result, err)
+			return
+		}
+		mid := len(entries) / 2
+		matchHistory(rpc, entries[:mid], patterns, func(first matchResult, err error) {
+			if err != nil {
+				done(matchResult{}, err)
+				return
+			}
+			matchHistory(rpc, entries[mid:], patterns, func(last matchResult, err error) {
+				if err != nil {
+					done(matchResult{}, err)
+					return
+				}
+				done(matchResult{append(first.MatchedIDs, last.MatchedIDs...), append(first.DeniedIDs, last.DeniedIDs...)}, nil)
+			})
+		})
+	})
+}
+
 func (a *approvalEditor) history(s session, rules *gtk.TextView) {
 	recent := s.ID == ""
 	title := tr("Approval history  ·  ") + s.ref()
@@ -511,7 +540,6 @@ func (a *approvalEditor) history(s session, rules *gtk.TextView) {
 			RuleLines                                                     []int
 		}
 	}
-	type matchResult struct{ MatchedIDs, DeniedIDs []string }
 	var matches matchResult
 	// Match the snapshot that the user is reviewing, even when new requests arrive.
 	var entries []params
@@ -551,8 +579,7 @@ func (a *approvalEditor) history(s session, rules *gtk.TextView) {
 			}
 			area.SetSensitive(false)
 			feedback.SetText(tr("Checking approval history…"))
-			var preview matchResult
-			a.w.rpc("autoApproval.matches", params{"entries": entries, "patterns": mergeRules(patterns, additions)}, &preview, func(err error) {
+			matchHistory(a.w.rpc, entries, mergeRules(patterns, additions), func(preview matchResult, err error) {
 				if !target.Visible() {
 					return
 				}
@@ -661,7 +688,8 @@ func (a *approvalEditor) history(s session, rules *gtk.TextView) {
 		for _, item := range history.Entries {
 			entries = append(entries, params{"id": item.ID, "operations": item.Operations, "outcome": item.Outcome})
 		}
-		a.w.rpc("autoApproval.matches", params{"entries": entries, "patterns": append([]string{}, patterns...)}, &matches, func(err error) {
+		matchHistory(a.w.rpc, entries, append([]string{}, patterns...), func(result matchResult, err error) {
+			matches = result
 			render()
 			if err != nil {
 				status.SetText(tr("Could not check the current rules. ") + errorText(err))
@@ -873,16 +901,13 @@ func rebaseJudgePatch(patch params, saved, latest state.JudgeSettings) (params, 
 				current.Prompt = edited.Prompt
 			}
 			if !reflect.DeepEqual(old.Exclusions, edited.Exclusions) {
-				lines := func(values *[]string) []string {
-					if values != nil {
-						return *values
-					}
-					return nil
-				}
-				result := mergeRuleEdits(lines(old.Exclusions), lines(edited.Exclusions), lines(current.Exclusions))
-				if edited.Exclusions == nil && len(result) == 0 {
-					current.Exclusions = nil
-				} else {
+				switch {
+				case reflect.DeepEqual(current.Exclusions, old.Exclusions), reflect.DeepEqual(current.Exclusions, edited.Exclusions):
+					current.Exclusions = edited.Exclusions
+				case old.Exclusions == nil || edited.Exclusions == nil || current.Exclusions == nil:
+					return nil, errors.New(tr("Project exclusions changed. Reopen Settings and review the exclusions."))
+				default:
+					result := mergeRuleEdits(*old.Exclusions, *edited.Exclusions, *current.Exclusions)
 					current.Exclusions = &result
 				}
 			}
@@ -923,6 +948,10 @@ func (a *approvalEditor) saveError(err error) {
 }
 
 func (a *approvalEditor) save(patch params, revision string, baseline approvalRules, patterns []string, retry bool) {
+	if len(patch) > 0 && revision == "" {
+		a.saveError(errors.New(tr("Update the local daemon before saving reviewer settings.")))
+		return
+	}
 	method, args := approvalWrite(patch, revision, baseline, patterns)
 	if method == "" {
 		if !retry {

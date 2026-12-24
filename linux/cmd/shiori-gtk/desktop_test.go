@@ -769,6 +769,22 @@ func TestQuotaReadingsAndProviderRetry(t *testing.T) {
 	}
 }
 
+func TestLateModelListUpdatesOnlyUneditedModelChoices(t *testing.T) {
+	var w window
+	w.prefs.Provider, w.prefs.LastModel, w.prefs.LastEffort = "codex", "chosen", "low"
+	e := w.blank("")
+	e.value.Prompt = "draft"
+	chosen := *e
+	chosen.modelChosen = true
+	w.models.Codex = []modelOption{{ID: "chosen", Efforts: []string{"high", "low"}, DefaultEffort: "high"}}
+	if !w.refreshBlankEffort(e) || textValue(domain.StringValue(e.value.Effort)) != "high" || !sameAgent(e.saved, e.value) || e.value.Prompt != "draft" {
+		t.Fatal(e.value)
+	}
+	if w.refreshBlankEffort(&chosen) || textValue(domain.StringValue(chosen.value.Effort)) != "low" {
+		t.Fatal("overrode explicit choice", chosen.value)
+	}
+}
+
 func TestNewSessionModelKeepsOnlyModelChoices(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	w := window{prefs: loadPrefs(), models: catalog{Codex: []modelOption{

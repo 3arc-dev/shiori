@@ -23,20 +23,32 @@ func (w *window) buildSidebar() {
 	margin(&top.Widget, 8, 12)
 	w.search = gtk.NewSearchEntry()
 	w.search.SetPlaceholderText(tr("Search sessions"))
+	w.search.Delegate().Cast().(*gtk.Text).ConnectPreeditChanged(func(text string) { w.preedit = text != "" })
+	openResult := func() {
+		if w.searchIndex < len(w.resultIDs) {
+			w.open(w.resultIDs[w.searchIndex])
+			w.focusPrompt()
+		}
+	}
+	w.search.ConnectActivate(func() {
+		if bindings.action("search", gdk.KEY_Return, 0) == "open" {
+			openResult()
+		}
+	})
 	w.search.ConnectChanged(func() { w.searchIndex = 0; w.renderSidebar() })
 	keys := gtk.NewEventControllerKey()
 	keys.SetPropagationPhase(gtk.PhaseCapture)
 	keys.ConnectKeyPressed(func(k, _ uint, mod gdk.ModifierType) bool {
+		if w.preedit || stroke(k, mod) == stroke(gdk.KEY_Return, 0) && bindings.action("search", k, mod) == "open" {
+			return false
+		}
 		command := bindings.action("search", k, mod)
 		switch command {
 		case "clear":
 			w.cancelSearch()
 			return true
 		case "open":
-			if w.searchIndex < len(w.resultIDs) {
-				w.open(w.resultIDs[w.searchIndex])
-				w.focusPrompt()
-			}
+			openResult()
 			return true
 		case "up", "down":
 			if len(w.results) == 0 {

@@ -28,6 +28,10 @@ func (w *window) loadModels(refresh bool) {
 		}
 		models.Agy = groupAgyModels(models.Agy)
 		w.models = models
+		if e := w.edits[""]; e != nil && w.refreshBlankEffort(e) && e == w.active {
+			w.hideOptions()
+			w.showEditor()
+		}
 		w.issues = ""
 		if refresh {
 			w.notice(tr("Provider model lists refreshed."))
@@ -397,7 +401,8 @@ func (w *window) configureAgent() {
 	if e == nil || e.running {
 		return
 	}
-	d := e.value
+	original := e.value
+	d := original
 	win, b := dialog(w.win, tr("Session model"), 510, -1)
 	b.Append(w.agentForm(&d, w.enabledProviders(d.Provider), false))
 	info := paragraph("", "error")
@@ -407,7 +412,7 @@ func (w *window) configureAgent() {
 			info.SetText(tr("Invalid model ID."))
 			return
 		}
-		w.changeAgent(win, e, d, func() {
+		w.changeAgent(win, e, original, d, func() {
 			w.flush(e, false)
 			win.Close()
 		})
@@ -416,11 +421,19 @@ func (w *window) configureAgent() {
 	win.Present()
 }
 
-func (w *window) changeAgent(parent *gtk.Window, e *editor, d domain.Draft, done func()) {
+func (w *window) changeAgent(parent *gtk.Window, e *editor, original, d domain.Draft, done func()) {
 	apply := func() {
 		if w.active != e || e.running || e.sending != nil || e.awaiting || w.sel != e.id {
 			return
 		}
+		if !sameAgent(e.value, original) {
+			w.notice(tr("The model changed elsewhere. Reopen the model picker."))
+			if parent != w.win {
+				parent.Close()
+			}
+			return
+		}
+		e.modelChosen = true
 		if e.value.Provider != d.Provider {
 			e.mode = ""
 		}
@@ -461,6 +474,19 @@ func (w *window) rememberModel(d domain.Draft) {
 		p.RecentModels[d.Provider] = append([]string{model}, recent[:min(7, len(recent))]...)
 	}
 	w.savePrefs()
+}
+
+// A blank editor may be created before the first model catalog arrives.
+func (w *window) refreshBlankEffort(e *editor) bool {
+	if e.id != "" || e.modelChosen || e.busy || e.sending != nil {
+		return false
+	}
+	d := w.newSessionModel()
+	if d.Provider != e.value.Provider || textValue(d.Model) != textValue(e.value.Model) || slices.Equal(d.Effort, e.value.Effort) {
+		return false
+	}
+	e.value.Effort, e.saved.Effort = d.Effort, d.Effort
+	return true
 }
 
 func (w *window) newSessionModel() domain.Draft {

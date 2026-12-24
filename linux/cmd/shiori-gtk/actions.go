@@ -428,7 +428,7 @@ func (w *window) pickRewind() {
 		}
 	}
 	list.ConnectRowActivated(choose)
-	bindPicker(win, "rewind", list, scroll, choose, nil)
+	bindPicker(win, "rewind", nil, list, scroll, choose, nil)
 	b.Append(row(8, space(), button(tr("Cancel"), win.Close), button(tr("Rewind…"), func() { choose(list.SelectedRow()) }, "suggested-action")))
 	if len(ids) == 0 {
 		w.notice(tr("There are no user prompts to rewind to."))

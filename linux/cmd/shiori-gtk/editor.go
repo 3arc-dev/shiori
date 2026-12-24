@@ -17,7 +17,7 @@ type editor struct {
 	value, saved                    domain.Draft
 	generation                      uint64
 	busy, running, awaiting, taking bool
-	unavailable                     bool
+	unavailable, modelChosen        bool
 	sendConflict                    bool
 	sending                         *submission
 	problem                         string

@@ -598,7 +598,7 @@ func (w *window) focusOption(index int) {
 			case 2:
 				w.setEffort(&next, value)
 			}
-			w.changeAgent(w.win, e, next, func() { w.focusOption(i) })
+			w.changeAgent(w.win, e, d, next, func() { w.focusOption(i) })
 		}
 		nextField := func(delta int) {
 			switch {
@@ -707,7 +707,7 @@ func (w *window) optionPicker(title string, ids []string, labelFor func(string) 
 	list.ConnectRowActivated(choose)
 	query.ConnectChanged(draw)
 	draw()
-	bindPicker(win, "picker", list, scroll, choose, nextField)
+	bindPicker(win, "picker", query, list, scroll, choose, nextField)
 	win.Present()
 	query.GrabFocus()
 }
@@ -723,10 +723,22 @@ func revealSelected(list *gtk.ListBox, scroll *gtk.ScrolledWindow) {
 	})
 }
 
-func bindPicker(win *gtk.Window, scope string, list *gtk.ListBox, scroll *gtk.ScrolledWindow, choose func(*gtk.ListBoxRow), nextField func(int)) {
+func bindPicker(win *gtk.Window, scope string, query *gtk.Entry, list *gtk.ListBox, scroll *gtk.ScrolledWindow, choose func(*gtk.ListBoxRow), nextField func(int)) {
+	preedit := false
+	if query != nil {
+		query.Delegate().Cast().(*gtk.Text).ConnectPreeditChanged(func(text string) { preedit = text != "" })
+		query.ConnectActivate(func() {
+			if bindings.action(scope, gdk.KEY_Return, 0) == "select" {
+				choose(list.SelectedRow())
+			}
+		})
+	}
 	keys := gtk.NewEventControllerKey()
 	keys.SetPropagationPhase(gtk.PhaseCapture)
 	keys.ConnectKeyPressed(func(k, _ uint, mod gdk.ModifierType) bool {
+		if preedit || query != nil && stroke(k, mod) == stroke(gdk.KEY_Return, 0) && bindings.action(scope, k, mod) == "select" {
+			return false
+		}
 		selected := list.SelectedRow()
 		switch command := bindings.action(scope, k, mod); command {
 		case "previous", "next", "moveUp", "moveDown":

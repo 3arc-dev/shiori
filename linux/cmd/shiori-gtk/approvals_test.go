@@ -265,3 +265,58 @@ func TestApprovalAuditRestrictsReviewerMetadata(t *testing.T) {
 		t.Fatal(text)
 	}
 }
+
+func TestApprovalConflictPreservesExclusionInheritance(t *testing.T) {
+	old, remote := []string{"foo"}, []string{"foo", "bar"}
+	saved := state.DefaultJudgeSettings()
+	saved.Exclusions = []string{"production"}
+	saved.Projects = map[string]state.JudgeProjectOverride{"p": {Exclusions: &old}}
+	edited, latest := saved, saved
+	edited.Projects = map[string]state.JudgeProjectOverride{"p": {}}
+	patch := judgeChanges(saved, edited, "")
+	if next, err := rebaseJudgePatch(patch, saved, latest); err != nil || next["projects"].(map[string]state.JudgeProjectOverride)["p"].Exclusions != nil {
+		t.Fatal("lost inherited exclusions", next, err)
+	}
+	latest.Projects = map[string]state.JudgeProjectOverride{"p": {Exclusions: &remote}}
+	if _, err := rebaseJudgePatch(patch, saved, latest); err == nil {
+		t.Fatal("silently merged a concurrent change to inherited exclusions")
+	}
+}
+
+func TestMatchHistorySplitsOversizedSnapshots(t *testing.T) {
+	entries := []params{{"id": "first"}, {"id": "last"}}
+	for _, fail := range []bool{false, true} {
+		rpc := func(method string, args, result any, done func(error)) {
+			batch := args.(params)["entries"].([]params)
+			if len(batch) > 1 {
+				done(&socketclient.RPCError{Code: "request_too_large"})
+				return
+			}
+			id := batch[0]["id"].(string)
+			if id == "last" && fail {
+				done(&socketclient.RPCError{Code: "invalid_params"})
+				return
+			}
+			out := result.(*matchResult)
+			out.MatchedIDs = []string{id}
+			if id == "last" {
+				out.DeniedIDs = []string{id}
+			}
+			done(nil)
+		}
+		calls := 0
+		matchHistory(rpc, entries, []string{"test"}, func(got matchResult, err error) {
+			calls++
+			if fail {
+				if err == nil || len(got.MatchedIDs) > 0 {
+					t.Fatal("returned partial matches", got, err)
+				}
+			} else if err != nil || !slices.Equal(got.MatchedIDs, []string{"first", "last"}) || !slices.Equal(got.DeniedIDs, []string{"last"}) {
+				t.Fatal(got, err)
+			}
+		})
+		if calls != 1 {
+			t.Fatal(calls)
+		}
+	}
+}

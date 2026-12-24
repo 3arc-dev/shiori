@@ -69,11 +69,11 @@ type window struct {
 	pairingComputer                                                bool
 	changingHandoffWrites                                          bool
 	epoch                                                          uint64
-	detailEpoch                                                    uint64
-	pendingRef                                                     string
-	prefs                                                          preferences
-	css                                                            *gtk.CSSProvider
-	themes                                                         []theme
+
+	pendingRef string
+	prefs      preferences
+	css        *gtk.CSSProvider
+	themes     []theme
 
 	sessions                           []session
 	projects                           []domain.Project
@@ -379,15 +379,11 @@ func (w *window) refresh() {
 	w.loading = true
 	w.refreshAgain = false
 	c, id, epoch := w.core, w.sel, w.epoch
-	previous, cached := w.seen[id], w.detail
 	start := -1
-	if cached != nil {
-		start = cached.earlierCount()
+	if w.detail != nil {
+		start = w.detail.earlierCount()
 	} else if pos, ok := w.positions[id]; ok {
 		start = pos.start
-	}
-	if !w.ready || w.detailEpoch != epoch {
-		cached = nil
 	}
 	var expected *domain.ThreadRef
 	if i := slices.IndexFunc(w.sessions, func(s session) bool { return s.ID == id }); i >= 0 {
@@ -409,10 +405,7 @@ func (w *window) refresh() {
 				if !matchesSession(summary, id, expected) {
 					continue
 				}
-				if cached != nil && !summary.Running() && !cached.Running() && reflect.DeepEqual(summary, previous) {
-					detail = cached
-					break
-				}
+				// Permissions and queued contents can change without changing the summary.
 				detail = &session{}
 				err = callCore(ctx, c.Call, "threads.get", summary.detailArgs(start), detail)
 				if err == nil && !matchesSession(*detail, id, expected) {
@@ -489,14 +482,17 @@ func (w *window) loaded(list []session, projects []domain.Project, detail *sessi
 	}
 	same := reflect.DeepEqual(w.detail, detail)
 	w.detail = detail
-	w.detailEpoch = w.epoch
 	if detail != nil {
 		e := w.edits[w.sel]
 		if e == nil {
 			e = editSession(*detail)
 			w.edits[w.sel] = e
 		} else {
+			before := e.value
 			e.observe(*detail)
+			if !sameAgent(before, e.value) {
+				w.hideOptions()
+			}
 		}
 		if e.dirty() && !e.running && e.problem == "" && !e.busy {
 			w.scheduleSave(e)

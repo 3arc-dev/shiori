@@ -300,9 +300,12 @@ type mutation struct {
 type params = map[string]any
 
 func sameDraft(a, b domain.Draft) bool {
-	return a.Prompt == b.Prompt && a.Provider == b.Provider && textValue(a.Model) == textValue(b.Model) &&
-		textValue(domain.StringValue(a.Effort)) == textValue(domain.StringValue(b.Effort)) && a.Fast == b.Fast &&
-		slices.EqualFunc(a.Attachments, b.Attachments, attachmentEqual)
+	return a.Prompt == b.Prompt && sameAgent(a, b) && slices.EqualFunc(a.Attachments, b.Attachments, attachmentEqual)
+}
+
+func sameAgent(a, b domain.Draft) bool {
+	return a.Provider == b.Provider && textValue(a.Model) == textValue(b.Model) &&
+		textValue(domain.StringValue(a.Effort)) == textValue(domain.StringValue(b.Effort)) && a.Fast == b.Fast
 }
 
 func (s session) draft() domain.Draft {
