@@ -189,6 +189,34 @@ func TestThemeAndPreferences(t *testing.T) {
 	}
 }
 
+func TestFailedDisplaySaveDoesNotLeakIntoQuotaSave(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", dir)
+	w := window{prefs: loadPrefs()}
+	w.prefs.Language = "en"
+	if err := w.prefs.write(); err != nil {
+		t.Fatal(err)
+	}
+	var status string
+	setStatus := func(s string) { status = s }
+	display := w.prefs
+	display.Language = "ja"
+	path, _ := state.GTKPreferencesPath()
+	t.Setenv("XDG_CONFIG_HOME", path) // A regular file cannot contain the settings directory.
+	if w.saveSettings(display, setStatus) || status == "" || w.prefs.Language != "en" {
+		t.Fatalf("failed save: %q, language %q", status, w.prefs.Language)
+	}
+	t.Setenv("XDG_CONFIG_HOME", dir)
+	quota := w.prefs
+	quota.HiddenQuotas = map[string]bool{"codex": true}
+	if !w.saveSettings(quota, setStatus) || !w.prefs.HiddenQuotas["codex"] {
+		t.Fatalf("quota save: %q", status)
+	}
+	if got := loadPrefs(); got.Language != "en" || !got.HiddenQuotas["codex"] {
+		t.Fatalf("reloaded preferences: %+v", got)
+	}
+}
+
 func TestDesktopFontSize(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	p := loadPrefs()

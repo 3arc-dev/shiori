@@ -260,7 +260,7 @@ func (w *window) keyboardSettings(_ *gtk.Window, panel *gtk.Box) {
 		}
 		next := w.prefs
 		next.Keyboard = &source
-		if w.saveSettings(next, result, save) {
+		if w.saveSection(next, result, save) {
 			bindings = keys
 			w.prefixUntil, w.escapeUntil, w.topUntil = time.Time{}, time.Time{}, time.Time{}
 			w.updateShortcutLabels()

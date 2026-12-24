@@ -210,14 +210,21 @@ func saveControl(title string, status *gtk.Label) (*gtk.Button, func(bool)) {
 	}
 }
 
-func (w *window) saveSettings(next preferences, result *gtk.Label, save *gtk.Button) bool {
+func (w *window) saveSettings(next preferences, setStatus func(string)) bool {
 	if err := next.write(); err != nil {
-		result.SetText(tr("Could not save desktop settings. ") + errorText(err))
+		setStatus(tr("Could not save desktop settings. ") + errorText(err))
 		return false
 	}
 	w.prefs = next
+	setStatus(tr("Saved."))
+	return true
+}
+
+func (w *window) saveSection(next preferences, result *gtk.Label, save *gtk.Button) bool {
+	if !w.saveSettings(next, result.SetText) {
+		return false
+	}
 	save.SetSensitive(false)
-	result.SetText(tr("Saved."))
 	return true
 }
 
@@ -230,7 +237,7 @@ func (w *window) displaySettings(win *gtk.Window, panel *gtk.Box) {
 	save.ConnectClicked(func() {
 		next := w.prefs
 		next.displayPreferences = draft
-		if !w.saveSettings(next, result, save) {
+		if !w.saveSection(next, result, save) {
 			return
 		}
 		w.applyStyle()
@@ -448,7 +455,7 @@ func (w *window) providerSettings(win *gtk.Window, b *gtk.Box) {
 		}
 		next := w.prefs
 		next.HiddenProviders = hidden
-		w.saveSettings(next, result, save)
+		w.saveSection(next, result, save)
 	})
 	status := paragraph("")
 	form := column(8)
@@ -612,7 +619,7 @@ func (w *window) quotaSettings(_ *gtk.Window, b *gtk.Box) {
 	save.ConnectClicked(func() {
 		next := w.prefs
 		next.HiddenQuotas = maps.Clone(hidden)
-		if w.saveSettings(next, status, save) {
+		if w.saveSection(next, status, save) {
 			w.renderQuota()
 		}
 	})
@@ -941,7 +948,7 @@ func (w *window) themeSettings(win *gtk.Window, panel *gtk.Box) {
 		next.themePreferences = draft
 		next.Favorites = slices.Clone(draft.Favorites)
 		next.Custom = slices.Clone(draft.Custom)
-		if w.saveSettings(next, status, save) {
+		if w.saveSection(next, status, save) {
 			w.applyStyle()
 			if group == "recent" {
 				draw()
