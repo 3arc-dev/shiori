@@ -645,6 +645,7 @@ esac
 		"go test ./... 2>&1 | tail -50", "swift build 2>&1 | tail -30",
 		"/bin/zsh -lc 'git status 1> /dev/null 2>&1 && pwd'", "git diff 2>/dev/null | head",
 		"/bin/zsh -lc 'pwd; swift build |& tail -30'",
+		`/bin/zsh -lc 'umask 077; dest="$HOME/import/test"; mkdir "$dest" && cp -R /private/tmp/sample/data/ "$dest/" && diff -qr /private/tmp/sample/data "$dest"'`,
 		sessionLogScript, "cd dir && pwd >/dev/null", "pwd |& xargs sh",
 		"cd dir", "bash -ec 'pwd' extra", "git -C dir status",
 	} {
