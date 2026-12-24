@@ -69,6 +69,7 @@ type window struct {
 	pairingComputer                                                bool
 	changingHandoffWrites                                          bool
 	epoch                                                          uint64
+	detailEpoch                                                    uint64
 	pendingRef                                                     string
 	prefs                                                          preferences
 	css                                                            *gtk.CSSProvider
@@ -167,10 +168,7 @@ func newWindow(app *gtk.Application) *window {
 		if !w.win.IsActive() {
 			w.prefixUntil, w.escapeUntil = time.Time{}, time.Time{}
 		}
-		if w.win.IsActive() && w.unread[w.sel] {
-			delete(w.unread, w.sel)
-			w.renderSidebar()
-		}
+		w.readVisibleReply()
 	})
 	w.poll()
 	w.win.ConnectCloseRequest(w.beforeClose)
@@ -328,6 +326,7 @@ func (w *window) manualRefresh() {
 		w.connect()
 		return
 	}
+	w.epoch++
 	w.refresh()
 }
 
@@ -344,6 +343,16 @@ func (w *window) refresh() {
 	w.loading = true
 	w.refreshAgain = false
 	c, id, epoch := w.core, w.sel, w.epoch
+	previous, cached := w.seen[id], w.detail
+	start := -1
+	if cached != nil {
+		start = cached.earlierCount()
+	} else if pos, ok := w.positions[id]; ok {
+		start = pos.start
+	}
+	if !w.ready || w.detailEpoch != epoch {
+		cached = nil
+	}
 	var expected *domain.ThreadRef
 	if i := slices.IndexFunc(w.sessions, func(s session) bool { return s.ID == id }); i >= 0 {
 		expected = w.sessions[i].Ref
@@ -359,12 +368,27 @@ func (w *window) refresh() {
 		if err == nil {
 			err = c.Call(ctx, "projects.list", nil, &projects)
 		}
-		if err == nil && id != "" && slices.ContainsFunc(list, func(s session) bool { return matchesSession(s, id, expected) }) {
-			detail = &session{}
-			err = c.Call(ctx, "threads.get", params{"id": id}, detail)
-			if err == nil && !matchesSession(*detail, id, expected) {
-				// A deleted legacy ID may now resolve as a prefix of an unrelated ID.
-				detail = nil
+		if err == nil && id != "" {
+			for _, summary := range list {
+				if !matchesSession(summary, id, expected) {
+					continue
+				}
+				if cached != nil && !summary.Running() && !cached.Running() && reflect.DeepEqual(summary, previous) {
+					detail = cached
+					break
+				}
+				detail = &session{}
+				args := summary.detailArgs(start)
+				err = c.Call(ctx, "threads.get", args, detail)
+				var rpcErr *socketclient.RPCError
+				if args["turnLimit"] != nil && errors.As(err, &rpcErr) && rpcErr.Code == "invalid_params" {
+					err = c.Call(ctx, "threads.get", params{"id": id}, detail)
+				}
+				if err == nil && !matchesSession(*detail, id, expected) {
+					// A deleted legacy ID may now resolve as a prefix of an unrelated ID.
+					detail = nil
+				}
+				break
 			}
 		}
 		glib.IdleAdd(func() {
@@ -433,6 +457,7 @@ func (w *window) loaded(list []session, projects []domain.Project, detail *sessi
 	}
 	same := reflect.DeepEqual(w.detail, detail)
 	w.detail = detail
+	w.detailEpoch = w.epoch
 	if detail != nil {
 		e := w.edits[w.sel]
 		if e == nil {
@@ -475,6 +500,7 @@ func (w *window) choose(id string) {
 	if e := w.edits[w.sel]; e != nil && w.sel != id {
 		w.flush(e, false)
 	}
+	w.rememberPosition()
 	w.epoch++
 	w.hidePreview()
 	w.escapeUntil = time.Time{}
@@ -483,10 +509,6 @@ func (w *window) choose(id string) {
 	if id == w.bannerID {
 		w.showDraftBanner(session{})
 	}
-	if w.unread[id] && w.app.DBusConnection() != nil {
-		w.app.WithdrawNotification(id)
-	}
-	delete(w.unread, id)
 	w.search.SetText("")
 	w.showSelection()
 	w.resetChat()

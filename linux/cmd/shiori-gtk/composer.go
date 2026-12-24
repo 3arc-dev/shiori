@@ -509,6 +509,15 @@ func (w *window) history(up bool) bool {
 			history = append(history, turn.Prompt)
 		}
 	}
+	if up && w.historyIndex+1 >= len(history) && w.detail.earlierCount() > 0 {
+		index := w.historyIndex
+		w.loadHistory(func() {
+			if w.prompt.HasFocus() && w.historyIndex == index {
+				w.history(true)
+			}
+		})
+		return true
+	}
 	if len(history) < 2 {
 		return false
 	}

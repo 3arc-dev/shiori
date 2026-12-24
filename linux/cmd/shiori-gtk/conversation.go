@@ -18,6 +18,11 @@ type turnView struct {
 	editable, canAnswer, canRewind bool
 }
 
+type readingPosition struct {
+	start, first int
+	offset       float64
+}
+
 type conversation struct {
 	diagrams                                       diagramRenderer
 	chatPane, feed, past, turns, tail, jumpButtons *gtk.Box
@@ -25,12 +30,18 @@ type conversation struct {
 	visible                                        []turnView
 	first                                          int
 	expanded                                       map[string]bool
-	atEnd                                          bool
+	positions                                      map[string]readingPosition
+	historyFor                                     *session
+	scrollTimer                                    glib.SourceHandle
+	restoreGap                                     float64
+	jumpAfterLoad                                  bool
+	positioned                                     bool
 	handingOff                                     map[string]bool
 }
 
 func (w *window) buildConversation() {
 	w.handingOff = map[string]bool{}
+	w.positions = map[string]readingPosition{}
 	w.past = column(8)
 	w.turns = column(28)
 	w.tail = column(10)
@@ -39,6 +50,7 @@ func (w *window) buildConversation() {
 	w.chatScroll = scroller(w.feed)
 	w.chatScroll.VAdjustment().ConnectChanged(w.scheduleDiagram)
 	w.chatScroll.VAdjustment().ConnectValueChanged(w.scheduleDiagram)
+	w.chatScroll.VAdjustment().ConnectValueChanged(w.readVisibleReply)
 	overlay := gtk.NewOverlay()
 	overlay.SetChild(w.chatScroll)
 	w.jumpButtons = row(3, icon("go-up", tr("Previous prompt  ·  Alt+Up"), func() { w.jump(-1) }), icon("go-down", tr("Next prompt  ·  Alt+Down"), func() { w.jump(1) }))
@@ -54,14 +66,51 @@ func (w *window) buildConversation() {
 }
 
 func (w *window) resetChat() {
+	if w.scrollTimer != 0 {
+		glib.SourceRemove(w.scrollTimer)
+		w.scrollTimer = 0
+	}
 	clear(w.past)
 	clear(w.turns)
 	clear(w.tail)
 	w.visible = nil
 	w.first = -1
 	w.expanded = map[string]bool{}
-	w.atEnd = true
+	w.positioned = false
+	w.historyFor = nil
+	w.restoreGap, w.jumpAfterLoad = 0, false
 	w.jumpButtons.SetVisible(false)
+}
+
+func (w *window) rememberPosition() {
+	if w.detail == nil || !w.positioned {
+		return
+	}
+	adj := w.chatScroll.VAdjustment()
+	offset := adj.Value()
+	if offset+adj.PageSize()+2 >= adj.Upper() {
+		offset = -1
+	}
+	w.positions[w.sel] = readingPosition{w.detail.earlierCount(), w.first, offset}
+}
+
+func (w *window) readVisibleReply() {
+	if !w.positioned || w.scrollTimer != 0 || !w.win.IsActive() || !w.unread[w.sel] || w.detail == nil {
+		return
+	}
+	adj := w.chatScroll.VAdjustment()
+	if adj.PageSize() <= 0 || adj.Value()+adj.PageSize()+2 < adj.Upper() {
+		return
+	}
+	// A newer list entry can arrive before the corresponding detail.
+	if w.detail.finishedCount() < w.seen[w.sel].FinishedTurnCount {
+		return
+	}
+	delete(w.unread, w.sel)
+	if w.app.DBusConnection() != nil {
+		w.app.WithdrawNotification(w.sel)
+	}
+	w.renderSidebar()
 }
 
 func (w *window) jump(delta int) {
@@ -86,48 +135,98 @@ func (w *window) jump(delta int) {
 	}
 	if delta > 0 {
 		adj.SetValue(adj.Upper())
-	} else if w.first > 0 {
-		w.earlier()
+	} else if w.first > 0 || w.detail != nil && w.detail.earlierCount() > 0 {
+		w.earlier(true)
 	} else {
 		adj.SetValue(0)
 	}
 }
 
-func (w *window) earlier() {
+// Only prepend the missing prefix. A live refresh may have changed the last
+// reply or draft while the full read was in flight.
+func prependHistory(current, full session) (session, int) {
+	if !matchesSession(full, current.ID, current.Ref) || len(current.Turns) == 0 {
+		return current, 0
+	}
+	n := slices.IndexFunc(full.Turns, func(t domain.Turn) bool { return t.ID == current.Turns[0].ID })
+	if n <= 0 {
+		return current, 0
+	}
+	current.Turns = slices.Concat(full.Turns[:n], current.Turns)
+	current.FinishedTurnCount = 0
+	return current, n
+}
+
+func (w *window) loadHistory(then func()) {
+	s := w.detail
+	if s == nil || w.historyFor != nil {
+		return
+	}
+	w.historyFor = s
+	var full session
+	w.rpc("threads.get", params{"id": s.ID}, &full, func(err error) {
+		if w.historyFor != s {
+			return
+		}
+		w.historyFor = nil
+		if err != nil {
+			w.notice(errorText(err))
+			return
+		}
+		if w.detail == nil || w.detail.ID != s.ID {
+			return
+		}
+		merged, n := prependHistory(*w.detail, full)
+		if n == 0 {
+			return
+		}
+		w.epoch++
+		w.detail, w.detailEpoch = &merged, w.epoch
+		w.first += n
+		then()
+	})
+}
+
+func (w *window) earlier(jump bool) {
+	if w.first == 0 && w.detail != nil && w.detail.earlierCount() > 0 {
+		w.loadHistory(func() { w.earlier(jump) })
+		return
+	}
 	adj := w.chatScroll.VAdjustment()
-	gap := adj.Upper() - adj.Value()
+	w.restoreGap, w.jumpAfterLoad = adj.Upper()-adj.Value(), jump
 	w.first = max(0, w.first-16)
 	w.renderConversation()
-	id := w.sel
-	glib.TimeoutAdd(55, func() {
-		if w.sel == id {
-			adj.SetValue(adj.Upper() - gap)
-		}
-	})
 }
 
 func (w *window) renderConversation() {
 	s := w.detail
 	e := w.edits[w.sel]
 	adj := w.chatScroll.VAdjustment()
-	bottom := w.atEnd || adj.Value()+adj.PageSize()+35 >= adj.Upper()
-	w.atEnd = false
+	bottom := !w.positioned || adj.Value()+adj.PageSize()+35 >= adj.Upper()
+	pos, restore := w.positions[w.sel]
+	restore = restore && !w.positioned
 	clear(w.past)
 	clear(w.tail)
 	var turns []domain.Turn
 	if s != nil {
 		turns = s.Turns
 	}
-	if w.first < 0 || w.first > len(turns) {
+	missing := 0
+	if s != nil {
+		missing = s.earlierCount()
+	}
+	if restore && pos.start+pos.first >= missing && pos.start+pos.first < missing+len(turns) {
+		w.first = pos.start + pos.first - missing
+	} else if w.first < 0 || w.first >= len(turns) {
 		w.first = max(0, len(turns)-16)
 	}
-	if w.first > 0 {
-		w.past.Append(button(fmt.Sprintf(tr("Show earlier turns  ·  %d"), w.first), w.earlier, "flat"))
+	if w.first+missing > 0 {
+		w.past.Append(button(fmt.Sprintf(tr("Show earlier turns  ·  %d"), w.first+missing), func() { w.earlier(false) }, "flat"))
 	}
 	if s != nil {
 		w.relationships(*s)
 	}
-	w.jumpButtons.SetVisible(len(turns) > 1)
+	w.jumpButtons.SetVisible(missing+len(turns) > 1)
 	// Keep stable widgets for earlier turns, including selections and expanders.
 	i := 0
 	for j := w.first; j < len(turns) && i < len(w.visible); j++ {
@@ -161,7 +260,7 @@ func (w *window) renderConversation() {
 	}
 	if e != nil && e.sending != nil {
 		w.tail.Append(w.question(tr("Sending…"), e.sending.draft.Prompt, e.sending.draft.Attachments, "", nil))
-		bottom = true
+		bottom, restore = true, false
 	}
 	if s != nil {
 		if s.RewindTurnID != "" && s.writable() {
@@ -181,14 +280,26 @@ func (w *window) renderConversation() {
 			w.tail.Append(paragraph(msg, "muted"))
 		}
 	}
-	if bottom {
-		id := w.sel
-		glib.TimeoutAdd(45, func() {
-			if id == w.sel {
-				adj.SetValue(adj.Upper())
-			}
-		})
+	if w.scrollTimer != 0 {
+		glib.SourceRemove(w.scrollTimer)
 	}
+	w.scrollTimer = glib.TimeoutAdd(45, func() {
+		switch {
+		case w.restoreGap > 0:
+			adj.SetValue(adj.Upper() - w.restoreGap)
+		case restore && pos.offset >= 0:
+			adj.SetValue(pos.offset)
+		case bottom:
+			adj.SetValue(adj.Upper())
+		}
+		w.positioned = true
+		w.scrollTimer, w.restoreGap = 0, 0
+		if w.jumpAfterLoad {
+			w.jumpAfterLoad = false
+			w.jump(-1)
+		}
+		w.readVisibleReply()
+	})
 }
 
 func (w *window) welcome(s *session) {

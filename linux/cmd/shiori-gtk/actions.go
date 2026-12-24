@@ -348,6 +348,10 @@ func (w *window) pickRewind() {
 		return
 	}
 	s := w.detail
+	if s.earlierCount() > 0 {
+		w.loadHistory(w.pickRewind)
+		return
+	}
 	win, b := dialog(w.win, tr("Rewind to a prompt"), 590, 420)
 	b.Append(paragraph(tr("Choose a prompt with ↑ or ↓. Press Enter to review the rewind or Escape to cancel."), "dim-label"))
 	list := gtk.NewListBox()

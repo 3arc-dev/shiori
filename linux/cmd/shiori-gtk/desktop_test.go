@@ -70,6 +70,35 @@ func TestQuotaPercent(t *testing.T) {
 	}
 }
 
+func TestRecentTurnsKeepLiveDetailAndReadingBoundary(t *testing.T) {
+	s := session{Thread: domain.Thread{ID: "abc"}, FinishedTurnCount: 6}
+	if _, ok := s.detailArgs(-1)["turnLimit"]; ok {
+		t.Fatal("short session requested a partial read")
+	}
+	s.LastTurnStatus = "running"
+	if limit := s.detailArgs(-1)["turnLimit"]; limit != 6 {
+		t.Fatal(limit)
+	}
+	s.Turns = []domain.Turn{{ID: "2"}, {ID: "3"}, {ID: "4"}, {ID: "5"}, {ID: "6"}, {ID: "7", Status: "running", Prompt: "live"}}
+	if s.earlierCount() != 1 || s.finishedCount() != 6 {
+		t.Fatalf("unexpected counts: %d %d", s.earlierCount(), s.finishedCount())
+	}
+	list := s
+	list.FinishedTurnCount++
+	if limit := list.detailArgs(s.earlierCount())["turnLimit"]; limit != 7 {
+		t.Fatal("a new turn displaced the first visible prompt")
+	}
+	full := session{Thread: domain.Thread{ID: s.ID, Turns: []domain.Turn{{ID: "1"}, {ID: "2"}, {ID: "7", Prompt: "old"}}}}
+	merged, n := prependHistory(s, full)
+	if n != 1 || merged.earlierCount() != 0 || merged.finishedCount() != 6 || merged.last().Prompt != "live" || merged.Turns[0].ID != "1" {
+		t.Fatalf("bad history merge: %+v", merged)
+	}
+	full.ID = "abcd"
+	if _, n := prependHistory(s, full); n != 0 {
+		t.Fatal("merged a different session")
+	}
+}
+
 func TestPinsProtectSessionsFromStartupArchiving(t *testing.T) {
 	root := t.TempDir()
 	t.Setenv("SHIORI_STATE_DIR", root)

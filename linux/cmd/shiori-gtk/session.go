@@ -22,6 +22,7 @@ type session struct {
 	FinishedTurnCount, QueuedCount               int
 	HasDraft                                     bool
 	CurrentTurnID                                string
+	LastTurnStatus                               string
 	CanStop, CanAnswerPermission, CanSteerQueued *bool
 	ExecutionOwner                               string
 	RunningTools                                 []domain.Event
@@ -46,6 +47,34 @@ func (s session) last() domain.Turn {
 		return domain.Turn{}
 	}
 	return s.Turns[len(s.Turns)-1]
+}
+
+func (s session) loadedFinished() int {
+	loaded := len(s.Turns)
+	if s.last().Status == "running" {
+		loaded--
+	}
+	return loaded
+}
+
+func (s session) finishedCount() int { return max(s.FinishedTurnCount, s.loadedFinished()) }
+func (s session) earlierCount() int  { return s.finishedCount() - s.loadedFinished() }
+
+// Use the summary count to preserve the first loaded turn as replies arrive.
+// A negative start means the session has no reading position in this window.
+func (s session) detailArgs(start int) params {
+	args := params{"id": s.ID}
+	count := s.FinishedTurnCount
+	if s.LastTurnStatus == "running" {
+		count++
+	}
+	if start < 0 || start >= count {
+		start = count - 6
+	}
+	if start > 0 {
+		args["turnLimit"] = count - start
+	}
+	return args
 }
 func (s session) forkDraft() bool {
 	return s.RewindTurnID == "" && s.ForkFrom != "" && s.ForkTurnID != "" &&

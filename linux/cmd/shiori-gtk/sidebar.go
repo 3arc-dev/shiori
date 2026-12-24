@@ -123,7 +123,7 @@ func (w *window) trackChanges(list []session) {
 		if event != "" && s.Status == "draft" && w.bannerID == "" && s.ID != w.pendingRef {
 			w.showDraftBanner(s)
 		}
-		if event != "" && (s.ID != w.sel || !w.win.IsActive()) {
+		if event != "" {
 			w.unread[s.ID] = true
 			if notify && !w.win.IsActive() && w.app.DBusConnection() != nil {
 				n := gio.NewNotification(event)
@@ -141,6 +141,11 @@ func (w *window) trackChanges(list []session) {
 	for id := range w.unread {
 		if s, found := seen[id]; !found || s.archived() {
 			delete(w.unread, id)
+		}
+	}
+	for id := range w.positions {
+		if _, found := seen[id]; !found {
+			delete(w.positions, id)
 		}
 	}
 	for id, e := range w.edits {
