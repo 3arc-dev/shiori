@@ -4,6 +4,28 @@ import ShioriWire
 import XCTest
 
 final class UILanguageTests: XCTestCase {
+    func testHistoryDeliveryWireValues() throws {
+        let response = try Shiori_Local_V1_ListDevicesResponse(jsonString: #"""
+        {"items":[{"id":"peer","name":"Linux","scope":"read-only","createdAt":"2026-01-01T00:00:00Z",
+        "delivery":{"lastAccess":"2026-01-02T00:00:00Z","active":0,"batches":"0",
+        "sentBytes":"4294967297","interrupted":"1","failed":"0"}}]}
+        """#)
+        let data = try WireModel.result(method: "remote.devices", response: response)
+        let devices = try JSONDecoder().decode([RemoteDevice].self, from: data)
+        let delivery = try XCTUnwrap(devices.first?.delivery)
+        XCTAssertEqual(delivery.sentBytes, 4294967297)
+        XCTAssertEqual(delivery.batches, 0)
+        XCTAssertEqual(delivery.interrupted, 1)
+    }
+
+    func testDeviceAccessConfirmationIgnoresActivityButRejectsDowngrade() {
+        let original = RemoteDevice(id: "peer", name: "Laptop", createdAt: "1", scope: .execute)
+        let seen = RemoteDevice(id: "peer", name: "Laptop", createdAt: "1", lastSeenAt: "2", scope: .execute)
+        let downgraded = RemoteDevice(id: "peer", name: "Laptop", createdAt: "1", scope: .readOnly)
+        XCTAssertTrue(seen.matchesAccessConfirmation(original))
+        XCTAssertFalse(downgraded.matchesAccessConfirmation(original))
+    }
+
     func testHighRiskApproval() {
         XCTAssertTrue(isHighRiskApproval("high"))
         for risk in [nil, "", " ", " high ", "low", "medium", "unknown", "HIGH"] {

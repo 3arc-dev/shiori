@@ -31,7 +31,11 @@ private actor StubTransport: TestRPCTransport {
     private var requests: [(method: String, params: [String: Any])] = []
     private(set) var forkParams: [String: String]?
     let pairingDisabled: Bool
-    init(pairingDisabled: Bool = false) { self.pairingDisabled = pairingDisabled }
+    let activeCode: Bool
+    init(pairingDisabled: Bool = false, activeCode: Bool = false) {
+        self.pairingDisabled = pairingDisabled
+        self.activeCode = activeCode
+    }
 
     func call(method: String, params: Data) async throws -> Data {
         let params = try JSONSerialization.jsonObject(with: params) as! [String: Any]
@@ -69,6 +73,8 @@ private actor StubTransport: TestRPCTransport {
             result = [Any]()
         } else if method == "remote.pair" && pairingDisabled {
             throw APIError.rpc(code: "remote_disabled", message: "disabled")
+        } else if method == "remote.pair" && activeCode && params["replacementToken"] as? String == "check" {
+            result = ["replacementToken": "current"]
         } else if method == "remote.pair" || method == "remote.enableAndPair" {
             result = ["uri": testPairingURI]
         } else if method == "threads.saveDraft" {
@@ -1254,6 +1260,21 @@ final class SharedTransportTests: XCTestCase {
         XCTAssertEqual(request.results?.map(\.payloadStringValue), [testPairingURI])
         let methods = await transport.methods()
         XCTAssertEqual(methods, ["remote.pair"])
+    }
+
+    func testPairingWaitsForReplacementConfirmation() async throws {
+        let transport = StubTransport(activeCode: true)
+        let client = APIClient(transport: transport)
+        do {
+            _ = try await client.createRemotePairingURI()
+            XCTFail("Expected replacement confirmation")
+        } catch let replacement as APIClient.PairingReplacement {
+            let uri = try await client.createRemotePairingURI(replacementToken: replacement.token)
+            XCTAssertEqual(uri, testPairingURI)
+        }
+        let arguments = try await transport.arguments()
+        XCTAssertEqual(try JSONDecoder().decode([[String: String]].self, from: arguments),
+                       [["replacementToken": "check"], ["replacementToken": "current"]])
     }
 
     func testPairingRequiresExplicitEnableWhenDisabled() async throws {

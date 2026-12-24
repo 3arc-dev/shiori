@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"connectrpc.com/connect/v2"
+	history "github.com/3arc-dev/shiori/internal/gen/shiori/history/v1"
 	"github.com/3arc-dev/shiori/internal/socketapi"
 	"github.com/3arc-dev/shiori/internal/wire"
 	"google.golang.org/protobuf/proto"
@@ -125,6 +126,7 @@ type writeDeadlineKey struct{}
 
 // Refresh the deadline only while the client is consuming stream messages.
 type outgoing struct {
+	sent func(int)
 	connect.ServerStream
 	controller *http.ResponseController
 	audit      *auditRecord
@@ -147,7 +149,11 @@ func (s *outgoing) Send(msg any) error {
 			s.audit.TurnID = m.Get(field).String()
 		}
 	}
-	return s.ServerStream.Send(msg)
+	err := s.ServerStream.Send(msg)
+	if batch, ok := msg.(*history.GetBatchResponse); ok && err == nil && s.sent != nil {
+		s.sent(len(batch.Data))
+	}
+	return err
 }
 
 func (g *Gateway) authenticate(next connect.ServerFunc) connect.ServerFunc {
@@ -206,6 +212,28 @@ func (g *Gateway) authenticate(next connect.ServerFunc) connect.ServerFunc {
 			defer cancel()
 			ctx = streamCtx
 			out.lifetime = ctx
+		}
+		if route.Name == "history.manifest" || route.Name == "history.batch" {
+			d := g.Devices
+			current := d.beginDelivery(device.ID)
+			out.sent = func(n int) {
+				d.mu.Lock()
+				current.SentBytes += uint64(n)
+				d.mu.Unlock()
+			}
+			defer func() {
+				d.mu.Lock()
+				defer d.mu.Unlock()
+				current.Active--
+				switch {
+				case ctx.Err() != nil || connect.CodeOf(err) == connect.CodeCanceled || connect.CodeOf(err) == connect.CodeDeadlineExceeded:
+					current.Interrupted++
+				case err != nil:
+					current.Failed++
+				case route.Name == "history.batch":
+					current.Batches++
+				}
+			}()
 		}
 		return next(ctx, spec, out)
 	}

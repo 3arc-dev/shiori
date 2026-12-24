@@ -487,6 +487,7 @@ private struct ReceiveSettings: View {
             } header: {
                 Text(UIString.pairedDevices.text(language))
             } footer: {
+                Text(UIString.deliveryInfo.text(language))
                 Text(UIString.peerCopyLimit.text(language))
             }
             .disabled(work.busy)
@@ -499,9 +500,7 @@ private struct ReceiveSettings: View {
                 guard !work.busy else { continue }
                 let revision = work.revision
                 do {
-                    let requests = try await withPeerClient { try await $0.listPendingPairings() }
-                    guard revision == work.revision else { continue }
-                    updatePending(requests)
+                    try await refresh()
                 } catch {
                     if !Task.isCancelled && revision == work.revision { pollError = error.localizedDescription }
                 }
@@ -522,10 +521,12 @@ private struct ReceiveSettings: View {
             Text(UIString.peerIssueInfo.text(language))
             if needsEnable { Text(UIString.peerEnableInfo.text(language)) }
             Button((needsEnable ? UIString.peerEnable : .peerIssue).text(language), systemImage: "qrcode") {
-                let enable = needsEnable
-                work.confirm((enable ? UIString.peerEnable : .peerIssue).text(language),
-                             (enable ? UIString.peerEnableInfo : .peerIssueInfo).text(language)) {
-                    issueCode(enable: enable)
+                if needsEnable {
+                    work.confirm(UIString.peerEnable.text(language), UIString.peerEnableInfo.text(language)) {
+                        issueCode(enable: true)
+                    }
+                } else {
+                    issueCode(enable: false)
                 }
             }
             .disabled(work.busy)
@@ -591,13 +592,27 @@ private struct ReceiveSettings: View {
             Text(verbatim: name).font(.headline)
             Text(verbatim: device.id).font(.caption).textSelection(.enabled)
             Text(verbatim: deviceTimestampText(device)).font(.caption).foregroundStyle(.secondary)
+            if pollError == nil {
+                if let stats = device.delivery {
+                    Text(verbatim: String(format: UIString.deliveryStats.text(language),
+                        (stats.active > 0 ? UIString.deliveryActive : .deliveryIdle).text(language),
+                        timestamp(stats.lastAccess, language), stats.batches, stats.sentBytes,
+                        stats.interrupted, stats.failed)).font(.caption)
+                } else {
+                    Text(UIString.deliveryNone.text(language)).font(.caption)
+                }
+            }
             HStack {
                 Menu {
                     ForEach(PeerScope.allCases, id: \.self) { scope in
                         Button(scope.label(language)) {
                             work.confirm(UIString.peerChangeScope.text(language),
                                          "\(name)\n\(device.id)\n\(device.scope.label(language)) → \(scope.label(language))\n\n\(UIString.peerScopeInfo.text(language))") {
-                                change { try await $0.setRemoteDeviceScope(id: device.id, scope: scope) }
+                                change { client in
+                                    let current = try await client.listRemoteDevices()
+                                    guard current.contains(where: { $0.matchesAccessConfirmation(device) }) else { return }
+                                    try await client.setRemoteDeviceScope(id: device.id, scope: scope)
+                                }
                             }
                         }
                         .disabled(scope == device.scope)
@@ -631,21 +646,30 @@ private struct ReceiveSettings: View {
         deadline = nil
     }
 
-    private func issueCode(enable: Bool) {
-        hideCode()
-        expired = false
+    private func issueCode(enable: Bool, token: String = "check") {
         work.start {
             let expiry = ContinuousClock().now.advanced(by: .seconds(300))
             do {
                 let value = try await withPeerClient { client in
                     if enable { return try await client.enableRemoteAndPair() }
-                    return try await client.createRemotePairingURI()
+                    return try await client.createRemotePairingURI(replacementToken: token)
                 }
                 needsEnable = false
+                expired = false
                 uri = value
                 qrCode = makePairingQRCode(value)
                 deadline = expiry
+            } catch let replacement as APIClient.PairingReplacement {
+                guard !Task.isCancelled else { return }
+                needsEnable = false
+                work.confirmation = PeerConfirmation(title: UIString.peerIssue.text(language),
+                                                     detail: UIString.peerReplace.text(language), destructive: true) {
+                    // The daemon can invalidate the code even if its reply is lost.
+                    hideCode()
+                    issueCode(enable: false, token: replacement.token)
+                }
             } catch APIError.rpc("remote_disabled", _) {
+                hideCode()
                 needsEnable = true
             } catch {
                 throw APIError.transport(UIString.qrCreateError.text(language))
@@ -660,16 +684,19 @@ private struct ReceiveSettings: View {
         }
         scopes = scopes.filter { ids.contains($0.key) }
         pending = requests
-        pollError = nil
     }
 
     private func refresh() async throws {
-        let (requests, registered) = try await withPeerClient { client in
+        let revision = work.revision
+        try await withPeerClient { client in
             let requests = try await client.listPendingPairings()
-            return (requests, try await client.listRemoteDevices())
+            guard !Task.isCancelled, revision == work.revision else { return }
+            updatePending(requests)
+            let registered = try await client.listRemoteDevices()
+            guard !Task.isCancelled, revision == work.revision else { return }
+            devices = registered
+            pollError = nil
         }
-        updatePending(requests)
-        devices = registered
     }
 
     private func reload() {

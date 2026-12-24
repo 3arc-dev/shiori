@@ -2292,9 +2292,20 @@ public nonisolated struct Shiori_Local_V1_PairRequest: Sendable {
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
   // methods supported on all messages.
 
+  public var replacementToken: String {
+    get {_replacementToken ?? String()}
+    set {_replacementToken = newValue}
+  }
+  /// Returns true if `replacementToken` has been explicitly set.
+  public var hasReplacementToken: Bool {self._replacementToken != nil}
+  /// Clears the value of `replacementToken`. Subsequent reads from it will return its default value.
+  public mutating func clearReplacementToken() {self._replacementToken = nil}
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
+
+  fileprivate var _replacementToken: String? = nil
 }
 
 public nonisolated struct Shiori_Local_V1_PairResponse: Sendable {
@@ -2311,11 +2322,21 @@ public nonisolated struct Shiori_Local_V1_PairResponse: Sendable {
   /// Clears the value of `uri`. Subsequent reads from it will return its default value.
   public mutating func clearUri() {self._uri = nil}
 
+  public var replacementToken: String {
+    get {_replacementToken ?? String()}
+    set {_replacementToken = newValue}
+  }
+  /// Returns true if `replacementToken` has been explicitly set.
+  public var hasReplacementToken: Bool {self._replacementToken != nil}
+  /// Clears the value of `replacementToken`. Subsequent reads from it will return its default value.
+  public mutating func clearReplacementToken() {self._replacementToken = nil}
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
 
   fileprivate var _uri: String? = nil
+  fileprivate var _replacementToken: String? = nil
 }
 
 public nonisolated struct Shiori_Local_V1_EnableAndPairRequest: Sendable {
@@ -2323,9 +2344,20 @@ public nonisolated struct Shiori_Local_V1_EnableAndPairRequest: Sendable {
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
   // methods supported on all messages.
 
+  public var replacementToken: String {
+    get {_replacementToken ?? String()}
+    set {_replacementToken = newValue}
+  }
+  /// Returns true if `replacementToken` has been explicitly set.
+  public var hasReplacementToken: Bool {self._replacementToken != nil}
+  /// Clears the value of `replacementToken`. Subsequent reads from it will return its default value.
+  public mutating func clearReplacementToken() {self._replacementToken = nil}
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
+
+  fileprivate var _replacementToken: String? = nil
 }
 
 public nonisolated struct Shiori_Local_V1_EnableAndPairResponse: Sendable {
@@ -2342,11 +2374,21 @@ public nonisolated struct Shiori_Local_V1_EnableAndPairResponse: Sendable {
   /// Clears the value of `uri`. Subsequent reads from it will return its default value.
   public mutating func clearUri() {self._uri = nil}
 
+  public var replacementToken: String {
+    get {_replacementToken ?? String()}
+    set {_replacementToken = newValue}
+  }
+  /// Returns true if `replacementToken` has been explicitly set.
+  public var hasReplacementToken: Bool {self._replacementToken != nil}
+  /// Clears the value of `replacementToken`. Subsequent reads from it will return its default value.
+  public mutating func clearReplacementToken() {self._replacementToken = nil}
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
 
   fileprivate var _uri: String? = nil
+  fileprivate var _replacementToken: String? = nil
 }
 
 public nonisolated struct Shiori_Local_V1_RemoteDevice: Sendable {
@@ -2399,6 +2441,15 @@ public nonisolated struct Shiori_Local_V1_RemoteDevice: Sendable {
   /// Clears the value of `lastSeenAt`. Subsequent reads from it will return its default value.
   public mutating func clearLastSeenAt() {self._lastSeenAt = nil}
 
+  public var delivery: Shiori_Local_V1_HistoryDelivery {
+    get {_delivery ?? Shiori_Local_V1_HistoryDelivery()}
+    set {_delivery = newValue}
+  }
+  /// Returns true if `delivery` has been explicitly set.
+  public var hasDelivery: Bool {self._delivery != nil}
+  /// Clears the value of `delivery`. Subsequent reads from it will return its default value.
+  public mutating func clearDelivery() {self._delivery = nil}
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -2408,6 +2459,79 @@ public nonisolated struct Shiori_Local_V1_RemoteDevice: Sendable {
   fileprivate var _scope: String? = nil
   fileprivate var _createdAt: String? = nil
   fileprivate var _lastSeenAt: String? = nil
+  fileprivate var _delivery: Shiori_Local_V1_HistoryDelivery? = nil
+}
+
+/// Local observations since daemon startup. No receiver acknowledgement.
+public nonisolated struct Shiori_Local_V1_HistoryDelivery: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var lastAccess: String {
+    get {_lastAccess ?? String()}
+    set {_lastAccess = newValue}
+  }
+  /// Returns true if `lastAccess` has been explicitly set.
+  public var hasLastAccess: Bool {self._lastAccess != nil}
+  /// Clears the value of `lastAccess`. Subsequent reads from it will return its default value.
+  public mutating func clearLastAccess() {self._lastAccess = nil}
+
+  public var active: UInt32 {
+    get {_active ?? 0}
+    set {_active = newValue}
+  }
+  /// Returns true if `active` has been explicitly set.
+  public var hasActive: Bool {self._active != nil}
+  /// Clears the value of `active`. Subsequent reads from it will return its default value.
+  public mutating func clearActive() {self._active = nil}
+
+  public var batches: UInt64 {
+    get {_batches ?? 0}
+    set {_batches = newValue}
+  }
+  /// Returns true if `batches` has been explicitly set.
+  public var hasBatches: Bool {self._batches != nil}
+  /// Clears the value of `batches`. Subsequent reads from it will return its default value.
+  public mutating func clearBatches() {self._batches = nil}
+
+  public var sentBytes: UInt64 {
+    get {_sentBytes ?? 0}
+    set {_sentBytes = newValue}
+  }
+  /// Returns true if `sentBytes` has been explicitly set.
+  public var hasSentBytes: Bool {self._sentBytes != nil}
+  /// Clears the value of `sentBytes`. Subsequent reads from it will return its default value.
+  public mutating func clearSentBytes() {self._sentBytes = nil}
+
+  public var interrupted: UInt64 {
+    get {_interrupted ?? 0}
+    set {_interrupted = newValue}
+  }
+  /// Returns true if `interrupted` has been explicitly set.
+  public var hasInterrupted: Bool {self._interrupted != nil}
+  /// Clears the value of `interrupted`. Subsequent reads from it will return its default value.
+  public mutating func clearInterrupted() {self._interrupted = nil}
+
+  public var failed: UInt64 {
+    get {_failed ?? 0}
+    set {_failed = newValue}
+  }
+  /// Returns true if `failed` has been explicitly set.
+  public var hasFailed: Bool {self._failed != nil}
+  /// Clears the value of `failed`. Subsequent reads from it will return its default value.
+  public mutating func clearFailed() {self._failed = nil}
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+
+  fileprivate var _lastAccess: String? = nil
+  fileprivate var _active: UInt32? = nil
+  fileprivate var _batches: UInt64? = nil
+  fileprivate var _sentBytes: UInt64? = nil
+  fileprivate var _interrupted: UInt64? = nil
+  fileprivate var _failed: UInt64? = nil
 }
 
 public nonisolated struct Shiori_Local_V1_ListDevicesRequest: Sendable {
@@ -7219,18 +7343,33 @@ nonisolated extension Shiori_Local_V1_SetMobileNotificationsResponse: SwiftProto
 
 nonisolated extension Shiori_Local_V1_PairRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".PairRequest"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap()
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}replacement_token\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
-    // Load everything into unknown fields
-    while try decoder.nextFieldNumber() != nil {}
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self._replacementToken) }()
+      default: break
+      }
+    }
   }
 
   public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    // The use of inline closures is to circumvent an issue where the compiler
+    // allocates stack space for every if/case branch local when no optimizations
+    // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+    // https://github.com/apple/swift-protobuf/issues/1182
+    try { if let v = self._replacementToken {
+      try visitor.visitSingularStringField(value: v, fieldNumber: 1)
+    } }()
     try unknownFields.traverse(visitor: &visitor)
   }
 
   public static func ==(lhs: Shiori_Local_V1_PairRequest, rhs: Shiori_Local_V1_PairRequest) -> Bool {
+    if lhs._replacementToken != rhs._replacementToken {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -7238,7 +7377,7 @@ nonisolated extension Shiori_Local_V1_PairRequest: SwiftProtobuf.Message, SwiftP
 
 nonisolated extension Shiori_Local_V1_PairResponse: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".PairResponse"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}uri\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}uri\0\u{3}replacement_token\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -7247,6 +7386,7 @@ nonisolated extension Shiori_Local_V1_PairResponse: SwiftProtobuf.Message, Swift
       // enabled. https://github.com/apple/swift-protobuf/issues/1034
       switch fieldNumber {
       case 1: try { try decoder.decodeSingularStringField(value: &self._uri) }()
+      case 2: try { try decoder.decodeSingularStringField(value: &self._replacementToken) }()
       default: break
       }
     }
@@ -7260,11 +7400,15 @@ nonisolated extension Shiori_Local_V1_PairResponse: SwiftProtobuf.Message, Swift
     try { if let v = self._uri {
       try visitor.visitSingularStringField(value: v, fieldNumber: 1)
     } }()
+    try { if let v = self._replacementToken {
+      try visitor.visitSingularStringField(value: v, fieldNumber: 2)
+    } }()
     try unknownFields.traverse(visitor: &visitor)
   }
 
   public static func ==(lhs: Shiori_Local_V1_PairResponse, rhs: Shiori_Local_V1_PairResponse) -> Bool {
     if lhs._uri != rhs._uri {return false}
+    if lhs._replacementToken != rhs._replacementToken {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -7272,18 +7416,33 @@ nonisolated extension Shiori_Local_V1_PairResponse: SwiftProtobuf.Message, Swift
 
 nonisolated extension Shiori_Local_V1_EnableAndPairRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".EnableAndPairRequest"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap()
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}replacement_token\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
-    // Load everything into unknown fields
-    while try decoder.nextFieldNumber() != nil {}
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self._replacementToken) }()
+      default: break
+      }
+    }
   }
 
   public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    // The use of inline closures is to circumvent an issue where the compiler
+    // allocates stack space for every if/case branch local when no optimizations
+    // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+    // https://github.com/apple/swift-protobuf/issues/1182
+    try { if let v = self._replacementToken {
+      try visitor.visitSingularStringField(value: v, fieldNumber: 1)
+    } }()
     try unknownFields.traverse(visitor: &visitor)
   }
 
   public static func ==(lhs: Shiori_Local_V1_EnableAndPairRequest, rhs: Shiori_Local_V1_EnableAndPairRequest) -> Bool {
+    if lhs._replacementToken != rhs._replacementToken {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -7291,7 +7450,7 @@ nonisolated extension Shiori_Local_V1_EnableAndPairRequest: SwiftProtobuf.Messag
 
 nonisolated extension Shiori_Local_V1_EnableAndPairResponse: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".EnableAndPairResponse"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}uri\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}uri\0\u{3}replacement_token\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -7300,6 +7459,7 @@ nonisolated extension Shiori_Local_V1_EnableAndPairResponse: SwiftProtobuf.Messa
       // enabled. https://github.com/apple/swift-protobuf/issues/1034
       switch fieldNumber {
       case 1: try { try decoder.decodeSingularStringField(value: &self._uri) }()
+      case 2: try { try decoder.decodeSingularStringField(value: &self._replacementToken) }()
       default: break
       }
     }
@@ -7313,11 +7473,15 @@ nonisolated extension Shiori_Local_V1_EnableAndPairResponse: SwiftProtobuf.Messa
     try { if let v = self._uri {
       try visitor.visitSingularStringField(value: v, fieldNumber: 1)
     } }()
+    try { if let v = self._replacementToken {
+      try visitor.visitSingularStringField(value: v, fieldNumber: 2)
+    } }()
     try unknownFields.traverse(visitor: &visitor)
   }
 
   public static func ==(lhs: Shiori_Local_V1_EnableAndPairResponse, rhs: Shiori_Local_V1_EnableAndPairResponse) -> Bool {
     if lhs._uri != rhs._uri {return false}
+    if lhs._replacementToken != rhs._replacementToken {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -7325,7 +7489,7 @@ nonisolated extension Shiori_Local_V1_EnableAndPairResponse: SwiftProtobuf.Messa
 
 nonisolated extension Shiori_Local_V1_RemoteDevice: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".RemoteDevice"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{1}name\0\u{1}scope\0\u{3}created_at\0\u{3}last_seen_at\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{1}name\0\u{1}scope\0\u{3}created_at\0\u{3}last_seen_at\0\u{1}delivery\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -7338,6 +7502,7 @@ nonisolated extension Shiori_Local_V1_RemoteDevice: SwiftProtobuf.Message, Swift
       case 3: try { try decoder.decodeSingularStringField(value: &self._scope) }()
       case 4: try { try decoder.decodeSingularStringField(value: &self._createdAt) }()
       case 5: try { try decoder.decodeSingularStringField(value: &self._lastSeenAt) }()
+      case 6: try { try decoder.decodeSingularMessageField(value: &self._delivery) }()
       default: break
       }
     }
@@ -7363,6 +7528,9 @@ nonisolated extension Shiori_Local_V1_RemoteDevice: SwiftProtobuf.Message, Swift
     try { if let v = self._lastSeenAt {
       try visitor.visitSingularStringField(value: v, fieldNumber: 5)
     } }()
+    try { if let v = self._delivery {
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 6)
+    } }()
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -7372,6 +7540,66 @@ nonisolated extension Shiori_Local_V1_RemoteDevice: SwiftProtobuf.Message, Swift
     if lhs._scope != rhs._scope {return false}
     if lhs._createdAt != rhs._createdAt {return false}
     if lhs._lastSeenAt != rhs._lastSeenAt {return false}
+    if lhs._delivery != rhs._delivery {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Shiori_Local_V1_HistoryDelivery: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".HistoryDelivery"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}last_access\0\u{1}active\0\u{1}batches\0\u{3}sent_bytes\0\u{1}interrupted\0\u{1}failed\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self._lastAccess) }()
+      case 2: try { try decoder.decodeSingularUInt32Field(value: &self._active) }()
+      case 3: try { try decoder.decodeSingularUInt64Field(value: &self._batches) }()
+      case 4: try { try decoder.decodeSingularUInt64Field(value: &self._sentBytes) }()
+      case 5: try { try decoder.decodeSingularUInt64Field(value: &self._interrupted) }()
+      case 6: try { try decoder.decodeSingularUInt64Field(value: &self._failed) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    // The use of inline closures is to circumvent an issue where the compiler
+    // allocates stack space for every if/case branch local when no optimizations
+    // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+    // https://github.com/apple/swift-protobuf/issues/1182
+    try { if let v = self._lastAccess {
+      try visitor.visitSingularStringField(value: v, fieldNumber: 1)
+    } }()
+    try { if let v = self._active {
+      try visitor.visitSingularUInt32Field(value: v, fieldNumber: 2)
+    } }()
+    try { if let v = self._batches {
+      try visitor.visitSingularUInt64Field(value: v, fieldNumber: 3)
+    } }()
+    try { if let v = self._sentBytes {
+      try visitor.visitSingularUInt64Field(value: v, fieldNumber: 4)
+    } }()
+    try { if let v = self._interrupted {
+      try visitor.visitSingularUInt64Field(value: v, fieldNumber: 5)
+    } }()
+    try { if let v = self._failed {
+      try visitor.visitSingularUInt64Field(value: v, fieldNumber: 6)
+    } }()
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Shiori_Local_V1_HistoryDelivery, rhs: Shiori_Local_V1_HistoryDelivery) -> Bool {
+    if lhs._lastAccess != rhs._lastAccess {return false}
+    if lhs._active != rhs._active {return false}
+    if lhs._batches != rhs._batches {return false}
+    if lhs._sentBytes != rhs._sentBytes {return false}
+    if lhs._interrupted != rhs._interrupted {return false}
+    if lhs._failed != rhs._failed {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

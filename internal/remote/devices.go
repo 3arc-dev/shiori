@@ -47,7 +47,22 @@ type decision struct {
 	err    error
 }
 
+type DeviceView struct {
+	Device
+	Delivery *HistoryDelivery `json:"delivery,omitempty"`
+}
+
+type HistoryDelivery struct {
+	LastAccess  time.Time `json:"lastAccess"`
+	Active      uint32    `json:"active"`
+	Batches     uint64    `json:"batches"`
+	SentBytes   uint64    `json:"sentBytes"`
+	Interrupted uint64    `json:"interrupted"`
+	Failed      uint64    `json:"failed"`
+}
+
 type Devices struct {
+	delivery map[string]*HistoryDelivery
 	mu       sync.Mutex
 	store    *state.Store
 	code     [32]byte
@@ -68,7 +83,7 @@ func OpenDevices(store *state.Store) (*Devices, error) {
 	if _, err := store.OpenRemoteDevices(); err != nil {
 		return nil, err
 	}
-	return &Devices{store: store, waiters: make(map[string]map[*waiter]struct{})}, nil
+	return &Devices{store: store, delivery: make(map[string]*HistoryDelivery), waiters: make(map[string]map[*waiter]struct{})}, nil
 }
 
 func randomToken() (string, error) {
@@ -87,11 +102,29 @@ func (d *Devices) audit(id, method, result string, scope wire.Scope) {
 }
 
 func (d *Devices) PairCode(now time.Time) (string, error) {
+	code, _, err := d.IssuePairCode(now, nil)
+	return code, err
+}
+
+// IssuePairCode checks and replaces under one lock. A nil token preserves
+// unconditional CLI issuance. A code and its pending request have distinct IDs.
+func (d *Devices) IssuePairCode(now time.Time, confirmed *string) (string, string, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	if confirmed != nil {
+		var current string
+		if now.Before(d.expires) && d.failures < 10 {
+			current = base64.RawURLEncoding.EncodeToString(d.code[:])
+		} else if p := d.pending; p != nil && p.ctx.Err() == nil && now.Before(p.ExpiresAt) {
+			current = p.ID
+		}
+		if current != "" && current != *confirmed {
+			return "", current, nil
+		}
+	}
 	code, err := randomToken()
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	if d.pending != nil {
 		d.finish(decision{err: ErrPairing})
@@ -100,7 +133,7 @@ func (d *Devices) PairCode(now time.Time) (string, error) {
 	d.expires = now.Add(5 * time.Minute).UTC()
 	d.failures = 0
 	d.next = time.Time{}
-	return code, nil
+	return code, "", nil
 }
 
 // Never hold a device or state lock while waiting for an operator.
@@ -320,12 +353,37 @@ func (d *Devices) waitContext(parent context.Context, token string, transfer boo
 	}, true
 }
 
-func (d *Devices) List() ([]Device, error) {
+func (d *Devices) List() ([]DeviceView, error) {
 	devices, err := d.store.ReadRemoteDevices()
-	for i := range devices {
-		devices[i].TokenHash = ""
+	if err != nil {
+		return nil, err
 	}
-	return devices, err
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	views := make([]DeviceView, len(devices))
+	for i, device := range devices {
+		device.TokenHash = ""
+		views[i].Device = device
+		if current := d.delivery[device.ID]; current != nil {
+			snapshot := *current
+			views[i].Delivery = &snapshot
+		}
+	}
+	return views, nil
+}
+
+// A scope downgrade can free a slot before the canceled handler returns.
+func (d *Devices) beginDelivery(id string) *HistoryDelivery {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	current := d.delivery[id]
+	if current == nil {
+		current = &HistoryDelivery{}
+		d.delivery[id] = current
+	}
+	current.LastAccess = time.Now().UTC()
+	current.Active++
+	return current
 }
 
 func (d *Devices) Revoke(id string) error { return d.change(id, "", "remote.revoke") }
@@ -354,6 +412,9 @@ func (d *Devices) change(id string, scope wire.Scope, method string) error {
 			}
 			if err := d.store.SaveRemoteDevices(devices); err != nil {
 				return err
+			}
+			if scope == "" {
+				delete(d.delivery, id)
 			}
 			if !scope.Covers(device.Scope) {
 				for w := range d.waiters[id] {

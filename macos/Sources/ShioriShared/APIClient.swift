@@ -22,12 +22,23 @@ public struct ProviderDiagnostic: Decodable, Equatable, Identifiable, Sendable {
     }
 }
 
+public struct HistoryDelivery: Decodable, Equatable, Sendable {
+    public let lastAccess: String
+    public let active: UInt32
+    public let batches, sentBytes, interrupted, failed: UInt64
+}
+
 public struct RemoteDevice: Decodable, Identifiable, Equatable, Sendable {
     public let id: String
     public let name: String
     public let scope: PeerScope
     public let createdAt: String
     public let lastSeenAt: String?
+    public let delivery: HistoryDelivery?
+
+    public func matchesAccessConfirmation(_ original: RemoteDevice) -> Bool {
+        id == original.id && name == original.name && createdAt == original.createdAt && scope == original.scope
+    }
 
     public init(id: String, name: String, createdAt: String, lastSeenAt: String? = nil, scope: PeerScope = .readOnly) {
         self.scope = scope
@@ -35,6 +46,7 @@ public struct RemoteDevice: Decodable, Identifiable, Equatable, Sendable {
         self.name = name
         self.createdAt = createdAt
         self.lastSeenAt = lastSeenAt
+        self.delivery = nil
     }
 }
 
@@ -226,16 +238,24 @@ public actor APIClient {
         try await callDecode(method: "providers.diagnostics", params: nil)
     }
 
-    public func createRemotePairingURI() async throws -> String {
-        struct Pairing: Decodable { let uri: String }
-        let pairing: Pairing = try await callDecode(method: "remote.pair", params: nil)
-        return pairing.uri
+    public struct PairingReplacement: Error {
+        public let token: String
+    }
+
+    public func createRemotePairingURI(replacementToken: String = "check") async throws -> String {
+        try await issuePairingURI(method: "remote.pair", token: replacementToken)
     }
 
     public func enableRemoteAndPair() async throws -> String {
-        struct Pairing: Decodable { let uri: String }
-        let pairing: Pairing = try await callDecode(method: "remote.enableAndPair", params: nil)
-        return pairing.uri
+        try await issuePairingURI(method: "remote.enableAndPair", token: "check")
+    }
+
+    private func issuePairingURI(method: String, token: String) async throws -> String {
+        struct Pairing: Decodable { let uri: String?; let replacementToken: String? }
+        let pairing: Pairing = try await callDecode(method: method, params: ["replacementToken": token])
+        if let token = pairing.replacementToken { throw PairingReplacement(token: token) }
+        guard let uri = pairing.uri else { throw APIError.transport("Missing pairing URI") }
+        return uri
     }
 
     public func listThreads() async throws -> [ThreadItem] {

@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"crypto/tls"
 	"errors"
 	"fmt"
@@ -184,6 +185,60 @@ func TestHistorySyncLifecycle(t *testing.T) {
 	status, err := m.Status("desk")
 	if err != nil || len(status) != 1 || status[0].Enabled || status[0].LastSuccess != "" || status[0].LastError != "" {
 		t.Fatalf("reused credential state: %v %v", status, err)
+	}
+}
+
+func TestHistorySyncProgress(t *testing.T) {
+	src, dst := syncStore(t), syncStore(t)
+	pairSyncPeer(t, dst, src, "desk")
+	m := remote.StartSync(t.Context(), dst, func(err error) { t.Error(err) }, applyPreferences)
+	defer m.Close()
+
+	for _, output := range []string{"first", "second"} {
+		syncSession(t, src, output)
+		var updates uint64
+		dst.SetUpdateObserver(func() {
+			// Publication notifies the store before ReceiveBatch returns, so
+			// only the preceding batches have been counted by the puller.
+			status, err := m.Status("desk")
+			if err != nil || len(status) != 1 || !status[0].Running || status[0].Imported != updates {
+				t.Errorf("after %d batches: %+v, %v", updates, status, err)
+			}
+			updates++
+		})
+		got, err := m.Pull(t.Context(), "desk", "")
+		if err != nil || updates != 2 || got.Running || got.Imported != 2 {
+			t.Fatalf("completed pull: %d updates, %+v, %v", updates, got, err)
+		}
+	}
+}
+
+func TestHistorySyncDisableDuringPublication(t *testing.T) {
+	src, dst := syncStore(t), syncStore(t)
+	_, target := pairSyncPeer(t, dst, src, "desk")
+	m := remote.StartSync(t.Context(), dst, func(err error) { t.Error(err) }, applyPreferences)
+	defer m.Close()
+	syncSession(t, src, "first")
+	syncSession(t, src, "second")
+	updates := 0
+	dst.SetUpdateObserver(func() {
+		updates++
+		if updates != 2 {
+			return
+		}
+		for _, enabled := range []bool{true, false} {
+			got, err := m.Set("desk", target.DeviceID, enabled)
+			if err != nil || got.Enabled != enabled || !got.Running || got.Imported != 1 {
+				t.Errorf("set %t: %+v, %v", enabled, got, err)
+			}
+		}
+	})
+	if _, err := m.Pull(t.Context(), "desk", ""); !errors.Is(err, context.Canceled) {
+		t.Fatalf("expected cancellation, got %v", err)
+	}
+	got, err := m.Status("desk")
+	if err != nil || len(got) != 1 || got[0].Running || got[0].Enabled || got[0].Imported != 2 || got[0].LastError != "" {
+		t.Fatalf("after disabling: %+v, %v", got, err)
 	}
 }
 

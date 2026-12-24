@@ -132,7 +132,7 @@ func setupRemote(ctx context.Context, store *state.Store, instance string, uiMet
 			return handlers[method](ctx, raw)
 		}
 	}
-	uiMethods["remote.enableAndPair"] = handle(func(requestCtx context.Context, _ struct{}) (any, error) {
+	uiMethods["remote.enableAndPair"] = handle(func(requestCtx context.Context, params pairParams) (any, error) {
 		mu.Lock()
 		defer mu.Unlock()
 		if err := ctx.Err(); err != nil {
@@ -151,7 +151,11 @@ func setupRemote(ctx context.Context, store *state.Store, instance string, uiMet
 				return nil, err
 			}
 		}
-		result, rpcErr := handlers["remote.pair"](requestCtx, nil)
+		raw, err := json.Marshal(params)
+		if err != nil {
+			return nil, err
+		}
+		result, rpcErr := handlers["remote.pair"](requestCtx, raw)
 		if rpcErr != nil {
 			return nil, rpcErr
 		}
@@ -165,6 +169,10 @@ func setupRemote(ctx context.Context, store *state.Store, instance string, uiMet
 			stop()
 		}
 	}
+}
+
+type pairParams struct {
+	ReplacementToken *string `json:"replacementToken,omitempty"`
 }
 
 func completeRemoteConfig(ctx context.Context, config remoteConfig) (remoteConfig, error) {
@@ -271,8 +279,11 @@ func startRemote(ctx context.Context, root string, config remoteConfig, methods 
 		}
 	}
 	origin := "https://" + addr.String()
-	methods["remote.pair"] = handle(func(_ context.Context, _ struct{}) (any, error) {
-		code, err := gateway.NewCode(time.Now())
+	methods["remote.pair"] = handle(func(_ context.Context, params pairParams) (any, error) {
+		code, token, err := gateway.Devices.IssuePairCode(time.Now(), params.ReplacementToken)
+		if token != "" {
+			return map[string]string{"replacementToken": token}, nil
+		}
 		if err != nil {
 			return nil, err
 		}

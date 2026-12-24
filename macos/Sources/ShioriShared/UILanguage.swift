@@ -300,7 +300,7 @@ public enum UIString: String, CaseIterable, Sendable {
     case themeAll, themeShow, themeFavorites, themeRecent
     case themeRemoveFavorite, themeAddFavorite
     case computers, peerReceive, peerTargets, peerAccess, peerPhone
-    case peerLocal, peerIssue, peerIssueInfo, peerEnable, peerEnableInfo
+    case peerLocal, peerIssue, peerIssueInfo, peerReplace, peerEnable, peerEnableInfo
     case peerHide, peerCodeInfo, peerURI, peerPending, peerNoPending
     case peerExpires, peerApprove, peerDeny, peerScope, peerExecute
     case peerFull, peerScopeInfo, peerChangeScope, peerExecution, peerExecutionInfo
@@ -322,6 +322,7 @@ public enum UIString: String, CaseIterable, Sendable {
     case peerPendingStatus, peerAcceptedStatus, peerSentStatus, peerChangedStatus
     case peerDeletedStatus, peerNewPreview, peerLoadHandoffs, peerEmptyHandoffs
     case peerChild, peerCheckout, peerReady, peerOff
+    case deliveryInfo, deliveryActive, deliveryIdle, deliveryNone, deliveryStats
     case peerSyncWait, peerCopyLimit
     case settings, close, display, keyboard, notifications, iphoneConnection
     case sessionProviders, visibleQuotas
@@ -1683,9 +1684,10 @@ public enum UIString: String, CaseIterable, Sendable {
             case .peerPhone: "iPhone 通知"
             case .peerLocal: "アプリはローカルモードです。この設定では Shiori daemon に接続します。shiori daemon start で起動し、再読み込みしてください。通常のセッションでも使うには local/config.json の daemon.enabled を true にしてアプリを開き直してください。"
             case .peerIssue: "ペアリングコードを発行"
-            case .peerIssueInfo: "発行すると以前のコードは無効になります。接続先のコンピュータには URI を安全な方法で渡し、iPhone では QR コードを読み取ってください。心当たりのある申請だけを承認してください。"
+            case .peerReplace: "現在のコードを無効にし、承認待ちのペアリング申請を取り消します。"
+            case .peerIssueInfo: "接続先のコンピュータには URI を安全な方法で渡し、iPhone では QR コードを読み取ってください。心当たりのある申請だけを承認してください。"
             case .peerEnable: "受信を有効にして発行"
-            case .peerEnableInfo: "受信は無効です。Tailscale アドレスでの接続を有効にして設定を保存し、以前のコードを無効にしますか？ コードを隠しても受信は有効なままです。"
+            case .peerEnableInfo: "受信は無効です。Tailscale アドレスでの接続を有効にして設定を保存しますか？ コードを隠しても受信は有効なままです。"
             case .peerHide: "コードを隠す"
             case .peerCodeInfo: "コードは1回限り、5分間有効です。隠しても失効しません。再発行すると以前のコードは無効になります。"
             case .peerURI: "ペアリング URI"
@@ -1787,6 +1789,11 @@ public enum UIString: String, CaseIterable, Sendable {
             case .peerReady: "有効"
             case .peerOff: "無効"
             case .peerSyncWait: "手動同期には最大30分かかります。"
+            case .deliveryInfo: "履歴はこのコンピュータから取得を要求した端末への一方向に流れます。双方向に同期するには双方でペアリングし、同期を有効にしてください。デーモン起動後の累計には再送と途中まで送信した容量を含みます。総数は不明、相手の取り込みは未確認です。"
+            case .deliveryActive: "履歴を配信中"
+            case .deliveryIdle: "履歴の通信なし"
+            case .deliveryNone: "履歴の配信データがありません"
+            case .deliveryStats: "このコンピュータ → 端末 · %@\n最終履歴アクセス %@\n送信済み %llu バッチ · %llu B · 中断 %llu 件 · 失敗 %llu 件"
             case .peerCopyLimit: "取り消すとデバイスは切断されます。複製済みの履歴は端末に残ります。再接続には新しいコードでのペアリングが必要です。"
             case .iphoneConnection: "iPhone 接続"
             case .permissionsApprovals: "権限"
@@ -2609,9 +2616,10 @@ public enum UIString: String, CaseIterable, Sendable {
             case .peerPhone: "iPhone Notifications"
             case .peerLocal: "This app is in local mode. These settings use the Shiori daemon. Start it with shiori daemon start, then reload. To use it for sessions too, enable daemon.enabled in local/config.json and reopen Shiori."
             case .peerIssue: "Issue Pairing Code"
-            case .peerIssueInfo: "Issuing a code invalidates the previous one. Share the URI privately with the other computer or scan the QR code on iPhone. Approve only requests you recognize."
+            case .peerReplace: "This replaces the current code and cancels any pending pairing request."
+            case .peerIssueInfo: "Share the URI privately with the other computer or scan the QR code on iPhone. Approve only requests you recognize."
             case .peerEnable: "Enable and Issue Code"
-            case .peerEnableInfo: "Receiving is off. Enable connections on the Tailscale address, save this setting and replace any previous code? Hiding the code does not disable receiving."
+            case .peerEnableInfo: "Receiving is off. Enable connections on the Tailscale address and save this setting? Hiding the code does not disable receiving."
             case .peerHide: "Hide Code"
             case .peerCodeInfo: "Single use, valid for five minutes. Hiding the code does not invalidate it. A new code replaces it."
             case .peerURI: "Pairing URI"
@@ -2713,6 +2721,11 @@ public enum UIString: String, CaseIterable, Sendable {
             case .peerReady: "Enabled"
             case .peerOff: "Disabled"
             case .peerSyncWait: "A manual pull can take up to 30 minutes."
+            case .deliveryInfo: "History flows one way from this computer to the device that pulls it. For two-way sync, pair and enable sync on both computers. Counts since daemon startup include retries and partial bytes. Total unknown. Import unconfirmed."
+            case .deliveryActive: "Serving history"
+            case .deliveryIdle: "No active history request"
+            case .deliveryNone: "No history delivery data available"
+            case .deliveryStats: "This computer → device · %@\nLast history access %@\nSent %llu batches · %llu B · Interrupted requests %llu · Failed requests %llu"
             case .peerCopyLimit: "Revoking disconnects the device. Previously copied history remains on the device. To reconnect, pair again with a new code."
             case .iphoneConnection: "iPhone Connection"
             case .permissionsApprovals: "Permissions"
