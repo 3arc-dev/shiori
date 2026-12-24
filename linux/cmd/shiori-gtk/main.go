@@ -103,6 +103,9 @@ type window struct {
 	alertText, connection            *gtk.Label
 	retry                            *gtk.Button
 	sidebarOrder                     []string
+	sideControls                     []sideControl
+	showAll                          map[string]bool
+	resultIDs                        []string
 	prefixUntil, escapeUntil         time.Time
 	results                          []*gtk.Button
 	searchIndex                      int

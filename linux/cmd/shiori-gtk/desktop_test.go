@@ -434,6 +434,49 @@ func TestSessionTreeAndForkDraft(t *testing.T) {
 	}
 }
 
+func TestSidebarFamilyPreviewAndStatus(t *testing.T) {
+	var list []session
+	for _, id := range []string{"a", "b", "c", "d", "e", "f", "g", "h"} {
+		list = append(list, session{Thread: domain.Thread{ID: id, Status: "idle"}})
+	}
+	list[4].SubagentFrom = "d"
+	list[5].Status = "waiting_permission"
+	list[6].Status = "needs_permission"
+	preview := sidebarPreview(sessionTree(list), "e", map[string]bool{"h": true})
+	var ids []string
+	for _, r := range preview {
+		ids = append(ids, r.ID)
+	}
+	if strings.Join(ids, "") != "abdefgh" || hiddenCounts(preview, map[string]bool{"h": true}) != "7  !1  ●1" {
+		t.Fatal(ids)
+	}
+	for _, tc := range []struct {
+		index int
+		want  string
+	}{{5, "Approval required"}, {6, "Ended without approval"}, {0, "Idle"}} {
+		if _, label, _ := list[tc.index].displayStatus(); label != tc.want {
+			t.Fatal(label)
+		}
+	}
+	list[0].LastTurnStatus = "completed"
+	if _, status, _ := list[0].displayStatus(); status != "Completed" {
+		t.Fatal(status)
+	}
+	list[0].CrashRecovery = &domain.CrashRecovery{Reason: "approval_outcome_unknown"}
+	if _, status, _ := list[0].displayStatus(); status != "Approval outcome unknown" {
+		t.Fatal(status)
+	}
+}
+
+func TestBareSessionUUIDSearchPrefersIDThenTitle(t *testing.T) {
+	const id = "abcdef01-1234-4abc-8abc-0123456789ab"
+	list := []session{{Thread: domain.Thread{ID: "a", Title: id}}, {Thread: domain.Thread{ID: id}}}
+	q := sessionQuery(strings.ToUpper(id), list)
+	if list[0].matches(q) || !list[1].matches(q) || !list[0].matches(sessionQuery(id, list[:1])) {
+		t.Fatal(q)
+	}
+}
+
 func TestHandoffInstruction(t *testing.T) {
 	s := session{Thread: domain.Thread{Status: "idle"}}
 	if handoffInstruction(s, "  ", true) != "" || handoffInstruction(s, "  ", false) != "Continue the work from the most recent turns." {

@@ -3,6 +3,15 @@ package main
 // English labels double as keys. Keep messages from the core and approvals
 // in separate tables so free-form text is never translated as a control.
 var japaneseUI = map[string]string{
+	"Draft":                             "下書き",
+	"Idle":                              "待機中",
+	"Approval outcome unknown":          "承認結果が不明",
+	"Ended without approval":            "承認されず終了",
+	"Expand or collapse child sessions": "子セッションを展開・折りたたみ",
+	"Show %d more":                      "あと %d 件表示",
+	"Show fewer":                        "表示を減らす",
+	"The run ended without approval. Send another instruction to continue.": "承認されずに実行が終了しました。続行するには次の指示を送信してください。",
+
 	"Could not update the approval language. ": "承認の表示言語を更新できませんでした。",
 	"%s quota remaining":                       "利用枠の残り %s",
 	"%s left":                                  "残り %s",

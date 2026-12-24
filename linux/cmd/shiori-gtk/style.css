@@ -35,7 +35,8 @@
 .shiori button.destructive-action { background: @sh8; color: @sh0; }
 .shiori button.suggested-action:hover, .shiori button.destructive-action:hover { opacity: 0.86; }
 .shiori button.group-title { font-weight: 600; font-size: 13px; padding: 2px; }
-.shiori button.session { padding: 8px 11px; }
+.shiori button.session { padding: 5px 6px; }
+.shiori button.disclosure { min-width: 20px; padding: 0; }
 .shiori .session-title { font-weight: 550; }
 .shiori .small { font-size: 12px; }
 .shiori .muted { color: @subtle; }
@@ -83,4 +84,8 @@
 
 .shiori .preview { border-left: 1px solid @edge; padding: 9px 14px; min-width: 300px; }
 .shiori .preview textview, .shiori .preview textview text { font-family: monospace; }
-.shiori .session.match { outline: 2px solid @shd; outline-offset: -2px; }
+.shiori .session.match, .shiori .side-control:focus, .shiori searchentry:focus-within,
+.shiori .messages:focus, .shiori .composer button:focus, .shiori .composer:focus-within {
+    outline: 2px solid @shd;
+    outline-offset: -2px;
+}

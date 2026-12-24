@@ -67,13 +67,8 @@ func (w *window) renderHeader() {
 	ref := button(s.ref(), func() { copyText(s.ref()) }, "flat", "accent")
 	ref.SetTooltipText(tr("Copy session reference"))
 	w.header.Append(ref)
-	if s.Running() {
-		state := tr("Running")
-		if s.Status == "waiting_permission" {
-			state = tr("Approval required")
-		}
-		w.header.Append(label(state, "tag", "small"))
-	}
+	symbol, state, color := s.displayStatus()
+	w.header.Append(label(symbol+"  "+state, color, "small"))
 	w.header.Append(menu("view-more-symbolic", tr("Session actions"), w.sessionActions(*s)...))
 }
 

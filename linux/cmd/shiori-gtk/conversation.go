@@ -263,6 +263,9 @@ func (w *window) renderConversation() {
 		bottom, restore = true, false
 	}
 	if s != nil {
+		if s.Status == "needs_permission" && s.writable() && s.CrashRecovery == nil {
+			w.tail.Append(paragraph(tr("The run ended without approval. Send another instruction to continue."), "warning"))
+		}
 		if s.RewindTurnID != "" && s.writable() {
 			w.tail.Append(row(8, line(tr("Rewound to an earlier prompt."), "accent"), button(tr("Undo rewind"), w.undoRewind)))
 		}
