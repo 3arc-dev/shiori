@@ -36,6 +36,10 @@ public struct RemoteDevice: Decodable, Identifiable, Equatable, Sendable {
     public let lastSeenAt: String?
     public let delivery: HistoryDelivery?
 
+    public func matchesAccessConfirmation(_ original: RemoteDevice) -> Bool {
+        id == original.id && name == original.name && createdAt == original.createdAt && scope == original.scope
+    }
+
     public init(id: String, name: String, createdAt: String, lastSeenAt: String? = nil, scope: PeerScope = .readOnly) {
         self.scope = scope
         self.id = id

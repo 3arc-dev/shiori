@@ -18,6 +18,14 @@ final class UILanguageTests: XCTestCase {
         XCTAssertEqual(delivery.interrupted, 1)
     }
 
+    func testDeviceAccessConfirmationIgnoresActivityButRejectsDowngrade() {
+        let original = RemoteDevice(id: "peer", name: "Laptop", createdAt: "1", scope: .execute)
+        let seen = RemoteDevice(id: "peer", name: "Laptop", createdAt: "1", lastSeenAt: "2", scope: .execute)
+        let downgraded = RemoteDevice(id: "peer", name: "Laptop", createdAt: "1", scope: .readOnly)
+        XCTAssertTrue(seen.matchesAccessConfirmation(original))
+        XCTAssertFalse(downgraded.matchesAccessConfirmation(original))
+    }
+
     func testHighRiskApproval() {
         XCTAssertTrue(isHighRiskApproval("high"))
         for risk in [nil, "", " ", " high ", "low", "medium", "unknown", "HIGH"] {

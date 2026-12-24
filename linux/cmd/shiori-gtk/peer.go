@@ -96,7 +96,7 @@ type peerDevice struct {
 
 func deliveryText(d *remote.HistoryDelivery) string {
 	if d == nil {
-		return tr("No history requests observed since startup")
+		return tr("No history delivery data available")
 	}
 	state := tr("No active history request")
 	if d.Active > 0 {

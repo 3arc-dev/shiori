@@ -482,13 +482,7 @@ private struct ReceiveSettings: View {
                 guard !work.busy else { continue }
                 let revision = work.revision
                 do {
-                    let (requests, registered) = try await withPeerClient { client in
-                        let requests = try await client.listPendingPairings()
-                        return (requests, try await client.listRemoteDevices())
-                    }
-                    guard revision == work.revision else { continue }
-                    devices = registered
-                    updatePending(requests)
+                    try await refresh()
                 } catch {
                     if !Task.isCancelled && revision == work.revision { pollError = error.localizedDescription }
                 }
@@ -594,7 +588,11 @@ private struct ReceiveSettings: View {
                         Button(scope.label(language)) {
                             work.confirm(UIString.peerChangeScope.text(language),
                                          "\(name)\n\(device.id)\n\(device.scope.label(language)) → \(scope.label(language))\n\n\(UIString.peerScopeInfo.text(language))") {
-                                change { try await $0.setRemoteDeviceScope(id: device.id, scope: scope) }
+                                change { client in
+                                    let current = try await client.listRemoteDevices()
+                                    guard current.contains(where: { $0.matchesAccessConfirmation(device) }) else { return }
+                                    try await client.setRemoteDeviceScope(id: device.id, scope: scope)
+                                }
                             }
                         }
                         .disabled(scope == device.scope)
@@ -657,16 +655,19 @@ private struct ReceiveSettings: View {
         }
         scopes = scopes.filter { ids.contains($0.key) }
         pending = requests
-        pollError = nil
     }
 
     private func refresh() async throws {
-        let (requests, registered) = try await withPeerClient { client in
+        let revision = work.revision
+        try await withPeerClient { client in
             let requests = try await client.listPendingPairings()
-            return (requests, try await client.listRemoteDevices())
+            guard !Task.isCancelled, revision == work.revision else { return }
+            updatePending(requests)
+            let registered = try await client.listRemoteDevices()
+            guard !Task.isCancelled, revision == work.revision else { return }
+            devices = registered
+            pollError = nil
         }
-        updatePending(requests)
-        devices = registered
     }
 
     private func reload() {
