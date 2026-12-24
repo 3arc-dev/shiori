@@ -139,4 +139,25 @@ wait_for image_saved
 key ctrl+a ctrl+c
 quit
 check_state "$id" idle 2 ''
+
+# Reopening limits the first read to six turns. Up must fetch the older
+# history and keep it a preview, including when we leave for a new draft.
+for n in {3..8}; do
+    shiori run --session "$id" "prompt $n" >/dev/null
+done
+launch "$link"
+recall_first() {
+    key End Up
+    has_input 'first prompt'
+}
+wait_for recall_first
+key ctrl+n
+type_in_new_session() {
+    key ctrl+a
+    xdotool type 'new draft'
+    has_input 'new draft'
+}
+wait_for type_in_new_session
+quit
+check_state "$id" idle 8 ''
 echo 'GTK smoke test passed.'
