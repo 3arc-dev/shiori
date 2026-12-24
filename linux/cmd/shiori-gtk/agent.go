@@ -196,30 +196,37 @@ func check(text string, active bool) *gtk.CheckButton {
 	return b
 }
 
+func (w *window) modelChoices(d domain.Draft, defaultModel string) ([]string, map[string]string) {
+	ids := []string{""}
+	names := map[string]string{"": defaultModel}
+	for _, m := range w.models.options(d.Provider) {
+		if _, ok := names[m.ID]; ok {
+			continue
+		}
+		ids = append(ids, m.ID)
+		names[m.ID] = m.Label
+		if m.Label == "" {
+			names[m.ID] = m.ID
+		}
+	}
+	if current := textValue(d.Model); !slices.Contains(ids, current) {
+		ids = append(ids, current)
+		names[current] = current
+	}
+	return ids, names
+}
+
 func (w *window) agentForm(d *domain.Draft, available []string, requireModel bool) *gtk.Box {
 	form := column(10)
 	options := column(10)
 	draw := func() {
 		clear(options)
-		models := w.models.options(d.Provider)
 		defaultModel, placeholder := tr("Provider default"), tr("Optional model ID")
 		if requireModel {
 			defaultModel, placeholder = tr("Choose a model"), tr("Required model ID")
 		}
-		names := map[string]string{"": defaultModel}
-		ids := []string{""}
-		for _, m := range models {
-			if m.ID == "" {
-				continue
-			}
-			if _, ok := names[m.ID]; !ok {
-				ids = append(ids, m.ID)
-			}
-			names[m.ID] = m.Label
-			if m.Label == "" {
-				names[m.ID] = m.ID
-			}
-		}
+		ids, names := w.modelChoices(*d, defaultModel)
+		ids = w.modelMenu(d.Provider, ids)
 		custom := field(textValue(d.Model), placeholder)
 		efforts := row(4)
 		drawEffort := func() {
@@ -247,10 +254,6 @@ func (w *window) agentForm(d *domain.Draft, available []string, requireModel boo
 			drawEffort()
 		})
 		current := textValue(d.Model)
-		if !slices.Contains(ids, current) {
-			ids = append(ids, current)
-			names[current] = current
-		}
 		modelList := dropdown(ids, current, func(id string) string {
 			name := []rune(names[id])
 			if len(name) > 42 {
@@ -267,7 +270,7 @@ func (w *window) agentForm(d *domain.Draft, available []string, requireModel boo
 			fast.ConnectToggled(func() { d.Fast = fast.Active() })
 			options.Append(fast)
 		}
-		if issue := w.models.Errors[d.Provider]; issue != "" || len(models) == 0 {
+		if issue := w.models.Errors[d.Provider]; issue != "" || len(w.models.options(d.Provider)) == 0 {
 			options.Append(paragraph(tr("No model list available. You can enter a model ID manually."), "dim-label"))
 		}
 	}
@@ -319,8 +322,7 @@ func (w *window) changeAgent(parent *gtk.Window, e *editor, d domain.Draft, done
 		}
 		d.Prompt, d.Attachments = e.value.Prompt, e.value.Attachments
 		e.update(d)
-		w.prefs.Provider = d.Provider
-		w.savePrefs()
+		w.rememberModel(d)
 		w.showEditor()
 		w.scheduleSave(e)
 		done()
@@ -330,6 +332,67 @@ func (w *window) changeAgent(parent *gtk.Window, e *editor, d domain.Draft, done
 	} else {
 		apply()
 	}
+}
+
+// Only model choices belong in desktop settings. Keep prompts, attachments
+// and session-specific permissions in the session.
+func (w *window) rememberModel(d domain.Draft) {
+	p := &w.prefs
+	model, effort := textValue(d.Model), textValue(domain.StringValue(d.Effort))
+	fast := d.Provider == "codex" && d.Fast
+	if !domain.ValidProvider(d.Provider) || domain.ProviderDisabled(d.Provider) || !domain.ValidModel(d.Model) {
+		return
+	}
+	if p.Provider == d.Provider && p.LastModel == model && p.LastEffort == effort && p.LastFast == fast {
+		return
+	}
+	p.Provider, p.LastModel, p.LastEffort, p.LastFast = d.Provider, model, effort, fast
+	if model != "" {
+		if p.RecentModels == nil {
+			p.RecentModels = make(map[string][]string)
+		}
+		recent := slices.DeleteFunc(p.RecentModels[d.Provider], func(id string) bool { return id == model })
+		p.RecentModels[d.Provider] = append([]string{model}, recent[:min(7, len(recent))]...)
+	}
+	w.savePrefs()
+}
+
+func (w *window) newSessionModel() domain.Draft {
+	p := w.prefs
+	if list := w.enabledProviders(""); !slices.Contains(list, p.Provider) && len(list) > 0 {
+		return domain.Draft{Provider: list[0]}
+	}
+	d := domain.Draft{Provider: p.Provider}
+	if id := p.LastModel; id != "" {
+		if !domain.ValidModel(&id) {
+			return d
+		}
+		d.Model = &id
+	}
+	d.Fast = d.Provider == "codex" && p.LastFast
+	d.Effort = w.modelEffort(d)
+	if d.Effort == nil && domain.ValidEffort(p.LastEffort) && slices.Contains(w.effortChoices(d), p.LastEffort) {
+		d.Effort = effortValue(p.LastEffort)
+	}
+	return d
+}
+
+// Promote recent choices only in a picker. Up/down navigation needs a
+// stable order even as each keystroke changes the selected model.
+func (w *window) modelMenu(provider string, models []string) []string {
+	recent := w.prefs.RecentModels[provider]
+	if len(recent) == 0 {
+		return models
+	}
+	models = slices.Clone(models)
+	rank := func(id string) int {
+		if i := slices.Index(recent, id); i >= 0 {
+			return i
+		}
+		return len(recent)
+	}
+	slices.SortStableFunc(models[1:], func(a, b string) int { return rank(a) - rank(b) })
+	return models
 }
 
 func (w *window) modelEffort(d domain.Draft) []byte {

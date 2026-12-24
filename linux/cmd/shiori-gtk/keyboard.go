@@ -8,6 +8,7 @@ import (
 
 	"github.com/3arc-dev/shiori/internal/domain"
 	"github.com/diamondburned/gotk4/pkg/gdk/v4"
+	"github.com/diamondburned/gotk4/pkg/glib/v2"
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
 )
 
@@ -286,7 +287,7 @@ func (w *window) focusPrompt() {
 	w.hideOptions()
 	if w.composePane.Visible() && w.composePane.Sensitive() && w.active != nil {
 		w.prompt.GrabFocus()
-	} else if w.sel != "" && w.detail == nil {
+	} else if w.detail == nil {
 		w.focusWhenReady = true
 	} else {
 		w.focusMessages()
@@ -339,7 +340,6 @@ func (w *window) runShortcut(action string) {
 		w.searchSessions()
 	case "newSession":
 		w.newDraft("")
-		w.focusPrompt()
 	case "newProject":
 		w.projectDialog(domain.Project{})
 	case "back":
@@ -360,7 +360,7 @@ func (w *window) runShortcut(action string) {
 		w.win.Close()
 	case "stop":
 		if w.stop.Visible() && w.stop.IsSensitive() {
-			w.stop.Activate()
+			w.stopCurrent()
 		}
 	case "rename":
 		if w.detail != nil {
@@ -554,21 +554,7 @@ func (w *window) focusOption(index int) {
 	}
 	d := e.value
 	providerIDs := w.enabledProviders(d.Provider)
-	modelIDs := []string{""}
-	names := map[string]string{"": tr("Provider default")}
-	for _, m := range w.models.options(d.Provider) {
-		if _, exists := names[m.ID]; !exists {
-			modelIDs = append(modelIDs, m.ID)
-			names[m.ID] = m.Label
-			if m.Label == "" {
-				names[m.ID] = m.ID
-			}
-		}
-	}
-	if id := textValue(d.Model); !slices.Contains(modelIDs, id) {
-		modelIDs = append(modelIDs, id)
-		names[id] = id
-	}
+	modelIDs, names := w.modelChoices(d, tr("Provider default"))
 	choices := []struct {
 		title, value string
 		values       []string
@@ -623,7 +609,15 @@ func (w *window) focusOption(index int) {
 				buttons[i+delta].GrabFocus()
 			}
 		}
-		open := func() { w.optionPicker(c.title, c.values, c.label, current, selectValue, nextField) }
+		open := func() {
+			ids := c.values
+			if field == 1 {
+				ids = w.modelMenu(d.Provider, ids)
+			}
+			w.optionPicker(c.title, ids, c.label, slices.Index(ids, c.value), func(n int) {
+				selectValue(slices.Index(c.values, ids[n]))
+			}, nextField)
+		}
 		b := button("", open, "flat")
 		b.SetChild(line(c.label(c.value)))
 		b.SetTooltipText(c.title + "  ·  " + c.label(c.value))
@@ -697,6 +691,7 @@ func (w *window) optionPicker(title string, ids []string, labelFor func(string) 
 		}
 		if len(visible) > 0 {
 			list.SelectRow(list.RowAtIndex(max(0, slices.Index(visible, current))))
+			revealSelected(list, scroll)
 		}
 	}
 	choose := func(r *gtk.ListBoxRow) {
@@ -715,6 +710,17 @@ func (w *window) optionPicker(title string, ids []string, labelFor func(string) 
 	query.GrabFocus()
 }
 
+// Wait for GTK to lay out a newly populated list before locating the row.
+func revealSelected(list *gtk.ListBox, scroll *gtk.ScrolledWindow) {
+	glib.IdleAdd(func() {
+		if r := list.SelectedRow(); r != nil {
+			if _, y, ok := r.TranslateCoordinates(list, 0, 0); ok {
+				scroll.VAdjustment().ClampPage(y, y+float64(r.Height()))
+			}
+		}
+	})
+}
+
 func bindPicker(win *gtk.Window, scope string, list *gtk.ListBox, scroll *gtk.ScrolledWindow, choose func(*gtk.ListBoxRow), nextField func(int)) {
 	keys := gtk.NewEventControllerKey()
 	keys.SetPropagationPhase(gtk.PhaseCapture)
@@ -731,9 +737,7 @@ func bindPicker(win *gtk.Window, scope string, list *gtk.ListBox, scroll *gtk.Sc
 			}
 			if target := list.RowAtIndex(selected.Index() + delta); target != nil {
 				list.SelectRow(target)
-				if _, y, ok := target.TranslateCoordinates(list, 0, 0); ok {
-					scroll.VAdjustment().ClampPage(y, y+float64(target.Height()))
-				}
+				revealSelected(list, scroll)
 			}
 		case "cancel":
 			win.Close()

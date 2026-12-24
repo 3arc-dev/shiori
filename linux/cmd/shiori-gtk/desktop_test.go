@@ -696,3 +696,38 @@ func TestQuotaReadingsAndProviderRetry(t *testing.T) {
 		t.Fatal(q)
 	}
 }
+
+func TestNewSessionModelKeepsOnlyModelChoices(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	w := window{prefs: loadPrefs(), models: catalog{Codex: []modelOption{
+		{ID: "first"}, {ID: "chosen", Efforts: []string{"high", "low"}, DefaultEffort: "high"},
+	}}}
+	for _, id := range []string{"first", "chosen", "first", "chosen"} {
+		w.rememberModel(domain.Draft{Provider: "codex", Model: &id, Effort: effortValue("low"), Fast: true, Prompt: "private prompt"})
+	}
+	path, _ := preferencesPath()
+	if data, err := os.ReadFile(path); err != nil || bytes.Contains(data, []byte("private prompt")) {
+		t.Fatal("desktop settings should only store model choices", err)
+	}
+	w.prefs = loadPrefs()
+	e := w.blank("")
+	if d := e.value; d.Provider != "codex" || textValue(d.Model) != "chosen" || !d.Fast || textValue(domain.StringValue(d.Effort)) != "high" || e.mode != "" || d.Prompt != "" || e.dirty() {
+		t.Fatal("did not prefer the model default", d)
+	}
+	ids, _ := w.modelChoices(e.value, "default")
+	if !slices.Equal(w.prefs.RecentModels["codex"], []string{"chosen", "first"}) || !slices.Equal(w.modelMenu("codex", ids), []string{"", "chosen", "first"}) || ids[1] != "first" {
+		t.Fatal("recent models must not reorder arrow navigation", ids, w.prefs.RecentModels)
+	}
+	w.models.Codex[1].DefaultEffort = ""
+	if d := w.newSessionModel(); textValue(domain.StringValue(d.Effort)) != "low" {
+		t.Fatal("lost supported effort", d)
+	}
+	w.models.Codex[1].Efforts = []string{"high"}
+	if d := w.newSessionModel(); d.Effort != nil {
+		t.Fatal("restored unavailable effort", d)
+	}
+	w.prefs.HiddenProviders["codex"] = true
+	if d := w.newSessionModel(); d.Provider == "codex" || d.Fast || d.Model != nil || d.Effort != nil {
+		t.Fatal("carried settings across providers", d)
+	}
+}

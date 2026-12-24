@@ -532,6 +532,7 @@ func (w *window) choose(id string) {
 	w.epoch++
 	w.hidePreview()
 	w.escapeUntil, w.topUntil = time.Time{}, time.Time{}
+	w.focusWhenReady = false
 	w.sel = id
 	w.detail = nil
 	if id == w.bannerID {

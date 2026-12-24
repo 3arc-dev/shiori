@@ -803,13 +803,7 @@ func (w *window) themeSettings(win *gtk.Window, panel *gtk.Box) {
 			sample.SetText(themes[i].Name)
 			colors := strings.Fields(themes[i].Value)
 			warning.SetVisible(contrast(colors[5], colors[0]) < 4.5)
-			glib.IdleAdd(func() {
-				if r := list.SelectedRow(); r != nil {
-					if _, y, ok := r.TranslateCoordinates(list, 0, 0); ok {
-						scroll.VAdjustment().ClampPage(y, y+float64(r.Height()))
-					}
-				}
-			})
+			revealSelected(list, scroll)
 		} else {
 			list.UnselectAll()
 		}

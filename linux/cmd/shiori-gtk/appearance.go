@@ -57,6 +57,10 @@ type preferences struct {
 	ProjectPins, Collapsed        map[string]bool
 	ExpandArchive                 bool
 	Provider                      string
+	LastModel                     string              `json:"lastModel,omitempty"`
+	LastEffort                    string              `json:"lastEffort,omitempty"`
+	LastFast                      bool                `json:"lastFast,omitempty"`
+	RecentModels                  map[string][]string `json:"recentModels,omitempty"`
 	HiddenProviders, HiddenQuotas map[string]bool
 }
 

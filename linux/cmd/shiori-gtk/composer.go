@@ -101,11 +101,7 @@ func (w *window) buildComposer() {
 	})
 	w.permission = button("", w.choosePermission, "flat")
 	w.send = button(tr("Send"), w.submit, "suggested-action")
-	w.stop = w.shortcutIcon("media-playback-stop", tr("Stop current run"), "app.stop", func() {
-		if s := w.detail; s != nil && s.writable() && s.Running() {
-			w.mutate("threads.stop", params{"id": s.ID, "turnId": s.last().ID}, nil)
-		}
-	})
+	w.stop = w.shortcutIcon("media-playback-stop", tr("Stop current run"), "app.stop", w.stopCurrent)
 	actions := row(4, w.addAttachment, w.fileMenu, icon("system-run", tr("Browse skills"), w.pickSkill), w.agent, w.options, w.permission, w.stop, w.send)
 	dock := column(3, w.suggestions, w.attachScroll, scroll, actions)
 	dock.AddCSSClass("composer")
@@ -187,11 +183,7 @@ func (w *window) blank(project string) *editor {
 			cwd = p.Cwd
 		}
 	}
-	id := w.prefs.Provider
-	if list := w.enabledProviders(""); !slices.Contains(list, id) && len(list) > 0 {
-		id = list[0]
-	}
-	d := domain.Draft{Provider: id}
+	d := w.newSessionModel()
 	return &editor{project: project, cwd: cwd, value: d, saved: d}
 }
 
@@ -204,6 +196,7 @@ func (w *window) newDraft(project string) {
 	if !w.ready {
 		return
 	}
+	defer w.focusPrompt()
 	if prev := w.edits[""]; prev != nil && (prev.busy || prev.problem != "" || domain.HasPrompt(prev.value.Prompt, prev.value.Attachments)) {
 		w.open("")
 		w.notice(tr("Finish saving the current draft before creating another session."))
@@ -395,6 +388,12 @@ func (w *window) showStatus() {
 	w.send.SetSensitive(!blocked && !e.taking && e.sending == nil && !e.awaiting && e.problem == "" && (w.historyIndex > 0 || domain.HasPrompt(e.value.Prompt, e.value.Attachments)))
 }
 
+func (w *window) stopCurrent() {
+	if s := w.detail; s != nil && s.ID == w.sel && s.writable() && s.Running() && (s.CanStop == nil || *s.CanStop) {
+		w.mutate("threads.stop", params{"id": s.ID, "turnId": s.last().ID}, nil)
+	}
+}
+
 func (w *window) submit() {
 	e := w.active
 	if e == nil || !w.ready || w.sel != e.id || !w.composePane.Visible() || !w.send.Sensitive() {
@@ -407,6 +406,9 @@ func (w *window) submit() {
 	}
 	if !e.submit() {
 		return
+	}
+	if !e.sending.queue {
+		w.rememberModel(e.sending.draft)
 	}
 	w.historyIndex = 0
 	w.hideSkills()
