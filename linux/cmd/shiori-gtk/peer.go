@@ -248,27 +248,35 @@ func (p peerPage) receive(b *gtk.Box, phone bool) {
 			}
 		})
 	}
-	var issue func(string)
-	issue = func(method string) {
+	var issue func(string, string)
+	issue = func(method, token string) {
 		if changing {
 			return
 		}
 		busy(true)
-		hideCode()
 		// Use wall time so suspend counts toward the lifetime on Linux.
 		deadline := time.Now().UTC().Add(5 * time.Minute)
-		var result struct{ URI string }
-		p.call(method, nil, &result, func(err error) {
-			if err == nil {
+		var result struct{ URI, ReplacementToken string }
+		p.call(method, params{"replacementToken": token}, &result, func(err error) {
+			if err == nil && result.ReplacementToken == "" {
+				hideCode()
 				requests = nil
 				clear(pending)
 			}
 			busy(false)
 			loadDevices()
 			poll()
+			if err == nil && result.ReplacementToken != "" {
+				p.confirm(tr("Create a pairing code?"), tr("This replaces the current code and cancels any pending pairing request."), tr("Create code"), func() {
+					// The daemon can invalidate the code even if its reply is lost.
+					hideCode()
+					issue("remote.pair", result.ReplacementToken)
+				})
+				return
+			}
 			var rpcErr *socketclient.RPCError
 			if method == "remote.pair" && errors.As(err, &rpcErr) && rpcErr.Code == "remote_disabled" {
-				p.confirm(tr("Enable remote connections?"), tr("Start the HTTPS gateway on this computer’s Tailscale address and save the configuration. This replaces any previous pairing code."), tr("Enable and pair"), func() { issue("remote.enableAndPair") })
+				p.confirm(tr("Enable remote connections?"), tr("Start the HTTPS gateway on this computer’s Tailscale address and save the configuration."), tr("Enable and pair"), func() { issue("remote.enableAndPair", "check") })
 				return
 			}
 			if err != nil {
@@ -302,7 +310,7 @@ func (p peerPage) receive(b *gtk.Box, phone bool) {
 		title = tr("Pair iPhone…")
 	}
 	controls.Append(button(title, func() {
-		p.confirm(tr("Create a pairing code?"), tr("This replaces the current code and cancels any pending pairing request."), tr("Create code"), func() { issue("remote.pair") })
+		issue("remote.pair", "check")
 	}))
 	loadDevices()
 	var tick func()

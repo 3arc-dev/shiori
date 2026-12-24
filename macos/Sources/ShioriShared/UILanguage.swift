@@ -300,7 +300,7 @@ public enum UIString: String, CaseIterable, Sendable {
     case themeAll, themeShow, themeFavorites, themeRecent
     case themeRemoveFavorite, themeAddFavorite
     case computers, peerReceive, peerTargets, peerAccess, peerPhone
-    case peerLocal, peerIssue, peerIssueInfo, peerEnable, peerEnableInfo
+    case peerLocal, peerIssue, peerIssueInfo, peerReplace, peerEnable, peerEnableInfo
     case peerHide, peerCodeInfo, peerURI, peerCopyURI, peerPending, peerNoPending
     case peerExpires, peerApprove, peerDeny, peerScope, peerExecute
     case peerFull, peerScopeInfo, peerChangeScope, peerExecution, peerExecutionInfo
@@ -1683,9 +1683,10 @@ public enum UIString: String, CaseIterable, Sendable {
             case .peerPhone: "iPhone 通知"
             case .peerLocal: "アプリはローカルモードです。この設定では Shiori daemon に接続します。shiori daemon start で起動し、再読み込みしてください。通常のセッションでも使うには local/config.json の daemon.enabled を true にしてアプリを開き直してください。"
             case .peerIssue: "ペアリングコードを発行"
-            case .peerIssueInfo: "発行すると以前のコードは無効になります。接続先のコンピュータには URI を安全な方法で渡し、iPhone では QR コードを読み取ってください。心当たりのある申請だけを承認してください。"
+            case .peerReplace: "現在のコードを無効にし、承認待ちのペアリング申請を取り消します。"
+            case .peerIssueInfo: "接続先のコンピュータには URI を安全な方法で渡し、iPhone では QR コードを読み取ってください。心当たりのある申請だけを承認してください。"
             case .peerEnable: "受信を有効にして発行"
-            case .peerEnableInfo: "受信は無効です。Tailscale アドレスでの接続を有効にして設定を保存し、以前のコードを無効にしますか？ コードを隠しても受信は有効なままです。"
+            case .peerEnableInfo: "受信は無効です。Tailscale アドレスでの接続を有効にして設定を保存しますか？ コードを隠しても受信は有効なままです。"
             case .peerHide: "コードを隠す"
             case .peerCodeInfo: "コードは1回限り、5分間有効です。隠しても失効しません。再発行すると以前のコードは無効になります。"
             case .peerURI: "ペアリング URI"
@@ -2608,9 +2609,10 @@ public enum UIString: String, CaseIterable, Sendable {
             case .peerPhone: "iPhone Notifications"
             case .peerLocal: "This app is in local mode. These settings use the Shiori daemon. Start it with shiori daemon start, then reload. To use it for sessions too, enable daemon.enabled in local/config.json and reopen Shiori."
             case .peerIssue: "Issue Pairing Code"
-            case .peerIssueInfo: "Issuing a code invalidates the previous one. Share the URI privately with the other computer or scan the QR code on iPhone. Approve only requests you recognize."
+            case .peerReplace: "This replaces the current code and cancels any pending pairing request."
+            case .peerIssueInfo: "Share the URI privately with the other computer or scan the QR code on iPhone. Approve only requests you recognize."
             case .peerEnable: "Enable and Issue Code"
-            case .peerEnableInfo: "Receiving is off. Enable connections on the Tailscale address, save this setting and replace any previous code? Hiding the code does not disable receiving."
+            case .peerEnableInfo: "Receiving is off. Enable connections on the Tailscale address and save this setting? Hiding the code does not disable receiving."
             case .peerHide: "Hide Code"
             case .peerCodeInfo: "Single use, valid for five minutes. Hiding the code does not invalidate it. A new code replaces it."
             case .peerURI: "Pairing URI"

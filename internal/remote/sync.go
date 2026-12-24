@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/3arc-dev/shiori/internal/domain"
@@ -15,6 +16,8 @@ type syncPeer struct {
 	target      Target
 	watch, pull context.CancelFunc
 	idle        chan struct{}
+	imported    atomic.Uint64
+	stopping    bool
 }
 
 type SyncManager struct {
@@ -109,6 +112,15 @@ func (m *SyncManager) lookup(name string) (Target, state.SyncStatus, error) {
 	return t, status, err
 }
 
+// Overlay live progress only on responses. A settings write during a pull
+// must leave the previous completed count on disk until the pull exits.
+func (m *SyncManager) withProgress(status state.SyncStatus) state.SyncStatus {
+	if status.Running {
+		status.Imported = m.peers[status.Name].imported.Load()
+	}
+	return status
+}
+
 func (m *SyncManager) Status(name string) ([]state.SyncStatus, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -126,7 +138,7 @@ func (m *SyncManager) Status(name string) ([]state.SyncStatus, error) {
 		if err != nil {
 			return nil, err
 		}
-		result = append(result, status)
+		result = append(result, m.withProgress(status))
 	}
 	return result, nil
 }
@@ -150,11 +162,20 @@ func (m *SyncManager) Set(name, deviceID string, enabled bool) (state.SyncStatus
 	}
 	if enabled {
 		m.enable(t)
+	} else if status.Running {
+		// Keep the peer registered until the last in-flight publication
+		// is counted. Re-enabling will wait for this pull to drain.
+		p := m.peers[name]
+		if p.watch != nil {
+			p.watch()
+			p.watch = nil
+		}
+		p.stopping = true
+		p.pull()
 	} else {
 		m.forget(name)
-		status.Running = false
 	}
-	return status, nil
+	return m.withProgress(status), nil
 }
 
 func (m *SyncManager) peer(t Target) *syncPeer {
@@ -269,6 +290,8 @@ func (m *SyncManager) pull(request context.Context, name, deviceID string, sched
 	}
 	ctx, cancel := context.WithTimeout(m.ctx, 30*time.Minute)
 	stop := context.AfterFunc(request, cancel)
+	p.imported.Store(0)
+	p.stopping = false
 	p.pull = cancel
 	p.idle = make(chan struct{})
 	defer close(p.idle)
@@ -279,7 +302,7 @@ func (m *SyncManager) pull(request context.Context, name, deviceID string, sched
 	defer cancel()
 	client := NewClient(t)
 	defer client.Close()
-	count, pullErr := client.pullHistory(ctx, m.store)
+	pullErr := client.pullHistory(ctx, m.store, &p.imported)
 	if ctx.Err() == nil && !errors.Is(pullErr, errPairAgain) && !errors.Is(pullErr, ErrUnknownTarget) {
 		if err := client.pullPreferences(ctx, m.store, m.apply); err != nil && ctx.Err() == nil {
 			m.warn(err)
@@ -301,7 +324,10 @@ func (m *SyncManager) pull(request context.Context, name, deviceID string, sched
 	if current != t {
 		return status, ErrUnknownTarget
 	}
-	status.Imported = count
+	status.Imported = p.imported.Load()
+	if p.stopping {
+		return status, errors.Join(context.Canceled, m.store.SaveSyncStatus(t.DeviceID, status))
+	}
 	status.LastError = ""
 	if pullErr == nil {
 		status.LastSuccess = time.Now().UTC().Format(time.RFC3339)
