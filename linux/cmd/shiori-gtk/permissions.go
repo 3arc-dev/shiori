@@ -89,6 +89,32 @@ func permissionOptions(e domain.Event, quick bool) []domain.Event {
 	return options
 }
 
+func permissionLabel(choice domain.Event) string {
+	name := str(choice, "name")
+	switch choice["kind"] {
+	case "allow_once":
+		if name == "" || name == "Allow" || name == "Allow once" || name == "Approve" {
+			return tr("Allow once")
+		}
+	case "reject_once":
+		if name == "" || name == "Reject" || name == "Deny" || name == "Deny once" {
+			return tr("Deny once")
+		}
+	case "allow_always", "reject_always":
+		scope := tr("Always allow")
+		if choice["kind"] == "reject_always" {
+			scope = tr("Always deny")
+		}
+		if name == "" || approvalMessage(name) == scope {
+			return scope
+		}
+		return scope + "  ·  " + approvalMessage(name)
+	}
+	// A provider can use allow_once for an entire turn, or give the
+	// operation a more specific scope than the kind alone conveys.
+	return approvalMessage(str(choice, "name", "optionId"))
+}
+
 func approvalScore(e domain.Event) string {
 	if e["approvalSource"] == "secret" || e["masked"] == true && e["approvalSource"] != "model" {
 		return ""
@@ -275,19 +301,8 @@ func (w *window) approvalCard(card requestCard) *gtk.Box {
 	}
 	for _, choice := range permissionOptions(event, card.popup) {
 		id := str(choice, "optionId")
-		name := approvalMessage(str(choice, "name", "optionId"))
-		switch choice["kind"] {
-		case "allow_once":
-			name = tr("Allow once")
-		case "reject_once":
-			name = tr("Deny once")
-		case "allow_always":
-			name = tr("Always allow") + "  ·  " + name
-		case "reject_always":
-			name = tr("Always deny") + "  ·  " + name
-		}
 		btn := button("", func() { w.answerRequest(card, id) })
-		l := label(name)
+		l := label(permissionLabel(choice))
 		l.SetWrap(true)
 		btn.SetChild(l)
 		btn.SetSensitive(!card.sending)

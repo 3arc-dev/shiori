@@ -74,6 +74,22 @@ func TestApprovalActionsRequireCurrentRequestAndTypedPopupChoice(t *testing.T) {
 	}
 }
 
+func TestPermissionLabelPreservesScope(t *testing.T) {
+	prev := japanese
+	defer func() { japanese = prev }()
+	for _, ja := range []bool{false, true} {
+		japanese = ja
+		turn := permissionLabel(domain.Event{"kind": "allow_once", "name": "Allow for this turn"})
+		one := permissionLabel(domain.Event{"kind": "allow_once", "name": "Allow"})
+		if turn != approvalMessage("Allow for this turn") || one != tr("Allow once") || one == turn {
+			t.Fatal("ambiguous approval scope", one, turn)
+		}
+		if label := permissionLabel(domain.Event{"kind": "reject_once", "name": "Stop and report"}); label != "Stop and report" {
+			t.Fatal(label)
+		}
+	}
+}
+
 func TestUnknownApprovalSendRecoveryPreservesInput(t *testing.T) {
 	s := session{Thread: domain.Thread{ID: "abc", Draft: &domain.Draft{Prompt: "retain this"}}}
 	e := editSession(s)
