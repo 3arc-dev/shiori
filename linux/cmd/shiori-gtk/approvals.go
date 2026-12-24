@@ -496,6 +496,7 @@ func (a *approvalEditor) history(s session, rules *gtk.TextView) {
 	var history struct {
 		Entries []struct {
 			ID, Title, Source, Outcome, Reason, Summary, Execution, Model string
+			LatencyMS                                                     *int64
 			Suggestions, Operations                                       []string
 			RuleLines                                                     []int
 		}
@@ -571,17 +572,37 @@ func (a *approvalEditor) history(s session, rules *gtk.TextView) {
 	}
 	render := func() {
 		status.SetText(fmt.Sprintf(tr("%d approvals  ·  %d matches  ·  %d previously denied matches"), len(history.Entries), len(matches.MatchedIDs), len(matches.DeniedIDs)))
+		selected := make(map[int]bool)
+		review := button("", func() {
+			var suggestions []string
+			for i, item := range history.Entries {
+				if selected[i] {
+					suggestions = mergeRules(suggestions, item.Suggestions)
+				}
+			}
+			appendRules(suggestions)
+		})
+		update := func() {
+			review.SetLabel(fmt.Sprintf(tr("Review selected (%d)…"), len(selected)))
+			review.SetSensitive(len(selected) > 0)
+		}
+		update()
 		var all []string
-		for _, item := range history.Entries {
+		for i, item := range history.Entries {
 			state := approvalLabel(item.Source) + "  ·  " + approvalLabel(item.Outcome)
 			matched := slices.Contains(matches.MatchedIDs, item.ID)
-			if matched {
-				state += tr("  ·  Matches current rules")
-			}
 			card := column(4, label(state, "heading"))
+			if slices.Contains(matches.DeniedIDs, item.ID) {
+				card.Append(paragraph(tr("Previously denied, now matches these rules"), "error"))
+			} else if matched {
+				card.Append(label(tr("Matches current rules"), "dim-label"))
+			}
 			if item.Source == "secret" {
 				card.Append(label(tr("Sensitive operation  ·  arguments hidden")))
 			} else {
+				if audit := approvalAudit(item.Model, item.LatencyMS, item.Execution); audit != "" {
+					card.Append(paragraph(audit, "dim-label"))
+				}
 				if item.Title != "" {
 					card.Append(paragraph(approvalTitle(item.Title)))
 				}
@@ -598,19 +619,24 @@ func (a *approvalEditor) history(s session, rules *gtk.TextView) {
 					card.Append(label(fmt.Sprintf(tr("Rule lines %v"), item.RuleLines), "dim-label"))
 				}
 				if canAdd && !matched && item.Outcome == "allowed" && item.Source == "manual" && len(item.Suggestions) > 0 {
-					card.Append(button(tr("Review suggestion…"), func() { appendRules(item.Suggestions) }))
-					for _, r := range item.Suggestions {
-						if !slices.Contains(all, r) {
-							all = append(all, r)
+					pick := check(tr("Select"), false)
+					pick.ConnectToggled(func() {
+						if pick.Active() {
+							selected[i] = true
+						} else {
+							delete(selected, i)
 						}
-					}
+						update()
+					})
+					card.Append(row(8, pick, button(tr("Review suggestion…"), func() { appendRules(item.Suggestions) })))
+					all = mergeRules(all, item.Suggestions)
 				}
 			}
 			list.Append(card)
 			list.Append(gtk.NewSeparator(gtk.OrientationHorizontal))
 		}
 		if len(all) > 0 {
-			b.Append(button(tr("Review all unmatched suggestions…"), func() { appendRules(all) }))
+			b.Append(row(8, review, button(tr("Review all unmatched suggestions…"), func() { appendRules(all) })))
 		}
 	}
 	a.w.rpc("autoApproval.history", params{"threadId": s.ID}, &history, func(err error) {

@@ -243,7 +243,7 @@ func (l *approvalLifecycle) allowJob(ctx context.Context, id string, generation 
 		a.ReasonCode = "allowed"
 		// Configuration strings are not a confidentiality boundary. Never expose a
 		// custom model identifier or free-form reason in the public projection.
-		a.Model = lifecyclePublicModel(job.settings.Model)
+		a.Model = domain.PublicApprovalModel(job.settings.Model)
 		a.LatencyMS = time.Since(p.started).Milliseconds()
 		if a.LatencyMS < 0 {
 			a.LatencyMS = 0
@@ -428,18 +428,6 @@ func sessionAuditCommand(raw string) (command, summary string) {
 		descriptions = append(descriptions, description)
 	}
 	return "", strings.Join(descriptions, "\n")
-}
-
-// Model names are public only when explicitly reviewed; custom identifiers may
-// contain secrets and are never passed through merely because they look valid.
-func lifecyclePublicModel(model string) string {
-	switch model {
-	case "gpt-6-luna", "gpt-5.4-mini", "gpt-5.4", "claude-haiku-4-5", "claude-haiku-4-5-20251001",
-		"haiku", "sonnet", "opus", "gpt-4.1-mini", "gpt-4.1-nano", "gpt-4o-mini", "gemini-2.5-flash", "gemini-2.5-flash-lite":
-		return model
-	default:
-		return "redacted"
-	}
 }
 
 func (l *approvalLifecycle) saveAudit(a lifecycleAudit) error {

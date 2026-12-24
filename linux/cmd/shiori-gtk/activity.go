@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -22,6 +23,21 @@ func pretty(v any) string {
 	}
 	b, _ := json.MarshalIndent(v, "", "  ")
 	return string(b)
+}
+
+func approvalAudit(model string, latency *int64, outcome string) string {
+	var parts []string
+	if model != "" {
+		parts = append(parts, approvalMessage(domain.PublicApprovalModel(model)))
+	}
+	if latency != nil && *latency >= 0 && *latency <= 86_400_000 {
+		parts = append(parts, fmt.Sprintf("%d ms", *latency))
+	}
+	switch outcome {
+	case "decision_recorded", "response_sent", "completed", "outcome_unknown", "manual":
+		parts = append(parts, approvalLabel(outcome))
+	}
+	return strings.Join(parts, "  ·  ")
 }
 
 func approvalText(event domain.Event) string {
@@ -53,6 +69,18 @@ func approvalText(event domain.Event) string {
 	}
 	if c, ok := event["approvalContext"].(map[string]any); ok && !masked {
 		lines = append(lines, approvalDetails(c)...)
+	}
+	if event["approvalSource"] == "model" || event["autoApprovedReason"] == "model" {
+		if at := str(event, "timestamp"); len(at) <= 40 && domain.ValidTime(at) {
+			lines = append(lines, localTimestamp(at))
+		}
+		var latency *int64
+		if ms, err := strconv.ParseInt(fmt.Sprint(event["latencyMs"]), 10, 64); err == nil {
+			latency = &ms
+		}
+		if audit := approvalAudit(str(event, "model"), latency, str(event, "outcome")); audit != "" {
+			lines = append(lines, audit)
+		}
 	}
 	if review := approvalScore(event); review != "" {
 		lines = append(lines, review)

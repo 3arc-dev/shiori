@@ -221,3 +221,19 @@ func TestApprovalConflictMergesEditsWithoutChangingDestinations(t *testing.T) {
 		t.Fatal("destination changed without fresh consent")
 	}
 }
+
+func TestApprovalAuditRestrictsReviewerMetadata(t *testing.T) {
+	event := domain.Event{"approvalSource": "model", "masked": true, "command": "hidden content", "model": "private-name", "timestamp": "private-time", "outcome": "private-execution", "latencyMs": float64(86400001)}
+	if text := approvalText(event); text != "redacted" {
+		t.Fatal("exposed private or invalid audit fields", text)
+	}
+	event["model"], event["latencyMs"], event["outcome"] = "sonnet", float64(0), "response_sent"
+	event["timestamp"] = "2026-12-20T10:11:12Z"
+	if text := approvalText(event); text != localTimestamp(str(event, "timestamp"))+"\nsonnet  ·  0 ms  ·  Response sent" {
+		t.Fatal(text)
+	}
+	event["approvalSource"] = "secret"
+	if text := approvalText(event); strings.Contains(text, "sonnet") || strings.Contains(text, "0 ms") {
+		t.Fatal(text)
+	}
+}

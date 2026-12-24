@@ -70,7 +70,7 @@ func approvalHistory(thread domain.Thread, rules approvalRules) []ApprovalHistor
 				continue
 			}
 			if model := str(event["model"]); model != "" {
-				entry.Model = lifecyclePublicModel(model)
+				entry.Model = domain.PublicApprovalModel(model)
 			}
 			if ms, err := strconv.ParseInt(fmt.Sprint(event["latencyMs"]), 10, 64); err == nil && ms >= 0 && ms <= 86_400_000 {
 				entry.LatencyMS = &ms
