@@ -434,12 +434,20 @@ func TestCodexLocalApproval(t *testing.T) {
 			}
 			bin := filepath.Join(t.TempDir(), "codex")
 			if err := os.WriteFile(bin, []byte(`#!/bin/sh
-cat >/dev/null
+case "$(cat)" in
+ *"$EXPECTED_SCOPE"*) ;;
+ *) exit 4 ;;
+esac
 echo '{"decision":"allow","summary":"Check status.","reason":"inspection","confidence":1,"risk":"low"}'
 `), 0700); err != nil {
 				t.Fatal(err)
 			}
 			t.Setenv("SHIORI_CODEX_BIN", bin)
+			scope := "registered checkout"
+			if mode == "linkedModel" || mode == "moved" {
+				scope = "linked worktree"
+			}
+			t.Setenv("EXPECTED_SCOPE", `"directoryScope":"`+scope+`"`)
 			m := codexLocalRequest(t, cwd)
 			want := mode
 			reason := ""
