@@ -597,3 +597,32 @@ func TestModelDefaultEffortAndOptions(t *testing.T) {
 		t.Fatal("selected an unavailable default")
 	}
 }
+
+func TestLatestReplyForkUsesLastCompletedText(t *testing.T) {
+	turn := func(id, status, text string) domain.Turn {
+		return domain.Turn{ID: id, Status: status, Events: []domain.Event{{"type": "text", "text": text}}}
+	}
+	s := session{Thread: domain.Thread{ID: "source", Turns: []domain.Turn{
+		turn("first", "completed", "first reply"), turn("last", "completed", "last reply"),
+		turn("empty", "completed", " \n"), turn("failed", "error", "partial reply"), turn("busy", "running", "streaming"),
+	}}}
+	if s.latestReply() != "last" {
+		t.Fatal(s.latestReply())
+	}
+	s.Turns = s.Turns[2:]
+	if s.latestReply() != "" {
+		t.Fatal("no complete reply with text")
+	}
+	s.Turns, s.FinishedTurnCount = nil, 4
+	w := window{sel: "other"}
+	hasFork := func() bool {
+		return slices.ContainsFunc(w.sessionActions(s), func(a action) bool { return a.label == tr("Fork from latest reply") })
+	}
+	if !hasFork() {
+		t.Fatal("missing from sidebar summary")
+	}
+	s.ReadOnly = true
+	if hasFork() {
+		t.Fatal("offered a fork of a read-only session")
+	}
+}

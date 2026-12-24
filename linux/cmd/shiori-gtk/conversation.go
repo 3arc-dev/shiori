@@ -506,7 +506,7 @@ func (w *window) renderTurn(s session, i int) *gtk.Box {
 	}
 	var controls []action
 	if s.writable() && t.Status == "completed" && strings.TrimSpace(response) != "" {
-		controls = append(controls, action{tr("Fork from this reply"), func() { w.fork(id) }})
+		controls = append(controls, action{tr("Fork from this reply"), func() { w.fork(s, id) }})
 	}
 	if s.canRewind() {
 		controls = append(controls, action{tr("Rewind to this prompt…"), func() { w.rewind(id) }})

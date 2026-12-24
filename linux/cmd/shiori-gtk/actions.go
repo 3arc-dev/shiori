@@ -105,6 +105,9 @@ func (w *window) sessionActions(s session) []action {
 	if s.archived() {
 		actions = append(actions, action{tr("Restore session"), func() { w.mutate("threads.unarchive", args, nil) }})
 	} else {
+		if s.finishedCount() > 0 {
+			actions = append(actions, action{tr("Fork from latest reply"), func() { w.fork(s, "") }})
+		}
 		actions = append(actions, action{tr("Rename…"), func() { w.rename(s) }})
 		if !s.Running() {
 			if s.canHandoff() {
@@ -197,11 +200,44 @@ func (w *window) rename(s session) {
 	name.SelectRegion(0, -1)
 }
 
-func (w *window) fork(turnID string) {
-	id := w.sel
-	w.mutate("threads.fork", params{"id": id, "turnId": turnID}, func(m mutation) {
-		if w.sel == id {
-			w.open(m.ID)
+func (s session) latestReply() string {
+	for _, t := range slices.Backward(s.Turns) {
+		if t.Status == "completed" && strings.TrimSpace(domain.TurnText(t)) != "" {
+			return t.ID
+		}
+	}
+	return ""
+}
+
+func (w *window) fork(source session, turnID string) {
+	selection := w.sel
+	key := "threads.fork/" + source.ID
+	if !source.writable() || w.pending[key] || !w.saved(selection) {
+		return
+	}
+	create := func(turn string) {
+		w.mutate("threads.fork", params{"id": source.ID, "turnId": turn}, func(m mutation) {
+			if w.sel == selection {
+				w.open(m.ID)
+			}
+		})
+	}
+	if turnID != "" {
+		create(turnID)
+		return
+	}
+	// A sidebar summary has no turns, and the most recent page can contain
+	// only stopped, failed or empty replies. Resolve the boundary on demand.
+	w.pending[key] = true
+	var detail session
+	w.rpc("threads.get", params{"id": source.ID}, &detail, func(err error) {
+		delete(w.pending, key)
+		if err != nil {
+			w.notice(errorText(err))
+		} else if reply := detail.latestReply(); reply == "" || !detail.writable() || !matchesSession(detail, source.ID, source.Ref) {
+			w.notice(tr("No completed reply is available to fork."))
+		} else {
+			create(reply)
 		}
 	})
 }

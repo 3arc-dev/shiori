@@ -47,6 +47,11 @@ func TestApprovalActionsRequireCurrentRequestAndTypedPopupChoice(t *testing.T) {
 		t.Fatal("acknowledged response reappeared")
 	}
 	delete(w.answering, card.id)
+	w.sessions[0].ReadOnly = true
+	if len(w.requestCards()) != 0 || w.canSubmitAnswer(popup, "yes") {
+		t.Fatal("offered a local approval for a read-only session")
+	}
+	w.sessions[0].ReadOnly = false
 	no := false
 	w.sessions[0].CanAnswerPermission = &no
 	if w.canSubmitAnswer(popup, "yes") {

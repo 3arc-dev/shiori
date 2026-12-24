@@ -3,6 +3,8 @@ package main
 // English labels double as keys. Keep messages from the core and approvals
 // in separate tables so free-form text is never translated as a control.
 var japaneseUI = map[string]string{
+	"Fork from latest reply":                   "最新の返信から分岐",
+	"No completed reply is available to fork.": "分岐できる完了済みの返信がありません。",
 	"Font":            "フォント",
 	"Favorite":        "お気に入り",
 	"All themes":      "すべてのテーマ",
