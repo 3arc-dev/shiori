@@ -24,6 +24,7 @@ type readingPosition struct {
 }
 
 type conversation struct {
+	liveLogs                                       map[string]logPosition
 	diagrams                                       diagramRenderer
 	chatPane, feed, past, turns, tail, jumpButtons *gtk.Box
 	chatScroll                                     *gtk.ScrolledWindow
@@ -79,6 +80,7 @@ func (w *window) resetChat() {
 	w.visible = nil
 	w.first = -1
 	w.expanded = map[string]bool{}
+	w.liveLogs = map[string]logPosition{}
 	w.positioned = false
 	w.historyFor = nil
 	w.restoreGap, w.jumpAfterLoad = 0, false
@@ -240,6 +242,14 @@ func (w *window) renderConversation() {
 		i++
 	}
 	for _, v := range w.visible[i:] {
+		if v.turn.Status == "running" {
+			// Unparenting a selectable label releases the primary selection.
+			for key, log := range w.liveLogs {
+				log.from, log.to, _ = log.text.SelectionBounds()
+				log.focused = log.text.HasFocus()
+				w.liveLogs[key] = log
+			}
+		}
 		w.turns.Remove(v.view)
 	}
 	w.visible = slices.Delete(w.visible, i, len(w.visible))
@@ -247,6 +257,9 @@ func (w *window) renderConversation() {
 		v := w.renderTurn(*s, j)
 		w.turns.Append(v)
 		w.visible = append(w.visible, turnView{turns[j], v, s.writable(), s.canRewind()})
+	}
+	if len(w.liveLogs) > 0 && (len(turns) == 0 || turns[len(turns)-1].Status != "running") {
+		w.liveLogs = map[string]logPosition{}
 	}
 	if e != nil && e.unavailable {
 		w.feed.SetVAlign(gtk.AlignStart)

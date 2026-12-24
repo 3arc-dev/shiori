@@ -626,3 +626,38 @@ func TestLatestReplyForkUsesLastCompletedText(t *testing.T) {
 		t.Fatal("offered a fork of a read-only session")
 	}
 }
+
+func TestActivitySummarySurvivesCompletionAndHidesSensitiveTools(t *testing.T) {
+	tool := func(name, status string, input any) domain.Event {
+		return domain.Event{"type": "tool", "name": name, "input": input, "status": status}
+	}
+	hidden := tool("private tool", "failed", "secret command")
+	hidden["masked"] = true
+	hidden["output"] = "Connected to crit daemon at http://localhost:9000"
+	review := tool("command_execution", "running", "/bin/bash -lc 'crit review'")
+	live := tool("bash", "in_progress", params{"command": "go test ./..."})
+	started := "2026-09-09T07:21:30Z"
+	live["startedAt"] = started
+	tu := domain.Turn{Status: "running", SentAt: started, Events: []domain.Event{
+		hidden, tool("file_change", "completed", params{"changes": []any{params{"path": "main.go"}, params{"path": "main.go"}}}),
+		tool("edit", "completed", params{"file_path": "main.go"}), tool("shell", "failed", "make check"), live, review,
+	}}
+	a := summarizeActivity(tu)
+	if !a.review || a.reviewURL != "" || a.started.IsZero() || strings.Contains(strings.Join(a.failed, " "), "private") || !slices.Equal(a.files, []string{"main.go"}) || !slices.Equal(a.failed, []string{"Sensitive operation  ·  arguments hidden", "shell  ·  make check"}) {
+		t.Fatalf("%+v", a)
+	}
+	review["input"] = "crit status"
+	review["output"] = "Connected to crit daemon at http://localhost:1000.evil.example"
+	if a = summarizeActivity(tu); a.review || a.reviewURL != "" || !strings.Contains(a.title, "go test") {
+		t.Fatalf("%+v", a)
+	}
+	review["input"] = "sleep 3 && tail /tmp/result"
+	review["output"] = "Connected to crit daemon at http://127.0.0.1:7890 (session test)"
+	if a = summarizeActivity(tu); !a.review || a.reviewURL != "http://127.0.0.1:7890" {
+		t.Fatalf("%+v", a)
+	}
+	live["status"], review["status"], tu.Status = "completed", "completed", "completed"
+	if a = summarizeActivity(tu); a.review || !a.started.IsZero() || a.title != "6 tool events" || len(a.failed) != 2 {
+		t.Fatalf("%+v", a)
+	}
+}

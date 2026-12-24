@@ -3,6 +3,12 @@ package main
 // English labels double as keys. Keep messages from the core and approvals
 // in separate tables so free-form text is never translated as a control.
 var japaneseUI = map[string]string{
+	"Input":                                    "入力",
+	"Output":                                   "出力",
+	"Waiting for crit review":                  "crit のレビュー待ち",
+	"Finish the review in crit to continue.":   "crit でレビューを完了すると続行します。",
+	"Failed tools  ·  %d":                      "ツールの失敗  ·  %d件",
+	"Edit targets  ·  %d":                      "編集対象  ·  %d件",
 	"Fork from latest reply":                   "最新の返信から分岐",
 	"No completed reply is available to fork.": "分岐できる完了済みの返信がありません。",
 	"Font":            "フォント",
