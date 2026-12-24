@@ -44,7 +44,7 @@ struct PhoneSettingsDraft {
 }
 
 struct PeerSettings: View {
-    let tab: PeerTab
+    @Binding var tab: PeerTab
     let language: UILanguage
     let daemonConnected: Bool
     @Binding var phone: PhoneSettingsDraft
@@ -63,7 +63,11 @@ struct PeerSettings: View {
         }
         switch tab {
         case .receive:
-            ReceiveSettings(language: language, connections: connections)
+            ReceiveSettings(language: language, connections: connections) {
+                guard !connections.work.busy else { return }
+                if connections.current.target != nil { connections.current.select(nil) }
+                tab = .targets
+            }
         case .targets:
             TargetSettings(language: language, work: connections.work, targets: $connections.targets,
                            current: $connections.current, pairing: $connections.pairing,
@@ -409,6 +413,7 @@ private struct PeerPreferences: View {
 private struct ReceiveSettings: View {
     let language: UILanguage
     let connections: PeerConnections
+    let addFromURI: () -> Void
     @Environment(\.scenePhase) private var phase
     @State private var work = PeerWork()
     @State private var devices: [RemoteDevice] = []
@@ -424,6 +429,8 @@ private struct ReceiveSettings: View {
     var body: some View {
         Form {
             PeerControls(work: work, language: language, reload: reload)
+            Button(UIString.peerAddFromURI.text(language), action: addFromURI)
+                .disabled(work.busy || connections.work.busy)
             Section {
                 if let pollError {
                     Text(verbatim: pollError).foregroundStyle(.red)
@@ -698,7 +705,14 @@ struct TargetSelection {
     var sessionID = ""
     var session: PeerSession?
     var problem: String?
-    var unknown = false
+    private var unknownTargets: Set<PeerTarget> = []
+    var unknown: Bool {
+        get { target.map(unknownTargets.contains) ?? false }
+        set {
+            guard let target else { return }
+            if newValue { unknownTargets.insert(target) } else { unknownTargets.remove(target) }
+        }
+    }
     var source: ThreadRef?
     var snapshot = false
     var turns = 3
@@ -714,9 +728,11 @@ struct TargetSelection {
 
     mutating func select(_ next: PeerTarget?) {
         let pending = unresolved
+        let unknown = unknownTargets
         self = TargetSelection()
         target = next
         unresolved = pending
+        unknownTargets = unknown
     }
 
     mutating func recordHandoff(_ receipt: PeerHandoff) {
@@ -791,6 +807,8 @@ private struct TargetSettings: View {
                     Text(UIString.peerCancelInfo.text(language)).foregroundStyle(.secondary)
                 }
             }
+            Button(UIString.peerAddFromURI.text(language)) { select(nil) }
+                .disabled(work.busy || current.target == nil)
             if !targets.isEmpty {
                 Picker(UIString.peerTarget.text(language), selection: Binding(
                     get: { current.target?.name ?? "" },
