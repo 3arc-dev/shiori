@@ -164,6 +164,13 @@ func (a *approvalEditor) draw() {
 
 func (a *approvalEditor) globalJudge() {
 	j, b := &a.judge, a.panel
+	setModel := func(id string) {
+		j.Model = id
+		if j.Preset == "session" {
+			d := domain.Draft{Provider: j.Provider, Model: &j.Model}
+			j.Effort = textValue(domain.StringValue(a.w.modelEffort(d)))
+		}
+	}
 	on := check(tr("Enable model review for unmatched operations"), j.Enabled)
 	on.ConnectToggled(func() { j.Enabled = on.Active(); a.changed() })
 	b.Append(on)
@@ -196,13 +203,8 @@ func (a *approvalEditor) globalJudge() {
 				j.Effort = ""
 				glib.IdleAdd(a.draw)
 			})))
-			options := []string{""}
-			for _, m := range a.w.models.options(j.Provider) {
-				options = append(options, m.ID)
-			}
-			if j.Model != "" && !slices.Contains(options, j.Model) {
-				options = append(options, j.Model)
-			}
+			options, _ := a.w.modelChoices(domain.Draft{Provider: j.Provider, Model: &j.Model}, tr("Choose model"))
+			options = a.w.modelMenu(j.Provider, options)
 			if len(options) > 1 {
 				b.Append(namedField(tr("Models"), dropdown(options, j.Model, func(id string) string {
 					if id == "" {
@@ -210,8 +212,7 @@ func (a *approvalEditor) globalJudge() {
 					}
 					return id
 				}, func(m string) {
-					j.Model = m
-					j.Effort = ""
+					setModel(m)
 					glib.IdleAdd(a.draw)
 				})))
 			}
@@ -228,25 +229,34 @@ func (a *approvalEditor) globalJudge() {
 		}
 	}
 	model := field(j.Model, tr("Model ID"))
-	model.ConnectChanged(func() { j.Model = strings.TrimSpace(model.Text()); a.changed() })
 	b.Append(namedField(tr("Model ID"), model))
-	if j.Preset == "session" {
-		efforts := []string{"", "off", "minimal", "low", "medium", "high", "xhigh", "max", "ultra", "persistent"}
-		for _, option := range a.w.models.options(j.Provider) {
-			if option.ID == j.Model && len(option.Efforts) > 0 {
-				efforts = append([]string{""}, option.Efforts...)
-			}
+	effortRow := row(4)
+	drawEffort := func() {
+		clear(effortRow)
+		d := domain.Draft{Provider: j.Provider, Model: &j.Model, Effort: effortValue(j.Effort)}
+		efforts := a.w.effortChoices(d)
+		effortRow.SetVisible(len(efforts) > 1)
+		if len(efforts) < 2 {
+			return
 		}
-		if !slices.Contains(efforts, j.Effort) {
-			efforts = append(efforts, j.Effort)
-		}
-		b.Append(namedField(tr("Effort"), dropdown(efforts, j.Effort, func(k string) string {
+		effortRow.Append(namedField(tr("Effort"), dropdown(efforts, j.Effort, func(k string) string {
 			if k == "" {
 				return tr("Default")
 			}
 			return k
 		}, func(v string) { j.Effort = v; a.changed() })))
 	}
+	if j.Preset == "session" {
+		b.Append(effortRow)
+		drawEffort()
+	}
+	model.ConnectChanged(func() {
+		setModel(strings.TrimSpace(model.Text()))
+		if j.Preset == "session" {
+			drawEffort()
+		}
+		a.changed()
+	})
 	timeout := field(strconv.Itoa(j.TimeoutSeconds), tr("1 to 30"))
 	conf := field(strconv.FormatFloat(j.MinConfidence, 'f', -1, 64), tr("0.90 to 1"))
 	timeout.ConnectChanged(func() { j.TimeoutSeconds, _ = strconv.Atoi(timeout.Text()); a.changed() })

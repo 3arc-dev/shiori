@@ -247,8 +247,9 @@ func modeName(m string) string {
 }
 
 type modelOption struct {
-	ID, Label, DefaultEffort string
-	Efforts                  []string
+	ID, Label, DefaultEffort, ResolvedModel string
+	Efforts                                 []string
+	variants                                map[string]string
 }
 type catalog struct {
 	Codex, Claude, Pi, Agy, Cursor []modelOption

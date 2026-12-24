@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"fmt"
 	"slices"
 	"strings"
@@ -25,6 +26,7 @@ func (w *window) loadModels(refresh bool) {
 			}
 			return
 		}
+		models.Agy = groupAgyModels(models.Agy)
 		w.models = models
 		w.issues = ""
 		if refresh {
@@ -196,6 +198,97 @@ func check(text string, active bool) *gtk.CheckButton {
 	return b
 }
 
+var effortLevels = []string{"off", "minimal", "low", "medium", "high", "xhigh", "max", "ultra", "persistent"}
+
+// Antigravity encodes reasoning in the model ID. Group only IDs reported by
+// the CLI and keep the exact wire IDs, including separate fast variants.
+func groupAgyModels(options []modelOption) []modelOption {
+	var models []modelOption
+	index := map[string]int{}
+	for _, m := range options {
+		if m.ID == "" {
+			continue
+		}
+		id := strings.TrimSuffix(m.ID, "-fast")
+		base, effort := m.ID, ""
+		if dash := strings.LastIndexByte(id, '-'); dash > 0 && domain.ValidEffort(id[dash+1:]) {
+			effort, base = id[dash+1:], id[:dash]+m.ID[len(id):]
+		}
+		i, found := index[base]
+		if !found {
+			i = len(models)
+			index[base] = i
+			models = append(models, modelOption{Label: base, variants: map[string]string{}})
+		}
+		family := &models[i]
+		family.variants[effort] = m.ID
+		if (!found || effort == "") && m.Label != "" && m.Label != m.ID {
+			name := strings.TrimSuffix(m.Label, " (default)")
+			if effort != "" {
+				for _, suffix := range []string{" (" + effort + ")", " " + effort} {
+					if strings.HasSuffix(strings.ToLower(name), suffix) {
+						name = name[:len(name)-len(suffix)]
+						break
+					}
+				}
+			}
+			family.Label = name
+		}
+		if strings.HasSuffix(m.Label, " (default)") {
+			family.ID = m.ID
+		}
+	}
+	for i := range models {
+		family := &models[i]
+		for _, level := range effortLevels {
+			if family.variants[level] != "" {
+				family.Efforts = append(family.Efforts, level)
+			}
+		}
+		family.ID = cmp.Or(family.ID, family.variants[""], family.variants["high"], family.variants["medium"])
+		if family.ID == "" {
+			family.ID = family.variants[family.Efforts[0]]
+		}
+	}
+	return models
+}
+
+func (w *window) modelSelection(d domain.Draft) (modelOption, string) {
+	id := textValue(d.Model)
+	for _, option := range w.models.options(d.Provider) {
+		for effort, variant := range option.variants {
+			if variant == id {
+				return option, effort
+			}
+		}
+		if option.ID == id {
+			return option, textValue(domain.StringValue(d.Effort))
+		}
+	}
+	// Claude lists aliases. Keep an existing version pin and use its
+	// matching alias only for reasoning capabilities.
+	if d.Provider == "claude" && id != "" {
+		for _, alias := range w.models.Claude {
+			if alias.ResolvedModel == id {
+				alias.ID, alias.Label = id, id
+				return alias, textValue(domain.StringValue(d.Effort))
+			}
+		}
+	}
+	return modelOption{ID: id}, textValue(domain.StringValue(d.Effort))
+}
+
+func (w *window) setEffort(d *domain.Draft, value string) {
+	if d.Provider == "agy" {
+		m, _ := w.modelSelection(*d)
+		if id := m.variants[value]; id != "" {
+			d.Model, d.Effort = &id, nil
+		}
+		return
+	}
+	d.Effort = effortValue(value)
+}
+
 func (w *window) modelChoices(d domain.Draft, defaultModel string) ([]string, map[string]string) {
 	ids := []string{""}
 	names := map[string]string{"": defaultModel}
@@ -209,9 +302,9 @@ func (w *window) modelChoices(d domain.Draft, defaultModel string) ([]string, ma
 			names[m.ID] = m.ID
 		}
 	}
-	if current := textValue(d.Model); !slices.Contains(ids, current) {
-		ids = append(ids, current)
-		names[current] = current
+	if current, _ := w.modelSelection(d); !slices.Contains(ids, current.ID) {
+		ids = append(ids, current.ID)
+		names[current.ID] = current.ID
 	}
 	return ids, names
 }
@@ -228,22 +321,33 @@ func (w *window) agentForm(d *domain.Draft, available []string, requireModel boo
 		ids, names := w.modelChoices(*d, defaultModel)
 		ids = w.modelMenu(d.Provider, ids)
 		custom := field(textValue(d.Model), placeholder)
+		syncingModel := false
 		efforts := row(4)
 		drawEffort := func() {
 			clear(efforts)
 			values := w.effortChoices(*d)
-			key := textValue(domain.StringValue(d.Effort))
+			_, key := w.modelSelection(*d)
 			efforts.SetVisible(len(values) > 1)
+			if len(values) < 2 {
+				return
+			}
 			efforts.Append(namedField(tr("Effort"), dropdown(values, key, func(v string) string {
 				if v == "" {
 					return tr("Default")
 				}
 				return v
-			}, func(v string) { d.Effort = effortValue(v) })))
+			}, func(v string) {
+				w.setEffort(d, v)
+				if d.Provider == "agy" {
+					syncingModel = true
+					custom.SetText(textValue(d.Model))
+					syncingModel = false
+				}
+			})))
 		}
 		custom.ConnectChanged(func() {
 			id := strings.TrimSpace(custom.Text())
-			if id == textValue(d.Model) {
+			if syncingModel || id == textValue(d.Model) {
 				return
 			}
 			d.Model = nil
@@ -253,8 +357,8 @@ func (w *window) agentForm(d *domain.Draft, available []string, requireModel boo
 			d.Effort = w.modelEffort(*d)
 			drawEffort()
 		})
-		current := textValue(d.Model)
-		modelList := dropdown(ids, current, func(id string) string {
+		current, _ := w.modelSelection(*d)
+		modelList := dropdown(ids, current.ID, func(id string) string {
 			name := []rune(names[id])
 			if len(name) > 42 {
 				return string(name[:40]) + "…"
@@ -348,6 +452,8 @@ func (w *window) rememberModel(d domain.Draft) {
 	}
 	p.Provider, p.LastModel, p.LastEffort, p.LastFast = d.Provider, model, effort, fast
 	if model != "" {
+		chosen, _ := w.modelSelection(d)
+		model = chosen.ID
 		if p.RecentModels == nil {
 			p.RecentModels = make(map[string][]string)
 		}
@@ -371,7 +477,7 @@ func (w *window) newSessionModel() domain.Draft {
 	}
 	d.Fast = d.Provider == "codex" && p.LastFast
 	d.Effort = w.modelEffort(d)
-	if d.Effort == nil && domain.ValidEffort(p.LastEffort) && slices.Contains(w.effortChoices(d), p.LastEffort) {
+	if d.Provider != "agy" && d.Effort == nil && domain.ValidEffort(p.LastEffort) && slices.Contains(w.effortChoices(d), p.LastEffort) {
 		d.Effort = effortValue(p.LastEffort)
 	}
 	return d
@@ -396,28 +502,26 @@ func (w *window) modelMenu(provider string, models []string) []string {
 }
 
 func (w *window) modelEffort(d domain.Draft) []byte {
-	for _, m := range w.models.options(d.Provider) {
-		if m.ID == textValue(d.Model) && domain.ValidEffort(m.DefaultEffort) && slices.Contains(m.Efforts, m.DefaultEffort) {
-			return effortValue(m.DefaultEffort)
-		}
+	m, _ := w.modelSelection(d)
+	if domain.ValidEffort(m.DefaultEffort) && slices.Contains(m.Efforts, m.DefaultEffort) {
+		return effortValue(m.DefaultEffort)
 	}
 	return nil
 }
 
 func (w *window) effortChoices(d domain.Draft) []string {
+	m, _ := w.modelSelection(d)
+	if d.Provider == "agy" && m.variants[""] == "" {
+		return m.Efforts
+	}
 	values := []string{""}
-	for _, m := range w.models.options(d.Provider) {
-		if m.ID == textValue(d.Model) {
-			for _, effort := range m.Efforts {
-				if domain.ValidEffort(effort) {
-					values = append(values, effort)
-				}
-			}
-			break
+	for _, effort := range m.Efforts {
+		if domain.ValidEffort(effort) {
+			values = append(values, effort)
 		}
 	}
-	if len(values) == 1 && d.Provider != "agy" {
-		values = append(values, "off", "minimal", "low", "medium", "high", "xhigh", "max", "ultra", "persistent")
+	if d.Provider != "agy" && m.Efforts == nil && m.Label == "" {
+		values = append(values, effortLevels...)
 	}
 	if key := textValue(domain.StringValue(d.Effort)); !slices.Contains(values, key) {
 		values = append(values, key)

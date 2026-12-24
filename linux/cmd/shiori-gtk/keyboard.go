@@ -554,6 +554,7 @@ func (w *window) focusOption(index int) {
 	}
 	d := e.value
 	providerIDs := w.enabledProviders(d.Provider)
+	model, effort := w.modelSelection(d)
 	modelIDs, names := w.modelChoices(d, tr("Provider default"))
 	choices := []struct {
 		title, value string
@@ -561,8 +562,8 @@ func (w *window) focusOption(index int) {
 		label        func(string) string
 	}{
 		{tr("Provider"), d.Provider, providerIDs, providerName},
-		{tr("Model"), textValue(d.Model), modelIDs, func(id string) string { return names[id] }},
-		{tr("Effort"), textValue(domain.StringValue(d.Effort)), w.effortChoices(d), func(id string) string {
+		{tr("Model"), model.ID, modelIDs, func(id string) string { return names[id] }},
+		{tr("Effort"), effort, w.effortChoices(d), func(id string) string {
 			if id == "" {
 				return tr("Default")
 			}
@@ -595,7 +596,7 @@ func (w *window) focusOption(index int) {
 				}
 				next.Effort = w.modelEffort(next)
 			case 2:
-				next.Effort = effortValue(value)
+				w.setEffort(&next, value)
 			}
 			w.changeAgent(w.win, e, next, func() { w.focusOption(i) })
 		}
@@ -677,10 +678,11 @@ func (w *window) optionPicker(title string, ids []string, labelFor func(string) 
 			list.Remove(child)
 		}
 		visible = nil
-		needle := strings.ToLower(query.Text())
+		tokens := strings.Fields(strings.ToLower(query.Text()))
 		for i, id := range ids {
 			title := labelFor(id)
-			if !strings.Contains(strings.ToLower(id+" "+title), needle) {
+			text := strings.ToLower(id + " " + title)
+			if slices.ContainsFunc(tokens, func(s string) bool { return !strings.Contains(text, s) }) {
 				continue
 			}
 			visible = append(visible, i)

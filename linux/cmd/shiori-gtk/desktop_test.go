@@ -634,6 +634,13 @@ func TestModelDefaultEffortAndOptions(t *testing.T) {
 	if w.modelEffort(d) != nil {
 		t.Fatal("selected an unavailable default")
 	}
+	id = "claude-pinned-id"
+	d.Provider, d.Effort = "claude", nil
+	w.models.Claude = []modelOption{{ID: "sonnet", ResolvedModel: id, Efforts: []string{"low", "high"}, DefaultEffort: "low"}}
+	selection, _ := w.modelSelection(d)
+	if selection.ID != id || textValue(domain.StringValue(w.modelEffort(d))) != "low" || !slices.Equal(w.effortChoices(d), []string{"", "low", "high"}) {
+		t.Fatal("lost model pin or alias capabilities", selection)
+	}
 }
 
 func TestLatestReplyForkUsesLastCompletedText(t *testing.T) {
@@ -766,5 +773,41 @@ func TestNewSessionModelKeepsOnlyModelChoices(t *testing.T) {
 	w.prefs.HiddenProviders["codex"] = true
 	if d := w.newSessionModel(); d.Provider == "codex" || d.Fast || d.Model != nil || d.Effort != nil {
 		t.Fatal("carried settings across providers", d)
+	}
+}
+
+func TestAntigravityModelChoicesUseReportedIDs(t *testing.T) {
+	options := []modelOption{
+		{ID: "gemini-pro-high", Label: "Gemini Pro (High)"},
+		{ID: "gemini-pro-low", Label: "Gemini Pro (Low) (default)"},
+		{ID: "gemini-pro", Label: "Gemini Pro"},
+		{ID: "gemini-pro-low-fast", Label: "Gemini Pro Fast (Low)"},
+		{ID: "gemini-pro-high-fast", Label: "Gemini Pro Fast (High)"},
+	}
+	for range 2 {
+		w := window{models: catalog{Agy: groupAgyModels(options)}}
+		id := "gemini-pro-high"
+		d := domain.Draft{Provider: "agy", Model: &id}
+		ids, names := w.modelChoices(d, "default")
+		cmd, effort := w.modelSelection(d)
+		if len(ids) != 3 || cmd.ID != "gemini-pro-low" || names[cmd.ID] != "Gemini Pro" || effort != "high" || !slices.Equal(w.effortChoices(d), []string{"", "low", "high"}) {
+			t.Fatal("lost model family, default or effort", ids, names, cmd, effort)
+		}
+		w.setEffort(&d, "")
+		if textValue(d.Model) != "gemini-pro" || d.Effort != nil {
+			t.Fatal("bare variant", d)
+		}
+		id = "gemini-pro-low-fast"
+		d.Model = &id
+		cmd, effort = w.modelSelection(d)
+		if cmd.ID != "gemini-pro-high-fast" || names[cmd.ID] != "Gemini Pro Fast" || effort != "low" || !slices.Equal(w.effortChoices(d), []string{"low", "high"}) {
+			t.Fatal("fast family merged or offered a missing base", cmd, effort)
+		}
+		w.setEffort(&d, "high")
+		w.setEffort(&d, "max")
+		if textValue(d.Model) != "gemini-pro-high-fast" || d.Effort != nil {
+			t.Fatal("invented model", d)
+		}
+		slices.Reverse(options)
 	}
 }
