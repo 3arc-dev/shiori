@@ -255,6 +255,8 @@ func (p peerPage) receive(b *gtk.Box, phone bool) {
 		}
 		busy(true)
 		hideCode()
+		// Use wall time so suspend counts toward the lifetime on Linux.
+		deadline := time.Now().UTC().Add(5 * time.Minute)
 		var result struct{ URI string }
 		p.call(method, nil, &result, func(err error) {
 			if err == nil {
@@ -277,14 +279,20 @@ func (p peerPage) receive(b *gtk.Box, phone bool) {
 				status.SetText(tr("Invalid pairing response."))
 				return
 			}
-			expires = time.Now().Add(5 * time.Minute)
+			expires = deadline
 			code.Append(paragraph(tr("Keep this single-use code private. It expires in five minutes.")))
 			if phone {
 				code.Append(phoneCode(result.URI))
 			} else {
 				code.Append(paragraph(tr("Paste this URI into Add computer on the other computer, then approve the request here.")))
 				code.Append(paragraph(result.URI))
-				code.Append(button(tr("Copy URI"), func() { copyText(result.URI) }))
+				code.Append(button(tr("Copy URI"), func() {
+					if !time.Now().Before(expires) {
+						hideCode()
+						return
+					}
+					copyText(result.URI)
+				}))
 			}
 			code.Append(button(tr("Hide code"), hideCode))
 		})

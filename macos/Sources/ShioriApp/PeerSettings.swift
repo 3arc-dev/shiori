@@ -517,7 +517,14 @@ private struct ReceiveSettings: View {
                         .font(.system(.callout, design: .monospaced))
                 }
                 HStack {
-                    Button(UIString.peerCopyURI.text(language)) { copyToPasteboard(uri) }
+                    Button(UIString.peerCopyURI.text(language)) {
+                        guard let deadline, ContinuousClock().now < deadline else {
+                            hideCode()
+                            expired = true
+                            return
+                        }
+                        copyToPasteboard(uri)
+                    }
                     Button(UIString.peerHide.text(language)) { hideCode() }
                 }
                 Text(UIString.peerCodeInfo.text(language))
