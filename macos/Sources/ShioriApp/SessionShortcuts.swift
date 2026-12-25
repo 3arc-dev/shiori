@@ -41,6 +41,17 @@ enum SessionShortcut: String, CaseIterable, Identifiable {
     }
 }
 
+extension SidebarThreadFamily {
+    func handleDisclosure(_ action: String, expandedIds: inout Set<String>) -> Bool {
+        guard !children.isEmpty else { return false }
+        switch action {
+        case "left": return expandedIds.remove(id) != nil
+        case "right": return expandedIds.insert(id).inserted
+        default: return false
+        }
+    }
+}
+
 struct SidebarCursor {
     var id: String?
 

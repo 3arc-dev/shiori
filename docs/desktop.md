@@ -59,7 +59,7 @@ The part before the dot identifies the context. Session keys follow the prefix. 
 | Keys | Action |
 | --- | --- |
 | Ctrl+B, s | Focus the session list. Move the outline with ↑ / ↓ or k / j, then press Enter to expand or collapse a project, open a session, or activate **Show N More** / **Show Fewer**. The filled row shows the open session. Press i to focus an editable prompt. |
-| h / l | From messages, h focuses the session list. In the list, h moves to the project header or collapses it. Use l to expand a project or open a session and focus messages. |
+| h / l | From messages, h focuses the session list. In the list, h collapses an expanded parent session or project, or moves to the project header. Use l to expand a project or parent session, then l on a session to open its messages. |
 | / | Search sessions from the list |
 | Ctrl+B, m | Focus messages |
 | Ctrl+B, Space | Search sessions |

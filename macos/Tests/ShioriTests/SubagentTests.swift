@@ -17,6 +17,20 @@ final class SubagentTests: XCTestCase {
         )
     }
 
+    func testSidebarDisclosureConsumesOnlyChangesToParentRows() throws {
+        let families = sidebarThreadFamilies([thread("parent"), thread("child", parent: "parent"), thread("leaf")])
+        let parent = try XCTUnwrap(families.first { $0.id == "parent" })
+        let leaf = try XCTUnwrap(families.first { $0.id == "leaf" })
+        var expanded = Set<String>()
+        XCTAssertFalse(leaf.handleDisclosure("right", expandedIds: &expanded))
+        XCTAssertTrue(parent.handleDisclosure("right", expandedIds: &expanded))
+        XCTAssertEqual(expanded, ["parent"])
+        XCTAssertFalse(parent.handleDisclosure("right", expandedIds: &expanded))
+        XCTAssertTrue(parent.handleDisclosure("left", expandedIds: &expanded))
+        XCTAssertTrue(expanded.isEmpty)
+        XCTAssertFalse(parent.handleDisclosure("left", expandedIds: &expanded))
+    }
+
     func testSidebarShowsAllRemainingFamiliesAndKeepsThemOnReopen() {
         let families = sidebarThreadFamilies((1...12).map { thread("s\($0)") })
         let preview = sidebarPreviewFamilies(families, selectedId: nil)

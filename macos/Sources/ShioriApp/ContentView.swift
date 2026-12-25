@@ -757,6 +757,11 @@ struct ContentView: View {
                 if action == "open" || (action == "left" && expanded) || (action == "right" && !expanded) {
                     store.sidebarExpansion.toggle(groupId: group.id, selectedGroupId: selected)
                 }
+            } else if action != "open", !isSidebarSearching,
+                      let family = groups.lazy.flatMap(\.families).first(where: { $0.id == id })
+                        ?? (isSidebarArchiveExpanded ? sidebarThreadFamilies(store.archivedThreads).first { $0.id == id } : nil),
+                      family.handleDisclosure(action, expandedIds: &store.expandedSubagentParentIds) {
+                return .handled
             } else if action == "left" {
                 if !isSidebarSearching, let group = groups.first(where: {
                     $0.moreRowId == id || $0.threads.contains { $0.id == id }
