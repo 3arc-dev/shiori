@@ -1085,6 +1085,7 @@ var japaneseStates = map[string]string{
 }
 
 var japaneseProblems = map[string]string{
+	"Another Shiori core is using this state directory. Close the other core or set daemon.enabled to true in local/config.json to connect to the running daemon.": "別の Shiori コアが同じ保存先を使用中です。別のコアを終了するか、起動中のデーモンに接続するには local/config.json で daemon.enabled を true にしてください。",
 
 	"A unique registered project must match the working and additional directories": "作業ディレクトリと追加ディレクトリが一致する登録済みプロジェクトが1件必要です。",
 
