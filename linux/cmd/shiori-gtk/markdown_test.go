@@ -25,7 +25,7 @@ func TestMermaidFences(t *testing.T) {
 	// Steering splits an answer into multiple calls, sharing one limit.
 	block := "```mermaid\nA --> B\n```"
 	got = messageParts(block+"\n"+block, &remaining)
-	if !slices.Equal(got, []messagePart{{diagram: "A --> B"}, {markup: "<tt>A --&gt; B</tt>"}}) || remaining != 0 {
+	if !slices.Equal(got, []messagePart{{diagram: "A --> B"}, {code: "A --> B", language: "mermaid"}}) || remaining != 0 {
 		t.Fatalf("parts = %#v, remaining = %d", got, remaining)
 	}
 	for _, source := range []string{
@@ -35,6 +35,17 @@ func TestMermaidFences(t *testing.T) {
 		remaining = 1
 		if !slices.Equal(messageParts(source, &remaining), messageParts(source, nil)) || remaining != 1 {
 			t.Fatalf("unexpected diagram from %.50q", source)
+		}
+	}
+}
+
+func TestMessageCodeIsLiteralAndCopyable(t *testing.T) {
+	const source = "  a < b\n  | a | b |\n  | - | - |\n  **bold** #:abc\n  https://example.org"
+	for _, fence := range []string{"```go", "~~~go"} {
+		got := messageParts("before\n"+fence+"\n"+source+"\n"+fence[:3]+"\nafter", nil)
+		want := []messagePart{{markup: "before"}, {code: source, language: "go"}, {markup: "after"}}
+		if !slices.Equal(got, want) {
+			t.Fatalf("parts = %#v", got)
 		}
 	}
 }
@@ -77,6 +88,7 @@ func checkedMessageMarkup(t *testing.T, source string) string {
 
 func TestMessageMarkup(t *testing.T) {
 	for _, tc := range []struct{ source, want string }{
+		{"a &amp; b<br>c&#124;d", "a &amp; b\nc|d"},
 		{"## A & B\r\n  - **bold** `x < y`", "<big><b>A &amp; B</b></big>\n  • <b>bold</b> <tt>x &lt; y</tt>"},
 		{`<a href="file:///tmp">'&</a>`, `&lt;a href=&#34;file:///tmp&#34;&gt;&#39;&amp;&lt;/a&gt;`},
 		{"a\x00\x1b\xff\u0085\ufffe\uffff\tb", "a������\tb"},
@@ -85,7 +97,6 @@ func TestMessageMarkup(t *testing.T) {
 		{"次は#:7Bと **#5a5** #123は#:123で", `次は<a href="shiori://session/7B">#:7B</a>と <b><a href="shiori://session/5a5">#5a5</a></b> #123は<a href="shiori://session/123">#:123</a>で`},
 		{"[go](shiori://thread/a-b_1) shiori://session/AB1", `<a href="shiori://thread/a-b_1">go</a> <a href="shiori://session/AB1">shiori://session/AB1</a>`},
 		{"[#:ab](https://example.org)", `<a href="https://example.org">#:ab</a>`},
-		{"before\n```go\n  a < b\n```\nafter", "before\n<tt>  a &lt; b</tt>\nafter"},
 		{"[file](file:///tmp/a.go#L1)", `<a href="shiori-preview:file:%2F%2F%2Ftmp%2Fa.go%23L1">file</a>`},
 		{"[A&B](docs/a&b.md)", `<a href="shiori-preview:docs%2Fa&amp;b.md">A&amp;B</a>`},
 	} {
@@ -180,7 +191,7 @@ x | y
 }
 
 func TestMarkdownTableBoundaries(t *testing.T) {
-	for _, s := range []string{"a | b\n---|oops\nx | y", "a | b\n---|", "a | b\n--", "```md\n| a | b |\n| - | - |\n```", "a | b\n--|--\n" + strings.Repeat("c\n", 2500)} {
+	for _, s := range []string{"a | b\n---|oops\nx | y", "a | b\n---|", "a | b\n--", "a | b\n--|--\n" + strings.Repeat("c\n", 2500)} {
 		parts := messageParts(s, nil)
 		if len(parts) != 1 || parts[0].table != nil || !strings.Contains(parts[0].markup, "|") {
 			t.Errorf("unexpected table from %.30q", s)
@@ -201,7 +212,7 @@ func TestMarkdownTableBoundaries(t *testing.T) {
 
 func TestMarkdownListsAndDecorations(t *testing.T) {
 	got := checkedMessageMarkup(t, "3. 一\n1. 二\n   - [x] *done*\n   - [ ] ~~todo~~\n\n> __引用__")
-	for _, part := range []string{"3. 一\n4. 二", "  ☑︎ <i>done</i>", "  ☐︎ <s>todo</s>", "▏ <b>引用</b>"} {
+	for _, part := range []string{"3. 一\n4. 二", "  <tt>[✓]</tt> <i>done</i>", "  <tt>[ ]</tt> <s>todo</s>", "▏ <b>引用</b>"} {
 		if !strings.Contains(got, part) {
 			t.Errorf("missing %q in %q", part, got)
 		}

@@ -72,7 +72,8 @@ The default prefix is `~/.local`. Installation writes **both** executables, the 
 
 - Use **Fork from latest reply** in the sidebar or session menu to branch from the last completed answer with text. Use a reply's menu to fork an earlier answer or rewind to a prompt. A rewind stays reversible until you send a replacement. Use the session menu for handoff, rename, pin, archive, restore or delete. For a handoff, select the receiving model and between 1 and 50 recent turns. Leave the memo option unchecked for a quick handoff. Check the instruction before selecting **Hand off and send**. Forked sessions and subsessions appear under their parent when both are in the same section.
 - For a [handoff to a different computer](../docs/cli.md#continue-on-another-computer), use **Settings → Computers**. Preview the text and target, create a draft, then decide whether to send. Use **Saved handoffs** to check an interrupted request.
-- Follow `#:id` references and project file links in replies. File previews use the core's registered-directory checks.
+- Follow `#:id` references and project file links in replies. File previews use the core's registered-directory checks. Markdown files open formatted. Select **Show source** for the original text. Links with a line number open directly in source view.
+- Use **Copy source** on a code block to copy just the code. Long or wide blocks scroll independently.
 - When a turn finishes, up to four fenced `mermaid` blocks of at most 32 KiB each render as they come into view. Click a diagram to zoom or copy the image, or select **Mermaid source** to see the text. Other blocks and diagrams that fail to render stay readable as code.
 
 ### Settings

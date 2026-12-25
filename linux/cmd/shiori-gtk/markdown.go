@@ -58,6 +58,7 @@ type messageTable struct {
 
 type messagePart struct {
 	markup, diagram string
+	code, language  string
 	table           *messageTable
 	rule            bool
 }
@@ -141,13 +142,20 @@ func messageParts(raw string, remaining *int) []messagePart {
 				continue
 			case *ast.FencedCodeBlock, *ast.CodeBlock:
 				code := strings.TrimSuffix(string(n.Lines().Value(source)), "\n")
-				if fence, ok := n.(*ast.FencedCodeBlock); ok && remaining != nil && *remaining > 0 && closedDiagram(fence, source, code) {
-					flush()
-					parts = append(parts, messagePart{diagram: code})
-					*remaining--
+				if code == "" {
 					continue
 				}
-				body = "<tt>" + html.EscapeString(code) + "</tt>"
+				flush()
+				part := messagePart{code: code}
+				if fence, ok := n.(*ast.FencedCodeBlock); ok {
+					part.language = string(fence.Language(source))
+					if remaining != nil && *remaining > 0 && closedDiagram(fence, source, code) {
+						part = messagePart{diagram: code}
+						*remaining--
+					}
+				}
+				parts = append(parts, part)
+				continue
 			case *ast.HTMLBlock:
 				raw := string(n.Lines().Value(source))
 				if n.HasClosure() {
@@ -253,9 +261,9 @@ func messageInline(parent ast.Node, src []byte, links bool) string {
 			}
 		case *ext.TaskCheckBox:
 			if n.IsChecked {
-				out.WriteString("☑︎ ")
+				out.WriteString("<tt>[✓]</tt> ")
 			} else {
-				out.WriteString("☐︎ ")
+				out.WriteString("<tt>[ ]</tt> ")
 			}
 		}
 	}

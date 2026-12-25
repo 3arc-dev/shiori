@@ -406,7 +406,9 @@ func (w *window) activityDetails(content *gtk.Box, t domain.Turn) {
 	var thought strings.Builder
 	flush := func() {
 		if s := strings.TrimSpace(thought.String()); s != "" {
-			content.Append(paragraph(s, "muted"))
+			note := column(0, w.message(s, nil))
+			note.AddCSSClass("muted")
+			content.Append(note)
 		}
 		thought.Reset()
 	}

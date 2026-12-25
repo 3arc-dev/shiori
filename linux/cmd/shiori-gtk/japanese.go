@@ -366,6 +366,8 @@ var japaneseUI = map[string]string{
 	"Copy session link":      "セッションのリンクをコピー",
 	"Copy session reference": "セッション参照をコピー",
 	"Copy source":            "ソースをコピー",
+	"Code":                   "コード",
+	"Show source":            "ソースを表示",
 	"Copy working directory": "作業ディレクトリをコピー",
 
 	"Core %s\n%d sessions, %d on other machines\n\nState directory\n%s\n\nMachine ID\n%s": "コア %s\nセッション %d 件（他のマシン %d 件）\n\n状態ディレクトリ\n%s\n\nマシン ID\n%s",

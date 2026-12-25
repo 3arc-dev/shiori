@@ -431,36 +431,60 @@ func (w *window) follow(id string) {
 }
 
 func (w *window) message(text string, remaining *int) gtk.Widgetter {
+	return w.renderMarkdown(text, remaining, "")
+}
+
+func (w *window) renderMarkdown(text string, remaining *int, dir string) gtk.Widgetter {
 	parts := messageParts(text, remaining)
 	if len(parts) == 1 && parts[0].markup != "" {
-		return w.messageLabel(parts[0].markup)
+		return w.messageLabel(parts[0].markup, dir)
 	}
 	b := column(8)
 	for _, part := range parts {
 		switch {
 		case part.diagram != "":
 			b.Append(w.diagram(part.diagram))
+		case part.code != "":
+			b.Append(codeBlock(part))
 		case part.table != nil:
-			b.Append(w.messageGrid(part.table))
+			b.Append(w.messageGrid(part.table, dir))
 		case part.rule:
 			b.Append(gtk.NewSeparator(gtk.OrientationHorizontal))
 		default:
-			b.Append(w.messageLabel(part.markup))
+			b.Append(w.messageLabel(part.markup, dir))
 		}
 	}
 	return b
 }
 
-func (w *window) messageGrid(t *messageTable) *gtk.ScrolledWindow {
+func codeBlock(part messagePart) *gtk.Box {
+	title := part.language
+	if title == "" {
+		title = tr("Code")
+	}
+	header := row(6, line(title, "small", "muted"), icon("edit-copy", tr("Copy source"), func() { copyText(part.code) }))
+	code, scroll := textArea(part.code, 0)
+	code.SetEditable(false)
+	code.SetCursorVisible(false)
+	code.SetMonospace(true)
+	code.SetWrapMode(gtk.WrapNone)
+	scroll.SetPolicy(gtk.PolicyAutomatic, gtk.PolicyAutomatic)
+	scroll.SetPropagateNaturalHeight(true)
+	scroll.SetMaxContentHeight(420)
+	box := column(4, header, scroll)
+	box.AddCSSClass("activity")
+	return box
+}
+
+func (w *window) messageGrid(t *messageTable, dir string) *gtk.ScrolledWindow {
 	grid := gtk.NewGrid()
 	grid.AddCSSClass("message-table")
 	for y, cells := range t.rows {
 		for x, markup := range cells {
-			cell := w.messageLabel(markup)
+			cell := w.messageLabel(markup, dir)
 			cell.SetWidthChars(6)
 			cell.SetMaxWidthChars(44)
 			cell.SetXAlign(t.align[x])
-			cell.SetYAlign(0)
 			switch t.align[x] {
 			case 0.5:
 				cell.SetJustify(gtk.JustifyCenter)
@@ -493,12 +517,13 @@ func (w *window) messageGrid(t *messageTable) *gtk.ScrolledWindow {
 	return scroll
 }
 
-func (w *window) messageLabel(markup string) *gtk.Label {
+func (w *window) messageLabel(markup, dir string) *gtk.Label {
 	l := paragraph("", "message")
+	l.SetYAlign(0)
 	l.SetMarkup(markup)
 	l.ConnectActivateLink(func(uri string) bool {
 		if target, ok := strings.CutPrefix(uri, "shiori-preview:"); ok {
-			w.showPreview(target)
+			w.showPreview(target, dir)
 			return true
 		}
 		if !messageLinkAllowed(uri) {
