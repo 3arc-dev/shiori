@@ -248,6 +248,37 @@ func TestApprovalOperationCode(t *testing.T) {
 	}
 }
 
+func TestApprovalOperationBoundaries(t *testing.T) {
+	const op = `tool Edit {"file_path":"a\u0026b ","new_string":"one\ntwo","old_string":"\"safe\""}`
+	const want = "tool Edit\n" + `  "file_path": "a\u0026b "
+  "new_string":
+    one
+    two
+  "old_string": "\"safe\""`
+	for _, ops := range []any{[]string{op}, []any{op}} {
+		if got := approvalText(domain.Event{"title": op, "approvalOperations": ops}); got != want {
+			t.Fatalf("hook approval: %q", got)
+		}
+	}
+	for _, control := range []string{`\r`, `\u0000`, `\u000b`, `\f`, `\u001b`, `\u0085`, `\u2028`, `\u2029`, `\u202e`} {
+		raw := `tool Edit {"text":"one\ntwo` + control + `Decision"}`
+		if got := approvalOperation(raw); got != raw {
+			t.Errorf("expanded %s: %q", control, got)
+		}
+	}
+	if got := approvalOperation("tool Edit {\"text\":\"one\\ntwo\u202eDecision\"}"); got != `tool Edit {"text":"one\ntwo\u202eDecision"}` {
+		t.Errorf("literal bidi control: %q", got)
+	}
+	for _, raw := range []string{`tool Edit {}`, `tool Edit null`, `tool Edit []`, `mcp shiori read_session {"session":"#152"}`} {
+		if got := approvalOperation(raw); got != raw {
+			t.Errorf("changed %q to %q", raw, got)
+		}
+	}
+	if got := approvalText(domain.Event{"title": "Review", "approvalOperations": []any{}}); got != "Review" {
+		t.Fatal(got)
+	}
+}
+
 func TestApprovalContextIsExplanatoryOnly(t *testing.T) {
 	ctx := map[string]any{
 		"justification": "Verify the change.", "steps": []any{"script", "tail:19"},

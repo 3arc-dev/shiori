@@ -284,6 +284,7 @@ var japaneseUI = map[string]string{
 	"Copy image":             "画像をコピー",
 	"Copy prompt":            "指示をコピー",
 	"Copy reply":             "回答をコピー",
+	"Copy rule input":        "ルール照合用の原文をコピー",
 	"Copy session link":      "セッションのリンクをコピー",
 	"Copy session reference": "セッション参照をコピー",
 	"Copy source":            "ソースをコピー",

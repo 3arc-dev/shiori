@@ -521,11 +521,15 @@ func (a *approvalEditor) history(s session, rules *gtk.TextView) {
 			if item.Source == "secret" {
 				card.Append(label(tr("Sensitive operation  ·  arguments hidden")))
 			} else {
-				if item.Title != "" {
+				if item.Title != "" && !slices.Contains(item.Operations, item.Title) {
 					card.Append(paragraph(approvalTitle(item.Title)))
 				}
 				if len(item.Operations) > 0 {
-					card.Append(paragraph(approvalOperationsText(item.Operations), "monospace"))
+					text := approvalOperationsText(item.Operations)
+					card.Append(paragraph(text, "monospace"))
+					if raw := strings.Join(item.Operations, "\n"); raw != text {
+						card.Append(button(tr("Copy rule input"), func() { copyText(raw) }, "flat"))
+					}
 				}
 				if item.Summary != "" {
 					card.Append(paragraph(approvalMessage(item.Summary)))
