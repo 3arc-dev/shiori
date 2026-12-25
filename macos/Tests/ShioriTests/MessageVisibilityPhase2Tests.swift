@@ -106,6 +106,20 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
         key("i", 34)
         XCTAssertTrue(window.firstResponder === editor)
         for _ in 0..<4 { key("\t", 48) }
+        let group = try XCTUnwrap(store.groupedThreads.first)
+        store.sidebarExpansion.expandedIds.insert(group.id)
+        func checkSidebarFocus() {
+            key("h", 4)
+            key("h", 4)
+            XCTAssertFalse(store.sidebarExpansion.expandedIds.contains(group.id))
+            key("l", 37)
+            XCTAssertTrue(store.sidebarExpansion.expandedIds.contains(group.id))
+        }
+        checkSidebarFocus()
+        key("\t", 48)
+        key("h", 4)
+        checkSidebarFocus()
+        key("\t", 48)
         let bottom = scroll.contentView.bounds.minY
         XCTAssertGreaterThan(bottom, 0)
         key("k", 40)
@@ -136,7 +150,9 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
         XCTAssertLessThan(scroll.contentView.bounds.minY, end)
         key("\t", 48)
         XCTAssertTrue(window.firstResponder === editor)
-        for _ in 0..<5 { key("\u{19}", 48, .shift) }
+        for _ in 0..<2 { key("\u{19}", 48, .shift) }
+        checkSidebarFocus()
+        for _ in 0..<4 { key("\u{19}", 48, .shift) }
         XCTAssertTrue(window.firstResponder === editor)
         key("\t", 48)
         key("\t", 48)
@@ -144,8 +160,6 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
         key("\u{f700}", 126, .function)
         XCTAssertEqual(store.draftEffort, .low)
 
-        let group = try XCTUnwrap(store.groupedThreads.first)
-        store.sidebarExpansion.expandedIds.insert(group.id)
         let monitor = try XCTUnwrap(allDescendants(of: SessionShortcutMonitor.MonitorView.self, in: hosting).first)
         monitor.run?(.sidebar)
         pumpRunLoop()

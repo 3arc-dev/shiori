@@ -1189,10 +1189,11 @@ final class AppStore {
         selectThread(ref.threadId, focusPrompt: false, historyTarget: nil, expectedRef: ref)
     }
 
-    func selectThread(_ id: String?, focusPrompt: Bool = true) {
+    @discardableResult
+    func selectThread(_ id: String?, focusPrompt: Bool = true) -> Task<Void, Never>? {
         // Retry from the detail error view must retain a shared link's owner.
         let expected = id.flatMap { sessionVisits.expectedRef(for: $0) }
-        selectThread(id, focusPrompt: focusPrompt, historyTarget: nil, expectedRef: expected)
+        return selectThread(id, focusPrompt: focusPrompt, historyTarget: nil, expectedRef: expected)
     }
 
     @discardableResult
