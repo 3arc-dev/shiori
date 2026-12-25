@@ -25,6 +25,8 @@
 .shiori .sidebar .new-session { font-weight: 600; color: @accentText; }
 .shiori .sidebar-foot { border-top: 1px solid @edge; padding: 8px 12px; }
 .shiori .brand { font-size: 19px; font-weight: 750; letter-spacing: -0.5px; }
+/* Repaint the full row when pins move, including ink beyond the text bounds. */
+.shiori button.session, .shiori button.group-title { background: @side; }
 .shiori button:hover { background: alpha(@sh5,0.07); }
 .shiori button:active { background: @wash; color: @washAccent; }
 .shiori .sidebar .session { color: @sideText; }

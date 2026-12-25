@@ -505,7 +505,7 @@ func TestSessionTreeAndForkDraft(t *testing.T) {
 		{Thread: domain.Thread{ID: "cycle", SubagentFrom: "cycle"}},
 	}
 	var got []string
-	for _, r := range sessionTree(list) {
+	for _, r := range sessionTree(list, nil) {
 		got = append(got, strings.Repeat(">", r.depth)+r.ID)
 	}
 	if !slices.Equal(got, []string{"p", ">a", ">>f", ">b", "only", "cycle"}) {
@@ -521,6 +521,58 @@ func TestSessionTreeAndForkDraft(t *testing.T) {
 	}
 }
 
+func TestSidebarPinsStayInTheirGroup(t *testing.T) {
+	p := &domain.ProjectRef{ID: "app"}
+	list := []session{
+		{Thread: domain.Thread{ID: "new"}, Project: p},
+		{Thread: domain.Thread{ID: "fork", ForkFrom: "parent"}, Project: p},
+		{Thread: domain.Thread{ID: "recent"}, Project: p},
+		{Thread: domain.Thread{ID: "older"}, Project: p},
+		{Thread: domain.Thread{ID: "parent"}, Project: p},
+		{Thread: domain.Thread{ID: "first"}, Project: p},
+	}
+	dir := session{Thread: domain.Thread{ID: "elsewhere", Cwd: "/work"}}
+	pins := []string{"first", "elsewhere", "parent"}
+	tree := sessionTree(list, pins)
+	var ids []string
+	for _, row := range sidebarPreview(tree, "", nil) {
+		if row.sidebarGroup() != "project:app" {
+			t.Fatal("pin changed the project", row.ID)
+		}
+		ids = append(ids, strings.Repeat(">", row.depth)+row.ID)
+	}
+	if !slices.Equal(ids, []string{"first", "parent", ">fork", "new", "recent"}) || len(tree) != 6 || tree[5].ID != "older" {
+		t.Fatal("expected pinned families and two recent sessions", ids)
+	}
+	if rows := sessionTree([]session{dir}, pins); len(rows) != 1 || !rows[0].pinned || rows[0].sidebarGroup() != "cwd:/work" {
+		t.Fatal("directory pin moved out of its group", rows)
+	}
+	if rows := sessionTree(list, pins[1:]); rows[0].ID != "parent" || rows[5].ID != "first" || rows[5].pinned {
+		t.Fatal("unpin must restore recency order")
+	}
+}
+
+func TestSidebarPinActionsFollowFamilyRoots(t *testing.T) {
+	parent := session{Thread: domain.Thread{ID: "parent", Cwd: "/work"}}
+	child := session{Thread: domain.Thread{ID: "child", Cwd: "/work", SubagentFrom: parent.ID}}
+	w := &window{seen: map[string]session{parent.ID: parent}}
+	has := func(s session, label string) bool {
+		return slices.ContainsFunc(w.sessionActions(s), func(a action) bool { return a.label == label })
+	}
+	if !has(parent, "Pin session") || has(child, "Pin session") {
+		t.Fatal("only a family root can be pinned")
+	}
+	w.prefs.Pinned = []string{child.ID}
+	if !has(child, "Unpin session") {
+		t.Fatal("existing child pin cannot be removed")
+	}
+	w.prefs.Pinned = nil
+	child.Cwd = "/another"
+	if !has(child, "Pin session") {
+		t.Fatal("a session whose parent is in a different group is a root")
+	}
+}
+
 func TestSidebarFamilyPreviewAndStatus(t *testing.T) {
 	var list []session
 	for _, id := range []string{"a", "b", "c", "d", "e", "f", "g", "h"} {
@@ -529,7 +581,7 @@ func TestSidebarFamilyPreviewAndStatus(t *testing.T) {
 	list[4].SubagentFrom = "d"
 	list[5].Status = "waiting_permission"
 	list[6].Status = "needs_permission"
-	preview := sidebarPreview(sessionTree(list), "e", map[string]bool{"h": true})
+	preview := sidebarPreview(sessionTree(list, nil), "e", map[string]bool{"h": true})
 	var ids []string
 	for _, r := range preview {
 		ids = append(ids, r.ID)

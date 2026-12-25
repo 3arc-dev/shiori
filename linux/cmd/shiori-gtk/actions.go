@@ -92,7 +92,9 @@ func (w *window) sessionActions(s session) []action {
 		{tr("Copy session reference"), func() { copyText(s.ref()) }},
 		{tr("Copy session link"), func() { copyText("shiori://session/" + id) }},
 	}
-	if !s.archived() {
+	// Pin a family by its root. An existing child pin can still be removed.
+	parent, nested := w.seen[s.sidebarParent()]
+	if !s.archived() && (pinned || !nested || parent.sidebarGroup() != s.sidebarGroup()) {
 		actions = append(actions, action{pin, func() { w.pin(id, !pinned) }})
 	}
 	if s.ReadOnly {

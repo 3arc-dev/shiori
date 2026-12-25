@@ -184,7 +184,8 @@ func (w *window) trackChanges(list []session) {
 // hides a child, and even cyclic imported references must stay selectable.
 type sidebarItem struct {
 	*session
-	depth int
+	depth  int
+	pinned bool
 }
 
 type sideControl struct {
@@ -217,16 +218,19 @@ func (w *window) sideButton(key string, b *gtk.Button, run func()) {
 	b.AddCSSClass("side-control")
 }
 
-// Keep the two newest families and any family that contains the selection,
-// an unread reply or a decision. Nested rows never count as extra families.
+// Pins stay visible without using either of the two recent family slots.
 func sidebarPreview(tree []sidebarItem, selected string, unread map[string]bool) []sidebarItem {
 	var rows []sidebarItem
-	for i, family := 0, 0; i < len(tree); family++ {
+	recent := 0
+	for i := 0; i < len(tree); {
 		end := i + 1
 		for end < len(tree) && tree[end].depth > 0 {
 			end++
 		}
-		if family < 2 || slices.ContainsFunc(tree[i:end], func(s sidebarItem) bool {
+		if !tree[i].pinned {
+			recent++
+		}
+		if tree[i].pinned || recent <= 2 || slices.ContainsFunc(tree[i:end], func(s sidebarItem) bool {
 			return s.ID == selected || unread[s.ID] || s.Status == "waiting_permission" || s.Status == "needs_permission" || s.CrashRecovery != nil
 		}) {
 			rows = append(rows, tree[i:end]...)
@@ -299,42 +303,67 @@ func sessionQuery(q string, sessions []session) string {
 	return q
 }
 
-func sessionTree(list []session) []sidebarItem {
+func (s session) sidebarGroup() string {
+	switch {
+	case s.archived():
+		return "archive"
+	case s.Project != nil:
+		return "project:" + s.Project.ID
+	case s.ReadOnly:
+		return "remote"
+	case s.Cwd != "":
+		return "cwd:" + s.Cwd
+	default:
+		return "other"
+	}
+}
+
+func (s session) sidebarParent() string { return cmp.Or(s.ForkFrom, s.SubagentFrom) }
+
+func sessionTree(list []session, pins []string) []sidebarItem {
 	children := make(map[string][]*session)
 	byID := make(map[string]*session, len(list))
 	for i := range list {
 		s := &list[i]
 		byID[s.ID] = s
-		parent := cmp.Or(s.ForkFrom, s.SubagentFrom)
+		parent := s.sidebarParent()
 		children[parent] = append(children[parent], s)
 	}
 	rows := make([]sidebarItem, 0, len(list))
-	var visit func(*session, int)
-	visit = func(s *session, depth int) {
+	var visit func(*session, int, bool)
+	visit = func(s *session, depth int, pinned bool) {
 		if byID[s.ID] == nil {
 			return
 		}
 		delete(byID, s.ID)
-		rows = append(rows, sidebarItem{s, depth})
+		rows = append(rows, sidebarItem{s, depth, pinned})
 		// Match the parent's recorded subsession order, then any remaining forks.
 		for _, link := range s.SubagentTo {
 			if child := byID[link.ThreadID]; child != nil && child.SubagentFrom == s.ID && child.ForkFrom == "" {
-				visit(child, depth+1)
+				visit(child, depth+1, false)
 			}
 		}
 		for _, child := range children[s.ID] {
-			visit(child, depth+1)
+			visit(child, depth+1, false)
+		}
+	}
+	// Emit whole families in saved pin order within this group, then leave
+	// the remaining roots in their original recency order.
+	root := func(s *session, pinned bool) {
+		if byID[s.sidebarParent()] == nil {
+			visit(s, 0, pinned)
+		}
+	}
+	for _, id := range pins {
+		if s := byID[id]; s != nil && !s.archived() {
+			root(s, true)
 		}
 	}
 	for i := range list {
-		s := &list[i]
-		parent := cmp.Or(s.ForkFrom, s.SubagentFrom)
-		if byID[parent] == nil {
-			visit(s, 0)
-		}
+		root(&list[i], false)
 	}
 	for i := range list {
-		visit(&list[i], 0)
+		visit(&list[i], 0, false)
 	}
 	return rows
 }
@@ -364,21 +393,9 @@ func (w *window) renderSidebar() {
 		if !s.matches(q) {
 			continue
 		}
-		key := "other"
-		switch {
-		case s.archived():
-			key = "archive"
-		case slices.Contains(w.prefs.Pinned, s.ID):
-			key = "pinned"
-		case s.Project != nil:
-			key = "project:" + s.Project.ID
-		case s.ReadOnly:
-			key = "remote"
-		case s.Cwd != "":
-			key = "cwd:" + s.Cwd
-			if len(groups[key]) == 0 {
-				others = append(others, key)
-			}
+		key := s.sidebarGroup()
+		if strings.HasPrefix(key, "cwd:") && len(groups[key]) == 0 {
+			others = append(others, key)
 		}
 		groups[key] = append(groups[key], s)
 	}
@@ -395,7 +412,7 @@ func (w *window) renderSidebar() {
 		if fold {
 			arrow = "pan-end"
 		}
-		tree := sessionTree(ss)
+		tree := sessionTree(ss, w.prefs.Pinned)
 		toggle := func() {
 			if q != "" {
 				return
@@ -518,6 +535,12 @@ func (w *window) renderSidebar() {
 				title.AddCSSClass("strong")
 			}
 			head.Append(title)
+			if item.pinned {
+				pin := gtk.NewImageFromIconName("view-pin-symbolic")
+				pin.AddCSSClass("accent")
+				pin.SetTooltipText(tr("Pinned"))
+				head.Append(pin)
+			}
 			if s.ReadOnly {
 				head.Append(gtk.NewImageFromIconName("changes-prevent-symbolic"))
 			}
@@ -578,7 +601,6 @@ func (w *window) renderSidebar() {
 			w.sessionRows.Append(more)
 		}
 	}
-	group("pinned", tr("Pinned"), nil)
 	for _, pinned := range []bool{true, false} {
 		for _, p := range w.projects {
 			if w.prefs.ProjectPins[p.ID] == pinned {
@@ -620,7 +642,7 @@ func (w *window) showSelection() {
 		// Reveal the full ancestor chain, including nested subsessions.
 		ancestor := s
 		for range len(w.sessions) {
-			id := cmp.Or(ancestor.ForkFrom, ancestor.SubagentFrom)
+			id := ancestor.sidebarParent()
 			if id == "" {
 				break
 			}
@@ -630,15 +652,7 @@ func (w *window) showSelection() {
 		if s.archived() {
 			w.prefs.ExpandArchive = true
 		}
-		if s.Project != nil {
-			delete(w.prefs.Collapsed, "project:"+s.Project.ID)
-		}
-		for _, k := range []string{"cwd:" + s.Cwd, "other", "remote", "pinned"} {
-			if k == "pinned" && !slices.Contains(w.prefs.Pinned, s.ID) || k == "other" && s.Cwd != "" || k == "remote" && !s.ReadOnly {
-				continue
-			}
-			delete(w.prefs.Collapsed, k)
-		}
+		delete(w.prefs.Collapsed, s.sidebarGroup())
 		break
 	}
 	w.renderSidebar()
