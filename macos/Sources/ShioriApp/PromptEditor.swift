@@ -23,6 +23,7 @@ struct PromptEditor: NSViewRepresentable {
     @Binding var text: String
     var focusTrigger: Int
     var isEditable: Bool
+    var placeholder = ""
     var onFocusChange: (Bool) -> Void = { _ in }
     var onTab: ((Bool) -> Void)? = nil
     var pendingCursorUTF16: Int? = nil
@@ -81,6 +82,7 @@ struct PromptEditor: NSViewRepresentable {
         guard let editor = scroll.documentView as? PasteTextView else { return }
         let coordinator = context.coordinator
         editor.setAccessibilityLabel(UIString.message.text(language))
+        editor.placeholder = placeholder
         coordinator.parent = self
         if editor.markdownFontFamily != fontFamily || editor.markdownFontSize != CGFloat(fontSize) || editor.palette != palette {
             editor.palette = palette
@@ -214,6 +216,28 @@ struct PromptEditor: NSViewRepresentable {
 }
 
 final class PasteTextView: NSTextView {
+    var placeholder = "" {
+        didSet {
+            if placeholder != oldValue { needsDisplay = true }
+        }
+    }
+
+    // The draft binding can still be empty while an IME displays marked text.
+    var showsPlaceholder: Bool {
+        !placeholder.isEmpty && string.isEmpty && !hasMarkedText()
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        super.draw(dirtyRect)
+        guard showsPlaceholder else { return }
+        let inset = textContainerInset
+        let rect = bounds.insetBy(dx: inset.width + (textContainer?.lineFragmentPadding ?? 0), dy: inset.height)
+        (placeholder as NSString).draw(in: rect, withAttributes: [
+            .font: typingAttributes[.font] ?? NSFont.systemFont(ofSize: markdownFontSize),
+            .foregroundColor: NSColor.secondaryLabelColor,
+        ])
+    }
+
     var onFocusChange: (Bool) -> Void = { _ in }
 
     override func becomeFirstResponder() -> Bool {

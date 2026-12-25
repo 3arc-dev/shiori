@@ -271,6 +271,9 @@ final class ShioriTests: XCTestCase {
         let textView = PasteTextView()
         textView.string = ""
 
+        textView.placeholder = "Enter a message"
+        XCTAssertTrue(textView.showsPlaceholder)
+
         // Simulate IME (e.g. SKK) inserting marked text without triggering textDidChange yet.
         textView.setMarkedText(
             "▽\u{305D}\u{3046}\u{3057}\u{3093}",
@@ -278,12 +281,14 @@ final class ShioriTests: XCTestCase {
             replacementRange: NSRange(location: 0, length: 0)
         )
         XCTAssertTrue(textView.hasMarkedText())
+        XCTAssertFalse(textView.showsPlaceholder)
         XCTAssertEqual(textView.string, "▽\u{305D}\u{3046}\u{3057}\u{3093}")
 
         // Redundant SwiftUI update with unchanged binding must not wipe marked text.
         coordinator.syncText(boundText, to: textView)
         textView.refreshMarkdownStyle()
         XCTAssertTrue(textView.hasMarkedText())
+        XCTAssertFalse(textView.showsPlaceholder)
         XCTAssertEqual(textView.string, "▽\u{305D}\u{3046}\u{3057}\u{3093}")
 
         // External text update (e.g. draft cleared after send) should still apply.
@@ -295,6 +300,7 @@ final class ShioriTests: XCTestCase {
         boundText = ""
         coordinator.syncText(boundText, to: textView)
         XCTAssertEqual(textView.string, "")
+        XCTAssertTrue(textView.showsPlaceholder)
     }
 
     @MainActor
