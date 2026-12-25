@@ -124,6 +124,73 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
         XCTAssertTrue(window.firstResponder === editor)
     }
 
+    func testSidebarSkipsDetailDuringHandoffLoad() throws {
+        var thread = queuedThread()
+        thread.status = .idle
+        thread.queuedMessages = nil
+        let ref = ThreadRef(machineId: "source", threadId: thread.id)
+        thread.ref = ref
+        let transport = PermissionTransport(thread, delayFirstGet: true)
+        let store = AppStore(defaults: UserDefaults(suiteName: UUID().uuidString)!, api: APIClient(transport: transport))
+        defer { store.shutdown() }
+        store.isBooting = false
+        store.threads = [thread]
+        store.selectedThreadId = thread.id
+        store.selectedThread = thread
+        let group = try XCTUnwrap(store.groupedThreads.first)
+        store.sidebarExpansion.expandedIds.insert(group.id)
+        let (window, hosting) = makeHostedWindow(rootView: ContentView(store: store))
+        defer { window.close() }
+        window.makeKeyAndOrderFront(nil)
+        let monitor = try XCTUnwrap(allDescendants(of: SessionShortcutMonitor.MonitorView.self, in: hosting).first)
+        monitor.run?(.sidebar)
+        pumpRunLoop()
+        store.openHandoff(ref)
+        pumpRunLoop()
+        XCTAssertTrue(store.isSelectingThread)
+        sendKey(window, "\u{19}", 48, .shift)
+        sendKey(window, "h", 4)
+        sendKey(window, "h", 4)
+        XCTAssertFalse(store.sidebarExpansion.expandedIds.contains(group.id))
+        Task { await transport.resume() }
+        pumpRunLoop()
+        XCTAssertTrue(store.canFocusMessages)
+    }
+
+    func testSavedKeymapKeepsShortTabCycle() throws {
+        let defaults = UserDefaults.standard
+        let domain = UserDefaults.argumentDomain
+        let original = defaults.volatileDomain(forName: domain)
+        var overrides = original
+        overrides[Keymap.setting] = """
+        prompt.nextField tab
+        prompt.previousField shift+tab
+        options.nextField tab
+        options.previousField shift+tab
+        messages.prompt tab
+        messages.settings shift+tab
+        """
+        defaults.setVolatileDomain(overrides, forName: domain)
+        defer { defaults.setVolatileDomain(original, forName: domain) }
+
+        var thread = queuedThread()
+        thread.status = .idle
+        thread.queuedMessages = nil
+        let store = makeTestStore(thread: thread)
+        let (window, hosting) = makeHostedWindow(rootView: ContentView(store: store))
+        defer { window.close() }
+        window.makeKeyAndOrderFront(nil)
+        let editor = try XCTUnwrap(allDescendants(of: PasteTextView.self, in: hosting).first)
+        XCTAssertTrue(window.makeFirstResponder(editor))
+        for flags: NSEvent.ModifierFlags in [[], .shift] {
+            // Prompt, provider and messages are the only stops in this keymap.
+            for step in 1...3 {
+                sendKey(window, flags.isEmpty ? "\t" : "\u{19}", 48, flags)
+                XCTAssertEqual(window.firstResponder === editor, step == 3)
+            }
+        }
+    }
+
     func testKeyboardConversation() throws {
         var thread = queuedThread()
         thread.status = .idle
