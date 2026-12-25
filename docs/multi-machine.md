@@ -91,6 +91,8 @@ The table covers the UI, named socket and HTTPS registries in `internal/cli/serv
 | One-time exchange | PairingService/RequestPairing | H; pairing code and receiver approval |
 | `targets.list`, `targets.pair`, `targets.remove`, `targets.check` | LocalManagementService/ListTargets, PairTarget, RemoveTarget, CheckTarget | D; L |
 | `targets.run`, `targets.session`, `targets.answer` | LocalManagementService/RunOnTarget, GetTargetSession, AnswerTargetPermission | D; L. The receiver enforces the remote scope independently. |
+| `targets.live`, `targets.control` | LocalManagementService/GetLiveSession, ControlTargetSession | D; L. The local daemon resolves a unique paired owner and forwards explicit operations. |
+| `threads.continue` | SessionService/ContinueThread | H; Execute. The owner starts a text turn in an existing session while preserving any draft. |
 | `sync.status`, `sync.set`, `sync.pull` | LocalManagementService/ListSyncStatus, SetHistorySync, PullHistory | D; L |
 | `remote.handoffWrites` | LocalManagementService/HandoffWrites | D; L, disabled by default |
 | `targets.prepareHandoff`, `targets.listHandoffs`, `targets.handoff` | LocalManagementService/PrepareHandoff, ListHandoffs, TargetHandoff | D; L |
@@ -238,6 +240,14 @@ Devices paired before scopes existed have no scope and no receiver-side approval
 A user selects a paired target and a project registered on that target, chooses a provider and prompt, and explicitly sends. The client obtains the target's project ID, creates a target-local draft through SessionService, then sends it with its draft generation. The target daemon validates the device's scope, ownership, current generation, provider availability, real working and additional directories against its registered project, and remote permission policy in the same start transaction. It then launches the provider on the **target**, under the daemon user's OS account, with that machine's checkout, CLI, credentials, environment, and effective provider permissions. No source-machine paths or credentials are authoritative. In particular, inherited permissions require the target project's explicit remote-inherit opt-in; other modes follow the existing remote validation, not a client assertion. Local OS and provider permissions remain the ultimate execution boundary; a paired device is trusted only for the operations allowed by its scope. Review and constrain network access rules and device scopes accordingly.
 
 Return the target machine and session IDs so the client can inspect status and, with the full scope, answer supported approval requests through the allowlisted API. Remote audit records remain on the target. A lost response is ambiguous: reload the draft/session and ask the user to decide; never automatically resend a send or approval. Existing generation checks reject duplicate sends but are not a general exactly-once network guarantee. Offline, sleeping, revoked, unpaired, or unavailable targets fail visibly without redirecting execution to another machine. Checkouts and pending changes are the user's responsibility; display the chosen target and project before sending. Remote operations cannot stop standalone CLI-owned runs where the current daemon contract does not permit it.
+
+### Control a synced session on the owner
+
+The [desktop live panel](cli.md#control-an-existing-session-on-its-owner) uses the machine and session IDs of the selected replica. The local daemon requires a unique direct registration for that machine. It checks the registration name and device ID again before forwarding an operation. The owner verifies the machine identity and authorizes mutations under its state lock. The saved replica stays read-only. A missing, stale or ambiguous registration cannot redirect execution.
+
+Only the selected session polls the owner's mobile projection, leaving the per-device change stream available for sync. The latest turn is shown separately so a rewind cannot splice a live reply onto obsolete local history. A continuation binds the latest turn, draft generation, provider and permission mode. It runs a text prompt without consuming a separate draft. Queue and stop requests identify the running turn. Approval answers include the turn, request and option IDs and require Full access.
+
+The session and settings screens share a private pending-operation record per owner and session. A lost reply or an error that may follow publication keeps the operation locked until the user checks the owner and acknowledges the result. A new pairing never inherits the previous pairing's input.
 
 ## 3. Handoff and resume
 

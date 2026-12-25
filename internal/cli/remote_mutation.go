@@ -104,6 +104,17 @@ func (c *commandLine) remoteMutationMethods(ui *app.UI, methods socketapi.Method
 		"threads.createDraft": draft(false),
 		"threads.saveDraft":   draft(true),
 		"threads.archive":     methods["threads.archive"],
+		"threads.continue": handle(func(ctx context.Context, p struct {
+			ID                      string
+			ExpectedDraftGeneration *uint64
+			state.Continuation
+		}) (any, error) {
+			if !domain.ValidID(p.ID) || !domain.ValidID(p.TurnID) || !domain.ValidProvider(p.Provider) || p.ExpectedDraftGeneration == nil || !domain.HasPrompt(p.Prompt, nil) {
+				return nil, domain.Invalid("A session, last turn, provider, draft generation and prompt are required")
+			}
+			turn, err := ui.ContinueRemote(p.ID, *p.ExpectedDraftGeneration, remote.CallerID(ctx), p.Continuation)
+			return mutationResult{ID: p.ID, TurnID: turn}, err
+		}),
 		"threads.send": handle(func(ctx context.Context, p struct {
 			ID              string  `json:"id"`
 			DraftGeneration *uint64 `json:"draftGeneration"`

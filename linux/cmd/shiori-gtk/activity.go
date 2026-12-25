@@ -156,7 +156,9 @@ func approvalStep(code string) string {
 
 // Render provider text as selectable plain text inside the progress area.
 // Never pass arbitrary event JSON, commands or approval titles to Pango.
-func activityText(t domain.Turn) (string, string) {
+func activityText(t domain.Turn, readOnly bool) (string, string, bool) {
+	// A synced turn can still say "running" after the owner has finished.
+	running := !readOnly && t.Status == "running"
 	var log, thought strings.Builder
 	var last string
 	var calls int
@@ -198,7 +200,7 @@ func activityText(t domain.Turn) (string, string) {
 	flushThought()
 	title := tr("Activity")
 	switch {
-	case t.Status == "running":
+	case running:
 		title = tr("Working…")
 		if last != "" {
 			title += "  " + last
@@ -208,7 +210,10 @@ func activityText(t domain.Turn) (string, string) {
 	case calls > 1:
 		title = fmt.Sprintf(tr("%d tool events"), calls)
 	}
-	return title, strings.TrimSpace(log.String())
+	if readOnly {
+		title = fmt.Sprintf(tr("At last sync  ·  %s"), title)
+	}
+	return title, strings.TrimSpace(log.String()), running
 }
 
 func (w *window) expander(key, title string, content gtk.Widgetter) *gtk.Expander {
@@ -220,14 +225,14 @@ func (w *window) expander(key, title string, content gtk.Widgetter) *gtk.Expande
 	return x
 }
 
-func (w *window) activity(b *gtk.Box, t domain.Turn) {
-	title, text := activityText(t)
-	if text == "" && t.Status != "running" {
+func (w *window) activity(b *gtk.Box, t domain.Turn, readOnly bool) {
+	title, text, running := activityText(t, readOnly)
+	if text == "" && !running {
 		return
 	}
 	r := row(8)
 	r.AddCSSClass("activity")
-	if t.Status == "running" {
+	if running {
 		spinner := gtk.NewSpinner()
 		spinner.Start()
 		r.Append(spinner)

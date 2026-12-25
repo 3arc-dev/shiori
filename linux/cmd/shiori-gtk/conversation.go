@@ -176,7 +176,7 @@ func (w *window) renderConversation() {
 		if s.ReadOnly || s.archived() {
 			msg := tr("Archived session")
 			if s.ReadOnly {
-				msg = tr("Read only  ·  ") + s.OwnerMachineID
+				msg = tr("End of local history")
 			}
 			w.tail.Append(paragraph(msg, "muted"))
 		}
@@ -403,7 +403,7 @@ func (w *window) renderTurn(s session, i int) *gtk.Box {
 		header.Append(menu("view-more-symbolic", tr("Turn actions"), controls...))
 	}
 	b.Append(header)
-	w.activity(b, t)
+	w.activity(b, t, s.ReadOnly)
 	var chunk strings.Builder
 	flush := func() {
 		if strings.TrimSpace(chunk.String()) != "" {

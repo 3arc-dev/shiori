@@ -11,7 +11,7 @@ Both the app and CLI use the state directory selected by `SHIORI_STATE_DIR`, an 
 The directory contains:
 
 - `history/` for session and turn history, including messages and tool output.
-- `local/` for machine identity, projects, drafts, config, local handoff transcripts, and runtime records.
+- `local/` for machine identity, projects, drafts, config, local handoff transcripts, and runtime records. Before sending a desktop session control request, Shiori writes a private record here with the target, operation, prompt or approval identifiers. It removes the record after success, a definite refusal or your explicit confirmation of an uncertain result. These records stay on this desktop.
 - `events/` for completion records and, when remote access is active, the remote operation audit log.
 
 The app automatically archives inactive sessions according to recency and project. Pinning a session in the Mac sidebar prevents automatic archiving on that Mac. If you manually archive a pinned session, the Mac app asks for confirmation. Archiving removes the pin, and restoring the session leaves it unpinned. Pins are stored in `local/pinned-threads.json` and do not sync to other machines. Expired archives and manually deleted sessions get a deletion marker. They disappear from normal queries, and prior data can remain in the append-only history. [Physical deletion](history-retention.md) is enabled by default for eligible archives at expiry (normally 30 days). Restoring an archive before expiry cancels the purge. Treat the state directory and backups as sensitive.
@@ -27,6 +27,7 @@ Approval requests and tool events can contain sensitive text supplied by the pro
 | Feature | Destination and data |
 | --- | --- |
 | Agent execution | The selected CLI may send prompts, attachments, or files it accesses to its provider. Shiori does not operate a relay for this traffic. |
+| Live session controls | Opening a synced session can fetch recent turns and pending approvals directly from its paired owner. Instructions and approval choices go to that owner through the local daemon. Sent prompts become part of the owner's session history and can sync to peers. |
 | Computer handoff | Preview stores the reviewed text and project details under `local/handoffs/outgoing/`. Acceptance copies the text into a private draft on the target. The parent and child IDs become part of shared history at acceptance. On send, the target provider receives the prompt and the prompt enters normal session history. Review the text before transferring it. |
 | Provider handoff | The receiving agent gets recent conversation context and any handoff summary in its initial prompt. The full transcript file is stored locally and is available to the agent according to its permissions. |
 | Quota and model updates | Shiori queries supported CLIs and local data sources. OpenCode Go quota checks contact OpenCode using the selected API key. [Provider configuration](configuration.md#quota-display) |

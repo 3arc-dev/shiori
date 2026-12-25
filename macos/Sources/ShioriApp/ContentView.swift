@@ -1321,7 +1321,8 @@ struct ContentView: View {
 
     private func sidebarThreadHelpText(_ thread: ThreadItem) -> String {
         let status = thread.displayStatus
-        var lines = ["#:\(thread.displayShortId) \(thread.title)", status.label(language, error: thread.resolvedErrorKind)]
+        var lines = ["#:\(thread.displayShortId) \(thread.title)"]
+        if let badge = thread.desktopStatus { lines.append(badge.label(language, error: thread.resolvedErrorKind)) }
         if thread.readOnly { lines.append(UIString.readOnly.text(language)) }
         if thread.forkFrom != nil { lines.append(UIString.forkLabel.text(language)) }
         if thread.handoffFrom?.isEmpty == false { lines.append(UIString.handedOffFrom.text(language)) }
@@ -1562,7 +1563,14 @@ struct ContentView: View {
                             }
                         if thread.readOnly || thread.isArchived {
                             Divider()
-                            threadAccessBar(thread)
+                            if let live = store.liveControl(for: thread) {
+                                LiveSessionPanel(store: store, control: live, language: language) {
+                                    editorFocus = .messages
+                                }
+                                    .id(live.journal.ref)
+                            } else {
+                                threadAccessBar(thread)
+                            }
                         } else {
                             editorView(thread, compact: compactEditor)
                             .layoutPriority(1)
@@ -1802,7 +1810,7 @@ struct ContentView: View {
                                         conversationTurn(thread, index: thread.turns.count - 1, turn: last)
                                             .id(last.id)
                                     }
-                                    if thread.status == .running {
+                                    if thread.desktopStatus == .run(.running) {
                                         RunningStatusBanner(thread: thread)
                                     }
 
@@ -1963,7 +1971,8 @@ struct ContentView: View {
         }
         TurnCardView(
             turn: turn, cwd: thread.cwd, provider: thread.provider,
-            hasLiveTail: thread.status == .running && index == thread.turns.count - 1,
+            hasLiveTail: thread.desktopStatus == .run(.running) && index == thread.turns.count - 1,
+            readOnly: thread.readOnly,
             subagentLinks: (thread.subagentTo ?? []).filter { $0.parentTurnId == turn.id },
             subagentThreads: store.threads,
             onOpenSubagent: { store.selectThread($0, focusPrompt: false) },
@@ -2093,8 +2102,8 @@ struct ContentView: View {
                             .foregroundStyle(Color(nsColor: palette.map { $0.text(on: $0[1], secondary: true) } ?? .secondaryLabelColor))
                             .accessibilityLabel(UIString.readOnly.text(language))
                     }
-                    if !thread.isArchived {
-                        LocalizedStatusBadge(status: thread.displayStatus, error: thread.resolvedErrorKind)
+                    if !thread.isArchived, let status = thread.desktopStatus {
+                        LocalizedStatusBadge(status: status, error: thread.resolvedErrorKind)
                             .fixedSize()
                     }
                 }
@@ -3800,7 +3809,9 @@ struct SubagentThreadRow: View {
                     if link.launchStatus == "failed" {
                         LocalizedStatusBadge(status: .run(.error))
                     } else if let thread {
-                        LocalizedStatusBadge(status: thread.displayStatus, error: thread.resolvedErrorKind)
+                        if let status = thread.desktopStatus {
+                            LocalizedStatusBadge(status: status, error: thread.resolvedErrorKind)
+                        }
                     } else {
                         Text(UIString.missingFromList.text(language))
                             .foregroundStyle(.secondary)
@@ -4021,18 +4032,18 @@ struct SidebarSessionLabel: View {
     let language: UILanguage
 
     var body: some View {
-        let status = thread.displayStatus
+        let status = thread.desktopStatus
         let titleSize = shioriFontPointSize(.callout, fontSize: fontSize)
-        let state = status.label(language, error: thread.resolvedErrorKind)
+        let state = status?.label(language, error: thread.resolvedErrorKind) ?? UIString.readOnly.text(language)
         HStack(spacing: 5) {
             Circle().fill(palette.map { $0.mark(13, on: selected ? $0.selection : $0[1]) } ?? .accentColor).frame(width: 7, height: 7)
                 .opacity(unread ? 1 : 0)
                 .accessibilityLabel(UIString.unread.text(language))
                 .accessibilityHidden(!unread)
             ZStack {
-                if status == .run(.running) && !reduceMotion {
+                if let status, status == .run(.running) && !reduceMotion {
                     RunningSpinner(size: titleSize, lineWidth: 1.5, color: status.color(in: scheme, palette: palette, selected: selected))
-                } else if status != .run(.idle) {
+                } else if let status, status != .run(.idle) {
                     Image(systemName: status.symbol)
                         .font(.system(size: titleSize, weight: .medium))
                         .foregroundStyle(status.color(in: scheme, palette: palette, selected: selected))
@@ -4088,7 +4099,7 @@ struct SidebarSessionLabel: View {
         Text("#:\(thread.displayShortId)").monospaced()
     }
 
-    @ViewBuilder private func trailing(_ status: SessionStatus, _ state: String) -> some View {
+    @ViewBuilder private func trailing(_ status: SessionStatus?, _ state: String) -> some View {
         switch status {
         case .run(.waitingPermission), .run(.needsPermission):
             Text(state).foregroundStyle(Color(nsColor: palette.map { $0.text(on: selected ? $0.selection : $0[1]) } ?? .labelColor))
@@ -4207,6 +4218,7 @@ struct TurnCardView: View {
     var cwd: String = ""
     var provider: ProviderKind? = nil
     var hasLiveTail = false
+    var readOnly = false
     var subagentLinks: [SubagentLink] = []
     var subagentThreads: [ThreadItem] = []
     var onOpenSubagent: ((String) -> Void)? = nil
@@ -4359,13 +4371,13 @@ struct TurnCardView: View {
             }
 
             if !organized.planEntries.isEmpty {
-                PlanChecklistView(entries: organized.planEntries, isRunning: turn.status == "running")
+                PlanChecklistView(entries: organized.planEntries, isRunning: !readOnly && turn.status == "running")
             }
 
             ForEach(subagentLinks) { link in
                 HStack(alignment: .top) {
                     if let tool = spawnTools[link.threadId] {
-                        EventRowView(event: tool, cwd: cwd, disclosureKey: "subagent-tool:\(turn.id):\(link.threadId)")
+                        EventRowView(event: tool, cwd: cwd, disclosureKey: "subagent-tool:\(turn.id):\(link.threadId)", readOnly: readOnly)
                     }
                     SubagentThreadRow(
                         link: link,
@@ -4531,7 +4543,7 @@ struct TurnCardView: View {
             }
 
             ForEach(Array(events.enumerated()), id: \.offset) { offset, event in
-                EventRowView(event: event, cwd: cwd, disclosureKey: "tool:\(turn.id):\(offset)")
+                EventRowView(event: event, cwd: cwd, disclosureKey: "tool:\(turn.id):\(offset)", readOnly: readOnly)
             }
 
             if !organized.otherRaw.isEmpty {
@@ -4642,6 +4654,7 @@ private struct EventRowView: View {
     let event: AgentEventItem
     var cwd: String = ""
     var disclosureKey: String? = nil
+    var readOnly = false
     var fallbackErrorKind: ErrorKind? = nil
     var fallbackResetAt: String? = nil
 
@@ -4679,7 +4692,7 @@ private struct EventRowView: View {
             .background(.red.opacity(0.10), in: RoundedRectangle(cornerRadius: 8))
 
         case "tool":
-            ToolEventRowView(event: event, cwd: cwd, disclosureKey: disclosureKey)
+            ToolEventRowView(event: event, cwd: cwd, disclosureKey: disclosureKey, readOnly: readOnly)
 
         case "permission":
             if event.autoApproved == true || event.autoApprovedReason == "model" {
@@ -4732,7 +4745,9 @@ private struct EventRowView: View {
                             .shioriFont(.caption)
                             .foregroundStyle(.secondary)
                     } else {
-                        Text(UIString.contentUnanswered.text(uiLanguage)).shioriFont(.caption).foregroundStyle(.secondary)
+                        let label = UIString.contentUnanswered.text(uiLanguage)
+                        Text(readOnly ? String(format: UIString.statusAtSync.text(uiLanguage), label) : label)
+                            .shioriFont(.caption).foregroundStyle(.secondary)
                     }
                 }
                 .padding(12)
@@ -5078,6 +5093,7 @@ private struct ToolEventRowView: View {
     let event: AgentEventItem
     let cwd: String
     var disclosureKey: String? = nil
+    let readOnly: Bool
     @Environment(\.disclosureTestDriver) private var disclosureDriver
     @State private var isExpanded = false
     @State private var copiedOutput = false
@@ -5231,11 +5247,17 @@ private struct ToolEventRowView: View {
                         .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 4))
                 }
                 Spacer(minLength: 4)
+                let label = outcome(presentation.status).text(uiLanguage)
                 HStack(spacing: 4) {
-                    toolStatusIcon(presentation.status)
-                    Text(outcome(presentation.status).text(uiLanguage))
-                        .shioriFont(.caption2, weight: .medium)
+                    if readOnly && (presentation.status == .running || presentation.status == .pending) {
+                        Text(String(format: UIString.statusAtSync.text(uiLanguage), label))
+                            .foregroundStyle(.secondary)
+                    } else {
+                        toolStatusIcon(presentation.status)
+                        Text(label)
+                    }
                 }
+                .shioriFont(.caption2, weight: .medium)
                 .fixedSize()
             }
         }

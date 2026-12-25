@@ -13,6 +13,7 @@ service SessionService {
   rpc CreateDraft(CreateDraftRequest) returns (CreateDraftResponse);
   rpc SaveDraft(SaveDraftRequest) returns (SaveDraftResponse);
   rpc Send(SendRequest) returns (SendResponse);
+  rpc ContinueThread(ContinueThreadRequest) returns (ContinueThreadResponse);
   rpc Enqueue(EnqueueRequest) returns (EnqueueResponse);
   rpc Stop(StopRequest) returns (StopResponse);
   rpc Archive(ArchiveRequest) returns (ArchiveResponse);
@@ -163,6 +164,8 @@ message GetMobileThreadResponse {
   ThreadRef ref = 49;
   HandoffLink parent_handoff = 50;
   repeated HandoffLink child_handoffs = 51;
+  optional string device_scope = 52;
+  optional string execution_block = 53;
 }
 
 message GetMobileTurnsRequest {
@@ -213,6 +216,21 @@ message SendRequest {
 }
 
 message SendResponse {
+  optional string id = 1;
+  optional string turn_id = 2;
+}
+
+// Start a text turn without consuming the owner's unsent draft.
+message ContinueThreadRequest {
+  optional string id = 1;
+  optional string turn_id = 2;
+  optional string provider = 3;
+  optional string permission_mode = 4;
+  optional uint64 expected_draft_generation = 5;
+  optional string prompt = 6;
+}
+
+message ContinueThreadResponse {
   optional string id = 1;
   optional string turn_id = 2;
 }

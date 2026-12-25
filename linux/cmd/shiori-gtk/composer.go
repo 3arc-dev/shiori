@@ -31,6 +31,17 @@ type composer struct {
 	highlight                                   int
 }
 
+// Let the input method consume candidate selection and confirmation.
+func bindPromptKeys(view *gtk.TextView, preedit *bool, handle func(uint, gdk.ModifierType) bool) {
+	view.ConnectPreeditChanged(func(text string) { *preedit = text != "" })
+	keys := gtk.NewEventControllerKey()
+	keys.SetPropagationPhase(gtk.PhaseCapture)
+	keys.ConnectKeyPressed(func(k, _ uint, mod gdk.ModifierType) bool {
+		return !*preedit && mod&(gdk.AltMask|gdk.ShiftMask) == 0 && handle(k, mod)
+	})
+	view.AddController(keys)
+}
+
 func (w *window) buildComposer() {
 	w.timers = make(map[*editor]glib.SourceHandle)
 	var scroll *gtk.ScrolledWindow
@@ -53,12 +64,8 @@ func (w *window) buildComposer() {
 		w.showStatus()
 		w.suggestSkills()
 	})
-	// Let the input method consume candidate selection and confirmation.
-	w.prompt.ConnectPreeditChanged(func(text string) { w.preedit = text != "" })
-	keys := gtk.NewEventControllerKey()
-	keys.SetPropagationPhase(gtk.PhaseCapture)
-	keys.ConnectKeyPressed(func(k, _ uint, mod gdk.ModifierType) bool {
-		if w.preedit || w.active == nil || mod&(gdk.AltMask|gdk.ShiftMask) != 0 {
+	bindPromptKeys(w.prompt, &w.preedit, func(k uint, mod gdk.ModifierType) bool {
+		if w.active == nil {
 			return false
 		}
 		if len(w.candidates) > 0 {
@@ -90,7 +97,6 @@ func (w *window) buildComposer() {
 		}
 		return false
 	})
-	w.prompt.AddController(keys)
 	w.prompt.ConnectPasteClipboard(func() {
 		w.prompt.StopEmission("paste-clipboard")
 		w.paste()

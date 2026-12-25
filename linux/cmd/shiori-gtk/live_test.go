@@ -1,0 +1,289 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/3arc-dev/shiori/internal/domain"
+	"github.com/3arc-dev/shiori/internal/socketclient"
+)
+
+func liveFixture() liveSession {
+	return liveSession{
+		liveTarget: liveTarget{liveRef: liveRef{MachineID: "owner", ID: "session"}, Name: "host", DeviceID: "device"},
+		Online:     true, Scope: "full", TurnID: "turn", Provider: "codex", PermissionMode: "inherit",
+		CanEnqueue: true, CanStop: true, CanAnswer: true,
+		Approvals: []liveApproval{{RequestID: "request", Options: []liveOption{{OptionID: "allow"}}}},
+	}
+}
+
+func TestSyncedActivityPreservesEventsWithoutRunningIndicator(t *testing.T) {
+	turn := domain.Turn{Status: "running", Events: []domain.Event{{"type": "tool", "name": "example", "status": "in_progress"}}}
+	title, log, running := activityText(turn, true)
+	if running || !strings.Contains(title, tr("1 tool event")) || !strings.Contains(log, "example") {
+		t.Fatalf("synced activity: %q %q %v", title, log, running)
+	}
+	if _, localLog, active := activityText(turn, false); !active || localLog != log {
+		t.Fatal("the local run should still be active with the same tool events")
+	}
+}
+
+func TestLiveWireAndCapabilities(t *testing.T) {
+	var s liveSession
+	if err := json.Unmarshal([]byte(`{"machineId":"owner","id":"session","name":"host","deviceId":"device","online":true,"scope":"execute","canSend":true,"turnId":"turn","provider":"codex","permissionMode":"inherit","queuedCount":0,"turns":[{"output":"old"},{"output":"latest","truncated":true}]}`), &s); err != nil {
+		t.Fatal(err)
+	}
+	if last := s.latest(); last == nil || last.Output != "latest" || !last.Truncated {
+		t.Fatal("wrong live reply", last)
+	}
+	send := s.command("send")
+	send.Prompt = " exact text\n"
+	if !s.allows(send) || s.allows(s.command("stop")) || s.QueuedCount == nil || *s.QueuedCount != 0 {
+		t.Fatal(s)
+	}
+	raw, err := json.Marshal(send)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `{"machineId":"owner","id":"session","name":"host","deviceId":"device","action":"send","turnId":"turn","provider":"codex","permissionMode":"inherit","draftGeneration":0,"prompt":" exact text\n"}`
+	if string(raw) != want {
+		t.Fatalf("control: %s", raw)
+	}
+	s = liveFixture()
+	answer := s.command("answer")
+	answer.RequestID, answer.OptionID = "request", "allow"
+	queue := s.command("enqueue")
+	queue.Prompt = "next"
+	stop := s.command("stop")
+	if !s.allows(queue) || !s.allows(stop) || !s.allows(answer) {
+		t.Fatal("missing capabilities")
+	}
+	s.CanEnqueue = false
+	if s.allows(queue) || !s.allows(stop) {
+		t.Fatal("queue and stop must be independent")
+	}
+	s.Scope = "execute"
+	if s.allows(answer) || !s.allows(stop) {
+		t.Fatal("wrong access")
+	}
+	s.Scope = "read-only"
+	if s.allows(stop) {
+		t.Fatal("read-only stop")
+	}
+	for _, change := range []func(*liveSession){
+		func(s *liveSession) { s.Online = false },
+		func(s *liveSession) { s.DeviceID = "replacement" },
+		func(s *liveSession) { s.TurnID = "next" },
+		func(s *liveSession) { s.DraftGeneration++ },
+		func(s *liveSession) { s.Provider = "pi" },
+		func(s *liveSession) { s.PermissionMode = "other" },
+	} {
+		fresh := liveFixture()
+		change(&fresh)
+		if fresh.allows(queue) || fresh.allows(answer) || fresh.allows(stop) {
+			t.Fatal("stale command", fresh)
+		}
+	}
+	s = liveFixture()
+	s.Approvals[0].Options[0].OptionID = "deny"
+	if s.allows(answer) {
+		t.Fatal("stale option")
+	}
+}
+
+func TestLivePendingRecord(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, "local")
+	if err := os.Mkdir(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	c := liveFixture().command("answer")
+	c.ID = "../../not-a-path"
+	c.RequestID, c.OptionID = "request-123", "choice-456"
+	if err := c.save(root); err != nil {
+		t.Fatal(err)
+	}
+	path := c.path(root)
+	info, err := os.Stat(path)
+	if err != nil || info.Mode().Perm() != 0600 || filepath.Dir(path) != dir {
+		t.Fatalf("private path: %s %v %v", path, info, err)
+	}
+	other := c
+	other.OptionID = "replacement"
+	if other.save(root) == nil || other.remove(root) == nil {
+		t.Fatal("replaced pending answer")
+	}
+	got, err := c.liveRef.restore(root)
+	if err != nil || got == nil || *got != c {
+		t.Fatalf("restore: %v %v", got, err)
+	}
+	for _, id := range []string{c.RequestID, c.OptionID, c.TurnID, c.DeviceID, c.ID} {
+		if !strings.Contains(got.description(), id) {
+			t.Fatal("missing identifier", id)
+		}
+	}
+	if err := os.WriteFile(path, []byte("{"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.liveRef.restore(root); err == nil || c.save(root) == nil {
+		t.Fatal("replaced corrupt record")
+	}
+}
+
+func TestLiveControlOutcomes(t *testing.T) {
+	for _, tc := range []struct {
+		outcome        string
+		err            error
+		pending, clear bool
+	}{
+		{"accepted", nil, false, true},
+		{"rejected", nil, false, false},
+		{"unknown", nil, true, false},
+		{"", nil, true, false},
+		{"accepted", errors.New("disconnected"), true, false},
+	} {
+		root := t.TempDir()
+		if err := os.Mkdir(filepath.Join(root, "local"), 0700); err != nil {
+			t.Fatal(err)
+		}
+		c := liveFixture().command("enqueue")
+		c.Prompt = "safe to recover\n"
+		if err := c.save(root); err != nil {
+			t.Fatal(err)
+		}
+		st := liveState{text: make(map[liveTarget]string)}
+		st.restore(root, c.liveRef)
+		newPair := c.liveTarget
+		newPair.DeviceID = "other"
+		if st.pending == nil || *st.pending != c || st.text[c.liveTarget] != c.Prompt || st.text[newPair] != "" {
+			t.Fatal("incorrect recovery", st)
+		}
+		st.busy = true
+		st.finish(root, c, tc.outcome, tc.err)
+		saved, err := c.liveRef.restore(root)
+		if err != nil || st.busy || st.storageErr != nil || (saved != nil) != tc.pending || (st.pending != nil) != tc.pending || (st.text[c.liveTarget] == "") != tc.clear {
+			t.Fatalf("%+v: %+v %v", tc, st, err)
+		}
+		if tc.pending {
+			st.clearPending(root, c)
+			if st.pending != nil || st.text[c.liveTarget] != c.Prompt {
+				t.Fatal("acknowledgment discarded prompt")
+			}
+		}
+	}
+}
+
+func TestLiveIssuePersistsBeforeRPCAndNeverRetries(t *testing.T) {
+	root := t.TempDir()
+	c := liveFixture().command("enqueue")
+	c.Prompt = "next"
+	calls := 0
+	call := func(_ context.Context, method string, args, _ any) error {
+		calls++
+		saved, err := c.liveRef.restore(root)
+		if method != "targets.control" || args != c || err != nil || saved == nil || *saved != c {
+			t.Fatalf("unrecorded RPC: %s %v %v", method, args, err)
+		}
+		return errors.New("reply lost")
+	}
+	if result := c.issue(t.Context(), root, "targets.control", call); result.rpcErr == nil || result.saveErr != nil || calls != 1 {
+		t.Fatal(result, calls)
+	}
+	if result := c.issue(t.Context(), root, "targets.control", call); result.saveErr == nil || calls != 1 {
+		t.Fatal("repeated outstanding request", calls)
+	}
+	st := liveState{text: map[liveTarget]string{c.liveTarget: "a later edit"}, pending: &c}
+	st.finish(root, c, "accepted", nil)
+	if st.storageErr != nil || st.text[c.liveTarget] != "a later edit" {
+		t.Fatal("cleared unrelated text", st)
+	}
+}
+
+func TestLiveInputBoundToTurnAndSettings(t *testing.T) {
+	session := liveFixture()
+	st := liveState{text: make(map[liveTarget]string)}
+	st.edit(session.promptCommand(), "next")
+	if st.needsReview(session.promptCommand()) {
+		t.Fatal("unexpected change")
+	}
+	session.TurnID = "other"
+	st.edit(session.promptCommand(), "next edit")
+	if !st.needsReview(session.promptCommand()) {
+		t.Fatal("silently retargeted a different turn")
+	}
+	session.TurnID = "turn"
+	session.PermissionMode = "new-mode"
+	if !st.needsReview(session.promptCommand()) {
+		t.Fatal("silently changed permissions")
+	}
+	st.edit(session.promptCommand(), "")
+	st.edit(session.promptCommand(), "new message")
+	if st.needsReview(session.promptCommand()) {
+		t.Fatal("new draft inherited old context")
+	}
+}
+
+func TestLiveSettingsAnswerSharesLockAndClassifiesLocalFailures(t *testing.T) {
+	root := t.TempDir()
+	c := liveFixture().command("answer")
+	c.RequestID, c.OptionID = "request", "choice"
+	calls := 0
+	call := func(_ context.Context, method string, args, out any) error {
+		calls++
+		saved, err := c.liveRef.restore(root)
+		if method != "targets.answer" || args.(params)["requestId"] != c.RequestID || args.(params)["optionId"] != c.OptionID ||
+			saved == nil || *saved != c || err != nil {
+			t.Fatal(method, args, saved, err)
+		}
+		return errors.New("lost response")
+	}
+	reply := c.issue(t.Context(), root, "targets.answer", call)
+	if reply.rpcErr == nil || reply.saveErr != nil {
+		t.Fatal(reply)
+	}
+	if next := c.issue(t.Context(), root, "targets.control", call); next.saveErr == nil || calls != 1 {
+		t.Fatal(next, calls)
+	}
+	w := &window{}
+	w.localStatus = liveLocal{MachineID: "local", StateRoot: root}
+	st := w.liveStateFor(c.liveRef)
+	if !st.locked() || st != w.liveStateFor(c.liveRef) {
+		t.Fatal("pending answer not shared")
+	}
+	st.clearPending(root, c)
+	if st.locked() {
+		t.Fatal(st.storageErr)
+	}
+	for _, code := range []string{"request_too_large", "capacity", "forbidden", "response_too_large"} {
+		result := c.issue(t.Context(), root, "targets.answer", func(context.Context, string, any, any) error {
+			return &socketclient.RPCError{Code: code}
+		})
+		st.pending = &c
+		st.finish(root, c, result.Outcome, result.rpcErr)
+		if code == "response_too_large" {
+			if !st.locked() {
+				t.Fatal("ambiguous response was cleared")
+			}
+		} else if st.locked() || result.Outcome != "rejected" || result.Problem == "" {
+			t.Fatal(code, result)
+		}
+	}
+}
+
+func TestLiveOptionLabels(t *testing.T) {
+	allow := liveOption{OptionID: "x", Name: "OK", Kind: "allow_once"}
+	deny := allow
+	deny.Kind = "reject_once"
+	if allow.label() == deny.label() {
+		t.Fatal(allow.label())
+	}
+	request := liveApproval{ApprovalSummary: "summary", ApprovalReason: "reason"}
+	if text := request.description(); !strings.Contains(text, "summary") || !strings.Contains(text, "reason") {
+		t.Fatal(text)
+	}
+}

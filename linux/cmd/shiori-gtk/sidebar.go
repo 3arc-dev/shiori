@@ -305,7 +305,7 @@ func (w *window) renderSidebar() {
 			}
 			switch {
 			case s.ReadOnly:
-				status += tr("  ·  Read only")
+				status += tr("  ·  Read only here")
 			case s.CrashRecovery != nil:
 				status += tr("  ·  Recovery")
 			case s.Status == "waiting_permission":
@@ -323,7 +323,7 @@ func (w *window) renderSidebar() {
 				status += fmt.Sprintf(" +%d", s.QueuedCount)
 			}
 			head := row(5)
-			if w.unread[s.ID] || s.Running() || s.Status == "error" {
+			if w.unread[s.ID] || (!s.ReadOnly && s.Running()) || s.Status == "error" {
 				c := "accent"
 				if s.Status == "error" || s.Status == "waiting_permission" {
 					c = "warning"
@@ -442,7 +442,7 @@ func (w *window) shortcuts() {
 	search := func() { w.sidebar.SetVisible(true); w.search.GrabFocus() }
 	control.ConnectKeyPressed(func(key, _ uint, state gdk.ModifierType) bool {
 		ctrl, shift, alt := state&gdk.ControlMask != 0, state&gdk.ShiftMask != 0, state&gdk.AltMask != 0
-		if w.preedit {
+		if w.preedit || w.live != nil && w.live.preedit {
 			return false
 		}
 		if key != gdk.KEY_Escape {
@@ -500,6 +500,9 @@ func (w *window) shortcuts() {
 			case w.preview.Visible():
 				w.hidePreview()
 				w.prompt.GrabFocus()
+			case w.live != nil && w.live.input != nil:
+				w.search.SetText("")
+				w.live.input.GrabFocus()
 			case w.prompt.HasFocus() && w.canRewind():
 				if time.Now().Before(w.escapeUntil) {
 					w.escapeUntil = time.Time{}

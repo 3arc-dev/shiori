@@ -231,11 +231,11 @@ final class ShioriTests: XCTestCase {
     @MainActor
     func testPromptPasteKeepsLongTextAndImagesOutOfTheEditor() throws {
         var received: [PromptAttachment] = []
-        let editor = PromptEditor(text: .constant("Prompt"), focusTrigger: 0, isEditable: true) {
+        let editor = PromptEditor(text: .constant("Prompt"), focusTrigger: 0, isEditable: true, onAttachments: {
             received.append(contentsOf: $0)
-        } onError: {
+        }, onError: {
             XCTFail($0)
-        }
+        })
         let coordinator = editor.makeCoordinator()
         let shortPaste = NSPasteboardItem()
         shortPaste.setString("Short input", forType: .string)
@@ -247,6 +247,9 @@ final class ShioriTests: XCTestCase {
         longPaste.setString(text, forType: .string)
         XCTAssertTrue(coordinator.paste(longPaste))
         XCTAssertEqual(received, [PromptAttachment(text: text)])
+        let liveEditor = PromptEditor(text: .constant(""), focusTrigger: 0, isEditable: true,
+                                      onAttachments: nil, onError: { XCTFail($0) })
+        XCTAssertFalse(liveEditor.makeCoordinator().paste(longPaste))
 
         let png = try XCTUnwrap(testBitmap().representation(using: .png, properties: [:]))
         let imagePaste = NSPasteboardItem()
@@ -2402,6 +2405,12 @@ final class ShioriTests: XCTestCase {
 
         var remote = waiting
         remote.readOnly = true
+        XCTAssertNil(remote.desktopStatus)
+        XCTAssertEqual(waiting.desktopStatus, .run(.waitingPermission))
+        var remoteRunning = remote
+        remoteRunning.status = .running
+        XCTAssertNil(remoteRunning.desktopStatus)
+        XCTAssertEqual(remoteRunning.status, .running)
         var runs = [idle, waiting2]
         for index in runs.indices {
             runs[index].id = "run-\(index)"

@@ -69,7 +69,7 @@ struct PeerSettings: View {
                 tab = .targets
             }
         case .targets:
-            TargetSettings(language: language, work: connections.work, targets: $connections.targets,
+            TargetSettings(language: language, connections: connections, work: connections.work, targets: $connections.targets,
                            current: $connections.current, pairing: $connections.pairing,
                            sources: sources, selectedSource: selectedSource)
         case .access, .phone:
@@ -80,7 +80,7 @@ struct PeerSettings: View {
     }
 }
 
-private extension PeerScope {
+extension PeerScope {
     func label(_ language: UILanguage) -> String {
         switch self {
         case .readOnly: UIString.modeReadOnly.text(language)
@@ -131,7 +131,7 @@ private func withPeerClient<Value: Sendable>(
     }
 }
 
-private struct PeerConfirmation: Identifiable {
+struct PeerConfirmation: Identifiable {
     let id = UUID()
     let title: String
     let detail: String
@@ -234,27 +234,33 @@ private struct PeerLifecycle: ViewModifier {
                 if phase == .active && !work.busy && work.confirmation == nil { reload() }
             }
             .onDisappear { work.cancel() }
-            .sheet(item: $work.confirmation) { item in
-                VStack(alignment: .leading, spacing: 16) {
-                    Text(verbatim: item.title).font(.headline)
-                    ScrollView {
-                        Text(verbatim: item.detail)
-                            .textSelection(.enabled)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                    HStack {
-                        Spacer()
-                        Button(UIString.cancel.text(language)) { work.confirmation = nil }
-                            .keyboardShortcut(Keymap.current.shortcut("dialog.cancel"))
-                        Button(item.title, role: item.destructive ? .destructive : nil) {
-                            work.confirmation = nil
-                            item.action()
-                        }
+            .peerConfirmation($work.confirmation, language: language)
+    }
+}
+
+extension View {
+    func peerConfirmation(_ confirmation: Binding<PeerConfirmation?>, language: UILanguage) -> some View {
+        sheet(item: confirmation) { item in
+            VStack(alignment: .leading, spacing: 16) {
+                Text(verbatim: item.title).font(.headline)
+                ScrollView {
+                    Text(verbatim: item.detail)
+                        .textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                HStack {
+                    Spacer()
+                    Button(UIString.cancel.text(language)) { confirmation.wrappedValue = nil }
+                        .keyboardShortcut(Keymap.current.shortcut("dialog.cancel"))
+                    Button(item.title, role: item.destructive ? .destructive : nil) {
+                        confirmation.wrappedValue = nil
+                        item.action()
                     }
                 }
-                .padding(24)
-                .frame(width: 460, height: 340)
             }
+            .padding(24)
+            .frame(width: 460, height: 340)
+        }
     }
 }
 
@@ -742,6 +748,7 @@ struct TargetSelection {
     var prompt = ""
     var sessionID = ""
     var session: PeerSession?
+    var sessionRevision: Int?
     var problem: String?
     private var failedRuns: [PeerTarget: (id: String, warning: String)] = [:]
     private var unknownTargets: Set<PeerTarget> = []
@@ -801,6 +808,16 @@ struct TargetSelection {
 // Pairing codes stay in the view and are never stored with the selection.
 @MainActor @Observable
 final class PeerConnections {
+    @ObservationIgnored private var liveControls: [ThreadRef: LiveControl] = [:]
+
+    func control(for ref: ThreadRef) -> LiveControl? {
+        if let control = liveControls[ref] { return control }
+        guard let root = try? ServerProcess.stateRoot() else { return nil }
+        let control = LiveControl(root: URL(fileURLWithPath: root), ref: ref)
+        liveControls[ref] = control
+        return control
+    }
+
     fileprivate let work = PeerWork()
     fileprivate let projects = PeerWork()
     fileprivate let notifications = PeerWork()
@@ -830,6 +847,7 @@ final class PeerConnections {
 
 private struct TargetSettings: View {
     let language: UILanguage
+    let connections: PeerConnections
     let work: PeerWork
     @Binding var targets: [PeerTarget]
     @Binding var current: TargetSelection
@@ -1199,6 +1217,16 @@ private struct TargetSettings: View {
             Text(UIString.peerSessions.text(language))
         }
 
+        let ref = ThreadRef(machineId: target.machineId, threadId: current.sessionID)
+        let control = current.sessionID.isEmpty ? nil : connections.control(for: ref)
+        if let control {
+            LiveStorageNotice(control: control, language: language)
+            if let operation = control.pending {
+                let fresh = current.session?.id == ref.threadId && current.sessionRevision == control.revision
+                LiveReceipt(control: control, operation: operation, language: language,
+                            checked: fresh ? ref : nil, deviceId: target.deviceId)
+            }
+        }
         if let session = current.session {
             Section {
                 Text(verbatim: "\(session.title) · \(session.provider) · \(statusLabel(session.status))")
@@ -1212,7 +1240,9 @@ private struct TargetSettings: View {
 
             ForEach(session.approvals) { approval in
                 Section {
-                    Text(verbatim: approval.title).textSelection(.enabled)
+                    Text(verbatim: language.approvalTitle(approval.title)).textSelection(.enabled)
+                    if let summary = approval.approvalSummary { Text(verbatim: language.approvalMessage(summary)) }
+                    if let reason = approval.approvalReason { Text(verbatim: language.approvalMessage(reason)) }
                     if let command = approval.command {
                         Text(verbatim: command).font(.system(.body, design: .monospaced))
                             .textSelection(.enabled)
@@ -1222,9 +1252,9 @@ private struct TargetSettings: View {
                             Button {
                                 confirmAnswer(target, session: session, turn: turn, approval: approval, option: option)
                             } label: {
-                                Text(verbatim: option.name)
+                                Text(verbatim: option.remoteLabel(language))
                             }
-                            .disabled(work.busy)
+                            .disabled(work.busy || control?.locked != false)
                         }
                     } else {
                         Text(UIString.peerAnswerInfo.text(language)).foregroundStyle(.secondary)
@@ -1241,9 +1271,12 @@ private struct TargetSettings: View {
     }
 
     private func fetchSession(_ target: PeerTarget, id: String) async throws {
+        let ref = ThreadRef(machineId: target.machineId, threadId: id)
+        let revision = connections.control(for: ref)?.revision
         let session = try await withPeerClient { try await $0.targetSession(target, id: id) }
         guard session.id == id else { throw APIError.invalidResponse(UIString.peerMismatch.text(language)) }
         current.session = session
+        current.sessionRevision = revision
     }
 
     private func confirmAnswer(_ target: PeerTarget, session: PeerSession, turn: String,
@@ -1251,24 +1284,38 @@ private struct TargetSettings: View {
         let detail = """
         \(target.name) · \(target.machineId)
         \(session.title) · \(session.id)
-        \(approval.title)
+        \(language.approvalTitle(approval.title))
+        \(language.approvalMessage(approval.approvalSummary ?? ""))
+        \(language.approvalMessage(approval.approvalReason ?? ""))
         \(approval.command ?? "")
 
-        \(UIString.peerOption.text(language)) · \(option.name)
+        \(UIString.peerOption.text(language)) · \(option.remoteLabel(language))
         """
         work.confirm(UIString.peerAnswer.text(language), detail) {
-            guard current.check?.scope == .full, session.canAnswer, current.session?.turnId == turn else { return }
+            guard current.target == target, current.check?.scope == .full, session.canAnswer,
+                  current.session?.id == session.id, current.session?.turnId == turn else { return }
+            let op = LiveOperation(answerOn: target, session: session, turn: turn,
+                                   requestId: approval.requestId, optionId: option.optionId)
+            let ref = ThreadRef(machineId: target.machineId, threadId: session.id)
             work.start(awaitReceipt: true) {
+                guard let control = connections.control(for: ref), !control.locked else {
+                    throw APIError.invalidResponse(language.liveProblem("unknown"))
+                }
                 current.session = nil
-                current.unknown = false
                 do {
-                    try await withPeerClient {
-                        try await $0.answerTarget(target, id: session.id, turnID: turn,
-                                                  requestID: approval.requestId, optionID: option.optionId)
+                    try await withPeerClient { client in
+                        guard control.begin(op) else { throw APIError.invalidResponse(language.liveProblem("unknown")) }
+                        do {
+                            try await client.answerTarget(target, id: session.id, turnID: turn,
+                                                          requestID: approval.requestId, optionID: option.optionId)
+                            control.finish(op, response: LiveOutcome(outcome: "accepted"))
+                        } catch {
+                            control.finish(op, response: LiveControl.localRejection(error))
+                            throw error
+                        }
                     }
                 } catch {
                     guard !Task.isCancelled else { return }
-                    current.unknown = true
                     work.awaitingReceipt = false
                     try? await fetchSession(target, id: session.id)
                     throw error

@@ -583,6 +583,7 @@ public enum UIString: String, CaseIterable, Sendable {
     case effortMax
     case statusDraft
     case statusRunning
+    case statusAtSync
     case statusIdle, statusCompleted, statusOutcomeUnknown
     case statusStopped
     case statusAwaiting
@@ -1486,6 +1487,7 @@ public enum UIString: String, CaseIterable, Sendable {
             case .effortMax: "最大"
             case .statusDraft: "下書き"
             case .statusRunning: "実行中"
+            case .statusAtSync: "同期時点 · %@"
             case .statusIdle: "待機中"
             case .statusCompleted: "完了"
             case .statusOutcomeUnknown: "承認結果の確認が必要"
@@ -2418,6 +2420,7 @@ public enum UIString: String, CaseIterable, Sendable {
             case .effortMax: "Max"
             case .statusDraft: "Draft"
             case .statusRunning: "Running"
+            case .statusAtSync: "At last sync · %@"
             case .statusIdle: "Idle"
             case .statusCompleted: "Completed"
             case .statusOutcomeUnknown: "Review approval outcome"
@@ -2752,6 +2755,65 @@ public enum UIString: String, CaseIterable, Sendable {
             case .quit: "Quit"
             case .cancel: "Cancel"
             }
+        }
+    }
+}
+
+extension UILanguage {
+    public func liveProblem(_ reason: String) -> String {
+        let ja = resolved() == .japanese
+        switch reason {
+        case "unpaired":
+            return ja ? "未登録。所有者の端末をペアリングしてください。" : "Not paired. Pair the owner's machine."
+        case "ambiguous":
+            return ja ? "登録が複数あります。重複する接続を削除してください。" : "Multiple matches. Remove duplicate connections."
+        case "offline":
+            return ja ? "オフライン。所有者の端末とネットワークを確認してください。" : "Offline. Check the owner's machine and network."
+        case "unauthorized":
+            return ja ? "認証できません。所有者に接続許可を確認し、再ペアリングしてください。" : "Unauthorized. Check access with the owner and pair again."
+        case "unsupported":
+            return ja ? "未対応。両端末の Shiori を更新してください。" : "Unsupported. Update Shiori on both machines."
+        case "mismatch":
+            return ja ? "所有者または登録が一致しません。接続先を確認してください。" : "Owner or registration mismatch. Verify the target."
+        case "archived":
+            return ja ? "アーカイブ済み。所有者の端末で復元してください。" : "Archived. Restore the session on the owner's machine."
+        case "scope":
+            return ja ? "所有マシンで「実行」または「フル」を許可してください。承認への回答には「フル」が必要です。" : "Grant Execute or Full on the owning computer. Answers require Full."
+        case "project":
+            return ja ? "所有マシンの「コンピュータ」で、このプロジェクトのリモート実行を許可してください。" : "Allow remote execution for this project in Computers on the owner."
+        case "mode":
+            return ja ? "所有マシンで送信可能な権限モードを選ぶか、プロジェクトの権限継承を確認してください。" : "Choose a remote-compatible mode on the owner or check permission inheritance for this project."
+        case "provider":
+            return ja ? "プロバイダを利用できません。所有者の端末で設定を確認してください。" : "Provider unavailable. Check provider settings on the owner's machine."
+        case "rewind":
+            return ja ? "巻き戻し中。所有者の端末で巻き戻しを解消してください。" : "Rewind pending. Resolve it on the owner's machine."
+        case "recovery":
+            return ja ? "復旧が必要です。所有者の端末でセッションを確認してください。" : "Recovery required. Review the session on the owner's machine."
+        case "worker":
+            return ja ? "実行ワーカーを操作できません。所有者の端末で実行状況を確認してください。" : "Worker unavailable. Check the run on the owner's machine."
+        case "no_turn":
+            return ja ? "対象のターンがありません。最新の実行状況を確認してください。" : "No matching turn. Check the latest run."
+        case "changed":
+            return ja ? "状態が変わりました。最新のターンと操作内容を確認してください。" : "State changed. Review the latest turn and intended action."
+        case "quota_exhausted":
+            return ja ? "利用枠を使い切りました。所有マシンで残りの利用枠を確認してください。" : "Quota exhausted. Check the provider quota on the owner."
+        case "capacity":
+            return ja ? "同時実行の上限に達しました。実行中の処理が終わってから再度お試しください。" : "At capacity. Wait for a running operation to finish."
+        case "request_too_large":
+            return ja ? "指示が長すぎます。短くしてから送信してください。" : "Request too large. Shorten the prompt before sending."
+        case "invalid":
+            return ja ? "無効な操作です。入力と対象を確認してください。" : "Invalid operation. Check the input and target."
+        default:
+            return ja ? "結果を確認できません。再操作の前に所有者の端末で確認してください。" : "Unknown result. Check the owner's machine before acting again."
+        }
+    }
+
+    public func liveAction(_ action: LiveOperation.Action) -> String {
+        switch action {
+        case .send: return UIString.send.text(self)
+        case .enqueue: return resolved() == .japanese ? "キューに追加" : "Enqueue"
+        case .stop: return UIString.stop.text(self)
+        case .answer: return resolved() == .japanese ? "承認への回答" : "Approval response"
         }
     }
 }

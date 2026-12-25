@@ -1244,6 +1244,37 @@ func TestReadThreadShortRefIncludesPendingEvents(t *testing.T) {
 	}
 }
 
+func TestReadThreadIncludesPendingContinuationWithOwnerDraft(t *testing.T) {
+	f := newCodexPermissionFixture(t)
+	first := f.turn.started.Run
+	if err := f.turn.flush(&state.End{TurnID: first.TurnID, Status: "completed"}); err != nil {
+		t.Fatal(err)
+	}
+	var started state.Started
+	if err := f.store.Update(func(tx *state.Tx) error {
+		now := time.Now()
+		thread, gen, err := tx.SaveUIDraft(state.DraftInput{ID: f.thread, Draft: domain.Draft{Provider: "codex", Prompt: "owner draft"}}, now)
+		if err != nil {
+			return err
+		}
+		next := state.Continuation{TurnID: first.TurnID, Provider: thread.Provider, PermissionMode: thread.PermissionMode, Prompt: "remote message"}
+		started, err = tx.StartContinuation(thread, gen, next, first.Owner, now)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	job := &uiRun{started: started, pending: []state.Event{{ID: "e1", Value: domain.Event{"type": "text", "text": "still streaming"}}}}
+	ui := &UI{store: f.store, active: map[string]*uiRun{f.thread: job}}
+	thread, _, _, err := ui.ReadThread(f.thread)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if thread.Draft == nil || thread.Draft.Prompt != "owner draft" || len(thread.Turns) != 2 ||
+		!slices.ContainsFunc(thread.Turns[1].Events, func(e domain.Event) bool { return e["text"] == "still streaming" }) {
+		t.Fatal("live read lost the pending reply or the owner's independent draft")
+	}
+}
+
 func TestDiskFullFinalization(t *testing.T) {
 	f := newCodexPermissionFixture(t)
 	ui, err := NewUI(t.Context(), f.store, func(err error) { t.Log(err) })

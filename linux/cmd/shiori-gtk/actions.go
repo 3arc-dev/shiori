@@ -59,7 +59,7 @@ func (w *window) renderHeader() {
 	}
 	directory := s.Cwd
 	if s.ReadOnly {
-		directory = tr("Read only  ·  ") + s.OwnerMachineID
+		directory = tr("Local history is read-only  ·  ") + s.OwnerMachineID
 	}
 	title := column(2, line(s.name(), "title"), line(directory, "muted", "small"))
 	title.SetTooltipText(s.name() + "\n" + directory)
@@ -67,7 +67,7 @@ func (w *window) renderHeader() {
 	ref := button(s.ref(), func() { copyText(s.ref()) }, "flat", "accent")
 	ref.SetTooltipText(tr("Copy session reference"))
 	w.header.Append(ref)
-	if s.Running() {
+	if !s.ReadOnly && s.Running() {
 		state := tr("Running")
 		if s.Status == "waiting_permission" {
 			state = tr("Approval required")

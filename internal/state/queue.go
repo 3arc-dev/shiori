@@ -263,36 +263,12 @@ func (tx *Tx) StartQueuedMessage(id, messageID string, owner runner.Identity, no
 			msg = messages[index]
 		}
 	}
-	if domain.ProviderDisabled(local.Metadata.Provider) {
-		return Started{}, false, domain.ProviderDisabledError(local.Metadata.Provider)
-	}
-	draft := domain.Draft{
-		Provider:    local.Metadata.Provider,
-		Prompt:      msg.Prompt,
-		Attachments: msg.Attachments,
-		Model:       local.Model,
-		Effort:      local.Effort,
-		Fast:        local.Fast != nil && *local.Fast,
-	}
-	// All queue items have their own identity and payload. Starting a queued
-	// turn must not replace a separate, possibly just edited, user draft.
 	if !msg.Remote && !isSubagentResult(msg) {
 		if err := tx.checkManualDraft(id, h); err != nil {
 			return Started{}, false, err
 		}
 	}
-	generation := h.generation + 1
-	if generation == 0 {
-		return Started{}, false, domain.ErrConflict
-	}
-	if local.Draft != nil && local.Generation == generation {
-		local.Generation++
-		if local.Generation == 0 {
-			return Started{}, false, domain.ErrConflict
-		}
-	}
-	local.Generation = max(local.Generation, generation)
-	started, err := tx.startDraftRun(id, h, local, generation, draft, owner, now, msg.ID)
+	started, err := tx.startIndependent(id, h, local, msg, owner, now)
 	if err != nil {
 		return Started{}, false, err
 	}
@@ -302,4 +278,58 @@ func (tx *Tx) StartQueuedMessage(id, messageID string, owner runner.Identity, no
 	// Reload thread so QueuedMessages reflects the popped queue.
 	started.Thread, err = tx.Get(id, nil)
 	return started, true, err
+}
+
+// Continuation binds the command to the owner state shown in the remote editor.
+type Continuation struct {
+	TurnID         string `json:"turnId"`
+	Provider       string `json:"provider"`
+	PermissionMode string `json:"permissionMode"`
+	Prompt         string `json:"prompt"`
+}
+
+// StartContinuation runs in the same transaction as ValidateRemoteExecution.
+// The replica cannot initiate a new session, consume a draft or commit a rewind.
+func (tx *Tx) StartContinuation(t domain.Thread, expected uint64, next Continuation, owner runner.Identity, now time.Time) (Started, error) {
+	h, local, err := tx.owned(t.ID)
+	if err != nil {
+		return Started{}, err
+	}
+	if len(h.thread.Turns) == 0 || h.thread.Turns[len(h.thread.Turns)-1].ID != next.TurnID ||
+		local.Rewind != nil || t.CrashRecovery != nil || t.DraftGeneration != expected ||
+		t.Provider != next.Provider || t.PermissionMode != next.PermissionMode {
+		return Started{}, domain.ErrConflict
+	}
+	return tx.startIndependent(t.ID, h, local, domain.QueuedMessage{Prompt: next.Prompt}, owner, now)
+}
+
+// Queue items and direct continuations have their own payload. Keep a separate
+// draft newer than the generation being published, including any attachments.
+func (tx *Tx) startIndependent(id string, h historyThread, local *localThread, msg domain.QueuedMessage, owner runner.Identity, now time.Time) (Started, error) {
+	if domain.ProviderDisabled(local.Metadata.Provider) {
+		return Started{}, domain.ProviderDisabledError(local.Metadata.Provider)
+	}
+	draft := domain.Draft{
+		Provider:    local.Metadata.Provider,
+		Prompt:      msg.Prompt,
+		Attachments: msg.Attachments,
+		Model:       local.Model,
+		Effort:      local.Effort,
+		Fast:        local.Fast != nil && *local.Fast,
+	}
+	generation := h.generation + 1
+	if generation == 0 {
+		return Started{}, domain.ErrConflict
+	}
+	// Do not republish an already consumed draft if the history append fails.
+	if local.Generation <= h.generation {
+		local.Draft = nil
+	} else if local.Draft != nil && local.Generation == generation {
+		local.Generation++
+		if local.Generation == 0 {
+			return Started{}, domain.ErrConflict
+		}
+	}
+	local.Generation = max(local.Generation, generation)
+	return tx.startDraftRun(id, h, local, generation, draft, owner, now, msg.ID)
 }

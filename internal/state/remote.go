@@ -115,6 +115,26 @@ func (tx *Tx) ValidateRemoteExecution(thread domain.Thread, deviceID string) err
 	if err != nil {
 		return err
 	}
+	return validateRemoteMode(thread, id, tx.store.root)
+}
+
+// RemoteExecutionBlock explains why an owner cannot accept a prompt. It is
+// advisory only. Mutations recheck the device and project in their transaction.
+func (tx *Tx) RemoteExecutionBlock(thread domain.Thread, deviceID string) string {
+	id, _, err := tx.remoteAccess(thread, deviceID, domain.RemoteExecute)
+	if err != nil {
+		return "project"
+	}
+	if domain.ProviderDisabled(thread.Provider) {
+		return "provider"
+	}
+	if validateRemoteMode(thread, id, tx.store.root) != nil {
+		return "mode"
+	}
+	return ""
+}
+
+func validateRemoteMode(thread domain.Thread, id, root string) error {
 	if domain.ProviderDisabled(thread.Provider) {
 		return fmt.Errorf("%w: This provider is unavailable", ErrRemoteForbidden)
 	}
@@ -123,7 +143,7 @@ func (tx *Tx) ValidateRemoteExecution(thread domain.Thread, deviceID string) err
 		return nil
 	}
 	if mode == "inherit" {
-		inherit, err := RemoteProjectInherit(tx.store.root)
+		inherit, err := RemoteProjectInherit(root)
 		if err == nil && inherit[id] {
 			return nil
 		}

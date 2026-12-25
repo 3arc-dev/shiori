@@ -48,8 +48,10 @@ type mobileTurn struct {
 }
 
 type mobileDetails struct {
-	HasMoreTurns bool   `json:"hasMoreTurns,omitempty"`
-	NextCursor   string `json:"nextCursor,omitempty"`
+	DeviceScope    domain.RemoteScope `json:"deviceScope,omitempty"`
+	ExecutionBlock string             `json:"executionBlock,omitempty"`
+	HasMoreTurns   bool               `json:"hasMoreTurns,omitempty"`
+	NextCursor     string             `json:"nextCursor,omitempty"`
 	domain.Thread
 	executionInfo
 	DraftGeneration   uint64             `json:"draftGeneration"`
