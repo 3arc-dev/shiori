@@ -7,9 +7,10 @@ if [[ $# == 1 ]]; then
     temp=$(mktemp -d)
     trap 'rm -rf "$temp"' EXIT
     (cd .. && go test -c -o "$temp/provider" ./cmd/shiori)
+    # Disable GLX to avoid an NVIDIA EGL crash when /dev/dri is unavailable.
     env -i HOME="$temp" PATH="$1:/usr/local/bin:/usr/bin:/bin" LANG=C.UTF-8 \
         SHIORI_STATE_DIR="$temp/state" GDK_BACKEND=x11 GSK_RENDERER=cairo GTK_A11Y=none \
-        dbus-run-session -- xvfb-run -a -s '-screen 0 1280x900x24' bash "$0" --isolated "$temp"
+        dbus-run-session -- xvfb-run -a -s '-screen 0 1280x900x24 -extension GLX' bash "$0" --isolated "$temp"
     exit
 fi
 [[ $# == 2 && "$1" == --isolated && "$HOME" == "$2" && -x "$HOME/provider" ]]
