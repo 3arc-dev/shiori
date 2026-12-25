@@ -600,7 +600,9 @@ func (w *window) renderTurn(s session, i int) *gtk.Box {
 		header.Append(menu("view-more-symbolic", tr("Turn actions"), controls...))
 	}
 	b.Append(header)
-	w.activity(b, t)
+	if t.Status != "running" {
+		w.activity(b, t)
+	}
 	var chunk strings.Builder
 	flush := func() {
 		if strings.TrimSpace(chunk.String()) != "" {
@@ -624,6 +626,10 @@ func (w *window) renderTurn(s session, i int) *gtk.Box {
 		}
 	}
 	flush()
+	// Keep the current activity visible when following a streaming reply.
+	if t.Status == "running" {
+		w.activity(b, t)
+	}
 	kind, message, reset := domain.ResolveTurnError(t)
 	if message != "" || t.Status == "error" {
 		if message == "" {

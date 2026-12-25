@@ -194,10 +194,10 @@ func approvalStep(code string) string {
 // Tool updates replace an event at its original index in the core.
 // Keep that identity while the input, output and final status change.
 type activitySummary struct {
-	title, reviewURL   string
-	started            time.Time
-	failed, files      []string
-	hasDetails, review bool
+	title, reviewURL             string
+	started                      time.Time
+	failed, files                []string
+	hasDetails, review, approval bool
 }
 
 func maskedTool(e domain.Event) bool {
@@ -283,6 +283,9 @@ func summarizeActivity(t domain.Turn) activitySummary {
 			a.hasDetails = a.hasDetails || strings.TrimSpace(str(e, "text")) != ""
 		case "permission":
 			a.hasDetails = true
+			if running && e["decision"] == nil {
+				a.approval = true
+			}
 		case "tool":
 			a.hasDetails = true
 			calls++
@@ -309,6 +312,8 @@ func summarizeActivity(t domain.Turn) activitySummary {
 		}
 	}
 	switch {
+	case a.approval:
+		a.title = tr("Approval required")
 	case running:
 		var current domain.Event
 		for _, e := range live {
@@ -402,7 +407,7 @@ func (w *window) toolBlock(parent *gtk.Box, title, key, value string, running bo
 	}
 }
 
-func (w *window) activityDetails(content *gtk.Box, t domain.Turn) {
+func (w *window) activityDetails(content *gtk.Box, t domain.Turn, working bool) {
 	var thought strings.Builder
 	flush := func() {
 		if s := strings.TrimSpace(thought.String()); s != "" {
@@ -422,18 +427,24 @@ func (w *window) activityDetails(content *gtk.Box, t domain.Turn) {
 		case "permission":
 			content.Append(paragraph(tr("Approval  ·  ") + approvalText(e)))
 		case "tool":
+			target := content
 			status := str(e, "status")
 			if domain.IsRunningTool(e) {
 				status = "running"
+				if working {
+					target = row(5, runningMark(gtk.AlignStart))
+					content.Append(target)
+				}
 			}
 			title := statusText(status) + "  ·  " + toolTitle(e)
 			if maskedTool(e) || e["input"] == nil && e["output"] == nil {
-				content.Append(line(title, "small"))
+				target.Append(line(title, "small"))
 				continue
 			}
 			key := fmt.Sprintf("%s/tool/%d", t.ID, i)
 			blocks := column(4)
 			exp := w.expander(key, title, blocks)
+			exp.SetHExpand(true)
 			draw := func() {
 				if !exp.Expanded() || blocks.FirstChild() != nil {
 					return
@@ -447,7 +458,7 @@ func (w *window) activityDetails(content *gtk.Box, t domain.Turn) {
 			}
 			exp.NotifyProperty("expanded", draw)
 			draw()
-			content.Append(exp)
+			target.Append(exp)
 		}
 	}
 	flush()
@@ -462,13 +473,11 @@ func (w *window) activity(b *gtk.Box, t domain.Turn) {
 	card.AddCSSClass("activity")
 	r := row(8)
 	card.Append(r)
-	if t.Status == "running" && !a.review && gtk.SettingsGetDefault().ObjectProperty("gtk-enable-animations") == true {
-		spinner := gtk.NewSpinner()
-		spinner.SetVAlign(gtk.AlignStart)
-		spinner.Start()
-		r.Append(spinner)
-	} else if t.Status == "running" {
-		mark := label("↻", "accent")
+	working := t.Status == "running" && !a.review && !a.approval
+	if working {
+		r.Append(runningMark(gtk.AlignStart))
+	} else if a.review || a.approval {
+		mark := label("!", "warning", "strong")
 		mark.SetVAlign(gtk.AlignStart)
 		r.Append(mark)
 	}
@@ -481,7 +490,7 @@ func (w *window) activity(b *gtk.Box, t domain.Turn) {
 		// Keep tool output out of the GTK widget tree until it is requested.
 		show := func() {
 			if exp.Expanded() && content.FirstChild() == nil {
-				w.activityDetails(content, t)
+				w.activityDetails(content, t, working)
 			}
 		}
 		exp.NotifyProperty("expanded", show)

@@ -519,11 +519,8 @@ func (w *window) renderSidebar() {
 				dot.SetOpacity(1)
 			}
 			head := row(5, dot)
-			if s.Status == "running" && gtk.SettingsGetDefault().ObjectProperty("gtk-enable-animations") == true {
-				spinner := gtk.NewSpinner()
-				spinner.Start()
-				spinner.SetSizeRequest(16, 16)
-				head.Append(spinner)
+			if s.Status == "running" {
+				head.Append(runningMark(gtk.AlignCenter))
 			} else {
 				mark := label(symbol, color, "strong")
 				mark.SetXAlign(0.5)

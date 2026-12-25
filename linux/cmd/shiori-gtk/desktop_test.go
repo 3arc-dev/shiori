@@ -787,6 +787,18 @@ func TestActivitySummarySurvivesCompletionAndHidesSensitiveTools(t *testing.T) {
 	}
 }
 
+func TestRunningActivityPausesForApproval(t *testing.T) {
+	request := domain.Event{"type": "permission", "requestId": "p"}
+	turn := domain.Turn{Status: "running", SentAt: "2026-12-25T00:00:00Z", Events: []domain.Event{request}}
+	if a := summarizeActivity(turn); !a.approval || a.title != "Approval required" || !a.started.IsZero() {
+		t.Fatalf("pending request shown as work in progress: %+v", a)
+	}
+	request["decision"] = "allow"
+	if a := summarizeActivity(turn); a.approval || a.title != "Working…" || a.started.IsZero() {
+		t.Fatalf("activity did not resume after approval: %+v", a)
+	}
+}
+
 func TestQuotaReadingsAndProviderRetry(t *testing.T) {
 	now := time.Date(2026, 12, 25, 1, 0, 0, 0, time.UTC)
 	for _, tc := range []struct {
