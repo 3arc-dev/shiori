@@ -898,6 +898,7 @@ private struct TargetSettings: View {
                         Text(verbatim: target.name).tag(target.name)
                     }
                 }
+                .pickerStyle(.radioGroup)
                 .disabled(work.busy)
             }
             if let target = current.target {
