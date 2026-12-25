@@ -424,6 +424,7 @@ var japaneseUI = map[string]string{
 	"Create a pull request":                   "PR を作成",
 	"Create code":                             "コードを発行",
 	"Create draft":                            "下書きを作成",
+	"Copy URI":                                "URIをコピー",
 	"Create pairing URI…":                     "ペアリング URI を発行…",
 	"Create project  ·  Ctrl+Shift+N":         "新規プロジェクト  ·  Ctrl+Shift+N",
 	"Credential configured for this endpoint": "この送信先の認証情報は設定済みです",

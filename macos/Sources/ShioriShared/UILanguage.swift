@@ -301,7 +301,7 @@ public enum UIString: String, CaseIterable, Sendable {
     case themeRemoveFavorite, themeAddFavorite
     case computers, peerReceive, peerTargets, peerAccess, peerPhone
     case peerLocal, peerIssue, peerIssueInfo, peerReplace, peerEnable, peerEnableInfo
-    case peerHide, peerCodeInfo, peerURI, peerPending, peerNoPending
+    case peerHide, peerCodeInfo, peerURI, peerCopyURI, peerPending, peerNoPending
     case peerExpires, peerApprove, peerDeny, peerScope, peerExecute
     case peerFull, peerScopeInfo, peerChangeScope, peerExecution, peerExecutionInfo
     case peerInherit, peerInheritInfo, peerNoProjects, peerAdd, peerAddFromURI, peerDiscardDraft, peerAlias
@@ -1693,6 +1693,7 @@ public enum UIString: String, CaseIterable, Sendable {
             case .peerHide: "コードを隠す"
             case .peerCodeInfo: "コードは1回限り、5分間有効です。隠しても失効しません。再発行すると以前のコードは無効になります。"
             case .peerURI: "ペアリング URI"
+            case .peerCopyURI: "URIをコピー"
             case .peerPending: "ペアリング申請"
             case .peerNoPending: "承認待ちの申請はありません。"
             case .peerExpires: "有効期限"
@@ -2626,6 +2627,7 @@ public enum UIString: String, CaseIterable, Sendable {
             case .peerHide: "Hide Code"
             case .peerCodeInfo: "Single use, valid for five minutes. Hiding the code does not invalidate it. A new code replaces it."
             case .peerURI: "Pairing URI"
+            case .peerCopyURI: "Copy URI"
             case .peerPending: "Pairing Requests"
             case .peerNoPending: "No pending requests."
             case .peerExpires: "Expires"
