@@ -594,6 +594,16 @@ struct ContentView: View {
 
     // MARK: - Sidebar
 
+    private func setAllProjectsExpanded(_ expanded: Bool) {
+        guard !isSidebarSearching else { return }
+        let groups = store.groupedThreads
+        if !expanded, let id = sidebarCursor.id,
+           let group = groups.first(where: { $0.moreRowId == id || $0.threads.contains { $0.id == id } }) {
+            sidebarCursor.id = group.headerRowId
+        }
+        store.sidebarExpansion.expandedIds = expanded ? Set(groups.map(\.id)) : []
+    }
+
     private var sidebarView: some View {
         VStack(spacing: 0) {
             HStack(spacing: 8) {
@@ -627,6 +637,19 @@ struct ContentView: View {
                     .accessibilityLabel(UIString.clearSearch.text(language))
                     .help(UIString.clearSearch.text(language))
                 }
+                Group {
+                    Button(UIString.collapseAllProjects.text(language), systemImage: "chevron.up.2") {
+                        setAllProjectsExpanded(false)
+                    }
+                    .help(UIString.collapseAllProjects.text(language))
+                    Button(UIString.expandAllProjects.text(language), systemImage: "chevron.down.2") {
+                        setAllProjectsExpanded(true)
+                    }
+                    .help(UIString.expandAllProjects.text(language))
+                }
+                .labelStyle(.iconOnly)
+                .buttonStyle(.borderless)
+                .disabled(isSidebarSearching || store.groupedThreads.isEmpty)
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 8)
@@ -748,6 +771,8 @@ struct ContentView: View {
         case "messages": runSessionShortcut(.messages)
         case "previousField": previousFieldTrigger += 1
         case "search": runSessionShortcut(.search)
+        case "expandAll", "collapseAll":
+            if press.phase == .down { setAllProjectsExpanded(action == "expandAll") }
         case "open", "left", "right":
             guard press.phase == .down, let id = sidebarCursor.id, ids.contains(id) else { return .handled }
             let groups = store.groupedThreads

@@ -77,6 +77,38 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
         pumpRunLoop(seconds: 0.15)
     }
 
+    func testSidebarAllProjects() throws {
+        let threads = ["Atlas", "Beacon", "Compass"].map {
+            ThreadItem(id: $0, title: "Review changes", provider: .codex, cwd: "/example/" + $0,
+                       createdAt: "", updatedAt: "", status: .running, turns: [])
+        }
+        let store = AppStore(defaults: UserDefaults(suiteName: UUID().uuidString)!,
+                             api: APIClient(transport: PermissionTransport(threads[0])))
+        defer { store.shutdown() }
+        store.isBooting = false
+        store.threads = threads
+        let groups = store.groupedThreads
+        store.sidebarExpansion.expandedIds.insert(groups[0].id)
+        let (window, hosting) = makeHostedWindow(rootView: ContentView(store: store))
+        defer { window.close() }
+        window.makeKeyAndOrderFront(nil)
+        let monitor = try XCTUnwrap(allDescendants(of: SessionShortcutMonitor.MonitorView.self, in: hosting).first)
+        monitor.run?(.sidebar)
+        pumpRunLoop()
+        XCTAssertEqual(groups.count, 3)
+        sendKey(window, "L", 37, .shift)
+        XCTAssertEqual(store.sidebarExpansion.expandedIds, Set(groups.map(\.id)))
+        sendKey(window, "j", 38)
+        sendKey(window, "H", 4, .shift)
+        XCTAssertTrue(store.sidebarExpansion.expandedIds.isEmpty)
+        sendKey(window, "l", 37)
+        XCTAssertEqual(store.sidebarExpansion.expandedIds, [groups[0].id])
+        store.searchQuery = "Review"
+        pumpRunLoop()
+        sendKey(window, "L", 37, .shift)
+        XCTAssertEqual(store.sidebarExpansion.expandedIds, [groups[0].id])
+    }
+
     func testEnterSupersedesPendingOpenAndFocusMessages() throws {
         var thread = queuedThread()
         thread.queuedMessages = nil

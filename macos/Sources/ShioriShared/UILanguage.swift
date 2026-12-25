@@ -379,6 +379,8 @@ public enum UIString: String, CaseIterable, Sendable {
     case searchThreadsPlain
     case searchThreadsEllipsis
     case clearSearch
+    case collapseAllProjects
+    case expandAllProjects
     case noMatchingThreads
     case noThreadsYet
     case addProject
@@ -1284,6 +1286,8 @@ public enum UIString: String, CaseIterable, Sendable {
             case .searchThreadsPlain: "セッションを検索"
             case .searchThreadsEllipsis: "セッションを検索…"
             case .clearSearch: "検索をクリア"
+            case .collapseAllProjects: "すべてのプロジェクトを閉じる"
+            case .expandAllProjects: "すべてのプロジェクトを開く"
             case .noMatchingThreads: "一致するセッションはありません"
             case .noThreadsYet: "セッションはまだありません"
             case .addProject: "プロジェクトを追加"
@@ -2218,6 +2222,8 @@ public enum UIString: String, CaseIterable, Sendable {
             case .searchThreadsPlain: "Search sessions"
             case .searchThreadsEllipsis: "Search sessions…"
             case .clearSearch: "Clear search"
+            case .collapseAllProjects: "Collapse all projects"
+            case .expandAllProjects: "Expand all projects"
             case .noMatchingThreads: "No matching sessions"
             case .noThreadsYet: "No sessions yet"
             case .addProject: "Add Project"

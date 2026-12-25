@@ -20,4 +20,8 @@ The outline tracks the keyboard cursor. The filled row marks the open session.
   activates Show More or Show Fewer.
 - Use l to expand a project or open a session and focus messages. Use h to
   move to the project header, then h again to collapse it.
+- Shift+H collapses all projects and Shift+L expands them. The double
+  chevrons beside search do the same. Search keeps matching projects open.
+  For an existing custom keymap, add `sidebar.collapseAll shift+h` and
+  `sidebar.expandAll shift+l` or choose other keys.
 - Press / to search sessions or i to focus the current editable prompt.
