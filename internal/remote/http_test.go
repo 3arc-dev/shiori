@@ -332,6 +332,12 @@ func TestLegacyDeviceAndTargetAreDiscarded(t *testing.T) {
 	if err := os.WriteFile(path, data, 0600); err != nil {
 		t.Fatal(err)
 	}
+	if targets, err := DisplayTargets(root); err != nil || len(targets) != 0 {
+		t.Fatal(targets, err)
+	}
+	if _, err := os.Stat(path); err != nil {
+		t.Fatal(err)
+	}
 	targets, err := ListTargets(root)
 	if err != nil || len(targets) != 0 {
 		t.Fatal("legacy outbound pairing retained", err)

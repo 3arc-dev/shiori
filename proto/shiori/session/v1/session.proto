@@ -475,6 +475,8 @@ message ThreadSummary {
   ThreadRef ref = 37;
   HandoffLink parent_handoff = 38;
   repeated HandoffLink child_handoffs = 39;
+  optional string owner_display_name = 40;
+  optional string owner_prefix = 41;
 }
 
 message Project {

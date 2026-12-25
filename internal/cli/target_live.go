@@ -288,3 +288,47 @@ func controlOutcome(p targetControl, id, turnID, messageID string, err error) co
 	}
 	return controlResult{Outcome: "accepted", TurnID: turnID, MessageID: messageID}
 }
+
+// These labels are local presentation data, never routing keys.
+type ownerLabel struct {
+	Name   string `json:"ownerDisplayName,omitempty"`
+	Prefix string `json:"ownerPrefix,omitempty"`
+}
+
+func ownerLabels(local string, threads []domain.Thread, targets []remote.Target) map[string]ownerLabel {
+	names := map[string]string{}
+	for _, t := range threads {
+		if id := t.OwnerMachineID; id != "" && id != local {
+			names[id] = id
+		}
+	}
+	for _, t := range targets {
+		if t.MachineID != local {
+			names[t.MachineID] = t.Name
+		}
+	}
+	// Target names and UUIDs are ASCII. An alias can itself be another owner's UUID.
+	counts := map[string]int{}
+	for _, name := range names {
+		counts[name]++
+	}
+	for id, name := range names {
+		if counts[name] > 1 {
+			names[id] = name + "@" + id
+		}
+	}
+	labels := map[string]ownerLabel{}
+	for id, name := range names {
+		n := 1
+		for other, alias := range names {
+			if other == id {
+				continue
+			}
+			for n < len(name) && strings.HasPrefix(alias, name[:n]) {
+				n++
+			}
+		}
+		labels[id] = ownerLabel{name, name[:n]}
+	}
+	return labels
+}

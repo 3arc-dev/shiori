@@ -1269,6 +1269,9 @@ public struct ThreadItem: Codable, Equatable, Sendable, Identifiable {
         canSteerQueued ?? (executionOwner != "cli")
     }
     public var currentTurnId: String?
+    public var ownerDisplayName: String?
+    public var ownerPrefix: String?
+    public var sidebarSessionID: String { (ownerPrefix ?? "") + "#:" + displayShortId }
     public var ownerMachineId: String?
     public var readOnly: Bool
     public var archiveExpired: Bool
@@ -1352,7 +1355,7 @@ public struct ThreadItem: Codable, Equatable, Sendable, Identifiable {
         case createdAt, updatedAt, status, permissionMode, archivedAt
         case providerSessionId, turns, draft, draftGeneration, hasDraft
         case executionOwner, canStop, canAnswerPermission, canSteerQueued, currentTurnId
-        case ownerMachineId, readOnly, archiveExpired, lastTurnStatus, finishedTurnCount
+        case ownerDisplayName, ownerPrefix, ownerMachineId, readOnly, archiveExpired, lastTurnStatus, finishedTurnCount
         case errorKind, error, errorResetAt, project
         case ref, parentHandoff, childHandoffs
         case handoffFrom, handoffTo, queuedMessages, queuedCount
@@ -1480,6 +1483,8 @@ public struct ThreadItem: Codable, Equatable, Sendable, Identifiable {
         self.canAnswerPermission = try c.decodeIfPresent(Bool.self, forKey: .canAnswerPermission)
         self.canSteerQueued = try c.decodeIfPresent(Bool.self, forKey: .canSteerQueued)
         self.currentTurnId = try c.decodeIfPresent(String.self, forKey: .currentTurnId)
+        ownerDisplayName = try c.decodeIfPresent(String.self, forKey: .ownerDisplayName)
+        ownerPrefix = try c.decodeIfPresent(String.self, forKey: .ownerPrefix)
         self.ownerMachineId = try c.decodeIfPresent(String.self, forKey: .ownerMachineId)
         self.readOnly = try c.decodeIfPresent(Bool.self, forKey: .readOnly) ?? false
         self.archiveExpired = try c.decodeIfPresent(Bool.self, forKey: .archiveExpired) ?? false

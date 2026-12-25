@@ -116,6 +116,23 @@ func TestLiveDesktopControls(t *testing.T) {
 	}
 	must(to.SetRemoteProjectInherit(project.ID, true))
 	must(socketapi.Call(t.Context(), c, "sync.pull", map[string]string{"name": target.Name, "deviceId": target.DeviceID}, nil))
+	var rows []ownerLabel
+	must(socketapi.Call(t.Context(), c, "threads.list", nil, &rows))
+	if len(rows) != 1 || rows[0] != (ownerLabel{"studio", "s"}) {
+		t.Fatal(rows)
+	}
+	reverseDevices, reverseOffer := peerGateway(t, from, nil)
+	reverse := peerDesktop(t, to)
+	back := pairDesktop(t, reverse, reverseDevices, reverseOffer, "back")
+	registration, err := remote.LoadTarget(to.Root(), back.Name)
+	must(err)
+	client := remote.NewClient(registration)
+	defer client.Close()
+	rows = nil
+	must(client.RPC(t.Context(), "threads.list", nil, &rows))
+	if len(rows) != 1 || rows[0] != (ownerLabel{}) {
+		t.Fatal(rows)
+	}
 	before := read()
 	if !before.CanSend || before.DraftGeneration != 0 {
 		t.Fatal(before)
@@ -184,8 +201,14 @@ func TestLiveDesktopControls(t *testing.T) {
 	controlLive(t, c, previous, "send", prompt, "rejected")
 	must(remote.RemoveTarget(from.Root(), second.Name))
 	must(remote.RemoveTarget(from.Root(), target.Name))
-	pairDesktop(t, c, devices, offer, target.Name)
+	replacement := pairDesktop(t, c, devices, offer, target.Name)
 	controlLive(t, c, previous, "send", prompt, "rejected")
+	current := read()
+	must(devices.Revoke(replacement.DeviceID))
+	if l := read(); l.Online || l.CanSend {
+		t.Fatal(l)
+	}
+	controlLive(t, c, current, "send", prompt, "rejected")
 }
 
 func TestLiveUncertainReplies(t *testing.T) {
@@ -205,7 +228,12 @@ func TestLiveUncertainReplies(t *testing.T) {
 }
 
 func TestLiveDesktopApproval(t *testing.T) {
-	from, to := syncStore(t), liveOwner(t)
+	a, b := liveOwner(t), liveOwner(t)
+	t.Run("forward", func(t *testing.T) { exerciseLiveApproval(t, a, b, "reject") })
+	t.Run("reverse", func(t *testing.T) { exerciseLiveApproval(t, b, a, "allow") })
+}
+
+func exerciseLiveApproval(t *testing.T, from, to *state.Store, choice string) {
 	must := func(e error) {
 		t.Helper()
 		if e != nil {
@@ -239,6 +267,7 @@ func TestLiveDesktopApproval(t *testing.T) {
 	}))
 	turnID, err := ui.Send(session.ID, gen)
 	must(err)
+	must(socketapi.Call(t.Context(), c, "sync.pull", map[string]string{"name": target.Name, "deviceId": target.DeviceID}, nil))
 	ref := liveRef{to.MachineID(), session.ID}
 	deadline := time.Now().Add(12 * time.Second)
 	l := readLive(t, c, ref)
@@ -251,23 +280,23 @@ func TestLiveDesktopApproval(t *testing.T) {
 		t.Fatalf("approval not safely projected: %+v %s", l, b)
 	}
 	a := l.Approvals[0]
-	var deny string
+	var selected string
 	for _, option := range a.Options {
 		if option.OptionID == "allow" || option.OptionID == "reject" {
 			t.Fatal("leaked provider option")
 		}
-		if option.Name == "Deny" {
-			if option.Kind != "reject_once" {
+		if option.Kind == choice+"_once" {
+			if option.Name != map[string]string{"allow": "Allow", "reject": "Deny"}[choice] {
 				t.Fatalf("approval kind lost: %+v", option)
 			}
-			deny = option.OptionID
+			selected = option.OptionID
 		}
 	}
-	if a.RequestID == "req-1" || deny == "" {
+	if a.RequestID == "req-1" || selected == "" {
 		t.Fatal(a)
 	}
 	controlLive(t, c, l, "answer", map[string]string{"requestId": a.RequestID, "optionId": "allow"}, "rejected")
-	answer := map[string]string{"requestId": a.RequestID, "optionId": deny}
+	answer := map[string]string{"requestId": a.RequestID, "optionId": selected}
 	must(devices.SetScope(target.DeviceID, wire.Execute))
 	if current := readLive(t, c, ref); current.CanAnswer {
 		t.Fatal(current)
@@ -275,7 +304,7 @@ func TestLiveDesktopApproval(t *testing.T) {
 	controlLive(t, c, l, "answer", answer, "rejected")
 	// The settings view shares the pending operation with the session view.
 	// A definitive rejection must not strand either control after a downgrade.
-	args := map[string]string{"name": target.Name, "deviceId": target.DeviceID, "id": l.ID, "turnId": l.TurnID, "requestId": a.RequestID, "optionId": deny}
+	args := map[string]string{"name": target.Name, "deviceId": target.DeviceID, "id": l.ID, "turnId": l.TurnID, "requestId": a.RequestID, "optionId": selected}
 	var rpc *socketapi.Error
 	if err := socketapi.Call(t.Context(), c, "targets.answer", args, nil); !errors.As(err, &rpc) || rpc.Code != "forbidden" {
 		t.Fatalf("settings lost the owner's refusal: %v", err)
@@ -287,11 +316,40 @@ func TestLiveDesktopApproval(t *testing.T) {
 	}
 	b, err := os.ReadFile(trace)
 	must(err)
-	if !strings.Contains(string(b), "answered reject") {
+	if strings.Count(string(b), "answered "+choice) != 1 {
 		t.Fatalf("not delivered: %s", b)
 	}
-	if _, err := os.Stat(marker); !os.IsNotExist(err) {
-		t.Fatal("masked approval allowed")
+	if _, err := os.Stat(marker); (choice == "reject" && !os.IsNotExist(err)) || (choice == "allow" && err != nil) {
+		t.Fatal("unexpected approval result", err)
 	}
 	controlLive(t, c, l, "answer", answer, "rejected")
+
+	// Continue the same session in both directions, without waiting for another pull.
+	must(to.SetRemoteProjectInherit(project.ID, true))
+	sent := controlLive(t, c, readLive(t, c, ref), "send", map[string]string{"prompt": "follow up"}, "accepted")
+	running := readLive(t, c, ref)
+	if running.TurnID != sent.TurnID {
+		t.Fatal(running)
+	}
+	controlLive(t, c, running, "enqueue", map[string]string{"prompt": "later"}, "accepted")
+	controlLive(t, c, running, "stop", nil, "accepted")
+}
+
+func TestOwnerLabels(t *testing.T) {
+	threads := []domain.Thread{{OwnerMachineID: "here"}, {OwnerMachineID: "hub1"}, {OwnerMachineID: "hub2"}}
+	targets := []remote.Target{{MachineID: "1", Name: "daidai"}, {MachineID: "2", Name: "desktop"}, {MachineID: "3", Name: "marrony"}}
+	labels := ownerLabels("here", threads, targets)
+	if len(labels) != 5 || labels["1"].Prefix != "da" || labels["2"].Prefix != "de" || labels["3"].Prefix != "m" || labels["hub1"].Prefix != "hub1" || labels["hub2"].Prefix != "hub2" {
+		t.Fatal(labels)
+	}
+	targets[1].Name = "da"
+	labels = ownerLabels("here", threads, targets)
+	if labels["1"].Prefix != "dai" || labels["2"].Prefix != "da" {
+		t.Fatal(labels)
+	}
+	targets[1].Name = "hub1"
+	labels = ownerLabels("here", threads, targets)
+	if labels["hub1"].Prefix == labels["2"].Prefix {
+		t.Fatal(labels)
+	}
 }

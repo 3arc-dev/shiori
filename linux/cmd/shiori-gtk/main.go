@@ -521,6 +521,9 @@ func (w *window) loaded(list []session, projects []domain.Project, detail *sessi
 	}
 	w.showEditor()
 	w.syncApprovals()
+	if !same && w.live != nil && detail != nil && w.live.ref == (liveRef{detail.OwnerMachineID, detail.ID}) && w.live.session.Online {
+		w.live.render("")
+	}
 	w.showLive()
 }
 

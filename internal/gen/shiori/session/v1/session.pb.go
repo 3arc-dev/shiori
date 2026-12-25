@@ -3803,6 +3803,8 @@ type ThreadSummary struct {
 	Ref                 *ThreadRef             `protobuf:"bytes,37,opt,name=ref,proto3" json:"ref,omitempty"`
 	ParentHandoff       *HandoffLink           `protobuf:"bytes,38,opt,name=parent_handoff,json=parentHandoff,proto3" json:"parent_handoff,omitempty"`
 	ChildHandoffs       []*HandoffLink         `protobuf:"bytes,39,rep,name=child_handoffs,json=childHandoffs,proto3" json:"child_handoffs,omitempty"`
+	OwnerDisplayName    *string                `protobuf:"bytes,40,opt,name=owner_display_name,json=ownerDisplayName,proto3,oneof" json:"owner_display_name,omitempty"`
+	OwnerPrefix         *string                `protobuf:"bytes,41,opt,name=owner_prefix,json=ownerPrefix,proto3,oneof" json:"owner_prefix,omitempty"`
 	unknownFields       protoimpl.UnknownFields
 	sizeCache           protoimpl.SizeCache
 }
@@ -4108,6 +4110,20 @@ func (x *ThreadSummary) GetChildHandoffs() []*HandoffLink {
 		return x.ChildHandoffs
 	}
 	return nil
+}
+
+func (x *ThreadSummary) GetOwnerDisplayName() string {
+	if x != nil && x.OwnerDisplayName != nil {
+		return *x.OwnerDisplayName
+	}
+	return ""
+}
+
+func (x *ThreadSummary) GetOwnerPrefix() string {
+	if x != nil && x.OwnerPrefix != nil {
+		return *x.OwnerPrefix
+	}
+	return ""
 }
 
 type Project struct {
@@ -7894,7 +7910,7 @@ const file_shiori_session_v1_session_proto_rawDesc = "" +
 	"\x03_id\",\n" +
 	"\x0eDeleteResponse\x12\x13\n" +
 	"\x02id\x18\x01 \x01(\tH\x00R\x02id\x88\x01\x01B\x05\n" +
-	"\x03_id\"\xaf\x11\n" +
+	"\x03_id\"\xb2\x12\n" +
 	"\rThreadSummary\x12\x13\n" +
 	"\x02id\x18\x01 \x01(\tH\x00R\x02id\x88\x01\x01\x12\x1e\n" +
 	"\bshort_id\x18\x02 \x01(\tH\x01R\ashortId\x88\x01\x01\x12\x19\n" +
@@ -7942,7 +7958,9 @@ const file_shiori_session_v1_session_proto_rawDesc = "" +
 	"\x13finished_turn_count\x18$ \x01(\x03H\x1eR\x11finishedTurnCount\x88\x01\x01\x12.\n" +
 	"\x03ref\x18% \x01(\v2\x1c.shiori.session.v1.ThreadRefR\x03ref\x12E\n" +
 	"\x0eparent_handoff\x18& \x01(\v2\x1e.shiori.session.v1.HandoffLinkR\rparentHandoff\x12E\n" +
-	"\x0echild_handoffs\x18' \x03(\v2\x1e.shiori.session.v1.HandoffLinkR\rchildHandoffsB\x05\n" +
+	"\x0echild_handoffs\x18' \x03(\v2\x1e.shiori.session.v1.HandoffLinkR\rchildHandoffs\x121\n" +
+	"\x12owner_display_name\x18( \x01(\tH\x1fR\x10ownerDisplayName\x88\x01\x01\x12&\n" +
+	"\fowner_prefix\x18) \x01(\tH R\vownerPrefix\x88\x01\x01B\x05\n" +
 	"\x03_idB\v\n" +
 	"\t_short_idB\b\n" +
 	"\x06_titleB\v\n" +
@@ -7976,7 +7994,9 @@ const file_shiori_session_v1_session_proto_rawDesc = "" +
 	"\x10_crit_connectionB\f\n" +
 	"\n" +
 	"_has_draftB\x16\n" +
-	"\x14_finished_turn_count\"\xef\x01\n" +
+	"\x14_finished_turn_countB\x15\n" +
+	"\x13_owner_display_nameB\x0f\n" +
+	"\r_owner_prefix\"\xef\x01\n" +
 	"\aProject\x12\x13\n" +
 	"\x02id\x18\x01 \x01(\tH\x00R\x02id\x88\x01\x01\x12\x17\n" +
 	"\x04name\x18\x02 \x01(\tH\x01R\x04name\x88\x01\x01\x12\x15\n" +

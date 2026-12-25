@@ -35,7 +35,17 @@ struct LiveJournal {
         }
     }
 
+    var draftFile: URL { file.appendingPathExtension("drafts") }
+
     func save(_ operation: LiveOperation) throws {
+        try write(JSONEncoder().encode(operation), to: file, replacing: false)
+    }
+
+    func saveDrafts(_ drafts: [LiveOperation]) throws {
+        try write(JSONEncoder().encode(drafts), to: draftFile, replacing: true)
+    }
+
+    private func write(_ data: Data, to destination: URL, replacing: Bool) throws {
         let directory = file.deletingLastPathComponent()
         let manager = FileManager.default
         try manager.createDirectory(at: directory, withIntermediateDirectories: true,
@@ -45,11 +55,16 @@ struct LiveJournal {
         guard fd >= 0 else { throw CocoaError(.fileWriteUnknown) }
         defer { try? manager.removeItem(at: temporary) }
         let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
-        try handle.write(contentsOf: JSONEncoder().encode(operation))
+        try handle.write(contentsOf: data)
+        if replacing {
+            try handle.close()
+            guard rename(temporary.path, destination.path) == 0 else { throw CocoaError(.fileWriteUnknown) }
+            return
+        }
         try handle.synchronize()
         try handle.close()
         // Publish the complete file without replacing another pending operation.
-        try manager.linkItem(at: temporary, to: file)
+        try manager.linkItem(at: temporary, to: destination)
         try syncDirectory()
     }
 
@@ -94,6 +109,18 @@ final class LiveControl {
     func reloadJournal() {
         guard !busy else { return }
         do {
+            do {
+                let saved = try JSONDecoder().decode([LiveOperation].self, from: Data(contentsOf: journal.draftFile))
+                for op in saved {
+                    guard op.machineId == journal.ref.machineId, op.id == journal.ref.threadId else {
+                        throw CocoaError(.fileReadCorruptFile)
+                    }
+                    if drafts[op.registration] == nil {
+                        drafts[op.registration] = op.prompt
+                        contexts[op.registration] = op
+                    }
+                }
+            } catch CocoaError.fileReadNoSuchFile {}
             pending = try journal.load()
             storageFailed = false
             if let pending, let prompt = pending.prompt, drafts[pending.registration] == nil {
@@ -113,7 +140,9 @@ final class LiveControl {
                 contexts[target] = nil
             } else if contexts[target] == nil, let session, target == session.registration {
                 useCurrentContext(session)
+                return
             }
+            persistDrafts()
         }
     }
 
@@ -127,6 +156,19 @@ final class LiveControl {
               let initial = LiveOperation(live, action: action, prompt: drafts[target]),
               let session, LiveOperation(session, action: action, prompt: initial.prompt) == initial else { return }
         contexts[target] = initial
+        persistDrafts()
+    }
+
+    private func persistDrafts() {
+        do {
+            try journal.saveDrafts(contexts.map { target, context in
+                var draft = context
+                draft.prompt = drafts[target]
+                return draft
+            })
+        } catch {
+            storageFailed = true
+        }
     }
 
     var locked: Bool { busy || pending != nil || storageFailed }
@@ -255,6 +297,11 @@ final class LiveControl {
                drafts[operation.registration] == prompt {
                 drafts[operation.registration] = nil
                 contexts[operation.registration] = nil
+                persistDrafts()
+                if storageFailed {
+                    busy = false
+                    return
+                }
             }
             clear(operation)
         }
