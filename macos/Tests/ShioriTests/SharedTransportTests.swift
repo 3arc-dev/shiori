@@ -303,7 +303,7 @@ private actor ExternalDraftTransport: TestRPCTransport {
     }
 }
 
-private actor PermissionTransport: TestRPCTransport {
+actor PermissionTransport: TestRPCTransport {
     private var thread: ThreadItem
     private(set) var answers: [String] = []
     private var delayed: CheckedContinuation<Void, Never>?

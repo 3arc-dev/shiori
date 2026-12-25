@@ -44,6 +44,23 @@ enum SessionShortcut: String, CaseIterable, Identifiable {
 struct SidebarCursor {
     var id: String?
 
+    var waitingForG = false
+
+    mutating func navigate(_ action: String?, in ids: [String], selected: String?, halfPage: Int, repeating: Bool) {
+        let pending = waitingForG
+        waitingForG = false
+        switch action {
+        case "topTwice":
+            guard !repeating else { return }
+            if pending { id = ids.first } else { waitingForG = true }
+        case "bottom": id = ids.last
+        case "up", "down", "halfUp", "halfDown":
+            let steps = action == "up" || action == "down" ? 1 : halfPage
+            move(in: ids, selected: selected, by: action == "up" || action == "halfUp" ? -steps : steps)
+        default: break
+        }
+    }
+
     mutating func move(in ids: [String], selected: String?, by offset: Int = 0) {
         guard !ids.isEmpty else { id = nil; return }
         let index = id.flatMap { ids.firstIndex(of: $0) }

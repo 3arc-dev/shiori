@@ -259,6 +259,8 @@ struct ContentView: View {
     @State private var renameSheet: RenameThreadSheetTarget?
     @State private var showArchivedSection = false
     @State private var sidebarCursor = SidebarCursor()
+    @State private var sidebarVisibleFraction: CGFloat = 0
+    @State private var previousFieldTrigger = 0
     @State private var sidebarScrollTarget: String?
     @State private var previewedFile: FilePreviewTarget?
     @State private var previewPaneWidth: CGFloat?
@@ -659,6 +661,11 @@ struct ContentView: View {
                     }
                     .padding(.horizontal, 8)
                     .padding(.vertical, 6)
+                    .onGeometryChange(for: CGFloat.self) { geometry in
+                        (geometry.bounds(of: .scrollView)?.height ?? 0) / max(1, geometry.size.height)
+                    } action: { fraction in
+                        sidebarVisibleFraction = fraction
+                    }
                 }
                 .overlay(alignment: .topLeading) {
                     if let preview = pinnedProjectDragPreview ?? pinnedThreadDragPreview {
@@ -689,34 +696,13 @@ struct ContentView: View {
                     }
                 }
                 .onChange(of: isSidebarSessionListFocused ? sidebarRowIds : nil) { previous, ids in
-                    guard let ids else { sidebarCursor.id = nil; return }
+                    guard let ids else { sidebarCursor = SidebarCursor(); return }
                     if previous != nil, let id = sidebarCursor.id, ids.contains(id) { return }
                     sidebarCursor.move(in: ids, selected: store.selectedThreadId)
                     if let id = sidebarCursor.id { proxy.scrollTo(id) }
                 }
                 .onKeyPress { press in
-                    guard isSidebarSessionListFocused, let action = press.binding("sidebar") else { return .ignored }
-                    if action == "prompt" {
-                        guard store.canTypePrompt else { return .ignored }
-                        store.focusPromptTrigger += 1
-                    } else if action == "open" {
-                        if press.phase == .down, let id = sidebarCursor.id, sidebarRowIds.contains(id) {
-                            let groups = store.groupedThreads
-                            if let group = groups.first(where: { $0.headerRowId == id }) {
-                                store.sidebarExpansion.toggle(groupId: group.id, selectedGroupId: selectedSidebarGroupId(in: groups))
-                            } else if let group = groups.first(where: { $0.moreRowId == id }) {
-                                store.sidebarExpansion.toggleFullList(group.id)
-                                sidebarScrollTarget = id
-                            } else {
-                                store.selectThread(id, focusPrompt: false)
-                            }
-                        }
-                    } else {
-                        let offset = action == "up" ? -1 : 1
-                        sidebarCursor.move(in: sidebarRowIds, selected: store.selectedThreadId, by: offset)
-                        if let id = sidebarCursor.id { proxy.scrollTo(id) }
-                    }
-                    return .handled
+                    handleSidebarKey(press, proxy: proxy)
                 }
             }
         }
@@ -745,6 +731,59 @@ struct ContentView: View {
 
     private var isSidebarArchiveExpanded: Bool {
         showArchivedSection || isSidebarSearching
+    }
+
+    private func handleSidebarKey(_ press: KeyPress, proxy: ScrollViewProxy) -> KeyPress.Result {
+        guard isSidebarSessionListFocused else { return .ignored }
+        let action = press.binding("sidebar")
+        let ids = sidebarRowIds
+        sidebarCursor.navigate(action, in: ids, selected: store.selectedThreadId,
+                               halfPage: max(1, Int(sidebarVisibleFraction * CGFloat(ids.count) / 2)),
+                               repeating: press.phase == .repeat)
+        guard let action else { return .ignored }
+        switch action {
+        case "prompt":
+            guard store.canTypePrompt else { return .ignored }
+            store.focusPromptTrigger += 1
+        case "messages": runSessionShortcut(.messages)
+        case "previousField": previousFieldTrigger += 1
+        case "search": runSessionShortcut(.search)
+        case "open", "left", "right":
+            guard press.phase == .down, let id = sidebarCursor.id, ids.contains(id) else { return .handled }
+            let groups = store.groupedThreads
+            if let group = groups.first(where: { $0.headerRowId == id }) {
+                let selected = selectedSidebarGroupId(in: groups)
+                let expanded = isSidebarProjectExpanded(group, selectedGroupId: selected)
+                if action == "open" || (action == "left" && expanded) || (action == "right" && !expanded) {
+                    store.sidebarExpansion.toggle(groupId: group.id, selectedGroupId: selected)
+                }
+            } else if action == "left" {
+                if !isSidebarSearching, let group = groups.first(where: {
+                    $0.moreRowId == id || $0.threads.contains { $0.id == id }
+                }) {
+                    sidebarCursor.id = group.headerRowId
+                    proxy.scrollTo(group.headerRowId)
+                }
+            } else if let group = groups.first(where: { $0.moreRowId == id }) {
+                if action == "right" && showsAllSidebarThreads(in: group) { return .handled }
+                store.sidebarExpansion.toggleFullList(group.id)
+                sidebarScrollTarget = id
+            } else {
+                let selection = store.selectThread(id, focusPrompt: false)
+                if action == "right" {
+                    let generation = store.selectionGeneration
+                    Task {
+                        await selection?.value
+                        guard store.selectionGeneration == generation, store.selectedThreadId == id,
+                              isSidebarSessionListFocused, sidebarCursor.id == id else { return }
+                        runSessionShortcut(.messages)
+                    }
+                }
+            }
+        default:
+            if let id = sidebarCursor.id { proxy.scrollTo(id) }
+        }
+        return .handled
     }
 
     private func isSidebarProjectExpanded(_ group: AppStore.ProjectGroup, selectedGroupId: String?) -> Bool {
@@ -1540,6 +1579,14 @@ struct ContentView: View {
                         }
                         Divider()
                         conversationView(thread)
+                            .onChange(of: previousFieldTrigger) {
+                                guard canRun(.messages) else { return }
+                                if thread.readOnly || thread.isArchived {
+                                    editorFocus = .messages
+                                } else {
+                                    focusSettings(backwards: true, thread: thread, compact: compactEditor)
+                                }
+                            }
                             .task(id: messageFocusTrigger) {
                                 guard lastMessageFocusTrigger != messageFocusTrigger else { return }
                                 lastMessageFocusTrigger = messageFocusTrigger
@@ -1554,7 +1601,13 @@ struct ContentView: View {
                             }
                             .onChange(of: thread.id) { rewindDeadline = nil }
                             .onKeyPress { press in
-                                guard editorFocus == .messages else { return .ignored }
+                                // A focusable child such as the running banner can receive
+                                // message focus. Keep pane traversal available there.
+                                if editorFocus != .messages {
+                                    guard !(NSApp.keyWindow?.firstResponder is NSTextView),
+                                          let action = press.binding("messages"),
+                                          ["prompt", "settings", "sidebar"].contains(action) else { return .ignored }
+                                }
                                 return handleMessageKey(press, thread: thread, compact: compactEditor)
                             }
                             .frame(minHeight: 120)
@@ -2454,13 +2507,20 @@ struct ContentView: View {
         return settings
     }
 
+    private var canTraverseSidebar: Bool {
+        canRun(.sidebar) && Keymap.current.traversesSidebar
+    }
+
     private func focusSettings(backwards: Bool, thread: ThreadItem, compact: Bool) {
         let settings = availableSettings(thread)
         let index = settings.firstIndex(of: selectedSetting)
         let next = editorFocus == .settings ? (index ?? 0) + (backwards ? -1 : 1)
             : (backwards ? settings.count - 1 : 0)
         if next < 0 {
-            store.focusPromptTrigger += 1
+            if store.canTypePrompt { store.focusPromptTrigger += 1 }
+            else { editorFocus = .messages }
+        } else if next >= settings.count && canTraverseSidebar {
+            runSessionShortcut(.sidebar)
         } else if next >= settings.count {
             editorFocus = .messages
         } else {
@@ -2488,6 +2548,20 @@ struct ContentView: View {
         }
         let pending = waitingForG
         waitingForG = false
+        if action == "sidebar" {
+            if KeyStroke(press.key, press.modifiers) == KeyStroke(.tab, .shift) && !canTraverseSidebar {
+                if !thread.readOnly && !thread.isArchived {
+                    focusSettings(backwards: true, thread: thread, compact: compact)
+                }
+            } else {
+                runSessionShortcut(.sidebar)
+            }
+            return .handled
+        }
+        if action == "prompt", !store.canTypePrompt, press.key == .tab, canTraverseSidebar {
+            runSessionShortcut(.sidebar)
+            return .handled
+        }
         if !thread.readOnly && !thread.isArchived {
             if action == "settings" {
                 focusSettings(backwards: true, thread: thread, compact: compact)

@@ -59,6 +59,8 @@ The part before the dot identifies the context. Session keys follow the prefix. 
 | Keys | Action |
 | --- | --- |
 | Ctrl+B, s | Focus the session list. Move the outline with ↑ / ↓ or k / j, then press Enter to expand or collapse a project, open a session, or activate **Show N More** / **Show Fewer**. The filled row shows the open session. Press i to focus an editable prompt. |
+| h / l | From messages, h focuses the session list. In the list, h moves to the project header or collapses it. Use l to expand a project or open a session and focus messages. |
+| / | Search sessions from the list |
 | Ctrl+B, m | Focus messages |
 | Ctrl+B, Space | Search sessions |
 | Ctrl+B, n | Create a session |
@@ -67,11 +69,11 @@ The part before the dot identifies the context. Session keys follow the prefix. 
 | Ctrl+B, f | Go forward to the next session |
 | Ctrl+B, u | Jump to the next unread session in sidebar order, wrapping to the top. Archived sessions and sessions outside the current search are skipped. |
 | Esc | Focus the conversation from the prompt. Esc dismisses suggestions first. Press Esc twice quickly to open the rewind picker when available. |
-| Tab / Shift+Tab | Move forward / backward through the prompt, provider, model, reasoning effort and conversation. Unavailable controls are skipped. Tab accepts a highlighted completion first. |
+| Tab / Shift+Tab | Move forward / backward through the session list, conversation, prompt, provider, model and reasoning effort. Unavailable controls are skipped. Tab accepts a highlighted completion first. |
 | j / k | Scroll down / up one line while the conversation has focus |
 | Shift+K / Shift+J | Jump to your previous / next prompt while the conversation has focus, just like the ↑ / ↓ buttons in the lower-right corner. |
-| Ctrl+D / Ctrl+U | Scroll down / up half a screen while the conversation has focus |
-| g then g / Shift+G | Jump to the start / end of the focused conversation |
+| Ctrl+D / Ctrl+U | Move down / up about half a screen in the session list or conversation |
+| g then g / Shift+G | Jump to the start / end of the focused session list or conversation |
 | i | Return from the conversation to the prompt |
 | Command+F | Search |
 | Enter | Send the prompt |

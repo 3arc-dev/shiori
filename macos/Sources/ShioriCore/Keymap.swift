@@ -70,6 +70,15 @@ package struct Keymap {
     sidebar.down down j
     sidebar.prompt i
     sidebar.open return
+    sidebar.left h
+    sidebar.right l
+    sidebar.messages tab
+    sidebar.previousField shift+tab
+    sidebar.topTwice g
+    sidebar.bottom shift+g
+    sidebar.halfUp ctrl+u
+    sidebar.halfDown ctrl+d
+    sidebar.search /
     search.clear esc
 
     messages.up k
@@ -81,7 +90,8 @@ package struct Keymap {
     messages.topTwice g
     messages.bottom shift+g
     messages.prompt i tab
-    messages.settings shift+tab
+    messages.settings none
+    messages.sidebar h shift+tab
     messages.rewind esc
     activity.toggle space return
 
@@ -165,6 +175,12 @@ package struct Keymap {
         let map = (try? Keymap(source)) ?? (try! Keymap(defaults))
         cache = (source, map)
         return map
+    }
+
+    // Saved keymaps may predate list traversal or explicitly disable it.
+    package var traversesSidebar: Bool {
+        action("sidebar", KeyStroke(.tab, [])) == "messages"
+            && action("sidebar", KeyStroke(.tab, .shift)) == "previousField"
     }
 
     package func label(_ action: String) -> String { labels[action] ?? "—" }
