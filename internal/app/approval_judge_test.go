@@ -66,7 +66,7 @@ func TestApprovalJudgeTLSAndRevalidation(t *testing.T) {
 			t.Error("missing synthetic credential")
 		}
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"choices":[{"message":{"content":"{\"decision\":\"allow\",\"reason\":\"ok\",\"confidence\":0.99}"},"finish_reason":"stop"}]}`))
+		_, _ = w.Write([]byte(`{"choices":[{"message":{"content":"{\"danger\":15,\"summary\":\"Test.\",\"reason\":\"ok\"}"},"finish_reason":"stop"}]}`))
 	}))
 	defer server.Close()
 	pool := x509.NewCertPool()

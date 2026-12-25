@@ -42,7 +42,7 @@ func TestJudgeSettingsRPCPreservesRulesAndBindsKeys(t *testing.T) {
 		return result.(judgeSettingsResult)
 	}
 	initial := call("judgeSettings.get", `{}`)
-	if initial.Settings.Enabled || initial.Settings.TimeoutSeconds != 30 || initial.Settings.MinConfidence != 0.95 || initial.KeyConfigured {
+	if initial.Settings.Enabled || initial.Settings.TimeoutSeconds != 30 || initial.Settings.DangerThreshold != 50 || initial.KeyConfigured {
 		t.Fatalf("defaults: %+v", initial)
 	}
 	call("judgeSettings.set", `{"settings":{"preset":"custom","baseURL":"https://example.invalid/v1","model":"fixture"}}`)

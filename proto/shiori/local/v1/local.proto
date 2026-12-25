@@ -252,6 +252,8 @@ message ApprovalHistoryEntry {
   optional int64 latency_ms = 10;
   optional string execution = 11;
   repeated string suggestions = 12;
+  optional int32 approval_danger = 13;
+  optional int32 approval_danger_threshold = 14;
 }
 
 message GetApprovalHistoryRequest {
@@ -298,6 +300,9 @@ message TestAutoApprovalRequest {
 }
 
 message TestAutoApprovalResponse {
+  optional int32 danger = 5;
+  optional int32 danger_threshold = 6;
+  optional string route = 7;
   optional bool allow = 1;
   optional string summary = 2;
   optional string reason = 3;
@@ -339,6 +344,7 @@ message JudgeEvidence {
 }
 
 message JudgeProjectOverride {
+  optional int32 danger_threshold = 10;
   StringList patterns = 1;
   optional bool enabled = 2;
   optional string preset = 3;
@@ -367,6 +373,7 @@ message JudgeEvidenceList {
 // for judge objects and their fields (including overrides, candidates and
 // evidence) before decoding, since ProtoJSON treats null as absence.
 message JudgeSettings {
+  optional int32 danger_threshold = 15;
   optional bool enabled = 1;
   optional string preset = 2;
   optional string base_url = 3 [json_name = "baseURL"];
@@ -691,6 +698,8 @@ message TargetOption {
 }
 
 message TargetApproval {
+  optional int32 approval_danger = 7;
+  optional int32 approval_danger_threshold = 8;
   optional string request_id = 1;
   optional string title = 2;
   optional string command = 3;

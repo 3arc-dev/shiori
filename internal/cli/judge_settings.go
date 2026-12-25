@@ -92,12 +92,12 @@ func validateJudgeJSON(raw []byte) error {
 var judgeFields = map[string]bool{
 	"enabled": true, "preset": true, "baseURL": true, "model": true, "timeoutSeconds": true,
 	"provider": true, "effort": true, "prompt": true, "consentProvider": true,
-	"minConfidence": true, "exclusions": true, "projects": true, "candidates": true, "evidence": true,
+	"dangerThreshold": true, "exclusions": true, "projects": true, "candidates": true, "evidence": true,
 }
 var judgeOverrideFields = map[string]bool{
 	"patterns": true,
 	"enabled":  true, "preset": true, "baseURL": true, "model": true, "timeoutSeconds": true,
-	"minConfidence": true, "exclusions": true, "prompt": true,
+	"dangerThreshold": true, "exclusions": true, "prompt": true,
 }
 
 // projectJudgeJSON strips unknown persisted fields for the current validator,

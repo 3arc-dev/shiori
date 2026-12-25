@@ -1245,7 +1245,7 @@ func (t *acpTurn) finishApproval(result approvalJudgeCompletion) error {
 		return errors.New("invalid approval options")
 	}
 	sent := false
-	approved, err := t.owner.finish(t.ctx, result, func() error { sent = true; return t.respond(pending.id, privateID) })
+	approved, err := t.owner.finish(t.ctx, &result, func() error { sent = true; return t.respond(pending.id, privateID) })
 	if err != nil {
 		return err
 	}

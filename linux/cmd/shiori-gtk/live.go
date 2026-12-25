@@ -225,6 +225,9 @@ func (p *livePanel) render(note string) {
 	if len(s.Approvals) > 0 && !s.CanAnswer && s.Scope != "full" {
 		p.details.Append(paragraph(tr("Only devices with Full access can answer an active request. Refresh the connection after changing access.")))
 	}
+	if len(s.Approvals) > 0 {
+		p.details.Append(label(liveApprovalHeading(s.Approvals), "heading"))
+	}
 	for _, a := range s.Approvals {
 		p.approval(a, enabled)
 	}
@@ -334,15 +337,21 @@ func (p *livePanel) page() peerPage {
 	return peerPage{w: p.w, win: p.w.win, live: func() bool { return p.w.live == p }}
 }
 
+func (a liveApproval) card() *gtk.Box {
+	card := permissionCard(a.score())
+	card.Append(paragraph(a.body()))
+	return card
+}
+
 func (p *livePanel) approval(a liveApproval, enabled bool) {
-	description := a.description()
-	p.details.Append(paragraph(description))
+	card := a.card()
+	p.details.Append(card)
 	for _, o := range a.Options {
 		c := p.session.command("answer")
 		c.RequestID, c.OptionID = a.RequestID, o.OptionID
 		choice := o.label()
 		choose := button(tr("Choose…"), func() {
-			msg := c.description() + "\n" + description + tr("\nAnswer: ") + choice
+			msg := c.description() + "\n" + a.description() + tr("\nAnswer: ") + choice
 			p.page().confirm(tr("Send this answer?"), msg, tr("Send answer"), func() {
 				for _, current := range p.session.Approvals {
 					if reflect.DeepEqual(current, a) {
@@ -354,7 +363,7 @@ func (p *livePanel) approval(a liveApproval, enabled bool) {
 			})
 		})
 		choose.SetSensitive(enabled && p.session.allows(c))
-		p.details.Append(row(6, paragraph(choice), choose))
+		card.Append(row(6, paragraph(choice), choose))
 	}
 }
 

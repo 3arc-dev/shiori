@@ -15,6 +15,7 @@ func TestViewModelRoundTrip(t *testing.T) {
 		name, raw string
 		msg       proto.Message
 	}{
+		{"remote danger", `{"approvals":[{"approvalDanger":90,"approvalDangerThreshold":0,"options":[]}]}`, ByName("targets.session").Output.New().Interface()},
 		{"present zero", `{"expectedDraftGeneration":0}`, &session.SaveDraftRequest{}},
 		{"omitted generation", `{}`, &session.SaveDraftRequest{}},
 		{"precise generation", `{"expectedDraftGeneration":18446744073709551615}`, &session.SaveDraftRequest{}},

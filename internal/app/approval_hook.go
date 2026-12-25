@@ -215,7 +215,7 @@ func startApprovalHooks(ctx context.Context, store *state.Store, started state.S
 				select {
 				case result := <-owner.results:
 					sent := false
-					approved, err := owner.finish(c, result, func() error { sent = true; return c.Err() })
+					approved, err := owner.finish(c, &result, func() error { sent = true; return c.Err() })
 					if err != nil {
 						return nil, denied
 					}

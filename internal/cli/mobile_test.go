@@ -420,3 +420,20 @@ func TestMobilePendingPermissionsAndAuditValidation(t *testing.T) {
 		t.Fatalf("oversized timestamp: %s", data)
 	}
 }
+
+func TestMobilePendingDanger(t *testing.T) {
+	event := domain.Event{"type": "permission", "requestId": "id", "approvalDanger": json.Number("90"), "approvalDangerThreshold": 0}
+	for _, valid := range []bool{true, false} {
+		if !valid {
+			delete(event, "approvalDangerThreshold")
+		}
+		turn, err := projectMobileTurn(domain.Turn{Events: []domain.Event{event}}, true)
+		if err != nil || len(turn.Events) != 1 {
+			t.Fatalf("%+v %v", turn, err)
+		}
+		got := turn.Events[0]
+		if valid && (got["approvalDanger"] != 90 || got["approvalDangerThreshold"] != 0) || !valid && got["approvalDanger"] != nil {
+			t.Fatal(got)
+		}
+	}
+}

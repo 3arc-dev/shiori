@@ -212,7 +212,7 @@ func (p peerPage) targetSession(target peerTarget, scope, id, note string) {
 				return
 			}
 			content.Append(paragraph(session.Title+"\n"+providerName(session.Provider)+"  ·  "+statusText(session.Status), "heading"))
-			content.Append(label(tr("Pending approvals"), "heading"))
+			content.Append(label(liveApprovalHeading(session.Approvals), "heading"))
 			if len(session.Approvals) == 0 {
 				content.Append(paragraph(tr("No pending approvals."), "dim-label"))
 			}
@@ -221,12 +221,12 @@ func (p peerPage) targetSession(target peerTarget, scope, id, note string) {
 				content.Append(paragraph(tr("Only devices with Full access can answer an active request. Refresh the connection after changing access."), "dim-label"))
 			}
 			for _, request := range session.Approvals {
-				description := request.description()
-				content.Append(paragraph(description))
+				card := request.card()
+				content.Append(card)
 				for _, option := range request.Options {
 					choice := option.label()
 					choose := button(tr("Choose…"), func() {
-						message := identity + tr("\nTurn ID: ") + session.TurnID + "\n" + description + tr("\nAnswer: ") + choice
+						message := identity + tr("\nTurn ID: ") + session.TurnID + "\n" + request.description() + tr("\nAnswer: ") + choice
 						sheet.confirm(tr("Send this answer?"), message, tr("Send answer"), func() {
 							if st.locked() || p.w.liveStates[ref] != st || p.w.core == nil || !p.w.core.Daemon() || p.w.localStatus.MachineID == "" {
 								load()
@@ -253,7 +253,7 @@ func (p peerPage) targetSession(target peerTarget, scope, id, note string) {
 						})
 					})
 					choose.SetSensitive(canAnswer && !st.locked() && request.RequestID != "" && option.OptionID != "")
-					content.Append(row(6, paragraph(choice), choose))
+					card.Append(row(6, paragraph(choice), choose))
 				}
 			}
 			content.Append(label(tr("Latest reply"), "heading"))

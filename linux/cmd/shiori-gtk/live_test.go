@@ -287,3 +287,36 @@ func TestLiveOptionLabels(t *testing.T) {
 		t.Fatal(text)
 	}
 }
+
+func TestLiveApprovalDanger(t *testing.T) {
+	prev := japanese
+	defer func() { japanese = prev }()
+	for _, tc := range []struct {
+		fields, score string
+		high, ja      bool
+	}{
+		{`"approvalDanger":89,"approvalDangerThreshold":0`, "Danger 89/100  ·  Threshold 0", false, false},
+		{`"approvalDanger":90,"approvalDangerThreshold":0`, "⚠  Danger 90/100  ·  Threshold 0", true, false},
+		{`"approvalDanger":100,"approvalDangerThreshold":100`, "⚠  危険度 100/100  ·  閾値 100", true, true},
+		{`"approvalDanger":90`, "", false, false},
+		{`"approvalDangerThreshold":0`, "", false, false},
+		{`"approvalDanger":90,"approvalDangerThreshold":101`, "", false, false},
+		{`"title":"Sensitive operation","approvalReason":"A potential secret was detected. Manual approval is required."`, "", false, false},
+	} {
+		japanese = tc.ja
+		var a liveApproval
+		if err := json.Unmarshal([]byte("{"+tc.fields+"}"), &a); err != nil {
+			t.Fatal(err)
+		}
+		want := a.body()
+		if tc.score != "" {
+			want = tc.score + "\n" + want
+		}
+		if got := a.description(); got != want {
+			t.Fatalf("%s: got %q, want %q", tc.fields, got, want)
+		}
+		if heading := liveApprovalHeading([]liveApproval{{}, a}); strings.Contains(heading, "⚠") != tc.high {
+			t.Fatal(tc.fields, heading)
+		}
+	}
+}

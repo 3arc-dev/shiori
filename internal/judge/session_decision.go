@@ -27,15 +27,6 @@ func reviewTemplate(session bool, language string) string {
 	return strings.TrimSpace(string(data))
 }
 
-func reviewRisk(fields map[string]any) (string, bool) {
-	value, present := fields["risk"]
-	if !present {
-		return "", true
-	}
-	risk, _ := value.(string)
-	return risk, risk == "low" || risk == "medium" || risk == "high"
-}
-
 func EvaluateSession(ctx context.Context, s state.JudgeSettings, kind, command, language, directoryScope string) (result Result) {
 	start := time.Now()
 	defer func() { result.LatencyMS = time.Since(start).Milliseconds() }()
@@ -43,33 +34,33 @@ func EvaluateSession(ctx context.Context, s state.JudgeSettings, kind, command, 
 	case running <- struct{}{}:
 		defer func() { <-running }()
 	case <-ctx.Done():
-		return Result{Reason: "The review was cancelled or timed out."}
+		return Result{Route: "unavailable", Reason: "The review was cancelled or timed out."}
 	}
 	input, _ := json.Marshal(map[string]any{"kind": kind, "command": command, "directoryScope": directoryScope})
 	prompt := strings.NewReplacer("{{notes}}", s.Prompt, "{{operation}}", string(input)).Replace(reviewTemplate(true, language))
 	response, err := RunSession(ctx, s.Provider, s.Model, s.Effort, prompt)
 	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-		return Result{Reason: "The model review timed out."}
+		return Result{Route: "model", Reason: "The model review timed out."}
 	}
 	if ctx.Err() != nil {
-		return Result{Reason: "The review was cancelled or the settings changed."}
+		return Result{Route: "model", Reason: "The review was cancelled or the settings changed."}
 	}
 	if err != nil {
-		return Result{Reason: "The review provider failed. Check sign-in, quota and model availability."}
+		return Result{Route: "model", Reason: "The review provider failed. Check sign-in, quota and model availability."}
 	}
-	return sessionDecision(response, s.MinConfidence)
+	return sessionDecision(response, s.DangerThreshold)
 }
 
-func sessionDecision(response string, minimum float64) Result {
-	invalid := Result{Reason: "The model returned an invalid decision."}
-	if len(response) > 8192 {
+func sessionDecision(response string, threshold int) Result {
+	invalid := Result{Route: "model", Reason: "The model returned an invalid decision."}
+	if threshold < 0 || threshold > 100 || len(response) > 8192 {
 		return invalid
 	}
 	data, ok := parseJSON([]byte(response))
 	if !ok {
 		return invalid
 	}
-	fields, ok := object(data, []string{"decision", "summary", "reason", "confidence"}, []string{"risk"})
+	fields, ok := object(data, []string{"danger", "summary", "reason"}, nil)
 	if !ok {
 		return invalid
 	}
@@ -80,29 +71,17 @@ func sessionDecision(response string, minimum float64) Result {
 			return invalid
 		}
 	}
-	n, ok := fields["confidence"].(json.Number)
+	n, ok := fields["danger"].(json.Number)
 	if !ok {
 		return invalid
 	}
-	confidence, err := n.Float64()
-	if err != nil || confidence < 0 || confidence > 1 {
+	score, err := n.Int64()
+	if err != nil || score < 0 || score > 100 {
 		return invalid
 	}
-	risk, ok := reviewRisk(fields)
-	if !ok {
-		return invalid
+	danger := int(score)
+	return Result{
+		Route: "model", Danger: &danger, DangerThreshold: &threshold,
+		Allow: danger < threshold, Summary: summary, Reason: reason,
 	}
-	result := Result{Summary: summary, Reason: reason, Confidence: &confidence, Risk: risk}
-	switch fields["decision"] {
-	case "ask":
-		return result
-	case "allow":
-		if confidence < minimum {
-			result.Reason = "Model confidence was below the configured threshold."
-			return result
-		}
-		result.Allow = true
-		return result
-	}
-	return invalid
 }
