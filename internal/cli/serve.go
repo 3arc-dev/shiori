@@ -294,7 +294,7 @@ func (c *commandLine) serve(args []string, inherited, daemon bool) (serveErr err
 		warn(err)
 	}
 	for _, id := range ready {
-		c.startSubagentQueue(id)
+		c.startQueue(id, "")
 	}
 	listener, cleanup, err := socketapi.Listen(c.store.Root())
 	if err != nil {
@@ -438,9 +438,11 @@ func addNotificationMethods(ctx context.Context, named socketapi.Methods, ui *ap
 		if ctx.Err() != nil {
 			return nil, domain.ErrConflict
 		}
-		err := ui.ResumeSubagentQueue(id)
+		// CLI completions use this local notification for both ordinary
+		// follow-ups and subsession results. Only drain idle sessions.
+		ui.DrainQueue(id)
 		notify()
-		return struct{}{}, err
+		return struct{}{}, nil
 	})
 }
 

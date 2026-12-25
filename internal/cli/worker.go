@@ -21,14 +21,15 @@ import (
 )
 
 type workerJob struct {
-	ID            string                `json:"id"`
-	Generation    uint64                `json:"generation"`
-	Hook          string                `json:"hook"`
-	Webhook       string                `json:"webhook"`
-	Notify        bool                  `json:"notify,omitempty"`
-	Root          string                `json:"root,omitempty"`
-	Reservation   *state.SubagentRecord `json:"reservation,omitempty"`
-	SubagentQueue bool                  `json:"subagentQueue,omitempty"`
+	ID          string                `json:"id"`
+	Generation  uint64                `json:"generation"`
+	Hook        string                `json:"hook"`
+	Webhook     string                `json:"webhook"`
+	Notify      bool                  `json:"notify,omitempty"`
+	Root        string                `json:"root,omitempty"`
+	Reservation *state.SubagentRecord `json:"reservation,omitempty"`
+	AfterTurn   string                `json:"afterTurn,omitempty"`
+	Queue       bool                  `json:"queue,omitempty"`
 }
 
 type workerReply struct {
@@ -100,7 +101,7 @@ func launchWorkerCommand(job workerJob, executable string, args []string, ackTim
 	deadline := time.Now().Add(ackTimeout)
 	_ = requestW.SetWriteDeadline(deadline)
 	_ = replyR.SetReadDeadline(deadline)
-	subagent := job.Reservation != nil || job.SubagentQueue
+	subagent := job.Reservation != nil || job.Queue
 	if err := json.NewEncoder(requestW).Encode(job); err != nil {
 		if !subagent {
 			stopWorker()
@@ -161,16 +162,16 @@ func (c *commandLine) worker(args []string) error {
 		_ = ack.Encode(workerReply{Error: err.Error()})
 		return err
 	}
-	if !domain.ValidID(job.ID) || job.Generation == 0 && !job.SubagentQueue {
+	if !domain.ValidID(job.ID) || job.Generation == 0 && !job.Queue {
 		return fail(errors.New("Invalid draft for the internal worker"))
 	}
 	if c.ctx.Err() != nil {
 		return fail(c.ctx.Err())
 	}
 	subagent := job.Reservation != nil
-	if job.SubagentQueue {
+	if job.Queue {
 		if !filepath.IsAbs(job.Root) || subagent || job.Generation != 0 {
-			return fail(errors.New("Invalid delegation result queue for the internal worker"))
+			return fail(errors.New("Invalid message queue for the internal worker"))
 		}
 		c.store, err = state.Open(job.Root)
 	} else if subagent {
@@ -188,19 +189,24 @@ func (c *commandLine) worker(args []string) error {
 		return fail(c.ctx.Err())
 	}
 	var started state.Started
-	if subagent || job.SubagentQueue {
+	if subagent || job.Queue {
 		owner, identifyErr := runner.Identify(os.Getpid())
 		if identifyErr != nil {
 			return fail(identifyErr)
 		}
 		err = c.store.Update(func(tx *state.Tx) error {
-			if job.SubagentQueue {
-				ready, err := tx.SubagentQueueReady(job.ID)
-				if err != nil || !ready {
+			if job.Queue {
+				if job.AfterTurn != "" {
+					t, err := tx.Get(job.ID, nil)
+					if err != nil || t.Status != "idle" || len(t.Turns) == 0 || t.Turns[len(t.Turns)-1].ID != job.AfterTurn {
+						return err
+					}
+				} else if ready, err := tx.SubagentQueueReady(job.ID); err != nil || !ready {
 					return err
 				}
-				started, _, err = tx.StartNextQueued(job.ID, owner, time.Now())
-				return err
+				var startErr error
+				started, _, startErr = tx.StartNextQueued(job.ID, owner, time.Now())
+				return startErr
 			}
 			var startErr error
 			started, startErr = tx.StartSubagent(*job.Reservation, job.Generation, owner, time.Now())
@@ -219,7 +225,7 @@ func (c *commandLine) worker(args []string) error {
 	ctx, cancel := context.WithCancel(c.ctx)
 	defer cancel()
 	var beforeFinish func()
-	if subagent || job.SubagentQueue {
+	if subagent || job.Queue {
 		cleanup, err := app.StartWorkerControlSocket(c.ctx, c.store, started, cancel)
 		if err != nil {
 			cancel()
@@ -231,24 +237,30 @@ func (c *commandLine) worker(args []string) error {
 			defer beforeFinish()
 		}
 	}
-	if ctx.Err() != nil || (ack.Encode(workerReply{OK: true}) != nil && !subagent && !job.SubagentQueue) {
+	if ctx.Err() != nil || (ack.Encode(workerReply{OK: true}) != nil && !subagent && !job.Queue) {
 		cancel()
 	}
 	_ = reply.Close()
 	thread, err := app.ExecuteStartedCLI(ctx, c.store, started, beforeFinish, c.warn)
 	socketapi.Notify(c.store.Root())
 	if err == nil {
-		c.resumeSubagentQueues(thread)
-		if !subagent && !job.SubagentQueue {
+		if !subagent && !job.Queue {
 			app.Complete(c.store, thread, job.Hook, c.warn)
 		}
+		c.resumeQueues(thread)
 	}
 	return err
 }
 
-// A CLI-owned completion may need to wake a parent even with no UI open.
+// A CLI-owned completion can advance its own queue and wake a parent.
 // The worker rechecks the queue and idle state under the store's write lock.
-func (c *commandLine) resumeSubagentQueues(thread domain.Thread) {
+func (c *commandLine) resumeQueues(thread domain.Thread) {
+	if thread.Status == "idle" && len(thread.QueuedMessages) > 0 && len(thread.Turns) > 0 {
+		c.startQueue(thread.ID, thread.Turns[len(thread.Turns)-1].ID)
+		if thread.SubagentFrom == "" {
+			return
+		}
+	}
 	id := thread.SubagentFrom
 	if id == "" {
 		id = thread.ID
@@ -261,15 +273,15 @@ func (c *commandLine) resumeSubagentQueues(thread domain.Thread) {
 	}); err != nil {
 		c.warn(err)
 	} else if ready {
-		c.startSubagentQueue(id)
+		c.startQueue(id, "")
 	}
 }
 
-func (c *commandLine) startSubagentQueue(id string) {
+func (c *commandLine) startQueue(id, afterTurn string) {
 	if socketapi.NotifySubagentQueue(c.store.Root(), id) {
 		return
 	}
-	if err := spawnWorker(workerJob{ID: id, Root: c.store.Root(), SubagentQueue: true}); err != nil {
+	if err := spawnWorker(workerJob{ID: id, Root: c.store.Root(), Queue: true, AfterTurn: afterTurn}); err != nil {
 		c.warn(err)
 	}
 }

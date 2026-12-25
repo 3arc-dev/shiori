@@ -121,7 +121,8 @@ Exit 0 on completion, 1 on failure or timeout, 2 on an early approval return.`,
 		"run": `Start a turn or continue a session with --session. Read the prompt from stdin with -.
 --project selects a workspace. Repeat --additional-dir to grant extra directories.
 Omit --permission-mode to preserve the provider or session default.
---background returns after launch. Use --json for structured output.
+--background queues a text prompt for a running local --session without run overrides.
+Otherwise it returns after launch. Use --json for structured output.
 --notify requests a notification, --notify-webhook sets a URL and --on-done runs a command.
 Example: shiori run --provider codex --background --json "Review the diff"`,
 		"draft": `Save a prompt without starting a turn. Use --session to edit a draft.
@@ -393,6 +394,7 @@ func (c *commandLine) handoff(args []string) error {
 			return c.json(child)
 		})
 	}
+	var memo domain.Thread
 	memoTurnID := plan.MemoTurnID
 	if plan.Kind == state.HandoffPlanMemo {
 		started, err := app.StartHandoffMemoCLI(c.store, id, plan.MemoGeneration)
@@ -404,17 +406,19 @@ func (c *commandLine) handoff(args []string) error {
 			return err
 		}
 		stop := c.heartbeat(id)
-		memo, err := app.ExecuteStartedCLI(c.ctx, c.store, started, nil, c.warn)
+		memo, err = app.ExecuteStartedCLI(c.ctx, c.store, started, nil, c.warn)
 		if err != nil {
 			stop()
 			return err
 		}
 		stop()
-		c.resumeSubagentQueues(memo)
 	}
 	result, err := app.CompleteHandoff(c.ctx, c.store, id, params, plan, memoTurnID)
 	if err != nil {
 		return err
+	}
+	if memo.ID != "" {
+		c.resumeQueues(memo)
 	}
 	if result.MemoFailed {
 		fmt.Fprintf(c.stderr, "[shiori] Could not create the handoff memo. Building the package without it: %s\n", result.MemoReason)
@@ -433,8 +437,8 @@ func (c *commandLine) handoff(args []string) error {
 	if err != nil {
 		return err
 	}
-	c.resumeSubagentQueues(thread)
 	app.Complete(c.store, thread, "", c.warn)
+	c.resumeQueues(thread)
 	return c.runResult(thread, opts.flag("json"))
 }
 
@@ -579,6 +583,8 @@ func (c *commandLine) draft(args []string, run bool) error {
 	}
 	var thread domain.Thread
 	var generation uint64
+	var queued domain.QueuedMessage
+	var wakeAfter string
 	err = c.store.Update(func(tx *state.Tx) error {
 		if input.ID != "" {
 			resolved, err := tx.ResolveThreadID(input.ID)
@@ -586,13 +592,32 @@ func (c *commandLine) draft(args []string, run bool) error {
 				return err
 			}
 			input.ID = resolved
-		}
-		if input.ID != "" && input.Draft.Provider == "" {
 			t, err := tx.Get(input.ID, nil)
 			if err != nil {
 				return err
 			}
-			input.Draft.Provider = t.Provider
+			if run && opts.flag("background") && !t.ReadOnly && (t.Running() || (t.Status == "idle" && len(t.QueuedMessages) > 0)) {
+				if len(opts.values) != 1 || opts.fast != nil || opts.flag("notify") {
+					return errors.New("Queued prompts only support --session, --background and --json")
+				}
+				// An idle backlog may have stalled after a restart or quota
+				// check. Let a pending handoff finish creating its child first.
+				if t.Status == "idle" && len(t.Turns) > 0 {
+					_, active, err := tx.HandoffActiveRecord(t.ID)
+					if err != nil {
+						return err
+					}
+					if !active {
+						wakeAfter = t.Turns[len(t.Turns)-1].ID
+					}
+				}
+				thread = t
+				queued, err = tx.Enqueue(t.ID, prompt, nil, time.Now())
+				return err
+			}
+			if input.Draft.Provider == "" {
+				input.Draft.Provider = t.Provider
+			}
 		}
 		if opts.has("project") {
 			projects, err := tx.Projects()
@@ -634,6 +659,16 @@ func (c *commandLine) draft(args []string, run bool) error {
 		return err
 	}
 	socketapi.Notify(c.store.Root())
+	if queued.ID != "" {
+		if wakeAfter != "" {
+			c.startQueue(thread.ID, wakeAfter)
+		}
+		if opts.flag("json") {
+			return c.json(map[string]string{"sessionId": thread.ID, "status": "queued", "provider": thread.Provider, "messageId": queued.ID})
+		}
+		_, err = fmt.Fprintf(c.out, "queued: %s\nsession: %s\n", queued.ID, thread.ID)
+		return err
+	}
 	if !run {
 		_, err := fmt.Fprintf(c.out, "shiori://thread/%s\n", thread.ID)
 		return err
@@ -746,8 +781,8 @@ func (c *commandLine) runDirect(thread domain.Thread, generation uint64, opts op
 	if err != nil {
 		return err
 	}
-	c.resumeSubagentQueues(thread)
 	app.Complete(c.store, thread, opts.get("on-done"), c.warn)
+	c.resumeQueues(thread)
 	return c.runResult(thread, opts.flag("json"))
 }
 

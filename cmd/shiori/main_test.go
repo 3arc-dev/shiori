@@ -207,6 +207,18 @@ func fakeProvider() int {
 				break
 			}
 		}
+		if strings.Contains(promptText, "hold-for-queue") {
+			deadline := time.Now().Add(10 * time.Second)
+			for {
+				if _, err := os.Stat(os.Getenv("SHIORI_TEST_TRACE") + ".release"); err == nil {
+					break
+				}
+				if time.Now().After(deadline) {
+					return 2
+				}
+				time.Sleep(20 * time.Millisecond)
+			}
+		}
 		_ = json.NewEncoder(os.Stdout).Encode(map[string]any{
 			"type": "system", "subtype": "init", "session_id": "claude-test-session",
 		})
@@ -2147,5 +2159,83 @@ func TestStopStalePermission(t *testing.T) {
 				t.Fatal(err)
 			}
 		})
+	}
+}
+
+func TestBackgroundSessionQueue(t *testing.T) {
+	for _, mode := range []string{"daemon", "worker", "worker-to-daemon"} {
+		t.Run(mode, func(t *testing.T) {
+			f := newFixture(t)
+			if mode == "daemon" {
+				startTestDaemon(t, f)
+			}
+			var result struct{ SessionID, Status, MessageID string }
+			if err := json.Unmarshal(f.call("run", "-b", "--json", "--provider", "claude", "hold-for-queue"), &result); err != nil {
+				t.Fatal(err)
+			}
+			id := result.SessionID
+			for _, opts := range [][]string{{}, {"-b", "--notify"}, {"-b", "--model", "other"}, {"-b", "--fast"}} {
+				if err := f.command(append([]string{"run", "--session", id, "unsupported"}, opts...)...).Run(); err == nil {
+					t.Fatalf("unexpectedly accepted %v", opts)
+				}
+			}
+			if err := json.Unmarshal(f.call("run", "--background", "--session", id, "--json", "follow up"), &result); err != nil || result.SessionID != id || result.Status != "queued" || result.MessageID == "" {
+				t.Fatalf("queue: %+v %v", result, err)
+			}
+			if mode == "worker-to-daemon" {
+				startTestDaemon(t, f)
+			}
+			if out := string(f.call("run", "-b", "--session", id, "next")); !strings.Contains(out, "queued: ") {
+				t.Fatal(out)
+			}
+			if err := os.WriteFile(f.trace+".release", nil, 0600); err != nil {
+				t.Fatal(err)
+			}
+			waitForQueuedTurns(t, f, id, "follow up", "next")
+			if err := json.Unmarshal(f.call("run", "-b", "--session", id, "--json", "idle again"), &result); err != nil || result.Status != "running" {
+				t.Fatalf("idle: %+v %v", result, err)
+			}
+			f.call("wait", id, "--timeout", "5")
+		})
+	}
+}
+
+func TestBackgroundSessionResumesIdleQueue(t *testing.T) {
+	f := newFixture(t)
+	var started struct{ SessionID string }
+	if err := json.Unmarshal(f.call("run", "-b", "--json", "--provider", "claude", "first"), &started); err != nil {
+		t.Fatal(err)
+	}
+	id := started.SessionID
+	f.call("wait", id, "--timeout", "5")
+	store, err := state.Open(os.Getenv("SHIORI_STATE_DIR"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Update(func(tx *state.Tx) error {
+		_, err := tx.Enqueue(id, "pending", nil, time.Now())
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	f.call("run", "-b", "--session", id, "last")
+	waitForQueuedTurns(t, f, id, "pending", "last")
+}
+
+func waitForQueuedTurns(t *testing.T, f fixture, id, first, second string) {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		var thread domain.Thread
+		if err := json.Unmarshal(f.call("show", id, "--json"), &thread); err != nil {
+			t.Fatal(err)
+		}
+		if len(thread.Turns) == 3 && thread.Status == "idle" && thread.Turns[1].Prompt == first && thread.Turns[2].Prompt == second && len(thread.QueuedMessages) == 0 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("queue did not drain: %+v", thread)
+		}
+		time.Sleep(30 * time.Millisecond)
 	}
 }
