@@ -3,42 +3,30 @@ set -euo pipefail
 
 cd -- "$(dirname -- "$0")/.."
 prefix="${PREFIX:-$HOME/.local}"
+if [[ "$prefix" != /* || -n "${DESTDIR:-}" ]]; then
+  printf 'Use an absolute PREFIX and no DESTDIR. For staged installs, use make -C linux install.\n' >&2
+  exit 1
+fi
 app="$prefix/bin/shiori-gtk"
 
-mise exec -- make -C linux
-
-# Stop only the installed GUI, not development builds or the core.
+# Let GTK flush drafts and confirm any active runs through its normal close path.
 pids=$(pgrep -u "$EUID" -x shiori-gtk || [[ $? -eq 1 ]])
 while IFS= read -r pid; do
-  [[ -n "$pid" ]] || continue
-  [[ "$(readlink -f "/proc/$pid/exe" 2>/dev/null || true)" == "$(readlink -f "$app")" ]] || continue
-  if ! kill -TERM "$pid" 2>/dev/null && kill -0 "$pid" 2>/dev/null; then
-    printf 'Cannot send the termination signal to shiori (PID %s).\n' "$pid" >&2
+  if [[ -n "$pid" && "/proc/$pid/exe" -ef "$app" ]]; then
+    printf 'Quit Shiori before updating so it can save your drafts.\n' >&2
     exit 1
   fi
-  deadline=$((SECONDS + 10))
-  while kill -0 "$pid" 2>/dev/null; do
-    if (( SECONDS >= deadline )); then
-      printf 'Timed out waiting for shiori (PID %s) to exit.\n' "$pid" >&2
-      exit 1
-    fi
-    sleep 0.1
-  done
 done <<< "$pids"
 
-# Restart the user daemon only when it was running before the upgrade.
-daemon_was_active=0
-if systemctl --user is-active --quiet shiori-daemon.service; then
-  systemctl --user stop shiori-daemon.service
-  daemon_was_active=1
+# Match the running executable before install replaces it.
+daemon_pid=$(systemctl --user show -p MainPID --value shiori-daemon.service 2>/dev/null || true)
+restart=false
+if [[ "$daemon_pid" =~ ^[1-9][0-9]*$ && "/proc/$daemon_pid/exe" -ef "$prefix/bin/shiori" ]]; then
+  restart=true
 fi
-restart_daemon() {
-  if (( daemon_was_active )); then
-    systemctl --user start shiori-daemon.service
-  fi
-}
-trap restart_daemon EXIT
+
 mise exec -- make -C linux install PREFIX="$prefix"
-trap - EXIT
-restart_daemon
+if [[ "$restart" == true ]]; then
+  systemctl --user try-restart shiori-daemon.service
+fi
 "$app" >/dev/null 2>&1 &
