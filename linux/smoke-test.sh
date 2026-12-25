@@ -160,6 +160,17 @@ type_in_new_session() {
     has_input 'new draft'
 }
 wait_for type_in_new_session
+# The editor decorates Markdown without changing the source. A single undo
+# should remove the generated marker and line break together.
+key ctrl+a
+xdotool type '9. **check**'
+key shift+Return
+wait_for has_input $'9. **check**\n10. '
+key ctrl+End ctrl+z
+wait_for has_input '9. **check**'
+key ctrl+End shift+Return shift+Return
+xdotool type 'done'
+wait_for has_input $'9. **check**\ndone'
 quit
 check_state "$id" idle 8 ''
 echo 'GTK smoke test passed.'

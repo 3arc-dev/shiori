@@ -425,9 +425,7 @@ func (w *window) shortcuts() {
 			case "send":
 				w.submit()
 			case "newline":
-				buffer := w.prompt.Buffer()
-				buffer.DeleteSelection(true, true)
-				buffer.InsertAtCursor("\n")
+				w.promptNewline()
 			case "previous", "next":
 				return w.history(command == "previous")
 			case "messages":

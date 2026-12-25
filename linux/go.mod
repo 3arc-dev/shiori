@@ -6,6 +6,7 @@ require (
 	github.com/3arc-dev/shiori v0.0.0
 	github.com/diamondburned/gotk4/pkg v0.3.1
 	github.com/skip2/go-qrcode v0.0.0-20200617195104-da1b6568686e
+	github.com/yuin/goldmark v1.8.8
 	golang.org/x/sys v0.51.0
 )
 

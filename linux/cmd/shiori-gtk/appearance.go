@@ -343,9 +343,16 @@ func (w *window) applyTheme(t theme) {
 	for i, v := range c {
 		fmt.Fprintf(&defs, "@define-color sh%x #%s;\n", i, v)
 	}
-	for name, color := range workspaceColors(c) {
+	colors := workspaceColors(c)
+	for name, color := range colors {
 		fmt.Fprintf(&defs, "@define-color %s #%s;\n", name, color)
 	}
+	tags := w.prompt.Buffer().TagTable()
+	tags.Lookup("marker").SetObjectProperty("foreground", "#"+colors["accentText"])
+	tags.Lookup("muted").SetObjectProperty("foreground", "#"+colors["subtle"])
+	tags.Lookup("link").SetObjectProperty("foreground", "#"+colors["accentText"])
+	tags.Lookup("code").SetObjectProperty("foreground", "#"+colors["washText"])
+	tags.Lookup("code").SetObjectProperty("background", "#"+colors["wash"])
 	if family := w.prefs.FontFamily; family != "" {
 		fmt.Fprintf(&defs, ".shiori .message, .shiori .session-title, .shiori .title, .shiori .composer textview, .shiori .composer textview text { font-family: %q; }\n", family)
 	}

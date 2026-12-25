@@ -5,12 +5,15 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/3arc-dev/shiori/internal/domain"
 	"github.com/diamondburned/gotk4/pkg/glib/v2"
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
+	"github.com/diamondburned/gotk4/pkg/pango"
 )
 
 type composer struct {
@@ -45,6 +48,7 @@ func (w *window) buildComposer() {
 	scroll.SetPropagateNaturalHeight(true)
 	w.prompt.SetPixelsInsideWrap(3)
 	w.prompt.SetPixelsBelowLines(3)
+	w.stylePrompt()
 	w.prompt.Buffer().ConnectChanged(func() {
 		if w.filling || w.active == nil {
 			return
@@ -58,8 +62,6 @@ func (w *window) buildComposer() {
 		w.showStatus()
 		w.suggestSkills()
 	})
-	// Let the input method consume candidate selection and confirmation.
-	w.prompt.ConnectPreeditChanged(func(text string) { w.preedit = text != "" })
 	w.prompt.ConnectPasteClipboard(func() {
 		w.prompt.StopEmission("paste-clipboard")
 		w.paste()
@@ -321,6 +323,85 @@ func (w *window) fillPrompt(text string) {
 	b.SetText(text)
 	b.PlaceCursor(b.EndIter())
 	w.filling = false
+}
+
+func (w *window) stylePrompt() {
+	b := w.prompt.Buffer()
+	tag := func(name string) *gtk.TextTag {
+		t := gtk.NewTextTag(name)
+		b.TagTable().Add(t)
+		return t
+	}
+	tag("muted")
+	tag("marker").SetObjectProperty("weight", 700)
+	tag("bold").SetObjectProperty("weight", 700)
+	tag("italic").SetObjectProperty("style", int(pango.StyleItalic))
+	tag("strike").SetObjectProperty("strikethrough", true)
+	tag("code").SetObjectProperty("family", "monospace")
+	tag("link").SetObjectProperty("underline", int(pango.UnderlineSingle))
+	for level := 1; level <= 6; level++ {
+		h := tag("heading" + strconv.Itoa(level))
+		h.SetObjectProperty("weight", 700)
+		h.SetObjectProperty("scale", 1.4-0.07*float64(level-1))
+	}
+	// Coalesce paste, undo and programmatic replacements. Do not touch the
+	// buffer while the input method owns an uncommitted composition.
+	pending := false
+	restyle := func() {
+		if pending || w.preedit {
+			return
+		}
+		pending = true
+		glib.IdleAdd(func() {
+			pending = false
+			if w.preedit {
+				return
+			}
+			source := body(w.prompt)
+			b.RemoveAllTags(b.StartIter(), b.EndIter())
+			// Goldmark positions are byte offsets. GTK counts characters,
+			// including for pasted text with non-LF line delimiters.
+			last, offset := 0, 0
+			iter := func(pos int) *gtk.TextIter {
+				if pos < last {
+					offset -= utf8.RuneCountInString(source[pos:last])
+				} else {
+					offset += utf8.RuneCountInString(source[last:pos])
+				}
+				last = pos
+				return b.IterAtOffset(offset)
+			}
+			promptStyles(source, func(name string, start, end int) {
+				if start < end {
+					b.ApplyTagByName(name, iter(start), iter(end))
+				}
+			})
+		})
+	}
+	b.ConnectChanged(restyle)
+	w.prompt.ConnectPreeditChanged(func(text string) {
+		w.preedit = text != ""
+		if !w.preedit {
+			restyle()
+		}
+	})
+}
+
+func (w *window) promptNewline() {
+	b := w.prompt.Buffer()
+	b.BeginUserAction()
+	defer b.EndUserAction()
+	if b.DeleteSelection(true, true) {
+		b.InsertAtCursor("\n")
+		return
+	}
+	at := b.IterAtMark(b.GetInsert())
+	erase, insert := promptBreak(b.Text(b.StartIter(), at, true), at.EndsLine())
+	if erase > 0 {
+		b.Delete(b.IterAtOffset(at.Offset()-erase), at)
+	} else {
+		b.InsertAtCursor(insert)
+	}
 }
 
 func (w *window) showStatus() {

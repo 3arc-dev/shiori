@@ -52,6 +52,8 @@ The default prefix is `~/.local`. Installation writes **both** executables, the 
 
 ### Write and follow a turn
 
+- The editor highlights Markdown as you type. **Shift+Enter** continues a bullet, numbered list or checklist at the same indentation. On an empty item it ends the list. Fenced code keeps ordinary line breaks. Copy, undo and send use the original Markdown.
+- Prompts and replies display tables with aligned columns, links and formatted cells. Long cells wrap. Scroll wide tables horizontally without moving the rest of the conversation. Very large tables stay as text to bound the number of GTK widgets.
 - Choose a provider, model, effort and permission mode below the prompt. The model picker puts up to eight recent models first for each provider. New sessions reuse the last provider, model and Codex fast mode. A model’s reported default effort takes priority over a previously selected effort. Session permissions still use the configured defaults. Antigravity shows reasoning levels separately and keeps Fast models distinct. Existing Claude model pins retain their exact ID.
 - Type `/` for skills. Use the paperclip or drop up to four files at a time into the composer. You can attach text, paste a screenshot or choose JPEG, PNG and GIF images. Shiori scales images to at most 2048 pixels per side and sends JPEG attachments up to 160 KiB each. The full local request must fit in 1 MiB.
 - Edit while the agent works. **Queue** adds a follow-up. Queued messages support editing, removal and, when the provider permits it, steering. **Stop** targets the current run. Review pending approvals and expand the activity row for tool output. If a request offers **Review exact commands**, adding selected commands to the global allowlist affects future requests. Answer the current request separately.
@@ -103,7 +105,7 @@ The default prefix is `~/.local`. Installation writes **both** executables, the 
 | Alt+← / Alt+→ | Back / forward through visited sessions |
 | Alt+↑ / Alt+↓ | Previous / next prompt in the conversation |
 | ↑ / ↓ in an empty editor | Recall sent prompts without saving a preview |
-| Enter / Shift+Enter | Send or queue / insert a line break |
+| Enter / Shift+Enter | Send or queue / insert a line break or continue a list |
 | Escape twice in the idle editor | Choose a prompt to rewind |
 | Ctrl+, / Ctrl+R / Ctrl+Q | Settings / refresh / quit |
 

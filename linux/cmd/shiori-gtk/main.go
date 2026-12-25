@@ -132,10 +132,10 @@ func newWindow(app *gtk.Application) *window {
 	w.win.SetIconName(desktopID)
 	w.win.SetDefaultSize(1150, 790)
 	w.win.AddCSSClass("shiori")
-	w.applyStyle()
 	w.buildSidebar()
 	w.buildConversation()
 	w.buildComposer()
+	w.applyStyle()
 
 	w.header = row(6)
 	w.header.AddCSSClass("session-header")

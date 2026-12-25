@@ -432,18 +432,65 @@ func (w *window) follow(id string) {
 
 func (w *window) message(text string, remaining *int) gtk.Widgetter {
 	parts := messageParts(text, remaining)
-	if len(parts) == 1 && parts[0].diagram == "" {
+	if len(parts) == 1 && parts[0].markup != "" {
 		return w.messageLabel(parts[0].markup)
 	}
 	b := column(8)
 	for _, part := range parts {
-		if part.diagram != "" {
+		switch {
+		case part.diagram != "":
 			b.Append(w.diagram(part.diagram))
-		} else {
+		case part.table != nil:
+			b.Append(w.messageGrid(part.table))
+		case part.rule:
+			b.Append(gtk.NewSeparator(gtk.OrientationHorizontal))
+		default:
 			b.Append(w.messageLabel(part.markup))
 		}
 	}
 	return b
+}
+
+func (w *window) messageGrid(t *messageTable) *gtk.ScrolledWindow {
+	grid := gtk.NewGrid()
+	grid.AddCSSClass("message-table")
+	for y, cells := range t.rows {
+		for x, markup := range cells {
+			cell := w.messageLabel(markup)
+			cell.SetWidthChars(6)
+			cell.SetMaxWidthChars(44)
+			cell.SetXAlign(t.align[x])
+			cell.SetYAlign(0)
+			switch t.align[x] {
+			case 0.5:
+				cell.SetJustify(gtk.JustifyCenter)
+			case 1:
+				cell.SetJustify(gtk.JustifyRight)
+			}
+			if y == 0 {
+				cell.AddCSSClass("table-header")
+			} else if y%2 == 0 {
+				cell.AddCSSClass("table-alternate")
+			}
+			grid.Attach(cell, x, y, 1, 1)
+		}
+	}
+	grid.SetVAlign(gtk.AlignStart)
+	scroll := gtk.NewScrolledWindow()
+	scroll.SetPolicy(gtk.PolicyAutomatic, gtk.PolicyExternal)
+	scroll.SetHExpand(true)
+	scroll.SetChild(grid)
+	// A scroller measures wrapped rows at their minimum width. Follow the
+	// grid's actual height as the window and font change instead.
+	size := gtk.NewWidgetPaintable(grid)
+	fit := func() {
+		if h := size.IntrinsicHeight(); h > 0 && h != scroll.MinContentHeight() {
+			scroll.SetMinContentHeight(h)
+		}
+	}
+	size.ConnectInvalidateSize(fit)
+	scroll.ConnectMap(fit)
+	return scroll
 }
 
 func (w *window) messageLabel(markup string) *gtk.Label {

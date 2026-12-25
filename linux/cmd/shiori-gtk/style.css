@@ -54,6 +54,18 @@
 .shiori .session-header { padding: 10px 15px; border-bottom: 1px solid @edge; }
 .shiori .notice { background: alpha(@sh9,0.12); padding: 8px 14px; }
 .shiori .message { line-height: 1.24; }
+.shiori .message-table { border-top: 1px solid @edge; border-left: 1px solid @edge; }
+.shiori .message-table > label {
+    padding: 6px 10px;
+    border-bottom: 1px solid @edge;
+    border-right: 1px solid @edge;
+    color: @bodyText;
+    background: @sh0;
+}
+.shiori .message-table > label.table-header { background: @wash; color: @washText; font-weight: 700; }
+.shiori .message-table > label.table-header link { color: @washAccent; }
+.shiori .message-table > label.table-alternate { background: @tool; color: @toolText; }
+.shiori .message-table > label.table-alternate link { color: @toolAccent; }
 .shiori .question { background: @wash; color: @washText; border-radius: 12px; padding: 12px 16px; }
 .shiori .question .muted { color: @washMuted; }
 .shiori .activity, .shiori .queue {
