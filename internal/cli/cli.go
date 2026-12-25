@@ -394,6 +394,7 @@ func (c *commandLine) handoff(args []string) error {
 			return c.json(child)
 		})
 	}
+	var memo domain.Thread
 	memoTurnID := plan.MemoTurnID
 	if plan.Kind == state.HandoffPlanMemo {
 		started, err := app.StartHandoffMemoCLI(c.store, id, plan.MemoGeneration)
@@ -405,17 +406,19 @@ func (c *commandLine) handoff(args []string) error {
 			return err
 		}
 		stop := c.heartbeat(id)
-		memo, err := app.ExecuteStartedCLI(c.ctx, c.store, started, nil, c.warn)
+		memo, err = app.ExecuteStartedCLI(c.ctx, c.store, started, nil, c.warn)
 		if err != nil {
 			stop()
 			return err
 		}
 		stop()
-		c.resumeQueues(memo)
 	}
 	result, err := app.CompleteHandoff(c.ctx, c.store, id, params, plan, memoTurnID)
 	if err != nil {
 		return err
+	}
+	if memo.ID != "" {
+		c.resumeQueues(memo)
 	}
 	if result.MemoFailed {
 		fmt.Fprintf(c.stderr, "[shiori] Could not create the handoff memo. Building the package without it: %s\n", result.MemoReason)
@@ -434,8 +437,8 @@ func (c *commandLine) handoff(args []string) error {
 	if err != nil {
 		return err
 	}
-	c.resumeQueues(thread)
 	app.Complete(c.store, thread, "", c.warn)
+	c.resumeQueues(thread)
 	return c.runResult(thread, opts.flag("json"))
 }
 
@@ -592,7 +595,7 @@ func (c *commandLine) draft(args []string, run bool) error {
 			if err != nil {
 				return err
 			}
-			if run && opts.flag("background") && t.Running() && !t.ReadOnly {
+			if run && opts.flag("background") && !t.ReadOnly && (t.Running() || (t.Status == "idle" && len(t.QueuedMessages) > 0)) {
 				if len(opts.values) != 1 || opts.fast != nil || opts.flag("notify") {
 					return errors.New("Queued prompts only support --session, --background and --json")
 				}
@@ -763,8 +766,8 @@ func (c *commandLine) runDirect(thread domain.Thread, generation uint64, opts op
 	if err != nil {
 		return err
 	}
-	c.resumeQueues(thread)
 	app.Complete(c.store, thread, opts.get("on-done"), c.warn)
+	c.resumeQueues(thread)
 	return c.runResult(thread, opts.flag("json"))
 }
 

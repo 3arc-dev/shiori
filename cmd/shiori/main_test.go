@@ -2163,7 +2163,7 @@ func TestStopStalePermission(t *testing.T) {
 }
 
 func TestBackgroundSessionQueue(t *testing.T) {
-	for _, mode := range []string{"daemon", "worker"} {
+	for _, mode := range []string{"daemon", "worker", "worker-to-daemon"} {
 		t.Run(mode, func(t *testing.T) {
 			f := newFixture(t)
 			if mode == "daemon" {
@@ -2174,11 +2174,19 @@ func TestBackgroundSessionQueue(t *testing.T) {
 				t.Fatal(err)
 			}
 			id := result.SessionID
-			if err := f.command("run", "-b", "--session", id, "--notify", "unsupported").Run(); err == nil {
-				t.Fatal("accepted notification for queued prompt")
+			for _, opts := range [][]string{{}, {"-b", "--notify"}, {"-b", "--model", "other"}, {"-b", "--fast"}} {
+				if err := f.command(append([]string{"run", "--session", id, "unsupported"}, opts...)...).Run(); err == nil {
+					t.Fatalf("unexpectedly accepted %v", opts)
+				}
 			}
 			if err := json.Unmarshal(f.call("run", "--background", "--session", id, "--json", "follow up"), &result); err != nil || result.SessionID != id || result.Status != "queued" || result.MessageID == "" {
 				t.Fatalf("queue: %+v %v", result, err)
+			}
+			if mode == "worker-to-daemon" {
+				startTestDaemon(t, f)
+			}
+			if out := string(f.call("run", "-b", "--session", id, "next")); !strings.Contains(out, "queued: ") {
+				t.Fatal(out)
 			}
 			if err := os.WriteFile(f.trace+".release", nil, 0600); err != nil {
 				t.Fatal(err)
@@ -2189,7 +2197,7 @@ func TestBackgroundSessionQueue(t *testing.T) {
 				if err := json.Unmarshal(f.call("show", id, "--json"), &thread); err != nil {
 					t.Fatal(err)
 				}
-				if len(thread.Turns) == 2 && thread.Status == "idle" && thread.Turns[1].Prompt == "follow up" && len(thread.QueuedMessages) == 0 {
+				if len(thread.Turns) == 3 && thread.Status == "idle" && thread.Turns[1].Prompt == "follow up" && thread.Turns[2].Prompt == "next" && len(thread.QueuedMessages) == 0 {
 					break
 				}
 				if time.Now().After(deadline) {

@@ -244,10 +244,10 @@ func (c *commandLine) worker(args []string) error {
 	thread, err := app.ExecuteStartedCLI(ctx, c.store, started, beforeFinish, c.warn)
 	socketapi.Notify(c.store.Root())
 	if err == nil {
-		c.resumeQueues(thread)
 		if !subagent && !job.Queue {
 			app.Complete(c.store, thread, job.Hook, c.warn)
 		}
+		c.resumeQueues(thread)
 	}
 	return err
 }
@@ -256,9 +256,7 @@ func (c *commandLine) worker(args []string) error {
 // The worker rechecks the queue and idle state under the store's write lock.
 func (c *commandLine) resumeQueues(thread domain.Thread) {
 	if thread.Status == "idle" && len(thread.QueuedMessages) > 0 && len(thread.Turns) > 0 {
-		if err := spawnWorker(workerJob{ID: thread.ID, Root: c.store.Root(), Queue: true, AfterTurn: thread.Turns[len(thread.Turns)-1].ID}); err != nil {
-			c.warn(err)
-		}
+		c.startQueue(thread.ID, thread.Turns[len(thread.Turns)-1].ID)
 		if thread.SubagentFrom == "" {
 			return
 		}
@@ -275,15 +273,15 @@ func (c *commandLine) resumeQueues(thread domain.Thread) {
 	}); err != nil {
 		c.warn(err)
 	} else if ready {
-		c.startSubagentQueue(id)
+		c.startQueue(id, "")
 	}
 }
 
-func (c *commandLine) startSubagentQueue(id string) {
+func (c *commandLine) startQueue(id, afterTurn string) {
 	if socketapi.NotifySubagentQueue(c.store.Root(), id) {
 		return
 	}
-	if err := spawnWorker(workerJob{ID: id, Root: c.store.Root(), Queue: true}); err != nil {
+	if err := spawnWorker(workerJob{ID: id, Root: c.store.Root(), Queue: true, AfterTurn: afterTurn}); err != nil {
 		c.warn(err)
 	}
 }

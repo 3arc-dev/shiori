@@ -111,7 +111,7 @@ func NewUIWithNotifications(ctx context.Context, store *state.Store, warn func(e
 		warn(err)
 	}
 	for _, id := range ready {
-		ui.drainQueue(id)
+		ui.DrainQueue(id)
 	}
 	for _, id := range crashed {
 		ui.autoResumeCrashed(id)
@@ -830,7 +830,7 @@ func (u *UI) fallbackStartAfterDone(id, messageID string) (SteerResult, error) {
 	return SteerResult{Mode: "started", TurnID: turnID}, nil
 }
 
-func (u *UI) drainQueue(id string) {
+func (u *UI) DrainQueue(id string) {
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	if _, _, err := u.startQueuedLocked(id, "", true); err != nil && !errors.Is(err, domain.ErrConflict) {
@@ -849,7 +849,7 @@ func (u *UI) ResumeSubagentQueue(id string) error {
 		return err
 	})
 	if err == nil && ready {
-		u.drainQueue(id)
+		u.DrainQueue(id)
 	}
 	return err
 }
@@ -953,7 +953,7 @@ func (u *UI) finishJob(job *uiRun, acp *acpSession, thread domain.Thread, err er
 				interruptSteerCh <- steerOutcome{err: domain.ErrConflict}
 			}
 		} else if thread.Status == "idle" {
-			u.drainQueue(id)
+			u.DrainQueue(id)
 		}
 	}
 }
