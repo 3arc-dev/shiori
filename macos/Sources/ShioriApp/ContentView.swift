@@ -602,10 +602,12 @@ struct ContentView: View {
             sidebarCursor.id = group.headerRowId
         }
         store.sidebarExpansion.expandedIds = expanded ? Set(groups.map(\.id)) : []
+        if isSidebarSessionListFocused { sidebarScrollTarget = sidebarCursor.id }
     }
 
     private var sidebarView: some View {
-        VStack(spacing: 0) {
+        let groups = store.groupedThreads
+        return VStack(spacing: 0) {
             HStack(spacing: 8) {
                 Image(systemName: "magnifyingglass")
                     .foregroundStyle(.secondary)
@@ -649,7 +651,7 @@ struct ContentView: View {
                 }
                 .labelStyle(.iconOnly)
                 .buttonStyle(.borderless)
-                .disabled(isSidebarSearching || store.groupedThreads.isEmpty)
+                .disabled(isSidebarSearching || groups.isEmpty)
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 8)
@@ -664,7 +666,6 @@ struct ContentView: View {
             ScrollViewReader { proxy in
                 ScrollView {
                     VStack(alignment: .leading, spacing: 8) {
-                        let groups = store.groupedThreads
                         let selectedGroupId = selectedSidebarGroupId(in: groups)
                         if groups.isEmpty && store.archivedThreads.isEmpty {
                             Text(isSidebarSearching ? UIString.noMatchingThreads.text(language) : UIString.noThreadsYet.text(language))

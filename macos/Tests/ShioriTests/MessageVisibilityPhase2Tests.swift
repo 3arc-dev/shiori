@@ -88,6 +88,7 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
         store.isBooting = false
         store.threads = threads
         let groups = store.groupedThreads
+        XCTAssertEqual(groups.count, 3)
         store.sidebarExpansion.expandedIds.insert(groups[0].id)
         let (window, hosting) = makeHostedWindow(rootView: ContentView(store: store))
         defer { window.close() }
@@ -95,18 +96,19 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
         let monitor = try XCTUnwrap(allDescendants(of: SessionShortcutMonitor.MonitorView.self, in: hosting).first)
         monitor.run?(.sidebar)
         pumpRunLoop()
-        XCTAssertEqual(groups.count, 3)
+        sendKey(window, "j", 38)
+        sendKey(window, "j", 38)
         sendKey(window, "L", 37, .shift)
         XCTAssertEqual(store.sidebarExpansion.expandedIds, Set(groups.map(\.id)))
         sendKey(window, "j", 38)
         sendKey(window, "H", 4, .shift)
         XCTAssertTrue(store.sidebarExpansion.expandedIds.isEmpty)
         sendKey(window, "l", 37)
-        XCTAssertEqual(store.sidebarExpansion.expandedIds, [groups[0].id])
+        XCTAssertEqual(store.sidebarExpansion.expandedIds, [groups[1].id])
         store.searchQuery = "Review"
         pumpRunLoop()
         sendKey(window, "L", 37, .shift)
-        XCTAssertEqual(store.sidebarExpansion.expandedIds, [groups[0].id])
+        XCTAssertEqual(store.sidebarExpansion.expandedIds, [groups[1].id])
     }
 
     func testEnterSupersedesPendingOpenAndFocusMessages() throws {
