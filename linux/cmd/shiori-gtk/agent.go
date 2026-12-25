@@ -28,7 +28,9 @@ func (w *window) loadModels(refresh bool) {
 		}
 		models.Agy = groupAgyModels(models.Agy)
 		w.models = models
-		w.applyBlankEffort()
+		if e := w.edits[""]; e != nil && w.refreshBlankEffort(e) && e == w.active {
+			w.showEditor()
+		}
 		w.issues = ""
 		if refresh {
 			w.notice(tr("Provider model lists refreshed."))
@@ -398,11 +400,9 @@ func (w *window) configureAgent() {
 	if e == nil || e.running {
 		return
 	}
-	original := e.value
-	d := original
+	original := e.beginModelChoice()
+	d := e.value
 	win, b := dialog(w.win, tr("Session model"), 510, -1)
-	w.choosingModel = e
-	win.ConnectHide(w.finishModelChoice)
 	b.Append(w.agentForm(&d, w.enabledProviders(d.Provider), false))
 	info := paragraph("", "error")
 	b.Append(info)
@@ -420,12 +420,12 @@ func (w *window) configureAgent() {
 	win.Present()
 }
 
-func (w *window) changeAgent(parent *gtk.Window, e *editor, original, d domain.Draft, done func()) {
+func (w *window) changeAgent(parent *gtk.Window, e *editor, original *domain.Draft, d domain.Draft, done func()) {
 	apply := func() {
 		if w.active != e || e.running || e.sending != nil || e.awaiting || w.sel != e.id {
 			return
 		}
-		if !sameAgent(e.value, original) {
+		if !sameAgent(e.value, *original) {
 			w.notice(tr("The model changed elsewhere. Reopen the model picker."))
 			if parent != w.win {
 				parent.Close()
@@ -475,25 +475,25 @@ func (w *window) rememberModel(d domain.Draft) {
 	w.savePrefs()
 }
 
-func (w *window) finishModelChoice() {
-	w.choosingModel = nil
-	w.applyBlankEffort()
-}
-
-func (w *window) applyBlankEffort() {
-	if e := w.edits[""]; e != nil && w.refreshBlankEffort(e) && e == w.active {
-		w.showEditor()
-	}
+// Keep the picker's starting selection separate from its uncommitted input.
+// Only local catalog defaults can advance this baseline during a choice.
+func (e *editor) beginModelChoice() *domain.Draft {
+	d := e.value
+	e.modelBaseline = &domain.Draft{Provider: d.Provider, Model: d.Model, Effort: d.Effort, Fast: d.Fast}
+	return e.modelBaseline
 }
 
 // A blank editor may be created before the first model catalog arrives.
 func (w *window) refreshBlankEffort(e *editor) bool {
-	if e.id != "" || e.modelChosen || w.choosingModel == e || e.busy || e.sending != nil {
+	if e.id != "" || e.modelChosen || e.sending != nil {
 		return false
 	}
 	d := w.newSessionModel()
 	if d.Provider != e.value.Provider || textValue(d.Model) != textValue(e.value.Model) || slices.Equal(d.Effort, e.value.Effort) {
 		return false
+	}
+	if e.modelBaseline != nil && sameAgent(e.value, *e.modelBaseline) {
+		e.modelBaseline.Effort = d.Effort
 	}
 	e.value.Effort, e.saved.Effort = d.Effort, d.Effort
 	return true

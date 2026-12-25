@@ -15,6 +15,7 @@ import (
 type editor struct {
 	id, project, cwd, mode          string
 	value, saved                    domain.Draft
+	modelBaseline                   *domain.Draft
 	generation                      uint64
 	busy, running, awaiting, taking bool
 	unavailable, modelChosen        bool

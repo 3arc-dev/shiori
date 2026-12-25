@@ -538,11 +538,8 @@ func (w *window) shortcutMenu() *gtk.MenuButton {
 // Keep the normal composer compact. Expand the three fields in place while
 // tabbing through them. The full editor still accepts custom model IDs.
 func (w *window) hideOptions() {
-	if w.options.Visible() {
-		w.options.SetVisible(false)
-		w.agent.SetVisible(true)
-		w.finishModelChoice()
-	}
+	w.options.SetVisible(false)
+	w.agent.SetVisible(true)
 }
 
 func (w *window) focusOption(index int) {
@@ -576,7 +573,7 @@ func (w *window) focusOption(index int) {
 	clear(w.options)
 	w.agent.SetVisible(false)
 	w.options.SetVisible(true)
-	w.choosingModel = e
+	original := e.beginModelChoice()
 	var buttons []*gtk.Button
 	for field, c := range choices {
 		if len(c.values) < 2 {
@@ -585,7 +582,7 @@ func (w *window) focusOption(index int) {
 		i := len(buttons)
 		current := slices.Index(c.values, c.value)
 		selectValue := func(selected int) {
-			if selected < 0 || selected >= len(c.values) || selected == current || !w.options.Visible() {
+			if selected < 0 || selected >= len(c.values) || selected == current && (field != 2 || sameAgent(d, e.value)) || !w.options.Visible() {
 				return
 			}
 			value := c.values[selected]
@@ -602,7 +599,7 @@ func (w *window) focusOption(index int) {
 			case 2:
 				w.setEffort(&next, value)
 			}
-			w.changeAgent(w.win, e, d, next, func() { w.focusOption(i) })
+			w.changeAgent(w.win, e, original, next, func() { w.focusOption(i) })
 		}
 		nextField := func(delta int) {
 			switch {

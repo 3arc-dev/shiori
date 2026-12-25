@@ -774,23 +774,31 @@ func TestLateModelListUpdatesOnlyUneditedModelChoices(t *testing.T) {
 	w.prefs.Provider, w.prefs.LastModel, w.prefs.LastEffort = "codex", "chosen", "low"
 	e := w.blank("")
 	e.value.Prompt = "draft"
-	w.edits = map[string]*editor{"": e}
-	w.choosingModel = e
-	w.models.Codex = []modelOption{{ID: "chosen", Efforts: []string{"high", "low"}, DefaultEffort: "high"}}
-	w.applyBlankEffort()
-	if textValue(domain.StringValue(e.value.Effort)) != "low" {
-		t.Fatal("changed the model while the picker was open")
+	original := e.beginModelChoice()
+	input := e.value
+	input.Effort = effortValue("medium")
+	w.models.Codex = []modelOption{{ID: "chosen", Efforts: []string{"high", "medium", "low"}, DefaultEffort: "high"}}
+	if !w.refreshBlankEffort(e) || !sameAgent(e.value, *original) || textValue(domain.StringValue(input.Effort)) != "medium" {
+		t.Fatal("late catalog invalidated a pending model choice")
 	}
-	chosen := *e
-	w.finishModelChoice()
-	if textValue(domain.StringValue(e.value.Effort)) != "high" || !sameAgent(e.saved, e.value) || e.value.Prompt != "draft" {
-		t.Fatal("did not apply the default after cancellation", e.value)
+	request := e.next(false)
+	if request == nil || textValue(domain.StringValue(request.draft.Effort)) != "high" || request.draft.Prompt != "draft" {
+		t.Fatal("autosave missed the default while the picker was open", request)
 	}
-	w.edits[""], w.choosingModel = &chosen, &chosen
+	e.complete(request, mutation{ID: "11111111-1111-4111-8111-111111111111", DraftGeneration: 1}, nil)
+	if e.id == "" || e.dirty() || !sameAgent(e.value, *original) {
+		t.Fatal("autosave invalidated the model choice")
+	}
+	other := session{Thread: domain.Thread{ID: e.id, Draft: &input}, Generation: 2}
+	e.observe(other)
+	if sameAgent(e.value, *original) {
+		t.Fatal("treated an external change as a catalog default")
+	}
+	chosen := w.blank("")
+	chosen.value.Effort = effortValue("low")
 	chosen.modelChosen = true
-	w.finishModelChoice()
-	if textValue(domain.StringValue(chosen.value.Effort)) != "low" {
-		t.Fatal("overrode explicit choice", chosen.value)
+	if w.refreshBlankEffort(chosen) {
+		t.Fatal("overrode explicit choice")
 	}
 }
 
