@@ -4,12 +4,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/3arc-dev/shiori/internal/domain"
 	"github.com/diamondburned/gotk4/pkg/gdk/v4"
@@ -23,6 +25,81 @@ func pretty(v any) string {
 	}
 	b, _ := json.MarshalIndent(v, "", "  ")
 	return string(b)
+}
+
+// Only LF and tab may affect the layout of an argument block.
+func unsafeApprovalRune(r rune) bool {
+	return r != '\n' && r != '\t' && (unicode.IsControl(r) || r == '\u2028' || r == '\u2029' || unicode.Is(unicode.Bidi_Control, r))
+}
+
+// Keep single-line operations intact. Decode only the JSON layer around
+// multiline arguments, so escapes inside the source code stay literal.
+func approvalOperation(op string) string {
+	if !strings.HasPrefix(op, "mcp ") && !strings.HasPrefix(op, "tool ") {
+		return op
+	}
+	// JSON can also contain literal C1 and bidirectional controls.
+	if strings.IndexFunc(op, unsafeApprovalRune) >= 0 {
+		var visible strings.Builder
+		for _, r := range op {
+			if unsafeApprovalRune(r) {
+				fmt.Fprintf(&visible, "\\u%04x", r)
+			} else {
+				visible.WriteRune(r)
+			}
+		}
+		op = visible.String()
+	}
+	i := strings.Index(op, " {")
+	var args map[string]json.RawMessage
+	if i < 0 || json.Unmarshal([]byte(op[i+1:]), &args) != nil {
+		return op
+	}
+	var out strings.Builder
+	out.WriteString(op[:i])
+	expanded := false
+	for _, key := range slices.Sorted(maps.Keys(args)) {
+		fmt.Fprintf(&out, "\n  %q:", key)
+		raw := args[key]
+		var value string
+		if raw[0] == '"' && json.Unmarshal(raw, &value) == nil && strings.Contains(value, "\n") && strings.IndexFunc(value, unsafeApprovalRune) < 0 {
+			expanded = true
+			out.WriteString("\n    ")
+			out.WriteString(strings.ReplaceAll(value, "\n", "\n    "))
+		} else {
+			out.WriteByte(' ')
+			out.Write(raw)
+		}
+	}
+	if !expanded {
+		return op
+	}
+	return out.String()
+}
+
+func approvalOperations(v any) []string {
+	switch ops := v.(type) {
+	case []any:
+		lines := make([]string, len(ops))
+		for i, op := range ops {
+			lines[i] = pretty(op)
+		}
+		return lines
+	case []string:
+		return ops
+	case nil:
+		return nil
+	default:
+		return []string{pretty(v)}
+	}
+}
+
+func approvalOperationsText(ops []string) string {
+	lines := make([]string, len(ops))
+	for i, op := range ops {
+		lines[i] = approvalOperation(op)
+	}
+	return strings.Join(lines, "\n")
 }
 
 func approvalAudit(model string, latency *int64, outcome string) string {
@@ -46,6 +123,10 @@ func approvalText(event domain.Event) string {
 		return tr("Sensitive operation\nPotential secret detected. Arguments are hidden. Review this operation manually.")
 	}
 	var lines []string
+	var ops []string
+	if !masked {
+		ops = approvalOperations(event["approvalOperations"])
+	}
 	for _, key := range []string{"title", "command", "approvalOperations", "serverName", "appName", "approvalSummary", "approvalReason", "decision"} {
 		if masked && key != "approvalSummary" && key != "approvalReason" && key != "decision" {
 			continue
@@ -54,9 +135,17 @@ func approvalText(event domain.Event) string {
 		if v == nil {
 			continue
 		}
-		text := pretty(v)
+		var text string
+		if key == "approvalOperations" {
+			text = approvalOperationsText(ops)
+		} else {
+			text = pretty(v)
+		}
 		switch key {
 		case "title":
+			if slices.Contains(ops, text) {
+				continue
+			}
 			text = approvalTitle(text)
 		case "approvalSummary", "approvalReason":
 			text = approvalMessage(text)

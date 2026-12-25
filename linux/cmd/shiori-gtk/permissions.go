@@ -264,6 +264,17 @@ func approvalScroll(content gtk.Widgetter, height int) *gtk.ScrolledWindow {
 	return s
 }
 
+func approvalHeading(event domain.Event) string {
+	if command := str(event, "command"); command != "" {
+		return command
+	}
+	title := str(event, "title")
+	if slices.Contains(approvalOperations(event["approvalOperations"]), title) {
+		return ""
+	}
+	return title
+}
+
 func (w *window) approvalCard(card requestCard) *gtk.Box {
 	event := card.event
 	// Only display a masked operation through the same redaction path as history.
@@ -275,7 +286,7 @@ func (w *window) approvalCard(card requestCard) *gtk.Box {
 		details = strings.TrimSuffix(details, "\n"+score)
 	}
 	if event["masked"] != true && event["approvalSource"] != "secret" {
-		if command := str(event, "command", "title"); command != "" {
+		if command := approvalHeading(event); command != "" {
 			b.Append(paragraph(command, "monospace", "strong"))
 			body := make(domain.Event)
 			for key, value := range event {
@@ -293,7 +304,11 @@ func (w *window) approvalCard(card requestCard) *gtk.Box {
 		b.Append(paragraph(score, "strong"))
 	}
 	if details != "" {
-		b.Append(paragraph(details))
+		body := paragraph(details)
+		if event["masked"] != true && event["approvalSource"] != "secret" && event["approvalOperations"] != nil {
+			body.AddCSSClass("monospace")
+		}
+		b.Append(body)
 	}
 	if !card.canAnswer {
 		b.Append(paragraph(tr("Answer this request on the computer running the session."), "dim-label"))

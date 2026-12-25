@@ -640,11 +640,15 @@ func (a *approvalEditor) history(s session, rules *gtk.TextView) {
 				if audit := approvalAudit(item.Model, item.LatencyMS, item.Execution); audit != "" {
 					card.Append(paragraph(audit, "dim-label"))
 				}
-				if item.Title != "" {
+				if item.Title != "" && !slices.Contains(item.Operations, item.Title) {
 					card.Append(paragraph(approvalTitle(item.Title)))
 				}
 				if len(item.Operations) > 0 {
-					card.Append(paragraph(strings.Join(item.Operations, "\n"), "monospace"))
+					text := approvalOperationsText(item.Operations)
+					card.Append(paragraph(text, "monospace"))
+					if raw := strings.Join(item.Operations, "\n"); raw != text {
+						card.Append(button(tr("Copy rule input"), func() { copyText(raw) }, "flat"))
+					}
 				}
 				if item.Summary != "" {
 					card.Append(paragraph(approvalMessage(item.Summary)))

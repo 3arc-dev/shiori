@@ -397,6 +397,63 @@ func TestAttachmentLimits(t *testing.T) {
 	}
 }
 
+func TestApprovalOperationCode(t *testing.T) {
+	const op = `mcp shiori spawn_subsession {"prompt":"if a \u003c b {\n\tprint(\"line\\n\")\n}","provider":"agy"}`
+	const shell = `shell printf '\n'`
+	event := domain.Event{"approvalOperations": []any{op, shell}}
+	want := strings.Join([]string{
+		"mcp shiori spawn_subsession",
+		`  "prompt":`,
+		"    if a < b {",
+		"    \t" + `print("line\n")`,
+		"    }",
+		`  "provider": "agy"`,
+		shell,
+	}, "\n")
+	if got := approvalText(event); got != want {
+		t.Fatalf("approval text:\n%s\nwant:\n%s", got, want)
+	}
+	const malformed = `tool Edit {"text":"incomplete"`
+	if got := approvalText(domain.Event{"approvalOperations": []string{malformed}}); got != malformed {
+		t.Fatal(got)
+	}
+}
+
+func TestApprovalOperationBoundaries(t *testing.T) {
+	const op = `tool Edit {"file_path":"a\u0026b ","new_string":"one\ntwo","old_string":"\"safe\""}`
+	const want = "tool Edit\n" + `  "file_path": "a\u0026b "
+  "new_string":
+    one
+    two
+  "old_string": "\"safe\""`
+	for _, ops := range []any{[]string{op}, []any{op}} {
+		event := domain.Event{"title": op, "approvalOperations": ops}
+		if got := approvalHeading(event); got != "" {
+			t.Fatalf("duplicate hook heading: %q", got)
+		}
+		if got := approvalText(event); got != want {
+			t.Fatalf("hook approval: %q", got)
+		}
+	}
+	for _, control := range []string{`\r`, `\u0000`, `\u000b`, `\f`, `\u001b`, `\u0085`, `\u2028`, `\u2029`, `\u202e`} {
+		raw := `tool Edit {"text":"one\ntwo` + control + `Decision"}`
+		if got := approvalOperation(raw); got != raw {
+			t.Errorf("expanded %s: %q", control, got)
+		}
+	}
+	if got := approvalOperation("tool Edit {\"text\":\"one\\ntwo\u202eDecision\"}"); got != `tool Edit {"text":"one\ntwo\u202eDecision"}` {
+		t.Errorf("literal bidi control: %q", got)
+	}
+	for _, raw := range []string{`tool Edit {}`, `tool Edit null`, `tool Edit []`, `mcp shiori read_session {"session":"#152"}`} {
+		if got := approvalOperation(raw); got != raw {
+			t.Errorf("changed %q to %q", raw, got)
+		}
+	}
+	if got := approvalText(domain.Event{"title": "Review", "approvalOperations": []any{}}); got != "Review" {
+		t.Fatal(got)
+	}
+}
+
 func TestApprovalContextIsExplanatoryOnly(t *testing.T) {
 	ctx := map[string]any{
 		"justification": "Verify the change.", "steps": []any{"script", "tail:19"},
