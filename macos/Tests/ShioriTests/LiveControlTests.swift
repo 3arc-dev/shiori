@@ -209,6 +209,28 @@ final class LiveControlTests: XCTestCase {
         XCTAssertFalse(control.locked)
     }
 
+    func testRetryDraftCleanupDoesNotRestoreAcceptedPrompt() async throws {
+        defer { try? FileManager.default.removeItem(at: root) }
+        let control = LiveControl(root: root, ref: ref)
+        await control.refresh(APIClient(transport: LiveTransport(control.journal)))
+        let session = try XCTUnwrap(control.session)
+        let op = try XCTUnwrap(LiveOperation(session, action: .enqueue, prompt: "sent"))
+        control[op.registration] = "sent"
+        XCTAssertTrue(control.begin(op))
+        let file = control.journal.draftFile
+        let saved = try Data(contentsOf: file)
+        try FileManager.default.removeItem(at: file)
+        try FileManager.default.createDirectory(at: file, withIntermediateDirectories: false)
+        control.finish(op, response: LiveOutcome(outcome: "accepted"))
+        XCTAssertTrue(control.storageFailed)
+        XCTAssertNil(control.session)
+        try FileManager.default.removeItem(at: file)
+        try saved.write(to: file)
+        control.reloadJournal()
+        XCTAssertFalse(control.locked)
+        XCTAssertEqual(LiveControl(root: root, ref: ref)[op.registration], "")
+    }
+
     func testChangedTurnCannotRetargetExistingTextOrSilentlyDropOversizedInput() async throws {
         defer { try? FileManager.default.removeItem(at: root) }
         let control = LiveControl(root: root, ref: ref)

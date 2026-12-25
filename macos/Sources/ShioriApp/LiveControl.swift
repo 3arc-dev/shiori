@@ -98,6 +98,8 @@ final class LiveControl {
     // not silently retarget a queue item to a different turn or permission mode.
     private var drafts: [LiveRegistration: String] = [:]
     private var contexts: [LiveRegistration: LiveOperation] = [:]
+    private var draftsDirty = false
+    private var accepted = false
     private var fetching = false
     private var client: APIClient?
 
@@ -108,7 +110,17 @@ final class LiveControl {
 
     func reloadJournal() {
         guard !busy else { return }
+        if draftsDirty {
+            persistDrafts()
+            guard !draftsDirty else { return }
+        }
         do {
+            if accepted, let pending {
+                if try journal.load() == pending {
+                    try journal.clear(pending)
+                }
+                accepted = false
+            }
             do {
                 let saved = try JSONDecoder().decode([LiveOperation].self, from: Data(contentsOf: journal.draftFile))
                 for op in saved {
@@ -166,7 +178,9 @@ final class LiveControl {
                 draft.prompt = drafts[target]
                 return draft
             })
+            draftsDirty = false
         } catch {
+            draftsDirty = true
             storageFailed = true
         }
     }
@@ -227,6 +241,7 @@ final class LiveControl {
         do {
             try journal.clear(operation)
             pending = nil
+            accepted = false
             storageFailed = false
         } catch {
             storageFailed = true
@@ -295,15 +310,12 @@ final class LiveControl {
         if response?.outcome == "accepted" || response?.outcome == "rejected" {
             if response?.outcome == "accepted", let prompt = operation.prompt,
                drafts[operation.registration] == prompt {
+                accepted = true
                 drafts[operation.registration] = nil
                 contexts[operation.registration] = nil
                 persistDrafts()
-                if storageFailed {
-                    busy = false
-                    return
-                }
             }
-            clear(operation)
+            if !draftsDirty { clear(operation) }
         }
         self.session = nil
         busy = false

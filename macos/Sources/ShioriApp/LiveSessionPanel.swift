@@ -135,7 +135,7 @@ struct LiveSessionPanel: View {
                     "Enable the local daemon and check the connection. Synced history remains available.")
         }
         LiveStorageNotice(control: control, language: language)
-        if let operation = control.pending {
+        if !control.storageFailed, let operation = control.pending {
             LiveReceipt(control: control, operation: operation, language: language,
                         checked: control.session?.online == true ? control.session?.ref : nil,
                         deviceId: control.session?.deviceId)

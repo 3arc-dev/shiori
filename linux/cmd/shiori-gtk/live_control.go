@@ -278,13 +278,14 @@ func (c liveControl) issue(ctx context.Context, root, method string, call func(c
 }
 
 type liveState struct {
-	draftPath  string
-	text       map[liveTarget]string
-	contexts   map[liveTarget]liveControl
-	pending    *liveControl
-	busy       bool
-	message    string
-	storageErr error
+	draftPath             string
+	draftsDirty, accepted bool
+	text                  map[liveTarget]string
+	contexts              map[liveTarget]liveControl
+	pending               *liveControl
+	busy                  bool
+	message               string
+	storageErr            error
 }
 
 func (s *liveState) locked() bool {
@@ -315,6 +316,7 @@ func (s *liveState) persistDrafts() {
 		drafts = append(drafts, c)
 	}
 	s.storageErr = saveJSON(s.draftPath, drafts)
+	s.draftsDirty = s.storageErr != nil
 }
 
 func (s *liveState) needsReview(c liveControl) bool {
@@ -331,6 +333,27 @@ func (s liveSession) promptCommand() liveControl {
 }
 
 func (s *liveState) restore(root string, r liveRef) {
+	// Retry the in-memory edit before reading stale drafts from disk.
+	if s.draftsDirty {
+		s.persistDrafts()
+		if s.storageErr != nil {
+			return
+		}
+	}
+	if s.accepted && s.pending != nil {
+		saved, err := r.restore(root)
+		if err != nil {
+			s.storageErr = err
+			return
+		}
+		if saved != nil && *saved == *s.pending {
+			s.clearPending(root, *s.pending)
+			if s.storageErr != nil {
+				return
+			}
+		}
+		s.accepted = false
+	}
 	s.draftPath = r.path(root) + ".drafts"
 	data, err := os.ReadFile(s.draftPath)
 	if err == nil {
@@ -368,6 +391,7 @@ func (s *liveState) finish(root string, c liveControl, outcome string, err error
 		return
 	}
 	if outcome == "accepted" && c.Prompt != "" && s.text[c.liveTarget] == c.Prompt {
+		s.accepted = true
 		delete(s.text, c.liveTarget)
 		delete(s.contexts, c.liveTarget)
 		s.persistDrafts()
@@ -382,6 +406,7 @@ func (s *liveState) clearPending(root string, c liveControl) {
 	s.storageErr = c.remove(root)
 	if s.storageErr == nil {
 		s.pending = nil
+		s.accepted = false
 	}
 }
 

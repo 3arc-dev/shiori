@@ -349,6 +349,9 @@ func TestOwnerLabels(t *testing.T) {
 	}
 	targets[1].Name = "hub1"
 	labels = ownerLabels("here", threads, targets)
+	if duplicate := ownerLabels("here", threads, append(targets, remote.Target{MachineID: "1", Name: "other"})); duplicate["1"].Name != "1" {
+		t.Fatal(duplicate)
+	}
 	if labels["hub1"].Prefix == labels["2"].Prefix {
 		t.Fatal(labels)
 	}

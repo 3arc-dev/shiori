@@ -306,3 +306,27 @@ func TestLiveOptionLabels(t *testing.T) {
 		t.Fatal(text)
 	}
 }
+
+func TestRetryAcceptedDraftCleanup(t *testing.T) {
+	root := t.TempDir()
+	c := liveFixture().command("enqueue")
+	c.Prompt = "sent"
+	st := liveState{text: make(map[liveTarget]string)}
+	st.restore(root, c.liveRef)
+	st.edit(c, c.Prompt)
+	if err := c.save(root); err != nil {
+		t.Fatal(err)
+	}
+	st.pending = &c
+	path := st.draftPath
+	st.draftPath = filepath.Dir(path)
+	st.finish(root, c, "accepted", nil)
+	if st.storageErr == nil {
+		t.Fatal("expected failed draft cleanup")
+	}
+	st.draftPath = path
+	st.restore(root, c.liveRef)
+	if st.locked() || st.text[c.liveTarget] != "" {
+		t.Fatal(st)
+	}
+}

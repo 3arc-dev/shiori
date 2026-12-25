@@ -56,6 +56,8 @@ func (w *window) liveStateFor(ref liveRef) *liveState {
 		st = &liveState{text: make(map[liveTarget]string)}
 		st.restore(w.localStatus.StateRoot, ref)
 		w.liveStates[ref] = st
+	} else if st.storageErr != nil && !st.busy {
+		st.restore(w.localStatus.StateRoot, ref)
 	}
 	return st
 }
@@ -217,6 +219,15 @@ func (p *livePanel) render(note string) {
 	enabled := !st.locked() && !p.refreshing
 	p.editor.SetSensitive(enabled)
 	p.actions.SetSensitive(enabled)
+	if st.storageErr != nil && !st.busy {
+		p.details.Append(button(tr("Refresh"), func() {
+			if p.w.live == p {
+				p.w.liveStateFor(p.ref)
+				p.render("")
+			}
+		}))
+		return
+	}
 	if st.pending != nil && !st.busy {
 		p.page().reviewPending(p.details, st, s.DeviceID, func() bool {
 			return !p.refreshing && p.session.Online && p.session.liveRef == p.ref
@@ -302,7 +313,7 @@ func (p *livePanel) bindInput() {
 	p.editor.Append(scroll)
 	view.SetTooltipText(tr("Text only  ·  Enter to send  ·  Shift+Enter for a new line"))
 	view.Buffer().ConnectChanged(func() {
-		if p.w.live == p && p.input == view && !p.state.busy {
+		if p.w.live == p && p.input == view && !p.state.busy && body(view) != p.state.text[target] {
 			c := p.session.promptCommand()
 			wasStale := p.state.needsReview(c)
 			p.state.edit(c, body(view))

@@ -302,8 +302,14 @@ func ownerLabels(local string, threads []domain.Thread, targets []remote.Target)
 			names[id] = id
 		}
 	}
+	registered := map[string]bool{}
 	for _, t := range targets {
 		if t.MachineID != local {
+			if registered[t.MachineID] {
+				names[t.MachineID] = t.MachineID
+				continue
+			}
+			registered[t.MachineID] = true
 			names[t.MachineID] = t.Name
 		}
 	}
