@@ -1,5 +1,18 @@
 package main
 
+/*
+#cgo pkg-config: gtk4
+#include <gtk/gtk.h>
+
+// gotk4's CurrentEvent treats GdkEvent as a GObject. Keep the borrowed
+// event in GTK for the lifetime of the key-pressed callback.
+static gboolean filterPromptKey(guintptr view, guintptr controller) {
+    GdkEvent *event = gtk_event_controller_get_current_event((GtkEventController *)controller);
+    return gtk_text_view_im_context_filter_keypress((GtkTextView *)view, event);
+}
+*/
+import "C"
+
 import (
 	"fmt"
 	"slices"
@@ -379,6 +392,11 @@ func (w *window) shortcuts() {
 	control.ConnectKeyPressed(func(key, _ uint, state gdk.ModifierType) bool {
 		if w.preedit {
 			return false
+		}
+		// Some input methods consume Return without reporting a preedit string.
+		if w.prompt.HasFocus() && (key == gdk.KEY_Return || key == gdk.KEY_KP_Enter) &&
+			C.filterPromptKey(C.guintptr(w.prompt.Object.Native()), C.guintptr(control.Object.Native())) != 0 {
+			return true
 		}
 		switch key {
 		case gdk.KEY_Shift_L, gdk.KEY_Shift_R, gdk.KEY_Control_L, gdk.KEY_Control_R, gdk.KEY_Alt_L, gdk.KEY_Alt_R, gdk.KEY_Super_L, gdk.KEY_Super_R:

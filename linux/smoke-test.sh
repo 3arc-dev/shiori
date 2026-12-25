@@ -171,6 +171,9 @@ wait_for has_input '9. **check**'
 key ctrl+End shift+Return shift+Return
 xdotool type 'done'
 wait_for has_input $'9. **check**\ndone'
+# Return commits the input method's character before it can trigger Send.
+key ctrl+End ctrl+shift+u 3 0 4 2 Return
+wait_for has_input $'9. **check**\ndoneあ'
 quit
 check_state "$id" idle 8 ''
 echo 'GTK smoke test passed.'
