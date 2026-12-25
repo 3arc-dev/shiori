@@ -2191,24 +2191,51 @@ func TestBackgroundSessionQueue(t *testing.T) {
 			if err := os.WriteFile(f.trace+".release", nil, 0600); err != nil {
 				t.Fatal(err)
 			}
-			deadline := time.Now().Add(10 * time.Second)
-			for {
-				var thread domain.Thread
-				if err := json.Unmarshal(f.call("show", id, "--json"), &thread); err != nil {
-					t.Fatal(err)
-				}
-				if len(thread.Turns) == 3 && thread.Status == "idle" && thread.Turns[1].Prompt == "follow up" && thread.Turns[2].Prompt == "next" && len(thread.QueuedMessages) == 0 {
-					break
-				}
-				if time.Now().After(deadline) {
-					t.Fatalf("queue did not drain: %+v", thread)
-				}
-				time.Sleep(30 * time.Millisecond)
-			}
+			waitForQueuedTurns(t, f, id, "follow up", "next")
 			if err := json.Unmarshal(f.call("run", "-b", "--session", id, "--json", "idle again"), &result); err != nil || result.Status != "running" {
 				t.Fatalf("idle: %+v %v", result, err)
 			}
 			f.call("wait", id, "--timeout", "5")
 		})
+	}
+}
+
+func TestBackgroundSessionResumesIdleQueue(t *testing.T) {
+	f := newFixture(t)
+	var started struct{ SessionID string }
+	if err := json.Unmarshal(f.call("run", "-b", "--json", "--provider", "claude", "first"), &started); err != nil {
+		t.Fatal(err)
+	}
+	id := started.SessionID
+	f.call("wait", id, "--timeout", "5")
+	store, err := state.Open(os.Getenv("SHIORI_STATE_DIR"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Update(func(tx *state.Tx) error {
+		_, err := tx.Enqueue(id, "pending", nil, time.Now())
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	f.call("run", "-b", "--session", id, "last")
+	waitForQueuedTurns(t, f, id, "pending", "last")
+}
+
+func waitForQueuedTurns(t *testing.T, f fixture, id, first, second string) {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		var thread domain.Thread
+		if err := json.Unmarshal(f.call("show", id, "--json"), &thread); err != nil {
+			t.Fatal(err)
+		}
+		if len(thread.Turns) == 3 && thread.Status == "idle" && thread.Turns[1].Prompt == first && thread.Turns[2].Prompt == second && len(thread.QueuedMessages) == 0 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("queue did not drain: %+v", thread)
+		}
+		time.Sleep(30 * time.Millisecond)
 	}
 }

@@ -584,6 +584,7 @@ func (c *commandLine) draft(args []string, run bool) error {
 	var thread domain.Thread
 	var generation uint64
 	var queued domain.QueuedMessage
+	var wakeAfter string
 	err = c.store.Update(func(tx *state.Tx) error {
 		if input.ID != "" {
 			resolved, err := tx.ResolveThreadID(input.ID)
@@ -598,6 +599,17 @@ func (c *commandLine) draft(args []string, run bool) error {
 			if run && opts.flag("background") && !t.ReadOnly && (t.Running() || (t.Status == "idle" && len(t.QueuedMessages) > 0)) {
 				if len(opts.values) != 1 || opts.fast != nil || opts.flag("notify") {
 					return errors.New("Queued prompts only support --session, --background and --json")
+				}
+				// An idle backlog may have stalled after a restart or quota
+				// check. Let a pending handoff finish creating its child first.
+				if t.Status == "idle" && len(t.Turns) > 0 {
+					_, active, err := tx.HandoffActiveRecord(t.ID)
+					if err != nil {
+						return err
+					}
+					if !active {
+						wakeAfter = t.Turns[len(t.Turns)-1].ID
+					}
 				}
 				thread = t
 				queued, err = tx.Enqueue(t.ID, prompt, nil, time.Now())
@@ -648,6 +660,9 @@ func (c *commandLine) draft(args []string, run bool) error {
 	}
 	socketapi.Notify(c.store.Root())
 	if queued.ID != "" {
+		if wakeAfter != "" {
+			c.startQueue(thread.ID, wakeAfter)
+		}
 		if opts.flag("json") {
 			return c.json(map[string]string{"sessionId": thread.ID, "status": "queued", "provider": thread.Provider, "messageId": queued.ID})
 		}
