@@ -9,7 +9,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}
+  # Each main push covers a distinct range. Only supersede older PR runs.
+  group: ci-${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: true
 
 # Legacy TypeScript tests (npm test) are omitted. They need npm ci and cover
@@ -41,7 +42,7 @@ jobs:
             range="$BASE..$GITHUB_SHA"
           fi
           go=true linux=true macos=true
-          if git diff --no-renames --name-only -z "$range" -- > "$changes"; then
+          if [[ -n "$BASE" ]] && git diff --no-renames --name-only -z "$range" -- > "$changes"; then
             go=false linux=false macos=false
             # Treat moves as deletion + addition so both owners get tested.
             while IFS= read -r -d '' path; do
@@ -60,7 +61,7 @@ jobs:
 
   go:
     needs: changes
-    if: needs.changes.outputs.go != 'false'
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.go != 'false') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -76,7 +77,7 @@ jobs:
 
   linux-desktop:
     needs: changes
-    if: needs.changes.outputs.linux != 'false'
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.linux != 'false') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     steps:
@@ -100,7 +101,7 @@ jobs:
 
   macos:
     needs: changes
-    if: needs.changes.outputs.macos != 'false'
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.macos != 'false') }}
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
