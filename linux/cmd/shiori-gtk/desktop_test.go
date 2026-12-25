@@ -593,16 +593,20 @@ func TestSidebarFamilyPreviewAndStatus(t *testing.T) {
 		index int
 		want  string
 	}{{5, "Approval required"}, {6, "Ended without approval"}, {0, "Idle"}} {
-		if _, label, _ := list[tc.index].displayStatus(); label != tc.want {
+		if _, label, _, _ := list[tc.index].displayStatus(); label != tc.want {
 			t.Fatal(label)
 		}
 	}
 	list[0].LastTurnStatus = "completed"
-	if _, status, _ := list[0].displayStatus(); status != "Completed" {
+	if _, status, _, _ := list[0].displayStatus(); status != "Completed" {
 		t.Fatal(status)
 	}
+	list[0].Status = "running"
+	if _, _, _, spin := list[0].displayStatus(); !spin {
+		t.Fatal("missing running indicator")
+	}
 	list[0].CrashRecovery = &domain.CrashRecovery{Reason: "approval_outcome_unknown"}
-	if _, status, _ := list[0].displayStatus(); status != "Approval outcome unknown" {
+	if symbol, status, _, spin := list[0].displayStatus(); status != "Approval outcome unknown" || symbol != "⚠" || spin {
 		t.Fatal(status)
 	}
 }

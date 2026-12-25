@@ -272,30 +272,30 @@ func hiddenCounts(items []sidebarItem, unread map[string]bool) string {
 	return text
 }
 
-func (s session) displayStatus() (string, string, string) {
+func (s session) displayStatus() (symbol, state, color string, showSpinner bool) {
 	switch {
 	case s.ReadOnly:
-		return "○", tr("Read only here"), "muted"
+		return "○", tr("Read only here"), "muted", false
 	case s.CrashRecovery != nil && s.CrashRecovery.Reason == "approval_outcome_unknown":
-		return "⚠", tr("Approval outcome unknown"), "warning"
+		return "⚠", tr("Approval outcome unknown"), "warning", false
 	case s.CrashRecovery != nil && !s.Running():
-		return "↻", tr("Interrupted run"), "warning"
+		return "↻", tr("Interrupted run"), "warning", false
 	case s.Status == "waiting_permission":
-		return "!", tr("Approval required"), "warning"
+		return "!", tr("Approval required"), "warning", false
 	case s.Status == "needs_permission":
-		return "⊘", tr("Ended without approval"), "warning"
+		return "⊘", tr("Ended without approval"), "warning", false
 	case s.Status == "running":
-		return "↻", tr("Running"), "accent"
+		return "↻", tr("Running"), "accent", true
 	case s.Status == "error":
-		return "×", tr("Run failed"), "warning"
+		return "×", tr("Run failed"), "warning", false
 	case s.Status == "stopped":
-		return "■", tr("Stopped"), "muted"
+		return "■", tr("Stopped"), "muted", false
 	case s.Status == "draft":
-		return "✎", tr("Draft"), "muted"
+		return "✎", tr("Draft"), "muted", false
 	case s.Status == "idle" && cmp.Or(s.last().Status, s.LastTurnStatus) == "completed":
-		return "✓", tr("Completed"), "muted"
+		return "✓", tr("Completed"), "muted", false
 	}
-	return "○", tr("Idle"), "muted"
+	return "○", tr("Idle"), "muted", false
 }
 
 func sessionQuery(q string, sessions []session) string {
@@ -515,14 +515,14 @@ func (w *window) renderSidebar() {
 			} else {
 				b.SetMarginStart(22)
 			}
-			symbol, state, color := s.displayStatus()
+			symbol, state, color, showSpinner := s.displayStatus()
 			dot := label("●", "small", "accent")
 			dot.SetOpacity(0)
 			if w.unread[s.ID] {
 				dot.SetOpacity(1)
 			}
 			head := row(5, dot)
-			if !s.ReadOnly && s.Status == "running" {
+			if showSpinner {
 				head.Append(runningMark(gtk.AlignCenter))
 			} else {
 				mark := label(symbol, color, "strong")

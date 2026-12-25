@@ -412,7 +412,8 @@ func (w *window) toolBlock(parent *gtk.Box, title, key, value string, running bo
 	}
 }
 
-func (w *window) activityDetails(content *gtk.Box, t domain.Turn, working bool) {
+func (w *window) activityDetails(content *gtk.Box, t domain.Turn, working, readOnly bool) {
+	live := !readOnly && t.Status == "running"
 	var thought strings.Builder
 	flush := func() {
 		if s := strings.TrimSpace(thought.String()); s != "" {
@@ -442,6 +443,9 @@ func (w *window) activityDetails(content *gtk.Box, t domain.Turn, working bool) 
 				}
 			}
 			title := statusText(status) + "  ·  " + toolTitle(e)
+			if readOnly && status == "running" {
+				title = fmt.Sprintf(tr("At last sync  ·  %s"), title)
+			}
 			if maskedTool(e) || e["input"] == nil && e["output"] == nil {
 				target.Append(line(title, "small"))
 				continue
@@ -455,10 +459,10 @@ func (w *window) activityDetails(content *gtk.Box, t domain.Turn, working bool) 
 					return
 				}
 				if input := e["input"]; input != nil {
-					w.toolBlock(blocks, tr("Input"), key+"/in", pretty(input), t.Status == "running")
+					w.toolBlock(blocks, tr("Input"), key+"/in", pretty(input), live)
 				}
 				if output := e["output"]; output != nil {
-					w.toolBlock(blocks, tr("Output"), key+"/out", pretty(output), t.Status == "running")
+					w.toolBlock(blocks, tr("Output"), key+"/out", pretty(output), live)
 				}
 			}
 			exp.NotifyProperty("expanded", draw)
@@ -494,7 +498,7 @@ func (w *window) activity(b *gtk.Box, t domain.Turn, readOnly bool) {
 		// Keep tool output out of the GTK widget tree until it is requested.
 		show := func() {
 			if exp.Expanded() && content.FirstChild() == nil {
-				w.activityDetails(content, t, a.working)
+				w.activityDetails(content, t, a.working, readOnly)
 			}
 		}
 		exp.NotifyProperty("expanded", show)

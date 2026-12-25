@@ -67,8 +67,8 @@ func (w *window) renderHeader() {
 	ref := button(s.ref(), func() { copyText(s.ref()) }, "flat", "accent")
 	ref.SetTooltipText(tr("Copy session reference"))
 	w.header.Append(ref)
-	symbol, state, color := s.displayStatus()
-	if !s.ReadOnly && s.Status == "running" {
+	symbol, state, color, showSpinner := s.displayStatus()
+	if showSpinner {
 		w.header.Append(row(5, runningMark(gtk.AlignCenter), label(state, color, "small")))
 	} else {
 		w.header.Append(label(symbol+"  "+state, color, "small"))
