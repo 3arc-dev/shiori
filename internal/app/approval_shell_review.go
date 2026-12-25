@@ -227,9 +227,10 @@ func (s *approvalShell) inspectCall(args []string, redirs []*syntax.Redirect, de
 		name := filepath.Base(args[0])
 		args = args[1:]
 		switch name {
-		case "cd", "chdir", "pushd":
-			paths := skipShellOptions(args)
-			if len(paths) != 1 || paths[0] == "-" || outsideShellPath(paths[0]) {
+		case "cd", "chdir", "pushd", "popd":
+			// Only a single relative operand establishes a local target.
+			// zsh also accepts stack indices and two-operand path substitution.
+			if name == "popd" || len(args) != 1 || args[0] == "" || strings.HasPrefix(args[0], "-") || strings.HasPrefix(args[0], "+") || outsideShellPath(args[0]) {
 				*cwd = true
 			}
 		case "su", "sudoedit":

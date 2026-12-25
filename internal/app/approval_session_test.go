@@ -742,6 +742,7 @@ func TestShellSessionManualRouting(t *testing.T) {
 		"xargs -R 1 curl", "xargs -J % wget", "xargs -S 100 git filter-repo",
 		"git --attr-source HEAD push origin main", "git --attr-source HEAD filter-repo --path foo",
 		"rm -fr \"$dir\"", "rm -Rf out", "rm --recursive out", "rm -- ../out", "unlink /tmp/file",
+		"cd - _ && rm file", "cd -L - _ && rm file", "popd && rm file", "cd +1 && rm file",
 		"cd work tmp && rm file", "cd && rm file", "cd - && rm file", `cd "$dir" && rm file`, `rm "$file"`, "launchctl bootstrap gui/501 test.plist", "launchctl load test.plist",
 		"npm publish", "docker image push image", "gh release upload v1 file", "python -m twine upload dist/*",
 		"aws --profile dev s3 cp file s3://bucket/key", "gcloud storage cp file gs://bucket/key",

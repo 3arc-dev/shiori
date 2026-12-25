@@ -167,7 +167,7 @@ func (o *approvalOwner) finish(ctx context.Context, result *approvalJudgeComplet
 	}
 	if p.job.route == GuardJudge && (!result.Result.Allow || o.lifecycle.audit == nil) {
 		// The owner can receive a completed review after the settings changed.
-		if result.Result.Danger != nil && !p.job.valid(ctx, GuardJudge) {
+		if result.Result.Danger != nil && !p.job.validBeforeDeadline(ctx) {
 			result.Result = judge.Result{Reason: "The operation or review settings changed.", LatencyMS: result.Result.LatencyMS}
 		}
 		if !o.lifecycle.manual(result.RequestID, p.generation) {

@@ -297,6 +297,32 @@ func (j *approvalJudgeJob) launch(parent context.Context) (<-chan approvalJudgeC
 	return out, cancel
 }
 
+// A credential provider may ignore cancellation. Bound concurrent lookups and
+// stop waiting at the review deadline, including for manual score display.
+func (j *approvalJudgeJob) validBeforeDeadline(ctx context.Context) bool {
+	if ctx == nil || ctx.Err() != nil || !time.Now().Before(j.deadline) {
+		return false
+	}
+	ctx, cancel := context.WithDeadline(ctx, j.deadline)
+	defer cancel()
+	select {
+	case approvalJudgeAdmission <- struct{}{}:
+	default:
+		return false
+	}
+	validated := make(chan bool, 1)
+	go func() {
+		defer func() { <-approvalJudgeAdmission }()
+		validated <- j.valid(ctx, GuardJudge)
+	}()
+	select {
+	case valid := <-validated:
+		return valid && ctx.Err() == nil
+	case <-ctx.Done():
+		return false
+	}
+}
+
 // transitionResponse rechecks immediately before an owner commits its response.
 // commit must be short and must not perform network I/O or reacquire state lock.
 func (j *approvalJudgeJob) transitionResponse(ctx context.Context, decision GuardDecision, commit func() error) error {
@@ -308,27 +334,7 @@ func (j *approvalJudgeJob) transitionResponse(ctx context.Context, decision Guar
 		if !j.allowed.Load() || !time.Now().Before(j.deadline) {
 			return fail
 		}
-		var cancel context.CancelFunc
-		ctx, cancel = context.WithDeadline(ctx, j.deadline)
-		defer cancel()
-		// A credential provider may ignore cancellation. Keep such lookups bounded
-		// and let the owner fall back as soon as the deadline or turn expires.
-		select {
-		case approvalJudgeAdmission <- struct{}{}:
-		default:
-			return fail
-		}
-		validated := make(chan bool, 1)
-		go func() {
-			defer func() { <-approvalJudgeAdmission }()
-			validated <- j.valid(ctx, decision)
-		}()
-		select {
-		case valid := <-validated:
-			if !valid {
-				return fail
-			}
-		case <-ctx.Done():
+		if !j.validBeforeDeadline(ctx) {
 			return fail
 		}
 	} else if !j.valid(ctx, decision) {
