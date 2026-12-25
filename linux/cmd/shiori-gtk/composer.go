@@ -2,33 +2,43 @@ package main
 
 import (
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
+	"time"
+	"unicode/utf8"
 
 	"github.com/3arc-dev/shiori/internal/domain"
 	"github.com/diamondburned/gotk4/pkg/gdk/v4"
 	"github.com/diamondburned/gotk4/pkg/glib/v2"
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
+	"github.com/diamondburned/gotk4/pkg/pango"
 )
 
 type composer struct {
-	composePane, attachments, suggestions       *gtk.Box
-	attachScroll                                *gtk.ScrolledWindow
-	prompt                                      *gtk.TextView
-	send, stop, review, keep, agent, permission *gtk.Button
-	status, agentLabel, hint                    *gtk.Label
-	active                                      *editor
-	filling, preedit                            bool
-	historyIndex                                int
-	attached                                    []domain.Attachment
-	timers                                      map[*editor]glib.SourceHandle
-	skills                                      []domain.AvailableCommand
-	skillKey                                    string
-	candidates                                  []string
-	highlight                                   int
+	composePane, attachments, suggestions, options *gtk.Box
+	attachScroll                                   *gtk.ScrolledWindow
+	addAttachment                                  *gtk.Button
+	fileMenu                                       *gtk.MenuButton
+	fileCount                                      *gtk.Label
+	compactFiles                                   *gtk.Box
+	compact                                        bool
+	prompt                                         *gtk.TextView
+	send, stop, review, keep, agent, permission    *gtk.Button
+	status, agentLabel                             *gtk.Label
+	quotaMenu                                      *gtk.MenuButton
+	quotaDetails                                   *gtk.Box
+	active                                         *editor
+	filling, preedit                               bool
+	historyIndex                                   int
+	attached                                       []domain.Attachment
+	timers                                         map[*editor]glib.SourceHandle
+	skills                                         []domain.AvailableCommand
+	skillKey                                       string
+	candidates                                     []string
+	highlight                                      int
 }
 
 // Let the input method consume candidate selection and confirmation.
@@ -50,7 +60,7 @@ func (w *window) buildComposer() {
 	scroll.SetPropagateNaturalHeight(true)
 	w.prompt.SetPixelsInsideWrap(3)
 	w.prompt.SetPixelsBelowLines(3)
-	w.prompt.SetTooltipText(tr("Enter to send  ·  Shift+Enter for a new line  ·  / for skills"))
+	w.stylePrompt()
 	w.prompt.Buffer().ConnectChanged(func() {
 		if w.filling || w.active == nil {
 			return
@@ -64,39 +74,6 @@ func (w *window) buildComposer() {
 		w.showStatus()
 		w.suggestSkills()
 	})
-	bindPromptKeys(w.prompt, &w.preedit, func(k uint, mod gdk.ModifierType) bool {
-		if w.active == nil {
-			return false
-		}
-		if len(w.candidates) > 0 {
-			switch k {
-			case gdk.KEY_Tab, gdk.KEY_Return, gdk.KEY_KP_Enter:
-				w.completeSkill(w.candidates[w.highlight])
-				return true
-			case gdk.KEY_Up, gdk.KEY_Down:
-				delta := 1
-				if k == gdk.KEY_Up {
-					delta = -1
-				}
-				w.highlight = (w.highlight + delta + len(w.candidates)) % len(w.candidates)
-				w.drawSuggestions()
-				return true
-			case gdk.KEY_Escape:
-				w.hideSkills()
-				return true
-			}
-		}
-		switch k {
-		case gdk.KEY_Return, gdk.KEY_KP_Enter:
-			w.submit()
-			return true
-		case gdk.KEY_Up, gdk.KEY_Down:
-			if mod&gdk.ControlMask == 0 {
-				return w.history(k == gdk.KEY_Up)
-			}
-		}
-		return false
-	})
 	w.prompt.ConnectPasteClipboard(func() {
 		w.prompt.StopEmission("paste-clipboard")
 		w.paste()
@@ -108,18 +85,38 @@ func (w *window) buildComposer() {
 	w.attachScroll.SetPolicy(gtk.PolicyAutomatic, gtk.PolicyNever)
 	w.attachScroll.SetChild(w.attachments)
 	w.attachScroll.SetVisible(false)
+	w.addAttachment = icon("mail-attachment", tr("Attach images or text files"), w.attachFile)
+	w.fileMenu = gtk.NewMenuButton()
+	w.fileMenu.SetVisible(false)
+	w.fileMenu.SetDirection(gtk.ArrowUp)
+	w.fileCount = label("")
+	w.fileMenu.SetChild(row(4, gtk.NewImageFromIconName("mail-attachment-symbolic"), w.fileCount))
+	w.fileMenu.SetTooltipText(tr("Attachments"))
+	w.compactFiles = column(4)
+	files := gtk.NewPopover()
+	previews := scroller(w.compactFiles)
+	previews.SetPolicy(gtk.PolicyAutomatic, gtk.PolicyAutomatic)
+	previews.SetMinContentWidth(220)
+	previews.SetMaxContentHeight(210)
+	previews.SetPropagateNaturalHeight(true)
+	files.SetChild(column(4, previews, button(tr("Attach images or text files"), w.attachFile)))
+	w.fileMenu.SetPopover(files)
 	w.agentLabel = line("")
 	w.agent = button("", w.configureAgent, "flat", "strong")
 	w.agent.SetChild(row(5, w.agentLabel, gtk.NewImageFromIconName("pan-down-symbolic")))
 	w.agent.SetHExpand(true)
-	w.permission = button("", w.choosePermission, "flat")
-	w.send = button(tr("Send"), w.submit, "suggested-action")
-	w.stop = icon("media-playback-stop", tr("Stop current run"), func() {
-		if s := w.detail; s != nil && s.writable() && s.Running() {
-			w.mutate("threads.stop", params{"id": s.ID, "turnId": s.last().ID}, nil)
+	w.options = row(4)
+	w.options.SetHExpand(true)
+	w.options.SetVisible(false)
+	w.prompt.NotifyProperty("has-focus", func() {
+		if w.prompt.HasFocus() {
+			w.hideOptions()
 		}
 	})
-	actions := row(4, icon("mail-attachment", tr("Attach images or text files"), w.attachFile), icon("system-run", tr("Browse skills"), w.pickSkill), w.agent, w.permission, w.stop, w.send)
+	w.permission = button("", w.choosePermission, "flat")
+	w.send = button(tr("Send"), w.submit, "suggested-action")
+	w.stop = w.shortcutIcon("media-playback-stop", tr("Stop current run"), "app.stop", w.stopCurrent)
+	actions := row(4, w.addAttachment, w.fileMenu, icon("system-run", tr("Browse skills"), w.pickSkill), w.agent, w.options, w.permission, w.stop, w.send)
 	dock := column(3, w.suggestions, w.attachScroll, scroll, actions)
 	dock.AddCSSClass("composer")
 
@@ -130,12 +127,55 @@ func (w *window) buildComposer() {
 		}
 	}, "flat")
 	w.status = line("", "small", "muted")
-	w.hint = label(tr("Shift+Enter for a new line"), "small", "muted")
-	footer := row(8, w.status, w.review, w.keep, w.hint)
+	w.quotaMenu = gtk.NewMenuButton()
+	w.quotaMenu.SetDirection(gtk.ArrowUp)
+	w.quotaMenu.SetHasFrame(false)
+	w.quotaMenu.SetTooltipText(tr("AI quotas"))
+	pop := gtk.NewPopover()
+	w.quotaDetails = column(6)
+	w.quotaDetails.SetSizeRequest(320, -1)
+	quotaScroll := scroller(w.quotaDetails)
+	quotaScroll.SetMaxContentHeight(350)
+	quotaScroll.SetPropagateNaturalHeight(true)
+	pop.SetChild(quotaScroll)
+	pop.ConnectShow(w.renderQuota)
+	w.quotaMenu.SetPopover(pop)
+	footer := row(8, w.status, w.review, w.keep, w.quotaMenu)
 	footer.SetSizeRequest(-1, 33)
 	footer.SetMarginStart(6)
 	footer.SetMarginEnd(6)
 	w.composePane = column(1, dock, footer)
+	// Resize the existing editor in place so the caret, undo stack and IME
+	// preedit survive a move between tall and compact windows.
+	w.win.NotifyProperty("default-height", func() {
+		_, height := w.win.DefaultSize()
+		compact := height > 0 && height < 680
+		if compact == w.compact {
+			return
+		}
+		w.compact = compact
+		if compact {
+			scroll.SetMaxContentHeight(92)
+		} else {
+			scroll.SetMaxContentHeight(212)
+		}
+		if w.approvalList != nil {
+			w.approvalList.SetMaxContentHeight(w.approvalHeight())
+		}
+		if w.active != nil {
+			w.showAttachments(w.active)
+			w.drawSuggestions()
+			if w.prompt.HasFocus() {
+				glib.IdleAdd(func() { w.prompt.ScrollMarkOnscreen(w.prompt.Buffer().GetInsert()) })
+			}
+		}
+		if s := w.detail; s != nil && len(s.QueuedMessages) > 0 {
+			if compact {
+				w.expanded["queue"] = slices.ContainsFunc(s.QueuedMessages, func(m domain.QueuedMessage) bool { return w.expanded["queue/"+m.ID] })
+			}
+			w.renderConversation()
+		}
+	})
 	w.acceptFiles()
 	margin(&w.composePane.Widget, 8, 22)
 }
@@ -157,11 +197,7 @@ func (w *window) blank(project string) *editor {
 			cwd = p.Cwd
 		}
 	}
-	id := w.prefs.Provider
-	if list := w.enabledProviders(""); !slices.Contains(list, id) && len(list) > 0 {
-		id = list[0]
-	}
-	d := domain.Draft{Provider: id}
+	d := w.newSessionModel()
 	return &editor{project: project, cwd: cwd, value: d, saved: d}
 }
 
@@ -174,6 +210,7 @@ func (w *window) newDraft(project string) {
 	if !w.ready {
 		return
 	}
+	defer w.focusPrompt()
 	if prev := w.edits[""]; prev != nil && (prev.busy || prev.problem != "" || domain.HasPrompt(prev.value.Prompt, prev.value.Attachments)) {
 		w.open("")
 		w.notice(tr("Finish saving the current draft before creating another session."))
@@ -241,6 +278,9 @@ func (w *window) showEditor() {
 		return
 	}
 	changed := e != w.active
+	if changed || e.running || e.sending != nil {
+		w.hideOptions()
+	}
 	if changed {
 		w.hideSkills()
 		w.historyIndex = 0
@@ -282,7 +322,8 @@ func (w *window) showEditor() {
 	w.agent.SetSensitive(!e.busy && !e.running && e.sending == nil && !e.awaiting)
 	w.permission.SetSensitive(!e.running && !e.busy && e.sending == nil && !e.awaiting && (w.detail == nil || w.detail.Provider == d.Provider))
 	w.showStatus()
-	if changed && w.composePane.Visible() {
+	if w.composePane.Visible() && (w.focusWhenReady || changed && w.sideFocus() < 0 && !w.chatScroll.HasFocus() && w.search.FocusChild() == nil) {
+		w.focusWhenReady = false
 		w.prompt.GrabFocus()
 	}
 	w.refreshSkills()
@@ -294,6 +335,85 @@ func (w *window) fillPrompt(text string) {
 	b.SetText(text)
 	b.PlaceCursor(b.EndIter())
 	w.filling = false
+}
+
+func (w *window) stylePrompt() {
+	b := w.prompt.Buffer()
+	tag := func(name string) *gtk.TextTag {
+		t := gtk.NewTextTag(name)
+		b.TagTable().Add(t)
+		return t
+	}
+	tag("muted")
+	tag("marker").SetObjectProperty("weight", 700)
+	tag("bold").SetObjectProperty("weight", 700)
+	tag("italic").SetObjectProperty("style", int(pango.StyleItalic))
+	tag("strike").SetObjectProperty("strikethrough", true)
+	tag("code").SetObjectProperty("family", "monospace")
+	tag("link").SetObjectProperty("underline", int(pango.UnderlineSingle))
+	for level := 1; level <= 6; level++ {
+		h := tag("heading" + strconv.Itoa(level))
+		h.SetObjectProperty("weight", 700)
+		h.SetObjectProperty("scale", 1.4-0.07*float64(level-1))
+	}
+	// Coalesce paste, undo and programmatic replacements. Do not touch the
+	// buffer while the input method owns an uncommitted composition.
+	pending := false
+	restyle := func() {
+		if pending || w.preedit {
+			return
+		}
+		pending = true
+		glib.IdleAdd(func() {
+			pending = false
+			if w.preedit {
+				return
+			}
+			source := body(w.prompt)
+			b.RemoveAllTags(b.StartIter(), b.EndIter())
+			// Goldmark positions are byte offsets. GTK counts characters,
+			// including for pasted text with non-LF line delimiters.
+			last, offset := 0, 0
+			iter := func(pos int) *gtk.TextIter {
+				if pos < last {
+					offset -= utf8.RuneCountInString(source[pos:last])
+				} else {
+					offset += utf8.RuneCountInString(source[last:pos])
+				}
+				last = pos
+				return b.IterAtOffset(offset)
+			}
+			promptStyles(source, func(name string, start, end int) {
+				if start < end {
+					b.ApplyTagByName(name, iter(start), iter(end))
+				}
+			})
+		})
+	}
+	b.ConnectChanged(restyle)
+	w.prompt.ConnectPreeditChanged(func(text string) {
+		w.preedit = text != ""
+		if !w.preedit {
+			restyle()
+		}
+	})
+}
+
+func (w *window) promptNewline() {
+	b := w.prompt.Buffer()
+	b.BeginUserAction()
+	defer b.EndUserAction()
+	if b.DeleteSelection(true, true) {
+		b.InsertAtCursor("\n")
+		return
+	}
+	at := b.IterAtMark(b.GetInsert())
+	erase, insert := promptBreak(b.Text(b.StartIter(), at, true), at.EndsLine())
+	if erase > 0 {
+		b.Delete(b.IterAtOffset(at.Offset()-erase), at)
+	} else {
+		b.InsertAtCursor(insert)
+	}
 }
 
 func (w *window) showStatus() {
@@ -328,10 +448,21 @@ func (w *window) showStatus() {
 	if w.historyIndex > 0 {
 		status = tr("Prompt history  ·  Edit or send to use this prompt")
 	}
-	blocked := false
-	if remaining, ok := w.lowQuota(e.value); ok {
-		status = fmt.Sprintf(tr("%.1f%% quota remaining"), remaining)
-		blocked = remaining == 0
+	now := time.Now()
+	tool, q := w.currentQuota(e.value, now)
+	w.quotaMenu.SetVisible(tool != "" && !w.prefs.HiddenQuotas[tool])
+	if w.quotaMenu.Visible() {
+		title := q.summary(now)
+		if w.quotaLoading {
+			title += "  ↻"
+		} else if w.quota[tool].issue != "" {
+			title += "  ⚠"
+		}
+		w.quotaMenu.SetLabel(title)
+	}
+	blocked := q.unavailable(now) == "" && *q.Remaining == 0
+	if blocked {
+		status = tr("Quota exhausted. Sending and queue processing are paused.")
 	}
 	if e.problem != "" {
 		status = problemText(e.problem)
@@ -342,13 +473,18 @@ func (w *window) showStatus() {
 	if e.problem != "" || blocked {
 		w.status.AddCSSClass("warning")
 	}
-	w.hint.SetVisible(e.problem == "" && !e.running)
 	w.review.SetVisible(e.problem != "")
 	w.keep.SetVisible(e.id == "" && e.problem == "")
 	w.keep.SetSensitive(!e.busy && e.sending == nil)
 	w.stop.SetVisible(e.running && w.detail != nil && (w.detail.CanStop == nil || *w.detail.CanStop))
 	w.send.SetLabel(send)
 	w.send.SetSensitive(!blocked && !e.taking && e.sending == nil && !e.awaiting && e.problem == "" && (w.historyIndex > 0 || domain.HasPrompt(e.value.Prompt, e.value.Attachments)))
+}
+
+func (w *window) stopCurrent() {
+	if s := w.detail; s != nil && s.ID == w.sel && s.writable() && s.Running() && (s.CanStop == nil || *s.CanStop) {
+		w.mutate("threads.stop", params{"id": s.ID, "turnId": s.last().ID}, nil)
+	}
 }
 
 func (w *window) submit() {
@@ -363,6 +499,9 @@ func (w *window) submit() {
 	}
 	if !e.submit() {
 		return
+	}
+	if !e.sending.queue {
+		w.rememberModel(e.sending.draft)
 	}
 	w.historyIndex = 0
 	w.hideSkills()
@@ -514,6 +653,15 @@ func (w *window) history(up bool) bool {
 		if strings.TrimSpace(turn.Prompt) != "" && !subsessionResult(turn.Prompt) {
 			history = append(history, turn.Prompt)
 		}
+	}
+	if up && w.historyIndex+1 >= len(history) && w.detail.earlierCount() > 0 {
+		index := w.historyIndex
+		w.loadHistory(func() {
+			if w.prompt.HasFocus() && w.historyIndex == index {
+				w.history(true)
+			}
+		})
+		return true
 	}
 	if len(history) < 2 {
 		return false

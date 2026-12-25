@@ -24,12 +24,12 @@ func liveFixture() liveSession {
 
 func TestSyncedActivityPreservesEventsWithoutRunningIndicator(t *testing.T) {
 	turn := domain.Turn{Status: "running", Events: []domain.Event{{"type": "tool", "name": "example", "status": "in_progress"}}}
-	title, log, running := activityText(turn, true)
-	if running || !strings.Contains(title, tr("1 tool event")) || !strings.Contains(log, "example") {
-		t.Fatalf("synced activity: %q %q %v", title, log, running)
+	synced := summarizeActivity(turn, true)
+	if synced.working || !synced.hasDetails || synced.title != "At last sync  ·  1 tool event" {
+		t.Fatalf("synced activity: %+v", synced)
 	}
-	if _, localLog, active := activityText(turn, false); !active || localLog != log {
-		t.Fatal("the local run should still be active with the same tool events")
+	if local := summarizeActivity(turn, false); !local.working || !strings.Contains(local.title, "example") {
+		t.Fatalf("local activity: %+v", local)
 	}
 }
 

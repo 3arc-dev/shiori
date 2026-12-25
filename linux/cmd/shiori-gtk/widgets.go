@@ -43,6 +43,23 @@ func space() *gtk.Box {
 	return b
 }
 
+func runningMark(align gtk.Align) *gtk.Widget {
+	var mark *gtk.Widget
+	if gtk.SettingsGetDefault().ObjectProperty("gtk-enable-animations") == true {
+		spinner := gtk.NewSpinner()
+		spinner.Start()
+		mark = &spinner.Widget
+	} else {
+		symbol := label("↻", "strong")
+		symbol.SetXAlign(0.5)
+		mark = &symbol.Widget
+	}
+	mark.AddCSSClass("accent")
+	mark.SetSizeRequest(16, 16)
+	mark.SetVAlign(align)
+	return mark
+}
+
 func label(text string, classes ...string) *gtk.Label {
 	l := gtk.NewLabel(text)
 	l.SetXAlign(0)
@@ -198,8 +215,14 @@ func dialog(parent *gtk.Window, title string, width, height int) (*gtk.Window, *
 	margin(&b.Widget, 20, 22)
 	w.SetChild(b)
 	keys := gtk.NewEventControllerKey()
-	keys.ConnectKeyPressed(func(k, _ uint, _ gdk.ModifierType) bool {
-		if k == gdk.KEY_Escape {
+	keys.ConnectKeyPressed(func(k, _ uint, mod gdk.ModifierType) bool {
+		switch bindings.action("dialog", k, mod) {
+		case "confirm":
+			if w.DefaultWidget() != nil {
+				w.ActivateDefault()
+				return true
+			}
+		case "cancel":
 			w.Close()
 			return true
 		}

@@ -549,6 +549,18 @@ func ValidRepoKey(key string) bool {
 	return true
 }
 
+// PublicApprovalModel hides unreviewed model IDs in approval history.
+// Custom identifiers can contain secrets even when syntactically valid.
+func PublicApprovalModel(model string) string {
+	switch model {
+	case "gpt-6-luna", "gpt-5.4-mini", "gpt-5.4", "claude-haiku-4-5", "claude-haiku-4-5-20251001",
+		"haiku", "sonnet", "opus", "gpt-4.1-mini", "gpt-4.1-nano", "gpt-4o-mini", "gemini-2.5-flash", "gemini-2.5-flash-lite":
+		return model
+	default:
+		return "redacted"
+	}
+}
+
 func ValidTime(value string) bool {
 	_, err := time.Parse(time.RFC3339Nano, value)
 	return err == nil

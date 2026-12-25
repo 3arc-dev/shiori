@@ -13,55 +13,109 @@ import (
 )
 
 type turnView struct {
-	turn                           domain.Turn
-	view                           *gtk.Box
-	editable, canAnswer, canRewind bool
+	turn                domain.Turn
+	view                *gtk.Box
+	editable, canRewind bool
+}
+
+type readingPosition struct {
+	start, first int
+	offset       float64
 }
 
 type conversation struct {
+	liveLogs                                       map[string]logPosition
 	diagrams                                       diagramRenderer
 	chatPane, feed, past, turns, tail, jumpButtons *gtk.Box
 	chatScroll                                     *gtk.ScrolledWindow
 	visible                                        []turnView
 	first                                          int
 	expanded                                       map[string]bool
-	atEnd                                          bool
+	positions                                      map[string]readingPosition
+	historyFor                                     *session
+	scrollTimer                                    glib.SourceHandle
+	restoreGap                                     float64
+	jumpAfterLoad                                  bool
+	positioned                                     bool
 	handingOff                                     map[string]bool
 }
 
 func (w *window) buildConversation() {
 	w.handingOff = map[string]bool{}
+	w.positions = map[string]readingPosition{}
 	w.past = column(8)
 	w.turns = column(28)
 	w.tail = column(10)
 	w.feed = column(16, w.past, w.turns, w.tail)
 	margin(&w.feed.Widget, 14, 26)
 	w.chatScroll = scroller(w.feed)
+	w.chatScroll.SetFocusable(true)
+	w.chatScroll.AddCSSClass("messages")
 	w.chatScroll.VAdjustment().ConnectChanged(w.scheduleDiagram)
 	w.chatScroll.VAdjustment().ConnectValueChanged(w.scheduleDiagram)
+	w.chatScroll.VAdjustment().ConnectValueChanged(w.readVisibleReply)
 	overlay := gtk.NewOverlay()
 	overlay.SetChild(w.chatScroll)
-	w.jumpButtons = row(3, icon("go-up", tr("Previous prompt  ·  Alt+Up"), func() { w.jump(-1) }), icon("go-down", tr("Next prompt  ·  Alt+Down"), func() { w.jump(1) }))
+	w.jumpButtons = row(3, w.shortcutIcon("go-up", tr("Previous prompt"), "app.previousPrompt", func() { w.jump(-1) }), w.shortcutIcon("go-down", tr("Next prompt"), "app.nextPrompt", func() { w.jump(1) }))
 	w.jumpButtons.AddCSSClass("jump-buttons")
 	w.jumpButtons.SetVAlign(gtk.AlignEnd)
 	w.jumpButtons.SetHAlign(gtk.AlignEnd)
 	margin(&w.jumpButtons.Widget, 6, 16)
 	w.jumpButtons.SetVisible(false)
 	overlay.AddOverlay(w.jumpButtons)
+	w.buildApprovals(overlay)
 	w.chatPane = column(0, overlay)
 	w.chatPane.SetVExpand(true)
 	w.resetChat()
 }
 
 func (w *window) resetChat() {
+	if w.scrollTimer != 0 {
+		glib.SourceRemove(w.scrollTimer)
+		w.scrollTimer = 0
+	}
 	clear(w.past)
 	clear(w.turns)
 	clear(w.tail)
 	w.visible = nil
 	w.first = -1
 	w.expanded = map[string]bool{}
-	w.atEnd = true
+	w.liveLogs = map[string]logPosition{}
+	w.positioned = false
+	w.historyFor = nil
+	w.restoreGap, w.jumpAfterLoad = 0, false
 	w.jumpButtons.SetVisible(false)
+}
+
+func (w *window) rememberPosition() {
+	if w.detail == nil || !w.positioned {
+		return
+	}
+	adj := w.chatScroll.VAdjustment()
+	offset := adj.Value()
+	if offset+adj.PageSize()+2 >= adj.Upper() {
+		offset = -1
+	}
+	w.positions[w.sel] = readingPosition{w.detail.earlierCount(), w.first, offset}
+}
+
+func (w *window) readVisibleReply() {
+	if !w.positioned || w.scrollTimer != 0 || !w.win.IsActive() || !w.unread[w.sel] || w.detail == nil {
+		return
+	}
+	adj := w.chatScroll.VAdjustment()
+	if adj.PageSize() <= 0 || adj.Value()+adj.PageSize()+2 < adj.Upper() {
+		return
+	}
+	// A newer list entry can arrive before the corresponding detail.
+	if w.detail.finishedCount() < w.seen[w.sel].FinishedTurnCount {
+		return
+	}
+	delete(w.unread, w.sel)
+	if w.app.DBusConnection() != nil {
+		w.app.WithdrawNotification(w.sel)
+	}
+	w.renderSidebar()
 }
 
 func (w *window) jump(delta int) {
@@ -86,65 +140,126 @@ func (w *window) jump(delta int) {
 	}
 	if delta > 0 {
 		adj.SetValue(adj.Upper())
-	} else if w.first > 0 {
-		w.earlier()
+	} else if w.first > 0 || w.detail != nil && w.detail.earlierCount() > 0 {
+		w.earlier(true)
 	} else {
 		adj.SetValue(0)
 	}
 }
 
-func (w *window) earlier() {
+// Only prepend the missing prefix. A live refresh may have changed the last
+// reply or draft while the full read was in flight.
+func prependHistory(current, full session) (session, int) {
+	if !matchesSession(full, current.ID, current.Ref) || len(current.Turns) == 0 {
+		return current, 0
+	}
+	n := slices.IndexFunc(full.Turns, func(t domain.Turn) bool { return t.ID == current.Turns[0].ID })
+	if n <= 0 {
+		return current, 0
+	}
+	current.Turns = slices.Concat(full.Turns[:n], current.Turns)
+	current.FinishedTurnCount = 0
+	return current, n
+}
+
+func (w *window) loadHistory(then func()) {
+	s := w.detail
+	if s == nil || w.historyFor != nil {
+		return
+	}
+	w.historyFor = s
+	var full session
+	w.rpc("threads.get", params{"id": s.ID}, &full, func(err error) {
+		if w.historyFor != s {
+			return
+		}
+		w.historyFor = nil
+		if err != nil {
+			w.notice(errorText(err))
+			return
+		}
+		if w.detail == nil || w.detail.ID != s.ID {
+			return
+		}
+		merged, n := prependHistory(*w.detail, full)
+		if n == 0 {
+			return
+		}
+		w.epoch++
+		w.detail = &merged
+		w.first += n
+		then()
+	})
+}
+
+func (w *window) earlier(jump bool) {
+	if w.first == 0 && w.detail != nil && w.detail.earlierCount() > 0 {
+		w.loadHistory(func() { w.earlier(jump) })
+		return
+	}
 	adj := w.chatScroll.VAdjustment()
-	gap := adj.Upper() - adj.Value()
+	w.restoreGap, w.jumpAfterLoad = adj.Upper()-adj.Value(), jump
 	w.first = max(0, w.first-16)
 	w.renderConversation()
-	id := w.sel
-	glib.TimeoutAdd(55, func() {
-		if w.sel == id {
-			adj.SetValue(adj.Upper() - gap)
-		}
-	})
 }
 
 func (w *window) renderConversation() {
 	s := w.detail
 	e := w.edits[w.sel]
 	adj := w.chatScroll.VAdjustment()
-	bottom := w.atEnd || adj.Value()+adj.PageSize()+35 >= adj.Upper()
-	w.atEnd = false
+	bottom := !w.positioned || adj.Value()+adj.PageSize()+35 >= adj.Upper()
+	pos, restore := w.positions[w.sel]
+	restore = restore && !w.positioned
 	clear(w.past)
 	clear(w.tail)
 	var turns []domain.Turn
 	if s != nil {
 		turns = s.Turns
 	}
-	if w.first < 0 || w.first > len(turns) {
+	missing := 0
+	if s != nil {
+		missing = s.earlierCount()
+	}
+	if restore && pos.start+pos.first >= missing && pos.start+pos.first < missing+len(turns) {
+		w.first = pos.start + pos.first - missing
+	} else if w.first < 0 || w.first >= len(turns) {
 		w.first = max(0, len(turns)-16)
 	}
-	if w.first > 0 {
-		w.past.Append(button(fmt.Sprintf(tr("Show earlier turns  ·  %d"), w.first), w.earlier, "flat"))
+	if w.first+missing > 0 {
+		w.past.Append(button(fmt.Sprintf(tr("Show earlier turns  ·  %d"), w.first+missing), func() { w.earlier(false) }, "flat"))
 	}
 	if s != nil {
 		w.relationships(*s)
 	}
-	w.jumpButtons.SetVisible(len(turns) > 1)
+	w.jumpButtons.SetVisible(missing+len(turns) > 1)
 	// Keep stable widgets for earlier turns, including selections and expanders.
 	i := 0
 	for j := w.first; j < len(turns) && i < len(w.visible); j++ {
 		v := w.visible[i]
-		if !reflect.DeepEqual(v.turn, turns[j]) || v.editable != s.writable() || v.canAnswer != canAnswer(*s, j) || v.canRewind != s.canRewind() {
+		if !reflect.DeepEqual(v.turn, turns[j]) || v.editable != s.writable() || v.canRewind != s.canRewind() {
 			break
 		}
 		i++
 	}
 	for _, v := range w.visible[i:] {
+		if v.turn.Status == "running" {
+			// Unparenting a selectable label releases the primary selection.
+			for key, log := range w.liveLogs {
+				log.from, log.to, _ = log.text.SelectionBounds()
+				log.focused = log.text.HasFocus()
+				w.liveLogs[key] = log
+			}
+		}
 		w.turns.Remove(v.view)
 	}
 	w.visible = slices.Delete(w.visible, i, len(w.visible))
 	for j := w.first + i; j < len(turns); j++ {
 		v := w.renderTurn(*s, j)
 		w.turns.Append(v)
-		w.visible = append(w.visible, turnView{turns[j], v, s.writable(), canAnswer(*s, j), s.canRewind()})
+		w.visible = append(w.visible, turnView{turns[j], v, s.writable(), s.canRewind()})
+	}
+	if len(w.liveLogs) > 0 && (len(turns) == 0 || turns[len(turns)-1].Status != "running") {
+		w.liveLogs = map[string]logPosition{}
 	}
 	if e != nil && e.unavailable {
 		w.feed.SetVAlign(gtk.AlignStart)
@@ -161,9 +276,12 @@ func (w *window) renderConversation() {
 	}
 	if e != nil && e.sending != nil {
 		w.tail.Append(w.question(tr("Sending…"), e.sending.draft.Prompt, e.sending.draft.Attachments, "", nil))
-		bottom = true
+		bottom, restore = true, false
 	}
 	if s != nil {
+		if s.Status == "needs_permission" && s.writable() && s.CrashRecovery == nil {
+			w.tail.Append(paragraph(tr("The run ended without approval. Send another instruction to continue."), "warning"))
+		}
 		if s.RewindTurnID != "" && s.writable() {
 			w.tail.Append(row(8, line(tr("Rewound to an earlier prompt."), "accent"), button(tr("Undo rewind"), w.undoRewind)))
 		}
@@ -181,14 +299,26 @@ func (w *window) renderConversation() {
 			w.tail.Append(paragraph(msg, "muted"))
 		}
 	}
-	if bottom {
-		id := w.sel
-		glib.TimeoutAdd(45, func() {
-			if id == w.sel {
-				adj.SetValue(adj.Upper())
-			}
-		})
+	if w.scrollTimer != 0 {
+		glib.SourceRemove(w.scrollTimer)
 	}
+	w.scrollTimer = glib.TimeoutAdd(45, func() {
+		switch {
+		case w.restoreGap > 0:
+			adj.SetValue(adj.Upper() - w.restoreGap)
+		case restore && pos.offset >= 0:
+			adj.SetValue(pos.offset)
+		case bottom:
+			adj.SetValue(adj.Upper())
+		}
+		w.positioned = true
+		w.scrollTimer, w.restoreGap = 0, 0
+		if w.jumpAfterLoad {
+			w.jumpAfterLoad = false
+			w.jump(-1)
+		}
+		w.readVisibleReply()
+	})
 }
 
 func (w *window) welcome(s *session) {
@@ -207,8 +337,8 @@ func (w *window) welcome(s *session) {
 			shortcuts.Append(b)
 		}
 		add("/", tr("Browse skills"), w.pickSkill)
-		add("Ctrl + Shift + N", tr("Add a project"), func() { w.projectDialog(domain.Project{}) })
-		add("Ctrl + ,", tr("Configure providers and appearance"), w.settings)
+		add(bindings.label("app.newProject"), tr("Add a project"), func() { w.projectDialog(domain.Project{}) })
+		add(bindings.label("app.settings"), tr("Configure providers and appearance"), w.settings)
 		card.Append(shortcuts)
 	}
 	w.tail.Append(card)
@@ -301,27 +431,99 @@ func (w *window) follow(id string) {
 }
 
 func (w *window) message(text string, remaining *int) gtk.Widgetter {
+	return w.renderMarkdown(text, remaining, "")
+}
+
+func (w *window) renderMarkdown(text string, remaining *int, dir string) gtk.Widgetter {
 	parts := messageParts(text, remaining)
-	if len(parts) == 1 && parts[0].diagram == "" {
-		return w.messageLabel(parts[0].markup)
+	if len(parts) == 1 && parts[0].markup != "" {
+		return w.messageLabel(parts[0].markup, dir)
 	}
 	b := column(8)
 	for _, part := range parts {
-		if part.diagram != "" {
+		switch {
+		case part.diagram != "":
 			b.Append(w.diagram(part.diagram))
-		} else {
-			b.Append(w.messageLabel(part.markup))
+		case part.code != "":
+			b.Append(codeBlock(part))
+		case part.table != nil:
+			b.Append(w.messageGrid(part.table, dir))
+		case part.rule:
+			b.Append(gtk.NewSeparator(gtk.OrientationHorizontal))
+		default:
+			b.Append(w.messageLabel(part.markup, dir))
 		}
 	}
 	return b
 }
 
-func (w *window) messageLabel(markup string) *gtk.Label {
+func codeBlock(part messagePart) *gtk.Box {
+	title := part.language
+	if title == "" {
+		title = tr("Code")
+	}
+	header := row(6, line(title, "small", "muted"), icon("edit-copy", tr("Copy source"), func() { copyText(part.code) }))
+	code, scroll := textArea(part.code, 0)
+	code.SetEditable(false)
+	code.SetCursorVisible(false)
+	code.SetMonospace(true)
+	code.SetWrapMode(gtk.WrapNone)
+	scroll.SetPolicy(gtk.PolicyAutomatic, gtk.PolicyAutomatic)
+	scroll.SetPropagateNaturalHeight(true)
+	scroll.SetMaxContentHeight(420)
+	box := column(4, header, scroll)
+	box.AddCSSClass("activity")
+	return box
+}
+
+func (w *window) messageGrid(t *messageTable, dir string) *gtk.ScrolledWindow {
+	grid := gtk.NewGrid()
+	grid.AddCSSClass("message-table")
+	for y, cells := range t.rows {
+		for x, markup := range cells {
+			cell := w.messageLabel(markup, dir)
+			cell.SetWidthChars(6)
+			cell.SetMaxWidthChars(44)
+			cell.SetXAlign(t.align[x])
+			switch t.align[x] {
+			case 0.5:
+				cell.SetJustify(gtk.JustifyCenter)
+			case 1:
+				cell.SetJustify(gtk.JustifyRight)
+			}
+			if y == 0 {
+				cell.AddCSSClass("table-header")
+			} else if y%2 == 0 {
+				cell.AddCSSClass("table-alternate")
+			}
+			grid.Attach(cell, x, y, 1, 1)
+		}
+	}
+	grid.SetVAlign(gtk.AlignStart)
+	scroll := gtk.NewScrolledWindow()
+	scroll.SetPolicy(gtk.PolicyAutomatic, gtk.PolicyExternal)
+	scroll.SetHExpand(true)
+	scroll.SetChild(grid)
+	// A scroller measures wrapped rows at their minimum width. Follow the
+	// grid's actual height as the window and font change instead.
+	size := gtk.NewWidgetPaintable(grid)
+	fit := func() {
+		if h := size.IntrinsicHeight(); h > 0 && h != scroll.MinContentHeight() {
+			scroll.SetMinContentHeight(h)
+		}
+	}
+	size.ConnectInvalidateSize(fit)
+	scroll.ConnectMap(fit)
+	return scroll
+}
+
+func (w *window) messageLabel(markup, dir string) *gtk.Label {
 	l := paragraph("", "message")
+	l.SetYAlign(0)
 	l.SetMarkup(markup)
 	l.ConnectActivateLink(func(uri string) bool {
 		if target, ok := strings.CutPrefix(uri, "shiori-preview:"); ok {
-			w.showPreview(target)
+			w.showPreview(target, dir)
 			return true
 		}
 		if !messageLinkAllowed(uri) {
@@ -373,11 +575,6 @@ func (w *window) question(author, text string, files []domain.Attachment, when s
 	return b
 }
 
-func canAnswer(s session, i int) bool {
-	return s.writable() && s.Status == "waiting_permission" && i == len(s.Turns)-1 &&
-		(s.CanAnswerPermission == nil || *s.CanAnswerPermission)
-}
-
 func (w *window) renderTurn(s session, i int) *gtk.Box {
 	t := s.Turns[i]
 	// Streaming replaces the entire turn on every change.
@@ -394,7 +591,7 @@ func (w *window) renderTurn(s session, i int) *gtk.Box {
 	}
 	var controls []action
 	if s.writable() && t.Status == "completed" && strings.TrimSpace(response) != "" {
-		controls = append(controls, action{tr("Fork from this reply"), func() { w.fork(id) }})
+		controls = append(controls, action{tr("Fork from this reply"), func() { w.fork(s, id) }})
 	}
 	if s.canRewind() {
 		controls = append(controls, action{tr("Rewind to this prompt…"), func() { w.rewind(id) }})
@@ -403,7 +600,10 @@ func (w *window) renderTurn(s session, i int) *gtk.Box {
 		header.Append(menu("view-more-symbolic", tr("Turn actions"), controls...))
 	}
 	b.Append(header)
-	w.activity(b, t, s.ReadOnly)
+	running := !s.ReadOnly && t.Status == "running"
+	if !running {
+		w.activity(b, t, s.ReadOnly)
+	}
 	var chunk strings.Builder
 	flush := func() {
 		if strings.TrimSpace(chunk.String()) != "" {
@@ -427,12 +627,9 @@ func (w *window) renderTurn(s session, i int) *gtk.Box {
 		}
 	}
 	flush()
-	if canAnswer(s, i) {
-		for _, event := range t.Events {
-			if event["type"] == "permission" && str(event, "requestId") != "" && event["decision"] == nil && event["autoApproved"] != true && event["autoApprovedReason"] != "model" {
-				b.Append(w.approval(s.ID, t.ID, event))
-			}
-		}
+	// Keep the current activity visible when following a streaming reply.
+	if running {
+		w.activity(b, t, s.ReadOnly)
 	}
 	kind, message, reset := domain.ResolveTurnError(t)
 	if message != "" || t.Status == "error" {

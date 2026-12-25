@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -11,8 +12,94 @@ import (
 	"time"
 
 	"github.com/3arc-dev/shiori/internal/domain"
+	"github.com/3arc-dev/shiori/internal/provider"
 	"github.com/3arc-dev/shiori/internal/state"
+	"github.com/diamondburned/gotk4/pkg/gdk/v4"
 )
+
+func TestArchiveAndProviderSettings(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("SHIORI_STATE_DIR", root)
+	if k, h, err := archivePreferences(root); err != nil || k != 5 || h != 24 {
+		t.Fatalf("defaults: %d %d %v", k, h, err)
+	}
+	if err := saveArchivePreferences(root, 9, 72); err != nil {
+		t.Fatal(err)
+	}
+	if err := saveArchivePreferences(root, 0, 8761); err == nil {
+		t.Fatal("invalid archive limits accepted")
+	}
+	if k, h, err := archivePreferences(root); err != nil || k != 9 || h != 72 {
+		t.Fatalf("saved limits: %d %d %v", k, h, err)
+	}
+	if err := saveFile(filepath.Join(root, "local", "auto-archive.json"), []byte(`{"hours":0}`)); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := archivePreferences(root); err == nil {
+		t.Fatal("invalid archive settings must not default silently")
+	}
+	bin := filepath.Join(root, "fake cli")
+	if err := os.WriteFile(bin, nil, 0700); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{root, "relative", bin + " --arg"} {
+		if err := saveProviderPaths(root, map[string]string{"codex": path}); err == nil {
+			t.Fatalf("unexpectedly saved %q", path)
+		}
+	}
+	if err := saveProviderPaths(root, map[string]string{"codex": bin, "pi": bin}); err != nil || provider.ConfiguredPaths()["codex"] != bin {
+		t.Fatalf("provider lookup failed: %v", err)
+	}
+	if err := saveProviderPaths(root, map[string]string{"codex": ""}); err != nil {
+		t.Fatal(err)
+	}
+	if paths := provider.ConfiguredPaths(); len(paths) != 1 || paths["pi"] != bin {
+		t.Fatal(paths)
+	}
+	if err := saveFile(filepath.Join(root, "local", "provider-paths.json"), []byte("null")); err != nil {
+		t.Fatal(err)
+	}
+	if err := saveProviderPaths(root, map[string]string{"pi": bin}); err == nil {
+		t.Fatal("malformed provider file overwritten")
+	}
+}
+
+func TestQuotaPercent(t *testing.T) {
+	for n, want := range map[float64]string{0: "0.0%", 0.01: "<1%", 0.99: "<1%", 1: "1.0%", 10.5: "10.5%"} {
+		if got := quotaPercent(n); got != want {
+			t.Errorf("%g: %s", n, got)
+		}
+	}
+}
+
+func TestRecentTurnsKeepLiveDetailAndReadingBoundary(t *testing.T) {
+	s := session{Thread: domain.Thread{ID: "abc"}, FinishedTurnCount: 6}
+	if _, ok := s.detailArgs(-1)["turnLimit"]; ok {
+		t.Fatal("short session requested a partial read")
+	}
+	s.LastTurnStatus = "running"
+	if limit := s.detailArgs(-1)["turnLimit"]; limit != 6 {
+		t.Fatal(limit)
+	}
+	s.Turns = []domain.Turn{{ID: "2"}, {ID: "3"}, {ID: "4"}, {ID: "5"}, {ID: "6"}, {ID: "7", Status: "running", Prompt: "live"}}
+	if s.earlierCount() != 1 || s.finishedCount() != 6 {
+		t.Fatalf("unexpected counts: %d %d", s.earlierCount(), s.finishedCount())
+	}
+	list := s
+	list.FinishedTurnCount++
+	if limit := list.detailArgs(s.earlierCount())["turnLimit"]; limit != 7 {
+		t.Fatal("a new turn displaced the first visible prompt")
+	}
+	full := session{Thread: domain.Thread{ID: s.ID, Turns: []domain.Turn{{ID: "1"}, {ID: "2"}, {ID: "7", Prompt: "old"}}}}
+	merged, n := prependHistory(s, full)
+	if n != 1 || merged.earlierCount() != 0 || merged.finishedCount() != 6 || merged.last().Prompt != "live" || merged.Turns[0].ID != "1" {
+		t.Fatalf("bad history merge: %+v", merged)
+	}
+	full.ID = "abcd"
+	if _, n := prependHistory(s, full); n != 0 {
+		t.Fatal("merged a different session")
+	}
+}
 
 func TestPinsProtectSessionsFromStartupArchiving(t *testing.T) {
 	root := t.TempDir()
@@ -95,10 +182,38 @@ func TestThemeAndPreferences(t *testing.T) {
 	if got.Fixed != p.Fixed || !slices.Equal(p.Custom, got.Custom) || len(got.Pinned) != 0 {
 		t.Fatal(got)
 	}
-	path, _ := preferencesPath()
+	path, _ := state.GTKPreferencesPath()
 	info, err := os.Stat(path)
 	if err != nil || info.Mode().Perm() != 0600 || filepath.Base(path) != "desktop.json" {
 		t.Fatal(info, err)
+	}
+}
+
+func TestFailedDisplaySaveDoesNotLeakIntoQuotaSave(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", dir)
+	w := window{prefs: loadPrefs()}
+	w.prefs.Language = "en"
+	if err := w.prefs.write(); err != nil {
+		t.Fatal(err)
+	}
+	var status string
+	setStatus := func(s string) { status = s }
+	display := w.prefs
+	display.Language = "ja"
+	path, _ := state.GTKPreferencesPath()
+	t.Setenv("XDG_CONFIG_HOME", path) // A regular file cannot contain the settings directory.
+	if w.saveSettings(display, setStatus) || status == "" || w.prefs.Language != "en" {
+		t.Fatalf("failed save: %q, language %q", status, w.prefs.Language)
+	}
+	t.Setenv("XDG_CONFIG_HOME", dir)
+	quota := w.prefs
+	quota.HiddenQuotas = map[string]bool{"codex": true}
+	if !w.saveSettings(quota, setStatus) || !w.prefs.HiddenQuotas["codex"] {
+		t.Fatalf("quota save: %q", status)
+	}
+	if got := loadPrefs(); got.Language != "en" || !got.HiddenQuotas["codex"] {
+		t.Fatalf("reloaded preferences: %+v", got)
 	}
 }
 
@@ -108,17 +223,17 @@ func TestDesktopFontSize(t *testing.T) {
 	if p.FontSize != 13 {
 		t.Fatal(p.FontSize)
 	}
-	p.Fixed, p.Language = "nightfox", "ja"
+	p.Fixed, p.Language, p.FontFamily = "nightfox", "ja", "Noto Sans"
 	for _, size := range []fontSize{11, 20} {
 		p.FontSize = size
 		if err := p.write(); err != nil {
 			t.Fatal(err)
 		}
-		if got := loadPrefs(); got.FontSize != size || got.Language != p.Language || got.Fixed != p.Fixed {
+		if got := loadPrefs(); got.FontSize != size || got.FontFamily != p.FontFamily || got.Language != p.Language || got.Fixed != p.Fixed {
 			t.Fatal(got)
 		}
 	}
-	path, _ := preferencesPath()
+	path, _ := state.GTKPreferencesPath()
 	for _, field := range []string{"", `,"FontSize":10`, `,"FontSize":21`, `,"FontSize":13.5`, `,"FontSize":"bad"`, `,"FontSize":null`} {
 		if err := os.WriteFile(path, []byte(`{"Fixed":"nightfox","Language":"ja"`+field+`}`), 0600); err != nil {
 			t.Fatal(err)
@@ -129,13 +244,69 @@ func TestDesktopFontSize(t *testing.T) {
 	}
 }
 
+func TestWorkspaceContrast(t *testing.T) {
+	data, err := os.ReadFile("../../../macos/Sources/ShioriApp/Base16/catalog.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var themes []theme
+	if err := json.Unmarshal(data, &themes); err != nil || len(themes) == 0 {
+		t.Fatal("invalid theme catalog", err)
+	}
+	themes = append(themes, theme{ID: "flat", Value: strings.Repeat("777777 ", 16)})
+	for _, palette := range themes {
+		c := strings.Fields(palette.Value)
+		colors := workspaceColors(c)
+		check := func(bg string, names ...string) {
+			t.Helper()
+			for _, name := range names {
+				if fg := colors[name]; fg == "" || bg == "" || contrast(fg, bg) < 4.5 {
+					t.Fatalf("%s: unreadable %s on %s", palette.ID, name, bg)
+				}
+			}
+		}
+		check(c[0], "bodyText", "subtle", "accentText", "alertText")
+		check(c[13], "actionText")
+		check(c[8], "deleteText")
+		check(colors["side"], "sideText", "sideMuted", "sideAccent", "sideAlert")
+		check(colors["selected"], "selectedText", "selectedAccent", "selectedAlert")
+		check(colors["wash"], "washText", "washMuted", "washAccent")
+		check(colors["tool"], "toolText", "toolMuted", "toolAlert", "toolAccent")
+		check(colors["request"], "requestText")
+		check(colors["risk"], "riskText")
+		if contrast(colors["riskEdge"], c[0]) < 3 {
+			t.Fatal("low contrast risk indicator", palette.ID)
+		}
+	}
+}
+
+func TestThemeContrastAndRecentChoices(t *testing.T) {
+	if contrast("ffffff", "000000") != 21 || blend("ffffff", "000000", .5) != "808080" {
+		t.Fatal("incorrect sRGB conversion")
+	}
+	for _, bg := range []string{"eeeeee", "171717", "999999", "717171"} {
+		fg := readable(bg, bg)
+		if contrast(fg, bg) < 4.5 || readable(fg, bg) != fg {
+			t.Fatal(bg, fg)
+		}
+	}
+	p := themePreferences{Light: "a", Dark: "b", Recent: []string{"c", "b", "a", "d", "e", "f", "g", "h", "i", "j", "k"}}
+	if got := p.recentThemes(); strings.Join(got, "") != "abcdefghij" || p.Recent[0] != "c" {
+		t.Fatal(got)
+	}
+	p.Dark = p.Light
+	if got := p.recentThemes(); strings.Join(got, "") != "acbdefghij" {
+		t.Fatal(got)
+	}
+}
+
 func TestSplitNotificationPreferences(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	p := loadPrefs()
 	if !p.NotifyPermission || !p.NotifyCompletion || !p.NotifyDraft {
 		t.Fatal("new profiles should notify by default")
 	}
-	path, _ := preferencesPath()
+	path, _ := state.GTKPreferencesPath()
 	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 		t.Fatal(err)
 	}
@@ -183,8 +354,8 @@ func TestDesktopNotificationKinds(t *testing.T) {
 			w.seen["a"] = prev
 		}
 		s := session{Thread: domain.Thread{ID: "a", Status: tc.after}, FinishedTurnCount: tc.finished}
-		for _, p := range []preferences{{NotifyPermission: true}, {NotifyCompletion: true}, {NotifyDraft: true}} {
-			w.prefs = p
+		for _, p := range []displayPreferences{{NotifyPermission: true}, {NotifyCompletion: true}, {NotifyDraft: true}} {
+			w.prefs.displayPreferences = p
 			want := map[string]bool{"Approval required": p.NotifyPermission, "Reply ready": p.NotifyCompletion, "Run failed": p.NotifyCompletion, "New draft": p.NotifyDraft}
 			if title, enabled := w.notification(s); title != tc.label || enabled != want[tc.label] {
 				t.Fatalf("%+v: got %q, %v with %+v", tc, title, enabled, p)
@@ -256,7 +427,11 @@ func TestApprovalOperationBoundaries(t *testing.T) {
     two
   "old_string": "\"safe\""`
 	for _, ops := range []any{[]string{op}, []any{op}} {
-		if got := approvalText(domain.Event{"title": op, "approvalOperations": ops}); got != want {
+		event := domain.Event{"title": op, "approvalOperations": ops}
+		if got := approvalHeading(event); got != "" {
+			t.Fatalf("duplicate hook heading: %q", got)
+		}
+		if got := approvalText(event); got != want {
 			t.Fatalf("hook approval: %q", got)
 		}
 	}
@@ -320,11 +495,12 @@ func TestMaskedApprovalAndQuota(t *testing.T) {
 		t.Fatal(candidates)
 	}
 	zero, low := 0.0, 8.0
-	w := window{quota: []quotaRow{
+	w := window{}
+	w.recordQuota([]quotaRow{
 		{Tool: "codex", Remaining: &zero, Note: "stale, cached"},
 		{Tool: "codex", Remaining: &zero, Reset: time.Now().Add(-time.Hour).Format(time.RFC3339)},
 		{Tool: "codex", Remaining: &low}, {Tool: "opencode", Remaining: &zero},
-	}}
+	}, "", nil, time.Now())
 	if got, ok := w.lowQuota(domain.Draft{Provider: "codex"}); !ok || got != low {
 		t.Fatal(got, ok)
 	}
@@ -386,7 +562,7 @@ func TestSessionTreeAndForkDraft(t *testing.T) {
 		{Thread: domain.Thread{ID: "cycle", SubagentFrom: "cycle"}},
 	}
 	var got []string
-	for _, r := range sessionTree(list) {
+	for _, r := range sessionTree(list, nil) {
 		got = append(got, strings.Repeat(">", r.depth)+r.ID)
 	}
 	if !slices.Equal(got, []string{"p", ">a", ">>f", ">b", "only", "cycle"}) {
@@ -399,6 +575,105 @@ func TestSessionTreeAndForkDraft(t *testing.T) {
 	f.Turns = append(f.Turns, domain.Turn{ID: "own"})
 	if !f.canRewind() {
 		t.Fatal("cannot rewind after first prompt")
+	}
+}
+
+func TestSidebarPinsStayInTheirGroup(t *testing.T) {
+	p := &domain.ProjectRef{ID: "app"}
+	list := []session{
+		{Thread: domain.Thread{ID: "new"}, Project: p},
+		{Thread: domain.Thread{ID: "fork", ForkFrom: "parent"}, Project: p},
+		{Thread: domain.Thread{ID: "recent"}, Project: p},
+		{Thread: domain.Thread{ID: "older"}, Project: p},
+		{Thread: domain.Thread{ID: "parent"}, Project: p},
+		{Thread: domain.Thread{ID: "first"}, Project: p},
+	}
+	dir := session{Thread: domain.Thread{ID: "elsewhere", Cwd: "/work"}}
+	pins := []string{"first", "elsewhere", "parent"}
+	tree := sessionTree(list, pins)
+	var ids []string
+	for _, row := range sidebarPreview(tree, "", nil) {
+		if row.sidebarGroup() != "project:app" {
+			t.Fatal("pin changed the project", row.ID)
+		}
+		ids = append(ids, strings.Repeat(">", row.depth)+row.ID)
+	}
+	if !slices.Equal(ids, []string{"first", "parent", ">fork", "new", "recent"}) || len(tree) != 6 || tree[5].ID != "older" {
+		t.Fatal("expected pinned families and two recent sessions", ids)
+	}
+	if rows := sessionTree([]session{dir}, pins); len(rows) != 1 || !rows[0].pinned || rows[0].sidebarGroup() != "cwd:/work" {
+		t.Fatal("directory pin moved out of its group", rows)
+	}
+	if rows := sessionTree(list, pins[1:]); rows[0].ID != "parent" || rows[5].ID != "first" || rows[5].pinned {
+		t.Fatal("unpin must restore recency order")
+	}
+}
+
+func TestSidebarPinActionsFollowFamilyRoots(t *testing.T) {
+	parent := session{Thread: domain.Thread{ID: "parent", Cwd: "/work"}}
+	child := session{Thread: domain.Thread{ID: "child", Cwd: "/work", SubagentFrom: parent.ID}}
+	w := &window{seen: map[string]session{parent.ID: parent}}
+	has := func(s session, label string) bool {
+		return slices.ContainsFunc(w.sessionActions(s), func(a action) bool { return a.label == label })
+	}
+	if !has(parent, "Pin session") || has(child, "Pin session") {
+		t.Fatal("only a family root can be pinned")
+	}
+	w.prefs.Pinned = []string{child.ID}
+	if !has(child, "Unpin session") {
+		t.Fatal("existing child pin cannot be removed")
+	}
+	w.prefs.Pinned = nil
+	child.Cwd = "/another"
+	if !has(child, "Pin session") {
+		t.Fatal("a session whose parent is in a different group is a root")
+	}
+}
+
+func TestSidebarFamilyPreviewAndStatus(t *testing.T) {
+	var list []session
+	for _, id := range []string{"a", "b", "c", "d", "e", "f", "g", "h"} {
+		list = append(list, session{Thread: domain.Thread{ID: id, Status: "idle"}})
+	}
+	list[4].SubagentFrom = "d"
+	list[5].Status = "waiting_permission"
+	list[6].Status = "needs_permission"
+	preview := sidebarPreview(sessionTree(list, nil), "e", map[string]bool{"h": true})
+	var ids []string
+	for _, r := range preview {
+		ids = append(ids, r.ID)
+	}
+	if strings.Join(ids, "") != "abdefgh" || hiddenCounts(preview, map[string]bool{"h": true}) != "7  !1  ⊘1  ●1" {
+		t.Fatal(ids)
+	}
+	for _, tc := range []struct {
+		index int
+		want  string
+	}{{5, "Approval required"}, {6, "Ended without approval"}, {0, "Idle"}} {
+		if _, label, _, _ := list[tc.index].displayStatus(); label != tc.want {
+			t.Fatal(label)
+		}
+	}
+	list[0].LastTurnStatus = "completed"
+	if _, status, _, _ := list[0].displayStatus(); status != "Completed" {
+		t.Fatal(status)
+	}
+	list[0].Status = "running"
+	if _, _, _, spin := list[0].displayStatus(); !spin {
+		t.Fatal("missing running indicator")
+	}
+	list[0].CrashRecovery = &domain.CrashRecovery{Reason: "approval_outcome_unknown"}
+	if symbol, status, _, spin := list[0].displayStatus(); status != "Approval outcome unknown" || symbol != "⚠" || spin {
+		t.Fatal(status)
+	}
+}
+
+func TestBareSessionUUIDSearchPrefersIDThenTitle(t *testing.T) {
+	const id = "abcdef01-1234-4abc-8abc-0123456789ab"
+	list := []session{{Thread: domain.Thread{ID: "a", Title: id}}, {Thread: domain.Thread{ID: id}}}
+	q := sessionQuery(strings.ToUpper(id), list)
+	if list[0].matches(q) || !list[1].matches(q) || !list[0].matches(sessionQuery(id, list[:1])) {
+		t.Fatal(q)
 	}
 }
 
@@ -454,5 +729,271 @@ func TestSharedHandoffRelationships(t *testing.T) {
 	s.ParentHandoff = nil
 	if !s.reusableDraft("") {
 		t.Fatal("ordinary empty draft should still be reusable")
+	}
+}
+
+func TestKeyboardBindings(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	p := loadPrefs()
+	p.Prefix = "q"
+	m, err := parseKeymap(p.keySource())
+	if err != nil || m.action("app", 'q', gdk.ControlMask) != "prefix" || m.label("app.quit") != "" || m.label("session.sidebar") != "ctrl+q, s" {
+		t.Fatalf("legacy prefix: %v %s", err, m.label("session.sidebar"))
+	}
+	if m.action("messages", 'K', gdk.ShiftMask|gdk.LockMask) != "previousPrompt" || m.action("prompt", gdk.KEY_ISO_Left_Tab, 0) != "previousField" ||
+		m.action("completion", gdk.KEY_KP_Enter, 0) != "confirm" || m.action("sidebar", 'j', 0) != "down" || m.action("prompt", 'j', 0) != "" {
+		t.Fatal("context or key normalization failed")
+	}
+	for _, bad := range []string{"app.search", "app.search ctrl+f ctrl+h", "unknown.action b", "prompt.send ctrl+ctrl+j", "prompt.send none\nprompt.send tab", "sidebar.down j\nsidebar.up J", "app.prefix ctrl+j\napp.quit CTRL+J", "prompt.send shfit+return"} {
+		if _, err := parseKeymap(bad); err == nil {
+			t.Errorf("accepted %q", bad)
+		}
+	}
+	custom := "# comment\napp.prefix ctrl+space\nmessages.up k ctrl+k\nprompt.send ctrl+return\nsidebar.up none"
+	p.Keyboard = &custom
+	if err := p.write(); err != nil {
+		t.Fatal(err)
+	}
+	m, err = parseKeymap(loadPrefs().keySource())
+	if err != nil || m.action("prompt", gdk.KEY_Return, gdk.ControlMask) != "send" || m.action("prompt", gdk.KEY_Return, 0) != "" || m.action("messages", 'k', gdk.ControlMask) != "up" || m.label("sidebar.up") != "" {
+		t.Fatal(err)
+	}
+}
+
+func TestModelDefaultEffortAndOptions(t *testing.T) {
+	w := window{models: catalog{Codex: []modelOption{{ID: "chosen", Efforts: []string{"low", "high"}, DefaultEffort: "high"}}}}
+	id := "chosen"
+	d := domain.Draft{Provider: "codex", Model: &id}
+	if textValue(domain.StringValue(w.modelEffort(d))) != "high" || !slices.Equal(w.effortChoices(d), []string{"", "low", "high"}) {
+		t.Fatal("lost model capabilities")
+	}
+	d.Effort = effortValue("medium")
+	if !slices.Contains(w.effortChoices(d), "medium") {
+		t.Fatal("lost a saved effort")
+	}
+	w.models.Codex[0].DefaultEffort = "max"
+	if w.modelEffort(d) != nil {
+		t.Fatal("selected an unavailable default")
+	}
+	id = "claude-pinned-id"
+	d.Provider, d.Effort = "claude", nil
+	w.models.Claude = []modelOption{{ID: "sonnet", ResolvedModel: id, Efforts: []string{"low", "high"}, DefaultEffort: "low"}}
+	selection, _ := w.modelSelection(d)
+	if selection.ID != id || textValue(domain.StringValue(w.modelEffort(d))) != "low" || !slices.Equal(w.effortChoices(d), []string{"", "low", "high"}) {
+		t.Fatal("lost model pin or alias capabilities", selection)
+	}
+}
+
+func TestLatestReplyForkUsesLastCompletedText(t *testing.T) {
+	turn := func(id, status, text string) domain.Turn {
+		return domain.Turn{ID: id, Status: status, Events: []domain.Event{{"type": "text", "text": text}}}
+	}
+	s := session{Thread: domain.Thread{ID: "source", Turns: []domain.Turn{
+		turn("first", "completed", "first reply"), turn("last", "completed", "last reply"),
+		turn("empty", "completed", " \n"), turn("failed", "error", "partial reply"), turn("busy", "running", "streaming"),
+	}}}
+	if s.latestReply() != "last" {
+		t.Fatal(s.latestReply())
+	}
+	s.Turns = s.Turns[2:]
+	if s.latestReply() != "" {
+		t.Fatal("no complete reply with text")
+	}
+	s.Turns, s.FinishedTurnCount = nil, 4
+	w := window{sel: "other"}
+	hasFork := func() bool {
+		return slices.ContainsFunc(w.sessionActions(s), func(a action) bool { return a.label == tr("Fork from latest reply") })
+	}
+	if !hasFork() {
+		t.Fatal("missing from sidebar summary")
+	}
+	s.ReadOnly = true
+	if hasFork() {
+		t.Fatal("offered a fork of a read-only session")
+	}
+}
+
+func TestActivitySummarySurvivesCompletionAndHidesSensitiveTools(t *testing.T) {
+	tool := func(name, status string, input any) domain.Event {
+		return domain.Event{"type": "tool", "name": name, "input": input, "status": status}
+	}
+	hidden := tool("private tool", "failed", "secret command")
+	hidden["masked"] = true
+	hidden["output"] = "Connected to crit daemon at http://localhost:9000"
+	review := tool("command_execution", "running", "/bin/bash -lc 'crit review'")
+	live := tool("bash", "in_progress", params{"command": "go test ./..."})
+	started := "2026-09-09T07:21:30Z"
+	live["startedAt"] = started
+	tu := domain.Turn{Status: "running", SentAt: started, Events: []domain.Event{
+		hidden, tool("file_change", "completed", params{"changes": []any{params{"path": "main.go"}, params{"path": "main.go"}}}),
+		tool("edit", "completed", params{"file_path": "main.go"}), tool("shell", "failed", "make check"), live, review,
+	}}
+	a := summarizeActivity(tu, false)
+	if !a.review || a.reviewURL != "" || a.started.IsZero() || strings.Contains(strings.Join(a.failed, " "), "private") || !slices.Equal(a.files, []string{"main.go"}) || !slices.Equal(a.failed, []string{"Sensitive operation  ·  arguments hidden", "shell  ·  make check"}) {
+		t.Fatalf("%+v", a)
+	}
+	review["input"] = "crit status"
+	review["output"] = "Connected to crit daemon at http://localhost:1000.evil.example"
+	if a = summarizeActivity(tu, false); a.review || a.reviewURL != "" || !strings.Contains(a.title, "go test") {
+		t.Fatalf("%+v", a)
+	}
+	review["input"] = "sleep 3 && tail /tmp/result"
+	review["output"] = "Connected to crit daemon at http://127.0.0.1:7890 (session test)"
+	if a = summarizeActivity(tu, false); !a.review || a.reviewURL != "http://127.0.0.1:7890" {
+		t.Fatalf("%+v", a)
+	}
+	live["status"], review["status"], tu.Status = "completed", "completed", "completed"
+	if a = summarizeActivity(tu, false); a.review || !a.started.IsZero() || a.title != "6 tool events" || len(a.failed) != 2 {
+		t.Fatalf("%+v", a)
+	}
+}
+
+func TestRunningActivityPausesForApproval(t *testing.T) {
+	request := domain.Event{"type": "permission", "requestId": "p"}
+	turn := domain.Turn{Status: "running", SentAt: "2026-12-25T00:00:00Z", Events: []domain.Event{request}}
+	if a := summarizeActivity(turn, false); !a.approval || a.title != "Approval required" || !a.started.IsZero() {
+		t.Fatalf("pending request shown as work in progress: %+v", a)
+	}
+	request["decision"] = "allow"
+	if a := summarizeActivity(turn, false); a.approval || a.title != "Working…" || a.started.IsZero() {
+		t.Fatalf("activity did not resume after approval: %+v", a)
+	}
+}
+
+func TestQuotaReadingsAndProviderRetry(t *testing.T) {
+	now := time.Date(2026, 12, 25, 1, 0, 0, 0, time.UTC)
+	for _, tc := range []struct {
+		remaining float64
+		expected  string
+	}{
+		{0, "Exhausted"}, {.01, "Low  ·  <1%"}, {10, "Low  ·  10.0%"}, {10.01, "10.0% left"}, {35, "35.0% left"}, {-1, "Unknown"}, {101, "Unknown"},
+	} {
+		if got := (quotaRow{Remaining: &tc.remaining}).summary(now); got != tc.expected {
+			t.Fatalf("%v: %q", tc.remaining, got)
+		}
+	}
+	zero, low, other := 0.0, 8.0, 85.0
+	before := now.Add(-time.Minute)
+	w := window{}
+	w.recordQuota([]quotaRow{
+		{Tool: "agy", Window: "gemini-5h", Remaining: &low},
+		{Tool: "agy", Window: "3p-5h", Remaining: &other},
+		{Tool: "codex", Window: "weekly", Remaining: &zero, Reset: now.Format(time.RFC3339)},
+	}, "", nil, before)
+	w.recordQuota([]quotaRow{{Tool: "agy", Note: "offline"}}, "agy", nil, now)
+	d := domain.Draft{Provider: "agy", Model: new("gemini-pro")}
+	if _, q := w.currentQuota(d, now); q.summary(now) != "Low  ·  8.0%" || w.quota["agy"].issue != "offline" || !w.quota["agy"].updated.Equal(before) {
+		t.Fatal("lost independent last reading", w.quota)
+	}
+	if _, q := w.currentQuota(domain.Draft{Provider: "codex"}, now); q.summary(now) != "Stale" || w.quota["codex"].issue != "" {
+		t.Fatal(q)
+	}
+	w.recordQuota([]quotaRow{{Tool: "agy", Window: "gemini-5h", Remaining: &other}}, "agy", nil, now)
+	if _, q := w.currentQuota(d, now); q.summary(now) != "85.0% left" || w.quota["agy"].issue != "" {
+		t.Fatal(q)
+	}
+}
+
+func TestLateModelListUpdatesOnlyUneditedModelChoices(t *testing.T) {
+	var w window
+	w.prefs.Provider, w.prefs.LastModel, w.prefs.LastEffort = "codex", "chosen", "low"
+	e := w.blank("")
+	e.value.Prompt = "draft"
+	original := e.beginModelChoice()
+	input := e.value
+	input.Effort = effortValue("medium")
+	w.models.Codex = []modelOption{{ID: "chosen", Efforts: []string{"high", "medium", "low"}, DefaultEffort: "high"}}
+	if !w.refreshBlankEffort(e) || !sameAgent(e.value, *original) || textValue(domain.StringValue(input.Effort)) != "medium" {
+		t.Fatal("late catalog invalidated a pending model choice")
+	}
+	request := e.next(false)
+	if request == nil || textValue(domain.StringValue(request.draft.Effort)) != "high" || request.draft.Prompt != "draft" {
+		t.Fatal("autosave missed the default while the picker was open", request)
+	}
+	e.complete(request, mutation{ID: "11111111-1111-4111-8111-111111111111", DraftGeneration: 1}, nil)
+	if e.id == "" || e.dirty() || !sameAgent(e.value, *original) {
+		t.Fatal("autosave invalidated the model choice")
+	}
+	other := session{Thread: domain.Thread{ID: e.id, Draft: &input}, Generation: 2}
+	e.observe(other)
+	if sameAgent(e.value, *original) {
+		t.Fatal("treated an external change as a catalog default")
+	}
+	chosen := w.blank("")
+	chosen.value.Effort = effortValue("low")
+	chosen.modelChosen = true
+	if w.refreshBlankEffort(chosen) {
+		t.Fatal("overrode explicit choice")
+	}
+}
+
+func TestNewSessionModelKeepsOnlyModelChoices(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	w := window{prefs: loadPrefs(), models: catalog{Codex: []modelOption{
+		{ID: "first"}, {ID: "chosen", Efforts: []string{"high", "low"}, DefaultEffort: "high"},
+	}}}
+	for _, id := range []string{"first", "chosen", "first", "chosen"} {
+		w.rememberModel(domain.Draft{Provider: "codex", Model: &id, Effort: effortValue("low"), Fast: true, Prompt: "private prompt"})
+	}
+	path, _ := state.GTKPreferencesPath()
+	if data, err := os.ReadFile(path); err != nil || bytes.Contains(data, []byte("private prompt")) {
+		t.Fatal("desktop settings should only store model choices", err)
+	}
+	w.prefs = loadPrefs()
+	e := w.blank("")
+	if d := e.value; d.Provider != "codex" || textValue(d.Model) != "chosen" || !d.Fast || textValue(domain.StringValue(d.Effort)) != "high" || e.mode != "" || d.Prompt != "" || e.dirty() {
+		t.Fatal("did not prefer the model default", d)
+	}
+	ids, _ := w.modelChoices(e.value, "default")
+	if !slices.Equal(w.prefs.RecentModels["codex"], []string{"chosen", "first"}) || !slices.Equal(w.modelMenu("codex", ids), []string{"", "chosen", "first"}) || ids[1] != "first" {
+		t.Fatal("recent models must not reorder arrow navigation", ids, w.prefs.RecentModels)
+	}
+	w.models.Codex[1].DefaultEffort = ""
+	if d := w.newSessionModel(); textValue(domain.StringValue(d.Effort)) != "low" {
+		t.Fatal("lost supported effort", d)
+	}
+	w.models.Codex[1].Efforts = []string{"high"}
+	if d := w.newSessionModel(); d.Effort != nil {
+		t.Fatal("restored unavailable effort", d)
+	}
+	w.prefs.HiddenProviders["codex"] = true
+	if d := w.newSessionModel(); d.Provider == "codex" || d.Fast || d.Model != nil || d.Effort != nil {
+		t.Fatal("carried settings across providers", d)
+	}
+}
+
+func TestAntigravityModelChoicesUseReportedIDs(t *testing.T) {
+	options := []modelOption{
+		{ID: "gemini-pro-high", Label: "Gemini Pro (High)"},
+		{ID: "gemini-pro-low", Label: "Gemini Pro (Low) (default)"},
+		{ID: "gemini-pro", Label: "Gemini Pro"},
+		{ID: "gemini-pro-low-fast", Label: "Gemini Pro Fast (Low)"},
+		{ID: "gemini-pro-high-fast", Label: "Gemini Pro Fast (High)"},
+	}
+	for range 2 {
+		w := window{models: catalog{Agy: groupAgyModels(options)}}
+		id := "gemini-pro-high"
+		d := domain.Draft{Provider: "agy", Model: &id}
+		ids, names := w.modelChoices(d, "default")
+		cmd, effort := w.modelSelection(d)
+		if len(ids) != 3 || cmd.ID != "gemini-pro-low" || names[cmd.ID] != "Gemini Pro" || effort != "high" || !slices.Equal(w.effortChoices(d), []string{"", "low", "high"}) {
+			t.Fatal("lost model family, default or effort", ids, names, cmd, effort)
+		}
+		w.setEffort(&d, "")
+		if textValue(d.Model) != "gemini-pro" || d.Effort != nil {
+			t.Fatal("bare variant", d)
+		}
+		id = "gemini-pro-low-fast"
+		d.Model = &id
+		cmd, effort = w.modelSelection(d)
+		if cmd.ID != "gemini-pro-high-fast" || names[cmd.ID] != "Gemini Pro Fast" || effort != "low" || !slices.Equal(w.effortChoices(d), []string{"low", "high"}) {
+			t.Fatal("fast family merged or offered a missing base", cmd, effort)
+		}
+		w.setEffort(&d, "high")
+		w.setEffort(&d, "max")
+		if textValue(d.Model) != "gemini-pro-high-fast" || d.Effort != nil {
+			t.Fatal("invented model", d)
+		}
+		slices.Reverse(options)
 	}
 }

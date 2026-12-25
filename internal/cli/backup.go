@@ -7,6 +7,7 @@ import (
 	"encoding/json/jsontext"
 	"errors"
 	"io"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -90,6 +91,15 @@ func (c *commandLine) configBackup(args []string) error {
 				b["macOS"] = mac
 			}
 		}
+		if runtime.GOOS == "linux" {
+			desktop, err := gtkPreferences(c.ctx, nil)
+			if err != nil {
+				return err
+			}
+			if len(desktop) > 0 {
+				b["linux"] = desktop
+			}
+		}
 		if !b.valid() {
 			return invalidBackup
 		}
@@ -140,9 +150,20 @@ func (c *commandLine) configBackup(args []string) error {
 			return err
 		}
 	}
+	var desktop preferences
+	if values := b["linux"]; values != nil {
+		if runtime.GOOS != "linux" {
+			return domain.Invalid("Linux preferences require Linux")
+		}
+		desktop, err = gtkPreferences(c.ctx, values)
+		if err != nil {
+			return err
+		}
+	}
 	archive := b["autoArchive"]
 	delete(b, "autoArchive")
 	delete(b, "macOS")
+	delete(b, "linux")
 	if len(b) > 0 || archive != nil {
 		store, err := state.Open(root)
 		if err != nil {
@@ -182,6 +203,9 @@ func (c *commandLine) configBackup(args []string) error {
 			}
 		}
 	}
+	if desktop != nil {
+		return state.SaveGTKPreferences(desktop)
+	}
 	if mac != nil {
 		_, err = c.macPreferences(mac, true)
 	}
@@ -199,13 +223,23 @@ func (b backup) valid() bool {
 				return false
 			}
 			switch section + "." + key {
-			case "daemon.enabled", "mobileNotifications.enabled", "mobileNotifications.includeProject", "macOS.notifyCompletion", "macOS.notifyDraft", "macOS.notifyPermission":
+			case "daemon.enabled", "mobileNotifications.enabled", "mobileNotifications.includeProject", "macOS.notifyCompletion", "macOS.notifyDraft", "macOS.notifyPermission",
+				"linux.NotifyCompletion", "linux.NotifyDraft", "linux.NotifyPermission":
 				if _, ok := v.(bool); !ok {
 					return false
 				}
-			case "autoArchive.keep", "autoArchive.hours", "macOS.fontSize":
+			case "autoArchive.keep", "autoArchive.hours", "macOS.fontSize", "linux.FontSize":
 				var n int
-				if json.Unmarshal(raw, &n) != nil || n < 1 || n > 8760 || key == "keep" && n > 1000 || key == "fontSize" && (n < 11 || n > 20) {
+				if json.Unmarshal(raw, &n) != nil || n < 1 || n > 8760 || key == "keep" && n > 1000 || strings.EqualFold(key, "fontSize") && (n < 11 || n > 20) {
+					return false
+				}
+			case "linux.Language":
+				if v != "system" && v != "en" && v != "ja" {
+					return false
+				}
+			case "linux.Prefix":
+				s, _ := v.(string)
+				if len(s) != 1 || s[0] < 'a' || s[0] > 'z' {
 					return false
 				}
 			case "macOS.uiLanguage":
@@ -221,22 +255,43 @@ func (b backup) valid() bool {
 				if v != "automatic" && v != "fixed" {
 					return false
 				}
-			case "macOS.dark", "macOS.light", "macOS.fixed":
+			case "macOS.dark", "macOS.light", "macOS.fixed", "linux.Light", "linux.Dark", "linux.Fixed":
+				if key == "Fixed" && v == "" {
+					continue // Follow desktop appearance.
+				}
 				id, _ := v.(string)
 				if !macos.BuiltInTheme(id) {
 					return false
 				}
-			case "macOS.fontFamily":
+			case "macOS.fontFamily", "linux.FontFamily":
 				if name, ok := v.(string); !ok || len(name) > 256 {
 					return false
 				}
-			case "macOS.hiddenProviders", "macOS.hiddenQuotaTools":
+			case "macOS.hiddenProviders", "macOS.hiddenQuotaTools", "linux.HiddenProviders", "linux.HiddenQuotas":
+				providers := strings.EqualFold(key, "hiddenProviders")
 				allowed := []string{"codex", "opencode", "agy", "grokbot"}
-				if key == "hiddenProviders" {
+				if providers {
 					allowed = []string{"codex", "pi", "agy", "claude", "cursor"}
 				}
 				var names []string
-				if json.Unmarshal(raw, &names) != nil || names == nil || key == "hiddenProviders" && len(names) >= len(allowed) {
+				if section == "linux" {
+					flags, ok := v.(map[string]any)
+					if !ok {
+						return false
+					}
+					for id, value := range flags {
+						flag, ok := value.(bool)
+						if !ok || !slices.Contains(allowed, id) {
+							return false
+						}
+						if flag {
+							names = append(names, id)
+						}
+					}
+				} else if json.Unmarshal(raw, &names) != nil || names == nil {
+					return false
+				}
+				if providers && len(names) >= len(allowed) {
 					return false
 				}
 				for i, name := range names {
@@ -250,6 +305,62 @@ func (b backup) valid() bool {
 		}
 	}
 	return true
+}
+
+// GTK stores model IDs, user-supplied palettes, keyboard text and project
+// state alongside its display preferences. Only export reviewed fields.
+func gtkPreferences(ctx context.Context, changes preferences) (preferences, error) {
+	path, err := state.GTKPreferencesPath()
+	if err != nil {
+		return nil, err
+	}
+	saved, err := readPreferences(path)
+	if err != nil {
+		return nil, err
+	}
+	// Older GTK releases used one setting that overrides the three switches.
+	if raw := saved["Notify"]; string(raw) == "true" || string(raw) == "false" {
+		for _, k := range []string{"NotifyCompletion", "NotifyPermission", "NotifyDraft"} {
+			saved[k] = raw
+		}
+		delete(saved, "Notify")
+	}
+	if changes == nil {
+		out := selectPreferences(saved, "Language", "FontSize", "FontFamily", "Light", "Dark", "Fixed", "NotifyCompletion", "NotifyPermission", "NotifyDraft", "HiddenProviders", "HiddenQuotas", "Prefix")
+		for k, v := range out {
+			if !(backup{"linux": {k: v}}).valid() {
+				delete(out, k)
+			}
+		}
+		if !installedGTKFont(ctx, out["FontFamily"]) {
+			delete(out, "FontFamily")
+		}
+		return out, nil
+	}
+	if !installedGTKFont(ctx, changes["FontFamily"]) {
+		return nil, domain.Invalid("The selected font is not installed")
+	}
+	if saved == nil {
+		saved = preferences{}
+	}
+	maps.Copy(saved, changes)
+	return saved, nil
+}
+
+func installedGTKFont(ctx context.Context, raw json.RawMessage) bool {
+	var family string
+	if raw == nil {
+		return true
+	}
+	if json.Unmarshal(raw, &family) != nil {
+		return false
+	}
+	// Fontconfig lists aliases together. Pango also exposes generic families.
+	if slices.Contains([]string{"", "Sans", "Serif", "Monospace", "System-ui"}, family) {
+		return true
+	}
+	data, err := exec.CommandContext(ctx, "fc-list", "--format=%{family}\n").Output()
+	return err == nil && slices.Contains(strings.FieldsFunc(string(data), func(r rune) bool { return r == ',' || r == '\n' }), family)
 }
 
 // Use the app's defaults suite. Never copy the entire domain into a backup.

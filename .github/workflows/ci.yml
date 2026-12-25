@@ -9,13 +9,59 @@ permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}
+  # Each main push covers a distinct range. Only supersede older PR runs.
+  group: ci-${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: true
 
 # Legacy TypeScript tests (npm test) are omitted. They need npm ci and cover
 # the old browser app, not the Go core or the Mac app.
 jobs:
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      go: ${{ steps.paths.outputs.go }}
+      linux: ${{ steps.paths.outputs.linux }}
+      macos: ${{ steps.paths.outputs.macos }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - id: paths
+        shell: bash
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          # Compare the PR since it diverged, or the entire push to main.
+          # Missing history (e.g. a new branch) leaves all checks enabled.
+          changes="$RUNNER_TEMP/paths"
+          if [[ -n "$PR_HEAD" ]]; then
+            range="$BASE...$PR_HEAD"
+          else
+            range="$BASE..$GITHUB_SHA"
+          fi
+          go=true linux=true macos=true
+          if [[ -n "$BASE" ]] && git diff --no-renames --name-only -z "$range" -- > "$changes"; then
+            go=false linux=false macos=false
+            # Treat moves as deletion + addition so both owners get tested.
+            while IFS= read -r -d '' path; do
+              case "$path" in
+                README.md|AGENTS.md|CHANGELOG.md|CONTRIBUTING.md|SECURITY.md|SPEC.md|docs/*.md|linux/README.md) ;;
+                linux/*) linux=true ;;
+                # Generated RPC clients, Go embeds and Linux desktop assets.
+                macos/Sources/ShioriWire/*|macos/Prompts/*|macos/Sources/ShioriApp/Base16/*|macos/Sources/ShioriShared/Mermaid/*|ios/Resources/Assets.xcassets/AppIcon.appiconset/AppIcon.png|*.go)
+                  go=true linux=true macos=true ;;
+                macos/*|ios/*) macos=true ;;
+                *) go=true linux=true macos=true ;;
+              esac
+            done < "$changes"
+          fi
+          printf 'go=%s\nlinux=%s\nmacos=%s\n' "$go" "$linux" "$macos" >> "$GITHUB_OUTPUT"
+
   go:
+    needs: changes
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.go != 'false') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -30,6 +76,8 @@ jobs:
       - run: go build ./...
 
   linux-desktop:
+    needs: changes
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.linux != 'false') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     steps:
@@ -48,9 +96,12 @@ jobs:
           sudo apt-get install -y --no-install-recommends \
             build-essential pkg-config libgtk-4-dev libgirepository1.0-dev librsvg2-common adwaita-icon-theme \
             desktop-file-utils dbus-x11 xvfb xauth xdotool xclip python3 fonts-dejavu-core
+      - run: test -z "$(gofmt -l linux)"
       - run: make -C linux test smoke
 
   macos:
+    needs: changes
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.macos != 'false') }}
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

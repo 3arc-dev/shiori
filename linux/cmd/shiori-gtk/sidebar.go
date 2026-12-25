@@ -6,7 +6,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/3arc-dev/shiori/internal/domain"
 	"github.com/diamondburned/gotk4/pkg/gdk/v4"
@@ -16,27 +15,51 @@ import (
 )
 
 func (w *window) buildSidebar() {
-	w.back = icon("go-previous", tr("Previous session  ·  Alt+Left"), func() { w.move(-1) })
-	w.forward = icon("go-next", tr("Next session  ·  Alt+Right"), func() { w.move(1) })
-	top := row(0, label("Shiori", "brand"), space(), w.back, w.forward, icon("mail-unread", tr("Next unread session"), w.nextUnread))
+	w.showAll = map[string]bool{}
+	w.shortcutTips = map[*gtk.Button][2]string{}
+	w.back = w.shortcutIcon("go-previous", tr("Previous session"), "app.back", func() { w.move(-1) })
+	w.forward = w.shortcutIcon("go-next", tr("Next session"), "app.forward", func() { w.move(1) })
+	top := row(0, label("Shiori", "brand"), space(), w.back, w.forward, w.shortcutIcon("mail-unread", tr("Next unread session"), "session.nextUnread", w.nextUnread))
 	margin(&top.Widget, 8, 12)
 	w.search = gtk.NewSearchEntry()
 	w.search.SetPlaceholderText(tr("Search sessions"))
-	w.search.ConnectChanged(func() { w.searchIndex = 0; w.renderSidebar() })
+	w.search.Delegate().Cast().(*gtk.Text).ConnectPreeditChanged(func(text string) { w.preedit = text != "" })
+	openResult := func() {
+		if w.searchIndex < len(w.resultIDs) {
+			w.open(w.resultIDs[w.searchIndex])
+			w.focusPrompt()
+		}
+	}
 	w.search.ConnectActivate(func() {
-		if w.searchIndex < len(w.sidebarOrder) {
-			w.open(w.sidebarOrder[w.searchIndex])
+		if bindings.action("search", gdk.KEY_Return, 0) == "open" {
+			openResult()
 		}
 	})
+	w.search.ConnectChanged(func() { w.searchIndex = 0; w.renderSidebar() })
 	keys := gtk.NewEventControllerKey()
 	keys.SetPropagationPhase(gtk.PhaseCapture)
 	keys.ConnectKeyPressed(func(k, _ uint, mod gdk.ModifierType) bool {
-		if strings.TrimSpace(w.search.Text()) == "" || len(w.results) == 0 || k != gdk.KEY_Down && k != gdk.KEY_Up {
+		if w.preedit || stroke(k, mod) == stroke(gdk.KEY_Return, 0) && bindings.action("search", k, mod) == "open" {
+			return false
+		}
+		command := bindings.action("search", k, mod)
+		switch command {
+		case "clear":
+			w.cancelSearch()
+			return true
+		case "open":
+			openResult()
+			return true
+		case "up", "down":
+			if len(w.results) == 0 {
+				return true
+			}
+		default:
 			return false
 		}
 		w.results[w.searchIndex].RemoveCSSClass("match")
 		delta := 1
-		if k == gdk.KEY_Up {
+		if command == "up" {
 			delta = -1
 		}
 		w.searchIndex = (w.searchIndex + delta + len(w.results)) % len(w.results)
@@ -48,14 +71,16 @@ func (w *window) buildSidebar() {
 	w.search.AddController(keys)
 	newSession := button(tr("New session"), func() { w.newDraft("") }, "new-session")
 	newSession.SetHExpand(true)
-	add := icon("folder-new", tr("Create project  ·  Ctrl+Shift+N"), func() { w.projectDialog(domain.Project{}) })
+	add := w.shortcutIcon("folder-new", tr("Create project"), "app.newProject", func() { w.projectDialog(domain.Project{}) })
 	filter := column(10, w.search, row(6, newSession, add))
 	margin(&filter.Widget, 4, 12)
 	w.sessionRows = column(2)
 	margin(&w.sessionRows.Widget, 10, 8)
 	w.sideScroll = scroller(w.sessionRows)
 	w.connection = line(tr("Starting…"), "muted", "small")
-	bottom := row(4, icon("emblem-system", tr("Settings  ·  Ctrl+,"), w.settings), w.connection, icon("view-refresh", tr("Refresh  ·  Ctrl+R"), w.manualRefresh))
+	bottom := row(4, w.shortcutIcon("emblem-system", tr("Settings"), "app.settings", w.settings), w.connection,
+		button(tr("AI quotas"), func() { w.openSettings("AI quotas") }, "flat", "small"),
+		w.shortcutIcon("view-refresh", tr("Refresh"), "app.refresh", w.manualRefresh))
 	bottom.AddCSSClass("sidebar-foot")
 	w.sidebar = column(0, top, filter, w.sideScroll, bottom)
 	w.sidebar.AddCSSClass("sidebar")
@@ -123,7 +148,7 @@ func (w *window) trackChanges(list []session) {
 		if event != "" && s.Status == "draft" && w.bannerID == "" && s.ID != w.pendingRef {
 			w.showDraftBanner(s)
 		}
-		if event != "" && (s.ID != w.sel || !w.win.IsActive()) {
+		if event != "" {
 			w.unread[s.ID] = true
 			if notify && !w.win.IsActive() && w.app.DBusConnection() != nil {
 				n := gio.NewNotification(event)
@@ -143,6 +168,11 @@ func (w *window) trackChanges(list []session) {
 			delete(w.unread, id)
 		}
 	}
+	for id := range w.positions {
+		if _, found := seen[id]; !found {
+			delete(w.positions, id)
+		}
+	}
 	for id, e := range w.edits {
 		_, found := seen[id]
 		e.unavailable = id != "" && !found
@@ -154,52 +184,200 @@ func (w *window) trackChanges(list []session) {
 // hides a child, and even cyclic imported references must stay selectable.
 type sidebarItem struct {
 	*session
-	depth int
+	depth  int
+	pinned bool
 }
 
-func sessionTree(list []session) []sidebarItem {
+type sideControl struct {
+	key    string
+	button *gtk.Button
+	run    func()
+}
+
+func (w *window) sideFocus() int {
+	return slices.IndexFunc(w.sideControls, func(c sideControl) bool { return c.button.HasFocus() })
+}
+
+func (w *window) focusSidebar(key string) {
+	w.sidebar.SetVisible(true)
+	if len(w.sideControls) == 0 {
+		w.search.GrabFocus()
+		return
+	}
+	i := slices.IndexFunc(w.sideControls, func(c sideControl) bool { return c.key == key })
+	if i < 0 {
+		i = slices.IndexFunc(w.sideControls, func(c sideControl) bool { return c.button == w.selectedRow })
+	}
+	target := w.sideControls[max(i, 0)].button
+	target.GrabFocus()
+	w.scrollToRow(target)
+}
+
+func (w *window) sideButton(key string, b *gtk.Button, run func()) {
+	w.sideControls = append(w.sideControls, sideControl{key, b, run})
+	b.AddCSSClass("side-control")
+}
+
+// Pins stay visible without using either of the two recent family slots.
+func sidebarPreview(tree []sidebarItem, selected string, unread map[string]bool) []sidebarItem {
+	var rows []sidebarItem
+	recent := 0
+	for i := 0; i < len(tree); {
+		end := i + 1
+		for end < len(tree) && tree[end].depth > 0 {
+			end++
+		}
+		if !tree[i].pinned {
+			recent++
+		}
+		if tree[i].pinned || recent <= 2 || slices.ContainsFunc(tree[i:end], func(s sidebarItem) bool {
+			return s.ID == selected || unread[s.ID] || s.Status == "waiting_permission" || s.Status == "needs_permission" || s.CrashRecovery != nil
+		}) {
+			rows = append(rows, tree[i:end]...)
+		}
+		i = end
+	}
+	return rows
+}
+
+func hiddenCounts(items []sidebarItem, unread map[string]bool) string {
+	var waiting, ended, active, unseen int
+	for _, s := range items {
+		switch {
+		case s.ReadOnly:
+		case s.Status == "waiting_permission":
+			waiting++
+		case s.Status == "needs_permission":
+			ended++
+		case s.Status == "running":
+			active++
+		}
+		if unread[s.ID] {
+			unseen++
+		}
+	}
+	text := fmt.Sprint(len(items))
+	if waiting > 0 {
+		text += fmt.Sprintf("  !%d", waiting)
+	}
+	if ended > 0 {
+		text += fmt.Sprintf("  ⊘%d", ended)
+	}
+	if active > 0 {
+		text += fmt.Sprintf("  ↻%d", active)
+	}
+	if unseen > 0 {
+		text += fmt.Sprintf("  ●%d", unseen)
+	}
+	return text
+}
+
+func (s session) displayStatus() (symbol, state, color string, showSpinner bool) {
+	switch {
+	case s.ReadOnly:
+		return "○", tr("Read only here"), "muted", false
+	case s.CrashRecovery != nil && s.CrashRecovery.Reason == "approval_outcome_unknown":
+		return "⚠", tr("Approval outcome unknown"), "warning", false
+	case s.CrashRecovery != nil && !s.Running():
+		return "↻", tr("Interrupted run"), "warning", false
+	case s.Status == "waiting_permission":
+		return "!", tr("Approval required"), "warning", false
+	case s.Status == "needs_permission":
+		return "⊘", tr("Ended without approval"), "warning", false
+	case s.Status == "running":
+		return "↻", tr("Running"), "accent", true
+	case s.Status == "error":
+		return "×", tr("Run failed"), "warning", false
+	case s.Status == "stopped":
+		return "■", tr("Stopped"), "muted", false
+	case s.Status == "draft":
+		return "✎", tr("Draft"), "muted", false
+	case s.Status == "idle" && cmp.Or(s.last().Status, s.LastTurnStatus) == "completed":
+		return "✓", tr("Completed"), "muted", false
+	}
+	return "○", tr("Idle"), "muted", false
+}
+
+func sessionQuery(q string, sessions []session) string {
+	q = strings.TrimSpace(q)
+	if len(q) == 36 && slices.ContainsFunc(sessions, func(s session) bool { return strings.EqualFold(s.ID, q) }) {
+		return "#:" + q
+	}
+	return q
+}
+
+func (s session) sidebarGroup() string {
+	switch {
+	case s.archived():
+		return "archive"
+	case s.Project != nil:
+		return "project:" + s.Project.ID
+	case s.ReadOnly:
+		return "remote"
+	case s.Cwd != "":
+		return "cwd:" + s.Cwd
+	default:
+		return "other"
+	}
+}
+
+func (s session) sidebarParent() string { return cmp.Or(s.ForkFrom, s.SubagentFrom) }
+
+func sessionTree(list []session, pins []string) []sidebarItem {
 	children := make(map[string][]*session)
 	byID := make(map[string]*session, len(list))
 	for i := range list {
 		s := &list[i]
 		byID[s.ID] = s
-		parent := cmp.Or(s.ForkFrom, s.SubagentFrom)
+		parent := s.sidebarParent()
 		children[parent] = append(children[parent], s)
 	}
 	rows := make([]sidebarItem, 0, len(list))
-	var visit func(*session, int)
-	visit = func(s *session, depth int) {
+	var visit func(*session, int, bool)
+	visit = func(s *session, depth int, pinned bool) {
 		if byID[s.ID] == nil {
 			return
 		}
 		delete(byID, s.ID)
-		rows = append(rows, sidebarItem{s, depth})
+		rows = append(rows, sidebarItem{s, depth, pinned})
 		// Match the parent's recorded subsession order, then any remaining forks.
 		for _, link := range s.SubagentTo {
 			if child := byID[link.ThreadID]; child != nil && child.SubagentFrom == s.ID && child.ForkFrom == "" {
-				visit(child, depth+1)
+				visit(child, depth+1, false)
 			}
 		}
 		for _, child := range children[s.ID] {
-			visit(child, depth+1)
+			visit(child, depth+1, false)
+		}
+	}
+	// Emit whole families in saved pin order within this group, then leave
+	// the remaining roots in their original recency order.
+	root := func(s *session, pinned bool) {
+		if byID[s.sidebarParent()] == nil {
+			visit(s, 0, pinned)
+		}
+	}
+	for _, id := range pins {
+		if s := byID[id]; s != nil && !s.archived() {
+			root(s, true)
 		}
 	}
 	for i := range list {
-		s := &list[i]
-		parent := cmp.Or(s.ForkFrom, s.SubagentFrom)
-		if byID[parent] == nil {
-			visit(s, 0)
-		}
+		root(&list[i], false)
 	}
 	for i := range list {
-		visit(&list[i], 0)
+		visit(&list[i], 0, false)
 	}
 	return rows
 }
 
 func (w *window) renderSidebar() {
+	focus := ""
+	if i := w.sideFocus(); i >= 0 {
+		focus = w.sideControls[i].key
+	}
+	w.sideControls, w.results, w.resultIDs = nil, nil, nil
 	w.selectedRow = nil
-	w.results = nil
 	clear(w.sessionRows)
 	w.sidebarOrder = nil
 	w.back.SetSensitive(w.visits.target(-1, w.sessions) >= 0)
@@ -211,28 +389,16 @@ func (w *window) renderSidebar() {
 			w.sessionRows.Append(recoverDraft)
 		}
 	}
-	q := strings.TrimSpace(w.search.Text())
+	q := sessionQuery(w.search.Text(), w.sessions)
 	groups := map[string][]session{}
 	var others []string
 	for _, s := range w.sessions {
 		if !s.matches(q) {
 			continue
 		}
-		key := "other"
-		switch {
-		case s.archived():
-			key = "archive"
-		case slices.Contains(w.prefs.Pinned, s.ID):
-			key = "pinned"
-		case s.Project != nil:
-			key = "project:" + s.Project.ID
-		case s.ReadOnly:
-			key = "remote"
-		case s.Cwd != "":
-			key = "cwd:" + s.Cwd
-			if len(groups[key]) == 0 {
-				others = append(others, key)
-			}
+		key := s.sidebarGroup()
+		if strings.HasPrefix(key, "cwd:") && len(groups[key]) == 0 {
+			others = append(others, key)
 		}
 		groups[key] = append(groups[key], s)
 	}
@@ -249,7 +415,11 @@ func (w *window) renderSidebar() {
 		if fold {
 			arrow = "pan-end"
 		}
-		title := button("", func() {
+		tree := sessionTree(ss, w.prefs.Pinned)
+		toggle := func() {
+			if q != "" {
+				return
+			}
 			if key == "archive" {
 				w.prefs.ExpandArchive = fold
 			} else {
@@ -257,8 +427,14 @@ func (w *window) renderSidebar() {
 			}
 			w.savePrefs()
 			w.renderSidebar()
-		}, "flat", "group-title")
-		title.SetChild(row(5, gtk.NewImageFromIconName(arrow+"-symbolic"), line(name), label(fmt.Sprint(len(ss)), "small", "muted")))
+		}
+		title := button("", toggle, "flat", "group-title")
+		w.sideButton("group:"+key, title, toggle)
+		count := fmt.Sprint(len(tree))
+		if fold {
+			count = hiddenCounts(tree, w.unread)
+		}
+		title.SetChild(row(5, gtk.NewImageFromIconName(arrow+"-symbolic"), line(name), label(count, "small", "muted")))
 		title.SetHExpand(true)
 		title.SetTooltipText(name)
 		head := row(0, title)
@@ -283,63 +459,145 @@ func (w *window) renderSidebar() {
 			head.Append(icon("list-add", fmt.Sprintf(tr("New session in %s"), p.Name), func() { w.newDraft(p.ID) }))
 		}
 		w.sessionRows.Append(head)
-		for _, item := range sessionTree(ss) {
+		for _, item := range tree {
+			if !item.archived() || q != "" || !fold {
+				w.sidebarOrder = append(w.sidebarOrder, item.ID)
+			}
+		}
+		if fold {
+			return
+		}
+		hidden := 0
+		if q == "" && (p != nil || strings.HasPrefix(key, "cwd:")) {
+			preview := sidebarPreview(tree, w.sel, w.unread)
+			hidden = len(tree) - len(preview)
+			if !w.showAll[key] {
+				tree = preview
+			}
+		}
+		for i := 0; i < len(tree); {
+			item := tree[i]
 			s := *item.session
-			if !s.archived() || q != "" || !fold {
-				w.sidebarOrder = append(w.sidebarOrder, s.ID)
+			i++
+			var children []sidebarItem
+			if i < len(tree) && tree[i].depth > item.depth {
+				end := i + 1
+				for end < len(tree) && tree[end].depth > item.depth {
+					end++
+				}
+				children = tree[i:end]
 			}
-			if fold {
-				continue
-			}
-			b := button("", func() { w.open(s.ID) }, "flat", "session")
-			b.SetMarginStart(min(item.depth, 4) * 14)
+			childKey := "children:" + s.ID
+			collapsed := q == "" && w.prefs.Collapsed[childKey]
+			open := func() { w.open(s.ID) }
+			b := button("", open, "flat", "session")
+			w.sideButton("session:"+s.ID, b, open)
+			b.SetHExpand(true)
 			if s.ID == w.sel {
 				b.AddCSSClass("current")
 				w.selectedRow = b
 			}
-			status := providerName(s.Provider)
-			if s.ForkFrom != "" {
-				status += tr("  ·  Fork")
-			} else if s.SubagentFrom != "" {
-				status += tr("  ·  Subsession")
+			outer := row(0)
+			outer.SetMarginStart(min(item.depth, 4) * 14)
+			if q == "" && len(children) > 0 {
+				arrow := "pan-down"
+				if collapsed {
+					arrow = "pan-end"
+					i += len(children)
+				}
+				toggle := icon(arrow, tr("Expand or collapse child sessions"), func() {
+					w.prefs.Collapsed[childKey] = !collapsed
+					w.savePrefs()
+					w.renderSidebar()
+				})
+				toggle.AddCSSClass("disclosure")
+				outer.Append(toggle)
+			} else {
+				b.SetMarginStart(22)
 			}
-			switch {
-			case s.ReadOnly:
-				status += tr("  ·  Read only here")
-			case s.CrashRecovery != nil:
-				status += tr("  ·  Recovery")
-			case s.Status == "waiting_permission":
-				status += tr("  ·  Approval")
-			case s.Running():
-				status += tr("  ·  Running")
-			case s.Status == "error":
-				status += tr("  ·  Failed")
-			case s.Status == "draft" || s.HasDraft:
-				status += tr("  ·  Draft")
-			case s.Status == "stopped":
-				status += tr("  ·  Stopped")
+			symbol, state, color, showSpinner := s.displayStatus()
+			dot := label("●", "small", "accent")
+			dot.SetOpacity(0)
+			if w.unread[s.ID] {
+				dot.SetOpacity(1)
+			}
+			head := row(5, dot)
+			if showSpinner {
+				head.Append(runningMark(gtk.AlignCenter))
+			} else {
+				mark := label(symbol, color, "strong")
+				mark.SetXAlign(0.5)
+				mark.SetSizeRequest(16, -1)
+				head.Append(mark)
+			}
+			title := line(s.name(), "session-title")
+			if w.unread[s.ID] || w.sel == s.ID {
+				title.AddCSSClass("strong")
+			}
+			head.Append(title)
+			if item.pinned {
+				pin := gtk.NewImageFromIconName("view-pin-symbolic")
+				pin.AddCSSClass("accent")
+				pin.SetTooltipText(tr("Pinned"))
+				head.Append(pin)
+			}
+			if s.ReadOnly {
+				head.Append(gtk.NewImageFromIconName("changes-prevent-symbolic"))
+			}
+			if s.HasDraft && s.Status != "draft" {
+				head.Append(label("✎", "muted", "small"))
 			}
 			if s.QueuedCount > 0 {
-				status += fmt.Sprintf(" +%d", s.QueuedCount)
+				head.Append(label(fmt.Sprintf("+%d", s.QueuedCount), "small", "muted"))
 			}
-			head := row(5)
-			if w.unread[s.ID] || (!s.ReadOnly && s.Running()) || s.Status == "error" {
-				c := "accent"
-				if s.Status == "error" || s.Status == "waiting_permission" {
-					c = "warning"
+			if collapsed && len(children) > 0 {
+				head.Append(label(hiddenCounts(children, w.unread), "small", "muted"))
+			} else if w.showRefs {
+				if s.ShortID != "" && len(s.ShortID) <= 8 {
+					head.Append(label(s.ref(), "monospace", "small", "muted"))
 				}
-				head.Append(label("●", c, "small"))
+				if !s.Running() && (w.showTimes || s.ShortID == "") {
+					head.Append(label(prettyTime(s.UpdatedAt), "small", "muted"))
+				}
 			}
-			head.Append(line(s.name(), "session-title"))
-			info := row(5, line(status, "small", "muted"), label(prettyTime(s.UpdatedAt), "small", "muted"))
-			b.SetChild(column(3, head, info))
-			b.SetTooltipText(s.ref() + "  " + s.name() + "\n" + s.Cwd)
+			b.SetChild(head)
+			info := providerName(s.Provider) + "  ·  " + state
+			if s.ForkFrom != "" {
+				info += tr("  ·  Fork")
+			} else if s.SubagentFrom != "" {
+				info += tr("  ·  Subsession")
+			}
+			b.SetTooltipText(s.ref() + "  " + s.name() + "\n" + info + "  ·  " + localTimestamp(s.UpdatedAt) + "\n" + s.Cwd)
 			w.sessionMenu(b, s)
 			w.results = append(w.results, b)
-			w.sessionRows.Append(b)
+			w.resultIDs = append(w.resultIDs, s.ID)
+			outer.Append(b)
+			w.sessionRows.Append(outer)
+		}
+		if hidden > 0 {
+			text := fmt.Sprintf(tr("Show %d more"), hidden)
+			if w.showAll[key] {
+				text = tr("Show fewer")
+			}
+			toggle := func() {
+				w.showAll[key] = !w.showAll[key]
+				w.renderSidebar()
+			}
+			more := button(text, toggle, "flat", "small")
+			// Keep the viewport at the clicked preview. Keyboard activation
+			// instead follows the disclosure to the end of the expanded list.
+			more.SetFocusOnClick(false)
+			w.sideButton("more:"+key, more, func() {
+				toggle()
+				glib.TimeoutAdd(60, func() {
+					if i := w.sideFocus(); i >= 0 && w.sideControls[i].key == "more:"+key {
+						w.scrollToRow(w.sideControls[i].button)
+					}
+				})
+			})
+			w.sessionRows.Append(more)
 		}
 	}
-	group("pinned", tr("Pinned"), nil)
 	for _, pinned := range []bool{true, false} {
 		for _, p := range w.projects {
 			if w.prefs.ProjectPins[p.ID] == pinned {
@@ -359,6 +617,9 @@ func (w *window) renderSidebar() {
 	if q != "" && len(w.results) > 0 {
 		w.results[w.searchIndex].AddCSSClass("match")
 	}
+	if focus != "" {
+		w.focusSidebar(focus)
+	}
 	if len(w.sidebarOrder) == 0 {
 		text := tr("No matching sessions")
 		if q == "" {
@@ -375,18 +636,20 @@ func (w *window) showSelection() {
 		if s.ID != w.sel {
 			continue
 		}
+		// Reveal the full ancestor chain, including nested subsessions.
+		ancestor := s
+		for range len(w.sessions) {
+			id := ancestor.sidebarParent()
+			if id == "" {
+				break
+			}
+			delete(w.prefs.Collapsed, "children:"+id)
+			ancestor = w.seen[id]
+		}
 		if s.archived() {
 			w.prefs.ExpandArchive = true
 		}
-		if s.Project != nil {
-			delete(w.prefs.Collapsed, "project:"+s.Project.ID)
-		}
-		for _, k := range []string{"cwd:" + s.Cwd, "other", "remote", "pinned"} {
-			if k == "pinned" && !slices.Contains(w.prefs.Pinned, s.ID) || k == "other" && s.Cwd != "" || k == "remote" && !s.ReadOnly {
-				continue
-			}
-			delete(w.prefs.Collapsed, k)
-		}
+		delete(w.prefs.Collapsed, s.sidebarGroup())
 		break
 	}
 	w.renderSidebar()
@@ -398,8 +661,15 @@ func (w *window) showSelection() {
 }
 
 func (w *window) scrollToRow(b *gtk.Button) {
+	if b.Height() == 0 {
+		return
+	}
 	if _, y, ok := b.TranslateCoordinates(w.sessionRows, 0, 0); ok {
-		w.sideScroll.VAdjustment().ClampPage(y, y+float64(b.Height())+16)
+		// SetValue also stops a focus animation targeting the old layout.
+		// ClampPage alone can be undone by the next animation frame.
+		adj := w.sideScroll.VAdjustment()
+		bottom := y + float64(b.Height()) + 16
+		adj.SetValue(min(y, max(adj.Value(), bottom-adj.PageSize())))
 	}
 }
 
@@ -434,113 +704,4 @@ func (w *window) nextUnread() {
 		}
 	}
 	w.notice(tr("No unread sessions in this view."))
-}
-
-func (w *window) shortcuts() {
-	control := gtk.NewEventControllerKey()
-	control.SetPropagationPhase(gtk.PhaseCapture)
-	search := func() { w.sidebar.SetVisible(true); w.search.GrabFocus() }
-	control.ConnectKeyPressed(func(key, _ uint, state gdk.ModifierType) bool {
-		ctrl, shift, alt := state&gdk.ControlMask != 0, state&gdk.ShiftMask != 0, state&gdk.AltMask != 0
-		if w.preedit || w.live != nil && w.live.preedit {
-			return false
-		}
-		if key != gdk.KEY_Escape {
-			w.escapeUntil = time.Time{}
-		}
-		if time.Now().Before(w.prefixUntil) {
-			switch key {
-			case gdk.KEY_Shift_L, gdk.KEY_Shift_R, gdk.KEY_Control_L, gdk.KEY_Control_R, gdk.KEY_Alt_L, gdk.KEY_Alt_R:
-				return false
-			}
-			w.prefixUntil = time.Time{}
-			switch key {
-			case ' ':
-				search()
-			case 'n':
-				w.newDraft("")
-			case 'N':
-				w.projectDialog(domain.Project{})
-			case 'b':
-				w.move(-1)
-			case 'f':
-				w.move(1)
-			case 'u':
-				w.nextUnread()
-			}
-			return true
-		}
-		switch {
-		case ctrl && !shift && !alt && strings.EqualFold(string(rune(key)), w.prefs.Prefix):
-			w.prefixUntil = time.Now().Add(1500 * time.Millisecond)
-		case ctrl && key == 'f':
-			search()
-		case ctrl && shift && key == 'N':
-			w.projectDialog(domain.Project{})
-		case ctrl && key == 'n':
-			w.newDraft("")
-		case ctrl && key == 'r':
-			w.manualRefresh()
-		case ctrl && key == ',':
-			w.settings()
-		case ctrl && key == 'q':
-			w.win.Close()
-		case alt && key == gdk.KEY_Left:
-			w.move(-1)
-		case alt && key == gdk.KEY_Right:
-			w.move(1)
-		case alt && key == gdk.KEY_Up:
-			w.jump(-1)
-		case alt && key == gdk.KEY_Down:
-			w.jump(1)
-		case key == gdk.KEY_Escape:
-			switch {
-			case len(w.candidates) > 0:
-				w.hideSkills()
-			case w.preview.Visible():
-				w.hidePreview()
-				w.prompt.GrabFocus()
-			case w.live != nil && w.live.input != nil:
-				w.search.SetText("")
-				w.live.input.GrabFocus()
-			case w.prompt.HasFocus() && w.canRewind():
-				if time.Now().Before(w.escapeUntil) {
-					w.escapeUntil = time.Time{}
-					w.pickRewind()
-				} else {
-					w.escapeUntil = time.Now().Add(650 * time.Millisecond)
-				}
-			default:
-				w.search.SetText("")
-				w.prompt.GrabFocus()
-			}
-		default:
-			return false
-		}
-		return true
-	})
-	w.win.AddController(control)
-}
-
-func (w *window) shortcutMenu() *gtk.MenuButton {
-	prefix := "Ctrl+" + strings.ToUpper(w.prefs.Prefix) + ", "
-	entry := func(title, key string, enabled bool, run func()) action {
-		if !enabled {
-			run = nil
-		}
-		return action{title + "    " + key, run}
-	}
-	return menu("input-keyboard-symbolic", tr("Keyboard shortcuts"),
-		entry(tr("Search"), prefix+"Space", true, func() { w.sidebar.SetVisible(true); w.search.GrabFocus() }),
-		entry(tr("New session"), prefix+"N", w.ready, func() { w.newDraft("") }),
-		entry(tr("New project"), prefix+"Shift+N", w.ready, func() { w.projectDialog(domain.Project{}) }),
-		entry(tr("Back"), prefix+"B", w.visits.target(-1, w.sessions) >= 0, func() { w.move(-1) }),
-		entry(tr("Forward"), prefix+"F", w.visits.target(1, w.sessions) >= 0, func() { w.move(1) }),
-		entry(tr("Next unread"), prefix+"U", len(w.unread) > 0, w.nextUnread),
-		action{},
-		entry(tr("Previous prompt"), "Alt+↑", w.detail != nil && len(w.detail.Turns) > 0, func() { w.jump(-1) }),
-		entry(tr("Next prompt"), "Alt+↓", w.detail != nil && len(w.detail.Turns) > 0, func() { w.jump(1) }),
-		entry(tr("Rewind…"), "Esc Esc", w.canRewind(), w.pickRewind),
-		action{},
-		entry(tr("Settings"), "Ctrl+,", true, w.settings))
 }

@@ -73,12 +73,17 @@ func (w *window) hidePreview() {
 	clear(w.preview)
 }
 
-func (w *window) showPreview(escaped string) {
+func (w *window) showPreview(escaped, dir string) {
 	raw, err := url.PathUnescape(escaped)
 	link, ok := parseFileLink(raw)
 	if err != nil || !ok || w.detail == nil || w.detail.ReadOnly || w.detail.ID != w.sel {
 		w.notice(tr("File previews require a local session in a registered project."))
 		return
+	}
+	// Relative links inside a document resolve beside that document. The
+	// core performs the same project and file checks on every navigation.
+	if dir != "" && !filepath.IsAbs(link.path) {
+		link.path = filepath.Join(dir, link.path)
 	}
 	w.hidePreview()
 	epoch := w.previewEpoch
@@ -125,6 +130,19 @@ func (w *window) showPreview(escaped string) {
 		text.SetMonospace(true)
 		text.SetCursorVisible(false)
 		scroll.SetVExpand(true)
+		switch strings.ToLower(filepath.Ext(result.Path)) {
+		case ".md", ".markdown":
+			source := check(tr("Show source"), link.first != 0)
+			view := scroller(w.renderMarkdown(string(result.Data), nil, filepath.Dir(result.Path)))
+			toggle := func() {
+				view.SetVisible(!source.Active())
+				scroll.SetVisible(source.Active())
+			}
+			source.ConnectToggled(toggle)
+			toggle()
+			w.preview.Append(source)
+			w.preview.Append(view)
+		}
 		w.preview.Append(scroll)
 		buf := text.Buffer()
 		if link.first == 0 {

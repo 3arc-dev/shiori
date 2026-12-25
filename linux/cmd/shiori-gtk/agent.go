@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"fmt"
 	"slices"
 	"strings"
@@ -25,40 +26,117 @@ func (w *window) loadModels(refresh bool) {
 			}
 			return
 		}
+		models.Agy = groupAgyModels(models.Agy)
 		w.models = models
+		if e := w.edits[""]; e != nil && w.refreshBlankEffort(e) && e == w.active {
+			w.showEditor()
+		}
 		w.issues = ""
 		if refresh {
 			w.notice(tr("Provider model lists refreshed."))
 		}
 	})
 }
-func (w *window) loadQuota(manual bool) {
+
+var quotaTools = []string{"codex", "agy", "opencode", "grokbot"}
+var quotaNames = map[string]string{"codex": "Codex", "agy": "Antigravity", "opencode": "OpenCode Go", "grokbot": "Grok Build"}
+
+type quotaSnapshot struct {
+	rows    []quotaRow
+	updated time.Time
+	issue   string
+}
+
+// A failed provider should leave the last valid reading for that provider
+// intact. The core retains its corresponding limit until a successful check.
+func (w *window) recordQuota(rows []quotaRow, only string, err error, now time.Time) {
+	if w.quota == nil {
+		w.quota = map[string]quotaSnapshot{}
+	}
+	for _, tool := range quotaTools {
+		if only != "" && tool != only {
+			continue
+		}
+		snapshot := w.quota[tool]
+		var values []quotaRow
+		for _, q := range rows {
+			if q.Tool == tool {
+				values = append(values, q)
+			}
+		}
+		if err != nil {
+			snapshot.issue = errorText(err)
+		} else if slices.ContainsFunc(values, func(q quotaRow) bool { return q.Remaining != nil || q.Note == "disabled" }) {
+			snapshot = quotaSnapshot{rows: values, updated: now}
+		} else if len(values) > 0 && values[0].Note != "" {
+			snapshot.issue = problemText(values[0].Note)
+		} else {
+			snapshot.issue = tr("No quota data available.")
+		}
+		w.quota[tool] = snapshot
+	}
+}
+
+func (w *window) loadQuota(tool string) {
 	if w.quotaLoading {
 		return
 	}
 	w.quotaLoading = true
-	w.quotaAt = time.Now()
+	if tool == "" {
+		w.quotaAt = time.Now()
+	}
+	w.renderQuota()
 	var result struct{ Rows []quotaRow }
-	w.rpc("quota.get", nil, &result, func(err error) {
+	w.rpc("quota.get", params{"tool": tool}, &result, func(err error) {
 		w.quotaLoading = false
-		if err != nil {
-			w.quotaError = errorText(err)
-			if manual {
-				w.notice(errorText(err))
-			}
-		} else {
-			w.quota = result.Rows
-			w.quotaError = ""
-		}
-		w.showStatus()
-		if w.quotaPanel != nil {
-			w.renderQuota()
-		}
+		w.recordQuota(result.Rows, tool, err, time.Now())
+		w.renderQuota()
 	})
 }
 
+func quotaPercent(value float64) string {
+	if value > 0 && value < 1 {
+		return "<1%"
+	}
+	return fmt.Sprintf("%.1f%%", value)
+}
+
+func (q quotaRow) unavailable(now time.Time) string {
+	switch {
+	case q.Note == "disabled":
+		return tr("Disabled")
+	case strings.HasPrefix(q.Note, "stale,"):
+		return tr("Stale")
+	case q.Remaining == nil || *q.Remaining < 0 || *q.Remaining > 100:
+		return tr("Unknown")
+	}
+	if q.Reset != "" {
+		reset, err := time.Parse(time.RFC3339, q.Reset)
+		if err != nil {
+			return tr("Unknown")
+		}
+		if !reset.After(now) {
+			return tr("Stale")
+		}
+	}
+	return ""
+}
+
+func (q quotaRow) summary(now time.Time) string {
+	if invalid := q.unavailable(now); invalid != "" {
+		return invalid
+	}
+	if *q.Remaining == 0 {
+		return tr("Exhausted")
+	}
+	if *q.Remaining <= 10 {
+		return fmt.Sprintf(tr("Low  ·  %s"), quotaPercent(*q.Remaining))
+	}
+	return fmt.Sprintf(tr("%s left"), quotaPercent(*q.Remaining))
+}
+
 // Match the core's quota groups. The core makes the final decision on send.
-func (w *window) lowQuota(d domain.Draft) (float64, bool) {
+func (w *window) currentQuota(d domain.Draft, now time.Time) (string, quotaRow) {
 	tool, prefix, model := d.Provider, "", strings.ToLower(textValue(d.Model))
 	switch tool {
 	case "codex":
@@ -66,7 +144,7 @@ func (w *window) lowQuota(d domain.Draft) (float64, bool) {
 		tool = "grokbot"
 	case "pi":
 		if !strings.HasPrefix(model, "opencode-go/") {
-			return 0, false
+			return "", quotaRow{}
 		}
 		tool = "opencode"
 	case "agy":
@@ -76,25 +154,39 @@ func (w *window) lowQuota(d domain.Draft) (float64, bool) {
 		case strings.HasPrefix(model, "claude-"), strings.HasPrefix(model, "gpt-"):
 			prefix = "3p-"
 		default:
-			return 0, false
+			return tool, quotaRow{}
 		}
 	default:
-		return 0, false
+		return "", quotaRow{}
 	}
-	lowest := 100.0
-	for _, q := range w.quota {
-		if q.Tool != tool || q.Remaining == nil || !strings.HasPrefix(q.Window, prefix) || q.Note == "disabled" || strings.HasPrefix(q.Note, "stale,") {
+	var chosen, fallback quotaRow
+	for _, q := range w.quota[tool].rows {
+		if !strings.HasPrefix(q.Window, prefix) {
 			continue
 		}
-		if q.Reset != "" {
-			reset, err := time.Parse(time.RFC3339, q.Reset)
-			if err != nil || !time.Now().Before(reset) {
-				continue
+		if reason := q.unavailable(now); reason != "" {
+			if fallback.Tool == "" || reason == tr("Stale") {
+				fallback = q
 			}
+			continue
 		}
-		lowest = min(lowest, *q.Remaining)
+		if chosen.Remaining == nil || *q.Remaining < *chosen.Remaining {
+			chosen = q
+		}
 	}
-	return lowest, lowest <= 10
+	if chosen.Remaining == nil {
+		return tool, fallback
+	}
+	return tool, chosen
+}
+
+func (w *window) lowQuota(d domain.Draft) (float64, bool) {
+	now := time.Now()
+	_, q := w.currentQuota(d, now)
+	if q.unavailable(now) != "" || *q.Remaining > 10 {
+		return 0, false
+	}
+	return *q.Remaining, true
 }
 
 func namedField(name string, widget gtk.Widgetter) *gtk.Box {
@@ -109,78 +201,167 @@ func check(text string, active bool) *gtk.CheckButton {
 	return b
 }
 
+var effortLevels = []string{"off", "minimal", "low", "medium", "high", "xhigh", "max", "ultra", "persistent"}
+
+// Antigravity encodes reasoning in the model ID. Group only IDs reported by
+// the CLI and keep the exact wire IDs, including separate fast variants.
+func groupAgyModels(options []modelOption) []modelOption {
+	var models []modelOption
+	index := map[string]int{}
+	for _, m := range options {
+		if m.ID == "" {
+			continue
+		}
+		id := strings.TrimSuffix(m.ID, "-fast")
+		base, effort := m.ID, ""
+		if dash := strings.LastIndexByte(id, '-'); dash > 0 && domain.ValidEffort(id[dash+1:]) {
+			effort, base = id[dash+1:], id[:dash]+m.ID[len(id):]
+		}
+		i, found := index[base]
+		if !found {
+			i = len(models)
+			index[base] = i
+			models = append(models, modelOption{Label: base, variants: map[string]string{}})
+		}
+		family := &models[i]
+		family.variants[effort] = m.ID
+		if (!found || effort == "") && m.Label != "" && m.Label != m.ID {
+			name := strings.TrimSuffix(m.Label, " (default)")
+			if effort != "" {
+				for _, suffix := range []string{" (" + effort + ")", " " + effort} {
+					if strings.HasSuffix(strings.ToLower(name), suffix) {
+						name = name[:len(name)-len(suffix)]
+						break
+					}
+				}
+			}
+			family.Label = name
+		}
+		if strings.HasSuffix(m.Label, " (default)") {
+			family.ID = m.ID
+		}
+	}
+	for i := range models {
+		family := &models[i]
+		for _, level := range effortLevels {
+			if family.variants[level] != "" {
+				family.Efforts = append(family.Efforts, level)
+			}
+		}
+		family.ID = cmp.Or(family.ID, family.variants[""], family.variants["high"], family.variants["medium"])
+		if family.ID == "" {
+			family.ID = family.variants[family.Efforts[0]]
+		}
+	}
+	return models
+}
+
+func (w *window) modelSelection(d domain.Draft) (modelOption, string) {
+	id := textValue(d.Model)
+	for _, option := range w.models.options(d.Provider) {
+		for effort, variant := range option.variants {
+			if variant == id {
+				return option, effort
+			}
+		}
+		if option.ID == id {
+			return option, textValue(domain.StringValue(d.Effort))
+		}
+	}
+	// Claude lists aliases. Keep an existing version pin and use its
+	// matching alias only for reasoning capabilities.
+	if d.Provider == "claude" && id != "" {
+		for _, alias := range w.models.Claude {
+			if alias.ResolvedModel == id {
+				alias.ID, alias.Label = id, id
+				return alias, textValue(domain.StringValue(d.Effort))
+			}
+		}
+	}
+	return modelOption{ID: id}, textValue(domain.StringValue(d.Effort))
+}
+
+func (w *window) setEffort(d *domain.Draft, value string) {
+	if d.Provider == "agy" {
+		m, _ := w.modelSelection(*d)
+		if id := m.variants[value]; id != "" {
+			d.Model, d.Effort = &id, nil
+		}
+		return
+	}
+	d.Effort = effortValue(value)
+}
+
+func (w *window) modelChoices(d domain.Draft, defaultModel string) ([]string, map[string]string) {
+	ids := []string{""}
+	names := map[string]string{"": defaultModel}
+	for _, m := range w.models.options(d.Provider) {
+		if _, ok := names[m.ID]; ok {
+			continue
+		}
+		ids = append(ids, m.ID)
+		names[m.ID] = m.Label
+		if m.Label == "" {
+			names[m.ID] = m.ID
+		}
+	}
+	if current, _ := w.modelSelection(d); !slices.Contains(ids, current.ID) {
+		ids = append(ids, current.ID)
+		names[current.ID] = current.ID
+	}
+	return ids, names
+}
+
 func (w *window) agentForm(d *domain.Draft, available []string, requireModel bool) *gtk.Box {
 	form := column(10)
 	options := column(10)
 	draw := func() {
 		clear(options)
-		models := w.models.options(d.Provider)
 		defaultModel, placeholder := tr("Provider default"), tr("Optional model ID")
 		if requireModel {
 			defaultModel, placeholder = tr("Choose a model"), tr("Required model ID")
 		}
-		names := map[string]string{"": defaultModel}
-		ids := []string{""}
-		for _, m := range models {
-			if m.ID == "" {
-				continue
-			}
-			if _, ok := names[m.ID]; !ok {
-				ids = append(ids, m.ID)
-			}
-			names[m.ID] = m.Label
-			if m.Label == "" {
-				names[m.ID] = m.ID
-			}
-		}
+		ids, names := w.modelChoices(*d, defaultModel)
+		ids = w.modelMenu(d.Provider, ids)
 		custom := field(textValue(d.Model), placeholder)
+		syncingModel := false
 		efforts := row(4)
 		drawEffort := func() {
 			clear(efforts)
-			values := []string{""}
-			key := textValue(domain.StringValue(d.Effort))
-			for _, m := range models {
-				if m.ID == textValue(d.Model) {
-					for _, effort := range m.Efforts {
-						if domain.ValidEffort(effort) {
-							values = append(values, effort)
-						}
-					}
-					break
-				}
-			}
-			if len(values) == 1 && d.Provider != "agy" {
-				values = append(values, "off", "minimal", "low", "medium", "high", "xhigh", "max", "ultra", "persistent")
-			}
-			if !slices.Contains(values, key) {
-				values = append(values, key)
-			}
+			values := w.effortChoices(*d)
+			_, key := w.modelSelection(*d)
 			efforts.SetVisible(len(values) > 1)
+			if len(values) < 2 {
+				return
+			}
 			efforts.Append(namedField(tr("Effort"), dropdown(values, key, func(v string) string {
 				if v == "" {
 					return tr("Default")
 				}
 				return v
-			}, func(v string) { d.Effort = effortValue(v) })))
+			}, func(v string) {
+				w.setEffort(d, v)
+				if d.Provider == "agy" {
+					syncingModel = true
+					custom.SetText(textValue(d.Model))
+					syncingModel = false
+				}
+			})))
 		}
 		custom.ConnectChanged(func() {
 			id := strings.TrimSpace(custom.Text())
-			if id == textValue(d.Model) {
+			if syncingModel || id == textValue(d.Model) {
 				return
 			}
 			d.Model = nil
 			if id != "" {
 				d.Model = &id
 			}
-			d.Effort = nil
+			d.Effort = w.modelEffort(*d)
 			drawEffort()
 		})
-		current := textValue(d.Model)
-		if !slices.Contains(ids, current) {
-			ids = append(ids, current)
-			names[current] = current
-		}
-		modelList := dropdown(ids, current, func(id string) string {
+		current, _ := w.modelSelection(*d)
+		modelList := dropdown(ids, current.ID, func(id string) string {
 			name := []rune(names[id])
 			if len(name) > 42 {
 				return string(name[:40]) + "…"
@@ -196,7 +377,7 @@ func (w *window) agentForm(d *domain.Draft, available []string, requireModel boo
 			fast.ConnectToggled(func() { d.Fast = fast.Active() })
 			options.Append(fast)
 		}
-		if issue := w.models.Errors[d.Provider]; issue != "" || len(models) == 0 {
+		if issue := w.models.Errors[d.Provider]; issue != "" || len(w.models.options(d.Provider)) == 0 {
 			options.Append(paragraph(tr("No model list available. You can enter a model ID manually."), "dim-label"))
 		}
 	}
@@ -219,40 +400,169 @@ func (w *window) configureAgent() {
 	if e == nil || e.running {
 		return
 	}
+	original := e.beginModelChoice()
 	d := e.value
 	win, b := dialog(w.win, tr("Session model"), 510, -1)
 	b.Append(w.agentForm(&d, w.enabledProviders(d.Provider), false))
 	info := paragraph("", "error")
 	b.Append(info)
-	apply := func() {
-		if w.active != e || e.running || e.sending != nil {
-			win.Close()
-			return
-		}
+	save := func() {
 		if !domain.ValidModel(d.Model) {
 			info.SetText(tr("Invalid model ID."))
 			return
 		}
+		w.changeAgent(win, e, original, d, func() {
+			w.flush(e, false)
+			win.Close()
+		})
+	}
+	b.Append(row(6, button(tr("Refresh models"), func() { win.Close(); w.loadModels(true) }), space(), button(tr("Cancel"), win.Close), button(tr("Apply"), save, "suggested-action")))
+	win.Present()
+}
+
+func (w *window) changeAgent(parent *gtk.Window, e *editor, original *domain.Draft, d domain.Draft, done func()) {
+	apply := func() {
+		if w.active != e || e.running || e.sending != nil || e.awaiting || w.sel != e.id {
+			return
+		}
+		if !sameAgent(e.value, *original) {
+			w.notice(tr("The model changed elsewhere. Reopen the model picker."))
+			if parent != w.win {
+				parent.Close()
+			}
+			return
+		}
+		e.modelChosen = true
 		if e.value.Provider != d.Provider {
 			e.mode = ""
 		}
 		d.Prompt, d.Attachments = e.value.Prompt, e.value.Attachments
 		e.update(d)
-		w.prefs.Provider = d.Provider
-		w.savePrefs()
+		w.rememberModel(d)
 		w.showEditor()
-		w.flush(e, false)
-		win.Close()
+		w.scheduleSave(e)
+		done()
 	}
-	save := func() {
-		if e.value.Provider != d.Provider && w.detail != nil && len(w.detail.Turns) > 0 {
-			confirm(win, tr("Switch provider?"), tr("The new provider will receive recent conversation context and start a new provider session. This resets provider permissions."), tr("Switch provider"), apply)
-		} else {
-			apply()
+	if e.value.Provider != d.Provider && w.detail != nil && len(w.detail.Turns) > 0 {
+		confirm(parent, tr("Switch provider?"), tr("The new provider will receive recent conversation context and start a new provider session. This resets provider permissions."), tr("Switch provider"), apply)
+	} else {
+		apply()
+	}
+}
+
+// Only model choices belong in desktop settings. Keep prompts, attachments
+// and session-specific permissions in the session.
+func (w *window) rememberModel(d domain.Draft) {
+	p := &w.prefs
+	model, effort := textValue(d.Model), textValue(domain.StringValue(d.Effort))
+	fast := d.Provider == "codex" && d.Fast
+	if !domain.ValidProvider(d.Provider) || domain.ProviderDisabled(d.Provider) || !domain.ValidModel(d.Model) {
+		return
+	}
+	if p.Provider == d.Provider && p.LastModel == model && p.LastEffort == effort && p.LastFast == fast {
+		return
+	}
+	p.Provider, p.LastModel, p.LastEffort, p.LastFast = d.Provider, model, effort, fast
+	if model != "" {
+		chosen, _ := w.modelSelection(d)
+		model = chosen.ID
+		if p.RecentModels == nil {
+			p.RecentModels = make(map[string][]string)
+		}
+		recent := slices.DeleteFunc(p.RecentModels[d.Provider], func(id string) bool { return id == model })
+		p.RecentModels[d.Provider] = append([]string{model}, recent[:min(7, len(recent))]...)
+	}
+	w.savePrefs()
+}
+
+// Keep the picker's starting selection separate from its uncommitted input.
+// Only local catalog defaults can advance this baseline during a choice.
+func (e *editor) beginModelChoice() *domain.Draft {
+	d := e.value
+	e.modelBaseline = &domain.Draft{Provider: d.Provider, Model: d.Model, Effort: d.Effort, Fast: d.Fast}
+	return e.modelBaseline
+}
+
+// A blank editor may be created before the first model catalog arrives.
+func (w *window) refreshBlankEffort(e *editor) bool {
+	if e.id != "" || e.modelChosen || e.sending != nil {
+		return false
+	}
+	d := w.newSessionModel()
+	if d.Provider != e.value.Provider || textValue(d.Model) != textValue(e.value.Model) || slices.Equal(d.Effort, e.value.Effort) {
+		return false
+	}
+	if e.modelBaseline != nil && sameAgent(e.value, *e.modelBaseline) {
+		e.modelBaseline.Effort = d.Effort
+	}
+	e.value.Effort, e.saved.Effort = d.Effort, d.Effort
+	return true
+}
+
+func (w *window) newSessionModel() domain.Draft {
+	p := w.prefs
+	if list := w.enabledProviders(""); !slices.Contains(list, p.Provider) && len(list) > 0 {
+		return domain.Draft{Provider: list[0]}
+	}
+	d := domain.Draft{Provider: p.Provider}
+	if id := p.LastModel; id != "" {
+		if !domain.ValidModel(&id) {
+			return d
+		}
+		d.Model = &id
+	}
+	d.Fast = d.Provider == "codex" && p.LastFast
+	d.Effort = w.modelEffort(d)
+	if d.Provider != "agy" && d.Effort == nil && domain.ValidEffort(p.LastEffort) && slices.Contains(w.effortChoices(d), p.LastEffort) {
+		d.Effort = effortValue(p.LastEffort)
+	}
+	return d
+}
+
+// Promote recent choices only in a picker. Up/down navigation needs a
+// stable order even as each keystroke changes the selected model.
+func (w *window) modelMenu(provider string, models []string) []string {
+	recent := w.prefs.RecentModels[provider]
+	if len(recent) == 0 {
+		return models
+	}
+	models = slices.Clone(models)
+	rank := func(id string) int {
+		if i := slices.Index(recent, id); i >= 0 {
+			return i
+		}
+		return len(recent)
+	}
+	slices.SortStableFunc(models[1:], func(a, b string) int { return rank(a) - rank(b) })
+	return models
+}
+
+func (w *window) modelEffort(d domain.Draft) []byte {
+	m, _ := w.modelSelection(d)
+	if domain.ValidEffort(m.DefaultEffort) && slices.Contains(m.Efforts, m.DefaultEffort) {
+		return effortValue(m.DefaultEffort)
+	}
+	return nil
+}
+
+func (w *window) effortChoices(d domain.Draft) []string {
+	m, _ := w.modelSelection(d)
+	if d.Provider == "agy" && m.variants[""] == "" {
+		return m.Efforts
+	}
+	values := []string{""}
+	for _, effort := range m.Efforts {
+		if domain.ValidEffort(effort) {
+			values = append(values, effort)
 		}
 	}
-	b.Append(row(6, button(tr("Refresh models"), func() { win.Close(); w.loadModels(true) }), space(), button(tr("Cancel"), win.Close), button(tr("Apply"), save, "suggested-action")))
-	win.Present()
+	if d.Provider != "agy" && m.Efforts == nil && m.Label == "" {
+		values = append(values, effortLevels...)
+	}
+	if key := textValue(domain.StringValue(d.Effort)); !slices.Contains(values, key) {
+		values = append(values, key)
+	}
+	return values
 }
 
 func (w *window) choosePermission() {

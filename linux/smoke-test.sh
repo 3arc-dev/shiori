@@ -42,6 +42,7 @@ key() {
     xdotool key --clearmodifiers "$@"
 }
 has_input() {
+    printf 'no selection' | xclip -selection clipboard -i
     key ctrl+a ctrl+c
     [[ "$(timeout 1 xclip -selection clipboard -o 2>/dev/null)" == "$1" ]]
 }
@@ -71,6 +72,19 @@ id=${link##*/}
 launch "$link"
 wait_for has_input 'first prompt'
 check_state "$id" draft 0 'first prompt'
+# Focus moves must not edit the prompt or activate a row while browsing.
+key ctrl+b s k j i
+wait_for has_input 'first prompt'
+key ctrl+b m j k g g shift+g i
+wait_for has_input 'first prompt'
+key Tab shift+Tab
+wait_for has_input 'first prompt'
+key Escape i
+wait_for has_input 'first prompt'
+key ctrl+f
+xdotool type "$id"
+key Return
+wait_for has_input 'first prompt'
 key Return
 wait_for check_state "$id" idle 1 ''
 key ctrl+r
@@ -125,4 +139,41 @@ wait_for image_saved
 key ctrl+a ctrl+c
 quit
 check_state "$id" idle 2 ''
+
+# Reopening limits the first read to six turns. Up must fetch the older
+# history and keep it a preview, including when we leave for a new draft.
+for n in {3..8}; do
+    shiori run --session "$id" "prompt $n" >/dev/null
+done
+launch "$link"
+recall_first() {
+    # The window may be mapped before its session is ready. Target the
+    # editor explicitly and clear the selection left by has_input.
+    key ctrl+b m i End Up
+    has_input 'first prompt'
+}
+wait_for recall_first
+key ctrl+n
+type_in_new_session() {
+    key ctrl+a
+    xdotool type 'new draft'
+    has_input 'new draft'
+}
+wait_for type_in_new_session
+# The editor decorates Markdown without changing the source. A single undo
+# should remove the generated marker and line break together.
+key ctrl+a
+xdotool type '9. **check**'
+key shift+Return
+wait_for has_input $'9. **check**\n10. '
+key ctrl+End ctrl+z
+wait_for has_input '9. **check**'
+key ctrl+End shift+Return shift+Return
+xdotool type 'done'
+wait_for has_input $'9. **check**\ndone'
+# Return commits the input method's character before it can trigger Send.
+key ctrl+End ctrl+shift+u 3 0 4 2 Return
+wait_for has_input $'9. **check**\ndoneあ'
+quit
+check_state "$id" idle 8 ''
 echo 'GTK smoke test passed.'

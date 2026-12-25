@@ -67,12 +67,11 @@ func (w *window) renderHeader() {
 	ref := button(s.ref(), func() { copyText(s.ref()) }, "flat", "accent")
 	ref.SetTooltipText(tr("Copy session reference"))
 	w.header.Append(ref)
-	if !s.ReadOnly && s.Running() {
-		state := tr("Running")
-		if s.Status == "waiting_permission" {
-			state = tr("Approval required")
-		}
-		w.header.Append(label(state, "tag", "small"))
+	symbol, state, color, showSpinner := s.displayStatus()
+	if showSpinner {
+		w.header.Append(row(5, runningMark(gtk.AlignCenter), label(state, color, "small")))
+	} else {
+		w.header.Append(label(symbol+"  "+state, color, "small"))
 	}
 	w.header.Append(menu("view-more-symbolic", tr("Session actions"), w.sessionActions(*s)...))
 }
@@ -97,7 +96,9 @@ func (w *window) sessionActions(s session) []action {
 		{tr("Copy session reference"), func() { copyText(s.ref()) }},
 		{tr("Copy session link"), func() { copyText("shiori://session/" + id) }},
 	}
-	if !s.archived() {
+	// Pin a family by its root. An existing child pin can still be removed.
+	parent, nested := w.seen[s.sidebarParent()]
+	if !s.archived() && (pinned || !nested || parent.sidebarGroup() != s.sidebarGroup()) {
 		actions = append(actions, action{pin, func() { w.pin(id, !pinned) }})
 	}
 	if s.ReadOnly {
@@ -110,6 +111,9 @@ func (w *window) sessionActions(s session) []action {
 	if s.archived() {
 		actions = append(actions, action{tr("Restore session"), func() { w.mutate("threads.unarchive", args, nil) }})
 	} else {
+		if s.finishedCount() > 0 {
+			actions = append(actions, action{tr("Fork from latest reply"), func() { w.fork(s, "") }})
+		}
 		actions = append(actions, action{tr("Rename…"), func() { w.rename(s) }})
 		if !s.Running() {
 			if s.canHandoff() {
@@ -139,16 +143,7 @@ func (w *window) sessionActions(s session) []action {
 					})
 				}})
 			}
-			actions = append(actions, action{tr("Archive"), func() {
-				if w.saved(id) {
-					archive := func() { w.mutate("threads.archive", args, nil) }
-					if pinned {
-						confirm(w.win, tr("Archive pinned session?"), tr("Archiving this session also removes its pin."), tr("Archive"), archive)
-					} else {
-						archive()
-					}
-				}
-			}})
+			actions = append(actions, action{tr("Archive"), func() { w.archive(s) }})
 		}
 	}
 	if !s.Running() {
@@ -172,8 +167,30 @@ func (w *window) sessionActions(s session) []action {
 	return actions
 }
 
+func (w *window) archive(s session) {
+	if !s.writable() || s.Running() || !w.saved(s.ID) {
+		return
+	}
+	archive := func() { w.mutate("threads.archive", params{"id": s.ID}, nil) }
+	if slices.Contains(w.prefs.Pinned, s.ID) {
+		confirm(w.win, tr("Archive pinned session?"), tr("Archiving this session also removes its pin."), tr("Archive"), archive)
+	} else {
+		archive()
+	}
+}
+
 func (w *window) rename(s session) {
+	if !s.writable() || w.renaming || w.pending["threads.setTitle/"+s.ID] {
+		return
+	}
+	for _, busy := range w.answering {
+		if busy {
+			return
+		}
+	}
+	w.renaming = true
 	win, b := dialog(w.win, tr("Rename session"), 440, -1)
+	win.ConnectHide(func() { w.renaming = false })
 	name := field(s.Title, tr("Untitled session"))
 	apply := func() {
 		if strings.TrimSpace(name.Text()) == "" {
@@ -189,11 +206,44 @@ func (w *window) rename(s session) {
 	name.SelectRegion(0, -1)
 }
 
-func (w *window) fork(turnID string) {
-	id := w.sel
-	w.mutate("threads.fork", params{"id": id, "turnId": turnID}, func(m mutation) {
-		if w.sel == id {
-			w.open(m.ID)
+func (s session) latestReply() string {
+	for _, t := range slices.Backward(s.Turns) {
+		if t.Status == "completed" && strings.TrimSpace(domain.TurnText(t)) != "" {
+			return t.ID
+		}
+	}
+	return ""
+}
+
+func (w *window) fork(source session, turnID string) {
+	selection := w.sel
+	key := "threads.fork/" + source.ID
+	if !source.writable() || w.pending[key] || !w.saved(selection) {
+		return
+	}
+	create := func(turn string) {
+		w.mutate("threads.fork", params{"id": source.ID, "turnId": turn}, func(m mutation) {
+			if w.sel == selection {
+				w.open(m.ID)
+			}
+		})
+	}
+	if turnID != "" {
+		create(turnID)
+		return
+	}
+	// A sidebar summary has no turns, and the most recent page can contain
+	// only stopped, failed or empty replies. Resolve the boundary on demand.
+	w.pending[key] = true
+	var detail session
+	w.rpc("threads.get", params{"id": source.ID}, &detail, func(err error) {
+		delete(w.pending, key)
+		if err != nil {
+			w.notice(errorText(err))
+		} else if reply := detail.latestReply(); reply == "" || !detail.writable() || !matchesSession(detail, source.ID, source.Ref) {
+			w.notice(tr("No completed reply is available to fork."))
+		} else {
+			create(reply)
 		}
 	})
 }
@@ -348,12 +398,17 @@ func (w *window) pickRewind() {
 		return
 	}
 	s := w.detail
+	if s.earlierCount() > 0 {
+		w.loadHistory(w.pickRewind)
+		return
+	}
 	win, b := dialog(w.win, tr("Rewind to a prompt"), 590, 420)
-	b.Append(paragraph(tr("Choose a prompt with ↑ or ↓. Press Enter to review the rewind or Escape to cancel."), "dim-label"))
+	b.Append(paragraph(tr("Choose a prompt to review the rewind."), "dim-label"))
 	list := gtk.NewListBox()
 	list.SetSelectionMode(gtk.SelectionSingle)
 	list.SetActivateOnSingleClick(false)
-	b.Append(scroller(list))
+	scroll := scroller(list)
+	b.Append(scroll)
 	ids := make([]string, 0, len(s.Turns))
 	for _, t := range slices.Backward(s.Turns) {
 		if subsessionResult(t.Prompt) {
@@ -379,6 +434,7 @@ func (w *window) pickRewind() {
 		}
 	}
 	list.ConnectRowActivated(choose)
+	bindPicker(win, "rewind", nil, list, scroll, choose, nil)
 	b.Append(row(8, space(), button(tr("Cancel"), win.Close), button(tr("Rewind…"), func() { choose(list.SelectedRow()) }, "suggested-action")))
 	if len(ids) == 0 {
 		w.notice(tr("There are no user prompts to rewind to."))
