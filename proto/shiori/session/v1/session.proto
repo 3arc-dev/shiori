@@ -668,6 +668,8 @@ message Event {
   LocalPresence local_presence = 49;
   optional double approval_confidence = 50;
   optional string approval_risk = 51;
+  optional int32 approval_danger = 52;
+  optional int32 approval_danger_threshold = 53;
 }
 
 // Local display hints only. Never use these in matching or execution.
@@ -712,6 +714,8 @@ message MobileEvent {
   optional string approval_reason = 27;
   ProjectedInput input = 28;
   ProjectedScalar output = 29;
+  optional int32 approval_danger = 30;
+  optional int32 approval_danger_threshold = 31;
 }
 
 // The legacy input is the selected value itself, with no oneof key.

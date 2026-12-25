@@ -58,15 +58,33 @@ final class JudgeApprovalRecoveryTests: XCTestCase {
     }
 
     func testManualReviewExplanationReachesPopup() throws {
-        let json = #"{"type":"permission","requestId":"manual","title":"git status","approvalSummary":"Lists changes.","approvalReason":"Excluded by project policy.","approvalConfidence":0,"approvalRisk":"high"}"#
+        let json = #"{"type":"permission","requestId":"manual","title":"git status","approvalSummary":"Lists changes.","approvalReason":"Excluded by project policy.","approvalDanger":90,"approvalDangerThreshold":0}"#
         let event = try JSONDecoder().decode(AgentEventItem.self, from: Data(json.utf8))
         let turn = TurnItem(id: "turn", prompt: "", sentAt: "", events: [event], status: "running")
         let thread = ThreadItem(id: "thread", title: "Thread", provider: .codex, cwd: "/tmp", createdAt: "", updatedAt: "", status: .waitingPermission, turns: [turn])
         let popup = try XCTUnwrap(extractPendingPermissionRequests(from: thread).first)
         XCTAssertEqual(popup.approvalSummary, "Lists changes.")
         XCTAssertEqual(popup.approvalReason, "Excluded by project policy.")
-        XCTAssertEqual(popup.approvalConfidence, 0)
-        XCTAssertEqual(popup.approvalRisk, "high")
+        XCTAssertEqual(popup.danger, ApprovalDanger(90, threshold: 0))
+        XCTAssertEqual(popup.danger?.warns, true)
+        var changed = event
+        changed.approvalDangerThreshold = 50
+        XCTAssertNotEqual(event, changed)
+    }
+
+    func testPeerApprovalCarriesDecisionThreshold() throws {
+        let json = #"{"requestId":"remote","title":"Review request","approvalDanger":100,"approvalDangerThreshold":100}"#
+        let approval = try JSONDecoder().decode(PeerApproval.self, from: Data(json.utf8))
+        XCTAssertEqual(approval.danger, ApprovalDanger(100, threshold: 100))
+    }
+
+    func testUnscoredApprovalDoesNotWarn() throws {
+        for fields in [#""approvalConfidence":1,"approvalRisk":"high""#, #""approvalDanger":90"#,
+                       #""approvalSource":"secret","approvalDanger":90,"approvalDangerThreshold":50"#] {
+            let json = #"{"type":"permission",\#(fields)}"#
+            let event = try JSONDecoder().decode(AgentEventItem.self, from: Data(json.utf8))
+            XCTAssertNil(event.danger)
+        }
     }
 
     func testModelAuditIsExcludedFromPendingRequests() {

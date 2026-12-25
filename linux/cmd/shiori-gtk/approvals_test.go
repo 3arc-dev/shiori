@@ -39,20 +39,11 @@ func TestLegacyDaemonFallbackOnlyRetriesLimitedReads(t *testing.T) {
 }
 
 func TestApprovalActionsRequireCurrentRequestAndTypedPopupChoice(t *testing.T) {
-	request := domain.Event{"type": "permission", "requestId": "r", "approvalRisk": "high", "approvalConfidence": 0.98,
+	request := domain.Event{"type": "permission", "requestId": "r", "approvalDanger": 90.0, "approvalDangerThreshold": 50.0,
 		"options": []any{params{"optionId": "yes", "kind": "allow_once"}, params{"optionId": "deny", "kind": "reject_once"}, params{"optionId": "always", "kind": "allow_always"}, params{"optionId": "untyped", "name": "Allow once"}}}
 	s := session{Thread: domain.Thread{ID: "a", Status: "waiting_permission", Turns: []domain.Turn{{ID: "t", Events: []domain.Event{
 		request, {"type": "permission", "requestId": "auto", "autoApprovedReason": " Model "}, {"type": "permission", "requestId": "done", "decision": "accept"},
 	}}}}, CurrentTurnID: "t"}
-	if got := approvalScore(request); got != "High risk  ·  Confidence 98%" {
-		t.Fatal(got)
-	}
-	if approvalScore(domain.Event{"approvalSource": "secret", "approvalRisk": "high", "approvalConfidence": 0.9}) != "" {
-		t.Fatal("leaked masked metadata")
-	}
-	if approvalScore(domain.Event{"approvalSource": "rule"}) != "" {
-		t.Fatal("invented score")
-	}
 	w := window{sel: s.ID, detail: &s, sessions: []session{s}}
 	w.answering = map[permissionID]bool{}
 	cards := w.requestCards()
@@ -99,6 +90,69 @@ func TestApprovalActionsRequireCurrentRequestAndTypedPopupChoice(t *testing.T) {
 	s.CurrentTurnID = "new"
 	if len(s.pendingRequests()) != 0 {
 		t.Fatal("answered an earlier turn")
+	}
+}
+
+func TestApprovalDanger(t *testing.T) {
+	for _, tc := range []struct {
+		danger, threshold any
+		text              string
+		warn              bool
+	}{
+		{0.0, 0.0, "Danger 0/100  ·  Threshold 0", false},
+		{90.0, 0.0, "Danger 90/100  ·  Threshold 0", true},
+		{89.0, 50.0, "Danger 89/100  ·  Threshold 50", false},
+		{90.0, 90.0, "Danger 90/100  ·  Threshold 90", true},
+		{100.0, 100.0, "Danger 100/100  ·  Threshold 100", true},
+		{nil, 50.0, "", false},
+		{90.0, nil, "", false},
+		{90.5, 50.0, "", false},
+		{101.0, 50.0, "", false},
+		{90.0, -1.0, "", false},
+		{90.0, "50", "", false},
+	} {
+		e := domain.Event{"approvalDanger": tc.danger, "approvalDangerThreshold": tc.threshold}
+		if score, warn := approvalScore(e); score != tc.text || warn != tc.warn || approvalText(e) != tc.text {
+			t.Fatal(e, score, warn, approvalText(e))
+		}
+	}
+	for _, e := range []domain.Event{{"approvalSource": "secret"}, {"masked": true}} {
+		e["approvalDanger"], e["approvalDangerThreshold"] = 100.0, 0.0
+		e["command"] = "private-value"
+		if text, warn := approvalScore(e); text != "" || warn || strings.Contains(approvalText(e), "private-value") {
+			t.Fatal("leaked masked metadata")
+		}
+	}
+}
+
+func TestApprovalTestHelp(t *testing.T) {
+	prev := japanese
+	defer func() { japanese = prev }()
+	for ja, note := range map[bool]string{false: "directory scope is unknown and the test result is provisional", true: "ディレクトリの範囲が不明なため、テスト結果は仮判定"} {
+		japanese = ja
+		if !strings.Contains(approvalTestHelp(""), note) || strings.Contains(approvalTestHelp("project"), note) {
+			t.Fatal(approvalTestHelp(""), approvalTestHelp("project"))
+		}
+	}
+}
+
+func TestApprovalPreview(t *testing.T) {
+	prev := japanese
+	defer func() { japanese = prev }()
+	danger, threshold := 49, 50
+	p := approvalPreview{Allow: true, Route: "model", Danger: &danger, DangerThreshold: &threshold}
+	if text := p.text(); text != "Allow  ·  Model\nDanger 49/100  ·  Threshold 50" {
+		t.Fatal(text)
+	}
+	japanese = true
+	danger, p.Allow = 50, false
+	p.Reason = "Danger was at or above the configured threshold."
+	if text := p.text(); text != "手動確認  ·  モデル判定\n危険度 50/100  ·  閾値 50\n危険度が設定した閾値以上でした。" {
+		t.Fatal(text)
+	}
+	p.Route, p.Reason = "local", "An exclusion requires manual approval."
+	if text := p.text(); text != "手動確認  ·  ローカル判定\n除外対象には手動承認が必要です。" {
+		t.Fatal(text)
 	}
 }
 
@@ -169,6 +223,8 @@ func TestReviewerConsent(t *testing.T) {
 	enabled.Enabled = true
 	check(disabled, enabled, "Codex")
 	edit := enabled
+	edit.DangerThreshold = 100
+	check(enabled, edit)
 	edit.Model, edit.Prompt = "model-two", "New project notes"
 	check(enabled, edit)
 	edit.Provider = "claude"
@@ -191,19 +247,19 @@ func TestReviewerConsent(t *testing.T) {
 	check(edit, edit)
 }
 
-func TestApprovalWriteKeepsConfidenceIndependentOfStaleRules(t *testing.T) {
+func TestApprovalWriteKeepsThresholdIndependentOfStaleRules(t *testing.T) {
 	saved := state.DefaultJudgeSettings()
 	saved.Preset = "session"
 	local := saved
 	local.Provider = "codex" // First visible provider, not an explicit selection.
-	local.MinConfidence = .97
+	local.DangerThreshold = 0
 	changes := judgeChanges(saved, candidateJudge(local), "codex")
-	if len(changes) != 1 || changes["minConfidence"] != .97 {
+	if len(changes) != 1 || changes["dangerThreshold"] != 0 {
 		t.Fatal(changes)
 	}
 	baseline := approvalRules{[]string{"shell git status"}, []string{"git status"}}
 	method, args := approvalWrite(changes, "rev", baseline, baseline.Patterns)
-	if method != "judgeSettings.set" || args["expectedRevision"] != "rev" || args["previousExactCommands"] != nil || args["settings"].(params)["minConfidence"] != .97 {
+	if method != "judgeSettings.set" || args["expectedRevision"] != "rev" || args["previousExactCommands"] != nil || args["settings"].(params)["dangerThreshold"] != 0 {
 		t.Fatal(method, args)
 	}
 	for _, tc := range []struct {
@@ -218,6 +274,30 @@ func TestApprovalWriteKeepsConfidenceIndependentOfStaleRules(t *testing.T) {
 	local.Model = "new"
 	if judgeChanges(saved, local, "codex")["provider"] != "codex" {
 		t.Fatal("first chosen model omitted its provider")
+	}
+}
+
+func TestProjectThresholdPatch(t *testing.T) {
+	zero := 0
+	global := state.DefaultJudgeSettings()
+	inherited, overridden := global, global
+	inherited.Projects = map[string]state.JudgeProjectOverride{"p": {}}
+	overridden.Projects = map[string]state.JudgeProjectOverride{"p": {DangerThreshold: &zero}}
+	for _, tc := range []struct {
+		from, to state.JudgeSettings
+		want     int
+	}{{inherited, overridden, 0}, {overridden, inherited, 50}} {
+		patch := judgeChanges(tc.from, tc.to, "")
+		merged, err := rebaseJudgePatch(patch, tc.from, tc.from)
+		if err != nil {
+			t.Fatal(err)
+		}
+		result := global
+		result.Projects = merged["projects"].(map[string]state.JudgeProjectOverride)
+		effective, err := result.Effective("p")
+		if err != nil || effective.DangerThreshold != tc.want {
+			t.Fatal(effective.DangerThreshold, err)
+		}
 	}
 }
 

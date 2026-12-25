@@ -31,7 +31,8 @@ private actor JudgeTransport: TestRPCTransport {
             result = .object(["patterns": .array([.string("removed"), .string("remote")]),
                               "commands": .array([]), "mcp": .array([]), "exactCommands": .array([])])
         case "autoApproval.test":
-            result = .object(["allow": .bool(false), "summary": .string("Review"), "reason": .string("excluded"), "durationMs": .number(8)])
+            result = .object(["allow": .bool(false), "summary": .string("Review"), "reason": .string("excluded"), "durationMs": .number(8),
+                              "route": .string("local")])
         case "autoApproval.history":
             result = .object(["entries": .array([.object([
                 "id": .string("e1"), "title": .string("git status"), "source": .string("manual"),
@@ -77,7 +78,14 @@ final class JudgeSettingsTests: XCTestCase {
         var draft = JudgeDraft(settings: ["preset": .string("custom"), "baseURL": .string("https://example.com/v1")])
         XCTAssertEqual(draft.effective("enabled", project: "p"), .bool(false))
         XCTAssertEqual(draft.effective("timeoutSeconds", project: "p"), .number(30))
-        XCTAssertEqual(draft.effective("minConfidence", project: "p"), .number(0.95))
+        XCTAssertEqual(draft.effective("dangerThreshold", project: "p"), .number(50))
+        draft.set("dangerThreshold", value: .number(100), project: "")
+        draft.set("dangerThreshold", value: .number(0), project: "p")
+        XCTAssertEqual(draft.effective("dangerThreshold", project: "p"), .number(0))
+        XCTAssertTrue(draft.isWellFormed)
+        draft.set("dangerThreshold", value: nil, project: "p")
+        XCTAssertNil(draft.overrides("p")["dangerThreshold"])
+        XCTAssertEqual(draft.effective("dangerThreshold", project: "p"), .number(100))
         XCTAssertTrue(draft.destinationMatchesGlobal(project: "p"))
         draft.set("baseURL", value: .string("https://example.org/v1"), project: "p")
         XCTAssertFalse(draft.destinationMatchesGlobal(project: "p"))
@@ -117,6 +125,8 @@ final class JudgeSettingsTests: XCTestCase {
         let form = AutoApprovalForm()
         form.draft = draft
         form.confirmed = draft.destinations
+        draft.set("dangerThreshold", value: .number(100), project: "p")
+        XCTAssertFalse(form.needsConsent(draft))
         draft.selectPreset("opencodeGo", project: "")
         XCTAssertTrue(form.needsConsent(draft))
         XCTAssertEqual(draft.effective("baseURL", project: ""), .string("https://opencode.ai/inference/go/v1"))
@@ -157,19 +167,19 @@ final class JudgeSettingsTests: XCTestCase {
     }
 
     @MainActor
-    func testSaveRejectsOutOfRangeConfidenceBeforeRPC() async {
+    func testSaveRejectsOutOfRangeDangerThresholdBeforeRPC() async {
         let transport = JudgeTransport()
         let store = AppStore(api: APIClient(transport: transport))
-        for (scope, value) in [("", 0.89), ("p", 1.01)] {
+        for (scope, value) in [("", -1.0), ("p", 101.0), ("p", 49.5)] {
             let form = AutoApprovalForm()
             form.loadRules(ApprovalSettings(mcp: [], commands: [], patterns: []))
-            form.draft.set("minConfidence", value: .number(value), project: scope)
+            form.draft.set("dangerThreshold", value: .number(value), project: scope)
             do {
                 try await form.save(using: store)
-                XCTFail("Expected confidence validation to fail")
+                XCTFail("Expected threshold validation to fail")
             } catch {
                 XCTAssertEqual(UILanguage.japanese.approvalMessage(error.localizedDescription),
-                               "最低信頼度は0.90〜1.00の範囲で入力してください。")
+                               "危険度の閾値は0〜100の整数で入力してください。")
             }
         }
         let requests = await transport.captured()
@@ -177,17 +187,17 @@ final class JudgeSettingsTests: XCTestCase {
     }
 
     @MainActor
-    func testConfidenceSaveOnlySendsChangedJudgeField() async throws {
+    func testDangerThresholdSaveOnlySendsChangedJudgeField() async throws {
         let transport = JudgeTransport()
         let form = AutoApprovalForm()
         form.loadRules(ApprovalSettings(mcp: [], commands: [], patterns: ["existing"]))
-        form.saved = JudgeDraft(settings: ["enabled": .bool(false), "minConfidence": .number(0.95)])
+        form.saved = JudgeDraft(settings: ["enabled": .bool(false), "dangerThreshold": .number(50)])
         form.draft = form.saved
-        form.draft.settings["minConfidence"] = .number(0.9)
+        form.draft.settings["dangerThreshold"] = .number(0)
         try await form.save(using: AppStore(api: APIClient(transport: transport)))
         let requests = await transport.captured()
         XCTAssertEqual(requests.map(\.method), ["judgeSettings.set"])
-        XCTAssertEqual(requests.first?.params, .object(["settings": .object(["minConfidence": .number(0.9)])]))
+        XCTAssertEqual(requests.first?.params, .object(["settings": .object(["dangerThreshold": .number(0)])]))
     }
 
     @MainActor
@@ -219,11 +229,11 @@ final class JudgeSettingsTests: XCTestCase {
         form.saved = JudgeDraft(settings: ["preset": .string("session"), "provider": .string("codex"),
                                            "model": .string("test"), "effort": .string("low")])
         form.draft = form.saved
-        form.draft.settings["minConfidence"] = .number(0.91)
+        form.draft.settings["dangerThreshold"] = .number(51)
         try await form.save(using: store)
         XCTAssertFalse(form.changed)
-        let confidenceCalls = await transport.captured()
-        XCTAssertEqual(confidenceCalls.last?.params, .object(["settings": .object(["minConfidence": .number(0.91)])]))
+        let thresholdCalls = await transport.captured()
+        XCTAssertEqual(thresholdCalls.last?.params, .object(["settings": .object(["dangerThreshold": .number(51)])]))
         form.draft.settings["enabled"] = .bool(true)
         form.draft.confirm()
         try await form.save(using: store)
@@ -364,7 +374,7 @@ final class JudgeSettingsTests: XCTestCase {
         let form = AutoApprovalForm()
         form.loadRules(ApprovalSettings(mcp: [], commands: [], patterns: ["removed", "deletedRemotely"]))
         form.patternText = "deletedRemotely\nlocal"
-        form.draft.settings["minConfidence"] = .number(0.9)
+        form.draft.settings["dangerThreshold"] = .number(0)
         try await form.save(using: AppStore(api: APIClient(transport: transport)))
         let requests = await transport.captured()
         XCTAssertEqual(requests.map(\.method), ["autoApproval.set", "approvalSettings.get", "autoApproval.set"])
@@ -372,7 +382,7 @@ final class JudgeSettingsTests: XCTestCase {
               case .object(let rules) = params["settings"] else { return XCTFail("Missing rules") }
         XCTAssertEqual(rules["previousPatterns"], .array([.string("removed"), .string("remote")]))
         XCTAssertEqual(rules["patterns"], .array([.string("remote"), .string("local")]))
-        XCTAssertEqual(params["judge"], .object(["minConfidence": .number(0.9)]))
+        XCTAssertEqual(params["judge"], .object(["dangerThreshold": .number(0)]))
         XCTAssertFalse(form.changed)
     }
 
@@ -521,12 +531,23 @@ final class JudgeSettingsTests: XCTestCase {
         ]))
     }
 
+    func testPreviewRequiresACompleteModelScore() throws {
+        func preview(_ fields: String) throws -> AutoApprovalTestResult {
+            let json = #"{"allow":false,"summary":"","reason":"Review","durationMs":0,"route":"model",\#(fields)}"#
+            return try JSONDecoder().decode(AutoApprovalTestResult.self, from: Data(json.utf8))
+        }
+        XCTAssertEqual(try preview(#""danger":0,"dangerThreshold":0"#).score, ApprovalDanger(0, threshold: 0))
+        XCTAssertNil(try preview(#""danger":90"#).score)
+        XCTAssertNil(try preview(#""danger":90,"dangerThreshold":101"#).score)
+    }
+
     func testModelApprovalHistoryDetails() throws {
-        let data = Data(#"{"id":"x","title":"Model decision","operations":[],"source":"model","outcome":"allowed","ruleLines":[],"reason":"The reviewer classified this as a routine test.","suggestions":[],"summary":"shell go test …","model":"gpt-6-luna","latencyMs":42,"execution":"response_sent"}"#.utf8)
+        let data = Data(#"{"id":"x","title":"Model decision","operations":[],"source":"model","outcome":"allowed","ruleLines":[],"reason":"The reviewer classified this as a routine test.","suggestions":[],"summary":"shell go test …","model":"gpt-6-luna","latencyMs":42,"execution":"response_sent","approvalDanger":49,"approvalDangerThreshold":50}"#.utf8)
         let entry = try JSONDecoder().decode(ApprovalHistoryEntry.self, from: data)
         XCTAssertEqual(entry.summary, "shell go test …")
         XCTAssertEqual(publicApprovalModel(entry.model), "gpt-6-luna")
         XCTAssertEqual(entry.latencyMs, 42)
+        XCTAssertEqual(entry.danger, ApprovalDanger(49, threshold: 50))
         XCTAssertEqual(UILanguage.japanese.approvalHistoryLabel(try XCTUnwrap(entry.execution)), UIString.approvalOutcomeSent.text(.japanese))
         XCTAssertEqual(UILanguage.japanese.approvalMessage(entry.reason), "モデルが通常のテストと判定しました。")
         XCTAssertEqual(UILanguage.english.approvalMessage(entry.reason), entry.reason)
@@ -558,6 +579,8 @@ final class JudgeSettingsTests: XCTestCase {
         XCTAssertEqual(result.summary, "Review")
         XCTAssertEqual(result.reason, "excluded")
         XCTAssertEqual(result.durationMs, 8)
+        XCTAssertEqual(result.route, "local")
+        XCTAssertNil(result.score)
         _ = try await client.saveAutoApproval(rules, previousExactCommands: form.savedRules?.exactCommands ?? [], judge: judge)
         let requests = await transport.captured()
         let settings: JudgeJSON = .object([

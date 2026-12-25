@@ -7,6 +7,7 @@ import (
 	"sync"
 
 	"github.com/3arc-dev/shiori/internal/domain"
+	"github.com/3arc-dev/shiori/internal/judge"
 	"github.com/3arc-dev/shiori/internal/state"
 )
 
@@ -154,7 +155,7 @@ func (o *approvalOwner) begin(ctx context.Context, id, reference string, event d
 	return true, nil
 }
 
-func (o *approvalOwner) finish(ctx context.Context, result approvalJudgeCompletion, send func() error) (bool, error) {
+func (o *approvalOwner) finish(ctx context.Context, result *approvalJudgeCompletion, send func() error) (bool, error) {
 	if o == nil {
 		return false, nil
 	}
@@ -165,6 +166,10 @@ func (o *approvalOwner) finish(ctx context.Context, result approvalJudgeCompleti
 		return true, nil
 	}
 	if p.job.route == GuardJudge && (!result.Result.Allow || o.lifecycle.audit == nil) {
+		// The owner can receive a completed review after the settings changed.
+		if result.Result.Danger != nil && !p.job.validBeforeDeadline(ctx) {
+			result.Result = judge.Result{Reason: "The operation or review settings changed.", LatencyMS: result.Result.LatencyMS}
+		}
 		if !o.lifecycle.manual(result.RequestID, p.generation) {
 			return true, nil
 		}

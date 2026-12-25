@@ -20,7 +20,7 @@ func TestOrganizeApprovals(t *testing.T) {
 	t.Setenv("SHIORI_CODEX_BIN", bin)
 	t.Setenv("TEST_PROMPT", log)
 	t.Setenv("TEST_RESPONSE", "[[2,1],[3,4]]")
-	settings := state.JudgeSettings{Enabled: true, Preset: "session", Provider: "codex", ConsentProvider: "codex", Model: "test", TimeoutSeconds: 5, MinConfidence: 0.95, Exclusions: []string{"private"}}
+	settings := state.JudgeSettings{Enabled: true, Preset: "session", Provider: "codex", ConsentProvider: "codex", Model: "test", TimeoutSeconds: 5, DangerThreshold: 50, Exclusions: []string{"private"}}
 	thread := domain.Thread{Turns: []domain.Turn{{Events: []domain.Event{
 		historyPermission("1", "manual", "allowed", "shell head -20 src/a.go"),
 		historyPermission("2", "manual", "allowed", "shell head -30 docs/a.md"),

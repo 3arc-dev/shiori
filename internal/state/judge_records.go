@@ -6,7 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"math"
+
 	"net/url"
 	"path/filepath"
 	"regexp"
@@ -31,7 +31,7 @@ type JudgeSettings struct {
 	Prompt          string                          `json:"prompt,omitempty"`
 	ConsentProvider string                          `json:"consentProvider,omitempty"`
 	TimeoutSeconds  int                             `json:"timeoutSeconds"`
-	MinConfidence   float64                         `json:"minConfidence"`
+	DangerThreshold int                             `json:"dangerThreshold"`
 	Exclusions      []string                        `json:"exclusions,omitempty"`
 	Projects        map[string]JudgeProjectOverride `json:"projects,omitempty"`
 	Candidates      []JudgeCandidate                `json:"candidates,omitempty"`
@@ -40,15 +40,15 @@ type JudgeSettings struct {
 
 // JudgeProjectOverride uses pointers to distinguish absent fields from zero values.
 type JudgeProjectOverride struct {
-	Patterns       []string  `json:"patterns,omitempty"`
-	Enabled        *bool     `json:"enabled,omitempty"`
-	Preset         *string   `json:"preset,omitempty"`
-	BaseURL        *string   `json:"baseURL,omitempty"`
-	Model          *string   `json:"model,omitempty"`
-	Prompt         *string   `json:"prompt,omitempty"`
-	TimeoutSeconds *int      `json:"timeoutSeconds,omitempty"`
-	MinConfidence  *float64  `json:"minConfidence,omitempty"`
-	Exclusions     *[]string `json:"exclusions,omitempty"`
+	Patterns        []string  `json:"patterns,omitempty"`
+	Enabled         *bool     `json:"enabled,omitempty"`
+	Preset          *string   `json:"preset,omitempty"`
+	BaseURL         *string   `json:"baseURL,omitempty"`
+	Model           *string   `json:"model,omitempty"`
+	Prompt          *string   `json:"prompt,omitempty"`
+	TimeoutSeconds  *int      `json:"timeoutSeconds,omitempty"`
+	DangerThreshold *int      `json:"dangerThreshold,omitempty"`
+	Exclusions      *[]string `json:"exclusions,omitempty"`
 }
 
 type JudgeCandidate struct {
@@ -113,7 +113,7 @@ func (e *JudgeEvidence) UnmarshalJSON(data []byte) error {
 }
 
 func DefaultJudgeSettings() JudgeSettings {
-	return JudgeSettings{Preset: "custom", TimeoutSeconds: 30, MinConfidence: 0.95}
+	return JudgeSettings{Preset: "custom", TimeoutSeconds: 30, DangerThreshold: 50}
 }
 
 func judgeJSONUnique(data []byte) error {
@@ -168,16 +168,15 @@ func (s *JudgeSettings) UnmarshalJSON(data []byte) error {
 	if judgeJSONUnique(data) != nil || json.Unmarshal(data, &fields) != nil || fields == nil {
 		return errors.New("invalid judge settings")
 	}
-	allowed := map[string]bool{"enabled": true, "preset": true, "baseURL": true, "model": true, "prompt": true, "timeoutSeconds": true, "minConfidence": true, "exclusions": true, "provider": true, "effort": true, "consentProvider": true, "projects": true, "candidates": true, "evidence": true}
+	allowed := map[string]bool{"enabled": true, "preset": true, "baseURL": true, "model": true, "prompt": true, "timeoutSeconds": true, "dangerThreshold": true, "minConfidence": true, "exclusions": true, "provider": true, "effort": true, "consentProvider": true, "projects": true, "candidates": true, "evidence": true}
 	for key, value := range fields {
 		if !allowed[key] || bytes.Equal(bytes.TrimSpace(value), []byte("null")) {
 			return errors.New("invalid judge settings field")
 		}
 	}
 	p := plain(DefaultJudgeSettings())
-	dec := json.NewDecoder(bytes.NewReader(data))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(&p); err != nil {
+	// The allowlist above accepts obsolete minConfidence without applying it.
+	if err := json.Unmarshal(data, &p); err != nil {
 		return errors.New("invalid judge settings")
 	}
 	*s = JudgeSettings(p)
@@ -195,7 +194,7 @@ func (o *JudgeProjectOverride) UnmarshalJSON(data []byte) error {
 	if err := json.Unmarshal(data, &fields); err != nil || fields == nil {
 		return errors.New("invalid judge project override")
 	}
-	allowed := map[string]bool{"enabled": true, "preset": true, "baseURL": true, "model": true, "prompt": true, "timeoutSeconds": true, "minConfidence": true, "exclusions": true, "patterns": true}
+	allowed := map[string]bool{"enabled": true, "preset": true, "baseURL": true, "model": true, "prompt": true, "timeoutSeconds": true, "dangerThreshold": true, "minConfidence": true, "exclusions": true, "patterns": true}
 	for k, v := range fields {
 		if !allowed[k] {
 			return errors.New("invalid judge project override")
@@ -205,9 +204,8 @@ func (o *JudgeProjectOverride) UnmarshalJSON(data []byte) error {
 		}
 	}
 	var p plain
-	dec := json.NewDecoder(bytes.NewReader(data))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(&p); err != nil {
+	// The allowlist above accepts obsolete minConfidence without applying it.
+	if err := json.Unmarshal(data, &p); err != nil {
 		return errors.New("invalid judge project override")
 	}
 	*o = JudgeProjectOverride(p)
@@ -298,7 +296,7 @@ func (s *JudgeSettings) Validate() error {
 	if s.Model != "" && !validJudgeString(s.Model, 256) {
 		return errors.New("invalid judge model")
 	}
-	if s.TimeoutSeconds < 1 || s.TimeoutSeconds > 30 || math.IsNaN(s.MinConfidence) || math.IsInf(s.MinConfidence, 0) || s.MinConfidence < .90 || s.MinConfidence > 1 {
+	if s.TimeoutSeconds < 1 || s.TimeoutSeconds > 30 || s.DangerThreshold < 0 || s.DangerThreshold > 100 {
 		return errors.New("invalid judge limits")
 	}
 	for _, rule := range s.Exclusions {
@@ -378,8 +376,8 @@ func (s JudgeSettings) effective(projectID string) (JudgeSettings, error) {
 	if o.TimeoutSeconds != nil {
 		s.TimeoutSeconds = *o.TimeoutSeconds
 	}
-	if o.MinConfidence != nil {
-		s.MinConfidence = *o.MinConfidence
+	if o.DangerThreshold != nil {
+		s.DangerThreshold = *o.DangerThreshold
 	}
 	if o.Exclusions != nil {
 		s.Exclusions = append([]string(nil), (*o.Exclusions)...)

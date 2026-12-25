@@ -22,6 +22,21 @@ extension LiveSession {
     }
 }
 
+struct PeerDangerLabel: View {
+    let danger: ApprovalDanger
+    let language: UILanguage
+
+    var body: some View {
+        if danger.warns {
+            Label(language.approvalInsight(danger), systemImage: "exclamationmark.triangle.fill")
+                .bold().foregroundStyle(.red).padding(6)
+                .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(.red, lineWidth: 2))
+        } else {
+            Text(verbatim: language.approvalInsight(danger))
+        }
+    }
+}
+
 struct LiveSessionPanel: View {
     let store: AppStore
     let control: LiveControl
@@ -153,6 +168,7 @@ struct LiveSessionPanel: View {
         ForEach(live.approvals ?? []) { approval in
             Divider()
             Text(verbatim: language.approvalTitle(approval.title)).bold()
+            if let danger = approval.danger { PeerDangerLabel(danger: danger, language: language) }
             if let summary = approval.approvalSummary { Text(verbatim: language.approvalMessage(summary)) }
             if let reason = approval.approvalReason { Text(verbatim: language.approvalMessage(reason)) }
             if live.scope != "full" {
@@ -171,6 +187,7 @@ struct LiveSessionPanel: View {
                     deviceId \(operation.deviceId) · turnId \(operation.turnId)
                     requestId \(approval.requestId) · optionId \(option.optionId)
                     \(language.approvalTitle(approval.title))
+                    \(approval.danger.map(language.approvalInsight) ?? "")
                     \(language.approvalMessage(approval.approvalSummary ?? ""))
                     \(language.approvalMessage(approval.approvalReason ?? ""))
                     \(approval.command ?? "")

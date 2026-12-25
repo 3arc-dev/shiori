@@ -826,8 +826,9 @@ public struct AgentEventItem: Codable, Equatable, Sendable, Identifiable {
     public var outcome: String?
     public var approvalSummary: String?
     public var approvalReason: String?
-    public var approvalConfidence: Double?
-    public var approvalRisk: String?
+    public var approvalDanger: Int?
+    public var approvalDangerThreshold: Int?
+    public var danger: ApprovalDanger? { ApprovalDanger(approvalDanger, threshold: approvalDangerThreshold) }
     public var approvalContext: ApprovalContext?
     public var approvalOperations: [String]?
     public var approvalSource: String?
@@ -871,8 +872,8 @@ public struct AgentEventItem: Codable, Equatable, Sendable, Identifiable {
             && lhs.outcome == rhs.outcome
             && lhs.approvalSummary == rhs.approvalSummary
             && lhs.approvalReason == rhs.approvalReason
-            && lhs.approvalConfidence == rhs.approvalConfidence
-            && lhs.approvalRisk == rhs.approvalRisk
+            && lhs.approvalDanger == rhs.approvalDanger
+            && lhs.approvalDangerThreshold == rhs.approvalDangerThreshold
             && lhs.approvalContext == rhs.approvalContext
             && lhs.approvalOperations == rhs.approvalOperations
             && lhs.approvalSource == rhs.approvalSource
@@ -897,7 +898,7 @@ public struct AgentEventItem: Codable, Equatable, Sendable, Identifiable {
         case type, text, name, input, output, status
         case requestId, title, appName, bundleId, serverName, options, decision, autoApproved, autoApprovedReason, commandCandidates
         case reasonCode, model, command, latencyMs, timestamp, outcome, approvalSummary, approvalReason, approvalContext
-        case approvalConfidence, approvalRisk
+        case approvalDanger, approvalDangerThreshold
         case approvalOperations, approvalSource, approvalRuleLines, approvalOutcome
         case message, kind, resetAt, line, used, size, startedAt
         case subtype, prompt, sentAt, attachments, queueMessageId
@@ -1006,11 +1007,15 @@ public struct AgentEventItem: Codable, Equatable, Sendable, Identifiable {
         self.outcome = outcomeValue.flatMap { ["decision_recorded", "response_sent", "completed", "outcome_unknown", "manual"].contains($0) ? $0 : nil }
         self.approvalSummary = try c.decodeIfPresent(String.self, forKey: .approvalSummary)
         self.approvalReason = try c.decodeIfPresent(String.self, forKey: .approvalReason)
-        self.approvalConfidence = try c.decodeIfPresent(Double.self, forKey: .approvalConfidence)
-        self.approvalRisk = try c.decodeIfPresent(String.self, forKey: .approvalRisk)
         self.approvalContext = try c.decodeIfPresent(ApprovalContext.self, forKey: .approvalContext)
         self.approvalOperations = try c.decodeIfPresent([String].self, forKey: .approvalOperations)
         self.approvalSource = try c.decodeIfPresent(String.self, forKey: .approvalSource)
+        if approvalSource != "secret" {
+            let pair = ApprovalDanger(try? c.decode(Int.self, forKey: .approvalDanger),
+                                      threshold: try? c.decode(Int.self, forKey: .approvalDangerThreshold))
+            approvalDanger = pair?.score
+            approvalDangerThreshold = pair?.threshold
+        }
         self.approvalRuleLines = try c.decodeIfPresent([Int].self, forKey: .approvalRuleLines)
         self.approvalOutcome = try c.decodeIfPresent(String.self, forKey: .approvalOutcome)
         self.commandCandidates = try c.decodeIfPresent([String].self, forKey: .commandCandidates)
@@ -2754,8 +2759,16 @@ public func resolveNewSessionSettings(
 
 // MARK: - Permission Popup
 
-public func isHighRiskApproval(_ risk: String?) -> Bool {
-    risk == "high"
+public struct ApprovalDanger: Equatable, Sendable {
+    public let score: Int
+    public let threshold: Int
+    public var warns: Bool { score >= 90 }
+
+    public init?(_ score: Int?, threshold: Int?) {
+        guard let score, let threshold, (0...100).contains(score), (0...100).contains(threshold) else { return nil }
+        self.score = score
+        self.threshold = threshold
+    }
 }
 
 public struct PendingPermissionRequest: Equatable, Sendable, Identifiable {
@@ -2769,8 +2782,9 @@ public struct PendingPermissionRequest: Equatable, Sendable, Identifiable {
     public var options: [PermissionOption]
     public var approvalSummary: String?
     public var approvalReason: String?
-    public var approvalConfidence: Double?
-    public var approvalRisk: String?
+    public var approvalDanger: Int?
+    public var approvalDangerThreshold: Int?
+    public var danger: ApprovalDanger? { ApprovalDanger(approvalDanger, threshold: approvalDangerThreshold) }
     public var approvalContext: ApprovalContext?
     public var commandCandidates: [String]
 
@@ -2792,8 +2806,8 @@ public struct PendingPermissionRequest: Equatable, Sendable, Identifiable {
         options: [PermissionOption],
         approvalSummary: String? = nil,
         approvalReason: String? = nil,
-        approvalConfidence: Double? = nil,
-        approvalRisk: String? = nil,
+        approvalDanger: Int? = nil,
+        approvalDangerThreshold: Int? = nil,
         approvalContext: ApprovalContext? = nil,
         commandCandidates: [String] = []
     ) {
@@ -2807,8 +2821,8 @@ public struct PendingPermissionRequest: Equatable, Sendable, Identifiable {
         self.options = options
         self.approvalSummary = approvalSummary
         self.approvalReason = approvalReason
-        self.approvalConfidence = approvalConfidence
-        self.approvalRisk = approvalRisk
+        self.approvalDanger = approvalDanger
+        self.approvalDangerThreshold = approvalDangerThreshold
         self.approvalContext = approvalContext
         self.commandCandidates = commandCandidates
     }
@@ -2859,8 +2873,8 @@ public func extractPendingPermissionRequests(from thread: ThreadItem) -> [Pendin
             options: event.options ?? [],
             approvalSummary: event.approvalSummary,
             approvalReason: event.approvalReason,
-            approvalConfidence: event.approvalConfidence,
-            approvalRisk: event.approvalRisk,
+            approvalDanger: event.approvalDanger,
+            approvalDangerThreshold: event.approvalDangerThreshold,
             approvalContext: event.approvalContext,
             commandCandidates: event.commandCandidates ?? []
         )

@@ -65,11 +65,12 @@ The default prefix is `~/.local`. Installation writes **both** executables, the 
 
 ### Review local approvals
 
-- The editor shows outstanding approvals for the current local session. A popup for another local session offers only explicit one-time choices. **Open** shows every option. Dismissal leaves the request pending. A red warning flags high risk. Risk and reviewer confidence describe different things and do not change the rules. Shiori checks for an answer from another client before reporting a conflict and never resubmits an answer.
+- The editor shows outstanding approvals for the current local session. A popup for another local session offers only explicit one-time choices. **Open** shows every option. Dismissal leaves the request pending. Scored requests show danger out of 100 and the threshold used for that decision. A red border and warning icon flag pending requests with danger of 90 or higher. Shiori checks for an answer from another client before reporting a conflict and never resubmits an answer.
 - After an interruption, use **Review unresolved approvals** to check the workspace and provider for side effects. **Mark reviewed** records your check. Inspect the conversation and queue before resending a draft.
 - In **Settings → Auto-approval**, review the last 100 approvals across sessions or just the selected session. Select one or more uncovered suggestions. **Check matches** uses the displayed records and flags previously denied requests that the new rules would match. With a saved, enabled session reviewer, **Organize with AI** sends eligible generated shell patterns to the named reviewer. Compare the result, restore the original if needed and check matches before adding anything to the draft. Saving remains a separate step.
 - Saving reviewer changes requires a local daemon that supports settings revisions. If prompted, update the daemon and reopen Settings. Rule-only edits can still be saved separately.
-- **Default prompt** shows the bundled reviewer instructions in the current interface language. Save and restart to apply a language change. Confidence and timeout edits can be saved independently of rules. If both change, Shiori saves them together. A conflicting destination change requires a fresh review.
+- **Auto-approve below** sets the danger threshold from 0 to 100. At the default of 50, a model score of 49 passes and 50 requires manual review. Projects inherit the global threshold unless you override it. Static rules and mandatory local checks are independent of this setting. **Test** shows the decision and review route without executing the command.
+- **Default prompt** shows the bundled reviewer instructions in the current interface language. Save and restart to apply a language change. Threshold and timeout edits can be saved independently of rules. If both change, Shiori saves them together. A conflicting destination change requires a fresh review.
 
 ### Continue a conversation
 

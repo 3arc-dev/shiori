@@ -93,7 +93,7 @@ func TestRemoteQueueChecksTurnAndRevalidatesBeforeStart(t *testing.T) {
 		t.Fatal(err)
 	}
 	delete(ui.active, thread.ID)
-	ui.drainQueue(thread.ID)
+	ui.DrainQueue(thread.ID)
 	if ui.active[thread.ID] != nil {
 		t.Fatal("revoked queue started automatically")
 	}

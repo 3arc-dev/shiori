@@ -34,7 +34,7 @@ func approvalIntegrationTLS(t *testing.T, decision string) *atomic.Int32 {
 		if r.Header.Get("Authorization") != "Bearer synthetic-key" {
 			t.Error("incorrect fixture credential")
 		}
-		inner, _ := json.Marshal(map[string]any{"decision": decision, "reason": "synthetic-private-reason", "confidence": 0.99})
+		inner, _ := json.Marshal(map[string]any{"danger": map[string]int{"allow": 15, "ask": 50}[decision], "summary": "Test.", "reason": "synthetic-private-reason"})
 		json.NewEncoder(w).Encode(map[string]any{"choices": []any{map[string]any{"message": map[string]any{"content": string(inner)}, "finish_reason": "stop"}}})
 	}))
 	pool := x509.NewCertPool()

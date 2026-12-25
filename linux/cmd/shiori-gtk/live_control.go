@@ -35,12 +35,38 @@ type liveTurn struct {
 
 type liveApproval struct {
 	RequestID, Title, Command, ApprovalSummary, ApprovalReason string
+	ApprovalDanger, ApprovalDangerThreshold                    *int
 	Options                                                    []liveOption
 }
 
 type liveOption struct{ OptionID, Name, Kind string }
 
+func (a liveApproval) score() (string, bool) {
+	return pendingDanger(a.ApprovalDanger, a.ApprovalDangerThreshold)
+}
+
+func liveApprovalHeading(requests []liveApproval) string {
+	title := tr("Pending approvals")
+	for _, a := range requests {
+		if _, high := a.score(); high {
+			return title + "  ·  ⚠ " + tr("High danger")
+		}
+	}
+	return title
+}
+
 func (a liveApproval) description() string {
+	score, high := a.score()
+	if score == "" {
+		return a.body()
+	}
+	if high {
+		score = "⚠  " + score
+	}
+	return score + "\n" + a.body()
+}
+
+func (a liveApproval) body() string {
 	text := approvalTitle(a.Title) + tr("\nRequest ID: ") + a.RequestID
 	for _, value := range []string{a.ApprovalSummary, a.ApprovalReason} {
 		if value != "" {

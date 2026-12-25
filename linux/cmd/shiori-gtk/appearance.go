@@ -312,7 +312,7 @@ func workspaceColors(c []string) map[string]string {
 	wash := blend(c[0], c[13], .115)
 	tool := blend(c[0], c[5], .035)
 	request := blend(c[0], c[9], .055)
-	risk := blend(c[0], "e34242", .13)
+	danger := blend(c[0], "e34242", .13)
 	edge := "e34242"
 	if contrast(edge, c[0]) < 3 {
 		edge = "720e16"
@@ -331,7 +331,7 @@ func workspaceColors(c []string) map[string]string {
 		"tool": tool, "toolText": readable(c[5], tool), "toolMuted": readable(secondary, tool),
 		"toolAccent": readable(c[13], tool), "toolAlert": readable(c[8], tool),
 		"request": request, "requestText": readable(c[5], request),
-		"risk": risk, "riskText": readable(c[5], risk), "riskEdge": edge,
+		"danger": danger, "dangerText": readable(c[5], danger), "dangerEdge": edge,
 		"accentText": readable(c[13], c[0]), "alertText": readable(c[8], c[0]),
 		"actionText": readable(c[0], c[13]), "deleteText": readable(c[0], c[8]),
 	}

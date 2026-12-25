@@ -5399,13 +5399,15 @@ type Event struct {
 	ApprovalOutcome    *string  `protobuf:"bytes,46,opt,name=approval_outcome,json=approvalOutcome,proto3,oneof" json:"approval_outcome,omitempty"`
 	// Unknown provider event fields are preserved for local, full-fidelity reads.
 	// MobileEvent deliberately has no extension payload.
-	ExtraJson          []byte           `protobuf:"bytes,47,opt,name=extra_json,json=extraJson,proto3,oneof" json:"extra_json,omitempty"`
-	ApprovalContext    *ApprovalContext `protobuf:"bytes,48,opt,name=approval_context,json=approvalContext,proto3" json:"approval_context,omitempty"`
-	LocalPresence      *LocalPresence   `protobuf:"bytes,49,opt,name=local_presence,json=localPresence,proto3" json:"local_presence,omitempty"`
-	ApprovalConfidence *float64         `protobuf:"fixed64,50,opt,name=approval_confidence,json=approvalConfidence,proto3,oneof" json:"approval_confidence,omitempty"`
-	ApprovalRisk       *string          `protobuf:"bytes,51,opt,name=approval_risk,json=approvalRisk,proto3,oneof" json:"approval_risk,omitempty"`
-	unknownFields      protoimpl.UnknownFields
-	sizeCache          protoimpl.SizeCache
+	ExtraJson               []byte           `protobuf:"bytes,47,opt,name=extra_json,json=extraJson,proto3,oneof" json:"extra_json,omitempty"`
+	ApprovalContext         *ApprovalContext `protobuf:"bytes,48,opt,name=approval_context,json=approvalContext,proto3" json:"approval_context,omitempty"`
+	LocalPresence           *LocalPresence   `protobuf:"bytes,49,opt,name=local_presence,json=localPresence,proto3" json:"local_presence,omitempty"`
+	ApprovalConfidence      *float64         `protobuf:"fixed64,50,opt,name=approval_confidence,json=approvalConfidence,proto3,oneof" json:"approval_confidence,omitempty"`
+	ApprovalRisk            *string          `protobuf:"bytes,51,opt,name=approval_risk,json=approvalRisk,proto3,oneof" json:"approval_risk,omitempty"`
+	ApprovalDanger          *int32           `protobuf:"varint,52,opt,name=approval_danger,json=approvalDanger,proto3,oneof" json:"approval_danger,omitempty"`
+	ApprovalDangerThreshold *int32           `protobuf:"varint,53,opt,name=approval_danger_threshold,json=approvalDangerThreshold,proto3,oneof" json:"approval_danger_threshold,omitempty"`
+	unknownFields           protoimpl.UnknownFields
+	sizeCache               protoimpl.SizeCache
 }
 
 func (x *Event) Reset() {
@@ -5795,6 +5797,20 @@ func (x *Event) GetApprovalRisk() string {
 	return ""
 }
 
+func (x *Event) GetApprovalDanger() int32 {
+	if x != nil && x.ApprovalDanger != nil {
+		return *x.ApprovalDanger
+	}
+	return 0
+}
+
+func (x *Event) GetApprovalDangerThreshold() int32 {
+	if x != nil && x.ApprovalDangerThreshold != nil {
+		return *x.ApprovalDangerThreshold
+	}
+	return 0
+}
+
 // Local display hints only. Never use these in matching or execution.
 type ApprovalContext struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -5890,38 +5906,40 @@ func (x *ApprovalContext) GetLocalPresence() *LocalPresence {
 
 // Display fields only. Do not forward raw events or unprojected provider payloads.
 type MobileEvent struct {
-	state              protoimpl.MessageState `protogen:"open.v1"`
-	Type               *string                `protobuf:"bytes,1,opt,name=type,proto3,oneof" json:"type,omitempty"`
-	Text               *string                `protobuf:"bytes,2,opt,name=text,proto3,oneof" json:"text,omitempty"`
-	Name               *string                `protobuf:"bytes,3,opt,name=name,proto3,oneof" json:"name,omitempty"`
-	Status             *string                `protobuf:"bytes,4,opt,name=status,proto3,oneof" json:"status,omitempty"`
-	StartedAt          *string                `protobuf:"bytes,5,opt,name=started_at,json=startedAt,proto3,oneof" json:"started_at,omitempty"`
-	Message            *string                `protobuf:"bytes,6,opt,name=message,proto3,oneof" json:"message,omitempty"`
-	Kind               *string                `protobuf:"bytes,7,opt,name=kind,proto3,oneof" json:"kind,omitempty"`
-	ResetAt            *string                `protobuf:"bytes,8,opt,name=reset_at,json=resetAt,proto3,oneof" json:"reset_at,omitempty"`
-	Used               *int64                 `protobuf:"varint,9,opt,name=used,proto3,oneof" json:"used,omitempty"`
-	Size               *int64                 `protobuf:"varint,10,opt,name=size,proto3,oneof" json:"size,omitempty"`
-	RequestId          *string                `protobuf:"bytes,11,opt,name=request_id,json=requestId,proto3,oneof" json:"request_id,omitempty"`
-	Title              *string                `protobuf:"bytes,12,opt,name=title,proto3,oneof" json:"title,omitempty"`
-	AppName            *string                `protobuf:"bytes,13,opt,name=app_name,json=appName,proto3,oneof" json:"app_name,omitempty"`
-	BundleId           *string                `protobuf:"bytes,14,opt,name=bundle_id,json=bundleId,proto3,oneof" json:"bundle_id,omitempty"`
-	ServerName         *string                `protobuf:"bytes,15,opt,name=server_name,json=serverName,proto3,oneof" json:"server_name,omitempty"`
-	Options            []*PermissionOption    `protobuf:"bytes,16,rep,name=options,proto3" json:"options,omitempty"`
-	Decision           *string                `protobuf:"bytes,17,opt,name=decision,proto3,oneof" json:"decision,omitempty"`
-	AutoApproved       *bool                  `protobuf:"varint,18,opt,name=auto_approved,json=autoApproved,proto3,oneof" json:"auto_approved,omitempty"`
-	AutoApprovedReason *string                `protobuf:"bytes,19,opt,name=auto_approved_reason,json=autoApprovedReason,proto3,oneof" json:"auto_approved_reason,omitempty"`
-	ReasonCode         *string                `protobuf:"bytes,20,opt,name=reason_code,json=reasonCode,proto3,oneof" json:"reason_code,omitempty"`
-	Model              *string                `protobuf:"bytes,21,opt,name=model,proto3,oneof" json:"model,omitempty"`
-	Command            *string                `protobuf:"bytes,22,opt,name=command,proto3,oneof" json:"command,omitempty"`
-	LatencyMs          *int64                 `protobuf:"varint,23,opt,name=latency_ms,json=latencyMs,proto3,oneof" json:"latency_ms,omitempty"`
-	Timestamp          *string                `protobuf:"bytes,24,opt,name=timestamp,proto3,oneof" json:"timestamp,omitempty"`
-	Outcome            *string                `protobuf:"bytes,25,opt,name=outcome,proto3,oneof" json:"outcome,omitempty"`
-	ApprovalSummary    *string                `protobuf:"bytes,26,opt,name=approval_summary,json=approvalSummary,proto3,oneof" json:"approval_summary,omitempty"`
-	ApprovalReason     *string                `protobuf:"bytes,27,opt,name=approval_reason,json=approvalReason,proto3,oneof" json:"approval_reason,omitempty"`
-	Input              *ProjectedInput        `protobuf:"bytes,28,opt,name=input,proto3" json:"input,omitempty"`
-	Output             *ProjectedScalar       `protobuf:"bytes,29,opt,name=output,proto3" json:"output,omitempty"`
-	unknownFields      protoimpl.UnknownFields
-	sizeCache          protoimpl.SizeCache
+	state                   protoimpl.MessageState `protogen:"open.v1"`
+	Type                    *string                `protobuf:"bytes,1,opt,name=type,proto3,oneof" json:"type,omitempty"`
+	Text                    *string                `protobuf:"bytes,2,opt,name=text,proto3,oneof" json:"text,omitempty"`
+	Name                    *string                `protobuf:"bytes,3,opt,name=name,proto3,oneof" json:"name,omitempty"`
+	Status                  *string                `protobuf:"bytes,4,opt,name=status,proto3,oneof" json:"status,omitempty"`
+	StartedAt               *string                `protobuf:"bytes,5,opt,name=started_at,json=startedAt,proto3,oneof" json:"started_at,omitempty"`
+	Message                 *string                `protobuf:"bytes,6,opt,name=message,proto3,oneof" json:"message,omitempty"`
+	Kind                    *string                `protobuf:"bytes,7,opt,name=kind,proto3,oneof" json:"kind,omitempty"`
+	ResetAt                 *string                `protobuf:"bytes,8,opt,name=reset_at,json=resetAt,proto3,oneof" json:"reset_at,omitempty"`
+	Used                    *int64                 `protobuf:"varint,9,opt,name=used,proto3,oneof" json:"used,omitempty"`
+	Size                    *int64                 `protobuf:"varint,10,opt,name=size,proto3,oneof" json:"size,omitempty"`
+	RequestId               *string                `protobuf:"bytes,11,opt,name=request_id,json=requestId,proto3,oneof" json:"request_id,omitempty"`
+	Title                   *string                `protobuf:"bytes,12,opt,name=title,proto3,oneof" json:"title,omitempty"`
+	AppName                 *string                `protobuf:"bytes,13,opt,name=app_name,json=appName,proto3,oneof" json:"app_name,omitempty"`
+	BundleId                *string                `protobuf:"bytes,14,opt,name=bundle_id,json=bundleId,proto3,oneof" json:"bundle_id,omitempty"`
+	ServerName              *string                `protobuf:"bytes,15,opt,name=server_name,json=serverName,proto3,oneof" json:"server_name,omitempty"`
+	Options                 []*PermissionOption    `protobuf:"bytes,16,rep,name=options,proto3" json:"options,omitempty"`
+	Decision                *string                `protobuf:"bytes,17,opt,name=decision,proto3,oneof" json:"decision,omitempty"`
+	AutoApproved            *bool                  `protobuf:"varint,18,opt,name=auto_approved,json=autoApproved,proto3,oneof" json:"auto_approved,omitempty"`
+	AutoApprovedReason      *string                `protobuf:"bytes,19,opt,name=auto_approved_reason,json=autoApprovedReason,proto3,oneof" json:"auto_approved_reason,omitempty"`
+	ReasonCode              *string                `protobuf:"bytes,20,opt,name=reason_code,json=reasonCode,proto3,oneof" json:"reason_code,omitempty"`
+	Model                   *string                `protobuf:"bytes,21,opt,name=model,proto3,oneof" json:"model,omitempty"`
+	Command                 *string                `protobuf:"bytes,22,opt,name=command,proto3,oneof" json:"command,omitempty"`
+	LatencyMs               *int64                 `protobuf:"varint,23,opt,name=latency_ms,json=latencyMs,proto3,oneof" json:"latency_ms,omitempty"`
+	Timestamp               *string                `protobuf:"bytes,24,opt,name=timestamp,proto3,oneof" json:"timestamp,omitempty"`
+	Outcome                 *string                `protobuf:"bytes,25,opt,name=outcome,proto3,oneof" json:"outcome,omitempty"`
+	ApprovalSummary         *string                `protobuf:"bytes,26,opt,name=approval_summary,json=approvalSummary,proto3,oneof" json:"approval_summary,omitempty"`
+	ApprovalReason          *string                `protobuf:"bytes,27,opt,name=approval_reason,json=approvalReason,proto3,oneof" json:"approval_reason,omitempty"`
+	Input                   *ProjectedInput        `protobuf:"bytes,28,opt,name=input,proto3" json:"input,omitempty"`
+	Output                  *ProjectedScalar       `protobuf:"bytes,29,opt,name=output,proto3" json:"output,omitempty"`
+	ApprovalDanger          *int32                 `protobuf:"varint,30,opt,name=approval_danger,json=approvalDanger,proto3,oneof" json:"approval_danger,omitempty"`
+	ApprovalDangerThreshold *int32                 `protobuf:"varint,31,opt,name=approval_danger_threshold,json=approvalDangerThreshold,proto3,oneof" json:"approval_danger_threshold,omitempty"`
+	unknownFields           protoimpl.UnknownFields
+	sizeCache               protoimpl.SizeCache
 }
 
 func (x *MobileEvent) Reset() {
@@ -6155,6 +6173,20 @@ func (x *MobileEvent) GetOutput() *ProjectedScalar {
 		return x.Output
 	}
 	return nil
+}
+
+func (x *MobileEvent) GetApprovalDanger() int32 {
+	if x != nil && x.ApprovalDanger != nil {
+		return *x.ApprovalDanger
+	}
+	return 0
+}
+
+func (x *MobileEvent) GetApprovalDangerThreshold() int32 {
+	if x != nil && x.ApprovalDangerThreshold != nil {
+		return *x.ApprovalDangerThreshold
+	}
+	return 0
 }
 
 // The legacy input is the selected value itself, with no oneof key.
@@ -8181,7 +8213,7 @@ const file_shiori_session_v1_session_proto_rawDesc = "" +
 	"\x05_typeB\a\n" +
 	"\x05_nameB\t\n" +
 	"\a_statusB\r\n" +
-	"\v_started_at\"\xa7\x14\n" +
+	"\v_started_at\"\xc8\x15\n" +
 	"\x05Event\x12\x17\n" +
 	"\x04type\x18\x01 \x01(\tH\x00R\x04type\x88\x01\x01\x12\x17\n" +
 	"\x04text\x18\x02 \x01(\tH\x01R\x04text\x88\x01\x01\x12\x17\n" +
@@ -8244,7 +8276,9 @@ const file_shiori_session_v1_session_proto_rawDesc = "" +
 	"\x10approval_context\x180 \x01(\v2\".shiori.session.v1.ApprovalContextR\x0fapprovalContext\x12G\n" +
 	"\x0elocal_presence\x181 \x01(\v2 .shiori.session.v1.LocalPresenceR\rlocalPresence\x124\n" +
 	"\x13approval_confidence\x182 \x01(\x01H+R\x12approvalConfidence\x88\x01\x01\x12(\n" +
-	"\rapproval_risk\x183 \x01(\tH,R\fapprovalRisk\x88\x01\x01B\a\n" +
+	"\rapproval_risk\x183 \x01(\tH,R\fapprovalRisk\x88\x01\x01\x12,\n" +
+	"\x0fapproval_danger\x184 \x01(\x05H-R\x0eapprovalDanger\x88\x01\x01\x12?\n" +
+	"\x19approval_danger_threshold\x185 \x01(\x05H.R\x17approvalDangerThreshold\x88\x01\x01B\a\n" +
 	"\x05_typeB\a\n" +
 	"\x05_textB\a\n" +
 	"\x05_nameB\t\n" +
@@ -8298,7 +8332,9 @@ const file_shiori_session_v1_session_proto_rawDesc = "" +
 	"\x11_approval_outcomeB\r\n" +
 	"\v_extra_jsonB\x16\n" +
 	"\x14_approval_confidenceB\x10\n" +
-	"\x0e_approval_risk\"\xe1\x02\n" +
+	"\x0e_approval_riskB\x12\n" +
+	"\x10_approval_dangerB\x1c\n" +
+	"\x1a_approval_danger_threshold\"\xe1\x02\n" +
 	"\x0fApprovalContext\x12)\n" +
 	"\rjustification\x18\x01 \x01(\tH\x00R\rjustification\x88\x01\x01\x12\x14\n" +
 	"\x05steps\x18\x02 \x03(\tR\x05steps\x12\x1b\n" +
@@ -8312,7 +8348,7 @@ const file_shiori_session_v1_session_proto_rawDesc = "" +
 	"\x0e_justificationB\t\n" +
 	"\a_scriptB\x0e\n" +
 	"\f_script_noteB\r\n" +
-	"\v_extra_json\"\x81\v\n" +
+	"\v_extra_json\"\xa2\f\n" +
 	"\vMobileEvent\x12\x17\n" +
 	"\x04type\x18\x01 \x01(\tH\x00R\x04type\x88\x01\x01\x12\x17\n" +
 	"\x04text\x18\x02 \x01(\tH\x01R\x04text\x88\x01\x01\x12\x17\n" +
@@ -8349,7 +8385,9 @@ const file_shiori_session_v1_session_proto_rawDesc = "" +
 	"\x10approval_summary\x18\x1a \x01(\tH\x18R\x0fapprovalSummary\x88\x01\x01\x12,\n" +
 	"\x0fapproval_reason\x18\x1b \x01(\tH\x19R\x0eapprovalReason\x88\x01\x01\x127\n" +
 	"\x05input\x18\x1c \x01(\v2!.shiori.session.v1.ProjectedInputR\x05input\x12:\n" +
-	"\x06output\x18\x1d \x01(\v2\".shiori.session.v1.ProjectedScalarR\x06outputB\a\n" +
+	"\x06output\x18\x1d \x01(\v2\".shiori.session.v1.ProjectedScalarR\x06output\x12,\n" +
+	"\x0fapproval_danger\x18\x1e \x01(\x05H\x1aR\x0eapprovalDanger\x88\x01\x01\x12?\n" +
+	"\x19approval_danger_threshold\x18\x1f \x01(\x05H\x1bR\x17approvalDangerThreshold\x88\x01\x01B\a\n" +
 	"\x05_typeB\a\n" +
 	"\x05_textB\a\n" +
 	"\x05_nameB\t\n" +
@@ -8380,7 +8418,9 @@ const file_shiori_session_v1_session_proto_rawDesc = "" +
 	"\n" +
 	"\b_outcomeB\x13\n" +
 	"\x11_approval_summaryB\x12\n" +
-	"\x10_approval_reason\"\xd9\x01\n" +
+	"\x10_approval_reasonB\x12\n" +
+	"\x10_approval_dangerB\x1c\n" +
+	"\x1a_approval_danger_threshold\"\xd9\x01\n" +
 	"\x0eProjectedInput\x12\x14\n" +
 	"\x04text\x18\x01 \x01(\tH\x00R\x04text\x12<\n" +
 	"\x06fields\x18\x02 \x01(\v2\".shiori.session.v1.ProjectedFieldsH\x00R\x06fields\x12:\n" +

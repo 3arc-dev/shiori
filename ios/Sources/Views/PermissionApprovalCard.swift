@@ -10,6 +10,7 @@ struct PermissionApprovalItem: Identifiable, Equatable, Sendable {
     let serverName: String?
     let approvalSummary: String?
     let approvalReason: String?
+    let danger: ApprovalDanger?
     let options: [PermissionOption]
 
     var id: String { "\(turnID):\(requestID)" }
@@ -71,6 +72,7 @@ enum PermissionApprovalState: Equatable, Sendable {
                 serverName: normalized(event.serverName),
                 approvalSummary: normalized(event.approvalSummary),
                 approvalReason: normalized(event.approvalReason),
+                danger: event.danger,
                 options: event.options ?? []
             )
         }
@@ -135,7 +137,7 @@ struct PermissionApprovalCard: View {
                 }
 
             case .pending(let items, let blockedReason):
-                header(count: items.count > 1 ? items.count : nil)
+                header(count: items.count > 1 ? items.count : nil, warns: items.contains { $0.danger?.warns == true })
                 if isAnswering {
                     HStack(spacing: 8) {
                         ProgressView()
@@ -175,18 +177,18 @@ struct PermissionApprovalCard: View {
         }
     }
 
-    private func header(count: Int?) -> some View {
+    private func header(count: Int?, warns: Bool = false) -> some View {
         HStack(spacing: 8) {
-            Label(UIString.statusAwaiting.text(language), systemImage: "hand.raised.fill")
+            Label(UIString.statusAwaiting.text(language), systemImage: warns ? "exclamationmark.triangle.fill" : "hand.raised.fill")
                 .font(.subheadline.weight(.semibold))
-                .foregroundStyle(.orange)
+                .foregroundStyle(warns ? Color.red : .orange)
             if let count {
                 Text(japanese ? "\(count) 件" : "\(count) requests")
                     .font(.caption.weight(.semibold))
                     .padding(.horizontal, 8)
                     .padding(.vertical, 2)
-                    .background(.orange.opacity(0.16), in: Capsule())
-                    .foregroundStyle(.orange)
+                    .background((warns ? Color.red : .orange).opacity(0.16), in: Capsule())
+                    .foregroundStyle(warns ? Color.red : .orange)
             }
             Spacer()
         }
@@ -226,6 +228,14 @@ struct PermissionApprovalCard: View {
             }
             .frame(maxHeight: total == 1 ? 130 : 96)
 
+            if let danger = item.danger {
+                if danger.warns {
+                    Label(language.approvalInsight(danger), systemImage: "exclamationmark.triangle.fill")
+                        .font(.subheadline.bold()).foregroundStyle(.red)
+                } else {
+                    Text(verbatim: language.approvalInsight(danger)).font(.subheadline)
+                }
+            }
             if let reason = item.approvalReason {
                 VStack(alignment: .leading, spacing: 2) {
                     if let summary = item.approvalSummary {
@@ -251,6 +261,12 @@ struct PermissionApprovalCard: View {
                         optionButton(item: item, option: option, disabled: disabled)
                     }
                 }
+            }
+        }
+        .padding(item.danger?.warns == true ? 8 : 0)
+        .overlay {
+            if item.danger?.warns == true {
+                RoundedRectangle(cornerRadius: 9).strokeBorder(.red, lineWidth: 2)
             }
         }
     }
