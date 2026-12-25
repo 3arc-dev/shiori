@@ -339,14 +339,13 @@ final class AppStore {
 
     private let serverProcess = ServerProcess()
     private var api: APIClient?
-    private var localMachineId: String?
 
     var liveClient: APIClient? { daemonConnected ? api : nil }
 
     func liveControl(for thread: ThreadItem) -> LiveControl? {
         guard thread.readOnly, thread.id == selectedThreadId,
               let owner = thread.ownerMachineId ?? thread.ref?.machineId,
-              !owner.isEmpty, owner != localMachineId else { return nil }
+              !owner.isEmpty, let local = coreStatus?.machineId, !local.isEmpty, owner != local else { return nil }
         let ref = ThreadRef(machineId: owner, threadId: thread.id)
         guard thread.ref == nil || thread.ref == ref else { return nil }
         return peerConnections.control(for: ref)
@@ -782,7 +781,7 @@ final class AppStore {
                         await client.close()
                         throw APIError.invalidResponse(UIString.storeDaemonMismatch.text(UILanguage.stored()))
                     }
-                    self.localMachineId = status.machineId
+                    self.coreStatus = status
                     if let local = info.localVersion, local != status.version {
                         self.coreNotice = String(format: UIString.storeDaemonVersionMismatch.text(UILanguage.stored()), status.version, local)
                     }
@@ -833,6 +832,7 @@ final class AppStore {
         let wasDaemon = daemonConnected
         api = nil
         daemonConnected = false
+        coreStatus = nil
         guard let currentAPI else {
             serverProcess.stop()
             return
@@ -2023,7 +2023,7 @@ final class AppStore {
 
     func loadCoreStatus() async {
         guard let api else { return }
-        if let status = try? await api.fetchStatus() {
+        if let status = try? await api.fetchStatus(), self.api === api {
             self.coreStatus = status
         }
     }

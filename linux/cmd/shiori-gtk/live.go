@@ -252,7 +252,10 @@ func (p *livePanel) render(note string) {
 		return
 	}
 	if c := s.promptCommand(); st.needsReview(c) {
-		p.notice.SetText(tr("The turn or execution settings changed. Review the latest prompt and permissions."))
+		if !enabled {
+			return
+		}
+		p.notice.SetText(strings.TrimSpace(note + "\n" + tr("The turn or execution settings changed. Review the latest prompt and permissions.")))
 		p.notice.SetVisible(true)
 		p.actions.Append(button(tr("Use this text for the current turn and settings"), func() {
 			if p.w.live == p && p.session.promptCommand() == c && !st.busy && st.pending == nil {
@@ -457,7 +460,7 @@ func (w *window) issueLive(st *liveState, c liveControl, method string, done fun
 				st.finish(root, c, reply.Outcome, reply.rpcErr)
 				switch {
 				case reply.rpcErr != nil:
-					st.message = daemonAdvice()
+					st.message = liveProblem("unknown")
 				case reply.Outcome == "rejected":
 					st.message = tr("Operation rejected. ") + liveProblem(reply.Problem)
 				case reply.Outcome != "accepted":

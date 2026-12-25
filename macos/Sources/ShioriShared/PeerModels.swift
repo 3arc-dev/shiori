@@ -133,7 +133,7 @@ extension PermissionOption {
     }
 }
 
-public struct PeerApproval: Decodable, Identifiable, Sendable {
+public struct PeerApproval: Decodable, Identifiable, Sendable, Equatable {
     public let requestId: String
     public let title: String
     public let command: String?

@@ -188,10 +188,21 @@ func (p peerPage) targetSession(target peerTarget, scope, id, note string) {
 		st := p.w.liveStateFor(ref)
 		args := target.args()
 		args["id"] = id
+		pending := st.pending
 		var session peerSession
 		sheet.call("targets.session", args, &session, func(err error) {
 			refresh.SetSensitive(true)
 			clear(content)
+			if st.storageErr != nil {
+				content.Append(paragraph(tr("Cannot access the local operation record. Check local directory permissions."), "error"))
+			} else if st.busy {
+				content.Append(paragraph(tr("Sending…")))
+			} else if st.pending != nil {
+				sheet.reviewPending(content, st, target.DeviceID, func() bool {
+					return err == nil && id == session.ID && pending == st.pending &&
+						p.w.liveStates[ref] == st && p.w.core != nil && p.w.core.Daemon()
+				}, load)
+			}
 			if err != nil {
 				content.Append(paragraph(errorText(err), "error"))
 				return
@@ -201,13 +212,6 @@ func (p peerPage) targetSession(target peerTarget, scope, id, note string) {
 				return
 			}
 			content.Append(paragraph(session.Title+"\n"+providerName(session.Provider)+"  ·  "+statusText(session.Status), "heading"))
-			if st.storageErr != nil {
-				content.Append(paragraph(tr("Cannot access the local operation record. Check local directory permissions."), "error"))
-			} else if st.busy {
-				content.Append(paragraph(tr("Sending…")))
-			} else if st.pending != nil {
-				sheet.reviewPending(content, st, target.DeviceID, func() bool { return p.w.liveStates[ref] == st && p.w.core != nil && p.w.core.Daemon() }, load)
-			}
 			content.Append(label(tr("Pending approvals"), "heading"))
 			if len(session.Approvals) == 0 {
 				content.Append(paragraph(tr("No pending approvals."), "dim-label"))

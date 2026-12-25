@@ -1101,17 +1101,8 @@ func (u *UI) AnswerFrom(ctx context.Context, id, turnID, requestID, optionID, de
 	case <-ctx.Done():
 		return ctx.Err()
 	}
-	select {
-	case err := <-answer.result:
-		return err
-	case <-job.done:
-		select {
-		case err := <-answer.result:
-			return err
-		default:
-			return domain.ErrConflict
-		}
-	}
+	// Once received, every handler returns a result even if the run ends.
+	return <-answer.result
 }
 
 func (u *UI) ReadThread(ref string) (domain.Thread, uint64, []domain.Project, error) {

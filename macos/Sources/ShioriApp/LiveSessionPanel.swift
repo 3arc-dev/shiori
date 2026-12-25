@@ -6,6 +6,7 @@ struct LiveSessionPanel: View {
     let control: LiveControl
     let language: UILanguage
     let onEscape: () -> Void
+    @State private var confirmation: PeerConfirmation?
 
     private struct Watch: Equatable {
         let client: ObjectIdentifier?
@@ -69,7 +70,8 @@ struct LiveSessionPanel: View {
         .padding(.horizontal, 16)
         .padding(.vertical, 8)
         .background(.quaternary.opacity(0.3))
-        .onDisappear { control.detach() }
+        .peerConfirmation($confirmation, language: language)
+        .onDisappear { confirmation = nil; control.detach() }
         .task(id: Watch(client: api.map(ObjectIdentifier.init), revision: control.revision)) {
             await control.observe(api)
         }
@@ -110,11 +112,7 @@ struct LiveSessionPanel: View {
             Text(ja ? "ローカル daemon を有効にして接続を確認してください。同期履歴は引き続き閲覧できます。" :
                     "Enable the local daemon and check the connection. Synced history remains available.")
         }
-        if control.storageFailed {
-            Text(ja ? "操作記録を読み書きできません。ローカルの空き容量と権限を確認し、再起動してください。" :
-                    "Cannot access the operation record. Check local disk space and permissions, then restart.")
-                .foregroundStyle(.red)
-        }
+        LiveStorageNotice(control: control, language: language)
         if let operation = control.pending {
             LiveReceipt(control: control, operation: operation, language: language,
                         checked: control.session?.online == true ? control.session?.ref : nil,
@@ -145,7 +143,22 @@ struct LiveSessionPanel: View {
             ForEach(approval.options) { option in
                 let operation = LiveOperation(live, action: .answer, requestId: approval.requestId, optionId: option.id)
                 Button {
-                    if let operation { perform(operation, api: api) }
+                    guard let operation else { return }
+                    let detail = """
+                    \(operation.name) · \(operation.machineId) · \(operation.id)
+                    deviceId \(operation.deviceId) · turnId \(operation.turnId)
+                    requestId \(approval.requestId) · optionId \(option.optionId)
+                    \(language.approvalTitle(approval.title))
+                    \(language.approvalMessage(approval.approvalSummary ?? ""))
+                    \(language.approvalMessage(approval.approvalReason ?? ""))
+                    \(approval.command ?? "")
+
+                    \(UIString.peerOption.text(language)) · \(option.remoteLabel(language))
+                    """
+                    confirmation = PeerConfirmation(title: UIString.peerAnswer.text(language),
+                                                    detail: detail, destructive: false) {
+                        perform(operation, api: api, approval: approval)
+                    }
                 } label: {
                     Text(verbatim: option.remoteLabel(language)).multilineTextAlignment(.leading)
                         .fixedSize(horizontal: false, vertical: true)
@@ -181,11 +194,27 @@ struct LiveSessionPanel: View {
             .disabled(control.needsReview(live) || LiveOperation(live, action: action, prompt: control[target]) == nil)
     }
 
-    private func perform(_ operation: LiveOperation, api: APIClient) {
+    private func perform(_ operation: LiveOperation, api: APIClient, approval: PeerApproval? = nil) {
         Task { @MainActor in
             guard store.liveClient === api, let selected = store.selectedThread,
                   store.liveControl(for: selected) === control else { return }
+            if let approval, control.session?.approvals?.contains(approval) != true { return }
             await control.perform(operation, via: api)
+        }
+    }
+}
+
+struct LiveStorageNotice: View {
+    let control: LiveControl
+    let language: UILanguage
+
+    var body: some View {
+        if control.storageFailed {
+            Text(language.resolved() == .japanese ?
+                 "操作記録を読み書きできません。ローカルの空き容量と権限を確認してください。" :
+                 "Cannot access the operation record. Check local disk space and permissions.")
+                .foregroundStyle(.red)
+            Button(UIString.reload.text(language)) { control.reloadJournal() }
         }
     }
 }
@@ -218,7 +247,7 @@ struct LiveReceipt: View {
             Button(ja ? "所有マシンで結果を確認済み・ロックを解除" : "I checked the result on the owner. Unlock controls") {
                 if let checked { control.confirmAfterReview(operation, checked: checked) }
             }
-            .disabled(checked != control.journal.ref)
+            .disabled(control.storageFailed || checked != control.journal.ref)
         }
     }
 }

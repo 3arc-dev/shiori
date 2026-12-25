@@ -88,9 +88,15 @@ final class LiveControl {
 
     init(root: URL, ref: ThreadRef) {
         journal = LiveJournal(root: root, ref: ref)
+        reloadJournal()
+    }
+
+    func reloadJournal() {
+        guard !busy else { return }
         do {
             pending = try journal.load()
-            if let pending, let prompt = pending.prompt {
+            storageFailed = false
+            if let pending, let prompt = pending.prompt, drafts[pending.registration] == nil {
                 drafts[pending.registration] = prompt
                 contexts[pending.registration] = pending
             }
@@ -185,7 +191,7 @@ final class LiveControl {
         }
     }
 
-    func perform(_ operation: LiveOperation, via api: APIClient) async {
+    func perform(_ operation: LiveOperation, via api: APIClient, timeout: Duration = .seconds(90)) async {
         guard !locked, client === api, let session,
               LiveOperation(session, action: operation.action, prompt: operation.prompt,
                             requestId: operation.requestId, optionId: operation.optionId) == operation,
@@ -193,7 +199,15 @@ final class LiveControl {
         guard begin(operation) else { return }
         let response: LiveOutcome?
         do {
-            response = try await api.controlTargetSession(operation)
+            response = try await withThrowingTaskGroup(of: LiveOutcome.self) { group in
+                group.addTask { try await api.controlTargetSession(operation) }
+                group.addTask {
+                    try await Task.sleep(for: timeout)
+                    throw URLError(.timedOut)
+                }
+                defer { group.cancelAll() }
+                return try await group.next()
+            }
         } catch {
             response = Self.localRejection(error)
         }
@@ -222,6 +236,8 @@ final class LiveControl {
         do {
             try journal.save(operation)
         } catch {
+            revision += 1
+            session = nil
             storageFailed = true
             return false
         }

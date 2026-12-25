@@ -50,6 +50,7 @@ private actor LiveTransport: TestRPCTransport {
             calls.append(params)
             let sent = try JSONDecoder().decode(LiveOperation.self, from: params)
             recordedBeforeCall = try journal.load() == sent
+            if outcome == "stall" { try await Task.sleep(for: .seconds(10)) }
             if outcome == "oversize" { throw APIError.rpc(code: "request_too_large", message: "Too large") }
             guard let outcome else { throw URLError(.networkConnectionLost) }
             return try JSONEncoder().encode(["outcome": outcome])
@@ -157,8 +158,27 @@ final class LiveControlTests: XCTestCase {
         await blocked.refresh(api)
         await blocked.perform(operation, via: api)
         XCTAssertTrue(blocked.storageFailed)
+        try FileManager.default.removeItem(at: invalidRoot)
+        blocked.reloadJournal()
+        XCTAssertFalse(blocked.locked)
         let count = await transport.calls.count
         XCTAssertEqual(count, 1)
+    }
+
+    func testTimeoutKeepsJournalAndInvalidatesPreviousReview() async throws {
+        defer { try? FileManager.default.removeItem(at: root) }
+        let control = LiveControl(root: root, ref: ref)
+        let transport = LiveTransport(control.journal)
+        let api = APIClient(transport: transport)
+        await transport.configure(outcome: "stall")
+        await control.refresh(api)
+        let revision = control.revision
+        let stop = try XCTUnwrap(LiveOperation(try XCTUnwrap(control.session), action: .stop))
+        await control.perform(stop, via: api, timeout: .milliseconds(50))
+        XCTAssertFalse(control.busy)
+        XCTAssertNotEqual(control.revision, revision)
+        XCTAssertEqual(control.pending, stop)
+        XCTAssertEqual(try control.journal.load(), stop)
     }
 
     func testLatePollCannotReenableOldTurnAfterStop() async throws {

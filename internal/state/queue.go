@@ -321,7 +321,10 @@ func (tx *Tx) startIndependent(id string, h historyThread, local *localThread, m
 	if generation == 0 {
 		return Started{}, domain.ErrConflict
 	}
-	if local.Draft != nil && local.Generation == generation {
+	// Do not republish an already consumed draft if the history append fails.
+	if local.Generation <= h.generation {
+		local.Draft = nil
+	} else if local.Draft != nil && local.Generation == generation {
 		local.Generation++
 		if local.Generation == 0 {
 			return Started{}, domain.ErrConflict

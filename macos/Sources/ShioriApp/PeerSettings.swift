@@ -127,7 +127,7 @@ private func withPeerClient<Value: Sendable>(
     }
 }
 
-private struct PeerConfirmation: Identifiable {
+struct PeerConfirmation: Identifiable {
     let id = UUID()
     let title: String
     let detail: String
@@ -221,27 +221,33 @@ private struct PeerLifecycle: ViewModifier {
                 if phase == .active && !work.busy && work.confirmation == nil { reload() }
             }
             .onDisappear { work.cancel() }
-            .sheet(item: $work.confirmation) { item in
-                VStack(alignment: .leading, spacing: 16) {
-                    Text(verbatim: item.title).font(.headline)
-                    ScrollView {
-                        Text(verbatim: item.detail)
-                            .textSelection(.enabled)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                    HStack {
-                        Spacer()
-                        Button(UIString.cancel.text(language)) { work.confirmation = nil }
-                            .keyboardShortcut(Keymap.current.shortcut("dialog.cancel"))
-                        Button(item.title, role: item.destructive ? .destructive : nil) {
-                            work.confirmation = nil
-                            item.action()
-                        }
+            .peerConfirmation($work.confirmation, language: language)
+    }
+}
+
+extension View {
+    func peerConfirmation(_ confirmation: Binding<PeerConfirmation?>, language: UILanguage) -> some View {
+        sheet(item: confirmation) { item in
+            VStack(alignment: .leading, spacing: 16) {
+                Text(verbatim: item.title).font(.headline)
+                ScrollView {
+                    Text(verbatim: item.detail)
+                        .textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                HStack {
+                    Spacer()
+                    Button(UIString.cancel.text(language)) { confirmation.wrappedValue = nil }
+                        .keyboardShortcut(Keymap.current.shortcut("dialog.cancel"))
+                    Button(item.title, role: item.destructive ? .destructive : nil) {
+                        confirmation.wrappedValue = nil
+                        item.action()
                     }
                 }
-                .padding(24)
-                .frame(width: 460, height: 340)
             }
+            .padding(24)
+            .frame(width: 460, height: 340)
+        }
     }
 }
 
@@ -724,6 +730,7 @@ struct TargetSelection {
     var prompt = ""
     var sessionID = ""
     var session: PeerSession?
+    var sessionRevision: Int?
     var problem: String?
     var unknown = false
     var source: ThreadRef?
@@ -1168,14 +1175,18 @@ private struct TargetSettings: View {
             Text(UIString.peerSessions.text(language))
         }
 
+        let ref = ThreadRef(machineId: target.machineId, threadId: current.sessionID)
+        let control = current.sessionID.isEmpty ? nil : connections.control(for: ref)
+        if let control {
+            LiveStorageNotice(control: control, language: language)
+            if let operation = control.pending {
+                let fresh = current.session?.id == ref.threadId && current.sessionRevision == control.revision
+                LiveReceipt(control: control, operation: operation, language: language,
+                            checked: fresh ? ref : nil, deviceId: target.deviceId)
+            }
+        }
         if let session = current.session {
-            let ref = ThreadRef(machineId: target.machineId, threadId: session.id)
-            let control = connections.control(for: ref)
             Section {
-                if let control, let operation = control.pending {
-                    LiveReceipt(control: control, operation: operation, language: language,
-                                checked: ref, deviceId: target.deviceId)
-                }
                 Text(verbatim: "\(session.title) · \(session.provider) · \(statusLabel(session.status))")
                 if session.truncated { Text(UIString.peerShortened.text(language)).foregroundStyle(.secondary) }
                 Text(verbatim: session.output ?? UIString.peerNoResult.text(language))
@@ -1218,9 +1229,12 @@ private struct TargetSettings: View {
     }
 
     private func fetchSession(_ target: PeerTarget, id: String) async throws {
+        let ref = ThreadRef(machineId: target.machineId, threadId: id)
+        let revision = connections.control(for: ref)?.revision
         let session = try await withPeerClient { try await $0.targetSession(target, id: id) }
         guard session.id == id else { throw APIError.invalidResponse(UIString.peerMismatch.text(language)) }
         current.session = session
+        current.sessionRevision = revision
     }
 
     private func confirmAnswer(_ target: PeerTarget, session: PeerSession, turn: String,
