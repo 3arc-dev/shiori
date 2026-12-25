@@ -269,6 +269,7 @@ final class ShioriTests: XCTestCase {
         )
         let coordinator = promptEditor.makeCoordinator()
         let textView = PasteTextView()
+        textView.delegate = coordinator
         textView.string = ""
 
         textView.placeholder = "Enter a message"
@@ -301,6 +302,26 @@ final class ShioriTests: XCTestCase {
         coordinator.syncText(boundText, to: textView)
         XCTAssertEqual(textView.string, "")
         XCTAssertTrue(textView.showsPlaceholder)
+
+        // Cancelling a composition that replaced a selection must clear the draft too.
+        boundText = "hello"
+        coordinator.syncText(boundText, to: textView)
+        textView.setMarkedText("▽", selectedRange: NSRange(location: 1, length: 0),
+                               replacementRange: NSRange(location: 0, length: 5))
+        textView.setMarkedText("", selectedRange: NSRange(location: 0, length: 0),
+                               replacementRange: textView.markedRange())
+        XCTAssertTrue(textView.showsPlaceholder)
+        XCTAssertEqual(boundText, "")
+
+        // Unmarking during external replacement must not write the old composition back.
+        textView.setMarkedText("▽", selectedRange: NSRange(location: 1, length: 0),
+                               replacementRange: NSRange(location: 0, length: 0))
+        boundText = "/"
+        coordinator.syncText(boundText, to: textView)
+        XCTAssertEqual(textView.string, "/")
+        XCTAssertEqual(boundText, "/")
+        XCTAssertEqual(coordinator.lastKnownText, "/")
+        XCTAssertEqual(textView.accessibilityPlaceholderValue(), "Enter a message")
     }
 
     @MainActor
