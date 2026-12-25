@@ -226,6 +226,28 @@ func TestAttachmentLimits(t *testing.T) {
 	}
 }
 
+func TestApprovalOperationCode(t *testing.T) {
+	const op = `mcp shiori spawn_subsession {"prompt":"if a \u003c b {\n\tprint(\"line\\n\")\n}","provider":"agy"}`
+	const shell = `shell printf '\n'`
+	event := domain.Event{"approvalOperations": []any{op, shell}}
+	want := strings.Join([]string{
+		"mcp shiori spawn_subsession",
+		`  "prompt":`,
+		"    if a < b {",
+		"    \t" + `print("line\n")`,
+		"    }",
+		`  "provider": "agy"`,
+		shell,
+	}, "\n")
+	if got := approvalText(event); got != want {
+		t.Fatalf("approval text:\n%s\nwant:\n%s", got, want)
+	}
+	const malformed = `tool Edit {"text":"incomplete"`
+	if got := approvalText(domain.Event{"approvalOperations": []string{malformed}}); got != malformed {
+		t.Fatal(got)
+	}
+}
+
 func TestApprovalContextIsExplanatoryOnly(t *testing.T) {
 	ctx := map[string]any{
 		"justification": "Verify the change.", "steps": []any{"script", "tail:19"},

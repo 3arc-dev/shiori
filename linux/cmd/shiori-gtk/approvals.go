@@ -525,7 +525,7 @@ func (a *approvalEditor) history(s session, rules *gtk.TextView) {
 					card.Append(paragraph(approvalTitle(item.Title)))
 				}
 				if len(item.Operations) > 0 {
-					card.Append(paragraph(strings.Join(item.Operations, "\n"), "monospace"))
+					card.Append(paragraph(approvalOperationsText(item.Operations), "monospace"))
 				}
 				if item.Summary != "" {
 					card.Append(paragraph(approvalMessage(item.Summary)))

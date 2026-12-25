@@ -1,9 +1,12 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 
 	"github.com/3arc-dev/shiori/internal/domain"
@@ -16,6 +19,52 @@ func pretty(v any) string {
 	}
 	b, _ := json.MarshalIndent(v, "", "  ")
 	return string(b)
+}
+
+// Tool operations contain JSON arguments. Decode only that layer so escapes
+// inside the source code and literal shell commands stay intact.
+func approvalOperation(op string) string {
+	if !strings.HasPrefix(op, "mcp ") && !strings.HasPrefix(op, "tool ") {
+		return op
+	}
+	i := strings.Index(op, " {")
+	var args map[string]json.RawMessage
+	if i < 0 || json.Unmarshal([]byte(op[i+1:]), &args) != nil || len(args) == 0 {
+		return op
+	}
+	var out strings.Builder
+	out.WriteString(op[:i])
+	for _, key := range slices.Sorted(maps.Keys(args)) {
+		fmt.Fprintf(&out, "\n  %q:", key)
+		raw := args[key]
+		var value string
+		escaped := raw[0] == '"' && bytes.ContainsRune(raw, '\\')
+		if escaped && json.Unmarshal(raw, &value) == nil && !strings.ContainsRune(value, 0) {
+			out.WriteString("\n    ")
+			out.WriteString(strings.ReplaceAll(value, "\n", "\n    "))
+		} else {
+			out.WriteByte(' ')
+			out.Write(raw)
+		}
+	}
+	return out.String()
+}
+
+func approvalOperationsText(v any) string {
+	var lines []string
+	switch ops := v.(type) {
+	case []any:
+		for _, op := range ops {
+			lines = append(lines, approvalOperation(pretty(op)))
+		}
+	case []string:
+		for _, op := range ops {
+			lines = append(lines, approvalOperation(op))
+		}
+	default:
+		return pretty(v)
+	}
+	return strings.Join(lines, "\n")
 }
 
 func approvalText(event domain.Event) string {
@@ -32,7 +81,12 @@ func approvalText(event domain.Event) string {
 		if v == nil {
 			continue
 		}
-		text := pretty(v)
+		var text string
+		if key == "approvalOperations" {
+			text = approvalOperationsText(v)
+		} else {
+			text = pretty(v)
+		}
 		switch key {
 		case "title":
 			text = approvalTitle(text)
