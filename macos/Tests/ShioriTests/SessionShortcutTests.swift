@@ -67,6 +67,9 @@ final class SessionShortcutTests: XCTestCase {
 
     func testPaneNavigationDefaults() throws {
         let map = try Keymap(Keymap.defaults)
+        XCTAssertTrue(map.traversesSidebar)
+        XCTAssertFalse(try Keymap("messages.settings shift+tab").traversesSidebar)
+        XCTAssertFalse(try Keymap("sidebar.messages none\nsidebar.previousField shift+tab").traversesSidebar)
         XCTAssertEqual(map.action("sidebar", KeyStroke(.tab, [])), "messages")
         XCTAssertEqual(map.action("sidebar", KeyStroke(.tab, .shift)), "previousField")
         XCTAssertEqual(map.action("messages", KeyStroke(.tab, .shift)), "sidebar")

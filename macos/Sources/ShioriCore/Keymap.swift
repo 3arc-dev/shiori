@@ -177,6 +177,12 @@ package struct Keymap {
         return map
     }
 
+    // Saved keymaps may predate list traversal or explicitly disable it.
+    package var traversesSidebar: Bool {
+        action("sidebar", KeyStroke(.tab, [])) == "messages"
+            && action("sidebar", KeyStroke(.tab, .shift)) == "previousField"
+    }
+
     package func label(_ action: String) -> String { labels[action] ?? "—" }
 
     package func shortcut(_ action: String) -> KeyboardShortcut? {

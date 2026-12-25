@@ -223,7 +223,7 @@ final class AppStore {
     private static let recentTurnLimit = 6
     private var expandedHistory: Set<String> = []
     private(set) var loadingHistory = false
-    private var selectionGeneration = 0 {
+    private(set) var selectionGeneration = 0 {
         didSet {
             // A replacement load can take over the same ID before the old one finishes.
             for waiters in detailLoadWaiters.values {

@@ -3,7 +3,10 @@
 Tab cycles through the session list, messages, prompt and available provider,
 model and effort controls. Shift+Tab reverses the order. Tab accepts a
 highlighted completion first. Moving focus from the list with Tab leaves
-the current session open.
+the current session open. Tab skips the list during a compact file preview
+and when a saved keymap lacks either list traversal binding. To use the new
+keys with an older custom keymap, copy the new bindings from the defaults
+and remove the old Shift+Tab binding for `messages.settings`.
 
 Use the configurable session prefix (default Ctrl+B) followed by s for the
 session list or m for messages. From the prompt, Esc focuses messages and

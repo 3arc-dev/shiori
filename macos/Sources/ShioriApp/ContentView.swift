@@ -765,14 +765,17 @@ struct ContentView: View {
                     proxy.scrollTo(group.headerRowId)
                 }
             } else if let group = groups.first(where: { $0.moreRowId == id }) {
+                if action == "right" && showsAllSidebarThreads(in: group) { return .handled }
                 store.sidebarExpansion.toggleFullList(group.id)
                 sidebarScrollTarget = id
             } else {
                 let selection = store.selectThread(id, focusPrompt: false)
                 if action == "right" {
+                    let generation = store.selectionGeneration
                     Task {
                         await selection?.value
-                        guard isSidebarSessionListFocused, sidebarCursor.id == id, store.selectedThreadId == id else { return }
+                        guard store.selectionGeneration == generation, store.selectedThreadId == id,
+                              isSidebarSessionListFocused, sidebarCursor.id == id else { return }
                         runSessionShortcut(.messages)
                     }
                 }
@@ -1576,6 +1579,7 @@ struct ContentView: View {
                         Divider()
                         conversationView(thread)
                             .onChange(of: previousFieldTrigger) {
+                                guard canRun(.messages) else { return }
                                 if thread.readOnly || thread.isArchived {
                                     editorFocus = .messages
                                 } else {
@@ -1596,7 +1600,13 @@ struct ContentView: View {
                             }
                             .onChange(of: thread.id) { rewindDeadline = nil }
                             .onKeyPress { press in
-                                guard editorFocus == .messages else { return .ignored }
+                                // A focusable child such as the running banner can receive
+                                // message focus. Keep pane traversal available there.
+                                if editorFocus != .messages {
+                                    guard !(NSApp.keyWindow?.firstResponder is NSTextView),
+                                          let action = press.binding("messages"),
+                                          ["prompt", "settings", "sidebar"].contains(action) else { return .ignored }
+                                }
                                 return handleMessageKey(press, thread: thread, compact: compactEditor)
                             }
                             .frame(minHeight: 120)
@@ -2488,6 +2498,10 @@ struct ContentView: View {
         return settings
     }
 
+    private var canTraverseSidebar: Bool {
+        canRun(.sidebar) && Keymap.current.traversesSidebar
+    }
+
     private func focusSettings(backwards: Bool, thread: ThreadItem, compact: Bool) {
         let settings = availableSettings(thread)
         let index = settings.firstIndex(of: selectedSetting)
@@ -2496,7 +2510,7 @@ struct ContentView: View {
         if next < 0 {
             if store.canTypePrompt { store.focusPromptTrigger += 1 }
             else { editorFocus = .messages }
-        } else if next >= settings.count && canRun(.sidebar) {
+        } else if next >= settings.count && canTraverseSidebar {
             runSessionShortcut(.sidebar)
         } else if next >= settings.count {
             editorFocus = .messages
@@ -2525,7 +2539,17 @@ struct ContentView: View {
         }
         let pending = waitingForG
         waitingForG = false
-        if action == "sidebar" || (action == "prompt" && !store.canTypePrompt && press.key == .tab) {
+        if action == "sidebar" {
+            if KeyStroke(press.key, press.modifiers) == KeyStroke(.tab, .shift) && !canTraverseSidebar {
+                if !thread.readOnly && !thread.isArchived {
+                    focusSettings(backwards: true, thread: thread, compact: compact)
+                }
+            } else {
+                runSessionShortcut(.sidebar)
+            }
+            return .handled
+        }
+        if action == "prompt", !store.canTypePrompt, press.key == .tab, canTraverseSidebar {
             runSessionShortcut(.sidebar)
             return .handled
         }

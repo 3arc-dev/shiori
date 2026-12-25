@@ -66,6 +66,64 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
         return thread
     }
 
+    private func sendKey(_ window: NSWindow, _ text: String, _ code: UInt16, _ flags: NSEvent.ModifierFlags = []) {
+        for type in [NSEvent.EventType.keyDown, .keyUp] {
+            let event = NSEvent.keyEvent(with: type, location: .zero, modifierFlags: flags,
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+                characters: flags == .control ? (code == 32 ? "\u{15}" : "\u{04}") : text,
+                charactersIgnoringModifiers: text, isARepeat: false, keyCode: code)!
+            NSApp.sendEvent(event)
+        }
+        pumpRunLoop(seconds: 0.15)
+    }
+
+    func testEnterSupersedesPendingOpenAndFocusMessages() throws {
+        var thread = queuedThread()
+        thread.queuedMessages = nil
+        let transport = PermissionTransport(thread, delayFirstGet: true)
+        let store = AppStore(defaults: UserDefaults(suiteName: UUID().uuidString)!, api: APIClient(transport: transport))
+        defer { store.shutdown() }
+        store.isBooting = false
+        store.threads = [thread]
+        let group = try XCTUnwrap(store.groupedThreads.first)
+        store.sidebarExpansion.expandedIds.insert(group.id)
+        let (window, hosting) = makeHostedWindow(rootView: ContentView(store: store))
+        defer { window.close() }
+        window.makeKeyAndOrderFront(nil)
+        let monitor = try XCTUnwrap(allDescendants(of: SessionShortcutMonitor.MonitorView.self, in: hosting).first)
+        monitor.run?(.sidebar)
+        pumpRunLoop()
+        sendKey(window, "j", 38)
+        sendKey(window, "l", 37)
+        XCTAssertTrue(store.isSelectingThread)
+        sendKey(window, "\r", 36)
+        XCTAssertTrue(store.canFocusMessages)
+        let resumed = expectation(description: "Finish the superseded selection")
+        Task {
+            let delayed = await transport.isDelayed
+            XCTAssertTrue(delayed)
+            await transport.resume()
+            resumed.fulfill()
+        }
+        wait(for: [resumed], timeout: 2)
+        pumpRunLoop()
+        sendKey(window, "h", 4)
+        sendKey(window, "h", 4)
+        XCTAssertFalse(store.sidebarExpansion.expandedIds.contains(group.id))
+
+        sendKey(window, "l", 37)
+        XCTAssertTrue(store.sidebarExpansion.expandedIds.contains(group.id))
+        sendKey(window, "j", 38)
+        sendKey(window, "l", 37)
+        let editor = try XCTUnwrap(allDescendants(of: PasteTextView.self, in: hosting).first)
+        sendKey(window, "\t", 48)
+        XCTAssertTrue(window.firstResponder === editor)
+        sendKey(window, "\t", 48)
+        XCTAssertFalse(window.firstResponder === editor)
+        sendKey(window, "\u{19}", 48, .shift)
+        XCTAssertTrue(window.firstResponder === editor)
+    }
+
     func testKeyboardConversation() throws {
         var thread = queuedThread()
         thread.status = .idle
@@ -86,14 +144,7 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
         let scroll = try XCTUnwrap(conversationScrollView(in: hosting))
         XCTAssertTrue(window.makeFirstResponder(editor))
         func key(_ text: String, _ code: UInt16, _ flags: NSEvent.ModifierFlags = []) {
-            for type in [NSEvent.EventType.keyDown, .keyUp] {
-                let event = NSEvent.keyEvent(with: type, location: .zero, modifierFlags: flags,
-                    timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
-                    characters: flags == .control ? (code == 32 ? "\u{15}" : "\u{04}") : text,
-                    charactersIgnoringModifiers: text, isARepeat: false, keyCode: code)!
-                NSApp.sendEvent(event)
-            }
-            pumpRunLoop(seconds: 0.15)
+            sendKey(window, text, code, flags)
         }
         key("\u{1b}", 53)
         XCTAssertFalse(window.firstResponder === editor)
@@ -178,8 +229,17 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
         for _ in 0..<4 { key("j", 38) }
         key("\r", 36)
         XCTAssertTrue(store.sidebarExpansion.showsAll(group.id, isSearching: false))
+        key("l", 37)
+        XCTAssertTrue(store.sidebarExpansion.showsAll(group.id, isSearching: false))
         key("\r", 36)
         XCTAssertFalse(store.sidebarExpansion.showsAll(group.id, isSearching: false))
+
+        store.selectedThread?.readOnly = true
+        pumpRunLoop()
+        for flags: NSEvent.ModifierFlags in [[], .shift] {
+            for _ in 0..<2 { key(flags.isEmpty ? "\t" : "\u{19}", 48, flags) }
+            checkSidebarFocus()
+        }
     }
 
     func testApprovalPopupKeepsComposerFocusAndHasNoDefaultButton() throws {
@@ -543,6 +603,12 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
         XCTAssertTrue(allDescendants(of: LinkTextView.self, in: hosting).contains { $0 === link })
         XCTAssertTrue(allDescendants(of: PasteTextView.self, in: hosting).contains { $0 === editor })
         XCTAssertTrue(editor.isEditable)
+
+        window.makeKeyAndOrderFront(nil)
+        XCTAssertTrue(window.makeFirstResponder(editor))
+        // The compact preview hides the list. Go back through messages and provider.
+        for _ in 0..<3 { sendKey(window, "\u{19}", 48, .shift) }
+        XCTAssertTrue(window.firstResponder === editor)
     }
 
     // MARK: - 2A Condition 1: Turn progresses from empty to first text, wrapped updates, and completion
