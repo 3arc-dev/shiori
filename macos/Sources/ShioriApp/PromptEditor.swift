@@ -31,7 +31,7 @@ struct PromptEditor: NSViewRepresentable {
     var onCompletionKey: (PromptCompletionKey) -> Bool = { _ in false }
     var onRewindKey: (RewindKey) -> Bool = { _ in false }
     var onHistoryKey: (_ older: Bool, _ cursor: Int) -> Bool = { _, _ in false }
-    var onAttachments: ([PromptAttachment]) -> Void
+    var onAttachments: (([PromptAttachment]) -> Void)?
     var onError: (String) -> Void
     var onSubmit: () -> Void = {}
 
@@ -175,6 +175,7 @@ struct PromptEditor: NSViewRepresentable {
 
         @MainActor
         func paste(_ pasteboard: NSPasteboard) -> Bool {
+            guard let onAttachments = parent.onAttachments else { return false }
             let imageURLs = pasteboard.readObjects(forClasses: [NSURL.self], options: [
                 .urlReadingFileURLsOnly: true,
                 .urlReadingContentsConformToTypes: [UTType.image.identifier],
@@ -182,7 +183,7 @@ struct PromptEditor: NSViewRepresentable {
             if !imageURLs.isEmpty {
                 do {
                     guard imageURLs.count <= 4 else { throw ImageAttachmentError.tooMany }
-                    parent.onAttachments(try imageURLs.map { try PromptAttachment(image: attachmentImage(at: $0)) })
+                    onAttachments(try imageURLs.map { try PromptAttachment(image: attachmentImage(at: $0)) })
                 } catch {
                     parent.onError(error.localizedDescription)
                 }
@@ -194,10 +195,11 @@ struct PromptEditor: NSViewRepresentable {
 
         @MainActor
         func paste(_ item: NSPasteboardItem) -> Bool {
+            guard let onAttachments = parent.onAttachments else { return false }
             if let data = item.data(forType: .png) ?? item.data(forType: .tiff)
                 ?? item.data(forType: NSPasteboard.PasteboardType(UTType.jpeg.identifier)) {
                 do {
-                    parent.onAttachments([PromptAttachment(image: try attachmentImage(from: data))])
+                    onAttachments([PromptAttachment(image: try attachmentImage(from: data))])
                 } catch {
                     parent.onError(error.localizedDescription)
                 }
@@ -205,7 +207,7 @@ struct PromptEditor: NSViewRepresentable {
             }
             if let text = item.string(forType: .string),
                isLongPrompt(text), !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                parent.onAttachments([PromptAttachment(text: text)])
+                onAttachments([PromptAttachment(text: text)])
                 return true
             }
             return false

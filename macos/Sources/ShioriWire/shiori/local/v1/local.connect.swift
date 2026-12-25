@@ -178,6 +178,14 @@ public protocol Shiori_Local_V1_LocalManagementServiceClientInterface: Sendable 
     @available(iOS 13, *)
     func `runOnTarget`(request: Shiori_Local_V1_RunOnTargetRequest, headers: Connect.Headers) async -> ResponseMessage<Shiori_Local_V1_RunOnTargetResponse>
 
+    /// targets.live
+    @available(iOS 13, *)
+    func `getLiveSession`(request: Shiori_Local_V1_GetLiveSessionRequest, headers: Connect.Headers) async -> ResponseMessage<Shiori_Local_V1_GetLiveSessionResponse>
+
+    /// targets.control
+    @available(iOS 13, *)
+    func `controlTargetSession`(request: Shiori_Local_V1_ControlTargetSessionRequest, headers: Connect.Headers) async -> ResponseMessage<Shiori_Local_V1_ControlTargetSessionResponse>
+
     /// targets.session
     @available(iOS 13, *)
     func `getTargetSession`(request: Shiori_Local_V1_GetTargetSessionRequest, headers: Connect.Headers) async -> ResponseMessage<Shiori_Local_V1_GetTargetSessionResponse>
@@ -420,6 +428,16 @@ public final class Shiori_Local_V1_LocalManagementServiceClient: Shiori_Local_V1
     @available(iOS 13, *)
     public func `runOnTarget`(request: Shiori_Local_V1_RunOnTargetRequest, headers: Connect.Headers = [:]) async -> ResponseMessage<Shiori_Local_V1_RunOnTargetResponse> {
         return await self.client.unary(path: "/shiori.local.v1.LocalManagementService/RunOnTarget", idempotencyLevel: .unknown, request: request, headers: headers)
+    }
+
+    @available(iOS 13, *)
+    public func `getLiveSession`(request: Shiori_Local_V1_GetLiveSessionRequest, headers: Connect.Headers = [:]) async -> ResponseMessage<Shiori_Local_V1_GetLiveSessionResponse> {
+        return await self.client.unary(path: "/shiori.local.v1.LocalManagementService/GetLiveSession", idempotencyLevel: .unknown, request: request, headers: headers)
+    }
+
+    @available(iOS 13, *)
+    public func `controlTargetSession`(request: Shiori_Local_V1_ControlTargetSessionRequest, headers: Connect.Headers = [:]) async -> ResponseMessage<Shiori_Local_V1_ControlTargetSessionResponse> {
+        return await self.client.unary(path: "/shiori.local.v1.LocalManagementService/ControlTargetSession", idempotencyLevel: .unknown, request: request, headers: headers)
     }
 
     @available(iOS 13, *)

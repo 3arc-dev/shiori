@@ -136,7 +136,7 @@ func (u *UI) Close() {
 // Send starts a turn for a local UI client. The request's context never
 // controls a turn already committed to the store.
 func (u *UI) Send(id string, generation uint64) (string, error) {
-	return u.send(id, generation, "", "")
+	return u.send(id, generation, "", "", nil)
 }
 
 // SendRemote applies the remote execution policy inside the start transaction.
@@ -144,18 +144,26 @@ func (u *UI) SendRemote(id string, generation uint64, deviceID string) (string, 
 	if deviceID == "" {
 		return "", state.ErrRemoteForbidden
 	}
-	return u.send(id, generation, deviceID, "")
+	return u.send(id, generation, deviceID, "", nil)
 }
 
 // SendCLI accepts completion commands only from the private daemon endpoint.
 func (u *UI) SendCLI(id string, generation uint64, hook string, notification ...state.WebhookNotification) (string, error) {
-	return u.send(id, generation, "", hook, notification...)
+	return u.send(id, generation, "", hook, nil, notification...)
 }
 
-func (u *UI) send(id string, generation uint64, deviceID, hook string, notification ...state.WebhookNotification) (string, error) {
+// ContinueRemote uses an independent prompt, never the owner's editor contents.
+func (u *UI) ContinueRemote(id string, generation uint64, deviceID string, next state.Continuation) (string, error) {
+	if deviceID == "" {
+		return "", state.ErrRemoteForbidden
+	}
+	return u.send(id, generation, deviceID, "", &next)
+}
+
+func (u *UI) send(id string, generation uint64, deviceID, hook string, next *state.Continuation, notification ...state.WebhookNotification) (string, error) {
 	u.mu.Lock()
 	defer u.mu.Unlock()
-	if u.ctx.Err() != nil || u.active[id] != nil || generation == 0 {
+	if u.ctx.Err() != nil || u.active[id] != nil || (generation == 0 && next == nil) {
 		return "", domain.ErrConflict
 	}
 	var started state.Started
@@ -189,7 +197,9 @@ func (u *UI) send(id string, generation uint64, deviceID, hook string, notificat
 				}
 			}
 		}
-		if len(notification) > 0 {
+		if next != nil {
+			started, err = tx.StartContinuation(t, generation, *next, u.owner, time.Now())
+		} else if len(notification) > 0 {
 			started, err = tx.StartCLIWithWebhook(id, generation, u.owner, time.Now(), notification[0])
 		} else {
 			started, err = tx.StartUI(id, generation, u.owner, time.Now())
@@ -1091,17 +1101,8 @@ func (u *UI) AnswerFrom(ctx context.Context, id, turnID, requestID, optionID, de
 	case <-ctx.Done():
 		return ctx.Err()
 	}
-	select {
-	case err := <-answer.result:
-		return err
-	case <-job.done:
-		select {
-		case err := <-answer.result:
-			return err
-		default:
-			return domain.ErrConflict
-		}
-	}
+	// Once received, every handler returns a result even if the run ends.
+	return <-answer.result
 }
 
 func (u *UI) ReadThread(ref string) (domain.Thread, uint64, []domain.Project, error) {
@@ -1144,7 +1145,7 @@ func (u *UI) ReadThread(ref string) (domain.Thread, uint64, []domain.Project, er
 		if err != nil {
 			return err
 		}
-		if job != nil && id == candidate && t.Draft == nil {
+		if job != nil && id == candidate {
 			t, err = tx.WithPending(t, job.started.Run.TurnID, job.pending)
 		}
 		return err

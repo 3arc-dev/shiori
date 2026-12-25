@@ -303,7 +303,7 @@ private actor ExternalDraftTransport: TestRPCTransport {
     }
 }
 
-private actor PermissionTransport: TestRPCTransport {
+actor PermissionTransport: TestRPCTransport {
     private var thread: ThreadItem
     private(set) var answers: [String] = []
     private var delayed: CheckedContinuation<Void, Never>?
@@ -1334,6 +1334,32 @@ final class SharedTransportTests: XCTestCase {
         XCTAssertEqual(params[7], ["action": "disable"] as NSDictionary)
     }
 
+    func testPairingFormKeepsUnconfirmedRunOnlyForOriginalDevice() throws {
+        let decoder = JSONDecoder()
+        let target = try decoder.decode(PeerTarget.self, from: Data(
+            #"{"name":"target","machineId":"other","deviceId":"device","scope":"execute"}"#.utf8
+        ))
+        let replacement = try decoder.decode(PeerTarget.self, from: Data(
+            #"{"name":"target","machineId":"other","deviceId":"replacement","scope":"execute"}"#.utf8
+        ))
+        var selection = TargetSelection()
+        selection.select(target)
+        selection.sessionID = "recover"
+        selection.problem = "Check before retrying"
+        selection.select(nil)
+        selection.select(replacement)
+        XCTAssertNil(selection.problem)
+        XCTAssertTrue(selection.sessionID.isEmpty)
+        selection.select(target)
+        XCTAssertEqual(selection.page, .sessions)
+        XCTAssertEqual(selection.sessionID, "recover")
+        XCTAssertEqual(selection.problem, "Check before retrying")
+        selection.problem = nil
+        selection.select(nil)
+        selection.select(target)
+        XCTAssertNil(selection.problem)
+    }
+
     func testHandoffReviewOnlyOffersTheNextExplicitStep() async throws {
         let decoder = JSONDecoder()
         func preview(_ state: String, more: [String: Any] = [:]) throws -> PeerHandoff {
@@ -1368,10 +1394,13 @@ final class SharedTransportTests: XCTestCase {
         XCTAssertTrue(selection.unknown)
         selection.recordHandoff(try preview("unknown"))
         selection.select(other)
+        XCTAssertFalse(selection.unknown)
         XCTAssertNil(selection.checkRequired)
         XCTAssertNil(selection.review)
         selection.select(nil)
+        XCTAssertFalse(selection.unknown)
         selection.select(target)
+        XCTAssertTrue(selection.unknown)
         XCTAssertEqual(selection.checkRequired, "request")
         selection.recordHandoff(receipt)
         selection.select(other)

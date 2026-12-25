@@ -223,7 +223,7 @@ final class AppStore {
     private static let recentTurnLimit = 6
     private var expandedHistory: Set<String> = []
     private(set) var loadingHistory = false
-    private var selectionGeneration = 0 {
+    private(set) var selectionGeneration = 0 {
         didSet {
             // A replacement load can take over the same ID before the old one finishes.
             for waiters in detailLoadWaiters.values {
@@ -339,6 +339,17 @@ final class AppStore {
 
     private let serverProcess = ServerProcess()
     private var api: APIClient?
+
+    var liveClient: APIClient? { daemonConnected ? api : nil }
+
+    func liveControl(for thread: ThreadItem) -> LiveControl? {
+        guard thread.readOnly, thread.id == selectedThreadId,
+              let owner = thread.ownerMachineId ?? thread.ref?.machineId,
+              !owner.isEmpty, let local = coreStatus?.machineId, !local.isEmpty, owner != local else { return nil }
+        let ref = ThreadRef(machineId: owner, threadId: thread.id)
+        guard thread.ref == nil || thread.ref == ref else { return nil }
+        return peerConnections.control(for: ref)
+    }
     private var hasStartedBoot = false
     private var hasCompletedInitialRefresh = false
     private var isRefreshingList = false
@@ -770,6 +781,7 @@ final class AppStore {
                         await client.close()
                         throw APIError.invalidResponse(UIString.storeDaemonMismatch.text(UILanguage.stored()))
                     }
+                    self.coreStatus = status
                     if let local = info.localVersion, local != status.version {
                         self.coreNotice = String(format: UIString.storeDaemonVersionMismatch.text(UILanguage.stored()), status.version, local)
                     }
@@ -820,6 +832,7 @@ final class AppStore {
         let wasDaemon = daemonConnected
         api = nil
         daemonConnected = false
+        coreStatus = nil
         guard let currentAPI else {
             serverProcess.stop()
             return
@@ -1189,10 +1202,11 @@ final class AppStore {
         selectThread(ref.threadId, focusPrompt: false, historyTarget: nil, expectedRef: ref)
     }
 
-    func selectThread(_ id: String?, focusPrompt: Bool = true) {
+    @discardableResult
+    func selectThread(_ id: String?, focusPrompt: Bool = true) -> Task<Void, Never>? {
         // Retry from the detail error view must retain a shared link's owner.
         let expected = id.flatMap { sessionVisits.expectedRef(for: $0) }
-        selectThread(id, focusPrompt: focusPrompt, historyTarget: nil, expectedRef: expected)
+        return selectThread(id, focusPrompt: focusPrompt, historyTarget: nil, expectedRef: expected)
     }
 
     @discardableResult
@@ -2010,7 +2024,7 @@ final class AppStore {
 
     func loadCoreStatus() async {
         guard let api else { return }
-        if let status = try? await api.fetchStatus() {
+        if let status = try? await api.fetchStatus(), self.api === api {
             self.coreStatus = status
         }
     }

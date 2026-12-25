@@ -66,7 +66,7 @@ func localCapacity(next connect.ServerFunc) connect.ServerFunc {
 			switch wire.ByPath(spec.Procedure).Name {
 			case "ui.waitChanges", "events.watch":
 				pool = slots.waits
-			case "threads.stop", "threads.answerPermission", "run.stop", "permission.answer":
+			case "threads.stop", "threads.answerPermission", "targets.control", "run.stop", "permission.answer":
 				pool = slots.controls
 			}
 			select {

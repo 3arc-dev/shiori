@@ -22,12 +22,23 @@ public struct ProviderDiagnostic: Decodable, Equatable, Identifiable, Sendable {
     }
 }
 
+public struct HistoryDelivery: Decodable, Equatable, Sendable {
+    public let lastAccess: String
+    public let active: UInt32
+    public let batches, sentBytes, interrupted, failed: UInt64
+}
+
 public struct RemoteDevice: Decodable, Identifiable, Equatable, Sendable {
     public let id: String
     public let name: String
     public let scope: PeerScope
     public let createdAt: String
     public let lastSeenAt: String?
+    public let delivery: HistoryDelivery?
+
+    public func matchesAccessConfirmation(_ original: RemoteDevice) -> Bool {
+        id == original.id && name == original.name && createdAt == original.createdAt && scope == original.scope
+    }
 
     public init(id: String, name: String, createdAt: String, lastSeenAt: String? = nil, scope: PeerScope = .readOnly) {
         self.scope = scope
@@ -35,6 +46,7 @@ public struct RemoteDevice: Decodable, Identifiable, Equatable, Sendable {
         self.name = name
         self.createdAt = createdAt
         self.lastSeenAt = lastSeenAt
+        self.delivery = nil
     }
 }
 
@@ -947,5 +959,20 @@ public actor APIClient {
     private func callDecode<T: Decodable>(method: String, params: [String: Any]?) async throws -> T {
         let data = try await call(method: method, params: params)
         return try decoder.decode(T.self, from: data)
+    }
+}
+
+extension APIClient {
+    public func liveSession(_ ref: ThreadRef) async throws -> LiveSession {
+        let session: LiveSession = try await callDecode(method: "targets.live", params: [
+            "machineId": ref.machineId, "id": ref.threadId
+        ])
+        guard session.ref == ref else { throw APIError.invalidResponse("Live session mismatch") }
+        return session
+    }
+
+    public func controlTargetSession(_ operation: LiveOperation) async throws -> LiveOutcome {
+        let data = try await transport.call(method: "targets.control", params: JSONEncoder().encode(operation))
+        return try decoder.decode(LiveOutcome.self, from: data)
     }
 }

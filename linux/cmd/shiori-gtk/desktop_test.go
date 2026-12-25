@@ -767,22 +767,22 @@ func TestActivitySummarySurvivesCompletionAndHidesSensitiveTools(t *testing.T) {
 		hidden, tool("file_change", "completed", params{"changes": []any{params{"path": "main.go"}, params{"path": "main.go"}}}),
 		tool("edit", "completed", params{"file_path": "main.go"}), tool("shell", "failed", "make check"), live, review,
 	}}
-	a := summarizeActivity(tu)
+	a := summarizeActivity(tu, false)
 	if !a.review || a.reviewURL != "" || a.started.IsZero() || strings.Contains(strings.Join(a.failed, " "), "private") || !slices.Equal(a.files, []string{"main.go"}) || !slices.Equal(a.failed, []string{"Sensitive operation  ·  arguments hidden", "shell  ·  make check"}) {
 		t.Fatalf("%+v", a)
 	}
 	review["input"] = "crit status"
 	review["output"] = "Connected to crit daemon at http://localhost:1000.evil.example"
-	if a = summarizeActivity(tu); a.review || a.reviewURL != "" || !strings.Contains(a.title, "go test") {
+	if a = summarizeActivity(tu, false); a.review || a.reviewURL != "" || !strings.Contains(a.title, "go test") {
 		t.Fatalf("%+v", a)
 	}
 	review["input"] = "sleep 3 && tail /tmp/result"
 	review["output"] = "Connected to crit daemon at http://127.0.0.1:7890 (session test)"
-	if a = summarizeActivity(tu); !a.review || a.reviewURL != "http://127.0.0.1:7890" {
+	if a = summarizeActivity(tu, false); !a.review || a.reviewURL != "http://127.0.0.1:7890" {
 		t.Fatalf("%+v", a)
 	}
 	live["status"], review["status"], tu.Status = "completed", "completed", "completed"
-	if a = summarizeActivity(tu); a.review || !a.started.IsZero() || a.title != "6 tool events" || len(a.failed) != 2 {
+	if a = summarizeActivity(tu, false); a.review || !a.started.IsZero() || a.title != "6 tool events" || len(a.failed) != 2 {
 		t.Fatalf("%+v", a)
 	}
 }
@@ -790,11 +790,11 @@ func TestActivitySummarySurvivesCompletionAndHidesSensitiveTools(t *testing.T) {
 func TestRunningActivityPausesForApproval(t *testing.T) {
 	request := domain.Event{"type": "permission", "requestId": "p"}
 	turn := domain.Turn{Status: "running", SentAt: "2026-12-25T00:00:00Z", Events: []domain.Event{request}}
-	if a := summarizeActivity(turn); !a.approval || a.title != "Approval required" || !a.started.IsZero() {
+	if a := summarizeActivity(turn, false); !a.approval || a.title != "Approval required" || !a.started.IsZero() {
 		t.Fatalf("pending request shown as work in progress: %+v", a)
 	}
 	request["decision"] = "allow"
-	if a := summarizeActivity(turn); a.approval || a.title != "Working…" || a.started.IsZero() {
+	if a := summarizeActivity(turn, false); a.approval || a.title != "Working…" || a.started.IsZero() {
 		t.Fatalf("activity did not resume after approval: %+v", a)
 	}
 }

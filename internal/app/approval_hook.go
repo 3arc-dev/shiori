@@ -168,14 +168,8 @@ func startApprovalHooks(ctx context.Context, store *state.Store, started state.S
 		case <-ctx.Done():
 			return domain.ErrConflict
 		}
-		select {
-		case err := <-a.result:
-			return err
-		case <-c.Done():
-			return c.Err()
-		case <-ctx.Done():
-			return domain.ErrConflict
-		}
+		// Once received, every handler returns a result even if the run ends.
+		return <-a.result
 	})
 	if err != nil {
 		return nil, err

@@ -43,6 +43,9 @@ const (
 	SessionServiceSaveDraftProcedure = "/shiori.session.v1.SessionService/SaveDraft"
 	// SessionServiceSendProcedure is the procedure name of the SessionService's Send RPC.
 	SessionServiceSendProcedure = "/shiori.session.v1.SessionService/Send"
+	// SessionServiceContinueThreadProcedure is the procedure name of the SessionService's
+	// ContinueThread RPC.
+	SessionServiceContinueThreadProcedure = "/shiori.session.v1.SessionService/ContinueThread"
 	// SessionServiceEnqueueProcedure is the procedure name of the SessionService's Enqueue RPC.
 	SessionServiceEnqueueProcedure = "/shiori.session.v1.SessionService/Enqueue"
 	// SessionServiceStopProcedure is the procedure name of the SessionService's Stop RPC.
@@ -150,6 +153,13 @@ var (
 			StreamType: connect.StreamTypeUnary,
 			Schema:     v1.File_shiori_session_v1_session_proto.Services().ByName("SessionService").Methods().ByName("Send"),
 			Procedure:  SessionServiceSendProcedure,
+		}
+	})
+	sessionServiceContinueThreadSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_shiori_session_v1_session_proto.Services().ByName("SessionService").Methods().ByName("ContinueThread"),
+			Procedure:  SessionServiceContinueThreadProcedure,
 		}
 	})
 	sessionServiceEnqueueSpec = sync.OnceValue(func() connect.Spec {
@@ -311,6 +321,7 @@ type SessionServiceClient interface {
 	CreateDraft(context.Context, *v1.CreateDraftRequest) (*v1.CreateDraftResponse, error)
 	SaveDraft(context.Context, *v1.SaveDraftRequest) (*v1.SaveDraftResponse, error)
 	Send(context.Context, *v1.SendRequest) (*v1.SendResponse, error)
+	ContinueThread(context.Context, *v1.ContinueThreadRequest) (*v1.ContinueThreadResponse, error)
 	Enqueue(context.Context, *v1.EnqueueRequest) (*v1.EnqueueResponse, error)
 	Stop(context.Context, *v1.StopRequest) (*v1.StopResponse, error)
 	Archive(context.Context, *v1.ArchiveRequest) (*v1.ArchiveResponse, error)
@@ -350,6 +361,7 @@ type SessionServiceHandler interface {
 	CreateDraft(context.Context, *v1.CreateDraftRequest) (*v1.CreateDraftResponse, error)
 	SaveDraft(context.Context, *v1.SaveDraftRequest) (*v1.SaveDraftResponse, error)
 	Send(context.Context, *v1.SendRequest) (*v1.SendResponse, error)
+	ContinueThread(context.Context, *v1.ContinueThreadRequest) (*v1.ContinueThreadResponse, error)
 	Enqueue(context.Context, *v1.EnqueueRequest) (*v1.EnqueueResponse, error)
 	Stop(context.Context, *v1.StopRequest) (*v1.StopResponse, error)
 	Archive(context.Context, *v1.ArchiveRequest) (*v1.ArchiveResponse, error)
@@ -386,6 +398,7 @@ func RegisterSessionServiceHandler(server *connect.Server, svc SessionServiceHan
 		connect.Method{Spec: sessionServiceCreateDraftSpec(), Handler: adapter.createDraft},
 		connect.Method{Spec: sessionServiceSaveDraftSpec(), Handler: adapter.saveDraft},
 		connect.Method{Spec: sessionServiceSendSpec(), Handler: adapter.send},
+		connect.Method{Spec: sessionServiceContinueThreadSpec(), Handler: adapter.continueThread},
 		connect.Method{Spec: sessionServiceEnqueueSpec(), Handler: adapter.enqueue},
 		connect.Method{Spec: sessionServiceStopSpec(), Handler: adapter.stop},
 		connect.Method{Spec: sessionServiceArchiveSpec(), Handler: adapter.archive},
@@ -443,6 +456,10 @@ func (UnimplementedSessionServiceHandler) SaveDraft(context.Context, *v1.SaveDra
 
 func (UnimplementedSessionServiceHandler) Send(context.Context, *v1.SendRequest) (*v1.SendResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, "shiori.session.v1.SessionService.Send is not implemented")
+}
+
+func (UnimplementedSessionServiceHandler) ContinueThread(context.Context, *v1.ContinueThreadRequest) (*v1.ContinueThreadResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "shiori.session.v1.SessionService.ContinueThread is not implemented")
 }
 
 func (UnimplementedSessionServiceHandler) Enqueue(context.Context, *v1.EnqueueRequest) (*v1.EnqueueResponse, error) {
@@ -592,6 +609,14 @@ func (c *sessionServiceClient) SaveDraft(ctx context.Context, req *v1.SaveDraftR
 func (c *sessionServiceClient) Send(ctx context.Context, req *v1.SendRequest) (*v1.SendResponse, error) {
 	var res v1.SendResponse
 	if err := c.client.CallUnary(ctx, sessionServiceSendSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *sessionServiceClient) ContinueThread(ctx context.Context, req *v1.ContinueThreadRequest) (*v1.ContinueThreadResponse, error) {
+	var res v1.ContinueThreadResponse
+	if err := c.client.CallUnary(ctx, sessionServiceContinueThreadSpec(), req, &res); err != nil {
 		return nil, err
 	}
 	return &res, nil
@@ -857,6 +882,18 @@ func (h sessionServiceHandler) send(ctx context.Context, _ connect.Spec, stream 
 		return err
 	}
 	res, err := h.svc.Send(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h sessionServiceHandler) continueThread(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.ContinueThreadRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.ContinueThread(ctx, &req)
 	if err != nil {
 		return err
 	}

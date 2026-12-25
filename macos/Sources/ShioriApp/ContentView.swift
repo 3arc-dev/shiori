@@ -259,6 +259,8 @@ struct ContentView: View {
     @State private var renameSheet: RenameThreadSheetTarget?
     @State private var showArchivedSection = false
     @State private var sidebarCursor = SidebarCursor()
+    @State private var sidebarVisibleFraction: CGFloat = 0
+    @State private var previousFieldTrigger = 0
     @State private var sidebarScrollTarget: String?
     @State private var previewedFile: FilePreviewTarget?
     @State private var previewPaneWidth: CGFloat?
@@ -659,6 +661,11 @@ struct ContentView: View {
                     }
                     .padding(.horizontal, 8)
                     .padding(.vertical, 6)
+                    .onGeometryChange(for: CGFloat.self) { geometry in
+                        (geometry.bounds(of: .scrollView)?.height ?? 0) / max(1, geometry.size.height)
+                    } action: { fraction in
+                        sidebarVisibleFraction = fraction
+                    }
                 }
                 .overlay(alignment: .topLeading) {
                     if let preview = pinnedProjectDragPreview ?? pinnedThreadDragPreview {
@@ -689,34 +696,13 @@ struct ContentView: View {
                     }
                 }
                 .onChange(of: isSidebarSessionListFocused ? sidebarRowIds : nil) { previous, ids in
-                    guard let ids else { sidebarCursor.id = nil; return }
+                    guard let ids else { sidebarCursor = SidebarCursor(); return }
                     if previous != nil, let id = sidebarCursor.id, ids.contains(id) { return }
                     sidebarCursor.move(in: ids, selected: store.selectedThreadId)
                     if let id = sidebarCursor.id { proxy.scrollTo(id) }
                 }
                 .onKeyPress { press in
-                    guard isSidebarSessionListFocused, let action = press.binding("sidebar") else { return .ignored }
-                    if action == "prompt" {
-                        guard store.canTypePrompt else { return .ignored }
-                        store.focusPromptTrigger += 1
-                    } else if action == "open" {
-                        if press.phase == .down, let id = sidebarCursor.id, sidebarRowIds.contains(id) {
-                            let groups = store.groupedThreads
-                            if let group = groups.first(where: { $0.headerRowId == id }) {
-                                store.sidebarExpansion.toggle(groupId: group.id, selectedGroupId: selectedSidebarGroupId(in: groups))
-                            } else if let group = groups.first(where: { $0.moreRowId == id }) {
-                                store.sidebarExpansion.toggleFullList(group.id)
-                                sidebarScrollTarget = id
-                            } else {
-                                store.selectThread(id, focusPrompt: false)
-                            }
-                        }
-                    } else {
-                        let offset = action == "up" ? -1 : 1
-                        sidebarCursor.move(in: sidebarRowIds, selected: store.selectedThreadId, by: offset)
-                        if let id = sidebarCursor.id { proxy.scrollTo(id) }
-                    }
-                    return .handled
+                    handleSidebarKey(press, proxy: proxy)
                 }
             }
         }
@@ -745,6 +731,59 @@ struct ContentView: View {
 
     private var isSidebarArchiveExpanded: Bool {
         showArchivedSection || isSidebarSearching
+    }
+
+    private func handleSidebarKey(_ press: KeyPress, proxy: ScrollViewProxy) -> KeyPress.Result {
+        guard isSidebarSessionListFocused else { return .ignored }
+        let action = press.binding("sidebar")
+        let ids = sidebarRowIds
+        sidebarCursor.navigate(action, in: ids, selected: store.selectedThreadId,
+                               halfPage: max(1, Int(sidebarVisibleFraction * CGFloat(ids.count) / 2)),
+                               repeating: press.phase == .repeat)
+        guard let action else { return .ignored }
+        switch action {
+        case "prompt":
+            guard store.canTypePrompt else { return .ignored }
+            store.focusPromptTrigger += 1
+        case "messages": runSessionShortcut(.messages)
+        case "previousField": previousFieldTrigger += 1
+        case "search": runSessionShortcut(.search)
+        case "open", "left", "right":
+            guard press.phase == .down, let id = sidebarCursor.id, ids.contains(id) else { return .handled }
+            let groups = store.groupedThreads
+            if let group = groups.first(where: { $0.headerRowId == id }) {
+                let selected = selectedSidebarGroupId(in: groups)
+                let expanded = isSidebarProjectExpanded(group, selectedGroupId: selected)
+                if action == "open" || (action == "left" && expanded) || (action == "right" && !expanded) {
+                    store.sidebarExpansion.toggle(groupId: group.id, selectedGroupId: selected)
+                }
+            } else if action == "left" {
+                if !isSidebarSearching, let group = groups.first(where: {
+                    $0.moreRowId == id || $0.threads.contains { $0.id == id }
+                }) {
+                    sidebarCursor.id = group.headerRowId
+                    proxy.scrollTo(group.headerRowId)
+                }
+            } else if let group = groups.first(where: { $0.moreRowId == id }) {
+                if action == "right" && showsAllSidebarThreads(in: group) { return .handled }
+                store.sidebarExpansion.toggleFullList(group.id)
+                sidebarScrollTarget = id
+            } else {
+                let selection = store.selectThread(id, focusPrompt: false)
+                if action == "right" {
+                    let generation = store.selectionGeneration
+                    Task {
+                        await selection?.value
+                        guard store.selectionGeneration == generation, store.selectedThreadId == id,
+                              isSidebarSessionListFocused, sidebarCursor.id == id else { return }
+                        runSessionShortcut(.messages)
+                    }
+                }
+            }
+        default:
+            if let id = sidebarCursor.id { proxy.scrollTo(id) }
+        }
+        return .handled
     }
 
     private func isSidebarProjectExpanded(_ group: AppStore.ProjectGroup, selectedGroupId: String?) -> Bool {
@@ -1321,7 +1360,8 @@ struct ContentView: View {
 
     private func sidebarThreadHelpText(_ thread: ThreadItem) -> String {
         let status = thread.displayStatus
-        var lines = ["#:\(thread.displayShortId) \(thread.title)", status.label(language, error: thread.resolvedErrorKind)]
+        var lines = ["#:\(thread.displayShortId) \(thread.title)"]
+        if let badge = thread.desktopStatus { lines.append(badge.label(language, error: thread.resolvedErrorKind)) }
         if thread.readOnly { lines.append(UIString.readOnly.text(language)) }
         if thread.forkFrom != nil { lines.append(UIString.forkLabel.text(language)) }
         if thread.handoffFrom?.isEmpty == false { lines.append(UIString.handedOffFrom.text(language)) }
@@ -1539,6 +1579,14 @@ struct ContentView: View {
                         }
                         Divider()
                         conversationView(thread)
+                            .onChange(of: previousFieldTrigger) {
+                                guard canRun(.messages) else { return }
+                                if thread.readOnly || thread.isArchived {
+                                    editorFocus = .messages
+                                } else {
+                                    focusSettings(backwards: true, thread: thread, compact: compactEditor)
+                                }
+                            }
                             .task(id: messageFocusTrigger) {
                                 guard lastMessageFocusTrigger != messageFocusTrigger else { return }
                                 lastMessageFocusTrigger = messageFocusTrigger
@@ -1553,7 +1601,13 @@ struct ContentView: View {
                             }
                             .onChange(of: thread.id) { rewindDeadline = nil }
                             .onKeyPress { press in
-                                guard editorFocus == .messages else { return .ignored }
+                                // A focusable child such as the running banner can receive
+                                // message focus. Keep pane traversal available there.
+                                if editorFocus != .messages {
+                                    guard !(NSApp.keyWindow?.firstResponder is NSTextView),
+                                          let action = press.binding("messages"),
+                                          ["prompt", "settings", "sidebar"].contains(action) else { return .ignored }
+                                }
                                 return handleMessageKey(press, thread: thread, compact: compactEditor)
                             }
                             .frame(minHeight: 120)
@@ -1562,7 +1616,14 @@ struct ContentView: View {
                             }
                         if thread.readOnly || thread.isArchived {
                             Divider()
-                            threadAccessBar(thread)
+                            if let live = store.liveControl(for: thread) {
+                                LiveSessionPanel(store: store, control: live, language: language) {
+                                    editorFocus = .messages
+                                }
+                                    .id(live.journal.ref)
+                            } else {
+                                threadAccessBar(thread)
+                            }
                         } else {
                             editorView(thread, compact: compactEditor)
                             .layoutPriority(1)
@@ -1802,7 +1863,7 @@ struct ContentView: View {
                                         conversationTurn(thread, index: thread.turns.count - 1, turn: last)
                                             .id(last.id)
                                     }
-                                    if thread.status == .running {
+                                    if thread.desktopStatus == .run(.running) {
                                         RunningStatusBanner(thread: thread)
                                     }
 
@@ -1963,7 +2024,8 @@ struct ContentView: View {
         }
         TurnCardView(
             turn: turn, cwd: thread.cwd, provider: thread.provider,
-            hasLiveTail: thread.status == .running && index == thread.turns.count - 1,
+            hasLiveTail: thread.desktopStatus == .run(.running) && index == thread.turns.count - 1,
+            readOnly: thread.readOnly,
             subagentLinks: (thread.subagentTo ?? []).filter { $0.parentTurnId == turn.id },
             subagentThreads: store.threads,
             onOpenSubagent: { store.selectThread($0, focusPrompt: false) },
@@ -2093,8 +2155,8 @@ struct ContentView: View {
                             .foregroundStyle(Color(nsColor: palette.map { $0.text(on: $0[1], secondary: true) } ?? .secondaryLabelColor))
                             .accessibilityLabel(UIString.readOnly.text(language))
                     }
-                    if !thread.isArchived {
-                        LocalizedStatusBadge(status: thread.displayStatus, error: thread.resolvedErrorKind)
+                    if !thread.isArchived, let status = thread.desktopStatus {
+                        LocalizedStatusBadge(status: status, error: thread.resolvedErrorKind)
                             .fixedSize()
                     }
                 }
@@ -2445,13 +2507,20 @@ struct ContentView: View {
         return settings
     }
 
+    private var canTraverseSidebar: Bool {
+        canRun(.sidebar) && Keymap.current.traversesSidebar
+    }
+
     private func focusSettings(backwards: Bool, thread: ThreadItem, compact: Bool) {
         let settings = availableSettings(thread)
         let index = settings.firstIndex(of: selectedSetting)
         let next = editorFocus == .settings ? (index ?? 0) + (backwards ? -1 : 1)
             : (backwards ? settings.count - 1 : 0)
         if next < 0 {
-            store.focusPromptTrigger += 1
+            if store.canTypePrompt { store.focusPromptTrigger += 1 }
+            else { editorFocus = .messages }
+        } else if next >= settings.count && canTraverseSidebar {
+            runSessionShortcut(.sidebar)
         } else if next >= settings.count {
             editorFocus = .messages
         } else {
@@ -2479,6 +2548,20 @@ struct ContentView: View {
         }
         let pending = waitingForG
         waitingForG = false
+        if action == "sidebar" {
+            if KeyStroke(press.key, press.modifiers) == KeyStroke(.tab, .shift) && !canTraverseSidebar {
+                if !thread.readOnly && !thread.isArchived {
+                    focusSettings(backwards: true, thread: thread, compact: compact)
+                }
+            } else {
+                runSessionShortcut(.sidebar)
+            }
+            return .handled
+        }
+        if action == "prompt", !store.canTypePrompt, press.key == .tab, canTraverseSidebar {
+            runSessionShortcut(.sidebar)
+            return .handled
+        }
         if !thread.readOnly && !thread.isArchived {
             if action == "settings" {
                 focusSettings(backwards: true, thread: thread, compact: compact)
@@ -3800,7 +3883,9 @@ struct SubagentThreadRow: View {
                     if link.launchStatus == "failed" {
                         LocalizedStatusBadge(status: .run(.error))
                     } else if let thread {
-                        LocalizedStatusBadge(status: thread.displayStatus, error: thread.resolvedErrorKind)
+                        if let status = thread.desktopStatus {
+                            LocalizedStatusBadge(status: status, error: thread.resolvedErrorKind)
+                        }
                     } else {
                         Text(UIString.missingFromList.text(language))
                             .foregroundStyle(.secondary)
@@ -4021,18 +4106,18 @@ struct SidebarSessionLabel: View {
     let language: UILanguage
 
     var body: some View {
-        let status = thread.displayStatus
+        let status = thread.desktopStatus
         let titleSize = shioriFontPointSize(.callout, fontSize: fontSize)
-        let state = status.label(language, error: thread.resolvedErrorKind)
+        let state = status?.label(language, error: thread.resolvedErrorKind) ?? UIString.readOnly.text(language)
         HStack(spacing: 5) {
             Circle().fill(palette.map { $0.mark(13, on: selected ? $0.selection : $0[1]) } ?? .accentColor).frame(width: 7, height: 7)
                 .opacity(unread ? 1 : 0)
                 .accessibilityLabel(UIString.unread.text(language))
                 .accessibilityHidden(!unread)
             ZStack {
-                if status == .run(.running) && !reduceMotion {
+                if let status, status == .run(.running) && !reduceMotion {
                     RunningSpinner(size: titleSize, lineWidth: 1.5, color: status.color(in: scheme, palette: palette, selected: selected))
-                } else if status != .run(.idle) {
+                } else if let status, status != .run(.idle) {
                     Image(systemName: status.symbol)
                         .font(.system(size: titleSize, weight: .medium))
                         .foregroundStyle(status.color(in: scheme, palette: palette, selected: selected))
@@ -4088,7 +4173,7 @@ struct SidebarSessionLabel: View {
         Text("#:\(thread.displayShortId)").monospaced()
     }
 
-    @ViewBuilder private func trailing(_ status: SessionStatus, _ state: String) -> some View {
+    @ViewBuilder private func trailing(_ status: SessionStatus?, _ state: String) -> some View {
         switch status {
         case .run(.waitingPermission), .run(.needsPermission):
             Text(state).foregroundStyle(Color(nsColor: palette.map { $0.text(on: selected ? $0.selection : $0[1]) } ?? .labelColor))
@@ -4207,6 +4292,7 @@ struct TurnCardView: View {
     var cwd: String = ""
     var provider: ProviderKind? = nil
     var hasLiveTail = false
+    var readOnly = false
     var subagentLinks: [SubagentLink] = []
     var subagentThreads: [ThreadItem] = []
     var onOpenSubagent: ((String) -> Void)? = nil
@@ -4359,13 +4445,13 @@ struct TurnCardView: View {
             }
 
             if !organized.planEntries.isEmpty {
-                PlanChecklistView(entries: organized.planEntries, isRunning: turn.status == "running")
+                PlanChecklistView(entries: organized.planEntries, isRunning: !readOnly && turn.status == "running")
             }
 
             ForEach(subagentLinks) { link in
                 HStack(alignment: .top) {
                     if let tool = spawnTools[link.threadId] {
-                        EventRowView(event: tool, cwd: cwd, disclosureKey: "subagent-tool:\(turn.id):\(link.threadId)")
+                        EventRowView(event: tool, cwd: cwd, disclosureKey: "subagent-tool:\(turn.id):\(link.threadId)", readOnly: readOnly)
                     }
                     SubagentThreadRow(
                         link: link,
@@ -4531,7 +4617,7 @@ struct TurnCardView: View {
             }
 
             ForEach(Array(events.enumerated()), id: \.offset) { offset, event in
-                EventRowView(event: event, cwd: cwd, disclosureKey: "tool:\(turn.id):\(offset)")
+                EventRowView(event: event, cwd: cwd, disclosureKey: "tool:\(turn.id):\(offset)", readOnly: readOnly)
             }
 
             if !organized.otherRaw.isEmpty {
@@ -4642,6 +4728,7 @@ private struct EventRowView: View {
     let event: AgentEventItem
     var cwd: String = ""
     var disclosureKey: String? = nil
+    var readOnly = false
     var fallbackErrorKind: ErrorKind? = nil
     var fallbackResetAt: String? = nil
 
@@ -4679,7 +4766,7 @@ private struct EventRowView: View {
             .background(.red.opacity(0.10), in: RoundedRectangle(cornerRadius: 8))
 
         case "tool":
-            ToolEventRowView(event: event, cwd: cwd, disclosureKey: disclosureKey)
+            ToolEventRowView(event: event, cwd: cwd, disclosureKey: disclosureKey, readOnly: readOnly)
 
         case "permission":
             if event.autoApproved == true || event.autoApprovedReason == "model" {
@@ -4732,7 +4819,9 @@ private struct EventRowView: View {
                             .shioriFont(.caption)
                             .foregroundStyle(.secondary)
                     } else {
-                        Text(UIString.contentUnanswered.text(uiLanguage)).shioriFont(.caption).foregroundStyle(.secondary)
+                        let label = UIString.contentUnanswered.text(uiLanguage)
+                        Text(readOnly ? String(format: UIString.statusAtSync.text(uiLanguage), label) : label)
+                            .shioriFont(.caption).foregroundStyle(.secondary)
                     }
                 }
                 .padding(12)
@@ -5078,6 +5167,7 @@ private struct ToolEventRowView: View {
     let event: AgentEventItem
     let cwd: String
     var disclosureKey: String? = nil
+    let readOnly: Bool
     @Environment(\.disclosureTestDriver) private var disclosureDriver
     @State private var isExpanded = false
     @State private var copiedOutput = false
@@ -5231,11 +5321,17 @@ private struct ToolEventRowView: View {
                         .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 4))
                 }
                 Spacer(minLength: 4)
+                let label = outcome(presentation.status).text(uiLanguage)
                 HStack(spacing: 4) {
-                    toolStatusIcon(presentation.status)
-                    Text(outcome(presentation.status).text(uiLanguage))
-                        .shioriFont(.caption2, weight: .medium)
+                    if readOnly && (presentation.status == .running || presentation.status == .pending) {
+                        Text(String(format: UIString.statusAtSync.text(uiLanguage), label))
+                            .foregroundStyle(.secondary)
+                    } else {
+                        toolStatusIcon(presentation.status)
+                        Text(label)
+                    }
                 }
+                .shioriFont(.caption2, weight: .medium)
                 .fixedSize()
             }
         }

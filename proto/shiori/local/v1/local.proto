@@ -87,6 +87,10 @@ service LocalManagementService {
   rpc RunCLI(RunCLIRequest) returns (RunCLIResponse);
   // targets.run
   rpc RunOnTarget(RunOnTargetRequest) returns (RunOnTargetResponse);
+  // targets.live
+  rpc GetLiveSession(GetLiveSessionRequest) returns (GetLiveSessionResponse);
+  // targets.control
+  rpc ControlTargetSession(ControlTargetSessionRequest) returns (ControlTargetSessionResponse);
   // targets.session
   rpc GetTargetSession(GetTargetSessionRequest) returns (GetTargetSessionResponse);
   // targets.answer
@@ -502,6 +506,17 @@ message RemoteDevice {
   optional string scope = 3;
   optional string created_at = 4;
   optional string last_seen_at = 5;
+  HistoryDelivery delivery = 6;
+}
+
+// Local observations since daemon startup. No receiver acknowledgement.
+message HistoryDelivery {
+  optional string last_access = 1;
+  optional uint32 active = 2;
+  optional uint64 batches = 3;
+  optional uint64 sent_bytes = 4;
+  optional uint64 interrupted = 5;
+  optional uint64 failed = 6;
 }
 
 message ListDevicesRequest {}
@@ -672,6 +687,7 @@ message RunOnTargetResponse {
 message TargetOption {
   optional string option_id = 1;
   optional string name = 2;
+  optional string kind = 3;
 }
 
 message TargetApproval {
@@ -679,6 +695,67 @@ message TargetApproval {
   optional string title = 2;
   optional string command = 3;
   repeated TargetOption options = 4;
+  optional string approval_summary = 5;
+  optional string approval_reason = 6;
+}
+
+message GetLiveSessionRequest {
+  optional string machine_id = 1;
+  optional string id = 2;
+}
+
+message LiveTurn {
+  optional string id = 1;
+  optional string prompt = 2;
+  optional string output = 3;
+  optional string status = 4;
+  optional string error = 5;
+  optional bool truncated = 6;
+}
+
+message GetLiveSessionResponse {
+  optional string machine_id = 1;
+  optional string id = 2;
+  optional string name = 3;
+  optional string device_id = 4;
+  optional bool online = 5;
+  optional string scope = 6;
+  optional string status = 7;
+  optional string provider = 8;
+  optional string permission_mode = 9;
+  optional uint64 draft_generation = 10;
+  optional string turn_id = 11;
+  optional int64 queued_count = 12;
+  optional bool can_send = 13;
+  optional bool can_enqueue = 14;
+  optional bool can_stop = 15;
+  optional bool can_answer = 16;
+  optional string problem = 17;
+  repeated LiveTurn turns = 18;
+  repeated TargetApproval approvals = 19;
+}
+
+message ControlTargetSessionRequest {
+  optional string machine_id = 1;
+  optional string id = 2;
+  optional string name = 3;
+  optional string device_id = 4;
+  optional string action = 5;
+  optional string turn_id = 6;
+  optional string provider = 7;
+  optional string permission_mode = 8;
+  optional uint64 draft_generation = 9;
+  optional string prompt = 10;
+  optional string request_id = 11;
+  optional string option_id = 12;
+}
+
+message ControlTargetSessionResponse {
+  // Only "accepted" and "rejected" are definitive. Never retry an unknown outcome.
+  optional string outcome = 1;
+  optional string problem = 2;
+  optional string turn_id = 3;
+  optional string message_id = 4;
 }
 
 message GetTargetSessionRequest {

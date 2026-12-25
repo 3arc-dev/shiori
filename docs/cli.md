@@ -114,6 +114,17 @@ Update both daemons and apps together and reopen the apps in [daemon mode](confi
 4. Check the connection and pull once or enable automatic pulls. For two-way sync, repeat the steps in the other direction. See [pull and recovery](#pull-history-from-another-computer). Removing a connection only forgets the local credential. Revoke the device on the receiver to end its access. Existing copies remain.
 5. To run a session, grant remote execution to the project on the receiver. Select a connected computer and project, then review the provider, permission mode and prompt before sending. Inheritance needs its own grant. Check the remote session for pending approvals or the latest reply. After an interrupted send, inspect the session ID before doing anything else. A draft can exist even if sending failed.
 
+### Control an existing session on its owner
+
+On Mac or Linux, open a synced session in the sidebar. The live panel below the saved conversation shows the computer that will run your instruction, its connection status, your access level and the current turn. While the session is selected, Shiori checks the owner about every two seconds. You can still browse the synced copy while the owner is offline.
+
+- Pair this desktop directly with the session owner, even if you downloaded history from a hub. Keep one registration for that owner. A reverse pairing is only needed if the other computer should connect back.
+- On the owner, allow remote execution for the project and grant **Execute** or **Full**. Check the session's permission mode. An inherited mode also needs the project's inheritance grant.
+- Enter text and choose **Send** to continue the session. This leaves the owner's draft and attachments intact. During a supported run, choose **Queue** to add a message or stop the current run. **Full** also lets you answer pending approval requests. Review the command, reason and scope before choosing an option.
+- If the turn or execution settings change while you type, review the new state before using your text. After an interrupted operation, check the result on the owner before clearing the record. Shiori never automatically resends the operation.
+
+The session continues on its original computer. To start a separate session elsewhere, use [handoff](#continue-on-another-computer).
+
 ## Remote targets
 
 Upgrade the daemon, CLI and apps together. Previous pairings are discarded. Keep the daemon on a trusted Tailnet. The following steps give one computer access to another.

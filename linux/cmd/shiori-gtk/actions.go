@@ -59,7 +59,7 @@ func (w *window) renderHeader() {
 	}
 	directory := s.Cwd
 	if s.ReadOnly {
-		directory = tr("Read only  ·  ") + s.OwnerMachineID
+		directory = tr("Local history is read-only  ·  ") + s.OwnerMachineID
 	}
 	title := column(2, line(s.name(), "title"), line(directory, "muted", "small"))
 	title.SetTooltipText(s.name() + "\n" + directory)
@@ -68,7 +68,7 @@ func (w *window) renderHeader() {
 	ref.SetTooltipText(tr("Copy session reference"))
 	w.header.Append(ref)
 	symbol, state, color := s.displayStatus()
-	if s.Status == "running" {
+	if !s.ReadOnly && s.Status == "running" {
 		w.header.Append(row(5, runningMark(gtk.AlignCenter), label(state, color, "small")))
 	} else {
 		w.header.Append(label(symbol+"  "+state, color, "small"))

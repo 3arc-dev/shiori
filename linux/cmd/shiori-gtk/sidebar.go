@@ -243,12 +243,13 @@ func sidebarPreview(tree []sidebarItem, selected string, unread map[string]bool)
 func hiddenCounts(items []sidebarItem, unread map[string]bool) string {
 	var waiting, ended, active, unseen int
 	for _, s := range items {
-		switch s.Status {
-		case "waiting_permission":
+		switch {
+		case s.ReadOnly:
+		case s.Status == "waiting_permission":
 			waiting++
-		case "needs_permission":
+		case s.Status == "needs_permission":
 			ended++
-		case "running":
+		case s.Status == "running":
 			active++
 		}
 		if unread[s.ID] {
@@ -273,6 +274,8 @@ func hiddenCounts(items []sidebarItem, unread map[string]bool) string {
 
 func (s session) displayStatus() (string, string, string) {
 	switch {
+	case s.ReadOnly:
+		return "○", tr("Read only here"), "muted"
 	case s.CrashRecovery != nil && s.CrashRecovery.Reason == "approval_outcome_unknown":
 		return "⚠", tr("Approval outcome unknown"), "warning"
 	case s.CrashRecovery != nil && !s.Running():
@@ -519,7 +522,7 @@ func (w *window) renderSidebar() {
 				dot.SetOpacity(1)
 			}
 			head := row(5, dot)
-			if s.Status == "running" {
+			if !s.ReadOnly && s.Status == "running" {
 				head.Append(runningMark(gtk.AlignCenter))
 			} else {
 				mark := label(symbol, color, "strong")
@@ -563,9 +566,6 @@ func (w *window) renderSidebar() {
 				info += tr("  ·  Fork")
 			} else if s.SubagentFrom != "" {
 				info += tr("  ·  Subsession")
-			}
-			if s.ReadOnly {
-				info += tr("  ·  Read only")
 			}
 			b.SetTooltipText(s.ref() + "  " + s.name() + "\n" + info + "  ·  " + localTimestamp(s.UpdatedAt) + "\n" + s.Cwd)
 			w.sessionMenu(b, s)

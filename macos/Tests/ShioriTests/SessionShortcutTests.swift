@@ -65,6 +65,34 @@ final class SessionShortcutTests: XCTestCase {
         XCTAssertEqual(keys.handle(try key("f", 3, 5.6), map: custom, enabled: true), .pass)
     }
 
+    func testPaneNavigationDefaults() throws {
+        let map = try Keymap(Keymap.defaults)
+        XCTAssertTrue(map.traversesSidebar)
+        XCTAssertFalse(try Keymap("messages.settings shift+tab").traversesSidebar)
+        XCTAssertFalse(try Keymap("sidebar.messages none\nsidebar.previousField shift+tab").traversesSidebar)
+        XCTAssertEqual(map.action("sidebar", KeyStroke(.tab, [])), "messages")
+        XCTAssertEqual(map.action("sidebar", KeyStroke(.tab, .shift)), "previousField")
+        XCTAssertEqual(map.action("messages", KeyStroke(.tab, .shift)), "sidebar")
+        XCTAssertEqual(map.action("messages", KeyStroke("h", [])), "sidebar")
+        XCTAssertEqual(map.action("sidebar", KeyStroke("l", [])), "right")
+        XCTAssertEqual(map.action("completion", KeyStroke(.tab, [])), "confirm")
+    }
+
+    func testSidebarPageAndBoundaryMotions() {
+        var cursor = SidebarCursor()
+        func press(_ action: String?) -> String? {
+            cursor.navigate(action, in: ["a", "b", "c", "d"], selected: "a", halfPage: 2, repeating: false)
+            return cursor.id
+        }
+        XCTAssertEqual(press("halfDown"), "c")
+        XCTAssertEqual(press("bottom"), "d")
+        XCTAssertEqual(press("halfUp"), "b")
+        XCTAssertEqual(press("topTwice"), "b")
+        XCTAssertEqual(press(nil), "b")
+        XCTAssertEqual(press("topTwice"), "b")
+        XCTAssertEqual(press("topTwice"), "a")
+    }
+
     func testSidebarCursorTracksVisibleRowsWithoutWrapping() {
         var cursor = SidebarCursor()
         let ids = ["a", "b", "c"]

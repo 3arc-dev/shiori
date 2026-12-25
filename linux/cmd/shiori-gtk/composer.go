@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/3arc-dev/shiori/internal/domain"
+	"github.com/diamondburned/gotk4/pkg/gdk/v4"
 	"github.com/diamondburned/gotk4/pkg/glib/v2"
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
 	"github.com/diamondburned/gotk4/pkg/pango"
@@ -38,6 +39,17 @@ type composer struct {
 	skillKey                                       string
 	candidates                                     []string
 	highlight                                      int
+}
+
+// Let the input method consume candidate selection and confirmation.
+func bindPromptKeys(view *gtk.TextView, preedit *bool, handle func(uint, gdk.ModifierType) bool) {
+	view.ConnectPreeditChanged(func(text string) { *preedit = text != "" })
+	keys := gtk.NewEventControllerKey()
+	keys.SetPropagationPhase(gtk.PhaseCapture)
+	keys.ConnectKeyPressed(func(k, _ uint, mod gdk.ModifierType) bool {
+		return !*preedit && mod&(gdk.AltMask|gdk.ShiftMask) == 0 && handle(k, mod)
+	})
+	view.AddController(keys)
 }
 
 func (w *window) buildComposer() {

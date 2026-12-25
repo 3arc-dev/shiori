@@ -111,26 +111,45 @@ public struct PeerRun: Decodable, Sendable {
     }
 }
 
-public struct PeerOption: Decodable, Identifiable, Sendable {
-    public let optionId: String
-    public let name: String
-    public var id: String { optionId }
+public typealias PeerOption = PermissionOption
+
+extension PermissionOption {
+    public func remoteLabel(_ language: UILanguage) -> String {
+        let label = approvalLabel(language)
+        let scope: String
+        switch kind {
+        case "allow_once" where name == "Allow for this turn": return label
+        case "allow_once": scope = UIString.contentApprove.text(language)
+        case "reject_once": scope = UIString.contentDeny.text(language)
+        case "allow_always": scope = UIString.allowAlways.text(language)
+        case "reject_always": scope = language.resolved() == .japanese ? "常に拒否" : "Always deny"
+        case .some(let value) where !value.isEmpty: scope = value
+        default: return label
+        }
+        if kind == "allow_always" {
+            return name == "Always allow" || name == scope ? scope : "\(name) · \(scope)"
+        }
+        return label == scope ? label : "\(label) · \(scope)"
+    }
 }
 
-public struct PeerApproval: Decodable, Identifiable, Sendable {
+public struct PeerApproval: Decodable, Identifiable, Sendable, Equatable {
     public let requestId: String
     public let title: String
     public let command: String?
+    public let approvalSummary, approvalReason: String?
     public let options: [PeerOption]
     public var id: String { requestId }
 
-    private enum CodingKeys: CodingKey { case requestId, title, command, options }
+    private enum CodingKeys: CodingKey { case requestId, title, command, approvalSummary, approvalReason, options }
 
     public init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         requestId = try values.decode(String.self, forKey: .requestId)
         title = try values.decode(String.self, forKey: .title)
         command = try values.decodeIfPresent(String.self, forKey: .command)
+        approvalSummary = try values.decodeIfPresent(String.self, forKey: .approvalSummary)
+        approvalReason = try values.decodeIfPresent(String.self, forKey: .approvalReason)
         options = try values.decodeIfPresent([PeerOption].self, forKey: .options) ?? []
     }
 }
@@ -201,5 +220,106 @@ struct PeerList<Element: Decodable>: Decodable {
             let value = try decoder.singleValueContainer()
             items = value.decodeNil() ? [] : try value.decode([Element].self)
         }
+    }
+}
+
+public struct LiveSession: Decodable, Sendable {
+    public struct Turn: Decodable, Sendable {
+        public let id, prompt, output, status, error: String?
+        public let truncated: Bool?
+    }
+
+    public let machineId, id: String
+    public let name, deviceId, scope, status, provider, permissionMode, turnId, problem: String?
+    public let online, canSend, canEnqueue, canStop, canAnswer: Bool?
+    public let draftGeneration: UInt64?
+    public let queuedCount: Int?
+    public let turns: [Turn]?
+    public let approvals: [PeerApproval]?
+
+    public var ref: ThreadRef { ThreadRef(machineId: machineId, threadId: id) }
+
+    public var registration: LiveRegistration? {
+        guard let name, !name.isEmpty, let deviceId, !deviceId.isEmpty else { return nil }
+        return LiveRegistration(name: name, deviceId: deviceId)
+    }
+
+    public var promptAction: LiveOperation.Action? {
+        if canEnqueue == true { return .enqueue }
+        return canSend == true ? .send : nil
+    }
+}
+
+public struct LiveRegistration: Hashable, Sendable {
+    public let name, deviceId: String
+}
+
+public struct LiveOperation: Codable, Equatable, Sendable {
+    public enum Action: String, Codable, Sendable { case send, enqueue, stop, answer }
+
+    public let machineId, id, name, deviceId: String
+    public let action: Action
+    public let turnId, provider, permissionMode: String
+    public let draftGeneration: UInt64
+    public let prompt, requestId, optionId: String?
+
+    public var registration: LiveRegistration { LiveRegistration(name: name, deviceId: deviceId) }
+
+    public init(answerOn target: PeerTarget, session: PeerSession, turn: String,
+                requestId: String, optionId: String) {
+        machineId = target.machineId
+        id = session.id
+        name = target.name
+        deviceId = target.deviceId
+        action = .answer
+        turnId = turn
+        provider = session.provider
+        permissionMode = ""
+        draftGeneration = 0
+        prompt = nil
+        self.requestId = requestId
+        self.optionId = optionId
+    }
+
+    public init?(_ session: LiveSession, action: Action, prompt: String? = nil,
+                 requestId: String? = nil, optionId: String? = nil) {
+        guard session.online == true, let target = session.registration,
+              let provider = session.provider, let mode = session.permissionMode else { return nil }
+        guard let turn = session.turnId, !turn.isEmpty,
+              session.scope == "execute" || session.scope == "full" else { return nil }
+        switch action {
+        case .send, .enqueue:
+            guard session.promptAction == action,
+                  let prompt, !prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+        case .stop:
+            guard session.canStop == true, !turn.isEmpty else { return nil }
+        case .answer:
+            guard session.scope == "full", session.canAnswer == true, let requestId, let optionId,
+                  !requestId.isEmpty, !optionId.isEmpty,
+                  session.approvals?.contains(where: {
+                      $0.requestId == requestId && $0.options.contains { $0.optionId == optionId }
+                  }) == true else { return nil }
+        }
+        machineId = session.machineId
+        id = session.id
+        name = target.name
+        deviceId = target.deviceId
+        self.action = action
+        turnId = turn
+        self.provider = provider
+        permissionMode = mode
+        draftGeneration = session.draftGeneration ?? 0
+        self.prompt = action == .send || action == .enqueue ? prompt : nil
+        self.requestId = action == .answer ? requestId : nil
+        self.optionId = action == .answer ? optionId : nil
+    }
+}
+
+public struct LiveOutcome: Decodable, Sendable {
+    public let outcome, problem: String?
+
+    public init(outcome: String, problem: String? = nil) {
+        self.outcome = outcome
+        self.problem = problem
     }
 }

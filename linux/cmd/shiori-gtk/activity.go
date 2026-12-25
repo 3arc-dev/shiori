@@ -194,10 +194,10 @@ func approvalStep(code string) string {
 // Tool updates replace an event at its original index in the core.
 // Keep that identity while the input, output and final status change.
 type activitySummary struct {
-	title, reviewURL             string
-	started                      time.Time
-	failed, files                []string
-	hasDetails, review, approval bool
+	title, reviewURL                      string
+	started                               time.Time
+	failed, files                         []string
+	hasDetails, review, approval, working bool
 }
 
 func maskedTool(e domain.Event) bool {
@@ -271,9 +271,10 @@ func awaitingReview(e domain.Event, connected bool) bool {
 	return (connected || strings.Contains(command, "crit")) && strings.Contains(command, "sleep") && (strings.Contains(command, "cat ") || strings.Contains(command, "tail "))
 }
 
-func summarizeActivity(t domain.Turn) activitySummary {
+func summarizeActivity(t domain.Turn, readOnly bool) activitySummary {
 	a := activitySummary{title: tr("Activity")}
-	running := t.Status == "running"
+	// Synced history can still say "running" after the owner has finished.
+	running := !readOnly && t.Status == "running"
 	var last string
 	var live []domain.Event
 	calls := 0
@@ -341,6 +342,10 @@ func summarizeActivity(t domain.Turn) activitySummary {
 	case calls > 1:
 		a.title = fmt.Sprintf(tr("%d tool events"), calls)
 	}
+	if readOnly {
+		a.title = fmt.Sprintf(tr("At last sync  ·  %s"), a.title)
+	}
+	a.working = running && !a.review && !a.approval
 	return a
 }
 
@@ -464,17 +469,16 @@ func (w *window) activityDetails(content *gtk.Box, t domain.Turn, working bool) 
 	flush()
 }
 
-func (w *window) activity(b *gtk.Box, t domain.Turn) {
-	a := summarizeActivity(t)
-	if !a.hasDetails && t.Status != "running" {
+func (w *window) activity(b *gtk.Box, t domain.Turn, readOnly bool) {
+	a := summarizeActivity(t, readOnly)
+	if !a.hasDetails && !a.working {
 		return
 	}
 	card := column(5)
 	card.AddCSSClass("activity")
 	r := row(8)
 	card.Append(r)
-	working := t.Status == "running" && !a.review && !a.approval
-	if working {
+	if a.working {
 		r.Append(runningMark(gtk.AlignStart))
 	} else if a.review || a.approval {
 		mark := label("!", "warning", "strong")
@@ -490,7 +494,7 @@ func (w *window) activity(b *gtk.Box, t domain.Turn) {
 		// Keep tool output out of the GTK widget tree until it is requested.
 		show := func() {
 			if exp.Expanded() && content.FirstChild() == nil {
-				w.activityDetails(content, t, working)
+				w.activityDetails(content, t, a.working)
 			}
 		}
 		exp.NotifyProperty("expanded", show)

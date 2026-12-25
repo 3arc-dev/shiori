@@ -348,15 +348,23 @@ func (c *commandLine) httpsMethods(ui *app.UI, methods socketapi.Methods) socket
 		if !ok {
 			return nil, &socketapi.Error{Code: "internal", Message: "invalid detail"}
 		}
-		if detail.CanAnswerPermission != nil && *detail.CanAnswerPermission || detail.CanStop != nil && *detail.CanStop {
+		scope := remote.CallerScope(ctx)
+		block := "scope"
+		if scope.Covers(domain.RemoteExecute) {
 			if err := c.store.Read(func(tx *state.Tx) error {
-				detail.executionInfo.restrictRemote(tx, detail.Thread, remote.CallerID(ctx))
+				id := remote.CallerID(ctx)
+				detail.executionInfo.restrictRemote(tx, detail.Thread, id)
+				block = tx.RemoteExecutionBlock(detail.Thread, id)
 				return nil
 			}); err != nil {
 				return nil, rpcError(err)
 			}
+		} else {
+			no := false
+			detail.CanStop, detail.CanAnswerPermission = &no, &no
 		}
 		mobile, err := makeMobileDetails(detail)
+		mobile.DeviceScope, mobile.ExecutionBlock = scope, block
 		return mobile, rpcError(err)
 	}
 	remoteMethods["threads.getMobileTurns"] = func(ctx context.Context, raw json.RawMessage) (any, *socketapi.Error) {

@@ -45,6 +45,13 @@ func TestQueueEnqueueDequeueAndStartNext(t *testing.T) {
 	update(t, s, func(tx *Tx) error {
 		var err error
 		started, ok, err = tx.StartNextQueued(id, testOwner, time.Now())
+		if err != nil {
+			return err
+		}
+		local, err := tx.readLocal(id)
+		if err == nil && local.Draft != nil {
+			t.Fatal("consumed draft persisted under the new generation")
+		}
 		return err
 	})
 	if !ok {

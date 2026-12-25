@@ -1,6 +1,7 @@
 package main
 
 import (
+	"path/filepath"
 	"strings"
 
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
@@ -150,10 +151,7 @@ func (p peerPage) runTarget(target peerTarget, project peerProject, scope string
 type peerSession struct {
 	ID, Title, Status, Provider, TurnID, Output string
 	CanAnswer, Truncated                        bool
-	Approvals                                   []struct {
-		RequestID, Title, Command string
-		Options                   []struct{ OptionID, Name string }
-	}
+	Approvals                                   []liveApproval
 }
 
 func (p peerPage) targetSession(target peerTarget, scope, id, note string) {
@@ -167,16 +165,44 @@ func (p peerPage) targetSession(target peerTarget, scope, id, note string) {
 	content := column(8)
 	var refresh *gtk.Button
 	var load func()
+	ref := liveRef{target.MachineID, id}
 	load = func() {
 		refresh.SetSensitive(false)
 		clear(content)
 		content.Append(paragraph(tr("Loading session…")))
+		if p.w.localStatus.MachineID == "" {
+			var local liveLocal
+			core := p.w.core
+			sheet.call("app.status", nil, &local, func(err error) {
+				if core != p.w.core || err != nil || local.MachineID == "" || !filepath.IsAbs(local.StateRoot) {
+					refresh.SetSensitive(true)
+					clear(content)
+					content.Append(paragraph(daemonAdvice(), "error"))
+					return
+				}
+				p.w.localStatus = local
+				load()
+			})
+			return
+		}
+		st := p.w.liveStateFor(ref)
 		args := target.args()
 		args["id"] = id
+		pending := st.pending
 		var session peerSession
 		sheet.call("targets.session", args, &session, func(err error) {
 			refresh.SetSensitive(true)
 			clear(content)
+			if st.storageErr != nil {
+				content.Append(paragraph(tr("Cannot access the local operation record. Check local directory permissions."), "error"))
+			} else if st.busy {
+				content.Append(paragraph(tr("Sending…")))
+			} else if st.pending != nil {
+				sheet.reviewPending(content, st, target.DeviceID, func() bool {
+					return err == nil && id == session.ID && pending == st.pending &&
+						p.w.liveStates[ref] == st && p.w.core != nil && p.w.core.Daemon()
+				}, load)
+			}
 			if err != nil {
 				content.Append(paragraph(errorText(err), "error"))
 				return
@@ -195,34 +221,38 @@ func (p peerPage) targetSession(target peerTarget, scope, id, note string) {
 				content.Append(paragraph(tr("Only devices with Full access can answer an active request. Refresh the connection after changing access."), "dim-label"))
 			}
 			for _, request := range session.Approvals {
-				description := approvalTitle(request.Title) + tr("\nRequest ID: ") + request.RequestID
-				if request.Command != "" {
-					description += tr("\nCommand:\n") + request.Command
-				}
+				description := request.description()
 				content.Append(paragraph(description))
 				for _, option := range request.Options {
-					choice := approvalMessage(option.Name) + " (" + option.OptionID + ")"
+					choice := option.label()
 					choose := button(tr("Choose…"), func() {
 						message := identity + tr("\nTurn ID: ") + session.TurnID + "\n" + description + tr("\nAnswer: ") + choice
 						sheet.confirm(tr("Send this answer?"), message, tr("Send answer"), func() {
+							if st.locked() || p.w.liveStates[ref] != st || p.w.core == nil || !p.w.core.Daemon() || p.w.localStatus.MachineID == "" {
+								load()
+								return
+							}
 							refresh.SetSensitive(false)
 							content.SetSensitive(false)
 							answerStatus.SetText(tr("Sending answer…"))
-							response := target.args()
-							response["id"], response["turnId"] = id, session.TurnID
-							response["requestId"], response["optionId"] = request.RequestID, option.OptionID
-							sheet.call("targets.answer", response, nil, func(err error) {
+							c := liveControl{liveTarget: liveTarget{liveRef: ref, Name: target.Name, DeviceID: target.DeviceID}, Action: "answer", TurnID: session.TurnID, RequestID: request.RequestID, OptionID: option.OptionID}
+							p.w.issueLive(st, c, "targets.answer", func(reply liveResult) {
+								if !sheet.live() {
+									return
+								}
 								content.SetSensitive(true)
-								if err != nil {
-									answerStatus.SetText(tr("Answer not confirmed. Check the refreshed request before retrying.\n") + errorText(err))
-								} else {
+								if reply.Outcome == "accepted" {
 									answerStatus.SetText(tr("Answer sent."))
+								} else if reply.rpcErr != nil {
+									answerStatus.SetText(tr("Answer not confirmed. Check the refreshed request before retrying.\n") + errorText(reply.rpcErr))
+								} else {
+									answerStatus.SetText(st.message)
 								}
 								load()
 							})
 						})
 					})
-					choose.SetSensitive(canAnswer && request.RequestID != "" && option.OptionID != "")
+					choose.SetSensitive(canAnswer && !st.locked() && request.RequestID != "" && option.OptionID != "")
 					content.Append(row(6, paragraph(choice), choose))
 				}
 			}

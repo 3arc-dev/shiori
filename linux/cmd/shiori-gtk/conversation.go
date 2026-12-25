@@ -294,7 +294,7 @@ func (w *window) renderConversation() {
 		if s.ReadOnly || s.archived() {
 			msg := tr("Archived session")
 			if s.ReadOnly {
-				msg = tr("Read only  ·  ") + s.OwnerMachineID
+				msg = tr("End of local history")
 			}
 			w.tail.Append(paragraph(msg, "muted"))
 		}
@@ -600,8 +600,9 @@ func (w *window) renderTurn(s session, i int) *gtk.Box {
 		header.Append(menu("view-more-symbolic", tr("Turn actions"), controls...))
 	}
 	b.Append(header)
-	if t.Status != "running" {
-		w.activity(b, t)
+	running := !s.ReadOnly && t.Status == "running"
+	if !running {
+		w.activity(b, t, s.ReadOnly)
 	}
 	var chunk strings.Builder
 	flush := func() {
@@ -627,8 +628,8 @@ func (w *window) renderTurn(s session, i int) *gtk.Box {
 	}
 	flush()
 	// Keep the current activity visible when following a streaming reply.
-	if t.Status == "running" {
-		w.activity(b, t)
+	if running {
+		w.activity(b, t, s.ReadOnly)
 	}
 	kind, message, reset := domain.ResolveTurnError(t)
 	if message != "" || t.Status == "error" {

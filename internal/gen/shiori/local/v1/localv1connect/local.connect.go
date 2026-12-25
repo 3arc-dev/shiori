@@ -153,6 +153,12 @@ const (
 	// LocalManagementServiceRunOnTargetProcedure is the procedure name of the LocalManagementService's
 	// RunOnTarget RPC.
 	LocalManagementServiceRunOnTargetProcedure = "/shiori.local.v1.LocalManagementService/RunOnTarget"
+	// LocalManagementServiceGetLiveSessionProcedure is the procedure name of the
+	// LocalManagementService's GetLiveSession RPC.
+	LocalManagementServiceGetLiveSessionProcedure = "/shiori.local.v1.LocalManagementService/GetLiveSession"
+	// LocalManagementServiceControlTargetSessionProcedure is the procedure name of the
+	// LocalManagementService's ControlTargetSession RPC.
+	LocalManagementServiceControlTargetSessionProcedure = "/shiori.local.v1.LocalManagementService/ControlTargetSession"
 	// LocalManagementServiceGetTargetSessionProcedure is the procedure name of the
 	// LocalManagementService's GetTargetSession RPC.
 	LocalManagementServiceGetTargetSessionProcedure = "/shiori.local.v1.LocalManagementService/GetTargetSession"
@@ -475,6 +481,20 @@ var (
 			Procedure:  LocalManagementServiceRunOnTargetProcedure,
 		}
 	})
+	localManagementServiceGetLiveSessionSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_shiori_local_v1_local_proto.Services().ByName("LocalManagementService").Methods().ByName("GetLiveSession"),
+			Procedure:  LocalManagementServiceGetLiveSessionProcedure,
+		}
+	})
+	localManagementServiceControlTargetSessionSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_shiori_local_v1_local_proto.Services().ByName("LocalManagementService").Methods().ByName("ControlTargetSession"),
+			Procedure:  LocalManagementServiceControlTargetSessionProcedure,
+		}
+	})
 	localManagementServiceGetTargetSessionSpec = sync.OnceValue(func() connect.Spec {
 		return connect.Spec{
 			StreamType: connect.StreamTypeUnary,
@@ -601,6 +621,10 @@ type LocalManagementServiceClient interface {
 	RunCLI(context.Context, *v1.RunCLIRequest) (*v1.RunCLIResponse, error)
 	// targets.run
 	RunOnTarget(context.Context, *v1.RunOnTargetRequest) (*v1.RunOnTargetResponse, error)
+	// targets.live
+	GetLiveSession(context.Context, *v1.GetLiveSessionRequest) (*v1.GetLiveSessionResponse, error)
+	// targets.control
+	ControlTargetSession(context.Context, *v1.ControlTargetSessionRequest) (*v1.ControlTargetSessionResponse, error)
 	// targets.session
 	GetTargetSession(context.Context, *v1.GetTargetSessionRequest) (*v1.GetTargetSessionResponse, error)
 	// targets.answer
@@ -701,6 +725,10 @@ type LocalManagementServiceHandler interface {
 	RunCLI(context.Context, *v1.RunCLIRequest) (*v1.RunCLIResponse, error)
 	// targets.run
 	RunOnTarget(context.Context, *v1.RunOnTargetRequest) (*v1.RunOnTargetResponse, error)
+	// targets.live
+	GetLiveSession(context.Context, *v1.GetLiveSessionRequest) (*v1.GetLiveSessionResponse, error)
+	// targets.control
+	ControlTargetSession(context.Context, *v1.ControlTargetSessionRequest) (*v1.ControlTargetSessionResponse, error)
 	// targets.session
 	GetTargetSession(context.Context, *v1.GetTargetSessionRequest) (*v1.GetTargetSessionResponse, error)
 	// targets.answer
@@ -759,6 +787,8 @@ func RegisterLocalManagementServiceHandler(server *connect.Server, svc LocalMana
 		connect.Method{Spec: localManagementServiceCheckTargetSpec(), Handler: adapter.checkTarget},
 		connect.Method{Spec: localManagementServiceRunCLISpec(), Handler: adapter.runCLI},
 		connect.Method{Spec: localManagementServiceRunOnTargetSpec(), Handler: adapter.runOnTarget},
+		connect.Method{Spec: localManagementServiceGetLiveSessionSpec(), Handler: adapter.getLiveSession},
+		connect.Method{Spec: localManagementServiceControlTargetSessionSpec(), Handler: adapter.controlTargetSession},
 		connect.Method{Spec: localManagementServiceGetTargetSessionSpec(), Handler: adapter.getTargetSession},
 		connect.Method{Spec: localManagementServiceAnswerTargetPermissionSpec(), Handler: adapter.answerTargetPermission},
 		connect.Method{Spec: localManagementServiceHandoffWritesSpec(), Handler: adapter.handoffWrites},
@@ -941,6 +971,14 @@ func (UnimplementedLocalManagementServiceHandler) RunCLI(context.Context, *v1.Ru
 
 func (UnimplementedLocalManagementServiceHandler) RunOnTarget(context.Context, *v1.RunOnTargetRequest) (*v1.RunOnTargetResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, "shiori.local.v1.LocalManagementService.RunOnTarget is not implemented")
+}
+
+func (UnimplementedLocalManagementServiceHandler) GetLiveSession(context.Context, *v1.GetLiveSessionRequest) (*v1.GetLiveSessionResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "shiori.local.v1.LocalManagementService.GetLiveSession is not implemented")
+}
+
+func (UnimplementedLocalManagementServiceHandler) ControlTargetSession(context.Context, *v1.ControlTargetSessionRequest) (*v1.ControlTargetSessionResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "shiori.local.v1.LocalManagementService.ControlTargetSession is not implemented")
 }
 
 func (UnimplementedLocalManagementServiceHandler) GetTargetSession(context.Context, *v1.GetTargetSessionRequest) (*v1.GetTargetSessionResponse, error) {
@@ -1310,6 +1348,22 @@ func (c *localManagementServiceClient) RunCLI(ctx context.Context, req *v1.RunCL
 func (c *localManagementServiceClient) RunOnTarget(ctx context.Context, req *v1.RunOnTargetRequest) (*v1.RunOnTargetResponse, error) {
 	var res v1.RunOnTargetResponse
 	if err := c.client.CallUnary(ctx, localManagementServiceRunOnTargetSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *localManagementServiceClient) GetLiveSession(ctx context.Context, req *v1.GetLiveSessionRequest) (*v1.GetLiveSessionResponse, error) {
+	var res v1.GetLiveSessionResponse
+	if err := c.client.CallUnary(ctx, localManagementServiceGetLiveSessionSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *localManagementServiceClient) ControlTargetSession(ctx context.Context, req *v1.ControlTargetSessionRequest) (*v1.ControlTargetSessionResponse, error) {
+	var res v1.ControlTargetSessionResponse
+	if err := c.client.CallUnary(ctx, localManagementServiceControlTargetSessionSpec(), req, &res); err != nil {
 		return nil, err
 	}
 	return &res, nil
@@ -1875,6 +1929,30 @@ func (h localManagementServiceHandler) runOnTarget(ctx context.Context, _ connec
 		return err
 	}
 	res, err := h.svc.RunOnTarget(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h localManagementServiceHandler) getLiveSession(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.GetLiveSessionRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.GetLiveSession(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h localManagementServiceHandler) controlTargetSession(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.ControlTargetSessionRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.ControlTargetSession(ctx, &req)
 	if err != nil {
 		return err
 	}

@@ -298,7 +298,9 @@ func (w *window) updateShortcutLabels() {
 
 func (w *window) focusPrompt() {
 	w.hideOptions()
-	if w.composePane.Visible() && w.composePane.Sensitive() && w.active != nil {
+	if w.live != nil && w.live.input != nil {
+		w.live.input.GrabFocus()
+	} else if w.composePane.Visible() && w.composePane.Sensitive() && w.active != nil {
 		w.prompt.GrabFocus()
 	} else if w.detail == nil {
 		w.focusWhenReady = true
@@ -390,7 +392,7 @@ func (w *window) shortcuts() {
 	control := gtk.NewEventControllerKey()
 	control.SetPropagationPhase(gtk.PhaseCapture)
 	control.ConnectKeyPressed(func(key, _ uint, state gdk.ModifierType) bool {
-		if w.preedit {
+		if w.preedit || w.live != nil && w.live.preedit {
 			return false
 		}
 		// Some input methods consume Return without reporting a preedit string.
