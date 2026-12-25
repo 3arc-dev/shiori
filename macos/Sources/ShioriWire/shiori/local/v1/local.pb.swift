@@ -905,6 +905,24 @@ public nonisolated struct Shiori_Local_V1_ApprovalHistoryEntry: Sendable {
 
   public var suggestions: [String] = []
 
+  public var approvalDanger: Int32 {
+    get {_approvalDanger ?? 0}
+    set {_approvalDanger = newValue}
+  }
+  /// Returns true if `approvalDanger` has been explicitly set.
+  public var hasApprovalDanger: Bool {self._approvalDanger != nil}
+  /// Clears the value of `approvalDanger`. Subsequent reads from it will return its default value.
+  public mutating func clearApprovalDanger() {self._approvalDanger = nil}
+
+  public var approvalDangerThreshold: Int32 {
+    get {_approvalDangerThreshold ?? 0}
+    set {_approvalDangerThreshold = newValue}
+  }
+  /// Returns true if `approvalDangerThreshold` has been explicitly set.
+  public var hasApprovalDangerThreshold: Bool {self._approvalDangerThreshold != nil}
+  /// Clears the value of `approvalDangerThreshold`. Subsequent reads from it will return its default value.
+  public mutating func clearApprovalDangerThreshold() {self._approvalDangerThreshold = nil}
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -918,6 +936,8 @@ public nonisolated struct Shiori_Local_V1_ApprovalHistoryEntry: Sendable {
   fileprivate var _model: String? = nil
   fileprivate var _latencyMs: Int64? = nil
   fileprivate var _execution: String? = nil
+  fileprivate var _approvalDanger: Int32? = nil
+  fileprivate var _approvalDangerThreshold: Int32? = nil
 }
 
 public nonisolated struct Shiori_Local_V1_GetApprovalHistoryRequest: Sendable {
@@ -1123,6 +1143,33 @@ public nonisolated struct Shiori_Local_V1_TestAutoApprovalResponse: Sendable {
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
   // methods supported on all messages.
 
+  public var danger: Int32 {
+    get {_danger ?? 0}
+    set {_danger = newValue}
+  }
+  /// Returns true if `danger` has been explicitly set.
+  public var hasDanger: Bool {self._danger != nil}
+  /// Clears the value of `danger`. Subsequent reads from it will return its default value.
+  public mutating func clearDanger() {self._danger = nil}
+
+  public var dangerThreshold: Int32 {
+    get {_dangerThreshold ?? 0}
+    set {_dangerThreshold = newValue}
+  }
+  /// Returns true if `dangerThreshold` has been explicitly set.
+  public var hasDangerThreshold: Bool {self._dangerThreshold != nil}
+  /// Clears the value of `dangerThreshold`. Subsequent reads from it will return its default value.
+  public mutating func clearDangerThreshold() {self._dangerThreshold = nil}
+
+  public var route: String {
+    get {_route ?? String()}
+    set {_route = newValue}
+  }
+  /// Returns true if `route` has been explicitly set.
+  public var hasRoute: Bool {self._route != nil}
+  /// Clears the value of `route`. Subsequent reads from it will return its default value.
+  public mutating func clearRoute() {self._route = nil}
+
   public var allow: Bool {
     get {_allow ?? false}
     set {_allow = newValue}
@@ -1163,6 +1210,9 @@ public nonisolated struct Shiori_Local_V1_TestAutoApprovalResponse: Sendable {
 
   public init() {}
 
+  fileprivate var _danger: Int32? = nil
+  fileprivate var _dangerThreshold: Int32? = nil
+  fileprivate var _route: String? = nil
   fileprivate var _allow: Bool? = nil
   fileprivate var _summary: String? = nil
   fileprivate var _reason: String? = nil
@@ -1437,6 +1487,15 @@ public nonisolated struct Shiori_Local_V1_JudgeProjectOverride: Sendable {
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
   // methods supported on all messages.
 
+  public var dangerThreshold: Int32 {
+    get {_dangerThreshold ?? 0}
+    set {_dangerThreshold = newValue}
+  }
+  /// Returns true if `dangerThreshold` has been explicitly set.
+  public var hasDangerThreshold: Bool {self._dangerThreshold != nil}
+  /// Clears the value of `dangerThreshold`. Subsequent reads from it will return its default value.
+  public mutating func clearDangerThreshold() {self._dangerThreshold = nil}
+
   public var patterns: Shiori_Local_V1_StringList {
     get {_patterns ?? Shiori_Local_V1_StringList()}
     set {_patterns = newValue}
@@ -1523,6 +1582,7 @@ public nonisolated struct Shiori_Local_V1_JudgeProjectOverride: Sendable {
 
   public init() {}
 
+  fileprivate var _dangerThreshold: Int32? = nil
   fileprivate var _patterns: Shiori_Local_V1_StringList? = nil
   fileprivate var _enabled: Bool? = nil
   fileprivate var _preset: String? = nil
@@ -1577,6 +1637,15 @@ public nonisolated struct Shiori_Local_V1_JudgeSettings: Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
   // methods supported on all messages.
+
+  public var dangerThreshold: Int32 {
+    get {_dangerThreshold ?? 0}
+    set {_dangerThreshold = newValue}
+  }
+  /// Returns true if `dangerThreshold` has been explicitly set.
+  public var hasDangerThreshold: Bool {self._dangerThreshold != nil}
+  /// Clears the value of `dangerThreshold`. Subsequent reads from it will return its default value.
+  public mutating func clearDangerThreshold() {self._dangerThreshold = nil}
 
   public var enabled: Bool {
     get {_enabled ?? false}
@@ -1709,6 +1778,7 @@ public nonisolated struct Shiori_Local_V1_JudgeSettings: Sendable {
 
   public init() {}
 
+  fileprivate var _dangerThreshold: Int32? = nil
   fileprivate var _enabled: Bool? = nil
   fileprivate var _preset: String? = nil
   fileprivate var _baseURL: String? = nil
@@ -1817,209 +1887,199 @@ public nonisolated struct Shiori_Local_V1_ClearJudgeKeyRequest: Sendable {
   public init() {}
 }
 
-public nonisolated struct Shiori_Local_V1_SetAutoApprovalResponse: Sendable {
+public nonisolated struct Shiori_Local_V1_SetAutoApprovalResponse: @unchecked Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
   // methods supported on all messages.
 
   public var settings: Shiori_Local_V1_JudgeSettings {
-    get {_settings ?? Shiori_Local_V1_JudgeSettings()}
-    set {_settings = newValue}
+    get {_storage._settings ?? Shiori_Local_V1_JudgeSettings()}
+    set {_uniqueStorage()._settings = newValue}
   }
   /// Returns true if `settings` has been explicitly set.
-  public var hasSettings: Bool {self._settings != nil}
+  public var hasSettings: Bool {_storage._settings != nil}
   /// Clears the value of `settings`. Subsequent reads from it will return its default value.
-  public mutating func clearSettings() {self._settings = nil}
+  public mutating func clearSettings() {_uniqueStorage()._settings = nil}
 
   public var keyConfigured: Bool {
-    get {_keyConfigured ?? false}
-    set {_keyConfigured = newValue}
+    get {_storage._keyConfigured ?? false}
+    set {_uniqueStorage()._keyConfigured = newValue}
   }
   /// Returns true if `keyConfigured` has been explicitly set.
-  public var hasKeyConfigured: Bool {self._keyConfigured != nil}
+  public var hasKeyConfigured: Bool {_storage._keyConfigured != nil}
   /// Clears the value of `keyConfigured`. Subsequent reads from it will return its default value.
-  public mutating func clearKeyConfigured() {self._keyConfigured = nil}
+  public mutating func clearKeyConfigured() {_uniqueStorage()._keyConfigured = nil}
 
   public var revision: String {
-    get {_revision ?? String()}
-    set {_revision = newValue}
+    get {_storage._revision ?? String()}
+    set {_uniqueStorage()._revision = newValue}
   }
   /// Returns true if `revision` has been explicitly set.
-  public var hasRevision: Bool {self._revision != nil}
+  public var hasRevision: Bool {_storage._revision != nil}
   /// Clears the value of `revision`. Subsequent reads from it will return its default value.
-  public mutating func clearRevision() {self._revision = nil}
+  public mutating func clearRevision() {_uniqueStorage()._revision = nil}
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
 
-  fileprivate var _settings: Shiori_Local_V1_JudgeSettings? = nil
-  fileprivate var _keyConfigured: Bool? = nil
-  fileprivate var _revision: String? = nil
+  fileprivate var _storage = _StorageClass.defaultInstance
 }
 
-public nonisolated struct Shiori_Local_V1_GetJudgeSettingsResponse: Sendable {
+public nonisolated struct Shiori_Local_V1_GetJudgeSettingsResponse: @unchecked Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
   // methods supported on all messages.
 
   public var settings: Shiori_Local_V1_JudgeSettings {
-    get {_settings ?? Shiori_Local_V1_JudgeSettings()}
-    set {_settings = newValue}
+    get {_storage._settings ?? Shiori_Local_V1_JudgeSettings()}
+    set {_uniqueStorage()._settings = newValue}
   }
   /// Returns true if `settings` has been explicitly set.
-  public var hasSettings: Bool {self._settings != nil}
+  public var hasSettings: Bool {_storage._settings != nil}
   /// Clears the value of `settings`. Subsequent reads from it will return its default value.
-  public mutating func clearSettings() {self._settings = nil}
+  public mutating func clearSettings() {_uniqueStorage()._settings = nil}
 
   public var keyConfigured: Bool {
-    get {_keyConfigured ?? false}
-    set {_keyConfigured = newValue}
+    get {_storage._keyConfigured ?? false}
+    set {_uniqueStorage()._keyConfigured = newValue}
   }
   /// Returns true if `keyConfigured` has been explicitly set.
-  public var hasKeyConfigured: Bool {self._keyConfigured != nil}
+  public var hasKeyConfigured: Bool {_storage._keyConfigured != nil}
   /// Clears the value of `keyConfigured`. Subsequent reads from it will return its default value.
-  public mutating func clearKeyConfigured() {self._keyConfigured = nil}
+  public mutating func clearKeyConfigured() {_uniqueStorage()._keyConfigured = nil}
 
   public var revision: String {
-    get {_revision ?? String()}
-    set {_revision = newValue}
+    get {_storage._revision ?? String()}
+    set {_uniqueStorage()._revision = newValue}
   }
   /// Returns true if `revision` has been explicitly set.
-  public var hasRevision: Bool {self._revision != nil}
+  public var hasRevision: Bool {_storage._revision != nil}
   /// Clears the value of `revision`. Subsequent reads from it will return its default value.
-  public mutating func clearRevision() {self._revision = nil}
+  public mutating func clearRevision() {_uniqueStorage()._revision = nil}
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
 
-  fileprivate var _settings: Shiori_Local_V1_JudgeSettings? = nil
-  fileprivate var _keyConfigured: Bool? = nil
-  fileprivate var _revision: String? = nil
+  fileprivate var _storage = _StorageClass.defaultInstance
 }
 
-public nonisolated struct Shiori_Local_V1_SetJudgeSettingsResponse: Sendable {
+public nonisolated struct Shiori_Local_V1_SetJudgeSettingsResponse: @unchecked Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
   // methods supported on all messages.
 
   public var settings: Shiori_Local_V1_JudgeSettings {
-    get {_settings ?? Shiori_Local_V1_JudgeSettings()}
-    set {_settings = newValue}
+    get {_storage._settings ?? Shiori_Local_V1_JudgeSettings()}
+    set {_uniqueStorage()._settings = newValue}
   }
   /// Returns true if `settings` has been explicitly set.
-  public var hasSettings: Bool {self._settings != nil}
+  public var hasSettings: Bool {_storage._settings != nil}
   /// Clears the value of `settings`. Subsequent reads from it will return its default value.
-  public mutating func clearSettings() {self._settings = nil}
+  public mutating func clearSettings() {_uniqueStorage()._settings = nil}
 
   public var keyConfigured: Bool {
-    get {_keyConfigured ?? false}
-    set {_keyConfigured = newValue}
+    get {_storage._keyConfigured ?? false}
+    set {_uniqueStorage()._keyConfigured = newValue}
   }
   /// Returns true if `keyConfigured` has been explicitly set.
-  public var hasKeyConfigured: Bool {self._keyConfigured != nil}
+  public var hasKeyConfigured: Bool {_storage._keyConfigured != nil}
   /// Clears the value of `keyConfigured`. Subsequent reads from it will return its default value.
-  public mutating func clearKeyConfigured() {self._keyConfigured = nil}
+  public mutating func clearKeyConfigured() {_uniqueStorage()._keyConfigured = nil}
 
   public var revision: String {
-    get {_revision ?? String()}
-    set {_revision = newValue}
+    get {_storage._revision ?? String()}
+    set {_uniqueStorage()._revision = newValue}
   }
   /// Returns true if `revision` has been explicitly set.
-  public var hasRevision: Bool {self._revision != nil}
+  public var hasRevision: Bool {_storage._revision != nil}
   /// Clears the value of `revision`. Subsequent reads from it will return its default value.
-  public mutating func clearRevision() {self._revision = nil}
+  public mutating func clearRevision() {_uniqueStorage()._revision = nil}
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
 
-  fileprivate var _settings: Shiori_Local_V1_JudgeSettings? = nil
-  fileprivate var _keyConfigured: Bool? = nil
-  fileprivate var _revision: String? = nil
+  fileprivate var _storage = _StorageClass.defaultInstance
 }
 
-public nonisolated struct Shiori_Local_V1_SetJudgeKeyResponse: Sendable {
+public nonisolated struct Shiori_Local_V1_SetJudgeKeyResponse: @unchecked Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
   // methods supported on all messages.
 
   public var settings: Shiori_Local_V1_JudgeSettings {
-    get {_settings ?? Shiori_Local_V1_JudgeSettings()}
-    set {_settings = newValue}
+    get {_storage._settings ?? Shiori_Local_V1_JudgeSettings()}
+    set {_uniqueStorage()._settings = newValue}
   }
   /// Returns true if `settings` has been explicitly set.
-  public var hasSettings: Bool {self._settings != nil}
+  public var hasSettings: Bool {_storage._settings != nil}
   /// Clears the value of `settings`. Subsequent reads from it will return its default value.
-  public mutating func clearSettings() {self._settings = nil}
+  public mutating func clearSettings() {_uniqueStorage()._settings = nil}
 
   public var keyConfigured: Bool {
-    get {_keyConfigured ?? false}
-    set {_keyConfigured = newValue}
+    get {_storage._keyConfigured ?? false}
+    set {_uniqueStorage()._keyConfigured = newValue}
   }
   /// Returns true if `keyConfigured` has been explicitly set.
-  public var hasKeyConfigured: Bool {self._keyConfigured != nil}
+  public var hasKeyConfigured: Bool {_storage._keyConfigured != nil}
   /// Clears the value of `keyConfigured`. Subsequent reads from it will return its default value.
-  public mutating func clearKeyConfigured() {self._keyConfigured = nil}
+  public mutating func clearKeyConfigured() {_uniqueStorage()._keyConfigured = nil}
 
   public var revision: String {
-    get {_revision ?? String()}
-    set {_revision = newValue}
+    get {_storage._revision ?? String()}
+    set {_uniqueStorage()._revision = newValue}
   }
   /// Returns true if `revision` has been explicitly set.
-  public var hasRevision: Bool {self._revision != nil}
+  public var hasRevision: Bool {_storage._revision != nil}
   /// Clears the value of `revision`. Subsequent reads from it will return its default value.
-  public mutating func clearRevision() {self._revision = nil}
+  public mutating func clearRevision() {_uniqueStorage()._revision = nil}
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
 
-  fileprivate var _settings: Shiori_Local_V1_JudgeSettings? = nil
-  fileprivate var _keyConfigured: Bool? = nil
-  fileprivate var _revision: String? = nil
+  fileprivate var _storage = _StorageClass.defaultInstance
 }
 
-public nonisolated struct Shiori_Local_V1_ClearJudgeKeyResponse: Sendable {
+public nonisolated struct Shiori_Local_V1_ClearJudgeKeyResponse: @unchecked Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
   // methods supported on all messages.
 
   public var settings: Shiori_Local_V1_JudgeSettings {
-    get {_settings ?? Shiori_Local_V1_JudgeSettings()}
-    set {_settings = newValue}
+    get {_storage._settings ?? Shiori_Local_V1_JudgeSettings()}
+    set {_uniqueStorage()._settings = newValue}
   }
   /// Returns true if `settings` has been explicitly set.
-  public var hasSettings: Bool {self._settings != nil}
+  public var hasSettings: Bool {_storage._settings != nil}
   /// Clears the value of `settings`. Subsequent reads from it will return its default value.
-  public mutating func clearSettings() {self._settings = nil}
+  public mutating func clearSettings() {_uniqueStorage()._settings = nil}
 
   public var keyConfigured: Bool {
-    get {_keyConfigured ?? false}
-    set {_keyConfigured = newValue}
+    get {_storage._keyConfigured ?? false}
+    set {_uniqueStorage()._keyConfigured = newValue}
   }
   /// Returns true if `keyConfigured` has been explicitly set.
-  public var hasKeyConfigured: Bool {self._keyConfigured != nil}
+  public var hasKeyConfigured: Bool {_storage._keyConfigured != nil}
   /// Clears the value of `keyConfigured`. Subsequent reads from it will return its default value.
-  public mutating func clearKeyConfigured() {self._keyConfigured = nil}
+  public mutating func clearKeyConfigured() {_uniqueStorage()._keyConfigured = nil}
 
   public var revision: String {
-    get {_revision ?? String()}
-    set {_revision = newValue}
+    get {_storage._revision ?? String()}
+    set {_uniqueStorage()._revision = newValue}
   }
   /// Returns true if `revision` has been explicitly set.
-  public var hasRevision: Bool {self._revision != nil}
+  public var hasRevision: Bool {_storage._revision != nil}
   /// Clears the value of `revision`. Subsequent reads from it will return its default value.
-  public mutating func clearRevision() {self._revision = nil}
+  public mutating func clearRevision() {_uniqueStorage()._revision = nil}
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
 
-  fileprivate var _settings: Shiori_Local_V1_JudgeSettings? = nil
-  fileprivate var _keyConfigured: Bool? = nil
-  fileprivate var _revision: String? = nil
+  fileprivate var _storage = _StorageClass.defaultInstance
 }
 
 public nonisolated struct Shiori_Local_V1_GetDefaultPermissionModesRequest: Sendable {
@@ -3657,6 +3717,24 @@ public nonisolated struct Shiori_Local_V1_TargetApproval: Sendable {
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
   // methods supported on all messages.
 
+  public var approvalDanger: Int32 {
+    get {_approvalDanger ?? 0}
+    set {_approvalDanger = newValue}
+  }
+  /// Returns true if `approvalDanger` has been explicitly set.
+  public var hasApprovalDanger: Bool {self._approvalDanger != nil}
+  /// Clears the value of `approvalDanger`. Subsequent reads from it will return its default value.
+  public mutating func clearApprovalDanger() {self._approvalDanger = nil}
+
+  public var approvalDangerThreshold: Int32 {
+    get {_approvalDangerThreshold ?? 0}
+    set {_approvalDangerThreshold = newValue}
+  }
+  /// Returns true if `approvalDangerThreshold` has been explicitly set.
+  public var hasApprovalDangerThreshold: Bool {self._approvalDangerThreshold != nil}
+  /// Clears the value of `approvalDangerThreshold`. Subsequent reads from it will return its default value.
+  public mutating func clearApprovalDangerThreshold() {self._approvalDangerThreshold = nil}
+
   public var requestID: String {
     get {_requestID ?? String()}
     set {_requestID = newValue}
@@ -3708,6 +3786,8 @@ public nonisolated struct Shiori_Local_V1_TargetApproval: Sendable {
 
   public init() {}
 
+  fileprivate var _approvalDanger: Int32? = nil
+  fileprivate var _approvalDangerThreshold: Int32? = nil
   fileprivate var _requestID: String? = nil
   fileprivate var _title: String? = nil
   fileprivate var _command: String? = nil
@@ -6093,7 +6173,7 @@ nonisolated extension Shiori_Local_V1_AddExactCommandsResponse: SwiftProtobuf.Me
 
 nonisolated extension Shiori_Local_V1_ApprovalHistoryEntry: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".ApprovalHistoryEntry"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{1}title\0\u{1}operations\0\u{1}source\0\u{1}outcome\0\u{3}rule_lines\0\u{1}reason\0\u{1}summary\0\u{1}model\0\u{3}latency_ms\0\u{1}execution\0\u{1}suggestions\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{1}title\0\u{1}operations\0\u{1}source\0\u{1}outcome\0\u{3}rule_lines\0\u{1}reason\0\u{1}summary\0\u{1}model\0\u{3}latency_ms\0\u{1}execution\0\u{1}suggestions\0\u{3}approval_danger\0\u{3}approval_danger_threshold\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -6113,6 +6193,8 @@ nonisolated extension Shiori_Local_V1_ApprovalHistoryEntry: SwiftProtobuf.Messag
       case 10: try { try decoder.decodeSingularInt64Field(value: &self._latencyMs) }()
       case 11: try { try decoder.decodeSingularStringField(value: &self._execution) }()
       case 12: try { try decoder.decodeRepeatedStringField(value: &self.suggestions) }()
+      case 13: try { try decoder.decodeSingularInt32Field(value: &self._approvalDanger) }()
+      case 14: try { try decoder.decodeSingularInt32Field(value: &self._approvalDangerThreshold) }()
       default: break
       }
     }
@@ -6159,6 +6241,12 @@ nonisolated extension Shiori_Local_V1_ApprovalHistoryEntry: SwiftProtobuf.Messag
     if !self.suggestions.isEmpty {
       try visitor.visitRepeatedStringField(value: self.suggestions, fieldNumber: 12)
     }
+    try { if let v = self._approvalDanger {
+      try visitor.visitSingularInt32Field(value: v, fieldNumber: 13)
+    } }()
+    try { if let v = self._approvalDangerThreshold {
+      try visitor.visitSingularInt32Field(value: v, fieldNumber: 14)
+    } }()
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -6175,6 +6263,8 @@ nonisolated extension Shiori_Local_V1_ApprovalHistoryEntry: SwiftProtobuf.Messag
     if lhs._latencyMs != rhs._latencyMs {return false}
     if lhs._execution != rhs._execution {return false}
     if lhs.suggestions != rhs.suggestions {return false}
+    if lhs._approvalDanger != rhs._approvalDanger {return false}
+    if lhs._approvalDangerThreshold != rhs._approvalDangerThreshold {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -6530,7 +6620,7 @@ nonisolated extension Shiori_Local_V1_TestAutoApprovalRequest: SwiftProtobuf.Mes
 
 nonisolated extension Shiori_Local_V1_TestAutoApprovalResponse: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".TestAutoApprovalResponse"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}allow\0\u{1}summary\0\u{1}reason\0\u{3}duration_ms\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}allow\0\u{1}summary\0\u{1}reason\0\u{3}duration_ms\0\u{1}danger\0\u{3}danger_threshold\0\u{1}route\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -6542,6 +6632,9 @@ nonisolated extension Shiori_Local_V1_TestAutoApprovalResponse: SwiftProtobuf.Me
       case 2: try { try decoder.decodeSingularStringField(value: &self._summary) }()
       case 3: try { try decoder.decodeSingularStringField(value: &self._reason) }()
       case 4: try { try decoder.decodeSingularInt64Field(value: &self._durationMs) }()
+      case 5: try { try decoder.decodeSingularInt32Field(value: &self._danger) }()
+      case 6: try { try decoder.decodeSingularInt32Field(value: &self._dangerThreshold) }()
+      case 7: try { try decoder.decodeSingularStringField(value: &self._route) }()
       default: break
       }
     }
@@ -6564,10 +6657,22 @@ nonisolated extension Shiori_Local_V1_TestAutoApprovalResponse: SwiftProtobuf.Me
     try { if let v = self._durationMs {
       try visitor.visitSingularInt64Field(value: v, fieldNumber: 4)
     } }()
+    try { if let v = self._danger {
+      try visitor.visitSingularInt32Field(value: v, fieldNumber: 5)
+    } }()
+    try { if let v = self._dangerThreshold {
+      try visitor.visitSingularInt32Field(value: v, fieldNumber: 6)
+    } }()
+    try { if let v = self._route {
+      try visitor.visitSingularStringField(value: v, fieldNumber: 7)
+    } }()
     try unknownFields.traverse(visitor: &visitor)
   }
 
   public static func ==(lhs: Shiori_Local_V1_TestAutoApprovalResponse, rhs: Shiori_Local_V1_TestAutoApprovalResponse) -> Bool {
+    if lhs._danger != rhs._danger {return false}
+    if lhs._dangerThreshold != rhs._dangerThreshold {return false}
+    if lhs._route != rhs._route {return false}
     if lhs._allow != rhs._allow {return false}
     if lhs._summary != rhs._summary {return false}
     if lhs._reason != rhs._reason {return false}
@@ -6828,7 +6933,7 @@ nonisolated extension Shiori_Local_V1_JudgeEvidence: SwiftProtobuf.Message, Swif
 
 nonisolated extension Shiori_Local_V1_JudgeProjectOverride: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".JudgeProjectOverride"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}patterns\0\u{1}enabled\0\u{1}preset\0\u{5}base_url\0baseURL\0\u{1}model\0\u{1}prompt\0\u{3}timeout_seconds\0\u{3}min_confidence\0\u{1}exclusions\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}patterns\0\u{1}enabled\0\u{1}preset\0\u{5}base_url\0baseURL\0\u{1}model\0\u{1}prompt\0\u{3}timeout_seconds\0\u{3}min_confidence\0\u{1}exclusions\0\u{3}danger_threshold\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -6845,6 +6950,7 @@ nonisolated extension Shiori_Local_V1_JudgeProjectOverride: SwiftProtobuf.Messag
       case 7: try { try decoder.decodeSingularInt64Field(value: &self._timeoutSeconds) }()
       case 8: try { try decoder.decodeSingularDoubleField(value: &self._minConfidence) }()
       case 9: try { try decoder.decodeSingularMessageField(value: &self._exclusions) }()
+      case 10: try { try decoder.decodeSingularInt32Field(value: &self._dangerThreshold) }()
       default: break
       }
     }
@@ -6882,10 +6988,14 @@ nonisolated extension Shiori_Local_V1_JudgeProjectOverride: SwiftProtobuf.Messag
     try { if let v = self._exclusions {
       try visitor.visitSingularMessageField(value: v, fieldNumber: 9)
     } }()
+    try { if let v = self._dangerThreshold {
+      try visitor.visitSingularInt32Field(value: v, fieldNumber: 10)
+    } }()
     try unknownFields.traverse(visitor: &visitor)
   }
 
   public static func ==(lhs: Shiori_Local_V1_JudgeProjectOverride, rhs: Shiori_Local_V1_JudgeProjectOverride) -> Bool {
+    if lhs._dangerThreshold != rhs._dangerThreshold {return false}
     if lhs._patterns != rhs._patterns {return false}
     if lhs._enabled != rhs._enabled {return false}
     if lhs._preset != rhs._preset {return false}
@@ -6992,7 +7102,7 @@ nonisolated extension Shiori_Local_V1_JudgeEvidenceList: SwiftProtobuf.Message, 
 
 nonisolated extension Shiori_Local_V1_JudgeSettings: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".JudgeSettings"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}enabled\0\u{1}preset\0\u{5}base_url\0baseURL\0\u{1}model\0\u{1}provider\0\u{1}effort\0\u{1}prompt\0\u{3}consent_provider\0\u{3}timeout_seconds\0\u{3}min_confidence\0\u{1}exclusions\0\u{1}projects\0\u{1}candidates\0\u{1}evidence\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}enabled\0\u{1}preset\0\u{5}base_url\0baseURL\0\u{1}model\0\u{1}provider\0\u{1}effort\0\u{1}prompt\0\u{3}consent_provider\0\u{3}timeout_seconds\0\u{3}min_confidence\0\u{1}exclusions\0\u{1}projects\0\u{1}candidates\0\u{1}evidence\0\u{3}danger_threshold\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -7014,6 +7124,7 @@ nonisolated extension Shiori_Local_V1_JudgeSettings: SwiftProtobuf.Message, Swif
       case 12: try { try decoder.decodeSingularMessageField(value: &self._projects) }()
       case 13: try { try decoder.decodeSingularMessageField(value: &self._candidates) }()
       case 14: try { try decoder.decodeSingularMessageField(value: &self._evidence) }()
+      case 15: try { try decoder.decodeSingularInt32Field(value: &self._dangerThreshold) }()
       default: break
       }
     }
@@ -7066,10 +7177,14 @@ nonisolated extension Shiori_Local_V1_JudgeSettings: SwiftProtobuf.Message, Swif
     try { if let v = self._evidence {
       try visitor.visitSingularMessageField(value: v, fieldNumber: 14)
     } }()
+    try { if let v = self._dangerThreshold {
+      try visitor.visitSingularInt32Field(value: v, fieldNumber: 15)
+    } }()
     try unknownFields.traverse(visitor: &visitor)
   }
 
   public static func ==(lhs: Shiori_Local_V1_JudgeSettings, rhs: Shiori_Local_V1_JudgeSettings) -> Bool {
+    if lhs._dangerThreshold != rhs._dangerThreshold {return false}
     if lhs._enabled != rhs._enabled {return false}
     if lhs._preset != rhs._preset {return false}
     if lhs._baseURL != rhs._baseURL {return false}
@@ -7214,41 +7329,81 @@ nonisolated extension Shiori_Local_V1_SetAutoApprovalResponse: SwiftProtobuf.Mes
   public static let protoMessageName: String = _protobuf_package + ".SetAutoApprovalResponse"
   public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}settings\0\u{3}key_configured\0\u{1}revision\0")
 
+  fileprivate class _StorageClass {
+    var _settings: Shiori_Local_V1_JudgeSettings? = nil
+    var _keyConfigured: Bool? = nil
+    var _revision: String? = nil
+
+      // This property is used as the initial default value for new instances of the type.
+      // The type itself is protecting the reference to its storage via CoW semantics.
+      // This will force a copy to be made of this reference when the first mutation occurs;
+      // hence, it is safe to mark this as `nonisolated(unsafe)`.
+      static nonisolated(unsafe) let defaultInstance = _StorageClass()
+
+    private init() {}
+
+    init(copying source: _StorageClass) {
+      _settings = source._settings
+      _keyConfigured = source._keyConfigured
+      _revision = source._revision
+    }
+  }
+
+  fileprivate mutating func _uniqueStorage() -> _StorageClass {
+    if !isKnownUniquelyReferenced(&_storage) {
+      _storage = _StorageClass(copying: _storage)
+    }
+    return _storage
+  }
+
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
-    while let fieldNumber = try decoder.nextFieldNumber() {
-      // The use of inline closures is to circumvent an issue where the compiler
-      // allocates stack space for every case branch when no optimizations are
-      // enabled. https://github.com/apple/swift-protobuf/issues/1034
-      switch fieldNumber {
-      case 1: try { try decoder.decodeSingularMessageField(value: &self._settings) }()
-      case 2: try { try decoder.decodeSingularBoolField(value: &self._keyConfigured) }()
-      case 3: try { try decoder.decodeSingularStringField(value: &self._revision) }()
-      default: break
+    _ = _uniqueStorage()
+    try withExtendedLifetime(_storage) { (_storage: _StorageClass) in
+      while let fieldNumber = try decoder.nextFieldNumber() {
+        // The use of inline closures is to circumvent an issue where the compiler
+        // allocates stack space for every case branch when no optimizations are
+        // enabled. https://github.com/apple/swift-protobuf/issues/1034
+        switch fieldNumber {
+        case 1: try { try decoder.decodeSingularMessageField(value: &_storage._settings) }()
+        case 2: try { try decoder.decodeSingularBoolField(value: &_storage._keyConfigured) }()
+        case 3: try { try decoder.decodeSingularStringField(value: &_storage._revision) }()
+        default: break
+        }
       }
     }
   }
 
   public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
-    // The use of inline closures is to circumvent an issue where the compiler
-    // allocates stack space for every if/case branch local when no optimizations
-    // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
-    // https://github.com/apple/swift-protobuf/issues/1182
-    try { if let v = self._settings {
-      try visitor.visitSingularMessageField(value: v, fieldNumber: 1)
-    } }()
-    try { if let v = self._keyConfigured {
-      try visitor.visitSingularBoolField(value: v, fieldNumber: 2)
-    } }()
-    try { if let v = self._revision {
-      try visitor.visitSingularStringField(value: v, fieldNumber: 3)
-    } }()
+    try withExtendedLifetime(_storage) { (_storage: _StorageClass) in
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every if/case branch local when no optimizations
+      // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+      // https://github.com/apple/swift-protobuf/issues/1182
+      try { if let v = _storage._settings {
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 1)
+      } }()
+      try { if let v = _storage._keyConfigured {
+        try visitor.visitSingularBoolField(value: v, fieldNumber: 2)
+      } }()
+      try { if let v = _storage._revision {
+        try visitor.visitSingularStringField(value: v, fieldNumber: 3)
+      } }()
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
   public static func ==(lhs: Shiori_Local_V1_SetAutoApprovalResponse, rhs: Shiori_Local_V1_SetAutoApprovalResponse) -> Bool {
-    if lhs._settings != rhs._settings {return false}
-    if lhs._keyConfigured != rhs._keyConfigured {return false}
-    if lhs._revision != rhs._revision {return false}
+    if lhs._storage !== rhs._storage {
+      let storagesAreEqual: Bool = withExtendedLifetime((lhs._storage, rhs._storage)) { (_args: (_StorageClass, _StorageClass)) in
+        let _storage = _args.0
+        let rhs_storage = _args.1
+        if _storage._settings != rhs_storage._settings {return false}
+        if _storage._keyConfigured != rhs_storage._keyConfigured {return false}
+        if _storage._revision != rhs_storage._revision {return false}
+        return true
+      }
+      if !storagesAreEqual {return false}
+    }
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -7258,41 +7413,81 @@ nonisolated extension Shiori_Local_V1_GetJudgeSettingsResponse: SwiftProtobuf.Me
   public static let protoMessageName: String = _protobuf_package + ".GetJudgeSettingsResponse"
   public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}settings\0\u{3}key_configured\0\u{1}revision\0")
 
+  fileprivate class _StorageClass {
+    var _settings: Shiori_Local_V1_JudgeSettings? = nil
+    var _keyConfigured: Bool? = nil
+    var _revision: String? = nil
+
+      // This property is used as the initial default value for new instances of the type.
+      // The type itself is protecting the reference to its storage via CoW semantics.
+      // This will force a copy to be made of this reference when the first mutation occurs;
+      // hence, it is safe to mark this as `nonisolated(unsafe)`.
+      static nonisolated(unsafe) let defaultInstance = _StorageClass()
+
+    private init() {}
+
+    init(copying source: _StorageClass) {
+      _settings = source._settings
+      _keyConfigured = source._keyConfigured
+      _revision = source._revision
+    }
+  }
+
+  fileprivate mutating func _uniqueStorage() -> _StorageClass {
+    if !isKnownUniquelyReferenced(&_storage) {
+      _storage = _StorageClass(copying: _storage)
+    }
+    return _storage
+  }
+
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
-    while let fieldNumber = try decoder.nextFieldNumber() {
-      // The use of inline closures is to circumvent an issue where the compiler
-      // allocates stack space for every case branch when no optimizations are
-      // enabled. https://github.com/apple/swift-protobuf/issues/1034
-      switch fieldNumber {
-      case 1: try { try decoder.decodeSingularMessageField(value: &self._settings) }()
-      case 2: try { try decoder.decodeSingularBoolField(value: &self._keyConfigured) }()
-      case 3: try { try decoder.decodeSingularStringField(value: &self._revision) }()
-      default: break
+    _ = _uniqueStorage()
+    try withExtendedLifetime(_storage) { (_storage: _StorageClass) in
+      while let fieldNumber = try decoder.nextFieldNumber() {
+        // The use of inline closures is to circumvent an issue where the compiler
+        // allocates stack space for every case branch when no optimizations are
+        // enabled. https://github.com/apple/swift-protobuf/issues/1034
+        switch fieldNumber {
+        case 1: try { try decoder.decodeSingularMessageField(value: &_storage._settings) }()
+        case 2: try { try decoder.decodeSingularBoolField(value: &_storage._keyConfigured) }()
+        case 3: try { try decoder.decodeSingularStringField(value: &_storage._revision) }()
+        default: break
+        }
       }
     }
   }
 
   public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
-    // The use of inline closures is to circumvent an issue where the compiler
-    // allocates stack space for every if/case branch local when no optimizations
-    // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
-    // https://github.com/apple/swift-protobuf/issues/1182
-    try { if let v = self._settings {
-      try visitor.visitSingularMessageField(value: v, fieldNumber: 1)
-    } }()
-    try { if let v = self._keyConfigured {
-      try visitor.visitSingularBoolField(value: v, fieldNumber: 2)
-    } }()
-    try { if let v = self._revision {
-      try visitor.visitSingularStringField(value: v, fieldNumber: 3)
-    } }()
+    try withExtendedLifetime(_storage) { (_storage: _StorageClass) in
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every if/case branch local when no optimizations
+      // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+      // https://github.com/apple/swift-protobuf/issues/1182
+      try { if let v = _storage._settings {
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 1)
+      } }()
+      try { if let v = _storage._keyConfigured {
+        try visitor.visitSingularBoolField(value: v, fieldNumber: 2)
+      } }()
+      try { if let v = _storage._revision {
+        try visitor.visitSingularStringField(value: v, fieldNumber: 3)
+      } }()
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
   public static func ==(lhs: Shiori_Local_V1_GetJudgeSettingsResponse, rhs: Shiori_Local_V1_GetJudgeSettingsResponse) -> Bool {
-    if lhs._settings != rhs._settings {return false}
-    if lhs._keyConfigured != rhs._keyConfigured {return false}
-    if lhs._revision != rhs._revision {return false}
+    if lhs._storage !== rhs._storage {
+      let storagesAreEqual: Bool = withExtendedLifetime((lhs._storage, rhs._storage)) { (_args: (_StorageClass, _StorageClass)) in
+        let _storage = _args.0
+        let rhs_storage = _args.1
+        if _storage._settings != rhs_storage._settings {return false}
+        if _storage._keyConfigured != rhs_storage._keyConfigured {return false}
+        if _storage._revision != rhs_storage._revision {return false}
+        return true
+      }
+      if !storagesAreEqual {return false}
+    }
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -7302,41 +7497,81 @@ nonisolated extension Shiori_Local_V1_SetJudgeSettingsResponse: SwiftProtobuf.Me
   public static let protoMessageName: String = _protobuf_package + ".SetJudgeSettingsResponse"
   public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}settings\0\u{3}key_configured\0\u{1}revision\0")
 
+  fileprivate class _StorageClass {
+    var _settings: Shiori_Local_V1_JudgeSettings? = nil
+    var _keyConfigured: Bool? = nil
+    var _revision: String? = nil
+
+      // This property is used as the initial default value for new instances of the type.
+      // The type itself is protecting the reference to its storage via CoW semantics.
+      // This will force a copy to be made of this reference when the first mutation occurs;
+      // hence, it is safe to mark this as `nonisolated(unsafe)`.
+      static nonisolated(unsafe) let defaultInstance = _StorageClass()
+
+    private init() {}
+
+    init(copying source: _StorageClass) {
+      _settings = source._settings
+      _keyConfigured = source._keyConfigured
+      _revision = source._revision
+    }
+  }
+
+  fileprivate mutating func _uniqueStorage() -> _StorageClass {
+    if !isKnownUniquelyReferenced(&_storage) {
+      _storage = _StorageClass(copying: _storage)
+    }
+    return _storage
+  }
+
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
-    while let fieldNumber = try decoder.nextFieldNumber() {
-      // The use of inline closures is to circumvent an issue where the compiler
-      // allocates stack space for every case branch when no optimizations are
-      // enabled. https://github.com/apple/swift-protobuf/issues/1034
-      switch fieldNumber {
-      case 1: try { try decoder.decodeSingularMessageField(value: &self._settings) }()
-      case 2: try { try decoder.decodeSingularBoolField(value: &self._keyConfigured) }()
-      case 3: try { try decoder.decodeSingularStringField(value: &self._revision) }()
-      default: break
+    _ = _uniqueStorage()
+    try withExtendedLifetime(_storage) { (_storage: _StorageClass) in
+      while let fieldNumber = try decoder.nextFieldNumber() {
+        // The use of inline closures is to circumvent an issue where the compiler
+        // allocates stack space for every case branch when no optimizations are
+        // enabled. https://github.com/apple/swift-protobuf/issues/1034
+        switch fieldNumber {
+        case 1: try { try decoder.decodeSingularMessageField(value: &_storage._settings) }()
+        case 2: try { try decoder.decodeSingularBoolField(value: &_storage._keyConfigured) }()
+        case 3: try { try decoder.decodeSingularStringField(value: &_storage._revision) }()
+        default: break
+        }
       }
     }
   }
 
   public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
-    // The use of inline closures is to circumvent an issue where the compiler
-    // allocates stack space for every if/case branch local when no optimizations
-    // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
-    // https://github.com/apple/swift-protobuf/issues/1182
-    try { if let v = self._settings {
-      try visitor.visitSingularMessageField(value: v, fieldNumber: 1)
-    } }()
-    try { if let v = self._keyConfigured {
-      try visitor.visitSingularBoolField(value: v, fieldNumber: 2)
-    } }()
-    try { if let v = self._revision {
-      try visitor.visitSingularStringField(value: v, fieldNumber: 3)
-    } }()
+    try withExtendedLifetime(_storage) { (_storage: _StorageClass) in
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every if/case branch local when no optimizations
+      // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+      // https://github.com/apple/swift-protobuf/issues/1182
+      try { if let v = _storage._settings {
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 1)
+      } }()
+      try { if let v = _storage._keyConfigured {
+        try visitor.visitSingularBoolField(value: v, fieldNumber: 2)
+      } }()
+      try { if let v = _storage._revision {
+        try visitor.visitSingularStringField(value: v, fieldNumber: 3)
+      } }()
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
   public static func ==(lhs: Shiori_Local_V1_SetJudgeSettingsResponse, rhs: Shiori_Local_V1_SetJudgeSettingsResponse) -> Bool {
-    if lhs._settings != rhs._settings {return false}
-    if lhs._keyConfigured != rhs._keyConfigured {return false}
-    if lhs._revision != rhs._revision {return false}
+    if lhs._storage !== rhs._storage {
+      let storagesAreEqual: Bool = withExtendedLifetime((lhs._storage, rhs._storage)) { (_args: (_StorageClass, _StorageClass)) in
+        let _storage = _args.0
+        let rhs_storage = _args.1
+        if _storage._settings != rhs_storage._settings {return false}
+        if _storage._keyConfigured != rhs_storage._keyConfigured {return false}
+        if _storage._revision != rhs_storage._revision {return false}
+        return true
+      }
+      if !storagesAreEqual {return false}
+    }
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -7346,41 +7581,81 @@ nonisolated extension Shiori_Local_V1_SetJudgeKeyResponse: SwiftProtobuf.Message
   public static let protoMessageName: String = _protobuf_package + ".SetJudgeKeyResponse"
   public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}settings\0\u{3}key_configured\0\u{1}revision\0")
 
+  fileprivate class _StorageClass {
+    var _settings: Shiori_Local_V1_JudgeSettings? = nil
+    var _keyConfigured: Bool? = nil
+    var _revision: String? = nil
+
+      // This property is used as the initial default value for new instances of the type.
+      // The type itself is protecting the reference to its storage via CoW semantics.
+      // This will force a copy to be made of this reference when the first mutation occurs;
+      // hence, it is safe to mark this as `nonisolated(unsafe)`.
+      static nonisolated(unsafe) let defaultInstance = _StorageClass()
+
+    private init() {}
+
+    init(copying source: _StorageClass) {
+      _settings = source._settings
+      _keyConfigured = source._keyConfigured
+      _revision = source._revision
+    }
+  }
+
+  fileprivate mutating func _uniqueStorage() -> _StorageClass {
+    if !isKnownUniquelyReferenced(&_storage) {
+      _storage = _StorageClass(copying: _storage)
+    }
+    return _storage
+  }
+
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
-    while let fieldNumber = try decoder.nextFieldNumber() {
-      // The use of inline closures is to circumvent an issue where the compiler
-      // allocates stack space for every case branch when no optimizations are
-      // enabled. https://github.com/apple/swift-protobuf/issues/1034
-      switch fieldNumber {
-      case 1: try { try decoder.decodeSingularMessageField(value: &self._settings) }()
-      case 2: try { try decoder.decodeSingularBoolField(value: &self._keyConfigured) }()
-      case 3: try { try decoder.decodeSingularStringField(value: &self._revision) }()
-      default: break
+    _ = _uniqueStorage()
+    try withExtendedLifetime(_storage) { (_storage: _StorageClass) in
+      while let fieldNumber = try decoder.nextFieldNumber() {
+        // The use of inline closures is to circumvent an issue where the compiler
+        // allocates stack space for every case branch when no optimizations are
+        // enabled. https://github.com/apple/swift-protobuf/issues/1034
+        switch fieldNumber {
+        case 1: try { try decoder.decodeSingularMessageField(value: &_storage._settings) }()
+        case 2: try { try decoder.decodeSingularBoolField(value: &_storage._keyConfigured) }()
+        case 3: try { try decoder.decodeSingularStringField(value: &_storage._revision) }()
+        default: break
+        }
       }
     }
   }
 
   public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
-    // The use of inline closures is to circumvent an issue where the compiler
-    // allocates stack space for every if/case branch local when no optimizations
-    // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
-    // https://github.com/apple/swift-protobuf/issues/1182
-    try { if let v = self._settings {
-      try visitor.visitSingularMessageField(value: v, fieldNumber: 1)
-    } }()
-    try { if let v = self._keyConfigured {
-      try visitor.visitSingularBoolField(value: v, fieldNumber: 2)
-    } }()
-    try { if let v = self._revision {
-      try visitor.visitSingularStringField(value: v, fieldNumber: 3)
-    } }()
+    try withExtendedLifetime(_storage) { (_storage: _StorageClass) in
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every if/case branch local when no optimizations
+      // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+      // https://github.com/apple/swift-protobuf/issues/1182
+      try { if let v = _storage._settings {
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 1)
+      } }()
+      try { if let v = _storage._keyConfigured {
+        try visitor.visitSingularBoolField(value: v, fieldNumber: 2)
+      } }()
+      try { if let v = _storage._revision {
+        try visitor.visitSingularStringField(value: v, fieldNumber: 3)
+      } }()
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
   public static func ==(lhs: Shiori_Local_V1_SetJudgeKeyResponse, rhs: Shiori_Local_V1_SetJudgeKeyResponse) -> Bool {
-    if lhs._settings != rhs._settings {return false}
-    if lhs._keyConfigured != rhs._keyConfigured {return false}
-    if lhs._revision != rhs._revision {return false}
+    if lhs._storage !== rhs._storage {
+      let storagesAreEqual: Bool = withExtendedLifetime((lhs._storage, rhs._storage)) { (_args: (_StorageClass, _StorageClass)) in
+        let _storage = _args.0
+        let rhs_storage = _args.1
+        if _storage._settings != rhs_storage._settings {return false}
+        if _storage._keyConfigured != rhs_storage._keyConfigured {return false}
+        if _storage._revision != rhs_storage._revision {return false}
+        return true
+      }
+      if !storagesAreEqual {return false}
+    }
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -7390,41 +7665,81 @@ nonisolated extension Shiori_Local_V1_ClearJudgeKeyResponse: SwiftProtobuf.Messa
   public static let protoMessageName: String = _protobuf_package + ".ClearJudgeKeyResponse"
   public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}settings\0\u{3}key_configured\0\u{1}revision\0")
 
+  fileprivate class _StorageClass {
+    var _settings: Shiori_Local_V1_JudgeSettings? = nil
+    var _keyConfigured: Bool? = nil
+    var _revision: String? = nil
+
+      // This property is used as the initial default value for new instances of the type.
+      // The type itself is protecting the reference to its storage via CoW semantics.
+      // This will force a copy to be made of this reference when the first mutation occurs;
+      // hence, it is safe to mark this as `nonisolated(unsafe)`.
+      static nonisolated(unsafe) let defaultInstance = _StorageClass()
+
+    private init() {}
+
+    init(copying source: _StorageClass) {
+      _settings = source._settings
+      _keyConfigured = source._keyConfigured
+      _revision = source._revision
+    }
+  }
+
+  fileprivate mutating func _uniqueStorage() -> _StorageClass {
+    if !isKnownUniquelyReferenced(&_storage) {
+      _storage = _StorageClass(copying: _storage)
+    }
+    return _storage
+  }
+
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
-    while let fieldNumber = try decoder.nextFieldNumber() {
-      // The use of inline closures is to circumvent an issue where the compiler
-      // allocates stack space for every case branch when no optimizations are
-      // enabled. https://github.com/apple/swift-protobuf/issues/1034
-      switch fieldNumber {
-      case 1: try { try decoder.decodeSingularMessageField(value: &self._settings) }()
-      case 2: try { try decoder.decodeSingularBoolField(value: &self._keyConfigured) }()
-      case 3: try { try decoder.decodeSingularStringField(value: &self._revision) }()
-      default: break
+    _ = _uniqueStorage()
+    try withExtendedLifetime(_storage) { (_storage: _StorageClass) in
+      while let fieldNumber = try decoder.nextFieldNumber() {
+        // The use of inline closures is to circumvent an issue where the compiler
+        // allocates stack space for every case branch when no optimizations are
+        // enabled. https://github.com/apple/swift-protobuf/issues/1034
+        switch fieldNumber {
+        case 1: try { try decoder.decodeSingularMessageField(value: &_storage._settings) }()
+        case 2: try { try decoder.decodeSingularBoolField(value: &_storage._keyConfigured) }()
+        case 3: try { try decoder.decodeSingularStringField(value: &_storage._revision) }()
+        default: break
+        }
       }
     }
   }
 
   public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
-    // The use of inline closures is to circumvent an issue where the compiler
-    // allocates stack space for every if/case branch local when no optimizations
-    // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
-    // https://github.com/apple/swift-protobuf/issues/1182
-    try { if let v = self._settings {
-      try visitor.visitSingularMessageField(value: v, fieldNumber: 1)
-    } }()
-    try { if let v = self._keyConfigured {
-      try visitor.visitSingularBoolField(value: v, fieldNumber: 2)
-    } }()
-    try { if let v = self._revision {
-      try visitor.visitSingularStringField(value: v, fieldNumber: 3)
-    } }()
+    try withExtendedLifetime(_storage) { (_storage: _StorageClass) in
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every if/case branch local when no optimizations
+      // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+      // https://github.com/apple/swift-protobuf/issues/1182
+      try { if let v = _storage._settings {
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 1)
+      } }()
+      try { if let v = _storage._keyConfigured {
+        try visitor.visitSingularBoolField(value: v, fieldNumber: 2)
+      } }()
+      try { if let v = _storage._revision {
+        try visitor.visitSingularStringField(value: v, fieldNumber: 3)
+      } }()
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
   public static func ==(lhs: Shiori_Local_V1_ClearJudgeKeyResponse, rhs: Shiori_Local_V1_ClearJudgeKeyResponse) -> Bool {
-    if lhs._settings != rhs._settings {return false}
-    if lhs._keyConfigured != rhs._keyConfigured {return false}
-    if lhs._revision != rhs._revision {return false}
+    if lhs._storage !== rhs._storage {
+      let storagesAreEqual: Bool = withExtendedLifetime((lhs._storage, rhs._storage)) { (_args: (_StorageClass, _StorageClass)) in
+        let _storage = _args.0
+        let rhs_storage = _args.1
+        if _storage._settings != rhs_storage._settings {return false}
+        if _storage._keyConfigured != rhs_storage._keyConfigured {return false}
+        if _storage._revision != rhs_storage._revision {return false}
+        return true
+      }
+      if !storagesAreEqual {return false}
+    }
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -9474,7 +9789,7 @@ nonisolated extension Shiori_Local_V1_TargetOption: SwiftProtobuf.Message, Swift
 
 nonisolated extension Shiori_Local_V1_TargetApproval: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".TargetApproval"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}request_id\0\u{1}title\0\u{1}command\0\u{1}options\0\u{3}approval_summary\0\u{3}approval_reason\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}request_id\0\u{1}title\0\u{1}command\0\u{1}options\0\u{3}approval_summary\0\u{3}approval_reason\0\u{3}approval_danger\0\u{3}approval_danger_threshold\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -9488,6 +9803,8 @@ nonisolated extension Shiori_Local_V1_TargetApproval: SwiftProtobuf.Message, Swi
       case 4: try { try decoder.decodeRepeatedMessageField(value: &self.options) }()
       case 5: try { try decoder.decodeSingularStringField(value: &self._approvalSummary) }()
       case 6: try { try decoder.decodeSingularStringField(value: &self._approvalReason) }()
+      case 7: try { try decoder.decodeSingularInt32Field(value: &self._approvalDanger) }()
+      case 8: try { try decoder.decodeSingularInt32Field(value: &self._approvalDangerThreshold) }()
       default: break
       }
     }
@@ -9516,10 +9833,18 @@ nonisolated extension Shiori_Local_V1_TargetApproval: SwiftProtobuf.Message, Swi
     try { if let v = self._approvalReason {
       try visitor.visitSingularStringField(value: v, fieldNumber: 6)
     } }()
+    try { if let v = self._approvalDanger {
+      try visitor.visitSingularInt32Field(value: v, fieldNumber: 7)
+    } }()
+    try { if let v = self._approvalDangerThreshold {
+      try visitor.visitSingularInt32Field(value: v, fieldNumber: 8)
+    } }()
     try unknownFields.traverse(visitor: &visitor)
   }
 
   public static func ==(lhs: Shiori_Local_V1_TargetApproval, rhs: Shiori_Local_V1_TargetApproval) -> Bool {
+    if lhs._approvalDanger != rhs._approvalDanger {return false}
+    if lhs._approvalDangerThreshold != rhs._approvalDangerThreshold {return false}
     if lhs._requestID != rhs._requestID {return false}
     if lhs._title != rhs._title {return false}
     if lhs._command != rhs._command {return false}

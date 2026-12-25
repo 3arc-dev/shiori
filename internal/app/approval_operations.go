@@ -116,7 +116,7 @@ func NormalizeApprovalCommand(command string) (string, bool) {
 }
 
 func markSecret(event domain.Event) {
-	for _, key := range []string{"command", "commandCandidates", "approvalOperations", "approvalSummary", "approvalConfidence", "approvalRisk", "approvalContext", "approvalRuleLines", "serverName", "input", "output", "content", "rawInput", "rawOutput", "text", "name"} {
+	for _, key := range []string{"command", "commandCandidates", "approvalOperations", "approvalSummary", "approvalConfidence", "approvalRisk", "approvalDanger", "approvalDangerThreshold", "approvalContext", "approvalRuleLines", "serverName", "input", "output", "content", "rawInput", "rawOutput", "text", "name"} {
 		delete(event, key)
 	}
 	event["title"] = "Sensitive operation"

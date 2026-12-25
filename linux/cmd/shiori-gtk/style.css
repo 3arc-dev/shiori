@@ -94,12 +94,12 @@
     border-radius: 12px;
     box-shadow: 0 3px 12px alpha(black,0.18);
 }
-.shiori .permission.high-risk {
-    border: 2px solid @riskEdge;
-    background: @risk;
-    color: @riskText;
+.shiori .permission.high-danger {
+    border: 2px solid @dangerEdge;
+    background: @danger;
+    color: @dangerText;
 }
-.shiori .risk-title { font-weight: 800; }
+.shiori .danger-title { font-weight: 800; }
 .shiori .composer { border: 1px solid alpha(@sh5,0.27); border-radius: 14px; padding: 6px; }
 .shiori .composer:focus-within { border-color: @accentText; }
 .shiori textview, .shiori textview text {

@@ -170,7 +170,7 @@ func skipShellOptions(args []string, takesValue ...string) []string {
 }
 
 func outsideShellPath(path string) bool {
-	return path != "" && (!filepath.IsLocal(path) || strings.HasPrefix(path, "~"))
+	return path != "" && (!filepath.IsLocal(path) || strings.HasPrefix(path, "~") || strings.Contains(path, unknownShellValue))
 }
 
 // Directory flags apply only to the wrapped invocation. Script options must
@@ -229,7 +229,7 @@ func (s *approvalShell) inspectCall(args []string, redirs []*syntax.Redirect, de
 		switch name {
 		case "cd", "chdir", "pushd":
 			paths := skipShellOptions(args)
-			if len(paths) > 0 && outsideShellPath(paths[0]) {
+			if len(paths) != 1 || paths[0] == "-" || outsideShellPath(paths[0]) {
 				*cwd = true
 			}
 		case "su", "sudoedit":
@@ -274,6 +274,10 @@ func (s *approvalShell) inspectCall(args []string, redirs []*syntax.Redirect, de
 			}
 			if len(rest) > 0 && slices.Contains([]string{"publish", "push", "upload"}, rest[0]) {
 				s.stop(transferReason)
+			}
+		case "launchctl":
+			if len(args) > 0 && (args[0] == "bootstrap" || args[0] == "load") {
+				s.stop("Registering automatic execution requires manual approval.")
 			}
 		case "shred", "mkfs":
 			s.stop("Destructive operations require manual approval.")

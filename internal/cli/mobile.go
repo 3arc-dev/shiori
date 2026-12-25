@@ -3,6 +3,7 @@ package cli
 import (
 	"encoding/json"
 	"fmt"
+	"github.com/3arc-dev/shiori/internal/app"
 	"strconv"
 	"unicode/utf8"
 
@@ -173,6 +174,7 @@ func mobileEvent(e domain.Event, truncated *bool) domain.Event {
 		return mobileModelApproval(e, truncated)
 	}
 	out := domain.Event{}
+	copyApprovalScores(out, e)
 	for _, key := range []string{"type", "text", "name", "status", "input", "output", "message", "kind", "resetAt", "startedAt", "title", "requestId", "decision", "appName", "bundleId", "serverName", "approvalSummary", "approvalReason", "used", "size"} {
 		switch v := e[key].(type) {
 		case string:
@@ -216,8 +218,15 @@ func mobileEvent(e domain.Event, truncated *bool) domain.Event {
 	return out
 }
 
+func copyApprovalScores(out, event domain.Event) {
+	if danger, threshold := app.ApprovalScores(event); danger != nil {
+		out["approvalDanger"], out["approvalDangerThreshold"] = *danger, *threshold
+	}
+}
+
 func mobileModelApproval(e domain.Event, truncated *bool) domain.Event {
 	out := domain.Event{"type": "permission", "title": "Model decision", "options": []any{}, "decision": "unknown", "autoApproved": true, "autoApprovedReason": "model", "model": "redacted"}
+	copyApprovalScores(out, e)
 	if decision, ok := e["decision"].(string); ok {
 		switch decision {
 		case "allow_once", "accept", "decline", "cancelled":
@@ -352,6 +361,7 @@ func projectMobileTurn(t domain.Turn, includePendingPermission bool) (mobileTurn
 				continue
 			}
 			permission := domain.Event{"type": "permission"}
+			copyApprovalScores(permission, e)
 			if requestID, ok := e["requestId"].(string); ok && domain.ValidID(requestID) {
 				permission["requestId"] = requestID
 			}

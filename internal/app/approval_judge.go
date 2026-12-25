@@ -60,7 +60,7 @@ type approvalJudgeJob struct {
 	generation uint64
 	deadline   time.Time
 
-	auditReason string
+	auditDanger *int
 	allowed     atomic.Bool
 }
 
@@ -226,13 +226,11 @@ func (j *approvalJudgeJob) launch(parent context.Context) (<-chan approvalJudgeC
 			if j.valid(watched, GuardJudge) {
 				completion.Model = domain.PublicApprovalModel(j.settings.Model)
 				result = reviewSession(watched, j.engine.store, j.settings, j.request)
-				if result.Allow {
-					if j.valid(watched, GuardJudge) {
-						j.auditReason = result.Reason
-						j.allowed.Store(true)
-					} else {
-						result = judge.Result{Reason: "The operation or review settings changed.", LatencyMS: result.LatencyMS}
-					}
+				if result.Allow && !j.valid(watched, GuardJudge) {
+					result = judge.Result{Reason: "The operation or review settings changed.", LatencyMS: result.LatencyMS}
+				} else if result.Allow {
+					j.auditDanger = result.Danger
+					j.allowed.Store(true)
 				}
 			}
 			completion.Result = result
@@ -269,7 +267,7 @@ func (j *approvalJudgeJob) launch(parent context.Context) (<-chan approvalJudgeC
 				}
 			}
 		}()
-		result := judge.Evaluate(watched, j.settings, judge.Input{Command: j.request.Command, Cwd: j.request.Cwd, Tool: "shell", Paths: j.request.AdditionalDirs, Language: approvalLanguage(j.engine.store)}, func(ctx context.Context) (string, error) {
+		result := judge.Evaluate(watched, j.settings, judge.Input{ContainsSecret: approvalSecret, Command: j.request.Command, Cwd: j.request.Cwd, Tool: "shell", Paths: j.request.AdditionalDirs, Language: approvalLanguage(j.engine.store)}, func(ctx context.Context) (string, error) {
 			if !j.valid(ctx, GuardJudge) {
 				return "", errors.New("approval state changed")
 			}
@@ -291,6 +289,7 @@ func (j *approvalJudgeJob) launch(parent context.Context) (<-chan approvalJudgeC
 			result = judge.Result{Reason: "The model review timed out.", LatencyMS: result.LatencyMS}
 		}
 		if result.Allow {
+			j.auditDanger = result.Danger
 			j.allowed.Store(true)
 		}
 		out <- approvalJudgeCompletion{RequestID: j.publicID, Generation: j.generation, Result: result}

@@ -1078,7 +1078,7 @@ func (t *codexTurn) finishJudging(result approvalJudgeCompletion) error {
 	if !ok || t.judging[result.RequestID] == 0 || t.judging[result.RequestID] != result.Generation {
 		return nil
 	}
-	approved, err := t.owner.finish(t.ctx, result, func() error {
+	approved, err := t.owner.finish(t.ctx, &result, func() error {
 		return t.respondPermission(pending.id, pending.method, "accept")
 	})
 	if err != nil {

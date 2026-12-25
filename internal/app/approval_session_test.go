@@ -14,7 +14,7 @@ import (
 )
 
 func TestSessionApproval(t *testing.T) {
-	for _, decision := range []string{"allow", "script", "ask", "disable", "secret", "invalid", "timeout"} {
+	for _, decision := range []string{"allow", "script", "ask", "staleAsk", "disable", "secret", "invalid", "timeout"} {
 		t.Run(decision, func(t *testing.T) {
 			f, owner, _ := approvalIntegrationFixture(t)
 			owner.lifecycle.audit = owner.lifecycle.saveAudit
@@ -41,21 +41,23 @@ func TestSessionApproval(t *testing.T) {
 				t.Fatal(err)
 			}
 			bin := filepath.Join(t.TempDir(), "codex")
-			answer := decision
+			score := "101"
 			reason := "Checks the local project."
 			switch decision {
 			case "allow", "script", "disable":
-				answer, reason = "allow", "test"
+				score, reason = "15", "test"
+			case "ask", "staleAsk":
+				score = "50"
 			case "secret":
-				answer, reason = "allow", "ghp_"+strings.Repeat("Ab71fEz4V3gL", 3)
+				score, reason = "15", "ghp_"+strings.Repeat("Ab71fEz4V3gL", 3)
 			}
 			if err := os.WriteFile(bin, []byte(`#!/bin/sh
 case "$(cat)" in
- *"global instructions"*"project instructions"*"ask の理由は日本語"*"$EXPECTED_OPERATION"*"registered checkout"*) ;;
+ *"両方の文を日本語"*"global instructions"*"project instructions"*"$EXPECTED_OPERATION"*"registered checkout"*) ;;
  *) exit 4 ;;
 esac
 if [ "`+decision+`" = timeout ]; then exec sleep 10; fi
-echo '{"decision":"`+answer+`","summary":"Runs project tests.","reason":"`+reason+`","confidence":0.99,"risk":"high"}'
+echo '{"danger":`+score+`,"summary":"Runs project tests.","reason":"`+reason+`"}'
 `), 0700); err != nil {
 				t.Fatal(err)
 			}
@@ -84,7 +86,7 @@ echo '{"decision":"`+answer+`","summary":"Runs project tests.","reason":"`+reaso
 				if result.Result.Allow != (decision == "allow" || decision == "script" || decision == "disable") {
 					t.Fatalf("review: %+v", result)
 				}
-				if decision == "disable" {
+				if decision == "disable" || decision == "staleAsk" {
 					writeApprovalRules(t, f.store.Root(), "{}")
 				}
 				if err := f.turn.finishJudging(result); err != nil {
@@ -106,13 +108,16 @@ echo '{"decision":"`+answer+`","summary":"Runs project tests.","reason":"`+reaso
 				if decision == "script" {
 					summary = ""
 				}
-				if entry.Execution != "response_sent" || entry.Summary != summary || len(entry.Operations) != 0 || !strings.Contains(entry.Reason, "routine test") {
+				if entry.Execution != "response_sent" || entry.Summary != summary || len(entry.Operations) != 0 || entry.Reason != dangerAllowedReason || entry.ApprovalDanger == nil || *entry.ApprovalDanger != 15 || entry.ApprovalDangerThreshold == nil || *entry.ApprovalDangerThreshold != 50 {
 					t.Fatalf("invalid audit projection: %+v", entry)
 				}
 				if event["autoApprovedReason"] != "model" || event["outcome"] != "response_sent" || event["command"] != nil {
 					t.Fatalf("audit %+v", event)
 				}
 			} else {
+				if decision == "staleAsk" && (entry.ApprovalDanger != nil || entry.ApprovalDangerThreshold != nil || entry.Summary != "" || entry.Reason != "The operation or review settings changed.") {
+					t.Fatalf("stale score: %+v", entry)
+				}
 				if decision == "timeout" && entry.Reason != "The model review timed out." {
 					t.Fatal(entry.Reason)
 				}
@@ -127,11 +132,11 @@ echo '{"decision":"`+answer+`","summary":"Runs project tests.","reason":"`+reaso
 				}
 				if decision == "secret" {
 					raw, _ := json.Marshal(events)
-					if event["approvalConfidence"] != nil || event["approvalRisk"] != nil || entry.Reason != secretReason || strings.Contains(string(raw), reason) {
+					if event["approvalDanger"] != nil || event["approvalDangerThreshold"] != nil || entry.Reason != secretReason || strings.Contains(string(raw), reason) {
 						t.Fatal("sensitive model output reached the approval log")
 					}
 				}
-				if decision == "ask" && (event["approvalConfidence"] != 0.99 || event["approvalRisk"] != "high" || event["approvalSummary"] != "Runs project tests." || event["approvalReason"] != "Checks the local project.") {
+				if decision == "ask" && (entry.ApprovalDanger == nil || *entry.ApprovalDanger != 50 || entry.ApprovalDangerThreshold == nil || *entry.ApprovalDangerThreshold != 50 || event["approvalSummary"] != "Runs project tests." || event["approvalReason"] != "Checks the local project.") {
 					t.Fatalf("explanation: %+v", event)
 				}
 				f.answer(t, "cancel")
@@ -253,6 +258,7 @@ func TestApprovalArgumentRoles(t *testing.T) {
 		{"git worktree remove /tmp/example", false}, {"git switch -C main", false},
 		{"rm -rf .render", false}, {"rm -rf /private/tmp/example/out", false},
 		{"tee ../out", false},
+		{"launchctl list", true}, {"launchctl bootstrap gui/501 test.plist", false},
 		{"git diff --output=../out", false},
 		{"git-merge main", false},
 		{"git merge --ff-only origin/main", false},
@@ -293,9 +299,6 @@ func TestSessionAuditPrivacy(t *testing.T) {
 			t.Errorf("%s: %q %q", tc.raw, cmd, summary)
 		}
 	}
-	if strings.Contains(sessionAuditReason("private text"), "private text") || !strings.Contains(sessionAuditReason("test"), "routine test") {
-		t.Fatal("unexpected approval reason")
-	}
 }
 
 func TestManualWithoutMatchingRule(t *testing.T) {
@@ -320,8 +323,8 @@ func TestSessionToolReview(t *testing.T) {
 	bin := filepath.Join(t.TempDir(), "codex")
 	if err := os.WriteFile(bin, []byte(`#!/bin/sh
 case "$(cat)" in
- *"mcp shiori read_session "*"152"*) echo '{"decision":"allow","summary":"Reads the session.","reason":"inspection","confidence":1}' ;;
- *"tool Read "*"main.go"*) echo '{"decision":"ask","summary":"Reads a file.","reason":"Check access.","confidence":1}' ;;
+ *"mcp shiori read_session "*"152"*) echo '{"danger":15,"summary":"Reads the session.","reason":"inspection"}' ;;
+ *"tool Read "*"main.go"*) echo '{"danger":50,"summary":"Reads a file.","reason":"Check access."}' ;;
  *) exit 3 ;;
 esac
 `), 0700); err != nil {
@@ -359,7 +362,7 @@ esac
 	r.Settings = s
 	r.Command = `tool Read {"file_path":"main.go"}`
 	result, err := PreviewApproval(t.Context(), f.store, r)
-	if err != nil || result.Allow || result.Reason != "Check access." {
+	if err != nil || result.Allow || result.Reason != "Check access." || result.Route != "model" || result.Danger == nil || *result.Danger != 50 {
 		t.Fatalf("preview %+v %v", result, err)
 	}
 	for _, op := range []string{`tool Read null`, `tool Read {"path":"private"}`, `tool Read {"path":".env"}`, `mcp x exec {"command":"git push"}`, `tool Edit {"new_string":"contents"}`, `tool Read {"path":"a","path":"b"}`} {
@@ -381,11 +384,11 @@ func TestPreviewReviewLanguage(t *testing.T) {
 	if err := os.WriteFile(bin, []byte(`#!/bin/sh
 case "$(cat)" in
  *UNTRUSTED_VALUE*) exit 2 ;;
- *"Always ask for writes to user configuration"*"always ask before overwriting or deleting pre-existing files"*"diff -qr) is allow, medium"*"reason for ask in English"*) lang=English ;;
- *"自動実行"*"新規でも必ず ask"*"既存ファイルを上書き・削除"*"必ず ask"*"本文を出力せず diff -qr で照合する操作は allow、medium"*"ask の理由は日本語"*) lang=Japanese ;;
+ *"Write both sentences in English"*"startup/config files"*) lang=English ;;
+ *"両方の文を日本語"*"起動・設定ファイル"*) lang=Japanese ;;
  *) exit 3 ;;
 esac
-echo '{"decision":"ask","summary":"Review.","reason":"'$lang'","confidence":1}'
+echo '{"danger":50,"summary":"Review.","reason":"'$lang'"}'
 `), 0700); err != nil {
 		t.Fatal(err)
 	}
@@ -438,7 +441,7 @@ case "$(cat)" in
  *"$EXPECTED_SCOPE"*) ;;
  *) exit 4 ;;
 esac
-echo '{"decision":"allow","summary":"Check status.","reason":"inspection","confidence":1,"risk":"low"}'
+echo '{"danger":15,"summary":"Check status.","reason":"inspection"}'
 `), 0700); err != nil {
 				t.Fatal(err)
 			}
@@ -522,7 +525,7 @@ echo '{"decision":"allow","summary":"Check status.","reason":"inspection","confi
 			}
 			last := events[len(events)-1]
 			if reason != "" {
-				if mode == "moved" && (last["approvalSummary"] != nil || last["approvalConfidence"] != nil || last["approvalRisk"] != nil) {
+				if mode == "moved" && (last["approvalSummary"] != nil || last["approvalDanger"] != nil || last["approvalDangerThreshold"] != nil) {
 					t.Fatalf("invalidated review retained metadata: %v", last)
 				}
 				if last["approvalSource"] != "manual" || last["approvalReason"] != reason {
@@ -634,7 +637,7 @@ func TestSessionShellOutputReview(t *testing.T) {
 	bin := filepath.Join(t.TempDir(), "codex")
 	if err := os.WriteFile(bin, []byte(`#!/bin/sh
 case "$(cat)" in
- *"$EXPECTED_OPERATION"*) echo '{"decision":"allow","summary":"Reviewed raw command.","reason":"test","confidence":1}' ;;
+ *"$EXPECTED_OPERATION"*) echo '{"danger":15,"summary":"Reviewed raw command.","reason":"test"}' ;;
  *) exit 1 ;;
 esac
 `), 0700); err != nil {
@@ -681,7 +684,7 @@ func TestShellSessionOnlyRouting(t *testing.T) {
 		sessionLogScript, "cd dir", "builtin cd dir && pwd", "command -v sudo", "pushd src", "source script",
 		"timeout 10 env FOO=bar nice -n 1 git status", "mise -q exec -- go test ./...",
 		"git -C dir status", "git tag --list", "git stash list", "git reflog show", "git add -f out", "bundle ex cat file", "gh issue list", "gh pr --unknown list",
-		"cd /tmp && pwd", "cd dir && rm file", `cd "$dir" && rm "$file"`,
+		"cd && pwd", "cd - && pwd", "cd /tmp && pwd", "cd dir && rm file", `cd "$dir" && pwd`,
 		"env -C /tmp pwd && rm file", "(cd /tmp && pwd); rm file", "git -C /tmp status",
 		"bash +e -c 'echo sudo'", "env -S 'echo curl'", "mise -E prod exec -- go test ./...",
 		"env -S'echo probe'", "mise exec -c'echo probe'", "git -c'alias.test=!sudo id' status",
@@ -739,6 +742,7 @@ func TestShellSessionManualRouting(t *testing.T) {
 		"xargs -R 1 curl", "xargs -J % wget", "xargs -S 100 git filter-repo",
 		"git --attr-source HEAD push origin main", "git --attr-source HEAD filter-repo --path foo",
 		"rm -fr \"$dir\"", "rm -Rf out", "rm --recursive out", "rm -- ../out", "unlink /tmp/file",
+		"cd work tmp && rm file", "cd && rm file", "cd - && rm file", `cd "$dir" && rm file`, `rm "$file"`, "launchctl bootstrap gui/501 test.plist", "launchctl load test.plist",
 		"npm publish", "docker image push image", "gh release upload v1 file", "python -m twine upload dist/*",
 		"aws --profile dev s3 cp file s3://bucket/key", "gcloud storage cp file gs://bucket/key",
 		"cat .s'sh'/id", "echo x >.e'nv'", "VAR=.a'ws'/config pwd", "cat \"$dir\"/.e'nv'",

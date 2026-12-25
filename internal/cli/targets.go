@@ -183,12 +183,14 @@ type targetOption struct {
 	Name     string `json:"name"`
 }
 type targetApproval struct {
-	ApprovalSummary string         `json:"approvalSummary,omitempty"`
-	ApprovalReason  string         `json:"approvalReason,omitempty"`
-	RequestID       string         `json:"requestId"`
-	Title           string         `json:"title"`
-	Command         string         `json:"command,omitempty"`
-	Options         []targetOption `json:"options"`
+	ApprovalDanger          *int           `json:"approvalDanger,omitempty"`
+	ApprovalDangerThreshold *int           `json:"approvalDangerThreshold,omitempty"`
+	ApprovalSummary         string         `json:"approvalSummary,omitempty"`
+	ApprovalReason          string         `json:"approvalReason,omitempty"`
+	RequestID               string         `json:"requestId"`
+	Title                   string         `json:"title"`
+	Command                 string         `json:"command,omitempty"`
+	Options                 []targetOption `json:"options"`
 }
 type targetDetails struct {
 	targetSession
@@ -270,6 +272,10 @@ func (detail ownerSession) latest() targetDetails {
 			continue
 		}
 		approval := event.targetApproval
+		score, limit := approval.ApprovalDanger, approval.ApprovalDangerThreshold
+		if score == nil || limit == nil || *score < 0 || *score > 100 || *limit < 0 || *limit > 100 {
+			approval.ApprovalDanger, approval.ApprovalDangerThreshold = nil, nil
+		}
 		for _, v := range []string{event.AppName, event.BundleID, event.ServerName} {
 			if v != "" {
 				approval.Title += " · " + v

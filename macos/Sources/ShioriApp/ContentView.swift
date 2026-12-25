@@ -2809,11 +2809,11 @@ struct ContentView: View {
         return VStack(alignment: .leading, spacing: compact ? 6 : 10) {
             let requests = store.inlinePermissionRequests
             let count = requests.count
-            let hasHighRisk = requests.contains { isHighRiskApproval($0.approvalRisk) }
+            let warns = requests.contains { $0.danger?.warns == true }
             if count > 0 {
-                Label("\(UIString.contentApprovalRequired.text(language)) (\(count))", systemImage: "hand.raised.fill")
+                Label("\(UIString.contentApprovalRequired.text(language)) (\(count))", systemImage: warns ? "exclamationmark.triangle.fill" : "hand.raised.fill")
                     .shioriFont(.caption, weight: .semibold)
-                    .foregroundStyle(hasHighRisk ? Color.primary : (palette.map { $0.mark(9, on: $0[1]) } ?? .orange))
+                    .foregroundStyle(warns ? Color.red : (palette.map { $0.mark(9, on: $0[1]) } ?? .orange))
                     .accessibilityAddTraits(.isHeader)
             }
             permissionWarning(permissionMode)
@@ -3472,8 +3472,8 @@ private struct QueuedMessagesView: View {
 }
 
 private extension View {
-    func approvalBox(risk: String?, popup: Bool = false) -> some View {
-        let high = isHighRiskApproval(risk)
+    func approvalBox(danger: ApprovalDanger?, popup: Bool = false) -> some View {
+        let high = danger?.warns == true
         let shape = RoundedRectangle(cornerRadius: popup ? 12 : 9)
         let fill: Color = high ? .red.opacity(0.12) : (popup ? .clear : .orange.opacity(0.12))
         return background(fill, in: shape)
@@ -3492,13 +3492,12 @@ private struct ApprovalExplanation: View {
     let context: ApprovalContext?
     let summary: String?
     let reason: String?
-    let confidence: Double?
-    let risk: String?
+    let danger: ApprovalDanger?
     var pending = true
 
     var body: some View {
-        let high = pending && isHighRiskApproval(risk)
-        let insight = language.approvalInsight(confidence: confidence, risk: risk)
+        let high = pending && danger?.warns == true
+        let insight = danger.map(language.approvalInsight)
         let details = context.map(language.approvalDetails) ?? []
         if title != nil || !details.isEmpty || summary != nil || reason != nil || insight != nil {
             let content = VStack(alignment: .leading, spacing: 8) {
@@ -3570,19 +3569,19 @@ private struct PermissionRequestsView: View {
                 if showsHeading {
                     Label(UIString.contentApprovalRequired.text(language), systemImage: "hand.raised.fill")
                         .shioriFont(.caption, weight: .semibold)
-                        .foregroundStyle(isHighRiskApproval(request.approvalRisk) ? Color.primary : .orange)
+                        .foregroundStyle(request.danger?.warns == true ? Color.primary : .orange)
                         .accessibilityAddTraits(.isHeader)
                 }
                 ApprovalExplanation(
                     language: language, title: request.title,
                     context: request.approvalContext, summary: request.approvalSummary, reason: request.approvalReason,
-                    confidence: request.approvalConfidence, risk: request.approvalRisk
+                    danger: request.danger
                 )
                 PermissionActions(request: request, options: request.options, store: store)
             }
             .padding(12)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .approvalBox(risk: request.approvalRisk)
+            .approvalBox(danger: request.danger)
             if !request.commandCandidates.isEmpty {
                 AllowlistButton(candidates: request.commandCandidates, store: store)
             }
@@ -4763,6 +4762,7 @@ private struct EventRowView: View {
                 VStack(alignment: .leading, spacing: 3) {
                     if event.autoApprovedReason == "model" {
                         Text(UIString.contentModelApproval.text(uiLanguage))
+                        if let danger = event.danger { Text(verbatim: uiLanguage.approvalInsight(danger)) }
                         if let summary = event.approvalSummary { Text(verbatim: uiLanguage.approvalMessage(summary)) }
                         if let detail = event.approvalReason {
                             Text(verbatim: uiLanguage.approvalMessage(detail))
@@ -4797,7 +4797,7 @@ private struct EventRowView: View {
                     ApprovalExplanation(
                         language: uiLanguage, title: event.permissionMessage ?? UIString.contentPermissionRequest.text(uiLanguage),
                         context: event.approvalContext, summary: event.approvalSummary, reason: event.approvalReason,
-                        confidence: event.approvalConfidence, risk: event.approvalRisk, pending: false
+                        danger: event.danger, pending: false
                     )
                     if event.decision == "timed_out" {
                         Text(UIString.contentApprovalTimedOut.text(uiLanguage))
@@ -5596,6 +5596,12 @@ private struct PermissionPopupOverlay: View {
                     }
                     .frame(width: 440)
                     .frame(maxHeight: 560)
+                    .overlay {
+                        if popups.contains(where: { $0.danger?.warns == true }) {
+                            RoundedRectangle(cornerRadius: 12).strokeBorder(.red, lineWidth: 2)
+                                .allowsHitTesting(false)
+                        }
+                    }
                 } else {
                     cards
                 }
@@ -5617,7 +5623,7 @@ private struct PermissionPopupCard: View {
     @AppStorage("fontSize") private var fontSize: Double = 13
 
     var body: some View {
-        let headingColor: Color = isHighRiskApproval(popup.approvalRisk) ? .primary : .orange
+        let headingColor: Color = popup.danger?.warns == true ? .primary : .orange
         // Broader or untyped choices require opening the session to review the full list.
         let contextLabel: String = {
             if let project = popup.projectName, !project.isEmpty {
@@ -5681,7 +5687,7 @@ private struct PermissionPopupCard: View {
             ApprovalExplanation(
                 language: uiLanguage, context: popup.approvalContext,
                 summary: popup.approvalSummary, reason: popup.approvalReason,
-                confidence: popup.approvalConfidence, risk: popup.approvalRisk
+                danger: popup.danger
             )
 
             PermissionActions(request: popup, options: popup.quickOptions, store: store)
@@ -5705,7 +5711,7 @@ private struct PermissionPopupCard: View {
         }
         .padding(12)
         .frame(width: 440, alignment: .leading)
-        .approvalBox(risk: popup.approvalRisk, popup: true)
+        .approvalBox(danger: popup.danger, popup: true)
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
         .shadow(color: .black.opacity(0.18), radius: 12, y: 4)
     }

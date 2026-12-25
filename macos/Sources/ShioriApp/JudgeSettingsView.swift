@@ -5,7 +5,7 @@ import SwiftUI
 
 private let judgeDefaults: [String: JudgeJSON] = [
     "enabled": .bool(false), "preset": .string("session"), "baseURL": .string(""),
-    "model": .string(""), "timeoutSeconds": .number(30), "minConfidence": .number(0.95),
+    "model": .string(""), "timeoutSeconds": .number(30), "dangerThreshold": .number(50),
     "exclusions": .array([]),
 ]
 
@@ -17,13 +17,20 @@ private let judgePresetURLs = [
 struct JudgeDraft: Equatable {
     var settings: [String: JudgeJSON]
 
+    static func validThreshold(_ value: JudgeJSON) -> Bool {
+        guard case .number(let number) = value else { return false }
+        return (0...100).contains(number) && number.rounded() == number
+    }
+
     var isWellFormed: Bool {
         func validFields(_ fields: [String: JudgeJSON]) -> Bool {
             for (key, value) in fields {
                 switch key {
                 case "enabled": if case .bool = value {} else { return false }
                 case "preset", "baseURL", "model", "provider", "effort", "prompt", "consentProvider": if case .string = value {} else { return false }
-                case "timeoutSeconds", "minConfidence": if case .number = value {} else { return false }
+                case "timeoutSeconds": if case .number = value {} else { return false }
+                case "dangerThreshold":
+                    guard Self.validThreshold(value) else { return false }
                 case "exclusions", "patterns":
                     guard case .array(let values) = value, values.allSatisfy({ if case .string = $0 { return true }; return false }) else { return false }
                 default: break
@@ -301,10 +308,8 @@ final class AutoApprovalForm {
                !(1...30).contains(seconds) || seconds.rounded() != seconds {
                 throw APIError.invalidResponse("Timeout must be a whole number between 1 and 30 seconds.")
             }
-            if after["minConfidence"] != before["minConfidence"],
-               case .number(let confidence) = after["minConfidence"],
-               !(0.90...1.00).contains(confidence) {
-                throw APIError.invalidResponse("Minimum confidence must be between 0.90 and 1.00.")
+            if let threshold = after["dangerThreshold"], !JudgeDraft.validThreshold(threshold) {
+                throw APIError.invalidResponse("Danger threshold must be a whole number between 0 and 100.")
             }
         }
         var patch = edited.settings.filter { original[$0.key] != $0.value }
@@ -496,13 +501,28 @@ struct JudgeSettingsView: View {
                 DisclosureGroup(UIString.judgeLimits.text(language)) {
                     TextField(UIString.judgeTimeout.text(language), value: number("timeoutSeconds"),
                               format: .number.precision(.fractionLength(0)))
-                    TextField(UIString.judgeConfidence.text(language), value: number("minConfidence"), format: .number)
                 }
             } else {
                 LabeledContent(UIString.judgeEffectiveDestination.text(language),
                                value: "\(draft.destination(project)) — \(draft.string("model", project: project))")
                 if !draft.destinationMatchesGlobal(project: project) {
                     Text(UIString.judgeNoInheritedKey.text(language)).font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            overrideRow("dangerThreshold") {
+                let threshold = number("dangerThreshold")
+                VStack(alignment: .leading) {
+                    HStack {
+                        Text(UIString.judgeDangerThreshold.text(language))
+                        Slider(value: threshold, in: 0...100, step: 1)
+                            .accessibilityLabel(UIString.judgeDangerThreshold.text(language))
+                            .accessibilityValue(String(Int(threshold.wrappedValue)))
+                        Text(String(Int(threshold.wrappedValue))).monospacedDigit()
+                    }
+                    Text(language.resolved() == .japanese
+                         ? "モデルが判定した危険度が閾値未満なら自動承認し、閾値以上なら手動承認を求めます。"
+                         : "Model scores below the threshold are auto-approved. Scores at or above it require manual approval.")
+                        .font(.caption).foregroundStyle(.secondary)
                 }
             }
             if draft.isEnabled(project), !form.needsConsent(draft) {
@@ -567,9 +587,9 @@ struct JudgeSettingsView: View {
 
     private func number(_ field: String) -> Binding<Double> {
         Binding(get: {
-            if case .number(let value) = draft.effective(field, project: "") { return value }
+            if case .number(let value) = draft.effective(field, project: project) { return value }
             return 0
-        }, set: { form.draft.settings[field] = .number($0) })
+        }, set: { form.draft.set(field, value: .number($0), project: project) })
     }
 
     @ViewBuilder private var destinationPicker: some View {
@@ -713,10 +733,17 @@ struct JudgeSettingsView: View {
                 Button(UIString.judgeTest.text(language)) { request(draft, action: .test) }
                     .disabled(form.testCommand.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
+            if project.isEmpty {
+                Text(language.resolved() == .japanese
+                     ? "プロジェクト未選択のため、作業範囲を不明とした仮の判定です。"
+                     : "Hypothetical preview with unknown directory scope. Select a project to use its settings.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
             if let result = form.result {
                 VStack(alignment: .leading) {
                     let outcome = result.allow ? UIString.judgeAllow : .judgeAsk
-                    Text("\(outcome.text(language)) · \(result.durationMs) ms").bold()
+                    Text("\(outcome.text(language)) · \(language.approvalRoute(result.route)) · \(result.durationMs) ms").bold()
+                    if let score = result.score { Text(verbatim: language.approvalInsight(score)) }
                     if !result.summary.isEmpty { Text(verbatim: language.approvalMessage(result.summary)) }
                     Text(verbatim: language.approvalMessage(result.reason)).foregroundStyle(.secondary)
                 }
@@ -958,6 +985,9 @@ private struct ApprovalHistoryView: View {
                     }
                 }
                 .font(.caption).foregroundStyle(.secondary)
+            }
+            if let danger = entry.danger {
+                Text(verbatim: language.approvalInsight(danger)).font(.caption)
             }
             if let summary = entry.summary, !summary.isEmpty {
                 Text(verbatim: language.approvalMessage(summary)).font(.caption).textSelection(.enabled)

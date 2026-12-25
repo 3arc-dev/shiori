@@ -1251,6 +1251,7 @@ private struct TargetSettings: View {
             ForEach(session.approvals) { approval in
                 Section {
                     Text(verbatim: language.approvalTitle(approval.title)).textSelection(.enabled)
+                    if let danger = approval.danger { PeerDangerLabel(danger: danger, language: language) }
                     if let summary = approval.approvalSummary { Text(verbatim: language.approvalMessage(summary)) }
                     if let reason = approval.approvalReason { Text(verbatim: language.approvalMessage(reason)) }
                     if let command = approval.command {
@@ -1295,6 +1296,7 @@ private struct TargetSettings: View {
         \(target.name) · \(target.machineId)
         \(session.title) · \(session.id)
         \(language.approvalTitle(approval.title))
+        \(approval.danger.map(language.approvalInsight) ?? "")
         \(language.approvalMessage(approval.approvalSummary ?? ""))
         \(language.approvalMessage(approval.approvalReason ?? ""))
         \(approval.command ?? "")
