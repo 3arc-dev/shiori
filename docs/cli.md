@@ -219,6 +219,7 @@ Run commands on the machine that owns the session. Synced copies stay read-only.
 `run` also accepts:
 
 - `--background` or `-b` starts a detached run and immediately returns its session ID. Use `wait` for the result.
+- If a local session is running or waiting for approval, `shiori run -b --session ID "follow up"` queues text for the next turn. Only `--json` can be added. It returns `status: "queued"` and a `messageId`. The queue advances after a successful turn. Foreground runs still require an inactive session. For sessions owned by another machine, use the desktop remote controls.
 - `--json` returns structured output. For a background run, read the session ID from the initial JSON and pass it to `wait`.
 - `--notify` or `--notify-webhook URL` opts into [approval and completion webhooks](configuration.md#completion-webhooks).
 - `--on-done COMMAND` runs a local shell hook on completion, failure, or cancellation. The hook receives `SHIORI_SESSION_ID`, `SHIORI_TURN_ID`, `SHIORI_STATUS`, `SHIORI_SESSION_STATUS`, `SHIORI_EXIT_CODE`, `SHIORI_PROVIDER`, `SHIORI_EVENT_FILE`, and `SHIORI_ERROR_KIND`.

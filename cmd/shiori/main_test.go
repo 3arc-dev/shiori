@@ -207,6 +207,18 @@ func fakeProvider() int {
 				break
 			}
 		}
+		if strings.Contains(promptText, "hold-for-queue") {
+			deadline := time.Now().Add(10 * time.Second)
+			for {
+				if _, err := os.Stat(os.Getenv("SHIORI_TEST_TRACE") + ".release"); err == nil {
+					break
+				}
+				if time.Now().After(deadline) {
+					return 2
+				}
+				time.Sleep(20 * time.Millisecond)
+			}
+		}
 		_ = json.NewEncoder(os.Stdout).Encode(map[string]any{
 			"type": "system", "subtype": "init", "session_id": "claude-test-session",
 		})
@@ -2146,6 +2158,49 @@ func TestStopStalePermission(t *testing.T) {
 			}); err != nil {
 				t.Fatal(err)
 			}
+		})
+	}
+}
+
+func TestBackgroundSessionQueue(t *testing.T) {
+	for _, mode := range []string{"daemon", "worker"} {
+		t.Run(mode, func(t *testing.T) {
+			f := newFixture(t)
+			if mode == "daemon" {
+				startTestDaemon(t, f)
+			}
+			var result struct{ SessionID, Status, MessageID string }
+			if err := json.Unmarshal(f.call("run", "-b", "--json", "--provider", "claude", "hold-for-queue"), &result); err != nil {
+				t.Fatal(err)
+			}
+			id := result.SessionID
+			if err := f.command("run", "-b", "--session", id, "--notify", "unsupported").Run(); err == nil {
+				t.Fatal("accepted notification for queued prompt")
+			}
+			if err := json.Unmarshal(f.call("run", "--background", "--session", id, "--json", "follow up"), &result); err != nil || result.SessionID != id || result.Status != "queued" || result.MessageID == "" {
+				t.Fatalf("queue: %+v %v", result, err)
+			}
+			if err := os.WriteFile(f.trace+".release", nil, 0600); err != nil {
+				t.Fatal(err)
+			}
+			deadline := time.Now().Add(10 * time.Second)
+			for {
+				var thread domain.Thread
+				if err := json.Unmarshal(f.call("show", id, "--json"), &thread); err != nil {
+					t.Fatal(err)
+				}
+				if len(thread.Turns) == 2 && thread.Status == "idle" && thread.Turns[1].Prompt == "follow up" && len(thread.QueuedMessages) == 0 {
+					break
+				}
+				if time.Now().After(deadline) {
+					t.Fatalf("queue did not drain: %+v", thread)
+				}
+				time.Sleep(30 * time.Millisecond)
+			}
+			if err := json.Unmarshal(f.call("run", "-b", "--session", id, "--json", "idle again"), &result); err != nil || result.Status != "running" {
+				t.Fatalf("idle: %+v %v", result, err)
+			}
+			f.call("wait", id, "--timeout", "5")
 		})
 	}
 }
