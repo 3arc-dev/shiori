@@ -2965,75 +2965,64 @@ private struct PromptComposer: View {
                     }
                     .padding([.horizontal, .top], 8)
                 }
-                ZStack(alignment: .topLeading) {
-                    if displayedPrompt.isEmpty {
-                        Text(
-                            isInitialDraft
-                                ? UIString.enterMessage.text(language)
-                                : (thread.status.isActive
-                                    ? (thread.allowsQueuedSteer
-                                        ? String(format: UIString.queueWithAction.text(language), thread.queuedActionTitle(language))
-                                        : UIString.queueFollowUp.text(language))
-                                    : UIString.enterFollowUp.text(language))
-                        )
-                            .shioriFont(.body)
-                            .foregroundStyle(.secondary)
-                            .padding(.horizontal, 11)
-                            .padding(.vertical, 7)
-                            .allowsHitTesting(false)
-                    }
-                    PromptEditor(
-                        text: Binding(
-                            get: { displayedPrompt },
-                            set: {
-                                rewindSelection = nil
-                                promptHistory = nil
-                                store.draftPrompt = $0
-                                dismissedSkillRange = nil
-                                skillCompletionIndex = 0
-                                store.scheduleDraftSave()
-                            }
-                        ),
-                        focusTrigger: store.focusPromptTrigger,
-                        isEditable: canType,
-                        onFocusChange: { promptFocused = $0 },
-                        onTab: onTab,
-                        pendingCursorUTF16: pendingPromptCursorUTF16,
-                        onConsumePendingCursor: { pendingPromptCursorUTF16 = nil },
-                        onCursorChange: { promptCursorUTF16 = $0 },
-                        onCompletionKey: { key in
-                            guard let match = activeSkillMatch, !matchedSkills.isEmpty else { return false }
-                            switch key {
-                            case .moveUp:
-                                skillCompletionIndex = (selectedSkillIndex - 1 + matchedSkills.count) % matchedSkills.count
-                                return true
-                            case .moveDown:
-                                skillCompletionIndex = (selectedSkillIndex + 1) % matchedSkills.count
-                                return true
-                            case .confirm:
-                                applySkillCompletion(matchedSkills[selectedSkillIndex], match: match, provider: activeProvider)
-                                return true
-                            case .cancel:
-                                dismissedSkillRange = match.range
-                                return true
-                            }
-                        },
-                        onRewindKey: handleRewindKey,
-                        onHistoryKey: { older, cursor in
-                            recallPrompt(in: thread, older: older, cursor: cursor)
-                        },
-                        onAttachments: addPromptAttachments,
-                        onError: { store.alertMessage = $0 },
-                        onSubmit: { sendPrompt(in: thread) }
-                    )
-                    .frame(minHeight: 48, idealHeight: compact ? 56 : 76, maxHeight: 88)
-                    .onChange(of: rewindTrigger) {
-                        rewindSelection = userPrompts.last?.id
-                        if thread.hasEarlierTurns { Task { await store.loadEarlierTurns() } }
-                    }
-                    .overlay {
-                        KeyboardFocusRing(focused: promptFocused, surface: palette?[0] ?? .textBackgroundColor)
-                    }
+                PromptEditor(
+                    text: Binding(
+                        get: { displayedPrompt },
+                        set: {
+                            rewindSelection = nil
+                            promptHistory = nil
+                            store.draftPrompt = $0
+                            dismissedSkillRange = nil
+                            skillCompletionIndex = 0
+                            store.scheduleDraftSave()
+                        }
+                    ),
+                    focusTrigger: store.focusPromptTrigger,
+                    isEditable: canType,
+                    placeholder: isInitialDraft
+                        ? UIString.enterMessage.text(language)
+                        : (thread.status.isActive
+                            ? (thread.allowsQueuedSteer
+                                ? String(format: UIString.queueWithAction.text(language), thread.queuedActionTitle(language))
+                                : UIString.queueFollowUp.text(language))
+                            : UIString.enterFollowUp.text(language)),
+                    onFocusChange: { promptFocused = $0 },
+                    onTab: onTab,
+                    pendingCursorUTF16: pendingPromptCursorUTF16,
+                    onConsumePendingCursor: { pendingPromptCursorUTF16 = nil },
+                    onCursorChange: { promptCursorUTF16 = $0 },
+                    onCompletionKey: { key in
+                        guard let match = activeSkillMatch, !matchedSkills.isEmpty else { return false }
+                        switch key {
+                        case .moveUp:
+                            skillCompletionIndex = (selectedSkillIndex - 1 + matchedSkills.count) % matchedSkills.count
+                            return true
+                        case .moveDown:
+                            skillCompletionIndex = (selectedSkillIndex + 1) % matchedSkills.count
+                            return true
+                        case .confirm:
+                            applySkillCompletion(matchedSkills[selectedSkillIndex], match: match, provider: activeProvider)
+                            return true
+                        case .cancel:
+                            dismissedSkillRange = match.range
+                            return true
+                        }
+                    },
+                    onRewindKey: handleRewindKey,
+                    onHistoryKey: { older, cursor in
+                        recallPrompt(in: thread, older: older, cursor: cursor)
+                    },
+                    onAttachments: addPromptAttachments,
+                    onError: { store.alertMessage = $0 },
+                    onSubmit: { sendPrompt(in: thread) }
+                )
+                .frame(minHeight: 48, idealHeight: compact ? 56 : 76, maxHeight: 88)
+                .onChange(of: rewindTrigger) {
+                    rewindSelection = userPrompts.last?.id
+                    if thread.hasEarlierTurns { Task { await store.loadEarlierTurns() } }
+                }
+                .overlay {
+                    KeyboardFocusRing(focused: promptFocused, surface: palette?[0] ?? .textBackgroundColor)
                 }
 
                 HStack(spacing: 8) {

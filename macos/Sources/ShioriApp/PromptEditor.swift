@@ -23,6 +23,7 @@ struct PromptEditor: NSViewRepresentable {
     @Binding var text: String
     var focusTrigger: Int
     var isEditable: Bool
+    var placeholder = ""
     var onFocusChange: (Bool) -> Void = { _ in }
     var onTab: ((Bool) -> Void)? = nil
     var pendingCursorUTF16: Int? = nil
@@ -81,6 +82,7 @@ struct PromptEditor: NSViewRepresentable {
         guard let editor = scroll.documentView as? PasteTextView else { return }
         let coordinator = context.coordinator
         editor.setAccessibilityLabel(UIString.message.text(language))
+        editor.placeholder = placeholder
         coordinator.parent = self
         if editor.markdownFontFamily != fontFamily || editor.markdownFontSize != CGFloat(fontSize) || editor.palette != palette {
             editor.palette = palette
@@ -88,6 +90,7 @@ struct PromptEditor: NSViewRepresentable {
             editor.markdownFontFamily = fontFamily
             editor.markdownFontSize = fontSize
             editor.refreshMarkdownStyle()
+            editor.needsDisplay = true
         }
         editor.onTab = onTab
         editor.acceptsInput = isEditable
@@ -119,6 +122,7 @@ struct PromptEditor: NSViewRepresentable {
         var parent: PromptEditor
         var lastFocusTrigger: Int?
         var lastKnownText: String
+        private var syncingText = false
         var desiredIsEditable: Bool
 
         @MainActor
@@ -132,6 +136,9 @@ struct PromptEditor: NSViewRepresentable {
         func syncText(_ text: String, to editor: NSTextView, pendingCursorUTF16: Int? = nil) {
             let textChanged = text != lastKnownText
             if textChanged {
+                // unmarkText can synchronously notify the delegate with the old composition.
+                syncingText = true
+                defer { syncingText = false }
                 lastKnownText = text
                 if editor.hasMarkedText() {
                     editor.unmarkText()
@@ -157,6 +164,12 @@ struct PromptEditor: NSViewRepresentable {
 
         func textDidChange(_ notification: Notification) {
             guard let editor = notification.object as? NSTextView else { return }
+            updateDraft(from: editor)
+        }
+
+        @MainActor
+        func updateDraft(from editor: NSTextView) {
+            guard !syncingText else { return }
             let current = editor.string
             lastKnownText = current
             if parent.text != current {
@@ -216,6 +229,30 @@ struct PromptEditor: NSViewRepresentable {
 }
 
 final class PasteTextView: NSTextView {
+    var placeholder = "" {
+        didSet {
+            guard placeholder != oldValue else { return }
+            setAccessibilityPlaceholderValue(placeholder.isEmpty ? nil : placeholder)
+            needsDisplay = true
+        }
+    }
+
+    // The draft binding can still be empty while an IME displays marked text.
+    var showsPlaceholder: Bool {
+        !placeholder.isEmpty && string.isEmpty && !hasMarkedText()
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        super.draw(dirtyRect)
+        guard showsPlaceholder else { return }
+        let inset = textContainerInset
+        let rect = bounds.insetBy(dx: inset.width + (textContainer?.lineFragmentPadding ?? 0), dy: inset.height)
+        (placeholder as NSString).draw(in: rect, withAttributes: [
+            .font: shioriTextFont(markdownFontFamily, ofSize: markdownFontSize),
+            .foregroundColor: palette.map { $0.text(on: $0[0], secondary: true) } ?? NSColor.secondaryLabelColor,
+        ])
+    }
+
     var onFocusChange: (Bool) -> Void = { _ in }
 
     override func becomeFirstResponder() -> Bool {
@@ -263,6 +300,14 @@ final class PasteTextView: NSTextView {
     override func didChangeText() {
         super.didChangeText()
         refreshMarkdownStyle()
+    }
+
+    override func setMarkedText(_ string: Any, selectedRange: NSRange, replacementRange: NSRange) {
+        super.setMarkedText(string, selectedRange: selectedRange, replacementRange: replacementRange)
+        // Cancelling a replacement can delete the selection without a textDidChange notification.
+        guard !hasMarkedText() else { return }
+        refreshMarkdownStyle()
+        (delegate as? PromptEditor.Coordinator)?.updateDraft(from: self)
     }
 
     override func unmarkText() {
