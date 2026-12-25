@@ -25,6 +25,8 @@ Start with the [macOS](../README.md#build-the-macos-app) or [Linux](../linux/REA
 
 ## Design notes
 
+- [Universal Links for sessions](universal-links.md)
+
 - [Daemon-first CLI runs](cli-daemon-run.md)
 
 These files record plans and migration notes. They are not the user guide. Where they disagree with the README, the CLI reference, or the code, follow the code. In particular, [Go migration design](go-rewrite-design.md) still describes an older Antigravity launch rule that the tree does not implement.
