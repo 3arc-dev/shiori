@@ -45,16 +45,49 @@ The default prefix is `~/.local`. Installation writes **both** executables, the 
 
 ## Work in a session
 
-- Add a project, including any additional directories, or select a working directory for a new session. Use **Settings** to enable providers, check quotas, choose permission defaults, review approval history and test auto-approval rules. After editing a suggested rule, choose **Check matches** to see how many requests in the session match the combined rules, including requests you previously denied. Adding rules to the draft does not enable them until you save.
-- Choose a provider, model, effort and permission mode below the prompt. Type `/` for skills. Use the paperclip or drop up to four files at a time into the composer. You can attach text, paste a screenshot or choose JPEG, PNG and GIF images. Shiori scales images to at most 2048 pixels per side and sends JPEG attachments up to 160 KiB each. The full local request must fit in 1 MiB.
+- Long conversations open with the six most recent turns. Use **Show earlier turns**, jump to the previous prompt, recall an older prompt or open the rewind list to fetch older history. Shiori remembers your reading position while the window stays open. A new reply stays unread until you reach the end of the conversation in the active window.
+- The sidebar shows the two newest session families per project, plus families with a selection, unread reply, approval or recovery. **Show more** stays in effect until **Show fewer** or quit. Use the chevron to fold child sessions. Collapsed counts distinguish waiting for approval (`!`), ended without approval (`⊘`), running (`↻`) and unread (`●`). A checkmark means the last turn completed. Widen the sidebar for short IDs and timestamps.
+- Search by title, provider, directory, project, `#:` ID prefix or a full bare UUID. An exact UUID match takes priority over mentions in titles.
+- Add a project, including any additional directories, or select a working directory for a new session.
+
+### Write and follow a turn
+
+- The editor highlights Markdown as you type. **Shift+Enter** continues a bullet, numbered list or checklist at the same indentation. On an empty item it ends the list. Fenced code keeps ordinary line breaks. Copy, undo and send use the original Markdown.
+- Prompts and replies display tables with aligned columns, links and formatted cells. Long cells wrap. Scroll wide tables horizontally without moving the rest of the conversation. Very large tables stay as text to bound the number of GTK widgets.
+- Choose a provider, model, effort and permission mode below the prompt. The model picker puts up to eight recent models first for each provider. New sessions reuse the last provider, model and Codex fast mode. A model’s reported default effort takes priority over a previously selected effort. Session permissions still use the configured defaults. Antigravity shows reasoning levels separately and keeps Fast models distinct. Existing Claude model pins retain their exact ID.
+- Type `/` for skills. Use the paperclip or drop up to four files at a time into the composer. You can attach text, paste a screenshot or choose JPEG, PNG and GIF images. Shiori scales images to at most 2048 pixels per side and sends JPEG attachments up to 160 KiB each. The full local request must fit in 1 MiB.
 - Edit while the agent works. **Queue** adds a follow-up. Queued messages support editing, removal and, when the provider permits it, steering. **Stop** targets the current run. Review pending approvals and expand the activity row for tool output. If a request offers **Review exact commands**, adding selected commands to the global allowlist affects future requests. Answer the current request separately.
-- Use a reply's menu to fork a completed answer or rewind to a prompt. A rewind stays reversible until you send a replacement. Use the session menu for handoff, rename, pin, archive, restore or delete. For a handoff, select the receiving model and between 1 and 50 recent turns. Leave the memo option unchecked for a quick handoff. Check the instruction before selecting **Hand off and send**. Forked sessions and subsessions appear under their parent when both are in the same section.
+- While a reply streams, the activity row follows the text and shows the current tool and elapsed time. The sidebar and session header also show a spinner during a run. When GTK animations are off, a static symbol takes its place.
+- Failures and edit targets stay visible when activity is collapsed. Expand a tool to select or copy its input and output. Appending output preserves the selection and scroll position. Masked tools omit those details. If a local crit review is pending, finish it in crit to continue.
+- In a short window, use the attachment count to preview or remove files. Expand **Queued** to review messages. A message you already opened stays expanded when you resize the window. Approval details and long drafts scroll separately from the action buttons.
+
+### Review local approvals
+
+- The editor shows outstanding approvals for the current local session. A popup for another local session offers only explicit one-time choices. **Open** shows every option. Dismissal leaves the request pending. A red warning flags high risk. Risk and reviewer confidence describe different things and do not change the rules. Shiori checks for an answer from another client before reporting a conflict and never resubmits an answer.
+- After an interruption, use **Review unresolved approvals** to check the workspace and provider for side effects. **Mark reviewed** records your check. Inspect the conversation and queue before resending a draft.
+- In **Settings → Auto-approval**, review the last 100 approvals across sessions or just the selected session. Select one or more uncovered suggestions. **Check matches** uses the displayed records and flags previously denied requests that the new rules would match. With a saved, enabled session reviewer, **Organize with AI** sends eligible generated shell patterns to the named reviewer. Compare the result, restore the original if needed and check matches before adding anything to the draft. Saving remains a separate step.
+- Saving reviewer changes requires a local daemon that supports settings revisions. If prompted, update the daemon and reopen Settings. Rule-only edits can still be saved separately.
+- **Default prompt** shows the bundled reviewer instructions in the current interface language. Save and restart to apply a language change. Confidence and timeout edits can be saved independently of rules. If both change, Shiori saves them together. A conflicting destination change requires a fresh review.
+
+### Continue a conversation
+
+- Use **Fork from latest reply** in the sidebar or session menu to branch from the last completed answer with text. Use a reply's menu to fork an earlier answer or rewind to a prompt. A rewind stays reversible until you send a replacement. Use the session menu for handoff, rename, pin, archive, restore or delete. For a handoff, select the receiving model and between 1 and 50 recent turns. Leave the memo option unchecked for a quick handoff. Check the instruction before selecting **Hand off and send**. Forked sessions and subsessions appear under their parent when both are in the same section.
 - Open a synced session to [send instructions to its owner](../docs/cli.md#control-an-existing-session-on-its-owner). The live panel shows where the session runs, the latest reply and the actions your device can take. Synced history stays available offline.
 - For a [handoff to a different computer](../docs/cli.md#continue-on-another-computer), use **Settings → Computers**. Preview the text and target, create a draft, then decide whether to send. Use **Saved handoffs** to check an interrupted request.
-- Follow `#:id` references and project file links in replies. File previews use the core's registered-directory checks.
+- **Pin session** keeps a session and its children at the top of their project or working directory, in pin order. The compact list shows pinned sessions in addition to the two most recent unpinned sessions. The star on the project header pins the project itself.
+- Follow `#:id` references and project file links in replies. File previews use the core's registered-directory checks. Markdown files open formatted. Select **Show source** for the original text. Links with a line number open directly in source view.
+- Use **Copy source** on a code block to copy just the code. Long or wide blocks scroll independently.
 - When a turn finishes, up to four fenced `mermaid` blocks of at most 32 KiB each render as they come into view. Click a diagram to zoom or copy the image, or select **Mermaid source** to see the text. Other blocks and diagrams that fail to render stay readable as code.
-- Choose **System**, **Japanese** or **English** under **Settings → Display → Language**. Reopen the app to apply a change. System uses the first Japanese or English locale in the desktop language list and defaults to English. Install a Japanese font such as `fonts-noto-cjk` if characters appear as boxes. Provider messages, commands and session names retain their original text.
-- **Settings → Display → Font size** changes the conversation and editor text immediately (11–20 pt, default 13 pt). Session titles, timestamps and code previews scale with it. Toolbar controls keep their size.
+
+### Settings
+
+- Click **Save** in each section you edit. The button becomes available when a value changes. Closing Settings discards unsaved changes. Quota visibility and the OpenCode Go key have separate save buttons. If a credential update fails, you can retry in the same form.
+- In **Provider CLIs → Provider executables**, enter an absolute path to a trusted executable, without arguments or quotes. Save to run `--version` and refresh diagnostics and models. Expand **Executable path** to check the resolved symlink. Clear an override and save to return to [automatic lookup](../docs/configuration.md#providers). Existing processes keep running.
+- **Auto-archive** controls the number of eligible sessions kept per working directory (1–1,000, default 5) and the minimum inactive hours (1–8,760, default 24). The next startup or hourly check uses the saved values. Pinned, running, queued, read-only and archived sessions are excluded. Lower limits may archive sessions sooner. Eligible archives are [permanently deleted](../docs/history-retention.md) after 30 days by default.
+- Open **AI quotas** in the sidebar for all visible providers or use the remaining amount below the prompt for the current model. Refresh a single provider or retry failed requests in place. Shiori keeps each provider's last result and update time during refresh or failure. **Low** starts at 10%, with `<1%` for small positive values. **Exhausted** pauses sending and queue processing even when hidden. Expired or unavailable readings do not count as zero.
+- Choose **System**, **Japanese** or **English** under **Settings → Display → Language**. Save, then quit and reopen Shiori to apply the language change. System uses the first Japanese or English locale in the desktop language list and defaults to English. Install a Japanese font such as `fonts-noto-cjk` if characters appear as boxes. Provider messages, commands and session names retain their original text.
+- In **Settings → Display**, preview installed fonts and sizes (11–20 pt, default 13 pt). **Save** applies the font to conversation text, session titles and the editor. Timestamps and code previews scale with the size. Toolbar controls keep their size.
+- In **Settings → Color themes**, choose a fixed theme or set a light and dark pair to follow your desktop. Search, filter by appearance, star favorites, browse recent choices or load Base16 YAML. The arrow keys preview colors in the main window. Shiori adjusts low-contrast text without altering the original palette. **Save** keeps the changes. Leaving the page restores the saved colors.
 - **Settings → Display → Desktop notifications** lets you choose approvals, task completion or failure, and new drafts separately. Each starts with your previous notification preference. Muting desktop notifications leaves unread markers, draft banners and iPhone delivery unchanged.
 - Drafts autosave per session. Unsent input during a run stays in memory until the run ends. If the saved version changes or acknowledgement is lost, **Review** the saved draft and your edits before continuing. Check the queue and conversation before sending again. The client never retries a send automatically. If another client deletes the session, use **Recover draft** in the sidebar to copy unsaved text and images before closing.
 
@@ -64,16 +97,31 @@ The default prefix is `~/.local`. Installation writes **both** executables, the 
 | --- | --- |
 | Ctrl+N / Ctrl+Shift+N | New session / add project |
 | Ctrl+F, then ↑ or ↓ and Enter | Search and open a session |
+| Ctrl+B, S | Focus the sidebar. Use J/K or ↓/↑ to move the outline and Enter to activate a session, group or Show more/fewer. I returns to the editor. |
+| Ctrl+B, M or Escape from the prompt | Focus the conversation. Escape dismisses completion first. |
+| J / K, Ctrl+D / Ctrl+U | Scroll a line or half a page down / up with conversation focus |
+| G twice / Shift+G | Start / end of the visible conversation |
+| Shift+K / Shift+J | Previous / next prompt with conversation focus |
+| I in the conversation | Return to the editor |
+| Tab / Shift+Tab | Cycle between prompt, available provider/model/effort controls and conversation. Tab accepts a completion first. |
+| ↑ / ↓, Enter or Space in an option | Change the option or open its searchable picker |
+| Ctrl+Shift+R / Ctrl+. / Ctrl+Shift+Delete | Rename / stop / archive the current session |
 | Alt+← / Alt+→ | Back / forward through visited sessions |
 | Alt+↑ / Alt+↓ | Previous / next prompt in the conversation |
 | ↑ / ↓ in an empty editor | Recall sent prompts without saving a preview |
-| Enter / Shift+Enter | Send or queue / insert a line break |
+| Enter / Shift+Enter | Send or queue / insert a line break or continue a list |
 | Escape twice in the idle editor | Choose a prompt to rewind |
 | Ctrl+, / Ctrl+R / Ctrl+Q | Settings / refresh / quit |
 
-The keyboard menu lists the current prefix shortcuts. Press **Ctrl+B** followed by **Space**, **N**, **Shift+N**, **B**, **F** or **U** for search, new session, add project, back, forward or next unread. Change the prefix under **Settings → Display**. A custom prefix takes precedence over another shortcut using the same key.
+The keyboard menu lists the current prefix shortcuts. Press **Ctrl+B** followed by **Space**, **N**, **Shift+N**, **B**, **F** or **U** for search, new session, add project, back, forward or next unread. Search accepts a pasted full UUID. Escape cancels search and restores the previous focus.
+
+Edit **Settings → Keyboard**, then **Save**. Existing prefix choices carry over. **Restore defaults** changes only the draft. Use one action per line, for example `app.prefix ctrl+space`, `sidebar.down down j ctrl+j` or `prompt.send ctrl+return`. The first word names a context and action. A missing action or `none` disables its binding. Use one key for app and dialog actions. Separate other alternatives with spaces. Lines starting with `#` are comments.
+
+Combine `ctrl`, `alt`, `super` or `shift` with a letter, digit, punctuation mark or a named key (`return`, `tab`, `esc`, `space`, `delete`, `backspace`, `plus`, arrows, `home`, `end`, `pageup`, `pagedown`). Use explicit `shift` for uppercase letters. Desktop shortcuts and input methods can take precedence. Native GTK text fields, dialogs and lists also keep their built-in editing and navigation keys.
 
 ## Core and local data
+
+Quit the app before restoring [a manual preferences backup](../docs/cli.md#back-up-local-preferences). The Linux section covers display, built-in themes, notifications and provider and quota visibility. Custom key bindings and imported palettes remain local. Desktop backups use the current user’s GTK settings even with a separate `SHIORI_STATE_DIR`.
 
 By default the app starts a private core over a socketpair. Closing the window stops runs owned by that core, with a confirmation if work is active. To use **Computers** or **iPhone** settings and keep runs alive with the window closed, connect the app to the systemd user service.
 
@@ -97,4 +145,4 @@ sudo apt-get install desktop-file-utils dbus-x11 xvfb xauth xdotool xclip python
 make -C linux test smoke
 ```
 
-`test` runs vet, race-enabled tests of the Go state and presentation logic, and desktop entry validation. `smoke` builds the regular GTK executable, opens it under Xvfb and a private session bus, and drives it with a temporary home, state directory and fake provider. It covers explicit start and resume, prompt recall, links, saving on close and image paste. Native GTK objects use the regular build because the pinned bindings' weak-pointer dependency is incompatible with Go's race-build pointer checks. The virtual display does not exercise a Wayland compositor, a systemd user session or a physical iPhone.
+`test` runs vet, race-enabled tests of the Go state and presentation logic, and desktop entry validation. `smoke` builds the regular GTK executable, opens it under Xvfb and a private session bus, and drives it with a temporary home, state directory and fake provider. It covers explicit start and resume, keyboard focus, prompt recall across the initial six-turn limit, session search, links, saving on close and image paste. Native GTK objects use the regular build because the pinned bindings' weak-pointer dependency is incompatible with Go's race-build pointer checks. The virtual display does not exercise a Wayland compositor, a systemd user session or a physical iPhone.

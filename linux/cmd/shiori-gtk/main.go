@@ -69,44 +69,52 @@ type window struct {
 	pairingComputer                                                bool
 	changingHandoffWrites                                          bool
 	epoch                                                          uint64
-	pendingRef                                                     string
-	prefs                                                          preferences
-	css                                                            *gtk.CSSProvider
-	themes                                                         []theme
 
-	sessions                         []session
-	projects                         []domain.Project
-	models                           catalog
-	quota                            []quotaRow
-	quotaAt                          time.Time
-	quotaLoading                     bool
-	quotaError                       string
-	quotaPanel                       *gtk.Box
-	issues                           string
-	sel                              string
-	detail                           *session
-	edits                            map[string]*editor
-	visits                           visits
-	unread, pending                  map[string]bool
-	seen                             map[string]session
-	sidebar                          *gtk.Box
-	search                           *gtk.SearchEntry
-	sessionRows                      *gtk.Box
-	sideScroll                       *gtk.ScrolledWindow
-	back, forward, selectedRow       *gtk.Button
-	header, alert, mainPane, preview *gtk.Box
-	previewEpoch                     uint64
-	draftBanner                      *gtk.Box
-	bannerID                         string
-	alertText, connection            *gtk.Label
-	retry                            *gtk.Button
-	sidebarOrder                     []string
-	prefixUntil, escapeUntil         time.Time
-	results                          []*gtk.Button
-	searchIndex                      int
+	pendingRef string
+	prefs      preferences
+	css        *gtk.CSSProvider
+	themes     []theme
+
+	sessions                           []session
+	projects                           []domain.Project
+	models                             catalog
+	quota                              map[string]quotaSnapshot
+	quotaAt                            time.Time
+	quotaLoading                       bool
+	quotaPanel                         *gtk.Box
+	issues                             string
+	sel                                string
+	detail                             *session
+	edits                              map[string]*editor
+	visits                             visits
+	unread, pending                    map[string]bool
+	seen                               map[string]session
+	sidebar                            *gtk.Box
+	search                             *gtk.SearchEntry
+	sessionRows                        *gtk.Box
+	sideScroll                         *gtk.ScrolledWindow
+	back, forward, selectedRow         *gtk.Button
+	header, alert, mainPane, preview   *gtk.Box
+	previewEpoch                       uint64
+	draftBanner                        *gtk.Box
+	bannerID                           string
+	alertText, connection              *gtk.Label
+	retry                              *gtk.Button
+	sidebarOrder                       []string
+	showRefs, showTimes                bool
+	shortcutTips                       map[*gtk.Button][2]string
+	renaming, focusWhenReady           bool
+	searchReturn                       string
+	sideControls                       []sideControl
+	showAll                            map[string]bool
+	resultIDs                          []string
+	prefixUntil, escapeUntil, topUntil time.Time
+	results                            []*gtk.Button
+	searchIndex                        int
 
 	conversation
 	composer
+	permissionUI
 	liveDesktop
 }
 
@@ -114,16 +122,21 @@ func newWindow(app *gtk.Application) *window {
 	ctx, cancel := context.WithCancel(context.Background())
 	w := &window{app: app, ctx: ctx, cancel: cancel, prefs: loadPrefs(), edits: map[string]*editor{}, unread: map[string]bool{}, pending: map[string]bool{}}
 	japanese = useJapanese(w.prefs.Language, glib.GetLanguageNames())
+	var keyErr error
+	bindings, keyErr = parseKeymap(w.prefs.keySource())
+	if keyErr != nil {
+		bindings, _ = parseKeymap(defaultBindings)
+	}
 	w.win = gtk.NewWindow()
 	w.win.SetApplication(app)
 	w.win.SetTitle("Shiori")
 	w.win.SetIconName(desktopID)
 	w.win.SetDefaultSize(1150, 790)
 	w.win.AddCSSClass("shiori")
-	w.applyStyle()
 	w.buildSidebar()
 	w.buildConversation()
 	w.buildComposer()
+	w.applyStyle()
 
 	w.header = row(6)
 	w.header.AddCSSClass("session-header")
@@ -135,7 +148,7 @@ func newWindow(app *gtk.Application) *window {
 	w.draftBanner = row(8)
 	w.draftBanner.AddCSSClass("notice")
 	w.draftBanner.SetVisible(false)
-	w.mainPane = column(0, w.header, w.alert, w.draftBanner, w.chatPane, w.composePane)
+	w.mainPane = column(0, w.header, w.alert, w.draftBanner, w.chatPane, w.approvalDock, w.composePane)
 	w.mainPane.SetHExpand(true)
 	pane := gtk.NewPaned(gtk.OrientationHorizontal)
 	pane.SetStartChild(w.sidebar)
@@ -153,9 +166,19 @@ func newWindow(app *gtk.Application) *window {
 	pane.SetShrinkStartChild(false)
 	pane.SetShrinkEndChild(false)
 	pane.SetResizeStartChild(false)
+	pane.NotifyProperty("position", func() {
+		refs, times := pane.Position() >= 245, pane.Position() >= 355
+		if refs != w.showRefs || times != w.showTimes {
+			w.showRefs, w.showTimes = refs, times
+			if w.ready {
+				w.renderSidebar()
+			}
+		}
+	})
 	pane.SetPosition(280)
 	w.win.SetChild(pane)
 	w.shortcuts()
+	w.updateShortcutLabels()
 	openSession := gio.NewSimpleAction("open-session", glib.NewVariantType("s"))
 	openSession.ConnectActivate(func(id *glib.Variant) {
 		w.win.Present()
@@ -165,16 +188,16 @@ func newWindow(app *gtk.Application) *window {
 	w.app.AddAction(openSession)
 	w.win.NotifyProperty("is-active", func() {
 		if !w.win.IsActive() {
-			w.prefixUntil, w.escapeUntil = time.Time{}, time.Time{}
+			w.prefixUntil, w.escapeUntil, w.topUntil = time.Time{}, time.Time{}, time.Time{}
 		}
-		if w.win.IsActive() && w.unread[w.sel] {
-			delete(w.unread, w.sel)
-			w.renderSidebar()
-		}
+		w.readVisibleReply()
 	})
 	w.poll()
 	w.win.ConnectCloseRequest(w.beforeClose)
 	w.connect()
+	if keyErr != nil {
+		w.notice(tr("Using default shortcuts. ") + errorText(keyErr))
+	}
 	return w
 }
 
@@ -215,6 +238,9 @@ func (w *window) connect() {
 				return
 			}
 			w.core = core
+			if err := writeApprovalLanguage(); err != nil {
+				w.notice(tr("Could not update the approval language. ") + errorText(err))
+			}
 			w.dropLive()
 			w.localStatus = liveLocal{}
 			w.connection.SetText(tr("Local core"))
@@ -224,7 +250,7 @@ func (w *window) connect() {
 			w.refresh()
 			w.watch(core)
 			w.loadModels(false)
-			w.loadQuota(false)
+			w.loadQuota("")
 		})
 	}()
 }
@@ -248,6 +274,18 @@ func (w *window) notice(message string) {
 	w.alertText.SetText(message)
 	w.retry.SetVisible(w.core == nil && !w.connecting)
 	w.alert.SetVisible(message != "")
+}
+
+func callCore(ctx context.Context, call func(context.Context, string, any, any) error, method string, args, result any) error {
+	err := call(ctx, method, args, result)
+	// Older daemons reject turnLimit. Retry only this read, whether the
+	// caller needs the conversation or the latest pending approvals.
+	p, _ := args.(params)
+	var rpcErr *socketclient.RPCError
+	if method == "threads.get" && p["turnLimit"] != nil && errors.As(err, &rpcErr) && rpcErr.Code == "invalid_params" {
+		return call(ctx, method, params{"id": p["id"]}, result)
+	}
+	return err
 }
 
 func (w *window) rpc(method string, args, result any, done func(error)) {
@@ -274,7 +312,7 @@ func (w *window) rpc(method string, args, result any, done func(error)) {
 			ctx, stop = context.WithTimeout(w.ctx, timeout)
 			defer stop()
 		}
-		err := c.Call(ctx, method, args, result)
+		err := callCore(ctx, c.Call, method, args, result)
 		glib.IdleAdd(func() { done(err) })
 	}()
 }
@@ -290,7 +328,7 @@ func (w *window) poll() {
 			w.refresh()
 		}
 		if w.core != nil && time.Since(w.quotaAt) > 5*time.Minute {
-			w.loadQuota(false)
+			w.loadQuota("")
 		}
 		w.poll()
 	})
@@ -330,6 +368,7 @@ func (w *window) manualRefresh() {
 		w.connect()
 		return
 	}
+	w.epoch++
 	w.refresh()
 }
 
@@ -346,6 +385,12 @@ func (w *window) refresh() {
 	w.loading = true
 	w.refreshAgain = false
 	c, id, epoch := w.core, w.sel, w.epoch
+	start := -1
+	if w.detail != nil {
+		start = w.detail.earlierCount()
+	} else if pos, ok := w.positions[id]; ok {
+		start = pos.start
+	}
 	var expected *domain.ThreadRef
 	if i := slices.IndexFunc(w.sessions, func(s session) bool { return s.ID == id }); i >= 0 {
 		expected = w.sessions[i].Ref
@@ -361,12 +406,19 @@ func (w *window) refresh() {
 		if err == nil {
 			err = c.Call(ctx, "projects.list", nil, &projects)
 		}
-		if err == nil && id != "" && slices.ContainsFunc(list, func(s session) bool { return matchesSession(s, id, expected) }) {
-			detail = &session{}
-			err = c.Call(ctx, "threads.get", params{"id": id}, detail)
-			if err == nil && !matchesSession(*detail, id, expected) {
-				// A deleted legacy ID may now resolve as a prefix of an unrelated ID.
-				detail = nil
+		if err == nil && id != "" {
+			for _, summary := range list {
+				if !matchesSession(summary, id, expected) {
+					continue
+				}
+				// Permissions and queued contents can change without changing the summary.
+				detail = &session{}
+				err = callCore(ctx, c.Call, "threads.get", summary.detailArgs(start), detail)
+				if err == nil && !matchesSession(*detail, id, expected) {
+					// A deleted legacy ID may now resolve as a prefix of an unrelated ID.
+					detail = nil
+				}
+				break
 			}
 		}
 		glib.IdleAdd(func() {
@@ -399,6 +451,7 @@ func matchesSession(s session, id string, expected *domain.ThreadRef) bool {
 }
 
 func (w *window) loaded(list []session, projects []domain.Project, detail *session) {
+	reveal := detail != nil && w.seen[detail.ID].ID == ""
 	changed := !reflect.DeepEqual(w.sessions, list) || !reflect.DeepEqual(w.projects, projects)
 	w.sessions = list
 	w.projects = projects
@@ -441,7 +494,11 @@ func (w *window) loaded(list []session, projects []domain.Project, detail *sessi
 			e = editSession(*detail)
 			w.edits[w.sel] = e
 		} else {
+			before := e.value
 			e.observe(*detail)
+			if !sameAgent(before, e.value) {
+				w.hideOptions()
+			}
 		}
 		if e.dirty() && !e.running && e.problem == "" && !e.busy {
 			w.scheduleSave(e)
@@ -449,7 +506,9 @@ func (w *window) loaded(list []session, projects []domain.Project, detail *sessi
 	} else if w.sel == "" && w.edits[""] == nil {
 		w.edits[""] = w.blank("")
 	}
-	if changed || first {
+	if reveal {
+		w.showSelection()
+	} else if changed || first {
 		w.renderSidebar()
 	}
 	if changed || first || !same || w.active != w.edits[w.sel] {
@@ -461,6 +520,7 @@ func (w *window) loaded(list []session, projects []domain.Project, detail *sessi
 		w.renderConversation()
 	}
 	w.showEditor()
+	w.syncApprovals()
 	w.showLive()
 }
 
@@ -478,22 +538,21 @@ func (w *window) choose(id string) {
 	if e := w.edits[w.sel]; e != nil && w.sel != id {
 		w.flush(e, false)
 	}
+	w.rememberPosition()
 	w.epoch++
 	w.hidePreview()
-	w.escapeUntil = time.Time{}
+	w.escapeUntil, w.topUntil = time.Time{}, time.Time{}
+	w.focusWhenReady = false
 	w.dropLive()
 	w.sel = id
 	w.detail = nil
 	if id == w.bannerID {
 		w.showDraftBanner(session{})
 	}
-	if w.unread[id] && w.app.DBusConnection() != nil {
-		w.app.WithdrawNotification(id)
-	}
-	delete(w.unread, id)
 	w.search.SetText("")
 	w.showSelection()
 	w.resetChat()
+	w.drawApprovals()
 	w.renderHeader()
 	w.composePane.SetSensitive(false)
 	w.refresh()

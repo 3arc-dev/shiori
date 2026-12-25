@@ -4,9 +4,16 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/3arc-dev/shiori/internal/domain"
+	"github.com/diamondburned/gotk4/pkg/gdk/v4"
+	"github.com/diamondburned/gotk4/pkg/glib/v2"
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
 )
 
@@ -16,6 +23,21 @@ func pretty(v any) string {
 	}
 	b, _ := json.MarshalIndent(v, "", "  ")
 	return string(b)
+}
+
+func approvalAudit(model string, latency *int64, outcome string) string {
+	var parts []string
+	if model != "" {
+		parts = append(parts, approvalMessage(domain.PublicApprovalModel(model)))
+	}
+	if latency != nil && *latency >= 0 && *latency <= 86_400_000 {
+		parts = append(parts, fmt.Sprintf("%d ms", *latency))
+	}
+	switch outcome {
+	case "decision_recorded", "response_sent", "completed", "outcome_unknown", "manual":
+		parts = append(parts, approvalLabel(outcome))
+	}
+	return strings.Join(parts, "  ·  ")
 }
 
 func approvalText(event domain.Event) string {
@@ -47,6 +69,21 @@ func approvalText(event domain.Event) string {
 	}
 	if c, ok := event["approvalContext"].(map[string]any); ok && !masked {
 		lines = append(lines, approvalDetails(c)...)
+	}
+	if event["approvalSource"] == "model" || event["autoApprovedReason"] == "model" {
+		if at := str(event, "timestamp"); len(at) <= 40 && domain.ValidTime(at) {
+			lines = append(lines, localTimestamp(at))
+		}
+		var latency *int64
+		if ms, err := strconv.ParseInt(fmt.Sprint(event["latencyMs"]), 10, 64); err == nil {
+			latency = &ms
+		}
+		if audit := approvalAudit(str(event, "model"), latency, str(event, "outcome")); audit != "" {
+			lines = append(lines, audit)
+		}
+	}
+	if review := approvalScore(event); review != "" {
+		lines = append(lines, review)
 	}
 	return strings.Join(lines, "\n")
 }
@@ -154,66 +191,162 @@ func approvalStep(code string) string {
 	return code
 }
 
-// Render provider text as selectable plain text inside the progress area.
-// Never pass arbitrary event JSON, commands or approval titles to Pango.
-func activityText(t domain.Turn, readOnly bool) (string, string, bool) {
-	// A synced turn can still say "running" after the owner has finished.
-	running := !readOnly && t.Status == "running"
-	var log, thought strings.Builder
-	var last string
-	var calls int
-	flushThought := func() {
-		if thought.Len() > 0 {
-			log.WriteString(strings.TrimSpace(thought.String()) + "\n\n")
-			thought.Reset()
+// Tool updates replace an event at its original index in the core.
+// Keep that identity while the input, output and final status change.
+type activitySummary struct {
+	title, reviewURL                      string
+	started                               time.Time
+	failed, files                         []string
+	hasDetails, review, approval, working bool
+}
+
+func maskedTool(e domain.Event) bool {
+	return e["masked"] == true || e["approvalSource"] == "secret"
+}
+
+func toolTitle(e domain.Event) string {
+	if maskedTool(e) {
+		return tr("Sensitive operation  ·  arguments hidden")
+	}
+	name := str(e, "name", "title")
+	fields, _ := e["input"].(map[string]any)
+	detail := str(fields, "command", "cmd", "CommandLine", "path", "Path", "file_path", "image_path", "displayName", "pattern", "Pattern", "query", "Query", "url")
+	if detail == "" {
+		detail = str(e, "input")
+	}
+	if detail != "" && detail != name {
+		name += "  ·  " + strings.Join(strings.Fields(detail), " ")
+	}
+	return name
+}
+
+func toolFiles(e domain.Event) []string {
+	if maskedTool(e) || e["status"] != "completed" {
+		return nil
+	}
+	var paths []string
+	input, _ := e["input"].(map[string]any)
+	switch strings.ToLower(str(e, "name")) {
+	case "file_change":
+		changes, _ := input["changes"].([]any)
+		for _, change := range changes {
+			item, _ := change.(map[string]any)
+			if path := str(item, "path"); path != "" {
+				paths = append(paths, path)
+			}
+		}
+	case "write", "edit", "write_file", "edit_file", "write_to_file", "replace_file_content", "multi_replace_file_content", "str_replace_editor":
+		if path := str(input, "path", "file_path", "Path", "TargetFile", "AbsolutePath"); path != "" {
+			paths = append(paths, path)
 		}
 	}
+	return paths
+}
+
+// This is a display hint only. A review link must point to a loopback HTTP
+// server and is never opened without a click.
+var critCommand = regexp.MustCompile(`(?:^|[;&|\n])\s*(?:(?:env|nohup|time|\w+=\S+)\s+)*(?:\S*/)?crit(?:\s+([^\s;&|]+))?(?:\s|$|[;&|])`)
+var critConnection = regexp.MustCompile(`Connected to crit daemon at (https?://(?:127\.0\.0\.1|localhost):[0-9]+)(?:\s|$)`)
+
+func awaitingReview(e domain.Event, connected bool) bool {
+	if !domain.IsRunningTool(e) || maskedTool(e) {
+		return false
+	}
+	fields, _ := e["input"].(map[string]any)
+	command := str(fields, "command", "cmd", "CommandLine")
+	if command == "" {
+		command = str(e, "input")
+	}
+	command = strings.TrimSpace(command)
+	if words := strings.SplitN(command, " ", 3); len(words) == 3 && strings.HasPrefix(words[1], "-") && strings.HasSuffix(words[1], "c") && slices.Contains([]string{"sh", "bash", "zsh"}, filepath.Base(words[0])) {
+		command = strings.Trim(strings.TrimSpace(words[2]), "\"'")
+	}
+	for _, match := range critCommand.FindAllStringSubmatch(command, -1) {
+		switch match[1] {
+		case "status", "comment", "share", "help", "version", "-h", "--help", "-v", "--version":
+			continue
+		}
+		return true
+	}
+	return (connected || strings.Contains(command, "crit")) && strings.Contains(command, "sleep") && (strings.Contains(command, "cat ") || strings.Contains(command, "tail "))
+}
+
+func summarizeActivity(t domain.Turn, readOnly bool) activitySummary {
+	a := activitySummary{title: tr("Activity")}
+	// Synced history can still say "running" after the owner has finished.
+	running := !readOnly && t.Status == "running"
+	var last string
+	var live []domain.Event
+	calls := 0
 	for _, e := range t.Events {
 		switch e["type"] {
 		case "thought":
-			thought.WriteString(str(e, "text"))
-		case "tool":
-			flushThought()
-			calls++
-			last = str(e, "name", "title")
-			if status := str(e, "status"); status != "" {
-				last += "  ·  " + statusText(status)
+			a.hasDetails = a.hasDetails || strings.TrimSpace(str(e, "text")) != ""
+		case "permission":
+			a.hasDetails = true
+			if running && e["decision"] == nil {
+				a.approval = true
 			}
-			log.WriteString(last + "\n")
-			if e["masked"] != true {
-				for _, k := range []string{"input", "output"} {
-					if value := e[k]; value != nil {
-						log.WriteString(pretty(value) + "\n")
-					}
+		case "tool":
+			a.hasDetails = true
+			calls++
+			if e["status"] == "failed" || e["status"] == "error" {
+				a.failed = append(a.failed, toolTitle(e))
+			}
+			for _, path := range toolFiles(e) {
+				if !slices.Contains(a.files, path) {
+					a.files = append(a.files, path)
 				}
 			}
-			log.WriteByte('\n')
-		case "permission":
-			flushThought()
-			log.WriteString(tr("Approval  ·  ") + approvalText(e) + "\n\n")
+			if running && !maskedTool(e) {
+				if domain.IsRunningTool(e) {
+					live = append(live, e)
+				}
+				if match := critConnection.FindStringSubmatch(str(e, "output")); match != nil {
+					a.reviewURL = match[1]
+				}
+			}
 		case "status":
 			if text := str(e, "message", "text"); text != "" {
 				last = text
 			}
 		}
 	}
-	flushThought()
-	title := tr("Activity")
 	switch {
+	case a.approval:
+		a.title = tr("Approval required")
 	case running:
-		title = tr("Working…")
+		var current domain.Event
+		for _, e := range live {
+			review := awaitingReview(e, a.reviewURL != "")
+			started, _ := time.Parse(time.RFC3339, str(e, "startedAt"))
+			if current == nil || review || !a.review && !started.IsZero() && (a.started.IsZero() || started.Before(a.started)) {
+				current, a.started, a.review = e, started, review
+			}
+		}
+		if current != nil {
+			last = toolTitle(current)
+		}
+		if a.started.IsZero() {
+			a.started, _ = time.Parse(time.RFC3339, t.SentAt)
+		}
+		a.title = tr("Working…")
+		if a.review {
+			a.title = tr("Waiting for crit review")
+		}
 		if last != "" {
-			title += "  " + last
+			a.title += "  " + last
 		}
 	case calls == 1:
-		title = tr("1 tool event")
+		a.title = tr("1 tool event")
 	case calls > 1:
-		title = fmt.Sprintf(tr("%d tool events"), calls)
+		a.title = fmt.Sprintf(tr("%d tool events"), calls)
 	}
 	if readOnly {
-		title = fmt.Sprintf(tr("At last sync  ·  %s"), title)
+		a.title = fmt.Sprintf(tr("At last sync  ·  %s"), a.title)
 	}
-	return title, strings.TrimSpace(log.String()), running
+	a.working = running && !a.review && !a.approval
+	return a
 }
 
 func (w *window) expander(key, title string, content gtk.Widgetter) *gtk.Expander {
@@ -222,32 +355,150 @@ func (w *window) expander(key, title string, content gtk.Widgetter) *gtk.Expande
 	x.SetChild(content)
 	x.SetExpanded(w.expanded[key])
 	x.NotifyProperty("expanded", func() { w.expanded[key] = x.Expanded() })
+	keys := gtk.NewEventControllerKey()
+	keys.SetPropagationPhase(gtk.PhaseCapture)
+	keys.ConnectKeyPressed(func(k, _ uint, mod gdk.ModifierType) bool {
+		if x.HasFocus() && bindings.action("activity", k, mod) == "toggle" {
+			x.SetExpanded(!x.Expanded())
+			return true
+		}
+		return false
+	})
+	x.AddController(keys)
 	return x
 }
 
-func (w *window) activity(b *gtk.Box, t domain.Turn, readOnly bool) {
-	title, text, running := activityText(t, readOnly)
-	if text == "" && !running {
+type logPosition struct {
+	text     *gtk.Label
+	scroll   *gtk.ScrolledWindow
+	from, to int
+	focused  bool
+}
+
+func (w *window) toolBlock(parent *gtk.Box, title, key, value string, running bool) {
+	if value == "" {
 		return
 	}
-	r := row(8)
-	r.AddCSSClass("activity")
-	if running {
-		spinner := gtk.NewSpinner()
-		spinner.Start()
-		r.Append(spinner)
+	log := paragraph(value, "monospace")
+	scroll := scroller(log)
+	scroll.SetVExpand(false)
+	scroll.SetMaxContentHeight(230)
+	scroll.SetPropagateNaturalHeight(true)
+	scroll.SetHasFrame(true)
+	parent.Append(row(4, line(title, "small", "strong"), icon("edit-copy", tr("Copy")+" "+title, func() { copyText(value) })))
+	parent.Append(scroll)
+	// Do not carry a selection across a replacement with different text.
+	if previous, ok := w.liveLogs[key]; ok {
+		if strings.HasPrefix(value, previous.text.Text()) {
+			if y := previous.scroll.VAdjustment().Value(); y > 0 || previous.from != previous.to {
+				glib.IdleAdd(func() {
+					if !log.Mapped() {
+						return
+					}
+					if previous.focused {
+						log.GrabFocus()
+					}
+					if previous.from != previous.to {
+						log.SelectRegion(previous.from, previous.to)
+					}
+					scroll.VAdjustment().SetValue(y)
+				})
+			}
+		}
+		delete(w.liveLogs, key)
 	}
-	if text == "" {
-		r.Append(line(title, "muted"))
+	if running {
+		w.liveLogs[key] = logPosition{text: log, scroll: scroll}
+	}
+}
+
+func (w *window) activityDetails(content *gtk.Box, t domain.Turn, working, readOnly bool) {
+	live := !readOnly && t.Status == "running"
+	var thought strings.Builder
+	flush := func() {
+		if s := strings.TrimSpace(thought.String()); s != "" {
+			note := column(0, w.message(s, nil))
+			note.AddCSSClass("muted")
+			content.Append(note)
+		}
+		thought.Reset()
+	}
+	for i, e := range t.Events {
+		if e["type"] == "thought" {
+			thought.WriteString(str(e, "text"))
+			continue
+		}
+		flush()
+		switch e["type"] {
+		case "permission":
+			content.Append(paragraph(tr("Approval  ·  ") + approvalText(e)))
+		case "tool":
+			target := content
+			status := str(e, "status")
+			if domain.IsRunningTool(e) {
+				status = "running"
+				if working {
+					target = row(5, runningMark(gtk.AlignStart))
+					content.Append(target)
+				}
+			}
+			title := statusText(status) + "  ·  " + toolTitle(e)
+			if readOnly && status == "running" {
+				title = fmt.Sprintf(tr("At last sync  ·  %s"), title)
+			}
+			if maskedTool(e) || e["input"] == nil && e["output"] == nil {
+				target.Append(line(title, "small"))
+				continue
+			}
+			key := fmt.Sprintf("%s/tool/%d", t.ID, i)
+			blocks := column(4)
+			exp := w.expander(key, title, blocks)
+			exp.SetHExpand(true)
+			draw := func() {
+				if !exp.Expanded() || blocks.FirstChild() != nil {
+					return
+				}
+				if input := e["input"]; input != nil {
+					w.toolBlock(blocks, tr("Input"), key+"/in", pretty(input), live)
+				}
+				if output := e["output"]; output != nil {
+					w.toolBlock(blocks, tr("Output"), key+"/out", pretty(output), live)
+				}
+			}
+			exp.NotifyProperty("expanded", draw)
+			draw()
+			target.Append(exp)
+		}
+	}
+	flush()
+}
+
+func (w *window) activity(b *gtk.Box, t domain.Turn, readOnly bool) {
+	a := summarizeActivity(t, readOnly)
+	if !a.hasDetails && !a.working {
+		return
+	}
+	card := column(5)
+	card.AddCSSClass("activity")
+	r := row(8)
+	card.Append(r)
+	if a.working {
+		r.Append(runningMark(gtk.AlignStart))
+	} else if a.review || a.approval {
+		mark := label("!", "warning", "strong")
+		mark.SetVAlign(gtk.AlignStart)
+		r.Append(mark)
+	}
+	if !a.hasDetails {
+		r.Append(line(a.title, "muted"))
 	} else {
-		content := column(4)
+		content := column(8)
 		content.SetMarginTop(8)
-		// Delay creating large tool logs until the user opens them.
-		exp := w.expander(t.ID, title, content)
+		exp := w.expander(t.ID, a.title, content)
+		// Keep tool output out of the GTK widget tree until it is requested.
 		show := func() {
 			if exp.Expanded() && content.FirstChild() == nil {
-				log := paragraph(text, "monospace")
-				content.Append(log)
+				w.activityDetails(content, t, a.working, readOnly)
 			}
 		}
 		exp.NotifyProperty("expanded", show)
@@ -255,7 +506,39 @@ func (w *window) activity(b *gtk.Box, t domain.Turn, readOnly bool) {
 		exp.SetHExpand(true)
 		r.Append(exp)
 	}
-	b.Append(r)
+	if !a.started.IsZero() {
+		timer := label("", "small", "muted")
+		timer.SetVAlign(gtk.AlignStart)
+		update := func() {
+			timer.SetText(max(0, time.Since(a.started).Truncate(time.Second)).String())
+		}
+		update()
+		glib.TimeoutAdd(1000, func() bool {
+			if !timer.Mapped() {
+				return false
+			}
+			update()
+			return true
+		})
+		r.Append(timer)
+	}
+	if a.review {
+		card.Append(paragraph(tr("Finish the review in crit to continue."), "warning"))
+		if a.reviewURL != "" {
+			card.Append(gtk.NewLinkButton(a.reviewURL))
+		}
+	}
+	if len(a.failed) > 0 {
+		failed := line(fmt.Sprintf(tr("Failed tools  ·  %d"), len(a.failed))+"  ·  "+a.failed[0], "warning", "strong")
+		failed.SetTooltipText(strings.Join(a.failed, "\n"))
+		card.Append(failed)
+	}
+	if len(a.files) > 0 {
+		files := line(fmt.Sprintf(tr("Edit targets  ·  %d"), len(a.files))+"  ·  "+strings.Join(a.files, ", "), "small")
+		files.SetTooltipText(strings.Join(a.files, "\n"))
+		card.Append(files)
+	}
+	b.Append(card)
 }
 
 func exactCandidates(event domain.Event) []string {
@@ -274,47 +557,26 @@ func exactCandidates(event domain.Event) []string {
 	return commands
 }
 
-func (w *window) approval(sessionID, turnID string, event domain.Event) *gtk.Box {
-	b := column(10, label(tr("Approval required"), "strong"), paragraph(approvalText(event), "monospace"))
-	b.AddCSSClass("permission")
-	request := str(event, "requestId")
-	options, _ := event["options"].([]any)
-	for _, item := range options {
-		option, _ := item.(map[string]any)
-		id, name := str(option, "optionId"), str(option, "name", "optionId")
-		if id == "" || request == "" {
-			continue
-		}
-		choice := button("", func() {
-			args := params{"id": sessionID, "turnId": turnID, "requestId": request, "optionId": id}
-			b.SetSensitive(false)
-			w.rpc("threads.answerPermission", args, nil, func(err error) {
-				if err != nil {
-					w.notice(errorText(err))
-					b.SetSensitive(true)
-				}
-				w.refresh()
-			})
-		})
-		l := label(approvalMessage(name))
-		l.SetWrap(true)
-		choice.SetChild(l)
-		b.Append(choice)
-	}
-	if commands := exactCandidates(event); len(commands) > 0 {
-		b.Append(button(tr("Review exact commands…"), func() { w.exactRules(commands) }, "flat"))
-	}
-	return b
-}
-
 func (w *window) queue(s session) {
 	section := column(8)
 	section.AddCSSClass("queue")
-	head := row(8, line(fmt.Sprintf(tr("Queued  ·  %d"), len(s.QueuedMessages)), "strong"))
+	title := fmt.Sprintf(tr("Queued  ·  %d"), len(s.QueuedMessages))
+	head := row(8)
+	items := column(8)
+	if w.compact {
+		details := w.expander("queue", title, items)
+		details.SetHExpand(true)
+		head.Append(details)
+	} else {
+		head.Append(line(title, "strong"))
+	}
 	if s.writable() && !s.Running() {
 		head.Append(button(tr("Send next"), func() { w.mutate("threads.sendQueued", params{"id": s.ID}, nil) }))
 	}
 	section.Append(head)
+	if !w.compact {
+		section.Append(items)
+	}
 	for _, m := range s.QueuedMessages {
 		title := strings.Join(strings.Fields(m.Prompt), " ")
 		if title == "" {
@@ -323,7 +585,7 @@ func (w *window) queue(s session) {
 		info := w.question(tr("Queued"), m.Prompt, m.Attachments, m.CreatedAt, nil)
 		item := w.expander("queue/"+m.ID, title, info)
 		item.SetHExpand(true)
-		section.Append(item)
+		items.Append(item)
 		if !s.writable() {
 			continue
 		}
@@ -342,7 +604,7 @@ func (w *window) queue(s session) {
 				}))
 			}
 		}
-		section.Append(actions)
+		items.Append(actions)
 	}
 	w.tail.Append(section)
 }
@@ -389,12 +651,33 @@ func (w *window) dequeue(id string, m domain.QueuedMessage) {
 	})
 }
 
+func recoveryText(c *domain.CrashRecovery) string {
+	if !japanese || c.Error == "" {
+		return c.Error
+	}
+	switch c.Reason {
+	case "approval_resolved":
+		return tr("The approval outcome was reviewed. Check the workspace before resuming.")
+	case "approval_outcome_unknown":
+		return tr("The approval outcome is unknown. Check the workspace and provider for side effects.")
+	case "waiting_permission":
+		return tr("Automatic resume was paused because Shiori exited while waiting for approval.")
+	case "retry_limit":
+		return fmt.Sprintf(tr("Automatic resume stopped after reaching the limit of %d attempts."), c.MaxAttempts)
+	case "resume_failed":
+		if c.Error == "The automatically resumed turn ended with an error." {
+			return tr("The automatically resumed turn ended with an error.")
+		}
+	}
+	return problemText(c.Error)
+}
+
 func (w *window) recovery(s session) {
 	c := s.CrashRecovery
 	b := column(6, label(tr("Interrupted run"), "strong"))
 	b.AddCSSClass("notice")
 	if c.Error != "" {
-		b.Append(paragraph(problemText(c.Error)))
+		b.Append(paragraph(recoveryText(c)))
 	}
 	if s.writable() && !s.Running() {
 		if c.Reason == "approval_outcome_unknown" {

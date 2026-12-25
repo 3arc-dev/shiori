@@ -1,17 +1,14 @@
-@define-color side mix(@sh0,@sh1,0.32);
 @define-color edge alpha(@sh5,0.14);
-@define-color subtle mix(@sh0,@sh5,0.69);
-@define-color wash alpha(@shd,0.115);
 
 .shiori {
     background: @sh0;
-    color: @sh5;
+    color: @bodyText;
     font-size: 14px;
 }
 .shiori paned > separator { background: @edge; min-width: 1px; }
 .shiori button, .shiori entry, .shiori searchentry {
     background: @sh0;
-    color: @sh5;
+    color: @bodyText;
     border: 1px solid @edge;
     box-shadow: none;
     text-shadow: none;
@@ -24,58 +21,101 @@
     min-width: 20px;
     padding: 4px;
 }
-.shiori .sidebar { background: @side; }
-.shiori .sidebar .new-session { font-weight: 600; color: @shd; }
+.shiori .sidebar { background: @side; color: @sideText; }
+.shiori .sidebar .new-session { font-weight: 600; color: @accentText; }
 .shiori .sidebar-foot { border-top: 1px solid @edge; padding: 8px 12px; }
 .shiori .brand { font-size: 19px; font-weight: 750; letter-spacing: -0.5px; }
+/* Repaint the full row when pins move, including ink beyond the text bounds. */
+.shiori button.session, .shiori button.group-title { background: @side; }
 .shiori button:hover { background: alpha(@sh5,0.07); }
-.shiori button:active, .shiori button.current { background: @wash; color: @shd; }
+.shiori button:active { background: @wash; color: @washAccent; }
+.shiori .sidebar .session { color: @sideText; }
+.shiori .sidebar .muted, .shiori .shortcut.muted { color: @sideMuted; }
+.shiori .sidebar .accent { color: @sideAccent; }
+.shiori .sidebar .warning { color: @sideAlert; }
+.shiori .sidebar .session.current { background: @selected; color: @selectedText; }
+.shiori .sidebar .session.current .muted { color: @selectedText; }
+.shiori .sidebar .session.current .accent { color: @selectedAccent; }
+.shiori .sidebar .session.current .warning { color: @selectedAlert; }
+.shiori .sidebar .session.current:focus { outline-color: @selectedText; }
 .shiori button:disabled { opacity: 0.48; }
-.shiori button.suggested-action { background: @shd; color: @sh0; font-weight: 600; }
-.shiori button.destructive-action { background: @sh8; color: @sh0; }
+.shiori button.suggested-action { background: @shd; color: @actionText; font-weight: 600; }
+.shiori button.destructive-action { background: @sh8; color: @deleteText; }
 .shiori button.suggested-action:hover, .shiori button.destructive-action:hover { opacity: 0.86; }
 .shiori button.group-title { font-weight: 600; font-size: 13px; padding: 2px; }
-.shiori button.session { padding: 8px 11px; }
+.shiori button.session { padding: 5px 6px; }
+.shiori button.disclosure { min-width: 20px; padding: 0; }
 .shiori .session-title { font-weight: 550; }
 .shiori .small { font-size: 12px; }
-.shiori .muted { color: @subtle; }
-.shiori .accent, .shiori label link { color: @shd; }
-.shiori .warning { color: @sh8; }
+.shiori .muted, .shiori .dim-label { color: @subtle; opacity: 1; }
+.shiori .accent, .shiori label link { color: @accentText; }
+.shiori .warning { color: @alertText; }
 .shiori .title { font-weight: 700; font-size: 16px; }
 .shiori .hero { font-weight: 700; font-size: 25px; letter-spacing: -0.5px; }
 .shiori .strong { font-weight: 650; }
 .shiori .session-header { padding: 10px 15px; border-bottom: 1px solid @edge; }
 .shiori .notice { background: alpha(@sh9,0.12); padding: 8px 14px; }
 .shiori .message { line-height: 1.24; }
-.shiori .question { background: @wash; border-radius: 12px; padding: 12px 16px; }
+.shiori .message-table { border-top: 1px solid @edge; border-left: 1px solid @edge; }
+.shiori .message-table > label {
+    padding: 6px 10px;
+    border-bottom: 1px solid @edge;
+    border-right: 1px solid @edge;
+    color: @bodyText;
+    background: @sh0;
+}
+.shiori .message-table > label.table-header { background: @wash; color: @washText; font-weight: 700; }
+.shiori .message-table > label.table-header link { color: @washAccent; }
+.shiori .message-table > label.table-alternate { background: @tool; color: @toolText; }
+.shiori .message-table > label.table-alternate link { color: @toolAccent; }
+.shiori .question { background: @wash; color: @washText; border-radius: 12px; padding: 12px 16px; }
+.shiori .question .muted { color: @washMuted; }
 .shiori .activity, .shiori .queue {
-    background: alpha(@sh5,0.035);
+    background: @tool;
+    color: @toolText;
     border: 1px solid @edge;
     border-radius: 10px;
     padding: 8px 12px;
 }
+.shiori .activity .muted, .shiori .queue .muted { color: @toolMuted; }
+.shiori .activity .warning { color: @toolAlert; }
+.shiori .activity .accent { color: @toolAccent; }
 .shiori .permission {
-    background: alpha(@sh9,0.055);
+    background: @request;
+    color: @requestText;
     border: 1px solid alpha(@sh9,0.46);
     border-radius: 12px;
     padding: 14px;
 }
+.shiori .approval-popup {
+    background: @sh0;
+    padding: 8px;
+    border: 1px solid @edge;
+    border-radius: 12px;
+    box-shadow: 0 3px 12px alpha(black,0.18);
+}
+.shiori .permission.high-risk {
+    border: 2px solid @riskEdge;
+    background: @risk;
+    color: @riskText;
+}
+.shiori .risk-title { font-weight: 800; }
 .shiori .composer { border: 1px solid alpha(@sh5,0.27); border-radius: 14px; padding: 6px; }
-.shiori .composer:focus-within { border-color: @shd; }
+.shiori .composer:focus-within { border-color: @accentText; }
 .shiori textview, .shiori textview text {
     background: @sh0;
-    color: @sh5;
-    caret-color: @sh5;
+    color: @bodyText;
+    caret-color: @bodyText;
 }
-.shiori textview text selection, .shiori label selection { background: alpha(@shd,0.27); }
+.shiori textview text selection, .shiori label selection { background: @selected; color: @selectedText; }
 .shiori .composer button { font-size: 13px; }
 .shiori .composer button.suggested-action { padding: 5px 15px; }
 .shiori .composer button.flat { padding: 4px 6px; }
-.shiori popover contents { color: @sh5; background: @sh0; border: 1px solid @edge; }
+.shiori popover contents { color: @bodyText; background: @sh0; border: 1px solid @edge; }
 .shiori popover arrow { background: @sh0; color: @edge; }
 .shiori .monospace { font-family: monospace; }
 .shiori .attachment { border: 1px solid @edge; border-radius: 8px; padding: 3px; }
-.shiori .tag { border-radius: 5px; background: @wash; color: @shd; padding: 3px 7px; }
+.shiori .tag { border-radius: 5px; background: @wash; color: @washAccent; padding: 3px 7px; }
 .shiori .shortcut { background: @side; border: 1px solid @edge; border-radius: 5px; padding: 2px 6px; }
 
 .shiori .brand-mark { font-size: 36px; font-weight: 700; }
@@ -83,4 +123,9 @@
 
 .shiori .preview { border-left: 1px solid @edge; padding: 9px 14px; min-width: 300px; }
 .shiori .preview textview, .shiori .preview textview text { font-family: monospace; }
-.shiori .session.match { outline: 2px solid @shd; outline-offset: -2px; }
+.shiori .session.match, .shiori .side-control:focus, .shiori searchentry:focus-within,
+.shiori .messages:focus, .shiori .composer button:focus, .shiori .composer:focus-within {
+    outline: 2px solid @accentText;
+    outline-offset: -2px;
+}
+.shiori .sidebar .side-control:focus { outline-color: @sideAccent; }

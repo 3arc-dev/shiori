@@ -42,7 +42,7 @@ func TestLifecycleApprovalSupersessionAndReverseManual(t *testing.T) {
 	}
 }
 func TestLifecycleApprovalPublicModel(t *testing.T) {
-	if lifecyclePublicModel("gpt-4.1-mini") != "gpt-4.1-mini" || lifecyclePublicModel("private-key-value") != "redacted" {
+	if domain.PublicApprovalModel("gpt-4.1-mini") != "gpt-4.1-mini" || domain.PublicApprovalModel("private-key-value") != "redacted" {
 		t.Fatal("unsafe model projection")
 	}
 }
