@@ -141,6 +141,11 @@ func (c *commandLine) configBackup(args []string) error {
 	if len(data) > limit || !jsontext.Value(data).IsValid() || json.Unmarshal(data, &b) != nil || b == nil || !b.valid() {
 		return invalidBackup
 	}
+	return c.applyPreferences(root, b)
+}
+
+func (c *commandLine) applyPreferences(root string, b backup) error {
+	var err error
 	mac := b["macOS"]
 	if mac != nil && runtime.GOOS != "darwin" {
 		return domain.Invalid("macOS preferences require macOS")
@@ -176,18 +181,21 @@ func (c *commandLine) configBackup(args []string) error {
 					if raw, ok := config[section]; ok && (json.Unmarshal(raw, &fields) != nil || fields == nil) {
 						return invalidBackup
 					}
-					if section == "mobileNotifications" && string(values["enabled"]) == "true" {
-						var endpoint string
-						if json.Unmarshal(fields["endpoint"], &endpoint) != nil || strings.TrimSpace(endpoint) == "" {
-							return domain.Invalid("Configure the destination ntfy endpoint before enabling mobile notifications")
-						}
-					}
 					for k, v := range values {
 						fields[k] = v
 					}
 					merged, err := json.Marshal(fields)
 					if err != nil {
 						return err
+					}
+					if section == "mobileNotifications" && string(values["enabled"]) == "true" {
+						var mobile mobileNotificationsConfig
+						if json.Unmarshal(merged, &mobile) != nil {
+							return invalidBackup
+						}
+						if err := mobile.validate(); err != nil {
+							return err
+						}
 					}
 					config[section] = merged
 				}
@@ -309,7 +317,7 @@ func (b backup) valid() bool {
 
 // GTK stores model IDs, user-supplied palettes, keyboard text and project
 // state alongside its display preferences. Only export reviewed fields.
-func gtkPreferences(ctx context.Context, changes preferences) (preferences, error) {
+func readGTKPreferences() (preferences, error) {
 	path, err := state.GTKPreferencesPath()
 	if err != nil {
 		return nil, err
@@ -324,6 +332,14 @@ func gtkPreferences(ctx context.Context, changes preferences) (preferences, erro
 			saved[k] = raw
 		}
 		delete(saved, "Notify")
+	}
+	return saved, nil
+}
+
+func gtkPreferences(ctx context.Context, changes preferences) (preferences, error) {
+	saved, err := readGTKPreferences()
+	if err != nil {
+		return nil, err
 	}
 	if changes == nil {
 		out := selectPreferences(saved, "Language", "FontSize", "FontFamily", "Light", "Dark", "Fixed", "NotifyCompletion", "NotifyPermission", "NotifyDraft", "HiddenProviders", "HiddenQuotas", "Prefix")
@@ -394,13 +410,14 @@ function run(argv) {
     const result = {}
     const domain = defaults.persistentDomainForName(argv[1])
     const inspect = argv[0] === "inspect"
+    const settings = argv[0] === "settings"
     if (!input && domain.isNil()) return "{}"
     const pref = k => k === "hiddenProviders" || k === "hiddenQuotaTools" ? "shiori." + k : k
     if (!input) {
         for (const k of ["fontFamily","fontSize","uiLanguage","sessionShortcutPrefix","notifyCompletion","notifyDraft","notifyPermission","hiddenProviders","hiddenQuotaTools"]) {
             if (inspect && k === "hiddenProviders") continue
             const value = domain.objectForKey(pref(k))
-            if (inspect && !value.isNil()) result[k] = null
+            if ((inspect || settings) && !value.isNil()) result[k] = null
             if (!value.isNil() && (value.isKindOfClass($.NSString) || value.isKindOfClass($.NSNumber) || value.isKindOfClass($.NSArray))) {
                 result[k] = ObjC.deepUnwrap(value)
             }
@@ -418,13 +435,14 @@ function run(argv) {
     if (typeof font === "string" && font && !$.NSFontManager.sharedFontManager.availableFontFamilies.containsObject(font)) {
         if (mirror) delete input.fontFamily
         else if (input) return "unknown-font"
-        else if (inspect) result.fontFamily = null
+        else if (inspect || settings) result.fontFamily = null
         else delete result.fontFamily
     }
     const keys = ["mode","dark","light","fixed"]
     const raw = domain.isNil() ? null : domain.objectForKey("themePreferences")
     const saved = raw && !raw.isNil()
     if (input ? keys.some(k => (k === "mode" ? "themeMode" : k) in input) : saved) {
+        if (settings) for (const k of ["themeMode","dark","light","fixed"]) result[k] = null
         let theme = {mode:"automatic",dark:"nightfox",light:"dayfox",fixed:"nightfox",imports:[],favorites:[],recent:[]}
         if (saved) {
             try {

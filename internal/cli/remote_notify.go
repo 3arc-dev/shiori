@@ -37,19 +37,27 @@ func readMobileNotificationsConfig(root string) (mobileNotificationsConfig, erro
 	return config.MobileNotifications, nil
 }
 
-func saveMobileNotificationsConfig(store *state.Store, next mobileNotificationsConfig) (mobileNotificationsConfig, error) {
+func (next mobileNotificationsConfig) validate() error {
 	next.Endpoint = strings.TrimSpace(next.Endpoint)
 	if len(next.Endpoint) > 2048 {
-		return mobileNotificationsConfig{}, domain.Invalid("The ntfy endpoint URL is too long")
+		return domain.Invalid("The ntfy endpoint URL is too long")
 	}
 	if next.Enabled && next.Endpoint == "" {
-		return mobileNotificationsConfig{}, domain.Invalid("An ntfy endpoint URL is required")
+		return domain.Invalid("An ntfy endpoint URL is required")
 	}
 	if next.Endpoint != "" {
 		u, err := url.Parse(next.Endpoint)
 		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.User != nil || u.Fragment != "" {
-			return mobileNotificationsConfig{}, domain.Invalid("The ntfy endpoint must be an HTTP or HTTPS URL")
+			return domain.Invalid("The ntfy endpoint must be an HTTP or HTTPS URL")
 		}
+	}
+	return nil
+}
+
+func saveMobileNotificationsConfig(store *state.Store, next mobileNotificationsConfig) (mobileNotificationsConfig, error) {
+	next.Endpoint = strings.TrimSpace(next.Endpoint)
+	if err := next.validate(); err != nil {
+		return mobileNotificationsConfig{}, err
 	}
 	data, err := json.Marshal(next)
 	if err != nil {

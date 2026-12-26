@@ -37,6 +37,7 @@ printf '%s\n' 'Summarize the build instructions.' | shiori run --project demo --
 | `subsession spawn --parent ID [options] "prompt"` | Run a child under an active local parent. |
 | `subsession wait ID... [--timeout SECONDS] [--json]` | Read child status or wait for the first turn. |
 | `status [--json]`, `--version` | Inspect the state root, instance information, or binary version. |
+| [`settings list`, `settings get KEY`, `settings set KEY VALUE`](#inspect-and-edit-settings) | Read or edit preferences on this computer. |
 | [`config export`, `config import`](#back-up-local-preferences) | Back up and restore selected local preferences. |
 | `doctor [--json]` | Inspect provider availability and history replication diagnostics. |
 | `serve [--exit-on-stdin-close]` | Start a read-only local Unix-socket service. |
@@ -56,6 +57,31 @@ printf '%s\n' 'Summarize the build instructions.' | shiori run --project demo --
 | `migrate --from OLD_ROOT --to NEW_ROOT [--json]` | Migrate legacy TypeScript state from a backup. |
 
 For session arguments including `watch --session`, use the full ID or a unique UUID prefix of at least two characters, optionally prefixed with `#:` or `#`. Quote copied references in the shell, for example `shiori show '#:7a'`. `list --json` includes `shortId`, project information, timestamps, last turn status, and subsession links.
+
+## Inspect and edit settings
+
+Run these commands on the computer you want to inspect, for example in an SSH session on Linux. Quit the desktop app before editing so it cannot overwrite your changes with cached preferences. Reopen it to load changes.
+
+```sh
+shiori settings list
+shiori settings get autoArchive.keep
+shiori settings set autoArchive.keep 10
+shiori settings set autoArchive.hours 48
+shiori settings set linux.Language ja
+shiori settings set linux.NotifyDraft false
+shiori settings set linux.HiddenQuotas '{"codex":true}'
+# On macOS
+shiori settings set macOS.fontSize 15
+shiori settings set macOS.hiddenQuotaTools '["codex"]'
+```
+
+All three commands return JSON keyed by the case-sensitive names below. For example, a fresh `settings get autoArchive.keep` returns `{"autoArchive.keep":{"value":5,"scope":"sync-opt-in"}}`. Missing settings show defaults. A custom theme or unsupported desktop value appears as `null`. Use plain text for strings, `true` or `false` for switches and JSON for lists and maps. Setting a list or map replaces that entire value.
+
+- `machine` settings stay local. These include GTK preferences, provider visibility, daemon and mobile notification switches.
+- `sync-eligible` means a [settings mirror](settings-sync.md) can copy that Mac preference, subject to font and theme restrictions.
+- `sync-opt-in` covers the archive pair. Both computers must opt in. Changing one threshold preserves the other. Shiori keeps the newest **5** eligible sessions per working directory by default (1–1000) and requires **24** hours of inactivity (1–8760). Edits take effect at the next archive check.
+
+Scope describes eligibility. These commands neither configure nor trigger sync. A later pull can overwrite mirrored settings. The [backup fields and storage locations](#back-up-local-preferences) below also apply here. In particular, changing `SHIORI_STATE_DIR` alone does not isolate desktop preferences. Credentials, notification endpoints, private paths and approval rules cannot be queried or set.
 
 ## Back up local preferences
 

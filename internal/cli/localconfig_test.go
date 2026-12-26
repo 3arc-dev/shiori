@@ -574,3 +574,80 @@ func TestConfigBackup(t *testing.T) {
 		t.Fatal("lost theme favorites", err)
 	}
 }
+
+func TestSettings(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("SHIORI_STATE_DIR", root)
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	if runtime.GOOS == "darwin" {
+		old := macDefaultsSuite
+		macDefaultsSuite = "dev.3arc.shiori.test." + rand.Text()
+		t.Cleanup(func() {
+			exec.Command("/usr/bin/defaults", "delete", macDefaultsSuite).Run()
+			macDefaultsSuite = old
+		})
+	}
+	var out strings.Builder
+	run := func(args ...string) error {
+		out.Reset()
+		err := Run(t.Context(), append([]string{"settings"}, args...), nil, &out, &out)
+		if strings.Contains(out.String(), "private") || err != nil && strings.Contains(err.Error(), "private") {
+			t.Fatal("leaked private data")
+		}
+		return err
+	}
+	check := func(key, value, scope string, args ...string) {
+		t.Helper()
+		if err := run(args...); err != nil {
+			t.Fatal(err)
+		}
+		var got map[string]setting
+		if json.Unmarshal([]byte(out.String()), &got) != nil || string(got[key].Value) != value || got[key].Scope != scope || args[0] != "list" && len(got) != 1 {
+			t.Fatalf("%v: %s", args, out.String())
+		}
+	}
+	check("autoArchive.keep", "5", "sync-opt-in", "list")
+	if _, err := os.Stat(filepath.Join(root, "layout.json")); !os.IsNotExist(err) {
+		t.Fatal("list initialized state")
+	}
+	check("autoArchive.hours", "8760", "sync-opt-in", "set", "autoArchive.hours", "8760")
+	check("autoArchive.keep", "1000", "sync-opt-in", "set", "autoArchive.keep", "1000")
+	path := filepath.Join(root, "local", "config.json")
+	if err := os.WriteFile(path, []byte(`{"daemon":{"binary":"private"},"mobileNotifications":{"endpoint":"private"},"opencodeGo":{"apiKey":"private"}}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	check("daemon.enabled", "true", "machine", "set", "daemon.enabled", "true")
+	var config map[string]map[string]any
+	if json.Unmarshal(mustRead(t, path), &config) != nil || config["daemon"]["binary"] != "private" {
+		t.Fatal("lost sibling")
+	}
+	check("mobileNotifications.enabled", "false", "machine", "list")
+	for _, args := range [][]string{{"get", "opencodeGo.apiKey"}, {"set", "mobileNotifications.endpoint", "private"}, {"set", "mobileNotifications.enabled", " true "}, {"set", "autoArchive.keep", "1001"}, {"set", "autoArchive.hours", "0"}, {"set", "autoArchive.hours", "8761"}, {"set", "autoArchive.keep", "1.5"}, {"set", "daemon.enabled", "1"}} {
+		if run(args...) == nil {
+			t.Fatal(args)
+		}
+	}
+	check("autoArchive.hours", "8760", "sync-opt-in", "get", "autoArchive.hours")
+	if runtime.GOOS == "linux" {
+		if err := state.SaveGTKPreferences(map[string]any{"Notify": false, "Fixed": "private", "keyboard": "private"}); err != nil {
+			t.Fatal(err)
+		}
+		check("linux.Fixed", "null", "machine", "list")
+		check("linux.Language", `"ja"`, "machine", "set", "linux.Language", "ja")
+		check("linux.NotifyDraft", "false", "machine", "get", "linux.NotifyDraft")
+		if run("set", "linux.FontSize", "21") == nil || run("set", "linux.Language", "private") == nil {
+			t.Fatal("invalid GTK preference accepted")
+		}
+	} else if runtime.GOOS == "darwin" {
+		check("macOS.fontSize", "17", "sync-eligible", "set", "macOS.fontSize", "17")
+		check("macOS.hiddenProviders", "[]", "machine", "get", "macOS.hiddenProviders")
+	}
+	archive := filepath.Join(root, "local", "auto-archive.json")
+	bad := `{"keep":1,"hours":3,"extra":"private"}`
+	if err := os.WriteFile(archive, []byte(bad), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if run("set", "autoArchive.keep", "3") == nil || string(mustRead(t, archive)) != bad {
+		t.Fatal("overwrote extended preferences")
+	}
+}
