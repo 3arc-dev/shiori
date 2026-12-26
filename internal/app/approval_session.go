@@ -338,13 +338,14 @@ func PreviewApproval(ctx context.Context, store *state.Store, r GuardRequest) (j
 
 	if strings.HasPrefix(r.Command, "mcp ") || strings.HasPrefix(r.Command, "tool ") {
 		if approvalSecret(r.Command) {
-			return judge.Result{Reason: secretReason}, nil
+			return judge.Result{Route: "local", Reason: secretReason}, nil
 		}
 		if _, ok := rules.toolMatch(r.Command); ok && !excludedOperations(s.Exclusions, append([]string{r.Command, r.Cwd}, r.AdditionalDirs...)) {
-			return judge.Result{Allow: true, Reason: "Matched a static command rule."}, nil
+			return judge.Result{Route: "static", Allow: true, Reason: "Matched a static command rule."}, nil
 		}
 		r.Kind, _, _ = strings.Cut(r.Command, " ")
 		if stop := toolChecks(r, s); stop.Reason != "" {
+			stop.Route = "local"
 			return stop, nil
 		}
 	} else {
@@ -352,14 +353,15 @@ func PreviewApproval(ctx context.Context, store *state.Store, r GuardRequest) (j
 		r.Command = strings.TrimPrefix(r.Command, "shell ")
 		shell := parseApprovalShell(r.Command)
 		if stop := shell.checks(r, s); stop.Reason != "" {
+			stop.Route = "local"
 			return stop, nil
 		}
 		if _, ok := rules.match(shell.operations()); ok {
-			return judge.Result{Allow: true, Reason: "Matched a static command rule."}, nil
+			return judge.Result{Route: "static", Allow: true, Reason: "Matched a static command rule."}, nil
 		}
 	}
 	if !s.Enabled || s.Preset != "session" || domain.ProviderDisabled(s.Provider) {
-		return judge.Result{Reason: "No matching rule or enabled session reviewer."}, nil
+		return judge.Result{Route: "unavailable", Reason: "No matching rule or enabled session reviewer."}, nil
 	}
 	ctx, cancel := context.WithTimeout(ctx, time.Duration(s.TimeoutSeconds)*time.Second)
 	defer cancel()
@@ -386,10 +388,10 @@ func reviewSession(ctx context.Context, store *state.Store, s state.JudgeSetting
 	}
 	result := judge.EvaluateSession(ctx, s, r.Kind, r.Command, approvalLanguage(store), scope)
 	if approvalSecret(result.Summary, result.Reason) {
-		return judge.Result{Reason: secretReason, LatencyMS: result.LatencyMS}
+		return judge.Result{Route: "model", Reason: secretReason, LatencyMS: result.LatencyMS}
 	}
 	if result.Allow {
-		result.Reason = sessionAuditReason(result.Reason)
+		result.Reason = dangerAllowedReason
 	}
 	return result
 }
@@ -414,11 +416,9 @@ func explainReview(event domain.Event, result judge.Result) {
 	if result.Summary != "" {
 		event["approvalSummary"] = result.Summary
 	}
-	if result.Confidence != nil {
-		event["approvalConfidence"] = *result.Confidence
-		if result.Risk != "" {
-			event["approvalRisk"] = result.Risk
-		}
+	if result.Danger != nil && result.DangerThreshold != nil {
+		event["approvalDanger"] = *result.Danger
+		event["approvalDangerThreshold"] = *result.DangerThreshold
 	}
 	event["approvalReason"] = result.Reason
 }

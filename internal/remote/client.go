@@ -89,6 +89,9 @@ func removeTargetFile(path string, old *Target) error {
 }
 
 func LoadTarget(root, name string) (Target, error) {
+	return loadTarget(root, name, true)
+}
+func loadTarget(root, name string, discardLegacy bool) (Target, error) {
 	p, e := targetPath(root, name)
 	if e != nil {
 		return Target{}, e
@@ -105,6 +108,9 @@ func LoadTarget(root, name string) (Target, error) {
 		return Target{}, errors.New("invalid target record")
 	}
 	if t.Version == 0 && t.MachineID == "" && t.Scope == "" && validToken(t.Token) && validToken(t.DeviceID) && validToken(t.Pin) && validURL(t.URL) {
+		if !discardLegacy {
+			return Target{}, ErrUnknownTarget
+		}
 		if err := removeTargetFile(p, &t); err != nil {
 			return Target{}, err
 		}
@@ -153,6 +159,13 @@ func RemoveTarget(root, name string) error {
 	return removeTargetFile(p, nil)
 }
 func ListTargets(root string) ([]Target, error) {
+	return listTargets(root, true)
+}
+
+// DisplayTargets skips obsolete registrations without migrating them.
+func DisplayTargets(root string) ([]Target, error) { return listTargets(root, false) }
+
+func listTargets(root string, discardLegacy bool) ([]Target, error) {
 	entries, e := os.ReadDir(filepath.Join(root, "local", "targets"))
 	if errors.Is(e, os.ErrNotExist) {
 		return []Target{}, nil
@@ -165,7 +178,7 @@ func ListTargets(root string) ([]Target, error) {
 		if v.IsDir() || !strings.HasSuffix(v.Name(), ".json") {
 			continue
 		}
-		t, e := LoadTarget(root, strings.TrimSuffix(v.Name(), ".json"))
+		t, e := loadTarget(root, strings.TrimSuffix(v.Name(), ".json"), discardLegacy)
 		if errors.Is(e, ErrUnknownTarget) {
 			continue
 		}

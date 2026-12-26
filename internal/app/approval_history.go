@@ -12,18 +12,40 @@ import (
 )
 
 type ApprovalHistoryEntry struct {
-	ID          string   `json:"id"`
-	Title       string   `json:"title"`
-	Operations  []string `json:"operations"`
-	Source      string   `json:"source"`
-	Outcome     string   `json:"outcome"`
-	RuleLines   []int    `json:"ruleLines"`
-	Reason      string   `json:"reason"`
-	Summary     string   `json:"summary,omitempty"`
-	Model       string   `json:"model,omitempty"`
-	LatencyMS   *int64   `json:"latencyMs,omitempty"`
-	Execution   string   `json:"execution,omitempty"`
-	Suggestions []string `json:"suggestions"`
+	ApprovalDanger          *int     `json:"approvalDanger,omitempty"`
+	ApprovalDangerThreshold *int     `json:"approvalDangerThreshold,omitempty"`
+	ID                      string   `json:"id"`
+	Title                   string   `json:"title"`
+	Operations              []string `json:"operations"`
+	Source                  string   `json:"source"`
+	Outcome                 string   `json:"outcome"`
+	RuleLines               []int    `json:"ruleLines"`
+	Reason                  string   `json:"reason"`
+	Summary                 string   `json:"summary,omitempty"`
+	Model                   string   `json:"model,omitempty"`
+	LatencyMS               *int64   `json:"latencyMs,omitempty"`
+	Execution               string   `json:"execution,omitempty"`
+	Suggestions             []string `json:"suggestions"`
+}
+
+// ApprovalScores validates the pair for both live and replayed permission events.
+func ApprovalScores(event domain.Event) (*int, *int) {
+	if event["type"] != "permission" || event["approvalSource"] == "secret" || (event["masked"] == true && event["approvalSource"] != "model") || event["approvalDanger"] == nil || event["approvalDangerThreshold"] == nil {
+		return nil, nil
+	}
+	parse := func(v any) (int, error) {
+		switch v.(type) {
+		case int, float64, json.Number:
+			return strconv.Atoi(fmt.Sprint(v))
+		}
+		return 0, fmt.Errorf("invalid score")
+	}
+	score, err := parse(event["approvalDanger"])
+	limit, err2 := parse(event["approvalDangerThreshold"])
+	if err != nil || err2 != nil || score < 0 || score > 100 || limit < 0 || limit > 100 {
+		return nil, nil
+	}
+	return &score, &limit
 }
 
 // History replay decodes slices as []any, with json.Number for rule lines.
@@ -69,6 +91,7 @@ func approvalHistory(thread domain.Thread, rules approvalRules) []ApprovalHistor
 				entries = append(entries, entry)
 				continue
 			}
+			entry.ApprovalDanger, entry.ApprovalDangerThreshold = ApprovalScores(event)
 			if model := str(event["model"]); model != "" {
 				entry.Model = domain.PublicApprovalModel(model)
 			}

@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/3arc-dev/shiori/internal/domain"
 	"github.com/3arc-dev/shiori/internal/socketclient"
 )
 
@@ -34,12 +35,38 @@ type liveTurn struct {
 
 type liveApproval struct {
 	RequestID, Title, Command, ApprovalSummary, ApprovalReason string
+	ApprovalDanger, ApprovalDangerThreshold                    *int
 	Options                                                    []liveOption
 }
 
 type liveOption struct{ OptionID, Name, Kind string }
 
+func (a liveApproval) score() (string, bool) {
+	return pendingDanger(a.ApprovalDanger, a.ApprovalDangerThreshold)
+}
+
+func liveApprovalHeading(requests []liveApproval) string {
+	title := tr("Pending approvals")
+	for _, a := range requests {
+		if _, high := a.score(); high {
+			return title + "  ·  ⚠ " + tr("High danger")
+		}
+	}
+	return title
+}
+
 func (a liveApproval) description() string {
+	score, high := a.score()
+	if score == "" {
+		return a.body()
+	}
+	if high {
+		score = "⚠  " + score
+	}
+	return score + "\n" + a.body()
+}
+
+func (a liveApproval) body() string {
 	text := approvalTitle(a.Title) + tr("\nRequest ID: ") + a.RequestID
 	for _, value := range []string{a.ApprovalSummary, a.ApprovalReason} {
 		if value != "" {
@@ -105,11 +132,31 @@ func (s liveSession) command(action string) liveControl {
 		Provider: s.Provider, PermissionMode: s.PermissionMode, DraftGeneration: s.DraftGeneration}
 }
 
-func (s liveSession) latest() *liveTurn {
-	if len(s.Turns) == 0 {
-		return nil
+// The detail can be paged. Stop at the newest shared turn, including
+// only the unseen suffix of a turn still running in the replica.
+func (s liveSession) updates(synced []domain.Turn) []liveTurn {
+	known := make(map[string]domain.Turn, len(synced))
+	for _, t := range synced {
+		known[t.ID] = t
 	}
-	return &s.Turns[len(s.Turns)-1]
+	var updates []liveTurn
+	for i := len(s.Turns) - 1; i >= 0; i-- {
+		t := s.Turns[i]
+		if prior, ok := known[t.ID]; ok {
+			if prior.Status == "running" {
+				t.Prompt = ""
+				suffix, ok := strings.CutPrefix(t.Output, domain.TurnText(prior))
+				t.Output = ""
+				if ok {
+					t.Output = suffix
+				}
+				updates = append(updates, t)
+			}
+			break
+		}
+		updates = append(updates, t)
+	}
+	return updates
 }
 
 func (s liveSession) canExecute() bool {
@@ -257,12 +304,14 @@ func (c liveControl) issue(ctx context.Context, root, method string, call func(c
 }
 
 type liveState struct {
-	text       map[liveTarget]string
-	contexts   map[liveTarget]liveControl
-	pending    *liveControl
-	busy       bool
-	message    string
-	storageErr error
+	draftPath             string
+	draftsDirty, accepted bool
+	text                  map[liveTarget]string
+	contexts              map[liveTarget]liveControl
+	pending               *liveControl
+	busy                  bool
+	message               string
+	storageErr            error
 }
 
 func (s *liveState) locked() bool {
@@ -280,6 +329,20 @@ func (s *liveState) edit(c liveControl, text string) {
 		s.contexts[c.liveTarget] = c
 	}
 	s.text[c.liveTarget] = text
+	s.persistDrafts()
+}
+
+func (s *liveState) persistDrafts() {
+	if s.draftPath == "" {
+		return
+	}
+	var drafts []liveControl
+	for target, c := range s.contexts {
+		c.Prompt = s.text[target]
+		drafts = append(drafts, c)
+	}
+	s.storageErr = saveJSON(s.draftPath, drafts)
+	s.draftsDirty = s.storageErr != nil
 }
 
 func (s *liveState) needsReview(c liveControl) bool {
@@ -296,6 +359,52 @@ func (s liveSession) promptCommand() liveControl {
 }
 
 func (s *liveState) restore(root string, r liveRef) {
+	// Retry the in-memory edit before reading stale drafts from disk.
+	if s.draftsDirty {
+		s.persistDrafts()
+		if s.storageErr != nil {
+			return
+		}
+	}
+	if s.accepted && s.pending != nil {
+		saved, err := r.restore(root)
+		if err != nil {
+			s.storageErr = err
+			return
+		}
+		if saved != nil && *saved == *s.pending {
+			s.clearPending(root, *s.pending)
+			if s.storageErr != nil {
+				return
+			}
+		}
+		s.accepted = false
+	}
+	s.draftPath = r.path(root) + ".drafts"
+	data, err := os.ReadFile(s.draftPath)
+	if err == nil {
+		var drafts []liveControl
+		if s.storageErr = json.Unmarshal(data, &drafts); s.storageErr != nil {
+			return
+		}
+		if s.contexts == nil {
+			s.contexts = make(map[liveTarget]liveControl)
+		}
+		for _, c := range drafts {
+			if c.liveRef != r {
+				s.storageErr = errors.New("invalid draft owner")
+				return
+			}
+			if _, exists := s.text[c.liveTarget]; !exists {
+				s.text[c.liveTarget] = c.Prompt
+				c.Prompt = ""
+				s.contexts[c.liveTarget] = c
+			}
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		s.storageErr = err
+		return
+	}
 	s.pending, s.storageErr = r.restore(root)
 	if c := s.pending; c != nil && c.Prompt != "" && s.text[c.liveTarget] == "" {
 		s.edit(*c, c.Prompt)
@@ -308,8 +417,13 @@ func (s *liveState) finish(root string, c liveControl, outcome string, err error
 		return
 	}
 	if outcome == "accepted" && c.Prompt != "" && s.text[c.liveTarget] == c.Prompt {
+		s.accepted = true
 		delete(s.text, c.liveTarget)
 		delete(s.contexts, c.liveTarget)
+		s.persistDrafts()
+		if s.storageErr != nil {
+			return
+		}
 	}
 	s.clearPending(root, c)
 }
@@ -318,6 +432,7 @@ func (s *liveState) clearPending(root string, c liveControl) {
 	s.storageErr = c.remove(root)
 	if s.storageErr == nil {
 		s.pending = nil
+		s.accepted = false
 	}
 }
 

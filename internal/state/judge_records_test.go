@@ -11,7 +11,7 @@ func TestJudgeSettingsDefaultsAndPresets(t *testing.T) {
 	if err := json.Unmarshal([]byte(`{}`), &s); err != nil {
 		t.Fatal(err)
 	}
-	if s.Enabled || s.TimeoutSeconds != 30 || s.MinConfidence != .95 || s.Preset != "custom" {
+	if s.Enabled || s.TimeoutSeconds != 30 || s.DangerThreshold != 50 || s.Preset != "custom" {
 		t.Fatalf("defaults: %+v", s)
 	}
 	for _, tc := range []struct{ preset, url string }{{"opencodeGo", JudgeOpenCodeGoURL}, {"openRouter", JudgeOpenRouterURL}} {
@@ -166,6 +166,24 @@ func TestJudgeSessionRejectsUnsupportedProvidersWhenEnabled(t *testing.T) {
 	for _, provider := range []string{"codex", "claude", "pi"} {
 		if !JudgeSessionProviderSupported(provider) {
 			t.Fatalf("%q must be reported as a supported session judge provider", provider)
+		}
+	}
+}
+
+func TestDangerThresholdInheritance(t *testing.T) {
+	var s JudgeSettings
+	if err := json.Unmarshal([]byte(`{"minConfidence":0.98,"projects":{"p":{"dangerThreshold":0},"q":{"minConfidence":0.99}}}`), &s); err != nil {
+		t.Fatal(err)
+	}
+	for id, want := range map[string]int{"p": 0, "q": 50} {
+		effective, err := s.Effective(id)
+		if err != nil || effective.DangerThreshold != want {
+			t.Fatalf("%s: %+v %v", id, effective, err)
+		}
+	}
+	for _, bad := range []string{"-1", "101", "1.2", "null"} {
+		if json.Unmarshal([]byte(`{"dangerThreshold":`+bad+`}`), &s) == nil && s.Validate() == nil {
+			t.Errorf("accepted %s", bad)
 		}
 	}
 }

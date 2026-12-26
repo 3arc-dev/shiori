@@ -41,6 +41,8 @@ make -C linux install
 xdg-mime default dev._3arc.shiori.desktop x-scheme-handler/shiori
 ```
 
+To build, install, and open the app in one step, run `./scripts/install-linux.sh` from the repository root. Finish active runs and quit Shiori before updating. The script restarts the user daemon only if it is running from the installation prefix. Set `PREFIX` to an absolute path to install somewhere other than `~/.local`.
+
 The default prefix is `~/.local`. Installation writes **both** executables, the theme catalog, the Mermaid library and rendering helper, their licenses, the Shiori icon and a desktop entry. Choose another prefix with `PREFIX=/path/to/prefix` or stage a package using `DESTDIR=/tmp/package PREFIX=/usr`. The optional `xdg-mime` command selects Shiori for `shiori://session/<id>` and `shiori://thread/<id>` links. The desktop file uses the D-Bus spelling `dev._3arc.shiori` because a component cannot start with a digit.
 
 ## Work in a session
@@ -63,16 +65,17 @@ The default prefix is `~/.local`. Installation writes **both** executables, the 
 
 ### Review local approvals
 
-- The editor shows outstanding approvals for the current local session. A popup for another local session offers only explicit one-time choices. **Open** shows every option. Dismissal leaves the request pending. A red warning flags high risk. Risk and reviewer confidence describe different things and do not change the rules. Shiori checks for an answer from another client before reporting a conflict and never resubmits an answer.
+- The editor shows outstanding approvals for the current local session. A popup for another local session offers only explicit one-time choices. **Open** shows every option. Dismissal leaves the request pending. Scored requests show danger out of 100 and the threshold used for that decision. A red border and warning icon flag pending requests with danger of 90 or higher. Shiori checks for an answer from another client before reporting a conflict and never resubmits an answer.
 - After an interruption, use **Review unresolved approvals** to check the workspace and provider for side effects. **Mark reviewed** records your check. Inspect the conversation and queue before resending a draft.
 - In **Settings → Auto-approval**, review the last 100 approvals across sessions or just the selected session. Select one or more uncovered suggestions. **Check matches** uses the displayed records and flags previously denied requests that the new rules would match. With a saved, enabled session reviewer, **Organize with AI** sends eligible generated shell patterns to the named reviewer. Compare the result, restore the original if needed and check matches before adding anything to the draft. Saving remains a separate step.
 - Saving reviewer changes requires a local daemon that supports settings revisions. If prompted, update the daemon and reopen Settings. Rule-only edits can still be saved separately.
-- **Default prompt** shows the bundled reviewer instructions in the current interface language. Save and restart to apply a language change. Confidence and timeout edits can be saved independently of rules. If both change, Shiori saves them together. A conflicting destination change requires a fresh review.
+- **Auto-approve below** sets the danger threshold from 0 to 100. At the default of 50, a model score of 49 passes and 50 requires manual review. Projects inherit the global threshold unless you override it. Static rules and mandatory local checks are independent of this setting. **Test** shows the decision and review route without executing the command.
+- **Default prompt** shows the bundled reviewer instructions in the current interface language. Save and restart to apply a language change. Threshold and timeout edits can be saved independently of rules. If both change, Shiori saves them together. A conflicting destination change requires a fresh review.
 
 ### Continue a conversation
 
 - Use **Fork from latest reply** in the sidebar or session menu to branch from the last completed answer with text. Use a reply's menu to fork an earlier answer or rewind to a prompt. A rewind stays reversible until you send a replacement. Use the session menu for handoff, rename, pin, archive, restore or delete. For a handoff, select the receiving model and between 1 and 50 recent turns. Leave the memo option unchecked for a quick handoff. Check the instruction before selecting **Hand off and send**. Forked sessions and subsessions appear under their parent when both are in the same section.
-- Open a synced session to [send instructions to its owner](../docs/cli.md#control-an-existing-session-on-its-owner). The live panel shows where the session runs, the latest reply and the actions your device can take. Synced history stays available offline.
+- Open a synced session to [send instructions to its owner](../docs/cli.md#control-an-existing-session-on-its-owner). The live panel shows where the session runs, recent replies missing from saved history and the actions your device can take. Hover over the [sidebar ID](../docs/desktop.md) to see the full owner name. Synced history stays available offline.
 - For a [handoff to a different computer](../docs/cli.md#continue-on-another-computer), use **Settings → Computers**. Preview the text and target, create a draft, then decide whether to send. Use **Saved handoffs** to check an interrupted request.
 - **Pin session** keeps a session and its children at the top of their project or working directory, in pin order. The compact list shows pinned sessions in addition to the two most recent unpinned sessions. The star on the project header pins the project itself.
 - Follow `#:id` references and project file links in replies. File previews use the core's registered-directory checks. Markdown files open formatted. Select **Show source** for the original text. Links with a line number open directly in source view.

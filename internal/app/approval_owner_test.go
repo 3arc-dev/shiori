@@ -81,7 +81,8 @@ func TestApprovalOwnerManualAnswersInReverseOrder(t *testing.T) {
 		t.Fatalf("begin judged: %v", err)
 	}
 	cancel()
-	approved, err := o.finish(context.Background(), <-o.results, func() error { t.Fatal("judged result sent"); return nil })
+	result := <-o.results
+	approved, err := o.finish(context.Background(), &result, func() error { t.Fatal("judged result sent"); return nil })
 	if err != nil || approved {
 		t.Fatalf("judged manual fallback: %v %v", approved, err)
 	}
@@ -119,7 +120,7 @@ func TestApprovalOwnerLateAndStop(t *testing.T) {
 	if err := o.cancel(id); err != nil {
 		t.Fatal(err)
 	}
-	approved, err := o.finish(context.Background(), approvalJudgeCompletion{RequestID: id, Generation: generation}, func() error { t.Fatal("late send"); return nil })
+	approved, err := o.finish(context.Background(), &approvalJudgeCompletion{RequestID: id, Generation: generation}, func() error { t.Fatal("late send"); return nil })
 	if err != nil || !approved {
 		t.Fatalf("late: %v %v", approved, err)
 	}
@@ -150,7 +151,7 @@ func TestApprovalOwnerPrepareDoesNotResolveCredential(t *testing.T) {
 	cancel()
 	select {
 	case result := <-o.results:
-		approved, err := o.finish(context.Background(), result, func() error { t.Fatal("unexpected send"); return nil })
+		approved, err := o.finish(context.Background(), &result, func() error { t.Fatal("unexpected send"); return nil })
 		if err != nil || approved {
 			t.Fatalf("finish %v %v", approved, err)
 		}

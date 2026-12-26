@@ -115,23 +115,32 @@ func permissionLabel(choice domain.Event) string {
 	return approvalMessage(str(choice, "name", "optionId"))
 }
 
-func approvalScore(e domain.Event) string {
-	if e["approvalSource"] == "secret" || e["masked"] == true && e["approvalSource"] != "model" {
+func dangerScore(danger, threshold *int) string {
+	if danger == nil || threshold == nil || *danger < 0 || *danger > 100 || *threshold < 0 || *threshold > 100 {
 		return ""
 	}
-	var parts []string
-	switch e["approvalRisk"] {
-	case "low":
-		parts = append(parts, tr("Low risk"))
-	case "medium":
-		parts = append(parts, tr("Medium risk"))
-	case "high":
-		parts = append(parts, tr("High risk"))
+	return fmt.Sprintf(tr("Danger %d/100  ·  Threshold %d"), *danger, *threshold)
+}
+
+func approvalScore(e domain.Event) (string, bool) {
+	if e["approvalSource"] == "secret" || e["masked"] == true && e["approvalSource"] != "model" {
+		return "", false
 	}
-	if c, ok := e["approvalConfidence"].(float64); ok && c >= 0 && c <= 1 {
-		parts = append(parts, fmt.Sprintf(tr("Confidence %.0f%%"), c*100))
+	// JSON event numbers arrive as float64. Never round a fractional score.
+	number := func(key string) *int {
+		v, ok := e[key].(float64)
+		if !ok || v != float64(int(v)) {
+			return nil
+		}
+		n := int(v)
+		return &n
 	}
-	return strings.Join(parts, "  ·  ")
+	return pendingDanger(number("approvalDanger"), number("approvalDangerThreshold"))
+}
+
+func pendingDanger(danger, threshold *int) (string, bool) {
+	score := dangerScore(danger, threshold)
+	return score, score != "" && *danger >= 90
 }
 
 func (w *window) syncApprovals() {
@@ -231,7 +240,8 @@ func (w *window) drawApprovals() {
 			w.approvalPopup.Append(approvalScroll(w.approvalCard(card), 230))
 		} else {
 			count++
-			high = high || card.event["approvalRisk"] == "high"
+			_, warn := approvalScore(card.event)
+			high = high || warn
 			inline.Append(w.approvalCard(card))
 		}
 	}
@@ -241,7 +251,7 @@ func (w *window) drawApprovals() {
 	if count > 0 {
 		title := fmt.Sprintf(tr("Pending approvals  ·  %d"), count)
 		if high {
-			title += "  ·  ⚠ " + tr("High risk")
+			title += "  ·  ⚠ " + tr("High danger")
 		}
 		w.approvalDock.Append(label(title, "warning", "strong"))
 		w.approvalList = approvalScroll(inline, w.approvalHeight())
@@ -275,34 +285,35 @@ func approvalHeading(event domain.Event) string {
 	return title
 }
 
-func (w *window) approvalCard(card requestCard) *gtk.Box {
-	event := card.event
-	// Only display a masked operation through the same redaction path as history.
+func permissionCard(score string, high bool) *gtk.Box {
 	b := column(6)
 	b.AddCSSClass("permission")
-	details := approvalText(event)
-	score := approvalScore(event)
-	if score != "" {
-		details = strings.TrimSuffix(details, "\n"+score)
-	}
-	if event["masked"] != true && event["approvalSource"] != "secret" {
-		if command := approvalHeading(event); command != "" {
-			b.Append(paragraph(command, "monospace", "strong"))
-			body := make(domain.Event)
-			for key, value := range event {
-				if key != "command" && key != "approvalRisk" && key != "approvalConfidence" && (key != "title" || value != command) {
-					body[key] = value
-				}
-			}
-			details = approvalText(body)
-		}
-	}
-	if event["approvalRisk"] == "high" && score != "" {
-		b.AddCSSClass("high-risk")
-		b.Append(paragraph("⚠  "+score, "strong", "risk-title"))
+	if high {
+		b.AddCSSClass("high-danger")
+		b.Append(paragraph("⚠  "+score, "strong", "danger-title"))
 	} else if score != "" {
 		b.Append(paragraph(score, "strong"))
 	}
+	return b
+}
+
+func (w *window) approvalCard(card requestCard) *gtk.Box {
+	event := card.event
+	b := permissionCard(approvalScore(event))
+	// Only display a masked operation through the same redaction path as history.
+	body := event
+	if event["masked"] != true && event["approvalSource"] != "secret" {
+		if command := approvalHeading(event); command != "" {
+			b.Append(paragraph(command, "monospace", "strong"))
+			body = make(domain.Event)
+			for key, value := range event {
+				if key != "command" && (key != "title" || value != command) {
+					body[key] = value
+				}
+			}
+		}
+	}
+	details := approvalBody(body)
 	if details != "" {
 		body := paragraph(details)
 		if event["masked"] != true && event["approvalSource"] != "secret" && event["approvalOperations"] != nil {

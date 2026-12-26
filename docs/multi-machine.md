@@ -245,7 +245,11 @@ Return the target machine and session IDs so the client can inspect status and, 
 
 The [desktop live panel](cli.md#control-an-existing-session-on-its-owner) uses the machine and session IDs of the selected replica. The local daemon requires a unique direct registration for that machine. It checks the registration name and device ID again before forwarding an operation. The owner verifies the machine identity and authorizes mutations under its state lock. The saved replica stays read-only. A missing, stale or ambiguous registration cannot redirect execution.
 
-Only the selected session polls the owner's mobile projection, leaving the per-device change stream available for sync. The latest turn is shown separately so a rewind cannot splice a live reply onto obsolete local history. A continuation binds the latest turn, draft generation, provider and permission mode. It runs a text prompt without consuming a separate draft. Queue and stop requests identify the running turn. Approval answers include the turn, request and option IDs and require Full access.
+Only the selected session polls the owner's mobile projection, leaving the per-device change stream available for sync. Both desktops display the current owner page separately, newest first, stopping at the newest turn ID shared with the loaded history window. For a shared running turn, show only the suffix after the saved text when it matches. A truncated or divergent response cannot replace saved text. This keeps live data out of the replica even after a rewind.
+
+The local UI list computes owner labels before filtering, using every registered target and every remote session owner. A registered alias takes precedence over a machine UUID. Equal names include the UUID, and a name that is a prefix of another uses its full spelling. The read socket and HTTPS list omit local aliases. Labels never participate in target selection.
+
+A continuation binds the latest turn, draft generation, provider and permission mode. It runs a text prompt without consuming a separate draft. Queue and stop requests identify the running turn. Approval answers include the turn, request and option IDs and require Full access.
 
 The session and settings screens share a private pending-operation record per owner and session. A lost reply or an error that may follow publication keeps the operation locked until the user checks the owner and acknowledges the result. A new pairing never inherits the previous pairing's input.
 

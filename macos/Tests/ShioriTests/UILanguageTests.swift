@@ -26,24 +26,19 @@ final class UILanguageTests: XCTestCase {
         XCTAssertFalse(downgraded.matchesAccessConfirmation(original))
     }
 
-    func testHighRiskApproval() {
-        XCTAssertTrue(isHighRiskApproval("high"))
-        for risk in [nil, "", " ", " high ", "low", "medium", "unknown", "HIGH"] {
-            XCTAssertFalse(isHighRiskApproval(risk))
-        }
-        XCTAssertEqual(UILanguage.english.approvalInsight(confidence: nil, risk: "high"), "Risk: High")
-        XCTAssertEqual(UILanguage.japanese.approvalInsight(confidence: nil, risk: "high"), "リスク 高")
-    }
-
-    func testApprovalInsight() {
+    func testApprovalInsight() throws {
         let en = UILanguage.english
         let ja = UILanguage.japanese
-        XCTAssertEqual(en.approvalInsight(confidence: 0.99, risk: "high"), "Decision confidence: 99% · Risk: High")
-        XCTAssertEqual(ja.approvalInsight(confidence: 0, risk: nil), "判定の確信度 0%")
-        XCTAssertEqual(ja.approvalInsight(confidence: nil, risk: "medium"), "リスク 中")
-        XCTAssertEqual(en.approvalInsight(confidence: nil, risk: "low"), "Risk: Low")
-        XCTAssertNil(en.approvalInsight(confidence: nil, risk: nil))
-        XCTAssertNil(en.approvalInsight(confidence: 2, risk: "unknown"))
+        let normal = try XCTUnwrap(ApprovalDanger(89, threshold: 0))
+        let warning = try XCTUnwrap(ApprovalDanger(90, threshold: 100))
+        XCTAssertFalse(normal.warns)
+        XCTAssertTrue(warning.warns)
+        XCTAssertEqual(en.approvalInsight(normal), "Danger 89/100 · Threshold 0")
+        XCTAssertEqual(ja.approvalInsight(warning), "危険度 90/100 · 判定時の閾値 100")
+        XCTAssertNil(ApprovalDanger(-1, threshold: 0))
+        XCTAssertNil(ApprovalDanger(101, threshold: 100))
+        XCTAssertNil(ApprovalDanger(100, threshold: nil))
+        XCTAssertEqual(ja.approvalMessage("Danger was below the configured threshold."), "危険度が設定した閾値を下回りました。")
         let ask = "The reviewer requested manual approval."
         XCTAssertEqual(en.approvalMessage(ask), ask)
         XCTAssertEqual(ja.approvalMessage(ask), "モデルが手動承認を求めました。")

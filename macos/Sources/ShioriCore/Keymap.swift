@@ -72,6 +72,8 @@ package struct Keymap {
     sidebar.open return
     sidebar.left h
     sidebar.right l
+    sidebar.collapseAll shift+h
+    sidebar.expandAll shift+l
     sidebar.messages tab
     sidebar.previousField shift+tab
     sidebar.topTwice g

@@ -294,7 +294,7 @@ func (c *commandLine) serve(args []string, inherited, daemon bool) (serveErr err
 		warn(err)
 	}
 	for _, id := range ready {
-		c.startSubagentQueue(id)
+		c.startQueue(id, "")
 	}
 	listener, cleanup, err := socketapi.Listen(c.store.Root())
 	if err != nil {
@@ -438,9 +438,11 @@ func addNotificationMethods(ctx context.Context, named socketapi.Methods, ui *ap
 		if ctx.Err() != nil {
 			return nil, domain.ErrConflict
 		}
-		err := ui.ResumeSubagentQueue(id)
+		// CLI completions use this local notification for both ordinary
+		// follow-ups and subsession results. Only drain idle sessions.
+		ui.DrainQueue(id)
 		notify()
-		return struct{}{}, err
+		return struct{}{}, nil
 	})
 }
 
@@ -614,6 +616,10 @@ func (c *commandLine) namedMethods(ui *app.UI, warn func(error)) socketapi.Metho
 }
 
 func (c *commandLine) readMethods(ui *app.UI, warn func(error)) socketapi.Methods {
+	return c.desktopReadMethods(ui, warn, false)
+}
+
+func (c *commandLine) desktopReadMethods(ui *app.UI, warn func(error), desktop bool) socketapi.Methods {
 	read := func(op func(*state.Tx) error) error {
 		return c.store.Read(func(tx *state.Tx) error {
 			err := op(tx)
@@ -640,6 +646,7 @@ func (c *commandLine) readMethods(ui *app.UI, warn func(error)) socketapi.Method
 		}),
 		"threads.list": handle(func(ctx context.Context, _ struct{}) (any, error) {
 			type summary struct {
+				ownerLabel
 				listItem
 				executionInfo
 				ArchivedAt        json.RawMessage `json:"archivedAt,omitempty"`
@@ -665,6 +672,11 @@ func (c *commandLine) readMethods(ui *app.UI, warn func(error)) socketapi.Method
 				if err != nil {
 					return err
 				}
+				var labels map[string]ownerLabel
+				if desktop && remote.CallerID(ctx) == "" {
+					targets, _ := remote.DisplayTargets(c.store.Root())
+					labels = ownerLabels(c.store.MachineID(), threads, targets)
+				}
 				matcher := state.NewProjectMatcher(projects)
 				for _, t := range threads {
 					item := listItem{ID: t.ID, ShortID: t.ShortID, Status: t.Status, Provider: t.Provider, Title: t.Title, Cwd: t.Cwd, UpdatedAt: t.UpdatedAt,
@@ -673,7 +685,7 @@ func (c *commandLine) readMethods(ui *app.UI, warn func(error)) socketapi.Method
 						Ref: t.Ref, ParentHandoff: t.ParentHandoff, ChildHandoffs: t.ChildHandoffs,
 						RewindTurnID: t.RewindTurnID, ForkFrom: t.ForkFrom, ForkTurnID: t.ForkTurnID, HandoffFrom: t.HandoffFrom, HandoffTo: t.HandoffTo, SubagentFrom: t.SubagentFrom, SubagentTo: t.SubagentTo, QueuedCount: len(t.QueuedMessages),
 						CrashRecovery: t.CrashRecovery}
-					entry := summary{listItem: item, executionInfo: executionFor(t, active, ui != nil, c.daemonMode), ArchivedAt: t.ArchivedAt}
+					entry := summary{ownerLabel: labels[t.OwnerMachineID], listItem: item, executionInfo: executionFor(t, active, ui != nil, c.daemonMode), ArchivedAt: t.ArchivedAt}
 					if deviceID := remote.CallerID(ctx); deviceID != "" {
 						entry.restrictRemote(tx, t, deviceID)
 					}
@@ -907,7 +919,7 @@ func (c *commandLine) draftMethod(ui *app.UI, existing bool, remoteOnly ...bool)
 }
 
 func (c *commandLine) uiMethods(ui *app.UI, warn func(error)) socketapi.Methods {
-	methods := c.readMethods(ui, warn)
+	methods := c.desktopReadMethods(ui, warn, true)
 	methods["threads.previewFile"] = c.mobileFilePreviewMethod()
 	judgeStatus := handle(func(_ context.Context, _ struct{}) (any, error) {
 		settings, err := readJudgeSettings(c.store)

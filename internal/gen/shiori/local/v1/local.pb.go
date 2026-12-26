@@ -1402,21 +1402,23 @@ func (*AddExactCommandsResponse) Descriptor() ([]byte, []int) {
 }
 
 type ApprovalHistoryEntry struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Id            *string                `protobuf:"bytes,1,opt,name=id,proto3,oneof" json:"id,omitempty"`
-	Title         *string                `protobuf:"bytes,2,opt,name=title,proto3,oneof" json:"title,omitempty"`
-	Operations    []string               `protobuf:"bytes,3,rep,name=operations,proto3" json:"operations,omitempty"`
-	Source        *string                `protobuf:"bytes,4,opt,name=source,proto3,oneof" json:"source,omitempty"`
-	Outcome       *string                `protobuf:"bytes,5,opt,name=outcome,proto3,oneof" json:"outcome,omitempty"`
-	RuleLines     []int64                `protobuf:"varint,6,rep,packed,name=rule_lines,json=ruleLines,proto3" json:"rule_lines,omitempty"`
-	Reason        *string                `protobuf:"bytes,7,opt,name=reason,proto3,oneof" json:"reason,omitempty"`
-	Summary       *string                `protobuf:"bytes,8,opt,name=summary,proto3,oneof" json:"summary,omitempty"`
-	Model         *string                `protobuf:"bytes,9,opt,name=model,proto3,oneof" json:"model,omitempty"`
-	LatencyMs     *int64                 `protobuf:"varint,10,opt,name=latency_ms,json=latencyMs,proto3,oneof" json:"latency_ms,omitempty"`
-	Execution     *string                `protobuf:"bytes,11,opt,name=execution,proto3,oneof" json:"execution,omitempty"`
-	Suggestions   []string               `protobuf:"bytes,12,rep,name=suggestions,proto3" json:"suggestions,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state                   protoimpl.MessageState `protogen:"open.v1"`
+	Id                      *string                `protobuf:"bytes,1,opt,name=id,proto3,oneof" json:"id,omitempty"`
+	Title                   *string                `protobuf:"bytes,2,opt,name=title,proto3,oneof" json:"title,omitempty"`
+	Operations              []string               `protobuf:"bytes,3,rep,name=operations,proto3" json:"operations,omitempty"`
+	Source                  *string                `protobuf:"bytes,4,opt,name=source,proto3,oneof" json:"source,omitempty"`
+	Outcome                 *string                `protobuf:"bytes,5,opt,name=outcome,proto3,oneof" json:"outcome,omitempty"`
+	RuleLines               []int64                `protobuf:"varint,6,rep,packed,name=rule_lines,json=ruleLines,proto3" json:"rule_lines,omitempty"`
+	Reason                  *string                `protobuf:"bytes,7,opt,name=reason,proto3,oneof" json:"reason,omitempty"`
+	Summary                 *string                `protobuf:"bytes,8,opt,name=summary,proto3,oneof" json:"summary,omitempty"`
+	Model                   *string                `protobuf:"bytes,9,opt,name=model,proto3,oneof" json:"model,omitempty"`
+	LatencyMs               *int64                 `protobuf:"varint,10,opt,name=latency_ms,json=latencyMs,proto3,oneof" json:"latency_ms,omitempty"`
+	Execution               *string                `protobuf:"bytes,11,opt,name=execution,proto3,oneof" json:"execution,omitempty"`
+	Suggestions             []string               `protobuf:"bytes,12,rep,name=suggestions,proto3" json:"suggestions,omitempty"`
+	ApprovalDanger          *int32                 `protobuf:"varint,13,opt,name=approval_danger,json=approvalDanger,proto3,oneof" json:"approval_danger,omitempty"`
+	ApprovalDangerThreshold *int32                 `protobuf:"varint,14,opt,name=approval_danger_threshold,json=approvalDangerThreshold,proto3,oneof" json:"approval_danger_threshold,omitempty"`
+	unknownFields           protoimpl.UnknownFields
+	sizeCache               protoimpl.SizeCache
 }
 
 func (x *ApprovalHistoryEntry) Reset() {
@@ -1531,6 +1533,20 @@ func (x *ApprovalHistoryEntry) GetSuggestions() []string {
 		return x.Suggestions
 	}
 	return nil
+}
+
+func (x *ApprovalHistoryEntry) GetApprovalDanger() int32 {
+	if x != nil && x.ApprovalDanger != nil {
+		return *x.ApprovalDanger
+	}
+	return 0
+}
+
+func (x *ApprovalHistoryEntry) GetApprovalDangerThreshold() int32 {
+	if x != nil && x.ApprovalDangerThreshold != nil {
+		return *x.ApprovalDangerThreshold
+	}
+	return 0
 }
 
 type GetApprovalHistoryRequest struct {
@@ -1967,13 +1983,16 @@ func (x *TestAutoApprovalRequest) GetCommand() string {
 }
 
 type TestAutoApprovalResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Allow         *bool                  `protobuf:"varint,1,opt,name=allow,proto3,oneof" json:"allow,omitempty"`
-	Summary       *string                `protobuf:"bytes,2,opt,name=summary,proto3,oneof" json:"summary,omitempty"`
-	Reason        *string                `protobuf:"bytes,3,opt,name=reason,proto3,oneof" json:"reason,omitempty"`
-	DurationMs    *int64                 `protobuf:"varint,4,opt,name=duration_ms,json=durationMs,proto3,oneof" json:"duration_ms,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state           protoimpl.MessageState `protogen:"open.v1"`
+	Danger          *int32                 `protobuf:"varint,5,opt,name=danger,proto3,oneof" json:"danger,omitempty"`
+	DangerThreshold *int32                 `protobuf:"varint,6,opt,name=danger_threshold,json=dangerThreshold,proto3,oneof" json:"danger_threshold,omitempty"`
+	Route           *string                `protobuf:"bytes,7,opt,name=route,proto3,oneof" json:"route,omitempty"`
+	Allow           *bool                  `protobuf:"varint,1,opt,name=allow,proto3,oneof" json:"allow,omitempty"`
+	Summary         *string                `protobuf:"bytes,2,opt,name=summary,proto3,oneof" json:"summary,omitempty"`
+	Reason          *string                `protobuf:"bytes,3,opt,name=reason,proto3,oneof" json:"reason,omitempty"`
+	DurationMs      *int64                 `protobuf:"varint,4,opt,name=duration_ms,json=durationMs,proto3,oneof" json:"duration_ms,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *TestAutoApprovalResponse) Reset() {
@@ -2004,6 +2023,27 @@ func (x *TestAutoApprovalResponse) ProtoReflect() protoreflect.Message {
 // Deprecated: Use TestAutoApprovalResponse.ProtoReflect.Descriptor instead.
 func (*TestAutoApprovalResponse) Descriptor() ([]byte, []int) {
 	return file_shiori_local_v1_local_proto_rawDescGZIP(), []int{34}
+}
+
+func (x *TestAutoApprovalResponse) GetDanger() int32 {
+	if x != nil && x.Danger != nil {
+		return *x.Danger
+	}
+	return 0
+}
+
+func (x *TestAutoApprovalResponse) GetDangerThreshold() int32 {
+	if x != nil && x.DangerThreshold != nil {
+		return *x.DangerThreshold
+	}
+	return 0
+}
+
+func (x *TestAutoApprovalResponse) GetRoute() string {
+	if x != nil && x.Route != nil {
+		return *x.Route
+	}
+	return ""
 }
 
 func (x *TestAutoApprovalResponse) GetAllow() bool {
@@ -2336,15 +2376,16 @@ func (x *JudgeEvidence) GetTestResults() string {
 }
 
 type JudgeProjectOverride struct {
-	state          protoimpl.MessageState `protogen:"open.v1"`
-	Patterns       *StringList            `protobuf:"bytes,1,opt,name=patterns,proto3" json:"patterns,omitempty"`
-	Enabled        *bool                  `protobuf:"varint,2,opt,name=enabled,proto3,oneof" json:"enabled,omitempty"`
-	Preset         *string                `protobuf:"bytes,3,opt,name=preset,proto3,oneof" json:"preset,omitempty"`
-	BaseUrl        *string                `protobuf:"bytes,4,opt,name=base_url,json=baseURL,proto3,oneof" json:"base_url,omitempty"`
-	Model          *string                `protobuf:"bytes,5,opt,name=model,proto3,oneof" json:"model,omitempty"`
-	Prompt         *string                `protobuf:"bytes,6,opt,name=prompt,proto3,oneof" json:"prompt,omitempty"`
-	TimeoutSeconds *int64                 `protobuf:"varint,7,opt,name=timeout_seconds,json=timeoutSeconds,proto3,oneof" json:"timeout_seconds,omitempty"`
-	MinConfidence  *float64               `protobuf:"fixed64,8,opt,name=min_confidence,json=minConfidence,proto3,oneof" json:"min_confidence,omitempty"`
+	state           protoimpl.MessageState `protogen:"open.v1"`
+	DangerThreshold *int32                 `protobuf:"varint,10,opt,name=danger_threshold,json=dangerThreshold,proto3,oneof" json:"danger_threshold,omitempty"`
+	Patterns        *StringList            `protobuf:"bytes,1,opt,name=patterns,proto3" json:"patterns,omitempty"`
+	Enabled         *bool                  `protobuf:"varint,2,opt,name=enabled,proto3,oneof" json:"enabled,omitempty"`
+	Preset          *string                `protobuf:"bytes,3,opt,name=preset,proto3,oneof" json:"preset,omitempty"`
+	BaseUrl         *string                `protobuf:"bytes,4,opt,name=base_url,json=baseURL,proto3,oneof" json:"base_url,omitempty"`
+	Model           *string                `protobuf:"bytes,5,opt,name=model,proto3,oneof" json:"model,omitempty"`
+	Prompt          *string                `protobuf:"bytes,6,opt,name=prompt,proto3,oneof" json:"prompt,omitempty"`
+	TimeoutSeconds  *int64                 `protobuf:"varint,7,opt,name=timeout_seconds,json=timeoutSeconds,proto3,oneof" json:"timeout_seconds,omitempty"`
+	MinConfidence   *float64               `protobuf:"fixed64,8,opt,name=min_confidence,json=minConfidence,proto3,oneof" json:"min_confidence,omitempty"`
 	// Omission inherits global exclusions. An empty array overrides them.
 	Exclusions    *StringList `protobuf:"bytes,9,opt,name=exclusions,proto3" json:"exclusions,omitempty"`
 	unknownFields protoimpl.UnknownFields
@@ -2379,6 +2420,13 @@ func (x *JudgeProjectOverride) ProtoReflect() protoreflect.Message {
 // Deprecated: Use JudgeProjectOverride.ProtoReflect.Descriptor instead.
 func (*JudgeProjectOverride) Descriptor() ([]byte, []int) {
 	return file_shiori_local_v1_local_proto_rawDescGZIP(), []int{38}
+}
+
+func (x *JudgeProjectOverride) GetDangerThreshold() int32 {
+	if x != nil && x.DangerThreshold != nil {
+		return *x.DangerThreshold
+	}
+	return 0
 }
 
 func (x *JudgeProjectOverride) GetPatterns() *StringList {
@@ -2581,6 +2629,7 @@ func (x *JudgeEvidenceList) GetItems() []*JudgeEvidence {
 // evidence) before decoding, since ProtoJSON treats null as absence.
 type JudgeSettings struct {
 	state           protoimpl.MessageState `protogen:"open.v1"`
+	DangerThreshold *int32                 `protobuf:"varint,15,opt,name=danger_threshold,json=dangerThreshold,proto3,oneof" json:"danger_threshold,omitempty"`
 	Enabled         *bool                  `protobuf:"varint,1,opt,name=enabled,proto3,oneof" json:"enabled,omitempty"`
 	Preset          *string                `protobuf:"bytes,2,opt,name=preset,proto3,oneof" json:"preset,omitempty"`
 	BaseUrl         *string                `protobuf:"bytes,3,opt,name=base_url,json=baseURL,proto3,oneof" json:"base_url,omitempty"`
@@ -2628,6 +2677,13 @@ func (x *JudgeSettings) ProtoReflect() protoreflect.Message {
 // Deprecated: Use JudgeSettings.ProtoReflect.Descriptor instead.
 func (*JudgeSettings) Descriptor() ([]byte, []int) {
 	return file_shiori_local_v1_local_proto_rawDescGZIP(), []int{42}
+}
+
+func (x *JudgeSettings) GetDangerThreshold() int32 {
+	if x != nil && x.DangerThreshold != nil {
+		return *x.DangerThreshold
+	}
+	return 0
 }
 
 func (x *JudgeSettings) GetEnabled() bool {
@@ -6156,15 +6212,17 @@ func (x *TargetOption) GetKind() string {
 }
 
 type TargetApproval struct {
-	state           protoimpl.MessageState `protogen:"open.v1"`
-	RequestId       *string                `protobuf:"bytes,1,opt,name=request_id,json=requestId,proto3,oneof" json:"request_id,omitempty"`
-	Title           *string                `protobuf:"bytes,2,opt,name=title,proto3,oneof" json:"title,omitempty"`
-	Command         *string                `protobuf:"bytes,3,opt,name=command,proto3,oneof" json:"command,omitempty"`
-	Options         []*TargetOption        `protobuf:"bytes,4,rep,name=options,proto3" json:"options,omitempty"`
-	ApprovalSummary *string                `protobuf:"bytes,5,opt,name=approval_summary,json=approvalSummary,proto3,oneof" json:"approval_summary,omitempty"`
-	ApprovalReason  *string                `protobuf:"bytes,6,opt,name=approval_reason,json=approvalReason,proto3,oneof" json:"approval_reason,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	state                   protoimpl.MessageState `protogen:"open.v1"`
+	ApprovalDanger          *int32                 `protobuf:"varint,7,opt,name=approval_danger,json=approvalDanger,proto3,oneof" json:"approval_danger,omitempty"`
+	ApprovalDangerThreshold *int32                 `protobuf:"varint,8,opt,name=approval_danger_threshold,json=approvalDangerThreshold,proto3,oneof" json:"approval_danger_threshold,omitempty"`
+	RequestId               *string                `protobuf:"bytes,1,opt,name=request_id,json=requestId,proto3,oneof" json:"request_id,omitempty"`
+	Title                   *string                `protobuf:"bytes,2,opt,name=title,proto3,oneof" json:"title,omitempty"`
+	Command                 *string                `protobuf:"bytes,3,opt,name=command,proto3,oneof" json:"command,omitempty"`
+	Options                 []*TargetOption        `protobuf:"bytes,4,rep,name=options,proto3" json:"options,omitempty"`
+	ApprovalSummary         *string                `protobuf:"bytes,5,opt,name=approval_summary,json=approvalSummary,proto3,oneof" json:"approval_summary,omitempty"`
+	ApprovalReason          *string                `protobuf:"bytes,6,opt,name=approval_reason,json=approvalReason,proto3,oneof" json:"approval_reason,omitempty"`
+	unknownFields           protoimpl.UnknownFields
+	sizeCache               protoimpl.SizeCache
 }
 
 func (x *TargetApproval) Reset() {
@@ -6195,6 +6253,20 @@ func (x *TargetApproval) ProtoReflect() protoreflect.Message {
 // Deprecated: Use TargetApproval.ProtoReflect.Descriptor instead.
 func (*TargetApproval) Descriptor() ([]byte, []int) {
 	return file_shiori_local_v1_local_proto_rawDescGZIP(), []int{109}
+}
+
+func (x *TargetApproval) GetApprovalDanger() int32 {
+	if x != nil && x.ApprovalDanger != nil {
+		return *x.ApprovalDanger
+	}
+	return 0
+}
+
+func (x *TargetApproval) GetApprovalDangerThreshold() int32 {
+	if x != nil && x.ApprovalDangerThreshold != nil {
+		return *x.ApprovalDangerThreshold
+	}
+	return 0
 }
 
 func (x *TargetApproval) GetRequestId() string {
@@ -8077,7 +8149,7 @@ const file_shiori_local_v1_local_proto_rawDesc = "" +
 	"\x1bSetApprovalSettingsResponse\"5\n" +
 	"\x17AddExactCommandsRequest\x12\x1a\n" +
 	"\bcommands\x18\x01 \x03(\tR\bcommands\"\x1a\n" +
-	"\x18AddExactCommandsResponse\"\xe7\x03\n" +
+	"\x18AddExactCommandsResponse\"\x88\x05\n" +
 	"\x14ApprovalHistoryEntry\x12\x13\n" +
 	"\x02id\x18\x01 \x01(\tH\x00R\x02id\x88\x01\x01\x12\x19\n" +
 	"\x05title\x18\x02 \x01(\tH\x01R\x05title\x88\x01\x01\x12\x1e\n" +
@@ -8095,7 +8167,10 @@ const file_shiori_local_v1_local_proto_rawDesc = "" +
 	"latency_ms\x18\n" +
 	" \x01(\x03H\aR\tlatencyMs\x88\x01\x01\x12!\n" +
 	"\texecution\x18\v \x01(\tH\bR\texecution\x88\x01\x01\x12 \n" +
-	"\vsuggestions\x18\f \x03(\tR\vsuggestionsB\x05\n" +
+	"\vsuggestions\x18\f \x03(\tR\vsuggestions\x12,\n" +
+	"\x0fapproval_danger\x18\r \x01(\x05H\tR\x0eapprovalDanger\x88\x01\x01\x12?\n" +
+	"\x19approval_danger_threshold\x18\x0e \x01(\x05H\n" +
+	"R\x17approvalDangerThreshold\x88\x01\x01B\x05\n" +
 	"\x03_idB\b\n" +
 	"\x06_titleB\t\n" +
 	"\a_sourceB\n" +
@@ -8107,7 +8182,9 @@ const file_shiori_local_v1_local_proto_rawDesc = "" +
 	"\x06_modelB\r\n" +
 	"\v_latency_msB\f\n" +
 	"\n" +
-	"_execution\"K\n" +
+	"_executionB\x12\n" +
+	"\x10_approval_dangerB\x1c\n" +
+	"\x1a_approval_danger_threshold\"K\n" +
 	"\x19GetApprovalHistoryRequest\x12 \n" +
 	"\tthread_id\x18\x01 \x01(\tH\x00R\bthreadId\x88\x01\x01B\f\n" +
 	"\n" +
@@ -8147,13 +8224,19 @@ const file_shiori_local_v1_local_proto_rawDesc = "" +
 	"\acommand\x18\x04 \x01(\tH\x01R\acommand\x88\x01\x01B\r\n" +
 	"\v_project_idB\n" +
 	"\n" +
-	"\b_command\"\xc8\x01\n" +
-	"\x18TestAutoApprovalResponse\x12\x19\n" +
-	"\x05allow\x18\x01 \x01(\bH\x00R\x05allow\x88\x01\x01\x12\x1d\n" +
-	"\asummary\x18\x02 \x01(\tH\x01R\asummary\x88\x01\x01\x12\x1b\n" +
-	"\x06reason\x18\x03 \x01(\tH\x02R\x06reason\x88\x01\x01\x12$\n" +
-	"\vduration_ms\x18\x04 \x01(\x03H\x03R\n" +
-	"durationMs\x88\x01\x01B\b\n" +
+	"\b_command\"\xda\x02\n" +
+	"\x18TestAutoApprovalResponse\x12\x1b\n" +
+	"\x06danger\x18\x05 \x01(\x05H\x00R\x06danger\x88\x01\x01\x12.\n" +
+	"\x10danger_threshold\x18\x06 \x01(\x05H\x01R\x0fdangerThreshold\x88\x01\x01\x12\x19\n" +
+	"\x05route\x18\a \x01(\tH\x02R\x05route\x88\x01\x01\x12\x19\n" +
+	"\x05allow\x18\x01 \x01(\bH\x03R\x05allow\x88\x01\x01\x12\x1d\n" +
+	"\asummary\x18\x02 \x01(\tH\x04R\asummary\x88\x01\x01\x12\x1b\n" +
+	"\x06reason\x18\x03 \x01(\tH\x05R\x06reason\x88\x01\x01\x12$\n" +
+	"\vduration_ms\x18\x04 \x01(\x03H\x06R\n" +
+	"durationMs\x88\x01\x01B\t\n" +
+	"\a_dangerB\x13\n" +
+	"\x11_danger_thresholdB\b\n" +
+	"\x06_routeB\b\n" +
 	"\x06_allowB\n" +
 	"\n" +
 	"\b_summaryB\t\n" +
@@ -8216,19 +8299,22 @@ const file_shiori_local_v1_local_proto_rawDesc = "" +
 	"\n" +
 	"_operationB\x15\n" +
 	"\x13_config_fingerprintB\x0f\n" +
-	"\r_test_results\"\xda\x03\n" +
-	"\x14JudgeProjectOverride\x127\n" +
+	"\r_test_results\"\x9f\x04\n" +
+	"\x14JudgeProjectOverride\x12.\n" +
+	"\x10danger_threshold\x18\n" +
+	" \x01(\x05H\x00R\x0fdangerThreshold\x88\x01\x01\x127\n" +
 	"\bpatterns\x18\x01 \x01(\v2\x1b.shiori.local.v1.StringListR\bpatterns\x12\x1d\n" +
-	"\aenabled\x18\x02 \x01(\bH\x00R\aenabled\x88\x01\x01\x12\x1b\n" +
-	"\x06preset\x18\x03 \x01(\tH\x01R\x06preset\x88\x01\x01\x12\x1e\n" +
-	"\bbase_url\x18\x04 \x01(\tH\x02R\abaseURL\x88\x01\x01\x12\x19\n" +
-	"\x05model\x18\x05 \x01(\tH\x03R\x05model\x88\x01\x01\x12\x1b\n" +
-	"\x06prompt\x18\x06 \x01(\tH\x04R\x06prompt\x88\x01\x01\x12,\n" +
-	"\x0ftimeout_seconds\x18\a \x01(\x03H\x05R\x0etimeoutSeconds\x88\x01\x01\x12*\n" +
-	"\x0emin_confidence\x18\b \x01(\x01H\x06R\rminConfidence\x88\x01\x01\x12;\n" +
+	"\aenabled\x18\x02 \x01(\bH\x01R\aenabled\x88\x01\x01\x12\x1b\n" +
+	"\x06preset\x18\x03 \x01(\tH\x02R\x06preset\x88\x01\x01\x12\x1e\n" +
+	"\bbase_url\x18\x04 \x01(\tH\x03R\abaseURL\x88\x01\x01\x12\x19\n" +
+	"\x05model\x18\x05 \x01(\tH\x04R\x05model\x88\x01\x01\x12\x1b\n" +
+	"\x06prompt\x18\x06 \x01(\tH\x05R\x06prompt\x88\x01\x01\x12,\n" +
+	"\x0ftimeout_seconds\x18\a \x01(\x03H\x06R\x0etimeoutSeconds\x88\x01\x01\x12*\n" +
+	"\x0emin_confidence\x18\b \x01(\x01H\aR\rminConfidence\x88\x01\x01\x12;\n" +
 	"\n" +
 	"exclusions\x18\t \x01(\v2\x1b.shiori.local.v1.StringListR\n" +
-	"exclusionsB\n" +
+	"exclusionsB\x13\n" +
+	"\x11_danger_thresholdB\n" +
 	"\n" +
 	"\b_enabledB\t\n" +
 	"\a_presetB\v\n" +
@@ -8246,19 +8332,21 @@ const file_shiori_local_v1_local_proto_rawDesc = "" +
 	"\x12JudgeCandidateList\x125\n" +
 	"\x05items\x18\x01 \x03(\v2\x1f.shiori.local.v1.JudgeCandidateR\x05items\"I\n" +
 	"\x11JudgeEvidenceList\x124\n" +
-	"\x05items\x18\x01 \x03(\v2\x1e.shiori.local.v1.JudgeEvidenceR\x05items\"\xfe\x05\n" +
-	"\rJudgeSettings\x12\x1d\n" +
-	"\aenabled\x18\x01 \x01(\bH\x00R\aenabled\x88\x01\x01\x12\x1b\n" +
-	"\x06preset\x18\x02 \x01(\tH\x01R\x06preset\x88\x01\x01\x12\x1e\n" +
-	"\bbase_url\x18\x03 \x01(\tH\x02R\abaseURL\x88\x01\x01\x12\x19\n" +
-	"\x05model\x18\x04 \x01(\tH\x03R\x05model\x88\x01\x01\x12\x1f\n" +
-	"\bprovider\x18\x05 \x01(\tH\x04R\bprovider\x88\x01\x01\x12\x1b\n" +
-	"\x06effort\x18\x06 \x01(\tH\x05R\x06effort\x88\x01\x01\x12\x1b\n" +
-	"\x06prompt\x18\a \x01(\tH\x06R\x06prompt\x88\x01\x01\x12.\n" +
-	"\x10consent_provider\x18\b \x01(\tH\aR\x0fconsentProvider\x88\x01\x01\x12,\n" +
-	"\x0ftimeout_seconds\x18\t \x01(\x03H\bR\x0etimeoutSeconds\x88\x01\x01\x12*\n" +
+	"\x05items\x18\x01 \x03(\v2\x1e.shiori.local.v1.JudgeEvidenceR\x05items\"\xc3\x06\n" +
+	"\rJudgeSettings\x12.\n" +
+	"\x10danger_threshold\x18\x0f \x01(\x05H\x00R\x0fdangerThreshold\x88\x01\x01\x12\x1d\n" +
+	"\aenabled\x18\x01 \x01(\bH\x01R\aenabled\x88\x01\x01\x12\x1b\n" +
+	"\x06preset\x18\x02 \x01(\tH\x02R\x06preset\x88\x01\x01\x12\x1e\n" +
+	"\bbase_url\x18\x03 \x01(\tH\x03R\abaseURL\x88\x01\x01\x12\x19\n" +
+	"\x05model\x18\x04 \x01(\tH\x04R\x05model\x88\x01\x01\x12\x1f\n" +
+	"\bprovider\x18\x05 \x01(\tH\x05R\bprovider\x88\x01\x01\x12\x1b\n" +
+	"\x06effort\x18\x06 \x01(\tH\x06R\x06effort\x88\x01\x01\x12\x1b\n" +
+	"\x06prompt\x18\a \x01(\tH\aR\x06prompt\x88\x01\x01\x12.\n" +
+	"\x10consent_provider\x18\b \x01(\tH\bR\x0fconsentProvider\x88\x01\x01\x12,\n" +
+	"\x0ftimeout_seconds\x18\t \x01(\x03H\tR\x0etimeoutSeconds\x88\x01\x01\x12*\n" +
 	"\x0emin_confidence\x18\n" +
-	" \x01(\x01H\tR\rminConfidence\x88\x01\x01\x12;\n" +
+	" \x01(\x01H\n" +
+	"R\rminConfidence\x88\x01\x01\x12;\n" +
 	"\n" +
 	"exclusions\x18\v \x01(\v2\x1b.shiori.local.v1.StringListR\n" +
 	"exclusions\x12B\n" +
@@ -8266,7 +8354,8 @@ const file_shiori_local_v1_local_proto_rawDesc = "" +
 	"\n" +
 	"candidates\x18\r \x01(\v2#.shiori.local.v1.JudgeCandidateListR\n" +
 	"candidates\x12>\n" +
-	"\bevidence\x18\x0e \x01(\v2\".shiori.local.v1.JudgeEvidenceListR\bevidenceB\n" +
+	"\bevidence\x18\x0e \x01(\v2\".shiori.local.v1.JudgeEvidenceListR\bevidenceB\x13\n" +
+	"\x11_danger_thresholdB\n" +
 	"\n" +
 	"\b_enabledB\t\n" +
 	"\a_presetB\v\n" +
@@ -8640,15 +8729,19 @@ const file_shiori_local_v1_local_proto_rawDesc = "" +
 	"\n" +
 	"_option_idB\a\n" +
 	"\x05_nameB\a\n" +
-	"\x05_kind\"\xd3\x02\n" +
-	"\x0eTargetApproval\x12\"\n" +
+	"\x05_kind\"\xf4\x03\n" +
+	"\x0eTargetApproval\x12,\n" +
+	"\x0fapproval_danger\x18\a \x01(\x05H\x00R\x0eapprovalDanger\x88\x01\x01\x12?\n" +
+	"\x19approval_danger_threshold\x18\b \x01(\x05H\x01R\x17approvalDangerThreshold\x88\x01\x01\x12\"\n" +
 	"\n" +
-	"request_id\x18\x01 \x01(\tH\x00R\trequestId\x88\x01\x01\x12\x19\n" +
-	"\x05title\x18\x02 \x01(\tH\x01R\x05title\x88\x01\x01\x12\x1d\n" +
-	"\acommand\x18\x03 \x01(\tH\x02R\acommand\x88\x01\x01\x127\n" +
+	"request_id\x18\x01 \x01(\tH\x02R\trequestId\x88\x01\x01\x12\x19\n" +
+	"\x05title\x18\x02 \x01(\tH\x03R\x05title\x88\x01\x01\x12\x1d\n" +
+	"\acommand\x18\x03 \x01(\tH\x04R\acommand\x88\x01\x01\x127\n" +
 	"\aoptions\x18\x04 \x03(\v2\x1d.shiori.local.v1.TargetOptionR\aoptions\x12.\n" +
-	"\x10approval_summary\x18\x05 \x01(\tH\x03R\x0fapprovalSummary\x88\x01\x01\x12,\n" +
-	"\x0fapproval_reason\x18\x06 \x01(\tH\x04R\x0eapprovalReason\x88\x01\x01B\r\n" +
+	"\x10approval_summary\x18\x05 \x01(\tH\x05R\x0fapprovalSummary\x88\x01\x01\x12,\n" +
+	"\x0fapproval_reason\x18\x06 \x01(\tH\x06R\x0eapprovalReason\x88\x01\x01B\x12\n" +
+	"\x10_approval_dangerB\x1c\n" +
+	"\x1a_approval_danger_thresholdB\r\n" +
 	"\v_request_idB\b\n" +
 	"\x06_titleB\n" +
 	"\n" +

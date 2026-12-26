@@ -138,10 +138,13 @@ public struct PeerApproval: Decodable, Identifiable, Sendable, Equatable {
     public let title: String
     public let command: String?
     public let approvalSummary, approvalReason: String?
+    public let danger: ApprovalDanger?
     public let options: [PeerOption]
     public var id: String { requestId }
 
-    private enum CodingKeys: CodingKey { case requestId, title, command, approvalSummary, approvalReason, options }
+    private enum CodingKeys: CodingKey {
+        case requestId, title, command, approvalSummary, approvalReason, approvalDanger, approvalDangerThreshold, options
+    }
 
     public init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
@@ -150,6 +153,8 @@ public struct PeerApproval: Decodable, Identifiable, Sendable, Equatable {
         command = try values.decodeIfPresent(String.self, forKey: .command)
         approvalSummary = try values.decodeIfPresent(String.self, forKey: .approvalSummary)
         approvalReason = try values.decodeIfPresent(String.self, forKey: .approvalReason)
+        danger = ApprovalDanger(try? values.decode(Int.self, forKey: .approvalDanger),
+                                threshold: try? values.decode(Int.self, forKey: .approvalDangerThreshold))
         options = try values.decodeIfPresent([PeerOption].self, forKey: .options) ?? []
     }
 }
@@ -225,7 +230,8 @@ struct PeerList<Element: Decodable>: Decodable {
 
 public struct LiveSession: Decodable, Sendable {
     public struct Turn: Decodable, Sendable {
-        public let id, prompt, output, status, error: String?
+        public let id, status, error: String?
+        public var prompt, output: String?
         public let truncated: Bool?
     }
 
@@ -261,7 +267,8 @@ public struct LiveOperation: Codable, Equatable, Sendable {
     public let action: Action
     public let turnId, provider, permissionMode: String
     public let draftGeneration: UInt64
-    public let prompt, requestId, optionId: String?
+    public var prompt: String?
+    public let requestId, optionId: String?
 
     public var registration: LiveRegistration { LiveRegistration(name: name, deviceId: deviceId) }
 

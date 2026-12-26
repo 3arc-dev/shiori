@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"math"
 	"reflect"
 	"slices"
 	"strconv"
@@ -149,8 +148,9 @@ func (a *approvalEditor) draw() {
 		a.projectJudge()
 	}
 	b.Append(gtk.NewSeparator(gtk.OrientationHorizontal))
-	b.Append(paragraph(tr("Test uses the current rules and may contact the configured reviewer. The command is never executed."), "dim-label"))
+	b.Append(paragraph(approvalTestHelp(scope), "dim-label"))
 	command := field("", tr("Example command or tool operation"))
+	command.ConnectChanged(a.changed)
 	test := button(tr("Test"), func() {
 		if strings.TrimSpace(command.Text()) != "" {
 			a.apply(command.Text())
@@ -160,6 +160,14 @@ func (a *approvalEditor) draw() {
 	save.ConnectClicked(func() { a.apply("") })
 	b.Append(save)
 	a.changed()
+}
+
+func approvalTestHelp(project string) string {
+	help := tr("Test uses the current rules and may contact the configured reviewer. The command is never executed.")
+	if project == "" {
+		help += "\n" + tr("Without a selected project, the directory scope is unknown and the test result is provisional.")
+	}
+	return help
 }
 
 func (a *approvalEditor) globalJudge() {
@@ -258,12 +266,9 @@ func (a *approvalEditor) globalJudge() {
 		a.changed()
 	})
 	timeout := field(strconv.Itoa(j.TimeoutSeconds), tr("1 to 30"))
-	conf := field(strconv.FormatFloat(j.MinConfidence, 'f', -1, 64), tr("0.90 to 1"))
 	timeout.ConnectChanged(func() { j.TimeoutSeconds, _ = strconv.Atoi(timeout.Text()); a.changed() })
-	conf.ConnectChanged(func() { j.MinConfidence, _ = strconv.ParseFloat(conf.Text(), 64); a.changed() })
 	b.Append(namedField(tr("Timeout (s)"), timeout))
-	b.Append(namedField(tr("Min confidence"), conf))
-	b.Append(paragraph(tr("Timeout must be 1–30 whole seconds. Minimum confidence must be 0.90–1.00. Risk is advisory."), "dim-label"))
+	a.thresholdControl()
 	template := "http"
 	info := tr("HTTP reviewers use fixed messages. Policy notes are omitted.")
 	if j.Preset == "session" {
@@ -295,6 +300,46 @@ func (a *approvalEditor) notes(prompt string, exclusions []string, setPrompt fun
 	b.Append(area)
 }
 
+func (a *approvalEditor) thresholdControl() {
+	id := a.project
+	spin := gtk.NewSpinButtonWithRange(0, 100, 1)
+	spin.SetValue(float64(a.judge.DangerThreshold))
+	if id == "" {
+		spin.ConnectValueChanged(func() {
+			a.judge.DangerThreshold = spin.ValueAsInt()
+			a.changed()
+		})
+	} else {
+		override := a.judge.Projects[id].DangerThreshold
+		if override != nil {
+			spin.SetValue(float64(*override))
+		}
+		inherit := check(fmt.Sprintf(tr("Use global threshold (%d)"), a.judge.DangerThreshold), override == nil)
+		spin.SetSensitive(override != nil)
+		update := func() {
+			project := a.judge.Projects[id]
+			project.DangerThreshold = nil
+			if !inherit.Active() {
+				n := spin.ValueAsInt()
+				project.DangerThreshold = &n
+			}
+			a.judge.Projects[id] = project
+			a.changed()
+		}
+		spin.ConnectValueChanged(update)
+		inherit.ConnectToggled(func() {
+			spin.SetSensitive(!inherit.Active())
+			if inherit.Active() {
+				spin.SetValue(float64(a.judge.DangerThreshold))
+			}
+			update()
+		})
+		a.panel.Append(inherit)
+	}
+	a.panel.Append(namedField(tr("Auto-approve below"), spin))
+	a.panel.Append(paragraph(tr("Danger ranges from 0 to 100. Scores at or above the threshold require manual approval."), "dim-label"))
+}
+
 func (a *approvalEditor) projectJudge() {
 	b, id := a.panel, a.project
 	v := a.judge.Projects[id]
@@ -315,6 +360,7 @@ func (a *approvalEditor) projectJudge() {
 		a.judge.Projects[id] = o
 		a.changed()
 	})))
+	a.thresholdControl()
 	b.Append(paragraph(tr("Project notes follow global notes. Editing exclusions here replaces the global exclusions for this project."), "dim-label"))
 	exclusions := a.judge.Exclusions
 	if v.Exclusions != nil {
@@ -405,10 +451,35 @@ func candidateJudge(j state.JudgeSettings) state.JudgeSettings {
 	return j
 }
 
+type approvalPreview struct {
+	Allow                   bool
+	Reason, Summary, Route  string
+	Danger, DangerThreshold *int
+}
+
+func (p approvalPreview) text() string {
+	decision := tr("Manual review")
+	if p.Allow {
+		decision = tr("Allow")
+	}
+	lines := []string{decision + "  ·  " + approvalLabel(p.Route)}
+	if p.Route == "model" {
+		if score := dangerScore(p.Danger, p.DangerThreshold); score != "" {
+			lines = append(lines, score)
+		}
+	}
+	for _, message := range []string{p.Summary, p.Reason} {
+		if message != "" {
+			lines = append(lines, approvalMessage(message))
+		}
+	}
+	return strings.Join(lines, "\n")
+}
+
 func (a *approvalEditor) apply(command string) {
 	j := candidateJudge(a.judge)
-	if j.TimeoutSeconds < 1 || j.TimeoutSeconds > 30 || math.IsNaN(j.MinConfidence) || j.MinConfidence < .90 || j.MinConfidence > 1 {
-		a.status.SetText(tr("Timeout must be 1–30 whole seconds. Minimum confidence must be 0.90–1.00. Risk is advisory."))
+	if j.TimeoutSeconds < 1 || j.TimeoutSeconds > 30 {
+		a.status.SetText(tr("Timeout must be 1–30 whole seconds."))
 		return
 	}
 	dests, err := needsConsent(a.confirmed, j)
@@ -424,22 +495,14 @@ func (a *approvalEditor) apply(command string) {
 		if command != "" {
 			a.status.SetText(tr("Working…"))
 			args := params{"command": command, "projectID": a.project, "settings": params{"patterns": a.patterns}, "judge": j}
-			var outcome struct {
-				Allow           bool
-				Reason, Summary string
-				DurationMS      int
-			}
+			var outcome approvalPreview
 			a.w.rpc("autoApproval.test", args, &outcome, func(err error) {
 				a.panel.SetSensitive(true)
 				if err != nil {
 					a.status.SetText(errorText(err))
 					return
 				}
-				decision := tr("Manual review")
-				if outcome.Allow {
-					decision = tr("Allow")
-				}
-				a.status.SetText(strings.TrimSpace(decision + "\n" + approvalMessage(outcome.Summary) + "\n" + approvalMessage(outcome.Reason)))
+				a.status.SetText(outcome.text())
 			})
 			return
 		}
@@ -535,6 +598,7 @@ func (a *approvalEditor) history(s session, rules *gtk.TextView) {
 	var history struct {
 		Entries []struct {
 			ID, Title, Source, Outcome, Reason, Summary, Execution, Model string
+			ApprovalDanger, ApprovalDangerThreshold                       *int
 			LatencyMS                                                     *int64
 			Suggestions, Operations                                       []string
 			RuleLines                                                     []int
@@ -637,6 +701,9 @@ func (a *approvalEditor) history(s session, rules *gtk.TextView) {
 			if item.Source == "secret" {
 				card.Append(label(tr("Sensitive operation  ·  arguments hidden")))
 			} else {
+				if score := dangerScore(item.ApprovalDanger, item.ApprovalDangerThreshold); score != "" {
+					card.Append(paragraph(score, "strong"))
+				}
 				if audit := approvalAudit(item.Model, item.LatencyMS, item.Execution); audit != "" {
 					card.Append(paragraph(audit, "dim-label"))
 				}
@@ -836,7 +903,7 @@ func judgeChanges(saved, edited state.JudgeSettings, initialProvider string) par
 	add("prompt", saved.Prompt, edited.Prompt)
 	add("consentProvider", saved.ConsentProvider, edited.ConsentProvider)
 	add("timeoutSeconds", saved.TimeoutSeconds, edited.TimeoutSeconds)
-	add("minConfidence", saved.MinConfidence, edited.MinConfidence)
+	add("dangerThreshold", saved.DangerThreshold, edited.DangerThreshold)
 	if !slices.Equal(saved.Exclusions, edited.Exclusions) {
 		patch["exclusions"] = append([]string{}, edited.Exclusions...)
 	}
@@ -900,6 +967,9 @@ func rebaseJudgePatch(patch params, saved, latest state.JudgeSettings) (params, 
 			}
 			if !reflect.DeepEqual(old.Enabled, edited.Enabled) {
 				current.Enabled = edited.Enabled
+			}
+			if !reflect.DeepEqual(old.DangerThreshold, edited.DangerThreshold) {
+				current.DangerThreshold = edited.DangerThreshold
 			}
 			if !reflect.DeepEqual(old.Prompt, edited.Prompt) {
 				current.Prompt = edited.Prompt

@@ -29,9 +29,9 @@ var japaneseUI = map[string]string{
 	"Low contrast. Body text adjusted for readability.": "コントラストが低いため本文の色を調整しました。",
 	"Select a fixed theme or edit the light and dark themes to follow your desktop. Preview with the arrow keys. Save to keep your choices.": "テーマを固定するか、ライトとダークのテーマを設定してデスクトップに合わせます。矢印キーでプレビューし、保存して反映してください。",
 
-	"Rule syntax and examples":                         "ルールの書式と例",
-	"Review the latest 100 approvals across sessions…": "全セッションの直近100件の承認を確認…",
-	"Timeout must be 1–30 whole seconds. Minimum confidence must be 0.90–1.00. Risk is advisory.":         "タイムアウトは1〜30秒の整数、確信度の下限は0.90〜1.00で指定してください。リスクは参考情報です。",
+	"Rule syntax and examples":                                                                            "ルールの書式と例",
+	"Review the latest 100 approvals across sessions…":                                                    "全セッションの直近100件の承認を確認…",
+	"Timeout must be 1–30 whole seconds.":                                                                 "タイムアウトは1〜30秒の整数で指定してください。",
 	"HTTP reviewers use fixed messages. Policy notes are omitted.":                                        "HTTP の判定では固定メッセージを使います。ポリシーメモは送信しません。",
 	"Global notes come first, followed by project notes. The reviewer receives the operation separately.": "全体のメモ、プロジェクトのメモの順に追加します。判定対象の操作は別の項目に入ります。",
 	"Default prompt": "標準プロンプト",
@@ -51,13 +51,13 @@ var japaneseUI = map[string]string{
 	"After":                                "変更後",
 	"Review the changes, then check matches. Nothing has been saved.": "変更内容を確認し、一致する履歴を調べてください。まだ保存されていません。",
 
-	"Low risk":                 "低リスク",
-	"Medium risk":              "中リスク",
-	"High risk":                "高リスク",
-	"Confidence %.0f%%":        "確信度 %.0f%%",
-	"Deny once":                "今回のみ拒否",
-	"Always deny":              "常に拒否",
-	"Pending approvals  ·  %d": "承認待ち  ·  %d 件",
+	"Danger %d/100  ·  Threshold %d": "危険度 %d/100  ·  閾値 %d",
+	"Local check":                    "ローカル判定",
+	"High danger":                    "危険度が高い操作",
+	"Review unavailable":             "判定不可",
+	"Deny once":                      "今回のみ拒否",
+	"Always deny":                    "常に拒否",
+	"Pending approvals  ·  %d":       "承認待ち  ·  %d 件",
 	"Answer this request on the computer running the session.":                                                                                          "セッションを実行中のコンピュータで回答してください。",
 	"The approval changed. Check the session before answering again.":                                                                                   "承認の状態が変わりました。もう一度回答する前にセッションを確認してください。",
 	"Choose Review unresolved approvals, check for side effects, then Mark reviewed. Check the conversation and queue before sending your draft again.": "「未解決の承認を確認」で操作の影響を確認し、「確認済みにする」を選んでください。下書きの再送前に会話とキューを確認してください。",
@@ -226,7 +226,7 @@ var japaneseUI = map[string]string{
 
 	"%v / %v tokens":                    "%v / %v トークン",
 	"%v tokens":                         "%v トークン",
-	"0.90 to 1":                         "0.90 ～ 1",
+	"Use global threshold (%d)":         "全体の閾値（%d）を使用",
 	"1 to 30":                           "1 ～ 30",
 	"1 tool event":                      "ツールのイベント 1 件",
 	"2006-01-02 15:04:05":               "2006年1月2日 15:04:05",
@@ -598,7 +598,8 @@ var japaneseUI = map[string]string{
 	"Mermaid diagram":                "Mermaid 図",
 	"Mermaid source":                 "Mermaid のソース",
 	"Message queued. Could not start the run. ": "メッセージをキューに入れましたが、実行を開始できませんでした。 ",
-	"Min confidence":                     "確信度の下限",
+	"Auto-approve below":                        "この値未満で自動承認",
+	"Danger ranges from 0 to 100. Scores at or above the threshold require manual approval.": "危険度は0〜100です。閾値と同じか、それ以上の場合は手動承認が必要です。",
 	"Missing %s acknowledgement":         "%s の確認応答がありません",
 	"Mobile notifications":               "モバイル通知",
 	"Model":                              "モデル判定",
@@ -929,6 +930,7 @@ var japaneseUI = map[string]string{
 	"System":                    "システム設定に従う",
 	"Test":                      "テスト",
 
+	"Without a selected project, the directory scope is unknown and the test result is provisional.":      "プロジェクト未選択時はディレクトリの範囲が不明なため、テスト結果は仮判定です。",
 	"Test uses the current rules and may contact the configured reviewer. The command is never executed.": "現在のルールでテストします。設定によっては判定先に送信します。コマンドは実行しません。",
 
 	"Text  ·  %d characters": "テキスト  ·  %d 文字",
@@ -1085,6 +1087,7 @@ var japaneseStates = map[string]string{
 }
 
 var japaneseProblems = map[string]string{
+	"Another Shiori core is using this state directory. Close the other core or set daemon.enabled to true in local/config.json to connect to the running daemon.": "別の Shiori コアが同じ保存先を使用中です。別のコアを終了するか、起動中のデーモンに接続するには local/config.json で daemon.enabled を true にしてください。",
 
 	"A unique registered project must match the working and additional directories": "作業ディレクトリと追加ディレクトリが一致する登録済みプロジェクトが1件必要です。",
 
@@ -1180,7 +1183,7 @@ var japaneseProblems = map[string]string{
 	"invalid judge endpoint":                              "判定用の接続先が正しくありません。",
 	"invalid judge evidence":                              "判定の検証記録が正しくありません。",
 	"invalid judge exclusion":                             "除外条件の正規表現または長さが正しくありません。",
-	"invalid judge limits":                                "タイムアウトは 1〜30 秒、最低信頼度は 0.90〜1.00 の範囲で指定してください。",
+	"invalid judge limits":                                "タイムアウトは1〜30秒、危険度の閾値は0〜100の範囲で指定してください。",
 	"invalid judge model":                                 "判定用のモデルが正しくありません。",
 	"invalid judge model or effort":                       "判定用のモデルまたは推論の強度が正しくありません。",
 	"invalid judge preset":                                "判定のプリセットが正しくありません。",
@@ -1205,6 +1208,9 @@ var japaneseProblems = map[string]string{
 }
 
 var approvalLabels = map[string]string{
+	"local":             "Local check",
+	"static":            "Allowlist",
+	"unavailable":       "Review unavailable",
 	"accept":            "Allowed",
 	"acceptForSession":  "Allow for this session",
 	"allow_always":      "Always allow",
@@ -1226,6 +1232,15 @@ var approvalLabels = map[string]string{
 }
 
 var japaneseApprovals = map[string]string{
+	"This Git operation requires manual approval.":                   "この Git 操作には手動承認が必要です。",
+	"A custom Git output path or worktree requires manual approval.": "Git の出力先や worktree を指定する操作には手動承認が必要です。",
+	"Changing worktrees requires manual approval.":                   "worktree の変更には手動承認が必要です。",
+	"Changes outside the working directory require manual approval.": "作業ディレクトリ外の変更には手動承認が必要です。",
+	"Recursive deletion requires manual approval.":                   "再帰的な削除には手動承認が必要です。",
+	"GitHub changes and API requests require manual approval.":       "GitHub の変更や API リクエストには手動承認が必要です。",
+	"Destructive operations require manual approval.":                "破壊的な操作には手動承認が必要です。",
+	"External transfer requires manual approval.":                    "外部とのデータ転送には手動承認が必要です。",
+	"Shiori did not approve this request.":                           "Shiori はこのリクエストを承認しませんでした。",
 
 	"A potential secret was detected. Manual approval is required.": "秘密情報の可能性がある文字列を検出しました。手動承認が必要です。",
 
@@ -1263,15 +1278,15 @@ var japaneseApprovals = map[string]string{
 
 	"Dynamic arguments, redirection or unsupported shell syntax require manual review.": "動的な引数、リダイレクト、または未対応のシェル構文を含むため、手動で確認してください。",
 
-	"Matched a static command rule.":                       "固定のコマンドルールに一致しました。",
-	"Matched an allow rule.":                               "許可ルールに一致しました。",
-	"Merges a pull request.":                               "プルリクエストをマージします。",
-	"Merging requires manual approval.":                    "マージには手動承認が必要です。",
-	"Model confidence was below the configured threshold.": "モデルの確信度が設定したしきい値を下回りました。",
-	"Model decision":                                       "モデル判定",
-	"No applicable allow rule. Model review is disabled.":  "適用できる許可ルールがなく、モデル判定は無効です。",
-	"No matching rule or enabled session reviewer.":        "一致するルールがなく、セッションによる自動判定も無効です。",
-	"Not sent to the review provider.":                     "判定用プロバイダには送信していません。",
+	"Matched a static command rule.":                      "固定のコマンドルールに一致しました。",
+	"Matched an allow rule.":                              "許可ルールに一致しました。",
+	"Merges a pull request.":                              "プルリクエストをマージします。",
+	"Merging requires manual approval.":                   "マージには手動承認が必要です。",
+	"Danger was at or above the configured threshold.":    "危険度が設定した閾値以上でした。",
+	"Model decision":                                      "モデル判定",
+	"No applicable allow rule. Model review is disabled.": "適用できる許可ルールがなく、モデル判定は無効です。",
+	"No matching rule or enabled session reviewer.":       "一致するルールがなく、セッションによる自動判定も無効です。",
+	"Not sent to the review provider.":                    "判定用プロバイダには送信していません。",
 
 	"Only a single explicit push from the current branch to the same non-default branch on the registered origin is eligible.": "自動承認の対象は、現在のブランチから登録済みの origin の同名ブランチへ、送信元と送信先を明示した単独の push のみです。デフォルトブランチは対象外です。",
 
@@ -1315,7 +1330,9 @@ var japaneseApprovals = map[string]string{
 
 	"The reviewer approved a verified push to the current PR branch.": "現在の PR ブランチへの push であることを確認し、モデルが許可しました。",
 
-	"The reviewer approved this operation at or above the confidence threshold.": "モデルが許可と判定し、信頼度が設定した基準を満たしました。",
+	"Danger was below the configured threshold.":                "危険度が設定した閾値を下回りました。",
+	"Registering automatic execution requires manual approval.": "自動実行の登録には手動承認が必要です。",
+	"The review request exceeded the 16 KiB HTTP body limit.":   "判定リクエストの HTTP 本文が上限の 16 KiB を超えました。",
 
 	"The reviewer classified this as a local commit.": "モデルがローカルのコミットと判定しました。",
 

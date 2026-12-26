@@ -127,20 +127,20 @@ public enum UILanguage: String, CaseIterable, Sendable {
         }
     }
 
-    public func approvalInsight(confidence: Double?, risk: String?) -> String? {
+    public func approvalInsight(_ danger: ApprovalDanger) -> String {
+        resolved() == .japanese
+            ? "危険度 \(danger.score)/100 · 判定時の閾値 \(danger.threshold)"
+            : "Danger \(danger.score)/100 · Threshold \(danger.threshold)"
+    }
+
+    public func approvalRoute(_ route: String?) -> String {
         let ja = resolved() == .japanese
-        var parts: [String] = []
-        if let confidence, (0...1).contains(confidence) {
-            let percent = confidence.formatted(.percent.precision(.fractionLength(0...2)).locale(Locale(identifier: ja ? "ja_JP" : "en_US")))
-            parts.append(ja ? "判定の確信度 \(percent)" : "Decision confidence: \(percent)")
+        switch route {
+        case "local": return ja ? "ローカル判定（手動承認）" : "Local check (manual)"
+        case "static": return ja ? "許可ルール" : "Allow rule"
+        case "model": return ja ? "モデル判定" : "Model review"
+        default: return ja ? "判定不可" : "Unavailable"
         }
-        switch risk {
-        case "low": parts.append(ja ? "リスク 低" : "Risk: Low")
-        case "medium": parts.append(ja ? "リスク 中" : "Risk: Medium")
-        case "high": parts.append(ja ? "リスク 高" : "Risk: High")
-        default: break
-        }
-        return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 
     // Stored events and previews contain English core messages alongside free-form model text.
@@ -152,8 +152,16 @@ public enum UILanguage: String, CaseIterable, Sendable {
             return "タイムアウトは1〜30秒の整数で入力してください。"
         case "The approval destination changed. Reopen settings and confirm the new destination.":
             return "自動承認の送信先が変更されました。設定を開き直して新しい送信先を確認してください。"
-        case "Minimum confidence must be between 0.90 and 1.00.":
-            return "最低信頼度は0.90〜1.00の範囲で入力してください。"
+        case "Danger threshold must be a whole number between 0 and 100.":
+            return "危険度の閾値は0〜100の整数で入力してください。"
+        case "Danger was below the configured threshold.":
+            return "危険度が設定した閾値を下回りました。"
+        case "Danger was at or above the configured threshold.":
+            return "危険度が設定した閾値以上でした。"
+        case "Registering automatic execution requires manual approval.":
+            return "自動実行の登録には手動承認が必要です。"
+        case "The review request exceeded the 16 KiB HTTP body limit.":
+            return "判定リクエストが HTTP 本文の上限（16 KiB）を超えました。"
         case "Matched an allow rule.": return "許可ルールに一致しました。"
         case "No applicable allow rule. Model review is disabled.":
             return "適用できる許可ルールがなく、モデル判定は無効です。"
@@ -293,7 +301,7 @@ public enum UIString: String, CaseIterable, Sendable {
     case approvalDeniedMatch, approvalMatch, approvalDenied, approvalPending
     case approvalSecret
     case judgeLimits, autoApproval, judgeSession, judgePrompt, judgeAppend, judgeConsented, judgeConfirm, judgeConfirmTitle, judgeTest, judgeTestInfo, judgeAllow, judgeAsk
-    case judgeProject, judgeGlobalSettings, judgeEffectiveProject, judgeEnable, judgeEnabled, judgePreset, judgeBaseURL, judgeModel, judgeModelID, judgeTimeout, judgeConfidence, judgeExclusions, judgeEffectiveDestination, judgeNoInheritedKey, judgeConsent, judgeTitle, judgeKeyConfigured, judgeKeyMissing, judgeNewKey, judgeReplaceKey, judgeClearKey, judgeKeyInfo, judgeCredential, judgeNotSet, judgeOverride, judgeSettingsError, judgeCustom
+    case judgeProject, judgeGlobalSettings, judgeEffectiveProject, judgeEnable, judgeEnabled, judgePreset, judgeBaseURL, judgeModel, judgeModelID, judgeTimeout, judgeDangerThreshold, judgeExclusions, judgeEffectiveDestination, judgeNoInheritedKey, judgeConsent, judgeTitle, judgeKeyConfigured, judgeKeyMissing, judgeNewKey, judgeReplaceKey, judgeClearKey, judgeKeyInfo, judgeCredential, judgeNotSet, judgeOverride, judgeSettingsError, judgeCustom
     case editorColors, loadPalette, invalidPalette
     case themeMovePanel, themeAutomatic, themeFixed, themeEditing
     case themeLight, themeDark, themeSearch, themeAppearance
@@ -371,6 +379,8 @@ public enum UIString: String, CaseIterable, Sendable {
     case searchThreadsPlain
     case searchThreadsEllipsis
     case clearSearch
+    case collapseAllProjects
+    case expandAllProjects
     case noMatchingThreads
     case noThreadsYet
     case addProject
@@ -925,7 +935,7 @@ public enum UIString: String, CaseIterable, Sendable {
             case .judgeConfirm: "送信に同意"
             case .judgeConfirmTitle: "判定用のデータを送信する？"
             case .judgeTest: "判定テスト"
-            case .judgeTestInfo: "保存前の設定で判定する。入力したコマンドは実行しない。既存ブランチへの push は gh で GitHub の PR を照合する。"
+            case .judgeTestInfo: "保存前の設定で判定する。入力したコマンドは実行しない。"
             case .judgeAllow: "自動承認"
             case .judgeAsk: "手動承認が必要"
             case .judgeProject: "プロジェクト"
@@ -938,7 +948,7 @@ public enum UIString: String, CaseIterable, Sendable {
             case .judgeModel: "モデル"
             case .judgeModelID: "モデル ID"
             case .judgeTimeout: "タイムアウト（秒）"
-            case .judgeConfidence: "最低信頼度"
+            case .judgeDangerThreshold: "自動承認の閾値"
             case .judgeExclusions: "除外正規表現（1 行に 1 件）"
             case .judgeEffectiveDestination: "実効送信先"
             case .judgeNoInheritedKey: "この送信先には全体設定のキーは引き継がれない。"
@@ -1276,6 +1286,8 @@ public enum UIString: String, CaseIterable, Sendable {
             case .searchThreadsPlain: "セッションを検索"
             case .searchThreadsEllipsis: "セッションを検索…"
             case .clearSearch: "検索をクリア"
+            case .collapseAllProjects: "すべてのプロジェクトを閉じる"
+            case .expandAllProjects: "すべてのプロジェクトを開く"
             case .noMatchingThreads: "一致するセッションはありません"
             case .noThreadsYet: "セッションはまだありません"
             case .addProject: "プロジェクトを追加"
@@ -1859,7 +1871,7 @@ public enum UIString: String, CaseIterable, Sendable {
             case .judgeConfirm: "Allow sending"
             case .judgeConfirmTitle: "Send data for approval decisions?"
             case .judgeTest: "Test decision"
-            case .judgeTestInfo: "Test the current settings without running the command. Pushes to existing branches use gh to check GitHub PRs."
+            case .judgeTestInfo: "Test the current settings without running the command."
             case .judgeAllow: "Auto-approve"
             case .judgeAsk: "Manual approval required"
             case .judgeProject: "Project"
@@ -1872,7 +1884,7 @@ public enum UIString: String, CaseIterable, Sendable {
             case .judgeModel: "Model"
             case .judgeModelID: "Model ID"
             case .judgeTimeout: "Timeout (seconds)"
-            case .judgeConfidence: "Minimum confidence"
+            case .judgeDangerThreshold: "Auto-approve below"
             case .judgeExclusions: "Exclusion regexes (one per line)"
             case .judgeEffectiveDestination: "Effective destination"
             case .judgeNoInheritedKey: "This destination does not inherit the global key."
@@ -2210,6 +2222,8 @@ public enum UIString: String, CaseIterable, Sendable {
             case .searchThreadsPlain: "Search sessions"
             case .searchThreadsEllipsis: "Search sessions…"
             case .clearSearch: "Clear search"
+            case .collapseAllProjects: "Collapse all projects"
+            case .expandAllProjects: "Expand all projects"
             case .noMatchingThreads: "No matching sessions"
             case .noThreadsYet: "No sessions yet"
             case .addProject: "Add Project"

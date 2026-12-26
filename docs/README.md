@@ -36,6 +36,7 @@ These files record plans and migration notes. They are not the user guide. Where
 - [Multi-machine sessions design](multi-machine.md)
 - [Approval insight design](approval-insight.md)
 - [Model-assisted approval design](auto-approval.md)
+- [Danger scores for automatic approval](approval-danger.md)
 - [Approval coverage and suggestion safety](approval-policy-design.md)
 - [Session review for routine shell output](approval-shell-p1.md)
 - [Routing shell requests to session review](approval-shell-routing.md)

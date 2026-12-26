@@ -546,7 +546,7 @@ func TestACPAndHookApprovalPrepareTimeoutReason(t *testing.T) {
 		ConsentProvider: "codex",
 		Model:           "gpt-6-luna",
 		TimeoutSeconds:  30,
-		MinConfidence:   0.95,
+		DangerThreshold: 50,
 	}
 	auto, err := json.Marshal(map[string]any{"judge": settings})
 	if err != nil {

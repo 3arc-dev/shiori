@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"math"
 	"net/http"
 	"regexp"
 	"strings"
@@ -21,14 +20,16 @@ type Input struct {
 	Command, Cwd, Tool string
 	Paths              []string
 	Language           string
+	ContainsSecret     func(...any) bool
 }
 type Result struct {
-	Confidence *float64 `json:"-"`
-	Risk       string   `json:"-"`
-	Allow      bool     `json:"allow"`
-	Summary    string   `json:"summary"`
-	Reason     string   `json:"reason"`
-	LatencyMS  int64    `json:"durationMs"`
+	Danger          *int   `json:"danger,omitempty"`
+	DangerThreshold *int   `json:"dangerThreshold,omitempty"`
+	Route           string `json:"route"`
+	Allow           bool   `json:"allow"`
+	Summary         string `json:"summary"`
+	Reason          string `json:"reason"`
+	LatencyMS       int64  `json:"durationMs"`
 }
 
 var admitted = make(chan struct{}, 6)
@@ -41,16 +42,16 @@ var client = &http.Client{CheckRedirect: func(*http.Request, []*http.Request) er
 // The HTTP request and response are always processed outside that transition.
 func Evaluate(parent context.Context, settings state.JudgeSettings, input Input, credential func(context.Context) (string, error), start func(func() error) error) (result Result) {
 	began := time.Now()
-	result.Reason = "manual"
+	result = Result{Route: "unavailable", Reason: "manual"}
 	defer func() { result.LatencyMS = time.Since(began).Milliseconds() }()
-	if parent == nil || settings.Validate() != nil || !settings.Enabled || credential == nil || start == nil {
+	if parent == nil || settings.Validate() != nil || !settings.Enabled || credential == nil || start == nil || input.ContainsSecret == nil {
 		return
 	}
 	ctx, cancel := context.WithDeadline(parent, began.Add(time.Duration(settings.TimeoutSeconds)*time.Second))
 	defer cancel()
 	defer func() {
 		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-			result = Result{Reason: "The model review timed out."}
+			result = Result{Route: result.Route, Reason: "The model review timed out."}
 		}
 	}()
 	select {
@@ -103,12 +104,19 @@ func Evaluate(parent context.Context, settings state.JudgeSettings, input Input,
 		Tool    string   `json:"tool"`
 		Paths   []string `json:"paths"`
 	}{input.Command, input.Cwd, input.Tool, input.Paths})
-	if err != nil || len(data) > 16*1024 || !utf8.Valid(data) || input.Command == "" || input.Cwd == "" || input.Tool == "" {
+	if err != nil || !utf8.Valid(data) || input.Command == "" || input.Cwd == "" || input.Tool == "" {
 		return
 	}
+	oversized := Result{Route: "local", Reason: "The review request exceeded the 16 KiB HTTP body limit."}
+	if len(data) > 16*1024 {
+		return oversized
+	}
 	body, err := json.Marshal(map[string]any{"model": settings.Model, "stream": false, "messages": []any{map[string]string{"role": "system", "content": reviewTemplate(false, input.Language)}, map[string]string{"role": "user", "content": string(data)}}})
-	if err != nil || len(body) > 16*1024 {
+	if err != nil {
 		return
+	}
+	if len(body) > 16*1024 {
+		return oversized
 	}
 	type authResult struct {
 		key string
@@ -147,6 +155,7 @@ func Evaluate(parent context.Context, settings state.JudgeSettings, input Input,
 			return errors.New("invalid transition")
 		}
 		called = true
+		result.Route = "model"
 		go func() {
 			if ctx.Err() != nil {
 				return
@@ -186,15 +195,15 @@ func Evaluate(parent context.Context, settings state.JudgeSettings, input Input,
 	if err != nil || ctx.Err() != nil {
 		return
 	}
-	parsed := parseResponse(payload, settings.MinConfidence)
+	parsed := parseResponse(payload, settings.DangerThreshold, input.ContainsSecret)
 	if ctx.Err() != nil {
 		return
 	}
 	return parsed
 }
 
-func parseResponse(data []byte, minimum float64) Result {
-	invalid := Result{Reason: "The model returned an invalid decision."}
+func parseResponse(data []byte, threshold int, containsSecret func(...any) bool) Result {
+	invalid := Result{Route: "model", Reason: "The model returned an invalid decision."}
 	if len(data) > 64*1024 {
 		return invalid
 	}
@@ -261,43 +270,17 @@ func parseResponse(data []byte, minimum float64) Result {
 	if !ok || content == "" {
 		return invalid
 	}
-	inner, ok := parseJSON([]byte(content))
-	if !ok {
+	result := sessionDecision(content, threshold)
+	if result.Danger == nil || utf8.RuneCountInString(result.Reason) > 256 {
 		return invalid
 	}
-	fields, ok := object(inner, []string{"decision", "reason", "confidence"}, []string{"risk"})
-	if !ok {
-		return invalid
+	if containsSecret(result.Summary, result.Reason) {
+		return Result{Route: "model", Reason: "A potential secret was detected. Manual approval is required."}
 	}
-	decision, ok := fields["decision"].(string)
-	if !ok || (decision != "allow" && decision != "ask") {
-		return invalid
-	}
-	reason, ok := fields["reason"].(string)
-	if !ok || !utf8.ValidString(reason) || utf8.RuneCountInString(reason) > 256 {
-		return invalid
-	}
-	number, ok := fields["confidence"].(json.Number)
-	if !ok {
-		return invalid
-	}
-	confidence, err := number.Float64()
-	if err != nil || math.IsNaN(confidence) || math.IsInf(confidence, 0) || confidence < 0 || confidence > 1 {
-		return invalid
-	}
-	risk, ok := reviewRisk(fields)
-	if !ok {
-		return invalid
-	}
-	result := Result{Confidence: &confidence, Risk: risk}
-	switch {
-	case decision == "ask":
-		result.Reason = "The reviewer requested manual approval."
-	case confidence < minimum:
-		result.Reason = "Model confidence was below the configured threshold."
-	default:
-		result.Allow = true
-		result.Reason = "allowed"
+	result.Summary = ""
+	result.Reason = "Danger was at or above the configured threshold."
+	if result.Allow {
+		result.Reason = "Danger was below the configured threshold."
 	}
 	return result
 }

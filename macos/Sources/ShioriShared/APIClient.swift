@@ -102,6 +102,11 @@ public struct ApprovalHistoryEntry: Decodable, Identifiable, Sendable {
     public let model: String?
     public let latencyMs: Int?
     public let execution: String?
+    public let approvalDanger: Int?
+    public let approvalDangerThreshold: Int?
+    public var danger: ApprovalDanger? {
+        source == "secret" ? nil : ApprovalDanger(approvalDanger, threshold: approvalDangerThreshold)
+    }
 }
 
 public struct ApprovalMatches: Decodable, Sendable {
@@ -142,6 +147,12 @@ public struct AutoApprovalTestResult: Decodable, Equatable, Sendable {
     public let summary: String
     public let reason: String
     public let durationMs: Int
+    public let route: String?
+    public let danger: Int?
+    public let dangerThreshold: Int?
+    public var score: ApprovalDanger? {
+        route == "model" ? ApprovalDanger(danger, threshold: dangerThreshold) : nil
+    }
 }
 
 public struct JudgeSettingsResponse: Decodable, Equatable, Sendable {

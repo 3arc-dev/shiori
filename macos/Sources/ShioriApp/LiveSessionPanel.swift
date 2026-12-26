@@ -1,9 +1,46 @@
 import ShioriCore
 import SwiftUI
 
+extension LiveSession {
+    // Keep the owner projection separate from the replica, including after rewinds.
+    func updates(after synced: [TurnItem]) -> [Turn] {
+        let known = Dictionary(uniqueKeysWithValues: synced.map { ($0.id, $0) })
+        let page = turns ?? []
+        // Earlier synced turns may be outside the loaded history window.
+        let start = page.lastIndex { known[$0.id ?? ""] != nil } ?? 0
+        return page[start...].reversed().compactMap { turn in
+            guard let id = turn.id, let prior = known[id] else { return turn }
+            guard prior.status == "running" else { return nil }
+            let shown = prior.events.filter { $0.type == "text" }.compactMap(\.text).joined()
+            var update = turn
+            update.prompt = nil
+            if let output = turn.output {
+                update.output = output.hasPrefix(shown) ? String(output.dropFirst(shown.count)) : nil
+            }
+            return update
+        }
+    }
+}
+
+struct PeerDangerLabel: View {
+    let danger: ApprovalDanger
+    let language: UILanguage
+
+    var body: some View {
+        if danger.warns {
+            Label(language.approvalInsight(danger), systemImage: "exclamationmark.triangle.fill")
+                .bold().foregroundStyle(.red).padding(6)
+                .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(.red, lineWidth: 2))
+        } else {
+            Text(verbatim: language.approvalInsight(danger))
+        }
+    }
+}
+
 struct LiveSessionPanel: View {
     let store: AppStore
     let control: LiveControl
+    let synced: [TurnItem]
     let language: UILanguage
     let onEscape: () -> Void
     @State private var confirmation: PeerConfirmation?
@@ -27,7 +64,7 @@ struct LiveSessionPanel: View {
                             Text(language.liveProblem(problem)).foregroundStyle(.secondary)
                         }
                         if let api { approvals(live, api: api) }
-                        if let turn = live.turns?.last {
+                        ForEach(live.updates(after: synced), id: \.id) { turn in
                             if let prompt = turn.prompt, !prompt.isEmpty {
                                 Text(verbatim: prompt).foregroundStyle(.secondary)
                             }
@@ -113,7 +150,7 @@ struct LiveSessionPanel: View {
                     "Enable the local daemon and check the connection. Synced history remains available.")
         }
         LiveStorageNotice(control: control, language: language)
-        if let operation = control.pending {
+        if !control.storageFailed, let operation = control.pending {
             LiveReceipt(control: control, operation: operation, language: language,
                         checked: control.session?.online == true ? control.session?.ref : nil,
                         deviceId: control.session?.deviceId)
@@ -131,6 +168,7 @@ struct LiveSessionPanel: View {
         ForEach(live.approvals ?? []) { approval in
             Divider()
             Text(verbatim: language.approvalTitle(approval.title)).bold()
+            if let danger = approval.danger { PeerDangerLabel(danger: danger, language: language) }
             if let summary = approval.approvalSummary { Text(verbatim: language.approvalMessage(summary)) }
             if let reason = approval.approvalReason { Text(verbatim: language.approvalMessage(reason)) }
             if live.scope != "full" {
@@ -149,6 +187,7 @@ struct LiveSessionPanel: View {
                     deviceId \(operation.deviceId) · turnId \(operation.turnId)
                     requestId \(approval.requestId) · optionId \(option.optionId)
                     \(language.approvalTitle(approval.title))
+                    \(approval.danger.map(language.approvalInsight) ?? "")
                     \(language.approvalMessage(approval.approvalSummary ?? ""))
                     \(language.approvalMessage(approval.approvalReason ?? ""))
                     \(approval.command ?? "")

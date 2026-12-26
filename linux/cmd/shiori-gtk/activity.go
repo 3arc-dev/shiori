@@ -118,6 +118,18 @@ func approvalAudit(model string, latency *int64, outcome string) string {
 }
 
 func approvalText(event domain.Event) string {
+	body := approvalBody(event)
+	score, _ := approvalScore(event)
+	if body == "" {
+		return score
+	}
+	if score == "" {
+		return body
+	}
+	return body + "\n" + score
+}
+
+func approvalBody(event domain.Event) string {
 	masked := event["masked"] == true
 	if event["approvalSource"] == "secret" || masked && event["approvalSource"] != "model" {
 		return tr("Sensitive operation\nPotential secret detected. Arguments are hidden. Review this operation manually.")
@@ -170,9 +182,6 @@ func approvalText(event domain.Event) string {
 		if audit := approvalAudit(str(event, "model"), latency, str(event, "outcome")); audit != "" {
 			lines = append(lines, audit)
 		}
-	}
-	if review := approvalScore(event); review != "" {
-		lines = append(lines, review)
 	}
 	return strings.Join(lines, "\n")
 }

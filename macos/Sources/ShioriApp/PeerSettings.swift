@@ -898,6 +898,7 @@ private struct TargetSettings: View {
                         Text(verbatim: target.name).tag(target.name)
                     }
                 }
+                .pickerStyle(.radioGroup)
                 .disabled(work.busy)
             }
             if let target = current.target {
@@ -1231,7 +1232,7 @@ private struct TargetSettings: View {
         let control = current.sessionID.isEmpty ? nil : connections.control(for: ref)
         if let control {
             LiveStorageNotice(control: control, language: language)
-            if let operation = control.pending {
+            if !control.storageFailed, let operation = control.pending {
                 let fresh = current.session?.id == ref.threadId && current.sessionRevision == control.revision
                 LiveReceipt(control: control, operation: operation, language: language,
                             checked: fresh ? ref : nil, deviceId: target.deviceId)
@@ -1251,6 +1252,7 @@ private struct TargetSettings: View {
             ForEach(session.approvals) { approval in
                 Section {
                     Text(verbatim: language.approvalTitle(approval.title)).textSelection(.enabled)
+                    if let danger = approval.danger { PeerDangerLabel(danger: danger, language: language) }
                     if let summary = approval.approvalSummary { Text(verbatim: language.approvalMessage(summary)) }
                     if let reason = approval.approvalReason { Text(verbatim: language.approvalMessage(reason)) }
                     if let command = approval.command {
@@ -1295,6 +1297,7 @@ private struct TargetSettings: View {
         \(target.name) · \(target.machineId)
         \(session.title) · \(session.id)
         \(language.approvalTitle(approval.title))
+        \(approval.danger.map(language.approvalInsight) ?? "")
         \(language.approvalMessage(approval.approvalSummary ?? ""))
         \(language.approvalMessage(approval.approvalReason ?? ""))
         \(approval.command ?? "")

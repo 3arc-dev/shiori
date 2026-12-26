@@ -189,6 +189,7 @@ func (c *commandLine) show(thread domain.Thread, opts options, since time.Time) 
 					continue
 				}
 				request := domain.Event{}
+				copyApprovalScores(request, e)
 				for _, key := range []string{"requestId", "masked", "title", "command", "appName", "bundleId", "serverName", "approvalSummary", "approvalReason", "options"} {
 					if value, ok := e[key]; ok {
 						request[key] = value

@@ -273,9 +273,9 @@ func TestWorkspaceContrast(t *testing.T) {
 		check(colors["wash"], "washText", "washMuted", "washAccent")
 		check(colors["tool"], "toolText", "toolMuted", "toolAlert", "toolAccent")
 		check(colors["request"], "requestText")
-		check(colors["risk"], "riskText")
-		if contrast(colors["riskEdge"], c[0]) < 3 {
-			t.Fatal("low contrast risk indicator", palette.ID)
+		check(colors["danger"], "dangerText")
+		if contrast(colors["dangerEdge"], c[0]) < 3 {
+			t.Fatal("low contrast danger indicator", palette.ID)
 		}
 	}
 }

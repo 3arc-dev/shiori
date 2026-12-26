@@ -594,8 +594,20 @@ struct ContentView: View {
 
     // MARK: - Sidebar
 
+    private func setAllProjectsExpanded(_ expanded: Bool) {
+        guard !isSidebarSearching else { return }
+        let groups = store.groupedThreads
+        if !expanded, let id = sidebarCursor.id,
+           let group = groups.first(where: { $0.moreRowId == id || $0.threads.contains { $0.id == id } }) {
+            sidebarCursor.id = group.headerRowId
+        }
+        store.sidebarExpansion.expandedIds = expanded ? Set(groups.map(\.id)) : []
+        if isSidebarSessionListFocused { sidebarScrollTarget = sidebarCursor.id }
+    }
+
     private var sidebarView: some View {
-        VStack(spacing: 0) {
+        let groups = store.groupedThreads
+        return VStack(spacing: 0) {
             HStack(spacing: 8) {
                 Image(systemName: "magnifyingglass")
                     .foregroundStyle(.secondary)
@@ -627,6 +639,19 @@ struct ContentView: View {
                     .accessibilityLabel(UIString.clearSearch.text(language))
                     .help(UIString.clearSearch.text(language))
                 }
+                Group {
+                    Button(UIString.collapseAllProjects.text(language), systemImage: "chevron.up.2") {
+                        setAllProjectsExpanded(false)
+                    }
+                    .help(UIString.collapseAllProjects.text(language))
+                    Button(UIString.expandAllProjects.text(language), systemImage: "chevron.down.2") {
+                        setAllProjectsExpanded(true)
+                    }
+                    .help(UIString.expandAllProjects.text(language))
+                }
+                .labelStyle(.iconOnly)
+                .buttonStyle(.borderless)
+                .disabled(isSidebarSearching || groups.isEmpty)
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 8)
@@ -641,7 +666,6 @@ struct ContentView: View {
             ScrollViewReader { proxy in
                 ScrollView {
                     VStack(alignment: .leading, spacing: 8) {
-                        let groups = store.groupedThreads
                         let selectedGroupId = selectedSidebarGroupId(in: groups)
                         if groups.isEmpty && store.archivedThreads.isEmpty {
                             Text(isSidebarSearching ? UIString.noMatchingThreads.text(language) : UIString.noThreadsYet.text(language))
@@ -748,6 +772,8 @@ struct ContentView: View {
         case "messages": runSessionShortcut(.messages)
         case "previousField": previousFieldTrigger += 1
         case "search": runSessionShortcut(.search)
+        case "expandAll", "collapseAll":
+            if press.phase == .down { setAllProjectsExpanded(action == "expandAll") }
         case "open", "left", "right":
             guard press.phase == .down, let id = sidebarCursor.id, ids.contains(id) else { return .handled }
             let groups = store.groupedThreads
@@ -1365,7 +1391,8 @@ struct ContentView: View {
 
     private func sidebarThreadHelpText(_ thread: ThreadItem) -> String {
         let status = thread.displayStatus
-        var lines = ["#:\(thread.displayShortId) \(thread.title)"]
+        var lines = ["\(thread.sidebarSessionID) \(thread.title)"]
+        if let owner = thread.ownerDisplayName { lines.append(owner) }
         if let badge = thread.desktopStatus { lines.append(badge.label(language, error: thread.resolvedErrorKind)) }
         if thread.readOnly { lines.append(UIString.readOnly.text(language)) }
         if thread.forkFrom != nil { lines.append(UIString.forkLabel.text(language)) }
@@ -1622,7 +1649,7 @@ struct ContentView: View {
                         if thread.readOnly || thread.isArchived {
                             Divider()
                             if let live = store.liveControl(for: thread) {
-                                LiveSessionPanel(store: store, control: live, language: language) {
+                                LiveSessionPanel(store: store, control: live, synced: thread.turns, language: language) {
                                     editorFocus = .messages
                                 }
                                     .id(live.journal.ref)
@@ -2084,7 +2111,11 @@ struct ContentView: View {
     private func threadHeader(_ thread: ThreadItem) -> some View {
         let isInitialDraft = (thread.turns.isEmpty || thread.isForkDraft) && !thread.isArchived && !thread.readOnly
         let provider = (!thread.isArchived && !thread.readOnly) ? store.activeEditorProvider : thread.provider
+        let owner = thread.readOnly ? store.threads.first {
+            $0.id == thread.id && $0.ownerMachineId == thread.ownerMachineId
+        }?.ownerDisplayName ?? thread.ownerMachineId : nil
         let metadata = [
+            owner.map { "→ " + $0 },
             provider.displayName,
             isInitialDraft ? nil : thread.model,
             isInitialDraft || provider.embedsEffortInModel ? nil : thread.effort?.localizedContentLabel(language),
@@ -2814,11 +2845,11 @@ struct ContentView: View {
         return VStack(alignment: .leading, spacing: compact ? 6 : 10) {
             let requests = store.inlinePermissionRequests
             let count = requests.count
-            let hasHighRisk = requests.contains { isHighRiskApproval($0.approvalRisk) }
+            let warns = requests.contains { $0.danger?.warns == true }
             if count > 0 {
-                Label("\(UIString.contentApprovalRequired.text(language)) (\(count))", systemImage: "hand.raised.fill")
+                Label("\(UIString.contentApprovalRequired.text(language)) (\(count))", systemImage: warns ? "exclamationmark.triangle.fill" : "hand.raised.fill")
                     .shioriFont(.caption, weight: .semibold)
-                    .foregroundStyle(hasHighRisk ? Color.primary : (palette.map { $0.mark(9, on: $0[1]) } ?? .orange))
+                    .foregroundStyle(warns ? Color.red : (palette.map { $0.mark(9, on: $0[1]) } ?? .orange))
                     .accessibilityAddTraits(.isHeader)
             }
             permissionWarning(permissionMode)
@@ -3477,8 +3508,8 @@ private struct QueuedMessagesView: View {
 }
 
 private extension View {
-    func approvalBox(risk: String?, popup: Bool = false) -> some View {
-        let high = isHighRiskApproval(risk)
+    func approvalBox(danger: ApprovalDanger?, popup: Bool = false) -> some View {
+        let high = danger?.warns == true
         let shape = RoundedRectangle(cornerRadius: popup ? 12 : 9)
         let fill: Color = high ? .red.opacity(0.12) : (popup ? .clear : .orange.opacity(0.12))
         return background(fill, in: shape)
@@ -3497,13 +3528,12 @@ private struct ApprovalExplanation: View {
     let context: ApprovalContext?
     let summary: String?
     let reason: String?
-    let confidence: Double?
-    let risk: String?
+    let danger: ApprovalDanger?
     var pending = true
 
     var body: some View {
-        let high = pending && isHighRiskApproval(risk)
-        let insight = language.approvalInsight(confidence: confidence, risk: risk)
+        let high = pending && danger?.warns == true
+        let insight = danger.map(language.approvalInsight)
         let details = context.map(language.approvalDetails) ?? []
         if title != nil || !details.isEmpty || summary != nil || reason != nil || insight != nil {
             let content = VStack(alignment: .leading, spacing: 8) {
@@ -3575,19 +3605,19 @@ private struct PermissionRequestsView: View {
                 if showsHeading {
                     Label(UIString.contentApprovalRequired.text(language), systemImage: "hand.raised.fill")
                         .shioriFont(.caption, weight: .semibold)
-                        .foregroundStyle(isHighRiskApproval(request.approvalRisk) ? Color.primary : .orange)
+                        .foregroundStyle(request.danger?.warns == true ? Color.primary : .orange)
                         .accessibilityAddTraits(.isHeader)
                 }
                 ApprovalExplanation(
                     language: language, title: request.title,
                     context: request.approvalContext, summary: request.approvalSummary, reason: request.approvalReason,
-                    confidence: request.approvalConfidence, risk: request.approvalRisk
+                    danger: request.danger
                 )
                 PermissionActions(request: request, options: request.options, store: store)
             }
             .padding(12)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .approvalBox(risk: request.approvalRisk)
+            .approvalBox(danger: request.danger)
             if !request.commandCandidates.isEmpty {
                 AllowlistButton(candidates: request.commandCandidates, store: store)
             }
@@ -4123,9 +4153,6 @@ struct SidebarSessionLabel: View {
             Text(thread.title)
                 .shioriFont(.callout, weight: selected || unread ? .semibold : .regular)
                 .frame(minWidth: titleSize * 2, maxWidth: .infinity, alignment: .leading)
-            if thread.readOnly {
-                Image(systemName: "lock").accessibilityLabel(UIString.readOnly.text(language))
-            }
             if childCount > 0 {
                 Text("\(childCount)")
                     .help(String(format: UIString.childThreadCount.text(language), Int64(childCount)))
@@ -4164,7 +4191,14 @@ struct SidebarSessionLabel: View {
     }
 
     private var sessionID: some View {
-        Text("#:\(thread.displayShortId)").monospaced()
+        HStack(spacing: 0) {
+            if let prefix = thread.ownerPrefix {
+                Text(verbatim: prefix).truncationMode(.middle)
+                    .frame(maxWidth: prefix.count > 8 ? shioriFontPointSize(.callout, fontSize: fontSize) * 6 : nil, alignment: .trailing)
+            }
+            Text("#:\(thread.displayShortId)").fixedSize()
+        }
+        .monospaced().minimumScaleFactor(0.8)
     }
 
     @ViewBuilder private func trailing(_ status: SessionStatus?, _ state: String) -> some View {
@@ -4768,6 +4802,7 @@ private struct EventRowView: View {
                 VStack(alignment: .leading, spacing: 3) {
                     if event.autoApprovedReason == "model" {
                         Text(UIString.contentModelApproval.text(uiLanguage))
+                        if let danger = event.danger { Text(verbatim: uiLanguage.approvalInsight(danger)) }
                         if let summary = event.approvalSummary { Text(verbatim: uiLanguage.approvalMessage(summary)) }
                         if let detail = event.approvalReason {
                             Text(verbatim: uiLanguage.approvalMessage(detail))
@@ -4802,7 +4837,7 @@ private struct EventRowView: View {
                     ApprovalExplanation(
                         language: uiLanguage, title: event.permissionMessage ?? UIString.contentPermissionRequest.text(uiLanguage),
                         context: event.approvalContext, summary: event.approvalSummary, reason: event.approvalReason,
-                        confidence: event.approvalConfidence, risk: event.approvalRisk, pending: false
+                        danger: event.danger, pending: false
                     )
                     if event.decision == "timed_out" {
                         Text(UIString.contentApprovalTimedOut.text(uiLanguage))
@@ -5601,6 +5636,12 @@ private struct PermissionPopupOverlay: View {
                     }
                     .frame(width: 440)
                     .frame(maxHeight: 560)
+                    .overlay {
+                        if popups.contains(where: { $0.danger?.warns == true }) {
+                            RoundedRectangle(cornerRadius: 12).strokeBorder(.red, lineWidth: 2)
+                                .allowsHitTesting(false)
+                        }
+                    }
                 } else {
                     cards
                 }
@@ -5622,7 +5663,7 @@ private struct PermissionPopupCard: View {
     @AppStorage("fontSize") private var fontSize: Double = 13
 
     var body: some View {
-        let headingColor: Color = isHighRiskApproval(popup.approvalRisk) ? .primary : .orange
+        let headingColor: Color = popup.danger?.warns == true ? .primary : .orange
         // Broader or untyped choices require opening the session to review the full list.
         let contextLabel: String = {
             if let project = popup.projectName, !project.isEmpty {
@@ -5686,7 +5727,7 @@ private struct PermissionPopupCard: View {
             ApprovalExplanation(
                 language: uiLanguage, context: popup.approvalContext,
                 summary: popup.approvalSummary, reason: popup.approvalReason,
-                confidence: popup.approvalConfidence, risk: popup.approvalRisk
+                danger: popup.danger
             )
 
             PermissionActions(request: popup, options: popup.quickOptions, store: store)
@@ -5710,7 +5751,7 @@ private struct PermissionPopupCard: View {
         }
         .padding(12)
         .frame(width: 440, alignment: .leading)
-        .approvalBox(risk: popup.approvalRisk, popup: true)
+        .approvalBox(danger: popup.danger, popup: true)
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
         .shadow(color: .black.opacity(0.18), radius: 12, y: 4)
     }

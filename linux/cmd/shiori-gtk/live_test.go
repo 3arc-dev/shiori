@@ -33,12 +33,24 @@ func TestSyncedActivityPreservesEventsWithoutRunningIndicator(t *testing.T) {
 	}
 }
 
+func TestLiveSyncedWindow(t *testing.T) {
+	s := liveSession{Turns: []liveTurn{{ID: "earlier"}, {ID: "a", Prompt: "old", Output: "abcdef"}, {ID: "b"}, {ID: "c"}}}
+	prior := []domain.Turn{{ID: "a", Status: "running", Events: []domain.Event{{"type": "text", "text": "abc"}}}}
+	if got := s.updates(prior); len(got) != 3 || got[0].ID != "c" || got[1].ID != "b" || got[2].Output != "def" || got[2].Prompt != "" {
+		t.Fatal(got)
+	}
+	prior[0].Status = "completed"
+	if got := s.updates(prior); len(got) != 2 {
+		t.Fatal(got)
+	}
+}
+
 func TestLiveWireAndCapabilities(t *testing.T) {
 	var s liveSession
 	if err := json.Unmarshal([]byte(`{"machineId":"owner","id":"session","name":"host","deviceId":"device","online":true,"scope":"execute","canSend":true,"turnId":"turn","provider":"codex","permissionMode":"inherit","queuedCount":0,"turns":[{"output":"old"},{"output":"latest","truncated":true}]}`), &s); err != nil {
 		t.Fatal(err)
 	}
-	if last := s.latest(); last == nil || last.Output != "latest" || !last.Truncated {
+	if last := s.updates(nil); len(last) != 2 || last[0].Output != "latest" || !last[0].Truncated {
 		t.Fatal("wrong live reply", last)
 	}
 	send := s.command("send")
@@ -207,12 +219,19 @@ func TestLiveIssuePersistsBeforeRPCAndNeverRetries(t *testing.T) {
 func TestLiveInputBoundToTurnAndSettings(t *testing.T) {
 	session := liveFixture()
 	st := liveState{text: make(map[liveTarget]string)}
+	root := t.TempDir()
+	st.restore(root, session.liveRef)
 	st.edit(session.promptCommand(), "next")
 	if st.needsReview(session.promptCommand()) {
 		t.Fatal("unexpected change")
 	}
 	session.TurnID = "other"
 	st.edit(session.promptCommand(), "next edit")
+	st = liveState{text: make(map[liveTarget]string)}
+	st.restore(root, session.liveRef)
+	if st.locked() || st.text[session.liveTarget] != "next edit" {
+		t.Fatal(st)
+	}
 	if !st.needsReview(session.promptCommand()) {
 		t.Fatal("silently retargeted a different turn")
 	}
@@ -285,5 +304,62 @@ func TestLiveOptionLabels(t *testing.T) {
 	request := liveApproval{ApprovalSummary: "summary", ApprovalReason: "reason"}
 	if text := request.description(); !strings.Contains(text, "summary") || !strings.Contains(text, "reason") {
 		t.Fatal(text)
+	}
+}
+
+func TestRetryAcceptedDraftCleanup(t *testing.T) {
+	root := t.TempDir()
+	c := liveFixture().command("enqueue")
+	c.Prompt = "sent"
+	st := liveState{text: make(map[liveTarget]string)}
+	st.restore(root, c.liveRef)
+	st.edit(c, c.Prompt)
+	if err := c.save(root); err != nil {
+		t.Fatal(err)
+	}
+	st.pending = &c
+	path := st.draftPath
+	st.draftPath = filepath.Dir(path)
+	st.finish(root, c, "accepted", nil)
+	if st.storageErr == nil {
+		t.Fatal("expected failed draft cleanup")
+	}
+	st.draftPath = path
+	st.restore(root, c.liveRef)
+	if st.locked() || st.text[c.liveTarget] != "" {
+		t.Fatal(st)
+	}
+}
+
+func TestLiveApprovalDanger(t *testing.T) {
+	prev := japanese
+	defer func() { japanese = prev }()
+	for _, tc := range []struct {
+		fields, score string
+		high, ja      bool
+	}{
+		{`"approvalDanger":89,"approvalDangerThreshold":0`, "Danger 89/100  ·  Threshold 0", false, false},
+		{`"approvalDanger":90,"approvalDangerThreshold":0`, "⚠  Danger 90/100  ·  Threshold 0", true, false},
+		{`"approvalDanger":100,"approvalDangerThreshold":100`, "⚠  危険度 100/100  ·  閾値 100", true, true},
+		{`"approvalDanger":90`, "", false, false},
+		{`"approvalDangerThreshold":0`, "", false, false},
+		{`"approvalDanger":90,"approvalDangerThreshold":101`, "", false, false},
+		{`"title":"Sensitive operation","approvalReason":"A potential secret was detected. Manual approval is required."`, "", false, false},
+	} {
+		japanese = tc.ja
+		var a liveApproval
+		if err := json.Unmarshal([]byte("{"+tc.fields+"}"), &a); err != nil {
+			t.Fatal(err)
+		}
+		want := a.body()
+		if tc.score != "" {
+			want = tc.score + "\n" + want
+		}
+		if got := a.description(); got != want {
+			t.Fatalf("%s: got %q, want %q", tc.fields, got, want)
+		}
+		if heading := liveApprovalHeading([]liveApproval{{}, a}); strings.Contains(heading, "⚠") != tc.high {
+			t.Fatal(tc.fields, heading)
+		}
 	}
 }

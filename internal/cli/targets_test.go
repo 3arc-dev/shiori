@@ -25,10 +25,10 @@ import (
 // The desktop client only holds a local socket. Exercise that exact service
 // registry against a real pinned HTTPS receiver with throwaway credentials.
 func peerDesktop(t *testing.T, s *state.Store) *connect.Client {
-	methods := socketapi.Methods{}
+	methods := (&commandLine{store: s}).desktopReadMethods(nil, func(err error) { t.Error(err) }, true)
 	stop := setupRemote(t.Context(), s, "test", methods, nil, func(err error) { t.Error(err) })
 	t.Cleanup(stop)
-	server := httptest.NewServer(socketapi.NewMux(wire.Daemon, methods, socketapi.ResponseLimit))
+	server := httptest.NewServer(socketapi.NewMux(wire.Daemon|wire.UI, methods, socketapi.ResponseLimit))
 	t.Cleanup(server.Close)
 	return connect.NewClient(connecthttp.NewTransport(server.Client(), server.URL))
 }

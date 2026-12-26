@@ -35,6 +35,7 @@ final class PermissionApprovalCardTests: XCTestCase {
               },
               {
                 "type": "permission", "requestId": "req-1", "title": "Control Terminal",
+                "approvalDanger": 90, "approvalDangerThreshold": 0,
                 "options": [
                   {"optionId": "accept-1", "name": "Allow", "kind": "allow_once"},
                   {"optionId": "decline-1", "name": "Deny", "kind": "reject_once"}
@@ -48,6 +49,8 @@ final class PermissionApprovalCardTests: XCTestCase {
             return XCTFail("expected pending state")
         }
         XCTAssertEqual(items.map(\.requestID), ["req-1"])
+        XCTAssertEqual(items.first?.danger, ApprovalDanger(90, threshold: 0))
+        XCTAssertEqual(items.first?.danger?.warns, true)
     }
 
     func testResolveExtractsMultiplePendingPermissionsWithMetadataAndExcludesResolvedOrAutoApproved() throws {
@@ -146,6 +149,7 @@ final class PermissionApprovalCardTests: XCTestCase {
               },
               {
                 "type": "permission", "requestId": "req-1", "title": "Control Terminal",
+                "approvalDanger": 89, "approvalDangerThreshold": 0,
                 "options": [
                   {"optionId": "accept-1", "name": "Allow", "kind": "allow_once"},
                   {"optionId": "decline-1", "name": "Deny", "kind": "reject_once"}
@@ -159,6 +163,8 @@ final class PermissionApprovalCardTests: XCTestCase {
             return XCTFail("expected pending state")
         }
         XCTAssertEqual(items.map(\.requestID), ["req-1"])
+        XCTAssertEqual(items.first?.danger, ApprovalDanger(89, threshold: 0))
+        XCTAssertEqual(items.first?.danger?.warns, false)
     }
 
     // Keep the full command visible alongside descriptive titles.
