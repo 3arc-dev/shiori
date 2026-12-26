@@ -190,6 +190,9 @@ func (c *commandLine) applyPreferences(root string, b backup) error {
 							return domain.Invalid("Invalid local mobile notification switch")
 						}
 						if mobile.Enabled {
+							if raw, ok := fields["includeProject"]; ok && json.Unmarshal(raw, &mobile.IncludeProject) != nil {
+								return domain.Invalid("Invalid local mobile notification project switch")
+							}
 							if raw, ok := fields["endpoint"]; ok && json.Unmarshal(raw, &mobile.Endpoint) != nil {
 								return domain.Invalid("Invalid local mobile notification destination")
 							}

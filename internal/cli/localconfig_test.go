@@ -647,6 +647,12 @@ func TestSettings(t *testing.T) {
 		t.Fatal(err)
 	}
 	check("mobileNotifications.enabled", "false", "machine", "set", "mobileNotifications.enabled", "false")
+	if err := os.WriteFile(path, []byte(`{"mobileNotifications":{"includeProject":123,"endpoint":"https://example.com/private"}}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if run("set", "mobileNotifications.enabled", "true") == nil {
+		t.Fatal("enabled notifications with a malformed project switch")
+	}
 	for _, key := range []string{"enabled", "includeProject"} {
 		if err := os.WriteFile(path, []byte(`{"mobileNotifications":{"enabled":`+strconv.FormatBool(key == "includeProject")+`,"endpoint":" https://example.com/private "}}`), 0600); err != nil {
 			t.Fatal(err)
