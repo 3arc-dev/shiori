@@ -18,8 +18,12 @@ The outline tracks the keyboard cursor. The filled row marks the open session.
   and Ctrl+D/U to move about half a page.
 - Enter opens a session while keeping list focus, toggles a project, or
   activates Show More or Show Fewer.
-- Use l to expand a project or open a session and focus messages. Use h to
-  move to the project header, then h again to collapse it.
+- Use l to expand a project or a parent session. On an expanded parent or a
+  session without children, l opens the session and focuses messages.
+- Use h to collapse an expanded parent session. On other active session
+  rows outside search, h moves to the project header. Press h there to
+  collapse the project.
+  Archived rows have no project header. Search keeps child sessions visible.
 - Shift+H collapses all projects and Shift+L expands them. The double
   chevrons beside search do the same. Search keeps matching projects open.
   For an existing custom keymap, add `sidebar.collapseAll shift+h` and

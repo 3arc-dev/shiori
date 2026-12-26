@@ -41,6 +41,12 @@ enum SessionShortcut: String, CaseIterable, Identifiable {
     }
 }
 
+extension SidebarThreadFamily {
+    func shouldToggleDisclosure(_ action: String, expanded: Bool) -> Bool {
+        !children.isEmpty && (expanded ? action == "left" : action == "right")
+    }
+}
+
 struct SidebarCursor {
     var id: String?
 
