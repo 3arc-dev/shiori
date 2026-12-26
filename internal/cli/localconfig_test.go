@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -634,12 +635,27 @@ func TestSettings(t *testing.T) {
 	if run("set", "mobileNotifications.includeProject", "true") == nil {
 		t.Fatal("accepted an invalid active endpoint")
 	}
-	if err := os.WriteFile(path, []byte(`{"mobileNotifications":{"endpoint":" https://example.com/private "}}`), 0600); err != nil {
+	if err := os.WriteFile(path, []byte(`{"mobileNotifications":null}`), 0600); err != nil {
 		t.Fatal(err)
 	}
-	check("mobileNotifications.enabled", "true", "machine", "set", "mobileNotifications.enabled", "true")
-	if json.Unmarshal(mustRead(t, path), &config) != nil || config["mobileNotifications"]["endpoint"] != "https://example.com/private" {
-		t.Fatal("endpoint not normalized")
+	for _, args := range [][]string{{"get", "mobileNotifications.enabled"}, {"set", "mobileNotifications.enabled", "false"}} {
+		if err := run(args...); err == nil || !strings.Contains(err.Error(), "Invalid local settings section") {
+			t.Fatalf("unexpected diagnostic: %v", err)
+		}
+	}
+	if err := os.WriteFile(path, []byte(`{"mobileNotifications":{"enabled":true,"endpoint":123}}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	check("mobileNotifications.enabled", "false", "machine", "set", "mobileNotifications.enabled", "false")
+	for _, key := range []string{"enabled", "includeProject"} {
+		if err := os.WriteFile(path, []byte(`{"mobileNotifications":{"enabled":`+strconv.FormatBool(key == "includeProject")+`,"endpoint":" https://example.com/private "}}`), 0600); err != nil {
+			t.Fatal(err)
+		}
+		check("mobileNotifications."+key, "true", "machine", "set", "mobileNotifications."+key, "true")
+		var saved map[string]map[string]any
+		if json.Unmarshal(mustRead(t, path), &saved) != nil || saved["mobileNotifications"]["endpoint"] != "https://example.com/private" {
+			t.Fatal("endpoint not normalized")
+		}
 	}
 	if runtime.GOOS == "linux" {
 		check("linux.FontFamily", `""`, "machine", "get", "linux.FontFamily")

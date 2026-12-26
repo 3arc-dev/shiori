@@ -179,30 +179,29 @@ func (c *commandLine) applyPreferences(root string, b backup) error {
 				for section, values := range b {
 					fields := preferences{}
 					if raw, ok := config[section]; ok && (json.Unmarshal(raw, &fields) != nil || fields == nil) {
-						return invalidBackup
+						return domain.Invalid("Invalid local settings section: " + section)
 					}
-					for k, v := range values {
-						fields[k] = v
-					}
-					merged, err := json.Marshal(fields)
-					if err != nil {
-						return err
-					}
+					maps.Copy(fields, values)
 					if section == "mobileNotifications" {
+						// Only the two flags are editable. Always allow disabling
+						// notifications, even if the stored destination is broken.
 						var mobile mobileNotificationsConfig
-						if json.Unmarshal(merged, &mobile) != nil {
-							return invalidBackup
+						if raw, ok := fields["enabled"]; ok && json.Unmarshal(raw, &mobile.Enabled) != nil {
+							return domain.Invalid("Invalid local mobile notification switch")
 						}
 						if mobile.Enabled {
+							if raw, ok := fields["endpoint"]; ok && json.Unmarshal(raw, &mobile.Endpoint) != nil {
+								return domain.Invalid("Invalid local mobile notification destination")
+							}
 							if err := mobile.normalizeAndValidate(); err != nil {
 								return err
 							}
 							fields["endpoint"], _ = json.Marshal(mobile.Endpoint)
-							merged, err = json.Marshal(fields)
-							if err != nil {
-								return err
-							}
 						}
+					}
+					merged, err := json.Marshal(fields)
+					if err != nil {
+						return err
 					}
 					config[section] = merged
 				}
