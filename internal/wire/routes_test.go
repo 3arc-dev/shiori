@@ -17,7 +17,9 @@ func TestConnectProcedures(t *testing.T) {
 			t.Errorf("%s shares a route with %s", name, prev)
 		}
 		paths[route.Procedure] = name
-		if route.Listeners == 0 || (route.Listeners&HTTPS != 0) != (route.Minimum != LocalOnly) {
+		// Retain the generated RPC contract without exposing the retired settings.
+		retired := name == "remoteProjects.get" || name == "remoteProjects.set"
+		if (route.Listeners == 0) != retired || (route.Listeners&HTTPS != 0) != (route.Minimum != LocalOnly) {
 			t.Errorf("invalid access policy: %s", name)
 		}
 		if (name == "devices.pair") != (route.Minimum == PairCode) {

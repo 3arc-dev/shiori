@@ -128,12 +128,8 @@ func (tx *Tx) defaultPermissionMode(provider string) string {
 	return domain.DefaultPermissionMode(provider)
 }
 
-// RemoteProjectInherit returns explicit opt-ins, without exposing other local settings.
-func RemoteProjectInherit(root string) (map[string]bool, error) {
-	return remoteProjectFlags(root, "remoteAllowInherit")
-}
 func RemoteProjectExecution(root string) (map[string]bool, error) {
-	flags, err := remoteProjectFlags(root, "remoteAllowExecution")
+	flags, err := remoteExecutionFlags(root)
 	if err != nil {
 		return nil, err
 	}
@@ -149,7 +145,7 @@ func RemoteProjectExecution(root string) (map[string]bool, error) {
 	}
 	return result, nil
 }
-func remoteProjectFlags(root, key string) (map[string]bool, error) {
+func remoteExecutionFlags(root string) (map[string]bool, error) {
 	result := map[string]bool{}
 	data, err := os.ReadFile(filepath.Join(root, "local", "config.json"))
 	if errors.Is(err, os.ErrNotExist) {
@@ -166,7 +162,7 @@ func remoteProjectFlags(root, key string) (map[string]bool, error) {
 	}
 	for id, project := range config.RemoteProjects {
 		var allow bool
-		if field, ok := project[key]; ok {
+		if field, ok := project["remoteAllowExecution"]; ok {
 			if err := json.Unmarshal(field, &allow); err != nil {
 				return nil, err
 			}
@@ -178,13 +174,7 @@ func remoteProjectFlags(root, key string) (map[string]bool, error) {
 	return result, nil
 }
 
-func (s *Store) SetRemoteProjectInherit(id string, allow bool) error {
-	return s.setRemoteProjectFlag(id, "remoteAllowInherit", allow)
-}
 func (s *Store) SetRemoteProjectExecution(id string, allow bool) error {
-	return s.setRemoteProjectFlag(id, "remoteAllowExecution", allow)
-}
-func (s *Store) setRemoteProjectFlag(id, key string, allow bool) error {
 	return s.UpdateLocalConfig(func(config map[string]json.RawMessage) error {
 		projects, err := s.readProjectsUnlocked()
 		if err != nil {
@@ -218,7 +208,7 @@ func (s *Store) setRemoteProjectFlag(id, key string, allow bool) error {
 				fields = map[string]json.RawMessage{}
 			}
 		}
-		fields[key], _ = json.Marshal(allow)
+		fields["remoteAllowExecution"], _ = json.Marshal(allow)
 		entries[id], err = json.Marshal(fields)
 		if err != nil {
 			return err

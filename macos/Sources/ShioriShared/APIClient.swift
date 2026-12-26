@@ -736,14 +736,6 @@ public actor APIClient {
         return try await callDecode(method: "skills.list", params: params)
     }
 
-    public func remoteProjectInherit() async throws -> [String: Bool] {
-        try await callDecode(method: "remoteProjects.get", params: nil)
-    }
-
-    public func setRemoteProjectInherit(projectID: String, allow: Bool) async throws {
-        _ = try await call(method: "remoteProjects.set", params: ["projectId": projectID, "allow": allow])
-    }
-
     public func executionProjects() async throws -> [String: Bool] {
         try await callDecode(method: "executionProjects.get", params: nil)
     }

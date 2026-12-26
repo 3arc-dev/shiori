@@ -137,8 +137,8 @@ func TestDesktopRunAndLostSendHandle(t *testing.T) {
 		t.Fatal(err)
 	}
 	input["permissionMode"] = "inherit"
-	if err := run(&sent); err != nil || sent.ID == "" || sent.Sent || sent.Problem == "" {
-		t.Fatalf("lost draft id on send rejection %+v %v", sent, err)
+	if err := run(&sent); err != nil || sent.ID == "" || !sent.Sent || sent.Problem != "" {
+		t.Fatalf("inherited run failed %+v %v", sent, err)
 	}
 	input["permissionMode"] = "sandbox_workspace_write"
 	var accepted targetSent

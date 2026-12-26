@@ -129,25 +129,25 @@ var japaneseUI = map[string]string{
 	"Clear this operation record?": "この操作の記録を消去しますか？",
 	"Clear record":                 "記録を消去",
 	"Operation not sent. Check write access to the local state directory.": "操作を送信できませんでした。ローカルの状態ディレクトリに書き込めるか確認してください。",
-	"Operation rejected. ":                                                                           "操作が拒否されました。 ",
-	"Pair this computer with the owner in Settings.":                                                 "設定で所有者の端末とペアリングしてください。",
-	"Several registrations match. Remove duplicate registrations in Settings.":                       "登録先が複数あります。設定で重複した登録を削除してください。",
-	"The owner is offline. Check the network and the owner's daemon.":                                "所有者の端末がオフラインです。ネットワークと所有者側のデーモンを確認してください。",
-	"Access denied. Check the pairing and permissions on the owner.":                                 "アクセスが拒否されました。所有者側でペアリングと権限を確認してください。",
-	"Live control is unavailable. Update Shiori on both computers.":                                  "ライブ操作に対応していません。両端末の Shiori を更新してください。",
-	"The owner or session did not match. Check the registration and sync again.":                     "所有者またはセッションが一致しません。登録先を確認して再同期してください。",
-	"Restore the archived session on the owner.":                                                     "アーカイブ済みです。所有者側でセッションを復元してください。",
-	"Insufficient access. Ask the owner for Execute or Full access. Answers require Full access.":    "権限が不足しています。所有者に実行またはフルアクセスを依頼してください。承認回答にはフルアクセスが必要です。",
-	"Allow remote execution for this project in Computers on the owner.":                             "所有マシンの「コンピュータ」で、このプロジェクトのリモート実行を許可してください。",
-	"Choose a remote-compatible mode on the owner or check permission inheritance for this project.": "所有マシンで送信可能な権限モードを選ぶか、プロジェクトの権限継承を確認してください。",
-	"The provider is unavailable. Check its settings on the owner.":                                  "プロバイダを利用できません。所有者側で設定を確認してください。",
-	"Resolve the rewind on the owner before continuing.":                                             "所有者側で巻き戻しの状態を確認してから続けてください。",
-	"Complete session recovery on the owner.":                                                        "所有者側でセッションの復旧を完了してください。",
-	"The worker is unavailable. Check the running session on the owner.":                             "実行プロセスを利用できません。所有者側で実行状況を確認してください。",
-	"No active turn. Check the latest session state.":                                                "実行中のターンがありません。最新のセッション状態を確認してください。",
-	"The session changed. Review the latest state before acting.":                                    "セッションが変更されました。最新の状態を確認してから操作してください。",
-	"Invalid request. Check the prompt and the selected operation.":                                  "無効なリクエストです。入力内容と選択した操作を確認してください。",
-	"Check the session on the owner before taking further action.":                                   "状態が不明です。次の操作の前に所有者側でセッションを確認してください。",
+	"Operation rejected. ":                                                                        "操作が拒否されました。 ",
+	"Pair this computer with the owner in Settings.":                                              "設定で所有者の端末とペアリングしてください。",
+	"Several registrations match. Remove duplicate registrations in Settings.":                    "登録先が複数あります。設定で重複した登録を削除してください。",
+	"The owner is offline. Check the network and the owner's daemon.":                             "所有者の端末がオフラインです。ネットワークと所有者側のデーモンを確認してください。",
+	"Access denied. Check the pairing and permissions on the owner.":                              "アクセスが拒否されました。所有者側でペアリングと権限を確認してください。",
+	"Live control is unavailable. Update Shiori on both computers.":                               "ライブ操作に対応していません。両端末の Shiori を更新してください。",
+	"The owner or session did not match. Check the registration and sync again.":                  "所有者またはセッションが一致しません。登録先を確認して再同期してください。",
+	"Restore the archived session on the owner.":                                                  "アーカイブ済みです。所有者側でセッションを復元してください。",
+	"Insufficient access. Ask the owner for Execute or Full access. Answers require Full access.": "権限が不足しています。所有者に実行またはフルアクセスを依頼してください。承認回答にはフルアクセスが必要です。",
+	"Allow remote execution for this project in Computers on the owner.":                          "所有マシンの「コンピュータ」で、このプロジェクトのリモート実行を許可してください。",
+	"Choose a remote-compatible permission mode on the owner.":                                    "所有マシンでリモート送信に対応した権限モードを選んでください。",
+	"The provider is unavailable. Check its settings on the owner.":                               "プロバイダを利用できません。所有者側で設定を確認してください。",
+	"Resolve the rewind on the owner before continuing.":                                          "所有者側で巻き戻しの状態を確認してから続けてください。",
+	"Complete session recovery on the owner.":                                                     "所有者側でセッションの復旧を完了してください。",
+	"The worker is unavailable. Check the running session on the owner.":                          "実行プロセスを利用できません。所有者側で実行状況を確認してください。",
+	"No active turn. Check the latest session state.":                                             "実行中のターンがありません。最新のセッション状態を確認してください。",
+	"The session changed. Review the latest state before acting.":                                 "セッションが変更されました。最新の状態を確認してから操作してください。",
+	"Invalid request. Check the prompt and the selected operation.":                               "無効なリクエストです。入力内容と選択した操作を確認してください。",
+	"Check the session on the owner before taking further action.":                                "状態が不明です。次の操作の前に所有者側でセッションを確認してください。",
 
 	"\n\nWarning: %d previously denied requests also match. Narrow the rules to avoid allowing them.": "\n\n注意　過去に拒否したリクエストも %d 件一致します。許可しないようにルールを絞り込んでください。",
 
@@ -503,7 +503,7 @@ var japaneseUI = map[string]string{
 	"Exclusions  ·  one regular expression per line":       "除外条件（1行に1つの正規表現）",
 	"Execute or Full access is required to run a session.": "セッションの実行には「実行」または「フル」の権限が必要です。",
 
-	"Execution lets devices with Execute or Full start sessions. Inheritance separately permits the provider’s inherited permissions. It does not grant execution access.": "リモート実行を許可すると、「実行」または「フル」のデバイスでセッションを開始できます。権限の継承を別途許可すると、プロバイダーの権限を引き継げます。継承だけでは実行は許可されません。",
+	"Execution lets devices with Execute or Full start sessions. Inherit uses this computer’s provider settings.": "リモート実行を許可すると、「実行」または「フル」のデバイスでセッションを開始できます。「継承」ではこのコンピュータのプロバイダー設定が使われます。",
 
 	"Expected one shiori://session/<id> link.": "shiori://session/<id> のリンクを1つ指定してください。",
 
@@ -551,13 +551,12 @@ var japaneseUI = map[string]string{
 
 	"If access was revoked, remove the registration and pair again. After repairing history with shiori doctor, refresh and pull again. Re-enable automatic sync if it stopped.": "アクセス権が取り消された場合は、登録を削除して再度ペアリングしてください。shiori doctor で履歴を修復した後は、再読み込みして履歴を再取得してください。自動同期が停止している場合は再度有効にしてください。",
 
-	"Image attachment":                                "添付画像",
-	"Image exceeds 32 MiB or 64 megapixels":           "画像が 32 MiB または 6,400 万画素を超えています",
-	"Image unavailable":                               "画像を表示できません",
-	"Include the project name":                        "プロジェクト名を含める",
-	"Inherit":                                         "継承",
-	"Inherit project permissions remotely":            "リモートでプロジェクト権限を継承",
-	"Install":                                         "インストール",
+	"Image attachment":                      "添付画像",
+	"Image exceeds 32 MiB or 64 megapixels": "画像が 32 MiB または 6,400 万画素を超えています",
+	"Image unavailable":                     "画像を表示できません",
+	"Include the project name":              "プロジェクト名を含める",
+	"Inherit":                               "継承",
+	"Install":                               "インストール",
 	"Install shiori beside shiori-gtk or on PATH: %w": "shiori を shiori-gtk と同じディレクトリか PATH の通った場所にインストールしてください（%w）。",
 	"Interrupt and send":                              "中断して送信",
 	"Interrupt and send…":                             "中断して送信…",
@@ -962,7 +961,7 @@ var japaneseUI = map[string]string{
 
 	"The pairing request changed or expired.": "ペアリング申請が変更されたか、有効期限が切れました。",
 
-	"The project must allow remote execution. Inherit requires separate permission on the other computer.": "プロジェクトでリモート実行を許可する必要があります。権限の継承には相手側で別途許可が必要です。",
+	"The project must allow remote execution. Inherit uses the provider settings on the other computer.": "プロジェクトでリモート実行を許可する必要があります。「継承」では相手側のプロバイダー設定が使われます。",
 
 	"The prompt and attachments exceed the local request budget. Shorten the text or attach fewer files": "指示と添付ファイルの合計がローカルのリクエスト上限を超えています。本文を短くするか、添付ファイルを減らしてください",
 
@@ -1092,8 +1091,6 @@ var japaneseProblems = map[string]string{
 	"A unique registered project must match the working and additional directories": "作業ディレクトリと追加ディレクトリが一致する登録済みプロジェクトが1件必要です。",
 
 	"Allow remote operations for this project first": "このプロジェクトのリモート操作を先に許可してください。",
-
-	"Allow this project to inherit permissions in remote settings": "リモート設定で、このプロジェクトの権限継承を許可してください。",
 
 	"CA pin mismatch":                          "CA のピンが一致しません。",
 	"Check the target identity and pair again": "接続先を確認し、もう一度ペアリングしてください。",

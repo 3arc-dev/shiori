@@ -17,8 +17,6 @@ enum PeerTab: CaseIterable {
 
 struct PhoneSettingsDraft {
     var projects: [ProjectItem] = []
-    var savedAllowed: [String: Bool] = [:]
-    var allowed: [String: Bool] = [:]
     var savedExecution: [String: Bool] = [:]
     var execution: [String: Bool] = [:]
     var savedNotify: MobileNotificationsConfig?
@@ -27,16 +25,13 @@ struct PhoneSettingsDraft {
     var notifySave = SettingsSaveState.idle
 
     func applyAccess(to projects: [ProjectItem], using client: APIClient) async throws {
-        // Apply both confirmed values, even if a previous response was lost
+        // Apply the confirmed values, even if a previous response was lost
         // and our saved snapshot is stale. Revoke before granting.
         for allow in [false, true] {
             for project in projects {
                 let id = project.id
                 if (execution[id] == true) == allow {
                     try await client.setExecutionProject(projectID: id, allow: allow)
-                }
-                if (allowed[id] == true) == allow {
-                    try await client.setRemoteProjectInherit(projectID: id, allow: allow)
                 }
             }
         }
@@ -272,7 +267,6 @@ private struct PeerPreferences: View {
 
     private var changes: [ProjectItem] {
         phone.projects.filter {
-            (phone.allowed[$0.id] == true) != (phone.savedAllowed[$0.id] == true) ||
             (phone.execution[$0.id] == true) != (phone.savedExecution[$0.id] == true)
         }
     }
@@ -283,8 +277,7 @@ private struct PeerPreferences: View {
             if notifications {
                 notificationSection
             } else {
-                projectSection(.peerExecution, .peerExecutionInfo, $phone.execution)
-                projectSection(.peerInherit, .peerInheritInfo, $phone.allowed)
+                projectSection
                 SettingsSaveRow(language: language, state: $phone.projectSave, changed: !changes.isEmpty) {
                     confirmProjects()
                 }
@@ -313,14 +306,13 @@ private struct PeerPreferences: View {
         .disabled(phone.savedNotify == nil)
     }
 
-    private func projectSection(_ title: UIString, _ help: UIString,
-                                _ values: Binding<[String: Bool]>) -> some View {
+    private var projectSection: some View {
         Section {
             if phone.projects.isEmpty { Text(UIString.peerNoProjects.text(language)) }
             ForEach(phone.projects) { project in
                 Toggle(isOn: Binding(
-                    get: { values.wrappedValue[project.id] == true },
-                    set: { values.wrappedValue[project.id] = $0 }
+                    get: { phone.execution[project.id] == true },
+                    set: { phone.execution[project.id] = $0 }
                 )) {
                     VStack(alignment: .leading) {
                         Text(verbatim: project.name)
@@ -329,9 +321,9 @@ private struct PeerPreferences: View {
                 }
             }
         } header: {
-            Text(title.text(language))
+            Text(UIString.peerExecution.text(language))
         } footer: {
-            Text(help.text(language))
+            Text(UIString.peerExecutionInfo.text(language))
         }
         .disabled(phone.projectSave == .saving)
     }
@@ -359,23 +351,19 @@ private struct PeerPreferences: View {
     }
 
     private func refreshProjects() async throws {
-        let (projects, execution, allowed) = try await withPeerClient { client in
+        let (projects, execution) = try await withPeerClient { client in
             let projects = try await client.listProjects()
             let execution = try await client.executionProjects()
-            return (projects, execution, try await client.remoteProjectInherit())
+            return (projects, execution)
         }
         // Only replace fields that still match their previous saved values.
         for project in projects {
             let id = project.id
-            if (phone.allowed[id] == true) == (phone.savedAllowed[id] == true) {
-                phone.allowed[id] = allowed[id]
-            }
             if (phone.execution[id] == true) == (phone.savedExecution[id] == true) {
                 phone.execution[id] = execution[id]
             }
         }
         phone.projects = projects
-        phone.savedAllowed = allowed
         phone.savedExecution = execution
     }
 
@@ -400,11 +388,9 @@ private struct PeerPreferences: View {
         let projects = changes
         let detail = projects.map { project in
             let execution = draft.execution[project.id] == true ? "✓" : "✗"
-            let inherit = draft.allowed[project.id] == true ? "✓" : "✗"
-            return "\(project.name) · \(project.cwd)\n\(execution) \(UIString.peerExecution.text(language))\n\(inherit) \(UIString.peerInherit.text(language))"
+            return "\(project.name) · \(project.cwd)\n\(execution) \(UIString.peerExecution.text(language))"
         }.joined(separator: "\n\n")
-        work.confirm(UIString.save.text(language), detail + "\n\n" + UIString.peerExecutionInfo.text(language)
-                     + "\n" + UIString.peerInheritInfo.text(language)) {
+        work.confirm(UIString.save.text(language), detail + "\n\n" + UIString.peerExecutionInfo.text(language)) {
             work.start(awaitReceipt: true) {
                 phone.projectSave = .saving
                 do {

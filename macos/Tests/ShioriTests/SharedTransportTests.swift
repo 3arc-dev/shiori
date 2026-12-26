@@ -1418,14 +1418,13 @@ final class SharedTransportTests: XCTestCase {
         XCTAssertTrue(methods.isEmpty)
     }
 
-    func testPeerProjectRevocationPrecedesGrant() async throws {
+    func testPeerProjectAccessOnlySavesExecution() async throws {
         let transport = StubTransport()
-        // The previous grant may have succeeded even when its reply was lost.
-        let draft = PhoneSettingsDraft(savedAllowed: [:], allowed: [:], execution: ["p": true])
+        let draft = PhoneSettingsDraft(execution: ["p": true])
         try await draft.applyAccess(to: [ProjectItem(id: "p", name: "Project", cwd: "/project")],
                                     using: APIClient(transport: transport))
         let methods = await transport.methods()
-        XCTAssertEqual(methods, ["remoteProjects.set", "executionProjects.set"])
+        XCTAssertEqual(methods, ["executionProjects.set"])
     }
 
     func testPeerResponsesKeepDraftIDAndTruncationWhenOptionalFieldsAreAbsent() throws {

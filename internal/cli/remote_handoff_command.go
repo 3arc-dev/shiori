@@ -24,7 +24,7 @@ shiori remote handoff NAME check HANDOFF_ID
 shiori remote handoff NAME accept HANDOFF_ID DIGEST
 shiori remote handoff NAME send HANDOFF_ID DIGEST CHILD_ID GENERATION
 Preview reads the next instruction from stdin and saves the full prompt locally.
-Choose 1-3 turns. Inherit requires a separate project grant. Use --snapshot only for another
+Choose 1-3 turns. Inherit uses the target’s provider settings. Use --snapshot only for another
 computer's history snapshot as of the last sync. Check for secrets and omissions.
 Checkouts are not synced. Concurrent edits can conflict even across branches.
 Review the prompt and permissions before accept (draft only). Send starts the run.

@@ -64,12 +64,12 @@ func TestDaemonSocketBoundariesAndCommittedNotifications(t *testing.T) {
 	defer client.Close()
 	requestCtx, stop := context.WithTimeout(ctx, 8*time.Second)
 	defer stop()
-	for _, method := range []string{"threads.createDraft", "remoteProjects.get", "remoteProjects.set", "remote.devices"} {
+	for _, method := range []string{"threads.createDraft", "executionProjects.get", "executionProjects.set", "remote.devices"} {
 		if err := reader.Call(requestCtx, method, nil, nil); err == nil {
 			t.Fatalf("read socket accepted %s", method)
 		}
 	}
-	if err := client.Call(requestCtx, "remoteProjects.get", nil, nil); err != nil {
+	if err := client.Call(requestCtx, "executionProjects.get", nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	notices := make(chan uint64, 3)
