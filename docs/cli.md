@@ -75,7 +75,7 @@ shiori settings set macOS.fontSize 15
 shiori settings set macOS.hiddenQuotaTools '["codex"]'
 ```
 
-All three commands return JSON keyed by the case-sensitive names below. For example, a fresh `settings get autoArchive.keep` returns `{"autoArchive.keep":{"value":5,"scope":"sync-opt-in"}}`. Missing settings show defaults. A custom theme or unsupported desktop value appears as `null`. Use plain text for strings, `true` or `false` for switches and JSON for lists and maps. Setting a list or map replaces that entire value.
+All three commands return JSON keyed by the case-sensitive names below. For example, a fresh `settings get autoArchive.keep` returns `{"autoArchive.keep":{"value":5,"scope":"sync-opt-in"}}`. Missing settings show defaults. A custom theme or unsupported desktop value appears as `null` with scope `machine` because that value cannot be shared. A later pull may still replace an invalid value. Use plain text for strings, `true` or `false` for switches and JSON for lists and maps. Setting a list or map replaces that entire value.
 
 - `machine` settings stay local. These include GTK preferences, provider visibility, daemon and mobile notification switches.
 - `sync-eligible` means a [settings mirror](settings-sync.md) can copy that Mac preference, subject to font and theme restrictions.

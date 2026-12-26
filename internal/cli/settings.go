@@ -126,7 +126,7 @@ func (c *commandLine) readSettings(root, section string) (preferences, error) {
 		return preferences{"keep": []byte(strconv.Itoa(pair["keep"])), "hours": []byte(strconv.Itoa(pair["hours"]))}, nil
 	case "linux":
 		saved, err := readGTKPreferences()
-		if err == nil && !installedGTKFont(c.ctx, saved["FontFamily"]) {
+		if raw, ok := saved["FontFamily"]; ok && !installedGTKFont(c.ctx, raw) {
 			saved["FontFamily"] = nil
 		}
 		return saved, err
@@ -139,7 +139,7 @@ func (c *commandLine) readSettings(root, section string) (preferences, error) {
 		}
 		var fields preferences
 		if raw, ok := config[section]; ok && (json.Unmarshal(raw, &fields) != nil || fields == nil) {
-			return nil, invalidBackup
+			return nil, domain.Invalid("Invalid local settings section: " + section)
 		}
 		return fields, nil
 	}

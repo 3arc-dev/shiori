@@ -628,10 +628,25 @@ func TestSettings(t *testing.T) {
 		}
 	}
 	check("autoArchive.hours", "8760", "sync-opt-in", "get", "autoArchive.hours")
+	if err := os.WriteFile(path, []byte(`{"mobileNotifications":{"enabled":true,"endpoint":"private"}}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if run("set", "mobileNotifications.includeProject", "true") == nil {
+		t.Fatal("accepted an invalid active endpoint")
+	}
+	if err := os.WriteFile(path, []byte(`{"mobileNotifications":{"endpoint":" https://example.com/private "}}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	check("mobileNotifications.enabled", "true", "machine", "set", "mobileNotifications.enabled", "true")
+	if json.Unmarshal(mustRead(t, path), &config) != nil || config["mobileNotifications"]["endpoint"] != "https://example.com/private" {
+		t.Fatal("endpoint not normalized")
+	}
 	if runtime.GOOS == "linux" {
-		if err := state.SaveGTKPreferences(map[string]any{"Notify": false, "Fixed": "private", "keyboard": "private"}); err != nil {
+		check("linux.FontFamily", `""`, "machine", "get", "linux.FontFamily")
+		if err := state.SaveGTKPreferences(map[string]any{"Notify": false, "FontFamily": "private-missing-font", "Fixed": "private", "keyboard": "private"}); err != nil {
 			t.Fatal(err)
 		}
+		check("linux.FontFamily", "null", "machine", "get", "linux.FontFamily")
 		check("linux.Fixed", "null", "machine", "list")
 		check("linux.Language", `"ja"`, "machine", "set", "linux.Language", "ja")
 		check("linux.NotifyDraft", "false", "machine", "get", "linux.NotifyDraft")
@@ -639,6 +654,10 @@ func TestSettings(t *testing.T) {
 			t.Fatal("invalid GTK preference accepted")
 		}
 	} else if runtime.GOOS == "darwin" {
+		if err := exec.Command("/usr/bin/defaults", "write", macDefaultsSuite, "fontSize", "-string", "private").Run(); err != nil {
+			t.Fatal(err)
+		}
+		check("macOS.fontSize", "null", "machine", "get", "macOS.fontSize")
 		check("macOS.fontSize", "17", "sync-eligible", "set", "macOS.fontSize", "17")
 		check("macOS.hiddenProviders", "[]", "machine", "get", "macOS.hiddenProviders")
 	}

@@ -188,13 +188,20 @@ func (c *commandLine) applyPreferences(root string, b backup) error {
 					if err != nil {
 						return err
 					}
-					if section == "mobileNotifications" && string(values["enabled"]) == "true" {
+					if section == "mobileNotifications" {
 						var mobile mobileNotificationsConfig
 						if json.Unmarshal(merged, &mobile) != nil {
 							return invalidBackup
 						}
-						if err := mobile.validate(); err != nil {
-							return err
+						if mobile.Enabled {
+							if err := mobile.normalizeAndValidate(); err != nil {
+								return err
+							}
+							fields["endpoint"], _ = json.Marshal(mobile.Endpoint)
+							merged, err = json.Marshal(fields)
+							if err != nil {
+								return err
+							}
 						}
 					}
 					config[section] = merged

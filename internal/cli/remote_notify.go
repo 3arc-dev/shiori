@@ -37,7 +37,7 @@ func readMobileNotificationsConfig(root string) (mobileNotificationsConfig, erro
 	return config.MobileNotifications, nil
 }
 
-func (next mobileNotificationsConfig) validate() error {
+func (next *mobileNotificationsConfig) normalizeAndValidate() error {
 	next.Endpoint = strings.TrimSpace(next.Endpoint)
 	if len(next.Endpoint) > 2048 {
 		return domain.Invalid("The ntfy endpoint URL is too long")
@@ -55,8 +55,7 @@ func (next mobileNotificationsConfig) validate() error {
 }
 
 func saveMobileNotificationsConfig(store *state.Store, next mobileNotificationsConfig) (mobileNotificationsConfig, error) {
-	next.Endpoint = strings.TrimSpace(next.Endpoint)
-	if err := next.validate(); err != nil {
+	if err := next.normalizeAndValidate(); err != nil {
 		return mobileNotificationsConfig{}, err
 	}
 	data, err := json.Marshal(next)
