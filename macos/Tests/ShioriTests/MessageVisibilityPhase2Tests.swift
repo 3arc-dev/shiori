@@ -961,6 +961,12 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
             let y = message.convert(message.bounds, to: clip).minY - clip.bounds.minY
             XCTAssertTrue((0...180).contains(y), "Unexpected reply \(index) offset \(y)")
         }
+        XCTAssertGreaterThan(clip.documentRect.maxY - clip.bounds.maxY, 8)
+        XCTAssertEqual(driver.isExpanded("next-prompt"), true)
+        XCTAssertTrue(driver.toggle("next-prompt"))
+        pumpRunLoop(seconds: 0.35)
+        XCTAssertLessThanOrEqual(clip.documentRect.maxY - clip.bounds.maxY, 8)
+        XCTAssertEqual(driver.isExpanded("next-prompt"), false)
     }
 
     func testPhase2A_ScrollFollowsAtBottomAndPreservesPositionWhenScrolledUp() throws {
