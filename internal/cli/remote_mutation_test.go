@@ -133,6 +133,8 @@ func TestRemoteMutationHTTPBoundaries(t *testing.T) {
 	}
 	check("threads.send", map[string]any{"id": result.ID}, "invalid_params")
 	check("threads.send", map[string]any{"id": result.ID, "draftGeneration": result.DraftGeneration}, "conflict")
+	check("remoteProjects.get", map[string]any{}, "unimplemented")
+	check("remoteProjects.set", map[string]any{"projectId": project.ID, "allow": true}, "unimplemented")
 	check("executionProjects.set", map[string]any{"projectId": project.ID, "allow": true}, "unimplemented")
 	check("executionProjects.get", map[string]any{}, "unimplemented")
 	setLocal := func(id string, allow bool) *socketapi.Error {

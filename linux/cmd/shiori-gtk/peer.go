@@ -432,7 +432,7 @@ func (p peerPage) projectAccess(b *gtk.Box) {
 						})
 					}
 					if next {
-						p.confirm(tr("Allow project access?"), title+"\n"+info+tr("\nThis applies to all eligible paired devices."), tr("Allow"), save)
+						p.confirm(tr("Allow project access?"), title+"\n"+info+tr("\nThis applies to all eligible paired devices. Inherit uses this computer’s provider settings."), tr("Allow"), save)
 					} else {
 						save()
 					}

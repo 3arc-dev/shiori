@@ -77,6 +77,13 @@ func TestRemoteExecutionPolicy(t *testing.T) {
 		t.Fatal(err)
 	}
 	check(true)
+	thread.PermissionMode = "allow_all"
+	check(true) // Legacy Codex mode resolves to inherit.
+	thread.Provider = "agy"
+	check(false)
+	thread.PermissionMode = "agy_turbo"
+	check(false)
+	thread.PermissionMode = "inherit"
 	thread.Cwd = t.TempDir()
 	check(false)
 }

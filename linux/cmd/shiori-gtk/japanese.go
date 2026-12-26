@@ -185,8 +185,8 @@ var japaneseUI = map[string]string{
 	"\nRevision: ":   "\nリビジョン: ",
 	"\nSession ID: ": "\nセッション ID: ",
 	"\nSource: ":     "\n引き継ぎ元: ",
-	"\nSync in progress. Refresh to check progress.": "\n同期中です。再読み込みして進捗を確認してください。",
-	"\nThis applies to all eligible paired devices.": "\n条件を満たすすべてのペアリング済みデバイスに適用されます。",
+	"\nSync in progress. Refresh to check progress.":                                                 "\n同期中です。再読み込みして進捗を確認してください。",
+	"\nThis applies to all eligible paired devices. Inherit uses this computer’s provider settings.": "\n条件を満たすすべてのペアリング済みデバイスに適用されます。「継承」ではこのコンピュータのプロバイダー設定が使われます。",
 	"\nTurn ID: ": "\nターン ID: ",
 
 	"\nUse Check in Saved handoffs to verify the result. Nothing is sent or retried automatically.": "\n「保存した引き継ぎ」で「確認」を押して結果を確認してください。自動で送信や再試行は行いません。",
