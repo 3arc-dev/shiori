@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"time"
 
 	"github.com/3arc-dev/shiori/internal/domain"
 )
@@ -236,6 +237,41 @@ func (s *Store) SaveAutoArchivePreferences(fields map[string]json.RawMessage) er
 	return s.withConfigLock(func() error { return writeFile(filepath.Join(s.root, "local", "auto-archive.json"), data, false) })
 }
 
+// AutoArchivePreferences returns the effective pair, refusing extended or invalid files.
+func AutoArchivePreferences(root string) (map[string]int, error) {
+	data, err := os.ReadFile(filepath.Join(root, "local", "auto-archive.json"))
+	if errors.Is(err, os.ErrNotExist) {
+		return map[string]int{"keep": AutoArchiveKeep, "hours": int(AutoArchiveHours / time.Hour)}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var saved map[string]int
+	if !jsontext.Value(data).IsValid() || json.Unmarshal(data, &saved) != nil || !validArchivePair(saved) {
+		return nil, domain.Invalid("Invalid local auto-archive settings")
+	}
+	return saved, nil
+}
+
+// SetAutoArchivePreference keeps the other threshold under the same config lock.
+func (s *Store) SetAutoArchivePreference(key string, value int) error {
+	return s.withConfigLock(func() error {
+		pair, err := AutoArchivePreferences(s.root)
+		if err != nil {
+			return err
+		}
+		pair[key] = value
+		if !validArchivePair(pair) {
+			return domain.Invalid("Invalid auto-archive setting")
+		}
+		return writeJSON(filepath.Join(s.root, "local", "auto-archive.json"), pair, false)
+	})
+}
+
+func validArchivePair(pair map[string]int) bool {
+	return len(pair) == 2 && pair["keep"] >= 1 && pair["keep"] <= 1000 && pair["hours"] >= 1 && pair["hours"] <= 8760
+}
+
 // MirrorAutoArchivePreferences preserves invalid or extended local files.
 // The caller has validated both incoming fields before touching any store.
 func (s *Store) MirrorAutoArchivePreferences(fields map[string]json.RawMessage) error {
@@ -248,7 +284,7 @@ func (s *Store) MirrorAutoArchivePreferences(fields map[string]json.RawMessage) 
 		old, err := os.ReadFile(path)
 		if err == nil {
 			var saved map[string]int
-			if !jsontext.Value(old).IsValid() || json.Unmarshal(old, &saved) != nil || len(saved) != 2 || saved["keep"] < 1 || saved["keep"] > 1000 || saved["hours"] < 1 || saved["hours"] > 8760 {
+			if !jsontext.Value(old).IsValid() || json.Unmarshal(old, &saved) != nil || !validArchivePair(saved) {
 				return domain.Invalid("Cannot replace local auto-archive settings")
 			}
 			normalized, _ := json.Marshal(saved)

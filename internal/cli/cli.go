@@ -56,6 +56,7 @@ shiori answer <ID> <request-id> <option-id>
 shiori status [--json]
 shiori stop-stale ID TURN_ID [--confirm-worker-gone]
 shiori doctor [--json]
+shiori settings list | get KEY | set KEY VALUE
 shiori config export
 shiori config import [FILE] --confirm
 shiori migrate --from <backup> --to <new-root> [--json]
@@ -100,6 +101,9 @@ func commandHelp(command string) string {
 	}
 	b.WriteString("\n")
 	b.WriteString(map[string]string{
+		"settings": `List effective local preferences or read and change one key. Output is JSON.
+Scope indicates sync eligibility, not whether a mirror is configured.
+Example: shiori settings set autoArchive.hours 48`,
 		"config": `Export local preferences as JSON or merge a backup from FILE or stdin.
 Import requires --confirm and preserves omitted settings.
 Example: shiori config export > preferences.json`,
@@ -225,7 +229,7 @@ func Run(ctx context.Context, args []string, in io.Reader, out, stderr io.Writer
 		return Run(ctx, args[1:], in, out, stderr)
 	case "stop-stale":
 		return c.stopStale(args[1:])
-	case "config", "draft", "run", "projects", "show", "list", "watch", "wait", "handoff", "answer", "rename", "subsession":
+	case "settings", "config", "draft", "run", "projects", "show", "list", "watch", "wait", "handoff", "answer", "rename", "subsession":
 	default:
 		return fmt.Errorf("unknown subcommand: %s", args[0])
 	}
@@ -237,6 +241,8 @@ func Run(ctx context.Context, args []string, in io.Reader, out, stderr io.Writer
 		return err
 	}
 	switch args[0] {
+	case "settings":
+		return c.settings(args[1:])
 	case "config":
 		return c.configBackup(args[1:])
 	case "draft", "run":
