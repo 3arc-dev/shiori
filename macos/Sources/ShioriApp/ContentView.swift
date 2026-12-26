@@ -1386,7 +1386,8 @@ struct ContentView: View {
 
     private func sidebarThreadHelpText(_ thread: ThreadItem) -> String {
         let status = thread.displayStatus
-        var lines = ["#:\(thread.displayShortId) \(thread.title)"]
+        var lines = ["\(thread.sidebarSessionID) \(thread.title)"]
+        if let owner = thread.ownerDisplayName { lines.append(owner) }
         if let badge = thread.desktopStatus { lines.append(badge.label(language, error: thread.resolvedErrorKind)) }
         if thread.readOnly { lines.append(UIString.readOnly.text(language)) }
         if thread.forkFrom != nil { lines.append(UIString.forkLabel.text(language)) }
@@ -1643,7 +1644,7 @@ struct ContentView: View {
                         if thread.readOnly || thread.isArchived {
                             Divider()
                             if let live = store.liveControl(for: thread) {
-                                LiveSessionPanel(store: store, control: live, language: language) {
+                                LiveSessionPanel(store: store, control: live, synced: thread.turns, language: language) {
                                     editorFocus = .messages
                                 }
                                     .id(live.journal.ref)
@@ -2105,7 +2106,11 @@ struct ContentView: View {
     private func threadHeader(_ thread: ThreadItem) -> some View {
         let isInitialDraft = (thread.turns.isEmpty || thread.isForkDraft) && !thread.isArchived && !thread.readOnly
         let provider = (!thread.isArchived && !thread.readOnly) ? store.activeEditorProvider : thread.provider
+        let owner = thread.readOnly ? store.threads.first {
+            $0.id == thread.id && $0.ownerMachineId == thread.ownerMachineId
+        }?.ownerDisplayName ?? thread.ownerMachineId : nil
         let metadata = [
+            owner.map { "→ " + $0 },
             provider.displayName,
             isInitialDraft ? nil : thread.model,
             isInitialDraft || provider.embedsEffortInModel ? nil : thread.effort?.localizedContentLabel(language),
@@ -4143,9 +4148,6 @@ struct SidebarSessionLabel: View {
             Text(thread.title)
                 .shioriFont(.callout, weight: selected || unread ? .semibold : .regular)
                 .frame(minWidth: titleSize * 2, maxWidth: .infinity, alignment: .leading)
-            if thread.readOnly {
-                Image(systemName: "lock").accessibilityLabel(UIString.readOnly.text(language))
-            }
             if childCount > 0 {
                 Text("\(childCount)")
                     .help(String(format: UIString.childThreadCount.text(language), Int64(childCount)))
@@ -4184,7 +4186,14 @@ struct SidebarSessionLabel: View {
     }
 
     private var sessionID: some View {
-        Text("#:\(thread.displayShortId)").monospaced()
+        HStack(spacing: 0) {
+            if let prefix = thread.ownerPrefix {
+                Text(verbatim: prefix).truncationMode(.middle)
+                    .frame(maxWidth: prefix.count > 8 ? shioriFontPointSize(.callout, fontSize: fontSize) * 6 : nil, alignment: .trailing)
+            }
+            Text("#:\(thread.displayShortId)").fixedSize()
+        }
+        .monospaced().minimumScaleFactor(0.8)
     }
 
     @ViewBuilder private func trailing(_ status: SessionStatus?, _ state: String) -> some View {

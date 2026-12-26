@@ -3212,7 +3212,7 @@ final class AppStore {
             selectedThread = updated
             pollFailures.recordSuccess()
             connectionNotice = nil
-            if let index = threads.firstIndex(where: { $0.id == updated.id }) {
+            if !updated.readOnly, let index = threads.firstIndex(where: { $0.id == updated.id }) {
                 threads[index] = updated
             }
             updateCachedPermissions(for: updated)

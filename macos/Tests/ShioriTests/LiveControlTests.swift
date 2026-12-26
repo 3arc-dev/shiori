@@ -132,6 +132,7 @@ final class LiveControlTests: XCTestCase {
         await control.refresh(api)
         await control.perform(operation, via: api)
         XCTAssertEqual(control[operation.registration], "")
+        XCTAssertEqual(LiveControl(root: root, ref: ref)[operation.registration], "")
         XCTAssertNil(try control.journal.load())
         let count = await transport.calls.count
         XCTAssertEqual(count, 2)
@@ -208,6 +209,28 @@ final class LiveControlTests: XCTestCase {
         XCTAssertFalse(control.locked)
     }
 
+    func testRetryDraftCleanupDoesNotRestoreAcceptedPrompt() async throws {
+        defer { try? FileManager.default.removeItem(at: root) }
+        let control = LiveControl(root: root, ref: ref)
+        await control.refresh(APIClient(transport: LiveTransport(control.journal)))
+        let session = try XCTUnwrap(control.session)
+        let op = try XCTUnwrap(LiveOperation(session, action: .enqueue, prompt: "sent"))
+        control[op.registration] = "sent"
+        XCTAssertTrue(control.begin(op))
+        let file = control.journal.draftFile
+        let saved = try Data(contentsOf: file)
+        try FileManager.default.removeItem(at: file)
+        try FileManager.default.createDirectory(at: file, withIntermediateDirectories: false)
+        control.finish(op, response: LiveOutcome(outcome: "accepted"))
+        XCTAssertTrue(control.storageFailed)
+        XCTAssertNil(control.session)
+        try FileManager.default.removeItem(at: file)
+        try saved.write(to: file)
+        control.reloadJournal()
+        XCTAssertFalse(control.locked)
+        XCTAssertEqual(LiveControl(root: root, ref: ref)[op.registration], "")
+    }
+
     func testChangedTurnCannotRetargetExistingTextOrSilentlyDropOversizedInput() async throws {
         defer { try? FileManager.default.removeItem(at: root) }
         let control = LiveControl(root: root, ref: ref)
@@ -215,12 +238,17 @@ final class LiveControlTests: XCTestCase {
         let api = APIClient(transport: transport)
         await control.refresh(api)
         let target = try XCTUnwrap(control.session?.registration)
+        control[target] = "typed"
         control[target] = "typed for first"
+        let reopened = LiveControl(root: root, ref: ref)
+        XCTAssertEqual(reopened[target], "typed for first")
+        XCTAssertFalse(reopened.locked)
         await transport.configure(turn: "next", outcome: "oversize")
         await control.refresh(api)
         let next = try XCTUnwrap(control.session)
         let op = try XCTUnwrap(LiveOperation(next, action: .enqueue, prompt: control[target]))
         XCTAssertTrue(control.needsReview(next))
+        XCTAssertTrue(reopened.needsReview(next))
         await control.perform(op, via: api)
         let before = await transport.calls.count
         XCTAssertEqual(before, 0)
@@ -263,6 +291,19 @@ final class LiveControlTests: XCTestCase {
         XCTAssertEqual(LiveControl.localRejection(APIError.rpc(code: "capacity", message: ""))?.outcome, "rejected")
         XCTAssertEqual(LiveControl.localRejection(APIError.rpc(code: "forbidden", message: ""))?.outcome, "rejected")
         XCTAssertNil(LiveControl.localRejection(APIError.rpc(code: "response_too_large", message: "")))
+    }
+
+    func testOwnerUpdatesExcludeSyncedTurns() throws {
+        let data = Data(#"{"machineId":"owner","id":"s","turns":[{"id":"older"},{"id":"a"},{"id":"b","prompt":"old","output":"abcdef"},{"id":"c"},{"id":"d"}]}"#.utf8)
+        let live = try JSONDecoder().decode(LiveSession.self, from: data)
+        let event = try JSONDecoder().decode(AgentEventItem.self, from: Data(#"{"id":"e","type":"text","text":"abc"}"#.utf8))
+        let turns = live.updates(after: [
+            TurnItem(id: "a", prompt: "", sentAt: "", events: [], status: "completed"),
+            TurnItem(id: "b", prompt: "old", sentAt: "", events: [event], status: "running")
+        ])
+        XCTAssertEqual(turns.compactMap(\.id), ["d", "c", "b"])
+        XCTAssertNil(turns.last?.prompt)
+        XCTAssertEqual(turns.last?.output, "def")
     }
 
     func testSparseOfflineSession() throws {

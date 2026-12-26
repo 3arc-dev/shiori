@@ -56,6 +56,8 @@ func (w *window) liveStateFor(ref liveRef) *liveState {
 		st = &liveState{text: make(map[liveTarget]string)}
 		st.restore(w.localStatus.StateRoot, ref)
 		w.liveStates[ref] = st
+	} else if st.storageErr != nil && !st.busy {
+		st.restore(w.localStatus.StateRoot, ref)
 	}
 	return st
 }
@@ -217,6 +219,15 @@ func (p *livePanel) render(note string) {
 	enabled := !st.locked() && !p.refreshing
 	p.editor.SetSensitive(enabled)
 	p.actions.SetSensitive(enabled)
+	if st.storageErr != nil && !st.busy {
+		p.details.Append(button(tr("Refresh"), func() {
+			if p.w.live == p {
+				p.w.liveStateFor(p.ref)
+				p.render("")
+			}
+		}))
+		return
+	}
 	if st.pending != nil && !st.busy {
 		p.page().reviewPending(p.details, st, s.DeviceID, func() bool {
 			return !p.refreshing && p.session.Online && p.session.liveRef == p.ref
@@ -231,7 +242,7 @@ func (p *livePanel) render(note string) {
 	for _, a := range s.Approvals {
 		p.approval(a, enabled)
 	}
-	if t := s.latest(); t != nil {
+	for _, t := range s.updates(p.w.detail.Turns) {
 		if t.Truncated {
 			p.details.Append(paragraph(tr("This turn is shortened. Open it on the other computer for full details."), "heading"))
 		}
@@ -243,7 +254,7 @@ func (p *livePanel) render(note string) {
 		}
 		if t.Output != "" {
 			p.details.Append(paragraph(t.Output))
-		} else {
+		} else if t.Prompt != "" {
 			p.details.Append(paragraph(tr("No reply yet."), "dim-label"))
 		}
 	}
@@ -263,6 +274,7 @@ func (p *livePanel) render(note string) {
 		p.actions.Append(button(tr("Use this text for the current turn and settings"), func() {
 			if p.w.live == p && p.session.promptCommand() == c && !st.busy && st.pending == nil {
 				st.contexts[c.liveTarget] = c
+				st.persistDrafts()
 				p.render("")
 			}
 		}))
@@ -304,11 +316,11 @@ func (p *livePanel) bindInput() {
 	p.editor.Append(scroll)
 	view.SetTooltipText(tr("Text only  ·  Enter to send  ·  Shift+Enter for a new line"))
 	view.Buffer().ConnectChanged(func() {
-		if p.w.live == p && p.input == view && !p.state.busy {
+		if p.w.live == p && p.input == view && !p.state.busy && body(view) != p.state.text[target] {
 			c := p.session.promptCommand()
 			wasStale := p.state.needsReview(c)
 			p.state.edit(c, body(view))
-			if wasStale && !p.state.needsReview(c) {
+			if p.state.storageErr != nil || wasStale && !p.state.needsReview(c) {
 				p.render("")
 			}
 		}

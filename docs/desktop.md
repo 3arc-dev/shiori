@@ -14,7 +14,11 @@ Long sessions open with the six most recent turns. Choose **Load earlier turns**
 
 A raised hand means a session is waiting for approval. A crossed-out hand means the run ended without approval. Send another instruction to continue where you have write access. A checkmark means the last turn completed. The unread dot is independent and can stay visible during the next run.
 
-Collapsed projects and sessions show counts for hidden sessions. Two pending requests in one session count as one hand. A lock marks a read-only session. If an approval outcome is unknown after a crash, check what happened before resuming.
+Collapsed projects and sessions show counts for hidden sessions. Two pending requests in one session count as one hand. If an approval outcome is unknown after a crash, check what happened before resuming.
+
+A local session keeps its short ID, for example `#:0c4`. A session on **daidai** shows `d#:0c4`, and one on **marrony** shows `m#:abc`. If **desktop** is also known, the two computers starting with **d** use `da` and `de`. Filtering the list keeps these prefixes stable. Hover over the row to see the full name. Copying a session reference still copies just the original short ID.
+
+Open a [synced session](cli.md#control-an-existing-session-on-its-owner) to check its owner in the header and the live panel. The panel shows recent updates that have not reached the saved conversation yet, newest first. When disconnected, you can still read saved messages.
 
 In Settings, **Unsaved** applies to the section next to the Save button. **Saving…** indicates a write in progress. **Saved** stays visible until you edit that section. If a write fails, retry in the same section. Closing Settings discards other unsaved edits. Quota visibility and credentials have separate controls.
 

@@ -59,7 +59,14 @@ func (w *window) renderHeader() {
 	}
 	directory := s.Cwd
 	if s.ReadOnly {
-		directory = tr("Local history is read-only  ·  ") + s.OwnerMachineID
+		owner := s.OwnerMachineID
+		for _, item := range w.sessions {
+			if item.ID == s.ID && item.OwnerMachineID == owner && item.OwnerDisplayName != "" {
+				owner = item.OwnerDisplayName
+				break
+			}
+		}
+		directory = tr("Local history is read-only  ·  ") + "→ " + owner
 	}
 	title := column(2, line(s.name(), "title"), line(directory, "muted", "small"))
 	title.SetTooltipText(s.name() + "\n" + directory)

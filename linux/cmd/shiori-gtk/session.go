@@ -17,6 +17,7 @@ import (
 // editable draft. Keep the server's optional capabilities distinct from false.
 type session struct {
 	domain.Thread
+	OwnerDisplayName, OwnerPrefix                string
 	Project                                      *domain.ProjectRef
 	Generation                                   uint64 `json:"draftGeneration"`
 	FinishedTurnCount, QueuedCount               int

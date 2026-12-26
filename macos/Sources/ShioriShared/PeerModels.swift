@@ -230,7 +230,8 @@ struct PeerList<Element: Decodable>: Decodable {
 
 public struct LiveSession: Decodable, Sendable {
     public struct Turn: Decodable, Sendable {
-        public let id, prompt, output, status, error: String?
+        public let id, status, error: String?
+        public var prompt, output: String?
         public let truncated: Bool?
     }
 
@@ -266,7 +267,8 @@ public struct LiveOperation: Codable, Equatable, Sendable {
     public let action: Action
     public let turnId, provider, permissionMode: String
     public let draftGeneration: UInt64
-    public let prompt, requestId, optionId: String?
+    public var prompt: String?
+    public let requestId, optionId: String?
 
     public var registration: LiveRegistration { LiveRegistration(name: name, deviceId: deviceId) }
 

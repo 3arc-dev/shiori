@@ -1,6 +1,27 @@
 import ShioriCore
 import SwiftUI
 
+extension LiveSession {
+    // Keep the owner projection separate from the replica, including after rewinds.
+    func updates(after synced: [TurnItem]) -> [Turn] {
+        let known = Dictionary(uniqueKeysWithValues: synced.map { ($0.id, $0) })
+        let page = turns ?? []
+        // Earlier synced turns may be outside the loaded history window.
+        let start = page.lastIndex { known[$0.id ?? ""] != nil } ?? 0
+        return page[start...].reversed().compactMap { turn in
+            guard let id = turn.id, let prior = known[id] else { return turn }
+            guard prior.status == "running" else { return nil }
+            let shown = prior.events.filter { $0.type == "text" }.compactMap(\.text).joined()
+            var update = turn
+            update.prompt = nil
+            if let output = turn.output {
+                update.output = output.hasPrefix(shown) ? String(output.dropFirst(shown.count)) : nil
+            }
+            return update
+        }
+    }
+}
+
 struct PeerDangerLabel: View {
     let danger: ApprovalDanger
     let language: UILanguage
@@ -19,6 +40,7 @@ struct PeerDangerLabel: View {
 struct LiveSessionPanel: View {
     let store: AppStore
     let control: LiveControl
+    let synced: [TurnItem]
     let language: UILanguage
     let onEscape: () -> Void
     @State private var confirmation: PeerConfirmation?
@@ -42,7 +64,7 @@ struct LiveSessionPanel: View {
                             Text(language.liveProblem(problem)).foregroundStyle(.secondary)
                         }
                         if let api { approvals(live, api: api) }
-                        if let turn = live.turns?.last {
+                        ForEach(live.updates(after: synced), id: \.id) { turn in
                             if let prompt = turn.prompt, !prompt.isEmpty {
                                 Text(verbatim: prompt).foregroundStyle(.secondary)
                             }
@@ -128,7 +150,7 @@ struct LiveSessionPanel: View {
                     "Enable the local daemon and check the connection. Synced history remains available.")
         }
         LiveStorageNotice(control: control, language: language)
-        if let operation = control.pending {
+        if !control.storageFailed, let operation = control.pending {
             LiveReceipt(control: control, operation: operation, language: language,
                         checked: control.session?.online == true ? control.session?.ref : nil,
                         deviceId: control.session?.deviceId)

@@ -1232,7 +1232,7 @@ private struct TargetSettings: View {
         let control = current.sessionID.isEmpty ? nil : connections.control(for: ref)
         if let control {
             LiveStorageNotice(control: control, language: language)
-            if let operation = control.pending {
+            if !control.storageFailed, let operation = control.pending {
                 let fresh = current.session?.id == ref.threadId && current.sessionRevision == control.revision
                 LiveReceipt(control: control, operation: operation, language: language,
                             checked: fresh ? ref : nil, deviceId: target.deviceId)
