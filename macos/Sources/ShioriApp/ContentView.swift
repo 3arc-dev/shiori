@@ -786,7 +786,8 @@ struct ContentView: View {
             } else if action != "open", !isSidebarSearching,
                       let family = groups.lazy.flatMap(\.families).first(where: { $0.id == id })
                         ?? (isSidebarArchiveExpanded ? sidebarThreadFamilies(store.archivedThreads).first { $0.id == id } : nil),
-                      family.handleDisclosure(action, expandedIds: &store.expandedSubagentParentIds) {
+                      family.shouldToggleDisclosure(action, expanded: isSubagentExpanded(family)) {
+                toggleSubagentDisclosure(family)
                 return .handled
             } else if action == "left" {
                 if !isSidebarSearching, let group = groups.first(where: {
@@ -841,6 +842,14 @@ struct ContentView: View {
 
     private func isSubagentExpanded(_ family: SidebarThreadFamily) -> Bool {
         isSidebarSearching || store.expandedSubagentParentIds.contains(family.id)
+    }
+
+    private func toggleSubagentDisclosure(_ family: SidebarThreadFamily) {
+        if isSubagentExpanded(family) {
+            store.expandedSubagentParentIds.remove(family.id)
+        } else {
+            store.expandedSubagentParentIds.insert(family.id)
+        }
     }
 
     private func visibleThreads(in families: [SidebarThreadFamily]) -> [ThreadItem] {
@@ -1187,11 +1196,7 @@ struct ContentView: View {
             HStack(spacing: 0) {
                 if !family.children.isEmpty {
                     Button {
-                        if isExpanded {
-                            store.expandedSubagentParentIds.remove(family.id)
-                        } else {
-                            store.expandedSubagentParentIds.insert(family.id)
-                        }
+                        toggleSubagentDisclosure(family)
                     } label: {
                         Image(systemName: isExpanded ? "chevron.down" : "chevron.right")
                             .shioriFont(.caption2, weight: .semibold)

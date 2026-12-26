@@ -21,14 +21,13 @@ final class SubagentTests: XCTestCase {
         let families = sidebarThreadFamilies([thread("parent"), thread("child", parent: "parent"), thread("leaf")])
         let parent = try XCTUnwrap(families.first { $0.id == "parent" })
         let leaf = try XCTUnwrap(families.first { $0.id == "leaf" })
-        var expanded = Set<String>()
-        XCTAssertFalse(leaf.handleDisclosure("right", expandedIds: &expanded))
-        XCTAssertTrue(parent.handleDisclosure("right", expandedIds: &expanded))
-        XCTAssertEqual(expanded, ["parent"])
-        XCTAssertFalse(parent.handleDisclosure("right", expandedIds: &expanded))
-        XCTAssertTrue(parent.handleDisclosure("left", expandedIds: &expanded))
-        XCTAssertTrue(expanded.isEmpty)
-        XCTAssertFalse(parent.handleDisclosure("left", expandedIds: &expanded))
+        XCTAssertFalse(leaf.shouldToggleDisclosure("right", expanded: false))
+        XCTAssertFalse(leaf.shouldToggleDisclosure("left", expanded: true))
+        XCTAssertTrue(parent.shouldToggleDisclosure("right", expanded: false))
+        XCTAssertFalse(parent.shouldToggleDisclosure("right", expanded: true))
+        XCTAssertTrue(parent.shouldToggleDisclosure("left", expanded: true))
+        XCTAssertFalse(parent.shouldToggleDisclosure("left", expanded: false))
+        XCTAssertFalse(parent.shouldToggleDisclosure("open", expanded: false))
     }
 
     func testSidebarShowsAllRemainingFamiliesAndKeepsThemOnReopen() {
