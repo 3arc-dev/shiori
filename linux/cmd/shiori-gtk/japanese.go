@@ -185,8 +185,8 @@ var japaneseUI = map[string]string{
 	"\nRevision: ":   "\nリビジョン: ",
 	"\nSession ID: ": "\nセッション ID: ",
 	"\nSource: ":     "\n引き継ぎ元: ",
-	"\nSync in progress. Refresh to check progress.":                                                 "\n同期中です。再読み込みして進捗を確認してください。",
-	"\nThis applies to all eligible paired devices. Inherit uses this computer’s provider settings.": "\n条件を満たすすべてのペアリング済みデバイスに適用されます。「継承」ではこのコンピュータのプロバイダー設定が使われます。",
+	"\nSync in progress. Refresh to check progress.": "\n同期中です。再読み込みして進捗を確認してください。",
+	"\nThis applies to all eligible paired devices. Remote runs can inherit this computer’s provider permissions, which may include unrestricted access.": "\n条件を満たすすべてのペアリング済みデバイスに適用されます。このコンピュータのプロバイダー権限を継承した実行も許可します。設定によってはアクセスが無制限になります。",
 	"\nTurn ID: ": "\nターン ID: ",
 
 	"\nUse Check in Saved handoffs to verify the result. Nothing is sent or retried automatically.": "\n「保存した引き継ぎ」で「確認」を押して結果を確認してください。自動で送信や再試行は行いません。",
@@ -503,7 +503,7 @@ var japaneseUI = map[string]string{
 	"Exclusions  ·  one regular expression per line":       "除外条件（1行に1つの正規表現）",
 	"Execute or Full access is required to run a session.": "セッションの実行には「実行」または「フル」の権限が必要です。",
 
-	"Execution lets devices with Execute or Full start sessions. Inherit uses this computer’s provider settings.": "リモート実行を許可すると、「実行」または「フル」のデバイスでセッションを開始できます。「継承」ではこのコンピュータのプロバイダー設定が使われます。",
+	"Execution lets devices with Execute or Full start sessions. Remote runs can inherit this computer’s provider permissions, which may include unrestricted access.": "リモート実行を許可すると、「実行」または「フル」のデバイスでセッションを開始できます。このコンピュータのプロバイダー権限を継承した実行も許可します。設定によってはアクセスが無制限になります。",
 
 	"Expected one shiori://session/<id> link.": "shiori://session/<id> のリンクを1つ指定してください。",
 

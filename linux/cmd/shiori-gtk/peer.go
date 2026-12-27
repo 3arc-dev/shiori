@@ -384,7 +384,7 @@ func (p peerPage) receive(b *gtk.Box, phone bool, addFromURI *gtk.Button) {
 func (p peerPage) projectAccess(b *gtk.Box) {
 	b.Append(gtk.NewSeparator(gtk.OrientationHorizontal))
 	b.Append(label(tr("Project access"), "heading"))
-	b.Append(paragraph(tr("Execution lets devices with Execute or Full start sessions. Inherit uses this computer’s provider settings."), "dim-label"))
+	b.Append(paragraph(tr("Execution lets devices with Execute or Full start sessions. Remote runs can inherit this computer’s provider permissions, which may include unrestricted access."), "dim-label"))
 	var projects []domain.Project
 	p.call("projects.list", nil, &projects, func(err error) {
 		if err != nil {
@@ -432,7 +432,7 @@ func (p peerPage) projectAccess(b *gtk.Box) {
 						})
 					}
 					if next {
-						p.confirm(tr("Allow project access?"), title+"\n"+info+tr("\nThis applies to all eligible paired devices. Inherit uses this computer’s provider settings."), tr("Allow"), save)
+						p.confirm(tr("Allow project access?"), title+"\n"+info+tr("\nThis applies to all eligible paired devices. Remote runs can inherit this computer’s provider permissions, which may include unrestricted access."), tr("Allow"), save)
 					} else {
 						save()
 					}
