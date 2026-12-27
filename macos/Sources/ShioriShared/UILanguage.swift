@@ -350,7 +350,7 @@ public enum UIString: String, CaseIterable, Sendable {
     case defaultModes, defaultModesInfo, newAPIKey, delete, openCodeKey, quotaConfigured, quotaCredentials
     case pairInstructions, showPairQR, showNewQR, creatingQR, pairQRLabel, scanInstructions, pairing
     case pairingEnableInfo, loadingDevices, enablePhone, noPairedDevices, unnamedDevice, revoke, reloadDevices
-    case pairedDevices, revokeInfo, remoteInfo, sendNtfy, ntfyEndpoint, includeProject
+    case pairedDevices, revokeInfo, sendNtfy, ntfyEndpoint, includeProject
     case iphoneNotifications, notifySettingsInfo, revokeQuestion, revokeDeviceInfo, lastConnectedPaired, pairedAt, qrDisplayError
     case qrExpired, pairingUnsupported, daemonConnectError, qrCreateError, preview, openDefault, showFinder
     case openBrowser, copyLink, fileNotFound, rendered, source, copied, copyText
@@ -1561,7 +1561,6 @@ public enum UIString: String, CaseIterable, Sendable {
             case .reloadDevices: "デバイスを再読み込み"
             case .pairedDevices: "ペアリング済みデバイス"
             case .revokeInfo: "デバイスのアクセスを取り消すと、直ちに切断されます。再接続するには、この Mac で新しい QR コードを表示して再度ペアリングしてください。"
-            case .remoteInfo: "承認済みプロジェクトのリモートメッセージには、この Mac のプロバイダー設定が使われます。リモート実行では制限のない権限モードは使えません。"
             case .sendNtfy: "ntfy でモバイル通知を送信"
             case .ntfyEndpoint: "ntfy エンドポイント URL"
             case .includeProject: "通知にプロジェクト名を含める"
@@ -2494,7 +2493,6 @@ public enum UIString: String, CaseIterable, Sendable {
             case .reloadDevices: "Reload Devices"
             case .pairedDevices: "Paired Devices"
             case .revokeInfo: "Revoking a device immediately disconnects it. To reconnect, pair it again by scanning a new QR code from this Mac."
-            case .remoteInfo: "Remote messages in approved projects use the Mac's provider settings. Remote runs exclude unrestricted permission modes."
             case .sendNtfy: "Send mobile notifications via ntfy"
             case .ntfyEndpoint: "ntfy Endpoint URL"
             case .includeProject: "Include project names in notifications"
