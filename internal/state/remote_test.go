@@ -38,13 +38,6 @@ func TestRemoteExecutionPolicy(t *testing.T) {
 		t.Fatal(err)
 	}
 	check(false)
-	if err := s.SetRemoteProjectInherit(project.ID, true); err != nil {
-		t.Fatal(err)
-	}
-	check(false)
-	if err := s.SetRemoteProjectInherit(project.ID, false); err != nil {
-		t.Fatal(err)
-	}
 	if err := s.SetRemoteProjectExecution(project.ID, true); err != nil {
 		t.Fatal(err)
 	}
@@ -78,12 +71,19 @@ func TestRemoteExecutionPolicy(t *testing.T) {
 	thread.PermissionMode = "sandbox_danger_full_access"
 	check(false)
 	thread.PermissionMode = "inherit"
-	check(false)
-	config, _ := json.Marshal(map[string]any{"remoteProjects": map[string]any{project.ID: map[string]bool{"remoteAllowInherit": true, "remoteAllowExecution": true}}})
+	check(true)
+	config, _ := json.Marshal(map[string]any{"remoteProjects": map[string]any{project.ID: map[string]bool{"remoteAllowInherit": false, "remoteAllowExecution": true}}})
 	if err := os.WriteFile(filepath.Join(s.root, "local", "config.json"), config, 0600); err != nil {
 		t.Fatal(err)
 	}
 	check(true)
+	thread.PermissionMode = "allow_all"
+	check(true) // Legacy Codex mode resolves to inherit.
+	thread.Provider = "agy"
+	check(false)
+	thread.PermissionMode = "agy_turbo"
+	check(false)
+	thread.PermissionMode = "inherit"
 	thread.Cwd = t.TempDir()
 	check(false)
 }

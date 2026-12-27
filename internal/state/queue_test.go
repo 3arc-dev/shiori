@@ -249,9 +249,6 @@ func TestRevokedRemoteQueueSkipsToAuthorizedDevice(t *testing.T) {
 	if err := s.SetRemoteProjectExecution(project.ID, true); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.SetRemoteProjectInherit(project.ID, true); err != nil {
-		t.Fatal(err)
-	}
 	devices := []RemoteDevice{{ID: "first", Scope: domain.RemoteExecute, TokenHash: "fixture1"}, {ID: "second", Scope: domain.RemoteExecute, TokenHash: "fixture2"}}
 	if err := s.SaveRemoteDevices(devices); err != nil {
 		t.Fatal(err)

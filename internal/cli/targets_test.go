@@ -137,13 +137,33 @@ func TestDesktopRunAndLostSendHandle(t *testing.T) {
 		t.Fatal(err)
 	}
 	input["permissionMode"] = "inherit"
-	if err := run(&sent); err != nil || sent.ID == "" || sent.Sent || sent.Problem == "" {
-		t.Fatalf("lost draft id on send rejection %+v %v", sent, err)
+	if err := run(&sent); err != nil || sent.ID == "" || !sent.Sent || sent.Problem != "" {
+		t.Fatalf("inherited run failed %+v %v", sent, err)
 	}
 	input["permissionMode"] = "sandbox_workspace_write"
 	var accepted targetSent
 	if err := run(&accepted); err != nil || accepted.ID == sent.ID || !accepted.Sent {
 		t.Fatalf("remote run %+v %v", accepted, err)
+	}
+	// A rejected send must preserve the session ID for inspection.
+	registration, err := remote.LoadTarget(from.Root(), target.Name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	owner := remote.NewClient(registration)
+	defer owner.Close()
+	var draft mutationResult
+	if err := owner.RPC(t.Context(), "threads.createDraft", map[string]any{"projectId": project.ID, "draft": map[string]string{"provider": "codex", "prompt": "draft"}}, &draft); err != nil {
+		t.Fatal(err)
+	}
+	if err := to.SetRemoteProjectExecution(project.ID, false); err != nil {
+		t.Fatal(err)
+	}
+	if rejected := sendTargetDraft(t.Context(), owner, draft.ID, draft.DraftGeneration); rejected.Sent || rejected.ID != draft.ID || rejected.Problem == "" {
+		t.Fatalf("lost draft id on send rejection %+v", rejected)
+	}
+	if err := to.SetRemoteProjectExecution(project.ID, true); err != nil {
+		t.Fatal(err)
 	}
 	input["provider"] = "claude"
 	input["permissionMode"] = "claude_dont_ask"

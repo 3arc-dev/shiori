@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"connectrpc.com/connect/v2"
 	"github.com/3arc-dev/shiori/internal/socketapi"
 	"github.com/3arc-dev/shiori/internal/state"
 )
@@ -64,12 +65,19 @@ func TestDaemonSocketBoundariesAndCommittedNotifications(t *testing.T) {
 	defer client.Close()
 	requestCtx, stop := context.WithTimeout(ctx, 8*time.Second)
 	defer stop()
-	for _, method := range []string{"threads.createDraft", "remoteProjects.get", "remoteProjects.set", "remote.devices"} {
+	for _, method := range []string{"threads.createDraft", "executionProjects.get", "executionProjects.set", "remote.devices"} {
 		if err := reader.Call(requestCtx, method, nil, nil); err == nil {
 			t.Fatalf("read socket accepted %s", method)
 		}
 	}
-	if err := client.Call(requestCtx, "remoteProjects.get", nil, nil); err != nil {
+	for _, method := range []string{"remoteProjects.get", "remoteProjects.set"} {
+		for _, socket := range []*socketapi.Client{reader, client} {
+			if err := socket.Call(requestCtx, method, nil, nil); connect.CodeOf(err) != connect.CodeUnimplemented {
+				t.Fatalf("retired %s: %v", method, err)
+			}
+		}
+	}
+	if err := client.Call(requestCtx, "executionProjects.get", nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	notices := make(chan uint64, 3)

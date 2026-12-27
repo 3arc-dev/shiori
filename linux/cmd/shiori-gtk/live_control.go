@@ -473,7 +473,7 @@ func liveProblem(code string) string {
 	case "project":
 		return tr("Allow remote execution for this project in Computers on the owner.")
 	case "mode":
-		return tr("Choose a remote-compatible mode on the owner or check permission inheritance for this project.")
+		return tr("Choose a remote-compatible permission mode on the owner.")
 	case "provider":
 		return tr("The provider is unavailable. Check its settings on the owner.")
 	case "rewind":

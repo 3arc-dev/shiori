@@ -86,7 +86,7 @@ func (tx *Tx) remoteAccess(thread domain.Thread, deviceID string, required domai
 	if len(matching) != 1 {
 		return "", nil, fmt.Errorf("%w: A unique registered project must match the working and additional directories", ErrRemoteForbidden)
 	}
-	grants, err := remoteProjectFlags(tx.store.root, "remoteAllowExecution")
+	grants, err := remoteExecutionFlags(tx.store.root)
 	if err != nil || !grants[matching[0]] {
 		return "", nil, fmt.Errorf("%w: Allow remote operations for this project first", ErrRemoteForbidden)
 	}
@@ -111,43 +111,36 @@ func (tx *Tx) ValidateRemoteAccess(thread domain.Thread, deviceID string, requir
 }
 
 func (tx *Tx) ValidateRemoteExecution(thread domain.Thread, deviceID string) error {
-	id, _, err := tx.remoteAccess(thread, deviceID, domain.RemoteExecute)
+	err := tx.ValidateRemoteAccess(thread, deviceID, domain.RemoteExecute)
 	if err != nil {
 		return err
 	}
-	return validateRemoteMode(thread, id, tx.store.root)
+	return validateRemoteMode(thread)
 }
 
 // RemoteExecutionBlock explains why an owner cannot accept a prompt. It is
 // advisory only. Mutations recheck the device and project in their transaction.
 func (tx *Tx) RemoteExecutionBlock(thread domain.Thread, deviceID string) string {
-	id, _, err := tx.remoteAccess(thread, deviceID, domain.RemoteExecute)
+	err := tx.ValidateRemoteAccess(thread, deviceID, domain.RemoteExecute)
 	if err != nil {
 		return "project"
 	}
 	if domain.ProviderDisabled(thread.Provider) {
 		return "provider"
 	}
-	if validateRemoteMode(thread, id, tx.store.root) != nil {
+	if validateRemoteMode(thread) != nil {
 		return "mode"
 	}
 	return ""
 }
 
-func validateRemoteMode(thread domain.Thread, id, root string) error {
+func validateRemoteMode(thread domain.Thread) error {
 	if domain.ProviderDisabled(thread.Provider) {
 		return fmt.Errorf("%w: This provider is unavailable", ErrRemoteForbidden)
 	}
 	mode := domain.EffectivePermissionMode(thread.Provider, thread.PermissionMode)
-	if ExplicitRemoteMode(thread.Provider, mode) {
+	if mode == "inherit" || ExplicitRemoteMode(thread.Provider, mode) {
 		return nil
-	}
-	if mode == "inherit" {
-		inherit, err := RemoteProjectInherit(root)
-		if err == nil && inherit[id] {
-			return nil
-		}
-		return fmt.Errorf("%w: Allow this project to inherit permissions in remote settings", ErrRemoteForbidden)
 	}
 	return fmt.Errorf("%w: This permission mode does not allow sending prompts remotely", ErrRemoteForbidden)
 }

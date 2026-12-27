@@ -88,8 +88,6 @@ public final class ConnectAPI: Sendable {
         case "judgeKey.clear": return try await unary(local.clearJudgeKey)
         case "defaultPermissionModes.get": return try await unary(local.getDefaultPermissionModes)
         case "defaultPermissionModes.set": return try await unary(local.setDefaultPermissionModes)
-        case "remoteProjects.get": return try await unary(local.getRemoteProjects)
-        case "remoteProjects.set": return try await unary(local.setRemoteProjects)
         case "mobileNotifications.get": return try await unary(local.getMobileNotifications)
         case "mobileNotifications.set": return try await unary(local.setMobileNotifications)
         case "remote.pair": return try await unary(local.pair)

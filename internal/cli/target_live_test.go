@@ -111,10 +111,9 @@ func TestLiveDesktopControls(t *testing.T) {
 		t.Fatal(l)
 	}
 	must(to.SetRemoteProjectExecution(project.ID, true))
-	if l := read(); l.CanSend || l.Problem != "mode" {
+	if l := read(); !l.CanSend || l.Problem != "" || l.PermissionMode != "inherit" {
 		t.Fatal(l)
 	}
-	must(to.SetRemoteProjectInherit(project.ID, true))
 	must(socketapi.Call(t.Context(), c, "sync.pull", map[string]string{"name": target.Name, "deviceId": target.DeviceID}, nil))
 	var rows []ownerLabel
 	must(socketapi.Call(t.Context(), c, "threads.list", nil, &rows))
@@ -325,7 +324,6 @@ func exerciseLiveApproval(t *testing.T, from, to *state.Store, choice string) {
 	controlLive(t, c, l, "answer", answer, "rejected")
 
 	// Continue the same session in both directions, without waiting for another pull.
-	must(to.SetRemoteProjectInherit(project.ID, true))
 	sent := controlLive(t, c, readLive(t, c, ref), "send", map[string]string{"prompt": "follow up"}, "accepted")
 	running := readLive(t, c, ref)
 	if running.TurnID != sent.TurnID {

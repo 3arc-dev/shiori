@@ -42,7 +42,6 @@ func TestHandoffAcceptanceHTTPS(t *testing.T) {
 	project, err := to.SaveProject("", domain.Project{Name: "target", Cwd: t.TempDir()})
 	must(err)
 	must(to.SetRemoteProjectExecution(project.ID, true))
-	must(to.SetRemoteProjectInherit(project.ID, true))
 	fake := filepath.Join(t.TempDir(), "codex")
 	must(os.WriteFile(fake, []byte("#!/bin/sh\nexec /bin/sleep 20\n"), 0755))
 	t.Setenv("SHIORI_CODEX_BIN", fake)
@@ -120,9 +119,6 @@ func TestHandoffAcceptanceHTTPS(t *testing.T) {
 	must(to.SetRemoteProjectExecution(project.ID, false))
 	check(accept, p, "forbidden")
 	must(to.SetRemoteProjectExecution(project.ID, true))
-	must(to.SetRemoteProjectInherit(project.ID, false))
-	check(accept, p, "forbidden")
-	must(to.SetRemoteProjectInherit(project.ID, true))
 	check(get, query, "not_found")
 
 	accepted := check(accept, p, "")
@@ -198,9 +194,9 @@ func TestHandoffAcceptanceHTTPS(t *testing.T) {
 	}
 
 	send := map[string]any{"id": accepted.ID, "draftGeneration": accepted.DraftGeneration}
-	must(to.SetRemoteProjectInherit(project.ID, false))
+	must(to.SetRemoteProjectExecution(project.ID, false))
 	check("threads.send", send, "forbidden")
-	must(to.SetRemoteProjectInherit(project.ID, true))
+	must(to.SetRemoteProjectExecution(project.ID, true))
 	var started mutationResult
 	must(client.RPC(ctx, "threads.send", send, &started))
 	if started.ID != accepted.ID || !domain.ValidID(started.TurnID) {

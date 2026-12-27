@@ -1415,24 +1415,18 @@ func (c *commandLine) uiMethods(ui *app.UI, warn func(error)) socketapi.Methods 
 
 // addRemoteProjectMethods is installed only on the daemon UI socket.
 func (c *commandLine) addRemoteProjectMethods(methods socketapi.Methods) {
-	for name, policy := range map[string]struct {
-		get func(string) (map[string]bool, error)
-		set func(string, bool) error
-	}{
-		"remoteProjects":    {state.RemoteProjectInherit, c.store.SetRemoteProjectInherit},
-		"executionProjects": {state.RemoteProjectExecution, c.store.SetRemoteProjectExecution},
-	} {
-		methods[name+".get"] = handle(func(_ context.Context, _ struct{}) (any, error) { return policy.get(c.store.Root()) })
-		methods[name+".set"] = handle(func(_ context.Context, p struct {
-			ProjectID string `json:"projectId"`
-			Allow     *bool  `json:"allow"`
-		}) (any, error) {
-			if !domain.ValidID(p.ProjectID) || p.Allow == nil {
-				return nil, domain.Invalid("Project ID and permission settings are required")
-			}
-			return struct{}{}, policy.set(p.ProjectID, *p.Allow)
-		})
-	}
+	methods["executionProjects.get"] = handle(func(_ context.Context, _ struct{}) (any, error) {
+		return state.RemoteProjectExecution(c.store.Root())
+	})
+	methods["executionProjects.set"] = handle(func(_ context.Context, p struct {
+		ProjectID string `json:"projectId"`
+		Allow     *bool  `json:"allow"`
+	}) (any, error) {
+		if !domain.ValidID(p.ProjectID) || p.Allow == nil {
+			return nil, domain.Invalid("Project ID and permission settings are required")
+		}
+		return struct{}{}, c.store.SetRemoteProjectExecution(p.ProjectID, *p.Allow)
+	})
 	methods["mobileNotifications.get"] = handle(func(_ context.Context, _ struct{}) (any, error) {
 		return readMobileNotificationsConfig(c.store.Root())
 	})

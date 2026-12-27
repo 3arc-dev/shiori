@@ -91,7 +91,7 @@ func peerAgentFields() (*gtk.Box, func() (string, string)) {
 	}
 	choose(provider)
 	providers := dropdown([]string{"codex", "pi", "agy", "claude", "cursor"}, provider, func(id string) string { return providerName(id) + " (" + id + ")" }, choose)
-	return column(8, namedField(tr("Provider"), providers), modeBox, paragraph(tr("The project must allow remote execution. Inherit requires separate permission on the other computer."), "dim-label")), func() (string, string) { return provider, mode }
+	return column(8, namedField(tr("Provider"), providers), modeBox, paragraph(tr("The project must allow remote execution. Inherit uses the provider settings on the other computer."), "dim-label")), func() (string, string) { return provider, mode }
 }
 
 func (p peerPage) runTarget(target peerTarget, project peerProject, scope string) {

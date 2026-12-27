@@ -312,7 +312,7 @@ public enum UIString: String, CaseIterable, Sendable {
     case peerHide, peerCodeInfo, peerURI, peerCopyURI, peerPending, peerNoPending
     case peerExpires, peerApprove, peerDeny, peerScope, peerExecute
     case peerFull, peerScopeInfo, peerChangeScope, peerExecution, peerExecutionInfo
-    case peerInherit, peerInheritInfo, peerNoProjects, peerAdd, peerAddFromURI, peerDiscardDraft, peerAlias
+    case peerNoProjects, peerAdd, peerAddFromURI, peerDiscardDraft, peerAlias
     case peerDeviceName, peerPairHelp, peerPairFailed, peerWaiting, peerTarget
     case peerSelect, peerAtPair, peerCheck, peerMismatch, peerRemove
     case peerRemoveInfo, peerRun, peerProject, peerReadOnlyInfo, peerRunInherit
@@ -350,7 +350,7 @@ public enum UIString: String, CaseIterable, Sendable {
     case defaultModes, defaultModesInfo, newAPIKey, delete, openCodeKey, quotaConfigured, quotaCredentials
     case pairInstructions, showPairQR, showNewQR, creatingQR, pairQRLabel, scanInstructions, pairing
     case pairingEnableInfo, loadingDevices, enablePhone, noPairedDevices, unnamedDevice, revoke, reloadDevices
-    case pairedDevices, revokeInfo, remoteInfo, remotePermissions, sendNtfy, ntfyEndpoint, includeProject
+    case pairedDevices, revokeInfo, sendNtfy, ntfyEndpoint, includeProject
     case iphoneNotifications, notifySettingsInfo, revokeQuestion, revokeDeviceInfo, lastConnectedPaired, pairedAt, qrDisplayError
     case qrExpired, pairingUnsupported, daemonConnectError, qrCreateError, preview, openDefault, showFinder
     case openBrowser, copyLink, fileNotFound, rendered, source, copied, copyText
@@ -1561,8 +1561,6 @@ public enum UIString: String, CaseIterable, Sendable {
             case .reloadDevices: "デバイスを再読み込み"
             case .pairedDevices: "ペアリング済みデバイス"
             case .revokeInfo: "デバイスのアクセスを取り消すと、直ちに切断されます。再接続するには、この Mac で新しい QR コードを表示して再度ペアリングしてください。"
-            case .remoteInfo: "承認済みプロジェクトのリモートメッセージには、この Mac のプロバイダー設定が使われます。リモート実行では制限のない権限モードは使えません。"
-            case .remotePermissions: "権限を継承したリモート送信"
             case .sendNtfy: "ntfy でモバイル通知を送信"
             case .ntfyEndpoint: "ntfy エンドポイント URL"
             case .includeProject: "通知にプロジェクト名を含める"
@@ -1717,9 +1715,7 @@ public enum UIString: String, CaseIterable, Sendable {
             case .peerScopeInfo: "読み取り専用でも履歴を閲覧・複製できます。実行では許可済みプロジェクトで、他の端末が開始したセッションを含め、実行・キュー追加・停止・アーカイブ・ファイルプレビューが可能です。フルでは承認要求にも回答できます。アクセスを取り消しても複製済みの履歴は消せません。"
             case .peerChangeScope: "アクセス権を変更"
             case .peerExecution: "リモート実行を許可"
-            case .peerExecutionInfo: "実行またはフルの端末に、このプロジェクトでの実行・キュー追加・停止・アーカイブ・ファイルプレビューを許可します。他の端末が開始したセッションも対象です。"
-            case .peerInherit: "権限の継承を許可"
-            case .peerInheritInfo: "権限を継承すると、この Mac のプロバイダー設定が使われます。この設定だけでは実行は許可されません。"
+            case .peerExecutionInfo: "実行またはフルの端末に、このプロジェクトでの実行・キュー追加・停止・アーカイブ・ファイルプレビューを許可します。他の端末が開始したセッションも対象です。この Mac のプロバイダー権限を継承した実行も許可します。設定によってはアクセスが無制限になります。"
             case .peerNoProjects: "利用できるプロジェクトがありません。"
             case .peerDiscardDraft: "未送信のプロンプトとハンドオフの指示を破棄して、ペアリング画面を開きますか？"
             case .peerAddFromURI: "ペアリング URI から追加"
@@ -1739,7 +1735,7 @@ public enum UIString: String, CaseIterable, Sendable {
             case .peerRun: "コンピュータで実行"
             case .peerProject: "プロジェクト"
             case .peerReadOnlyInfo: "実行には実行またはフルの権限が必要です。"
-            case .peerRunInherit: "継承には相手側でこのプロジェクトへの個別の許可が必要です。"
+            case .peerRunInherit: "「継承」では相手側のプロバイダー設定が使われます。"
             case .peerSessions: "接続先が所有するセッション"
             case .peerEmptySessions: "接続先にセッションはありません。"
             case .peerResult: "最新の回答"
@@ -2497,8 +2493,6 @@ public enum UIString: String, CaseIterable, Sendable {
             case .reloadDevices: "Reload Devices"
             case .pairedDevices: "Paired Devices"
             case .revokeInfo: "Revoking a device immediately disconnects it. To reconnect, pair it again by scanning a new QR code from this Mac."
-            case .remoteInfo: "Remote messages in approved projects use the Mac's provider settings. Remote runs exclude unrestricted permission modes."
-            case .remotePermissions: "Remote Sending with Inherited Permissions"
             case .sendNtfy: "Send mobile notifications via ntfy"
             case .ntfyEndpoint: "ntfy Endpoint URL"
             case .includeProject: "Include project names in notifications"
@@ -2653,9 +2647,7 @@ public enum UIString: String, CaseIterable, Sendable {
             case .peerScopeInfo: "Read only allows reading and copying history. Execute also allows running, queueing, stopping, archiving and previewing files in allowed projects, including sessions started elsewhere. Full also allows answering approval requests. Revoking access cannot erase copies."
             case .peerChangeScope: "Change Access"
             case .peerExecution: "Allow Remote Runs"
-            case .peerExecutionInfo: "Devices with Execute or Full access can run, queue, stop, archive and preview files in allowed projects, including sessions started elsewhere."
-            case .peerInherit: "Allow Inherited Permissions"
-            case .peerInheritInfo: "Use this Mac’s provider settings for inherited permissions. This does not grant permission to start runs."
+            case .peerExecutionInfo: "Devices with Execute or Full access can run, queue, stop, archive and preview files in allowed projects, including sessions started elsewhere. Remote runs can inherit this Mac’s provider permissions, which may include unrestricted access."
             case .peerNoProjects: "No projects available."
             case .peerDiscardDraft: "Discard the unsent prompt and handoff instructions to open the pairing form?"
             case .peerAddFromURI: "Add from Pairing URI"
@@ -2675,7 +2667,7 @@ public enum UIString: String, CaseIterable, Sendable {
             case .peerRun: "Run on Computer"
             case .peerProject: "Project"
             case .peerReadOnlyInfo: "Running requires Execute or Full access."
-            case .peerRunInherit: "Inherit requires separate permission for this project on the other computer."
+            case .peerRunInherit: "Inherit uses the provider settings on the other computer."
             case .peerSessions: "Sessions Owned by This Computer"
             case .peerEmptySessions: "No sessions on this computer."
             case .peerResult: "Latest Response"
@@ -2798,7 +2790,7 @@ extension UILanguage {
         case "project":
             return ja ? "所有マシンの「コンピュータ」で、このプロジェクトのリモート実行を許可してください。" : "Allow remote execution for this project in Computers on the owner."
         case "mode":
-            return ja ? "所有マシンで送信可能な権限モードを選ぶか、プロジェクトの権限継承を確認してください。" : "Choose a remote-compatible mode on the owner or check permission inheritance for this project."
+            return ja ? "所有マシンでリモート送信に対応した権限モードを選んでください。" : "Choose a remote-compatible permission mode on the owner."
         case "provider":
             return ja ? "プロバイダを利用できません。所有者の端末で設定を確認してください。" : "Provider unavailable. Check provider settings on the owner's machine."
         case "rewind":

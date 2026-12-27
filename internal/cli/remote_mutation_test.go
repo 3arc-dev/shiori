@@ -46,8 +46,8 @@ func TestRemoteMutationHTTPBoundaries(t *testing.T) {
 	c := &commandLine{store: store}
 	localMethods := c.uiMethods(ui, func(error) {})
 	c.addRemoteProjectMethods(localMethods)
-	if localMethods["remoteProjects.set"] == nil {
-		t.Fatal("local remoteProjects.set is missing")
+	if localMethods["executionProjects.set"] == nil {
+		t.Fatal("local executionProjects.set is missing")
 	}
 	methods := c.remoteMutationMethods(ui, c.uiMethods(ui, func(error) {}))
 	devices, err := remote.OpenDevices(store)
@@ -132,12 +132,14 @@ func TestRemoteMutationHTTPBoundaries(t *testing.T) {
 		t.Fatalf("concurrent saves: %q, %q", first, second)
 	}
 	check("threads.send", map[string]any{"id": result.ID}, "invalid_params")
-	check("threads.send", map[string]any{"id": result.ID, "draftGeneration": result.DraftGeneration}, "forbidden")
-	check("remoteProjects.set", map[string]any{"projectId": project.ID, "allow": true}, "unimplemented")
+	check("threads.send", map[string]any{"id": result.ID, "draftGeneration": result.DraftGeneration}, "conflict")
 	check("remoteProjects.get", map[string]any{}, "unimplemented")
+	check("remoteProjects.set", map[string]any{"projectId": project.ID, "allow": true}, "unimplemented")
+	check("executionProjects.set", map[string]any{"projectId": project.ID, "allow": true}, "unimplemented")
+	check("executionProjects.get", map[string]any{}, "unimplemented")
 	setLocal := func(id string, allow bool) *socketapi.Error {
 		raw, _ := json.Marshal(map[string]any{"projectId": id, "allow": allow})
-		_, rpcErr := localMethods["remoteProjects.set"](context.Background(), raw)
+		_, rpcErr := localMethods["executionProjects.set"](context.Background(), raw)
 		return rpcErr
 	}
 	if e := setLocal("missing", true); e == nil {
@@ -181,7 +183,13 @@ func TestRemoteMutationHTTPBoundaries(t *testing.T) {
 	if err := json.Unmarshal(otherDraft, &other); err != nil {
 		t.Fatal(err)
 	}
+	if e := setLocal(otherProject.ID, false); e != nil {
+		t.Fatal(e)
+	}
 	check("threads.send", map[string]any{"id": other.ID, "draftGeneration": other.DraftGeneration}, "forbidden")
+	if e := setLocal(otherProject.ID, true); e != nil {
+		t.Fatal(e)
+	}
 	if _, err := app.StartCLI(store, other.ID, other.DraftGeneration); err != nil {
 		t.Fatal(err)
 	}

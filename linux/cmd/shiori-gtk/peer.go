@@ -384,7 +384,7 @@ func (p peerPage) receive(b *gtk.Box, phone bool, addFromURI *gtk.Button) {
 func (p peerPage) projectAccess(b *gtk.Box) {
 	b.Append(gtk.NewSeparator(gtk.OrientationHorizontal))
 	b.Append(label(tr("Project access"), "heading"))
-	b.Append(paragraph(tr("Execution lets devices with Execute or Full start sessions. Inheritance separately permits the provider’s inherited permissions. It does not grant execution access."), "dim-label"))
+	b.Append(paragraph(tr("Execution lets devices with Execute or Full start sessions. Remote runs can inherit this computer’s provider permissions, which may include unrestricted access."), "dim-label"))
 	var projects []domain.Project
 	p.call("projects.list", nil, &projects, func(err error) {
 		if err != nil {
@@ -395,52 +395,51 @@ func (p peerPage) projectAccess(b *gtk.Box) {
 			b.Append(label(tr("No registered projects"), "dim-label"))
 			return
 		}
-		for _, policy := range []struct{ key, title string }{{"executionProjects", tr("Remote execution")}, {"remoteProjects", tr("Inherit project permissions remotely")}} {
-			group := column(6, label(policy.title, "heading"))
-			b.Append(group)
-			var allowed map[string]bool
-			p.call(policy.key+".get", nil, &allowed, func(err error) {
-				if err != nil {
-					group.Append(paragraph(errorText(err), "error"))
-					return
-				}
-				for _, project := range projects {
-					enabled := allowed[project.ID]
-					info := project.Name + "\n" + project.Cwd
-					result := paragraph("", "error")
-					var toggle *gtk.Button
-					render := func() {
-						if enabled {
-							toggle.SetLabel(tr("Allowed · Disable"))
-						} else {
-							toggle.SetLabel(tr("Off · Allow…"))
-						}
+		title := tr("Remote execution")
+		group := column(6, label(title, "heading"))
+		b.Append(group)
+		var allowed map[string]bool
+		p.call("executionProjects.get", nil, &allowed, func(err error) {
+			if err != nil {
+				group.Append(paragraph(errorText(err), "error"))
+				return
+			}
+			for _, project := range projects {
+				enabled := allowed[project.ID]
+				info := project.Name + "\n" + project.Cwd
+				result := paragraph("", "error")
+				var toggle *gtk.Button
+				render := func() {
+					if enabled {
+						toggle.SetLabel(tr("Allowed · Disable"))
+					} else {
+						toggle.SetLabel(tr("Off · Allow…"))
 					}
-					toggle = button("", func() {
-						next := !enabled
-						save := func() {
-							toggle.SetSensitive(false)
-							p.call(policy.key+".set", params{"projectId": project.ID, "allow": next}, nil, func(err error) {
-								toggle.SetSensitive(true)
-								if err != nil {
-									result.SetText(errorText(err))
-									return
-								}
-								result.SetText("")
-								enabled = next
-								render()
-							})
-						}
-						if next {
-							p.confirm(tr("Allow project access?"), policy.title+"\n"+info+tr("\nThis applies to all eligible paired devices."), tr("Allow"), save)
-						} else {
-							save()
-						}
-					})
-					render()
-					group.Append(column(2, row(8, paragraph(info), toggle), result))
 				}
-			})
-		}
+				toggle = button("", func() {
+					next := !enabled
+					save := func() {
+						toggle.SetSensitive(false)
+						p.call("executionProjects.set", params{"projectId": project.ID, "allow": next}, nil, func(err error) {
+							toggle.SetSensitive(true)
+							if err != nil {
+								result.SetText(errorText(err))
+								return
+							}
+							result.SetText("")
+							enabled = next
+							render()
+						})
+					}
+					if next {
+						p.confirm(tr("Allow project access?"), title+"\n"+info+tr("\nThis applies to all eligible paired devices. Remote runs can inherit this computer’s provider permissions, which may include unrestricted access."), tr("Allow"), save)
+					} else {
+						save()
+					}
+				})
+				render()
+				group.Append(column(2, row(8, paragraph(info), toggle), result))
+			}
+		})
 	})
 }

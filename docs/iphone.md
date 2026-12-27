@@ -130,7 +130,7 @@ shiori remote devices
 shiori remote revoke "$DEVICE_ID"
 ```
 
-Remote runs use registered projects and the permission policies configured on the receiving computer. The [execution allowlist](cli.md#remote-targets) and permission inheritance are independent. To send with the provider's inherited permissions, enable both for the project. Only approve devices you recognize, even on your own network.
+Remote runs use registered projects and the permission policies configured on the receiving computer. Enable the project in the receiver’s [execution allowlist](cli.md#remote-targets). Inherit uses that computer’s provider permissions, which may include unrestricted access. Only approve devices you recognize, even on your own network.
 
 ## Read earlier replies
 
