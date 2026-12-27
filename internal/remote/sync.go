@@ -324,6 +324,9 @@ func (m *SyncManager) pull(request context.Context, name, deviceID string, sched
 	if current != t {
 		return status, ErrUnknownTarget
 	}
+	if client.syncedName != "" {
+		status.MachineName = client.syncedName
+	}
 	status.Imported = p.imported.Load()
 	if p.stopping {
 		return status, errors.Join(context.Canceled, m.store.SaveSyncStatus(t.DeviceID, status))

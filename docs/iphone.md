@@ -116,12 +116,12 @@ To return to Tailscale, remove `remote.allowLAN` in both cases below.
 
 ## Pair and try a session
 
-1. On the receiving computer, choose **Settings → Computers → Receive → Issue Pairing Code** on Mac or **Settings → iPhone → Pair iPhone** on Linux. Confirm enabling remote access if needed.
+1. On the receiving computer, choose **Settings → Device Sharing → Share This Mac**, turn on sharing and choose **Add Device** on Mac or **Settings → iPhone → Pair iPhone** on Linux. Confirm enabling remote access if needed.
 2. In Shiori on the iPhone, open **Settings**, select the QR scanner, then scan and confirm the connection. To pair without using the camera, run `shiori remote pair | cat` on the receiving computer and enter the resulting URI in the iPhone app.
-3. While the phone waits, confirm the pending device name and approve the required scope in the same panel. Alternatively, review `shiori remote pending` on the receiving computer and run `shiori remote approve ID read-only`, `execute` or `full` with that request ID. If you did not initiate the request, run `shiori remote deny ID`. Older clients must update and pair again.
-4. Open a session on the phone. To create drafts, send messages or preview files, use at least Execute and enable the project with `shiori remote allow-project PROJECT_ID on`. Answering approvals requires Full and the same project grant. Read-only allows browsing history. Execute adds remote runs but cannot answer requests.
+3. While the phone waits, verify the pending request. On Mac, **Allow** grants the phone Full access to all current and future registered projects, including approvals and handoffs. Review the [handoff compatibility warning](cli.md#continue-on-another-computer) first. On Linux, choose the required scope. Alternatively, review `shiori remote pending` on the receiving computer and run `shiori remote approve ID read-only`, `execute` or `full` with that request ID. If you did not initiate the request, run `shiori remote deny ID`. Older clients must update and pair again.
+4. Open a session on the phone. For project-limited pairings, to create drafts, send messages or preview files, use at least Execute and enable the project with `shiori remote allow-project PROJECT_ID on`. Answering approvals requires Full and the same project grant. Read-only allows browsing history. Execute adds remote runs but cannot answer requests.
 
-If the approval card reports insufficient access, open **Settings → Computers** on the receiving computer. Change the paired iPhone's access to **Full** and enable **Allow Remote Runs** for the project. Alternatively, check `shiori remote devices` and `shiori remote allowed-projects`, then use `shiori remote scope DEVICE_ID full` and `shiori remote allow-project PROJECT_ID on`. The session directories must match exactly one registered project. If none or several match, answer on the receiving computer. Otherwise, refresh the card without pairing again. The phone's pairing receipt shows the original scope. Only grant Full to a trusted device. Masked requests support denial only on the updated receiver.
+If the approval card reports insufficient access, check `shiori remote devices` and `shiori remote allowed-projects`, then use `shiori remote scope DEVICE_ID full` and `shiori remote allow-project PROJECT_ID on`. The session directories must match exactly one registered project. If none or several match, answer on the receiving computer. Otherwise, refresh the card without pairing again. The phone's pairing receipt shows the original scope. Only grant Full to a trusted device. Masked requests support denial only on the updated receiver.
 
 The QR code and URI contain a short-lived pairing code. Share them only with the device you intend to pair. To view or revoke paired devices, return to the same panel or run the following commands on the receiving computer.
 
@@ -130,7 +130,7 @@ shiori remote devices
 shiori remote revoke "$DEVICE_ID"
 ```
 
-Remote runs use registered projects and the permission policies configured on the receiving computer. Enable the project in the receiver’s [execution allowlist](cli.md#remote-targets). Inherit uses that computer’s provider permissions, which may include unrestricted access. Only approve devices you recognize, even on your own network.
+Remote runs use registered projects and the permission policies configured on the receiving computer. For project-limited devices, enable the project in the receiver’s [execution allowlist](cli.md#remote-targets). Inherit uses that computer’s provider permissions, which may include unrestricted access. Only approve devices you recognize, even on your own network.
 
 ## Read earlier replies
 
@@ -153,6 +153,6 @@ The sanitized event fields and outcome states are defined in the [auto-approval 
 
 ## Optional notifications
 
-Configure an ntfy endpoint under **Settings → Computers → iPhone Notifications** on Mac or **Settings → iPhone** on Linux. Changes take effect at the next daemon start. Approval, completion, and error events can open the corresponding session in the iPhone app. You can opt into including the project name in the notification.
+Configure an ntfy endpoint under **Settings → Device Sharing → iPhone Notifications** on Mac or **Settings → iPhone** on Linux. Changes take effect at the next daemon start. Approval, completion, and error events can open the corresponding session in the iPhone app. You can opt into including the project name in the notification.
 
 For the transport, access controls, and RPC contract, see the [current multi-machine design](multi-machine.md#transport-connectrpc).

@@ -283,3 +283,57 @@ func TestDesktopSyncGrantFile(t *testing.T) {
 		t.Fatal("reused old grant", err)
 	}
 }
+
+func TestDeviceSharingNameAndAutomaticSync(t *testing.T) {
+	from, to := syncStore(t), syncStore(t)
+	syncSession(t, to, "shared")
+	owner := peerDesktop(t, to)
+	var status struct {
+		Enabled, HandoffWrites bool
+		MachineName            string
+	}
+	rename := func(name string) {
+		t.Helper()
+		if err := socketapi.Call(t.Context(), owner, "remote.sharing", map[string]string{"action": "rename", "machineName": name}, &status); err != nil || status.Enabled || status.MachineName != name || status.HandoffWrites {
+			t.Fatal("renaming must not start sharing or enable writes", status, err)
+		}
+	}
+	rename("Office Mac")
+	devices, offer := peerGateway(t, to, nil)
+	desktop := peerDesktop(t, from)
+	target := pairDesktop(t, desktop, devices, offer, "")
+	if target.Name == "" || target.MachineName != "Office Mac" || target.MachineID != to.MachineID() {
+		t.Fatal(target)
+	}
+	var syncState state.SyncStatus
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		var err error
+		syncState, err = from.ReadSyncStatus(target.DeviceID, target.Name, target.MachineID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if syncState.LastSuccess != "" {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if !syncState.Enabled || syncState.Imported == 0 || syncState.MachineName != "Office Mac" {
+		t.Fatal(syncState)
+	}
+	rename("開発機")
+	ref := map[string]string{"name": target.Name, "deviceId": target.DeviceID}
+	if err := socketapi.Call(t.Context(), desktop, "sync.pull", ref, nil); err != nil {
+		t.Fatal(err)
+	}
+	var list []targetInfo
+	if err := socketapi.Call(t.Context(), desktop, "targets.list", nil, &list); err != nil || len(list) != 1 || list[0].MachineName != "開発機" || list[0].Name != target.Name || list[0].DeviceID != target.DeviceID {
+		t.Fatal(list, err)
+	}
+	if label := ownerLabels(from.MachineID(), nil, []remote.Target{{MachineID: target.MachineID, Name: list[0].MachineName}})[target.MachineID]; label.Prefix != "開" {
+		t.Fatal(label)
+	}
+	if err := socketapi.Call(t.Context(), desktop, "targets.remove", ref, nil); err != nil {
+		t.Fatal(err)
+	}
+}

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"github.com/3arc-dev/shiori/internal/domain"
 	"github.com/3arc-dev/shiori/internal/state"
 	"github.com/3arc-dev/shiori/internal/wire"
 	"os"
@@ -291,4 +292,79 @@ func TestPairCodeRequiresCurrentConfirmation(t *testing.T) {
 	}
 	now = now.Add(5 * time.Minute)
 	issue("check", true)
+}
+
+func TestDeviceSharingGrantIsPerRegistration(t *testing.T) {
+	d := testDevices(t, t.TempDir())
+	pair := func(shared bool) Device {
+		t.Helper()
+		code, err := d.PairCode(time.Now())
+		if err != nil {
+			t.Fatal(err)
+		}
+		req, err := d.begin(t.Context(), code, "desktop", time.Now())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := d.DecideProjects(req.ID, true, wire.Full, shared); err != nil {
+			t.Fatal(err)
+		}
+		return (<-req.done).device
+	}
+	old := pair(false)
+	shared := pair(true)
+	thread := domain.Thread{Cwd: t.TempDir(), Provider: "codex", PermissionMode: "inherit"}
+	check := func(device Device, allowed bool) {
+		t.Helper()
+		err := d.store.Read(func(tx *state.Tx) error {
+			if err := tx.ValidateRemoteExecution(thread, device.ID); err != nil {
+				return err
+			}
+			return tx.ValidateRemoteAccess(thread, device.ID, domain.RemoteFull)
+		})
+		if allowed && err != nil || !allowed && !errors.Is(err, state.ErrRemoteForbidden) {
+			t.Fatalf("allowed=%v: %v", allowed, err)
+		}
+	}
+	check(shared, false)
+	for range 2 {
+		thread.Cwd = t.TempDir()
+		if _, err := d.store.SaveProject("", domain.Project{Cwd: thread.Cwd}); err != nil {
+			t.Fatal(err)
+		}
+		check(old, false)
+		check(shared, true)
+	}
+	if err := d.SetScope(shared.ID, wire.ReadOnly); err != nil {
+		t.Fatal(err)
+	}
+	check(shared, false)
+	if err := d.SetScope(shared.ID, wire.Full); err != nil {
+		t.Fatal(err)
+	}
+	check(shared, false)
+	next := pair(true)
+	if err := d.Revoke(next.ID); err != nil {
+		t.Fatal(err)
+	}
+	check(next, false)
+}
+
+func TestCancelOnlyDisplayedCode(t *testing.T) {
+	d := testDevices(t, t.TempDir())
+	first, _ := d.PairCode(time.Now())
+	second, _ := d.PairCode(time.Now())
+	d.CancelCode(first)
+	if _, err := d.begin(t.Context(), second, "desktop", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	d.CancelCode("")
+	if len(d.Pending()) != 0 {
+		t.Fatal("request survived shutdown")
+	}
+	code, _ := d.PairCode(time.Now())
+	d.CancelCode(code)
+	if _, err := d.begin(t.Context(), code, "desktop", time.Now()); !errors.Is(err, ErrPairing) {
+		t.Fatal(err)
+	}
 }

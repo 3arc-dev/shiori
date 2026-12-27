@@ -72,6 +72,8 @@ public nonisolated struct Shiori_History_V1_ListManifestResponse: Sendable {
 
   public var more: Bool = false
 
+  public var machineName: String = String()
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -196,7 +198,7 @@ nonisolated extension Shiori_History_V1_ListManifestRequest: SwiftProtobuf.Messa
 
 nonisolated extension Shiori_History_V1_ListManifestResponse: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".ListManifestResponse"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}owner\0\u{3}high_water\0\u{1}batches\0\u{3}blocked_sequence\0\u{3}blocked_reason\0\u{3}next_owner\0\u{3}blocked_length\0\u{3}max_sequence\0\u{3}comparison_only\0\u{1}more\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}owner\0\u{3}high_water\0\u{1}batches\0\u{3}blocked_sequence\0\u{3}blocked_reason\0\u{3}next_owner\0\u{3}blocked_length\0\u{3}max_sequence\0\u{3}comparison_only\0\u{1}more\0\u{3}machine_name\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -214,6 +216,7 @@ nonisolated extension Shiori_History_V1_ListManifestResponse: SwiftProtobuf.Mess
       case 8: try { try decoder.decodeSingularUInt64Field(value: &self.maxSequence) }()
       case 9: try { try decoder.decodeRepeatedMessageField(value: &self.comparisonOnly) }()
       case 10: try { try decoder.decodeSingularBoolField(value: &self.more) }()
+      case 11: try { try decoder.decodeSingularStringField(value: &self.machineName) }()
       default: break
       }
     }
@@ -250,6 +253,9 @@ nonisolated extension Shiori_History_V1_ListManifestResponse: SwiftProtobuf.Mess
     if self.more != false {
       try visitor.visitSingularBoolField(value: self.more, fieldNumber: 10)
     }
+    if !self.machineName.isEmpty {
+      try visitor.visitSingularStringField(value: self.machineName, fieldNumber: 11)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -264,6 +270,7 @@ nonisolated extension Shiori_History_V1_ListManifestResponse: SwiftProtobuf.Mess
     if lhs.maxSequence != rhs.maxSequence {return false}
     if lhs.comparisonOnly != rhs.comparisonOnly {return false}
     if lhs.more != rhs.more {return false}
+    if lhs.machineName != rhs.machineName {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

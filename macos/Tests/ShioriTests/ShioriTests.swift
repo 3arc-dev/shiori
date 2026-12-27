@@ -746,6 +746,13 @@ final class ShioriTests: XCTestCase {
         XCTAssertEqual(status.stateRoot, root.path)
         XCTAssertNotNil(status.daemonInstanceId)
         // A pull-only desktop has no HTTPS listener or stored registrations.
+        let sharing = try await client.deviceSharing()
+        XCTAssertFalse(sharing.enabled)
+        XCTAssertFalse(sharing.handoffWrites)
+        XCTAssertEqual(sharing.machineName, "")
+        let renamed = try await client.deviceSharing("rename", machineName: "Studio Mac")
+        XCTAssertFalse(renamed.enabled)
+        XCTAssertEqual(renamed.machineName, "Studio Mac")
         let targets = try await client.listTargets()
         let sync = try await client.syncStatus()
         let devices = try await client.listRemoteDevices()

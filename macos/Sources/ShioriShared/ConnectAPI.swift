@@ -90,6 +90,7 @@ public final class ConnectAPI: Sendable {
         case "defaultPermissionModes.set": return try await unary(local.setDefaultPermissionModes)
         case "mobileNotifications.get": return try await unary(local.getMobileNotifications)
         case "mobileNotifications.set": return try await unary(local.setMobileNotifications)
+        case "remote.sharing": return try await unary(local.deviceSharing)
         case "remote.pair": return try await unary(local.pair)
         case "remote.enableAndPair": return try await unary(local.enableAndPair)
         case "remote.devices": return try await unary(local.listDevices)

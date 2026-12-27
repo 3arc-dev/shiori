@@ -47,6 +47,8 @@ public nonisolated struct Shiori_Pairing_V1_RequestPairingResponse: Sendable {
 
   public var machineID: String = String()
 
+  public var machineName: String = String()
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -113,7 +115,7 @@ nonisolated extension Shiori_Pairing_V1_RequestPairingRequest: SwiftProtobuf.Mes
 
 nonisolated extension Shiori_Pairing_V1_RequestPairingResponse: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".RequestPairingResponse"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}device_id\0\u{1}token\0\u{1}scope\0\u{3}machine_id\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}device_id\0\u{1}token\0\u{1}scope\0\u{3}machine_id\0\u{3}machine_name\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -125,6 +127,7 @@ nonisolated extension Shiori_Pairing_V1_RequestPairingResponse: SwiftProtobuf.Me
       case 2: try { try decoder.decodeSingularStringField(value: &self.token) }()
       case 3: try { try decoder.decodeSingularStringField(value: &self.scope) }()
       case 4: try { try decoder.decodeSingularStringField(value: &self.machineID) }()
+      case 5: try { try decoder.decodeSingularStringField(value: &self.machineName) }()
       default: break
       }
     }
@@ -143,6 +146,9 @@ nonisolated extension Shiori_Pairing_V1_RequestPairingResponse: SwiftProtobuf.Me
     if !self.machineID.isEmpty {
       try visitor.visitSingularStringField(value: self.machineID, fieldNumber: 4)
     }
+    if !self.machineName.isEmpty {
+      try visitor.visitSingularStringField(value: self.machineName, fieldNumber: 5)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -151,6 +157,7 @@ nonisolated extension Shiori_Pairing_V1_RequestPairingResponse: SwiftProtobuf.Me
     if lhs.token != rhs.token {return false}
     if lhs.scope != rhs.scope {return false}
     if lhs.machineID != rhs.machineID {return false}
+    if lhs.machineName != rhs.machineName {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

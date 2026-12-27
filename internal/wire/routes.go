@@ -103,6 +103,7 @@ var Routes = map[string]Route{
 	"remoteProjects.set":                {local.LocalManagementServiceSetRemoteProjectsProcedure, 0, LocalOnly},
 	"mobileNotifications.get":           {local.LocalManagementServiceGetMobileNotificationsProcedure, Daemon, LocalOnly},
 	"mobileNotifications.set":           {local.LocalManagementServiceSetMobileNotificationsProcedure, Daemon, LocalOnly},
+	"remote.sharing":                    {local.LocalManagementServiceDeviceSharingProcedure, Daemon, LocalOnly},
 	"remote.pair":                       {local.LocalManagementServicePairProcedure, Daemon, LocalOnly},
 	"remote.enableAndPair":              {local.LocalManagementServiceEnableAndPairProcedure, Daemon, LocalOnly},
 	"remote.devices":                    {local.LocalManagementServiceListDevicesProcedure, Daemon, LocalOnly},

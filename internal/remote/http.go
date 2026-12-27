@@ -22,14 +22,15 @@ const rpcResponseLimit = 4 << 20
 // Gateway registers only approved remote methods, even if a caller supplies
 // the entire UI registry. Local management never has an HTTPS route.
 type Gateway struct {
-	Devices   *Devices
-	Instance  string
-	MachineID string
-	Methods   socketapi.Methods
-	Audit     *Audit
-	Warn      func(error)
-	init      sync.Once
-	mux       *http.ServeMux
+	MachineName func() string
+	Devices     *Devices
+	Instance    string
+	MachineID   string
+	Methods     socketapi.Methods
+	Audit       *Audit
+	Warn        func(error)
+	init        sync.Once
+	mux         *http.ServeMux
 }
 
 type deviceKey struct{}
@@ -257,7 +258,11 @@ func (g *Gateway) pair(ctx context.Context, raw json.RawMessage) (any, *socketap
 	case err != nil:
 		return nil, &socketapi.Error{Code: "internal", Message: "Pairing failed"}
 	}
-	return map[string]string{"deviceId": d.ID, "token": token, "machineId": g.MachineID, "scope": string(d.Scope)}, nil
+	name := ""
+	if g.MachineName != nil {
+		name = g.MachineName()
+	}
+	return map[string]string{"machineName": name, "deviceId": d.ID, "token": token, "machineId": g.MachineID, "scope": string(d.Scope)}, nil
 }
 
 func (g *Gateway) NewCode(now time.Time) (string, error) { return g.Devices.PairCode(now) }

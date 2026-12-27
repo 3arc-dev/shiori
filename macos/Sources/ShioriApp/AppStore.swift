@@ -210,6 +210,12 @@ extension ThreadItem {
 @Observable
 final class AppStore {
     let peerConnections = PeerConnections()
+    struct NewSessionRequest: Identifiable {
+        let id = UUID()
+        let project: ProjectItem?
+        let cwd: String?
+    }
+    var newSessionRequest: NewSessionRequest?
     var threads: [ThreadItem] = []
     var selectedThreadId: String?
     var selectedThread: ThreadItem? {
@@ -789,6 +795,9 @@ final class AppStore {
                 let initialThreads = try await client.listThreads()
                 self.daemonConnected = info.daemonStateRoot != nil
                 self.api = client
+                if self.daemonConnected {
+                    self.peerConnections.targets = (try? await client.listTargets()) ?? []
+                }
                 do {
                     try self.syncApprovalLanguage(.stored(in: self.defaults))
                 } catch {
@@ -832,6 +841,7 @@ final class AppStore {
         let wasDaemon = daemonConnected
         api = nil
         daemonConnected = false
+        peerConnections.targets = []
         coreStatus = nil
         guard let currentAPI else {
             serverProcess.stop()
@@ -1435,6 +1445,14 @@ final class AppStore {
     }
 
     func createNewDraft(project: ProjectItem? = nil, inCwd: String? = nil) {
+        if !peerConnections.targets.isEmpty {
+            newSessionRequest = NewSessionRequest(project: project, cwd: inCwd)
+            return
+        }
+        createLocalDraft(project: project, inCwd: inCwd)
+    }
+
+    func createLocalDraft(project: ProjectItem?, inCwd: String?) {
         guard !isCreatingDraft else { return }
         isCreatingDraft = true
         Task {

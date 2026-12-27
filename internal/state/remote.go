@@ -76,7 +76,8 @@ func (tx *Tx) remoteAccess(thread domain.Thread, deviceID string, required domai
 	if thread.ReadOnly || (thread.OwnerMachineID != "" && thread.OwnerMachineID != tx.store.machine) {
 		return "", nil, domain.ErrReadOnly
 	}
-	if err := tx.checkDevice(deviceID, required); err != nil {
+	device, err := tx.checkDevice(deviceID, required)
+	if err != nil {
 		return "", nil, err
 	}
 	matching, roots, err := tx.matchProjects(thread, false)
@@ -85,6 +86,9 @@ func (tx *Tx) remoteAccess(thread domain.Thread, deviceID string, required domai
 	}
 	if len(matching) != 1 {
 		return "", nil, fmt.Errorf("%w: A unique registered project must match the working and additional directories", ErrRemoteForbidden)
+	}
+	if device.AllProjects && device.Scope == domain.RemoteFull {
+		return matching[0], roots, nil
 	}
 	grants, err := remoteExecutionFlags(tx.store.root)
 	if err != nil || !grants[matching[0]] {

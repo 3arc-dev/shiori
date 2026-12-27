@@ -33,6 +33,7 @@ message ListManifestResponse {
   uint64 max_sequence = 8;
   repeated BatchInfo comparison_only = 9;
   bool more = 10;
+  string machine_name = 11;
 }
 
 message BatchInfo {

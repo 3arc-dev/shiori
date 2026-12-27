@@ -744,6 +744,19 @@ public actor APIClient {
         _ = try await call(method: "executionProjects.set", params: ["projectId": projectID, "allow": allow])
     }
 
+    public func deviceSharing(_ action: String = "status", machineName: String? = nil, code: String? = nil) async throws -> DeviceSharing {
+        var params = ["action": action]
+        params["machineName"] = machineName
+        params["code"] = code
+        return try await callDecode(method: "remote.sharing", params: params)
+    }
+
+    public func approveSharing(id: String) async throws {
+        _ = try await call(method: "remote.decide", params: [
+            "id": id, "approve": true, "scope": PeerScope.full.rawValue, "allProjects": true,
+        ])
+    }
+
     public func listPendingPairings() async throws -> [PendingPairing] {
         let result: PeerList<PendingPairing> = try await callDecode(method: "remote.pending", params: nil)
         return result.items

@@ -320,6 +320,10 @@ func (c *commandLine) httpsMethods(ui *app.UI, methods socketapi.Methods) socket
 		if err != nil {
 			return nil, domain.Invalid("Cannot read this history page")
 		}
+		if p.Owner == "" && p.After == 0 {
+			config, _ := readRemoteConfig(c.store.Root())
+			result.MachineName = config.MachineName
+		}
 		return result, nil
 	})
 	remoteMethods["history.batch"] = handle(func(ctx context.Context, p struct {
@@ -675,6 +679,9 @@ func (c *commandLine) desktopReadMethods(ui *app.UI, warn func(error), desktop b
 				var labels map[string]ownerLabel
 				if desktop && remote.CallerID(ctx) == "" {
 					targets, _ := remote.DisplayTargets(c.store.Root())
+					for i, t := range targets {
+						targets[i].Name = targetDisplayName(c.store, t)
+					}
 					labels = ownerLabels(c.store.MachineID(), threads, targets)
 				}
 				matcher := state.NewProjectMatcher(projects)

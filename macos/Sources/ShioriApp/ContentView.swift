@@ -394,8 +394,29 @@ struct ContentView: View {
         .sheet(item: $projectSheet) { target in
             ProjectEditorSheet(store: store, existing: target.existing, initialCwd: target.initialCwd)
         }
+        .sheet(item: $store.newSessionRequest) { request in
+            SessionDestination(store: store, language: language, source: nil, allowLocal: true) {
+                HStack {
+                    Button(UIString.cancel.text(language)) { store.newSessionRequest = nil }
+                        .keyboardShortcut(.cancelAction)
+                    Spacer()
+                    Button(UIString.newSession.text(language)) {
+                        store.newSessionRequest = nil
+                        store.createLocalDraft(project: request.project, inCwd: request.cwd)
+                    }
+                    .keyboardShortcut(.defaultAction)
+                }.padding(18)
+            }
+        }
         .sheet(item: $handoffSheet) { target in
-            HandoffSheet(store: store, parent: target.parent, preferredMode: target.preferredMode)
+            if store.peerConnections.destinations(for: target.parent).isEmpty {
+                HandoffSheet(store: store, parent: target.parent, preferredMode: target.preferredMode)
+            } else {
+                SessionDestination(store: store, language: language, source: target.parent,
+                                   allowLocal: canHandoffLocally(target.parent)) {
+                    HandoffSheet(store: store, parent: target.parent, preferredMode: target.preferredMode)
+                }
+            }
         }
         .sheet(item: $renameSheet) { target in
             RenameThreadSheet(store: store, thread: target.thread)
@@ -2291,6 +2312,10 @@ struct ContentView: View {
     }
 
     private func canHandoff(_ thread: ThreadItem) -> Bool {
+        canHandoffLocally(thread) || (!thread.isArchived && !store.peerConnections.destinations(for: thread).isEmpty)
+    }
+
+    private func canHandoffLocally(_ thread: ThreadItem) -> Bool {
         guard store.sessionProviders.contains(where: { $0 != thread.provider }) else { return false }
         return !thread.readOnly && !thread.isArchived && !thread.status.isActive && !thread.turns.isEmpty
     }

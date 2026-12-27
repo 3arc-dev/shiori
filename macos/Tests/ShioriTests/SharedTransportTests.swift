@@ -43,6 +43,8 @@ private actor StubTransport: TestRPCTransport {
         let result: Any
         if method == "targets.listHandoffs" {
             result = [String: Any]()
+        } else if method == "remote.sharing" {
+            result = ["enabled": true, "machineName": "Desk", "handoffWrites": false] as [String: Any]
         } else if method == "remote.handoffWrites" {
             result = ["enabled": params["action"] as? String == "enable"]
         } else if method == "targets.prepareHandoff" {
@@ -1351,7 +1353,6 @@ final class SharedTransportTests: XCTestCase {
         XCTAssertNil(selection.problem)
         XCTAssertTrue(selection.sessionID.isEmpty)
         selection.select(target)
-        XCTAssertEqual(selection.page, .sessions)
         XCTAssertEqual(selection.sessionID, "recover")
         XCTAssertEqual(selection.problem, "Check before retrying")
         selection.problem = nil
@@ -1386,7 +1387,6 @@ final class SharedTransportTests: XCTestCase {
         selection.recordHandoff(try preview("unknown", more: ["problem": "Check first"]))
         XCTAssertEqual(selection.checkRequired, "request")
         XCTAssertEqual(selection.review?.problem, "Check first")
-        selection.openChild("child")
         XCTAssertTrue(selection.unknown)
         XCTAssertEqual(selection.checkRequired, "request")
         selection.recordHandoff(receipt)
@@ -1418,13 +1418,38 @@ final class SharedTransportTests: XCTestCase {
         XCTAssertTrue(methods.isEmpty)
     }
 
-    func testPeerProjectAccessOnlySavesExecution() async throws {
+    func testSharingApprovesOnlyTheSelectedRequestWithoutChangingProjectFlags() async throws {
         let transport = StubTransport()
-        let draft = PhoneSettingsDraft(execution: ["p": true])
-        try await draft.applyAccess(to: [ProjectItem(id: "p", name: "Project", cwd: "/project")],
-                                    using: APIClient(transport: transport))
+        let client = APIClient(transport: transport)
+        let status = try await client.deviceSharing("enable", machineName: "Desk")
+        XCTAssertTrue(status.enabled)
+        XCTAssertFalse(status.handoffWrites)
+        try await client.approveSharing(id: "selected")
+        try await client.decidePairing(id: "other", approve: false)
         let methods = await transport.methods()
-        XCTAssertEqual(methods, ["executionProjects.set"])
+        XCTAssertEqual(methods, ["remote.sharing", "remote.decide", "remote.decide"])
+        let arguments = try await transport.arguments()
+        let params = try XCTUnwrap(JSONSerialization.jsonObject(with: arguments) as? [NSDictionary])
+        XCTAssertEqual(params, [
+            ["action": "enable", "machineName": "Desk"] as NSDictionary,
+            ["id": "selected", "approve": true, "scope": "full", "allProjects": true] as NSDictionary,
+            ["id": "other", "approve": false] as NSDictionary,
+        ])
+    }
+
+    @MainActor
+    func testMachineNameIsOnlyADisplayLabel() throws {
+        let connections = PeerConnections()
+        XCTAssertTrue(connections.destinations(for: nil).isEmpty)
+        let target = PeerTarget(name: "peer-1", machineId: "owner", deviceId: "device", scope: .full)
+        var renamed = target
+        renamed.machineName = "Office Mac"
+        XCTAssertEqual(renamed, target)
+        XCTAssertEqual(renamed.displayName, "Office Mac")
+        connections.targets = [renamed]
+        XCTAssertEqual(connections.destinations(for: nil).map(\.name), ["peer-1"])
+        XCTAssertEqual(PeerTab.allCases.map { $0.title.text(.japanese) }, ["このMacを共有", "他のマシンを使う", "iPhone通知"])
+        XCTAssertEqual(TargetSelection().mode, .inherit)
     }
 
     func testPeerResponsesKeepDraftIDAndTruncationWhenOptionalFieldsAreAbsent() throws {

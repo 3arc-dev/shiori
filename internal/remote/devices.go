@@ -219,7 +219,27 @@ func (d *Devices) finish(result decision) {
 	d.pending = nil
 }
 
+// Cancel only the code shown in this sheet. Another client may have replaced it.
+func (d *Devices) CancelCode(code string) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if code == "" || sha256.Sum256([]byte(code)) == d.code {
+		d.code = [32]byte{}
+		d.expires = time.Time{}
+	}
+	if code == "" && d.pending != nil {
+		d.finish(decision{err: ErrPairing})
+	}
+}
+
 func (d *Devices) Decide(id string, approve bool, scope wire.Scope) error {
+	return d.DecideProjects(id, approve, scope, false)
+}
+
+func (d *Devices) DecideProjects(id string, approve bool, scope wire.Scope, allProjects bool) error {
+	if allProjects && (!approve || scope != wire.Full) {
+		return domain.Invalid("Full access requires an explicit approval")
+	}
 	if approve && !scope.Covers(wire.ReadOnly) || !approve && scope != "" {
 		return domain.Invalid("Select an explicit device scope when approving")
 	}
@@ -243,7 +263,7 @@ func (d *Devices) Decide(id string, approve bool, scope wire.Scope) error {
 			return err
 		}
 		hash := sha256.Sum256([]byte(token))
-		device := Device{ID: id, Name: p.Name, CreatedAt: time.Now().UTC(), Scope: scope, TokenHash: hex.EncodeToString(hash[:])}
+		device := Device{AllProjects: allProjects, ID: id, Name: p.Name, CreatedAt: time.Now().UTC(), Scope: scope, TokenHash: hex.EncodeToString(hash[:])}
 		devices, err := d.store.ReadRemoteDevices()
 		if err == nil {
 			err = d.store.SaveRemoteDevices(append(devices, device))
@@ -408,6 +428,9 @@ func (d *Devices) change(id string, scope wire.Scope, method string) error {
 			if scope == "" {
 				devices = append(devices[:i], devices[i+1:]...)
 			} else {
+				if scope != wire.Full {
+					devices[i].AllProjects = false
+				}
 				devices[i].Scope = scope
 			}
 			if err := d.store.SaveRemoteDevices(devices); err != nil {

@@ -313,7 +313,7 @@ func ownerLabels(local string, threads []domain.Thread, targets []remote.Target)
 			names[t.MachineID] = t.Name
 		}
 	}
-	// Target names and UUIDs are ASCII. An alias can itself be another owner's UUID.
+	// Display names may collide, including with an unregistered owner ID.
 	counts := map[string]int{}
 	for _, name := range names {
 		counts[name]++
@@ -325,16 +325,17 @@ func ownerLabels(local string, threads []domain.Thread, targets []remote.Target)
 	}
 	labels := map[string]ownerLabel{}
 	for id, name := range names {
+		runes := []rune(name)
 		n := 1
 		for other, alias := range names {
 			if other == id {
 				continue
 			}
-			for n < len(name) && strings.HasPrefix(alias, name[:n]) {
+			for n < len(runes) && strings.HasPrefix(alias, string(runes[:n])) {
 				n++
 			}
 		}
-		labels[id] = ownerLabel{name, name[:n]}
+		labels[id] = ownerLabel{name, string(runes[:n])}
 	}
 	return labels
 }

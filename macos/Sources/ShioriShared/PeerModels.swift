@@ -8,6 +8,12 @@ public enum PeerScope: String, Decodable, CaseIterable, Sendable {
     public var canRun: Bool { self == .execute || self == .full }
 }
 
+public struct DeviceSharing: Decodable, Sendable {
+    public let enabled: Bool
+    public let machineName: String
+    public let handoffWrites: Bool
+}
+
 public struct PendingPairing: Decodable, Identifiable, Sendable {
     public let id: String
     public let name: String
@@ -19,7 +25,24 @@ public struct PeerTarget: Decodable, Identifiable, Hashable, Sendable {
     public let machineId: String
     public let deviceId: String
     public let scope: PeerScope
+    public var machineName: String?
+    public var displayName: String {
+        guard let machineName, !machineName.isEmpty else { return name }
+        return machineName
+    }
     public var id: String { deviceId }
+
+    // A rename must not reset a pending operation or its receipt.
+    public static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.name == rhs.name && lhs.machineId == rhs.machineId && lhs.deviceId == rhs.deviceId && lhs.scope == rhs.scope
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(name)
+        hasher.combine(machineId)
+        hasher.combine(deviceId)
+        hasher.combine(scope)
+    }
 }
 
 public struct PeerProject: Decodable, Identifiable, Sendable {

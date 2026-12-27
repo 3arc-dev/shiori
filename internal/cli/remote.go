@@ -27,10 +27,11 @@ import (
 )
 
 type remoteConfig struct {
-	AllowLAN bool   `json:"allowLAN"`
-	Enabled  bool   `json:"enabled"`
-	Bind     string `json:"bind"`
-	DNSName  string `json:"dnsName"`
+	MachineName string `json:"machineName"`
+	AllowLAN    bool   `json:"allowLAN"`
+	Enabled     bool   `json:"enabled"`
+	Bind        string `json:"bind"`
+	DNSName     string `json:"dnsName"`
 }
 
 func readRemoteConfig(root string) (remoteConfig, error) {
@@ -132,6 +133,71 @@ func setupRemote(ctx context.Context, store *state.Store, instance string, uiMet
 			return handlers[method](ctx, raw)
 		}
 	}
+	enable := func(requestCtx context.Context, config remoteConfig, name string) (remoteConfig, error) {
+		if stop != nil {
+			return config, nil
+		}
+		next, err := completeRemoteConfig(requestCtx, config)
+		if err != nil {
+			return config, err
+		}
+		if name != "" {
+			next.MachineName = name
+		}
+		return next, start(next, func() error { return saveRemoteConfig(store, config, next) })
+	}
+	uiMethods["remote.sharing"] = handle(func(requestCtx context.Context, p struct{ Action, MachineName, Code string }) (any, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		if openErr != nil {
+			return nil, openErr
+		}
+		config, err := readRemoteConfig(root)
+		if err != nil {
+			return nil, err
+		}
+		switch p.Action {
+		case "status":
+		case "enable", "rename":
+			if !remote.ValidDeviceName(p.MachineName) {
+				return nil, domain.Invalid("Enter a machine name of up to 128 bytes without surrounding spaces or control characters")
+			}
+			if p.Action == "enable" {
+				config, err = enable(requestCtx, config, p.MachineName)
+			} else {
+				next := config
+				next.MachineName = p.MachineName
+				err = saveRemoteConfig(store, config, next)
+				config = next
+			}
+		case "disable":
+			next := config
+			next.Enabled = false
+			if err = saveRemoteConfig(store, config, next); err == nil {
+				if stop != nil {
+					stop()
+					stop = nil
+				}
+				delete(handlers, "remote.pair")
+				devices.CancelCode("")
+			}
+		case "cancel":
+			if p.Code == "" {
+				return nil, domain.Invalid("Missing pairing code")
+			}
+			devices.CancelCode(p.Code)
+		default:
+			return nil, domain.Invalid("Unknown sharing action")
+		}
+		if err != nil {
+			return nil, err
+		}
+		writes, err := store.HandoffWrites()
+		return map[string]any{"enabled": stop != nil, "machineName": config.MachineName, "handoffWrites": writes}, err
+	})
 	uiMethods["remote.enableAndPair"] = handle(func(requestCtx context.Context, params pairParams) (any, error) {
 		mu.Lock()
 		defer mu.Unlock()
@@ -143,11 +209,7 @@ func setupRemote(ctx context.Context, store *state.Store, instance string, uiMet
 			if err != nil {
 				return nil, err
 			}
-			next, err := completeRemoteConfig(requestCtx, config)
-			if err != nil {
-				return nil, err
-			}
-			if err := start(next, func() error { return saveRemoteConfig(store, config, next) }); err != nil {
+			if _, err := enable(requestCtx, config, ""); err != nil {
 				return nil, err
 			}
 		}
@@ -219,7 +281,11 @@ func saveRemoteConfig(store *state.Store, previous, next remoteConfig) error {
 		if err != nil {
 			return err
 		}
-		fields["enabled"], fields["bind"] = json.RawMessage("true"), bind
+		fields["enabled"], _ = json.Marshal(next.Enabled)
+		fields["bind"] = bind
+		if next.MachineName != "" {
+			fields["machineName"], _ = json.Marshal(next.MachineName)
+		}
 		config["remote"], err = json.Marshal(fields)
 		return err
 	})
@@ -229,14 +295,15 @@ func registerDeviceManagement(methods socketapi.Methods, devices *remote.Devices
 	methods["remote.devices"] = handle(func(_ context.Context, _ struct{}) (any, error) { return devices.List() })
 	methods["remote.pending"] = handle(func(_ context.Context, _ struct{}) (any, error) { return devices.Pending(), nil })
 	methods["remote.decide"] = handle(func(_ context.Context, p struct {
-		ID      string
-		Approve *bool
-		Scope   wire.Scope
+		ID          string
+		Approve     *bool
+		AllProjects bool
+		Scope       wire.Scope
 	}) (any, error) {
 		if p.Approve == nil || p.ID == "" {
 			return nil, domain.Invalid("Select a pending device and a decision")
 		}
-		return struct{}{}, devices.Decide(p.ID, *p.Approve, p.Scope)
+		return struct{}{}, devices.DecideProjects(p.ID, *p.Approve, p.Scope, p.AllProjects)
 	})
 	methods["remote.scope"] = handle(func(_ context.Context, p struct {
 		ID    string
@@ -256,7 +323,7 @@ func registerDeviceManagement(methods socketapi.Methods, devices *remote.Devices
 
 func newRemoteGateway(store *state.Store, devices *remote.Devices, instance string, methods socketapi.Methods, warn func(error)) *remote.Gateway {
 	devices.Warn = warn
-	return &remote.Gateway{Devices: devices, Instance: instance, MachineID: store.MachineID(), Methods: methods, Audit: store.RemoteAudit(), Warn: warn}
+	return &remote.Gateway{MachineName: func() string { config, _ := readRemoteConfig(store.Root()); return config.MachineName }, Devices: devices, Instance: instance, MachineID: store.MachineID(), Methods: methods, Audit: store.RemoteAudit(), Warn: warn}
 }
 
 func startRemote(ctx context.Context, root string, config remoteConfig, methods socketapi.Methods, gateway *remote.Gateway, warn func(error), persist func() error) (func(), error) {
