@@ -2012,19 +2012,25 @@ struct ContentView: View {
                                 let title = (forward ? UIString.nextPrompt : .previousPrompt).text(language)
                                 let jump: () -> Void = {
                                     guard let target else {
-                                        if !forward && thread.hasEarlierTurns { earlier() }
+                                        if forward {
+                                            proxy.scrollTo(bottomID, anchor: .bottom)
+                                        } else if thread.hasEarlierTurns {
+                                            earlier()
+                                        }
                                         return
                                     }
                                     let id = target == thread.turns.count - 1 ? bottomID : thread.turns[target].id
                                     proxy.scrollTo(id, anchor: .top)
                                 }
-                                let disabled = (target == nil && (forward || !thread.hasEarlierTurns || store.loadingHistory)) || (forward && origins[thread.turns.count - 1] != nil && visibleEnd == position)
+                                let disabled = forward
+                                    ? thread.turns.isEmpty || (origins[thread.turns.count - 1] != nil && visibleEnd == position)
+                                    : target == nil && (!thread.hasEarlierTurns || store.loadingHistory)
                                 Button(action: jump) {
                                     Label(title, systemImage: forward ? "arrow.down" : "arrow.up")
                                         .labelStyle(.iconOnly)
                                 }
-                                .onChange(of: target, initial: true) { _, _ in
-                                    navigationDriver?.register(key: forward ? "next-prompt" : "previous-prompt", toggle: jump, isExpanded: { target != nil })
+                                .onChange(of: disabled ? nil : (target ?? thread.turns.count), initial: true) { _, _ in
+                                    navigationDriver?.register(key: forward ? "next-prompt" : "previous-prompt", toggle: jump, isExpanded: { !disabled })
                                 }
                                 .disabled(disabled)
                                 .onChange(of: promptJump) { old, new in

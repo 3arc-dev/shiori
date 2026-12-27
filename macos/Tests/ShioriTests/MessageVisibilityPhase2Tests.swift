@@ -630,6 +630,15 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
         }
     }
 
+    private func waitForLayout(_ reached: () -> Bool) -> Bool {
+        let deadline = Date().addingTimeInterval(2)
+        while !reached() {
+            if Date() >= deadline { return false }
+            pumpRunLoop(seconds: 0.02)
+        }
+        return true
+    }
+
     private func allDescendants<T: NSView>(of type: T.Type, in root: NSView) -> [T] {
         var found: [T] = []
         if let match = root as? T {
@@ -961,6 +970,12 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
             let y = message.convert(message.bounds, to: clip).minY - clip.bounds.minY
             XCTAssertTrue((0...180).contains(y), "Unexpected reply \(index) offset \(y)")
         }
+        XCTAssertGreaterThan(clip.documentRect.maxY - clip.bounds.maxY, 8)
+        XCTAssertEqual(driver.isExpanded("next-prompt"), true)
+        XCTAssertTrue(driver.toggle("next-prompt"))
+        pumpRunLoop(seconds: 0.35)
+        XCTAssertLessThanOrEqual(clip.documentRect.maxY - clip.bounds.maxY, 8)
+        XCTAssertEqual(driver.isExpanded("next-prompt"), false)
     }
 
     func testPhase2A_ScrollFollowsAtBottomAndPreservesPositionWhenScrolledUp() throws {
@@ -1150,13 +1165,7 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
         let scroll = try XCTUnwrap(conversationScrollView(in: hosting))
         let clip = scroll.contentView
         let doc = try XCTUnwrap(scroll.documentView)
-        func waitForLayout(_ reached: () -> Bool) {
-            let deadline = Date().addingTimeInterval(2)
-            while !reached(), Date() < deadline {
-                pumpRunLoop(seconds: 0.02)
-            }
-        }
-        waitForLayout { abs(doc.frame.maxY - clip.bounds.maxY) <= 2 }
+        _ = waitForLayout { abs(doc.frame.maxY - clip.bounds.maxY) <= 2 }
         XCTAssertEqual(doc.frame.maxY, clip.bounds.maxY, accuracy: 2)
         // Scroll far enough for the preceding turn to reenter the lazy layout.
         for _ in 0..<65 {
@@ -1194,7 +1203,7 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
             pumpRunLoop(seconds: 0.3)
         }
         let restored = try XCTUnwrap(conversationScrollView(in: hosting))
-        waitForLayout { abs(restored.contentView.bounds.minY - offset) <= 2 }
+        _ = waitForLayout { abs(restored.contentView.bounds.minY - offset) <= 2 }
         XCTAssertEqual(restored.contentView.bounds.minY, offset, accuracy: 2)
     }
 
@@ -1232,7 +1241,7 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
         let date = "2026-12-03T10:00:00Z"
         let turns = (0..<10).map { index in
             TurnItem(id: "turn-\(index)", prompt: "Question \(index)", sentAt: date,
-                     events: [AgentEventItem(type: "text", text: String(repeating: "Reply.\n\n", count: 50))],
+                     events: [AgentEventItem(type: "text", text: "Reply \(index)\n" + String(repeating: "Reply.\n\n", count: 50))],
                      status: "completed")
         }
         var thread = ThreadItem(id: "send", title: "Send", provider: .codex, cwd: "/tmp/repo",
@@ -1248,18 +1257,20 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
                                      events: [], status: "running"))
         thread.status = .running
         store.selectedThread = thread
-        pumpRunLoop(seconds: 0.5)
         let clip = try XCTUnwrap(conversationScrollView(in: hosting)).contentView
         // Lazy content height can still be estimated. Measure the rendered reply instead.
-        let previous = try XCTUnwrap(allDescendants(of: LinkTextView.self, in: clip).first { $0.string.hasPrefix("Reply.") })
-        let space = clip.bounds.maxY - previous.convert(previous.bounds, to: clip).maxY
-        XCTAssertTrue((80...clip.bounds.height).contains(space), "Expected the new prompt below the previous reply, gap = \(space)")
+        XCTAssertTrue(waitForLayout {
+            guard let previous = allDescendants(of: LinkTextView.self, in: clip).first(where: { $0.string.hasPrefix("Reply 9") }) else { return false }
+            let space = clip.bounds.maxY - previous.convert(previous.bounds, to: clip).maxY
+            return (80...clip.bounds.height).contains(space)
+        }, "Expected the new prompt below the previous reply")
 
         thread.turns[10].events = [AgentEventItem(type: "text", text: "New reply")]
         store.selectedThread = thread
-        pumpRunLoop(seconds: 0.5)
-        let message = try XCTUnwrap(allDescendants(of: LinkTextView.self, in: clip).first { $0.string == "New reply" })
-        XCTAssertTrue(clip.bounds.intersects(message.convert(message.bounds, to: clip)))
+        XCTAssertTrue(waitForLayout {
+            guard let message = allDescendants(of: LinkTextView.self, in: clip).first(where: { $0.string == "New reply" }) else { return false }
+            return clip.bounds.intersects(message.convert(message.bounds, to: clip))
+        }, "Expected the new reply to be visible")
     }
 
     func testOpeningUnevenHistoryShowsLatestReplyAndEnablesPreviousPrompt() throws {
