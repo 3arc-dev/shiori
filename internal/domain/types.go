@@ -206,6 +206,7 @@ type Thread struct {
 	// Short session number: the shortest unique UUID prefix, at least two characters.
 	// Set when reading the thread and omitted from history and localThread.
 	ShortID           string             `json:"shortId,omitempty"`
+	OwnerPrefix       string             `json:"ownerPrefix,omitempty"`
 	Title             string             `json:"title"`
 	Provider          string             `json:"provider"`
 	Model             *string            `json:"model"`

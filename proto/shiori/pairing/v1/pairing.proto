@@ -21,6 +21,7 @@ message RequestPairingResponse {
   string scope = 3;
   string machine_id = 4;
   string machine_name = 5;
+  string machine_prefix = 6;
 }
 
 message UnregisterSelfRequest {}

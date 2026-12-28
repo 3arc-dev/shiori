@@ -130,7 +130,7 @@ struct RelatedThreadLink: Identifiable, Equatable {
             } else {
                 title = ref == nil ? threadID : "Unresolved"
             }
-            let shortID = target?.displayShortId ?? String(threadID.prefix(2)).lowercased()
+            let shortID = target?.sidebarSessionID ?? "#:" + String(threadID.prefix(2)).lowercased()
             let statusLabel = target?.displayStatus.label(.stored(), error: target?.resolvedErrorKind) ?? fallbackStatus
             result.append(RelatedThreadLink(
                 id: "\(kind.rawValue):\(threadID)" + (handoffID.map { ":shared:\($0)" } ?? ""),

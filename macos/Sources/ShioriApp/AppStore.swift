@@ -26,7 +26,7 @@ enum PendingConfirmation: Equatable {
     case archivePinnedThread(ThreadItem)
     case deleteThread(ThreadItem)
     case deleteProject(ProjectItem)
-    case switchProvider(threadId: String, from: ProviderKind, to: ProviderKind)
+    case switchProvider(threadId: String, from: ProviderKind, to: ProviderKind, choice: LastModelSettings? = nil)
 }
 
 /// Determine whether changing providers would lose the existing session context.
@@ -201,6 +201,10 @@ struct ThreadReadPosition: Equatable {
 }
 
 extension ThreadItem {
+    var canChooseDraftMachine: Bool {
+        status == .draft && !readOnly && !isArchived && turns.isEmpty && forkFrom == nil && rewindTurnId == nil
+    }
+
     var hasEarlierTurns: Bool {
         ThreadReadPosition(self).turnCount > turns.count - (turns.last?.status == "running" ? 1 : 0)
     }
@@ -210,31 +214,79 @@ extension ThreadItem {
 @Observable
 final class AppStore {
     let peerConnections = PeerConnections()
-    struct NewSessionRequest: Identifiable {
-        let id = UUID()
-        let project: ProjectItem?
-        let cwd: String?
+    struct PeerDraft: Codable, Equatable {
+        let machine: String
+        let device: String
+        var project = ""
+        var cwd = ""
+        var sourceSession: String?
+        var mode: PermissionMode = .inherit
     }
-    var newSessionRequest: NewSessionRequest?
+    private static let destinationsKey = "shiori.draftDestinations.v1"
+    var destinations: [String: PeerDraft] = [:] {
+        didSet { defaults.set(try? JSONEncoder().encode(destinations), forKey: Self.destinationsKey) }
+    }
+    var remoteDraft: PeerDraft? {
+        guard let thread = selectedThread, thread.canChooseDraftMachine else { return nil }
+        return destinations[thread.id]
+    }
+    var peerCheck: PeerCheck?
+    var peerCheckError: String?
+    var remoteConfirmation: PeerConfirmation?
+    var remoteReceipt = TargetSelection()
+
+    func target(for draft: PeerDraft) -> PeerTarget? {
+        sessionDestinations(for: nil).first { $0.machineId == draft.machine && $0.deviceId == draft.device }
+    }
+
+    func checkDestination(_ target: PeerTarget, threadID: String) async {
+        peerCheck = nil
+        peerCheckError = nil
+        do {
+            let result = try await withPeerClient(timeout: .seconds(130)) { try await $0.checkTarget(target) }
+            guard !Task.isCancelled, selectedThreadId == threadID, result.machineId == target.machineId else { return }
+            peerCheck = result
+            guard var draft = remoteDraft, draft.device == target.deviceId else { return }
+            let cwd = result.sessions.first { $0.id == draft.sourceSession }?.cwd ?? draft.cwd
+            let project = result.projects.first { $0.id == draft.project }
+                ?? result.projects.first { $0.cwd == cwd }
+                ?? (result.projects.count == 1 && draft.project.isEmpty ? result.projects.first : nil)
+            draft.project = project?.id ?? ""
+            draft.cwd = project?.cwd ?? cwd
+            draft.sourceSession = nil
+            destinations[threadID] = draft
+        } catch {
+            if !Task.isCancelled, selectedThreadId == threadID { peerCheckError = error.localizedDescription }
+        }
+    }
+
+    var canSendToDestination: Bool {
+        guard let draft = remoteDraft else { return true }
+        guard target(for: draft) != nil, let peerCheck, peerCheck.machineId == draft.machine,
+              peerCheck.scope.canRun else { return false }
+        return peerCheck.projects.contains { $0.id == draft.project }
+    }
+
     struct HandoffSheetTarget: Identifiable {
         let id = UUID()
         let parent: ThreadItem
         let preferredMode: HandoffMode?
         let chooseDestination: Bool
+        var destination: PeerTarget?
     }
     var handoffSheet: HandoffSheetTarget?
     var canStartSession: Bool {
-        newSessionRequest == nil && handoffSheet == nil && !isHandoffRunning && !peerConnections.operations.awaitingReceipt
+        !isCreatingDraft && remoteConfirmation == nil && handoffSheet == nil && !isHandoffRunning && !peerConnections.operations.awaitingReceipt
     }
 
     func sessionDestinations(for source: ThreadItem?) -> [PeerTarget] {
         daemonConnected ? peerConnections.destinations(for: source) : []
     }
 
-    func presentHandoff(_ thread: ThreadItem, preferredMode: HandoffMode?) {
+    func presentHandoff(_ thread: ThreadItem, preferredMode: HandoffMode?, destination: PeerTarget? = nil) {
         guard canStartSession else { return }
         handoffSheet = HandoffSheetTarget(parent: thread, preferredMode: preferredMode,
-                                          chooseDestination: !sessionDestinations(for: thread).isEmpty)
+                                          chooseDestination: !sessionDestinations(for: thread).isEmpty, destination: destination)
     }
 
     func refreshPeerTargets() async {
@@ -243,6 +295,9 @@ final class AppStore {
         guard let targets = try? await client.listTargets(), !Task.isCancelled,
               liveClient === client, revision == peerConnections.targetRevision else { return }
         peerConnections.targets = targets
+        if let status = try? await client.deviceSharing(), !status.machineName.isEmpty, liveClient === client {
+            peerConnections.localName = status.machineName
+        }
     }
 
     var threads: [ThreadItem] = []
@@ -309,7 +364,6 @@ final class AppStore {
         guard canFocusMessages, let thread = selectedThread, !thread.readOnly, !thread.isArchived else { return false }
         return !isSending || outgoingDraft?.id == thread.id
     }
-    var providerPickerRevision: Int = 0
 
     var hasDraftContent: Bool {
         !draftPrompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !draftAttachments.isEmpty
@@ -346,6 +400,27 @@ final class AppStore {
     var isLoadingModels: Bool = false
     var modelsError: String?
     var availableSkills: [SkillOption] = []
+    private(set) var sentModels: [LastModelSettings] = []
+    private static let sentModelsKey = "shiori.sentModels.v1"
+
+    func recordSentModel(_ choice: LastModelSettings) {
+        guard let model = choice.model, !model.isEmpty else { return }
+        sentModels.removeAll { $0.provider == choice.provider && $0.model == model }
+        sentModels.insert(choice, at: 0)
+        sentModels = Array(sentModels.prefix(10))
+        defaults.set(try? JSONEncoder().encode(sentModels), forKey: Self.sentModelsKey)
+    }
+
+    func modelChoice(_ provider: ProviderKind, _ model: String) -> LastModelSettings {
+        let caps = providerUICapabilities(for: provider, selectedModelOrBase: model, catalog: modelCatalog)
+        let saved = sentModels.first { $0.provider == provider && $0.model == model }
+        let current = draftProvider == provider && draftModel == model
+        let effort = current ? draftEffort : saved?.effort
+        let valid = effort.map { !caps.hasEffortMetadata || caps.availableEfforts.contains($0) } ?? (caps.allowsUnspecifiedEffort && (current || saved != nil))
+        return LastModelSettings(provider: provider, model: model, effort: valid ? effort : caps.defaultEffort,
+                                 fast: caps.supportsFast && (current ? draftFast : saved?.fast ?? false))
+    }
+
     var recentModelsByProvider: [ProviderKind: [String]] = [:]
     var lastModelSettings: LastModelSettings? = nil
     var pendingPermissionPopups: [PendingPermissionRequest] = []
@@ -448,9 +523,17 @@ final class AppStore {
         hiddenQuotaTools = Set(defaults.stringArray(forKey: "shiori.hiddenQuotaTools") ?? [])
         hiddenProviders = Set(defaults.stringArray(forKey: "shiori.hiddenProviders") ?? [])
         self.api = api
+        if let data = defaults.data(forKey: Self.destinationsKey),
+           let saved = try? JSONDecoder().decode([String: PeerDraft].self, from: data) {
+            destinations = saved
+        }
         self.savedDraftIDs = Set(defaults.stringArray(forKey: Self.savedDraftIDsDefaultsKey) ?? [])
         self.readTurnCounts = defaults.dictionary(forKey: Self.readTurnCountsDefaultsKey) as? [String: Int]
         self.recentModelsByProvider = Self.loadRecentModelsFromDefaults(defaults)
+        if let data = defaults.data(forKey: Self.sentModelsKey),
+           let choices = try? JSONDecoder().decode([LastModelSettings].self, from: data) {
+            self.sentModels = choices
+        }
         self.lastModelSettings = Self.loadLastModelSettingsFromDefaults(defaults)
         self.sidebarPinning = SidebarProjectPinning.load(from: defaults)
         if let data = defaults.data(forKey: Self.quotaSnapshotsDefaultsKey),
@@ -583,11 +666,13 @@ final class AppStore {
         guard !provider.isDisabled else { return }
         let trimmed = model?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         let normalizedModel: String?
+        var normalizedEffort = effort
         if trimmed.isEmpty {
             normalizedModel = nil
         } else if provider.embedsEffortInModel {
-            let base = decomposeModelVariant(modelId: trimmed, options: modelCatalog.options(for: provider)).baseId
-            normalizedModel = base.isEmpty ? trimmed : base
+            let parts = decomposeModelVariant(modelId: trimmed, options: modelCatalog.options(for: provider))
+            normalizedModel = parts.baseId.isEmpty ? trimmed : parts.baseId
+            normalizedEffort = effort ?? parts.effort
         } else {
             normalizedModel = trimmed
         }
@@ -600,7 +685,7 @@ final class AppStore {
         let settings = LastModelSettings(
             provider: provider,
             model: normalizedModel,
-            effort: effort,
+            effort: normalizedEffort,
             hasExplicitEffort: true,
             fast: provider == .codex ? fast : false,
             permissionMode: normalizedPermissionMode
@@ -771,7 +856,7 @@ final class AppStore {
     }
 
     private func openLinkedThread(_ id: String) {
-        switch resolveSessionLink(id, ids: threads.map(\.id)) {
+        switch resolveSessionLink(id, threads: threads) {
         case .found(let resolved): selectThread(resolved, focusPrompt: false)
         case .missing:
             alertMessage = UILanguage.stored().resolved() == .japanese ? "セッションが見つかりません: \(id)" : "Session not found: \(id)"
@@ -965,6 +1050,7 @@ final class AppStore {
             if daemonConnected, wasInitialized,
                !latest.lazy.filter(\.readOnly).elementsEqual(threads.lazy.filter(\.readOnly), by: {
                    $0.ref == $1.ref && $0.updatedAt == $1.updatedAt
+                       && $0.ownerDisplayName == $1.ownerDisplayName && $0.ownerPrefix == $1.ownerPrefix
                }) {
                 Task { await refreshPeerTargets() }
             }
@@ -1478,29 +1564,32 @@ final class AppStore {
     }
 
     func createNewDraft(project: ProjectItem? = nil, inCwd: String? = nil) {
-        guard canStartSession else { return }
-        if !sessionDestinations(for: nil).isEmpty {
-            newSessionRequest = NewSessionRequest(project: project, cwd: inCwd)
-            return
+        guard canStartSession, !isSending, !isSelectingThread else { return }
+        var destination = remoteDraft
+        if let thread = selectedThread, thread.readOnly,
+           let target = sessionDestinations(for: nil).first(where: { $0.machineId == thread.ownerMachineId }) {
+            destination = PeerDraft(machine: target.machineId, device: target.deviceId, sourceSession: thread.id)
         }
-        createLocalDraft(project: project, inCwd: inCwd)
-    }
-
-    func createLocalDraft(project: ProjectItem?, inCwd: String?) {
-        guard !isCreatingDraft else { return }
+        let cwd = inCwd ?? project?.cwd ?? (selectedThread?.readOnly == true ? nil : draftCwd)
+        if let thread = selectedThread, !thread.readOnly, thread.id == loadedEditorThreadId {
+            recordCurrentEditorModelSettings()
+        } else if let thread = selectedThread, thread.readOnly {
+            recordLastModelSettings(provider: thread.provider, model: thread.model, effort: thread.effort, fast: thread.fast == true)
+        }
         isCreatingDraft = true
         Task {
             defer { isCreatingDraft = false }
             if let explicitDraftSave, !(await explicitDraftSave.value) { return }
-            await createOrReuseDraft(project: project, inCwd: inCwd)
+            await createOrReuseDraft(project: project, inCwd: cwd?.isEmpty == false ? cwd : nil, destination: destination)
         }
     }
 
-    private func createOrReuseDraft(project: ProjectItem?, inCwd: String?) async {
+    private func createOrReuseDraft(project: ProjectItem?, inCwd: String?, destination: PeerDraft?) async {
         guard let api else { return }
-        let targetNorm = normalizeDirectoryPath(inCwd ?? project?.cwd ?? selectedThread?.cwd ?? "")
+        let previousCwd = selectedThread.flatMap { $0.cwd.isEmpty ? nil : $0.cwd }
+        let targetNorm = normalizeDirectoryPath(inCwd ?? project?.cwd ?? previousCwd ?? "")
         let effectiveProject = project ?? projects.first(where: { normalizeDirectoryPath($0.cwd) == targetNorm })
-        let defaultCwd = effectiveProject?.cwd ?? inCwd ?? selectedThread?.cwd ?? projects.first?.cwd ?? FileManager.default.homeDirectoryForCurrentUser.path
+        let defaultCwd = effectiveProject?.cwd ?? inCwd ?? previousCwd ?? projects.first?.cwd ?? FileManager.default.homeDirectoryForCurrentUser.path
         let resolved = resolveNewSessionSettings(
             last: lastModelSettings,
             catalog: modelCatalog,
@@ -1510,7 +1599,7 @@ final class AppStore {
         )
 
         let candidates = threads.filter {
-            !isSavedDraft($0.id) && ($0.id != selectedThreadId || !hasDraftContent)
+            !isSavedDraft($0.id) && destinations[$0.id] == destination && ($0.id != selectedThreadId || !hasDraftContent)
                 && activeDraftEdits[$0.id] == nil && conflictedDraftEdits[$0.id] == nil
         }
         if let reusable = findReusableEmptyDraft(in: candidates, cwd: defaultCwd) {
@@ -1582,6 +1671,7 @@ final class AppStore {
             if PermissionMode.displayed(stored: created.permissionMode, provider: resolved.provider) != resolved.permissionMode {
                 created = try await api.setPermissionMode(id: created.id, mode: resolved.permissionMode)
             }
+            if let destination { destinations[created.id] = destination }
             locallyCreatedThreadIds.insert(created.id)
             await refreshList()
             await selectThread(created.id, historyTarget: nil)?.value
@@ -1656,7 +1746,7 @@ final class AppStore {
         pendingConfirmation = .deleteProject(project)
     }
 
-    func requestProviderChange(to newProvider: ProviderKind) {
+    func requestProviderChange(to newProvider: ProviderKind, choice: LastModelSettings? = nil) {
         guard !isSyncingEditor,
               let thread = selectedThread,
               !thread.readOnly,
@@ -1664,18 +1754,16 @@ final class AppStore {
               !thread.status.isActive,
               !isSending,
               !newProvider.isDisabled,
-              newProvider != draftProvider else { return }
+              newProvider != draftProvider || choice != nil else { return }
 
         if needsProviderSwitchWarning(thread: thread, from: draftProvider, to: newProvider) {
-            // Restore the original provider in the NSPopUpButton before showing the confirmation dialog.
-            providerPickerRevision &+= 1
-            pendingConfirmation = .switchProvider(threadId: thread.id, from: draftProvider, to: newProvider)
+            pendingConfirmation = .switchProvider(threadId: thread.id, from: draftProvider, to: newProvider, choice: choice)
             return
         }
-        applyProviderChange(to: newProvider)
+        applyProviderChange(to: newProvider, choice: choice)
     }
 
-    func applyProviderChange(to newProvider: ProviderKind) {
+    func applyProviderChange(to newProvider: ProviderKind, choice: LastModelSettings? = nil) {
         guard let thread = selectedThread,
               !thread.readOnly,
               !thread.isArchived,
@@ -1689,7 +1777,8 @@ final class AppStore {
             catalog: modelCatalog
         )
         let nextModel: String
-        if draftModel.isEmpty || !baseCaps.modelOptions.contains(where: { $0.id == draftModel }) {
+        if let selected = choice?.model { nextModel = selected }
+        else if draftModel.isEmpty || !baseCaps.modelOptions.contains(where: { $0.id == draftModel }) {
             nextModel = preferredModelId(for: newProvider)
         } else {
             nextModel = draftModel
@@ -1699,12 +1788,12 @@ final class AppStore {
             selectedModelOrBase: nextModel,
             catalog: modelCatalog
         )
-        let nextFast = nextCaps.supportsFast ? draftFast : false
+        let nextFast = nextCaps.supportsFast && (choice?.fast ?? draftFast)
         isSyncingEditor = true
         draftProvider = newProvider
         draftModel = nextModel
         draftFast = nextFast
-        draftEffort = nextCaps.defaultEffort
+        draftEffort = choice == nil ? nextCaps.defaultEffort : choice?.effort
         isSyncingEditor = false
 
         recordCurrentEditorModelSettings()
@@ -1726,9 +1815,9 @@ final class AppStore {
                     alertMessage = err
                 }
             }
-        case .switchProvider(let threadId, _, let to):
+        case .switchProvider(let threadId, _, let to, let choice):
             guard selectedThread?.id == threadId else { return }
-            applyProviderChange(to: to)
+            applyProviderChange(to: to, choice: choice)
         }
     }
 
@@ -1938,16 +2027,16 @@ final class AppStore {
     }
 
     var editorQuotaTool: String? {
-        guard let tool = quotaTool(for: activeEditorProvider, model: editorQuotaModel),
+        guard remoteDraft == nil, let tool = quotaTool(for: activeEditorProvider, model: editorQuotaModel),
               !hiddenQuotaTools.contains(tool) else { return nil }
         return tool
     }
 
     var editorLowQuota: Double? {
-        lowQuota(for: activeEditorProvider, model: editorQuotaModel)
+        remoteDraft == nil ? lowQuota(for: activeEditorProvider, model: editorQuotaModel) : nil
     }
 
-    private func quotaTool(for provider: ProviderKind, model: String?) -> String? {
+    func quotaTool(for provider: ProviderKind, model: String?) -> String? {
         switch provider {
         case .codex: "codex"
         case .cursor: "grokbot"
@@ -1976,6 +2065,13 @@ final class AppStore {
     private func quotaReading(for provider: ProviderKind, model: String?, now: Date) -> QuotaReading {
         guard let tool = quotaTool(for: provider, model: model),
               let snapshot = quotaSnapshots[tool] else { return .unknown }
+        let readings = quotaRows(for: provider, model: model, snapshot: snapshot).map { QuotaReading(row: $0, now: now) }
+        if let minimum = readings.compactMap(\.remaining).min() { return QuotaReading(minimum) }
+        if readings.contains(.stale) { return .stale }
+        return readings.first ?? .unknown
+    }
+
+    func quotaRows(for provider: ProviderKind, model: String?, snapshot: QuotaSnapshot) -> [QuotaRow] {
         let modelID = model?.lowercased() ?? ""
         var windowPrefix = ""
         if provider == .agy {
@@ -1984,14 +2080,10 @@ final class AppStore {
             } else if modelID.hasPrefix("claude-") || modelID.hasPrefix("gpt-") {
                 windowPrefix = "3p-"
             } else {
-                return .unknown
+                return []
             }
         }
-        let readings = snapshot.rows.filter { windowPrefix.isEmpty || $0.window.hasPrefix(windowPrefix) }
-            .map { QuotaReading(row: $0, now: now) }
-        if let minimum = readings.compactMap(\.remaining).min() { return QuotaReading(minimum) }
-        if readings.contains(.stale) { return .stale }
-        return readings.first ?? .unknown
+        return snapshot.rows.filter { windowPrefix.isEmpty || $0.window.hasPrefix(windowPrefix) }
     }
 
     static func orderedQuotaRows(tool: String, rows: [QuotaRow]) -> [QuotaRow] {
@@ -2245,10 +2337,28 @@ final class AppStore {
               !prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !draftAttachments.isEmpty
         else { return false }
 
+        if let destination = remoteDraft {
+            guard canSendToDestination, let target = target(for: destination) else {
+                alertMessage = UIString.peerMismatch.text(.stored())
+                return false
+            }
+            var payload = currentDraftPayload(for: thread)
+            payload.prompt = prompt
+            let mode = PermissionMode.displayed(stored: destination.mode, provider: draftProvider)
+            let detail = [peerConnections.label(target), destination.cwd, payload.provider.displayName,
+                          payload.model, mode.rawValue, prompt].compactMap { $0 }.joined(separator: "\n")
+            remoteConfirmation = PeerConfirmation(title: UIString.peerRun.text(.stored()), detail: detail, destructive: false) {
+                guard self.remoteDraft == destination, self.selectedThreadId == thread.id,
+                      self.canSendToDestination, !self.isSending else { return }
+                self.sendRemoteDraft(thread: thread, target: target, project: destination.project, payload: payload, mode: mode)
+            }
+            return true
+        }
         draftPrompt = prompt
         let payload = currentDraftPayload(for: thread)
         let threadId = thread.id
         let queue = thread.status.isActive
+        let submitted = LastModelSettings(provider: draftProvider, model: draftModel, effort: draftEffort, fast: draftFast)
         saveTask?.cancel()
         if !queue {
             saveGeneration += 1
@@ -2281,6 +2391,7 @@ final class AppStore {
                     }
                     if !didLoadQuota { await loadQuota() }
                     _ = try await api.sendThread(id: threadId, draftGeneration: generation)
+                    recordSentModel(submitted)
                 }
             } catch {
                 if !queue && daemonConnected { pendingSave = nil }
@@ -2335,6 +2446,59 @@ final class AppStore {
             startDetailPolling(for: threadId)
         }
         return true
+    }
+
+    private func sendRemoteDraft(thread: ThreadItem, target: PeerTarget, project: String, payload: DraftPayload, mode: PermissionMode) {
+        let submitted = LastModelSettings(provider: draftProvider, model: draftModel, effort: draftEffort, fast: draftFast)
+        isSending = true
+        sendingTask = Task {
+            defer { isSending = false; sendingTask = nil }
+            guard await flushPendingSave() else { return }
+            remoteReceipt.select(target)
+            remoteReceipt.problem = nil
+            remoteReceipt.unknown = false
+            let receipt: PeerRun
+            do {
+                receipt = try await withPeerClient(timeout: .seconds(90)) {
+                    try await $0.runTarget(target, projectID: project, draft: payload, permissionMode: mode)
+                }
+            } catch {
+                remoteReceipt.unknown = true
+                alertMessage = UIString.peerUnknown.text(.stored()) + "\n" + error.localizedDescription
+                return
+            }
+            remoteReceipt.sessionID = receipt.id
+            guard receipt.sent else {
+                remoteReceipt.problem = receipt.problem ?? UIString.peerProblem.text(.stored())
+                alertMessage = [receipt.id, UIString.peerProblem.text(.stored()), receipt.problem].compactMap { $0 }.joined(separator: "\n")
+                return
+            }
+            recordSentModel(submitted)
+            if selectedThreadId == thread.id {
+                draftPrompt = ""
+                draftAttachments = []
+                saveGeneration += 1
+                prepareDraftForSend(currentDraftPayload(for: thread), in: thread)
+                _ = await flushPendingSave()
+            }
+            Task { await self.openRemoteReceipt(target, id: receipt.id, draftID: thread.id) }
+        }
+    }
+
+    func openRemoteReceipt(_ target: PeerTarget, id: String, draftID: String, explicitlyRequested: Bool = false) async {
+        let ref = ThreadRef(machineId: target.machineId, threadId: id)
+        do {
+            try await withPeerClient(timeout: .seconds(31 * 60)) { client in
+                try await syncRemoteSession(target, client: client) {
+                    await self.refreshList(waitForFollowUp: true)
+                    return ref.canOpen(in: self.threads)
+                }
+            }
+            guard ref.canOpen(in: threads) else { throw APIError.transport(UIString.peerSyncWait.text(.stored())) }
+            if selectedThreadId == draftID, remoteDraft?.device == target.deviceId, explicitlyRequested || !hasDraftContent {
+                openHandoff(ref)
+            }
+        } catch { alertMessage = id + "\n" + error.localizedDescription }
     }
 
     private func prepareDraftForSend(_ payload: DraftPayload, in thread: ThreadItem) {

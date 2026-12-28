@@ -1065,7 +1065,7 @@ final class ShioriTests: XCTestCase {
         XCTAssertEqual(settings(.codex, "large", nil).wireEffort, .low)
         XCTAssertEqual(settings(.codex, "small", .ultra).wireEffort, .medium)
         for effort in [EffortLevel.max, .ultra, .persistent] {
-            XCTAssertEqual(settings(.codex, "large", effort).wireEffort, .low)
+            XCTAssertEqual(settings(.codex, "large", effort).wireEffort, effort)
             XCTAssertEqual(catalog.wireSettings(for: .codex, model: "large", effort: effort).effort, effort)
         }
         let grok = providerUICapabilities(for: .cursor, selectedModelOrBase: "grok-4.7", catalog: catalog)
@@ -3151,21 +3151,24 @@ final class ShioriTests: XCTestCase {
         store.selectedThreadId = activeSessionThread.id
         store.selectedThread = activeSessionThread
         store.draftProvider = .agy
-        let revBefore = store.providerPickerRevision
         store.requestProviderChange(to: .codex)
         XCTAssertEqual(
             store.pendingConfirmation,
             .switchProvider(threadId: activeSessionThread.id, from: .agy, to: .codex)
         )
         XCTAssertEqual(store.draftProvider, .agy)
-        XCTAssertEqual(store.providerPickerRevision, revBefore + 1)
 
         store.pendingConfirmation = nil
         XCTAssertEqual(store.draftProvider, .agy)
 
-        // 3. Apply the change once confirmed.
-        store.requestProviderChange(to: .codex)
+        // 3. Apply the entire selection only once confirmed.
+        let choice = LastModelSettings(provider: .codex, model: "model-b", effort: .medium, fast: true)
+        store.requestProviderChange(to: .codex, choice: choice)
+        XCTAssertNotEqual(store.draftModel, "model-b")
         store.confirmPendingAction()
+        XCTAssertEqual(store.draftModel, "model-b")
+        XCTAssertEqual(store.draftEffort, .medium)
+        XCTAssertTrue(store.draftFast)
         XCTAssertNil(store.pendingConfirmation)
         XCTAssertEqual(store.draftProvider, .codex)
 

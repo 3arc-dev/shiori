@@ -3,6 +3,7 @@ package state
 import (
 	"errors"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -172,5 +173,51 @@ func TestResolveThreadIDAmbiguousCaseInsensitiveExact(t *testing.T) {
 	}
 	if got, err := tx.ResolveThreadID("Ab12"); err != nil || got != "Ab12" {
 		t.Fatalf("exact case match should still resolve: (%q, %v)", got, err)
+	}
+}
+
+func TestMachineScopedShortIDs(t *testing.T) {
+	s, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	const other = "aaaaaaaa-1111-4111-8111-111111111111"
+	tx := &Tx{store: s, history: map[string]historyThread{
+		"ab01": {thread: domain.Thread{ID: "ab01", OwnerMachineID: s.MachineID()}},
+		"ab02": {thread: domain.Thread{ID: "ab02", OwnerMachineID: other}},
+		"cd03": {thread: domain.Thread{ID: "cd03", OwnerMachineID: other}},
+	}}
+	if shorts, err := tx.ShortIDs(); err != nil || shorts["ab01"] != "ab01" {
+		t.Fatal(shorts, err)
+	}
+	if err := writeJSON(filepath.Join(s.Root(), "local", "config.json"), map[string]any{"remote": map[string]any{"machinePrefix": "m"}}, false); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeJSON(filepath.Join(s.Root(), "local", "targets", "desk.json"), map[string]any{"version": 2, "machineId": other, "deviceId": "grant", "machinePrefix": "d2", "name": "desk"}, false); err != nil {
+		t.Fatal(err)
+	}
+	if shorts, err := tx.ShortIDs(); err != nil || shorts["ab01"] != "ab" || shorts["ab02"] != "ab" {
+		t.Fatal(shorts, err)
+	}
+	for ref, want := range map[string]string{"M#:AB": "ab01", "d2#:ab": "ab02", "ab02": "ab02", "cd": "cd03"} {
+		if got, err := tx.ResolveThreadID(ref); err != nil || got != want {
+			t.Fatalf("%s: %q %v", ref, got, err)
+		}
+	}
+	for _, ref := range []string{"#:ab", "x#:ab", "x#:ab01", "m#:cd", "m#:ab02", "開#:ab", "abc#:ab", "m#:"} {
+		if got, err := tx.ResolveThreadID(ref); err == nil {
+			t.Fatalf("%s incorrectly resolved to %s", ref, got)
+		}
+	}
+	if err := s.SaveSyncStatus("grant", SyncStatus{Name: "desk", MachineID: other, MachinePrefix: "m"}); err != nil {
+		t.Fatal(err)
+	}
+	for _, ref := range []string{"m#:cd", "m#:ab01", "d2#:ab"} {
+		if got, err := tx.ResolveThreadID(ref); err == nil {
+			t.Fatalf("conflicting or stale %s resolved to %s", ref, got)
+		}
+	}
+	if shorts, err := tx.ShortIDs(); err != nil || shorts["cd03"] != "cd03" {
+		t.Fatal(shorts, err)
 	}
 }

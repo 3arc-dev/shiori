@@ -705,9 +705,10 @@ public actor APIClient {
         return try await callDecode(method: "skills.list", params: params)
     }
 
-    public func deviceSharing(_ action: String = "status", machineName: String? = nil, code: String? = nil) async throws -> DeviceSharing {
+    public func deviceSharing(_ action: String = "status", machineName: String? = nil, machinePrefix: String? = nil, code: String? = nil) async throws -> DeviceSharing {
         var params = ["action": action]
         params["machineName"] = machineName
+        params["machinePrefix"] = machinePrefix
         params["code"] = code
         return try await callDecode(method: "remote.sharing", params: params)
     }
@@ -794,11 +795,11 @@ public actor APIClient {
         return result
     }
 
-    public func runTarget(_ target: PeerTarget, projectID: String, provider: ProviderKind,
-                          prompt: String, permissionMode: PermissionMode) async throws -> PeerRun {
+    public func runTarget(_ target: PeerTarget, projectID: String, draft: DraftPayload,
+                          permissionMode: PermissionMode) async throws -> PeerRun {
         try await callDecode(method: "targets.run", params: [
             "name": target.name, "deviceId": target.deviceId, "projectId": projectID,
-            "provider": provider.rawValue, "prompt": prompt, "permissionMode": permissionMode.rawValue,
+            "draft": Self.draftParameters(draft), "permissionMode": permissionMode.rawValue,
         ])
     }
 

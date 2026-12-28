@@ -2372,12 +2372,22 @@ public nonisolated struct Shiori_Local_V1_DeviceSharingRequest: Sendable {
   /// Clears the value of `code`. Subsequent reads from it will return its default value.
   public mutating func clearCode() {self._code = nil}
 
+  public var machinePrefix: String {
+    get {_machinePrefix ?? String()}
+    set {_machinePrefix = newValue}
+  }
+  /// Returns true if `machinePrefix` has been explicitly set.
+  public var hasMachinePrefix: Bool {self._machinePrefix != nil}
+  /// Clears the value of `machinePrefix`. Subsequent reads from it will return its default value.
+  public mutating func clearMachinePrefix() {self._machinePrefix = nil}
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
 
   fileprivate var _machineName: String? = nil
   fileprivate var _code: String? = nil
+  fileprivate var _machinePrefix: String? = nil
 }
 
 public nonisolated struct Shiori_Local_V1_DeviceSharingResponse: Sendable {
@@ -2412,6 +2422,15 @@ public nonisolated struct Shiori_Local_V1_DeviceSharingResponse: Sendable {
   /// Clears the value of `handoffWrites`. Subsequent reads from it will return its default value.
   public mutating func clearHandoffWrites() {self._handoffWrites = nil}
 
+  public var machinePrefix: String {
+    get {_machinePrefix ?? String()}
+    set {_machinePrefix = newValue}
+  }
+  /// Returns true if `machinePrefix` has been explicitly set.
+  public var hasMachinePrefix: Bool {self._machinePrefix != nil}
+  /// Clears the value of `machinePrefix`. Subsequent reads from it will return its default value.
+  public mutating func clearMachinePrefix() {self._machinePrefix = nil}
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -2419,6 +2438,7 @@ public nonisolated struct Shiori_Local_V1_DeviceSharingResponse: Sendable {
   fileprivate var _enabled: Bool? = nil
   fileprivate var _machineName: String? = nil
   fileprivate var _handoffWrites: Bool? = nil
+  fileprivate var _machinePrefix: String? = nil
 }
 
 public nonisolated struct Shiori_Local_V1_PairRequest: Sendable {
@@ -3045,6 +3065,15 @@ public nonisolated struct Shiori_Local_V1_SyncStatus: Sendable {
   /// Clears the value of `machineName`. Subsequent reads from it will return its default value.
   public mutating func clearMachineName() {self._machineName = nil}
 
+  public var machinePrefix: String {
+    get {_machinePrefix ?? String()}
+    set {_machinePrefix = newValue}
+  }
+  /// Returns true if `machinePrefix` has been explicitly set.
+  public var hasMachinePrefix: Bool {self._machinePrefix != nil}
+  /// Clears the value of `machinePrefix`. Subsequent reads from it will return its default value.
+  public mutating func clearMachinePrefix() {self._machinePrefix = nil}
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -3058,6 +3087,7 @@ public nonisolated struct Shiori_Local_V1_SyncStatus: Sendable {
   fileprivate var _imported: UInt64? = nil
   fileprivate var _deviceID: String? = nil
   fileprivate var _machineName: String? = nil
+  fileprivate var _machinePrefix: String? = nil
 }
 
 public nonisolated struct Shiori_Local_V1_ListSyncStatusRequest: Sendable {
@@ -3257,6 +3287,15 @@ public nonisolated struct Shiori_Local_V1_TargetInfo: Sendable {
   /// Clears the value of `machineName`. Subsequent reads from it will return its default value.
   public mutating func clearMachineName() {self._machineName = nil}
 
+  public var machinePrefix: String {
+    get {_machinePrefix ?? String()}
+    set {_machinePrefix = newValue}
+  }
+  /// Returns true if `machinePrefix` has been explicitly set.
+  public var hasMachinePrefix: Bool {self._machinePrefix != nil}
+  /// Clears the value of `machinePrefix`. Subsequent reads from it will return its default value.
+  public mutating func clearMachinePrefix() {self._machinePrefix = nil}
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -3266,6 +3305,7 @@ public nonisolated struct Shiori_Local_V1_TargetInfo: Sendable {
   fileprivate var _deviceID: String? = nil
   fileprivate var _scope: String? = nil
   fileprivate var _machineName: String? = nil
+  fileprivate var _machinePrefix: String? = nil
 }
 
 public nonisolated struct Shiori_Local_V1_ListTargetsRequest: Sendable {
@@ -3381,6 +3421,15 @@ public nonisolated struct Shiori_Local_V1_PairTargetResponse: Sendable {
   /// Clears the value of `machineName`. Subsequent reads from it will return its default value.
   public mutating func clearMachineName() {self._machineName = nil}
 
+  public var machinePrefix: String {
+    get {_machinePrefix ?? String()}
+    set {_machinePrefix = newValue}
+  }
+  /// Returns true if `machinePrefix` has been explicitly set.
+  public var hasMachinePrefix: Bool {self._machinePrefix != nil}
+  /// Clears the value of `machinePrefix`. Subsequent reads from it will return its default value.
+  public mutating func clearMachinePrefix() {self._machinePrefix = nil}
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -3390,6 +3439,7 @@ public nonisolated struct Shiori_Local_V1_PairTargetResponse: Sendable {
   fileprivate var _deviceID: String? = nil
   fileprivate var _scope: String? = nil
   fileprivate var _machineName: String? = nil
+  fileprivate var _machinePrefix: String? = nil
 }
 
 public nonisolated struct Shiori_Local_V1_RemoveTargetRequest: Sendable {
@@ -3496,6 +3546,15 @@ public nonisolated struct Shiori_Local_V1_TargetProject: Sendable {
   /// Clears the value of `cwd`. Subsequent reads from it will return its default value.
   public mutating func clearCwd() {self._cwd = nil}
 
+  public var branch: String {
+    get {_branch ?? String()}
+    set {_branch = newValue}
+  }
+  /// Returns true if `branch` has been explicitly set.
+  public var hasBranch: Bool {self._branch != nil}
+  /// Clears the value of `branch`. Subsequent reads from it will return its default value.
+  public mutating func clearBranch() {self._branch = nil}
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -3503,6 +3562,7 @@ public nonisolated struct Shiori_Local_V1_TargetProject: Sendable {
   fileprivate var _id: String? = nil
   fileprivate var _name: String? = nil
   fileprivate var _cwd: String? = nil
+  fileprivate var _branch: String? = nil
 }
 
 public nonisolated struct Shiori_Local_V1_TargetSession: Sendable {
@@ -3546,6 +3606,15 @@ public nonisolated struct Shiori_Local_V1_TargetSession: Sendable {
   /// Clears the value of `provider`. Subsequent reads from it will return its default value.
   public mutating func clearProvider() {self._provider = nil}
 
+  public var cwd: String {
+    get {_cwd ?? String()}
+    set {_cwd = newValue}
+  }
+  /// Returns true if `cwd` has been explicitly set.
+  public var hasCwd: Bool {self._cwd != nil}
+  /// Clears the value of `cwd`. Subsequent reads from it will return its default value.
+  public mutating func clearCwd() {self._cwd = nil}
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -3554,6 +3623,7 @@ public nonisolated struct Shiori_Local_V1_TargetSession: Sendable {
   fileprivate var _title: String? = nil
   fileprivate var _status: String? = nil
   fileprivate var _provider: String? = nil
+  fileprivate var _cwd: String? = nil
 }
 
 public nonisolated struct Shiori_Local_V1_CheckTargetResponse: Sendable {
@@ -3742,6 +3812,15 @@ public nonisolated struct Shiori_Local_V1_RunOnTargetRequest: Sendable {
   /// Clears the value of `prompt`. Subsequent reads from it will return its default value.
   public mutating func clearPrompt() {self._prompt = nil}
 
+  public var draft: Shiori_Session_V1_Draft {
+    get {_draft ?? Shiori_Session_V1_Draft()}
+    set {_draft = newValue}
+  }
+  /// Returns true if `draft` has been explicitly set.
+  public var hasDraft: Bool {self._draft != nil}
+  /// Clears the value of `draft`. Subsequent reads from it will return its default value.
+  public mutating func clearDraft() {self._draft = nil}
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -3752,6 +3831,7 @@ public nonisolated struct Shiori_Local_V1_RunOnTargetRequest: Sendable {
   fileprivate var _provider: String? = nil
   fileprivate var _permissionMode: String? = nil
   fileprivate var _prompt: String? = nil
+  fileprivate var _draft: Shiori_Session_V1_Draft? = nil
 }
 
 public nonisolated struct Shiori_Local_V1_RunOnTargetResponse: Sendable {
@@ -8272,7 +8352,7 @@ nonisolated extension Shiori_Local_V1_SetMobileNotificationsResponse: SwiftProto
 
 nonisolated extension Shiori_Local_V1_DeviceSharingRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".DeviceSharingRequest"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}action\0\u{3}machine_name\0\u{1}code\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}action\0\u{3}machine_name\0\u{1}code\0\u{3}machine_prefix\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -8283,6 +8363,7 @@ nonisolated extension Shiori_Local_V1_DeviceSharingRequest: SwiftProtobuf.Messag
       case 1: try { try decoder.decodeSingularStringField(value: &self.action) }()
       case 2: try { try decoder.decodeSingularStringField(value: &self._machineName) }()
       case 3: try { try decoder.decodeSingularStringField(value: &self._code) }()
+      case 4: try { try decoder.decodeSingularStringField(value: &self._machinePrefix) }()
       default: break
       }
     }
@@ -8302,6 +8383,9 @@ nonisolated extension Shiori_Local_V1_DeviceSharingRequest: SwiftProtobuf.Messag
     try { if let v = self._code {
       try visitor.visitSingularStringField(value: v, fieldNumber: 3)
     } }()
+    try { if let v = self._machinePrefix {
+      try visitor.visitSingularStringField(value: v, fieldNumber: 4)
+    } }()
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -8309,6 +8393,7 @@ nonisolated extension Shiori_Local_V1_DeviceSharingRequest: SwiftProtobuf.Messag
     if lhs.action != rhs.action {return false}
     if lhs._machineName != rhs._machineName {return false}
     if lhs._code != rhs._code {return false}
+    if lhs._machinePrefix != rhs._machinePrefix {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -8316,7 +8401,7 @@ nonisolated extension Shiori_Local_V1_DeviceSharingRequest: SwiftProtobuf.Messag
 
 nonisolated extension Shiori_Local_V1_DeviceSharingResponse: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".DeviceSharingResponse"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}enabled\0\u{3}machine_name\0\u{3}handoff_writes\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}enabled\0\u{3}machine_name\0\u{3}handoff_writes\0\u{3}machine_prefix\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -8327,6 +8412,7 @@ nonisolated extension Shiori_Local_V1_DeviceSharingResponse: SwiftProtobuf.Messa
       case 1: try { try decoder.decodeSingularBoolField(value: &self._enabled) }()
       case 2: try { try decoder.decodeSingularStringField(value: &self._machineName) }()
       case 3: try { try decoder.decodeSingularBoolField(value: &self._handoffWrites) }()
+      case 4: try { try decoder.decodeSingularStringField(value: &self._machinePrefix) }()
       default: break
       }
     }
@@ -8346,6 +8432,9 @@ nonisolated extension Shiori_Local_V1_DeviceSharingResponse: SwiftProtobuf.Messa
     try { if let v = self._handoffWrites {
       try visitor.visitSingularBoolField(value: v, fieldNumber: 3)
     } }()
+    try { if let v = self._machinePrefix {
+      try visitor.visitSingularStringField(value: v, fieldNumber: 4)
+    } }()
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -8353,6 +8442,7 @@ nonisolated extension Shiori_Local_V1_DeviceSharingResponse: SwiftProtobuf.Messa
     if lhs._enabled != rhs._enabled {return false}
     if lhs._machineName != rhs._machineName {return false}
     if lhs._handoffWrites != rhs._handoffWrites {return false}
+    if lhs._machinePrefix != rhs._machinePrefix {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -9057,7 +9147,7 @@ nonisolated extension Shiori_Local_V1_SetDeviceScopeResponse: SwiftProtobuf.Mess
 
 nonisolated extension Shiori_Local_V1_SyncStatus: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".SyncStatus"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}name\0\u{3}machine_id\0\u{1}enabled\0\u{1}running\0\u{3}last_success\0\u{3}last_error\0\u{1}imported\0\u{3}device_id\0\u{3}machine_name\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}name\0\u{3}machine_id\0\u{1}enabled\0\u{1}running\0\u{3}last_success\0\u{3}last_error\0\u{1}imported\0\u{3}device_id\0\u{3}machine_name\0\u{3}machine_prefix\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -9074,6 +9164,7 @@ nonisolated extension Shiori_Local_V1_SyncStatus: SwiftProtobuf.Message, SwiftPr
       case 7: try { try decoder.decodeSingularUInt64Field(value: &self._imported) }()
       case 8: try { try decoder.decodeSingularStringField(value: &self._deviceID) }()
       case 9: try { try decoder.decodeSingularStringField(value: &self._machineName) }()
+      case 10: try { try decoder.decodeSingularStringField(value: &self._machinePrefix) }()
       default: break
       }
     }
@@ -9111,6 +9202,9 @@ nonisolated extension Shiori_Local_V1_SyncStatus: SwiftProtobuf.Message, SwiftPr
     try { if let v = self._machineName {
       try visitor.visitSingularStringField(value: v, fieldNumber: 9)
     } }()
+    try { if let v = self._machinePrefix {
+      try visitor.visitSingularStringField(value: v, fieldNumber: 10)
+    } }()
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -9124,6 +9218,7 @@ nonisolated extension Shiori_Local_V1_SyncStatus: SwiftProtobuf.Message, SwiftPr
     if lhs._imported != rhs._imported {return false}
     if lhs._deviceID != rhs._deviceID {return false}
     if lhs._machineName != rhs._machineName {return false}
+    if lhs._machinePrefix != rhs._machinePrefix {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -9346,7 +9441,7 @@ nonisolated extension Shiori_Local_V1_PullHistoryResponse: SwiftProtobuf.Message
 
 nonisolated extension Shiori_Local_V1_TargetInfo: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".TargetInfo"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}name\0\u{3}machine_id\0\u{3}device_id\0\u{1}scope\0\u{3}machine_name\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}name\0\u{3}machine_id\0\u{3}device_id\0\u{1}scope\0\u{3}machine_name\0\u{3}machine_prefix\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -9359,6 +9454,7 @@ nonisolated extension Shiori_Local_V1_TargetInfo: SwiftProtobuf.Message, SwiftPr
       case 3: try { try decoder.decodeSingularStringField(value: &self._deviceID) }()
       case 4: try { try decoder.decodeSingularStringField(value: &self._scope) }()
       case 5: try { try decoder.decodeSingularStringField(value: &self._machineName) }()
+      case 6: try { try decoder.decodeSingularStringField(value: &self._machinePrefix) }()
       default: break
       }
     }
@@ -9384,6 +9480,9 @@ nonisolated extension Shiori_Local_V1_TargetInfo: SwiftProtobuf.Message, SwiftPr
     try { if let v = self._machineName {
       try visitor.visitSingularStringField(value: v, fieldNumber: 5)
     } }()
+    try { if let v = self._machinePrefix {
+      try visitor.visitSingularStringField(value: v, fieldNumber: 6)
+    } }()
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -9393,6 +9492,7 @@ nonisolated extension Shiori_Local_V1_TargetInfo: SwiftProtobuf.Message, SwiftPr
     if lhs._deviceID != rhs._deviceID {return false}
     if lhs._scope != rhs._scope {return false}
     if lhs._machineName != rhs._machineName {return false}
+    if lhs._machinePrefix != rhs._machinePrefix {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -9493,7 +9593,7 @@ nonisolated extension Shiori_Local_V1_PairTargetRequest: SwiftProtobuf.Message, 
 
 nonisolated extension Shiori_Local_V1_PairTargetResponse: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".PairTargetResponse"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}name\0\u{3}machine_id\0\u{3}device_id\0\u{1}scope\0\u{3}machine_name\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}name\0\u{3}machine_id\0\u{3}device_id\0\u{1}scope\0\u{3}machine_name\0\u{3}machine_prefix\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -9506,6 +9606,7 @@ nonisolated extension Shiori_Local_V1_PairTargetResponse: SwiftProtobuf.Message,
       case 3: try { try decoder.decodeSingularStringField(value: &self._deviceID) }()
       case 4: try { try decoder.decodeSingularStringField(value: &self._scope) }()
       case 5: try { try decoder.decodeSingularStringField(value: &self._machineName) }()
+      case 6: try { try decoder.decodeSingularStringField(value: &self._machinePrefix) }()
       default: break
       }
     }
@@ -9531,6 +9632,9 @@ nonisolated extension Shiori_Local_V1_PairTargetResponse: SwiftProtobuf.Message,
     try { if let v = self._machineName {
       try visitor.visitSingularStringField(value: v, fieldNumber: 5)
     } }()
+    try { if let v = self._machinePrefix {
+      try visitor.visitSingularStringField(value: v, fieldNumber: 6)
+    } }()
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -9540,6 +9644,7 @@ nonisolated extension Shiori_Local_V1_PairTargetResponse: SwiftProtobuf.Message,
     if lhs._deviceID != rhs._deviceID {return false}
     if lhs._scope != rhs._scope {return false}
     if lhs._machineName != rhs._machineName {return false}
+    if lhs._machinePrefix != rhs._machinePrefix {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -9644,7 +9749,7 @@ nonisolated extension Shiori_Local_V1_CheckTargetRequest: SwiftProtobuf.Message,
 
 nonisolated extension Shiori_Local_V1_TargetProject: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".TargetProject"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{1}name\0\u{1}cwd\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{1}name\0\u{1}cwd\0\u{1}branch\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -9655,6 +9760,7 @@ nonisolated extension Shiori_Local_V1_TargetProject: SwiftProtobuf.Message, Swif
       case 1: try { try decoder.decodeSingularStringField(value: &self._id) }()
       case 2: try { try decoder.decodeSingularStringField(value: &self._name) }()
       case 3: try { try decoder.decodeSingularStringField(value: &self._cwd) }()
+      case 4: try { try decoder.decodeSingularStringField(value: &self._branch) }()
       default: break
       }
     }
@@ -9674,6 +9780,9 @@ nonisolated extension Shiori_Local_V1_TargetProject: SwiftProtobuf.Message, Swif
     try { if let v = self._cwd {
       try visitor.visitSingularStringField(value: v, fieldNumber: 3)
     } }()
+    try { if let v = self._branch {
+      try visitor.visitSingularStringField(value: v, fieldNumber: 4)
+    } }()
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -9681,6 +9790,7 @@ nonisolated extension Shiori_Local_V1_TargetProject: SwiftProtobuf.Message, Swif
     if lhs._id != rhs._id {return false}
     if lhs._name != rhs._name {return false}
     if lhs._cwd != rhs._cwd {return false}
+    if lhs._branch != rhs._branch {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -9688,7 +9798,7 @@ nonisolated extension Shiori_Local_V1_TargetProject: SwiftProtobuf.Message, Swif
 
 nonisolated extension Shiori_Local_V1_TargetSession: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".TargetSession"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{1}title\0\u{1}status\0\u{1}provider\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{1}title\0\u{1}status\0\u{1}provider\0\u{1}cwd\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -9700,6 +9810,7 @@ nonisolated extension Shiori_Local_V1_TargetSession: SwiftProtobuf.Message, Swif
       case 2: try { try decoder.decodeSingularStringField(value: &self._title) }()
       case 3: try { try decoder.decodeSingularStringField(value: &self._status) }()
       case 4: try { try decoder.decodeSingularStringField(value: &self._provider) }()
+      case 5: try { try decoder.decodeSingularStringField(value: &self._cwd) }()
       default: break
       }
     }
@@ -9722,6 +9833,9 @@ nonisolated extension Shiori_Local_V1_TargetSession: SwiftProtobuf.Message, Swif
     try { if let v = self._provider {
       try visitor.visitSingularStringField(value: v, fieldNumber: 4)
     } }()
+    try { if let v = self._cwd {
+      try visitor.visitSingularStringField(value: v, fieldNumber: 5)
+    } }()
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -9730,6 +9844,7 @@ nonisolated extension Shiori_Local_V1_TargetSession: SwiftProtobuf.Message, Swif
     if lhs._title != rhs._title {return false}
     if lhs._status != rhs._status {return false}
     if lhs._provider != rhs._provider {return false}
+    if lhs._cwd != rhs._cwd {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -9879,7 +9994,7 @@ nonisolated extension Shiori_Local_V1_RunCLIResponse: SwiftProtobuf.Message, Swi
 
 nonisolated extension Shiori_Local_V1_RunOnTargetRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".RunOnTargetRequest"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}name\0\u{3}device_id\0\u{3}project_id\0\u{1}provider\0\u{3}permission_mode\0\u{1}prompt\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}name\0\u{3}device_id\0\u{3}project_id\0\u{1}provider\0\u{3}permission_mode\0\u{1}prompt\0\u{1}draft\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -9893,6 +10008,7 @@ nonisolated extension Shiori_Local_V1_RunOnTargetRequest: SwiftProtobuf.Message,
       case 4: try { try decoder.decodeSingularStringField(value: &self._provider) }()
       case 5: try { try decoder.decodeSingularStringField(value: &self._permissionMode) }()
       case 6: try { try decoder.decodeSingularStringField(value: &self._prompt) }()
+      case 7: try { try decoder.decodeSingularMessageField(value: &self._draft) }()
       default: break
       }
     }
@@ -9921,6 +10037,9 @@ nonisolated extension Shiori_Local_V1_RunOnTargetRequest: SwiftProtobuf.Message,
     try { if let v = self._prompt {
       try visitor.visitSingularStringField(value: v, fieldNumber: 6)
     } }()
+    try { if let v = self._draft {
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 7)
+    } }()
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -9931,6 +10050,7 @@ nonisolated extension Shiori_Local_V1_RunOnTargetRequest: SwiftProtobuf.Message,
     if lhs._provider != rhs._provider {return false}
     if lhs._permissionMode != rhs._permissionMode {return false}
     if lhs._prompt != rhs._prompt {return false}
+    if lhs._draft != rhs._draft {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

@@ -15,15 +15,16 @@ import (
 
 type targetRef struct{ Name, DeviceID string }
 type targetInfo struct {
-	MachineName string     `json:"machineName,omitempty"`
-	Name        string     `json:"name"`
-	MachineID   string     `json:"machineId"`
-	DeviceID    string     `json:"deviceId"`
-	Scope       wire.Scope `json:"scope"`
+	MachinePrefix string     `json:"machinePrefix,omitempty"`
+	MachineName   string     `json:"machineName,omitempty"`
+	Name          string     `json:"name"`
+	MachineID     string     `json:"machineId"`
+	DeviceID      string     `json:"deviceId"`
+	Scope         wire.Scope `json:"scope"`
 }
 
 func describeTarget(t remote.Target) targetInfo {
-	return targetInfo{t.MachineName, t.Name, t.MachineID, t.DeviceID, t.Scope}
+	return targetInfo{t.MachinePrefix, t.MachineName, t.Name, t.MachineID, t.DeviceID, t.Scope}
 }
 
 type pairTargetRequest struct{ Name, URI, DeviceName string }
@@ -82,6 +83,23 @@ func pairTarget(ctx context.Context, store *state.Store, p pairTargetRequest) (t
 			}
 		}
 	}
+	if err := ensureMachineIdentity(store, p.DeviceName); err != nil {
+		return targetInfo{}, fmt.Errorf("Cannot save this machine's prefix. Revoke device %s on the receiving computer: %w", t.DeviceID, err)
+	}
+	config, err := readRemoteConfig(root)
+	if err != nil {
+		return targetInfo{}, err
+	}
+	prefixes, err := store.MachinePrefixes()
+	if err != nil {
+		return targetInfo{}, err
+	}
+	prefixes[store.MachineID()] = config.MachinePrefix
+	for owner, prefix := range prefixes {
+		if owner != t.MachineID && t.MachinePrefix != "" && t.MachinePrefix == prefix {
+			return targetInfo{}, domain.Invalid(fmt.Sprintf("Machine prefix already in use. Change one prefix and revoke device %s on the receiving computer before pairing again.", t.DeviceID))
+		}
+	}
 	if err := remote.SaveTarget(root, t); err != nil {
 		return targetInfo{}, fmt.Errorf("Could not save target. Revoke device %s on the receiving computer: %w", t.DeviceID, err)
 	}
@@ -110,9 +128,14 @@ func selectedTarget(store *state.Store, ref targetRef) (remote.Target, error) {
 }
 
 type targetProject struct {
-	ID   string `json:"id"`
-	Name string `json:"name"`
-	Cwd  string `json:"cwd"`
+	Branch string `json:"branch,omitempty"`
+	ID     string `json:"id"`
+	Name   string `json:"name"`
+	Cwd    string `json:"cwd"`
+}
+type targetOverviewSession struct {
+	targetSession
+	Cwd string `json:"cwd,omitempty"`
 }
 type targetSession struct {
 	ID       string `json:"id"`
@@ -121,10 +144,10 @@ type targetSession struct {
 	Status   string `json:"status"`
 }
 type targetOverview struct {
-	MachineID string          `json:"machineId"`
-	Scope     wire.Scope      `json:"scope"`
-	Projects  []targetProject `json:"projects"`
-	Sessions  []targetSession `json:"sessions"`
+	MachineID string                  `json:"machineId"`
+	Scope     wire.Scope              `json:"scope"`
+	Projects  []targetProject         `json:"projects"`
+	Sessions  []targetOverviewSession `json:"sessions"`
 }
 
 func checkTarget(ctx context.Context, t remote.Target) (any, error) {
@@ -143,7 +166,7 @@ func checkTarget(ctx context.Context, t remote.Target) (any, error) {
 		return nil, err
 	}
 	var sessions []struct {
-		targetSession
+		targetOverviewSession
 		OwnerMachineID string
 		ReadOnly       bool
 		ArchivedAt     *string
@@ -153,7 +176,7 @@ func checkTarget(ctx context.Context, t remote.Target) (any, error) {
 	}
 	for _, s := range sessions {
 		if !s.ReadOnly && s.ArchivedAt == nil && s.OwnerMachineID == t.MachineID {
-			out.Sessions = append(out.Sessions, s.targetSession)
+			out.Sessions = append(out.Sessions, s.targetOverviewSession)
 		}
 	}
 	return out, nil
@@ -162,6 +185,7 @@ func checkTarget(ctx context.Context, t remote.Target) (any, error) {
 type targetRun struct {
 	targetRef
 	ProjectID, Provider, PermissionMode, Prompt string
+	Draft                                       *socketDraft
 }
 type targetSent struct {
 	ID      string `json:"id"`
@@ -170,13 +194,20 @@ type targetSent struct {
 }
 
 func runOnTarget(ctx context.Context, t remote.Target, p targetRun) (any, error) {
-	if !domain.ValidID(p.ProjectID) || strings.TrimSpace(p.Prompt) == "" || !domain.ValidProvider(p.Provider) ||
+	if p.Draft == nil {
+		p.Draft = &socketDraft{Provider: p.Provider, Prompt: p.Prompt}
+	}
+	if p.Provider != "" && p.Provider != p.Draft.Provider {
+		return nil, domain.Invalid("Conflicting providers")
+	}
+	p.Provider = p.Draft.Provider
+	if !domain.ValidID(p.ProjectID) || (strings.TrimSpace(p.Draft.Prompt) == "" && len(p.Draft.Attachments) == 0) || !domain.ValidProvider(p.Provider) ||
 		!(p.PermissionMode == "inherit" || state.ExplicitRemoteMode(p.Provider, p.PermissionMode)) {
 		return nil, domain.Invalid("Choose a project, provider and remote permission mode, and enter a prompt")
 	}
 	client := remote.NewClient(t)
 	defer client.Close()
-	draft := map[string]any{"projectId": p.ProjectID, "permissionMode": p.PermissionMode, "draft": map[string]string{"provider": p.Provider, "prompt": p.Prompt}}
+	draft := map[string]any{"projectId": p.ProjectID, "permissionMode": p.PermissionMode, "draft": p.Draft}
 	var created mutationResult
 	if err := client.RPC(ctx, "threads.createDraft", draft, &created); err != nil {
 		return nil, fmt.Errorf("Draft creation failed or the reply was lost. Check the target's sessions before trying again. %v", err)
@@ -320,8 +351,13 @@ func registerTargetMethods(s *state.Store, syncer *remote.SyncManager, methods s
 		if err != nil {
 			return nil, err
 		}
+		prefixes, err := s.MachinePrefixes()
+		if err != nil {
+			return nil, err
+		}
 		result := make([]targetInfo, 0, len(targets))
 		for _, t := range targets {
+			t.MachinePrefix = prefixes[t.MachineID]
 			t.MachineName = targetDisplayName(s, t)
 			result = append(result, describeTarget(t))
 		}

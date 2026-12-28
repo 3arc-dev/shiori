@@ -25,6 +25,36 @@ final class ShortIdTests: XCTestCase {
         XCTAssertTrue(targets(MessageThreadLinks([threads[0], threads[0]]) { _ in }.prompt("#:7b")).isEmpty)
     }
 
+    @MainActor
+    func testMachineQualifiedReferencesAreConsistentAndFailClosed() throws {
+        var local = ThreadItem(id: "ab123", shortId: "ab", title: "", provider: .codex, cwd: "/",
+                               createdAt: "", updatedAt: "", status: .idle, ownerMachineId: "local")
+        local.ownerPrefix = "m"
+        var peer = local
+        peer.id = "ab456"
+        peer.ownerMachineId = "other"
+        peer.ownerPrefix = "d2"
+        let threads = [local, peer]
+        XCTAssertEqual(local.sidebarSessionID, "m#:ab")
+        XCTAssertTrue(SessionQuery("D2#:AB").matches(peer))
+        XCTAssertFalse(SessionQuery("D2#:AB").matches(local))
+        XCTAssertEqual(resolveSessionLink("m#:AB", threads: threads), .found(local.id))
+        XCTAssertEqual(resolveSessionLink("d2#:ab123", threads: threads), .missing)
+        XCTAssertEqual(resolveSessionLink("ab", threads: threads), .ambiguous)
+        XCTAssertEqual(resolveSessionLink("x#:ab", threads: threads), .missing)
+        XCTAssertEqual(parseShioriThreadURL(URL(string: "shiori://session/d2%23:ab")!), "d2#:ab")
+        var selected: String?
+        let links = MessageThreadLinks(threads) { selected = $0 }
+        XCTAssertTrue(links.open(URL(string: "shiori://session/D2%23:AB")!))
+        XCTAssertEqual(selected, peer.id)
+        XCTAssertFalse(links.open(URL(string: "shiori://session/x%23:ab")!))
+        let text = links.prompt("m#:ab D2#:AB x#:ab #:ab foo#:ab \u{65E5}m#:ab")
+        XCTAssertEqual(text.runs.compactMap { $0.link.flatMap(parseShioriThreadURL) }, [local.id, peer.id, local.id])
+        peer.ownerPrefix = "m"
+        XCTAssertEqual(resolveSessionLink("m#:ab1", threads: [local, peer]), .ambiguous)
+        XCTAssertFalse(MessageThreadLinks([local, peer]) { _ in }.prompt("m#:ab").runs.contains { $0.link != nil })
+    }
+
     func testThreadItemDecodesShortIdAndFallsBackToPrefix() throws {
         let withShortJSON = Data("""
         {

@@ -38,7 +38,7 @@ struct PeerSettings: View {
         }
         switch tab {
         case .receive:
-            ReceiveSettings(language: language)
+            ReceiveSettings(language: language, connections: connections)
         case .targets:
             MachineSettings(language: language, connections: connections, work: connections.work)
         case .phone:
@@ -47,7 +47,7 @@ struct PeerSettings: View {
     }
 }
 
-private var systemMachineName: String {
+var systemMachineName: String {
     defaultMachineName(Host.current().localizedName ?? ProcessInfo.processInfo.hostName)
 }
 
@@ -77,7 +77,7 @@ private func timestamp(_ raw: String, _ language: UILanguage) -> String {
 // Each operation owns a daemon socket. Canceling a long pull or pairing must not
 // disconnect the main session or leave a suspended RPC retaining the view.
 @MainActor
-private func withPeerClient<Value: Sendable>(
+func withPeerClient<Value: Sendable>(
     timeout: Duration = .seconds(60),
     _ operation: @MainActor (APIClient) async throws -> Value
 ) async throws -> Value {
@@ -296,8 +296,23 @@ private struct PeerPreferences: View {
 
 }
 
+func machinePrefix(_ input: String, name: String) -> String? {
+    let valid: (Character) -> Bool = { $0.isASCII && ($0.isLetter || $0.isNumber) }
+    if input.isEmpty { return name.first(where: valid).map { String($0).lowercased() } }
+    return input.count <= 2 && input.allSatisfy(valid) ? input.lowercased() : nil
+}
+
 private struct ReceiveSettings: View {
     let language: UILanguage
+    let connections: PeerConnections
+    @State private var prefix = ""
+    private var savedPrefix: String { sharing?.machinePrefix ?? "" }
+    private var changed: Bool { name != savedName || prefix != savedPrefix }
+    private var validIdentity: Bool {
+        guard !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              let value = machinePrefix(prefix, name: name) else { return false }
+        return !connections.targets.contains { $0.machinePrefix == value }
+    }
     @Environment(\.scenePhase) private var phase
     @State private var work = PeerWork()
     @State private var sharing: DeviceSharing?
@@ -318,21 +333,33 @@ private struct ReceiveSettings: View {
                 get: { sharing?.enabled == true },
                 set: { enabled in
                     change { client in
-                        _ = try await client.deviceSharing(enabled ? "enable" : "disable",
-                                                           machineName: enabled ? savedName : nil)
+                        let result = try await client.deviceSharing(enabled ? "enable" : "disable",
+                            machineName: enabled ? name.trimmingCharacters(in: .whitespacesAndNewlines) : nil,
+                            machinePrefix: enabled ? prefix : nil)
+                        applyIdentity(result)
                     }
                 }
             ))
             .toggleStyle(.switch)
-            .disabled(work.busy || sharing == nil)
-            if sharing?.enabled == true {
-                HStack {
-                    TextField(UIString.peerDeviceName.text(language), text: $name)
-                        .onSubmit { saveName() }
-                    if name != savedName {
-                        Button(UIString.save.text(language)) { saveName() }
-                    }
+            .disabled(work.busy || sharing == nil || (sharing?.enabled != true && !validIdentity))
+            HStack {
+                TextField(UIString.peerDeviceName.text(language), text: $name)
+                    .onSubmit { saveName() }
+                TextField("Prefix", text: $prefix, prompt: Text(machinePrefix("", name: name) ?? ""))
+                    .frame(width: 104)
+                    .onSubmit { saveName() }
+                if changed {
+                    Button(UIString.save.text(language)) { saveName() }.disabled(!validIdentity)
                 }
+            }
+            if !savedPrefix.isEmpty, machinePrefix(prefix, name: name) != savedPrefix {
+                Text("Changing the prefix can break old session references or make them point to another machine.")
+                    .font(.caption).foregroundStyle(.orange)
+            }
+            if connections.targets.contains(where: { $0.machinePrefix == machinePrefix(prefix, name: name) && $0.machinePrefix != nil }) {
+                Text("This prefix is already in use.").foregroundStyle(.red)
+            }
+            if sharing?.enabled == true {
                 ForEach(pending) { request in pendingRow(request) }
                 ForEach(devices) { device in
                     HStack {
@@ -347,7 +374,7 @@ private struct ReceiveSettings: View {
                         }
                     }
                 }
-                Button(UIString.peerIssue.text(language), systemImage: "plus") { issueCode() }
+                Button(UIString.peerIssue.text(language), systemImage: "plus") { issueCode() }.disabled(!validIdentity)
             }
             if let error = work.error ?? pollError {
                 Text(verbatim: error).foregroundStyle(.red).textSelection(.enabled)
@@ -405,11 +432,20 @@ private struct ReceiveSettings: View {
         }
     }
 
+    private func applyIdentity(_ status: DeviceSharing) {
+        sharing = status
+        connections.localName = savedName
+        name = savedName
+        prefix = savedPrefix
+    }
+
     private func saveName() {
         let draft = name.trimmingCharacters(in: .whitespacesAndNewlines)
         name = draft
-        guard !work.busy, draft != savedName else { return }
-        change { client in _ = try await client.deviceSharing("rename", machineName: draft) }
+        guard !work.busy, changed, validIdentity else { return }
+        change { client in
+            applyIdentity(try await client.deviceSharing("rename", machineName: draft, machinePrefix: prefix))
+        }
     }
 
     private func issueCode(token: String = "check") {
@@ -418,9 +454,8 @@ private struct ReceiveSettings: View {
             do {
                 let uri = try await withPeerClient { client in
                     let draft = name.trimmingCharacters(in: .whitespacesAndNewlines)
-                    if draft != sharing?.machineName {
-                        sharing = try await client.deviceSharing("rename", machineName: draft)
-                        name = draft
+                    if changed {
+                        applyIdentity(try await client.deviceSharing("rename", machineName: draft, machinePrefix: prefix))
                     }
                     return try await client.createRemotePairingURI(replacementToken: token)
                 }
@@ -453,9 +488,8 @@ private struct ReceiveSettings: View {
             let requests = status.enabled ? try await client.listPendingPairings() : []
             let registered = status.enabled ? try await client.listRemoteDevices() : []
             guard !Task.isCancelled, revision == work.revision else { return }
-            let replaceName = sharing == nil || name == savedName || !status.enabled
-            sharing = status
-            if replaceName { name = savedName }
+            if sharing == nil || !changed { applyIdentity(status) }
+            else { sharing = status }
             if !status.enabled || requests.contains(where: { item in !pending.contains(where: { $0.id == item.id }) }) {
                 offer = nil
             }
@@ -663,7 +697,6 @@ struct TargetSelection {
     var projectID = ""
     var provider = ProviderKind.codex
     let mode = PermissionMode.inherit
-    var prompt = ""
     var sessionID = ""
     var problem: String?
     private var failedRuns: [PeerTarget: (id: String, warning: String)] = [:]
@@ -714,6 +747,7 @@ struct TargetSelection {
 // Keep operation receipts across sheets. Pairing secrets live only in the adding view.
 @MainActor @Observable
 final class PeerConnections {
+    var localName = systemMachineName
     @ObservationIgnored private var liveControls: [ThreadRef: LiveControl] = [:]
 
     func control(for ref: ThreadRef) -> LiveControl? {
@@ -763,9 +797,9 @@ struct SessionDestination<Local: View>: View {
     let language: UILanguage
     let source: ThreadItem?
     let allowLocal: Bool
+    @State var selected: PeerTarget?
     @ViewBuilder let local: () -> Local
     @Environment(\.dismiss) private var dismiss
-    @State private var selected: PeerTarget?
 
     var body: some View {
         let connections = store.peerConnections
@@ -852,20 +886,7 @@ private struct RemoteSessionForm: View {
                     Button(UIString.reload.text(language)) { reload() }
                 }
                 if current.target == target {
-                    if source != nil {
-                        handoffSection(target)
-                    } else {
-                        if current.unknown { Text(UIString.peerUnknown.text(language)).foregroundStyle(.orange) }
-                        if let problem = current.problem {
-                            Text(verbatim: "\(current.sessionID)\n\(problem)").textSelection(.enabled).foregroundStyle(.orange)
-                        }
-                        if !current.sessionID.isEmpty {
-                            Button(UIString.contentOpenSession.text(language)) {
-                                work.start { try await openSession(current.sessionID) }
-                            }
-                        }
-                        runSection(target)
-                    }
+                    handoffSection(target)
                 }
             }
             .formStyle(.grouped)
@@ -936,75 +957,7 @@ private struct RemoteSessionForm: View {
         Text(UIString.peerRunInherit.text(language)).foregroundStyle(.secondary)
     }
 
-    @ViewBuilder
-    private func runSection(_ target: PeerTarget) -> some View {
-        if let check = current.check {
-            if !check.scope.canRun {
-                Text(UIString.peerReadOnlyInfo.text(language))
-            } else if check.projects.isEmpty {
-                Text(UIString.peerNoProjects.text(language))
-            } else {
-                Section {
-                    projectControls(check)
-                    TextField(UIString.message.text(language), text: $current.prompt, axis: .vertical)
-                        .lineLimit(3...10)
-                        .textFieldStyle(.roundedBorder)
-                    Button(UIString.peerRun.text(language)) {
-                        if let project = check.projects.first(where: { $0.id == current.projectID }) {
-                            confirmRun(target, project: project)
-                        }
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .disabled(work.busy || current.projectID.isEmpty ||
-                              current.prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                } header: {
-                    Text(UIString.newSession.text(language))
-                }
-            }
-        }
-    }
 
-    private func confirmRun(_ target: PeerTarget, project: PeerProject) {
-        let provider = current.provider
-        let mode = current.mode
-        let prompt = current.prompt
-        guard current.check?.scope.canRun == true else { return }
-        let detail = """
-        \(UIString.peerTarget.text(language)) · \(target.displayName) (\(target.machineId))
-        \(UIString.peerProject.text(language)) · \(project.name)
-        \(project.cwd)
-        \(provider.displayName) · \(mode.localizedSettingsLabel(for: provider, language: language))
-
-        \(prompt)
-        """
-        work.confirm(UIString.peerRun.text(language), detail) {
-            work.start(awaitReceipt: true) {
-                current.sessionID = ""
-                current.problem = nil
-                current.unknown = false
-                let result: PeerRun
-                do {
-                    result = try await withPeerClient(timeout: .seconds(90)) {
-                        try await $0.runTarget(target, projectID: project.id, provider: provider,
-                                               prompt: prompt, permissionMode: mode)
-                    }
-                } catch {
-                    guard !Task.isCancelled else { return }
-                    current.unknown = true
-                    work.awaitingReceipt = false
-                    throw error
-                }
-                work.awaitingReceipt = false
-                current.sessionID = result.id
-                current.problem = result.sent ? nil : [UIString.peerProblem.text(language), result.problem]
-                    .compactMap { $0 }.joined(separator: "\n")
-                if result.sent {
-                    current.prompt = ""
-                    try await openSession(result.id)
-                }
-            }
-        }
-    }
 }
 
 private extension RemoteSessionForm {
@@ -1183,5 +1136,150 @@ private extension RemoteSessionForm {
             Text(UIString.peerReviewHandoff.text(language))
         }
         .disabled(work.busy)
+    }
+}
+
+struct SessionLocation: View {
+    @Bindable var store: AppStore
+    let thread: ThreadItem
+    let ownerName: String?
+    let language: UILanguage
+    let canHandoff: Bool
+    @State private var branch = ""
+    @State private var reload = 0
+
+    private var editable: Bool {
+        thread.canChooseDraftMachine
+    }
+
+    private var peer: PeerTarget? {
+        if let draft = store.remoteDraft { return store.target(for: draft) }
+        guard thread.readOnly else { return nil }
+        return store.sessionDestinations(for: nil).first { $0.machineId == thread.ownerMachineId }
+    }
+
+    private var machine: String {
+        if let peer { return store.peerConnections.label(peer) }
+        if store.remoteDraft != nil { return UIString.peerMismatch.text(language) }
+        if let name = ownerName ?? thread.ownerDisplayName, !name.isEmpty { return name }
+        return thread.readOnly ? (thread.ownerMachineId ?? "") : store.peerConnections.localName
+    }
+
+    private var directory: String {
+        if let draft = store.remoteDraft { return draft.cwd }
+        if thread.readOnly, let peer, let check = store.peerCheck, check.machineId == peer.machineId,
+           let path = check.sessions.first(where: { $0.id == thread.id })?.cwd { return path }
+        return editable ? store.draftCwd : thread.cwd
+    }
+
+    var body: some View {
+        let targets = store.sessionDestinations(for: editable ? nil : thread)
+        let remote = store.remoteDraft != nil || thread.readOnly
+        let path = directory
+        HStack(spacing: 8) {
+            if (editable && (!targets.isEmpty || remote)) || (canHandoff && !targets.isEmpty) {
+                Menu {
+                    if editable {
+                        Button(store.peerConnections.localName) {
+                            store.destinations[thread.id] = nil
+                            store.focusPromptTrigger += 1
+                        }
+                    }
+                    ForEach(targets) { target in
+                        Button(store.peerConnections.label(target)) {
+                            if editable {
+                                store.peerCheck = nil
+                                store.destinations[thread.id] = AppStore.PeerDraft(machine: target.machineId, device: target.deviceId, cwd: store.draftCwd)
+                                store.focusPromptTrigger += 1
+                                reload += 1
+                            } else {
+                                store.presentHandoff(thread, preferredMode: nil, destination: target)
+                            }
+                        }
+                    }
+                } label: { Label(machine, systemImage: "desktopcomputer") }
+                .menuStyle(.borderlessButton)
+                .lineLimit(1).frame(maxWidth: 180, alignment: .leading).help(machine)
+                .disabled(store.isSending || store.isSelectingThread)
+            } else {
+                Label(machine, systemImage: "desktopcomputer").lineLimit(1).help(machine)
+            }
+            if editable && !remote {
+                TextField(UIString.workingDirectory.text(language), text: $store.draftCwd)
+                    .textFieldStyle(.roundedBorder)
+                    .help(path)
+                    .disabled(store.isSending)
+                    .onChange(of: store.draftCwd) {
+                        guard !store.isSyncingEditor, !store.isSending else { return }
+                        store.loadSkillsForCurrentEditor()
+                        store.scheduleDraftSave()
+                    }
+                Button { store.chooseWorkingDirectory() } label: {
+                    Label(UIString.chooseWorkingFolder.text(language), systemImage: "folder").labelStyle(.iconOnly)
+                }.disabled(store.isSending)
+            } else if let draft = store.remoteDraft {
+                if let peer, let check = store.peerCheck, check.machineId == peer.machineId {
+                    if !check.scope.canRun { Text(UIString.peerReadOnlyInfo.text(language)) }
+                    else if check.projects.isEmpty { Text(UIString.peerNoProjects.text(language)) }
+                    else {
+                        Picker(UIString.peerProject.text(language), selection: Binding(
+                            get: { draft.project },
+                            set: { id in
+                                store.destinations[thread.id]?.project = id
+                                store.destinations[thread.id]?.cwd = check.projects.first { $0.id == id }?.cwd ?? ""
+                            })) {
+                            Text(UIString.peerSelect.text(language)).tag("")
+                            ForEach(check.projects) { project in Text(project.cwd).tag(project.id) }
+                        }.labelsHidden().disabled(store.isSending).help(path)
+                    }
+                } else if let error = store.peerCheckError {
+                    Button(UIString.reload.text(language)) { reload += 1 }.help(error)
+                } else if peer != nil { ProgressView().controlSize(.small) }
+            } else if !path.isEmpty {
+                Button { store.revealInFinder(path) } label: {
+                    Label(path, systemImage: "folder").lineLimit(1).truncationMode(.middle)
+                }.buttonStyle(.plain).disabled(remote).help(path)
+                if let dirs = thread.additionalDirs, !dirs.isEmpty {
+                    Text("+\(dirs.count)").help(dirs.joined(separator: "\n"))
+                }
+            }
+            let currentBranch = remote ? store.peerCheck?.projects.first { $0.cwd == path }?.branch : branch
+            if let currentBranch, !currentBranch.isEmpty {
+                Label(currentBranch, systemImage: "arrow.triangle.branch")
+                    .lineLimit(1).truncationMode(.middle).help(currentBranch)
+            }
+            if let peer, store.remoteDraft != nil, store.remoteReceipt.target == peer {
+                if store.remoteReceipt.unknown {
+                    Image(systemName: "exclamationmark.triangle").help(UIString.peerUnknown.text(language))
+                } else if let problem = store.remoteReceipt.problem {
+                    Button(UIString.contentOpenSession.text(language)) {
+                        Task { await store.openRemoteReceipt(peer, id: store.remoteReceipt.sessionID, draftID: thread.id, explicitlyRequested: true) }
+                    }.help(problem)
+                }
+            }
+        }
+        .task(id: "\(thread.id)/\(peer?.deviceId ?? "")/\(reload)") {
+            if let peer {
+                if editable { store.remoteReceipt.select(peer) }
+                await store.checkDestination(peer, threadID: thread.id)
+            } else { store.peerCheck = nil }
+        }
+        .task(id: remote ? "" : (editable ? path : path + thread.updatedAt)) {
+            if remote || path.isEmpty || editable { branch = "" }
+            guard !remote, !path.isEmpty else { return }
+            do { try await Task.sleep(for: .milliseconds(180)) } catch { return }
+            let name = await Task.detached {
+                let process = Process()
+                process.executableURL = URL(fileURLWithPath: "/usr/bin/git")
+                process.arguments = ["-C", path, "symbolic-ref", "--short", "--quiet", "HEAD"]
+                let pipe = Pipe()
+                process.standardOutput = pipe
+                process.standardError = FileHandle.nullDevice
+                do { try process.run() } catch { return "" }
+                let data = pipe.fileHandleForReading.readDataToEndOfFile()
+                return String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+            }.value
+            if !Task.isCancelled { branch = name }
+        }
     }
 }

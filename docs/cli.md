@@ -17,6 +17,8 @@ shiori run --project demo --provider codex "Explain how to run the tests."
 printf '%s\n' 'Summarize the build instructions.' | shiori run --project demo --provider codex -
 ```
 
+Use a full session ID or a unique short ID where a command accepts a session reference. With device sharing, include the owner prefix, for example `shiori show 'm#:a3'`. The CLI and MCP `read_session` resolve the ID only on the named machine in the local history. Unknown or conflicting prefixes and ambiguous short IDs fail. Unqualified references such as `'#:a3'` must be unique across machines.
+
 ## Commands
 
 | Command | Purpose |
@@ -138,7 +140,7 @@ Update both daemons and apps together and reopen the apps in [daemon mode](confi
 2. On the other Mac, open **Device Sharing → Use Other Machines → Add Machine** and paste the single-use URI within five minutes. Keep it out of shell history and logs. The owner supplies the display name. Renames arrive on the next successful sync.
 3. On the sharing Mac, verify the request and choose **Allow** only for a trusted device. The name is self-reported. This grants access to all shared history, execution, file previews, queueing, stopping, archiving, approval answers and handoffs in every current and future registered project. Runs can inherit unrestricted provider permissions. Before enabling handoff writes for the first time, [update all readers and check backups](#continue-on-another-computer). Deny unexpected requests.
 4. History sync starts automatically on the connecting Mac. **Refresh** pulls again. For two-way sync, pair in the other direction too. **Disconnect** forgets the local credential. Revoke the device on the sharing Mac to end its access. Copies remain on the other machine.
-5. Start a new session from the main window, choose the machine, project and provider, and review the prompt. Remote sessions use the owner’s provider settings. Open the synced session in the sidebar for replies and approvals. After an interrupted send, check the session ID before trying again. A draft can exist even if sending failed.
+5. Start a new session from the main window, choose the machine, project and provider, and review the prompt. The selected model, effort, Fast mode, and attachments travel with the prompt. The owner checks project access and permission mode. Open the synced session in the sidebar for replies and approvals. After an interrupted send, check the session ID before trying again. A draft can exist even if sending failed.
 
 Existing devices retain their original restrictions. For limited access, use the [CLI](#remote-targets) or Linux **Settings → Computers** to issue a pairing URI and choose a scope and allowed projects. Linux connections use local aliases and opt-in history sync.
 
@@ -326,4 +328,4 @@ The follow-up result is queued for the parent. For the current turn of the child
 
 ## Local MCP
 
-The local `shiori` MCP server exposes `read_session`, `spawn_subsession`, `wait_subsessions`, and `create_draft` to supported providers. `read_session` can read another session by its full or short ID, including in plan or read-only modes. Draft creation is disabled in those modes. A subsession cannot launch another subsession. Pi needs a version with `registerMcpServer`, and Grok Build uses its regular MCP permission settings.
+The local `shiori` MCP server exposes `read_session`, `spawn_subsession`, `wait_subsessions`, and `create_draft` to supported providers. `read_session` can read another session by its full ID or a session reference such as `m#:a3`, including in plan or read-only modes. Draft creation is disabled in those modes. A subsession cannot launch another subsession. Pi needs a version with `registerMcpServer`, and Grok Build uses its regular MCP permission settings.

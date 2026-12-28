@@ -5,21 +5,31 @@ public struct MessageThreadLinks: Sendable {
     private let select: @MainActor @Sendable (String) -> Void
 
     public init(_ threads: [ThreadItem], select: @escaping @MainActor @Sendable (String) -> Void) {
-        let grouped = Dictionary(grouping: threads) { $0.displayShortId.lowercased() }
-        ids = grouped.compactMapValues { $0.count == 1 ? $0.first?.id : nil }
+        let owners = Dictionary(grouping: threads, by: { $0.ownerPrefix ?? "" })
+        var references: [String: String] = [:]
+        for (prefix, group) in owners {
+            guard prefix.isEmpty || Set(group.map(\.ownerMachineId)).count == 1 else { continue }
+            let grouped = Dictionary(grouping: group) { $0.displayShortId.lowercased() }
+            for (short, matches) in grouped where matches.count == 1 {
+                references[prefix + "#:" + short] = matches[0].id
+            }
+        }
+        ids = references
         self.select = select
     }
 
     @MainActor public func open(_ url: URL) -> Bool {
-        guard let id = parseShioriThreadURL(url), ids.values.contains(id) else { return false }
-        select(id)
+        guard let ref = parseShioriThreadURL(url) else { return false }
+        if let id = ids[ref.lowercased()] { select(id) }
+        else if ids.values.contains(ref) { select(ref) }
+        else { return false }
         return true
     }
 
     // Only match standalone references. Allow adjacent Japanese text, but exclude URL fragments.
     // Keep legacy references containing letters, but leave GitHub issue numbers alone.
     private static let pattern = try! NSRegularExpression(
-        pattern: #"(?<![A-Za-z0-9_#/\\])#(?::|(?=[0-9]*[A-Za-z]))([A-Za-z0-9]{2,})(?![A-Za-z0-9_-])"#
+        pattern: #"(?<![A-Za-z0-9_#/\\])(?:([A-Za-z0-9]{0,2})#:|#(?=[0-9]*[A-Za-z]))([A-Za-z0-9][A-Za-z0-9_-]+)(?![A-Za-z0-9_-])"#
     )
 
     // Prompts retain their literal Markdown, so only decorate source ranges belonging to prose.
@@ -52,8 +62,9 @@ public struct MessageThreadLinks: Sendable {
 
     private func decorate(_ text: inout AttributedString, source: String, range: NSRange) {
         for match in Self.pattern.matches(in: source, options: .withTransparentBounds, range: range) {
-            guard let key = Range(match.range(at: 1), in: source),
-                  let id = ids[source[key].lowercased()],
+            let prefix = Range(match.range(at: 1), in: source).map { source[$0].lowercased() } ?? ""
+            guard let key = Range(match.range(at: 2), in: source),
+                  let id = ids[prefix + "#:" + source[key].lowercased()],
                   let span = Range(match.range, in: text) else { continue }
             text[span].link = URL(string: "shiori://thread/\(id)")
         }

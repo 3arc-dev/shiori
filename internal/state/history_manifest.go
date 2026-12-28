@@ -31,6 +31,7 @@ type BatchInfo struct {
 }
 
 type Manifest struct {
+	MachinePrefix   string      `json:"machinePrefix,omitempty"`
 	MachineName     string      `json:"machineName,omitempty"`
 	Owner           string      `json:"owner"`
 	HighWater       uint64      `json:"highWater"`

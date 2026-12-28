@@ -1596,8 +1596,26 @@ public func parseShioriThreadURL(_ url: URL) -> String? {
     let parts = url.pathComponents.filter { $0 != "/" }
     guard parts.count == 1 else { return nil }
     let id = parts[0]
-    guard isValidShioriID(id) else { return nil }
+    guard isValidShioriID(id) || qualifiedSessionRef(id) != nil else { return nil }
     return id
+}
+
+public func qualifiedSessionRef(_ text: String) -> (prefix: String, id: String)? {
+    guard let marker = text.range(of: "#:") else { return nil }
+    let prefix = text[..<marker.lowerBound]
+    let id = String(text[marker.upperBound...])
+    guard prefix.utf8.count <= 2, prefix.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber) }),
+          isValidShioriID(id) else { return nil }
+    return (prefix.lowercased(), id)
+}
+
+public func resolveSessionLink(_ text: String, threads: [ThreadItem]) -> SessionLinkResolution {
+    guard let ref = qualifiedSessionRef(text), !ref.prefix.isEmpty else {
+        return resolveSessionLink(qualifiedSessionRef(text)?.id ?? text, ids: threads.map(\.id))
+    }
+    let candidates = threads.filter { $0.ownerPrefix == ref.prefix }
+    guard Set(candidates.map(\.ownerMachineId)).count <= 1 else { return .ambiguous }
+    return resolveSessionLink(ref.id, ids: candidates.map(\.id))
 }
 
 public enum SessionLinkResolution: Equatable {
@@ -2688,7 +2706,7 @@ public struct ResolvedNewSessionSettings: Equatable, Sendable {
 }
 
 /// Resolves the model settings for a new session.
-/// Prefer the reported model default over the previous session’s effort.
+/// Keep the last choice when the selected model still supports it.
 public func resolveNewSessionSettings(
     last: LastModelSettings?,
     catalog: ModelCatalog,
@@ -2716,9 +2734,7 @@ public func resolveNewSessionSettings(
         : parts.baseId
     let caps = providerUICapabilities(for: provider, selectedModelOrBase: editorModel, catalog: catalog)
     let editorEffort: EffortLevel?
-    if !provider.embedsEffortInModel, let reported = caps.defaultEffort {
-        editorEffort = reported
-    } else if let saved = previous?.effort, !caps.hasEffortMetadata || caps.availableEfforts.contains(saved) {
+    if let saved = previous?.effort, !caps.hasEffortMetadata || caps.availableEfforts.contains(saved) {
         editorEffort = saved
     } else if let variant = parts.effort {
         editorEffort = variant

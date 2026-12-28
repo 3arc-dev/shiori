@@ -8,6 +8,7 @@ import (
 	"io"
 	"net"
 	"os"
+	"os/exec"
 	"regexp"
 	"slices"
 	"strings"
@@ -323,6 +324,7 @@ func (c *commandLine) httpsMethods(ui *app.UI, methods socketapi.Methods) socket
 		if p.Owner == "" && p.After == 0 {
 			config, _ := readRemoteConfig(c.store.Root())
 			result.MachineName = config.MachineName
+			result.MachinePrefix = config.MachinePrefix
 		}
 		return result, nil
 	})
@@ -650,7 +652,6 @@ func (c *commandLine) desktopReadMethods(ui *app.UI, warn func(error), desktop b
 		}),
 		"threads.list": handle(func(ctx context.Context, _ struct{}) (any, error) {
 			type summary struct {
-				ownerLabel
 				listItem
 				executionInfo
 				ArchivedAt        json.RawMessage `json:"archivedAt,omitempty"`
@@ -683,6 +684,8 @@ func (c *commandLine) desktopReadMethods(ui *app.UI, warn func(error), desktop b
 						targets[i].Name = targetDisplayName(c.store, t)
 					}
 					labels = ownerLabels(c.store.MachineID(), threads, targets)
+					config, _ := readRemoteConfig(c.store.Root())
+					labels[c.store.MachineID()] = ownerLabel{Name: config.MachineName}
 				}
 				matcher := state.NewProjectMatcher(projects)
 				for _, t := range threads {
@@ -692,7 +695,8 @@ func (c *commandLine) desktopReadMethods(ui *app.UI, warn func(error), desktop b
 						Ref: t.Ref, ParentHandoff: t.ParentHandoff, ChildHandoffs: t.ChildHandoffs,
 						RewindTurnID: t.RewindTurnID, ForkFrom: t.ForkFrom, ForkTurnID: t.ForkTurnID, HandoffFrom: t.HandoffFrom, HandoffTo: t.HandoffTo, SubagentFrom: t.SubagentFrom, SubagentTo: t.SubagentTo, QueuedCount: len(t.QueuedMessages),
 						CrashRecovery: t.CrashRecovery}
-					entry := summary{ownerLabel: labels[t.OwnerMachineID], listItem: item, executionInfo: executionFor(t, active, ui != nil, c.daemonMode), ArchivedAt: t.ArchivedAt}
+					item.ownerLabel = ownerLabel{Name: labels[t.OwnerMachineID].Name, Prefix: t.OwnerPrefix}
+					entry := summary{listItem: item, executionInfo: executionFor(t, active, ui != nil, c.daemonMode), ArchivedAt: t.ArchivedAt}
 					if deviceID := remote.CallerID(ctx); deviceID != "" {
 						entry.restrictRemote(tx, t, deviceID)
 					}
@@ -768,8 +772,21 @@ func (c *commandLine) desktopReadMethods(ui *app.UI, warn func(error), desktop b
 			}
 			return detail, err
 		}),
-		"projects.list": handle(func(_ context.Context, _ struct{}) (any, error) {
-			return c.store.Projects()
+		"projects.list": handle(func(ctx context.Context, _ struct{}) (any, error) {
+			projects, err := c.store.Projects()
+			if err != nil || remote.CallerID(ctx) == "" {
+				return projects, err
+			}
+			type projectWithBranch struct {
+				domain.Project
+				Branch string `json:"branch,omitempty"`
+			}
+			result := make([]projectWithBranch, 0, len(projects))
+			for _, project := range projects {
+				branch, _ := exec.CommandContext(ctx, "git", "-C", project.Cwd, "symbolic-ref", "--quiet", "--short", "HEAD").Output()
+				result = append(result, projectWithBranch{project, strings.TrimSpace(string(branch))})
+			}
+			return result, nil
 		}),
 		"skills.list": handle(func(_ context.Context, p struct {
 			Provider       string   `json:"provider"`

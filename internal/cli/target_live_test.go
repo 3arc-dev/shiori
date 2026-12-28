@@ -93,6 +93,7 @@ func TestLiveDesktopControls(t *testing.T) {
 	must(os.WriteFile(fake, []byte("#!/bin/sh\nexec /bin/sleep 20\n"), 0700))
 	t.Setenv("SHIORI_CODEX_BIN", fake)
 	t.Setenv("SHIORI_QUOTA_BIN", "/bin/false")
+	must(ensureMachineIdentity(to, "studio"))
 	id := syncSession(t, to, "first answer")
 	project, err := to.SaveProject("", domain.Project{Name: "owner", Cwd: to.Root()})
 	must(err)
@@ -129,7 +130,7 @@ func TestLiveDesktopControls(t *testing.T) {
 	defer client.Close()
 	rows = nil
 	must(client.RPC(t.Context(), "threads.list", nil, &rows))
-	if len(rows) != 1 || rows[0] != (ownerLabel{}) {
+	if len(rows) != 1 || rows[0] != (ownerLabel{Prefix: "s"}) {
 		t.Fatal(rows)
 	}
 	before := read()
@@ -228,6 +229,9 @@ func TestLiveUncertainReplies(t *testing.T) {
 
 func TestLiveDesktopApproval(t *testing.T) {
 	a, b := liveOwner(t), liveOwner(t)
+	if err := ensureMachineIdentity(b, "lab"); err != nil {
+		t.Fatal(err)
+	}
 	t.Run("forward", func(t *testing.T) { exerciseLiveApproval(t, a, b, "reject") })
 	t.Run("reverse", func(t *testing.T) { exerciseLiveApproval(t, b, a, "allow") })
 }
@@ -337,12 +341,7 @@ func TestOwnerLabels(t *testing.T) {
 	threads := []domain.Thread{{OwnerMachineID: "here"}, {OwnerMachineID: "hub1"}, {OwnerMachineID: "hub2"}}
 	targets := []remote.Target{{MachineID: "1", Name: "daidai"}, {MachineID: "2", Name: "desktop"}, {MachineID: "3", Name: "marrony"}}
 	labels := ownerLabels("here", threads, targets)
-	if len(labels) != 5 || labels["1"].Prefix != "da" || labels["2"].Prefix != "de" || labels["3"].Prefix != "m" || labels["hub1"].Prefix != "hub1" || labels["hub2"].Prefix != "hub2" {
-		t.Fatal(labels)
-	}
-	targets[1].Name = "da"
-	labels = ownerLabels("here", threads, targets)
-	if labels["1"].Prefix != "dai" || labels["2"].Prefix != "da" {
+	if len(labels) != 5 || labels["1"].Name != "daidai" || labels["2"].Name != "desktop" || labels["hub1"].Name != "hub1" {
 		t.Fatal(labels)
 	}
 	targets[1].Name = "hub1"
@@ -350,7 +349,7 @@ func TestOwnerLabels(t *testing.T) {
 	if duplicate := ownerLabels("here", threads, append(targets, remote.Target{MachineID: "1", Name: "other"})); duplicate["1"].Name != "1" {
 		t.Fatal(duplicate)
 	}
-	if labels["hub1"].Prefix == labels["2"].Prefix {
+	if labels["hub1"].Name == labels["2"].Name {
 		t.Fatal(labels)
 	}
 }

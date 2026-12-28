@@ -7,13 +7,34 @@ import (
 
 const MinShortIDLength = 2
 
-// NormalizeThreadRef strips surrounding whitespace and an optional '#:' or legacy '#' prefix.
-func NormalizeThreadRef(ref string) string {
-	s := strings.TrimSpace(ref)
-	if id, ok := strings.CutPrefix(s, "#:"); ok {
-		return id
+func ValidMachinePrefix(s string) bool {
+	return len(s) >= 1 && len(s) <= 2 && strings.IndexFunc(s, func(r rune) bool {
+		return !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9')
+	}) == -1
+}
+
+func DefaultMachinePrefix(name string) string {
+	for _, r := range name {
+		if ValidMachinePrefix(string(r)) {
+			return strings.ToLower(string(r))
+		}
 	}
-	return strings.TrimPrefix(s, "#")
+	return ""
+}
+
+// SplitThreadRef keeps the owner qualifier separate until the store resolves it.
+func SplitThreadRef(ref string) (string, string) {
+	s := strings.TrimSpace(ref)
+	if owner, id, ok := strings.Cut(s, "#:"); ok && (owner == "" || ValidMachinePrefix(owner)) {
+		return strings.ToLower(owner), id
+	}
+	return "", strings.TrimPrefix(s, "#")
+}
+
+// NormalizeThreadRef returns the ID component for comparison only.
+func NormalizeThreadRef(ref string) string {
+	_, id := SplitThreadRef(ref)
+	return id
 }
 
 // ValidThreadRef reports whether ref is a valid full thread ID or short prefix reference.

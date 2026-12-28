@@ -11,6 +11,7 @@ public enum PeerScope: String, Decodable, Sendable {
 public struct DeviceSharing: Decodable, Sendable {
     public let enabled: Bool
     public let machineName: String
+    public var machinePrefix: String?
     public let handoffWrites: Bool
 }
 
@@ -26,6 +27,7 @@ public struct PeerTarget: Decodable, Identifiable, Hashable, Sendable {
     public let deviceId: String
     public let scope: PeerScope
     public var machineName: String?
+    public var machinePrefix: String?
     public var displayName: String {
         guard let machineName, !machineName.isEmpty else { return name }
         return machineName
@@ -49,6 +51,7 @@ public struct PeerProject: Decodable, Identifiable, Sendable {
     public let id: String
     public let name: String
     public let cwd: String
+    public var branch: String?
 }
 
 public struct PeerCheck: Decodable, Sendable {
@@ -56,13 +59,19 @@ public struct PeerCheck: Decodable, Sendable {
     public let scope: PeerScope
     public let projects: [PeerProject]
 
-    private enum CodingKeys: CodingKey { case machineId, scope, projects }
+    public struct Session: Decodable, Sendable {
+        public let id: String
+        public let cwd: String?
+    }
+    public let sessions: [Session]
+    private enum CodingKeys: CodingKey { case machineId, scope, projects, sessions }
 
     public init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         machineId = try values.decode(String.self, forKey: .machineId)
         scope = try values.decode(PeerScope.self, forKey: .scope)
         projects = try values.decodeIfPresent([PeerProject].self, forKey: .projects) ?? []
+        sessions = try values.decodeIfPresent([Session].self, forKey: .sessions) ?? []
     }
 }
 

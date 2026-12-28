@@ -12,7 +12,7 @@ struct SessionSearchResult: Identifiable, Equatable {
     static func matching(_ query: String, threads: [ThreadItem], projects: [ProjectItem]) -> [Self] {
         let search = SessionQuery(query, projects: projects)
         func result(for thread: ThreadItem) -> Self {
-            Self(id: thread.id, shortID: thread.displayShortId, title: thread.title,
+            Self(id: thread.id, shortID: thread.sidebarSessionID, title: thread.title,
                  project: search.projectName(for: thread), archived: thread.isArchived, readOnly: thread.readOnly)
         }
         let text = query.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -91,7 +91,7 @@ struct SessionSearchView: View {
                                         if result.readOnly {
                                             Image(systemName: "lock").accessibilityLabel(UIString.readOnly.text(language))
                                         }
-                                        Text("#:\(result.shortID)")
+                                        Text(result.shortID)
                                             .shioriFont(.caption, design: .monospaced)
                                             .foregroundStyle(.secondary)
                                     }

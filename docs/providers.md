@@ -28,7 +28,7 @@ Provider processes inherit Shiori's environment with `SHIORI_WEBHOOK_SECRET` rem
 
 ## Model-specific reasoning effort
 
-The Mac editor and handoff sheet show the levels available for the selected model. New sessions and model changes start with the reported default. Existing drafts keep their supported selections. The **Default** option leaves the choice to the provider. Models without effort controls have no picker.
+The Mac editor and handoff sheet show the levels available for the selected model. A new Mac session keeps the current effort when the model supports it. The model picker remembers the last effort sent with each recent provider and model. Other models start with the reported default. Existing drafts keep their supported selections. The **Default** option leaves the choice to the provider. Models without effort controls have no picker.
 
 - Codex reports levels and defaults through `model/list` or its local model cache.
 - Pi lists available models through a temporary RPC extension. It uses Pi's thinking helpers to apply per-model and global settings to the supported levels.

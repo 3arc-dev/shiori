@@ -17,7 +17,7 @@ import (
 // editable draft. Keep the server's optional capabilities distinct from false.
 type session struct {
 	domain.Thread
-	OwnerDisplayName, OwnerPrefix                string
+	OwnerDisplayName                             string
 	Project                                      *domain.ProjectRef
 	Generation                                   uint64 `json:"draftGeneration"`
 	FinishedTurnCount, QueuedCount               int
@@ -39,9 +39,9 @@ func (s session) name() string {
 }
 func (s session) ref() string {
 	if s.ShortID != "" {
-		return "#:" + s.ShortID
+		return s.OwnerPrefix + "#:" + s.ShortID
 	}
-	return "#:" + s.ID
+	return s.OwnerPrefix + "#:" + s.ID
 }
 func (s session) last() domain.Turn {
 	if len(s.Turns) == 0 {
@@ -107,8 +107,11 @@ func (s session) projectName() string {
 func (s session) matches(query string) bool {
 	haystack := strings.ToLower(strings.Join([]string{s.name(), s.projectName(), s.Provider, providerName(s.Provider), s.Cwd, s.OwnerMachineID}, " "))
 	for _, word := range strings.Fields(strings.ToLower(query)) {
-		if strings.HasPrefix(word, "#") {
-			id := strings.TrimPrefix(word[1:], ":")
+		if strings.HasPrefix(word, "#") || strings.Contains(word, "#:") {
+			owner, id := domain.SplitThreadRef(word)
+			if owner != "" && owner != s.OwnerPrefix {
+				return false
+			}
 			if id == "" || !strings.HasPrefix(strings.ToLower(s.ID), id) && !strings.HasPrefix(strings.ToLower(s.ShortID), id) {
 				return false
 			}
@@ -127,13 +130,17 @@ func linkRef(raw string) (string, error) {
 }
 
 func resolve(sessions []session, ref string) (string, error) {
-	ref = strings.ToLower(domain.NormalizeThreadRef(ref))
+	owner, idPart := domain.SplitThreadRef(ref)
+	ref = strings.ToLower(idPart)
 	if !domain.ValidID(ref) {
 		return "", errors.New(tr("Invalid session reference"))
 	}
 	var found string
 	ambiguous := false
 	for _, s := range sessions {
+		if owner != "" && s.OwnerPrefix != owner {
+			continue
+		}
 		id := strings.ToLower(s.ID)
 		if id == ref {
 			return s.ID, nil
