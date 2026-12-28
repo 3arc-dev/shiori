@@ -14,6 +14,7 @@ if [[ $# == 1 ]]; then
     exit
 fi
 [[ $# == 2 && "$1" == --isolated && "$HOME" == "$2" && -x "$HOME/provider" ]]
+installer="$PWD/../scripts/install-linux.sh"
 cd "$HOME"
 mkdir work
 cd work
@@ -107,8 +108,39 @@ other=$(shiori draft --provider agy --cwd "$PWD" 'other session')
 timeout 5 shiori-gtk "shiori://session/${other##*/}"
 wait_for window_ready
 wait_for has_input 'other session'
+# Stop at the build step. Never install or restart a service in the test.
+gtk_path=$(command -v shiori-gtk)
+export PREFIX="${gtk_path%/bin/shiori-gtk}"
+mise() { return 42; }
+systemctl() { return 1; }
+export -f mise systemctl
+check_update() {
+    local status=0
+    bash "$installer" || status=$?
+    [[ "$status" == "$1" ]]
+}
+# A failed request and an ignored request must both leave the app running.
+gdbus() { return 1; }
+export -f gdbus
+check_update 1
+unset -f gdbus
+# The wrong PID must not close the app. A modal must survive a real request.
+gdbus call --session --timeout 5 --dest dev._3arc.shiori \
+    --object-path /dev/_3arc/shiori --method org.gtk.Actions.Activate \
+    quit-for-update "[<$$>]" '{}' >/dev/null
+key ctrl+shift+r
+wait_for xdotool search --onlyvisible --name '^Rename session$'
+check_update 1
+modal=$(xdotool search --onlyvisible --name '^Rename session$')
+xdotool windowfocus --sync "$modal"
+key Escape
+xdotool windowfocus --sync "$wid"
+wait_for has_input 'other session'
 xdotool type 'saved on close'
-quit
+check_update 42
+timeout 10 tail --pid="$app" -f /dev/null
+wait "$app"
+app=
 check_state "${other##*/}" draft 0 'saved on close'
 launch "$other"
 wait_for has_input 'saved on close'
