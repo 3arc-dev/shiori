@@ -1,6 +1,6 @@
 import Foundation
 
-public enum PeerScope: String, Decodable, CaseIterable, Sendable {
+public enum PeerScope: String, Decodable, Sendable {
     case readOnly = "read-only"
     case execute
     case full
@@ -51,27 +51,18 @@ public struct PeerProject: Decodable, Identifiable, Sendable {
     public let cwd: String
 }
 
-public struct PeerSessionSummary: Decodable, Identifiable, Sendable {
-    public let id: String
-    public let title: String
-    public let status: String
-    public let provider: String
-}
-
 public struct PeerCheck: Decodable, Sendable {
     public let machineId: String
     public let scope: PeerScope
     public let projects: [PeerProject]
-    public let sessions: [PeerSessionSummary]
 
-    private enum CodingKeys: CodingKey { case machineId, scope, projects, sessions }
+    private enum CodingKeys: CodingKey { case machineId, scope, projects }
 
     public init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         machineId = try values.decode(String.self, forKey: .machineId)
         scope = try values.decode(PeerScope.self, forKey: .scope)
         projects = try values.decodeIfPresent([PeerProject].self, forKey: .projects) ?? []
-        sessions = try values.decodeIfPresent([PeerSessionSummary].self, forKey: .sessions) ?? []
     }
 }
 
@@ -182,57 +173,20 @@ public struct PeerApproval: Decodable, Identifiable, Sendable, Equatable {
     }
 }
 
-public struct PeerSession: Decodable, Identifiable, Sendable {
-    public let id: String
-    public let title: String
-    public let status: String
-    public let provider: String
-    public let turnId: String?
-    public let canAnswer: Bool
-    public let truncated: Bool
-    public let output: String?
-    public let approvals: [PeerApproval]
-
-    private enum CodingKeys: CodingKey { case id, title, status, provider, turnId, canAnswer, output, approvals, truncated }
-
-    public init(from decoder: Decoder) throws {
-        let values = try decoder.container(keyedBy: CodingKeys.self)
-        id = try values.decode(String.self, forKey: .id)
-        title = try values.decodeIfPresent(String.self, forKey: .title) ?? ""
-        status = try values.decode(String.self, forKey: .status)
-        provider = try values.decode(String.self, forKey: .provider)
-        turnId = try values.decodeIfPresent(String.self, forKey: .turnId)
-        canAnswer = try values.decodeIfPresent(Bool.self, forKey: .canAnswer) ?? false
-        truncated = try values.decodeIfPresent(Bool.self, forKey: .truncated) ?? false
-        output = try values.decodeIfPresent(String.self, forKey: .output)
-        approvals = try values.decodeIfPresent([PeerApproval].self, forKey: .approvals) ?? []
-    }
-}
-
 public struct PeerSyncStatus: Decodable, Sendable {
-    public let name: String
     public let deviceId: String
     public let machineId: String
-    public let enabled: Bool
     public let running: Bool
     public let lastError: String?
-    public let lastSuccess: String?
-    public let imported: UInt64
 
-    private enum CodingKeys: CodingKey {
-        case name, deviceId, machineId, enabled, running, lastError, lastSuccess, imported
-    }
+    private enum CodingKeys: CodingKey { case deviceId, machineId, running, lastError }
 
     public init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
-        name = try values.decode(String.self, forKey: .name)
         deviceId = try values.decode(String.self, forKey: .deviceId)
         machineId = try values.decode(String.self, forKey: .machineId)
-        enabled = try values.decodeIfPresent(Bool.self, forKey: .enabled) ?? false
         running = try values.decodeIfPresent(Bool.self, forKey: .running) ?? false
         lastError = try values.decodeIfPresent(String.self, forKey: .lastError)
-        lastSuccess = try values.decodeIfPresent(String.self, forKey: .lastSuccess)
-        imported = try values.decodeIfPresent(UInt64.self, forKey: .imported) ?? 0
     }
 }
 
@@ -294,22 +248,6 @@ public struct LiveOperation: Codable, Equatable, Sendable {
     public let requestId, optionId: String?
 
     public var registration: LiveRegistration { LiveRegistration(name: name, deviceId: deviceId) }
-
-    public init(answerOn target: PeerTarget, session: PeerSession, turn: String,
-                requestId: String, optionId: String) {
-        machineId = target.machineId
-        id = session.id
-        name = target.name
-        deviceId = target.deviceId
-        action = .answer
-        turnId = turn
-        provider = session.provider
-        permissionMode = ""
-        draftGeneration = 0
-        prompt = nil
-        self.requestId = requestId
-        self.optionId = optionId
-    }
 
     public init?(_ session: LiveSession, action: Action, prompt: String? = nil,
                  requestId: String? = nil, optionId: String? = nil) {

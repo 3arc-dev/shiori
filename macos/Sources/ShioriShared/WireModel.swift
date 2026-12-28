@@ -98,8 +98,6 @@ enum WireModel {
         switch method {
         case "skills.list", "remote.devices", "remote.pending":
             return try encode(object()["items"] ?? [])
-        case "executionProjects.get":
-            return try encode(object()["items"] ?? [:])
         case "projects.list":
             var projects = try object()["items"] as? [Object] ?? []
             for i in projects.indices { restoreLists(["additionalDirs"], in: &projects[i]) }

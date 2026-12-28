@@ -22,32 +22,9 @@ public struct ProviderDiagnostic: Decodable, Equatable, Identifiable, Sendable {
     }
 }
 
-public struct HistoryDelivery: Decodable, Equatable, Sendable {
-    public let lastAccess: String
-    public let active: UInt32
-    public let batches, sentBytes, interrupted, failed: UInt64
-}
-
-public struct RemoteDevice: Decodable, Identifiable, Equatable, Sendable {
+public struct RemoteDevice: Decodable, Identifiable, Sendable {
     public let id: String
     public let name: String
-    public let scope: PeerScope
-    public let createdAt: String
-    public let lastSeenAt: String?
-    public let delivery: HistoryDelivery?
-
-    public func matchesAccessConfirmation(_ original: RemoteDevice) -> Bool {
-        id == original.id && name == original.name && createdAt == original.createdAt && scope == original.scope
-    }
-
-    public init(id: String, name: String, createdAt: String, lastSeenAt: String? = nil, scope: PeerScope = .readOnly) {
-        self.scope = scope
-        self.id = id
-        self.name = name
-        self.createdAt = createdAt
-        self.lastSeenAt = lastSeenAt
-        self.delivery = nil
-    }
 }
 
 public struct MobileNotificationsConfig: Codable, Equatable, Sendable {
@@ -254,16 +231,8 @@ public actor APIClient {
     }
 
     public func createRemotePairingURI(replacementToken: String = "check") async throws -> String {
-        try await issuePairingURI(method: "remote.pair", token: replacementToken)
-    }
-
-    public func enableRemoteAndPair() async throws -> String {
-        try await issuePairingURI(method: "remote.enableAndPair", token: "check")
-    }
-
-    private func issuePairingURI(method: String, token: String) async throws -> String {
         struct Pairing: Decodable { let uri: String?; let replacementToken: String? }
-        let pairing: Pairing = try await callDecode(method: method, params: ["replacementToken": token])
+        let pairing: Pairing = try await callDecode(method: "remote.pair", params: ["replacementToken": replacementToken])
         if let token = pairing.replacementToken { throw PairingReplacement(token: token) }
         guard let uri = pairing.uri else { throw APIError.transport("Missing pairing URI") }
         return uri
@@ -736,14 +705,6 @@ public actor APIClient {
         return try await callDecode(method: "skills.list", params: params)
     }
 
-    public func executionProjects() async throws -> [String: Bool] {
-        try await callDecode(method: "executionProjects.get", params: nil)
-    }
-
-    public func setExecutionProject(projectID: String, allow: Bool) async throws {
-        _ = try await call(method: "executionProjects.set", params: ["projectId": projectID, "allow": allow])
-    }
-
     public func deviceSharing(_ action: String = "status", machineName: String? = nil, code: String? = nil) async throws -> DeviceSharing {
         var params = ["action": action]
         params["machineName"] = machineName
@@ -762,19 +723,13 @@ public actor APIClient {
         return result.items
     }
 
-    public func decidePairing(id: String, approve: Bool, scope: PeerScope? = nil) async throws {
-        var params: [String: Any] = ["id": id, "approve": approve]
-        if approve { params["scope"] = (scope ?? .readOnly).rawValue }
-        _ = try await call(method: "remote.decide", params: params)
+    public func denySharing(id: String) async throws {
+        _ = try await call(method: "remote.decide", params: ["id": id, "approve": false])
     }
 
     public func listRemoteDevices() async throws -> [RemoteDevice] {
         let result: PeerList<RemoteDevice> = try await callDecode(method: "remote.devices", params: nil)
         return result.items
-    }
-
-    public func setRemoteDeviceScope(id: String, scope: PeerScope) async throws {
-        _ = try await call(method: "remote.scope", params: ["id": id, "scope": scope.rawValue])
     }
 
     public func listTargets() async throws -> [PeerTarget] {
@@ -794,15 +749,11 @@ public actor APIClient {
         try await callDecode(method: "targets.check", params: ["name": target.name, "deviceId": target.deviceId])
     }
 
-    public func handoffWrites(enable: Bool? = nil) async throws -> Bool {
+    public func enableHandoffWrites() async throws {
         struct Response: Decodable { let enabled: Bool }
-        var args: [String: Any] = ["action": "status"]
-        if let enable {
-            args["action"] = enable ? "enable" : "disable"
-            if enable { args["allReadersUpdated"] = true }
-        }
-        let result: Response = try await callDecode(method: "remote.handoffWrites", params: args)
-        return result.enabled
+        let _: Response = try await callDecode(method: "remote.handoffWrites", params: [
+            "action": "enable", "allReadersUpdated": true,
+        ])
     }
 
     public func savedHandoffs(_ target: PeerTarget) async throws -> [SavedHandoff] {
@@ -851,31 +802,9 @@ public actor APIClient {
         ])
     }
 
-    public func targetSession(_ target: PeerTarget, id: String) async throws -> PeerSession {
-        try await callDecode(method: "targets.session", params: [
-            "name": target.name, "deviceId": target.deviceId, "id": id,
-        ])
-    }
-
-    public func answerTarget(_ target: PeerTarget, id: String, turnID: String,
-                             requestID: String, optionID: String) async throws {
-        _ = try await call(method: "targets.answer", params: [
-            "name": target.name, "deviceId": target.deviceId, "id": id,
-            "turnId": turnID, "requestId": requestID, "optionId": optionID,
-        ])
-    }
-
     public func syncStatus() async throws -> [PeerSyncStatus] {
         let result: PeerList<PeerSyncStatus> = try await callDecode(method: "sync.status", params: nil)
         return result.items
-    }
-
-    public func setHistorySync(_ target: PeerTarget, enabled: Bool) async throws -> PeerSyncStatus {
-        struct Response: Decodable { let status: PeerSyncStatus }
-        let result: Response = try await callDecode(method: "sync.set", params: [
-            "name": target.name, "deviceId": target.deviceId, "enabled": enabled,
-        ])
-        return result.status
     }
 
     public func pullHistory(_ target: PeerTarget) async throws -> PeerSyncStatus {

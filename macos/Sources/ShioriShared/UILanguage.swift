@@ -329,9 +329,8 @@ public enum UIString: String, CaseIterable, Sendable {
     case peerPendingStatus, peerAcceptedStatus, peerSentStatus, peerChangedStatus
     case peerDeletedStatus, peerNewPreview, peerLoadHandoffs, peerEmptyHandoffs
     case peerChild
-    case deliveryInfo, deliveryActive, deliveryIdle, deliveryNone, deliveryStats
     case peerSyncWait, peerCopyLimit
-    case settings, close, display, keyboard, notifications, iphoneConnection
+    case settings, close, display, keyboard, notifications
     case sessionProviders, visibleQuotas
     case permissionsApprovals, aiQuotas, providerCLIs, settingsCategories, fontFamily, textSize
     case shortcutPrefix, prefixKey, notifyApproval, notifyCompletion, notifyDraft
@@ -347,11 +346,11 @@ public enum UIString: String, CaseIterable, Sendable {
     case regularExpression
     case save, saved, unsaved, saving, settingsSaveFailed, approvalsInfo, loadingRules, loadingModes
     case defaultModes, defaultModesInfo, newAPIKey, delete, openCodeKey, quotaConfigured, quotaCredentials
-    case pairInstructions, showPairQR, showNewQR, creatingQR, pairQRLabel, scanInstructions, pairing
-    case pairingEnableInfo, loadingDevices, enablePhone, noPairedDevices, unnamedDevice, revoke, reloadDevices
-    case pairedDevices, revokeInfo, sendNtfy, ntfyEndpoint, includeProject
-    case iphoneNotifications, notifySettingsInfo, revokeQuestion, revokeDeviceInfo, lastConnectedPaired, pairedAt, qrDisplayError
-    case qrExpired, pairingUnsupported, daemonConnectError, qrCreateError, preview, openDefault, showFinder
+    case pairQRLabel
+    case unnamedDevice, revoke
+    case sendNtfy, ntfyEndpoint, includeProject
+    case iphoneNotifications, notifySettingsInfo, qrDisplayError
+    case qrCreateError, preview, openDefault, showFinder
     case openBrowser, copyLink, fileNotFound, rendered, source, copied, copyText
     case closePreview, firstMB, imageUnreadable, previewUnsupported, fileUnreadable, previewFailed, previewLoading
     case peerCredentials, peerUID, invalidConfig, invalidDaemonConfig, daemonBoolean, uiSocketPair, socketCloexec
@@ -1544,35 +1543,15 @@ public enum UIString: String, CaseIterable, Sendable {
             case .openCodeKey: "OpenCodeGo API キー"
             case .quotaConfigured: "OpenCodeGo の利用枠を確認するために設定されています。"
             case .quotaCredentials: "キーが未設定の場合は OpenCode CLI の認証情報ファイル（~/.local/share/opencode/auth.json）を使います。"
-            case .pairInstructions: "iPhone を同じ Tailscale ネットワークに接続してください。iPhone の Shiori で設定を開き、「QR コードをスキャン」を選択してください。"
-            case .showPairQR: "ペアリング用 QR コードを表示"
-            case .showNewQR: "新しい QR コードを表示"
-            case .creatingQR: "QR コードを作成中…"
             case .pairQRLabel: "Shiori ペアリング用 QR コード"
-            case .scanInstructions: "スキャン後、iPhone で「ペアリング」をタップし、この Mac で承認してください。QR コードは一度だけ使用でき、5 分後に期限切れになります。"
-            case .pairing: "ペアリング"
-            case .pairingEnableInfo: "初めて QR コードを表示すると、Tailscale 経由の iPhone 接続が有効になります。"
-            case .loadingDevices: "デバイスを読み込み中…"
-            case .enablePhone: "QR コードを表示すると iPhone 接続が有効になります。"
-            case .noPairedDevices: "ペアリング済みのデバイスはありません。"
             case .unnamedDevice: "名前のないデバイス"
             case .revoke: "アクセスを取り消す"
-            case .reloadDevices: "デバイスを再読み込み"
-            case .pairedDevices: "ペアリング済みデバイス"
-            case .revokeInfo: "デバイスのアクセスを取り消すと、直ちに切断されます。再接続するには、この Mac で新しい QR コードを表示して再度ペアリングしてください。"
             case .sendNtfy: "ntfy でモバイル通知を送信"
             case .ntfyEndpoint: "ntfy エンドポイント URL"
             case .includeProject: "通知にプロジェクト名を含める"
             case .iphoneNotifications: "iPhone 通知（ntfy）"
             case .notifySettingsInfo: "設定は local/config.json に保存され、次回 Shiori daemon を起動したときに反映されます。"
-            case .revokeQuestion: "このデバイスのアクセスを取り消しますか？"
-            case .revokeDeviceInfo: "%@ は直ちに切断されます。再接続するには、新しい QR コードで再度ペアリングしてください。"
-            case .lastConnectedPaired: "最終接続: %@ · ペアリング: %@"
-            case .pairedAt: "ペアリング: %@"
             case .qrDisplayError: "QR コードを表示できませんでした。もう一度お試しください。"
-            case .qrExpired: "QR コードの期限が切れました。新しいコードを表示してください。"
-            case .pairingUnsupported: "実行中の Shiori daemon は設定からのペアリング有効化に対応していません。新しい daemon を起動してもう一度お試しください。"
-            case .daemonConnectError: "Shiori daemon に接続できませんでした。daemon を起動してもう一度お試しください。"
             case .qrCreateError: "QR コードを作成できませんでした。もう一度お試しください。"
             case .preview: "プレビュー"
             case .openDefault: "デフォルトのアプリで開く"
@@ -1755,13 +1734,7 @@ public enum UIString: String, CaseIterable, Sendable {
             case .peerEmptyHandoffs: "この接続先の保存記録はありません。"
             case .peerChild: "子セッション"
             case .peerSyncWait: "同期が完了してから、セッション一覧で開いてください。"
-            case .deliveryInfo: "履歴はこのコンピュータから取得を要求した端末への一方向に流れます。双方向に同期するには双方でペアリングし、同期を有効にしてください。デーモン起動後の累計には再送と途中まで送信した容量を含みます。総数は不明、相手の取り込みは未確認です。"
-            case .deliveryActive: "履歴を配信中"
-            case .deliveryIdle: "履歴の通信なし"
-            case .deliveryNone: "履歴の配信データがありません"
-            case .deliveryStats: "このコンピュータ → 端末 · %@\n最終履歴アクセス %@\n送信済み %llu バッチ · %llu B · 中断 %llu 件 · 失敗 %llu 件"
             case .peerCopyLimit: "取り消すとデバイスは切断されます。複製済みの履歴は端末に残ります。再接続には新しいコードでのペアリングが必要です。"
-            case .iphoneConnection: "iPhone 接続"
             case .permissionsApprovals: "権限"
             case .aiQuotas: "AI 利用枠"
             case .providerCLIs: "プロバイダー CLI"
@@ -2432,35 +2405,15 @@ public enum UIString: String, CaseIterable, Sendable {
             case .openCodeKey: "OpenCodeGo API Key"
             case .quotaConfigured: "Configured for checking OpenCodeGo quota."
             case .quotaCredentials: "The OpenCode CLI credentials file (~/.local/share/opencode/auth.json) is used when no key is configured."
-            case .pairInstructions: "Connect your iPhone to the same Tailscale network. In Shiori on your iPhone, open Settings and select Scan QR Code."
-            case .showPairQR: "Show Pairing QR Code"
-            case .showNewQR: "Show New QR Code"
-            case .creatingQR: "Creating QR code…"
             case .pairQRLabel: "Shiori Pairing QR Code"
-            case .scanInstructions: "After scanning, tap Pair on your iPhone and approve the request on this Mac. The single-use code expires after 5 minutes."
-            case .pairing: "Pairing"
-            case .pairingEnableInfo: "Showing a QR code for the first time enables iPhone connections over Tailscale."
-            case .loadingDevices: "Loading devices…"
-            case .enablePhone: "Show a QR code to enable iPhone connections."
-            case .noPairedDevices: "No paired devices."
             case .unnamedDevice: "Unnamed Device"
             case .revoke: "Revoke"
-            case .reloadDevices: "Reload Devices"
-            case .pairedDevices: "Paired Devices"
-            case .revokeInfo: "Revoking a device immediately disconnects it. To reconnect, pair it again by scanning a new QR code from this Mac."
             case .sendNtfy: "Send mobile notifications via ntfy"
             case .ntfyEndpoint: "ntfy Endpoint URL"
             case .includeProject: "Include project names in notifications"
             case .iphoneNotifications: "iPhone Notifications (ntfy)"
             case .notifySettingsInfo: "Settings are saved to local/config.json and take effect the next time the Shiori daemon starts."
-            case .revokeQuestion: "Revoke this device's access?"
-            case .revokeDeviceInfo: "%@ will be disconnected immediately. To reconnect, pair it again with a new QR code."
-            case .lastConnectedPaired: "Last connected: %@ · Paired: %@"
-            case .pairedAt: "Paired: %@"
             case .qrDisplayError: "Couldn't display the QR code. Try again."
-            case .qrExpired: "The QR code has expired. Show a new code."
-            case .pairingUnsupported: "The running Shiori daemon doesn't support enabling pairing from Settings. Start a newer daemon and try again."
-            case .daemonConnectError: "Couldn't connect to the Shiori daemon. Start the daemon and try again."
             case .qrCreateError: "Couldn't create the QR code. Try again."
             case .preview: "Preview"
             case .openDefault: "Open in Default App"
@@ -2643,13 +2596,7 @@ public enum UIString: String, CaseIterable, Sendable {
             case .peerEmptyHandoffs: "No saved handoffs for this registration."
             case .peerChild: "Child session"
             case .peerSyncWait: "Open the session in the sidebar when sync finishes."
-            case .deliveryInfo: "History flows one way from this computer to the device that pulls it. For two-way sync, pair and enable sync on both computers. Counts since daemon startup include retries and partial bytes. Total unknown. Import unconfirmed."
-            case .deliveryActive: "Serving history"
-            case .deliveryIdle: "No active history request"
-            case .deliveryNone: "No history delivery data available"
-            case .deliveryStats: "This computer → device · %@\nLast history access %@\nSent %llu batches · %llu B · Interrupted requests %llu · Failed requests %llu"
             case .peerCopyLimit: "Revoking disconnects the device. Previously copied history remains on the device. To reconnect, pair again with a new code."
-            case .iphoneConnection: "iPhone Connection"
             case .permissionsApprovals: "Permissions"
             case .aiQuotas: "AI Quotas"
             case .providerCLIs: "Provider CLIs"

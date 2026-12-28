@@ -77,7 +77,7 @@ private actor StubTransport: TestRPCTransport {
             throw APIError.rpc(code: "remote_disabled", message: "disabled")
         } else if method == "remote.pair" && activeCode && params["replacementToken"] as? String == "check" {
             result = ["replacementToken": "current"]
-        } else if method == "remote.pair" || method == "remote.enableAndPair" {
+        } else if method == "remote.pair" {
             result = ["uri": testPairingURI]
         } else if method == "threads.saveDraft" {
             result = ["id": "t", "draftGeneration": 7]
@@ -1288,12 +1288,8 @@ final class SharedTransportTests: XCTestCase {
         } catch APIError.rpc(let code, _) {
             XCTAssertEqual(code, "remote_disabled")
         }
-        let beforeConfirmation = await transport.methods()
-        XCTAssertEqual(beforeConfirmation, ["remote.pair"])
-        let uri = try await client.enableRemoteAndPair()
-        XCTAssertEqual(uri, testPairingURI)
         let methods = await transport.methods()
-        XCTAssertEqual(methods, ["remote.pair", "remote.enableAndPair"])
+        XCTAssertEqual(methods, ["remote.pair"])
     }
 
     func testHandoffRequestsBindTheTargetAndOnlySendReviewedFields() async throws {
@@ -1309,13 +1305,11 @@ final class SharedTransportTests: XCTestCase {
         _ = try await client.targetHandoff(target, id: "request", action: .check)
         let receipt = try await client.targetHandoff(target, id: "request", action: .accept, reviewed: preview)
         _ = try await client.targetHandoff(target, id: "request", action: .send, reviewed: receipt)
-        _ = try await client.handoffWrites()
-        _ = try await client.handoffWrites(enable: true)
-        _ = try await client.handoffWrites(enable: false)
+        try await client.enableHandoffWrites()
 
         let arguments = try await transport.arguments()
         let params = try XCTUnwrap(JSONSerialization.jsonObject(with: arguments) as? [NSDictionary])
-        guard params.count == 8 else { return XCTFail("Unexpected number of handoff calls") }
+        guard params.count == 6 else { return XCTFail("Unexpected number of handoff calls") }
         let destination = ["name": "desk", "deviceId": "device"]
         XCTAssertEqual(params[0], destination as NSDictionary)
         XCTAssertEqual(params[1], ["name": "desk", "deviceId": "device", "sourceId": "source",
@@ -1331,9 +1325,7 @@ final class SharedTransportTests: XCTestCase {
         expected["id"] = "child"
         expected["draftGeneration"] = 7
         XCTAssertEqual(params[4], expected as NSDictionary)
-        XCTAssertEqual(params[5], ["action": "status"] as NSDictionary)
-        XCTAssertEqual(params[6], ["action": "enable", "allReadersUpdated": true] as NSDictionary)
-        XCTAssertEqual(params[7], ["action": "disable"] as NSDictionary)
+        XCTAssertEqual(params[5], ["action": "enable", "allReadersUpdated": true] as NSDictionary)
     }
 
     func testPairingFormKeepsUnconfirmedRunOnlyForOriginalDevice() throws {
@@ -1425,7 +1417,7 @@ final class SharedTransportTests: XCTestCase {
         XCTAssertTrue(status.enabled)
         XCTAssertFalse(status.handoffWrites)
         try await client.approveSharing(id: "selected")
-        try await client.decidePairing(id: "other", approve: false)
+        try await client.denySharing(id: "other")
         let methods = await transport.methods()
         XCTAssertEqual(methods, ["remote.sharing", "remote.decide", "remote.decide"])
         let arguments = try await transport.arguments()
@@ -1452,16 +1444,10 @@ final class SharedTransportTests: XCTestCase {
         XCTAssertEqual(TargetSelection().mode, .inherit)
     }
 
-    func testPeerResponsesKeepDraftIDAndTruncationWhenOptionalFieldsAreAbsent() throws {
+    func testPeerRunKeepsDraftIDWhenSentIsAbsent() throws {
         let run = try JSONDecoder().decode(PeerRun.self, from: Data(#"{"id":"child","problem":"lost reply"}"#.utf8))
         XCTAssertFalse(run.sent)
         XCTAssertEqual(run.id, "child")
-        let session = try JSONDecoder().decode(PeerSession.self, from: Data(
-            #"{"id":"child","status":"idle","provider":"codex","truncated":true}"#.utf8
-        ))
-        XCTAssertTrue(session.truncated)
-        XCTAssertFalse(session.canAnswer)
-        XCTAssertEqual(session.approvals.count, 0)
     }
 
     func testSaveUsesMutationGenerationAndSendsExpectedGeneration() async throws {

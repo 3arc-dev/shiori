@@ -115,7 +115,7 @@ private final class PeerWork {
     }
 
     // Until the daemon returns a receipt, navigating away must not drop a
-    // pairing decision, a new session ID or the result of a permission answer.
+    // pairing decision or a new session ID.
     var awaitingReceipt = false
     var pairingFailure: String?
 
@@ -366,7 +366,7 @@ private struct ReceiveSettings: View {
             Text(UIString.peerScopeInfo.text(language)).fixedSize(horizontal: false, vertical: true)
             HStack {
                 Button(UIString.peerDeny.text(language), role: .destructive) {
-                    change { try await $0.decidePairing(id: request.id, approve: false) }
+                    change { try await $0.denySharing(id: request.id) }
                 }
                 Button(UIString.peerApprove.text(language)) {
                     if sharing?.handoffWrites == true {
@@ -384,7 +384,7 @@ private struct ReceiveSettings: View {
     private func approve(_ request: PendingPairing, enableWrites: Bool) {
         guard pending.contains(where: { $0.id == request.id }) else { return }
         change { client in
-            if enableWrites { _ = try await client.handoffWrites(enable: true) }
+            if enableWrites { try await client.enableHandoffWrites() }
             try await client.approveSharing(id: request.id)
         }
     }
