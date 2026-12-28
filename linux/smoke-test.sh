@@ -145,6 +145,24 @@ check_state "${other##*/}" draft 0 'saved on close'
 launch "$other"
 wait_for has_input 'saved on close'
 
+# Simulate an older action set and route the compositor close to GTK.
+gdbus() {
+    echo "GDBus.Error:org.freedesktop.DBus.Error.InvalidArgs: Unknown action 'quit-for-update'" >&2
+    return 1
+}
+swaymsg() {
+    [[ "$*" == "-q [pid=$app title=^Shiori$] kill" ]] || return 1
+    xdotool key --clearmodifiers ctrl+q
+}
+export app SWAYSOCK=fixture
+export -f gdbus swaymsg
+check_update 42
+wait "$app"
+unset -f gdbus swaymsg
+unset SWAYSOCK
+launch "$other"
+wait_for has_input 'saved on close'
+
 # Exercise GdkPixbuf on a real display. The core only accepts JPEGs up to
 # 2048 pixels per side and 160 KiB. Paste an oversized PNG into the draft.
 python3 - <<'PY' | xclip -selection clipboard -t image/png -i
