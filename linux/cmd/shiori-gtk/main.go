@@ -186,6 +186,14 @@ func newWindow(app *gtk.Application) *window {
 		w.refresh()
 	})
 	w.app.AddAction(openSession)
+	// Another installation may own the application ID on this bus.
+	quit := gio.NewSimpleAction("quit-for-update", glib.NewVariantType("i"))
+	quit.ConnectActivate(func(pid *glib.Variant) {
+		if int(pid.Int32()) == os.Getpid() {
+			w.win.Close()
+		}
+	})
+	w.app.AddAction(quit)
 	w.win.NotifyProperty("is-active", func() {
 		if !w.win.IsActive() {
 			w.prefixUntil, w.escapeUntil, w.topUntil = time.Time{}, time.Time{}, time.Time{}

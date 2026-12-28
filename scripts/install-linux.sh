@@ -13,8 +13,20 @@ app="$prefix/bin/shiori-gtk"
 pids=$(pgrep -u "$EUID" -x shiori-gtk || [[ $? -eq 1 ]])
 while IFS= read -r pid; do
   if [[ -n "$pid" && "/proc/$pid/exe" -ef "$app" ]]; then
-    printf 'Quit Shiori before updating so it can save your drafts.\n' >&2
-    exit 1
+    if ! gdbus call --session --timeout 5 --dest dev._3arc.shiori \
+      --object-path /dev/_3arc/shiori --method org.gtk.Actions.Activate \
+      quit-for-update "[<$pid>]" '{}' >/dev/null; then
+      printf 'Cannot request a safe exit. Quit Shiori manually and retry.\n' >&2
+      exit 1
+    fi
+    deadline=$((SECONDS + 10))
+    while [[ "/proc/$pid/exe" -ef "$app" ]]; do
+      if (( SECONDS >= deadline )); then
+        printf 'Shiori did not exit. Check for prompts or quit older versions manually, then retry.\n' >&2
+        exit 1
+      fi
+      sleep 0.1
+    done
   fi
 done <<< "$pids"
 

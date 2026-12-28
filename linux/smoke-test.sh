@@ -62,7 +62,13 @@ launch() {
     xdotool windowfocus --sync "$wid"
 }
 quit() {
-    key ctrl+q
+    if [[ ${1:-} == update ]]; then
+        gdbus call --session --timeout 5 --dest dev._3arc.shiori \
+            --object-path /dev/_3arc/shiori --method org.gtk.Actions.Activate \
+            quit-for-update "[<$app>]" '{}' >/dev/null
+    else
+        key ctrl+q
+    fi
     timeout 10 tail --pid="$app" -f /dev/null
     wait "$app"
     app=
@@ -108,7 +114,7 @@ timeout 5 shiori-gtk "shiori://session/${other##*/}"
 wait_for window_ready
 wait_for has_input 'other session'
 xdotool type 'saved on close'
-quit
+quit update
 check_state "${other##*/}" draft 0 'saved on close'
 launch "$other"
 wait_for has_input 'saved on close'
