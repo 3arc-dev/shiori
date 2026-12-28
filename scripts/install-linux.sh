@@ -22,7 +22,7 @@ while IFS= read -r pid; do
     deadline=$((SECONDS + 10))
     while [[ "/proc/$pid/exe" -ef "$app" ]]; do
       if (( SECONDS >= deadline )); then
-        printf 'Shiori did not exit. Check for prompts or quit older versions manually, then retry.\n' >&2
+        printf 'Shiori did not exit. Check for prompts or quit the running instance manually, then retry.\n' >&2
         exit 1
       fi
       sleep 0.1

@@ -14,6 +14,7 @@ if [[ $# == 1 ]]; then
     exit
 fi
 [[ $# == 2 && "$1" == --isolated && "$HOME" == "$2" && -x "$HOME/provider" ]]
+installer="$PWD/../scripts/install-linux.sh"
 cd "$HOME"
 mkdir work
 cd work
@@ -62,13 +63,7 @@ launch() {
     xdotool windowfocus --sync "$wid"
 }
 quit() {
-    if [[ ${1:-} == update ]]; then
-        gdbus call --session --timeout 5 --dest dev._3arc.shiori \
-            --object-path /dev/_3arc/shiori --method org.gtk.Actions.Activate \
-            quit-for-update "[<$app>]" '{}' >/dev/null
-    else
-        key ctrl+q
-    fi
+    key ctrl+q
     timeout 10 tail --pid="$app" -f /dev/null
     wait "$app"
     app=
@@ -113,8 +108,28 @@ other=$(shiori draft --provider agy --cwd "$PWD" 'other session')
 timeout 5 shiori-gtk "shiori://session/${other##*/}"
 wait_for window_ready
 wait_for has_input 'other session'
+# Stop at the build step. Never install or restart a service in the test.
+export PREFIX="$(dirname "$(dirname "$(command -v shiori-gtk)")")"
+mise() { return 42; }
+systemctl() { return 1; }
+export -f mise systemctl
+check_update() {
+    local status=0
+    bash "$installer" || status=$?
+    [[ "$status" == "$1" ]]
+}
+# A failed request and an ignored request must both leave the app running.
+gdbus() { return 1; }
+export -f gdbus
+check_update 1
+gdbus() { return 0; }
+check_update 1
+unset -f gdbus
+kill -0 "$app"
 xdotool type 'saved on close'
-quit update
+check_update 42
+wait "$app"
+app=
 check_state "${other##*/}" draft 0 'saved on close'
 launch "$other"
 wait_for has_input 'saved on close'
