@@ -243,6 +243,8 @@ func TestMaskedAgyProcess(t *testing.T) {
 	if len(args) != 2 {
 		t.Skip("fixture process")
 	}
+	// Bound the detached worker's wait if the test exits before answering.
+	time.AfterFunc(time.Minute, func() { os.Exit(2) })
 	trace, err := os.OpenFile(args[0], os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0600)
 	if err != nil {
 		panic(err)

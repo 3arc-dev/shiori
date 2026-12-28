@@ -82,18 +82,34 @@ func TestRunSessionFailsClosed(t *testing.T) {
 	}
 }
 
-func TestRunSessionTimeoutStopsChildren(t *testing.T) {
+func TestRunSessionCancellationStopsChildren(t *testing.T) {
 	log := fakeJudgeCLI(t, "pi", `
-(sleep 0.5; echo survived >> "$JUDGE_LOG") &
-echo started > "$JUDGE_LOG"
+(echo started > "$JUDGE_LOG"; sleep 0.5; echo survived >> "$JUDGE_LOG") &
 wait
 `)
-	ctx, cancel := context.WithTimeout(t.Context(), 250*time.Millisecond)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
-	if _, err := RunSession(ctx, "pi", "model", "", "test"); !errors.Is(err, context.DeadlineExceeded) {
-		t.Fatalf("expected deadline, got %v", err)
+	done := make(chan error, 1)
+	go func() {
+		_, err := RunSession(ctx, "pi", "model", "", "test")
+		done <- err
+	}()
+	// Cancel only once the child, not just the shell, has started.
+	for {
+		if data, _ := os.ReadFile(log); string(data) == "started\n" {
+			break
+		}
+		select {
+		case err := <-done:
+			t.Fatalf("session ended before child was ready: %v", err)
+		case <-time.After(10 * time.Millisecond):
+		}
 	}
-	time.Sleep(550 * time.Millisecond)
+	cancel()
+	if err := <-done; !errors.Is(err, context.Canceled) {
+		t.Fatalf("expected cancellation, got %v", err)
+	}
+	// A surviving child holds the stdout pipe open until it writes its marker.
 	if data, err := os.ReadFile(log); err != nil || string(data) != "started\n" {
 		t.Fatalf("unexpected child status %q, %v", data, err)
 	}
