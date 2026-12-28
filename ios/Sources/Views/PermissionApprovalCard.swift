@@ -51,8 +51,8 @@ enum PermissionApprovalState: Equatable, Sendable {
         }
         if detail.thread.canAnswerPermission != true {
             return .unavailable(japanese
-                ? "このiPhoneから回答する権限がありません。接続先の Shiori の「設定」→「コンピュータ」で、この端末を「フル」にし、対象プロジェクトの「リモート実行を許可」をオンにしてから更新してください。セッションのディレクトリに一致する登録済みプロジェクトがちょうど1件必要です。一致しない場合や複数ある場合は接続先のコンピュータで回答してください。"
-                : "This iPhone lacks permission to answer. On the receiving computer, open Shiori → Settings → Computers. Set this device to Full and enable Allow Remote Runs for the project, then refresh. The session directories must match exactly one registered project. If none or several match, answer on the receiving computer.")
+                ? "このiPhoneから回答するにはフル権限が必要です。接続先で shiori remote devices と shiori remote allowed-projects を確認してください。信頼できる端末に限り、必要に応じて shiori remote scope DEVICE_ID full で権限を変更し、プロジェクト制限がある場合は shiori remote allow-project PROJECT_ID on で許可してから更新してください。セッションのディレクトリに一致する登録済みプロジェクトがちょうど1件でなければ、接続先で回答してください。"
+                : "Answering requires Full access. On the receiving computer, check shiori remote devices and shiori remote allowed-projects. For a trusted device only, use shiori remote scope DEVICE_ID full if needed. For project-limited access, run shiori remote allow-project PROJECT_ID on, then refresh. If the session directories do not match exactly one registered project, answer on the receiving computer.")
         }
         guard detail.thread.status == .waitingPermission, let turn = detail.turns.last,
               detail.thread.currentTurnId == nil || detail.thread.currentTurnId == turn.id else {
