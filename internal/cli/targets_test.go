@@ -189,6 +189,52 @@ func TestDesktopRunAndLostSendHandle(t *testing.T) {
 	}
 }
 
+func TestPairingChecksPrefixesBeforeSavingLocalIdentity(t *testing.T) {
+	for _, tc := range []struct {
+		name, peerName, peerPrefix string
+		registered                 bool
+	}{
+		{"announced prefix", "Studio", "d", false},
+		{"legacy peer", "◆開発Desk", "", false},
+		{"legacy peer and existing registration", "Studio", "", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			from, to := syncStore(t), syncStore(t)
+			if tc.registered {
+				_, existing := pairSyncPeer(t, from, syncStore(t), "existing")
+				if err := from.SaveSyncStatus(existing.DeviceID, state.SyncStatus{
+					Name: existing.Name, MachineID: existing.MachineID, MachinePrefix: "s",
+				}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := saveRemoteConfig(to, remoteConfig{}, remoteConfig{MachineName: tc.peerName, MachinePrefix: tc.peerPrefix}); err != nil {
+				t.Fatal(err)
+			}
+			devices, offer := peerGateway(t, to, nil)
+			code, err := devices.PairCode(time.Now())
+			if err != nil {
+				t.Fatal(err)
+			}
+			uri := "shiori-pair://v1?" + url.Values{"url": {offer.URL}, "pin": {offer.Pin}, "code": {code}}.Encode()
+			var pairErr error
+			approveTestPairing(t, devices, func(ctx context.Context) error {
+				_, pairErr = pairTarget(ctx, from, pairTargetRequest{"peer", uri, "Desktop"})
+				return nil
+			})
+			if pairErr == nil || !strings.Contains(pairErr.Error(), "prefix already in use") {
+				t.Errorf("expected a prefix conflict, got %v", pairErr)
+			}
+			if config, err := readRemoteConfig(from.Root()); err != nil || config != (remoteConfig{}) {
+				t.Errorf("local config changed after rejection: %+v, %v", config, err)
+			}
+			if _, err := remote.LoadTarget(from.Root(), "peer"); !errors.Is(err, remote.ErrUnknownTarget) {
+				t.Error("saved target with conflicting prefix")
+			}
+		})
+	}
+}
+
 func TestRefuseSelfPairingBeforeSavingTarget(t *testing.T) {
 	store := syncStore(t)
 	devices, offer := peerGateway(t, store, nil)

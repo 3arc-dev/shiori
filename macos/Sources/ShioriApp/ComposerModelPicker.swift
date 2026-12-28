@@ -29,7 +29,7 @@ struct ComposerModelPicker: View {
     @State private var previousWindow: NSWindow?
     @State private var selected = false
 
-    private struct Row: Identifiable {
+    struct Row: Identifiable {
         let provider: ProviderKind
         let model: ModelOption
         var id: String { provider.rawValue + ":" + model.id }
@@ -40,24 +40,37 @@ struct ComposerModelPicker: View {
         return providerUICapabilities(for: provider, selectedModelOrBase: current, catalog: store.modelCatalog).modelOptions
     }
 
-    private var rows: [Row] {
-        let all: [Row]
+    func rows(tab: ProviderKind?, query: String) -> [Row] {
+        let filter = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        var all: [Row]
         if let tab {
             let models = options(tab)
             all = (models.isEmpty ? [ModelOption(id: "", label: UIString.defaultValue.text(language))] : models)
                 .map { Row(provider: tab, model: $0) }
         } else {
-            all = store.sentModels.compactMap { choice in
-                guard store.sessionProviders.contains(choice.provider), let id = choice.model else { return nil }
-                let available = options(choice.provider)
+            let providers = store.sessionProviders
+            let recent = store.sentModels
+            let catalogs = Dictionary(uniqueKeysWithValues: providers.compactMap { provider -> (ProviderKind, [ModelOption])? in
+                guard !filter.isEmpty || recent.contains(where: { $0.provider == provider }) else { return nil }
+                return (provider, options(provider))
+            })
+            all = recent.compactMap { choice in
+                guard let available = catalogs[choice.provider], let id = choice.model else { return nil }
                 guard let model = available.first(where: { $0.id == id }) ?? (available.isEmpty ? ModelOption(id: id, label: id) : nil)
                 else { return nil }
                 return Row(provider: choice.provider, model: model)
             }
+            if !filter.isEmpty {
+                for provider in providers {
+                    all += (catalogs[provider] ?? []).map { Row(provider: provider, model: $0) }
+                }
+            }
         }
-        let filter = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        return filter.isEmpty ? all : all.filter {
-            [$0.provider.displayName, $0.model.id, $0.model.label].joined(separator: " ").localizedCaseInsensitiveContains(filter)
+        guard !filter.isEmpty else { return all }
+        var seen = Set<String>()
+        return all.filter { row in
+            seen.insert(row.id).inserted && [row.provider.displayName, row.model.id, row.model.label]
+                .joined(separator: " ").localizedCaseInsensitiveContains(filter)
         }
     }
 
@@ -87,7 +100,7 @@ struct ComposerModelPicker: View {
                     Text(effort ?? UIString.defaultValue.text(language)).foregroundStyle(.secondary).fixedSize()
                         .overlay { fieldFocus(.effort) }
                 }
-                if store.draftFast { Text("Fast").fixedSize() }
+                if store.draftFast { Text(UIString.fast.text(language)).fixedSize() }
                 Image(systemName: "chevron.down").font(.caption2)
             }
             .lineLimit(1)
@@ -97,7 +110,7 @@ struct ComposerModelPicker: View {
         }
         .buttonStyle(.plain)
         .disabled(disabled)
-        .help([provider.displayName, name, effort, store.draftFast ? "Fast" : nil].compactMap { $0 }.joined(separator: " · "))
+        .help([provider.displayName, name, effort, store.draftFast ? UIString.fast.text(language) : nil].compactMap { $0 }.joined(separator: " · "))
         .onChange(of: openTrigger) { open() }
         .popover(isPresented: $presented, arrowEdge: .bottom) { chooser }
         .onChange(of: presented) { _, visible in
@@ -121,7 +134,7 @@ struct ComposerModelPicker: View {
     }
 
     private var chooser: some View {
-        let items = rows
+        let items = rows(tab: tab, query: query)
         let flat = items.map { ModelOption(id: $0.id, label: $0.model.label) }
         return VStack(spacing: 10) {
             Picker(UIString.provider.text(language), selection: $tab) {
@@ -154,7 +167,8 @@ struct ComposerModelPicker: View {
                 ScrollView {
                     LazyVStack(spacing: 2) {
                         if items.isEmpty {
-                            Text(tab == nil && query.isEmpty ? "Choose a provider to browse models." : UIString.contentNoMatchingModels.text(language))
+                            let showHint = tab == nil && query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                            Text((showHint ? UIString.contentChooseProvider : .contentNoMatchingModels).text(language))
                                 .foregroundStyle(.secondary).padding()
                         }
                         ForEach(items) { row in option(row).id(row.id) }
@@ -188,7 +202,7 @@ struct ComposerModelPicker: View {
                     Image(systemName: current ? "checkmark" : row.provider.composerSymbol).frame(width: 20)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(row.model.label).lineLimit(1).truncationMode(.middle)
-                        Text([row.provider.displayName, choice.effort?.label, choice.fast ? "Fast" : nil]
+                        Text([row.provider.displayName, choice.effort?.label, choice.fast ? UIString.fast.text(language) : nil]
                             .compactMap { $0 }.joined(separator: " · ")).font(.caption).foregroundStyle(.secondary)
                     }
                     Spacer(minLength: 2)
@@ -204,7 +218,7 @@ struct ComposerModelPicker: View {
                     ForEach(caps.availableEfforts) { effort in effortOption(effort, choice) }
                     if caps.supportsFast {
                         Divider()
-                        Toggle("Fast", isOn: Binding(get: { choice.fast }, set: { fast in
+                        Toggle(UIString.fast.text(language), isOn: Binding(get: { choice.fast }, set: { fast in
                             var updated = choice
                             updated.fast = fast
                             select(updated)

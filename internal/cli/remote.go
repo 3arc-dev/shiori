@@ -80,11 +80,9 @@ func machineIdentity(store *state.Store, config remoteConfig, name string, suppl
 	return config, nil
 }
 
-// Freeze a default once for older installations and for Macs that only connect out.
-func ensureMachineIdentity(store *state.Store, fallback string) error {
-	config, err := readRemoteConfig(store.Root())
-	if err != nil || config.MachinePrefix != "" {
-		return err
+func initialMachineIdentity(store *state.Store, config remoteConfig, fallback string) (remoteConfig, error) {
+	if config.MachinePrefix != "" {
+		return config, nil
 	}
 	name := config.MachineName
 	if name == "" {
@@ -93,8 +91,17 @@ func ensureMachineIdentity(store *state.Store, fallback string) error {
 	if name == "" {
 		name, _ = os.Hostname()
 	}
-	next, err := machineIdentity(store, config, name, nil)
+	return machineIdentity(store, config, name, nil)
+}
+
+// Freeze a default once for older installations.
+func ensureMachineIdentity(store *state.Store, fallback string) error {
+	config, err := readRemoteConfig(store.Root())
 	if err != nil {
+		return err
+	}
+	next, err := initialMachineIdentity(store, config, fallback)
+	if err != nil || next == config {
 		return err
 	}
 	return saveRemoteConfig(store, config, next)

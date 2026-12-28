@@ -66,7 +66,7 @@ struct SessionSearchView: View {
             .overlay { KeyboardFocusRing(focused: queryFocused, surface: .windowBackgroundColor) }
 
             if results.isEmpty {
-                Text((query == "#" || query == "#:" ? UIString.enterSessionID : .noMatchingSessions).text(language))
+                Text((SessionQuery(query).idPrefix?.isEmpty == true ? UIString.enterSessionID : .noMatchingSessions).text(language))
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
@@ -138,7 +138,7 @@ struct SessionSearchView: View {
     }
 
     private func resetHighlight(in results: [SessionSearchResult]) {
-        highlightedID = query.hasPrefix("#") && results.count > 1 ? nil : results.first?.id
+        highlightedID = SessionQuery(query).idPrefix != nil && results.count > 1 ? nil : results.first?.id
     }
 
     private func moveHighlight(in results: [SessionSearchResult], by delta: Int) {

@@ -176,13 +176,13 @@ public struct SidebarThreadFamily: Identifiable, Equatable, Sendable {
 
 public struct SessionQuery {
     private let ownerPrefix: String?
-    private let idPrefix: String?
+    public let idPrefix: String?
     private let terms: [String]
     private let projectNames: [String: String]
 
     public init(_ query: String, projects: [ProjectItem] = []) {
         let text = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        let ref = qualifiedSessionRef(text)
+        let ref = qualifiedSessionRef(text, allowEmptyID: true)
         ownerPrefix = ref?.prefix
         idPrefix = ref?.id.lowercased() ?? (text.hasPrefix("#") ? text.dropFirst(text.hasPrefix("#:") ? 2 : 1).trimmingCharacters(in: .whitespaces).lowercased() : nil)
         terms = text.split(whereSeparator: \.isWhitespace).map(String.init)

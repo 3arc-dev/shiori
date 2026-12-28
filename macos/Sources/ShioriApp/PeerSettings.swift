@@ -308,10 +308,13 @@ private struct ReceiveSettings: View {
     @State private var prefix = ""
     private var savedPrefix: String { sharing?.machinePrefix ?? "" }
     private var changed: Bool { name != savedName || prefix != savedPrefix }
+    private var proposedPrefix: String? { machinePrefix(prefix, name: name) }
+    private var prefixInUse: Bool {
+        guard let proposedPrefix else { return false }
+        return connections.targets.contains { $0.machinePrefix == proposedPrefix }
+    }
     private var validIdentity: Bool {
-        guard !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-              let value = machinePrefix(prefix, name: name) else { return false }
-        return !connections.targets.contains { $0.machinePrefix == value }
+        !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && proposedPrefix != nil && !prefixInUse
     }
     @Environment(\.scenePhase) private var phase
     @State private var work = PeerWork()
@@ -345,19 +348,19 @@ private struct ReceiveSettings: View {
             HStack {
                 TextField(UIString.peerDeviceName.text(language), text: $name)
                     .onSubmit { saveName() }
-                TextField("Prefix", text: $prefix, prompt: Text(machinePrefix("", name: name) ?? ""))
+                TextField(UIString.peerPrefix.text(language), text: $prefix, prompt: Text(machinePrefix("", name: name) ?? ""))
                     .frame(width: 104)
                     .onSubmit { saveName() }
                 if changed {
                     Button(UIString.save.text(language)) { saveName() }.disabled(!validIdentity)
                 }
             }
-            if !savedPrefix.isEmpty, machinePrefix(prefix, name: name) != savedPrefix {
-                Text("Changing the prefix can break old session references or make them point to another machine.")
-                    .font(.caption).foregroundStyle(.orange)
-            }
-            if connections.targets.contains(where: { $0.machinePrefix == machinePrefix(prefix, name: name) && $0.machinePrefix != nil }) {
-                Text("This prefix is already in use.").foregroundStyle(.red)
+            if prefix.isEmpty, proposedPrefix == nil, !name.isEmpty {
+                Text(UIString.peerPrefixRequired.text(language)).foregroundStyle(.secondary)
+            } else if prefixInUse {
+                Text(UIString.peerPrefixInUse.text(language)).foregroundStyle(.red)
+            } else if let proposedPrefix, !savedPrefix.isEmpty, proposedPrefix != savedPrefix {
+                Text(UIString.peerPrefixChanged.text(language)).font(.caption).foregroundStyle(.orange)
             }
             if sharing?.enabled == true {
                 ForEach(pending) { request in pendingRow(request) }

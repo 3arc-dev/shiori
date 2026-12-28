@@ -1,28 +1,18 @@
 import SwiftUI
 
 public struct MessageThreadLinks: Sendable {
-    private let ids: [String: String]
+    private let threads: [ThreadItem]
     private let select: @MainActor @Sendable (String) -> Void
 
     public init(_ threads: [ThreadItem], select: @escaping @MainActor @Sendable (String) -> Void) {
-        let owners = Dictionary(grouping: threads, by: { $0.ownerPrefix ?? "" })
-        var references: [String: String] = [:]
-        for (prefix, group) in owners {
-            guard prefix.isEmpty || Set(group.map(\.ownerMachineId)).count == 1 else { continue }
-            let grouped = Dictionary(grouping: group) { $0.displayShortId.lowercased() }
-            for (short, matches) in grouped where matches.count == 1 {
-                references[prefix + "#:" + short] = matches[0].id
-            }
-        }
-        ids = references
+        self.threads = threads
         self.select = select
     }
 
     @MainActor public func open(_ url: URL) -> Bool {
-        guard let ref = parseShioriThreadURL(url) else { return false }
-        if let id = ids[ref.lowercased()] { select(id) }
-        else if ids.values.contains(ref) { select(ref) }
-        else { return false }
+        guard let ref = parseShioriThreadURL(url),
+              case .found(let id) = resolveSessionLink(ref, threads: threads) else { return false }
+        select(id)
         return true
     }
 
@@ -35,7 +25,7 @@ public struct MessageThreadLinks: Sendable {
     // Prompts retain their literal Markdown, so only decorate source ranges belonging to prose.
     public func prompt(_ source: String) -> AttributedString {
         var result = AttributedString(source)
-        guard !ids.isEmpty, source.contains("#"),
+        guard !threads.isEmpty, source.contains("#"),
               let parsed = try? AttributedString(markdown: source, options: .init(appliesSourcePositionAttributes: true))
         else { return result }
         for run in parsed.runs {
@@ -51,7 +41,7 @@ public struct MessageThreadLinks: Sendable {
     }
 
     func markdown(_ text: AttributedString) -> AttributedString {
-        guard !ids.isEmpty, text.characters.contains("#") else { return text }
+        guard !threads.isEmpty, text.characters.contains("#") else { return text }
         var result = text
         let source = String(text.characters)
         for run in text.runs where run.link == nil && run.inlinePresentationIntent?.contains(.code) != true {
@@ -64,7 +54,7 @@ public struct MessageThreadLinks: Sendable {
         for match in Self.pattern.matches(in: source, options: .withTransparentBounds, range: range) {
             let prefix = Range(match.range(at: 1), in: source).map { source[$0].lowercased() } ?? ""
             guard let key = Range(match.range(at: 2), in: source),
-                  let id = ids[prefix + "#:" + source[key].lowercased()],
+                  case .found(let id) = resolveSessionLink(prefix + "#:" + source[key], threads: threads),
                   let span = Range(match.range, in: text) else { continue }
             text[span].link = URL(string: "shiori://thread/\(id)")
         }

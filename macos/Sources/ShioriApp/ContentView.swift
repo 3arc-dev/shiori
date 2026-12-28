@@ -2909,6 +2909,7 @@ private struct PromptComposer<ModelControl: View>: View {
                     }
                     .labelsHidden()
                     .pickerStyle(.menu)
+                    .lineLimit(1)
                     .frame(minWidth: 64, maxWidth: compact ? 115 : 190)
                     .help(canEditOptions ? UIString.permissionNextMessage.text(language) : UIString.permissionLocked.text(language))
                     .disabled(!canEditOptions)
@@ -2925,6 +2926,7 @@ private struct PromptComposer<ModelControl: View>: View {
                         } label: {
                             Label(UIString.stop.text(language), systemImage: "stop.fill")
                         }
+                        .labelStyle(.iconOnly)
                         .buttonStyle(.bordered)
                         .disabled(thread.canStop == false)
                         .help(thread.canStop == false ? UIString.stopFromCLI.text(language) : String(format: UIString.stopShortcut.text(language), Keymap.current.label("app.stop")))
@@ -2952,6 +2954,7 @@ private struct PromptComposer<ModelControl: View>: View {
                             Label(UIString.send.text(language), systemImage: "arrow.up")
                         }
                     }
+                    .labelStyle(.iconOnly)
                     .buttonStyle(.borderedProminent)
                     .help(
                         thread.status.isActive
@@ -2962,8 +2965,6 @@ private struct PromptComposer<ModelControl: View>: View {
                     )
                     .disabled(!store.canSendToDestination || store.isSending || (recalledPrompt == nil && !store.hasDraftContent) || activeProvider.isDisabled || lowQuota == 0)
                 }
-                .labelStyle(.iconOnly)
-                .lineLimit(1)
                 .padding(8)
             }
             .foregroundStyle(Color(nsColor: palette?.bodyText ?? .labelColor))

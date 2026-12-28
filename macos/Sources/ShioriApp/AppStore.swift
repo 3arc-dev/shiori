@@ -1565,10 +1565,13 @@ final class AppStore {
 
     func createNewDraft(project: ProjectItem? = nil, inCwd: String? = nil) {
         guard canStartSession, !isSending, !isSelectingThread else { return }
-        var destination = remoteDraft
-        if let thread = selectedThread, thread.readOnly,
-           let target = sessionDestinations(for: nil).first(where: { $0.machineId == thread.ownerMachineId }) {
-            destination = PeerDraft(machine: target.machineId, device: target.deviceId, sourceSession: thread.id)
+        var destination: PeerDraft?
+        if project == nil && inCwd == nil {
+            destination = remoteDraft
+            if let thread = selectedThread, thread.readOnly,
+               let target = sessionDestinations(for: nil).first(where: { $0.machineId == thread.ownerMachineId }) {
+                destination = PeerDraft(machine: target.machineId, device: target.deviceId, sourceSession: thread.id)
+            }
         }
         let cwd = inCwd ?? project?.cwd ?? (selectedThread?.readOnly == true ? nil : draftCwd)
         if let thread = selectedThread, !thread.readOnly, thread.id == loadedEditorThreadId {
@@ -2453,7 +2456,14 @@ final class AppStore {
         isSending = true
         sendingTask = Task {
             defer { isSending = false; sendingTask = nil }
-            guard await flushPendingSave() else { return }
+            do {
+                _ = try await savePendingDraft()
+                // An earlier autosave may already have failed while the confirmation was open.
+                if case .checkSaved(let reason) = saveState { throw APIError.transport(reason) }
+            } catch {
+                alertMessage = UIString.peerDraftNotSent.text(.stored()) + "\n" + error.localizedDescription
+                return
+            }
             remoteReceipt.select(target)
             remoteReceipt.problem = nil
             remoteReceipt.unknown = false

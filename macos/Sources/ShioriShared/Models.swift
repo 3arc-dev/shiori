@@ -1600,19 +1600,18 @@ public func parseShioriThreadURL(_ url: URL) -> String? {
     return id
 }
 
-public func qualifiedSessionRef(_ text: String) -> (prefix: String, id: String)? {
+public func qualifiedSessionRef(_ text: String, allowEmptyID: Bool = false) -> (prefix: String, id: String)? {
     guard let marker = text.range(of: "#:") else { return nil }
     let prefix = text[..<marker.lowerBound]
     let id = String(text[marker.upperBound...])
     guard prefix.utf8.count <= 2, prefix.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber) }),
-          isValidShioriID(id) else { return nil }
+          isValidShioriID(id) || (allowEmptyID && id.isEmpty) else { return nil }
     return (prefix.lowercased(), id)
 }
 
 public func resolveSessionLink(_ text: String, threads: [ThreadItem]) -> SessionLinkResolution {
-    guard let ref = qualifiedSessionRef(text), !ref.prefix.isEmpty else {
-        return resolveSessionLink(qualifiedSessionRef(text)?.id ?? text, ids: threads.map(\.id))
-    }
+    guard let ref = qualifiedSessionRef(text) else { return resolveSessionLink(text, ids: threads.map(\.id)) }
+    if ref.prefix.isEmpty { return resolveSessionLink(ref.id, ids: threads.map(\.id)) }
     let candidates = threads.filter { $0.ownerPrefix == ref.prefix }
     guard Set(candidates.map(\.ownerMachineId)).count <= 1 else { return .ambiguous }
     return resolveSessionLink(ref.id, ids: candidates.map(\.id))

@@ -3,8 +3,8 @@ import ShioriCore
 import XCTest
 
 final class ShortIdTests: XCTestCase {
-    func testMessageThreadLinksUseOnlyExistingDisplayIDsInProse() throws {
-        let threads = ["7b", "5a5", "123"].map { (short: String) in
+    func testMessageThreadLinksUseOnlyUniqueSessionReferencesInProse() throws {
+        let threads = ["7b", "5a5", "123", "5a6"].map { (short: String) in
             ThreadItem(id: short + "123-full", shortId: short, title: "", provider: .codex,
                        cwd: "/", createdAt: "", updatedAt: "", status: .idle)
         }
@@ -16,11 +16,12 @@ final class ShortIdTests: XCTestCase {
         func targets(_ text: AttributedString) -> [String] {
             text.runs.compactMap { $0.link.flatMap(parseShioriThreadURL) }
         }
-        XCTAssertEqual(targets(prompt), threads.map(\.id))
+        let expected = [threads[0].id, threads[1].id, threads[2].id, threads[0].id]
+        XCTAssertEqual(targets(prompt), expected)
         guard case .paragraphs(let paragraphs) = markdownSegments(prose, threadLinks: links)?.first else {
             return XCTFail("Missing paragraphs")
         }
-        XCTAssertEqual(paragraphs.flatMap { targets($0.text) }, threads.map(\.id))
+        XCTAssertEqual(paragraphs.flatMap { targets($0.text) }, expected)
         XCTAssertEqual(paragraphs.last?.text.runs.last?.link?.host, "example.com")
         XCTAssertTrue(targets(MessageThreadLinks([threads[0], threads[0]]) { _ in }.prompt("#:7b")).isEmpty)
     }
@@ -31,12 +32,18 @@ final class ShortIdTests: XCTestCase {
                                createdAt: "", updatedAt: "", status: .idle, ownerMachineId: "local")
         local.ownerPrefix = "m"
         var peer = local
-        peer.id = "ab456"
+        peer.id = "ab456000-1111-4111-8111-111111111111"
         peer.ownerMachineId = "other"
         peer.ownerPrefix = "d2"
         let threads = [local, peer]
         XCTAssertEqual(local.sidebarSessionID, "m#:ab")
         XCTAssertTrue(SessionQuery("D2#:AB").matches(peer))
+        for query in ["#", "#:", "m#:", "D2#:"] {
+            XCTAssertEqual(SessionQuery(query).idPrefix, "")
+            XCTAssertFalse(SessionQuery(query).matches(peer))
+        }
+        XCTAssertNil(SessionQuery("abc#:").idPrefix)
+        XCTAssertNil(parseShioriThreadURL(URL(string: "shiori://session/m%23:")!))
         XCTAssertFalse(SessionQuery("D2#:AB").matches(local))
         XCTAssertEqual(resolveSessionLink("m#:AB", threads: threads), .found(local.id))
         XCTAssertEqual(resolveSessionLink("d2#:ab123", threads: threads), .missing)
@@ -48,11 +55,29 @@ final class ShortIdTests: XCTestCase {
         XCTAssertTrue(links.open(URL(string: "shiori://session/D2%23:AB")!))
         XCTAssertEqual(selected, peer.id)
         XCTAssertFalse(links.open(URL(string: "shiori://session/x%23:ab")!))
+        XCTAssertTrue(links.open(URL(string: "shiori://session/d2%23:ab45")!))
+        XCTAssertTrue(links.open(URL(string: "shiori://session/d2%23:\(peer.id)")!))
+        XCTAssertFalse(links.open(URL(string: "shiori://session/m%23:\(peer.id)")!))
+        XCTAssertFalse(links.open(URL(string: "shiori://session/%23:ab")!))
+        let expanded = links.prompt("m#:ab1 d2#:\(peer.id) x#:\(peer.id)")
+        XCTAssertEqual(expanded.runs.compactMap { $0.link.flatMap(parseShioriThreadURL) }, [local.id, peer.id])
         let text = links.prompt("m#:ab D2#:AB x#:ab #:ab foo#:ab \u{65E5}m#:ab")
         XCTAssertEqual(text.runs.compactMap { $0.link.flatMap(parseShioriThreadURL) }, [local.id, peer.id, local.id])
+        var sibling = local
+        sibling.id = "ab999"
+        let sameOwner = MessageThreadLinks([local, sibling]) { selected = $0 }
+        XCTAssertFalse(sameOwner.open(URL(string: "shiori://session/m%23:ab")!))
+        XCTAssertTrue(sameOwner.open(URL(string: "shiori://session/m%23:ab9")!))
+        XCTAssertEqual(selected, sibling.id)
+
         peer.ownerPrefix = "m"
         XCTAssertEqual(resolveSessionLink("m#:ab1", threads: [local, peer]), .ambiguous)
-        XCTAssertFalse(MessageThreadLinks([local, peer]) { _ in }.prompt("m#:ab").runs.contains { $0.link != nil })
+        let conflicting = MessageThreadLinks([local, peer]) { selected = $0 }
+        XCTAssertFalse(conflicting.prompt("m#:ab m#:ab1 m#:\(peer.id)").runs.contains { $0.link != nil })
+        XCTAssertFalse(conflicting.open(URL(string: "shiori://session/m%23:\(peer.id)")!))
+        selected = nil
+        XCTAssertTrue(conflicting.open(URL(string: "shiori://session/\(peer.id)")!))
+        XCTAssertEqual(selected, peer.id)
     }
 
     func testThreadItemDecodesShortIdAndFallsBackToPrefix() throws {

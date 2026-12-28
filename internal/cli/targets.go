@@ -83,21 +83,30 @@ func pairTarget(ctx context.Context, store *state.Store, p pairTargetRequest) (t
 			}
 		}
 	}
-	if err := ensureMachineIdentity(store, p.DeviceName); err != nil {
-		return targetInfo{}, fmt.Errorf("Cannot save this machine's prefix. Revoke device %s on the receiving computer: %w", t.DeviceID, err)
+	if t.MachinePrefix == "" {
+		t.MachinePrefix = domain.DefaultMachinePrefix(t.MachineName)
 	}
 	config, err := readRemoteConfig(root)
 	if err != nil {
 		return targetInfo{}, err
 	}
+	next, err := initialMachineIdentity(store, config, p.DeviceName)
+	if err != nil {
+		return targetInfo{}, fmt.Errorf("Cannot set this machine's prefix. Revoke device %s on the receiving computer: %w", t.DeviceID, err)
+	}
 	prefixes, err := store.MachinePrefixes()
 	if err != nil {
 		return targetInfo{}, err
 	}
-	prefixes[store.MachineID()] = config.MachinePrefix
+	prefixes[store.MachineID()] = strings.ToLower(next.MachinePrefix)
 	for owner, prefix := range prefixes {
 		if owner != t.MachineID && t.MachinePrefix != "" && t.MachinePrefix == prefix {
 			return targetInfo{}, domain.Invalid(fmt.Sprintf("Machine prefix already in use. Change one prefix and revoke device %s on the receiving computer before pairing again.", t.DeviceID))
+		}
+	}
+	if next != config {
+		if err := saveRemoteConfig(store, config, next); err != nil {
+			return targetInfo{}, fmt.Errorf("Cannot save this machine's prefix. Revoke device %s on the receiving computer: %w", t.DeviceID, err)
 		}
 	}
 	if err := remote.SaveTarget(root, t); err != nil {
