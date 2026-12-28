@@ -172,6 +172,34 @@ private extension AppStore.ProjectGroup {
     var moreRowId: String { "more:" + id }
 }
 
+extension AppStore {
+    func changeSidebarLevel(
+        expanding: Bool, groups: [ProjectGroup], visibleRows: [SidebarThreadFamily], cursor: String?
+    ) -> String? {
+        let projectIds = Set(groups.map(\.id))
+        if expanding && !projectIds.isSubset(of: sidebarExpansion.expandedIds) {
+            for group in groups where !sidebarExpansion.expandedIds.contains(group.id) {
+                expandedSubagentParentIds.subtract(group.families.map(\.id))
+            }
+            sidebarExpansion.expandedIds = projectIds
+            return cursor
+        }
+
+        let parents = visibleRows.filter { !$0.children.isEmpty }
+        if expanding {
+            expandedSubagentParentIds.formUnion(parents.map(\.id))
+            return cursor
+        }
+        let openParents = parents.filter { expandedSubagentParentIds.contains($0.id) }
+        if !openParents.isEmpty {
+            expandedSubagentParentIds.subtract(openParents.map(\.id))
+            return openParents.first { $0.children.contains { $0.id == cursor } }?.id ?? cursor
+        }
+        sidebarExpansion.expandedIds = []
+        return groups.first { $0.moreRowId == cursor || $0.threads.contains { $0.id == cursor } }?.headerRowId ?? cursor
+    }
+}
+
 private struct SidebarDragPreview {
     let title: String
     let icon: String
@@ -608,15 +636,29 @@ struct ContentView: View {
 
     // MARK: - Sidebar
 
-    private func setAllProjectsExpanded(_ expanded: Bool) {
+    private func changeSidebarLevel(expanding: Bool) {
         guard !isSidebarSearching else { return }
         let groups = store.groupedThreads
-        if !expanded, let id = sidebarCursor.id,
-           let group = groups.first(where: { $0.moreRowId == id || $0.threads.contains { $0.id == id } }) {
-            sidebarCursor.id = group.headerRowId
-        }
-        store.sidebarExpansion.expandedIds = expanded ? Set(groups.map(\.id)) : []
+        let rows = groups.filter { store.sidebarExpansion.expandedIds.contains($0.id) }
+            .flatMap { sidebarThreadList(for: $0).rows }
+        sidebarCursor.id = store.changeSidebarLevel(
+            expanding: expanding, groups: groups, visibleRows: rows, cursor: sidebarCursor.id
+        )
         if isSidebarSessionListFocused { sidebarScrollTarget = sidebarCursor.id }
+    }
+
+    private func sidebarLevelButton(expanding: Bool) -> some View {
+        let title = (expanding ? UIString.expandSidebarLevel : .collapseSidebarLevel).text(language)
+        return Button {
+            changeSidebarLevel(expanding: expanding)
+        } label: {
+            HStack(spacing: 1) {
+                Image(systemName: expanding ? "chevron.left" : "chevron.right")
+                Image(systemName: expanding ? "chevron.right" : "chevron.left")
+            }
+        }
+        .accessibilityLabel(title)
+        .help(title)
     }
 
     private var sidebarView: some View {
@@ -654,16 +696,9 @@ struct ContentView: View {
                     .help(UIString.clearSearch.text(language))
                 }
                 Group {
-                    Button(UIString.collapseAllProjects.text(language), systemImage: "chevron.up.2") {
-                        setAllProjectsExpanded(false)
-                    }
-                    .help(UIString.collapseAllProjects.text(language))
-                    Button(UIString.expandAllProjects.text(language), systemImage: "chevron.down.2") {
-                        setAllProjectsExpanded(true)
-                    }
-                    .help(UIString.expandAllProjects.text(language))
+                    sidebarLevelButton(expanding: false)
+                    sidebarLevelButton(expanding: true)
                 }
-                .labelStyle(.iconOnly)
                 .buttonStyle(.borderless)
                 .disabled(isSidebarSearching || groups.isEmpty)
             }
@@ -787,7 +822,7 @@ struct ContentView: View {
         case "previousField": previousFieldTrigger += 1
         case "search": runSessionShortcut(.search)
         case "expandAll", "collapseAll":
-            if press.phase == .down { setAllProjectsExpanded(action == "expandAll") }
+            if press.phase == .down { changeSidebarLevel(expanding: action == "expandAll") }
         case "open", "left", "right":
             guard press.phase == .down, let id = sidebarCursor.id, ids.contains(id) else { return .handled }
             let groups = store.groupedThreads
