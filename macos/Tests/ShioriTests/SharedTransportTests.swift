@@ -1,4 +1,5 @@
 import Foundation
+import Observation
 import XCTest
 import ShioriCore
 import Vision
@@ -41,7 +42,16 @@ private actor StubTransport: TestRPCTransport {
         let params = try JSONSerialization.jsonObject(with: params) as! [String: Any]
         requests.append((method, params))
         let result: Any
-        if method == "targets.listHandoffs" {
+        if method == "sync.status" {
+            let running = requests.filter { $0.method == method }.count == 2
+            result = ["items": [["deviceId": "device", "machineId": "owner", "running": running] as [String: Any]]]
+        } else if method == "sync.pull" {
+            let message = params["deviceId"] as? String == "device" ? "Conflict: History sync is running" : "Replaced"
+            throw APIError.rpc(code: "conflict", message: message)
+        } else if method == "targets.list" {
+            result = ["items": [["name": "desk", "machineId": "owner", "deviceId": "device",
+                                 "scope": "full", "machineName": "New name"]]]
+        } else if method == "targets.listHandoffs" {
             result = [String: Any]()
         } else if method == "remote.sharing" {
             result = ["enabled": true, "machineName": "Desk", "handoffWrites": false] as [String: Any]
@@ -1430,6 +1440,83 @@ final class SharedTransportTests: XCTestCase {
     }
 
     @MainActor
+    func testSwitchingMachinesReplacesChecksButNeverAnOutstandingReceipt() async {
+        let connections = PeerConnections()
+        let first = PeerTarget(name: "one", machineId: "a", deviceId: "one", scope: .full)
+        let next = PeerTarget(name: "two", machineId: "b", deviceId: "two", scope: .full)
+        connections.select(first) { XCTFail("Superseded check started") }
+        connections.select(next) { connections.current.projectID = "second" }
+        await connections.operations.task?.value
+        XCTAssertEqual(connections.current.projectID, "second")
+        connections.operations.start(awaitReceipt: true) { connections.current.sessionID = "receipt" }
+        connections.select(first) { XCTFail("Switched while sending") }
+        await connections.operations.task?.value
+        XCTAssertEqual(connections.current.target, next)
+        XCTAssertEqual(connections.current.sessionID, "receipt")
+    }
+
+    @MainActor
+    func testOpeningRemoteSessionWaitsOnlyForConcurrentPull() async throws {
+        let transport = StubTransport()
+        let client = APIClient(transport: transport)
+        let target = PeerTarget(name: "desk", machineId: "owner", deviceId: "device", scope: .full)
+        var refreshes = 0
+        try await syncRemoteSession(target, client: client) {
+            refreshes += 1
+            return refreshes == 2
+        }
+        XCTAssertEqual(refreshes, 2)
+        let methods = await transport.methods()
+        XCTAssertEqual(methods, ["sync.status", "sync.pull", "sync.status", "sync.status"])
+
+        let stale = PeerTarget(name: "desk", machineId: "owner", deviceId: "old", scope: .full)
+        do {
+            try await syncRemoteSession(stale, client: client) { false }
+            XCTFail("A changed registration must fail")
+        } catch APIError.rpc("conflict", "Replaced") {}
+    }
+
+    @MainActor
+    func testSessionDestinationsRequireDaemonAndSheetsAreExclusive() async throws {
+        let transport = StubTransport()
+        let store = AppStore(defaults: UserDefaults(suiteName: UUID().uuidString)!, api: APIClient(transport: transport))
+        let target = PeerTarget(name: "desk", machineId: "owner", deviceId: "device", scope: .full)
+        store.peerConnections.targets = [target]
+        XCTAssertTrue(store.sessionDestinations(for: nil).isEmpty)
+        await store.refreshPeerTargets()
+        let methods = await transport.methods()
+        XCTAssertTrue(methods.isEmpty)
+        store.daemonConnected = true
+        let renamed = expectation(description: "A display-only rename invalidates the picker")
+        withObservationTracking {
+            _ = store.sessionDestinations(for: nil)
+        } onChange: { renamed.fulfill() }
+        await store.refreshPeerTargets()
+        await fulfillment(of: [renamed], timeout: 1)
+        XCTAssertEqual(store.sessionDestinations(for: nil).first?.displayName, "New name")
+        let thread = ThreadItem(id: "t", title: "T", provider: .codex, cwd: "/tmp",
+                                createdAt: "now", updatedAt: "now", status: .idle)
+        store.createNewDraft()
+        let request = try XCTUnwrap(store.newSessionRequest)
+        store.createNewDraft(inCwd: "/other")
+        store.presentHandoff(thread, preferredMode: nil)
+        XCTAssertEqual(store.newSessionRequest?.id, request.id)
+        XCTAssertNil(store.handoffSheet)
+        store.newSessionRequest = nil
+        store.presentHandoff(thread, preferredMode: nil)
+        XCTAssertNotNil(store.handoffSheet)
+        store.createNewDraft()
+        XCTAssertNil(store.newSessionRequest)
+    }
+
+    func testDefaultMachineNameFitsDeviceRegistration() {
+        XCTAssertEqual(defaultMachineName("  Desk\u{0}\u{200b}\n "), "Desk")
+        XCTAssertEqual(defaultMachineName("\u{feff} \t"), "Mac")
+        XCTAssertEqual(defaultMachineName(""), "Mac")
+        XCTAssertEqual(defaultMachineName(String(repeating: "栞", count: 50)), String(repeating: "栞", count: 42))
+    }
+
+    @MainActor
     func testMachineNameIsOnlyADisplayLabel() throws {
         let connections = PeerConnections()
         XCTAssertTrue(connections.destinations(for: nil).isEmpty)
@@ -1440,6 +1527,11 @@ final class SharedTransportTests: XCTestCase {
         XCTAssertEqual(renamed.displayName, "Office Mac")
         connections.targets = [renamed]
         XCTAssertEqual(connections.destinations(for: nil).map(\.name), ["peer-1"])
+        var other = PeerTarget(name: "peer-2", machineId: "second", deviceId: "another", scope: .full)
+        other.machineName = renamed.machineName
+        connections.targets.append(other)
+        XCTAssertEqual(connections.label(renamed), "Office Mac · owner")
+        XCTAssertEqual(connections.label(other), "Office Mac · second")
         XCTAssertEqual(PeerTab.allCases.map { $0.title.text(.japanese) }, ["このMacを共有", "他のマシンを使う", "iPhone通知"])
         XCTAssertEqual(TargetSelection().mode, .inherit)
     }

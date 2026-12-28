@@ -48,7 +48,23 @@ struct PeerSettings: View {
 }
 
 private var systemMachineName: String {
-    Host.current().localizedName ?? ProcessInfo.processInfo.hostName
+    defaultMachineName(Host.current().localizedName ?? ProcessInfo.processInfo.hostName)
+}
+
+// Match the daemon's ValidDeviceName for names supplied by macOS.
+func defaultMachineName(_ raw: String) -> String {
+    var name = ""
+    for scalar in raw.trimmingCharacters(in: .whitespacesAndNewlines).unicodeScalars {
+        switch scalar.properties.generalCategory {
+        case .control, .format, .privateUse, .surrogate, .unassigned, .lineSeparator, .paragraphSeparator:
+            guard scalar.value == 0x200C || scalar.value == 0x200D else { continue }
+        default: break
+        }
+        guard name.utf8.count + scalar.utf8.count <= 128 else { break }
+        name.unicodeScalars.append(scalar)
+    }
+    name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+    return name.isEmpty ? "Mac" : name
 }
 
 private func timestamp(_ raw: String, _ language: UILanguage) -> String {
@@ -101,7 +117,7 @@ struct PeerConfirmation: Identifiable {
 }
 
 @MainActor @Observable
-private final class PeerWork {
+final class PeerWork {
     var task: Task<Void, Never>?
     var busy: Bool { task != nil }
     var error: String?
@@ -514,10 +530,12 @@ private struct MachineSettings: View {
     @State private var adding = false
     @State private var uri = ""
     @State private var statuses: [PeerSyncStatus] = []
+    @State private var pollError: String?
 
     var body: some View {
         Form {
             ForEach(connections.targets) { target in
+                let status = statuses.first { $0.deviceId == target.deviceId && $0.machineId == target.machineId }
                 HStack {
                     Text(verbatim: connections.label(target))
                     Spacer()
@@ -534,6 +552,7 @@ private struct MachineSettings: View {
                             try await refresh()
                         }
                     }
+                    .disabled(status?.running == true)
                     Button(UIString.peerRemove.text(language), role: .destructive) {
                         work.confirm(UIString.peerRemove.text(language),
                                      "\(target.displayName) · \(target.machineId)\n\n\(UIString.peerRemoveInfo.text(language))",
@@ -547,7 +566,7 @@ private struct MachineSettings: View {
                     }
                 }
                 .disabled(work.busy)
-                if let status = statuses.first(where: { $0.deviceId == target.deviceId && $0.machineId == target.machineId }) {
+                if let status {
                     if status.running {
                         Text(UIString.peerBusy.text(language)).foregroundStyle(.secondary)
                     } else if let error = status.lastError, !error.isEmpty {
@@ -565,7 +584,7 @@ private struct MachineSettings: View {
                     }
                 }
             }
-            if let error = work.error ?? work.pairingFailure {
+            if let error = work.error ?? work.pairingFailure ?? pollError {
                 Text(verbatim: error).foregroundStyle(.red).textSelection(.enabled)
             }
         }
@@ -588,12 +607,18 @@ private struct MachineSettings: View {
         .task(id: statuses.contains { $0.running }) {
             while statuses.contains(where: { $0.running }) {
                 do { try await Task.sleep(for: .seconds(2)) } catch { return }
-                reload()
+                guard !work.busy else { continue }
+                let revision = work.revision
+                do { try await refresh() }
+                catch {
+                    if !Task.isCancelled && revision == work.revision { pollError = error.localizedDescription }
+                }
             }
         }
     }
 
     private func pair() {
+        guard !work.busy else { return }
         let secret = uri.trimmingCharacters(in: .whitespacesAndNewlines)
         adding = false
         uri = ""
@@ -620,10 +645,14 @@ private struct MachineSettings: View {
     }
 
     private func refresh() async throws {
-        try await withPeerClient { client in
-            connections.targets = try await client.listTargets()
-            statuses = try await client.syncStatus()
+        let revision = work.revision
+        let (targets, latest) = try await withPeerClient { client in
+            (try await client.listTargets(), try await client.syncStatus())
         }
+        guard revision == work.revision else { return }
+        connections.targets = targets
+        statuses = latest
+        pollError = nil
     }
 }
 
@@ -697,10 +726,23 @@ final class PeerConnections {
 
     fileprivate let work = PeerWork()
     fileprivate let notifications = PeerWork()
-    fileprivate let operations = PeerWork()
-    var targets: [PeerTarget] = []
-    fileprivate var current = TargetSelection()
+    let operations = PeerWork()
+    // PeerTarget equality ignores display names. Publish a new snapshot on rename too.
+    private var snapshot = (items: [PeerTarget](), revision: 0)
+    var targetRevision: Int { snapshot.revision }
+    var targets: [PeerTarget] {
+        get { snapshot.items }
+        set { snapshot = (newValue, snapshot.revision + 1) }
+    }
+    var current = TargetSelection()
     fileprivate var pairing = false
+
+    func select(_ target: PeerTarget, check: @escaping @MainActor () async throws -> Void) {
+        guard !operations.awaitingReceipt else { return }
+        operations.cancel()
+        current.select(target)
+        operations.start(check)
+    }
 
     func label(_ target: PeerTarget) -> String {
         let name = target.displayName
@@ -727,8 +769,10 @@ struct SessionDestination<Local: View>: View {
 
     var body: some View {
         let connections = store.peerConnections
-        let targets = connections.destinations(for: source)
+        let targets = store.sessionDestinations(for: source)
         let work = connections.operations
+        // Keep the receipt bound to its original form if the registration disappears.
+        let destination = work.awaitingReceipt ? connections.current.target : targets.first { $0 == selected }
         VStack(spacing: 0) {
             Picker(UIString.peerTarget.text(language), selection: $selected) {
                 if allowLocal {
@@ -743,10 +787,9 @@ struct SessionDestination<Local: View>: View {
             .disabled(work.busy || store.isHandoffRunning)
             .padding(18)
             Divider()
-            if let selected, let target = targets.first(where: { $0 == selected }) {
+            if let target = destination {
                 RemoteSessionForm(store: store, language: language,
                                   work: work, current: Bindable(connections).current, target: target, source: source)
-                    .id(target)
             } else if selected == nil && allowLocal {
                 local()
             } else {
@@ -755,8 +798,41 @@ struct SessionDestination<Local: View>: View {
             }
         }
         .frame(width: 560)
+        .task { await store.refreshPeerTargets() }
         .interactiveDismissDisabled(work.awaitingReceipt)
+        .onChange(of: destination) { _, target in
+            if target == nil { work.cancel() }
+        }
+        .onDisappear { work.cancel() }
     }
+}
+
+// The owner notification can start a pull even after the status check.
+// Only wait for that pull. A replaced device also returns conflict.
+@MainActor
+func syncRemoteSession(_ target: PeerTarget, client: APIClient,
+                       refresh: () async -> Bool) async throws {
+    func waitForPull() async throws -> PeerSyncStatus? {
+        while true {
+            let status = try await client.syncStatus().first {
+                $0.deviceId == target.deviceId && $0.machineId == target.machineId
+            }
+            guard status?.running == true else { return status }
+            try await Task.sleep(for: .milliseconds(500))
+        }
+    }
+    _ = try await waitForPull()
+    if await refresh() { return }
+    try Task.checkCancellation()
+    do {
+        _ = try await client.pullHistory(target)
+    } catch APIError.rpc("conflict", let message) where message.hasSuffix(": History sync is running") {
+        guard let status = try await waitForPull() else {
+            throw APIError.rpc(code: "conflict", message: message)
+        }
+        if let error = status.lastError, !error.isEmpty { throw APIError.transport(error) }
+    }
+    _ = await refresh()
 }
 
 private struct RemoteSessionForm: View {
@@ -802,11 +878,9 @@ private struct RemoteSessionForm: View {
                     .keyboardShortcut(.cancelAction).disabled(work.awaitingReceipt)
             }.padding(16)
         }
-        .onAppear {
-            current.select(target)
-            reload()
+        .onChange(of: target, initial: true) {
+            store.peerConnections.select(target) { try await checkConnection(target) }
         }
-        .onDisappear { work.cancel() }
         .peerConfirmation($work.confirmation, language: language)
     }
 
@@ -818,14 +892,9 @@ private struct RemoteSessionForm: View {
         let ref = ThreadRef(machineId: target.machineId, threadId: id)
         if !ref.canOpen(in: store.threads) {
             try await withPeerClient(timeout: .seconds(31 * 60)) { client in
-                // An owner notification can start a pull before the send reply arrives.
-                while try await client.syncStatus().contains(where: { $0.deviceId == target.deviceId && $0.running }) {
-                    try await Task.sleep(for: .milliseconds(500))
-                }
-                await store.refreshList(waitForFollowUp: true)
-                if !ref.canOpen(in: store.threads) {
-                    _ = try await client.pullHistory(target)
+                try await syncRemoteSession(target, client: client) {
                     await store.refreshList(waitForFollowUp: true)
+                    return ref.canOpen(in: store.threads)
                 }
             }
         }

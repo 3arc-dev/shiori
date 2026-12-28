@@ -118,6 +118,7 @@ struct LiveSessionPanel: View {
         .padding(.vertical, 8)
         .background(.quaternary.opacity(0.3))
         .peerConfirmation($confirmation, language: language)
+        .task(id: control.journal.ref) { await store.refreshPeerTargets() }
         .onDisappear { confirmation = nil; control.detach() }
         .task(id: Watch(client: api.map(ObjectIdentifier.init), revision: control.revision)) {
             await control.observe(api)
@@ -129,7 +130,7 @@ struct LiveSessionPanel: View {
         let target = live?.name?.isEmpty == false ? live?.name : nil
         let owner = store.peerConnections.targets.first {
             $0.machineId == live?.machineId && $0.deviceId == live?.deviceId
-        }?.displayName ?? target ?? control.journal.ref.machineId
+        }.map(store.peerConnections.label) ?? target ?? control.journal.ref.machineId
         let online = live?.online == true
         let connection = online ? (ja ? "接続中" : "Online") :
             (live == nil && !control.unavailable ? (ja ? "照会中" : "Checking") : (ja ? "オフライン" : "Offline"))
