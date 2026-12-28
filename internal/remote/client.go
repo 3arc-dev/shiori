@@ -26,8 +26,9 @@ import (
 )
 
 type Target struct {
-	Version   int    `json:"version"`
-	MachineID string `json:"machineId"`
+	MachineName string `json:"machineName,omitempty"`
+	Version     int    `json:"version"`
+	MachineID   string `json:"machineId"`
 	// Scope records the approved scope. Only the receiver knows the current grant.
 	Scope    wire.Scope `json:"scope"`
 	Name     string     `json:"name"`
@@ -240,9 +241,10 @@ func NewClient(t Target) *Client {
 }
 
 type Client struct {
-	target Target
-	http   *http.Client
-	client *connect.Client
+	syncedName string
+	target     Target
+	http       *http.Client
+	client     *connect.Client
 }
 
 func (c *Client) Close() { c.http.CloseIdleConnections() }
@@ -254,10 +256,11 @@ func (c *Client) Pair(ctx context.Context, code, name string) (Target, error) {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
 	defer cancel()
 	var reply struct {
-		MachineID string     `json:"machineId"`
-		Scope     wire.Scope `json:"scope"`
-		DeviceID  string     `json:"deviceId"`
-		Token     string     `json:"token"`
+		MachineName string     `json:"machineName"`
+		MachineID   string     `json:"machineId"`
+		Scope       wire.Scope `json:"scope"`
+		DeviceID    string     `json:"deviceId"`
+		Token       string     `json:"token"`
 	}
 	if err := socketapi.Call(ctx, c.client, "devices.pair", map[string]string{"code": code, "name": name}, &reply); err != nil {
 		return Target{}, err
@@ -268,6 +271,9 @@ func (c *Client) Pair(ctx context.Context, code, name string) (Target, error) {
 	t := c.target
 	t.Version = 2
 	t.MachineID = reply.MachineID
+	if ValidDeviceName(reply.MachineName) {
+		t.MachineName = reply.MachineName
+	}
 	t.Scope = reply.Scope
 	t.Name = name
 	t.DeviceID = reply.DeviceID

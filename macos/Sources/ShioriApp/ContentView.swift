@@ -162,12 +162,6 @@ private struct ProjectSheetTarget: Identifiable {
     let initialCwd: String
 }
 
-private struct HandoffSheetTarget: Identifiable {
-    let id = UUID()
-    let parent: ThreadItem
-    let preferredMode: HandoffMode?
-}
-
 private struct RenameThreadSheetTarget: Identifiable {
     let id = UUID()
     let thread: ThreadItem
@@ -255,7 +249,6 @@ struct ContentView: View {
     @State private var sidebarFocusTrigger = 0
     @State private var lastSidebarFocusTrigger = 0
     @State private var lastSearchFocusTrigger = 0
-    @State private var handoffSheet: HandoffSheetTarget?
     @State private var renameSheet: RenameThreadSheetTarget?
     @State private var showArchivedSection = false
     @State private var sidebarCursor = SidebarCursor()
@@ -394,8 +387,29 @@ struct ContentView: View {
         .sheet(item: $projectSheet) { target in
             ProjectEditorSheet(store: store, existing: target.existing, initialCwd: target.initialCwd)
         }
-        .sheet(item: $handoffSheet) { target in
-            HandoffSheet(store: store, parent: target.parent, preferredMode: target.preferredMode)
+        .sheet(item: $store.newSessionRequest) { request in
+            SessionDestination(store: store, language: language, source: nil, allowLocal: true) {
+                HStack {
+                    Button(UIString.cancel.text(language)) { store.newSessionRequest = nil }
+                        .keyboardShortcut(.cancelAction)
+                    Spacer()
+                    Button(UIString.newSession.text(language)) {
+                        store.newSessionRequest = nil
+                        store.createLocalDraft(project: request.project, inCwd: request.cwd)
+                    }
+                    .keyboardShortcut(.defaultAction)
+                }.padding(18)
+            }
+        }
+        .sheet(item: $store.handoffSheet) { target in
+            if !target.chooseDestination {
+                HandoffSheet(store: store, parent: target.parent, preferredMode: target.preferredMode)
+            } else {
+                SessionDestination(store: store, language: language, source: target.parent,
+                                   allowLocal: canHandoffLocally(target.parent)) {
+                    HandoffSheet(store: store, parent: target.parent, preferredMode: target.preferredMode)
+                }
+            }
         }
         .sheet(item: $renameSheet) { target in
             RenameThreadSheet(store: store, thread: target.thread)
@@ -438,7 +452,7 @@ struct ContentView: View {
 
     private var canRunSessionShortcuts: Bool {
         !store.isBooting && store.fatalError == nil && !store.showsSettings && !showQuota && !showCoreStatus
-            && projectSheet == nil && handoffSheet == nil && renameSheet == nil
+            && projectSheet == nil && store.canStartSession && renameSheet == nil
             && store.pendingConfirmation == nil && store.alertMessage == nil
     }
 
@@ -2236,7 +2250,7 @@ struct ContentView: View {
 
             if canHandoff(thread) {
                 Button {
-                    handoffSheet = HandoffSheetTarget(parent: thread, preferredMode: nil)
+                    store.presentHandoff(thread, preferredMode: nil)
                 } label: {
                     Label(UIString.handOff.text(language), systemImage: "arrow.triangle.branch")
                 }
@@ -2291,6 +2305,10 @@ struct ContentView: View {
     }
 
     private func canHandoff(_ thread: ThreadItem) -> Bool {
+        canHandoffLocally(thread) || (!thread.isArchived && !store.sessionDestinations(for: thread).isEmpty)
+    }
+
+    private func canHandoffLocally(_ thread: ThreadItem) -> Bool {
         guard store.sessionProviders.contains(where: { $0 != thread.provider }) else { return false }
         return !thread.readOnly && !thread.isArchived && !thread.status.isActive && !thread.turns.isEmpty
     }
@@ -2502,7 +2520,7 @@ struct ContentView: View {
                     .disabled(store.isSending || store.lowQuota(for: thread.provider, model: thread.model) == 0)
             } else if kind == .usageLimit && canHandoff(thread) {
                 Button {
-                    handoffSheet = HandoffSheetTarget(parent: thread, preferredMode: .quick)
+                    store.presentHandoff(thread, preferredMode: .quick)
                 } label: {
                     Label(UIString.quickHandoff.text(language), systemImage: "arrow.triangle.branch")
                 }

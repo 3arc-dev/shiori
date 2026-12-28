@@ -15,24 +15,27 @@ import (
 
 type targetRef struct{ Name, DeviceID string }
 type targetInfo struct {
-	Name      string     `json:"name"`
-	MachineID string     `json:"machineId"`
-	DeviceID  string     `json:"deviceId"`
-	Scope     wire.Scope `json:"scope"`
+	MachineName string     `json:"machineName,omitempty"`
+	Name        string     `json:"name"`
+	MachineID   string     `json:"machineId"`
+	DeviceID    string     `json:"deviceId"`
+	Scope       wire.Scope `json:"scope"`
 }
 
 func describeTarget(t remote.Target) targetInfo {
-	return targetInfo{t.Name, t.MachineID, t.DeviceID, t.Scope}
+	return targetInfo{t.MachineName, t.Name, t.MachineID, t.DeviceID, t.Scope}
 }
 
 type pairTargetRequest struct{ Name, URI, DeviceName string }
 
 func pairTarget(ctx context.Context, store *state.Store, p pairTargetRequest) (targetInfo, error) {
 	root := store.Root()
-	if _, err := remote.LoadTarget(root, p.Name); err == nil {
-		return targetInfo{}, domain.Invalid("Target already exists. Remove it first")
-	} else if !errors.Is(err, remote.ErrUnknownTarget) {
-		return targetInfo{}, err
+	if p.Name != "" {
+		if _, err := remote.LoadTarget(root, p.Name); err == nil {
+			return targetInfo{}, domain.Invalid("Target already exists. Remove it first")
+		} else if !errors.Is(err, remote.ErrUnknownTarget) {
+			return targetInfo{}, err
+		}
 	}
 	offer, code, err := remote.ParseOffer(p.URI)
 	if err != nil {
@@ -67,10 +70,32 @@ func pairTarget(ctx context.Context, store *state.Store, p pairTargetRequest) (t
 	if !state.CanonicalOwner(t.MachineID) {
 		return targetInfo{}, domain.Invalid(fmt.Sprintf("Check for a duplicate machine ID. No target was saved. Revoke device %s on the receiving computer.", t.DeviceID))
 	}
+	if t.Name == "" {
+		t.Name = "peer-" + t.MachineID
+		existing, err := remote.ListTargets(root)
+		if err != nil {
+			return targetInfo{}, err
+		}
+		for _, other := range existing {
+			if other.MachineID == t.MachineID {
+				return targetInfo{}, domain.Invalid(fmt.Sprintf("Already connected to this machine. Revoke the new registration %s on the other machine.", t.DeviceID))
+			}
+		}
+	}
 	if err := remote.SaveTarget(root, t); err != nil {
 		return targetInfo{}, fmt.Errorf("Could not save target. Revoke device %s on the receiving computer: %w", t.DeviceID, err)
 	}
 	return describeTarget(t), nil
+}
+
+func targetDisplayName(store *state.Store, t remote.Target) string {
+	if status, err := store.ReadSyncStatus(t.DeviceID, t.Name, t.MachineID); err == nil && remote.ValidDeviceName(status.MachineName) {
+		return status.MachineName
+	}
+	if remote.ValidDeviceName(t.MachineName) {
+		return t.MachineName
+	}
+	return t.Name
 }
 
 func selectedTarget(store *state.Store, ref targetRef) (remote.Target, error) {
@@ -297,11 +322,20 @@ func registerTargetMethods(s *state.Store, syncer *remote.SyncManager, methods s
 		}
 		result := make([]targetInfo, 0, len(targets))
 		for _, t := range targets {
+			t.MachineName = targetDisplayName(s, t)
 			result = append(result, describeTarget(t))
 		}
 		return result, nil
 	})
-	methods["targets.pair"] = handle(func(ctx context.Context, p pairTargetRequest) (any, error) { return pairTarget(ctx, s, p) })
+	methods["targets.pair"] = handle(func(ctx context.Context, p pairTargetRequest) (any, error) {
+		target, err := pairTarget(ctx, s, p)
+		if err == nil && p.Name == "" {
+			if _, err = syncer.Set(target.Name, target.DeviceID, true); err != nil {
+				return nil, fmt.Errorf("Connected, but automatic history sync failed: %w", err)
+			}
+		}
+		return target, err
+	})
 	methods["targets.remove"] = handle(func(_ context.Context, p targetRef) (any, error) {
 		return struct{}{}, syncer.Remove(p.Name, p.DeviceID)
 	})

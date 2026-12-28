@@ -79,6 +79,7 @@ type RequestPairingResponse struct {
 	Token         string                 `protobuf:"bytes,2,opt,name=token,proto3" json:"token,omitempty"`
 	Scope         string                 `protobuf:"bytes,3,opt,name=scope,proto3" json:"scope,omitempty"`
 	MachineId     string                 `protobuf:"bytes,4,opt,name=machine_id,json=machineId,proto3" json:"machine_id,omitempty"`
+	MachineName   string                 `protobuf:"bytes,5,opt,name=machine_name,json=machineName,proto3" json:"machine_name,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -137,6 +138,13 @@ func (x *RequestPairingResponse) GetScope() string {
 func (x *RequestPairingResponse) GetMachineId() string {
 	if x != nil {
 		return x.MachineId
+	}
+	return ""
+}
+
+func (x *RequestPairingResponse) GetMachineName() string {
+	if x != nil {
+		return x.MachineName
 	}
 	return ""
 }
@@ -220,13 +228,14 @@ const file_shiori_pairing_v1_pairing_proto_rawDesc = "" +
 	"\x1fshiori/pairing/v1/pairing.proto\x12\x11shiori.pairing.v1\"?\n" +
 	"\x15RequestPairingRequest\x12\x12\n" +
 	"\x04code\x18\x01 \x01(\tR\x04code\x12\x12\n" +
-	"\x04name\x18\x02 \x01(\tR\x04name\"\x80\x01\n" +
+	"\x04name\x18\x02 \x01(\tR\x04name\"\xa3\x01\n" +
 	"\x16RequestPairingResponse\x12\x1b\n" +
 	"\tdevice_id\x18\x01 \x01(\tR\bdeviceId\x12\x14\n" +
 	"\x05token\x18\x02 \x01(\tR\x05token\x12\x14\n" +
 	"\x05scope\x18\x03 \x01(\tR\x05scope\x12\x1d\n" +
 	"\n" +
-	"machine_id\x18\x04 \x01(\tR\tmachineId\"\x17\n" +
+	"machine_id\x18\x04 \x01(\tR\tmachineId\x12!\n" +
+	"\fmachine_name\x18\x05 \x01(\tR\vmachineName\"\x17\n" +
 	"\x15UnregisterSelfRequest\"\x18\n" +
 	"\x16UnregisterSelfResponse2\xde\x01\n" +
 	"\x0ePairingService\x12e\n" +

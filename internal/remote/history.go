@@ -180,6 +180,9 @@ func (c *Client) pullHistory(ctx context.Context, s *state.Store, imported *atom
 		if err != nil {
 			return errors.Join(append(problems, err)...)
 		}
+		if owner == "" && ValidDeviceName(m.MachineName) {
+			c.syncedName = m.MachineName
+		}
 		lock, err := c.target.lockRegistration(s.Root())
 		if err != nil {
 			return err

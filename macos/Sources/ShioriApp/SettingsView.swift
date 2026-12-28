@@ -47,7 +47,7 @@ struct SettingsView: View {
         case archive = "Auto-archive"
         case keyboard = "Keyboard"
         case notifications = "Notifications"
-        case computers = "Computers"
+        case computers = "Device Sharing"
         case approvals = "Permissions & Approvals"
         case autoApproval = "Auto-approval"
         case quota = "AI Quotas"
@@ -177,8 +177,7 @@ struct SettingsView: View {
                         .padding(.horizontal, 24)
                         .padding(.top, 12)
                         PeerSettings(tab: $peerTab, language: language, daemonConnected: store.daemonConnected,
-                                     phone: $phone, connections: store.peerConnections,
-                                     sources: store.threads, selectedSource: store.selectedThread?.ref)
+                                     phone: $phone, connections: store.peerConnections)
                             .formStyle(.grouped)
                     } else {
                         Form {

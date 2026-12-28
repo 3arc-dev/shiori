@@ -117,6 +117,10 @@ public protocol Shiori_Local_V1_LocalManagementServiceClientInterface: Sendable 
     @available(iOS 13, *)
     func `pair`(request: Shiori_Local_V1_PairRequest, headers: Connect.Headers) async -> ResponseMessage<Shiori_Local_V1_PairResponse>
 
+    /// remote.sharing
+    @available(iOS 13, *)
+    func `deviceSharing`(request: Shiori_Local_V1_DeviceSharingRequest, headers: Connect.Headers) async -> ResponseMessage<Shiori_Local_V1_DeviceSharingResponse>
+
     /// remote.enableAndPair
     @available(iOS 13, *)
     func `enableAndPair`(request: Shiori_Local_V1_EnableAndPairRequest, headers: Connect.Headers) async -> ResponseMessage<Shiori_Local_V1_EnableAndPairResponse>
@@ -343,6 +347,11 @@ public final class Shiori_Local_V1_LocalManagementServiceClient: Shiori_Local_V1
     @available(iOS 13, *)
     public func `pair`(request: Shiori_Local_V1_PairRequest, headers: Connect.Headers = [:]) async -> ResponseMessage<Shiori_Local_V1_PairResponse> {
         return await self.client.unary(path: "/shiori.local.v1.LocalManagementService/Pair", idempotencyLevel: .unknown, request: request, headers: headers)
+    }
+
+    @available(iOS 13, *)
+    public func `deviceSharing`(request: Shiori_Local_V1_DeviceSharingRequest, headers: Connect.Headers = [:]) async -> ResponseMessage<Shiori_Local_V1_DeviceSharingResponse> {
+        return await self.client.unary(path: "/shiori.local.v1.LocalManagementService/DeviceSharing", idempotencyLevel: .unknown, request: request, headers: headers)
     }
 
     @available(iOS 13, *)

@@ -109,7 +109,10 @@ struct ShioriApp: App {
                         !store.daemonConnected && store.threads.contains { $0.status.isActive && !$0.readOnly }
                     }
                     delegate.onActive = { [store] in
-                        Task { await store.refreshList() }
+                        Task {
+                            await store.refreshPeerTargets()
+                            await store.refreshList()
+                        }
                     }
                     delegate.onOpenThread = { [store] threadId in
                         store.openIncomingDraft(threadId: threadId)
@@ -134,7 +137,7 @@ struct ShioriApp: App {
                     store.createNewDraft()
                 }
                 .keyboardShortcut(menuKeys.shortcut("app.newSession"))
-                .disabled(store.showsSettings)
+                .disabled(store.showsSettings || !store.canStartSession)
             }
             CommandMenu(UIString.thread.text(language)) {
                 Button(UIString.searchThreads.text(language)) {

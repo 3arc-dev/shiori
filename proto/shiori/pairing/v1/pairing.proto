@@ -20,6 +20,7 @@ message RequestPairingResponse {
   string token = 2;
   string scope = 3;
   string machine_id = 4;
+  string machine_name = 5;
 }
 
 message UnregisterSelfRequest {}

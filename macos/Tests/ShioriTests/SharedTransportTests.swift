@@ -1,4 +1,5 @@
 import Foundation
+import Observation
 import XCTest
 import ShioriCore
 import Vision
@@ -41,8 +42,19 @@ private actor StubTransport: TestRPCTransport {
         let params = try JSONSerialization.jsonObject(with: params) as! [String: Any]
         requests.append((method, params))
         let result: Any
-        if method == "targets.listHandoffs" {
+        if method == "sync.status" {
+            let running = requests.filter { $0.method == method }.count == 2
+            result = ["items": [["deviceId": "device", "machineId": "owner", "running": running] as [String: Any]]]
+        } else if method == "sync.pull" {
+            let message = params["deviceId"] as? String == "device" ? "Conflict: History sync is running" : "Replaced"
+            throw APIError.rpc(code: "conflict", message: message)
+        } else if method == "targets.list" {
+            result = ["items": [["name": "desk", "machineId": "owner", "deviceId": "device",
+                                 "scope": "full", "machineName": "New name"]]]
+        } else if method == "targets.listHandoffs" {
             result = [String: Any]()
+        } else if method == "remote.sharing" {
+            result = ["enabled": true, "machineName": "Desk", "handoffWrites": false] as [String: Any]
         } else if method == "remote.handoffWrites" {
             result = ["enabled": params["action"] as? String == "enable"]
         } else if method == "targets.prepareHandoff" {
@@ -75,7 +87,7 @@ private actor StubTransport: TestRPCTransport {
             throw APIError.rpc(code: "remote_disabled", message: "disabled")
         } else if method == "remote.pair" && activeCode && params["replacementToken"] as? String == "check" {
             result = ["replacementToken": "current"]
-        } else if method == "remote.pair" || method == "remote.enableAndPair" {
+        } else if method == "remote.pair" {
             result = ["uri": testPairingURI]
         } else if method == "threads.saveDraft" {
             result = ["id": "t", "draftGeneration": 7]
@@ -1286,12 +1298,8 @@ final class SharedTransportTests: XCTestCase {
         } catch APIError.rpc(let code, _) {
             XCTAssertEqual(code, "remote_disabled")
         }
-        let beforeConfirmation = await transport.methods()
-        XCTAssertEqual(beforeConfirmation, ["remote.pair"])
-        let uri = try await client.enableRemoteAndPair()
-        XCTAssertEqual(uri, testPairingURI)
         let methods = await transport.methods()
-        XCTAssertEqual(methods, ["remote.pair", "remote.enableAndPair"])
+        XCTAssertEqual(methods, ["remote.pair"])
     }
 
     func testHandoffRequestsBindTheTargetAndOnlySendReviewedFields() async throws {
@@ -1307,13 +1315,11 @@ final class SharedTransportTests: XCTestCase {
         _ = try await client.targetHandoff(target, id: "request", action: .check)
         let receipt = try await client.targetHandoff(target, id: "request", action: .accept, reviewed: preview)
         _ = try await client.targetHandoff(target, id: "request", action: .send, reviewed: receipt)
-        _ = try await client.handoffWrites()
-        _ = try await client.handoffWrites(enable: true)
-        _ = try await client.handoffWrites(enable: false)
+        try await client.enableHandoffWrites()
 
         let arguments = try await transport.arguments()
         let params = try XCTUnwrap(JSONSerialization.jsonObject(with: arguments) as? [NSDictionary])
-        guard params.count == 8 else { return XCTFail("Unexpected number of handoff calls") }
+        guard params.count == 6 else { return XCTFail("Unexpected number of handoff calls") }
         let destination = ["name": "desk", "deviceId": "device"]
         XCTAssertEqual(params[0], destination as NSDictionary)
         XCTAssertEqual(params[1], ["name": "desk", "deviceId": "device", "sourceId": "source",
@@ -1329,9 +1335,7 @@ final class SharedTransportTests: XCTestCase {
         expected["id"] = "child"
         expected["draftGeneration"] = 7
         XCTAssertEqual(params[4], expected as NSDictionary)
-        XCTAssertEqual(params[5], ["action": "status"] as NSDictionary)
-        XCTAssertEqual(params[6], ["action": "enable", "allReadersUpdated": true] as NSDictionary)
-        XCTAssertEqual(params[7], ["action": "disable"] as NSDictionary)
+        XCTAssertEqual(params[5], ["action": "enable", "allReadersUpdated": true] as NSDictionary)
     }
 
     func testPairingFormKeepsUnconfirmedRunOnlyForOriginalDevice() throws {
@@ -1351,7 +1355,6 @@ final class SharedTransportTests: XCTestCase {
         XCTAssertNil(selection.problem)
         XCTAssertTrue(selection.sessionID.isEmpty)
         selection.select(target)
-        XCTAssertEqual(selection.page, .sessions)
         XCTAssertEqual(selection.sessionID, "recover")
         XCTAssertEqual(selection.problem, "Check before retrying")
         selection.problem = nil
@@ -1386,7 +1389,6 @@ final class SharedTransportTests: XCTestCase {
         selection.recordHandoff(try preview("unknown", more: ["problem": "Check first"]))
         XCTAssertEqual(selection.checkRequired, "request")
         XCTAssertEqual(selection.review?.problem, "Check first")
-        selection.openChild("child")
         XCTAssertTrue(selection.unknown)
         XCTAssertEqual(selection.checkRequired, "request")
         selection.recordHandoff(receipt)
@@ -1418,25 +1420,126 @@ final class SharedTransportTests: XCTestCase {
         XCTAssertTrue(methods.isEmpty)
     }
 
-    func testPeerProjectAccessOnlySavesExecution() async throws {
+    func testSharingApprovesOnlyTheSelectedRequestWithoutChangingProjectFlags() async throws {
         let transport = StubTransport()
-        let draft = PhoneSettingsDraft(execution: ["p": true])
-        try await draft.applyAccess(to: [ProjectItem(id: "p", name: "Project", cwd: "/project")],
-                                    using: APIClient(transport: transport))
+        let client = APIClient(transport: transport)
+        let status = try await client.deviceSharing("enable", machineName: "Desk")
+        XCTAssertTrue(status.enabled)
+        XCTAssertFalse(status.handoffWrites)
+        try await client.approveSharing(id: "selected")
+        try await client.denySharing(id: "other")
         let methods = await transport.methods()
-        XCTAssertEqual(methods, ["executionProjects.set"])
+        XCTAssertEqual(methods, ["remote.sharing", "remote.decide", "remote.decide"])
+        let arguments = try await transport.arguments()
+        let params = try XCTUnwrap(JSONSerialization.jsonObject(with: arguments) as? [NSDictionary])
+        XCTAssertEqual(params, [
+            ["action": "enable", "machineName": "Desk"] as NSDictionary,
+            ["id": "selected", "approve": true, "scope": "full", "allProjects": true] as NSDictionary,
+            ["id": "other", "approve": false] as NSDictionary,
+        ])
     }
 
-    func testPeerResponsesKeepDraftIDAndTruncationWhenOptionalFieldsAreAbsent() throws {
+    @MainActor
+    func testSwitchingMachinesReplacesChecksButNeverAnOutstandingReceipt() async {
+        let connections = PeerConnections()
+        let first = PeerTarget(name: "one", machineId: "a", deviceId: "one", scope: .full)
+        let next = PeerTarget(name: "two", machineId: "b", deviceId: "two", scope: .full)
+        connections.select(first) { XCTFail("Superseded check started") }
+        connections.select(next) { connections.current.projectID = "second" }
+        await connections.operations.task?.value
+        XCTAssertEqual(connections.current.projectID, "second")
+        connections.operations.start(awaitReceipt: true) { connections.current.sessionID = "receipt" }
+        connections.select(first) { XCTFail("Switched while sending") }
+        await connections.operations.task?.value
+        XCTAssertEqual(connections.current.target, next)
+        XCTAssertEqual(connections.current.sessionID, "receipt")
+    }
+
+    @MainActor
+    func testOpeningRemoteSessionWaitsOnlyForConcurrentPull() async throws {
+        let transport = StubTransport()
+        let client = APIClient(transport: transport)
+        let target = PeerTarget(name: "desk", machineId: "owner", deviceId: "device", scope: .full)
+        var refreshes = 0
+        try await syncRemoteSession(target, client: client) {
+            refreshes += 1
+            return refreshes == 2
+        }
+        XCTAssertEqual(refreshes, 2)
+        let methods = await transport.methods()
+        XCTAssertEqual(methods, ["sync.status", "sync.pull", "sync.status", "sync.status"])
+
+        let stale = PeerTarget(name: "desk", machineId: "owner", deviceId: "old", scope: .full)
+        do {
+            try await syncRemoteSession(stale, client: client) { false }
+            XCTFail("A changed registration must fail")
+        } catch APIError.rpc("conflict", "Replaced") {}
+    }
+
+    @MainActor
+    func testSessionDestinationsRequireDaemonAndSheetsAreExclusive() async throws {
+        let transport = StubTransport()
+        let store = AppStore(defaults: UserDefaults(suiteName: UUID().uuidString)!, api: APIClient(transport: transport))
+        let target = PeerTarget(name: "desk", machineId: "owner", deviceId: "device", scope: .full)
+        store.peerConnections.targets = [target]
+        XCTAssertTrue(store.sessionDestinations(for: nil).isEmpty)
+        await store.refreshPeerTargets()
+        let methods = await transport.methods()
+        XCTAssertTrue(methods.isEmpty)
+        store.daemonConnected = true
+        let renamed = expectation(description: "A display-only rename invalidates the picker")
+        withObservationTracking {
+            _ = store.sessionDestinations(for: nil)
+        } onChange: { renamed.fulfill() }
+        await store.refreshPeerTargets()
+        await fulfillment(of: [renamed], timeout: 1)
+        XCTAssertEqual(store.sessionDestinations(for: nil).first?.displayName, "New name")
+        let thread = ThreadItem(id: "t", title: "T", provider: .codex, cwd: "/tmp",
+                                createdAt: "now", updatedAt: "now", status: .idle)
+        store.createNewDraft()
+        let request = try XCTUnwrap(store.newSessionRequest)
+        store.createNewDraft(inCwd: "/other")
+        store.presentHandoff(thread, preferredMode: nil)
+        XCTAssertEqual(store.newSessionRequest?.id, request.id)
+        XCTAssertNil(store.handoffSheet)
+        store.newSessionRequest = nil
+        store.presentHandoff(thread, preferredMode: nil)
+        XCTAssertNotNil(store.handoffSheet)
+        store.createNewDraft()
+        XCTAssertNil(store.newSessionRequest)
+    }
+
+    func testDefaultMachineNameFitsDeviceRegistration() {
+        XCTAssertEqual(defaultMachineName("  Desk\u{0}\u{200b}\n "), "Desk")
+        XCTAssertEqual(defaultMachineName("\u{feff} \t"), "Mac")
+        XCTAssertEqual(defaultMachineName(""), "Mac")
+        XCTAssertEqual(defaultMachineName(String(repeating: "栞", count: 50)), String(repeating: "栞", count: 42))
+    }
+
+    @MainActor
+    func testMachineNameIsOnlyADisplayLabel() throws {
+        let connections = PeerConnections()
+        XCTAssertTrue(connections.destinations(for: nil).isEmpty)
+        let target = PeerTarget(name: "peer-1", machineId: "owner", deviceId: "device", scope: .full)
+        var renamed = target
+        renamed.machineName = "Office Mac"
+        XCTAssertEqual(renamed, target)
+        XCTAssertEqual(renamed.displayName, "Office Mac")
+        connections.targets = [renamed]
+        XCTAssertEqual(connections.destinations(for: nil).map(\.name), ["peer-1"])
+        var other = PeerTarget(name: "peer-2", machineId: "second", deviceId: "another", scope: .full)
+        other.machineName = renamed.machineName
+        connections.targets.append(other)
+        XCTAssertEqual(connections.label(renamed), "Office Mac · owner")
+        XCTAssertEqual(connections.label(other), "Office Mac · second")
+        XCTAssertEqual(PeerTab.allCases.map { $0.title.text(.japanese) }, ["このMacを共有", "他のマシンを使う", "iPhone通知"])
+        XCTAssertEqual(TargetSelection().mode, .inherit)
+    }
+
+    func testPeerRunKeepsDraftIDWhenSentIsAbsent() throws {
         let run = try JSONDecoder().decode(PeerRun.self, from: Data(#"{"id":"child","problem":"lost reply"}"#.utf8))
         XCTAssertFalse(run.sent)
         XCTAssertEqual(run.id, "child")
-        let session = try JSONDecoder().decode(PeerSession.self, from: Data(
-            #"{"id":"child","status":"idle","provider":"codex","truncated":true}"#.utf8
-        ))
-        XCTAssertTrue(session.truncated)
-        XCTAssertFalse(session.canAnswer)
-        XCTAssertEqual(session.approvals.count, 0)
     }
 
     func testSaveUsesMutationGenerationAndSendsExpectedGeneration() async throws {

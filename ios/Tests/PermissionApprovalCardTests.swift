@@ -254,11 +254,13 @@ final class PermissionApprovalCardTests: XCTestCase {
           "turns": []
         }
         """)
-        if case .unavailable(let reason) = PermissionApprovalState.resolve(detail: cliDetail, connection: .online, language: .english) {
-            XCTAssertTrue(reason.contains("Full"))
-            XCTAssertTrue(reason.contains("Allow Remote Runs"))
-        } else {
-            XCTFail("expected unavailable for cli owner")
+        for language in [UILanguage.english, .japanese] {
+            guard case .unavailable(let reason) = PermissionApprovalState.resolve(
+                detail: cliDetail, connection: .online, language: language
+            ) else { return XCTFail("expected unavailable for cli owner") }
+            XCTAssertTrue(reason.contains(language == .english ? "Full" : "フル"))
+            XCTAssertTrue(reason.contains("shiori remote scope DEVICE_ID full"))
+            XCTAssertTrue(reason.contains("shiori remote allow-project PROJECT_ID on"))
         }
 
         let onlineDetail = try decodeDetails("""

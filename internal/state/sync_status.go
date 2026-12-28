@@ -11,6 +11,7 @@ import (
 // Only the daemon updates these files. The grant ID, not a mutable target
 // alias, owns the opt-in. Persisting status must never invalidate a Watch.
 type SyncStatus struct {
+	MachineName string `json:"machineName,omitempty"`
 	DeviceID    string `json:"deviceId"`
 	Name        string `json:"name"`
 	MachineID   string `json:"machineId"`

@@ -132,20 +132,22 @@ The host retains the latest 1,024 events across all filters. An expired cursor p
 
 ## Connect two computers
 
-Update both daemons and apps together and reopen the apps in [daemon mode](configuration.md#desktop-connection). Pairings from before receiver approval must be replaced. Use a private Tailnet. Open **Settings → Computers** on both desktops. The desktop and CLI share the same local registrations.
+Update both daemons and apps together and reopen the apps in [daemon mode](configuration.md#desktop-connection). Use a private Tailnet. The desktop and CLI share local registrations.
 
-1. On the computer whose sessions you want to read, issue a pairing code. On Mac use **Receive**, on Linux choose **Create pairing URI**. If prompted, confirm enabling the HTTPS gateway on the Tailscale address.
-2. On the other computer, add a connection (under **Connections** on Mac). Give it a short local name, paste the single-use URI privately within five minutes and check the requesting device name. Keep the URI out of shell history and logs.
-3. Back on the receiver, verify the pending request and choose the least access needed. **Read-only** permits reading and copying all shared history, including copies from peers. **Execute** also permits session changes in allowed projects. **Full** adds approval answers. Decline requests you do not recognize.
-4. Check the connection and pull once or enable automatic pulls. For two-way sync, repeat the steps in the other direction. See [pull and recovery](#pull-history-from-another-computer). Removing a connection only forgets the local credential. Revoke the device on the receiver to end its access. Existing copies remain.
-5. To run a session, grant remote execution to the project on the receiver. Select a connected computer and project, then review the provider, permission mode and prompt before sending. Inherit uses the provider settings on the receiver. Check the remote session for pending approvals or the latest reply. After an interrupted send, inspect the session ID before doing anything else. A draft can exist even if sending failed.
+1. On the Mac that owns the sessions, open **Settings → Device Sharing → Share This Mac**. Turn on sharing and edit the machine name if needed. It starts with the Mac’s system name. Choose **Add Device** and copy the URI. Canceling invalidates the unused code. Turning sharing off stops the gateway but keeps paired devices.
+2. On the other Mac, open **Device Sharing → Use Other Machines → Add Machine** and paste the single-use URI within five minutes. Keep it out of shell history and logs. The owner supplies the display name. Renames arrive on the next successful sync.
+3. On the sharing Mac, verify the request and choose **Allow** only for a trusted device. The name is self-reported. This grants access to all shared history, execution, file previews, queueing, stopping, archiving, approval answers and handoffs in every current and future registered project. Runs can inherit unrestricted provider permissions. Before enabling handoff writes for the first time, [update all readers and check backups](#continue-on-another-computer). Deny unexpected requests.
+4. History sync starts automatically on the connecting Mac. **Refresh** pulls again. For two-way sync, pair in the other direction too. **Disconnect** forgets the local credential. Revoke the device on the sharing Mac to end its access. Copies remain on the other machine.
+5. Start a new session from the main window, choose the machine, project and provider, and review the prompt. Remote sessions use the owner’s provider settings. Open the synced session in the sidebar for replies and approvals. After an interrupted send, check the session ID before trying again. A draft can exist even if sending failed.
+
+Existing devices retain their original restrictions. For limited access, use the [CLI](#remote-targets) or Linux **Settings → Computers** to issue a pairing URI and choose a scope and allowed projects. Linux connections use local aliases and opt-in history sync.
 
 ### Control an existing session on its owner
 
 On Mac or Linux, open a synced session in the sidebar. The live panel below the saved conversation shows the computer that will run your instruction, its connection status, your access level and the current turn. While the session is selected, Shiori checks the owner about every two seconds. You can still browse the synced copy while the owner is offline.
 
 - Pair this desktop directly with the session owner, even if you downloaded history from a hub. Keep one registration for that owner. A reverse pairing is only needed if the other computer should connect back.
-- On the owner, allow remote execution for the project and grant **Execute** or **Full**. Check the session's permission mode. Inherit uses the owner’s provider settings.
+- For project-limited devices, allow remote execution for the project on the owner and grant **Execute** or **Full**. Check the session's permission mode. Inherit uses the owner’s provider settings.
 - Enter text and choose **Send** to continue the session. This leaves the owner's draft and attachments intact. During a supported run, choose **Queue** to add a message or stop the current run. **Full** also lets you answer pending approval requests. Review the command, reason and scope before choosing an option.
 - If the turn or execution settings change while you type, review the new state before using your text. After an interrupted operation, check the result on the owner before clearing the record. Shiori never automatically resends the operation.
 
@@ -153,12 +155,12 @@ The session continues on its original computer. To start a separate session else
 
 ## Remote targets
 
-Upgrade the daemon, CLI and apps together. Previous pairings are discarded. Keep the daemon on a trusted Tailnet. The following steps give one computer access to another.
+Upgrade the daemon, CLI and apps together. Registrations created before receiver-side approval require pairing again. Keep the daemon on a trusted Tailnet. The following steps give one computer access to another.
 
 1. On the receiver, start the daemon. Run `shiori remote enable-and-pair | cat` to opt in, or `shiori remote pair | cat` to renew the code. Transfer the single-line URI privately. It contains a one-use secret and a CA pin, and expires after five minutes.
 2. On the client, run `shiori remote targets pair NAME`, paste the URI into standard input and signal EOF. Choose a local alias such as `lab`. The client sends its own computer name and waits for approval.
 3. On the receiver, check `shiori remote pending`. Confirm that the request matches the computer you intended to pair. The display name is self-reported. Run `shiori remote approve ID read-only` or `shiori remote deny ID`. Use `execute` for session changes or `full` to also answer approvals. Only the receiver can change scope. After a lost response, check `shiori remote devices`, revoke the same ID if issued, and request a new code.
-4. To enable changes on a project, run `shiori remote allow-project PROJECT_ID on` on the receiver. Remote runs can inherit the receiver’s provider permissions, which may include unrestricted access. This applies to existing execution grants after an upgrade. Update the app and daemon together. Read access covers history outside the allowlist too. Turn a grant off with `shiori remote allow-project PROJECT_ID off`.
+4. To enable changes on a project, run `shiori remote allow-project PROJECT_ID on` on the receiver. Remote runs can inherit the receiver’s provider permissions, which may include unrestricted access. This applies to existing execution grants after an upgrade. Update the app and daemon together. Read access covers history outside the allowlist too. Turn a project grant off with `shiori remote allow-project PROJECT_ID off`. These flags apply only to project-limited devices. To remove a Mac UI grant covering all projects, revoke the device or lower its scope. Returning to Full does not restore the all-project grant.
 
 Local targets and tokens live under `local/`. The client records the scope at pairing. The receiver enforces its current grant on each operation. Removing a target only forgets the local credential. Run `shiori remote revoke DEVICE_ID` on the receiver to revoke it.
 
@@ -175,15 +177,15 @@ shiori remote sync
 shiori remote sync lab off
 ```
 
-Automatic pulls are off for each new pairing. Enable them separately on both sides for two-way replication. An always-on hub can pull from each computer and serve the copies while the originals are offline. A manual pull does not change the setting. Check the last success time, last error and number of new batches with `shiori remote sync lab status`. During a pull, the imported count shows new history batches received so far. Refresh to update it. When idle, it shows the last pull only. A pull with no new batches resets it to zero. Automatic pulls run on enable, daemon startup, changes, reconnect and every five minutes. A credential change requires pairing again and enabling sync on the new registration.
+Automatic pulls start enabled for new Mac UI connections and disabled for CLI and Linux connections. Enable them separately on both sides for two-way replication. An always-on hub can pull from each computer and serve the copies while the originals are offline. A manual pull does not change the setting. Check the last success time, last error and number of new batches with `shiori remote sync lab status`. During a pull, the imported count shows new history batches received so far. Refresh to update it. When idle, it shows the last pull only. A pull with no new batches resets it to zero. Automatic pulls run on enable, daemon startup, changes, reconnect and every five minutes. A credential change requires pairing again and enabling sync on the new registration.
 
 A sequence gap waits for the original. If a namespace stops, use `shiori doctor` and the [recovery instructions](multi-machine.md#synchronization-stop-conditions) on the affected computers. Never repair a conflict by renumbering, splitting, or overwriting batches. Retry with `shiori remote sync lab now` after verifying the originals. History never transfers draft files, device tokens or permission grants and never starts a session. An optional [one-way settings mirror](settings-sync.md) can fetch selected preferences alongside each pull. It requires separate enrollment on both computers.
 
 ### Continue on another computer
 
-Update **every history reader**, including daemons and CLIs, and update the desktop and iPhone apps. Verify your backups. After the first shared handoff event, older readers cannot replay the history. On the receiving computer, enable handoff writes under **Settings → Computers** or run `shiori remote handoff-writes enable --all-readers-updated`. Disabling writes later preserves previous links. See the [rollout requirements](multi-machine.md#3-handoff-and-resume).
+Update **every history reader**, including daemons and CLIs, and update the desktop and iPhone apps. Verify your backups. After the first shared handoff event, older readers cannot replay the history. On Mac, confirm the one-time warning when approving a device. On Linux, enable handoff writes under **Settings → Computers**. You can also run `shiori remote handoff-writes enable --all-readers-updated`. Disabling writes later preserves previous links. See the [rollout requirements](multi-machine.md#3-handoff-and-resume).
 
-On the sending computer, open **Settings → Computers**, check the connection to the target, and choose a project and handoff. You can also use the following commands. Replace the uppercase values with the full machine and session IDs from the source, the project ID on the target, then the fields returned by the previous step. Both computers need a running daemon. The target needs Execute or Full access for the sending device, with the chosen project allowed.
+On Mac, open the source session, choose **Handoff**, select a different machine and project, then review, accept and send. On Linux, use **Settings → Computers**. You can also use the following commands. Replace the uppercase values with the full machine and session IDs from the source, the project ID on the target, then the fields returned by the previous step. Both computers need a running daemon. The target needs Execute or Full access for the sending device, with the chosen project allowed.
 
 ```sh
 printf '%s\n' 'Review the remaining tests.' | shiori remote handoff lab preview OWNER_ID SESSION_ID PROJECT_ID codex sandbox_read_only 3

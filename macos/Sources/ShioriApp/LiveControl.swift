@@ -230,7 +230,6 @@ final class LiveControl {
         unavailable = value == nil
     }
 
-    // Settings can also inspect an unsynced session or a replacement pairing.
     // Only an explicit acknowledgement for the same machine and session clears it.
     func confirmAfterReview(_ operation: LiveOperation, checked: ThreadRef) {
         guard !busy, pending == operation, journal.ref == checked else { return }
@@ -271,7 +270,6 @@ final class LiveControl {
         finish(operation, response: response)
     }
 
-    // Also used by Settings, where targets.answer forwards owner RPC errors.
     // Only explicit refusals clear the journal. A lost response is ambiguous.
     static func localRejection(_ error: Error) -> LiveOutcome? {
         guard let code = (error as? APIError)?.code else { return nil }
@@ -285,8 +283,6 @@ final class LiveControl {
         return LiveOutcome(outcome: "rejected", problem: reason)
     }
 
-    // The settings and session screens serialize their operations through
-    // this same journal, even if one of them closes while awaiting the reply.
     func begin(_ operation: LiveOperation) -> Bool {
         guard !locked, operation.machineId == journal.ref.machineId, operation.id == journal.ref.threadId else { return false }
         result = nil

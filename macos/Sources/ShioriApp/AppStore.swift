@@ -210,6 +210,41 @@ extension ThreadItem {
 @Observable
 final class AppStore {
     let peerConnections = PeerConnections()
+    struct NewSessionRequest: Identifiable {
+        let id = UUID()
+        let project: ProjectItem?
+        let cwd: String?
+    }
+    var newSessionRequest: NewSessionRequest?
+    struct HandoffSheetTarget: Identifiable {
+        let id = UUID()
+        let parent: ThreadItem
+        let preferredMode: HandoffMode?
+        let chooseDestination: Bool
+    }
+    var handoffSheet: HandoffSheetTarget?
+    var canStartSession: Bool {
+        newSessionRequest == nil && handoffSheet == nil && !isHandoffRunning && !peerConnections.operations.awaitingReceipt
+    }
+
+    func sessionDestinations(for source: ThreadItem?) -> [PeerTarget] {
+        daemonConnected ? peerConnections.destinations(for: source) : []
+    }
+
+    func presentHandoff(_ thread: ThreadItem, preferredMode: HandoffMode?) {
+        guard canStartSession else { return }
+        handoffSheet = HandoffSheetTarget(parent: thread, preferredMode: preferredMode,
+                                          chooseDestination: !sessionDestinations(for: thread).isEmpty)
+    }
+
+    func refreshPeerTargets() async {
+        guard let client = liveClient else { return }
+        let revision = peerConnections.targetRevision
+        guard let targets = try? await client.listTargets(), !Task.isCancelled,
+              liveClient === client, revision == peerConnections.targetRevision else { return }
+        peerConnections.targets = targets
+    }
+
     var threads: [ThreadItem] = []
     var selectedThreadId: String?
     var selectedThread: ThreadItem? {
@@ -789,6 +824,7 @@ final class AppStore {
                 let initialThreads = try await client.listThreads()
                 self.daemonConnected = info.daemonStateRoot != nil
                 self.api = client
+                await self.refreshPeerTargets()
                 do {
                     try self.syncApprovalLanguage(.stored(in: self.defaults))
                 } catch {
@@ -832,6 +868,7 @@ final class AppStore {
         let wasDaemon = daemonConnected
         api = nil
         daemonConnected = false
+        peerConnections.targets = []
         coreStatus = nil
         guard let currentAPI else {
             serverProcess.stop()
@@ -925,6 +962,12 @@ final class AppStore {
             knownDraftUpdatedAt = nextKnown
             knownDraftGenerations = nextGenerations
             hasCompletedInitialRefresh = true
+            if daemonConnected, wasInitialized,
+               !latest.lazy.filter(\.readOnly).elementsEqual(threads.lazy.filter(\.readOnly), by: {
+                   $0.ref == $1.ref && $0.updatedAt == $1.updatedAt
+               }) {
+                Task { await refreshPeerTargets() }
+            }
             self.threads = latest
             let selectedDetailChanged: Bool = {
                 guard let current = selectedThread, current.id == selectedThreadId,
@@ -1435,6 +1478,15 @@ final class AppStore {
     }
 
     func createNewDraft(project: ProjectItem? = nil, inCwd: String? = nil) {
+        guard canStartSession else { return }
+        if !sessionDestinations(for: nil).isEmpty {
+            newSessionRequest = NewSessionRequest(project: project, cwd: inCwd)
+            return
+        }
+        createLocalDraft(project: project, inCwd: inCwd)
+    }
+
+    func createLocalDraft(project: ProjectItem?, inCwd: String?) {
         guard !isCreatingDraft else { return }
         isCreatingDraft = true
         Task {
@@ -3106,6 +3158,7 @@ final class AppStore {
                 await client.close()
                 guard self.api === client else { return }
                 self.api = nil
+                self.daemonConnected = false
                 self.fatalError = UIString.storeDaemonLost.text(UILanguage.stored())
             }
         }

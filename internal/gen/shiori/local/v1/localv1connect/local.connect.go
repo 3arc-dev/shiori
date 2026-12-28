@@ -102,6 +102,9 @@ const (
 	// LocalManagementServicePairProcedure is the procedure name of the LocalManagementService's Pair
 	// RPC.
 	LocalManagementServicePairProcedure = "/shiori.local.v1.LocalManagementService/Pair"
+	// LocalManagementServiceDeviceSharingProcedure is the procedure name of the
+	// LocalManagementService's DeviceSharing RPC.
+	LocalManagementServiceDeviceSharingProcedure = "/shiori.local.v1.LocalManagementService/DeviceSharing"
 	// LocalManagementServiceEnableAndPairProcedure is the procedure name of the
 	// LocalManagementService's EnableAndPair RPC.
 	LocalManagementServiceEnableAndPairProcedure = "/shiori.local.v1.LocalManagementService/EnableAndPair"
@@ -362,6 +365,13 @@ var (
 			Procedure:  LocalManagementServicePairProcedure,
 		}
 	})
+	localManagementServiceDeviceSharingSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_shiori_local_v1_local_proto.Services().ByName("LocalManagementService").Methods().ByName("DeviceSharing"),
+			Procedure:  LocalManagementServiceDeviceSharingProcedure,
+		}
+	})
 	localManagementServiceEnableAndPairSpec = sync.OnceValue(func() connect.Spec {
 		return connect.Spec{
 			StreamType: connect.StreamTypeUnary,
@@ -594,6 +604,8 @@ type LocalManagementServiceClient interface {
 	SetMobileNotifications(context.Context, *v1.SetMobileNotificationsRequest) (*v1.SetMobileNotificationsResponse, error)
 	// remote.pair
 	Pair(context.Context, *v1.PairRequest) (*v1.PairResponse, error)
+	// remote.sharing
+	DeviceSharing(context.Context, *v1.DeviceSharingRequest) (*v1.DeviceSharingResponse, error)
 	// remote.enableAndPair
 	EnableAndPair(context.Context, *v1.EnableAndPairRequest) (*v1.EnableAndPairResponse, error)
 	// remote.devices
@@ -698,6 +710,8 @@ type LocalManagementServiceHandler interface {
 	SetMobileNotifications(context.Context, *v1.SetMobileNotificationsRequest) (*v1.SetMobileNotificationsResponse, error)
 	// remote.pair
 	Pair(context.Context, *v1.PairRequest) (*v1.PairResponse, error)
+	// remote.sharing
+	DeviceSharing(context.Context, *v1.DeviceSharingRequest) (*v1.DeviceSharingResponse, error)
 	// remote.enableAndPair
 	EnableAndPair(context.Context, *v1.EnableAndPairRequest) (*v1.EnableAndPairResponse, error)
 	// remote.devices
@@ -770,6 +784,7 @@ func RegisterLocalManagementServiceHandler(server *connect.Server, svc LocalMana
 		connect.Method{Spec: localManagementServiceGetMobileNotificationsSpec(), Handler: adapter.getMobileNotifications},
 		connect.Method{Spec: localManagementServiceSetMobileNotificationsSpec(), Handler: adapter.setMobileNotifications},
 		connect.Method{Spec: localManagementServicePairSpec(), Handler: adapter.pair},
+		connect.Method{Spec: localManagementServiceDeviceSharingSpec(), Handler: adapter.deviceSharing},
 		connect.Method{Spec: localManagementServiceEnableAndPairSpec(), Handler: adapter.enableAndPair},
 		connect.Method{Spec: localManagementServiceListDevicesSpec(), Handler: adapter.listDevices},
 		connect.Method{Spec: localManagementServiceRevokeDeviceSpec(), Handler: adapter.revokeDevice},
@@ -903,6 +918,10 @@ func (UnimplementedLocalManagementServiceHandler) SetMobileNotifications(context
 
 func (UnimplementedLocalManagementServiceHandler) Pair(context.Context, *v1.PairRequest) (*v1.PairResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, "shiori.local.v1.LocalManagementService.Pair is not implemented")
+}
+
+func (UnimplementedLocalManagementServiceHandler) DeviceSharing(context.Context, *v1.DeviceSharingRequest) (*v1.DeviceSharingResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "shiori.local.v1.LocalManagementService.DeviceSharing is not implemented")
 }
 
 func (UnimplementedLocalManagementServiceHandler) EnableAndPair(context.Context, *v1.EnableAndPairRequest) (*v1.EnableAndPairResponse, error) {
@@ -1212,6 +1231,14 @@ func (c *localManagementServiceClient) SetMobileNotifications(ctx context.Contex
 func (c *localManagementServiceClient) Pair(ctx context.Context, req *v1.PairRequest) (*v1.PairResponse, error) {
 	var res v1.PairResponse
 	if err := c.client.CallUnary(ctx, localManagementServicePairSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *localManagementServiceClient) DeviceSharing(ctx context.Context, req *v1.DeviceSharingRequest) (*v1.DeviceSharingResponse, error) {
+	var res v1.DeviceSharingResponse
+	if err := c.client.CallUnary(ctx, localManagementServiceDeviceSharingSpec(), req, &res); err != nil {
 		return nil, err
 	}
 	return &res, nil
@@ -1725,6 +1752,18 @@ func (h localManagementServiceHandler) pair(ctx context.Context, _ connect.Spec,
 		return err
 	}
 	res, err := h.svc.Pair(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h localManagementServiceHandler) deviceSharing(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.DeviceSharingRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.DeviceSharing(ctx, &req)
 	if err != nil {
 		return err
 	}

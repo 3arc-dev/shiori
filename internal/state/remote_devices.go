@@ -11,12 +11,13 @@ import (
 )
 
 type RemoteDevice struct {
-	ID         string             `json:"id"`
-	Name       string             `json:"name"`
-	Scope      domain.RemoteScope `json:"scope"`
-	TokenHash  string             `json:"tokenHash,omitempty"`
-	CreatedAt  time.Time          `json:"createdAt"`
-	LastSeenAt *time.Time         `json:"lastSeenAt,omitempty"`
+	AllProjects bool               `json:"allProjects,omitempty"`
+	ID          string             `json:"id"`
+	Name        string             `json:"name"`
+	Scope       domain.RemoteScope `json:"scope"`
+	TokenHash   string             `json:"tokenHash,omitempty"`
+	CreatedAt   time.Time          `json:"createdAt"`
+	LastSeenAt  *time.Time         `json:"lastSeenAt,omitempty"`
 }
 
 type remoteRegistry struct {
@@ -80,14 +81,14 @@ func (s *Store) SaveRemoteDevices(devices []RemoteDevice) error {
 	return writeJSON(s.RemoteDevicesPath(), remoteRegistry{Version: 2, Devices: devices}, false)
 }
 
-func (tx *Tx) checkDevice(id string, required domain.RemoteScope) error {
+func (tx *Tx) checkDevice(id string, required domain.RemoteScope) (RemoteDevice, error) {
 	devices, err := tx.store.ReadRemoteDevices()
 	if err == nil && id != "" {
 		for _, d := range devices {
 			if d.ID == id && d.Scope.Covers(required) {
-				return nil
+				return d, nil
 			}
 		}
 	}
-	return ErrRemoteForbidden
+	return RemoteDevice{}, ErrRemoteForbidden
 }

@@ -1,6 +1,16 @@
 import ShioriCore
 import SwiftUI
 
+extension PeerScope {
+    func label(_ language: UILanguage) -> String {
+        switch self {
+        case .readOnly: UIString.modeReadOnly.text(language)
+        case .execute: UIString.peerExecute.text(language)
+        case .full: UIString.peerFull.text(language)
+        }
+    }
+}
+
 extension LiveSession {
     // Keep the owner projection separate from the replica, including after rewinds.
     func updates(after synced: [TurnItem]) -> [Turn] {
@@ -108,6 +118,7 @@ struct LiveSessionPanel: View {
         .padding(.vertical, 8)
         .background(.quaternary.opacity(0.3))
         .peerConfirmation($confirmation, language: language)
+        .task(id: control.journal.ref) { await store.refreshPeerTargets() }
         .onDisappear { confirmation = nil; control.detach() }
         .task(id: Watch(client: api.map(ObjectIdentifier.init), revision: control.revision)) {
             await control.observe(api)
@@ -117,7 +128,9 @@ struct LiveSessionPanel: View {
     private var header: some View {
         let live = control.session
         let target = live?.name?.isEmpty == false ? live?.name : nil
-        let owner = target ?? control.journal.ref.machineId
+        let owner = store.peerConnections.targets.first {
+            $0.machineId == live?.machineId && $0.deviceId == live?.deviceId
+        }.map(store.peerConnections.label) ?? target ?? control.journal.ref.machineId
         let online = live?.online == true
         let connection = online ? (ja ? "接続中" : "Online") :
             (live == nil && !control.unavailable ? (ja ? "照会中" : "Checking") : (ja ? "オフライン" : "Offline"))
