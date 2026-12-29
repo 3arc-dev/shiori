@@ -236,17 +236,47 @@ private struct PinnedProjectRowBoundsKey: PreferenceKey {
 
 struct ContentView: View {
     @Environment(\.disclosureTestDriver) private var navigationDriver
-    @Environment(\.colorScheme) private var systemAppearance
-    @State private var themes = ThemePreferences.load()
-    @State private var choosingTheme = false
+    @Environment(\.systemAppearanceOverride) private var systemAppearanceOverride
+    @State private var themes: ThemePreferences
+    @State private var previewThemes: ThemePreferences?
     @State private var editingAppearance = ColorScheme.dark
-    private var palette: EditorPalette? {
-        themes.theme(themes.selection(for: choosingTheme ? editingAppearance : systemAppearance))
-            .flatMap { EditorPalette($0.value) }
+    private let themeDefaults: UserDefaults
+
+    private var systemAppearanceObserver: SystemAppearanceObserver { .shared }
+    private var systemAppearance: ColorScheme {
+        systemAppearanceOverride ?? systemAppearanceObserver.colorScheme
     }
+    private var appliedPalette: EditorPalette? {
+        themes.palette(for: systemAppearance)
+    }
+    private var palette: EditorPalette? {
+        if let previewThemes {
+            return previewThemes.palette(for: editingAppearance)
+        }
+        return appliedPalette
+    }
+    private var windowAppearance: ColorScheme {
+        appliedPalette?.appearance ?? systemAppearance
+    }
+    private var windowAppearanceOverride: ColorScheme? {
+        windowAppearance == systemAppearanceObserver.colorScheme ? nil : windowAppearance
+    }
+    private var choosingTheme: Bool { previewThemes != nil }
     private enum KeyboardPanel { case shortcuts, search }
 
     @Bindable var store: AppStore
+
+    init(
+        store: AppStore,
+        initialThemes: ThemePreferences? = nil,
+        initialPreviewThemes: ThemePreferences? = nil,
+        themeDefaults: UserDefaults = .standard
+    ) {
+        self.store = store
+        self.themeDefaults = themeDefaults
+        _themes = State(initialValue: initialThemes ?? ThemePreferences.load(from: themeDefaults))
+        _previewThemes = State(initialValue: initialPreviewThemes)
+    }
     @Environment(\.appearsActive) private var appearsActive
     @AppStorage(Keymap.setting) private var bindings = Keymap.initial
     @AppStorage(UILanguage.defaultsKey) private var languageRaw = UILanguage.system.rawValue
@@ -358,17 +388,26 @@ struct ContentView: View {
             if store.showsSettings {
                 SettingsView(store: store, chooseTheme: {
                     editingAppearance = systemAppearance
-                    choosingTheme = true
+                    previewThemes = themes
                 }) { store.showsSettings = false }
                 .opacity(choosingTheme ? 0 : 1)
                 .disabled(choosingTheme)
                 .allowsHitTesting(!choosingTheme)
                 .accessibilityHidden(choosingTheme)
-                if choosingTheme {
-                    PaletteSettings(language: language, draft: $themes, target: $editingAppearance) { save in
-                        if save { themes.save(for: editingAppearance) }
-                        else { themes = ThemePreferences.load() }
-                        choosingTheme = false
+                if previewThemes != nil {
+                    PaletteSettings(
+                        language: language,
+                        draft: Binding(
+                            get: { previewThemes ?? themes },
+                            set: { if previewThemes != nil { previewThemes = $0 } }
+                        ),
+                        target: $editingAppearance
+                    ) { save in
+                        if save, var updated = previewThemes {
+                            updated.save(for: editingAppearance, to: themeDefaults)
+                            themes = updated
+                        }
+                        previewThemes = nil
                     }
                 }
             } else if showQuota {
@@ -452,6 +491,7 @@ struct ContentView: View {
         }
         .onChange(of: store.showsSettings) {
             if !store.showsSettings {
+                previewThemes = nil
                 store.requestListRefresh()
                 Task { await store.refreshPeerTargets() }
             }
@@ -464,6 +504,13 @@ struct ContentView: View {
                 presentRename(current)
             }
         }
+        .environment(\.colorScheme, windowAppearance)
+        .background(
+            WindowAppearanceSync(
+                appearance: windowAppearanceOverride,
+                highContrast: systemAppearanceObserver.increaseContrast
+            )
+        )
     }
 
     private func presentRename(_ thread: ThreadItem) {

@@ -2762,6 +2762,7 @@ final class AppStore {
                 let recovery = try await api.fetchApprovalRecovery(id: threadId)
                 for request in recovery.requests {
                     let alert = NSAlert()
+                    alert.window.appearance = NSApp.keyWindow?.appearance ?? NSApp.mainWindow?.appearance
                     let language = UILanguage.stored()
                     alert.messageText = UIString.approvalConfirmTitle.text(language)
                     let stateKey: UIString = switch request.state {
