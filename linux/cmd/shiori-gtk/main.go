@@ -11,6 +11,8 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"sync"
+	"syscall"
 	"time"
 
 	"github.com/3arc-dev/shiori/internal/domain"
@@ -23,10 +25,15 @@ import (
 const desktopID = "dev.3arc.shiori"
 
 func main() {
+	// Validate the installer's pipe before GTK can reuse a missing descriptor.
 	var ready *os.File
 	if os.Getenv("SHIORI_INSTALL_NOTIFY") == "1" {
-		ready = os.NewFile(3, "installer")
 		os.Unsetenv("SHIORI_INSTALL_NOTIFY")
+		var stat syscall.Stat_t
+		if syscall.Fstat(3, &stat) == nil && stat.Mode&syscall.S_IFMT == syscall.S_IFIFO {
+			syscall.CloseOnExec(3)
+			ready = os.NewFile(3, "installer")
+		}
 	}
 	glib.SetApplicationName("Shiori")
 	// D-Bus forbids a component starting with a digit.
@@ -38,13 +45,14 @@ func main() {
 		args := command.Arguments()
 		if ui == nil {
 			ui = newWindow(app)
+			if ready != nil {
+				ui.win.ConnectMap(sync.OnceFunc(func() {
+					fmt.Fprintln(ready, "ready")
+					ready.Close()
+				}))
+			}
 		}
 		ui.win.Present()
-		if ready != nil && ui.win.Mapped() {
-			fmt.Fprintln(ready, "ready")
-			ready.Close()
-			ready = nil
-		}
 		if len(args) > 1 {
 			ref, err := linkRef(args[1])
 			if err != nil || len(args) != 2 {

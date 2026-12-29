@@ -96,18 +96,26 @@ if [[ "$restart" == true ]]; then
   systemctl --user try-restart shiori-daemon.service
 fi
 # A login shell (e.g. over SSH) may not inherit the desktop's display.
-if [[ -z ${WAYLAND_DISPLAY:-} && -z ${DISPLAY:-} ]] && command -v busctl >/dev/null && command -v jq >/dev/null; then
-  while IFS='=' read -r name value; do
-    case $name in
-      WAYLAND_DISPLAY|DISPLAY|XAUTHORITY) export "$name=$value" ;;
-    esac
-  done < <(busctl --user --json=short get-property org.freedesktop.systemd1 \
-    /org/freedesktop/systemd1 org.freedesktop.systemd1.Manager Environment 2>/dev/null |
-    jq -r '.data[] | select(test("^(WAYLAND_DISPLAY|DISPLAY|XAUTHORITY)="))')
+if [[ -z ${WAYLAND_DISPLAY:-} && -z ${DISPLAY:-} ]]; then
+  if command -v busctl >/dev/null && command -v jq >/dev/null; then
+    while IFS= read -r entry; do
+      case $entry in
+        WAYLAND_DISPLAY=?*|DISPLAY=?*|XAUTHORITY=?*) export "$entry" ;;
+      esac
+    done < <(busctl --user --json=short get-property org.freedesktop.systemd1 \
+      /org/freedesktop/systemd1 org.freedesktop.systemd1.Manager Environment 2>/dev/null |
+      jq -r '.data[] | select(test("^(WAYLAND_DISPLAY|DISPLAY|XAUTHORITY)="))')
+  else
+    printf 'No display specified. Looking up the desktop display requires busctl and jq.\n' >&2
+  fi
 fi
 
 # Detach from the terminal, but wait for this copy of GTK to map its window.
-if ! read -r -t 10 ready < <(SHIORI_INSTALL_NOTIFY=1 setsid "$app" 3>&1 </dev/null >/dev/null 2>&1) || [[ $ready != ready ]]; then
-  printf 'Shiori was installed but could not confirm a window. Run %s from your desktop to check startup errors.\n' "$app" >&2
+if IFS= read -r -t 10 ready < <(SHIORI_INSTALL_NOTIFY=1 setsid -f "$app" 3>&1 </dev/null >/dev/null 2>&1); then
+  [[ $ready == ready ]] && exit 0
+elif (( $? > 128 )); then
+  printf 'Shiori was installed but GTK did not map a window within 10 seconds. It may still be starting.\n' >&2
   exit 1
 fi
+printf 'Shiori was installed but failed to open a window. Run %s from your desktop to check startup errors.\n' "$app" >&2
+exit 1
