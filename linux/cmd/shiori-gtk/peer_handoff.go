@@ -6,7 +6,6 @@ import (
 	"strings"
 
 	"github.com/3arc-dev/shiori/internal/socketclient"
-	"github.com/diamondburned/gotk4/pkg/glib/v2"
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
 )
 
@@ -307,65 +306,4 @@ func (h *handoffSheet) show(v *handoffPreview) {
 
 func handoffWriteWarning() string {
 	return tr("Enable receiving handoffs on this computer. Update the CLI, daemon, desktop and iPhone apps on every device and check your backup first. After the first write, downgrades are unsupported. Disabling writes preserves existing links.")
-}
-
-func (p peerPage) handoffWrites(b *gtk.Box) {
-	b.Append(label(tr("Receive handoffs on this computer"), "heading"))
-	warning := handoffWriteWarning()
-	b.Append(paragraph(warning, "dim-label"))
-	controls := column(6)
-	b.Append(controls)
-	var change func(string)
-	change = func(action string) {
-		clear(controls)
-		controls.Append(paragraph(tr("Checking handoff writes…")))
-		if p.w.changingHandoffWrites {
-			// A previous visit is still committing the writer setting.
-			glib.TimeoutAdd(200, func() bool {
-				if !p.live() {
-					return false
-				}
-				if p.w.changingHandoffWrites {
-					return true
-				}
-				change("status")
-				return false
-			})
-			return
-		}
-		args := params{"action": action}
-		if action == "enable" {
-			args["allReadersUpdated"] = true
-		}
-		if action != "status" {
-			p.w.changingHandoffWrites = true
-			p.w.rpc("remote.handoffWrites", args, nil, func(err error) {
-				p.w.changingHandoffWrites = false
-				if err != nil {
-					p.w.notice(errorText(err))
-				}
-				if p.live() {
-					change("status")
-				}
-			})
-			return
-		}
-		var result struct{ Enabled bool }
-		p.call("remote.handoffWrites", args, &result, func(err error) {
-			clear(controls)
-			if err != nil {
-				controls.Append(paragraph(errorText(err), "error"))
-				controls.Append(button(tr("Check status"), func() { change("status") }))
-				return
-			}
-			if result.Enabled {
-				controls.Append(row(8, label(tr("Writes enabled")), button(tr("Disable"), func() { change("disable") })))
-				return
-			}
-			controls.Append(row(8, label(tr("Writes disabled")), button(tr("Enable…"), func() {
-				p.confirm(tr("Have you updated all readers?"), warning, tr("I updated all readers — enable"), func() { change("enable") })
-			})))
-		})
-	}
-	change("status")
 }

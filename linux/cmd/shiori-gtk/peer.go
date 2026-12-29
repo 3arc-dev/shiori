@@ -229,12 +229,13 @@ func (p peerPage) receive(b *gtk.Box) {
 	b.Append(pollError)
 	b.Append(shared)
 	advanced := gtk.NewExpander(tr("Project access and handoff settings"))
-	options := column(8)
-	advanced.SetChild(options)
+	writesLabel, writesToggle := label(""), gtk.NewButton()
+	projects := column(8)
+	advanced.SetChild(column(6, label(tr("Receive handoffs on this computer"), "heading"),
+		paragraph(handoffWriteWarning(), "dim-label"), row(8, writesLabel, writesToggle), projects))
 	advanced.ConnectActivate(func() {
-		if options.FirstChild() == nil {
-			p.handoffWrites(options)
-			p.projectAccess(options)
+		if projects.FirstChild() == nil {
+			p.projectAccess(projects)
 		}
 	})
 	b.Append(advanced)
@@ -258,8 +259,15 @@ func (p peerPage) receive(b *gtk.Box) {
 		identity.SetSensitive(loaded)
 		name.SetEditable(!changing)
 		prefix.SetEditable(!changing)
-		shared.SetSensitive(!changing)
-		advanced.SetSensitive(!changing)
+		shared.SetSensitive(!changing && !p.w.changingHandoffWrites)
+		advanced.SetSensitive(loaded && !changing && !p.w.changingHandoffWrites)
+		if sharing.HandoffWrites {
+			writesLabel.SetText(tr("Writes enabled"))
+			writesToggle.SetLabel(tr("Disable"))
+		} else {
+			writesLabel.SetText(tr("Writes disabled"))
+			writesToggle.SetLabel(tr("Enable…"))
+		}
 		prefix.SetPlaceholderText(domain.DefaultMachinePrefix(name.Text()))
 		problem := identityProblem(name.Text(), prefix.Text(), p.w.peerTargets)
 		enabled.SetSensitive(!changing && (sharing.Enabled || problem == ""))
@@ -299,6 +307,12 @@ func (p peerPage) receive(b *gtk.Box) {
 		return true
 	}
 	finish := func(err error) {
+		if !p.live() {
+			if err != nil {
+				p.w.notice(errorText(err))
+			}
+			return
+		}
 		changing = false
 		if err != nil {
 			status.SetText(errorText(err))
@@ -306,6 +320,36 @@ func (p peerPage) receive(b *gtk.Box) {
 		render()
 		refresh()
 	}
+	// Both the advanced control and first full approval change the same setting.
+	// Finish an approved operation even if the user has since switched tabs.
+	changeWrites := func(on bool, done func(error)) {
+		action := "disable"
+		if on {
+			action = "enable"
+		}
+		p.w.changingHandoffWrites = true
+		var result struct{ Enabled bool }
+		p.w.rpc("remote.handoffWrites", params{"action": action, "allReadersUpdated": on}, &result, func(err error) {
+			p.w.changingHandoffWrites = false
+			if err == nil {
+				sharing.HandoffWrites = result.Enabled
+			}
+			done(err)
+		})
+	}
+	writesToggle.ConnectClicked(func() {
+		if sharing.HandoffWrites {
+			if begin() {
+				changeWrites(false, finish)
+			}
+			return
+		}
+		p.confirm(tr("Have you updated all readers?"), handoffWriteWarning(), tr("I updated all readers — enable"), func() {
+			if begin() {
+				changeWrites(true, finish)
+			}
+		})
+	})
 	changeIdentity := func(action string, done func()) {
 		if !begin() {
 			return
@@ -434,15 +478,20 @@ func (p peerPage) receive(b *gtk.Box) {
 					if !begin() {
 						return
 					}
+					core := p.w.core
 					decide := func(err error) {
 						if err != nil {
 							finish(err)
 							return
 						}
-						p.call("remote.decide", params{"id": req.ID, "approve": true, "scope": scope, "allProjects": all}, nil, finish)
+						if core == nil || !core.Daemon() || core != p.w.core {
+							finish(errors.New(tr("Reconnect to the local daemon and reopen Settings.")))
+							return
+						}
+						p.w.rpc("remote.decide", params{"id": req.ID, "approve": true, "scope": scope, "allProjects": all}, nil, finish)
 					}
 					if writes {
-						p.call("remote.handoffWrites", params{"action": "enable", "allReadersUpdated": true}, nil, decide)
+						changeWrites(true, decide)
 					} else {
 						decide(nil)
 					}

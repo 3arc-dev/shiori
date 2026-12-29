@@ -105,6 +105,7 @@ func (p peerPage) targets(b *gtk.Box) {
 	b.Append(status)
 	b.Append(list)
 	b.Append(paragraph(tr("New machines sync history automatically. To start a session or hand one off, choose the machine in the session header."), "dim-label"))
+	expanded := make(map[string]bool)
 	var generation uint64
 	load = func() {
 		generation++
@@ -167,13 +168,21 @@ func (p peerPage) targets(b *gtk.Box) {
 					head.Append(remove)
 					details := gtk.NewExpander(tr("Computer details"))
 					details.SetChild(options)
+					details.SetExpanded(expanded[target.DeviceID])
+					details.NotifyProperty("expanded", func() { expanded[target.DeviceID] = details.Expanded() })
 					item.Append(details)
 				}
 				if running {
-					glib.TimeoutAdd(2000, func() {
-						if page.live() {
-							load()
+					glib.TimeoutAdd(2000, func() bool {
+						if !page.live() {
+							return false
 						}
+						// Do not invalidate an open confirmation by replacing its row.
+						if !p.win.IsActive() {
+							return true
+						}
+						load()
+						return false
 					})
 				}
 			})
