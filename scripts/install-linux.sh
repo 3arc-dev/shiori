@@ -13,11 +13,13 @@ app="$prefix/bin/shiori-gtk"
 close_legacy_window() {
   local pid=$1 address reply windows= original=${HYPRLAND_INSTANCE_SIGNATURE:-}
   if [[ -z $original && -n ${SWAYSOCK:-} ]]; then
-    swaymsg -q "[pid=$pid title=^Shiori$] kill"
-    return
+    # A stale Sway socket should not prevent Hyprland discovery.
+    if command -v swaymsg >/dev/null && swaymsg -q "[pid=$pid title=^Shiori$] kill"; then
+      return 0
+    fi
   fi
 
-  command -v jq >/dev/null || return 1
+  command -v jq >/dev/null && command -v hyprctl >/dev/null || return 1
   if [[ -n $original ]]; then
     # hyprctl exits 4 when it cannot connect, e.g. after a compositor restart.
     windows=$(hyprctl -j clients 2>/dev/null) || {
