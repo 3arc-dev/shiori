@@ -345,15 +345,12 @@ private struct ReceiveSettings: View {
             ))
             .toggleStyle(.switch)
             .disabled(work.busy || sharing == nil || (sharing?.enabled != true && !validIdentity))
-            HStack {
-                TextField(UIString.peerDeviceName.text(language), text: $name)
-                    .onSubmit { saveName() }
-                TextField(UIString.peerPrefix.text(language), text: $prefix, prompt: Text(machinePrefix("", name: name) ?? ""))
-                    .frame(width: 104)
-                    .onSubmit { saveName() }
-                if changed {
-                    Button(UIString.save.text(language)) { saveName() }.disabled(!validIdentity)
-                }
+            TextField(UIString.peerDeviceName.text(language), text: $name)
+                .onSubmit { saveName() }
+            TextField(UIString.peerPrefix.text(language), text: $prefix, prompt: Text(machinePrefix("", name: name) ?? ""))
+                .onSubmit { saveName() }
+            if changed {
+                Button(UIString.save.text(language)) { saveName() }.disabled(!validIdentity)
             }
             if prefix.isEmpty, proposedPrefix == nil, !name.isEmpty {
                 Text(UIString.peerPrefixRequired.text(language)).foregroundStyle(.secondary)
