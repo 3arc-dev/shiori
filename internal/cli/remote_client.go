@@ -10,6 +10,7 @@ import (
 
 	"github.com/3arc-dev/shiori/internal/domain"
 	"github.com/3arc-dev/shiori/internal/remote"
+	"github.com/3arc-dev/shiori/internal/socketapi"
 	"github.com/3arc-dev/shiori/internal/state"
 )
 
@@ -178,32 +179,51 @@ func (c *commandLine) remoteTargets(root string, args []string) error {
 		if opts.help {
 			usage := "Usage: shiori remote targets " + args[0] + " NAME"
 			if args[0] == "pair" {
-				usage += " (read pairing URI from stdin)"
+				usage += " (read pairing URI from stdin, omit NAME to use the daemon and enable automatic sync)"
 			}
 			_, err = fmt.Fprintln(c.out, usage)
 			return err
 		}
 	}
 	if len(args) > 0 && args[0] == "pair" {
-		if len(args) != 2 {
-			return errors.New("usage: remote targets pair NAME (read pairing URI from stdin)")
+		if len(args) > 2 || len(args) == 2 && args[1] == "" {
+			return errors.New("usage: remote targets pair [NAME] (read pairing URI from stdin)")
 		}
 		b, err := io.ReadAll(io.LimitReader(c.in, 2049))
 		if err != nil {
 			return err
 		}
-		name, err := os.Hostname()
-		if err != nil || name == "" {
-			return errors.New("Could not determine the requesting computer name")
-		}
-		store, err := state.Open(root)
+		config, err := readRemoteConfig(root)
 		if err != nil {
 			return err
+		}
+		name := config.MachineName
+		if name == "" {
+			name, err = os.Hostname()
+		}
+		if err != nil || !remote.ValidDeviceName(name) {
+			return errors.New("Set a valid machine name with shiori remote sharing rename NAME")
 		}
 		fmt.Fprintln(c.stderr, "Waiting for approval on the receiving machine for", name)
-		target, err := pairTarget(c.ctx, store, pairTargetRequest{Name: args[1], URI: string(b), DeviceName: name})
-		if err != nil {
-			return err
+		var target targetInfo
+		if len(args) == 1 {
+			client, err := socketapi.DialUI(c.ctx, root)
+			if err != nil {
+				return err
+			}
+			defer client.Close()
+			if err := client.Call(c.ctx, "targets.pair", map[string]string{"name": "", "uri": string(b), "deviceName": name}, &target); err != nil {
+				return err
+			}
+		} else {
+			store, err := state.Open(root)
+			if err != nil {
+				return err
+			}
+			target, err = pairTarget(c.ctx, store, pairTargetRequest{Name: args[1], URI: string(b), DeviceName: name})
+			if err != nil {
+				return err
+			}
 		}
 		_, err = fmt.Fprintf(c.out, "Paired target %s (device %s, scope %s)\n", target.Name, target.DeviceID, target.Scope)
 		return err
@@ -226,7 +246,7 @@ func (c *commandLine) remoteTargets(root string, args []string) error {
 		return err
 	}
 	if opts.help {
-		_, err = fmt.Fprintln(c.out, "Usage: shiori remote targets [--json] | pair NAME | remove NAME")
+		_, err = fmt.Fprintln(c.out, "Usage: shiori remote targets [--json] | pair [NAME] | remove NAME")
 		return err
 	}
 	if len(opts.args) > 0 {
