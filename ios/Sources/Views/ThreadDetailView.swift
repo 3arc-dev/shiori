@@ -139,6 +139,7 @@ struct ThreadDetailView: View {
                    ref.canOpen(in: store.threads) {
                     Button {
                         do {
+                            guard liveOwner == nil else { return }
                             liveOwner = try store.openOwner(target, ref: ref)
                         } catch { store.message = error.localizedDescription }
                     } label: {
@@ -348,6 +349,7 @@ private struct OwnerSessionView: View {
     @ObservedObject var store: AppStore
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var phase
+    @State private var confirmDiscard = false
 
     var body: some View {
         NavigationStack {
@@ -356,7 +358,15 @@ private struct OwnerSessionView: View {
                     .environmentObject(store)
                     .toolbar {
                         ToolbarItem(placement: .cancellationAction) {
-                            Button(UIString.close.text(store.language)) { dismiss() }.disabled(store.busy)
+                            Button(UIString.close.text(store.language)) {
+                                if store.ownerText.isEmpty { dismiss() }
+                                else { confirmDiscard = true }
+                            }
+                            .disabled(store.busy)
+                            .confirmationDialog(store.language == .japanese ? "入力を破棄しますか？" : "Discard unsent input?",
+                                                isPresented: $confirmDiscard, titleVisibility: .visible) {
+                                Button(store.language == .japanese ? "破棄" : "Discard", role: .destructive) { dismiss() }
+                            }
                         }
                     }
             }
@@ -373,6 +383,12 @@ private struct OwnerComposer: View {
     @Binding var prompt: String
     @Binding var editing: AppStore.OwnerPrompt?
 
+    private func summary(_ value: AppStore.OwnerPrompt) -> String {
+        let action = value.queue ? (store.language == .japanese ? "キューに追加" : "Queue") : UIString.send.text(store.language)
+        let mode = value.mode?.rawValue ?? UIString.defaultValue.text(store.language)
+        return "\(action) · \(value.provider.displayName) · \(mode)"
+    }
+
     var body: some View {
         let japanese = store.language == .japanese
         let current = store.ownerPrompt
@@ -388,9 +404,7 @@ private struct OwnerComposer: View {
             .lineLimit(2...5)
             .disabled(store.busy)
             if !prompt.isEmpty, let editing, editing != current {
-                let action = current.queue ? (japanese ? "キューに追加" : "Queue") : UIString.send.text(store.language)
-                let mode = current.mode?.rawValue ?? UIString.defaultValue.text(store.language)
-                Text("\(action) · \(current.provider.displayName) · \(mode)").font(.footnote)
+                Text(summary(editing) + " → " + summary(current)).font(.footnote)
                 if editing.turnID != current.turnID || editing.generation != current.generation {
                     Text(japanese ? "所有側のターンまたは下書きが変わりました。" : "The owner’s turn or draft changed.").font(.footnote)
                 }
