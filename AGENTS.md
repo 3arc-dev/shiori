@@ -8,9 +8,9 @@
 
 # Feature parity
 
-- When a feature lands on macOS or Linux first, add it to the other platform whenever possible.
-- When you add a macOS or Linux feature that users can operate from an iPhone, support it in the iPhone app too.
-- Make all basic operations available through the CLI.
+- If a feature ships on macOS or Linux first, bring it to the other platform in a follow-up change where possible.
+- Support every macOS or Linux feature that users can control from an iPhone in the iPhone app.
+- Make all basic functionality available through the CLI.
 
 # Shell commands
 
