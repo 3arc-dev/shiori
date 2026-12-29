@@ -157,7 +157,7 @@ swaymsg() {
 # Lua-based Hyprland and older Hyprlang releases use different dispatchers.
 hyprctl() {
     [[ $compositor != sway ]] || return 1
-    if [[ $compositor == stale ]]; then
+    if [[ $compositor == stale || $compositor == missing ]]; then
         if [[ $1 == dispatch && ( $HYPRLAND_INSTANCE_SIGNATURE != running || -e $HOME/no-dispatch ) ]]; then
             touch "$HOME/unexpected-dispatch"
             return 1
@@ -228,17 +228,17 @@ export legacy_pid compositor clients
     [[ ! -e "$HOME/unexpected-dispatch" ]]
     rm "$HOME/no-dispatch"
 )
-for compositor in sway lua hyprlang stale; do
+for compositor in sway lua hyprlang stale missing; do
     legacy_pid="$app"
     clients='{"pid":'"$legacy_pid"',"title":"Shiori","mapped":true,"address":"0xabc"}'
     if [[ $compositor == sway ]]; then
         export SWAYSOCK=fixture
-    else
+    elif [[ $compositor != missing ]]; then
         export HYPRLAND_INSTANCE_SIGNATURE=fixture
     fi
     key ctrl+a
     xdotool type "$compositor draft"
-    if [[ $compositor == stale ]]; then
+    if [[ $compositor == stale || $compositor == missing ]]; then
         mkdir -p "$HOME/runtime/hypr"/{dead,fixture,other,running}
         XDG_RUNTIME_DIR="$HOME/runtime" check_update 42 2>"$HOME/probes"
         [[ ! -s "$HOME/probes" && ! -e "$HOME/unexpected-dispatch" ]]
