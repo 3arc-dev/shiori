@@ -158,9 +158,14 @@ swaymsg() {
 hyprctl() {
     [[ $compositor != sway ]] || return 1
     if [[ $# == 2 && $1 == -j && $2 == clients ]]; then
-        printf '[{"pid":%s,"title":"Shiori","mapped":true,"address":"0xabc"}]\n' "$legacy_pid"
+        printf '[{"pid":0,"mapped":true},{"pid":%s,"mapped":false},%s]\n' "$legacy_pid" "$clients"
         return
     fi
+    if [[ $compositor == unsafe ]]; then
+        touch "$HOME/unexpected-dispatch"
+        return 1
+    fi
+    [[ $compositor != rejected ]] || return 1
     [[ $1 == dispatch ]] || return 1
     if [[ $# == 2 && $2 == "hl.dsp.window.close({window='address:0xabc'})" ]]; then
         if [[ $compositor == hyprlang ]]; then
@@ -175,14 +180,33 @@ hyprctl() {
     echo ok
 }
 export -f gdbus swaymsg hyprctl
-export legacy_pid compositor
+export legacy_pid compositor clients
+# Stop at the first manual wait, without sleeping for 60 seconds.
+(
+    export HYPRLAND_INSTANCE_SIGNATURE=fixture
+    sleep() { exit 43; }
+    export -f sleep
+    legacy_pid="$app"
+    window='{"pid":'"$legacy_pid"',"title":"Shiori","mapped":true,"address":"0xabc"}'
+    compositor=unsafe
+    for clients in "$window,$window" "${window/Shiori/Dialog}" "${window/0xabc/invalid}"; do
+        check_update 43
+        [[ ! -e "$HOME/unexpected-dispatch" ]]
+    done
+    compositor=rejected
+    clients="$window"
+    check_update 43 2>"$HOME/rejected"
+    grep -q 'Close its window manually' "$HOME/rejected"
+)
 for compositor in sway lua hyprlang; do
     legacy_pid="$app"
+    clients='{"pid":'"$legacy_pid"',"title":"Shiori","mapped":true,"address":"0xabc"}'
     if [[ $compositor == sway ]]; then
         export SWAYSOCK=fixture
     else
         export HYPRLAND_INSTANCE_SIGNATURE=fixture
     fi
+    key ctrl+a
     xdotool type "$compositor draft"
     check_update 42
     wait "$app"
@@ -192,7 +216,7 @@ for compositor in sway lua hyprlang; do
     wait_for has_input "$compositor draft"
 done
 unset -f gdbus swaymsg hyprctl
-unset legacy_pid compositor
+unset legacy_pid compositor clients
 
 # Exercise GdkPixbuf on a real display. The core only accepts JPEGs up to
 # 2048 pixels per side and 160 KiB. Paste an oversized PNG into the draft.
