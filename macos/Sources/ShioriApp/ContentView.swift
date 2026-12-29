@@ -261,7 +261,7 @@ struct ContentView: View {
     @State private var copiedHeaderShortId: String?
     @State private var sidebarVisibility: NavigationSplitViewVisibility = .automatic
     private enum EditorFocus { case settings, messages }
-    private enum Setting { case provider, model, effort }
+    private typealias Setting = ComposerModelPicker.Field
     @FocusState private var editorFocus: EditorFocus?
     @State private var selectedSetting: Setting = .provider
     @State private var openModelTrigger = 0
@@ -287,7 +287,6 @@ struct ContentView: View {
     @State private var previewPaneWidth: CGFloat?
     @State private var isCompactForFilePreview = false
     @State private var editorControlsHeight: CGFloat?
-    @State private var showsModelOptions = false
     @State private var visibleEnd: ThreadReadPosition?
     @State private var scrollCoalescer = ScrollToBottomCoalescer()
 
@@ -415,26 +414,13 @@ struct ContentView: View {
         .sheet(item: $projectSheet) { target in
             ProjectEditorSheet(store: store, existing: target.existing, initialCwd: target.initialCwd)
         }
-        .sheet(item: $store.newSessionRequest) { request in
-            SessionDestination(store: store, language: language, source: nil, allowLocal: true) {
-                HStack {
-                    Button(UIString.cancel.text(language)) { store.newSessionRequest = nil }
-                        .keyboardShortcut(.cancelAction)
-                    Spacer()
-                    Button(UIString.newSession.text(language)) {
-                        store.newSessionRequest = nil
-                        store.createLocalDraft(project: request.project, inCwd: request.cwd)
-                    }
-                    .keyboardShortcut(.defaultAction)
-                }.padding(18)
-            }
-        }
+        .peerConfirmation($store.remoteConfirmation, language: language)
         .sheet(item: $store.handoffSheet) { target in
             if !target.chooseDestination {
                 HandoffSheet(store: store, parent: target.parent, preferredMode: target.preferredMode)
             } else {
                 SessionDestination(store: store, language: language, source: target.parent,
-                                   allowLocal: canHandoffLocally(target.parent)) {
+                                   allowLocal: canHandoffLocally(target.parent), selected: target.destination) {
                     HandoffSheet(store: store, parent: target.parent, preferredMode: target.preferredMode)
                 }
             }
@@ -460,6 +446,10 @@ struct ContentView: View {
             sidebarVisibility = .all
         }
         .onChange(of: store.showsSettings) {
+            if !store.showsSettings {
+                store.requestListRefresh()
+                Task { await store.refreshPeerTargets() }
+            }
             if store.showsSettings && keyboardPanel == .search { dismissKeyboardPanel(restoreFocus: false) }
         }
         .onChange(of: store.renameThreadTrigger) {
@@ -490,7 +480,7 @@ struct ContentView: View {
         case .sidebar: return previewedFile == nil || !isCompactForFilePreview
         case .messages: return store.canFocusMessages
         case .search, .newProject: return true
-        case .newSession: return !store.isSelectingThread && !store.isSending && store.currentSessionDirectory != nil
+        case .newSession: return !store.isSelectingThread && !store.isSending
         case .back: return store.canVisitSession(older: true)
         case .forward: return store.canVisitSession(older: false)
         case .nextUnread: return !store.isSelectingThread && store.nextUnreadId != nil
@@ -564,9 +554,7 @@ struct ContentView: View {
             messageFocusTrigger += 1
         case .search: showKeyboardPanel(.search)
         case .newSession:
-            if let cwd = store.currentSessionDirectory {
-                store.createNewDraft(inCwd: cwd)
-            }
+            store.createNewDraft()
         case .newProject: openProjectCreation()
         case .back: store.visitSession(older: true)
         case .forward: store.visitSession(older: false)
@@ -602,7 +590,7 @@ struct ContentView: View {
             return String(format: UIString.deleteThreadQuestion.text(language), thread.title)
         case .deleteProject(let project):
             return String(format: UIString.unregisterQuestion.text(language), project.name)
-        case .switchProvider(_, let from, let to):
+        case .switchProvider(_, let from, let to, _):
             return String(format: UIString.switchProviderQuestion.text(language), from.displayName, to.displayName)
         case nil:
             return ""
@@ -1354,7 +1342,7 @@ struct ContentView: View {
         let isSelected = (store.selectedThreadId == thread.id)
         let isUnread = store.isThreadUnread(thread)
         let help = sidebarThreadHelpText(thread)
-        let sessionNumber = "#:\(thread.displayShortId)"
+        let sessionNumber = thread.sidebarSessionID
         let hidden = childrenCollapsed ? children : []
         return Button {
             sidebarCursor.id = thread.id
@@ -2169,20 +2157,8 @@ struct ContentView: View {
     }
 
     private func threadHeader(_ thread: ThreadItem) -> some View {
-        let isInitialDraft = (thread.turns.isEmpty || thread.isForkDraft) && !thread.isArchived && !thread.readOnly
-        let provider = (!thread.isArchived && !thread.readOnly) ? store.activeEditorProvider : thread.provider
-        let owner = thread.readOnly ? store.threads.first {
-            $0.id == thread.id && $0.ownerMachineId == thread.ownerMachineId
-        }?.ownerDisplayName ?? thread.ownerMachineId : nil
-        let metadata = [
-            owner.map { "→ " + $0 },
-            provider.displayName,
-            isInitialDraft ? nil : thread.model,
-            isInitialDraft || provider.embedsEffortInModel ? nil : thread.effort?.localizedContentLabel(language),
-            !isInitialDraft && thread.fast == true ? UIString.fast.text(language) : nil,
-        ].compactMap { $0 }.joined(separator: " · ")
-
-        let sessionNumber = "#:\(thread.displayShortId)"
+        let listed = store.threads.first { $0.id == thread.id && $0.ownerMachineId == thread.ownerMachineId }
+        let sessionNumber = (listed ?? thread).sidebarSessionID
         let copiedShortId = (copiedHeaderShortId == thread.id)
 
         return HStack(alignment: .top, spacing: 14) {
@@ -2257,27 +2233,8 @@ struct ContentView: View {
                     }
                 }
 
-                HStack(spacing: 10) {
-                    Text(metadata)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                        .help(metadata)
-                    if !isInitialDraft || thread.isForkDraft {
-                        Button {
-                            store.revealInFinder(thread.cwd)
-                        } label: {
-                            Label(URL(fileURLWithPath: thread.cwd).lastPathComponent, systemImage: "folder")
-                                .lineLimit(1)
-                        }
-                        .buttonStyle(.plain)
-                        .help(String(format: UIString.openFinderPath.text(language), thread.cwd))
-                        if let directories = thread.additionalDirs, !directories.isEmpty {
-                            Text(String(format: UIString.moreDirectories.text(language), Int64(directories.count)))
-                                .lineLimit(1)
-                                .help(directories.joined(separator: "\n"))
-                        }
-                    }
-                }
+                SessionLocation(store: store, thread: thread, ownerName: listed?.ownerDisplayName, language: language,
+                                canHandoff: canHandoff(thread))
                 .shioriFont(.caption)
                 .foregroundStyle(Color(nsColor: palette.map { $0.text(on: $0[1], secondary: true) } ?? .secondaryLabelColor))
             }
@@ -2625,15 +2582,8 @@ struct ContentView: View {
             editorFocus = .messages
         } else {
             selectedSetting = settings[next]
-            if compact && (selectedSetting == .effort || !thread.turns.isEmpty || thread.rewindTurnId != nil) {
-                showsModelOptions = true
-            }
             editorFocus = .settings
         }
-    }
-
-    private func settingRing(_ setting: Setting) -> some View {
-        KeyboardFocusRing(focused: editorFocus == .settings && selectedSetting == setting, surface: .controlBackgroundColor)
     }
 
     private func handleMessageKey(_ press: KeyPress, thread: ThreadItem, compact: Bool) -> KeyPress.Result {
@@ -2701,12 +2651,10 @@ struct ContentView: View {
     }
 
     private func editorView(_ thread: ThreadItem, compact: Bool) -> some View {
-        let isInitialDraft = thread.turns.isEmpty && thread.rewindTurnId == nil
-        let canEditCwd = isInitialDraft && thread.forkFrom == nil && !thread.status.isActive && !store.isSending
         let canEditOptions = !thread.status.isActive && !store.isSending
         let activeProvider = store.activeEditorProvider
         let lowQuota = store.editorLowQuota
-        let permissionMode = PermissionMode.displayed(stored: thread.permissionMode, provider: activeProvider)
+        let permissionMode = PermissionMode.displayed(stored: store.remoteDraft?.mode ?? thread.permissionMode, provider: activeProvider)
         let caps = providerUICapabilities(
             for: activeProvider,
             selectedModelOrBase: store.draftModel,
@@ -2717,169 +2665,6 @@ struct ContentView: View {
             PermissionRequestsView(store: store, showsHeading: false)
             if let queued = thread.queuedMessages, !queued.isEmpty {
                 QueuedMessagesView(thread: thread, messages: queued, store: store, compact: compact)
-            }
-
-            if isInitialDraft && thread.forkFrom == nil {
-                HStack(spacing: 10) {
-                    TextField(UIString.workingDirectory.text(language), text: $store.draftCwd)
-                        .accessibilityLabel(UIString.workingDirectory.text(language))
-                        .textFieldStyle(.roundedBorder)
-                        .disabled(!canEditCwd)
-                        .onChange(of: store.draftCwd) { _, _ in
-                            guard !store.isSyncingEditor, canEditCwd else { return }
-                            store.loadSkillsForCurrentEditor()
-                            store.scheduleDraftSave()
-                        }
-
-                    Button {
-                        store.chooseWorkingDirectory()
-                    } label: {
-                        Label(UIString.chooseWorkingFolder.text(language), systemImage: "folder")
-                            .labelStyle(.iconOnly)
-                    }
-                    .help(UIString.chooseWorkingFolderHelp.text(language))
-                    .disabled(!canEditCwd)
-                }
-            }
-
-            let modelControls = HStack(spacing: 10) {
-                Picker(UIString.provider.text(language), selection: Binding(
-                    get: { store.draftProvider },
-                    set: { store.requestProviderChange(to: $0) }
-                )) {
-                    ForEach(ProviderKind.allCases.filter { $0 == store.draftProvider || store.sessionProviders.contains($0) }) { provider in
-                        Text(provider.isDisabled ? String(format: UIString.providerDisabled.text(language), provider.displayName) : provider.displayName)
-                            .tag(provider)
-                            .disabled(provider.isDisabled)
-                    }
-                }
-                .id(store.providerPickerRevision)
-                .overlay { settingRing(.provider) }
-                .labelsHidden()
-                .frame(width: 124)
-                .disabled(!canEditOptions)
-                .help(
-                    isInitialDraft || thread.isForkDraft || thread.rewindTurnId != nil
-                        ? UIString.chooseProvider.text(language)
-                        : UIString.switchProviderHelp.text(language)
-                )
-
-                ModelPickerButton(
-                    selection: $store.draftModel,
-                    options: caps.modelOptions,
-                    recentIds: store.recentModels(for: activeProvider),
-                    isLoading: store.isLoadingModels,
-                    disabled: !canEditOptions,
-                    openTrigger: openModelTrigger,
-                    onClose: { didSelect in
-                        if didSelect {
-                            DispatchQueue.main.async {
-                                store.focusPromptTrigger += 1
-                            }
-                        }
-                    }
-                ) { newModel in
-                    guard !store.isSyncingEditor, canEditOptions else { return }
-                    store.recordRecentModel(provider: activeProvider, modelId: newModel)
-                    let nextCaps = providerUICapabilities(
-                        for: activeProvider,
-                        selectedModelOrBase: newModel,
-                        catalog: store.modelCatalog
-                    )
-                    store.draftEffort = nextCaps.defaultEffort
-                    store.recordCurrentEditorModelSettings()
-                    store.scheduleDraftSave()
-                }
-                .frame(minWidth: 132, idealWidth: 220, maxWidth: 270)
-                .overlay { settingRing(.model) }
-
-                Button {
-                    Task { await store.loadModels(refresh: true) }
-                } label: {
-                    Label(UIString.reloadModels.text(language), systemImage: "arrow.clockwise")
-                        .labelStyle(.iconOnly)
-                }
-                .buttonStyle(.borderless)
-                .disabled(store.isLoadingModels)
-                .help(UIString.reloadModelsHelp.text(language))
-            }
-
-            let tuningControls = HStack(spacing: 10) {
-                if !caps.availableEfforts.isEmpty {
-                    Picker(UIString.reasoningEffort.text(language), selection: $store.draftEffort) {
-                        if caps.allowsUnspecifiedEffort {
-                            Text(UIString.defaultValue.text(language)).tag(EffortLevel?.none)
-                        }
-                        ForEach(caps.availableEfforts) { level in
-                            Text(level.localizedContentLabel(language)).tag(Optional(level))
-                        }
-                    }
-                    .labelsHidden()
-                    .help(UIString.reasoningEffortHelp.text(language))
-                    .frame(maxWidth: 135)
-                    .overlay { settingRing(.effort) }
-                    .disabled(!canEditOptions)
-                    .onChange(of: store.draftEffort) { _, _ in
-                        guard !store.isSyncingEditor, canEditOptions else { return }
-                        store.recordCurrentEditorModelSettings()
-                        store.scheduleDraftSave()
-                    }
-                }
-
-                if caps.supportsFast {
-                    Toggle(UIString.fast.text(language), isOn: $store.draftFast)
-                        .toggleStyle(.checkbox)
-                        .fixedSize()
-                        .disabled(!canEditOptions)
-                        .help(UIString.fastHelp.text(language))
-                        .onChange(of: store.draftFast) { _, _ in
-                            guard !store.isSyncingEditor, canEditOptions else { return }
-                            store.recordCurrentEditorModelSettings()
-                            store.scheduleDraftSave()
-                        }
-                }
-            }
-
-            let settings = ViewThatFits(in: .horizontal) {
-                HStack(spacing: 10) {
-                    modelControls
-                    tuningControls
-                }
-                VStack(alignment: .leading, spacing: 8) {
-                    modelControls
-                    if !caps.availableEfforts.isEmpty || caps.supportsFast {
-                        tuningControls
-                    }
-                }
-            }
-
-            HStack(alignment: .top, spacing: 10) {
-                if compact {
-                    VStack(alignment: .leading, spacing: 6) {
-                        if isInitialDraft { modelControls }
-                        if !isInitialDraft || !caps.availableEfforts.isEmpty || caps.supportsFast {
-                            DisclosureGroup(isExpanded: $showsModelOptions) {
-                                if isInitialDraft { tuningControls } else { settings }
-                            } label: {
-                                let model = caps.modelOptions.first { $0.id == store.draftModel }?.label
-                                    ?? (store.draftModel.isEmpty ? UIString.defaultValue.text(language) : store.draftModel)
-                                Label(isInitialDraft ? UIString.contentModel.text(language) :
-                                        "\(activeProvider.displayName) · \(model)", systemImage: "slider.horizontal.3")
-                                    .shioriFont(.callout)
-                                    .lineLimit(1)
-                                    .truncationMode(.middle)
-                            }
-                        }
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                } else {
-                    settings.frame(maxWidth: .infinity, alignment: .leading)
-                }
-                if let tool = store.editorQuotaTool {
-                    QuotaSummaryButton(store: store, tool: tool)
-                        .id(tool)
-                        .padding(.top, 4)
-                }
             }
 
             if thread.isForkDraft {
@@ -2925,37 +2710,6 @@ struct ContentView: View {
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { editorControlsHeight = $0 }
             }
             .frame(maxHeight: editorControlsHeight)
-            .focusable()
-            .focusEffectDisabled()
-            .focused($editorFocus, equals: .settings)
-            .onKeyPress { press in
-                guard editorFocus == .settings else { return .ignored }
-                let action = press.binding("options")
-                if action == "nextField" || action == "previousField" {
-                    focusSettings(backwards: action == "previousField", thread: thread, compact: compact)
-                    return .handled
-                }
-                guard canEditOptions else { return .ignored }
-                if selectedSetting == .model && (action == "open" || action == "next") {
-                    openModelTrigger += 1
-                    return .handled
-                }
-                guard action == "previous" || action == "next" else { return .ignored }
-                let delta = action == "previous" ? -1 : 1
-                if selectedSetting == .provider {
-                    let providers = ProviderKind.allCases.filter { !$0.isDisabled && store.sessionProviders.contains($0) }
-                    if let index = providers.firstIndex(of: store.draftProvider), providers.indices.contains(index + delta) {
-                        store.requestProviderChange(to: providers[index + delta])
-                    }
-                } else if selectedSetting == .effort {
-                    let levels = (caps.allowsUnspecifiedEffort ? [nil] : []) + caps.availableEfforts.map(Optional.some)
-                    if let index = levels.firstIndex(of: store.draftEffort), levels.indices.contains(index + delta) {
-                        store.draftEffort = levels[index + delta]
-                    }
-                } else { return .ignored }
-                return .handled
-            }
-            .onChange(of: thread.id) { showsModelOptions = false }
             .id(thread.id)
 
             PromptComposer(
@@ -2970,7 +2724,43 @@ struct ContentView: View {
                     if backwards { editorFocus = .messages }
                     else { focusSettings(backwards: false, thread: thread, compact: compact) }
                 }
-            )
+            ) {
+                ComposerModelPicker(store: store, language: language,
+                                    focusedField: editorFocus == .settings ? selectedSetting : nil,
+                                    openTrigger: openModelTrigger, disabled: !canEditOptions)
+                    .focusable()
+                    .focusEffectDisabled()
+                    .focused($editorFocus, equals: .settings)
+                    .onKeyPress { press in
+                        guard editorFocus == .settings else { return .ignored }
+                        let action = press.binding("options")
+                        if action == "nextField" || action == "previousField" {
+                            focusSettings(backwards: action == "previousField", thread: thread, compact: compact)
+                            return .handled
+                        }
+                        guard canEditOptions else { return .ignored }
+                        if action == "open" || (selectedSetting == .model && action == "next") {
+                            openModelTrigger += 1
+                            return .handled
+                        }
+                        guard action == "previous" || action == "next" else { return .ignored }
+                        let delta = action == "previous" ? -1 : 1
+                        if selectedSetting == .provider {
+                            let providers = ProviderKind.allCases.filter { !$0.isDisabled && store.sessionProviders.contains($0) }
+                            if let index = providers.firstIndex(of: store.draftProvider), providers.indices.contains(index + delta) {
+                                store.requestProviderChange(to: providers[index + delta])
+                            }
+                        } else if selectedSetting == .effort {
+                            let levels = (caps.allowsUnspecifiedEffort ? [nil] : []) + caps.availableEfforts.map(Optional.some)
+                            if let index = levels.firstIndex(of: store.draftEffort), levels.indices.contains(index + delta) {
+                                store.draftEffort = levels[index + delta]
+                                store.recordCurrentEditorModelSettings()
+                                store.scheduleDraftSave()
+                            }
+                        } else { return .ignored }
+                        return .handled
+                    }
+            }
             .fixedSize(horizontal: false, vertical: true)
             .id(thread.rewindTurnId)
             .id(thread.id)
@@ -3000,7 +2790,7 @@ extension ThreadItem {
 }
 
 // Keep draft and cursor observation local so typing doesn't rebuild the conversation or model controls.
-private struct PromptComposer: View {
+private struct PromptComposer<ModelControl: View>: View {
     @Environment(\.editorPalette) private var palette
     let store: AppStore
     let thread: ThreadItem
@@ -3012,6 +2802,7 @@ private struct PromptComposer: View {
     let rewindTrigger: Int
     let onEscape: () -> Void
     let onTab: (Bool) -> Void
+    @ViewBuilder let modelControl: () -> ModelControl
 
     @State private var showsAttachments = false
     @State private var promptFocused = false
@@ -3136,31 +2927,33 @@ private struct PromptComposer: View {
                     .help(UIString.attachImageHelp.text(language))
                     .disabled(!canType)
 
-                    Button {
-                        insertSkillTrigger(in: displayedPrompt)
-                    } label: {
-                        Label(UIString.insertSkill.text(language), systemImage: "sparkles")
-                            .labelStyle(.iconOnly)
-                    }
-                    .buttonStyle(.borderless)
-                    .help(String(format: UIString.insertSkillHelp.text(language), "/"))
-                    .disabled(!canType)
+                    modelControl().frame(minWidth: 80, maxWidth: 330)
 
                     Picker(UIString.permissionMode.text(language), selection: Binding(
                         get: { permissionMode },
-                        set: { store.setPermissionMode($0) }
+                        set: {
+                            if store.remoteDraft != nil { store.destinations[thread.id]?.mode = $0 }
+                            else { store.setPermissionMode($0) }
+                        }
                     )) {
-                        ForEach(permissionModes(for: activeProvider)) { mode in
+                        ForEach(permissionModes(for: activeProvider).filter { mode in
+                            store.remoteDraft == nil || ![PermissionMode.allowAll, .agyTurbo, .sandboxDangerFullAccess, .claudeDontAsk, .claudeBypass, .cursorForce].contains(mode)
+                        }) { mode in
                             Text(mode.localizedContentLabel(for: activeProvider, language: language)).tag(mode)
                         }
                     }
                     .labelsHidden()
                     .pickerStyle(.menu)
-                    .frame(maxWidth: 265)
+                    .lineLimit(1)
+                    .frame(minWidth: 64, maxWidth: compact ? 115 : 190)
                     .help(canEditOptions ? UIString.permissionNextMessage.text(language) : UIString.permissionLocked.text(language))
                     .disabled(!canEditOptions)
 
                     Spacer(minLength: 0)
+                    if let tool = store.editorQuotaTool {
+                        QuotaSummaryButton(store: store, tool: tool)
+                            .id(tool).layoutPriority(1)
+                    }
 
                     if thread.status.isActive {
                         Button(role: .destructive) {
@@ -3168,14 +2961,17 @@ private struct PromptComposer: View {
                         } label: {
                             Label(UIString.stop.text(language), systemImage: "stop.fill")
                         }
+                        .labelStyle(.iconOnly)
                         .buttonStyle(.bordered)
                         .disabled(thread.canStop == false)
                         .help(thread.canStop == false ? UIString.stopFromCLI.text(language) : String(format: UIString.stopShortcut.text(language), Keymap.current.label("app.stop")))
                     }
-                    if thread.status == .draft {
+                    if thread.status == .draft && store.hasDraftContent {
                         let saved = store.isSavedDraft(thread.id)
-                        Button(saved ? UIString.draftSaved.text(language) : UIString.keepDraft.text(language)) {
-                            store.saveCurrentDraft()
+                        Button { store.saveCurrentDraft() } label: {
+                            Label(saved ? UIString.draftSaved.text(language) : UIString.keepDraft.text(language),
+                                  systemImage: saved ? "checkmark" : "bookmark")
+                                .labelStyle(.iconOnly)
                         }
                         .buttonStyle(.bordered)
                         .fixedSize()
@@ -3193,6 +2989,7 @@ private struct PromptComposer: View {
                             Label(UIString.send.text(language), systemImage: "arrow.up")
                         }
                     }
+                    .labelStyle(.iconOnly)
                     .buttonStyle(.borderedProminent)
                     .help(
                         thread.status.isActive
@@ -3201,7 +2998,7 @@ private struct PromptComposer: View {
                                 : String(format: UIString.queueHelp.text(language), Keymap.current.label("prompt.send"), Keymap.current.label("prompt.newline")))
                             : String(format: UIString.sendHelp.text(language), Keymap.current.label("prompt.send"), Keymap.current.label("prompt.newline"))
                     )
-                    .disabled(store.isSending || (recalledPrompt == nil && !store.hasDraftContent) || activeProvider.isDisabled || lowQuota == 0)
+                    .disabled(!store.canSendToDestination || store.isSending || (recalledPrompt == nil && !store.hasDraftContent) || activeProvider.isDisabled || lowQuota == 0)
                 }
                 .padding(8)
             }
@@ -3345,30 +3142,6 @@ private struct PromptComposer: View {
         store.draftPrompt = applied.text
         pendingPromptCursorUTF16 = applied.cursorUTF16
         promptCursorUTF16 = applied.cursorUTF16
-        store.scheduleDraftSave()
-        store.focusPromptTrigger += 1
-    }
-
-    private func insertSkillTrigger(in prompt: String) {
-        store.loadSkillsForCurrentEditor()
-        let ns = prompt as NSString
-        let loc = max(0, min(promptCursorUTF16, ns.length))
-        var prefix = ""
-        if loc > 0 {
-            let prev = ns.character(at: loc - 1)
-            if let scalar = UnicodeScalar(prev), !CharacterSet.whitespacesAndNewlines.contains(scalar) {
-                prefix = " "
-            }
-        }
-        let insertion = prefix + "/"
-        let updated = ns.replacingCharacters(in: NSRange(location: loc, length: 0), with: insertion)
-        let nextCursor = loc + (insertion as NSString).length
-        dismissedSkillRange = nil
-        skillCompletionIndex = 0
-        promptHistory = nil
-        store.draftPrompt = updated
-        pendingPromptCursorUTF16 = nextCursor
-        promptCursorUTF16 = nextCursor
         store.scheduleDraftSave()
         store.focusPromptTrigger += 1
     }
@@ -6113,9 +5886,16 @@ private struct QuotaSummaryButton: View {
             showsDetails.toggle()
         } label: {
             HStack(spacing: 4) {
-                store.editorQuotaReading.label(uiLanguage)
+                ViewThatFits(in: .horizontal) {
+                    store.editorQuotaReading.label(uiLanguage).fixedSize()
+                    if let value = store.editorQuotaReading.remaining {
+                        Text(quotaRemainingPercentText(value)).foregroundStyle(store.editorQuotaReading.tint).fixedSize()
+                    } else {
+                        Image(systemName: "chart.bar")
+                    }
+                }
                 if store.isLoadingQuota() || store.isLoadingQuota(tool: tool) {
-                    Text(UIString.contentRefreshing.text(uiLanguage))
+                    Image(systemName: "arrow.clockwise")
                 } else if store.quotaProviderErrors[tool] != nil || store.quotaError != nil {
                     Image(systemName: "exclamationmark.circle")
                         .accessibilityLabel(UIString.contentQuotaLoadError.text(uiLanguage))
@@ -6582,7 +6362,7 @@ private struct RenameThreadSheet: View {
             HStack(spacing: 8) {
                 Text(UIString.contentRenameSession.text(uiLanguage))
                     .shioriFont(.title3, weight: .bold)
-                Text("#:\(thread.displayShortId)")
+                Text(thread.sidebarSessionID)
                     .shioriFont(.caption, weight: .medium, design: .monospaced)
                     .foregroundStyle(.secondary)
                     .padding(.horizontal, 6)

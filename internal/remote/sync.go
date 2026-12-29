@@ -324,6 +324,9 @@ func (m *SyncManager) pull(request context.Context, name, deviceID string, sched
 	if current != t {
 		return status, ErrUnknownTarget
 	}
+	if client.syncedPrefix != "" {
+		status.MachinePrefix = client.syncedPrefix
+	}
 	if client.syncedName != "" {
 		status.MachineName = client.syncedName
 	}

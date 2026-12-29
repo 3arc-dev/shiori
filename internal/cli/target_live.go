@@ -325,17 +325,7 @@ func ownerLabels(local string, threads []domain.Thread, targets []remote.Target)
 	}
 	labels := map[string]ownerLabel{}
 	for id, name := range names {
-		runes := []rune(name)
-		n := 1
-		for other, alias := range names {
-			if other == id {
-				continue
-			}
-			for n < len(runes) && strings.HasPrefix(alias, string(runes[:n])) {
-				n++
-			}
-		}
-		labels[id] = ownerLabel{name, string(runes[:n])}
+		labels[id] = ownerLabel{Name: name}
 	}
 	return labels
 }

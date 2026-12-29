@@ -106,6 +106,7 @@ type ListManifestResponse struct {
 	ComparisonOnly []*BatchInfo `protobuf:"bytes,9,rep,name=comparison_only,json=comparisonOnly,proto3" json:"comparison_only,omitempty"`
 	More           bool         `protobuf:"varint,10,opt,name=more,proto3" json:"more,omitempty"`
 	MachineName    string       `protobuf:"bytes,11,opt,name=machine_name,json=machineName,proto3" json:"machine_name,omitempty"`
+	MachinePrefix  *string      `protobuf:"bytes,12,opt,name=machine_prefix,json=machinePrefix,proto3,oneof" json:"machine_prefix,omitempty"`
 	unknownFields  protoimpl.UnknownFields
 	sizeCache      protoimpl.SizeCache
 }
@@ -213,6 +214,13 @@ func (x *ListManifestResponse) GetMore() bool {
 func (x *ListManifestResponse) GetMachineName() string {
 	if x != nil {
 		return x.MachineName
+	}
+	return ""
+}
+
+func (x *ListManifestResponse) GetMachinePrefix() string {
+	if x != nil && x.MachinePrefix != nil {
+		return *x.MachinePrefix
 	}
 	return ""
 }
@@ -473,7 +481,7 @@ const file_shiori_history_v1_history_proto_rawDesc = "" +
 	"\x05after\x18\x02 \x01(\x04R\x05after\x12\x1d\n" +
 	"\n" +
 	"high_water\x18\x03 \x01(\x04R\thighWater\x12!\n" +
-	"\fmax_sequence\x18\x04 \x01(\x04R\vmaxSequence\"\xbc\x03\n" +
+	"\fmax_sequence\x18\x04 \x01(\x04R\vmaxSequence\"\xfb\x03\n" +
 	"\x14ListManifestResponse\x12\x14\n" +
 	"\x05owner\x18\x01 \x01(\tR\x05owner\x12\x1d\n" +
 	"\n" +
@@ -488,7 +496,9 @@ const file_shiori_history_v1_history_proto_rawDesc = "" +
 	"\x0fcomparison_only\x18\t \x03(\v2\x1c.shiori.history.v1.BatchInfoR\x0ecomparisonOnly\x12\x12\n" +
 	"\x04more\x18\n" +
 	" \x01(\bR\x04more\x12!\n" +
-	"\fmachine_name\x18\v \x01(\tR\vmachineName\"W\n" +
+	"\fmachine_name\x18\v \x01(\tR\vmachineName\x12*\n" +
+	"\x0emachine_prefix\x18\f \x01(\tH\x00R\rmachinePrefix\x88\x01\x01B\x11\n" +
+	"\x0f_machine_prefix\"W\n" +
 	"\tBatchInfo\x12\x1a\n" +
 	"\bsequence\x18\x01 \x01(\x04R\bsequence\x12\x16\n" +
 	"\x06length\x18\x02 \x01(\x04R\x06length\x12\x16\n" +
@@ -550,6 +560,7 @@ func file_shiori_history_v1_history_proto_init() {
 	if File_shiori_history_v1_history_proto != nil {
 		return
 	}
+	file_shiori_history_v1_history_proto_msgTypes[1].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{

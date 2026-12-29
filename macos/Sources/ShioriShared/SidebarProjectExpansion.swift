@@ -175,13 +175,16 @@ public struct SidebarThreadFamily: Identifiable, Equatable, Sendable {
 }
 
 public struct SessionQuery {
-    private let idPrefix: String?
+    private let ownerPrefix: String?
+    public let idPrefix: String?
     private let terms: [String]
     private let projectNames: [String: String]
 
     public init(_ query: String, projects: [ProjectItem] = []) {
         let text = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        idPrefix = text.hasPrefix("#") ? text.dropFirst(text.hasPrefix("#:") ? 2 : 1).trimmingCharacters(in: .whitespaces).lowercased() : nil
+        let ref = qualifiedSessionRef(text, allowEmptyID: true)
+        ownerPrefix = ref?.prefix
+        idPrefix = ref?.id.lowercased() ?? (text.hasPrefix("#") ? text.dropFirst(text.hasPrefix("#:") ? 2 : 1).trimmingCharacters(in: .whitespaces).lowercased() : nil)
         terms = text.split(whereSeparator: \.isWhitespace).map(String.init)
         projectNames = Dictionary(
             projects.map { (normalizeDirectoryPath($0.cwd), $0.name) }, uniquingKeysWith: { first, _ in first }
@@ -193,6 +196,7 @@ public struct SessionQuery {
     }
 
     public func matches(_ thread: ThreadItem) -> Bool {
+        if let ownerPrefix, !ownerPrefix.isEmpty, ownerPrefix != thread.ownerPrefix { return false }
         if let idPrefix {
             return !idPrefix.isEmpty && (thread.id.lowercased().hasPrefix(idPrefix)
                 || thread.displayShortId.lowercased().hasPrefix(idPrefix))

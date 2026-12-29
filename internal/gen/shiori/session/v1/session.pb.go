@@ -205,6 +205,7 @@ type GetThreadResponse struct {
 	// Present when the response omits earlier turns. Excludes a running turn.
 	FinishedTurnCount *int64         `protobuf:"varint,46,opt,name=finished_turn_count,json=finishedTurnCount,proto3,oneof" json:"finished_turn_count,omitempty"`
 	LocalPresence     *LocalPresence `protobuf:"bytes,47,opt,name=local_presence,json=localPresence,proto3" json:"local_presence,omitempty"`
+	OwnerPrefix       *string        `protobuf:"bytes,48,opt,name=owner_prefix,json=ownerPrefix,proto3,oneof" json:"owner_prefix,omitempty"`
 	unknownFields     protoimpl.UnknownFields
 	sizeCache         protoimpl.SizeCache
 }
@@ -568,6 +569,13 @@ func (x *GetThreadResponse) GetLocalPresence() *LocalPresence {
 	return nil
 }
 
+func (x *GetThreadResponse) GetOwnerPrefix() string {
+	if x != nil && x.OwnerPrefix != nil {
+		return *x.OwnerPrefix
+	}
+	return ""
+}
+
 type ListProjectsRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	unknownFields protoimpl.UnknownFields
@@ -748,6 +756,7 @@ type GetMobileThreadResponse struct {
 	ChildHandoffs       []*HandoffLink         `protobuf:"bytes,51,rep,name=child_handoffs,json=childHandoffs,proto3" json:"child_handoffs,omitempty"`
 	DeviceScope         *string                `protobuf:"bytes,52,opt,name=device_scope,json=deviceScope,proto3,oneof" json:"device_scope,omitempty"`
 	ExecutionBlock      *string                `protobuf:"bytes,53,opt,name=execution_block,json=executionBlock,proto3,oneof" json:"execution_block,omitempty"`
+	OwnerPrefix         *string                `protobuf:"bytes,54,opt,name=owner_prefix,json=ownerPrefix,proto3,oneof" json:"owner_prefix,omitempty"`
 	unknownFields       protoimpl.UnknownFields
 	sizeCache           protoimpl.SizeCache
 }
@@ -1149,6 +1158,13 @@ func (x *GetMobileThreadResponse) GetDeviceScope() string {
 func (x *GetMobileThreadResponse) GetExecutionBlock() string {
 	if x != nil && x.ExecutionBlock != nil {
 		return *x.ExecutionBlock
+	}
+	return ""
+}
+
+func (x *GetMobileThreadResponse) GetOwnerPrefix() string {
+	if x != nil && x.OwnerPrefix != nil {
+		return *x.OwnerPrefix
 	}
 	return ""
 }
@@ -4134,6 +4150,7 @@ type Project struct {
 	AdditionalDirs []string               `protobuf:"bytes,4,rep,name=additional_dirs,json=additionalDirs,proto3" json:"additional_dirs,omitempty"`
 	RepoKey        *string                `protobuf:"bytes,5,opt,name=repo_key,json=repoKey,proto3,oneof" json:"repo_key,omitempty"`
 	CreatedAt      *string                `protobuf:"bytes,6,opt,name=created_at,json=createdAt,proto3,oneof" json:"created_at,omitempty"`
+	Branch         *string                `protobuf:"bytes,7,opt,name=branch,proto3,oneof" json:"branch,omitempty"`
 	unknownFields  protoimpl.UnknownFields
 	sizeCache      protoimpl.SizeCache
 }
@@ -4206,6 +4223,13 @@ func (x *Project) GetRepoKey() string {
 func (x *Project) GetCreatedAt() string {
 	if x != nil && x.CreatedAt != nil {
 		return *x.CreatedAt
+	}
+	return ""
+}
+
+func (x *Project) GetBranch() string {
+	if x != nil && x.Branch != nil {
+		return *x.Branch
 	}
 	return ""
 }
@@ -7435,7 +7459,7 @@ const file_shiori_session_v1_session_proto_rawDesc = "" +
 	"\n" +
 	"turn_limit\x18\x02 \x01(\x04H\x01R\tturnLimit\x88\x01\x01B\x05\n" +
 	"\x03_idB\r\n" +
-	"\v_turn_limit\"\xd9\x14\n" +
+	"\v_turn_limit\"\x92\x15\n" +
 	"\x11GetThreadResponse\x12\x13\n" +
 	"\x02id\x18\x01 \x01(\tH\x00R\x02id\x88\x01\x01\x12\x1e\n" +
 	"\bshort_id\x18\x02 \x01(\tH\x01R\ashortId\x88\x01\x01\x12\x19\n" +
@@ -7493,7 +7517,8 @@ const file_shiori_session_v1_session_proto_rawDesc = "" +
 	"\x0eparent_handoff\x18, \x01(\v2\x1e.shiori.session.v1.HandoffLinkR\rparentHandoff\x12E\n" +
 	"\x0echild_handoffs\x18- \x03(\v2\x1e.shiori.session.v1.HandoffLinkR\rchildHandoffs\x123\n" +
 	"\x13finished_turn_count\x18. \x01(\x03H!R\x11finishedTurnCount\x88\x01\x01\x12G\n" +
-	"\x0elocal_presence\x18/ \x01(\v2 .shiori.session.v1.LocalPresenceR\rlocalPresenceB\x05\n" +
+	"\x0elocal_presence\x18/ \x01(\v2 .shiori.session.v1.LocalPresenceR\rlocalPresence\x12&\n" +
+	"\fowner_prefix\x180 \x01(\tH\"R\vownerPrefix\x88\x01\x01B\x05\n" +
 	"\x03_idB\v\n" +
 	"\t_short_idB\b\n" +
 	"\x06_titleB\v\n" +
@@ -7529,13 +7554,14 @@ const file_shiori_session_v1_session_proto_rawDesc = "" +
 	"\v_runner_pidB\x14\n" +
 	"\x12_runner_started_atB\x16\n" +
 	"\x14_provider_session_idB\x16\n" +
-	"\x14_finished_turn_count\"\x15\n" +
+	"\x14_finished_turn_countB\x0f\n" +
+	"\r_owner_prefix\"\x15\n" +
 	"\x13ListProjectsRequest\"H\n" +
 	"\x14ListProjectsResponse\x120\n" +
 	"\x05items\x18\x01 \x03(\v2\x1a.shiori.session.v1.ProjectR\x05items\"4\n" +
 	"\x16GetMobileThreadRequest\x12\x13\n" +
 	"\x02id\x18\x01 \x01(\tH\x00R\x02id\x88\x01\x01B\x05\n" +
-	"\x03_id\"\xcf\x17\n" +
+	"\x03_id\"\x88\x18\n" +
 	"\x17GetMobileThreadResponse\x12\x13\n" +
 	"\x02id\x18\x01 \x01(\tH\x00R\x02id\x88\x01\x01\x12\x1e\n" +
 	"\bshort_id\x18\x02 \x01(\tH\x01R\ashortId\x88\x01\x01\x12\x19\n" +
@@ -7600,7 +7626,8 @@ const file_shiori_session_v1_session_proto_rawDesc = "" +
 	"\x0eparent_handoff\x182 \x01(\v2\x1e.shiori.session.v1.HandoffLinkR\rparentHandoff\x12E\n" +
 	"\x0echild_handoffs\x183 \x03(\v2\x1e.shiori.session.v1.HandoffLinkR\rchildHandoffs\x12&\n" +
 	"\fdevice_scope\x184 \x01(\tH&R\vdeviceScope\x88\x01\x01\x12,\n" +
-	"\x0fexecution_block\x185 \x01(\tH'R\x0eexecutionBlock\x88\x01\x01B\x05\n" +
+	"\x0fexecution_block\x185 \x01(\tH'R\x0eexecutionBlock\x88\x01\x01\x12&\n" +
+	"\fowner_prefix\x186 \x01(\tH(R\vownerPrefix\x88\x01\x01B\x05\n" +
 	"\x03_idB\v\n" +
 	"\t_short_idB\b\n" +
 	"\x06_titleB\v\n" +
@@ -7643,7 +7670,8 @@ const file_shiori_session_v1_session_proto_rawDesc = "" +
 	"\n" +
 	"_truncatedB\x0f\n" +
 	"\r_device_scopeB\x12\n" +
-	"\x10_execution_block\"\x96\x01\n" +
+	"\x10_execution_blockB\x0f\n" +
+	"\r_owner_prefix\"\x96\x01\n" +
 	"\x15GetMobileTurnsRequest\x12\x13\n" +
 	"\x02id\x18\x01 \x01(\tH\x00R\x02id\x88\x01\x01\x12)\n" +
 	"\x0ebefore_turn_id\x18\x02 \x01(\tH\x01R\fbeforeTurnId\x88\x01\x01\x12\x19\n" +
@@ -8028,7 +8056,7 @@ const file_shiori_session_v1_session_proto_rawDesc = "" +
 	"_has_draftB\x16\n" +
 	"\x14_finished_turn_countB\x15\n" +
 	"\x13_owner_display_nameB\x0f\n" +
-	"\r_owner_prefix\"\xef\x01\n" +
+	"\r_owner_prefix\"\x97\x02\n" +
 	"\aProject\x12\x13\n" +
 	"\x02id\x18\x01 \x01(\tH\x00R\x02id\x88\x01\x01\x12\x17\n" +
 	"\x04name\x18\x02 \x01(\tH\x01R\x04name\x88\x01\x01\x12\x15\n" +
@@ -8036,12 +8064,14 @@ const file_shiori_session_v1_session_proto_rawDesc = "" +
 	"\x0fadditional_dirs\x18\x04 \x03(\tR\x0eadditionalDirs\x12\x1e\n" +
 	"\brepo_key\x18\x05 \x01(\tH\x03R\arepoKey\x88\x01\x01\x12\"\n" +
 	"\n" +
-	"created_at\x18\x06 \x01(\tH\x04R\tcreatedAt\x88\x01\x01B\x05\n" +
+	"created_at\x18\x06 \x01(\tH\x04R\tcreatedAt\x88\x01\x01\x12\x1b\n" +
+	"\x06branch\x18\a \x01(\tH\x05R\x06branch\x88\x01\x01B\x05\n" +
 	"\x03_idB\a\n" +
 	"\x05_nameB\x06\n" +
 	"\x04_cwdB\v\n" +
 	"\t_repo_keyB\r\n" +
-	"\v_created_at\"J\n" +
+	"\v_created_atB\t\n" +
+	"\a_branch\"J\n" +
 	"\n" +
 	"ProjectRef\x12\x13\n" +
 	"\x02id\x18\x01 \x01(\tH\x00R\x02id\x88\x01\x01\x12\x17\n" +

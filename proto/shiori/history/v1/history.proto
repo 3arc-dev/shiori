@@ -34,6 +34,7 @@ message ListManifestResponse {
   repeated BatchInfo comparison_only = 9;
   bool more = 10;
   string machine_name = 11;
+  optional string machine_prefix = 12;
 }
 
 message BatchInfo {

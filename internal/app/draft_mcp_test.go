@@ -164,6 +164,12 @@ func TestReadSessionMCPInReadOnlyMode(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	if err := store.UpdateLocalConfig(func(config map[string]json.RawMessage) error {
+		config["remote"] = json.RawMessage(`{"enabled":true,"machinePrefix":"m2"}`)
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
 	var targetShort string
 	if err := store.Read(func(tx *state.Tx) error {
 		got, err := tx.Get(target.ID, nil)
@@ -181,7 +187,7 @@ func TestReadSessionMCPInReadOnlyMode(t *testing.T) {
 
 	requests := strings.Join([]string{
 		`{"jsonrpc":"2.0","id":1,"method":"tools/list"}`,
-		fmt.Sprintf(`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"read_session","arguments":{"session":"#:%s"}}}`, targetShort),
+		fmt.Sprintf(`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"read_session","arguments":{"session":"M2#:%s"}}}`, targetShort),
 		`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"create_draft","arguments":{"prompt":"should fail"}}}`,
 		`{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"read_session","arguments":{"session":"zzzz"}}}`,
 		fmt.Sprintf(`{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"read_session","arguments":{"session":"#:%s","approvals":true}}}`, targetShort),
@@ -200,7 +206,7 @@ func TestReadSessionMCPInReadOnlyMode(t *testing.T) {
 		t.Fatalf("read-only mode should expose only read_session: %s", lines[0])
 	}
 	if !strings.Contains(lines[1], `"isError":false`) ||
-		!strings.Contains(lines[1], target.ID) ||
+		!strings.Contains(lines[1], target.ID) || !strings.Contains(lines[1], "m2#:"+targetShort) ||
 		!strings.Contains(lines[1], "Investigate the cause") ||
 		!strings.Contains(lines[1], "I checked the logs and identified the cause.") {
 		t.Fatalf("unexpected read_session result: %s", lines[1])

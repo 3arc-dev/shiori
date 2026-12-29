@@ -1247,28 +1247,44 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
         var thread = ThreadItem(id: "send", title: "Send", provider: .codex, cwd: "/tmp/repo",
                                 createdAt: date, updatedAt: date, status: .idle, turns: turns)
         let store = makeTestStore(thread: thread)
-        let (window, hosting) = makeHostedWindow(rootView: ContentView(store: store))
+        let driver = DisclosureTestDriver()
+        let (window, hosting) = makeHostedWindow(rootView: ContentView(store: store).environment(\.disclosureTestDriver, driver))
         defer { window.close() }
-        pumpRunLoop(seconds: 0.4)
-        store.draftPrompt = String(repeating: "Question\n", count: 12)
-        pumpRunLoop(seconds: 0.15)
+
+        // Follow only starts at the visible end. The lazy stack's estimated document height
+        // can change even while the last reply is on screen.
+        func previousReplyVisible(spaceBelow minimum: CGFloat) -> Bool {
+            guard let clip = conversationScrollView(in: hosting)?.contentView,
+                  let reply = allDescendants(of: LinkTextView.self, in: clip).first(where: { $0.string.hasPrefix("Reply 9") })
+            else { return false }
+            let space = clip.bounds.maxY - reply.convert(reply.bounds, to: clip).maxY
+            return (minimum...clip.bounds.height).contains(space)
+        }
+        func atLastReply() -> Bool {
+            driver.isExpanded("next-prompt") == false && previousReplyVisible(spaceBelow: 0)
+        }
+        guard waitForLayout(atLastReply) else { return XCTFail("Expected to open at the end of the last reply") }
+        let editor = try XCTUnwrap(allDescendants(of: PasteTextView.self, in: hosting).first)
+        let draft = String(repeating: "Question\n", count: 12)
+        store.draftPrompt = draft
+        guard waitForLayout({ editor.string == draft && atLastReply() }) else {
+            return XCTFail("Expected the multiline draft to render with the conversation still at the end")
+        }
+
         store.draftPrompt = ""
         thread.turns.append(TurnItem(id: "new", prompt: "Next question", sentAt: date,
                                      events: [], status: "running"))
         thread.status = .running
         store.selectedThread = thread
-        let clip = try XCTUnwrap(conversationScrollView(in: hosting)).contentView
-        // Lazy content height can still be estimated. Measure the rendered reply instead.
         XCTAssertTrue(waitForLayout {
-            guard let previous = allDescendants(of: LinkTextView.self, in: clip).first(where: { $0.string.hasPrefix("Reply 9") }) else { return false }
-            let space = clip.bounds.maxY - previous.convert(previous.bounds, to: clip).maxY
-            return (80...clip.bounds.height).contains(space)
+            editor.string.isEmpty && previousReplyVisible(spaceBelow: 80)
         }, "Expected the new prompt below the previous reply")
 
         thread.turns[10].events = [AgentEventItem(type: "text", text: "New reply")]
         store.selectedThread = thread
         XCTAssertTrue(waitForLayout {
-            guard let message = allDescendants(of: LinkTextView.self, in: clip).first(where: { $0.string == "New reply" }) else { return false }
+            guard let clip = conversationScrollView(in: hosting)?.contentView,
+                  let message = allDescendants(of: LinkTextView.self, in: clip).first(where: { $0.string == "New reply" }) else { return false }
             return clip.bounds.intersects(message.convert(message.bounds, to: clip))
         }, "Expected the new reply to be visible")
     }

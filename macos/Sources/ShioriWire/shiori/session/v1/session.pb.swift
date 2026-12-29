@@ -481,6 +481,15 @@ public nonisolated struct Shiori_Session_V1_GetThreadResponse: @unchecked Sendab
   /// Clears the value of `localPresence`. Subsequent reads from it will return its default value.
   public mutating func clearLocalPresence() {_uniqueStorage()._localPresence = nil}
 
+  public var ownerPrefix: String {
+    get {_storage._ownerPrefix ?? String()}
+    set {_uniqueStorage()._ownerPrefix = newValue}
+  }
+  /// Returns true if `ownerPrefix` has been explicitly set.
+  public var hasOwnerPrefix: Bool {_storage._ownerPrefix != nil}
+  /// Clears the value of `ownerPrefix`. Subsequent reads from it will return its default value.
+  public mutating func clearOwnerPrefix() {_uniqueStorage()._ownerPrefix = nil}
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -981,6 +990,15 @@ public nonisolated struct Shiori_Session_V1_GetMobileThreadResponse: @unchecked 
   public var hasExecutionBlock: Bool {_storage._executionBlock != nil}
   /// Clears the value of `executionBlock`. Subsequent reads from it will return its default value.
   public mutating func clearExecutionBlock() {_uniqueStorage()._executionBlock = nil}
+
+  public var ownerPrefix: String {
+    get {_storage._ownerPrefix ?? String()}
+    set {_uniqueStorage()._ownerPrefix = newValue}
+  }
+  /// Returns true if `ownerPrefix` has been explicitly set.
+  public var hasOwnerPrefix: Bool {_storage._ownerPrefix != nil}
+  /// Clears the value of `ownerPrefix`. Subsequent reads from it will return its default value.
+  public mutating func clearOwnerPrefix() {_uniqueStorage()._ownerPrefix = nil}
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
@@ -3049,6 +3067,15 @@ public nonisolated struct Shiori_Session_V1_Project: Sendable {
   /// Clears the value of `createdAt`. Subsequent reads from it will return its default value.
   public mutating func clearCreatedAt() {self._createdAt = nil}
 
+  public var branch: String {
+    get {_branch ?? String()}
+    set {_branch = newValue}
+  }
+  /// Returns true if `branch` has been explicitly set.
+  public var hasBranch: Bool {self._branch != nil}
+  /// Clears the value of `branch`. Subsequent reads from it will return its default value.
+  public mutating func clearBranch() {self._branch = nil}
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -3058,6 +3085,7 @@ public nonisolated struct Shiori_Session_V1_Project: Sendable {
   fileprivate var _cwd: String? = nil
   fileprivate var _repoKey: String? = nil
   fileprivate var _createdAt: String? = nil
+  fileprivate var _branch: String? = nil
 }
 
 public nonisolated struct Shiori_Session_V1_ProjectRef: Sendable {
@@ -5642,7 +5670,7 @@ nonisolated extension Shiori_Session_V1_GetThreadRequest: SwiftProtobuf.Message,
 
 nonisolated extension Shiori_Session_V1_GetThreadResponse: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".GetThreadResponse"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{3}short_id\0\u{1}title\0\u{1}provider\0\u{1}cwd\0\u{3}updated_at\0\u{1}status\0\u{3}owner_machine_id\0\u{3}read_only\0\u{3}archive_expired\0\u{3}archived_at\0\u{3}error_kind\0\u{1}error\0\u{3}error_reset_at\0\u{3}rewind_turn_id\0\u{3}fork_from\0\u{3}fork_turn_id\0\u{3}handoff_from\0\u{3}handoff_to\0\u{3}subagent_from\0\u{3}subagent_to\0\u{3}crash_recovery\0\u{3}execution_owner\0\u{3}can_stop\0\u{3}can_answer_permission\0\u{3}can_steer_queued\0\u{3}draft_generation\0\u{1}project\0\u{3}thinking_since\0\u{1}model\0\u{1}effort\0\u{1}fast\0\u{3}additional_dirs\0\u{3}created_at\0\u{3}permission_mode\0\u{3}runner_pid\0\u{3}runner_started_at\0\u{3}provider_session_id\0\u{3}available_commands\0\u{1}turns\0\u{1}draft\0\u{3}queued_messages\0\u{1}ref\0\u{3}parent_handoff\0\u{3}child_handoffs\0\u{3}finished_turn_count\0\u{3}local_presence\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{3}short_id\0\u{1}title\0\u{1}provider\0\u{1}cwd\0\u{3}updated_at\0\u{1}status\0\u{3}owner_machine_id\0\u{3}read_only\0\u{3}archive_expired\0\u{3}archived_at\0\u{3}error_kind\0\u{1}error\0\u{3}error_reset_at\0\u{3}rewind_turn_id\0\u{3}fork_from\0\u{3}fork_turn_id\0\u{3}handoff_from\0\u{3}handoff_to\0\u{3}subagent_from\0\u{3}subagent_to\0\u{3}crash_recovery\0\u{3}execution_owner\0\u{3}can_stop\0\u{3}can_answer_permission\0\u{3}can_steer_queued\0\u{3}draft_generation\0\u{1}project\0\u{3}thinking_since\0\u{1}model\0\u{1}effort\0\u{1}fast\0\u{3}additional_dirs\0\u{3}created_at\0\u{3}permission_mode\0\u{3}runner_pid\0\u{3}runner_started_at\0\u{3}provider_session_id\0\u{3}available_commands\0\u{1}turns\0\u{1}draft\0\u{3}queued_messages\0\u{1}ref\0\u{3}parent_handoff\0\u{3}child_handoffs\0\u{3}finished_turn_count\0\u{3}local_presence\0\u{3}owner_prefix\0")
 
   fileprivate class _StorageClass {
     var _id: String? = nil
@@ -5692,6 +5720,7 @@ nonisolated extension Shiori_Session_V1_GetThreadResponse: SwiftProtobuf.Message
     var _childHandoffs: [Shiori_Session_V1_HandoffLink] = []
     var _finishedTurnCount: Int64? = nil
     var _localPresence: Shiori_Session_V1_LocalPresence? = nil
+    var _ownerPrefix: String? = nil
 
       // This property is used as the initial default value for new instances of the type.
       // The type itself is protecting the reference to its storage via CoW semantics.
@@ -5749,6 +5778,7 @@ nonisolated extension Shiori_Session_V1_GetThreadResponse: SwiftProtobuf.Message
       _childHandoffs = source._childHandoffs
       _finishedTurnCount = source._finishedTurnCount
       _localPresence = source._localPresence
+      _ownerPrefix = source._ownerPrefix
     }
   }
 
@@ -5814,6 +5844,7 @@ nonisolated extension Shiori_Session_V1_GetThreadResponse: SwiftProtobuf.Message
         case 45: try { try decoder.decodeRepeatedMessageField(value: &_storage._childHandoffs) }()
         case 46: try { try decoder.decodeSingularInt64Field(value: &_storage._finishedTurnCount) }()
         case 47: try { try decoder.decodeSingularMessageField(value: &_storage._localPresence) }()
+        case 48: try { try decoder.decodeSingularStringField(value: &_storage._ownerPrefix) }()
         default: break
         }
       }
@@ -5967,6 +5998,9 @@ nonisolated extension Shiori_Session_V1_GetThreadResponse: SwiftProtobuf.Message
       try { if let v = _storage._localPresence {
         try visitor.visitSingularMessageField(value: v, fieldNumber: 47)
       } }()
+      try { if let v = _storage._ownerPrefix {
+        try visitor.visitSingularStringField(value: v, fieldNumber: 48)
+      } }()
     }
     try unknownFields.traverse(visitor: &visitor)
   }
@@ -6023,6 +6057,7 @@ nonisolated extension Shiori_Session_V1_GetThreadResponse: SwiftProtobuf.Message
         if _storage._childHandoffs != rhs_storage._childHandoffs {return false}
         if _storage._finishedTurnCount != rhs_storage._finishedTurnCount {return false}
         if _storage._localPresence != rhs_storage._localPresence {return false}
+        if _storage._ownerPrefix != rhs_storage._ownerPrefix {return false}
         return true
       }
       if !storagesAreEqual {return false}
@@ -6117,7 +6152,7 @@ nonisolated extension Shiori_Session_V1_GetMobileThreadRequest: SwiftProtobuf.Me
 
 nonisolated extension Shiori_Session_V1_GetMobileThreadResponse: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".GetMobileThreadResponse"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{3}short_id\0\u{1}title\0\u{1}provider\0\u{1}cwd\0\u{3}updated_at\0\u{1}status\0\u{3}owner_machine_id\0\u{3}read_only\0\u{3}archive_expired\0\u{3}archived_at\0\u{3}error_kind\0\u{1}error\0\u{3}error_reset_at\0\u{3}rewind_turn_id\0\u{3}fork_from\0\u{3}fork_turn_id\0\u{3}handoff_from\0\u{3}handoff_to\0\u{3}subagent_from\0\u{3}subagent_to\0\u{3}crash_recovery\0\u{3}execution_owner\0\u{3}can_stop\0\u{3}can_answer_permission\0\u{3}can_steer_queued\0\u{3}draft_generation\0\u{1}project\0\u{3}thinking_since\0\u{1}model\0\u{1}effort\0\u{1}fast\0\u{3}additional_dirs\0\u{3}created_at\0\u{3}permission_mode\0\u{3}runner_pid\0\u{3}runner_started_at\0\u{3}provider_session_id\0\u{3}available_commands\0\u{1}turns\0\u{1}draft\0\u{3}queued_messages\0\u{3}has_more_turns\0\u{3}next_cursor\0\u{3}finished_turn_count\0\u{3}running_tools\0\u{3}crit_connection\0\u{1}truncated\0\u{1}ref\0\u{3}parent_handoff\0\u{3}child_handoffs\0\u{3}device_scope\0\u{3}execution_block\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{3}short_id\0\u{1}title\0\u{1}provider\0\u{1}cwd\0\u{3}updated_at\0\u{1}status\0\u{3}owner_machine_id\0\u{3}read_only\0\u{3}archive_expired\0\u{3}archived_at\0\u{3}error_kind\0\u{1}error\0\u{3}error_reset_at\0\u{3}rewind_turn_id\0\u{3}fork_from\0\u{3}fork_turn_id\0\u{3}handoff_from\0\u{3}handoff_to\0\u{3}subagent_from\0\u{3}subagent_to\0\u{3}crash_recovery\0\u{3}execution_owner\0\u{3}can_stop\0\u{3}can_answer_permission\0\u{3}can_steer_queued\0\u{3}draft_generation\0\u{1}project\0\u{3}thinking_since\0\u{1}model\0\u{1}effort\0\u{1}fast\0\u{3}additional_dirs\0\u{3}created_at\0\u{3}permission_mode\0\u{3}runner_pid\0\u{3}runner_started_at\0\u{3}provider_session_id\0\u{3}available_commands\0\u{1}turns\0\u{1}draft\0\u{3}queued_messages\0\u{3}has_more_turns\0\u{3}next_cursor\0\u{3}finished_turn_count\0\u{3}running_tools\0\u{3}crit_connection\0\u{1}truncated\0\u{1}ref\0\u{3}parent_handoff\0\u{3}child_handoffs\0\u{3}device_scope\0\u{3}execution_block\0\u{3}owner_prefix\0")
 
   fileprivate class _StorageClass {
     var _id: String? = nil
@@ -6173,6 +6208,7 @@ nonisolated extension Shiori_Session_V1_GetMobileThreadResponse: SwiftProtobuf.M
     var _childHandoffs: [Shiori_Session_V1_HandoffLink] = []
     var _deviceScope: String? = nil
     var _executionBlock: String? = nil
+    var _ownerPrefix: String? = nil
 
       // This property is used as the initial default value for new instances of the type.
       // The type itself is protecting the reference to its storage via CoW semantics.
@@ -6236,6 +6272,7 @@ nonisolated extension Shiori_Session_V1_GetMobileThreadResponse: SwiftProtobuf.M
       _childHandoffs = source._childHandoffs
       _deviceScope = source._deviceScope
       _executionBlock = source._executionBlock
+      _ownerPrefix = source._ownerPrefix
     }
   }
 
@@ -6307,6 +6344,7 @@ nonisolated extension Shiori_Session_V1_GetMobileThreadResponse: SwiftProtobuf.M
         case 51: try { try decoder.decodeRepeatedMessageField(value: &_storage._childHandoffs) }()
         case 52: try { try decoder.decodeSingularStringField(value: &_storage._deviceScope) }()
         case 53: try { try decoder.decodeSingularStringField(value: &_storage._executionBlock) }()
+        case 54: try { try decoder.decodeSingularStringField(value: &_storage._ownerPrefix) }()
         default: break
         }
       }
@@ -6478,6 +6516,9 @@ nonisolated extension Shiori_Session_V1_GetMobileThreadResponse: SwiftProtobuf.M
       try { if let v = _storage._executionBlock {
         try visitor.visitSingularStringField(value: v, fieldNumber: 53)
       } }()
+      try { if let v = _storage._ownerPrefix {
+        try visitor.visitSingularStringField(value: v, fieldNumber: 54)
+      } }()
     }
     try unknownFields.traverse(visitor: &visitor)
   }
@@ -6540,6 +6581,7 @@ nonisolated extension Shiori_Session_V1_GetMobileThreadResponse: SwiftProtobuf.M
         if _storage._childHandoffs != rhs_storage._childHandoffs {return false}
         if _storage._deviceScope != rhs_storage._deviceScope {return false}
         if _storage._executionBlock != rhs_storage._executionBlock {return false}
+        if _storage._ownerPrefix != rhs_storage._ownerPrefix {return false}
         return true
       }
       if !storagesAreEqual {return false}
@@ -8825,7 +8867,7 @@ nonisolated extension Shiori_Session_V1_ThreadSummary: SwiftProtobuf.Message, Sw
 
 nonisolated extension Shiori_Session_V1_Project: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".Project"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{1}name\0\u{1}cwd\0\u{3}additional_dirs\0\u{3}repo_key\0\u{3}created_at\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{1}name\0\u{1}cwd\0\u{3}additional_dirs\0\u{3}repo_key\0\u{3}created_at\0\u{1}branch\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -8839,6 +8881,7 @@ nonisolated extension Shiori_Session_V1_Project: SwiftProtobuf.Message, SwiftPro
       case 4: try { try decoder.decodeRepeatedStringField(value: &self.additionalDirs) }()
       case 5: try { try decoder.decodeSingularStringField(value: &self._repoKey) }()
       case 6: try { try decoder.decodeSingularStringField(value: &self._createdAt) }()
+      case 7: try { try decoder.decodeSingularStringField(value: &self._branch) }()
       default: break
       }
     }
@@ -8867,6 +8910,9 @@ nonisolated extension Shiori_Session_V1_Project: SwiftProtobuf.Message, SwiftPro
     try { if let v = self._createdAt {
       try visitor.visitSingularStringField(value: v, fieldNumber: 6)
     } }()
+    try { if let v = self._branch {
+      try visitor.visitSingularStringField(value: v, fieldNumber: 7)
+    } }()
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -8877,6 +8923,7 @@ nonisolated extension Shiori_Session_V1_Project: SwiftProtobuf.Message, SwiftPro
     if lhs.additionalDirs != rhs.additionalDirs {return false}
     if lhs._repoKey != rhs._repoKey {return false}
     if lhs._createdAt != rhs._createdAt {return false}
+    if lhs._branch != rhs._branch {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

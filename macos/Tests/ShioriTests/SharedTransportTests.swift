@@ -1497,16 +1497,164 @@ final class SharedTransportTests: XCTestCase {
         let thread = ThreadItem(id: "t", title: "T", provider: .codex, cwd: "/tmp",
                                 createdAt: "now", updatedAt: "now", status: .idle)
         store.createNewDraft()
-        let request = try XCTUnwrap(store.newSessionRequest)
-        store.createNewDraft(inCwd: "/other")
-        store.presentHandoff(thread, preferredMode: nil)
-        XCTAssertEqual(store.newSessionRequest?.id, request.id)
         XCTAssertNil(store.handoffSheet)
-        store.newSessionRequest = nil
+        XCTAssertFalse(store.canStartSession)
+        for _ in 0..<100 where !store.canStartSession { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertTrue(store.canStartSession)
         store.presentHandoff(thread, preferredMode: nil)
         XCTAssertNotNil(store.handoffSheet)
-        store.createNewDraft()
-        XCTAssertNil(store.newSessionRequest)
+        XCTAssertFalse(store.canStartSession)
+    }
+
+    @MainActor
+    func testOnlyImplicitNewDraftInheritsPeerDestination() async throws {
+        let project = ProjectItem(id: "p", name: "Local", cwd: "/local")
+        let target = PeerTarget(name: "desk", machineId: "owner", deviceId: "device", scope: .full)
+        let locations: [(ProjectItem?, String?)] = [(project, nil), (nil, "/local"), (nil, nil)]
+        for readOnly in [false, true] {
+            for (explicitProject, cwd) in locations {
+                let suite = UUID().uuidString
+                let defaults = UserDefaults(suiteName: suite)!
+                defer { defaults.removePersistentDomain(forName: suite) }
+                let store = AppStore(defaults: defaults, api: APIClient(transport: StubTransport()))
+                defer { store.shutdown() }
+                store.daemonConnected = true
+                store.peerConnections.targets = [target]
+                store.selectedThreadId = "source"
+                store.selectedThread = ThreadItem(id: "source", title: "", provider: .codex, cwd: "/remote",
+                    createdAt: "now", updatedAt: "now", status: readOnly ? .idle : .draft,
+                    ownerMachineId: readOnly ? target.machineId : "here", readOnly: readOnly)
+                let destination = AppStore.PeerDraft(machine: target.machineId, device: target.deviceId,
+                    project: readOnly ? "" : "remote", sourceSession: readOnly ? "source" : nil)
+                if !readOnly { store.destinations["source"] = destination }
+
+                store.createNewDraft(project: explicitProject, inCwd: cwd)
+                for _ in 0..<100 where !store.canStartSession { try await Task.sleep(for: .milliseconds(10)) }
+                XCTAssertEqual(store.selectedThread?.id, "t", store.alertMessage ?? "Draft did not open")
+                XCTAssertEqual(store.remoteDraft, explicitProject == nil && cwd == nil ? destination : nil)
+            }
+        }
+    }
+
+    @MainActor
+    func testRemoteSendReportsDraftSaveFailureAndKeepsPrompt() async throws {
+        let transport = ExternalDraftTransport()
+        let suite = UUID().uuidString
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = AppStore(defaults: defaults, api: APIClient(transport: transport))
+        defer { store.shutdown() }
+        store.daemonConnected = true
+        try await select("t", in: store)
+        store.selectedThread?.status = .draft
+        store.peerConnections.targets = [.init(name: "desk", machineId: "owner", deviceId: "device", scope: .full)]
+        store.destinations["t"] = .init(machine: "owner", device: "device", project: "p", cwd: "/remote")
+        store.peerCheck = try JSONDecoder().decode(PeerCheck.self, from: Data("""
+        {"machineId":"owner","scope":"full","projects":[{"id":"p","name":"P","cwd":"/remote"}]}
+        """.utf8))
+        store.draftPrompt = "keep this"
+        await transport.failNextSave()
+        store.scheduleDraftSave()
+        // The next confirmation also has to notice an outstanding failed autosave.
+        for _ in 0..<2 {
+            store.alertMessage = nil
+            XCTAssertTrue(store.sendCurrentDraft())
+            let confirmation = try XCTUnwrap(store.remoteConfirmation)
+            store.remoteConfirmation = nil
+            confirmation.action()
+            for _ in 0..<100 where store.isSending { try await Task.sleep(for: .milliseconds(10)) }
+            XCTAssertFalse(store.isSending)
+            XCTAssertEqual(store.alertMessage, UIString.peerDraftNotSent.text(.stored()) + "\nSave failed")
+            XCTAssertEqual(store.draftPrompt, "keep this")
+            XCTAssertNil(store.remoteReceipt.target)
+            XCTAssertTrue(store.sentModels.isEmpty)
+        }
+    }
+
+    @MainActor
+    func testDraftDestinationRequiresTheOriginalRegistrationAndProject() throws {
+        let suite = UUID().uuidString
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let draft = ThreadItem(id: "d", title: "", provider: .codex, cwd: "/local",
+                               createdAt: "now", updatedAt: "now", status: .draft)
+        let destination = AppStore.PeerDraft(machine: "owner", device: "first", project: "p", cwd: "/remote")
+        AppStore(defaults: defaults).destinations[draft.id] = destination
+        let store = AppStore(defaults: defaults)
+        store.selectedThreadId = draft.id
+        store.selectedThread = draft
+        XCTAssertEqual(store.remoteDraft, destination)
+        XCTAssertFalse(store.canSendToDestination)
+        store.daemonConnected = true
+        store.peerConnections.targets = [.init(name: "pc", machineId: "owner", deviceId: "first", scope: .full)]
+        XCTAssertFalse(store.canSendToDestination)
+        store.peerCheck = try JSONDecoder().decode(PeerCheck.self, from: Data("""
+        {"machineId":"owner","scope":"full","projects":[{"id":"p","name":"P","cwd":"/remote"}]}
+        """.utf8))
+        XCTAssertTrue(store.canSendToDestination)
+        store.peerConnections.targets = [.init(name: "pc", machineId: "owner", deviceId: "new", scope: .full)]
+        XCTAssertFalse(store.canSendToDestination)
+        store.selectedThread?.rewindTurnId = "rewind"
+        XCTAssertNil(store.remoteDraft)
+    }
+
+    func testMachinePrefixIsASCIIAndIndependentOfDisplayName() {
+        XCTAssertEqual(machinePrefix("", name: "◆開発A2"), "a")
+        XCTAssertEqual(machinePrefix("X1", name: "開発"), "x1")
+        for invalid in ["", "A2A", "１", "Å", "#", " "] {
+            XCTAssertNil(machinePrefix(invalid, name: "開発"))
+        }
+    }
+
+    @MainActor
+    func testRecentModelSearchIncludesUnsentModelsAndPrioritizesRecentChoices() {
+        let suite = UUID().uuidString
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = AppStore(defaults: defaults)
+        store.hiddenProviders = [ProviderKind.pi.rawValue]
+        store.modelCatalog = ModelCatalog(codex: [.init(id: "shared", label: "Example")],
+            pi: [.init(id: "shared-hidden", label: "Example")], agy: [],
+            claude: [.init(id: "shared", label: "Example"), .init(id: "other", label: "Example Two")])
+        let picker = ComposerModelPicker(store: store, language: .english, focusedField: nil, openTrigger: 0, disabled: false)
+        XCTAssertTrue(picker.rows(tab: nil, query: "").isEmpty)
+        XCTAssertEqual(Set(picker.rows(tab: nil, query: " SHARED ").map(\.id)), ["codex:shared", "claude:shared"])
+        store.recordSentModel(.init(provider: .claude, model: "other", effort: .high))
+        XCTAssertEqual(picker.rows(tab: nil, query: "").map(\.id), ["claude:other"])
+        let matches = picker.rows(tab: nil, query: "example").map(\.id)
+        XCTAssertEqual(matches.first, "claude:other")
+        XCTAssertEqual(matches.count, 3)
+        XCTAssertEqual(Set(matches), ["claude:other", "claude:shared", "codex:shared"])
+        XCTAssertEqual(picker.rows(tab: .codex, query: "example").map(\.id), ["codex:shared"])
+        XCTAssertTrue(store.draftModel.isEmpty)
+        XCTAssertNil(store.lastModelSettings)
+    }
+
+    @MainActor
+    func testRecentChoicesUseSendOrderAndRememberEffortAcrossProviders() {
+        let suite = UUID().uuidString
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = AppStore(defaults: defaults)
+        store.recordLastModelSettings(provider: .codex, model: "only-picked", effort: .low, fast: false)
+        XCTAssertTrue(store.sentModels.isEmpty)
+        for index in 0..<11 {
+            store.recordSentModel(LastModelSettings(provider: .codex, model: "model-\(index)"))
+        }
+        store.recordSentModel(LastModelSettings(provider: .claude, model: "model-9", effort: .low))
+        store.recordSentModel(LastModelSettings(provider: .codex, model: "model-9", effort: .high, fast: true))
+        let restored = AppStore(defaults: defaults)
+        XCTAssertEqual(restored.sentModels.count, 10)
+        XCTAssertEqual(restored.sentModels.prefix(3).map(\.provider), [.codex, .claude, .codex])
+        XCTAssertEqual(restored.sentModels.prefix(3).map(\.model), ["model-9", "model-9", "model-10"])
+        XCTAssertEqual(restored.sentModels.filter { $0.provider == .codex && $0.model == "model-9" }.count, 1)
+        XCTAssertEqual(restored.modelChoice(.codex, "model-9").effort, .high)
+        restored.modelCatalog = ModelCatalog(codex: [.init(id: "model-9", label: "Test", efforts: [.low, .high])],
+                                             pi: [], agy: [])
+        let choice = restored.modelChoice(.codex, "model-9")
+        XCTAssertEqual(choice.effort, .high)
+        XCTAssertTrue(choice.fast)
+        XCTAssertTrue(restored.draftModel.isEmpty)
     }
 
     func testDefaultMachineNameFitsDeviceRegistration() {

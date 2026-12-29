@@ -74,9 +74,20 @@ public nonisolated struct Shiori_History_V1_ListManifestResponse: Sendable {
 
   public var machineName: String = String()
 
+  public var machinePrefix: String {
+    get {_machinePrefix ?? String()}
+    set {_machinePrefix = newValue}
+  }
+  /// Returns true if `machinePrefix` has been explicitly set.
+  public var hasMachinePrefix: Bool {self._machinePrefix != nil}
+  /// Clears the value of `machinePrefix`. Subsequent reads from it will return its default value.
+  public mutating func clearMachinePrefix() {self._machinePrefix = nil}
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
+
+  fileprivate var _machinePrefix: String? = nil
 }
 
 public nonisolated struct Shiori_History_V1_BatchInfo: Sendable {
@@ -198,7 +209,7 @@ nonisolated extension Shiori_History_V1_ListManifestRequest: SwiftProtobuf.Messa
 
 nonisolated extension Shiori_History_V1_ListManifestResponse: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".ListManifestResponse"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}owner\0\u{3}high_water\0\u{1}batches\0\u{3}blocked_sequence\0\u{3}blocked_reason\0\u{3}next_owner\0\u{3}blocked_length\0\u{3}max_sequence\0\u{3}comparison_only\0\u{1}more\0\u{3}machine_name\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}owner\0\u{3}high_water\0\u{1}batches\0\u{3}blocked_sequence\0\u{3}blocked_reason\0\u{3}next_owner\0\u{3}blocked_length\0\u{3}max_sequence\0\u{3}comparison_only\0\u{1}more\0\u{3}machine_name\0\u{3}machine_prefix\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -217,12 +228,17 @@ nonisolated extension Shiori_History_V1_ListManifestResponse: SwiftProtobuf.Mess
       case 9: try { try decoder.decodeRepeatedMessageField(value: &self.comparisonOnly) }()
       case 10: try { try decoder.decodeSingularBoolField(value: &self.more) }()
       case 11: try { try decoder.decodeSingularStringField(value: &self.machineName) }()
+      case 12: try { try decoder.decodeSingularStringField(value: &self._machinePrefix) }()
       default: break
       }
     }
   }
 
   public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    // The use of inline closures is to circumvent an issue where the compiler
+    // allocates stack space for every if/case branch local when no optimizations
+    // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+    // https://github.com/apple/swift-protobuf/issues/1182
     if !self.owner.isEmpty {
       try visitor.visitSingularStringField(value: self.owner, fieldNumber: 1)
     }
@@ -256,6 +272,9 @@ nonisolated extension Shiori_History_V1_ListManifestResponse: SwiftProtobuf.Mess
     if !self.machineName.isEmpty {
       try visitor.visitSingularStringField(value: self.machineName, fieldNumber: 11)
     }
+    try { if let v = self._machinePrefix {
+      try visitor.visitSingularStringField(value: v, fieldNumber: 12)
+    } }()
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -271,6 +290,7 @@ nonisolated extension Shiori_History_V1_ListManifestResponse: SwiftProtobuf.Mess
     if lhs.comparisonOnly != rhs.comparisonOnly {return false}
     if lhs.more != rhs.more {return false}
     if lhs.machineName != rhs.machineName {return false}
+    if lhs._machinePrefix != rhs._machinePrefix {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

@@ -12,7 +12,7 @@ struct SessionSearchResult: Identifiable, Equatable {
     static func matching(_ query: String, threads: [ThreadItem], projects: [ProjectItem]) -> [Self] {
         let search = SessionQuery(query, projects: projects)
         func result(for thread: ThreadItem) -> Self {
-            Self(id: thread.id, shortID: thread.displayShortId, title: thread.title,
+            Self(id: thread.id, shortID: thread.sidebarSessionID, title: thread.title,
                  project: search.projectName(for: thread), archived: thread.isArchived, readOnly: thread.readOnly)
         }
         let text = query.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -66,7 +66,7 @@ struct SessionSearchView: View {
             .overlay { KeyboardFocusRing(focused: queryFocused, surface: .windowBackgroundColor) }
 
             if results.isEmpty {
-                Text((query == "#" || query == "#:" ? UIString.enterSessionID : .noMatchingSessions).text(language))
+                Text((SessionQuery(query).idPrefix?.isEmpty == true ? UIString.enterSessionID : .noMatchingSessions).text(language))
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
@@ -91,7 +91,7 @@ struct SessionSearchView: View {
                                         if result.readOnly {
                                             Image(systemName: "lock").accessibilityLabel(UIString.readOnly.text(language))
                                         }
-                                        Text("#:\(result.shortID)")
+                                        Text(result.shortID)
                                             .shioriFont(.caption, design: .monospaced)
                                             .foregroundStyle(.secondary)
                                     }
@@ -138,7 +138,7 @@ struct SessionSearchView: View {
     }
 
     private func resetHighlight(in results: [SessionSearchResult]) {
-        highlightedID = query.hasPrefix("#") && results.count > 1 ? nil : results.first?.id
+        highlightedID = SessionQuery(query).idPrefix != nil && results.count > 1 ? nil : results.first?.id
     }
 
     private func moveHighlight(in results: [SessionSearchResult], by delta: Int) {

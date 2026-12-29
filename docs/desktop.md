@@ -16,7 +16,9 @@ A raised hand means a session is waiting for approval. A crossed-out hand means 
 
 Collapsed projects and sessions show counts for hidden sessions. Two pending requests in one session count as one hand. If an approval outcome is unknown after a crash, check what happened before resuming.
 
-A local session keeps its short ID, for example `#:0c4`. A session on **daidai** shows `d#:0c4`, and one on **marrony** shows `m#:abc`. If **desktop** is also known, the two computers starting with **d** use `da` and `de`. Filtering the list keeps these prefixes stable. Hover over the row to see the full name. Copying a session reference still copies just the original short ID.
+Without device sharing, references look like `#:0c4`. While sharing or connected to another computer, each machine has its own prefix, including this Mac. For example, `d#:0c4` and `m#:0c4` refer to different sessions. Short IDs are unique within the owner’s sessions, including archived ones. The sidebar, header, search, and copy actions use the same reference.
+
+In **Settings → Device Sharing → Share This Mac**, set a display name and a unique prefix of one or two ASCII letters or digits. Leaving the prefix blank saves the first ASCII letter or digit in the name. Enter a prefix manually if the name has none. Prefixes are saved in lowercase and stay fixed across renames. Changes reach connected machines on history sync. Changing or reusing a prefix can invalidate old references or redirect them to another machine. Use **Copy Session Link** for a permanent full-ID link.
 
 Open a [synced session](cli.md#control-an-existing-session-on-its-owner) to check its owner in the header and the live panel. The panel shows recent updates that have not reached the saved conversation yet, newest first. When disconnected, you can still read saved messages.
 
@@ -88,13 +90,13 @@ The part before the dot identifies the context. Session keys follow the prefix. 
 
 From the [prompt](keyboard/prompt.png), press Tab twice to reach the [model](keyboard/model.png) when all options are available. Space or Enter opens the model list. Use ↑ / ↓ to change the provider or reasoning effort when its control has focus. Shift+Tab from the prompt goes straight to the [conversation](keyboard/messages.png).
 
-Type `/` or use the skill button to complete skills from the project and provider directories. Suggestions and completed skills use `/name` (`/skill:name` for pi). In Codex, typing `$` also opens suggestions.
+Type `/` to complete skills from the project and provider directories. Suggestions and completed skills use `/name` (`/skill:name` for pi). In Codex, typing `$` also opens suggestions.
 
 ## Work with sessions
 
 Create a project to keep its working directory and additional directories together. Select an agent, compose a prompt, and send it. You can attach images with the attachment button or paste them. Long pasted text becomes an expandable attachment. Shiori stores attachments with drafts and sent history.
 
-**New Draft** (Command+N, Ctrl+B then n, or the project’s + button) opens a blank editor. An empty draft in the same directory can be reused. **Keep Draft** reserves a draft in the sidebar even if you clear its contents later.
+**New Draft** (Command+N, Ctrl+B then n, or the project’s + button) focuses the prompt immediately. The header shows the machine, working directory, and Git branch when available. Start with the current machine, directory, and model or choose another destination in the header. Changing machines for an existing conversation opens the handoff flow. An empty draft in the same directory on the same machine can be reused. **Keep Draft** reserves a draft in the sidebar even if you clear its contents later.
 
 Search for sessions by title, project, provider, or path. Combine words to narrow the results, or type `#:` followed by the start of a session ID. On macOS, press Ctrl+B then Space, paste a full session UUID without `#:`, and press Return to jump to that session. If no session ID matches, Shiori still searches titles for the UUID.
 
@@ -104,7 +106,7 @@ To link to a session from another app, right-click it in the Mac sidebar and cho
 
 Use the up and down arrows in the lower-right corner of the conversation to move between your prompts. They skip subsession results.
 
-In short windows, expand the provider and model summary to change follow-up options. On a new draft the folder and initial model stay visible. Use the attachment count to inspect or remove items. Pending requests scroll above the editor, with their count and permission warning kept in view.
+Below the prompt, choose a model, approval mode, and attachments. **Recent** lists the last ten distinct provider and model combinations you sent. Search within a provider tab or use the arrow beside a model to choose reasoning effort or Fast mode when available. Browsing leaves the draft unchanged. Supported local providers show remaining quota beside Send and reset times in the model list. Use the attachment count to inspect or remove items. Pending requests scroll above the editor, with their count and permission warning kept in view.
 
 Expand a queued message to read its full text and attachments without removing it. **Add to Current Run** sends a follow-up to the running Codex turn. **Interrupt and Send** stops the current run before starting the queued instruction. Text in the composer stays in memory while the run is active. Shiori saves it as a draft when the run ends.
 

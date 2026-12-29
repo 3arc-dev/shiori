@@ -117,7 +117,7 @@ func (c *commandLine) waitSubsessions(args []string) error {
 			if err != nil {
 				return err
 			}
-			if record == nil {
+			if prefix, _ := domain.SplitThreadRef(ref); record == nil || prefix != "" {
 				id, err = tx.ResolveThreadID(ref)
 				if err != nil {
 					return fmt.Errorf("subsession %s: %w", ref, err)

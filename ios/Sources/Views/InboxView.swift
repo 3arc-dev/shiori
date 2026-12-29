@@ -99,7 +99,7 @@ struct InboxView: View {
                                     .foregroundStyle(.primary)
                                     .lineLimit(1)
                                 Spacer(minLength: 4)
-                                Text("#:\(thread.displayShortId)")
+                                Text(thread.sidebarSessionID)
                                     .font(.caption2.monospaced())
                                     .foregroundStyle(.secondary)
                             }
