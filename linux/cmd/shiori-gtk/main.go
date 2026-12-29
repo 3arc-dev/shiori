@@ -89,6 +89,7 @@ type window struct {
 	blankDestination                                               peerDraft
 	location                                                       *peerLocation
 	peerTargets                                                    []peerTarget
+	peerActions                                                    map[string]string
 	peerRevision                                                   uint64
 	changingHandoffWrites                                          bool
 	epoch                                                          uint64

@@ -109,7 +109,10 @@ func (p peerPage) targets(b *gtk.Box) {
 	b.Append(paragraph(tr("New machines sync history automatically. To start a session or hand one off, choose the machine in the session header."), "dim-label"))
 	expanded := make(map[string]bool)
 	var generation uint64
-	var pending int
+	if p.w.peerActions == nil {
+		p.w.peerActions = make(map[string]string)
+	}
+	pending := p.w.peerActions
 	load = func() {
 		generation++
 		current := generation
@@ -135,29 +138,45 @@ func (p peerPage) targets(b *gtk.Box) {
 				if err != nil {
 					status.SetText(tr("Sync status: ") + errorText(err))
 				}
-				running := false
+				running := len(pending) > 0
 				for _, target := range targets {
 					item := column(6)
 					list.Append(item)
 					progress := peerMessage("dim-label")
+					device := target.DeviceID
+					item.SetSensitive(pending[device] == "")
+					if pending[device] == "sync.pull" {
+						progress.SetText(tr("Pulling history…"))
+					}
 					change := func(method string, args params) {
-						pending++
-						controls.SetSensitive(false)
-						item.SetSensitive(false)
-						actionError.SetText("")
-						if method == "sync.pull" {
-							progress.SetText(tr("Pulling history…"))
+						// A refresh or a return to this tab can replace a row
+						// while its request is still running.
+						if pending[device] != "" {
+							return
 						}
-						// A confirmed action belongs to this tab, not to one
-						// generation of the periodically refreshed rows.
-						p.call(method, args, nil, func(err error) {
-							pending--
+						pending[device] = method
+						actionError.SetText("")
+						if page.live() {
+							item.SetSensitive(false)
+							if method == "sync.pull" {
+								progress.SetText(tr("Pulling history…"))
+							}
+						} else {
+							load()
+						}
+						p.w.rpc(method, args, nil, func(err error) {
+							delete(pending, device)
+							if !p.live() {
+								if err != nil {
+									p.w.notice(target.label(targets) + "\n" + errorText(err))
+								}
+								p.w.refreshPeers()
+								return
+							}
 							if err != nil {
 								actionError.SetText(target.label(targets) + "\n" + errorText(err))
 							}
-							if pending == 0 {
-								load()
-							}
+							load()
 						})
 					}
 					remove := button(tr("Remove…"), func() {
@@ -199,7 +218,7 @@ func (p peerPage) targets(b *gtk.Box) {
 							return false
 						}
 						// Do not invalidate an open confirmation by replacing its row.
-						if pending != 0 || !p.win.IsActive() {
+						if !p.win.IsActive() {
 							return true
 						}
 						load()
