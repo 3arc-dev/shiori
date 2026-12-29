@@ -127,10 +127,10 @@ private final class ScrollToBottomCoalescer {
         let previous = lastMetrics
         lastMetrics = metrics
         guard let previous else { return false }
-        return previous.isAtBottom
-            && !metrics.isAtBottom
-            && metrics.scrollOffset >= previous.scrollOffset
-            && (metrics.tailHeight > previous.tailHeight || metrics.latestTurnID != previous.latestTurnID)
+        guard previous.isAtBottom, !metrics.isAtBottom else { return false }
+        // Moving the old tail into history can rebase the offset even without a user scroll.
+        if metrics.latestTurnID != previous.latestTurnID { return true }
+        return metrics.scrollOffset >= previous.scrollOffset && metrics.tailHeight > previous.tailHeight
     }
 
     func schedule(proxy: ScrollViewProxy, targetID: String, following: Bool = false, restoreOffset: Int? = nil) {
@@ -1849,9 +1849,10 @@ struct ContentView: View {
         let hasSharedLinks = thread.parentHandoff != nil || thread.childHandoffs?.isEmpty == false
         let linkRows = handoffLinkRows(for: thread) { store.threadTitle(for: $0) }
         let outgoing = store.outgoingDraft.flatMap { $0.id == thread.id ? $0.draft : nil }
-        let bottomID = "conversation-bottom"
         let contentSpace = "conversation-content"
         let latestTurnID = thread.turns.last?.id
+        // A short new turn must not inherit the lazy stack's cached frame for a long reply.
+        let bottomID = "conversation-bottom-" + (latestTurnID ?? "")
         let position = ThreadReadPosition(thread)
         if outgoing == nil && thread.turns.isEmpty && linkRows.isEmpty && !hasSharedLinks && !thread.readOnly && !thread.isArchived {
             ContentUnavailableView(
@@ -1998,7 +1999,7 @@ struct ContentView: View {
                                     scrollCoalescer.saved[thread.id] = metrics
                                     visibleEnd = metrics.visibleEnd
                                     if follow {
-                                        scrollCoalescer.schedule(proxy: proxy, targetID: bottomID, following: true)
+                                        scrollCoalescer.schedule(proxy: proxy, targetID: contentSpace, following: true)
                                     }
                                 }
                             }
