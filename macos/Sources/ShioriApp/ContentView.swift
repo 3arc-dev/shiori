@@ -134,7 +134,9 @@ private final class ScrollToBottomCoalescer {
     }
 
     func schedule(proxy: ScrollViewProxy, targetID: String, following: Bool = false, restoreOffset: Int? = nil) {
-        guard pendingScroll == nil else { return }
+        // A new turn can supersede a queued scroll before the next run loop.
+        guard !restoring else { return }
+        pendingScroll?.cancel()
         restoring = restoreOffset != nil
         let offset = following ? lastMetrics?.scrollOffset : nil
         let work = DispatchWorkItem { [weak self] in
@@ -1849,9 +1851,10 @@ struct ContentView: View {
         let hasSharedLinks = thread.parentHandoff != nil || thread.childHandoffs?.isEmpty == false
         let linkRows = handoffLinkRows(for: thread) { store.threadTitle(for: $0) }
         let outgoing = store.outgoingDraft.flatMap { $0.id == thread.id ? $0.draft : nil }
-        let bottomID = "conversation-bottom"
         let contentSpace = "conversation-content"
         let latestTurnID = thread.turns.last?.id
+        let bottomID = latestTurnID ?? "conversation-bottom"
+        let rowIDs = thread.turns.isEmpty ? [bottomID] : thread.turns.map(\.id)
         let position = ThreadReadPosition(thread)
         if outgoing == nil && thread.turns.isEmpty && linkRows.isEmpty && !hasSharedLinks && !thread.readOnly && !thread.isArchived {
             ContentUnavailableView(
@@ -1922,26 +1925,18 @@ struct ContentView: View {
                                 }
                             }
 
-                            ForEach(Array(thread.turns.dropLast().enumerated()), id: \.element.id) { index, turn in
+                            // Keep the long reply in the same lazy row when a new turn becomes the tail.
+                            ForEach(Array(rowIDs.enumerated()), id: \.element) { index, id in
+                                let isTail = id == bottomID
                                 VStack(alignment: .leading, spacing: 22) {
-                                    conversationTurn(thread, index: index, turn: turn)
-                                }
-                                .id(turn.id)
-                                .turnOrigin(index)
-                            }
-
-                            // Register the tail with the lazy stack even when it is far outside the viewport.
-                            ForEach([bottomID], id: \.self) { _ in
-                                VStack(alignment: .leading, spacing: 22) {
-                                    if let last = thread.turns.last {
-                                        conversationTurn(thread, index: thread.turns.count - 1, turn: last)
-                                            .id(last.id)
+                                    if !thread.turns.isEmpty {
+                                        conversationTurn(thread, index: index, turn: thread.turns[index])
                                     }
-                                    if thread.desktopStatus == .run(.running) {
+                                    if isTail, thread.desktopStatus == .run(.running) {
                                         RunningStatusBanner(thread: thread)
                                     }
 
-                                    if let outgoing {
+                                    if isTail, let outgoing {
                                         VStack(alignment: .trailing, spacing: 6) {
                                             if !outgoing.prompt.isEmpty {
                                                 Text(verbatim: outgoing.prompt)
@@ -1960,11 +1955,13 @@ struct ContentView: View {
                                         .background(Color.accentColor.opacity(0.13), in: RoundedRectangle(cornerRadius: 12))
                                         .frame(maxWidth: .infinity, alignment: .trailing)
                                     }
-                                    Color.clear
-                                        .frame(height: 1)
+                                    if isTail {
+                                        Color.clear.frame(height: 1)
+                                    }
                                 }
+                                .turnOrigin(thread.turns.isEmpty ? -1 : index)
                                 .onGeometryChange(for: ConversationScrollMetrics?.self) { geometry in
-                                    guard let bounds = geometry.bounds(of: .scrollView), bounds.height > 0 else { return nil }
+                                    guard isTail, let bounds = geometry.bounds(of: .scrollView), bounds.height > 0 else { return nil }
                                     let frame = geometry.frame(in: .scrollView)
                                     return ConversationScrollMetrics(
                                         distanceFromBottom: Int((frame.maxY - bounds.height).rounded()),
@@ -1998,11 +1995,10 @@ struct ContentView: View {
                                     scrollCoalescer.saved[thread.id] = metrics
                                     visibleEnd = metrics.visibleEnd
                                     if follow {
-                                        scrollCoalescer.schedule(proxy: proxy, targetID: contentSpace, following: true)
+                                        scrollCoalescer.schedule(proxy: proxy, targetID: bottomID, following: true)
                                     }
                                 }
                             }
-                            .turnOrigin(thread.turns.count - 1)
                         }
                         .padding(.horizontal, 24)
                         .padding(.top, 22)
@@ -2011,10 +2007,8 @@ struct ContentView: View {
                         // Lazy layout can revise the estimated height before the tail is visible.
                         // Keep targeting the last row until it reports its own geometry.
                         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { _ in
-                            guard store.selectedThreadId == thread.id else { return }
-                            let last = scrollCoalescer.lastMetrics
-                            guard last?.position.id != thread.id
-                                || (visibleEnd == position && last?.latestTurnID != latestTurnID) else { return }
+                            guard store.selectedThreadId == thread.id,
+                                  scrollCoalescer.lastMetrics?.position.id != thread.id else { return }
                             scrollCoalescer.schedule(proxy: proxy, targetID: bottomID)
                         }
                         .background(ConversationScrollProbe(owner: scrollCoalescer))
@@ -2058,8 +2052,7 @@ struct ContentView: View {
                                         }
                                         return
                                     }
-                                    let id = target == thread.turns.count - 1 ? bottomID : thread.turns[target].id
-                                    proxy.scrollTo(id, anchor: .top)
+                                    proxy.scrollTo(thread.turns[target].id, anchor: .top)
                                 }
                                 let disabled = forward
                                     ? thread.turns.isEmpty || (origins[thread.turns.count - 1] != nil && visibleEnd == position)

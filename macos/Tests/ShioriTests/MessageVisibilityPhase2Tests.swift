@@ -1260,6 +1260,13 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
             let space = clip.bounds.maxY - reply.convert(reply.bounds, to: clip).maxY
             return space >= minimum && space < clip.bounds.height
         }
+        func layoutSummary() -> String {
+            guard let clip = conversationScrollView(in: hosting)?.contentView else { return "No clip view" }
+            let frames = allDescendants(of: LinkTextView.self, in: clip)
+                .filter { $0.string.hasPrefix("Reply 9") || $0.string == "New reply" }
+                .map { $0.convert($0.bounds, to: clip) }
+            return "clip=\(clip.bounds) document=\(clip.documentRect) replies=\(frames) next=\(String(describing: driver.isExpanded("next-prompt")))"
+        }
         func atLastReply() -> Bool {
             driver.isExpanded("next-prompt") == false && previousReplyVisible(spaceBelow: 0)
         }
@@ -1278,7 +1285,7 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
         store.selectedThread = thread
         XCTAssertTrue(waitForLayout {
             editor.string.isEmpty && driver.isExpanded("next-prompt") == false && previousReplyVisible(spaceBelow: 80)
-        }, "Expected the new prompt below the previous reply")
+        }, "Expected the new prompt below the previous reply. \(layoutSummary())")
 
         thread.turns[10].events = [AgentEventItem(type: "text", text: "New reply")]
         store.selectedThread = thread
@@ -1286,7 +1293,7 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
             guard let clip = conversationScrollView(in: hosting)?.contentView,
                   let message = allDescendants(of: LinkTextView.self, in: clip).first(where: { $0.string == "New reply" }) else { return false }
             return driver.isExpanded("next-prompt") == false && clip.bounds.contains(message.convert(message.bounds, to: clip))
-        }, "Expected the new reply to be visible")
+        }, "Expected the new reply to be visible. \(layoutSummary())")
     }
 
     func testOpeningUnevenHistoryShowsLatestReplyAndEnablesPreviousPrompt() throws {
