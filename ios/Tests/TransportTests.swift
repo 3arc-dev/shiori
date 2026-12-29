@@ -59,6 +59,26 @@ final class TransportTests: XCTestCase {
     private let machineID = "12345678-1234-4abc-8def-123456789abc"
     private let origin = URL(string: "https://100.64.0.0:4318")!
 
+    func testSingleReceiptMigrationAndDirectOwnerSelection() throws {
+        let viewer = try PairedDevice(origin: origin, pin: token, deviceID: deviceID, token: token,
+                                      machineID: machineID, scope: "read-only")
+        let owner = try PairedDevice(origin: URL(string: "https://100.64.0.1:4318")!, pin: token, deviceID: deviceID,
+                                     token: token, machineID: UUID().uuidString, scope: "execute", machineName: "Laptop")
+        let encoder = JSONEncoder()
+        let original = try [PairedDevice].restorePairings(from: encoder.encode(viewer))
+        let both = try [PairedDevice].restorePairings(from: encoder.encode(original + [owner]))
+        XCTAssertEqual(both.map(\.machineID), [viewer.machineID, owner.machineID])
+        XCTAssertThrowsError(try [PairedDevice].restorePairings(from: encoder.encode(both + [owner])))
+        var thread = try JSONDecoder().decode(ThreadItem.self, from: Data(#"{"id":"t","title":"","provider":"codex","updatedAt":"","status":"idle","readOnly":true}"#.utf8))
+        thread.ref = ThreadRef(machineId: owner.machineID, threadId: "t")
+        thread.ownerMachineId = owner.machineID
+        XCTAssertNil(original.owner(of: thread))
+        XCTAssertEqual(both.owner(of: thread)?.origin, owner.origin)
+        XCTAssertEqual(both.owner(of: thread)?.displayName, "Laptop")
+        thread.ownerMachineId = viewer.machineID
+        XCTAssertNil(both.owner(of: thread))
+    }
+
     func testStoredDeviceRoundTripAndValidation() throws {
         for scope in ["read-only", "execute", "full"] {
             let device = try PairedDevice(origin: origin, pin: token, deviceID: deviceID, token: token,

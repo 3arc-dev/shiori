@@ -21,6 +21,9 @@ struct InboxView: View {
             List {
                 Section {
                     HStack { Text(language == .japanese ? "接続" : "Connection"); Spacer(); Text(store.connection.label(language)).foregroundStyle(.secondary) }
+                    if let device = store.device {
+                        Text(device.origin.absoluteString).font(.caption).foregroundStyle(.secondary)
+                    }
                     Picker(japanese ? "表示" : "Show", selection: $scope) {
                         Text(japanese ? "通常" : InboxScope.active.rawValue).tag(InboxScope.active)
                         Text(UIString.archiveTitle.text(language)).tag(InboxScope.archived)
@@ -68,6 +71,7 @@ struct InboxView: View {
                 }
             }
             .navigationTitle("Inbox")
+            .onChange(of: store.device?.machineID) { projectID = "" }
             .searchable(text: $searchQuery, prompt: japanese ? "タイトル、プロジェクト、プロバイダー、パス、#:ID" : "Title, project, provider, path, or #:ID")
             .toolbar {
                 ToolbarItem(placement: .navigationBarLeading) { Button(UIString.settings.text(language), systemImage: "gear") { showingSettings = true } }
@@ -147,6 +151,9 @@ struct InboxView: View {
 
     private func subtitle(for thread: ThreadItem) -> String {
         var parts = [thread.project?.name ?? thread.provider.displayName]
+        if thread.readOnly, let owner = thread.ownerMachineId {
+            parts.insert(store.devices.owner(of: thread)?.displayName ?? String(owner.prefix(8)), at: 0)
+        }
         if let relation = InboxFilter.relationSummary(for: thread) {
             parts.append(relation)
         }

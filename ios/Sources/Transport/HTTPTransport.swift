@@ -108,7 +108,8 @@ public final class HTTPTransport: RPCTransport {
                              origin: offer.origin.absoluteString)
         let response = try await translatingAuthorization { try await api.pair(code: offer.code, name: name) }
         return try PairedDevice(origin: offer.origin, pin: offer.pin, deviceID: response.deviceID,
-                                token: response.token, machineID: response.machineID, scope: response.scope)
+                                token: response.token, machineID: response.machineID, scope: response.scope,
+                                machineName: response.machineName)
     }
 
     private static func translatingAuthorization<T>(_ operation: () async throws -> T) async throws -> T {

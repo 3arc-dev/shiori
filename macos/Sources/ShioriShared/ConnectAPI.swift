@@ -120,13 +120,13 @@ public final class ConnectAPI: Sendable {
     }
 
     public func pair(code: String, name: String) async throws -> (
-        deviceID: String, token: String, machineID: String, scope: String
+        deviceID: String, token: String, machineID: String, scope: String, machineName: String
     ) {
         let response = try await invoke(pairing.requestPairing, request: .with {
             $0.code = code
             $0.name = name
         })
-        return (response.deviceID, response.token, response.machineID, response.scope)
+        return (response.deviceID, response.token, response.machineID, response.scope, response.machineName)
     }
 
     private func invoke<Input: Message, Output: Message>(

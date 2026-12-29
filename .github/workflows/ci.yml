@@ -120,3 +120,16 @@ jobs:
       - run: scripts/test-install-ios.sh
       - run: macos/build_app.sh
       - run: swift test --disable-sandbox --package-path macos
+
+  iphone-verification:
+    runs-on: macos-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: |
+          brew install xcodegen
+          xcodegen generate --spec ios/project.yml
+          simulator=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; print(next(d["udid"] for runtime, ds in json.load(sys.stdin)["devices"].items() if "iOS" in runtime for d in ds if d["name"].startswith("iPhone")))')
+          xcodebuild test -project ios/ShioriIOS.xcodeproj -scheme ShioriIOS -destination "platform=iOS Simulator,id=$simulator" -parallel-testing-enabled NO CODE_SIGNING_ALLOWED=NO -quiet

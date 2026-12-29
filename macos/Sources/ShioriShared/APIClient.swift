@@ -444,6 +444,14 @@ public actor APIClient {
         return try await callDecode(method: "threads.enqueue", params: params)
     }
 
+    public func continueThread(id: String, turnId: String, provider: ProviderKind, permissionMode: PermissionMode?,
+                               generation: UInt64, prompt: String) async throws -> MutationResult {
+        try await callDecode(method: "threads.continue", params: [
+            "id": id, "turnId": turnId, "provider": provider.rawValue, "permissionMode": permissionMode?.rawValue ?? "",
+            "expectedDraftGeneration": generation, "prompt": prompt
+        ])
+    }
+
     public func enqueueMobileMessage(id: String, turnId: String, prompt: String) async throws {
         _ = try await call(method: "threads.enqueue", params: ["id": id, "turnId": turnId, "prompt": prompt])
     }
