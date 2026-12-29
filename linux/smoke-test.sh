@@ -151,20 +151,25 @@ gdbus() {
     return 1
 }
 swaymsg() {
-    [[ "$*" == "-q [pid=$legacy_pid title=^Shiori$] kill" ]] || return 1
+    [[ $compositor == sway && $# == 2 && $1 == -q && $2 == "[pid=$legacy_pid title=^Shiori$] kill" ]] || return 1
     xdotool key --clearmodifiers ctrl+q
 }
 # Lua-based Hyprland and older Hyprlang releases use different dispatchers.
 hyprctl() {
-    if [[ $* == "-j clients" ]]; then
+    [[ $compositor != sway ]] || return 1
+    if [[ $# == 2 && $1 == -j && $2 == clients ]]; then
         printf '[{"pid":%s,"title":"Shiori","mapped":true,"address":"0xabc"}]\n' "$legacy_pid"
         return
     fi
-    if [[ $compositor == lua ]]; then
-        [[ $* == "dispatch hl.dsp.window.close({window='address:0xabc'})" ]] || return 1
-    elif [[ $* != "dispatch closewindow address:0xabc" ]]; then
-        echo 'Invalid dispatcher'
-        return
+    [[ $1 == dispatch ]] || return 1
+    if [[ $# == 2 && $2 == "hl.dsp.window.close({window='address:0xabc'})" ]]; then
+        if [[ $compositor == hyprlang ]]; then
+            touch "$HOME/lua-rejected"
+            echo 'Invalid dispatcher'
+            return
+        fi
+    elif [[ $compositor != hyprlang || $# != 3 || $2 != closewindow || $3 != address:0xabc || ! -f $HOME/lua-rejected ]]; then
+        return 1
     fi
     xdotool key --clearmodifiers ctrl+q
     echo ok
@@ -187,6 +192,7 @@ for compositor in sway lua hyprlang; do
     wait_for has_input "$compositor draft"
 done
 unset -f gdbus swaymsg hyprctl
+unset legacy_pid compositor
 
 # Exercise GdkPixbuf on a real display. The core only accepts JPEGs up to
 # 2048 pixels per side and 160 KiB. Paste an oversized PNG into the draft.

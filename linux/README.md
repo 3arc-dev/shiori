@@ -144,7 +144,7 @@ The [state directory](../docs/privacy.md#local-state) follows `SHIORI_STATE_DIR`
 On Ubuntu or Debian, add the test tools and run from the repository root:
 
 ```sh
-sudo apt-get install desktop-file-utils dbus-x11 xvfb xauth xdotool xclip python3 fonts-dejavu-core
+sudo apt-get install desktop-file-utils dbus-x11 xvfb xauth xdotool xclip jq python3 fonts-dejavu-core
 make -C linux test smoke
 ```
 
