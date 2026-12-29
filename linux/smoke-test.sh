@@ -158,8 +158,14 @@ swaymsg() {
 hyprctl() {
     [[ $compositor != sway ]] || return 1
     if [[ $compositor == stale ]]; then
+        if [[ $1 == dispatch && ( $HYPRLAND_INSTANCE_SIGNATURE != running || -e $HOME/no-dispatch ) ]]; then
+            touch "$HOME/unexpected-dispatch"
+            return 1
+        fi
         case $HYPRLAND_INSTANCE_SIGNATURE in
-            fixture) return 4 ;;
+            fixture|dead)
+                echo "Unreachable $HYPRLAND_INSTANCE_SIGNATURE" >&2
+                return 4 ;;
             other)
                 [[ $# == 2 && $1 == -j && $2 == clients ]] || return 1
                 echo '[{"pid":0,"mapped":true,"title":"Shiori","address":"0xdef"}]'
@@ -209,10 +215,18 @@ export legacy_pid compositor clients
     check_update 43 2>"$HOME/rejected"
     grep -q 'Close its window manually' "$HOME/rejected"
     compositor=stale
-    export XDG_RUNTIME_DIR="$HOME/runtime"
+    touch "$HOME/no-dispatch"
+    unset XDG_RUNTIME_DIR
+    check_update 43
+    export XDG_RUNTIME_DIR="$HOME/no-match-runtime"
     mkdir -p "$XDG_RUNTIME_DIR/hypr/other"
     check_update 43 2>"$HOME/no-match"
     grep -q 'Close its window manually' "$HOME/no-match"
+    mkdir "$XDG_RUNTIME_DIR/hypr/running"
+    clients="$window,$window"
+    check_update 43
+    [[ ! -e "$HOME/unexpected-dispatch" ]]
+    rm "$HOME/no-dispatch"
 )
 for compositor in sway lua hyprlang stale; do
     legacy_pid="$app"
@@ -222,16 +236,18 @@ for compositor in sway lua hyprlang stale; do
     else
         export HYPRLAND_INSTANCE_SIGNATURE=fixture
     fi
-    if [[ $compositor == stale ]]; then
-        export XDG_RUNTIME_DIR="$HOME/runtime"
-        mkdir -p "$XDG_RUNTIME_DIR/hypr/running"
-    fi
     key ctrl+a
     xdotool type "$compositor draft"
-    check_update 42
+    if [[ $compositor == stale ]]; then
+        mkdir -p "$HOME/runtime/hypr"/{dead,fixture,other,running}
+        XDG_RUNTIME_DIR="$HOME/runtime" check_update 42 2>"$HOME/probes"
+        [[ ! -s "$HOME/probes" && ! -e "$HOME/unexpected-dispatch" ]]
+    else
+        check_update 42
+    fi
     wait "$app"
     app=
-    unset SWAYSOCK HYPRLAND_INSTANCE_SIGNATURE XDG_RUNTIME_DIR
+    unset SWAYSOCK HYPRLAND_INSTANCE_SIGNATURE
     launch "$other"
     wait_for has_input "$compositor draft"
 done

@@ -13,23 +13,24 @@ app="$prefix/bin/shiori-gtk"
 close_legacy_window() {
   local pid=$1 address reply windows
   if [[ -n ${HYPRLAND_INSTANCE_SIGNATURE:-} ]]; then
-    if ! windows=$(hyprctl -j clients); then
-      # A long-lived shell can retain a dead signature after Hyprland restarts.
-      # Keep discovery and dispatch on the instance that owns this process.
-      [[ -n ${XDG_RUNTIME_DIR:-} ]] || return 1
+    command -v jq >/dev/null || return 1
+    windows=$(hyprctl -j clients 2>/dev/null) || {
+      # hyprctl exits 4 when it cannot connect, e.g. after a compositor restart.
+      [[ $? == 4 && -n ${XDG_RUNTIME_DIR:-} ]] || return 1
+      local original=$HYPRLAND_INSTANCE_SIGNATURE dir candidate
+      # Keep lookup and dispatch on the same instance without changing the caller.
       local -x HYPRLAND_INSTANCE_SIGNATURE
-      local dir candidate
       windows=
       for dir in "$XDG_RUNTIME_DIR"/hypr/*; do
-        [[ -d $dir ]] || continue
+        [[ -d $dir && ${dir##*/} != "$original" ]] || continue
         HYPRLAND_INSTANCE_SIGNATURE=${dir##*/}
-        candidate=$(hyprctl -j clients) || continue
-        jq -e --argjson pid "$pid" 'any(.[]; .pid == $pid)' <<<"$candidate" >/dev/null || continue
+        candidate=$(hyprctl -j clients 2>/dev/null) || continue
+        jq -e --argjson pid "$pid" 'any(.[]; .pid == $pid)' <<<"$candidate" >/dev/null 2>&1 || continue
         windows=$candidate
         break
       done
       [[ -n $windows ]] || return 1
-    fi
+    }
     address=$(jq -er --argjson pid "$pid" '
       [.[] | select(.pid == $pid and .mapped)] |
       select(length == 1 and .[0].title == "Shiori") | .[0].address' <<<"$windows") || return 1
