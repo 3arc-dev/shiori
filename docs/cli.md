@@ -129,7 +129,7 @@ shiori config import preferences.json --confirm
 shiori config import --confirm < preferences.json
 ```
 
-To include [automatic approval](#configure-automatic-approval), run `shiori config export --include-approvals > private.json` with a restrictive umask. This adds effective rules and review settings including defaults, project IDs, destination URLs and free-form notes. Keep the file private. Shiori blocks export on detected secrets, but scanning cannot identify every sensitive string. Credentials, key references and consent are always excluded. Import with `--confirm-approvals` accepts up to 1 MiB.
+To include [automatic approval](#configure-automatic-approval), run `shiori config export --include-approvals > private.json` with a restrictive umask. This adds effective rules and review settings including defaults, project IDs, destination URLs and free-form notes. Keep the file private. Shiori blocks export on detected secrets, but scanning cannot identify every sensitive string. Credentials, key references and consent are always excluded. Import accepts up to 1 MiB for backups containing `autoApprove` with `--confirm-approvals`.
 
 By default the JSON object contains only explicitly saved preferences, including `false`. An empty export is `{}`. Import accepts up to 64 KiB and requires `--confirm` before or after the file name. Use `-` or omit the file name for stdin. Only supplied keys are replaced. Omitted and excluded settings on the destination are preserved.
 

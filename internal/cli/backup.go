@@ -162,7 +162,8 @@ func (c *commandLine) configBackup(args []string) error {
 	if reader == nil {
 		return invalidBackup
 	}
-	limit := 64 << 10
+	const defaultLimit = 64 << 10
+	limit := defaultLimit
 	if opts.flag("confirm-approvals") {
 		limit = 1 << 20
 	}
@@ -175,7 +176,7 @@ func (c *commandLine) configBackup(args []string) error {
 	}
 	approvals, present := b["autoApprove"]
 	delete(b, "autoApprove")
-	if !b.valid() || present && len(approvals) == 0 {
+	if !b.valid() || present && len(approvals) == 0 || !present && len(data) > defaultLimit {
 		return invalidBackup
 	}
 	if present && !opts.flag("confirm-approvals") {

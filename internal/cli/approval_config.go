@@ -187,8 +187,12 @@ func (c *commandLine) testApproval(args []string) error {
 	if err != nil || len(data) > 65536 || strings.TrimSpace(string(data)) == "" {
 		return domain.Invalid("Expected a test command on stdin (maximum 64 KiB)")
 	}
+	command, crlf := strings.CutSuffix(string(data), "\r\n")
+	if !crlf {
+		command = strings.TrimSuffix(command, "\n")
+	}
 	result, err := app.PreviewApproval(c.ctx, c.store, app.GuardRequest{
-		Static: rules, Settings: saved.Settings, ProjectID: id, Command: strings.TrimSuffix(string(data), "\n"),
+		Static: rules, Settings: saved.Settings, ProjectID: id, Command: command,
 	})
 	if err != nil {
 		return err

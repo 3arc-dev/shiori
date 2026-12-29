@@ -26,9 +26,6 @@ func TestApprovalConfig(t *testing.T) {
 	}
 	path := filepath.Join(root, "local", "config.json")
 	const initial = `{"autoApprove":{"commands":["pwd"],"judge":{"future":"private"}},"opencodeGo":{"apiKey":"private"}}`
-	if err := os.WriteFile(path, []byte(initial), 0600); err != nil {
-		t.Fatal(err)
-	}
 	run := func(input string, success bool, args ...string) string {
 		t.Helper()
 		var out strings.Builder
@@ -40,6 +37,12 @@ func TestApprovalConfig(t *testing.T) {
 			t.Fatal("leaked private input")
 		}
 		return out.String()
+	}
+	empty := run("", true, "export", "--include-approvals")
+	run(empty, true, "import", "--confirm", "--confirm-approvals")
+	run(strings.Repeat(" ", 64<<10)+"{}", false, "import", "--confirm", "--confirm-approvals")
+	if err := os.WriteFile(path, []byte(initial), 0600); err != nil {
+		t.Fatal(err)
 	}
 	const patch = `{"daemon":{"enabled":true},"autoApprove":{"patterns":["shell ls"],"judge":{"enabled":true,"preset":"session","provider":"codex","model":"fixture","timeoutSeconds":12,"dangerThreshold":0,"projects":{"project-1":{"preset":"openRouter","patterns":["shell pwd"]}}}}}`
 	run(patch, false, "import", "--confirm")
@@ -72,7 +75,7 @@ func TestApprovalConfig(t *testing.T) {
 		t.Fatal("lost unknown field or retained legacy rule")
 	}
 	run("pwd", false, "test-approval", "--allow-review", "pi")
-	if got := run("ls", true, "test-approval", "--allow-review", "codex"); !strings.Contains(got, `"route": "static"`) {
+	if got := run("ls\r\n", true, "test-approval", "--allow-review", "codex"); !strings.Contains(got, `"route": "static"`) {
 		t.Fatal(got)
 	}
 
