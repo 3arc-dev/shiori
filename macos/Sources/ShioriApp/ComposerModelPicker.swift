@@ -3,15 +3,23 @@ import ShioriCore
 import SwiftUI
 
 private extension ProviderKind {
-    var composerSymbol: String {
+    var composerName: String {
         switch self {
-        case .codex: "terminal"
-        case .pi: "p.circle"
-        case .agy: "triangle"
-        case .claude: "sun.max"
-        case .cursor: "bolt.circle"
+        case .codex: "Codex"
+        case .pi: "Pi"
+        case .agy: "Antigravity"
+        case .claude: "Claude Code"
+        case .cursor: displayName
         }
     }
+}
+
+func composerQuotaReset(_ reset: Date, now: Date, language: UILanguage) -> String {
+    let japanese = language.resolved() == .japanese
+    let date = reset.formatted(.dateTime.month(.defaultDigits).day().hour().minute()
+        .locale(Locale(identifier: japanese ? "ja_JP" : "en_US")))
+    let remaining = quotaRemainingTimeText(until: reset, now: now, language: language)
+    return japanese ? "\(date)（\(remaining)）" : "\(date) (\(remaining))"
 }
 
 struct ComposerModelPicker: View {
@@ -69,7 +77,7 @@ struct ComposerModelPicker: View {
         guard !filter.isEmpty else { return all }
         var seen = Set<String>()
         return all.filter { row in
-            seen.insert(row.id).inserted && [row.provider.displayName, row.model.id, row.model.label]
+            seen.insert(row.id).inserted && [row.provider.composerName, row.provider.displayName, row.model.id, row.model.label]
                 .joined(separator: " ").localizedCaseInsensitiveContains(filter)
         }
     }
@@ -92,7 +100,7 @@ struct ComposerModelPicker: View {
         let effort = store.draftEffort?.label
         Button(action: open) {
             HStack(spacing: 5) {
-                Image(systemName: provider.composerSymbol).accessibilityLabel(provider.displayName)
+                Text(provider.composerName).fixedSize()
                     .overlay { fieldFocus(.provider) }
                 Text(name).truncationMode(.middle)
                     .overlay { fieldFocus(.model) }
@@ -110,7 +118,7 @@ struct ComposerModelPicker: View {
         }
         .buttonStyle(.plain)
         .disabled(disabled)
-        .help([provider.displayName, name, effort, store.draftFast ? UIString.fast.text(language) : nil].compactMap { $0 }.joined(separator: " · "))
+        .help([provider.composerName, name, effort, store.draftFast ? UIString.fast.text(language) : nil].compactMap { $0 }.joined(separator: " · "))
         .onChange(of: openTrigger) { open() }
         .popover(isPresented: $presented, arrowEdge: .bottom) { chooser }
         .onChange(of: presented) { _, visible in
@@ -140,7 +148,7 @@ struct ComposerModelPicker: View {
             Picker(UIString.provider.text(language), selection: $tab) {
                 Text(UIString.contentRecentModels.text(language)).tag(ProviderKind?.none)
                 ForEach(store.sessionProviders) { provider in
-                    Text(provider.displayName).tag(Optional(provider))
+                    Text(provider.composerName).tag(Optional(provider))
                 }
             }
             .pickerStyle(.segmented).labelsHidden()
@@ -183,7 +191,7 @@ struct ComposerModelPicker: View {
             }
         }
         .padding(12)
-        .frame(width: 520, height: 400)
+        .frame(width: 580, height: 400)
     }
 
     private func select(_ choice: LastModelSettings) {
@@ -199,10 +207,10 @@ struct ComposerModelPicker: View {
         return HStack(spacing: 6) {
             Button { select(choice) } label: {
                 HStack {
-                    Image(systemName: current ? "checkmark" : row.provider.composerSymbol).frame(width: 20)
+                    Image(systemName: "checkmark").opacity(current ? 1 : 0).frame(width: 14).accessibilityHidden(!current)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(row.model.label).lineLimit(1).truncationMode(.middle)
-                        Text([row.provider.displayName, choice.effort?.label, choice.fast ? UIString.fast.text(language) : nil]
+                        Text([row.provider.composerName, choice.effort?.label, choice.fast ? UIString.fast.text(language) : nil]
                             .compactMap { $0 }.joined(separator: " · ")).font(.caption).foregroundStyle(.secondary)
                     }
                     Spacer(minLength: 2)
@@ -251,16 +259,21 @@ struct ComposerModelPicker: View {
     @ViewBuilder private func quota(_ row: Row) -> some View {
         if store.remoteDraft == nil, let tool = store.quotaTool(for: row.provider, model: row.model.id),
            !store.hiddenQuotaTools.contains(tool), let snapshot = store.quotaSnapshots[tool] {
-            VStack(alignment: .trailing, spacing: 2) {
-                ForEach(store.quotaRows(for: row.provider, model: row.model.id, snapshot: snapshot)) { window in
-                    if let value = QuotaReading(row: window, now: .now).remaining {
-                        let reset = window.reset.flatMap(parseISO8601Date).map { $0.formatted(date: .abbreviated, time: .shortened) }
-                        Text([window.window, quotaRemainingPercentText(value), (reset ?? window.reset).map { "↻ " + $0 }]
-                            .compactMap { $0 }.joined(separator: "  "))
-                            .font(.caption).foregroundStyle(.secondary).monospacedDigit()
+            TimelineView(.everyMinute) { context in
+                VStack(alignment: .trailing, spacing: 2) {
+                    ForEach(store.quotaRows(for: row.provider, model: row.model.id, snapshot: snapshot)) { window in
+                        if let value = QuotaReading(row: window, now: context.date).remaining {
+                            let reset = window.reset.flatMap(parseISO8601Date).map {
+                                composerQuotaReset($0, now: context.date, language: language)
+                            } ?? window.reset
+                            let period = quotaWindowName(window.window, language: language)
+                            Text([period, quotaRemainingPercentText(value), reset.map { "↻ " + $0 }]
+                                .compactMap { $0 }.joined(separator: "  "))
+                                .font(.caption).foregroundStyle(.secondary).monospacedDigit()
+                        }
                     }
-                }
-            }.fixedSize()
+                }.fixedSize()
+            }
         }
     }
 }
