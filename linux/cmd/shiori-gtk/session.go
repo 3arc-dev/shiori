@@ -300,6 +300,8 @@ func prettyTime(raw string) string {
 
 type mutation struct {
 	ID, TurnID, MessageID, StartError string
+	Sent                              bool
+	Problem                           string
 	DraftGeneration                   uint64
 	MemoFailed                        bool
 	Message                           domain.QueuedMessage

@@ -3,13 +3,14 @@ package main
 import (
 	"errors"
 	"fmt"
+	"os"
 	"slices"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/3arc-dev/shiori/internal/domain"
 	"github.com/3arc-dev/shiori/internal/remote"
-	"github.com/3arc-dev/shiori/internal/socketclient"
 	"github.com/diamondburned/gotk4/pkg/glib/v2"
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
 )
@@ -22,27 +23,48 @@ type peerPage struct {
 	live func() bool
 }
 
-func (w *window) peerSettings(win *gtk.Window, b *gtk.Box, phone bool) func() {
+func (w *window) peerSettings(win *gtk.Window, b *gtk.Box) func() {
 	active := true
 	p := peerPage{w, win, func() bool { return active }}
 	leave := func() { active = false; clear(b) }
-	if w.core == nil || !w.core.Daemon() {
+	connected := w.core != nil && w.core.Daemon()
+	if !connected {
 		b.Append(paragraph(tr("Remote connections and mobile notifications require the daemon. Finish active runs and quit Shiori. If the user service is not installed, run shiori daemon install. Set daemon.enabled to true in local/config.json under the same state directory, keeping your other settings. Reopen Shiori."), "dim-label"))
+	}
+	stack := gtk.NewStack()
+	stack.SetVhomogeneous(false)
+	receive, targets, phone := column(12), column(12), column(12)
+	stack.AddTitled(receive, "receive", tr("Share This Computer"))
+	stack.AddTitled(targets, "targets", tr("Use Other Machines"))
+	stack.AddTitled(phone, "phone", tr("iPhone Notifications"))
+	tabs := gtk.NewStackSwitcher()
+	tabs.SetStack(stack)
+	b.Append(tabs)
+	b.Append(stack)
+	if !connected {
+		tabs.SetSensitive(false)
 		return leave
 	}
-	var addFromURI *gtk.Button
-	if !phone {
-		addFromURI = p.targets(b)
-		p.handoffWrites(b)
-		b.Append(gtk.NewSeparator(gtk.OrientationHorizontal))
+	var visit uint64
+	show := func() {
+		visit++
+		current := visit
+		page := peerPage{w, win, func() bool { return active && current == visit }}
+		clear(receive)
+		clear(targets)
+		switch stack.VisibleChildName() {
+		case "receive":
+			page.receive(receive)
+		case "targets":
+			page.targets(targets)
+		case "phone":
+			if phone.FirstChild() == nil {
+				p.mobileNotifications(phone)
+			}
+		}
 	}
-	p.receive(b, phone, addFromURI)
-	projects := column(8)
-	b.Append(projects)
-	p.projectAccess(projects)
-	if phone {
-		p.mobileNotifications(b)
-	}
+	stack.NotifyProperty("visible-child-name", show)
+	show()
 	return leave
 }
 
@@ -92,6 +114,7 @@ func (p peerPage) confirm(title, message, accept string, run func()) {
 type peerPending struct{ ID, Name, ExpiresAt string }
 type peerDevice struct {
 	ID, Name, Scope, CreatedAt, LastSeenAt string
+	AllProjects                            bool
 	Delivery                               *remote.HistoryDelivery
 }
 
@@ -107,11 +130,14 @@ func deliveryText(d *remote.HistoryDelivery) string {
 }
 
 func sameDeviceControls(a, b peerDevice) bool {
-	return a.ID == b.ID && a.Name == b.Name && a.Scope == b.Scope && a.CreatedAt == b.CreatedAt
+	return a.ID == b.ID && a.Name == b.Name && a.Scope == b.Scope && a.AllProjects == b.AllProjects && a.CreatedAt == b.CreatedAt
 }
 
 func (d peerDevice) detail() string {
 	detail := d.Name + tr("\nDevice ID: ") + d.ID + tr("\nAccess: ") + peerScopeName(d.Scope) + tr("  ·  Paired ") + localTimestamp(d.CreatedAt)
+	if d.AllProjects {
+		detail += tr("  ·  All projects")
+	}
 	if d.LastSeenAt != "" {
 		detail += tr("  ·  Last seen ") + localTimestamp(d.LastSeenAt)
 	}
@@ -132,253 +158,443 @@ func peerScopeName(scope string) string {
 	return scope
 }
 
-func (p peerPage) receive(b *gtk.Box, phone bool, addFromURI *gtk.Button) {
-	b.Append(label(tr("Access to this computer"), "heading"))
-	b.Append(paragraph(tr("Read-only allows reading and copying history. Execute also allows running, queueing, stopping, archiving and previewing files in permitted projects, including sessions started elsewhere. Full also allows answering approval requests. Only approve devices you recognize."), "dim-label"))
-	code, pending, devices := column(6), column(8), column(8)
-	status, pollError := paragraph("", "error"), paragraph("", "error")
-	controls := column(6)
-	b.Append(column(4, controls, code, status, pending, pollError))
-	b.Append(label(tr("Paired devices"), "heading"))
-	b.Append(paragraph(tr("History flows one way from this computer to the device that pulls it. For two-way sync, pair and enable sync on both computers. Counts since daemon startup include retries and partial bytes. Total unknown. Import unconfirmed."), "dim-label"))
-	b.Append(devices)
+type sharingStatus struct {
+	Enabled, HandoffWrites     bool
+	MachineName, MachinePrefix string
+}
+
+func systemMachineName() string {
+	host, _ := os.Hostname()
+	var name strings.Builder
+	for _, r := range strings.TrimSpace(host) {
+		if !unicode.IsGraphic(r) && r != 0x200c && r != 0x200d {
+			continue
+		}
+		if name.Len()+len(string(r)) > 128 {
+			break
+		}
+		name.WriteRune(r)
+	}
+	if v := strings.TrimSpace(name.String()); v != "" {
+		return v
+	}
+	return "Linux"
+}
+
+func (s sharingStatus) name() string {
+	if s.MachineName != "" {
+		return s.MachineName
+	}
+	return systemMachineName()
+}
+
+func identityProblem(name, prefix string, targets []peerTarget) string {
+	if !remote.ValidDeviceName(strings.TrimSpace(name)) {
+		return tr("Use a device name of 1–128 UTF-8 bytes without surrounding whitespace or control characters.")
+	}
+	if prefix == "" {
+		prefix = domain.DefaultMachinePrefix(name)
+	}
+	if !domain.ValidMachinePrefix(prefix) {
+		return tr("Enter one or two ASCII letters or digits for the machine prefix.")
+	}
+	for _, target := range targets {
+		if strings.EqualFold(target.MachinePrefix, prefix) {
+			return tr("This machine prefix is already in use.")
+		}
+	}
+	return ""
+}
+
+func peerMessage(classes ...string) *gtk.Label {
+	l := paragraph("", classes...)
+	l.SetVisible(false)
+	l.NotifyProperty("label", func() { l.SetVisible(l.Text() != "") })
+	return l
+}
+
+func (p peerPage) receive(b *gtk.Box) {
+	name, prefix := field("", ""), field("", "")
+	enabled := gtk.NewSwitch()
+	enabled.SetVAlign(gtk.AlignCenter)
+	notice, status, pollError := paragraph(""), peerMessage("error"), peerMessage("error")
+	save, edited := saveControl(tr("Save"), notice)
+	pending, devices := column(8), column(8)
+	identity := column(8, row(8, line(tr("Share This Computer"), "heading"), enabled),
+		namedField(tr("Machine name"), name), namedField(tr("Machine prefix"), prefix), row(8, notice, save))
+	shared := column(8, pending, label(tr("Paired devices"), "heading"), devices)
+	b.Append(identity)
+	b.Append(paragraph(tr("Sharing starts the HTTPS gateway on this computer. Turn it off to stop incoming connections without removing paired devices."), "dim-label"))
+	b.Append(status)
+	b.Append(pollError)
+	b.Append(shared)
+	advanced := gtk.NewExpander(tr("Project access and handoff settings"))
+	options := column(8)
+	advanced.SetChild(options)
+	advanced.ConnectActivate(func() {
+		if options.FirstChild() == nil {
+			p.handoffWrites(options)
+			p.projectAccess(options)
+		}
+	})
+	b.Append(advanced)
+	var sharing sharingStatus
+	var loaded, changing, polling, filling bool
+	var revision uint64
+	var requests []peerPending
 	var shown []peerDevice
 	var details, deliveryLabels []*gtk.Label
-	var refreshing bool
-
-	var requests []peerPending
-	var revision uint64
-	var polling, changing bool
-	var poll, loadDevices func()
-	var deviceVersion uint64
-	var expires time.Time
-	hideCode := func() {
-		expires = time.Time{}
-		clear(code)
+	var offer *gtk.Window
+	var issue *gtk.Button
+	var refresh func()
+	dirty := func() bool {
+		return name.Text() != sharing.name() || prefix.Text() != sharing.MachinePrefix
 	}
-	busy := func(value bool) {
-		changing = value
-		controls.SetSensitive(!value)
-		pending.SetSensitive(!value)
-		devices.SetSensitive(!value)
-		if value {
-			revision++
-			status.SetText("")
+	render := func() {
+		filling = true
+		enabled.SetActive(sharing.Enabled)
+		filling = false
+		shared.SetVisible(sharing.Enabled)
+		identity.SetSensitive(loaded)
+		name.SetEditable(!changing)
+		prefix.SetEditable(!changing)
+		shared.SetSensitive(!changing)
+		advanced.SetSensitive(!changing)
+		prefix.SetPlaceholderText(domain.DefaultMachinePrefix(name.Text()))
+		problem := identityProblem(name.Text(), prefix.Text(), p.w.peerTargets)
+		enabled.SetSensitive(!changing && (sharing.Enabled || problem == ""))
+		issue.SetSensitive(problem == "")
+		edited(!changing && dirty() && problem == "")
+		if problem != "" && loaded {
+			notice.SetText(problem)
+		} else if proposed := strings.ToLower(prefix.Text()); sharing.MachinePrefix != "" && dirty() {
+			if proposed == "" {
+				proposed = domain.DefaultMachinePrefix(name.Text())
+			}
+			if proposed != sharing.MachinePrefix {
+				notice.SetText(tr("Changing the prefix can break old session references or make them point to another machine."))
+			}
 		}
 	}
-	update := func(method string, args params) {
-		if changing {
+	apply := func(next sharingStatus, replace bool) {
+		replace = replace || !loaded || !dirty()
+		sharing, loaded = next, true
+		p.w.setMachineName(next.name())
+		if replace && dirty() {
+			filling = true
+			name.SetText(next.name())
+			prefix.SetText(next.MachinePrefix)
+			filling = false
+		}
+		render()
+	}
+	begin := func() bool {
+		if !loaded || changing || !p.live() {
+			return false
+		}
+		changing = true
+		revision++
+		status.SetText("")
+		render()
+		return true
+	}
+	finish := func(err error) {
+		changing = false
+		if err != nil {
+			status.SetText(errorText(err))
+		}
+		render()
+		refresh()
+	}
+	changeIdentity := func(action string, done func()) {
+		if !begin() {
 			return
 		}
-		busy(true)
-		p.call(method, args, nil, func(err error) {
-			busy(false)
-			if err != nil {
-				status.SetText(errorText(err))
+		args := params{"action": action}
+		if action != "disable" {
+			args["machineName"] = strings.TrimSpace(name.Text())
+			args["machinePrefix"] = prefix.Text()
+		}
+		var next sharingStatus
+		p.call("remote.sharing", args, &next, func(err error) {
+			if err == nil {
+				apply(next, action != "disable")
+				if done != nil {
+					done()
+					return
+				}
 			}
-			if method == "remote.decide" {
-				requests = nil
-				clear(pending)
-				poll()
-			}
-			loadDevices()
+			finish(err)
 		})
 	}
-	loadDevices = func() {
-		refreshing = true
-		var list []peerDevice
-		deviceVersion++
-		version := deviceVersion
-		seq := revision
-		p.call("remote.devices", nil, &list, func(err error) {
-			if version != deviceVersion {
-				return
+	saveIdentity := func() {
+		if save.Sensitive() {
+			changeIdentity("rename", nil)
+		}
+	}
+	save.ConnectClicked(saveIdentity)
+	name.ConnectActivate(saveIdentity)
+	prefix.ConnectActivate(saveIdentity)
+	for _, entry := range []*gtk.Entry{name, prefix} {
+		entry.ConnectChanged(func() {
+			if !filling {
+				render()
 			}
-			refreshing = false
-			if seq != revision {
-				return
+		})
+	}
+	enabled.ConnectStateSet(func(on bool) bool {
+		if filling || on == sharing.Enabled {
+			return false
+		}
+		if on {
+			changeIdentity("enable", nil)
+		} else {
+			changeIdentity("disable", nil)
+		}
+		return true
+	})
+	update := func(method string, args params) {
+		if begin() {
+			p.call(method, args, nil, finish)
+		}
+	}
+	showDevices := func(list []peerDevice) {
+		// Preserve an unapplied scope selection while only timestamps or counters change.
+		if devices.FirstChild() != nil && slices.EqualFunc(shown, list, sameDeviceControls) {
+			for i, d := range list {
+				details[i].SetText(d.detail())
+				deliveryLabels[i].SetText(deliveryText(d.Delivery))
 			}
-			// Preserve an unapplied scope selection while only timestamps or counters change.
-			if err == nil && shown != nil && slices.EqualFunc(shown, list, sameDeviceControls) {
-				for i, d := range list {
-					details[i].SetText(d.detail())
-					deliveryLabels[i].SetText(deliveryText(d.Delivery))
+			return
+		}
+		clear(devices)
+		details = nil
+		deliveryLabels = nil
+		shown = list
+		if len(list) == 0 {
+			devices.Append(label(tr("No paired devices"), "dim-label"))
+		}
+		for _, d := range list {
+			identity := d.Name + tr("\nDevice ID: ") + d.ID
+			scope := d.Scope
+			selectScope := dropdown(peerScopes, scope, peerScopeName, func(next string) { scope = next })
+			save := button(tr("Apply…"), func() {
+				next := scope
+				if next == d.Scope {
+					return
 				}
-				return
-			}
-			clear(devices)
-			shown = nil
-			details = nil
-			deliveryLabels = nil
-			if err != nil {
-				devices.Append(paragraph(errorText(err), "error"))
-				return
-			}
-			shown = list
-			if len(list) == 0 {
-				devices.Append(label(tr("No paired devices"), "dim-label"))
-			}
-			for _, d := range list {
-				identity := d.Name + tr("\nDevice ID: ") + d.ID
-				scope := d.Scope
-				selectScope := dropdown(peerScopes, scope, peerScopeName, func(next string) { scope = next })
-				save := button(tr("Apply…"), func() {
-					next := scope
-					if next == d.Scope {
+				p.confirm(tr("Change device access?"), identity+fmt.Sprintf(tr("\nChange access from %s to %s."), peerScopeName(d.Scope), peerScopeName(next)), tr("Apply"), func() {
+					if !slices.ContainsFunc(shown, func(current peerDevice) bool { return sameDeviceControls(current, d) }) {
 						return
 					}
-					p.confirm(tr("Change device access?"), identity+fmt.Sprintf(tr("\nChange access from %s to %s."), peerScopeName(d.Scope), peerScopeName(next)), tr("Apply"), func() {
-						if !slices.ContainsFunc(shown, func(current peerDevice) bool { return sameDeviceControls(current, d) }) {
+					update("remote.scope", params{"id": d.ID, "scope": next})
+				})
+			})
+			revoke := button(tr("Revoke…"), func() {
+				p.confirm(tr("Revoke device?"), identity+tr("\nDisconnect this device and remove its access. Copies of history cannot be recalled."), tr("Revoke"), func() {
+					update("remote.revoke", params{"id": d.ID})
+				})
+			})
+			info, delivery := paragraph(d.detail()), paragraph(deliveryText(d.Delivery), "dim-label")
+			details = append(details, info)
+			deliveryLabels = append(deliveryLabels, delivery)
+			devices.Append(column(4, info, delivery, row(6, selectScope, save, space(), revoke)))
+		}
+	}
+	showPending := func(list []peerPending) {
+		if slices.Equal(requests, list) {
+			return
+		}
+		requests = list
+		clear(pending)
+		if len(list) == 0 {
+			return
+		}
+		if offer != nil {
+			offer.Close()
+		}
+		pending.Append(label(tr("Awaiting approval"), "heading"))
+		for _, req := range requests {
+			identity := req.Name + tr("\nRequest ID: ") + req.ID
+			full := tr("Allow this device to read and copy all history and to run, queue, stop, archive, preview files, answer approvals and accept handoffs in all current and future projects, including sessions started elsewhere. Provider settings may allow unrestricted access. Revoking access cannot erase copies.")
+			approve := func(scope string, all bool) {
+				writes := all && !sharing.HandoffWrites
+				message := identity + fmt.Sprintf(tr("\nGrant %s access to this computer?"), peerScopeName(scope))
+				if all {
+					message = identity + "\n\n" + full
+				}
+				if writes {
+					message += "\n\n" + handoffWriteWarning()
+				}
+				p.confirm(tr("Approve pairing?"), message, tr("Approve"), func() {
+					if !slices.Contains(requests, req) {
+						status.SetText(tr("The pairing request changed or expired."))
+						return
+					}
+					if !begin() {
+						return
+					}
+					decide := func(err error) {
+						if err != nil {
+							finish(err)
 							return
 						}
-						update("remote.scope", params{"id": d.ID, "scope": next})
-					})
+						p.call("remote.decide", params{"id": req.ID, "approve": true, "scope": scope, "allProjects": all}, nil, finish)
+					}
+					if writes {
+						p.call("remote.handoffWrites", params{"action": "enable", "allReadersUpdated": true}, nil, decide)
+					} else {
+						decide(nil)
+					}
 				})
-				revoke := button(tr("Revoke…"), func() {
-					p.confirm(tr("Revoke device?"), identity+tr("\nDisconnect this device and remove its access. Copies of history cannot be recalled."), tr("Revoke"), func() {
-						update("remote.revoke", params{"id": d.ID})
-					})
-				})
-				info, delivery := paragraph(d.detail()), paragraph(deliveryText(d.Delivery), "dim-label")
-				details = append(details, info)
-				deliveryLabels = append(deliveryLabels, delivery)
-				devices.Append(column(4, info, delivery, row(6, selectScope, save, space(), revoke)))
 			}
-		})
+			deny := button(tr("Deny"), func() {
+				update("remote.decide", params{"id": req.ID, "approve": false})
+			})
+			allow := button(tr("Allow…"), func() { approve("full", true) }, "suggested-action")
+			limited := gtk.NewExpander(tr("Limit access"))
+			scope := "read-only"
+			selector := dropdown(peerScopes, scope, peerScopeName, func(next string) { scope = next })
+			limited.SetChild(column(4, paragraph(tr("Read-only allows reading and copying history. Execute also allows running, queueing, stopping, archiving and previewing files in permitted projects, including sessions started elsewhere. Full also allows answering approval requests. Only approve devices you recognize."), "dim-label"),
+				row(6, selector, button(tr("Approve…"), func() { approve(scope, false) }))))
+			pending.Append(column(6, paragraph(identity+tr("\nExpires ")+localTimestamp(req.ExpiresAt)), paragraph(full),
+				row(6, space(), deny, allow), limited))
+		}
 	}
-
-	poll = func() {
-		if polling || changing {
+	refresh = func() {
+		if polling || changing || !p.live() {
 			return
 		}
 		polling = true
 		seq := revision
-		var list []peerPending
-		p.call("remote.pending", nil, &list, func(err error) {
-			polling = false
+		failed := func(err error) bool {
 			if seq != revision {
-				return
+				polling = false
+				return true
 			}
 			if err != nil {
+				polling = false
 				pollError.SetText(errorText(err))
-				list = nil
-			} else {
+				return true
+			}
+			return false
+		}
+		var next sharingStatus
+		p.call("remote.sharing", params{"action": "status"}, &next, func(err error) {
+			if failed(err) {
+				return
+			}
+			apply(next, false)
+			if !next.Enabled {
+				if offer != nil {
+					offer.Close()
+				}
+				showPending(nil)
 				pollError.SetText("")
-			}
-			if slices.Equal(requests, list) {
+				polling = false
 				return
 			}
-			requests = list
-			clear(pending)
-			if len(requests) == 0 {
-				loadDevices()
-				return
-			}
-			hideCode()
-			pending.Append(label(tr("Awaiting approval"), "heading"))
-			for _, req := range requests {
-				identity := req.Name + tr("\nRequest ID: ") + req.ID
-				scope := "read-only"
-				selector := dropdown(peerScopes, scope, peerScopeName, func(next string) { scope = next })
-				approve := button(tr("Approve…"), func() {
-					selected := scope
-					p.confirm(tr("Approve pairing?"), identity+fmt.Sprintf(tr("\nGrant %s access to this computer?"), peerScopeName(selected)), tr("Approve"), func() {
-						if !slices.Contains(requests, req) {
-							status.SetText(tr("The pairing request changed or expired."))
-							return
-						}
-						update("remote.decide", params{"id": req.ID, "approve": true, "scope": selected})
-					})
+			var list []peerPending
+			p.call("remote.pending", nil, &list, func(err error) {
+				if failed(err) {
+					return
+				}
+				showPending(list)
+				var registered []peerDevice
+				p.call("remote.devices", nil, &registered, func(err error) {
+					if !failed(err) {
+						showDevices(registered)
+						polling = false
+						pollError.SetText("")
+					}
 				})
-				deny := button(tr("Deny"), func() {
-					update("remote.decide", params{"id": req.ID, "approve": false})
-				})
-				pending.Append(column(4, paragraph(identity+tr("\nExpires ")+localTimestamp(req.ExpiresAt)), row(6, selector, approve, deny)))
-			}
+			})
 		})
 	}
-	var issue func(string, string)
-	issue = func(method, token string) {
-		if changing {
-			return
-		}
-		busy(true)
-		// Use wall time so suspend counts toward the lifetime on Linux.
+	var issueCode func(string)
+	issueCode = func(token string) {
+		// Wall time includes time suspended on Linux.
 		deadline := time.Now().UTC().Add(5 * time.Minute)
 		var result struct{ URI, ReplacementToken string }
-		p.call(method, params{"replacementToken": token}, &result, func(err error) {
-			if err == nil && result.ReplacementToken == "" {
-				hideCode()
-				requests = nil
-				clear(pending)
-			}
-			busy(false)
-			loadDevices()
-			poll()
-			if err == nil && result.ReplacementToken != "" {
-				p.confirm(tr("Create a pairing code?"), tr("This replaces the current code and cancels any pending pairing request."), tr("Create code"), func() {
-					// The daemon can invalidate the code even if its reply is lost.
-					hideCode()
-					issue("remote.pair", result.ReplacementToken)
-				})
-				return
-			}
-			var rpcErr *socketclient.RPCError
-			if method == "remote.pair" && errors.As(err, &rpcErr) && rpcErr.Code == "remote_disabled" {
-				p.confirm(tr("Enable remote connections?"), tr("Start the HTTPS gateway on this computer’s Tailscale address and save the configuration."), tr("Enable and pair"), func() { issue("remote.enableAndPair", "check") })
-				return
+		// A closed page must still invalidate a code issued while it was closing.
+		p.w.rpc("remote.pair", params{"replacementToken": token}, &result, func(err error) {
+			if p.live() {
+				finish(err)
 			}
 			if err != nil {
-				status.SetText(errorText(err))
 				return
 			}
-			if !strings.HasPrefix(result.URI, "shiori-pair://v1?") {
-				status.SetText(tr("Invalid pairing response."))
+			if result.ReplacementToken != "" {
+				if p.live() {
+					p.confirm(tr("Create a pairing code?"), tr("This replaces the current code and cancels any pending pairing request."), tr("Create code"), func() {
+						if begin() {
+							issueCode(result.ReplacementToken)
+						}
+					})
+				}
 				return
 			}
-			expires = deadline
-			code.Append(paragraph(tr("Keep this single-use code private. It expires in five minutes.")))
-			if phone {
-				code.Append(phoneCode(result.URI))
-			} else {
-				code.Append(paragraph(tr("On the other computer, choose Add from pairing URI and paste this URI. Then approve the request here.")))
-				code.Append(paragraph(result.URI))
-				code.Append(button(tr("Copy URI"), func() {
-					if !time.Now().Before(expires) {
-						hideCode()
-						return
+			_, code, err := remote.ParseOffer(result.URI)
+			if err != nil {
+				if p.live() {
+					status.SetText(tr("Invalid pairing response."))
+				}
+				return
+			}
+			cancel := func() {
+				p.w.rpc("remote.sharing", params{"action": "cancel", "code": code}, nil, func(err error) {
+					if p.live() && err != nil {
+						status.SetText(errorText(err))
 					}
-					copyText(result.URI)
-				}))
+				})
 			}
-			code.Append(button(tr("Hide code"), hideCode))
+			if !p.live() || !time.Now().Before(deadline) {
+				cancel()
+				return
+			}
+			win, content := dialog(p.win, tr("Add Device"), 420, -1)
+			offer = win
+			win.ConnectHide(func() {
+				offer = nil
+				cancel()
+			})
+			content.Append(phoneCode(result.URI))
+			content.Append(paragraph(tr("Scan with Shiori on iPhone or copy the URI to the other machine. Keep this single-use code private.")))
+			content.Append(label(tr("Expires ")+deadline.Local().Format("15:04:05"), "dim-label"))
+			content.Append(row(6, space(), button(tr("Cancel"), win.Close), button(tr("Copy URI"), func() {
+				if time.Now().Before(deadline) {
+					copyText(result.URI)
+				} else {
+					win.Close()
+				}
+			}, "suggested-action")))
+			win.Present()
+			glib.TimeoutAdd(1000, func() bool {
+				if offer != win {
+					return false
+				}
+				if !p.live() || !time.Now().Before(deadline) {
+					win.Close()
+					return false
+				}
+				return true
+			})
 		})
 	}
-	title := tr("Create pairing URI…")
-	if phone {
-		title = tr("Pair iPhone…")
-	}
-	controls.Append(button(title, func() {
-		issue("remote.pair", "check")
-	}))
-	if addFromURI != nil {
-		controls.Append(addFromURI)
-	}
-	var tick func()
-	tick = func() {
-		if !p.live() {
-			return
+	issue = button(tr("Add Device…"), func() {
+		if dirty() {
+			changeIdentity("rename", func() { issueCode("check") })
+		} else if begin() {
+			issueCode("check")
 		}
-		if !expires.IsZero() && !time.Now().Before(expires) {
-			hideCode()
-		}
-		poll()
-		if !changing && !refreshing {
-			loadDevices()
-		}
-		glib.TimeoutAdd(2000, tick)
-	}
-	tick()
+	}, "suggested-action")
+	shared.Append(row(6, issue, space()))
+	render()
+	refresh()
+	glib.TimeoutAdd(3000, func() bool {
+		refresh()
+		return p.live()
+	})
 }
 
 func (p peerPage) projectAccess(b *gtk.Box) {

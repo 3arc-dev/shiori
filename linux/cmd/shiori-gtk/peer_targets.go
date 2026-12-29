@@ -2,22 +2,88 @@ package main
 
 import (
 	"fmt"
-	"os"
-	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/3arc-dev/shiori/internal/remote"
+	"github.com/diamondburned/gotk4/pkg/glib/v2"
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
 )
 
-type peerTarget struct{ Name, MachineID, DeviceID, Scope string }
+type peerTarget struct{ Name, MachineID, DeviceID, Scope, MachineName, MachinePrefix string }
+
+func (t peerTarget) displayName() string {
+	if t.MachineName != "" {
+		return t.MachineName
+	}
+	return t.Name
+}
+
+func (t peerTarget) label(targets []peerTarget) string {
+	name := t.displayName()
+	for _, other := range targets {
+		if other.DeviceID != t.DeviceID && other.displayName() == name {
+			if other.MachineID == t.MachineID {
+				return name + " · " + t.Name
+			}
+			return name + " · " + t.MachineID
+		}
+	}
+	return name
+}
+
+func (w *window) setMachineName(name string) {
+	if w.machineName != name {
+		w.machineName = name
+		if w.ready {
+			w.renderHeader()
+		}
+	}
+}
+
+func (w *window) setPeerTargets(targets []peerTarget) {
+	w.peerRevision++
+	if slices.Equal(w.peerTargets, targets) {
+		return
+	}
+	w.peerTargets = targets
+	if w.ready {
+		w.renderHeader()
+		w.showStatus()
+		w.renderSidebar()
+		if w.live != nil {
+			w.live.render("")
+		}
+	}
+}
+
+func (w *window) refreshPeers() {
+	core := w.core
+	if core == nil || !core.Daemon() {
+		return
+	}
+	w.peerRevision++
+	revision := w.peerRevision
+	var targets []peerTarget
+	w.rpc("targets.list", nil, &targets, func(err error) {
+		if w.core == core && revision == w.peerRevision && err == nil {
+			w.setPeerTargets(targets)
+		}
+	})
+	var status sharingStatus
+	w.rpc("remote.sharing", params{"action": "status"}, &status, func(err error) {
+		if w.core == core && err == nil {
+			w.setMachineName(status.name())
+		}
+	})
+}
 
 func (t peerTarget) args() params {
 	return params{"name": t.Name, "deviceId": t.DeviceID}
 }
 
 func (t peerTarget) identity() string {
-	return t.Name + tr("\nMachine ID: ") + t.MachineID + tr("\nDevice ID: ") + t.DeviceID
+	return t.displayName() + tr("\nMachine ID: ") + t.MachineID + tr("\nDevice ID: ") + t.DeviceID
 }
 
 type peerSync struct {
@@ -30,53 +96,47 @@ func peerSyncWarning() string {
 	return tr("Pull copies all history from the other computer, including history owned by others. Copies cannot be recalled. For two-way sync, pair and enable sync on both computers.")
 }
 
-func (p peerPage) targets(b *gtk.Box) *gtk.Button {
-	b.Append(label(tr("Connect to other computers"), "heading"))
-	b.Append(paragraph(peerSyncWarning(), "dim-label"))
-	list := column(12)
-	status := paragraph("")
+func (p peerPage) targets(b *gtk.Box) {
+	list, status := column(12), peerMessage()
 	var load func()
-	add := func() { p.pairTarget(load) }
-	title := tr("Add from pairing URI…")
-	receiveButton := button(title, add)
-	controls := row(8, button(title, add), button(tr("Refresh"), func() { load() }))
+	controls := row(8, button(tr("Add Machine…"), func() { p.pairTarget(load) }, "suggested-action"),
+		button(tr("Refresh"), func() { load() }))
 	b.Append(controls)
 	b.Append(status)
 	b.Append(list)
-	b.Append(paragraph(tr("If access was revoked, remove the registration and pair again. After repairing history with shiori doctor, refresh and pull again. Re-enable automatic sync if it stopped."), "dim-label"))
+	b.Append(paragraph(tr("New machines sync history automatically. To start a session or hand one off, choose the machine in the session header."), "dim-label"))
 	var generation uint64
 	load = func() {
 		generation++
 		current := generation
 		page := peerPage{p.w, p.win, func() bool { return p.live() && generation == current }}
 		controls.SetSensitive(false)
-		receiveButton.SetSensitive(false)
-		clear(list)
-		status.SetText(tr("Loading computers…"))
 		var targets []peerTarget
 		page.call("targets.list", nil, &targets, func(err error) {
 			controls.SetSensitive(true)
-			receiveButton.SetSensitive(true)
 			if err != nil {
 				status.SetText(errorText(err))
 				return
 			}
+			p.w.setPeerTargets(targets)
 			if len(targets) == 0 {
+				clear(list)
 				status.SetText(tr("No registered computers."))
 				return
 			}
 			status.SetText("")
 			var states []peerSync
 			page.call("sync.status", nil, &states, func(err error) {
+				clear(list)
 				if err != nil {
-					states = nil
 					status.SetText(tr("Sync status: ") + errorText(err))
 				}
+				running := false
 				for _, target := range targets {
-					item := column(6, paragraph(target.identity()), paragraph(tr("Access at pairing: ")+peerScopeName(target.Scope), "dim-label"))
+					item := column(6)
 					list.Append(item)
-					problem := paragraph("", "error")
-					item.Append(row(8, button(tr("Check connection…"), func() { p.checkTarget(target) }), button(tr("Remove…"), func() {
+					problem := peerMessage("error")
+					remove := button(tr("Remove…"), func() {
 						page.confirm(tr("Remove computer?"), target.identity()+tr("\nRemove this local registration and stop syncing. This does not revoke access on the other computer or erase copied history."), tr("Remove"), func() {
 							item.SetSensitive(false)
 							page.call("targets.remove", target.args(), nil, func(err error) {
@@ -88,95 +148,113 @@ func (p peerPage) targets(b *gtk.Box) *gtk.Button {
 								load()
 							})
 						})
-					})))
-					item.Append(button(tr("Saved handoffs…"), func() { p.savedHandoffs(target) }))
+					})
+					summary := line(target.label(targets), "heading")
+					summary.SetTooltipText(target.identity())
+					head := row(6, summary)
+					options := column(6, paragraph(target.identity()), paragraph(tr("Access at pairing: ")+peerScopeName(target.Scope), "dim-label"),
+						row(6, button(tr("Check connection…"), func() { p.checkTarget(target) }),
+							button(tr("Saved handoffs…"), func() { p.savedHandoffs(target) })))
+					item.Append(head)
 					item.Append(problem)
 					for _, state := range states {
-						if state.Name == target.Name && state.DeviceID == target.DeviceID && state.MachineID == target.MachineID {
-							page.syncControls(item, target, state, load)
+						if state.matches(target) {
+							running = running || state.Running
+							page.syncControls(head, options, problem, target, state, load)
 							break
 						}
 					}
+					head.Append(remove)
+					details := gtk.NewExpander(tr("Computer details"))
+					details.SetChild(options)
+					item.Append(details)
+				}
+				if running {
+					glib.TimeoutAdd(2000, func() {
+						if page.live() {
+							load()
+						}
+					})
 				}
 			})
 		})
 	}
 	load()
-	return receiveButton
 }
 
-var peerAlias = regexp.MustCompile("^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$")
-
 func (p peerPage) pairTarget(reload func()) {
-	sheet, b := p.sheet(tr("Add computer"))
-	b.Append(paragraph(tr("Create a pairing URI in Computers on the other computer. Paste it here and approve the request there within five minutes.")))
-	host, _ := os.Hostname()
-	alias := field("", tr("Local alias"))
-	device := field(host, tr("Name shown to the other computer"))
+	win, b := dialog(p.win, tr("Add Machine"), 460, -1)
+	b.Append(paragraph(tr("Paste the URI from Add Device on the other machine and approve the request there within five minutes.")))
+	b.Append(paragraph(peerSyncWarning(), "dim-label"))
 	uri := field("", "shiori-pair://…")
 	uri.SetVisibility(false)
-	sheet.win.ConnectHide(func() { uri.SetText("") })
-	form := column(8, namedField(tr("Computer"), alias), namedField(tr("This device"), device), namedField(tr("Pairing URI"), uri))
-	b.Append(form)
-	status := paragraph("")
+	uri.SetActivatesDefault(true)
+	win.ConnectHide(func() { uri.SetText("") })
+	b.Append(namedField(tr("Pairing URI"), uri))
+	status := peerMessage()
 	b.Append(status)
-	form.Append(button(tr("Request pairing"), func() {
+	add := button(tr("Request pairing"), func() {
 		if p.w.pairingComputer {
 			status.SetText(tr("A pairing request is already pending. Finish it on the other computer first."))
 			return
 		}
-		name, deviceName, secret := alias.Text(), device.Text(), uri.Text()
-		if !peerAlias.MatchString(name) {
-			status.SetText(tr("Use 1–64 ASCII letters, digits, dots, underscores or hyphens. Start with a letter or digit."))
-			return
-		}
-		if !remote.ValidDeviceName(deviceName) {
-			status.SetText(tr("Use a device name of 1–128 UTF-8 bytes without surrounding whitespace or control characters."))
-			return
-		}
-		if !strings.HasPrefix(secret, "shiori-pair://v1?") {
+		secret := strings.TrimSpace(uri.Text())
+		if _, _, err := remote.ParseOffer(secret); err != nil {
 			status.SetText(tr("Paste a valid Shiori pairing URI."))
 			return
 		}
-		form.SetSensitive(false)
 		uri.SetText("")
+		uri.SetSensitive(false)
 		status.SetText(tr("Waiting for approval on the other computer. Closing this window does not cancel the request."))
-		var target peerTarget
-		// A grant can be issued after this sheet closes. Keep the result,
-		// including recovery instructions, visible to the requesting user.
 		p.w.pairingComputer = true
-		p.w.rpc("targets.pair", params{"name": name, "deviceName": deviceName, "uri": secret}, &target, func(err error) {
+		var target peerTarget
+		done := func(err error) {
 			p.w.pairingComputer = false
-			message := tr("Registered ") + target.identity() + tr("\nAccess at pairing: ") + peerScopeName(target.Scope)
+			p.w.refreshPeers()
+			message := tr("Registered ") + target.identity()
 			if err != nil {
-				message = tr("Pairing failed or the result is unknown. Check both computers and revoke any unconfirmed registration before pairing again.\n") + errorText(err)
-			}
-			if !sheet.live() {
-				p.w.notice(name + "\n" + message)
-				if p.live() {
-					reload()
+				message = tr("Pairing failed or the result is unknown. Check both computers and revoke any unconfirmed registration before pairing again.\n")
+				if !strings.Contains(err.Error(), secret) {
+					message += errorText(err)
 				}
+			}
+			if p.live() {
+				reload()
+			}
+			if !p.live() || !win.Visible() {
+				p.w.notice(message)
 				return
 			}
 			if err != nil {
-				form.SetSensitive(true)
+				uri.SetSensitive(true)
 				status.SetText(message)
 				return
 			}
-			reload()
-			clear(b)
-			b.Append(paragraph(message))
-			b.Append(button(tr("Check connection…"), func() {
-				sheet.win.Close()
-				p.checkTarget(target)
-			}))
-			b.Append(button(tr("Done"), sheet.win.Close))
+			win.Close()
+		}
+		// An empty alias requests the owner's stable registration and automatic sync.
+		var sharing sharingStatus
+		p.w.rpc("remote.sharing", params{"action": "status"}, &sharing, func(err error) {
+			if err != nil {
+				done(err)
+				return
+			}
+			p.w.rpc("targets.pair", params{"name": "", "deviceName": sharing.name(), "uri": secret}, &target, done)
 		})
-	}, "suggested-action"))
-	sheet.win.Present()
+	}, "suggested-action")
+	add.SetSensitive(false)
+	uri.ConnectChanged(func() { add.SetSensitive(strings.TrimSpace(uri.Text()) != "") })
+	b.Append(row(6, space(), button(tr("Close"), win.Close), add))
+	win.SetDefaultWidget(add)
+	win.Present()
+	uri.GrabFocus()
 }
 
-func (p peerPage) syncControls(b *gtk.Box, target peerTarget, state peerSync, reload func()) {
+func (s peerSync) matches(t peerTarget) bool {
+	return s.Name == t.Name && s.DeviceID == t.DeviceID && s.MachineID == t.MachineID
+}
+
+func (p peerPage) syncControls(head, b *gtk.Box, problem *gtk.Label, target peerTarget, state peerSync, reload func()) {
 	auto, toggle := tr("Off"), tr("Enable automatic sync…")
 	if state.Enabled {
 		auto, toggle = tr("On"), tr("Disable automatic sync")
@@ -191,16 +269,16 @@ func (p peerPage) syncControls(b *gtk.Box, target peerTarget, state peerSync, re
 	}
 	summary := fmt.Sprintf(tr("Automatic sync: %s  ·  %s\nLast success: %s"), auto, fmt.Sprintf(count, state.Imported), last)
 	if state.Running {
-		summary += tr("\nSync in progress. Refresh to check progress.")
+		problem.SetText(tr("Pulling history…"))
 	}
 	if state.LastError != "" {
-		summary += tr("\nLast failure: ") + problemText(state.LastError)
+		problem.SetText(tr("Last failure: ") + problemText(state.LastError))
 	}
 	b.Append(paragraph(summary, "dim-label"))
 	actions := row(6)
-	problem := paragraph("", "error")
 	change := func(method string) {
 		actions.SetSensitive(false)
+		head.SetSensitive(false)
 		args := target.args()
 		if method == "sync.set" {
 			args["enabled"] = !state.Enabled
@@ -210,6 +288,7 @@ func (p peerPage) syncControls(b *gtk.Box, target peerTarget, state peerSync, re
 		p.call(method, args, nil, func(err error) {
 			if err != nil {
 				actions.SetSensitive(true)
+				head.SetSensitive(true)
 				problem.SetText(errorText(err) + tr("\nRefresh to check sync status."))
 				return
 			}
@@ -227,7 +306,6 @@ func (p peerPage) syncControls(b *gtk.Box, target peerTarget, state peerSync, re
 		p.confirm(tr("Pull history?"), target.identity()+"\n"+peerSyncWarning(), tr("Pull"), func() { change("sync.pull") })
 	})
 	pull.SetSensitive(!state.Running)
-	actions.Append(pull)
+	head.Append(pull)
 	b.Append(actions)
-	b.Append(problem)
 }

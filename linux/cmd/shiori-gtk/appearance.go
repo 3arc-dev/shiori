@@ -62,6 +62,7 @@ type preferences struct {
 	LastFast                      bool                `json:"lastFast,omitempty"`
 	RecentModels                  map[string][]string `json:"recentModels,omitempty"`
 	HiddenProviders, HiddenQuotas map[string]bool
+	Destinations                  map[string]peerDraft `json:"draftDestinations,omitempty"`
 }
 
 func loadPrefs() preferences {

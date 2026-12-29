@@ -21,12 +21,20 @@ type editor struct {
 	unavailable, modelChosen        bool
 	sendConflict                    bool
 	sending                         *submission
+	remoteID                        string
+	remoteTarget                    peerTarget
 	problem                         string
 }
 
 type submission struct {
-	draft domain.Draft
-	queue bool
+	draft  domain.Draft
+	queue  bool
+	remote *peerRun
+}
+
+type peerRun struct {
+	target        peerTarget
+	project, mode string
 }
 
 type editRequest struct {
@@ -106,6 +114,11 @@ func (e *editor) next(keep bool) *editRequest {
 		r = editRequest{"threads.createDraft", args, d}
 	case !sameDraft(e.saved, d) || out != nil && e.generation == 0:
 		r = editRequest{"threads.saveDraft", params{"id": e.id, "expectedDraftGeneration": e.generation, "draft": d}, d}
+	case out != nil && out.remote != nil:
+		peer := out.remote
+		args := peer.target.args()
+		args["projectId"], args["permissionMode"], args["draft"] = peer.project, peer.mode, d
+		r = editRequest{"targets.run", args, d}
 	case out != nil:
 		r = editRequest{"threads.send", params{"id": e.id, "draftGeneration": e.generation}, d}
 	default:
@@ -137,6 +150,23 @@ func (e *editor) failed(err error) {
 
 func (e *editor) complete(r *editRequest, result mutation, err error) {
 	e.busy = false
+	if r.method == "targets.run" {
+		if err != nil || !domain.ValidID(result.ID) {
+			message := tr("The result is unknown. Refresh sessions on the computer before trying again. Nothing will be resent automatically.")
+			if err != nil {
+				message += "\n" + errorText(err)
+			}
+			e.failed(errors.New(message))
+		} else if !result.Sent {
+			e.remoteID, e.remoteTarget = result.ID, e.sending.remote.target
+			e.failed(errors.New(tr("Session created. Prompt delivery was not confirmed. Check the session before retrying.\n") + result.ID + "\n" + problemText(result.Problem)))
+		} else {
+			// Keep the local generation until the cleared draft or subsequent
+			// edits are saved. This prompt ran only on the peer.
+			e.sending = nil
+		}
+		return
+	}
 	if err == nil {
 		switch r.method {
 		case "threads.createDraft", "threads.saveDraft":
