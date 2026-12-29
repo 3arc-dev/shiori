@@ -9,17 +9,43 @@ if [[ "$prefix" != /* || -n "${DESTDIR:-}" ]]; then
 fi
 app="$prefix/bin/shiori-gtk"
 
+# Older builds only flush drafts on a normal window close. Never send SIGTERM.
+close_legacy_window() {
+  local pid=$1 address reply
+  if [[ -n ${HYPRLAND_INSTANCE_SIGNATURE:-} ]]; then
+    address=$(hyprctl -j clients | jq -er --argjson pid "$pid" '
+      [.[] | select(.pid == $pid and .mapped)] |
+      select(length == 1 and .[0].title == "Shiori") | .[0].address') || return 1
+    [[ $address =~ ^0x[0-9a-fA-F]+$ ]] || return 1
+    reply=$(hyprctl dispatch closewindow "address:$address") || return 1
+    [[ $reply == ok ]]
+  elif [[ -n ${SWAYSOCK:-} ]]; then
+    swaymsg -q "[pid=$pid title=^Shiori$] kill"
+  else
+    return 1
+  fi
+}
+
 # Let GTK flush drafts and confirm any active runs through its normal close path.
 pids=$(pgrep -u "$EUID" -x shiori-gtk || [[ $? -eq 1 ]])
 while IFS= read -r pid; do
   if [[ -n "$pid" && "/proc/$pid/exe" -ef "$app" ]]; then
-    if ! gdbus call --session --timeout 5 --dest dev._3arc.shiori \
+    timeout=10
+    if ! error=$(LC_ALL=C gdbus call --session --timeout 5 --dest dev._3arc.shiori \
       --object-path /dev/_3arc/shiori --method org.gtk.Actions.Activate \
-      quit-for-update "[<$pid>]" '{}' >/dev/null; then
-      printf 'Cannot request a safe exit. Quit Shiori manually and retry.\n' >&2
-      exit 1
+      quit-for-update "[<$pid>]" '{}' 2>&1); then
+      if [[ $error == *"org.freedesktop.DBus.Error.InvalidArgs: Unknown action "*"quit-for-update"* ]]; then
+        if ! close_legacy_window "$pid"; then
+          printf 'Older Shiori detected. Close its window manually within 60 seconds to continue.\n' >&2
+          timeout=60
+        fi
+      else
+        printf '%s\n' "$error" >&2
+        printf 'Cannot request a safe exit. Quit Shiori manually and retry.\n' >&2
+        exit 1
+      fi
     fi
-    deadline=$((SECONDS + 10))
+    deadline=$((SECONDS + timeout))
     while [[ "/proc/$pid/exe" -ef "$app" ]]; do
       if (( SECONDS >= deadline )); then
         printf 'Shiori did not exit. Check for prompts or quit the running instance manually, then retry.\n' >&2
