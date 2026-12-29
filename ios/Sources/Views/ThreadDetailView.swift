@@ -144,7 +144,7 @@ struct ThreadDetailView: View {
                             liveOwner = AppStore(client: APIClient(transport: transport), ownerRef: ref)
                         } catch { store.message = error.localizedDescription }
                     } label: {
-                        Label(language == .japanese ? "所有マシンで開く · \(target.origin.host ?? "")" : "Open on Owner · \(target.origin.host ?? "")",
+                        Label(language == .japanese ? "所有マシンで開く · \(target.displayName)" : "Open on Owner · \(target.displayName)",
                               systemImage: "desktopcomputer")
                     }
                 } else {

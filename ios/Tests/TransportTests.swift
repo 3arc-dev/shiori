@@ -63,7 +63,7 @@ final class TransportTests: XCTestCase {
         let viewer = try PairedDevice(origin: origin, pin: token, deviceID: deviceID, token: token,
                                       machineID: machineID, scope: "read-only")
         let owner = try PairedDevice(origin: URL(string: "https://100.64.0.1:4318")!, pin: token, deviceID: deviceID,
-                                     token: token, machineID: UUID().uuidString, scope: "execute")
+                                     token: token, machineID: UUID().uuidString, scope: "execute", machineName: "Laptop")
         let encoder = JSONEncoder()
         let original = try [PairedDevice].restorePairings(from: encoder.encode(viewer))
         let both = try [PairedDevice].restorePairings(from: encoder.encode(original + [owner]))
@@ -74,6 +74,7 @@ final class TransportTests: XCTestCase {
         thread.ownerMachineId = owner.machineID
         XCTAssertNil(original.owner(of: thread))
         XCTAssertEqual(both.owner(of: thread)?.origin, owner.origin)
+        XCTAssertEqual(both.owner(of: thread)?.displayName, "Laptop")
         thread.ownerMachineId = viewer.machineID
         XCTAssertNil(both.owner(of: thread))
     }

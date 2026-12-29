@@ -9,9 +9,11 @@ public struct PairedDevice: Codable, Sendable {
     let token: String
     let machineID: String
     let scope: String
+    let machineName: String?
+    var displayName: String { machineName ?? origin.host ?? origin.absoluteString }
     private let version: Int
 
-    init(origin: URL, pin: String, deviceID: String, token: String, machineID: String, scope: String) throws {
+    init(origin: URL, pin: String, deviceID: String, token: String, machineID: String, scope: String, machineName: String? = nil) throws {
         version = 2
         self.origin = origin
         self.pin = pin
@@ -19,6 +21,7 @@ public struct PairedDevice: Codable, Sendable {
         self.token = token
         self.machineID = machineID
         self.scope = scope
+        self.machineName = machineName.flatMap { validDeviceName($0) ? $0 : nil }
         try validate()
     }
 

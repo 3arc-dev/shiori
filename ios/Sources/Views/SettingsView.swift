@@ -87,7 +87,10 @@ struct SettingsView: View {
                                 catch { connectionMessage = error.localizedDescription }
                             } label: {
                                 HStack {
-                                    Text(target.origin.absoluteString)
+                                    VStack(alignment: .leading) {
+                                        if let name = target.machineName { Text(name) }
+                                        Text(target.origin.absoluteString).font(.subheadline)
+                                    }
                                     Spacer()
                                     if target.machineID == store.device?.machineID { Image(systemName: "checkmark") }
                                 }
