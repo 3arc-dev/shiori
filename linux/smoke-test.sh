@@ -154,16 +154,39 @@ swaymsg() {
     [[ "$*" == "-q [pid=$legacy_pid title=^Shiori$] kill" ]] || return 1
     xdotool key --clearmodifiers ctrl+q
 }
-export legacy_pid="$app" SWAYSOCK=fixture
-export -f gdbus swaymsg
-xdotool type 'legacy draft'
-check_update 42
-wait "$app"
-app=
-unset -f gdbus swaymsg
-unset SWAYSOCK
-launch "$other"
-wait_for has_input 'legacy draft'
+# Lua-based Hyprland and older Hyprlang releases use different dispatchers.
+hyprctl() {
+    if [[ $* == "-j clients" ]]; then
+        printf '[{"pid":%s,"title":"Shiori","mapped":true,"address":"0xabc"}]\n' "$legacy_pid"
+        return
+    fi
+    if [[ $compositor == lua ]]; then
+        [[ $* == "dispatch hl.dsp.window.close({window='address:0xabc'})" ]] || return 1
+    elif [[ $* != "dispatch closewindow address:0xabc" ]]; then
+        echo 'Invalid dispatcher'
+        return
+    fi
+    xdotool key --clearmodifiers ctrl+q
+    echo ok
+}
+export -f gdbus swaymsg hyprctl
+export legacy_pid compositor
+for compositor in sway lua hyprlang; do
+    legacy_pid="$app"
+    if [[ $compositor == sway ]]; then
+        export SWAYSOCK=fixture
+    else
+        export HYPRLAND_INSTANCE_SIGNATURE=fixture
+    fi
+    xdotool type "$compositor draft"
+    check_update 42
+    wait "$app"
+    app=
+    unset SWAYSOCK HYPRLAND_INSTANCE_SIGNATURE
+    launch "$other"
+    wait_for has_input "$compositor draft"
+done
+unset -f gdbus swaymsg hyprctl
 
 # Exercise GdkPixbuf on a real display. The core only accepts JPEGs up to
 # 2048 pixels per side and 160 KiB. Paste an oversized PNG into the draft.
