@@ -160,3 +160,42 @@ func TestFakeCodexPermissionRoundTrip(t *testing.T) {
 		})
 	}
 }
+
+func TestCLIConfigEnablesModelApproval(t *testing.T) {
+	f := newFixture(t)
+	f.call("projects", "add", "--name", "Synthetic", "--cwd", f.root)
+	reviewer := filepath.Join(f.root, "reviewer")
+	if err := os.WriteFile(reviewer, []byte(`#!/bin/sh
+grep -q '"command":"pwd"' || exit 1
+echo '{"danger":14,"summary":"Print directory","reason":"Read only"}'
+`), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("SHIORI_CLAUDE_BIN", reviewer)
+	t.Setenv("SHIORI_TEST_CODEX_COMMAND_APPROVAL", "pwd")
+	cmd := f.command("config", "import", "--confirm", "--confirm-approvals", "--allow-review", "claude")
+	cmd.Stdin = strings.NewReader(`{"autoApprove":{"judge":{"enabled":true,"provider":"claude","model":"fixture","dangerThreshold":15}}}`)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatal(err, string(out))
+	}
+	var started struct {
+		ThreadID string `json:"sessionId"`
+	}
+	if err := json.Unmarshal(f.call("run", "-b", "--json", "--provider", "codex", "--project", "Synthetic", "exercise"), &started); err != nil {
+		t.Fatal(err)
+	}
+	waitForThreadStatus(t, f, started.ThreadID, "idle")
+	if !strings.Contains(f.readTrace(), `{"decision":"accept"}`) {
+		t.Fatal("missing one-time approval")
+	}
+	var thread domain.Thread
+	if err := json.Unmarshal(f.call("show", started.ThreadID, "--json", "--with-tool-logs"), &thread); err != nil {
+		t.Fatal(err)
+	}
+	for _, event := range thread.Turns[0].Events {
+		if event["autoApprovedReason"] == "model" && event["approvalDanger"] == float64(14) && event["approvalDangerThreshold"] == float64(15) {
+			return
+		}
+	}
+	t.Fatal("missing model approval audit")
+}

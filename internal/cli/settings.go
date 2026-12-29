@@ -113,7 +113,7 @@ func (c *commandLine) setSetting(root, section, key string, def json.RawMessage,
 	if !jsontext.Value(raw).IsValid() || !change.valid() {
 		return domain.Invalid("Invalid setting value")
 	}
-	return c.applyPreferences(root, change)
+	return c.applyPreferences(root, change, nil, nil)
 }
 
 func (c *commandLine) readSettings(root, section string) (preferences, error) {

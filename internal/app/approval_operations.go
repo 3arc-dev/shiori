@@ -23,6 +23,11 @@ var approvalDetector = sync.OnceValue(func() *detect.Detector {
 })
 var detectorMu sync.Mutex
 
+// ApprovalContainsSecret applies the approval scanner to public settings before export.
+func ApprovalContainsSecret(values ...any) bool {
+	return approvalSecret(values...)
+}
+
 // Never honor an inline allow comment or project-specific scanner configuration.
 func approvalSecret(values ...any) bool {
 	var input strings.Builder

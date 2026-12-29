@@ -40,6 +40,7 @@ Use a full session ID or a unique short ID where a command accepts a session ref
 | `subsession wait ID... [--timeout SECONDS] [--json]` | Read child status or wait for the first turn. |
 | `status [--json]`, `--version` | Inspect the state root, instance information, or binary version. |
 | [`settings list`, `settings get KEY`, `settings set KEY VALUE`](#inspect-and-edit-settings) | Read or edit preferences on this computer. |
+| [`config approvals`, `config judge-key`, `config test-approval`](#configure-automatic-approval) | Inspect local rules, manage a review key and test a decision. |
 | [`config export`, `config import`](#back-up-local-preferences) | Back up and restore selected local preferences. |
 | `doctor [--json]` | Inspect provider availability and history replication diagnostics. |
 | `serve [--exit-on-stdin-close]` | Start a read-only local Unix-socket service. |
@@ -83,7 +84,39 @@ All three commands return JSON keyed by the case-sensitive names below. For exam
 - `sync-eligible` means a [settings mirror](settings-sync.md) can copy that Mac preference, subject to font and theme restrictions.
 - `sync-opt-in` covers the archive pair. Both computers must opt in. Changing one threshold preserves the other. Shiori keeps the newest **5** eligible sessions per working directory by default (1–1000) and requires **24** hours of inactivity (1–8760). Edits take effect at the next archive check.
 
-Scope describes eligibility. These commands neither configure nor trigger sync. A later pull can overwrite mirrored settings. The [backup fields and storage locations](#back-up-local-preferences) below also apply here. In particular, changing `SHIORI_STATE_DIR` alone does not isolate desktop preferences. Credentials, notification endpoints, private paths and approval rules cannot be queried or set.
+Scope describes eligibility. These commands neither configure nor trigger sync. A later pull can overwrite mirrored settings. The [backup fields and storage locations](#back-up-local-preferences) below also apply here. In particular, changing `SHIORI_STATE_DIR` alone does not isolate desktop preferences. The `settings` commands exclude credentials, notification endpoints, private paths and approval rules.
+
+## Configure automatic approval
+
+Use `shiori config approvals` to see the local rules, effective global review defaults, project overrides and `keyConfigured`. Use [config import](#back-up-local-preferences) with a partial JSON object to change them. For example, replace `YOUR_MODEL` with a model available to your signed-in Codex CLI.
+
+```sh
+shiori config import --confirm --confirm-approvals --allow-review codex <<'JSON'
+{"autoApprove":{"judge":{
+  "enabled":true, "preset":"session", "provider":"codex", "model":"YOUR_MODEL",
+  "effort":"low", "timeoutSeconds":30, "dangerThreshold":50
+}}}
+JSON
+shiori config approvals
+printf '%s\n' 'pwd' | shiori config test-approval --allow-review codex
+```
+
+**Only enable this for trusted projects.** Static rules can grant permission directly. Model review can send eligible commands, tool names, arguments and policy notes to external services. Either can lift sandbox restrictions. Review the file yourself. Every import containing `autoApprove` needs `--confirm-approvals`. When importing `judge`, repeat `--allow-review DEST` for every active destination after the merge, including inherited project destinations. Consent cannot come from a file.
+
+- `autoApprove.patterns` replaces the complete global [rule list](configuration.md#model-assisted-approval-settings), including legacy rules. Use `[]` to clear it. Example: `["shell git status --short"]`.
+- `autoApprove.judge` merges the supplied fields. Session review uses `provider` (`codex`, `claude` or `pi`) as the consent destination. Choose `model`, optional `effort`, `timeoutSeconds` (1–30), `dangerThreshold` (0–100, only lower scores allow), `prompt` (policy notes) and `exclusions` (regular expressions).
+- Supplying `projects` replaces the entire override map keyed by project ID. Each entry can contain additional `patterns`, `enabled`, `model`, `prompt`, `exclusions`, timeout, threshold and HTTP destination overrides. Omitted fields inherit. Project notes append to global notes. Check project IDs on the receiving machine.
+- `test-approval` evaluates one operation from stdin without executing it or granting permission. Add `--project ID` to test a registered project. With an active session reviewer, name the provider again to permit a possible model call. Inspect `route`, `allow`, `reason` and any danger score.
+- For legacy HTTP review, set `preset` to `openRouter`, `opencodeGo` or `custom` (requires an HTTPS `baseURL`). Use the exact effective base URL for consent. The [HTTP evidence requirements](configuration.md#model-assisted-approval-settings) still apply. Evidence and candidate records stay local.
+
+To disable global review, import `{"autoApprove":{"judge":{"enabled":false}}}` with both confirmation flags. Explicitly enabled projects still require consent. To disable all model review while retaining project rules, also set each project’s `enabled` to false in the full override map. Static rules remain independent.
+
+Bind a key to the saved HTTP preset and URL using a pipe or private file. Terminal input and key arguments are rejected. Changing the global destination clears the binding. The status indicates a matching binding and does not check key availability.
+
+```sh
+shiori config judge-key set openRouter https://openrouter.ai/api/v1 < private-key-file
+shiori config judge-key clear --confirm
+```
 
 ## Back up local preferences
 
@@ -96,7 +129,9 @@ shiori config import preferences.json --confirm
 shiori config import --confirm < preferences.json
 ```
 
-The JSON object contains only explicitly saved preferences, including `false`. An empty export is `{}`. Import accepts up to 64 KiB and requires `--confirm` before or after the file name. Use `-` or omit the file name for stdin. Only supplied keys are replaced. Omitted and excluded settings on the destination are preserved.
+To include [automatic approval](#configure-automatic-approval), run `shiori config export --include-approvals > private.json` with a restrictive umask. This adds effective rules and review settings including defaults, project IDs, destination URLs and free-form notes. Keep the file private. Shiori blocks export on detected secrets, but scanning cannot identify every sensitive string. Credentials, key references and consent are always excluded. Import with `--confirm-approvals` accepts up to 1 MiB.
+
+By default the JSON object contains only explicitly saved preferences, including `false`. An empty export is `{}`. Import accepts up to 64 KiB and requires `--confirm` before or after the file name. Use `-` or omit the file name for stdin. Only supplied keys are replaced. Omitted and excluded settings on the destination are preserved.
 
 - `daemon.enabled`, `mobileNotifications.enabled` and `mobileNotifications.includeProject` are booleans in `local/config.json`. Configure the destination endpoint before importing `mobileNotifications.enabled: true`.
 - `autoArchive` contains both `keep` (1–1000) and `hours` (1–8760) from `local/auto-archive.json`. Import replaces that file with these two keys.
@@ -104,7 +139,7 @@ The JSON object contains only explicitly saved preferences, including `false`. A
 - `macOS.hiddenProviders` accepts a list of `codex`, `pi`, `agy`, `claude` and `cursor`. At least one provider must remain visible. `macOS.hiddenQuotaTools` accepts `codex`, `opencode`, `agy` and `grokbot`. Each list must contain unique entries.
 - On Linux, `linux` reads `$XDG_CONFIG_HOME/shiori/desktop.json` (by default `~/.config/shiori/desktop.json`) independently of `SHIORI_STATE_DIR`. It includes `Language` (`system`, `en` or `ja`), `FontSize` (11–20), `FontFamily` (empty, generic or installed according to `fc-list`), `Light`, `Dark` and `Fixed` (built-in IDs, or an empty `Fixed` to follow the desktop), the legacy shortcut `Prefix` (a–z) and `NotifyPermission`, `NotifyCompletion` and `NotifyDraft`. `HiddenProviders` and `HiddenQuotas` are maps from the corresponding provider or quota IDs above to booleans. At least one provider must remain visible. Custom themes, favorites, recent models, project selections and free-form keyboard bindings remain local. Explicit bindings take precedence over the legacy prefix.
 
-Credentials, API keys, webhooks, endpoints, approval rules, execution permissions, pairing information, project paths, session history and unlisted preferences are excluded. This manual backup does not change sync. Remove the platform-specific section before importing on another OS. Import rejects malformed JSON, duplicate keys, unknown or miscapitalized keys and invalid value types. Each store is written separately, so a write failure can leave earlier stores updated. Reopen the app to load the restored preferences. If the daemon is running, run `shiori daemon restart` after changing daemon or mobile notification settings.
+Default backups exclude credentials, API keys, webhooks, endpoints, approval rules, execution permissions, pairing information, project paths, session history and unlisted preferences. This manual backup does not change sync. Remove the platform-specific section before importing on another OS. Import rejects malformed JSON, duplicate keys, unknown or miscapitalized keys and invalid value types. Each store is written separately, so a write failure can leave earlier stores updated. Reopen the app to load the restored preferences. If the daemon is running, run `shiori daemon restart` after changing daemon or mobile notification settings.
 
 ## Wait for one session
 
