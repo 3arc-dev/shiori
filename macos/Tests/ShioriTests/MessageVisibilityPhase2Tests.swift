@@ -4,6 +4,11 @@ import ShioriCore
 import SwiftUI
 import XCTest
 
+@MainActor @Observable
+private final class AppearanceTestHarness {
+    var scheme: ColorScheme = .light
+}
+
 @MainActor
 final class MessageVisibilityPhase2Tests: XCTestCase {
     func testBundledThemesAndAppearancePreferences() throws {
@@ -500,6 +505,186 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
         XCTAssertEqual(palette.syntax(.keyword), palette[14])
         let message = markdownAttributedText("Hello", cwd: "/", fontSize: 13, palette: palette)
         XCTAssertEqual(message.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor, palette.bodyText)
+    }
+
+    func testSettingsFollowsThemeAppearanceAndPreservesAutomaticMode() throws {
+        XCTAssertNil(WindowAppearanceSync.AppearanceAnchorView.appearanceName(for: nil, highContrast: false))
+        XCTAssertEqual(WindowAppearanceSync.AppearanceAnchorView.appearanceName(for: .dark, highContrast: false), .darkAqua)
+        XCTAssertEqual(WindowAppearanceSync.AppearanceAnchorView.appearanceName(for: .dark, highContrast: true), .accessibilityHighContrastDarkAqua)
+        XCTAssertEqual(WindowAppearanceSync.AppearanceAnchorView.appearanceName(for: .light, highContrast: false), .aqua)
+        XCTAssertEqual(WindowAppearanceSync.AppearanceAnchorView.appearanceName(for: .light, highContrast: true), .accessibilityHighContrastAqua)
+
+        let thread = ThreadItem(id: "appearance", title: "Appearance", provider: .codex, cwd: "/tmp",
+                                createdAt: "", updatedAt: "", status: .idle)
+
+        func luminance(in view: NSView) throws -> CGFloat {
+            let rect = NSRect(x: view.bounds.midX, y: view.bounds.maxY - 28, width: 4, height: 4)
+            let bitmap = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: rect))
+            view.cacheDisplay(in: rect, to: bitmap)
+            let rgb = try XCTUnwrap(bitmap.colorAt(x: 1, y: 1)?.usingColorSpace(.sRGB))
+            return rgb.redComponent * 0.299 + rgb.greenComponent * 0.587 + rgb.blueComponent * 0.114
+        }
+
+        // Fixed dark theme while macOS is in light mode -> settings render in dark appearance.
+        var fixedDark = ThemePreferences()
+        fixedDark.mode = .fixed
+        fixedDark.fixed = "nightfox"
+        let darkStore = makeTestStore(thread: thread)
+        darkStore.showsSettings = true
+        let (darkWindow, darkHosting) = makeHostedWindow(
+            rootView: ContentView(store: darkStore, initialThemes: fixedDark)
+                .environment(\.systemAppearanceOverride, .light)
+        )
+        defer { darkWindow.close() }
+        XCTAssertEqual(darkWindow.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]), .darkAqua)
+        XCTAssertNil(NSApp.appearance)
+        XCTAssertLessThan(try luminance(in: darkHosting), 0.35)
+
+        // Fixed light theme while macOS is in dark mode -> settings render in light appearance.
+        var fixedLight = ThemePreferences()
+        fixedLight.mode = .fixed
+        fixedLight.fixed = "dayfox"
+        let lightStore = makeTestStore(thread: thread)
+        lightStore.showsSettings = true
+        let (lightWindow, lightHosting) = makeHostedWindow(
+            rootView: ContentView(store: lightStore, initialThemes: fixedLight)
+                .environment(\.systemAppearanceOverride, .dark)
+        )
+        defer { lightWindow.close() }
+        XCTAssertEqual(lightWindow.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]), .aqua)
+        XCTAssertNil(NSApp.appearance)
+        XCTAssertGreaterThan(try luminance(in: lightHosting), 0.70)
+
+        // Automatic mode tracks system appearance transitions without getting stuck on a prior override.
+        struct AutomaticHost: View {
+            let store: AppStore
+            let themes: ThemePreferences
+            let harness: AppearanceTestHarness
+            var body: some View {
+                ContentView(store: store, initialThemes: themes)
+                    .environment(\.systemAppearanceOverride, harness.scheme)
+            }
+        }
+
+        let harness = AppearanceTestHarness()
+        let autoStore = makeTestStore(thread: thread)
+        autoStore.showsSettings = true
+        let (autoWindow, _) = makeHostedWindow(
+            rootView: AutomaticHost(store: autoStore, themes: ThemePreferences(), harness: harness)
+        )
+        defer { autoWindow.close() }
+        let actualOS = SystemAppearanceObserver.resolve(NSApp.effectiveAppearance)
+
+        XCTAssertEqual(autoWindow.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]), .aqua)
+        if actualOS == .light { XCTAssertNil(autoWindow.appearance) }
+
+        harness.scheme = .dark
+        pumpRunLoop()
+        XCTAssertEqual(autoWindow.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]), .darkAqua)
+        if actualOS == .dark { XCTAssertNil(autoWindow.appearance) }
+
+        harness.scheme = .light
+        pumpRunLoop()
+        XCTAssertEqual(autoWindow.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]), .aqua)
+        if actualOS == .light { XCTAssertNil(autoWindow.appearance) }
+    }
+
+    func testSettingsAppearanceHoldsSteadyDuringThemePreviewUntilSave() throws {
+        let standardDefaults = UserDefaults.standard
+        let argumentDomain = UserDefaults.argumentDomain
+        let originalArguments = standardDefaults.volatileDomain(forName: argumentDomain)
+        var argumentOverrides = originalArguments
+        argumentOverrides[Keymap.setting] = Keymap.defaults
+        standardDefaults.setVolatileDomain(argumentOverrides, forName: argumentDomain)
+        defer { standardDefaults.setVolatileDomain(originalArguments, forName: argumentDomain) }
+
+        let suite = "shiori.tests.settings.appearance.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        var initial = ThemePreferences()
+        initial.mode = .fixed
+        initial.fixed = "nightfox"
+        initial.save(for: .light, to: defaults)
+
+        let thread = ThreadItem(id: "preview-appearance", title: "Preview", provider: .codex, cwd: "/tmp",
+                                createdAt: "", updatedAt: "", status: .idle)
+        let dayfoxIndex = try XCTUnwrap(ColorTheme.catalog.firstIndex { $0.id == "dayfox" })
+
+        func catalogTable(in root: NSView) -> NSTableView? {
+            allDescendants(of: NSTableView.self, in: root).first {
+                $0.numberOfRows == ColorTheme.catalog.count
+            }
+        }
+
+        func keyEvent(characters: String, keyCode: UInt16, window: NSWindow) -> NSEvent? {
+            NSEvent.keyEvent(
+                with: .keyDown,
+                location: .zero,
+                modifierFlags: [],
+                timestamp: 0,
+                windowNumber: window.windowNumber,
+                context: nil,
+                characters: characters,
+                charactersIgnoringModifiers: characters,
+                isARepeat: false,
+                keyCode: keyCode
+            )
+        }
+
+        // Previewing a light theme keeps the window dark, and Cancel preserves dark appearance.
+        let cancelStore = makeTestStore(thread: thread)
+        cancelStore.showsSettings = true
+        let (cancelWindow, cancelHosting) = makeHostedWindow(
+            rootView: ContentView(
+                store: cancelStore,
+                initialThemes: initial,
+                initialPreviewThemes: initial,
+                themeDefaults: defaults
+            )
+            .environment(\.systemAppearanceOverride, .light)
+        )
+        defer { cancelWindow.close() }
+        XCTAssertEqual(cancelWindow.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]), .darkAqua)
+
+        let cancelTable = try XCTUnwrap(catalogTable(in: cancelHosting))
+        cancelTable.selectRowIndexes(IndexSet(integer: dayfoxIndex), byExtendingSelection: false)
+        pumpRunLoop()
+        XCTAssertEqual(cancelWindow.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]), .darkAqua)
+
+        let esc = try XCTUnwrap(keyEvent(characters: "\u{1B}", keyCode: 53, window: cancelWindow))
+        XCTAssertTrue(cancelWindow.performKeyEquivalent(with: esc))
+        pumpRunLoop()
+        XCTAssertNil(catalogTable(in: cancelHosting))
+        XCTAssertEqual(cancelWindow.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]), .darkAqua)
+        XCTAssertEqual(ThemePreferences.load(from: defaults).fixed, "nightfox")
+
+        // Saving the previewed light theme switches the window and settings to light appearance.
+        let saveStore = makeTestStore(thread: thread)
+        saveStore.showsSettings = true
+        let (saveWindow, saveHosting) = makeHostedWindow(
+            rootView: ContentView(
+                store: saveStore,
+                initialThemes: initial,
+                initialPreviewThemes: initial,
+                themeDefaults: defaults
+            )
+            .environment(\.systemAppearanceOverride, .light)
+        )
+        defer { saveWindow.close() }
+        XCTAssertEqual(saveWindow.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]), .darkAqua)
+
+        let saveTable = try XCTUnwrap(catalogTable(in: saveHosting))
+        saveTable.selectRowIndexes(IndexSet(integer: dayfoxIndex), byExtendingSelection: false)
+        pumpRunLoop()
+        XCTAssertEqual(saveWindow.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]), .darkAqua)
+
+        let ret = try XCTUnwrap(keyEvent(characters: "\r", keyCode: 36, window: saveWindow))
+        XCTAssertTrue(saveWindow.performKeyEquivalent(with: ret))
+        pumpRunLoop()
+        XCTAssertNil(catalogTable(in: saveHosting))
+        XCTAssertEqual(saveWindow.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]), .aqua)
+        XCTAssertEqual(ThemePreferences.load(from: defaults).fixed, "dayfox")
     }
 
     func testSidebarFollowsSelectionAcrossCollapsedProjects() throws {
@@ -2155,7 +2340,7 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
         )
         let store = makeTestStore(thread: parent)
         store.threads = [parent, child]
-        let (window, hosting) = makeHostedWindow(rootView: ContentView(store: store).environment(\.colorScheme, .light))
+        let (window, hosting) = makeHostedWindow(rootView: ContentView(store: store).environment(\.systemAppearanceOverride, .light))
         defer { window.orderOut(nil) }
         window.appearance = NSAppearance(named: .aqua)
         let conversation = try XCTUnwrap(conversationScrollView(in: hosting))

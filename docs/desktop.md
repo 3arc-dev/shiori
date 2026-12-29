@@ -38,7 +38,7 @@ In **Settings → Display**, choose an installed **Font** and a **Text Size** fr
 
 ## Color themes
 
-Open **Settings → Display → Color themes**. Shiori follows macOS by default, using Dayfox in light mode and Nightfox in dark mode. Choose the Light or Dark slot to change its theme, or choose Fixed to use one theme all day. The main window uses your colors across the sidebar, toolbar, status indicators, conversation, composer and code previews. Settings and dialogs keep the system appearance.
+Open **Settings → Display → Color themes**. Shiori follows macOS by default, using Dayfox in light mode and Nightfox in dark mode. Choose the Light or Dark slot to change its theme, or choose Fixed to use one theme all day. The main window uses your colors across the sidebar, toolbar, status indicators, conversation, composer and code previews. Settings and dialogs keep native system controls while matching the active theme’s light or dark appearance.
 
 Search by name, filter by appearance, or browse Favorites and Recent. Click a star to mark a favorite. Select a row and use the arrow keys to preview themes in the main window. Move the panel to the other side with its arrow button. Save keeps your changes and Cancel discards them.
 

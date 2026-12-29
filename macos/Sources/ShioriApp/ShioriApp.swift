@@ -48,6 +48,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         if hasActiveThreads?() == true {
             let alert = NSAlert()
+            alert.window.appearance = NSApp.keyWindow?.appearance ?? NSApp.mainWindow?.appearance
             let language = UILanguage.stored()
             alert.messageText = UIString.runningThreads.text(language)
             alert.informativeText = UIString.quitConfirmation.text(language)

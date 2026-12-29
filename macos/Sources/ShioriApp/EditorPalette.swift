@@ -1,3 +1,4 @@
+import AppKit
 import UniformTypeIdentifiers
 import SwiftUI
 import ShioriCore
@@ -52,6 +53,111 @@ struct EditorPalette: Equatable, Sendable {
 
 extension EnvironmentValues {
     @Entry var editorPalette: EditorPalette? = nil
+    @Entry var systemAppearanceOverride: ColorScheme? = nil
+}
+
+@MainActor
+@Observable
+final class SystemAppearanceObserver {
+    static let shared = SystemAppearanceObserver()
+
+    var colorScheme: ColorScheme
+    var increaseContrast: Bool
+    @ObservationIgnored private var appearanceObservation: NSKeyValueObservation?
+    @ObservationIgnored nonisolated(unsafe) private var contrastObserver: NSObjectProtocol?
+
+    private init() {
+        let app = NSApp ?? NSApplication.shared
+        self.colorScheme = Self.resolve(app.effectiveAppearance)
+        self.increaseContrast = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
+        self.appearanceObservation = app.observe(\.effectiveAppearance, options: [.new]) { [weak self] app, _ in
+            if Thread.isMainThread {
+                MainActor.assumeIsolated {
+                    let next = Self.resolve(app.effectiveAppearance)
+                    if self?.colorScheme != next {
+                        self?.colorScheme = next
+                    }
+                }
+            } else {
+                Task { @MainActor [weak self] in
+                    let next = Self.resolve(app.effectiveAppearance)
+                    if self?.colorScheme != next {
+                        self?.colorScheme = next
+                    }
+                }
+            }
+        }
+        self.contrastObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                let next = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
+                if self?.increaseContrast != next {
+                    self?.increaseContrast = next
+                }
+            }
+        }
+    }
+
+    deinit {
+        if let contrastObserver {
+            NSWorkspace.shared.notificationCenter.removeObserver(contrastObserver)
+        }
+    }
+
+    static func resolve(_ appearance: NSAppearance?) -> ColorScheme {
+        appearance?.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? .dark : .light
+    }
+}
+
+struct WindowAppearanceSync: NSViewRepresentable {
+    let appearance: ColorScheme?
+    let highContrast: Bool
+
+    func makeNSView(context: Context) -> AppearanceAnchorView {
+        let view = AppearanceAnchorView()
+        view.desiredAppearance = appearance
+        view.highContrast = highContrast
+        return view
+    }
+
+    func updateNSView(_ nsView: AppearanceAnchorView, context: Context) {
+        nsView.desiredAppearance = appearance
+        nsView.highContrast = highContrast
+        nsView.applyToWindow()
+    }
+
+    final class AppearanceAnchorView: NSView {
+        var desiredAppearance: ColorScheme?
+        var highContrast = false
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            applyToWindow()
+        }
+
+        func applyToWindow() {
+            guard let window else { return }
+            let target = Self.appearanceName(for: desiredAppearance, highContrast: highContrast)
+                .flatMap(NSAppearance.init(named:))
+            if window.appearance != target {
+                window.appearance = target
+            }
+        }
+
+        static func appearanceName(for scheme: ColorScheme?, highContrast: Bool) -> NSAppearance.Name? {
+            guard let scheme else { return nil }
+            return switch (scheme, highContrast) {
+            case (.dark, true): .accessibilityHighContrastDarkAqua
+            case (.dark, false): .darkAqua
+            case (.light, true): .accessibilityHighContrastAqua
+            case (.light, false): .aqua
+            @unknown default: .aqua
+            }
+        }
+    }
 }
 
 struct ColorTheme: Codable, Identifiable, Equatable, Sendable {
@@ -101,6 +207,10 @@ struct ThemePreferences: Codable, Equatable {
 
     func selection(for appearance: ColorScheme) -> String {
         mode == .fixed ? fixed : (appearance == .dark ? dark : light)
+    }
+
+    func palette(for appearance: ColorScheme) -> EditorPalette? {
+        theme(selection(for: appearance)).flatMap { EditorPalette($0.value) }
     }
 
     mutating func select(_ id: String, for appearance: ColorScheme) {
