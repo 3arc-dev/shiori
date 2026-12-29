@@ -127,10 +127,10 @@ private final class ScrollToBottomCoalescer {
         let previous = lastMetrics
         lastMetrics = metrics
         guard let previous else { return false }
-        guard previous.isAtBottom, !metrics.isAtBottom else { return false }
-        // Moving the old tail into history can rebase the offset even without a user scroll.
-        if metrics.latestTurnID != previous.latestTurnID { return true }
-        return metrics.scrollOffset >= previous.scrollOffset && metrics.tailHeight > previous.tailHeight
+        return previous.isAtBottom
+            && !metrics.isAtBottom
+            && metrics.scrollOffset >= previous.scrollOffset
+            && (metrics.tailHeight > previous.tailHeight || metrics.latestTurnID != previous.latestTurnID)
     }
 
     func schedule(proxy: ScrollViewProxy, targetID: String, following: Bool = false, restoreOffset: Int? = nil) {
@@ -1849,10 +1849,9 @@ struct ContentView: View {
         let hasSharedLinks = thread.parentHandoff != nil || thread.childHandoffs?.isEmpty == false
         let linkRows = handoffLinkRows(for: thread) { store.threadTitle(for: $0) }
         let outgoing = store.outgoingDraft.flatMap { $0.id == thread.id ? $0.draft : nil }
+        let bottomID = "conversation-bottom"
         let contentSpace = "conversation-content"
         let latestTurnID = thread.turns.last?.id
-        // A short new turn must not inherit the lazy stack's cached frame for a long reply.
-        let bottomID = "conversation-bottom-" + (latestTurnID ?? "")
         let position = ThreadReadPosition(thread)
         if outgoing == nil && thread.turns.isEmpty && linkRows.isEmpty && !hasSharedLinks && !thread.readOnly && !thread.isArchived {
             ContentUnavailableView(
@@ -2031,7 +2030,9 @@ struct ContentView: View {
                         // The old tail can leave the lazy viewport before the new one reports its geometry.
                         // Queued turns advance the finished count and use the existing geometry-based follow.
                         guard visibleEnd == position else { return }
-                        scrollCoalescer.schedule(proxy: proxy, targetID: bottomID)
+                        // The lazy row still has the previous reply's frame while the composer shrinks.
+                        // Align the content bottom just as we do after opening a conversation.
+                        scrollCoalescer.schedule(proxy: proxy, targetID: contentSpace)
                     }
                     .onChange(of: thread.rewindTurnId) {
                         scrollCoalescer.reset()
