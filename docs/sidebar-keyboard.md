@@ -24,8 +24,10 @@ The outline tracks the keyboard cursor. The filled row marks the open session.
   rows outside search, h moves to the project header. Press h there to
   collapse the project.
   Archived rows have no project header. Search keeps child sessions visible.
-- Shift+H collapses all projects and Shift+L expands them. The double
-  chevrons beside search do the same. Search keeps matching projects open.
+- Press Shift+L or click `<>` beside search to expand all projects. Once all
+  projects are open, press it again to show subsessions under visible parents.
+  Shift+H or `><` collapses visible subsessions first, then projects.
+  These controls are disabled during search.
   For an existing custom keymap, add `sidebar.collapseAll shift+h` and
   `sidebar.expandAll shift+l` or choose other keys.
 - Press / to search sessions or i to focus the current editable prompt.
