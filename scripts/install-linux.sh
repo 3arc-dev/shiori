@@ -17,6 +17,10 @@ close_legacy_window() {
       [.[] | select(.pid == $pid and .mapped)] |
       select(length == 1 and .[0].title == "Shiori") | .[0].address') || return 1
     [[ $address =~ ^0x[0-9a-fA-F]+$ ]] || return 1
+    # Lua-based Hyprland expects a dispatcher expression. Older versions use Hyprlang.
+    if reply=$(hyprctl dispatch "hl.dsp.window.close({window='address:$address'})") && [[ $reply == ok ]]; then
+      return 0
+    fi
     reply=$(hyprctl dispatch closewindow "address:$address") || return 1
     [[ $reply == ok ]]
   elif [[ -n ${SWAYSOCK:-} ]]; then

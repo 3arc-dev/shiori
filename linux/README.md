@@ -41,7 +41,7 @@ make -C linux install
 xdg-mime default dev._3arc.shiori.desktop x-scheme-handler/shiori
 ```
 
-To build, install, and open the app in one step, run `./scripts/install-linux.sh` from the repository root. Finish daemon-hosted runs before updating because the installer may restart the daemon. Automatic closing requires `gdbus` and a session bus. The script asks the installed app to close so it can save drafts and confirm stopping standalone runs. If the app does not exit within 10 seconds (including time spent on dialogs), the update stops without forcing it to quit. For older versions without this action, the installer requests a normal window close on Hyprland (with jq) or Sway. If it cannot send that request, it waits up to 60 seconds for you to close Shiori manually. The script restarts the user daemon only if it is running from the installation prefix. Set `PREFIX` to an absolute path to install somewhere other than `~/.local`.
+To build, install, and open the app in one step, run `./scripts/install-linux.sh` from the repository root. Finish daemon-hosted runs before updating because the installer may restart the daemon. Automatic closing requires `gdbus` and a session bus. The script asks the installed app to close so it can save drafts and confirm stopping standalone runs. If the app does not exit within 10 seconds (including time spent on dialogs), the update stops without forcing it to quit. For older versions without this action, the installer requests a normal window close on Hyprland (Lua or Hyprlang, with jq) or Sway. If it cannot send that request, it waits up to 60 seconds for you to close Shiori manually. The script restarts the user daemon only if it is running from the installation prefix. Set `PREFIX` to an absolute path to install somewhere other than `~/.local`.
 
 The default prefix is `~/.local`. Installation writes **both** executables, the theme catalog, the Mermaid library and rendering helper, their licenses, the Shiori icon and a desktop entry. Choose another prefix with `PREFIX=/path/to/prefix` or stage a package using `DESTDIR=/tmp/package PREFIX=/usr`. The optional `xdg-mime` command selects Shiori for `shiori://session/<id>` and `shiori://thread/<id>` links. The desktop file uses the D-Bus spelling `dev._3arc.shiori` because a component cannot start with a digit.
 
@@ -144,7 +144,7 @@ The [state directory](../docs/privacy.md#local-state) follows `SHIORI_STATE_DIR`
 On Ubuntu or Debian, add the test tools and run from the repository root:
 
 ```sh
-sudo apt-get install desktop-file-utils dbus-x11 xvfb xauth xdotool xclip python3 fonts-dejavu-core
+sudo apt-get install desktop-file-utils dbus-x11 xvfb xauth xdotool xclip jq python3 fonts-dejavu-core
 make -C linux test smoke
 ```
 
