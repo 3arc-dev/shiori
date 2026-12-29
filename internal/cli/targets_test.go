@@ -141,10 +141,27 @@ func TestDesktopRunAndLostSendHandle(t *testing.T) {
 		t.Fatalf("inherited run failed %+v %v", sent, err)
 	}
 	input["permissionMode"] = "sandbox_workspace_write"
+	delete(input, "provider")
+	delete(input, "prompt")
+	input["draft"] = map[string]any{"provider": "codex", "prompt": "new composer", "model": "fixture-model", "effort": "high", "fast": true}
 	var accepted targetSent
 	if err := run(&accepted); err != nil || accepted.ID == sent.ID || !accepted.Sent {
 		t.Fatalf("remote run %+v %v", accepted, err)
 	}
+	if err := to.Read(func(tx *state.Tx) error {
+		thread, err := tx.Get(accepted.ID, nil)
+		if err != nil {
+			return err
+		}
+		if thread.Model == nil || *thread.Model != "fixture-model" || string(thread.Effort) != "\"high\"" || thread.Fast == nil || !*thread.Fast {
+			t.Fatal("remote model settings were lost")
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	delete(input, "draft")
+	input["prompt"] = "hello"
 	// A rejected send must preserve the session ID for inspection.
 	registration, err := remote.LoadTarget(from.Root(), target.Name)
 	if err != nil {
@@ -169,6 +186,52 @@ func TestDesktopRunAndLostSendHandle(t *testing.T) {
 	input["permissionMode"] = "claude_dont_ask"
 	if err := run(&accepted); err == nil {
 		t.Fatal("allowed local-only mode")
+	}
+}
+
+func TestPairingChecksPrefixesBeforeSavingLocalIdentity(t *testing.T) {
+	for _, tc := range []struct {
+		name, peerName, peerPrefix string
+		registered                 bool
+	}{
+		{"announced prefix", "Studio", "d", false},
+		{"legacy peer", "◆開発Desk", "", false},
+		{"legacy peer and existing registration", "Studio", "", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			from, to := syncStore(t), syncStore(t)
+			if tc.registered {
+				_, existing := pairSyncPeer(t, from, syncStore(t), "existing")
+				if err := from.SaveSyncStatus(existing.DeviceID, state.SyncStatus{
+					Name: existing.Name, MachineID: existing.MachineID, MachinePrefix: "s",
+				}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := saveRemoteConfig(to, remoteConfig{}, remoteConfig{MachineName: tc.peerName, MachinePrefix: tc.peerPrefix}); err != nil {
+				t.Fatal(err)
+			}
+			devices, offer := peerGateway(t, to, nil)
+			code, err := devices.PairCode(time.Now())
+			if err != nil {
+				t.Fatal(err)
+			}
+			uri := "shiori-pair://v1?" + url.Values{"url": {offer.URL}, "pin": {offer.Pin}, "code": {code}}.Encode()
+			var pairErr error
+			approveTestPairing(t, devices, func(ctx context.Context) error {
+				_, pairErr = pairTarget(ctx, from, pairTargetRequest{"peer", uri, "Desktop"})
+				return nil
+			})
+			if pairErr == nil || !strings.Contains(pairErr.Error(), "prefix already in use") {
+				t.Errorf("expected a prefix conflict, got %v", pairErr)
+			}
+			if config, err := readRemoteConfig(from.Root()); err != nil || config != (remoteConfig{}) {
+				t.Errorf("local config changed after rejection: %+v, %v", config, err)
+			}
+			if _, err := remote.LoadTarget(from.Root(), "peer"); !errors.Is(err, remote.ErrUnknownTarget) {
+				t.Error("saved target with conflicting prefix")
+			}
+		})
 	}
 }
 
@@ -299,6 +362,10 @@ func TestDeviceSharingNameAndAutomaticSync(t *testing.T) {
 		}
 	}
 	rename("Office Mac")
+	var localRows []listItem
+	if err := socketapi.Call(t.Context(), owner, "threads.list", nil, &localRows); err != nil || len(localRows) != 1 || localRows[0].Name != "Office Mac" || localRows[0].Prefix != "" {
+		t.Fatal(localRows, err)
+	}
 	devices, offer := peerGateway(t, to, nil)
 	desktop := peerDesktop(t, from)
 	target := pairDesktop(t, desktop, devices, offer, "")
@@ -330,8 +397,36 @@ func TestDeviceSharingNameAndAutomaticSync(t *testing.T) {
 	if err := socketapi.Call(t.Context(), desktop, "targets.list", nil, &list); err != nil || len(list) != 1 || list[0].MachineName != "開発機" || list[0].Name != target.Name || list[0].DeviceID != target.DeviceID {
 		t.Fatal(list, err)
 	}
-	if label := ownerLabels(from.MachineID(), nil, []remote.Target{{MachineID: target.MachineID, Name: list[0].MachineName}})[target.MachineID]; label.Prefix != "開" {
-		t.Fatal(label)
+	if target.MachinePrefix != "o" || syncState.MachinePrefix != "o" || list[0].MachinePrefix != "o" {
+		t.Fatal(target, syncState, list)
+	}
+	renameWithPrefix := func(client *connect.Client, name, prefix string) error {
+		return socketapi.Call(t.Context(), client, "remote.sharing", map[string]string{"action": "rename", "machineName": name, "machinePrefix": prefix}, &status)
+	}
+	if err := renameWithPrefix(desktop, "Desk", "O"); err == nil {
+		t.Fatal("accepted duplicate prefix")
+	}
+	for _, invalid := range []string{"", "開", "x3a", "_", "k "} {
+		if err := renameWithPrefix(owner, "開発機", invalid); err == nil {
+			t.Fatalf("accepted invalid prefix %q", invalid)
+		}
+	}
+	if err := renameWithPrefix(owner, "開発機", "M2"); err != nil {
+		t.Fatal(err)
+	}
+	if err := socketapi.Call(t.Context(), desktop, "sync.pull", ref, nil); err != nil {
+		t.Fatal(err)
+	}
+	var rows []listItem
+	if err := socketapi.Call(t.Context(), desktop, "threads.list", nil, &rows); err != nil || len(rows) != 1 || rows[0].Prefix != "m2" {
+		t.Fatal(rows, err)
+	}
+	var detail domain.Thread
+	if err := socketapi.Call(t.Context(), desktop, "threads.get", map[string]string{"id": "M2#:" + rows[0].ShortID}, &detail); err != nil || detail.ID != rows[0].ID || detail.OwnerPrefix != "m2" {
+		t.Fatal(detail, err)
+	}
+	if err := socketapi.Call(t.Context(), desktop, "threads.get", map[string]string{"id": "o#:" + rows[0].ShortID}, &detail); err == nil {
+		t.Fatal("resolved stale prefix")
 	}
 	if err := socketapi.Call(t.Context(), desktop, "targets.remove", ref, nil); err != nil {
 		t.Fatal(err)

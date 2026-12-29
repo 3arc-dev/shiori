@@ -44,8 +44,8 @@ var markdown = goldmark.New(
 	),
 ).Parser()
 
-var messageToken = regexp.MustCompile(`[A-Za-z][A-Za-z0-9+.-]*://[^\s\p{Z}<>"\x60*。、]+|#:?[\w-]{2,}`)
-var messageSessionPath = regexp.MustCompile(`^/[A-Za-z0-9][\w-]{0,127}$`)
+var messageToken = regexp.MustCompile(`[A-Za-z][A-Za-z0-9+.-]*://[^\s\p{Z}<>"\x60*。、]+|(?:[A-Za-z0-9]{1,2}#:|#:?)[\w-]{2,}`)
+var messageSessionPath = regexp.MustCompile(`^/(?:[A-Za-z0-9]{1,2}%23:)?[A-Za-z0-9][\w-]{0,127}$`)
 var messageLegacyRef = regexp.MustCompile(`^#[0-9]*[a-fA-F][0-9a-fA-F]*$`)
 var messageRefPrefix = regexp.MustCompile(`[\w#/\\]`)
 
@@ -291,12 +291,12 @@ func messageText(line string) string {
 		start, end := span[0], span[1]
 		token := line[start:end]
 		target := token
-		if token[0] == '#' {
+		if token[0] == '#' || strings.Contains(token, "#:") && !strings.Contains(token, "://") {
 			embedded := start > 0 && messageRefPrefix.MatchString(line[start-1:start])
-			if embedded || (!strings.HasPrefix(token, "#:") && !messageLegacyRef.MatchString(token)) {
+			if embedded || (!strings.Contains(token, "#:") && !messageLegacyRef.MatchString(token)) {
 				continue
 			}
-			target = "shiori://session/" + strings.TrimLeft(token, "#:")
+			target = "shiori://session/" + strings.Replace(strings.TrimLeft(token, "#:"), "#", "%23", 1)
 		} else {
 			// Don't turn a rejected Markdown destination into a shorter URL.
 			if strings.HasSuffix(line[:start], "](") {

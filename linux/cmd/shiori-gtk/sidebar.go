@@ -12,7 +12,6 @@ import (
 	"github.com/diamondburned/gotk4/pkg/gio/v2"
 	"github.com/diamondburned/gotk4/pkg/glib/v2"
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
-	"github.com/diamondburned/gotk4/pkg/pango"
 )
 
 func (w *window) buildSidebar() {
@@ -553,14 +552,7 @@ func (w *window) renderSidebar() {
 			} else if w.showRefs {
 				if s.ShortID != "" && len(s.ShortID) <= 8 {
 					ref := label(s.ref(), "monospace", "small", "muted")
-					if s.OwnerPrefix != "" {
-						prefix := label(s.OwnerPrefix, "monospace", "small", "muted")
-						prefix.SetMaxWidthChars(8)
-						prefix.SetEllipsize(pango.EllipsizeMiddle)
-						head.Append(row(0, prefix, ref))
-					} else {
-						head.Append(ref)
-					}
+					head.Append(ref)
 				}
 				if !s.Running() && (w.showTimes || s.ShortID == "") {
 					head.Append(label(prettyTime(s.UpdatedAt), "small", "muted"))
@@ -576,7 +568,7 @@ func (w *window) renderSidebar() {
 			if s.OwnerDisplayName != "" {
 				info = s.OwnerDisplayName + "  ·  " + info
 			}
-			b.SetTooltipText(s.OwnerPrefix + s.ref() + "  " + s.name() + "\n" + info + "  ·  " + localTimestamp(s.UpdatedAt) + "\n" + s.Cwd)
+			b.SetTooltipText(s.ref() + "  " + s.name() + "\n" + info + "  ·  " + localTimestamp(s.UpdatedAt) + "\n" + s.Cwd)
 			w.sessionMenu(b, s)
 			w.results = append(w.results, b)
 			w.resultIDs = append(w.resultIDs, s.ID)

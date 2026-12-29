@@ -8,11 +8,13 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strings"
 	"sync/atomic"
 	"syscall"
 	"time"
 
 	"connectrpc.com/connect/v2"
+	"github.com/3arc-dev/shiori/internal/domain"
 	history "github.com/3arc-dev/shiori/internal/gen/shiori/history/v1"
 	historyrpc "github.com/3arc-dev/shiori/internal/gen/shiori/history/v1/historyv1connect"
 	"github.com/3arc-dev/shiori/internal/socketapi"
@@ -179,6 +181,9 @@ func (c *Client) pullHistory(ctx context.Context, s *state.Store, imported *atom
 		m, err := c.manifest(ctx, owner)
 		if err != nil {
 			return errors.Join(append(problems, err)...)
+		}
+		if owner == "" && domain.ValidMachinePrefix(m.MachinePrefix) {
+			c.syncedPrefix = strings.ToLower(m.MachinePrefix)
 		}
 		if owner == "" && ValidDeviceName(m.MachineName) {
 			c.syncedName = m.MachineName

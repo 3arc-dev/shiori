@@ -27,11 +27,12 @@ import (
 )
 
 type remoteConfig struct {
-	MachineName string `json:"machineName"`
-	AllowLAN    bool   `json:"allowLAN"`
-	Enabled     bool   `json:"enabled"`
-	Bind        string `json:"bind"`
-	DNSName     string `json:"dnsName"`
+	MachinePrefix string `json:"machinePrefix,omitempty"`
+	MachineName   string `json:"machineName"`
+	AllowLAN      bool   `json:"allowLAN"`
+	Enabled       bool   `json:"enabled"`
+	Bind          string `json:"bind"`
+	DNSName       string `json:"dnsName"`
 }
 
 func readRemoteConfig(root string) (remoteConfig, error) {
@@ -51,8 +52,68 @@ func readRemoteConfig(root string) (remoteConfig, error) {
 	return config.Remote, nil
 }
 
+func machineIdentity(store *state.Store, config remoteConfig, name string, supplied *string) (remoteConfig, error) {
+	if !remote.ValidDeviceName(name) {
+		return config, domain.Invalid("Enter a machine name of up to 128 bytes without surrounding spaces or control characters")
+	}
+	prefix := config.MachinePrefix
+	if supplied != nil {
+		prefix = *supplied
+	}
+	if prefix == "" {
+		prefix = domain.DefaultMachinePrefix(name)
+	}
+	if !domain.ValidMachinePrefix(prefix) {
+		return config, domain.Invalid("Enter a machine prefix using ASCII letters or digits")
+	}
+	prefix = strings.ToLower(prefix)
+	prefixes, err := store.MachinePrefixes()
+	if err != nil {
+		return config, err
+	}
+	for owner, other := range prefixes {
+		if owner != store.MachineID() && other == prefix {
+			return config, domain.Invalid("This machine prefix is already in use")
+		}
+	}
+	config.MachineName, config.MachinePrefix = name, prefix
+	return config, nil
+}
+
+func initialMachineIdentity(store *state.Store, config remoteConfig, fallback string) (remoteConfig, error) {
+	if config.MachinePrefix != "" {
+		return config, nil
+	}
+	name := config.MachineName
+	if name == "" {
+		name = fallback
+	}
+	if name == "" {
+		name, _ = os.Hostname()
+	}
+	return machineIdentity(store, config, name, nil)
+}
+
+// Freeze a default once for older installations.
+func ensureMachineIdentity(store *state.Store, fallback string) error {
+	config, err := readRemoteConfig(store.Root())
+	if err != nil {
+		return err
+	}
+	next, err := initialMachineIdentity(store, config, fallback)
+	if err != nil || next == config {
+		return err
+	}
+	return saveRemoteConfig(store, config, next)
+}
+
 func setupRemote(ctx context.Context, store *state.Store, instance string, uiMethods, remoteMethods socketapi.Methods, warn func(error)) func() {
 	root := store.Root()
+	if prefixes, err := store.MachinePrefixes(); err == nil && len(prefixes) > 0 {
+		if err := ensureMachineIdentity(store, ""); err != nil {
+			warn(err)
+		}
+	}
 	syncer := remote.StartSync(ctx, store, warn, applyPreferences)
 	registerTargetMethods(store, syncer, uiMethods)
 	uiMethods["remote.handoffWrites"] = handle(func(_ context.Context, p struct {
@@ -133,20 +194,20 @@ func setupRemote(ctx context.Context, store *state.Store, instance string, uiMet
 			return handlers[method](ctx, raw)
 		}
 	}
-	enable := func(requestCtx context.Context, config remoteConfig, name string) (remoteConfig, error) {
+	enable := func(requestCtx context.Context, config, identity remoteConfig) (remoteConfig, error) {
 		if stop != nil {
 			return config, nil
 		}
-		next, err := completeRemoteConfig(requestCtx, config)
+		next, err := completeRemoteConfig(requestCtx, identity)
 		if err != nil {
 			return config, err
 		}
-		if name != "" {
-			next.MachineName = name
-		}
 		return next, start(next, func() error { return saveRemoteConfig(store, config, next) })
 	}
-	uiMethods["remote.sharing"] = handle(func(requestCtx context.Context, p struct{ Action, MachineName, Code string }) (any, error) {
+	uiMethods["remote.sharing"] = handle(func(requestCtx context.Context, p struct {
+		Action, MachineName, Code string
+		MachinePrefix             *string
+	}) (any, error) {
 		mu.Lock()
 		defer mu.Unlock()
 		if err := ctx.Err(); err != nil {
@@ -162,14 +223,13 @@ func setupRemote(ctx context.Context, store *state.Store, instance string, uiMet
 		switch p.Action {
 		case "status":
 		case "enable", "rename":
-			if !remote.ValidDeviceName(p.MachineName) {
-				return nil, domain.Invalid("Enter a machine name of up to 128 bytes without surrounding spaces or control characters")
+			next, identityErr := machineIdentity(store, config, p.MachineName, p.MachinePrefix)
+			if identityErr != nil {
+				return nil, identityErr
 			}
-			if p.Action == "enable" {
-				config, err = enable(requestCtx, config, p.MachineName)
+			if p.Action == "enable" && stop == nil {
+				config, err = enable(requestCtx, config, next)
 			} else {
-				next := config
-				next.MachineName = p.MachineName
 				err = saveRemoteConfig(store, config, next)
 				config = next
 			}
@@ -196,7 +256,7 @@ func setupRemote(ctx context.Context, store *state.Store, instance string, uiMet
 			return nil, err
 		}
 		writes, err := store.HandoffWrites()
-		return map[string]any{"enabled": stop != nil, "machineName": config.MachineName, "handoffWrites": writes}, err
+		return map[string]any{"enabled": stop != nil, "machineName": config.MachineName, "machinePrefix": config.MachinePrefix, "handoffWrites": writes}, err
 	})
 	uiMethods["remote.enableAndPair"] = handle(func(requestCtx context.Context, params pairParams) (any, error) {
 		mu.Lock()
@@ -209,7 +269,15 @@ func setupRemote(ctx context.Context, store *state.Store, instance string, uiMet
 			if err != nil {
 				return nil, err
 			}
-			if _, err := enable(requestCtx, config, ""); err != nil {
+			name := config.MachineName
+			if name == "" {
+				name, _ = os.Hostname()
+			}
+			next, err := machineIdentity(store, config, name, nil)
+			if err != nil {
+				return nil, err
+			}
+			if _, err := enable(requestCtx, config, next); err != nil {
 				return nil, err
 			}
 		}
@@ -283,6 +351,9 @@ func saveRemoteConfig(store *state.Store, previous, next remoteConfig) error {
 		}
 		fields["enabled"], _ = json.Marshal(next.Enabled)
 		fields["bind"] = bind
+		if next.MachinePrefix != "" {
+			fields["machinePrefix"], _ = json.Marshal(next.MachinePrefix)
+		}
 		if next.MachineName != "" {
 			fields["machineName"], _ = json.Marshal(next.MachineName)
 		}
@@ -323,7 +394,10 @@ func registerDeviceManagement(methods socketapi.Methods, devices *remote.Devices
 
 func newRemoteGateway(store *state.Store, devices *remote.Devices, instance string, methods socketapi.Methods, warn func(error)) *remote.Gateway {
 	devices.Warn = warn
-	return &remote.Gateway{MachineName: func() string { config, _ := readRemoteConfig(store.Root()); return config.MachineName }, Devices: devices, Instance: instance, MachineID: store.MachineID(), Methods: methods, Audit: store.RemoteAudit(), Warn: warn}
+	return &remote.Gateway{MachineIdentity: func() (string, string) {
+		config, _ := readRemoteConfig(store.Root())
+		return config.MachineName, config.MachinePrefix
+	}, Devices: devices, Instance: instance, MachineID: store.MachineID(), Methods: methods, Audit: store.RemoteAudit(), Warn: warn}
 }
 
 func startRemote(ctx context.Context, root string, config remoteConfig, methods socketapi.Methods, gateway *remote.Gateway, warn func(error), persist func() error) (func(), error) {

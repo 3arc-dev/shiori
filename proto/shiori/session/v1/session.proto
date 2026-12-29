@@ -99,6 +99,7 @@ message GetThreadResponse {
   // Present when the response omits earlier turns. Excludes a running turn.
   optional int64 finished_turn_count = 46;
   LocalPresence local_presence = 47;
+  optional string owner_prefix = 48;
 }
 
 message ListProjectsRequest {}
@@ -166,6 +167,7 @@ message GetMobileThreadResponse {
   repeated HandoffLink child_handoffs = 51;
   optional string device_scope = 52;
   optional string execution_block = 53;
+  optional string owner_prefix = 54;
 }
 
 message GetMobileTurnsRequest {
@@ -486,6 +488,7 @@ message Project {
   repeated string additional_dirs = 4;
   optional string repo_key = 5;
   optional string created_at = 6;
+  optional string branch = 7;
 }
 
 message ProjectRef {

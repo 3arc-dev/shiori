@@ -93,6 +93,7 @@ func TestMessageMarkup(t *testing.T) {
 		{`<a href="file:///tmp">'&</a>`, `&lt;a href=&#34;file:///tmp&#34;&gt;&#39;&amp;&lt;/a&gt;`},
 		{"a\x00\x1b\xff\u0085\ufffe\uffff\tb", "a������\tb"},
 		{`[<x>&"'](https://example.com/?a=1&b=2)`, `<a href="https://example.com/?a=1&amp;b=2">&lt;x&gt;&amp;&#34;&#39;</a>`},
+		{"d2#:ab", `<a href="shiori://session/d2%23:ab">d2#:ab</a>`},
 		{"http://example.org/#:ab.", `<a href="http://example.org/#:ab">http://example.org/#:ab</a>.`},
 		{"次は#:7Bと **#5a5** #123は#:123で", `次は<a href="shiori://session/7B">#:7B</a>と <b><a href="shiori://session/5a5">#5a5</a></b> #123は<a href="shiori://session/123">#:123</a>で`},
 		{"[go](shiori://thread/a-b_1) shiori://session/AB1", `<a href="shiori://thread/a-b_1">go</a> <a href="shiori://session/AB1">shiori://session/AB1</a>`},

@@ -19,6 +19,7 @@ import (
 )
 
 type listItem struct {
+	ownerLabel
 	Ref            *domain.ThreadRef     `json:"ref,omitempty"`
 	ParentHandoff  *domain.HandoffLink   `json:"parentHandoff,omitempty"`
 	ChildHandoffs  []domain.HandoffLink  `json:"childHandoffs,omitempty"`
@@ -75,7 +76,8 @@ func (c *commandLine) daemonThread(ref string, waiting bool) (domain.Thread, boo
 	}
 	decoder := json.NewDecoder(bytes.NewReader(raw))
 	decoder.UseNumber()
-	if decoder.Decode(&detail) != nil || detail.FinishedTurnCount != nil ||
+	prefix, _ := domain.SplitThreadRef(ref)
+	if decoder.Decode(&detail) != nil || (prefix != "" && prefix != detail.OwnerPrefix) || detail.FinishedTurnCount != nil ||
 		!domain.ValidID(detail.ID) || !strings.HasPrefix(strings.ToLower(detail.ID), strings.ToLower(domain.NormalizeThreadRef(ref))) ||
 		detail.Turns == nil {
 		return domain.Thread{}, false
@@ -399,7 +401,7 @@ func (c *commandLine) list(opts options, since time.Time) error {
 		return err
 	}
 	for _, t := range rows {
-		if _, err := fmt.Fprintf(c.out, "%s\t%s\t%s\t%s\t%s\n", t.Status, t.Provider, t.Title, t.Cwd, t.ID); err != nil {
+		if _, err := fmt.Fprintf(c.out, "%s\t%s\t%s\t%s\t%s#:%s\t%s\n", t.Status, t.Provider, t.Title, t.Cwd, t.Prefix, t.ShortID, t.ID); err != nil {
 			return err
 		}
 	}
@@ -432,7 +434,7 @@ func (c *commandLine) localList() ([]listRow, []domain.Project, error) {
 
 	rows := make([]listRow, 0, len(threads))
 	for _, t := range threads {
-		item := listItem{ID: t.ID, ShortID: t.ShortID, Status: t.Status, Provider: t.Provider, Title: t.Title, Cwd: t.Cwd, UpdatedAt: t.UpdatedAt,
+		item := listItem{ownerLabel: ownerLabel{Prefix: t.OwnerPrefix}, ID: t.ID, ShortID: t.ShortID, Status: t.Status, Provider: t.Provider, Title: t.Title, Cwd: t.Cwd, UpdatedAt: t.UpdatedAt,
 			ErrorKind: t.ErrorKind, Error: t.Error, ErrorResetAt: t.ErrorResetAt,
 			OwnerMachineID: t.OwnerMachineID, ReadOnly: t.ReadOnly, ArchiveExpired: t.ArchiveExpired,
 			Ref: t.Ref, ParentHandoff: t.ParentHandoff, ChildHandoffs: t.ChildHandoffs,

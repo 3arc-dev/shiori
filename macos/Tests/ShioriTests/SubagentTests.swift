@@ -238,6 +238,29 @@ final class SubagentTests: XCTestCase {
     }
 
     @MainActor
+    func testSidebarStepsThroughProjectsAndSubsessions() throws {
+        let store = AppStore()
+        store.threads = [thread("parent"), thread("child", parent: "parent"), thread("leaf")]
+        let group = try XCTUnwrap(store.groupedThreads.first)
+        store.expandedSubagentParentIds = ["parent", "archived"]
+        func step(_ expanding: Bool, cursor: String) -> String? {
+            let rows = store.sidebarExpansion.expandedIds.contains(group.id) ? group.families : []
+            return store.changeSidebarLevel(expanding: expanding, groups: [group], visibleRows: rows, cursor: cursor)
+        }
+
+        XCTAssertEqual(step(true, cursor: "parent"), "parent")
+        XCTAssertEqual(store.sidebarExpansion.expandedIds, [group.id])
+        XCTAssertEqual(store.expandedSubagentParentIds, ["archived"])
+        XCTAssertEqual(step(true, cursor: "parent"), "parent")
+        XCTAssertEqual(store.expandedSubagentParentIds, ["parent", "archived"])
+        XCTAssertEqual(step(false, cursor: "child"), "parent")
+        XCTAssertEqual(store.expandedSubagentParentIds, ["archived"])
+        XCTAssertEqual(store.sidebarExpansion.expandedIds, [group.id])
+        XCTAssertEqual(step(false, cursor: "parent"), "project:" + group.id)
+        XCTAssertTrue(store.sidebarExpansion.expandedIds.isEmpty)
+    }
+
+    @MainActor
     func testChildSelectionRevealsParentAndProjectWhileParentSelectionKeepsCollapsed() {
         let store = AppStore()
         store.threads = [thread("parent"), thread("child", parent: "parent")]

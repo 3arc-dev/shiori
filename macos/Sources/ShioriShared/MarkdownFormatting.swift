@@ -1,17 +1,17 @@
 import SwiftUI
 
 public struct MessageThreadLinks: Sendable {
-    private let ids: [String: String]
+    private let threads: [ThreadItem]
     private let select: @MainActor @Sendable (String) -> Void
 
     public init(_ threads: [ThreadItem], select: @escaping @MainActor @Sendable (String) -> Void) {
-        let grouped = Dictionary(grouping: threads) { $0.displayShortId.lowercased() }
-        ids = grouped.compactMapValues { $0.count == 1 ? $0.first?.id : nil }
+        self.threads = threads
         self.select = select
     }
 
     @MainActor public func open(_ url: URL) -> Bool {
-        guard let id = parseShioriThreadURL(url), ids.values.contains(id) else { return false }
+        guard let ref = parseShioriThreadURL(url),
+              case .found(let id) = resolveSessionLink(ref, threads: threads) else { return false }
         select(id)
         return true
     }
@@ -19,13 +19,13 @@ public struct MessageThreadLinks: Sendable {
     // Only match standalone references. Allow adjacent Japanese text, but exclude URL fragments.
     // Keep legacy references containing letters, but leave GitHub issue numbers alone.
     private static let pattern = try! NSRegularExpression(
-        pattern: #"(?<![A-Za-z0-9_#/\\])#(?::|(?=[0-9]*[A-Za-z]))([A-Za-z0-9]{2,})(?![A-Za-z0-9_-])"#
+        pattern: #"(?<![A-Za-z0-9_#/\\])(?:([A-Za-z0-9]{0,2})#:|#(?=[0-9]*[A-Za-z]))([A-Za-z0-9][A-Za-z0-9_-]+)(?![A-Za-z0-9_-])"#
     )
 
     // Prompts retain their literal Markdown, so only decorate source ranges belonging to prose.
     public func prompt(_ source: String) -> AttributedString {
         var result = AttributedString(source)
-        guard !ids.isEmpty, source.contains("#"),
+        guard !threads.isEmpty, source.contains("#"),
               let parsed = try? AttributedString(markdown: source, options: .init(appliesSourcePositionAttributes: true))
         else { return result }
         for run in parsed.runs {
@@ -41,7 +41,7 @@ public struct MessageThreadLinks: Sendable {
     }
 
     func markdown(_ text: AttributedString) -> AttributedString {
-        guard !ids.isEmpty, text.characters.contains("#") else { return text }
+        guard !threads.isEmpty, text.characters.contains("#") else { return text }
         var result = text
         let source = String(text.characters)
         for run in text.runs where run.link == nil && run.inlinePresentationIntent?.contains(.code) != true {
@@ -52,8 +52,9 @@ public struct MessageThreadLinks: Sendable {
 
     private func decorate(_ text: inout AttributedString, source: String, range: NSRange) {
         for match in Self.pattern.matches(in: source, options: .withTransparentBounds, range: range) {
-            guard let key = Range(match.range(at: 1), in: source),
-                  let id = ids[source[key].lowercased()],
+            let prefix = Range(match.range(at: 1), in: source).map { source[$0].lowercased() } ?? ""
+            guard let key = Range(match.range(at: 2), in: source),
+                  case .found(let id) = resolveSessionLink(prefix + "#:" + source[key], threads: threads),
                   let span = Range(match.range, in: text) else { continue }
             text[span].link = URL(string: "shiori://thread/\(id)")
         }

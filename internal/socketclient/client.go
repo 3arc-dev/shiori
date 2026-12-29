@@ -101,7 +101,7 @@ func ParseThreadURL(raw string) (string, bool) {
 		return "", false
 	}
 	id := strings.TrimPrefix(u.Path, "/")
-	if strings.Contains(id, "/") || !domain.ValidID(id) {
+	if strings.Contains(id, "/") || !(domain.ValidID(id) || strings.Contains(id, "#:") && domain.ValidThreadRef(id)) {
 		return "", false
 	}
 	return id, true

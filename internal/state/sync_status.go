@@ -11,15 +11,16 @@ import (
 // Only the daemon updates these files. The grant ID, not a mutable target
 // alias, owns the opt-in. Persisting status must never invalidate a Watch.
 type SyncStatus struct {
-	MachineName string `json:"machineName,omitempty"`
-	DeviceID    string `json:"deviceId"`
-	Name        string `json:"name"`
-	MachineID   string `json:"machineId"`
-	Enabled     bool   `json:"enabled"`
-	Running     bool   `json:"running"`
-	LastSuccess string `json:"lastSuccess,omitempty"`
-	LastError   string `json:"lastError,omitempty"`
-	Imported    uint64 `json:"imported"`
+	MachinePrefix string `json:"machinePrefix,omitempty"`
+	MachineName   string `json:"machineName,omitempty"`
+	DeviceID      string `json:"deviceId"`
+	Name          string `json:"name"`
+	MachineID     string `json:"machineId"`
+	Enabled       bool   `json:"enabled"`
+	Running       bool   `json:"running"`
+	LastSuccess   string `json:"lastSuccess,omitempty"`
+	LastError     string `json:"lastError,omitempty"`
+	Imported      uint64 `json:"imported"`
 }
 
 func (s *Store) ReadSyncStatus(deviceID, name, machine string) (SyncStatus, error) {

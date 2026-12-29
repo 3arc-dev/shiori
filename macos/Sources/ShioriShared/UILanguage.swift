@@ -314,6 +314,7 @@ public enum UIString: String, CaseIterable, Sendable {
     case peerFull, peerScopeInfo
     case peerNoProjects, peerAdd
     case peerDeviceName, peerPairHelp, peerPairFailed, peerWaiting, peerTarget
+    case peerPrefix, peerPrefixChanged, peerPrefixInUse, peerPrefixRequired, peerDraftNotSent
     case peerSelect, peerMismatch, peerRemove
     case peerRemoveInfo, peerRun, peerProject, peerReadOnlyInfo, peerRunInherit
     case peerProblem
@@ -377,8 +378,8 @@ public enum UIString: String, CaseIterable, Sendable {
     case searchThreadsPlain
     case searchThreadsEllipsis
     case clearSearch
-    case collapseAllProjects
-    case expandAllProjects
+    case collapseSidebarLevel
+    case expandSidebarLevel
     case noMatchingThreads
     case noThreadsYet
     case addProject
@@ -826,7 +827,7 @@ public enum UIString: String, CaseIterable, Sendable {
     case contentChooseModel
     case contentFilterModels
     case contentClearFilter
-    case contentNoMatchingModels
+    case contentNoMatchingModels, contentChooseProvider
     case contentRecentModels
     case contentAllModels
     case contentHandoffStandardHelp
@@ -1126,6 +1127,7 @@ public enum UIString: String, CaseIterable, Sendable {
             case .contentFilterModels: "モデルを絞り込み…"
             case .contentClearFilter: "絞り込みを解除"
             case .contentNoMatchingModels: "一致するモデルがない"
+            case .contentChooseProvider: "モデルを検索するか、プロバイダーを選択してください。"
             case .contentRecentModels: "最近使ったモデル"
             case .contentAllModels: "すべてのモデル"
             case .contentHandoffStandardHelp: "親セッションにターンを追加し、現在のプロバイダーに引き継ぎメモを作成させる。"
@@ -1284,8 +1286,8 @@ public enum UIString: String, CaseIterable, Sendable {
             case .searchThreadsPlain: "セッションを検索"
             case .searchThreadsEllipsis: "セッションを検索…"
             case .clearSearch: "検索をクリア"
-            case .collapseAllProjects: "すべてのプロジェクトを閉じる"
-            case .expandAllProjects: "すべてのプロジェクトを開く"
+            case .collapseSidebarLevel: "1階層閉じる"
+            case .expandSidebarLevel: "1階層開く"
             case .noMatchingThreads: "一致するセッションはありません"
             case .noThreadsYet: "セッションはまだありません"
             case .addProject: "プロジェクトを追加"
@@ -1687,6 +1689,11 @@ public enum UIString: String, CaseIterable, Sendable {
             case .peerNoProjects: "利用できるプロジェクトがありません。"
             case .peerAdd: "マシンを追加"
             case .peerDeviceName: "マシン名"
+            case .peerPrefix: "プレフィックス"
+            case .peerPrefixChanged: "プレフィックスを変更すると、以前のセッション参照が使えなくなったり、別のマシンを指したりすることがあります。"
+            case .peerPrefixInUse: "このプレフィックスはすでに使われています。"
+            case .peerPrefixRequired: "マシン名からプレフィックスを取得できません。半角英数字で入力してください。"
+            case .peerDraftNotSent: "下書きを保存できなかったため、送信していません。"
             case .peerPairHelp: "共有元のURIを貼り付け、5分以内に共有元で許可してください。他のマシンから取り込んだ分を含む全履歴が自動同期されます。接続解除後も履歴は残ります。"
             case .peerPairFailed: "ペアリングに失敗しました。両方の端末で登録を確認し、未確認の登録を失効させてから再度ペアリングしてください。"
             case .peerWaiting: "相手側での承認を待っています…"
@@ -1988,6 +1995,7 @@ public enum UIString: String, CaseIterable, Sendable {
             case .contentFilterModels: "Filter models…"
             case .contentClearFilter: "Clear filter"
             case .contentNoMatchingModels: "No matching models"
+            case .contentChooseProvider: "Search for a model or choose a provider."
             case .contentRecentModels: "Recent Models"
             case .contentAllModels: "All Models"
             case .contentHandoffStandardHelp: "Add a turn to the parent session so the current provider can write a handoff note."
@@ -2146,8 +2154,8 @@ public enum UIString: String, CaseIterable, Sendable {
             case .searchThreadsPlain: "Search sessions"
             case .searchThreadsEllipsis: "Search sessions…"
             case .clearSearch: "Clear search"
-            case .collapseAllProjects: "Collapse all projects"
-            case .expandAllProjects: "Expand all projects"
+            case .collapseSidebarLevel: "Collapse one level"
+            case .expandSidebarLevel: "Expand one level"
             case .noMatchingThreads: "No matching sessions"
             case .noThreadsYet: "No sessions yet"
             case .addProject: "Add Project"
@@ -2549,6 +2557,11 @@ public enum UIString: String, CaseIterable, Sendable {
             case .peerNoProjects: "No projects available."
             case .peerAdd: "Add Machine"
             case .peerDeviceName: "Machine Name"
+            case .peerPrefix: "Prefix"
+            case .peerPrefixChanged: "Changing the prefix can break old session references or make them point to another machine."
+            case .peerPrefixInUse: "This prefix is already in use."
+            case .peerPrefixRequired: "The machine name has no ASCII letters or digits. Enter a prefix using ASCII letters or digits."
+            case .peerDraftNotSent: "The draft could not be saved. Nothing was sent."
             case .peerPairHelp: "Paste the URI and allow the connection on the sharing machine within five minutes. All history, including copies from other machines, syncs automatically and remains after disconnecting."
             case .peerPairFailed: "Pairing failed. Check both computers and revoke any unconfirmed registration before pairing again."
             case .peerWaiting: "Waiting for approval on the other computer…"

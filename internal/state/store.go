@@ -1033,8 +1033,10 @@ func (tx *Tx) Get(id string, projects []domain.Project) (domain.Thread, error) {
 	if err != nil {
 		return t, err
 	}
-	if shorts, shortErr := tx.ShortIDs(); shortErr == nil {
-		t.ShortID = shorts[t.ID]
+	if ids, shortErr := tx.activeThreadIDs(); shortErr == nil {
+		prefixes := tx.store.uniquePrefixes()
+		t.OwnerPrefix = prefixes[t.OwnerMachineID]
+		t.ShortID = tx.shortIDs(ids, prefixes)[t.ID]
 	}
 	return t, nil
 }
@@ -1179,8 +1181,10 @@ func (tx *Tx) List(projects []domain.Project) ([]domain.Thread, error) {
 	}
 	tx.applySharedHandoffs(linked)
 	tx.applySubagentLinks(linked)
-	shorts := domain.ShortIDs(ids)
+	prefixes := tx.store.uniquePrefixes()
+	shorts := tx.shortIDs(ids, prefixes)
 	for i := range threads {
+		threads[i].OwnerPrefix = prefixes[threads[i].OwnerMachineID]
 		threads[i].ShortID = shorts[threads[i].ID]
 	}
 	sort.Slice(threads, func(i, j int) bool {
