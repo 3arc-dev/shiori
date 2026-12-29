@@ -11,41 +11,47 @@ app="$prefix/bin/shiori-gtk"
 
 # Older builds only flush drafts on a normal window close. Never send SIGTERM.
 close_legacy_window() {
-  local pid=$1 address reply windows
-  if [[ -n ${HYPRLAND_INSTANCE_SIGNATURE:-} ]]; then
-    command -v jq >/dev/null || return 1
-    windows=$(hyprctl -j clients 2>/dev/null) || {
-      # hyprctl exits 4 when it cannot connect, e.g. after a compositor restart.
-      [[ $? == 4 && -n ${XDG_RUNTIME_DIR:-} ]] || return 1
-      local original=$HYPRLAND_INSTANCE_SIGNATURE dir candidate
-      # Keep lookup and dispatch on the same instance without changing the caller.
-      local -x HYPRLAND_INSTANCE_SIGNATURE
-      windows=
-      for dir in "$XDG_RUNTIME_DIR"/hypr/*; do
-        [[ -d $dir && ${dir##*/} != "$original" ]] || continue
-        HYPRLAND_INSTANCE_SIGNATURE=${dir##*/}
-        candidate=$(hyprctl -j clients 2>/dev/null) || continue
-        jq -e --argjson pid "$pid" 'any(.[]; .pid == $pid)' <<<"$candidate" >/dev/null 2>&1 || continue
-        windows=$candidate
-        break
-      done
-      [[ -n $windows ]] || return 1
-    }
-    address=$(jq -er --argjson pid "$pid" '
-      [.[] | select(.pid == $pid and .mapped)] |
-      select(length == 1 and .[0].title == "Shiori") | .[0].address' <<<"$windows") || return 1
-    [[ $address =~ ^0x[0-9a-fA-F]+$ ]] || return 1
-    # Lua-based Hyprland expects a dispatcher expression. Older versions use Hyprlang.
-    if reply=$(hyprctl dispatch "hl.dsp.window.close({window='address:$address'})") && [[ $reply == ok ]]; then
+  local pid=$1 address reply windows= original=${HYPRLAND_INSTANCE_SIGNATURE:-}
+  if [[ -z $original && -n ${SWAYSOCK:-} ]]; then
+    # A stale Sway socket should not prevent Hyprland discovery.
+    if command -v swaymsg >/dev/null && swaymsg -q "[pid=$pid title=^Shiori$] kill"; then
       return 0
     fi
-    reply=$(hyprctl dispatch closewindow "address:$address") || return 1
-    [[ $reply == ok ]]
-  elif [[ -n ${SWAYSOCK:-} ]]; then
-    swaymsg -q "[pid=$pid title=^Shiori$] kill"
-  else
-    return 1
   fi
+
+  command -v jq >/dev/null && command -v hyprctl >/dev/null || return 1
+  if [[ -n $original ]]; then
+    # hyprctl exits 4 when it cannot connect, e.g. after a compositor restart.
+    windows=$(hyprctl -j clients 2>/dev/null) || {
+      [[ $? == 4 ]] || return 1
+      windows=
+    }
+  fi
+  if [[ -z $windows ]]; then
+    [[ -n ${XDG_RUNTIME_DIR:-} ]] || return 1
+    local dir candidate
+    # Keep lookup and dispatch on the same instance without changing the caller.
+    local -x HYPRLAND_INSTANCE_SIGNATURE
+    for dir in "$XDG_RUNTIME_DIR"/hypr/*; do
+      [[ -d $dir && ${dir##*/} != "$original" ]] || continue
+      HYPRLAND_INSTANCE_SIGNATURE=${dir##*/}
+      candidate=$(hyprctl -j clients 2>/dev/null) || continue
+      jq -e --argjson pid "$pid" 'any(.[]; .pid == $pid)' <<<"$candidate" >/dev/null 2>&1 || continue
+      windows=$candidate
+      break
+    done
+    [[ -n $windows ]] || return 1
+  fi
+  address=$(jq -er --argjson pid "$pid" '
+    [.[] | select(.pid == $pid and .mapped)] |
+    select(length == 1 and .[0].title == "Shiori") | .[0].address' <<<"$windows") || return 1
+  [[ $address =~ ^0x[0-9a-fA-F]+$ ]] || return 1
+  # Lua-based Hyprland expects a dispatcher expression. Older versions use Hyprlang.
+  if reply=$(hyprctl dispatch "hl.dsp.window.close({window='address:$address'})") && [[ $reply == ok ]]; then
+    return 0
+  fi
+  reply=$(hyprctl dispatch closewindow "address:$address") || return 1
+  [[ $reply == ok ]]
 }
 
 # Let GTK flush drafts and confirm any active runs through its normal close path.
