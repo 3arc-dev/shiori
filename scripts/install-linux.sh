@@ -11,13 +11,14 @@ app="$prefix/bin/shiori-gtk"
 
 # Older builds only flush drafts on a normal window close. Never send SIGTERM.
 close_legacy_window() {
-  local pid=$1 address
+  local pid=$1 address reply
   if [[ -n ${HYPRLAND_INSTANCE_SIGNATURE:-} ]]; then
     address=$(hyprctl -j clients | jq -er --argjson pid "$pid" '
       [.[] | select(.pid == $pid and .mapped)] |
       select(length == 1 and .[0].title == "Shiori") | .[0].address') || return 1
     [[ $address =~ ^0x[0-9a-fA-F]+$ ]] || return 1
-    hyprctl dispatch closewindow "address:$address" >/dev/null
+    reply=$(hyprctl dispatch closewindow "address:$address") || return 1
+    [[ $reply == ok ]]
   elif [[ -n ${SWAYSOCK:-} ]]; then
     swaymsg -q "[pid=$pid title=^Shiori$] kill"
   else
