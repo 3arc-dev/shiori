@@ -70,8 +70,8 @@ package struct Keymap {
     sidebar.down down j
     sidebar.prompt i
     sidebar.open return
-    sidebar.left h
-    sidebar.right l
+    sidebar.left h left
+    sidebar.right l right
     sidebar.collapseAll shift+h
     sidebar.expandAll shift+l
     sidebar.messages tab

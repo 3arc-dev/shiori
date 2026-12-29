@@ -74,7 +74,10 @@ final class SessionShortcutTests: XCTestCase {
         XCTAssertEqual(map.action("sidebar", KeyStroke(.tab, .shift)), "previousField")
         XCTAssertEqual(map.action("messages", KeyStroke(.tab, .shift)), "sidebar")
         XCTAssertEqual(map.action("messages", KeyStroke("h", [])), "sidebar")
+        XCTAssertEqual(map.action("sidebar", KeyStroke("h", [])), "left")
+        XCTAssertEqual(map.action("sidebar", KeyStroke(.leftArrow, [])), "left")
         XCTAssertEqual(map.action("sidebar", KeyStroke("l", [])), "right")
+        XCTAssertEqual(map.action("sidebar", KeyStroke(.rightArrow, [])), "right")
         XCTAssertEqual(map.action("completion", KeyStroke(.tab, [])), "confirm")
     }
 

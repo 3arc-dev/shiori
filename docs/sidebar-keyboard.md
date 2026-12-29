@@ -14,16 +14,18 @@ h then returns to the list.
 
 The outline tracks the keyboard cursor. The filled row marks the open session.
 
-- Move with j/k or the arrow keys. Use gg/G for the first/last visible row
+- Move with j/k or ↓/↑. Use gg/G for the first/last visible row
   and Ctrl+D/U to move about half a page.
 - Enter opens a session while keeping list focus, toggles a project, or
   activates Show More or Show Fewer.
-- Use l to expand a project or a parent session. On an expanded parent or a
-  session without children, l opens the session and focuses messages.
-- Use h to collapse an expanded parent session. On other active session
-  rows outside search, h moves to the project header. Press h there to
+- Use l or → to expand a project or a parent session. On an expanded parent
+  or a session without children, either key opens the session and focuses messages.
+- Use h or ← to collapse an expanded parent session. On other active session
+  rows outside search, either key moves to the project header. Press it there to
   collapse the project.
   Archived rows have no project header. Search keeps child sessions visible.
+  To enable both arrows in a custom keymap, use `sidebar.left h left` and
+  `sidebar.right l right`.
 - Press Shift+L or click `<>` beside search to expand all projects. Once all
   projects are open, press it again to show subsessions under visible parents.
   Shift+H or `><` collapses visible subsessions first, then projects.
