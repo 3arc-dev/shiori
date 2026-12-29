@@ -103,10 +103,13 @@ func (p peerPage) targets(b *gtk.Box) {
 		button(tr("Refresh"), func() { load() }))
 	b.Append(controls)
 	b.Append(status)
+	actionError := peerMessage("error")
+	b.Append(actionError)
 	b.Append(list)
 	b.Append(paragraph(tr("New machines sync history automatically. To start a session or hand one off, choose the machine in the session header."), "dim-label"))
 	expanded := make(map[string]bool)
 	var generation uint64
+	var pending int
 	load = func() {
 		generation++
 		current := generation
@@ -136,18 +139,30 @@ func (p peerPage) targets(b *gtk.Box) {
 				for _, target := range targets {
 					item := column(6)
 					list.Append(item)
-					problem := peerMessage("error")
-					remove := button(tr("Remove…"), func() {
-						page.confirm(tr("Remove computer?"), target.identity()+tr("\nRemove this local registration and stop syncing. This does not revoke access on the other computer or erase copied history."), tr("Remove"), func() {
-							item.SetSensitive(false)
-							page.call("targets.remove", target.args(), nil, func(err error) {
-								if err != nil {
-									item.SetSensitive(true)
-									problem.SetText(errorText(err))
-									return
-								}
+					progress := peerMessage("dim-label")
+					change := func(method string, args params) {
+						pending++
+						controls.SetSensitive(false)
+						item.SetSensitive(false)
+						actionError.SetText("")
+						if method == "sync.pull" {
+							progress.SetText(tr("Pulling history…"))
+						}
+						// A confirmed action belongs to this tab, not to one
+						// generation of the periodically refreshed rows.
+						p.call(method, args, nil, func(err error) {
+							pending--
+							if err != nil {
+								actionError.SetText(target.label(targets) + "\n" + errorText(err))
+							}
+							if pending == 0 {
 								load()
-							})
+							}
+						})
+					}
+					remove := button(tr("Remove…"), func() {
+						p.confirm(tr("Remove computer?"), target.identity()+tr("\nRemove this local registration and stop syncing. This does not revoke access on the other computer or erase copied history."), tr("Remove"), func() {
+							change("targets.remove", target.args())
 						})
 					})
 					summary := line(target.label(targets), "heading")
@@ -157,11 +172,17 @@ func (p peerPage) targets(b *gtk.Box) {
 						row(6, button(tr("Check connection…"), func() { p.checkTarget(target) }),
 							button(tr("Saved handoffs…"), func() { p.savedHandoffs(target) })))
 					item.Append(head)
-					item.Append(problem)
+					item.Append(progress)
 					for _, state := range states {
 						if state.matches(target) {
 							running = running || state.Running
-							page.syncControls(head, options, problem, target, state, load)
+							if state.Running {
+								progress.SetText(tr("Pulling history…"))
+							}
+							if state.LastError != "" {
+								item.Append(paragraph(tr("Last failure: ")+problemText(state.LastError), "error"))
+							}
+							p.syncControls(head, options, target, state, change)
 							break
 						}
 					}
@@ -178,7 +199,7 @@ func (p peerPage) targets(b *gtk.Box) {
 							return false
 						}
 						// Do not invalidate an open confirmation by replacing its row.
-						if !p.win.IsActive() {
+						if pending != 0 || !p.win.IsActive() {
 							return true
 						}
 						load()
@@ -263,7 +284,7 @@ func (s peerSync) matches(t peerTarget) bool {
 	return s.Name == t.Name && s.DeviceID == t.DeviceID && s.MachineID == t.MachineID
 }
 
-func (p peerPage) syncControls(head, b *gtk.Box, problem *gtk.Label, target peerTarget, state peerSync, reload func()) {
+func (p peerPage) syncControls(head, b *gtk.Box, target peerTarget, state peerSync, change func(string, params)) {
 	auto, toggle := tr("Off"), tr("Enable automatic sync…")
 	if state.Enabled {
 		auto, toggle = tr("On"), tr("Disable automatic sync")
@@ -277,42 +298,22 @@ func (p peerPage) syncControls(head, b *gtk.Box, problem *gtk.Label, target peer
 		count = tr("Batches imported so far: %d")
 	}
 	summary := fmt.Sprintf(tr("Automatic sync: %s  ·  %s\nLast success: %s"), auto, fmt.Sprintf(count, state.Imported), last)
-	if state.Running {
-		problem.SetText(tr("Pulling history…"))
-	}
-	if state.LastError != "" {
-		problem.SetText(tr("Last failure: ") + problemText(state.LastError))
-	}
 	b.Append(paragraph(summary, "dim-label"))
 	actions := row(6)
-	change := func(method string) {
-		actions.SetSensitive(false)
-		head.SetSensitive(false)
+	setAuto := func() {
 		args := target.args()
-		if method == "sync.set" {
-			args["enabled"] = !state.Enabled
-		} else {
-			problem.SetText(tr("Pulling history…"))
-		}
-		p.call(method, args, nil, func(err error) {
-			if err != nil {
-				actions.SetSensitive(true)
-				head.SetSensitive(true)
-				problem.SetText(errorText(err) + tr("\nRefresh to check sync status."))
-				return
-			}
-			reload()
-		})
+		args["enabled"] = !state.Enabled
+		change("sync.set", args)
 	}
 	actions.Append(button(toggle, func() {
 		if state.Enabled {
-			change("sync.set")
+			setAuto()
 			return
 		}
-		p.confirm(tr("Enable automatic sync?"), target.identity()+"\n"+peerSyncWarning(), tr("Enable"), func() { change("sync.set") })
+		p.confirm(tr("Enable automatic sync?"), target.identity()+"\n"+peerSyncWarning(), tr("Enable"), setAuto)
 	}))
 	pull := button(tr("Pull now…"), func() {
-		p.confirm(tr("Pull history?"), target.identity()+"\n"+peerSyncWarning(), tr("Pull"), func() { change("sync.pull") })
+		p.confirm(tr("Pull history?"), target.identity()+"\n"+peerSyncWarning(), tr("Pull"), func() { change("sync.pull", target.args()) })
 	})
 	pull.SetSensitive(!state.Running)
 	head.Append(pull)
