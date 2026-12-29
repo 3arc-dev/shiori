@@ -11,6 +11,7 @@ struct ThreadDetailView: View {
     @State private var edited = false
     @State private var submitting = false
     @State private var saving = false
+    @State private var liveOwner: AppStore?
     @State private var confirmingArchive = false
     @State private var editRevision = 0
     @State private var autosaveTask: Task<Void, Never>?
@@ -27,7 +28,7 @@ struct ThreadDetailView: View {
                 .navigationTitle(detail.thread.title.isEmpty ? UIString.thread.text(language) : detail.thread.title)
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
-                    if !detail.thread.readOnly, !detail.thread.isArchived, !detail.thread.status.isActive {
+                    if store.ownerRef == nil, !detail.thread.readOnly, !detail.thread.isArchived, !detail.thread.status.isActive {
                         Button(UIString.archive.text(language), systemImage: "archivebox") { confirmingArchive = true }
                             .disabled(edited || saving || submitting || store.busy || store.connection != .online)
                     }
@@ -67,6 +68,9 @@ struct ThreadDetailView: View {
                 .onChange(of: store.localDrafts[detail.thread.id]?.revision) {
                     // A send can finish after the editor was reopened.
                     if edited, store.localDrafts[detail.thread.id] == nil { clearSentDraft() }
+                }
+                .sheet(item: $liveOwner) { owner in
+                    OwnerSessionView(store: owner)
                 }
                 .sheet(item: $previewedFile) { target in
                     MobileFilePreviewView(target: target, onFileLink: { previewedFile = $0 }) {
@@ -125,7 +129,23 @@ struct ThreadDetailView: View {
         VStack(alignment: .leading) {
             if submitting { ProgressView(language == .japanese ? "送信・保存中…" : "Sending and saving…") }
             if let message = store.message { Text(message).font(.footnote).foregroundStyle(.secondary).textSelection(.enabled) }
-            if detail.thread.status == .waitingPermission {
+            if detail.thread.readOnly {
+                if let target = store.devices.owner(of: detail.thread), let ref = detail.thread.ref,
+                   ref.canOpen(in: store.threads) {
+                    Button {
+                        do {
+                            let transport = try HTTPTransport(device: target)
+                            liveOwner = AppStore(client: APIClient(transport: transport), ownerRef: ref)
+                        } catch { store.message = error.localizedDescription }
+                    } label: {
+                        Label(language == .japanese ? "所有マシンで開く · \(target.origin.host ?? "")" : "Open on Owner · \(target.origin.host ?? "")",
+                              systemImage: "desktopcomputer")
+                    }
+                } else {
+                    Text(language == .japanese ? "同期した履歴です。操作するには設定で所有マシンと直接ペアリングしてください。" : "Synced history. Pair directly with the owner in Settings to continue.")
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
+            } else if detail.thread.status == .waitingPermission {
                 PermissionApprovalCard(
                     detail: detail,
                     connection: store.connection,
@@ -143,7 +163,9 @@ struct ThreadDetailView: View {
                     }
                 )
                 .disabled(detail.thread.canAnswerPermission == true && !store.hasCurrentPermissionDetail)
-            } else if detail.thread.readOnly || detail.thread.isArchived {
+            } else if store.ownerRef != nil {
+                OwnerComposer(detail: detail)
+            } else if detail.thread.isArchived {
                 Text(language == .japanese ? "読み取り専用" : "Read Only").font(.footnote).foregroundStyle(.secondary)
             } else if !detail.thread.status.isActive {
                 if detail.truncated == true && (detail.draft?.prompt.utf8.count ?? 0) >= 32765 {
@@ -208,7 +230,7 @@ struct ThreadDetailView: View {
                     }
                 }
             }
-            if !detail.thread.readOnly, !detail.thread.isArchived, detail.thread.status == .running,
+            if store.ownerRef == nil, !detail.thread.readOnly, !detail.thread.isArchived, detail.thread.status == .running,
                detail.thread.executionOwner == "daemon", let turnID = detail.turns.last?.id {
                 QueueComposer(threadID: detail.thread.id, turnID: turnID).id(detail.thread.id)
             }
@@ -308,6 +330,74 @@ struct ThreadDetailView: View {
             case .refreshRequired:
                 editGeneration = nil
             }
+        }
+    }
+}
+
+private struct OwnerSessionView: View {
+    @ObservedObject var store: AppStore
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var phase
+
+    var body: some View {
+        NavigationStack {
+            if let ref = store.ownerRef {
+                ThreadDetailView(route: .init(id: ref.threadId, depth: 0))
+                    .environmentObject(store)
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) {
+                            Button(UIString.close.text(store.language)) { dismiss() }.disabled(store.busy)
+                        }
+                    }
+            }
+        }
+        .interactiveDismissDisabled(store.busy)
+        .onChange(of: phase, initial: true) { store.setActive(phase == .active) }
+        .onDisappear { store.setActive(false) }
+    }
+}
+
+private struct OwnerComposer: View {
+    let detail: MobileThreadDetails
+    @EnvironmentObject private var store: AppStore
+    @State private var prompt = ""
+    @State private var editing: AppStore.OwnerPrompt?
+
+    var body: some View {
+        let japanese = store.language == .japanese
+        let current = store.ownerPrompt
+        if store.connection != .online {
+            Text(store.connection.guidance(store.language)).font(.footnote)
+        }
+        if let current {
+            TextField(japanese ? "追加の指示" : "Follow-up prompt", text: Binding(get: { prompt }, set: {
+                if prompt.isEmpty { editing = current }
+                prompt = $0
+            }), axis: .vertical)
+            .textFieldStyle(.roundedBorder)
+            .lineLimit(2...5)
+            .disabled(store.busy)
+            if !prompt.isEmpty && editing != current {
+                Button(japanese ? "変更を確認して入力を引き継ぐ" : "Review Changes and Keep Input") { editing = current }
+            } else {
+                HStack {
+                    Text(japanese ? "所有側の下書きは保持されます。" : "The owner’s draft is preserved.")
+                        .font(.footnote).foregroundStyle(.secondary)
+                    Spacer()
+                    Button(current.queue ? (japanese ? "キューに追加" : "Queue") : UIString.send.text(store.language)) {
+                        Task {
+                            if await store.submitOwnerPrompt(current, text: prompt) { prompt = ""; editing = nil }
+                        }
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(store.busy || store.connection != .online || prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+            }
+        } else {
+            let reason = detail.executionBlock == "project"
+                ? (japanese ? "所有マシンでプロジェクトの実行を許可してください。" : "Allow this project on the owner to send messages.")
+                : (japanese ? "読み取り専用" : "Read Only")
+            Text(reason).font(.footnote).foregroundStyle(.secondary)
         }
     }
 }

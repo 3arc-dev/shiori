@@ -3,7 +3,7 @@ import SwiftUI
 import ShioriShared
 
 @MainActor
-final class AppStore: ObservableObject {
+final class AppStore: ObservableObject, Identifiable {
     enum Connection: String {
         case unpaired = "Not connected", connecting = "Connecting", online = "Connected", offline = "Offline", unauthorized = "Reauthentication required"
 
@@ -46,7 +46,16 @@ final class AppStore: ObservableObject {
         case refreshRequired
     }
     @Published var connection: Connection = .unpaired
-    @Published var device: PairedDevice?
+    @Published private(set) var devices: [PairedDevice] = []
+    @Published private(set) var device: PairedDevice?
+    private(set) var ownerRef: ThreadRef?
+    private struct Inputs {
+        let drafts: [String: LocalDraft]
+        let queues: [String: String]
+        let creation: UnconfirmedCreation?
+        let generations: [String: UInt64]
+    }
+    private var inactiveInputs: [String: Inputs] = [:]
     @Published var threads: [ThreadItem] = []
     @Published var projects: [ProjectItem] = []
     @Published var details: MobileThreadDetails?
@@ -147,18 +156,26 @@ final class AppStore: ObservableObject {
         return result
     }
 
-    init(client: APIClient? = nil, defaults: UserDefaults = .standard) {
+    init(client: APIClient? = nil, defaults: UserDefaults = .standard, ownerRef: ThreadRef? = nil) {
         self.defaults = defaults
         confirmedErrorTurnCounts = defaults.dictionary(forKey: Self.confirmedErrorsKey) as? [String: Int] ?? [:]
         modelSelections = defaults.data(forKey: Self.modelSelectionsKey)
             .flatMap { try? JSONDecoder().decode(ModelSelections.self, from: $0) } ?? ModelSelections()
         if let client {
             self.client = client
-            connection = .online
+            if let ownerRef {
+                self.ownerRef = ownerRef
+                selectedRef = ownerRef
+                selectedID = ownerRef.threadId
+                connection = .connecting
+            } else {
+                connection = .online
+            }
             return
         }
         do {
-            if let device = try DeviceKeychain.load() { try configure(device) }
+            devices = try DeviceKeychain.load()
+            if let device = devices.first { try configure(device) }
         } catch { message = error.localizedDescription }
     }
 
@@ -171,23 +188,58 @@ final class AppStore: ObservableObject {
         connection = .connecting
     }
 
+    private func activate(_ ordered: [PairedDevice]) throws {
+        try DeviceKeychain.save(ordered)
+        if let device {
+            inactiveInputs[device.machineID] = Inputs(drafts: localDrafts, queues: queueDrafts,
+                creation: unconfirmedCreation, generations: autosaveGenerations)
+        }
+        clearPairing()
+        message = nil
+        devices = ordered
+        if let next = ordered.first {
+            try configure(next)
+            if let saved = inactiveInputs.removeValue(forKey: next.machineID) {
+                localDrafts = saved.drafts
+                queueDrafts = saved.queues
+                unconfirmedCreation = saved.creation
+                autosaveGenerations = saved.generations
+            }
+            start()
+        } else {
+            connection = .unpaired
+        }
+    }
+
+    func connect(to target: PairedDevice) throws {
+        guard !busy, autosavingIDs.isEmpty, target.machineID != device?.machineID,
+              let index = devices.firstIndex(where: { $0.machineID == target.machineID && $0.deviceID == target.deviceID }) else { return }
+        var ordered = devices
+        let chosen = ordered.remove(at: index)
+        try activate([chosen] + ordered)
+    }
+
     func pair(uri: String) async -> String? {
-        guard !busy, device == nil else { return nil }
+        guard !busy, autosavingIDs.isEmpty else { return nil }
         busy = true; defer { busy = false }
         do {
             let offer = try PairingOffer(uri: uri.trimmingCharacters(in: .whitespacesAndNewlines))
+            if devices.contains(where: { $0.origin == offer.origin && $0.pin == offer.pin }) {
+                return japanese ? "登録済みの接続先です。再登録するには先に解除してください。" : "Already paired. Unpair this computer before pairing again."
+            }
             waitingForApproval = true
             defer { waitingForApproval = false }
             let device = try await HTTPTransport.pair(offer, name: UIDevice.current.name)
             do {
-                try DeviceKeychain.save(device)
-                try configure(device)
+                guard !devices.contains(where: { $0.machineID.lowercased() == device.machineID.lowercased() }) else {
+                    throw PairingError.invalidResponse
+                }
+                try activate([device] + devices)
             } catch {
                 return japanese
                     ? "接続情報を保存できませんでした。接続先で端末 \(device.deviceID) を失効してから再登録してください。"
                     : "Could not save the pairing. Revoke device \(device.deviceID) on the receiving computer before pairing again."
             }
-            start()
             return nil
         } catch PairingError.invalidName {
             return japanese ? "端末名を制御文字や前後の空白を含まない128バイト以内の名前に変更してください。" : "Use a device name of up to 128 bytes without control characters or surrounding spaces."
@@ -205,12 +257,11 @@ final class AppStore: ObservableObject {
     }
 
     func unpair() async -> String? {
-        guard !busy, let transport else { return nil }
+        guard !busy, autosavingIDs.isEmpty, let device, let transport else { return nil }
         busy = true; defer { busy = false }
-        do { try DeviceKeychain.clear() }
+        do { try activate(devices.filter { $0.machineID != device.machineID }) }
         catch { return japanese ? "ペアリングを解除できませんでした。\(error.localizedDescription)" : "Could not unpair: \(error.localizedDescription)" }
-        clearPairing()
-        connection = .unpaired
+        inactiveInputs[device.machineID] = nil
         let warning: String?
         do {
             try await transport.unregister()
@@ -293,9 +344,9 @@ final class AppStore: ObservableObject {
         do {
             let newStatus = try await client.fetchStatus()
             guard self.client === client else { return false }
-            if let device, newStatus.machineId != device.machineID { throw HTTPTransportError.unauthorized }
+            if let expected = ownerRef?.machineId ?? device?.machineID, newStatus.machineId != expected { throw HTTPTransportError.unauthorized }
             let newThreads = try await client.listThreads()
-            let newProjects = try await client.listProjects()
+            let newProjects = ownerRef == nil ? try await client.listProjects() : []
             try Task.checkCancellation()
             guard self.client === client, snapshotSequence == sequence else { return false }
             status = newStatus; threads = newThreads; projects = newProjects; connection = .online
@@ -305,7 +356,7 @@ final class AppStore: ObservableObject {
         }
         if let id = selectedID {
             guard matchesSharedSelection() else { return false }
-            if let previousInstance, !previousInstance.isEmpty, previousInstance == status?.daemonInstanceId,
+            if ownerRef == nil, let previousInstance, !previousInstance.isEmpty, previousInstance == status?.daemonInstanceId,
                let summary = previousSummary, summary.id == id, !summary.status.isActive,
                summary == threads.first(where: { $0.id == id }),
                let current = details?.thread, current.id == id, detailError == nil,
@@ -453,7 +504,8 @@ final class AppStore: ObservableObject {
     // A shared link identifies both the owner and the session, but detail requests use only the ID.
     private func matchesSharedSelection(_ thread: ThreadItem? = nil) -> Bool {
         guard let selectedRef else { return true }
-        guard selectedRef.canOpen(in: threads), thread.map(selectedRef.matches) != false else {
+        guard selectedRef.canOpen(in: threads), thread.map(selectedRef.matches) != false,
+              ownerRef == nil || thread == nil || (thread?.ownerMachineId == ownerRef?.machineId && thread?.readOnly == false) else {
             details = nil
             resetOlderTurns()
             detailError = "\(UIString.unresolvedHandoff.text(language)): \(selectedRef.machineId) / \(selectedRef.threadId)"
@@ -522,15 +574,18 @@ final class AppStore: ObservableObject {
         switch error {
         case HTTPTransportError.unauthorized, APIError.rpc("unauthorized", _):
             let old = transport
-            if device != nil {
-                do { try DeviceKeychain.clear() }
+            if let device {
+                devices.removeAll { $0.machineID == device.machineID }
+                do { try DeviceKeychain.save(devices) }
                 catch { message = error.localizedDescription }
             }
             clearPairing()
             connection = .unauthorized
+            if ownerRef != nil { detailError = connection.guidance(language) }
             Task { await old?.close() }
         default:
             connection = .offline
+            if ownerRef != nil && details == nil { detailError = connection.guidance(language) }
             resetJudgeStatus()
         }
     }
@@ -781,9 +836,54 @@ final class AppStore: ObservableObject {
         }
     }
 
+    struct OwnerPrompt: Equatable {
+        let ref: ThreadRef
+        let turnID: String
+        let provider: ProviderKind
+        let mode: PermissionMode?
+        let generation: UInt64
+        let queue: Bool
+    }
+
+    var ownerPrompt: OwnerPrompt? {
+        guard let ref = ownerRef, let details, ref.matches(details.thread),
+              details.deviceScope == "full" || details.deviceScope == "execute",
+              (details.executionBlock ?? "").isEmpty,
+              let turnID = details.turns.last?.id, !turnID.isEmpty,
+              let generation = details.thread.draftGeneration else { return nil }
+        let thread = details.thread
+        guard !thread.readOnly, !thread.isArchived, thread.status != .draft,
+              thread.rewindTurnId == nil, thread.crashRecovery == nil,
+              !thread.status.isActive || (thread.canStop == true && thread.status == .running &&
+                  (thread.currentTurnId == nil || thread.currentTurnId == turnID)) else { return nil }
+        return OwnerPrompt(ref: ref, turnID: turnID, provider: thread.provider,
+                           mode: thread.permissionMode, generation: generation, queue: thread.status.isActive)
+    }
+
+    func submitOwnerPrompt(_ expected: OwnerPrompt, text: String) async -> Bool {
+        guard let client, !busy, connection == .online, expected == ownerPrompt,
+              !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
+        let id = expected.ref.threadId
+        if expected.queue { return await enqueue(id: id, turnID: expected.turnID, prompt: text) }
+        busy = true
+        defer { busy = false }
+        do {
+            let ack = try await client.continueThread(id: id, turnId: expected.turnID, provider: expected.provider,
+                permissionMode: expected.mode, generation: expected.generation, prompt: text)
+            guard ack.id == id, ack.turnId?.isEmpty == false else { throw HTTPTransportError.invalidResponse }
+            await afterMutation(client, japanese ? "メッセージを受け付けました。" : "Message accepted.")
+            return true
+        } catch {
+            await mutationFailure(client, error, action: japanese ? "メッセージを送信" : "send the message")
+            return false
+        }
+    }
+
     var hasCurrentPermissionDetail: Bool {
         guard let id = selectedID, let details, details.thread.id == id,
               let listed = threads.first(where: { $0.id == id }),
+              ownerRef == nil || (details.deviceScope == "full" && details.executionBlock != "project"
+                  && details.thread.rewindTurnId == nil && details.thread.crashRecovery == nil),
               listed.status == .waitingPermission, !listed.readOnly, !listed.isArchived,
               listed.canAnswerPermission == true, listed.updatedAt == details.thread.updatedAt else { return false }
         return listed.currentTurnId == nil || listed.currentTurnId == details.turns.last?.id

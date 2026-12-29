@@ -208,7 +208,7 @@ struct ThreadConversationView: View {
                         }
                         ThreadStatusBannerView(thread: detail.thread, latestTurn: detail.turns.last)
                         ThreadExecutionInfo(thread: detail.thread)
-                        RelatedThreadsSection(thread: detail.thread)
+                        if store.ownerRef == nil { RelatedThreadsSection(thread: detail.thread) }
                     }
 
                     OlderTurnsLoadView(
@@ -262,7 +262,7 @@ struct ThreadConversationView: View {
                 .padding([.horizontal, .top])
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .coordinateSpace(name: contentSpace)
-                .environment(\.messageThreadLinks, MessageThreadLinks(store.threads) { id in
+                .environment(\.messageThreadLinks, MessageThreadLinks(store.ownerRef == nil ? store.threads : []) { id in
                     Task { await store.select(id) }
                 })
             }

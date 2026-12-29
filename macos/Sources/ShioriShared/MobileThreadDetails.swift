@@ -81,10 +81,15 @@ public struct MobileThreadDetails: Decodable, Sendable {
     public let hasMoreTurns: Bool?
     public let nextCursor: String?
 
-    private enum CodingKeys: String, CodingKey { case draft, turns, truncated, hasMoreTurns, nextCursor }
+    public let deviceScope: String?
+    public let executionBlock: String?
+
+    private enum CodingKeys: String, CodingKey { case deviceScope, executionBlock, draft, turns, truncated, hasMoreTurns, nextCursor }
     public init(from decoder: Decoder) throws {
         thread = try ThreadItem(from: decoder)
         let container = try decoder.container(keyedBy: CodingKeys.self)
+        deviceScope = try container.decodeIfPresent(String.self, forKey: .deviceScope)
+        executionBlock = try container.decodeIfPresent(String.self, forKey: .executionBlock)
         draft = try container.decodeIfPresent(MobileDraft.self, forKey: .draft)
         turns = try container.decode([MobileTurn].self, forKey: .turns)
         truncated = try container.decodeIfPresent(Bool.self, forKey: .truncated)

@@ -298,7 +298,91 @@ private actor RevokedTransport: RPCTransport {
     func subscriptions() -> Int { attempts }
 }
 
+private actor OwnerTransport: TestRPCTransport {
+    var scope = "execute"
+    var block = ""
+    var owner = "owner"
+    var status = "idle"
+    private(set) var actions: [String] = []
+    private(set) var payload = Data()
+
+    func configure(scope: String = "execute", block: String = "", owner: String = "owner", status: String = "idle") {
+        self.scope = scope
+        self.block = block
+        self.owner = owner
+        self.status = status
+    }
+
+    func close() async {}
+    func call(method: String, params: Data) async throws -> Data {
+        let summary: [String: Any] = [
+            "id": "t", "title": "Session", "provider": "codex", "updatedAt": "now", "status": status,
+            "ref": ["machineId": "owner", "threadId": "t"], "ownerMachineId": owner, "permissionMode": "inherit",
+            "canStop": true, "canAnswerPermission": true, "currentTurnId": "turn", "draftGeneration": 0
+        ]
+        switch method {
+        case "app.status":
+            return Data(#"{"stateRoot":"","machineId":"owner","version":"","sessions":1,"ownSessions":1,"otherSessions":0,"archivedSessions":0,"activeSessions":0,"runningRecords":0,"completionLogRows":0,"webhookConfigured":false,"serveLockHeld":false}"#.utf8)
+        case "threads.list":
+            return try JSONSerialization.data(withJSONObject: [summary])
+        case "threads.getMobile":
+            var detail = summary
+            detail["ownerMachineId"] = owner
+            detail["deviceScope"] = scope
+            detail["executionBlock"] = block
+            detail["draft"] = ["prompt": "Keep", "provider": "codex"]
+            detail["turns"] = [["id": "turn", "prompt": "Review", "sentAt": "now", "status": "running",
+                "events": [["type": "permission", "requestId": "manual",
+                            "options": [["optionId": "deny", "name": "Deny", "kind": "reject_once"]]]]]] as [[String: Any]]
+            return try JSONSerialization.data(withJSONObject: detail)
+        default:
+            actions.append(method)
+            payload = params
+            return Data(#"{"id":"t","turnId":"new","messageId":"queued"}"#.utf8)
+        }
+    }
+}
+
 @MainActor final class AppStoreTests: XCTestCase {
+    func testOwnerContinuationQueueAndApprovalUseLiveGrants() async throws {
+        let transport = OwnerTransport()
+        let store = AppStore(client: APIClient(transport: transport), ownerRef: .init(machineId: "owner", threadId: "t"))
+        await store.refresh()
+        let send = try XCTUnwrap(store.ownerPrompt)
+        let sent = await store.submitOwnerPrompt(send, text: "Continue")
+        XCTAssertTrue(sent)
+        let payload = await transport.payload
+        let params = try XCTUnwrap(JSONSerialization.jsonObject(with: payload) as? [String: Any])
+        XCTAssertEqual(params["expectedDraftGeneration"] as? Int, 0)
+        XCTAssertEqual(params["permissionMode"] as? String, "inherit")
+        XCTAssertEqual(params["turnId"] as? String, "turn")
+        XCTAssertEqual(params["prompt"] as? String, "Continue")
+        await transport.configure(status: "running")
+        await store.refresh()
+        let stale = await store.submitOwnerPrompt(send, text: "Stale")
+        XCTAssertFalse(stale)
+        let queue = try XCTUnwrap(store.ownerPrompt)
+        let queued = await store.submitOwnerPrompt(queue, text: "Next")
+        XCTAssertTrue(queued)
+        await transport.configure(status: "waiting_permission")
+        await store.refresh()
+        await store.answer(id: "t", turnID: "turn", requestID: "manual", optionID: "deny")
+        await transport.configure(scope: "full", status: "waiting_permission")
+        await store.refresh()
+        await store.answer(id: "t", turnID: "turn", requestID: "manual", optionID: "deny")
+        let actions = await transport.actions
+        XCTAssertEqual(actions, ["threads.continue", "threads.enqueue", "threads.answerPermission"])
+        await transport.configure(block: "project")
+        await store.refresh()
+        XCTAssertNil(store.ownerPrompt)
+        await transport.configure(scope: "read-only")
+        await store.refresh()
+        XCTAssertNil(store.ownerPrompt)
+        await transport.configure(owner: "other")
+        await store.refresh()
+        XCTAssertNil(store.details)
+    }
+
     private func pendingDetail() throws -> MobileThreadDetails {
         let json = """
         {"id":"t","title":"Review","provider":"codex","updatedAt":"now","status":"waiting_permission",

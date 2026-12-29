@@ -132,6 +132,14 @@ shiori remote revoke "$DEVICE_ID"
 
 Remote runs use registered projects and the permission policies configured on the receiving computer. For project-limited devices, enable the project in the receiver’s [execution allowlist](cli.md#remote-targets). Inherit uses that computer’s provider permissions, which may include unrestricted access. Only approve devices you recognize, even on your own network.
 
+## Use more than one computer
+
+Pair the iPhone separately with each computer in **Settings**. Select a host under **Paired Computers** to switch the Inbox. Unpair removes only the current computer. The scope shown in Settings is the original receipt.
+
+The Inbox includes history synced to the selected computer. Open a synced session and tap **Open on Owner** to see its current conversation over a separate direct connection. Close the owner view to return to synced history. If the owner is offline or not paired, you can still read the synced copy. Pairings between desktops do not grant the phone access.
+
+The owner checks the phone’s current grant and project access. Execute allows a follow-up or a queue addition during a run. Full also allows approval responses. A follow-up preserves the owner’s draft and attachments. Inherit uses the owner’s provider settings without a separate switch on the viewing computer. If the turn or settings change while typing, review the updated session before sending. After an uncertain result, check the owner before trying again.
+
 ## Read earlier replies
 
 Scroll up in a session to pause automatic scrolling while new text arrives. Tap **Jump to Latest** to return to the end of the conversation and follow new output again.

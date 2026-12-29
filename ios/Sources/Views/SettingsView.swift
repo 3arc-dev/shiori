@@ -66,7 +66,7 @@ struct SettingsView: View {
                         .disabled(store.busy)
                     }
                     if store.device != nil {
-                        Button(japanese ? "ペアリングを解除" : "Unpair", role: .destructive) { confirmUnpair = true }
+                        Button(japanese ? "ペアリングを解除" : "Unpair", role: .destructive) { confirmUnpair = true }.disabled(store.busy || !store.autosavingIDs.isEmpty)
                     }
                 } header: {
                     Text(japanese ? "接続" : "Connection")
@@ -78,7 +78,25 @@ struct SettingsView: View {
                         if let connectionMessage { Text(connectionMessage) }
                     }
                 }
-                if store.device == nil {
+                if !store.devices.isEmpty {
+                    Section(japanese ? "接続先" : "Paired Computers") {
+                        ForEach(store.devices, id: \.machineID) { target in
+                            Button {
+                                connectionMessage = nil
+                                do { try store.connect(to: target) }
+                                catch { connectionMessage = error.localizedDescription }
+                            } label: {
+                                HStack {
+                                    Text(target.origin.absoluteString)
+                                    Spacer()
+                                    if target.machineID == store.device?.machineID { Image(systemName: "checkmark") }
+                                }
+                            }
+                            .disabled(store.busy || !store.autosavingIDs.isEmpty)
+                        }
+                    }
+                }
+                Group {
                     Section {
                         Button {
                             connectionMessage = nil
@@ -98,14 +116,15 @@ struct SettingsView: View {
                             Task {
                                 connectionMessage = nil
                                 connectionMessage = await store.pair(uri: uri)
-                                if store.device != nil { uri = "" }
+                                if connectionMessage == nil { uri = "" }
                             }
                         }
                         .disabled(uri.isEmpty || store.busy)
                     }
                 }
+                .disabled(!store.autosavingIDs.isEmpty)
                 if store.device != nil {
-                    JudgeStatusSection()
+                    JudgeStatusSection().id(store.device?.machineID)
                 }
                 Section(UIString.notifications.text(language)) {
                     Text(japanese ? "通知の購読は ntfy アプリで管理してください。" : "Manage notification subscriptions in the ntfy app.")
@@ -139,7 +158,7 @@ struct SettingsView: View {
                     Task {
                         connectionMessage = nil
                         connectionMessage = await store.pair(uri: pending.uri)
-                        if store.device != nil { uri = "" }
+                        if connectionMessage == nil { uri = "" }
                     }
                 }
                 .disabled(store.busy)
