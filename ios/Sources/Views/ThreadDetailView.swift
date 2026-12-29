@@ -12,6 +12,8 @@ struct ThreadDetailView: View {
     @State private var submitting = false
     @State private var saving = false
     @State private var liveOwner: AppStore?
+    @State private var ownerText = ""
+    @State private var ownerEditing: AppStore.OwnerPrompt?
     @State private var confirmingArchive = false
     @State private var editRevision = 0
     @State private var autosaveTask: Task<Void, Never>?
@@ -127,6 +129,10 @@ struct ThreadDetailView: View {
     @ViewBuilder private func bottom(_ detail: MobileThreadDetails) -> some View {
         let language = store.language
         VStack(alignment: .leading) {
+            if let owner = store.ownerRef {
+                Label(String(owner.machineId.prefix(8)) + " · " + store.connection.label(language),
+                      systemImage: "desktopcomputer").font(.caption).foregroundStyle(.secondary)
+            }
             if submitting { ProgressView(language == .japanese ? "送信・保存中…" : "Sending and saving…") }
             if let message = store.message { Text(message).font(.footnote).foregroundStyle(.secondary).textSelection(.enabled) }
             if detail.thread.readOnly {
@@ -164,7 +170,7 @@ struct ThreadDetailView: View {
                 )
                 .disabled(detail.thread.canAnswerPermission == true && !store.hasCurrentPermissionDetail)
             } else if store.ownerRef != nil {
-                OwnerComposer(detail: detail)
+                OwnerComposer(detail: detail, prompt: $ownerText, editing: $ownerEditing)
             } else if detail.thread.isArchived {
                 Text(language == .japanese ? "読み取り専用" : "Read Only").font(.footnote).foregroundStyle(.secondary)
             } else if !detail.thread.status.isActive {
@@ -360,8 +366,8 @@ private struct OwnerSessionView: View {
 private struct OwnerComposer: View {
     let detail: MobileThreadDetails
     @EnvironmentObject private var store: AppStore
-    @State private var prompt = ""
-    @State private var editing: AppStore.OwnerPrompt?
+    @Binding var prompt: String
+    @Binding var editing: AppStore.OwnerPrompt?
 
     var body: some View {
         let japanese = store.language == .japanese
