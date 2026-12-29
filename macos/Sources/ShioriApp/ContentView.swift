@@ -110,14 +110,14 @@ private struct ConversationScrollProbe: NSViewRepresentable {
 @MainActor
 private final class ScrollToBottomCoalescer {
     weak var probe: NSView?
-    private var pendingScroll: DispatchWorkItem?
+    private var pendingScroll: (targetID: String, work: DispatchWorkItem)?
     private(set) var restoring = false
     private(set) var lastMetrics: ConversationScrollMetrics?
 
     var saved: [String: ConversationScrollMetrics] = [:]
 
     func reset() {
-        pendingScroll?.cancel()
+        pendingScroll?.work.cancel()
         pendingScroll = nil
         restoring = false
         lastMetrics = nil
@@ -133,14 +133,17 @@ private final class ScrollToBottomCoalescer {
             && (metrics.tailHeight > previous.tailHeight || metrics.latestTurnID != previous.latestTurnID)
     }
 
+    // Keep any queued follow aimed at the latest row without changing its user-scroll guard.
+    func retargetBottom(from oldID: String, to newID: String) {
+        if pendingScroll?.targetID == oldID { pendingScroll?.targetID = newID }
+    }
+
     func schedule(proxy: ScrollViewProxy, targetID: String, following: Bool = false, restoreOffset: Int? = nil) {
-        // A new turn can supersede a queued scroll before the next run loop.
-        guard !restoring else { return }
-        pendingScroll?.cancel()
+        guard pendingScroll == nil else { return }
         restoring = restoreOffset != nil
         let offset = following ? lastMetrics?.scrollOffset : nil
         let work = DispatchWorkItem { [weak self] in
-            guard let self else { return }
+            guard let self, let targetID = self.pendingScroll?.targetID else { return }
             self.pendingScroll = nil
             self.restoring = false
             if let restoreOffset, let metrics = self.lastMetrics {
@@ -153,7 +156,7 @@ private final class ScrollToBottomCoalescer {
             }
             proxy.scrollTo(targetID, anchor: .bottom)
         }
-        pendingScroll = work
+        pendingScroll = (targetID, work)
         DispatchQueue.main.async(execute: work)
     }
 }
@@ -2022,7 +2025,8 @@ struct ContentView: View {
                     .focusable()
                     .focusEffectDisabled()
                     .focused($editorFocus, equals: .messages)
-                    .onChange(of: latestTurnID) { _, _ in
+                    .onChange(of: bottomID) { oldID, newID in
+                        scrollCoalescer.retargetBottom(from: oldID, to: newID)
                         // The old tail can leave the lazy viewport before the new one reports its geometry.
                         // Queued turns advance the finished count and use the existing geometry-based follow.
                         guard visibleEnd == position else { return }
