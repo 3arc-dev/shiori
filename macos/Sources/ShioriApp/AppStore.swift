@@ -336,11 +336,11 @@ final class AppStore {
     var draftEffort: EffortLevel?
     var draftFast: Bool = false
     var draftCwd: String = ""
-    private enum SaveState {
+    enum SaveState {
         case saved, unsaved
         case checkSaved(String)
     }
-    private var saveState: SaveState = .saved
+    private(set) var saveState: SaveState = .saved
     var saveStateText: String {
         let language = UILanguage.stored()
         return switch saveState {

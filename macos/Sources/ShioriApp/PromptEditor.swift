@@ -23,6 +23,7 @@ struct PromptEditor: NSViewRepresentable {
     @Binding var text: String
     var focusTrigger: Int
     var isEditable: Bool
+    var maximumHeight: CGFloat? = nil
     var placeholder = ""
     var onFocusChange: (Bool) -> Void = { _ in }
     var onTab: ((Bool) -> Void)? = nil
@@ -37,6 +38,21 @@ struct PromptEditor: NSViewRepresentable {
     var onSubmit: () -> Void = {}
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView scroll: NSScrollView, context: Context) -> CGSize? {
+        guard let maximumHeight, let width = proposal.width, width.isFinite, width > 0,
+              let editor = scroll.documentView as? PasteTextView, let container = editor.textContainer else { return nil }
+        let inset = editor.textContainerInset
+        let available = max(1, width - 2 * (inset.width + container.lineFragmentPadding))
+        let content = NSMutableAttributedString(attributedString: editor.attributedString())
+        // An empty final line still needs room for the insertion point.
+        if content.length == 0 || editor.string.hasSuffix("\n") {
+            content.append(NSAttributedString(string: " ", attributes: [.font: shioriTextFont(fontFamily, ofSize: fontSize)]))
+        }
+        let bounds = content.boundingRect(with: CGSize(width: available, height: maximumHeight),
+                                          options: [.usesLineFragmentOrigin, .usesFontLeading])
+        return CGSize(width: width, height: min(maximumHeight, ceil(bounds.height) + 2 * inset.height))
+    }
 
     func makeNSView(context: Context) -> NSScrollView {
         let scroll = NSTextView.scrollableTextView()

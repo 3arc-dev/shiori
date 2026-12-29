@@ -87,6 +87,7 @@ func promptTarget(in turns: [TurnItem], origins: [Int: CGFloat], forward: Bool) 
 struct ConversationScrollMetrics: Equatable {
     let distanceFromBottom: Int
     let scrollOffset: Int
+    let viewportHeight: Int
     let tailHeight: Int
     let position: ThreadReadPosition
     let latestTurnID: String?
@@ -130,7 +131,9 @@ private final class ScrollToBottomCoalescer {
         return previous.isAtBottom
             && !metrics.isAtBottom
             && metrics.scrollOffset >= previous.scrollOffset
-            && (metrics.tailHeight > previous.tailHeight || metrics.latestTurnID != previous.latestTurnID)
+            && (metrics.viewportHeight < previous.viewportHeight
+                || metrics.tailHeight > previous.tailHeight
+                || metrics.latestTurnID != previous.latestTurnID)
     }
 
     // Keep any queued follow aimed at the latest row without changing its user-scroll guard.
@@ -2016,6 +2019,7 @@ struct ContentView: View {
                                     return ConversationScrollMetrics(
                                         distanceFromBottom: Int((frame.maxY - bounds.height).rounded()),
                                         scrollOffset: Int((geometry.frame(in: .named(contentSpace)).minY - frame.minY).rounded()),
+                                        viewportHeight: Int(bounds.height.rounded()),
                                         tailHeight: Int(frame.height.rounded()),
                                         position: position,
                                         latestTurnID: latestTurnID
@@ -2737,7 +2741,7 @@ struct ContentView: View {
             }
         }
 
-        return VStack(alignment: .leading, spacing: compact ? 6 : 10) {
+        return VStack(alignment: .leading, spacing: 4) {
             let requests = store.inlinePermissionRequests
             let count = requests.count
             let warns = requests.contains { $0.danger?.warns == true }
@@ -2812,7 +2816,7 @@ struct ContentView: View {
             .id(thread.id)
         }
         .padding(.horizontal, 24)
-        .padding(.vertical, 12)
+        .padding(.vertical, 6)
         .frame(maxWidth: 840)
         .frame(maxWidth: .infinity)
         .foregroundStyle(Color(nsColor: palette?.chromeText ?? .labelColor))
@@ -2872,220 +2876,224 @@ private struct PromptComposer<ModelControl: View>: View {
         let matchedSkills: [SkillOption] = activeSkillMatch.map { filterSkillOptions(store.availableSkills, query: $0.query) } ?? []
         let selectedSkillIndex = matchedSkills.isEmpty ? 0 : max(0, min(skillCompletionIndex, matchedSkills.count - 1))
 
-        return VStack(alignment: .leading, spacing: 10) {
-            VStack(alignment: .leading, spacing: 0) {
-                if !store.draftAttachments.isEmpty {
-                    let attachments = PromptAttachmentsView(attachments: store.draftAttachments) { index in
-                        store.draftAttachments.remove(at: index)
+        return VStack(alignment: .leading, spacing: 0) {
+            if !store.draftAttachments.isEmpty {
+                let attachments = PromptAttachmentsView(attachments: store.draftAttachments) { index in
+                    store.draftAttachments.remove(at: index)
+                    store.scheduleDraftSave()
+                }
+                .disabled(!canType)
+                Group {
+                    if compact {
+                        let count = store.draftAttachments.count
+                        Button {
+                            showsAttachments.toggle()
+                        } label: {
+                            Label(count == 1 ? UIString.oneAttachment.text(language) :
+                                  String(format: UIString.attachmentCount.text(language), Int64(count)),
+                                  systemImage: "paperclip")
+                                .shioriFont(.caption)
+                        }
+                        .buttonStyle(.borderless)
+                        .popover(isPresented: $showsAttachments) {
+                            attachments.frame(width: 320).padding(12)
+                        }
+                        .onDisappear { showsAttachments = false }
+                    } else {
+                        attachments
+                    }
+                }
+                .padding([.horizontal, .top], 8)
+            }
+            PromptEditor(
+                text: Binding(
+                    get: { displayedPrompt },
+                    set: {
+                        rewindSelection = nil
+                        promptHistory = nil
+                        store.draftPrompt = $0
+                        dismissedSkillRange = nil
+                        skillCompletionIndex = 0
                         store.scheduleDraftSave()
                     }
-                    .disabled(!canType)
-                    Group {
-                        if compact {
-                            let count = store.draftAttachments.count
-                            Button {
-                                showsAttachments.toggle()
-                            } label: {
-                                Label(count == 1 ? UIString.oneAttachment.text(language) :
-                                      String(format: UIString.attachmentCount.text(language), Int64(count)),
-                                      systemImage: "paperclip")
-                                    .shioriFont(.caption)
-                            }
-                            .buttonStyle(.borderless)
-                            .popover(isPresented: $showsAttachments) {
-                                attachments.frame(width: 320).padding(12)
-                            }
-                            .onDisappear { showsAttachments = false }
-                        } else {
-                            attachments
-                        }
+                ),
+                focusTrigger: store.focusPromptTrigger,
+                isEditable: canType,
+                maximumHeight: compact ? 56 : 76,
+                placeholder: isInitialDraft
+                    ? UIString.enterMessage.text(language)
+                    : (thread.status.isActive
+                        ? (thread.allowsQueuedSteer
+                            ? String(format: UIString.queueWithAction.text(language), thread.queuedActionTitle(language))
+                            : UIString.queueFollowUp.text(language))
+                        : UIString.enterFollowUp.text(language)),
+                onFocusChange: { promptFocused = $0 },
+                onTab: onTab,
+                pendingCursorUTF16: pendingPromptCursorUTF16,
+                onConsumePendingCursor: { pendingPromptCursorUTF16 = nil },
+                onCursorChange: { promptCursorUTF16 = $0 },
+                onCompletionKey: { key in
+                    guard let match = activeSkillMatch, !matchedSkills.isEmpty else { return false }
+                    switch key {
+                    case .moveUp:
+                        skillCompletionIndex = (selectedSkillIndex - 1 + matchedSkills.count) % matchedSkills.count
+                        return true
+                    case .moveDown:
+                        skillCompletionIndex = (selectedSkillIndex + 1) % matchedSkills.count
+                        return true
+                    case .confirm:
+                        applySkillCompletion(matchedSkills[selectedSkillIndex], match: match, provider: activeProvider)
+                        return true
+                    case .cancel:
+                        dismissedSkillRange = match.range
+                        return true
                     }
-                    .padding([.horizontal, .top], 8)
-                }
-                PromptEditor(
-                    text: Binding(
-                        get: { displayedPrompt },
-                        set: {
-                            rewindSelection = nil
-                            promptHistory = nil
-                            store.draftPrompt = $0
-                            dismissedSkillRange = nil
-                            skillCompletionIndex = 0
-                            store.scheduleDraftSave()
-                        }
-                    ),
-                    focusTrigger: store.focusPromptTrigger,
-                    isEditable: canType,
-                    placeholder: isInitialDraft
-                        ? UIString.enterMessage.text(language)
-                        : (thread.status.isActive
-                            ? (thread.allowsQueuedSteer
-                                ? String(format: UIString.queueWithAction.text(language), thread.queuedActionTitle(language))
-                                : UIString.queueFollowUp.text(language))
-                            : UIString.enterFollowUp.text(language)),
-                    onFocusChange: { promptFocused = $0 },
-                    onTab: onTab,
-                    pendingCursorUTF16: pendingPromptCursorUTF16,
-                    onConsumePendingCursor: { pendingPromptCursorUTF16 = nil },
-                    onCursorChange: { promptCursorUTF16 = $0 },
-                    onCompletionKey: { key in
-                        guard let match = activeSkillMatch, !matchedSkills.isEmpty else { return false }
-                        switch key {
-                        case .moveUp:
-                            skillCompletionIndex = (selectedSkillIndex - 1 + matchedSkills.count) % matchedSkills.count
-                            return true
-                        case .moveDown:
-                            skillCompletionIndex = (selectedSkillIndex + 1) % matchedSkills.count
-                            return true
-                        case .confirm:
-                            applySkillCompletion(matchedSkills[selectedSkillIndex], match: match, provider: activeProvider)
-                            return true
-                        case .cancel:
-                            dismissedSkillRange = match.range
-                            return true
-                        }
-                    },
-                    onRewindKey: handleRewindKey,
-                    onHistoryKey: { older, cursor in
-                        recallPrompt(in: thread, older: older, cursor: cursor)
-                    },
-                    onAttachments: addPromptAttachments,
-                    onError: { store.alertMessage = $0 },
-                    onSubmit: { sendPrompt(in: thread) }
-                )
-                .frame(minHeight: 48, idealHeight: compact ? 56 : 76, maxHeight: 88)
-                .onChange(of: rewindTrigger) {
-                    rewindSelection = userPrompts.last?.id
-                    if thread.hasEarlierTurns { Task { await store.loadEarlierTurns() } }
-                }
-                .overlay {
-                    KeyboardFocusRing(focused: promptFocused, surface: palette?[0] ?? .textBackgroundColor)
-                }
+                },
+                onRewindKey: handleRewindKey,
+                onHistoryKey: { older, cursor in
+                    recallPrompt(in: thread, older: older, cursor: cursor)
+                },
+                onAttachments: addPromptAttachments,
+                onError: { store.alertMessage = $0 },
+                onSubmit: { sendPrompt(in: thread) }
+            )
+            .frame(maxWidth: .infinity)
+            .onChange(of: rewindTrigger) {
+                rewindSelection = userPrompts.last?.id
+                if thread.hasEarlierTurns { Task { await store.loadEarlierTurns() } }
+            }
+            .overlay {
+                KeyboardFocusRing(focused: promptFocused, surface: palette?[0] ?? .textBackgroundColor)
+            }
 
-                HStack(spacing: 8) {
-                    Button {
-                        choosePromptImages()
-                    } label: {
-                        Label(UIString.attachImage.text(language), systemImage: "paperclip")
-                            .labelStyle(.iconOnly)
-                    }
-                    .buttonStyle(.borderless)
-                    .help(UIString.attachImageHelp.text(language))
-                    .disabled(!canType)
-
-                    modelControl().frame(minWidth: 80, maxWidth: 330)
-
-                    Picker(UIString.permissionMode.text(language), selection: Binding(
-                        get: { permissionMode },
-                        set: {
-                            if store.remoteDraft != nil { store.destinations[thread.id]?.mode = $0 }
-                            else { store.setPermissionMode($0) }
-                        }
-                    )) {
-                        ForEach(permissionModes(for: activeProvider).filter { mode in
-                            store.remoteDraft == nil || ![PermissionMode.allowAll, .agyTurbo, .sandboxDangerFullAccess, .claudeDontAsk, .claudeBypass, .cursorForce].contains(mode)
-                        }) { mode in
-                            Text(mode.localizedContentLabel(for: activeProvider, language: language)).tag(mode)
-                        }
-                    }
-                    .labelsHidden()
-                    .pickerStyle(.menu)
-                    .lineLimit(1)
-                    .frame(minWidth: 64, maxWidth: compact ? 115 : 190)
-                    .help(canEditOptions ? UIString.permissionNextMessage.text(language) : UIString.permissionLocked.text(language))
-                    .disabled(!canEditOptions)
-
-                    Spacer(minLength: 0)
-                    if let tool = store.editorQuotaTool {
-                        QuotaSummaryButton(store: store, tool: tool)
-                            .id(tool).layoutPriority(1)
-                    }
-
-                    if thread.status.isActive {
-                        Button(role: .destructive) {
-                            store.stopCurrentThread()
-                        } label: {
-                            Label(UIString.stop.text(language), systemImage: "stop.fill")
-                        }
+            HStack(spacing: 8) {
+                Button {
+                    choosePromptImages()
+                } label: {
+                    Label(UIString.attachImage.text(language), systemImage: "paperclip")
                         .labelStyle(.iconOnly)
-                        .buttonStyle(.bordered)
-                        .disabled(thread.canStop == false)
-                        .help(thread.canStop == false ? UIString.stopFromCLI.text(language) : String(format: UIString.stopShortcut.text(language), Keymap.current.label("app.stop")))
+                }
+                .buttonStyle(.borderless)
+                .help(UIString.attachImageHelp.text(language))
+                .disabled(!canType)
+
+                modelControl().frame(minWidth: 80, maxWidth: 330)
+
+                Picker(UIString.permissionMode.text(language), selection: Binding(
+                    get: { permissionMode },
+                    set: {
+                        if store.remoteDraft != nil { store.destinations[thread.id]?.mode = $0 }
+                        else { store.setPermissionMode($0) }
                     }
-                    if thread.status == .draft && store.hasDraftContent {
-                        let saved = store.isSavedDraft(thread.id)
-                        Button { store.saveCurrentDraft() } label: {
-                            Label(saved ? UIString.draftSaved.text(language) : UIString.keepDraft.text(language),
-                                  systemImage: saved ? "checkmark" : "bookmark")
-                                .labelStyle(.iconOnly)
-                        }
-                        .buttonStyle(.bordered)
-                        .fixedSize()
-                        .disabled(!store.canSaveCurrentDraft || recalledPrompt != nil)
-                        .help(String(format: UIString.saveDraftHelp.text(language), Keymap.current.label("app.newSession")))
+                )) {
+                    ForEach(permissionModes(for: activeProvider).filter { mode in
+                        store.remoteDraft == nil || ![PermissionMode.allowAll, .agyTurbo, .sandboxDangerFullAccess, .claudeDontAsk, .claudeBypass, .cursorForce].contains(mode)
+                    }) { mode in
+                        Text(mode.localizedContentLabel(for: activeProvider, language: language)).tag(mode)
                     }
-                    Button {
-                        sendPrompt(in: thread)
+                }
+                .labelsHidden()
+                .pickerStyle(.menu)
+                .lineLimit(1)
+                .frame(minWidth: 64, maxWidth: compact ? 115 : 190)
+                .help(canEditOptions ? UIString.permissionNextMessage.text(language) : UIString.permissionLocked.text(language))
+                .disabled(!canEditOptions)
+
+                Spacer(minLength: 0)
+                if !store.isSending && !thread.status.isActive && store.hasDraftContent {
+                    saveIndicator
+                }
+                if let tool = store.editorQuotaTool {
+                    QuotaSummaryButton(store: store, tool: tool)
+                        .id(tool).layoutPriority(1)
+                }
+
+                if thread.status.isActive {
+                    Button(role: .destructive) {
+                        store.stopCurrentThread()
                     } label: {
-                        if store.isSending {
-                            Label(UIString.sending.text(language), systemImage: "arrow.up")
-                        } else if thread.status.isActive {
-                            Label(UIString.queue.text(language), systemImage: "arrow.up")
-                        } else {
-                            Label(UIString.send.text(language), systemImage: "arrow.up")
-                        }
+                        Label(UIString.stop.text(language), systemImage: "stop.fill")
                     }
                     .labelStyle(.iconOnly)
-                    .buttonStyle(.borderedProminent)
-                    .help(
-                        thread.status.isActive
-                            ? (thread.allowsQueuedSteer
-                                ? String(format: UIString.queueSteerHelp.text(language), Keymap.current.label("prompt.send"), Keymap.current.label("prompt.newline"), thread.queuedActionTitle(language))
-                                : String(format: UIString.queueHelp.text(language), Keymap.current.label("prompt.send"), Keymap.current.label("prompt.newline")))
-                            : String(format: UIString.sendHelp.text(language), Keymap.current.label("prompt.send"), Keymap.current.label("prompt.newline"))
-                    )
-                    .disabled(!store.canSendToDestination || store.isSending || (recalledPrompt == nil && !store.hasDraftContent) || activeProvider.isDisabled || lowQuota == 0)
+                    .buttonStyle(.bordered)
+                    .disabled(thread.canStop == false)
+                    .help(thread.canStop == false ? UIString.stopFromCLI.text(language) : String(format: UIString.stopShortcut.text(language), Keymap.current.label("app.stop")))
                 }
-                .padding(8)
+                if thread.status == .draft && store.hasDraftContent {
+                    let saved = store.isSavedDraft(thread.id)
+                    Button { store.saveCurrentDraft() } label: {
+                        Label(saved ? UIString.draftSaved.text(language) : UIString.keepDraft.text(language),
+                              systemImage: saved ? "checkmark" : "bookmark")
+                            .labelStyle(.iconOnly)
+                    }
+                    .buttonStyle(.bordered)
+                    .fixedSize()
+                    .disabled(!store.canSaveCurrentDraft || recalledPrompt != nil)
+                    .help(String(format: UIString.saveDraftHelp.text(language), Keymap.current.label("app.newSession")))
+                }
+                Button {
+                    sendPrompt(in: thread)
+                } label: {
+                    if store.isSending {
+                        Label(UIString.sending.text(language), systemImage: "arrow.up")
+                    } else if thread.status.isActive {
+                        Label(UIString.queue.text(language), systemImage: "arrow.up")
+                    } else {
+                        Label(UIString.send.text(language), systemImage: "arrow.up")
+                    }
+                }
+                .labelStyle(.iconOnly)
+                .buttonStyle(.borderedProminent)
+                .help(
+                    thread.status.isActive
+                        ? (thread.allowsQueuedSteer
+                            ? String(format: UIString.queueSteerHelp.text(language), Keymap.current.label("prompt.send"), Keymap.current.label("prompt.newline"), thread.queuedActionTitle(language))
+                            : String(format: UIString.queueHelp.text(language), Keymap.current.label("prompt.send"), Keymap.current.label("prompt.newline")))
+                        : String(format: UIString.sendHelp.text(language), Keymap.current.label("prompt.send"), Keymap.current.label("prompt.newline"))
+                )
+                .disabled(!store.canSendToDestination || store.isSending || (recalledPrompt == nil && !store.hasDraftContent) || activeProvider.isDisabled || lowQuota == 0)
             }
-            .foregroundStyle(Color(nsColor: palette?.bodyText ?? .labelColor))
-            .background(Color(nsColor: palette?[0] ?? .textBackgroundColor), in: RoundedRectangle(cornerRadius: 11))
-            .overlay {
-                RoundedRectangle(cornerRadius: 11)
-                    .strokeBorder(.quaternary)
-                    .allowsHitTesting(false)
-            }
-            .overlay(alignment: .topLeading) {
-                if let rewindSelection, thread.canRewind {
-                    rewindPicker(selected: rewindSelection)
-                        .alignmentGuide(.top) { $0[.bottom] + 6 }
-                        .zIndex(20)
-                } else if let match = activeSkillMatch, !matchedSkills.isEmpty {
-                    SkillCompletionPopover(
-                        skills: matchedSkills,
-                        provider: activeProvider,
-                        selectedIndex: selectedSkillIndex,
-                        onSelect: { skill in
-                            applySkillCompletion(skill, match: match, provider: activeProvider)
-                        }
-                    )
+            .padding(.horizontal, 8)
+            .padding(.vertical, 5)
+        }
+        .foregroundStyle(Color(nsColor: palette?.bodyText ?? .labelColor))
+        .background(Color(nsColor: palette?[0] ?? .textBackgroundColor), in: RoundedRectangle(cornerRadius: 11))
+        .overlay {
+            RoundedRectangle(cornerRadius: 11)
+                .strokeBorder(.quaternary)
+                .allowsHitTesting(false)
+        }
+        .overlay(alignment: .topLeading) {
+            if let rewindSelection, thread.canRewind {
+                rewindPicker(selected: rewindSelection)
                     .alignmentGuide(.top) { $0[.bottom] + 6 }
                     .zIndex(20)
-                }
-            }
-
-            if !store.isSending && !thread.status.isActive && store.hasDraftContent {
-                Text(store.saveStateText)
-                    .lineLimit(1)
-                    .help(store.saveStateText)
-                    .shioriFont(.caption)
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, alignment: .trailing)
-            } else if !isInitialDraft {
-                // Keep the conversation viewport stable when sending clears the draft.
-                Text(" ").shioriFont(.caption).hidden()
+            } else if let match = activeSkillMatch, !matchedSkills.isEmpty {
+                SkillCompletionPopover(
+                    skills: matchedSkills,
+                    provider: activeProvider,
+                    selectedIndex: selectedSkillIndex,
+                    onSelect: { skill in
+                        applySkillCompletion(skill, match: match, provider: activeProvider)
+                    }
+                )
+                .alignmentGuide(.top) { $0[.bottom] + 6 }
+                .zIndex(20)
             }
         }
+    }
+
+    private var saveIndicator: some View {
+        Group {
+            switch store.saveState {
+            case .saved: Image(systemName: "checkmark.circle")
+            case .unsaved: Image(systemName: "clock")
+            case .checkSaved: Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+            }
+        }
+        .foregroundStyle(.secondary)
+        .accessibilityLabel(store.saveStateText)
+        .help(store.saveStateText)
     }
 
     private var userPrompts: [TurnItem] {
