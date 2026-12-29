@@ -502,15 +502,12 @@ func (c *commandLine) remoteCommand(args []string) error {
 		}
 		params["code"] = code
 	}
+	var endpoint string
 	if method == "mobileNotifications.set" {
-		b, err := io.ReadAll(io.LimitReader(c.in, 2050))
+		endpoint, err = readNotificationEndpoint(c.in)
 		if err != nil {
 			return err
 		}
-		if len(b) == 2050 || strings.TrimSpace(string(b)) == "" {
-			return errors.New("read a nonempty ntfy endpoint of up to 2048 bytes from stdin")
-		}
-		params["endpoint"] = strings.TrimSpace(string(b))
 	}
 	timeout := 5 * time.Second
 	if method == "sync.pull" {
@@ -528,7 +525,7 @@ func (c *commandLine) remoteCommand(args []string) error {
 		if err := client.Call(ctx, "mobileNotifications.get", nil, &current); err != nil {
 			return err
 		}
-		current.Endpoint = params["endpoint"].(string)
+		current.Endpoint = endpoint
 		// Never print the endpoint returned by the settings API.
 		return client.Call(ctx, method, current, nil)
 	}
@@ -547,6 +544,20 @@ func (c *commandLine) remoteCommand(args []string) error {
 	}
 	_, err = fmt.Fprintln(c.out, string(result))
 	return err
+}
+
+func readNotificationEndpoint(in io.Reader) (string, error) {
+	const maxBytes = 2048
+	// Allow a trailing CRLF and one extra byte to detect truncated input.
+	b, err := io.ReadAll(io.LimitReader(in, maxBytes+3))
+	if err != nil {
+		return "", err
+	}
+	endpoint := strings.TrimSpace(string(b))
+	if len(b) == maxBytes+3 || endpoint == "" || len(endpoint) > maxBytes {
+		return "", errors.New("read a nonempty ntfy endpoint of up to 2048 bytes from stdin")
+	}
+	return endpoint, nil
 }
 
 func remoteCommandRequest(args []string) (string, map[string]any, error) {

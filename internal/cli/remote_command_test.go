@@ -80,3 +80,15 @@ func TestRemoteCommandInvalidArgs(t *testing.T) {
 		}
 	}
 }
+
+func TestNotificationEndpointInputLimit(t *testing.T) {
+	endpoint := strings.Repeat("x", 2048)
+	if got, err := readNotificationEndpoint(strings.NewReader(endpoint + "\r\n")); err != nil || got != endpoint {
+		t.Fatal("a trailing CRLF must not count toward the endpoint limit")
+	}
+	for _, invalid := range []string{" ", endpoint + "x", endpoint + "\r\ntrailing"} {
+		if _, err := readNotificationEndpoint(strings.NewReader(invalid)); err == nil {
+			t.Fatal("accepted empty or oversized endpoint")
+		}
+	}
+}
