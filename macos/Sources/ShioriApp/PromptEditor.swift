@@ -247,9 +247,10 @@ final class PasteTextView: NSTextView {
         guard showsPlaceholder else { return }
         let inset = textContainerInset
         let rect = bounds.insetBy(dx: inset.width + (textContainer?.lineFragmentPadding ?? 0), dy: inset.height)
+        let color = palette.map { $0.text(on: $0[0], secondary: true) } ?? NSColor.secondaryLabelColor
         (placeholder as NSString).draw(in: rect, withAttributes: [
             .font: shioriTextFont(markdownFontFamily, ofSize: markdownFontSize),
-            .foregroundColor: palette.map { $0.text(on: $0[0], secondary: true) } ?? NSColor.secondaryLabelColor,
+            .foregroundColor: color.withAlphaComponent(color.alphaComponent * 0.75),
         ])
     }
 
