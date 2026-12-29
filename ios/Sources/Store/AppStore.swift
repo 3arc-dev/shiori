@@ -49,6 +49,9 @@ final class AppStore: ObservableObject, Identifiable {
     @Published private(set) var devices: [PairedDevice] = []
     @Published private(set) var device: PairedDevice?
     private(set) var ownerRef: ThreadRef?
+    private(set) var ownerDevice: PairedDevice?
+    private var onOwnerRevoked: (() -> Void)?
+    @Published var ownerText = ""
     private struct Inputs {
         let drafts: [String: LocalDraft]
         let queues: [String: String]
@@ -175,12 +178,11 @@ final class AppStore: ObservableObject, Identifiable {
         }
         do {
             devices = try DeviceKeychain.load()
-            if let device = devices.first { try configure(device) }
+            if let device = devices.first { configure(device, transport: try HTTPTransport(device: device)) }
         } catch { message = error.localizedDescription }
     }
 
-    private func configure(_ device: PairedDevice) throws {
-        let transport = try HTTPTransport(device: device)
+    private func configure(_ device: PairedDevice, transport: HTTPTransport) {
         self.device = device
         self.transport = transport
         client = APIClient(transport: transport)
@@ -189,6 +191,7 @@ final class AppStore: ObservableObject, Identifiable {
     }
 
     private func activate(_ ordered: [PairedDevice]) throws {
+        let nextTransport = try ordered.first.map { try HTTPTransport(device: $0) }
         try DeviceKeychain.save(ordered)
         if let device {
             inactiveInputs[device.machineID] = Inputs(drafts: localDrafts, queues: queueDrafts,
@@ -197,8 +200,8 @@ final class AppStore: ObservableObject, Identifiable {
         clearPairing()
         message = nil
         devices = ordered
-        if let next = ordered.first {
-            try configure(next)
+        if let next = ordered.first, let nextTransport {
+            configure(next, transport: nextTransport)
             if let saved = inactiveInputs.removeValue(forKey: next.machineID) {
                 localDrafts = saved.drafts
                 queueDrafts = saved.queues
@@ -211,6 +214,29 @@ final class AppStore: ObservableObject, Identifiable {
         }
     }
 
+    func openOwner(_ target: PairedDevice, ref: ThreadRef) throws -> AppStore {
+        let transport = try HTTPTransport(device: target)
+        let owner = AppStore(client: APIClient(transport: transport), defaults: defaults, ownerRef: ref)
+        owner.transport = transport
+        owner.ownerDevice = target
+        owner.onOwnerRevoked = { [weak self] in
+            guard let self, self.devices.contains(where: { $0.machineID == target.machineID && $0.deviceID == target.deviceID }) else { return }
+            self.devices.removeAll { $0.machineID == target.machineID }
+            self.inactiveInputs[target.machineID] = nil
+            do { try DeviceKeychain.save(self.devices) }
+            catch { self.message = error.localizedDescription }
+        }
+        return owner
+    }
+
+    func closeOwner() {
+        setActive(false)
+        let old = transport
+        transport = nil
+        client = nil
+        Task { await old?.close() }
+    }
+
     func connect(to target: PairedDevice) throws {
         guard !busy, autosavingIDs.isEmpty, target.machineID != device?.machineID,
               let index = devices.firstIndex(where: { $0.machineID == target.machineID && $0.deviceID == target.deviceID }) else { return }
@@ -220,7 +246,7 @@ final class AppStore: ObservableObject, Identifiable {
     }
 
     func pair(uri: String) async -> String? {
-        guard !busy, autosavingIDs.isEmpty else { return nil }
+        guard !busy, autosavingIDs.isEmpty else { return japanese ? "処理の完了を待ってください。" : "Wait for the current operation to finish." }
         busy = true; defer { busy = false }
         do {
             let offer = try PairingOffer(uri: uri.trimmingCharacters(in: .whitespacesAndNewlines))
@@ -344,7 +370,10 @@ final class AppStore: ObservableObject, Identifiable {
         do {
             let newStatus = try await client.fetchStatus()
             guard self.client === client else { return false }
-            if let expected = ownerRef?.machineId ?? device?.machineID, newStatus.machineId != expected { throw HTTPTransportError.unauthorized }
+            if let ownerRef, newStatus.machineId != ownerRef.machineId {
+                throw APIError.invalidResponse("Unexpected session owner")
+            }
+            if let device, newStatus.machineId != device.machineID { throw HTTPTransportError.unauthorized }
             let newThreads = try await client.listThreads()
             let newProjects = ownerRef == nil ? try await client.listProjects() : []
             try Task.checkCancellation()
@@ -574,6 +603,7 @@ final class AppStore: ObservableObject, Identifiable {
         switch error {
         case HTTPTransportError.unauthorized, APIError.rpc("unauthorized", _):
             let old = transport
+            onOwnerRevoked?()
             if let device {
                 devices.removeAll { $0.machineID == device.machineID }
                 do { try DeviceKeychain.save(devices) }

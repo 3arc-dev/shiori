@@ -12,7 +12,6 @@ struct ThreadDetailView: View {
     @State private var submitting = false
     @State private var saving = false
     @State private var liveOwner: AppStore?
-    @State private var ownerText = ""
     @State private var ownerEditing: AppStore.OwnerPrompt?
     @State private var confirmingArchive = false
     @State private var editRevision = 0
@@ -129,8 +128,8 @@ struct ThreadDetailView: View {
     @ViewBuilder private func bottom(_ detail: MobileThreadDetails) -> some View {
         let language = store.language
         VStack(alignment: .leading) {
-            if let owner = store.ownerRef {
-                Label(String(owner.machineId.prefix(8)) + " · " + store.connection.label(language),
+            if let owner = store.ownerDevice {
+                Label(owner.origin.absoluteString + " · " + store.connection.label(language),
                       systemImage: "desktopcomputer").font(.caption).foregroundStyle(.secondary)
             }
             if submitting { ProgressView(language == .japanese ? "送信・保存中…" : "Sending and saving…") }
@@ -140,13 +139,14 @@ struct ThreadDetailView: View {
                    ref.canOpen(in: store.threads) {
                     Button {
                         do {
-                            let transport = try HTTPTransport(device: target)
-                            liveOwner = AppStore(client: APIClient(transport: transport), ownerRef: ref)
+                            liveOwner = try store.openOwner(target, ref: ref)
                         } catch { store.message = error.localizedDescription }
                     } label: {
                         Label(language == .japanese ? "所有マシンで開く · \(target.displayName)" : "Open on Owner · \(target.displayName)",
                               systemImage: "desktopcomputer")
                     }
+                } else if detail.thread.ref?.canOpen(in: store.threads) != true || detail.thread.ownerMachineId == store.device?.machineID {
+                    Text(language == .japanese ? "所有マシンを確認できません。" : "Could not verify the session owner.").font(.footnote)
                 } else {
                     Text(language == .japanese ? "同期した履歴です。操作するには設定で所有マシンと直接ペアリングしてください。" : "Synced history. Pair directly with the owner in Settings to continue.")
                         .font(.footnote).foregroundStyle(.secondary)
@@ -169,8 +169,12 @@ struct ThreadDetailView: View {
                     }
                 )
                 .disabled(detail.thread.canAnswerPermission == true && !store.hasCurrentPermissionDetail)
+                if store.ownerRef != nil, detail.thread.canAnswerPermission == true, !store.hasCurrentPermissionDetail {
+                    Text(language == .japanese ? "所有側の最新の承認状態を確認できません。" : "Could not verify the current approval on the owner.").font(.footnote)
+                    Button(UIString.contentRefresh.text(language)) { Task { await store.refresh() } }.disabled(store.busy)
+                }
             } else if store.ownerRef != nil {
-                OwnerComposer(detail: detail, prompt: $ownerText, editing: $ownerEditing)
+                OwnerComposer(detail: detail, prompt: $store.ownerText, editing: $ownerEditing)
             } else if detail.thread.isArchived {
                 Text(language == .japanese ? "読み取り専用" : "Read Only").font(.footnote).foregroundStyle(.secondary)
             } else if !detail.thread.status.isActive {
@@ -357,9 +361,9 @@ private struct OwnerSessionView: View {
                     }
             }
         }
-        .interactiveDismissDisabled(store.busy)
+        .interactiveDismissDisabled(store.busy || !store.ownerText.isEmpty)
         .onChange(of: phase, initial: true) { store.setActive(phase == .active) }
-        .onDisappear { store.setActive(false) }
+        .onDisappear { store.closeOwner() }
     }
 }
 
@@ -383,8 +387,14 @@ private struct OwnerComposer: View {
             .textFieldStyle(.roundedBorder)
             .lineLimit(2...5)
             .disabled(store.busy)
-            if !prompt.isEmpty && editing != current {
-                Button(japanese ? "変更を確認して入力を引き継ぐ" : "Review Changes and Keep Input") { editing = current }
+            if !prompt.isEmpty, let editing, editing != current {
+                let action = current.queue ? (japanese ? "キューに追加" : "Queue") : UIString.send.text(store.language)
+                let mode = current.mode?.rawValue ?? UIString.defaultValue.text(store.language)
+                Text("\(action) · \(current.provider.displayName) · \(mode)").font(.footnote)
+                if editing.turnID != current.turnID || editing.generation != current.generation {
+                    Text(japanese ? "所有側のターンまたは下書きが変わりました。" : "The owner’s turn or draft changed.").font(.footnote)
+                }
+                Button(japanese ? "変更を確認して入力を引き継ぐ" : "Review Changes and Keep Input") { self.editing = current }
             } else {
                 HStack {
                     Text(japanese ? "所有側の下書きは保持されます。" : "The owner’s draft is preserved.")

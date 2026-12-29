@@ -164,7 +164,7 @@ struct SettingsView: View {
                         if connectionMessage == nil { uri = "" }
                     }
                 }
-                .disabled(store.busy)
+                .disabled(store.busy || !store.autosavingIDs.isEmpty)
                 Button(UIString.cancel.text(language), role: .cancel) {
                     pendingPairing = nil
                 }
