@@ -110,14 +110,14 @@ private struct ConversationScrollProbe: NSViewRepresentable {
 @MainActor
 private final class ScrollToBottomCoalescer {
     weak var probe: NSView?
-    private var pendingScroll: DispatchWorkItem?
+    private var pendingScroll: (targetID: String, work: DispatchWorkItem)?
     private(set) var restoring = false
     private(set) var lastMetrics: ConversationScrollMetrics?
 
     var saved: [String: ConversationScrollMetrics] = [:]
 
     func reset() {
-        pendingScroll?.cancel()
+        pendingScroll?.work.cancel()
         pendingScroll = nil
         restoring = false
         lastMetrics = nil
@@ -133,12 +133,17 @@ private final class ScrollToBottomCoalescer {
             && (metrics.tailHeight > previous.tailHeight || metrics.latestTurnID != previous.latestTurnID)
     }
 
+    // Keep any queued follow aimed at the latest row without changing its user-scroll guard.
+    func retargetBottom(from oldID: String, to newID: String) {
+        if pendingScroll?.targetID == oldID { pendingScroll?.targetID = newID }
+    }
+
     func schedule(proxy: ScrollViewProxy, targetID: String, following: Bool = false, restoreOffset: Int? = nil) {
         guard pendingScroll == nil else { return }
         restoring = restoreOffset != nil
         let offset = following ? lastMetrics?.scrollOffset : nil
         let work = DispatchWorkItem { [weak self] in
-            guard let self else { return }
+            guard let self, let targetID = self.pendingScroll?.targetID else { return }
             self.pendingScroll = nil
             self.restoring = false
             if let restoreOffset, let metrics = self.lastMetrics {
@@ -151,7 +156,7 @@ private final class ScrollToBottomCoalescer {
             }
             proxy.scrollTo(targetID, anchor: .bottom)
         }
-        pendingScroll = work
+        pendingScroll = (targetID, work)
         DispatchQueue.main.async(execute: work)
     }
 }
@@ -1849,9 +1854,10 @@ struct ContentView: View {
         let hasSharedLinks = thread.parentHandoff != nil || thread.childHandoffs?.isEmpty == false
         let linkRows = handoffLinkRows(for: thread) { store.threadTitle(for: $0) }
         let outgoing = store.outgoingDraft.flatMap { $0.id == thread.id ? $0.draft : nil }
-        let bottomID = "conversation-bottom"
         let contentSpace = "conversation-content"
         let latestTurnID = thread.turns.last?.id
+        let bottomID = latestTurnID ?? "conversation-bottom"
+        let rowIDs = thread.turns.isEmpty ? [bottomID] : thread.turns.map(\.id)
         let position = ThreadReadPosition(thread)
         if outgoing == nil && thread.turns.isEmpty && linkRows.isEmpty && !hasSharedLinks && !thread.readOnly && !thread.isArchived {
             ContentUnavailableView(
@@ -1922,26 +1928,18 @@ struct ContentView: View {
                                 }
                             }
 
-                            ForEach(Array(thread.turns.dropLast().enumerated()), id: \.element.id) { index, turn in
+                            // Keep the long reply in the same lazy row when a new turn becomes the tail.
+                            ForEach(Array(rowIDs.enumerated()), id: \.element) { index, id in
+                                let isTail = id == bottomID
                                 VStack(alignment: .leading, spacing: 22) {
-                                    conversationTurn(thread, index: index, turn: turn)
-                                }
-                                .id(turn.id)
-                                .turnOrigin(index)
-                            }
-
-                            // Register the tail with the lazy stack even when it is far outside the viewport.
-                            ForEach([bottomID], id: \.self) { _ in
-                                VStack(alignment: .leading, spacing: 22) {
-                                    if let last = thread.turns.last {
-                                        conversationTurn(thread, index: thread.turns.count - 1, turn: last)
-                                            .id(last.id)
+                                    if !thread.turns.isEmpty {
+                                        conversationTurn(thread, index: index, turn: thread.turns[index])
                                     }
-                                    if thread.desktopStatus == .run(.running) {
+                                    if isTail, thread.desktopStatus == .run(.running) {
                                         RunningStatusBanner(thread: thread)
                                     }
 
-                                    if let outgoing {
+                                    if isTail, let outgoing {
                                         VStack(alignment: .trailing, spacing: 6) {
                                             if !outgoing.prompt.isEmpty {
                                                 Text(verbatim: outgoing.prompt)
@@ -1960,11 +1958,13 @@ struct ContentView: View {
                                         .background(Color.accentColor.opacity(0.13), in: RoundedRectangle(cornerRadius: 12))
                                         .frame(maxWidth: .infinity, alignment: .trailing)
                                     }
-                                    Color.clear
-                                        .frame(height: 1)
+                                    if isTail {
+                                        Color.clear.frame(height: 1)
+                                    }
                                 }
+                                .turnOrigin(thread.turns.isEmpty ? -1 : index)
                                 .onGeometryChange(for: ConversationScrollMetrics?.self) { geometry in
-                                    guard let bounds = geometry.bounds(of: .scrollView), bounds.height > 0 else { return nil }
+                                    guard isTail, let bounds = geometry.bounds(of: .scrollView), bounds.height > 0 else { return nil }
                                     let frame = geometry.frame(in: .scrollView)
                                     return ConversationScrollMetrics(
                                         distanceFromBottom: Int((frame.maxY - bounds.height).rounded()),
@@ -2002,7 +2002,6 @@ struct ContentView: View {
                                     }
                                 }
                             }
-                            .turnOrigin(thread.turns.count - 1)
                         }
                         .padding(.horizontal, 24)
                         .padding(.top, 22)
@@ -2026,7 +2025,8 @@ struct ContentView: View {
                     .focusable()
                     .focusEffectDisabled()
                     .focused($editorFocus, equals: .messages)
-                    .onChange(of: latestTurnID) { _, _ in
+                    .onChange(of: bottomID) { oldID, newID in
+                        scrollCoalescer.retargetBottom(from: oldID, to: newID)
                         // The old tail can leave the lazy viewport before the new one reports its geometry.
                         // Queued turns advance the finished count and use the existing geometry-based follow.
                         guard visibleEnd == position else { return }
@@ -2056,8 +2056,7 @@ struct ContentView: View {
                                         }
                                         return
                                     }
-                                    let id = target == thread.turns.count - 1 ? bottomID : thread.turns[target].id
-                                    proxy.scrollTo(id, anchor: .top)
+                                    proxy.scrollTo(thread.turns[target].id, anchor: .top)
                                 }
                                 let disabled = forward
                                     ? thread.turns.isEmpty || (origins[thread.turns.count - 1] != nil && visibleEnd == position)
