@@ -75,7 +75,7 @@ func TestHelpListsAcceptedOptions(t *testing.T) {
 		{[]string{"migrate", "--help"}, []string{"--from", "--to", "--json"}},
 		{[]string{"remote", "--help"}, []string{"pair", "devices", "revoke"}},
 		{[]string{"remote", "targets", "--help"}, []string{"shiori remote targets", "pair", "remove"}},
-		{[]string{"remote", "targets", "pair", "--help"}, []string{"shiori remote targets pair NAME", "stdin"}},
+		{[]string{"remote", "targets", "pair", "--help"}, []string{"shiori remote targets pair [NAME]", "stdin", "automatic sync"}},
 		{[]string{"remote", "targets", "remove", "-h"}, []string{"shiori remote targets remove NAME"}},
 		{[]string{"remote", "projects", "-h"}, []string{"shiori remote projects", "--target"}},
 		{[]string{"remote", "run", "--help"}, []string{"shiori remote run", "--target", "--project", "--permission-mode"}},

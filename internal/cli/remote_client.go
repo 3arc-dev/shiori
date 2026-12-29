@@ -177,9 +177,9 @@ func (c *commandLine) remoteTargets(root string, args []string) error {
 			return err
 		}
 		if opts.help {
-			usage := "Usage: shiori remote targets " + args[0] + " NAME"
+			usage := "Usage: shiori remote targets remove NAME"
 			if args[0] == "pair" {
-				usage += " (read pairing URI from stdin, omit NAME to use the daemon and enable automatic sync)"
+				usage = "Usage: shiori remote targets pair [NAME] (read pairing URI from stdin, omit NAME to use the daemon and enable automatic sync)"
 			}
 			_, err = fmt.Fprintln(c.out, usage)
 			return err
