@@ -59,10 +59,31 @@ func (c *commandLine) configBackup(args []string) error {
 	}
 	local := filepath.Join(root, "local")
 	b := backup{}
-	if len(args) == 1 && args[0] == "export" {
+	if len(args) > 0 {
+		switch args[0] {
+		case "judge-key":
+			return c.judgeKey(args[1:])
+		case "test-approval":
+			return c.testApproval(args[1:])
+		}
+	}
+	show := slices.Equal(args, []string{"approvals"})
+	include := slices.Equal(args, []string{"export", "--include-approvals"})
+	if show || include || slices.Equal(args, []string{"export"}) {
 		config, err := readPreferences(filepath.Join(local, "config.json"))
 		if err != nil {
 			return err
+		}
+		var approvalFields preferences
+		if show || include {
+			fields, configured, err := approvalBackup(config)
+			if err != nil {
+				return err
+			}
+			if show {
+				return c.json(map[string]any{"autoApprove": fields, "keyConfigured": configured})
+			}
+			approvalFields = fields
 		}
 		for section, keys := range map[string][]string{"daemon": {"enabled"}, "mobileNotifications": {"enabled", "includeProject"}} {
 			if raw, ok := config[section]; ok {
@@ -103,22 +124,30 @@ func (c *commandLine) configBackup(args []string) error {
 		if !b.valid() {
 			return invalidBackup
 		}
+		if include {
+			b["autoApprove"] = approvalFields
+		}
 		return c.json(b)
 	}
-	const usage = "Usage: shiori config export | shiori config import [FILE|-] --confirm"
+	usage := commandHelp("config")
 	if len(args) == 0 || args[0] != "import" {
 		return domain.Invalid(usage)
 	}
-	opts, err := parse(args[1:], "", "confirm")
+	opts, err := parse(args[1:], "allow-review", "confirm confirm-approvals")
 	if opts.help {
-		_, err := io.WriteString(c.out, usage+"\n")
+		_, err := io.WriteString(c.out, usage)
 		return err
 	}
-	expected := 2 + len(opts.args) // import, --confirm, and optional file
-	if slices.Contains(args, "--") {
-		expected++
+	confirm := 0
+	for _, arg := range args[1:] {
+		if arg == "--" {
+			break
+		}
+		if arg == "--confirm" {
+			confirm++
+		}
 	}
-	if err != nil || !opts.flag("confirm") || len(opts.args) > 1 || len(args) != expected {
+	if err != nil || confirm != 1 || len(opts.args) > 1 {
 		return domain.Invalid(usage)
 	}
 	reader := c.in
@@ -133,18 +162,30 @@ func (c *commandLine) configBackup(args []string) error {
 	if reader == nil {
 		return invalidBackup
 	}
-	const limit = 64 << 10
-	data, err := io.ReadAll(io.LimitReader(reader, limit+1))
+	const defaultLimit = 64 << 10
+	limit := defaultLimit
+	if opts.flag("confirm-approvals") {
+		limit = 1 << 20
+	}
+	data, err := io.ReadAll(io.LimitReader(reader, int64(limit+1)))
 	if err != nil {
 		return err
 	}
-	if len(data) > limit || !jsontext.Value(data).IsValid() || json.Unmarshal(data, &b) != nil || b == nil || !b.valid() {
+	if len(data) > limit || !jsontext.Value(data).IsValid() || json.Unmarshal(data, &b) != nil || b == nil {
 		return invalidBackup
 	}
-	return c.applyPreferences(root, b)
+	approvals, present := b["autoApprove"]
+	delete(b, "autoApprove")
+	if !b.valid() || present && len(approvals) == 0 || !present && len(data) > defaultLimit {
+		return invalidBackup
+	}
+	if present && !opts.flag("confirm-approvals") {
+		return domain.Invalid("Automatic approvals can lift sandbox restrictions. Inspect the rules and use --confirm-approvals only for trusted settings.")
+	}
+	return c.applyPreferences(root, b, approvals, opts.values["allow-review"])
 }
 
-func (c *commandLine) applyPreferences(root string, b backup) error {
+func (c *commandLine) applyPreferences(root string, b backup, approvals preferences, allowed []string) error {
 	var err error
 	mac := b["macOS"]
 	if mac != nil && runtime.GOOS != "darwin" {
@@ -169,13 +210,19 @@ func (c *commandLine) applyPreferences(root string, b backup) error {
 	delete(b, "autoArchive")
 	delete(b, "macOS")
 	delete(b, "linux")
-	if len(b) > 0 || archive != nil {
+	if len(b) > 0 || approvals != nil || archive != nil {
 		store, err := state.Open(root)
 		if err != nil {
 			return err
 		}
-		if len(b) > 0 {
-			err = store.UpdateLocalConfig(func(config preferences) error {
+		if len(b) > 0 || approvals != nil {
+			update := judgeUpdate{allowed: allowed}
+			err = update.save(store, func(config preferences) error {
+				if approvals != nil {
+					if err := update.importApprovals(config, approvals); err != nil {
+						return err
+					}
+				}
 				for section, values := range b {
 					fields := preferences{}
 					if raw, ok := config[section]; ok && (json.Unmarshal(raw, &fields) != nil || fields == nil) {

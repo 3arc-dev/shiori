@@ -105,7 +105,7 @@ These hints can miss actions or describe code that never runs. They are a snapsh
 
 ### Model-assisted approval settings
 
-Open **Settings → Auto-approval** on Mac or Linux. Save the rules and model settings together, or edit the review threshold independently. Default permission modes have a separate settings section.
+Open **Settings → Auto-approval** on Mac or Linux, or [configure and test automatic approval from the CLI](cli.md#configure-automatic-approval). Save the rules and model settings together, or edit the review threshold independently. Default permission modes have a separate settings section.
 
 1. Choose **Session provider** and pick a model and, where supported, reasoning effort. The reviewer uses a separate one-shot Codex, Claude Code or Pi CLI invocation with tools disabled. The CLI must be installed and authenticated on the machine running the command. Grok Build and Antigravity are unavailable as reviewers.
 2. Set any exclusions and policy notes. A project can override the enabled switch and exclusion list. Its policy notes follow the global notes. Use exclusions for mandatory manual review. Notes only influence model decisions.
@@ -134,7 +134,7 @@ Expand **Default prompt** in automatic approval settings to see the read-only te
 
 The legacy OpenAI-compatible presets retain their separate evidence requirements and do not initiate model calls in a standard installation. The [original HTTP design](auto-approval.md) describes those requirements.
 
-Judge credentials are managed on the owner machine through the local UI connection. The configuration stores an opaque reference bound to the exact preset and base URL; changing the global destination clears that binding. A project destination override cannot use a key bound to another destination. Settings responses never include keys or references. The configured indicator reports a matching stored binding without accessing the credential store; it does not verify that the credential remains available. A deletion error means the binding was cleared or replaced but the old credential may still exist in the credential store. A failed settings write after credential creation may leave an unused credential. Custom destinations require their own bound credential. External modifications do not participate in Shiori's state lock; changes are detected at validation boundaries, and data already transmitted cannot be recalled. See [the design](auto-approval.md) for the remaining rollout requirements.
+Judge credentials are managed on the owner machine through the local UI connection or `shiori config judge-key`. The configuration stores an opaque reference bound to the exact preset and base URL; changing the global destination clears that binding. A project destination override cannot use a key bound to another destination. Settings responses never include keys or references. The configured indicator reports a matching stored binding without accessing the credential store; it does not verify that the credential remains available. A deletion error means the binding was cleared or replaced but the old credential may still exist in the credential store. A failed settings write after credential creation may leave an unused credential. Custom destinations require their own bound credential. External modifications do not participate in Shiori's state lock; changes are detected at validation boundaries, and data already transmitted cannot be recalled. See [the design](auto-approval.md) for the remaining rollout requirements.
 
 ### Status and outcome review
 

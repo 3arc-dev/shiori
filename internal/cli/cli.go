@@ -57,8 +57,11 @@ shiori status [--json]
 shiori stop-stale ID TURN_ID [--confirm-worker-gone]
 shiori doctor [--json]
 shiori settings list | get KEY | set KEY VALUE
-shiori config export
-shiori config import [FILE] --confirm
+shiori config export [--include-approvals]
+shiori config import [FILE|-] --confirm [--confirm-approvals] [--allow-review DEST]...
+shiori config approvals
+shiori config judge-key set PRESET HTTPS_URL | shiori config judge-key clear --confirm
+shiori config test-approval [--project ID] [--allow-review PROVIDER]
 shiori migrate --from <backup> --to <new-root> [--json]
 shiori serve [--exit-on-stdin-close]
 shiori daemon [install [--binary ABSOLUTE_PATH] | uninstall | start | stop | restart | status]
@@ -106,6 +109,12 @@ Scope indicates sync eligibility, not whether a mirror is configured.
 Example: shiori settings set autoArchive.hours 48`,
 		"config": `Export local preferences as JSON or merge a backup from FILE or stdin.
 Import requires --confirm and preserves omitted settings.
+Use approvals to inspect local rules, review settings and key status.
+--include-approvals includes rules and policy notes in a private backup.
+--confirm-approvals accepts automatic grants, which can lift sandbox restrictions.
+--allow-review consents to sending commands, tool names, arguments and policy
+notes to one provider or HTTPS base URL. Repeat for each active destination.
+Pipe keys and test commands on stdin. Tests never execute the command.
 Example: shiori config export > preferences.json`,
 		"watch": `Long-poll local events as JSON. Without --since, start at the current cursor.
 Pass the returned cursor to --since, even after an empty response.
@@ -233,7 +242,7 @@ func Run(ctx context.Context, args []string, in io.Reader, out, stderr io.Writer
 	default:
 		return fmt.Errorf("unknown subcommand: %s", args[0])
 	}
-	if len(args) == 3 && args[0] == "config" && (args[1] == "export" || args[1] == "import") && (args[2] == "--help" || args[2] == "-h") {
+	if len(args) == 3 && args[0] == "config" && (args[1] == "export" || args[1] == "import" || args[1] == "approvals" || args[1] == "judge-key" || args[1] == "test-approval") && (args[2] == "--help" || args[2] == "-h") {
 		args = []string{"config", args[2]}
 	}
 	if len(args) > 1 && (args[1] == "--help" || args[1] == "-h") {

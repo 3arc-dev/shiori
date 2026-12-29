@@ -335,157 +335,180 @@ func (p approvalSettingsUpdate) merge(section map[string]json.RawMessage) error 
 }
 
 func updateJudgeSettings(store *state.Store, patch json.RawMessage, rules *approvalSettingsUpdate, expectedRevision *string) (judgeSettingsResult, error) {
+	update := judgeUpdate{desktop: true}
+	err := update.save(store, func(config preferences) error {
+		return update.merge(config, patch, rules, expectedRevision)
+	})
+	return update.result, err
+}
+
+type judgeUpdate struct {
+	result   judgeSettingsResult
+	obsolete string
+	desktop  bool // Desktop clients confirm before submitting.
+	allowed  []string
+}
+
+func (u *judgeUpdate) save(store *state.Store, edit func(preferences) error) error {
+	if err := store.UpdateLocalConfig(edit); err != nil {
+		return err
+	}
+	if u.obsolete != "" && judgeDelete(filepath.Join(store.Root(), "local"), u.obsolete) != nil {
+		return errors.New("Settings saved, but the previous judge credential could not be deleted")
+	}
+	return nil
+}
+
+func (u *judgeUpdate) merge(config preferences, patch json.RawMessage, rules *approvalSettingsUpdate, expectedRevision *string) error {
 	var input state.JudgeSettings
 	if len(patch) == 0 || json.Unmarshal(patch, &input) != nil {
-		return judgeSettingsResult{}, domain.Invalid("Invalid judge settings")
+		return domain.Invalid("Invalid judge settings")
 	}
 	fields, err := judgeObject(patch)
 	if err != nil || len(patch) == 0 {
-		return judgeSettingsResult{}, domain.Invalid("Settings are required")
+		return domain.Invalid("Settings are required")
 	}
-	var result judgeSettingsResult
-	var obsolete string
-	err = store.UpdateLocalConfig(func(config map[string]json.RawMessage) error {
-		section, existing, prev, credential, err := judgeSections(config)
-		if err != nil {
+	section, existing, prev, credential, err := judgeSections(config)
+	if err != nil {
+		return err
+	}
+	if expectedRevision != nil && *expectedRevision != judgeRevision(prev) {
+		return domain.ErrConflict
+	}
+	// A first patch with an explicit endpoint retains the legacy custom HTTP default.
+	if len(existing) == 0 && prev.Preset == "session" && input.BaseURL == "" && fields["preset"] == nil {
+		existing["preset"] = json.RawMessage(`"session"`)
+	}
+	if rules != nil {
+		if err := rules.merge(section); err != nil {
 			return err
 		}
-		if expectedRevision != nil && *expectedRevision != judgeRevision(prev) {
-			return domain.ErrConflict
-		}
-		// A first patch with an explicit endpoint retains the legacy custom HTTP default.
-		if len(existing) == 0 && prev.Preset == "session" && input.BaseURL == "" && fields["preset"] == nil {
-			existing["preset"] = json.RawMessage(`"session"`)
-		}
-		if rules != nil {
-			if err := rules.merge(section); err != nil {
-				return err
-			}
-		}
-		for _, project := range input.Projects {
-			if err := (app.ApprovalSettings{Patterns: project.Patterns}).Validate(); err != nil {
-				return domain.Invalid(err.Error())
-			}
-		}
-		existing, err = mergeJudgeFields(existing, fields)
-		if err != nil {
-			return err
-		}
-		raw, err := projectJudgeJSON(existing)
-		if err != nil {
-			return err
-		}
-		next := state.DefaultJudgeSettings()
-		if err = json.Unmarshal(raw, &next); err != nil {
-			return domain.Invalid("Invalid judge settings")
-		}
-		// Selecting a preset while retaining the old URL requests that preset's
-		// pinned endpoint. Explicit mismatched URLs remain invalid.
-		if next.Preset != prev.Preset && next.Preset != "custom" && next.BaseURL == prev.BaseURL {
-			next.BaseURL = ""
-		}
-		if err = next.Validate(); err != nil {
+	}
+	for _, project := range input.Projects {
+		if err := (app.ApprovalSettings{Patterns: project.Patterns}).Validate(); err != nil {
 			return domain.Invalid(err.Error())
 		}
-		if next.Preset == "session" {
-			if next.Provider != "" && !state.JudgeSessionProviderSupported(next.Provider) {
-				return domain.Invalid("Selected provider does not support tool-free automatic approval")
-			}
-			sessionEnabled := next.Enabled
-			for _, override := range next.Projects {
-				if override.Enabled != nil && *override.Enabled {
-					sessionEnabled = true
-					break
-				}
-			}
-			if sessionEnabled && domain.ProviderDisabled(next.Provider) {
-				return domain.Invalid("Selected provider is disabled")
-			}
-		}
-		// Preserve sparse inheritance while storing any explicit preset in its
-		// effective normalized form (a changed project URL becomes custom).
-		for id, override := range next.Projects {
-			if override.Preset != nil {
-				effective, err := next.Effective(id)
-				if err != nil {
-					return domain.Invalid("Invalid judge project override")
-				}
-				value := effective.Preset
-				override.Preset = &value
-				next.Projects[id] = override
-			}
-		}
-		// Write normalized known fields while retaining fields unknown to this version.
-		normalized, err := json.Marshal(next)
-		if err != nil {
+	}
+	existing, err = mergeJudgeFields(existing, fields)
+	if err != nil {
+		return err
+	}
+	raw, err := projectJudgeJSON(existing)
+	if err != nil {
+		return err
+	}
+	next := state.DefaultJudgeSettings()
+	if err = json.Unmarshal(raw, &next); err != nil {
+		return domain.Invalid("Invalid judge settings")
+	}
+	// Selecting a preset while retaining the old URL requests that preset's
+	// pinned endpoint. Explicit mismatched URLs remain invalid.
+	if next.Preset != prev.Preset && next.Preset != "custom" && next.BaseURL == prev.BaseURL {
+		next.BaseURL = ""
+	}
+	// Backup files cannot grant consent. Check the merged destinations under
+	// the same lock as the save, including inherited project destinations.
+	if !u.desktop {
+		if err := confirmReview(&next, u.allowed); err != nil {
 			return err
 		}
-		var known map[string]json.RawMessage
-		if err = json.Unmarshal(normalized, &known); err != nil {
-			return err
+		delete(existing, "consentProvider")
+	} else if err = next.Validate(); err != nil {
+		return domain.Invalid(err.Error())
+	}
+	if next.Preset == "session" {
+		if next.Provider != "" && !state.JudgeSessionProviderSupported(next.Provider) {
+			return domain.Invalid("Selected provider does not support tool-free automatic approval")
 		}
-		for k, v := range known {
-			if k != "projects" && k != "candidates" && k != "evidence" {
-				existing[k] = v
+		sessionEnabled := next.Enabled
+		for _, override := range next.Projects {
+			if override.Enabled != nil && *override.Enabled {
+				sessionEnabled = true
+				break
 			}
 		}
-		if projectRaw, ok := existing["projects"]; ok {
-			projects, err := judgeObject(projectRaw)
-			if err != nil {
-				return err
-			}
-			for id, override := range next.Projects {
-				stored, err := judgeObject(projects[id])
-				if err != nil {
-					return err
-				}
-				for field := range judgeOverrideFields {
-					delete(stored, field)
-				}
-				normalized, err := json.Marshal(override)
-				if err != nil {
-					return err
-				}
-				var fields map[string]json.RawMessage
-				if err = json.Unmarshal(normalized, &fields); err != nil {
-					return err
-				}
-				for k, v := range fields {
-					stored[k] = v
-				}
-				projects[id], err = json.Marshal(stored)
-				if err != nil {
-					return err
-				}
-			}
-			existing["projects"], err = json.Marshal(projects)
-			if err != nil {
-				return err
-			}
-		}
-		section["judge"], err = json.Marshal(existing)
-		if err != nil {
-			return err
-		}
-		if prev.Preset != next.Preset || prev.BaseURL != next.BaseURL {
-			obsolete = credential.Ref
-			delete(section, "judgeCredential")
-			credential = judgeCredential{}
-		}
-		config["autoApprove"], err = json.Marshal(section)
-		if err != nil {
-			return err
-		}
-		result = judgeResult(next, credential)
-		return nil
-	})
-	if err == nil && obsolete != "" {
-		if judgeDelete(filepath.Join(store.Root(), "local"), obsolete) != nil {
-			return result, errors.New("Settings saved, but the previous judge credential could not be deleted")
+		if sessionEnabled && domain.ProviderDisabled(next.Provider) {
+			return domain.Invalid("Selected provider is disabled")
 		}
 	}
-	return result, err
+	// Preserve sparse inheritance while storing any explicit preset in its
+	// effective normalized form (a changed project URL becomes custom).
+	for id, override := range next.Projects {
+		if override.Preset != nil {
+			effective, err := next.Effective(id)
+			if err != nil {
+				return domain.Invalid("Invalid judge project override")
+			}
+			value := effective.Preset
+			override.Preset = &value
+			next.Projects[id] = override
+		}
+	}
+	// Write normalized known fields while retaining fields unknown to this version.
+	normalized, err := json.Marshal(next)
+	if err != nil {
+		return err
+	}
+	var known map[string]json.RawMessage
+	if err = json.Unmarshal(normalized, &known); err != nil {
+		return err
+	}
+	for k, v := range known {
+		if k != "projects" && k != "candidates" && k != "evidence" {
+			existing[k] = v
+		}
+	}
+	if projectRaw, ok := existing["projects"]; ok {
+		projects, err := judgeObject(projectRaw)
+		if err != nil {
+			return err
+		}
+		for id, override := range next.Projects {
+			stored, err := judgeObject(projects[id])
+			if err != nil {
+				return err
+			}
+			for field := range judgeOverrideFields {
+				delete(stored, field)
+			}
+			normalized, err := json.Marshal(override)
+			if err != nil {
+				return err
+			}
+			var fields map[string]json.RawMessage
+			if err = json.Unmarshal(normalized, &fields); err != nil {
+				return err
+			}
+			for k, v := range fields {
+				stored[k] = v
+			}
+			projects[id], err = json.Marshal(stored)
+			if err != nil {
+				return err
+			}
+		}
+		existing["projects"], err = json.Marshal(projects)
+		if err != nil {
+			return err
+		}
+	}
+	section["judge"], err = json.Marshal(existing)
+	if err != nil {
+		return err
+	}
+	if prev.Preset != next.Preset || prev.BaseURL != next.BaseURL {
+		u.obsolete = credential.Ref
+		delete(section, "judgeCredential")
+		credential = judgeCredential{}
+	}
+	config["autoApprove"], err = json.Marshal(section)
+	if err != nil {
+		return err
+	}
+	u.result = judgeResult(next, credential)
+	return nil
 }
+
 func setJudgeKey(store *state.Store, key, baseURL, preset string) (judgeSettingsResult, error) {
 	if strings.TrimSpace(key) == "" || len(key) > 4096 {
 		return judgeSettingsResult{}, domain.Invalid("Invalid key")
