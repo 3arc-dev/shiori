@@ -95,4 +95,19 @@ mise exec -- make -C linux install PREFIX="$prefix"
 if [[ "$restart" == true ]]; then
   systemctl --user try-restart shiori-daemon.service
 fi
-"$app" >/dev/null 2>&1 &
+# A login shell (e.g. over SSH) may not inherit the desktop's display.
+if [[ -z ${WAYLAND_DISPLAY:-} && -z ${DISPLAY:-} ]] && command -v busctl >/dev/null && command -v jq >/dev/null; then
+  while IFS='=' read -r name value; do
+    case $name in
+      WAYLAND_DISPLAY|DISPLAY|XAUTHORITY) export "$name=$value" ;;
+    esac
+  done < <(busctl --user --json=short get-property org.freedesktop.systemd1 \
+    /org/freedesktop/systemd1 org.freedesktop.systemd1.Manager Environment 2>/dev/null |
+    jq -r '.data[] | select(test("^(WAYLAND_DISPLAY|DISPLAY|XAUTHORITY)="))')
+fi
+
+# Detach from the terminal, but wait for this copy of GTK to map its window.
+if ! read -r -t 10 ready < <(SHIORI_INSTALL_NOTIFY=1 setsid "$app" 3>&1 </dev/null >/dev/null 2>&1) || [[ $ready != ready ]]; then
+  printf 'Shiori was installed but could not confirm a window. Run %s from your desktop to check startup errors.\n' "$app" >&2
+  exit 1
+fi

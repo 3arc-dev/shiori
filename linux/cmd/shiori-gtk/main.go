@@ -23,6 +23,11 @@ import (
 const desktopID = "dev.3arc.shiori"
 
 func main() {
+	var ready *os.File
+	if os.Getenv("SHIORI_INSTALL_NOTIFY") == "1" {
+		ready = os.NewFile(3, "installer")
+		os.Unsetenv("SHIORI_INSTALL_NOTIFY")
+	}
 	glib.SetApplicationName("Shiori")
 	// D-Bus forbids a component starting with a digit.
 	app := gtk.NewApplication("dev._3arc.shiori", gio.ApplicationHandlesCommandLine)
@@ -35,6 +40,11 @@ func main() {
 			ui = newWindow(app)
 		}
 		ui.win.Present()
+		if ready != nil && ui.win.Mapped() {
+			fmt.Fprintln(ready, "ready")
+			ready.Close()
+			ready = nil
+		}
 		if len(args) > 1 {
 			ref, err := linkRef(args[1])
 			if err != nil || len(args) != 2 {
