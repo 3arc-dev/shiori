@@ -40,14 +40,14 @@ func (d peerDraft) checked(c peerCheck) peerDraft {
 		}
 	}
 	d.SourceID = ""
-	project := slices.IndexFunc(c.Projects, func(p peerProject) bool { return p.ID == d.ProjectID })
-	if project < 0 {
-		project = slices.IndexFunc(c.Projects, func(p peerProject) bool { return p.Cwd == d.Cwd })
-	}
-	if project < 0 && d.ProjectID == "" && len(c.Projects) == 1 {
-		project = 0
-	}
-	d.ProjectID = ""
+	// Infer only the initial project. Losing access never changes a saved
+	// choice, even if another project now uses the same directory.
+	project := slices.IndexFunc(c.Projects, func(p peerProject) bool {
+		if d.ProjectID != "" {
+			return p.ID == d.ProjectID
+		}
+		return p.Cwd == d.Cwd || len(c.Projects) == 1
+	})
 	if project >= 0 {
 		d.ProjectID, d.Cwd = c.Projects[project].ID, c.Projects[project].Cwd
 	}
@@ -140,6 +140,21 @@ func (w *window) checkLocation(target peerTarget) *peerLocation {
 		w.showStatus()
 	})
 	return l
+}
+
+func (w *window) choosePeerProject(e *editor, location *peerLocation, project peerProject) bool {
+	if e == nil || w.edits[w.sel] != e || w.location != location || e.sending != nil ||
+		w.detail != nil && !w.detail.canChooseMachine() {
+		return false
+	}
+	// Permissions can change without rebuilding the project menu.
+	d := w.destination(e.id)
+	if d.MachineID != location.target.MachineID || d.DeviceID != location.target.DeviceID {
+		return false
+	}
+	d.ProjectID, d.Cwd = project.ID, project.Cwd
+	w.setDestination(e.id, d)
+	return true
 }
 
 func locationMenu(title, iconName string, actions []action) *gtk.MenuButton {
@@ -250,17 +265,14 @@ func (w *window) sessionLocation(s *session) *gtk.Box {
 					}
 				}
 				choices = append(choices, action{project.Name + " · " + project.Cwd, func() {
-					if w.location != location || w.edits[w.sel] != e || e.sending != nil {
-						return
+					if w.choosePeerProject(e, location, project) {
+						w.renderHeader()
+						w.showStatus()
 					}
-					d.ProjectID, d.Cwd = project.ID, project.Cwd
-					w.setDestination(e.id, d)
-					w.renderHeader()
-					w.showStatus()
 				}})
 			}
 			m := locationMenu(title, "folder-symbolic", choices)
-			m.SetSensitive(e.sending == nil)
+			m.SetSensitive(editable && e.sending == nil)
 			b.Append(m)
 		}
 		if location != nil && (location.problem != "" || location.check != nil) {

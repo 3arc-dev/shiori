@@ -86,8 +86,28 @@ func TestDraftDestinationSurvivesRestartAndRequiresLiveAccess(t *testing.T) {
 	}
 	check.Scope = "full"
 	check.Projects = check.Projects[:1]
-	if w.canRunDraft(dest) || dest.checked(check).ProjectID != "" {
-		t.Fatal("reassigned a missing project")
+	missing := dest.checked(check).checked(check)
+	if w.canRunDraft(missing) || missing != dest {
+		t.Fatal("reassigned a missing project after refresh")
+	}
+	check.Projects[0].Cwd = dest.Cwd
+	if missing.checked(check) != dest {
+		t.Fatal("reassigned a removed project by directory")
+	}
+
+	e := &editor{id: w.sel}
+	w.edits, w.detail = map[string]*editor{w.sel: e}, nil
+	dest.Mode = "sandbox_read_only"
+	w.setDestination(e.id, dest)
+	if !w.choosePeerProject(e, w.location, check.Projects[0]) {
+		t.Fatal("manual project selection failed")
+	}
+	if cur := w.destination(e.id); cur.ProjectID != "p1" || cur.permission("codex") != dest.Mode {
+		t.Fatal("project selection changed the permission mode")
+	}
+	w.detail = &session{Thread: domain.Thread{ID: e.id, Status: "idle"}}
+	if w.choosePeerProject(e, w.location, peerProject{ID: "other"}) {
+		t.Fatal("changed project of an existing session")
 	}
 }
 
@@ -125,13 +145,19 @@ func TestRemoteDraftWaitsForLocalSaveAndNeverResends(t *testing.T) {
 			} else if e.problem == "" || e.remoteID != tc.result.ID || tc.result.ID != "" && e.remoteTarget.DeviceID != "device" || e.next(false) != nil || e.submit() || e.value.Prompt != "first\n\nsecond" || len(e.value.Attachments) != 1 {
 				t.Fatal("lost recovery details or resubmitted an uncertain run")
 			}
+			if !tc.result.Sent {
+				e.review(session{Thread: domain.Thread{ID: e.id}}, true)
+				if e.remoteID != "" || e.remoteTarget != (peerTarget{}) || e.problem != "" {
+					t.Fatal("review retained an old remote receipt")
+				}
+			}
 		})
 	}
 }
 
 func TestSyncPeerSessionWaitsForOwnerAndChecksIdentity(t *testing.T) {
 	target := peerTarget{Name: "peer", MachineID: "m", DeviceID: "d"}
-	for _, result := range []string{"available", "concurrent", "replacement", "wrong owner", "missing"} {
+	for _, result := range []string{"available", "concurrent", "missed", "replacement", "wrong owner", "missing"} {
 		t.Run(result, func(t *testing.T) {
 			var methods []string
 			call := func(ctx context.Context, method string, args, out any) error {
@@ -144,7 +170,7 @@ func TestSyncPeerSessionWaitsForOwnerAndChecksIdentity(t *testing.T) {
 					}
 					*out.(*[]peerSync) = []peerSync{st}
 				case "threads.list":
-					if result == "missing" || result == "concurrent" && len(methods) == 2 {
+					if result == "missing" || result == "concurrent" && len(methods) == 2 || result == "missed" && len(methods) < 6 {
 						return nil
 					}
 					ref := domain.ThreadRef{ThreadID: "id", MachineID: "m"}
@@ -153,7 +179,7 @@ func TestSyncPeerSessionWaitsForOwnerAndChecksIdentity(t *testing.T) {
 					}
 					*out.(*[]session) = []session{{Thread: domain.Thread{ID: "id", OwnerMachineID: ref.MachineID, Ref: &ref, ReadOnly: true}}}
 				case "sync.pull":
-					if result == "concurrent" {
+					if (result == "concurrent" || result == "missed") && len(methods) == 3 {
 						return &socketclient.RPCError{Code: "conflict", Message: "conflict: History sync is running"}
 					}
 				default:
@@ -162,13 +188,16 @@ func TestSyncPeerSessionWaitsForOwnerAndChecksIdentity(t *testing.T) {
 				return nil
 			}
 			err := syncPeerSession(t.Context(), call, target, "id")
-			if (err == nil) != (result == "available" || result == "concurrent") {
+			if (err == nil) != (result == "available" || result == "concurrent" || result == "missed") {
 				t.Fatal(err, methods)
 			}
 			if result == "concurrent" && !slices.Equal(methods, []string{"sync.status", "threads.list", "sync.pull", "sync.status", "threads.list"}) {
 				t.Fatal(methods)
 			}
-			if result != "concurrent" && result != "missing" && slices.Contains(methods, "sync.pull") {
+			if result == "missed" && !slices.Equal(methods, []string{"sync.status", "threads.list", "sync.pull", "sync.status", "threads.list", "sync.pull", "threads.list"}) {
+				t.Fatal(methods)
+			}
+			if result != "concurrent" && result != "missed" && result != "missing" && slices.Contains(methods, "sync.pull") {
 				t.Fatal(methods)
 			}
 		})

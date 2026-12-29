@@ -262,18 +262,21 @@ func syncPeerSession(ctx context.Context, call func(context.Context, string, any
 		}
 		return false, nil
 	}
-	if err := wait(); err != nil {
-		return err
-	}
-	if ok, err := available(); err != nil || ok {
-		return err
-	}
-	if err := call(ctx, "sync.pull", target.args(), nil); err != nil {
-		var rpc *socketclient.RPCError
-		if !errors.As(err, &rpc) || !rpc.IsConflict() || !strings.HasSuffix(rpc.Message, ": History sync is running") {
+	for attempt := 0; ; attempt++ {
+		if err := wait(); err != nil {
 			return err
 		}
-		if err := wait(); err != nil {
+		if ok, err := available(); err != nil || ok {
+			return err
+		}
+		err := call(ctx, "sync.pull", target.args(), nil)
+		if err == nil {
+			break
+		}
+		// A background pull may have taken the slot after wait(). Check
+		// its result before requesting the missing history once more.
+		var rpc *socketclient.RPCError
+		if attempt != 0 || !errors.As(err, &rpc) || !rpc.IsConflict() || !strings.HasSuffix(rpc.Message, ": History sync is running") {
 			return err
 		}
 	}
