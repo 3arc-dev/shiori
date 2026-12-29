@@ -2011,8 +2011,10 @@ struct ContentView: View {
                         // Lazy layout can revise the estimated height before the tail is visible.
                         // Keep targeting the last row until it reports its own geometry.
                         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { _ in
-                            guard store.selectedThreadId == thread.id,
-                                  scrollCoalescer.lastMetrics?.position.id != thread.id else { return }
+                            guard store.selectedThreadId == thread.id else { return }
+                            let last = scrollCoalescer.lastMetrics
+                            guard last?.position.id != thread.id
+                                || (visibleEnd == position && last?.latestTurnID != latestTurnID) else { return }
                             scrollCoalescer.schedule(proxy: proxy, targetID: bottomID)
                         }
                         .background(ConversationScrollProbe(owner: scrollCoalescer))
@@ -2030,9 +2032,7 @@ struct ContentView: View {
                         // The old tail can leave the lazy viewport before the new one reports its geometry.
                         // Queued turns advance the finished count and use the existing geometry-based follow.
                         guard visibleEnd == position else { return }
-                        // The lazy row still has the previous reply's frame while the composer shrinks.
-                        // Align the content bottom just as we do after opening a conversation.
-                        scrollCoalescer.schedule(proxy: proxy, targetID: contentSpace)
+                        scrollCoalescer.schedule(proxy: proxy, targetID: bottomID)
                     }
                     .onChange(of: thread.rewindTurnId) {
                         scrollCoalescer.reset()

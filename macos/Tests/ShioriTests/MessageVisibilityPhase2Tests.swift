@@ -1258,7 +1258,7 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
                   let reply = allDescendants(of: LinkTextView.self, in: clip).first(where: { $0.string.hasPrefix("Reply 9") })
             else { return false }
             let space = clip.bounds.maxY - reply.convert(reply.bounds, to: clip).maxY
-            return (minimum...clip.bounds.height).contains(space)
+            return space >= minimum && space < clip.bounds.height
         }
         func atLastReply() -> Bool {
             driver.isExpanded("next-prompt") == false && previousReplyVisible(spaceBelow: 0)
@@ -1277,7 +1277,7 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
         thread.status = .running
         store.selectedThread = thread
         XCTAssertTrue(waitForLayout {
-            editor.string.isEmpty && previousReplyVisible(spaceBelow: 80)
+            editor.string.isEmpty && driver.isExpanded("next-prompt") == false && previousReplyVisible(spaceBelow: 80)
         }, "Expected the new prompt below the previous reply")
 
         thread.turns[10].events = [AgentEventItem(type: "text", text: "New reply")]
@@ -1285,7 +1285,7 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
         XCTAssertTrue(waitForLayout {
             guard let clip = conversationScrollView(in: hosting)?.contentView,
                   let message = allDescendants(of: LinkTextView.self, in: clip).first(where: { $0.string == "New reply" }) else { return false }
-            return clip.bounds.intersects(message.convert(message.bounds, to: clip))
+            return driver.isExpanded("next-prompt") == false && clip.bounds.contains(message.convert(message.bounds, to: clip))
         }, "Expected the new reply to be visible")
     }
 
