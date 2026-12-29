@@ -66,6 +66,8 @@ func TestMain(m *testing.M) {
 }
 
 func fakeProvider() int {
+	// A detached worker can outlive a failed test while waiting for approval.
+	time.AfterFunc(time.Minute, func() { os.Exit(2) })
 	if os.Getenv("SHIORI_WEBHOOK_SECRET") != "" {
 		return 2
 	}
@@ -497,6 +499,8 @@ func newFixture(t *testing.T) fixture {
 	if err := os.WriteFile(fakeCursor, []byte("#!/bin/sh\nSHIORI_TEST_CURSOR=1 SHIORI_TEST_PROVIDER=1 exec \"$SHIORI_TEST_BIN\" \"$@\"\n"), 0700); err != nil {
 		t.Fatal(err)
 	}
+	// A killed core cannot run its deferred MCP and attachment cleanup.
+	t.Setenv("TMPDIR", root)
 	t.Setenv("SHIORI_STATE_DIR", filepath.Join(root, "state"))
 	// Keep agy enabled for tests that use a fake provider binary.
 	// Clear inherited overrides so the test environment is deterministic.
