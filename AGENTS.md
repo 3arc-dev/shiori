@@ -6,6 +6,12 @@
 - Write the title and description in English. Explain what changed, why, and how you verified it.
 - Share the pull request URL and verification results. Merge only when explicitly asked.
 
+# Feature parity
+
+- When a feature lands on macOS or Linux first, add it to the other platform whenever possible.
+- When you add a macOS or Linux feature that users can operate from an iPhone, support it in the iPhone app too.
+- Make all basic operations available through the CLI.
+
 # Shell commands
 
 - Keep the default working directory and prefer running commands directly as shown in [CONTRIBUTING.md](CONTRIBUTING.md), including `mise exec --`, `--package-path macos`, and `-C linux`.
