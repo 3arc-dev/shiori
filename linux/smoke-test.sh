@@ -151,10 +151,10 @@ gdbus() {
     return 1
 }
 swaymsg() {
-    [[ "$*" == "-q [pid=$app title=^Shiori$] kill" ]] || return 1
+    [[ "$*" == "-q [pid=$legacy_pid title=^Shiori$] kill" ]] || return 1
     xdotool key --clearmodifiers ctrl+q
 }
-export app SWAYSOCK=fixture
+export legacy_pid="$app" SWAYSOCK=fixture
 export -f gdbus swaymsg
 check_update 42
 wait "$app"
