@@ -322,4 +322,25 @@ key ctrl+End ctrl+shift+u 3 0 4 2 Return
 wait_for has_input $'9. **check**\ndoneあ'
 quit
 check_state "$id" idle 8 ''
+
+# Use the built binaries in place. Simulate installing from a login shell.
+launch "$link"
+mise() { return 0; }
+busctl() {
+    [[ "$*" == "--user --json=short get-property org.freedesktop.systemd1 /org/freedesktop/systemd1 org.freedesktop.systemd1.Manager Environment" ]] || return 1
+    printf '{"type":"as","data":["DISPLAY=%s","XAUTHORITY="]}\n' "$desktop_display"
+}
+export -f mise busctl
+export desktop_display="$DISPLAY"
+DISPLAY= check_update 0
+wait "$app"
+app=
+wait_for window_ready
+app=$(xdotool getwindowpid "$wid")
+[[ /proc/$app/exe -ef "$gtk_path" ]]
+# A failed launch must fail the installer even after a successful build.
+DISPLAY=invalid check_update 1
+if window_ready; then exit 1; fi
+app=
+desktop_display= DISPLAY= check_update 1
 echo 'GTK smoke test passed.'
