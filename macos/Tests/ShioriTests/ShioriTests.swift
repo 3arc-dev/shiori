@@ -3731,6 +3731,14 @@ final class ShioriTests: XCTestCase {
         )
     }
 
+    func testComposerQuotaResetUsesPickerLanguage() throws {
+        let reset = try XCTUnwrap(Calendar(identifier: .gregorian).date(from:
+            DateComponents(year: 2026, month: 12, day: 30, hour: 12, minute: 12)))
+        let now = reset.addingTimeInterval(-843 * 60)
+        XCTAssertEqual(composerQuotaReset(reset, now: now, language: .japanese), "12/30 12:12（14時間3分後）")
+        XCTAssertTrue(composerQuotaReset(reset, now: now, language: .english).hasSuffix(" (in 14h 3m)"))
+    }
+
     func testQuotaRemainingTimeTextAndPercent() throws {
         let now = try XCTUnwrap(parseISO8601Date("2030-01-01T00:00:00Z"))
         let inDays = try XCTUnwrap(parseISO8601Date("2030-01-05T12:00:00Z"))

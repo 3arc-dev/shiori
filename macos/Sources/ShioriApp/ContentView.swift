@@ -6040,7 +6040,7 @@ private struct QuotaCardView: View {
         return VStack(alignment: .leading, spacing: 4) {
             HStack {
                 if row.window != "-" {
-                    Text(windowName(row.window))
+                    Text(quotaWindowName(row.window, language: uiLanguage))
                         .shioriFont(.subheadline, weight: .medium)
                 }
                 Spacer()
@@ -6085,25 +6085,6 @@ private struct QuotaCardView: View {
         }
     }
 
-    private func windowName(_ window: String) -> String {
-        if window.hasPrefix("gemini-") {
-            return "Gemini · \(windowName(String(window.dropFirst("gemini-".count))))"
-        }
-        if window.hasPrefix("3p-") {
-            return "Claude / GPT · \(windowName(String(window.dropFirst("3p-".count))))"
-        }
-        if let amount = Int(window.dropLast()) {
-            if window.hasSuffix("h") { return "\(amount)h" }
-            if window.hasSuffix("m") { return "\(amount)m" }
-        }
-        return switch window {
-        case "weekly": UIString.contentWeekly.text(uiLanguage)
-        case "monthly": UIString.contentMonthly.text(uiLanguage)
-        case "unknown": UIString.contentUnknownWindow.text(uiLanguage)
-        default: window
-        }
-    }
-
     private func sourceNote(_ note: String) -> String {
         if note.hasPrefix("last seen at ") { return String(format: UIString.tailLastSeen.text(uiLanguage), String(note.dropFirst("last seen at ".count))) }
         if note.hasPrefix("bot read ") { return String(format: UIString.tailBotChecked.text(uiLanguage), String(note.dropFirst("bot read ".count))) }
@@ -6116,21 +6097,40 @@ private struct QuotaCardView: View {
     }
 }
 
-func quotaRemainingTimeText(until resetDate: Date, now: Date = .now) -> String {
+func quotaWindowName(_ window: String, language: UILanguage) -> String {
+    if window.hasPrefix("gemini-") {
+        return "Gemini · \(quotaWindowName(String(window.dropFirst("gemini-".count)), language: language))"
+    }
+    if window.hasPrefix("3p-") {
+        return "Claude / GPT · \(quotaWindowName(String(window.dropFirst("3p-".count)), language: language))"
+    }
+    if let amount = Int(window.dropLast()) {
+        if window.hasSuffix("h") { return "\(amount)h" }
+        if window.hasSuffix("m") { return "\(amount)m" }
+    }
+    return switch window {
+    case "weekly": UIString.contentWeekly.text(language)
+    case "monthly": UIString.contentMonthly.text(language)
+    case "unknown": UIString.contentUnknownWindow.text(language)
+    default: window
+    }
+}
+
+func quotaRemainingTimeText(until resetDate: Date, now: Date = .now, language: UILanguage = .stored()) -> String {
     let remaining = resetDate.timeIntervalSince(now)
-    guard remaining > 0 else { return UIString.contentElapsed.text(UILanguage.stored()) }
+    guard remaining > 0 else { return UIString.contentElapsed.text(language) }
     let totalMinutes = max(1, Int(ceil(remaining / 60)))
     if totalMinutes >= 1440 {
         let days = totalMinutes / 1440
         let hours = (totalMinutes % 1440) / 60
-        return hours > 0 ? String(format: UIString.tailInDaysHours.text(UILanguage.stored()), Int64(days), Int64(hours)) : String(format: UIString.tailInDays.text(UILanguage.stored()), Int64(days))
+        return hours > 0 ? String(format: UIString.tailInDaysHours.text(language), Int64(days), Int64(hours)) : String(format: UIString.tailInDays.text(language), Int64(days))
     }
     if totalMinutes >= 60 {
         let hours = totalMinutes / 60
         let minutes = totalMinutes % 60
-        return minutes > 0 ? String(format: UIString.tailInHoursMinutes.text(UILanguage.stored()), Int64(hours), Int64(minutes)) : String(format: UIString.tailInHours.text(UILanguage.stored()), Int64(hours))
+        return minutes > 0 ? String(format: UIString.tailInHoursMinutes.text(language), Int64(hours), Int64(minutes)) : String(format: UIString.tailInHours.text(language), Int64(hours))
     }
-    return String(format: UIString.tailInMinutes.text(UILanguage.stored()), Int64(totalMinutes))
+    return String(format: UIString.tailInMinutes.text(language), Int64(totalMinutes))
 }
 
 func quotaWindowDurationSeconds(window: String, resetDate: Date, calendar: Calendar = .current) -> TimeInterval? {
