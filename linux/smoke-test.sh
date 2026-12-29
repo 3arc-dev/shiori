@@ -156,12 +156,14 @@ swaymsg() {
 }
 export legacy_pid="$app" SWAYSOCK=fixture
 export -f gdbus swaymsg
+xdotool type 'legacy draft'
 check_update 42
 wait "$app"
+app=
 unset -f gdbus swaymsg
 unset SWAYSOCK
 launch "$other"
-wait_for has_input 'saved on close'
+wait_for has_input 'legacy draft'
 
 # Exercise GdkPixbuf on a real display. The core only accepts JPEGs up to
 # 2048 pixels per side and 160 KiB. Paste an oversized PNG into the draft.
