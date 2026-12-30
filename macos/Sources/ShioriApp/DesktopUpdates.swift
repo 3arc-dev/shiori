@@ -125,7 +125,7 @@ struct DesktopUpdates: View {
                 } else if !s.watching && s.phase != "unmanaged" {
                     action(title("Check for updates", "更新を確認"), ["update", "check"])
                 }
-                if ["awaiting confirmation", "downloading", "verifying", "waiting for idle"].contains(s.phase) {
+                if ["awaiting confirmation", "confirming", "downloading", "verifying", "waiting for idle"].contains(s.phase) {
                     action(title("Cancel", "キャンセル"), ["update", "cancel", s.id])
                 }
             }
@@ -153,10 +153,12 @@ struct DesktopUpdates: View {
                             await request(["settings", "set", "update.channel", channel])
                             guard error == nil, status?.phase == "saved", status?.channel == channel else { saveState = .failed; return }
                         }
-                        if checks != s.checks { await request(["settings", "set", "update.checks", checks]) }
-                        let saved = status?.phase == "saved" && error == nil
+                        if checks != s.checks {
+                            await request(["settings", "set", "update.checks", checks])
+                            guard error == nil, status?.phase == "saved", status?.checks == checks else { saveState = .failed; return }
+                        }
                         await request(["update", "status"])
-                        saveState = saved && status?.checks == checks && status?.channel == channel ? .saved : .failed
+                        saveState = error == nil && status?.checks == checks && status?.channel == channel ? .saved : .failed
                     }
                 }
             }

@@ -241,7 +241,7 @@ func command(ctx context.Context, args []string, version string) (Status, error)
 	}
 	if len(args) == 3 && args[0] == "update" && args[1] == "cancel" {
 		o, err := i.operation()
-		if err != nil || !o.active() || o.applying() || o.ID != args[2] {
+		if err != nil || !o.active() || o.applying() || o.ID != args[2] || time.Now().After(o.Expiry) {
 			return s, stale
 		}
 		if !authenticateContext(ctx, "Cancel Shiori update "+o.Target+" ("+o.ID+")") || ctx.Err() != nil || !i.authorized(actor) {
@@ -252,7 +252,7 @@ func command(ctx context.Context, args []string, version string) (Status, error)
 			return s, err
 		}
 		latest, err := i.operation()
-		if err != nil || latest.ID != o.ID || !latest.active() || latest.applying() {
+		if err != nil || latest.ID != o.ID || !latest.active() || latest.applying() || time.Now().After(latest.Expiry) {
 			barrier.Close()
 			return s, stale
 		}
@@ -277,8 +277,10 @@ func command(ctx context.Context, args []string, version string) (Status, error)
 			return cur.Status, nil
 		}
 		cur.Message = ""
-		e = i.phase(&cur, "cancelled")
-		return cur.Status, e
+		if e = i.phase(&cur, "cancelled"); e != nil {
+			return s, e
+		}
+		return cur.Status, nil
 	}
 	lock, err := i.lock("operation.lock", unix.LOCK_EX)
 	if err != nil {
