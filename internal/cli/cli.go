@@ -20,6 +20,7 @@ import (
 	"github.com/3arc-dev/shiori/internal/runner"
 	"github.com/3arc-dev/shiori/internal/socketapi"
 	"github.com/3arc-dev/shiori/internal/state"
+	"github.com/3arc-dev/shiori/internal/update"
 )
 
 const help = `shiori — manage agent drafts and runs locally
@@ -79,6 +80,8 @@ shiori remote projects --target NAME [--json]
 shiori remote run --target NAME --project NAME|ID [--provider PROVIDER] [--model MODEL] [--effort EFFORT] [--permission-mode MODE] "prompt"
 shiori remote show --target NAME SESSION_ID
 shiori remote answer --target NAME SESSION_ID REQUEST_ID OPTION_ID
+shiori update [check | status [--watch] | confirm ID | cancel ID | recover | --version TAG [--when-idle] [--open]] [--json]
+shiori settings get|set update.channel|update.checks [VALUE]
 shiori --version | -V [--json]
 shiori --help | -h | help
 
@@ -195,6 +198,22 @@ func Run(ctx context.Context, args []string, in io.Reader, out, stderr io.Writer
 		}
 		_, err := fmt.Fprintln(out, Version())
 		return err
+	}
+	if args[0] == "--release-identity" {
+		_, err := fmt.Fprintln(out, release.Version, release.Commit, release.Target())
+		return err
+	}
+	if args[0] == "update" || len(args) > 2 && args[0] == "settings" && strings.HasPrefix(args[2], "update.") {
+		return update.Command(ctx, args, out, Version())
+	}
+	if args[0] != "_serve-ui" && (args[0] != "daemon" || len(args) > 1) {
+		gate, err := update.Enter(false)
+		if err != nil {
+			return err
+		}
+		if gate != nil {
+			defer gate.Close()
+		}
 	}
 	switch args[0] {
 	case "migrate":

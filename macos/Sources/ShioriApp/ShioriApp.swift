@@ -5,6 +5,36 @@ import UserNotifications
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDelegate {
+    private var updateMonitor: Task<Void, Never>?
+
+    func monitorUpdate(_ store: AppStore) {
+        guard updateMonitor == nil,
+              let tag = Bundle.main.object(forInfoDictionaryKey: "ShioriRelease") as? String else { return }
+        let directory = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".local/lib/shiori")
+        let pid = ProcessInfo.processInfo.processIdentifier
+        let args = CommandLine.arguments
+        var launchID = args.firstIndex(of: "--update-launch").flatMap { args.dropFirst($0 + 1).first }
+        updateMonitor = Task { @MainActor in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(400))
+                if let id = launchID, !store.isBooting, store.coreStatus?.version == tag,
+                   NSApp.windows.contains(where: { $0.isVisible && $0.canBecomeMain }) {
+                    let ack = try? JSONEncoder().encode("\(id) \(pid) \(tag)")
+                    try? ack?.write(to: directory.appendingPathComponent("window-ready"), options: .atomic)
+                    launchID = nil
+                }
+                let request = directory.appendingPathComponent("close-window")
+                guard let data = try? Data(contentsOf: request),
+                      (try? JSONDecoder().decode(Int32.self, from: data)) == pid,
+                      !store.isBooting, NSApp.modalWindow == nil, store.pendingConfirmation == nil,
+                      !store.threads.contains(where: { $0.status.isActive && !$0.readOnly }),
+                      await store.flushPendingSave(), store.canQuitForUpdate,
+                      FileManager.default.fileExists(atPath: request.path) else { continue }
+                NSApp.terminate(nil)
+            }
+        }
+    }
+
     var onTerminate: (() -> Void)?
     var hasActiveThreads: (() -> Bool)?
     var onOpenThread: ((String) -> Void)?
@@ -119,6 +149,7 @@ struct ShioriApp: App {
                         store.openIncomingDraft(threadId: threadId)
                     }
                     store.boot()
+                    delegate.monitorUpdate(store)
                 }
                 .background(WindowReopener { handler in
                     delegate.onReopenWindow = handler

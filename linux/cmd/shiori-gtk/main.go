@@ -18,6 +18,7 @@ import (
 	"github.com/3arc-dev/shiori/internal/domain"
 	"github.com/3arc-dev/shiori/internal/release"
 	"github.com/3arc-dev/shiori/internal/socketclient"
+	"github.com/3arc-dev/shiori/internal/update"
 	"github.com/diamondburned/gotk4/pkg/gio/v2"
 	"github.com/diamondburned/gotk4/pkg/glib/v2"
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
@@ -54,6 +55,21 @@ func main() {
 		args := command.Arguments()
 		if ui == nil {
 			ui = newWindow(app)
+			if id := os.Getenv("SHIORI_UPDATE_LAUNCH"); id != "" {
+				os.Unsetenv("SHIORI_UPDATE_LAUNCH")
+				glib.TimeoutAdd(100, func() bool {
+					if !ui.ready || !ui.win.Mapped() {
+						return true
+					}
+					var status struct{ Version string }
+					ui.rpc("app.status", nil, &status, func(err error) {
+						if err == nil && status.Version == release.Version {
+							update.AcknowledgeWindow(id)
+						}
+					})
+					return false
+				})
+			}
 			if ready != nil {
 				ui.win.ConnectMap(sync.OnceFunc(func() {
 					fmt.Fprintln(ready, "ready")
@@ -226,6 +242,16 @@ func newWindow(app *gtk.Application) *window {
 		if int(pid.Int32()) != os.Getpid() {
 			return
 		}
+		if release.Version != "" {
+			if w.hasLocalRun() {
+				return
+			}
+			for _, e := range w.edits {
+				if e.busy || e.problem != "" {
+					return
+				}
+			}
+		}
 		// A previous update may still be waiting for confirmation.
 		for _, top := range gtk.WindowListToplevels() {
 			if dialog, ok := top.(*gtk.Window); ok && dialog.Visible() && dialog.Modal() {
@@ -260,6 +286,9 @@ func binaryPath() (string, error) {
 		if _, err := os.Stat(path); err == nil {
 			return path, nil
 		}
+	}
+	if release.Version != "" {
+		return "", errors.New("Missing bundled Shiori core")
 	}
 	path, err := exec.LookPath("shiori")
 	if err != nil {

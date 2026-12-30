@@ -22,6 +22,7 @@ import (
 	"github.com/3arc-dev/shiori/internal/remote"
 	"github.com/3arc-dev/shiori/internal/socketapi"
 	"github.com/3arc-dev/shiori/internal/state"
+	"github.com/3arc-dev/shiori/internal/update"
 	"github.com/3arc-dev/shiori/internal/wire"
 )
 
@@ -85,6 +86,17 @@ func (c *commandLine) serve(args []string, inherited, daemon bool) (serveErr err
 	if err != nil {
 		return err
 	}
+	admission, err := update.Enter(inherited || daemon)
+	if err != nil {
+		return err
+	}
+	if admission != nil {
+		defer func() {
+			if admission != nil {
+				admission.Close()
+			}
+		}()
+	}
 	c.store, err = state.Open(root)
 	if err != nil {
 		return err
@@ -105,28 +117,43 @@ func (c *commandLine) serve(args []string, inherited, daemon bool) (serveErr err
 	if c.store.FreshlyCreated() {
 		warn(fmt.Errorf("[shiori] Created a new state directory: %s", c.store.Root()))
 	}
-	if err := c.reconcile(); err != nil {
-		warn(err)
+	probing := update.Probing()
+	if !probing {
+		if err := c.reconcile(); err != nil {
+			warn(err)
+		}
 	}
 	sweep := time.NewTicker(time.Hour)
 	defer sweep.Stop()
 	swept := make(chan struct{})
 	go func() {
 		defer close(swept)
+		var tick time.Time
 		for {
+			gate, ok := update.WaitReady(ctx)
+			if !ok {
+				return
+			}
+			if !tick.IsZero() {
+				if err := c.store.Update(func(tx *state.Tx) error {
+					return errors.Join(tx.AutoArchive(tick), tx.Sweep(tick, state.ArchiveDays()))
+				}); err != nil {
+					warn(err)
+				}
+			}
 			if err := c.store.CompactPurgedHistory(ctx); err != nil && ctx.Err() == nil {
 				warn(err)
 			}
 			if err := c.store.CompressArchivedHistory(ctx); err != nil && ctx.Err() == nil {
 				warn(err)
 			}
+			if gate != nil {
+				gate.Close()
+			}
 			select {
 			case <-ctx.Done():
 				return
-			case now := <-sweep.C:
-				if err := c.store.Update(func(tx *state.Tx) error { return errors.Join(tx.AutoArchive(now), tx.Sweep(now, state.ArchiveDays())) }); err != nil {
-					warn(err)
-				}
+			case tick = <-sweep.C:
 			}
 		}
 	}()
@@ -192,6 +219,29 @@ func (c *commandLine) serve(args []string, inherited, daemon bool) (serveErr err
 			mu.Unlock()
 		}()
 		methods := c.uiMethods(ui, warn)
+		if admission != nil {
+			admission.Close()
+			admission = nil
+		}
+		started := make(chan struct{})
+		defer func() { cancel(); <-started }()
+		go func() {
+			defer close(started)
+			gate, ok := update.WaitReady(ctx)
+			if !ok {
+				return
+			}
+			if probing {
+				if err := c.reconcile(); err != nil {
+					warn(err)
+				}
+				ui.StartPending()
+			}
+			if gate != nil {
+				gate.Close()
+			}
+			update.Daily(ctx)
+		}()
 		instance, err := domain.NewID()
 		if err != nil {
 			return err
@@ -213,8 +263,47 @@ func (c *commandLine) serve(args []string, inherited, daemon bool) (serveErr err
 		})
 		if daemon {
 			remoteMethods := c.httpsMethods(ui, methods)
-			stopRemote := setupRemote(ctx, c.store, instance, methods, remoteMethods, warn)
-			defer stopRemote()
+			update.Guard(remoteMethods, false)
+			if probing {
+				// The mux snapshots its registry. Register the routes synchronously and
+				// publish the independent handler table only once startup work is admitted.
+				ready := make(chan struct{})
+				handlers := socketapi.Methods{}
+				for name, route := range wire.Routes {
+					if route.Listeners&wire.Daemon == 0 || methods[name] != nil || !(strings.HasPrefix(name, "targets.") || strings.HasPrefix(name, "remote.") || strings.HasPrefix(name, "sync.")) {
+						continue
+					}
+					methods[name] = func(ctx context.Context, raw json.RawMessage) (any, *socketapi.Error) {
+						select {
+						case <-ready:
+							if h := handlers[name]; h != nil {
+								return h(ctx, raw)
+							}
+						default:
+						}
+						return nil, &socketapi.Error{Code: "unavailable", Message: "Host services are starting"}
+					}
+				}
+				done := make(chan struct{})
+				go func() {
+					defer close(done)
+					gate, ok := update.WaitReady(ctx)
+					if !ok {
+						return
+					}
+					stopRemote := setupRemote(ctx, c.store, instance, handlers, remoteMethods, warn)
+					close(ready)
+					if gate != nil {
+						gate.Close()
+					}
+					defer stopRemote()
+					<-ctx.Done()
+				}()
+				defer func() { cancel(); <-done }()
+			} else {
+				stopRemote := setupRemote(ctx, c.store, instance, methods, remoteMethods, warn)
+				defer stopRemote()
+			}
 		}
 		listener, cleanup, listenErr := socketapi.Listen(c.store.Root())
 		if listenErr != nil {
@@ -232,6 +321,7 @@ func (c *commandLine) serve(args []string, inherited, daemon bool) (serveErr err
 				}
 				named := c.namedMethods(namedUI, warn)
 				addNotificationMethods(ctx, named, ui, notify)
+				update.Guard(named, false)
 				if err := socketapi.ServeNamed(ctx, listener, named, wire.ReadSocket|wire.Notifications); err != nil {
 					warn(err)
 				}
@@ -239,6 +329,7 @@ func (c *commandLine) serve(args []string, inherited, daemon bool) (serveErr err
 			defer func() { cancel(); <-done; cleanup() }()
 		}
 		if inherited {
+			update.Guard(methods, true)
 			socketapi.ServeUI(ctx, uiConn, methods, cancel)
 			return nil
 		}
@@ -284,6 +375,7 @@ func (c *commandLine) serve(args []string, inherited, daemon bool) (serveErr err
 				}
 			}
 		}
+		update.Guard(methods, true)
 		return socketapi.ServeNamed(ctx, uiListener, methods, wire.UI|wire.Daemon)
 	}
 	var ready []string
