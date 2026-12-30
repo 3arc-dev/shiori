@@ -52,6 +52,23 @@ func TestCodexAppServerStreamingAndTools(t *testing.T) {
 	}
 }
 
+func TestCodexAppServerSeparatesMessagesButKeepsDeltasContinuous(t *testing.T) {
+	p := NewCodexAppServerParser()
+	first := p.Parse("item/agentMessage/delta", appServerParams(t, `{"itemId":"m1","delta":"First"}`))
+	continued := p.Parse("item/agentMessage/delta", appServerParams(t, `{"itemId":"m1","delta":" update."}`))
+	second := p.Parse("item/agentMessage/delta", appServerParams(t, `{"itemId":"m2","delta":"Second update."}`))
+
+	if got := first.Events[0].Value["text"]; got != "First" {
+		t.Fatalf("first message = %q", got)
+	}
+	if got := continued.Events[0].Value["text"]; got != " update." {
+		t.Fatalf("same-message delta was separated: got %q", got)
+	}
+	if got := second.Events[0].Value["text"]; got != "\n\nSecond update." {
+		t.Fatalf("new message was not separated: got %q", got)
+	}
+}
+
 func TestCodexAppServerUsageAndFailure(t *testing.T) {
 	p := NewCodexAppServerParser()
 	p.Parse("thread/tokenUsage/updated", appServerParams(t, `{"tokenUsage":{"last":{"totalTokens":5},"total":{"totalTokens":105}}}`))
