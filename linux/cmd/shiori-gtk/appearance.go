@@ -305,22 +305,17 @@ func (w *window) applyStyle() {
 		name = forced
 	}
 	name = strings.ToLower(name)
-	// Read the rendered palette, including third-party themes without a dark suffix.
-	nativeDark := s.ObjectProperty("gtk-application-prefer-dark-theme") == true || strings.Contains(name, "dark") || name == "highcontrastinverse"
+	// Explicit GTK_THEME variants take precedence over the portal preference.
+	w.desktopDark = strings.Contains(name, "dark") || name == "highcontrastinverse" || forced == "" && s.ObjectProperty("gtk-application-prefer-dark-theme") == true
+	systemScheme := s.ObjectProperty(scheme)
+	if modern && forced == "" && (systemScheme == gtkDark || systemScheme == gtkLight) {
+		w.desktopDark = systemScheme == gtkDark
+	}
+	nativeDark := w.desktopDark
 	if bg, ok := w.win.StyleContext().LookupColor("theme_bg_color"); ok {
 		nativeDark = .2126*bg.Red()+.7152*bg.Green()+.0722*bg.Blue() < .5
-	}
-	w.desktopDark = nativeDark
-	if strings.HasSuffix(name, ":dark") || strings.HasSuffix(name, ":hc-dark") {
-		w.desktopDark = true
-	} else if strings.HasSuffix(name, ":light") || strings.HasSuffix(name, ":hc") {
-		w.desktopDark = false
-	} else if modern && forced == "" {
-		switch s.ObjectProperty(scheme) {
-		case gtkDark:
-			w.desktopDark = true
-		case gtkLight:
-			w.desktopDark = false
+		if (forced == "" && systemScheme != gtkDark && systemScheme != gtkLight) || (forced != "" && !strings.Contains(forced, ":")) {
+			w.desktopDark = nativeDark
 		}
 	}
 	t := w.activeTheme(w.prefs.themePreferences)
