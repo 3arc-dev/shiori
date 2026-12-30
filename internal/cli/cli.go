@@ -82,7 +82,7 @@ shiori remote show --target NAME SESSION_ID
 shiori remote answer --target NAME SESSION_ID REQUEST_ID OPTION_ID
 shiori update [check | status [--watch] | confirm ID | cancel ID | recover | --version TAG [--when-idle] [--open]] [--json]
 shiori settings get|set update.channel|update.checks [VALUE]
-shiori --version | -V
+shiori --version | -V [--json]
 shiori --help | -h | help
 
 show --json omits tool input and output, raw events and thoughts by default.
@@ -190,6 +190,12 @@ func Run(ctx context.Context, args []string, in io.Reader, out, stderr io.Writer
 		return err
 	}
 	if args[0] == "--version" || args[0] == "-V" {
+		if len(args) == 2 && args[1] == "--json" {
+			return c.json(map[string]string{"version": Version(), "commit": release.Commit})
+		}
+		if len(args) != 1 {
+			return errors.New("Usage: shiori --version [--json]")
+		}
 		_, err := fmt.Fprintln(out, Version())
 		return err
 	}

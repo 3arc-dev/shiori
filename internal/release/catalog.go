@@ -38,6 +38,9 @@ func ValidTag(tag string) bool { return tagPattern.MatchString(tag) }
 func Compare(a, b string) int {
 	parts := func(tag string) [5]int {
 		m := tagPattern.FindStringSubmatch(tag)
+		if m == nil {
+			return [5]int{-1}
+		}
 		var v [5]int
 		for i := range v {
 			if i == 3 {
