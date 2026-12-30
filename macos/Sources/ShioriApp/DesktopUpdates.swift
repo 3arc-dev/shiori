@@ -7,7 +7,7 @@ private struct UpdateStatus: Decodable, Sendable {
     var withdrawn: Bool
 
     var watching: Bool {
-        ["confirming", "downloading", "verifying", "waiting for idle",
+        ["authorizing recovery", "confirming", "downloading", "verifying", "waiting for idle",
          "restarting", "checking startup", "restoring"].contains(phase)
     }
 }
@@ -42,7 +42,7 @@ struct DesktopUpdates: View {
             let data = pipe.fileHandleForReading.readDataToEndOfFile()
             process.waitUntilExit()
             let result = try JSONDecoder().decode(UpdateStatus.self, from: data)
-            if process.terminationStatus != 0 && result.phase != "available" && result.phase != "unmanaged" {
+            if process.terminationStatus != 0 && result.phase == "saved" {
                 throw CocoaError(.executableRuntimeMismatch)
             }
             return result
@@ -67,13 +67,20 @@ struct DesktopUpdates: View {
         error = nil
         do {
             let report = try await Self.command(arguments)
+            if report.phase == "unavailable" {
+                error = report.message
+                if arguments != ["update", "status"] {
+                    status = try await Self.command(["update", "status"])
+                }
+                return
+            }
             if status == nil {
                 preview = report.channel == "preview"
                 daily = report.checks == "daily"
             }
             status = report
         } catch {
-            self.error = "Could not reach the local updater."
+            self.error = title("Could not reach the local updater.", "更新ツールに接続できませんでした。")
         }
     }
 
@@ -95,7 +102,7 @@ struct DesktopUpdates: View {
             if let error { Text(error).foregroundStyle(.red) }
             if let s = status {
                 Text(s.target.isEmpty ? s.phase : "\(s.phase) · \(s.target)").font(.headline)
-                if s.withdrawn { Text("Installed release withdrawn").foregroundStyle(.red) }
+                if s.withdrawn { Text(title("Installed release withdrawn", "インストール済みの版は撤回済みです")).foregroundStyle(.red) }
                 if !s.message.isEmpty { Text(s.message).textSelection(.enabled) }
                 if s.runs + s.approvals + s.queued > 0 {
                     Text("\(s.runs) running, \(s.approvals) approvals, \(s.queued) queued")
@@ -114,7 +121,7 @@ struct DesktopUpdates: View {
                     action(title("Confirm installation", "インストールを承認"), ["update", "confirm", s.id])
                 } else if s.phase == "recovery required" {
                     action(title("Retry recovery", "復旧を再試行"), ["update", "recover"])
-                } else if !s.watching {
+                } else if !s.watching && s.phase != "unmanaged" {
                     action(title("Check for updates", "更新を確認"), ["update", "check"])
                 }
                 if ["awaiting confirmation", "downloading", "verifying", "waiting for idle"].contains(s.phase) {
@@ -152,7 +159,7 @@ struct DesktopUpdates: View {
                     }
                 }
             }
-            .disabled(loading || s.watching || s.phase == "awaiting confirmation" || s.phase == "unmanaged" || Bundle.main.object(forInfoDictionaryKey: "ShioriRelease") == nil)
+            .disabled(loading || s.watching || s.phase == "awaiting confirmation" || s.phase == "unmanaged" || s.phase == "recovery required" || Bundle.main.object(forInfoDictionaryKey: "ShioriRelease") == nil)
         }
     }
 }

@@ -47,7 +47,7 @@ type operation struct {
 }
 
 func (o operation) applying() bool {
-	return o.Phase == "restarting" || o.Phase == "checking startup" || o.Phase == "restoring" || o.Phase == "recovery required"
+	return o.Phase == "authorizing recovery" || o.Phase == "restarting" || o.Phase == "checking startup" || o.Phase == "restoring" || o.Phase == "recovery required"
 }
 func (o operation) active() bool {
 	return o.applying() || o.Phase == "confirming" || o.Phase == "awaiting confirmation" || o.Phase == "downloading" || o.Phase == "verifying" || o.Phase == "waiting for idle"
@@ -178,6 +178,13 @@ func command(ctx context.Context, args []string, version string) (Status, error)
 		}
 		if o.ID != "" {
 			s = o.Status
+			if o.applying() && o.Phase != "recovery required" {
+				if owner, e := i.lock("operation.lock", unix.LOCK_EX); e == nil {
+					owner.Close()
+					s.Phase = "recovery required"
+					s.Message = repair.Error()
+				}
+			}
 			s.Settings = p
 			s.Installed = r.Asset.Tag
 		} else {
@@ -239,12 +246,18 @@ func command(ctx context.Context, args []string, version string) (Status, error)
 			return s, stale
 		}
 		if exe != i.tool || slices.Contains(args, "--launch") {
+			if err = i.save("accepted", ""); err != nil {
+				return s, err
+			}
 			lock.Close()
 			if err = launch(i.tool, "recover-"+o.ID); err != nil {
 				return s, err
 			}
-			o.Phase = "restoring"
-			return o.Status, nil
+			if err = wait(func() bool { var id string; return i.load("accepted", &id) == nil && id == "recover-"+o.ID }); err != nil {
+				return s, err
+			}
+			latest, err := i.operation()
+			return latest.Status, err
 		}
 		if !authenticate("Restore Shiori " + o.Old.Asset.Tag) {
 			return s, noPrompt

@@ -45,8 +45,16 @@ func Apply(id string) error {
 	defer lock.Close()
 	o, err := i.operation()
 	if err == nil && o.applying() && id == "recover-"+o.ID {
+		o.Message = "Authenticate to restore the previous installation."
+		if err = i.phase(&o, "authorizing recovery"); err != nil {
+			return err
+		}
+		if err = i.save("accepted", id); err != nil {
+			return err
+		}
 		if !authenticate("Restore Shiori " + o.Old.Asset.Tag) {
-			return noPrompt
+			o.Message = noPrompt.Error()
+			return errors.Join(noPrompt, i.phase(&o, "recovery required"))
 		}
 		return i.recover(&o)
 	}
