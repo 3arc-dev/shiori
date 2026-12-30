@@ -139,6 +139,7 @@ func (w *window) openSettings(sectionName string) {
 		{"Permissions", w.permissionSettings},
 		{"Auto-approval", w.approvalSettings},
 		{"Device Sharing", func(win *gtk.Window, panel *gtk.Box) { leavePeer = w.peerSettings(win, panel) }},
+		{"Updates", w.updateSettings},
 		{"About", w.about},
 	}
 	panels := map[string]*gtk.Box{}

@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/3arc-dev/shiori/internal/release"
+	"github.com/3arc-dev/shiori/internal/runner"
 	"golang.org/x/sys/unix"
 )
 
@@ -40,6 +41,7 @@ type Status struct {
 }
 type operation struct {
 	Proposer, Confirmer authority
+	Owner               runner.Identity
 	Status
 	Asset                          release.Asset
 	Expiry                         time.Time
@@ -49,7 +51,7 @@ type operation struct {
 }
 
 func (o operation) applying() bool {
-	return o.Phase == "restarting" || o.Phase == "checking startup" || o.Phase == "restoring" || o.Phase == "recovery required"
+	return o.Phase == "authorizing recovery" || o.Phase == "restarting" || o.Phase == "checking startup" || o.Phase == "restoring" || o.Phase == "recovery required"
 }
 func (o operation) active() bool {
 	return o.applying() || o.Phase == "confirming" || o.Phase == "awaiting confirmation" || o.Phase == "downloading" || o.Phase == "verifying" || o.Phase == "waiting for idle"
@@ -162,6 +164,9 @@ func command(ctx context.Context, args []string, version string) (Status, error)
 		return s, nil
 	}
 	r, err := i.receipt()
+	if errors.Is(err, unmanaged) {
+		s.Phase = "unmanaged"
+	}
 	if errors.Is(err, unmanaged) && slices.Equal(args, []string{"update", "status"}) {
 		s.Phase = "unmanaged"
 		s.Message = unmanaged.Error()
@@ -173,8 +178,8 @@ func command(ctx context.Context, args []string, version string) (Status, error)
 	exe, _ := os.Executable()
 	exe, _ = filepath.EvalSymlinks(exe)
 	if exe != i.tool && exe != i.core() {
+		s.Phase, s.Message = "unmanaged", unmanaged.Error()
 		if slices.Equal(args, []string{"update", "status"}) {
-			s.Phase, s.Message = "unmanaged", unmanaged.Error()
 			return s, nil
 		}
 		return s, unmanaged
@@ -195,7 +200,21 @@ func command(ctx context.Context, args []string, version string) (Status, error)
 		}
 		if o.ID != "" {
 			s = o.Status
-			if o.active() && !o.applying() && time.Now().After(o.Expiry) {
+			if o.applying() && o.Phase != "recovery required" {
+				// Status must never compete with the helper for the operation lock.
+				owner, e := runner.Identify(o.Owner.PID)
+				if o.Owner.PID <= 0 || errors.Is(e, os.ErrNotExist) || errors.Is(e, os.ErrPermission) || e == nil && owner != o.Owner {
+					latest, readErr := i.operation()
+					if readErr != nil {
+						return s, readErr
+					}
+					s = latest.Status
+					if latest.applying() && latest.Owner == o.Owner && latest.Phase != "recovery required" {
+						s.Phase = "recovery required"
+						s.Message = repair.Error()
+					}
+				}
+			} else if o.active() && !o.applying() && time.Now().After(o.Expiry) {
 				s.Phase = "expired"
 				s.Message = stale.Error()
 			}
@@ -270,9 +289,35 @@ func command(ctx context.Context, args []string, version string) (Status, error)
 	if err != nil {
 		return s, err
 	}
-	if slices.Equal(args, []string{"update", "recover"}) {
+	if slices.Equal(args, []string{"update", "recover"}) || slices.Equal(args, []string{"update", "recover", "--launch"}) {
 		if !o.applying() {
 			return s, stale
+		}
+		if exe != i.tool || slices.Contains(args, "--launch") {
+			if err = i.save("accepted", ""); err != nil {
+				return s, err
+			}
+			lock.Close()
+			if err = launch(i.tool, "recover-"+o.ID); err != nil {
+				return s, err
+			}
+			if err = wait(func() bool { var id string; return i.load("accepted", &id) == nil && id == "recover-"+o.ID }); err != nil {
+				return s, err
+			}
+			latest, err := i.operation()
+			if err != nil {
+				return s, err
+			}
+			if latest.ID != o.ID {
+				return s, stale
+			}
+			if latest.Phase == "recovery required" {
+				if latest.Message == noPrompt.Error() {
+					return latest.Status, noPrompt
+				}
+				return latest.Status, repair
+			}
+			return latest.Status, nil
 		}
 		if !authenticate("Restore Shiori " + o.Old.Asset.Tag) {
 			return s, noPrompt
@@ -323,8 +368,12 @@ func command(ctx context.Context, args []string, version string) (Status, error)
 		if !authenticate("Set Shiori updates to " + s.Channel + " / " + s.Checks) {
 			return s, noPrompt
 		}
+		if err = i.save("preferences", s.Settings); err != nil {
+			s.Settings = p
+			return s, err
+		}
 		s.Phase = "saved"
-		return s, i.save("preferences", s.Settings)
+		return s, nil
 	}
 	if len(args) == 3 && args[0] == "update" && args[1] == "confirm" {
 		if o.Phase != "awaiting confirmation" || o.ID != args[2] {
@@ -398,6 +447,9 @@ func command(ctx context.Context, args []string, version string) (Status, error)
 	}
 	s.Target, s.Total, s.Withdrawn = a.Tag, a.Size, withdrawn
 	if err = i.blockers(&s); err != nil && (!s.WhenIdle || !errors.Is(err, busy)) {
+		if errors.Is(err, busy) {
+			s.Phase = "available"
+		}
 		return s, err
 	}
 	s.ID = rand.Text()

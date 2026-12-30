@@ -65,6 +65,7 @@ func main() {
 					ui.rpc("app.status", nil, &status, func(err error) {
 						if err == nil && status.Version == release.Version {
 							update.AcknowledgeWindow(id)
+							ui.updateOutcome()
 						}
 					})
 					return false
