@@ -16,6 +16,7 @@ import (
 	"github.com/3arc-dev/shiori/internal/runner"
 	"github.com/3arc-dev/shiori/internal/socketapi"
 	"github.com/3arc-dev/shiori/internal/state"
+	"github.com/3arc-dev/shiori/internal/update"
 )
 
 const acpCapacity = 4
@@ -100,6 +101,14 @@ func NewUIWithNotifications(ctx context.Context, store *state.Store, warn func(e
 	}
 	// Lookup reads the OpenCodeGo API key from local/config.json.
 	ui.Lookup.root = store.Root()
+	if !update.Probing() {
+		ui.StartPending()
+	}
+	return ui, nil
+}
+
+func (ui *UI) StartPending() {
+	store, warn := ui.store, ui.warn
 	var ready []string
 	var crashed []string
 	if err := store.Read(func(tx *state.Tx) error {
@@ -116,7 +125,6 @@ func NewUIWithNotifications(ctx context.Context, store *state.Store, warn func(e
 	for _, id := range crashed {
 		ui.autoResumeCrashed(id)
 	}
-	return ui, nil
 }
 
 func (u *UI) Close() {
@@ -367,7 +375,17 @@ func (u *UI) startJobLocked(started state.Started, use, retire *acpSession) *uiR
 	}
 	u.active[started.Thread.ID] = job
 	u.jobs.Add(1)
-	go u.execute(ctx, job, use, retire)
+	// Hold admission through asynchronous completion hooks and queue delivery.
+	gate, err := update.Enter(false)
+	if err != nil {
+		u.warn(err)
+	}
+	go func() {
+		if gate != nil {
+			defer gate.Close()
+		}
+		u.execute(ctx, job, use, retire)
+	}()
 	return job
 }
 

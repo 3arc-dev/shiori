@@ -37,6 +37,10 @@ func paths() (installation, error) {
 	if err != nil || !filepath.IsAbs(home) {
 		return installation{}, invalid
 	}
+	home, err = filepath.EvalSymlinks(home)
+	if err != nil {
+		return installation{}, invalid
+	}
 	root, err := statepath.DefaultRoot()
 	if err != nil {
 		return installation{}, invalid
@@ -144,10 +148,8 @@ func (i installation) catalog(ctx context.Context, pin string, data []byte) (rel
 func (i installation) probe(dir string, a release.Asset) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
-	out, err := exec.CommandContext(ctx, filepath.Join(dir, i.cli), "--release-identity").Output()
-	if err != nil || strings.TrimSpace(string(out)) != a.Tag+" "+a.Commit+" "+a.Target {
-		return invalid
-	}
+	var out []byte
+	var err error
 	if runtime.GOOS == "linux" {
 		out, err = exec.CommandContext(ctx, filepath.Join(dir, i.gui), "--version").Output()
 		if err != nil || strings.TrimSpace(string(out)) != a.Tag+" "+a.Commit {
@@ -163,6 +165,10 @@ func (i installation) probe(dir string, a release.Asset) error {
 				return invalid
 			}
 		}
+	}
+	out, err = exec.CommandContext(ctx, filepath.Join(dir, i.cli), "--release-identity").Output()
+	if err != nil || strings.TrimSpace(string(out)) != a.Tag+" "+a.Commit+" "+a.Target {
+		return invalid
 	}
 	return nil
 }
@@ -186,6 +192,9 @@ func copyExclusive(src, dest string) error {
 
 // Bootstrap is invoked only from an independently verified copy of the recovery tool.
 func Bootstrap(pin, catalog, archive string) (err error) {
+	if os.Getenv("SHIORI_STATE_DIR") != "" || os.Getenv("XDG_STATE_HOME") != "" {
+		return errors.New("bootstrap requires the default state root")
+	}
 	i, err := paths()
 	if err != nil {
 		return err
@@ -245,6 +254,16 @@ func Bootstrap(pin, catalog, archive string) (err error) {
 			os.Remove(i.tool)
 		}
 	}()
+	if runtime.GOOS == "darwin" {
+		if err = copyExclusive(filepath.Join(payload, "Contents/Resources/bin/shiori-auth"), i.file("shiori-auth")); err != nil {
+			return err
+		}
+		defer func() {
+			if err != nil {
+				os.Remove(i.file("shiori-auth"))
+			}
+		}()
+	}
 	if err = os.Rename(payload, i.current); err != nil {
 		return err
 	}
@@ -265,7 +284,25 @@ func Bootstrap(pin, catalog, archive string) (err error) {
 		if err = os.MkdirAll(filepath.Dir(dest), 0755); err != nil {
 			return err
 		}
-		if err = os.Symlink(target, dest); err != nil {
+		if strings.HasSuffix(rel, ".desktop") {
+			data, e := os.ReadFile(target)
+			if e != nil {
+				return e
+			}
+			if strings.ContainsAny(i.home, "\\\"$`%\n") {
+				return invalid
+			}
+			entry := strings.Replace(string(data), "Exec=shiori-gtk ", "Exec=\""+filepath.Join(i.home, ".local/bin/shiori-gtk")+"\" ", 1)
+			f, e := os.OpenFile(dest, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0644)
+			if e != nil {
+				return e
+			}
+			_, e = f.WriteString(entry)
+			if err = errors.Join(e, f.Sync(), f.Close()); err != nil {
+				os.Remove(dest)
+				return err
+			}
+		} else if err = os.Symlink(target, dest); err != nil {
 			return fmt.Errorf("existing desktop integration preserved: %s", rel)
 		}
 		defer func() {

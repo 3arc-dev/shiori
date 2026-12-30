@@ -13,7 +13,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         let directory = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".local/lib/shiori")
         let pid = ProcessInfo.processInfo.processIdentifier
         let args = CommandLine.arguments
-        var launchID = args.dropFirst().first == "--update-launch" ? args.dropFirst(2).first : nil
+        var launchID = args.firstIndex(of: "--update-launch").flatMap { args.dropFirst($0 + 1).first }
         updateMonitor = Task { @MainActor in
             while !Task.isCancelled {
                 try? await Task.sleep(for: .milliseconds(400))

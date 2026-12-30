@@ -65,7 +65,10 @@ Use a clean account for trials. For migration, finish work, save drafts, back up
 stop the old GUI and daemon, preserve the old unit and binaries, and remove any conflicting
 entry points from service. Use the default state directory. Linux requires a systemd user
 manager, a graphical login with a policy agent, zenity, pkcheck, gdbus and notify-send.
-Mac requires a logged-in desktop. The Mac path is experimental and ad hoc only.
+A system administrator must provision the packaged dev.3arc.shiori.policy under
+/usr/share/polkit-1/actions/ for the desktop agent to authenticate the current user.
+It authorizes no privileged operation. Missing authentication leaves the request pending.
+Mac uses LocalAuthentication in the login session. The Mac path is experimental and ad hoc only.
 Run the verified recovery executable with `bootstrap PUBLIC_PIN CATALOG ARCHIVE`,
 where PUBLIC_PIN is the Base64 public key. Bootstrap accepts the newest eligible signed
 target including previews. It refuses existing installations and entry points. It installs

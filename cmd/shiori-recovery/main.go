@@ -17,7 +17,7 @@ func main() {
 		err = update.Bootstrap(args[1], args[2], args[3])
 	case len(args) == 2 && args[0] == "apply":
 		err = update.Apply(args[1])
-	case len(args) == 1 && (args[0] == "recover" || args[0] == "status"):
+	case (len(args) == 1 || len(args) == 2 && args[1] == "--json") && (args[0] == "recover" || args[0] == "status"):
 		err = update.Command(context.Background(), append([]string{"update"}, args...), os.Stdout, "")
 	default:
 		fmt.Fprintln(os.Stderr, "usage: shiori-recovery bootstrap PUBLIC_PIN CATALOG ARCHIVE | status | recover")

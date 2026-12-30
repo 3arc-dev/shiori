@@ -448,3 +448,29 @@ func (tx *Tx) completeHandoff(r incomingHandoff, deviceID string) (HandoffAccept
 	}
 	return tx.acceptance(r, deviceID)
 }
+
+// PreparedHandoffs counts drafts whose durable receipt is still outstanding.
+func (tx *Tx) PreparedHandoffs() (int, error) {
+	entries, err := os.ReadDir(filepath.Join(tx.handoffDir(), "incoming"))
+	if errors.Is(err, os.ErrNotExist) {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, err
+	}
+	count := 0
+	for _, entry := range entries {
+		id, ok := strings.CutSuffix(entry.Name(), ".json")
+		if !ok {
+			continue
+		}
+		r, err := tx.incoming(id)
+		if err != nil {
+			return 0, err
+		}
+		if r.Prepared != nil {
+			count++
+		}
+	}
+	return count, nil
+}

@@ -124,9 +124,9 @@ func unpack(name, dest string, asset release.Asset) error {
 		}
 		return nil
 	}
-	required := []string{"bin/shiori", "bin/shiori-gtk", "share/applications/dev._3arc.shiori.desktop", "share/shiori/Base16/catalog.json", "share/shiori/Mermaid/mermaid.min.js", "share/shiori/LICENSE"}
+	required := []string{"bin/shiori", "bin/shiori-gtk", "share/applications/dev._3arc.shiori.desktop", "share/shiori/Base16/catalog.json", "share/shiori/Mermaid/mermaid.min.js", "share/shiori/LICENSE", "share/icons/hicolor/1024x1024/apps/dev.3arc.shiori.png"}
 	if mac {
-		required = []string{"Contents/MacOS/shiori", "Contents/Resources/bin/shiori", "Contents/Info.plist"}
+		required = []string{"Contents/MacOS/shiori", "Contents/Resources/bin/shiori", "Contents/Resources/bin/shiori-auth", "Contents/Info.plist"}
 		z, err := zip.OpenReader(name)
 		if err != nil {
 			return errArchive

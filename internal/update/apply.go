@@ -3,6 +3,7 @@ package update
 import (
 	"context"
 	"crypto/rand"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -56,7 +57,11 @@ func Apply(id string) error {
 		return err
 	}
 	msg := fmt.Sprintf("Install Shiori %s (%s) and restart running components?\nChannel %s. Wait for idle: %t. Open app: %t.\nRequest %s\nSHA-256 %s", o.Target, o.Installed, o.Channel, o.WhenIdle, o.Open, id, o.Asset.SHA256)
-	if !authenticate(msg) {
+	approved := authenticate(msg)
+	if i.cancelled(&o) {
+		return i.phase(&o, "cancelled")
+	}
+	if !approved {
 		o.Phase = "awaiting confirmation"
 		o.Message = noPrompt.Error()
 		return i.save("operation", o)
@@ -205,6 +210,18 @@ func (i installation) install(ctx context.Context, o *operation) error {
 	if (o.HadGUI || o.Open) && !desktop() {
 		return invalid
 	}
+	if o.Open || o.HadGUI {
+		var config struct{ Daemon struct{ Enabled bool } }
+		data, e := os.ReadFile(filepath.Join(i.root, "local/config.json"))
+		if e == nil {
+			if json.Unmarshal(data, &config) != nil {
+				return invalid
+			}
+		} else if !errors.Is(e, os.ErrNotExist) {
+			return e
+		}
+		o.StartDaemon = config.Daemon.Enabled
+	}
 	o.HadDaemon, err = i.daemon()
 	if err != nil {
 		return err
@@ -310,7 +327,7 @@ func (i installation) start(o *operation, a release.Asset) error {
 	if err := i.probe(i.current, a); err != nil {
 		return err
 	}
-	if o.HadDaemon {
+	if o.HadDaemon || o.StartDaemon {
 		running, err := i.daemon()
 		if err != nil {
 			return err
@@ -368,7 +385,14 @@ func (i installation) recover(o *operation) error {
 	}
 	o.Message = "Restored " + o.Old.Asset.Tag + " after failed update to " + o.Target
 	notify(o.Message)
-	return i.phase(o, "rolled back")
+	if err := i.phase(o, "rolled back"); err != nil {
+		return err
+	}
+	stage := i.current + ".stage-" + o.ID
+	if sum, e := treeDigest(stage); e == nil && sum == o.Tree {
+		_ = os.RemoveAll(stage)
+	}
+	return nil
 }
 func (i installation) restore(o *operation) error {
 	current, err := treeDigest(i.current)

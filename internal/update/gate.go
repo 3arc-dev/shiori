@@ -27,13 +27,16 @@ func Enter(server bool) (*os.File, error) {
 	exe, _ := os.Executable()
 	exe, _ = filepath.EvalSymlinks(exe)
 	if exe != i.core() {
-		return nil, nil
-	}
-	r, err := i.receipt()
-	if err != nil {
-		return nil, err
+		return nil, unmanaged
 	}
 	lock, err := i.lock("admission", unix.LOCK_SH)
+	r, e := i.receipt()
+	if e != nil {
+		if lock != nil {
+			lock.Close()
+		}
+		return nil, e
+	}
 	o, e := i.operation()
 	if e != nil {
 		if lock != nil {
@@ -60,16 +63,45 @@ func Enter(server bool) (*os.File, error) {
 	return lock, nil
 }
 
-func Guard(methods socketapi.Methods) {
+// WaitReady keeps startup work dormant until the helper commits or the server stops.
+func WaitReady(ctx context.Context) bool {
+	for {
+		lock, err := Enter(false)
+		if err == nil {
+			if lock != nil {
+				lock.Close()
+			}
+			return true
+		}
+		if !errors.Is(err, repair) && !errors.Is(err, busy) {
+			return false
+		}
+		select {
+		case <-ctx.Done():
+			return false
+		case <-time.After(100 * time.Millisecond):
+		}
+	}
+}
+
+func Guard(methods socketapi.Methods, desktop bool) {
 	if release.Version == "" {
 		return
 	}
 	for name, handler := range methods {
 		switch name {
-		case "app.status", "ui.waitChanges", "events.watch", "threads.list", "threads.get", "projects.list":
+		case "app.status", "ui.waitChanges", "events.watch", "threads.list", "threads.get", "projects.list", "models.list", "quota.get", "targets.list", "defaultPermissionModes.get", "judgeStatus.get", "providers.diagnostics":
 			continue
 		}
 		methods[name] = func(ctx context.Context, data json.RawMessage) (any, *socketapi.Error) {
+			if desktop && name == "threads.saveDraft" {
+				if i, e := paths(); e == nil {
+					o, e := i.operation()
+					if e == nil && o.Phase == "restarting" && o.Installed == release.Version {
+						return handler(ctx, data)
+					}
+				}
+			}
 			f, err := Enter(false)
 			if err != nil {
 				return nil, &socketapi.Error{Code: "unavailable", Message: "Updating Shiori. Retry shortly."}
@@ -107,6 +139,16 @@ func (i installation) blockers(s *Status) error {
 				s.Runs++
 			}
 			s.Queued += len(t.QueuedMessages)
+			for _, child := range t.SubagentTo {
+				if child.LaunchStatus == "reserved" {
+					s.Queued++
+				}
+			}
+			pending, err := tx.PendingSubagentResults(t.ID)
+			if err != nil {
+				return err
+			}
+			s.Queued += len(pending)
 			_, active, err := tx.HandoffActiveRecord(t.ID)
 			if err != nil {
 				return err
@@ -115,6 +157,11 @@ func (i installation) blockers(s *Status) error {
 				s.Queued++
 			}
 		}
+		incoming, err := tx.PreparedHandoffs()
+		if err != nil {
+			return err
+		}
+		s.Queued += incoming
 		crashed, err := tx.PendingCrashRecoveries()
 		if err != nil {
 			return err
@@ -166,7 +213,21 @@ func (i installation) daily(ctx context.Context) {
 		return
 	}
 	a, withdrawn, err := i.offer(ctx, r, p)
-	if err == nil && (a.Tag != "" || withdrawn) {
+	if err == nil && withdrawn {
+		notify("Installed Shiori release withdrawn. Run shiori update check.")
+	} else if err == nil && a.Tag != "" {
 		notify("Shiori update available " + a.Tag + ". Run shiori update check.")
 	}
+}
+
+func Probing() bool {
+	if release.Version == "" {
+		return false
+	}
+	i, err := paths()
+	if err != nil {
+		return true
+	}
+	o, err := i.operation()
+	return err != nil || o.applying()
 }
