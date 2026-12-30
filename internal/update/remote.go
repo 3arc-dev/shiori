@@ -69,6 +69,33 @@ func (i installation) authorized(a authority) bool {
 	m, err := i.grants()
 	return err == nil && a.Binding != "" && m[a.Device] == a.Binding && registration(d) == a.Binding
 }
+
+// ForgetGrant is called under the device registry lock before a downgrade or revocation.
+// Only the matching managed root can own a grant.
+func ForgetGrant(root, id string) error {
+	i, err := paths()
+	if err != nil || root != i.root {
+		return nil
+	}
+	var r receipt
+	if err = i.load("receipt", &r); errors.Is(err, os.ErrNotExist) || err == nil && r.Root != root {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	lock, err := i.lock("grants.lock", unix.LOCK_EX)
+	if err != nil {
+		return err
+	}
+	defer lock.Close()
+	m, err := i.grants()
+	if err != nil || m[id] == "" {
+		return err
+	}
+	delete(m, id)
+	return i.save("grants", m)
+}
 func (i installation) access(id, action string) error {
 	if id == "" || action != "allow" && action != "revoke" {
 		return usage
@@ -100,6 +127,8 @@ func (i installation) access(id, action string) error {
 // Remote accepts a typed action from authenticated HTTPS only. Never forward
 // arbitrary CLI arguments, paths, grants or recovery commands from a peer.
 func Remote(ctx context.Context, device string, q Request) (Response, error) {
+	ctx, cancel := context.WithTimeout(ctx, 35*time.Second)
+	defer cancel()
 	var result Response
 	if device == "" {
 		return result, state.ErrRemoteForbidden
@@ -141,30 +170,27 @@ func Remote(ctx context.Context, device string, q Request) (Response, error) {
 		if q.Channel != "stable" && q.Channel != "preview" || q.Checks != "manual" && q.Checks != "daily" {
 			return result, usage
 		}
-		args = []string{"settings", "set", "update.channel", q.Channel}
+		args = []string{"settings", "set", "update.preferences", q.Channel, q.Checks}
 	default:
 		return result, usage
 	}
-	if q.Action != "status" {
-		if o, e := i.operation(); e == nil && o.Actor == actor && q.Action == "propose" {
+	if q.Action == "propose" || q.Action == "confirm" {
+		o, e := i.operation()
+		if e != nil {
+			return result, e
+		}
+		if o.Proposer == actor || o.Confirmer == actor {
+			if q.Action == "propose" && (o.Proposer != actor || q.Version != o.Target || q.Open != o.Open || q.WhenIdle != o.WhenIdle) || q.Action == "confirm" && (o.Confirmer != actor || q.ID != o.ID) || time.Now().After(o.Expiry) {
+				return result, stale
+			}
 			o.Granted = granted
 			return Response{o.Status}, nil
 		}
 	}
 	ctx = context.WithValue(ctx, actorKey{}, actor)
 	status, err := command(ctx, args, release.Version)
-	if err == nil && q.Action == "preferences" && status.Checks != q.Checks {
-		if !i.authorized(actor) {
-			return result, state.ErrRemoteForbidden
-		}
-		status, err = command(ctx, []string{"settings", "set", "update.checks", q.Checks}, release.Version)
-	}
-	if errors.Is(err, busy) {
+	if errors.Is(err, busy) && q.Action == "propose" && status.Target != "" && status.ID == "" {
 		status.Phase = "busy"
-		err = nil
-	}
-	if errors.Is(err, unmanaged) {
-		status.Phase = "unmanaged"
 		err = nil
 	}
 	status.Granted = granted

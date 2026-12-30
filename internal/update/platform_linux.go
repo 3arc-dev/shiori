@@ -21,8 +21,9 @@ func launch(tool, id string) error {
 	return exec.Command("/usr/bin/systemd-run", "--user", "--collect", "--quiet", "--unit=shiori-update-"+id, tool, "apply", id).Run()
 }
 
-func authenticate(message string) bool {
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+func authenticate(message string) bool { return authenticateContext(context.Background(), message) }
+func authenticateContext(parent context.Context, message string) bool {
+	ctx, cancel := context.WithTimeout(parent, 2*time.Minute)
 	defer cancel()
 	if exec.CommandContext(ctx, "/usr/bin/zenity", "--question", "--default-cancel", "--no-markup", "--title=Shiori", "--text="+message).Run() != nil {
 		return false

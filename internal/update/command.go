@@ -39,7 +39,7 @@ type Status struct {
 	Message   string `json:"message"`
 }
 type operation struct {
-	Actor authority
+	Proposer, Confirmer authority
 	Status
 	Asset                          release.Asset
 	Expiry                         time.Time
@@ -210,7 +210,7 @@ func command(ctx context.Context, args []string, version string) (Status, error)
 		if err != nil || !o.active() || o.applying() || o.ID != args[2] {
 			return s, stale
 		}
-		if !authenticate("Cancel Shiori update " + o.Target + " (" + o.ID + ")") {
+		if !authenticateContext(ctx, "Cancel Shiori update "+o.Target+" ("+o.ID+")") || ctx.Err() != nil || !i.authorized(actor) {
 			return s, noPrompt
 		}
 		barrier, err := i.lock("cancel.lock", unix.LOCK_EX)
@@ -254,6 +254,23 @@ func command(ctx context.Context, args []string, version string) (Status, error)
 		return s, repair
 	}
 	if len(args) >= 3 && args[0] == "settings" {
+		if len(args) == 5 && args[2] == "update.preferences" && actor.Device != "" {
+			if o.active() && time.Now().Before(o.Expiry) {
+				return s, busy
+			}
+			next := Settings{Channel: args[3], Checks: args[4]}
+			if next != p {
+				if !authenticateContext(ctx, "Set Shiori updates to "+next.Channel+" / "+next.Checks) || ctx.Err() != nil || !i.authorized(actor) {
+					return s, noPrompt
+				}
+				if err = i.save("preferences", next); err != nil {
+					return s, err
+				}
+			}
+			s.Settings = next
+			s.Phase = "saved"
+			return s, nil
+		}
 		var choice *string
 		switch args[2] {
 		case "update.channel":
@@ -291,10 +308,10 @@ func command(ctx context.Context, args []string, version string) (Status, error)
 			return s, stale
 		}
 		if actor.Device != "" {
-			if o.Actor.Device != "" && o.Actor.Device != actor.Device {
+			if !i.authorized(o.Proposer) || !i.authorized(actor) {
 				return s, invalid
 			}
-			o.Actor = actor
+			o.Confirmer = actor
 			if err = i.save("operation", o); err != nil {
 				return s, err
 			}
@@ -360,6 +377,6 @@ func command(ctx context.Context, args []string, version string) (Status, error)
 	s.ID = rand.Text()
 	s.Phase = "awaiting confirmation"
 	s.Message = "Install and restart the running desktop and daemon with shiori update confirm " + s.ID
-	o = operation{Actor: actor, Status: s, Asset: a, Old: r, Expiry: time.Now().Add(24 * time.Hour)}
+	o = operation{Proposer: actor, Status: s, Asset: a, Old: r, Expiry: time.Now().Add(24 * time.Hour)}
 	return s, i.save("operation", o)
 }

@@ -364,6 +364,12 @@ func (c *commandLine) httpsMethods(ui *app.UI, methods socketapi.Methods) socket
 	remoteMethods := socketapi.Methods{}
 	hostUpdate := func(ctx context.Context, q update.Request) (any, error) {
 		result, err := update.Remote(ctx, remote.CallerID(ctx), q)
+		if errors.Is(err, state.ErrRemoteForbidden) {
+			return nil, err
+		}
+		if result.Status.Installed == "" {
+			result.Status.Installed = Version()
+		}
 		if err != nil {
 			return nil, domain.Invalid("Host update unavailable. Check device access and host status.")
 		}

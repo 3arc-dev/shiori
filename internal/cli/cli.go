@@ -9,6 +9,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -81,7 +82,8 @@ shiori remote run --target NAME --project NAME|ID [--provider PROVIDER] [--model
 shiori remote show --target NAME SESSION_ID
 shiori remote answer --target NAME SESSION_ID REQUEST_ID OPTION_ID
 shiori update access DEVICE_ID allow|revoke
-shiori update [--target NAME] [check | status [--watch] | confirm ID | cancel ID | recover | --version TAG [--when-idle] [--open]] [--json]
+shiori update --target NAME check|status|confirm ID|cancel ID|--version TAG [--when-idle] [--open]
+shiori update [check | status [--watch] | confirm ID | cancel ID | recover | --version TAG [--when-idle] [--open]] [--json]
 shiori settings get|set update.channel|update.checks [VALUE]
 shiori --version | -V
 shiori --help | -h | help
@@ -198,7 +200,7 @@ func Run(ctx context.Context, args []string, in io.Reader, out, stderr io.Writer
 		_, err := fmt.Fprintln(out, release.Version, release.Commit, release.Target())
 		return err
 	}
-	if (args[0] == "update" || args[0] == "settings") && len(args) > 1 && args[1] == "--target" {
+	if (args[0] == "update" || args[0] == "settings") && slices.ContainsFunc(args[1:], func(arg string) bool { return arg == "--target" || strings.HasPrefix(arg, "--target=") }) {
 		return c.peerUpdate(args)
 	}
 	if args[0] == "update" || len(args) > 2 && args[0] == "settings" && strings.HasPrefix(args[2], "update.") {

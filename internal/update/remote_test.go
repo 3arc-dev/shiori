@@ -46,6 +46,18 @@ func TestHostGrantBoundToRegistration(t *testing.T) {
 	if _, err := Remote(t.Context(), device.ID, Request{Action: "recover", RequestID: id}); !errors.Is(err, usage) {
 		t.Fatal("remote recovery", err)
 	}
+	if err = i.save("receipt", receipt{Root: i.root}); err != nil {
+		t.Fatal(err)
+	}
+	if err = ForgetGrant(i.root, device.ID); err != nil {
+		t.Fatal(err)
+	}
+	if i.authorized(a) {
+		t.Fatal("forgotten grant was reused")
+	}
+	if err = i.save("grants", map[string]string{device.ID: a.Binding}); err != nil {
+		t.Fatal(err)
+	}
 	device.Scope = domain.RemoteExecute
 	save()
 	if i.authorized(a) {

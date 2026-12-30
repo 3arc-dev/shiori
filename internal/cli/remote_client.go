@@ -271,6 +271,13 @@ func (c *commandLine) peerUpdate(args []string) error {
 	if err != nil {
 		return err
 	}
+	if opts.help {
+		_, err := io.WriteString(c.out, help)
+		return err
+	}
+	if opts.get("target") == "" {
+		return errors.New("--target is required")
+	}
 	root, err := state.DefaultRoot()
 	if err != nil {
 		return err
@@ -313,6 +320,9 @@ func (c *commandLine) peerUpdate(args []string) error {
 	} else {
 		switch len(opts.args) {
 		case 0:
+			if opts.get("version") == "" {
+				return errors.New("--version is required for remote proposals")
+			}
 			q.Action = "propose"
 			q.Version = opts.get("version")
 			q.Open = opts.flag("open")

@@ -18,12 +18,13 @@ func exchange(a, b string) error { return unix.RenamexNp(a, b, unix.RENAME_SWAP)
 func launch(tool, id string) error {
 	return exec.Command("/bin/launchctl", "submit", "-l", "dev.3arc.shiori.update."+rand.Text(), "--", tool, "apply", id).Run()
 }
-func authenticate(message string) bool {
+func authenticate(message string) bool { return authenticateContext(context.Background(), message) }
+func authenticateContext(parent context.Context, message string) bool {
 	i, err := paths()
 	if err != nil {
 		return false
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	ctx, cancel := context.WithTimeout(parent, 2*time.Minute)
 	defer cancel()
 	return exec.CommandContext(ctx, i.file("shiori-auth"), message).Run() == nil
 }

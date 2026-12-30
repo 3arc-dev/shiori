@@ -7,6 +7,7 @@ struct HostUpdatesSection: View {
     @EnvironmentObject private var store: AppStore
     @State private var report: HostUpdateStatus?
     @State private var working = false
+    @State private var revision = 0
     @State private var review = false
     @State private var wait = true
     @State private var open = true
@@ -24,15 +25,19 @@ struct HostUpdatesSection: View {
                 "checking startup", "restoring"].contains(report.phase)
     }
 
-    private func perform(_ action: String) async {
+    private func perform(_ action: String, poll: Bool = false) async {
         guard !working else { return }
-        working = true
-        defer { working = false }
+        if !poll {
+            revision += 1
+            working = true
+        }
+        let expected = revision
+        defer { if !poll { working = false } }
         do {
             let value = try await store.hostUpdate(action, version: report?.target ?? "", id: report?.id ?? "",
                                                    whenIdle: wait, open: open, channel: preview ? "preview" : "stable",
                                                    checks: daily ? "daily" : "manual", machine: machine)
-            guard !Task.isCancelled else { return }
+            guard revision == expected, !Task.isCancelled else { return }
             report = value
             lastContact = Date()
             preview = value.channel == "preview"
@@ -40,6 +45,7 @@ struct HostUpdatesSection: View {
             notice = ""
             attempts = 0
         } catch {
+            guard revision == expected, !Task.isCancelled, !(error is CancellationError) else { return }
             attempts += 1
             notice = active && attempts < 8
                 ? text("Restarting, reconnecting…", "再起動後に再接続中…")
@@ -57,6 +63,7 @@ struct HostUpdatesSection: View {
             Text(host).font(.headline)
             if let s = report {
                 Text(s.target.isEmpty ? "\(s.installed) · \(s.phase)" : "\(s.installed) → \(s.target) · \(s.phase)")
+                if !s.message.isEmpty { Text(s.message).foregroundStyle(.secondary) }
                 if s.withdrawn { Text(text("Installed version withdrawn", "インストール済みの版は撤回済みです")).foregroundStyle(.red) }
                 if s.phase == "downloading" {
                     ProgressView(value: Double(min(s.bytes, s.total)), total: Double(max(1, s.total)))
@@ -76,7 +83,8 @@ struct HostUpdatesSection: View {
                             .confirmationDialog("\(host) · \(s.target)", isPresented: $review, titleVisibility: .visible) {
                                 action("confirm", text("Ask host to confirm", "ホストに承認を要求"))
                             } message: {
-                                Text("Restart the host app and daemon. Wait for idle: \(s.whenIdle.description). Open: \(s.open.description). Authenticate on the host.")
+                                Text(text("Restart the host app and daemon. Wait for idle: \(s.whenIdle.description). Open: \(s.open.description). Authenticate on the host.",
+                                          "ホストのアプリと daemon を再起動します。待機後に更新 \(s.whenIdle.description)、更新後に開く \(s.open.description)。ホストで認証してください。"))
                             }
                     } else if !active {
                         action("check", text("Check for updates", "更新を確認"))
@@ -108,9 +116,11 @@ struct HostUpdatesSection: View {
         .task(id: store.status?.capabilities?.contains("host-updates-v1")) {
             guard store.status?.capabilities?.contains("host-updates-v1") == true else { return }
             await perform("status")
-            while !Task.isCancelled {
+        }
+        .task(id: active) {
+            while active && attempts < 8 && !Task.isCancelled {
                 do { try await Task.sleep(for: .seconds(min(8, 1 << min(3, attempts)))) } catch { break }
-                if active && attempts < 8 { await perform("status") }
+                if active && attempts < 8 { await perform("status", poll: true) }
             }
         }
     }
