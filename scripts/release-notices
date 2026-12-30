@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Collect license files for linked modules in a candidate for manual audit."""
 from pathlib import Path
+import json
 import shutil
 import subprocess
 import sys
@@ -25,7 +26,11 @@ if sys.platform == 'linux':
     collect('linux', './cmd/shiori-gtk')
 else:
     shutil.copyfile('macos/Package.resolved', out / 'Package.resolved')
-    for root in Path('macos/.build/checkouts').iterdir():
+    pins = json.loads(Path('macos/Package.resolved').read_text())['pins']
+    for pin in pins:
+        root = Path('macos/.build/checkouts') / pin['identity']
+        if not root.is_dir():
+            raise SystemExit('Missing pinned checkout: ' + pin['identity'])
         modules[root.name] = root
 goroot = subprocess.check_output(['go', 'env', 'GOROOT'], text=True).strip()
 modules['Go'] = Path(goroot)

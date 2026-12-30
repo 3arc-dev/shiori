@@ -30,7 +30,7 @@ flags="-X github.com/3arc-dev/shiori/internal/cli.buildVersion=$version"
 if [[ -n "${SHIORI_RELEASE_TAG:-}" ]]; then
   flags="${SHIORI_RELEASE_FLAGS:?}"
 fi
-GOTOOLCHAIN=local CGO_ENABLED=0 "${go_cmd[@]}" build \
+GOTOOLCHAIN=local CGO_ENABLED=0 "${go_cmd[@]}" build -trimpath \
   -ldflags "$flags" \
   -o "$resources/bin/shiori" ./cmd/shiori
 chmod 755 "$resources/bin/shiori"

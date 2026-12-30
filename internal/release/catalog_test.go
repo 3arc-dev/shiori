@@ -21,6 +21,9 @@ func TestPromotion(t *testing.T) {
 		data, _ := json.Marshal(Envelope{payload, []Signature{sig}})
 		return data
 	}
+	future := a
+	future.Target = "darwin-amd64"
+	c.Releases = append(c.Releases, future)
 	payload, _ := json.Marshal(c)
 	data := seal(payload)
 	catalog, cursor, err := Open(data, keys, now, Cursor{})
@@ -35,6 +38,12 @@ func TestPromotion(t *testing.T) {
 	}
 	if _, err := catalog.Offer(a.Target, "v0.0.1", "stable"); err == nil {
 		t.Fatal("skipped bridge")
+	}
+	if _, err := catalog.Offer(a.Target, "dev", "stable"); err == nil {
+		t.Fatal("invalid version")
+	}
+	if _, err := catalog.Offer(a.Target, "", "test"); err == nil {
+		t.Fatal("invalid channel")
 	}
 	catalog.Withdrawn = []string{b.Tag}
 	if got, _ := catalog.Offer(a.Target, "v0.1.0", "preview"); got.Tag != a.Tag {

@@ -11,6 +11,8 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"regexp"
+	"strings"
 	"time"
 
 	"github.com/3arc-dev/shiori/internal/release"
@@ -39,6 +41,20 @@ func run(args []string) error {
 			return err
 		}
 	}
+	if args[0] == "checksums" {
+		valid := regexp.MustCompile(`^[0-9a-f]{64}  ([A-Za-z0-9][A-Za-z0-9._-]*)$`)
+		seen := map[string]bool{}
+		if data[len(data)-1] != '\n' {
+			return errors.New("missing final newline")
+		}
+		for _, line := range strings.Split(string(data[:len(data)-1]), "\n") {
+			m := valid.FindStringSubmatch(line)
+			if m == nil || seen[m[1]] {
+				return errors.New("invalid or duplicate checksum entry")
+			}
+			seen[m[1]] = true
+		}
+	}
 	if len(args) > 4 {
 		return errors.New("expected one or two signing keys")
 	}
@@ -50,6 +66,9 @@ func run(args []string) error {
 		}
 		pub := key.Public().(ed25519.PublicKey)
 		id := release.Digest(pub)
+		if len(signatures) > 0 && signatures[0].KeyID == id {
+			return errors.New("duplicate signing key")
+		}
 		fmt.Fprintf(os.Stderr, "public pin %s (SHA-256 %s)\n", base64.StdEncoding.EncodeToString(pub), id)
 		signatures = append(signatures, release.Signature{KeyID: id, Value: ed25519.Sign(key, data)})
 	}

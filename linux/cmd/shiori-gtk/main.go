@@ -27,6 +27,10 @@ const desktopID = "dev.3arc.shiori"
 
 func main() {
 	if len(os.Args) == 2 && os.Args[1] == "--version" {
+		if release.Version == "" {
+			fmt.Println("dev")
+			return
+		}
 		fmt.Println(release.Version, release.Commit)
 		return
 	}

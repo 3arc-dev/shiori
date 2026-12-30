@@ -29,6 +29,7 @@ var Version, Commit string
 func Target() string         { return runtime.GOOS + "-" + runtime.GOARCH }
 func Digest(b []byte) string { return fmt.Sprintf("%x", sha256.Sum256(b)) }
 
+var targetPattern = regexp.MustCompile(`^[a-z0-9]{1,16}-[a-z0-9]{1,16}$`)
 var tagPattern = regexp.MustCompile(`^v(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})(?:-(alpha|beta|rc)\.([1-9][0-9]{0,8}))?$`)
 
 func ValidTag(tag string) bool { return tagPattern.MatchString(tag) }
@@ -86,7 +87,7 @@ type Asset struct {
 
 func (a Asset) Filename() string {
 	ext := ".tar.gz"
-	if a.Target == "darwin-arm64" {
+	if strings.HasPrefix(a.Target, "darwin-") {
 		ext = ".zip"
 	}
 	return "shiori-" + a.Tag + "-" + a.Target + ext
@@ -152,6 +153,7 @@ func Open(data []byte, keys []ed25519.PublicKey, now time.Time, prev Cursor) (Ca
 }
 
 func (c *Catalog) Parse(payload []byte, now time.Time) error {
+	*c = Catalog{}
 	if len(payload) > MaxCatalog/2 || json.Unmarshal(payload, c, json.RejectUnknownMembers(true)) != nil || c.Schema != 1 || c.Repo != Repository || c.Sequence == 0 || c.Issued.IsZero() || !c.Expires.After(c.Issued) || c.Expires.Sub(c.Issued) > 30*24*time.Hour || now.Before(c.Issued.Add(-5*time.Minute)) || !now.Before(c.Expires.Add(5*time.Minute)) {
 		return errors.New("invalid or expired release catalog")
 	}
@@ -164,7 +166,7 @@ func (c *Catalog) Parse(payload []byte, now time.Time) error {
 		seen[tag] = true
 	}
 	for _, a := range c.Releases {
-		if !ValidTag(a.Tag) || !hexID(a.Commit, 40) || !hexID(a.SHA256, 64) || a.Size <= 0 || a.Size > MaxAsset || a.Target != "linux-amd64" && a.Target != "darwin-arm64" || seen[a.Filename()] || a.Updater < 1 || a.Compatibility == "" || commits[a.Tag] != "" && commits[a.Tag] != a.Commit {
+		if !ValidTag(a.Tag) || !hexID(a.Commit, 40) || !hexID(a.SHA256, 64) || a.Size <= 0 || a.Size > MaxAsset || !targetPattern.MatchString(a.Target) || seen[a.Filename()] || a.Updater < 1 || a.Compatibility == "" || commits[a.Tag] != "" && commits[a.Tag] != a.Commit {
 			return errors.New("invalid release metadata")
 		}
 		seen[a.Filename()] = true
@@ -180,12 +182,15 @@ func (c *Catalog) Parse(payload []byte, now time.Time) error {
 
 func (c Catalog) Offer(target, current, channel string) (Asset, error) {
 	var best Asset
+	if current != "" && !ValidTag(current) || channel != "stable" && channel != "preview" {
+		return best, errors.New("invalid installed version or channel")
+	}
 	incompatible := false
 	for _, a := range c.Releases {
-		if a.Target != target || channel != "preview" && strings.Contains(a.Tag, "-") || slices.Contains(c.Withdrawn, a.Tag) || ValidTag(current) && Compare(a.Tag, current) <= 0 {
+		if a.Target != target || channel != "preview" && strings.Contains(a.Tag, "-") || slices.Contains(c.Withdrawn, a.Tag) || current != "" && Compare(a.Tag, current) <= 0 {
 			continue
 		}
-		if a.Updater > ToolVersion || a.Compatibility != "desktop-v1" || ValidTag(current) && !slices.Contains(a.From, current) {
+		if a.Updater > ToolVersion || a.Compatibility != "desktop-v1" || current != "" && !slices.Contains(a.From, current) {
 			incompatible = true
 			continue
 		}
