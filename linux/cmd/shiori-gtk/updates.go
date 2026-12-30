@@ -145,14 +145,16 @@ func (w *window) updateSettings(win *gtk.Window, b *gtk.Box) {
 				}
 				request(args...)
 			}))
-		case "awaiting confirmation":
+		case "awaiting confirmation", "confirmation interrupted":
 			pending = true
-			actions.Append(button(tr("Confirm installation"), func() { win.SetModal(false); request("update", "confirm", s.ID) }))
+			if s.Phase == "awaiting confirmation" {
+				actions.Append(button(tr("Confirm installation"), func() { win.SetModal(false); request("update", "confirm", s.ID) }))
+			}
 			actions.Append(button(tr("Cancel"), func() { request("update", "cancel", s.ID) }))
 		case "authorizing recovery", "confirming", "downloading", "verifying", "waiting for idle", "restarting", "checking startup", "restoring":
 			pending = true
 			win.SetModal(false)
-			if s.Phase == "confirming" || s.Phase == "downloading" || s.Phase == "verifying" || s.Phase == "waiting for idle" {
+			if s.Phase == "downloading" || s.Phase == "verifying" || s.Phase == "waiting for idle" {
 				actions.Append(button(tr("Cancel"), func() { request("update", "cancel", s.ID) }))
 			}
 			if !polling {

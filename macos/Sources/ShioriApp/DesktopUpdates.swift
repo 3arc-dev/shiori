@@ -102,7 +102,9 @@ struct DesktopUpdates: View {
             if loading { ProgressView().controlSize(.small) }
             if let error { Text(error).foregroundStyle(.red) }
             if let s = status {
-                Text(s.target.isEmpty ? s.phase : "\(s.phase) · \(s.target)").font(.headline)
+                if s.phase != "saved" {
+                    Text(s.target.isEmpty ? s.phase : "\(s.phase) · \(s.target)").font(.headline)
+                }
                 if s.withdrawn { Text(title("Installed release withdrawn", "インストール済みの版は撤回済みです")).foregroundStyle(.red) }
                 if !s.message.isEmpty { Text(s.message).textSelection(.enabled) }
                 if s.runs + s.approvals + s.queued > 0 {
@@ -122,10 +124,10 @@ struct DesktopUpdates: View {
                     action(title("Confirm installation", "インストールを承認"), ["update", "confirm", s.id])
                 } else if s.phase == "recovery required" {
                     action(title("Retry recovery", "復旧を再試行"), ["update", "recover"])
-                } else if !s.watching && s.phase != "unmanaged" {
+                } else if !s.watching && s.phase != "unmanaged" && s.phase != "confirmation interrupted" {
                     action(title("Check for updates", "更新を確認"), ["update", "check"])
                 }
-                if ["awaiting confirmation", "confirming", "downloading", "verifying", "waiting for idle"].contains(s.phase) {
+                if ["awaiting confirmation", "confirmation interrupted", "downloading", "verifying", "waiting for idle"].contains(s.phase) {
                     action(title("Cancel", "キャンセル"), ["update", "cancel", s.id])
                 }
             }
@@ -162,7 +164,7 @@ struct DesktopUpdates: View {
                     }
                 }
             }
-            .disabled(loading || s.watching || s.phase == "awaiting confirmation" || s.phase == "unmanaged" || s.phase == "recovery required" || Bundle.main.object(forInfoDictionaryKey: "ShioriRelease") == nil)
+            .disabled(loading || s.watching || s.phase == "awaiting confirmation" || s.phase == "confirmation interrupted" || s.phase == "unmanaged" || s.phase == "recovery required" || Bundle.main.object(forInfoDictionaryKey: "ShioriRelease") == nil)
         }
     }
 }

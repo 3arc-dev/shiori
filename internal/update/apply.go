@@ -71,8 +71,10 @@ func Apply(id string) error {
 		return stale
 	}
 	if i.cancelled(&o) {
+		o.Message = ""
 		return i.phase(&o, "cancelled")
 	}
+	o.Message = "Approve or decline the authentication prompt on this computer."
 	if err = i.phase(&o, "confirming"); err != nil {
 		return err
 	}
@@ -82,6 +84,7 @@ func Apply(id string) error {
 	msg := fmt.Sprintf("Install Shiori %s (%s) and restart running components?\nChannel %s. Wait for idle: %t. Open app: %t.\nRequest %s\nSHA-256 %s", o.Target, o.Installed, o.Channel, o.WhenIdle, o.Open, id, o.Asset.SHA256)
 	approved := authenticate(msg)
 	if i.cancelled(&o) {
+		o.Message = ""
 		return i.phase(&o, "cancelled")
 	}
 	if !approved {
