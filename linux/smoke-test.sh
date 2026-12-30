@@ -75,7 +75,9 @@ launch "$link"
 wait_for has_input 'first prompt'
 check_state "$id" draft 0 'first prompt'
 # Focus moves must not edit the prompt or activate a row while browsing.
-key ctrl+b s k j i
+key ctrl+b s k j Left Left Right j Right h shift+h shift+l g g shift+g slash Escape i
+wait_for has_input 'first prompt'
+key shift+Tab shift+Tab Tab i
 wait_for has_input 'first prompt'
 key ctrl+b m j k g g shift+g i
 wait_for has_input 'first prompt'

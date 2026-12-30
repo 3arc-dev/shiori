@@ -56,7 +56,12 @@ func (w *window) buildConversation() {
 	w.chatScroll.VAdjustment().ConnectValueChanged(w.readVisibleReply)
 	overlay := gtk.NewOverlay()
 	overlay.SetChild(w.chatScroll)
-	w.jumpButtons = row(3, w.shortcutIcon("go-up", tr("Previous prompt"), "app.previousPrompt", func() { w.jump(-1) }), w.shortcutIcon("go-down", tr("Next prompt"), "app.nextPrompt", func() { w.jump(1) }))
+	next := w.shortcutIcon("go-down", tr("Next prompt"), "app.nextPrompt", func() { w.jump(1) })
+	adj := w.chatScroll.VAdjustment()
+	updateNext := func() { next.SetSensitive(adj.Value()+adj.PageSize()+2 < adj.Upper()) }
+	adj.ConnectChanged(updateNext)
+	adj.ConnectValueChanged(updateNext)
+	w.jumpButtons = row(3, w.shortcutIcon("go-up", tr("Previous prompt"), "app.previousPrompt", func() { w.jump(-1) }), next)
 	w.jumpButtons.AddCSSClass("jump-buttons")
 	w.jumpButtons.SetVAlign(gtk.AlignEnd)
 	w.jumpButtons.SetHAlign(gtk.AlignEnd)
@@ -231,7 +236,7 @@ func (w *window) renderConversation() {
 	if s != nil {
 		w.relationships(*s)
 	}
-	w.jumpButtons.SetVisible(missing+len(turns) > 1)
+	w.jumpButtons.SetVisible(missing+len(turns) > 0)
 	// Keep stable widgets for earlier turns, including selections and expanders.
 	i := 0
 	for j := w.first; j < len(turns) && i < len(w.visible); j++ {

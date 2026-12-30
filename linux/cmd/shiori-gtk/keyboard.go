@@ -55,6 +55,17 @@ sidebar.up up k
 sidebar.down down j
 sidebar.prompt i
 sidebar.open return
+sidebar.left h left
+sidebar.right l right
+sidebar.collapseAll shift+h
+sidebar.expandAll shift+l
+sidebar.messages tab
+sidebar.previousField shift+tab
+sidebar.topTwice g
+sidebar.bottom shift+g
+sidebar.halfUp ctrl+u
+sidebar.halfDown ctrl+d
+sidebar.search /
 search.clear esc
 search.up up
 search.down down
@@ -69,7 +80,8 @@ messages.nextPrompt shift+j
 messages.topTwice g
 messages.bottom shift+g
 messages.prompt i tab
-messages.settings shift+tab
+messages.settings none
+messages.sidebar h shift+tab
 messages.rewind esc
 activity.toggle space return
 
@@ -487,6 +499,8 @@ func (w *window) shortcuts() {
 				adj.SetValue(adj.Upper())
 			case "prompt":
 				w.focusPrompt()
+			case "sidebar":
+				w.runShortcut("sidebar")
 			case "settings":
 				w.focusOption(-1)
 			case "rewind":
@@ -501,7 +515,36 @@ func (w *window) shortcuts() {
 			return true
 		}
 		if i := w.sideFocus(); i >= 0 {
-			switch bindings.action("sidebar", key, state) {
+			switch command := bindings.action("sidebar", key, state); command {
+			case "left", "right":
+				w.sideDirection(i, command == "right")
+				return true
+			case "collapseAll", "expandAll":
+				w.sideLevel(command == "expandAll")
+				return true
+			case "search":
+				w.searchSessions()
+				return true
+			case "messages":
+				w.focusMessages()
+				return true
+			case "previousField":
+				w.focusOption(-1)
+				return true
+			case "topTwice":
+				if !top {
+					w.topUntil = now.Add(time.Second)
+					return true
+				}
+				i = 0
+			case "bottom":
+				i = len(w.sideControls) - 1
+			case "halfUp", "halfDown":
+				step := max(1, w.sideScroll.Height()/2/max(1, w.sideControls[i].button.Height()))
+				if command == "halfUp" {
+					step = -step
+				}
+				i = min(len(w.sideControls)-1, max(0, i+step))
 			case "up":
 				i = max(0, i-1)
 			case "down":
@@ -560,13 +603,21 @@ func (w *window) hideOptions() {
 	w.agent.SetVisible(true)
 }
 
+func (w *window) afterOptions() {
+	if bindings.label("sidebar.messages") != "" && bindings.label("sidebar.previousField") != "" && len(w.sideControls) > 0 && w.sidebar.Visible() && !w.preview.Visible() {
+		w.runShortcut("sidebar")
+	} else {
+		w.focusMessages()
+	}
+}
+
 func (w *window) focusOption(index int) {
 	e := w.active
 	if e == nil || !w.composePane.Visible() || e.running || e.sending != nil || e.awaiting || !w.composePane.IsSensitive() {
 		if index < 0 {
 			w.focusPrompt()
 		} else {
-			w.focusMessages()
+			w.afterOptions()
 		}
 		return
 	}
@@ -624,7 +675,7 @@ func (w *window) focusOption(index int) {
 			case i+delta < 0:
 				w.focusPrompt()
 			case i+delta >= len(buttons):
-				w.focusMessages()
+				w.afterOptions()
 			default:
 				buttons[i+delta].GrabFocus()
 			}
@@ -673,7 +724,7 @@ func (w *window) focusOption(index int) {
 		if index < 0 {
 			w.focusPrompt()
 		} else {
-			w.focusMessages()
+			w.afterOptions()
 		}
 		return
 	}

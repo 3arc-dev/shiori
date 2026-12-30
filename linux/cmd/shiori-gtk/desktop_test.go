@@ -732,6 +732,35 @@ func TestSharedHandoffRelationships(t *testing.T) {
 	}
 }
 
+func TestSidebarLevel(t *testing.T) {
+	rows := []sideControl{
+		{key: "group:p", group: "p", foldKey: "p"},
+		{key: "session:a", group: "p", foldKey: "children:a"},
+		{key: "session:b", group: "p", parent: "session:a"},
+		{key: "group:archive", group: "archive", foldKey: "archive"},
+	}
+	folded := map[string]bool{}
+	focus := sidebarLevel(rows, folded, false, "session:b")
+	if focus != "session:a" || !folded["children:a"] || folded["p"] {
+		t.Fatal(focus, folded)
+	}
+	rows[1].folded = true
+	focus = sidebarLevel(rows[:2], folded, false, focus)
+	if focus != "group:p" || !folded["p"] {
+		t.Fatal(focus, folded)
+	}
+	rows[0].folded = true
+	sidebarLevel(rows[:1], folded, true, focus)
+	if folded["p"] || !folded["children:a"] {
+		t.Fatal(folded)
+	}
+	rows[0].folded = false
+	sidebarLevel(rows, folded, true, focus)
+	if folded["children:a"] || folded["archive"] {
+		t.Fatal(folded)
+	}
+}
+
 func TestKeyboardBindings(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	p := loadPrefs()
@@ -743,6 +772,9 @@ func TestKeyboardBindings(t *testing.T) {
 	if m.action("messages", 'K', gdk.ShiftMask|gdk.LockMask) != "previousPrompt" || m.action("prompt", gdk.KEY_ISO_Left_Tab, 0) != "previousField" ||
 		m.action("completion", gdk.KEY_KP_Enter, 0) != "confirm" || m.action("sidebar", 'j', 0) != "down" || m.action("prompt", 'j', 0) != "" {
 		t.Fatal("context or key normalization failed")
+	}
+	if m.action("sidebar", gdk.KEY_Left, 0) != "left" || m.action("sidebar", gdk.KEY_Right, 0) != "right" || m.action("sidebar", 'l', gdk.ShiftMask) != "expandAll" || m.action("messages", gdk.KEY_ISO_Left_Tab, 0) != "sidebar" {
+		t.Fatal("missing sidebar navigation")
 	}
 	for _, bad := range []string{"app.search", "app.search ctrl+f ctrl+h", "unknown.action b", "prompt.send ctrl+ctrl+j", "prompt.send none\nprompt.send tab", "sidebar.down j\nsidebar.up J", "app.prefix ctrl+j\napp.quit CTRL+J", "prompt.send shfit+return"} {
 		if _, err := parseKeymap(bad); err == nil {
