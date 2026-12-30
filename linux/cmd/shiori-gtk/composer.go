@@ -169,6 +169,9 @@ func (w *window) buildComposer() {
 				glib.IdleAdd(func() { w.prompt.ScrollMarkOnscreen(w.prompt.Buffer().GetInsert()) })
 			}
 		}
+		if w.live != nil && w.live.inputScroll != nil {
+			w.live.resizeInput()
+		}
 		if s := w.detail; s != nil && len(s.QueuedMessages) > 0 {
 			if compact {
 				w.expanded["queue"] = slices.ContainsFunc(s.QueuedMessages, func(m domain.QueuedMessage) bool { return w.expanded["queue/"+m.ID] })
