@@ -146,14 +146,14 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
         }
         wait(for: [resumed], timeout: 2)
         pumpRunLoop()
-        sendKey(window, "h", 4)
-        sendKey(window, "h", 4)
+        sendKey(window, "\u{f702}", 123, [.function, .numericPad])
+        sendKey(window, "\u{f702}", 123, [.function, .numericPad])
         XCTAssertFalse(store.sidebarExpansion.expandedIds.contains(group.id))
 
-        sendKey(window, "l", 37)
+        sendKey(window, "\u{f703}", 124, [.function, .numericPad])
         XCTAssertTrue(store.sidebarExpansion.expandedIds.contains(group.id))
         sendKey(window, "j", 38)
-        sendKey(window, "l", 37)
+        sendKey(window, "\u{f703}", 124, [.function, .numericPad])
         let editor = try XCTUnwrap(allDescendants(of: PasteTextView.self, in: hosting).first)
         sendKey(window, "\t", 48)
         XCTAssertTrue(window.firstResponder === editor)
