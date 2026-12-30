@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/3arc-dev/shiori/internal/domain"
+	"github.com/3arc-dev/shiori/internal/release"
 	"github.com/3arc-dev/shiori/internal/socketclient"
 	"github.com/diamondburned/gotk4/pkg/gio/v2"
 	"github.com/diamondburned/gotk4/pkg/glib/v2"
@@ -25,6 +26,10 @@ import (
 const desktopID = "dev.3arc.shiori"
 
 func main() {
+	if len(os.Args) == 2 && os.Args[1] == "--version" {
+		fmt.Println(release.Version, release.Commit)
+		return
+	}
 	// Validate the installer's pipe before GTK can reuse a missing descriptor.
 	var ready *os.File
 	if os.Getenv("SHIORI_INSTALL_NOTIFY") == "1" {

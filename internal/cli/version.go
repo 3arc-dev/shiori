@@ -1,6 +1,7 @@
 package cli
 
 import "runtime/debug"
+import "github.com/3arc-dev/shiori/internal/release"
 
 // buildVersion is embedded by the distribution build
 // (-ldflags "-X github.com/3arc-dev/shiori/internal/cli.buildVersion=<value>").
@@ -10,6 +11,9 @@ var buildVersion string
 // release value; plain go build falls back to the VCS revision so that a
 // dev binary can still be told apart from the installed app.
 func Version() string {
+	if release.Version != "" {
+		return release.Version
+	}
 	if buildVersion != "" {
 		return buildVersion
 	}

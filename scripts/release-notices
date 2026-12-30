@@ -1,0 +1,38 @@
+#!/usr/bin/env python3
+"""Collect license files for linked modules in a candidate for manual audit."""
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+
+out = Path(sys.argv[1])
+out.mkdir(parents=True)
+modules = {}
+
+
+def collect(directory, command):
+    template = '{{with .Module}}{{if not .Main}}{{.Path}}@{{.Version}}\t{{.Dir}}{{end}}{{end}}'
+    deps = subprocess.check_output(['go', 'list', '-deps', '-f', template, command],
+                                   cwd=directory, text=True)
+    for line in deps.splitlines():
+        if line:
+            name, root = line.split('\t')
+            modules[name] = Path(root)
+
+
+collect('.', './cmd/shiori')
+if sys.platform == 'linux':
+    collect('linux', './cmd/shiori-gtk')
+else:
+    shutil.copyfile('macos/Package.resolved', out / 'Package.resolved')
+    for root in Path('macos/.build/checkouts').iterdir():
+        modules[root.name] = root
+goroot = subprocess.check_output(['go', 'env', 'GOROOT'], text=True).strip()
+modules['Go'] = Path(goroot)
+for name, root in modules.items():
+    dest = out / name
+    for f in root.iterdir():
+        if f.name.upper().startswith(('LICENSE', 'LICENCE', 'NOTICE', 'COPYING', 'COPYRIGHT')) and f.is_file():
+            dest.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(f, dest / f.name)
+(out / 'dependencies.txt').write_text('\n'.join(sorted(modules)) + '\n')
