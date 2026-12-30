@@ -55,6 +55,17 @@ sidebar.up up k
 sidebar.down down j
 sidebar.prompt i
 sidebar.open return
+sidebar.left h left
+sidebar.right l right
+sidebar.collapseAll shift+h
+sidebar.expandAll shift+l
+sidebar.messages tab
+sidebar.previousField shift+tab
+sidebar.topTwice g
+sidebar.bottom shift+g
+sidebar.halfUp ctrl+u
+sidebar.halfDown ctrl+d
+sidebar.search /
 search.clear esc
 search.up up
 search.down down
@@ -69,7 +80,8 @@ messages.nextPrompt shift+j
 messages.topTwice g
 messages.bottom shift+g
 messages.prompt i tab
-messages.settings shift+tab
+messages.settings none
+messages.sidebar h shift+tab
 messages.rewind esc
 activity.toggle space return
 
@@ -300,7 +312,7 @@ func (w *window) focusPrompt() {
 	w.hideOptions()
 	if w.live != nil && w.live.input != nil {
 		w.live.input.GrabFocus()
-	} else if w.composePane.Visible() && w.composePane.Sensitive() && w.active != nil {
+	} else if w.composePane.Visible() && w.composePane.IsSensitive() && w.active != nil {
 		w.prompt.GrabFocus()
 	} else if w.detail == nil {
 		w.focusWhenReady = true
@@ -486,7 +498,17 @@ func (w *window) shortcuts() {
 			case "bottom":
 				adj.SetValue(adj.Upper())
 			case "prompt":
-				w.focusPrompt()
+				if w.hasPrompt() {
+					w.focusPrompt()
+				} else if stroke(key, state).key == gdk.KEY_Tab && w.traverseSidebar() {
+					w.runShortcut("sidebar")
+				}
+			case "sidebar":
+				if stroke(key, state).key == gdk.KEY_Tab && !w.traverseSidebar() {
+					w.focusOption(-1)
+				} else {
+					w.runShortcut("sidebar")
+				}
 			case "settings":
 				w.focusOption(-1)
 			case "rewind":
@@ -501,7 +523,40 @@ func (w *window) shortcuts() {
 			return true
 		}
 		if i := w.sideFocus(); i >= 0 {
-			switch bindings.action("sidebar", key, state) {
+			switch command := bindings.action("sidebar", key, state); command {
+			case "left", "right":
+				w.sideDirection(i, command == "right")
+				return true
+			case "collapseAll", "expandAll":
+				w.sideLevel(command == "expandAll")
+				return true
+			case "search":
+				w.searchSessions()
+				return true
+			case "messages":
+				w.focusMessages()
+				return true
+			case "previousField":
+				if w.hasPrompt() {
+					w.focusOption(-1)
+				} else {
+					w.focusMessages()
+				}
+				return true
+			case "topTwice":
+				if !top {
+					w.topUntil = now.Add(time.Second)
+					return true
+				}
+				i = 0
+			case "bottom":
+				i = len(w.sideControls) - 1
+			case "halfUp", "halfDown":
+				step := max(1, w.sideScroll.Height()/2/max(1, w.sideControls[i].button.Height()))
+				if command == "halfUp" {
+					step = -step
+				}
+				i = min(len(w.sideControls)-1, max(0, i+step))
 			case "up":
 				i = max(0, i-1)
 			case "down":
@@ -510,7 +565,9 @@ func (w *window) shortcuts() {
 				w.sideControls[i].run()
 				return true
 			case "prompt":
-				w.focusPrompt()
+				if w.hasPrompt() {
+					w.focusPrompt()
+				}
 				return true
 			default:
 				return false
@@ -560,13 +617,30 @@ func (w *window) hideOptions() {
 	w.agent.SetVisible(true)
 }
 
+func (w *window) traverseSidebar() bool {
+	return bindings.action("sidebar", gdk.KEY_Tab, 0) == "messages" && bindings.action("sidebar", gdk.KEY_Tab, gdk.ShiftMask) == "previousField" &&
+		len(w.sideControls) > 0 && w.sidebar.Visible() && !w.preview.Visible()
+}
+
+func (w *window) hasPrompt() bool {
+	return w.live != nil && w.live.input != nil || w.active != nil && w.composePane.Visible() && w.composePane.IsSensitive()
+}
+
+func (w *window) afterOptions() {
+	if w.traverseSidebar() {
+		w.runShortcut("sidebar")
+	} else {
+		w.focusMessages()
+	}
+}
+
 func (w *window) focusOption(index int) {
 	e := w.active
 	if e == nil || !w.composePane.Visible() || e.running || e.sending != nil || e.awaiting || !w.composePane.IsSensitive() {
 		if index < 0 {
 			w.focusPrompt()
 		} else {
-			w.focusMessages()
+			w.afterOptions()
 		}
 		return
 	}
@@ -624,7 +698,7 @@ func (w *window) focusOption(index int) {
 			case i+delta < 0:
 				w.focusPrompt()
 			case i+delta >= len(buttons):
-				w.focusMessages()
+				w.afterOptions()
 			default:
 				buttons[i+delta].GrabFocus()
 			}
@@ -673,7 +747,7 @@ func (w *window) focusOption(index int) {
 		if index < 0 {
 			w.focusPrompt()
 		} else {
-			w.focusMessages()
+			w.afterOptions()
 		}
 		return
 	}

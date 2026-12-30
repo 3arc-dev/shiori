@@ -123,6 +123,8 @@ var japaneseUI = map[string]string{
 	"Idle":                              "待機中",
 	"Approval outcome unknown":          "承認結果が不明",
 	"Ended without approval":            "承認されず終了",
+	"Collapse one level":                "1階層折りたたむ",
+	"Expand one level":                  "1階層展開する",
 	"Expand or collapse child sessions": "子セッションを展開・折りたたみ",
 	"Show %d more":                      "あと %d 件表示",
 	"Show fewer":                        "表示を減らす",

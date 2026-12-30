@@ -35,7 +35,19 @@ func (w *window) buildSidebar() {
 			openResult()
 		}
 	})
-	w.search.ConnectChanged(func() { w.searchIndex = 0; w.renderSidebar() })
+	w.search.SetHExpand(true)
+	level := func(title, command, symbol string, expand bool) *gtk.Button {
+		b := button(symbol, func() { w.sideLevel(expand) }, "flat", "strong")
+		b.SetFocusOnClick(false)
+		w.shortcutTips[b] = [2]string{title, command}
+		return b
+	}
+	w.levels = row(0, level(tr("Collapse one level"), "sidebar.collapseAll", "›‹", false),
+		level(tr("Expand one level"), "sidebar.expandAll", "‹›", true))
+	w.search.ConnectChanged(func() {
+		w.searchIndex = 0
+		w.renderSidebar()
+	})
 	keys := gtk.NewEventControllerKey()
 	keys.SetPropagationPhase(gtk.PhaseCapture)
 	keys.ConnectKeyPressed(func(k, _ uint, mod gdk.ModifierType) bool {
@@ -72,7 +84,7 @@ func (w *window) buildSidebar() {
 	newSession := button(tr("New session"), func() { w.newDraft("") }, "new-session")
 	newSession.SetHExpand(true)
 	add := w.shortcutIcon("folder-new", tr("Create project"), "app.newProject", func() { w.projectDialog(domain.Project{}) })
-	filter := column(10, w.search, row(6, newSession, add))
+	filter := column(10, row(2, w.search, w.levels), row(6, newSession, add))
 	margin(&filter.Widget, 4, 12)
 	w.sessionRows = column(2)
 	margin(&w.sessionRows.Widget, 10, 8)
@@ -189,9 +201,12 @@ type sidebarItem struct {
 }
 
 type sideControl struct {
-	key    string
-	button *gtk.Button
-	run    func()
+	key, group, parent, foldKey string
+	hidden                      []sidebarItem
+	depth                       int
+	folded                      bool
+	button                      *gtk.Button
+	run                         func()
 }
 
 func (w *window) sideFocus() int {
@@ -210,12 +225,105 @@ func (w *window) focusSidebar(key string) {
 	}
 	target := w.sideControls[max(i, 0)].button
 	target.GrabFocus()
-	w.scrollToRow(target)
+	if target.Height() == 0 {
+		glib.TimeoutAdd(60, func() {
+			if target.HasFocus() {
+				w.scrollToRow(target)
+			}
+		})
+	} else {
+		w.scrollToRow(target)
+	}
 }
 
-func (w *window) sideButton(key string, b *gtk.Button, run func()) {
-	w.sideControls = append(w.sideControls, sideControl{key, b, run})
+func (w *window) sideButton(key string, b *gtk.Button, run func(), group string) *sideControl {
+	w.sideControls = append(w.sideControls, sideControl{key: key, button: b, run: run, group: group})
 	b.AddCSSClass("side-control")
+	return &w.sideControls[len(w.sideControls)-1]
+}
+
+func (w *window) sideDirection(i int, right bool) {
+	c := w.sideControls[i]
+	searching := strings.TrimSpace(w.search.Text()) != ""
+	switch {
+	case c.key == "group:"+c.group:
+		if c.folded == right && !searching {
+			c.run()
+		}
+	case c.foldKey != "" && c.folded == right:
+		w.prefs.Collapsed[c.foldKey] = !right
+		w.savePrefs()
+		w.renderSidebar()
+	case !right:
+		// Match macOS: Left goes directly to the project heading, even from a child.
+		if !searching {
+			w.focusSidebar("group:" + c.group)
+		}
+	case strings.HasPrefix(c.key, "more:"):
+		if !w.showAll[c.group] {
+			c.run()
+		}
+	default:
+		if c.key != "session:"+w.sel || w.detail == nil || searching {
+			c.run()
+		}
+		w.focusMessages()
+	}
+}
+
+// Expand the shallowest closed level, or fold the deepest open one.
+func sidebarLevel(rows []sideControl, collapsed map[string]bool, expand bool, focus string) (string, int) {
+	level := -1
+	for _, c := range rows {
+		if c.group == "archive" || c.foldKey == "" || c.folded != expand {
+			continue
+		}
+		if level < 0 || expand && c.depth < level || !expand && c.depth > level {
+			level = c.depth
+		}
+	}
+	if level < 0 {
+		return focus, level
+	}
+	for _, c := range rows {
+		if c.group == "archive" {
+			continue
+		}
+		if c.depth == level && c.foldKey != "" && c.folded == expand {
+			collapsed[c.foldKey] = !expand
+			// A single step reveals only the immediate children.
+			if expand {
+				for i, child := range c.hidden {
+					if child.depth == level && i+1 < len(c.hidden) && c.hidden[i+1].depth > level {
+						collapsed["children:"+child.ID] = true
+					}
+				}
+			}
+		}
+		if !expand && focus == c.key && c.depth == level+1 {
+			focus = c.parent
+		}
+	}
+	return focus, level
+}
+
+func (w *window) sideLevel(expand bool) {
+	if !w.levels.Sensitive() {
+		return
+	}
+	focus := ""
+	if i := w.sideFocus(); i >= 0 {
+		focus = w.sideControls[i].key
+	}
+	focus, level := sidebarLevel(w.sideControls, w.prefs.Collapsed, expand, focus)
+	if level < 0 {
+		return
+	}
+	w.savePrefs()
+	w.renderSidebar()
+	if focus != "" {
+		w.focusSidebar(focus)
+	}
 }
 
 // Pins stay visible without using either of the two recent family slots.
@@ -429,7 +537,13 @@ func (w *window) renderSidebar() {
 			w.renderSidebar()
 		}
 		title := button("", toggle, "flat", "group-title")
-		w.sideButton("group:"+key, title, toggle)
+		if q == "" {
+			header := w.sideButton("group:"+key, title, toggle, key)
+			header.foldKey, header.folded = key, fold
+			if fold {
+				header.hidden = tree
+			}
+		}
 		count := fmt.Sprint(len(tree))
 		if fold {
 			count = hiddenCounts(tree, w.unread)
@@ -491,7 +605,11 @@ func (w *window) renderSidebar() {
 			collapsed := q == "" && w.prefs.Collapsed[childKey]
 			open := func() { w.open(s.ID) }
 			b := button("", open, "flat", "session")
-			w.sideButton("session:"+s.ID, b, open)
+			control := w.sideButton("session:"+s.ID, b, open, key)
+			control.depth, control.parent = item.depth+1, "group:"+key
+			if item.depth > 0 {
+				control.parent = "session:" + s.sidebarParent()
+			}
 			b.SetHExpand(true)
 			if s.ID == w.sel {
 				b.AddCSSClass("current")
@@ -500,9 +618,11 @@ func (w *window) renderSidebar() {
 			outer := row(0)
 			outer.SetMarginStart(min(item.depth, 4) * 14)
 			if q == "" && len(children) > 0 {
+				control.foldKey, control.folded = childKey, collapsed
 				arrow := "pan-down"
 				if collapsed {
 					arrow = "pan-end"
+					control.hidden = children
 					i += len(children)
 				}
 				toggle := icon(arrow, tr("Expand or collapse child sessions"), func() {
@@ -588,14 +708,15 @@ func (w *window) renderSidebar() {
 			// Keep the viewport at the clicked preview. Keyboard activation
 			// instead follows the disclosure to the end of the expanded list.
 			more.SetFocusOnClick(false)
-			w.sideButton("more:"+key, more, func() {
+			control := w.sideButton("more:"+key, more, func() {
 				toggle()
 				glib.TimeoutAdd(60, func() {
 					if i := w.sideFocus(); i >= 0 && w.sideControls[i].key == "more:"+key {
 						w.scrollToRow(w.sideControls[i].button)
 					}
 				})
-			})
+			}, key)
+			control.depth, control.parent = 1, "group:"+key
 			w.sessionRows.Append(more)
 		}
 	}
@@ -611,6 +732,7 @@ func (w *window) renderSidebar() {
 	}
 	group("other", tr("Other"), nil)
 	group("remote", tr("Other machines"), nil)
+	w.levels.SetSensitive(q == "" && len(w.sideControls) > 0)
 	group("archive", tr("Archive"), nil)
 	if w.searchIndex >= len(w.results) {
 		w.searchIndex = 0
