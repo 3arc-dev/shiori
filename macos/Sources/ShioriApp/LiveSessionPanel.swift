@@ -66,32 +66,39 @@ struct LiveSessionPanel: View {
         let api = store.liveClient
         VStack(alignment: .leading, spacing: 6) {
             header
-            ScrollView {
-                VStack(alignment: .leading, spacing: 6) {
-                    notices
-                    if let live = control.session {
-                        if let problem = live.problem, !problem.isEmpty {
-                            Text(language.liveProblem(problem)).foregroundStyle(.secondary)
-                        }
-                        if let api { approvals(live, api: api) }
-                        ForEach(live.updates(after: synced), id: \.id) { turn in
-                            if let prompt = turn.prompt, !prompt.isEmpty {
-                                Text(verbatim: prompt).foregroundStyle(.secondary)
+            let live = control.session
+            let updates = live?.updates(after: synced) ?? []
+            let hasLiveContent = control.unavailable || control.storageFailed || control.pending != nil
+                || control.result?.outcome == "rejected" || live?.problem?.isEmpty == false
+                || live?.approvals?.isEmpty == false || !updates.isEmpty
+            if hasLiveContent {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 6) {
+                        notices
+                        if let live {
+                            if let problem = live.problem, !problem.isEmpty {
+                                Text(language.liveProblem(problem)).foregroundStyle(.secondary)
                             }
-                            if let output = turn.output { Text(verbatim: output) }
-                            if let error = turn.error { Text(verbatim: error).foregroundStyle(.red) }
-                            if turn.truncated == true {
-                                Text(ja ? "回答は途中で省略されています" : "Response truncated")
-                                    .foregroundStyle(.orange)
+                            if let api { approvals(live, api: api) }
+                            ForEach(updates, id: \.id) { turn in
+                                if let prompt = turn.prompt, !prompt.isEmpty {
+                                    Text(verbatim: prompt).foregroundStyle(.secondary)
+                                }
+                                if let output = turn.output { Text(verbatim: output) }
+                                if let error = turn.error { Text(verbatim: error).foregroundStyle(.red) }
+                                if turn.truncated == true {
+                                    Text(ja ? "回答は途中で省略されています" : "Response truncated")
+                                        .foregroundStyle(.orange)
+                                }
                             }
                         }
                     }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .textSelection(.enabled)
-                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxHeight: 155)
             }
-            .frame(minHeight: 40, idealHeight: 100, maxHeight: 155)
             if let live = control.session, let target = live.registration,
                live.online == true, let api {
                 if live.promptAction != nil && control.needsReview(live) && !control.locked {
@@ -116,6 +123,8 @@ struct LiveSessionPanel: View {
         .lineLimit(nil)
         .padding(.horizontal, 16)
         .padding(.vertical, 8)
+        .frame(maxWidth: 840)
+        .frame(maxWidth: .infinity)
         .background(.quaternary.opacity(0.3))
         .peerConfirmation($confirmation, language: language)
         .task(id: control.journal.ref) { await store.refreshPeerTargets() }
@@ -232,6 +241,7 @@ struct LiveSessionPanel: View {
         }
         PromptEditor(text: Binding(get: { control[target] }, set: { control[target] = $0 }),
                      focusTrigger: 0, isEditable: !control.locked,
+                     placeholder: UIString.enterFollowUp.text(language),
                      onRewindKey: { key in
                          guard key == .messages else { return false }
                          onEscape()
@@ -239,7 +249,7 @@ struct LiveSessionPanel: View {
                      }, onAttachments: nil,
                      onError: { _ in }, onSubmit: submit)
             .id(target)
-            .frame(minHeight: 44, idealHeight: 54, maxHeight: 74)
+            .frame(minHeight: 44, idealHeight: 54, maxHeight: 76)
             .overlay(RoundedRectangle(cornerRadius: 5).stroke(.secondary.opacity(0.5)))
         Button(language.liveAction(action), action: submit)
             .buttonStyle(.borderedProminent)
