@@ -303,6 +303,13 @@ func (p *livePanel) render(note string) {
 func (p *livePanel) resizeInput() {
 	if p.w.compact {
 		p.inputScroll.SetMaxContentHeight(56)
+		if view := p.input; view.HasFocus() {
+			glib.IdleAdd(func() {
+				if p.w.live == p && p.input == view && view.HasFocus() {
+					view.ScrollMarkOnscreen(view.Buffer().GetInsert())
+				}
+			})
+		}
 	} else {
 		p.inputScroll.SetMaxContentHeight(76)
 	}
