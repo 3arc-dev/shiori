@@ -760,6 +760,20 @@ func TestKeyboardBindings(t *testing.T) {
 	}
 }
 
+func TestModelRowsSearchAndQuota(t *testing.T) {
+	w := window{models: catalog{Agy: []modelOption{{ID: "gemini-pro", Label: "Pro"}, {ID: "claude-small", Label: "Small"}}}}
+	w.prefs.RecentModels = map[string][]string{"agy": {"gemini-pro"}}
+	rows := w.modelRows(domain.Draft{Provider: "codex"}, []string{"codex", "agy"})
+	if len(rows) != 4 || !rows[0].recent || !rows[0].matches("AGY pro") || !rows[0].matches("Antigravity Gemini") || rows[0].matches("Codex pro") {
+		t.Fatal(rows)
+	}
+	w.quota = map[string]quotaSnapshot{"agy": {rows: []quotaRow{{Window: "gemini-weekly"}, {Window: "3p-5h"}}}}
+	_, got := w.modelQuotas(domain.Draft{Provider: "agy", Model: &rows[0].id})
+	if len(got) != 1 || quotaPeriod(got[0].Window) != "Gemini · Weekly" {
+		t.Fatal(got)
+	}
+}
+
 func TestModelDefaultEffortAndOptions(t *testing.T) {
 	w := window{models: catalog{Codex: []modelOption{{ID: "chosen", Efforts: []string{"low", "high"}, DefaultEffort: "high"}}}}
 	id := "chosen"

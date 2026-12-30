@@ -912,6 +912,10 @@ var japaneseUI = map[string]string{
 
 	"Session created. Prompt delivery was not confirmed. Check the session before retrying.\n": "セッションを作成しました。プロンプトの送信を確認できませんでした。再試行する前にセッションを確認してください。\n",
 
+	"Search providers and models":           "プロバイダとモデルを検索",
+	"No matching models":                    "一致するモデルがありません",
+	"Weekly":                                "週間",
+	"Monthly":                               "月間",
 	"Session model":                         "セッションのモデル",
 	"Session permissions":                   "セッションの権限",
 	"Session prefix":                        "セッションのプレフィックス",
