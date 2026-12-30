@@ -116,6 +116,45 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
         XCTAssertEqual(store.sidebarExpansion.expandedIds, [groups[1].id])
     }
 
+    func testSidebarSwitchFocusesMessages() throws {
+        let previous = ThreadItem(id: "previous", title: "Previous session", provider: .codex, cwd: "/tmp",
+                                  createdAt: "", updatedAt: "2026-01-01", status: .idle)
+        let output = (1...60).map { "Step \($0). Check the sample output." }.joined(separator: "\n\n")
+        let turn = TurnItem(id: "t1", prompt: "Review", sentAt: "",
+                            events: [AgentEventItem(type: "text", text: output)], status: "completed")
+        let thread = ThreadItem(id: "review", title: "Review", provider: .codex, cwd: "/tmp",
+                                createdAt: "", updatedAt: "", status: .idle, turns: [turn])
+        let transport = PermissionTransport(thread, delayFirstGet: true)
+        let store = AppStore(defaults: UserDefaults(suiteName: UUID().uuidString)!, api: APIClient(transport: transport))
+        defer { store.shutdown() }
+        store.isBooting = false
+        store.threads = [previous, thread]
+        store.selectedThreadId = previous.id
+        store.selectedThread = previous
+        store.sidebarExpansion.expandedIds.insert(try XCTUnwrap(store.groupedThreads.first).id)
+        let (window, hosting) = makeHostedWindow(rootView: ContentView(store: store))
+        defer { window.close() }
+        window.makeKeyAndOrderFront(nil)
+        let monitor = try XCTUnwrap(allDescendants(of: SessionShortcutMonitor.MonitorView.self, in: hosting).first)
+        monitor.run?(.sidebar)
+        pumpRunLoop()
+        sendKey(window, "j", 38)
+        sendKey(window, "l", 37)
+        XCTAssertTrue(store.isSelectingThread)
+        Task { await transport.resume() }
+        XCTAssertTrue(waitForLayout { store.canFocusMessages })
+        XCTAssertEqual(store.selectedThread?.id, thread.id)
+        let scroll = try XCTUnwrap(conversationScrollView(in: hosting))
+        XCTAssertTrue(waitForLayout { scroll.contentView.bounds.minY > 0 })
+        pumpRunLoop(seconds: 0.3)
+        let end = scroll.contentView.bounds.minY
+        sendKey(window, "k", 40)
+        XCTAssertLessThan(scroll.contentView.bounds.minY, end)
+        let editor = try XCTUnwrap(allDescendants(of: PasteTextView.self, in: hosting).first)
+        sendKey(window, "\t", 48)
+        XCTAssertTrue(window.firstResponder === editor)
+    }
+
     func testEnterSupersedesPendingOpenAndFocusMessages() throws {
         var thread = queuedThread()
         thread.queuedMessages = nil

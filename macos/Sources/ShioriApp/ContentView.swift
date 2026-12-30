@@ -1781,8 +1781,16 @@ struct ContentView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background {
+            // Keep the keyboard target mounted while the conversation is replaced by a loading view.
             Color(nsColor: palette?[0] ?? .textBackgroundColor)
                 .ignoresSafeArea(edges: .top)
+                .focusable()
+                .focusEffectDisabled()
+                .focused($editorFocus, equals: .messages)
+                .onKeyPress { press in
+                    guard store.canFocusMessages, let thread = store.selectedThread else { return .ignored }
+                    return handleMessageKey(press, thread: thread, compact: compactEditor)
+                }
         }
         .toolbar {
             ToolbarItemGroup(placement: .navigation) {
@@ -1916,9 +1924,6 @@ struct ContentView: View {
                 description: Text(UIString.sendFirstMessage.text(language))
             )
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .focusable()
-            .focusEffectDisabled()
-            .focused($editorFocus, equals: .messages)
         } else {
             ScrollViewReader { proxy in
                 let earlier: () -> Void = {
@@ -2073,9 +2078,6 @@ struct ContentView: View {
                         })
                     }
                     .conversationScrollAnchor()
-                    .focusable()
-                    .focusEffectDisabled()
-                    .focused($editorFocus, equals: .messages)
                     .onChange(of: bottomID) { oldID, newID in
                         scrollCoalescer.retargetBottom(from: oldID, to: newID)
                         // The old tail can leave the lazy viewport before the new one reports its geometry.
