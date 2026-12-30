@@ -23,6 +23,7 @@ struct PromptEditor: NSViewRepresentable {
     @Binding var text: String
     var focusTrigger: Int
     var isEditable: Bool
+    var maximumHeight: CGFloat? = nil
     var placeholder = ""
     var onFocusChange: (Bool) -> Void = { _ in }
     var onTab: ((Bool) -> Void)? = nil
@@ -37,6 +38,23 @@ struct PromptEditor: NSViewRepresentable {
     var onSubmit: () -> Void = {}
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView scroll: NSScrollView, context: Context) -> CGSize? {
+        guard let maximumHeight, let width = proposal.width, width.isFinite, width > 0,
+              let editor = scroll.documentView as? PasteTextView, let container = editor.textContainer else { return nil }
+        let inset = editor.textContainerInset
+        let scrollerWidth = max(0, scroll.bounds.width - scroll.contentSize.width)
+        let available = max(1, width - scrollerWidth - 2 * (inset.width + container.lineFragmentPadding))
+        let content = NSMutableAttributedString(attributedString: editor.attributedString())
+        // An empty final line still needs room for the insertion point.
+        if content.length == 0 || editor.string.last?.isNewline == true {
+            let line = editor.showsPlaceholder ? editor.placeholder : " "
+            content.append(NSAttributedString(string: line, attributes: [.font: shioriTextFont(fontFamily, ofSize: fontSize)]))
+        }
+        let bounds = content.boundingRect(with: CGSize(width: available, height: maximumHeight),
+                                          options: [.usesLineFragmentOrigin, .usesFontLeading])
+        return CGSize(width: width, height: min(maximumHeight, ceil(bounds.height) + 2 * inset.height))
+    }
 
     func makeNSView(context: Context) -> NSScrollView {
         let scroll = NSTextView.scrollableTextView()
@@ -305,6 +323,8 @@ final class PasteTextView: NSTextView {
 
     override func setMarkedText(_ string: Any, selectedRange: NSRange, replacementRange: NSRange) {
         super.setMarkedText(string, selectedRange: selectedRange, replacementRange: replacementRange)
+        // Marked text can change size without changing the bound draft or cursor.
+        enclosingScrollView?.invalidateIntrinsicContentSize()
         // Cancelling a replacement can delete the selection without a textDidChange notification.
         guard !hasMarkedText() else { return }
         refreshMarkdownStyle()
@@ -315,7 +335,10 @@ final class PasteTextView: NSTextView {
         let wasComposing = hasMarkedText()
         super.unmarkText()
         guard wasComposing else { return }
-        DispatchQueue.main.async { [weak self] in self?.refreshMarkdownStyle() }
+        DispatchQueue.main.async { [weak self] in
+            self?.refreshMarkdownStyle()
+            self?.enclosingScrollView?.invalidateIntrinsicContentSize()
+        }
     }
 
     func refreshMarkdownStyle() {

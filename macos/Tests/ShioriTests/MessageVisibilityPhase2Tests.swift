@@ -453,6 +453,88 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
         XCTAssertEqual(store.draftPrompt, "Unsent")
     }
 
+    func testEditorFitsWrappedPlaceholder() throws {
+        let (window, hosting) = makeHostedWindow(rootView: PromptEditor(
+            text: .constant(""), focusTrigger: 0, isEditable: true, maximumHeight: 76,
+            placeholder: "Queue a follow-up, then choose Interrupt and Send to send it now.",
+            onError: { XCTFail($0) }
+        ).frame(width: 250).fixedSize(horizontal: false, vertical: true))
+        defer { window.close() }
+        let view = try XCTUnwrap(allDescendants(of: PasteTextView.self, in: hosting).first)
+        let scroll = try XCTUnwrap(view.enclosingScrollView)
+        XCTAssertGreaterThan(scroll.frame.height, 35)
+        XCTAssertGreaterThanOrEqual(view.bounds.height, scroll.contentSize.height)
+    }
+
+    func testCompactEditorRemeasuresMarkedTextWithoutDraftChanges() throws {
+        let (window, hosting) = makeHostedWindow(rootView: PromptEditor(
+            text: .constant(""), focusTrigger: 0, isEditable: true, maximumHeight: 56,
+            placeholder: "Enter a message", onError: { XCTFail($0) }
+        ).frame(width: 350).fixedSize(horizontal: false, vertical: true))
+        defer { window.close() }
+        let view = try XCTUnwrap(allDescendants(of: PasteTextView.self, in: hosting).first)
+        let scroll = try XCTUnwrap(view.enclosingScrollView)
+        let empty = scroll.frame.height
+        let cursor = NSRange(location: 0, length: 0)
+        view.setMarkedText(String(repeating: "\u{3042}", count: 100), selectedRange: cursor, replacementRange: cursor)
+        pumpRunLoop()
+        XCTAssertEqual(scroll.frame.height, 56)
+        view.setMarkedText("", selectedRange: cursor, replacementRange: view.markedRange())
+        pumpRunLoop()
+        XCTAssertEqual(scroll.frame.height, empty)
+    }
+
+    func testComposerGrowsWithDraftAndShrinksWhenCleared() throws {
+        // A multiline reply fills the column, while a single paragraph hugs its longest line.
+        let message = String(repeating: "All checks passed.\n", count: 40) + "Ready for review."
+        let turn = TurnItem(id: "turn", prompt: "Review the changes", sentAt: "",
+                            events: [AgentEventItem(type: "text", text: message)], status: "completed")
+        let thread = ThreadItem(id: "composer", title: "Review", provider: .codex, cwd: "/tmp",
+                                createdAt: "", updatedAt: "", status: .idle, turns: [turn])
+        let store = makeTestStore(thread: thread)
+        let defaults = UserDefaults(suiteName: UUID().uuidString)!
+        defaults.set(13, forKey: "fontSize")
+        let (window, hosting) = makeHostedWindow(
+            rootView: ContentView(store: store).defaultAppStorage(defaults),
+            size: NSSize(width: 1300, height: 820)
+        )
+        defer { window.close() }
+        let editor = try XCTUnwrap(allDescendants(of: PasteTextView.self, in: hosting).first?.enclosingScrollView)
+        let conversation = try XCTUnwrap(conversationScrollView(in: hosting))
+        let emptyHeight = editor.frame.height
+        let viewport = conversation.frame.height
+        let reply = try XCTUnwrap(allDescendants(of: LinkTextView.self, in: conversation).first)
+        let replyFrame = reply.convert(reply.bounds, to: hosting)
+        let editorFrame = editor.convert(editor.bounds, to: hosting)
+        XCTAssertEqual(editorFrame.minX, replyFrame.minX, accuracy: 1)
+        XCTAssertEqual(editorFrame.width, replyFrame.width, accuracy: 1)
+
+        store.draftPrompt = "What changed?"
+        pumpRunLoop()
+        let oneLine = editor.frame.height
+        store.draftPrompt += "\n"
+        pumpRunLoop()
+        XCTAssertGreaterThan(editor.frame.height, oneLine)
+        XCTAssertLessThan(conversation.frame.height, viewport)
+        store.draftPrompt = String(repeating: "Wrap this line. ", count: 100)
+        pumpRunLoop()
+        XCTAssertEqual(editor.frame.height, 76)
+        XCTAssertGreaterThan(editor.documentView?.frame.height ?? 0, editor.frame.height)
+        let document = try XCTUnwrap(conversation.documentView)
+        XCTAssertEqual(conversation.documentVisibleRect.maxY, document.frame.height, accuracy: 8)
+        store.draftPrompt = ""
+        pumpRunLoop()
+        XCTAssertEqual(editor.frame.height, emptyHeight)
+        XCTAssertEqual(conversation.frame.height, viewport)
+        conversation.contentView.scroll(to: .zero)
+        conversation.reflectScrolledClipView(conversation.contentView)
+        pumpRunLoop()
+        store.draftPrompt = "What changed?\r\n"
+        pumpRunLoop()
+        XCTAssertGreaterThan(editor.frame.height, oneLine)
+        XCTAssertEqual(conversation.documentVisibleRect.minY, 0, accuracy: 1)
+    }
+
     func testComposerSurroundUsesTheme() throws {
         let thread = ThreadItem(id: "theme", title: "Theme", provider: .codex, cwd: "/tmp",
                                 createdAt: "", updatedAt: "", status: .idle)
