@@ -129,3 +129,6 @@
     outline-offset: -2px;
 }
 .shiori .sidebar .side-control:focus { outline-color: @sideAccent; }
+
+.shiori .model-list { background: @sh0; color: @bodyText; }
+.shiori .model-list row:hover { background: alpha(@sh5,0.07); }

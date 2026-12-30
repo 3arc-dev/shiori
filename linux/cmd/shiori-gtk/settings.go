@@ -712,7 +712,7 @@ func (w *window) quotaCard(panel *gtk.Box, tool string) {
 		} else if valid && *q.Remaining <= 10 {
 			value.AddCSSClass("warning")
 		}
-		card.Append(row(8, line(q.Window), value))
+		card.Append(row(8, line(quotaPeriod(q.Window)), value))
 		if valid {
 			p := gtk.NewProgressBar()
 			p.SetFraction(*q.Remaining / 100)
@@ -721,13 +721,8 @@ func (w *window) quotaCard(panel *gtk.Box, tool string) {
 		if q.Note != "" && q.Note != "disabled" {
 			card.Append(paragraph(problemText(q.Note), "dim-label"))
 		}
-		if reset, err := time.Parse(time.RFC3339, q.Reset); err == nil {
-			when := tr("Resets ") + reset.Local().Format(tr("Jan 2, 15:04"))
-			if reset.After(now) {
-				minutes := max(1, int(reset.Sub(now).Round(time.Minute)/time.Minute))
-				when += fmt.Sprintf(tr("  ·  %dh %dm left"), minutes/60, minutes%60)
-			}
-			card.Append(label(when, "dim-label"))
+		if when := q.resetText(now); when != "" {
+			card.Append(label(tr("Resets ")+when, "dim-label"))
 		}
 	}
 	panel.Append(card)

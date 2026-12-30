@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/3arc-dev/shiori/internal/domain"
+	"github.com/diamondburned/gotk4/pkg/glib/v2"
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
 )
 
@@ -136,7 +137,7 @@ func (q quotaRow) summary(now time.Time) string {
 }
 
 // Match the core's quota groups. The core makes the final decision on send.
-func (w *window) currentQuota(d domain.Draft, now time.Time) (string, quotaRow) {
+func (w *window) modelQuotas(d domain.Draft) (string, []quotaRow) {
 	tool, prefix, model := d.Provider, "", strings.ToLower(textValue(d.Model))
 	switch tool {
 	case "codex":
@@ -144,7 +145,7 @@ func (w *window) currentQuota(d domain.Draft, now time.Time) (string, quotaRow) 
 		tool = "grokbot"
 	case "pi":
 		if !strings.HasPrefix(model, "opencode-go/") {
-			return "", quotaRow{}
+			return "", nil
 		}
 		tool = "opencode"
 	case "agy":
@@ -154,16 +155,28 @@ func (w *window) currentQuota(d domain.Draft, now time.Time) (string, quotaRow) 
 		case strings.HasPrefix(model, "claude-"), strings.HasPrefix(model, "gpt-"):
 			prefix = "3p-"
 		default:
-			return tool, quotaRow{}
+			return tool, nil
 		}
 	default:
-		return "", quotaRow{}
+		return "", nil
 	}
-	var chosen, fallback quotaRow
-	for _, q := range w.quota[tool].rows {
-		if !strings.HasPrefix(q.Window, prefix) {
-			continue
+	rows := w.quota[tool].rows
+	if prefix == "" {
+		return tool, rows
+	}
+	var matching []quotaRow
+	for _, q := range rows {
+		if strings.HasPrefix(q.Window, prefix) {
+			matching = append(matching, q)
 		}
+	}
+	return tool, matching
+}
+
+func (w *window) currentQuota(d domain.Draft, now time.Time) (string, quotaRow) {
+	tool, rows := w.modelQuotas(d)
+	var chosen, fallback quotaRow
+	for _, q := range rows {
 		if reason := q.unavailable(now); reason != "" {
 			if fallback.Tool == "" || reason == tr("Stale") {
 				fallback = q
@@ -312,22 +325,195 @@ func (w *window) modelChoices(d domain.Draft, defaultModel string) ([]string, ma
 	return ids, names
 }
 
+func quotaPeriod(window string) string {
+	if rest, ok := strings.CutPrefix(window, "gemini-"); ok {
+		return "Gemini · " + quotaPeriod(rest)
+	}
+	if rest, ok := strings.CutPrefix(window, "3p-"); ok {
+		return "Claude / GPT · " + quotaPeriod(rest)
+	}
+	switch window {
+	case "weekly":
+		return tr("Weekly")
+	case "monthly":
+		return tr("Monthly")
+	case "unknown":
+		return tr("Unknown")
+	}
+	return window
+}
+
+func (q quotaRow) resetText(now time.Time) string {
+	reset, err := time.Parse(time.RFC3339, q.Reset)
+	if err != nil {
+		return ""
+	}
+	when := reset.Local().Format(tr("Jan 2, 15:04"))
+	if reset.After(now) {
+		minutes := max(1, int(reset.Sub(now).Round(time.Minute)/time.Minute))
+		when += fmt.Sprintf(tr("  ·  %dh %dm left"), minutes/60, minutes%60)
+	}
+	return when
+}
+
+type modelRow struct {
+	provider, id, name string
+	recent             bool
+}
+
+func (w *window) modelRows(d domain.Draft, available []string) []modelRow {
+	var recent, other []modelRow
+	for _, provider := range available {
+		draft := domain.Draft{Provider: provider}
+		if provider == d.Provider {
+			draft = d
+		}
+		ids, names := w.modelChoices(draft, tr("Provider default"))
+		for _, id := range w.modelMenu(provider, ids) {
+			entry := modelRow{provider, id, names[id], id != "" && slices.Contains(w.prefs.RecentModels[provider], id)}
+			if entry.recent {
+				recent = append(recent, entry)
+			} else {
+				other = append(other, entry)
+			}
+		}
+	}
+	return append(recent, other...)
+}
+
+func (m modelRow) matches(query string) bool {
+	text := strings.ToLower(strings.Join([]string{m.provider, providerName(m.provider), m.id, m.name}, " "))
+	for _, word := range strings.Fields(strings.ToLower(query)) {
+		if !strings.Contains(text, word) {
+			return false
+		}
+	}
+	return true
+}
+
+func (w *window) modelBrowser(d *domain.Draft, available []string, draw func()) (*gtk.Box, func()) {
+	query := field("", tr("Search providers and models"))
+	list := gtk.NewListBox()
+	list.AddCSSClass("model-list")
+	list.SetSelectionMode(gtk.SelectionNone)
+	list.SetPlaceholder(label(tr("No matching models"), "dim-label"))
+	scroll := scroller(list)
+	scroll.SetMinContentHeight(125)
+	rows := w.modelRows(*d, available)
+	var quotas, marks []*gtk.Label
+	current, _ := w.modelSelection(*d)
+	var selected *gtk.ListBoxRow
+	for _, m := range rows {
+		name := m.name
+		if m.recent {
+			name = "★  " + name
+		}
+		title := line(name, "strong")
+		title.SetTooltipText(m.id)
+		usage := label("", "small", "muted")
+		quotas = append(quotas, usage)
+		r := gtk.NewListBoxRow()
+		mark := label("✓", "strong")
+		marks = append(marks, mark)
+		content := row(8, mark, column(2, title, label(providerName(m.provider), "small")), usage)
+		margin(&content.Widget, 5, 8)
+		r.SetChild(content)
+		list.Append(r)
+		if m.provider == d.Provider && m.id == current.ID {
+			selected = r
+		}
+	}
+	if selected != nil {
+		glib.IdleAdd(func() {
+			if _, y, ok := selected.TranslateCoordinates(list, 0, 0); ok {
+				scroll.VAdjustment().ClampPage(y, y+float64(selected.Height()))
+			}
+		})
+	}
+	list.SetFilterFunc(func(r *gtk.ListBoxRow) bool { return rows[r.Index()].matches(query.Text()) })
+	query.ConnectChanged(list.InvalidateFilter)
+	choose := func(r *gtk.ListBoxRow) {
+		m := rows[r.Index()]
+		current, _ := w.modelSelection(*d)
+		if d.Provider == m.provider && current.ID == m.id {
+			return
+		}
+		if d.Provider != m.provider {
+			d.Fast = false
+		}
+		d.Provider, d.Model = m.provider, nil
+		if m.id != "" {
+			d.Model = &m.id
+		}
+		d.Effort = w.modelEffort(*d)
+		draw()
+	}
+	list.ConnectRowActivated(choose)
+	query.ConnectActivate(func() {
+		for i, m := range rows {
+			if m.matches(query.Text()) {
+				choose(list.RowAtIndex(i))
+				return
+			}
+		}
+	})
+	refresh := func() bool {
+		now := time.Now()
+		for i, m := range rows {
+			var lines []string
+			tool, readings := w.modelQuotas(domain.Draft{Provider: m.provider, Model: &m.id})
+			if !w.prefs.HiddenQuotas[tool] && !w.destination(w.sel).remote() {
+				for _, q := range readings {
+					if q.unavailable(now) != "" {
+						continue
+					}
+					text := quotaPeriod(q.Window) + "  " + quotaPercent(*q.Remaining)
+					if reset := q.resetText(now); reset != "" {
+						text += "  ↻ " + reset
+					}
+					lines = append(lines, text)
+				}
+			}
+			quotas[i].SetText(strings.Join(lines, "\n"))
+		}
+		return true
+	}
+	refresh()
+	var timer glib.SourceHandle
+	list.ConnectMap(func() { timer = glib.TimeoutAdd(60000, refresh) })
+	list.ConnectUnmap(func() { glib.SourceRemove(timer) })
+	update := func() {
+		current, _ := w.modelSelection(*d)
+		for i, m := range rows {
+			if m.provider == d.Provider && m.id == current.ID {
+				marks[i].SetOpacity(1)
+			} else {
+				marks[i].SetOpacity(0)
+			}
+		}
+	}
+	return column(6, query, scroll), update
+}
+
 func (w *window) agentForm(d *domain.Draft, available []string, requireModel bool) *gtk.Box {
 	form := column(10)
 	options := column(10)
+	var update func()
 	draw := func() {
 		clear(options)
 		defaultModel, placeholder := tr("Provider default"), tr("Optional model ID")
 		if requireModel {
 			defaultModel, placeholder = tr("Choose a model"), tr("Required model ID")
 		}
-		ids, names := w.modelChoices(*d, defaultModel)
-		ids = w.modelMenu(d.Provider, ids)
+
 		custom := field(textValue(d.Model), placeholder)
 		syncingModel := false
 		efforts := row(4)
 		drawEffort := func() {
 			clear(efforts)
+			if update != nil {
+				update()
+			}
 			values := w.effortChoices(*d)
 			_, key := w.modelSelection(*d)
 			efforts.SetVisible(len(values) > 1)
@@ -360,15 +546,21 @@ func (w *window) agentForm(d *domain.Draft, available []string, requireModel boo
 			d.Effort = w.modelEffort(*d)
 			drawEffort()
 		})
-		current, _ := w.modelSelection(*d)
-		modelList := dropdown(ids, current.ID, func(id string) string {
-			name := []rune(names[id])
-			if len(name) > 42 {
-				return string(name[:40]) + "…"
-			}
-			return string(name)
-		}, custom.SetText)
-		options.Append(namedField(tr("Model"), modelList))
+		if requireModel {
+			ids, names := w.modelChoices(*d, defaultModel)
+			ids = w.modelMenu(d.Provider, ids)
+			current, _ := w.modelSelection(*d)
+			modelList := dropdown(ids, current.ID, func(id string) string {
+				name := []rune(names[id])
+				if len(name) > 42 {
+					return string(name[:40]) + "…"
+				}
+				return string(name)
+			}, custom.SetText)
+			options.Append(namedField(tr("Model"), modelList))
+		} else {
+			options.Append(label(providerName(d.Provider), "strong"))
+		}
 		options.Append(namedField(tr("Model ID"), custom))
 		options.Append(efforts)
 		drawEffort()
@@ -381,15 +573,22 @@ func (w *window) agentForm(d *domain.Draft, available []string, requireModel boo
 			options.Append(paragraph(tr("No model list available. You can enter a model ID manually."), "dim-label"))
 		}
 	}
-	form.Append(namedField(tr("Provider"), dropdown(available, d.Provider, providerName, func(p string) {
-		if d.Provider != p {
-			d.Provider = p
-			d.Model = nil
-			d.Effort = nil
-			d.Fast = false
-			draw()
-		}
-	})))
+	if requireModel {
+		form.Append(namedField(tr("Provider"), dropdown(available, d.Provider, providerName, func(p string) {
+			if d.Provider != p {
+				d.Provider = p
+				d.Model = nil
+				d.Effort = nil
+				d.Fast = false
+				draw()
+			}
+		})))
+	} else {
+		var browser *gtk.Box
+		browser, update = w.modelBrowser(d, available, draw)
+		form.Append(browser)
+		form.SetVExpand(true)
+	}
 	form.Append(options)
 	draw()
 	return form
@@ -402,7 +601,7 @@ func (w *window) configureAgent() {
 	}
 	original := e.beginModelChoice()
 	d := e.value
-	win, b := dialog(w.win, tr("Session model"), 510, -1)
+	win, b := dialog(w.win, tr("Session model"), 620, 520)
 	b.Append(w.agentForm(&d, w.enabledProviders(d.Provider), false))
 	info := paragraph("", "error")
 	b.Append(info)
