@@ -485,7 +485,9 @@ func (w *window) showStatus() {
 		} else if w.quota[tool].issue != "" || q.unavailable(now) == "" && *q.Remaining <= 10 {
 			badge = "  ⚠"
 		}
-		w.quotaMenu.SetTooltipText(tr("AI quotas") + "  ·  " + q.summary(now) + badge)
+		description := tr("AI quotas") + "  ·  " + q.summary(now) + badge
+		w.quotaMenu.SetTooltipText(description)
+		w.quotaMenu.UpdateProperty([]gtk.AccessibleProperty{gtk.AccessiblePropertyLabel}, []coreglib.Value{*coreglib.NewValue(description)})
 		title += badge
 		w.quotaMenu.SetLabel(title)
 	}
@@ -500,7 +502,6 @@ func (w *window) showStatus() {
 	w.saveMark.SetTooltipText(status)
 	w.saveMark.UpdateProperty([]gtk.AccessibleProperty{gtk.AccessiblePropertyLabel}, []coreglib.Value{*coreglib.NewValue(status)})
 	w.saveMark.SetVisible(mark != "")
-	w.footer.SetVisible(e.id == "" || status != "" && mark == "")
 	if mark != "" {
 		status = ""
 	}
@@ -512,6 +513,7 @@ func (w *window) showStatus() {
 	}
 	w.review.SetVisible(e.problem != "")
 	w.keep.SetVisible(e.id == "" && e.problem == "")
+	w.footer.SetVisible(w.review.Visible() || w.keep.Visible() || status != "")
 	w.keep.SetSensitive(!e.busy && e.sending == nil)
 	w.stop.SetVisible(e.running && w.detail != nil && (w.detail.CanStop == nil || *w.detail.CanStop))
 	w.send.SetLabel(send)
