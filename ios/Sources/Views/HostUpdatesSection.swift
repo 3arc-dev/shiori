@@ -96,14 +96,14 @@ struct HostUpdatesSection: View {
                                 Text(text("Restart the host app and daemon. Wait for idle: \(s.whenIdle.description). Open: \(s.open.description). Authenticate on the host.",
                                           "ホストのアプリと daemon を再起動します。待機後に更新 \(s.whenIdle.description)、更新後に開く \(s.open.description)。ホストで認証してください。"))
                             }
-                    } else if !active {
+                    } else if !active && s.phase != "confirmation interrupted" {
                         action("check", text("Check for updates", "更新を確認"))
                         Toggle(text("Include previews", "プレビュー版を含める"), isOn: $preview)
                         Toggle(text("Daily notifications", "毎日更新を確認"), isOn: $daily)
                         action("preferences", text("Save on host", "ホストに保存"))
                             .disabled(preview == (s.channel == "preview") && daily == (s.checks == "daily"))
                     }
-                    if ["awaiting confirmation", "confirming", "downloading", "verifying", "waiting for idle"].contains(s.phase) {
+                    if ["awaiting confirmation", "confirmation interrupted", "downloading", "verifying", "waiting for idle"].contains(s.phase) {
                         action("cancel", text("Cancel update", "更新をキャンセル"))
                     }
                 } else {
