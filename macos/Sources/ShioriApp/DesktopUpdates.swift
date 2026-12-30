@@ -30,16 +30,34 @@ struct DesktopUpdates: View {
                 throw CocoaError(.fileNoSuchFile)
             }
             let process = Process()
-            process.executableURL = url
-            process.arguments = arguments + ["--json"]
+            let recovery = arguments == ["update", "recover"]
+            process.executableURL = recovery
+                ? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".local/lib/shiori/shiori-recovery")
+                : url
+            process.arguments = (recovery ? ["launch-recovery"] : arguments) + ["--json"]
             let pipe = Pipe()
             process.standardOutput = pipe
             process.standardError = FileHandle.nullDevice
             try process.run()
             let data = pipe.fileHandleForReading.readDataToEndOfFile()
             process.waitUntilExit()
-            return try JSONDecoder().decode(UpdateStatus.self, from: data)
+            let result = try JSONDecoder().decode(UpdateStatus.self, from: data)
+            if process.terminationStatus != 0 && result.phase != "available" && result.phase != "unmanaged" {
+                throw CocoaError(.executableRuntimeMismatch)
+            }
+            return result
         }.value
+    }
+
+    static func showOutcome(_ store: AppStore) async {
+        for _ in 0..<60 {
+            guard let result = try? await command(["update", "status"]) else { return }
+            if ["updated", "rolled back", "recovery required"].contains(result.phase) {
+                store.alertMessage = "\(result.phase) · \(result.installed) \(result.message)"
+                return
+            }
+            do { try await Task.sleep(for: .seconds(1)) } catch { return }
+        }
     }
 
     private func request(_ arguments: [String]) async {
@@ -49,7 +67,7 @@ struct DesktopUpdates: View {
         error = nil
         do {
             let report = try await Self.command(arguments)
-            if status == nil || report.phase == "saved" {
+            if status == nil {
                 preview = report.channel == "preview"
                 daily = report.checks == "daily"
             }
@@ -61,6 +79,10 @@ struct DesktopUpdates: View {
 
     private func action(_ title: String, _ args: [String]) -> some View {
         Button(title) { Task { await request(args) } }.disabled(loading)
+    }
+
+    private func title(_ english: String, _ japanese: String) -> String {
+        language.resolved() == .japanese ? japanese : english
     }
 
     var body: some View {
@@ -79,24 +101,24 @@ struct DesktopUpdates: View {
                     Text("\(s.runs) running, \(s.approvals) approvals, \(s.queued) queued")
                 }
                 if s.phase == "downloading" {
-                    ProgressView(value: Double(s.bytes), total: Double(max(s.total, 1))) {
+                    ProgressView(value: Double(min(s.bytes, s.total)), total: Double(max(s.total, 1))) {
                         Text("\(s.bytes) / \(s.total) bytes")
                     }
                 }
                 if s.phase == "available" {
-                    Toggle("Wait for running sessions and approvals", isOn: $whenIdle)
-                    Toggle("Open app afterward", isOn: $open)
-                    action("Install and restart", ["update", "--version", s.target]
+                    Toggle(title("Wait for running sessions and approvals", "セッションと承認待ちが終わるまで待つ"), isOn: $whenIdle)
+                    Toggle(title("Open app afterward", "更新後にアプリを開く"), isOn: $open)
+                    action(title("Install and restart", "インストールして再起動"), ["update", "--version", s.target]
                            + (whenIdle ? ["--when-idle"] : []) + (open ? ["--open"] : []))
                 } else if s.phase == "awaiting confirmation" {
-                    action("Confirm installation", ["update", "confirm", s.id])
+                    action(title("Confirm installation", "インストールを承認"), ["update", "confirm", s.id])
                 } else if s.phase == "recovery required" {
-                    action("Retry recovery", ["update", "recover"])
+                    action(title("Retry recovery", "復旧を再試行"), ["update", "recover"])
                 } else if !s.watching {
-                    action("Check for updates", ["update", "check"])
+                    action(title("Check for updates", "更新を確認"), ["update", "check"])
                 }
                 if ["awaiting confirmation", "downloading", "verifying", "waiting for idle"].contains(s.phase) {
-                    action("Cancel", ["update", "cancel", s.id])
+                    action(title("Cancel", "キャンセル"), ["update", "cancel", s.id])
                 }
             }
         }
@@ -108,10 +130,10 @@ struct DesktopUpdates: View {
             }
         }
         if let s = status {
-            Section("Update preferences") {
-                Toggle("Include preview releases", isOn: $preview)
-                Toggle("Check GitHub daily and notify me", isOn: $daily)
-                Text("Checks are manual by default. Installation always requires approval.")
+            Section(title("Update preferences", "更新設定")) {
+                Toggle(title("Include preview releases", "プレビュー版を含める"), isOn: $preview)
+                Toggle(title("Check GitHub daily and notify me", "毎日 GitHub で確認し、更新を通知する"), isOn: $daily)
+                Text(title("Checks are manual by default. Installation always requires approval.", "既定では手動で確認します。インストールには毎回承認が必要です。"))
                     .foregroundStyle(.secondary)
                 SettingsSaveRow(language: language, state: $saveState,
                                 changed: preview != (s.channel == "preview") || daily != (s.checks == "daily")) {
@@ -121,10 +143,12 @@ struct DesktopUpdates: View {
                     Task {
                         if channel != s.channel {
                             await request(["settings", "set", "update.channel", channel])
-                            guard status?.channel == channel else { saveState = .failed; return }
+                            guard error == nil, status?.phase == "saved", status?.channel == channel else { saveState = .failed; return }
                         }
                         if checks != s.checks { await request(["settings", "set", "update.checks", checks]) }
-                        saveState = status?.checks == checks && error == nil ? .saved : .failed
+                        let saved = status?.phase == "saved" && error == nil
+                        await request(["update", "status"])
+                        saveState = saved && status?.checks == checks && status?.channel == channel ? .saved : .failed
                     }
                 }
             }

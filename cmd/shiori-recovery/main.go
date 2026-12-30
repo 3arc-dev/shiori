@@ -13,6 +13,8 @@ func main() {
 	var err error
 	args := os.Args[1:]
 	switch {
+	case len(args) == 2 && args[0] == "launch-recovery" && args[1] == "--json":
+		err = update.Command(context.Background(), []string{"update", "recover", "--launch", "--json"}, os.Stdout, "")
 	case len(args) == 4 && args[0] == "bootstrap":
 		err = update.Bootstrap(args[1], args[2], args[3])
 	case len(args) == 2 && args[0] == "apply":

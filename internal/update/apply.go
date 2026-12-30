@@ -44,6 +44,12 @@ func Apply(id string) error {
 	}
 	defer lock.Close()
 	o, err := i.operation()
+	if err == nil && o.applying() && id == "recover-"+o.ID {
+		if !authenticate("Restore Shiori " + o.Old.Asset.Tag) {
+			return noPrompt
+		}
+		return i.recover(&o)
+	}
 	if err != nil || o.ID != id || o.Phase != "awaiting confirmation" || time.Now().After(o.Expiry) {
 		return stale
 	}

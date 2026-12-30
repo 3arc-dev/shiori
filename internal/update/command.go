@@ -153,6 +153,9 @@ func command(ctx context.Context, args []string, version string) (Status, error)
 		return s, nil
 	}
 	r, err := i.receipt()
+	if errors.Is(err, unmanaged) {
+		s.Phase = "unmanaged"
+	}
 	if errors.Is(err, unmanaged) && slices.Equal(args, []string{"update", "status"}) {
 		s.Phase = "unmanaged"
 		s.Message = unmanaged.Error()
@@ -164,6 +167,7 @@ func command(ctx context.Context, args []string, version string) (Status, error)
 	exe, _ := os.Executable()
 	exe, _ = filepath.EvalSymlinks(exe)
 	if exe != i.tool && exe != i.core() {
+		s.Phase = "unmanaged"
 		return s, unmanaged
 	}
 	s.Installed = r.Asset.Tag
@@ -230,9 +234,17 @@ func command(ctx context.Context, args []string, version string) (Status, error)
 	if err != nil {
 		return s, err
 	}
-	if slices.Equal(args, []string{"update", "recover"}) {
+	if slices.Equal(args, []string{"update", "recover"}) || slices.Equal(args, []string{"update", "recover", "--launch"}) {
 		if !o.applying() {
 			return s, stale
+		}
+		if exe != i.tool || slices.Contains(args, "--launch") {
+			lock.Close()
+			if err = launch(i.tool, "recover-"+o.ID); err != nil {
+				return s, err
+			}
+			o.Phase = "restoring"
+			return o.Status, nil
 		}
 		if !authenticate("Restore Shiori " + o.Old.Asset.Tag) {
 			return s, noPrompt
@@ -266,8 +278,12 @@ func command(ctx context.Context, args []string, version string) (Status, error)
 		if !authenticate("Set Shiori updates to " + s.Channel + " / " + s.Checks) {
 			return s, noPrompt
 		}
+		if err = i.save("preferences", s.Settings); err != nil {
+			s.Settings = p
+			return s, err
+		}
 		s.Phase = "saved"
-		return s, i.save("preferences", s.Settings)
+		return s, nil
 	}
 	if len(args) == 3 && args[0] == "update" && (args[1] == "cancel" || args[1] == "confirm") {
 		if o.Phase != "awaiting confirmation" || o.ID != args[2] {
@@ -336,6 +352,9 @@ func command(ctx context.Context, args []string, version string) (Status, error)
 	}
 	s.Target, s.Total, s.Withdrawn = a.Tag, a.Size, withdrawn
 	if err = i.blockers(&s); err != nil && (!s.WhenIdle || !errors.Is(err, busy)) {
+		if errors.Is(err, busy) {
+			s.Phase = "available"
+		}
 		return s, err
 	}
 	s.ID = rand.Text()

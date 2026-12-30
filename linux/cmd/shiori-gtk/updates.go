@@ -4,7 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"os"
 	"os/exec"
+	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/3arc-dev/shiori/internal/release"
@@ -15,9 +18,17 @@ import (
 
 func localUpdate(ctx context.Context, args ...string) (s update.Status) {
 	path, err := binaryPath()
+	if len(args) == 2 && args[1] == "recover" {
+		home, e := os.UserHomeDir()
+		path, err = filepath.Join(home, ".local/lib/shiori/shiori-recovery"), e
+		args = []string{"launch-recovery"}
+	}
 	if err == nil {
-		data, _ := exec.CommandContext(ctx, path, append(args, "--json")...).Output()
+		data, runErr := exec.CommandContext(ctx, path, append(args, "--json")...).Output()
 		if json.Unmarshal(data, &s) == nil {
+			if runErr != nil && s.Phase == "saved" {
+				s.Phase = "unavailable"
+			}
 			return s
 		}
 	}
@@ -56,7 +67,7 @@ func (w *window) updateSettings(win *gtk.Window, b *gtk.Box) {
 	save, changed := saveControl(tr("Save"), result)
 	b.Append(row(8, save, result))
 	var current update.Status
-	var loading, closed bool
+	var loading, closed, polling bool
 	win.ConnectHide(func() { closed = true })
 	edited := func() {
 		changed(preview.Active() != (current.Channel == "preview") || daily.Active() != (current.Checks == "daily"))
@@ -83,6 +94,10 @@ func (w *window) updateSettings(win *gtk.Window, b *gtk.Box) {
 					return
 				}
 				actions.SetSensitive(true)
+				if s.Phase == "unavailable" && current.ID != "" {
+					current.Message = s.Message
+					s = current
+				}
 				show(s)
 			})
 		}()
@@ -133,12 +148,19 @@ func (w *window) updateSettings(win *gtk.Window, b *gtk.Box) {
 			if s.Phase == "downloading" || s.Phase == "verifying" || s.Phase == "waiting for idle" {
 				actions.Append(button(tr("Cancel"), func() { request("update", "cancel", s.ID) }))
 			}
-			glib.TimeoutAdd(900, func() bool { request("update", "status"); return false })
+			if !polling {
+				polling = true
+				glib.TimeoutAdd(900, func() bool { polling = false; request("update", "status"); return false })
+			}
 		case "recovery required":
 			pending = true
 			actions.Append(button(tr("Retry recovery"), func() { win.SetModal(false); request("update", "recover") }))
 		default:
 			actions.Append(button(tr("Check for updates"), func() { request("update", "check") }))
+		}
+		if pending {
+			idle.SetActive(s.WhenIdle)
+			open.SetActive(s.Open)
 		}
 		for _, c := range []*gtk.CheckButton{idle, open, preview, daily} {
 			c.SetSensitive(managed && !pending)
@@ -198,7 +220,7 @@ func (w *window) updateOutcome() {
 			s := localUpdate(w.ctx, "update", "status")
 			if s.Phase != "checking startup" && s.Phase != "restoring" {
 				if s.Phase == "updated" || s.Phase == "rolled back" || s.Phase == "recovery required" {
-					glib.IdleAdd(func() { w.notice(s.Phase + " · " + s.Installed + " " + s.Message) })
+					glib.IdleAdd(func() { w.notice(strings.TrimSpace(s.Phase + " · " + s.Installed + " " + s.Message)) })
 				}
 				return
 			}
