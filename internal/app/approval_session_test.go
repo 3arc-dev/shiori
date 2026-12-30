@@ -795,3 +795,77 @@ func TestShellIncompleteOrWrappedSecret(t *testing.T) {
 		}
 	}
 }
+
+func TestSessionProjectContext(t *testing.T) {
+	root, linked := t.TempDir(), t.TempDir()
+	for _, path := range []string{filepath.Join(root, "Makefile"), filepath.Join(linked, "go.mod"), filepath.Join(linked, "private.txt")} {
+		if err := os.WriteFile(path, []byte("private contents"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Symlink(filepath.Join(root, "Makefile"), filepath.Join(linked, "Gemfile")); err != nil {
+		t.Fatal(err)
+	}
+	const body = "cat README.md && git switch -c topic"
+	r := GuardRequest{Kind: "shell", Command: "/bin/zsh -lc '" + body + "'", ProjectID: "private-id", Cwd: root, worktree: linked}
+	op := sessionOperation(r)
+	if op.Command != r.Command || op.ShellBody != body || op.DirectoryScope != "linked worktree" || strings.Join(op.ProjectMarkers, ",") != "go.mod" {
+		t.Fatal("expected only literal shell body and fixed markers from the actual worktree")
+	}
+	r.ProjectID = ""
+	if op := sessionOperation(r); op.DirectoryScope != "unknown" || len(op.ProjectMarkers) != 0 {
+		t.Fatal("global preview supplied project metadata")
+	}
+}
+
+func TestTemporaryCleanupSessionOnly(t *testing.T) {
+	engine, r := approvalJudgeFixture(t)
+	s := state.DefaultJudgeSettings()
+	s.Enabled, s.Preset, s.Provider, s.ConsentProvider, s.Model = true, "session", "codex", "codex", "gpt-6-luna"
+	r.Settings = s
+	var err error
+	r.Projects, err = engine.store.Projects()
+	if err != nil {
+		t.Fatal(err)
+	}
+	tmp, err := os.MkdirTemp("/tmp", "approval-test-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(tmp) })
+	git := initApprovalBranch(t, r.Cwd)
+	dir := filepath.Join(tmp, "topic")
+	git("worktree", "add", "-b", "temporary", dir)
+	remove := "git worktree remove " + dir
+	check := func(cmd string, want GuardDecision) {
+		t.Helper()
+		r.Command = cmd
+		if got := AssessApprovalGuard(r); got != want || len(parseApprovalShell(cmd).operations()) != 0 {
+			t.Errorf("%q: got %s, want %s and no static approval", cmd, got, want)
+		}
+	}
+	check("rmdir "+tmp, GuardJudge)
+	check("/bin/zsh -lc '"+remove+"'", GuardJudge)
+	if !sessionOperation(r).TemporaryWorktree {
+		t.Fatal("missing verified worktree context")
+	}
+	for _, cmd := range []string{"rm -rf " + tmp, "git worktree remove --force " + dir, remove + " && pwd", remove + " >out", "git worktree remove " + tmp + "/../topic", "git worktree remove $dir", "rmdir " + tmp + "/topic", "rmdir /tmp"} {
+		check(cmd, GuardManual)
+	}
+	r.Settings.Exclusions = []string{"approval-test-"}
+	check(remove, GuardManual)
+	r.Settings.Exclusions = nil
+	r.Projects = append(r.Projects, domain.Project{Cwd: dir, ID: "other"})
+	check(remove, GuardManual)
+	r.Projects = r.Projects[:1]
+	git("-C", dir, "switch", "--detach")
+	check(remove, GuardManual)
+	git("-C", dir, "switch", "temporary")
+	if err := os.WriteFile(filepath.Join(r.Cwd, ".git", "info", "exclude"), []byte("ignored\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "ignored"), nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	check(remove, GuardManual)
+}

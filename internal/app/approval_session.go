@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -98,7 +99,56 @@ func (shell approvalShell) checks(r GuardRequest, s state.JudgeSettings) judge.R
 			return judge.Result{Summary: "The command may reference confidential data.", Reason: "Not sent to the review provider."}
 		}
 	}
+	if shell.manualReason != "" && s.Preset == "session" && s.Enabled && r.ProjectID != "" && shell.temporaryCleanup(r) {
+		return judge.Result{}
+	}
 	return judge.Result{Reason: shell.manualReason}
+}
+
+// Match the entire literal request, never a stage in a larger script. The
+// shell remains session-only, even with a catch-all static rule.
+var tempCleanup = regexp.MustCompile(`^(rmdir|git worktree remove) ((?:/private)?/tmp/[a-zA-Z0-9_-][a-zA-Z0-9_.-]*(?:/[a-zA-Z0-9_-][a-zA-Z0-9_.-]*)?)$`)
+
+func (shell approvalShell) temporaryCleanup(r GuardRequest) bool {
+	m := tempCleanup.FindStringSubmatch(shell.display)
+	if m == nil || !shell.valid || len(shell.calls) != 1 || shell.calls[0].raw != shell.display {
+		return false
+	}
+	target := m[2]
+	root := "/tmp"
+	if strings.HasPrefix(target, "/private/") {
+		root = "/private/tmp"
+	}
+	realRoot, err := filepath.EvalSymlinks("/tmp")
+	if err != nil {
+		return false
+	}
+	dir, err := filepath.EvalSymlinks(target)
+	if err != nil || dir != realRoot+strings.TrimPrefix(target, root) || dir == r.Cwd {
+		return false
+	}
+	for _, p := range r.Projects {
+		if path, err := filepath.EvalSymlinks(p.Cwd); err == nil && path == dir {
+			return false
+		}
+	}
+	if m[1] == "rmdir" {
+		return filepath.Dir(dir) == realRoot // rmdir itself refuses nonempty directories.
+	}
+	if !state.IsLinkedWorktree(r.Cwd, dir) {
+		return false
+	}
+	// Git refuses dirty worktrees without --force, but can discard ignored files
+	// and leave detached commits without a reference. Check both separately.
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	if exec.CommandContext(ctx, "git", "-C", dir, "symbolic-ref", "-q", "HEAD").Run() != nil {
+		return false
+	}
+	cmd := exec.CommandContext(ctx, "git", "-C", dir, "-c", "core.fsmonitor=false", "ls-files", "--others", "--directory")
+	out := limitedBuffer{cancel: cancel}
+	cmd.Stdout = &out
+	return cmd.Run() == nil && !out.tooLarge && len(out.b) == 0
 }
 
 // Keep the original literal allowlist boundary even when a session reviewer
@@ -377,16 +427,39 @@ func approvalLanguage(store *state.Store) string {
 	return string(language)
 }
 
-// Apply the same disclosure policy to the test preview and live decisions.
-func reviewSession(ctx context.Context, store *state.Store, s state.JudgeSettings, r GuardRequest) judge.Result {
-	scope := "unknown"
-	if r.ProjectID != "" && r.Cwd != "" {
-		scope = "registered checkout"
-		if r.worktree != "" {
-			scope = "linked worktree"
+func sessionOperation(r GuardRequest) judge.SessionOperation {
+	op := judge.SessionOperation{Kind: r.Kind, Command: r.Command, DirectoryScope: "unknown"}
+	if r.Kind == "shell" {
+		shell := parseApprovalShell(r.Command)
+		if shell.display != r.Command {
+			op.ShellBody = shell.display
+		}
+		// Only reached after the local checks in preview and live review.
+		op.TemporaryWorktree = tempCleanup.MatchString(shell.display) && strings.HasPrefix(shell.display, "git worktree remove ")
+	}
+	if r.ProjectID == "" || r.Cwd == "" {
+		return op
+	}
+	dir := r.Cwd
+	op.DirectoryScope = "registered checkout"
+	if r.worktree != "" {
+		op.DirectoryScope = "linked worktree"
+		dir = r.worktree
+	}
+	if r.Kind == "shell" {
+		for _, name := range []string{"go.mod", "Package.swift", "Makefile", "package.json", "Cargo.toml", "Gemfile", "buf.yaml"} {
+			if info, err := os.Lstat(filepath.Join(dir, name)); err == nil && info.Mode().IsRegular() {
+				op.ProjectMarkers = append(op.ProjectMarkers, name)
+			}
 		}
 	}
-	result := judge.EvaluateSession(ctx, s, r.Kind, r.Command, approvalLanguage(store), scope)
+	return op
+}
+
+// Apply the same disclosure policy to the test preview and live decisions.
+func reviewSession(ctx context.Context, store *state.Store, s state.JudgeSettings, r GuardRequest) judge.Result {
+	op := sessionOperation(r)
+	result := judge.EvaluateSession(ctx, s, op, approvalLanguage(store))
 	if approvalSecret(result.Summary, result.Reason) {
 		return judge.Result{Route: "model", Reason: secretReason, LatencyMS: result.LatencyMS}
 	}
