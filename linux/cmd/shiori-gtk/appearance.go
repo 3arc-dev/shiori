@@ -268,7 +268,7 @@ var stylesheet string
 func desktopDark() bool {
 	s := gtk.SettingsGetDefault()
 	name, _ := s.ObjectProperty("gtk-theme-name").(string)
-	return s.ObjectProperty("gtk-application-prefer-dark-theme") == true || strings.Contains(strings.ToLower(name), "dark")
+	return s.ObjectProperty("gtk-application-prefer-dark-theme") == true || strings.Contains(strings.ToLower(name), "dark") || name == "HighContrastInverse"
 }
 
 func (w *window) applyStyle() {
@@ -280,10 +280,40 @@ func (w *window) applyStyle() {
 		s.NotifyProperty("gtk-application-prefer-dark-theme", w.applyStyle)
 		s.NotifyProperty("gtk-theme-name", w.applyStyle)
 	}
-	w.applyStyleFor(w.prefs.themePreferences)
+	t := w.activeTheme(w.prefs.themePreferences)
+	w.applyTheme(t)
+	// Keep GTK's desktop preference intact so automatic slots never read
+	// our own override. Previewing a palette only updates the workspace.
+	display := gdk.DisplayGetDefault()
+	if w.nativeStyle != nil {
+		gtk.StyleContextRemoveProviderForDisplay(display, w.nativeStyle)
+		w.nativeStyle = nil
+	}
+	name, _ := s.ObjectProperty("gtk-theme-name").(string)
+	if variant := nativeVariant(name, desktopDark(), t.Variant == "dark"); variant != "" {
+		w.nativeStyle = gtk.NewCSSProvider()
+		w.nativeStyle.LoadNamed("Default", variant)
+		gtk.StyleContextAddProviderForDisplay(display, w.nativeStyle, gtk.STYLE_PROVIDER_PRIORITY_SETTINGS+1)
+	}
 }
 
-func (w *window) applyStyleFor(p themePreferences) {
+func nativeVariant(name string, desktopDark, themeDark bool) string {
+	if desktopDark == themeDark {
+		return ""
+	}
+	if strings.Contains(strings.ToLower(name), "highcontrast") {
+		if themeDark {
+			return "hc-dark"
+		}
+		return "hc"
+	}
+	if themeDark {
+		return "dark"
+	}
+	return "light"
+}
+
+func (w *window) activeTheme(p themePreferences) theme {
 	id := p.Fixed
 	dark := desktopDark()
 	t := defaults[0]
@@ -302,7 +332,7 @@ func (w *window) applyStyleFor(p themePreferences) {
 			break
 		}
 	}
-	w.applyTheme(t)
+	return t
 }
 
 // Resolve colors against the surface that actually sits under each label.

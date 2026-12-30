@@ -997,3 +997,9 @@ func TestAntigravityModelChoicesUseReportedIDs(t *testing.T) {
 		slices.Reverse(options)
 	}
 }
+
+func TestNativeVariant(t *testing.T) {
+	if nativeVariant("Default", false, true) != "dark" || nativeVariant("Adwaita-dark", true, false) != "light" || nativeVariant("Default", true, true) != "" || nativeVariant("HighContrast", false, true) != "hc-dark" || nativeVariant("HighContrastInverse", true, false) != "hc" {
+		t.Fatal("native controls must follow saved appearance and preserve contrast")
+	}
+}

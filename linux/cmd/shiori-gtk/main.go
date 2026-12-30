@@ -94,10 +94,10 @@ type window struct {
 	changingHandoffWrites                                          bool
 	epoch                                                          uint64
 
-	pendingRef string
-	prefs      preferences
-	css        *gtk.CSSProvider
-	themes     []theme
+	pendingRef       string
+	prefs            preferences
+	css, nativeStyle *gtk.CSSProvider
+	themes           []theme
 
 	sessions                           []session
 	projects                           []domain.Project

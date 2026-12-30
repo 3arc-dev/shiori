@@ -938,7 +938,7 @@ func (w *window) themeSettings(win *gtk.Window, panel *gtk.Box) {
 			slots.SetSelected(1)
 		}
 		selectCurrent()
-		w.applyStyleFor(draft)
+		w.applyTheme(w.activeTheme(draft))
 		changed()
 	})
 	save.ConnectClicked(func() {
