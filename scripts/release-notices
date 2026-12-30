@@ -2,6 +2,7 @@
 """Collect license files for linked modules in a candidate for manual audit."""
 from pathlib import Path
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -9,21 +10,23 @@ import sys
 out = Path(sys.argv[1])
 out.mkdir(parents=True)
 modules = {}
+go = sys.argv[2:] or ["go"]
 
 
-def collect(directory, command):
+def collect(directory, command, **env):
     template = '{{with .Module}}{{if not .Main}}{{.Path}}@{{.Version}}\t{{.Dir}}{{end}}{{end}}'
-    deps = subprocess.check_output(['go', 'list', '-deps', '-f', template, command],
-                                   cwd=directory, text=True)
+    deps = subprocess.check_output([*go, 'list', '-deps', '-f', template, command],
+                                   cwd=directory, text=True, env={**os.environ, **env})
     for line in deps.splitlines():
         if line:
             name, root = line.split('\t')
-            modules[name] = Path(root)
+            if Path(root).resolve() != Path.cwd():
+                modules[name] = Path(root)
 
 
 collect('.', './cmd/shiori')
 if sys.platform == 'linux':
-    collect('linux', './cmd/shiori-gtk')
+    collect('linux', './cmd/shiori-gtk', CGO_ENABLED='1')
 else:
     shutil.copyfile('macos/Package.resolved', out / 'Package.resolved')
     pins = json.loads(Path('macos/Package.resolved').read_text())['pins']
@@ -32,7 +35,7 @@ else:
         if not root.is_dir():
             raise SystemExit('Missing pinned checkout: ' + pin['identity'])
         modules[root.name] = root
-goroot = subprocess.check_output(['go', 'env', 'GOROOT'], text=True).strip()
+goroot = subprocess.check_output([*go, 'env', 'GOROOT'], text=True).strip()
 modules['Go'] = Path(goroot)
 for name, root in modules.items():
     dest = out / name

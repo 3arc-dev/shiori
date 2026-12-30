@@ -16,6 +16,7 @@ import (
 
 	"github.com/3arc-dev/shiori/internal/app"
 	"github.com/3arc-dev/shiori/internal/domain"
+	"github.com/3arc-dev/shiori/internal/release"
 	"github.com/3arc-dev/shiori/internal/runner"
 	"github.com/3arc-dev/shiori/internal/socketapi"
 	"github.com/3arc-dev/shiori/internal/state"
@@ -186,6 +187,9 @@ func Run(ctx context.Context, args []string, in io.Reader, out, stderr io.Writer
 		return err
 	}
 	if args[0] == "--version" || args[0] == "-V" {
+		if len(args) == 2 && args[1] == "--json" {
+			return c.json(map[string]string{"version": Version(), "commit": release.Commit})
+		}
 		_, err := fmt.Fprintln(out, Version())
 		return err
 	}
