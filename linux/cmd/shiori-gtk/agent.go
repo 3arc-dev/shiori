@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/3arc-dev/shiori/internal/domain"
+	"github.com/diamondburned/gotk4/pkg/gdk/v4"
 	"github.com/diamondburned/gotk4/pkg/glib/v2"
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
 )
@@ -424,10 +425,19 @@ func (w *window) modelBrowser(d *domain.Draft, available []string, draw func()) 
 		}
 	}
 	if selected != nil {
-		glib.IdleAdd(func() {
-			if _, y, ok := selected.TranslateCoordinates(list, 0, 0); ok {
-				scroll.VAdjustment().ClampPage(y, y+float64(selected.Height()))
+		// GTK starts ticks when the list maps. Wait for the first allocation.
+		list.AddTickCallback(func(gtk.Widgetter, gdk.FrameClocker) bool {
+			if query.Text() != "" {
+				return false
 			}
+			adj := scroll.VAdjustment()
+			if adj.PageSize() == 0 || selected.Height() == 0 {
+				return true
+			}
+			if _, y, ok := selected.TranslateCoordinates(list, 0, 0); ok {
+				adj.ClampPage(y, y+float64(selected.Height()))
+			}
+			return false
 		})
 	}
 	list.SetFilterFunc(func(r *gtk.ListBoxRow) bool { return rows[r.Index()].matches(query.Text()) })
@@ -475,13 +485,23 @@ func (w *window) modelBrowser(d *domain.Draft, available []string, draw func()) 
 				}
 			}
 			quotas[i].SetText(strings.Join(lines, "\n"))
+			quotas[i].SetVisible(len(lines) > 0)
 		}
 		return true
 	}
-	refresh()
 	var timer glib.SourceHandle
-	list.ConnectMap(func() { timer = glib.TimeoutAdd(60000, refresh) })
-	list.ConnectUnmap(func() { glib.SourceRemove(timer) })
+	list.ConnectMap(func() {
+		refresh()
+		if timer == 0 {
+			timer = glib.TimeoutAdd(60000, refresh)
+		}
+	})
+	list.ConnectUnmap(func() {
+		if timer != 0 {
+			glib.SourceRemove(timer)
+			timer = 0
+		}
+	})
 	update := func() {
 		current, _ := w.modelSelection(*d)
 		for i, m := range rows {
