@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/3arc-dev/shiori/internal/release"
+	"github.com/3arc-dev/shiori/internal/runner"
 	"golang.org/x/sys/unix"
 )
 
@@ -38,6 +39,7 @@ type Status struct {
 	Message   string `json:"message"`
 }
 type operation struct {
+	Owner runner.Identity
 	Status
 	Asset                          release.Asset
 	Expiry                         time.Time
@@ -179,10 +181,18 @@ func command(ctx context.Context, args []string, version string) (Status, error)
 		if o.ID != "" {
 			s = o.Status
 			if o.applying() && o.Phase != "recovery required" {
-				if owner, e := i.lock("operation.lock", unix.LOCK_EX); e == nil {
-					owner.Close()
-					s.Phase = "recovery required"
-					s.Message = repair.Error()
+				// Status must never compete with the helper for the operation lock.
+				owner, e := runner.Identify(o.Owner.PID)
+				if errors.Is(e, os.ErrNotExist) || e == nil && owner != o.Owner {
+					latest, readErr := i.operation()
+					if readErr != nil {
+						return s, readErr
+					}
+					s = latest.Status
+					if latest.applying() && latest.Owner == o.Owner && latest.Phase != "recovery required" {
+						s.Phase = "recovery required"
+						s.Message = repair.Error()
+					}
 				}
 			}
 			s.Settings = p
@@ -257,7 +267,16 @@ func command(ctx context.Context, args []string, version string) (Status, error)
 				return s, err
 			}
 			latest, err := i.operation()
-			return latest.Status, err
+			if err != nil {
+				return s, err
+			}
+			if latest.ID != o.ID {
+				return s, stale
+			}
+			if latest.Phase == "recovery required" {
+				return latest.Status, repair
+			}
+			return latest.Status, nil
 		}
 		if !authenticate("Restore Shiori " + o.Old.Asset.Tag) {
 			return s, noPrompt

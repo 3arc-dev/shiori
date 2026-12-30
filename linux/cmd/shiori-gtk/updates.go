@@ -88,7 +88,7 @@ func (w *window) updateSettings(win *gtk.Window, b *gtk.Box) {
 		}
 		go func() {
 			s := localUpdate(w.ctx, args...)
-			if s.Phase == "unavailable" && len(args) > 1 && (args[1] == "confirm" || args[1] == "cancel" || args[1] == "recover") {
+			if s.Phase == "unavailable" && len(args) > 1 && (args[1] == "--version" || args[1] == "confirm" || args[1] == "cancel" || args[1] == "recover") {
 				fresh := localUpdate(w.ctx, "update", "status")
 				if fresh.Phase != "unavailable" {
 					fresh.Message = s.Message
@@ -101,7 +101,7 @@ func (w *window) updateSettings(win *gtk.Window, b *gtk.Box) {
 					return
 				}
 				actions.SetSensitive(true)
-				if s.Phase == "unavailable" && current.ID != "" && args[1] == "status" {
+				if s.Phase == "unavailable" && current.ID != "" && len(args) > 1 && args[1] == "status" {
 					current.Message = s.Message
 					s = current
 				}

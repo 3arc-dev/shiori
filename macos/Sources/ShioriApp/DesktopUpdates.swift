@@ -70,7 +70,8 @@ struct DesktopUpdates: View {
             if report.phase == "unavailable" {
                 error = report.message
                 if arguments != ["update", "status"] {
-                    status = try await Self.command(["update", "status"])
+                    let fresh = try await Self.command(["update", "status"])
+                    if fresh.phase != "unavailable" { status = fresh }
                 }
                 return
             }
