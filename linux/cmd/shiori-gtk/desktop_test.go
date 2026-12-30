@@ -998,8 +998,9 @@ func TestAntigravityModelChoicesUseReportedIDs(t *testing.T) {
 	}
 }
 
-func TestNativeVariant(t *testing.T) {
-	if nativeVariant("Default", false, true) != "dark" || nativeVariant("Adwaita-dark", true, false) != "light" || nativeVariant("Default", true, true) != "" || nativeVariant("HighContrast", false, true) != "hc-dark" || nativeVariant("HighContrastInverse", true, false) != "hc" {
+func TestNativeTheme(t *testing.T) {
+	if nativeTheme(false, true) != "Adwaita-dark" || nativeTheme(false, false) != "Adwaita" ||
+		nativeTheme(true, true) != "HighContrastInverse" || nativeTheme(true, false) != "HighContrast" {
 		t.Fatal("native controls must follow saved appearance and preserve contrast")
 	}
 }
