@@ -16,6 +16,7 @@ import (
 	"github.com/3arc-dev/shiori/internal/domain"
 	"github.com/3arc-dev/shiori/internal/state"
 	"github.com/diamondburned/gotk4/pkg/gdk/v4"
+	"github.com/diamondburned/gotk4/pkg/glib/v2"
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
 )
 
@@ -265,27 +266,107 @@ func (p themePreferences) recentThemes() []string {
 //go:embed style.css
 var stylesheet string
 
-func desktopDark() bool {
-	s := gtk.SettingsGetDefault()
-	name, _ := s.ObjectProperty("gtk-theme-name").(string)
-	return s.ObjectProperty("gtk-application-prefer-dark-theme") == true || strings.Contains(strings.ToLower(name), "dark")
-}
+// GTK 4.20 added interface color scheme and contrast. The bindings also
+// support GTK 4.14, where only the application dark preference exists.
+const (
+	gtkDark         = 2
+	gtkLight        = 3
+	gtkMoreContrast = 2
+)
 
 func (w *window) applyStyle() {
 	s := gtk.SettingsGetDefault()
+	display := gdk.DisplayGetDefault()
 	if w.css == nil {
 		w.themes = readThemes()
 		w.css = gtk.NewCSSProvider()
-		gtk.StyleContextAddProviderForDisplay(gdk.DisplayGetDefault(), w.css, gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
-		s.NotifyProperty("gtk-application-prefer-dark-theme", w.applyStyle)
-		s.NotifyProperty("gtk-theme-name", w.applyStyle)
+		gtk.StyleContextAddProviderForDisplay(display, w.css, gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+		// Observe the display, not changes made by this app to GtkSettings.
+		display.ConnectSettingChanged(func(key string) {
+			switch key {
+			case "gtk-theme-name", "gtk-application-prefer-dark-theme", "gtk-interface-color-scheme", "gtk-interface-contrast":
+				glib.IdleAdd(w.applyStyle)
+			}
+		})
 	}
-	w.applyStyleFor(w.prefs.themePreferences)
+	scheme := "gtk-application-prefer-dark-theme"
+	modern := gtk.GetMinorVersion() >= 20
+	if modern {
+		scheme = "gtk-interface-color-scheme"
+	}
+	if w.overrideAppearance {
+		s.ResetProperty("gtk-theme-name")
+		s.ResetProperty(scheme)
+		w.overrideAppearance = false
+	}
+	name, _ := s.ObjectProperty("gtk-theme-name").(string)
+	forced := os.Getenv("GTK_THEME")
+	if forced != "" {
+		name = forced
+	}
+	name = strings.ToLower(name)
+	// Follow the rendered theme, including user CSS. Fall back to the
+	// desktop preference for themes without a named background color.
+	bg, found := w.win.StyleContext().LookupColor("theme_bg_color")
+	_, variant, _ := strings.Cut(name, ":")
+	switch {
+	case forced != "" && (variant == "light" || variant == "dark"):
+		w.desktopDark = variant == "dark"
+	case found:
+		w.desktopDark = .2126*bg.Red()+.7152*bg.Green()+.0722*bg.Blue() < .5
+	default:
+		w.desktopDark = strings.Contains(name, "dark") || name == "highcontrastinverse"
+		if forced == "" && !w.desktopDark {
+			w.desktopDark = darkPreference(s.ObjectProperty(scheme), s.ObjectProperty("gtk-application-prefer-dark-theme") == true)
+		}
+	}
+	t := w.activeTheme(w.prefs.themePreferences)
+	w.applyTheme(t)
+	dark := t.Variant == "dark"
+	highContrast := strings.Contains(name, "highcontrast") || strings.Contains(name, ":hc") || modern && s.ObjectProperty("gtk-interface-contrast") == gtkMoreContrast
+	if forced == "" && w.desktopDark != dark {
+		// Replace GTK's native theme instead of stacking two competing styles.
+		// Explicit user CSS retains priority over application settings.
+		w.overrideAppearance = true
+		s.SetObjectProperty("gtk-theme-name", nativeTheme(highContrast, dark))
+		if modern {
+			value := gtkLight
+			if dark {
+				value = gtkDark
+			}
+			s.SetObjectProperty(scheme, value)
+		} else {
+			s.SetObjectProperty(scheme, dark)
+		}
+	}
 }
 
-func (w *window) applyStyleFor(p themePreferences) {
+func darkPreference(scheme any, legacy bool) bool {
+	switch scheme {
+	case gtkDark:
+		return true
+	case gtkLight:
+		return false
+	}
+	return legacy
+}
+
+func nativeTheme(highContrast, dark bool) string {
+	if highContrast {
+		if dark {
+			return "HighContrastInverse"
+		}
+		return "HighContrast"
+	}
+	if dark {
+		return "Adwaita-dark"
+	}
+	return "Adwaita"
+}
+
+func (w *window) activeTheme(p themePreferences) theme {
 	id := p.Fixed
-	dark := desktopDark()
+	dark := w.desktopDark
 	t := defaults[0]
 	if dark {
 		t = defaults[1]
@@ -302,7 +383,7 @@ func (w *window) applyStyleFor(p themePreferences) {
 			break
 		}
 	}
-	w.applyTheme(t)
+	return t
 }
 
 // Resolve colors against the surface that actually sits under each label.

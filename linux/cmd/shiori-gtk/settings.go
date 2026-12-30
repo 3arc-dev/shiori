@@ -750,7 +750,7 @@ func (w *window) themeSettings(win *gtk.Window, panel *gtk.Box) {
 	slot := "fixed"
 	if draft.Fixed == "" {
 		slot = "light"
-		if desktopDark() {
+		if w.desktopDark {
 			slot = "dark"
 		}
 	}
@@ -927,13 +927,13 @@ func (w *window) themeSettings(win *gtk.Window, panel *gtk.Box) {
 	})
 	reset := button(tr("Reset themes"), func() {
 		draft.Fixed, draft.Light, draft.Dark = "", "dayfox", "nightfox"
-		if desktopDark() {
+		if w.desktopDark {
 			slots.SetSelected(2)
 		} else {
 			slots.SetSelected(1)
 		}
 		selectCurrent()
-		w.applyStyleFor(draft)
+		w.applyTheme(w.activeTheme(draft))
 		changed()
 	})
 	save.ConnectClicked(func() {

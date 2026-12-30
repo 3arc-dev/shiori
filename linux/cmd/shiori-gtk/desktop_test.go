@@ -1011,3 +1011,13 @@ func TestAntigravityModelChoicesUseReportedIDs(t *testing.T) {
 		slices.Reverse(options)
 	}
 }
+
+func TestNativeTheme(t *testing.T) {
+	if !darkPreference(gtkDark, false) || darkPreference(gtkLight, true) || !darkPreference(0, true) {
+		t.Fatal("the explicit interface scheme must take precedence over the legacy preference")
+	}
+	if nativeTheme(false, true) != "Adwaita-dark" || nativeTheme(false, false) != "Adwaita" ||
+		nativeTheme(true, true) != "HighContrastInverse" || nativeTheme(true, false) != "HighContrast" {
+		t.Fatal("native controls must follow saved appearance and preserve contrast")
+	}
+}
