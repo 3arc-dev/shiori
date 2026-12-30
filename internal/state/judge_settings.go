@@ -74,6 +74,19 @@ func ResolveJudgeProject(projects []domain.Project, cwd string, additional []str
 	return roots[dir][0], nil
 }
 
+// WorktreeGit inspects the named checkout independent of the launching
+// process's repository, index, hook configuration and Shiori credentials.
+func WorktreeGit(ctx context.Context, dir string, args ...string) *exec.Cmd {
+	cmd := exec.CommandContext(ctx, "git", append([]string{"--no-optional-locks", "-c", "core.fsmonitor=false", "-C", dir}, args...)...)
+	cmd.Env = []string{}
+	for _, v := range os.Environ() {
+		if !strings.HasPrefix(v, "GIT_") && !strings.HasPrefix(v, "SHIORI_") {
+			cmd.Env = append(cmd.Env, v)
+		}
+	}
+	return cmd
+}
+
 // IsLinkedWorktree checks both sides of Git's worktree registration. A matching
 // remote, a nested directory or a .git file pointing at another checkout is insufficient.
 func IsLinkedWorktree(root, dir string) bool {
@@ -90,7 +103,7 @@ func IsLinkedWorktree(root, dir string) bool {
 	if common == "" {
 		return false
 	}
-	out, err := exec.CommandContext(ctx, "git", "-C", dir, "rev-parse", "--absolute-git-dir").Output()
+	out, err := WorktreeGit(ctx, dir, "rev-parse", "--absolute-git-dir").Output()
 	if err != nil {
 		return false
 	}

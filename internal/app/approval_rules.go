@@ -193,6 +193,9 @@ func (o *approvalOwner) staticLines(shell approvalShell, rules approvalRules) ([
 }
 
 func (o *approvalOwner) staticLinesAt(shell approvalShell, rules approvalRules, worktree string) ([]int, bool) {
+	if shell.sessionOnly {
+		return nil, false
+	}
 	if o == nil {
 		if stop := shell.checks(GuardRequest{Command: shell.raw}, state.JudgeSettings{Exclusions: rules.exclusions}); stop.Reason != "" {
 			return nil, false

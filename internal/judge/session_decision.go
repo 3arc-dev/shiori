@@ -27,7 +27,18 @@ func reviewTemplate(session bool, language string) string {
 	return strings.TrimSpace(string(data))
 }
 
-func EvaluateSession(ctx context.Context, s state.JudgeSettings, kind, command, language, directoryScope string) (result Result) {
+// SessionOperation contains only the submitted request and bounded metadata.
+// Never include absolute project roots, repository contents or provider justifications.
+type SessionOperation struct {
+	Command           string   `json:"command"`
+	DirectoryScope    string   `json:"directoryScope"`
+	Kind              string   `json:"kind"`
+	ShellBody         string   `json:"shellBody,omitempty"`
+	ProjectMarkers    []string `json:"projectMarkers,omitempty"`
+	TemporaryWorktree bool     `json:"temporaryWorktree,omitempty"`
+}
+
+func EvaluateSession(ctx context.Context, s state.JudgeSettings, op SessionOperation, language string) (result Result) {
 	start := time.Now()
 	defer func() { result.LatencyMS = time.Since(start).Milliseconds() }()
 	select {
@@ -36,7 +47,7 @@ func EvaluateSession(ctx context.Context, s state.JudgeSettings, kind, command, 
 	case <-ctx.Done():
 		return Result{Route: "unavailable", Reason: "The review was cancelled or timed out."}
 	}
-	input, _ := json.Marshal(map[string]any{"kind": kind, "command": command, "directoryScope": directoryScope})
+	input, _ := json.Marshal(op)
 	prompt := strings.NewReplacer("{{notes}}", s.Prompt, "{{operation}}", string(input)).Replace(reviewTemplate(true, language))
 	response, err := RunSession(ctx, s.Provider, s.Model, s.Effort, prompt)
 	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
