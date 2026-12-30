@@ -329,6 +329,7 @@ type Result struct {
 type Parser struct {
 	provider              string
 	lastPiKey             string
+	lastAgentMessageID    string
 	nextTool              int
 	agentText             map[string]string
 	reasoningText         map[string]string
@@ -467,6 +468,12 @@ func (p *Parser) textDelta(seen *map[string]string, id, kind, text string) []Par
 		if delta == "" {
 			return nil
 		}
+	}
+	if kind == "text" && id != "" {
+		if p.lastAgentMessageID != "" && p.lastAgentMessageID != id {
+			delta = "\n\n" + delta
+		}
+		p.lastAgentMessageID = id
 	}
 	(*seen)[id] = text
 	return single(kind, "text", delta)
