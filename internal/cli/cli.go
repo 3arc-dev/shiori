@@ -16,6 +16,7 @@ import (
 
 	"github.com/3arc-dev/shiori/internal/app"
 	"github.com/3arc-dev/shiori/internal/domain"
+	"github.com/3arc-dev/shiori/internal/release"
 	"github.com/3arc-dev/shiori/internal/runner"
 	"github.com/3arc-dev/shiori/internal/socketapi"
 	"github.com/3arc-dev/shiori/internal/state"
@@ -78,7 +79,7 @@ shiori remote projects --target NAME [--json]
 shiori remote run --target NAME --project NAME|ID [--provider PROVIDER] [--model MODEL] [--effort EFFORT] [--permission-mode MODE] "prompt"
 shiori remote show --target NAME SESSION_ID
 shiori remote answer --target NAME SESSION_ID REQUEST_ID OPTION_ID
-shiori --version | -V
+shiori --version | -V [--json]
 shiori --help | -h | help
 
 show --json omits tool input and output, raw events and thoughts by default.
@@ -186,6 +187,12 @@ func Run(ctx context.Context, args []string, in io.Reader, out, stderr io.Writer
 		return err
 	}
 	if args[0] == "--version" || args[0] == "-V" {
+		if len(args) == 2 && args[1] == "--json" {
+			return c.json(map[string]string{"version": Version(), "commit": release.Commit})
+		}
+		if len(args) != 1 {
+			return errors.New("Usage: shiori --version [--json]")
+		}
 		_, err := fmt.Fprintln(out, Version())
 		return err
 	}

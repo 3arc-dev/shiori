@@ -8,8 +8,8 @@ DESKTOP := dev._3arc.shiori.desktop
 .PHONY: all test smoke install
 all:
 	mkdir -p "$(BUILD)/bin" "$(BUILD)/share/shiori/Base16" "$(BUILD)/share/shiori/Mermaid"
-	out=$$(cd "$(BUILD)/bin" && pwd) && cd .. && go build -o "$$out/shiori" ./cmd/shiori
-	CGO_ENABLED=1 go build -o "$(BUILD)/bin/shiori-gtk" ./cmd/shiori-gtk
+	out=$$(cd "$(BUILD)/bin" && pwd) && cd .. && go build $(GO_BUILD_FLAGS) -o "$$out/shiori" ./cmd/shiori
+	CGO_ENABLED=1 go build $(GO_BUILD_FLAGS) -o "$(BUILD)/bin/shiori-gtk" ./cmd/shiori-gtk
 	install -m 644 $(BASE16)/catalog.json $(BASE16)/LICENSE.txt "$(BUILD)/share/shiori/Base16/"
 	install -m 644 $(MERMAID)/mermaid.min.js $(MERMAID)/LICENSE $(MERMAID)/README.txt render_mermaid.py "$(BUILD)/share/shiori/Mermaid/"
 

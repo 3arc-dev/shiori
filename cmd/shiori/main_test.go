@@ -1284,6 +1284,13 @@ func TestVersionFlagPrintsBuildVersion(t *testing.T) {
 	var encoded struct {
 		Version string `json:"version"`
 	}
+	if err := json.Unmarshal(f.call("--version", "--json"), &encoded); err != nil || encoded.Version != out {
+		t.Fatal(encoded, err)
+	}
+	if f.command("-V", "--json", "extra").Run() == nil {
+		t.Fatal("accepted unexpected version argument")
+	}
+	encoded.Version = ""
 	if err := json.Unmarshal(f.call("status", "--json"), &encoded); err != nil || encoded.Version != out {
 		t.Fatalf("status --json should carry the same version: %+v %v (want %q)", encoded, err, out)
 	}

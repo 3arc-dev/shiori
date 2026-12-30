@@ -26,8 +26,12 @@ go_cmd=(go)
 if command -v mise >/dev/null 2>&1; then
   go_cmd=(mise exec -- go)
 fi
-GOTOOLCHAIN=local CGO_ENABLED=0 "${go_cmd[@]}" build \
-  -ldflags "-X github.com/3arc-dev/shiori/internal/cli.buildVersion=$version" \
+flags="-X github.com/3arc-dev/shiori/internal/cli.buildVersion=$version"
+if [[ -n "${SHIORI_RELEASE_TAG:-}" ]]; then
+  flags="${SHIORI_RELEASE_FLAGS:?}"
+fi
+GOTOOLCHAIN=local CGO_ENABLED=0 "${go_cmd[@]}" build -trimpath \
+  -ldflags "$flags" \
   -o "$resources/bin/shiori" ./cmd/shiori
 chmod 755 "$resources/bin/shiori"
 
@@ -77,5 +81,15 @@ cat > "$contents/Info.plist" <<'PLIST'
 </plist>
 PLIST
 
+if [[ -n "${SHIORI_RELEASE_TAG:-}" ]]; then
+  marketing="${SHIORI_RELEASE_TAG#v}"
+  plutil -replace CFBundleShortVersionString -string "${marketing%%-*}" "$contents/Info.plist"
+  plutil -replace CFBundleVersion -string "${SHIORI_BUILD_NUMBER:?}" "$contents/Info.plist"
+  plutil -insert ShioriRelease -string "$SHIORI_RELEASE_TAG" "$contents/Info.plist"
+  plutil -insert ShioriCommit -string "$(git rev-parse HEAD)" "$contents/Info.plist"
+  cp LICENSE "$resources/"
+  GOTOOLCHAIN=local CGO_ENABLED=0 scripts/release-notices "$resources/Notices" "${go_cmd[@]}"
+  codesign --force --sign - "$resources/bin/shiori"
+fi
 codesign --force --deep --sign - "$app"
 echo "Built macOS native app: $app"
