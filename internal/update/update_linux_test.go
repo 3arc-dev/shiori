@@ -141,3 +141,16 @@ func TestBootstrapAndRecover(t *testing.T) {
 		t.Fatal("previous payload not restored")
 	}
 }
+
+func TestWatchFailed(t *testing.T) {
+	for _, phase := range []string{"expired", "cancelled", "failed", "rolled back", "recovery required"} {
+		if !(Status{Phase: phase}).watchFailed() {
+			t.Errorf("watch missed failure: %s", phase)
+		}
+	}
+	for _, phase := range []string{"checking startup", "restoring", "updated", "awaiting confirmation"} {
+		if (Status{Phase: phase}).watchFailed() {
+			t.Errorf("unexpected watch failure: %s", phase)
+		}
+	}
+}

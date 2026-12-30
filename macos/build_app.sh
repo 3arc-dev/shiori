@@ -88,7 +88,7 @@ if [[ -n "${SHIORI_RELEASE_TAG:-}" ]]; then
   plutil -insert ShioriRelease -string "$SHIORI_RELEASE_TAG" "$contents/Info.plist"
   plutil -insert ShioriCommit -string "$(git rev-parse HEAD)" "$contents/Info.plist"
   cp LICENSE "$resources/"
-  scripts/release-notices "$resources/Notices"
+  GOTOOLCHAIN=local CGO_ENABLED=0 scripts/release-notices "$resources/Notices" "${go_cmd[@]}"
   swiftc -O macos/update-auth.swift -o "$resources/bin/shiori-auth"
   codesign --force --sign - "$resources/bin/shiori-auth"
   codesign --force --sign - "$resources/bin/shiori"

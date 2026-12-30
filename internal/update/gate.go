@@ -64,24 +64,22 @@ func Enter(server bool) (*os.File, error) {
 }
 
 // WaitReady keeps startup work dormant until the helper commits or the server stops.
-func WaitReady(ctx context.Context) bool {
-	for {
+func WaitReady(ctx context.Context) (*os.File, bool) {
+	for ctx.Err() == nil {
 		lock, err := Enter(false)
 		if err == nil {
-			if lock != nil {
-				lock.Close()
-			}
-			return true
+			return lock, true
 		}
 		if !errors.Is(err, repair) && !errors.Is(err, busy) {
-			return false
+			break
 		}
 		select {
 		case <-ctx.Done():
-			return false
+			return nil, false
 		case <-time.After(100 * time.Millisecond):
 		}
 	}
+	return nil, false
 }
 
 func Guard(methods socketapi.Methods, desktop bool) {
@@ -94,7 +92,7 @@ func Guard(methods socketapi.Methods, desktop bool) {
 			continue
 		}
 		methods[name] = func(ctx context.Context, data json.RawMessage) (any, *socketapi.Error) {
-			if desktop && name == "threads.saveDraft" {
+			if desktop && (name == "threads.saveDraft" || name == "threads.createDraft") {
 				if i, e := paths(); e == nil {
 					o, e := i.operation()
 					if e == nil && o.Phase == "restarting" && o.Installed == release.Version {
