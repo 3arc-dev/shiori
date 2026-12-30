@@ -34,6 +34,7 @@ type livePanel struct {
 	pane, details, editor, actions *gtk.Box
 	header, notice                 *gtk.Label
 	input                          *gtk.TextView
+	detailScroll, inputScroll      *gtk.ScrolledWindow
 	preedit                        bool
 }
 
@@ -104,6 +105,7 @@ func (w *window) showLive() {
 	p.header, p.notice = paragraph("", "heading"), paragraph("")
 	p.details, p.editor, p.actions = column(6), column(4), row(6)
 	scroll := scroller(p.details)
+	p.detailScroll = scroll
 	scroll.SetVExpand(false)
 	scroll.SetMinContentHeight(80)
 	scroll.SetMaxContentHeight(200)
@@ -220,6 +222,8 @@ func (p *livePanel) render(note string) {
 	p.notice.SetText(note)
 	p.notice.SetVisible(note != "")
 	clear(p.details)
+	// Include pending operations and recovery actions, even on early returns.
+	defer func() { p.detailScroll.SetVisible(p.details.FirstChild() != nil) }()
 	clear(p.actions)
 	p.bindInput()
 	enabled := !st.locked() && !p.refreshing
@@ -296,6 +300,21 @@ func (p *livePanel) render(note string) {
 	}
 }
 
+func (p *livePanel) resizeInput() {
+	if p.w.compact {
+		p.inputScroll.SetMaxContentHeight(56)
+		if view := p.input; view.HasFocus() {
+			glib.IdleAdd(func() {
+				if p.w.live == p && p.input == view && view.HasFocus() {
+					view.ScrollMarkOnscreen(view.Buffer().GetInsert())
+				}
+			})
+		}
+	} else {
+		p.inputScroll.SetMaxContentHeight(76)
+	}
+}
+
 // Recreate the text view when the pairing changes so undo and IME state
 // cannot cross registrations. Ordinary polls leave the cursor alone.
 func (p *livePanel) bindInput() {
@@ -303,7 +322,7 @@ func (p *livePanel) bindInput() {
 	target := s.liveTarget
 	if !s.canExecute() || (!s.CanSend && (!s.CanEnqueue || s.TurnID == "")) {
 		clear(p.editor)
-		p.input = nil
+		p.input, p.inputScroll = nil, nil
 		p.preedit = false
 		return
 	}
@@ -314,10 +333,13 @@ func (p *livePanel) bindInput() {
 		return
 	}
 	clear(p.editor)
-	view, scroll := textArea(p.state.text[target], 64)
+	view, scroll := textArea(p.state.text[target], 24)
+	view.SetTopMargin(2)
+	view.SetBottomMargin(2)
+	p.inputScroll = scroll
 	p.input, p.bound, p.preedit = view, target, false
 	scroll.AddCSSClass("composer")
-	scroll.SetMaxContentHeight(128)
+	p.resizeInput()
 	scroll.SetPropagateNaturalHeight(true)
 	p.editor.Append(scroll)
 	view.SetTooltipText(tr("Text only  ·  Enter to send  ·  Shift+Enter for a new line"))
