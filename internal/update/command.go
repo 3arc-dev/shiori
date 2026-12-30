@@ -118,7 +118,7 @@ func Command(ctx context.Context, args []string, out io.Writer, version string) 
 			return errors.New(s.Message)
 		}
 		if !watch || !(operation{Status: s}).active() || s.Phase == "awaiting confirmation" {
-			if watch && (s.Phase == "failed" || s.Phase == "rolled back" || s.Phase == "recovery required") {
+			if watch && (s.Phase == "expired" || s.Phase == "cancelled" || s.Phase == "failed" || s.Phase == "rolled back" || s.Phase == "recovery required") {
 				return errors.New("update did not complete")
 			}
 			return nil

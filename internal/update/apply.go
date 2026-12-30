@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"time"
 
@@ -332,7 +333,8 @@ func (i installation) start(o *operation, a release.Asset) error {
 		if err != nil {
 			return err
 		}
-		if !running {
+		// systemd start is idempotent and waits for an in-progress stop.
+		if !running || runtime.GOOS == "linux" {
 			if err = i.service("start"); err != nil {
 				return err
 			}
@@ -437,8 +439,10 @@ func (i installation) restore(o *operation) error {
 	if err := i.start(&prior, o.Old.Asset); err != nil {
 		return err
 	}
-	if o.Open && !o.HadGUI && !o.StartDaemon && desktop() {
-		_ = i.show(rand.Text())
+	if o.Open && !o.HadGUI && (!o.StartDaemon || o.HadDaemon) && desktop() {
+		if pid, err := i.window(); err == nil && pid == 0 {
+			_ = i.show(rand.Text())
+		}
 	}
 	return nil
 }
