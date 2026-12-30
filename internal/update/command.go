@@ -54,6 +54,13 @@ func (o operation) applying() bool {
 func (o operation) active() bool {
 	return o.applying() || o.Phase == "confirming" || o.Phase == "awaiting confirmation" || o.Phase == "downloading" || o.Phase == "verifying" || o.Phase == "waiting for idle"
 }
+func (s Status) watchFailed() bool {
+	switch s.Phase {
+	case "expired", "cancelled", "failed", "rolled back", "recovery required":
+		return true
+	}
+	return false
+}
 func (i installation) operation() (operation, error) {
 	var o operation
 	err := i.load("operation", &o)
@@ -119,10 +126,10 @@ func Command(ctx context.Context, args []string, out io.Writer, version string) 
 		if err != nil {
 			return errors.New(s.Message)
 		}
+		if watch && s.watchFailed() {
+			return errors.New("update did not complete")
+		}
 		if !watch || !(operation{Status: s}).active() || s.Phase == "awaiting confirmation" {
-			if watch && (s.Phase == "failed" || s.Phase == "rolled back" || s.Phase == "recovery required") {
-				return errors.New("update did not complete")
-			}
 			return nil
 		}
 		select {
@@ -194,6 +201,9 @@ func command(ctx context.Context, args []string, version string) (Status, error)
 						s.Message = repair.Error()
 					}
 				}
+			} else if o.active() && !o.applying() && time.Now().After(o.Expiry) {
+				s.Phase = "expired"
+				s.Message = stale.Error()
 			}
 			s.Settings = p
 			s.Installed = r.Asset.Tag
@@ -238,9 +248,24 @@ func command(ctx context.Context, args []string, version string) (Status, error)
 		if err != nil {
 			return s, err
 		}
-		if latest.Phase != "awaiting confirmation" {
+		owner, e := i.lock("operation.lock", unix.LOCK_EX)
+		if errors.Is(e, busy) {
 			return latest.Status, nil
 		}
+		if e != nil {
+			return s, e
+		}
+		defer owner.Close()
+		cur, e := i.operation()
+		if e != nil || cur.ID != latest.ID || cur.applying() {
+			return s, stale
+		}
+		if !cur.active() {
+			return cur.Status, nil
+		}
+		cur.Message = ""
+		e = i.phase(&cur, "cancelled")
+		return cur.Status, e
 	}
 	lock, err := i.lock("operation.lock", unix.LOCK_EX)
 	if err != nil {
@@ -317,13 +342,9 @@ func command(ctx context.Context, args []string, version string) (Status, error)
 		s.Phase = "saved"
 		return s, nil
 	}
-	if len(args) == 3 && args[0] == "update" && (args[1] == "cancel" || args[1] == "confirm") {
+	if len(args) == 3 && args[0] == "update" && args[1] == "confirm" {
 		if o.Phase != "awaiting confirmation" || o.ID != args[2] {
 			return s, stale
-		}
-		if args[1] == "cancel" {
-			o.Phase = "cancelled"
-			return o.Status, i.save("operation", o)
 		}
 		if o.Settings != p || time.Now().After(o.Expiry) {
 			return s, stale

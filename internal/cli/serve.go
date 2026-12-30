@@ -128,23 +128,32 @@ func (c *commandLine) serve(args []string, inherited, daemon bool) (serveErr err
 	swept := make(chan struct{})
 	go func() {
 		defer close(swept)
-		if probing && !update.WaitReady(ctx) {
-			return
-		}
+		var tick time.Time
 		for {
+			gate, ok := update.WaitReady(ctx)
+			if !ok {
+				return
+			}
+			if !tick.IsZero() {
+				if err := c.store.Update(func(tx *state.Tx) error {
+					return errors.Join(tx.AutoArchive(tick), tx.Sweep(tick, state.ArchiveDays()))
+				}); err != nil {
+					warn(err)
+				}
+			}
 			if err := c.store.CompactPurgedHistory(ctx); err != nil && ctx.Err() == nil {
 				warn(err)
 			}
 			if err := c.store.CompressArchivedHistory(ctx); err != nil && ctx.Err() == nil {
 				warn(err)
 			}
+			if gate != nil {
+				gate.Close()
+			}
 			select {
 			case <-ctx.Done():
 				return
-			case now := <-sweep.C:
-				if err := c.store.Update(func(tx *state.Tx) error { return errors.Join(tx.AutoArchive(now), tx.Sweep(now, state.ArchiveDays())) }); err != nil {
-					warn(err)
-				}
+			case tick = <-sweep.C:
 			}
 		}
 	}()
@@ -214,8 +223,12 @@ func (c *commandLine) serve(args []string, inherited, daemon bool) (serveErr err
 			admission.Close()
 			admission = nil
 		}
+		started := make(chan struct{})
+		defer func() { cancel(); <-started }()
 		go func() {
-			if !update.WaitReady(ctx) {
+			defer close(started)
+			gate, ok := update.WaitReady(ctx)
+			if !ok {
 				return
 			}
 			if probing {
@@ -223,6 +236,9 @@ func (c *commandLine) serve(args []string, inherited, daemon bool) (serveErr err
 					warn(err)
 				}
 				ui.StartPending()
+			}
+			if gate != nil {
+				gate.Close()
 			}
 			update.Daily(ctx)
 		}()
@@ -249,13 +265,37 @@ func (c *commandLine) serve(args []string, inherited, daemon bool) (serveErr err
 			remoteMethods := c.httpsMethods(ui, methods)
 			update.Guard(remoteMethods, false)
 			if probing {
+				// The mux snapshots its registry. Register the routes synchronously and
+				// publish the independent handler table only once startup work is admitted.
+				ready := make(chan struct{})
+				handlers := socketapi.Methods{}
+				for name, route := range wire.Routes {
+					if route.Listeners&wire.Daemon == 0 || methods[name] != nil || !(strings.HasPrefix(name, "targets.") || strings.HasPrefix(name, "remote.") || strings.HasPrefix(name, "sync.")) {
+						continue
+					}
+					methods[name] = func(ctx context.Context, raw json.RawMessage) (any, *socketapi.Error) {
+						select {
+						case <-ready:
+							if h := handlers[name]; h != nil {
+								return h(ctx, raw)
+							}
+						default:
+						}
+						return nil, &socketapi.Error{Code: "unavailable", Message: "Host services are starting"}
+					}
+				}
 				done := make(chan struct{})
 				go func() {
 					defer close(done)
-					if !update.WaitReady(ctx) {
+					gate, ok := update.WaitReady(ctx)
+					if !ok {
 						return
 					}
-					stopRemote := setupRemote(ctx, c.store, instance, methods, remoteMethods, warn)
+					stopRemote := setupRemote(ctx, c.store, instance, handlers, remoteMethods, warn)
+					close(ready)
+					if gate != nil {
+						gate.Close()
+					}
 					defer stopRemote()
 					<-ctx.Done()
 				}()

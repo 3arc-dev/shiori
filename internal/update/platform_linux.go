@@ -63,7 +63,9 @@ func (i installation) daemon() (bool, error) {
 			pid = v
 		}
 	}
-	if pid == "0" && strings.Contains(b, "ActiveState=activating") {
+	// An owned Restart=on-failure unit may lose its PID between show and readlink.
+	// Stop the verified unit through systemd even while it is changing state.
+	if strings.Contains(b, "ActiveState=activating") || strings.Contains(b, "ActiveState=deactivating") {
 		return true, nil
 	}
 	exe, err := os.Readlink("/proc/" + pid + "/exe")
